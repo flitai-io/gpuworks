@@ -191,6 +191,8 @@ type StorageImportItem struct {
 	Subfolder string `json:"subfolder,omitempty"`
 	Name      string `json:"name,omitempty"`
 	SizeBytes int64  `json:"size_bytes,omitempty"`
+
+	Force bool `json:"force,omitempty"`
 }
 
 // StorageImportResult reports each imported directory.
@@ -207,6 +209,8 @@ type StorageImported struct {
 	Error   string `json:"error,omitempty"`
 
 	ErrorDetail *ProductMessage `json:"error_detail,omitempty"`
+
+	RegistrationWarning string `json:"registration_warning,omitempty"`
 }
 
 // StorageControlPlane is another gpuworks installation using a shared storage.

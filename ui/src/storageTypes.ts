@@ -205,6 +205,7 @@ export interface StorageScanResult {
 }
 
 export interface StorageImportItem {
+  force?: boolean;
   rel_path: string;
   model_id?: number;
   source?: string;
@@ -216,6 +217,7 @@ export interface StorageImportItem {
 }
 
 export interface StorageImported {
+  registration_warning?: string;
   rel_path: string;
   model_id?: number;
   created?: boolean;
