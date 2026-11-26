@@ -45,6 +45,7 @@ The root [`CLAUDE.md`](../../CLAUDE.md) is authoritative for development convent
 - [Benchmark Information and Reporting Standards](benchmark-reporting-standard.md)
 - [Observability Limits of Per-Request Engine Queue Time](engine-queue-observation.md)
 - [Community Registry Browsing](community-registry-browse.md)
+- [Inference Image Recipes and Upstream Sources](runner-image-recipes.md)
 - [Adding a KV offload backend](kv-offload-backends.md)
 - [Browser E2E Testing Standards](../../test/e2e/browser-e2e-testing-standard.md)
 - [Browser E2E Component Checklists](../../test/e2e/browser-e2e-component-checklists.md)
@@ -54,4 +55,4 @@ The root [`CLAUDE.md`](../../CLAUDE.md) is authoritative for development convent
 <!-- translation-source-sha256: eb743876a85e847ebdefb51b66b411b998b97037c5baad253612b08918b2fb63 # Developer Documentation -->
 <!-- translation-source-sha256: 116e712dc9b02d99ef386edc93b753e6d38c9b93c55a17c05a0203c929a1f808 ## From Clone to Demo -->
 <!-- translation-source-sha256: f103d4e248e7d9def4aad41c74f50845f4a54811390b8ba5024a354b8abf1e41 ## Repository Map -->
-<!-- translation-source-sha256: 1945559bc2a92cd79936ba5dbb319b8a03bfab5f72970489d850d3ae46240100 ## Next Steps -->
+<!-- translation-source-sha256: edeba13d9a9279ac63a43e5f8739e4f09e00be0d7ccc2af7169a396e4046bb5e ## Next Steps -->

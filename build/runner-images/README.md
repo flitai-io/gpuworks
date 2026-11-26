@@ -8,8 +8,8 @@ Some vLLM patches under patches/ carry third-party attribution; see [NOTICE](NOT
 - `matrix.yaml` — target matrix (vendor × framework tier × engine × architecture × base × requires × revision)
 - `cuda/` `cann/` `dtk/` `hggc/` — per-backend `Dockerfile.{vllm,sglang}` (ARG-driven; the base is injected by the matrix)
   There is also `cuda/Dockerfile.vllm-v100`: a dedicated line for V100 / V100S (sm_70) that installs the 1Cat-vLLM release wheel
-  and does not use the upstream vllm image as its base (the upstream prebuilt kernels do not include sm_70); its matrix entry is marked `catalog: false`, so it is only built, verified and published,
-  and never enters the system image catalog; L4 test cases reference it explicitly by card model.
+  and does not use the upstream vllm image as its base (the upstream prebuilt kernels do not include sm_70); its 1.5.1 matrix entry is marked `manual_only: true`, so it is available for manual selection in the system image catalog.
+  The 1.5.3 compatibility candidate is marked `catalog: false`. L4 test cases reference the applicable release explicitly by card model.
   If the build machine cannot reach GitHub, put the release wheel in a local HTTP directory (`<url>/v1.5.1/1cat_vllm-1.5.1-cp312-cp312-linux_x86_64.whl`),
   and use the build machine's local copy of the matrix to point that entry's `ONECAT_RELEASE_URL` at it; the SHA-256 check still applies as usual
 - `shared/` — scripts shared by build and verification
