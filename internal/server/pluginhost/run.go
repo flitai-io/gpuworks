@@ -41,6 +41,9 @@ var landlockABI = pluginexec.LandlockABI
 // directories: CA certificates, the resolver's files and time zones.
 var systemReadPaths = []string{
 	"/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf",
+	// The pure Go SQLite driver's libc loads the static network databases
+	// during startup, including in a process that has no network clients.
+	"/etc/protocols", "/etc/services",
 	"/etc/localtime", "/usr/share/zoneinfo",
 }
 

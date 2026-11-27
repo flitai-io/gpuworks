@@ -1,6 +1,6 @@
 # Plugin administration, model calls, and maintenance
 
-These capabilities use existing gwx/1 negotiation, signed routes, and the host connection. Plugins build and ship independently. Installation uses .gwpkg signatures, publisher trust, and permission approval.
+These three capabilities use existing gwx/1 negotiation, signed routes, and the host connection. Plugins build and ship independently. Installation uses .gwpkg signatures, publisher trust, and permission approval.
 
 ## Administration iframe
 
@@ -28,7 +28,9 @@ Before returning 204, the plugin closes task admission, checks queued and runnin
 
 While an upgraded version is under its health gate, it keeps task admission closed. It queries `GET /host/v1/maintenance/ready` for permission to admit work. A response of `{"ready":false}` permits health probes while the background runner stays inactive.
 
-<!-- translation-source-sha256: a8b63d9b9b0d687641c4339d948fa1126ef5eafbcc8b323988ef92727e9eb626 # Plugin administration, model calls, and maintenance -->
+The pure-Go SQLite dependency reads the static network protocol and service databases during process initialization. The Linux plugin sandbox grants read-only access to `/etc/protocols` and `/etc/services`.
+
+<!-- translation-source-sha256: 5819a87292b781c57563efd8aea098a09ed1f36d774d32190175db86af7ffe83 # Plugin administration, model calls, and maintenance -->
 <!-- translation-source-sha256: 7d07488be260e7673a1e3728e491e19c1db69b798c8585e7b157c91f7040da8d ## Administration iframe -->
 <!-- translation-source-sha256: 3e561a8b1a696020911b797337757bc5339f62999278642b7f34d642ae8dbbbe ## Model calls -->
-<!-- translation-source-sha256: d05795a5f8d81866902bb548195147b78d18440a7d9bd0be92096ead563b3cc4 ## Maintenance preflight -->
+<!-- translation-source-sha256: 6761a4d277b3c7a9179c773219901a9666a9dd9909b97ac898b0fd515063b7f5 ## Maintenance preflight -->
