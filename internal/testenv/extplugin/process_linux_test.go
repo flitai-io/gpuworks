@@ -429,6 +429,22 @@ func TestLandlockDeniesPathsOutsideThePlugin(t *testing.T) {
 	}
 }
 
+func TestLandlockReadsNetworkDatabases(t *testing.T) {
+	requireLandlock(t)
+	for _, path := range []string{"/etc/protocols", "/etc/services"} {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			h := newHost(t, nil, timing())
+			spec := fakeSpec(t, "acme_fake", "--probe-open", path)
+			if err := h.Start(spec); err != nil {
+				t.Fatal(err)
+			}
+			if got := probeReport(t, h, spec.ID, "files")["read"]; got != "" {
+				t.Fatalf("read of %s under Landlock = %v", path, got)
+			}
+		})
+	}
+}
+
 // socketInodes lists the socket inodes a process holds, read from /proc.
 func socketInodes(t *testing.T, pid int) map[string]bool {
 	t.Helper()
