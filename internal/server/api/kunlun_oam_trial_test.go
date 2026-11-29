@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,19 +24,21 @@ import (
 func TestOAMTrialImportAndRanks(t *testing.T) {
 	const base = "../../../build/inference-templates/"
 	for _, tc := range []struct {
-		model, spec string
-		nodes, tp   int
+		model, spec   string
+		nodes, tp, pp int
 	}{
-		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 2},
-		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 4},
-		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 8},
-		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2},
-		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 4},
-		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 8},
-		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 1, 8},
-		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 2, 8},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 2, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 4, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 8, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 4, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 8, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 1, 2},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 2},
+		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 1, 8, 1},
+		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 2, 8, 1},
 	} {
-		t.Run(fmt.Sprintf("%s/%dx%d", tc.model, tc.nodes, tc.tp/tc.nodes), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/n%d-tp%d-pp%d", tc.model, tc.nodes, tc.tp, tc.pp), func(t *testing.T) {
 			r := newOfficialCatalogRun(t)
 			if _, err := imagecatalog.SyncSeed(r.store); err != nil {
 				t.Fatal(err)
@@ -74,14 +77,14 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 					t.Fatal(err)
 				}
 				var cards []proto.GPUInfo
-				for i := 0; i < tc.tp/tc.nodes; i++ {
+				for i := 0; i < tc.tp*tc.pp/tc.nodes; i++ {
 					cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("%s-%d", node, i), Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true})
 				}
 				if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: testManagement(fmt.Sprintf("192.0.2.%d", 10+rank)), GPUs: cards}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			req := map[string]any{"name": "oam-trial", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "user", "template_spec_name": tc.spec, "nnodes": tc.nodes, "node_uuid": nodes[0], "node_uuids": nodes, "placement": map[string]int{"tp": tc.tp, "pp": 1}}
+			req := map[string]any{"name": "oam-trial", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "user", "template_spec_name": tc.spec, "nnodes": tc.nodes, "node_uuid": nodes[0], "node_uuids": nodes, "placement": map[string]int{"tp": tc.tp, "pp": tc.pp}}
 			body, err := json.Marshal(req)
 			if err != nil {
 				t.Fatal(err)
@@ -96,6 +99,12 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 				if val != strconv.Itoa(tc.tp) || cmd.Headless != (rank != 0) {
 					t.Fatalf("rank %d: %+v", rank, cmd)
 				}
+				if tc.model == "qwen3.8-27b" {
+					checkOAMParallelDefaults(t, cmd.Command)
+				}
+				if pp, ok := deploy.LaunchFlag(cmd.Command, "--pipeline-parallel-size"); (ok && pp != strconv.Itoa(tc.pp)) || (!ok && tc.pp != 1) {
+					t.Fatalf("rank %d: PP flag %q, want PP%d", rank, pp, tc.pp)
+				}
 				if tc.nodes == 2 {
 					for k, w := range map[string]string{"--node-rank": strconv.Itoa(rank), "--nnodes": "2", "--master-addr": "192.0.2.10"} {
 						if v, _ := deploy.LaunchFlag(cmd.Command, k); v != w {
@@ -107,7 +116,7 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 					}
 				}
 			}
-			if tc.model == "qwen3.8-flash-next" && tc.nodes == 2 {
+			if tc.nodes == 2 && tc.tp == 8 {
 				req["extra_args"] = "--tensor-parallel-size 4 --pipeline-parallel-size 2"
 				bad, err := json.Marshal(req)
 				if err != nil {
@@ -126,5 +135,31 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 				t.Fatalf("create %d %.900s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func checkOAMParallelDefaults(t *testing.T, args []string) {
+	t.Helper()
+	for key, want := range map[string]string{"--max-model-len": "auto", "--dtype": "float16", "--gpu-memory-utilization": "0.7"} {
+		if actual, _ := deploy.LaunchFlag(args, key); actual != want {
+			t.Errorf("%s=%q, want %q", key, actual, want)
+		}
+	}
+	for _, key := range []string{"--enforce-eager", "--max-num-seqs", "--max-num-batched-tokens", "--no-enable-prefix-caching", "--speculative-config"} {
+		if slices.Contains(args, key) {
+			t.Errorf("unexpected rank argument %s", key)
+		}
+	}
+	config, _ := deploy.LaunchFlag(args, "--compilation-config")
+	var graph struct {
+		Mode   string   `json:"cudagraph_mode"`
+		Sizes  []int    `json:"cudagraph_capture_sizes"`
+		Splits []string `json:"splitting_ops"`
+	}
+	if json.Unmarshal([]byte(config), &graph) != nil || graph.Mode != "PIECEWISE" || !slices.Equal(graph.Sizes, []int{1}) || !slices.Contains(graph.Splits, "vllm::gdn_attention_core_xpu") || !slices.Contains(graph.Splits, "vllm::unified_kv_cache_update") {
+		t.Errorf("unexpected compiled graph %q", config)
+	}
+	if !slices.Contains(args, "--enable-prefix-caching") || !slices.Contains(args, "--language-model-only") {
+		t.Errorf("unexpected text/cache settings in %q", args)
 	}
 }

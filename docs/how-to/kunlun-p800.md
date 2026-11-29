@@ -91,7 +91,7 @@ python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH
 
 ### OAM 客户试用与日志
 
-在 **推理模板 → 导入模板** 上传试用包中的 `qwen27-oam.tgz`，再选择 27B 的 OAM 多卡试用档。单机选 2、4 或 8 张，双机每台选 1、2 或 4 张；全局 TP 填卡数总和，PP、引擎 DP 和平台副本数先设 1。双机首次运行前逐节点核对 XDR、host-RDMA、`BKCL_RDMA_NICS` 和镜像摘要。试用包中的 Flash-Next 绑定工具与离线打包器放在同一目录，客户填入自己的 Qwen4Exp 镜像摘要后即可在 Linux amd64 上用 Python 3 生成可导入包。
+在 **推理模板 → 导入模板** 上传试用包中的 `qwen27-oam.tgz`，再选择 27B 的 OAM 多卡试用档。公开 r1 使用自动上下文和调度预算、前缀缓存及 PIECEWISE [1]。先设一个副本、引擎 DP1。单机支持 TP2、TP4、TP8。双机每台 1 卡可选 TP2 或 PP2，每台 2 卡可选 TP4 或 TP2×PP2，每台 4 卡可选 TP8。双机首次运行前逐节点核对 XDR、host-RDMA、`BKCL_RDMA_NICS` 和镜像摘要。试用包中的 Flash-Next 绑定工具与离线打包器放在同一目录，客户填入自己的 Qwen4Exp 镜像摘要后即可在 Linux amd64 上用 Python 3 生成可导入包。
 
 试用中断时先记下部署 ID、每个 rank 的实例 UUID 和失败时间。在设置中创建覆盖该部署、两台节点及失败时间的诊断包。在每个 Docker 节点运行随包的 `collect.py`，指定实际 socket、部署 ID、该节点实例 UUID 及一个新输出文件。它记录设备、网卡、引擎事件和该实例的通信参数。加 `--include-engine-log` 可附带原始引擎日志，交付前应审阅内容。容器已回收时仍可获得主机信息，结合控制端诊断包里的启动失败记录排查。
 
