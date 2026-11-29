@@ -1,6 +1,9 @@
 package accelerator
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // A card exposes more than its compute function. Measured on gpu3, one
 // RTX 2080 Ti presents four: the card at class 0x0300, HD Audio at
@@ -266,5 +269,33 @@ func TestSysfsVendorIsReadsTheIDFromThisPackage(t *testing.T) {
 		if SysfsVendorIs(tc.vendor, tc.raw) {
 			t.Errorf("SysfsVendorIs(%q, %q) = true, want no claim", tc.vendor, tc.raw)
 		}
+	}
+}
+
+func TestKunlunP800DocumentedPCIIdentities(t *testing.T) {
+	for _, vendor := range []uint32{0x1d22, 0x2057} {
+		for device := uint32(0x3686); device <= 0x3689; device++ {
+			if VendorForPCI(vendor, device, 0x078000, "") != VendorKunlunxin ||
+				!SysfsPCIDeviceIs(VendorKunlunxin, fmt.Sprintf("0x%04x", vendor), fmt.Sprintf("0x%04x", device)) {
+				t.Errorf("%04x:%04x must match in both the PCI inventory and injection", vendor, device)
+			}
+		}
+	}
+	for _, device := range []uint32{0x3685, 0x368a, 0x3690} {
+		if VendorForPCI(0x1d22, device, 0x078000, "kunlun") != "" ||
+			SysfsPCIDeviceIs(VendorKunlunxin, "0x1d22", fmt.Sprintf("0x%04x", device)) {
+			t.Errorf("claimed undocumented Baidu device %04x", device)
+		}
+	}
+	if !IsVendorAcceleratorDriver(0x1d22, "kunlun") || SysfsVendorIs(VendorKunlunxin, "0x1d22") ||
+		SysfsPCIDeviceIs(VendorKunlunxin, "0x1d22", "bad ID") {
+		t.Fatal("Baidu identification requires a known device ID")
+	}
+}
+
+func TestSysfsPCIDeviceIsRejectsFixedFunctionHardware(t *testing.T) {
+	// The Huawei HSM shares the accelerator vendor ID.
+	if SysfsPCIDeviceIs(VendorAscend, "0x19e5", "0xa250") {
+		t.Fatal("fixed-function hardware must not pass a full PCI identity check")
 	}
 }

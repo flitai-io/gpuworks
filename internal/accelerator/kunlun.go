@@ -31,8 +31,10 @@ var kunlunVendor = vendorSpec{
 	tool:           "xpu-smi -q -x",
 	controlDevices: []string{kunlunControlDevice},
 	pciID:          0x2057,
-	pci:            &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
-	arch:           kunlunArch,
+	// Baidu shares 1d22 with non-accelerators; admit only the P800 IDs.
+	pciAliases: map[uint32][]uint32{0x1d22: {0x3686, 0x3687, 0x3688, 0x3689}},
+	pci:        &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
+	arch:       kunlunArch,
 
 	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeKube},
 	hostOS:          "linux",
