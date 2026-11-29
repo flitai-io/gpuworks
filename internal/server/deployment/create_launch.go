@@ -49,7 +49,8 @@ func (c *createState) materializeLaunch() error {
 		return invalid(err)
 	}
 	if c.req.NNodes > 1 {
-		guarded := c.pdReq == nil && placement.ReadsNodeCount(templatePlacementResolver(c.selection.Placement))
+		fields := placement.InspectLaunchFields(templatePlacementResolver(c.selection.Placement))
+		guarded := c.pdReq == nil && (fields.NodeCount || fields.Schema4Field() != "")
 		if guarded || needsDistributedRecommendation(c.req, c.unitsAuto) {
 			preview := c.selection
 			preview.previewWeights = true

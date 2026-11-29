@@ -1,8 +1,12 @@
 package planning
 
 import (
+	"context"
+	"fmt"
+
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 // ResolveAllocatedLaunch resolves executable fields for an existing allocation.
@@ -42,5 +46,26 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 		Resources: req.ResourceLayers(),
 	}
 	plan.Resolved, plan.Warnings, err = deploy.ResolveLaunchWithWarnings(plan.LaunchInput)
-	return plan, err
+	if err != nil || unresolved {
+		return plan, err
+	}
+	resolver := req.Selection.PlacementResolver()
+	if placement.InspectLaunchFields(resolver).ParallelField == "" {
+		return plan, nil
+	}
+	effective, err := deploy.LaunchPlacementTopology(req.Engine, plan.Resolved, parallel.NNodes)
+	if err != nil {
+		return plan, err
+	}
+	result, err := placement.Resolve(context.Background(), resolver, placementGPU(req.Node, indexes, len(req.Placement.GPUIndexes) == 0, effective))
+	if err != nil {
+		return plan, err
+	}
+	if result.Reason != "" {
+		return plan, fmt.Errorf("effective launch topology rejected by template: %s", result.Reason)
+	}
+	if effective != parallel.Normalized() {
+		return plan, fmt.Errorf("effective launch topology does not match placement: set parallelism in the placement fields")
+	}
+	return plan, nil
 }
