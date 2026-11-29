@@ -61,12 +61,15 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 					t.Fatalf("rank %d: PP flag %q, want PP%d", rank, pp, tc.pp)
 				}
 				if tc.nodes == 2 {
-					for k, w := range map[string]string{"--node-rank": strconv.Itoa(rank), "--nnodes": "2", "--master-addr": "192.0.2.10"} {
+					for k, w := range map[string]string{"--node-rank": strconv.Itoa(rank), "--nnodes": "2", "--master-addr": "198.51.100.10"} {
 						if v, _ := deploy.LaunchFlag(cmd.Command, k); v != w {
 							t.Fatalf("%s=%s want %s", k, v, w)
 						}
 					}
-					if cmd.Env["VLLM_HOST_IP"] != fmt.Sprintf("192.0.2.%d", 10+rank) {
+					if cmd.Env["BKCL_RDMA_NICS"] != fmt.Sprintf("rdma%d", rank) {
+						t.Fatalf("rank %d NICs: %v", rank, cmd.Env)
+					}
+					if cmd.Env["VLLM_HOST_IP"] != fmt.Sprintf("198.51.100.%d", 10+rank) {
 						t.Fatalf("rank %d host=%s", rank, cmd.Env["VLLM_HOST_IP"])
 					}
 				}
@@ -169,9 +172,12 @@ func oamTrial(t *testing.T, modelID, spec string, hosts, cardsPerNode, tp, pp in
 		for i := 0; i < cardsPerNode; i++ {
 			cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("%s-%d", node, i), Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true})
 		}
-		if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: testManagement(fmt.Sprintf("192.0.2.%d", 10+rank)), GPUs: cards}); err != nil {
+		if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: kunlunRankInventory(rank), GPUs: cards}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if hosts == 2 {
+		attachKunlunNetwork(t, r.store, nodes...)
 	}
 	req := map[string]any{"name": "oam-trial", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "user", "template_spec_name": spec, "nnodes": hosts, "node_uuid": nodes[0], "node_uuids": nodes, "placement": map[string]int{"tp": tp, "pp": pp}}
 	return r, req
@@ -214,6 +220,33 @@ func TestOAMSingleHostGuardWithUnknownWeights(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+func TestOAMTrialRejectsWorkerWithoutRDMAPort(t *testing.T) {
+	r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 1, 2, 1, nil)
+	inv := kunlunRankInventory(1)
+	inv.RDMAPorts = nil
+	node := "oam-b"
+	if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: inv, GPUs: []proto.GPUInfo{{Index: 0, UUID: node + "-0", Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.do("POST", "/api/v1/evaluate", body)
+	var preview dto.EvaluateResponse
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &preview) != nil || preview.OK {
+		t.Fatalf("preview %d %.700s", rec.Code, rec.Body.String())
+	}
+	rec = r.do("POST", "/api/v1/deployments", body)
+	code, params := errorBody(t, rec.Body.String())
+	if rec.Code != 400 || code != "COMPUTE_NETWORK_RESOURCE" || params["node"] != node || params["resource"] != "BKCL_RDMA_NICS" {
+		t.Fatalf("create %d %.700s", rec.Code, rec.Body.String())
+	}
+	if deps, err := r.store.ListDeployments(); err != nil || len(deps) != 0 {
+		t.Fatalf("saved %d deployments, err=%v", len(deps), err)
 	}
 }
 

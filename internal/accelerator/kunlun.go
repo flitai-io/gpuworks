@@ -3,6 +3,9 @@ package accelerator
 // KunlunSDKBinDir is the XRE SDK's CLI directory on the host.
 const KunlunSDKBinDir = "/usr/local/xpu/bin"
 
+// KunlunRDMANICsEnv lists the verified network devices for this BKCL rank.
+const KunlunRDMANICsEnv = "BKCL_RDMA_NICS"
+
 const kunlunControlDevice = "/dev/xpuctrl"
 
 // KunlunPrecheckCommand lists cards on an SSH target before agent installation.
@@ -43,6 +46,7 @@ var kunlunVendor = vendorSpec{
 	// Engine sleep, PD and CPU weight offload are not offered on the P800.
 	supports:            []Feature{FeatureMultiNode, FeatureKVDiskTier, FeaturePipelineParallel, FeatureDataParallel, FeatureExternalKVCache},
 	collectiveInterface: true,
+	hostRDMANetDevsEnv:  KunlunRDMANICsEnv,
 	ownCatalogImage:     true,
 
 	cardChecks:  true,

@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"testing"
 
@@ -28,10 +27,11 @@ func TestSingleOAMProfileAgainstTwoFixedNodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		card := proto.GPUInfo{Index: 0, UUID: node + "-card", Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true}
-		if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: testManagement(fmt.Sprintf("192.0.2.%d", 10+i)), GPUs: []proto.GPUInfo{card}}); err != nil {
+		if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: kunlunRankInventory(i), GPUs: []proto.GPUInfo{card}}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	attachKunlunNetwork(t, r.store, nodes...)
 	req := map[string]any{"name": "single-card", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-xre502146", "nnodes": 2, "node_uuid": nodes[0], "node_uuids": nodes, "placement": map[string]int{"tp": 2, "pp": 1}}
 	for _, distributed := range []bool{true, false} {
 		if !distributed {
