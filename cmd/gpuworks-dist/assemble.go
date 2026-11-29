@@ -177,35 +177,7 @@ func assemble(in assembleInput) (distribution.Index, error) {
 		}
 	}
 
-	images, err := manifest.Parse(in.ImageCatalog)
-	if err != nil {
-		return distribution.Index{}, fmt.Errorf("image catalog: %w", err)
-	}
-	imageFile, err := writeBlob(in.OutDir, "catalog/images/"+sha256Hex(in.ImageCatalog)+".json", in.ImageCatalog)
-	if err != nil {
-		return distribution.Index{}, err
-	}
-	index.ImageCatalog = &distribution.CatalogFile{Version: images.CatalogVersion, File: imageFile}
-	if images.SchemaVersion == manifest.RunnerSchema {
-		index.ImageCatalogV4 = index.ImageCatalog
-		legacy, err := manifest.LegacyCatalog(in.ImageCatalog)
-		if err != nil {
-			return distribution.Index{}, err
-		}
-		desc, err := manifest.Parse(legacy)
-		if err != nil {
-			return distribution.Index{}, err
-		}
-		file, err := writeBlob(in.OutDir, "catalog/images/"+sha256Hex(legacy)+".json", legacy)
-		if err != nil {
-			return distribution.Index{}, err
-		}
-		index.ImageCatalog = &distribution.CatalogFile{Version: desc.CatalogVersion, File: file}
-		in.ImageCatalog = legacy
-	}
-	// Keep the fixed channel URL compatible with older offline servers.
-	// New servers obtain the full catalog through the signed index.
-	if _, err := writeBlob(in.OutDir, in.Channel+"/manifest.json", in.ImageCatalog); err != nil {
+	if err := writeImageCatalogs(in, &index); err != nil {
 		return distribution.Index{}, err
 	}
 
@@ -337,4 +309,52 @@ func envOr(name, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// writeImageCatalogs publishes each format at the index key its readers know.
+func writeImageCatalogs(in assembleInput, index *distribution.Index) error {
+	images, err := manifest.Parse(in.ImageCatalog)
+	if err != nil {
+		return fmt.Errorf("image catalog: %w", err)
+	}
+	write := func(body []byte) (*distribution.CatalogFile, error) {
+		m, err := manifest.Parse(body)
+		if err != nil {
+			return nil, err
+		}
+		f, err := writeBlob(in.OutDir, "catalog/images/"+sha256Hex(body)+".json", body)
+		if err != nil {
+			return nil, err
+		}
+		return &distribution.CatalogFile{Version: m.CatalogVersion, File: f}, nil
+	}
+	if images.SchemaVersion == manifest.DownloadSizeSchema {
+		index.ImageCatalogV5, err = write(in.ImageCatalog)
+		if err != nil {
+			return err
+		}
+		body, err := manifest.RunnerCatalog(images)
+		if err != nil {
+			return err
+		}
+		index.ImageCatalogV4, err = write(body)
+		if err != nil {
+			return err
+		}
+	} else if images.SchemaVersion == manifest.RunnerSchema {
+		index.ImageCatalogV4, err = write(in.ImageCatalog)
+		if err != nil {
+			return err
+		}
+	}
+	legacy, err := manifest.LegacyCatalog(in.ImageCatalog)
+	if err != nil {
+		return err
+	}
+	index.ImageCatalog, err = write(legacy)
+	if err != nil {
+		return err
+	}
+	_, err = writeBlob(in.OutDir, in.Channel+"/manifest.json", legacy)
+	return err
 }

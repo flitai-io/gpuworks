@@ -16,6 +16,9 @@ import (
 // RunnerSchema carries automatic selection constraints and registry manifest digests.
 const RunnerSchema = 4
 
+// DownloadSizeSchema adds the measured compressed registry download size.
+const DownloadSizeSchema = 5
+
 type Manifest struct {
 	SchemaVersion  int              `json:"schema_version"`
 	CatalogVersion string           `json:"catalog_version"`
@@ -51,6 +54,7 @@ type ManifestVersion struct {
 	RegistrySources  []string `json:"registry_sources,omitempty"`
 	BlobSHA256       string   `json:"blob_sha256,omitempty"`
 	SizeBytes        int64    `json:"size_bytes,omitempty"`
+	DownloadBytes    int64    `json:"download_size_bytes,omitempty"`
 	// BlobSHA256, SizeBytes and Blob are written by older catalogs (the
 	// retired offline package). They are still parsed so such a manifest's
 	// sha256 verifies; the generator no longer produces them.
@@ -75,7 +79,7 @@ type CommonEnv struct {
 }
 
 func (m Manifest) Validate() error {
-	if m.SchemaVersion != 2 && m.SchemaVersion != 3 && m.SchemaVersion != RunnerSchema {
+	if m.SchemaVersion < 2 || m.SchemaVersion > DownloadSizeSchema {
 		return fmt.Errorf("unsupported manifest schema_version %d", m.SchemaVersion)
 	}
 	if strings.TrimSpace(m.CatalogVersion) == "" {
@@ -93,7 +97,7 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("series %q must contain at least one version", s.Name)
 		}
 		for _, v := range s.Versions {
-			if m.SchemaVersion != RunnerSchema && (v.AutoSelect != "" || v.RegistryDigest != "") {
+			if m.SchemaVersion < RunnerSchema && (v.AutoSelect != "" || v.RegistryDigest != "") {
 				return fmt.Errorf("%s: selection policy and registry digest require schema %d", v.ImageRef, RunnerSchema)
 			}
 			switch v.AutoSelect {
@@ -110,6 +114,12 @@ func (m Manifest) Validate() error {
 				if _, err := hex.DecodeString(hexDigest); !ok || len(hexDigest) != 64 || err != nil {
 					return fmt.Errorf("%s: invalid registry digest", v.ImageRef)
 				}
+			}
+			if v.DownloadBytes < 0 {
+				return fmt.Errorf("%s: download_size_bytes must be non-negative", v.ImageRef)
+			}
+			if m.SchemaVersion < DownloadSizeSchema && v.DownloadBytes != 0 {
+				return fmt.Errorf("%s: non-zero download_size_bytes requires schema %d (got %d)", v.ImageRef, DownloadSizeSchema, m.SchemaVersion)
 			}
 			if err := ValidateTagged(v.ImageRef); err != nil {
 				return err

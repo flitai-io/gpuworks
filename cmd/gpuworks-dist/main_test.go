@@ -94,6 +94,17 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	if err != nil || m.SchemaVersion != 3 || m.CatalogVersion != index.ImageCatalog.Version || !bytes.Equal(legacy, readTree(t, in.OutDir, "nightly/manifest.json")) {
 		t.Fatalf("legacy catalog %s: %v", m.CatalogVersion, err)
 	}
+	if index.ImageCatalogV4 == nil || index.ImageCatalogV5 == nil {
+		t.Fatal("missing schema 4 or schema 5 catalog in the signed index")
+	}
+	runner := readTree(t, in.OutDir, index.ImageCatalogV4.Path)
+	v4, err := manifest.Parse(runner)
+	if err != nil || v4.SchemaVersion != manifest.RunnerSchema || v4.CatalogVersion != index.ImageCatalogV4.Version || bytes.Contains(runner, []byte("download_size_bytes")) {
+		t.Fatalf("schema 4 catalog %s: %v", v4.CatalogVersion, err)
+	}
+	if !bytes.Contains(runner, []byte("auto_select")) || !bytes.Contains(runner, []byte("registry_digest")) {
+		t.Fatal("schema 4 catalog lost selection policy or registry digest")
+	}
 	if !bytes.Equal(readTree(t, in.OutDir, index.CurrentImageCatalog().Path), imagecatalog.SeedJSON()) {
 		t.Fatal("current catalog differs from seed")
 	}

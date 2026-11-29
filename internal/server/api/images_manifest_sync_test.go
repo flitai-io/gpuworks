@@ -353,28 +353,68 @@ func TestSyncImageForceReachesThePullUnsourced(t *testing.T) {
 	}
 }
 
-func TestChannelUsesSelectionAwareCatalogForStatusAndSync(t *testing.T) {
+func TestChannelUsesMeasuredCatalogForStatusAndSync(t *testing.T) {
 	run := newImageManifestRun(t)
 	c := newTestChannel(t)
 	c.publishImageCatalog(imagecatalog.SeedJSON())
-	c.index.ImageCatalogV4 = c.index.ImageCatalog
+	c.index.ImageCatalogV5 = c.index.ImageCatalog
 	want := c.imagePath
+	seed, err := manifest.Parse(imagecatalog.SeedJSON())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v4, err := manifest.RunnerCatalog(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.publishImageCatalog(v4)
+	c.index.ImageCatalogV4 = c.index.ImageCatalog
 	c.publishImageCatalog([]byte(upstreamManifest))
 	run.useChannel(c)
 	status := getUpdateStatus(t, run)
-	if status.ImageCatalog.Latest != c.index.ImageCatalogV4.Version || !status.ImageCatalog.UpdateAvailable {
+	if status.ImageCatalog.Latest != c.index.ImageCatalogV5.Version || !status.ImageCatalog.UpdateAvailable {
 		t.Fatalf("channel status %+v", status.ImageCatalog)
 	}
 	rec := run.do(http.MethodPost, "/api/v1/images/sync", "", "")
 	if rec.Code != http.StatusOK || !slices.Contains(c.requested(), want) {
 		t.Fatalf("sync %d, requested %v", rec.Code, c.requested())
 	}
-	if applied := getUpdateStatus(t, run); applied.ImageCatalog.Current != c.index.ImageCatalogV4.Version || applied.ImageCatalog.UpdateAvailable {
+	if applied := getUpdateStatus(t, run); applied.ImageCatalog.Current != c.index.ImageCatalogV5.Version || applied.ImageCatalog.UpdateAvailable {
 		t.Fatalf("after sync: %+v", applied.ImageCatalog)
 	}
 	row, err := run.store.ImageByRef("gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4")
-	if err != nil || row.AutoSelect != "arm64" || !strings.Contains(row.RegistrySources, "swr.") {
+	if err != nil || row.DownloadBytes == 0 || row.AutoSelect != "arm64" || !strings.Contains(row.RegistrySources, "swr.") {
 		t.Fatalf("template row %+v: %v", row, err)
+	}
+}
+
+func TestChannelSchema4SyncPreservesDownloadSize(t *testing.T) {
+	run := newImageManifestRun(t)
+	c := newTestChannel(t)
+	seed, err := manifest.Parse(imagecatalog.SeedJSON())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v4, err := manifest.RunnerCatalog(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ref = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
+	before, err := run.store.ImageByRef(ref)
+	if err != nil || before.DownloadBytes == 0 {
+		t.Fatalf("seed measurement: %+v, %v", before, err)
+	}
+	c.publishImageCatalog(v4)
+	c.index.ImageCatalogV4 = c.index.ImageCatalog
+	c.publishImageCatalog([]byte(upstreamManifest))
+	run.useChannel(c)
+	rec := run.do(http.MethodPost, "/api/v1/images/sync", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sync %d: %s", rec.Code, rec.Body.String())
+	}
+	after, err := run.store.ImageByRef(ref)
+	if err != nil || after.DownloadBytes != before.DownloadBytes || after.AutoSelect != before.AutoSelect {
+		t.Fatalf("schema 4 replaced measurement or selection metadata: %+v, %v", after, err)
 	}
 }
 
@@ -396,7 +436,7 @@ func TestUploadLegacyProjectionLeavesActiveCatalogUntouched(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != http.StatusBadRequest || response.Code != "IMAGE_MANIFEST_LEGACY_PROJECTION" || len(response.Params) != 1 || response.Params["path"] != "image_catalog_v4.path" {
+	if rec.Code != http.StatusBadRequest || response.Code != "IMAGE_MANIFEST_LEGACY_PROJECTION" || len(response.Params) != 1 || response.Params["path"] != "image_catalog_v5.path" {
 		t.Fatalf("rejection %d: %s", rec.Code, rec.Body.String())
 	}
 	state, err := run.store.OfficialCatalogState()
