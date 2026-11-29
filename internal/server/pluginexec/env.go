@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
 // The descriptors a plugin inherits, in the order the server passes them.
@@ -24,7 +26,7 @@ var inherited = []string{
 }
 
 // set are the variables the server sets for every plugin.
-var set = []string{"HOME", "TMPDIR", "LANG", "GWX_PROTOCOL", "GWX_SERVE_FD", "GWX_HOST_FD"}
+var set = []string{"HOME", "TMPDIR", "LANG", "GWX_PROTOCOL", "GWX_SERVE_FD", "GWX_HOST_FD", extapi.EnvStartupMode}
 
 // Environ is a plugin's environment: the allowed variables of the server's
 // environment, HOME and TMPDIR at the plugin's directories, LANG=C.UTF-8 and

@@ -26,6 +26,8 @@ A plugin requiring `lifecycle.maintenance@1` implements `POST /gwx/v1/maintenanc
 Before returning 204, the plugin closes task admission, checks queued and running work, and persists external runtime state. GPUWorks snapshots the plugin data directory. A control-plane upgrade also needs a coordinated external runtime backup.
 
 
+Before the handshake, a maintenance-aware plugin can read the host-provided `GWX_STARTUP_MODE`. With `installed`, a plugin may offer administrator repair for invalid saved configuration. With `upgrade`, the candidate should fail initialization so the host can roll back. Older hosts may omit the variable and plugins should handle that case conservatively. The value describes startup only.
+
 While an upgraded version is under its health gate, it keeps task admission closed. It queries `GET /host/v1/maintenance/ready` for permission to admit work. A response of `{"ready":false}` permits health probes while the background runner stays inactive.
 
 The pure-Go SQLite dependency reads the static network protocol and service databases during process initialization. The Linux plugin sandbox grants read-only access to `/etc/protocols` and `/etc/services`.
@@ -33,4 +35,4 @@ The pure-Go SQLite dependency reads the static network protocol and service data
 <!-- translation-source-sha256: 5819a87292b781c57563efd8aea098a09ed1f36d774d32190175db86af7ffe83 # Plugin administration, model calls, and maintenance -->
 <!-- translation-source-sha256: 7d07488be260e7673a1e3728e491e19c1db69b798c8585e7b157c91f7040da8d ## Administration iframe -->
 <!-- translation-source-sha256: 3e561a8b1a696020911b797337757bc5339f62999278642b7f34d642ae8dbbbe ## Model calls -->
-<!-- translation-source-sha256: 6761a4d277b3c7a9179c773219901a9666a9dd9909b97ac898b0fd515063b7f5 ## Maintenance preflight -->
+<!-- translation-source-sha256: 788a3588ca30205ebaf9238b872e6674a8b35f7117cb202e02e08a7edc97169f ## Maintenance preflight -->

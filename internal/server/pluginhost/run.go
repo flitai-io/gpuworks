@@ -107,6 +107,17 @@ func (i *instance) runOnce() (o outcome, upSince time.Time) {
 	}
 	prof := i.profile()
 	env := pluginexec.Environ(h.cfg.Environ, spec.DataDir, spec.TmpDir, extapi.ProtocolMajor)
+	if spec.Approved[extapi.CapMaintenance] > 0 && h.cfg.MaintenanceReady != nil {
+		installed, err := h.cfg.MaintenanceReady(spec.ID)
+		if err != nil {
+			return startFailed(spec.ID, err), time.Time{}
+		}
+		mode := extapi.StartupUpgrade
+		if installed {
+			mode = extapi.StartupInstalled
+		}
+		env = append(env, extapi.EnvStartupMode+"="+mode)
+	}
 	proc, err := h.spawner.Spawn(context.Background(), SpawnRequest{Spec: spec, Profile: prof, Env: env})
 	if err != nil {
 		return startFailed(spec.ID, err), time.Time{}
