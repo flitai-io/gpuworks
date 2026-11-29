@@ -110,9 +110,10 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		return fail(err.Error())
 	}
 	devices = append(devices, agentruntime.Device{Path: "/dev/xpuctrl", Access: agentruntime.DeviceAccessAll})
+	visible := strings.Join(logical, ",")
 	return RuntimeInjection{
-		ClearEnv: []string{"XPU_VISIBLE_DEVICES"},
-		Env:      map[string]string{"XPU_VISIBLE_DEVICES": strings.Join(logical, ",")},
+		ClearEnv: []string{"XPU_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"},
+		Env:      map[string]string{"XPU_VISIBLE_DEVICES": visible, "CUDA_VISIBLE_DEVICES": visible},
 		Grant: agentruntime.DeviceGrant{
 			// The plain runtime, so that a node whose default runtime
 			// injects another vendor's devices cannot add them.
