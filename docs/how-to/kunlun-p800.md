@@ -2,7 +2,7 @@
 
 ## 当前能力
 
-P800 PCIe / KL3 使用 `kunlunxin` 厂商和 `xre` 框架，已验证的运行时为 Linux amd64 上的 Docker 和 nerdctl；runveil 尚未开放。该组合支持整卡 TP（Tensor Parallelism，张量并行）、PP（Pipeline Parallelism，流水线并行）和引擎 DP（Data Parallelism，数据并行）。镜像与模型须支持所选组合；跨节点部署另须满足下文通信前提。PD、分区、sleep 和 CPU 权重卸载（`cpu_offload_gb`）尚未开放。多个平台副本、引擎 DP 和跨机 TP 是不同拓扑。
+P800 PCIe / KL3 使用 `kunlunxin` 厂商和 `xre` 框架，已验证的运行时为 Linux amd64 上的 Docker 和 nerdctl；runveil 尚未开放。该组合支持整卡 TP（Tensor Parallelism，张量并行）、PP（Pipeline Parallelism，流水线并行）和引擎 DP（Data Parallelism，数据并行）。镜像与模型须支持所选组合；跨节点部署另须满足下文通信前提。PD、分区、sleep 和 CPU 权重卸载（`cpu_offload_gb`）尚未开放。多个平台副本、引擎 DP 和跨机 TP 是不同拓扑。 P800 OAM 的设备准入及模型验证范围见下文单卡档说明。
 
 复用宿主已有 Docker daemon。独立 socket/data-root 不隔离宿主网络；不要在同一网络命名空间另起使用 `--bridge=none` 的 dockerd，这可能删除已有 `docker0`。镜像或推理测试不需要重启现有 Docker，离线探针使用容器级 `--network none`。
 
@@ -18,7 +18,9 @@ GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要
 
 “推理模板”内置 Qwen3-0.6B 和 Qwen3.8-27B 的 P800 档位。搜索模型并选择 Qwen 组织，即可查看“昆仑 P800 · BF16 权重 / FP16 计算”。这两个档位保留官方 BF16 权重，加载时使用 FP16 计算，不是量化权重，也不表示镜像中的所有算子支持 BF16。选择其他计算精度前须验证对应模型和镜像。27B 档位标注“纯文本”，使用 `--language-model-only`，不表示视觉路径已验证。
 
-这两个内置档位仅接受一张 96 GiB `P800 PCIe`，不将通用 TP/PP/DP 能力当作这两条模型配置的多卡验收；P800 OAM 尚未验证，不能通过修改卡名或放宽谓词视为兼容。
+这两个内置档位可选择一张 96 GiB 级的 P800 PCIe 或 P800 OAM。Agent 在创建容器前核对 KL3、PCI 身份和设备节点。PCIe 已完成单卡推理验证；OAM 已覆盖型号匹配和设备准入测试，这两个单卡档位在 OAM 上的端到端推理仍待验收。另行导入的多卡模板保留各自的卡型限制。
+
+若旧部署连续失败并提示 `Kunlun device is not a supported P800 PCIe/KL3`，升级控制端后还须在“计算节点”升级实际运行该部署的 Agent，待重新上线后重试。XRE 驱动兼容性显示 `unknown` 只表示缺少对应兼容性规则，允许继续部署。
 
 27B 的默认上下文为 8192 token（输入与输出合计），最多并发一个序列；更长上下文需重新评估显存并验证。权重来源可选固定 revision 的 Hugging Face 或 ModelScope 原版。
 
@@ -69,8 +71,8 @@ Qwen3-0.6B 的 eager 默认不变；这不是所有昆仑部署的全局默认�
 
 1. 在两节点准备相同的已验证镜像。记录不可变摘要、引擎版本及镜像中的实际 Python/入口路径，不以同名 CUDA 兼容字段判断原生运行能力。
 2. 登记本地权重时填写完整仓库标识，例如 `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`。目录短名不是仓库标识；已有相同文件可以登记规范身份，无需复制或下载。
-3. 导入 spec 时，`weights.sources[].repo_id` 必须与模型 `source_id` 对应，`gpus.vendor` 为 `kunlunxin`，卡名谓词匹配 `P800 PCIe`。缺少 spec 或身份不对应会导致 Web 无兼容档位。
-4. spec 使用镜像中已验证的直接入口 `/opt/vllm025-venv/bin/vllm serve`，明确 dtype、上下文和显存参数。agent 统一注入容器逻辑编号的 `XPU_VISIBLE_DEVICES`，模板中的 `CUDA_VISIBLE_DEVICES=${LOCAL_VISIBLE_DEVICES}` 也使用容器逻辑编号，不能把宿主编号当作容器逻辑编号。
+3. 导入 spec 时，`weights.sources[].repo_id` 必须与模型 `source_id` 对应，`gpus.vendor` 为 `kunlunxin`，卡名谓词匹配该 spec 适用的板卡型号。缺少 spec 或身份不对应会导致 Web 无兼容档位。
+4. spec 使用镜像中已验证的直接入口 `/opt/vllm025-venv/bin/vllm serve`，明确 dtype、上下文和显存参数。agent 按每个节点实际分配的卡设置 `XPU_VISIBLE_DEVICES` 和 `CUDA_VISIBLE_DEVICES`。例如，每节点两张卡时两个值都是 `0,1`，每节点一张卡时都是 `0`。
 5. 单卡 spec 可明确固定 TP=1；跨机 spec 的 placement resolver 应核对每节点卡数，并把全局 TP 留给部署。两节点各两卡的请求使用 TP=4、PP=1、nnodes=2，而不是在 resolver 返回 TP=2。
 
 ## 单机 PP 与 DP
@@ -98,6 +100,6 @@ DP 镜像必须正确处理每个 rank 已分片的设备映射：当 `assigned_
 
 相关支持边界见 [厂商支持矩阵](../reference/support-matrix.md)。
 
-硬件目录显示 `Kunlunxin P800 PCIe`，厂商存为 `kunlunxin`；spec 匹配前 `NormalizeGPUName` 去掉品牌前缀，因此已审核的 `^P800 PCIe$` 谓词仍可匹配。硬件身份随运行时与模型组合的验证进入能力选择。Partition 可用性由动态分区能力检查给出，不设静态 Partition 功能轴。引擎 PD 模式仍由引擎 Profile 定义；厂商限制只定义在 accelerator 能力表，`ProfileForTarget` 根据它派生该目标可用的 PD 模式。
+硬件目录显示 `Kunlunxin P800 PCIe` 和 `Kunlunxin P800 OAM`，厂商存为 `kunlunxin`。内置单卡模板同时匹配带品牌前缀的目录名称和节点上报的名称。硬件身份随运行时与模型组合的验证进入能力选择。Partition 可用性由动态分区能力检查给出，不设静态 Partition 功能轴。引擎 PD 模式仍由引擎 Profile 定义；厂商限制只定义在 accelerator 能力表，`ProfileForTarget` 根据它派生该目标可用的 PD 模式。
 
 模型目录保留 Qwen3.8-27B 的多模态元数据；试验场根据正在服务的实例启动参数识别 `--language-model-only`，该部署只显示文本输入，同一权重的其他视觉部署不受影响。

@@ -170,11 +170,11 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 				t.Fatalf("%s: wrong interpreter or compute precision", model.ModelID)
 			}
 			// The agent reports the normalized name, while Add Chip uses the
-			// branded hardware-catalog label. Both identify the same PCIe card.
+			// branded hardware-catalog label. Accept both reported P800 form factors.
 			for _, card := range []struct {
 				name string
 				want bool
-			}{{"P800 PCIe", true}, {"Kunlunxin P800 PCIe", true}, {"P800 OAM", false}, {"Kunlunxin P800 OAM", false}, {"P800 PCIe-compatible", false}} {
+			}{{"P800 PCIe", true}, {"Kunlunxin P800 PCIe", true}, {"P800 OAM", true}, {"Kunlunxin P800 OAM", true}, {"P800 OAM-compatible", false}, {"P800 PCIe-compatible", false}} {
 				match := chipmatch.Evaluate(chipmatch.GPU{Vendor: accelerator.VendorKunlunxin, Name: card.name}, chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name})
 				if match.Matched != card.want {
 					t.Fatalf("%s match %q = %v, want %v", model.ModelID, card.name, match.Matched, card.want)
@@ -183,6 +183,14 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 			resolved, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: 1, MinMemoryGiB: 96})
 			if err != nil || resolved.Reason != "" {
 				t.Fatalf("%s: %v %+v", model.ModelID, err, resolved)
+			}
+			tooSmall, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: 1, MinMemoryGiB: 64})
+			if err != nil || tooSmall.Reason == "" {
+				t.Fatalf("%s: low-memory placement = %+v, err = %v", model.ModelID, tooSmall, err)
+			}
+			twoRanks, err := placement.Resolve(t.Context(), spec.Placement.Resolver, placement.GPU{NNodes: 2, Count: 1, MinMemoryGiB: 96})
+			if err != nil || twoRanks.Reason == "" {
+				t.Fatalf("%s allowed one card on each of two nodes: %+v, %v", model.ModelID, twoRanks, err)
 			}
 			for _, count := range []int{0, 2, 4, 8} {
 				rejected, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, MinMemoryGiB: 96})

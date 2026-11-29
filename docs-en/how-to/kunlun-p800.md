@@ -2,7 +2,7 @@
 
 ## Current Capabilities
 
-P800 PCIe / KL3 uses vendor `kunlunxin` and framework `xre`. Validated runtimes are Docker and nerdctl on Linux amd64; runveil is not enabled. This combination supports whole-card TP (Tensor Parallelism), PP (Pipeline Parallelism) and engine DP (Data Parallelism). The image and model must support the chosen combination; cross-node deployments also require the communication prerequisites below. PD, partitions, sleep and CPU weight offload (`cpu_offload_gb`) remain unavailable. Platform replicas, engine DP and cross-node TP are distinct topologies.
+P800 PCIe / KL3 uses vendor `kunlunxin` and framework `xre`. Validated runtimes are Docker and nerdctl on Linux amd64; runveil is not enabled. This combination supports whole-card TP (Tensor Parallelism), PP (Pipeline Parallelism) and engine DP (Data Parallelism). The image and model must support the chosen combination; cross-node deployments also require the communication prerequisites below. PD, partitions, sleep and CPU weight offload (`cpu_offload_gb`) remain unavailable. Platform replicas, engine DP and cross-node TP are distinct topologies. The single-card profile section describes OAM device admission and model validation.
 
 Reuse the host’s existing Docker daemon. Independent sockets/data roots do not isolate host networking. Do not launch another dockerd with `--bridge=none` in the same network namespace: it can remove the existing `docker0`. Image and inference testing does not require restarting Docker; offline probes use container-level `--network none`.
 
@@ -18,7 +18,9 @@ The **Images → System** catalog provides **vLLM · XRE**, with XRE `5.0.21.46`
 
 The built-in catalog includes P800 profiles for Qwen3-0.6B and Qwen3.8-27B. Search for the model and select Qwen to see **Kunlun P800 single GPU · BF16 weights / FP16 compute**. These profiles retain original BF16 weights and load them for FP16 computation. This is not weight quantization and does not claim that every operator supports BF16. Validate the model/image combination before changing precision. The 27B profile is marked **Text** and uses `--language-model-only`; it does not claim a verified vision path.
 
-Both built-in profiles accept exactly one 96 GiB `P800 PCIe`; general TP/PP/DP support is not acceptance for these model recipes. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility.
+Both built-in profiles accept one 96 GiB-class P800 PCIe or P800 OAM. Before creating the container, the agent checks the KL3 architecture, PCI identity and device nodes. Single-card inference has been verified on PCIe. OAM model matching and device admission have regression coverage. End-to-end acceptance of these two single-card profiles on OAM is pending. Separately imported multi-GPU profiles retain their own card predicates.
+
+If an older deployment repeatedly reports `Kunlun device is not a supported P800 PCIe/KL3`, upgrade the control plane and then upgrade the agent on its compute node. Retry after the node reconnects. An `unknown` XRE driver advisory means no compatibility rule is available for that combination and allows deployment to proceed.
 
 The recipe sets `--max-num-batched-tokens` to 256. Long inputs require multiple chunked-prefill iterations, so time to the first token grows with input length. An 8192-token context limit does not mean that a long prompt is processed in one iteration; revalidate memory and graph settings before increasing the batch budget.
 
@@ -67,8 +69,8 @@ Existing private environments can still use the [importable package](../../build
 
 1. Prepare the same verified image on both nodes. Record immutable digests, engine version and the actual Python/entrypoint paths. CUDA-compatible fields do not establish native runtime support.
 2. Register local weights with their full repository identity, such as `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`. A short directory name is not a repository identity. Existing files can be registered correctly without copying or downloading them.
-3. A spec’s `weights.sources[].repo_id` must match the model’s `source_id`; set `gpus.vendor` to `kunlunxin` and match the `P800 PCIe` card name. Missing specs or mismatched identities leave the Web form without a compatible profile.
-4. Use the image's verified direct entrypoint `/opt/vllm025-venv/bin/vllm serve` with explicit dtype, context and memory settings. The agent injects container-logical `XPU_VISIBLE_DEVICES`, and the template's `CUDA_VISIBLE_DEVICES=${LOCAL_VISIBLE_DEVICES}` also uses container-logical indexes. Do not mistake host indexes for container-logical indexes.
+3. A spec’s `weights.sources[].repo_id` must match the model’s `source_id`; set `gpus.vendor` to `kunlunxin` and match the card names supported by that spec. Missing specs or mismatched identities leave the Web form without a compatible profile.
+4. Use the image's verified direct entrypoint `/opt/vllm025-venv/bin/vllm serve` with explicit dtype, context and memory settings. The agent sets both `XPU_VISIBLE_DEVICES` and `CUDA_VISIBLE_DEVICES` from each node’s allocation. Both are `0,1` for two cards per node and `0` for one card per node.
 5. A single-card spec may fix TP=1. A cross-node placement resolver checks local card count but leaves global TP to the deployment: two nodes with two cards each use TP=4, PP=1, nnodes=2, not TP=2 from the resolver.
 
 ## Single-Node PP and DP
@@ -96,13 +98,13 @@ For real-hardware acceptance, verify each node on one card first, then collectiv
 
 See the [vendor support matrix](../reference/support-matrix.md) for related boundaries.
 
-The hardware catalog displays `Kunlunxin P800 PCIe` and stores vendor `kunlunxin`; `NormalizeGPUName` removes the brand before spec matching, so the reviewed `^P800 PCIe$` predicate still matches. Hardware identity feeds capability selection as runtime and model combinations are validated. Partition availability comes from the dynamic partition capability check; there is no static Partition feature axis. The engine Profile still defines engine PD modes. Vendor restrictions are defined only in the accelerator capability table; `ProfileForTarget` derives the modes available on that target from it.
+The hardware catalog lists `Kunlunxin P800 PCIe` and `Kunlunxin P800 OAM` under the vendor `kunlunxin`. The built-in single-card profiles match both the branded catalog names and the names reported by the node. Hardware identity feeds capability selection as runtime and model combinations are validated. Partition availability comes from the dynamic partition capability check; there is no static Partition feature axis. The engine Profile still defines engine PD modes. Vendor restrictions are defined only in the accelerator capability table; `ProfileForTarget` derives the modes available on that target from it.
 
 The 27B profile defaults to an 8192-token input/output budget and one concurrent sequence. Longer contexts require memory evaluation and validation. Both Hugging Face and ModelScope sources pin original, unquantized weights to a revision. The shared model retains its multimodal metadata; Playground reads serving launch arguments and offers only text input for a `--language-model-only` deployment, without changing other deployments of those weights.
 
 <!-- translation-source-sha256: 7086d2fdebb1ac9fdf605e47cfe21bfc1899c159a23d00276789151f152be7ba # Kunlun P800 Deployment -->
-<!-- translation-source-sha256: 7c94217e7c58d84cddbba35cd1d81faa3b0d15f6a20b5e528329a94d0b48f731 ## Current Capabilities -->
-<!-- translation-source-sha256: 9a84d94b8006309f8220bc9facb2018879aaa851281a051836fed19612e7a22b ## Images and Model Profiles -->
+<!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
+<!-- translation-source-sha256: b5c09f60b83c2804ad6ff5714e35df407b9d03bc70ff6666e17562dc2dc768e2 ## Images and Model Profiles -->
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 <!-- translation-source-sha256: ef1df9f88bf7eeb78e881146831659eb1cec0ef279ac448f16f7db01da788b26 ## Two-Node Communication Prerequisites -->
-<!-- translation-source-sha256: 5fc3c914a9a246e868dfb5c6edbea58bb0a3baf0bdc787d14fc0f56703bb734e ## Validation and Boundaries -->
+<!-- translation-source-sha256: 58c06848876e16d18401eba50c0dd39f5e152d6182a920f94403a06f2e97f392 ## Validation and Boundaries -->
