@@ -1,6 +1,7 @@
 package accelerator
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -52,6 +53,8 @@ const (
 
 type pciVendor struct {
 	name string
+	// A shared PCI vendor ID identifies this accelerator only for its documented device IDs.
+	onlyDevices []uint32
 	// classes are exact class values (class >> 8) this vendor's
 	// accelerators report.
 	classes []uint32
@@ -79,6 +82,14 @@ var pciVendors = func() map[uint32]pciVendor {
 			vendor := *spec.pci
 			vendor.name = spec.id
 			vendors[spec.pciID] = vendor
+			for id, devices := range spec.pciAliases {
+				if len(devices) == 0 {
+					continue
+				}
+				alias := vendor
+				alias.onlyDevices = devices
+				vendors[id] = alias
+			}
 		}
 	}
 	return vendors
@@ -134,7 +145,7 @@ func VendorForPCI(vendorID, deviceID, class uint32, driver string) string {
 }
 
 func (v pciVendor) accepts(deviceID, class uint32, driver string) bool {
-	if v.isNotAnAccelerator(deviceID) {
+	if !v.acceptsDeviceID(deviceID) {
 		return false
 	}
 	for _, want := range v.classes {
@@ -155,13 +166,11 @@ func (v pciVendor) accepts(deviceID, class uint32, driver string) bool {
 	return false
 }
 
-func (v pciVendor) isNotAnAccelerator(deviceID uint32) bool {
-	for _, want := range v.notAccelerators {
-		if deviceID == want {
-			return true
-		}
-	}
-	return false
+// A dedicated vendor is open to future accelerator models. A shared PCI
+// ID needs an explicit match even when the bound driver normally identifies it.
+func (v pciVendor) acceptsDeviceID(id uint32) bool {
+	return (v.onlyDevices == nil || slices.Contains(v.onlyDevices, id)) &&
+		!slices.Contains(v.notAccelerators, id)
 }
 
 // UnknownAcceleratorFunction reports a PCI function that belongs to a
@@ -184,7 +193,7 @@ func UnknownAcceleratorFunction(vendorID, deviceID, class uint32, driver string)
 	if !known || driver == PCIDriverVFIO || vendor.accepts(deviceID, class, driver) {
 		return false
 	}
-	if vendor.isNotAnAccelerator(deviceID) {
+	if !vendor.acceptsDeviceID(deviceID) {
 		// A known fixed-function engine is not news; reporting it would put
 		// a permanent warning on every host that has one.
 		return false
@@ -240,16 +249,29 @@ func PCIVendorHex(id uint32) string {
 // to pciVendors, and a backend with its own copy would go on rejecting every
 // card while the probe and the scheduler accepted them.
 func SysfsVendorIs(vendor, sysfsVendor string) bool {
-	vendor = NormalizeVendor(vendor)
-	if vendor == "" {
-		return false
-	}
-	id, err := strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(strings.ToLower(sysfsVendor)), "0x"), 16, 32)
+	return SysfsPCIDeviceIs(vendor, sysfsVendor, "")
+}
+
+// SysfsPCIDeviceIs checks PCI identity before a backend grants a device.
+// For a shared vendor ID, the device attribute must also match our PCI table.
+func SysfsPCIDeviceIs(vendor, sysfsVendor, sysfsDevice string) bool {
+	id, err := parseSysfsPCIID(sysfsVendor)
 	if err != nil {
 		return false
 	}
 	known, ok := pciVendors[uint32(id)]
-	return ok && known.name == vendor
+	if !ok || known.name != NormalizeVendor(vendor) {
+		return false
+	}
+	if sysfsDevice == "" {
+		return len(known.onlyDevices) == 0
+	}
+	device, err := parseSysfsPCIID(sysfsDevice)
+	return err == nil && known.acceptsDeviceID(uint32(device))
+}
+
+func parseSysfsPCIID(raw string) (uint64, error) {
+	return strconv.ParseUint(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), "0x"), 16, 16)
 }
 
 // PCIDeviceLabel is what a card is called when no name is known for it:

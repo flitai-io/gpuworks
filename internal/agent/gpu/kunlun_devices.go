@@ -76,8 +76,13 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		if !ok || seen[n] {
 			return fail("invalid or duplicate Kunlun device selection")
 		}
-		if !strings.EqualFold(strings.TrimSpace(c.Name), "P800 PCIe") || !strings.EqualFold(strings.TrimSpace(c.Arch), "KL3") {
-			return fail("Kunlun device is not a supported P800 PCIe/KL3")
+		// PCIe and OAM are P800 form factors with the same KL3 device
+		// injection contract. Keep the explicit model and architecture gate;
+		// the PCI identity and character-device checks below still apply.
+		name := strings.TrimSpace(c.Name)
+		p800 := strings.EqualFold(name, "P800 PCIe") || strings.EqualFold(name, "P800 OAM")
+		if !p800 || !strings.EqualFold(strings.TrimSpace(c.Arch), "KL3") {
+			return fail("Kunlun device is not a supported P800 PCIe or OAM/KL3")
 		}
 		ecc, eccErr := strconv.ParseUint(strings.TrimSpace(c.ECC), 10, 64)
 		if eccErr == nil && ecc > 0 {
@@ -123,9 +128,22 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 func (p *KunlunProber) verifyKunlunDevice(bdf string, n int) (string, error) {
 	// Confirm the XML minor is bound to this PCI device in the native driver.
 	base := "/sys/bus/pci/devices/" + bdf
-	vendor, e := p.read(base + "/vendor")
-	if e != nil || !accelerator.SysfsVendorIs(p.Vendor(), string(vendor)) {
-		return "", errors.New("Kunlun PCI vendor cannot be verified")
+	vendorPath := base + "/vendor"
+	vendor, e := p.read(vendorPath)
+	if e != nil {
+		return "", fmt.Errorf("cannot read Kunlun PCI vendor at %s: %w", vendorPath, e)
+	}
+	// A dedicated vendor ID suffices on PCIe. For a shared PCI vendor
+	// such as Baidu, require the device ID from the very same BDF.
+	if !accelerator.SysfsVendorIs(p.Vendor(), string(vendor)) {
+		devicePath := base + "/device"
+		device, err := p.read(devicePath)
+		if err != nil {
+			return "", fmt.Errorf("cannot read Kunlun PCI device ID at %s: %w", devicePath, err)
+		}
+		if !accelerator.SysfsPCIDeviceIs(p.Vendor(), string(vendor), string(device)) {
+			return "", fmt.Errorf("unrecognized Kunlun PCI identity at %s: vendor %q, device %q", bdf, strings.TrimSpace(string(vendor)), strings.TrimSpace(string(device)))
+		}
 	}
 	node := "/dev/xpu" + strconv.Itoa(n)
 	dev, e := p.read(filepath.Join(base, "kunlun", filepath.Base(node), "dev"))
