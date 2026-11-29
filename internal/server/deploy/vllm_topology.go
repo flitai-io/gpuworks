@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"fmt"
+	"strings"
 
 	enginenames "gpuworks.ai/gpuworks/internal/engines"
 )
@@ -15,7 +16,7 @@ const (
 	tpFlagTP                 = "--tp"
 )
 
-var vllmTensorParallelFlags = []string{tpFlagTensorParallelSize, tpFlagTPSize, tpFlagTP}
+var vllmTensorParallelFlags = []string{tpFlagTensorParallelSize, tpFlagTPSize, tpFlagTP, "-tp"}
 
 // vllmDataParallelFlags is vLLM's data-parallel alias list, the injected
 // spelling first. --data-parallel-size-local is a per-node share of the same
@@ -34,7 +35,7 @@ func (vLLMEngine) SymbolizePreviewTP(launch ResolvedLaunch, templateResidual, us
 // then runs its default TP of one per replica, and the replicas' GPU count is
 // as certain as a stated TP would make it.
 func (vLLMEngine) ValidateTopology(launch ResolvedLaunch, params Params) error {
-	arguments := launchArguments(launch)
+	arguments := vllmTopologyArgs(launchArguments(launch))
 	tp, tpSet, tpSymbolic, err := topologyInteger(arguments, (vLLMEngine{}).TPFlags()...)
 	if err != nil {
 		return err
@@ -78,4 +79,21 @@ func (vLLMEngine) ValidateTopology(launch ResolvedLaunch, params Params) error {
 		return fmt.Errorf("tensor parallel %d × pipeline parallel %d requires %d GPUs, but placement assigned %d", tp, pp, tp*pp, world)
 	}
 	return nil
+}
+
+// FlexibleArgumentParser normalizes underscores in long option names before
+// parsing. Keep argv order and leave values (including inline values) intact.
+// The caller owns args.
+func vllmTopologyArgs(args []string) []string {
+	for i, arg := range args {
+		name, value, inline := strings.Cut(arg, "=")
+		if strings.HasPrefix(name, "--") && strings.Contains(name, "_") {
+			name = strings.ReplaceAll(name, "_", "-")
+			if inline {
+				name += "=" + value
+			}
+			args[i] = name
+		}
+	}
+	return args
 }
