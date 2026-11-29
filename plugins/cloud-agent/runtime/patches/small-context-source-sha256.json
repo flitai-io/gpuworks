@@ -1,0 +1,10 @@
+{
+  "upstream_commit": "f0d94882e89ab8d4098b5bb2f166adfb9ee0a0ab",
+  "files": {
+    "agent/agent_init.py": "6a1a4b4cc8304950578a4e04127440e279cc0c94c88d8ea019b72c7ec0625db0",
+    "agent/conversation_compression.py": "796494d28180659f2843599420840832e1f528ecad2110b498a59f53e34e6bcb",
+    "agent/context_compressor.py": "74cd0a55ad94bf8b354f85d97e235614e5542875a929613dd4946dafce89963c",
+    "agent/auxiliary_client.py": "c151d34d056abdb09937a8ccd02cf7990db561e594f750cc105f19b0dfe3dabe",
+    "agent/model_metadata.py": "9cb0ba165c5ec93094e6421d3a23572a03422a7974e92fd34b66f4d4742ef40b"
+  }
+}
