@@ -187,6 +187,9 @@ const (
 	// ErrorComputeNetworkRuntime: a node's container runtime cannot give a
 	// container what the group's network needs.
 	ErrorComputeNetworkRuntime = "COMPUTE_NETWORK_RUNTIME"
+	// ErrorComputeNetworkResource names the missing collective resource on one rank.
+	ErrorComputeNetworkResource   = "COMPUTE_NETWORK_RESOURCE"
+	ErrorDistributedCardSelection = "DISTRIBUTED_CARD_SELECTION"
 )
 
 // Catalog warning codes: a template that imports, yet will not behave as its

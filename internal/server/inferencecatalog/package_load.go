@@ -7,6 +7,8 @@ import (
 	"os"
 	"path"
 	"sort"
+
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 // LoadPackage reads a catalog rooted at fsys. It rejects files outside the
@@ -111,6 +113,17 @@ func loadPackageContents(fsys fs.FS, tolerant bool, manifest PackageManifest) (P
 			model = *readable
 		} else {
 			statedSpecs += stated
+		}
+		if manifest.SchemaVersion < launchTopologySchemaVersion {
+			for _, spec := range model.Specs {
+				if spec.Placement == nil {
+					continue
+				}
+				if field := placement.Schema4Field(spec.Placement.Resolver); field != "" {
+					return Package{}, nil, fmt.Errorf("model %s spec %s: placement field gpu.%s requires schema_version %d (package declares %d)",
+						model.ModelID, spec.Name, field, launchTopologySchemaVersion, manifest.SchemaVersion)
+				}
+			}
 		}
 		modelDirectory := path.Dir(name)
 		if _, err := fs.Stat(fsys, modelDirectory+"/README.zh-CN.md"); err == nil {

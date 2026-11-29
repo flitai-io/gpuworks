@@ -6,6 +6,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -29,6 +30,11 @@ func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
 	}
 	onCards := netplan.IsAccelerator(group.Network.Type)
 	for _, node := range nodes {
+		if accelerator.RequiresKunlunXDR(node.GPUVendor) {
+			if err := checkKunlunRankTransport(node, group); err != nil {
+				return err
+			}
+		}
 		if _, cards := accelerator.CardNetworkOf(node.GPUVendor); cards && !onCards {
 			return messages.NewProductError(messages.ErrorComputeNetworkAcceleratorRequired,
 				fmt.Sprintf("node %s runs %s accelerators, whose collectives across hosts need an accelerator network; the group shares %s", node.DisplayName(), accelerator.NormalizeVendor(node.GPUVendor), group.Network.Name),
@@ -44,6 +50,29 @@ func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
 		}
 	}
 	return nil
+}
+
+// Older agents omit the XDR observation. Preserve their existing launch
+// check, while a new agent can name an unavailable device before creation.
+func checkKunlunRankTransport(node store.Node, group netplan.Group) error {
+	rank := group.Ranks[node.ID]
+	resource := ""
+	switch {
+	case group.Network.Type != netplan.TypeHostRDMA || len(rank.HCAs) == 0:
+		resource = "host RDMA"
+	case rank.Interface == "" || rank.Interface == "lo":
+		resource = "GLOO_SOCKET_IFNAME"
+	default:
+		if inv := network.Inventory(node); inv != nil && inv.KunlunXDRReady != nil && !*inv.KunlunXDRReady {
+			resource = accelerator.KunlunXDRDevice
+		}
+	}
+	if resource == "" {
+		return nil
+	}
+	return messages.NewProductError(messages.ErrorComputeNetworkResource,
+		fmt.Sprintf("node %s requires %s for multi-node inference", node.DisplayName(), resource),
+		map[string]any{"node": node.DisplayName(), "resource": resource})
 }
 
 // CheckPDNetwork reports why the network a PD group shares cannot carry its

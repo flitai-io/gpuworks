@@ -3,6 +3,16 @@ package accelerator
 // KunlunSDKBinDir is the XRE SDK's CLI directory on the host.
 const KunlunSDKBinDir = "/usr/local/xpu/bin"
 
+// KunlunXDRDevice is the host character device BKCL needs across nodes.
+const KunlunXDRDevice = "/dev/xdrdrv"
+
+// KunlunRDMANICsEnv names the per-rank netdev list used by BKCL across hosts.
+const KunlunRDMANICsEnv = "BKCL_RDMA_NICS"
+
+// RequiresKunlunXDR identifies the collective backend whose multi-node
+// transport requires a host RDMA network and the XDR device.
+func RequiresKunlunXDR(vendor string) bool { return NormalizeVendor(vendor) == VendorKunlunxin }
+
 const kunlunControlDevice = "/dev/xpuctrl"
 
 // KunlunPrecheckCommand lists cards on an SSH target before agent installation.
