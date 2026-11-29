@@ -1,0 +1,239 @@
+model_id: qwen/qwen3.8-27b
+source: user
+specs:
+- name: bf16-vllm-kunlun-p800-parallel
+  display_name_zh_cn: 双机 · 每机 1 卡 TP2/PP2，2 卡 TP4/TP2×PP2 · 公开 r1 · 已验证部署配置
+  display_name_en: 2 nodes · 1 GPU/node TP2/PP2 or 2 GPUs/node TP4/TP2×PP2 · r1 config
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+    - modelscope:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: e823e888ae179eb3be02c1a48899c4f828371376
+  weight_bytes: 55586114863
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 PCIe$
+  entrypoint:
+  - /opt/vllm025-venv/bin/vllm
+  - serve
+  args:
+  # Preserve the model-level parsers; this runner profile disables the vision tower.
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --dtype
+  - float16
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --language-model-only
+  # Keep this runner's stateful Gated DeltaNet and KV updates outside graphs.
+  # backend=eager is the torch.compile backend; it does not disable graph replay.
+  # Capture single-stream decode while vLLM sizes its scheduler.
+  - --compilation-config
+  - |-
+    {
+      "mode": 3,
+      "cudagraph_mode": "PIECEWISE",
+      "backend": "eager",
+      "cudagraph_capture_sizes": [
+        1
+      ],
+      "pass_config": {
+        "fuse_norm_quant": false,
+        "fuse_act_quant": false
+      },
+      "splitting_ops": [
+        "vllm::unified_attention_with_output",
+        "vllm::unified_mla_attention_with_output",
+        "vllm::mamba_mixer2",
+        "vllm::mamba_mixer",
+        "vllm::short_conv",
+        "vllm::linear_attention",
+        "vllm::plamo2_mamba_mixer",
+        "vllm::qwen_gdn_attention_core",
+        "vllm::gdn_attention_core_xpu",
+        "vllm::olmo_hybrid_gdn_full_forward",
+        "vllm::kda_attention",
+        "vllm::sparse_attn_indexer",
+        "vllm::rocm_aiter_sparse_attn_indexer",
+        "vllm::deepseek_v4_attention",
+        "vllm::hpc_rope_norm_forward",
+        "vllm::unified_kv_cache_update",
+        "vllm::unified_mla_kv_cache_update",
+        "vllm::gdn_attention_core"
+      ]
+    }
+  env:
+    BKCL_CHECK_AW: '0'
+    CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 2 or gpu.data_parallel != 1:
+              return reject("requires two nodes and engine DP1")
+          if gpu.min_memory_gib < 90: return reject("requires 96 GiB P800 cards")
+          shape = (gpu.tensor_parallel, gpu.pipeline_parallel)
+          if gpu.count == 1 and shape in [(2, 1), (1, 2)]: return {"LOCAL_VISIBLE_DEVICES": "0"}
+          if gpu.count == 2 and shape in [(4, 1), (2, 2)]: return {"LOCAL_VISIBLE_DEVICES": "0,1"}
+          return reject("select TP2 or PP2 for one card per node, TP4 or TP2/PP2 for two")
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-kunlun-pcie-two-node-tp8
+  display_name_zh_cn: 双机八卡 TP8（每机 4 卡）· 现场镜像 · 手选两机同编号的已验证四卡组及 RDMA 网口 · 自动上下文
+  display_name_en: 2 × 4 GPUs · TP8 · site image · pin identical tested indexes on both
+  scenario: balanced
+  engine: vllm
+  image: gpuworks-k26-r6n-qwen38-managed:20261026
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+    - modelscope:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: e823e888ae179eb3be02c1a48899c4f828371376
+  weight_bytes: 55586114863
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 PCIe$
+  entrypoint:
+  - /opt/vllm025-venv/bin/python
+  - -m
+  - vllm.entrypoints.cli.main
+  - serve
+  pre_start_script: unset XPU_VISIBLE_DEVICES
+  args:
+  - --tensor-parallel-size
+  - '8'
+  - --dtype
+  - float16
+  - --language-model-only
+  - --max-model-len
+  - auto
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --enable-per-request-metrics
+  - --enforce-eager
+  env:
+    BKCL_CHECK_AW: '0'
+    CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+  docker_args:
+  - --cpus=16
+  - --memory=128g
+  - --memory-swap=128g
+  - --pids-limit=1024
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 2 or gpu.tensor_parallel != 8 or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires two nodes with TP8, PP1 and engine DP1")
+          if gpu.runtime_driver != "docker" or gpu.count != 4 or gpu.min_memory_gib < 90:
+              return reject("requires Docker and 4 whole 96 GiB PCIe GPU(s) per node")
+          if gpu.automatic: return reject("explicitly select four GPU indexes verified on both nodes")
+          return {"LOCAL_VISIBLE_DEVICES": "0,1,2,3"}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-kunlun-pcie-two-node-tp2
+  display_name_zh_cn: 双机双卡 TP2（每机 1 卡）· 现场 RDMA 镜像和包内通信模块 · 自动上下文
+  display_name_en: 2 nodes × 1 GPU · TP2 · site RDMA image + bundled communicator
+  scenario: throughput
+  engine: vllm
+  image: gpuworks-k26-r6n-deepseek-rdma:20261018
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+    - modelscope:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: e823e888ae179eb3be02c1a48899c4f828371376
+  weight_bytes: 55586114863
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 PCIe$
+  entrypoint:
+  - /opt/vllm025-venv/bin/python
+  - -m
+  - vllm.entrypoints.cli.main
+  - serve
+  pre_start_script: unset XPU_VISIBLE_DEVICES
+  args:
+  - --tensor-parallel-size
+  - '2'
+  - --dtype
+  - float16
+  - --language-model-only
+  - --max-model-len
+  - auto
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --enable-per-request-metrics
+  - --kv-cache-memory-bytes
+  - '17179869184'
+  - --compilation-config
+  - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8,16,32,64]}'
+  env:
+    BKCL_CHECK_AW: '0'
+    CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+    XMLIR_FORCE_USE_XPU_GRAPH: '1'
+    VLLM_USE_BREAKABLE_CUDAGRAPH: '1'
+    P800_BREAK_GRAPH_COLLECTIVES: '1'
+    OMP_NUM_THREADS: '8'
+    MKL_NUM_THREADS: '8'
+    OPENBLAS_NUM_THREADS: '8'
+    TOKENIZERS_PARALLELISM: 'false'
+  docker_args:
+  - --cpus=16
+  - --memory=128g
+  - --memory-swap=128g
+  - --pids-limit=1024
+  - --no-healthcheck
+  assets:
+  - file: assets/kunlun_communicator.py
+    sha256: ecc0a24e865a01c253be30081aec585641102f46670ae2ea027ceb92b1fc5831
+    size_bytes: 3404
+    unpack_to: /opt/vllm025-venv/lib/python3.10/site-packages/vllm_kunlun/distributed/kunlun_communicator.py
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 2 or gpu.tensor_parallel != 2 or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires two nodes with TP2, PP1 and engine DP1")
+          if gpu.runtime_driver != "docker" or gpu.count != 1 or gpu.min_memory_gib < 90:
+              return reject("requires Docker and 1 whole 96 GiB PCIe GPU(s) per node")
+          return {"LOCAL_VISIBLE_DEVICES": "0"}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

@@ -73,7 +73,7 @@ For new deployments, the Qwen3.8-27B r1 profile defaults to `enforce_eager` Off 
 
 Register the model directory containing `config.json` and weight shards, using the profile's repository identity: `Qwen/Qwen3-0.6B` or `Qwen/Qwen3.8-27B`. Registration does not extract archives or copy weights. In Deploy, select that model and Kunlunxin, confirm the profile, image and precision, then evaluate and create. The catalog does not bundle image layers or weights; offline nodes must prepare both.
 
-Existing private environments can still use the [importable package](../../build/inference-templates/kunlun-p800/README.md) through **Inference Templates → Import Templates**. Do not upload a Docker image archive there. The package adds user profiles pinned to a private image digest; it neither replaces built-in profiles nor registers an image series. To register another validated image, use **Images → Custom → Add Custom Image** and select vLLM, XRE, its actual framework version, and amd64. System and custom catalogs have separate tabs.
+For Qwen3-0.6B with the private image, use the [importable package](../../build/inference-templates/kunlun-p800/README.md) through **Inference Templates → Import Templates**. Do not upload a Docker image archive there. The package adds a user profile pinned to a private image digest; it neither replaces built-in profiles nor registers an image series. To register another validated image, use **Images → Custom → Add Custom Image** and select vLLM, XRE, its actual framework version, and amd64. System and custom catalogs have separate tabs.
 
 1. Prepare the same verified image on both nodes. Record immutable digests, engine version and the actual Python/entrypoint paths. CUDA-compatible fields do not establish native runtime support.
 2. Register local weights with their full repository identity, such as `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`. A short directory name is not a repository identity. Existing files can be registered correctly without copying or downloading them.
@@ -98,6 +98,12 @@ The DP image must handle rank-sharded device mappings correctly: when `assigned_
 
 Images must supply the corresponding RDMA userspace libraries and verified communication parameters. The platform does not introduce global defaults that bypass driver checks or modify kernel boot arguments. Check the supplier’s supported kernel, driver and image combinations before use.
 
+For single-node Qwen3.8-27B TP8, select one host, eight whole 96 GiB P800 PCIe cards, TP8, PP1 and engine DP1. Verify eight-rank all-reduce with the public XRE r1 image and the chosen cards. The text-only profile uses FP16 compute, prefix caching and automatic budgets. Hardware generation on this topology is pending.
+
+The public r1 two-node General profile for 27B accepts TP2 or PP2 with one GPU per node, and TP4 or TP2×PP2 with two per node. Creation and rank command checks cover all four configurations. Hardware generation with this image is pending. Context, active sequences and batched tokens may be left unset. Evaluation displays each rank’s allocated physical GPUs, compute interface, RDMA rails and global degrees. It identifies the node when host RDMA or a usable port is missing, or a current agent reports XDR unavailable. Older agents still check XDR at launch.
+
+The 27B two-node site-image TP8 (four GPUs per node) and TP2 (one per node) profiles use automatic context sizing and leave the active sequence and batch token limits to vLLM. Each setting can be overridden in Web. The TP8 Web chat and eight successful TP2 requests used a fixed 2048-token context. Check the engine startup result for the fitted length in auto mode. TP8 streamed the answer 42 using GPUs 4–7 on both hosts. For other wiring, qualify the four-card group on both hosts with the target image and interfaces, then select one set of physical indexes in Web that is valid on both nodes. With its earlier image, 0.6B PP2 completed Web chat on two GPUs in one node and reached readiness on two nodes with one GPU each.
+
 ## Validation and Boundaries
 
 The built-in single-GPU configuration does not establish validation of multi-GPU or cross-node model and communication combinations. PP and engine DP are enabled capabilities, but the selected topology still requires validation. PD, sleep/wake and runveil are currently outside this image's supported scope.
@@ -114,10 +120,10 @@ Both Hugging Face and ModelScope sources pin original, unquantized weights to a 
 
 <!-- translation-source-sha256: 7c94217e7c58d84cddbba35cd1d81faa3b0d15f6a20b5e528329a94d0b48f731 ## Current Capabilities -->
 
-<!-- translation-source-sha256: 6bb6336254dd35d74bb0cc494ca6d5b71015473fc8ebc32b6c0449e17e98962f ## Images and Model Profiles -->
+<!-- translation-source-sha256: 5400dfbbcd0f9be8bfd0a16f05a1e35521cd874caf1f85872db62b7f0118c6a8 ## Images and Model Profiles -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 
-<!-- translation-source-sha256: ef1df9f88bf7eeb78e881146831659eb1cec0ef279ac448f16f7db01da788b26 ## Two-Node Communication Prerequisites -->
+<!-- translation-source-sha256: 2663640f55a47397f7f983dd18b90dd46c7fba0da7930978f4e29e2d27b3b66c ## Two-Node Communication Prerequisites -->
 
 <!-- translation-source-sha256: 1e6f0265b44bcd8909e5b22c0207cab620adebfb359d83df1957c7a486032095 ## Validation and Boundaries -->

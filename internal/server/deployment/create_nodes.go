@@ -1,10 +1,13 @@
 package deployment
 
 import (
+	"fmt"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -114,6 +117,44 @@ func (c *createState) admitWeights() error {
 	return nil
 }
 
+// A distributed create can normally wait for its named nodes. Test each unpinned rank's
+// declared layout on unloaded inventory: capacity can become available,
+// but waiting cannot change a fixed topology or grant operator consent.
+func (c *createState) checkRankPlacement() error {
+	resolver := templatePlacementResolver(c.selection.Placement)
+	if c.req.NNodes < 2 || c.pdReq != nil || len(c.placement.GPUIndexes) > 0 ||
+		!(placement.UsesAutomaticSelection(resolver) || placement.UsesLaunchParallelism(resolver)) {
+		return nil
+	}
+	group, err := c.s.ComputeGroup(c.distNodes)
+	if err != nil {
+		return err
+	}
+	overrides, _ := RequestContainerOverrides(c.req.ContainerOverrides)
+	build := c.s.poolLaunch(c.req, c.eng, c.model, c.selection, c.placement, c.quick, c.launch.UserResidual, c.req.ServedName, c.modelMount, c.componentMounts, overrides)
+	for rank, target := range c.distNodes {
+		node, err := c.s.d.Store.NodeWithGPUs(target.UUID)
+		if err != nil {
+			return err
+		}
+		launch, layer, err := build(node)
+		if err != nil {
+			return err
+		}
+		launch.MasterAddr, launch.MasterPort = c.req.MasterAddr, c.req.MasterPort
+		launch.Topology = planning.PreviewRankTopology(c.req.NNodes, rank, group.Ranks[node.ID])
+		_, refusal, err := planning.PlanTemplateLaunch(c.ctx, c.s.d.Store, c.s.networks(), node, launch.UnloadedPreview(), layer)
+		if err != nil {
+			return err
+		}
+		if refusal != nil && refusal.Code == scheduler.ReasonPlacementRejected {
+			detail := fmt.Sprint(refusal.Params["detail"])
+			return productError(messages.ErrorDistributedCardSelection, detail, map[string]any{"node": node.DisplayName(), "detail": detail})
+		}
+	}
+	return nil
+}
+
 // resolveImage settles the runtime image, then asks whether the request can
 // ever fit and whether an automatic pick still holds.
 func (c *createState) resolveImage() error {
@@ -126,6 +167,9 @@ func (c *createState) resolveImage() error {
 		return invalid(productError(code, "no runtime image is available for the target node", params))
 	}
 	c.req.Image = imageResolution.Image
+	if err := c.checkRankPlacement(); err != nil {
+		return invalid(err)
+	}
 	c.reqs = planning.WithNodeVendor(c.reqs, c.node)
 	warnings, err := c.s.checkCreateCanEverFit(c.ctx, c.req, c.pdReq != nil, c.reqs, c.eng, c.model, c.selection, c.placement, c.quick, c.launch.UserResidual, c.modelMount, c.componentMounts)
 	if err != nil {

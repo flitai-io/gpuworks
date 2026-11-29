@@ -83,7 +83,7 @@ func (c *createState) runPreflight() error {
 	// Resolve request-owned command, environment and mounts before template
 	// model registration or image acquisition can mutate persistent state.
 	// Evaluate runs the same preflight (evaluateLaunchPreflight).
-	c.preflight, err = c.s.prepareLaunchPreflight(c.eng, c.req, c.selection, c.launch, c.dp, c.targetVendor, c.profileNode, c.pdReq)
+	c.preflight, err = c.s.prepareLaunchPreflight(c.ctx, c.eng, c.req, c.selection, c.launch, c.dp, c.targetVendor, c.profileNode, c.pdReq)
 	if err != nil {
 		return invalid(err)
 	}

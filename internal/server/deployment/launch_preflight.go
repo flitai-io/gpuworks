@@ -2,6 +2,10 @@ package deployment
 
 import (
 	"fmt"
+	"strings"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -38,11 +42,17 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 			input.Params.ImageCapabilities = capabilities(input.Image)
 			input.Params.ImageKV = input.Params.ImageCapabilities.KVOffload
 		}
-		if _, _, err := resolveRequestLaunch(input, rawOverrides, components, modelMount); err != nil {
+		launch, _, err := resolveRequestLaunch(input, rawOverrides, components, modelMount)
+		if err != nil {
 			if context == "" {
 				return err
 			}
 			return fmt.Errorf("%s: %w", context, err)
+		}
+		if node != nil && input.Params.NNodes > 1 && accelerator.RequiresKunlunXDR(input.Params.Vendor) && strings.TrimSpace(launch.Env[accelerator.KunlunRDMANICsEnv]) == "" {
+			return productError(messages.ErrorComputeNetworkResource,
+				fmt.Sprintf("node %s requires %s for multi-node inference", node.DisplayName(), accelerator.KunlunRDMANICsEnv),
+				map[string]any{"node": node.DisplayName(), "resource": accelerator.KunlunRDMANICsEnv})
 		}
 		return nil
 	}
