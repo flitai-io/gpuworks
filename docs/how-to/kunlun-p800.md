@@ -16,17 +16,25 @@ GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要
 
 “镜像 → 系统”提供 `vLLM · XRE`，框架版本 `5.0.21.46`、vLLM `0.25.1`、Linux amd64。内置档位使用不可变引用 `gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1`，通过镜像目录的公共副本获取；模板不依赖私有仓库登录。发布该档位前须完成[镜像发布条件](../../build/runner-images/xre/README.md)。
 
-“推理模板”内置 Qwen3-0.6B 和 Qwen3.8-27B 的 P800 档位。搜索模型并选择 Qwen 组织，即可查看“昆仑 P800 · BF16 权重 / FP16 计算”。这两个档位保留官方 BF16 权重，加载时使用 FP16 计算，不是量化权重，也不表示镜像中的所有算子支持 BF16。选择其他计算精度前须验证对应模型和镜像。27B 档位标注“纯文本”，使用 `--language-model-only`，不表示视觉路径已验证。
+“推理模板”内置 Qwen3-0.6B 和 Qwen3.8-27B 的 P800 档位。搜索模型并选择 Qwen 组织，即可查看“昆仑 P800 · BF16 权重 / FP16 计算”。这些档位保留官方 BF16 权重，加载时使用 FP16 计算，不是量化权重，也不表示镜像中的所有算子支持 BF16。选择其他计算精度前须验证对应模型和镜像。27B 档位标注“纯文本”，使用 `--language-model-only`，不表示视觉路径已验证。
 
-这两个内置档位仅接受一张 96 GiB `P800 PCIe`，不将通用 TP/PP/DP 能力当作这两条模型配置的多卡验收；P800 OAM 尚未验证，不能通过修改卡名或放宽谓词视为兼容。
+这些内置档位仅接受一张 96 GiB `P800 PCIe`，不将通用 TP/PP/DP 能力当作这两条模型配置的多卡验收；P800 OAM 尚未验证，不能通过修改卡名或放宽谓词视为兼容。
 
-27B 的默认上下文为 8192 token（输入与输出合计），最多并发一个序列；更长上下文需重新评估显存并验证。权重来源可选固定 revision 的 Hugging Face 或 ModelScope 原版。
+首次部署 27B 选择单卡通用档。上下文、最大活跃序列数、每批 token 数均可留空或单独覆盖。公开 r1 使用 vLLM 的自动上下文配置，实际长度由模型和可用显存决定。权重来源可选固定 revision 的 Hugging Face 或 ModelScope 原版。
 
-该配方将 `--max-num-batched-tokens` 设为 256，长输入需要多轮分块预填充，因此首字等待会随输入长度增加。8192 的上下文上限不代表长输入能一次完成预填充；提高分块预算前需重新验证显存及图配置。
+P800 的 Qwen3-0.6B 和 Qwen3.8-27B 模板默认开启前缀缓存。27B 通用档建议将每批 token 留空；在公开 XRE r1 上手动设置时，预算至少要容纳一个 784-token 的 Mamba 对齐块。
 
-新部署的 Qwen3.8-27B r1 档位默认关闭 `enforce_eager`，使用下面的 PIECEWISE 配置，包含 18 个 `splitting_ops`。该默认配置面向单张 96 GiB P800 PCIe、8192 token 上下文、最多 1 个序列，capture size 固定为 `[1]`。`backend: eager` 是编译配置中的后端名称，不表示 `enforce_eager` 已打开。
+在同一张 96 GiB P800 PCIe、公开 XRE r1、相同原版 BF16 权重和 FP16 计算下，约 1,204 输入 / 96 输出 token、单并发、每组 3 个重复前缀请求，固定每批 1,024 token 和图尺寸 `[1]`。打开前缀缓存后，每个请求命中 784 token，首字延迟中位数从 438 ms 降至 184 ms（降低 58%）。另一组关闭缓存，只把图尺寸从 `[1]` 扩展到 `[1,2,4]`，四并发、每请求 22 输入 / 96 输出 token，总输出从 38.29 升至 95.07 token/s。两组结果分别衡量前缀复用和图回放，均取自单卡 27B。
 
-Qwen3-0.6B 的 eager 默认不变；这不是所有昆仑部署的全局默认。模板更新不自动修改已有部署。若需回退 eager 模式，须恢复完整旧 eager 配置并重新评估；仅将 `enforce_eager` 设为 On，不代表它与下面的 Graph 配置组合已验证。
+同一张 96 GiB P800 PCIe 上，通用档自动得到 145,040 token 的服务上下文，并完成了 2,304 token 输入、16 token 输出的请求。需要更长上下文时可从此档开始，在目标卡上按实际输入长度验证。
+
+Qwen3-0.6B 请求自动上下文，最大活跃序列和每批 token 由引擎决定。模板开启前缀缓存，使用 V1 model runner 和 `PIECEWISE` 分段图（单卡捕获尺寸 `[1,2,4]`）。公开 r1 的 V2 runner 搭配 `FULL_DECODE_ONLY` 在本机预热时触发昆仑注意力算子错误。
+
+同一张 96 GiB P800 PCIe 上，0.6B 服务公布的上下文为 40,960 token，实际完成了 2,304-token 输入。三组四并发、每条 64 输入和 64 输出 token 时，该配置的总输出为 468.46 tok/s；单独将捕获尺寸改为 [1] 时为 119.59 tok/s。上一版已开缓存的单序列 eager 配置为 20.66 tok/s。
+
+模板更新不自动修改已有部署。若需回退 eager 模式，须恢复完整旧 eager 配置并重新评估；仅将 `enforce_eager` 设为 On，不代表它与下面的 Graph 配置组合已验证。
+
+新部署的 Qwen3.8-27B r1 档位默认关闭 `enforce_eager`，使用下面的 PIECEWISE 配置，包含 18 个 `splitting_ops`。该默认配置面向单张 96 GiB P800 PCIe、通用档的单流解码图 capture size 为 `[1]`。`backend: eager` 是编译配置中的后端名称，不表示 `enforce_eager` 已打开。
 
 ```json
 {
@@ -100,4 +108,4 @@ DP 镜像必须正确处理每个 rank 已分片的设备映射：当 `assigned_
 
 硬件目录显示 `Kunlunxin P800 PCIe`，厂商存为 `kunlunxin`；spec 匹配前 `NormalizeGPUName` 去掉品牌前缀，因此已审核的 `^P800 PCIe$` 谓词仍可匹配。硬件身份随运行时与模型组合的验证进入能力选择。Partition 可用性由动态分区能力检查给出，不设静态 Partition 功能轴。引擎 PD 模式仍由引擎 Profile 定义；厂商限制只定义在 accelerator 能力表，`ProfileForTarget` 根据它派生该目标可用的 PD 模式。
 
-模型目录保留 Qwen3.8-27B 的多模态元数据；试验场根据正在服务的实例启动参数识别 `--language-model-only`，该部署只显示文本输入，同一权重的其他视觉部署不受影响。
+Qwen3.8-27B 的模型目录声明文本和图片输入，试验场会显示图片入口。这个 P800 档位使用 `--language-model-only`，请只发送文本。
