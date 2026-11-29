@@ -22,6 +22,7 @@ import DeploymentPolicyCard from "./settings/DeploymentPolicyCard";
 import SecurityCard from "./settings/SecurityCard";
 import OutboundPolicyCard, { OUTBOUND_POLICY_ANCHOR } from "./settings/OutboundPolicyCard";
 import UpdatesCard from "./settings/UpdatesCard";
+import PluginAdminCard from "./settings/PluginAdminCard";
 import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
 import DebugSessionCard, { DIAGNOSTICS_ANCHOR } from "./settings/DebugSessionCard";
@@ -65,7 +66,7 @@ const SETTINGS_TABS: SettingsTab[] = [
     anchors: [SECURITY_ANCHOR, OUTBOUND_POLICY_ANCHOR],
     cards: () => <><SecurityCard /><OutboundPolicyCard /><TerminalCard /><MCPCard /></>,
   },
-  { key: "integrations", anchors: [TELEMETRY_ANCHOR], cards: () => <><AICard /><TelemetryCard /></> },
+  { key: "integrations", anchors: [TELEMETRY_ANCHOR], cards: (active) => <><AICard /><TelemetryCard />{active && <PluginAdminCard />}</> },
   { key: "data", anchors: [DATA_RETENTION_ANCHOR], cards: () => <DataRetentionCard /> },
   { key: "diagnostics", anchors: [DIAGNOSTICS_ANCHOR], cards: () => <><DiagnosticsBundleCard /><DebugSessionCard /></> },
 ];

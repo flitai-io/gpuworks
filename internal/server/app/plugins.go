@@ -224,6 +224,12 @@ func pluginDTO(v pluginbridge.View) dto.Plugin {
 		Restarts: v.Restarts, Parts: nonNil(v.Parts), Isolation: v.Isolation, Roles: nonNil(v.Roles), Permissions: pluginPermissions(v.Permissions),
 		ApproveHash: v.ApproveHash, Previous: v.Previous, OnDemand: v.OnDemand, Features: make([]dto.PluginFeature, len(v.Features)),
 		Actions: nonNil(v.Actions)}
+	if v.AdminIframe != nil {
+		out.AdminIframe = &dto.PluginAdminIframe{Routes: make([]dto.PluginAdminIframeRoute, len(v.AdminIframe.Routes))}
+		for i, route := range v.AdminIframe.Routes {
+			out.AdminIframe.Routes[i] = dto.PluginAdminIframeRoute{Method: route.Method, Path: route.Path}
+		}
+	}
 	for i, f := range v.Features {
 		out.Features[i] = dto.PluginFeature{Key: f.Key, Availability: f.Access}
 	}

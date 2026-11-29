@@ -2,11 +2,21 @@ package dto
 
 import "time"
 
-// Plugin is one installed plugin package (GET /api/v1/plugins).
+type PluginAdminIframe struct {
+	Routes []PluginAdminIframeRoute `json:"routes"`
+}
+
+type PluginAdminIframeRoute struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+}
+
+// Plugin is one installed package (GET /api/v1/plugins).
 type Plugin struct {
-	ID        string `json:"id"`
-	Version   string `json:"version"`
-	Publisher string `json:"publisher,omitempty"`
+	ID          string             `json:"id"`
+	Version     string             `json:"version"`
+	Publisher   string             `json:"publisher,omitempty"`
+	AdminIframe *PluginAdminIframe `json:"admin_iframe,omitempty"`
 	// Trust is project (certified by a project root) or host (by an issuer
 	// server.yaml trusts); empty when the package no longer verifies.
 	Trust   string `json:"trust,omitempty"`

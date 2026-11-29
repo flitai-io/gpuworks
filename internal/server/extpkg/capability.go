@@ -42,6 +42,7 @@ func coreCapabilities() map[string]int {
 	maps.Copy(out, hostCalls)
 	out[extapi.CapHostSetup] = 1
 	out[extapi.CapRoutes] = 1
+	out[extapi.CapAdminIframe] = 1
 	for _, kind := range extapi.TableKinds() {
 		schemas := extapi.TableSchemas(kind)
 		out[extapi.TableCapability(kind)] = schemas[len(schemas)-1]

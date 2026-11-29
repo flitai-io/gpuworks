@@ -1,4 +1,5 @@
 {
+  "pluginAdmin": { "portal": "打开用户门户", "title": "插件管理", "select": "选择插件", "failed": "无法加载插件管理页面。", "loading": "正在加载插件管理页面…" },
   "outboundPolicy": {
     "title": "出站访问策略",
     "description": "普通内网主机默认允许访问。开启严格模式后，管理节点的私网 HTTP 访问仅允许白名单内目标。",
