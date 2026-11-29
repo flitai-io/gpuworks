@@ -2,8 +2,8 @@ model_id: qwen/qwen3.8-27b
 source: user
 specs:
 - name: bf16-vllm-kunlun-oam-parallel-trial
-  display_name_zh_cn: P800 OAM · 多卡试用 · 单机或双机 TP · 纯文本
-  display_name_en: P800 OAM · Multi-GPU trial · One or two nodes · Text
+  display_name_zh_cn: P800 OAM · 多卡试用 · 单机或双机 TP/PP · 纯文本
+  display_name_en: P800 OAM · Multi-GPU trial · TP or PP · Text
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
@@ -32,20 +32,14 @@ specs:
   - qwen3
   - --dtype
   - float16
-  - --max-model-len
-  - '8192'
-  - --max-num-seqs
-  - '1'
-  - --max-num-batched-tokens
-  - '256'
   - --gpu-memory-utilization
   - '0.7'
   - --enable-chunked-prefill
-  - --no-enable-prefix-caching
+  - --enable-prefix-caching
   - --language-model-only
   # Keep this runner's stateful Gated DeltaNet and KV updates outside graphs.
   # backend=eager is the torch.compile backend; it does not disable graph replay.
-  # Capture batch 1 matches the single-sequence default above.
+  # Capture single-stream decode while vLLM sizes the scheduler.
   - --compilation-config
   - |-
     {
@@ -88,12 +82,14 @@ specs:
       def resolve(gpu):
           if gpu.runtime_driver != "docker": return reject("requires Docker")
           if gpu.min_memory_gib < 95: return reject("requires 96 GiB P800 OAM cards")
-          if gpu.pipeline_parallel != 1 or gpu.data_parallel != 1: return reject("requires PP1 and engine DP1")
-          if (gpu.nnodes, gpu.count) not in [(1, 2), (1, 4), (1, 8), (2, 1), (2, 2), (2, 4)]:
-              return reject("select 2/4/8 cards on one node or 1/2/4 cards on each of two nodes")
-          tp = gpu.nnodes * gpu.count
-          if gpu.tensor_parallel != tp: return reject("set tensor parallelism to the total number of selected cards")
-          return {"TP_SIZE": tp}
+          if gpu.data_parallel != 1: return reject("requires engine DP1")
+          cards = gpu.count
+          shape = (gpu.tensor_parallel, gpu.pipeline_parallel)
+          if gpu.nnodes == 1 and cards in [2, 4, 8] and shape == (cards, 1): return {}
+          if gpu.nnodes == 2:
+              if cards in [1, 2, 4] and shape == (2 * gpu.count, 1): return {}
+              if cards in [1, 2] and shape == (cards, 2): return {}
+          return reject("select single-node TP2/4/8, two-node TP2/4/8, PP2 or TP2 x PP2")
   api:
     health_endpoint: /health
     operations:
