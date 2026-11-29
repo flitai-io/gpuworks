@@ -265,6 +265,7 @@ core-ui-test:
   script:
     # These script tests need only the image's python3. They are
     # not part of the UI suite, so only the first shard runs them.
+    - if [ "$CI_NODE_INDEX" = 1 ]; then node --test plugins/cloud-agent/scripts/ui_events.test.mjs; fi
     - if [ "$CI_NODE_INDEX" = 1 ]; then make test-host-env-adapters test-strata-queue-assets test-runner-image-scripts; fi
     - cd ui
     # See core-ui: registry.npmmirror.com occasionally stalls mid-transfer and
@@ -454,6 +455,7 @@ core-test:
     # their own, which go test ./... at the root does not enter.
     - make test-extapi GO_TEST_FLAGS="-v -timeout 5m"
     - make test-pluginsdk GO_TEST_FLAGS="-v -timeout 5m"
+    - ./scripts/test_hosted_agent.sh
     # The mandatory core-plugin-sandbox job runs the strict Landlock gate
     # in the project Docker/L3 runner context; this executor may lack its ABI.
     - |
