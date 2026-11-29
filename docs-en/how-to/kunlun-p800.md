@@ -87,6 +87,12 @@ python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH
 
 After changing the image, verify that all ranks initialize and produce correct text. Test long context, prefix reuse, tool calls and image/video inputs individually. If workers stall while establishing XCCL connections, retain the first error from each rank and the device logs. Stop the deployment gracefully and clean up only resources known to belong to the instance.
 
+### OAM field trials and log collection
+
+Upload `qwen27-oam.tgz` from the trial kit under **Inference templates → Import** and select the 27B OAM multi-GPU trial profile. Use 2, 4 or 8 devices on one node, or 1, 2 or 4 devices on each of two nodes. Set global TP to the total number of devices. Start with PP1, engine DP1 and one platform replica. Before the first distributed run verify XDR, host RDMA, `BKCL_RDMA_NICS` and the image digest on each node. The kit includes the Flash-Next binding script alongside an offline packer. Supply the site's Qwen4Exp image digest to build the importable package on Linux amd64 with Python 3.
+
+If a trial stops, note the deployment ID, each rank's instance UUID and the failure time. In Settings, create a diagnostics bundle scoped to the deployment, nodes and time window. On each Docker node run the supplied `collect.py` with the actual socket, deployment ID, local instance UUID and a new output file. It records devices, network interfaces, engine events and the instance's communication parameters. Add `--include-engine-log` to include original log lines and review them before sharing. After container removal the collector still reports host facts; use the control-plane bundle for startup failures.
+
 ## Single-Node PP and DP
 
 PP partitions one model by layer, passing intermediate activations between stages. DP starts multiple model replicas and distributes requests; each replica still shards its weights by TP × PP. vLLM requires TP × PP × DP GPUs in total. Increasing DP does not reduce per-replica weight memory. Platform replica count controls independent deployment units, not engine DP.
@@ -120,6 +126,7 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 <!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
 <!-- translation-source-sha256: b5c09f60b83c2804ad6ff5714e35df407b9d03bc70ff6666e17562dc2dc768e2 ## Images and Model Profiles -->
 <!-- translation-source-sha256: d6d31bd2fa43eedf17fa9fb9bb569a92f607edfe86a5399147855deeb1f8c677 ## Qwen3.8-Flash-Next on eight OAM devices -->
+<!-- translation-source-sha256: 7fed48d4fb59c0a7e4fe9f7895d156f927d03601f5a7700c4300818edd01505a ### OAM field trials and log collection -->
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 <!-- translation-source-sha256: ef1df9f88bf7eeb78e881146831659eb1cec0ef279ac448f16f7db01da788b26 ## Two-Node Communication Prerequisites -->
 <!-- translation-source-sha256: 58c06848876e16d18401eba50c0dd39f5e152d6182a920f94403a06f2e97f392 ## Validation and Boundaries -->
