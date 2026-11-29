@@ -206,6 +206,32 @@ func TestPluginInstallRefusesAFeatureKeyAnInstalledPackageDeclares(t *testing.T)
 	}
 }
 
+func TestPluginVerifyFileUsesImportedSiteTrust(t *testing.T) {
+	e := newPluginEnv(t, testPluginSite)
+	next := extsign.NewRoot(t, "2")
+	pub := extsign.NewPublisher(t, "acme", nil, next)
+	pkg := e.writePackage("rotated.gwpkg", extsign.Package(t, pub, extsign.Minimal("acme", "acme_backup", "1.0.0")))
+	verify := []string{"verify-file", "--file", pkg, "--id", "acme_backup", "--version", "1.0.0"}
+	if _, err := e.run(verify...); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("site verification without database = %v", err)
+	}
+	update := extsign.TrustUpdate(t, 1, func(u *extapi.TrustUpdate) {
+		u.AddRoots = []extapi.PublicKey{next.Public}
+	}, e.root)
+	if _, err := e.run("trust", "import", e.writePackage("rotation.json", update)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.run(verify...); err != nil {
+		t.Fatalf("site rejected rotated root: %v", err)
+	}
+	if err := e.opt.pluginVerifyFile(verify[1:], io.Discard); err == nil {
+		t.Fatal("standalone verification accepted a site-only root")
+	}
+	if _, err := e.run("install", "--file", pkg); err != nil {
+		t.Fatalf("installation rejected verified package: %v", err)
+	}
+}
+
 func TestPluginTrustImportRaisesTheFloor(t *testing.T) {
 	e := newPluginEnv(t, testPluginSite)
 	update := extsign.TrustUpdate(t, 1, func(u *extapi.TrustUpdate) {
@@ -220,6 +246,9 @@ func TestPluginTrustImportRaisesTheFloor(t *testing.T) {
 		t.Fatalf("replay = %v", err)
 	}
 	old := e.writePackage("old.gwpkg", extsign.Package(t, e.pub, extsign.Minimal("acme", "acme_backup", "1.0.0")))
+	if _, err := e.run("verify-file", "--file", old, "--id", "acme_backup", "--version", "1.0.0"); productCode(err) != messages.ErrorPluginBelowFloor {
+		t.Fatalf("preflight below the floor = %v", err)
+	}
 	if _, err := e.run("install", "--file", old); productCode(err) != messages.ErrorPluginBelowFloor {
 		t.Fatalf("below the floor = %v", err)
 	}
