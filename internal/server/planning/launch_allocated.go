@@ -50,10 +50,14 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 		return plan, err
 	}
 	resolver := req.Selection.PlacementResolver()
-	if placement.InspectLaunchFields(resolver).ParallelField == "" {
+	fields := placement.InspectLaunchFields(resolver)
+	if fields.ParallelField == "" {
+		if fields.NodeCount {
+			return plan, deploy.ValidateLaunchNodeCount(req.Engine, plan.Resolved, parallel.Normalized().NNodes)
+		}
 		return plan, nil
 	}
-	effective, err := deploy.LaunchPlacementTopology(req.Engine, plan.Resolved, parallel.NNodes)
+	effective, err := deploy.LaunchPlacementTopology(req.Engine, plan.Resolved)
 	if err != nil {
 		return plan, err
 	}
@@ -64,7 +68,15 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 	if result.Reason != "" {
 		return plan, fmt.Errorf("effective launch topology rejected by template: %s", result.Reason)
 	}
-	if effective != parallel.Normalized() {
+	// The engine topology validator already checked the allocated world size.
+	// Compare the logical degrees here: DP-attention replicas share TP cards,
+	// so the scheduler multiplier (one) is not the requested engine DP.
+	expected := parallel.Normalized()
+	expected.DP, _, err = deploy.DataParallelDegrees(req.Engine, req.Quick.DP, req.Selection.ExtraArgs, req.ExtraArgs)
+	if err != nil {
+		return plan, err
+	}
+	if effective != expected {
 		return plan, fmt.Errorf("effective launch topology does not match placement: set parallelism in the placement fields")
 	}
 	return plan, nil

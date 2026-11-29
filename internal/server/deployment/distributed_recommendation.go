@@ -80,10 +80,11 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 	}
 	// A draft the trials cannot plan for a reason another check owns keeps
 	// the node-derived default, and that check reports the input as it does
-	// for a fixed layout: weights of unknown size, a container override, an
+	// for a fixed layout: unknown weights on an unconstrained template, a container override, an
 	// image a node cannot run, or a partition backend a node cannot use.
 	overrides, overrideErr := RequestContainerOverrides(req.ContainerOverrides)
-	if overrideErr != nil || model.WeightBytes <= 0 && (selection.Spec == nil || max(selection.Spec.WeightBytes, selection.Spec.RuntimeWeightBytes) <= 0) {
+	unknownWeight := model.WeightBytes <= 0 && (selection.Spec == nil || max(selection.Spec.WeightBytes, selection.Spec.RuntimeWeightBytes) <= 0)
+	if overrideErr != nil || unknownWeight && !selection.guardsLaunch() {
 		return nodes, setNodeParallelism(req, nodes, p, dp)
 	}
 	ranks := make([]planning.LaunchRequest, 0, len(nodes))

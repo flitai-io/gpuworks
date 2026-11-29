@@ -229,3 +229,41 @@ func TestKunlunTemplateLaunchSimulation(t *testing.T) {
 		})
 	}
 }
+
+func TestPlacementWithSharedAttentionGPUs(t *testing.T) {
+	req := kunlunReviewRequest(t)
+	req.Engine = deploy.EngineSGLang
+	req.Quick = launchConfig(t, deploy.EngineSGLang)
+	req.Node.GPUVendor = "nvidia"
+	req.Node.GPUs = nil
+	for i := range 4 {
+		req.Node.GPUs = append(req.Node.GPUs, store.GPU{Index: i, Vendor: "nvidia", Name: "H100", ArchID: "sm_90", MemoryTotal: 80 << 30})
+	}
+	req.Placement.TP = 4
+	req.Quick.DP = 2
+	req.ExtraArgs = []string{"--enable-dp-attention"}
+	rule := map[string]string{"language": "starlark", "resolver": "def resolve(gpu):\n    if gpu.tensor_parallel != 4 or gpu.data_parallel != 2: return reject('requires TP4/DP2')\n    return {}"}
+	var err error
+	req.Selection.Placement, err = json.Marshal(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open("file:shared-attention?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	req.APIPort = 30000
+	plan, err := PlanLaunch(t.Context(), st, storeNetworks(st), req)
+	if err != nil || !plan.Output.Result.OK || plan.Output.Result.Plan == nil || len(plan.Output.Result.Plan.GPUIndexes) != 4 {
+		t.Fatalf("shared attention: result=%+v, err=%v", plan.Output.Result, err)
+	}
+	if dp, _ := deploy.LaunchFlag(deploy.LaunchEngineArgs(req.Engine, plan.Resolved), "--dp-size"); dp != "2" {
+		t.Fatalf("engine DP missing: %q", plan.Resolved.Argv)
+	}
+	req.ExtraArgs = nil
+	ordinary, err := PlanLaunch(t.Context(), st, storeNetworks(st), req)
+	if err != nil || ordinary.Output.Result.OK {
+		t.Fatalf("four cards must refuse independent DP2: %+v %v", ordinary.Output.Result, err)
+	}
+}
