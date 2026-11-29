@@ -30,15 +30,19 @@ import (
 //   - 2 added spec display names (display_name_zh_cn / display_name_en).
 //     Packages of 1 still read here; their retired display_profile keys are
 //     ignored with a warning.
+//
 //   - 3 marks the catalogs that state gpus.arch_id and api tokenizer_ref.
 //     The servers that know only 2 parse model.yaml strictly and fail on
 //     them, so they must be told the catalog is not for them.
 //
-// A server that knows 3 reads an official package tolerantly
-// (LoadPackageTolerant), so a field or rule added to model.yaml no longer
-// needs a new version. The version moves when the package layout or the
-// manifest changes in a way an older server cannot skip.
-const PackageSchemaVersion = 3
+//   - 4 lets placement programs inspect the runtime and requested topology.
+//     Version 3 servers can parse these programs but cannot evaluate them.
+//
+// Tolerant readers can skip unknown model fields. Executable rules whose
+// behavior depends on a new interpreter contract still need a version gate.
+const launchTopologySchemaVersion = 4
+
+const PackageSchemaVersion = launchTopologySchemaVersion
 
 // oldestPackageSchemaVersion is the oldest package format this server reads.
 const oldestPackageSchemaVersion = 1

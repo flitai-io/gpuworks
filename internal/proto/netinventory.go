@@ -56,6 +56,10 @@ type AcceleratorPort struct {
 
 // NetInventory is the node's network inventory reported with NodeStatus.
 type NetInventory struct {
+	// KunlunXDRReady is the last host check of the XDR character device.
+	// Nil means that this agent did not report it.
+	KunlunXDRReady *bool `json:"kunlun_xdr_ready,omitempty"`
+
 	Interfaces []NetInterface `json:"interfaces"`
 	RDMAPorts  []RDMAPort     `json:"rdma_ports"`
 	// AcceleratorPorts are the ports the node's accelerator cards own; empty

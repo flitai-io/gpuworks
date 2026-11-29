@@ -63,7 +63,10 @@ type GPU struct {
 	Indexes      []int
 	Automatic    bool
 	// NNodes is how many nodes the instance spans. Below one reads as one.
-	NNodes int
+	NNodes        int
+	RuntimeDriver string
+	// Requested topology. A zero tensor degree lets placement choose it.
+	TensorParallel, PipelineParallel, DataParallel int
 }
 
 type Result struct {
@@ -344,6 +347,10 @@ func gpuValue(gpu GPU) starlark.Value {
 		"names": starlark.NewList(names), "memories_gib": starlark.NewList(memories),
 		"min_memory_gib": starlark.Float(gpu.MinMemoryGiB), "indexes": starlark.NewList(indexes),
 		"automatic": starlark.Bool(gpu.Automatic), "nnodes": starlark.MakeInt(max(gpu.NNodes, 1)),
+		"runtime_driver":    starlark.String(gpu.RuntimeDriver),
+		"tensor_parallel":   starlark.MakeInt(gpu.TensorParallel),
+		"pipeline_parallel": starlark.MakeInt(max(1, gpu.PipelineParallel)),
+		"data_parallel":     starlark.MakeInt(max(1, gpu.DataParallel)),
 	})
 }
 

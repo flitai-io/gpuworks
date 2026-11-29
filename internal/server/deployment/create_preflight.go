@@ -1,10 +1,13 @@
 package deployment
 
 import (
+	"context"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -33,7 +36,7 @@ type launchPreflight struct {
 // placement data-parallel degree; profileNode is the node it names (nil for an
 // automatic draft no node was picked for yet). It reads the deployment policy
 // and the components' model files on profileNode, nothing per fleet node.
-func (s *Service) prepareLaunchPreflight(eng deploy.Engine, req *dto.DeployRequest, selection templateSelection, launch deploy.Materialized, dp int, targetVendor string, profileNode *store.Node, pdReq *pdRequest) (launchPreflight, error) {
+func (s *Service) prepareLaunchPreflight(ctx context.Context, eng deploy.Engine, req *dto.DeployRequest, selection templateSelection, launch deploy.Materialized, dp int, targetVendor string, profileNode *store.Node, pdReq *pdRequest) (launchPreflight, error) {
 	var out launchPreflight
 	out.modelMount, out.componentMounts = previewComponentMounts(s.d.Store, selection.Components, profileNode)
 	placement, err := requestPlacement(req)
@@ -50,6 +53,23 @@ func (s *Service) prepareLaunchPreflight(eng deploy.Engine, req *dto.DeployReque
 	perNode, err := parallelGPUsPerNode(parallel)
 	if err != nil {
 		return out, err
+	}
+	// Replay a pinned distributed spec against each named node. The common
+	// request may select a valid set on the leader and an invalid one on a worker.
+	if resolver := templatePlacementResolver(selection.Placement); nnodes > 1 && len(placement.GPUIndexes) > 0 && resolver != "" {
+		for _, uuid := range req.NodeUUIDs {
+			node, err := s.d.Store.NodeWithGPUs(uuid)
+			if err != nil {
+				return out, err
+			}
+			reason, err := planning.CheckPinnedRank(ctx, node, placement, parallel, resolver)
+			if err != nil {
+				return out, err
+			}
+			if reason != "" {
+				return out, productError(messages.ErrorDistributedCardSelection, reason, map[string]any{"node": node.DisplayName(), "detail": reason})
+			}
+		}
 	}
 	params := deploy.Params{
 		ModelPath: out.modelMount, ServedName: req.ServedName, APIPort: planning.PreviewAPIPort, MetricsPort: planning.PreviewMetricsPort, MetricsPortSeparate: inferenceapi.SeparateMetricsPort(selection.APIContract),
@@ -98,7 +118,7 @@ func (p launchPreflight) run(req *dto.DeployRequest, selection templateSelection
 // (resp.RankCommands), so this step reads no image catalog of its own. An edit
 // uses the same stored base as the earlier preview; otherwise unchanged form
 // fields would conflict with newly supplied extra_args in this final check.
-func (s *Service) evaluateLaunchPreflight(eng deploy.Engine, req *dto.DeployRequest, selection templateSelection, targetVendor string, profileNode *store.Node, rankNodes []*store.Node, resp *dto.EvaluateResponse, base *editLaunchBase) error {
+func (s *Service) evaluateLaunchPreflight(ctx context.Context, eng deploy.Engine, req *dto.DeployRequest, selection templateSelection, targetVendor string, profileNode *store.Node, rankNodes []*store.Node, resp *dto.EvaluateResponse, base *editLaunchBase) error {
 	draft := cloneRequest(*req)
 	selection.APIContract = nil
 	launch, err := materializeDeployRequestWithBase(eng.Name(), &draft, selection, requestTargetCards(profileNode, &draft), s.requestEngineVersion(eng.Name(), &draft, selection, targetVendor, profileNode), base)
@@ -113,7 +133,7 @@ func (s *Service) evaluateLaunchPreflight(eng deploy.Engine, req *dto.DeployRequ
 	if draft.NNodes > 1 {
 		distNodes = rankNodes
 	}
-	preflight, err := s.prepareLaunchPreflight(eng, &draft, selection, launch, dp, targetVendor, profileNode, nil)
+	preflight, err := s.prepareLaunchPreflight(ctx, eng, &draft, selection, launch, dp, targetVendor, profileNode, nil)
 	if err != nil {
 		return err
 	}

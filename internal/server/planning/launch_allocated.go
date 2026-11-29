@@ -1,8 +1,13 @@
 package planning
 
 import (
+	"context"
+	"fmt"
+
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // ResolveAllocatedLaunch resolves executable fields for an existing allocation.
@@ -42,5 +47,40 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 		Resources: req.ResourceLayers(),
 	}
 	plan.Resolved, plan.Warnings, err = deploy.ResolveLaunchWithWarnings(plan.LaunchInput)
-	return plan, err
+	if err != nil || unresolved {
+		return plan, err
+	}
+	resolver := req.Selection.PlacementResolver()
+	if !placement.UsesLaunchParallelism(resolver) {
+		return plan, nil
+	}
+	effective, err := deploy.LaunchPlacementTopology(req.Engine, plan.Resolved, parallel.NNodes)
+	if err != nil {
+		return plan, err
+	}
+	result, err := placement.Resolve(context.Background(), resolver, placementGPU(req.Node, indexes, !req.Placement.OperatorPinned(), effective))
+	if err != nil {
+		return plan, err
+	}
+	if result.Reason != "" {
+		return plan, fmt.Errorf("effective launch topology rejected by template: %s", result.Reason)
+	}
+	expected := parallel.Normalized()
+	if effective.TP != expected.TP || effective.PP != expected.PP || effective.DP != expected.DP || effective.NNodes != expected.NNodes {
+		return plan, fmt.Errorf("effective launch topology does not match placement: set parallelism in the placement fields")
+	}
+	return plan, nil
+}
+
+// CheckPinnedRank evaluates the static card selection on this node. Busy
+// cards can still be queued: the resolver reads their identity and layout,
+// not their current occupancy.
+func CheckPinnedRank(ctx context.Context, node *store.Node, selection Placement, degrees parallelism.Spec, resolver string) (string, error) {
+	indexes := selection.GPUIndexes
+	gpu := placementGPU(node, indexes, !selection.OperatorPinned(), degrees)
+	if len(gpu.Names) != len(indexes) {
+		return fmt.Sprintf("node does not own all requested GPU indexes %v", indexes), nil
+	}
+	result, err := placement.Resolve(ctx, resolver, gpu)
+	return result.Reason, err
 }
