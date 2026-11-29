@@ -18,13 +18,23 @@ The **Images → System** catalog provides **vLLM · XRE**, with XRE `5.0.21.46`
 
 The built-in catalog includes P800 profiles for Qwen3-0.6B and Qwen3.8-27B. Search for the model and select Qwen to see **Kunlun P800 single GPU · BF16 weights / FP16 compute**. These profiles retain original BF16 weights and load them for FP16 computation. This is not weight quantization and does not claim that every operator supports BF16. Validate the model/image combination before changing precision. The 27B profile is marked **Text** and uses `--language-model-only`; it does not claim a verified vision path.
 
-Both built-in profiles accept exactly one 96 GiB `P800 PCIe`; general TP/PP/DP support is not acceptance for these model recipes. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility.
+These built-in profiles each accept exactly one 96 GiB `P800 PCIe`; general TP/PP/DP support is not acceptance for these model recipes. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility.
 
-The recipe sets `--max-num-batched-tokens` to 256. Long inputs require multiple chunked-prefill iterations, so time to the first token grows with input length. An 8192-token context limit does not mean that a long prompt is processed in one iteration; revalidate memory and graph settings before increasing the batch budget.
+For a first deployment, choose the single-card General profile. Leave context length, maximum active sequences and batched tokens unset, or override each independently. The public r1 image uses vLLM’s automatic context sizing based on model limits and available device memory.
 
-For new deployments, the Qwen3.8-27B r1 profile defaults to `enforce_eager` Off and uses the PIECEWISE configuration below, including 18 `splitting_ops`. This default targets one 96 GiB P800 PCIe, an 8192-token context, at most one sequence, and capture size `[1]`. The compilation backend named `eager` does not mean that `enforce_eager` is On.
+The P800 Qwen3-0.6B and Qwen3.8-27B profiles enable prefix caching by default. Leave the batch token budget unset for the general 27B profile. On public XRE r1 a manual budget must fit at least one 784-token Mamba alignment block.
 
-Qwen3-0.6B retains its existing eager default; this is not a global default for Kunlun deployments. Updating the catalog does not change existing deployments automatically. To revert to eager mode, restore the complete previous eager configuration and evaluate it again. Setting `enforce_eager` to On alone does not establish validation of its combination with the Graph configuration below.
+On one 96 GiB P800 PCIe with public XRE r1, original BF16 weights and FP16 compute, each arm ran three repeated-prefix requests at concurrency one with about 1,204 input and 96 output tokens, a 1,024-token batch budget and graph size `[1]`. Enabling prefix caching reused 784 tokens per request and reduced median time to first token from 438 ms to 184 ms (58%). In a separate run with caching off, changing only the graph sizes from `[1]` to `[1,2,4]` increased aggregate output from 38.29 to 95.07 tokens/s at concurrency four with 22 input and 96 output tokens per request. These single-card 27B results measure prefix reuse and graph replay separately.
+
+On one 96 GiB P800 PCIe, General automatically fitted a 145,040-token serving context and completed a request with 2,304 input and 16 output tokens. For longer prompts, start with General and test the required length on the target card.
+
+Qwen3-0.6B requests automatic context sizing and lets the engine set the sequence and batch token limits. It enables prefix caching and uses the V1 model runner with `PIECEWISE` graph replay (single-GPU capture sizes `[1,2,4]`). On the tested PCIe node, the public r1 image with the V2 runner and `FULL_DECODE_ONLY` failed in the Kunlun attention operator during warmup.
+
+On one 96 GiB P800 PCIe, this 0.6B profile served a 2,304-token input with a 40,960-token model limit. With four concurrent requests (three waves, 64 input and 64 output tokens each), it produced 468.46 tokens/s. Changing only the capture sizes to [1] produced 119.59 tokens/s. The previous single-sequence eager configuration with prefix caching produced 20.66 tokens/s.
+
+Updating the catalog does not change existing deployments automatically. To revert to eager mode, restore the complete previous eager configuration and evaluate it again. Setting `enforce_eager` to On alone does not establish validation of its combination with the Graph configuration below.
+
+For new deployments, the Qwen3.8-27B r1 profile defaults to `enforce_eager` Off and uses the PIECEWISE configuration below, including 18 `splitting_ops`. This default targets one 96 GiB P800 PCIe, with single-stream decode capture size `[1]`. The compilation backend named `eager` does not mean that `enforce_eager` is On.
 
 ```json
 {
@@ -98,16 +108,16 @@ See the [vendor support matrix](../reference/support-matrix.md) for related boun
 
 The hardware catalog displays `Kunlunxin P800 PCIe` and stores vendor `kunlunxin`; `NormalizeGPUName` removes the brand before spec matching, so the reviewed `^P800 PCIe$` predicate still matches. Hardware identity feeds capability selection as runtime and model combinations are validated. Partition availability comes from the dynamic partition capability check; there is no static Partition feature axis. The engine Profile still defines engine PD modes. Vendor restrictions are defined only in the accelerator capability table; `ProfileForTarget` derives the modes available on that target from it.
 
-The 27B profile defaults to an 8192-token input/output budget and one concurrent sequence. Longer contexts require memory evaluation and validation. Both Hugging Face and ModelScope sources pin original, unquantized weights to a revision. The shared model retains its multimodal metadata; Playground reads serving launch arguments and offers only text input for a `--language-model-only` deployment, without changing other deployments of those weights.
+Both Hugging Face and ModelScope sources pin original, unquantized weights to a revision. The Qwen3.8-27B catalog declares text and image inputs, so Playground offers image upload. Send only text to this P800 profile because it uses `--language-model-only`.
 
 <!-- translation-source-sha256: 7086d2fdebb1ac9fdf605e47cfe21bfc1899c159a23d00276789151f152be7ba # Kunlun P800 Deployment -->
 
 <!-- translation-source-sha256: 7c94217e7c58d84cddbba35cd1d81faa3b0d15f6a20b5e528329a94d0b48f731 ## Current Capabilities -->
 
-<!-- translation-source-sha256: 9a84d94b8006309f8220bc9facb2018879aaa851281a051836fed19612e7a22b ## Images and Model Profiles -->
+<!-- translation-source-sha256: 6bb6336254dd35d74bb0cc494ca6d5b71015473fc8ebc32b6c0449e17e98962f ## Images and Model Profiles -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 
 <!-- translation-source-sha256: ef1df9f88bf7eeb78e881146831659eb1cec0ef279ac448f16f7db01da788b26 ## Two-Node Communication Prerequisites -->
 
-<!-- translation-source-sha256: 5fc3c914a9a246e868dfb5c6edbea58bb0a3baf0bdc787d14fc0f56703bb734e ## Validation and Boundaries -->
+<!-- translation-source-sha256: 1e6f0265b44bcd8909e5b22c0207cab620adebfb359d83df1957c7a486032095 ## Validation and Boundaries -->

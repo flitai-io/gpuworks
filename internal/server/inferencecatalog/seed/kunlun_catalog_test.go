@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -158,7 +159,11 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 			if spec.GPUs.Vendor != accelerator.VendorKunlunxin {
 				continue
 			}
+			if !slices.Contains(spec.Args, "--enable-prefix-caching") || slices.Contains(spec.Args, "--no-enable-prefix-caching") {
+				t.Errorf("%s/%s: expected prefix caching enabled", model.ModelID, spec.Name)
+			}
 			repo, ok := want[model.ModelID]
+
 			if !ok || seen[model.ModelID] {
 				t.Fatalf("unexpected or duplicate built-in Kunlun model %s", model.ModelID)
 			}
