@@ -75,6 +75,20 @@ Qwen3-0.6B 的 eager 默认不变；这不是所有昆仑部署的全局默认�
 4. spec 使用镜像中已验证的直接入口 `/opt/vllm025-venv/bin/vllm serve`，明确 dtype、上下文和显存参数。agent 按每个节点实际分配的卡设置 `XPU_VISIBLE_DEVICES` 和 `CUDA_VISIBLE_DEVICES`。例如，每节点两张卡时两个值都是 `0,1`，每节点一张卡时都是 `0`。
 5. 单卡 spec 可明确固定 TP=1；跨机 spec 的 placement resolver 应核对每节点卡数，并把全局 TP 留给部署。两节点各两卡的请求使用 TP=4、PP=1、nnodes=2，而不是在 resolver 返回 TP=2。
 
+## Qwen3.8-Flash-Next 的 OAM TP8 部署
+
+在一台节点上分配八张 96 GiB P800 OAM，设置 TP=8、PP=1、引擎 DP=1 和一个副本。用部署节点的非回环接口建立本地通信。在实例启动配置中核对八个设备映射，以及两个可见性变量的值 `0,1,2,3,4,5,6,7`。如果第一个 worker 能初始化、后续 rank 报设备越界，先检查实际分配和 agent 版本。
+
+Flash-Next 需要实现 Qwen4Exp 的 XRE 镜像。使用与原版 BF16 权重一起验证过的镜像摘要和启动参数，单独核对实际计算精度。客户报告在驱动 `5.0.21.46` 和定制 vLLM 0.25.1 镜像上，以 262144 token 上下文、`FULL_AND_PIECEWISE` 图捕获、MTP=3 及前缀缓存运行。该镜像还修正了 worker 建立 XPU context 的顺序和图内算子。系统目录中的通用 r1 镜像没有这套配方的验收记录。
+
+先升级到支持推理模板目录格式 4 的 GPUWorks 服务端，再更新内置目录或导入本节的 TP8 模板包。格式 4 的放置规则需要服务端提供运行时和并行拓扑。在 GPUWorks 源码根目录执行下面的命令。将环境变量 `FLASH_NEXT_IMAGE` 设置为客户已验证镜像的完整仓库名和 manifest 摘要，确认权重与模板固定的原版 revision 一致。在 **推理模板 → 导入模板** 上传生成的包，选择单机八卡或双机各四卡，总 TP=8，PP=1、引擎 DP=1。双机选择 host-RDMA 网络及实际接口，按下文准备每个节点的 XDR 和 BKCL 网口。该档位为 dense 注意力实验配置。超过模型的稀疏预算后，dense 回退会改变注意力计算，需单独验证长文质量。放置规则读取请求的节点数和并行度，要求全局 TP8 和对称分卡。该档位要求 Docker，通过设备映射访问宿主 verbs 设备，并使用宿主 IPC。主机须提供足够的共享内存。模板以 FP16 计算，显式选择 `FULL_AND_PIECEWISE` 图模式，保留 64 个序列、MTP=3、前缀缓存和多模态入口。验收时核对 worker 日志中生效的图模式及回放状态。全图回放减少整步解码的主机派发开销，分段图可在部分算子需要拆图时复用其余计算。推测解码会额外占用状态与工作区，比较吞吐时同时记录接受率和可用 KV 容量。
+
+```bash
+python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH_NEXT_IMAGE" --output /tmp/flash-next-oam-tp8.tgz
+```
+
+更换镜像后，先验证全部 rank 完成初始化并返回正确文本，再分别验证长上下文、缓存复用、工具调用和图像/视频输入。若 worker 卡在 XCCL 建连，保留各 rank 的首个错误和设备日志。优先优雅停止本部署，只清理可确认归本实例所有的资源。
+
 ## 单机 PP 与 DP
 
 PP 按层分割一份模型，各 stage 传递中间激活；DP 启动多份模型副本并分发请求，每个副本仍按 TP × PP 切分权重。vLLM 的总卡数为 TP × PP × DP，增加 DP 不会减少每个副本的权重显存。平台副本数控制独立部署单元，不代替引擎 DP。
