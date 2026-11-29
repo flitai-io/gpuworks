@@ -29,6 +29,14 @@ func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
 	}
 	onCards := netplan.IsAccelerator(group.Network.Type)
 	for _, node := range nodes {
+		if key := accelerator.HostRDMANetDevsEnv(node.GPUVendor); key != "" {
+			rank := group.Ranks[node.ID]
+			if group.Network.Type != netplan.TypeHostRDMA || len(rank.RailNetDevs) == 0 || rank.Interface == "" || rank.Interface == "lo" {
+				return messages.NewProductError(messages.ErrorComputeNetworkResource,
+					fmt.Sprintf("node %s needs a host RDMA network with a netdev on each active rail", node.DisplayName()),
+					map[string]any{"node": node.DisplayName(), "resource": key})
+			}
+		}
 		if _, cards := accelerator.CardNetworkOf(node.GPUVendor); cards && !onCards {
 			return messages.NewProductError(messages.ErrorComputeNetworkAcceleratorRequired,
 				fmt.Sprintf("node %s runs %s accelerators, whose collectives across hosts need an accelerator network; the group shares %s", node.DisplayName(), accelerator.NormalizeVendor(node.GPUVendor), group.Network.Name),
