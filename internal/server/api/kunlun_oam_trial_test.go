@@ -216,3 +216,32 @@ func TestOAMSingleHostGuardWithUnknownWeights(t *testing.T) {
 		})
 	}
 }
+
+func TestOAMTrialSingleHostAutomaticTP(t *testing.T) {
+	for _, mode := range []string{"auto", "selected"} {
+		t.Run(mode, func(t *testing.T) {
+			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 2, 2, 1, nil)
+			req["name"] = mode
+			req["served_name"] = mode
+			delete(req, "placement")
+			if mode == "selected" {
+				req["placement"] = map[string]any{"gpus": []int{0, 1}}
+			}
+			b, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview := r.do("POST", "/api/v1/evaluate", b)
+			var v dto.EvaluateResponse
+			if err := json.Unmarshal(preview.Body.Bytes(), &v); err != nil || !v.OK || len(v.RankCommands) != 1 {
+				t.Fatalf("%s: %d %.800s", mode, preview.Code, preview.Body.String())
+			}
+			if tp, _ := deploy.LaunchFlag(v.RankCommands[0].Command, "--tensor-parallel-size"); tp != "2" {
+				t.Fatalf("%s TP=%s", mode, tp)
+			}
+			if c := r.do("POST", "/api/v1/deployments", b); c.Code != 201 {
+				t.Fatalf("%s create=%d %.600s", mode, c.Code, c.Body.String())
+			}
+		})
+	}
+}
