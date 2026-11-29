@@ -157,13 +157,15 @@ Each permission names the capability that serves it. A manifest that holds a per
 | `http:routes` | `routes` | `low` |
 | `http:public` | `routes` | `elevated` |
 | `http:uploads` | `routes` | `low` |
+| `read:model_catalog` | `host.model_catalog` | `elevated` |
+| `svc:chat` | `host.chat` | `high` |
 | `node:workloads`, `node:jobs` | `node.app` | `high` |
 | `notify:raise` | `host.notify` | `low` |
 | `metrics:expose` | `metrics.expose` | `low` |
 | `crypto:derive_key` | `host.derive_key` | `elevated` |
 
 - The object of `push:` is a table kind this module defines, or a kind reserved for privileged tables: `allowances`, `insert_caps`, `prices` and `roles.core_actions` (no table schema yet; pushing them needs a certificate grant). `fleet_capacity` and the reserved kinds all need a certificate grant.
-- `events:` has only `node_fleet`: the change feed of the fleet read, so it shares `host.fleet` with `read:fleet`. `svc:` has no object yet. New objects arrive only with new capabilities.
+- `events:` has only `node_fleet`: the change feed of the fleet read, so it shares `host.fleet` with `read:fleet`. `svc:chat` permits Chat Completions for approved deployments. New objects arrive only with new capabilities.
 - A permission the server does not know is shown as `high`.
 
 ### Settings
@@ -739,7 +741,7 @@ From the repository root, `make test-extapi` runs the format check, vet and test
 <!-- translation-source-sha256: a5f9b8f0d6a6953f9c61c29c9e4580b68a3514f9258d084b5d3bf2ede552cb6f ## Canonical JSON and digests -->
 <!-- translation-source-sha256: 6a1c40c3d1a7c4be25ea4270c3dad3578f8bd3151b9c3f039ae98e76756b9799 ## Signature envelope -->
 <!-- translation-source-sha256: dfa574d853e0a9108c680b9b77a6de3b9c14ac34fd7ffbda54f21c0e0472c2f4 ## Package manifest -->
-<!-- translation-source-sha256: b4623ce7398e720066aaeedddf5b810e745b126eb11943f5c7ef791d44027b4d ### Permissions -->
+<!-- translation-source-sha256: 5f060d3e6454b66cf5d568ae8f95407d416f19cc405b0e47cd3067e6f19f35df ### Permissions -->
 <!-- translation-source-sha256: 8cf3c55887fe1b1ede51fd944b8811f314fadc35724c0b7eda2a7aace8fdc87b ### Settings -->
 <!-- translation-source-sha256: 3bc06d9fe6534bba808559a8262cff3b5136f1fbfa2c33acc48d69dbc0aa40bc ### The server's install policy -->
 <!-- translation-source-sha256: 5109bed984ba15e4de0fa6195573f81d54118c85fe9a8431615f04a2522aac31 ### Host setup (`host.setup@1`) -->

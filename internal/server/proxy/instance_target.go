@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
 // instanceHeader pins a request to one instance of the deployment it names.
@@ -22,6 +24,10 @@ const instanceHeader = "X-GPUWorks-Instance"
 // the sleep the deployment is under, so the caller can account it the way the
 // load balancing path accounts the same refusal rather than as a plain 5xx.
 func (p *Proxy) pinnedTarget(r *http.Request, modelName string) (dep *store.Deployment, tgt target, ok bool, rejection *refusal, asleep bool) {
+	return p.resolvePinnedTarget(r, modelName, nil)
+}
+
+func (p *Proxy) resolvePinnedTarget(r *http.Request, modelName string, binding *extapi.HostModelBinding) (dep *store.Deployment, tgt target, ok bool, rejection *refusal, asleep bool) {
 	uuid := strings.TrimSpace(r.Header.Get(instanceHeader))
 	r.Header.Del(instanceHeader)
 	if uuid == "" {
@@ -34,6 +40,9 @@ func (p *Proxy) pinnedTarget(r *http.Request, modelName string) (dep *store.Depl
 	dep, err = p.store.GetDeployment(inst.DeploymentID)
 	if err != nil || dep.ServedName != modelName {
 		return nil, target{}, true, refuse(ErrorInstanceModelMismatch, map[string]any{"instance": uuid, "model": modelName}), false
+	}
+	if binding != nil && !p.matchesPluginBinding(dep, inst, binding) {
+		return dep, target{}, true, refuse(ErrorInstanceModelMismatch, map[string]any{"instance": uuid, "model": modelName}), false
 	}
 	// Sleep is judged by planning.InstanceAsleep, the predicate the load
 	// balancing path and the deployment row use. Reading the reported level
@@ -60,4 +69,16 @@ func (p *Proxy) pinnedTarget(r *http.Request, modelName string) (dep *store.Depl
 		return dep, target{}, true, refuse(ErrorInstanceOffline, map[string]any{"instance": uuid}), false
 	}
 	return dep, target{nodeUUID: node.UUID, port: inst.APIPort, modelName: instanceModelName(dep, inst, planning.HostTranslatesModelPaths(node.RuntimeDriver)), instanceUUID: inst.UUID}, true, nil, false
+}
+
+func (p *Proxy) matchesPluginBinding(dep *store.Deployment, inst *store.Instance, binding *extapi.HostModelBinding) bool {
+	if dep.ID != binding.DeploymentID {
+		return false
+	}
+	model, err := p.store.GetModel(dep.ModelID)
+	if err != nil {
+		return false
+	}
+	observed := deployment.PluginModel(dep, model, inst)
+	return observed.InstanceEpoch != "" && observed.InstanceEpoch == binding.Epoch
 }

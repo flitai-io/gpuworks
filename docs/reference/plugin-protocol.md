@@ -157,13 +157,15 @@ key id 符合 `^[a-z0-9][a-z0-9._-]{1,63}$`，永远只指一把密钥，从不�
 | `http:routes` | `routes` | `low` |
 | `http:public` | `routes` | `elevated` |
 | `http:uploads` | `routes` | `low` |
+| `read:model_catalog` | `host.model_catalog` | `elevated` |
+| `svc:chat` | `host.chat` | `high` |
 | `node:workloads`、`node:jobs` | `node.app` | `high` |
 | `notify:raise` | `host.notify` | `low` |
 | `metrics:expose` | `metrics.expose` | `low` |
 | `crypto:derive_key` | `host.derive_key` | `elevated` |
 
 - `push:` 的对象是本模块定义的表种类，或为特权表保留的种类 `allowances`、`insert_caps`、`prices`、`roles.core_actions`（还没有表 schema，证书授予才能推）。`fleet_capacity` 与这些保留种类都需要证书授予。
-- `events:` 只有 `node_fleet`：舰队读取的变更流，所以与 `read:fleet` 同属 `host.fleet`。`svc:` 目前没有对象。新的对象只随新的能力加入。
+- `events:` 只有 `node_fleet`：舰队读取的变更流，所以与 `read:fleet` 同属 `host.fleet`。`svc:chat` 允许调用获准部署上的 Chat Completions。新的对象只随新的能力加入。
 - server 不认识的权限一律按 `high` 显示。
 
 ### 设置

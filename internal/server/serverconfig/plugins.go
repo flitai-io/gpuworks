@@ -18,6 +18,8 @@ type Plugins struct {
 	// certify gets no privileged role, table or authority and must run under
 	// Landlock unless its entry says otherwise.
 	Publishers []PluginPublisher `yaml:"publishers,omitempty"`
+	// ModelDeployments is the deployment allowlist for each package ID.
+	ModelDeployments map[string][]uint `yaml:"model_deployments,omitempty"`
 	// Policy narrows which packages install.
 	Policy PluginPolicy `yaml:"policy,omitempty"`
 	// AllowUnsandboxed are third-party package ids allowed to run unconfined
@@ -106,6 +108,18 @@ func (p PluginPublisher) Key() (extapi.PublicKey, error) {
 
 // Validate checks the section without trusting anything.
 func (p Plugins) Validate() error {
+	for id, deployments := range p.ModelDeployments {
+		if !extapi.ValidPackageID(id) || len(deployments) == 0 || len(deployments) > 64 {
+			return fmt.Errorf("plugins.model_deployments %q requires a valid package id and 1–64 deployment ids", id)
+		}
+		seen := map[uint]bool{}
+		for _, dep := range deployments {
+			if dep == 0 || seen[dep] {
+				return fmt.Errorf("plugins.model_deployments %q has an invalid or duplicate deployment id %d", id, dep)
+			}
+			seen[dep] = true
+		}
+	}
 	seen := map[string]bool{}
 	for _, pub := range p.Publishers {
 		if _, err := pub.Key(); err != nil {

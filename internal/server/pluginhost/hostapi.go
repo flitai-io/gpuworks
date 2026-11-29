@@ -33,6 +33,7 @@ type hostConn struct {
 	lifecycle string
 	state     StateHost
 	reads     Reads
+	models    ModelHost
 	log       *slog.Logger
 	limiter   *tokenBucket
 	// pages bounds inventory pages on top of limiter, so a plugin cannot
@@ -74,6 +75,10 @@ func (h *hostConn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == extapi.PathHostModels:
+		h.modelCall(w, r, http.MethodGet, "read:model_catalog", extapi.CapHostModelCatalog)
+	case strings.HasPrefix(r.URL.Path, extapi.PathHostDeployment) && strings.HasSuffix(r.URL.Path, extapi.HostChatSuffix):
+		h.modelCall(w, r, http.MethodPost, "svc:chat", extapi.CapHostChat)
 	case r.URL.Path == extapi.PathHostHealth:
 		if r.Method != http.MethodGet {
 			writeWire(w, methodNotServed(r))

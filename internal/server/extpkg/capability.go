@@ -25,9 +25,11 @@ var hostReads = map[string]int{
 // (package pluginhost), each at its version: the clock (meta and
 // correction), the plugin's own pushed tables and derived keys.
 var hostCalls = map[string]int{
-	extapi.CapHostClock:     1,
-	extapi.CapHostStateRead: 1,
-	extapi.CapHostDeriveKey: 1,
+	extapi.CapHostClock:        1,
+	extapi.CapHostModelCatalog: 1,
+	extapi.CapHostChat:         1,
+	extapi.CapHostStateRead:    1,
+	extapi.CapHostDeriveKey:    1,
 }
 
 // coreCapabilities offers every pushed table kind the core validates and

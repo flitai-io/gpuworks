@@ -176,7 +176,8 @@ type Config struct {
 	State StateHost
 	// Reads answers the host API's reads of core facts; nil answers each
 	// of them as an unknown route.
-	Reads Reads
+	Reads  Reads
+	Models ModelHost
 	// ExtClock answers the host API's meta and clock correction, Ready
 	// ends a process's boot extension, OwnState reads back a plugin's own
 	// tables and Keys derives its keys. A nil one answers its endpoints as

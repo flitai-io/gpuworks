@@ -12,6 +12,8 @@ const (
 // permissionRisks classifies every permission of manifest schema 1;
 // TestEveryPermissionHasARisk keeps it complete.
 var permissionRisks = map[string]string{
+	"read:model_catalog":      RiskElevated,
+	"svc:chat":                RiskHigh,
 	"crypto:derive_key":       RiskElevated,
 	"events:node_fleet":       RiskElevated,
 	"http:public":             RiskElevated,

@@ -61,6 +61,7 @@ type pluginsModule struct {
 	cfg    Config
 	st     *store.Store
 	bridge *pluginbridge.Bridge
+	models pluginhost.ModelHost
 }
 
 func (m *pluginsModule) Name() string { return pluginsModuleName }
@@ -97,7 +98,7 @@ func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
 				FeaturesChanged: func() { bus.PublishChange(pluginbridge.FeatureTopic, "", "changed") },
 				ClockCorrected:  auditClockCorrection(h.Log()),
 			}},
-		Host:             pluginhost.Config{Trampoline: rt.Trampoline, Timing: rt.Timing, CgroupRoot: cgRoot, CgroupParent: cgParent, Reads: PluginReads(m.st), Keys: pluginKeys{master: h.master}},
+		Host:             pluginhost.Config{Trampoline: rt.Trampoline, Timing: rt.Timing, CgroupRoot: cgRoot, CgroupParent: cgParent, Reads: PluginReads(m.st), Models: m.models, Keys: pluginKeys{master: h.master}},
 		Core:             extapi.CoreInfo{Version: version.Version, InstallID: h.InstallID(), OS: runtime.GOOS, Arch: runtime.GOARCH, HARole: extapi.HARoleSingle},
 		RequireIsolation: m.cfg.Plugins.RequireIsolation,
 		Features:         h.reg.dynamic,
