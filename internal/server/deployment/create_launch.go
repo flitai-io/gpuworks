@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -48,7 +49,8 @@ func (c *createState) materializeLaunch() error {
 		return invalid(err)
 	}
 	if c.req.NNodes > 1 {
-		if needsDistributedRecommendation(c.req, c.unitsAuto) {
+		guarded := c.pdReq == nil && placement.ReadsNodeCount(templatePlacementResolver(c.selection.Placement))
+		if guarded || needsDistributedRecommendation(c.req, c.unitsAuto) {
 			preview := c.selection
 			preview.previewWeights = true
 			preview.Components = slices.Clone(c.selection.Components)

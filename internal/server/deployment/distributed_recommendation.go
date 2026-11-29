@@ -51,8 +51,8 @@ func (r *rankRefusal) productError() error {
 	return productError(messages.ErrorDistributedParallelismUnavailable, "cannot recommend parallelism: "+r.Error(), params)
 }
 
-// Only drafts with an unstated degree come here. Fixed placements and edits
-// keep their existing admission and may wait for cards at launch time.
+// An unstated degree requests a recommendation. For a topology-guarded
+// template with explicit degrees, validate exactly that layout before saving.
 func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployRequest, dp int, eng deploy.Engine, launch deploy.Materialized, selection templateSelection, model *store.Model) ([]*store.Node, error) {
 	// The trials judge the placement as planning does (requestPlacement below),
 	// not as parsed here.
@@ -63,6 +63,12 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 	p, err := requestPlacement(req)
 	if err != nil {
 		return nil, err
+	}
+	fixed := p.TP > 0 && p.PP > 0
+	if fixed {
+		if err := setNodeParallelism(req, nodes, p, dp); err != nil {
+			return nil, err
+		}
 	}
 	group, err := s.prepareRankNetwork(req, nodes)
 	if err != nil {
@@ -109,7 +115,22 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		rank.ImplicitServedName = s.implicitServedName(node)
 		// Holder explanations only word a refusal; a trial needs the verdict.
 		rank.ExplainHolders = false
+		if fixed {
+			// Busy cards may become available. Their model, runtime and the
+			// final engine topology are static properties of this request.
+			rank = rank.UnloadedPreview()
+		}
 		ranks = append(ranks, rank)
+	}
+	if fixed {
+		layout := p.Parallelism(req.NNodes)
+		layout.DP = dp
+		_, err := s.trialDistributedRanks(ctx, ranks, layout)
+		var refusal *rankRefusal
+		if errors.As(err, &refusal) {
+			return nodes, refusal.productError()
+		}
+		return nodes, err
 	}
 	layers := 0
 	if cfg := planning.LoadConfig(model); cfg != nil {
