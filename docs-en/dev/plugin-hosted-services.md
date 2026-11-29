@@ -19,6 +19,16 @@ In `server.yaml`, administrators set `plugins.model_deployments` to a list of 1â
 
 Inference sends `Gwx-Instance` and `X-Gpuworks-Instance-Epoch`. The host checks package identity, permission approval, platform restrictions, and deployment scope. The gateway re-reads the exact replica's deployment, generation, readiness, and inference contract before forwarding and accounting. Offline or replaced instances, unknown context windows, and distributed and PD topologies are ineligible. The returned output budget is derived from the configured context window.
 
+## Maintenance preflight
+
+A plugin requiring `lifecycle.maintenance@1` implements `POST /gwx/v1/maintenance` and replies 204 after it verifies a safe stop. The host calls it before online disable, restart, uninstall, upgrade, and manual rollback. If a running plugin does not confirm, those operations return HTTP 409 with `PLUGIN_MAINTENANCE_BLOCKED`. The plugin handles crashes and forced exits through its recovery logic.
+
+Before returning 204, the plugin closes task admission, checks queued and running work, and persists external runtime state. GPUWorks snapshots the plugin data directory. A control-plane upgrade also needs a coordinated external runtime backup.
+
+
+While an upgraded version is under its health gate, it keeps task admission closed. It queries `GET /host/v1/maintenance/ready` for permission to admit work. A response of `{"ready":false}` permits health probes while the background runner stays inactive.
+
 <!-- translation-source-sha256: a8b63d9b9b0d687641c4339d948fa1126ef5eafbcc8b323988ef92727e9eb626 # Plugin administration, model calls, and maintenance -->
 <!-- translation-source-sha256: 7d07488be260e7673a1e3728e491e19c1db69b798c8585e7b157c91f7040da8d ## Administration iframe -->
-<!-- translation-source-sha256: eaf13788b82cc87f8c9e06b3c17974e731292751d0c3752d25701f449c136393 ## Model calls -->
+<!-- translation-source-sha256: 3e561a8b1a696020911b797337757bc5339f62999278642b7f34d642ae8dbbbe ## Model calls -->
+<!-- translation-source-sha256: d05795a5f8d81866902bb548195147b78d18440a7d9bd0be92096ead563b3cc4 ## Maintenance preflight -->

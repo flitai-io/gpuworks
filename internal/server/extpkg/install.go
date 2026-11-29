@@ -93,7 +93,8 @@ type InstallOptions struct {
 // moves it to its version directory and makes it current. Nothing is
 // unpacked into place unless every check passes. A version already
 // unpacked with the same signed manifest is made current again; one with a
-// different manifest is refused (ErrorPluginVersionConflict).
+// different manifest is refused (ErrorPluginVersionConflict). Packages that
+// require maintenance must use Upgrade to change versions.
 func (h *Host) Install(r io.Reader, opt InstallOptions) (*Installed, error) {
 	return h.place(r, opt.Features, func(v *Verified, hash extapi.Digest) (layout.Control, error) {
 		if err := CheckIDFree(v.Manifest.ID, opt.ReservedIDs); err != nil {
@@ -108,12 +109,17 @@ func (h *Host) Install(r io.Reader, opt InstallOptions) (*Installed, error) {
 		}
 		enabled := opt.Enable
 		if current != "" {
-			// Installing over an installed version keeps it enabled: an
-			// install without enable never turns a running package off. An
-			// unreadable control file does not block the reinstall that
-			// repairs it.
-			if ctl, _, err := h.Dir.ReadControl(v.Manifest.ID); err == nil {
-				enabled = enabled || ctl.Enabled
+			// An unreadable control file does not block a same-build reinstall.
+			ctl, _, ctlErr := h.Dir.ReadControl(v.Manifest.ID)
+			enabled = enabled || ctlErr == nil && ctl.Enabled
+			if current != v.Manifest.Version {
+				old, err := h.recheckVersion(v.Manifest.ID, current, false)
+				if v.Manifest.Requires[extapi.CapMaintenance] > 0 ||
+					err == nil && old.Manifest.Requires[extapi.CapMaintenance] > 0 ||
+					err != nil && (ctlErr != nil || ctl.Enabled) {
+					return layout.Control{}, messages.NewProductError(messages.ErrorPluginUpgradeRequired,
+						"use an upgrade to replace this plugin", map[string]any{"id": v.Manifest.ID, "version": v.Manifest.Version})
+				}
 			}
 		}
 		if opt.RequireApproval && opt.Approve != hash {

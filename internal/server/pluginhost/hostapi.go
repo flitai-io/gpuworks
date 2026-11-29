@@ -29,13 +29,14 @@ const (
 // it answers is for the owner bound at the handshake: no request names
 // one.
 type hostConn struct {
-	id        string
-	lifecycle string
-	state     StateHost
-	reads     Reads
-	models    ModelHost
-	log       *slog.Logger
-	limiter   *tokenBucket
+	id               string
+	lifecycle        string
+	state            StateHost
+	reads            Reads
+	models           ModelHost
+	maintenanceReady func(string) (bool, error)
+	log              *slog.Logger
+	limiter          *tokenBucket
 	// pages bounds inventory pages on top of limiter, so a plugin cannot
 	// page through a large fleet over and over.
 	pages *tokenBucket
@@ -75,6 +76,8 @@ func (h *hostConn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == extapi.PathHostMaintenanceReady:
+		h.checkMaintenanceReady(w, r)
 	case r.URL.Path == extapi.PathHostModels:
 		h.modelCall(w, r, http.MethodGet, "read:model_catalog", extapi.CapHostModelCatalog)
 	case strings.HasPrefix(r.URL.Path, extapi.PathHostDeployment) && strings.HasSuffix(r.URL.Path, extapi.HostChatSuffix):

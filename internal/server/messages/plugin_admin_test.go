@@ -10,7 +10,9 @@ import (
 // the params every call site sets.
 func TestPluginAdminCodesHaveClientText(t *testing.T) {
 	params := map[string][]string{
-		ErrorPluginDisabled: {"id"},
+		ErrorPluginUpgradeRequired:    {"id", "version"},
+		ErrorPluginMaintenanceBlocked: {"id"},
+		ErrorPluginDisabled:           {"id"},
 		ErrorPluginUninstallConfirmRequired: {"id", "confirm", "held_nodes", "users_affected", "caps_lifted", "features_locked",
 			"banners", "overrides"},
 		ErrorPluginUpgradeRolledBack: {"id", "version", "previous", "cause_code"},

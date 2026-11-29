@@ -178,6 +178,8 @@ type Config struct {
 	// of them as an unknown route.
 	Reads  Reads
 	Models ModelHost
+	// MaintenanceReady reports that a version is past its upgrade gate.
+	MaintenanceReady func(id string) (bool, error)
 	// ExtClock answers the host API's meta and clock correction, Ready
 	// ends a process's boot extension, OwnState reads back a plugin's own
 	// tables and Keys derives its keys. A nil one answers its endpoints as

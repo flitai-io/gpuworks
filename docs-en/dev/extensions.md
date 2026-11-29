@@ -330,7 +330,7 @@ The evaluators of pushed constraints, admission holds and pushed roles do not ex
 - Host API endpoints not listed in this guide; per-action authorization and persisted route audit records (today audit is a structured log line only).
 - Bundled packages in the catalog.
 - Running plugins on the leader only under high availability.
-- No capability of the manifest vocabulary other than `table.<kind>`, `host.node_identity`, `host.nodes`, `host.host_identity`, `host.clock`, `host.state_read`, `host.derive_key`, `host.setup` ([Host setup](#主机配置)) and `routes` is offered yet: the other read surfaces (`host.*`), `host.notify`, `metrics.expose`, settings (`host.config`), WebSocket routes (`routes.websocket`) and the part capabilities `node.app` (which `node:workloads` and `node:jobs` also name) and `ui.bundle`. A package that requires one is refused with `PLUGIN_INCOMPATIBLE`; one that only uses it installs but does not get the service ([Permissions](../reference/plugin-protocol.md#权限)).
+- No capability of the manifest vocabulary other than `table.<kind>`, `host.node_identity`, `host.nodes`, `host.host_identity`, `host.clock`, `host.state_read`, `host.derive_key`, `host.setup` ([Host setup](#主机配置)), `routes` and [model calls, maintenance, and administration iframe](plugin-hosted-services.md) is offered yet: the other read surfaces (`host.*`), `host.notify`, `metrics.expose`, settings (`host.config`), WebSocket routes (`routes.websocket`) and the part capabilities `node.app` (which `node:workloads` and `node:jobs` also name) and `ui.bundle`. A package that requires one is refused with `PLUGIN_INCOMPATIBLE`; one that only uses it installs but does not get the service ([Permissions](../reference/plugin-protocol.md#权限)).
 
 ### Trampoline: `gpuworks plugin-exec`
 
@@ -542,7 +542,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: 5d53140ea1b81ddd5aa82bf77688c09e587d5ce5e3f061758fbd16b7a4e158cd ### The plugin host module -->
 <!-- translation-source-sha256: f661b22d129a49d5c35e13fd3d2c39f0e0780184211c3d25b1fcfdec1a76912c ### Management API -->
 <!-- translation-source-sha256: ee1585e74c9cef0b04f22119405aae3edd9a2fa237b17373f4924915a347e4ed ### Local administrator floor -->
-<!-- translation-source-sha256: 11a2a79af68dee78e6260046e43fb148f11bb660e4b545aa1331fd11dafe52f8 ### Not built yet -->
+<!-- translation-source-sha256: b56c6a756bafe95b7ac0524f1b9b9d0c08f6f1ea2f661727d794e3d820b171e4 ### Not built yet -->
 <!-- translation-source-sha256: 363fc87d5e625d6ac6f187464547bf40922265cd3965db0d0008e7ba40cc8b0b ### Trampoline: `gpuworks plugin-exec` -->
 <!-- translation-source-sha256: 798dbe0813cad6921845730325e9ed3b7823a4c799e890df606828eb7d1d7b8c ### Supervision -->
 <!-- translation-source-sha256: c9070a14f05dd8d51d1cb641518d156440d04fb476df691531cbd8e070ced948 ### Health: banners, the diagnostics check and metrics -->

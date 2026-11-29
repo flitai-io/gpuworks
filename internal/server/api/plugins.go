@@ -255,7 +255,7 @@ func pluginErrorStatus(err error) int {
 		return http.StatusNotFound
 	case messages.ErrorPluginApprovalRequired, messages.ErrorPluginBroken, messages.ErrorPluginVersionConflict, messages.ErrorPluginFeatureTaken, messages.ErrorPluginIDTaken, errorPluginStateTooNew,
 		messages.ErrorPluginDisabled, messages.ErrorPluginUninstallConfirmRequired, messages.ErrorPluginUpgradeInProgress,
-		messages.ErrorPluginNoPreviousVersion, messages.ErrorPluginSnapshotMissing:
+		messages.ErrorPluginNoPreviousVersion, messages.ErrorPluginSnapshotMissing, messages.ErrorPluginMaintenanceBlocked, messages.ErrorPluginUpgradeRequired:
 		return http.StatusConflict
 	case messages.ErrorPluginPackageTooLarge:
 		return http.StatusRequestEntityTooLarge

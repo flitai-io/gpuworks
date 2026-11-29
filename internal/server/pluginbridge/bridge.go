@@ -231,6 +231,10 @@ func Open(ctx context.Context, cfg Config) (*Bridge, error) {
 	}
 	hostCfg.Core = func() extapi.CoreInfo { c := core; c.Offer = maps.Clone(core.Offer); return c }
 	hostCfg.State = stateHost{b}
+	hostCfg.MaintenanceReady = func(id string) (bool, error) {
+		_, upgrading, err := b.pkgs.Dir.ReadUpgrade(id)
+		return !upgrading && err == nil, err
+	}
 	hostCfg.ExtClock, hostCfg.Ready, hostCfg.OwnState = stateHost{b}, stateHost{b}, stateHost{b}
 	if hostCfg.Clock == nil {
 		hostCfg.Clock = func() extapi.Clock {

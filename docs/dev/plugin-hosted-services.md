@@ -18,3 +18,11 @@
 | `host.chat@1` | `svc:chat` | `POST /host/v1/deployments/{id}/chat/completions`，发送 OpenAI Chat Completions 请求 |
 
 推理请求携带 `Gwx-Instance` 和 `X-Gpuworks-Instance-Epoch`。宿主校验包身份、批准权限、平台限制和部署范围。网关按精确实例读回所属部署、当前代次、就绪状态以及推理契约，然后使用现有转发和计量。遇到下线、实例替换、未知上下文、PD 或分布式拓扑时拒绝该绑定。目录中的输出预算由已配置上下文推导。实例启动配置未知时不会从模型理论最大窗口推断服务上下文。
+
+## 维护预检
+
+需要 `lifecycle.maintenance@1` 的插件实现 `POST /gwx/v1/maintenance`。插件在确认可以停机后返回 204。宿主在在线停用、重启、卸载、升级和手工回滚前调用。插件仍运行但未确认时，对管理操作返回 409 `PLUGIN_MAINTENANCE_BLOCKED`。崩溃和强制退出由插件的恢复逻辑处理。
+
+插件在返回 204 前必须封闭新任务入口、确认队列和执行结果，并保存外部运行时。GPUWorks 插件快照仅覆盖插件数据目录。控制面升级需要协调外部执行节点的快照和数据备份。
+
+新版本在升级健康门期间保持任务入口关闭。插件通过 `GET /host/v1/maintenance/ready` 查询本代实例是否已获准接受新任务。返回 `{"ready":false}` 时只响应健康探测，不启动后台任务执行器。

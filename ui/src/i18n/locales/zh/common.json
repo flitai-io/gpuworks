@@ -1040,6 +1040,8 @@
     "PLUGIN_NEEDS_NEWER_CORE": "{{id}} {{version}} 需要更新的服务器（{{min_core_hint}}）：它需要 {{capability}}。",
     "PLUGIN_CAPABILITY_MISSING": "服务器没有提供插件离不开的能力 {{capability}} 在 {{min}} 至 {{max}} 之间的版本。请安装适用于此服务器的插件版本，或升级服务器。",
     "PLUGIN_UNAVAILABLE": "插件 {{plugin}} 未在运行，它提供的功能在恢复运行前受限或不可用。",
+    "PLUGIN_UPGRADE_REQUIRED": "请使用升级功能将插件 {{id}} 更换为 {{version}} 版。",
+    "PLUGIN_MAINTENANCE_BLOCKED": "插件 {{id}} 未能确认可以安全停机。",
     "PLUGIN_BUSY": "插件 {{id}} 正在处理 {{limit}} 个请求，已达上限。请稍后重试。",
     "PLUGIN_TIMEOUT": "插件 {{id}} 未在 {{timeout_s}} 秒内响应。",
     "PLUGIN_ROUTE_FAILED": "插件 {{id}} 处理请求时出错，请求可能已部分生效。",
