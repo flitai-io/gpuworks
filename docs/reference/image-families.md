@@ -104,8 +104,10 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
   `UPDATE_SOURCES_UNAVAILABLE`，索引可用但没有源提供与索引一致的目录文件时返回 502 `UPDATE_DOWNLOAD_FAILED`
   （`detail` 都列出每个源的原因），渠道没有发布镜像目录时返回 404 `UPDATE_NOT_PUBLISHED`，库都不动。
 - **上传 manifest**：`POST /api/v1/images/import`，请求体就是 manifest JSON 本身。服务器不能访问公网时用它：
-  在能联网的机器上下载签名渠道索引中 `image_catalog_v4.path` 对应的文件，旧版 schema 3 服务使用 `<channel>/manifest.json`。
-  正式发布的兼容目录版本形如 `2026-11-26.0123abcd-schema3`。上传到新版服务时返回 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`，当前目录和更新来源保持原值。按响应中的 `params.path` 在签名索引中找到新版目录，再下载并上传。
+  在能联网的机器上下载签名渠道索引中 `image_catalog_v5.path` 对应的文件，schema 4 服务使用 `image_catalog_v4.path`，schema 3 服务使用 `<channel>/manifest.json`。
+  正式发布的 schema 3 兼容目录版本形如 `2026-11-26.0123abcd-schema3`。上传到新版服务时返回 400 `IMAGE_MANIFEST_LEGACY_PROJECTION`，当前目录和更新来源保持原值。按响应中的 `params.path` 在签名索引中找到新版目录，再下载并上传。
+
+发布时分别按各版本可见的镜像条目计算 schema 3 和 schema 4 目录版本。同一发布日期只修正下载量时，兼容目录的内容和版本保持一致。
 
 两条路径都把本次的 `catalog_version` 记为当前目录版本，设置页「版本与更新」据此显示是否有更新。
 上传的目录与渠道目录不同时不算「有更新」，该行显示「已上传」。这时「检查更新」和「改用渠道目录」都先弹确认，确认后渠道目录才按下面的规则替换它，只在上传目录里的版本随之删除或转为旧版本；接口不带 `replace_uploaded=true` 时返回 409 `IMAGE_CATALOG_UPLOADED`。
@@ -134,12 +136,12 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
 
 ### manifest 格式
 
-内嵌种子使用 schema 4，服务端兼容导入 schema 2、3。遇到不支持的 schema 返回 HTTP 400
+内嵌种子使用 schema 5，服务端兼容导入 schema 2、3、4。正整数 `download_size_bytes` 表示拉取镜像时压缩层的预计字节数，多架构标签显示各架构中的最大值。schema 2、3、4 禁止非零值，导入同一不可变引用与架构时保留已有测量。schema 5 可以更新该值，省略或填零将清除该测量。遇到不支持的 schema 返回 HTTP 400
 `IMAGE_MANIFEST_INVALID`。`catalog_version` 必填，形如 `<日期>.<内容 hash 前 8 位>`，日期为 `YYYY-MM-DD`（生成器拒绝其他格式），用于展示、日志与更新时的等值比较；可选的 `sha256` 是正文完整性哈希（按 `sha256` 字段置空后的规范 JSON 计算），存在时不匹配即拒绝。
 
 ```json
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "catalog_version": "2026-10-09.f085e40b",
   "sha256": "<正文 sha256，可选>",
   "series": [
@@ -150,16 +152,16 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
       "framework": "cuda",
       "versions": [
         {
-          "name": "cuda13.0-vllm0.30.0-r2",
-          "image_ref": "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r2",
+          "name": "cuda13.0-vllm0.30.0-r4",
+          "image_ref": "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4",
           "engine_version": "0.30.0",
           "framework_version": "13.0",
           "arch": "multi",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r2",
-            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r2"
+            "quay.io/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
           ],
-          "notes": "..."
+          "download_size_bytes": 10055140754
         }
       ]
     }

@@ -57,6 +57,7 @@ type Index struct {
 	PreviousServers []ServerRelease `json:"previous_servers,omitempty"`
 	// ImageCatalog and TemplateCatalog are absent when a channel publishes no
 	// catalog of that kind.
+	ImageCatalogV5  *CatalogFile     `json:"image_catalog_v5,omitempty"`
 	ImageCatalogV4  *CatalogFile     `json:"image_catalog_v4,omitempty"`
 	ImageCatalog    *CatalogFile     `json:"image_catalog,omitempty"`
 	TemplateCatalog *TemplateCatalog `json:"template_catalog,omitempty"`
@@ -138,8 +139,11 @@ func ParseIndexFor(payload []byte, channel, edition string) (Index, error) {
 	return index, nil
 }
 
-// CurrentImageCatalog prefers the catalog with runner selection metadata.
+// CurrentImageCatalog returns the newest supported image catalog in the index.
 func (x Index) CurrentImageCatalog() *CatalogFile {
+	if x.ImageCatalogV5 != nil {
+		return x.ImageCatalogV5
+	}
 	if x.ImageCatalogV4 != nil {
 		return x.ImageCatalogV4
 	}
@@ -182,6 +186,11 @@ func (x Index) Validate() error {
 		}
 		seen[release.ReleaseID] = true
 		if err := release.validate(); err != nil {
+			return err
+		}
+	}
+	if x.ImageCatalogV5 != nil {
+		if err := x.ImageCatalogV5.validate("image catalog v5"); err != nil {
 			return err
 		}
 	}
