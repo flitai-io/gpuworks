@@ -4,6 +4,8 @@ package messages
 // (/api/v1/plugins/{id}/restart, upgrade and rollback, and DELETE
 // /api/v1/plugins/{id}, docs/reference/api.md).
 const (
+	ErrorPluginUpgradeRequired    = "PLUGIN_UPGRADE_REQUIRED"
+	ErrorPluginMaintenanceBlocked = "PLUGIN_MAINTENANCE_BLOCKED"
 	// ErrorPluginDisabled: plugin {id} is disabled, so it cannot be
 	// restarted; enable starts it.
 	ErrorPluginDisabled = "PLUGIN_DISABLED"
@@ -48,6 +50,6 @@ const (
 // console carries text for each.
 func PluginAdminCodes() []string {
 	return []string{ErrorPluginDisabled, ErrorPluginUninstallConfirmRequired, ErrorPluginUpgradeRolledBack, ErrorPluginSnapshotFailed,
-		ErrorPluginNoPreviousVersion, ErrorPluginSnapshotMissing, ErrorPluginUpgradeInProgress, ErrorPluginUpgradeIDMismatch,
+		ErrorPluginUpgradeRequired, ErrorPluginMaintenanceBlocked, ErrorPluginNoPreviousVersion, ErrorPluginSnapshotMissing, ErrorPluginUpgradeInProgress, ErrorPluginUpgradeIDMismatch,
 		ErrorPluginUpgradeCancelled}
 }

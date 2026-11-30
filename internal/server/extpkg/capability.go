@@ -25,9 +25,11 @@ var hostReads = map[string]int{
 // (package pluginhost), each at its version: the clock (meta and
 // correction), the plugin's own pushed tables and derived keys.
 var hostCalls = map[string]int{
-	extapi.CapHostClock:     1,
-	extapi.CapHostStateRead: 1,
-	extapi.CapHostDeriveKey: 1,
+	extapi.CapHostClock:        1,
+	extapi.CapHostModelCatalog: 1,
+	extapi.CapHostChat:         1,
+	extapi.CapHostStateRead:    1,
+	extapi.CapHostDeriveKey:    1,
 }
 
 // coreCapabilities offers every pushed table kind the core validates and
@@ -40,6 +42,8 @@ func coreCapabilities() map[string]int {
 	maps.Copy(out, hostCalls)
 	out[extapi.CapHostSetup] = 1
 	out[extapi.CapRoutes] = 1
+	out[extapi.CapMaintenance] = 1
+	out[extapi.CapAdminIframe] = 1
 	for _, kind := range extapi.TableKinds() {
 		schemas := extapi.TableSchemas(kind)
 		out[extapi.TableCapability(kind)] = schemas[len(schemas)-1]

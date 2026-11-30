@@ -29,6 +29,8 @@ const (
 	CapHostNodes        = "host.nodes"
 	CapHostDeriveKey    = "host.derive_key"
 	CapHostNotify       = "host.notify"
+	CapHostModelCatalog = "host.model_catalog"
+	CapHostChat         = "host.chat"
 	CapHostConfig       = "host.config" // settings declarations and their values
 	CapMetricsExpose    = "metrics.expose"
 	CapRoutesWebSocket  = "routes.websocket" // a route that upgrades to WebSocket
@@ -39,9 +41,8 @@ const (
 const PermCryptoDeriveKey = "crypto:derive_key"
 
 // permissionObjects maps each verb except push to its closed set of
-// objects and the capability each one names. A verb whose set is empty
-// (svc) has no object yet: a later schema adds objects only beside a new
-// capability.
+// objects and the capability each one names. New objects accompany new
+// capabilities.
 var permissionObjects = map[string]map[string]string{
 	"crypto": {"derive_key": CapHostDeriveKey},
 	// node_fleet is the change feed of the fleet read, so it rides on the
@@ -60,12 +61,13 @@ var permissionObjects = map[string]map[string]string{
 		"features":       CapHostFeatures,
 		"fleet":          CapHostFleet,
 		"host_identity":  CapHostHostIdentity,
+		"model_catalog":  CapHostModelCatalog,
 		"node_clocks":    CapHostNodeClocks,
 		"node_identity":  CapHostNodeIdentity,
 		"node_inventory": CapHostNodes,
 		"usage":          CapHostUsage,
 	},
-	"svc": {},
+	"svc": {"chat": CapHostChat},
 }
 
 // reservedTableKinds are table kinds reserved for privileged tables that no

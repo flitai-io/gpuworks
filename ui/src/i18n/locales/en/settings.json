@@ -1,4 +1,5 @@
 {
+  "pluginAdmin": { "portal": "Open user portal", "title": "Plugin management", "select": "Select a plugin", "failed": "Could not load the plugin management page.", "loading": "Loading the plugin management page…" },
   "outboundPolicy": {
     "title": "Outbound access policy",
     "description": "Ordinary private hosts are allowed by default. Enable strict mode to restrict management-node HTTP access to an explicit allowlist.",

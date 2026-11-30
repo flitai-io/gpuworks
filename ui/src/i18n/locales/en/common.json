@@ -1040,6 +1040,8 @@
     "PLUGIN_NEEDS_NEWER_CORE": "{{id}} {{version}} needs a newer server ({{min_core_hint}}): it requires {{capability}}.",
     "PLUGIN_CAPABILITY_MISSING": "The server offers no version of {{capability}} from {{min}} to {{max}}, which the plugin cannot run without. Install a plugin build for this server or upgrade the server.",
     "PLUGIN_UNAVAILABLE": "Plugin {{plugin}} is not running, so what it provides is limited or unavailable until it runs again.",
+    "PLUGIN_UPGRADE_REQUIRED": "Use Upgrade to install version {{version}} of plugin {{id}}.",
+    "PLUGIN_MAINTENANCE_BLOCKED": "Plugin {{id}} could not confirm that it is safe to stop.",
     "PLUGIN_BUSY": "Plugin {{id}} is already handling {{limit}} requests. Retry shortly.",
     "PLUGIN_TIMEOUT": "Plugin {{id}} did not answer within {{timeout_s}} s.",
     "PLUGIN_ROUTE_FAILED": "Plugin {{id}} failed while handling the request; it may have been partly applied.",

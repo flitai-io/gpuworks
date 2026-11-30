@@ -81,6 +81,9 @@ func (b *Bridge) Upgrade(ctx context.Context, id string, r io.Reader, req Upgrad
 	up, err := b.pkgs.Upgrade(r, extpkg.UpgradeOptions{ID: id, ApprovedBy: req.By, Approve: req.Approve, Features: b,
 		Marker: true, Snapshot: true,
 		Quiesce: func() error {
+			if err := b.prepareMaintenance(ctx, id); err != nil {
+				return err
+			}
 			quiesced = true
 			stopCtx, cancel := context.WithTimeout(ctx, stopWait)
 			defer cancel()
@@ -108,6 +111,9 @@ func (b *Bridge) Upgrade(ctx context.Context, id string, r io.Reader, req Upgrad
 		return nil, b.rollBack(ctx, id, up, cause)
 	}
 	if err := b.pkgs.FinishUpgrade(id); err != nil {
+		if up.Manifest.Requires[extapi.CapMaintenance] > 0 {
+			return nil, b.rollBack(ctx, id, up, causeOf(err))
+		}
 		b.log.Warn("plugin upgrade marker not removed; the next boot rolls the upgrade back", "plugin", id, "err", err)
 	}
 	out.View = b.view(id)
@@ -222,6 +228,9 @@ func (b *Bridge) Rollback(ctx context.Context, id string, req RollbackRequest) (
 	}
 	quiesced := false
 	_, err = b.pkgs.Rollback(id, extpkg.RollbackOptions{Restore: req.RestoreState, By: req.By, Quiesce: func() error {
+		if err := b.prepareMaintenance(ctx, id); err != nil {
+			return err
+		}
 		quiesced = true
 		stopCtx, cancel := context.WithTimeout(ctx, stopWait)
 		defer cancel()

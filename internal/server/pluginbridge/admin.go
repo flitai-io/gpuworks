@@ -88,7 +88,8 @@ type View struct {
 	// now, by key.
 	Features []FeatureView
 	// Actions are what the administrator may do with it now.
-	Actions []string
+	Actions     []string
+	AdminIframe *AdminIframe
 }
 
 // FeatureView is one declared feature key and its access now (full,
@@ -157,6 +158,7 @@ func (b *Bridge) stateOf(e extpkg.Entry) View {
 		v.State, v.Actions = StateInstalled, actions([]string{ActionDisable}, removal)
 		return v
 	}
+	v.AdminIframe = adminIframe(m)
 	v.Actions = actions([]string{ActionDisable, ActionRestart}, removal)
 	b.mu.Lock()
 	refused := b.refusals[m.ID]

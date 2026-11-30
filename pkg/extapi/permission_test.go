@@ -10,6 +10,8 @@ import (
 // exactly the capability a server offers to serve it.
 func TestPermissionCapabilityNamesTheServingCapability(t *testing.T) {
 	want := map[string]string{
+		"read:model_catalog":      "host.model_catalog",
+		"svc:chat":                "host.chat",
 		"read:features":           "host.features",
 		"read:fleet":              "host.fleet",
 		"read:node_clocks":        "host.node_clocks",

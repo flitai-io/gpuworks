@@ -296,30 +296,42 @@ func readPluginMarkers(db *gorm.DB) ([]extapi.Marker, error) {
 // (`gpuworks plugin compat`). A database without the marker table (written
 // before markers existed) has none.
 func ReadPluginMarkers(dsn string) ([]extapi.Marker, error) {
+	var markers []extapi.Marker
+	err := ViewPluginDatabase(dsn, func(s *Store) error {
+		if !s.db.Migrator().HasTable(&PluginMarker{}) {
+			return nil
+		}
+		var err error
+		markers, err = readPluginMarkers(s.db)
+		return err
+	})
+	return markers, err
+}
+
+// ViewPluginDatabase opens an existing site without migrations. Reads in
+// view share a single SQLite snapshot, even during a live trust update.
+func ViewPluginDatabase(dsn string, view func(*Store) error) error {
 	path, err := DatabaseFilePath(dsn)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if path == "" {
-		return nil, errors.New("plugin markers are read from a database file")
+		return errors.New("plugin checks require an existing database file")
 	}
 	if _, err := os.Stat(path); err != nil {
-		return nil, err
+		return err
 	}
-	gdb, err := gorm.Open(sqlite.Open(readOnlyDSN(dsn)), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	gdb, err := gorm.Open(sqlite.Open(readOnlyDSN(path)), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	watchDatabase(gdb)
 	pool, err := gdb.DB()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer pool.Close()
-	if !gdb.Migrator().HasTable(&PluginMarker{}) {
-		return nil, nil
-	}
-	return readPluginMarkers(gdb)
+	return gdb.Transaction(func(tx *gorm.DB) error { return view(&Store{db: tx}) })
 }
 
 // SetPluginMarker records m, replacing the marker of the same name.

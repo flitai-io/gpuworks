@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/holdpass"
+	"gpuworks.ai/gpuworks/internal/server/pluginmodel"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -76,7 +78,21 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	}()
 	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor)}
 	section := serverconfig.File{Extensions: cfg.Sections}
-	plugins := &pluginsModule{cfg: cfg, st: a.store}
+	catalog := deployment.PluginModelCatalog{Store: a.store, Online: a.hub.Online}
+	plugins := &pluginsModule{
+		cfg: cfg, st: a.store,
+		models: pluginmodel.Service{
+			Allow: cfg.Plugins.ModelDeployments, Catalog: catalog.Deployment,
+			Chat: a.proxy.PluginChat, Log: a.log,
+			Locked: func() bool {
+				if set.platform == nil {
+					return false
+				}
+				access := set.platform.PlatformLimit().Access
+				return access != featuregate.Full && access != featuregate.ReadOnly
+			},
+		},
+	}
 	for _, m := range append(slices.Clip(cfg.Extensions.Modules), Module(plugins)) {
 		name := m.Name()
 		if svc, ok := m.(Service); ok {

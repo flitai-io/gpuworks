@@ -51,7 +51,7 @@ func (b *Bridge) Install(ctx context.Context, r io.Reader, req InstallRequest) (
 	in, err := b.pkgs.Install(r, extpkg.InstallOptions{Enable: req.Enable, ApprovedBy: req.By, RequireApproval: true, Approve: req.Approve, Features: b,
 		ReservedIDs: b.cfg.CompiledModules, Claim: func(pid string) { id, unlock = pid, b.locks.lock(pid) }})
 	if err != nil {
-		if code, params, _ := codeOf(err); code == messages.ErrorPluginApprovalRequired {
+		if code, params, _ := codeOf(err); code == messages.ErrorPluginApprovalRequired || code == messages.ErrorPluginUpgradeRequired {
 			id, _ = params["id"].(string)
 		}
 		return nil, err
@@ -108,6 +108,9 @@ func (b *Bridge) Disable(ctx context.Context, id, by string) (v View, err error)
 	if _, err := b.entry(id); err != nil {
 		return View{}, err
 	}
+	if err := b.prepareMaintenance(ctx, id); err != nil {
+		return View{}, err
+	}
 	if err := b.pkgs.SetEnabled(id, false); err != nil {
 		return View{}, err
 	}
@@ -151,6 +154,9 @@ func (b *Bridge) Uninstall(ctx context.Context, id string, req UninstallRequest)
 	if req.Confirm != im.Digest {
 		return im, confirmRequired(im, req.Confirm)
 	}
+	if err := b.prepareMaintenance(ctx, id); err != nil {
+		return im, err
+	}
 	if err := b.stop(ctx, id); err != nil {
 		return im, err
 	}
@@ -189,6 +195,9 @@ func (b *Bridge) Restart(ctx context.Context, id, by string) (v View, err error)
 		return View{}, messages.NewProductError(messages.ErrorPluginDisabled, "plugin "+id+" is disabled", map[string]any{"id": id})
 	case !runnable(e):
 		return View{}, pluginhost.Unavailable(id, StateInstalled, nil)
+	}
+	if err := b.prepareMaintenance(ctx, id); err != nil {
+		return View{}, err
 	}
 	if err := b.stop(ctx, id); err != nil {
 		return View{}, err

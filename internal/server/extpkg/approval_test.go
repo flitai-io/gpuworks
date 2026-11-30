@@ -93,7 +93,8 @@ func TestCapabilitiesOfferRoutesAndThePushedTables(t *testing.T) {
 			t.Fatalf("%s: capabilities %d, offer %+v", name, caps[name], offer[name])
 		}
 	}
-	for _, name := range []string{extapi.CapHostNodeIdentity, extapi.CapHostNodes, extapi.CapHostClock, extapi.CapHostStateRead, extapi.CapHostDeriveKey, extapi.CapHostSetup, extapi.CapHostHostIdentity} {
+	for _, name := range []string{extapi.CapHostNodeIdentity, extapi.CapHostNodes, extapi.CapHostClock, extapi.CapHostStateRead, extapi.CapHostDeriveKey, extapi.CapHostSetup, extapi.CapHostHostIdentity,
+		extapi.CapHostModelCatalog, extapi.CapHostChat, extapi.CapMaintenance, extapi.CapAdminIframe} {
 		if caps[name] != 1 || offer[name] != (extapi.Range{Min: 1, Max: 1}) {
 			t.Fatalf("%s: capabilities %d, offer %+v", name, caps[name], offer[name])
 		}
@@ -101,7 +102,7 @@ func TestCapabilitiesOfferRoutesAndThePushedTables(t *testing.T) {
 	if caps[extapi.CapRoutes] != 1 || offer[extapi.CapRoutes] != (extapi.Range{Min: 1, Max: 1}) || caps[extapi.CapRoutesWebSocket] != 0 {
 		t.Fatalf("routes: capabilities %v", caps)
 	}
-	if len(caps) != len(extapi.TableKinds())+8 || len(offer) != len(caps) {
+	if len(caps) != len(extapi.TableKinds())+12 || len(offer) != len(caps) {
 		t.Fatalf("capabilities = %v", caps)
 	}
 }

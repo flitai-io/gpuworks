@@ -41,6 +41,9 @@ var landlockABI = pluginexec.LandlockABI
 // directories: CA certificates, the resolver's files and time zones.
 var systemReadPaths = []string{
 	"/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf",
+	// The pure Go SQLite driver's libc loads the static network databases
+	// during startup, including in a process that has no network clients.
+	"/etc/protocols", "/etc/services",
 	"/etc/localtime", "/usr/share/zoneinfo",
 }
 
@@ -104,6 +107,17 @@ func (i *instance) runOnce() (o outcome, upSince time.Time) {
 	}
 	prof := i.profile()
 	env := pluginexec.Environ(h.cfg.Environ, spec.DataDir, spec.TmpDir, extapi.ProtocolMajor)
+	if spec.Approved[extapi.CapMaintenance] > 0 && h.cfg.MaintenanceReady != nil {
+		installed, err := h.cfg.MaintenanceReady(spec.ID)
+		if err != nil {
+			return startFailed(spec.ID, err), time.Time{}
+		}
+		mode := extapi.StartupUpgrade
+		if installed {
+			mode = extapi.StartupInstalled
+		}
+		env = append(env, extapi.EnvStartupMode+"="+mode)
+	}
 	proc, err := h.spawner.Spawn(context.Background(), SpawnRequest{Spec: spec, Profile: prof, Env: env})
 	if err != nil {
 		return startFailed(spec.ID, err), time.Time{}
@@ -115,6 +129,8 @@ func (i *instance) runOnce() (o outcome, upSince time.Time) {
 		close(stderrDone)
 	}()
 	hc := newHostConn(spec, h.cfg.State, h.cfg.Reads, h.log)
+	hc.models = h.cfg.Models
+	hc.maintenanceReady = h.cfg.MaintenanceReady
 	hc.svc = h.svc
 	go (&http2.Server{MaxConcurrentStreams: hostStreams}).ServeConn(proc.Host(), &http2.ServeConnOpts{Handler: hc}) //nolint:staticcheck // SA1019: stays with the client side of the same socket pair (client.go), which net/http cannot replace yet.
 	conn, connErr := newPluginConn(proc.Serve(), spec.MaxConcurrency, h.timing.CallTimeout)

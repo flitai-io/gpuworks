@@ -25,6 +25,7 @@ import (
 const pluginUsage = `  gpuworks plugin install --file PKG.gwpkg [--disabled]
   gpuworks plugin list
   gpuworks plugin verify ID
+  gpuworks plugin verify-file --file PKG.gwpkg --id ID --version VERSION [--site | --data DIR | --db PATH] [--config server.yaml]
   gpuworks plugin enable ID
   gpuworks plugin disable ID
   gpuworks plugin upgrade --file PKG.gwpkg [--approve]   (server stopped)
@@ -37,7 +38,7 @@ const pluginUsage = `  gpuworks plugin install --file PKG.gwpkg [--disabled]
   gpuworks plugin host-setup [--id ID | --prune] [--service-user USER]   (as root)
   gpuworks plugin clock reset --to RFC3339 --reason TEXT   (as root, server stopped)
   gpuworks plugin pstate clear ID KIND --reason TEXT       (as root, server stopped)
-                 (each also takes [--data DIR] [--db PATH] [--config server.yaml])`
+                 (all other commands also take [--data DIR] [--db PATH] [--config server.yaml])`
 
 // errCompatFindings is returned by plugin compat when it printed findings.
 var errCompatFindings = errors.New("this server build cannot run everything in the data directory as it is")
@@ -60,6 +61,8 @@ func (o Options) pluginCommand(log *slog.Logger, args []string, stdout io.Writer
 		return o.pluginInstall(log, rest, stdout)
 	case "list":
 		return o.pluginList(rest, stdout)
+	case "verify-file":
+		return o.pluginVerifyFile(rest, stdout)
 	case "verify":
 		return o.pluginVerify(rest, stdout)
 	case "enable", "disable":
