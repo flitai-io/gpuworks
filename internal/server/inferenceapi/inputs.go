@@ -3,6 +3,7 @@ package inferenceapi
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 
 	"gpuworks.ai/gpuworks/pkg/localization"
@@ -100,7 +101,9 @@ func normalizeRequestDeclaration(operation *Operation, definition Definition) er
 		example := make(map[string]string, len(operation.ExampleInput))
 		for name, value := range operation.ExampleInput {
 			if !exampleInputKey(definition, name) {
-				return fmt.Errorf("example_input.%s is not a text primary input of this operation", name)
+				if err := validateDeclaredExample(*operation, name, value); err != nil {
+					return fmt.Errorf("example_input.%s: %w", name, err)
+				}
 			}
 			if strings.TrimSpace(value) == "" {
 				return fmt.Errorf("example_input.%s must not be empty", name)
@@ -117,6 +120,37 @@ func normalizeRequestDeclaration(operation *Operation, definition Definition) er
 		operation.RequestDefaults = value.(map[string]any)
 	}
 	return nil
+}
+
+func validateDeclaredExample(operation Operation, name, value string) error {
+	if operation.Type != OperationAudioSpeech {
+		return fmt.Errorf("must name a text primary input of this operation")
+	}
+	for _, field := range operation.Inputs {
+		if field.Name != name {
+			continue
+		}
+		switch field.Kind {
+		case "text", "select":
+			return validateInputValue(field, value)
+		case "audio":
+			if field.Encoding == "data_url" && exampleWAVFile(value) != "" {
+				return nil
+			}
+			return fmt.Errorf("must name a local WAV file as @filename.wav for data_url encoding")
+		}
+	}
+	return fmt.Errorf("must name a text primary input or a declared text, select or audio input")
+}
+
+// exampleWAVFile recognizes file placeholders in catalog examples. Limit
+// them to filenames so an imported template cannot name an arbitrary path.
+func exampleWAVFile(value string) string {
+	name, ok := strings.CutPrefix(value, "@")
+	if !ok || path.Base(name) != name || strings.ContainsAny(name, "\\\r\n") || strings.ToLower(path.Ext(name)) != ".wav" || len(name) <= 4 {
+		return ""
+	}
+	return name
 }
 
 func hasInputDiscovery(definition Definition, name string) bool {
@@ -175,7 +209,7 @@ func textPrimaryInput(definition Definition, name string) bool {
 // Unlimited-SVG's "<image> SVG:").
 const ChatExampleInput = "message"
 
-// exampleInputKey reports whether example_input may give name a value.
+// exampleInputKey recognizes primary text examples, including the chat message.
 func exampleInputKey(definition Definition, name string) bool {
 	if definition.Type == OperationChat {
 		return name == ChatExampleInput

@@ -134,14 +134,23 @@ func BuildExample(operation Operation, model string) (Example, error) {
 			{Method: definition.Async.CancelMethod, Endpoint: expandLifecycleEndpoint(definition.Async.CancelEndpoint, operation.Endpoint)},
 		}
 	}
-	example.Curl = renderCurl(example, model)
-	example.Python = renderPython(example, model, definition)
+	files := exampleAudioFiles(operation)
+	var audioOutput string
+	if definition.Response == ResponseAudio {
+		audioOutput = speechOutputFilename(files)
+	}
+	example.Curl = renderCurl(example, model, files, audioOutput)
+	example.Python = renderPython(example, model, definition, files, audioOutput)
 	return example, nil
 }
 
 func exampleInputs(operation Operation) map[string]any {
 	values := map[string]any{}
 	for _, field := range operation.Inputs {
+		if value, ok := operation.ExampleInput[field.Name]; ok {
+			values[field.Name] = value
+			continue
+		}
 		if field.Default != nil {
 			values[field.Name] = field.Default
 			continue
@@ -170,6 +179,24 @@ func exampleInputs(operation Operation) map[string]any {
 	}
 	return values
 }
+
+// Keep the file name in the structured preview. The displayed snippets
+// replace it with a data URL before submitting the request.
+func exampleAudioFiles(operation Operation) map[string]string {
+	files := map[string]string{}
+	for _, field := range operation.Inputs {
+		if field.Kind == "audio" && field.Encoding == "data_url" {
+			if filename := exampleWAVFile(operation.ExampleInput[field.Name]); filename != "" {
+				files[field.Name] = filename
+			}
+		}
+	}
+	return files
+}
+
+const exampleAudioEncoding = `for field, filename in audio_files.items():
+    with open(filename, "rb") as audio:
+        payload[field] = "data:audio/wav;base64," + base64.b64encode(audio.read()).decode("ascii")`
 
 func formExample(body json.RawMessage) map[string]string {
 	values := map[string]any{}
@@ -216,14 +243,36 @@ func expandLifecycleEndpoint(template, endpoint string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(template, "{endpoint}", endpoint), "{id}", "{id}")
 }
 
-func renderCurl(example Example, model string) string {
+func speechOutputFilename(audioFiles map[string]string) string {
+	output := "speech.wav"
+	for i := 2; ; i++ {
+		var conflicts bool
+		for _, filename := range audioFiles {
+			if strings.EqualFold(output, filename) {
+				conflicts = true
+				break
+			}
+		}
+		if !conflicts {
+			return output
+		}
+		output = fmt.Sprintf("speech-%d.wav", i)
+	}
+}
+
+func renderCurl(example Example, model string, audioFiles map[string]string, audioOutput string) string {
 	request := example.Request
 	if request.ContentType == "" {
 		return fmt.Sprintf("websocat %s -H=%s", shellToken("$GPUWORKS_WS_URL"+request.Endpoint+"?model="+model), shellToken("Authorization: Bearer $GPUWORKS_API_KEY"))
 	}
 	lines := []string{fmt.Sprintf("curl -X %s \"$GPUWORKS_URL%s\"", request.Method, request.Endpoint), "  -H \"Authorization: Bearer $GPUWORKS_API_KEY\""}
 	if request.ContentType == "application/json" {
-		lines = append(lines, "  -H \"Content-Type: application/json\"", "  --data '"+strings.ReplaceAll(string(request.Body), "'", "'\\''")+"'")
+		lines = append(lines, "  -H \"Content-Type: application/json\"")
+		if len(audioFiles) == 0 {
+			lines = append(lines, "  --data "+shellLiteral(string(request.Body)))
+		} else {
+			lines = append(lines, "  --data-binary @\"$work/request.json\"")
+		}
 	} else {
 		keys := make([]string, 0, len(request.Form))
 		for key := range request.Form {
@@ -233,6 +282,10 @@ func renderCurl(example Example, model string) string {
 		for _, key := range keys {
 			lines = append(lines, fmt.Sprintf("  -F %s=%s", shellToken(key), shellToken(request.Form[key])))
 		}
+	}
+	if audioOutput != "" {
+		lines = append(lines, "  --fail", "  --output \"$work/response.wav\"")
+		return renderSpeechCurl(strings.Join(lines, " \\\n"), request.Body, audioFiles, audioOutput)
 	}
 	result := strings.Join(lines, " \\\n")
 	if len(example.FollowUps) > 0 {
@@ -245,7 +298,30 @@ func renderCurl(example Example, model string) string {
 	return result
 }
 
-func renderPython(example Example, model string, definition Definition) string {
+func renderSpeechCurl(command string, body json.RawMessage, audioFiles map[string]string, output string) string {
+	lines := []string{
+		"(",
+		"output=" + shellLiteral(output),
+		`if [ -e "$output" ] || [ -L "$output" ]; then`,
+		`  printf '%s already exists. Choose a different output file.\n' "$output" >&2`,
+		"  exit 1",
+		"fi",
+		"work=$(mktemp -d) || exit",
+		`trap 'rm -f "$work/request.json" "$work/response.wav"; rmdir "$work"' 0`,
+	}
+	if len(audioFiles) > 0 {
+		program := "import base64, json, sys\npayload = json.loads(sys.argv[1])\naudio_files = json.loads(sys.argv[2])\n" + exampleAudioEncoding + "\nprint(json.dumps(payload))"
+		lines = append(lines, "# Place the reference WAV file in the current directory.",
+			"python3 -c "+shellLiteral(program)+" "+shellLiteral(string(body))+" "+
+				shellLiteral(string(mustJSON(audioFiles)))+` > "$work/request.json" || exit`)
+	}
+	// Stage the response so HTTP errors never leave an output file. Noclobber
+	// also protects files created after the existence check.
+	return strings.Join(append(lines, command+" || exit", "set -C",
+		`cat "$work/response.wav" > "$output" || exit`, `printf 'Saved %s\n' "$output"`, ")"), "\n")
+}
+
+func renderPython(example Example, model string, definition Definition, audioFiles map[string]string, audioOutput string) string {
 	request := example.Request
 	if request.ContentType == "" {
 		return strings.Join([]string{
@@ -256,12 +332,20 @@ func renderPython(example Example, model string, definition Definition) string {
 		}, "\n")
 	}
 	lines := []string{"import os", "import requests", "", "base_url = os.environ[\"GPUWORKS_URL\"].rstrip(\"/\")", "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}"}
+	if audioOutput != "" {
+		lines = append(lines, "output = "+strconv.Quote(audioOutput), "if os.path.lexists(output):",
+			`    raise SystemExit(f"{output} already exists. Choose a different output file.")`)
+	}
 	if request.ContentType == "application/json" {
 		var pretty bytes.Buffer
 		if err := json.Indent(&pretty, request.Body, "", "    "); err != nil {
 			pretty.Write(request.Body)
 		}
-		lines = append(lines, "payload = "+pretty.String(), fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
+		lines = append(lines, "payload = "+pretty.String())
+		if len(audioFiles) > 0 {
+			lines = append(lines, "import base64", "audio_files = "+string(mustJSON(audioFiles)), exampleAudioEncoding)
+		}
+		lines = append(lines, fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	} else {
 		lines = append(lines, fmt.Sprintf("data = {\"model\": %s}", strconv.Quote(model)), "with open(\"audio.wav\", \"rb\") as audio:", fmt.Sprintf("    response = requests.%s(base_url + %s, headers=headers, data=data, files={\"file\": audio})", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	}
@@ -271,7 +355,7 @@ func renderPython(example Example, model string, definition Definition) string {
 		case ResponseSSE:
 			lines = append(lines, "for line in response.iter_lines():", "    if line:", "        print(line.decode())")
 		case ResponseAudio:
-			lines = append(lines, "open(\"result.wav\", \"wb\").write(response.content)")
+			lines = append(lines, `with open(output, "xb") as audio:`, "    audio.write(response.content)", `print(f"Saved {output}")`)
 		default:
 			lines = append(lines, "print(response.json())")
 		}
@@ -287,6 +371,10 @@ func renderPython(example Example, model string, definition Definition) string {
 		"content.raise_for_status()", "open(\"result.mp4\", \"wb\").write(content.content)",
 	)
 	return strings.Join(lines, "\n")
+}
+
+func shellLiteral(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 func shellToken(value string) string {
