@@ -3,7 +3,7 @@ import { access } from "node:fs/promises";
 import test from "node:test";
 
 import { vendorForFramework } from "../src/components/VendorLogo.tsx";
-import { VENDOR_ASSETS } from "../src/components/vendorAssets.ts";
+import { VENDOR_ASSETS, VENDOR_LOGO_HEIGHT } from "../src/components/vendorAssets.ts";
 
 test("all accelerator vendors resolve through the shared logo asset map", () => {
   assert.equal(vendorForFramework("dtk"), "hygon");
@@ -28,4 +28,8 @@ test("every vendor mark is a file shipped under public/vendor-logos", async () =
     assert.match(asset, /^\/vendor-logos\/[a-z]+\.(svg|png)$/, vendor);
     await access(new URL(`../public${asset}`, import.meta.url));
   }
+});
+
+test("every mapped vendor mark declares a side-by-side display height", () => {
+  assert.deepEqual(Object.keys(VENDOR_LOGO_HEIGHT).sort(), Object.keys(VENDOR_ASSETS).sort());
 });
