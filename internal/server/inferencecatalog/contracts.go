@@ -20,8 +20,9 @@ type Asset struct {
 }
 
 type Placement struct {
-	Language string `yaml:"language" json:"language"`
-	Resolver string `yaml:"resolver" json:"resolver"`
+	Language     string `yaml:"language" json:"language"`
+	Resolver     string `yaml:"resolver" json:"resolver"`
+	DockerBridge bool   `yaml:"docker_bridge,omitempty" json:"docker_bridge,omitempty"`
 }
 
 type APIContract = inferenceapi.Contract

@@ -461,6 +461,7 @@ placement:
   该节点的卡：两个节点各出一张卡时，每个 rank 的 `gpu.count` 都是 1。`gpu.nnodes` 是整个实例
   跨的节点数（单机为 1）。约束针对整个实例的档位要一并判断它，例如只能单卡运行的档位写
   `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`，只写 `gpu.count != 1` 拦不住跨节点的多卡。
+- 可选的 `placement.docker_bridge: true` 仅用于单节点 Docker 部署。GPUWorks 使用 Docker 默认网桥，将分配的端口发布到宿主回环地址。容器须监听容器内可达地址（例如 `0.0.0.0`）。同网桥容器可以直接访问服务，须通过专用节点或适当的网络策略隔离。省略时使用原有网络模式。
 - 预声明内建只有两个：`accept(gpu_memory_mib_per_device, variables?, prefer?)` 与
   `reject(reason)`。`gpu_memory_mib_per_device` 是**准入要求**（1..16777216 MiB，
   上限只为防 int64 溢出），不是分配请求。

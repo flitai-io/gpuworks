@@ -338,6 +338,14 @@ func (s CatalogSelection) PlacementResolver() string {
 	return strings.TrimSpace(placement.Resolver)
 }
 
+// DockerBridge reports whether the placement contract requests Docker bridge networking.
+func (s CatalogSelection) DockerBridge() bool {
+	var placement struct {
+		DockerBridge bool `json:"docker_bridge"`
+	}
+	return json.Unmarshal(s.Placement, &placement) == nil && placement.DockerBridge
+}
+
 // AcquisitionField returns one field of the acquisition record as it was
 // stored, or nil when the row carries no record or no such field. The record's
 // shape belongs to the api layer; this package only preserves it.
