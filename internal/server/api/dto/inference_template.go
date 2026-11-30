@@ -148,8 +148,9 @@ type InferenceAsset struct {
 }
 
 type Placement struct {
-	Language string `json:"language"`
-	Resolver string `json:"resolver"`
+	Language     string `json:"language"`
+	Resolver     string `json:"resolver"`
+	DockerBridge bool   `json:"docker_bridge,omitempty"`
 }
 
 type APIContract struct {

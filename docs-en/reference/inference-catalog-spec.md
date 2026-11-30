@@ -460,6 +460,7 @@ placement:
   each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
   single node). A profile whose constraint covers the whole instance must check it too; a single-GPU profile writes
   `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`, because `gpu.count != 1` alone lets a multi-GPU group across nodes through.
+- The optional `placement.docker_bridge: true` is for single-node Docker deployments. GPUWorks uses the default Docker bridge and publishes assigned ports on host loopback. The service must listen on an address reachable within its container (such as `0.0.0.0`). Other containers on the same bridge can reach the service directly. Use a dedicated node or an appropriate network policy to isolate it. Omitting the field keeps the existing networking mode.
 - There are only two predeclared built-ins: `accept(gpu_memory_mib_per_device, variables?, prefer?)` and
   `reject(reason)`. `gpu_memory_mib_per_device` is an **admission requirement** (1..16777216 MiB;
   the upper limit only prevents int64 overflow), not an allocation request.
@@ -899,7 +900,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
 
-<!-- translation-source-sha256: 8aa019b6e8ab20f918555f11275840ef6da3032607bd6140c43350c2e156f044 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: f1043aaf5fc3869a4f33ddaa3bc764ccfd4fcd1b7d9275d4b9699d85c9c08b12 ## placement: Starlark Topology Derivation -->
 
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 

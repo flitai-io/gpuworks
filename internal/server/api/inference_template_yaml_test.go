@@ -117,6 +117,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 	scripted := inferencecatalog.InferenceSpec{
 		Name: "scripted", Engine: "vllm", Image: "gpuworks/vllm:test", Weights: weights(fullTemplateID),
 		GPUs:           inferencecatalog.GPUSelector{Vendor: "ascend"},
+		Placement:      &inferencecatalog.Placement{Language: "starlark", Resolver: fullPlacementFn, DockerBridge: true},
 		PreStartScript: "set -e\necho preparing\n  indented line\n",
 		// -1 is "no limit", apart from 0 (the site default): the round trip
 		// must keep the sentinel.

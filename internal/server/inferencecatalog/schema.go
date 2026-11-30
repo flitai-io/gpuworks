@@ -301,8 +301,9 @@ func specSchema(operationTypes, engineNames []any) map[string]any {
 				"additionalProperties": false,
 				"required":             []string{"language", "resolver"},
 				"properties": map[string]any{
-					"language": map[string]any{"type": "string", "enum": []any{"starlark"}, "description": "Resolver language; starlark is the only supported one."},
-					"resolver": map[string]any{"type": "string", "minLength": 1, "description": "Starlark: def resolve(gpu) -> accept(...) or reject(reason)."},
+					"language":      map[string]any{"type": "string", "enum": []any{"starlark"}, "description": "Resolver language; starlark is the only supported one."},
+					"resolver":      map[string]any{"type": "string", "minLength": 1, "description": "Starlark: def resolve(gpu) -> accept(...) or reject(reason)."},
+					"docker_bridge": map[string]any{"type": "boolean", "description": "Use Docker bridge networking with platform ports published on loopback. Single-node only."},
 				},
 			},
 			"api": map[string]any{
