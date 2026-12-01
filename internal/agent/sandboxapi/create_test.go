@@ -265,6 +265,11 @@ func TestCreateAbandonedByTheCallerIsRemoved(t *testing.T) {
 		resp.Body.Close()
 		t.Fatalf("create answered %d before the daemon finished", resp.StatusCode)
 	}
+	// The endpoint learns of the hang-up asynchronously, when its read of the
+	// closed connection returns; a loaded daemon finishes the create long
+	// after that. Releasing the create in the same instant as the hang-up
+	// races the two and is not the case under test.
+	time.Sleep(100 * time.Millisecond)
 	h.docker.mu.Lock()
 	h.docker.createGate = nil
 	h.docker.mu.Unlock()
