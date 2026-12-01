@@ -115,7 +115,9 @@ func kunlunRankStore(t *testing.T, name string, nodes []struct{ uuid, vendor, ca
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	nodeIDs := make([]string, 0, len(nodes))
 	for rank, tc := range nodes {
+		nodeIDs = append(nodeIDs, tc.uuid)
 		if _, err := st.RegisterNode(tc.uuid, store.HashToken("token"), tc.uuid); err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +132,7 @@ func kunlunRankStore(t *testing.T, name string, nodes []struct{ uuid, vendor, ca
 			t.Fatal(err)
 		}
 	}
-	attachKunlunNetwork(t, st, "nvidia-a", "p800-b")
+	attachKunlunNetwork(t, st, nodeIDs...)
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-0.6B", Name: "Qwen3-0.6B", WeightBytes: 1519182438,
 		Meta: `{"model_type":"qwen3","num_hidden_layers":28,"hidden_size":1024,"num_attention_heads":16,"num_key_value_heads":8,"max_position_embeddings":40960}`})
 	if err != nil {
@@ -208,6 +210,7 @@ func kunlunRankInventory(rank int) *proto.NetInventory {
 	inv.RDMAPorts = []proto.RDMAPort{{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", NetDev: nic}}
 	return inv
 }
+
 func attachKunlunNetwork(t *testing.T, st *store.Store, nodes ...string) {
 	t.Helper()
 	svc := network.New(st, network.StoreCatalog{Store: st})

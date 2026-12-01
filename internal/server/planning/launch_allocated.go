@@ -57,6 +57,11 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 		}
 		return plan, nil
 	}
+	if req.Engine == deploy.EngineVLLM && !plan.Params.Symbolic {
+		if err := deploy.ValidateVLLMRank(plan.Resolved, plan.Params.NodeRank, plan.Params.Headless); err != nil {
+			return plan, err
+		}
+	}
 	effective, err := deploy.LaunchPlacementTopology(req.Engine, plan.Resolved)
 	if err != nil {
 		return plan, err

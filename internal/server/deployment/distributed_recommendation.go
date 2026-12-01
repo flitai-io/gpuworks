@@ -172,6 +172,11 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		}
 		return nodes, (&rankRefusal{node: nodeNames(nodes), reason: messages.RecommendationReasonNoLayout}).productError()
 	}
+	// A guarded template has no runnable layout when every candidate failed
+	// its final command check. Report the same failure shown by preview.
+	if selection.guardsLaunch() {
+		return nodes, err
+	}
 	// Every candidate failed a launch check the platform runs for any layout
 	// - a hand-written command whose degrees match none of them, say. The
 	// draft keeps the node-derived default and that check reports it as it

@@ -2,6 +2,8 @@ package deploy
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	enginenames "gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
@@ -64,6 +66,36 @@ func ValidateLaunchNodeCount(engine string, launch ResolvedLaunch, nodes int) er
 	}
 	if symbolic || n != nodes {
 		return fmt.Errorf("engine --nnodes must match the %d allocated nodes", nodes)
+	}
+	return nil
+}
+
+// ValidateVLLMRank checks the role vLLM will actually start. Equal TP/PP
+// degrees are insufficient if two hosts start the same rank or neither serves.
+func ValidateVLLMRank(launch ResolvedLaunch, rank int, headless bool) error {
+	args := vllmTopologyArgs(launchArguments(launch))
+	// vLLM defaults to rank zero when a single host or the leader omits the flag.
+	value := "0"
+	for i, arg := range args {
+		name, inline, hasValue := strings.Cut(arg, "=")
+		if name != "--node-rank" {
+			continue
+		}
+		value = inline
+		if !hasValue && i+1 < len(args) {
+			value = args[i+1]
+		}
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n != rank {
+		return fmt.Errorf("engine --node-rank must match assigned rank %d", rank)
+	}
+	actual, symbolic, err := topologySwitch(args, "--headless")
+	if err != nil {
+		return err
+	}
+	if symbolic || actual != headless {
+		return fmt.Errorf("engine --headless must match the assigned role on rank %d", rank)
 	}
 	return nil
 }

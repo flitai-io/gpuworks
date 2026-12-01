@@ -27,6 +27,7 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 		model, spec   string
 		nodes, tp, pp int
 	}{
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 1, 1},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 2, 1},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 4, 1},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 8, 1},
@@ -56,6 +57,9 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 				}
 				if tc.model == "qwen3.8-27b" {
 					checkOAMParallelDefaults(t, cmd.Command)
+					if len(cmd.PreStartArgv) != 0 || cmd.PreStartScript != "" {
+						t.Errorf("rank %d should start the engine directly", rank)
+					}
 				}
 				if pp, ok := deploy.LaunchFlag(cmd.Command, "--pipeline-parallel-size"); (ok && pp != strconv.Itoa(tc.pp)) || (!ok && tc.pp != 1) {
 					t.Fatalf("rank %d: PP flag %q, want PP%d", rank, pp, tc.pp)
@@ -99,14 +103,78 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 	}
 }
 
+// A previous user import may coexist with the built-in field trial. Selecting the
+// built-in by source and ID must yield the safe limit on every participating rank.
+func TestOAMBuiltInDebugProfile(t *testing.T) {
+	for _, nodes := range []int{1, 2} {
+		t.Run(strconv.Itoa(nodes), func(t *testing.T) {
+			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", nodes, 2, 2*nodes, 1, nil)
+			req["template_spec_source"] = "upstream"
+			req["template_spec_name"] = "bf16-vllm-kunlun-oam-parallel-debug32"
+			body, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := r.do("POST", "/api/v1/evaluate", body)
+			var result dto.EvaluateResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != 200 || !result.OK || len(result.RankCommands) != nodes {
+				t.Fatalf("evaluate %d %.900s", rec.Code, rec.Body.String())
+			}
+			for _, rank := range result.RankCommands {
+				checkOAMParallelDefaults(t, rank.Command)
+			}
+			if rec := r.do("POST", "/api/v1/deployments", body); rec.Code != 201 {
+				t.Fatalf("create %d %.900s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestOAMDistributedRoleOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra string
+		pp          int
+	}{
+		{"same_rank", "--node_rank=0", 1},
+		{"no_serving_rank", "--headless", 1},
+		{"partial_placement", "--tensor-parallel-size 1 --pipeline-parallel-size 4", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 4, tc.pp, nil)
+			placement := map[string]any{"gpus": []int{0, 1}, "tp": 4}
+			if tc.pp > 0 {
+				placement["pp"] = tc.pp
+			}
+			req["placement"] = placement
+			req["extra_args"] = tc.extra
+			body, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply := r.do("POST", "/api/v1/evaluate", body)
+			var preview dto.EvaluateResponse
+			if reply.Code != 200 || json.Unmarshal(reply.Body.Bytes(), &preview) != nil || preview.OK {
+				t.Fatalf("preview %d %.500s", reply.Code, reply.Body.String())
+			}
+			if rec := r.do("POST", "/api/v1/deployments", body); rec.Code != 400 {
+				t.Fatalf("create %d %.500s", rec.Code, rec.Body.String())
+			}
+			items, err := r.store.ListDeployments()
+			if err != nil || len(items) != 0 {
+				t.Fatalf("deployments=%d err=%v", len(items), err)
+			}
+		})
+	}
+}
+
 func checkOAMParallelDefaults(t *testing.T, args []string) {
 	t.Helper()
-	for key, want := range map[string]string{"--max-model-len": "auto", "--dtype": "float16", "--gpu-memory-utilization": "0.7"} {
+	for key, want := range map[string]string{"--max-num-seqs": "32", "--max-model-len": "auto", "--dtype": "float16", "--gpu-memory-utilization": "0.7"} {
 		if actual, _ := deploy.LaunchFlag(args, key); actual != want {
 			t.Errorf("%s=%q, want %q", key, actual, want)
 		}
 	}
-	for _, key := range []string{"--enforce-eager", "--max-num-seqs", "--max-num-batched-tokens", "--no-enable-prefix-caching", "--speculative-config"} {
+	for _, key := range []string{"--enforce-eager", "--max-num-batched-tokens", "--no-enable-prefix-caching", "--speculative-config"} {
 		if slices.Contains(args, key) {
 			t.Errorf("unexpected rank argument %s", key)
 		}

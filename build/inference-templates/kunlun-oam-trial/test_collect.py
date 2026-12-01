@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from collect import collect, xdr_character_device
+from collect import graph_request, engine_startup_facts, collect, mamba_diagnosis, startup_diagnosis, xdr_character_device
 
 
 class RankLogTest(unittest.TestCase):
@@ -36,7 +36,7 @@ class RankLogTest(unittest.TestCase):
             self.assertEqual(cmd[-1], cid)
             if cmd[3] == 'inspect':
                 return 'ok', json.dumps([{'Config':{'Labels':{'gpuworks.node':'node-a'},
-                    'Cmd':['--node-rank','1','--headless','--api-key','secret'],
+                    'Cmd':['--node-rank','1','--max_num_seqs=16','--max-num-seqs','32','--headless','--api-key','secret'],
                     'Env':['TOKEN=secret','XPU_VISIBLE_DEVICES=0,1']},'State':{},'HostConfig':{}}])
             self.assertIn('45m', cmd)
             return 'ok', '2026-11-29T01:00:00Z rank 1 BKCL ConfidentialCustomerError: customer-prompt'
@@ -45,10 +45,38 @@ class RankLogTest(unittest.TestCase):
         self.assertNotIn('secret', json.dumps(result))
         self.assertNotIn('ConfidentialCustomer', json.dumps(result))
         self.assertIn('exception', result['events'][0]['signals'])
+        self.assertEqual(result['container']['max_num_seqs_arguments'], ['16', '32'])
         self.assertNotIn('customer-prompt', json.dumps(result))
-        self.assertEqual(result['container']['flags'], {'--node-rank':'1'})
+        self.assertEqual(result['container']['flags'], {'--node-rank':'1', '--max-num-seqs':'32'})
         self.assertEqual(result['events'][0]['rank'], '1')
         self.assertIn('BKCL', result['events'][0]['signals'])
+
+    def test_mamba_failure_prints_only_observed_numbers_and_recovery(self):
+        line = 'ValueError: max_num_seqs (1024) exceeds available Mamba cache blocks (604). private'
+        result = mamba_diagnosis(line)
+        self.assertEqual((result['max_num_seqs'], result['available_blocks']), (1024, 604))
+        self.assertIn('32', result['action'])
+        self.assertNotIn('private', json.dumps(result))
+        self.assertIn('0。', mamba_diagnosis(line.replace('(604)', '(0)'))['action'])
+        self.assertIn(' 8 ', mamba_diagnosis(line.replace('(604)', '(8)'))['action'])
+        self.assertIsNone(mamba_diagnosis('initializing Mamba cache blocks'))
+        self.assertIsNone(mamba_diagnosis(line.replace('(1024)', '(32)')))
+
+    def test_log_graph_and_requested_graph_have_distinct_sources(self):
+        cli = graph_request('{"cudagraph_mode":"PIECEWISE","cudagraph_capture_sizes":[1],"key":"private"}')
+        self.assertEqual(cli, {'mode':'PIECEWISE', 'capture_sizes':[1]})
+        self.assertEqual(graph_request('bad'), {'parsed':False})
+        log = "Initializing a V1 LLM engine (v0.25.1) with config: compilation_config={'cudagraph_mode': <CUDAGraphMode.FULL: 2>}"
+        self.assertEqual(engine_startup_facts(log), {'initial_graph_mode':'FULL', 'vllm_version':'0.25.1'})
+        self.assertEqual(engine_startup_facts("Available KV cache memory: 9.04 GiB\nGPU KV cache size: 142,688 tokens"),
+                         {'available_kv_gib':9.04, 'kv_capacity_tokens':142688})
+        self.assertEqual(engine_startup_facts("non-default args: cudagraph_mode=PIECEWISE"), {})
+
+    def test_other_causes_require_specific_evidence(self):
+        self.assertIsNone(startup_diagnosis('BKCL initialized', {'OOMKilled': False}))
+        self.assertEqual(startup_diagnosis('', {'OOMKilled': True})['code'], 'CONTAINER_OOM_KILLED')
+        self.assertEqual(startup_diagnosis('RuntimeError: XPU out of memory', {})['code'], 'DEVICE_OUT_OF_MEMORY')
+        self.assertEqual(startup_diagnosis('BKCL init failed', {})['code'], 'COLLECTIVE_FAILURE')
 
     def test_lost_instance_never_selects_another_container(self):
         args = SimpleNamespace(instance='inst-lost', deployment=7, minutes=45, socket='/tmp/trial.sock')
