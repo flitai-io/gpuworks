@@ -7,15 +7,8 @@ import (
 	"go.starlark.net/syntax"
 )
 
-// Schema4Field reports a dependency on a GPU attribute introduced in
-// catalog schema 4. nnodes was already part of schema 3. Inspect selectors
-// rather than variable names since the resolver may alias its GPU argument.
-func Schema4Field(source string) string {
-	return referencedField(source, "runtime_driver", "tensor_parallel", "pipeline_parallel", "data_parallel")
-}
-
 // UsesLaunchParallelism reports whether a resolver needs the effective engine
-// degrees. The runtime driver is known from the node even for a manual command.
+// degrees. A card-only rule also works with a manual launch command.
 func UsesLaunchParallelism(source string) bool {
 	return referencedField(source, "tensor_parallel", "pipeline_parallel", "data_parallel") != ""
 }

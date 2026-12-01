@@ -11,4 +11,4 @@
 
 现场 TP8 和 TP2 新建部署默认传入 `--max-model-len auto`，最大活跃序列数和每批 token 留空时由 vLLM 选择。在 Web 填写数值可分别覆盖这三项。下述真机结果均在上下文设为 2048 时取得；自动模式下的可用长度需在目标机器启动后确认。
 
-双机 TP8（每台四卡）已用 gpuworks-k26-r6n-qwen38-managed:20261026 从 Web 收到完整答案 42。Web 将手选的四个物理编号用于两台主机。两端只有不同编号的合格卡组时，该档位无法部署。现场两端使用 4–7。其他主机先看 xpu-smi topo -m，用目标镜像、网口和四卡组跑通 all-reduce，再到 Web 选卡。双机 TP2（每台一卡）用 gpuworks-k26-r6n-deepseek-rdma:20261018 和随包的通信模块，8/8 请求成功、总输出 25.18 tok/s。
+双机 TP8（每台四卡）已用 registry.example.invalid/gpuworks/qwen-tp8:20261026 从 Web 收到完整答案 42。Web 将手选的四个物理编号用于两台主机。两端只有不同编号的合格卡组时，该档位无法部署。现场两端使用 4–7。其他主机先看 xpu-smi topo -m，用目标镜像、网口和四卡组跑通 all-reduce，再到 Web 选卡。双机 TP2（每台一卡）用 registry.example.invalid/gpuworks/qwen-rdma-tp2:20261018 和随包的通信模块，8/8 请求成功、总输出 25.18 tok/s。

@@ -1,6 +1,8 @@
 # 昆仑 P800 双机 Qwen TP / PP 测试模板
 
-这个包提供六个 P800 PCIe 档位。Qwen3.8-27B 有两个与历史双机实测镜像配套的档位，操作步骤见文末。另有两个使用公开 Linux amd64 XRE r1 镜像的「多机 TP / PP 测试」档，分别供 Qwen3-0.6B 和 Qwen3.8-27B 使用。各档沿用固定 revision 的原始 BF16 权重，以 FP16 计算。27B 档位接受文本输入。另有两个绑定历史镜像的 0.6B PP2 档。首次部署 27B 推荐内置的单卡通用档。
+私有镜像的 `registry.example.invalid` 是占位符。先向站点管理员取得对应制品，在两台节点配置镜像拉取源规则或在部署页填写实际仓库引用。按下表区分镜像 ID 与 manifest 摘要。服务端检查每个 rank 合并后的 `BKCL_RDMA_NICS` 非空；网口数目及其与物理卡的对应关系须在各节点核对。
+
+这个包提供五个 P800 PCIe 档位。Qwen3.8-27B 有两个与历史双机实测镜像配套的档位，操作步骤见文末。包内的 Qwen3-0.6B 通用档与内置的 Qwen3.8-27B 双机通用档使用公开 Linux amd64 XRE r1 镜像。各档沿用固定 revision 的原始 BF16 权重，以 FP16 计算。27B 档位接受文本输入。另有两个绑定历史镜像的 0.6B PP2 档。首次部署 27B 推荐内置的单卡通用档。
 
 ## 在 Web 创建公共 r1 测试部署
 
@@ -41,8 +43,8 @@ go run ./cmd/gpuworks-pack-catalog --catalog build/inference-templates/kunlun-p8
 
 | 档位 | 每节点选卡 | 实测条件 |
 | --- | --- | --- |
-| 双机 TP8 · 兼容 | 4 张，两机手选相同编号，分别核验连通性 | 使用 gpuworks-k26-r6n-qwen38-managed:20261026（ID a67cea7604a3c53af75796c0ba45b4e28ca9d3db0c74b6e99a82ef0b03b9b4d7）；该修订移除了会误判无 HTTP 端口 worker 的镜像健康检查。原版 27B、上下文 2048、FP16、eager、并发 1；已从 Web 创建并收到完整 SSE 答案。现场两端均使用 4–7，同机混合组曾在初始化失败。物理编号由主机决定。先核对 xpu-smi topo -m，并用目标镜像、网口和所选四卡跑通 all-reduce，再在 Web 手选已验证的卡组。配置评估只能核对卡数、编号和上报的传输资源 |
-| 双机 TP2 · 解码图 | 1 张，两端实测各用 GPU 6 | 使用 gpuworks-k26-r6n-deepseek-rdma:20261018（ID d432edebf0b9895c9ccdf7af3631b5e24d7e646e701eb995754dedbbcaefa189）。包内按 SHA-256 校验通信模块并只读挂载，两端使用同一份代码。解码图把 all-reduce 留到回放时执行；每卡 16 GiB KV、上下文 2048、批预算 256、最多 64 个序列。历史 1024 输入、128 输出、并发 1 的 8 个请求全部成功，总输出 25.18 tok/s，引擎解码中位 35.84 tok/s |
+| 双机 TP8 · 兼容 | 4 张，两机手选相同编号，分别核验连通性 | 使用 registry.example.invalid/gpuworks/qwen-tp8:20261026（ID a67cea7604a3c53af75796c0ba45b4e28ca9d3db0c74b6e99a82ef0b03b9b4d7）；该修订移除了会误判无 HTTP 端口 worker 的镜像健康检查。原版 27B、上下文 2048、FP16、eager、并发 1；已从 Web 创建并收到完整 SSE 答案。现场两端均使用 4–7，同机混合组曾在初始化失败。物理编号由主机决定。先核对 xpu-smi topo -m，并用目标镜像、网口和所选四卡跑通 all-reduce，再在 Web 手选已验证的卡组。配置评估只能核对卡数、编号和上报的传输资源 |
+| 双机 TP2 · 解码图 | 1 张，两端实测各用 GPU 6 | 使用 registry.example.invalid/gpuworks/qwen-rdma-tp2:20261018（ID d432edebf0b9895c9ccdf7af3631b5e24d7e646e701eb995754dedbbcaefa189）。包内按 SHA-256 校验通信模块并只读挂载，两端使用同一份代码。解码图把 all-reduce 留到回放时执行；每卡 16 GiB KV、上下文 2048、批预算 256、最多 64 个序列。历史 1024 输入、128 输出、并发 1 的 8 个请求全部成功，总输出 25.18 tok/s，引擎解码中位 35.84 tok/s |
 
 两档都使用一个模型副本、两节点、PP1、引擎 DP1。在 Web 选择 host-RDMA 网络，按两端真实映射配置 BKCL_RDMA_NICS（TP8 每节点四个条目，TP2 一个）；表单里的 TP 要填全局值。先检查每个 rank 的设备、网卡及 headless 参数，再在试验场验证完整输出。图回放的吞吐数据属于 TP2；TP8 的验收记录验证部署、健康和真实聊天。
 
@@ -51,7 +53,7 @@ go run ./cmd/gpuworks-pack-catalog --catalog build/inference-templates/kunlun-p8
 
 0.6B 各并行档都请求自动上下文，最大活跃序列和每批 token 交给引擎。它们开启前缀缓存，并使用 V1 model runner 并请求 `PIECEWISE`、尺寸 `[1]` 的分段图。下表记录的是旧 eager 配方的真机结果，新配置只验证至部署命令。
 
-两个 PP2 档使用原版 BF16 权重、FP16 计算和相同的早期镜像 manifest `sha256:53d8be9962c0bc323653b7621c908797c12a53b0c847916216f713c79ae68e37`。历史镜像引用中的 localhost:33131 是现场镜像仓库。使用其他私有仓库时，在每台节点准备同一 manifest，在 Web 镜像栏填写该仓库的摘要引用。
+两个 PP2 档使用原版 BF16 权重、FP16 计算和相同的早期镜像 manifest `sha256:53d8be9962c0bc323653b7621c908797c12a53b0c847916216f713c79ae68e37`。使用其他私有仓库时，在每台节点准备同一 manifest，在 Web 镜像栏填写该仓库的摘要引用。
 
 | Web 选项 | 拓扑及准备 | 历史验收 |
 | --- | --- | --- |

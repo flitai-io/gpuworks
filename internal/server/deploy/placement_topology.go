@@ -1,9 +1,8 @@
 package deploy
 
 import (
-	"fmt"
-
 	enginenames "gpuworks.ai/gpuworks/internal/engines"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
 )
 
@@ -12,10 +11,10 @@ import (
 func LaunchPlacementTopology(engine string, launch ResolvedLaunch, nodes int) (parallelism.Spec, error) {
 	out := parallelism.Spec{NNodes: nodes, TP: 1, PP: 1, DP: 1}
 	if engine != EngineVLLM && engine != EngineSGLang {
-		return out, fmt.Errorf("cannot verify placement topology for engine %s", engine)
+		return out, messages.NewProductError(messages.ErrorLaunchTopologyUnverifiable, "cannot verify launch topology", map[string]any{"engine": engine, "reason": "unsupported_engine"})
 	}
 	if launch.CommandMode == string(CommandManual) {
-		return out, fmt.Errorf("placement topology requires engine mode")
+		return out, messages.NewProductError(messages.ErrorLaunchTopologyUnverifiable, "cannot verify launch topology", map[string]any{"engine": engine, "reason": "manual_command"})
 	}
 	arguments := launchArguments(launch)
 	for _, dimension := range []struct {
@@ -32,7 +31,7 @@ func LaunchPlacementTopology(engine string, launch ResolvedLaunch, nodes int) (p
 			return out, err
 		}
 		if symbolic {
-			return out, fmt.Errorf("placement topology requires concrete engine arguments")
+			return out, messages.NewProductError(messages.ErrorLaunchTopologyUnverifiable, "cannot verify launch topology", map[string]any{"engine": engine, "reason": "symbolic_argument"})
 		}
 		if set {
 			*dimension.degree = value

@@ -51,7 +51,7 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 	}
 	attachKunlunTestNetwork(t, r.store, "p800-a", "p800-b", "p800-four")
 	index := r.do("GET", "/api/v1/inference-templates/index", nil)
-	if index.Code != http.StatusOK || !strings.Contains(index.Body.String(), "两机同编号") || !strings.Contains(index.Body.String(), "identical tested indexes on both") {
+	if index.Code != http.StatusOK || !strings.Contains(index.Body.String(), "两机同编号") || !strings.Contains(index.Body.String(), "identical indexes") {
 		t.Fatal("the template picker index must explain the shared physical GPU indexes in both locales")
 	}
 	rdma := map[string]any{"env": map[string]string{"BKCL_RDMA_NICS": "rdma0"}}
@@ -101,7 +101,7 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 				{"automatic", "", "DISTRIBUTED_CARD_SELECTION"},
 				{"preview-echo", "gpu_indexes", "DISTRIBUTED_CARD_SELECTION"},
 				{"missing-netdev", "gpus", "BKCL_RDMA_NICS"},
-				{"different-indexes", "gpus", "DISTRIBUTED_CARD_SELECTION"},
+				{"different-indexes", "gpus", "PLACEMENT_GPU_NOT_ON_NODE"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					selection := map[string]any{"tp": 8, "pp": 1}
@@ -147,9 +147,9 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 				{"TP2 explicit budgets", 2, 1, []int{7}, "", true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					spec, image, visible := "bf16-vllm-kunlun-pcie-two-node-tp8", "gpuworks-k26-r6n-qwen38-managed:20261026", "0,1,2,3"
+					spec, image, visible := "bf16-vllm-kunlun-pcie-two-node-tp8", "registry.example.invalid/gpuworks/qwen-tp8:20261026", "0,1,2,3"
 					if tc.tp == 2 {
-						spec, image, visible = "bf16-vllm-kunlun-pcie-two-node-tp2", "gpuworks-k26-r6n-deepseek-rdma:20261018", "0"
+						spec, image, visible = "bf16-vllm-kunlun-pcie-two-node-tp2", "registry.example.invalid/gpuworks/qwen-rdma-tp2:20261018", "0"
 					}
 					name := fmt.Sprintf("pcie-replay-tp%d-index%d", tc.tp, tc.cards[0])
 					request := map[string]any{"name": name, "served_name": name, "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "user", "template_spec_name": spec, "nnodes": 2, "node_uuids": []string{"p800-a", "p800-b"}, "container_overrides": rdma, "placement": map[string]any{"tp": tc.tp, "pp": tc.pp, "gpus": tc.cards}}
@@ -189,6 +189,9 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 					}
 					if len(eval.RankCommands) != 2 {
 						t.Fatalf("ranks=%d", len(eval.RankCommands))
+					}
+					if !strings.Contains(rec.Body.String(), `"rdma_rails":["mlx5_0:1"]`) {
+						t.Fatal("missing rdma_rails in rank command JSON")
 					}
 					for rank, cmd := range eval.RankCommands {
 						if !slices.Equal(cmd.GPUIndexes, tc.cards) || cmd.Env["BKCL_RDMA_NICS"] != "rdma0" || cmd.NetworkInterface != "rdma0" || !slices.Contains(cmd.RDMARails, "mlx5_0:1") {
@@ -234,7 +237,7 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 					if saved.MaxModelLen != want.MaxModelLen || saved.MaxNumSeqs != want.MaxNumSeqs || saved.MaxNumBatchedTokens != want.MaxNumBatchedTokens {
 						t.Fatalf("saved context/sequences/batched tokens = %d/%d/%d, want %d/%d/%d", saved.MaxModelLen, saved.MaxNumSeqs, saved.MaxNumBatchedTokens, want.MaxModelLen, want.MaxNumSeqs, want.MaxNumBatchedTokens)
 					}
-					if tc.tp == 2 && !strings.Contains(dep.CatalogSelectionSnapshot, "ecc0a24e865a01c253be30081aec585641102f46670ae2ea027ceb92b1fc5831") {
+					if tc.tp == 2 && !strings.Contains(dep.CatalogSelectionSnapshot, "b820b4b11a3f65fbe644f63f8a652d82d5f9249b88296f9c6f558dc168367ef8") {
 						t.Fatal("stored graph profile lost its measured communicator asset")
 					}
 				})
@@ -322,6 +325,26 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 		})
 
 		if id == "qwen/qwen3.8-27b" {
+			t.Run("pinned cards cannot reshape the effective launch", func(t *testing.T) {
+				const name = "pinned-topology-mismatch"
+				body, err := json.Marshal(map[string]any{"name": name, "served_name": name, "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-xre502146-two-node", "nnodes": 2, "node_uuids": []string{"p800-a", "p800-b"}, "container_overrides": rdma, "placement": map[string]any{"tp": 4, "pp": 1, "gpus": []int{0, 1}}, "extra_args": "--tensor-parallel-size 1 --pipeline-parallel-size 4"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				preview := r.do("POST", "/api/v1/evaluate", body)
+				var eval dto.EvaluateResponse
+				if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &eval) != nil || eval.OK {
+					t.Fatalf("evaluate: %d %s", preview.Code, preview.Body.String())
+				}
+				create := r.do("POST", "/api/v1/deployments", body)
+				if create.Code != 400 || !strings.Contains(create.Body.String(), "LAUNCH_TOPOLOGY_MISMATCH") {
+					t.Fatalf("create: %d %s", create.Code, create.Body.String())
+				}
+				var count int64
+				if err = r.store.DB().Model(&store.Deployment{}).Where("name = ?", name).Count(&count).Error; err != nil || count != 0 {
+					t.Fatalf("stored %d deployments, err=%v", count, err)
+				}
+			})
 			t.Run("valid layout can wait for occupied cards", func(t *testing.T) {
 				nodes := []string{"p800-a", "p800-b"}
 				for _, uuid := range nodes {

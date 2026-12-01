@@ -72,9 +72,9 @@ func supportedLaunchOptions(engine, vendor string) []launchOption {
 // vLLM template was refused once sleep was on.
 //
 // Left out: PD specs (a PD launch needs the PD group's ranks, which only a
-// placed deployment has) and multi-node launches (master address and node
-// ranks are placement output; a spec is multi-node when its own text names a
-// variable only a distributed launch states). The dGPU memory limit is not a dimension:
+// placed deployment has) and specs requiring distributed variables (master address and node
+// ranks are placement output; other multi-node profiles are swept). These specs name a
+// variable only a distributed launch states. The dGPU memory limit is not a dimension:
 // deploy.ResolveLaunch does not read Params.VRAMLimitBytes or Partitioned.
 func TestBuiltinSpecsLaunchUnderEverySupportedOption(t *testing.T) {
 	catalog, err := Catalog()
@@ -214,7 +214,7 @@ func resolveOnNodeCount(engine deploy.Engine, vendor string, spec inferencecatal
 		if spec.Placement != nil && strings.TrimSpace(spec.Placement.Resolver) != "" {
 			accepted := false
 			for _, memory := range sweepCardMemoriesGiB {
-				card := placement.GPU{Count: gpus, NNodes: nodes, TensorParallel: tp, PipelineParallel: 1, DataParallel: dp, RuntimeDriver: option.runtimeDriver, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
+				card := placement.GPU{Count: gpus, NNodes: nodes, TensorParallel: tp, PipelineParallel: 1, DataParallel: dp, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
 				for index := 0; index < gpus; index++ {
 					card.Indexes = append(card.Indexes, index)
 					card.Names = append(card.Names, spec.GPUs.Name)

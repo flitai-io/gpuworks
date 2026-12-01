@@ -42,6 +42,7 @@ func TestKunlunSingleNodeTP8(t *testing.T) {
 		extraArgs string
 		wantOK    bool
 	}{
+		{"automatic-with-cards", 8, 1, all, "", false},
 		{"preview-only", 8, 1, nil, "", false},
 		{"four-cards", 4, 1, all[:4], "", false},
 		{"eight-cards-wrong-layout", 4, 2, all, "", false},
@@ -55,7 +56,11 @@ func TestKunlunSingleNodeTP8(t *testing.T) {
 			} else {
 				placement["gpus"] = tc.indexes
 			}
-			body, err := json.Marshal(map[string]any{"name": tc.name, "served_name": tc.name, "node_uuid": node, "engine": "vllm", "target_vendor": "kunlunxin", "nnodes": 1, "template_id": model.ID, "template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-single-node-tp8", "placement": placement, "extra_args": tc.extraArgs})
+			req := map[string]any{"name": tc.name, "served_name": tc.name, "node_uuid": node, "engine": "vllm", "target_vendor": "kunlunxin", "nnodes": 1, "template_id": model.ID, "template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-single-node-tp8", "placement": placement, "extra_args": tc.extraArgs}
+			if tc.name == "automatic-with-cards" {
+				req["placement_mode"] = "auto"
+			}
+			body, err := json.Marshal(req)
 			if err != nil {
 				t.Fatal(err)
 			}
