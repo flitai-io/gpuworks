@@ -10,6 +10,7 @@
 //	support-bundle  collect diagnostics without the server running
 //	migrate         apply database migrations and exit
 //	expose          publish this server through a Cloudflare quick tunnel
+//	app             check an app directory against the app format
 //	version         print version
 //	plugin-exec     start a plugin inside its sandbox (run by the server only)
 //

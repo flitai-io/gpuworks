@@ -39,6 +39,7 @@ gpuworks restarted (systemd)
 | | [`migrate`](#gpuworks-migrate) | 对指定 SQLite 执行迁移和内置目录 seed 后退出 | 运维/开发，离线检查或预迁移数据库 |
 | | [`reset-password`](#gpuworks-reset-password) | 重置管理员账户密码 | 运维，忘记密码时 |
 | | [`plugin`](#gpuworks-plugin) | 校验、安装、列出、启停、卸载插件包，查看推送状态，导入信任与包索引，降级前检查兼容性，离线校正插件时钟与释放限制表 | 运维，server 停止时也能用；启停、卸载、时钟校正与清除表要求 server 已停止 |
+| | [`app`](#gpuworks-app) | 按[应用格式](app-format.md)检查一个应用目录 | 应用作者，写好或改了 compose 文件之后 |
 | | [`host-identity`](#gpuworks-host-identity) | 以 root 读出只有 root 能读的主机身份并写进 `/run/gpuworks/host-identity.json` | systemd 在每次启动 server 之前执行，不手工运行 |
 | | `version` | 打印版本 | 任何人 |
 | | `edition` | 打印构建版本类别（社区版为 `community`）；`version` 的输出不含它 | 任何人；排查时确认装的是哪种构建 |
@@ -309,6 +310,18 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 server 每次启动时，在读入推送状态之后、拉起任何插件之前，按顺序经运行中的同一条路径应用每一条：时钟校正走 `State.CorrectClock`，清除走 `State.ClearTable`；每条应用后写一行 `audit=true` 的日志，带 `op`、`by` 与 `reason`。全部应用后清空日志。某一条应用失败时，停在这一条：它与之后的记录留在日志里，下次启动再试，之前已应用的记录从日志里删掉；同时显示管理员横幅 `PLUGIN_MAINTENANCE_FAILED`（`op` 与失败的码：`op` 为该条的 `clock_reset` 或 `pstate_clear`，日志本身读不出来时为 `journal`，某行解不开或写的是本版本不认识的操作时为 `unknown`；读不懂的记录码为 `BAD_REQUEST`），直到下次启动。
 
 本构建没有编进任何项目根密钥，所以目前只有 `server.yaml` 里主机信任的签发者签发的包能安装；分叉在自己的构建里经 `cli.Options.PluginRoots` 换上根密钥。
+
+## gpuworks app
+
+`gpuworks app lint DIR` 按[应用格式](app-format.md)检查应用目录 `DIR`：读 `DIR/compose.yaml`（或 `compose.yml`，两个同时存在时报错），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列，最后一行是问题个数。文件有效时打印应用名、常驻服务与任务，并对每个被平台忽略的键（`ports`、`build`、任务的设备声明）打一行 `note:` 说明原因。不需要 server，也不连接任何节点。
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 应用有效 |
+| `1` | 文件有问题 |
+| `2` | 用法错误，或目录不存在、里面没有 compose 文件、读不了 |
+
+平台目前还不运行应用，这个命令只检查格式。
 
 ## gpuworks host-identity
 

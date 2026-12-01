@@ -171,6 +171,7 @@
 - `platformmetrics`（平台自身序列的词表：GPU、dGPU、节点、网络、KV 缓存盘、评测与网关运营指标的名字、单位、label 与含义，与推理词表 `inferencemetrics` 并列，共同构成 `GET /api/v1/monitor/metrics` 的指标目录；纯叶子，agent 与 server 共用；`TestEveryMetricLiteralIsRegistered` 扫描 agent、server 与 UI 源码，要求出现的每个指标名都已登记）、
 - `agentconf`（agent 启动配置的唯一定义，叶子包：`<state>/gpuworks-agent.conf` 的字段、校验、读写、默认监听地址 `DefaultListen`，以及供所有脚本读取主机上 agent 配置的 shell 函数 `ShellFuncs`，同时识别较早安装的命令行形式；agent 的 `configure`/`run`/`smoke`/`upgrade` 与 server 的安装、预检查、卸载、带外恢复共用，见 [ADR 0051](../adr/0051-agent-launch-configuration-file.md)）、
 - `hwident`（硬件身份加盐的唯一产地：原始序列号或 UUID 变成按调用方盐不同的摘要与原始值的最后 4 个字符；节点身份、管理 server 的主机身份与诊断信息收集共用；纯叶子，agent 也可以用）、
+- `appspec`（应用格式的唯一读法：解析与校验应用目录里的 compose 文件、只认 `${NAME}`/`${NAME:-默认值}` 的变量插值、平台变量与任务参数的交叉检查，以及按平台取值与任务参数做替换的 `Resolve`；所有问题一次报全，每个带码与 YAML 路径；纯叶子，只依赖 `yaml.v3`，`gpuworks app lint` 用它，格式见[应用格式](../reference/app-format.md)）、
 - `launchd`（Mac agent 的 launchd 任务唯一产地：label、plist 位置、plist 编解码，以及 `install-service`/`uninstall` 用的安装与移除序列；纯叶子，agent 安装、server 查找已有 agent 共用）、
 - `version`（server 与 agent 共用的构建版本、提交、构建时间与发布渠道）、
 - `experience`（`gpuworks experience` 进程：一个带 guard 的控制台、模拟节点 fleet、为所有模拟实例应答的引擎宿主、离线 HF 仓库、种子数据与持续的轻量流量；guard 按路由器自己的路由模式判断请求，写默认拒绝，读默认放行但沿用 `aihelper` 不可读的路由一律拒绝）、

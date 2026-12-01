@@ -101,6 +101,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Sources of Deployment Launch Parameters](reference/deployment-launch-sources.md)
 - [Executable Inference Catalog Package](reference/inference-catalog-package.md)
 - [Inference Catalog model.yaml Syntax Reference](reference/inference-catalog-spec.md)
+- [App Format (the compose file and its x-gpuworks extensions)](reference/app-format.md)
 - [Plugin Protocol and Wire Formats (gwx/1)](reference/plugin-protocol.md)
 - [Security Defaults Checklist](reference/security.md)
 - [User Glossary](reference/glossary.md)
@@ -159,7 +160,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 <!-- translation-source-sha256: 3551889ee6ad8f44f8530b34744e3c8b94abf0c771993cbbde92d466f5f3887b ### Tutorials -->
 <!-- translation-source-sha256: b451976f9ceeb704a02e089929bbd396547ec3818945b58d3442ba358dfe6346 ### How-To Guides -->
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
-<!-- translation-source-sha256: 37a93fcc0763f871e216200ec1fd2f2ee2302d961fd043c647b750848c105844 ### Reference -->
+<!-- translation-source-sha256: 8aba050bda978d8516aec7f4ab506dad19d378f4732f703da522d84cbadc6aa8 ### Reference -->
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 <!-- translation-source-sha256: 685f98c9a390cb15c42062493952623da68b4d4aeaf2cf5ad9bfd652494eea27 ## Developer Documentation -->

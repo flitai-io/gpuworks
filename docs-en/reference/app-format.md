@@ -1,0 +1,336 @@
+# App Format
+
+An app is a directory: a standard compose file plus the images it uses. Without the platform, `docker compose up` runs it; on the platform, the platform reads the compose file's `x-gpuworks` extensions, assigns it GPUs, opens a web entry, and provides a model gateway and data directories. One compose file can hold one long-running **resident service** and any number of run-to-completion **jobs**.
+
+This page describes the format and the command that checks it, `gpuworks app lint`. **The platform does not run apps yet**: deployment, scheduling and the web entry are not implemented; what you can do now is write an app directory as described here and check it with `gpuworks app lint`. The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
+
+## Directory and Files
+
+- The app directory holds `compose.yaml` (`compose.yml` is accepted too; having both is an error, because compose reads only one of them).
+- The file must be valid for compose itself: `docker compose -f compose.yaml config` parses it. The platform accepts a subset of compose; every key outside the subset is refused with a reason, never silently ignored.
+- A file holds a single YAML document; YAML anchors, aliases and the merge key `<<` are not supported; a key may not repeat within one mapping.
+- The current format version is `x-gpuworks.schema: 2`.
+
+## Resident Service and Jobs
+
+| | Resident service | Job |
+|---|---|---|
+| How it is recognized | A service without `profiles` | A service with `profiles` **and** `x-gpuworks.job` |
+| How many | 0 or 1 (an app of jobs only is fine) | Any number |
+| Without the platform | `docker compose up` starts it | `docker compose up` does not start it; `docker compose run --rm <service>` runs it once |
+| On the platform | Runs for a long time, may have a web interface and the model gateway | The platform runs it once on the GPUs it assigns; its result is its exit code |
+| GPUs | None | Assigned exclusively per `x-gpuworks.job.gpus` |
+
+A second resident service is reported as `APP_RESIDENT_EXTRA`: several resident services in one app are not supported yet; make it a job, or move it into another app.
+
+## Top Level
+
+Only three keys are allowed at the top level:
+
+| Key | Description |
+|---|---|
+| `name` | Required. The app name, which is also the compose project name; matches `[a-z][a-z0-9-]{0,39}` |
+| `services` | Required, at least one service; service names also match `[a-z][a-z0-9-]{0,39}` |
+| `x-gpuworks` | Required, the app's metadata, see below |
+
+Top-level `x-gpuworks`:
+
+| Field | Description |
+|---|---|
+| `schema` | Required, the integer `2`. Any other value is `APP_SCHEMA_UNSUPPORTED`; another version is never guessed at |
+| `title`, `description` | Required, `{en: ..., zh: ...}`, both languages present and not blank |
+| `image_sources` | Optional, further pull addresses of the same images (a list of strings, see [ADR 0038](../adr/0038-template-image-sources.md)) |
+| `data` | `{prefer: shared \| local, allow_local: bool}`: which kind of storage holds the app's data. Required when a service binds a data directory, not allowed otherwise |
+
+Refused top-level keys:
+
+| Key | Reason |
+|---|---|
+| `version` | Obsolete in compose; remove it |
+| `volumes` | The platform provides the data directories; bind `${GPUWORKS_APP_DATA:-...}` or `${GPUWORKS_INSTANCE_DATA:-...}` in a service's `volumes` |
+| `networks` | On the platform apps run in the host network; the platform decides the network |
+| `configs` | Not supported; put files in the app's data directory |
+| `secrets` | Not supported; the platform injects the gateway key |
+| `include` | An app is one self-contained file |
+| Any other key (other `x-*` extensions included) | Only `name`, `services` and `x-gpuworks` are allowed at the top level |
+
+## Service Fields
+
+| Key | Resident service | Job | Description |
+|---|---|---|---|
+| `image` | Required | Required | Literal, no variables or whitespace |
+| `command`, `entrypoint` | Optional | Optional | A list or one string. A string is split the way compose splits it (no shell runs it): single quotes keep text literally, double quotes group, a backslash escapes the next character; an unquoted `;`, `&`, `\|`, `<`, `>`, `` ` ``, `(` or `)` is an error; for a shell write `["sh", "-c", "..."]` |
+| `environment` | Optional | Optional | A mapping or a `NAME=value` list; every variable needs a value (the platform passes no host environment), names may not repeat, and `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `DOCKER_HOST` and the proxy variables the platform injects may not be set |
+| `volumes` | Optional | Optional | Binds platform data directories only, see [Data Directories](#数据目录) |
+| `profiles` | Not allowed | Required | A non-empty list of strings that marks a job |
+| `ports` | Optional with `web` | Refused | Ignored by the platform, see [ports](#ports) |
+| `build` | Optional | Optional | Ignored by the platform: the platform runs the published image, `build` is for `docker compose build` while developing; `image` is still required |
+| `deploy`, `gpus`, `devices`, `runtime` | Refused | Optional | Ignored by the platform, see [Device Stanzas](#设备声明) |
+| `x-gpuworks` | Optional | Required | Platform capabilities, see [Service x-gpuworks](#服务的-x-gpuworks) |
+
+Keys the platform ignores (`ports`, `build`, device stanzas) are recorded in the parsed result's `IgnoredOnPlatform`, and `gpuworks app lint` prints a note for each.
+
+Refused service keys:
+
+| Key | Reason |
+|---|---|
+| `expose` | The platform assigns ports; use `${GPUWORKS_WEB_PORT:-...}` |
+| `networks`, `network_mode` | On the platform apps run in the host network; the platform decides the network |
+| `depends_on` | The platform starts the resident service and runs each job itself |
+| `links` | Services reach each other through the host network |
+| `healthcheck` | Declare `x-gpuworks.web.health_path`; the platform probes it |
+| `restart` | The platform restarts the resident service itself |
+| `container_name` | The platform names the container |
+| `env_file` | List the variables in `environment` |
+| `privileged` | Apps run unprivileged |
+| `extends` | An app is one self-contained file |
+| `labels` | The platform labels the container |
+| Any other key | A service takes only the keys in the previous table |
+
+### ports
+
+On the platform containers use the host network and `ports` has no effect; it exists only so that the resident service's web interface is reachable from the host when the app runs without the platform. So exactly one form is accepted, on the resident service and only when it declares `x-gpuworks.web`: one entry, the same web port variable with a default on both sides, optionally prefixed with `127.0.0.1:`:
+
+```yaml
+ports:
+  - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+```
+
+A fixed port (`"8080:8080"`), different defaults on the two sides, several entries, the long syntax, `ports` on a job (`APP_PORTS_NOT_RESIDENT`) or on a resident service without `web` (`APP_PORTS_WITHOUT_WEB`) are errors.
+
+The web server in the container should listen on `${GPUWORKS_WEB_HOST:-0.0.0.0}`: without the platform the container sits in compose's network and must listen on every address for the port mapping to reach it; on the platform the variable is `127.0.0.1` and the web interface is reached only through the platform's entry.
+
+### Device Stanzas
+
+A job may carry `deploy.resources.reservations.devices`, `gpus`, `devices` or `runtime` so that `docker compose run` gives the container GPUs; on the platform the scheduler assigns devices per `x-gpuworks.job.gpus` and these stanzas are ignored. `deploy` may hold only `resources.reservations.devices`; anything else (`replicas`, `resources.limits` and so on) is `APP_DEPLOY_UNSUPPORTED`. The resident service gets no GPU; any device stanza on it is `APP_DEVICES_ON_RESIDENT`.
+
+### Data Directories
+
+`volumes` accepts the short syntax `source:container-path[:ro]` only:
+
+- The source is `${GPUWORKS_APP_DATA:-default-dir}` or `${GPUWORKS_INSTANCE_DATA:-default-dir}`, optionally followed by `/sub-path` (a clean relative path that cannot climb out with `..`); the default may not be empty, it is what compose binds without the platform. Host paths are not allowed.
+- The container path is a clean absolute path, not `/`, and not repeated within the service; the only mode is `ro` (read-write is the default).
+- When a service binds a data directory, the top level needs `x-gpuworks.data`, and the other way round.
+
+`${GPUWORKS_APP_DATA}` is shared by every instance of the app, `${GPUWORKS_INSTANCE_DATA}` belongs to one instance. These two variables may appear only in a volume's source; `command` and `environment` use the path inside the container.
+
+## Service x-gpuworks
+
+| Field | Resident service | Job | Description |
+|---|---|---|---|
+| `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy); `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it |
+| `gateway` | Optional | Optional | `true` gives the service a model gateway address and key (the `GPUWORKS_GATEWAY_*` variables) |
+| `sandbox` | Optional | Refused | Only `docker`: the service may start sandbox containers through a restricted Docker API |
+| `volume_labels` | Optional | Optional | `{container-path: {en, zh}}`, what each data directory is for; every key must be the container path of a volume of this service |
+| `job` | Not allowed | Required | See the next section |
+
+An unknown key anywhere inside `x-gpuworks` is `APP_EXTENSION_KEY_UNKNOWN`; it is never ignored.
+
+## Job x-gpuworks.job
+
+| Field | Description |
+|---|---|
+| `title` | Required, `{en, zh}` |
+| `description` | Optional, `{en, zh}` |
+| `gpus` | `{min: integer, exclusive: true}`. `min` defaults to 1, `0` is a CPU-only job; GPUs are always exclusive, `exclusive` may be left out and can only be `true` (`false` is `APP_GPUS_SHARED`: shared GPUs are not supported) |
+| `network` | Optional, only `host` |
+| `params` | Optional, a list of parameters, see below |
+
+A parameter reaches the job through the environment variable of the same name:
+
+| Field | Description |
+|---|---|
+| `name` | Required, an environment variable name `[A-Z][A-Z0-9_]*`, not starting with `GPUWORKS_`, unique within the job |
+| `type` | Required, `string`, `int`, `number`, `bool` (`true`/`false`) or `enum` |
+| `default` | Optional; must parse as the `type`, lie within `min`/`max`, and for `enum` be one of `options` |
+| `required` | Optional, boolean. With `true` and no default, the platform's form must be filled in |
+| `title`, `description` | Optional, `{en, zh}` |
+| `min`, `max` | Optional, for `int` and `number` only; `min` may not exceed `max` |
+| `options` | Required for `enum` and for `enum` only: a non-empty list of distinct strings |
+
+## Variables
+
+A compose file may write variables in two forms only: `${NAME}` and `${NAME:-default}`; `$$` is a literal `$`. Compose's other forms—`$NAME`, `${NAME-default}`, `${NAME:?error}`, `${NAME:+alternative}`, a variable nested in a default—are errors: they behave differently for an empty and an unset variable, or fail the whole file, so the same file would run differently on and off the platform. Variables may appear only in the values of `command`, `entrypoint` and `environment` and in the source of `volumes` (and in the one `ports` form above); `image`, container paths and the metadata in `x-gpuworks` are literal.
+
+Platform variables:
+
+| Variable | Value on the platform | Needs |
+|---|---|---|
+| `GPUWORKS_WEB_PORT` | The node port the platform assigns to the web interface | `web` |
+| `GPUWORKS_WEB_HOST` | `127.0.0.1` | `web` |
+| `GPUWORKS_BASE_PATH` | The sub-path the entry gives the interface | `web.base_path: true` |
+| `GPUWORKS_GATEWAY_URL` | The model gateway address (`.../v1`) | `gateway: true` |
+| `GPUWORKS_GATEWAY_KEY` | The model gateway key | `gateway: true` |
+| `GPUWORKS_GATEWAY_PORT` | The model gateway's port on the node | `gateway: true` |
+| `GPUWORKS_APP_DATA` | The data directory shared by the app | A volume source only |
+| `GPUWORKS_INSTANCE_DATA` | The instance's own data directory | A volume source only |
+
+Rules:
+
+- Every reference to a platform variable carries a default (`${GPUWORKS_APP_DATA:-./data}`; an empty default such as `${GPUWORKS_GATEWAY_KEY:-}` is fine). This is what lets `docker compose up` run the file without the platform; the platform always substitutes its own value, never the default.
+- One platform variable has the same default everywhere in the file; otherwise compose would run with two values (one port in the command and another in `ports`, say).
+- Any other name starting with `GPUWORKS_` is `APP_PLATFORM_VARIABLE_UNKNOWN`.
+- The resident service uses platform variables only; any other variable is `APP_VARIABLE_IN_RESIDENT`: write a literal.
+- In a `command`/`entrypoint` written as one string, a variable's default may not contain whitespace, quotes or backslashes (compose substitutes before splitting and would split it into other words), and a job parameter may not be used; write a list instead.
+
+## The Four Rules a Job Follows
+
+1. **Mark a job with both `profiles` and `x-gpuworks.job`.** `profiles` alone is `APP_PROFILES_WITHOUT_JOB`, `x-gpuworks.job` alone is `APP_JOB_WITHOUT_PROFILES`. `profiles` keeps `docker compose up` from starting it; `x-gpuworks.job` tells the platform what it needs.
+2. **Use only your own parameters, and use each of them.** Every variable of a job other than the platform's must be one of its declared parameters (otherwise `APP_VARIABLE_UNDECLARED`); every declared parameter is referenced at least once in the service's `environment`, `command` or `entrypoint` (otherwise `APP_PARAM_UNREFERENCED`).
+3. **Write the declared default where you reference a parameter.** When a parameter declares a default, each reference carries the same default (`${DURATION:-600}` for `default: 600`); a missing one is `APP_PARAM_REFERENCE_NO_DEFAULT`, a different one (including a default on a reference to a parameter that declares none) is `APP_PARAM_DEFAULT_DIFFERS`. A run without the platform and a run on the platform with the defaults then behave the same.
+4. **The platform assigns GPUs, exclusively.** A job's GPU needs go in `x-gpuworks.job.gpus` only; device stanzas exist for running without the platform and are ignored on it; shared GPUs cannot be requested. A job has no web interface, sandbox or `ports` either.
+
+## Complete Example
+
+A burn-in app: the resident service `web` lists the logs of past runs with Python's built-in HTTP server, and the job `burn` runs gpu-burn on the GPUs it is assigned for `DURATION` seconds, writing its log to the app's data directory.
+
+```yaml
+name: gpu-burn
+x-gpuworks:
+  schema: 2
+  title:
+    en: "GPU burn-in"
+    zh: "GPU 烤机"
+  description:
+    en: "Run gpu-burn on the assigned GPUs and browse the logs of past runs."
+    zh: "在分配到的 GPU 上运行 gpu-burn，并浏览历次运行的日志。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: python:3.12-slim
+    command: ["python3", "-m", "http.server", "${GPUWORKS_WEB_PORT:-8080}", "--bind", "${GPUWORKS_WEB_HOST:-0.0.0.0}", "--directory", "/data"]
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data:ro
+    x-gpuworks:
+      web:
+        health_path: /
+        base_path: true
+  burn:
+    image: oguzpastirmaci/gpu-burn:latest
+    profiles: [job]
+    entrypoint: ["sh", "-c", "./gpu_burn \"$$DURATION\" 2>&1 | tee \"/data/burn-$$(date +%Y%m%d-%H%M%S).log\""]
+    environment:
+      DURATION: ${DURATION:-600}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      job:
+        title:
+          en: "Burn in"
+          zh: "烤机"
+        description:
+          en: "Load every assigned GPU for DURATION seconds and write the log to the app's data directory."
+          zh: "让分配到的每张 GPU 满载 DURATION 秒，日志写进应用的数据目录。"
+        gpus:
+          min: 1
+          exclusive: true
+        params:
+          - name: DURATION
+            type: int
+            default: 600
+            min: 10
+            title:
+              en: "Duration (seconds)"
+              zh: "时长（秒）"
+```
+
+What `gpuworks app lint` prints for it:
+
+```text
+gpu-burn/compose.yaml: app gpu-burn is valid (resident service: web; jobs: burn)
+note: services.web.ports: accepted, ignored on the platform: the platform runs containers in the host network and opens the web entry itself; ports only publishes the web port under plain compose
+note: services.burn.deploy: accepted, ignored on the platform: the platform's scheduler assigns the job's devices; this stanza only gives the job GPUs under plain compose
+```
+
+## Running Without the Platform
+
+In the app directory:
+
+```bash
+docker compose config                         # check the file
+docker compose up -d                          # start the resident service: http://127.0.0.1:8080/
+docker compose run --rm burn                  # run the job once with its defaults
+DURATION=60 docker compose run --rm burn      # another value: compose substitutes ${DURATION:-600}
+docker compose down
+```
+
+Every platform variable takes the default written in the file, and the data directory is `./data`. On the platform, the same file's platform variables take the platform's values, job parameters come from the platform's form (a parameter left empty takes its declared default), and device stanzas and `ports` are ignored.
+
+## Checking: gpuworks app lint
+
+```bash
+gpuworks app lint DIR
+```
+
+Reads `DIR/compose.yaml` (or `compose.yml`) and lists every problem at once, one per line as `file:line:column: YAML path: code: message`, in the order they appear in the file; for a valid app it prints a summary and a note for each key the platform ignores. It exits 0 for a valid app, 1 when the file has problems, and 2 when the directory does not exist or holds no compose file. See the [CLI Reference](cli.md#gpuworks-app).
+
+## Problem Codes
+
+A problem code is a stable identifier; the message is only an English fallback, never something to match.
+
+| Code | Meaning |
+|---|---|
+| `APP_YAML_INVALID`, `APP_FILE_EMPTY`, `APP_MULTIPLE_DOCUMENTS` | Not valid YAML, an empty file, more than one YAML document |
+| `APP_WRONG_TYPE` | A value of the wrong type (parameter `want`: mapping, list, value, boolean, integer, number) |
+| `APP_ANCHOR_UNSUPPORTED`, `APP_KEY_INVALID`, `APP_KEY_DUPLICATE` | An anchor or alias, a merge key or a key that is not plain text, a repeated key |
+| `APP_FIELD_REQUIRED` | A required field is missing |
+| `APP_KEY_UNSUPPORTED` | A compose key the format does not take (reasons in the tables above) |
+| `APP_EXTENSION_KEY_UNKNOWN` | An unknown field inside `x-gpuworks` |
+| `APP_NAME_INVALID`, `APP_SERVICE_NAME_INVALID` | The app name or a service name breaks the naming rule |
+| `APP_SCHEMA_UNSUPPORTED` | `schema` is not 2 |
+| `APP_TEXT_INCOMPLETE`, `APP_TEXT_LANGUAGE` | A text lacks `en` or `zh`, or uses another language |
+| `APP_VARIABLE_FORBIDDEN` | A variable where nothing is interpolated |
+| `APP_IMAGE_INVALID` | An image reference is empty or holds whitespace |
+| `APP_DATA_PREFER`, `APP_DATA_MISSING`, `APP_DATA_UNUSED` | A wrong `data.prefer`, a data directory bound without `data`, `data` without a binding |
+| `APP_SERVICES_MISSING` | No service |
+| `APP_RESIDENT_EXTRA` | A second resident service |
+| `APP_PROFILES_WITHOUT_JOB`, `APP_JOB_WITHOUT_PROFILES`, `APP_PROFILES_INVALID` | Only one of a job's two marks, empty `profiles` |
+| `APP_PORTS_NOT_RESIDENT`, `APP_PORTS_WITHOUT_WEB`, `APP_PORTS_SHAPE` | `ports` on a job, on a resident service without `web`, or not the one accepted form |
+| `APP_DEVICES_ON_RESIDENT`, `APP_DEPLOY_UNSUPPORTED` | A device stanza on the resident service, `deploy` content other than device reservations |
+| `APP_RESIDENT_ONLY` | `web` or `sandbox` on a job |
+| `APP_COMMAND_EMPTY`, `APP_COMMAND_QUOTE`, `APP_COMMAND_BACKSLASH`, `APP_COMMAND_SHELL_OPERATOR` | An empty command, an unterminated quote, a trailing backslash, an unquoted shell operator |
+| `APP_COMMAND_PARAM`, `APP_COMMAND_DEFAULT` | A job parameter in a string command, a variable default that would be split |
+| `APP_ENV_NAME_INVALID`, `APP_ENV_RESERVED`, `APP_ENV_DUPLICATE`, `APP_ENV_VALUE_MISSING` | An invalid environment variable name, one the platform sets, a repeated one, one without a value |
+| `APP_VOLUME_SYNTAX`, `APP_VOLUME_SOURCE`, `APP_VOLUME_TARGET`, `APP_VOLUME_MODE`, `APP_VOLUME_DUPLICATE` | A volume's syntax, source, container path or mode is wrong, or a container path repeats |
+| `APP_VOLUME_LABEL_TARGET`, `APP_VOLUME_LABELS_EMPTY` | A `volume_labels` key that is not a volume of the service, an empty `volume_labels` |
+| `APP_HEALTH_PATH`, `APP_VIEWS_COUNT`, `APP_VIEW_KEY`, `APP_VIEW_KEY_DUPLICATE`, `APP_VIEW_PATH` | The web health path or the list of views breaks its rules |
+| `APP_SANDBOX_UNSUPPORTED` | `sandbox` is not `docker` |
+| `APP_GPUS_MIN`, `APP_GPUS_SHARED`, `APP_NETWORK_UNSUPPORTED` | A negative `gpus.min`, shared GPUs requested, a `network` other than `host` |
+| `APP_PARAM_NAME`, `APP_PARAM_NAME_RESERVED`, `APP_PARAM_DUPLICATE`, `APP_PARAM_TYPE` | A parameter name that breaks the rule, starts with `GPUWORKS_` or repeats; a wrong type |
+| `APP_PARAM_DEFAULT`, `APP_PARAM_DEFAULT_RANGE`, `APP_PARAM_DEFAULT_OPTION` | A default that does not parse as its type, lies out of range, or is not an option |
+| `APP_PARAM_RANGE_TYPE`, `APP_PARAM_RANGE_INVALID`, `APP_PARAM_OPTIONS_MISSING`, `APP_PARAM_OPTIONS_TYPE`, `APP_PARAM_OPTION_DUPLICATE` | `min`/`max` on a non-numeric type or `min` above `max`; an `enum` without options, options on a type other than `enum`, a repeated option |
+| `APP_PARAM_UNREFERENCED`, `APP_PARAM_DEFAULT_DIFFERS`, `APP_PARAM_REFERENCE_NO_DEFAULT` | A parameter never referenced, a reference default other than the declared one, a reference without the declared default |
+| `APP_INTERPOLATION_INVALID`, `APP_INTERPOLATION_UNSUPPORTED` | A lone `$` or an unclosed `${`, an unsupported interpolation form |
+| `APP_PLATFORM_VARIABLE_UNKNOWN`, `APP_PLATFORM_DEFAULT_MISSING`, `APP_PLATFORM_DEFAULT_DIFFERS` | An unknown `GPUWORKS_*` variable, a platform variable without a default, two defaults for one platform variable |
+| `APP_VARIABLE_NEEDS_CAPABILITY`, `APP_DATA_VARIABLE_PLACEMENT` | A platform variable without the capability it needs, a data directory variable outside a volume source |
+| `APP_VARIABLE_UNDECLARED`, `APP_VARIABLE_IN_RESIDENT` | A job uses an undeclared variable, the resident service uses a variable other than the platform's |
+
+When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
+
+<!-- translation-source-sha256: fed658796ea931445fcd2e960feac820bcb2dbfbac2ee783d79b4afc637bd4c2 # App Format -->
+<!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
+<!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
+<!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
+<!-- translation-source-sha256: 11a3324d4012528a8846085e7064912a2f426d2159b04f69ee9eee0c7884c57c ## Service Fields -->
+<!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
+<!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
+<!-- translation-source-sha256: 5db9bead2d0dbf44c91340287d30dbdbe1a0c39a957b67212ed483da5174d03a ### Data Directories -->
+<!-- translation-source-sha256: 90362281c0de19accbf4f7a5dac1853f5f04d000cbfac9492a303d56339ffcd1 ## Service x-gpuworks -->
+<!-- translation-source-sha256: a6f99c8bb196d19e0c79959659b2159f455e9bf7f71b73d7ac28d499b4060e74 ## Job x-gpuworks.job -->
+<!-- translation-source-sha256: d4f825ef40a9018f4d42b038d56142773be7993d3e3a3e5f07ea733d5291b044 ## Variables -->
+<!-- translation-source-sha256: 71fac699b56664930e7fafa7c6d0869de6a0b5c1219049c5e332c0900a9711a0 ## The Four Rules a Job Follows -->
+<!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
+<!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
+<!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
+<!-- translation-source-sha256: 3b4a21655d06725d1e74903d6125755247a41a36e04ac8fae91b16909b7aef38 ## Problem Codes -->
