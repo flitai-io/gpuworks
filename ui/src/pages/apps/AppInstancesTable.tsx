@@ -35,24 +35,25 @@ export default function AppInstancesTable({ instances, catalog, loading, error, 
   const text = useAppText();
   const busy = (instance: AppInstance, action: string) => actions.busy?.id === instance.id && actions.busy.action === action;
 
+  // Together the widths fit the 1440 panel; a narrower screen scrolls the table.
   const columns: ResourceColumn<AppInstance>[] = [
     {
-      key: "name", title: t("instances.columns.name"), width: 200, role: "name", sortValue: (row) => row.name,
+      key: "name", title: t("instances.columns.name"), width: 160, role: "name", sortValue: (row) => row.name,
       render: (_: unknown, row) => (
         <Button variant="link" className="p-0" aria-label={t("instances.openDetails", { name: row.name })} onClick={(event) => { event.stopPropagation(); onDetails(row); }}>{row.name}</Button>
       ),
     },
     {
-      key: "app", title: t("instances.columns.app"), width: 180,
+      key: "app", title: t("instances.columns.app"), width: 150,
       filters: catalog.map((entry) => ({ value: entry.name, text: text(entry.title, entry.name) })),
       filteredValue: appFilter.length ? appFilter : null,
       onFilter: (value, row) => row.app === value,
       render: (_: unknown, row) => text(row.title, row.app),
     },
-    { key: "node", title: t("instances.columns.node"), width: 160, sortValue: (row) => row.node_name, render: (_: unknown, row) => row.node_name || row.node_uuid || t("instances.unassigned") },
-    { key: "storage", title: t("instances.columns.storage"), width: 150, render: (_: unknown, row) => row.storage_name || (row.storage_id ? `#${row.storage_id}` : t("instances.noStorage")) },
+    { key: "node", title: t("instances.columns.node"), width: 130, sortValue: (row) => row.node_name, render: (_: unknown, row) => row.node_name || row.node_uuid || t("instances.unassigned") },
+    { key: "storage", title: t("instances.columns.storage"), width: 120, render: (_: unknown, row) => row.storage_name || (row.storage_id ? `#${row.storage_id}` : t("instances.noStorage")) },
     {
-      key: "state", title: t("instances.columns.state"), width: 220,
+      key: "state", title: t("instances.columns.state"), width: 180,
       render: (_: unknown, row) => (
         <div className="flex min-w-0 flex-col gap-1">
           <span><AppStateBadge instance={row} /></span>
@@ -60,9 +61,9 @@ export default function AppInstancesTable({ instances, catalog, loading, error, 
         </div>
       ),
     },
-    { key: "created_at", title: t("instances.columns.created"), width: 160, sortValue: (row) => row.created_at, render: (_: unknown, row) => formatTime(row.created_at) },
+    { key: "created_at", title: t("instances.columns.created"), width: 140, sortValue: (row) => row.created_at, render: (_: unknown, row) => formatTime(row.created_at) },
     {
-      key: "actions", role: "actions", width: 300,
+      key: "actions", role: "actions", width: 250,
       render: (_: unknown, row) => {
         const stopped = row.desired === "stopped";
         return (

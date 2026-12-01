@@ -133,6 +133,8 @@ export default function AppsPage({ pollMs = APPS_POLL_MS }: { pollMs?: number })
     <PageLayout gutter="none" className="h-auto gap-0">
       <PageHeader title={t("page.title")} description={t("page.description")} extra={importButton} />
       <PageContent><PageBody>
+        {/* Zeron's tab list overhangs 4px on each side; keep it inside the body (no sideways scroll). */}
+        <div className="min-w-0 px-1">
         <Tabs value={tab} onValueChange={(value) => setTab(String(value))} variant="underline">
           <TabsList aria-label={t("page.tabs")}>
             <TabItem value="apps" label={t("tabs.apps")} badge={catalog.data ? <span>{entries.length}</span> : undefined} />
@@ -154,9 +156,10 @@ export default function AppsPage({ pollMs = APPS_POLL_MS }: { pollMs?: number })
             />
           </TabPanel>
         </Tabs>
+        </div>
       </PageBody></PageContent>
       <AppCatalogDrawer entry={detailEntry} open={!!detailEntry} onClose={() => showApp()}
-        onCreate={() => detailEntry && setCreating(detailEntry)} />
+        onCreate={() => { if (!detailEntry) return; setCreating(detailEntry); showApp(); }} />
       {openInstance && (
         <AppInstanceDrawer id={openInstance} refreshKey={refreshKey} pollMs={pollMs}
           onClose={() => showInstance()} onChanged={refresh} actions={actions} />

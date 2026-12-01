@@ -259,3 +259,21 @@ test("a path-mode instance's details link to the embed page; a missing one says 
   assert.ok(await within(missing).findByText(a.details.loadFailed));
   assert.ok(within(missing).getByText("no app instance"));
 });
+
+test("creating from an app's details closes the details first, so Escape leaves only the dialog", async () => {
+  serve([catalogEntry()]);
+  const { api } = await import("../src/api.ts");
+  const saved = { storages: api.storages, nodes: api.nodes };
+  api.storages = (async () => list([])) as never;
+  api.nodes = (async () => list([])) as never;
+  try {
+    const user = mount("/apps?detail=evalscope");
+    const drawer = await screen.findByRole("dialog", { name: "EvalScope" });
+    await user.click(within(drawer).getByRole("button", { name: a.catalog.create }));
+    assert.ok(await screen.findByRole("dialog", { name: fill(a.create.title, { app: "EvalScope" }) }));
+    await waitFor(() => assert.equal(location(), "/apps"));
+    await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "EvalScope" }), null));
+  } finally {
+    Object.assign(api, saved);
+  }
+});

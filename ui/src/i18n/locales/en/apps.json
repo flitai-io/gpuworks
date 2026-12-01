@@ -2,7 +2,7 @@
   "navigation": "Apps",
   "page": {
     "title": "Apps",
-    "description": "Install third-party tools and run them on your nodes with access to the deployed models.",
+    "description": "Install third-party tools and run them on your nodes.",
     "tabs": "Apps and instances"
   },
   "tabs": {

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
 import type { AppDataDir, AppInstanceDetail } from "../../appsApi";
 import { storageDetailPath } from "../storage/storageLinks";
 import { appText } from "./appDisplay";
@@ -34,7 +35,7 @@ export default function AppDataDirs({ instance }: { instance: AppInstanceDetail 
             </span>
             <span className="flex flex-wrap items-baseline gap-2 text-fg-muted">
               <span className="break-all">{t("details.dataDirWhere", { storage, path: dir.path })}</span>
-              {instance.storage_id > 0 && <Link to={storageDetailPath(instance.storage_id, "browse")}>{t("details.browse")}</Link>}
+              {instance.storage_id > 0 && <Button asChild variant="link" size="sm" className="p-0"><Link to={storageDetailPath(instance.storage_id, "browse")}>{t("details.browse")}</Link></Button>}
             </span>
           </li>
         );

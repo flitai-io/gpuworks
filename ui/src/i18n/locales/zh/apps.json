@@ -2,7 +2,7 @@
   "navigation": "应用",
   "page": {
     "title": "应用",
-    "description": "安装第三方工具，在节点上运行并使用已部署的模型。",
+    "description": "安装第三方工具，在节点上运行。",
     "tabs": "应用与实例"
   },
   "tabs": {
