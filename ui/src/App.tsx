@@ -18,6 +18,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import SessionBoundary from "./components/SessionBoundary";
+import LoginReturn from "./components/LoginReturn";
 import ClusterUpgradeBoundary from "./components/ClusterUpgradeScreen";
 import UserMenu from "./components/UserMenu";
 import { StorageDetailRedirect } from "./pages/storage/storageLinks";
@@ -83,7 +84,7 @@ export default function App() {
       <SessionBoundary onLogout={signOutPlayground}>
         {(logout) => <AppErrorBoundary>
           <Routes>
-            <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/login" element={<LoginReturn />} />
             {/* The terminal uses the full viewport and shares the session gate. */}
             <Route path="/nodes/:uuid/terminal" element={<Suspense fallback={<PageLoading />}><TerminalPage /></Suspense>} />
             <Route path="*" element={<AuthenticatedShell onLogout={logout} />} />
@@ -134,7 +135,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
           <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/login" element={<LoginReturn />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/monitor" element={<MonitorPage />} />
             <Route path="/monitor/d/:id" element={<ServiceMonitorPage />} />

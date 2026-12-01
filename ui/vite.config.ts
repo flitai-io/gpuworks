@@ -38,6 +38,9 @@ export default defineConfig({
       // to a WebSocket, and with proxying disabled the handshake fails under
       // `npm run dev`.
       "/api": { target: "http://127.0.0.1:8080", ws: true, changeOrigin: true },
+      // An app's web interface below the console's origin (/app/<instance>/) is
+      // served by the server too, its WebSockets included.
+      "/app/": { target: "http://127.0.0.1:8080", ws: true, changeOrigin: true },
     },
   },
 });
