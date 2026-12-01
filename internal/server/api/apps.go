@@ -229,4 +229,5 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Post("/app-instances/{id}/restart", a.appAction(AppsService.Restart))
 	r.Post("/app-instances/{id}/gateway-key/reveal", a.revealAppKey)
 	r.Post("/app-instances/{id}/gateway-key/reset", a.resetAppKey)
+	a.appJobRoutes(r)
 }

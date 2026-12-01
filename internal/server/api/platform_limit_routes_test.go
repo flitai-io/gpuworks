@@ -39,6 +39,10 @@ read GET /api/v1/apikeys
 read GET /api/v1/app-catalog
 read GET /api/v1/app-instances
 read GET /api/v1/app-instances/{id}
+read GET /api/v1/app-instances/{id}/job-options
+read GET /api/v1/app-instances/{id}/job-runs
+read GET /api/v1/app-job-runs/{id}
+read GET /api/v1/app-job-runs/{id}/logs
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary
 read GET /api/v1/batches/{id}

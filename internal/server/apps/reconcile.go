@@ -42,20 +42,27 @@ func (s *Service) serve(ctx context.Context, sub *bus.Subscription) {
 	defer retry.Stop()
 	failed := map[string]bool{}
 	armed := false
+	// Job runs on nodes gone too long end (sweepJobRuns), counted from no
+	// earlier than now.
+	watching := time.Now()
+	sweep := time.NewTicker(jobSweepEvery)
+	defer sweep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case ev := <-sub.C():
 			s.event(ev, failed)
+		case now := <-sweep.C:
+			s.sweepJobRuns(now, watching)
 		case <-retry.C:
 			armed = false
-			for id := range failed {
+			for key := range failed {
 				if ctx.Err() != nil {
 					return
 				}
-				if err := s.push(id); err == nil {
-					delete(failed, id)
+				if err := s.retryKey(key); err == nil {
+					delete(failed, key)
 				}
 			}
 		}
@@ -76,6 +83,10 @@ func (s *Service) event(ev bus.Event, failed map[string]bool) {
 	case approw.Topic:
 		if strings.HasPrefix(ev.Key, "catalog:") {
 			s.entries.Forget()
+			return
+		}
+		if strings.HasPrefix(ev.Key, "jobrun:") {
+			s.jobEvent(ev.Key, ev.Reason, failed)
 			return
 		}
 		switch ev.Reason {

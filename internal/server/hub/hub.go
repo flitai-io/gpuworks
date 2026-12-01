@@ -181,7 +181,7 @@ func (h *Hub) RunNodeQueues(ctx context.Context) {
 	wg.Add(4)
 	if h.apps != nil {
 		wg.Add(1)
-		go func() { defer wg.Done(); h.apps.queue.run(ctx) }()
+		go func() { defer wg.Done(); h.apps.runQueues(ctx) }()
 	}
 	go func() { defer wg.Done(); h.statusQ.run(ctx) }()
 	go func() { defer wg.Done(); h.touchQ.run(ctx) }()

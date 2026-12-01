@@ -335,6 +335,8 @@ func (s *Session) handle(env proto.Envelope) {
 		s.handleStorageStatus(env.D)
 	case proto.TStatusApp:
 		s.handleStatusApp(env.D)
+	case proto.TStatusAppJob:
+		s.handleStatusAppJob(env.D)
 	case proto.TStatusBenchmark:
 		s.handleBenchmarkStatus(env.D)
 	case proto.TMetrics:

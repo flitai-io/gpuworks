@@ -56,6 +56,9 @@ func (s *Service) NodeAppStates(nodeID uint) ([]proto.AppDesiredState, error) {
 	}
 	out := make([]proto.AppDesiredState, 0, len(rows))
 	for _, row := range rows {
+		if row.State == approw.StateJobsOnly {
+			continue // no container: an app with only jobs
+		}
 		p, err := s.desired(row)
 		if err != nil {
 			s.log.Warn("app instance left out of its node's desired state", "app", row.ID, "err", err)
@@ -86,6 +89,9 @@ func (s *Service) push(id string) error {
 	node, err := s.store.AppNodeByID(inst.NodeID)
 	if err != nil {
 		return err
+	}
+	if _, spec, err := s.installed(inst.App); err == nil && spec.Resident() == nil {
+		return s.pushJobsOnly(inst, node.UUID, s.nodes.NodeCaps(node.UUID))
 	}
 	if !s.nodes.Online(node.UUID) {
 		_, err := s.store.SetAppServerState(inst.ID, approw.StateNodeOffline, "", "")
@@ -128,6 +134,6 @@ func (s *Service) nodeState(nodeUUID string, online bool) error {
 		_, err = s.store.SetNodeAppsState(node.ID, []string{approw.StateNodeOffline}, false, approw.StatePending)
 		return err
 	}
-	_, err = s.store.SetNodeAppsState(node.ID, []string{approw.StateNodeOffline}, true, approw.StateNodeOffline)
+	_, err = s.store.SetNodeAppsState(node.ID, []string{approw.StateNodeOffline, approw.StateJobsOnly}, true, approw.StateNodeOffline)
 	return err
 }

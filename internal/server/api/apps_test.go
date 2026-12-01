@@ -23,7 +23,7 @@ type appsNodes struct{ uuid string }
 func (n appsNodes) Online(uuid string) bool { return uuid == n.uuid }
 func (n appsNodes) NodeCaps(uuid string) []string {
 	if uuid == n.uuid {
-		return []string{proto.CapApps}
+		return []string{proto.CapApps, proto.CapAppJobs}
 	}
 	return nil
 }
