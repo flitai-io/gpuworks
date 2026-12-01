@@ -30,6 +30,17 @@ type Apps interface {
 	StreamLogs(ctx context.Context, id string, follow bool, w io.Writer) error
 }
 
+// AppJobRuns is the node's job runs as the connection serves them
+// (*apps.Manager), when the node's Apps runs them too: the job run part of
+// every desired state. A full one is applied first, before the engine's
+// instances: the cards the runs hold are then this agent's own by the time
+// the engine's are known, and the card occupancy never reads a job's
+// process as somebody else's.
+type AppJobRuns interface {
+	ApplyJobRunsSync(ctx context.Context, runs []proto.AppJobRun, orphanCleanup bool)
+	ApplyJobRunsUpdate(runs []proto.AppJobRun, removed []string)
+}
+
 // WithApps makes the connection serve a, the node's app instances; without it
 // the node offers no apps.
 func (c *Conn) WithApps(a Apps) *Conn {
@@ -61,16 +72,28 @@ func (c *Conn) syncApps(ctx context.Context, ds proto.DesiredState) {
 	}
 }
 
-func (c *Conn) updateApps(su proto.StateUpdate) {
-	if c.apps != nil && (len(su.Apps) > 0 || len(su.RemovedApps) > 0) {
-		c.apps.ApplyUpdate(su.Apps, su.RemovedApps)
+func (c *Conn) syncAppJobRuns(ctx context.Context, ds proto.DesiredState) {
+	if jobs, ok := c.apps.(AppJobRuns); ok && c.apps != nil {
+		jobs.ApplyJobRunsSync(ctx, ds.AppJobRuns, ds.OrphanCleanup)
 	}
 }
 
-// appLogs serves a logtail stream whose ref is an app instance ID; it
-// reports false for any other ref, which the handlers serve.
+func (c *Conn) updateApps(su proto.StateUpdate) {
+	if c.apps == nil {
+		return
+	}
+	if len(su.Apps) > 0 || len(su.RemovedApps) > 0 {
+		c.apps.ApplyUpdate(su.Apps, su.RemovedApps)
+	}
+	if jobs, ok := c.apps.(AppJobRuns); ok && (len(su.AppJobRuns) > 0 || len(su.RemovedAppJobRuns) > 0) {
+		jobs.ApplyJobRunsUpdate(su.AppJobRuns, su.RemovedAppJobRuns)
+	}
+}
+
+// appLogs serves a logtail stream whose ref is an app instance ID or a job
+// run ID; it reports false for any other ref, which the handlers serve.
 func (c *Conn) appLogs(ctx context.Context, ref string, w io.Writer) bool {
-	if c.apps == nil || !proto.ValidAppID(ref) {
+	if c.apps == nil || (!proto.ValidAppID(ref) && !proto.ValidAppJobRunID(ref)) {
 		return false
 	}
 	_ = c.apps.StreamLogs(ctx, ref, true, w)

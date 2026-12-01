@@ -499,6 +499,7 @@ func (c *Conn) handleInbound(env proto.Envelope) {
 			c.log.Warn("bad state.sync", "err", safeConnectionError(err))
 			return
 		}
+		c.syncAppJobRuns(ctx, ds)
 		c.handlers.OnStateSync(ctx, ds)
 		c.syncApps(ctx, ds)
 		c.setEnginePorts(ctx, ds.Network.EnginePorts)

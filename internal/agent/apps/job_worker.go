@@ -1,0 +1,362 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/proto"
+)
+
+// jobWorker brings one job run to its end, one step at a time.
+type jobWorker struct {
+	m    *Manager
+	id   string
+	kick chan struct{}
+
+	// Guarded by m.jobs.mu.
+	spec          proto.AppJobRun
+	known         bool // a body arrived (false for removing an ID never held)
+	removed       bool
+	resend        bool // report the last status again (a new connection)
+	ended         bool // a final state was reported: the cards are let go
+	cancelAttempt context.CancelFunc
+
+	// Owned by the worker goroutine.
+	last      *proto.AppJobRunStatus
+	created   bool // this worker created the container
+	canceling bool // SIGTERM was sent for a cancel
+}
+
+func (w *jobWorker) wake() {
+	select {
+	case w.kick <- struct{}{}:
+	default:
+	}
+}
+
+// holds reports whether the run's cards are this agent's own now; m.jobs.mu
+// is held.
+func (w *jobWorker) holds() bool {
+	return w.known && !w.removed && !w.spec.Done && !w.ended
+}
+
+type jobAttempt struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	spec    proto.AppJobRun
+	removed bool
+	resend  bool
+	ended   bool
+}
+
+func (w *jobWorker) take() jobAttempt {
+	w.m.jobs.mu.Lock()
+	defer w.m.jobs.mu.Unlock()
+	ctx, cancel := context.WithCancel(w.m.ctx)
+	a := jobAttempt{ctx: ctx, cancel: cancel, spec: w.spec, removed: w.removed, resend: w.resend, ended: w.ended}
+	w.resend = false
+	w.cancelAttempt = cancel
+	return a
+}
+
+func (w *jobWorker) run() {
+	for {
+		a := w.take()
+		if a.resend && w.last != nil {
+			w.m.cfg.ReportJob(*w.last)
+		}
+		var wait time.Duration
+		switch {
+		case a.removed:
+			if w.remove(a.ctx) {
+				a.cancel()
+				if w.m.forgetJob(w) {
+					return
+				}
+				continue // added again meanwhile
+			}
+			wait = w.m.cfg.BackoffBase
+		case a.spec.Done:
+			wait = w.settleDone(a.ctx, a.spec)
+		case a.ended:
+			wait = -1
+		default:
+			wait = w.step(a.ctx, a.spec)
+		}
+		a.cancel()
+		if !w.sleep(wait) {
+			return
+		}
+	}
+}
+
+// sleep waits for a change, wait (negative: no timer) or shutdown.
+func (w *jobWorker) sleep(wait time.Duration) bool {
+	var timer <-chan time.Time
+	if wait >= 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
+		timer = t.C
+	}
+	select {
+	case <-w.kick:
+	case <-timer:
+	case <-w.m.ctx.Done():
+		return false
+	}
+	return w.m.ctx.Err() == nil
+}
+
+// step takes the run one step toward its end and returns how long to wait
+// before the next (negative: until something changes).
+func (w *jobWorker) step(ctx context.Context, spec proto.AppJobRun) time.Duration {
+	driver := w.m.driver()
+	if !runsContainers(driver) {
+		w.end(proto.AppJobFailed, nil, proto.ErrorAppRuntimeUnsupported, "this node's runtime cannot run job containers")
+		return -1
+	}
+	name := JobContainerName(w.id)
+	st, err := driver.Status(ctx, name)
+	if err != nil {
+		if ctx.Err() == nil {
+			w.m.log.Warn("job run container check failed", "job_run", w.id, "err", err)
+		}
+		return w.m.cfg.JobPoll
+	}
+	switch {
+	case st.Exists && st.Running:
+		if spec.Cancel {
+			return w.cancel(ctx, driver, spec)
+		}
+		w.report(proto.AppJobRunStatus{ID: w.id, State: proto.AppJobRunning})
+		return w.m.cfg.JobPoll
+	case st.Exists:
+		w.verdict(st, spec.Cancel || w.canceling)
+		return -1
+	case spec.Cancel:
+		w.end(proto.AppJobCanceled, nil, "", "canceled before the job started")
+		return -1
+	case w.created || spec.Started || w.m.jobMarked(w.id):
+		// Created once already: starting it again would run the job twice.
+		w.end(proto.AppJobFailed, nil, proto.ErrorAppJobContainerLost, "the job's container is gone and its exit was not seen")
+		return -1
+	}
+	if err := w.start(ctx, driver, spec); err != nil {
+		if ctx.Err() != nil {
+			return 0 // superseded (a cancel, removal); the next step takes it
+		}
+		var failure *jobFailure
+		if errors.As(err, &failure) {
+			w.end(proto.AppJobFailed, nil, failure.code, failure.message)
+			return -1
+		}
+		w.end(proto.AppJobFailed, nil, proto.ErrorAppJobStart, err.Error())
+		return -1
+	}
+	return w.m.cfg.JobPoll
+}
+
+// jobFailure is a start that failed with a code of its own.
+type jobFailure struct {
+	code, message string
+}
+
+func (f *jobFailure) Error() string { return f.code + ": " + f.message }
+
+// start pulls the run's image, prepares its mounts and cards, and creates
+// its container, once.
+func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, spec proto.AppJobRun) error {
+	req := pullRequest{ref: spec.Image, candidates: spec.ImagePullCandidates}
+	req.opts.LaunchIntent, req.opts.NodeProxy = true, true
+	if len(req.candidates) == 0 {
+		req.candidates = []proto.ImagePullCandidate{{Ref: spec.Image}}
+	}
+	launch, err := prepareImage(ctx, w.m.cfg.Puller, driver, req, w.m.log.With("job_run", w.id), func(ev pullEvent) {
+		w.report(proto.AppJobRunStatus{ID: w.id, State: proto.AppJobPulling, Message: ev.message, Progress: ev.fraction, BytesDone: ev.done, BytesTotal: ev.total})
+	})
+	if err != nil {
+		return &jobFailure{proto.ErrorAppImagePull, err.Error()}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	mounts, err := w.m.resolveMounts(spec.Mounts, driver)
+	if err != nil {
+		return &jobFailure{proto.ErrorAppMount, err.Error()}
+	}
+	ws := buildJobWorkload(spec, launch, mounts, w.m.cfg.Network(), w.m.cfg.Timezone())
+	if len(spec.GPUIndexes) > 0 {
+		if w.m.cfg.GrantDevices == nil {
+			return &jobFailure{proto.ErrorAppJobDevices, "this agent cannot grant cards to a job"}
+		}
+		if err := w.m.cfg.GrantDevices(&ws, spec.GPUIndexes); err != nil {
+			return &jobFailure{proto.ErrorAppJobDevices, err.Error()}
+		}
+	}
+	if err := w.m.writeJobMarker(w.id); err != nil {
+		// Without the marker a restarted agent could not tell a container
+		// that vanished from one never made, and might run the job twice.
+		return &jobFailure{proto.ErrorAppJobStart, "record the job's container: " + err.Error()}
+	}
+	w.created = true
+	if _, err := driver.Run(ctx, ws); err != nil {
+		if ctx.Err() == nil {
+			return &jobFailure{proto.ErrorAppJobStart, err.Error()}
+		}
+		return ctx.Err()
+	}
+	w.report(proto.AppJobRunStatus{ID: w.id, State: proto.AppJobRunning})
+	return nil
+}
+
+// cancel ends a running job: SIGTERM, the run's grace, then SIGKILL. A
+// runtime that cannot signal is stopped (its own graceful stop, then a
+// kill). The run then ends canceled with the job's exit code.
+func (w *jobWorker) cancel(ctx context.Context, driver runtime.Driver, spec proto.AppJobRun) time.Duration {
+	name := JobContainerName(w.id)
+	grace := time.Duration(spec.CancelGraceSeconds) * time.Second
+	if grace <= 0 {
+		grace = proto.DefaultAppJobCancelGrace * time.Second
+	}
+	if w.m.cfg.JobCancelGrace > 0 {
+		grace = w.m.cfg.JobCancelGrace
+	}
+	signaler, ok := driver.(runtime.Signaler)
+	if !ok {
+		if err := driver.Stop(ctx, name); err != nil && ctx.Err() == nil {
+			w.m.log.Warn("job run container stop failed", "job_run", w.id, "err", err)
+			return w.m.cfg.JobPoll
+		}
+		return 0
+	}
+	if !w.canceling {
+		if err := signaler.Signal(ctx, name, "TERM"); err != nil {
+			if ctx.Err() == nil {
+				w.m.log.Warn("job run SIGTERM failed", "job_run", w.id, "err", err)
+			}
+			return w.m.cfg.JobPoll
+		}
+		w.canceling = true
+		w.m.log.Info("job run canceled: SIGTERM sent", "job_run", w.id, "grace", grace)
+	}
+	if exited := w.waitExit(ctx, driver, name, grace); exited || ctx.Err() != nil {
+		return 0
+	}
+	w.m.log.Info("job run still running after its grace: SIGKILL", "job_run", w.id)
+	if err := signaler.Signal(ctx, name, "KILL"); err != nil && ctx.Err() == nil {
+		w.m.log.Warn("job run SIGKILL failed", "job_run", w.id, "err", err)
+	}
+	return 0
+}
+
+// waitExit polls the container until it no longer runs or wait passes.
+func (w *jobWorker) waitExit(ctx context.Context, driver runtime.Driver, name string, wait time.Duration) bool {
+	deadline := time.Now().Add(wait)
+	poll := min(w.m.cfg.JobPoll, wait)
+	for {
+		st, err := driver.Status(ctx, name)
+		if err == nil && (!st.Exists || !st.Running) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(poll):
+		}
+	}
+}
+
+// verdict ends the run from its exited container: exit 0 succeeds, an OOM
+// kill or another code fails; a run whose cancel was asked for ends
+// canceled.
+func (w *jobWorker) verdict(st runtime.Status, canceled bool) {
+	code := st.ExitCode
+	switch {
+	case canceled:
+		w.end(proto.AppJobCanceled, &code, "", fmt.Sprintf("canceled; the job exited with code %d", code))
+	case st.OOMKilled:
+		w.end(proto.AppJobFailed, &code, proto.ErrorAppJobOOMKilled, fmt.Sprintf("the job was killed for running out of memory (code %d)", code))
+	case code == 0:
+		w.end(proto.AppJobSucceeded, &code, "", "")
+	default:
+		w.end(proto.AppJobFailed, &code, proto.ErrorAppJobExited, fmt.Sprintf("the job exited with code %d", code))
+	}
+}
+
+// end reports the run's final state and lets its cards go.
+func (w *jobWorker) end(state string, exitCode *int, code, message string) {
+	w.m.jobs.mu.Lock()
+	w.ended = true
+	w.m.jobs.mu.Unlock()
+	w.report(proto.AppJobRunStatus{ID: w.id, State: state, ExitCode: exitCode, Code: code, Message: message})
+}
+
+// report sends st, unless it repeats the last one (a running container is
+// looked at every JobPoll).
+func (w *jobWorker) report(st proto.AppJobRunStatus) {
+	if st.State != proto.AppJobPulling && w.last != nil && w.last.State == st.State && w.last.Code == st.Code {
+		return
+	}
+	copied := st
+	w.last = &copied
+	w.m.cfg.ReportJob(st)
+}
+
+// settleDone handles a run the server has ended: nothing is started for it,
+// and a container that still runs is stopped (the server already counts its
+// cards free). An exited container is kept for its logs.
+func (w *jobWorker) settleDone(ctx context.Context, spec proto.AppJobRun) time.Duration {
+	w.m.jobs.mu.Lock()
+	w.ended = true
+	w.m.jobs.mu.Unlock()
+	driver := w.m.driver()
+	if driver == nil {
+		return -1
+	}
+	st, err := driver.Status(ctx, JobContainerName(w.id))
+	if err != nil {
+		return w.m.cfg.JobPoll
+	}
+	if st.Exists && st.Running {
+		spec.Cancel = true
+		return w.cancel(ctx, driver, spec)
+	}
+	return -1
+}
+
+// remove deletes the run's container (stopping it first if it still runs)
+// and its marker; false means it has to be retried.
+func (w *jobWorker) remove(ctx context.Context) bool {
+	w.m.jobs.mu.Lock()
+	w.ended = true
+	w.m.jobs.mu.Unlock()
+	driver := w.m.driver()
+	if driver == nil {
+		return false
+	}
+	name := JobContainerName(w.id)
+	st, err := driver.Status(ctx, name)
+	if err != nil {
+		w.m.log.Warn("job run removal pending", "job_run", w.id, "err", err)
+		return false
+	}
+	if st.Exists {
+		if st.Running {
+			if err := driver.Stop(ctx, name); err != nil {
+				w.m.log.Warn("job run container stop failed; removing it forcibly", "job_run", w.id, "err", err)
+			}
+		}
+		if err := driver.Remove(ctx, name); err != nil {
+			w.m.log.Warn("job run removal pending", "job_run", w.id, "err", err)
+			return false
+		}
+	}
+	w.m.dropJobMarker(w.id)
+	return true
+}

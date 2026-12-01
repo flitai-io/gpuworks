@@ -99,6 +99,12 @@ type Config struct {
 	// environment sets no TZ; "" gives none. Nil reads the host's
 	// (HostTimezone).
 	Timezone func() string
+	// GrantDevices gives a job run's container its cards through the node's
+	// device injection (the engine's GrantDevices). Nil: this agent runs no
+	// job runs (it does not advertise proto.CapAppJobs).
+	GrantDevices func(ws *runtime.WorkloadSpec, indexes []int) error
+	// ReportJob sends one job run status to the server.
+	ReportJob func(proto.AppJobRunStatus)
 
 	// Timings; zero selects the defaults below.
 	LivenessInterval time.Duration // how often a running container is checked
@@ -108,6 +114,10 @@ type Config struct {
 	BackoffMax       time.Duration // longest wait after repeated failures
 	StableAfter      time.Duration // running this long forgives earlier failures
 	GatewayWait      time.Duration // how long a gateway connection waits for a server link
+	JobPoll          time.Duration // how often a job run's container is looked at
+	// JobCancelGrace overrides the grace a run names between SIGTERM and
+	// SIGKILL (tests); zero keeps the run's.
+	JobCancelGrace time.Duration
 }
 
 // Defaults of Config's timings.
@@ -119,6 +129,7 @@ const (
 	DefaultBackoffMax       = 5 * time.Minute
 	DefaultStableAfter      = 5 * time.Minute
 	DefaultGatewayWait      = 5 * time.Second
+	DefaultJobPoll          = 2 * time.Second
 )
 
 // Manager runs the node's app instances.
@@ -136,6 +147,9 @@ type Manager struct {
 
 	// reclaiming is set while a sandbox reclaim runs (reclaimInBackground).
 	reclaiming atomic.Bool
+
+	// jobs are the node's job runs, with their own lock (jobs.go).
+	jobs jobSet
 }
 
 // New returns a Manager; Close stops its workers.
@@ -145,6 +159,9 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.Report == nil {
 		cfg.Report = func(proto.AppStatus) {}
+	}
+	if cfg.ReportJob == nil {
+		cfg.ReportJob = func(proto.AppJobRunStatus) {}
 	}
 	if cfg.Network == nil {
 		cfg.Network = func() proto.NetworkConfig { return proto.NetworkConfig{} }
@@ -162,7 +179,7 @@ func New(cfg Config) *Manager {
 		{&cfg.LivenessInterval, DefaultLivenessInterval}, {&cfg.HealthTimeout, DefaultHealthTimeout},
 		{&cfg.HealthInterval, DefaultHealthInterval}, {&cfg.BackoffBase, DefaultBackoffBase},
 		{&cfg.BackoffMax, DefaultBackoffMax}, {&cfg.StableAfter, DefaultStableAfter},
-		{&cfg.GatewayWait, DefaultGatewayWait},
+		{&cfg.GatewayWait, DefaultGatewayWait}, {&cfg.JobPoll, DefaultJobPoll},
 	}
 	for _, d := range defaults {
 		if *d.v <= 0 {
@@ -170,7 +187,7 @@ func New(cfg Config) *Manager {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{cfg: cfg, log: cfg.Log, ctx: ctx, cancel: cancel, workers: map[string]*worker{}}
+	return &Manager{cfg: cfg, log: cfg.Log, ctx: ctx, cancel: cancel, workers: map[string]*worker{}, jobs: jobSet{workers: map[string]*jobWorker{}}}
 }
 
 // Close stops every worker and gateway endpoint. Containers keep running: a

@@ -20,6 +20,9 @@ func (m *Manager) Capabilities() []string {
 	if ok, _ := m.sandboxSupport(); ok {
 		caps = append(caps, proto.CapAppsSandbox)
 	}
+	if m.cfg.GrantDevices != nil {
+		caps = append(caps, proto.CapAppJobs)
+	}
 	return caps
 }
 
@@ -67,17 +70,25 @@ func (m *Manager) reclaimInBackground() {
 // stream opener; nil while there is none.
 func (m *Manager) BindGateway(open Opener) { m.link.set(open) }
 
-// StreamLogs writes the logs of an app instance's container into w, following
-// them until ctx ends or the container does.
+// StreamLogs writes the logs of an app instance's or a job run's container
+// into w (the last 200 lines first), following them until ctx ends or the
+// container does. A job run's exited container is kept, so its logs are
+// read after it ended too.
 func (m *Manager) StreamLogs(ctx context.Context, id string, follow bool, w io.Writer) error {
-	if !ValidID(id) {
-		return errors.New("not an app instance id")
+	var name string
+	switch {
+	case ValidID(id):
+		name = ContainerName(id)
+	case proto.ValidAppJobRunID(id):
+		name = JobContainerName(id)
+	default:
+		return errors.New("not an app instance or job run id")
 	}
 	driver := m.driver()
 	if driver == nil {
 		return errors.New("no container runtime is configured")
 	}
-	rc, err := driver.Logs(ctx, ContainerName(id), follow, 200)
+	rc, err := driver.Logs(ctx, name, follow, 200)
 	if err != nil {
 		return err
 	}
