@@ -111,14 +111,14 @@ test("deleting an app the server accepts refreshes the list", async () => {
   assert.ok(await screen.findByText(fill(a.catalog.deleted, { app: "Demo" })));
 });
 
-test("a built-in app the server marks not removable has no delete; a jobs-only app no create", async () => {
+test("a built-in app the server marks not removable has no delete; a jobs-only app still gets instances", async () => {
   serve([catalogEntry({ source: "builtin", removable: false }), catalogEntry({ name: "burn", title: { en: "GPU burn", zh: "GPU 烤机" }, resident: false, entry_mode: "none", data: null, jobs: [job()] })]);
   mount();
   const builtin = await screen.findByRole("article", { name: "EvalScope" });
   assert.ok(within(builtin).getByText(a.source.builtin));
   assert.equal(within(builtin).queryByRole("button", { name: a.actions.delete }), null);
   const burn = card("GPU burn");
-  assert.equal(within(burn).queryByRole("button", { name: a.catalog.create }), null);
+  assert.ok(within(burn).getByRole("button", { name: a.catalog.create }), "its instance holds the data its jobs use");
   assert.ok(within(burn).getByText(a.entryMode.none));
 });
 
@@ -144,7 +144,7 @@ test("an app's details show its facts and its jobs with their parameters", async
 test("the instances tab lists every instance with its state, failure and the open link only when there is an entry", async () => {
   serve([catalogEntry()], [
     instance({ id: "i-path", name: "studio", entry_mode: "path", entry_path: "/app/studio/", entry_port: 0 }),
-    instance({ id: "i-port0", name: "noport", entry_port: 0 }),
+    instance({ id: "i-port0", name: "noport", entry_port: 0, actions: ["stop", "restart", "delete"] }),
     instance({ id: "i-fail", name: "broken", state: "failed", code: "APP_IMAGE_PULL_FAILED", message: "pull access denied" }),
     instance({ id: "i-pull", name: "pulling", state: "pulling", progress: 0.42 }),
   ]);
@@ -174,7 +174,7 @@ test("an app's instance count opens the instances filtered to it", async () => {
 });
 
 test("stopping asks first; start, restart and delete call the instance's routes", async () => {
-  const items = [instance(), instance({ id: "i2", name: "idle", desired: "stopped", state: "stopped" })];
+  const items = [instance(), instance({ id: "i2", name: "idle", desired: "stopped", state: "stopped", actions: ["open", "start", "restart", "delete"] })];
   serve([catalogEntry()], items);
   const done: string[] = [];
   appsApi.stop = async (id) => { done.push(`stop ${id}`); };
@@ -210,6 +210,7 @@ test("stopping asks first; start, restart and delete call the instance's routes"
 test("an instance's details show its entry, model access with key reveal and reset, and data", async () => {
   serve([catalogEntry()], [instance({
     entry_port: 0,
+    actions: ["stop", "restart", "delete"],
     sandbox: { available: true, reason: "", containers: 2, memory_bytes: 1024 * 1024 * 1024 },
     data_dirs: [
       { path: ".gpuworks/apps/evalscope/inst-1", mount: "/data/instance", read_only: false, label: null },
@@ -262,18 +263,13 @@ test("a path-mode instance's details link to the embed page; a missing one says 
 
 test("creating from an app's details closes the details first, so Escape leaves only the dialog", async () => {
   serve([catalogEntry()]);
-  const { api } = await import("../src/api.ts");
-  const saved = { storages: api.storages, nodes: api.nodes };
-  api.storages = (async () => list([])) as never;
-  api.nodes = (async () => list([])) as never;
-  try {
+  appsApi.placement = async () => ({ storages: [], nodes: [] });
+  {
     const user = mount("/apps?detail=evalscope");
     const drawer = await screen.findByRole("dialog", { name: "EvalScope" });
     await user.click(within(drawer).getByRole("button", { name: a.catalog.create }));
     assert.ok(await screen.findByRole("dialog", { name: fill(a.create.title, { app: "EvalScope" }) }));
     await waitFor(() => assert.equal(location(), "/apps"));
     await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "EvalScope" }), null));
-  } finally {
-    Object.assign(api, saved);
   }
 });

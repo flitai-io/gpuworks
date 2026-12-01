@@ -9,11 +9,12 @@ import { Spinner } from "../../ui-kit/Spinner";
 import { usePolling } from "../../api";
 import { formatBytes } from "../../format";
 import { formatTime } from "../../i18n/datetime";
-import { appsApi, type AppInstance, type AppInstanceDetail } from "../../appsApi";
+import { appsApi, type AppInstance, type AppInstanceDetail, type AppJob } from "../../appsApi";
 import AppAccessInfo from "./AppAccessInfo";
 import AppDataDirs from "./AppDataDirs";
 import { AppFailure, AppPullProgress, AppStateBadge, appsDocsURL, useAppText } from "./appDisplay";
 import { appEntry, appInstancePath } from "./appEntry";
+import AppInstanceJobs from "./jobs/AppInstanceJobs";
 import type { useInstanceActions } from "./useInstanceActions";
 
 // How often an open drawer refreshes the instance (state, pull progress, sandbox).
@@ -46,9 +47,11 @@ function InstanceDetail({ instance, actions, onChanged }: {
   onChanged: () => void;
 }) {
   const { t } = useTranslation("apps");
-  const stopped = instance.desired === "stopped";
-  const entry = appEntry(instance);
+  const { t: tJobs } = useTranslation("appJobs");
+  const can = (action: string) => instance.actions.includes(action);
   const busy = (action: string) => actions.busy?.id === instance.id && actions.busy.action === action;
+  // An instance with nothing to open, start or stop runs no container: it is where its jobs run.
+  const container = can("open") || can("start") || can("stop") || can("restart");
   return (
     <div className="flex flex-col gap-6">
       <DetailSection title={t("details.status")}>
@@ -56,21 +59,23 @@ function InstanceDetail({ instance, actions, onChanged }: {
           <span><AppStateBadge instance={instance} /></span>
           <AppPullProgress instance={instance} />
           <AppFailure instance={instance} />
+          {!container && can("run_jobs") && <Notice tone="info" title={tJobs("jobs.jobsOnly")} />}
           <div className="flex flex-wrap gap-2">
-            {(entry.kind === "path" || entry.kind === "ticket") && (
+            {can("open") && (
               <Button asChild variant="primary"><Link to={appInstancePath(instance.id)}>{t("actions.open")}</Link></Button>
             )}
-            {stopped
-              ? <Button variant="secondary" loading={busy("start")} onClick={() => actions.start(instance)}>{t("actions.start")}</Button>
-              : <Button variant="secondary" loading={busy("stop")} onClick={() => actions.stop(instance)}>{t("actions.stop")}</Button>}
-            <Button variant="secondary" loading={busy("restart")} onClick={() => actions.restart(instance)}>{t("actions.restart")}</Button>
-            <Button variant="destructive" loading={busy("delete")} onClick={() => actions.remove(instance)}>{t("actions.delete")}</Button>
+            {can("start") && <Button variant="secondary" loading={busy("start")} onClick={() => actions.start(instance)}>{t("actions.start")}</Button>}
+            {can("stop") && <Button variant="secondary" loading={busy("stop")} onClick={() => actions.stop(instance)}>{t("actions.stop")}</Button>}
+            {can("restart") && <Button variant="secondary" loading={busy("restart")} onClick={() => actions.restart(instance)}>{t("actions.restart")}</Button>}
+            {can("delete") && <Button variant="destructive" loading={busy("delete")} onClick={() => actions.remove(instance)}>{t("actions.delete")}</Button>}
           </div>
         </div>
       </DetailSection>
-      <DetailSection title={t("details.entry")}>
-        <AppEntryFacts instance={instance} />
-      </DetailSection>
+      {container && (
+        <DetailSection title={t("details.entry")}>
+          <AppEntryFacts instance={instance} />
+        </DetailSection>
+      )}
       <DetailSection title={t("details.access")}>
         <AppAccessInfo instance={instance} onChanged={onChanged} />
       </DetailSection>
@@ -100,37 +105,65 @@ function InstanceDetail({ instance, actions, onChanged }: {
   );
 }
 
+/** The drawer's tabs: the instance, and its jobs with their runs. */
+export type InstanceTab = "overview" | "jobs";
+
 /**
- * AppInstanceDrawer is one instance's details: its state and actions, how
- * its web interface is reached, its access to deployed models (gateway key
- * reveal and reset), its data directories, its code sandbox and its ports.
+ * AppInstanceDrawer is one instance's details: its state and the actions
+ * the server allows, how its web interface is reached, its access to
+ * deployed models (gateway key reveal and reset), its data directories, its
+ * code sandbox and its ports; and, on the Jobs tab, its app's jobs to run
+ * and the runs against it. An instance that runs no container opens on its
+ * jobs.
  */
-export default function AppInstanceDrawer({ id, refreshKey = 0, onClose, onChanged, actions, pollMs = INSTANCE_POLL_MS }: {
+export default function AppInstanceDrawer({ id, jobs, tab, onTabChange, openRun, onOpenRun, onRunJob, runsKey = 0, refreshKey = 0, onClose, onChanged, actions, pollMs = INSTANCE_POLL_MS, runsPollMs }: {
   id: string;
+  /** The jobs of the instance's app (the catalog's), [] when it has none or is unknown. */
+  jobs: AppJob[];
+  tab: InstanceTab | null;
+  onTabChange: (tab: InstanceTab) => void;
+  openRun: string | null;
+  onOpenRun: (run?: string) => void;
+  onRunJob: (instance: AppInstanceDetail, job: string) => void;
+  /** Changes when a run was started for this instance, to read its runs again at once. */
+  runsKey?: number;
   /** Changes when the page knows the instance changed (an action on it), to read it again at once. */
   refreshKey?: number;
   onClose: () => void;
   onChanged: () => void;
   actions: ReturnType<typeof useInstanceActions>;
   pollMs?: number;
+  runsPollMs?: number;
 }) {
   const { t } = useTranslation("apps");
+  const { t: tJobs } = useTranslation("appJobs");
   const text = useAppText();
   const { data, error, loading, refetch } = usePolling<AppInstanceDetail>(() => appsApi.instance(id), pollMs, [id, refreshKey]);
   const changed = () => { void refetch(); onChanged(); };
-  let body;
-  if (data) body = <InstanceDetail instance={data} actions={actions} onChanged={changed} />;
-  else if (loading) body = <Spinner label={t("details.loading")} />;
-  else body = (
+  let overview;
+  if (data) overview = <InstanceDetail instance={data} actions={actions} onChanged={changed} />;
+  else if (loading) overview = <Spinner label={t("details.loading")} />;
+  else overview = (
     <Notice tone="danger" role="alert" title={t("details.loadFailed")}
       action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{t("retry")}</Button>}>
       {error?.message}
     </Notice>
   );
+  const container = !!data && ["open", "start", "stop", "restart"].some((action) => data.actions.includes(action));
+  const active: InstanceTab = tab ?? (data && !container && data.actions.includes("run_jobs") ? "jobs" : "overview");
   return (
     <DetailDrawer open onClose={onClose} title={data?.name ?? id}
-      subtitle={data ? text(data.title, data.app) : undefined}>
-      {body}
-    </DetailDrawer>
+      subtitle={data ? text(data.title, data.app) : undefined}
+      activeTab={active} onTabChange={(key) => onTabChange(key as InstanceTab)}
+      tabs={[
+        { key: "overview", label: t("catalog.overview"), children: overview },
+        {
+          key: "jobs", label: tJobs("jobs.title"), count: jobs.length,
+          children: data ? (
+            <AppInstanceJobs instance={data} jobs={jobs} openRun={openRun} onOpenRun={onOpenRun}
+              onRunJob={(job) => onRunJob(data, job)} refreshKey={runsKey} pollMs={runsPollMs} />
+          ) : overview,
+        },
+      ]} />
   );
 }

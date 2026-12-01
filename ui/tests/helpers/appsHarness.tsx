@@ -9,7 +9,7 @@ Object.defineProperty(dom.window.document, "hidden", { value: false, configurabl
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 
 export async function appsHarness(lng: "en" | "zh" = "en") {
-  const { i18n, locale } = await createI18n(["apps"], lng);
+  const { i18n, locale } = await createI18n(["apps", "appJobs", "deployments"], lng);
   const rtl = await import("@testing-library/react");
   const userEvent = (await import("@testing-library/user-event")).default;
   const { FeedbackHost, message } = await import("../../src/ui-kit/feedback/index.tsx");
@@ -22,13 +22,13 @@ export async function appsHarness(lng: "en" | "zh" = "en") {
     return <div data-testid="loc">{location.pathname}{location.search}</div>;
   }
 
-  function mount(entry = "/apps", props: { pollMs?: number; frameTimeoutMs?: number } = {}) {
+  function mount(entry = "/apps", props: { pollMs?: number; frameTimeoutMs?: number; runsPollMs?: number } = {}) {
     rtl.render(
       <I18nextProvider i18n={i18n}>
         <FeedbackHost />
         <MemoryRouter initialEntries={[entry]}>
           <Routes>
-            <Route path="/apps" element={<AppsPage pollMs={props.pollMs ?? 60_000} />} />
+            <Route path="/apps" element={<AppsPage pollMs={props.pollMs ?? 60_000} runsPollMs={props.runsPollMs ?? 60_000} />} />
             <Route path="/apps/instances/:id" element={<AppEmbedPage pollMs={props.pollMs ?? 60_000} frameTimeoutMs={props.frameTimeoutMs} />} />
             <Route path="*" element={<div>elsewhere</div>} />
           </Routes>
@@ -40,5 +40,5 @@ export async function appsHarness(lng: "en" | "zh" = "en") {
   }
 
   const location = () => rtl.screen.getByTestId("loc").textContent ?? "";
-  return { i18n, locale, a: locale.apps, c: locale.common, rtl, mount, location, message };
+  return { i18n, locale, a: locale.apps, j: locale.appJobs, c: locale.common, rtl, mount, location, message };
 }

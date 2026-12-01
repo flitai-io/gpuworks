@@ -20,7 +20,6 @@ const ORIGIN_PROBE = "http://console.invalid";
  */
 export function safeNextPath(raw: string | null | undefined): string | null {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
-  // eslint-disable-next-line no-control-regex
   if (/[\\\s\u0000-\u001f\u007f]/.test(raw)) return null;
   let url: URL;
   try {

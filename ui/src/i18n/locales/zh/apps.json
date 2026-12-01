@@ -30,10 +30,14 @@
     "bool": "是/否",
     "enum": "选项"
   },
-  "nodeState": {
-    "online": "在线",
+  "storageReason": {
+    "disabled": "已停用",
+    "local": "本地存储，应用需要共享存储"
+  },
+  "nodeReason": {
     "offline": "离线",
-    "connecting": "连接中"
+    "agent": "该节点的 agent 不运行应用",
+    "storage": "存储在该节点上未就绪"
   },
   "catalog": {
     "loading": "正在加载应用",
@@ -112,11 +116,11 @@
     "storage": "存储",
     "storagePlaceholder": "选择存储",
     "noStorage": "还没有存储。请先在存储页面添加。",
-    "storageDisabled": "已停用",
     "storageHintShared": "这个应用需要共享存储。",
     "storageHintLocal": "选本地存储时，实例固定在该存储所在的节点上。",
     "node": "节点",
     "nodeAuto": "自动选择",
+    "noEligibleNode": "现在没有节点能用这个存储放置实例。",
     "gatewayNotice": "应用用自己的令牌 app:{{name}} 调用已部署的模型。",
     "submit": "创建",
     "failed": "无法创建实例",
@@ -212,6 +216,7 @@
   },
   "actions": {
     "open": "打开",
+    "jobs": "任务",
     "start": "启动",
     "stop": "停止",
     "restart": "重启",

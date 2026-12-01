@@ -126,10 +126,10 @@ test("a page that does not load in time offers a new tab", async () => {
 });
 
 test("a stopped instance shows its state and starts on request", async () => {
-  const current = instance({ desired: "stopped", state: "stopped" });
+  const current = instance({ desired: "stopped", state: "stopped", actions: ["open", "start", "restart", "delete"] });
   serve(current);
   const started: string[] = [];
-  appsApi.start = async (id) => { started.push(id); current.desired = "running"; current.state = "starting"; };
+  appsApi.start = async (id) => { started.push(id); current.desired = "running"; current.state = "starting"; current.actions = ["open", "stop", "restart", "delete"]; };
   const user = mount("/apps/instances/inst-1");
   assert.ok(await screen.findByText(a.embed.stopped));
   await user.click(screen.getByRole("button", { name: a.actions.start }));

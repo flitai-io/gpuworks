@@ -72,11 +72,10 @@ export interface AppCatalogEntry {
   /** How many instances it has. */
   instances: number;
   /**
-   * Whether the app can be deleted at all (false for a built-in app); the
-   * console offers no delete when the server says false. Absent from servers
-   * that do not send it: delete is offered and the server refuses as it must.
+   * Whether the app can be deleted at all (false for a built-in app the
+   * server ships); the console offers no delete when the server says false.
    */
-  removable?: boolean;
+  removable: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -116,8 +115,14 @@ export interface AppSandbox {
   memory_bytes: number;
 }
 
-/** The states an instance can be in; pending means its node has not reported this generation yet. */
-export type AppState = "pending" | "node_offline" | "pulling" | "starting" | "running" | "stopped" | "failed" | "removing";
+/**
+ * The states an instance can be in; pending means its node has not reported
+ * this generation yet, jobs_only that its app has only jobs (no container).
+ */
+export type AppState = "pending" | "node_offline" | "pulling" | "starting" | "running" | "stopped" | "failed" | "removing" | "jobs_only";
+
+/** What an administrator may do with an instance now, as the server computes it. */
+export type AppInstanceAction = "open" | "start" | "stop" | "restart" | "delete" | "run_jobs";
 
 /** One app instance as the list shows it. */
 export interface AppInstance {
@@ -147,6 +152,8 @@ export interface AppInstance {
   web_port: number;
   gateway_port: number;
   sandbox: AppSandbox;
+  /** The actions the server allows now; the console offers these and no others. */
+  actions: (AppInstanceAction | string)[];
   created_at: string;
   updated_at: string;
 }
@@ -181,6 +188,30 @@ export interface AppInstanceCreateRequest {
   node_uuid: string;
   /** Required for an app that keeps data, 0 for one that keeps none. */
   storage_id: number;
+}
+
+/** A storage the create dialog offers: whether it can hold the app's data, and why not (disabled, local). */
+export interface AppPlacementStorage {
+  id: number;
+  name: string;
+  type: string;
+  default: boolean;
+  eligible: boolean;
+  reason: string;
+}
+
+/** A node the create dialog offers: whether it can take the instance, and why not (offline, agent, storage). */
+export interface AppPlacementNode {
+  node_uuid: string;
+  node_name: string;
+  eligible: boolean;
+  reason: string;
+}
+
+/** Where an instance of an app can go, by the rules its creation applies. */
+export interface AppPlacement {
+  storages: AppPlacementStorage[];
+  nodes: AppPlacementNode[];
 }
 
 /** A single-use ticket into an instance's entry port. */
@@ -235,6 +266,11 @@ export const appsApi = {
   catalog: () => getJSON<List<AppCatalogEntry>>("/api/v1/app-catalog"),
   importApp,
   deleteApp: (name: string) => sendJSON<void>("DELETE", `/api/v1/app-catalog/${encodeURIComponent(name)}`),
+  /** Where an instance of app can go; the nodes are weighed with storage storageID (0: none chosen). */
+  placement: (name: string, storageID = 0) => {
+    const query = storageID ? `?${new URLSearchParams({ storage_id: String(storageID) })}` : "";
+    return getJSON<AppPlacement>(`/api/v1/app-catalog/${encodeURIComponent(name)}/placement${query}`);
+  },
   instances: () => getJSON<List<AppInstance>>("/api/v1/app-instances"),
   instance: (id: string) => getJSON<AppInstanceDetail>(instancePath(id)),
   createInstance: (body: AppInstanceCreateRequest) => sendJSON<AppInstance>("POST", "/api/v1/app-instances", body),

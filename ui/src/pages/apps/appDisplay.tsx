@@ -17,6 +17,7 @@ const STATE_TONES: Record<string, BadgeStatus> = {
   stopped: "neutral",
   failed: "danger",
   removing: "warning",
+  jobs_only: "neutral",
 };
 
 /** An app string in the reader's language, else the fallback (the app's or instance's name). */
@@ -37,7 +38,8 @@ export function pullPercent(instance: Pick<AppInstance, "state" | "progress">): 
 }
 
 export function appStateText(t: TFunction, state: string): string {
-  return t(`state.${state}`, { ns: "apps", defaultValue: state });
+  // jobs_only is the jobs' word (appJobs namespace); the others are the apps'.
+  return t(`state.${state}`, { ns: "apps", defaultValue: t(`instanceStates.${state}`, { ns: "appJobs", defaultValue: state }) });
 }
 
 /** The instance's state; while pulling it carries the percentage. */
