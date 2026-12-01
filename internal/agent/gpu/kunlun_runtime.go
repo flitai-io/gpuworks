@@ -27,9 +27,10 @@ func (p *KunlunProber) verifyKunlunXDR() error {
 	return nil
 }
 
-// KunlunXDRReady reports the same host-side prerequisite that is checked
-// again when assigning a distributed rank its devices.
-func (p *KunlunProber) KunlunXDRReady() bool { return p.verifyKunlunXDR() == nil }
+// CrossHostDevices reports the device check used again at launch.
+func (p *KunlunProber) CrossHostDevices() map[string]bool {
+	return map[string]bool{accelerator.KunlunXDRDevice: p.verifyKunlunXDR() == nil}
+}
 
 // Check the effective container resources, not the identity of the selected
 // network. Docker arguments alone cannot establish how that network was chosen.

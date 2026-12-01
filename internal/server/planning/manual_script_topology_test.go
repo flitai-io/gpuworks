@@ -56,7 +56,7 @@ func TestStoredManualScriptLaunchesWhileAWrittenOneIsRefused(t *testing.T) {
 	}
 }
 
-func TestManualLaunchOnDockerWithRuntimeOnlyResolver(t *testing.T) {
+func TestManualLaunchOnDockerWithCardCountResolver(t *testing.T) {
 	st, err := store.Open("file:runtime-only-manual?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestManualLaunchOnDockerWithRuntimeOnlyResolver(t *testing.T) {
 	req.Node.GPUs = []store.GPU{{Index: 0, UUID: "h100", Name: "NVIDIA H100", Vendor: "nvidia", ComputeCapability: "9.0", ArchID: "sm_90", MemoryTotal: 80 << 30}}
 	req.Placement = Placement{GPUIndexes: []int{0}, TP: 1}
 	req.Source = LaunchSourceFromDeployment(&store.Deployment{Image: "example/vllm:test", ContainerOverrides: `{"command_mode":"manual","cmd_display":"exec vllm serve /model --tensor-parallel-size 1"}`})
-	selection := deploy.CatalogSelection{Placement: []byte(`{"language":"starlark","resolver":"def resolve(gpu):\n    if gpu.runtime_driver != 'docker': return reject('requires docker')\n    return {}"}`)}
+	selection := deploy.CatalogSelection{Placement: []byte(`{"language":"starlark","resolver":"def resolve(gpu):\n    if gpu.count != 1: return reject('requires one card')\n    return {}"}`)}
 	for _, preview := range []bool{true, false} {
 		req.Preview = preview
 		plan, refusal, err := PlanTemplateLaunch(t.Context(), st, storeNetworks(st), req.Node, req, selection)

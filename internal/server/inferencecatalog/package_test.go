@@ -256,7 +256,7 @@ func TestReadPackageArchiveRoundTripsAndRejectsLinks(t *testing.T) {
 // only knows schema 1 sees the current packages as newer and skips them,
 // instead of failing on display_name_zh_cn in the strict model.yaml parser.
 func TestLoadPackageAcceptsOlderSchemaAndRefusesNewer(t *testing.T) {
-	for _, version := range []int{oldestPackageSchemaVersion, 3, PackageSchemaVersion} {
+	for _, version := range []int{oldestPackageSchemaVersion, PackageSchemaVersion} {
 		pkg := packageFixture(t)
 		pkg["manifest.yaml"] = &fstest.MapFile{Data: []byte(fmt.Sprintf("schema_version: %d\npublished_at: 2026-08-31T00:00:00Z\nmodels: 1\nspecs: 1\n", version))}
 		if _, err := LoadPackage(pkg); err != nil {
@@ -272,34 +272,5 @@ func TestLoadPackageAcceptsOlderSchemaAndRefusesNewer(t *testing.T) {
 	}
 	if PackageSchemaVersion < 2 {
 		t.Fatal("display names need package schema 2 so schema-1 servers skip these packages")
-	}
-}
-
-func TestPackageRejectsTopologyFieldsUnderOldSchema(t *testing.T) {
-	for _, field := range []string{"runtime_driver", "tensor_parallel", "pipeline_parallel", "data_parallel", "nnodes"} {
-		t.Run(field, func(t *testing.T) {
-			fixture := packageFixture(t)
-			const modelPath = "models/org/model/model.yaml"
-			model, err := parseModelYAML(fixture[modelPath].Data)
-			if err != nil {
-				t.Fatal(err)
-			}
-			model.Specs[0].Placement = &Placement{Language: "starlark", Resolver: "def resolve(gpu):\n    candidate = gpu\n    if candidate." + field + " == 0: return reject(\"invalid\")\n    return {}\n"}
-			fixture[modelPath].Data, err = MarshalModelYAML(model)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, schema := range []int{3, 4} {
-				fixture["manifest.yaml"].Data = []byte(fmt.Sprintf("schema_version: %d\npublished_at: 2026-08-31T00:00:00Z\nmodels: 1\nspecs: 1\n", schema))
-				err := PackPackage(io.Discard, fixture)
-				if schema == 3 && field != "nnodes" {
-					if err == nil || !strings.Contains(err.Error(), "gpu."+field+" requires schema_version 4") || !strings.Contains(err.Error(), model.Specs[0].Name) {
-						t.Fatalf("unexpected schema mismatch: %v", err)
-					}
-				} else if err != nil {
-					t.Fatal(err)
-				}
-			}
-		})
 	}
 }

@@ -1,5 +1,7 @@
 # Qwen3.8-27B on two P800 PCIe cards
 
+The private registry name `registry.example.invalid` is a placeholder. Configure a site pull-source rule or enter your registry reference with the same manifest digest in the deployment form.
+
 Import this catalog for a single-node, text-only TP2 deployment. The original BF16 weights run with FP16 computation. The image is pinned to the private runner manifest used in the TP2 hardware test. Arrange access to that exact image on the target node before importing. The public XRE r1 and this runner have different image identities.
 
 The profile replays PIECEWISE graphs for batch one. With one concurrent stream, the historical PCIe test measured a median 29.92 generated tokens/s, compared with 7.57 in eager execution. Each variant had three warmups and nine measured requests with 128, 512 or 1536 input tokens and a 128-token output budget. The 131072-token setting is the configured context ceiling. The timing sample covered short inputs. Those timings used prefix caching off and a 256-token batch budget. The current template enables prefix caching and uses 1024 batched tokens. Measure repeated prompts on the selected pair to quantify its cache benefit.

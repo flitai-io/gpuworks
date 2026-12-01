@@ -671,6 +671,8 @@
     "kvPoolNotApplicable": "KV pool {{value}} GiB · this model keeps no KV cache"
   },
   "runtimeCommand": {
+    "rankGPUs": "GPU [{{indexes}}]",
+    "rankTopology": "TP{{tp}} / PP{{pp}}",
     "environment": "Configured Environment Variables",
     "launchCommand": "Launch Command",
     "title": "Configured Launch Preview",

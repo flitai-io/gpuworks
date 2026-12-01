@@ -63,11 +63,11 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: fp16-kunlun-pp2-1node
-  display_name_zh_cn: 单机双卡 PP2 · 历史镜像 · 自动上下文 · 解码图待实测
-  display_name_en: 1 node × 2 GPUs · PP2 · site image · decode graph unverified
+  display_name_zh_cn: P800 PCIe · BF16 / FP16 · 单机双卡 PP2
+  display_name_en: P800 PCIe · BF16 / FP16 · Single-node PP2, two GPUs
   scenario: balanced
   engine: vllm
-  image: localhost:33131/gpuworks/gpuworks-runner@sha256:53d8be9962c0bc323653b7621c908797c12a53b0c847916216f713c79ae68e37
+  image: registry.example.invalid/gpuworks/runner@sha256:53d8be9962c0bc323653b7621c908797c12a53b0c847916216f713c79ae68e37
   weights:
     quantization: bf16
     sources:
@@ -127,11 +127,11 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: fp16-kunlun-pp2-2node
-  display_name_zh_cn: 双机双卡 PP2（每机 1 卡）· 历史镜像 · 自动上下文 · 解码图待实测
-  display_name_en: 2 nodes × 1 GPU · PP2 · site image · decode graph unverified
+  display_name_zh_cn: P800 PCIe · BF16 / FP16 · 双机双卡 PP2
+  display_name_en: P800 PCIe · BF16 / FP16 · Two-node PP2, one GPU each
   scenario: balanced
   engine: vllm
-  image: localhost:33131/gpuworks/gpuworks-runner@sha256:53d8be9962c0bc323653b7621c908797c12a53b0c847916216f713c79ae68e37
+  image: registry.example.invalid/gpuworks/runner@sha256:53d8be9962c0bc323653b7621c908797c12a53b0c847916216f713c79ae68e37
   weights:
     quantization: bf16
     sources:

@@ -85,9 +85,8 @@ func (c *Conn) statusNetwork(ctx context.Context, cliAnswered bool) proto.NetInv
 		network.EnginePortRange = c.creds.EnginePorts
 	} else {
 		network = netinfo.Collect()
-		if report, ok := c.prober.(interface{ KunlunXDRReady() bool }); ok {
-			ready := report.KunlunXDRReady()
-			network.KunlunXDRReady = &ready
+		if report, ok := c.prober.(interface{ CrossHostDevices() map[string]bool }); ok {
+			network.CrossHostDevices = report.CrossHostDevices()
 		}
 		// A simulated inventory brings its own management address; the
 		// test host's route must not leak into it.

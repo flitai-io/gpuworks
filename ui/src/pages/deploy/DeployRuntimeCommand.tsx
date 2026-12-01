@@ -239,10 +239,10 @@ export default function DeployRuntimeCommand({
                     <span>
                       {[
                         launch.node_name || launch.node_uuid,
-                        launch.gpu_indexes?.length ? `GPU [${launch.gpu_indexes.join(", ")}]` : "",
+                        launch.gpu_indexes?.length ? t("runtimeCommand.rankGPUs", { indexes: launch.gpu_indexes.join(", ") }) : "",
                         launch.network_interface,
                         launch.rdma_rails?.join(", "),
-                        result?.parallelism && `TP${result.parallelism.tp} / PP${result.parallelism.pp}`,
+                        result?.parallelism && t("runtimeCommand.rankTopology", { tp: result.parallelism.tp, pp: result.parallelism.pp }),
                       ].filter(Boolean).join(" · ")}
                     </span>
                   )}

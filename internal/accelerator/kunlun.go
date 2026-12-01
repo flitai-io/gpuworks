@@ -9,10 +9,6 @@ const KunlunXDRDevice = "/dev/xdrdrv"
 // KunlunRDMANICsEnv names the per-rank netdev list used by BKCL across hosts.
 const KunlunRDMANICsEnv = "BKCL_RDMA_NICS"
 
-// RequiresKunlunXDR identifies the collective backend whose multi-node
-// transport requires a host RDMA network and the XDR device.
-func RequiresKunlunXDR(vendor string) bool { return NormalizeVendor(vendor) == VendorKunlunxin }
-
 const kunlunControlDevice = "/dev/xpuctrl"
 
 // KunlunPrecheckCommand lists cards on an SSH target before agent installation.
@@ -51,6 +47,7 @@ var kunlunVendor = vendorSpec{
 	// Engine sleep, PD and CPU weight offload are not offered on the P800.
 	supports:            []Feature{FeatureMultiNode, FeatureKVDiskTier, FeaturePipelineParallel, FeatureDataParallel, FeatureExternalKVCache},
 	collectiveInterface: true,
+	crossHost:           &CrossHostTransport{Device: KunlunXDRDevice, NICsEnv: KunlunRDMANICsEnv, NeedsHostRDMA: true},
 	ownCatalogImage:     true,
 
 	cardChecks:  true,
