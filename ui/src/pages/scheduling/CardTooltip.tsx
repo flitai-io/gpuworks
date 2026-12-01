@@ -1,10 +1,17 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import type { OverviewJobRun } from "../../schedulingApi";
 import { formatBytes } from "../../format";
 import type { CardView, OverviewModel } from "./overviewModel";
 
 export interface ActiveCard {
   card: CardView;
   rect: DOMRect;
+}
+
+/** Who holds a card for an app job run: the run, its app's job and the instance (appJobs namespace). */
+export function jobRunHolderText(t: TFunction, run: OverviewJobRun): string {
+  return t("occupant.holder", { ns: "appJobs", job: run.job, app: run.app, instance: run.instance_name || run.instance_id, run: run.id });
 }
 
 const WIDTH = 280;
@@ -44,6 +51,11 @@ export default function CardTooltip({ active, deployments }: { active: ActiveCar
               </li>
             );
           })}
+        </ul>
+      )}
+      {card.jobRun && (
+        <ul className="hm-tip-holders">
+          <li>{jobRunHolderText(t, card.jobRun)}</li>
         </ul>
       )}
     </div>

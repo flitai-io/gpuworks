@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { formatBytes } from "../../format";
 import { fillOf, tokenVars } from "./cellColor";
-import CardTooltip, { type ActiveCard } from "./CardTooltip";
+import CardTooltip, { jobRunHolderText, type ActiveCard } from "./CardTooltip";
 import type { Arrangement, CardView, GridNode, GroupBy, OverviewModel, Section } from "./overviewModel";
 
 // The keys that jump a page of nodes.
@@ -29,6 +29,7 @@ export function cellText(t: TFunction<"scheduling">, tDeploy: TFunction<"deploym
     });
     parts.push(t("heatmap.detail.holders", { list: holders.join(", ") }));
   }
+  if (card.jobRun) parts.push(jobRunHolderText(t, card.jobRun));
   return parts.join(". ");
 }
 

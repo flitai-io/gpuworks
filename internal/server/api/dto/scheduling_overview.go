@@ -24,7 +24,21 @@ type SchedulingOverview struct {
 	// Deployments are the deployments that occupy a card, which the cards
 	// refer to by position.
 	Deployments []OverviewDeployment `json:"deployments"`
-	Nodes       []OverviewNode       `json:"nodes"`
+	// JobRuns are the app job runs that hold a card, which the cards refer
+	// to by position.
+	JobRuns []OverviewJobRun `json:"job_runs"`
+	Nodes   []OverviewNode   `json:"nodes"`
+}
+
+// OverviewJobRun names an app job run that holds cards: its ID, its app
+// and job, and the instance it runs against (InstanceName "" when the
+// instance is gone).
+type OverviewJobRun struct {
+	ID           string `json:"id"`
+	App          string `json:"app"`
+	Job          string `json:"job"`
+	InstanceID   string `json:"instance_id"`
+	InstanceName string `json:"instance_name"`
 }
 
 // OverviewSummary counts the cards of the fleet. A card is counted once, in
@@ -78,7 +92,7 @@ type OverviewNode struct {
 
 // OverviewCard is one card, on the wire the array
 //
-//	[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants]
+//	[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants, job_run]
 //
 // index is the card's device index on its node; model a position in
 // SchedulingOverview.Models; awake_pct and sleeping_pct the share of the
@@ -87,7 +101,9 @@ type OverviewNode struct {
 // SchedulingOverview.States; switching 1 when an instance on the card is
 // starting, going to sleep, waking or draining, else 0; and occupants, left
 // out when empty, the deployments on the card as position*2 + 1 when asleep
-// (position in SchedulingOverview.Deployments).
+// (position in SchedulingOverview.Deployments); job_run, left out when no
+// job run holds the card, its position in SchedulingOverview.JobRuns
+// (occupants is then written, [] when empty).
 type OverviewCard struct {
 	Index       int
 	Model       int
@@ -97,6 +113,8 @@ type OverviewCard struct {
 	State       int
 	Switching   bool
 	Occupants   []int
+	// JobRun is the position of the job run holding the card; nil for none.
+	JobRun *int
 }
 
 // MarshalJSON writes the card as its array.
@@ -107,7 +125,7 @@ func (c OverviewCard) MarshalJSON() ([]byte, error) {
 		switching = 1
 	}
 	fmt.Fprintf(&b, "[%d,%d,%d,%d,%d,%d,%d", c.Index, c.Model, c.MemoryMiB, c.AwakePct, c.SleepingPct, c.State, switching)
-	if len(c.Occupants) > 0 {
+	if len(c.Occupants) > 0 || c.JobRun != nil {
 		b.WriteString(",[")
 		for i, occupant := range c.Occupants {
 			if i > 0 {
@@ -116,6 +134,9 @@ func (c OverviewCard) MarshalJSON() ([]byte, error) {
 			fmt.Fprintf(&b, "%d", occupant)
 		}
 		b.WriteByte(']')
+	}
+	if c.JobRun != nil {
+		fmt.Fprintf(&b, ",%d", *c.JobRun)
 	}
 	b.WriteByte(']')
 	return b.Bytes(), nil
@@ -127,8 +148,8 @@ func (c *OverviewCard) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	if len(fields) != 7 && len(fields) != 8 {
-		return fmt.Errorf("a card has 7 or 8 elements, not %d", len(fields))
+	if len(fields) < 7 || len(fields) > 9 {
+		return fmt.Errorf("a card has 7 to 9 elements, not %d", len(fields))
 	}
 	var numbers [7]int64
 	for i := range numbers {
@@ -140,10 +161,20 @@ func (c *OverviewCard) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("card switching is 0 or 1, not %d", numbers[6])
 	}
 	*c = OverviewCard{Index: int(numbers[0]), Model: int(numbers[1]), MemoryMiB: numbers[2], AwakePct: int(numbers[3]), SleepingPct: int(numbers[4]), State: int(numbers[5]), Switching: numbers[6] == 1}
-	if len(fields) == 8 {
+	if len(fields) >= 8 {
 		if err := json.Unmarshal(fields[7], &c.Occupants); err != nil {
 			return fmt.Errorf("card occupants: %w", err)
 		}
+		if len(c.Occupants) == 0 {
+			c.Occupants = nil
+		}
+	}
+	if len(fields) == 9 {
+		var run int
+		if err := json.Unmarshal(fields[8], &run); err != nil {
+			return fmt.Errorf("card job run: %w", err)
+		}
+		c.JobRun = &run
 	}
 	return nil
 }
