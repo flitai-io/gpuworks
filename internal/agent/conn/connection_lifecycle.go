@@ -173,6 +173,9 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 		c.handlers.Bind(c.handlerSend(ctx))
 		defer c.handlers.Unbind()
 	}
+	// App gateway endpoints reach the server through this connection while
+	// it lasts.
+	defer c.bindApps()()
 
 	// Accept server-initiated streams (tunnel for /v1 proxy, logtail).
 	go c.acceptStreams(ctx)
@@ -209,6 +212,7 @@ func (c *Conn) handshake() error {
 	if h, ok := c.handlers.(containerTerminalCapabilities); ok {
 		hello.Caps = append(hello.Caps, validatedContainerCaps(runtimeName(c.handlers), h.ContainerTerminalCapabilities())...)
 	}
+	hello.Caps = append(hello.Caps, c.appCaps()...)
 	hello.Caps = c.creds.Simulated.Capabilities(hello.Caps)
 	if h, ok := c.handlers.(HelloInventory); ok {
 		var managedDirs bool

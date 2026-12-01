@@ -186,6 +186,9 @@ func (c *Conn) handleLogtail(ctx context.Context, ref string, stream *yamux.Stre
 		_, _ = stream.Read(buf) // server side is write-only; read unblocks on close
 		cancel()
 	}()
+	if c.appLogs(ctx, ref, stream) {
+		return
+	}
 	_ = c.handlers.StreamLogs(ctx, ref, true, stream)
 }
 
