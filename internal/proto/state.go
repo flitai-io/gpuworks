@@ -61,6 +61,9 @@ type DesiredState struct {
 	// its hello (Hello.ManagedDirGroups) whose deployment no longer exists:
 	// the agent removes each one no desired instance mounts.
 	ReleasedDirGroups []string `json:"released_dir_groups,omitempty"`
+	// Apps is every app instance the node should hold; sent only to agents
+	// advertising CapApps. The agent removes the app containers of any other.
+	Apps []AppDesiredState `json:"apps,omitempty"`
 }
 
 // StateUpdate is the payload of a state.update (incremental) message. Each list
@@ -90,6 +93,10 @@ type StateUpdate struct {
 	// The server sends it to every connected agent advertising CapManagedDirs,
 	// because only the nodes know which of them hold a group.
 	ReleasedDirDeployments []uint `json:"released_dir_deployments,omitempty"`
+	// Apps carries complete app instance bodies; RemovedApps the IDs of app
+	// instances to remove (their containers, endpoints and sandboxes).
+	Apps        []AppDesiredState `json:"apps,omitempty"`
+	RemovedApps []string          `json:"removed_apps,omitempty"`
 }
 
 // ObservationUpdate is one instance's new observation together with the

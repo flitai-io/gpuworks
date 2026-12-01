@@ -69,6 +69,18 @@ func (d *Driver) Detect(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// LocalSocket returns the unix socket of the local Docker daemon, the one the
+// driver itself would use. ok is false when there is none or the configured
+// endpoint is remote (tcp, ssh, a non-default context): callers that speak the
+// Docker API directly, such as the app sandbox endpoint, need the local daemon.
+func LocalSocket() (path string, ok bool) {
+	host, ok := localDockerHost()
+	if !ok {
+		return "", false
+	}
+	return host, true
+}
+
 // localDockerHost resolves the endpoint Docker can use without shelling out.
 // GPUWorks workloads depend on local bind mounts, so tcp/ssh endpoints and
 // non-default contexts are not valid node runtimes.

@@ -133,6 +133,7 @@ type Conn struct {
 	log      *slog.Logger
 	onReg    OnRegistered
 	handlers Handlers
+	apps     Apps // the node's app instances (WithApps); nil offers none
 	prober   gpu.Prober
 
 	ysess               *yamux.Session
@@ -286,34 +287,6 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 		caps = append([]string{backend}, caps...)
 	}
 	return caps
-}
-
-func runtimeName(h Handlers) string {
-	if h == nil {
-		return ""
-	}
-	return strings.ToLower(strings.TrimSpace(h.RuntimeDriverName()))
-}
-
-func validatedContainerCaps(runtimeDriver string, caps []string) []string {
-	if len(caps) == 0 {
-		return nil
-	}
-	runtimeDriver = strings.ToLower(strings.TrimSpace(runtimeDriver))
-	out := make([]string, 0, len(caps))
-	for _, cap := range caps {
-		switch cap {
-		case proto.CapWebtermContainer:
-			if runtimeDriver != "udocker" {
-				out = append(out, cap)
-			}
-		case proto.CapWebtermContainerUdocker:
-			if runtimeDriver == "udocker" {
-				out = append(out, cap)
-			}
-		}
-	}
-	return out
 }
 
 // serve runs heartbeat + status tickers and reads inbound control messages.
@@ -527,6 +500,7 @@ func (c *Conn) handleInbound(env proto.Envelope) {
 			return
 		}
 		c.handlers.OnStateSync(ctx, ds)
+		c.syncApps(ctx, ds)
 		c.setEnginePorts(ctx, ds.Network.EnginePorts)
 	case proto.TStateUpdate:
 		var su proto.StateUpdate
@@ -535,6 +509,7 @@ func (c *Conn) handleInbound(env proto.Envelope) {
 			return
 		}
 		imageRefsChanged := c.handlers.OnStateUpdate(ctx, su)
+		c.updateApps(su)
 		if su.Network != nil {
 			c.setEnginePorts(ctx, su.Network.EnginePorts)
 		}

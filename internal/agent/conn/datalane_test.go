@@ -29,6 +29,9 @@ type laneTestServer struct {
 	dataReject      string   // non-empty: reject every data hello with this reason
 	dropAfterAttach bool     // close the data session right after acking it
 	caps            []string // advertised in the server hello
+	// gateway serves the agent's gateway streams on the data lane, whose
+	// header the accept loop has read; nil resets them like any other.
+	gateway func(proto.StreamHeader, *yamux.Stream)
 
 	mu sync.Mutex
 	// ctrlKinds and telemetry record, in arrival order, the envelope types
@@ -168,6 +171,10 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 		// one batch type are read in the order they were accepted.
 		line, err := readLine(stream)
 		var hdr proto.StreamHeader
+		if err == nil && json.Unmarshal(line, &hdr) == nil && hdr.Kind == proto.StreamGateway && s.gateway != nil {
+			go s.gateway(hdr, stream)
+			continue
+		}
 		if err != nil || json.Unmarshal(line, &hdr) != nil || hdr.Kind != proto.StreamTelemetry ||
 			(hdr.Ref != proto.TMetrics && hdr.Ref != proto.TLogs) {
 			_ = stream.Reset()
