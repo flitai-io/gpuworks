@@ -2111,6 +2111,17 @@
       "translations": {
         "zh": "停用账号"
       }
+    },
+    {
+      "term_en": "Job Run",
+      "translations": {
+        "zh": "任务执行"
+      },
+      "forbidden": {
+        "zh": [
+          "作业"
+        ]
+      }
     }
   ],
   "do_not_translate": [
