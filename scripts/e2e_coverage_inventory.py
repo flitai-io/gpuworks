@@ -60,17 +60,29 @@ def _modules(root: Path, warnings: list[str]) -> list[dict]:
             navigation = json.loads(locale.read_text()).get("navigation", {})
         except (OSError, ValueError, AttributeError) as error:
             warnings.append(f"Cannot read navigation translations: {error}")
+
+    def label(key: str, namespace: str, fallback: str) -> str:
+        # "navigation.<key>" is common's; "<namespace>:navigation" is a
+        # feature's own namespace naming its menu entry.
+        if not namespace:
+            return navigation.get(key, fallback)
+        own = _safe_file(root, f"ui/src/i18n/locales/zh/{namespace}.json")
+        try:
+            text = json.loads(own.read_text()).get("navigation") if own else None
+        except (OSError, ValueError, AttributeError):
+            text = None
+        return text if isinstance(text, str) else fallback
     modules = []
     if app:
         source = app.read_text()
         block = re.search(r"\bconst\s+navGroups(?:\s*:\s*[\w\[\]<>]+)?\s*=\s*\[(.*?)\n\s*\];", source, re.S)
         if block:
-            for path, key in re.findall(
-                r'\{\s*key:\s*["\']([^"\']+)["\'].*?labelKey:\s*["\']navigation\.([^"\']+)["\']',
+            for path, key, namespace in re.findall(
+                r'\{\s*key:\s*["\']([^"\']+)["\'].*?labelKey:\s*["\'](?:navigation\.([^"\']+)|(\w+):navigation)["\']',
                 block.group(1),
             ):
                 module_id = path.strip("/").split("/")[0]
-                name = navigation.get(key, module_id)
+                name = label(key, namespace, module_id)
                 if not any(item["id"] == module_id for item in modules):
                     modules.append({"id": module_id, "name": name, "paths": [path]})
                 else:

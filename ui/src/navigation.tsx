@@ -60,6 +60,8 @@ export const navGroups: NavGroup[] = [
     { key: "/batches", icon: icon(ConsoleIcon.batches), labelKey: "navigation.batches" },
     { key: "/playground/chat", icon: icon(ConsoleIcon.playground), labelKey: "navigation.playground" },
     { key: "/evaluations", icon: icon(ConsoleIcon.evaluations), labelKey: "navigation.evaluations" },
+    // Apps are third-party tools that run on the nodes and use the deployed models.
+    { key: "/apps", icon: icon(ConsoleIcon.apps), labelKey: "apps:navigation" },
   ] },
   { id: "admin", labelKey: "navigation.groups.admin", items: [
     { key: "/apikeys", icon: icon(ConsoleIcon.apiKeys), labelKey: "navigation.apiKeys" },

@@ -19,7 +19,7 @@ test("the overview sits above the groups, which run from monitoring through reso
     "navigation.groups.inference",
     "navigation.groups.admin",
   ]);
-  assert.deepEqual(keysIn("navigation.groups.inference"), ["/deployments", "/batches", "/playground/chat", "/evaluations"]);
+  assert.deepEqual(keysIn("navigation.groups.inference"), ["/deployments", "/batches", "/playground/chat", "/evaluations", "/apps"]);
   assert.deepEqual(keysIn("navigation.groups.models"), ["/models", "/inference-templates", "/images"]);
   // Kubernetes clusters are listed with the external platforms: no entry of their own.
   assert.deepEqual(keysIn("navigation.groups.compute"), ["/providers", "/nodes", "/gpus", "/storage", "/networks"]);

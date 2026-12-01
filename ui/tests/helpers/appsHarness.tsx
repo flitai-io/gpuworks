@@ -1,0 +1,44 @@
+// A mounted console page for the apps tests: real i18n (apps + common), the
+// feedback host for toasts and confirmations, and a router that also renders
+// the embed page, with a probe of the current address.
+import React from "react";
+import { I18nextProvider } from "react-i18next";
+import { createI18n, dom } from "./dom.ts";
+
+Object.defineProperty(dom.window.document, "hidden", { value: false, configurable: true });
+Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
+
+export async function appsHarness(lng: "en" | "zh" = "en") {
+  const { i18n, locale } = await createI18n(["apps"], lng);
+  const rtl = await import("@testing-library/react");
+  const userEvent = (await import("@testing-library/user-event")).default;
+  const { FeedbackHost, message } = await import("../../src/ui-kit/feedback/index.tsx");
+  const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
+  const { default: AppsPage } = await import("../../src/pages/AppsPage.tsx");
+  const { default: AppEmbedPage } = await import("../../src/pages/apps/AppEmbedPage.tsx");
+
+  function Probe() {
+    const location = useLocation();
+    return <div data-testid="loc">{location.pathname}{location.search}</div>;
+  }
+
+  function mount(entry = "/apps", props: { pollMs?: number; frameTimeoutMs?: number } = {}) {
+    rtl.render(
+      <I18nextProvider i18n={i18n}>
+        <FeedbackHost />
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route path="/apps" element={<AppsPage pollMs={props.pollMs ?? 60_000} />} />
+            <Route path="/apps/instances/:id" element={<AppEmbedPage pollMs={props.pollMs ?? 60_000} frameTimeoutMs={props.frameTimeoutMs} />} />
+            <Route path="*" element={<div>elsewhere</div>} />
+          </Routes>
+          <Probe />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+    return userEvent.setup({ document: dom.window.document });
+  }
+
+  const location = () => rtl.screen.getByTestId("loc").textContent ?? "";
+  return { i18n, locale, a: locale.apps, c: locale.common, rtl, mount, location, message };
+}

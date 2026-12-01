@@ -68,6 +68,24 @@ class InventoryTest(unittest.TestCase):
         self.assertIn("monitor", ids)
         self.assertIn("gpus", ids)
 
+    def test_a_menu_entry_named_in_its_own_namespace_is_a_module(self):
+        # A feature whose menu label lives in its own locale file ("apps:navigation").
+        (self.root / "ui/src/App.tsx").write_text("export default function App() { return null; }\n")
+        self.write("ui/src/navigation.tsx", '''export const navGroups: NavGroup[] = [
+          { labelKey: "navigation.groups.inference", items: [
+            { key: "/evaluations", icon: icon(X), labelKey: "navigation.evaluations" },
+            { key: "/apps", icon: icon(X), labelKey: "apps:navigation" },
+          ] },
+        ];''')
+        self.write("ui/src/i18n/locales/zh/apps.json", '{"navigation": "应用"}')
+        self.manifest("single", page_id="apps")
+        result = inventory(self.root)
+        self.assertEqual(result["warnings"], [])
+        apps = next(module for module in result["modules"] if module["id"] == "apps")
+        self.assertEqual(apps["name"], "应用")
+        self.assertEqual(apps["paths"], ["/apps"])
+        self.assertIn("evaluations", [module["id"] for module in result["modules"]])
+
     def test_typed_nav_groups_and_create_pages_file_under_their_list(self):
         # navGroups carries a type annotation, and the deploy page has no menu
         # entry of its own: its cases count toward the deployments list.

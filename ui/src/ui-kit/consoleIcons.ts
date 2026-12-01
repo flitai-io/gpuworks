@@ -7,6 +7,7 @@ import Cloud from "@hugeicons/core-free-icons/CloudIcon";
 import Container from "@hugeicons/core-free-icons/ContainerIcon";
 import Cube from "@hugeicons/core-free-icons/CubeIcon";
 import DashboardSquare01 from "@hugeicons/core-free-icons/DashboardSquare01Icon";
+import DashboardSquareAdd from "@hugeicons/core-free-icons/DashboardSquareAddIcon";
 import Database01 from "@hugeicons/core-free-icons/Database01Icon";
 import Global from "@hugeicons/core-free-icons/GlobalIcon";
 import Hierarchy from "@hugeicons/core-free-icons/HierarchyIcon";
@@ -65,6 +66,7 @@ export const ConsoleIcon = {
   batches: createHugeIcon(Layers01),
   playground: createHugeIcon(TestTube01),
   evaluations: createHugeIcon(ChartLineData01),
+  apps: createHugeIcon(DashboardSquareAdd),
   models: createHugeIcon(Cube),
   inferenceTemplates: createHugeIcon(Blueprint),
   images: createHugeIcon(Container),
