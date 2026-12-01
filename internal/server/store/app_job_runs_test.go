@@ -430,3 +430,50 @@ func TestAppJobRunQueriesUseTheirIndexes(t *testing.T) {
 		}
 	}
 }
+
+// The reads the node's desired state, the sweep, the ledger and the form
+// take: a node's runs (ended ones by row only), the runs that have not ended,
+// the held cards of the fleet and the node's cards as a run sees them.
+func TestAppJobRunReadsForNodesAndTheFleet(t *testing.T) {
+	st, a, b, inst := jobsStore(t)
+	for _, in := range []approw.NewJobRun{newRun("jobrun-000000000001", inst, a.ID, 0), newRun("jobrun-000000000002", inst, a.ID, 1), newRun("jobrun-000000000003", inst, b.ID)} {
+		if _, err := st.CreateAppJobRun(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.EndAppJobRun("jobrun-000000000002", proto.AppJobFailed, proto.ErrorAppJobNodeLost, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := st.AppJobRunsForNode(a.ID)
+	if err != nil || len(runs) != 2 || runs[0].ID != "jobrun-000000000001" || len(runs[0].Params) != 1 || len(runs[0].Cards) != 1 ||
+		runs[1].State != proto.AppJobFailed || len(runs[1].Params) != 0 {
+		t.Fatalf("node runs = %+v %v", runs, err)
+	}
+	active, err := st.ActiveAppJobRuns()
+	if err != nil || len(active) != 2 || active[0].ID != "jobrun-000000000001" || active[1].ID != "jobrun-000000000003" {
+		t.Fatalf("active = %+v %v", active, err)
+	}
+	fleet, err := st.JobRunCardsByNode()
+	if err != nil || len(fleet) != 1 || fleet[a.ID][0] != "jobrun-000000000001" || len(fleet[a.ID]) != 1 {
+		t.Fatalf("fleet held cards = %v %v", fleet, err)
+	}
+	cards, err := st.AppJobNodeCards(a.ID)
+	if err != nil || len(cards) != 4 || cards[0].Busy != approw.CardBusyJob || cards[1].Busy != "" || cards[0].Name != "H100" || cards[0].MemoryBytes != 80<<30 {
+		t.Fatalf("node cards = %+v %v", cards, err)
+	}
+	if seen, err := st.AppNodeLastSeen(a.ID); err != nil || seen == nil {
+		t.Fatalf("a node seen = %v %v", seen, err)
+	}
+	if _, err := st.AppNodeLastSeen(999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a missing node: %v", err)
+	}
+	if _, err := st.AppJobRunByID("jobrun-0000000000ff"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a missing run: %v", err)
+	}
+	if _, err := st.DeleteAppJobRun("jobrun-0000000000ff"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete of a missing run: %v", err)
+	}
+	if _, err := st.EndAppJobRun("jobrun-000000000001", proto.AppJobRunning, "", ""); err == nil {
+		t.Fatal("ended a run in a state that is not final")
+	}
+}
