@@ -56,6 +56,13 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		writeNodeInUse(w, refused, false)
 		return
 	}
+	if apps, err := a.d.Store.AppInstancesForNode(node.ID); err != nil || len(apps) > 0 {
+		if err == nil {
+			err = store.ErrNodeHasAppInstances
+		}
+		a.writeNodeDeleteError(w, err)
+		return
+	}
 	instances, err := a.d.Store.InstancesForNode(node.ID)
 	if err != nil {
 		a.writeNodeDeleteError(w, err)
@@ -183,6 +190,9 @@ func (a *apiHandlers) writeNodeDeleteError(w http.ResponseWriter, err error) {
 	status := http.StatusConflict
 	if errors.Is(err, store.ErrNotFound) {
 		status = http.StatusNotFound
+	}
+	if errors.Is(err, store.ErrNodeHasAppInstances) {
+		err = wrapProductError(ErrorNodeDeleteHasApps, err.Error(), nil, err)
 	}
 	writeErr(w, status, err)
 }

@@ -23,7 +23,7 @@ func TestInspectImageOnNodeErrors(t *testing.T) {
 		}, http.StatusConflict, "target node is offline"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := apiHandlers{d: Deps{InspectImage: tc.inspect}}
+			h := apiHandlers{d: Deps{ImageFetch: ImageFetchHooks{Inspect: tc.inspect}}}
 			resp := postJSON(t, h.inspectImageOnNode, "/api/v1/images/42/nodes/node-1/inspect", "", map[string]string{"id": "42", "uuid": "node-1"})
 			var got map[string]any
 			if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {

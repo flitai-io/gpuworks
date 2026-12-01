@@ -194,7 +194,7 @@ func TestEvaluateGlobalParallelism(t *testing.T) {
 func TestEvaluateReportsAcquisitionPerNode(t *testing.T) {
 	var asked []string
 	evaluate, modelID, st := newParallelEvaluateWith(t, func(d *Deps) {
-		d.ImageExists = func(_ context.Context, ref, nodeUUID string) (bool, error) {
+		d.ImageFetch.Exists = func(_ context.Context, ref, nodeUUID string) (bool, error) {
 			asked = append(asked, nodeUUID+" "+ref)
 			return nodeUUID == "par-a", nil
 		}

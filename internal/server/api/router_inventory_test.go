@@ -75,6 +75,8 @@ func TestAPIKeyCreationRouteRequiresAuthenticationAndPost(t *testing.T) {
 const fullRouteInventory = `
 DELETE /api/v1/ai/configs/{id}
 DELETE /api/v1/apikeys/{prefix}
+DELETE /api/v1/app-catalog/{name}
+DELETE /api/v1/app-instances/{id}
 DELETE /api/v1/benchmarks/{id}
 DELETE /api/v1/deployments/{id}
 DELETE /api/v1/deployments/{id}/schedule/{sid}
@@ -128,6 +130,9 @@ GET /api/v1/analytics/key-usage
 GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
 GET /api/v1/apikeys
+GET /api/v1/app-catalog
+GET /api/v1/app-instances
+GET /api/v1/app-instances/{id}
 GET /api/v1/auth/complete
 GET /api/v1/auth/me
 GET /api/v1/auth/sign-in-options
@@ -317,6 +322,13 @@ POST /api/v1/ai/ask
 POST /api/v1/ai/configs
 POST /api/v1/ai/configs/test
 POST /api/v1/apikeys
+POST /api/v1/app-catalog
+POST /api/v1/app-instances
+POST /api/v1/app-instances/{id}/gateway-key/reset
+POST /api/v1/app-instances/{id}/gateway-key/reveal
+POST /api/v1/app-instances/{id}/restart
+POST /api/v1/app-instances/{id}/start
+POST /api/v1/app-instances/{id}/stop
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/logout

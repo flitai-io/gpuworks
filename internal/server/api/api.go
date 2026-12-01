@@ -193,6 +193,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.With(a.managementAdmin).Post("/nodes/{uuid}/token/regenerate", a.regenerateNodeToken)
 			r.Delete("/nodes/{uuid}", a.deleteNode)
 			r.Get("/events", a.events) // SSE stream of change events
+			// Apps and their instances (apps.go), administrators only.
+			r.Group(a.appRoutes)
 
 			// Models.
 			r.Get("/models", a.listModels)

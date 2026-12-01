@@ -146,11 +146,11 @@ func (a *apiHandlers) removeImageFromNode(w http.ResponseWriter, r *http.Request
 }
 
 func (a *apiHandlers) inspectImageOnNode(w http.ResponseWriter, r *http.Request) {
-	if a.d.InspectImage == nil {
+	if a.d.ImageFetch.Inspect == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorImageInspectionUnavailable, "image inspection is not configured", nil)
 		return
 	}
-	result, err := a.d.InspectImage(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"))
+	result, err := a.d.ImageFetch.Inspect(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return

@@ -186,7 +186,7 @@ func TestAutomaticPlacementAnswersImageCacheForTheSelectedNode(t *testing.T) {
 	modelID := automaticPlacementModel(t, st)
 	h.d.Online = func(string) bool { return true }
 	var asked []string
-	h.d.ImageExists = func(_ context.Context, _, nodeUUID string) (bool, error) {
+	h.d.ImageFetch.Exists = func(_ context.Context, _, nodeUUID string) (bool, error) {
 		asked = append(asked, nodeUUID)
 		return true, nil
 	}
@@ -252,7 +252,7 @@ func TestAutomaticPlacementWithoutASelectionForecastsNoNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.d.Online = func(string) bool { return true }
-	h.d.ImageExists = func(context.Context, string, string) (bool, error) {
+	h.d.ImageFetch.Exists = func(context.Context, string, string) (bool, error) {
 		t.Fatal("no node is selected, so no node's image cache may be asked")
 		return false, nil
 	}

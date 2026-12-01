@@ -141,7 +141,7 @@ func jsonEqual(t *testing.T, got any, want string) {
 func TestEvaluateForecastsTemplateImageSourcesAsPullRefs(t *testing.T) {
 	rig := newImageSourcesRig(t, "evaluate")
 	rig.h.d.Online = func(string) bool { return true }
-	rig.h.d.ImageExists = func(context.Context, string, string) (bool, error) { return false, nil }
+	rig.h.d.ImageFetch.Exists = func(context.Context, string, string) (bool, error) { return false, nil }
 	out := rig.evaluate(t, "")
 	if out.Acquisition == nil || out.Acquisition.Image.Image != imageSourcesUpstream {
 		t.Fatalf("acquisition image = %+v", out.Acquisition)
