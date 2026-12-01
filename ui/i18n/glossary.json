@@ -1987,6 +1987,12 @@
       }
     },
     {
+      "term_en": "Job",
+      "translations": {
+        "zh": "任务"
+      }
+    },
+    {
       "term_en": "Kubernetes Cluster",
       "translations": {
         "zh": "Kubernetes 集群"
