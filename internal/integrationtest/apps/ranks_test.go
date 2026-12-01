@@ -1,6 +1,7 @@
 package apps_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -126,13 +127,16 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The app ships with the server under its own name, which an import may
+	// not replace; the copy without data is installed under another.
+	compose = bytes.Replace(compose, []byte("name: comm-test\n"), []byte("name: comm-test-nodata\n"), 1)
 	body, _ := json.Marshal(dto.AppImportRequest{Compose: string(withoutData(t, compose))})
 	resp, err := api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)
 	}
 	decode[dto.AppImportResult](t, resp, http.StatusCreated)
-	instBody, _ := json.Marshal(dto.AppInstanceCreateRequest{App: "comm-test", NodeUUID: nodes[0].UUID})
+	instBody, _ := json.Marshal(dto.AppInstanceCreateRequest{App: "comm-test-nodata", NodeUUID: nodes[0].UUID})
 	resp, err = api.PostJSON("/api/v1/app-instances", instBody)
 	if err != nil {
 		t.Fatal(err)
