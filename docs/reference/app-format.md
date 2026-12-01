@@ -1,0 +1,319 @@
+# 应用格式
+
+应用（app）是一个目录：里面一份标准的 compose 文件，加上它用到的镜像。不经过平台，`docker compose up` 就能运行它；在平台上，平台读 compose 文件里的 `x-gpuworks` 扩展，为它分配 GPU、开 Web 入口、提供模型网关和数据目录。一份 compose 文件里可以有一个长期运行的**常驻服务**，以及任意个运行到结束的**任务**（Job）。
+
+本页描述这个格式和检查它的命令 `gpuworks app lint`。**平台目前还不运行应用**：部署、调度和 Web 入口还没有实现，现在能做的是按本页写好应用目录，并用 `gpuworks app lint` 检查它。读这个格式的代码在 `internal/appspec`，本页与代码不一致时以代码为准。
+
+## 目录与文件
+
+- 应用目录里放 `compose.yaml`（也接受 `compose.yml`，两个同时存在时报错，因为 compose 只会读其中一个）。
+- 文件必须是 compose 本身能接受的合法文件：`docker compose -f compose.yaml config` 能解析。平台只接受 compose 的一个子集，子集之外的键都会被拒绝并说明原因，不会被悄悄忽略。
+- 一个文件只有一个 YAML 文档；不支持 YAML 锚点、别名和合并键 `<<`；同一个映射里的键不能重复。
+- 当前格式版本是 `x-gpuworks.schema: 2`。
+
+## 常驻服务与任务
+
+| | 常驻服务 | 任务 |
+|---|---|---|
+| 怎么认出来 | 没有 `profiles` 的服务 | 有 `profiles` **且**有 `x-gpuworks.job` 的服务 |
+| 数量 | 0 或 1 个（只有任务的应用也可以） | 任意个 |
+| 不经平台 | `docker compose up` 启动它 | `docker compose up` 不启动它；`docker compose run --rm <服务名>` 运行一次 |
+| 在平台上 | 长期运行，可以有 Web 界面与模型网关 | 平台在分配给它的 GPU 上运行一次，结果是它的退出码 |
+| GPU | 不分配 GPU | 按 `x-gpuworks.job.gpus` 独占分配 |
+
+第二个常驻服务会报 `APP_RESIDENT_EXTRA`：一个应用多个常驻服务暂不支持，把它改成任务，或拆到另一个应用里。
+
+## 顶层
+
+顶层只允许三个键：
+
+| 键 | 说明 |
+|---|---|
+| `name` | 必填。应用名，同时是 compose 的项目名，匹配 `[a-z][a-z0-9-]{0,39}` |
+| `services` | 必填，至少一个服务；服务名同样匹配 `[a-z][a-z0-9-]{0,39}` |
+| `x-gpuworks` | 必填，应用元数据，见下表 |
+
+顶层 `x-gpuworks`：
+
+| 字段 | 说明 |
+|---|---|
+| `schema` | 必填，整数 `2`。其他值报 `APP_SCHEMA_UNSUPPORTED`，不会按别的版本猜着读 |
+| `title`、`description` | 必填，`{en: ..., zh: ...}`，两种语言都要写且不能为空 |
+| `image_sources` | 可选，同一组镜像的其他拉取地址（字符串列表，见 [ADR 0038](../adr/0038-template-image-sources.md)） |
+| `data` | `{prefer: shared \| local, allow_local: bool}`：应用的数据放在哪类存储上。有服务绑定数据目录时必填，没有时不得出现 |
+
+被拒绝的顶层键：
+
+| 键 | 原因 |
+|---|---|
+| `version` | compose 已废弃这个键，删掉即可 |
+| `volumes` | 数据目录由平台提供；在服务的 `volumes` 里绑定 `${GPUWORKS_APP_DATA:-...}` 或 `${GPUWORKS_INSTANCE_DATA:-...}` |
+| `networks` | 在平台上应用运行在主机网络里，网络由平台决定 |
+| `configs` | 不支持；把文件放进应用的数据目录 |
+| `secrets` | 不支持；网关 key 由平台注入 |
+| `include` | 一个应用是一个自包含的文件 |
+| 其他键（包括别的 `x-*` 扩展） | 顶层只允许 `name`、`services`、`x-gpuworks` |
+
+## 服务字段
+
+| 键 | 常驻服务 | 任务 | 说明 |
+|---|---|---|---|
+| `image` | 必填 | 必填 | 字面值，不能含变量或空白 |
+| `command`、`entrypoint` | 可选 | 可选 | 列表或单个字符串。字符串按 compose 的规则分词（不经过 shell）：单引号原样、双引号成组、反斜杠转义下一个字符；未加引号的 `;`、`&`、`\|`、`<`、`>`、`` ` ``、`(`、`)` 报错，需要 shell 就写 `["sh", "-c", "..."]` |
+| `environment` | 可选 | 可选 | 映射或 `NAME=value` 列表；每个变量都要有值（平台不透传宿主机环境），名字不能重复，不能设平台注入的 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`DOCKER_HOST` 和代理变量 |
+| `volumes` | 可选 | 可选 | 只能绑定平台数据目录，见[数据目录](#数据目录) |
+| `profiles` | 不能有 | 必填 | 非空字符串列表，标出任务 |
+| `ports` | 有 `web` 时可选 | 拒绝 | 平台忽略，见 [ports](#ports) |
+| `build` | 可选 | 可选 | 平台忽略：平台运行发布好的镜像，`build` 留给开发时 `docker compose build`；`image` 仍然必填 |
+| `deploy`、`gpus`、`devices`、`runtime` | 拒绝 | 可选 | 平台忽略，见[设备声明](#设备声明) |
+| `x-gpuworks` | 可选 | 必填 | 平台能力，见[服务的 x-gpuworks](#服务的-x-gpuworks) |
+
+被平台忽略的键（`ports`、`build`、设备声明）会记在解析结果的 `IgnoredOnPlatform` 里，`gpuworks app lint` 逐条打印说明。
+
+被拒绝的服务键：
+
+| 键 | 原因 |
+|---|---|
+| `expose` | 端口由平台分配；用 `${GPUWORKS_WEB_PORT:-...}` |
+| `networks`、`network_mode` | 在平台上应用运行在主机网络里，网络由平台决定 |
+| `depends_on` | 平台自己启动常驻服务、运行每个任务 |
+| `links` | 服务之间经主机网络互相访问 |
+| `healthcheck` | 写 `x-gpuworks.web.health_path`，由平台探测 |
+| `restart` | 平台自己重启常驻服务 |
+| `container_name` | 容器名由平台决定 |
+| `env_file` | 把变量写在 `environment` 里 |
+| `privileged` | 应用以非特权方式运行 |
+| `extends` | 一个应用是一个自包含的文件 |
+| `labels` | 容器标签由平台打 |
+| 其他键 | 服务只接受上一张表里的键 |
+
+### ports
+
+在平台上容器使用主机网络，`ports` 不起作用；它的唯一用途是让不经平台运行时能从宿主机访问常驻服务的 Web 界面。所以只接受常驻服务、且声明了 `x-gpuworks.web` 时的这一种写法：恰好一项，两侧是同一个带默认值的 Web 端口变量，可以加 `127.0.0.1:` 前缀：
+
+```yaml
+ports:
+  - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+```
+
+固定端口（`"8080:8080"`）、两侧默认值不同、多项、长语法、写在任务上（`APP_PORTS_NOT_RESIDENT`）或常驻服务没有 `web`（`APP_PORTS_WITHOUT_WEB`）都会报错。
+
+Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台时容器在 compose 的网络里，必须监听所有地址端口映射才能转发进来；在平台上这个变量取 `127.0.0.1`，Web 界面只经平台入口访问。
+
+### 设备声明
+
+任务可以带 `deploy.resources.reservations.devices`、`gpus`、`devices` 或 `runtime`，让 `docker compose run` 时容器拿到 GPU；在平台上设备由调度器按 `x-gpuworks.job.gpus` 分配，这些声明被忽略。`deploy` 里只允许 `resources.reservations.devices`，其他内容（`replicas`、`resources.limits` 等）报 `APP_DEPLOY_UNSUPPORTED`。常驻服务不分配 GPU，带任何一种设备声明都报 `APP_DEVICES_ON_RESIDENT`。
+
+### 数据目录
+
+`volumes` 只接受短语法 `源:容器路径[:ro]`：
+
+- 源必须是 `${GPUWORKS_APP_DATA:-默认目录}` 或 `${GPUWORKS_INSTANCE_DATA:-默认目录}`，后面可以跟 `/子路径`（干净的相对路径，不能用 `..` 走出去）；默认目录不能为空，不经平台时 compose 绑定的就是它。不允许宿主机路径。
+- 容器路径是干净的绝对路径，不能是 `/`，同一个服务里不能重复；模式只认 `ro`（默认读写）。
+- 有服务绑定数据目录时，顶层必须有 `x-gpuworks.data`；反过来也一样。
+
+`${GPUWORKS_APP_DATA}` 是应用的所有实例共用的目录，`${GPUWORKS_INSTANCE_DATA}` 是每个实例自己的目录。这两个变量只能出现在 `volumes` 的源里；`command`、`environment` 里写容器内的路径。
+
+## 服务的 x-gpuworks
+
+| 字段 | 常驻服务 | 任务 | 说明 |
+|---|---|---|---|
+| `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康）；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读 |
+| `gateway` | 可选 | 可选 | `true` 时平台给服务一个模型网关地址和 key（`GPUWORKS_GATEWAY_*` 变量） |
+| `sandbox` | 可选 | 拒绝 | 只认 `docker`：服务可以经受限的 Docker API 启动沙箱容器 |
+| `volume_labels` | 可选 | 可选 | `{容器路径: {en, zh}}`，说明每个数据目录的用途；键必须是本服务某个 volume 的容器路径 |
+| `job` | 不能有 | 必填 | 见下一节 |
+
+`x-gpuworks` 里任何位置出现未知的键都报 `APP_EXTENSION_KEY_UNKNOWN`，不会被忽略。
+
+## 任务的 x-gpuworks.job
+
+| 字段 | 说明 |
+|---|---|
+| `title` | 必填，`{en, zh}` |
+| `description` | 可选，`{en, zh}` |
+| `gpus` | `{min: 整数, exclusive: true}`。`min` 默认 1，`0` 表示只用 CPU 的任务；GPU 总是独占的，`exclusive` 可以不写，写了只能是 `true`（`false` 报 `APP_GPUS_SHARED`，共享 GPU 不支持） |
+| `network` | 可选，只能是 `host` |
+| `params` | 可选，参数列表，见下表 |
+
+参数经同名的环境变量传给任务：
+
+| 字段 | 说明 |
+|---|---|
+| `name` | 必填，环境变量名 `[A-Z][A-Z0-9_]*`，不能以 `GPUWORKS_` 开头，同一个任务里不能重复 |
+| `type` | 必填，`string`、`int`、`number`、`bool`（`true`/`false`）或 `enum` |
+| `default` | 可选，必须能按 `type` 解析，在 `min`/`max` 范围内，`enum` 时必须是 `options` 之一 |
+| `required` | 可选，布尔。`true` 且没有默认值时，平台的表单必须填写 |
+| `title`、`description` | 可选，`{en, zh}` |
+| `min`、`max` | 可选，只用于 `int` 与 `number`，`min` 不能大于 `max` |
+| `options` | `enum` 必填且只用于 `enum`：非空、不重复的字符串列表 |
+
+## 变量
+
+compose 文件里的变量只接受两种写法：`${NAME}` 和 `${NAME:-默认值}`；`$$` 是字面的 `$`。compose 的其他写法——`$NAME`、`${NAME-默认值}`、`${NAME:?错误}`、`${NAME:+替代}`、默认值里再嵌变量——都报错：它们在变量为空和未设置时表现不同，或者让整个文件失败，同一份文件在平台内外就会跑出不同的结果。变量只能出现在 `command`、`entrypoint`、`environment` 的值和 `volumes` 的源里（以及上面那种 `ports`）；`image`、容器路径和 `x-gpuworks` 里的元数据必须是字面值。
+
+平台变量：
+
+| 变量 | 平台上的值 | 需要 |
+|---|---|---|
+| `GPUWORKS_WEB_PORT` | 平台分配给 Web 界面的节点端口 | `web` |
+| `GPUWORKS_WEB_HOST` | `127.0.0.1` | `web` |
+| `GPUWORKS_BASE_PATH` | 入口给界面的子路径 | `web.base_path: true` |
+| `GPUWORKS_GATEWAY_URL` | 模型网关地址（`.../v1`） | `gateway: true` |
+| `GPUWORKS_GATEWAY_KEY` | 模型网关 key | `gateway: true` |
+| `GPUWORKS_GATEWAY_PORT` | 模型网关在节点上的端口 | `gateway: true` |
+| `GPUWORKS_APP_DATA` | 应用共用的数据目录 | 只能作 `volumes` 的源 |
+| `GPUWORKS_INSTANCE_DATA` | 实例自己的数据目录 | 只能作 `volumes` 的源 |
+
+规则：
+
+- 每次引用平台变量都必须带默认值（`${GPUWORKS_APP_DATA:-./data}`；空默认值 `${GPUWORKS_GATEWAY_KEY:-}` 也可以）。这保证不经平台时 `docker compose up` 能直接运行；平台总是代入自己的值，不用默认值。
+- 同一个平台变量在整个文件里的默认值必须一致，否则 compose 会用两个值运行（比如命令里一个端口、`ports` 里另一个）。
+- 以 `GPUWORKS_` 开头的其他名字报 `APP_PLATFORM_VARIABLE_UNKNOWN`。
+- 常驻服务只能用平台变量；其他变量报 `APP_VARIABLE_IN_RESIDENT`，请写字面值。
+- 字符串形式的 `command`/`entrypoint` 里，变量的默认值不能含空白、引号或反斜杠（compose 先代入再分词，会分出不同的词），也不能引用任务参数；需要时写成列表。
+
+## 任务必须遵守的四条规则
+
+1. **用 `profiles` 和 `x-gpuworks.job` 一起标出任务。** 只有 `profiles` 报 `APP_PROFILES_WITHOUT_JOB`，只有 `x-gpuworks.job` 报 `APP_JOB_WITHOUT_PROFILES`。`profiles` 让 `docker compose up` 不启动它，`x-gpuworks.job` 告诉平台它要什么。
+2. **只用自己声明的参数，并且每个参数都要用到。** 任务里除平台变量外的每个变量都必须是它声明的参数（否则 `APP_VARIABLE_UNDECLARED`）；每个声明的参数都要在本服务的 `environment`、`command` 或 `entrypoint` 里至少引用一次（否则 `APP_PARAM_UNREFERENCED`）。
+3. **引用参数时写上声明的默认值。** 参数声明了默认值，引用就必须带同一个默认值（`${DURATION:-600}` 对应 `default: 600`）；没带报 `APP_PARAM_REFERENCE_NO_DEFAULT`，不一致（包括参数没声明默认值而引用带了）报 `APP_PARAM_DEFAULT_DIFFERS`。这样不经平台运行与在平台上用默认值运行，结果相同。
+4. **GPU 由平台分配，并且独占。** GPU 需求只写在 `x-gpuworks.job.gpus` 里；设备声明只为不经平台运行，平台忽略；不能申请共享 GPU。任务也没有 Web 界面、沙箱和 `ports`。
+
+## 完整示例
+
+下面是一个烤机应用：常驻服务 `web` 用 Python 自带的 HTTP 服务列出历次运行的日志，任务 `burn` 在分配到的 GPU 上运行 gpu-burn，时长由参数 `DURATION` 决定，日志写进应用的数据目录。
+
+```yaml
+name: gpu-burn
+x-gpuworks:
+  schema: 2
+  title:
+    en: "GPU burn-in"
+    zh: "GPU 烤机"
+  description:
+    en: "Run gpu-burn on the assigned GPUs and browse the logs of past runs."
+    zh: "在分配到的 GPU 上运行 gpu-burn，并浏览历次运行的日志。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: python:3.12-slim
+    command: ["python3", "-m", "http.server", "${GPUWORKS_WEB_PORT:-8080}", "--bind", "${GPUWORKS_WEB_HOST:-0.0.0.0}", "--directory", "/data"]
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data:ro
+    x-gpuworks:
+      web:
+        health_path: /
+        base_path: true
+  burn:
+    image: oguzpastirmaci/gpu-burn:latest
+    profiles: [job]
+    entrypoint: ["sh", "-c", "./gpu_burn \"$$DURATION\" 2>&1 | tee \"/data/burn-$$(date +%Y%m%d-%H%M%S).log\""]
+    environment:
+      DURATION: ${DURATION:-600}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      job:
+        title:
+          en: "Burn in"
+          zh: "烤机"
+        description:
+          en: "Load every assigned GPU for DURATION seconds and write the log to the app's data directory."
+          zh: "让分配到的每张 GPU 满载 DURATION 秒，日志写进应用的数据目录。"
+        gpus:
+          min: 1
+          exclusive: true
+        params:
+          - name: DURATION
+            type: int
+            default: 600
+            min: 10
+            title:
+              en: "Duration (seconds)"
+              zh: "时长（秒）"
+```
+
+`gpuworks app lint` 对它的输出：
+
+```text
+gpu-burn/compose.yaml: app gpu-burn is valid (resident service: web; jobs: burn)
+note: services.web.ports: accepted, ignored on the platform: the platform runs containers in the host network and opens the web entry itself; ports only publishes the web port under plain compose
+note: services.burn.deploy: accepted, ignored on the platform: the platform's scheduler assigns the job's devices; this stanza only gives the job GPUs under plain compose
+```
+
+## 不经平台运行
+
+在应用目录里：
+
+```bash
+docker compose config                         # check the file
+docker compose up -d                          # start the resident service: http://127.0.0.1:8080/
+docker compose run --rm burn                  # run the job once with its defaults
+DURATION=60 docker compose run --rm burn      # another value: compose substitutes ${DURATION:-600}
+docker compose down
+```
+
+平台变量都取文件里写的默认值，数据目录就是 `./data`。在平台上，同一份文件的平台变量换成平台的值，任务参数来自平台表单（没填的取声明的默认值），设备声明与 `ports` 被忽略。
+
+## 检查：gpuworks app lint
+
+```bash
+gpuworks app lint DIR
+```
+
+读 `DIR/compose.yaml`（或 `compose.yml`），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列；文件有效时打印概要，并逐条说明被平台忽略的键。有效时以 0 退出，有问题时以 1 退出，目录不存在或里面没有 compose 文件时以 2 退出。见 [CLI 参考](cli.md#gpuworks-app)。
+
+## 问题码
+
+问题码是稳定的标识，说明文字只是英文的后备文本，不要按文字匹配。
+
+| 码 | 含义 |
+|---|---|
+| `APP_YAML_INVALID`、`APP_FILE_EMPTY`、`APP_MULTIPLE_DOCUMENTS` | 不是合法 YAML、文件为空、多于一个 YAML 文档 |
+| `APP_WRONG_TYPE` | 值的类型不对（参数 `want`：mapping、list、value、boolean、integer、number） |
+| `APP_ANCHOR_UNSUPPORTED`、`APP_KEY_INVALID`、`APP_KEY_DUPLICATE` | 用了锚点或别名、合并键或非纯文本的键、重复的键 |
+| `APP_FIELD_REQUIRED` | 缺少必填字段 |
+| `APP_KEY_UNSUPPORTED` | 格式不接受的 compose 键（原因见上面的表） |
+| `APP_EXTENSION_KEY_UNKNOWN` | `x-gpuworks` 里的未知字段 |
+| `APP_NAME_INVALID`、`APP_SERVICE_NAME_INVALID` | 应用名、服务名不合规则 |
+| `APP_SCHEMA_UNSUPPORTED` | `schema` 不是 2 |
+| `APP_TEXT_INCOMPLETE`、`APP_TEXT_LANGUAGE` | 文本缺 `en` 或 `zh`、用了别的语言 |
+| `APP_VARIABLE_FORBIDDEN` | 在不做插值的位置用了变量 |
+| `APP_IMAGE_INVALID` | 镜像引用为空或含空白 |
+| `APP_DATA_PREFER`、`APP_DATA_MISSING`、`APP_DATA_UNUSED` | `data.prefer` 取值不对、绑定了数据目录却没有 `data`、有 `data` 却没有绑定 |
+| `APP_SERVICES_MISSING` | 没有服务 |
+| `APP_RESIDENT_EXTRA` | 第二个常驻服务 |
+| `APP_PROFILES_WITHOUT_JOB`、`APP_JOB_WITHOUT_PROFILES`、`APP_PROFILES_INVALID` | 任务的两个标记只有一个、`profiles` 为空 |
+| `APP_PORTS_NOT_RESIDENT`、`APP_PORTS_WITHOUT_WEB`、`APP_PORTS_SHAPE` | `ports` 写在任务上、常驻服务没有 `web`、不是唯一接受的写法 |
+| `APP_DEVICES_ON_RESIDENT`、`APP_DEPLOY_UNSUPPORTED` | 常驻服务带设备声明、`deploy` 里有设备预留以外的内容 |
+| `APP_RESIDENT_ONLY` | 任务上写了 `web` 或 `sandbox` |
+| `APP_COMMAND_EMPTY`、`APP_COMMAND_QUOTE`、`APP_COMMAND_BACKSLASH`、`APP_COMMAND_SHELL_OPERATOR` | 命令为空、引号未闭合、末尾是反斜杠、未加引号的 shell 运算符 |
+| `APP_COMMAND_PARAM`、`APP_COMMAND_DEFAULT` | 字符串命令里引用了任务参数、变量默认值会被分词 |
+| `APP_ENV_NAME_INVALID`、`APP_ENV_RESERVED`、`APP_ENV_DUPLICATE`、`APP_ENV_VALUE_MISSING` | 环境变量名不合法、由平台设置、重复、没有值 |
+| `APP_VOLUME_SYNTAX`、`APP_VOLUME_SOURCE`、`APP_VOLUME_TARGET`、`APP_VOLUME_MODE`、`APP_VOLUME_DUPLICATE` | volume 的写法、源、容器路径、模式不对，或容器路径重复 |
+| `APP_VOLUME_LABEL_TARGET`、`APP_VOLUME_LABELS_EMPTY` | `volume_labels` 的键不是本服务的 volume、`volume_labels` 为空 |
+| `APP_HEALTH_PATH`、`APP_VIEWS_COUNT`、`APP_VIEW_KEY`、`APP_VIEW_KEY_DUPLICATE`、`APP_VIEW_PATH` | `web` 的健康检查路径与界面列表不合规则 |
+| `APP_SANDBOX_UNSUPPORTED` | `sandbox` 不是 `docker` |
+| `APP_GPUS_MIN`、`APP_GPUS_SHARED`、`APP_NETWORK_UNSUPPORTED` | `gpus.min` 为负、申请共享 GPU、`network` 不是 `host` |
+| `APP_PARAM_NAME`、`APP_PARAM_NAME_RESERVED`、`APP_PARAM_DUPLICATE`、`APP_PARAM_TYPE` | 参数名不合规则、以 `GPUWORKS_` 开头、重复，类型不对 |
+| `APP_PARAM_DEFAULT`、`APP_PARAM_DEFAULT_RANGE`、`APP_PARAM_DEFAULT_OPTION` | 默认值不能按类型解析、超出范围、不在选项里 |
+| `APP_PARAM_RANGE_TYPE`、`APP_PARAM_RANGE_INVALID`、`APP_PARAM_OPTIONS_MISSING`、`APP_PARAM_OPTIONS_TYPE`、`APP_PARAM_OPTION_DUPLICATE` | `min`/`max` 用在非数值类型上或 `min` 大于 `max`；`enum` 缺选项、选项用在非 `enum` 上、选项重复 |
+| `APP_PARAM_UNREFERENCED`、`APP_PARAM_DEFAULT_DIFFERS`、`APP_PARAM_REFERENCE_NO_DEFAULT` | 参数没被引用、引用的默认值与声明不同、引用没带声明的默认值 |
+| `APP_INTERPOLATION_INVALID`、`APP_INTERPOLATION_UNSUPPORTED` | 孤立的 `$` 或未闭合的 `${`、不支持的插值写法 |
+| `APP_PLATFORM_VARIABLE_UNKNOWN`、`APP_PLATFORM_DEFAULT_MISSING`、`APP_PLATFORM_DEFAULT_DIFFERS` | 未知的 `GPUWORKS_*` 变量、平台变量没带默认值、同一平台变量的默认值不一致 |
+| `APP_VARIABLE_NEEDS_CAPABILITY`、`APP_DATA_VARIABLE_PLACEMENT` | 平台变量缺它需要的能力、数据目录变量用在 `volumes` 的源以外 |
+| `APP_VARIABLE_UNDECLARED`、`APP_VARIABLE_IN_RESIDENT` | 任务用了没声明的变量、常驻服务用了平台变量以外的变量 |
+
+平台代入取值时（`Resolve`）另有：`APP_SERVICE_UNKNOWN`（没有这个服务）、`APP_PARAM_UNKNOWN`（没有这个参数；常驻服务不收参数）、`APP_PARAM_REQUIRED`（必填参数没给值）、`APP_PARAM_VALUE`、`APP_PARAM_VALUE_RANGE`、`APP_PARAM_VALUE_OPTION`（参数值不能按类型解析、超出范围、不在选项里），以及 `APP_PLATFORM_VALUE_MISSING`（服务用到的平台变量没有值）。
