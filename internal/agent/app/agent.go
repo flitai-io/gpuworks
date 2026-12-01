@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/apps"
 	"gpuworks.ai/gpuworks/internal/agent/backupexclude"
 	"gpuworks.ai/gpuworks/internal/agent/conn"
 	"gpuworks.ai/gpuworks/internal/agent/dockerproxy"
@@ -212,6 +213,14 @@ func (a *Agent) Run(ctx context.Context) error {
 	node.SetNodeToken(nodeToken)
 	defer node.servingForward.close()
 	node.dcgmMode = a.cfg.DCGM
+	// The node's app instances outlive each connection, like the node.
+	appManager := newAppManager(appWiring{
+		log: a.log, hasRuntime: node.engine != nil, simulated: a.cfg.SimulatedHost != nil,
+		driver: node.runtimeDriver, runtimeName: node.RuntimeDriverName, puller: node.puller,
+		network: node.network, storageRoot: node.storageFilesRoot, storageDo: node.storageDo,
+		stateDir: node.stateDir, report: appStatusReporter(node.progress, node.emit),
+	})
+	defer closeAppManager(appManager)
 
 	// Start metrics/log background loops once the node identity is known.
 	var bgOnce sync.Once
@@ -236,7 +245,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	var nodeUUID string
 
 	if connectMode(a.cfg.ConnectMode) == "server_dial" {
-		return a.runServerDial(ctx, serverURL, nodeToken, &nodeUUID, node, prober, startBG)
+		return a.runServerDial(ctx, serverURL, nodeToken, &nodeUUID, node, appManager, prober, startBG)
 	}
 
 	backoff := newBackoff(1*time.Second, 30*time.Second)
@@ -265,7 +274,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			return nil
 		}
 
-		c := conn.New(creds, onReg, a.handlers(node), prober, connectionLog)
+		c := withApps(conn.New(creds, onReg, a.handlers(node), prober, connectionLog), appManager)
 		accepts := c.ServerAccepts
 		serverAccepts.Store(&accepts)
 		start := time.Now()
@@ -331,7 +340,7 @@ func (a *Agent) reenrollAfterReject(ctx context.Context, reject *conn.RejectErro
 	return token, true
 }
 
-func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken string, nodeUUID *string, node *NodeRuntime, prober gpu.Prober, startBG func(string)) error {
+func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken string, nodeUUID *string, node *NodeRuntime, appManager *apps.Manager, prober gpu.Prober, startBG func(string)) error {
 	listenAddr := a.cfg.ListenAddr
 	if listenAddr == "" {
 		listenAddr = agentconf.DefaultListen
@@ -368,7 +377,7 @@ func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken string, 
 			startBG(uuid)
 			return nil
 		}
-		return conn.New(creds, onReg, a.handlers(node), prober, connectionLog)
+		return withApps(conn.New(creds, onReg, a.handlers(node), prober, connectionLog), appManager)
 	}
 	return conn.ServeServerDial(ctx, ln, factory, func(c *conn.Conn, _ error) {
 		if ctx.Err() == nil {
