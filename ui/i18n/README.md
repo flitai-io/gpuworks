@@ -28,3 +28,13 @@ If the corresponding LLM configuration is absent, translate/review prints a
 skip message and exits successfully. CI only runs `make i18n-check`, ESLint,
 the production build, and ordinary tests; it never reads secrets or calls an
 LLM.
+
+## Glossary terms that own namespaces
+
+A term's `forbidden` phrases are checked in every locale string whose English
+source contains the term. A term may also list `namespaces`, the locale
+namespaces that are its own domain. A forbidden phrase that is itself a
+glossary term is allowed in that term's namespaces and still caught
+everywhere else: `Run` (the benchmark submission) forbids "Job", and `Job`
+owns `apps` and `appJobs`, where "Job" and "Job Run" are the app's own words.
+Server dictionaries belong to no namespace, so every rule applies to them.
