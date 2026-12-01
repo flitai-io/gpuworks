@@ -56,7 +56,8 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 	if err := VerifyRankTopology(req.Engine, plan.Resolved, parallel, req.Node); err != nil {
 		return plan, err
 	}
-	return plan, CheckRankPlacement(context.Background(), req.Node, req.Placement, indexes, parallel, req.Selection.PlacementResolver())
+	_, err = ResolveRankPlacement(context.Background(), req.Node, req.Placement, indexes, parallel, req.Selection.PlacementResolver())
+	return plan, err
 }
 
 // VerifyRankTopology requires the final engine arguments to describe exactly
@@ -76,15 +77,15 @@ func VerifyRankTopology(engine string, launch deploy.ResolvedLaunch, parallel pa
 	return nil
 }
 
-// CheckRankPlacement evaluates the rule against the cards on one named node.
+// ResolveRankPlacement evaluates the rule against the cards on one named node.
 // Card occupancy may change while queued, but these hardware facts cannot.
-func CheckRankPlacement(ctx context.Context, node *store.Node, selection Placement, indexes []int, parallel parallelism.Spec, resolver string) error {
+func ResolveRankPlacement(ctx context.Context, node *store.Node, selection Placement, indexes []int, parallel parallelism.Spec, resolver string) (map[string]any, error) {
 	result, err := placement.Resolve(ctx, resolver, placementGPU(node, indexes, !selection.OperatorPinned(), parallel))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if result.Reason != "" {
-		return messages.NewProductError(messages.ErrorDistributedCardSelection, result.Reason, map[string]any{"node": node.DisplayName(), "detail": result.Reason})
+		return nil, messages.NewProductError(messages.ErrorDistributedCardSelection, result.Reason, map[string]any{"node": node.DisplayName(), "detail": result.Reason})
 	}
-	return nil
+	return result.Variables, nil
 }

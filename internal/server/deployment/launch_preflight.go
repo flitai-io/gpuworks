@@ -18,6 +18,11 @@ type rankImageResolver func(*store.Node) string
 // imageCapabilitiesResolver applies the selected image's own declarations to each rank.
 type imageCapabilitiesResolver func(image string) deploy.ImageCapabilities
 
+type rankPreflightChecks struct {
+	variables map[string]map[string]any
+	verify    func(*store.Node, deploy.ResolvedLaunch) error
+}
+
 // preflightCreateRuntimes replays the launch of every rank on its own node
 // before any model, image or deployment write, with the image that rank
 // resolves to. The controller still performs its own authoritative per-rank
@@ -25,9 +30,14 @@ type imageCapabilitiesResolver func(image string) deploy.ImageCapabilities
 // avoid fail the create atomically. Warnings are for evaluate and are dropped
 // here. An unpinned node (automatic placement) has no runtime yet, so the
 // checks that depend on one wait for the controller.
-func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[string]any, components []deploy.ComponentBinding, modelMount string, pinned *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver, capabilities imageCapabilitiesResolver, checkRank func(*store.Node, deploy.ResolvedLaunch) error) error {
+func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[string]any, components []deploy.ComponentBinding, modelMount string, pinned *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver, capabilities imageCapabilitiesResolver, checks *rankPreflightChecks) error {
 	resolve := func(input deploy.ResolveLaunchInput, node *store.Node, context string) error {
 		if node != nil {
+			if checks != nil {
+				if vars, ok := checks.variables[node.UUID]; ok {
+					input.PlacementVariables = vars
+				}
+			}
 			input.Params.RuntimeDriver = node.RuntimeDriver
 			input.Params.Host = deploy.RuntimeBindHost(node.RuntimeDriver)
 			if node.GPUVendor != "" {
@@ -54,8 +64,8 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 				return productError(messages.ErrorRankTransportEnv, "the rank requires a network environment variable", map[string]any{"node": node.DisplayName(), "env": transport.NICsEnv})
 			}
 		}
-		if node != nil && checkRank != nil {
-			return checkRank(node, launch)
+		if node != nil && checks != nil && checks.verify != nil {
+			return checks.verify(node, launch)
 		}
 		return nil
 	}

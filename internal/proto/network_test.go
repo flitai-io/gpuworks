@@ -72,3 +72,26 @@ func TestParsePortRange(t *testing.T) {
 		}
 	}
 }
+
+func TestNetworkInventoryReadsLegacyXDRObservation(t *testing.T) {
+	for _, tc := range []struct {
+		raw          string
+		known, ready bool
+	}{
+		{`{}`, false, false}, {`{"kunlun_xdr_ready":false}`, true, false}, {`{"kunlun_xdr_ready":true}`, true, true},
+		{`{"kunlun_xdr_ready":false,"cross_host_devices":{"/dev/xdrdrv":true}}`, true, true},
+	} {
+		var n NetInventory
+		if err := json.Unmarshal([]byte(tc.raw), &n); err != nil {
+			t.Fatal(err)
+		}
+		ready, known := n.CrossHostDevices["/dev/xdrdrv"]
+		if known != tc.known || ready != tc.ready {
+			t.Errorf("%s: ready=%t known=%t", tc.raw, ready, known)
+		}
+		b, err := json.Marshal(n)
+		if err != nil || strings.Contains(string(b), "kunlun_xdr_ready") {
+			t.Fatalf("current wire %s: %v", b, err)
+		}
+	}
+}

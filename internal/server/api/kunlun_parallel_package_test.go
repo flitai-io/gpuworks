@@ -325,6 +325,62 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 		})
 
 		if id == "qwen/qwen3.8-27b" {
+			t.Run("pinned rank uses resolver variables in its launch command", func(t *testing.T) {
+				var spec store.InferenceSpecRow
+				if err := r.store.DB().Where("model_id = ? AND source = ? AND name = ?", tpl.ID, "upstream", "bf16-vllm-kunlun-p800-xre502146-two-node").First(&spec).Error; err != nil {
+					t.Fatal(err)
+				}
+				spec.ID, spec.Source, spec.Name = 0, "user", "rank-variable"
+				spec.Args = `["--tensor-parallel-size","${RANK_TP}"]`
+				spec.Env = "{}"
+				rule := map[string]string{"language": "starlark", "resolver": "def resolve(gpu):\n    return {\"RANK_TP\": gpu.tensor_parallel}\n"}
+				b, err := json.Marshal(rule)
+				if err != nil {
+					t.Fatal(err)
+				}
+				spec.Placement = string(b)
+				if err := r.store.UpsertInferenceSpec(&spec); err != nil {
+					t.Fatal(err)
+				}
+				body, err := json.Marshal(map[string]any{"name": "pinned-rank-vars", "served_name": "pinned-rank-vars", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "user", "template_spec_name": spec.Name, "nnodes": 2, "node_uuids": []string{"p800-a", "p800-b"}, "container_overrides": rdma, "placement": map[string]any{"tp": 2, "pp": 1, "gpus": []int{0}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				res := r.do("POST", "/api/v1/evaluate", body)
+				var preview dto.EvaluateResponse
+				if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &preview) != nil || !preview.OK || len(preview.RankCommands) != 2 {
+					t.Fatalf("evaluate %d %s", res.Code, res.Body.String())
+				}
+				for _, rank := range preview.RankCommands {
+					if tp, ok := deploy.LaunchFlag(rank.Command, "--tensor-parallel-size"); !ok || tp != "2" {
+						t.Fatalf("%s command: %s", rank.NodeUUID, rank.Command)
+					}
+				}
+				res = r.do("POST", "/api/v1/deployments", body)
+				if res.Code != 201 {
+					t.Fatalf("create %d %s", res.Code, res.Body.String())
+				}
+			})
+			t.Run("single node profile refuses two unpinned nodes", func(t *testing.T) {
+				const name = "single-card-on-two-hosts"
+				body, err := json.Marshal(map[string]any{"name": name, "served_name": name, "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-xre502146", "nnodes": 2, "node_uuids": []string{"p800-a", "p800-b"}, "container_overrides": rdma, "placement": map[string]int{"tp": 2, "pp": 1}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				preview := r.do("POST", "/api/v1/evaluate", body)
+				var eval dto.EvaluateResponse
+				if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &eval) != nil || eval.OK {
+					t.Fatalf("evaluate %d %s", preview.Code, preview.Body.String())
+				}
+				create := r.do("POST", "/api/v1/deployments", body)
+				if create.Code != 400 || !strings.Contains(create.Body.String(), "DISTRIBUTED_CARD_SELECTION") {
+					t.Fatalf("create %d %s", create.Code, create.Body.String())
+				}
+				var n int64
+				if err := r.store.DB().Model(&store.Deployment{}).Where("name = ?", name).Count(&n).Error; err != nil || n != 0 {
+					t.Fatalf("stored=%d error=%v", n, err)
+				}
+			})
 			t.Run("pinned cards cannot reshape the effective launch", func(t *testing.T) {
 				const name = "pinned-topology-mismatch"
 				body, err := json.Marshal(map[string]any{"name": name, "served_name": name, "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-xre502146-two-node", "nnodes": 2, "node_uuids": []string{"p800-a", "p800-b"}, "container_overrides": rdma, "placement": map[string]any{"tp": 4, "pp": 1, "gpus": []int{0, 1}}, "extra_args": "--tensor-parallel-size 1 --pipeline-parallel-size 4"})
