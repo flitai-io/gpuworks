@@ -2,7 +2,7 @@
 
 应用（app）是平台自己不做、交给第三方工具的功能，例如评测界面、数据处理工具。一个应用就是一份 compose 文件，格式见[应用格式](../reference/app-format.md)。管理员把它安装到平台上，再为它的常驻服务创建实例：平台选节点、分端口、在节点上以容器运行它，并让它用自己的 API key 访问已部署的模型。
 
-本页描述现在能做的事：安装与卸载应用、创建实例、启停与删除实例、查看与重置实例的网关 key、在控制台里打开实例的网页、在空闲的 GPU 上运行应用的任务（见[运行任务](#运行任务)）。除运行任务目前只能调用 API 外，这些操作都可以在控制台的「应用」页完成（见[在控制台中操作](#在控制台中操作)），也可以调用 API。下文的操作都只对管理员开放，接口见 [API 参考的 Apps 一节](../reference/api.md#apps应用)。
+本页描述现在能做的事：安装与卸载应用、创建实例、启停与删除实例、查看与重置实例的网关 key、在控制台里打开实例的网页、让应用经平台调用另一个应用声明的 API（见[调用另一个应用](#调用另一个应用)）、按名字打开应用声明的页面（见[打开应用的页面](#打开应用的页面)）、在空闲的 GPU 上运行应用的任务（见[运行任务](#运行任务)）。除运行任务目前只能调用 API 外，这些操作都可以在控制台的「应用」页完成（见[在控制台中操作](#在控制台中操作)），也可以调用 API。下文的操作都只对管理员开放，接口见 [API 参考的 Apps 一节](../reference/api.md#apps应用)。
 
 ## 在控制台中操作
 
@@ -48,6 +48,7 @@
 | `GPUWORKS_GATEWAY_URL`、`OPENAI_BASE_URL` | `http://127.0.0.1:<网关端口>/v1` |
 | `GPUWORKS_GATEWAY_KEY`、`OPENAI_API_KEY` | 实例的网关 key |
 | `GPUWORKS_APP_DATA`、`GPUWORKS_INSTANCE_DATA` | 上面两个数据目录 |
+| `GPUWORKS_APPS_URL`、`GPUWORKS_APPS_TOKEN` | 声明了 `calls: true` 时：`http://127.0.0.1:<网关端口>/apps` 与调用其他应用的 token（见[调用另一个应用](#调用另一个应用)） |
 
 agent 另外设置节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）、`TZ`，以及有代码沙箱时的 `DOCKER_HOST`。
 
@@ -101,6 +102,105 @@ apps_listen: ["0.0.0.0:28801-28810"]
 - `POST /api/v1/app-instances/{id}/gateway-key/reset` 换一个新 key：旧 key 立即失效，容器以新 key 重建。
 
 应用通过节点回环地址上的网关端口访问模型：agent 在那里监听，每个连接经 agent 与 server 之间的连接（有数据通道时走数据通道）送到 server 的 `/v1` 网关，与其他客户端一样按 key 鉴权，并且只认这个实例自己的 key、只认来自它所在节点的连接。
+
+## 调用另一个应用
+
+应用之间不直接通信。一个应用要用另一个应用的数据或功能时，调用对方实例声明的 API，请求经过平台：平台认出调用方是哪个实例，核对目标在运行、并声明了覆盖这个路径与方法的 API，再把请求原样转给目标（不解析请求体），并在 `X-GPUWorks-Identity` 头里签上调用方是谁。就像手机上一个应用经系统打开或调用另一个应用。设计取舍见 [ADR 0098](../adr/0098-apps-call-apps-through-the-platform.md)。
+
+### 提供 API
+
+在常驻服务的 `x-gpuworks.api` 里声明给其他应用的 API：名字、路径前缀、可选的方法与中英文标题（格式见[应用格式](../reference/app-format.md#api)）。只有落在声明的路径之下、方法也被接受的请求才会到达应用；应用其余的页面与接口，别的应用调不到。
+
+请求到达时没有调用方的 `Authorization` 与 cookie（平台去掉它们），路径与查询串原样保留（入口方式 `path` 的实例在 `/app/<实例名>` 之下），带 `X-GPUWorks-Identity`：应用调用时载荷是 `{"sub":"app","app":"<调用方的应用>","ins_from":"<调用方实例>","ins":"<本实例>",...}`，管理员经 `/api/v1/apps/...` 调用时是这个账号。用 `GPUWORKS_IDENTITY_SECRET` 校验它（见[身份头](../reference/app-format.md#身份头)），据 `sub`、`app`、`ins_from` 决定给不给看。响应原样流式返回给调用方，只去掉 `Set-Cookie`。
+
+### 调用
+
+调用方的常驻服务写 `x-gpuworks.calls: true`，并把两个平台变量交给自己的进程：
+
+```yaml
+services:
+  worker:
+    image: example/flows:1
+    environment:
+      GPUWORKS_APPS_URL: ${GPUWORKS_APPS_URL:-}
+      GPUWORKS_APPS_TOKEN: ${GPUWORKS_APPS_TOKEN:-}
+    x-gpuworks:
+      calls: true
+```
+
+`GPUWORKS_APPS_URL` 是节点回环地址上与模型网关同一个端点下的 `/apps`，`GPUWORKS_APPS_TOKEN` 是这个实例调用其他应用的 token。请求 `$GPUWORKS_APPS_URL/<目标实例名>/<API 路径>`，带 `Authorization: Bearer $GPUWORKS_APPS_TOKEN`。在调用方的容器里：
+
+```bash
+# What may be called: instances whose app declares an API or a page
+curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/"
+
+# Call the API runs of the instance named gpu-burn
+curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/gpu-burn/api/runs"
+```
+
+目录 `GET $GPUWORKS_APPS_URL/` 返回 `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`，只列应用声明了 API 或页面的实例，按名称排序，至多 1000 个；它在应用变化后至多每 2 秒重建一次，状态可能晚几秒。实例按名字寻址：名字由管理员在创建实例时决定，调用方应当把目标名做成自己的配置项，而不是写死。
+
+`GPUWORKS_APPS_URL` 为空表示不在平台上运行（`docker compose up`），应用应当把调用其他应用的功能关掉，而不是报错。
+
+### 出错时
+
+调用失败时平台回 JSON `{"error": "<英文说明>", "code": "<码>", "params": {...}}`，按 `code` 判断，不要匹配文字：
+
+| 状态 | 码 | 何时 | 调用方怎么做 |
+|---|---|---|---|
+| 401 | `APP_CALL_TOKEN_INVALID` | 没带 token，或不是这个实例当前这一代的 token | 实例重建后会拿到新 token，用环境里当前的值 |
+| 403 | `APP_CALL_NOT_PERMITTED` | 调用方没有声明 `calls` | 改应用文件 |
+| 404 | `APP_INSTANCE_NAME_UNKNOWN` | 没有这个名字的实例 | 目标可能还没创建或已删除：降级，不要反复重试 |
+| 404 | `APP_CALL_API_NOT_OFFERED` | 目标没有声明覆盖这个路径的 API | 目标的版本不同：降级 |
+| 405 | `APP_CALL_METHOD_NOT_ALLOWED` | API 不接受这个方法，`Allow` 头列出接受的 | 改调用 |
+| 400 | `APP_CALL_PATH_INVALID` | 路径含编码的 `/` 或 `\`、空段、`.` 或 `..` 段 | 改调用 |
+| 503 | `APP_CALL_NOT_RUNNING` | 目标没有在运行（`params.state`），带 `Retry-After` | 稍后重试，或降级 |
+| 503 | `APP_CALL_UNAVAILABLE` | 目标节点的数据通道正在重连 | 稍后重试 |
+| 502 | `APP_CALL_UPSTREAM_FAILED` | 目标的网页端口不应答 | 稍后重试 |
+| 504 | `APP_CALL_UPSTREAM_TIMEOUT` | 目标 120 秒内没有发出响应头 | 让目标先应答、再流式返回 |
+| 413 | `APP_CALL_BODY_TOO_LARGE` | 请求体超过 32 MiB | 分批，或把大文件放进数据目录 |
+| 429 | `APP_CALL_BUSY` | 调用方已有 16 个调用在进行，带 `Retry-After` | 少并发 |
+| 508 | `APP_CALL_LOOP` | 调用链已经过 4 次转发 | 检查调用是否成环 |
+
+目标声明的 API 本身返回的状态与内容原样到达调用方，平台不改写。
+
+### 限制
+
+- 每个调用方（实例，或经 `/api/v1/apps` 调用的账号）同时至多 16 个在途调用；请求体至多 32 MiB；目标须在 120 秒内发出响应头，之后的响应体不限时、不缓冲，SSE 与 WebSocket 升级照常转发（升级后的连接一直占着一个在途名额）。
+- 平台给转发的请求加 `X-GPUWorks-Call-Depth`（第一次转发为 1），带着这个头来的调用再加一；到 4 的调用被拒绝。应用在处理一个调用时又去调用别的应用，应当把收到的这个头原样带上，否则平台数不出成环的调用（在途上限仍然挡着）。
+- 每个调用在 server 的日志里记一行 `app call`：调用方、目标、API 名、方法、状态、字节数与耗时，不记查询串、请求体与 token。
+- 应用可以调用自己声明的 API，与调用别人一样经过平台。
+
+### token
+
+`GPUWORKS_APPS_TOKEN` 不存储，由 server 的 master key、实例 ID 与它的代数派生；它只能调用其他应用，不能访问 `/v1` 的模型，网关 key 也不能当作它用。实例换代（重启、从停止状态启动、导入新内容、重置网关 key）时 token 随之更换，旧的立即失效。怀疑 token 泄露时重启实例即可。和网关 key 一样，能读容器环境的人能拿到它，那本就是节点 root 的可达范围。
+
+### 管理员与工具
+
+管理员与工具可以经主 API 调用同样的 API：`/api/v1/apps/<实例名>/<路径>`，用控制台的登录会话或平台 token（只读 token 只能 GET、HEAD、OPTIONS），目录在 `GET /api/v1/apps`。规则与错误码同上，目标收到的身份是这个账号；因为响应在控制台的源上，平台另加 `Content-Security-Policy: sandbox`，它不能当作控制台的页面运行。见 [API 参考](../reference/api.md#apps应用)。
+
+```bash
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/gpu-burn/api/runs"
+```
+
+## 打开应用的页面
+
+应用可以在常驻服务的 `x-gpuworks.web.pages` 里声明能带参数打开的页面（格式见[应用格式](../reference/app-format.md#webpages)），例如 gpu-burn 的 `run` 页面带参数 `id`。控制台用一个稳定的地址打开它：
+
+```text
+/apps/open/<instance name>/<page key>?<parameters>
+/apps/open/<instance name>
+```
+
+控制台先请 server 解析（`GET /api/v1/app-instances/open/<实例名>/<页面>?<参数>`）：server 按应用的声明检查实例、页面与参数，补上默认值，返回页面在入口下的路径与编码好的查询串；控制台再像打开实例的界面一样把页面嵌进来。不带页面时打开实例的默认界面。实例不存在、页面不存在、参数不对时，控制台显示原因、码与回到应用页的链接；实例没在运行时提示先启动它。
+
+其他应用经目录拿到每个页面的 `open_url`（参数接在查询串里），可以在自己的页面上放链接。入口方式为 `path` 的应用与控制台同源，嵌在控制台里时用相对地址加 `target="_top"` 就能让整个控制台打开那个页面：
+
+```html
+<a href="/apps/open/gpu-burn/run?id=20261201T101500Z-0a1b2c3d" target="_top">Open the run</a>
+```
+
+入口方式为 `port` 的应用在另一个源上，相对地址会指向它自己的入口端口；这一版它拿不到控制台的地址，只能把 `open_url` 显示出来。
 
 ## 运行任务
 
