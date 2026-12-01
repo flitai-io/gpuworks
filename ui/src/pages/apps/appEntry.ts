@@ -44,9 +44,15 @@ export function joinEntryPath(entryPath: string, viewPath?: string): string {
   return base + viewPath.slice(1);
 }
 
-/** The address of a path-mode entry on this origin, with the console's language added (lang=zh|en). */
-export function pathEntryURL(entryPath: string, language: string, viewPath?: string): string {
-  return `${joinEntryPath(entryPath, viewPath)}?${new URLSearchParams({ lang: appLanguage(language) })}`;
+/**
+ * The address of a path-mode entry on this origin, with the console's
+ * language added (lang=zh|en) after query, a page's parameters as the
+ * server encoded them.
+ */
+export function pathEntryURL(entryPath: string, language: string, viewPath?: string, query?: string): string {
+  const params = new URLSearchParams(query ?? "");
+  params.set("lang", appLanguage(language));
+  return `${joinEntryPath(entryPath, viewPath)}?${params}`;
 }
 
 /**
@@ -55,10 +61,11 @@ export function pathEntryURL(entryPath: string, language: string, viewPath?: str
  * its first page. A view's path replaces the ticket URL's own; anything that
  * is not a same-origin absolute path is ignored.
  */
-export function ticketEntryURL(url: string, language: string, viewPath?: string): string {
+export function ticketEntryURL(url: string, language: string, viewPath?: string, query?: string): string {
   try {
     const parsed = new URL(url, window.location.href);
     if (viewPath && isViewPath(viewPath)) parsed.pathname = viewPath;
+    for (const [name, value] of new URLSearchParams(query ?? "")) parsed.searchParams.append(name, value);
     parsed.searchParams.set("lang", appLanguage(language));
     return parsed.toString();
   } catch {

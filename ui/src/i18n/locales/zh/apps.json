@@ -192,6 +192,12 @@
     "generation": "代",
     "created": "创建时间"
   },
+  "open": {
+    "opening": "正在打开页面",
+    "failed": "无法打开页面",
+    "refused": "无法打开这个页面",
+    "toInstance": "前往实例"
+  },
   "embed": {
     "loading": "正在加载实例",
     "notFound": "实例不存在",
@@ -290,6 +296,20 @@
     "APP_VIEW_KEY_DUPLICATE": "界面键 {{key}} 出现了两次。",
     "APP_VIEW_PATH": "界面路径 {{path}} 不合法：{{reason}}。",
     "APP_SANDBOX_UNSUPPORTED": "不支持沙箱 {{sandbox}}，只支持 docker。",
+    "APP_API_COUNT": "api 需要 1 到 {{max}} 个 API，而不是 {{count}} 个。",
+    "APP_API_NAME": "{{name}} 不是合法的 API 名称。",
+    "APP_API_NAME_DUPLICATE": "API 名称 {{name}} 出现了两次。",
+    "APP_API_PATH": "API 路径 {{path}} {{reason}}。",
+    "APP_API_PATH_OVERLAP": "API 路径 {{path}} 与 {{other}} 重叠；一个请求只能属于一个 API。",
+    "APP_API_METHOD": "方法 {{method}} 未知、重复，或者列表为空。",
+    "APP_API_WITHOUT_WEB": "{{service}}：api 需要 x-gpuworks.web。",
+    "APP_PAGES_COUNT": "pages 需要 1 到 {{max}} 个页面，而不是 {{count}} 个。",
+    "APP_PAGE_KEY": "{{key}} 不是合法的页面 key。",
+    "APP_PAGE_KEY_DUPLICATE": "页面 key {{key}} 出现了两次。",
+    "APP_PAGE_PATH": "页面路径 {{path}} {{reason}}。",
+    "APP_PAGE_PARAMS_COUNT": "一个页面至多 {{max}} 个参数，而不是 {{count}} 个。",
+    "APP_PAGE_PARAM_NAME": "{{param}} 必须是查询参数名（[a-z][a-z0-9_]*）。",
+    "APP_PAGE_PARAM_RESERVED": "{{param}} 是控制台自己设置的查询参数。",
     "APP_GPUS_MIN": "min 必须大于等于 0，不能是 {{min}}。",
     "APP_GPUS_SHARED": "不支持共享 GPU，任务独占它的 GPU。",
     "APP_NETWORK_UNSUPPORTED": "不支持网络 {{network}}，只支持 host。",

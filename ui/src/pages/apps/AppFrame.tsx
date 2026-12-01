@@ -38,10 +38,10 @@ export function useNarrowViewport(): boolean {
  * address on this origin, or for a port-mode entry a fresh single-use
  * ticket's. Every call takes a new ticket.
  */
-export async function entryURL(id: string, entry: AppEntry, language: string, viewPath?: string): Promise<string> {
-  if (entry.kind === "path") return pathEntryURL(entry.path, language, viewPath);
+export async function entryURL(id: string, entry: AppEntry, language: string, viewPath?: string, query?: string): Promise<string> {
+  if (entry.kind === "path") return pathEntryURL(entry.path, language, viewPath, query);
   const ticket = await appsApi.ticket(id);
-  return ticketEntryURL(ticket.url, language, viewPath);
+  return ticketEntryURL(ticket.url, language, viewPath, query);
 }
 
 /**
@@ -50,13 +50,15 @@ export async function entryURL(id: string, entry: AppEntry, language: string, vi
  * a fresh ticket for every load (reloadKey bumps it). When the page does not
  * load in time the console offers a new tab.
  */
-export default function AppFrame({ id, entry, title, reloadKey, viewPath, onOpenInNewTab, timeoutMs = FRAME_LOAD_TIMEOUT_MS }: {
+export default function AppFrame({ id, entry, title, reloadKey, viewPath, viewQuery, onOpenInNewTab, timeoutMs = FRAME_LOAD_TIMEOUT_MS }: {
   id: string;
   entry: AppEntry;
   title: string;
   reloadKey: number;
   /** The view of the app to open (a path below its entry); its root when absent. */
   viewPath?: string;
+  /** The query to open it with (a declared page's parameters, as the server encoded them). */
+  viewQuery?: string;
   onOpenInNewTab: () => void;
   timeoutMs?: number;
 }) {
@@ -78,10 +80,10 @@ export default function AppFrame({ id, entry, title, reloadKey, viewPath, onOpen
     setFailed(false);
     setLoaded(false);
     const current: AppEntry = pathEntry ? { kind: "path", path: pathEntry } : { kind: "ticket" };
-    entryURL(id, current, language, viewPath).then((url) => { if (alive) setSrc(url); })
+    entryURL(id, current, language, viewPath, viewQuery).then((url) => { if (alive) setSrc(url); })
       .catch((error) => { if (alive) setOpenError(appErrorText(t, error)); });
     return () => { alive = false; };
-  }, [id, pathEntry, reloadKey, retry, language, viewPath, t]);
+  }, [id, pathEntry, reloadKey, retry, language, viewPath, viewQuery, t]);
 
   // Fill the window below the toolbar, again whenever the window changes.
   useLayoutEffect(() => {
