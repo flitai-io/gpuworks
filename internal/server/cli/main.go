@@ -14,6 +14,7 @@
 //	host-identity   write the host facts only root may read (run by systemd)
 //	plugin          install, verify, enable and uninstall plugin packages; import trust
 //	expose          publish this server through a Cloudflare quick tunnel
+//	app             check an app directory against the app format
 //	version         print version
 //	edition         print the edition this binary was built as
 //
@@ -63,7 +64,7 @@ func Main(args []string, opt Options) int {
 var builtinCommands = []string{
 	"serve", "version", "-v", "--version", "database-migration", selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
-	"reset-password", "migrate", "plugin", "expose", hostIdentityCommand, experiencelaunch.Command, pluginexec.Command,
+	"reset-password", "migrate", "plugin", "expose", "app", hostIdentityCommand, experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
 }
 
@@ -152,6 +153,8 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 			log.Error("expose failed", "err", err)
 			return 1
 		}
+	case "app":
+		return appCommand(rest, os.Stdout, stderr)
 	case hostIdentityCommand:
 		// systemd runs this as root before every start (the host identity
 		// drop-in), never a person.
@@ -555,6 +558,9 @@ public address:
 
 plugins:
 `+pluginUsage+`
+
+apps:
+`+appUsage+`
 
 serve reads server.yaml (written by install) when --config names it; a flag
 given on the command line overrides the file. Without --config it serves every

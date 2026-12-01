@@ -1,0 +1,112 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"gpuworks.ai/gpuworks/internal/appspec"
+)
+
+const appUsage = `  gpuworks app lint DIR   check the app in DIR (its compose.yaml) against the app format`
+
+// appCommand runs `gpuworks app ...` and returns the exit code: 0 for a valid
+// app, 1 when the file has problems, 2 for a usage error or a directory
+// that cannot be read.
+func appCommand(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage:\n"+appUsage)
+		return 2
+	}
+	switch args[0] {
+	case "lint":
+		return appLint(args[1:], stdout, stderr)
+	case "help", "-h", "--help":
+		fmt.Fprintln(stderr, "usage:\n"+appUsage)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "unknown app subcommand %q\nusage:\n%s\n", args[0], appUsage)
+		return 2
+	}
+}
+
+func appLint(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("app lint", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "usage:\n"+appUsage+`
+
+Reads DIR/compose.yaml (or compose.yml) and prints every problem with its
+place in the file, its code and an explanation, then the keys that are
+accepted but ignored on the platform. Exits 0 when the app is valid, 1 when it
+has problems, 2 when DIR cannot be read.`)
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return 2
+	}
+	file, err := appspec.ComposePath(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintln(stderr, "gpuworks app lint:", err)
+		return 2
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		fmt.Fprintln(stderr, "gpuworks app lint:", err)
+		return 2
+	}
+	spec, problems := appspec.Parse(data)
+	if len(problems) > 0 {
+		for _, p := range problems {
+			where := file
+			if p.Line > 0 {
+				where = fmt.Sprintf("%s:%d:%d", file, p.Line, p.Column)
+			}
+			path := p.Path
+			if path == "" {
+				path = "(file)"
+			}
+			fmt.Fprintf(stdout, "%s: %s: %s: %s\n", where, path, p.Code, p.Message)
+		}
+		fmt.Fprintf(stdout, "%s: %d %s\n", file, len(problems), plural(len(problems), "problem", "problems"))
+		return 1
+	}
+	var jobs []string
+	for _, j := range spec.Jobs() {
+		jobs = append(jobs, j.Name)
+	}
+	resident := "none"
+	if r := spec.Resident(); r != nil {
+		resident = r.Name
+	}
+	fmt.Fprintf(stdout, "%s: app %s is valid (resident service: %s; jobs: %s)\n", file, spec.Name, resident, listOrNone(jobs))
+	for _, s := range spec.Services {
+		for _, path := range s.IgnoredOnPlatform {
+			fmt.Fprintf(stdout, "note: %s: accepted, ignored on the platform: %s\n", path, appspec.IgnoredReason(path))
+		}
+	}
+	return 0
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func listOrNone(items []string) string {
+	if len(items) == 0 {
+		return "none"
+	}
+	return strings.Join(items, ", ")
+}
