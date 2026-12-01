@@ -1,0 +1,194 @@
+package dto
+
+import "time"
+
+// Apps (docs/how-to/run-apps.md): the apps installed on the server and the
+// instances created from them.
+
+// AppText is an app's string in both console languages; the client picks.
+type AppText struct {
+	EN string `json:"en"`
+	ZH string `json:"zh"`
+}
+
+// AppImportRequest installs an app from its compose file, or replaces the
+// imported app of the same name. Trusted lets the app's web interface be
+// served below a path of the console's own origin (entry mode "path").
+type AppImportRequest struct {
+	Compose string `json:"compose"`
+	Trusted bool   `json:"trusted"`
+}
+
+// AppProblem is one problem of an app file: Path is where in the file
+// (services.web.environment.FOO; "" for the file), Line and Column its
+// position (0 when unknown), Code its stable code, Params the values the
+// message is built from and Message the English text.
+type AppProblem struct {
+	Path    string            `json:"path"`
+	Line    int               `json:"line"`
+	Column  int               `json:"column"`
+	Code    string            `json:"code"`
+	Params  map[string]string `json:"params"`
+	Message string            `json:"message"`
+}
+
+// AppImportResult is an import's outcome: the app as installed, whether it
+// was new, and how many instances get a new container from the new content.
+type AppImportResult struct {
+	App       AppCatalogEntry `json:"app"`
+	Created   bool            `json:"created"`
+	Recreated int             `json:"recreated"`
+}
+
+// AppCatalogEntry is one installed app. Source is "builtin" or "imported".
+// Resident says it has a resident service (and so can have instances);
+// EntryMode is how its web interface is reached: "path" (below the console's
+// origin), "port" (an entry port of its own) or "none". Gateway, Sandbox
+// ("docker" or "") and Data are what its resident service asks of the
+// platform; Data is null for an app that keeps no data. Views are its web
+// interfaces, the first the default ([] for one or none). Jobs are its
+// run-to-completion services with their parameters, the form a job is run
+// with. Instances counts its instances.
+type AppCatalogEntry struct {
+	Name        string          `json:"name"`
+	Title       AppText         `json:"title"`
+	Description AppText         `json:"description"`
+	Source      string          `json:"source"`
+	Trusted     bool            `json:"trusted"`
+	Resident    bool            `json:"resident"`
+	EntryMode   string          `json:"entry_mode"`
+	Gateway     bool            `json:"gateway"`
+	Sandbox     string          `json:"sandbox"`
+	Data        *AppCatalogData `json:"data"`
+	Views       []AppWebView    `json:"views"`
+	Jobs        []AppJob        `json:"jobs"`
+	Instances   int             `json:"instances"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+// AppCatalogData is where an app keeps its data: Prefer is "shared" or
+// "local"; AllowLocal lets a local storage hold it (the instance is then
+// bound to one node).
+type AppCatalogData struct {
+	Prefer     string `json:"prefer"`
+	AllowLocal bool   `json:"allow_local"`
+}
+
+// AppWebView is one interface of a web app: Path is an absolute path below
+// the app's entry, Key what the console remembers a choice by.
+type AppWebView struct {
+	Key   string  `json:"key"`
+	Path  string  `json:"path"`
+	Label AppText `json:"label"`
+}
+
+// AppJob is one job of an app: GPUs is how many cards a run holds (0 for a
+// CPU-only job), Params the parameters a run takes.
+type AppJob struct {
+	Name        string        `json:"name"`
+	Title       AppText       `json:"title"`
+	Description AppText       `json:"description"`
+	GPUs        int           `json:"gpus"`
+	Params      []AppJobParam `json:"params"`
+}
+
+// AppJobParam is one parameter of a job. Type is string, int, number, bool
+// or enum; Default is null when there is none; Min and Max bound a number
+// (null when unbounded); Options are an enum's values ([] otherwise).
+type AppJobParam struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Default     *string  `json:"default"`
+	Required    bool     `json:"required"`
+	Title       AppText  `json:"title"`
+	Description AppText  `json:"description"`
+	Min         *float64 `json:"min"`
+	Max         *float64 `json:"max"`
+	Options     []string `json:"options"`
+}
+
+// AppInstanceCreateRequest creates an instance of an installed app. Name is
+// optional: the app's name, then "<app>-2", "-3"... while taken. NodeUUID is
+// optional: the server chooses an online node that runs apps. StorageID is
+// required for an app that keeps data and refused for one that keeps none.
+type AppInstanceCreateRequest struct {
+	App       string `json:"app"`
+	Name      string `json:"name"`
+	NodeUUID  string `json:"node_uuid"`
+	StorageID uint   `json:"storage_id"`
+}
+
+// AppSandbox is an instance's code sandbox endpoint as its node reported it.
+type AppSandbox struct {
+	Available   bool   `json:"available"`
+	Reason      string `json:"reason"`
+	Containers  int    `json:"containers"`
+	MemoryBytes int64  `json:"memory_bytes"`
+}
+
+// AppInstance is one instance. Desired is running or stopped; State is
+// pending (not yet reported for its generation), node_offline, or what its
+// node reports (pulling, starting, running, stopped, failed, removing).
+// Code is a failure's stable code (APP_IMAGE_PULL_FAILED, ...), "" when
+// none; Message its English detail. Progress is the image pull's, 0..1,
+// while pulling. Generation increases whenever the container is recreated.
+// EntryMode is its app's (see AppCatalogEntry); EntryPort 0 while it has no
+// entry port. WebPort and GatewayPort are its ports on its node's loopback
+// (0: none).
+type AppInstance struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	App         string     `json:"app"`
+	Title       AppText    `json:"title"`
+	NodeUUID    string     `json:"node_uuid"`
+	NodeName    string     `json:"node_name"`
+	StorageID   uint       `json:"storage_id"`
+	StorageName string     `json:"storage_name"`
+	StorageType string     `json:"storage_type"`
+	Desired     string     `json:"desired"`
+	State       string     `json:"state"`
+	Code        string     `json:"code"`
+	Message     string     `json:"message"`
+	Progress    float64    `json:"progress"`
+	Generation  int64      `json:"generation"`
+	EntryMode   string     `json:"entry_mode"`
+	EntryPort   int        `json:"entry_port"`
+	WebPort     int        `json:"web_port"`
+	GatewayPort int        `json:"gateway_port"`
+	Sandbox     AppSandbox `json:"sandbox"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// AppAccess is how the app reaches deployed models: the gateway address
+// inside its container and its key, masked (reveal it with
+// POST /app-instances/{id}/gateway-key/reveal).
+type AppAccess struct {
+	GatewayURL       string `json:"gateway_url"`
+	GatewayKeyMasked string `json:"gateway_key_masked"`
+}
+
+// AppDataDir is one storage directory bound into the instance's container:
+// Path relative to the storage root, Mount the path inside the container,
+// Label what it is for (null when the app does not say).
+type AppDataDir struct {
+	Path     string   `json:"path"`
+	Mount    string   `json:"mount"`
+	ReadOnly bool     `json:"read_only"`
+	Label    *AppText `json:"label"`
+}
+
+// AppInstanceDetail is an instance with its access to deployed models
+// (null for an app without gateway access) and its data directories, parents
+// first ([] for an app that keeps no data).
+type AppInstanceDetail struct {
+	AppInstance
+	Access   *AppAccess   `json:"access"`
+	DataDirs []AppDataDir `json:"data_dirs"`
+}
+
+// AppGatewayKey is an instance's gateway key in clear.
+type AppGatewayKey struct {
+	Key string `json:"key"`
+}

@@ -1,0 +1,126 @@
+package apps
+
+import (
+	"gpuworks.ai/gpuworks/internal/appspec"
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+)
+
+func text(t appspec.Text) dto.AppText { return dto.AppText{EN: t.EN, ZH: t.ZH} }
+
+func problemsDTO(problems []appspec.Problem) []dto.AppProblem {
+	out := make([]dto.AppProblem, 0, len(problems))
+	for _, p := range problems {
+		params := p.Params
+		if params == nil {
+			params = map[string]string{}
+		}
+		out = append(out, dto.AppProblem{Path: p.Path, Line: p.Line, Column: p.Column, Code: p.Code, Params: params, Message: p.Message})
+	}
+	return out
+}
+
+// catalogDTO is an installed app as the catalog lists it; every list is []
+// (never null) on the wire.
+func catalogDTO(app approw.App, spec *appspec.Spec, instances int) dto.AppCatalogEntry {
+	out := dto.AppCatalogEntry{
+		Name: app.Name, Title: text(spec.Title), Description: text(spec.Description),
+		Source: app.Source, Trusted: app.Trusted, EntryMode: EntryMode(app.Trusted, spec),
+		Views: []dto.AppWebView{}, Jobs: []dto.AppJob{}, Instances: instances,
+		CreatedAt: app.CreatedAt, UpdatedAt: app.UpdatedAt,
+	}
+	if res := spec.Resident(); res != nil {
+		out.Resident, out.Gateway, out.Sandbox = true, res.Gateway, res.Sandbox
+		if res.Web != nil {
+			for _, v := range res.Web.Views {
+				out.Views = append(out.Views, dto.AppWebView{Key: v.Key, Path: v.Path, Label: text(v.Label)})
+			}
+		}
+	}
+	if spec.Data != nil {
+		out.Data = &dto.AppCatalogData{Prefer: spec.Data.Prefer, AllowLocal: allowsLocal(spec)}
+	}
+	for _, job := range spec.Jobs() {
+		out.Jobs = append(out.Jobs, jobDTO(job))
+	}
+	return out
+}
+
+func jobDTO(svc *appspec.Service) dto.AppJob {
+	j := svc.Job
+	out := dto.AppJob{Name: svc.Name, Title: text(j.Title), Description: text(j.Description), GPUs: j.GPUs.Min, Params: []dto.AppJobParam{}}
+	for _, p := range j.Params {
+		options := append([]string{}, p.Options...)
+		out.Params = append(out.Params, dto.AppJobParam{
+			Name: p.Name, Type: string(p.Type), Default: p.Default, Required: p.Required,
+			Title: text(p.Title), Description: text(p.Description), Min: p.Min, Max: p.Max, Options: options,
+		})
+	}
+	return out
+}
+
+// allowsLocal reports whether a local storage may hold the app's data: the
+// app prefers local, or allows it.
+func allowsLocal(spec *appspec.Spec) bool {
+	return spec.Data != nil && (spec.Data.Prefer == appspec.DataPreferLocal || spec.Data.AllowLocal)
+}
+
+// names reads each node and storage a listing names once.
+type names struct {
+	store    Store
+	nodes    map[uint]approw.Node
+	storages map[uint]approw.Storage
+}
+
+func (n *names) node(id uint) approw.Node {
+	if got, ok := n.nodes[id]; ok {
+		return got
+	}
+	if n.nodes == nil {
+		n.nodes = map[uint]approw.Node{}
+	}
+	node, _ := n.store.AppNodeByID(id)
+	n.nodes[id] = node
+	return node
+}
+
+func (n *names) storage(id uint) approw.Storage {
+	if id == 0 {
+		return approw.Storage{}
+	}
+	if got, ok := n.storages[id]; ok {
+		return got
+	}
+	if n.storages == nil {
+		n.storages = map[uint]approw.Storage{}
+	}
+	storage, _ := n.store.AppStorage(id)
+	n.storages[id] = storage
+	return storage
+}
+
+// instanceDTO is an instance on the wire. mode is its app's entry mode and
+// title its app's title (the name when the app does not parse).
+func (s *Service) instanceDTO(row approw.Instance, title dto.AppText, mode string, n *names) dto.AppInstance {
+	node, storage := n.node(row.NodeID), n.storage(row.StorageID)
+	out := dto.AppInstance{
+		ID: row.ID, Name: row.Name, App: row.App, Title: title,
+		NodeUUID: node.UUID, NodeName: node.Name,
+		StorageID: row.StorageID, StorageName: storage.Name, StorageType: storage.Type,
+		Desired: row.Desired, State: row.State, Code: row.Code, Message: row.Message,
+		Generation: row.Generation, EntryMode: mode, EntryPort: row.EntryPort,
+		WebPort: row.WebPort, GatewayPort: row.GatewayPort,
+		Sandbox: dto.AppSandbox{
+			Available: row.Sandbox.Available, Reason: row.Sandbox.Reason,
+			Containers: row.Sandbox.Containers, MemoryBytes: row.Sandbox.MemoryBytes,
+		},
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}
+	if row.State == proto.AppPulling && s.nodes != nil {
+		if progress, ok := s.nodes.AppProgress(row.ID); ok {
+			out.Progress = progress
+		}
+	}
+	return out
+}

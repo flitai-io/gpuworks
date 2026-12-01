@@ -35,12 +35,16 @@ import (
 )
 
 // Deps are the collaborators the API needs.
-// ImageFetchHooks are the two node-side image operations the API needs: start
-// fetching an image onto a node, and stop a transfer that is already running.
+// ImageFetchHooks are the node-side image operations the API needs: start
+// fetching an image onto a node, stop a transfer that is already running,
+// remove it, read its metadata from a node that holds it (Inspect), and ask
+// whether a node holds a reference (Exists).
 type ImageFetchHooks struct {
-	Pull   func(ctx context.Context, imageID uint, nodeUUID string, fetch imagecatalog.FetchRequest) (*store.ImageNode, error)
-	Cancel func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
-	Remove func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
+	Pull    func(ctx context.Context, imageID uint, nodeUUID string, fetch imagecatalog.FetchRequest) (*store.ImageNode, error)
+	Cancel  func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
+	Remove  func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
+	Inspect func(ctx context.Context, imageID uint, nodeUUID string) (proto.ImageInspectResult, error)
+	Exists  func(ctx context.Context, ref, nodeUUID string) (bool, error)
 }
 
 // OutsideSources are what the API reads from outside the installation: the
@@ -151,8 +155,6 @@ type Deps struct {
 	NodeRuntime     NodeRuntimeHooks
 	ImageFetch      ImageFetchHooks
 	Outside         OutsideSources
-	InspectImage    func(ctx context.Context, imageID uint, nodeUUID string) (proto.ImageInspectResult, error)
-	ImageExists     func(ctx context.Context, ref, nodeUUID string) (bool, error)
 	CatalogPackages *packages.Store
 	ModelLogoDir    string
 	// ForgetInitialCredentials removes the install-time admin credentials
@@ -240,6 +242,9 @@ type Deps struct {
 	// CatalogTemplates saves a running deployment as an inference template
 	// (deployments_catalog_template.go). Nil answers 404.
 	CatalogTemplates CatalogTemplates
+	// Apps are the installed apps and their instances (apps.go). Nil
+	// answers APPS_NOT_CONFIGURED.
+	Apps AppsService
 	// Extensions are what a separately built server adds: routes under
 	// /api/v1/x/<name>/, the feature gate they answer to, and the console's
 	// menu entries and banners (extension.go). The zero value adds nothing.

@@ -46,13 +46,13 @@ func TestEvaluateAcquisitionDeclaredSourcesAndCacheWire(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			h := &apiHandlers{d: Deps{Store: st, Online: func(string) bool { return tc.online }, ImageExists: func(_ context.Context, ref, uuid string) (bool, error) {
+			h := &apiHandlers{d: Deps{Store: st, Online: func(string) bool { return tc.online }, ImageFetch: ImageFetchHooks{Exists: func(_ context.Context, ref, uuid string) (bool, error) {
 				calls++
 				if ref != fixture.Specs[0].Image || uuid != node.UUID {
 					t.Fatalf("query %s %s", ref, uuid)
 				}
 				return tc.cached != nil && *tc.cached, tc.failure
-			}}}
+			}}}}
 			body := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","node_uuid":"acq","model_source":{"provider":%q},"quick_params":{},"placement":{}}`, template.ID, tc.provider)
 			rec := httptest.NewRecorder()
 			h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(body)))

@@ -69,6 +69,7 @@
 - [使用调度分析：定时计划、出让策略、唤醒等位](how-to/scheduling-center.md)
 - [节点失联重调度](how-to/node-failover.md)
 - [运行批处理任务：Batch API 与控制台](how-to/batch-api.md)
+- [安装应用并运行实例](how-to/run-apps.md)
 
 **运维与评测**
 

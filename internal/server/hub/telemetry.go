@@ -44,9 +44,10 @@ func (h *Hub) SetLogIngestWait(wait func(ctx context.Context, nodeUUID string, l
 }
 
 // acceptDataStreams serves the streams the agent opens on a data lane until
-// the lane closes. The only agent-opened kind is StreamTelemetry; the server
-// advertises it with CapTelemetryStream, so an agent never opens one on a
-// server that would leave it unread.
+// the lane closes: StreamTelemetry, which the server advertises with
+// CapTelemetryStream, so an agent never opens one on a server that would
+// leave it unread, and StreamGateway, one per connection an app makes to
+// its gateway endpoint (gateway.go).
 //
 // Streams of one batch type are read one after another in the order they
 // were accepted: the agent opens a new one only after the last one failed,
@@ -58,9 +59,13 @@ func (s *Session) acceptDataStreams(data *yamux.Session) {
 		if err != nil {
 			return
 		}
-		hdr, ok := s.telemetryHeader(stream)
+		hdr, ok := s.agentStreamHeader(stream)
 		if !ok {
 			_ = stream.Reset()
+			continue
+		}
+		if hdr.Kind == proto.StreamGateway {
+			s.serveGateway(stream, hdr, &laneStream{Conn: stream, sess: s, ysess: data})
 			continue
 		}
 		s.telMu.Lock()
@@ -81,13 +86,15 @@ func (s *Session) acceptDataStreams(data *yamux.Session) {
 	}
 }
 
-// telemetryHeader reads an agent-opened stream's header. The agent writes it
-// right after the open, so a stream that has not within telemetryHeaderWait
-// is reset rather than left holding up the accept loop.
-func (s *Session) telemetryHeader(stream *yamux.Stream) (proto.StreamHeader, bool) {
+// agentStreamHeader reads an agent-opened stream's header: a telemetry
+// stream of metrics or logs, or a gateway stream. The agent writes it right
+// after the open, so a stream that has not within telemetryHeaderWait is
+// reset rather than left holding up the accept loop.
+func (s *Session) agentStreamHeader(stream *yamux.Stream) (proto.StreamHeader, bool) {
 	stall := time.AfterFunc(telemetryHeaderWait, func() { _ = stream.Reset() })
 	hdr, err := readStreamHeader(stream)
-	if !stall.Stop() || err != nil || hdr.Kind != proto.StreamTelemetry || (hdr.Ref != proto.TMetrics && hdr.Ref != proto.TLogs) {
+	telemetry := hdr.Kind == proto.StreamTelemetry && (hdr.Ref == proto.TMetrics || hdr.Ref == proto.TLogs)
+	if !stall.Stop() || err != nil || (!telemetry && hdr.Kind != proto.StreamGateway) {
 		s.hub.log.Debug("refuse agent-opened data stream", "node", s.NodeUUID, "kind", hdr.Kind, "ref", hdr.Ref, "err", err)
 		return hdr, false
 	}

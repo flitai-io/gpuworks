@@ -1,0 +1,233 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"path"
+	"sort"
+	"strings"
+
+	"gpuworks.ai/gpuworks/internal/appspec"
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+// Create creates an instance of an installed app: it checks the app has a
+// resident service, the name and the storage, chooses the node (the one
+// named, or the best online one) and its ports, and stores it with a new
+// gateway key owned by userID. Its creation then sends it to its node.
+func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, userID uint) (dto.AppInstance, error) {
+	req.App, req.Name, req.NodeUUID = strings.TrimSpace(req.App), strings.TrimSpace(req.Name), strings.TrimSpace(req.NodeUUID)
+	app, spec, err := s.installed(req.App)
+	if err != nil {
+		return dto.AppInstance{}, err
+	}
+	res := spec.Resident()
+	if res == nil {
+		return dto.AppInstance{}, messages.NewProductError(messages.ErrorAppJobsOnly,
+			"app "+app.Name+" has only jobs; it has no resident service to create an instance of", map[string]any{"app": app.Name})
+	}
+	if err := s.checkStorage(app.Name, spec, req.StorageID); err != nil {
+		return dto.AppInstance{}, err
+	}
+	s.placeMu.Lock()
+	defer s.placeMu.Unlock()
+	name, err := s.instanceName(app.Name, req.Name)
+	if err != nil {
+		return dto.AppInstance{}, err
+	}
+	nodes, err := s.candidates(req.NodeUUID, req.StorageID)
+	if err != nil {
+		return dto.AppInstance{}, err
+	}
+	id, err := newInstanceID()
+	if err != nil {
+		return dto.AppInstance{}, err
+	}
+	count := 0
+	if res.Web != nil {
+		count++
+	}
+	if res.Gateway {
+		count++
+	}
+	var portsErr error
+	for _, node := range nodes {
+		ports, err := s.pickPorts(node, count)
+		if err != nil {
+			portsErr = err
+			continue
+		}
+		in := approw.NewInstance{ID: id, Name: name, App: app.Name, NodeID: node.ID, StorageID: req.StorageID, UserID: userID}
+		if res.Web != nil {
+			in.WebPort, ports = ports[0], ports[1:]
+		}
+		if res.Gateway {
+			in.GatewayPort = ports[0]
+		}
+		row, err := s.store.CreateAppInstance(in)
+		switch {
+		case errors.Is(err, approw.ErrNameTaken):
+			return dto.AppInstance{}, nameTaken(name)
+		case errors.Is(err, approw.ErrNotInstalled):
+			return dto.AppInstance{}, notInstalled(app.Name)
+		case err != nil:
+			return dto.AppInstance{}, err
+		}
+		return s.instanceDTO(row, text(spec.Title), EntryMode(app.Trusted, spec), &names{store: s.store}), nil
+	}
+	return dto.AppInstance{}, portsErr
+}
+
+// List returns every instance, oldest first.
+func (s *Service) List(ctx context.Context) ([]dto.AppInstance, error) {
+	rows, err := s.store.ListAppInstances()
+	if err != nil {
+		return nil, err
+	}
+	n := &names{store: s.store}
+	out := make([]dto.AppInstance, 0, len(rows))
+	for _, row := range rows {
+		title, mode := s.appLabel(row.App)
+		out = append(out, s.instanceDTO(row, title, mode, n))
+	}
+	return out, nil
+}
+
+// appLabel is an app's title and entry mode for an instance's row; the
+// name and none for an app whose file does not parse.
+func (s *Service) appLabel(name string) (dto.AppText, string) {
+	app, spec, err := s.installed(name)
+	if err != nil {
+		return dto.AppText{EN: name, ZH: name}, EntryNone
+	}
+	return text(spec.Title), EntryMode(app.Trusted, spec)
+}
+
+// Get returns one instance with its access to deployed models and its data
+// directories.
+func (s *Service) Get(ctx context.Context, id string) (dto.AppInstanceDetail, error) {
+	row, err := s.instance(id)
+	if err != nil {
+		return dto.AppInstanceDetail{}, err
+	}
+	title, mode := s.appLabel(row.App)
+	out := dto.AppInstanceDetail{AppInstance: s.instanceDTO(row, title, mode, &names{store: s.store}), DataDirs: []dto.AppDataDir{}}
+	_, spec, err := s.installed(row.App)
+	if err != nil {
+		return out, nil
+	}
+	res := spec.Resident()
+	if res == nil {
+		return out, nil
+	}
+	if res.Gateway {
+		access := &dto.AppAccess{GatewayURL: GatewayURL(row.GatewayPort)}
+		if prefix, err := s.store.APIKeyPrefixByID(row.GatewayKeyID); err == nil {
+			access.GatewayKeyMasked = prefix + "…"
+		}
+		out.Access = access
+	}
+	if spec.Data != nil {
+		for _, v := range res.Volumes {
+			rel := AppDataRel(row.App)
+			if v.Base == appspec.VarInstanceData {
+				rel = InstanceDataRel(row.App, row.ID)
+			}
+			rel = path.Join(rel, v.Sub)
+			dir := dto.AppDataDir{Path: rel, Mount: v.Target, ReadOnly: v.ReadOnly}
+			if v.Label != nil {
+				label := text(*v.Label)
+				dir.Label = &label
+			}
+			out.DataDirs = append(out.DataDirs, dir)
+		}
+		// Parents first, as their binds are made.
+		sort.SliceStable(out.DataDirs, func(i, j int) bool {
+			return strings.Count(out.DataDirs[i].Mount, "/") < strings.Count(out.DataDirs[j].Mount, "/")
+		})
+	}
+	return out, nil
+}
+
+// Start asks for the instance to run; starting a stopped one is a new
+// generation.
+func (s *Service) Start(ctx context.Context, id string) error {
+	if _, err := s.instance(id); err != nil {
+		return err
+	}
+	return storeErr(id, s.store.SetAppDesired(id, true, false))
+}
+
+// Stop stops the container; the instance keeps its ports, key and data.
+func (s *Service) Stop(ctx context.Context, id string) error {
+	if _, err := s.instance(id); err != nil {
+		return err
+	}
+	return storeErr(id, s.store.SetAppDesired(id, false, false))
+}
+
+// Restart recreates the container (a new generation) and starts a stopped
+// instance.
+func (s *Service) Restart(ctx context.Context, id string) error {
+	if _, err := s.instance(id); err != nil {
+		return err
+	}
+	return storeErr(id, s.store.SetAppDesired(id, true, true))
+}
+
+// Delete removes the instance and revokes its gateway key, and tells its
+// node to remove the container; a node offline now is told by the full
+// desired state it gets when it returns, which no longer lists it. The data
+// directories on the storage stay.
+func (s *Service) Delete(ctx context.Context, id string) error {
+	if _, err := s.instance(id); err != nil {
+		return err
+	}
+	s.placeMu.Lock()
+	row, err := s.store.DeleteAppInstance(id)
+	s.placeMu.Unlock()
+	if err != nil {
+		return storeErr(id, err)
+	}
+	s.nodes.ForgetAppProgress(id)
+	node, err := s.store.AppNodeByID(row.NodeID)
+	if err != nil || !s.nodes.Online(node.UUID) {
+		return nil
+	}
+	if err := s.nodes.PushToNode(node.UUID, proto.StateUpdate{RemovedApps: []string{id}}); err != nil {
+		s.log.Warn("tell node to remove app instance", "app", id, "node", node.UUID, "err", err)
+	}
+	return nil
+}
+
+// RevealKey returns the instance's gateway key in clear.
+func (s *Service) RevealKey(ctx context.Context, id string) (string, error) {
+	if _, err := s.instance(id); err != nil {
+		return "", err
+	}
+	key, err := s.store.AppGatewayKey(id)
+	return key, storeErr(id, err)
+}
+
+// ResetKey replaces the gateway key, owned by userID: the old one stops
+// working at once and the container is recreated with the new one.
+func (s *Service) ResetKey(ctx context.Context, id string, userID uint) error {
+	if _, err := s.instance(id); err != nil {
+		return err
+	}
+	return storeErr(id, s.store.ResetAppGatewayKey(id, userID))
+}
+
+// NodeUUID is the node an instance is placed on, for the routes that reach
+// its container (its logs).
+func (s *Service) NodeUUID(ctx context.Context, id string) (string, error) {
+	row, err := s.instance(id)
+	if err != nil {
+		return "", err
+	}
+	node, err := s.store.AppNodeByID(row.NodeID)
+	return node.UUID, err
+}

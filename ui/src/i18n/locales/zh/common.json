@@ -1165,7 +1165,22 @@
     "IDENTITY_USERNAME_TAKEN": "已有账号使用用户名 {{username}}。",
     "IDENTITY_SOURCE_CONFLICT": "身份源 {{source}} 属于另一个扩展，或者不是本扩展声明的。",
     "IDENTITY_SOURCE_UNAVAILABLE": "现在不能通过这个身份源登录。请换一种方式登录，或联系管理员。",
-    "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。"
+    "IDENTITY_SIGN_IN_FAILED": "{{label}} 未确认这次登录。请重试，或换一种方式登录。",
+    "APP_FILE_INVALID": "应用文件有 {{count}} 处问题，已逐条列出位置。",
+    "APP_NOT_INSTALLED": "没有安装名为 {{app}} 的应用。",
+    "APP_BUILTIN": "{{app}} 随平台提供，不能替换或删除。请用其他名称导入你的版本。",
+    "APP_IN_USE": "{{app}} 还有 {{instances}} 个实例，请先删除实例再卸载应用。",
+    "APP_JOBS_ONLY": "{{app}} 只有作业、没有常驻服务，不能创建实例。",
+    "APP_INSTANCE_NOT_FOUND": "没有应用实例 {{id}}。",
+    "APP_INSTANCE_NAME_INVALID": "{{name}} 不是合法的实例名：以小写字母开头，后接至多 39 个小写字母、数字或连字符。",
+    "APP_INSTANCE_NAME_TAKEN": "已有名为 {{name}} 的应用实例，请换一个名称。",
+    "APP_STORAGE_UNAVAILABLE": "存储 {{storage}} 不能存放该应用的数据（{{reason}}）。请选择应用接受的已启用存储。",
+    "APP_NO_ELIGIBLE_NODE": "没有可运行应用且满足存储要求的在线节点。请让节点上线或换一个存储。",
+    "APP_NODE_UNSUPPORTED": "节点 {{node}} 不能运行该实例（{{reason}}）。",
+    "APP_PORTS_EXHAUSTED": "节点 {{node}} 在 {{start}}-{{end}} 内已无空闲应用端口。请删除该节点上的实例或换一个节点。",
+    "APP_SPEC_UNRESOLVED": "应用文件无法转换为节点要运行的内容（{{count}} 处问题，首个为 {{first}}）。请导入修正后的文件。",
+    "APPS_NOT_CONFIGURED": "此服务器未提供应用功能。",
+    "NODE_DELETE_HAS_APPS": "该节点上有应用实例，请先删除它们再删除节点。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

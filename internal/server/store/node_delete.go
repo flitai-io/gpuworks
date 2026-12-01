@@ -83,6 +83,10 @@ func nodeReferences(db *gorm.DB, nodeIDs []uint) ([]DeploymentReference, error) 
 		})
 }
 
+// ErrNodeHasAppInstances: app instances are placed on the node; they are
+// deleted first, since their data may live on it.
+var ErrNodeHasAppInstances = errors.New("app instances are placed on the node; delete them first")
+
 // DeleteNode removes a node no deployment uses (DeleteNodeAndDeployments).
 func (s *Store) DeleteNode(uuid string) error {
 	_, err := s.DeleteNodeAndDeployments(uuid, false)
@@ -142,6 +146,12 @@ func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool) 
 		}
 		if instanceCount > 0 {
 			return fmt.Errorf("node %s has %d instance(s); stop deployments before deleting the node", uuid, instanceCount)
+		}
+		if err := tx.Model(&AppInstance{}).Where("node_id = ?", n.ID).Count(&instanceCount).Error; err != nil {
+			return err
+		}
+		if instanceCount > 0 {
+			return ErrNodeHasAppInstances
 		}
 		var leaving []Instance
 		if err := tx.Where("node_id = ? AND state IN ?", n.ID, nodeLeavingStates).Find(&leaving).Error; err != nil {

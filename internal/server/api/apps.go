@@ -1,0 +1,232 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+// Apps (docs/how-to/run-apps.md): the installed apps and their instances.
+// Every route is for administrators; package apps does the work, and this
+// file only decodes, calls and maps the product errors to statuses.
+
+// AppsService is apps as the management API sees it, in DTOs. Errors are
+// product errors (messages.ErrorApp*).
+type AppsService interface {
+	Catalog(ctx context.Context) ([]dto.AppCatalogEntry, error)
+	// Import installs or replaces an app; a file with problems installs
+	// nothing and returns them.
+	Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error)
+	DeleteApp(ctx context.Context, name string) error
+
+	List(ctx context.Context) ([]dto.AppInstance, error)
+	Get(ctx context.Context, id string) (dto.AppInstanceDetail, error)
+	Create(ctx context.Context, req dto.AppInstanceCreateRequest, userID uint) (dto.AppInstance, error)
+	Start(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+	Restart(ctx context.Context, id string) error
+	Delete(ctx context.Context, id string) error
+	RevealKey(ctx context.Context, id string) (string, error)
+	ResetKey(ctx context.Context, id string, userID uint) error
+}
+
+// appErrorStatus is the HTTP status of each app product error; any other
+// is a conflict with the platform's state.
+var appErrorStatus = map[string]int{
+	messages.ErrorAppInstanceNotFound:    http.StatusNotFound,
+	messages.ErrorAppNotInstalled:        http.StatusNotFound,
+	messages.ErrorAppFileInvalid:         http.StatusUnprocessableEntity,
+	messages.ErrorAppInstanceNameInvalid: http.StatusBadRequest,
+	messages.ErrorAppStorageUnavailable:  http.StatusBadRequest,
+}
+
+// appsReady answers 503 when no apps service is wired.
+func (a *apiHandlers) appsReady(w http.ResponseWriter) bool {
+	if a.d.Apps == nil {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "apps are not available on this server", nil)
+		return false
+	}
+	return true
+}
+
+func writeAppErr(w http.ResponseWriter, err error) {
+	var product *messages.ProductError
+	if errors.As(err, &product) && strings.HasPrefix(product.Code(), "APP_") {
+		status, ok := appErrorStatus[product.Code()]
+		if !ok {
+			status = http.StatusConflict
+		}
+		writeErr(w, status, err)
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		writeErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	writeErr(w, http.StatusInternalServerError, err)
+}
+
+func (a *apiHandlers) listApps(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	items, err := a.d.Apps.Catalog(r.Context())
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.NewList(items))
+}
+
+// appImportLimit bounds an imported compose file with its JSON envelope.
+const appImportLimit = 256 << 10
+
+// importApp installs an app from its compose file. A file with problems is
+// answered 422 APP_FILE_INVALID with every problem under "problems".
+func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	var req dto.AppImportRequest
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: appImportLimit}) {
+		return
+	}
+	if strings.TrimSpace(req.Compose) == "" {
+		writeFieldInvalid(w, "compose", "is required")
+		return
+	}
+	result, problems, err := a.d.Apps.Import(r.Context(), req)
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	if len(problems) > 0 {
+		writeErrWith(w, http.StatusUnprocessableEntity,
+			productError(messages.ErrorAppFileInvalid, "the app file has problems", map[string]any{"count": len(problems)}),
+			map[string]any{"problems": problems})
+		return
+	}
+	status := http.StatusOK
+	if result.Created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, result)
+}
+
+func (a *apiHandlers) deleteApp(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	if err := a.d.Apps.DeleteApp(r.Context(), chi.URLParam(r, "name")); err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *apiHandlers) listAppInstances(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	items, err := a.d.Apps.List(r.Context())
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.NewList(items))
+}
+
+func (a *apiHandlers) createAppInstance(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	var req dto.AppInstanceCreateRequest
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.App) == "" {
+		writeFieldInvalid(w, "app", "is required")
+		return
+	}
+	claims, _ := a.claimsFromRequest(r)
+	created, err := a.d.Apps.Create(r.Context(), req, claims.UserID)
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (a *apiHandlers) getAppInstance(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	detail, err := a.d.Apps.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+// appAction runs a lifecycle action and answers 204.
+func (a *apiHandlers) appAction(action func(AppsService, context.Context, string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.appsReady(w) {
+			return
+		}
+		if err := action(a.d.Apps, r.Context(), chi.URLParam(r, "id")); err != nil {
+			writeAppErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (a *apiHandlers) revealAppKey(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	key, err := a.d.Apps.RevealKey(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, dto.AppGatewayKey{Key: key})
+}
+
+func (a *apiHandlers) resetAppKey(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	claims, _ := a.claimsFromRequest(r)
+	if err := a.d.Apps.ResetKey(r.Context(), chi.URLParam(r, "id"), claims.UserID); err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// appRoutes registers the apps routes, administrators only.
+func (a *apiHandlers) appRoutes(r chi.Router) {
+	r.Use(a.managementAdmin)
+	r.Get("/app-catalog", a.listApps)
+	r.Post("/app-catalog", a.importApp)
+	r.Delete("/app-catalog/{name}", a.deleteApp)
+	r.Get("/app-instances", a.listAppInstances)
+	r.Post("/app-instances", a.createAppInstance)
+	r.Get("/app-instances/{id}", a.getAppInstance)
+	r.Delete("/app-instances/{id}", a.appAction(AppsService.Delete))
+	r.Post("/app-instances/{id}/start", a.appAction(AppsService.Start))
+	r.Post("/app-instances/{id}/stop", a.appAction(AppsService.Stop))
+	r.Post("/app-instances/{id}/restart", a.appAction(AppsService.Restart))
+	r.Post("/app-instances/{id}/gateway-key/reveal", a.revealAppKey)
+	r.Post("/app-instances/{id}/gateway-key/reset", a.resetAppKey)
+}

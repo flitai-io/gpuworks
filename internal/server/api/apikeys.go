@@ -62,7 +62,7 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
 	var keys []store.APIKey
 	var err error
 	if claims.Role == "admin" {
-		keys, err = a.d.Store.ListAPIKeys()
+		keys, err = a.d.Store.PersonalAPIKeys()
 	} else {
 		keys, err = a.d.Store.UserAPIKeys(claims.UserID)
 	}

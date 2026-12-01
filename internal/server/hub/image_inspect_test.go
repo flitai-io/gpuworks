@@ -86,7 +86,7 @@ func TestImageInspectionHTTPRedactsEnv(t *testing.T) {
 				return nil
 			}
 			h.sessions[node.UUID] = session
-			router := api.Router(api.Deps{Store: st, AuthSigner: signer, InspectImage: h.InspectImage})
+			router := api.Router(api.Deps{Store: st, AuthSigner: signer, ImageFetch: api.ImageFetchHooks{Inspect: h.InspectImage}})
 			req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/images/%d/nodes/%s/inspect", image.ID, node.UUID), nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			resp := httptest.NewRecorder()

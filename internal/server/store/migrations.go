@@ -1395,6 +1395,7 @@ var migrations = []migration{
 	}},
 	{Version: 252, Name: "user_identities_and_disabled", Apply: addUserIdentities},
 	{Version: 253, Name: "sign_in_tickets", Apply: addSignInTickets},
+	{Version: 254, Name: "apps", Apply: addApps},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1705,6 +1706,7 @@ func (s *Store) AutoMigrateDev() error {
 		&PullSourceRule{}, &PullSourceRuleEndpoint{}, &PullSourceRuleRequirement{}, &SyncGroup{}, &SyncGroupRequirement{}, &SourceCredential{}, &PullProxy{}, &PullProxyRequirement{},
 		&NoticeRead{}, &LifecycleSchedule{}, &BatchFile{}, &Batch{}, &BatchMetadata{},
 		&UsageHourly{}, &UsageDaily{}, &UsageRolledDay{}, &UsageRollupState{}, &DeletedDeployment{}, &DeletedNode{},
+		&InstalledApp{}, &AppInstance{},
 	)
 }
 

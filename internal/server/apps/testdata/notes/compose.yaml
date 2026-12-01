@@ -1,0 +1,31 @@
+name: notes
+x-gpuworks:
+  schema: 2
+  title: {en: Notes, zh: 笔记}
+  description: {en: Take notes with a model, zh: 用模型记笔记}
+  image_sources: [mirror.example/notes:1]
+  data:
+    prefer: shared
+    allow_local: false
+services:
+  web:
+    image: example/notes:1
+    entrypoint: ["notes"]
+    command: ["serve", "--port", "${GPUWORKS_WEB_PORT:-8080}", "--host", "${GPUWORKS_WEB_HOST:-0.0.0.0}", "--base", "${GPUWORKS_BASE_PATH:-/}"]
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    environment:
+      MODEL_URL: ${GPUWORKS_GATEWAY_URL:-http://localhost:8000/v1}
+      MODEL_KEY: ${GPUWORKS_GATEWAY_KEY:-none}
+      MODE: plain
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/shared:ro
+      - ${GPUWORKS_INSTANCE_DATA:-./instance}/notes:/shared/notes
+    x-gpuworks:
+      web:
+        health_path: /healthz
+        base_path: true
+      gateway: true
+      sandbox: docker
+      volume_labels:
+        /shared: {en: Shared files, zh: 共享文件}

@@ -41,6 +41,12 @@ var routeDocs = map[string]string{
 
 	"/api/v1/apikeys": "API key 列表（管理员可见全部，普通用户仅自己拥有的 key），每项含只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
 
+	"/api/v1/app-catalog": "已安装的应用，按名称排序：`{items:[{name,title,description,source,trusted,resident,entry_mode,gateway,sandbox,data,views,jobs,instances,created_at,updated_at}], total}`；`title`、`description` 为 `{en,zh}`；`source` 为 `builtin` 或 `imported`；`resident` 表示有常驻服务（可以创建实例）；`entry_mode` 为 `path`（被信任且常驻服务声明 `web.base_path`）、`port`（其他有网页的）或 `none`；`gateway`、`sandbox`（`docker` 或空串）是常驻服务要的能力；`data` 为 `{prefer,allow_local}`，不存数据时为 null；`views` 为 `[{key,path,label}]`；`jobs` 为 `[{name,title,description,gpus,params:[{name,type,default,required,title,description,min,max,options}]}]`，是运行任务的表单字典（`default`、`min`、`max` 没有时为 null）；`instances` 是实例数",
+
+	"/api/v1/app-instances": "全部实例，按创建时间排序：`{items:[...], total}`，每项 `{id,name,app,title,node_uuid,node_name,storage_id,storage_name,storage_type,desired,state,code,message,progress,generation,entry_mode,entry_port,web_port,gateway_port,sandbox,created_at,updated_at}`；`desired` 为 `running` 或 `stopped`；`state` 为 `pending`、`node_offline` 或节点报告的 `pulling`、`starting`、`running`、`stopped`、`failed`、`removing`；`code` 是失败的稳定码（节点报告的 `APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_RUNTIME_UNSUPPORTED`，平台设置的 `APP_SPEC_UNRESOLVED`），没有时为空串，`message` 是英文细节；`progress` 是拉镜像的进度（0 到 1，只在 `pulling` 时非 0）；`entry_port` 还没有分配时为 0；`web_port`、`gateway_port` 是实例在节点回环地址上的端口，没有时为 0；`sandbox` 为 `{available,reason,containers,memory_bytes}`，是节点最近报告的代码沙箱",
+
+	"/api/v1/app-instances/{}": "一个实例：列表里的一项，加 `access` 与 `data_dirs`。`access` 为 `{gateway_url, gateway_key_masked}`，应用不访问模型时为 null；`data_dirs` 为 `[{path,mount,read_only,label}]`，`path` 相对存储根，`mount` 是容器内路径，`label` 为 `{en,zh}` 或 null，父目录在前，应用不存数据时为 `[]`",
+
 	"/api/v1/auth/complete": "在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台",
 
 	"/api/v1/auth/me": "返回当前用户与实时权限；不延长空闲期限",

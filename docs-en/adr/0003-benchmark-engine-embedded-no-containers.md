@@ -4,4 +4,6 @@ This replaces the original EvalScope container approach: the load generator is e
 
 The old container-based jobs pipeline (`store.Job`, the agent jobEngine, and the evalscope plugin) is removed in full. Retrieve it from Git history if container-based tasks are needed.
 
-<!-- translation-source-sha256: 22f9a7a4ae72120a531c94f745d1153d159a4dfe8c3ed41e03c12b64d1bfffe8 # ADR 0003: Embed the Benchmark Engine in the Binaries Without External Tools or Containers -->
+2026-12-01: the scope is amended by [ADR 0094](0094-apps-as-installed-compose-files.md): this decision binds only performance benchmarking, whose results the platform parses; capability evaluation and other third-party tools run in containers as apps, and the platform does not parse their results.
+
+<!-- translation-source-sha256: 06769434a618c6437adaa843f3576188492602cceb6c0615feb09de47bca180a # ADR 0003: Embed the Benchmark Engine in the Binaries Without External Tools or Containers -->

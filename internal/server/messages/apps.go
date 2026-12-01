@@ -1,0 +1,47 @@
+package messages
+
+// Codes of apps (docs/how-to/run-apps.md): why an app could not be installed
+// or deleted, and why an app instance could not be created or acted on.
+// Raised by package apps, answered by the api layer. What a node reports
+// about a running instance is proto.ErrorApp*.
+const (
+	// ErrorAppFileInvalid: the app's compose file has {count} problems; the
+	// response lists each with its path and code.
+	ErrorAppFileInvalid = "APP_FILE_INVALID"
+	// ErrorAppNotInstalled: no app {app} is installed.
+	ErrorAppNotInstalled = "APP_NOT_INSTALLED"
+	// ErrorAppBuiltin: {app} ships with the server; it cannot be replaced or
+	// deleted, only an app of another name imported.
+	ErrorAppBuiltin = "APP_BUILTIN"
+	// ErrorAppInUse: {app} still has {instances} instances; delete them
+	// first.
+	ErrorAppInUse = "APP_IN_USE"
+	// ErrorAppJobsOnly: {app} has only jobs and no resident service, so it
+	// has no instance to create.
+	ErrorAppJobsOnly = "APP_JOBS_ONLY"
+	// ErrorAppInstanceNotFound: no app instance {id}.
+	ErrorAppInstanceNotFound = "APP_INSTANCE_NOT_FOUND"
+	// ErrorAppInstanceNameInvalid: {name} is not an instance name (a
+	// lowercase letter, then up to 39 lowercase letters, digits or hyphens).
+	ErrorAppInstanceNameInvalid = "APP_INSTANCE_NAME_INVALID"
+	// ErrorAppInstanceNameTaken: another instance is named {name}.
+	ErrorAppInstanceNameTaken = "APP_INSTANCE_NAME_TAKEN"
+	// ErrorAppStorageUnavailable: storage {storage} cannot hold {app}'s data
+	// ({reason}: required, missing, disabled, or local while the app needs a
+	// shared one); or a storage was given to an app that keeps no data
+	// (unused).
+	ErrorAppStorageUnavailable = "APP_STORAGE_UNAVAILABLE"
+	// ErrorAppNoEligibleNode: no online node that runs apps has storage
+	// {storage} ready and writable (0: the app keeps no data).
+	ErrorAppNoEligibleNode = "APP_NO_ELIGIBLE_NODE"
+	// ErrorAppNodeUnsupported: node {node} cannot run the app ({reason}:
+	// missing, offline, agent (it does not run apps), storage (not ready or
+	// not writable there)).
+	ErrorAppNodeUnsupported = "APP_NODE_UNSUPPORTED"
+	// ErrorAppPortsExhausted: node {node} has no free ports in {start}-{end}.
+	ErrorAppPortsExhausted = "APP_PORTS_EXHAUSTED"
+	// ErrorAppSpecUnresolved: the instance's app file could not be resolved
+	// into what its node runs ({count} problems, the first {first}); set as
+	// the instance's state by the server.
+	ErrorAppSpecUnresolved = "APP_SPEC_UNRESOLVED"
+)

@@ -112,6 +112,9 @@ func (s *Session) buildReplay() (proto.DesiredState, uint, error) {
 	if err := s.hub.planReplay(node, &ds); err != nil {
 		return proto.DesiredState{}, 0, err
 	}
+	if err := s.fillApps(node.ID, &ds); err != nil {
+		return proto.DesiredState{}, 0, err
+	}
 	if err := s.completeNetworkConfig(node, &ds.Network); err != nil {
 		return proto.DesiredState{}, 0, err
 	}

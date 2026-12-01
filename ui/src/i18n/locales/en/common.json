@@ -1165,7 +1165,22 @@
     "IDENTITY_USERNAME_TAKEN": "Another account already has the username {{username}}.",
     "IDENTITY_SOURCE_CONFLICT": "The identity source {{source}} belongs to another extension, or this extension did not declare it.",
     "IDENTITY_SOURCE_UNAVAILABLE": "Signing in through this identity source is not available now. Sign in another way, or ask an administrator.",
-    "IDENTITY_SIGN_IN_FAILED": "{{label}} did not confirm this sign-in. Try again, or sign in another way."
+    "IDENTITY_SIGN_IN_FAILED": "{{label}} did not confirm this sign-in. Try again, or sign in another way.",
+    "APP_FILE_INVALID": "The app file has {{count}} problems; each is listed with where it is in the file.",
+    "APP_NOT_INSTALLED": "No app {{app}} is installed.",
+    "APP_BUILTIN": "{{app}} ships with the server; it cannot be replaced or deleted. Import your version under another name.",
+    "APP_IN_USE": "{{app}} still has {{instances}} instances; delete them before uninstalling the app.",
+    "APP_JOBS_ONLY": "{{app}} has only jobs and no resident service, so it has no instance to create.",
+    "APP_INSTANCE_NOT_FOUND": "No app instance {{id}}.",
+    "APP_INSTANCE_NAME_INVALID": "{{name}} is not an instance name: start with a lowercase letter, then up to 39 lowercase letters, digits or hyphens.",
+    "APP_INSTANCE_NAME_TAKEN": "Another app instance is already named {{name}}; choose another name.",
+    "APP_STORAGE_UNAVAILABLE": "Storage {{storage}} cannot hold the app's data ({{reason}}). Choose an enabled storage the app accepts.",
+    "APP_NO_ELIGIBLE_NODE": "No online node that runs apps can hold the instance with this storage. Bring one online or choose another storage.",
+    "APP_NODE_UNSUPPORTED": "Node {{node}} cannot run the instance ({{reason}}).",
+    "APP_PORTS_EXHAUSTED": "Node {{node}} has no free app ports in {{start}}-{{end}}; delete an instance there or choose another node.",
+    "APP_SPEC_UNRESOLVED": "The app file could not be turned into what the node runs ({{count}} problems, first {{first}}). Import a corrected file.",
+    "APPS_NOT_CONFIGURED": "Apps are not available on this server.",
+    "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

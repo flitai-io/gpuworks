@@ -1,0 +1,221 @@
+package apps
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+
+	"gpuworks.ai/gpuworks/internal/appspec"
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+// instanceNameRE is an instance name: what an app name may be, so the
+// default (the app's own name) always is one.
+var instanceNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+
+// ValidInstanceName reports whether name may name an instance.
+func ValidInstanceName(name string) bool { return instanceNameRE.MatchString(name) }
+
+// nameCandidates is how many default names one read tries.
+const nameCandidates = 32
+
+// newInstanceID returns a fresh instance ID: "app-" and 12 random hex digits.
+func newInstanceID() (string, error) {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return "app-" + hex.EncodeToString(b[:]), nil
+}
+
+// instanceName is the name a new instance gets: the one asked for, which
+// must be free, or the app's name, then "<app>-2", "-3"... while taken.
+func (s *Service) instanceName(app, asked string) (string, error) {
+	if asked != "" {
+		if !ValidInstanceName(asked) {
+			return "", messages.NewProductError(messages.ErrorAppInstanceNameInvalid,
+				strconv.Quote(asked)+" is not an instance name (a lowercase letter, then up to 39 lowercase letters, digits or hyphens)",
+				map[string]any{"name": asked})
+		}
+		taken, err := s.store.TakenAppInstanceNames([]string{asked})
+		if err != nil {
+			return "", err
+		}
+		if taken[asked] {
+			return "", nameTaken(asked)
+		}
+		return asked, nil
+	}
+	for from := 1; ; from += nameCandidates {
+		var names []string
+		for n := from; n < from+nameCandidates; n++ {
+			name := app
+			if n > 1 {
+				suffix := "-" + strconv.Itoa(n)
+				name = app[:min(len(app), 40-len(suffix))] + suffix
+			}
+			names = append(names, name)
+		}
+		taken, err := s.store.TakenAppInstanceNames(names)
+		if err != nil {
+			return "", err
+		}
+		for _, name := range names {
+			if !taken[name] {
+				return name, nil
+			}
+		}
+	}
+}
+
+func nameTaken(name string) error {
+	return messages.NewProductError(messages.ErrorAppInstanceNameTaken, "another app instance is named "+name, map[string]any{"name": name})
+}
+
+// Reasons a named node cannot take an instance (APP_NODE_UNSUPPORTED).
+const (
+	nodeMissing = "missing"
+	nodeOffline = "offline"
+	nodeNoApps  = "agent"
+	nodeStorage = "storage"
+)
+
+// checkStorage checks the storage an instance would keep its data on: an
+// app that keeps data needs an enabled storage, shared unless the app
+// allows a local one; an app that keeps none takes none.
+func (s *Service) checkStorage(app string, spec *appspec.Spec, storageID uint) error {
+	unavailable := func(storage any, reason string) error {
+		return messages.NewProductError(messages.ErrorAppStorageUnavailable,
+			fmt.Sprintf("storage %v cannot hold app %s's data (%s)", storage, app, reason),
+			map[string]any{"storage": storage, "reason": reason, "app": app})
+	}
+	if spec.Data == nil {
+		if storageID != 0 {
+			return unavailable(storageID, "unused")
+		}
+		return nil
+	}
+	if storageID == 0 {
+		return unavailable(0, "required")
+	}
+	storage, err := s.store.AppStorage(storageID)
+	if errors.Is(err, approw.ErrNotFound) {
+		return unavailable(storageID, "missing")
+	}
+	if err != nil {
+		return err
+	}
+	if !storage.Enabled {
+		return unavailable(storage.Name, "disabled")
+	}
+	if !proto.StorageShared(storage.Type) && !allowsLocal(spec) {
+		return unavailable(storage.Name, "local")
+	}
+	return nil
+}
+
+// candidates are the nodes that can take the instance, best first: online,
+// their agent running apps, the storage ready and writable there; fewer
+// instances first, then the older node. A named node is the only candidate,
+// or refused with the reason.
+func (s *Service) candidates(nodeUUID string, storageID uint) ([]approw.Node, error) {
+	var nodes []approw.Node
+	var err error
+	if storageID != 0 {
+		nodes, err = s.store.AppStorageNodes(storageID)
+	} else if nodeUUID == "" {
+		nodes, err = s.store.OnlineAppNodes()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if nodeUUID != "" {
+		return s.namedNode(nodeUUID, storageID, nodes)
+	}
+	var out []approw.Node
+	for _, node := range nodes {
+		if s.nodes.Online(node.UUID) && hasCap(s.nodes.NodeCaps(node.UUID), proto.CapApps) {
+			out = append(out, node)
+		}
+	}
+	if len(out) == 0 {
+		return nil, messages.NewProductError(messages.ErrorAppNoEligibleNode, "no online node that runs apps can hold the instance",
+			map[string]any{"storage": storageID})
+	}
+	load, err := s.store.AppInstanceCountsByNode()
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if load[out[i].ID] != load[out[j].ID] {
+			return load[out[i].ID] < load[out[j].ID]
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (s *Service) namedNode(nodeUUID string, storageID uint, storageNodes []approw.Node) ([]approw.Node, error) {
+	unsupported := func(name, reason string) error {
+		return messages.NewProductError(messages.ErrorAppNodeUnsupported, "node "+name+" cannot run the instance ("+reason+")",
+			map[string]any{"node": name, "reason": reason})
+	}
+	node, err := s.store.AppNodeByUUID(nodeUUID)
+	if errors.Is(err, approw.ErrNotFound) {
+		return nil, unsupported(nodeUUID, nodeMissing)
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !s.nodes.Online(node.UUID):
+		return nil, unsupported(node.Name, nodeOffline)
+	case !hasCap(s.nodes.NodeCaps(node.UUID), proto.CapApps):
+		return nil, unsupported(node.Name, nodeNoApps)
+	case storageID != 0 && !containsNode(storageNodes, node.ID):
+		return nil, unsupported(node.Name, nodeStorage)
+	}
+	return []approw.Node{node}, nil
+}
+
+func containsNode(nodes []approw.Node, id uint) bool {
+	for _, n := range nodes {
+		if n.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// pickPorts gives an instance count ports on node from the apps' range,
+// none another instance there holds.
+func (s *Service) pickPorts(node approw.Node, count int) ([]int, error) {
+	if count == 0 {
+		return nil, nil
+	}
+	rows, err := s.store.AppInstancesForNode(node.ID)
+	if err != nil {
+		return nil, err
+	}
+	used := map[int]bool{}
+	for _, row := range rows {
+		used[row.WebPort], used[row.GatewayPort] = true, true
+	}
+	var out []int
+	for port := s.ports.Start; port <= s.ports.End && len(out) < count; port++ {
+		if !used[port] {
+			out = append(out, port)
+		}
+	}
+	if len(out) < count {
+		return nil, messages.NewProductError(messages.ErrorAppPortsExhausted, "node "+node.Name+" has no free ports for the instance",
+			map[string]any{"node": node.Name, "start": s.ports.Start, "end": s.ports.End})
+	}
+	return out, nil
+}
