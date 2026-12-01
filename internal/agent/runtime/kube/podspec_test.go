@@ -25,7 +25,8 @@ func TestTranslateDockerArgs(t *testing.T) {
 	if err != nil || tr.RuntimeClass != "ascend" || !tr.HostPID || tr.Privileged {
 		t.Fatalf("ascend translation = %+v, %v", tr, err)
 	}
-	for _, bad := range [][]string{{"--memory=1g"}, {"--network", "bridge"}, {"--gpus"}, {"-v", "relative:/x"}, {"-v", "/a:/b:z"}, {"-v", "/a"}, {"positional"}, {"--shm-size", "lots"}} {
+	for _, bad := range [][]string{{"--memory=1g"}, {"--network", "bridge"}, {"--gpus"}, {"-v", "relative:/x"}, {"-v", "/a:/b:z"}, {"-v", "/a"}, {"positional"}, {"--shm-size", "lots"},
+		{"--stop-timeout"}, {"--stop-timeout=0"}, {"--stop-timeout=-1"}, {"--stop-timeout=26"}} {
 		if _, err := translateDockerArgs(bad); err == nil {
 			t.Fatalf("translateDockerArgs(%q) accepted", bad)
 		}
@@ -45,6 +46,9 @@ func TestInstancePod(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := pod.Spec
+	if s.TerminationGracePeriodSeconds == nil || *s.TerminationGracePeriodSeconds != 30 {
+		t.Fatalf("pod termination grace period = %v, want 30s", s.TerminationGracePeriodSeconds)
+	}
 	c := s.Containers[0]
 	if pod.Metadata.Name != spec.Name || pod.Metadata.Namespace != "gw" || pod.Metadata.Labels[LabelRole] != RoleInstance || pod.Metadata.Labels[LabelNode] != "n1" ||
 		pod.Metadata.Annotations[AnnotationCards] != "GPU-2" || len(pod.Metadata.OwnerReferences) != 1 {

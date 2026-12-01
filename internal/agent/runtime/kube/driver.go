@@ -443,10 +443,10 @@ func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, er
 }
 
 // Stop implements runtime.Driver. A pod cannot be stopped and kept, so this
-// deletes it gracefully; Remove then finds nothing to do.
+// deletes it using the pod's configured grace period; Remove then finds
+// nothing to do.
 func (d *Driver) Stop(ctx context.Context, id string) error {
-	grace := int64(30)
-	if err := d.o.API.Delete(ctx, kubeapi.PodPath(d.o.Namespace, id), &grace); err != nil {
+	if err := d.o.API.Delete(ctx, kubeapi.PodPath(d.o.Namespace, id), nil); err != nil {
 		return err
 	}
 	return d.waitGone(ctx, id, 45*time.Second)

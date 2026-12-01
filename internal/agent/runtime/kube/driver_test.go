@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -188,6 +190,49 @@ func (r *rig) holdPods() []string {
 
 func spec(name string, gpus ...int) runtime.WorkloadSpec {
 	return runtime.WorkloadSpec{Name: name, Image: "img:1", Env: map[string]string{}, GPUIndexes: gpus, HostNetwork: true}
+}
+
+func TestStopUsesPodGracePeriod(t *testing.T) {
+	s := spec("gpuworks-aaaaaaaaaaaa")
+	s.DockerArgs = []string{"--stop-timeout", "20"}
+	pod, err := instancePod(s, podOptions{Namespace: testNS, NodeName: testNode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grace := pod.Spec.TerminationGracePeriodSeconds; grace == nil || *grace != 20 {
+		t.Errorf("pod termination grace = %v, want 20s", grace)
+	}
+	deleted := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != kubeapi.PodPath(testNS, s.Name) {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		switch r.Method {
+		case http.MethodDelete:
+			body, err := io.ReadAll(r.Body)
+			if err != nil || len(body) != 0 || r.URL.RawQuery != "" {
+				t.Errorf("DELETE overrides pod grace: body=%q query=%q err=%v", body, r.URL.RawQuery, err)
+			}
+			deleted <- struct{}{}
+			w.WriteHeader(http.StatusOK)
+		case http.MethodGet:
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+	client := kubeapi.New(server.URL, func() (string, error) { return "test-token", nil }, server.Client())
+	driver := New(Options{API: client, Namespace: testNS, NodeName: testNode})
+	if err := driver.Stop(t.Context(), s.Name); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-deleted:
+	default:
+		t.Fatal("Stop did not delete the pod")
+	}
 }
 
 func TestRunStatusLogsRemoveWithoutADevicePlugin(t *testing.T) {

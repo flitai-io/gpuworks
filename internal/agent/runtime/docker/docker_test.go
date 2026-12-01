@@ -101,6 +101,33 @@ func installFakeDocker(t *testing.T, body string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+func TestStopUsesBoundedContainerTimeout(t *testing.T) {
+	installFakeDocker(t, `case "$*" in
+	'container inspect --format {{json .Config.StopTimeout}} workload')
+		printf '%s\n' "$INSPECT_TIMEOUT"
+		[ -z "$INSPECT_FAILED" ] || exit 1 ;;
+	*) [ "$*" = "stop ${EXPECTED_TIMEOUT:+-t $EXPECTED_TIMEOUT }workload" ] || exit 42 ;;
+	esac`)
+	for _, tc := range []struct{ name, output, failed, want string }{
+		{"configured", "warning\n20", "", "20"},
+		{"immediate", "0", "", "0"},
+		{"legacy", "null", "", "10"},
+		{"malformed", "invalid", "", "10"},
+		{"unlimited", "-1", "", "10"},
+		{"over budget", "26", "", "10"},
+		{"inspect failed", "20", "yes", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("INSPECT_TIMEOUT", tc.output)
+			t.Setenv("INSPECT_FAILED", tc.failed)
+			t.Setenv("EXPECTED_TIMEOUT", tc.want)
+			if err := New().Stop(t.Context(), "workload"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestPullReturnsWhenHelperInheritsProgressPipe(t *testing.T) {
 	dir := t.TempDir()
 	readyFile := filepath.Join(dir, "helper.ready")

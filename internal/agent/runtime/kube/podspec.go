@@ -64,12 +64,13 @@ type dockerTranslation struct {
 	CapAdd       []string
 	Groups       []int64
 	ShmBytes     int64
+	StopTimeout  int64
 }
 
 // dockerOptionsWithValues are the translated options that take a value.
 var dockerOptionsWithValues = map[string]bool{"--gpus": true, "--device": true, "--runtime": true, "--ipc": true, "--pid": true, "--ulimit": true,
 	"--cap-add": true, "--shm-size": true, "--security-opt": true, "--network": true, "--net": true, "--group-add": true, "-e": true, "--env": true,
-	"-v": true, "--volume": true}
+	"-v": true, "--volume": true, "--stop-timeout": true}
 
 // translateDockerArgs turns the docker run options a workload carries into
 // pod settings. Every option the platform or a template is known to pass is
@@ -126,6 +127,14 @@ func translateDockerArgs(args []string) (dockerTranslation, error) {
 			t.ShmBytes = n
 		case "--security-opt":
 			t.Privileged = true
+		case "--stop-timeout":
+			// A Pod grace period of zero removes its API object before the
+			// kubelet confirms that the workload and its GPU allocation ended.
+			seconds, err := strconv.ParseInt(val, 10, 64)
+			if err != nil || seconds <= 0 || seconds > runtime.MaxCLIStopTimeoutSeconds {
+				return t, fmt.Errorf("docker option --stop-timeout=%s: expected 1..%d seconds for a pod", val, runtime.MaxCLIStopTimeoutSeconds)
+			}
+			t.StopTimeout = seconds
 		case "--network", "--net":
 			if val != "host" {
 				return t, fmt.Errorf("docker option --network=%s cannot be expressed in a host-network pod", val)
@@ -277,6 +286,9 @@ func instancePod(spec runtime.WorkloadSpec, o podOptions) (kubeapi.Pod, error) {
 		c.SecurityContext = sc
 	}
 	grace := int64(30)
+	if tr.StopTimeout > 0 {
+		grace = tr.StopTimeout
+	}
 	pod := kubeapi.Pod{
 		APIVersion: "v1", Kind: "Pod",
 		Metadata: kubeapi.ObjectMeta{

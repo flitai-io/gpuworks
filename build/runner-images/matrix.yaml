@@ -101,6 +101,16 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:19216f47d43e59068266bb4d6d0150f3dea74f202a97e2e3142eeca8240bde9d
     platforms: [linux/amd64]
     manual_only: true
+  - id: cuda13.0-strata0.1.59
+    revision: r5
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9
+    platforms: [linux/amd64]
+    # This adapter requires the DeepSeek template and its six pinned mounts.
+    manual_only: true
+    note: DeepSeek-V4.1-Flash-1017 GGUF with the Strata v0.2.13 adapter and native 0.1.59 engine.
   - id: cann8.5-vllm0.18.0
     revision: r1
     backend: cann

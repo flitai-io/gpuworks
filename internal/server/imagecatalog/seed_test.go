@@ -269,11 +269,10 @@ func TestSyncSeedSkipsConflicts(t *testing.T) {
 	}
 }
 
-// The embedded seed is the gpuworks-runner matrix: every version is an
-// immutable runner tag with its two public copies (quay, SWR) and nothing
-// else - an internal registry is an installation's own rule - every accelerator framework the
-// product supports has images, and no launch defaults or vendor labels ride
-// along (the generator itself is tested in cmd/gpuworks-image-manifest).
+// The embedded seed uses immutable runner tags. Pipeline-built images list
+// both public mirrors, while digest-pinned prebuilt images list their
+// published copies. Every supported accelerator framework has images, and
+// the seed carries no launch defaults or vendor labels.
 func TestBuiltinSeedIsRunnerMatrix(t *testing.T) {
 	var seed manifest.Manifest
 	if err := json.Unmarshal(seedJSON, &seed); err != nil {
@@ -286,6 +285,13 @@ func TestBuiltinSeedIsRunnerMatrix(t *testing.T) {
 			t.Fatalf("seed series %s carries common args/env", series.Name)
 		}
 		for _, image := range series.Versions {
+			if image.ImageRef == "quay.io/gpuworks/gpuworks-runner:"+image.Name {
+				if image.RegistryDigest == "" || len(image.RegistrySources) != 1 ||
+					image.RegistrySources[0] != "gpuworks/gpuworks-runner:"+image.Name {
+					t.Fatalf("prebuilt artifact %s requires a registry digest and its Docker Hub copy: %+v", image.ImageRef, image)
+				}
+				continue
+			}
 			if strings.HasPrefix(image.ImageRef, "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:") {
 				if image.RegistryDigest == "" {
 					t.Fatalf("prebuilt artifact %s has no registry digest", image.ImageRef)

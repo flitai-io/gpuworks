@@ -195,7 +195,7 @@ func resolveOnSomePlacement(engine deploy.Engine, vendor string, spec inferencec
 		if spec.Placement != nil && strings.TrimSpace(spec.Placement.Resolver) != "" {
 			accepted := false
 			for _, memory := range sweepCardMemoriesGiB {
-				card := placement.GPU{Count: gpus, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
+				card := placement.GPU{NodeArch: "amd64", Count: gpus, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
 				for index := 0; index < gpus; index++ {
 					card.Indexes = append(card.Indexes, index)
 					card.Names = append(card.Names, spec.GPUs.Name)

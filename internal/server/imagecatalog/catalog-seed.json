@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
-  "catalog_version": "2026-11-27.ce83219c",
-  "sha256": "17015549b792f77da83808f9877d957d1409b3b7c649bbb1c1759f833aae4909",
+  "catalog_version": "2026-11-27.fb44511c",
+  "sha256": "79718425b9e6f487d82e28a04b53a7a3ab55c9b525ac07828cf1df2148fec766",
   "series": [
     {
       "name": "MLX Audio · Metal",
@@ -253,6 +253,19 @@
       "purpose": "inference",
       "framework": "cuda",
       "versions": [
+        {
+          "name": "cuda13.0-strata0.1.59-r5",
+          "image_ref": "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5",
+          "engine_version": "0.1.59",
+          "framework_version": "13.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5"
+          ],
+          "registry_digest": "sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9",
+          "auto_select": "manual",
+          "notes": "DeepSeek-V4.1-Flash-1017 GGUF with the Strata v0.2.13 adapter and native 0.1.59 engine."
+        },
         {
           "name": "cuda13.0-strata0.1.38-r5",
           "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.1.38-r5",
