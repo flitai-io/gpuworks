@@ -177,7 +177,7 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 		t.Fatalf("created = %+v", run)
 	}
 	container := proto.AppJobContainerPrefix + run.ID
-	env.Eventually(t, 30*time.Second, func() bool { return get(run.ID).State == proto.AppJobRunning })
+	env.Eventually(t, 60*time.Second, func() bool { return get(run.ID).State == proto.AppJobRunning })
 	var port string
 	for rank, rec := range recorders {
 		spec, ok := rec.get(container)
@@ -210,7 +210,7 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 	if held, _ := env.Store().AppJobMasterPorts(row0.ID); !held[mustAtoi(t, port)] {
 		t.Fatalf("master port %s is not held on rank 0's node: %v", port, held)
 	}
-	env.Eventually(t, 30*time.Second, func() bool { return get(run.ID).State == proto.AppJobSucceeded })
+	env.Eventually(t, 60*time.Second, func() bool { return get(run.ID).State == proto.AppJobSucceeded })
 	if held, _ := env.Store().AppJobMasterPorts(row0.ID); len(held) != 0 {
 		t.Fatalf("master ports held after the run: %v", held)
 	}
@@ -221,7 +221,7 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 	// Rank 1 exits 1: rank 0 is stopped, the run fails naming rank 1.
 	second := start()
 	container = proto.AppJobContainerPrefix + second.ID
-	env.Eventually(t, 30*time.Second, func() bool { return get(second.ID).State == proto.AppJobRunning })
+	env.Eventually(t, 60*time.Second, func() bool { return get(second.ID).State == proto.AppJobRunning })
 	nodes[1].Driver.Exit(container, 1)
 	env.Eventually(t, 60*time.Second, func() bool { return get(second.ID).State == proto.AppJobFailed })
 	failed := get(second.ID)

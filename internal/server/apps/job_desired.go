@@ -340,9 +340,45 @@ func (s *Service) jobEvent(key, reason string, failed map[string]bool) {
 		if reason != approw.ChangeJobRunCreated {
 			s.cancelUnreachableByID(id)
 		}
+	case approw.ChangeJobRunStatus:
+		// The bus coalesces a backlog by key, newest first, so a ranks
+		// change can arrive as the status change that followed it: what the
+		// ranks are owed is read from the run itself.
+		if err := s.pushIfRanksOwed(id); err != nil {
+			s.log.Warn("send job run to its nodes", "run", id, "err", err)
+			failed[key] = true
+		}
 	case approw.ChangeJobRunDeleted:
 		delete(failed, key)
 	}
+}
+
+// pushIfRanksOwed sends a run over several nodes to its nodes when their
+// bodies have changed since they were sent: every rank is ready and not
+// all have started (the wait is lifted), or the run is being canceled (a
+// rank failed). Sending again is harmless; a node takes a body it has as is.
+func (s *Service) pushIfRanksOwed(id string) error {
+	js, err := s.jobStore()
+	if err != nil {
+		return nil
+	}
+	run, err := js.AppJobRunByID(id)
+	if errors.Is(err, approw.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !run.MultiNode() || proto.AppJobRunFinal(run.State) {
+		return nil
+	}
+	if run.State == proto.AppJobCanceling || (run.StartedAt == nil && allRanksReady(run)) {
+		if err := s.pushJobRun(id); err != nil {
+			return err
+		}
+		s.cancelUnreachableByID(id)
+	}
+	return nil
 }
 
 // cancelUnreachableByID ends the ranks of a canceling run that their nodes

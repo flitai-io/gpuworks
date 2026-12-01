@@ -127,6 +127,13 @@ func TestARunOverTwoNodesSucceedsWhenEveryRankDoes(t *testing.T) {
 		t.Fatalf("one rank ready = %+v", got)
 	}
 	r.report(t, r.b, run.ID, proto.AppJobReady, nil)
+	// The bus may hand the ranks change over as the status change that
+	// followed it (it coalesces a backlog by key): either sends the bodies.
+	before := len(r.nodes.pushed(r.a.UUID))
+	r.svc.jobEvent(approw.JobRunKey(run.ID), approw.ChangeJobRunStatus, map[string]bool{})
+	if pushed := r.nodes.pushed(r.a.UUID); len(pushed) != before+1 || pushed[len(pushed)-1].AppJobRuns[0].WaitForRanks {
+		t.Fatalf("a status change after both ranks were ready sent %+v", pushed[before:])
+	}
 	for _, node := range []*store.Node{r.a, r.b} {
 		if got := r.body(t, node, run.ID); got.WaitForRanks || got.Done || got.Cancel {
 			t.Fatalf("node %s after both ready = %+v", node.Name, got)
