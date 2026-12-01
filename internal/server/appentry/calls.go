@@ -321,11 +321,10 @@ func cleanCallPath(escaped string) (string, string) {
 // writeCallError answers in the management API's error shape: the English
 // text, the stable code and its params.
 func writeCallError(w http.ResponseWriter, status int, code, message string, params map[string]any) {
-	body := map[string]any{"error": message, "code": code}
-	if len(params) > 0 {
-		body["params"] = params
-	}
-	writeCallJSON(w, status, body)
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	messages.WriteHTTPError(w, status, messages.NewProductError(code, message, params))
 }
 
 func writeCallJSON(w http.ResponseWriter, status int, v any) {
