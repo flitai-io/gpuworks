@@ -137,6 +137,7 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 // GORM updates them.
 func editColumnValues(next *Deployment) map[string]any {
 	return map[string]any{
+		"name":         next.Name,
 		"quick_params": next.QuickParams, "extra_args": next.ExtraArgs, "container_overrides": next.ContainerOverrides,
 		"image": next.Image, "template_snapshot": next.CatalogSelectionSnapshot, "template_deviated": next.TemplateDeviated,
 		"sleepable": next.Sleepable, "VRAMLimitBytes": next.VRAMLimitBytes, "partition_backend": next.PartitionBackend,
@@ -159,7 +160,7 @@ func sameEditBasis(current, read *Deployment) bool {
 	}
 	return current.State == read.State && current.ModelID == read.ModelID && current.TemplateID == read.TemplateID &&
 		current.TemplateSpecSource == read.TemplateSpecSource && current.TemplateSpecName == read.TemplateSpecName &&
-		current.Engine == read.Engine && current.Name == read.Name && current.ServedName == read.ServedName &&
+		current.Engine == read.Engine && current.ServedName == read.ServedName &&
 		current.NNodes == read.NNodes && current.NodeIDs == read.NodeIDs && current.SaveToStorageID == read.SaveToStorageID &&
 		current.MasterAddr == read.MasterAddr && current.MasterPort == read.MasterPort
 }
