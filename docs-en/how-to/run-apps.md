@@ -34,11 +34,11 @@ The Apps page, under Inference Services in the side menu, has two tabs:
 
 ### Built-in apps
 
-The server ships the first-party apps `gpu-burn` (GPU burn-in) and `comm-test` (communication test); their compose files are compiled into the server, and their source is in the repository's `apps/` directory. The server installs them at every start: source `builtin`, trusted; when a file changed (the server was upgraded) the app is replaced and its instances get a new generation, their containers recreated from the new content; an unchanged file changes nothing. When an administrator has imported an app of the same name, the built-in app does not overwrite it, and the server logs that it skipped it.
+The server ships the first-party apps `gpu-burn` (GPU burn-in), `comm-test` (communication test) and `evalscope` (EvalScope model evaluation, see the example under opening an instance's web interface); their compose files are compiled into the server, and their source is in the repository's `apps/` directory. The server installs them at every start: source `builtin`, trusted; when a file changed (the server was upgraded) the app is replaced and its instances get a new generation, their containers recreated from the new content; an unchanged file changes nothing. When an administrator has imported an app of the same name, the built-in app does not overwrite it, and the server logs that it skipped it.
 
 When a newer server no longer ships a built-in app: one without instances is uninstalled; one that still has instances is kept, its instances keep running, `removable` becomes `true`, and once all its instances are deleted it can be uninstalled like an imported app.
 
-The built-in apps' images (`gpuworks/app-gpu-burn:<version>`, `gpuworks/app-comm-test:<version>`) must be pullable from the nodes; when the pull fails, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. In an offline site, first configure a pull source in the pull settings that has these images.
+The built-in apps' images (`gpuworks/app-gpu-burn:<version>`, `gpuworks/app-comm-test:<version>`, `gpuworks/app-evalscope:<version>`) must be pullable from the nodes; when the pull fails, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. In an offline site, first configure a pull source in the pull settings that has these images.
 
 ## Create an instance
 
@@ -81,7 +81,7 @@ Each entry is `IP:port` or `IP:start-end`, ports 1024 or above, at most 100 in a
 
 **How an app knows who is asking.** In both modes every request the platform forwards carries an `X-GPUWorks-Identity` header naming the account, signed with the instance's own secret (`GPUWORKS_IDENTITY_SECRET`) and valid for 60 seconds; a header of that name the browser sent is replaced. Its format and how to verify it are in [App Format](../reference/app-format.md#身份头).
 
-**Example: the model evaluation app.** [`apps/evalscope`](../../apps/evalscope/README.md) in the repository is a complete example: a resident service with two views (Eval Studio and EvalScope's classic interface), the model gateway, the code sandbox and data directories. It declares `web.base_path: true`, so a trusted instance opens at `/app/<instance name>/`. With `GPUWORKS_IDENTITY_SECRET` set it verifies the identity header on every request except its health check and refuses cross-origin writes, and it serves generated reports and other HTML under a sandbox CSP so that they never run scripts in the console's origin. Off the platform, `docker compose up` in its directory runs it.
+**Example: the model evaluation app.** The built-in app `evalscope` (source in the repository's [`apps/evalscope`](../../apps/evalscope/README.md)) is a complete example: a resident service with two views (Eval Studio and EvalScope's classic interface), the model gateway, the code sandbox and data directories. It declares `web.base_path: true` and, as a built-in app, is trusted, so its instances open at `/app/<instance name>/` (entry mode `path`); it has no jobs and needs no GPU. With `GPUWORKS_IDENTITY_SECRET` set it verifies the identity header on every request except its health check and refuses cross-origin writes, and it serves generated reports and other HTML under a sandbox CSP so that they never run scripts in the console's origin. Off the platform, `docker compose up` in its directory runs it.
 
 ## An instance's state
 
@@ -187,9 +187,9 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 8e04082e1989a9d5655ce8eef46fa3ba8dc51d55a4c03c11af124445dfbe51d9 # Install Apps and Run Instances -->
 <!-- translation-source-sha256: 6bbbfcfabe90defc2e88f2dfd568a2b4af543cc89eac3d8bac82690241aa1ca0 ## In the console -->
 <!-- translation-source-sha256: 34072e4647eb81ce7266aefaea697fbbe97f3417cffdf77fa8c7c736c0ff82fc ## Install an app -->
-<!-- translation-source-sha256: 809703cc57d38ede7aba3e746b78274064a342a32e442bc1ed6feed72d8c76e7 ### Built-in apps -->
+<!-- translation-source-sha256: b76f73f9910a9de3b425a2e3c20eb99fd6810018056929557a35417492e8fea6 ### Built-in apps -->
 <!-- translation-source-sha256: 433d6ddc30f23974e37465b1316ec3f49293dc97b3dfe849b7238b98d940dceb ## Create an instance -->
-<!-- translation-source-sha256: aa1b6a057bfa0270759617bf3c1eb0aff1b7c4daba83c343cc820a087a0c2ef4 ## Open an instance's web interface -->
+<!-- translation-source-sha256: 88d0eb4b54d56eca475c193b3fb8d8907e934ea92e055198bc4f74536d1a241b ## Open an instance's web interface -->
 <!-- translation-source-sha256: 0fa693815f7644f79bc0d45b857fa197238a23b3f85611ec3925ed3469bb95a0 ## An instance's state -->
 <!-- translation-source-sha256: ac5621f318f917c03bbcf763a6aa509bfd49fd2032c305ae45a2b877538c8fe8 ## Start, stop, restart and delete -->
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->

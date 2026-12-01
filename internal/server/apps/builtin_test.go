@@ -2,6 +2,7 @@ package apps
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -28,17 +29,30 @@ func catalogEntryOf(t *testing.T, r *rig, name string) dto.AppCatalogEntry {
 	return dto.AppCatalogEntry{}
 }
 
-// The apps this binary ships are the first-party gpu-burn and comm-test:
-// seeded as builtin and trusted, listed as not removable, refused to an
-// import or a delete, and seeded again without a change at the next start.
+// The apps this binary ships are the first-party gpu-burn, comm-test and
+// evalscope: seeded as builtin and trusted, listed as not removable, refused
+// to an import or a delete, and seeded again without a change at the next
+// start.
 func TestTheServerShipsTheFirstPartyApps(t *testing.T) {
 	r := newRig(t)
 	if err := r.svc.SeedBuiltin(t.Context(), firstparty.Builtin()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"comm-test", "gpu-burn"} {
+	entries, err := r.svc.Catalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"comm-test", "evalscope", "gpu-burn"}) {
+		t.Fatalf("built-in apps = %v", names)
+	}
+	for name, jobs := range map[string]bool{"comm-test": true, "gpu-burn": true, "evalscope": false} {
 		entry := catalogEntryOf(t, r, name)
-		if entry.Source != approw.SourceBuiltin || !entry.Trusted || entry.Removable || len(entry.Jobs) == 0 {
+		if entry.Source != approw.SourceBuiltin || !entry.Trusted || entry.Removable || (len(entry.Jobs) > 0) != jobs {
 			t.Fatalf("%s = %+v", name, entry)
 		}
 		if err := r.svc.DeleteApp(t.Context(), name); productCode(err) != messages.ErrorAppBuiltin {
@@ -53,6 +67,12 @@ func TestTheServerShipsTheFirstPartyApps(t *testing.T) {
 	burn := catalogEntryOf(t, r, "gpu-burn")
 	if burn.EntryMode != EntryPath || !burn.Resident || burn.Jobs[0].Name != "burn" || burn.Jobs[0].GPUs != 1 {
 		t.Fatalf("gpu-burn = %+v", burn)
+	}
+	// EvalScope is trusted and serves below a base path, so it opens in the
+	// console's origin at /app/<instance>/.
+	eval := catalogEntryOf(t, r, "evalscope")
+	if eval.EntryMode != EntryPath || !eval.Resident || len(eval.Jobs) != 0 {
+		t.Fatalf("evalscope = %+v", eval)
 	}
 	before, _ := r.st.AppByName("gpu-burn")
 	if err := r.svc.SeedBuiltin(t.Context(), firstparty.Builtin()); err != nil {

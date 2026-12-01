@@ -182,7 +182,7 @@ Top-level shared packages in `internal/`:
 
 Apps written in the [app format](../reference/app-format.md), one directory each with a `compose.yaml` and the `Dockerfile` of its image. `gpu-burn` and `comm-test` are one Go binary each (subcommand `serve` is the resident viewer of past runs, the other is the job). Each ships as an image of its own and runs without the platform, so their code does not import the platform's `internal/` (`make check-architecture` enforces this, the test support package `apptest` excepted).
 
-- The root package (`apps/builtin.go`): embeds the `compose.yaml` of the builtin apps the server ships with `go:embed` (`Builtin()`) and depends on the standard library only; the platform refers to it from the assembly root `internal/server/app` alone (guarded by `make check-architecture`), which hands it to `apps.Service.SeedBuiltin` at every start.
+- The root package (`apps/builtin.go`): embeds the `compose.yaml` of the builtin apps the server ships (`gpu-burn`, `comm-test`, `evalscope`) with `go:embed` (`Builtin()`) and depends on the standard library only; the platform refers to it from the assembly root `internal/server/app` alone (guarded by `make check-architecture`), which hands it to `apps.Service.SeedBuiltin` at every start.
 - `gpu-burn`: GPU burn-in; job `burn` wraps gpu-burn and judges every GPU from its output (gpu-burn exits 0 even with a FAULTY GPU).
 - `comm-test`: collective communication test; job `all-reduce` wraps nccl-tests built without MPI and, for a multi-node run, translates `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT` into nccl-tests' `NCCL_COMM_ID` and `NCCL_TESTS_COMM_*`.
 - `evalscope`: model evaluation; the resident service is patched EvalScope plus our own Eval Studio (Python package `studio_service/`, React front end `studio/`; `patches/` holds the patches on upstream, `build.sh` builds the image `gpuworks/app-evalscope`). The whole app can sit below `GPUWORKS_BASE_PATH`; `studio_service/evalscope_studio/entry.py` verifies the identity header on every request when `GPUWORKS_IDENTITY_SECRET` is set and refuses cross-origin writes, and `security.py` puts generated reports and other HTML under a sandbox CSP. Only `spec_test.go` is Go; the front-end and Python tests are not part of `make test`, see its README for the commands.
@@ -215,7 +215,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 <!-- translation-source-sha256: 73e496a728e805e41a3d4fe215c21020bc1e87189ab632546963b0469de7a607 ## Server Side (`internal/server/`) -->
 <!-- translation-source-sha256: f0f71d1d0673a5759aa369420ac19b5744e991bd2f7654fa5f0c2d8383414b42 ## Agent Side (`internal/agent/`) -->
 <!-- translation-source-sha256: 40f98291f408678d125435f713ffa90258e7cf03de7527c75be03f777ded31ab ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
-<!-- translation-source-sha256: eb717c155cb55d35617aa2088e615592177112f78bee1bb4cc11374278f7fd96 ## First-Party Apps (`apps/`) -->
+<!-- translation-source-sha256: c757cb154518d5131a3f8c2c7f67e63ea434aca0721cdccf74bd6eee6a875e80 ## First-Party Apps (`apps/`) -->
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
 <!-- translation-source-sha256: 86c3bb29df4a9d97a40448de8fb95919127b5a1f5484fa303d28534d629cab95 ## Test Assets (`test/`) -->
 <!-- translation-source-sha256: 0cf534a1e01ef0258a30dafd393fad03c94f48c7dfd17bd35626668d76f3eecc ## Frontend (`ui/`) -->

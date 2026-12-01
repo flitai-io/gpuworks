@@ -16,6 +16,7 @@ import (
 //
 //go:embed gpu-burn/compose.yaml
 //go:embed comm-test/compose.yaml
+//go:embed evalscope/compose.yaml
 var builtin embed.FS
 
 // Builtin is the apps the server ships, one <name>/compose.yaml each.

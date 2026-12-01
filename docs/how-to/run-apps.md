@@ -34,11 +34,11 @@
 
 ### 内置应用
 
-server 自带第一方应用 `gpu-burn`（GPU 烤机）与 `comm-test`（通信测试），它们的 compose 文件编译在 server 里，源码在仓库的 `apps/` 目录。server 每次启动时安装它们：来源 `builtin`、被信任；文件有变化（升级了 server）时替换，它们的实例换一代、按新内容重建容器；文件没变时什么都不做。管理员导入过同名应用时，内置应用不覆盖它，server 日志里记一条跳过。
+server 自带第一方应用 `gpu-burn`（GPU 烤机）、`comm-test`（通信测试）与 `evalscope`（EvalScope 模型评测，见下文[示例](#打开实例的网页)），它们的 compose 文件编译在 server 里，源码在仓库的 `apps/` 目录。server 每次启动时安装它们：来源 `builtin`、被信任；文件有变化（升级了 server）时替换，它们的实例换一代、按新内容重建容器；文件没变时什么都不做。管理员导入过同名应用时，内置应用不覆盖它，server 日志里记一条跳过。
 
 新版 server 不再自带某个内置应用时：它没有实例就被卸载；还有实例就保留下来，实例照常运行，`removable` 变为 `true`，删除全部实例后可以像导入的应用一样卸载。
 
-内置应用的镜像（`gpuworks/app-gpu-burn:<版本>`、`gpuworks/app-comm-test:<版本>`）要能从节点拉取，拉取失败时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败；离线环境请先在拉取设置里配置能拿到这些镜像的来源。
+内置应用的镜像（`gpuworks/app-gpu-burn:<版本>`、`gpuworks/app-comm-test:<版本>`、`gpuworks/app-evalscope:<版本>`）要能从节点拉取，拉取失败时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败；离线环境请先在拉取设置里配置能拿到这些镜像的来源。
 
 ## 创建实例
 
@@ -81,7 +81,7 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 **应用怎么知道是谁。** 两种方式下，平台转发的每个请求都带 `X-GPUWorks-Identity` 头，说明发起请求的账号，用实例自己的密钥（`GPUWORKS_IDENTITY_SECRET`）签名，有效 60 秒；浏览器自己带来的同名头会被替换。格式与校验方法见[应用格式](../reference/app-format.md#身份头)。
 
-**示例：模型评测应用。** 仓库里的 [`apps/evalscope`](../../apps/evalscope/README.md) 是一个完整的例子：常驻服务带两个界面（Eval Studio 与 EvalScope 原版界面）、模型网关、代码沙箱和数据目录，声明 `web.base_path: true`，所以被信任时在 `/app/<实例名>/` 下打开。它在有 `GPUWORKS_IDENTITY_SECRET` 时对健康检查以外的每个请求校验身份头、拒绝跨源的写请求，并把生成的报告等 HTML 放在沙箱 CSP 下，避免它们在控制台的源里执行脚本。不经平台时在它的目录里 `docker compose up` 即可运行。
+**示例：模型评测应用。** 内置应用 `evalscope`（源码在仓库的 [`apps/evalscope`](../../apps/evalscope/README.md)）是一个完整的例子：常驻服务带两个界面（Eval Studio 与 EvalScope 原版界面）、模型网关、代码沙箱和数据目录，声明 `web.base_path: true`，作为内置应用被信任，所以在 `/app/<实例名>/` 下打开（入口方式 `path`）；它没有任务，不需要 GPU。它在有 `GPUWORKS_IDENTITY_SECRET` 时对健康检查以外的每个请求校验身份头、拒绝跨源的写请求，并把生成的报告等 HTML 放在沙箱 CSP 下，避免它们在控制台的源里执行脚本。不经平台时在它的目录里 `docker compose up` 即可运行。
 
 ## 实例的状态
 
