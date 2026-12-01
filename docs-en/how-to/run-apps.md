@@ -140,7 +140,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/gpu-
 
 The directory `GET $GPUWORKS_APPS_URL/` returns `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`, only instances whose app declares an API or a page, by name, at most 1000; it is rebuilt at most every 2 seconds after the apps change, so a state may lag by a few seconds. Instances are addressed by name: the administrator chooses it when creating the instance, so a caller should make the target's name a setting of its own rather than hard-code it.
 
-An empty `GPUWORKS_APPS_URL` means the app runs without the platform (`docker compose up`); the app should turn off what calls other apps rather than fail.
+An empty `GPUWORKS_APPS_URL` means the app runs without the platform (`docker compose up`); the app should turn off what calls other apps rather than fail. The endpoint's port is assigned when the instance is created: when an app gains `calls` later, its existing instances have no endpoint port and report `APP_SPEC_UNRESOLVED` on their next generation; delete and create them again.
 
 ### When a call fails
 
@@ -282,7 +282,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
 <!-- translation-source-sha256: 3f244b3e553d09d70a9b2f8e2aae97178387a04c72f1a2f78b0f7b2f090fc5f4 ## Calling another app -->
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
-<!-- translation-source-sha256: 4c69292b6ac5e56236e5dde662066d484e0858f2b7a572e2fa314685d592f6e9 ### Calling -->
+<!-- translation-source-sha256: 5cd02d29ab59e3e2330ef7b4d42c4d01e8a3e7f30cce9f700633c46323d9b802 ### Calling -->
 <!-- translation-source-sha256: 806c0a0bc779227e0397e4107a860741ff5d99ebc67a79ee6f083c0b4d0fd26a ### When a call fails -->
 <!-- translation-source-sha256: 8dab207c5a7e42c42a2341c92b2a08853ea5bf67584937fa667792f20c036a02 ### Limits -->
 <!-- translation-source-sha256: fcad1549c3ddf180e9c5883d416b691d03f57e68a42500e0e662e41b2046f5d4 ### The token -->

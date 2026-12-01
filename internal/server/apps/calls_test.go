@@ -123,6 +123,12 @@ func TestCallsInTheCatalogAndTheDesiredState(t *testing.T) {
 		got.spec.Env["OPENAI_API_KEY"] != "" || got.spec.Env["OPENAI_BASE_URL"] != "" {
 		t.Fatalf("desired = %+v", got.spec)
 	}
+	// An instance without an endpoint port (created before its app asked
+	// for calls) does not resolve rather than call nowhere.
+	row.GatewayPort = 0
+	if _, err := r.svc.desired(row); productCode(err) != "APP_SPEC_UNRESOLVED" {
+		t.Fatalf("without a port: %v", err)
+	}
 	// A restart is a new generation, with a new token.
 	if err := r.svc.Restart(t.Context(), inst.ID); err != nil {
 		t.Fatal(err)

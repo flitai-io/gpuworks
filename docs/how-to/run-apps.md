@@ -140,7 +140,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/gpu-
 
 目录 `GET $GPUWORKS_APPS_URL/` 返回 `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`，只列应用声明了 API 或页面的实例，按名称排序，至多 1000 个；它在应用变化后至多每 2 秒重建一次，状态可能晚几秒。实例按名字寻址：名字由管理员在创建实例时决定，调用方应当把目标名做成自己的配置项，而不是写死。
 
-`GPUWORKS_APPS_URL` 为空表示不在平台上运行（`docker compose up`），应用应当把调用其他应用的功能关掉，而不是报错。
+`GPUWORKS_APPS_URL` 为空表示不在平台上运行（`docker compose up`），应用应当把调用其他应用的功能关掉，而不是报错。端点端口在创建实例时分配：应用后来才加上 `calls` 时，已有的实例没有端点端口，换代后报 `APP_SPEC_UNRESOLVED`，删除后重新创建即可。
 
 ### 出错时
 

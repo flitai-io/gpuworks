@@ -86,7 +86,10 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, ident
 	if res.Gateway {
 		values.GatewayPort, values.GatewayURL, values.GatewayKey = inst.GatewayPort, GatewayURL(inst.GatewayPort), key
 	}
-	if res.Calls {
+	if res.Calls && inst.GatewayPort > 0 {
+		// An instance created before its app asked for calls has no
+		// endpoint port: the variables stay empty, so the file does not
+		// resolve (APP_SPEC_UNRESOLVED) until the instance is created again.
 		values.AppsURL, values.AppsToken = AppsURL(inst.GatewayPort), callToken
 	}
 	if spec.Data != nil {
