@@ -1884,6 +1884,25 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 | POST | `/api/v1/platform-tokens` | 创建令牌：`{name, scope?: read\|write（默认 read）, expires_in_days?: 0–3650（0 不过期）}`，返回 201 `{token, item}`；`scope` 非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID` | JWT（登录会话） |
 | DELETE | `/api/v1/platform-tokens/{id}` | 吊销（删除）自己的令牌，立即生效，返回 204；不存在或属于别人回 404 | JWT（登录会话） |
 
+## Apps（应用）
+
+安装的应用与它们的实例，用法见[安装应用并运行实例](../how-to/run-apps.md)。全部只对管理员开放。实例的 `{id}` 形如 `app-` 加 12 位十六进制，格式不对的与不存在的一样回 404 `APP_INSTANCE_NOT_FOUND`。
+
+| Method | Path | 说明 | 鉴权 |
+|---|---|---|---|
+| GET | `/api/v1/app-catalog` | 已安装的应用，按名称排序：`{items:[{name,title,description,source,trusted,resident,entry_mode,gateway,sandbox,data,views,jobs,instances,created_at,updated_at}], total}`；`title`、`description` 为 `{en,zh}`；`source` 为 `builtin` 或 `imported`；`resident` 表示有常驻服务（可以创建实例）；`entry_mode` 为 `path`（被信任且常驻服务声明 `web.base_path`）、`port`（其他有网页的）或 `none`；`gateway`、`sandbox`（`docker` 或空串）是常驻服务要的能力；`data` 为 `{prefer,allow_local}`，不存数据时为 null；`views` 为 `[{key,path,label}]`；`jobs` 为 `[{name,title,description,gpus,params:[{name,type,default,required,title,description,min,max,options}]}]`，是运行任务的表单字典（`default`、`min`、`max` 没有时为 null）；`instances` 是实例数 | JWT(admin) |
+| POST | `/api/v1/app-catalog` | 安装应用：`{compose, trusted?}`，`compose` 是 compose 文件全文（请求体至多 256 KiB），缺省或为空回 400 `FIELD_INVALID`。文件有问题时回 422 `APP_FILE_INVALID`（`params.count`），并在 `problems` 列出每一处 `{path,line,column,code,params,message}`，什么都不安装；同名的导入应用被替换，内容变化时它的每个实例换一代、按新内容重建容器；同名的内置应用回 409 `APP_BUILTIN`。返回 `{app, created, recreated}`（`app` 同列表项，`recreated` 是换代的实例数），新安装 201，替换或内容未变 200 | JWT(admin) |
+| DELETE | `/api/v1/app-catalog/{name}` | 卸载导入的应用，返回 204；还有实例回 409 `APP_IN_USE`（`app`、`instances`），内置应用回 409 `APP_BUILTIN`，未安装回 404 `APP_NOT_INSTALLED` | JWT(admin) |
+| GET | `/api/v1/app-instances` | 全部实例，按创建时间排序：`{items:[...], total}`，每项 `{id,name,app,title,node_uuid,node_name,storage_id,storage_name,storage_type,desired,state,code,message,progress,generation,entry_mode,entry_port,web_port,gateway_port,sandbox,created_at,updated_at}`；`desired` 为 `running` 或 `stopped`；`state` 为 `pending`、`node_offline` 或节点报告的 `pulling`、`starting`、`running`、`stopped`、`failed`、`removing`；`code` 是失败的稳定码（节点报告的 `APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_RUNTIME_UNSUPPORTED`，平台设置的 `APP_SPEC_UNRESOLVED`），没有时为空串，`message` 是英文细节；`progress` 是拉镜像的进度（0 到 1，只在 `pulling` 时非 0）；`entry_port` 还没有分配时为 0；`web_port`、`gateway_port` 是实例在节点回环地址上的端口，没有时为 0；`sandbox` 为 `{available,reason,containers,memory_bytes}`，是节点最近报告的代码沙箱 | JWT(admin) |
+| POST | `/api/v1/app-instances` | 创建实例：`{app, name?, node_uuid?, storage_id?}`，`app` 缺省回 400 `FIELD_INVALID`。`name` 省略时为应用名，被占用依次为 `<app>-2`、`-3`……，格式不对回 400 `APP_INSTANCE_NAME_INVALID`，重名回 409 `APP_INSTANCE_NAME_TAKEN`；`node_uuid` 省略时平台选节点。应用未安装回 404 `APP_NOT_INSTALLED`，只有任务回 409 `APP_JOBS_ONLY`，存储不合要求回 400 `APP_STORAGE_UNAVAILABLE`（`storage`、`reason`：`required`、`missing`、`disabled`、`local`、`unused`），指定的节点不能运行回 409 `APP_NODE_UNSUPPORTED`（`node`、`reason`：`missing`、`offline`、`agent`、`storage`），没有可用节点回 409 `APP_NO_ELIGIBLE_NODE`，节点端口用尽回 409 `APP_PORTS_EXHAUSTED`。返回 201 与列表里的一项 | JWT(admin) |
+| GET | `/api/v1/app-instances/{id}` | 一个实例：列表里的一项，加 `access` 与 `data_dirs`。`access` 为 `{gateway_url, gateway_key_masked}`，应用不访问模型时为 null；`data_dirs` 为 `[{path,mount,read_only,label}]`，`path` 相对存储根，`mount` 是容器内路径，`label` 为 `{en,zh}` 或 null，父目录在前，应用不存数据时为 `[]` | JWT(admin) |
+| DELETE | `/api/v1/app-instances/{id}` | 删除实例并吊销它的网关 key，通知节点删除容器，返回 204；存储上的数据保留 | JWT(admin) |
+| POST | `/api/v1/app-instances/{id}/start` | 启动，返回 204；从停止状态启动是新的一代 | JWT(admin) |
+| POST | `/api/v1/app-instances/{id}/stop` | 停止容器，返回 204；端口、key 与数据保留 | JWT(admin) |
+| POST | `/api/v1/app-instances/{id}/restart` | 重建容器（新的一代），停止的实例也启动，返回 204 | JWT(admin) |
+| POST | `/api/v1/app-instances/{id}/gateway-key/reveal` | 实例的网关 key 明文：`{key}`，响应带 `Cache-Control: no-store` | JWT(admin) |
+| POST | `/api/v1/app-instances/{id}/gateway-key/reset` | 换一个网关 key：旧 key 立即失效，容器以新 key 重建，返回 204 | JWT(admin) |
+
 ## Plugins（插件）
 
 已安装的签名插件包（`.gwpkg`）的管理接口，见[扩展点](../dev/extensions.md#管理接口)。这些是核心路由：不受功能门控，插件全部掉线或被卸载时照常可用；AI 助手与 MCP 读不到；每次调用都记一条审计日志。server 没有运行插件宿主时，每条路由回 503 `PLUGINS_UNAVAILABLE`。

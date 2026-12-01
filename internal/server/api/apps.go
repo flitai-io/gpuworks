@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Apps (docs/reference/apps.md): the installed apps and their instances.
+// Apps (docs/how-to/run-apps.md): the installed apps and their instances.
 // Every route is for administrators; package apps does the work, and this
 // file only decodes, calls and maps the product errors to statuses.
 

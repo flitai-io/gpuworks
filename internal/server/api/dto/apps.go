@@ -2,7 +2,7 @@ package dto
 
 import "time"
 
-// Apps (docs/reference/apps.md): the apps installed on the server and the
+// Apps (docs/how-to/run-apps.md): the apps installed on the server and the
 // instances created from them.
 
 // AppText is an app's string in both console languages; the client picks.

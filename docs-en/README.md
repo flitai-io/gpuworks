@@ -69,6 +69,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Use Scheduling Analysis: Schedules, Yield Policies, and Waiting Wakes](how-to/scheduling-center.md)
 - [Reschedule Replicas on Node Loss](how-to/node-failover.md)
 - [Run Batches: the Batch API and the Console](how-to/batch-api.md)
+- [Install Apps and Run Instances](how-to/run-apps.md)
 
 **Operations and Benchmarking**
 
@@ -158,7 +159,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 <!-- translation-source-sha256: e3e65ed71dd9ac3bb9e8387740c4125fba5132bbac7bc1a1b3683c727c2ee5fd ## Where to Start -->
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
 <!-- translation-source-sha256: 3551889ee6ad8f44f8530b34744e3c8b94abf0c771993cbbde92d466f5f3887b ### Tutorials -->
-<!-- translation-source-sha256: b451976f9ceeb704a02e089929bbd396547ec3818945b58d3442ba358dfe6346 ### How-To Guides -->
+<!-- translation-source-sha256: 38df60d1b866b8c31f42121a27e65ac7dfbd626620cb2844b8f8d8569c1b2798 ### How-To Guides -->
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 <!-- translation-source-sha256: 8aba050bda978d8516aec7f4ab506dad19d378f4732f703da522d84cbadc6aa8 ### Reference -->
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->

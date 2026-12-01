@@ -1,6 +1,6 @@
 package messages
 
-// Codes of apps (docs/reference/apps.md): why an app could not be installed
+// Codes of apps (docs/how-to/run-apps.md): why an app could not be installed
 // or deleted, and why an app instance could not be created or acted on.
 // Raised by package apps, answered by the api layer. What a node reports
 // about a running instance is proto.ErrorApp*.

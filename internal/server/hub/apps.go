@@ -11,7 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// App instances on the hub (docs/reference/apps.md): their status reports,
+// App instances on the hub (docs/how-to/run-apps.md): their status reports,
 // persisted off the read loop in batches; their pull progress, kept in
 // memory only; their part of a node's full desired state; and the gateway
 // streams apps open (gateway.go).

@@ -1,4 +1,4 @@
-// Package apps is the server side of apps (docs/reference/apps.md): the apps
+// Package apps is the server side of apps (docs/how-to/run-apps.md): the apps
 // installed from compose files, the instances created from them, what each
 // node is told to run for them, and the gateway that serves their
 // connections to deployed models. It knows no app in particular: what an
