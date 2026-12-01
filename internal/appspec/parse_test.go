@@ -30,13 +30,38 @@ func mustParse(t *testing.T, data []byte) *Spec {
 func ptr[T any](v T) *T { return &v }
 
 func TestFixturesParseWithoutProblems(t *testing.T) {
-	for _, name := range []string{"gpu-burn", "evalscope", "job-only"} {
+	for _, name := range []string{"gpu-burn", "job-only"} {
 		t.Run(name, func(t *testing.T) {
 			spec, problems, err := LoadDir(filepath.Join("testdata", name))
 			if err != nil || len(problems) > 0 || spec == nil {
 				t.Fatalf("err = %v, problems = %v", err, problems)
 			}
 		})
+	}
+}
+
+// The first-party apps (apps/<name>/compose.yaml) are the real files this
+// reader must accept as they are; each app's own test checks its content.
+func TestFirstPartyAppsParseWithoutProblems(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "apps", "*", ComposeFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, file := range files {
+		dir := filepath.Dir(file)
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			spec, problems, err := LoadDir(dir)
+			if err != nil || len(problems) > 0 || spec == nil {
+				t.Fatalf("err = %v, problems = %v", err, problems)
+			}
+			names[spec.Name] = true
+		})
+	}
+	for _, want := range []string{"gpu-burn", "comm-test", "evalscope"} {
+		if !names[want] {
+			t.Errorf("first-party app %s not found among %v", want, files)
+		}
 	}
 }
 
@@ -90,34 +115,6 @@ func TestGPUBurnParsesToItsStructure(t *testing.T) {
 	}
 	if _, ok := spec.Service("nope"); ok {
 		t.Fatal("found a service that is not there")
-	}
-}
-
-func TestEvalScopeKeepsItsServiceIntact(t *testing.T) {
-	spec := mustParse(t, readFixture(t, "evalscope"))
-	if spec.Name != "evalscope" || len(spec.Services) != 1 || len(spec.Jobs()) != 0 {
-		t.Fatalf("spec = %+v", spec)
-	}
-	s := spec.Resident()
-	if s.Image != "gpuworks/evalscope:1.14.0-r6" || !s.Gateway || s.Sandbox != SandboxDocker || s.Web.HealthPath != "/health" {
-		t.Fatalf("service = %+v", s)
-	}
-	if len(s.Environment) != 13 || s.Environment[0] != (EnvVar{Name: "EVALSCOPE_DEFAULT_API_URL", Value: "${GPUWORKS_GATEWAY_URL:-}"}) {
-		t.Fatalf("environment = %+v", s.Environment)
-	}
-	wantViews := []WebView{
-		{Key: "studio", Path: "/studio/", Label: Text{EN: "Eval Studio", ZH: "Eval Studio"}},
-		{Key: "classic", Path: "/dashboard", Label: Text{EN: "Classic", ZH: "经典"}},
-	}
-	if !reflect.DeepEqual(s.Web.Views, wantViews) {
-		t.Fatalf("views = %+v", s.Web.Views)
-	}
-	if len(s.Volumes) != 5 || s.Volumes[2].Base != VarInstanceData || s.Volumes[2].Sub != "outputs" ||
-		s.Volumes[2].Label == nil || s.Volumes[2].Label.EN != "Evaluation outputs and reports" {
-		t.Fatalf("volumes = %+v", s.Volumes)
-	}
-	if !reflect.DeepEqual(s.IgnoredOnPlatform, []string{"services.evalscope.ports"}) {
-		t.Fatalf("ignored = %v", s.IgnoredOnPlatform)
 	}
 }
 
