@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"time"
@@ -14,15 +15,15 @@ const sandboxReclaimTimeout = 2 * time.Minute
 
 // Capabilities are the app capabilities this agent offers in its hello:
 // CapApps always, CapAppsSandbox while the node can give a sandbox endpoint
-// now, CapAppJobs and CapAppJobRanks when it can grant a job its cards. The
-// connection keeps only those its runtime can back.
+// now, CapAppJobs, CapAppJobRanks and CapAppJobLogsAnswer when it can grant
+// a job its cards. The connection keeps only those its runtime can back.
 func (m *Manager) Capabilities() []string {
 	caps := []string{proto.CapApps}
 	if ok, _ := m.sandboxSupport(); ok {
 		caps = append(caps, proto.CapAppsSandbox)
 	}
 	if m.cfg.GrantDevices != nil {
-		caps = append(caps, proto.CapAppJobs, proto.CapAppJobRanks)
+		caps = append(caps, proto.CapAppJobs, proto.CapAppJobRanks, proto.CapAppJobLogsAnswer)
 	}
 	return caps
 }
@@ -76,6 +77,45 @@ func (m *Manager) BindGateway(open Opener) { m.link.set(open) }
 // container does. A job run's exited container is kept, so its logs are
 // read after it ended too.
 func (m *Manager) StreamLogs(ctx context.Context, id string, follow bool, w io.Writer) error {
+	rc, err := m.openLogs(ctx, id, follow)
+	if err != nil {
+		return err
+	}
+	return copyLogs(ctx, rc, w)
+}
+
+// StreamLogsAnswered is StreamLogs on a stream that asked for an answer
+// first (proto.CapAppJobLogsAnswer): one AppLogsAnswer line, then, when it
+// has no code, the logs. A container that does not exist is answered
+// ErrorAppJobLogsNone rather than with the runtime's own words for it.
+func (m *Manager) StreamLogsAnswered(ctx context.Context, id string, follow bool, w io.Writer) error {
+	rc, err := m.openLogs(ctx, id, follow)
+	var answer proto.AppLogsAnswer
+	switch {
+	case errors.Is(err, ErrNoContainer):
+		answer.Code = proto.ErrorAppJobLogsNone
+	case err != nil:
+		answer.Code, answer.Message = proto.ErrorAppJobLogsUnavailable, err.Error()
+	}
+	line, _ := json.Marshal(answer)
+	if _, werr := w.Write(append(line, '\n')); werr != nil || err != nil {
+		if rc != nil {
+			_ = rc.Close()
+		}
+		return errors.Join(err, werr)
+	}
+	return copyLogs(ctx, rc, w)
+}
+
+// ErrNoContainer: the container whose logs were asked for does not exist
+// (never created, or removed).
+var ErrNoContainer = errors.New("the container does not exist")
+
+// openLogs opens the logs of the container of an app instance or a job run:
+// the last 200 lines, then, with follow, what follows. A container the
+// runtime does not know is ErrNoContainer, told by the runtime's typed
+// status rather than by what its logs command prints.
+func (m *Manager) openLogs(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
 	var name string
 	switch {
 	case ValidID(id):
@@ -83,21 +123,29 @@ func (m *Manager) StreamLogs(ctx context.Context, id string, follow bool, w io.W
 	case proto.ValidAppJobRunID(id):
 		name = JobContainerName(id)
 	default:
-		return errors.New("not an app instance or job run id")
+		return nil, errors.New("not an app instance or job run id")
 	}
 	driver := m.driver()
 	if driver == nil {
-		return errors.New("no container runtime is configured")
+		return nil, errors.New("no container runtime is configured")
 	}
-	rc, err := driver.Logs(ctx, name, follow, 200)
+	st, err := driver.Status(ctx, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	if !st.Exists {
+		return nil, ErrNoContainer
+	}
+	return driver.Logs(ctx, name, follow, 200)
+}
+
+// copyLogs copies rc into w until either ends or ctx does, and closes rc.
+func copyLogs(ctx context.Context, rc io.ReadCloser, w io.Writer) error {
 	defer rc.Close()
 	// Close the reader when the caller hangs up so a follow unblocks.
 	stop := context.AfterFunc(ctx, func() { _ = rc.Close() })
 	defer stop()
-	_, err = io.Copy(w, rc)
+	_, err := io.Copy(w, rc)
 	if ctx.Err() != nil {
 		return nil
 	}

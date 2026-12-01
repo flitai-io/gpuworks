@@ -1205,6 +1205,8 @@
     "APP_JOB_COMPUTE_GROUP": "The chosen nodes share no network that can carry compute traffic ({{reason}}). Choose nodes of one network group.",
     "APP_JOB_MULTI_NODE_VENDOR": "Node {{node}} has {{vendor}} GPUs, which cannot take part in a job across nodes yet.",
     "APP_JOB_RANK_NOT_FOUND": "Job execution {{id}} has no rank {{rank}}.",
+    "APP_JOB_LOGS_NONE": "Rank {{rank}} of job execution {{id}} has no logs: its container does not exist on the node.",
+    "APP_JOB_LOGS_UNAVAILABLE": "The node could not read the logs of rank {{rank}} of job execution {{id}}.",
     "APPS_NOT_CONFIGURED": "Apps are not available on this server.",
     "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node."
   },

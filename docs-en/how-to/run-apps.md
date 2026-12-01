@@ -169,7 +169,7 @@ Results stay in the app's data directory and are shown by the app's own page; th
 
 ### Logs
 
-`GET /api/v1/app-job-runs/{id}/logs` streams the container's logs over SSE (`?rank=N` picks the rank of a run over several nodes, rank 0 by default; a rank the run does not have answers 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs, until the container exits. It is the same node log stream an instance's logs take. The container stays on the node after the job ended, so the logs can be read until the job run is deleted or the retention below drops it.
+`GET /api/v1/app-job-runs/{id}/logs` streams the container's logs over SSE (`?rank=N` picks the rank of a run over several nodes, rank 0 by default; a rank the run does not have answers 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs, until the container exits. It is the same node log stream an instance's logs take. The container stays on the node after the job ended, so the logs can be read until the job run is deleted or the retention below drops it. When the container does not exist on the node (never created, for instance because its image failed to pull, or removed) the answer is 404 `APP_JOB_LOGS_NONE` and the console shows that there are no logs; a node that cannot read the logs answers 503 `APP_JOB_LOGS_UNAVAILABLE`.
 
 ### Cancel and delete
 
@@ -198,6 +198,6 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 102b416c674e329b1b60cc9bb9e9c44d78741b167b4878beddeda8be9b3e3379 ### Start it -->
 <!-- translation-source-sha256: 1600182fd49a3d4637cf67ab13848a565cb9a3a42cdba7a65d7f0b02ed7b04ab ### Run over several nodes -->
 <!-- translation-source-sha256: 5d5b44b6f13eb9836493b919786790e451d2000b4928541fc753ad284a62dbf2 ### State and results -->
-<!-- translation-source-sha256: 3653e86a62437a0e7fadf311d00a60c8c74b7c236e4bb41c64a8c29998808118 ### Logs -->
+<!-- translation-source-sha256: 2ebf8b35a2a6756385c3409280d50832931f60532c01919582a8e419ce02b1c1 ### Logs -->
 <!-- translation-source-sha256: 12f628736223f22cf403c294613db791ab2b2cde5f839fc8d93ab133c82d42ef ### Cancel and delete -->
 <!-- translation-source-sha256: b2cef9b567c8f2664a7ecc7f9a4bd377627a32349cffc5a2eca54aed87d67761 ### Offline nodes, restarts and re-imports -->

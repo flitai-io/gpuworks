@@ -118,7 +118,7 @@ func TestLogtailOfAJobRunReadsTheApps(t *testing.T) {
 // Job runs are offered wherever app instances are: a runtime that creates
 // containers.
 func TestValidatedAppCapsKeepJobRuns(t *testing.T) {
-	caps := []string{proto.CapApps, proto.CapAppJobs}
+	caps := []string{proto.CapApps, proto.CapAppJobs, proto.CapAppJobRanks, proto.CapAppJobLogsAnswer}
 	if got := validatedAppCaps("nerdctl", caps); !slices.Equal(got, caps) {
 		t.Fatalf("nerdctl = %v", got)
 	}

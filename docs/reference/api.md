@@ -1912,7 +1912,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、挂载（`MOUNT_CONTAINER_PATH`/`M
 | GET | `/api/v1/app-job-runs/{id}` | 一个任务执行，同列表里的一项 | JWT(admin) |
 | POST | `/api/v1/app-job-runs/{id}/cancel` | 取消：每个 rank 的节点发 SIGTERM，30 秒后 SIGKILL，所有 rank 结束后以 `canceled` 结束；节点还没接手时立即取消（跨节点执行中，节点从未接手且现在也接不了的 rank 立即结束）。重复取消与已结束的原样返回。返回 200 与任务执行 | JWT(admin) |
 | DELETE | `/api/v1/app-job-runs/{id}` | 删除已结束的任务执行，节点删掉它的容器与日志，返回 204；没结束的回 409 `APP_JOB_RUN_ACTIVE` | JWT(admin) |
-| GET | `/api/v1/app-job-runs/{id}/logs` | 一个 rank 的容器日志（SSE），`?rank=N` 默认 0（不是非负整数回 400 `FIELD_INVALID`，执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：最后 200 行，运行中继续跟随到容器退出；走实例日志的同一条节点日志流，节点不在线回 503。容器在任务执行删除之前一直保留 | JWT(admin) |
+| GET | `/api/v1/app-job-runs/{id}/logs` | 一个 rank 的容器日志（SSE），`?rank=N` 默认 0（不是非负整数回 400 `FIELD_INVALID`，执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：最后 200 行，运行中继续跟随到容器退出；走实例日志的同一条节点日志流，节点不在线回 503。容器在任务执行删除之前一直保留；这个 rank 的容器在节点上不存在（从未创建，例如镜像没拉下来；或已删除）时回 404 `APP_JOB_LOGS_NONE`（`params`：`id`、`rank`），而不是把容器运行时的报错当日志行；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE` | JWT(admin) |
 
 ## Plugins（插件）
 

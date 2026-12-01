@@ -51,6 +51,10 @@ func (f *fakeStorageStreams) OpenLogtail(context.Context, string, string) (net.C
 	return nil, errors.New("logtail not used")
 }
 
+func (f *fakeStorageStreams) OpenAppJobLogs(context.Context, string, string) (proto.AppLogsAnswer, net.Conn, error) {
+	return proto.AppLogsAnswer{}, nil, errors.New("job logs not used")
+}
+
 func (f *fakeStorageStreams) OpenLargeFileRead(context.Context, string, string) (net.Conn, error) {
 	return nil, errors.New("large file read not used")
 }

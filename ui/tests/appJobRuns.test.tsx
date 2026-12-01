@@ -38,13 +38,13 @@ function serve(pages: (before?: string) => AppJobRun[]) {
 }
 
 /** A logs answer the test feeds: push lines, then end or fail it. */
-function logStream(status = 200) {
+function logStream(status = 200, code = "APP_JOB_RUN_NOT_FOUND") {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
   const seen: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     seen.push(`${String(input)} ${new Headers(init?.headers).get("Accept")}`);
-    if (status !== 200) return new Response(JSON.stringify({ code: "APP_JOB_RUN_NOT_FOUND", params: { id: "jobrun-000000000001" }, error: "no job run" }), { status, headers: { "Content-Type": "application/json" } });
+    if (status !== 200) return new Response(JSON.stringify({ code, params: { id: "jobrun-000000000001", rank: 0 }, error: "no job run" }), { status, headers: { "Content-Type": "application/json" } });
     return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
   }) as typeof fetch;
   const enc = new TextEncoder();
@@ -198,6 +198,15 @@ test("the logs viewer: no container, not started, a failure, copy and the bounde
   view({ started_at: "2026-11-30T10:00:05Z", finished_at: "2026-11-30T10:01:05Z" });
   stream.end();
   assert.ok(await screen.findByText(j.logs.gone));
+  cleanup();
+  // A run that ended without its container ever existing (its image did
+  // not pull): the server says there are no logs, which is not a failure.
+  stream = logStream(404, "APP_JOB_LOGS_NONE");
+  view({ finished_at: "2026-11-30T10:01:05Z" });
+  assert.ok(await screen.findByText(j.logs.gone));
+  assert.equal(screen.queryByRole("alert"), null);
+  assert.deepEqual(stream.seen, ["/api/v1/app-job-runs/jobrun-000000000001/logs text/event-stream"]);
+  assert.equal(screen.getByLabelText(j.logs.lines).textContent, "");
   cleanup();
   stream = logStream();
   view({});

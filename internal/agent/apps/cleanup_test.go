@@ -132,6 +132,7 @@ func (d *logDriver) Logs(_ context.Context, name string, _ bool, _ int) (io.Read
 
 func TestStreamLogsReadsTheAppContainer(t *testing.T) {
 	driver := &logDriver{fakeDriver: newFakeDriver()}
+	driver.containers[ContainerName(testID)] = &fakeContainer{labels: map[string]string{}, running: true}
 	m := New(Config{Driver: func() runtime.Driver { return driver }})
 	defer m.Close()
 	var out bytes.Buffer

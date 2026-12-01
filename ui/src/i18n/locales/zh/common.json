@@ -1205,6 +1205,8 @@
     "APP_JOB_COMPUTE_GROUP": "所选节点之间没有可承载计算流量的共同网络（{{reason}}）。请从同一个网络分组中选节点。",
     "APP_JOB_MULTI_NODE_VENDOR": "节点 {{node}} 的 {{vendor}} GPU 暂不支持跨节点运行任务。",
     "APP_JOB_RANK_NOT_FOUND": "任务执行 {{id}} 没有 rank {{rank}}。",
+    "APP_JOB_LOGS_NONE": "任务执行 {{id}} 的 rank {{rank}} 没有日志：它的容器在节点上不存在。",
+    "APP_JOB_LOGS_UNAVAILABLE": "节点读不到任务执行 {{id}} 的 rank {{rank}} 的日志。",
     "APPS_NOT_CONFIGURED": "此服务器未提供应用功能。",
     "NODE_DELETE_HAS_APPS": "该节点上有应用实例，请先删除它们再删除节点。"
   },

@@ -169,7 +169,7 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 ### 日志
 
-`GET /api/v1/app-job-runs/{id}/logs` 以 SSE 推送容器日志（跨节点执行用 `?rank=N` 选 rank，默认 rank 0；执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：先是最后 200 行，运行中则继续跟随到容器退出。它与实例日志走同一条节点日志流。任务结束后容器保留在节点上，日志一直可读，直到任务执行被删除或被保留规则淘汰。
+`GET /api/v1/app-job-runs/{id}/logs` 以 SSE 推送容器日志（跨节点执行用 `?rank=N` 选 rank，默认 rank 0；执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：先是最后 200 行，运行中则继续跟随到容器退出。它与实例日志走同一条节点日志流。任务结束后容器保留在节点上，日志一直可读，直到任务执行被删除或被保留规则淘汰。容器在节点上不存在时（从未创建，例如镜像拉取失败；或已删除）回 404 `APP_JOB_LOGS_NONE`，控制台显示没有日志；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE`。
 
 ### 取消与删除
 

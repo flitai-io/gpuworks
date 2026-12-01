@@ -5,10 +5,18 @@
 // replay the last lines each time; here an end is an end, and reconnecting
 // is the reader's choice.
 import { localizedResponseError } from "../../../api";
+import { APIError } from "../../../apiError";
 import { decodeLogEvent } from "../../logStream";
 
-/** How a stream finished: it ended (the container exited, or there is none), or failed. */
-export type LogStreamEnd = { kind: "ended"; lines: number } | { kind: "failed"; error: Error } | { kind: "aborted" };
+/**
+ * How a stream finished: it ended (the container exited), the server said
+ * there are no logs (APP_JOB_LOGS_NONE: the container does not exist on the
+ * node - never created, or gone), or it failed.
+ */
+export type LogStreamEnd = { kind: "ended"; lines: number } | { kind: "none" } | { kind: "failed"; error: Error } | { kind: "aborted" };
+
+/** The server's answer for a rank whose container does not exist. */
+export const LOGS_NONE = "APP_JOB_LOGS_NONE";
 
 /**
  * SSEDecoder turns the bytes of an SSE answer into its events' data, one
@@ -75,7 +83,11 @@ export async function streamRunLogs(path: string, onLine: (line: string) => void
   let lines = 0;
   try {
     const res = await fetch(path, { credentials: "include", headers: { Accept: "text/event-stream" }, signal });
-    if (!res.ok) return { kind: "failed", error: await localizedResponseError(res, `${path}: ${res.status}`) };
+    if (!res.ok) {
+      const error = await localizedResponseError(res, `${path}: ${res.status}`);
+      if (error instanceof APIError && error.code === LOGS_NONE) return { kind: "none" };
+      return { kind: "failed", error };
+    }
     if (!res.body) return { kind: "ended", lines };
     const reader = res.body.getReader();
     const decoder = new SSEDecoder();

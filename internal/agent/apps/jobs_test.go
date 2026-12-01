@@ -502,8 +502,31 @@ func TestJobRunLogsAreItsContainers(t *testing.T) {
 	m := New(j.cfg)
 	t.Cleanup(m.Close)
 	var out bytes.Buffer
+	// No container yet (or ever: an image that never pulled): no logs, told
+	// by the runtime's status, and the logs command is never run.
+	if err := m.StreamLogs(context.Background(), jobID, false, &out); !errors.Is(err, ErrNoContainer) || asked != "" || out.Len() != 0 {
+		t.Fatalf("logs without a container = %q from %q, %v", out.String(), asked, err)
+	}
+	if err := m.StreamLogsAnswered(context.Background(), jobID, false, &out); !errors.Is(err, ErrNoContainer) || out.String() != `{"code":"APP_JOB_LOGS_NONE"}`+"\n" || asked != "" {
+		t.Fatalf("answered logs without a container = %q, %v", out.String(), err)
+	}
+	j.driver.set(func(d *fakeDriver) {
+		d.containers[JobContainerName(jobID)] = &fakeContainer{labels: map[string]string{}}
+	})
+	out.Reset()
 	if err := m.StreamLogs(context.Background(), jobID, false, &out); err != nil || asked != JobContainerName(jobID) || out.String() != "burn: ok\n" {
 		t.Fatalf("logs = %q from %q, %v", out.String(), asked, err)
+	}
+	out.Reset()
+	if err := m.StreamLogsAnswered(context.Background(), jobID, false, &out); err != nil || out.String() != "{}\nburn: ok\n" {
+		t.Fatalf("answered logs = %q, %v", out.String(), err)
+	}
+	// A runtime that cannot say is unavailable, with its detail.
+	j.driver.set(func(d *fakeDriver) { d.statusErr = errors.New("Cannot connect to the Docker daemon") })
+	out.Reset()
+	if err := m.StreamLogsAnswered(context.Background(), jobID, false, &out); err == nil ||
+		out.String() != `{"code":"APP_JOB_LOGS_UNAVAILABLE","message":"Cannot connect to the Docker daemon"}`+"\n" {
+		t.Fatalf("answered logs of a failing runtime = %q, %v", out.String(), err)
 	}
 	if err := m.StreamLogs(context.Background(), "nope", false, &out); err == nil {
 		t.Fatal("logs of an unknown id")

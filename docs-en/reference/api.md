@@ -1898,7 +1898,7 @@ The installed apps, their instances and job runs; for how to use them see [Insta
 | GET | `/api/v1/app-job-runs/{id}` | One job run, as in the list | JWT(admin) |
 | POST | `/api/v1/app-job-runs/{id}/cancel` | Cancel: the node of each rank sends SIGTERM, then SIGKILL after 30 seconds, and the run ends `canceled` once every rank has; a run its node has not taken up is canceled at once (in a run over several nodes, a rank whose node never took it up and cannot now ends at once). A repeated cancel, or one of an ended run, returns it unchanged. Returns 200 and the run | JWT(admin) |
 | DELETE | `/api/v1/app-job-runs/{id}` | Delete an ended job run; its node removes the container and its logs, 204; one that has not ended answers 409 `APP_JOB_RUN_ACTIVE` | JWT(admin) |
-| GET | `/api/v1/app-job-runs/{id}/logs` | One rank's container logs (SSE), `?rank=N` defaulting to 0 (not a whole number from 0: 400 `FIELD_INVALID`; a rank the run does not have: 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs until the container exits; the same node log stream instance logs take, 503 when the node is not connected. The container is kept until the run is deleted | JWT(admin) |
+| GET | `/api/v1/app-job-runs/{id}/logs` | One rank's container logs (SSE), `?rank=N` defaulting to 0 (not a whole number from 0: 400 `FIELD_INVALID`; a rank the run does not have: 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs until the container exits; the same node log stream instance logs take, 503 when the node is not connected. The container is kept until the run is deleted; when the rank's container does not exist on the node (never created, for instance because its image did not pull, or removed) the answer is 404 `APP_JOB_LOGS_NONE` (`params`: `id`, `rank`) instead of the container runtime's error as a log line; a node that cannot read the logs answers 503 `APP_JOB_LOGS_UNAVAILABLE` | JWT(admin) |
 
 ## Plugins
 
@@ -2684,7 +2684,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: b4dc52b015553f925e0f7f1675b1373ebdad131f022a17361e56f2bc72978e9b ## API Keys (Gateway Keys) -->
 <!-- translation-source-sha256: 76e34784e2bc78ac53f7cfec6138ae0da78f55035ac27592c8a6ab471b8e30e7 ## Priority Classes (Request Priority) -->
 <!-- translation-source-sha256: df002fa7f5282fe8c271ae6d7bcdf6698cf6b9d9cb5844c03c0807d98649ef7f ## Platform Tokens (Platform API Tokens) -->
-<!-- translation-source-sha256: 23b61fc758dd448c5b8edf555e3ec197e07b97d262eb5caf3b9638d8498601d2 ## Apps -->
+<!-- translation-source-sha256: a29d4c4933bf69ddf7c1f417970f7507dc10a8fc13163c5769e9cb5ad65ae47c ## Apps -->
 <!-- translation-source-sha256: b5db8cf5bc957f862713388e0b3b5a447a3a6ef992dfd4526f4ac73e2176f851 ## Plugins -->
 <!-- translation-source-sha256: 27e7237d7d4898fe1d91b63f5541e270fcfe0753ea4b49747532acd75d0c5729 ## Providers (Cloud Instance Rental) -->
 <!-- translation-source-sha256: 943c135b4dd17cb7a5163ff1ef96f31bfe4cc8daf3b1332d2dae254d1ff3a973 ### Provider Connection Test -->

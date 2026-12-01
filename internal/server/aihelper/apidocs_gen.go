@@ -55,7 +55,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/app-job-runs/{}": "一个任务执行，同列表里的一项",
 
-	"/api/v1/app-job-runs/{}/logs": "一个 rank 的容器日志（SSE），`?rank=N` 默认 0（不是非负整数回 400 `FIELD_INVALID`，执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：最后 200 行，运行中继续跟随到容器退出；走实例日志的同一条节点日志流，节点不在线回 503。容器在任务执行删除之前一直保留",
+	"/api/v1/app-job-runs/{}/logs": "一个 rank 的容器日志（SSE），`?rank=N` 默认 0（不是非负整数回 400 `FIELD_INVALID`，执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：最后 200 行，运行中继续跟随到容器退出；走实例日志的同一条节点日志流，节点不在线回 503。容器在任务执行删除之前一直保留；这个 rank 的容器在节点上不存在（从未创建，例如镜像没拉下来；或已删除）时回 404 `APP_JOB_LOGS_NONE`（`params`：`id`、`rank`），而不是把容器运行时的报错当日志行；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE`",
 
 	"/api/v1/auth/complete": "在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台",
 

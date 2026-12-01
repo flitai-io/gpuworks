@@ -86,6 +86,11 @@ func (a *fakeApps) StreamLogs(_ context.Context, id string, _ bool, w io.Writer)
 	return err
 }
 
+func (a *fakeApps) StreamLogsAnswered(_ context.Context, id string, _ bool, w io.Writer) error {
+	_, err := io.WriteString(w, `{"code":"APP_JOB_LOGS_NONE"}`+"\n")
+	return err
+}
+
 // namedRuntimeHandlers reports a runtime of the test's choosing.
 type namedRuntimeHandlers struct {
 	streamTestHandlers
@@ -444,7 +449,8 @@ func TestDesiredStateReachesTheApps(t *testing.T) {
 }
 
 // A logtail of an app instance reads its app container; any other ref is the
-// node's.
+// node's. A stream that asks for an answer first gets the apps' answered
+// logs; one that does not, the logs alone.
 func TestLogtailOfAnAppInstanceReadsTheApp(t *testing.T) {
 	client, server := yamuxPair(t, proto.LaneData)
 	handlers := &streamTestHandlers{}
@@ -459,14 +465,14 @@ func TestLogtailOfAnAppInstanceReadsTheApp(t *testing.T) {
 			go c.handleStream(context.Background(), stream)
 		}
 	}()
-	read := func(ref string) string {
+	read := func(ref string, answer ...bool) string {
 		t.Helper()
 		stream, err := server.OpenStream(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer stream.Close()
-		hdr, _ := json.Marshal(proto.StreamHeader{Kind: proto.StreamLogtail, Ref: ref})
+		hdr, _ := json.Marshal(proto.StreamHeader{Kind: proto.StreamLogtail, Ref: ref, LogAnswer: len(answer) > 0 && answer[0]})
 		if _, err := stream.Write(append(hdr, '\n')); err != nil {
 			t.Fatal(err)
 		}
@@ -476,6 +482,12 @@ func TestLogtailOfAnAppInstanceReadsTheApp(t *testing.T) {
 	}
 	if got := read(gatewayTestApp); got != "app-log:"+gatewayTestApp {
 		t.Fatalf("app logs = %q", got)
+	}
+	if got := read("jobrun-0123456789ab", true); got != `{"code":"APP_JOB_LOGS_NONE"}`+"\n" {
+		t.Fatalf("answered job logs = %q", got)
+	}
+	if got := read("jobrun-0123456789ab"); got != "app-log:jobrun-0123456789ab" {
+		t.Fatalf("job logs = %q", got)
 	}
 	if got := read("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"); got != "log:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" {
 		t.Fatalf("instance logs = %q", got)

@@ -90,6 +90,10 @@ type NodeStreams interface {
 	// OpenLogtail follows a container's logs (ref = instance uuid). ctx bounds
 	// a detached data lane's wait for reattachment.
 	OpenLogtail(ctx context.Context, nodeUUID, ref string) (net.Conn, error)
+	// OpenAppJobLogs follows a job run's container logs. An agent that
+	// answers first (proto.CapAppJobLogsAnswer) gives its answer: a coded
+	// one comes with no stream (ErrorAppJobLogsNone: there is no container).
+	OpenAppJobLogs(ctx context.Context, nodeUUID, runID string) (proto.AppLogsAnswer, net.Conn, error)
 	// OpenLargeFileRead reads one bounded file (absolute path on the node). It
 	// needs an attached data lane and fails rather than falling back to ctrl
 	// or waiting for one to reattach.

@@ -46,6 +46,9 @@ type appsRig struct {
 	*tokenRig
 	viewer string
 	node   *store.Node
+	// deps is what the router was built from, for a test that rebuilds it
+	// with more (node streams).
+	deps Deps
 }
 
 func newAppsRig(t *testing.T) *appsRig {
@@ -101,8 +104,8 @@ func newAppsRigWith(t *testing.T, pool []int, tunnel appentry.Tunneler) *appsRig
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Router(Deps{AuthSigner: signer, Store: st, Apps: appsWithEntry{Service: svc, entry: entry}})
-	return &appsRig{tokenRig: &tokenRig{t: t, h: h, st: st, session: session}, viewer: viewer, node: node}
+	deps := Deps{AuthSigner: signer, Store: st, Apps: appsWithEntry{Service: svc, entry: entry}}
+	return &appsRig{tokenRig: &tokenRig{t: t, h: Router(deps), st: st, session: session}, viewer: viewer, node: node, deps: deps}
 }
 
 const appsTestMaster = "api-apps-entry-master"
