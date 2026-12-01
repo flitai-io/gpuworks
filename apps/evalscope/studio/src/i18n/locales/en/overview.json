@@ -1,0 +1,42 @@
+{
+  "title": "Overview",
+  "active": {
+    "title": "Running and queued",
+    "none": "No tasks are running"
+  },
+  "quick": {
+    "title": "Shortcuts",
+    "newEval": "Start a new evaluation",
+    "uploadDataset": "Upload a dataset as a custom benchmark",
+    "addEndpoint": "Add an external model endpoint"
+  },
+  "models": {
+    "title": "Platform models",
+    "evaluate": "Evaluate",
+    "never": "Not evaluated yet",
+    "custom": "Custom"
+  },
+  "recent": {
+    "title": "Recently completed",
+    "all": "All tasks",
+    "empty": "No completed evaluations yet",
+    "wrong": "Wrong answers"
+  },
+  "interrupted": {
+    "message": "{{count}} tasks were interrupted by a service restart",
+    "resumeAll": "Resume all",
+    "view": "View"
+  },
+  "firstRun": {
+    "title": "Welcome to Eval Studio",
+    "intro": "Checking a model takes three steps. Results are kept in the app's data directory and survive reloads and restarts.",
+    "step1": "Pick a model",
+    "step1Desc": "A model deployed on the platform, or an external OpenAI-compatible endpoint.",
+    "step2": "Pick a suite",
+    "step2Desc": "Quick check-up, Chinese, math reasoning… results in minutes. Your own datasets work too.",
+    "step3": "Read the verdict",
+    "step3Desc": "A one-line summary, per-benchmark scores, history comparison and wrong answers.",
+    "start": "Start the first evaluation",
+    "expert": "Experts: map any jsonl/csv into a custom benchmark under Datasets, define answer extraction, judge templates and Python scorers under Scoring, and edit full configs as YAML (with batches) under Templates."
+  }
+}

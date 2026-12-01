@@ -1,0 +1,169 @@
+{
+  "title": "Datasets",
+  "tabs": {
+    "custom": "Custom benchmarks",
+    "legacy": "Uploaded datasets (classic format)",
+    "builtin": "Built-in benchmarks and cache"
+  },
+  "custom": {
+    "new": "New custom benchmark",
+    "sample": "Download sample {{name}}",
+    "empty": {
+      "title": "No custom benchmarks yet",
+      "description": "Upload any jsonl / csv file, pick which column is the question and which is the answer, choose a scoring method, and evaluate models on your own data."
+    },
+    "kind": {
+      "qa": "Q&A",
+      "mcq": "Multiple choice"
+    },
+    "data": "Data",
+    "rows": "{{count}} rows",
+    "status": "Status",
+    "ready": "Ready",
+    "errorRows": "{{count}} row error(s)",
+    "usedBy": "Used by",
+    "usedByCount": "{{count}} reference(s)",
+    "scoring": {
+      "label": "Scoring",
+      "none": "No scoring method set",
+      "extractor": "Extractor: {{name}}",
+      "metrics": "Metrics: {{names}}",
+      "scorer": "Scoring function: {{name}}",
+      "judge": "Judge: {{name}}"
+    },
+    "run": "Evaluate",
+    "export": "Export",
+    "editAria": "Edit {{name}}",
+    "runAria": "Evaluate with {{name}}",
+    "exportAria": "Export {{name}}",
+    "deleteAria": "Delete {{name}}",
+    "deleted": "Benchmark {{name}} deleted"
+  },
+  "legacy": {
+    "intro": "Datasets managed by EvalScope's classic custom-dataset API (general_mcq / general_qa), usable directly in the classic UI. Server directory:",
+    "empty": {
+      "title": "No uploaded datasets yet",
+      "description": "Upload jsonl / csv files (or an archive); every row is validated before anything is written."
+    },
+    "col": {
+      "name": "Name",
+      "type": "Type",
+      "subsets": "Subsets",
+      "samples": "Samples",
+      "validity": "Valid / errors",
+      "updated": "Updated",
+      "actions": "Actions"
+    },
+    "type": {
+      "general_mcq": "Multiple choice (general_mcq)",
+      "general_qa": "Q&A (general_qa)"
+    },
+    "valid": "All valid",
+    "invalid": "{{count}} error(s)",
+    "preview": {
+      "open": "Preview",
+      "title": "Preview: {{name}} (first 5 rows)",
+      "empty": "No rows to preview",
+      "subset": "Subset",
+      "caption": "Subset {{subset}} · file {{file}} · {{total}} rows, first {{shown}} shown"
+    },
+    "previewAria": "Preview {{name}}",
+    "convert": "Convert to custom benchmark",
+    "convertAria": "Convert {{name}} to a custom benchmark",
+    "deleteAria": "Delete {{name}}",
+    "deleted": "Dataset {{name}} deleted",
+    "upload": {
+      "open": "Upload dataset",
+      "title": "Upload dataset (classic format)",
+      "type": "Type",
+      "formatMcq": "Multiple choice: files named <subset>_val.jsonl or .csv; each row has question, consecutive option columns starting at A, and answer (option letter).",
+      "formatQa": "Q&A: files named <subset>.jsonl or .csv; each row has query (or question), optionally response and system.",
+      "name": "Dataset name",
+      "nameHelp": "Starts with a letter or digit, may contain . _ -, up to 64 characters.",
+      "nameRequired": "Enter a name",
+      "nameInvalid": "Use only letters, digits, . _ - and start with a letter or digit",
+      "file": "File",
+      "fileHelp": "Supports .jsonl / .csv, or .zip / .tar.gz / .tgz / .tar archives.",
+      "fileRequired": "Choose a file to upload",
+      "pick": "Choose file",
+      "subset": "Subset name (optional)",
+      "subsetHelp": "Only for a single file; defaults to default.",
+      "replace": "Overwrite if a dataset with this name exists",
+      "progress": "Upload progress",
+      "done": "Dataset {{name}} uploaded",
+      "rowErrors": "Row errors",
+      "rowError": "Row {{line}}: {{message}}",
+      "moreErrors": "{{count}} more error(s)…"
+    }
+  },
+  "builtin": {
+    "search": "Search benchmarks",
+    "tag": "Filter by tag",
+    "includeAll": "Show all built-in benchmarks",
+    "empty": "No matching benchmarks",
+    "copyCommand": "Copy the offline preparation command for {{name}}",
+    "col": {
+      "name": "Name",
+      "tags": "Tags",
+      "samples": "Samples",
+      "cache": "Cache",
+      "dataset": "Dataset ID",
+      "requires": "Requires"
+    },
+    "bundled": "In image"
+  },
+  "cache": {
+    "title": "Dataset cache",
+    "dir": "Cache directory",
+    "offline": "Offline mode",
+    "offlineMode": {
+      "off": "Off",
+      "auto": "Auto",
+      "on": "On"
+    },
+    "offlineHelp": {
+      "off": "No network check: datasets missing from the cache are downloaded during the run, and an unreachable network only fails after a timeout.",
+      "auto": "If the dataset hub is unreachable within 4 seconds, starting an evaluation is refused right away with the missing datasets listed instead of waiting for a timeout.",
+      "on": "Fully offline: starting an evaluation with datasets missing from the cache is refused immediately, with a command to prepare them."
+    },
+    "entries": "Cache entries",
+    "noEntries": "The cache has no datasets yet",
+    "col": {
+      "datasetId": "Dataset ID",
+      "kind": "Kind",
+      "size": "Size"
+    },
+    "kind": {
+      "snapshot": "Snapshot",
+      "processed": "Processed"
+    },
+    "importDisabled": "Cache import is not enabled in this environment (set EVALSCOPE_DATASET_CACHE_IMPORT=1).",
+    "import": {
+      "title": "Import into cache",
+      "pick": "Choose archive",
+      "datasetId": "Dataset ID (optional)",
+      "revision": "Revision (optional, default master)",
+      "helpBundle": "Without a dataset ID the archive is merged as a cache bundle (containing a datasets/ directory).",
+      "helpLocalDir": "With a dataset ID the archive is treated as a --local_dir download and placed at the matching snapshot; an existing snapshot is a conflict.",
+      "replace": "Replace an existing snapshot",
+      "progress": "Import progress",
+      "submit": "Import"
+    },
+    "imported": "Cache imported",
+    "prepare": {
+      "title": "Offline: prepare datasets on a machine with internet access",
+      "benchmarks": "Benchmarks to prepare (space separated)",
+      "placeholder": "Benchmark names, e.g. gsm8k sciq",
+      "defaultHint": "Prefilled with the built-in suites' benchmarks that are not cached yet; edit as needed."
+    },
+    "importedIds": "Imported {{ids}} ({{files}} files)",
+    "seedFailed": "The datasets shipped in the image could not be put into the cache directory ({{items}}); it may be read-only. Prepare those benchmarks as below."
+  },
+  "offlinePrepare": {
+    "intro": "Without access to ModelScope, prepare the datasets first:",
+    "step1": "On a machine that reaches ModelScope and has Docker, run the command below (it uses this server's own image). It writes evalscope-datasets.tar.gz to the current directory and lists every benchmark as packed, already in the image, or not supported offline.",
+    "step2": "Bring the file here and import it under Datasets → Built-in benchmarks & cache → Dataset cache → Import cache (leave the dataset ID empty); evaluations then run offline.",
+    "copy": "Copy the offline preparation command",
+    "bundledSkipped": "The datasets of {{names}} ship in the image and are put into the cache at start-up, so the command leaves them out."
+  }
+}

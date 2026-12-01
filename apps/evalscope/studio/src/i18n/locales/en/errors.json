@@ -1,0 +1,95 @@
+{
+  "studio": {
+    "invalid_request": "Invalid request",
+    "invalid_name": "Invalid name: lowercase letters, digits, '_' and '-', starting with a letter or digit (max 64)",
+    "client_header_required": "Request is missing the X-Studio-Client header (reload the page)",
+    "not_found": "The object does not exist or was deleted",
+    "route_not_found": "Unknown API route (the server may be outdated)",
+    "method_not_allowed": "Method not allowed",
+    "revision_conflict": "Changed elsewhere; load the latest version before saving",
+    "already_exists": "An object with this name already exists",
+    "builtin_readonly": "Built-in objects are read-only; use “Save as” to change a copy",
+    "in_use": "Still referenced, cannot delete: {{used_by}}",
+    "too_large": "File too large (limit {{limit_bytes}} bytes)",
+    "unsupported_media_type": "Unsupported request format",
+    "internal": "Internal server error; check the service log",
+    "network": "Cannot reach the Eval Studio service",
+    "bad_response": "The server returned an unreadable response",
+    "legacy_error": "{{message}}",
+    "unknown": "{{message}}"
+  },
+  "endpoint": {
+    "header_forbidden": "Do not put Authorization in headers; use the API key field",
+    "is_platform_gateway": "This is the platform gateway; platform models need no endpoint",
+    "key_not_expected": "An API key is only accepted in “saved” mode",
+    "unreachable": "Connection failed (unreachable or DNS error)",
+    "timeout": "Connection timed out",
+    "unauthorized": "Authentication failed (401/403); check the API key",
+    "http_error": "The endpoint answered HTTP {{status}}",
+    "bad_response": "The response is not OpenAI compatible",
+    "key_per_run": "This endpoint takes its key per run, so its models are not listed; type the model name",
+    "saved_key_origin": "The saved key is only sent to the endpoint's own host; after changing the host, click Replace and enter the key to test",
+    "proxy_unsupported": "{{scheme}}:// proxies need libraries this image does not have; use an http:// or https:// proxy"
+  },
+  "spec": {
+    "structured_unsupported": "{{ref}} cannot answer in JSON: structured output works with custom question/multiple-choice benchmarks and built-in multiple-choice benchmarks",
+    "tool_call_unsupported": "{{ref}} is not a custom tool-call benchmark; tool-call settings do not apply",
+    "invalid": "Incomplete configuration: {{message}}",
+    "unknown_benchmark": "Benchmark {{ref}} does not exist",
+    "custom_benchmark_invalid": "Custom benchmark {{ref}} has data errors; fix them first",
+    "unknown_ref": "Referenced object not found ({{kind}}: {{id}})",
+    "task_config_invalid": "TaskConfig validation failed",
+    "dataset_offline": "These datasets are not cached and the hub is unreachable: {{missing}}",
+    "sandbox_unavailable": "{{ref}} needs the code sandbox, which is unavailable",
+    "judge_required": "{{ref}} requires a judge model",
+    "managed_field": "{{field}} is managed by the studio and cannot be set in YAML",
+    "conflicting_fields": "A benchmark cannot set extraction/metrics both in its args and in scoring",
+    "yaml_syntax": "YAML syntax error (line {{line}}, column {{column}}): {{message}}",
+    "judge_not_customizable": "{{ref}} uses its own judge prompt; the template applies to custom benchmarks only",
+    "scorer_diagnostic": "{{ref}} is a built-in benchmark: the scorer is an extra diagnostic metric and does not replace the primary one",
+    "judge_templates_differ": "The selected tasks use different judge templates; judge scores are not directly comparable"
+  },
+  "task": {
+    "tools_unsupported": "The deployment of {{model}} has no tool calling ({{reason}}), so tool calls cannot be evaluated. Enable it in the deployment, e.g. vLLM: --enable-auto-tool-choice --tool-call-parser hermes",
+    "batch_too_large": "Too many tasks in one batch (limit 50)",
+    "api_key_required": "An API key is required for endpoint {{endpoint_ids}}",
+    "invalid_spec": "The configuration did not validate",
+    "not_running": "The task is not running",
+    "not_resumable": "Cannot resume a task that is {{status}}",
+    "running": "The task is still running; stop it before deleting"
+  },
+  "benchmark": {
+    "unsupported_file": "Unsupported file: {{name}} (jsonl/csv/tsv/json or zip/tar of them)",
+    "unsafe_archive": "The archive contains unsafe paths or links",
+    "empty_file": "Empty file: {{name}}",
+    "bad_encoding": "The file is not UTF-8",
+    "mapping_invalid": "The field mapping is invalid",
+    "upload_expired": "The upload expired (kept for 2 hours); upload again",
+    "too_many_subsets": "Too many subsets (limit 64)"
+  },
+  "extractor": {
+    "duplicate_filter": "Each step type ({{name}}) may appear only once",
+    "unknown_filter": "Unknown extraction step: {{name}}"
+  },
+  "judge": {
+    "missing_pred": "The prompt template must contain {pred}",
+    "parse_failed": "Could not parse the judge reply: {{message}}",
+    "missing_gold": "“Requires reference” is on but the prompt template has no {gold}"
+  },
+  "scorer": {
+    "invalid_code": "The scoring function code is invalid"
+  },
+  "result": {
+    "benchmark_required": "Pick a benchmark first",
+    "no_reviews": "No scored samples for this benchmark yet",
+    "too_many_tasks": "Compare at most 8 tasks",
+    "config_differs": "The selected tasks use different parameters ({{fields}}); scores are not directly comparable",
+    "no_common_benchmark": "The selected tasks share no benchmark"
+  },
+  "preview": {
+    "invalid_source": "Cannot preview: {{message}}",
+    "not_ready": "The questions are not ready yet: {{refs}}",
+    "tokenizer_unavailable": "The chosen tokenizer is not available",
+    "job_failed": "The background job failed: {{message}}"
+  }
+}

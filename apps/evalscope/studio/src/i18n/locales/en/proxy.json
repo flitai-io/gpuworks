@@ -1,0 +1,37 @@
+{
+  "label": "Proxy",
+  "mode": {
+    "node": "Follow the node",
+    "custom": "Custom proxy",
+    "direct": "Direct"
+  },
+  "modeHelp": {
+    "node": "Use the proxy in the container's environment (the node's HTTP(S)_PROXY / NO_PROXY the platform injects).",
+    "custom": "Every request to this endpoint goes through this proxy; the environment is ignored. http:// and https://; SOCKS needs the libraries in the image.",
+    "direct": "Connect without any proxy; the environment is ignored."
+  },
+  "node": {
+    "current": "Node proxy: ",
+    "none": "The node has no proxy (no HTTP(S)_PROXY / ALL_PROXY in the container).",
+    "noProxy": "NO_PROXY: {{value}}"
+  },
+  "url": "Proxy URL",
+  "urlHelp": "e.g. http://proxy.example.com:3128; may carry a user name and password (http://user:pass@host:port), which, like API keys, stay on the server and are masked here.",
+  "urlRequired": "Enter the proxy URL",
+  "urlInvalid": "Expected an http://, https://, socks5:// or socks5h:// address without a path",
+  "urlSaved": "Saved {{url}}",
+  "replaceUrl": "Replace",
+  "cancelReplace": "Cancel and keep the saved proxy URL",
+  "noProxy": "Addresses that bypass the proxy (added to NO_PROXY)",
+  "noProxyHelp": "Comma separated: host, .domain, host:port, IP or CIDR. Following the node, added after the node's NO_PROXY; with a custom proxy, this list alone.",
+  "scope": "Applies to evaluation and judge requests, connection tests and model lists; the platform gateway is always reached directly.",
+  "route": {
+    "custom": "Custom proxy {{proxy}}",
+    "node": "Node proxy {{proxy}} ({{env}})",
+    "node_unset": "Direct (the node has no proxy)",
+    "direct": "Direct",
+    "no_proxy": "Direct (matches NO_PROXY)",
+    "platform": "Direct (platform gateway)"
+  },
+  "routeLabel": "Via"
+}

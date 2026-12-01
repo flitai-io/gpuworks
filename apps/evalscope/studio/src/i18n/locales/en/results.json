@@ -1,0 +1,70 @@
+{
+  "headline": {
+    "full": "Average {{mean}} across {{count}} benchmarks",
+    "partial": "{{done}}/{{total}} benchmarks scored so far, average {{mean}}",
+    "previous": ", {{delta}} vs. this model's previous “{{suite}}” run",
+    "noPrevious": "This is the model's first run on this set of benchmarks.",
+    "sameBenchmarks": "same benchmarks"
+  },
+  "partialNote": "The task is not finished; only benchmarks with results are shown.",
+  "overview": "Scores by benchmark",
+  "primary": "Primary metric",
+  "samplesTitle": "Samples",
+  "card": {
+    "pending": "Not started",
+    "running": "Running; the score appears when it finishes",
+    "lowerBetter": "(lower is better)",
+    "subsetChart": "{{name}} scores by subset",
+    "samples": "{{count}} items",
+    "excluded": "{{count}} excluded",
+    "degraded": "{{count}} degraded",
+    "scorerErrors": "{{count}} scorer errors",
+    "judged": "Judge-scored",
+    "perf": "avg {{latency}} s · {{tokens}} output tokens",
+    "diagnostic": "diagnostic"
+  },
+  "empty": {
+    "running": "Results appear here once the first benchmark finishes",
+    "runningHelp": "Watch Progress and Log for live status.",
+    "none": "No results",
+    "noneHelp": "The task produced no report; check the log for the cause."
+  },
+  "filter": {
+    "benchmark": "Benchmark",
+    "subset": "Subset",
+    "allSubsets": "All subsets",
+    "onlyWrong": "Wrong answers only",
+    "status": "Scoring status",
+    "anyStatus": "Any status",
+    "search": "Search input, output, answer"
+  },
+  "status": {
+    "success": "OK",
+    "degraded": "Degraded",
+    "excluded": "Excluded"
+  },
+  "sample": {
+    "input": "Input",
+    "output": "Model output",
+    "extracted": "Extracted",
+    "reference": "Reference",
+    "score": "Score",
+    "scores": "Metrics",
+    "status": "Scoring status",
+    "explanation": "Explanation",
+    "judge": "Judge reasoning",
+    "perf": "Latency and tokens",
+    "perfText": "{{latency}} s · {{input}} in · {{output}} out",
+    "sourceRow": "Source row",
+    "right": "Correct",
+    "wrong": "Wrong",
+    "none": "No samples",
+    "noWrong": "No wrong answers",
+    "noReviews": "This benchmark has no scored samples yet; they appear once scoring starts."
+  },
+  "export": {
+    "label": "Export CSV",
+    "summary": "Summary (benchmark/subset/metric)",
+    "samples": "Samples matching the filters"
+  }
+}

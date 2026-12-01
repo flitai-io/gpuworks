@@ -1,0 +1,342 @@
+{
+  "page": {
+    "title": "评分方法",
+    "subtitle": "决定“模型答得对不对、得多少分”：内置指标、答案抽取、裁判模型模板，以及你自己写的 Python 评分函数。"
+  },
+  "tabs": {
+    "metrics": "内置指标",
+    "extractors": "答案抽取",
+    "judges": "裁判模板",
+    "scorers": "Python 评分函数"
+  },
+  "common": {
+    "col": {
+      "name": "名称",
+      "description": "说明",
+      "actions": "操作"
+    },
+    "field": {
+      "name": "名称",
+      "description": "说明"
+    },
+    "nameRequired": "请填写名称",
+    "copyName": "{{name}}（副本）",
+    "deleted": "已删除",
+    "backToList": "返回列表",
+    "builtinNotice": "内置对象只读。点“另存为”会基于它创建一份自己的版本，之后可以随意修改。"
+  },
+  "metrics": {
+    "intro": "这些是可以直接勾选的内置评分指标，评测时按“抽取结果 vs 参考答案”计算。",
+    "reportNamesHelp": "Python 评分函数的“报告指标”只能从下面这些名字里选，它们在评测报告里有固定的显示口径：",
+    "reportNamesLabel": "可选的报告指标",
+    "empty": {
+      "title": "没有可用的内置指标",
+      "description": "服务端没有返回指标目录，请确认 Studio 服务版本。"
+    },
+    "col": {
+      "name": "名称",
+      "aliases": "别名",
+      "range": "取值范围",
+      "direction": "方向",
+      "appliesTo": "适用类型",
+      "args": "参数",
+      "description": "说明"
+    },
+    "direction": {
+      "higher_is_better": "越高越好",
+      "lower_is_better": "越低越好"
+    },
+    "type": {
+      "qa": "问答（qa）",
+      "mcq": "选择题（mcq）"
+    }
+  },
+  "extractor": {
+    "intro": "模型的输出往往带着推理过程。答案抽取由若干“步骤”依次处理输出（比如先去掉思考过程，再用正则取出最终答案），得到的结果才会和参考答案比较。",
+    "new": "新建抽取器",
+    "empty": {
+      "title": "还没有答案抽取器",
+      "description": "新建一个抽取器，或使用内置预设。"
+    },
+    "col": {
+      "steps": "步骤"
+    },
+    "title": {
+      "new": "新建答案抽取器",
+      "edit": "编辑答案抽取器",
+      "view": "答案抽取器（内置预设）"
+    },
+    "stepsTitle": "抽取步骤",
+    "stepsHelp": "步骤按从上到下的顺序依次执行，上一步的结果是下一步的输入。同一种步骤只能出现一次。",
+    "addStep": "添加步骤",
+    "noSteps": "还没有步骤，点击“添加步骤”开始。",
+    "step": {
+      "typeLabel": "步骤 {{n}} 类型",
+      "moveUp": "上移步骤 {{n}}",
+      "moveDown": "下移步骤 {{n}}",
+      "remove": "删除步骤 {{n}}",
+      "default": "默认 {{value}}",
+      "reset": "恢复默认",
+      "resetArg": "恢复 {{name}} 的默认值",
+      "required": "“{{name}}”为必填",
+      "noArgs": "这一步没有参数。",
+      "unknown": "服务端目录里没有“{{name}}”这种步骤。",
+      "duplicate": "步骤“{{name}}”重复了：同一种步骤只能出现一次，保存时会被拒绝。"
+    },
+    "argHelp": {
+      "regex_pattern": "正则表达式；用括号 ( ) 圈出要取的部分，没有括号时取整个匹配。",
+      "group_select": "有多个匹配时取第几个：0 是第一个，-1 是最后一个。",
+      "fallback": "没有匹配时输出的内容；留空表示输出空字符串。",
+      "k": "取前几个结果。",
+      "delimiter": "删除这个分隔符以及它之前的所有内容，例如 </think>。"
+    },
+    "test": {
+      "title": "试抽取",
+      "help": "每行填一条模型输出，点“运行”看抽取结果。输出内部需要换行时写 \\n。",
+      "sample": "Let me think. ANSWER: B\nI think it's (C)",
+      "inputLabel": "模型输出（每行一条）",
+      "count": "共 {{count}} 条",
+      "tooMany": "最多试 {{max}} 条，多余的会被忽略",
+      "needSteps": "先在左侧添加至少一个步骤。",
+      "resultLabel": "试抽取结果",
+      "error": "出错",
+      "unmatched": "未匹配",
+      "col": {
+        "input": "输入",
+        "output": "抽取结果"
+      }
+    }
+  },
+  "judge": {
+    "intro": "裁判模板告诉“裁判模型”怎么给回答打分：评分提示词、刻度（每档对应的分数），以及推荐的裁判模型。",
+    "new": "新建裁判模板",
+    "noModel": "未指定",
+    "empty": {
+      "title": "还没有裁判模板",
+      "description": "新建一个模板，或使用内置模板。"
+    },
+    "col": {
+      "type": "类型",
+      "scale": "刻度数",
+      "model": "推荐裁判模型"
+    },
+    "type": {
+      "pattern": "分档（pattern）",
+      "numeric": "直接打分（numeric）"
+    },
+    "typeHelp": {
+      "pattern": "裁判在你定义的几档里选一档（如 A/B、0/5/10），每档对应一个 0–1 的分数。",
+      "numeric": "裁判直接给出 0–1 之间的分数，不需要定义刻度。"
+    },
+    "title": {
+      "new": "新建裁判模板",
+      "edit": "编辑裁判模板",
+      "view": "裁判模板（内置）"
+    },
+    "field": {
+      "type": "评分类型",
+      "systemPrompt": "系统提示",
+      "systemPromptHelp": "可选。作为 system 消息发给裁判，用来设定它的角色。",
+      "promptTemplate": "提示词模板",
+      "promptTemplateHelp": "发给裁判的评分提示词。用占位符引用题目、模型回答等内容，其他花括号内容原样保留。",
+      "questionNote": "评测时 {question} 是对话的 markdown 文本，会带有“**User**:”这样的角色前缀；下面的预览样例没有这个前缀，写提示词时不必再自己加角色标签。",
+      "scale": "刻度",
+      "scaleHelp": "标签是裁判要回答的内容，分数是该标签换算出的 0–1 得分，说明会写进提示词里的 {scale}。2–20 项，标签不能重复。",
+      "requiresReference": "需要参考答案",
+      "requiresReferenceHelp": "打开后，没有参考答案的题目不会交给裁判评分。",
+      "model": "推荐裁判模型",
+      "modelHelp": "任务里没有单独指定裁判模型时使用它。",
+      "generation": "生成参数（JSON）",
+      "generationHelp": "裁判模型的采样参数，如 temperature、max_tokens。留空表示用默认值。",
+      "repeats": "重复次数",
+      "repeatsHelp": "同一题让裁判评几次。",
+      "aggregation": "聚合方式",
+      "aggregationHelp": "多次评分如何合成一个分数。"
+    },
+    "aggregation": {
+      "mean": "平均（mean）",
+      "max": "最大（max）",
+      "min": "最小（min）",
+      "median": "中位数（median）"
+    },
+    "insertHint": "插入占位符（追加到末尾）：",
+    "insert": "插入 {{name}}",
+    "placeholderHelp": {
+      "question": "题目内容",
+      "pred": "模型的回答（必须出现）",
+      "gold": "参考答案",
+      "scale": "由下方刻度表自动生成的评分标准"
+    },
+    "numericNote": "直接打分类型不需要刻度表：裁判会直接给出 0–1 之间的分数。",
+    "issue": {
+      "missingPred": "提示词模板里必须包含 {pred}，否则裁判看不到模型的回答。",
+      "missingGold": "已打开“需要参考答案”，但模板里没有 {gold}，裁判看不到参考答案。",
+      "missingScale": "分档类型的模板里没有 {scale}，裁判不会看到各档的说明。",
+      "genConfig": "生成参数必须是 JSON 对象，例如 {\"temperature\": 0}"
+    },
+    "defaults": {
+      "promptTemplate": "请根据参考答案判断回答是否正确。\n[问题]\n{question}\n[参考答案]\n{gold}\n[回答]\n{pred}\n\n评分标准：\n{scale}",
+      "labelCorrect": "回答正确",
+      "labelWrong": "回答错误"
+    },
+    "scale": {
+      "label": "标签",
+      "score": "分数（0–1）",
+      "description": "说明",
+      "labelN": "第 {{n}} 档标签",
+      "scoreN": "第 {{n}} 档分数",
+      "descriptionN": "第 {{n}} 档说明",
+      "moveUp": "上移第 {{n}} 档",
+      "moveDown": "下移第 {{n}} 档",
+      "remove": "删除第 {{n}} 档",
+      "add": "添加一档",
+      "errEmpty": "标签不能为空",
+      "errDuplicate": "标签不能重复",
+      "errRange": "分数需在 0 到 1 之间",
+      "errCount": "刻度需要 2–20 项"
+    },
+    "sample": {
+      "question": "问题",
+      "pred": "模型回答",
+      "gold": "参考答案"
+    },
+    "preview": {
+      "title": "预览",
+      "help": "用下面的样例填充占位符，看裁判实际会收到的提示词（不会调用模型）。",
+      "system": "系统提示",
+      "fullPrompt": "完整提示词",
+      "formatTitle": "自动追加的回复格式",
+      "formatLegend": "高亮部分是系统自动追加的“回复格式”要求，用来让裁判按固定 JSON 格式回答。",
+      "sample": {
+        "question": "2 加 3 等于几？",
+        "pred": "答案是 5",
+        "gold": "5"
+      }
+    },
+    "test": {
+      "title": "试评",
+      "help": "让真实的裁判模型给下面的样例打分（最多 5 行），用来检查提示词和刻度是否合适。",
+      "model": "裁判模型",
+      "needModel": "请先选择一个裁判模型。",
+      "rowN": "样例 {{n}}",
+      "removeRow": "删除样例 {{n}}",
+      "cell": "样例 {{n}} 的 {{field}}",
+      "addRow": "添加样例",
+      "maxRows": "最多 {{max}} 行",
+      "run": "运行试评",
+      "resultLabel": "试评结果",
+      "col": {
+        "verdict": "裁决",
+        "score": "分数",
+        "reasoning": "理由",
+        "latency": "耗时",
+        "raw": "原始回复"
+      }
+    }
+  },
+  "scorer": {
+    "intro": "用 Python 写一个 score() 函数，自己决定每道题怎么打分。适合关键词命中、数值容差、结构化输出比对等内置指标覆盖不到的场景。",
+    "new": "新建评分函数",
+    "empty": {
+      "title": "还没有评分函数",
+      "description": "新建一个评分函数，编辑器里有带注释的模板和示例。"
+    },
+    "col": {
+      "reportMetric": "报告指标",
+      "usedBy": "被引用"
+    },
+    "usedBenchmark": "基准 {{name}}",
+    "usedTemplate": "模板 {{name}}",
+    "unused": "未被引用",
+    "title": {
+      "new": "新建评分函数",
+      "edit": "编辑评分函数"
+    },
+    "nameHelp": "小写字母、数字、下划线或连字符，以字母或数字开头，最长 64 个字符。创建后不能改名。",
+    "nameLocked": "评分函数的名称创建后不能修改。",
+    "nameInvalid": "名称只能用小写字母、数字、下划线和连字符，且以字母或数字开头（最多 64 个字符）",
+    "reportMetric": "报告指标",
+    "reportMetricHelp": "得分在评测报告里归到哪个指标名下。",
+    "code": "scorer.py",
+    "codeHelp": "必须定义顶层函数 score(sample, prediction, extracted, reference)。保存时只做语法检查，不会执行。",
+    "help": {
+      "button": "帮助",
+      "title": "评分函数帮助",
+      "applied": "已替换为示例代码",
+      "contractTitle": "函数约定",
+      "contractIntro": "代码里需要有一个顶层函数 score，每道题调用一次，参数固定为 4 个：",
+      "arg": {
+        "sample": "源数据整行（dict）。自定义基准才有，内置基准是 {}。",
+        "prediction": "模型的原始输出（str）。",
+        "extracted": "答案抽取之后的文本（str）。",
+        "reference": "参考答案：字符串；选择题是选项字母；有多个答案时是 list。"
+      },
+      "returns": "返回值可以是：",
+      "returnNumber": "0–1 之间的数，如 1.0 或 0.5。",
+      "returnBool": "bool：True 记 1，False 记 0。",
+      "returnDict": "带原因的字典；extra 里放目录内指标名对应的数值，没有出现在目录里的键只作“诊断”记录。",
+      "raise": "抛出异常 = 这道题不计分（被排除），并记录异常原因。",
+      "limits": "代码大小上限 256 KiB。试运行在独立进程里执行，有整体超时限制。",
+      "examplesTitle": "示例",
+      "useExample": "用这个示例",
+      "useExampleN": "用示例：{{name}}",
+      "example": {
+        "keywords": {
+          "title": "关键词命中",
+          "desc": "参考答案是逗号分隔的关键词，回答里命中的比例就是得分。"
+        },
+        "numeric": {
+          "title": "数值容差",
+          "desc": "抽取结果和参考答案都转成数字，相对误差不超过 1% 记满分。"
+        },
+        "jsonFields": {
+          "title": "JSON 字段比对",
+          "desc": "把输出和参考答案解析成 JSON，逐个字段比对，字段正确率就是得分。"
+        }
+      }
+    },
+    "test": {
+      "title": "试运行",
+      "help": "用几行样例（或某个已完成任务里的真实样本）跑一遍当前代码，不需要先保存。",
+      "modeLabel": "样例来源",
+      "modeRows": "手写样例行",
+      "modeTask": "从任务导入",
+      "noRows": "还没有样例行",
+      "addRow": "添加样例行",
+      "removeRow": "删除样例行 {{n}}",
+      "cell": "样例行 {{n}} 的 {{field}}",
+      "badSample": "第 {{n}} 行的 sample 不是合法的 JSON 对象",
+      "badReference": "第 {{n}} 行的 reference 不是合法的 JSON",
+      "taskHelp": "从一个已完成任务的逐样本记录里取行（sample 取源数据行，prediction / extracted / reference 取评测记录）。",
+      "task": "已完成的任务",
+      "taskPlaceholder": "选择一个任务",
+      "noTasks": "还没有已完成的任务",
+      "benchmark": "基准",
+      "benchmarkPlaceholder": "先选择任务",
+      "limit": "最多取",
+      "onlyWrong": "只看错题",
+      "taskNote": "服务端按任务记录取样；结果表里带上每行的抽取结果与参考答案，展开可看模型原始输出与源数据行。",
+      "loadError": "代码无法加载",
+      "timedOut": "试运行超时",
+      "timedOutHelp": "超时上限由服务端的 EVALSCOPE_STUDIO_SCORER_TIMEOUT 决定，默认 20 秒；已完成的行照常显示。请检查是否有死循环或过慢的逻辑。",
+      "stdout": "标准输出（print）",
+      "summaryLine": "共 {{rows}} 行，成功 {{ok}}，失败 {{failed}}，平均分 {{mean}}",
+      "ok": "成功",
+      "failed": "失败",
+      "errorAtLine": "{{type}}: {{message}} (第 {{line}} 行)",
+      "errorPlain": "{{type}}: {{message}}",
+      "col": {
+        "status": "状态",
+        "score": "得分",
+        "reason": "原因",
+        "extra": "附加指标",
+        "duration": "耗时",
+        "error": "错误",
+        "extracted": "抽取结果",
+        "reference": "参考答案"
+      },
+      "prediction": "模型原始输出",
+      "sampleRow": "源数据行（sample）"
+    }
+  }
+}

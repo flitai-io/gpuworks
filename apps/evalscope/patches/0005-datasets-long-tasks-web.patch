@@ -1,0 +1,3087 @@
+diff --git a/evalscope/web/src/api/client.ts b/evalscope/web/src/api/client.ts
+index 2560f32..ed49781 100644
+--- a/evalscope/web/src/api/client.ts
++++ b/evalscope/web/src/api/client.ts
+@@ -78,7 +78,7 @@ async function ensureOk(res: Response): Promise<void> {
+   const body = await res.json().catch(() => ({ error: res.statusText }))
+   const message: string = (body && typeof body.error === 'string' && body.error) || `HTTP ${res.status}`
+   const kind = res.status >= 500 ? 'http-5xx' : 'http-4xx'
+-  throw new DomainError(kind, message, res.status)
++  throw new DomainError(kind, message, res.status, body)
+ }
+ 
+ /**
+@@ -113,6 +113,26 @@ export async function apiDeleteValidated<T>(path: string, options?: RequestOptio
+  *
+  * Mirrors {@link apiValidated} for mutating endpoints.
+  */
++/**
++ * POST a multipart form (file uploads) and parse the successful response.
++ *
++ * The browser sets the multipart content type and boundary itself. A failure
++ * keeps the parsed error body on `DomainError.details`.
++ */
++export async function apiUploadValidated<T>(
++  path: string,
++  form: FormData,
++  options?: RequestOptions,
++): Promise<T> {
++  const res = await doFetch(buildUrl(path, options?.params), {
++    method: 'POST',
++    body: form,
++    signal: options?.signal,
++  })
++  await ensureOk(res)
++  return parseJson<T>(res)
++}
++
+ export async function apiPostValidated<T>(
+   path: string,
+   body: unknown,
+diff --git a/evalscope/web/src/api/datasets.ts b/evalscope/web/src/api/datasets.ts
+new file mode 100644
+index 0000000..12f069b
+--- /dev/null
++++ b/evalscope/web/src/api/datasets.ts
+@@ -0,0 +1,86 @@
++import { apiDeleteValidated, apiUploadValidated, apiValidated } from './client'
++import type {
++  CustomDataset,
++  CustomDatasetPreview,
++  CustomDatasetsResponse,
++  DatasetCacheImportResponse,
++  DatasetCacheResponse,
++  DeleteCustomDatasetResponse,
++} from './types'
++
++/** Dataset types a custom dataset can have: the `dataset_args` keys of an evaluation. */
++export type CustomDatasetType = 'general_mcq' | 'general_qa'
++
++/** Custom datasets in the server's dataset directory (`EVALSCOPE_CUSTOM_DATASET_DIR`). */
++export async function listCustomDatasets(signal?: AbortSignal): Promise<CustomDatasetsResponse> {
++  return apiValidated<CustomDatasetsResponse>('/api/v1/datasets/custom', { signal })
++}
++
++export interface CustomDatasetUpload {
++  file: File
++  type: CustomDatasetType
++  name: string
++  /** Subset name for a single file; defaults to the file name without its split suffix. */
++  subset?: string
++  /** Overwrite files of the same name in an existing dataset. */
++  replace?: boolean
++}
++
++/**
++ * Upload and validate a data file or an archive of data files.
++ *
++ * Invalid rows reject with a `DomainError` whose `details` carries the
++ * server's per-line `errors`; nothing is written in that case.
++ */
++export async function uploadCustomDataset(upload: CustomDatasetUpload, signal?: AbortSignal): Promise<CustomDataset> {
++  const form = new FormData()
++  form.append('file', upload.file)
++  form.append('type', upload.type)
++  form.append('name', upload.name)
++  if (upload.subset) form.append('subset', upload.subset)
++  if (upload.replace) form.append('replace', '1')
++  return apiUploadValidated<CustomDataset>('/api/v1/datasets/custom', form, { signal })
++}
++
++export async function previewCustomDataset(
++  name: string,
++  subset?: string,
++  limit = 5,
++  signal?: AbortSignal,
++): Promise<CustomDatasetPreview> {
++  return apiValidated<CustomDatasetPreview>(`/api/v1/datasets/custom/${encodeURIComponent(name)}/preview`, {
++    params: { subset, limit },
++    signal,
++  })
++}
++
++export async function deleteCustomDataset(name: string, signal?: AbortSignal): Promise<DeleteCustomDatasetResponse> {
++  return apiDeleteValidated<DeleteCustomDatasetResponse>(`/api/v1/datasets/custom/${encodeURIComponent(name)}`, {
++    signal,
++  })
++}
++
++/** The local cache of built-in benchmark datasets and the benchmarks it serves without network. */
++export async function getDatasetCache(signal?: AbortSignal): Promise<DatasetCacheResponse> {
++  return apiValidated<DatasetCacheResponse>('/api/v1/datasets/cache', { signal })
++}
++
++export interface DatasetCacheUpload {
++  file: File
++  /** Set for a single ModelScope dataset directory; omit for a cache pack. */
++  datasetId?: string
++  revision?: string
++  replace?: boolean
++}
++
++export async function importDatasetCache(
++  upload: DatasetCacheUpload,
++  signal?: AbortSignal,
++): Promise<DatasetCacheImportResponse> {
++  const form = new FormData()
++  form.append('file', upload.file)
++  if (upload.datasetId) form.append('dataset_id', upload.datasetId)
++  if (upload.revision) form.append('revision', upload.revision)
++  if (upload.replace) form.append('replace', '1')
++  return apiUploadValidated<DatasetCacheImportResponse>('/api/v1/datasets/cache', form, { signal })
++}
+diff --git a/evalscope/web/src/api/errors.ts b/evalscope/web/src/api/errors.ts
+index f219add..7a254ac 100644
+--- a/evalscope/web/src/api/errors.ts
++++ b/evalscope/web/src/api/errors.ts
+@@ -26,12 +26,15 @@ export class DomainError extends Error {
+   readonly kind: DomainErrorKind
+   /** HTTP status code when the failure originated from an HTTP response. */
+   readonly status?: number
++  /** The parsed error body, for endpoints that explain a failure beyond its message. */
++  readonly details?: unknown
+ 
+-  constructor(kind: DomainErrorKind, message: string, status?: number) {
++  constructor(kind: DomainErrorKind, message: string, status?: number, details?: unknown) {
+     super(message)
+     this.name = 'DomainError'
+     this.kind = kind
+     this.status = status
++    this.details = details
+     // Restore the prototype chain: extending built-ins (Error) breaks `instanceof`
+     // when compiled down to ES5-style output, so pin it explicitly.
+     Object.setPrototypeOf(this, DomainError.prototype)
+diff --git a/evalscope/web/src/api/generated/contracts.schema.json b/evalscope/web/src/api/generated/contracts.schema.json
+index f654ae5..3699ca0 100644
+--- a/evalscope/web/src/api/generated/contracts.schema.json
++++ b/evalscope/web/src/api/generated/contracts.schema.json
+@@ -616,6 +616,217 @@
+       ],
+       "type": "object"
+     },
++    "CustomDataset": {
++      "additionalProperties": false,
++      "properties": {
++        "dataset_args": {
++          "anyOf": [
++            {
++              "additionalProperties": {
++                "additionalProperties": true,
++                "type": "object"
++              },
++              "type": "object"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
++        "error_count": {
++          "type": "integer"
++        },
++        "errors": {
++          "items": {
++            "$ref": "#/$defs/DatasetProblem"
++          },
++          "type": "array"
++        },
++        "files": {
++          "items": {
++            "$ref": "#/$defs/CustomDatasetFile"
++          },
++          "type": "array"
++        },
++        "ignored_files": {
++          "anyOf": [
++            {
++              "items": {
++                "type": "string"
++              },
++              "type": "array"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
++        "local_path": {
++          "type": "string"
++        },
++        "multiple_correct": {
++          "type": "boolean"
++        },
++        "name": {
++          "type": "string"
++        },
++        "sample_count": {
++          "type": "integer"
++        },
++        "subsets": {
++          "items": {
++            "type": "string"
++          },
++          "type": "array"
++        },
++        "type": {
++          "anyOf": [
++            {
++              "enum": [
++                "general_mcq",
++                "general_qa"
++              ],
++              "type": "string"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
++        "updated_at": {
++          "type": "string"
++        },
++        "valid": {
++          "type": "boolean"
++        }
++      },
++      "required": [
++        "name",
++        "local_path",
++        "subsets",
++        "files",
++        "sample_count",
++        "valid",
++        "error_count",
++        "errors",
++        "multiple_correct",
++        "updated_at"
++      ],
++      "type": "object"
++    },
++    "CustomDatasetFile": {
++      "additionalProperties": false,
++      "properties": {
++        "name": {
++          "type": "string"
++        },
++        "rows": {
++          "type": "integer"
++        },
++        "size_bytes": {
++          "type": "integer"
++        },
++        "split": {
++          "enum": [
++            "val",
++            "dev",
++            "test"
++          ],
++          "type": "string"
++        },
++        "subset": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "name",
++        "subset",
++        "split",
++        "size_bytes",
++        "rows"
++      ],
++      "type": "object"
++    },
++    "CustomDatasetPreview": {
++      "additionalProperties": false,
++      "properties": {
++        "file": {
++          "type": "string"
++        },
++        "name": {
++          "type": "string"
++        },
++        "rows": {
++          "items": {
++            "additionalProperties": true,
++            "type": "object"
++          },
++          "type": "array"
++        },
++        "subset": {
++          "type": "string"
++        },
++        "total": {
++          "type": "integer"
++        },
++        "type": {
++          "anyOf": [
++            {
++              "enum": [
++                "general_mcq",
++                "general_qa"
++              ],
++              "type": "string"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        }
++      },
++      "required": [
++        "name",
++        "subset",
++        "file",
++        "total",
++        "rows"
++      ],
++      "type": "object"
++    },
++    "CustomDatasetsResponse": {
++      "additionalProperties": false,
++      "properties": {
++        "datasets": {
++          "items": {
++            "$ref": "#/$defs/CustomDataset"
++          },
++          "type": "array"
++        },
++        "root": {
++          "type": "string"
++        },
++        "types": {
++          "items": {
++            "enum": [
++              "general_mcq",
++              "general_qa"
++            ],
++            "type": "string"
++          },
++          "type": "array"
++        }
++      },
++      "required": [
++        "root",
++        "types",
++        "datasets"
++      ],
++      "type": "object"
++    },
+     "DataFrameResponse": {
+       "additionalProperties": false,
+       "properties": {
+@@ -639,6 +850,149 @@
+       ],
+       "type": "object"
+     },
++    "DatasetCacheEntry": {
++      "additionalProperties": false,
++      "properties": {
++        "dataset_id": {
++          "type": "string"
++        },
++        "kind": {
++          "enum": [
++            "snapshot",
++            "processed"
++          ],
++          "type": "string"
++        },
++        "path": {
++          "type": "string"
++        },
++        "revision": {
++          "anyOf": [
++            {
++              "type": "string"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
++        "size_bytes": {
++          "type": "integer"
++        }
++      },
++      "required": [
++        "dataset_id",
++        "kind",
++        "path",
++        "size_bytes"
++      ],
++      "type": "object"
++    },
++    "DatasetCacheImportResponse": {
++      "additionalProperties": false,
++      "properties": {
++        "cache": {
++          "$ref": "#/$defs/DatasetCacheResponse"
++        },
++        "files": {
++          "type": "integer"
++        },
++        "imported": {
++          "items": {
++            "type": "string"
++          },
++          "type": "array"
++        }
++      },
++      "required": [
++        "imported",
++        "files",
++        "cache"
++      ],
++      "type": "object"
++    },
++    "DatasetCacheResponse": {
++      "additionalProperties": false,
++      "properties": {
++        "cache_dir": {
++          "type": "string"
++        },
++        "cached_benchmarks": {
++          "items": {
++            "type": "string"
++          },
++          "type": "array"
++        },
++        "entries": {
++          "items": {
++            "$ref": "#/$defs/DatasetCacheEntry"
++          },
++          "type": "array"
++        },
++        "import_enabled": {
++          "type": "boolean"
++        },
++        "offline": {
++          "anyOf": [
++            {
++              "enum": [
++                "always",
++                "auto"
++              ],
++              "type": "string"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        }
++      },
++      "required": [
++        "cache_dir",
++        "import_enabled",
++        "entries",
++        "cached_benchmarks"
++      ],
++      "type": "object"
++    },
++    "DatasetProblem": {
++      "additionalProperties": false,
++      "properties": {
++        "file": {
++          "type": "string"
++        },
++        "line": {
++          "type": "integer"
++        },
++        "message": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "file",
++        "line",
++        "message"
++      ],
++      "type": "object"
++    },
++    "DeleteCustomDatasetResponse": {
++      "additionalProperties": false,
++      "properties": {
++        "deleted": {
++          "type": "boolean"
++        },
++        "name": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "name",
++        "deleted"
++      ],
++      "type": "object"
++    },
+     "DeletePerfRunResponse": {
+       "additionalProperties": false,
+       "properties": {
+@@ -2454,14 +2808,59 @@
+           ],
+           "default": null
+         },
++        "custom_datasets": {
++          "default": false,
++          "type": "boolean"
++        },
++        "dataset_cache": {
++          "default": false,
++          "type": "boolean"
++        },
++        "datasets_offline": {
++          "anyOf": [
++            {
++              "enum": [
++                "always",
++                "auto"
++              ],
++              "type": "string"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
+         "has_api_key": {
+           "type": "boolean"
+         },
++        "max_tokens": {
++          "anyOf": [
++            {
++              "type": "integer"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
+         "models": {
+           "items": {
+             "type": "string"
+           },
+           "type": "array"
++        },
++        "timeout": {
++          "anyOf": [
++            {
++              "type": "number"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
+         }
+       },
+       "required": [
+@@ -2540,6 +2939,28 @@
+           ],
+           "default": null
+         },
++        "idle_seconds": {
++          "anyOf": [
++            {
++              "type": "number"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
++        "loading_dataset": {
++          "anyOf": [
++            {
++              "type": "string"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
+         "model": {
+           "anyOf": [
+             {
+@@ -2600,6 +3021,17 @@
+         "task_id": {
+           "type": "string"
+         },
++        "timeout_retries": {
++          "anyOf": [
++            {
++              "type": "integer"
++            },
++            {
++              "type": "null"
++            }
++          ],
++          "default": null
++        },
+         "total_count": {
+           "anyOf": [
+             {
+@@ -2813,9 +3245,27 @@
+     "content_block": {
+       "$ref": "#/$defs/ContentBlock"
+     },
++    "custom_dataset": {
++      "$ref": "#/$defs/CustomDataset"
++    },
++    "custom_dataset_preview": {
++      "$ref": "#/$defs/CustomDatasetPreview"
++    },
++    "custom_datasets_response": {
++      "$ref": "#/$defs/CustomDatasetsResponse"
++    },
+     "data_frame_response": {
+       "$ref": "#/$defs/DataFrameResponse"
+     },
++    "dataset_cache_import_response": {
++      "$ref": "#/$defs/DatasetCacheImportResponse"
++    },
++    "dataset_cache_response": {
++      "$ref": "#/$defs/DatasetCacheResponse"
++    },
++    "delete_custom_dataset_response": {
++      "$ref": "#/$defs/DeleteCustomDatasetResponse"
++    },
+     "delete_perf_run_response": {
+       "$ref": "#/$defs/DeletePerfRunResponse"
+     },
+@@ -2964,7 +3414,13 @@
+     "execution_summary",
+     "service_defaults_response",
+     "task_summary",
+-    "task_list_response"
++    "task_list_response",
++    "custom_dataset",
++    "custom_datasets_response",
++    "custom_dataset_preview",
++    "delete_custom_dataset_response",
++    "dataset_cache_response",
++    "dataset_cache_import_response"
+   ],
+   "title": "WebApiContracts",
+   "type": "object"
+diff --git a/evalscope/web/src/api/generated/contracts.ts b/evalscope/web/src/api/generated/contracts.ts
+index bb4a5bb..7f9c8ab 100644
+--- a/evalscope/web/src/api/generated/contracts.ts
++++ b/evalscope/web/src/api/generated/contracts.ts
+@@ -47,7 +47,13 @@ export interface WebApiContracts {
+   chat_message: ChatMessage;
+   config_response: ConfigResponse;
+   content_block: ContentBlock;
++  custom_dataset: CustomDataset;
++  custom_dataset_preview: CustomDatasetPreview;
++  custom_datasets_response: CustomDatasetsResponse;
+   data_frame_response: DataFrameResponse;
++  dataset_cache_import_response: DatasetCacheImportResponse;
++  dataset_cache_response: DatasetCacheResponse;
++  delete_custom_dataset_response: DeleteCustomDatasetResponse;
+   delete_perf_run_response: DeletePerfRunResponse;
+   delete_report_response: DeleteReportResponse;
+   eval_invoke_response: EvalInvokeResponse;
+@@ -172,12 +178,81 @@ export interface ConfigResponse {
+   outputs_root: string;
+   version: string;
+ }
++export interface CustomDataset {
++  dataset_args?: {
++    [k: string]: {
++      [k: string]: any;
++    };
++  } | null;
++  error_count: number;
++  errors: DatasetProblem[];
++  files: CustomDatasetFile[];
++  ignored_files?: string[] | null;
++  local_path: string;
++  multiple_correct: boolean;
++  name: string;
++  sample_count: number;
++  subsets: string[];
++  type?: ("general_mcq" | "general_qa") | null;
++  updated_at: string;
++  valid: boolean;
++}
++export interface DatasetProblem {
++  file: string;
++  line: number;
++  message: string;
++}
++export interface CustomDatasetFile {
++  name: string;
++  rows: number;
++  size_bytes: number;
++  split: "val" | "dev" | "test";
++  subset: string;
++}
++export interface CustomDatasetPreview {
++  file: string;
++  name: string;
++  rows: {
++    [k: string]: any;
++  }[];
++  subset: string;
++  total: number;
++  type?: ("general_mcq" | "general_qa") | null;
++}
++export interface CustomDatasetsResponse {
++  datasets: CustomDataset[];
++  root: string;
++  types: ("general_mcq" | "general_qa")[];
++}
+ export interface DataFrameResponse {
+   columns: string[];
+   data: {
+     [k: string]: any;
+   }[];
+ }
++export interface DatasetCacheImportResponse {
++  cache: DatasetCacheResponse;
++  files: number;
++  imported: string[];
++}
++export interface DatasetCacheResponse {
++  cache_dir: string;
++  cached_benchmarks: string[];
++  entries: DatasetCacheEntry[];
++  import_enabled: boolean;
++  offline?: ("always" | "auto") | null;
++}
++export interface DatasetCacheEntry {
++  dataset_id: string;
++  kind: "snapshot" | "processed";
++  path: string;
++  revision?: string | null;
++  size_bytes: number;
++}
++export interface DeleteCustomDatasetResponse {
++  deleted: boolean;
++  name: string;
++}
+ export interface DeletePerfRunResponse {
+   path: string;
+   success: boolean;
+@@ -612,8 +687,13 @@ export interface ProgressResponse {
+  */
+ export interface ServiceDefaultsResponse {
+   api_url?: string | null;
++  custom_datasets?: boolean;
++  dataset_cache?: boolean;
++  datasets_offline?: ("always" | "auto") | null;
+   has_api_key: boolean;
++  max_tokens?: number | null;
+   models: string[];
++  timeout?: number | null;
+ }
+ export interface TaskListResponse {
+   tasks: TaskSummary[];
+@@ -622,6 +702,8 @@ export interface TaskSummary {
+   created_at?: string | null;
+   datasets?: string[] | null;
+   error?: string | null;
++  idle_seconds?: number | null;
++  loading_dataset?: string | null;
+   model?: string | null;
+   needs_api_key: boolean;
+   percent?: number | null;
+@@ -630,6 +712,7 @@ export interface TaskSummary {
+   scope: "eval" | "perf";
+   status: "pending" | "running" | "completed" | "error" | "stopped" | "interrupted";
+   task_id: string;
++  timeout_retries?: number | null;
+   total_count?: number | null;
+   updated_at?: string | null;
+ }
+diff --git a/evalscope/web/src/api/types/datasets.ts b/evalscope/web/src/api/types/datasets.ts
+new file mode 100644
+index 0000000..c8109be
+--- /dev/null
++++ b/evalscope/web/src/api/types/datasets.ts
+@@ -0,0 +1,16 @@
++// ------------------------------------------------------------------ //
++// "datasets" API domain types                                         //
++// ------------------------------------------------------------------ //
++//
++// Custom datasets and the built-in dataset cache, generated from backend Pydantic response models.
++export type {
++  CustomDataset,
++  CustomDatasetFile,
++  CustomDatasetPreview,
++  CustomDatasetsResponse,
++  DatasetCacheEntry,
++  DatasetCacheImportResponse,
++  DatasetCacheResponse,
++  DatasetProblem,
++  DeleteCustomDatasetResponse,
++} from '@/api/generated/contracts'
+diff --git a/evalscope/web/src/api/types/index.ts b/evalscope/web/src/api/types/index.ts
+index 6c1f197..54c365a 100644
+--- a/evalscope/web/src/api/types/index.ts
++++ b/evalscope/web/src/api/types/index.ts
+@@ -14,3 +14,4 @@ export type * from './reports'
+ export type * from './perf'
+ export type * from './eval'
+ export type * from './service'
++export type * from './datasets'
+diff --git a/evalscope/web/src/components/datasets/CustomDatasetsCard.tsx b/evalscope/web/src/components/datasets/CustomDatasetsCard.tsx
+new file mode 100644
+index 0000000..457ebd2
+--- /dev/null
++++ b/evalscope/web/src/components/datasets/CustomDatasetsCard.tsx
+@@ -0,0 +1,197 @@
++import { useState } from 'react'
++import { Link } from 'react-router-dom'
++import { Eye, PlayCircle, Trash2, Upload } from 'lucide-react'
++import { deleteCustomDataset, listCustomDatasets, previewCustomDataset } from '@/api/datasets'
++import type { CustomDataset, CustomDatasetPreview } from '@/api/types'
++import Badge from '@/components/ui/Badge'
++import Button from '@/components/ui/Button'
++import Card from '@/components/ui/Card'
++import ConfirmDialog from '@/components/ui/ConfirmDialog'
++import { useLocale } from '@/contexts/LocaleContext'
++import { useAsyncResource } from '@/hooks/useAsyncResource'
++import { customToken } from '@/domain/datasets/datasetSelection'
++import ModalFrame from './ModalFrame'
++import ProblemList from './ProblemList'
++import UploadDatasetDialog from './UploadDatasetDialog'
++
++const EMPTY: CustomDataset[] = []
++
++function PreviewTable({ preview }: { preview: CustomDatasetPreview }) {
++  const columns = Array.from(new Set(preview.rows.flatMap((row) => Object.keys(row))))
++  return (
++    <div className="overflow-x-auto">
++      <table className="w-full text-left text-xs">
++        <thead>
++          <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
++            {columns.map((c) => <th key={c} className="px-2 py-1.5 font-medium">{c}</th>)}
++          </tr>
++        </thead>
++        <tbody>
++          {preview.rows.map((row, index) => (
++            <tr key={index} className="border-b border-[var(--border)] align-top">
++              {columns.map((c) => (
++                <td key={c} className="max-w-[24rem] whitespace-pre-wrap break-words px-2 py-1.5 font-mono">
++                  {typeof row[c] === 'string' ? row[c] : JSON.stringify(row[c])}
++                </td>
++              ))}
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </div>
++  )
++}
++
++/** Custom datasets on the server: list, upload with validation, preview and delete. */
++export default function CustomDatasetsCard() {
++  const { t } = useLocale()
++  const resource = useAsyncResource((signal) => listCustomDatasets(signal), [])
++  const datasets = resource.data?.datasets ?? EMPTY
++  const [uploading, setUploading] = useState(false)
++  const [notice, setNotice] = useState<string | null>(null)
++  const [preview, setPreview] = useState<CustomDatasetPreview | null>(null)
++  const [previewError, setPreviewError] = useState<string | null>(null)
++  const [deleting, setDeleting] = useState<CustomDataset | null>(null)
++  const [deleteBusy, setDeleteBusy] = useState(false)
++  const [expanded, setExpanded] = useState<string | null>(null)
++
++  const openPreview = async (dataset: CustomDataset) => {
++    setPreviewError(null)
++    try {
++      setPreview(await previewCustomDataset(dataset.name))
++    } catch (e) {
++      setPreviewError(e instanceof Error ? e.message : String(e))
++    }
++  }
++
++  const confirmDelete = async () => {
++    if (!deleting) return
++    setDeleteBusy(true)
++    try {
++      await deleteCustomDataset(deleting.name)
++      setNotice(null)
++      resource.reload()
++    } catch (e) {
++      setNotice(e instanceof Error ? e.message : String(e))
++    } finally {
++      setDeleteBusy(false)
++      setDeleting(null)
++    }
++  }
++
++  return (
++    <Card title={t('datasets.customTitle')}>
++      <div className="space-y-3">
++        <div className="flex flex-wrap items-start justify-between gap-3">
++          <p className="max-w-3xl text-sm text-[var(--text-muted)]">{t('datasets.customHint')}</p>
++          <Button variant="primary" size="sm" onClick={() => setUploading(true)}>
++            <Upload size={14} />
++            {t('datasets.upload')}
++          </Button>
++        </div>
++        {notice && <p role="status" className="text-sm text-[var(--text)]">{notice}</p>}
++        {previewError && <p role="alert" className="text-sm text-[var(--danger)]">{previewError}</p>}
++        {resource.loading && !resource.data && <p className="text-sm text-[var(--text-muted)]">{t('datasets.loading')}</p>}
++        {resource.error && <p role="alert" className="text-sm text-[var(--danger)]">{t('datasets.loadFailed', { error: resource.error })}</p>}
++        {resource.data && datasets.length === 0 && <p className="text-sm text-[var(--text-muted)]">{t('datasets.empty')}</p>}
++        {datasets.length > 0 && (
++          <div className="overflow-x-auto">
++            <table className="w-full text-left text-sm">
++              <thead>
++                <tr className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
++                  <th className="px-2 py-2 font-medium">{t('datasets.colName')}</th>
++                  <th className="px-2 py-2 font-medium">{t('datasets.colType')}</th>
++                  <th className="px-2 py-2 font-medium">{t('datasets.colSubsets')}</th>
++                  <th className="px-2 py-2 font-medium">{t('datasets.colSamples')}</th>
++                  <th className="px-2 py-2 font-medium">{t('datasets.colStatus')}</th>
++                  <th className="px-2 py-2 font-medium">{t('datasets.colUpdated')}</th>
++                  <th className="px-2 py-2 font-medium">{t('datasets.colActions')}</th>
++                </tr>
++              </thead>
++              <tbody>
++                {datasets.map((dataset) => (
++                  <tr key={dataset.name} className="border-b border-[var(--border)] align-top">
++                    <td className="px-2 py-2 font-mono">{dataset.name}</td>
++                    <td className="px-2 py-2 font-mono text-xs">{dataset.type ?? '-'}</td>
++                    <td className="px-2 py-2 font-mono text-xs">{dataset.subsets.join(', ') || '-'}</td>
++                    <td className="px-2 py-2">{dataset.sample_count}</td>
++                    <td className="px-2 py-2">
++                      {dataset.valid ? (
++                        <Badge variant="success">{t('datasets.valid')}</Badge>
++                      ) : (
++                        <button type="button" className="cursor-pointer" onClick={() => setExpanded(expanded === dataset.name ? null : dataset.name)}>
++                          <Badge variant="danger">{t('datasets.problems', { count: dataset.error_count })}</Badge>
++                        </button>
++                      )}
++                      {expanded === dataset.name && (
++                        <div className="mt-2"><ProblemList problems={dataset.errors} total={dataset.error_count} /></div>
++                      )}
++                    </td>
++                    <td className="px-2 py-2 text-xs text-[var(--text-muted)]">{dataset.updated_at.replace('T', ' ')}</td>
++                    <td className="px-2 py-2">
++                      <div className="flex flex-wrap gap-1">
++                        <Button variant="ghost" size="sm" onClick={() => void openPreview(dataset)} disabled={!dataset.subsets.length}>
++                          <Eye size={14} />
++                          {t('datasets.preview')}
++                        </Button>
++                        {dataset.type && dataset.valid && (
++                          <Link
++                            to={`/tasks?tab=eval&dataset=${encodeURIComponent(customToken(dataset.name))}`}
++                            className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-3 py-1.5 text-xs text-[var(--accent)] hover:bg-[var(--bg-card2)]"
++                          >
++                            <PlayCircle size={14} />
++                            {t('datasets.evaluate')}
++                          </Link>
++                        )}
++                        <Button variant="ghost" size="sm" onClick={() => setDeleting(dataset)} className="text-[var(--danger)]">
++                          <Trash2 size={14} />
++                          {t('datasets.delete')}
++                        </Button>
++                      </div>
++                    </td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          </div>
++        )}
++      </div>
++
++      {uploading && (
++        <UploadDatasetDialog
++          onClose={() => setUploading(false)}
++          onUploaded={(dataset) => {
++            setUploading(false)
++            setNotice(t('datasets.uploaded', {
++              name: dataset.name,
++              samples: dataset.sample_count,
++              subsets: dataset.subsets.join(', '),
++            }))
++            resource.reload()
++          }}
++        />
++      )}
++      {preview && (
++        <ModalFrame
++          wide
++          title={t('datasets.previewTitle', { name: preview.name, subset: preview.subset, shown: preview.rows.length, total: preview.total })}
++          closeLabel={t('datasets.close')}
++          onClose={() => setPreview(null)}
++        >
++          <PreviewTable preview={preview} />
++        </ModalFrame>
++      )}
++      <ConfirmDialog
++        open={deleting !== null}
++        title={t('datasets.deleteTitle', { name: deleting?.name ?? '' })}
++        message={t('datasets.deleteMessage')}
++        confirmLabel={t('datasets.delete')}
++        cancelLabel={t('datasets.cancel')}
++        danger
++        busy={deleteBusy}
++        onConfirm={() => void confirmDelete()}
++        onCancel={() => setDeleting(null)}
++      />
++    </Card>
++  )
++}
+diff --git a/evalscope/web/src/components/datasets/DatasetCacheCard.tsx b/evalscope/web/src/components/datasets/DatasetCacheCard.tsx
+new file mode 100644
+index 0000000..95aba57
+--- /dev/null
++++ b/evalscope/web/src/components/datasets/DatasetCacheCard.tsx
+@@ -0,0 +1,152 @@
++import { useState, type FormEvent } from 'react'
++import { Upload } from 'lucide-react'
++import { importDatasetCache } from '@/api/datasets'
++import type { DatasetCacheResponse } from '@/api/types'
++import Button from '@/components/ui/Button'
++import Card from '@/components/ui/Card'
++import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from '@/components/ui/formStyles'
++import { useLocale } from '@/contexts/LocaleContext'
++
++interface Props {
++  cache: DatasetCacheResponse | undefined
++  loading: boolean
++  error: string
++  /** The import changed the cache; the caller reloads it (and its benchmark badges). */
++  onChanged: () => void
++}
++
++/** A file size (not a metric) with one decimal in the largest fitting unit. */
++function formatSize(bytes: number): string {
++  const units: [number, string][] = [[1024 ** 3, 'GB'], [1024 ** 2, 'MB'], [1024, 'KB']]
++  for (const [size, unit] of units) {
++    if (bytes >= size) return `${Math.round((bytes / size) * 10) / 10} ${unit}`
++  }
++  return `${bytes} B`
++}
++
++const PACK_COMMANDS = [
++  'pip install modelscope',
++  'modelscope download --dataset AI-ModelScope/gsm8k --cache_dir ./cache',
++  'modelscope download --dataset allenai/ai2_arc --cache_dir ./cache',
++  'tar -czf datasets.tar.gz -C cache datasets',
++]
++const DIR_COMMANDS = [
++  'modelscope download --dataset allenai/ai2_arc --local_dir ai2_arc',
++  'zip -r ai2_arc.zip ai2_arc',
++]
++
++/** The built-in dataset cache: what it holds, importing packs or dataset folders, and how to prepare them. */
++export default function DatasetCacheCard({ cache, loading, error, onChanged }: Props) {
++  const { t } = useLocale()
++  const [file, setFile] = useState<File | null>(null)
++  const [datasetId, setDatasetId] = useState('')
++  const [revision, setRevision] = useState('')
++  const [replace, setReplace] = useState(false)
++  const [busy, setBusy] = useState(false)
++  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
++
++  const submit = async (event: FormEvent) => {
++    event.preventDefault()
++    if (!file) {
++      setMessage({ ok: false, text: t('datasets.required') })
++      return
++    }
++    setBusy(true)
++    setMessage(null)
++    try {
++      const result = await importDatasetCache({
++        file,
++        datasetId: datasetId.trim() || undefined,
++        revision: revision.trim() || undefined,
++        replace,
++      })
++      setMessage({ ok: true, text: t('datasets.imported', { ids: result.imported.join(', ') || '-', files: result.files }) })
++      onChanged()
++    } catch (e) {
++      setMessage({ ok: false, text: t('datasets.importFailed', { error: e instanceof Error ? e.message : String(e) }) })
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  return (
++    <Card title={t('datasets.cacheTitle')}>
++      <div className="space-y-3 text-sm">
++        <p className="max-w-3xl text-[var(--text-muted)]">{t('datasets.cacheHint')}</p>
++        {cache?.offline === 'always' && <p className="text-[var(--yellow)]">{t('datasets.offlineAlways')}</p>}
++        {cache?.offline === 'auto' && <p className="text-[var(--text-muted)]">{t('datasets.offlineAuto')}</p>}
++        {cache && <p className="font-mono text-xs text-[var(--text-muted)]">{t('datasets.cacheDir', { dir: cache.cache_dir })}</p>}
++        {loading && !cache && <p className="text-[var(--text-muted)]">{t('datasets.loading')}</p>}
++        {error && <p role="alert" className="text-[var(--danger)]">{t('datasets.loadFailed', { error })}</p>}
++        {cache && cache.entries.length === 0 && <p className="text-[var(--text-muted)]">{t('datasets.cacheEmpty')}</p>}
++        {cache && cache.entries.length > 0 && (
++          <div className="max-h-64 overflow-auto">
++            <table className="w-full text-left text-xs">
++              <thead>
++                <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
++                  <th className="px-2 py-1.5 font-medium">{t('datasets.colDataset')}</th>
++                  <th className="px-2 py-1.5 font-medium">{t('datasets.colKind')}</th>
++                  <th className="px-2 py-1.5 font-medium">{t('datasets.colRevision')}</th>
++                  <th className="px-2 py-1.5 font-medium">{t('datasets.colSize')}</th>
++                </tr>
++              </thead>
++              <tbody>
++                {cache.entries.map((entry) => (
++                  <tr key={entry.path} className="border-b border-[var(--border)]" title={entry.path}>
++                    <td className="px-2 py-1.5 font-mono">{entry.dataset_id}</td>
++                    <td className="px-2 py-1.5">{entry.kind === 'snapshot' ? t('datasets.kindSnapshot') : t('datasets.kindProcessed')}</td>
++                    <td className="px-2 py-1.5 font-mono">{entry.revision ?? '-'}</td>
++                    <td className="px-2 py-1.5">{formatSize(entry.size_bytes)}</td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          </div>
++        )}
++
++        {cache?.import_enabled && (
++          <form onSubmit={submit} noValidate className="space-y-3 rounded-[var(--radius-sm)] border border-[var(--border)] p-3">
++            <h3 className="text-xs font-semibold text-[var(--text)]">{t('datasets.importTitle')}</h3>
++            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
++              <div>
++                <label htmlFor="cache-file" className={FORM_LABEL_CLASS}>{t('datasets.importFile')}</label>
++                <input id="cache-file" type="file" accept=".zip,.gz,.tgz,.tar" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={FORM_INPUT_CLASS} />
++              </div>
++              <div>
++                <label htmlFor="cache-dataset-id" className={FORM_LABEL_CLASS}>{t('datasets.importDatasetId')}</label>
++                <input id="cache-dataset-id" value={datasetId} onChange={(e) => setDatasetId(e.target.value)} placeholder="allenai/ai2_arc" className={FORM_INPUT_CLASS} autoComplete="off" />
++              </div>
++              <div>
++                <label htmlFor="cache-revision" className={FORM_LABEL_CLASS}>{t('datasets.importRevision')}</label>
++                <input id="cache-revision" value={revision} onChange={(e) => setRevision(e.target.value)} placeholder="master" className={FORM_INPUT_CLASS} autoComplete="off" disabled={!datasetId.trim()} />
++              </div>
++            </div>
++            <div className="flex flex-wrap items-center justify-between gap-2">
++              <label className="flex items-center gap-2 text-xs">
++                <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} className="accent-[var(--accent)]" />
++                {t('datasets.importReplace')}
++              </label>
++              <Button type="submit" variant="primary" size="sm" disabled={busy}>
++                <Upload size={14} />
++                {busy ? t('datasets.importing') : t('datasets.importSubmit')}
++              </Button>
++            </div>
++            {message && (
++              <p role={message.ok ? 'status' : 'alert'} className={message.ok ? 'text-[var(--green)]' : 'text-[var(--danger)]'}>
++                {message.text}
++              </p>
++            )}
++          </form>
++        )}
++
++        <details className="rounded-[var(--radius-sm)] border border-[var(--border)] p-3 text-xs">
++          <summary className="cursor-pointer font-semibold text-[var(--text)]">{t('datasets.howtoTitle')}</summary>
++          <p className="mt-2 text-[var(--text-muted)]">{t('datasets.howtoPack')}</p>
++          <pre className="mt-1 overflow-x-auto rounded bg-[var(--bg-deep)] p-2 font-mono">{PACK_COMMANDS.join('\n')}</pre>
++          <p className="mt-2 text-[var(--text-muted)]">{t('datasets.howtoDir')}</p>
++          <pre className="mt-1 overflow-x-auto rounded bg-[var(--bg-deep)] p-2 font-mono">{DIR_COMMANDS.join('\n')}</pre>
++        </details>
++      </div>
++    </Card>
++  )
++}
+diff --git a/evalscope/web/src/components/datasets/ModalFrame.tsx b/evalscope/web/src/components/datasets/ModalFrame.tsx
+new file mode 100644
+index 0000000..5038ac8
+--- /dev/null
++++ b/evalscope/web/src/components/datasets/ModalFrame.tsx
+@@ -0,0 +1,56 @@
++import { useEffect, useId, type ReactNode } from 'react'
++import { createPortal } from 'react-dom'
++import { X } from 'lucide-react'
++
++interface ModalFrameProps {
++  title: string
++  closeLabel: string
++  onClose: () => void
++  /** Escape and the backdrop do nothing while true (an upload is running). */
++  busy?: boolean
++  children: ReactNode
++  wide?: boolean
++}
++
++/** A dialog in the style of the benchmark detail modal: Escape and the backdrop close it. */
++export default function ModalFrame({ title, closeLabel, onClose, busy, children, wide }: ModalFrameProps) {
++  const titleId = useId()
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent) => {
++      if (event.key === 'Escape' && !busy) onClose()
++    }
++    window.addEventListener('keydown', onKey)
++    return () => window.removeEventListener('keydown', onKey)
++  }, [busy, onClose])
++
++  return createPortal(
++    <div
++      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
++      style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}
++      onClick={() => !busy && onClose()}
++    >
++      <div
++        role="dialog"
++        aria-modal="true"
++        aria-labelledby={titleId}
++        className={`relative flex max-h-[85vh] w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--bg-card)] shadow-2xl`}
++        onClick={(event) => event.stopPropagation()}
++      >
++        <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-3">
++          <h2 id={titleId} className="min-w-0 flex-1 truncate text-base font-semibold text-[var(--text)]">{title}</h2>
++          <button
++            type="button"
++            onClick={onClose}
++            disabled={busy}
++            aria-label={closeLabel}
++            className="shrink-0 cursor-pointer rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-card2)] hover:text-[var(--text)]"
++          >
++            <X size={18} />
++          </button>
++        </div>
++        <div className="flex-1 overflow-y-auto p-5">{children}</div>
++      </div>
++    </div>,
++    document.body,
++  )
++}
+diff --git a/evalscope/web/src/components/datasets/ProblemList.tsx b/evalscope/web/src/components/datasets/ProblemList.tsx
+new file mode 100644
+index 0000000..ae9dd07
+--- /dev/null
++++ b/evalscope/web/src/components/datasets/ProblemList.tsx
+@@ -0,0 +1,21 @@
++import type { DatasetProblem } from '@/api/types'
++import { useLocale } from '@/contexts/LocaleContext'
++
++/** Per-line validation problems of a custom dataset, as the server reports them. */
++export default function ProblemList({ problems, total }: { problems: readonly DatasetProblem[]; total?: number }) {
++  const { t } = useLocale()
++  if (!problems.length) return null
++  const hidden = Math.max(0, (total ?? problems.length) - problems.length)
++  return (
++    <ul className="max-h-48 overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] px-3 py-2 text-xs">
++      {problems.map((p, index) => (
++        <li key={`${p.file}-${p.line}-${index}`} className="py-0.5 font-mono text-[var(--danger)]">
++          {p.line > 0
++            ? t('datasets.problemLine', { file: p.file, line: p.line, message: p.message })
++            : t('datasets.problemFile', { file: p.file || '-', message: p.message })}
++        </li>
++      ))}
++      {hidden > 0 && <li className="py-0.5 text-[var(--text-muted)]">{t('datasets.moreProblems', { count: hidden })}</li>}
++    </ul>
++  )
++}
+diff --git a/evalscope/web/src/components/datasets/UploadDatasetDialog.tsx b/evalscope/web/src/components/datasets/UploadDatasetDialog.tsx
+new file mode 100644
+index 0000000..dfd7a2a
+--- /dev/null
++++ b/evalscope/web/src/components/datasets/UploadDatasetDialog.tsx
+@@ -0,0 +1,147 @@
++import { useState, type FormEvent } from 'react'
++import { Download, Upload } from 'lucide-react'
++import { uploadCustomDataset, type CustomDatasetType } from '@/api/datasets'
++import { isDomainError } from '@/api/errors'
++import type { CustomDataset, DatasetProblem } from '@/api/types'
++import Button from '@/components/ui/Button'
++import { FORM_INPUT_CLASS, FORM_LABEL_CLASS } from '@/components/ui/formStyles'
++import { useLocale } from '@/contexts/LocaleContext'
++import { DATASET_TEMPLATES, templateHref } from '@/domain/datasets/templates'
++import ModalFrame from './ModalFrame'
++import ProblemList from './ProblemList'
++
++interface Props {
++  onClose: () => void
++  onUploaded: (dataset: CustomDataset) => void
++  /** Prefill the name to add files to an existing dataset. */
++  initialName?: string
++  initialType?: CustomDatasetType
++}
++
++/** Problems the server listed for a refused upload, if it listed any. */
++function problemsOf(error: unknown): DatasetProblem[] {
++  if (!isDomainError(error)) return []
++  const details = error.details as { errors?: DatasetProblem[] } | undefined
++  return Array.isArray(details?.errors) ? details.errors : []
++}
++
++export default function UploadDatasetDialog({ onClose, onUploaded, initialName = '', initialType = 'general_mcq' }: Props) {
++  const { t } = useLocale()
++  const [type, setType] = useState<CustomDatasetType>(initialType)
++  const [name, setName] = useState(initialName)
++  const [file, setFile] = useState<File | null>(null)
++  const [subset, setSubset] = useState('')
++  const [replace, setReplace] = useState(false)
++  const [busy, setBusy] = useState(false)
++  const [error, setError] = useState<string | null>(null)
++  const [problems, setProblems] = useState<DatasetProblem[]>([])
++
++  const submit = async (event: FormEvent) => {
++    event.preventDefault()
++    if (!file || !name.trim()) {
++      setError(t('datasets.required'))
++      return
++    }
++    setBusy(true)
++    setError(null)
++    setProblems([])
++    try {
++      const dataset = await uploadCustomDataset({ file, type, name: name.trim(), subset: subset.trim() || undefined, replace })
++      onUploaded(dataset)
++    } catch (e) {
++      setError(t('datasets.uploadFailed', { error: e instanceof Error ? e.message : String(e) }))
++      setProblems(problemsOf(e))
++    } finally {
++      setBusy(false)
++    }
++  }
++
++  return (
++    <ModalFrame title={t('datasets.uploadTitle')} closeLabel={t('datasets.close')} onClose={onClose} busy={busy}>
++      <form className="space-y-4" onSubmit={submit} noValidate>
++        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
++          <div>
++            <label htmlFor="upload-type" className={FORM_LABEL_CLASS}>{t('datasets.type')}</label>
++            <select
++              id="upload-type"
++              value={type}
++              onChange={(e) => setType(e.target.value as CustomDatasetType)}
++              className={FORM_INPUT_CLASS}
++            >
++              <option value="general_mcq">{t('datasets.typeMcq')}</option>
++              <option value="general_qa">{t('datasets.typeQa')}</option>
++            </select>
++          </div>
++          <div>
++            <label htmlFor="upload-name" className={FORM_LABEL_CLASS}>{t('datasets.name')} <span className="text-[var(--danger)]">*</span></label>
++            <input
++              id="upload-name"
++              value={name}
++              onChange={(e) => setName(e.target.value)}
++              className={FORM_INPUT_CLASS}
++              placeholder="my_quiz"
++              autoComplete="off"
++            />
++            <p className="mt-1 text-xs text-[var(--text-muted)]">{t('datasets.nameHint')}</p>
++          </div>
++          <div>
++            <label htmlFor="upload-file" className={FORM_LABEL_CLASS}>{t('datasets.file')} <span className="text-[var(--danger)]">*</span></label>
++            <input
++              id="upload-file"
++              type="file"
++              accept=".jsonl,.csv,.zip,.gz,.tgz,.tar"
++              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
++              className={FORM_INPUT_CLASS}
++            />
++            <p className="mt-1 text-xs text-[var(--text-muted)]">{t('datasets.fileHint')}</p>
++          </div>
++          <div>
++            <label htmlFor="upload-subset" className={FORM_LABEL_CLASS}>{t('datasets.subset')}</label>
++            <input
++              id="upload-subset"
++              value={subset}
++              onChange={(e) => setSubset(e.target.value)}
++              className={FORM_INPUT_CLASS}
++              autoComplete="off"
++            />
++            <p className="mt-1 text-xs text-[var(--text-muted)]">{t('datasets.subsetHint')}</p>
++          </div>
++        </div>
++        <label className="flex items-center gap-2 text-sm">
++          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} className="accent-[var(--accent)]" />
++          {t('datasets.replace')}
++        </label>
++
++        <section className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-deep)] p-3 text-xs text-[var(--text-muted)]">
++          <h3 className="font-semibold text-[var(--text)]">{t('datasets.formatTitle')}</h3>
++          <p>{type === 'general_mcq' ? t('datasets.formatMcq') : t('datasets.formatQa')}</p>
++          <p className="flex flex-wrap items-center gap-2">
++            {t('datasets.templates')}
++            {DATASET_TEMPLATES[type].map((template) => (
++              <a
++                key={template.fileName}
++                href={templateHref(template)}
++                download={template.fileName}
++                className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
++              >
++                <Download size={12} />
++                {template.fileName}
++              </a>
++            ))}
++          </p>
++        </section>
++
++        {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
++        <ProblemList problems={problems} />
++
++        <div className="flex justify-end gap-2">
++          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={busy}>{t('datasets.cancel')}</Button>
++          <Button type="submit" variant="primary" size="sm" disabled={busy}>
++            <Upload size={14} />
++            {busy ? t('datasets.uploading') : t('datasets.submit')}
++          </Button>
++        </div>
++      </form>
++    </ModalFrame>
++  )
++}
+diff --git a/evalscope/web/src/components/datasets/datasetManagement.test.tsx b/evalscope/web/src/components/datasets/datasetManagement.test.tsx
+new file mode 100644
+index 0000000..f1c519a
+--- /dev/null
++++ b/evalscope/web/src/components/datasets/datasetManagement.test.tsx
+@@ -0,0 +1,258 @@
++// Dataset management on the Benchmarks page: custom datasets (list, upload with
++// per-line validation errors, preview, delete) and the built-in dataset cache
++// (entries, import, cached / needs-download tags). Hidden without the server features.
++
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
++import { MemoryRouter } from 'react-router-dom'
++import { LocaleProvider } from '@/contexts/LocaleContext'
++import { DomainError } from '@/api/errors'
++import {
++  deleteCustomDataset,
++  getDatasetCache,
++  importDatasetCache,
++  listCustomDatasets,
++  previewCustomDataset,
++  uploadCustomDataset,
++} from '@/api/datasets'
++import { getServiceDefaults } from '@/api/service'
++import { listBenchmarks } from '@/api/eval'
++import type { CustomDataset, DatasetCacheResponse } from '@/api/types'
++
++vi.mock('@/api/datasets', () => ({
++  listCustomDatasets: vi.fn(),
++  uploadCustomDataset: vi.fn(),
++  previewCustomDataset: vi.fn(),
++  deleteCustomDataset: vi.fn(),
++  getDatasetCache: vi.fn(),
++  importDatasetCache: vi.fn(),
++}))
++vi.mock('@/api/service', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/api/service')>()
++  return { ...actual, getServiceDefaults: vi.fn() }
++})
++vi.mock('@/api/eval', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/api/eval')>()
++  return { ...actual, listBenchmarks: vi.fn() }
++})
++
++import CustomDatasetsCard from './CustomDatasetsCard'
++import DatasetCacheCard from './DatasetCacheCard'
++import BenchmarksPage from '@/pages/BenchmarksPage'
++
++const QUIZ: CustomDataset = {
++  name: 'quiz',
++  type: 'general_mcq',
++  local_path: '/data/app/custom/quiz',
++  subsets: ['demo'],
++  files: [],
++  sample_count: 6,
++  valid: true,
++  error_count: 0,
++  errors: [],
++  multiple_correct: false,
++  updated_at: '2026-10-21T10:00:00',
++  dataset_args: { general_mcq: { local_path: '/data/app/custom/quiz', subset_list: ['demo'] } },
++}
++const BROKEN: CustomDataset = {
++  ...QUIZ,
++  name: 'broken',
++  valid: false,
++  error_count: 3,
++  errors: [{ file: 'x_val.jsonl', line: 2, message: 'missing "answer"' }],
++}
++const CACHE: DatasetCacheResponse = {
++  cache_dir: '/data/app/datasets',
++  import_enabled: true,
++  offline: 'auto',
++  entries: [{ dataset_id: 'AI-ModelScope/gsm8k', kind: 'snapshot', revision: 'master', path: '/c/gsm8k', size_bytes: 3 * 1024 * 1024 }],
++  cached_benchmarks: ['gsm8k'],
++}
++
++beforeEach(() => {
++  localStorage.setItem('evalscope-locale', 'en')
++})
++
++afterEach(() => {
++  cleanup()
++  vi.resetAllMocks()
++  localStorage.clear()
++})
++
++async function renderCard() {
++  await act(async () => {
++    render(<LocaleProvider><MemoryRouter><CustomDatasetsCard /></MemoryRouter></LocaleProvider>)
++  })
++}
++
++function chooseFile(label: RegExp, name: string) {
++  const file = new File(['{}\n'], name, { type: 'application/octet-stream' })
++  fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } })
++  return file
++}
++
++describe('CustomDatasetsCard', () => {
++  it('shows loading, then the datasets with their status and an evaluate link', async () => {
++    let resolve: (value: Awaited<ReturnType<typeof listCustomDatasets>>) => void = () => {}
++    vi.mocked(listCustomDatasets).mockReturnValue(new Promise((r) => { resolve = r }))
++    await renderCard()
++    expect(screen.getByText('Loading…')).toBeInTheDocument()
++    await act(async () => resolve({ root: '/r', types: ['general_mcq', 'general_qa'], datasets: [QUIZ, BROKEN] }))
++    const rows = screen.getAllByRole('row')
++    expect(within(rows[1]).getByText('quiz')).toBeInTheDocument()
++    expect(within(rows[1]).getByText('OK')).toBeInTheDocument()
++    expect(within(rows[1]).getByRole('link', { name: /Evaluate/ })).toHaveAttribute('href', '/tasks?tab=eval&dataset=custom%3Aquiz')
++    fireEvent.click(within(rows[2]).getByText('3 problem(s)'))
++    expect(screen.getByText('x_val.jsonl line 2: missing "answer"')).toBeInTheDocument()
++    expect(screen.getByText('… and 2 more')).toBeInTheDocument()
++    expect(within(rows[2]).queryByRole('link', { name: /Evaluate/ })).toBeNull()
++  })
++
++  it('shows the empty and error states', async () => {
++    vi.mocked(listCustomDatasets).mockResolvedValue({ root: '/r', types: ['general_mcq', 'general_qa'], datasets: [] })
++    await renderCard()
++    expect(screen.getByText('No custom datasets yet.')).toBeInTheDocument()
++    cleanup()
++    vi.mocked(listCustomDatasets).mockRejectedValue(new Error('HTTP 500'))
++    await renderCard()
++    expect(screen.getByRole('alert')).toHaveTextContent('Could not load: HTTP 500')
++  })
++
++  it('uploads a file and lists per-line problems of a refused one', async () => {
++    vi.mocked(listCustomDatasets).mockResolvedValue({ root: '/r', types: ['general_mcq', 'general_qa'], datasets: [] })
++    vi.mocked(uploadCustomDataset).mockRejectedValueOnce(new DomainError('http-4xx', '2 problem(s) in bad_val.jsonl; nothing was saved', 400, {
++      error: '2 problem(s) in bad_val.jsonl; nothing was saved',
++      errors: [
++        { file: 'bad_val.jsonl', line: 3, message: 'missing "answer"' },
++        { file: 'bad_val.jsonl', line: 5, message: 'invalid JSON: Expecting value (column 1)' },
++      ],
++    }))
++    await renderCard()
++    fireEvent.click(screen.getByRole('button', { name: /Upload dataset/ }))
++    const dialog = screen.getByRole('dialog')
++    expect(within(dialog).getByRole('link', { name: /example_val.jsonl/ })).toHaveAttribute('download', 'example_val.jsonl')
++    // Required fields first.
++    fireEvent.click(within(dialog).getByRole('button', { name: 'Upload' }))
++    expect(within(dialog).getByRole('alert')).toHaveTextContent('Required')
++    expect(uploadCustomDataset).not.toHaveBeenCalled()
++
++    fireEvent.change(within(dialog).getByLabelText(/Dataset name/), { target: { value: 'bad' } })
++    const file = chooseFile(/^File/, 'bad_val.jsonl')
++    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Upload' })) })
++    expect(uploadCustomDataset).toHaveBeenCalledWith({ file, type: 'general_mcq', name: 'bad', subset: undefined, replace: false })
++    expect(within(dialog).getByText('bad_val.jsonl line 3: missing "answer"')).toBeInTheDocument()
++    expect(within(dialog).getByText(/line 5: invalid JSON/)).toBeInTheDocument()
++
++    vi.mocked(uploadCustomDataset).mockResolvedValueOnce(QUIZ)
++    vi.mocked(listCustomDatasets).mockResolvedValue({ root: '/r', types: ['general_mcq', 'general_qa'], datasets: [QUIZ] })
++    fireEvent.change(within(dialog).getByLabelText(/^Type/), { target: { value: 'general_qa' } })
++    expect(within(dialog).getByRole('link', { name: /example.jsonl/ })).toBeInTheDocument()
++    fireEvent.click(within(dialog).getByLabelText(/Replace files/))
++    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Upload' })) })
++    expect(vi.mocked(uploadCustomDataset).mock.calls[1][0]).toMatchObject({ type: 'general_qa', replace: true })
++    expect(screen.queryByRole('dialog')).toBeNull()
++    expect(screen.getByRole('status')).toHaveTextContent('Saved quiz: 6 samples in demo.')
++    // The list was read again after the upload.
++    await act(async () => { await Promise.resolve() })
++    expect(listCustomDatasets).toHaveBeenCalledTimes(2)
++    expect(screen.getAllByRole('row')).toHaveLength(2)
++  })
++
++  it('previews and deletes after confirmation', async () => {
++    vi.mocked(listCustomDatasets).mockResolvedValue({ root: '/r', types: ['general_mcq', 'general_qa'], datasets: [QUIZ] })
++    vi.mocked(previewCustomDataset).mockResolvedValue({
++      name: 'quiz', type: 'general_mcq', subset: 'demo', file: 'demo_val.jsonl', total: 6,
++      rows: [{ question: '1+1?', A: '1', B: '2', answer: 'B' }],
++    })
++    vi.mocked(deleteCustomDataset).mockResolvedValue({ name: 'quiz', deleted: true })
++    await renderCard()
++    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Preview/ })) })
++    const dialog = screen.getByRole('dialog', { name: 'quiz · demo: first 1 of 6 rows' })
++    expect(within(dialog).getByText('1+1?')).toBeInTheDocument()
++    fireEvent.keyDown(window, { key: 'Escape' })
++    expect(screen.queryByRole('dialog')).toBeNull()
++
++    fireEvent.click(screen.getByRole('button', { name: /Delete/ }))
++    const confirm = screen.getByRole('alertdialog')
++    expect(confirm).toHaveTextContent('Delete dataset quiz?')
++    await act(async () => { fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' })) })
++    expect(deleteCustomDataset).toHaveBeenCalledWith('quiz')
++    expect(listCustomDatasets).toHaveBeenCalledTimes(2)
++  })
++})
++
++describe('DatasetCacheCard', () => {
++  it('lists entries and imports a single dataset directory with its id', async () => {
++    const onChanged = vi.fn()
++    vi.mocked(importDatasetCache).mockResolvedValue({ imported: ['allenai/ai2_arc'], files: 4, cache: CACHE })
++    render(<LocaleProvider><DatasetCacheCard cache={CACHE} loading={false} error="" onChanged={onChanged} /></LocaleProvider>)
++    expect(screen.getByText('AI-ModelScope/gsm8k')).toBeInTheDocument()
++    expect(screen.getByText('3 MB')).toBeInTheDocument()
++    expect(screen.getByText(/When ModelScope is unreachable/)).toBeInTheDocument()
++    expect(screen.getByText(/modelscope download --dataset AI-ModelScope\/gsm8k --cache_dir \.\/cache/)).toBeInTheDocument()
++
++    const revision = screen.getByLabelText('Revision')
++    expect(revision).toBeDisabled()
++    fireEvent.change(screen.getByLabelText(/ModelScope dataset id/), { target: { value: 'allenai/ai2_arc' } })
++    expect(revision).toBeEnabled()
++    const file = chooseFile(/Cache pack or dataset directory/, 'ai2_arc.zip')
++    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Import' })) })
++    expect(importDatasetCache).toHaveBeenCalledWith({ file, datasetId: 'allenai/ai2_arc', revision: undefined, replace: false })
++    expect(screen.getByRole('status')).toHaveTextContent('Imported: allenai/ai2_arc (4 files).')
++    expect(onChanged).toHaveBeenCalledTimes(1)
++  })
++
++  it('reports a failed import and hides the form when import is off', async () => {
++    vi.mocked(importDatasetCache).mockRejectedValue(new Error('A cache pack must contain the datasets/ directory'))
++    render(<LocaleProvider><DatasetCacheCard cache={CACHE} loading={false} error="" onChanged={vi.fn()} /></LocaleProvider>)
++    chooseFile(/Cache pack or dataset directory/, 'bad.zip')
++    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Import' })) })
++    expect(screen.getByRole('alert')).toHaveTextContent('Import failed: A cache pack must contain the datasets/ directory')
++    cleanup()
++    render(<LocaleProvider><DatasetCacheCard cache={{ ...CACHE, import_enabled: false, entries: [] }} loading={false} error="" onChanged={vi.fn()} /></LocaleProvider>)
++    expect(screen.getByText('The cache is empty.')).toBeInTheDocument()
++    expect(screen.queryByRole('button', { name: 'Import' })).toBeNull()
++  })
++})
++
++describe('BenchmarksPage dataset features', () => {
++  const benchmark = (name: string, dataset_id: string) => ({
++    name, pretty_name: name, tags: [], category: 'llm' as const, subset_list: [], total_samples: 1, few_shot_num: 0,
++    dataset_id, paper_url: null, metrics: [], meta: {}, description: {},
++  })
++
++  beforeEach(() => {
++    vi.mocked(listBenchmarks).mockResolvedValue({
++      text: [benchmark('gsm8k', 'AI-ModelScope/gsm8k'), benchmark('arc', 'allenai/ai2_arc'), benchmark('general_mcq', 'general_mcq')],
++      multimodal: [], agent: [], aigc: [],
++    })
++  })
++
++  async function renderPage() {
++    await act(async () => {
++      render(<LocaleProvider><MemoryRouter><BenchmarksPage /></MemoryRouter></LocaleProvider>)
++    })
++  }
++
++  it('tags benchmarks as cached or needing a download and shows the management cards', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue({
++      api_url: null, has_api_key: false, models: [], custom_datasets: true, dataset_cache: true, datasets_offline: 'auto',
++    })
++    vi.mocked(getDatasetCache).mockResolvedValue(CACHE)
++    vi.mocked(listCustomDatasets).mockResolvedValue({ root: '/r', types: ['general_mcq', 'general_qa'], datasets: [] })
++    await renderPage()
++    expect(screen.getByText('Custom datasets')).toBeInTheDocument()
++    expect(screen.getByText('Dataset cache (built-in benchmarks)')).toBeInTheDocument()
++    expect(screen.getAllByText('Cached')).toHaveLength(1)
++    expect(screen.getAllByText('Needs download')).toHaveLength(1)
++  })
++
++  it('looks like the original page without the features', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue({ api_url: null, has_api_key: false, models: [] })
++    await renderPage()
++    expect(screen.queryByText('Custom datasets')).toBeNull()
++    expect(screen.queryByText('Cached')).toBeNull()
++    expect(getDatasetCache).not.toHaveBeenCalled()
++    expect(listCustomDatasets).not.toHaveBeenCalled()
++  })
++})
+diff --git a/evalscope/web/src/components/eval/EvalConfigForm.tsx b/evalscope/web/src/components/eval/EvalConfigForm.tsx
+index 6e289ff..c6287ef 100644
+--- a/evalscope/web/src/components/eval/EvalConfigForm.tsx
++++ b/evalscope/web/src/components/eval/EvalConfigForm.tsx
+@@ -3,6 +3,16 @@ import { useLocale } from '@/contexts/LocaleContext'
+ import { useAsyncResource } from '@/hooks/useAsyncResource'
+ import { usesDefaultKey, useServiceDefaults } from '@/hooks/useServiceDefaults'
+ import { listBenchmarks } from '@/api/eval'
++import { getDatasetCache, listCustomDatasets } from '@/api/datasets'
++import type { CustomDataset } from '@/api/types'
++import {
++  datasetSuggestions,
++  datasetTokens,
++  formatDatasetArgs,
++  mergeDatasetArgs,
++  resolveDatasets,
++  type DatasetSuggestion,
++} from '@/domain/datasets/datasetSelection'
+ import Field from '@/components/ui/Field'
+ import { inputClass } from '@/components/ui/formStyles'
+ import {
+@@ -37,6 +47,17 @@ interface Props {
+ 
+ /** Stable placeholder so an unresolved suggestion list keeps a single identity. */
+ const EMPTY_NAMES: string[] = []
++const EMPTY_CUSTOM: CustomDataset[] = []
++
++/** `generation_config.extra_body` that turns off the thinking phase of hybrid-thinking chat templates (Qwen3 and alike). */
++const NO_THINKING_EXTRA_BODY = { chat_template_kwargs: { enable_thinking: false } }
++
++const SUGGESTION_TAG: Record<DatasetSuggestion['kind'], { key: string; className: string } | null> = {
++  custom: { key: 'eval.tagCustom', className: 'bg-[var(--accent-dim)] text-[var(--accent)]' },
++  cached: { key: 'eval.tagCached', className: 'bg-[var(--success-bg)] text-[var(--success)]' },
++  download: { key: 'eval.tagDownload', className: 'bg-[var(--warning-bg)] text-[var(--yellow)]' },
++  builtin: null,
++}
+ 
+ /** Stable field ids, reused as label/error association targets and focus targets. */
+ const IDS = {
+@@ -53,6 +74,7 @@ const IDS = {
+   topP: 'eval-topP',
+   maxTokens: 'eval-maxTokens',
+   topK: 'eval-topK',
++  disableThinking: 'eval-disableThinking',
+   datasetArgs: 'eval-datasetArgs',
+   sandboxEngine: 'eval-sandboxEngine',
+   sandboxUrl: 'eval-sandboxUrl',
+@@ -95,23 +117,29 @@ const MORE_PARAMS_IDS: string[] = [
+ 
+ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, initialModel }: Props) {
+   const { t } = useLocale()
+-  const [model, setModel] = useState(initialModel ?? '')
+-  // `null` until the user edits the field, so a server default can prefill it.
++  // Fields left `null` until the user edits them, so server defaults can prefill them.
++  const [modelInput, setModel] = useState<string | null>(initialModel || null)
+   const [apiUrlInput, setApiUrl] = useState<string | null>(null)
+   const defaults = useServiceDefaults()
+   const apiUrl = apiUrlInput ?? defaults?.api_url ?? ''
++  // A deployment serving exactly one model leaves nothing to choose: preselect it.
++  const model = modelInput ?? (defaults?.models?.length === 1 ? defaults.models[0] : '')
+   const [apiKey, setApiKey] = useState('')
+   const [datasets, setDatasets] = useState(initialDataset ?? '')
+   const [limit, setLimit] = useState('5')
+   const [evalBatchSize, setEvalBatchSize] = useState('16')
+   const [repeats, setRepeats] = useState('1')
+-  const [timeout, setTimeout_] = useState('60')
++  const [timeoutInput, setTimeout_] = useState<string | null>(null)
++  const timeout = timeoutInput ?? (defaults?.timeout != null ? String(defaults.timeout) : '60')
+   const [stream, setStream] = useState(false)
+   const [temperature, setTemperature] = useState('')
+   const [topP, setTopP] = useState('')
+-  const [maxTokens, setMaxTokens] = useState('')
++  const [maxTokensInput, setMaxTokens] = useState<string | null>(null)
++  const maxTokens = maxTokensInput ?? (defaults?.max_tokens != null ? String(defaults.max_tokens) : '')
++  const [disableThinking, setDisableThinking] = useState(false)
+   const [topK, setTopK] = useState('')
+-  const [datasetArgs, setDatasetArgs] = useState('')
++  // `null` until edited: until then it shows the entries generated for the chosen custom datasets.
++  const [datasetArgsInput, setDatasetArgs] = useState<string | null>(null)
+   const [sandboxEnabled, setSandboxEnabled] = useState(false)
+   const [sandboxEngine, setSandboxEngine] = useState('docker')
+   const [sandboxUrl, setSandboxUrl] = useState('')
+@@ -128,6 +156,23 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+     setJudgeInput((current) => ({ ...current, ...rest }))
+   }
+ 
++  // Optional dataset features of the server: custom datasets and the dataset cache.
++  const customEnabled = !!defaults?.custom_datasets
++  const customResource = useAsyncResource(
++    (signal) => listCustomDatasets(signal).then((r) => r.datasets),
++    [customEnabled],
++    { enabled: customEnabled },
++  )
++  const customDatasets = customResource.data ?? EMPTY_CUSTOM
++  const cacheEnabled = !!defaults?.dataset_cache
++  const cacheResource = useAsyncResource(
++    (signal) => getDatasetCache(signal).then((r) => new Set(r.cached_benchmarks)),
++    [cacheEnabled],
++    { enabled: cacheEnabled },
++  )
++  const resolved = resolveDatasets(datasets, customDatasets)
++  const datasetArgs = datasetArgsInput ?? formatDatasetArgs(resolved.generated)
++
+   const { errorFor: errMsg, clearError: clearErr, showMore, toggleMore, submitHandler } = useTaskForm({
+     domOrder: DOM_ORDER,
+     moreParamsIds: MORE_PARAMS_IDS,
+@@ -138,6 +183,9 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+ 
+     if (!model.trim()) errors[IDS.model] = FORM_MESSAGE_KEYS.required
+     if (!datasets.trim()) errors[IDS.datasets] = FORM_MESSAGE_KEYS.required
++    else if (resolved.unknown.length) errors[IDS.datasets] = t('eval.customUnknown', { names: resolved.unknown.join(', ') })
++    else if (resolved.duplicateTypes.length) errors[IDS.datasets] = t('eval.customDuplicate', { types: resolved.duplicateTypes.join(', ') })
++    else if (resolved.invalid.length) errors[IDS.datasets] = t('eval.customInvalid', { names: resolved.invalid.join(', ') })
+ 
+     Object.assign(errors, collectNumericErrors([
+       { id: IDS.limit, value: limit, min: 1 },
+@@ -171,7 +219,7 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+   const buildConfig = () => {
+     const config: Record<string, unknown> = {
+       model,
+-      datasets: datasets.split(',').map((s) => s.trim()).filter(Boolean),
++      datasets: resolved.datasets,
+       limit: limit ? Number(limit) : undefined,
+       eval_batch_size: evalBatchSize ? Number(evalBatchSize) : undefined,
+     }
+@@ -186,13 +234,14 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+     if (topP) genConfig.top_p = Number(topP)
+     if (maxTokens) genConfig.max_tokens = Number(maxTokens)
+     if (topK) genConfig.top_k = Number(topK)
++    if (disableThinking) genConfig.extra_body = NO_THINKING_EXTRA_BODY
+     if (Object.keys(genConfig).length > 0) config.generation_config = genConfig
+     // Re-parsed rather than carried over from validation: submission only runs
+     // once validation passed, so this cannot fail here.
+-    if (datasetArgs.trim()) {
+-      const parsed = validateDatasetArgs(datasetArgs)
+-      if (parsed.ok) config.dataset_args = parsed.value
+-    }
++    // Entries generated for custom datasets fill in what the user did not write.
++    const userArgs = datasetArgs.trim() ? validateDatasetArgs(datasetArgs) : undefined
++    const mergedArgs = mergeDatasetArgs(resolved.generated, userArgs?.ok ? userArgs.value : undefined)
++    if (Object.keys(mergedArgs).length > 0) config.dataset_args = mergedArgs
+     if (sandboxEnabled) {
+       const sandbox: Record<string, unknown> = {
+         enabled: true,
+@@ -224,7 +273,8 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+ 
+   // Dataset autocomplete
+   const [showSuggestions, setShowSuggestions] = useState(false)
+-  const [filteredSuggestions, setFilteredSuggestions] = useState<string[]>([])
++  const [filteredItems, setFilteredItems] = useState<DatasetSuggestion[]>([])
++  const filteredSuggestions = filteredItems.map((item) => item.value)
+   const [activeSuggestion, setActiveSuggestion] = useState(-1)
+   const datasetInputRef = useRef<HTMLDivElement>(null)
+   const datasetListboxId = `${useId()}-dataset-listbox`
+@@ -250,6 +300,10 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+     [],
+   )
+   const benchmarkNames = benchmarks.data ?? EMPTY_NAMES
++  const suggestionsFor = (text: string) => {
++    const parts = text.split(',')
++    return datasetSuggestions(parts[parts.length - 1], benchmarkNames, customDatasets, cacheResource.data)
++  }
+ 
+   // Close suggestions on outside click
+   useEffect(() => {
+@@ -268,8 +322,8 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+     const parts = val.split(',')
+     const current = parts[parts.length - 1].trim().toLowerCase()
+     if (current) {
+-      const matches = benchmarkNames.filter((n) => n.toLowerCase().includes(current))
+-      setFilteredSuggestions(matches.slice(0, 8))
++      const matches = suggestionsFor(val)
++      setFilteredItems(matches)
+       setShowSuggestions(matches.length > 0)
+       setActiveSuggestion(matches.length > 0 ? 0 : -1)
+     } else {
+@@ -279,6 +333,14 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+     clearErr(IDS.datasets)
+   }
+ 
++  /** On focus, offer everything for the token being typed, grouped: custom, cached, to download. */
++  const openSuggestions = () => {
++    const chosen = new Set(datasetTokens(datasets))
++    const offered = suggestionsFor(datasets).filter((item) => !chosen.has(item.value))
++    setFilteredItems(offered)
++    setShowSuggestions(offered.length > 0)
++  }
++
+   const selectSuggestion = (name: string) => {
+     const parts = datasets.split(',').map((s) => s.trim())
+     parts[parts.length - 1] = name
+@@ -367,6 +429,11 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+             />
+           )}
+         </Field>
++        {datasetArgsInput !== null && Object.keys(resolved.generated).length > 0 && (
++          <p className="md:col-span-3 -mt-2 text-xs text-[var(--text-muted)]">
++            {t('eval.customGenerated', { keys: JSON.stringify(resolved.generated) })}
++          </p>
++        )}
+         <hr className="md:col-span-3 my-2" />
+         <h3 className="md:col-span-3 font-semibold">{t('eval.sandbox')}</h3>
+         <Field id={IDS.sandboxEnable} name="sandbox_enabled" labelKey="eval.sandboxEnable">
+@@ -437,7 +504,8 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+                 type="text"
+                 value={datasets}
+                 onChange={(e) => handleDatasetChange(e.target.value)}
+-                onFocus={() => { if (filteredSuggestions.length) setShowSuggestions(true) }}
++                onFocus={openSuggestions}
++                onClick={() => { if (!showSuggestions) openSuggestions() }}
+                 onKeyDown={handleDatasetKeyDown}
+                 role="combobox"
+                 aria-autocomplete="list"
+@@ -448,8 +516,8 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+                 placeholder="gsm8k, arc"
+               />
+               {showSuggestions && (
+-                <div id={datasetListboxId} role="listbox" className="absolute z-50 left-0 right-0 mt-1 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--bg-card)] shadow-[var(--shadow)] overflow-hidden max-h-48 overflow-y-auto">
+-                  {filteredSuggestions.map((name, index) => (
++                <div id={datasetListboxId} role="listbox" className="absolute z-50 left-0 right-0 mt-1 rounded-[var(--radius-sm)] border border-[var(--border-md)] bg-[var(--bg-card)] shadow-[var(--shadow)] overflow-hidden max-h-64 overflow-y-auto">
++                  {filteredItems.map(({ value: name, kind, detail }, index) => (
+                     <button
+                       key={name}
+                       id={`${datasetListboxId}-option-${index}`}
+@@ -460,7 +528,15 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+                       onClick={() => selectSuggestion(name)}
+                       className={`w-full min-h-11 text-left px-3 py-2 text-sm text-[var(--text)] transition-colors cursor-pointer ${index === activeSuggestion ? 'bg-[var(--bg-card2)]' : 'hover:bg-[var(--bg-card2)]'}`}
+                     >
+-                      {name}
++                      <span className="flex items-center gap-2">
++                        <span className="shrink-0">{name}</span>
++                        {detail && <span className="min-w-0 truncate text-xs text-[var(--text-muted)]">{detail}</span>}
++                        {SUGGESTION_TAG[kind] && (
++                          <span className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${SUGGESTION_TAG[kind]!.className}`}>
++                            {t(SUGGESTION_TAG[kind]!.key)}
++                          </span>
++                        )}
++                      </span>
+                     </button>
+                   ))}
+                 </div>
+@@ -484,6 +560,21 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+           )}
+         </Field>
+ 
++        <Field id={IDS.disableThinking} name="disable_thinking" labelKey="eval.disableThinking" className="md:col-span-2">
++          {(aria) => (
++            <div className="flex items-start gap-2">
++              <input
++                {...aria}
++                type="checkbox"
++                checked={disableThinking}
++                onChange={(e) => setDisableThinking(e.target.checked)}
++                className="mt-0.5 size-4 shrink-0 accent-[var(--accent)] cursor-pointer"
++              />
++              <span className="text-xs text-[var(--text-muted)]">{t('eval.disableThinkingHint')}</span>
++            </div>
++          )}
++        </Field>
++
+         <JudgeModelSection
+           open={judgeOpen}
+           onToggle={() => setJudgeOpen((open) => !open)}
+diff --git a/evalscope/web/src/components/eval/TaskMonitor.tsx b/evalscope/web/src/components/eval/TaskMonitor.tsx
+index 22d16e4..e3055ad 100644
+--- a/evalscope/web/src/components/eval/TaskMonitor.tsx
++++ b/evalscope/web/src/components/eval/TaskMonitor.tsx
+@@ -23,6 +23,42 @@ interface Props {
+   /** Resume the interrupted task; receives the API key when the task needs it again. */
+   onResume?: (apiKey?: string) => void
+   resumeError?: string | null
++  /** Server-side view of the running task (time since progress moved, retries, dataset loading). */
++  activity?: TaskSummary | null
++}
++
++/** Seconds without progress before the panel explains why a run may be slow. */
++const STALL_HINT_SECONDS = 120
++/** Seconds of dataset loading before the panel mentions the download. */
++const LOADING_HINT_SECONDS = 15
++
++type Translate = ReturnType<typeof useLocale>['t']
++
++function formatElapsed(seconds: number, t: Translate): string {
++  return seconds < 90 ? t('tasks.seconds', { n: Math.round(seconds) }) : t('tasks.minutes', { n: Math.round(seconds / 60) })
++}
++
++/** Hints for a run that takes long: dataset download, a stalled sample, request timeouts. */
++export function ActivityHint({ activity }: { activity: TaskSummary }) {
++  const { t } = useLocale()
++  const idle = activity.idle_seconds ?? 0
++  const lines: string[] = []
++  if (activity.loading_dataset && idle >= LOADING_HINT_SECONDS) {
++    lines.push(t('tasks.loadingDataset', { dataset: activity.loading_dataset, elapsed: formatElapsed(idle, t) }))
++  } else if (!activity.loading_dataset && idle >= STALL_HINT_SECONDS) {
++    lines.push(t('tasks.stalled', {
++      elapsed: formatElapsed(idle, t),
++      processed: activity.processed_count ?? 0,
++      total: activity.total_count ?? '?',
++    }))
++  }
++  if (activity.timeout_retries) lines.push(t('tasks.timeoutRetries', { count: activity.timeout_retries }))
++  if (!lines.length) return null
++  return (
++    <div role="status" className="space-y-1 rounded-[var(--radius-sm)] border border-[var(--warning-bg)] bg-[var(--warning-bg)] px-3 py-2 text-sm text-[var(--text)]">
++      {lines.map((line) => <p key={line}>{line}</p>)}
++    </div>
++  )
+ }
+ 
+ function InterruptedPanel({ task, onResume, resumeError }: {
+@@ -87,6 +123,7 @@ export default function TaskMonitor({
+   interrupted,
+   onResume,
+   resumeError,
++  activity,
+ }: Props) {
+   const { t } = useLocale()
+ 
+@@ -150,6 +187,8 @@ export default function TaskMonitor({
+         </div>
+       )}
+ 
++      {running && activity && <ActivityHint activity={activity} />}
++
+       {/* Warning */}
+       {warning && <p className="text-sm text-[var(--yellow)]">{warning}</p>}
+ 
+diff --git a/evalscope/web/src/components/eval/activityHint.test.tsx b/evalscope/web/src/components/eval/activityHint.test.tsx
+new file mode 100644
+index 0000000..2ef7966
+--- /dev/null
++++ b/evalscope/web/src/components/eval/activityHint.test.tsx
+@@ -0,0 +1,55 @@
++// Hints for evaluations that take long, from the server's view of the running
++// task: dataset download, no progress for minutes, request timeouts.
++
++import { afterEach, describe, expect, it } from 'vitest'
++import { cleanup, render, screen } from '@testing-library/react'
++import { LocaleProvider } from '@/contexts/LocaleContext'
++import type { TaskSummary } from '@/api/types'
++import TaskMonitor from './TaskMonitor'
++
++const BASE: TaskSummary = {
++  task_id: 'eval_1',
++  scope: 'eval',
++  status: 'running',
++  percent: 95,
++  processed_count: 19,
++  total_count: 20,
++  resumable: false,
++  needs_api_key: false,
++}
++
++function renderMonitor(activity: TaskSummary | null, running = true) {
++  render(
++    <LocaleProvider>
++      <TaskMonitor running={running} progress={95} logText="" result={null} reportUrl={null} readyLabel="Ready" activity={activity} />
++    </LocaleProvider>,
++  )
++}
++
++afterEach(cleanup)
++
++describe('activity hints', () => {
++  it('explains a stalled run and counts timeout retries', () => {
++    renderMonitor({ ...BASE, idle_seconds: 1500, timeout_retries: 2 })
++    const hint = screen.getByRole('status')
++    expect(hint).toHaveTextContent('No sample finished for 25 min (19/20)')
++    expect(hint).toHaveTextContent('disable thinking')
++    expect(hint).toHaveTextContent('2 request(s) timed out and were retried from the start.')
++  })
++
++  it('mentions the dataset download before the first sample', () => {
++    renderMonitor({ ...BASE, processed_count: 0, idle_seconds: 40, timeout_retries: 0, loading_dataset: 'allenai/ai2_arc' })
++    expect(screen.getByRole('status')).toHaveTextContent('Loading dataset allenai/ai2_arc for 40 s')
++  })
++
++  it('stays quiet while the run progresses, and when it is not running', () => {
++    renderMonitor({ ...BASE, idle_seconds: 30, timeout_retries: 0 })
++    expect(screen.queryByRole('status')).toBeNull()
++    cleanup()
++    renderMonitor({ ...BASE, idle_seconds: 3000, timeout_retries: 3 }, false)
++    expect(screen.queryByRole('status')).toBeNull()
++    cleanup()
++    renderMonitor(null)
++    expect(screen.queryByRole('status')).toBeNull()
++  })
++})
+diff --git a/evalscope/web/src/components/eval/evalFormDatasets.test.tsx b/evalscope/web/src/components/eval/evalFormDatasets.test.tsx
+new file mode 100644
+index 0000000..7725548
+--- /dev/null
++++ b/evalscope/web/src/components/eval/evalFormDatasets.test.tsx
+@@ -0,0 +1,191 @@
++// The evaluation form's additions: deployment form defaults (timeout, max tokens,
++// a single model), the "disable thinking" switch, and custom / cached datasets
++// in the Datasets field. Without the server features the form submits exactly
++// what the original form did.
++
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
++import { LocaleProvider } from '@/contexts/LocaleContext'
++import { getServiceDefaults } from '@/api/service'
++import { getDatasetCache, listCustomDatasets } from '@/api/datasets'
++import type { CustomDataset } from '@/api/types'
++
++vi.mock('@/api/eval', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/api/eval')>()
++  return {
++    ...actual,
++    listBenchmarks: vi.fn(() => Promise.resolve({ text: [{ name: 'gsm8k' }, { name: 'arc' }], multimodal: [] })),
++  }
++})
++vi.mock('@/api/service', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/api/service')>()
++  return { ...actual, getServiceDefaults: vi.fn() }
++})
++vi.mock('@/api/datasets', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/api/datasets')>()
++  return { ...actual, listCustomDatasets: vi.fn(), getDatasetCache: vi.fn() }
++})
++
++import EvalConfigForm from './EvalConfigForm'
++
++const QUIZ: CustomDataset = {
++  name: 'quiz',
++  type: 'general_mcq',
++  local_path: '/data/app/custom/quiz',
++  subsets: ['demo'],
++  files: [{ name: 'demo_val.jsonl', subset: 'demo', split: 'val', size_bytes: 10, rows: 6 }],
++  sample_count: 6,
++  valid: true,
++  error_count: 0,
++  errors: [],
++  multiple_correct: false,
++  updated_at: '2026-10-21T10:00:00',
++  dataset_args: { general_mcq: { local_path: '/data/app/custom/quiz', subset_list: ['demo'] } },
++}
++
++const FULL_DEFAULTS = {
++  api_url: 'http://127.0.0.1:8000/v1',
++  has_api_key: true,
++  models: ['Qwen/Qwen3-0.6B'],
++  timeout: 1800,
++  max_tokens: 8192,
++  custom_datasets: true,
++  dataset_cache: true,
++  datasets_offline: null,
++}
++
++beforeEach(() => {
++  vi.mocked(listCustomDatasets).mockResolvedValue({ root: '/data/app/custom', types: ['general_mcq', 'general_qa'], datasets: [QUIZ] })
++  vi.mocked(getDatasetCache).mockResolvedValue({
++    cache_dir: '/cache', import_enabled: true, offline: null, entries: [], cached_benchmarks: ['arc'],
++  })
++})
++
++afterEach(() => {
++  cleanup()
++  vi.mocked(getServiceDefaults).mockReset()
++  vi.mocked(listCustomDatasets).mockReset()
++  vi.mocked(getDatasetCache).mockReset()
++})
++
++async function renderForm(onSubmit = vi.fn()) {
++  await act(async () => {
++    render(<LocaleProvider><EvalConfigForm onSubmit={onSubmit} /></LocaleProvider>)
++  })
++  return onSubmit
++}
++
++function submit() {
++  fireEvent.click(screen.getByRole('button', { name: /Start Evaluation/i }))
++}
++
++describe('deployment form defaults', () => {
++  it('preselects the only model and prefills timeout and max tokens, which the user can change', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(FULL_DEFAULTS)
++    const onSubmit = await renderForm()
++    expect(screen.getByLabelText(/Model Name/)).toHaveValue('Qwen/Qwen3-0.6B')
++    fireEvent.click(screen.getByRole('button', { name: /More Parameters/i }))
++    expect(screen.getByLabelText(/Timeout/)).toHaveValue(1800)
++    expect(screen.getByLabelText('Max Tokens')).toHaveValue(8192)
++
++    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'gsm8k' } })
++    submit()
++    expect(onSubmit.mock.calls[0][0]).toMatchObject({ model: 'Qwen/Qwen3-0.6B', timeout: 1800, generation_config: { max_tokens: 8192 } })
++
++    fireEvent.change(screen.getByLabelText(/Model Name/), { target: { value: 'other' } })
++    fireEvent.change(screen.getByLabelText(/Timeout/), { target: { value: '120' } })
++    fireEvent.change(screen.getByLabelText('Max Tokens'), { target: { value: '' } })
++    submit()
++    const config = onSubmit.mock.calls[1][0]
++    expect(config).toMatchObject({ model: 'other', timeout: 120 })
++    expect(config).not.toHaveProperty('generation_config')
++  })
++
++  it('keeps the original values without defaults', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue({ api_url: null, has_api_key: false, models: ['a', 'b'] })
++    const onSubmit = await renderForm()
++    expect(screen.getByLabelText(/Model Name/)).toHaveValue('')
++    fireEvent.change(screen.getByLabelText(/Model Name/), { target: { value: 'm' } })
++    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'gsm8k, arc' } })
++    submit()
++    const config = onSubmit.mock.calls[0][0]
++    expect(config).toEqual({ model: 'm', datasets: ['gsm8k', 'arc'], limit: 5, eval_batch_size: 16, timeout: 60 })
++    expect(listCustomDatasets).not.toHaveBeenCalled()
++    expect(getDatasetCache).not.toHaveBeenCalled()
++  })
++})
++
++describe('disable thinking', () => {
++  it('maps to chat_template_kwargs.enable_thinking=false and is off by default', async () => {
++    vi.mocked(getServiceDefaults).mockRejectedValue(new Error('HTTP 404'))
++    const onSubmit = await renderForm()
++    fireEvent.change(screen.getByLabelText(/Model Name/), { target: { value: 'm' } })
++    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'gsm8k' } })
++    submit()
++    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('generation_config')
++
++    fireEvent.click(screen.getByLabelText(/Disable thinking/))
++    submit()
++    expect(onSubmit.mock.calls[1][0].generation_config).toEqual({
++      extra_body: { chat_template_kwargs: { enable_thinking: false } },
++    })
++  })
++})
++
++describe('custom and cached datasets in the Datasets field', () => {
++  it('offers custom, cached and to-download datasets and generates dataset_args for a custom one', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(FULL_DEFAULTS)
++    const onSubmit = await renderForm()
++    const field = screen.getByLabelText(/^Datasets/)
++    fireEvent.focus(field)
++    const listbox = screen.getByRole('listbox')
++    const options = within(listbox).getAllByRole('option').map((o) => o.textContent)
++    expect(options).toEqual(['custom:quizgeneral_mcq · democustom', 'arccached', 'gsm8kdownload'])
++
++    fireEvent.click(within(listbox).getAllByRole('option')[0])
++    expect(field).toHaveValue('custom:quiz')
++    fireEvent.click(screen.getByRole('button', { name: /More Parameters/i }))
++    const args = screen.getByLabelText(/Dataset Args/) as HTMLTextAreaElement
++    expect(JSON.parse(args.value)).toEqual(QUIZ.dataset_args)
++
++    submit()
++    const config = onSubmit.mock.calls[0][0]
++    expect(config.datasets).toEqual(['general_mcq'])
++    expect(config.dataset_args).toEqual(QUIZ.dataset_args)
++  })
++
++  it('lets fields written in Dataset Args win over the generated ones', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(FULL_DEFAULTS)
++    const onSubmit = await renderForm()
++    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'gsm8k, custom:quiz' } })
++    fireEvent.click(screen.getByRole('button', { name: /More Parameters/i }))
++    fireEvent.change(screen.getByLabelText(/Dataset Args/), {
++      target: { value: '{"general_mcq": {"subset_list": ["other"]}, "gsm8k": {"few_shot_num": 2}}' },
++    })
++    expect(screen.getByText(/Generated for the custom datasets/)).toBeInTheDocument()
++    submit()
++    const config = onSubmit.mock.calls[0][0]
++    expect(config.datasets).toEqual(['gsm8k', 'general_mcq'])
++    expect(config.dataset_args).toEqual({
++      general_mcq: { local_path: '/data/app/custom/quiz', subset_list: ['other'] },
++      gsm8k: { few_shot_num: 2 },
++    })
++  })
++
++  it('refuses an unknown custom dataset', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(FULL_DEFAULTS)
++    const onSubmit = await renderForm()
++    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'custom:missing' } })
++    submit()
++    expect(onSubmit).not.toHaveBeenCalled()
++    expect(screen.getByText('Unknown custom dataset: missing')).toBeInTheDocument()
++    expect(screen.getByLabelText(/^Datasets/)).toHaveAttribute('aria-invalid', 'true')
++  })
++
++  it('shows untagged built-in suggestions while typing when the server has no dataset features', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue({ api_url: null, has_api_key: false, models: [] })
++    await renderForm()
++    fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'gs' } })
++    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['gsm8k'])
++  })
++})
+diff --git a/evalscope/web/src/components/perf/PerfConfigForm.tsx b/evalscope/web/src/components/perf/PerfConfigForm.tsx
+index 9059d21..6a89f38 100644
+--- a/evalscope/web/src/components/perf/PerfConfigForm.tsx
++++ b/evalscope/web/src/components/perf/PerfConfigForm.tsx
+@@ -57,12 +57,14 @@ const MORE_PARAMS_IDS: string[] = [IDS.tokenizerPath]
+ 
+ export default function PerfConfigForm({ onSubmit, disabled }: Props) {
+   const { t } = useLocale()
+-  const [model, setModel] = useState('')
++  // `null` until edited, so a deployment serving exactly one model can preselect it.
++  const [modelInput, setModel] = useState<string | null>(null)
+   // `null` until the user edits the field, so a server default can prefill it.
+   const [urlInput, setUrl] = useState<string | null>(null)
+   const [apiKey, setApiKey] = useState('')
+   const [api, setApi] = useState('openai')
+   const defaults = useServiceDefaults()
++  const model = modelInput ?? (defaults?.models?.length === 1 ? defaults.models[0] : '')
+   const url = urlInput ?? defaultPerfUrl(defaults, api)
+   const [parallel, setParallel] = useState('1')
+   const [number, setNumber] = useState('10')
+diff --git a/evalscope/web/src/components/tasks/TaskFormShell.tsx b/evalscope/web/src/components/tasks/TaskFormShell.tsx
+index b1c7b60..7f4154f 100644
+--- a/evalscope/web/src/components/tasks/TaskFormShell.tsx
++++ b/evalscope/web/src/components/tasks/TaskFormShell.tsx
+@@ -72,9 +72,12 @@ export default function TaskFormShell({
+         </>
+       )}
+ 
+-      <Button type="submit" variant="primary" disabled={disabled} className="btn-glow">
+-        {submitLabel}
+-      </Button>
++      {/* Stays at the bottom of the viewport while a long form scrolls with the page. */}
++      <div className="sticky bottom-0 z-10 -mx-5 -mb-5 border-t border-[var(--border)] bg-[var(--bg-card)] px-5 py-3">
++        <Button type="submit" variant="primary" disabled={disabled} className="btn-glow">
++          {submitLabel}
++        </Button>
++      </div>
+     </form>
+   )
+ }
+diff --git a/evalscope/web/src/components/tasks/TaskRunnerShell.tsx b/evalscope/web/src/components/tasks/TaskRunnerShell.tsx
+index 59f538e..8c5786a 100644
+--- a/evalscope/web/src/components/tasks/TaskRunnerShell.tsx
++++ b/evalscope/web/src/components/tasks/TaskRunnerShell.tsx
+@@ -101,6 +101,8 @@ export default function TaskRunnerShell({
+   const [interrupted, setInterrupted] = useState<TaskSummary | null>(null)
+   const [resumeError, setResumeError] = useState<string | null>(null)
+   const [listVersion, setListVersion] = useState(0)
++  // Latest server-side summary of the running task, for the "taking long" hints.
++  const [activity, setActivity] = useState<TaskSummary | null>(null)
+   const activeTaskId = useRef(taskId)
+   // True once a blocking invoke answered: its payload outranks the stored result.
+   const invokeAnswered = useRef(false)
+@@ -132,6 +134,7 @@ export default function TaskRunnerShell({
+     setResult(null)
+     setInterrupted(null)
+     setResumeError(null)
++    setActivity(null)
+   }
+ 
+   const runBlocking = async (config: Record<string, unknown>, id: string) => {
+@@ -299,7 +302,12 @@ export default function TaskRunnerShell({
+     enabled: running && !!taskId && !!getTaskStatus,
+     interval: 5000,
+     onData: ({ taskId: polledTaskId, data }) => {
+-      if (activeTaskId.current !== polledTaskId || data.status !== 'interrupted') return
++      if (activeTaskId.current !== polledTaskId) return
++      if (data.status !== 'interrupted') {
++        setActivity(data)
++        return
++      }
++      setActivity(null)
+       setRunning(false)
+       setInterrupted(data)
+       setListVersion((v) => v + 1)
+@@ -315,6 +323,8 @@ export default function TaskRunnerShell({
+         <Card title={configTitle}>
+           <TaskForm renderForm={renderForm} onSubmit={handleSubmit} disabled={running} />
+         </Card>
++        {/* Kept in view while the (long) form scrolls with the page: no inner scroll area. */}
++        <div className="lg:sticky lg:top-[68px] lg:self-start">
+         <Card title={statusTitle}>
+           <TaskMonitor
+             running={running}
+@@ -331,8 +341,10 @@ export default function TaskRunnerShell({
+             interrupted={interrupted}
+             onResume={resumeTask && interrupted ? (apiKey) => handleResume(interrupted, apiKey) : undefined}
+             resumeError={resumeError}
++            activity={running ? activity : null}
+           />
+         </Card>
++        </div>
+       </div>
+       {listTasks && (
+         <ActiveTaskList
+diff --git a/evalscope/web/src/contexts/LocaleContext.tsx b/evalscope/web/src/contexts/LocaleContext.tsx
+index 4755d86..2266a2e 100644
+--- a/evalscope/web/src/contexts/LocaleContext.tsx
++++ b/evalscope/web/src/contexts/LocaleContext.tsx
+@@ -21,13 +21,32 @@ const LocaleContext = createContext<LocaleCtx>({
+   t: (p) => p,
+ })
+ 
++const LOCALE_KEY = 'evalscope-locale'
++/** Set when the stored locale was chosen in the UI, so a `?lang=` of a later visit does not override it. */
++const LOCALE_CHOSEN_KEY = 'evalscope-locale-chosen'
++const LOCALES: readonly Locale[] = ['en', 'zh']
++
++/**
++ * The initial locale: the user's own choice, else a `?lang=en|zh` URL parameter
++ * (an embedding page passes its language this way; it is stored like a choice
++ * but does not outrank a later one), else the stored value, else English.
++ */
++function initialLocale(): Locale {
++  const stored = localStorage.getItem(LOCALE_KEY) as Locale | null
++  const fromUrl = new URLSearchParams(window.location.search).get('lang')
++  if (fromUrl && (LOCALES as readonly string[]).includes(fromUrl) && localStorage.getItem(LOCALE_CHOSEN_KEY) !== '1') {
++    localStorage.setItem(LOCALE_KEY, fromUrl)
++    return fromUrl as Locale
++  }
++  return stored || 'en'
++}
++
+ export function LocaleProvider({ children }: { children: ReactNode }) {
+-  const [locale, setLocaleState] = useState<Locale>(
+-    () => (localStorage.getItem('evalscope-locale') as Locale) || 'en',
+-  )
++  const [locale, setLocaleState] = useState<Locale>(initialLocale)
+ 
+   const setLocale = useCallback((l: Locale) => {
+-    localStorage.setItem('evalscope-locale', l)
++    localStorage.setItem(LOCALE_KEY, l)
++    localStorage.setItem(LOCALE_CHOSEN_KEY, '1')
+     setLocaleState(l)
+   }, [])
+ 
+diff --git a/evalscope/web/src/contexts/localeParam.test.tsx b/evalscope/web/src/contexts/localeParam.test.tsx
+new file mode 100644
+index 0000000..98db5f2
+--- /dev/null
++++ b/evalscope/web/src/contexts/localeParam.test.tsx
+@@ -0,0 +1,55 @@
++// `?lang=en|zh` lets an embedding page pass its language on the first visit;
++// a language the user picks in the UI wins on later visits.
++
++import { afterEach, describe, expect, it } from 'vitest'
++import { act, cleanup, render, screen } from '@testing-library/react'
++import { LocaleProvider, useLocale } from './LocaleContext'
++
++function Probe() {
++  const { locale, setLocale } = useLocale()
++  return <button type="button" onClick={() => setLocale(locale === 'en' ? 'zh' : 'en')}>{locale}</button>
++}
++
++function visit(search: string) {
++  window.history.replaceState({}, '', `/tasks${search}`)
++  render(<LocaleProvider><Probe /></LocaleProvider>)
++}
++
++afterEach(() => {
++  cleanup()
++  localStorage.clear()
++  window.history.replaceState({}, '', '/')
++})
++
++describe('lang URL parameter', () => {
++  it('sets and stores the language on a first visit', () => {
++    visit('?lang=zh')
++    expect(screen.getByRole('button')).toHaveTextContent('zh')
++    expect(localStorage.getItem('evalscope-locale')).toBe('zh')
++  })
++
++  it('ignores unknown values and keeps the original default', () => {
++    visit('?lang=fr')
++    expect(screen.getByRole('button')).toHaveTextContent('en')
++    expect(localStorage.getItem('evalscope-locale')).toBeNull()
++  })
++
++  it('does not override a language the user chose in the UI', () => {
++    visit('?lang=zh')
++    act(() => screen.getByRole('button').click())
++    expect(screen.getByRole('button')).toHaveTextContent('en')
++    cleanup()
++    visit('?lang=zh')
++    expect(screen.getByRole('button')).toHaveTextContent('en')
++  })
++
++  it('follows a changed parameter while the user has not chosen', () => {
++    visit('?lang=zh')
++    cleanup()
++    visit('?lang=en')
++    expect(screen.getByRole('button')).toHaveTextContent('en')
++    cleanup()
++    visit('')
++    expect(screen.getByRole('button')).toHaveTextContent('en')
++  })
++})
+diff --git a/evalscope/web/src/domain/datasets/datasetSelection.test.ts b/evalscope/web/src/domain/datasets/datasetSelection.test.ts
+new file mode 100644
+index 0000000..11fab8f
+--- /dev/null
++++ b/evalscope/web/src/domain/datasets/datasetSelection.test.ts
+@@ -0,0 +1,74 @@
++import { describe, expect, it } from 'vitest'
++import type { CustomDataset } from '@/api/types'
++import { datasetSuggestions, formatDatasetArgs, mergeDatasetArgs, resolveDatasets } from './datasetSelection'
++
++function dataset(name: string, type: CustomDataset['type'], extra: Partial<CustomDataset> = {}): CustomDataset {
++  const local_path = `/data/custom/${name}`
++  return {
++    name,
++    type,
++    local_path,
++    subsets: ['s1', 's2'],
++    files: [],
++    sample_count: 4,
++    valid: true,
++    error_count: 0,
++    errors: [],
++    multiple_correct: false,
++    updated_at: '2026-10-21T10:00:00',
++    dataset_args: type ? { [type]: { local_path, subset_list: ['s1', 's2'] } } : null,
++    ...extra,
++  }
++}
++
++const CUSTOM = [dataset('quiz', 'general_mcq'), dataset('faq', 'general_qa'), dataset('quiz2', 'general_mcq'),
++  dataset('broken', 'general_mcq', { valid: false, error_count: 2 })]
++
++describe('resolveDatasets', () => {
++  it('passes built-in names through unchanged, as the original form did', () => {
++    expect(resolveDatasets(' gsm8k, arc ,,gsm8k', CUSTOM)).toEqual({
++      datasets: ['gsm8k', 'arc'], generated: {}, unknown: [], invalid: [], duplicateTypes: [],
++    })
++  })
++
++  it('maps custom:<name> to its type and generated dataset_args', () => {
++    const result = resolveDatasets('gsm8k, custom:quiz, custom:faq', CUSTOM)
++    expect(result.datasets).toEqual(['gsm8k', 'general_mcq', 'general_qa'])
++    expect(result.generated).toEqual({
++      general_mcq: { local_path: '/data/custom/quiz', subset_list: ['s1', 's2'] },
++      general_qa: { local_path: '/data/custom/faq', subset_list: ['s1', 's2'] },
++    })
++  })
++
++  it('reports unknown, invalid and same-type custom datasets', () => {
++    const result = resolveDatasets('custom:nope, custom:quiz, custom:quiz2, custom:broken', CUSTOM)
++    expect(result.unknown).toEqual(['nope'])
++    expect(result.duplicateTypes).toEqual(['general_mcq'])
++    expect(result.invalid).toEqual(['broken'])
++    expect(resolveDatasets('custom:quiz', undefined).unknown).toEqual(['quiz'])
++  })
++})
++
++describe('mergeDatasetArgs', () => {
++  it('lets the user override generated fields and keeps user-only entries', () => {
++    const generated = { general_mcq: { local_path: '/d', subset_list: ['a', 'b'] } }
++    expect(mergeDatasetArgs(generated, { general_mcq: { subset_list: ['a'] }, gsm8k: { few_shot_num: 4 } })).toEqual({
++      general_mcq: { local_path: '/d', subset_list: ['a'] },
++      gsm8k: { few_shot_num: 4 },
++    })
++    expect(mergeDatasetArgs({}, undefined)).toEqual({})
++    expect(formatDatasetArgs({})).toBe('')
++    expect(JSON.parse(formatDatasetArgs(generated))).toEqual(generated)
++  })
++})
++
++describe('datasetSuggestions', () => {
++  it('orders custom, cached, then datasets to download, filtered by the typed token', () => {
++    const items = datasetSuggestions('', ['gsm8k', 'arc', 'mmlu'], CUSTOM.slice(0, 1), new Set(['arc']))
++    expect(items.map((i) => [i.value, i.kind])).toEqual([
++      ['custom:quiz', 'custom'], ['arc', 'cached'], ['gsm8k', 'download'], ['mmlu', 'download'],
++    ])
++    expect(items[0].detail).toBe('general_mcq · s1, s2')
++    expect(datasetSuggestions('MM', ['gsm8k', 'mmlu'], [], undefined)).toEqual([{ value: 'mmlu', kind: 'builtin' }])
++  })
++})
+diff --git a/evalscope/web/src/domain/datasets/datasetSelection.ts b/evalscope/web/src/domain/datasets/datasetSelection.ts
+new file mode 100644
+index 0000000..2bf3958
+--- /dev/null
++++ b/evalscope/web/src/domain/datasets/datasetSelection.ts
+@@ -0,0 +1,124 @@
++/**
++ * The evaluation form's Datasets field, with custom datasets in it.
++ *
++ * The field stays a comma-separated list of benchmark names, as upstream. A
++ * token `custom:<name>` stands for a dataset in the server's custom dataset
++ * directory: it is sent as the dataset's type (`general_mcq` / `general_qa`)
++ * together with a generated `dataset_args` entry (`local_path`, `subset_list`).
++ * Whatever the user writes in Dataset Args wins over the generated entry, field
++ * by field. Pure functions only, so the mapping is testable without React.
++ */
++import type { CustomDataset } from '@/api/types'
++
++export const CUSTOM_PREFIX = 'custom:'
++
++export type DatasetArgs = Record<string, Record<string, unknown>>
++
++export interface ResolvedDatasets {
++  /** The `datasets` list of the request. */
++  datasets: string[]
++  /** `dataset_args` entries generated for the custom datasets chosen. */
++  generated: DatasetArgs
++  /** `custom:` tokens naming no known dataset. */
++  unknown: string[]
++  /** Custom datasets whose files have format problems. */
++  invalid: string[]
++  /** Dataset types chosen through more than one custom dataset (one entry per type is possible). */
++  duplicateTypes: string[]
++}
++
++/** The tokens of the Datasets field, trimmed, empty ones dropped. */
++export function datasetTokens(text: string): string[] {
++  return text.split(',').map((s) => s.trim()).filter(Boolean)
++}
++
++export function customToken(name: string): string {
++  return `${CUSTOM_PREFIX}${name}`
++}
++
++/** Resolve the Datasets field against the known custom datasets. */
++export function resolveDatasets(text: string, custom: readonly CustomDataset[] | undefined): ResolvedDatasets {
++  const result: ResolvedDatasets = { datasets: [], generated: {}, unknown: [], invalid: [], duplicateTypes: [] }
++  const byName = new Map((custom ?? []).map((d) => [d.name, d]))
++  for (const token of datasetTokens(text)) {
++    if (!token.startsWith(CUSTOM_PREFIX)) {
++      if (!result.datasets.includes(token)) result.datasets.push(token)
++      continue
++    }
++    const name = token.slice(CUSTOM_PREFIX.length).trim()
++    const dataset = byName.get(name)
++    const type = dataset?.type
++    const args = type ? dataset?.dataset_args?.[type] : undefined
++    if (!dataset || !type || !args) {
++      result.unknown.push(name)
++      continue
++    }
++    if (!dataset.valid) result.invalid.push(name)
++    if (result.generated[type]) {
++      if (!result.duplicateTypes.includes(type)) result.duplicateTypes.push(type)
++      continue
++    }
++    result.generated[type] = { ...args }
++    if (!result.datasets.includes(type)) result.datasets.push(type)
++  }
++  return result
++}
++
++/** Generated entries overlaid with the user's own: user fields win, user-only datasets are kept. */
++export function mergeDatasetArgs(generated: DatasetArgs, user: Record<string, unknown> | undefined): Record<string, unknown> {
++  const merged: Record<string, unknown> = { ...generated }
++  for (const [key, value] of Object.entries(user ?? {})) {
++    const base = generated[key]
++    merged[key] = base && value && typeof value === 'object' && !Array.isArray(value)
++      ? { ...base, ...(value as Record<string, unknown>) }
++      : value
++  }
++  return merged
++}
++
++/** Pretty JSON of generated entries, as shown in the Dataset Args field before the user edits it. */
++export function formatDatasetArgs(args: DatasetArgs): string {
++  return Object.keys(args).length ? JSON.stringify(args, null, 2) : ''
++}
++
++/** One option of the Datasets suggestion list. */
++export interface DatasetSuggestion {
++  /** The token inserted into the field. */
++  value: string
++  /** Where it comes from, which decides its group and tag. */
++  kind: 'custom' | 'cached' | 'download' | 'builtin'
++  /** Extra text shown next to the value (subsets, sample count). */
++  detail?: string
++}
++
++/**
++ * Suggestions matching the token being typed (all of them when it is empty):
++ * custom datasets first, then cached built-in benchmarks, then the rest.
++ *
++ * `cached` is `undefined` when the server does not report its cache; built-in
++ * benchmarks are then not tagged at all.
++ */
++export function datasetSuggestions(
++  query: string,
++  builtin: readonly string[],
++  custom: readonly CustomDataset[] | undefined,
++  cached: ReadonlySet<string> | undefined,
++  limit = 50,
++): DatasetSuggestion[] {
++  const q = query.trim().toLowerCase()
++  const matches = (value: string) => !q || value.toLowerCase().includes(q)
++  const out: DatasetSuggestion[] = []
++  for (const dataset of custom ?? []) {
++    const value = customToken(dataset.name)
++    if (!dataset.type || !matches(value)) continue
++    out.push({ value, kind: 'custom', detail: `${dataset.type} · ${dataset.subsets.join(', ')}` })
++  }
++  const builtins = builtin.filter(matches)
++  if (cached) {
++    out.push(...builtins.filter((n) => cached.has(n)).map((value) => ({ value, kind: 'cached' as const })))
++    out.push(...builtins.filter((n) => !cached.has(n)).map((value) => ({ value, kind: 'download' as const })))
++  } else {
++    out.push(...builtins.map((value) => ({ value, kind: 'builtin' as const })))
++  }
++  return out.slice(0, limit)
++}
+diff --git a/evalscope/web/src/domain/datasets/templates.ts b/evalscope/web/src/domain/datasets/templates.ts
+new file mode 100644
+index 0000000..2a7ebec
+--- /dev/null
++++ b/evalscope/web/src/domain/datasets/templates.ts
+@@ -0,0 +1,51 @@
++/**
++ * Downloadable example files for the custom dataset formats (EvalScope's
++ * "custom dataset" guide: `general_mcq` and `general_qa`).
++ */
++import type { CustomDatasetType } from '@/api/datasets'
++
++export interface DatasetTemplate {
++  /** File name suggested for the download; also a valid upload name. */
++  fileName: string
++  mime: string
++  content: string
++}
++
++const MCQ_ROWS = [
++  { id: '1', question: '通常来说，组成动物蛋白质的氨基酸有____', A: '4种', B: '22种', C: '20种', D: '19种', answer: 'C' },
++  { id: '2', question: 'Which planet is known as the Red Planet?', A: 'Venus', B: 'Mars', C: 'Jupiter', D: 'Saturn', answer: 'B' },
++]
++
++const QA_ROWS = [
++  { system: '你是一位地理学家', query: '中国的首都是哪里？', response: '中国的首都是北京' },
++  { query: 'What is the highest mountain in the world?', response: 'Mount Everest' },
++  { messages: [{ role: 'user', content: '世界上最大的沙漠是哪个？' }], response: '是撒哈拉沙漠' },
++]
++
++function jsonl(rows: readonly object[]): string {
++  return rows.map((row) => JSON.stringify(row)).join('\n') + '\n'
++}
++
++function csvCell(value: string): string {
++  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
++}
++
++export const DATASET_TEMPLATES: Record<CustomDatasetType, DatasetTemplate[]> = {
++  general_mcq: [
++    { fileName: 'example_val.jsonl', mime: 'application/jsonl', content: jsonl(MCQ_ROWS) },
++    {
++      fileName: 'example_val.csv',
++      mime: 'text/csv',
++      content: ['id,question,A,B,C,D,answer', ...MCQ_ROWS.map((r) =>
++        [r.id, r.question, r.A, r.B, r.C, r.D, r.answer].map(csvCell).join(','))].join('\n') + '\n',
++    },
++  ],
++  general_qa: [
++    { fileName: 'example.jsonl', mime: 'application/jsonl', content: jsonl(QA_ROWS) },
++  ],
++}
++
++/** A `data:` URL for an `<a download>` link, so templates need no server round trip. */
++export function templateHref(template: DatasetTemplate): string {
++  return `data:${template.mime};charset=utf-8,${encodeURIComponent(template.content)}`
++}
+diff --git a/evalscope/web/src/i18n/translations/datasets.ts b/evalscope/web/src/i18n/translations/datasets.ts
+new file mode 100644
+index 0000000..f0b55bd
+--- /dev/null
++++ b/evalscope/web/src/i18n/translations/datasets.ts
+@@ -0,0 +1,163 @@
++import type { Dict } from './types'
++
++export const en: Dict = {
++  customTitle: 'Custom datasets',
++  customHint:
++    'Your own multiple-choice (general_mcq) or question-answer (general_qa) data. Choose it in the evaluation form as custom:<name>; its Dataset Args are filled in for you.',
++  upload: 'Upload dataset',
++  loading: 'Loading…',
++  empty: 'No custom datasets yet.',
++  loadFailed: 'Could not load: ${error}',
++  colName: 'Name',
++  colType: 'Type',
++  colSubsets: 'Subsets',
++  colSamples: 'Samples',
++  colStatus: 'Status',
++  colUpdated: 'Updated',
++  colActions: 'Actions',
++  valid: 'OK',
++  problems: '${count} problem(s)',
++  preview: 'Preview',
++  delete: 'Delete',
++  evaluate: 'Evaluate',
++  deleteTitle: 'Delete dataset ${name}?',
++  deleteMessage: 'Its files are removed from the server. Reports of finished evaluations are kept.',
++  cancel: 'Cancel',
++  close: 'Close',
++  previewTitle: '${name} · ${subset}: first ${shown} of ${total} rows',
++  problemLine: '${file} line ${line}: ${message}',
++  problemFile: '${file}: ${message}',
++  moreProblems: '… and ${count} more',
++  uploadTitle: 'Upload a custom dataset',
++  type: 'Type',
++  typeMcq: 'Multiple choice (general_mcq)',
++  typeQa: 'Question answering (general_qa)',
++  name: 'Dataset name',
++  nameHint: 'Letters, digits, ".", "_" and "-". An existing name adds the files to that dataset.',
++  file: 'File',
++  fileHint: '.jsonl or .csv, or a .zip / .tar.gz of such files',
++  subset: 'Subset name (optional)',
++  subsetHint: 'Single files only; defaults to the file name without _val / _dev.',
++  replace: 'Replace files of the same name',
++  formatTitle: 'Format',
++  formatMcq:
++    'One question per row: "question", the options "A", "B", … (up to "J", consecutive), "answer" (an option letter; a list of letters for multiple answers) and an optional "id". <subset>_val is evaluated; an optional <subset>_dev holds few-shot examples. The default prompt is written for four options.',
++  formatQa:
++    'One record per row: "query" (or "question") with an optional "system", or a "messages" list; an optional reference "response" (scored with ROUGE/BLEU; without it use a judge model). <subset>.jsonl or .csv.',
++  templates: 'Examples:',
++  submit: 'Upload',
++  uploading: 'Uploading…',
++  uploadFailed: 'Upload failed: ${error}',
++  uploaded: 'Saved ${name}: ${samples} samples in ${subsets}.',
++  required: 'Required',
++  cacheTitle: 'Dataset cache (built-in benchmarks)',
++  cacheHint:
++    'Built-in benchmarks download their data from ModelScope on first use and keep it here; later runs read it locally. Without network access, import it first.',
++  offlineAlways: 'Offline mode: an evaluation that needs a dataset missing here is refused at once.',
++  offlineAuto:
++    'When ModelScope is unreachable, an evaluation that needs a dataset missing here is refused at once instead of retrying for minutes.',
++  cacheDir: 'Cache directory: ${dir}',
++  cacheEmpty: 'The cache is empty.',
++  colDataset: 'Dataset',
++  colKind: 'Kind',
++  colRevision: 'Revision',
++  colSize: 'Size',
++  kindSnapshot: 'ModelScope snapshot',
++  kindProcessed: 'processed split',
++  importTitle: 'Import',
++  importFile: 'Cache pack or dataset directory (.zip / .tar.gz)',
++  importDatasetId: 'ModelScope dataset id (only for a single dataset directory)',
++  importRevision: 'Revision',
++  importReplace: 'Replace an existing copy',
++  importSubmit: 'Import',
++  importing: 'Importing…',
++  imported: 'Imported: ${ids} (${files} files).',
++  importFailed: 'Import failed: ${error}',
++  howtoTitle: 'Preparing datasets on a machine with network access',
++  howtoPack:
++    'Cache pack (any number of datasets): download with the ModelScope CLI into one directory, pack its datasets/ folder and import the archive here without a dataset id.',
++  howtoDir:
++    'Single dataset directory: download with --local_dir, zip the folder and import it with its dataset id (shown in each benchmark\'s details).',
++  cached: 'Cached',
++  needsDownload: 'Needs download',
++  datasetId: 'Dataset: ${id}',
++}
++
++export const zh: Dict = {
++  customTitle: '自定义数据集',
++  customHint:
++    '上传自己的选择题（general_mcq）或问答（general_qa）数据。在评测表单的数据集里选择 custom:<名称>，数据集参数会自动填好。',
++  upload: '上传数据集',
++  loading: '加载中…',
++  empty: '还没有自定义数据集。',
++  loadFailed: '加载失败：${error}',
++  colName: '名称',
++  colType: '类型',
++  colSubsets: '子集',
++  colSamples: '样本数',
++  colStatus: '状态',
++  colUpdated: '更新时间',
++  colActions: '操作',
++  valid: '正常',
++  problems: '${count} 处问题',
++  preview: '预览',
++  delete: '删除',
++  evaluate: '去评测',
++  deleteTitle: '删除数据集 ${name}？',
++  deleteMessage: '会从服务器上删除它的文件，已完成评测的报告不受影响。',
++  cancel: '取消',
++  close: '关闭',
++  previewTitle: '${name} · ${subset}：前 ${shown} 条（共 ${total} 条）',
++  problemLine: '${file} 第 ${line} 行：${message}',
++  problemFile: '${file}：${message}',
++  moreProblems: '……还有 ${count} 处',
++  uploadTitle: '上传自定义数据集',
++  type: '类型',
++  typeMcq: '选择题（general_mcq）',
++  typeQa: '问答（general_qa）',
++  name: '数据集名称',
++  nameHint: '字母、数字、"."、"_"、"-"。名称已存在时把文件加到该数据集里。',
++  file: '文件',
++  fileHint: '.jsonl 或 .csv，或这些文件打成的 .zip / .tar.gz',
++  subset: '子集名（可选）',
++  subsetHint: '仅单个文件时生效；默认取文件名去掉 _val / _dev。',
++  replace: '覆盖同名文件',
++  formatTitle: '格式',
++  formatMcq:
++    '每行一题："question" 问题，选项 "A"、"B"……（最多到 "J"，须连续），"answer" 正确选项字母（多选题为字母列表），"id" 可选。<子集>_val 用于评测，可选的 <子集>_dev 作 few-shot 示例。默认提示词按四个选项写。',
++  formatQa:
++    '每行一条："query"（或 "question"）问题，可选 "system"；或用 "messages" 对话列表；可选参考答案 "response"（按 ROUGE/BLEU 打分，没有参考答案时配合裁判模型）。文件名 <子集>.jsonl 或 .csv。',
++  templates: '示例文件：',
++  submit: '上传',
++  uploading: '上传中…',
++  uploadFailed: '上传失败：${error}',
++  uploaded: '已保存 ${name}：${subsets} 共 ${samples} 条样本。',
++  required: '必填',
++  cacheTitle: '数据集缓存（内置基准）',
++  cacheHint: '内置基准第一次使用时从魔搭（ModelScope）下载数据并缓存在这里，之后直接读本地。不能上网时先在这里导入。',
++  offlineAlways: '离线模式：评测需要的数据集不在缓存里时，提交时立即报错。',
++  offlineAuto: '连不上魔搭时，评测需要的数据集不在缓存里会在提交时立即报错，而不是反复重试几分钟。',
++  cacheDir: '缓存目录：${dir}',
++  cacheEmpty: '缓存是空的。',
++  colDataset: '数据集',
++  colKind: '形式',
++  colRevision: '版本',
++  colSize: '大小',
++  kindSnapshot: '魔搭数据集快照',
++  kindProcessed: '已处理的数据切分',
++  importTitle: '导入',
++  importFile: '缓存包或数据集目录（.zip / .tar.gz）',
++  importDatasetId: '魔搭数据集 ID（仅上传单个数据集目录时填写）',
++  importRevision: '版本',
++  importReplace: '覆盖已有的同一份',
++  importSubmit: '导入',
++  importing: '导入中…',
++  imported: '已导入：${ids}（${files} 个文件）。',
++  importFailed: '导入失败：${error}',
++  howtoTitle: '在能上网的机器上准备数据集',
++  howtoPack: '缓存包（可含多个数据集）：用魔搭命令行下载到同一个目录，把其中的 datasets/ 打包，在这里导入（不填数据集 ID）。',
++  howtoDir: '单个数据集目录：用 --local_dir 下载，把目录打成 zip，导入时填写它的数据集 ID（见各基准详情）。',
++  cached: '已缓存',
++  needsDownload: '需下载',
++  datasetId: '数据集：${id}',
++}
+diff --git a/evalscope/web/src/i18n/translations/eval.ts b/evalscope/web/src/i18n/translations/eval.ts
+index 39200ea..17a3cac 100644
+--- a/evalscope/web/src/i18n/translations/eval.ts
++++ b/evalscope/web/src/i18n/translations/eval.ts
+@@ -39,6 +39,16 @@ export const en: Dict = {
+   judgeStrategyLlm: 'llm - judge every sample',
+   judgeStrategyLlmRecall: 'llm_recall - judge rule misses only',
+   judgeGenerationConfig: 'Judge Generation Config (JSON)',
++  disableThinking: 'Disable thinking (enable_thinking=false)',
++  disableThinkingHint:
++    'For hybrid-thinking models such as Qwen3: much shorter answers and faster runs. It changes what is measured, so compare runs only with the same setting.',
++  customGenerated: 'Generated for the custom datasets (fields you write here win): ${keys}',
++  customUnknown: 'Unknown custom dataset: ${names}',
++  customInvalid: 'Custom dataset with format problems (see Benchmarks): ${names}',
++  customDuplicate: 'Only one custom dataset of type ${types} per evaluation',
++  tagCustom: 'custom',
++  tagCached: 'cached',
++  tagDownload: 'download',
+ }
+ 
+ export const zh: Dict = {
+@@ -80,4 +90,14 @@ export const zh: Dict = {
+   judgeStrategyLlm: 'llm - 每个样本都由裁判打分',
+   judgeStrategyLlmRecall: 'llm_recall - 只复核规则判错的样本',
+   judgeGenerationConfig: '裁判生成参数 (JSON)',
++  disableThinking: '关闭思考（enable_thinking=false）',
++  disableThinkingHint:
++    '适用于 Qwen3 等混合思考模型：输出短很多、评测快很多。它会改变评测口径，只和同样设置的结果对比。',
++  customGenerated: '已为自定义数据集自动生成（这里手写的同名字段优先）：${keys}',
++  customUnknown: '未知的自定义数据集：${names}',
++  customInvalid: '自定义数据集有格式问题（见 Benchmarks 页）：${names}',
++  customDuplicate: '一次评测只能选一个 ${types} 类型的自定义数据集',
++  tagCustom: '自定义',
++  tagCached: '已缓存',
++  tagDownload: '需下载',
+ }
+diff --git a/evalscope/web/src/i18n/translations/index.ts b/evalscope/web/src/i18n/translations/index.ts
+index 084f18f..c132ef5 100644
+--- a/evalscope/web/src/i18n/translations/index.ts
++++ b/evalscope/web/src/i18n/translations/index.ts
+@@ -20,6 +20,7 @@ import * as tasks from './tasks'
+ import * as tabs from './tabs'
+ import * as form from './form'
+ import * as empty from './empty'
++import * as datasets from './datasets'
+ 
+ export type { Locale, Dict }
+ 
+@@ -44,6 +45,7 @@ const en: Dict = {
+   tabs: tabs.en,
+   form: form.en,
+   empty: empty.en,
++  datasets: datasets.en,
+ }
+ 
+ const zh: Dict = {
+@@ -67,6 +69,7 @@ const zh: Dict = {
+   tabs: tabs.zh,
+   form: form.zh,
+   empty: empty.zh,
++  datasets: datasets.zh,
+ }
+ 
+ const translations: Record<Locale, Dict> = { en, zh }
+diff --git a/evalscope/web/src/i18n/translations/tasks.ts b/evalscope/web/src/i18n/translations/tasks.ts
+index 17933dd..53eeba6 100644
+--- a/evalscope/web/src/i18n/translations/tasks.ts
++++ b/evalscope/web/src/i18n/translations/tasks.ts
+@@ -26,6 +26,13 @@ export const en: Dict = {
+   resumeApiKey: 'API key for resume',
+   resumeNeedsKey: 'This task used its own API key, which is never stored. Enter it again to resume.',
+   resumeFailed: 'Resume failed: ${error}',
++  loadingDataset:
++    'Loading dataset ${dataset} for ${elapsed}. The first use downloads it from the hub; without network access import it into the dataset cache (Benchmarks page).',
++  stalled:
++    'No sample finished for ${elapsed} (${processed}/${total}). The slowest requests are still generating: thinking models can write very long answers. For the next run set Max Tokens, disable thinking, or raise the timeout.',
++  timeoutRetries: '${count} request(s) timed out and were retried from the start.',
++  minutes: '${n} min',
++  seconds: '${n} s',
+ }
+ 
+ export const zh: Dict = {
+@@ -52,4 +59,10 @@ export const zh: Dict = {
+   resumeApiKey: '续跑用的 API Key',
+   resumeNeedsKey: '此任务使用了自己填写的 API Key，Key 不会被保存，续跑需要重新填写。',
+   resumeFailed: '续跑失败：${error}',
++  loadingDataset: '正在加载数据集 ${dataset}，已 ${elapsed}。首次使用要从数据集仓库下载；不能上网时请先在 Benchmarks 页导入数据集缓存。',
++  stalled:
++    '已经 ${elapsed} 没有样本完成（${processed}/${total}），最慢的请求仍在生成：思考模型可能输出很长。下次评测可设置最大输出 token（Max Tokens）、关闭思考，或调大超时。',
++  timeoutRetries: '已有 ${count} 次请求超时并从头重试。',
++  minutes: '${n} 分钟',
++  seconds: '${n} 秒',
+ }
+diff --git a/evalscope/web/src/pages/BenchmarksPage.tsx b/evalscope/web/src/pages/BenchmarksPage.tsx
+index f62735d..d4180a3 100644
+--- a/evalscope/web/src/pages/BenchmarksPage.tsx
++++ b/evalscope/web/src/pages/BenchmarksPage.tsx
+@@ -10,7 +10,11 @@ import MarkdownRenderer from '@/components/ui/MarkdownRenderer'
+ import SearchInput from '@/components/ui/SearchInput'
+ import Badge from '@/components/ui/Badge'
+ import Pagination from '@/components/ui/Pagination'
+-import { BookOpen, X, Database, Layers, FlaskConical, Tag, ExternalLink } from 'lucide-react'
++import { BookOpen, X, Database, Layers, FlaskConical, Tag, ExternalLink, HardDrive, CloudDownload } from 'lucide-react'
++import { useServiceDefaults } from '@/hooks/useServiceDefaults'
++import { getDatasetCache } from '@/api/datasets'
++import CustomDatasetsCard from '@/components/datasets/CustomDatasetsCard'
++import DatasetCacheCard from '@/components/datasets/DatasetCacheCard'
+ 
+ type TabKey = 'all' | 'text' | 'multimodal' | 'agent' | 'aigc'
+ 
+@@ -81,6 +85,22 @@ export default function BenchmarksPage() {
+   const allBenchmarks = catalog.data ?? EMPTY_BENCHMARKS
+   const loading = catalog.loading
+ 
++  // Optional dataset management, shown only when the server turned it on.
++  const defaults = useServiceDefaults()
++  const cacheEnabled = !!defaults?.dataset_cache
++  const cache = useAsyncResource((signal) => getDatasetCache(signal), [cacheEnabled], { enabled: cacheEnabled })
++  const cachedNames = useMemo(
++    () => (cache.data ? new Set(cache.data.cached_benchmarks) : undefined),
++    [cache.data],
++  )
++  /** Cached / needs-download tag of a benchmark; none for benchmarks that read local files. */
++  const cacheTag = (entry: BenchmarkEntry) => {
++    if (!cachedNames || !entry.dataset_id || !entry.dataset_id.includes('/')) return null
++    return cachedNames.has(entry.name)
++      ? <Badge variant="success" className="text-[9px] shrink-0 inline-flex items-center gap-0.5"><HardDrive size={9} />{t('datasets.cached')}</Badge>
++      : <Badge variant="warning" className="text-[9px] shrink-0 inline-flex items-center gap-0.5"><CloudDownload size={9} />{t('datasets.needsDownload')}</Badge>
++  }
++
+   // Debounce search
+   useEffect(() => {
+     timerRef.current = setTimeout(() => setDebouncedSearch(search), 300)
+@@ -202,6 +222,11 @@ export default function BenchmarksPage() {
+         </span>
+       </div>
+ 
++      {defaults?.custom_datasets && <CustomDatasetsCard />}
++      {cacheEnabled && (
++        <DatasetCacheCard cache={cache.data} loading={cache.loading} error={cache.error} onChanged={cache.reload} />
++      )}
++
+       {/* Controls row */}
+       <div className="flex flex-col gap-3">
+         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+@@ -315,6 +340,7 @@ export default function BenchmarksPage() {
+                       {CATEGORY_BADGE[entry.category]!.label}
+                     </Badge>
+                   )}
++                  {cacheTag(entry)}
+                 </div>
+                 <p className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">{entry.name}</p>
+               </div>
+@@ -392,7 +418,11 @@ export default function BenchmarksPage() {
+                       {CATEGORY_BADGE[selectedEntry.category]!.label}
+                     </Badge>
+                   )}
++                  {cacheTag(selectedEntry)}
+                 </div>
++                {cachedNames && selectedEntry.dataset_id && (
++                  <p className="text-xs text-[var(--text-muted)] font-mono mt-0.5">{t('datasets.datasetId', { id: selectedEntry.dataset_id })}</p>
++                )}
+                 <p className="text-xs text-[var(--text-muted)] font-mono mt-0.5">{selectedEntry.name}</p>
+                 {/* Meta row */}
+                 <div className="flex items-center gap-3 mt-2 text-xs text-[var(--text-muted)]">

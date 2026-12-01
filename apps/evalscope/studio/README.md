@@ -1,0 +1,54 @@
+# Eval Studio — front end
+
+React 18 + TypeScript + Vite + antd 5 single-page app served by the studio backend under `/studio/`. Pages, routes and
+conventions: `artifacts/work/2026-10-21-apps/eval-studio/ui-pages.md`; HTTP contract: `.../eval-studio/api.md`.
+
+## Build output (for the image)
+
+```bash
+npm ci
+npm run lint && npm test && npm run build
+```
+
+`npm run build` type-checks and writes the bundle to **`build/apps/evalscope/studio/dist/`** (`base: "/studio/"`):
+`dist/index.html`, `dist/assets/*`, and `dist/classic-link.js` (the floating "Eval Studio" button the backend injects
+into the classic UI). The image build copies the whole `dist/` directory into the backend package's static folder,
+e.g. `COPY --from=studio-web /src/studio/dist/ /tmp/studio_service/evalscope_studio/static/`. The backend serves
+`/studio/<file>` from there and falls back to `index.html` for client routes. `dist/` and `node_modules/` are not
+committed.
+
+## Develop
+
+| Command | What |
+|---|---|
+| `npm run dev:mock` | Dev server on <http://localhost:5174/studio/> with the **mock backend** (MSW in a service worker, no Python needed). State lives in memory; running tasks advance on every progress poll. |
+| `npm run dev` | Dev server proxying `/api` and `/dashboard` to a real backend: `STUDIO_BACKEND=http://127.0.0.1:9000` (default) — e.g. `evalscope-studio serve --port 9000`. |
+| `npm test` | vitest + React Testing Library on jsdom, against the same mock handlers (`tests/server.ts`). |
+| `npm run test:coverage` | Coverage over all of `src/` (`coverage.all`). |
+| `npm run lint` | eslint + prettier check. |
+| `npm run typecheck` | `tsc` only. |
+| `npm run contracts:generate` | Regenerate `src/api/generated/` from the backend's Pydantic models (`python -m evalscope_studio.schemas.export` in `../studio_service`, or `STUDIO_SERVICE_DIR`; `PYTHON` picks the interpreter). |
+| `npm run drift` | Regenerate and fail if `src/api/generated/` changed. |
+
+Language: `?lang=zh|en` on first load, then the header switch (stored in `localStorage`, the user's choice wins over
+later `?lang=`). `?model=<served name>` on `/` opens the wizard with that platform model preselected (the platform's
+"evaluate this model" link).
+
+## Layout
+
+```
+src/
+  api/        client.ts (fetch wrapper, StudioApiError, XHR uploads), types.ts (contract types),
+              endpoints/ (one function per route), hooks/queries.ts (react-query keys, polling), generated/
+  components/ shared UI (layout, pickers, CodeEditor, Chart, ErrorAlert, spec form, …)
+  pages/      one directory per area (overview, wizard, tasks, results, compare, datasets, benchmark,
+              scoring, endpoints, templates)
+  i18n/       i18next setup + locales/{zh,en}/<namespace>.json (key sets must match; tests/i18n.keys.test.ts)
+  mocks/      fixtures.ts (api.md literals), db.ts (in-memory state), handlers/ (every route in api.md §12),
+              logic/ (mock-side file parsing & mapping, compile/YAML diff, extractor/judge/scorer try-outs)
+tests/        *.test.ts(x), setup.ts (jsdom shims), server.ts (msw/node), utils.tsx (renderRoute, failRoute…)
+```
+
+In tests, `CodeEditor` and `Chart` render labelled textarea / placeholder elements (jsdom cannot drive CodeMirror or
+canvas); `getComputedStyle` returns inline styles only, because jsdom resolving antd's CSS-in-JS made every role query
+take seconds.

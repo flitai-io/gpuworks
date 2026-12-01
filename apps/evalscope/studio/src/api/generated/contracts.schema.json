@@ -1,0 +1,7002 @@
+{
+  "$defs": {
+    "AnswerMap": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "format": {
+          "default": "letter",
+          "enum": [
+            "letter",
+            "index",
+            "text"
+          ],
+          "title": "Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "title": "AnswerMap",
+      "type": "object"
+    },
+    "ApiError": {
+      "additionalProperties": false,
+      "description": "Body of every non-2xx response under /api/v1/studio (api.md §0.2).",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorInfo"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "ApiError",
+      "type": "object"
+    },
+    "BatchSettings": {
+      "additionalProperties": false,
+      "description": "Many models × (suites + benchmark sets); one task per combination (api.md §8.1).",
+      "properties": {
+        "benchmark_sets": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/BenchmarkItem"
+            },
+            "type": "array"
+          },
+          "title": "Benchmark Sets",
+          "type": "array"
+        },
+        "models": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "endpoint": "#/$defs/EndpointModelRef",
+                "platform": "#/$defs/PlatformModelRef"
+              },
+              "propertyName": "source"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/PlatformModelRef"
+              },
+              {
+                "$ref": "#/$defs/EndpointModelRef"
+              }
+            ]
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "suite_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Suite Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "models",
+        "suite_ids",
+        "benchmark_sets"
+      ],
+      "title": "BatchSettings",
+      "type": "object"
+    },
+    "BenchmarkCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
+        },
+        "kind": {
+          "enum": [
+            "qa",
+            "mcq",
+            "tool_call"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mapping": {
+          "$ref": "#/$defs/Mapping"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "prompt": {
+          "$ref": "#/$defs/PromptConfig"
+        },
+        "scoring": {
+          "$ref": "#/$defs/BenchmarkScoring"
+        },
+        "upload_id": {
+          "title": "Upload Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "upload_id",
+        "mapping"
+      ],
+      "title": "BenchmarkCreate",
+      "type": "object"
+    },
+    "BenchmarkItem": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
+        },
+        "ref": {
+          "pattern": "^(builtin|custom):[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "args"
+      ],
+      "title": "BenchmarkItem",
+      "type": "object"
+    },
+    "BenchmarkProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "title": "Dataset",
+          "type": "string"
+        },
+        "processed": {
+          "title": "Processed",
+          "type": "integer"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "completed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "dataset",
+        "status",
+        "processed",
+        "total"
+      ],
+      "title": "BenchmarkProgress",
+      "type": "object"
+    },
+    "BenchmarkScoring": {
+      "additionalProperties": false,
+      "properties": {
+        "extractor_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Extractor Id"
+        },
+        "judge_template_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Judge Template Id"
+        },
+        "metrics": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Metrics",
+          "type": "array"
+        },
+        "scorer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scorer"
+        },
+        "structured": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StructuredOutput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tool_call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolMatchOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "BenchmarkScoring",
+      "type": "object"
+    },
+    "BenchmarkUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Display Name"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "qa",
+                "mcq",
+                "tool_call"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "mapping": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mapping"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PromptConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "remove_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Remove Files",
+          "type": "array"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "scoring": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BenchmarkScoring"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "upload_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upload Id"
+        }
+      },
+      "required": [
+        "revision"
+      ],
+      "title": "BenchmarkUpdate",
+      "type": "object"
+    },
+    "CatalogBenchmark": {
+      "additionalProperties": false,
+      "properties": {
+        "cached": {
+          "title": "Cached",
+          "type": "boolean"
+        },
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "dataset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dataset Id"
+        },
+        "description": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Description",
+          "type": "object"
+        },
+        "few_shot_num": {
+          "title": "Few Shot Num",
+          "type": "integer"
+        },
+        "judge_customizable": {
+          "title": "Judge Customizable",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "builtin",
+            "custom"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "metrics": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Metrics",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pretty_name": {
+          "title": "Pretty Name",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "requires": {
+          "items": {
+            "enum": [
+              "sandbox",
+              "judge"
+            ],
+            "type": "string"
+          },
+          "title": "Requires",
+          "type": "array"
+        },
+        "subsets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Subsets",
+          "type": "array"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "total_samples": {
+          "title": "Total Samples",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "name",
+        "pretty_name",
+        "kind",
+        "category",
+        "tags",
+        "subsets",
+        "total_samples",
+        "few_shot_num",
+        "metrics",
+        "dataset_id",
+        "cached",
+        "requires",
+        "judge_customizable",
+        "description"
+      ],
+      "title": "CatalogBenchmark",
+      "type": "object"
+    },
+    "CatalogBenchmarkDetail": {
+      "additionalProperties": false,
+      "description": "Same fields; ``description`` is the full markdown and ``meta`` the benchmark's metadata.",
+      "properties": {
+        "cached": {
+          "title": "Cached",
+          "type": "boolean"
+        },
+        "category": {
+          "title": "Category",
+          "type": "string"
+        },
+        "dataset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dataset Id"
+        },
+        "description": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Description",
+          "type": "object"
+        },
+        "few_shot_num": {
+          "title": "Few Shot Num",
+          "type": "integer"
+        },
+        "judge_customizable": {
+          "title": "Judge Customizable",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "builtin",
+            "custom"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "meta": {
+          "additionalProperties": true,
+          "title": "Meta",
+          "type": "object"
+        },
+        "metrics": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Metrics",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "pretty_name": {
+          "title": "Pretty Name",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "requires": {
+          "items": {
+            "enum": [
+              "sandbox",
+              "judge"
+            ],
+            "type": "string"
+          },
+          "title": "Requires",
+          "type": "array"
+        },
+        "subsets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Subsets",
+          "type": "array"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "total_samples": {
+          "title": "Total Samples",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "name",
+        "pretty_name",
+        "kind",
+        "category",
+        "tags",
+        "subsets",
+        "total_samples",
+        "few_shot_num",
+        "metrics",
+        "dataset_id",
+        "cached",
+        "requires",
+        "judge_customizable",
+        "description",
+        "meta"
+      ],
+      "title": "CatalogBenchmarkDetail",
+      "type": "object"
+    },
+    "CatalogBenchmarkList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CatalogBenchmark"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "CatalogBenchmarkList",
+      "type": "object"
+    },
+    "ChatProbe": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency Ms"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        }
+      },
+      "required": [
+        "ok",
+        "status",
+        "latency_ms",
+        "model",
+        "error"
+      ],
+      "title": "ChatProbe",
+      "type": "object"
+    },
+    "ChoicesMap": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fields"
+        }
+      },
+      "title": "ChoicesMap",
+      "type": "object"
+    },
+    "CompileIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "params",
+        "path"
+      ],
+      "title": "CompileIssue",
+      "type": "object"
+    },
+    "CompilePlugins": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmarks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Benchmarks",
+          "type": "array"
+        },
+        "scorers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scorers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "benchmarks",
+        "scorers"
+      ],
+      "title": "CompilePlugins",
+      "type": "object"
+    },
+    "CompileRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "title": "CompileRequest",
+      "type": "object"
+    },
+    "CompileResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/CompileIssue"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "estimate": {
+          "$ref": "#/$defs/Estimate"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "plugins": {
+          "$ref": "#/$defs/CompilePlugins"
+        },
+        "task_config": {
+          "additionalProperties": true,
+          "title": "Task Config",
+          "type": "object"
+        },
+        "task_config_yaml": {
+          "title": "Task Config Yaml",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/ShortError"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ok",
+        "task_config",
+        "task_config_yaml",
+        "plugins",
+        "estimate",
+        "warnings",
+        "errors"
+      ],
+      "title": "CompileResponse",
+      "type": "object"
+    },
+    "ContextInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "length": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "user",
+                "endpoint",
+                "model_config"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        }
+      },
+      "required": [
+        "length",
+        "source"
+      ],
+      "title": "ContextInfo",
+      "type": "object"
+    },
+    "DatasetArgs": {
+      "additionalProperties": false,
+      "description": "The ``dataset_args`` keys a spec may set per benchmark (others are 400).",
+      "properties": {
+        "extra_params": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Extra Params"
+        },
+        "few_shot_num": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Few Shot Num"
+        },
+        "few_shot_random": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Few Shot Random"
+        },
+        "filters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filters"
+        },
+        "metric_list": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metric List"
+        },
+        "prompt_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Template"
+        },
+        "shuffle": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shuffle"
+        },
+        "shuffle_choices": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shuffle Choices"
+        },
+        "subset_list": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subset List"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "System Prompt"
+        }
+      },
+      "title": "DatasetArgs",
+      "type": "object"
+    },
+    "DraftCreated": {
+      "additionalProperties": false,
+      "properties": {
+        "draft_id": {
+          "title": "Draft Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "draft_id"
+      ],
+      "title": "DraftCreated",
+      "type": "object"
+    },
+    "Endpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_last4": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key Last4"
+        },
+        "base_url": {
+          "title": "Base Url",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "has_api_key": {
+          "title": "Has Api Key",
+          "type": "boolean"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "key_mode": {
+          "enum": [
+            "saved",
+            "none",
+            "per_run"
+          ],
+          "title": "Key Mode",
+          "type": "string"
+        },
+        "models_cache": {
+          "$ref": "#/$defs/ModelsCache"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "proxy": {
+          "$ref": "#/$defs/ProxySetting"
+        },
+        "proxy_route": {
+          "$ref": "#/$defs/ProxyRoute"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "timeout": {
+          "title": "Timeout",
+          "type": "number"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "base_url",
+        "key_mode",
+        "has_api_key",
+        "api_key_last4",
+        "headers",
+        "timeout",
+        "models_cache",
+        "proxy",
+        "proxy_route",
+        "created_at",
+        "updated_at",
+        "revision"
+      ],
+      "title": "Endpoint",
+      "type": "object"
+    },
+    "EndpointCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "maxLength": 8192,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "base_url": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Base Url",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "key_mode": {
+          "default": "saved",
+          "enum": [
+            "saved",
+            "none",
+            "per_run"
+          ],
+          "title": "Key Mode",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "proxy": {
+          "$ref": "#/$defs/ProxySettingRequest"
+        },
+        "timeout": {
+          "default": 60.0,
+          "exclusiveMinimum": 0,
+          "maximum": 3600,
+          "title": "Timeout",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "base_url"
+      ],
+      "title": "EndpointCreate",
+      "type": "object"
+    },
+    "EndpointList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Endpoint"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "EndpointList",
+      "type": "object"
+    },
+    "EndpointModelRef": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint_id": {
+          "pattern": "^ep_[a-z2-7]{10}$",
+          "title": "Endpoint Id",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "source": {
+          "const": "endpoint",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "endpoint_id",
+        "model"
+      ],
+      "title": "EndpointModelRef",
+      "type": "object"
+    },
+    "EndpointTestOptions": {
+      "additionalProperties": false,
+      "description": "Body of ``POST /endpoints/{id}/test`` (all optional). ``api_key`` is only for per_run endpoints.",
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "chat": {
+          "default": false,
+          "title": "Chat",
+          "type": "boolean"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        }
+      },
+      "title": "EndpointTestOptions",
+      "type": "object"
+    },
+    "EndpointTestResult": {
+      "additionalProperties": false,
+      "properties": {
+        "chat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatProbe"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "models": {
+          "$ref": "#/$defs/ModelsProbe"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "route": {
+          "$ref": "#/$defs/ProxyRoute"
+        }
+      },
+      "required": [
+        "ok",
+        "models",
+        "chat",
+        "route"
+      ],
+      "title": "EndpointTestResult",
+      "type": "object"
+    },
+    "EndpointTestUnsaved": {
+      "additionalProperties": false,
+      "description": "Body of ``POST /endpoints/test``: an unsaved endpoint plus the test options.\n\n``endpoint_id``: an edited endpoint whose stored key the test uses when ``key_mode=saved`` and no\n``api_key`` is given (only towards the stored ``base_url``'s scheme, host and port).",
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "maxLength": 8192,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "base_url": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Base Url",
+          "type": "string"
+        },
+        "chat": {
+          "default": false,
+          "title": "Chat",
+          "type": "boolean"
+        },
+        "endpoint_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpoint Id"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "key_mode": {
+          "default": "saved",
+          "enum": [
+            "saved",
+            "none",
+            "per_run"
+          ],
+          "title": "Key Mode",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "proxy": {
+          "$ref": "#/$defs/ProxySettingRequest"
+        },
+        "timeout": {
+          "default": 60.0,
+          "exclusiveMinimum": 0,
+          "maximum": 3600,
+          "title": "Timeout",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "base_url"
+      ],
+      "title": "EndpointTestUnsaved",
+      "type": "object"
+    },
+    "EndpointUpdate": {
+      "additionalProperties": false,
+      "description": "PUT. With ``key_mode=saved``: ``api_key`` omitted = keep the stored key, a value = replace it, ``\"\"`` = 400.\nSwitching to ``none``/``per_run`` deletes the stored key (``api_key`` omitted or ``\"\"``).",
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "maxLength": 8192,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Key"
+        },
+        "base_url": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Base Url",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "key_mode": {
+          "default": "saved",
+          "enum": [
+            "saved",
+            "none",
+            "per_run"
+          ],
+          "title": "Key Mode",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "proxy": {
+          "$ref": "#/$defs/ProxySettingRequest"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "timeout": {
+          "default": 60.0,
+          "exclusiveMinimum": 0,
+          "maximum": 3600,
+          "title": "Timeout",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "base_url",
+        "revision"
+      ],
+      "title": "EndpointUpdate",
+      "type": "object"
+    },
+    "ErrorDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        }
+      },
+      "required": [
+        "path",
+        "message",
+        "file",
+        "line"
+      ],
+      "title": "ErrorDetail",
+      "type": "object"
+    },
+    "ErrorInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "details": {
+          "items": {
+            "$ref": "#/$defs/ErrorDetail"
+          },
+          "title": "Details",
+          "type": "array"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "params",
+        "details"
+      ],
+      "title": "ErrorInfo",
+      "type": "object"
+    },
+    "Estimate": {
+      "additionalProperties": false,
+      "properties": {
+        "judge_requests": {
+          "title": "Judge Requests",
+          "type": "integer"
+        },
+        "model_requests": {
+          "title": "Model Requests",
+          "type": "integer"
+        },
+        "per_benchmark": {
+          "items": {
+            "$ref": "#/$defs/EstimateItem"
+          },
+          "title": "Per Benchmark",
+          "type": "array"
+        },
+        "samples": {
+          "title": "Samples",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "samples",
+        "model_requests",
+        "judge_requests",
+        "per_benchmark"
+      ],
+      "title": "Estimate",
+      "type": "object"
+    },
+    "EstimateItem": {
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "samples": {
+          "title": "Samples",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "samples"
+      ],
+      "title": "EstimateItem",
+      "type": "object"
+    },
+    "Example": {
+      "additionalProperties": false,
+      "properties": {
+        "extracted": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Extracted"
+        },
+        "prediction": {
+          "default": "",
+          "title": "Prediction",
+          "type": "string"
+        },
+        "reference": {
+          "default": null,
+          "title": "Reference"
+        },
+        "sample": {
+          "additionalProperties": true,
+          "title": "Sample",
+          "type": "object"
+        }
+      },
+      "title": "Example",
+      "type": "object"
+    },
+    "ExtractorBody": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          ],
+          "default": "",
+          "title": "Description"
+        },
+        "filters": {
+          "items": {
+            "$ref": "#/$defs/FilterStep"
+          },
+          "minItems": 1,
+          "title": "Filters",
+          "type": "array"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          ],
+          "title": "Name"
+        }
+      },
+      "required": [
+        "name",
+        "filters"
+      ],
+      "title": "ExtractorBody",
+      "type": "object"
+    },
+    "ExtractorTest": {
+      "additionalProperties": false,
+      "properties": {
+        "filters": {
+          "items": {
+            "$ref": "#/$defs/FilterStep"
+          },
+          "minItems": 1,
+          "title": "Filters",
+          "type": "array"
+        },
+        "outputs": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Outputs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "filters",
+        "outputs"
+      ],
+      "title": "ExtractorTest",
+      "type": "object"
+    },
+    "ExtractorUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          ],
+          "default": "",
+          "title": "Description"
+        },
+        "filters": {
+          "items": {
+            "$ref": "#/$defs/FilterStep"
+          },
+          "minItems": 1,
+          "title": "Filters",
+          "type": "array"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          ],
+          "title": "Name"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "filters",
+        "revision"
+      ],
+      "title": "ExtractorUpdate",
+      "type": "object"
+    },
+    "FieldCheck": {
+      "additionalProperties": false,
+      "description": "One field comparison of the ``fields`` scorer.",
+      "properties": {
+        "compare": {
+          "default": "exact",
+          "enum": [
+            "exact",
+            "number",
+            "set",
+            "subset",
+            "superset",
+            "regex"
+          ],
+          "title": "Compare",
+          "type": "string"
+        },
+        "expected": {
+          "default": null,
+          "title": "Expected"
+        },
+        "expected_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Path"
+        },
+        "normalize": {
+          "default": "trim",
+          "enum": [
+            "none",
+            "trim",
+            "trim_lower"
+          ],
+          "title": "Normalize",
+          "type": "string"
+        },
+        "path": {
+          "description": "Path in the parsed output: a.b, items[0].name",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "tolerance": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "FieldCheck",
+      "type": "object"
+    },
+    "FieldRef": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "title": "FieldRef",
+      "type": "object"
+    },
+    "FilterStep": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "FilterStep",
+      "type": "object"
+    },
+    "FromTask": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmark": {
+          "title": "Benchmark",
+          "type": "string"
+        },
+        "limit": {
+          "default": 20,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "only_wrong": {
+          "default": false,
+          "title": "Only Wrong",
+          "type": "boolean"
+        },
+        "subset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subset"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "benchmark"
+      ],
+      "title": "FromTask",
+      "type": "object"
+    },
+    "Histogram": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "array"
+        },
+        "edges": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "metric": {
+          "enum": [
+            "tokens",
+            "chars"
+          ],
+          "title": "Metric",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "edges",
+        "counts"
+      ],
+      "title": "Histogram",
+      "type": "object"
+    },
+    "Info": {
+      "additionalProperties": false,
+      "properties": {
+        "classic_url": {
+          "title": "Classic Url",
+          "type": "string"
+        },
+        "defaults": {
+          "$ref": "#/$defs/InfoDefaults"
+        },
+        "evalscope_version": {
+          "title": "Evalscope Version",
+          "type": "string"
+        },
+        "features": {
+          "$ref": "#/$defs/InfoFeatures"
+        },
+        "image_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image Revision"
+        },
+        "library_dir": {
+          "title": "Library Dir",
+          "type": "string"
+        },
+        "max_parallel": {
+          "title": "Max Parallel",
+          "type": "integer"
+        },
+        "node_proxy": {
+          "$ref": "#/$defs/NodeProxy"
+        },
+        "offline": {
+          "$ref": "#/$defs/InfoOffline"
+        },
+        "outputs_dir": {
+          "title": "Outputs Dir",
+          "type": "string"
+        },
+        "studio_version": {
+          "title": "Studio Version",
+          "type": "string"
+        },
+        "timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timezone"
+        },
+        "ui_default": {
+          "enum": [
+            "studio",
+            "classic",
+            "off"
+          ],
+          "title": "Ui Default",
+          "type": "string"
+        }
+      },
+      "required": [
+        "studio_version",
+        "evalscope_version",
+        "image_revision",
+        "ui_default",
+        "classic_url",
+        "library_dir",
+        "outputs_dir",
+        "max_parallel",
+        "features",
+        "defaults",
+        "offline",
+        "timezone",
+        "node_proxy"
+      ],
+      "title": "Info",
+      "type": "object"
+    },
+    "InfoDefaults": {
+      "additionalProperties": false,
+      "properties": {
+        "disable_thinking": {
+          "default": true,
+          "title": "Disable Thinking",
+          "type": "boolean"
+        },
+        "eval_batch_size": {
+          "default": 8,
+          "title": "Eval Batch Size",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Tokens"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeout"
+        }
+      },
+      "required": [
+        "timeout",
+        "max_tokens",
+        "eval_batch_size",
+        "disable_thinking"
+      ],
+      "title": "InfoDefaults",
+      "type": "object"
+    },
+    "InfoFeatures": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset_cache": {
+          "title": "Dataset Cache",
+          "type": "boolean"
+        },
+        "datasets_offline": {
+          "anyOf": [
+            {
+              "enum": [
+                "always",
+                "auto"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Datasets Offline"
+        },
+        "legacy_custom_datasets": {
+          "title": "Legacy Custom Datasets",
+          "type": "boolean"
+        },
+        "platform_models": {
+          "title": "Platform Models",
+          "type": "boolean"
+        },
+        "sandbox": {
+          "title": "Sandbox",
+          "type": "boolean"
+        },
+        "sandbox_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_docker_host",
+                "unreachable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sandbox Reason"
+        }
+      },
+      "required": [
+        "platform_models",
+        "sandbox",
+        "sandbox_reason",
+        "dataset_cache",
+        "datasets_offline",
+        "legacy_custom_datasets"
+      ],
+      "title": "InfoFeatures",
+      "type": "object"
+    },
+    "InfoOffline": {
+      "additionalProperties": false,
+      "description": "Air-gapped use (``.offline``): the image to prepare cache packs with, and the datasets it ships.",
+      "properties": {
+        "bundled_benchmarks": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Bundled Benchmarks",
+          "type": "array"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image"
+        },
+        "seed_failed": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Seed Failed",
+          "type": "array"
+        }
+      },
+      "required": [
+        "image",
+        "bundled_benchmarks",
+        "seed_failed"
+      ],
+      "title": "InfoOffline",
+      "type": "object"
+    },
+    "InputMap": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Template"
+        }
+      },
+      "title": "InputMap",
+      "type": "object"
+    },
+    "JsonScorer": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FieldCheck"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "json_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Json Schema"
+        },
+        "type": {
+          "enum": [
+            "json_valid",
+            "json_schema",
+            "fields"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "JsonScorer",
+      "type": "object"
+    },
+    "JudgeBody": {
+      "additionalProperties": false,
+      "properties": {
+        "aggregation": {
+          "default": "mean",
+          "enum": [
+            "mean",
+            "median",
+            "majority_vote"
+          ],
+          "title": "Aggregation",
+          "type": "string"
+        },
+        "default_judge_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "generation_config": {
+          "additionalProperties": true,
+          "title": "Generation Config",
+          "type": "object"
+        },
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/Label"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "prompt_template": {
+          "minLength": 1,
+          "title": "Prompt Template",
+          "type": "string"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "requires_reference": {
+          "default": true,
+          "title": "Requires Reference",
+          "type": "boolean"
+        },
+        "score_type": {
+          "default": "pattern",
+          "enum": [
+            "pattern",
+            "numeric"
+          ],
+          "title": "Score Type",
+          "type": "string"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "System Prompt"
+        }
+      },
+      "required": [
+        "name",
+        "prompt_template"
+      ],
+      "title": "JudgeBody",
+      "type": "object"
+    },
+    "JudgeDraft": {
+      "description": "A template as sent by the editor: saved fields may come along and are ignored.",
+      "properties": {
+        "aggregation": {
+          "default": "mean",
+          "enum": [
+            "mean",
+            "median",
+            "majority_vote"
+          ],
+          "title": "Aggregation",
+          "type": "string"
+        },
+        "default_judge_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "generation_config": {
+          "additionalProperties": true,
+          "title": "Generation Config",
+          "type": "object"
+        },
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/Label"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "prompt_template": {
+          "minLength": 1,
+          "title": "Prompt Template",
+          "type": "string"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "requires_reference": {
+          "default": true,
+          "title": "Requires Reference",
+          "type": "boolean"
+        },
+        "score_type": {
+          "default": "pattern",
+          "enum": [
+            "pattern",
+            "numeric"
+          ],
+          "title": "Score Type",
+          "type": "string"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "System Prompt"
+        }
+      },
+      "required": [
+        "name",
+        "prompt_template"
+      ],
+      "title": "JudgeDraft",
+      "type": "object"
+    },
+    "JudgeSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "endpoint": "#/$defs/EndpointModelRef",
+                  "platform": "#/$defs/PlatformModelRef"
+                },
+                "propertyName": "source"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PlatformModelRef"
+                },
+                {
+                  "$ref": "#/$defs/EndpointModelRef"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "strategy": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "llm",
+            "llm_recall",
+            "rule"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        },
+        "template_id": {
+          "minLength": 1,
+          "title": "Template Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id",
+        "model",
+        "strategy"
+      ],
+      "title": "JudgeSelection",
+      "type": "object"
+    },
+    "JudgeUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "aggregation": {
+          "default": "mean",
+          "enum": [
+            "mean",
+            "median",
+            "majority_vote"
+          ],
+          "title": "Aggregation",
+          "type": "string"
+        },
+        "default_judge_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "generation_config": {
+          "additionalProperties": true,
+          "title": "Generation Config",
+          "type": "object"
+        },
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/Label"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "prompt_template": {
+          "minLength": 1,
+          "title": "Prompt Template",
+          "type": "string"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "requires_reference": {
+          "default": true,
+          "title": "Requires Reference",
+          "type": "boolean"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "score_type": {
+          "default": "pattern",
+          "enum": [
+            "pattern",
+            "numeric"
+          ],
+          "title": "Score Type",
+          "type": "string"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "System Prompt"
+        }
+      },
+      "required": [
+        "name",
+        "prompt_template",
+        "revision"
+      ],
+      "title": "JudgeUpdate",
+      "type": "object"
+    },
+    "Label": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "score"
+      ],
+      "title": "Label",
+      "type": "object"
+    },
+    "LengthGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "chars": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LengthSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "over_budget": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Over Budget"
+        },
+        "over_context": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Over Context"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref"
+        },
+        "subset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subset"
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LengthSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "unit",
+        "ref",
+        "label",
+        "subset",
+        "count",
+        "chars",
+        "tokens",
+        "over_context",
+        "over_budget"
+      ],
+      "title": "LengthGroup",
+      "type": "object"
+    },
+    "LengthReport": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/ContextInfo"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/LengthGroup"
+          },
+          "title": "Groups",
+          "type": "array"
+        },
+        "histogram": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Histogram"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "job": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreviewJob"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "longest": {
+          "items": {
+            "$ref": "#/$defs/LongSample"
+          },
+          "title": "Longest",
+          "type": "array"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Tokens"
+        },
+        "overall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LengthGroup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "set_id": {
+          "title": "Set Id",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running",
+            "ready",
+            "failed",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "tokenizer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TokenizerInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "set_id",
+        "key",
+        "state",
+        "job",
+        "error",
+        "tokenizer",
+        "context",
+        "max_tokens",
+        "overall",
+        "groups",
+        "histogram",
+        "longest"
+      ],
+      "title": "LengthReport",
+      "type": "object"
+    },
+    "LengthSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "max": {
+          "title": "Max",
+          "type": "integer"
+        },
+        "mean": {
+          "title": "Mean",
+          "type": "number"
+        },
+        "min": {
+          "title": "Min",
+          "type": "integer"
+        },
+        "p50": {
+          "title": "P50",
+          "type": "integer"
+        },
+        "p90": {
+          "title": "P90",
+          "type": "integer"
+        },
+        "p99": {
+          "title": "P99",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count",
+        "min",
+        "p50",
+        "p90",
+        "p99",
+        "max",
+        "mean"
+      ],
+      "title": "LengthSummary",
+      "type": "object"
+    },
+    "LengthsRequest": {
+      "additionalProperties": false,
+      "description": "``model`` omitted: the spec's model; ``null``: none (no endpoint tokenizer).\n``chat_template_kwargs`` omitted: the spec's (``enable_thinking: false`` when thinking is disabled).",
+      "properties": {
+        "chat_template_kwargs": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chat Template Kwargs"
+        },
+        "mode": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "endpoint",
+            "local",
+            "estimate"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "endpoint": "#/$defs/EndpointModelRef",
+                  "platform": "#/$defs/PlatformModelRef"
+                },
+                "propertyName": "source"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PlatformModelRef"
+                },
+                {
+                  "$ref": "#/$defs/EndpointModelRef"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "refresh": {
+          "default": false,
+          "title": "Refresh",
+          "type": "boolean"
+        },
+        "tokenizer_id": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokenizer Id"
+        }
+      },
+      "title": "LengthsRequest",
+      "type": "object"
+    },
+    "LibraryDrift": {
+      "additionalProperties": false,
+      "properties": {
+        "current_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Revision"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "benchmark",
+            "scorer",
+            "judge",
+            "extractor"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "snapshot_revision": {
+          "title": "Snapshot Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "snapshot_revision",
+        "current_revision"
+      ],
+      "title": "LibraryDrift",
+      "type": "object"
+    },
+    "LocalizedInput": {
+      "additionalProperties": false,
+      "description": "Accepts ``\"text\"`` or ``{\"zh\": ..., \"en\": ...}`` (either key may be missing).",
+      "properties": {
+        "en": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "En"
+        },
+        "zh": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Zh"
+        }
+      },
+      "title": "LocalizedInput",
+      "type": "object"
+    },
+    "LocalizedText": {
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "default": "",
+          "title": "En",
+          "type": "string"
+        },
+        "zh": {
+          "default": "",
+          "title": "Zh",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "LocalizedText",
+      "type": "object"
+    },
+    "LongSample": {
+      "additionalProperties": false,
+      "properties": {
+        "chars": {
+          "title": "Chars",
+          "type": "integer"
+        },
+        "index": {
+          "title": "Index",
+          "type": "integer"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "subset": {
+          "title": "Subset",
+          "type": "string"
+        },
+        "tokens": {
+          "title": "Tokens",
+          "type": "integer"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit",
+        "ref",
+        "subset",
+        "index",
+        "tokens",
+        "chars"
+      ],
+      "title": "LongSample",
+      "type": "object"
+    },
+    "Mapping": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnswerMap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "choices": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChoicesMap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "input": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InputMap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "keep_fields": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keep Fields"
+        },
+        "messages": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "should_call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "subset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "system": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SystemMap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tool_calls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Mapping",
+      "type": "object"
+    },
+    "MissingDataset": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmark": {
+          "title": "Benchmark",
+          "type": "string"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "dataset_id": {
+          "title": "Dataset Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "benchmark",
+        "dataset_id",
+        "command"
+      ],
+      "title": "MissingDataset",
+      "type": "object"
+    },
+    "ModelEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "ref": {
+          "discriminator": {
+            "mapping": {
+              "endpoint": "#/$defs/EndpointModelRef",
+              "platform": "#/$defs/PlatformModelRef"
+            },
+            "propertyName": "source"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/PlatformModelRef"
+            },
+            {
+              "$ref": "#/$defs/EndpointModelRef"
+            }
+          ],
+          "title": "Ref"
+        }
+      },
+      "required": [
+        "model",
+        "ref"
+      ],
+      "title": "ModelEntry",
+      "type": "object"
+    },
+    "ModelGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpoint Id"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/ModelEntry"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "platform",
+            "endpoint"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "endpoint_id",
+        "name",
+        "ok",
+        "error",
+        "models"
+      ],
+      "title": "ModelGroup",
+      "type": "object"
+    },
+    "ModelRef": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endpoint Id"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "platform",
+            "endpoint"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "model"
+      ],
+      "title": "ModelRef",
+      "type": "object"
+    },
+    "ModelsCache": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fetched_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fetched At"
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Models",
+          "type": "array"
+        }
+      },
+      "required": [
+        "models",
+        "fetched_at",
+        "error"
+      ],
+      "title": "ModelsCache",
+      "type": "object"
+    },
+    "ModelsProbe": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "latency_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency Ms"
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        }
+      },
+      "required": [
+        "ok",
+        "status",
+        "latency_ms",
+        "models",
+        "error"
+      ],
+      "title": "ModelsProbe",
+      "type": "object"
+    },
+    "ModelsResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "fetched_at": {
+          "title": "Fetched At",
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/ModelGroup"
+          },
+          "title": "Groups",
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups",
+        "fetched_at"
+      ],
+      "title": "ModelsResponse",
+      "type": "object"
+    },
+    "NodeProxy": {
+      "additionalProperties": false,
+      "description": "``/info.node_proxy``: the container's proxy variables (the node's, injected by the platform).",
+      "properties": {
+        "all": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeProxyVar"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "http": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeProxyVar"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "https": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeProxyVar"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "no_proxy": {
+          "default": "",
+          "title": "No Proxy",
+          "type": "string"
+        },
+        "no_proxy_env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "No Proxy Env Var"
+        }
+      },
+      "required": [
+        "http",
+        "https",
+        "all",
+        "no_proxy",
+        "no_proxy_env_var"
+      ],
+      "title": "NodeProxy",
+      "type": "object"
+    },
+    "NodeProxyVar": {
+      "additionalProperties": false,
+      "properties": {
+        "env_var": {
+          "title": "Env Var",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "env_var"
+      ],
+      "title": "NodeProxyVar",
+      "type": "object"
+    },
+    "PerBenchmarkScoring": {
+      "additionalProperties": false,
+      "properties": {
+        "extractor_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Extractor Id"
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metrics"
+        },
+        "scorer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scorer"
+        },
+        "structured": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structured"
+        },
+        "tool_call": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Call"
+        }
+      },
+      "required": [
+        "extractor_id",
+        "metrics",
+        "scorer",
+        "structured",
+        "tool_call"
+      ],
+      "title": "PerBenchmarkScoring",
+      "type": "object"
+    },
+    "PlatformModelRef": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "source": {
+          "const": "platform",
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "model"
+      ],
+      "title": "PlatformModelRef",
+      "type": "object"
+    },
+    "PreviewCreate": {
+      "additionalProperties": false,
+      "description": "``spec``: the questions this spec would evaluate (a task, template, wizard state, or just ``benchmarks``).\n``download``: also fetch built-in datasets that are not cached yet (refused when offline).",
+      "properties": {
+        "download": {
+          "default": false,
+          "title": "Download",
+          "type": "boolean"
+        },
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "title": "PreviewCreate",
+      "type": "object"
+    },
+    "PreviewJob": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "dataset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dataset"
+        },
+        "done": {
+          "title": "Done",
+          "type": "integer"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finished At"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "render",
+            "lengths"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Phase"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started At"
+        },
+        "state": {
+          "enum": [
+            "queued",
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        },
+        "unit_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Index"
+        },
+        "units": {
+          "title": "Units",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "state",
+        "phase",
+        "dataset",
+        "unit_index",
+        "units",
+        "done",
+        "total",
+        "error",
+        "created_at",
+        "started_at",
+        "finished_at"
+      ],
+      "title": "PreviewJob",
+      "type": "object"
+    },
+    "PreviewRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "qa",
+            "mcq",
+            "tool_call"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "limit": {
+          "default": 5,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "mapping": {
+          "$ref": "#/$defs/Mapping"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "prompt": {
+          "$ref": "#/$defs/PromptConfig"
+        },
+        "remove_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Remove Files",
+          "type": "array"
+        },
+        "upload_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upload Id"
+        }
+      },
+      "required": [
+        "kind",
+        "mapping"
+      ],
+      "title": "PreviewRequest",
+      "type": "object"
+    },
+    "PreviewSample": {
+      "additionalProperties": false,
+      "properties": {
+        "chars": {
+          "title": "Chars",
+          "type": "integer"
+        },
+        "choices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Choices"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Id"
+        },
+        "index": {
+          "title": "Index",
+          "type": "integer"
+        },
+        "messages": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Messages",
+          "type": "array"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "subset": {
+          "title": "Subset",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens"
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tools"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit",
+        "ref",
+        "subset",
+        "index",
+        "id",
+        "messages",
+        "tools",
+        "target",
+        "choices",
+        "chars",
+        "tokens"
+      ],
+      "title": "PreviewSample",
+      "type": "object"
+    },
+    "PreviewSamplePage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/PreviewSample"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "order": {
+          "enum": [
+            "index",
+            "random",
+            "longest"
+          ],
+          "title": "Order",
+          "type": "string"
+        },
+        "page": {
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "title": "Page Size",
+          "type": "integer"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "page_size",
+        "total",
+        "order",
+        "seed"
+      ],
+      "title": "PreviewSamplePage",
+      "type": "object"
+    },
+    "PreviewSet": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreviewJob"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Tokens"
+        },
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/MissingDataset"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "endpoint": "#/$defs/EndpointModelRef",
+                  "platform": "#/$defs/PlatformModelRef"
+                },
+                "propertyName": "source"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PlatformModelRef"
+                },
+                {
+                  "$ref": "#/$defs/EndpointModelRef"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "offline_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offline Message"
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "rendering",
+            "needs_download",
+            "offline",
+            "failed",
+            "partial"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        },
+        "units": {
+          "items": {
+            "$ref": "#/$defs/PreviewUnit"
+          },
+          "title": "Units",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "limit",
+        "total",
+        "units",
+        "job",
+        "missing",
+        "offline_message",
+        "model",
+        "max_tokens"
+      ],
+      "title": "PreviewSet",
+      "type": "object"
+    },
+    "PreviewSubset": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "count"
+      ],
+      "title": "PreviewSubset",
+      "type": "object"
+    },
+    "PreviewUnit": {
+      "additionalProperties": false,
+      "properties": {
+        "dataset": {
+          "title": "Dataset",
+          "type": "string"
+        },
+        "dataset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dataset Id"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "exact": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exact"
+        },
+        "inexact_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "custom_inference",
+                "agent_loop",
+                "media"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inexact Reason"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "pending",
+            "rendering",
+            "needs_download",
+            "offline",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "subsets": {
+          "items": {
+            "$ref": "#/$defs/PreviewSubset"
+          },
+          "title": "Subsets",
+          "type": "array"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit",
+        "ref",
+        "dataset",
+        "label",
+        "state",
+        "total",
+        "subsets",
+        "exact",
+        "inexact_reason",
+        "dataset_id",
+        "error"
+      ],
+      "title": "PreviewUnit",
+      "type": "object"
+    },
+    "PrimaryScore": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "title": "Display",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "display"
+      ],
+      "title": "PrimaryScore",
+      "type": "object"
+    },
+    "ProbeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "api_keys": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Api Keys",
+          "type": "object"
+        },
+        "checks": {
+          "items": {
+            "enum": [
+              "json_schema",
+              "tools"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "Checks",
+          "type": "array"
+        },
+        "disable_thinking": {
+          "default": true,
+          "title": "Disable Thinking",
+          "type": "boolean"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef"
+        },
+        "tool_choice": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "required",
+            "none"
+          ],
+          "title": "Tool Choice",
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "checks"
+      ],
+      "title": "ProbeRequest",
+      "type": "object"
+    },
+    "PromptConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "prompt_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Template"
+        },
+        "system_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "System Prompt"
+        }
+      },
+      "title": "PromptConfig",
+      "type": "object"
+    },
+    "ProxyRoute": {
+      "additionalProperties": false,
+      "description": "Where requests to an endpoint go right now: ``proxy`` null = directly.",
+      "properties": {
+        "env_var": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Env Var"
+        },
+        "proxy": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proxy"
+        },
+        "reason": {
+          "enum": [
+            "custom",
+            "node",
+            "node_unset",
+            "direct",
+            "no_proxy",
+            "platform"
+          ],
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "proxy",
+        "reason",
+        "env_var"
+      ],
+      "title": "ProxyRoute",
+      "type": "object"
+    },
+    "ProxySetting": {
+      "additionalProperties": false,
+      "description": "``Endpoint.proxy``: credentials in ``url`` are shown as ``***:***@``.",
+      "properties": {
+        "has_credentials": {
+          "default": false,
+          "title": "Has Credentials",
+          "type": "boolean"
+        },
+        "mode": {
+          "enum": [
+            "node",
+            "custom",
+            "direct"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "no_proxy": {
+          "default": "",
+          "title": "No Proxy",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "required": [
+        "mode",
+        "url",
+        "has_credentials",
+        "no_proxy"
+      ],
+      "title": "ProxySetting",
+      "type": "object"
+    },
+    "ProxySettingRequest": {
+      "additionalProperties": false,
+      "description": "``proxy`` of an endpoint request. ``url`` only with ``mode=custom``; omitted there on PUT (or on\n``POST /endpoints/test`` with ``endpoint_id``) = keep the stored URL and its credentials.",
+      "properties": {
+        "mode": {
+          "default": "node",
+          "enum": [
+            "node",
+            "custom",
+            "direct"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "no_proxy": {
+          "default": "",
+          "maxLength": 4096,
+          "title": "No Proxy",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "title": "ProxySettingRequest",
+      "type": "object"
+    },
+    "RenderRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "sample": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Sample",
+          "type": "object"
+        },
+        "template": {
+          "$ref": "#/$defs/JudgeDraft"
+        }
+      },
+      "required": [
+        "template"
+      ],
+      "title": "RenderRequest",
+      "type": "object"
+    },
+    "RerunRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "api_keys": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Api Keys",
+          "type": "object"
+        }
+      },
+      "title": "RerunRequest",
+      "type": "object"
+    },
+    "ResumeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "api_keys": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Api Keys",
+          "type": "object"
+        },
+        "rerun_review": {
+          "default": false,
+          "title": "Rerun Review",
+          "type": "boolean"
+        }
+      },
+      "title": "ResumeRequest",
+      "type": "object"
+    },
+    "SandboxSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "title": "SandboxSpec",
+      "type": "object"
+    },
+    "ScorerBody": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/Example"
+          },
+          "maxItems": 200,
+          "title": "Examples",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "report_metric": {
+          "default": "accuracy",
+          "title": "Report Metric",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "code"
+      ],
+      "title": "ScorerBody",
+      "type": "object"
+    },
+    "ScorerTest": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "from_task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FromTask"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Example"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rows"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "ScorerTest",
+      "type": "object"
+    },
+    "ScorerUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "examples": {
+          "items": {
+            "$ref": "#/$defs/Example"
+          },
+          "maxItems": 200,
+          "title": "Examples",
+          "type": "array"
+        },
+        "report_metric": {
+          "default": "accuracy",
+          "title": "Report Metric",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "code"
+      ],
+      "title": "ScorerUpdate",
+      "type": "object"
+    },
+    "Scoring": {
+      "additionalProperties": false,
+      "properties": {
+        "judge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JudgeSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "per_benchmark": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PerBenchmarkScoring"
+          },
+          "title": "Per Benchmark",
+          "type": "object"
+        }
+      },
+      "required": [
+        "judge",
+        "per_benchmark"
+      ],
+      "title": "Scoring",
+      "type": "object"
+    },
+    "ShortError": {
+      "additionalProperties": false,
+      "description": "``{\"code\", \"message\", \"params\"}``: an error reported inside a 200 body.",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "params"
+      ],
+      "title": "ShortError",
+      "type": "object"
+    },
+    "SpecParams": {
+      "additionalProperties": false,
+      "description": "Omitted ``eval_batch_size``/``timeout``/``max_tokens``/``disable_thinking`` fall back to ``GET /info.defaults``.",
+      "properties": {
+        "analysis_report": {
+          "default": false,
+          "title": "Analysis Report",
+          "type": "boolean"
+        },
+        "disable_thinking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Disable Thinking"
+        },
+        "eval_batch_size": {
+          "anyOf": [
+            {
+              "maximum": 1024,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eval Batch Size"
+        },
+        "generation_extra": {
+          "additionalProperties": true,
+          "title": "Generation Extra",
+          "type": "object"
+        },
+        "ignore_errors": {
+          "default": false,
+          "title": "Ignore Errors",
+          "type": "boolean"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Tokens"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 42,
+          "title": "Seed"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temperature"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeout"
+        },
+        "top_p": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Top P"
+        }
+      },
+      "required": [
+        "limit",
+        "eval_batch_size",
+        "timeout",
+        "repeats",
+        "seed",
+        "max_tokens",
+        "temperature",
+        "top_p",
+        "disable_thinking",
+        "generation_extra",
+        "ignore_errors",
+        "analysis_report"
+      ],
+      "title": "SpecParams",
+      "type": "object"
+    },
+    "StructuredOutput": {
+      "additionalProperties": false,
+      "description": "JSON output settings of a qa/mcq benchmark (custom benchmark ``scoring.structured`` or a task's\n``scoring.per_benchmark[ref].structured``).",
+      "properties": {
+        "answer_path": {
+          "default": "answer",
+          "minLength": 1,
+          "title": "Answer Path",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "fallback": {
+          "default": true,
+          "title": "Fallback",
+          "type": "boolean"
+        },
+        "json_schema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Json Schema"
+        },
+        "mode": {
+          "default": "json_schema",
+          "enum": [
+            "json_schema",
+            "json_prompt"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "schema_source": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "custom"
+          ],
+          "title": "Schema Source",
+          "type": "string"
+        },
+        "scorer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JsonScorer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "StructuredOutput",
+      "type": "object"
+    },
+    "StructuredTestRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmark_kind": {
+          "default": "qa",
+          "enum": [
+            "qa",
+            "mcq"
+          ],
+          "title": "Benchmark Kind",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "json",
+            "tool_call"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/StructuredTestRow"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        },
+        "structured": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StructuredOutput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tool_call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolMatchOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "rows"
+      ],
+      "title": "StructuredTestRequest",
+      "type": "object"
+    },
+    "StructuredTestRow": {
+      "additionalProperties": false,
+      "properties": {
+        "choices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Choices"
+        },
+        "expect_call": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expect Call"
+        },
+        "expected_calls": {
+          "default": null,
+          "title": "Expected Calls"
+        },
+        "output": {
+          "default": "",
+          "title": "Output",
+          "type": "string"
+        },
+        "reference": {
+          "default": null,
+          "title": "Reference"
+        },
+        "tool_calls": {
+          "default": null,
+          "title": "Tool Calls"
+        },
+        "tools": {
+          "default": null,
+          "title": "Tools"
+        }
+      },
+      "title": "StructuredTestRow",
+      "type": "object"
+    },
+    "StudioTaskSpec": {
+      "additionalProperties": false,
+      "description": "Shape shared by tasks, templates and drafts. ``model``/``benchmarks`` may be empty in drafts.",
+      "properties": {
+        "benchmarks": {
+          "items": {
+            "$ref": "#/$defs/BenchmarkItem"
+          },
+          "title": "Benchmarks",
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "endpoint": "#/$defs/EndpointModelRef",
+                  "platform": "#/$defs/PlatformModelRef"
+                },
+                "propertyName": "source"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PlatformModelRef"
+                },
+                {
+                  "$ref": "#/$defs/EndpointModelRef"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 256,
+          "title": "Name",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/SpecParams"
+        },
+        "sandbox": {
+          "$ref": "#/$defs/SandboxSpec"
+        },
+        "scoring": {
+          "$ref": "#/$defs/Scoring"
+        },
+        "suite_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suite Id"
+        },
+        "task_config_overrides": {
+          "additionalProperties": true,
+          "title": "Task Config Overrides",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "model",
+        "suite_id",
+        "benchmarks",
+        "params",
+        "scoring",
+        "sandbox",
+        "task_config_overrides"
+      ],
+      "title": "StudioTaskSpec",
+      "type": "object"
+    },
+    "Suite": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "benchmarks": {
+          "items": {
+            "$ref": "#/$defs/BenchmarkItem"
+          },
+          "title": "Benchmarks",
+          "type": "array"
+        },
+        "builtin": {
+          "title": "Builtin",
+          "type": "boolean"
+        },
+        "description": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "estimate": {
+          "$ref": "#/$defs/SuiteEstimate"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "requires": {
+          "items": {
+            "enum": [
+              "sandbox",
+              "judge"
+            ],
+            "type": "string"
+          },
+          "title": "Requires",
+          "type": "array"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "unavailable_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "sandbox_unavailable",
+                "no_custom_benchmarks",
+                "dataset_offline"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unavailable Reason"
+        }
+      },
+      "required": [
+        "id",
+        "builtin",
+        "name",
+        "description",
+        "benchmarks",
+        "params",
+        "requires",
+        "estimate",
+        "available",
+        "unavailable_reason",
+        "revision"
+      ],
+      "title": "Suite",
+      "type": "object"
+    },
+    "SuiteCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmarks": {
+          "items": {
+            "$ref": "#/$defs/BenchmarkItem"
+          },
+          "minItems": 1,
+          "title": "Benchmarks",
+          "type": "array"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/LocalizedInput"
+            }
+          ],
+          "default": "",
+          "title": "Description"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/LocalizedInput"
+            }
+          ],
+          "title": "Name"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "benchmarks"
+      ],
+      "title": "SuiteCreate",
+      "type": "object"
+    },
+    "SuiteEstimate": {
+      "additionalProperties": false,
+      "properties": {
+        "samples": {
+          "title": "Samples",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "samples"
+      ],
+      "title": "SuiteEstimate",
+      "type": "object"
+    },
+    "SuiteList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Suite"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "SuiteList",
+      "type": "object"
+    },
+    "SuiteUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmarks": {
+          "items": {
+            "$ref": "#/$defs/BenchmarkItem"
+          },
+          "minItems": 1,
+          "title": "Benchmarks",
+          "type": "array"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/LocalizedInput"
+            }
+          ],
+          "default": "",
+          "title": "Description"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/LocalizedInput"
+            }
+          ],
+          "title": "Name"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "benchmarks",
+        "revision"
+      ],
+      "title": "SuiteUpdate",
+      "type": "object"
+    },
+    "SystemMap": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "title": "SystemMap",
+      "type": "object"
+    },
+    "TaskActionResult": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "ok",
+        "error"
+      ],
+      "title": "TaskActionResult",
+      "type": "object"
+    },
+    "TaskActionsRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "stop",
+            "resume",
+            "delete"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "api_keys": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Api Keys",
+          "type": "object"
+        },
+        "rerun_review": {
+          "default": false,
+          "title": "Rerun Review",
+          "type": "boolean"
+        },
+        "task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "title": "Task Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "task_ids"
+      ],
+      "title": "TaskActionsRequest",
+      "type": "object"
+    },
+    "TaskActionsResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "items": {
+            "$ref": "#/$defs/TaskActionResult"
+          },
+          "title": "Results",
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "title": "TaskActionsResponse",
+      "type": "object"
+    },
+    "TaskActivity": {
+      "additionalProperties": false,
+      "properties": {
+        "idle_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Idle Seconds"
+        },
+        "loading_dataset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Loading Dataset"
+        },
+        "timeout_retries": {
+          "default": 0,
+          "title": "Timeout Retries",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "idle_seconds",
+        "timeout_retries",
+        "loading_dataset"
+      ],
+      "title": "TaskActivity",
+      "type": "object"
+    },
+    "TaskAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended At"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "completed",
+                "failed",
+                "stopped",
+                "interrupted"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcome"
+        },
+        "resumed": {
+          "title": "Resumed",
+          "type": "boolean"
+        },
+        "started_at": {
+          "title": "Started At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "started_at",
+        "ended_at",
+        "outcome",
+        "resumed"
+      ],
+      "title": "TaskAttempt",
+      "type": "object"
+    },
+    "TaskCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "api_keys": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Api Keys",
+          "type": "object"
+        },
+        "batch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        },
+        "start": {
+          "default": true,
+          "title": "Start",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spec"
+      ],
+      "title": "TaskCreateRequest",
+      "type": "object"
+    },
+    "TaskCreated": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/TaskSummary"
+          },
+          "title": "Tasks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "batch_id",
+        "tasks"
+      ],
+      "title": "TaskCreated",
+      "type": "object"
+    },
+    "TaskDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskActivity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "api_key_endpoint_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Api Key Endpoint Ids",
+          "type": "array"
+        },
+        "attempts": {
+          "items": {
+            "$ref": "#/$defs/TaskAttempt"
+          },
+          "title": "Attempts",
+          "type": "array"
+        },
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "benchmark_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Benchmark Refs",
+          "type": "array"
+        },
+        "benchmarks": {
+          "items": {
+            "$ref": "#/$defs/BenchmarkProgress"
+          },
+          "title": "Benchmarks",
+          "type": "array"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration S"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended At"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key_sources": {
+          "additionalProperties": {
+            "enum": [
+              "platform_default",
+              "endpoint_saved",
+              "per_run",
+              "none"
+            ],
+            "type": "string"
+          },
+          "title": "Key Sources",
+          "type": "object"
+        },
+        "library_drift": {
+          "items": {
+            "$ref": "#/$defs/LibraryDrift"
+          },
+          "title": "Library Drift",
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "endpoint": "#/$defs/EndpointModelRef",
+                  "platform": "#/$defs/PlatformModelRef"
+                },
+                "propertyName": "source"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PlatformModelRef"
+                },
+                {
+                  "$ref": "#/$defs/EndpointModelRef"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "model_label": {
+          "title": "Model Label",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "needs_api_key": {
+          "title": "Needs Api Key",
+          "type": "boolean"
+        },
+        "outputs_dir": {
+          "title": "Outputs Dir",
+          "type": "string"
+        },
+        "primary_score": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrimaryScore"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "progress": {
+          "$ref": "#/$defs/TaskProgress"
+        },
+        "queue_position": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queue Position"
+        },
+        "report_html_url": {
+          "title": "Report Html Url",
+          "type": "string"
+        },
+        "resumable": {
+          "title": "Resumable",
+          "type": "boolean"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/TaskSnapshot"
+        },
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started At"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "starting",
+            "running",
+            "stopping",
+            "completed",
+            "failed",
+            "stopped",
+            "interrupted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "suite_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suite Id"
+        },
+        "task_config_yaml": {
+          "title": "Task Config Yaml",
+          "type": "string"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "name",
+        "batch_id",
+        "status",
+        "model",
+        "model_label",
+        "benchmark_refs",
+        "suite_id",
+        "progress",
+        "primary_score",
+        "created_at",
+        "started_at",
+        "ended_at",
+        "duration_s",
+        "queue_position",
+        "resumable",
+        "needs_api_key",
+        "api_key_endpoint_ids",
+        "error",
+        "spec",
+        "task_config_yaml",
+        "key_sources",
+        "snapshot",
+        "library_drift",
+        "benchmarks",
+        "activity",
+        "attempts",
+        "outputs_dir",
+        "report_html_url"
+      ],
+      "title": "TaskDetail",
+      "type": "object"
+    },
+    "TaskList": {
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "object"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TaskSummary"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "page": {
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "title": "Page Size",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "page_size",
+        "total",
+        "counts"
+      ],
+      "title": "TaskList",
+      "type": "object"
+    },
+    "TaskLog": {
+      "additionalProperties": false,
+      "properties": {
+        "head_line": {
+          "title": "Head Line",
+          "type": "integer"
+        },
+        "tail_line": {
+          "title": "Tail Line",
+          "type": "integer"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "total_lines": {
+          "title": "Total Lines",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task_id",
+        "text",
+        "head_line",
+        "tail_line",
+        "total_lines"
+      ],
+      "title": "TaskLog",
+      "type": "object"
+    },
+    "TaskProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "percent": {
+          "title": "Percent",
+          "type": "number"
+        },
+        "processed": {
+          "title": "Processed",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "percent",
+        "processed",
+        "total"
+      ],
+      "title": "TaskProgress",
+      "type": "object"
+    },
+    "TaskProgressResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskActivity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "benchmarks": {
+          "items": {
+            "$ref": "#/$defs/BenchmarkProgress"
+          },
+          "title": "Benchmarks",
+          "type": "array"
+        },
+        "progress": {
+          "$ref": "#/$defs/TaskProgress"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "starting",
+            "running",
+            "stopping",
+            "completed",
+            "failed",
+            "stopped",
+            "interrupted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        }
+      },
+      "required": [
+        "task_id",
+        "status",
+        "progress",
+        "benchmarks",
+        "activity",
+        "updated_at"
+      ],
+      "title": "TaskProgressResponse",
+      "type": "object"
+    },
+    "TaskSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmarks": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Benchmarks",
+          "type": "object"
+        },
+        "extractors": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Extractors",
+          "type": "object"
+        },
+        "judges": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Judges",
+          "type": "object"
+        },
+        "scorers": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Scorers",
+          "type": "object"
+        }
+      },
+      "required": [
+        "benchmarks",
+        "scorers",
+        "judges",
+        "extractors"
+      ],
+      "title": "TaskSnapshot",
+      "type": "object"
+    },
+    "TaskSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_endpoint_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Api Key Endpoint Ids",
+          "type": "array"
+        },
+        "batch_id": {
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "benchmark_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Benchmark Refs",
+          "type": "array"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration S"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended At"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShortError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "endpoint": "#/$defs/EndpointModelRef",
+                  "platform": "#/$defs/PlatformModelRef"
+                },
+                "propertyName": "source"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PlatformModelRef"
+                },
+                {
+                  "$ref": "#/$defs/EndpointModelRef"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "model_label": {
+          "title": "Model Label",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "needs_api_key": {
+          "title": "Needs Api Key",
+          "type": "boolean"
+        },
+        "primary_score": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrimaryScore"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "progress": {
+          "$ref": "#/$defs/TaskProgress"
+        },
+        "queue_position": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queue Position"
+        },
+        "resumable": {
+          "title": "Resumable",
+          "type": "boolean"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started At"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "starting",
+            "running",
+            "stopping",
+            "completed",
+            "failed",
+            "stopped",
+            "interrupted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "suite_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suite Id"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "name",
+        "batch_id",
+        "status",
+        "model",
+        "model_label",
+        "benchmark_refs",
+        "suite_id",
+        "progress",
+        "primary_score",
+        "created_at",
+        "started_at",
+        "ended_at",
+        "duration_s",
+        "queue_position",
+        "resumable",
+        "needs_api_key",
+        "api_key_endpoint_ids",
+        "error"
+      ],
+      "title": "TaskSummary",
+      "type": "object"
+    },
+    "Template": {
+      "additionalProperties": false,
+      "properties": {
+        "batch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "compile_errors": {
+          "items": {
+            "$ref": "#/$defs/CompileIssue"
+          },
+          "title": "Compile Errors",
+          "type": "array"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "template",
+            "draft"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "description",
+        "spec",
+        "batch",
+        "created_at",
+        "updated_at",
+        "revision",
+        "compile_errors"
+      ],
+      "title": "Template",
+      "type": "object"
+    },
+    "TemplateCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "batch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "default": "",
+          "maxLength": 4096,
+          "title": "Description",
+          "type": "string"
+        },
+        "kind": {
+          "default": "template",
+          "enum": [
+            "template",
+            "draft"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        }
+      },
+      "required": [
+        "name",
+        "spec"
+      ],
+      "title": "TemplateCreate",
+      "type": "object"
+    },
+    "TemplatePage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TemplateSummary"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "page": {
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "title": "Page Size",
+          "type": "integer"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "page_size",
+        "total"
+      ],
+      "title": "TemplatePage",
+      "type": "object"
+    },
+    "TemplateSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "benchmark_refs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Benchmark Refs",
+          "type": "array"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "has_batch": {
+          "title": "Has Batch",
+          "type": "boolean"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "template",
+            "draft"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "model_label": {
+          "title": "Model Label",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "updated_at": {
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "description",
+        "model_label",
+        "benchmark_refs",
+        "has_batch",
+        "created_at",
+        "updated_at",
+        "revision"
+      ],
+      "title": "TemplateSummary",
+      "type": "object"
+    },
+    "TemplateUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "batch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "default": "",
+          "maxLength": 4096,
+          "title": "Description",
+          "type": "string"
+        },
+        "kind": {
+          "default": "template",
+          "enum": [
+            "template",
+            "draft"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        }
+      },
+      "required": [
+        "name",
+        "spec",
+        "revision"
+      ],
+      "title": "TemplateUpdate",
+      "type": "object"
+    },
+    "TestRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "api_keys": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Api Keys",
+          "type": "object"
+        },
+        "judge_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/TestRow"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Rows",
+          "type": "array"
+        },
+        "template": {
+          "$ref": "#/$defs/JudgeDraft"
+        }
+      },
+      "required": [
+        "template",
+        "rows"
+      ],
+      "title": "TestRequest",
+      "type": "object"
+    },
+    "TestRow": {
+      "additionalProperties": false,
+      "properties": {
+        "gold": {
+          "default": "",
+          "title": "Gold",
+          "type": "string"
+        },
+        "pred": {
+          "default": "",
+          "title": "Pred",
+          "type": "string"
+        },
+        "question": {
+          "default": "",
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "title": "TestRow",
+      "type": "object"
+    },
+    "TokenizerAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "source": {
+          "enum": [
+            "endpoint",
+            "local",
+            "estimate"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "name",
+        "ok",
+        "reason"
+      ],
+      "title": "TokenizerAttempt",
+      "type": "object"
+    },
+    "TokenizerInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "items": {
+            "$ref": "#/$defs/TokenizerAttempt"
+          },
+          "title": "Attempts",
+          "type": "array"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "estimated_samples": {
+          "title": "Estimated Samples",
+          "type": "integer"
+        },
+        "exact": {
+          "title": "Exact",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "endpoint",
+            "local",
+            "estimate"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "name",
+        "exact",
+        "detail",
+        "estimated_samples",
+        "attempts"
+      ],
+      "title": "TokenizerInfo",
+      "type": "object"
+    },
+    "ToolMatchOptions": {
+      "additionalProperties": false,
+      "description": "Tool-call settings of a ``tool_call`` benchmark (custom benchmark ``scoring.tool_call`` or a\ntask's ``scoring.per_benchmark[ref].tool_call``).",
+      "properties": {
+        "allow_extra_args": {
+          "default": false,
+          "title": "Allow Extra Args",
+          "type": "boolean"
+        },
+        "allow_extra_calls": {
+          "default": false,
+          "title": "Allow Extra Calls",
+          "type": "boolean"
+        },
+        "arguments": {
+          "default": "loose",
+          "enum": [
+            "loose",
+            "strict"
+          ],
+          "title": "Arguments",
+          "type": "string"
+        },
+        "ignore_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Ignore Fields",
+          "type": "array"
+        },
+        "number_tolerance": {
+          "default": 1e-06,
+          "minimum": 0,
+          "title": "Number Tolerance",
+          "type": "number"
+        },
+        "order": {
+          "default": "any",
+          "enum": [
+            "any",
+            "strict"
+          ],
+          "title": "Order",
+          "type": "string"
+        },
+        "string_normalize": {
+          "default": "trim",
+          "enum": [
+            "none",
+            "trim",
+            "trim_lower"
+          ],
+          "title": "String Normalize",
+          "type": "string"
+        },
+        "tool_choice": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "required",
+            "none"
+          ],
+          "title": "Tool Choice",
+          "type": "string"
+        },
+        "validate_schema": {
+          "default": true,
+          "title": "Validate Schema",
+          "type": "boolean"
+        }
+      },
+      "title": "ToolMatchOptions",
+      "type": "object"
+    },
+    "ValidateYamlRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/StudioTaskSpec"
+        },
+        "task_config_yaml": {
+          "title": "Task Config Yaml",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "task_config_yaml"
+      ],
+      "title": "ValidateYamlRequest",
+      "type": "object"
+    },
+    "ValidateYamlResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "compile": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CompileResponse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/CompileIssue"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "task_config_overrides": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Config Overrides"
+        }
+      },
+      "required": [
+        "ok",
+        "task_config_overrides",
+        "compile",
+        "errors"
+      ],
+      "title": "ValidateYamlResponse",
+      "type": "object"
+    }
+  },
+  "$id": "evalscope-studio-contracts",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Eval Studio API contracts"
+}

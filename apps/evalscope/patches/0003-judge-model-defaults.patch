@@ -1,0 +1,1199 @@
+diff --git a/evalscope/service/blueprints/eval.py b/evalscope/service/blueprints/eval.py
+index 6e1a8a8..7daaad7 100644
+--- a/evalscope/service/blueprints/eval.py
++++ b/evalscope/service/blueprints/eval.py
+@@ -26,11 +26,13 @@ from ..utils import (
+     OUTPUT_DIR,
+     TaskStoppedError,
+     apply_eval_defaults,
++    apply_judge_defaults,
+     build_benchmark_entry,
+     clear_result,
+     create_log_file,
+     discover_all_benchmarks,
+     get_log_content,
++    judge_api_key_supplied,
+     read_result,
+     read_task_record,
+     resume_request,
+@@ -122,8 +124,10 @@ def _parse_request(base: Optional[dict] = None) -> tuple[dict, str]:
+ 
+     Missing ``api_url`` / ``api_key`` are filled from the deployment defaults
+     (``EVALSCOPE_DEFAULT_API_URL`` / ``EVALSCOPE_DEFAULT_API_KEY``) when set;
+-    values in the request always win. Where the key came from is stored under
+-    ``data['__api_key_source']`` and popped by :func:`_pop_key_source`.
++    values in the request always win. Judge models (``judge.models[]`` or the
++    legacy ``judge_model_args``) get the same treatment. Where the keys came
++    from is stored under ``data['__api_key_source']`` /
++    ``data['__judge_api_key_source']`` and popped by :func:`_pop_key_source`.
+ 
+     Args:
+         base: Saved request of an existing task. When given, the body is
+@@ -146,6 +150,9 @@ def _parse_request(base: Optional[dict] = None) -> tuple[dict, str]:
+     key_source = 'none' if _is_blank(data.get('api_key')) else 'request'
+     if apply_eval_defaults(data)['api_key']:
+         key_source = 'default'
++    judge_key_source = 'request' if judge_api_key_supplied(data) else 'none'
++    if apply_judge_defaults(data)['api_key'] and judge_key_source == 'none':
++        judge_key_source = 'default'
+ 
+     for field in _REQUIRED_FIELDS:
+         if field not in data:
+@@ -153,11 +160,13 @@ def _parse_request(base: Optional[dict] = None) -> tuple[dict, str]:
+ 
+     task_id = _header_task_id()
+     data['__api_key_source'] = key_source
++    data['__judge_api_key_source'] = judge_key_source
+     return data, task_id
+ 
+ 
+-def _pop_key_source(data: dict) -> str:
+-    return data.pop('__api_key_source', 'none')
++def _pop_key_source(data: dict) -> tuple[str, str]:
++    """Remove and return where the evaluation key and the judge key(s) came from."""
++    return data.pop('__api_key_source', 'none'), data.pop('__judge_api_key_source', 'none')
+ 
+ 
+ def _build_task_config(data: dict) -> TaskConfig:
+@@ -192,11 +201,11 @@ def _all_results_empty(result) -> bool:
+     return False
+ 
+ 
+-def _prepare_task(task_id: str, data: dict, key_source: str) -> None:
++def _prepare_task(task_id: str, data: dict, key_source: tuple[str, str]) -> None:
+     """Create the task's log file and its durable record before it runs."""
+     create_log_file(task_id, os.path.join('logs', 'eval_log.log'))
+     clear_result(task_id)
+-    write_task_record(task_id, 'eval', data, key_source)
++    write_task_record(task_id, 'eval', data, key_source[0], judge_api_key_source=key_source[1])
+ 
+ 
+ def _run_task(task_id: str, task_config: TaskConfig, label: str) -> tuple[dict, int]:
+@@ -378,8 +387,13 @@ def resume_evaluation_async():
+         return jsonify({'error': f'No saved request found for task_id: {task_id}'}), 404
+     body = request.get_json(silent=True)
+     supplied_key = body.get('api_key') if isinstance(body, dict) else None
+-    if (read_task_record(task_id) or {}).get('api_key_source') == 'request' and _is_blank(supplied_key):
++    record = read_task_record(task_id) or {}
++    if record.get('api_key_source') == 'request' and _is_blank(supplied_key):
+         raise RequestValidationError('api_key is required to resume this task')
++    if record.get('judge_api_key_source') == 'request' and not (
++        isinstance(body, dict) and judge_api_key_supplied(body)
++    ):
++        raise RequestValidationError('judge api_key is required to resume this task: send `judge` again with it')
+ 
+     data, task_id = _parse_request(base=base)
+     key_source = _pop_key_source(data)
+diff --git a/evalscope/service/utils/__init__.py b/evalscope/service/utils/__init__.py
+index 99a1e57..900412d 100644
+--- a/evalscope/service/utils/__init__.py
++++ b/evalscope/service/utils/__init__.py
+@@ -8,7 +8,13 @@ from .benchmarks import (
+     discover_all_benchmarks,
+     parse_benchmark_description,
+ )
+-from .defaults import apply_eval_defaults, apply_perf_defaults, service_defaults
++from .defaults import (
++    apply_eval_defaults,
++    apply_judge_defaults,
++    apply_perf_defaults,
++    judge_api_key_supplied,
++    service_defaults,
++)
+ from .log import OUTPUT_DIR, create_log_file, get_log_content, validate_task_id
+ from .process import (
+     TaskStoppedError,
+@@ -50,7 +56,9 @@ __all__ = [
+     'discover_all_benchmarks',
+     'parse_benchmark_description',
+     'apply_eval_defaults',
++    'apply_judge_defaults',
+     'apply_perf_defaults',
++    'judge_api_key_supplied',
+     'service_defaults',
+     'clear_result',
+     'is_active',
+diff --git a/evalscope/service/utils/defaults.py b/evalscope/service/utils/defaults.py
+index 0f19a1e..0694e5b 100644
+--- a/evalscope/service/utils/defaults.py
++++ b/evalscope/service/utils/defaults.py
+@@ -10,8 +10,10 @@ A deployment that puts the service next to an OpenAI-compatible endpoint can set
+     whether one is configured.
+ 
+ Requests that omit ``api_url`` / ``url`` / ``api_key`` get these values filled
+-in; anything the user supplies always wins. With neither variable set every
+-function here is a no-op and the service behaves exactly as before.
++in; anything the user supplies always wins. The same rule applies to every
++judge model of an evaluation request (``judge.models[]``, or the legacy
++``judge_model_args``). With neither variable set every function here is a
++no-op and the service behaves exactly as before.
+ """
+ 
+ import os
+@@ -74,6 +76,52 @@ def apply_eval_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
+     return filled
+ 
+ 
++def judge_model_entries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
++    """The judge model entries of an evaluation request, as the dicts inside *data*.
++
++    Covers the typed ``judge.models`` (a list, or a single dict which
++    ``JudgeConfig`` also accepts) and the deprecated ``judge_model_args``.
++    Anything else is left for ``TaskConfig`` to validate.
++    """
++    entries: List[Dict[str, Any]] = []
++    judge = data.get('judge')
++    if isinstance(judge, dict):
++        models = judge.get('models')
++        if isinstance(models, dict):
++            entries.append(models)
++        elif isinstance(models, list):
++            entries.extend(m for m in models if isinstance(m, dict))
++    legacy = data.get('judge_model_args')
++    if isinstance(legacy, dict):
++        entries.append(legacy)
++    return entries
++
++
++def judge_api_key_supplied(data: Dict[str, Any]) -> bool:
++    """Whether any judge model entry of *data* carries a key of its own."""
++    return any(not _is_blank(entry.get('api_key')) for entry in judge_model_entries(data))
++
++
++def apply_judge_defaults(data: Dict[str, Any]) -> Dict[str, bool]:
++    """Fill ``api_url`` and ``api_key`` of every judge model entry in place.
++
++    Same rule as :func:`apply_eval_defaults`: a missing URL becomes the default
++    endpoint, and a missing key is filled only when the entry's URL is that
++    endpoint. A request without judge models is not touched.
++    """
++    filled = {'api_url': False, 'api_key': False}
++    base = default_api_url()
++    key = default_api_key()
++    for entry in judge_model_entries(data):
++        if base and _is_blank(entry.get('api_url')):
++            entry['api_url'] = base
++            filled['api_url'] = True
++        if key and _is_blank(entry.get('api_key')) and _targets_default_endpoint(entry.get('api_url'), base):
++            entry['api_key'] = key
++            filled['api_key'] = True
++    return filled
++
++
+ def apply_perf_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
+     """Fill ``url`` and ``api_key`` of a perf request in place.
+ 
+diff --git a/evalscope/service/utils/tasks.py b/evalscope/service/utils/tasks.py
+index 3e2da3d..f696341 100644
+--- a/evalscope/service/utils/tasks.py
++++ b/evalscope/service/utils/tasks.py
+@@ -105,12 +105,20 @@ def strip_secrets(value: Any) -> Any:
+ # ---------------------------------------------------------------------------
+ 
+ 
+-def write_task_record(task_id: str, scope: str, request: Dict[str, Any], api_key_source: str) -> None:
++def write_task_record(
++    task_id: str,
++    scope: str,
++    request: Dict[str, Any],
++    api_key_source: str,
++    judge_api_key_source: Optional[str] = None,
++) -> None:
+     """Persist the request of a task, without secrets.
+ 
+     ``api_key_source`` is ``'request'`` when the user supplied a key (it is not
+     stored, so a resume needs it again), ``'default'`` when the deployment
+-    default was used, and ``'none'`` otherwise.
++    default was used, and ``'none'`` otherwise. ``judge_api_key_source`` says the
++    same about the judge models' keys; it is only recorded when a judge key
++    was used at all.
+ 
+     Like :func:`write_result`, this only writes into an existing task
+     directory (the task's log file creates it).
+@@ -124,6 +132,8 @@ def write_task_record(task_id: str, scope: str, request: Dict[str, Any], api_key
+         'api_key_source': api_key_source,
+         'request': strip_secrets(request),
+     }
++    if judge_api_key_source and judge_api_key_source != 'none':
++        record['judge_api_key_source'] = judge_api_key_source
+     previous = read_task_record(task_id)
+     if previous and previous.get('created_at'):
+         record['created_at'] = previous['created_at']
+diff --git a/evalscope/web/src/components/eval/EvalConfigForm.tsx b/evalscope/web/src/components/eval/EvalConfigForm.tsx
+index 9932e18..6e289ff 100644
+--- a/evalscope/web/src/components/eval/EvalConfigForm.tsx
++++ b/evalscope/web/src/components/eval/EvalConfigForm.tsx
+@@ -13,6 +13,14 @@ import {
+ import { ApiKeyField, ApiUrlField, ModelField } from '@/components/tasks/TaskFormFields'
+ import TaskFormShell from '@/components/tasks/TaskFormShell'
+ import { useTaskForm } from '@/components/tasks/useTaskForm'
++import {
++  buildJudgeConfig,
++  INITIAL_JUDGE,
++  JUDGE_IDS,
++  validateJudge,
++  type JudgeFormValues,
++} from '@/domain/judge/judgeConfig'
++import JudgeModelSection from './JudgeModelSection'
+ 
+ interface Props {
+   onSubmit: (config: Record<string, unknown>) => void
+@@ -61,6 +69,8 @@ const DOM_ORDER: string[] = [
+   IDS.apiKey,
+   IDS.limit,
+   IDS.batchSize,
++  JUDGE_IDS.model,
++  JUDGE_IDS.generationConfig,
+   IDS.repeats,
+   IDS.timeout,
+   IDS.temperature,
+@@ -107,6 +117,16 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+   const [sandboxUrl, setSandboxUrl] = useState('')
+   const [sandboxImage, setSandboxImage] = useState('')
+   const [sandboxPoolSize, setSandboxPoolSize] = useState('')
++  const [judgeOpen, setJudgeOpen] = useState(false)
++  const [judgeInput, setJudgeInput] = useState<JudgeFormValues>(INITIAL_JUDGE)
++  // `null` until the user edits the judge URL, so the server default can prefill it.
++  const [judgeUrlInput, setJudgeUrl] = useState<string | null>(null)
++  const judge: JudgeFormValues = { ...judgeInput, apiUrl: judgeUrlInput ?? defaults?.api_url ?? '' }
++  const updateJudge = (patch: Partial<JudgeFormValues>) => {
++    const { apiUrl, ...rest } = patch
++    if (apiUrl !== undefined) setJudgeUrl(apiUrl)
++    setJudgeInput((current) => ({ ...current, ...rest }))
++  }
+ 
+   const { errorFor: errMsg, clearError: clearErr, showMore, toggleMore, submitHandler } = useTaskForm({
+     domOrder: DOM_ORDER,
+@@ -133,6 +153,12 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+         : []),
+     ]))
+ 
++    const judgeErrors = validateJudge(judge)
++    if (judgeErrors.model) errors[JUDGE_IDS.model] = judgeErrors.model
++    if (judgeErrors.generationConfig) errors[JUDGE_IDS.generationConfig] = judgeErrors.generationConfig
++    // An invalid judge field must be visible before focus moves to it.
++    if (judgeErrors.model || judgeErrors.generationConfig) setJudgeOpen(true)
++
+     // Dataset_Args JSON validation without mutating the raw input.
+     if (datasetArgs.trim()) {
+       const result = validateDatasetArgs(datasetArgs)
+@@ -191,6 +217,8 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+ 
+       config.sandbox = sandbox
+     }
++    const judgeConfig = buildJudgeConfig(judge)
++    if (judgeConfig) config.judge = judgeConfig
+     onSubmit(config)
+   }
+ 
+@@ -455,6 +483,17 @@ export default function EvalConfigForm({ onSubmit, disabled, initialDataset, ini
+             <input {...aria} type="number" min={1} value={evalBatchSize} onChange={(e) => { setEvalBatchSize(e.target.value); clearErr(IDS.batchSize) }} className={inputClass(errMsg(IDS.batchSize))} />
+           )}
+         </Field>
++
++        <JudgeModelSection
++          open={judgeOpen}
++          onToggle={() => setJudgeOpen((open) => !open)}
++          values={judge}
++          onChange={updateJudge}
++          suggestions={defaults?.models}
++          hasDefaultKey={usesDefaultKey(defaults, judge.apiUrl)}
++          errorFor={errMsg}
++          clearError={clearErr}
++        />
+     </TaskFormShell>
+   )
+ }
+diff --git a/evalscope/web/src/components/eval/JudgeModelSection.tsx b/evalscope/web/src/components/eval/JudgeModelSection.tsx
+new file mode 100644
+index 0000000..d0be9e3
+--- /dev/null
++++ b/evalscope/web/src/components/eval/JudgeModelSection.tsx
+@@ -0,0 +1,150 @@
++import { ChevronDown, ChevronUp } from 'lucide-react'
++import { useLocale } from '@/contexts/LocaleContext'
++import Field from '@/components/ui/Field'
++import { inputClass } from '@/components/ui/formStyles'
++import { ApiKeyField, ApiUrlField, ModelField } from '@/components/tasks/TaskFormFields'
++import { JUDGE_IDS, JUDGE_STRATEGIES, type JudgeFormValues, type JudgeStrategy } from '@/domain/judge/judgeConfig'
++
++const STRATEGY_LABEL_KEYS: Record<JudgeStrategy, string> = {
++  auto: 'eval.judgeStrategyAuto',
++  llm: 'eval.judgeStrategyLlm',
++  llm_recall: 'eval.judgeStrategyLlmRecall',
++}
++
++interface Props {
++  open: boolean
++  onToggle: () => void
++  /** Current values, with the URL already resolved against the server default. */
++  values: JudgeFormValues
++  onChange: (patch: Partial<JudgeFormValues>) => void
++  /** Model names offered in the dropdown; the field stays free text. */
++  suggestions?: readonly string[]
++  /** The server will fill an empty key with its default key for this URL. */
++  hasDefaultKey: boolean
++  errorFor: (id: string) => string | undefined
++  clearError: (id: string) => void
++}
++
++/**
++ * Collapsible "judge model" block of the evaluation form.
++ *
++ * Collapsed and disabled by default; a disabled judge adds nothing to the
++ * request. When enabled it describes one entry of `judge.models` plus the
++ * judge strategy.
++ */
++export default function JudgeModelSection({
++  open,
++  onToggle,
++  values,
++  onChange,
++  suggestions,
++  hasDefaultKey,
++  errorFor,
++  clearError,
++}: Props) {
++  const { t } = useLocale()
++  const panelId = `${JUDGE_IDS.toggle}-panel`
++
++  return (
++    <div className="md:col-span-2">
++      <button
++        id={JUDGE_IDS.toggle}
++        type="button"
++        onClick={onToggle}
++        aria-expanded={open}
++        aria-controls={panelId}
++        className="flex cursor-pointer items-center gap-1 text-xs text-[var(--accent)] hover:underline"
++      >
++        {t('eval.judge')}
++        {values.enabled && <span className="text-[var(--text-muted)]">({values.model.trim() || '-'})</span>}
++        {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
++      </button>
++
++      {open && (
++        <div
++          id={panelId}
++          className="mt-2 grid grid-cols-1 gap-4 rounded-[var(--radius-sm)] border border-[var(--border)] p-4 md:grid-cols-2"
++        >
++          <p className="md:col-span-2 text-xs text-[var(--text-muted)]">{t('eval.judgeHint')}</p>
++          <Field id={JUDGE_IDS.enable} name="judge_enabled" labelKey="eval.judgeEnable" className="md:col-span-2">
++            {(aria) => (
++              <input
++                {...aria}
++                type="checkbox"
++                checked={values.enabled}
++                onChange={(e) => {
++                  onChange({ enabled: e.target.checked })
++                  if (!e.target.checked) {
++                    clearError(JUDGE_IDS.model)
++                    clearError(JUDGE_IDS.generationConfig)
++                  }
++                }}
++                className="size-11 accent-[var(--accent)] cursor-pointer"
++              />
++            )}
++          </Field>
++          {values.enabled && (
++            <>
++              <ModelField
++                id={JUDGE_IDS.model}
++                name="judge_model"
++                labelKey="eval.judgeModel"
++                value={values.model}
++                error={errorFor(JUDGE_IDS.model)}
++                suggestions={suggestions}
++                onChange={(model) => { onChange({ model }); clearError(JUDGE_IDS.model) }}
++              />
++              <Field id={JUDGE_IDS.strategy} name="judge_strategy" labelKey="eval.judgeStrategy">
++                {(aria) => (
++                  <select
++                    {...aria}
++                    value={values.strategy}
++                    onChange={(e) => onChange({ strategy: e.target.value as JudgeStrategy })}
++                    className={inputClass()}
++                  >
++                    {JUDGE_STRATEGIES.map((strategy) => (
++                      <option key={strategy} value={strategy}>{t(STRATEGY_LABEL_KEYS[strategy])}</option>
++                    ))}
++                  </select>
++                )}
++              </Field>
++              <ApiUrlField
++                id={JUDGE_IDS.apiUrl}
++                name="judge_api_url"
++                labelKey="eval.judgeApiUrl"
++                value={values.apiUrl}
++                onChange={(apiUrl) => onChange({ apiUrl })}
++              />
++              <ApiKeyField
++                id={JUDGE_IDS.apiKey}
++                name="judge_api_key"
++                labelKey="eval.judgeApiKey"
++                value={values.apiKey}
++                onChange={(apiKey) => onChange({ apiKey })}
++                hasDefault={hasDefaultKey}
++              />
++              <Field
++                id={JUDGE_IDS.generationConfig}
++                name="judge_generation_config"
++                labelKey="eval.judgeGenerationConfig"
++                error={errorFor(JUDGE_IDS.generationConfig)}
++                className="md:col-span-2"
++              >
++                {(aria) => (
++                  <textarea
++                    {...aria}
++                    value={values.generationConfig}
++                    onChange={(e) => { onChange({ generationConfig: e.target.value }); clearError(JUDGE_IDS.generationConfig) }}
++                    className={inputClass(errorFor(JUDGE_IDS.generationConfig), 'h-20 resize-y')}
++                    style={{ fontFamily: 'var(--font-mono)' }}
++                    placeholder='{"temperature": 0, "max_tokens": 4096, "extra_body": {"chat_template_kwargs": {"enable_thinking": false}}}'
++                  />
++                )}
++              </Field>
++            </>
++          )}
++        </div>
++      )}
++    </div>
++  )
++}
+diff --git a/evalscope/web/src/components/eval/judgeModel.test.tsx b/evalscope/web/src/components/eval/judgeModel.test.tsx
+new file mode 100644
+index 0000000..204f3e7
+--- /dev/null
++++ b/evalscope/web/src/components/eval/judgeModel.test.tsx
+@@ -0,0 +1,225 @@
++// Judge model block of the evaluation form.
++//
++// Not enabled: the request is exactly the one the form sends without the block.
++// Enabled: `judge.models[0]` relies on the server defaults (dropdown, prefilled
++// URL, default key) unless the user fills in values, which always win.
++
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
++import { LocaleProvider } from '@/contexts/LocaleContext'
++import { getServiceDefaults } from '@/api/service'
++import { buildJudgeConfig, INITIAL_JUDGE, validateJudge } from '@/domain/judge/judgeConfig'
++
++vi.mock('@/api/eval', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/api/eval')>()
++  return { ...actual, listBenchmarks: vi.fn(() => new Promise(() => {})) }
++})
++
++vi.mock('@/api/service', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/api/service')>()
++  return { ...actual, getServiceDefaults: vi.fn() }
++})
++
++import EvalConfigForm from '@/components/eval/EvalConfigForm'
++
++const DEFAULTS = {
++  api_url: 'http://127.0.0.1:8000/v1',
++  has_api_key: true,
++  models: ['Qwen/Qwen3-0.6B', 'Qwen/Qwen3-8B'],
++}
++
++afterEach(() => {
++  cleanup()
++  vi.mocked(getServiceDefaults).mockReset()
++})
++
++async function renderEval(onSubmit = vi.fn()) {
++  await act(async () => {
++    render(<LocaleProvider><EvalConfigForm onSubmit={onSubmit} /></LocaleProvider>)
++  })
++  return onSubmit
++}
++
++function fillRequired() {
++  fireEvent.change(screen.getByLabelText(/^Model Name/), { target: { value: 'Qwen/Qwen3-8B' } })
++  fireEvent.change(screen.getByLabelText(/^Datasets/), { target: { value: 'general_qa' } })
++}
++
++function submit() {
++  fireEvent.click(screen.getByRole('button', { name: /Start Evaluation/i }))
++}
++
++function openAndEnable() {
++  fireEvent.click(screen.getByRole('button', { name: /Judge Model/ }))
++  fireEvent.click(screen.getByLabelText('Enable Judge Model'))
++}
++
++function datalistOptions(id: string): string[] {
++  const list = document.getElementById(id)
++  return list ? Array.from(list.querySelectorAll('option')).map((o) => o.value) : []
++}
++
++describe('judge not enabled', () => {
++  it('is collapsed and adds nothing to the request', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(DEFAULTS)
++    const onSubmit = await renderEval()
++
++    const toggle = screen.getByRole('button', { name: /Judge Model/ })
++    expect(toggle).toHaveAttribute('aria-expanded', 'false')
++    expect(screen.queryByLabelText('Enable Judge Model')).toBeNull()
++
++    fillRequired()
++    submit()
++    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('judge')
++  })
++
++  it('adds nothing when opened but left disabled, or disabled again', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(DEFAULTS)
++    const onSubmit = await renderEval()
++    fireEvent.click(screen.getByRole('button', { name: /Judge Model/ }))
++    expect(screen.getByLabelText('Enable Judge Model')).not.toBeChecked()
++    expect(screen.queryByLabelText('Judge Model ID')).toBeNull()
++
++    fillRequired()
++    submit()
++    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('judge')
++
++    fireEvent.click(screen.getByLabelText('Enable Judge Model'))
++    fireEvent.change(screen.getByLabelText(/^Judge Model ID/), { target: { value: 'Qwen/Qwen3-0.6B' } })
++    fireEvent.click(screen.getByLabelText('Enable Judge Model'))
++    submit()
++    expect(onSubmit.mock.calls[1][0]).not.toHaveProperty('judge')
++  })
++})
++
++describe('judge enabled with server defaults', () => {
++  it('offers deployed models, prefills the URL and relies on the default key', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(DEFAULTS)
++    const onSubmit = await renderEval()
++    openAndEnable()
++
++    const model = screen.getByLabelText(/^Judge Model ID/)
++    expect(model).toHaveAttribute('list', 'eval-judgeModel-suggestions')
++    expect(datalistOptions('eval-judgeModel-suggestions')).toEqual(DEFAULTS.models)
++    expect(screen.getByLabelText('Judge API URL')).toHaveValue(DEFAULTS.api_url)
++    expect(screen.getByLabelText('Judge API Key')).toHaveAttribute('placeholder', 'Default key configured')
++    expect(screen.getByLabelText('Judge Strategy')).toHaveValue('auto')
++
++    fillRequired()
++    fireEvent.change(model, { target: { value: 'Qwen/Qwen3-0.6B' } })
++    submit()
++
++    const config = onSubmit.mock.calls[0][0]
++    expect(config.judge).toEqual({
++      strategy: 'auto',
++      models: [{ model_id: 'Qwen/Qwen3-0.6B', api_url: DEFAULTS.api_url }],
++    })
++    // The evaluated model's own fields are unaffected.
++    expect(config.model).toBe('Qwen/Qwen3-8B')
++    expect(config).not.toHaveProperty('api_key')
++  })
++
++  it('submits what the user typed, and an external URL loses the default-key hint', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(DEFAULTS)
++    const onSubmit = await renderEval()
++    openAndEnable()
++    fillRequired()
++
++    fireEvent.change(screen.getByLabelText(/^Judge Model ID/), { target: { value: 'gpt-4o' } })
++    fireEvent.change(screen.getByLabelText('Judge API URL'), { target: { value: 'https://judge.example/v1' } })
++    expect(screen.getByLabelText('Judge API Key')).toHaveAttribute('placeholder', 'sk-...')
++    fireEvent.change(screen.getByLabelText('Judge API Key'), { target: { value: 'sk-judge' } })
++    fireEvent.change(screen.getByLabelText('Judge Strategy'), { target: { value: 'llm' } })
++    fireEvent.change(screen.getByLabelText(/^Judge Generation Config/), {
++      target: { value: '{"temperature": 0, "extra_body": {"chat_template_kwargs": {"enable_thinking": false}}}' },
++    })
++    submit()
++
++    expect(onSubmit.mock.calls[0][0].judge).toEqual({
++      strategy: 'llm',
++      models: [{
++        model_id: 'gpt-4o',
++        api_url: 'https://judge.example/v1',
++        api_key: 'sk-judge',
++        generation_config: { temperature: 0, extra_body: { chat_template_kwargs: { enable_thinking: false } } },
++      }],
++    })
++  })
++
++  it('leaves a cleared URL to the server', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(DEFAULTS)
++    const onSubmit = await renderEval()
++    openAndEnable()
++    fillRequired()
++    fireEvent.change(screen.getByLabelText(/^Judge Model ID/), { target: { value: 'Qwen/Qwen3-0.6B' } })
++    fireEvent.change(screen.getByLabelText('Judge API URL'), { target: { value: '' } })
++    expect(screen.getByLabelText('Judge API Key')).toHaveAttribute('placeholder', 'Default key configured')
++    submit()
++    expect(onSubmit.mock.calls[0][0].judge).toEqual({ strategy: 'auto', models: [{ model_id: 'Qwen/Qwen3-0.6B' }] })
++  })
++
++  it('requires a judge model and valid generation config JSON', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(DEFAULTS)
++    const onSubmit = await renderEval()
++    openAndEnable()
++    fillRequired()
++    fireEvent.change(screen.getByLabelText(/^Judge Generation Config/), { target: { value: '[1]' } })
++    submit()
++
++    expect(onSubmit).not.toHaveBeenCalled()
++    expect(screen.getByLabelText(/^Judge Model ID/)).toHaveAttribute('aria-invalid', 'true')
++    expect(screen.getByText('Generation config must be a JSON object.')).toBeInTheDocument()
++
++    fireEvent.change(screen.getByLabelText(/^Judge Model ID/), { target: { value: 'm' } })
++    fireEvent.change(screen.getByLabelText(/^Judge Generation Config/), { target: { value: '{' } })
++    submit()
++    expect(onSubmit).not.toHaveBeenCalled()
++    expect(screen.getByText('Generation config must be valid JSON.')).toBeInTheDocument()
++  })
++
++  it('reopens a collapsed block that holds an invalid field', async () => {
++    vi.mocked(getServiceDefaults).mockResolvedValue(DEFAULTS)
++    const onSubmit = await renderEval()
++    openAndEnable()
++    fillRequired()
++    fireEvent.click(screen.getByRole('button', { name: /Judge Model/ }))
++    expect(screen.queryByLabelText(/^Judge Model ID/)).toBeNull()
++    submit()
++    expect(onSubmit).not.toHaveBeenCalled()
++    expect(screen.getByLabelText(/^Judge Model ID/)).toHaveAttribute('aria-invalid', 'true')
++  })
++})
++
++describe('judge enabled without server defaults (original behaviour)', () => {
++  it.each([
++    ['no defaults configured', () => Promise.resolve({ api_url: null, has_api_key: false, models: [] })],
++    ['an older server without the endpoint', () => Promise.reject(new Error('HTTP 404'))],
++  ])('is a plain block for %s', async (_, impl) => {
++    vi.mocked(getServiceDefaults).mockImplementation(impl)
++    const onSubmit = await renderEval()
++    openAndEnable()
++
++    const model = screen.getByLabelText(/^Judge Model ID/)
++    expect(model).not.toHaveAttribute('list')
++    expect(screen.getByLabelText('Judge API URL')).toHaveValue('')
++    expect(screen.getByLabelText('Judge API Key')).toHaveAttribute('placeholder', 'sk-...')
++
++    fillRequired()
++    fireEvent.change(model, { target: { value: 'qwen-plus' } })
++    submit()
++    expect(onSubmit.mock.calls[0][0].judge).toEqual({ strategy: 'auto', models: [{ model_id: 'qwen-plus' }] })
++  })
++})
++
++describe('judgeConfig', () => {
++  it('maps a disabled judge to nothing, whatever its fields hold', () => {
++    const values = { ...INITIAL_JUDGE, model: 'm', apiUrl: 'http://x/v1', apiKey: 'k', generationConfig: '{' }
++    expect(buildJudgeConfig(values)).toBeUndefined()
++    expect(validateJudge(values)).toEqual({})
++  })
++
++  it('trims the model and URL but keeps the key as typed', () => {
++    expect(buildJudgeConfig({ ...INITIAL_JUDGE, enabled: true, model: ' m ', apiUrl: ' http://x/v1 ', apiKey: ' k ' }))
++      .toEqual({ strategy: 'auto', models: [{ model_id: 'm', api_url: 'http://x/v1', api_key: ' k ' }] })
++  })
++})
+diff --git a/evalscope/web/src/components/tasks/TaskFormFields.tsx b/evalscope/web/src/components/tasks/TaskFormFields.tsx
+index edd80e3..2847a05 100644
+--- a/evalscope/web/src/components/tasks/TaskFormFields.tsx
++++ b/evalscope/web/src/components/tasks/TaskFormFields.tsx
+@@ -10,6 +10,10 @@ interface TaskTextFieldProps {
+ 
+ interface ModelFieldProps extends TaskTextFieldProps {
+   error?: string
++  /** Locale key of the label; the evaluated model's by default. */
++  labelKey?: string
++  /** Control name; `model` by default. */
++  name?: string
+   /**
+    * Model names offered as a dropdown (`<datalist>`). The field stays free
+    * text: names outside the list can always be typed.
+@@ -17,11 +21,19 @@ interface ModelFieldProps extends TaskTextFieldProps {
+   suggestions?: readonly string[]
+ }
+ 
+-export function ModelField({ id, value, error, onChange, suggestions }: ModelFieldProps) {
++export function ModelField({
++  id,
++  value,
++  error,
++  onChange,
++  suggestions,
++  labelKey = 'eval.modelName',
++  name = 'model',
++}: ModelFieldProps) {
+   const listId = `${id}-suggestions`
+   const hasSuggestions = !!suggestions && suggestions.length > 0
+   return (
+-    <Field id={id} name="model" labelKey="eval.modelName" required error={error} autoComplete="off">
++    <Field id={id} name={name} labelKey={labelKey} required error={error} autoComplete="off">
+       {(aria) => (
+         <>
+           <input
+@@ -45,12 +57,14 @@ export function ModelField({ id, value, error, onChange, suggestions }: ModelFie
+ }
+ 
+ interface ApiUrlFieldProps extends TaskTextFieldProps {
+-  name: 'api_url' | 'url'
++  name: 'api_url' | 'url' | 'judge_api_url'
++  /** Locale key of the label; the evaluated model's by default. */
++  labelKey?: string
+ }
+ 
+-export function ApiUrlField({ id, name, value, onChange }: ApiUrlFieldProps) {
++export function ApiUrlField({ id, name, value, onChange, labelKey = 'eval.apiUrl' }: ApiUrlFieldProps) {
+   return (
+-    <Field id={id} name={name} labelKey="eval.apiUrl" autoComplete="url">
++    <Field id={id} name={name} labelKey={labelKey} autoComplete="url">
+       {(aria) => (
+         <input
+           {...aria}
+@@ -71,12 +85,23 @@ interface ApiKeyFieldProps extends TaskTextFieldProps {
+    * never sent to the browser; leaving the field empty uses it.
+    */
+   hasDefault?: boolean
++  /** Locale key of the label; the evaluated model's by default. */
++  labelKey?: string
++  /** Control name; `api_key` by default. */
++  name?: string
+ }
+ 
+-export function ApiKeyField({ id, value, onChange, hasDefault }: ApiKeyFieldProps) {
++export function ApiKeyField({
++  id,
++  value,
++  onChange,
++  hasDefault,
++  labelKey = 'eval.apiKey',
++  name = 'api_key',
++}: ApiKeyFieldProps) {
+   const { t } = useLocale()
+   return (
+-    <Field id={id} name="api_key" labelKey="eval.apiKey" autoComplete="off">
++    <Field id={id} name={name} labelKey={labelKey} autoComplete="off">
+       {(aria) => (
+         <input
+           {...aria}
+diff --git a/evalscope/web/src/domain/form/validation.ts b/evalscope/web/src/domain/form/validation.ts
+index 30b5a5d..3a5ab9d 100644
+--- a/evalscope/web/src/domain/form/validation.ts
++++ b/evalscope/web/src/domain/form/validation.ts
+@@ -41,6 +41,10 @@ export const FORM_MESSAGE_KEYS = {
+   datasetArgsInvalidJson: 'form.validation.datasetArgs.invalidJson',
+   /** `Dataset_Args` is valid JSON but not a JSON object. */
+   datasetArgsInvalidStructure: 'form.validation.datasetArgs.invalidStructure',
++  /** A generation config text is not parseable as JSON. */
++  generationConfigInvalidJson: 'form.validation.generationConfig.invalidJson',
++  /** A generation config is valid JSON but not a JSON object. */
++  generationConfigInvalidStructure: 'form.validation.generationConfig.invalidStructure',
+   /** Numeric value is below the allowed minimum. */
+   numericBelowMin: 'form.validation.numeric.belowMin',
+   /** Numeric value is above the allowed maximum. */
+diff --git a/evalscope/web/src/domain/judge/judgeConfig.ts b/evalscope/web/src/domain/judge/judgeConfig.ts
+new file mode 100644
+index 0000000..dfe0f4a
+--- /dev/null
++++ b/evalscope/web/src/domain/judge/judgeConfig.ts
+@@ -0,0 +1,88 @@
++/**
++ * The judge-model part of the evaluation form, mapped to `TaskConfig.judge`.
++ *
++ * Pure: holds no React state, so the mapping and its validation are testable on
++ * their own. A disabled judge maps to nothing at all, leaving the request exactly
++ * as the form without a judge section would send it.
++ */
++import { FORM_MESSAGE_KEYS } from '@/domain/form/validation'
++
++/** Stable field ids of the judge block, also error and focus targets of the evaluation form. */
++export const JUDGE_IDS = {
++  toggle: 'eval-judge-toggle',
++  enable: 'eval-judgeEnable',
++  model: 'eval-judgeModel',
++  apiUrl: 'eval-judgeApiUrl',
++  apiKey: 'eval-judgeApiKey',
++  strategy: 'eval-judgeStrategy',
++  generationConfig: 'eval-judgeGenerationConfig',
++} as const
++
++/** `JudgeConfig.strategy` values offered by the form (`rule` would never call the judge). */
++export const JUDGE_STRATEGIES = ['auto', 'llm', 'llm_recall'] as const
++export type JudgeStrategy = (typeof JUDGE_STRATEGIES)[number]
++
++export interface JudgeFormValues {
++  enabled: boolean
++  model: string
++  /** As typed; an empty URL is left out so the server can apply its default endpoint. */
++  apiUrl: string
++  /** As typed; an empty key is left out so the server can apply its default key. */
++  apiKey: string
++  strategy: JudgeStrategy
++  /** Raw JSON text of `judge.models[].generation_config`; empty keeps the judge's own defaults. */
++  generationConfig: string
++}
++
++export const INITIAL_JUDGE: JudgeFormValues = {
++  enabled: false,
++  model: '',
++  apiUrl: '',
++  apiKey: '',
++  strategy: 'auto',
++  generationConfig: '',
++}
++
++type ParsedObject = { ok: true; value: Record<string, unknown> } | { ok: false; messageKey: string }
++
++function parseGenerationConfig(text: string): ParsedObject {
++  let parsed: unknown
++  try {
++    parsed = JSON.parse(text)
++  } catch {
++    return { ok: false, messageKey: FORM_MESSAGE_KEYS.generationConfigInvalidJson }
++  }
++  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
++    return { ok: false, messageKey: FORM_MESSAGE_KEYS.generationConfigInvalidStructure }
++  }
++  return { ok: true, value: parsed as Record<string, unknown> }
++}
++
++/** Field errors (field name -> message key) of an enabled judge; none when disabled. */
++export function validateJudge(values: JudgeFormValues): { model?: string; generationConfig?: string } {
++  if (!values.enabled) return {}
++  const errors: { model?: string; generationConfig?: string } = {}
++  if (!values.model.trim()) errors.model = FORM_MESSAGE_KEYS.required
++  if (values.generationConfig.trim()) {
++    const parsed = parseGenerationConfig(values.generationConfig)
++    if (!parsed.ok) errors.generationConfig = parsed.messageKey
++  }
++  return errors
++}
++
++/**
++ * `TaskConfig.judge` for the request, or `undefined` when the judge is disabled.
++ *
++ * Only call after {@link validateJudge} passed.
++ */
++export function buildJudgeConfig(values: JudgeFormValues): Record<string, unknown> | undefined {
++  if (!values.enabled) return undefined
++  const model: Record<string, unknown> = { model_id: values.model.trim() }
++  if (values.apiUrl.trim()) model.api_url = values.apiUrl.trim()
++  if (values.apiKey) model.api_key = values.apiKey
++  if (values.generationConfig.trim()) {
++    const parsed = parseGenerationConfig(values.generationConfig)
++    if (parsed.ok) model.generation_config = parsed.value
++  }
++  return { strategy: values.strategy, models: [model] }
++}
+diff --git a/evalscope/web/src/i18n/translations/eval.ts b/evalscope/web/src/i18n/translations/eval.ts
+index acabe91..39200ea 100644
+--- a/evalscope/web/src/i18n/translations/eval.ts
++++ b/evalscope/web/src/i18n/translations/eval.ts
+@@ -28,6 +28,17 @@ export const en: Dict = {
+   sandboxUrl: 'Manager URL',
+   sandboxImage: 'Docker Image',
+   sandboxPool: 'Pool Size',
++  judge: 'Judge Model',
++  judgeHint: 'Only used by benchmarks and metrics that score with an LLM judge. With strategy "auto" each benchmark decides; rule-scored ones such as general_qa need "llm".',
++  judgeEnable: 'Enable Judge Model',
++  judgeModel: 'Judge Model ID',
++  judgeApiUrl: 'Judge API URL',
++  judgeApiKey: 'Judge API Key',
++  judgeStrategy: 'Judge Strategy',
++  judgeStrategyAuto: 'auto - benchmark default',
++  judgeStrategyLlm: 'llm - judge every sample',
++  judgeStrategyLlmRecall: 'llm_recall - judge rule misses only',
++  judgeGenerationConfig: 'Judge Generation Config (JSON)',
+ }
+ 
+ export const zh: Dict = {
+@@ -58,4 +69,15 @@ export const zh: Dict = {
+   sandboxUrl: '管理器 URL',
+   sandboxImage: 'Docker 镜像',
+   sandboxPool: '池大小',
++  judge: '裁判模型',
++  judgeHint: '只有用 LLM 裁判打分的数据集和指标才会调用。策略 auto 由数据集自己决定；general_qa 等按规则打分的数据集需选 llm。',
++  judgeEnable: '启用裁判模型',
++  judgeModel: '裁判模型名称',
++  judgeApiUrl: '裁判 API URL',
++  judgeApiKey: '裁判 API Key',
++  judgeStrategy: '裁判策略',
++  judgeStrategyAuto: 'auto - 数据集默认',
++  judgeStrategyLlm: 'llm - 每个样本都由裁判打分',
++  judgeStrategyLlmRecall: 'llm_recall - 只复核规则判错的样本',
++  judgeGenerationConfig: '裁判生成参数 (JSON)',
+ }
+diff --git a/evalscope/web/src/i18n/translations/form.ts b/evalscope/web/src/i18n/translations/form.ts
+index 1cec975..5daddcb 100644
+--- a/evalscope/web/src/i18n/translations/form.ts
++++ b/evalscope/web/src/i18n/translations/form.ts
+@@ -7,6 +7,10 @@ export const en: Dict = {
+       invalidJson: 'Dataset Args must be valid JSON.',
+       invalidStructure: 'Dataset Args must be a JSON object.',
+     },
++    generationConfig: {
++      invalidJson: 'Generation config must be valid JSON.',
++      invalidStructure: 'Generation config must be a JSON object.',
++    },
+     numeric: {
+       belowMin: 'Value is below the minimum allowed.',
+       aboveMax: 'Value is above the maximum allowed.',
+@@ -23,6 +27,10 @@ export const zh: Dict = {
+       invalidJson: 'Dataset Args 必须是有效的 JSON。',
+       invalidStructure: 'Dataset Args 必须是一个 JSON 对象。',
+     },
++    generationConfig: {
++      invalidJson: '生成参数必须是有效的 JSON。',
++      invalidStructure: '生成参数必须是一个 JSON 对象。',
++    },
+     numeric: {
+       belowMin: '数值低于允许的最小值。',
+       aboveMax: '数值超过允许的最大值。',
+diff --git a/tests/service/test_service_judge_defaults.py b/tests/service/test_service_judge_defaults.py
+new file mode 100644
+index 0000000..f805d7c
+--- /dev/null
++++ b/tests/service/test_service_judge_defaults.py
+@@ -0,0 +1,246 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""Deployment defaults for the judge models of an evaluation request.
++
++Four situations: no judge (the request reaches ``TaskConfig`` exactly as sent),
++a judge relying on the defaults, a judge with the user's own values (they win),
++and a judge on some other endpoint (it never receives the default key).
++"""
++import json
++from unittest import mock
++
++import pytest
++
++pytest.importorskip('flask')
++
++from evalscope.service.utils import tasks as task_store
++
++DEFAULT_URL = 'http://127.0.0.1:8000/v1'
++DEFAULT_KEY = 'sk-default-secret'
++
++
++@pytest.fixture
++def outputs(tmp_path, monkeypatch):
++    root = tmp_path / 'outputs'
++    root.mkdir()
++    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(root))
++    monkeypatch.setattr('evalscope.service.blueprints.eval.OUTPUT_DIR', str(root))
++    monkeypatch.setattr('evalscope.service.blueprints.perf.OUTPUT_DIR', str(root))
++    monkeypatch.delenv('EVALSCOPE_DEFAULT_API_URL', raising=False)
++    monkeypatch.delenv('EVALSCOPE_DEFAULT_API_KEY', raising=False)
++    return root
++
++
++@pytest.fixture
++def client(outputs):
++    from evalscope.service.app import create_app
++
++    app = create_app(outputs=str(outputs))
++    app.config['TESTING'] = True
++    return app.test_client()
++
++
++@pytest.fixture
++def with_defaults(monkeypatch):
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_API_URL', DEFAULT_URL + '/')
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_API_KEY', DEFAULT_KEY)
++
++
++def _secret(value):
++    """``api_key`` fields of the task config are pydantic ``SecretStr``."""
++    return value.get_secret_value() if hasattr(value, 'get_secret_value') else value
++
++
++def _eval_body(**extra):
++    body = {'model': 'Qwen/Qwen3-0.6B', 'datasets': ['general_qa'], 'limit': 2, 'api_url': DEFAULT_URL}
++    body.update(extra)
++    return body
++
++
++def _judge(**model):
++    return {'strategy': 'llm', 'models': [{'model_id': 'judge-model', **model}]}
++
++
++def _run(client, body, task_id='j1', path='/api/v1/eval/invoke'):
++    """Submit *body* and return the real ``TaskConfig`` the evaluation would run with."""
++    seen = {}
++
++    def fake_run(func, task_config, task_id=None):
++        seen['config'] = task_config
++        return {'general_qa': {'score': 1}}
++
++    with mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', side_effect=fake_run), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post(path, headers={'EvalScope-Task-Id': task_id}, json=body)
++        if response.status_code == 202:
++            assert task_store.wait_until_idle(task_id, timeout=10)
++    return response, seen.get('config')
++
++
++def _judge_models(config):
++    return [(m.model_id, m.api_url, _secret(m.api_key)) for m in config.judge.models]
++
++
++# ---------------------------------------------------------------------------
++# Not enabled: identical to the original service
++# ---------------------------------------------------------------------------
++
++
++def test_request_without_judge_is_untouched(client, outputs, with_defaults) -> None:
++    captured = []
++
++    def build(data):
++        captured.append(json.loads(json.dumps(data)))
++        from evalscope.service.blueprints.eval import TaskConfig
++
++        return TaskConfig.from_dict(data)
++
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config', side_effect=build), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', return_value={'gsm8k': {'score': 1}}), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post('/api/v1/eval/invoke', headers={'EvalScope-Task-Id': 'plain'}, json=_eval_body())
++    assert response.status_code == 200, response.get_json()
++    assert 'judge' not in captured[0]
++    assert 'judge_model_args' not in captured[0]
++
++    record = json.loads((outputs / 'plain' / task_store.TASK_RECORD_FILE).read_text(encoding='utf-8'))
++    assert 'judge_api_key_source' not in record
++    assert 'judge' not in record['request']
++
++    # The judge configuration TaskConfig builds by itself is the upstream default.
++    response, config = _run(client, _eval_body(), task_id='plain-2')
++    assert response.status_code == 200
++    assert config.judge.strategy == 'auto'
++    assert config.judge.models == []
++
++
++def test_judge_without_environment_is_passed_through(client) -> None:
++    # No deployment defaults: a judge without URL/key stays without them, as upstream.
++    response, config = _run(client, _eval_body(judge=_judge()))
++    assert response.status_code == 200, response.get_json()
++    assert _judge_models(config) == [('judge-model', None, None)]
++
++
++# ---------------------------------------------------------------------------
++# Enabled
++# ---------------------------------------------------------------------------
++
++
++@pytest.mark.parametrize('path', ['/api/v1/eval/invoke', '/api/v1/eval/invoke/async'])
++def test_judge_gets_default_url_and_key(client, outputs, with_defaults, path) -> None:
++    response, config = _run(client, _eval_body(judge=_judge()), task_id='jd', path=path)
++    assert response.status_code in (200, 202), response.get_json()
++    assert config.judge.strategy == 'llm'
++    assert _judge_models(config) == [('judge-model', DEFAULT_URL, DEFAULT_KEY)]
++
++    record_text = (outputs / 'jd' / task_store.TASK_RECORD_FILE).read_text(encoding='utf-8')
++    assert DEFAULT_KEY not in record_text
++    record = json.loads(record_text)
++    assert record['judge_api_key_source'] == 'default'
++    assert record['request']['judge'] == {'strategy': 'llm', 'models': [{'model_id': 'judge-model', 'api_url': DEFAULT_URL}]}
++
++
++@pytest.mark.parametrize(
++    'model, expected_url, expected_key',
++    [
++        # The user's own key wins on the default endpoint.
++        ({'api_url': DEFAULT_URL, 'api_key': 'sk-judge'}, DEFAULT_URL, 'sk-judge'),
++        # The user's own endpoint and key.
++        ({'api_url': 'http://judge.example/v1', 'api_key': 'sk-judge'}, 'http://judge.example/v1', 'sk-judge'),
++        # Empty strings count as "not filled in".
++        ({'api_url': '', 'api_key': ''}, DEFAULT_URL, DEFAULT_KEY),
++        # A sub-path of the default endpoint is still the default endpoint.
++        ({'api_url': DEFAULT_URL + '/'}, DEFAULT_URL + '/', DEFAULT_KEY),
++    ],
++)
++def test_user_judge_values_override_defaults(client, with_defaults, model, expected_url, expected_key) -> None:
++    response, config = _run(client, _eval_body(judge=_judge(**model)))
++    assert response.status_code == 200, response.get_json()
++    assert _judge_models(config) == [('judge-model', expected_url, expected_key)]
++
++
++def test_external_judge_never_receives_default_key(client, outputs, with_defaults) -> None:
++    body = _eval_body(judge=_judge(api_url='http://judge.example/v1'))
++    response, config = _run(client, body, task_id='ext')
++    assert response.status_code == 200, response.get_json()
++    assert _judge_models(config) == [('judge-model', 'http://judge.example/v1', None)]
++    record = json.loads((outputs / 'ext' / task_store.TASK_RECORD_FILE).read_text(encoding='utf-8'))
++    assert 'judge_api_key_source' not in record
++
++
++def test_every_judge_model_and_legacy_args_are_filled(client, with_defaults) -> None:
++    judge = {
++        'strategy': 'auto',
++        'models': [
++            {'model_id': 'a'},
++            {'model_id': 'b', 'api_url': 'http://judge.example/v1', 'api_key': 'sk-b'},
++        ],
++    }
++    response, config = _run(client, _eval_body(judge=judge))
++    assert response.status_code == 200, response.get_json()
++    assert _judge_models(config) == [('a', DEFAULT_URL, DEFAULT_KEY), ('b', 'http://judge.example/v1', 'sk-b')]
++
++    # ``models`` as a single dict, which JudgeConfig accepts as well.
++    response, config = _run(client, _eval_body(judge={'models': {'model_id': 'a'}}), task_id='j2')
++    assert response.status_code == 200, response.get_json()
++    assert _judge_models(config) == [('a', DEFAULT_URL, DEFAULT_KEY)]
++
++    # The deprecated judge_strategy / judge_model_args form.
++    legacy = _eval_body(judge_strategy='llm', judge_model_args={'model_id': 'a'})
++    response, config = _run(client, legacy, task_id='j3')
++    assert response.status_code == 200, response.get_json()
++    assert config.judge.strategy == 'llm'
++    assert _judge_models(config) == [('a', DEFAULT_URL, DEFAULT_KEY)]
++
++
++def test_judge_generation_config_reaches_the_task_config(client, with_defaults) -> None:
++    generation = {'temperature': 0, 'max_tokens': 1024, 'extra_body': {'chat_template_kwargs': {'enable_thinking': False}}}
++    response, config = _run(client, _eval_body(judge=_judge(generation_config=generation)))
++    assert response.status_code == 200, response.get_json()
++    assert config.judge.models[0].generation_config == generation
++
++
++# ---------------------------------------------------------------------------
++# Resume
++# ---------------------------------------------------------------------------
++
++
++def _write_interrupted(outputs, task_id, judge_api_key_source, judge_model):
++    work = outputs / task_id
++    (work / 'logs').mkdir(parents=True)
++    (work / 'logs' / 'eval_log.log').write_text('started\n', encoding='utf-8')
++    (work / 'progress.json').write_text(json.dumps({'status': 'running', 'percent': 50.0}), encoding='utf-8')
++    (work / task_store.TASK_RECORD_FILE).write_text(
++        json.dumps({
++            'task_id': task_id,
++            'scope': 'eval',
++            'created_at': '2026-01-01T00:00:00',
++            'api_key_source': 'default',
++            'judge_api_key_source': judge_api_key_source,
++            'request': _eval_body(judge={'strategy': 'llm', 'models': [judge_model]}),
++        }),
++        encoding='utf-8',
++    )
++
++
++def test_resume_refills_default_judge_key(client, outputs, with_defaults) -> None:
++    _write_interrupted(outputs, 'r1', 'default', {'model_id': 'judge-model', 'api_url': DEFAULT_URL})
++    response, config = _run(client, None, task_id='r1', path='/api/v1/eval/resume/invoke/async')
++    assert response.status_code == 202, response.get_json()
++    assert _judge_models(config) == [('judge-model', DEFAULT_URL, DEFAULT_KEY)]
++
++
++def test_resume_with_user_judge_key_requires_it_again(client, outputs, with_defaults) -> None:
++    _write_interrupted(outputs, 'r2', 'request', {'model_id': 'judge-model', 'api_url': 'http://judge.example/v1'})
++    response = client.post('/api/v1/eval/resume/invoke/async', headers={'EvalScope-Task-Id': 'r2'}, json={})
++    assert response.status_code == 400
++    assert response.get_json() == {
++        'error': 'judge api_key is required to resume this task: send `judge` again with it'
++    }
++
++    judge = {'strategy': 'llm', 'models': [{'model_id': 'judge-model', 'api_url': 'http://judge.example/v1', 'api_key': 'sk-j'}]}
++    response, config = _run(client, {'judge': judge}, task_id='r2', path='/api/v1/eval/resume/invoke/async')
++    assert response.status_code == 202, response.get_json()
++    assert _judge_models(config) == [('judge-model', 'http://judge.example/v1', 'sk-j')]
++    record = (outputs / 'r2' / task_store.TASK_RECORD_FILE).read_text(encoding='utf-8')
++    assert 'sk-j' not in record
++    assert json.loads(record)['judge_api_key_source'] == 'request'

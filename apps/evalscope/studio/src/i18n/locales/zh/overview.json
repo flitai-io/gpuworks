@@ -1,0 +1,42 @@
+{
+  "title": "概览",
+  "active": {
+    "title": "运行中与排队",
+    "none": "当前没有运行中的任务"
+  },
+  "quick": {
+    "title": "快捷入口",
+    "newEval": "开始新的评测",
+    "uploadDataset": "上传数据集做自定义基准",
+    "addEndpoint": "添加外部模型端点"
+  },
+  "models": {
+    "title": "平台模型",
+    "evaluate": "评测",
+    "never": "还没有评测过",
+    "custom": "自定义"
+  },
+  "recent": {
+    "title": "最近完成",
+    "all": "全部任务",
+    "empty": "还没有完成的评测",
+    "wrong": "看错题"
+  },
+  "interrupted": {
+    "message": "{{count}} 个任务因服务重启而中断",
+    "resumeAll": "全部续跑",
+    "view": "查看"
+  },
+  "firstRun": {
+    "title": "欢迎使用 Eval Studio",
+    "intro": "给模型做一次能力体检只需要三步，结果会一直保存在应用数据目录里，刷新或重启都不会丢。",
+    "step1": "选择模型",
+    "step1Desc": "平台上已部署的模型，或添加一个外部 OpenAI 兼容端点。",
+    "step2": "选择评测套餐",
+    "step2Desc": "快速体检、中文能力、数学推理等，几分钟出结果；也可以用你自己的数据集。",
+    "step3": "查看结论",
+    "step3Desc": "一句话结论、分项得分、与历史对比和错题样例。",
+    "start": "开始第一次评测",
+    "expert": "专家用户：可以在「数据集」里把任意 jsonl/csv 映射成自定义基准，在「评分方法」里定义答案抽取、裁判模板和 Python 评分函数，在「模板」里用 YAML 编辑完整配置并批量运行。"
+  }
+}

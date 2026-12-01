@@ -1,0 +1,12 @@
+/* Structured output and tool-call views (results diff highlighting). */
+.studio-diff-bad,
+tr.studio-diff-bad > td {
+  background: var(--ant-color-error-bg, #fff1f0) !important;
+}
+tr.studio-diff-warn > td {
+  background: var(--ant-color-warning-bg, #fffbe6) !important;
+}
+.studio-category-filter {
+  cursor: pointer;
+  user-select: none;
+}
