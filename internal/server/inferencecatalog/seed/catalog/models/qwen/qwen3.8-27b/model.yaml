@@ -671,8 +671,8 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: bf16-vllm-kunlun-p800-xre502146
-  display_name_zh_cn: 昆仑 P800 PCIe · 单卡通用（推荐）· 纯文本 · BF16 权重 / FP16 计算
-  display_name_en: P800 PCIe · Single-card General (recommended) · Text · FP16 compute
+  display_name_zh_cn: P800 PCIe · BF16 / FP16 · 单卡通用
+  display_name_en: P800 PCIe · BF16 / FP16 · Single GPU
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
@@ -761,8 +761,8 @@ specs:
       mode: stream
 - &kunlun_pcie_parallel
   name: bf16-vllm-kunlun-p800-xre502146-two-node
-  display_name_zh_cn: 双机 · 每机 1 卡 TP2/PP2，2 卡 TP4/TP2×PP2 · 公开 r1 · 已验证部署配置
-  display_name_en: 2 nodes · 1 GPU/node TP2/PP2 or 2 GPUs/node TP4/TP2×PP2 · r1 config
+  display_name_zh_cn: P800 PCIe · BF16 / FP16 · 双机 TP / PP（每机一或两卡）
+  display_name_en: P800 PCIe · BF16 / FP16 · Two-node TP / PP, one or two GPUs per node
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
@@ -805,8 +805,8 @@ specs:
       mode: stream
 - <<: *kunlun_pcie_parallel
   name: bf16-vllm-kunlun-p800-single-node-tp8
-  display_name_zh_cn: 单机八卡 TP8 · P800 PCIe · 手选 8 张互联卡 · 公开 r1 · 待真机验证
-  display_name_en: 1 node · TP8 · pin 8 P800 PCIe GPUs · public r1 · hardware test pending
+  display_name_zh_cn: P800 PCIe · BF16 / FP16 · 单机八卡 TP8
+  display_name_en: P800 PCIe · BF16 / FP16 · Single-node TP8, eight GPUs
   placement:
     language: starlark
     resolver: |

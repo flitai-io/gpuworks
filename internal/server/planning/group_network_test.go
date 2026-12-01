@@ -148,7 +148,7 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 		group.Ranks[id] = rank
 	}
 	for _, tc := range []struct{ inventory, resource string }{
-		{"{}", ""}, {`{"kunlun_xdr_ready":true}`, ""}, {`{"kunlun_xdr_ready":false}`, "/dev/xdrdrv"},
+		{"{}", ""}, {`{"cross_host_devices":{"/dev/xdrdrv":true}}`, ""}, {`{"cross_host_devices":{"/dev/xdrdrv":false}}`, "/dev/xdrdrv"},
 	} {
 		nodes[1].NetworkInventory = tc.inventory
 		err := CheckGroupNetwork(nodes, group)
@@ -159,7 +159,7 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 			continue
 		}
 		code, params := productCodeAndParams(t, err)
-		if code != messages.ErrorComputeNetworkResource || params["node"] != "worker" || params["resource"] != tc.resource {
+		if code != messages.ErrorRankTransportDevice || params["node"] != "worker" || params["device"] != tc.resource {
 			t.Fatalf("wrong refusal: %v", err)
 		}
 	}
@@ -167,7 +167,7 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 	rank.HCAs = nil
 	group.Ranks[2] = rank
 	code, params := productCodeAndParams(t, CheckGroupNetwork(nodes, group))
-	if code != messages.ErrorComputeNetworkResource || params["node"] != "worker" || params["resource"] != "host RDMA" {
+	if code != messages.ErrorRankHostRDMA || params["node"] != "worker" {
 		t.Fatalf("missing rail: %v %v", code, params)
 	}
 	if err := CheckGroupNetwork(nodes[1:], group); err != nil {

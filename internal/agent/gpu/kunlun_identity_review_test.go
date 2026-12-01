@@ -87,7 +87,7 @@ func TestKunlunInjectionRequiresProbeBaselineAndManagesWholeInventory(t *testing
 	if strings.Join(inj.Grant.Replaces.Devices, ",") != "/dev/xpu0,/dev/xpu1,/dev/xpuctrl" {
 		t.Fatalf("managed device paths = %+v", inj.Grant.Replaces)
 	}
-	if len(inj.ClearEnv) != 2 || inj.ClearEnv[0] != "XPU_VISIBLE_DEVICES" {
+	if len(inj.ClearEnv) != 2 || inj.ClearEnv[0] != "XPU_VISIBLE_DEVICES" || inj.ClearEnv[1] != "CUDA_VISIBLE_DEVICES" {
 		t.Fatalf("managed environment = %+v", inj.ClearEnv)
 	}
 	if inj.Env["XPU_VISIBLE_DEVICES"] != "0" || inj.Env["CUDA_VISIBLE_DEVICES"] != "0" {

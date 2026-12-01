@@ -30,8 +30,8 @@ func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
 	}
 	onCards := netplan.IsAccelerator(group.Network.Type)
 	for _, node := range nodes {
-		if accelerator.RequiresKunlunXDR(node.GPUVendor) {
-			if err := checkKunlunRankTransport(node, group); err != nil {
+		if transport, ok := accelerator.CrossHostTransportOf(node.GPUVendor); ok {
+			if err := checkRankTransport(node, group, transport); err != nil {
 				return err
 			}
 		}
@@ -52,27 +52,24 @@ func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
 	return nil
 }
 
-// Older agents omit the XDR observation. Preserve their existing launch
-// check, while a new agent can name an unavailable device before creation.
-func checkKunlunRankTransport(node store.Node, group netplan.Group) error {
+func checkRankTransport(node store.Node, group netplan.Group, transport accelerator.CrossHostTransport) error {
 	rank := group.Ranks[node.ID]
-	resource := ""
-	switch {
-	case group.Network.Type != netplan.TypeHostRDMA || len(rank.HCAs) == 0:
-		resource = "host RDMA"
-	case rank.Interface == "" || rank.Interface == "lo":
-		resource = "GLOO_SOCKET_IFNAME"
-	default:
-		if inv := network.Inventory(node); inv != nil && inv.KunlunXDRReady != nil && !*inv.KunlunXDRReady {
-			resource = accelerator.KunlunXDRDevice
+	params := map[string]any{"node": node.DisplayName()}
+	if transport.NeedsHostRDMA {
+		if group.Network.Type != netplan.TypeHostRDMA || len(rank.HCAs) == 0 {
+			return messages.NewProductError(messages.ErrorRankHostRDMA, "an active host RDMA rail is required", params)
+		}
+		if rank.Interface == "" || rank.Interface == "lo" {
+			return messages.NewProductError(messages.ErrorRankComputeInterface, "a routable compute interface is required", params)
 		}
 	}
-	if resource == "" {
-		return nil
+	if inv := network.Inventory(node); inv != nil {
+		if ready, observed := inv.CrossHostDevices[transport.Device]; observed && !ready {
+			params["device"] = transport.Device
+			return messages.NewProductError(messages.ErrorRankTransportDevice, "cross-host device unavailable", params)
+		}
 	}
-	return messages.NewProductError(messages.ErrorComputeNetworkResource,
-		fmt.Sprintf("node %s requires %s for multi-node inference", node.DisplayName(), resource),
-		map[string]any{"node": node.DisplayName(), "resource": resource})
+	return nil
 }
 
 // CheckPDNetwork reports why the network a PD group shares cannot carry its

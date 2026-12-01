@@ -5,9 +5,8 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
-	"gpuworks.ai/gpuworks/internal/server/messages"
-
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -26,7 +25,7 @@ type imageCapabilitiesResolver func(image string) deploy.ImageCapabilities
 // avoid fail the create atomically. Warnings are for evaluate and are dropped
 // here. An unpinned node (automatic placement) has no runtime yet, so the
 // checks that depend on one wait for the controller.
-func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[string]any, components []deploy.ComponentBinding, modelMount string, pinned *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver, capabilities imageCapabilitiesResolver) error {
+func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[string]any, components []deploy.ComponentBinding, modelMount string, pinned *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver, capabilities imageCapabilitiesResolver, checkRank func(*store.Node, deploy.ResolvedLaunch) error) error {
 	resolve := func(input deploy.ResolveLaunchInput, node *store.Node, context string) error {
 		if node != nil {
 			input.Params.RuntimeDriver = node.RuntimeDriver
@@ -49,10 +48,14 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 			}
 			return fmt.Errorf("%s: %w", context, err)
 		}
-		if node != nil && input.Params.NNodes > 1 && accelerator.RequiresKunlunXDR(input.Params.Vendor) && strings.TrimSpace(launch.Env[accelerator.KunlunRDMANICsEnv]) == "" {
-			return productError(messages.ErrorComputeNetworkResource,
-				fmt.Sprintf("node %s requires %s for multi-node inference", node.DisplayName(), accelerator.KunlunRDMANICsEnv),
-				map[string]any{"node": node.DisplayName(), "resource": accelerator.KunlunRDMANICsEnv})
+		if node != nil && input.Params.NNodes > 1 {
+			transport, ok := accelerator.CrossHostTransportOf(input.Params.Vendor)
+			if ok && transport.NICsEnv != "" && strings.TrimSpace(launch.Env[transport.NICsEnv]) == "" {
+				return productError(messages.ErrorRankTransportEnv, "the rank requires a network environment variable", map[string]any{"node": node.DisplayName(), "env": transport.NICsEnv})
+			}
+		}
+		if node != nil && checkRank != nil {
+			return checkRank(node, launch)
 		}
 		return nil
 	}

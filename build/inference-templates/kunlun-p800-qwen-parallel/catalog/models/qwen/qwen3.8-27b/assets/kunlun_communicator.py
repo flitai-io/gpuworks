@@ -82,7 +82,7 @@ class KunlunCommunicator(CudaCommunicator):
         """
         if enable is None:
             # guess a default value when not specified
-            enable = self.available
+            enable = not self.disabled
 
         if stream is None:
             stream = self.stream
@@ -92,7 +92,8 @@ class KunlunCommunicator(CudaCommunicator):
 
         self.stream = stream
         self.disabled = not enable
-        yield
-
-        self.disabled = old_disable
-        self.stream = old_stream
+        try:
+            yield
+        finally:
+            self.disabled = old_disable
+            self.stream = old_stream

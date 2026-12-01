@@ -218,7 +218,7 @@ func TestKunlunRanksReportTheirOwnSleepRefusal(t *testing.T) {
 				t.Fatalf("follower create: %d %.500s", rec.Code, rec.Body)
 			}
 		}
-		if !strings.Contains(rec.Body.String(), `"node":"p800-b"`) || !strings.Contains(rec.Body.String(), `"resource":"BKCL_RDMA_NICS"`) {
+		if !strings.Contains(rec.Body.String(), `"node":"p800-b"`) || !strings.Contains(rec.Body.String(), `"env":"BKCL_RDMA_NICS"`) {
 			t.Fatalf("%s missing follower refusal: %.800s", endpoint, rec.Body)
 		}
 	}
@@ -227,8 +227,7 @@ func TestKunlunRanksReportTheirOwnSleepRefusal(t *testing.T) {
 
 func kunlunRankInventory(rank int) *proto.NetInventory {
 	inv := testManagement(fmt.Sprintf("192.0.2.%d", rank+10))
-	ready := true
-	inv.KunlunXDRReady = &ready
+	inv.CrossHostDevices = map[string]bool{"/dev/xdrdrv": true}
 	inv.Interfaces = append(inv.Interfaces, proto.NetInterface{Name: "rdma0", Addrs: []string{fmt.Sprintf("198.51.100.%d/24", rank+10)}})
 	inv.RDMAPorts = []proto.RDMAPort{{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", NetDev: "rdma0"}}
 	return inv

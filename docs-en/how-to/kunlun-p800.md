@@ -18,19 +18,13 @@ The **Images → System** catalog provides **vLLM · XRE**, with XRE `5.0.21.46`
 
 The built-in catalog includes P800 profiles for Qwen3-0.6B and Qwen3.8-27B. Search for the model and select Qwen to see **Kunlun P800 single GPU · BF16 weights / FP16 compute**. These profiles retain original BF16 weights and load them for FP16 computation. This is not weight quantization and does not claim that every operator supports BF16. Validate the model/image combination before changing precision. The 27B profile is marked **Text** and uses `--language-model-only`; it does not claim a verified vision path.
 
-These built-in profiles each accept exactly one 96 GiB `P800 PCIe`; general TP/PP/DP support is not acceptance for these model recipes. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility.
+The single-card profiles use one 96 GiB `P800 PCIe`. For multi-card deployments, follow the node count, card count and transport requirements of the selected profile. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility.
 
 For a first deployment, choose the single-card General profile. Leave context length, maximum active sequences and batched tokens unset, or override each independently. The public r1 image uses vLLM’s automatic context sizing based on model limits and available device memory.
 
 The P800 Qwen3-0.6B and Qwen3.8-27B profiles enable prefix caching by default. Leave the batch token budget unset for the general 27B profile. On public XRE r1 a manual budget must fit at least one 784-token Mamba alignment block.
 
-On one 96 GiB P800 PCIe with public XRE r1, original BF16 weights and FP16 compute, each arm ran three repeated-prefix requests at concurrency one with about 1,204 input and 96 output tokens, a 1,024-token batch budget and graph size `[1]`. Enabling prefix caching reused 784 tokens per request and reduced median time to first token from 438 ms to 184 ms (58%). In a separate run with caching off, changing only the graph sizes from `[1]` to `[1,2,4]` increased aggregate output from 38.29 to 95.07 tokens/s at concurrency four with 22 input and 96 output tokens per request. These single-card 27B results measure prefix reuse and graph replay separately.
-
-On one 96 GiB P800 PCIe, General automatically fitted a 145,040-token serving context and completed a request with 2,304 input and 16 output tokens. For longer prompts, start with General and test the required length on the target card.
-
 Qwen3-0.6B requests automatic context sizing and lets the engine set the sequence and batch token limits. It enables prefix caching and uses the V1 model runner with `PIECEWISE` graph replay (single-GPU capture sizes `[1,2,4]`). On the tested PCIe node, the public r1 image with the V2 runner and `FULL_DECODE_ONLY` failed in the Kunlun attention operator during warmup.
-
-On one 96 GiB P800 PCIe, this 0.6B profile served a 2,304-token input with a 40,960-token model limit. With four concurrent requests (three waves, 64 input and 64 output tokens each), it produced 468.46 tokens/s. Changing only the capture sizes to [1] produced 119.59 tokens/s. The previous single-sequence eager configuration with prefix caching produced 20.66 tokens/s.
 
 Updating the catalog does not change existing deployments automatically. To revert to eager mode, restore the complete previous eager configuration and evaluate it again. Setting `enforce_eager` to On alone does not establish validation of its combination with the Graph configuration below.
 
@@ -102,7 +96,7 @@ For single-node Qwen3.8-27B TP8, select one host, eight whole 96 GiB P800 PCIe c
 
 The public r1 two-node General profile for 27B accepts TP2 or PP2 with one GPU per node, and TP4 or TP2×PP2 with two per node. Creation and rank command checks cover all four configurations. Hardware generation with this image is pending. Context, active sequences and batched tokens may be left unset. Evaluation displays each rank’s allocated physical GPUs, compute interface, RDMA rails and global degrees. It identifies the node when host RDMA or a usable port is missing, or a current agent reports XDR unavailable. Older agents still check XDR at launch.
 
-The 27B two-node site-image TP8 (four GPUs per node) and TP2 (one per node) profiles use automatic context sizing and leave the active sequence and batch token limits to vLLM. Each setting can be overridden in Web. The TP8 Web chat and eight successful TP2 requests used a fixed 2048-token context. Check the engine startup result for the fitted length in auto mode. TP8 streamed the answer 42 using GPUs 4–7 on both hosts. For other wiring, qualify the four-card group on both hosts with the target image and interfaces, then select one set of physical indexes in Web that is valid on both nodes. With its earlier image, 0.6B PP2 completed Web chat on two GPUs in one node and reached readiness on two nodes with one GPU each.
+The 27B two-node site-image TP8 (four GPUs per node) and TP2 (one per node) profiles use automatic context sizing and leave the active sequence and batch token limits to vLLM. Each setting can be overridden in Web. Verify the four-card group on each host with the target image and network. Select the same validated indexes on both nodes.
 
 ## Validation and Boundaries
 
@@ -120,10 +114,10 @@ Both Hugging Face and ModelScope sources pin original, unquantized weights to a 
 
 <!-- translation-source-sha256: 7c94217e7c58d84cddbba35cd1d81faa3b0d15f6a20b5e528329a94d0b48f731 ## Current Capabilities -->
 
-<!-- translation-source-sha256: 5400dfbbcd0f9be8bfd0a16f05a1e35521cd874caf1f85872db62b7f0118c6a8 ## Images and Model Profiles -->
+<!-- translation-source-sha256: 15a0e2d455a6bb730bd92d9598326582de7ccc3123a48a0cef096bff015e6df3 ## Images and Model Profiles -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 
-<!-- translation-source-sha256: 2663640f55a47397f7f983dd18b90dd46c7fba0da7930978f4e29e2d27b3b66c ## Two-Node Communication Prerequisites -->
+<!-- translation-source-sha256: 960939bec383abdc1fcc203e0b2e659e3edf3f66ebf383747dabaf4565686d36 ## Two-Node Communication Prerequisites -->
 
 <!-- translation-source-sha256: 1e6f0265b44bcd8909e5b22c0207cab620adebfb359d83df1957c7a486032095 ## Validation and Boundaries -->

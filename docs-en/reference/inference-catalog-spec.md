@@ -460,7 +460,7 @@ placement:
   each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
   single node). A profile whose constraint covers the whole instance must check it too; a single-GPU profile writes
   `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`, because `gpu.count != 1` alone lets a multi-GPU group across nodes through.
-  Schema 4 adds `gpu.runtime_driver`, `gpu.tensor_parallel`, `gpu.pipeline_parallel`, and `gpu.data_parallel`. Catalogs using any of these fields must declare schema 4. GPUWorks also evaluates these rules against the effective launch topology after merging advanced arguments, so accepted previews and launch commands agree.
+  `gpu.automatic` indicates platform-selected cards. Only a manual `placement.gpus` selection confirms cards on that node. Echoed `gpu_indexes` and automatic mode are platform selections. Rules may read `gpu.tensor_parallel`, `gpu.pipeline_parallel` and `gpu.data_parallel`. The platform rechecks these rules against the merged launch arguments. The catalog remains at schema 3. Older servers can execute profiles using attributes their interpreter supports.
 - There are only two predeclared built-ins: `accept(gpu_memory_mib_per_device, variables?, prefer?)` and
   `reject(reason)`. `gpu_memory_mib_per_device` is an **admission requirement** (1..16777216 MiB;
   the upper limit only prevents int64 overflow), not an allocation request.
@@ -900,7 +900,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
 
-<!-- translation-source-sha256: e93cbebc1c943f88c39109096e730b75528b008e0517bf61e48f2e5ad887a62a ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: 7c9d7889e9457b8b7b4754089871bfb762351ee087f000bcee658889f35afaa4 ## placement: Starlark Topology Derivation -->
 
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 

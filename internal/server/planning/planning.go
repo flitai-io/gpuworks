@@ -507,7 +507,6 @@ func placementGPU(node *store.Node, indexes []int, automatic bool, parallel para
 		Count: len(indexes), Indexes: append([]int(nil), indexes...), Automatic: automatic,
 		NNodes: parallel.NNodes, TensorParallel: parallel.TP,
 		PipelineParallel: parallel.PP, DataParallel: parallel.DP,
-		RuntimeDriver: strings.ToLower(strings.TrimSpace(node.RuntimeDriver)),
 	}
 	selected := make(map[int]struct{}, len(indexes))
 	for _, index := range indexes {

@@ -2,9 +2,9 @@ package planning
 
 import (
 	"context"
-	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -50,37 +50,41 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 	if err != nil || unresolved {
 		return plan, err
 	}
-	resolver := req.Selection.PlacementResolver()
-	if !placement.UsesLaunchParallelism(resolver) {
+	if !placement.UsesLaunchParallelism(req.Selection.PlacementResolver()) {
 		return plan, nil
 	}
-	effective, err := deploy.LaunchPlacementTopology(req.Engine, plan.Resolved, parallel.NNodes)
-	if err != nil {
+	if err := VerifyRankTopology(req.Engine, plan.Resolved, parallel, req.Node); err != nil {
 		return plan, err
 	}
-	result, err := placement.Resolve(context.Background(), resolver, placementGPU(req.Node, indexes, !req.Placement.OperatorPinned(), effective))
-	if err != nil {
-		return plan, err
-	}
-	if result.Reason != "" {
-		return plan, fmt.Errorf("effective launch topology rejected by template: %s", result.Reason)
-	}
-	expected := parallel.Normalized()
-	if effective.TP != expected.TP || effective.PP != expected.PP || effective.DP != expected.DP || effective.NNodes != expected.NNodes {
-		return plan, fmt.Errorf("effective launch topology does not match placement: set parallelism in the placement fields")
-	}
-	return plan, nil
+	return plan, CheckRankPlacement(context.Background(), req.Node, req.Placement, indexes, parallel, req.Selection.PlacementResolver())
 }
 
-// CheckPinnedRank evaluates the static card selection on this node. Busy
-// cards can still be queued: the resolver reads their identity and layout,
-// not their current occupancy.
-func CheckPinnedRank(ctx context.Context, node *store.Node, selection Placement, degrees parallelism.Spec, resolver string) (string, error) {
-	indexes := selection.GPUIndexes
-	gpu := placementGPU(node, indexes, !selection.OperatorPinned(), degrees)
-	if len(gpu.Names) != len(indexes) {
-		return fmt.Sprintf("node does not own all requested GPU indexes %v", indexes), nil
+// VerifyRankTopology requires the final engine arguments to describe exactly
+// the placement the template accepted, including equal-card-count reshapes.
+func VerifyRankTopology(engine string, launch deploy.ResolvedLaunch, parallel parallelism.Spec, node *store.Node) error {
+	expected := parallel.Normalized()
+	effective, err := deploy.LaunchPlacementTopology(engine, launch, expected.NNodes)
+	if err != nil {
+		return err
 	}
-	result, err := placement.Resolve(ctx, resolver, gpu)
-	return result.Reason, err
+	if effective != expected {
+		return messages.NewProductError(messages.ErrorLaunchTopologyMismatch, "effective launch topology differs from placement", map[string]any{
+			"node": node.DisplayName(), "tp": effective.TP, "pp": effective.PP, "dp": effective.DP, "nnodes": effective.NNodes,
+			"expected_tp": expected.TP, "expected_pp": expected.PP, "expected_dp": expected.DP, "expected_nnodes": expected.NNodes,
+		})
+	}
+	return nil
+}
+
+// CheckRankPlacement evaluates the rule against the cards on one named node.
+// Card occupancy may change while queued, but these hardware facts cannot.
+func CheckRankPlacement(ctx context.Context, node *store.Node, selection Placement, indexes []int, parallel parallelism.Spec, resolver string) error {
+	result, err := placement.Resolve(ctx, resolver, placementGPU(node, indexes, !selection.OperatorPinned(), parallel))
+	if err != nil {
+		return err
+	}
+	if result.Reason != "" {
+		return messages.NewProductError(messages.ErrorDistributedCardSelection, result.Reason, map[string]any{"node": node.DisplayName(), "detail": result.Reason})
+	}
+	return nil
 }

@@ -3,6 +3,7 @@ package planning
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -53,9 +54,9 @@ func ReplicaUnitsOf(dep *store.Deployment, nodes []string) []PDUnit {
 	return []PDUnit{unit}
 }
 
-// WithReplicaUnits writes an ordinary multi-node deployment's replicas into
+// withReplicaUnits writes an ordinary multi-node deployment's replicas into
 // its stored placement, keeping everything else the placement says.
-func WithReplicaUnits(stored string, units []PDUnit) (string, error) {
+func withReplicaUnits(stored string, units []PDUnit, retainCards bool) (string, error) {
 	document := map[string]any{}
 	if stored != "" && stored != "null" {
 		if err := json.Unmarshal([]byte(stored), &document); err != nil {
@@ -64,6 +65,10 @@ func WithReplicaUnits(stored string, units []PDUnit) (string, error) {
 	}
 	if document == nil {
 		document = map[string]any{}
+	}
+	if !retainCards {
+		delete(document, "gpus")
+		delete(document, "gpu_indexes")
 	}
 	document["units"] = units
 	encoded, err := json.Marshal(document)
@@ -169,7 +174,10 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 			return store.ReplicaUnitsPatch{}, messages.NewProductError(messages.ErrorReplicaUnitGPUsInsufficient, fmt.Sprintf("node %s has %d GPUs, the ranks listed on it need %d", node.DisplayName(), node.GPUCount, demand[uuid]), map[string]any{"node": node.DisplayName(), "available": node.GPUCount, "required": demand[uuid]})
 		}
 	}
-	encoded, err := WithReplicaUnits(dep.Placement, units)
+	// Physical card indexes apply only to hosts the operator selected.
+	originalNodes := dep.NodeIDList()
+	retainCards := !slices.ContainsFunc(order, func(uuid string) bool { return !slices.Contains(originalNodes, nodes[uuid].ID) })
+	encoded, err := withReplicaUnits(dep.Placement, units, retainCards)
 	if err != nil {
 		return store.ReplicaUnitsPatch{}, err
 	}

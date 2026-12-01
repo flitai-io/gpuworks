@@ -4,7 +4,7 @@ specs:
 - name: bf16-vllm-kunlun-pcie-tp2-interactive
   scenario: latency
   engine: vllm
-  image: registry.zstack.ai/gpuworks/gpuworks-runner@sha256:47b3f487c3bfa2151116f30c518406aa107ba1c519a3a4624d815a2d571f723c
+  image: registry.example.invalid/gpuworks/runner@sha256:47b3f487c3bfa2151116f30c518406aa107ba1c519a3a4624d815a2d571f723c
   weights:
     quantization: bf16
     sources:
@@ -60,7 +60,7 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-  display_name_zh_cn: TP2 私有镜像 · xpu-smi topo -m 优先 PIX · 手选已过双卡归约的卡对，否则用单卡通用
-  display_name_en: "TP2 private · xpu-smi topo -m · prefer PIX · pin all-reduce pair or TP1"
+  display_name_zh_cn: P800 PCIe · BF16 / FP16 · 单机双卡 TP2（手选卡对）
+  display_name_en: P800 PCIe · BF16 / FP16 · Single-node TP2, pinned pair
   pre_start_script: |
     unset BKCL_SOCKET_IFNAME
