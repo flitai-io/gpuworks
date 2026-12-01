@@ -2,7 +2,7 @@
 
 An app is a feature the platform does not build itself and leaves to a third-party tool, such as an evaluation interface or a data processing tool. An app is one compose file, in the format described in [App Format](../reference/app-format.md). An administrator installs it on the platform and creates instances of its resident service: the platform chooses a node, assigns ports, runs it there as a container, and lets it reach deployed models with an API key of its own.
 
-This page describes what can be done today: install and uninstall apps, create instances, start, stop and delete them, and reveal or reset an instance's gateway key. **The web entry of apps is not implemented yet**: an instance's web port is only on its node's loopback address, and the console cannot open it yet; **jobs cannot run yet**: an app made of jobs only can be installed, but has no instance to create. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
+This page describes what can be done today: install and uninstall apps, create instances, open their web interfaces, start, stop and delete them, and reveal or reset an instance's gateway key. **Jobs cannot run yet**: an app made of jobs only can be installed, but has no instance to create. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
 
 ## Install an app
 
@@ -30,12 +30,31 @@ The platform assigns each instance its web port and gateway port on its node fro
 |---|---|
 | `GPUWORKS_WEB_HOST` | `127.0.0.1` |
 | `GPUWORKS_WEB_PORT` | the instance's web port |
-| `GPUWORKS_BASE_PATH` | `/app/<instance name>/` in entry mode `path`, `/` otherwise |
+| `GPUWORKS_BASE_PATH` | `/app/<instance name>` in entry mode `path`, `/` otherwise |
+| `GPUWORKS_IDENTITY_SECRET` | The instance's identity secret, to verify the `X-GPUWorks-Identity` header with (see below) |
 | `GPUWORKS_GATEWAY_URL`, `OPENAI_BASE_URL` | `http://127.0.0.1:<gateway port>/v1` |
 | `GPUWORKS_GATEWAY_KEY`, `OPENAI_API_KEY` | the instance's gateway key |
 | `GPUWORKS_APP_DATA`, `GPUWORKS_INSTANCE_DATA` | the two data directories above |
 
 The agent also sets the node's proxy (`HTTP_PROXY` and the rest; `NO_PROXY` always holds the loopback), `TZ`, and `DOCKER_HOST` when the app has a code sandbox.
+
+## Open an instance's web interface
+
+An instance with a web interface is opened by its entry mode: `entry_mode` in the list and the detail says which, `entry_path` and `entry_port` where.
+
+**Entry mode `path`: `/app/<instance name>/` on the console's own origin.** Only an app that is trusted (`trusted: true` when installed) and whose resident service declares `web.base_path: true` is opened this way. The instance starts with `GPUWORKS_BASE_PATH=/app/<instance name>` and serves its pages below that prefix; the platform forwards the path as it is, without stripping the prefix. Opening it takes the console's login session (the session cookie), and in this version administrators only: a browser that is not signed in is sent to the sign-in page (`/login?next=<the path>`), a non-administrator gets 403. `/app/<instance name>` redirects 308 to `/app/<instance name>/`; an instance that is not running answers a short 503 page.
+
+**What trusting an app means.** A page on the same origin shares it with the console: its scripts can call the console's API as the signed-in administrator (the browser sends the session cookie; HttpOnly only keeps scripts from reading the cookie itself). So mark an app trusted only when you trust its code. The platform strips the credentials it could take directly: the platform cookies of the request (the session cookie and every cookie whose name starts with `gpuworks_`) and its `Authorization` header never reach the app; the app can set cookies only for its own prefix (one without a path gets `/app/<instance name>/`; one with a path outside the prefix, with a `Domain`, or under a platform cookie's name is dropped), and the `Service-Worker-Allowed` and `Clear-Site-Data` response headers are removed. The reasoning is in [ADR 0095](../adr/0095-app-web-entries.md).
+
+**Entry mode `port`: an entry port and an origin of its own per instance.** An app that is not trusted, or does not work below a sub-path, is opened this way, and its pages cannot reach the console's session. The entry port pool is off by default; turn it on with `apps_listen` in server.yaml (see the [configuration reference](../reference/configuration.md)), for example:
+
+```yaml
+apps_listen: ["0.0.0.0:28801-28810"]
+```
+
+Each entry is `IP:port` or `IP:start-end`, ports 1024 or above, at most 100 in all, none of them a port `listen` uses; a change takes effect when the server restarts. An instance takes a free port from the pool when it is created; with the pool full or off it has no entry port (`entry_port` 0, and the console shows no web entry), and it is given one when it is opened once a port is free. The console opens an instance by calling `POST /api/v1/app-instances/{id}/ticket` for an address with a one-time ticket; when the browser visits it, the entry trades the ticket for a cookie of that port alone and redirects to the address without the ticket. From then on the instance opens while the cookie is valid, the login session that asked for it is still signed in, and it is still the same administrator's; a rebuilt instance (a new generation) has to be opened again. Browsers must reach the entry ports: open them in any firewall or reverse proxy in between.
+
+**How an app knows who is asking.** In both modes every request the platform forwards carries an `X-GPUWorks-Identity` header naming the account, signed with the instance's own secret (`GPUWORKS_IDENTITY_SECRET`) and valid for 60 seconds; a header of that name the browser sent is replaced. Its format and how to verify it are in [App Format](../reference/app-format.md#身份头).
 
 ## An instance's state
 
@@ -65,9 +84,10 @@ Each instance has a gateway key of its own, owned by the administrator who creat
 
 An app reaches models through its gateway port on its node's loopback: the agent listens there, and carries each connection over its connection to the server (on the data lane when there is one) to the server's `/v1` gateway, which authenticates it by key like any other client, admitting only this instance's own key and only from the node it runs on.
 
-<!-- translation-source-sha256: 4de81e60739379ca721078310898d3b5b3d6df123e27e3d351186fc73d74c4be # Install Apps and Run Instances -->
+<!-- translation-source-sha256: 4dd58693560cfa14e349b70c8c6176c6f9b6336eb63fecffbb2ecbff844d2a39 # Install Apps and Run Instances -->
 <!-- translation-source-sha256: f48a63b4f4d1d288ca2ca29f95b7f3985d5266d281508c6741e59595a44aaa90 ## Install an app -->
-<!-- translation-source-sha256: 108d1e9bb2177b1b31cf5c8efa6fc25b7cca31b7533dcf2668a3ee782ac94426 ## Create an instance -->
+<!-- translation-source-sha256: b8b894c1fc14ab387d9d1ea133a7508c39cce3ed3ee981cdfe5bd1660b2421c0 ## Create an instance -->
+<!-- translation-source-sha256: 7ab1899b7d33aba97e7a048233feb4eb045166d15e601e23f4f873c22ea39952 ## Open an instance's web interface -->
 <!-- translation-source-sha256: 5bfdd2a41cea5c881549541e75db95b49348f688d9de5e9907de437be041ef5a ## An instance's state -->
 <!-- translation-source-sha256: 9a40cd2896c1005b3163f778760fb61e3511c954e8673ee3330c18210b0121d3 ## Start, stop, restart and delete -->
 <!-- translation-source-sha256: 5bc7500b601945b074277b1e54f06084a164be237f8f15669a018a52909f6ea3 ## The gateway key -->

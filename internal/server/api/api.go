@@ -555,6 +555,15 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	})
 	r.Get("/healthz", a.health)
 
+	// App instances in entry mode path, below the console's origin
+	// (apps.go). Registered before the SPA fallback, which would otherwise
+	// answer every /app/ path with the console. The methods a web page
+	// uses; CONNECT and TRACE are not passed to an app.
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions} {
+		r.Method(method, "/app/*", http.HandlerFunc(a.appPath))
+	}
+
 	// SPA fallback for everything else.
 	if d.UIHandler != nil {
 		r.Handle("/*", d.UIHandler)

@@ -158,7 +158,8 @@ compose 文件里的变量只接受两种写法：`${NAME}` 和 `${NAME:-默认�
 |---|---|---|
 | `GPUWORKS_WEB_PORT` | 平台分配给 Web 界面的节点端口 | `web` |
 | `GPUWORKS_WEB_HOST` | `127.0.0.1` | `web` |
-| `GPUWORKS_BASE_PATH` | 入口给界面的子路径 | `web.base_path: true` |
+| `GPUWORKS_BASE_PATH` | 入口给界面的子路径：入口方式 `path` 时为 `/app/<实例名>`（不带结尾的 `/`），否则为 `/` | `web.base_path: true` |
+| `GPUWORKS_IDENTITY_SECRET` | 校验[身份头](#身份头)的密钥，每个实例一个（64 位十六进制）；不经平台时为空 | `web` |
 | `GPUWORKS_GATEWAY_URL` | 模型网关地址（`.../v1`） | `gateway: true` |
 | `GPUWORKS_GATEWAY_KEY` | 模型网关 key | `gateway: true` |
 | `GPUWORKS_GATEWAY_PORT` | 模型网关在节点上的端口 | `gateway: true` |
@@ -172,6 +173,35 @@ compose 文件里的变量只接受两种写法：`${NAME}` 和 `${NAME:-默认�
 - 以 `GPUWORKS_` 开头的其他名字报 `APP_PLATFORM_VARIABLE_UNKNOWN`。
 - 常驻服务只能用平台变量；其他变量报 `APP_VARIABLE_IN_RESIDENT`，请写字面值。
 - 字符串形式的 `command`/`entrypoint` 里，变量的默认值不能含空白、引号或反斜杠（compose 先代入再分词，会分出不同的词），也不能引用任务参数；需要时写成列表。
+
+## 身份头
+
+平台的网页入口转发给应用的每个请求都带 `X-GPUWorks-Identity` 头，说明是哪个账号在访问；浏览器自己带来的同名头会被替换，所以应用可以据此识别用户，而不必自己做登录。值是两段 base64url（不带填充）用 `.` 连接：
+
+```
+<payload>.<signature>
+payload   = base64url(JSON)
+signature = base64url(HMAC-SHA256(key = the string of GPUWORKS_IDENTITY_SECRET as given, message = the ASCII text of <payload>))
+```
+
+JSON 的字段：
+
+| 键 | 类型 | 含义 |
+|---|---|---|
+| `uid` | 整数 | 账号的数字 ID |
+| `usr` | 字符串 | 用户名 |
+| `role` | 字符串 | `admin` 或 `user`（这一版只有管理员能打开应用） |
+| `ins` | 字符串 | 请求访问的实例名 |
+| `iat` | 整数 | 签发时间，Unix 秒 |
+| `exp` | 整数 | 过期时间，Unix 秒（签发后 60 秒） |
+
+校验：用常量时间比较核对签名，再解码 JSON，当前时间不小于 `exp` 即拒绝。密钥每个实例一个，由平台的主密钥派生，同一实例在 server 重启后不变；它只能校验发给本实例的头，签不出发给其他实例的头。`GPUWORKS_IDENTITY_SECRET` 为空（不经平台运行）时没有可信的身份，应用不应相信任何身份头。仓库里的 `apps/internal/runkit` 有一个只用标准库的 Go 实现（`VerifyIdentity`），平台的签名与它用同一组测试向量核对：密钥 `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`，身份 `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`，头的值是
+
+```
+eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3OTYxMjY0MDAsImV4cCI6MTc5NjEyNjQ2MH0.9K4BAaXcG96E0F5TKy4RuDD_hmvZGMqgJ9Lf7FuWpGU
+```
+
+**子路径。** 入口方式为 `path` 的实例（应用被信任、常驻服务声明 `web.base_path: true`）在控制台同源的 `/app/<实例名>/` 下打开，`GPUWORKS_BASE_PATH` 是 `/app/<实例名>`；平台原样转发路径，不去掉前缀，应用的每个页面、资源与接口都要在这个前缀下，`/app/<实例名>` 由平台跳到 `/app/<实例名>/`。请求里不会有控制台的 cookie 与 `Authorization` 头，应用设置的 cookie 只在它的前缀内有效（见[安装应用并运行实例](../how-to/run-apps.md#打开实例的网页)）。入口方式为 `port` 时应用在自己的源的根路径下，`GPUWORKS_BASE_PATH` 是 `/`。
 
 ## 任务必须遵守的四条规则
 

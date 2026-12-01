@@ -42,6 +42,7 @@ func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string
 	cfg.Sections = file.Extensions
 	cfg.Plugins = file.Plugins
 	cfg.TLSCertFile, cfg.TLSKeyFile = file.TLSCertFile, file.TLSKeyFile
+	cfg.AppsListen = append([]string(nil), file.AppsListen...)
 	cfg.OutboundAllowPrivateHosts = append([]string(nil), file.OutboundAllowPrivateHosts...)
 	cfg.OutboundRestrictPrivateHosts = file.OutboundRestrictPrivateHosts
 	if len(file.StorageProbeRoots) > 0 {

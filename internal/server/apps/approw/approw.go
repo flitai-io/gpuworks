@@ -29,6 +29,7 @@ const (
 	ChangeState     = "state"   // a state the server set
 	ChangeStatus    = "status"  // what its node reported
 	ChangeDeleted   = "deleted" // the instance is gone
+	ChangeEntry     = "entry"   // it was given an entry port
 )
 
 // Sources of an installed app.

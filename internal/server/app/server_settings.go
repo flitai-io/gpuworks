@@ -220,6 +220,9 @@ func (s *serverSettings) UpdateListen(update dto.ServerListenUpdate, localAddr s
 	if err := next.Validate(); err != nil {
 		return dto.ServerListen{}, &api.ServerSettingsError{Code: api.ErrorServerListenInvalid, Fallback: err.Error(), Params: map[string]any{"reason": err.Error()}}
 	}
+	if err := serverconfig.ValidateApps(s.cfg.AppsListen, next); err != nil {
+		return dto.ServerListen{}, &api.ServerSettingsError{Code: api.ErrorServerListenInvalid, Fallback: err.Error(), Params: map[string]any{"reason": err.Error()}}
+	}
 	if s.cfg.TLSCertFile != "" || s.cfg.TLSKeyFile != "" {
 		candidate := s.cfg
 		candidate.Listen = next

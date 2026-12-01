@@ -80,6 +80,7 @@ func TestVariableProblems(t *testing.T) {
 		{"data directory in environment", doc("", webService(env("${GPUWORKS_APP_DATA:-./d}"))), []string{"services.web.environment.V " + CodeDataVariablePlacement}},
 		{"web port without web", doc("", webService(`command: [serve, "${GPUWORKS_WEB_PORT:-80}"]`)), []string{"services.web.command[1] " + CodeVariableNeedsCapability}},
 		{"web host on a job", doc("", jobService([]string{`command: [serve, "${GPUWORKS_WEB_HOST:-0.0.0.0}"]`}, nil)), []string{"services.burn.command[1] " + CodeVariableNeedsCapability}},
+		{"identity secret without web", doc("", webService(env("${GPUWORKS_IDENTITY_SECRET:-}"))), []string{"services.web.environment.V " + CodeVariableNeedsCapability}},
 		{"base path without base_path", doc("", webService(web, env("${GPUWORKS_BASE_PATH:-/}"))), []string{"services.web.environment.V " + CodeVariableNeedsCapability}},
 		{"gateway without gateway", doc("", webService(env("${GPUWORKS_GATEWAY_KEY:-}"))), []string{"services.web.environment.V " + CodeVariableNeedsCapability}},
 		{"unsafe default in a string command", doc("", webService(gw, `command: "run ${GPUWORKS_GATEWAY_KEY:-a b}"`)), []string{"services.web.command " + CodeCommandDefault}},

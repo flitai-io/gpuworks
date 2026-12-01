@@ -158,7 +158,8 @@ Platform variables:
 |---|---|---|
 | `GPUWORKS_WEB_PORT` | The node port the platform assigns to the web interface | `web` |
 | `GPUWORKS_WEB_HOST` | `127.0.0.1` | `web` |
-| `GPUWORKS_BASE_PATH` | The sub-path the entry gives the interface | `web.base_path: true` |
+| `GPUWORKS_BASE_PATH` | The sub-path the entry gives the interface: `/app/<instance name>` (no trailing `/`) in entry mode `path`, `/` otherwise | `web.base_path: true` |
+| `GPUWORKS_IDENTITY_SECRET` | The secret to verify the [identity header](#身份头) with, one per instance (64 hexadecimal digits); empty without the platform | `web` |
 | `GPUWORKS_GATEWAY_URL` | The model gateway address (`.../v1`) | `gateway: true` |
 | `GPUWORKS_GATEWAY_KEY` | The model gateway key | `gateway: true` |
 | `GPUWORKS_GATEWAY_PORT` | The model gateway's port on the node | `gateway: true` |
@@ -172,6 +173,35 @@ Rules:
 - Any other name starting with `GPUWORKS_` is `APP_PLATFORM_VARIABLE_UNKNOWN`.
 - The resident service uses platform variables only; any other variable is `APP_VARIABLE_IN_RESIDENT`: write a literal.
 - In a `command`/`entrypoint` written as one string, a variable's default may not contain whitespace, quotes or backslashes (compose substitutes before splitting and would split it into other words), and a job parameter may not be used; write a list instead.
+
+## Identity Header
+
+Every request the platform's web entry forwards to an app carries an `X-GPUWorks-Identity` header naming the account that is asking; a header of that name the browser sent is replaced, so an app can tell who the user is without a sign-in of its own. The value is two unpadded base64url parts joined by `.`:
+
+```
+<payload>.<signature>
+payload   = base64url(JSON)
+signature = base64url(HMAC-SHA256(key = the string of GPUWORKS_IDENTITY_SECRET as given, message = the ASCII text of <payload>))
+```
+
+The JSON keys:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `uid` | integer | The account's numeric ID |
+| `usr` | string | The username |
+| `role` | string | `admin` or `user` (only administrators open apps in this version) |
+| `ins` | string | The instance name the request is for |
+| `iat` | integer | When it was issued, unix seconds |
+| `exp` | integer | When it expires, unix seconds (60 seconds after issue) |
+
+To verify: compare the signature in constant time, then decode the JSON, and refuse it once the current time is at or past `exp`. Each instance has its own secret, derived from the platform's master secret, the same for the same instance across server restarts; it verifies only the headers meant for its instance and cannot sign one for another. With `GPUWORKS_IDENTITY_SECRET` empty (running without the platform) there is no trusted identity, and an app should trust no identity header. The repository's `apps/internal/runkit` has a standard-library-only Go implementation (`VerifyIdentity`), and the platform's signer is checked against the same test vector: secret `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`, identity `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`, header value
+
+```
+eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3OTYxMjY0MDAsImV4cCI6MTc5NjEyNjQ2MH0.9K4BAaXcG96E0F5TKy4RuDD_hmvZGMqgJ9Lf7FuWpGU
+```
+
+**The sub-path.** An instance in entry mode `path` (the app trusted, its resident service declaring `web.base_path: true`) is opened at `/app/<instance name>/` on the console's own origin, and `GPUWORKS_BASE_PATH` is `/app/<instance name>`; the platform forwards the path as it is, without stripping the prefix, so every page, asset and API of the app must be below it, and the platform redirects `/app/<instance name>` to `/app/<instance name>/`. Requests carry none of the console's cookies and no `Authorization` header, and the cookies the app sets hold only within its prefix (see [Install Apps and Run Instances](../how-to/run-apps.md#打开实例的网页)). In entry mode `port` the app is at the root of an origin of its own and `GPUWORKS_BASE_PATH` is `/`.
 
 ## The Four Rules a Job Follows
 
@@ -328,7 +358,8 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 5db9bead2d0dbf44c91340287d30dbdbe1a0c39a957b67212ed483da5174d03a ### Data Directories -->
 <!-- translation-source-sha256: 90362281c0de19accbf4f7a5dac1853f5f04d000cbfac9492a303d56339ffcd1 ## Service x-gpuworks -->
 <!-- translation-source-sha256: a6f99c8bb196d19e0c79959659b2159f455e9bf7f71b73d7ac28d499b4060e74 ## Job x-gpuworks.job -->
-<!-- translation-source-sha256: d4f825ef40a9018f4d42b038d56142773be7993d3e3a3e5f07ea733d5291b044 ## Variables -->
+<!-- translation-source-sha256: 34849d6ec9a92638b8082e668b565713264e747dcfd5c19e992663b5a4216a58 ## Variables -->
+<!-- translation-source-sha256: 4bda89cddf28231b33210a92bd3d697f3f7c8c349e5df1d7cf89c00d9a7ee10c ## Identity Header -->
 <!-- translation-source-sha256: 71fac699b56664930e7fafa7c6d0869de6a0b5c1219049c5e332c0900a9711a0 ## The Four Rules a Job Follows -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->

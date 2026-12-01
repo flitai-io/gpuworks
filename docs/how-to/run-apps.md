@@ -2,7 +2,7 @@
 
 应用（app）是平台自己不做、交给第三方工具的功能，例如评测界面、数据处理工具。一个应用就是一份 compose 文件，格式见[应用格式](../reference/app-format.md)。管理员把它安装到平台上，再为它的常驻服务创建实例：平台选节点、分端口、在节点上以容器运行它，并让它用自己的 API key 访问已部署的模型。
 
-本页描述现在能做的事：安装与卸载应用、创建实例、启停与删除实例、查看与重置实例的网关 key。**应用的网页入口还没有实现**：实例的网页端口只在它所在节点的回环地址上，控制台还不能打开它；**任务（Job）还不能运行**：只有任务的应用可以安装，但不能创建实例。下文的操作都只对管理员开放，接口见 [API 参考的 Apps 一节](../reference/api.md#apps应用)。
+本页描述现在能做的事：安装与卸载应用、创建实例、打开实例的网页、启停与删除实例、查看与重置实例的网关 key。**任务（Job）还不能运行**：只有任务的应用可以安装，但不能创建实例。下文的操作都只对管理员开放，接口见 [API 参考的 Apps 一节](../reference/api.md#apps应用)。
 
 ## 安装应用
 
@@ -30,12 +30,31 @@
 |---|---|
 | `GPUWORKS_WEB_HOST` | `127.0.0.1` |
 | `GPUWORKS_WEB_PORT` | 实例的网页端口 |
-| `GPUWORKS_BASE_PATH` | 入口方式为 `path` 时是 `/app/<实例名>/`，否则是 `/` |
+| `GPUWORKS_BASE_PATH` | 入口方式为 `path` 时是 `/app/<实例名>`，否则是 `/` |
+| `GPUWORKS_IDENTITY_SECRET` | 实例的身份密钥，用来校验 `X-GPUWorks-Identity` 头（见下文） |
 | `GPUWORKS_GATEWAY_URL`、`OPENAI_BASE_URL` | `http://127.0.0.1:<网关端口>/v1` |
 | `GPUWORKS_GATEWAY_KEY`、`OPENAI_API_KEY` | 实例的网关 key |
 | `GPUWORKS_APP_DATA`、`GPUWORKS_INSTANCE_DATA` | 上面两个数据目录 |
 
 agent 另外设置节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）、`TZ`，以及有代码沙箱时的 `DOCKER_HOST`。
+
+## 打开实例的网页
+
+有网页的实例按入口方式打开，列表与详情里的 `entry_mode` 给出方式，`entry_path`、`entry_port` 给出地址。
+
+**入口方式 `path`：控制台同源的 `/app/<实例名>/`。** 只有被信任（安装时 `trusted: true`）、且常驻服务声明了 `web.base_path: true` 的应用用这种方式。实例以 `GPUWORKS_BASE_PATH=/app/<实例名>` 启动，自己在这个前缀下提供页面；平台原样转发路径，不去掉前缀。打开它要用控制台的登录会话（会话 cookie），这一版只对管理员开放：没登录的浏览器被带到登录页（`/login?next=<原路径>`），非管理员回 403。`/app/<实例名>` 会 308 到 `/app/<实例名>/`；实例没在运行时是一个简短的 503 页面。
+
+**信任意味着什么。** 同源的页面与控制台共享一个源：它的脚本能以当前管理员的身份调用控制台的接口（浏览器会带上会话 cookie，HttpOnly 只挡住脚本读取 cookie 本身）。所以只有你信任它的代码时才把应用标为信任。平台转发时去掉了它能直接拿到的凭据：请求里的平台 cookie（会话 cookie 及所有 `gpuworks_` 开头的 cookie）和 `Authorization` 头不会到达应用；应用只能为自己的前缀设置 cookie（不带路径的补上 `/app/<实例名>/`，路径在前缀外、带 `Domain`、或与平台 cookie 同名的都丢弃），`Service-Worker-Allowed` 与 `Clear-Site-Data` 响应头被去掉。设计取舍见 [ADR 0095](../adr/0095-app-web-entries.md)。
+
+**入口方式 `port`：每个实例一个入口端口、一个独立的源。** 不被信任、或不支持子路径的应用用这种方式，页面拿不到控制台的会话。入口端口池默认关闭，在 server.yaml 里用 `apps_listen` 打开（见[配置参考](../reference/configuration.md)），例如：
+
+```yaml
+apps_listen: ["0.0.0.0:28801-28810"]
+```
+
+每项是 `IP:端口` 或 `IP:起-止`，端口不小于 1024、合计至多 100 个，不能与 `listen` 用到的端口重复；改动后重启 server 生效。实例创建时从池里拿一个空闲端口，池满或没有开时实例没有入口端口（`entry_port` 为 0，控制台显示没有网页入口），等有端口空出来后打开它时再分配。控制台打开实例时调用 `POST /api/v1/app-instances/{id}/ticket`，得到带一次性票据的地址；浏览器访问它时，入口用票据换一个只属于这个端口的 cookie，并跳回去掉票据的地址。之后只要 cookie 有效、发起的登录会话还在、而且还是同一个管理员，就能访问；实例重建（换代）后要重新打开。入口端口需要从浏览器可达：有防火墙或反向代理时要一并放行。
+
+**应用怎么知道是谁。** 两种方式下，平台转发的每个请求都带 `X-GPUWorks-Identity` 头，说明发起请求的账号，用实例自己的密钥（`GPUWORKS_IDENTITY_SECRET`）签名，有效 60 秒；浏览器自己带来的同名头会被替换。格式与校验方法见[应用格式](../reference/app-format.md#身份头)。
 
 ## 实例的状态
 

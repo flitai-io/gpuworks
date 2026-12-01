@@ -1,16 +1,20 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/appentry"
 	"gpuworks.ai/gpuworks/internal/server/apps"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -46,6 +50,13 @@ type appsRig struct {
 
 func newAppsRig(t *testing.T) *appsRig {
 	t.Helper()
+	return newAppsRigWith(t, nil, nil)
+}
+
+// newAppsRigWith is newAppsRig with an entry port pool and the node's
+// loopback reached through tunnel.
+func newAppsRigWith(t *testing.T, pool []int, tunnel appentry.Tunneler) *appsRig {
+	t.Helper()
 	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -79,9 +90,54 @@ func newAppsRig(t *testing.T) *appsRig {
 	if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}
-	svc := apps.New(apps.Options{Store: st, Nodes: appsNodes{uuid: node.UUID}, Bus: st.Bus, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	h := Router(Deps{AuthSigner: signer, Store: st, Apps: svc})
+	identity := appentry.NewIdentityKeys(appsTestMaster)
+	svc := apps.New(apps.Options{Store: st, Nodes: appsNodes{uuid: node.UUID}, Bus: st.Bus, EntryPorts: pool,
+		IdentitySecret: identity.Secret, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if tunnel == nil {
+		tunnel = unreachableTunnel{}
+	}
+	entry, err := appentry.New(appentry.Options{Instances: svc, Tunneler: tunnel, Sessions: appsSessions{st: st},
+		Ports: pool, Key: []byte(strings.Repeat("k", 32)), Identity: identity, CookieTTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Router(Deps{AuthSigner: signer, Store: st, Apps: appsWithEntry{Service: svc, entry: entry}})
 	return &appsRig{tokenRig: &tokenRig{t: t, h: h, st: st, session: session}, viewer: viewer, node: node}
+}
+
+const appsTestMaster = "api-apps-entry-master"
+
+// appsWithEntry is apps with the web entry beside them, as the server
+// assembles them.
+type appsWithEntry struct {
+	*apps.Service
+	entry *appentry.Service
+}
+
+func (x appsWithEntry) Ticket(ctx context.Context, id, origin, session string, userID uint) (dto.AppTicket, error) {
+	return x.entry.Ticket(ctx, id, origin, session, userID)
+}
+
+func (x appsWithEntry) ServeAppPath(w http.ResponseWriter, r *http.Request, user auth.Claims) {
+	x.entry.ServePath(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: user.Role})
+}
+
+// appsSessions answers for sessions from the store, as the server does.
+type appsSessions struct{ st *store.Store }
+
+func (s appsSessions) SessionUser(hash string) (appentry.User, bool) {
+	u, _, err := s.st.ManagementSessionByHash(hash)
+	if err != nil {
+		return appentry.User{}, false
+	}
+	return appentry.User{ID: u.ID, Username: u.Username, Role: u.Role}, true
+}
+
+// unreachableTunnel is a node whose tunnel never opens.
+type unreachableTunnel struct{}
+
+func (unreachableTunnel) OpenTunnel(context.Context, string, string) (net.Conn, error) {
+	return nil, errors.New("node not connected")
 }
 
 const appsWebApp = "name: hello\nx-gpuworks:\n  schema: 2\n  title: {en: Hello, zh: 你好}\n  description: {en: A web app, zh: 网页应用}\n" +
@@ -109,6 +165,7 @@ func TestAppsRoutesNeedAnAdministrator(t *testing.T) {
 		{http.MethodPost, "/api/v1/app-instances/app-0123456789ab/restart"},
 		{http.MethodPost, "/api/v1/app-instances/app-0123456789ab/gateway-key/reveal"},
 		{http.MethodPost, "/api/v1/app-instances/app-0123456789ab/gateway-key/reset"},
+		{http.MethodPost, "/api/v1/app-instances/app-0123456789ab/ticket"},
 	} {
 		if rec := r.do("", route[0], route[1], ""); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a session: %d", route[0], route[1], rec.Code)
@@ -235,7 +292,7 @@ func TestAppInstanceRoutes(t *testing.T) {
 	for key, want := range map[string]any{
 		"name": "hello", "app": "hello", "node_uuid": r.node.UUID, "storage_id": float64(0), "storage_name": "",
 		"desired": "running", "state": "pending", "code": "", "message": "", "progress": float64(0),
-		"generation": float64(1), "entry_mode": "port", "entry_port": float64(0),
+		"generation": float64(1), "entry_mode": "port", "entry_port": float64(0), "entry_path": "",
 	} {
 		if inst[key] != want {
 			t.Errorf("instance.%s = %#v, want %#v", key, inst[key], want)

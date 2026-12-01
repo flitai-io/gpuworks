@@ -31,6 +31,7 @@ listen:                    # 示例地址：管理网 192.0.2.10、节点网 198
     - 198.51.100.10:8800
   gateway:                 # 推理 API /v1；不写则同 console
     - 203.0.113.10:8800
+apps_listen: ["192.0.2.10:28801-28810"] # 应用入口端口池；不写即关闭
 data_dir: /opt/gpuworks/server/data
 log:
   file: /opt/gpuworks/server/logs/gpuworks-server.log
@@ -57,6 +58,7 @@ auth:
 | `listen.console` | 首启检测 | Web 控制台与管理 API 的 `IP:端口` 列表 | `--addr`（替换整个 listen 节，所有功能用这一个地址） |
 | `listen.agent` | 同 console | agent 长连接、安装脚本、agent 下载；安装命令指向这里 | 同上 |
 | `listen.gateway` | 同 console | OpenAI 兼容 `/v1` | 同上 |
+| `apps_listen` | 空（关闭） | 应用入口端口池：入口方式 `port` 的应用实例各占一个端口、作为独立的源打开（见[打开实例的网页](../how-to/run-apps.md#打开实例的网页)）。每项是 `IP:端口` 或 `IP:起-止`（IP 字面值），端口不小于 1024、合计至多 100 个、不能重复，也不能是 `listen` 用到的端口；开了原生 TLS 时入口端口同样用 TLS。不写时这类实例没有网页入口。只能编辑文件，重启生效；更早的版本不认识这个键、会拒绝启动，降级前先删掉这一行 | — |
 | `data_dir` | `./data` | 数据库、master.key、指标与日志库、推理目录包等 | `--data`（数据库路径另可 `--db`） |
 | `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`、10MB、20 | 服务自身日志的文件与轮转（`max_size` 用 KB/MB/GB，1024 进制）；留空的项取默认值 | `--log-file`、`--log-max-size`、`--log-keep` |
 | `log.level` | info | 日志级别：`debug` / `info` / `warn` / `error`，其他值按 info | `--log-level` |

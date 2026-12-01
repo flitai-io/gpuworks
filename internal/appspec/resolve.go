@@ -23,6 +23,9 @@ type Values struct {
 	GatewayPort  int
 	AppData      string // the node's path of ${GPUWORKS_APP_DATA}
 	InstanceData string // the node's path of ${GPUWORKS_INSTANCE_DATA}
+	// IdentitySecret verifies the identity header the entry adds to every
+	// request to the web interface.
+	IdentitySecret string
 }
 
 func (v Values) lookup(name string) string {
@@ -49,6 +52,8 @@ func (v Values) lookup(name string) string {
 		return v.AppData
 	case VarInstanceData:
 		return v.InstanceData
+	case VarIdentitySecret:
+		return v.IdentitySecret
 	}
 	return ""
 }

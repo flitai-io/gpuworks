@@ -124,6 +124,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	r.svc = New(Options{Store: st, Nodes: r.nodes, Bus: b, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		IdentitySecret: func(id string) string { return "identity-" + id },
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			r.plans = append(r.plans, image)
 			if r.planErr != nil {

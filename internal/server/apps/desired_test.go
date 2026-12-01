@@ -25,7 +25,7 @@ func wantNotes(inst approw.Instance, storage uint, key, basePath string) proto.A
 		Entrypoint:          []string{"notes"},
 		Command:             []string{"serve", "--port", strconv.Itoa(inst.WebPort), "--host", "127.0.0.1", "--base", basePath},
 		Env: map[string]string{
-			"MODEL_URL": gateway, "MODEL_KEY": key, "MODE": "plain",
+			"MODEL_URL": gateway, "MODEL_KEY": key, "MODE": "plain", "IDENTITY_SECRET": "identity-" + inst.ID,
 			"OPENAI_BASE_URL": gateway, "OPENAI_API_KEY": key,
 		},
 		Mounts: []proto.AppMount{
@@ -47,7 +47,7 @@ func TestNodeAppStatesRenderTheComposeFile(t *testing.T) {
 		trusted bool
 		base    func(name string) string
 	}{
-		{"path", true, func(name string) string { return "/app/" + name + "/" }},
+		{"path", true, func(name string) string { return "/app/" + name }},
 		{"port", false, func(string) string { return "/" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

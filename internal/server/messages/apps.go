@@ -44,4 +44,17 @@ const (
 	// into what its node runs ({count} problems, the first {first}); set as
 	// the instance's state by the server.
 	ErrorAppSpecUnresolved = "APP_SPEC_UNRESOLVED"
+	// ErrorAppEntryNotPort: instance {name} is not opened on an entry port;
+	// its entry mode is {mode} (path: open /app/<name>/; none: it has no web
+	// interface).
+	ErrorAppEntryNotPort = "APP_ENTRY_NOT_PORT"
+	// ErrorAppEntryNotConfigured: the server has no app entry ports
+	// (apps_listen in server.yaml).
+	ErrorAppEntryNotConfigured = "APP_ENTRY_NOT_CONFIGURED"
+	// ErrorAppEntryPortsExhausted: every one of the {ports} app entry ports
+	// is taken.
+	ErrorAppEntryPortsExhausted = "APP_ENTRY_PORTS_EXHAUSTED"
+	// ErrorAppEntryBusy: the app entry holds as many unused tickets as it
+	// keeps; retry shortly.
+	ErrorAppEntryBusy = "APP_ENTRY_BUSY"
 )

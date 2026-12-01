@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // Apps (docs/how-to/run-apps.md): the installed apps and their instances.
@@ -34,6 +37,14 @@ type AppsService interface {
 	Delete(ctx context.Context, id string) error
 	RevealKey(ctx context.Context, id string) (string, error)
 	ResetKey(ctx context.Context, id string, userID uint) error
+
+	// Ticket signs the one-time URL opening an instance in entry mode port
+	// from the console at consoleOrigin, for the session sessionHash of
+	// user userID.
+	Ticket(ctx context.Context, id, consoleOrigin, sessionHash string, userID uint) (dto.AppTicket, error)
+	// ServeAppPath serves a request below /app/<name>/ for user, an
+	// authenticated administrator.
+	ServeAppPath(w http.ResponseWriter, r *http.Request, user auth.Claims)
 }
 
 // appErrorStatus is the HTTP status of each app product error; any other
@@ -44,6 +55,7 @@ var appErrorStatus = map[string]int{
 	messages.ErrorAppFileInvalid:         http.StatusUnprocessableEntity,
 	messages.ErrorAppInstanceNameInvalid: http.StatusBadRequest,
 	messages.ErrorAppStorageUnavailable:  http.StatusBadRequest,
+	messages.ErrorAppEntryBusy:           http.StatusServiceUnavailable,
 }
 
 // appsReady answers 503 when no apps service is wired.
@@ -214,6 +226,56 @@ func (a *apiHandlers) resetAppKey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// appTicket signs the URL the console opens an instance in entry mode port
+// with. The ticket is bound to the login session that asked for it (the
+// entry checks it is still valid and still its user's) and to the console
+// origin the request was checked against.
+func (a *apiHandlers) appTicket(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	claims, ok := a.claimsFromRequest(r)
+	if !ok || claims.SessionID == "" {
+		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+		return
+	}
+	ticket, err := a.d.Apps.Ticket(r.Context(), chi.URLParam(r, "id"), a.managementRequestOrigin(r), claims.SessionID, claims.UserID)
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, ticket)
+}
+
+// appPath serves /app/<instance name>/... (ADR 0095) for a signed-in
+// administrator, by the session cookie only: the page is the app's, and
+// whatever Authorization it sends is its own. A browser without a session
+// is sent to sign in and come back; anything else is answered 401.
+func (a *apiHandlers) appPath(w http.ResponseWriter, r *http.Request) {
+	if a.d.Apps == nil {
+		http.NotFound(w, r)
+		return
+	}
+	claims, err := a.cookieSessionClaims(r)
+	switch {
+	case err == nil:
+	case (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.Contains(r.Header.Get("Accept"), "text/html") &&
+		(errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) || errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken)):
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+		return
+	default:
+		a.writeManagementAuthError(w, err)
+		return
+	}
+	if claims.Role != "admin" {
+		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
+		return
+	}
+	a.d.Apps.ServeAppPath(w, r, claims)
+}
+
 // appRoutes registers the apps routes, administrators only.
 func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Use(a.managementAdmin)
@@ -229,4 +291,5 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Post("/app-instances/{id}/restart", a.appAction(AppsService.Restart))
 	r.Post("/app-instances/{id}/gateway-key/reveal", a.revealAppKey)
 	r.Post("/app-instances/{id}/gateway-key/reset", a.resetAppKey)
+	r.With(sessionOnly).Post("/app-instances/{id}/ticket", a.appTicket)
 }

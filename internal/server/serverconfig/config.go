@@ -36,9 +36,13 @@ type File struct {
 	// Listen is where this host accepts connections, per function. How others
 	// reach it (a reverse proxy, NAT, a domain) is theirs to decide: the
 	// server keeps no external address of its own.
-	Listen  Listen `yaml:"listen"`
-	DataDir string `yaml:"data_dir,omitempty"`
-	Log     Log    `yaml:"log,omitempty"`
+	Listen Listen `yaml:"listen"`
+	// AppsListen is the app entry port pool: IP:port or IP:start-end
+	// entries, at most AppsMaxPorts ports, each serving one app instance as
+	// an origin of its own. Absent: no instance is opened on a port.
+	AppsListen []string `yaml:"apps_listen,omitempty"`
+	DataDir    string   `yaml:"data_dir,omitempty"`
+	Log        Log      `yaml:"log,omitempty"`
 	// TrustedProxies may supply X-Forwarded-* headers.
 	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
 	// TLS protects explicit non-loopback bindings. Local maintenance sockets
@@ -184,6 +188,9 @@ func decodeFile(path string, raw []byte) (File, error) {
 		return File{}, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if err := f.Listen.Validate(); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := ValidateApps(f.AppsListen, f.Listen); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if _, err := f.PeerRelay.Policy(); err != nil {

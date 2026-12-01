@@ -111,6 +111,7 @@ DELETE /api/v1/storages/{id}
 DELETE /api/v1/storages/{id}/cache
 DELETE /api/v1/storages/{id}/files
 DELETE /api/v1/users/{id}/identities/{identityID}
+DELETE /app/*
 GET /api/v1/accelerator-vendors
 GET /api/v1/agent-upgrades
 GET /api/v1/agent-upgrades/summary
@@ -293,12 +294,15 @@ GET /api/v1/usage-report
 GET /api/v1/usage-report/preview
 GET /api/v1/users
 GET /api/v1/users/{id}/identities
+GET /app/*
 GET /healthz
 GET /kube/check.sh
 GET /kube/manifest.yaml
 GET /slurm/check.sh
 GET /slurm/setup.sh
 GET /slurm/token-status
+HEAD /app/*
+OPTIONS /app/*
 PATCH /api/v1/ai/configs/{id}
 PATCH /api/v1/branding
 PATCH /api/v1/images/versions/{id}
@@ -313,6 +317,7 @@ PATCH /api/v1/security/settings
 PATCH /api/v1/storages/settings
 PATCH /api/v1/storages/{id}
 PATCH /api/v1/storages/{id}/node-overrides
+PATCH /app/*
 POST /api/v1/agent-upgrades
 POST /api/v1/agent-upgrades/preview
 POST /api/v1/agent-upgrades/{id}/continue-preview
@@ -329,6 +334,7 @@ POST /api/v1/app-instances/{id}/gateway-key/reveal
 POST /api/v1/app-instances/{id}/restart
 POST /api/v1/app-instances/{id}/start
 POST /api/v1/app-instances/{id}/stop
+POST /api/v1/app-instances/{id}/ticket
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/logout
@@ -465,6 +471,7 @@ POST /api/v1/updates/server/upload
 POST /api/v1/users/{id}/disable
 POST /api/v1/users/{id}/enable
 POST /api/v1/users/{id}/identities
+POST /app/*
 PUT /api/v1/apikeys/{prefix}/priority
 PUT /api/v1/apikeys/{prefix}/scope
 PUT /api/v1/data-retention
@@ -515,4 +522,5 @@ PUT /api/v1/telemetry/export
 PUT /api/v1/updates/auto-check
 PUT /api/v1/updates/channel
 PUT /api/v1/usage-report/enabled
+PUT /app/*
 `
