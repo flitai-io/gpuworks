@@ -95,7 +95,7 @@ for (const language of languages) {
       if (!target.has(key)) errors.push(`${language}/${namespace}:${key}: missing key`);
       else {
         const targetValue = target.get(key);
-        localePairs.push({ language, source: sourceValue, target: targetValue, location: `${language}/${namespace}:${key}` });
+        localePairs.push({ language, namespace: namespace.replace(/\.json$/, ""), source: sourceValue, target: targetValue, location: `${language}/${namespace}:${key}` });
         if (placeholders(sourceValue).join("\0") !== placeholders(targetValue).join("\0")) {
           errors.push(`${language}/${namespace}:${key}: placeholders differ from en`);
         }
@@ -160,7 +160,7 @@ for (const extraRoot of pathList("GPUWORKS_I18N_EXTRA_LOCALES")) {
           continue;
         }
         const targetValue = target.get(key);
-        localePairs.push({ language, source: sourceValue, target: targetValue, location: `${label}/${language}/${namespace}:${key}` });
+        localePairs.push({ language, namespace: namespace.replace(/\.json$/, ""), source: sourceValue, target: targetValue, location: `${label}/${language}/${namespace}:${key}` });
         if (placeholders(sourceValue).join("\0") !== placeholders(targetValue).join("\0")) {
           errors.push(`${label}/${language}/${namespace}:${key}: placeholders differ from en`);
         }
@@ -574,12 +574,36 @@ for (const apiClientPath of apiClientPaths) {
   }
 }
 
+// A glossary term may name the console namespaces that are its own domain
+// ("namespaces"): there the word is that term, not a misuse of another. A
+// forbidden phrase that is itself such a term is allowed in its namespaces
+// and still caught everywhere else (Run forbids "Job" outside the app
+// namespaces, where Job and Job Run are the app's own words). Server
+// dictionaries belong to no namespace, so every rule applies to them.
+const termByLowerName = new Map([...terms.values()].map((term) => [term.term_en.toLocaleLowerCase("en"), term]));
+const knownNamespaces = new Set(namespaces.map((name) => name.replace(/\.json$/, "")));
+for (const term of terms.values()) {
+  if (term.namespaces === undefined) continue;
+  if (!Array.isArray(term.namespaces) || term.namespaces.length === 0) {
+    errors.push(`${term.term_en}: glossary namespaces must be a non-empty array`);
+    continue;
+  }
+  for (const namespace of term.namespaces) {
+    if (!knownNamespaces.has(namespace)) errors.push(`${term.term_en}: glossary namespace ${JSON.stringify(namespace)} is not a locale namespace`);
+  }
+}
+function termOwnsNamespace(phrase, namespace) {
+  const owner = termByLowerName.get(phrase.toLocaleLowerCase("en"));
+  return Boolean(namespace && owner && Array.isArray(owner.namespaces) && owner.namespaces.includes(namespace));
+}
+
 for (const term of glossary?.terms ?? []) {
   for (const [language, forbidden] of Object.entries(term.forbidden ?? {})) {
     const canonicalWords = term.term_en.split(" / ").map((value) => value.toLocaleLowerCase("en"));
     for (const pair of localePairs.filter((value) => value.language === language)) {
       if (!canonicalWords.some((canonical) => pair.source.toLocaleLowerCase("en").includes(canonical))) continue;
       for (const phrase of forbidden) {
+        if (termOwnsNamespace(phrase, pair.namespace)) continue;
         if (phrase && pair.target.toLocaleLowerCase(language).includes(phrase.toLocaleLowerCase(language))) {
           errors.push(`${language} locale uses forbidden term ${JSON.stringify(phrase)} for ${term.term_en}`);
         }

@@ -1990,7 +1990,11 @@
       "term_en": "Job",
       "translations": {
         "zh": "任务"
-      }
+      },
+      "namespaces": [
+        "apps",
+        "appJobs"
+      ]
     },
     {
       "term_en": "Kubernetes Cluster",

@@ -201,12 +201,13 @@ export interface BoardNode {
 
 // The scheduling center's overview (GET /scheduling/overview): every node and
 // each card of the fleet in one compact response. A card is an array
-// [index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants?]:
+// [index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants?, job_run?]:
 // model is a position in `models` and state in `states` (the server derives
 // it); switching is 1 while an instance on the card changes state; occupants,
 // when present, are position*2 + 1 when asleep (position in `deployments`)
-// for the deployments on the card.
-export type OverviewCardWire = [number, number, number, number, number, number, 0 | 1, number[]?];
+// for the deployments on the card; job_run, when present, is the position in
+// `job_runs` of the app job run holding the whole card.
+export type OverviewCardWire = [number, number, number, number, number, number, 0 | 1, number[]?, number?];
 
 export interface OverviewCounts {
   cards: number;
@@ -239,12 +240,24 @@ export interface OverviewDeployment {
   yield_policy: YieldPolicyName;
 }
 
+/** An app job run holding cards: its app and job, and the instance it runs against. */
+export interface OverviewJobRun {
+  id: string;
+  app: string;
+  job: string;
+  instance_id: string;
+  /** "" when the instance is gone. */
+  instance_name: string;
+}
+
 export interface SchedulingOverview {
   summary: OverviewCounts & { nodes: number; online_nodes: number; contention: OverviewContention };
   /** The card states the cards refer to by position. */
   states: string[];
   models: string[];
   deployments: OverviewDeployment[];
+  /** The app job runs the cards refer to by position; absent from servers that do not send them. */
+  job_runs?: OverviewJobRun[];
   nodes: OverviewNode[];
 }
 

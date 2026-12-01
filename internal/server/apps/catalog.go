@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
-	"sort"
 	"sync"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
@@ -131,7 +129,9 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 	if err != nil {
 		return dto.AppCatalogEntry{}, err
 	}
-	return catalogDTO(app, spec, count), nil
+	entry := catalogDTO(app, spec, count)
+	entry.Removable = s.removable(app)
+	return entry, nil
 }
 
 // Import installs an app from its compose file, or replaces the imported
@@ -168,7 +168,9 @@ func builtinApp(name string) error {
 		"app "+name+" ships with the server; it cannot be replaced or deleted", map[string]any{"app": name})
 }
 
-// DeleteApp uninstalls an imported app that has no instances.
+// DeleteApp uninstalls an app that has no instances: an imported one, or a
+// builtin this binary no longer ships (kept for instances that are gone
+// now). A shipped builtin is refused (APP_BUILTIN).
 func (s *Service) DeleteApp(ctx context.Context, name string) error {
 	app, err := s.store.AppByName(name)
 	if errors.Is(err, approw.ErrNotFound) {
@@ -177,10 +179,10 @@ func (s *Service) DeleteApp(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if app.Source == approw.SourceBuiltin {
+	if !s.removable(app) {
 		return builtinApp(name)
 	}
-	err = s.store.DeleteApp(name, approw.SourceImported)
+	err = s.store.DeleteApp(name, app.Source)
 	switch {
 	case errors.Is(err, approw.ErrNotFound):
 		return notInstalled(name)
@@ -198,36 +200,28 @@ func (s *Service) DeleteApp(ctx context.Context, name string) error {
 }
 
 // SeedBuiltin installs the apps shipped with the server: every
-// <dir>/compose.yaml of fsys, as builtin and trusted. A builtin whose file
-// changed is replaced (its instances get a new generation); one no longer
-// shipped is uninstalled, unless it still has instances, which keep it. A
-// file with problems, or an app of the same name imported by an
-// administrator, is skipped; the error lists what was skipped.
+// <dir>/compose.yaml of fsys, as builtin and trusted, and records them as
+// shipped. A builtin whose file changed is replaced (its instances get a new
+// generation, so their containers are recreated from it). One no longer
+// shipped is uninstalled unless it still has instances: it is kept for them,
+// can no longer be replaced by a later seed, and can be deleted like an
+// imported app once they are gone. A file with problems, or an app of the
+// same name imported by an administrator (which is left alone), is skipped;
+// the error lists what was skipped.
 func (s *Service) SeedBuiltin(ctx context.Context, fsys fs.FS) error {
-	files, err := fs.Glob(fsys, path.Join("*", appspec.ComposeFile))
+	files, skipped, err := readBuiltin(fsys)
 	if err != nil {
 		return err
 	}
-	sort.Strings(files)
 	shipped := map[string]bool{}
-	var skipped []error
-	for _, file := range files {
-		raw, err := fs.ReadFile(fsys, file)
+	for _, f := range files {
+		shipped[f.spec.Name] = true
+		_, err = s.store.PutApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Trusted: true, Compose: string(f.raw)})
 		if err != nil {
-			skipped = append(skipped, fmt.Errorf("%s: %w", file, err))
-			continue
-		}
-		spec, problems := appspec.Parse(raw)
-		if len(problems) > 0 {
-			skipped = append(skipped, fmt.Errorf("%s: %w", file, unresolved(problems)))
-			continue
-		}
-		shipped[spec.Name] = true
-		_, err = s.store.PutApp(approw.App{Name: spec.Name, Source: approw.SourceBuiltin, Trusted: true, Compose: string(raw)})
-		if err != nil {
-			skipped = append(skipped, fmt.Errorf("%s (app %s): %w", file, spec.Name, err))
+			skipped = append(skipped, fmt.Errorf("%s (app %s): %w", f.file, f.spec.Name, err))
 		}
 	}
+	s.shipped.set(shipped)
 	installed, err := s.store.ListApps()
 	if err != nil {
 		return errors.Join(append(skipped, err)...)

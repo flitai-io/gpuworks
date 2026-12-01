@@ -2,41 +2,45 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import { appsHarness } from "./helpers/appsHarness.tsx";
-import { catalogEntry, instance, list } from "./helpers/appFixtures.ts";
+import { catalogEntry, instance, list, placement } from "./helpers/appFixtures.ts";
 import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 
 // Creating an instance from an installed app: the name left to the server
 // or given, the storage asked for only when the app keeps data, the node
-// left to the server or chosen, the exact request, and the server's refusal
-// (a name it does not accept) in the reader's language.
+// left to the server or chosen, where the instance can go as the server's
+// placement dictionary says (a storage or node it cannot use shown with
+// why, not offered), the exact request, and the server's refusal (a name it
+// does not accept) in the reader's language.
 
 const closeChannels = trackMessageChannels();
 const { a, c, rtl, mount, location, message } = await appsHarness();
 const { cleanup, screen, waitFor, within } = rtl;
 const { appsApi } = await import("../src/appsApi.ts");
-const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 type AppInstanceCreateRequest = import("../src/appsApi.ts").AppInstanceCreateRequest;
 type AppCatalogEntry = import("../src/appsApi.ts").AppCatalogEntry;
 
 const original = { ...appsApi };
-const originalApi = { storages: api.storages, nodes: api.nodes };
 let sent: AppInstanceCreateRequest[] = [];
-
-const storage = (id: number, name: string, extra: Record<string, unknown> = {}) => ({ id, name, type: "nfs", enabled: true, is_default: false, all_nodes: true, path: "/mnt", targets: [], nodes: { ready: 1, total: 1 }, writable: true, model_count: 0, deployment_ids: [], ...extra });
-const node = (uuid: string, name: string, state = "online") => ({ uuid, name, hostname: name, state });
+let asked: string[] = [];
 
 function serve(entry: AppCatalogEntry) {
   appsApi.catalog = async () => list([entry]);
   appsApi.instances = async () => list([]);
   appsApi.instance = async (id) => instance({ id, name: "lab" });
   appsApi.createInstance = async (body) => { sent.push(body); return instance({ id: "new-1", name: body.name || entry.name }); };
-  api.storages = (async () => list([storage(3, "shared-nfs", { is_default: true }), storage(4, "scratch", { type: "local", enabled: false })])) as never;
-  api.nodes = (async () => list([node("n1", "gpu-a"), node("n2", "gpu-b", "offline")])) as never;
+  appsApi.placement = async (name, storageID = 0) => {
+    asked.push(`${name} ${storageID}`);
+    if (entry.data === null) return placement({ storages: [] });
+    if (storageID === 0) return placement({ nodes: [] });
+    if (storageID === 5) return placement({ storages: [...placement().storages, { id: 5, name: "lab-nfs", type: "nfs", default: false, eligible: true, reason: "" }],
+      nodes: [{ node_uuid: "node-1", node_name: "gpu-a", eligible: false, reason: "storage" }] });
+    return placement({ storages: [...placement().storages, { id: 5, name: "lab-nfs", type: "nfs", default: false, eligible: true, reason: "" }] });
+  };
 }
 
-beforeEach(() => { sent = []; });
-afterEach(() => { message.destroy(); cleanup(); Object.assign(appsApi, original); Object.assign(api, originalApi); });
+beforeEach(() => { sent = []; asked = []; });
+afterEach(() => { message.destroy(); cleanup(); Object.assign(appsApi, original); });
 after(() => closeChannels());
 
 const fill = (text: string, values: Record<string, unknown>) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{{${k}}}`, String(v)), text);
@@ -54,8 +58,11 @@ test("defaults: the server names the instance and picks the node, the default st
   const { user, dialog } = await openDialog(catalogEntry());
   assert.ok(within(dialog).getByText(fill(a.create.gatewayNotice, { name: "evalscope" })));
   const nodeSelect = within(dialog).getByRole("combobox", { name: a.create.node });
+  await waitFor(() => assert.ok(asked.includes("evalscope 3"), "the nodes are weighed with the default storage"));
   assert.equal(nodeSelect.textContent, a.create.nodeAuto);
-  assert.deepEqual(await openSelect(nodeSelect), [a.create.nodeAuto, `gpu-a · ${a.nodeState.online}`, `gpu-b · ${a.nodeState.offline}`]);
+  assert.deepEqual(await openSelect(nodeSelect), [a.create.nodeAuto, "gpu-a", `gpu-b · ${a.nodeReason.offline}`]);
+  const offline = screen.getAllByRole("option").find((option) => option.textContent?.startsWith("gpu-b"));
+  assert.equal(offline?.getAttribute("aria-disabled"), "true", "a node the server refuses is not offered");
   await user.keyboard("{Escape}");
   await user.click(within(dialog).getByRole("button", { name: a.create.submit }));
   await waitFor(() => assert.deepEqual(sent, [{ app: "evalscope", name: "", node_uuid: "", storage_id: 3 }]));
@@ -64,13 +71,28 @@ test("defaults: the server names the instance and picks the node, the default st
   assert.ok(await screen.findByText(fill(a.create.created, { name: "evalscope" })));
 });
 
-test("a chosen name, storage and node are sent as chosen", async () => {
+test("a chosen name, storage and node are sent as chosen; a storage the server refuses says why", async () => {
   const { user, dialog } = await openDialog(catalogEntry());
   await user.type(within(dialog).getByRole("textbox", { name: a.create.name }), "lab");
-  await chooseOption(within(dialog).getByRole("combobox", { name: a.create.storage }), `scratch · ${c.storageType?.local ?? "local"} · ${a.create.storageDisabled}`);
-  await chooseOption(within(dialog).getByRole("combobox", { name: a.create.node }), `gpu-a · ${a.nodeState.online}`);
+  const storageSelect = within(dialog).getByRole("combobox", { name: a.create.storage });
+  const offered = await openSelect(storageSelect);
+  assert.ok(offered.includes(`scratch · ${c.storageType?.local ?? "local"} · ${a.storageReason.disabled}`));
+  assert.equal(screen.getAllByRole("option").find((option) => option.textContent?.startsWith("scratch"))?.getAttribute("aria-disabled"), "true");
+  await user.keyboard("{Escape}");
+  await chooseOption(within(dialog).getByRole("combobox", { name: a.create.node }), "gpu-a");
   await user.click(within(dialog).getByRole("button", { name: a.create.submit }));
-  await waitFor(() => assert.deepEqual(sent, [{ app: "evalscope", name: "lab", node_uuid: "n1", storage_id: 4 }]));
+  await waitFor(() => assert.deepEqual(sent, [{ app: "evalscope", name: "lab", node_uuid: "node-1", storage_id: 3 }]));
+});
+
+test("choosing another storage weighs the nodes again; a chosen node it cannot use goes back to the server's choice", async () => {
+  const { user, dialog } = await openDialog(catalogEntry());
+  await chooseOption(within(dialog).getByRole("combobox", { name: a.create.node }), "gpu-a");
+  await chooseOption(within(dialog).getByRole("combobox", { name: a.create.storage }), `lab-nfs · ${c.storageType?.nfs ?? "NFS"}`);
+  await waitFor(() => assert.ok(asked.includes("evalscope 5")));
+  await waitFor(() => assert.equal(within(dialog).getByRole("combobox", { name: a.create.node }).textContent, a.create.nodeAuto));
+  assert.ok(within(dialog).getByText(a.create.noEligibleNode));
+  await user.click(within(dialog).getByRole("button", { name: a.create.submit }));
+  await waitFor(() => assert.deepEqual(sent, [{ app: "evalscope", name: "", node_uuid: "", storage_id: 5 }]));
 });
 
 test("an app that keeps no data asks for no storage and sends storage 0", async () => {
@@ -101,11 +123,12 @@ test("loading storages and nodes: a status, then a failure with retry", async ()
   let attempts = 0;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  api.nodes = (async () => {
+  const served = appsApi.placement;
+  appsApi.placement = async (name, storageID) => {
     attempts += 1;
-    if (attempts === 1) { await gate; throw new Error("nodes unavailable"); }
-    return list([node("n1", "gpu-a")]);
-  }) as never;
+    if (attempts === 1) { await gate; throw new Error("placement unavailable"); }
+    return served(name, storageID);
+  };
   const user = mount();
   await user.click(within(await screen.findByRole("article", { name: "EvalScope" })).getByRole("button", { name: a.catalog.create }));
   const dialog = await screen.findByRole("dialog", { name: fill(a.create.title, { app: "EvalScope" }) });
@@ -114,6 +137,7 @@ test("loading storages and nodes: a status, then a failure with retry", async ()
   release();
   const alert = await within(dialog).findByText(a.create.loadFailed);
   assert.ok(alert);
+  assert.ok(within(dialog).getByText("placement unavailable"));
   await user.click(within(dialog).getByRole("button", { name: a.retry }));
   assert.ok(await within(dialog).findByRole("textbox", { name: a.create.name }));
   await user.click(within(dialog).getByRole("button", { name: c.actions.cancel }));

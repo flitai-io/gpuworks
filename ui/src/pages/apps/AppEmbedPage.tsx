@@ -11,14 +11,17 @@ import { Spinner } from "../../ui-kit/Spinner";
 import { message } from "../../ui-kit/feedback";
 import { usePolling } from "../../api";
 import { APIError } from "../../apiError";
-import { appsApi, type AppInstanceDetail, type AppWebView } from "../../appsApi";
+import { appsApi, type AppCatalogEntry, type AppInstance, type AppInstanceDetail } from "../../appsApi";
+import type { AppJobRun } from "../../appJobsApi";
 import AppFrame, { FRAME_LOAD_TIMEOUT_MS, entryURL, useNarrowViewport } from "./AppFrame";
-import AppInstanceDrawer, { AppEntryFacts, INSTANCE_POLL_MS } from "./AppInstanceDrawer";
+import AppInstanceDrawer, { AppEntryFacts, INSTANCE_POLL_MS, type InstanceTab } from "./AppInstanceDrawer";
+import AppJobRunDialog from "./jobs/AppJobRunDialog";
 import { AppFailure, AppPullProgress, AppStateBadge, appErrorText, appStateText, useAppText } from "./appDisplay";
 import { appEntry, canOpenEntry, choosableViews, loadViewKey, pickView, saveViewKey } from "./appEntry";
 import { useInstanceActions } from "./useInstanceActions";
 
 const LIST_PATH = "/apps?tab=instances";
+const NO_APP: Pick<AppCatalogEntry, "views" | "jobs"> = { views: [], jobs: [] };
 
 /**
  * AppEmbedPage shows one instance's web interface inside the console, with a
@@ -35,17 +38,22 @@ export default function AppEmbedPage({ pollMs = INSTANCE_POLL_MS, frameTimeoutMs
   const narrow = useNarrowViewport();
   const [refreshKey, setRefreshKey] = useState(0);
   const { data: instance, error, loading, refetch } = usePolling<AppInstanceDetail>(() => appsApi.instance(id), pollMs, [id, refreshKey]);
-  // The views are the app's; read once per app.
+  // The views and jobs are the app's; read once per app.
   const appName = instance?.app;
-  const { data: views } = usePolling<AppWebView[]>(
-    async () => (appName ? (await appsApi.catalog()).items.find((entry) => entry.name === appName)?.views ?? [] : []),
+  const { data: app } = usePolling<Pick<AppCatalogEntry, "views" | "jobs">>(
+    async () => (appName ? (await appsApi.catalog()).items.find((entry) => entry.name === appName) ?? NO_APP : NO_APP),
     0, [appName]);
+  const views = app?.views;
   const remembered = useMemo(() => loadViewKey(appName), [appName]);
   const [chosenView, setChosenView] = useState<string>();
   const choices = choosableViews(views ?? undefined);
   const view = pickView(choices, chosenView ?? remembered);
   const [reloadKey, setReloadKey] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsTab, setDetailsTab] = useState<InstanceTab | null>(null);
+  const [openRun, setOpenRun] = useState<string | null>(null);
+  const [runForm, setRunForm] = useState<{ instance: Pick<AppInstance, "id" | "name" | "node_uuid">; job: string }>();
+  const [runsKey, setRunsKey] = useState(0);
   const [opening, setOpening] = useState(false);
   const actions = useInstanceActions((action) => {
     if (action === "delete") navigate(LIST_PATH);
@@ -90,15 +98,15 @@ export default function AppEmbedPage({ pollMs = INSTANCE_POLL_MS, frameTimeoutMs
   } else if (entry.kind === "noPort") {
     main = <AppEntryFacts instance={instance} />;
   } else if (!running) {
-    const stopped = instance.desired === "stopped";
+    const startable = instance.actions.includes("start");
     main = (
       <div className="flex flex-col gap-3 rounded-xl border border-border-subtle p-4">
-        <span>{stopped ? t("embed.stopped") : t("embed.notRunning", { state: appStateText(t, instance.state) })}</span>
+        <span>{startable ? t("embed.stopped") : t("embed.notRunning", { state: appStateText(t, instance.state) })}</span>
         <AppPullProgress instance={instance} />
         <AppFailure instance={instance} />
         <div className="flex gap-2">
-          {stopped && <Button variant="primary" loading={actions.busy?.action === "start"} onClick={() => actions.start(instance)}>{t("actions.start")}</Button>}
-          {!stopped && instance.state === "failed" && <Button variant="primary" onClick={() => actions.restart(instance)}>{t("actions.restart")}</Button>}
+          {startable && <Button variant="primary" loading={actions.busy?.action === "start"} onClick={() => actions.start(instance)}>{t("actions.start")}</Button>}
+          {!startable && instance.state === "failed" && instance.actions.includes("restart") && <Button variant="primary" onClick={() => actions.restart(instance)}>{t("actions.restart")}</Button>}
         </div>
       </div>
     );
@@ -132,7 +140,14 @@ export default function AppEmbedPage({ pollMs = INSTANCE_POLL_MS, frameTimeoutMs
       <PageContent><PageBody>{main}</PageBody></PageContent>
       {detailsOpen && (
         <AppInstanceDrawer id={instance.id} refreshKey={refreshKey} pollMs={pollMs} actions={actions}
-          onClose={() => setDetailsOpen(false)} onChanged={() => setRefreshKey((n) => n + 1)} />
+          jobs={app?.jobs ?? []} tab={detailsTab} onTabChange={setDetailsTab}
+          openRun={openRun} onOpenRun={(run) => setOpenRun(run ?? null)} runsKey={runsKey}
+          onRunJob={(target, job) => setRunForm({ instance: target, job })}
+          onClose={() => { setDetailsOpen(false); setOpenRun(null); }} onChanged={() => setRefreshKey((n) => n + 1)} />
+      )}
+      {runForm && (
+        <AppJobRunDialog instance={runForm.instance} job={runForm.job} onClose={() => setRunForm(undefined)}
+          onStarted={(run: AppJobRun) => { setRunForm(undefined); setRunsKey((n) => n + 1); setDetailsTab("jobs"); setOpenRun(run.id); }} />
       )}
     </PageLayout>
   );

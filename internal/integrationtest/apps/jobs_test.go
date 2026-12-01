@@ -15,8 +15,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
 
-// A real server and an in-process agent run the gpu-burn reference app's
-// job from import to its end: the job-options list the node's idle cards, a
+// A real server and an in-process agent run the job of gpu-burn, an app the
+// server ships, from the catalog to its end: the job-options list the node's idle cards, a
 // run holds the card it was given (inference placement does not see it,
 // a second run for it is refused), the run's container exits 0 and the run
 // succeeds with its card placeable again; a non-zero exit fails with its
@@ -35,17 +35,31 @@ func TestJobRunFromImportToItsEnd(t *testing.T) {
 		return slices.Contains(env.Hub().NodeCaps(node.UUID), proto.CapAppJobs)
 	})
 
+	// gpu-burn ships with the server: it is there without an import, and
+	// cannot be replaced by one.
+	resp, err := api.Get("/api/v1/app-catalog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := decode[dto.List[dto.AppCatalogEntry]](t, resp, http.StatusOK)
+	burn := slices.IndexFunc(catalog.Items, func(e dto.AppCatalogEntry) bool { return e.Name == "gpu-burn" })
+	if burn < 0 || catalog.Items[burn].Source != "builtin" || catalog.Items[burn].Removable ||
+		len(catalog.Items[burn].Jobs) != 1 || catalog.Items[burn].Jobs[0].Name != "burn" {
+		t.Fatalf("catalog = %+v", catalog.Items)
+	}
 	compose, err := os.ReadFile("../../../apps/gpu-burn/compose.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(dto.AppImportRequest{Compose: string(compose)})
-	resp, err := api.PostJSON("/api/v1/app-catalog", body)
+	resp, err = api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if imported := decode[dto.AppImportResult](t, resp, http.StatusCreated); len(imported.App.Jobs) != 1 || imported.App.Jobs[0].Name != "burn" {
-		t.Fatalf("imported = %+v", imported.App)
+	if refused := decode[struct {
+		Code string `json:"code"`
+	}](t, resp, http.StatusConflict); refused.Code != "APP_BUILTIN" {
+		t.Fatalf("import over the builtin = %+v", refused)
 	}
 	storageBody, _ := json.Marshal(map[string]any{
 		"name": "burn-data", "type": proto.StorageLocal, "path": t.TempDir(), "all_nodes": false,

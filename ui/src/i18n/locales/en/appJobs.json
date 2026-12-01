@@ -1,5 +1,132 @@
 {
   "instanceStates": {
     "jobs_only": "Jobs only"
+  },
+  "retry": "Retry",
+  "jobs": {
+    "title": "Jobs",
+    "none": "This app has no jobs.",
+    "run": "Run",
+    "runAria": "Run {{job}}",
+    "jobsOnly": "This instance runs no container. It holds the data its jobs run against."
+  },
+  "runForm": {
+    "title": "Run {{job}} on {{instance}}",
+    "loading": "Loading the options",
+    "loadFailed": "Could not load the options",
+    "params": "Parameters",
+    "required": "Required",
+    "default": "Default {{value}}",
+    "range": "{{min}} to {{max}}",
+    "min": "At least {{min}}",
+    "max": "At most {{max}}",
+    "options": "One of {{options}}",
+    "choose": "Choose",
+    "yes": "Yes",
+    "no": "No",
+    "node": "Node",
+    "noNodes": "No node can reach this instance's data.",
+    "nodeCards_one": "{{count}} idle GPU",
+    "nodeCards_other": "{{count}} idle GPUs",
+    "cards": "GPUs",
+    "cardsHint_one": "Choose at least {{count}} GPU.",
+    "cardsHint_other": "Choose at least {{count}} GPUs.",
+    "card": "GPU {{index}} · {{name}} · {{memory}}",
+    "cpuOnly": "This job uses no GPU.",
+    "noCards": "This node has no idle GPU.",
+    "cardsRefreshed": "The nodes and GPUs were read again.",
+    "submit": "Run",
+    "failed": "The job did not start"
+  },
+  "nodeReason": {
+    "offline": "Offline",
+    "agent": "Its agent does not run jobs",
+    "storage": "The instance's storage is not ready here",
+    "local": "The instance's data is on another node's local storage",
+    "cards": "Too few idle GPUs",
+    "missing": "The node no longer exists"
+  },
+  "runState": {
+    "pending": "Waiting for the node",
+    "pulling": "Pulling image",
+    "running": "Running",
+    "canceling": "Canceling",
+    "succeeded": "Succeeded",
+    "failed": "Failed",
+    "canceled": "Canceled"
+  },
+  "pullingPercent": "Pulling image {{percent}}%",
+  "runs": {
+    "title": "Job runs",
+    "loading": "Loading the job runs",
+    "loadFailed": "Could not load the job runs",
+    "refreshFailed": "Could not refresh the job runs; the list is the last one read.",
+    "empty": "No job has run against this instance yet.",
+    "refresh": "Refresh",
+    "more": "Older job runs",
+    "columns": {
+      "id": "ID",
+      "job": "Job",
+      "state": "State",
+      "node": "Node",
+      "gpus": "GPUs",
+      "exitCode": "Exit code",
+      "created": "Created",
+      "started": "Started",
+      "finished": "Finished",
+      "duration": "Duration",
+      "actions": "Actions"
+    },
+    "details": "Details of {{id}}",
+    "actionAria": "{{action}} {{id}}",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "cancelTitle": "Cancel job run {{id}}?",
+    "cancelContent": "The job is sent SIGTERM, and killed if it has not exited after the grace period.",
+    "cancelConfirm": "Cancel job run",
+    "deleteTitle": "Delete job run {{id}}?",
+    "deleteContent": "Its container and its logs are removed. Files it wrote to the instance's data stay.",
+    "cancelDone": "Canceling {{id}}",
+    "deleteDone": "Deleted {{id}}",
+    "started": "Started {{id}}",
+    "openResults": "Open results"
+  },
+  "runDetails": {
+    "title": "{{job}} · {{id}}",
+    "loading": "Loading the job run",
+    "loadFailed": "Could not load the job run",
+    "refreshFailed": "Could not refresh the job run; the details are the last ones read.",
+    "pullProgress": "Image pull",
+    "image": "Image",
+    "digest": "App file",
+    "params": "Parameters as given",
+    "noParams": "This job takes no parameters."
+  },
+  "logs": {
+    "title": "Logs",
+    "lines": "Log lines",
+    "connecting": "Connecting",
+    "streaming": "Live",
+    "stopped": "Stopped",
+    "ended": "The log ended: the container exited.",
+    "notStarted": "Logs appear once the job starts.",
+    "gone": "No logs: the container is gone or never started.",
+    "failed": "Could not read the logs",
+    "follow": "Follow",
+    "stop": "Stop",
+    "reconnect": "Reconnect",
+    "copy": "Copy",
+    "copied": "Logs copied",
+    "copyFailed": "Could not copy the logs",
+    "truncated": "Showing the last {{count}} lines."
+  },
+  "pickInstance": {
+    "title": "Run {{job}} against which instance?",
+    "instance": "Instance",
+    "next": "Continue",
+    "none": "Create an instance first: a job runs against an instance's data."
+  },
+  "occupant": {
+    "holder": "Job run {{run}} ({{app}} {{job}}, instance {{instance}})"
   }
 }

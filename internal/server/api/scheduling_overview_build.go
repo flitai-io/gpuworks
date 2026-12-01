@@ -36,7 +36,11 @@ func (a *apiHandlers) buildOverview(now time.Time) (*dto.SchedulingOverview, err
 	}
 	online := a.onlineOf(nodes)
 
-	out := &dto.SchedulingOverview{States: overviewStates, Models: []string{}, Deployments: []dto.OverviewDeployment{}, Nodes: make([]dto.OverviewNode, 0, len(nodes))}
+	out := &dto.SchedulingOverview{States: overviewStates, Models: []string{}, Deployments: []dto.OverviewDeployment{}, JobRuns: []dto.OverviewJobRun{}, Nodes: make([]dto.OverviewNode, 0, len(nodes))}
+	jobRunAt, err := a.overviewJobRuns(ledger, out)
+	if err != nil {
+		return nil, err
+	}
 	modelAt := map[string]int{}
 	deploymentAt := map[uint]int{}
 	summary := &out.Summary
@@ -68,6 +72,9 @@ func (a *apiHandlers) buildOverview(now time.Time) (*dto.SchedulingOverview, err
 				AwakePct: percent(card.AwakeBytes, card.MemoryBytes), State: overviewStateAt[state], Switching: card.Switching,
 			}
 			wire.SleepingPct = min(percent(card.SleepingBytes, card.MemoryBytes), 100-wire.AwakePct)
+			if at, ok := jobRunAt[card.JobRun]; ok && card.JobRun != "" {
+				wire.JobRun = &at
+			}
 			for _, occupant := range card.Occupants {
 				at, ok := deploymentAt[occupant.DeploymentID]
 				if !ok {

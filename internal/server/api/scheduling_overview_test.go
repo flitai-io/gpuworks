@@ -143,7 +143,7 @@ func TestSchedulingOverviewWire(t *testing.T) {
 		`"contention":{"waiting_wakes":1,"held_requests":3,"yields_last_hour":1}},`+
 		`"states":["offline","unhealthy","held_outside","awake","asleep","free"],`+
 		`"models":["L20","H100"],`+
-		`"deployments":[{"id":%d,"name":"qwen","yield_policy":"never"},{"id":%d,"name":"batch","yield_policy":"timeslice"},{"id":%d,"name":"night","yield_policy":"idle"}],`+
+		`"deployments":[{"id":%d,"name":"qwen","yield_policy":"never"},{"id":%d,"name":"batch","yield_policy":"timeslice"},{"id":%d,"name":"night","yield_policy":"idle"}],"job_runs":[],`+
 		`"nodes":[`+
 		`{"uuid":"gpu-a","name":"gpu-a","online":true,"labels":{"zone":"a"},"contention":%d,"cards":[[0,0,49152,100,0,3,0,[0]],[1,0,49152,25,4,3,0,[2,5]]]},`+
 		`{"uuid":"gpu-b","name":"gpu-b","online":false,"cards":[[0,0,49152,100,0,0,0,[0]]]},`+
@@ -240,7 +240,7 @@ func TestSchedulingOverviewEndpointContract(t *testing.T) {
 func TestSchedulingOverviewOfAnEmptyFleet(t *testing.T) {
 	rig := newScheduleRig(t)
 	rec := rig.do(rig.session, http.MethodGet, "/api/v1/scheduling/overview", "")
-	want := `{"summary":{"nodes":0,"online_nodes":0,"cards":0,"awake":0,"asleep":0,"free":0,"held_outside":0,"unhealthy":0,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0}},"states":["offline","unhealthy","held_outside","awake","asleep","free"],"models":[],"deployments":[],"nodes":[]}`
+	want := `{"summary":{"nodes":0,"online_nodes":0,"cards":0,"awake":0,"asleep":0,"free":0,"held_outside":0,"unhealthy":0,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0}},"states":["offline","unhealthy","held_outside","awake","asleep","free"],"models":[],"deployments":[],"job_runs":[],"nodes":[]}`
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("empty fleet = %d %s", rec.Code, rec.Body)
 	}

@@ -192,7 +192,7 @@ func TestImportAppWire(t *testing.T) {
 	app := got["app"].(map[string]any)
 	for key, want := range map[string]any{
 		"name": "hello", "source": "imported", "trusted": false, "resident": true, "entry_mode": "port",
-		"gateway": true, "sandbox": "", "data": nil, "instances": float64(0),
+		"gateway": true, "sandbox": "", "data": nil, "instances": float64(0), "removable": true,
 	} {
 		if app[key] != want {
 			t.Errorf("app.%s = %#v, want %#v", key, app[key], want)

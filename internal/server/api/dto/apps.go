@@ -41,7 +41,11 @@ type AppImportResult struct {
 }
 
 // AppCatalogEntry is one installed app. Source is "builtin" or "imported".
-// Resident says it has a resident service (and so can have instances);
+// Removable says it can be deleted at all: false for a built-in app this
+// server ships (one it no longer ships, kept for its instances, can be);
+// the server still refuses an app that has instances. Resident says it has
+// a resident service; an app with only jobs gets instances too, which run
+// no container and hold the data its jobs use;
 // EntryMode is how its web interface is reached: "path" (below the console's
 // origin), "port" (an entry port of its own) or "none". Gateway, Sandbox
 // ("docker" or "") and Data are what its resident service asks of the
@@ -63,6 +67,7 @@ type AppCatalogEntry struct {
 	Views       []AppWebView    `json:"views"`
 	Jobs        []AppJob        `json:"jobs"`
 	Instances   int             `json:"instances"`
+	Removable   bool            `json:"removable"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
@@ -138,7 +143,11 @@ type AppSandbox struct {
 // is the server port it is opened on in entry mode port, 0 while it has
 // none (the server has no entry ports, or all are taken): it then has no web
 // entry. WebPort and GatewayPort are its ports on its node's loopback
-// (0: none).
+// (0: none). State jobs_only is an instance of an app with only jobs: it
+// runs no container and is where its jobs run against. Actions are what an
+// administrator may do with it now, computed by the server: open (it has a
+// web entry), start or stop (by what it is meant to be), restart, delete,
+// run_jobs (its app has jobs).
 type AppInstance struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -161,6 +170,7 @@ type AppInstance struct {
 	WebPort     int        `json:"web_port"`
 	GatewayPort int        `json:"gateway_port"`
 	Sandbox     AppSandbox `json:"sandbox"`
+	Actions     []string   `json:"actions"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 }

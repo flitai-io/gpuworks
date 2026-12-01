@@ -22,7 +22,7 @@ function ParamFacts({ param }: { param: AppJobParam }) {
 
 /**
  * One job of the app: what it does, the cards a run holds and its
- * parameters. The actions slot is where running the job will go.
+ * parameters, with its actions (running it) beside the title.
  */
 export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode }) {
   const { t } = useTranslation("apps");
@@ -60,16 +60,21 @@ export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode 
 
 /**
  * AppCatalogDrawer shows one installed app: what it is, how it is opened and
- * what it needs, its views and its jobs. Jobs are listed only; running one
- * and its runs come later and slot in beside each job.
+ * what it needs, its views and its jobs. A job is run against one of the
+ * app's instances (its data); with none, create one first.
  */
-export default function AppCatalogDrawer({ entry, open, onClose, onCreate }: {
+export default function AppCatalogDrawer({ entry, open, onClose, onCreate, runnableInstances, onRunJob }: {
   entry: AppCatalogEntry | undefined;
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
+  /** How many of the app's instances the server lets run jobs. */
+  runnableInstances: number;
+  /** Runs a job: against the one instance, or after choosing one. */
+  onRunJob: (job: AppJob) => void;
 }) {
   const { t } = useTranslation("apps");
+  const { t: tJobs } = useTranslation("appJobs");
   const text = useAppText();
   if (!entry) return <DetailDrawer open={false} onClose={onClose} title="" />;
   const title = text(entry.title, entry.name);
@@ -79,7 +84,7 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate }: {
       onClose={onClose}
       title={title}
       subtitle={<code>{entry.name}</code>}
-      extra={entry.resident ? <Button variant="primary" onClick={onCreate}>{t("catalog.create")}</Button> : undefined}
+      extra={<Button variant="primary" onClick={onCreate}>{t("catalog.create")}</Button>}
       tabs={[
         {
           key: "overview",
@@ -117,7 +122,13 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate }: {
             <p className="text-fg-muted">{t("jobs.none")}</p>
           ) : (
             <div className="flex flex-col gap-3">
-              {entry.jobs.map((job) => <AppJobCard key={job.name} job={job} />)}
+              {runnableInstances === 0 && <p className="text-fg-muted">{tJobs("pickInstance.none")}</p>}
+              {entry.jobs.map((job) => (
+                <AppJobCard key={job.name} job={job} actions={(
+                  <Button variant="primary" size="sm" disabled={runnableInstances === 0}
+                    aria-label={tJobs("jobs.runAria", { job: text(job.title, job.name) })} onClick={() => onRunJob(job)}>{tJobs("jobs.run")}</Button>
+                )} />
+              ))}
             </div>
           ),
         },

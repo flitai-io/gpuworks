@@ -120,6 +120,8 @@ type Service struct {
 	specs specCache
 	// entries answer the entry's lookups by name and by port.
 	entries entryCache
+	// shipped are the builtin apps this binary ships.
+	shipped shippedApps
 	// placeMu serializes creating and deleting instances, so two creations
 	// are never given the same name or the same node ports.
 	placeMu sync.Mutex

@@ -36,17 +36,17 @@ func TestAppCatalogEntryWire(t *testing.T) {
 		`"jobs":[{"name":"convert","title":{"en":"Convert","zh":"转换"},"description":{"en":"","zh":""},"gpus":0,`+
 		`"params":[{"name":"FORMAT","type":"enum","default":"jsonl","required":true,"title":{"en":"Format","zh":"格式"},`+
 		`"description":{"en":"","zh":""},"min":null,"max":null,"options":["jsonl","csv"]}]}],`+
-		`"instances":2,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
+		`"instances":2,"removable":true,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 	// An app that keeps no data and has no web interface or job.
 	appWire[AppCatalogEntry](t, `{"name":"tools","title":{"en":"","zh":""},"description":{"en":"","zh":""},`+
 		`"source":"builtin","trusted":false,"resident":false,"entry_mode":"none","gateway":false,"sandbox":"",`+
-		`"data":null,"views":[],"jobs":[],"instances":0,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
+		`"data":null,"views":[],"jobs":[],"instances":0,"removable":false,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 }
 
 func TestAppImportResultAndProblemWire(t *testing.T) {
 	appWire[AppProblem](t, `{"path":"x-gpuworks.schema","line":3,"column":11,"code":"APP_SCHEMA_UNSUPPORTED","params":{"schema":"7","want":"2"},"message":"schema 7 is not supported"}`)
 	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported",`+
-		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"instances":1,`+
+		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"instances":1,"removable":true,`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1}`)
 }
 
@@ -56,6 +56,7 @@ func TestAppInstanceWire(t *testing.T) {
 		`"desired":"running","state":"failed","code":"APP_PORT_IN_USE","message":"port 28200 is in use","progress":0,` +
 		`"generation":2,"entry_mode":"path","entry_port":0,"entry_path":"/app/notes/","web_port":28200,"gateway_port":28201,` +
 		`"sandbox":{"available":true,"reason":"","containers":1,"memory_bytes":4096},` +
+		`"actions":["open","stop","restart","delete","run_jobs"],` +
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"`
 	appWire[AppInstance](t, `{`+instance+`}`)
 	appWire[AppInstanceDetail](t, `{`+instance+`,"access":{"gateway_url":"http://127.0.0.1:28201/v1","gateway_key_masked":"gw-abc…"},`+
@@ -69,10 +70,28 @@ func TestAppInstanceWire(t *testing.T) {
 		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":0,"storage_name":"","storage_type":"",`+
 		`"desired":"running","state":"running","code":"","message":"","progress":0,`+
 		`"generation":1,"entry_mode":"port","entry_port":28801,"entry_path":"","web_port":28200,"gateway_port":0,`+
-		`"sandbox":{"available":false,"reason":"","containers":0,"memory_bytes":0},`+
+		`"sandbox":{"available":false,"reason":"","containers":0,"memory_bytes":0},"actions":["open","stop","restart","delete"],`+
+		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"}`)
+}
+
+// An instance of an app with only jobs runs no container: nothing to open,
+// start, stop or restart.
+func TestAppJobsOnlyInstanceWire(t *testing.T) {
+	appWire[AppInstance](t, `{"id":"app-0123456789ab","name":"tools","app":"tools","title":{"en":"","zh":""},`+
+		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":3,"storage_name":"team","storage_type":"shared_dir",`+
+		`"desired":"running","state":"jobs_only","code":"","message":"","progress":0,`+
+		`"generation":1,"entry_mode":"none","entry_port":0,"entry_path":"","web_port":0,"gateway_port":0,`+
+		`"sandbox":{"available":false,"reason":"","containers":0,"memory_bytes":0},"actions":["delete","run_jobs"],`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"}`)
 }
 
 func TestAppTicketWire(t *testing.T) {
 	appWire[AppTicket](t, `{"url":"https://gpu.example.com:28801/?gpuworks_ticket=abc","entry_port":28801}`)
+}
+
+func TestAppPlacementWire(t *testing.T) {
+	appWire[AppPlacement](t, `{"storages":[{"id":1,"name":"local","type":"local","default":true,"eligible":false,"reason":"local"},`+
+		`{"id":2,"name":"team","type":"shared_dir","default":false,"eligible":true,"reason":""}],`+
+		`"nodes":[{"node_uuid":"n-1","node_name":"gpu-1","eligible":true,"reason":""},{"node_uuid":"n-2","node_name":"gpu-2","eligible":false,"reason":"agent"}]}`)
+	appWire[AppPlacement](t, `{"storages":[],"nodes":[]}`)
 }

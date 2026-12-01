@@ -1,4 +1,4 @@
-import type { OverviewDeployment, SchedulingOverview } from "../../schedulingApi";
+import type { OverviewDeployment, OverviewJobRun, SchedulingOverview } from "../../schedulingApi";
 
 // The scheduling overview as the heatmap works with it: the response's compact
 // arrays decoded into cards, and the filtering, grouping and sorting of the
@@ -29,6 +29,8 @@ export interface CardView {
   sleepingPct: number;
   switching: boolean;
   occupants: Occupant[];
+  /** The app job run holding the whole card, if one does. */
+  jobRun?: OverviewJobRun;
   state: CellState;
 }
 
@@ -49,13 +51,14 @@ export interface OverviewModel {
   labels: Array<{ key: string; values: string[] }>;
 }
 
-function nodeViewOf(node: SchedulingOverview["nodes"][number], models: string[], states: string[]): NodeView {
+function nodeViewOf(node: SchedulingOverview["nodes"][number], models: string[], states: string[], jobRuns: OverviewJobRun[]): NodeView {
   const view: NodeView = { uuid: node.uuid, name: node.name, online: node.online, labels: node.labels ?? {}, contention: node.contention ?? 0, cards: [] };
-  for (const [index, model, memoryMiB, awakePct, sleepingPct, state, switching, occupants] of node.cards) {
+  for (const [index, model, memoryMiB, awakePct, sleepingPct, state, switching, occupants, jobRun] of node.cards) {
     view.cards.push({
       node: view, index, model: models[model] ?? "", memoryMiB, awakePct, sleepingPct,
       switching: switching === 1,
       occupants: (occupants ?? []).map((code) => ({ deployment: code >> 1, asleep: (code & 1) === 1 })),
+      ...(jobRun !== undefined && jobRuns[jobRun] ? { jobRun: jobRuns[jobRun] } : {}),
       state: states[state] as CellState,
     });
   }
@@ -70,9 +73,11 @@ function nodeViewOf(node: SchedulingOverview["nodes"][number], models: string[],
 export function buildModel(overview: SchedulingOverview, previous?: Map<string, { signature: string; view: NodeView }>): { model: OverviewModel; seen: Map<string, { signature: string; view: NodeView }> } {
   const seen = new Map<string, { signature: string; view: NodeView }>();
   const nodes = overview.nodes.map((node) => {
-    const signature = JSON.stringify([node.name, node.online, node.contention, node.labels, node.cards, overview.models, overview.states]);
+    const jobRuns = overview.job_runs ?? [];
+    const held = node.cards.map((card) => (card[8] === undefined ? null : jobRuns[card[8]] ?? null));
+    const signature = JSON.stringify([node.name, node.online, node.contention, node.labels, node.cards, held, overview.models, overview.states]);
     const known = previous?.get(node.uuid);
-    const entry = known && known.signature === signature ? known : { signature, view: nodeViewOf(node, overview.models, overview.states) };
+    const entry = known && known.signature === signature ? known : { signature, view: nodeViewOf(node, overview.models, overview.states, jobRuns) };
     seen.set(node.uuid, entry);
     return entry.view;
   });

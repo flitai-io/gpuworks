@@ -111,13 +111,46 @@ func (s *Service) checkStorage(app string, spec *appspec.Spec, storageID uint) e
 	if err != nil {
 		return err
 	}
-	if !storage.Enabled {
-		return unavailable(storage.Name, "disabled")
-	}
-	if !proto.StorageShared(storage.Type) && !allowsLocal(spec) {
-		return unavailable(storage.Name, "local")
+	if reason := storageReason(spec, storage); reason != "" {
+		return unavailable(storage.Name, reason)
 	}
 	return nil
+}
+
+// Reasons a storage cannot hold an app's data (APP_STORAGE_UNAVAILABLE,
+// dto.AppPlacementStorage.Reason).
+const (
+	storageDisabled = "disabled"
+	storageLocal    = "local"
+)
+
+// storageReason is why storage cannot hold the data of an app that keeps
+// data ("" when it can): it is disabled, or local while the app wants a
+// shared one.
+func storageReason(spec *appspec.Spec, storage approw.Storage) string {
+	switch {
+	case !storage.Enabled:
+		return storageDisabled
+	case !proto.StorageShared(storage.Type) && !allowsLocal(spec):
+		return storageLocal
+	}
+	return ""
+}
+
+// nodeReason is why node cannot take an instance whose data is on storage
+// storageID ("" when it can): it is offline, its agent runs no apps, or the
+// storage is not ready and writable there (storageNodes are the nodes
+// where it is; storageID 0 keeps no data).
+func (s *Service) nodeReason(node approw.Node, storageID uint, storageNodes []approw.Node) string {
+	switch {
+	case !s.nodes.Online(node.UUID):
+		return nodeOffline
+	case !hasCap(s.nodes.NodeCaps(node.UUID), proto.CapApps):
+		return nodeNoApps
+	case storageID != 0 && !containsNode(storageNodes, node.ID):
+		return nodeStorage
+	}
+	return ""
 }
 
 // candidates are the nodes that can take the instance, best first: online,
@@ -140,7 +173,7 @@ func (s *Service) candidates(nodeUUID string, storageID uint) ([]approw.Node, er
 	}
 	var out []approw.Node
 	for _, node := range nodes {
-		if s.nodes.Online(node.UUID) && hasCap(s.nodes.NodeCaps(node.UUID), proto.CapApps) {
+		if s.nodeReason(node, storageID, nodes) == "" {
 			out = append(out, node)
 		}
 	}
@@ -173,13 +206,8 @@ func (s *Service) namedNode(nodeUUID string, storageID uint, storageNodes []appr
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case !s.nodes.Online(node.UUID):
-		return nil, unsupported(node.Name, nodeOffline)
-	case !hasCap(s.nodes.NodeCaps(node.UUID), proto.CapApps):
-		return nil, unsupported(node.Name, nodeNoApps)
-	case storageID != 0 && !containsNode(storageNodes, node.ID):
-		return nil, unsupported(node.Name, nodeStorage)
+	if reason := s.nodeReason(node, storageID, storageNodes); reason != "" {
+		return nil, unsupported(node.Name, reason)
 	}
 	return []approw.Node{node}, nil
 }

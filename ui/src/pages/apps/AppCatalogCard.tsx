@@ -25,10 +25,10 @@ export function AppCatalogTags({ entry }: { entry: AppCatalogEntry }) {
 /**
  * AppCatalogCard is one installed app: its title and description in the
  * console's language, its facts, how many instances it has, and the actions
- * on it. Only an app with a resident service gets instances; deleting is
- * refused by the server while instances exist, and the refusal shows in the
- * confirmation. A server that says an app cannot be removed (removable:
- * false) gets no delete button.
+ * on it. Every app gets instances (one of an app with only jobs holds the
+ * data its jobs use); deleting is refused by the server while instances
+ * exist, and the refusal shows in the confirmation. A server that says an
+ * app cannot be removed (removable: false) gets no delete button.
  */
 export default function AppCatalogCard({ entry, onCreate, onDetails, onInstances, onDelete }: {
   entry: AppCatalogEntry;
@@ -53,9 +53,9 @@ export default function AppCatalogCard({ entry, onCreate, onDetails, onInstances
           <Button variant="link" className="self-start p-0" onClick={onInstances}>{t("catalog.instances", { count: entry.instances })}</Button>
         </CardContent>
         <CardFooter className="mt-auto flex-wrap gap-2 px-4 pb-4 pt-3">
-          {entry.resident && <Button variant="primary" onClick={onCreate}>{t("catalog.create")}</Button>}
+          <Button variant="primary" onClick={onCreate}>{t("catalog.create")}</Button>
           <Button variant="secondary" onClick={onDetails}>{t("catalog.details")}</Button>
-          {entry.removable !== false && (
+          {entry.removable && (
             <ConfirmPopover
               destructive
               title={t("catalog.deleteTitle", { app: title })}

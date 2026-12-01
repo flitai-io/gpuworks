@@ -133,6 +133,7 @@ GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
 GET /api/v1/apikeys
 GET /api/v1/app-catalog
+GET /api/v1/app-catalog/{name}/placement
 GET /api/v1/app-instances
 GET /api/v1/app-instances/{id}
 GET /api/v1/app-instances/{id}/job-options

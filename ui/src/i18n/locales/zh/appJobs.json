@@ -1,5 +1,132 @@
 {
   "instanceStates": {
     "jobs_only": "仅任务"
+  },
+  "retry": "重试",
+  "jobs": {
+    "title": "任务",
+    "none": "这个应用没有任务。",
+    "run": "执行",
+    "runAria": "执行 {{job}}",
+    "jobsOnly": "该实例不运行容器，只保存任务所用的数据。"
+  },
+  "runForm": {
+    "title": "在 {{instance}} 上执行 {{job}}",
+    "loading": "正在加载选项",
+    "loadFailed": "无法加载选项",
+    "params": "参数",
+    "required": "必填",
+    "default": "默认 {{value}}",
+    "range": "{{min}} 至 {{max}}",
+    "min": "不小于 {{min}}",
+    "max": "不大于 {{max}}",
+    "options": "可选 {{options}}",
+    "choose": "请选择",
+    "yes": "是",
+    "no": "否",
+    "node": "节点",
+    "noNodes": "没有节点能访问该实例的数据。",
+    "nodeCards_one": "{{count}} 张空闲 GPU",
+    "nodeCards_other": "{{count}} 张空闲 GPU",
+    "cards": "GPU",
+    "cardsHint_one": "至少选择 {{count}} 张 GPU。",
+    "cardsHint_other": "至少选择 {{count}} 张 GPU。",
+    "card": "GPU {{index}} · {{name}} · {{memory}}",
+    "cpuOnly": "该任务不使用 GPU。",
+    "noCards": "该节点没有空闲 GPU。",
+    "cardsRefreshed": "已重新读取节点和 GPU。",
+    "submit": "执行",
+    "failed": "任务未能开始"
+  },
+  "nodeReason": {
+    "offline": "离线",
+    "agent": "该节点的 agent 不运行任务",
+    "storage": "实例的存储在该节点上未就绪",
+    "local": "实例的数据在另一节点的本地存储上",
+    "cards": "空闲 GPU 不足",
+    "missing": "该节点已不存在"
+  },
+  "runState": {
+    "pending": "等待节点",
+    "pulling": "正在拉取镜像",
+    "running": "运行中",
+    "canceling": "正在取消",
+    "succeeded": "成功",
+    "failed": "失败",
+    "canceled": "已取消"
+  },
+  "pullingPercent": "正在拉取镜像 {{percent}}%",
+  "runs": {
+    "title": "任务执行",
+    "loading": "正在加载任务执行",
+    "loadFailed": "无法加载任务执行",
+    "refreshFailed": "无法刷新任务执行，显示的是上次的列表。",
+    "empty": "该实例还没有任务执行。",
+    "refresh": "刷新",
+    "more": "更早的任务执行",
+    "columns": {
+      "id": "ID",
+      "job": "任务",
+      "state": "状态",
+      "node": "节点",
+      "gpus": "GPU",
+      "exitCode": "退出码",
+      "created": "创建时间",
+      "started": "开始时间",
+      "finished": "结束时间",
+      "duration": "时长",
+      "actions": "操作"
+    },
+    "details": "{{id}} 的详情",
+    "actionAria": "{{action}} {{id}}",
+    "cancel": "取消",
+    "delete": "删除",
+    "cancelTitle": "取消任务执行 {{id}}？",
+    "cancelContent": "先向任务发送 SIGTERM，宽限期后仍未退出则强制结束。",
+    "cancelConfirm": "取消任务执行",
+    "deleteTitle": "删除任务执行 {{id}}？",
+    "deleteContent": "会删除它的容器和日志，写入实例数据的文件保留。",
+    "cancelDone": "正在取消 {{id}}",
+    "deleteDone": "已删除 {{id}}",
+    "started": "已开始 {{id}}",
+    "openResults": "查看结果"
+  },
+  "runDetails": {
+    "title": "{{job}} · {{id}}",
+    "loading": "正在加载任务执行",
+    "loadFailed": "无法加载任务执行",
+    "refreshFailed": "无法刷新任务执行，显示的是上次的详情。",
+    "pullProgress": "镜像拉取",
+    "image": "镜像",
+    "digest": "应用文件",
+    "params": "提交时的参数",
+    "noParams": "这个任务没有参数。"
+  },
+  "logs": {
+    "title": "日志",
+    "lines": "日志内容",
+    "connecting": "正在连接",
+    "streaming": "实时",
+    "stopped": "已停止",
+    "ended": "日志已结束：容器已退出。",
+    "notStarted": "任务开始后才有日志。",
+    "gone": "没有日志：容器已删除或未启动。",
+    "failed": "无法读取日志",
+    "follow": "跟随",
+    "stop": "停止",
+    "reconnect": "重新连接",
+    "copy": "复制",
+    "copied": "已复制日志",
+    "copyFailed": "无法复制日志",
+    "truncated": "只显示最后 {{count}} 行。"
+  },
+  "pickInstance": {
+    "title": "对哪个实例执行 {{job}}？",
+    "instance": "实例",
+    "next": "继续",
+    "none": "请先创建实例：任务对实例的数据执行。"
+  },
+  "occupant": {
+    "holder": "任务执行 {{run}}（{{app}} {{job}}，实例 {{instance}}）"
   }
 }

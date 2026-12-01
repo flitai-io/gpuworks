@@ -37,6 +37,7 @@ read GET /api/v1/analytics/quality
 read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
 read GET /api/v1/app-catalog
+read GET /api/v1/app-catalog/{name}/placement
 read GET /api/v1/app-instances
 read GET /api/v1/app-instances/{id}
 read GET /api/v1/app-instances/{id}/job-options

@@ -6,7 +6,7 @@ import ResourceTable, { type ResourceColumn } from "../../components/resourceTab
 import { formatTime } from "../../i18n/datetime";
 import type { AppCatalogEntry, AppInstance } from "../../appsApi";
 import { AppStateBadge, appFailureText, useAppText } from "./appDisplay";
-import { appEntry, appInstancePath, canOpenEntry } from "./appEntry";
+import { appInstancePath } from "./appEntry";
 import type { useInstanceActions } from "./useInstanceActions";
 
 const TABLE_ID = "app-instances";
@@ -14,11 +14,10 @@ const TABLE_ID = "app-instances";
 /**
  * AppInstancesTable lists every instance, filterable by app: its name, app,
  * node, storage and state (a failure as its code's text). A name opens the
- * details; the row offers opening the web interface when the server gives
- * the instance one, then start or stop (by what the instance is meant to
- * be), restart and delete.
+ * details; the row offers the actions the server allows: opening the web
+ * interface, its jobs, start or stop, restart and delete.
  */
-export default function AppInstancesTable({ instances, catalog, loading, error, updatedAt, onRefresh, appFilter, onAppFilterChange, onDetails, actions, emptyAction }: {
+export default function AppInstancesTable({ instances, catalog, loading, error, updatedAt, onRefresh, appFilter, onAppFilterChange, onDetails, onJobs, actions, emptyAction }: {
   instances: AppInstance[];
   catalog: AppCatalogEntry[];
   loading: boolean;
@@ -28,6 +27,8 @@ export default function AppInstancesTable({ instances, catalog, loading, error, 
   appFilter: string[];
   onAppFilterChange: (apps: string[]) => void;
   onDetails: (instance: AppInstance) => void;
+  /** Opens the instance's jobs and runs. */
+  onJobs: (instance: AppInstance) => void;
   actions: ReturnType<typeof useInstanceActions>;
   emptyAction?: ReactNode;
 }) {
@@ -65,19 +66,24 @@ export default function AppInstancesTable({ instances, catalog, loading, error, 
     {
       key: "actions", role: "actions", width: 250,
       render: (_: unknown, row) => {
-        const stopped = row.desired === "stopped";
+        const can = (action: string) => row.actions.includes(action);
+        const button = (action: "start" | "stop" | "restart" | "delete", run: () => void) => (
+          <Button variant="ghost" size="sm" loading={busy(row, action)} onClick={run}
+            aria-label={t("instances.actionAria", { action: t(`actions.${action}`), name: row.name })}>{t(`actions.${action}`)}</Button>
+        );
         return (
           <div className="flex flex-wrap gap-1" onClick={(event) => event.stopPropagation()}>
-            {canOpenEntry(appEntry(row)) && (
+            {can("open") && (
               <Button asChild variant="ghost" size="sm"><Link to={appInstancePath(row.id)} aria-label={t("instances.openAria", { name: row.name })}>{t("actions.open")}</Link></Button>
             )}
-            {stopped ? (
-              <Button variant="ghost" size="sm" loading={busy(row, "start")} onClick={() => actions.start(row)} aria-label={t("instances.actionAria", { action: t("actions.start"), name: row.name })}>{t("actions.start")}</Button>
-            ) : (
-              <Button variant="ghost" size="sm" loading={busy(row, "stop")} onClick={() => actions.stop(row)} aria-label={t("instances.actionAria", { action: t("actions.stop"), name: row.name })}>{t("actions.stop")}</Button>
+            {can("run_jobs") && (
+              <Button variant="ghost" size="sm" onClick={() => onJobs(row)}
+                aria-label={t("instances.actionAria", { action: t("actions.jobs"), name: row.name })}>{t("actions.jobs")}</Button>
             )}
-            <Button variant="ghost" size="sm" loading={busy(row, "restart")} onClick={() => actions.restart(row)} aria-label={t("instances.actionAria", { action: t("actions.restart"), name: row.name })}>{t("actions.restart")}</Button>
-            <Button variant="ghost" size="sm" loading={busy(row, "delete")} onClick={() => actions.remove(row)} aria-label={t("instances.actionAria", { action: t("actions.delete"), name: row.name })}>{t("actions.delete")}</Button>
+            {can("start") && button("start", () => actions.start(row))}
+            {can("stop") && button("stop", () => actions.stop(row))}
+            {can("restart") && button("restart", () => actions.restart(row))}
+            {can("delete") && button("delete", () => actions.remove(row))}
           </div>
         );
       },

@@ -30,10 +30,14 @@
     "bool": "Yes/no",
     "enum": "Choice"
   },
-  "nodeState": {
-    "online": "online",
+  "storageReason": {
+    "disabled": "disabled",
+    "local": "local, the app needs a shared one"
+  },
+  "nodeReason": {
     "offline": "offline",
-    "connecting": "connecting"
+    "agent": "its agent runs no apps",
+    "storage": "the storage is not ready there"
   },
   "catalog": {
     "loading": "Loading apps",
@@ -112,11 +116,11 @@
     "storage": "Storage",
     "storagePlaceholder": "Choose a storage",
     "noStorage": "There is no storage. Add one on the Storage page first.",
-    "storageDisabled": "disabled",
     "storageHintShared": "This app needs a shared storage.",
     "storageHintLocal": "A local storage binds the instance to its node.",
     "node": "Node",
     "nodeAuto": "Automatic",
+    "noEligibleNode": "No node can take the instance with this storage now.",
     "gatewayNotice": "The app calls deployed models with its own token, app:{{name}}.",
     "submit": "Create",
     "failed": "Could not create the instance",
@@ -212,6 +216,7 @@
   },
   "actions": {
     "open": "Open",
+    "jobs": "Jobs",
     "start": "Start",
     "stop": "Stop",
     "restart": "Restart",

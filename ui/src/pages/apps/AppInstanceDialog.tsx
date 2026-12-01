@@ -6,24 +6,22 @@ import { Input } from "../../components/ui/input";
 import { Notice } from "../../ui-kit/Notice";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { Spinner } from "../../ui-kit/Spinner";
-import { api, type Node, type Storage } from "../../api";
 import { storageTypeLabel } from "../../storageDisplay";
-import { appsApi, type AppCatalogEntry, type AppInstance } from "../../appsApi";
+import { appsApi, type AppCatalogEntry, type AppInstance, type AppPlacement } from "../../appsApi";
 import { appErrorText, useAppText } from "./appDisplay";
 
 // The node choice that lets the server pick one.
 const AUTO_NODE = "auto";
 
-function nodeLabel(node: Node): string {
-  return node.name || node.hostname || node.uuid;
-}
-
 /**
  * AppInstanceDialog creates an instance of an installed app. The name may be
  * left empty for the server's default; the server checks a given one and
- * says why it refuses it. A storage is asked for only when the app keeps
- * data; the node may be left to the server. Which storages and nodes can
- * hold the instance is the server's call: a refusal names the reason.
+ * says why it refuses it. Where the instance can go is the server's call,
+ * by the rules its creation applies (GET /app-catalog/{name}/placement): a
+ * storage is asked for only when the app keeps data, and one that cannot
+ * hold its data is shown with why; the nodes are weighed with the chosen
+ * storage, each one that cannot take the instance with why, and the node
+ * may be left to the server.
  */
 export default function AppInstanceDialog({ entry, onClose, onCreated }: {
   entry: AppCatalogEntry;
@@ -37,8 +35,7 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
   const storageID = useId();
   const nodeID = useId();
   const needsStorage = entry.data !== null;
-  const [storages, setStorages] = useState<Storage[]>();
-  const [nodes, setNodes] = useState<Node[]>();
+  const [placement, setPlacement] = useState<AppPlacement>();
   const [loadError, setLoadError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [name, setName] = useState("");
@@ -47,19 +44,21 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
+  // The nodes depend on the storage: read again whenever it changes.
   useEffect(() => {
     let alive = true;
     setLoadError(undefined);
-    Promise.all([needsStorage ? api.storages() : Promise.resolve({ items: [], total: 0 }), api.nodes()]).then(([s, n]) => {
+    appsApi.placement(entry.name, storage ? Number(storage) : 0).then((next) => {
       if (!alive) return;
-      const items = s.items ?? [];
-      setStorages(items);
-      setNodes(n.items ?? []);
-      const preset = items.find((item) => item.is_default);
-      setStorage((current) => current ?? (preset ? String(preset.id) : undefined));
+      setPlacement(next);
+      if (needsStorage && storage === undefined) {
+        const preset = next.storages.find((item) => item.default && item.eligible) ?? next.storages.find((item) => item.eligible);
+        if (preset) setStorage(String(preset.id));
+      }
+      setNode((current) => (current === AUTO_NODE || next.nodes.some((n) => n.node_uuid === current && n.eligible) ? current : AUTO_NODE));
     }).catch((cause) => { if (alive) setLoadError(appErrorText(t, cause)); });
     return () => { alive = false; };
-  }, [needsStorage, attempt, t]);
+  }, [entry.name, needsStorage, storage, attempt, t]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -81,14 +80,15 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
     }
   };
 
+  const eligibleNodes = placement?.nodes.filter((n) => n.eligible).length ?? 0;
   let body: ReactNode;
-  if (loadError) {
+  if (loadError && !placement) {
     body = (
       <Notice tone="danger" title={t("create.loadFailed")} action={<Button variant="secondary" size="sm" onClick={() => setAttempt((n) => n + 1)}>{t("retry")}</Button>}>
         {loadError}
       </Notice>
     );
-  } else if (!storages || !nodes) {
+  } else if (!placement) {
     body = <Spinner label={t("create.loading")} />;
   } else {
     body = (
@@ -102,14 +102,15 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
         {needsStorage && (
           <div className="flex flex-col gap-1.5">
             <label htmlFor={storageID} className="font-medium">{t("create.storage")}</label>
-            {storages.length === 0 ? (
+            {placement.storages.length === 0 ? (
               <Notice tone="warning" title={t("create.noStorage")} />
             ) : (
               <OptionSelect id={storageID} value={storage} placeholder={t("create.storagePlaceholder")} disabled={submitting}
-                onChange={(value) => { setStorage(value); setError(undefined); }}
-                options={storages.map((item) => ({
+                onChange={(value) => { setStorage(value || undefined); setError(undefined); }}
+                options={placement.storages.map((item) => ({
                   value: String(item.id),
-                  label: `${item.name} · ${storageTypeLabel(tCommon, item.type)}${item.enabled ? "" : ` · ${t("create.storageDisabled")}`}`,
+                  disabled: !item.eligible,
+                  label: `${item.name} · ${storageTypeLabel(tCommon, item.type)}${item.eligible ? "" : ` · ${t(`storageReason.${item.reason}`, { defaultValue: item.reason })}`}`,
                 }))} />
             )}
             <span className="text-label text-fg-muted">{t(entry.data?.allow_local ? "create.storageHintLocal" : "create.storageHintShared")}</span>
@@ -117,12 +118,17 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
         )}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={nodeID} className="font-medium">{t("create.node")}</label>
-          <OptionSelect id={nodeID} value={node} disabled={submitting}
+          <OptionSelect id={nodeID} value={node} disabled={submitting || (needsStorage && !storage)}
             onChange={(value) => { setNode(value || AUTO_NODE); setError(undefined); }}
             options={[
               { value: AUTO_NODE, label: t("create.nodeAuto") },
-              ...nodes.map((item) => ({ value: item.uuid, label: `${nodeLabel(item)} · ${t(`nodeState.${item.state}`, { defaultValue: item.state })}` })),
+              ...placement.nodes.map((item) => ({
+                value: item.node_uuid,
+                disabled: !item.eligible,
+                label: `${item.node_name || item.node_uuid}${item.eligible ? "" : ` · ${t(`nodeReason.${item.reason}`, { defaultValue: item.reason })}`}`,
+              })),
             ]} />
+          {(!needsStorage || storage) && eligibleNodes === 0 && <Notice tone="warning" title={t("create.noEligibleNode")} />}
         </div>
         {entry.gateway && <Notice tone="info" title={t("create.gatewayNotice", { name: name.trim() || entry.name })} />}
         {error && <Notice tone="danger" role="alert" title={t("create.failed")}>{error}</Notice>}
@@ -140,7 +146,7 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
           <DialogFooter>
             <Button variant="ghost" onClick={onClose} disabled={submitting}>{tCommon("actions.cancel")}</Button>
             <Button type="submit" variant="primary" loading={submitting}
-              disabled={!storages || !nodes || (needsStorage && !storage)}>{t("create.submit")}</Button>
+              disabled={!placement || (needsStorage && !storage)}>{t("create.submit")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
