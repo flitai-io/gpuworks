@@ -72,6 +72,8 @@ type FleetCard struct {
 	Unhealthy bool
 	Switching bool
 	Occupants []FleetOccupant
+	// JobRun is the job run holding the whole card, "" for none.
+	JobRun string
 }
 
 // FleetDeployment is what the overview names a deployment by.
@@ -106,6 +108,9 @@ func FleetCards(st *store.Store, nodes []store.Node) (*FleetLedger, error) {
 	if err != nil {
 		return nil, err
 	}
+	if charge.jobs, err = st.JobRunCardsByNode(); err != nil {
+		return nil, err
+	}
 	out := &FleetLedger{Cards: make(map[uint][]FleetCard, len(nodes)), Deployments: make(map[uint]FleetDeployment, len(deployments))}
 	for i := range deployments {
 		d := &deployments[i]
@@ -113,7 +118,7 @@ func FleetCards(st *store.Store, nodes []store.Node) (*FleetLedger, error) {
 	}
 	for i := range nodes {
 		node := &nodes[i]
-		out.Cards[node.ID] = nodeCards(st, node, charge.byNode[node.ID], charge.residue, charge.sleeper, charge.reported)
+		out.Cards[node.ID] = nodeCards(st, node, charge.byNode[node.ID], charge.jobs[node.ID], charge.residue, charge.sleeper, charge.reported)
 	}
 	return out, nil
 }
@@ -133,6 +138,9 @@ func FleetAllocations(st *store.Store, nodes []store.Node, instances []store.Ins
 	if err != nil {
 		return nil, err
 	}
+	if charge.jobs, err = st.JobRunCardsByNode(); err != nil {
+		return nil, err
+	}
 	utils := make(map[uint]float64, len(deployments))
 	for i := range deployments {
 		var quick deploy.LaunchConfig
@@ -149,7 +157,7 @@ func FleetAllocations(st *store.Store, nodes []store.Node, instances []store.Ins
 	out := make(map[uint]map[int]GPUAllocation, len(nodes))
 	for i := range nodes {
 		node := &nodes[i]
-		out[node.ID] = allocateInstances(st, node, charge.byNode[node.ID], ledgerView{}, charge.residue, charge.sleeper)
+		out[node.ID] = chargeJobRuns(node, allocateInstances(st, node, charge.byNode[node.ID], ledgerView{}, charge.residue, charge.sleeper), charge.jobs[node.ID])
 	}
 	return out, nil
 }
@@ -158,7 +166,10 @@ func FleetAllocations(st *store.Store, nodes []store.Node, instances []store.Ins
 // nodes: the instances by node, how a sleeper is told and what its residue
 // is sized from, all derived from rows read once for the fleet.
 type fleetCharge struct {
-	byNode   map[uint][]store.Instance
+	byNode map[uint][]store.Instance
+	// jobs are the cards job runs hold, by node and index
+	// (store.JobRunCardsByNode); the caller reads them once for the fleet.
+	jobs     map[uint]map[int]string
 	residue  *residues
 	sleeper  func(*store.Instance) bool
 	reported func(*store.Instance) int
@@ -225,16 +236,20 @@ func NodeCards(st *store.Store, node *store.Node) ([]FleetCard, error) {
 	if err != nil {
 		return nil, err
 	}
+	jobs, err := st.JobRunCardsForNode(node.ID)
+	if err != nil {
+		return nil, err
+	}
 	reported := func(in *store.Instance) int { return ReportedSleepLevel(st, in) }
 	sleeper := func(in *store.Instance) bool { return chargesResidue(st, in) }
-	return nodeCards(st, node, rows, newResidues(st), sleeper, reported), nil
+	return nodeCards(st, node, rows, jobs, newResidues(st), sleeper, reported), nil
 }
 
 // nodeCards charges a node's instances (rows) to its cards - the arithmetic
 // of the ledger, allocateInstances and occupantsOf - with what a card shows
 // besides.
-func nodeCards(st *store.Store, node *store.Node, rows []store.Instance, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) int) []FleetCard {
-	allocations := allocateInstances(st, node, rows, ledgerView{}, residue, sleeper)
+func nodeCards(st *store.Store, node *store.Node, rows []store.Instance, jobs map[int]string, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) int) []FleetCard {
+	allocations := chargeJobRuns(node, allocateInstances(st, node, rows, ledgerView{}, residue, sleeper), jobs)
 	occupants := occupantsOf(st, node, rows, residue, sleeper)
 	cards := make([]FleetCard, 0, len(node.GPUs))
 	for _, gpu := range node.OwnedGPUs() {
@@ -246,6 +261,7 @@ func nodeCards(st *store.Store, node *store.Node, rows []store.Instance, residue
 			Index: gpu.Index, Name: gpu.Name, MemoryBytes: gpu.MemoryTotal,
 			AwakeBytes: alloc.AllocatedBytes, SleepingBytes: alloc.SleepingBytes, HeldOutside: gpu.HeldOutsidePlatform(),
 			Unhealthy: !gpu.CanTakeWork() && !gpu.HeldOutsidePlatform(),
+			JobRun:    alloc.JobRun,
 		}
 		for _, o := range occupants[gpu.Index] {
 			card.Occupants = append(card.Occupants, FleetOccupant{

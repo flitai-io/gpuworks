@@ -2,7 +2,7 @@
 
 An app is a feature the platform does not build itself and leaves to a third-party tool, such as an evaluation interface or a data processing tool. An app is one compose file, in the format described in [App Format](../reference/app-format.md). An administrator installs it on the platform and creates instances of its resident service: the platform chooses a node, assigns ports, runs it there as a container, and lets it reach deployed models with an API key of its own.
 
-This page describes what can be done today: install and uninstall apps, create instances, start, stop and delete them, reveal or reset an instance's gateway key, and open an instance's web interface in the console. All of it can be done on the console's Apps page (see [In the console](#在控制台中操作)) or through the API. **Jobs cannot run yet**: an app made of jobs only can be installed, but has no instance to create. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
+This page describes what can be done today: install and uninstall apps, create instances, start, stop and delete them, reveal or reset an instance's gateway key, open an instance's web interface in the console, and run an app's jobs on idle GPUs (see [Run a job](#运行任务)). Except for running jobs, which is API-only for now, all of it can be done on the console's Apps page (see [In the console](#在控制台中操作)) or through the API. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
 
 ## In the console
 
@@ -35,7 +35,7 @@ The Apps page, under Inference Services in the side menu, has two tabs:
 - `name` may be left out: it is then the app's name, or `<app name>-2`, `-3`... while taken; a name you give starts with a lowercase letter followed by up to 39 lowercase letters, digits or hyphens, and must not be another instance's. One app may have several instances.
 - `node_uuid` may be left out: the platform chooses, among the online nodes whose agent runs apps (with a container runtime, not the host-process runtime), the one with the fewest instances. A named node that cannot run it answers 409 `APP_NODE_UNSUPPORTED`, with the `reason` (`offline`, `agent`, `storage`, `missing`).
 - An app that keeps data (its compose file has `x-gpuworks.data`) needs `storage_id`: the storage must be enabled; for an app that does not accept a local storage it must be a shared one (`nfs`, `nfs_cache`, `shared_dir`); and the node must be one where the storage is ready and writable. An app that keeps no data takes no storage. Otherwise the answer is 400 `APP_STORAGE_UNAVAILABLE`. The data lives below the storage root in `.gpuworks/apps/<app name>/` (shared by the app's instances) and its `<instance ID>/` (one per instance); deleting an instance does not delete its data.
-- An app with jobs only and no resident service has no instance to create: 409 `APP_JOBS_ONLY`.
+- An app with jobs only and no resident service gets instances too: such an instance runs no container, has no ports and no entry, and its state stays `jobs_only`; it is a named data location the app's jobs run against (see [Run a job](#运行任务)). It has nothing to start, stop or restart: those three answer 409 `APP_JOBS_ONLY`.
 
 The platform assigns each instance its web port and gateway port on its node from 28200–28999, a range apart from the inference engines' ports. The container runs in the node's host network; the platform substitutes these values and the data directories for the `${GPUWORKS_*}` variables of the compose file, and sets:
 
@@ -74,6 +74,7 @@ Each entry is `IP:port` or `IP:start-end`, ports 1024 or above, at most 100 in a
 `GET /api/v1/app-instances` and `GET /api/v1/app-instances/{id}` return instances. `state` is:
 
 - `pending`: its node has not reported its current generation yet;
+- `jobs_only`: the app has only jobs, and the instance runs no container;
 - `node_offline`: its node is offline; the instance stays on that node (its data may be there) and is `pending` again once the node returns;
 - what the node reports: `pulling` (the image, `progress` from 0 to 1), `starting`, `running`, `stopped`, `failed`, `removing`.
 
@@ -84,7 +85,9 @@ When `failed`, `code` is a stable code and `message` the English detail: `APP_IM
 - `POST /api/v1/app-instances/{id}/stop`: stop the container; the instance keeps its ports, key and data.
 - `POST /api/v1/app-instances/{id}/start`: start it; starting a stopped instance is a new generation.
 - `POST /api/v1/app-instances/{id}/restart`: recreate the container (a new generation), starting a stopped instance too.
-- `DELETE /api/v1/app-instances/{id}`: delete the instance, revoke its gateway key and tell its node to remove the container; a node offline at the time no longer finds the instance in the full desired state it gets when it returns, and removes the container then. The data directories on the storage stay.
+- `DELETE /api/v1/app-instances/{id}`: delete the instance, revoke its gateway key and tell its node to remove the container; a node offline at the time no longer finds the instance in the full desired state it gets when it returns, and removes the container then. The instance's ended job runs are deleted with it (their containers and logs too); while it has a job run that has not ended the delete is refused with 409 `APP_INSTANCE_HAS_ACTIVE_RUNS`: cancel the runs first. The data directories on the storage stay.
+
+Stopping or restarting an instance does not touch its job runs.
 
 A node with app instances cannot be deleted (409 `NODE_DELETE_HAS_APPS`); delete the instances first.
 
@@ -97,11 +100,77 @@ Each instance has a gateway key of its own, owned by the administrator who creat
 
 An app reaches models through its gateway port on its node's loopback: the agent listens there, and carries each connection over its connection to the server (on the data lane when there is one) to the server's `/v1` gateway, which authenticates it by key like any other client, admitting only this instance's own key and only from the node it runs on.
 
-<!-- translation-source-sha256: ecc130d5cfc27479c8a6c8a3da921ee63318ce6231a17761bbb5c3374302e98b # Install Apps and Run Instances -->
+## Run a job
+
+A job is an app's run-to-completion service (see [the app format](../reference/app-format.md#常驻服务与任务)). An administrator starts a **job run** against an instance: the platform creates one container on idle GPUs of the chosen node and runs the job once; the result is its exit code. The job run belongs to the instance and uses the instance's data directories: `${GPUWORKS_APP_DATA}` and `${GPUWORKS_INSTANCE_DATA}` are the very directories its resident service binds, so the app's own page shows what the job writes there. The platform records only the exit code and the logs.
+
+### Choose the node and the cards
+
+`GET /api/v1/app-instances/{id}/job-options?job=<job name>` returns everything the form needs, computed by the platform:
+
+- `job`: the job and its parameters (as in the app catalog);
+- `nodes`: every node that can reach the instance's data: every online node for an app that keeps no data, the instance's own node when its data is on a local storage, and the nodes where the shared storage is ready and writable otherwise. Each lists its idle cards (`index`, model `name`, `memory_bytes`); a node that cannot take the run has `eligible` false and a `reason`: `offline` (the node is offline), `agent` (its agent runs no jobs; upgrade it), `storage` (the instance's storage is not ready there), `local` (the instance's data is on another node's local storage) or `cards` (fewer idle cards than the job's `gpus.min`).
+
+**Idle cards** are the only cards a job may use: the node's own, able to take work (healthy, not stopped by an operator), used by no process outside the platform, claimed by no instance (awake or asleep) and held by no other job run. A job holds its cards exclusively; it preempts no deployment and shares no card with inference.
+
+### Start it
+
+`POST /api/v1/app-instances/{id}/job-runs` with `{"job": "burn", "params": {"DURATION": "600"}, "node_uuid": "", "gpu_indexes": [0, 1]}` answers 201 with the job run:
+
+- `params` gives parameters by name, every value a string; one left out takes its declared default. Each value is checked against the job's declaration (type, `min`/`max`, `enum` options, required), and a name the job does not declare is refused; problems answer 422 `APP_JOB_PARAMS_INVALID`, with each under `problems` as its `path` (`params.<name>`) and code (`APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION`, `APP_PARAM_REQUIRED`, `APP_PARAM_UNKNOWN`).
+- Without `node_uuid` the instance's node is used; a node that cannot take the run answers 409 `APP_JOB_NODE_INELIGIBLE` with the `reason` above.
+- `gpu_indexes` are the node's cards to use, at least `gpus.min` of them and none twice (otherwise 400 `APP_JOB_GPUS_INVALID`); a CPU-only job gives `[]`. The cards are checked again when the run is committed, in the transaction that claims them: one no longer idle answers 409 `APP_JOB_CARD_BUSY`, with the card and why (`instance`, `job`, `foreign`, `unusable`, `missing`). Of two requests for one card at once exactly one succeeds.
+- A job that asks for access to deployed models (`x-gpuworks.gateway: true`) cannot run yet: 409 `APP_JOB_GATEWAY_UNSUPPORTED`.
+
+Inference placement does not see the cards a job run holds; the moment the run ends (succeeded, failed or canceled) they are free again.
+
+### State and results
+
+`GET /api/v1/app-instances/{id}/job-runs` lists the instance's job runs newest first (`?limit=` 1-200, default 50; `?before=<job run ID>` for the next page), `GET /api/v1/app-job-runs/{id}` returns one. `state` is:
+
+| State | Meaning |
+|---|---|
+| `pending` | its node has not taken it up yet (it stays here while the node is offline) |
+| `pulling` | the node is pulling the image, `progress` from 0 to 1 |
+| `running` | the container runs; `started_at` is when it was first seen running |
+| `canceling` | a cancel was asked for and the node is stopping it |
+| `succeeded` | exit code 0 |
+| `failed` | failed; `failure` has the code, its parameters and the English detail |
+| `canceled` | canceled; `exit_code` is the container's (usually 143 when SIGTERM ended it, 137 when it was killed) |
+
+`exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
+
+Results stay in the app's data directory and are shown by the app's own page; the platform holds only the exit code and the logs.
+
+### Logs
+
+`GET /api/v1/app-job-runs/{id}/logs` streams the container's logs over SSE: the last 200 lines, then what follows while it runs, until the container exits. It is the same node log stream an instance's logs take. The container stays on the node after the job ended, so the logs can be read until the job run is deleted or the retention below drops it.
+
+### Cancel and delete
+
+- `POST /api/v1/app-job-runs/{id}/cancel` asks for a cancel. The node sends the container SIGTERM, waits the grace (30 seconds), then SIGKILL, and the job run ends `canceled`. A repeated cancel changes nothing, and an ended job run is returned as it is. A job run its node has not taken up (offline, or an agent that runs no jobs) is canceled at once.
+- `DELETE /api/v1/app-job-runs/{id}` deletes an ended job run, and its node removes the container and its logs. One that has not ended answers 409 `APP_JOB_RUN_ACTIVE`: cancel it first.
+
+Each instance keeps its newest 200 ended job runs; starting a new one deletes the older ones, with their containers.
+
+### Offline nodes, restarts and re-imports
+
+- A job run does not move when its node goes offline. A node back within 10 minutes reports how the job ended as usual; one that stays away longer (or is deleted) fails the run with `APP_JOB_NODE_LOST` and its cards are freed. When the server itself restarts, the 10 minutes count from when it started watching again.
+- A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`): one still running is waited for, one that exited has its exit code reported; a job run whose container was created and can no longer be found fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
+- Importing the app again does not disturb a job run that is running; one that has not started yet fails with `APP_JOB_CONTENT_CHANGED`: start it again.
+
+<!-- translation-source-sha256: cb3c08107e6463e0fc887f53861e533494e4cb0baf8ac13f3376b9c5132cd621 # Install Apps and Run Instances -->
 <!-- translation-source-sha256: 206ab65443a11cd26b5daa3750d51eca7fddd62979c31d800534ad75873d811f ## In the console -->
 <!-- translation-source-sha256: f48a63b4f4d1d288ca2ca29f95b7f3985d5266d281508c6741e59595a44aaa90 ## Install an app -->
-<!-- translation-source-sha256: b8b894c1fc14ab387d9d1ea133a7508c39cce3ed3ee981cdfe5bd1660b2421c0 ## Create an instance -->
+<!-- translation-source-sha256: 433d6ddc30f23974e37465b1316ec3f49293dc97b3dfe849b7238b98d940dceb ## Create an instance -->
 <!-- translation-source-sha256: 7ab1899b7d33aba97e7a048233feb4eb045166d15e601e23f4f873c22ea39952 ## Open an instance's web interface -->
-<!-- translation-source-sha256: 5bfdd2a41cea5c881549541e75db95b49348f688d9de5e9907de437be041ef5a ## An instance's state -->
-<!-- translation-source-sha256: 9a40cd2896c1005b3163f778760fb61e3511c954e8673ee3330c18210b0121d3 ## Start, stop, restart and delete -->
-<!-- translation-source-sha256: 5bc7500b601945b074277b1e54f06084a164be237f8f15669a018a52909f6ea3 ## The gateway key -->
+<!-- translation-source-sha256: 0fa693815f7644f79bc0d45b857fa197238a23b3f85611ec3925ed3469bb95a0 ## An instance's state -->
+<!-- translation-source-sha256: ac5621f318f917c03bbcf763a6aa509bfd49fd2032c305ae45a2b877538c8fe8 ## Start, stop, restart and delete -->
+<!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
+<!-- translation-source-sha256: 1ba8da4b537a76b37ce89080d9ca04b5197e756550420d660767bb9678f7b733 ## Run a job -->
+<!-- translation-source-sha256: 4cb37a3bd8fca10335fe17766b8ca6e81572a8f3f9768963ce2110db3bf4cc72 ### Choose the node and the cards -->
+<!-- translation-source-sha256: 102b416c674e329b1b60cc9bb9e9c44d78741b167b4878beddeda8be9b3e3379 ### Start it -->
+<!-- translation-source-sha256: 24c36da0336a87b21a7c65ef7c4c1e27e8e6dbc25edf5acbb4bdeac111e1f249 ### State and results -->
+<!-- translation-source-sha256: 6ea05534471229ae32333f7995f93cc985c2c4791558e6511f0c455d87dcce43 ### Logs -->
+<!-- translation-source-sha256: 25577e609555934462a9ab07abc09739e73b4c3d7c833fbda45b8d251dd5f271 ### Cancel and delete -->
+<!-- translation-source-sha256: e196b07cb9afb6c273a7ec702a9fedcd78e8750ee1578a45c08090d1778cb7c2 ### Offline nodes, restarts and re-imports -->

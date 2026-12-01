@@ -219,8 +219,12 @@ func (a *Agent) Run(ctx context.Context) error {
 		driver: node.runtimeDriver, runtimeName: node.RuntimeDriverName, puller: node.puller,
 		network: node.network, storageRoot: node.storageFilesRoot, storageDo: node.storageDo,
 		stateDir: node.stateDir, report: appStatusReporter(node.progress, node.emit),
+		reportJob: appJobStatusReporter(node.progress, node.emit), grantDevices: engineDeviceGrants(node.engine),
 	})
 	defer closeAppManager(appManager)
+	// The cards the node's job runs hold are this agent's own to the card
+	// occupancy and the runtime check, like its instances'.
+	node.occupancy.setJobCards(appJobCards(appManager))
 
 	// Start metrics/log background loops once the node identity is known.
 	var bgOnce sync.Once

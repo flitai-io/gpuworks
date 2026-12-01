@@ -1,0 +1,52 @@
+name: burn
+x-gpuworks:
+  schema: 2
+  title: {en: Burn, zh: 烤机}
+  description: {en: A viewer and a job, zh: 查看页与任务}
+  image_sources: [mirror.example/burn:1]
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: example/viewer:1
+    command: ["viewer", "--port", "${GPUWORKS_WEB_PORT:-8080}", "--host", "${GPUWORKS_WEB_HOST:-0.0.0.0}"]
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data:ro
+    x-gpuworks:
+      web:
+        health_path: /healthz
+  burn:
+    image: example/burn:1
+    profiles: [job]
+    command: ["burn", "--seconds", "${DURATION:-600}", "--data", "/data"]
+    environment:
+      MODE: ${MODE:-single}
+      VERBOSE: ${VERBOSE:-false}
+      NOTE: ${NOTE}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+      - ${GPUWORKS_INSTANCE_DATA:-./instance}/scratch:/scratch
+    x-gpuworks:
+      job:
+        title: {en: Burn in, zh: 烤机}
+        gpus: {min: 1, exclusive: true}
+        network: host
+        params:
+          - name: DURATION
+            type: int
+            default: 600
+            min: 10
+            max: 3600
+            required: true
+          - name: MODE
+            type: enum
+            default: single
+            options: [single, double]
+          - name: VERBOSE
+            type: bool
+            default: "false"
+          - name: NOTE
+            type: string

@@ -77,6 +77,7 @@ DELETE /api/v1/ai/configs/{id}
 DELETE /api/v1/apikeys/{prefix}
 DELETE /api/v1/app-catalog/{name}
 DELETE /api/v1/app-instances/{id}
+DELETE /api/v1/app-job-runs/{id}
 DELETE /api/v1/benchmarks/{id}
 DELETE /api/v1/deployments/{id}
 DELETE /api/v1/deployments/{id}/schedule/{sid}
@@ -134,6 +135,10 @@ GET /api/v1/apikeys
 GET /api/v1/app-catalog
 GET /api/v1/app-instances
 GET /api/v1/app-instances/{id}
+GET /api/v1/app-instances/{id}/job-options
+GET /api/v1/app-instances/{id}/job-runs
+GET /api/v1/app-job-runs/{id}
+GET /api/v1/app-job-runs/{id}/logs
 GET /api/v1/auth/complete
 GET /api/v1/auth/me
 GET /api/v1/auth/sign-in-options
@@ -331,10 +336,12 @@ POST /api/v1/app-catalog
 POST /api/v1/app-instances
 POST /api/v1/app-instances/{id}/gateway-key/reset
 POST /api/v1/app-instances/{id}/gateway-key/reveal
+POST /api/v1/app-instances/{id}/job-runs
 POST /api/v1/app-instances/{id}/restart
 POST /api/v1/app-instances/{id}/start
 POST /api/v1/app-instances/{id}/stop
 POST /api/v1/app-instances/{id}/ticket
+POST /api/v1/app-job-runs/{id}/cancel
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/logout

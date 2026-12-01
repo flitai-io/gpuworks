@@ -27,6 +27,7 @@ type fakeContainer struct {
 	labels   map[string]string
 	running  bool
 	exitCode int
+	oom      bool
 }
 
 // fakeDriver behaves like the docker CLI driver where the apps package can
@@ -191,7 +192,7 @@ func (d *fakeDriver) Status(_ context.Context, name string) (runtime.Status, err
 	if c == nil {
 		return runtime.Status{}, nil
 	}
-	return runtime.Status{Exists: true, Running: c.running, ExitCode: c.exitCode}, nil
+	return runtime.Status{Exists: true, Running: c.running, ExitCode: c.exitCode, OOMKilled: c.oom}, nil
 }
 
 func (d *fakeDriver) Logs(context.Context, string, bool, int) (io.ReadCloser, error) {

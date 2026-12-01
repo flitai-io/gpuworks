@@ -292,4 +292,5 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Post("/app-instances/{id}/gateway-key/reveal", a.revealAppKey)
 	r.Post("/app-instances/{id}/gateway-key/reset", a.resetAppKey)
 	r.With(sessionOnly).Post("/app-instances/{id}/ticket", a.appTicket)
+	a.appJobRoutes(r)
 }

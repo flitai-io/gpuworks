@@ -14,10 +14,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Create creates an instance of an installed app: it checks the app has a
-// resident service, the name and the storage, chooses the node (the one
-// named, or the best online one) and its ports, and stores it with a new
-// gateway key owned by userID. Its creation then sends it to its node.
+// Create creates an instance of an installed app: it checks the name and the
+// storage, chooses the node (the one named, or the best online one) and its
+// ports, and stores it with a new gateway key owned by userID. Its creation
+// then sends it to its node. An app with only jobs gets an instance too: no
+// container, no ports, no entry, state jobs_only; it is the data location its
+// jobs run against (ADR 0096).
 func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, userID uint) (dto.AppInstance, error) {
 	req.App, req.Name, req.NodeUUID = strings.TrimSpace(req.App), strings.TrimSpace(req.Name), strings.TrimSpace(req.NodeUUID)
 	app, spec, err := s.installed(req.App)
@@ -26,8 +28,7 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 	}
 	res := spec.Resident()
 	if res == nil {
-		return dto.AppInstance{}, messages.NewProductError(messages.ErrorAppJobsOnly,
-			"app "+app.Name+" has only jobs; it has no resident service to create an instance of", map[string]any{"app": app.Name})
+		res = &appspec.Service{}
 	}
 	if err := s.checkStorage(app.Name, spec, req.StorageID); err != nil {
 		return dto.AppInstance{}, err
@@ -77,7 +78,11 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 			return dto.AppInstance{}, err
 		}
 		mode := EntryMode(app.Trusted, spec)
-		row = s.assignEntryPort(row, mode)
+		if spec.Resident() == nil {
+			row = s.markJobsOnly(row)
+		} else {
+			row = s.assignEntryPort(row, mode)
+		}
 		return s.instanceDTO(row, text(spec.Title), mode, &names{store: s.store}), nil
 	}
 	return dto.AppInstance{}, portsErr
@@ -157,15 +162,16 @@ func (s *Service) Get(ctx context.Context, id string) (dto.AppInstanceDetail, er
 // Start asks for the instance to run; starting a stopped one is a new
 // generation.
 func (s *Service) Start(ctx context.Context, id string) error {
-	if _, err := s.instance(id); err != nil {
+	if err := s.hasResident(id); err != nil {
 		return err
 	}
 	return storeErr(id, s.store.SetAppDesired(id, true, false))
 }
 
 // Stop stops the container; the instance keeps its ports, key and data.
+// Its job runs are not touched: each ends on its own or by a cancel.
 func (s *Service) Stop(ctx context.Context, id string) error {
-	if _, err := s.instance(id); err != nil {
+	if err := s.hasResident(id); err != nil {
 		return err
 	}
 	return storeErr(id, s.store.SetAppDesired(id, false, false))
@@ -174,7 +180,7 @@ func (s *Service) Stop(ctx context.Context, id string) error {
 // Restart recreates the container (a new generation) and starts a stopped
 // instance.
 func (s *Service) Restart(ctx context.Context, id string) error {
-	if _, err := s.instance(id); err != nil {
+	if err := s.hasResident(id); err != nil {
 		return err
 	}
 	return storeErr(id, s.store.SetAppDesired(id, true, true))
@@ -182,18 +188,25 @@ func (s *Service) Restart(ctx context.Context, id string) error {
 
 // Delete removes the instance and revokes its gateway key, and tells its
 // node to remove the container; a node offline now is told by the full
-// desired state it gets when it returns, which no longer lists it. The data
-// directories on the storage stay.
+// desired state it gets when it returns, which no longer lists it. Its job
+// runs that have ended go with it (their containers too); an instance with a
+// run that has not ended is kept (APP_INSTANCE_HAS_ACTIVE_RUNS): cancel the
+// run first. The data directories on the storage stay.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if _, err := s.instance(id); err != nil {
 		return err
 	}
 	s.placeMu.Lock()
-	row, err := s.store.DeleteAppInstance(id)
+	row, runs, err := s.deleteInstance(id)
 	s.placeMu.Unlock()
+	if errors.Is(err, approw.ErrInstanceHasActiveRuns) {
+		return messages.NewProductError(messages.ErrorAppInstanceHasActiveRuns,
+			"app instance "+id+" has job runs that have not ended; cancel them first", map[string]any{"id": id})
+	}
 	if err != nil {
 		return storeErr(id, err)
 	}
+	s.removeRunContainers(runs)
 	s.nodes.ForgetAppProgress(id)
 	node, err := s.store.AppNodeByID(row.NodeID)
 	if err != nil || !s.nodes.Online(node.UUID) {

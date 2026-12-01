@@ -385,31 +385,12 @@ func (s *Store) forgetAppKey(prefix string) {
 }
 
 // DeleteAppInstance removes an instance and revokes its gateway key in one
-// transaction, returning the removed row (its node). The data directories on
-// the storage are left alone.
+// transaction, returning the removed row (its node), with its ended job runs
+// (DeleteAppInstanceWithRuns); an instance with a run that has not ended is
+// kept. The data directories on the storage are left alone.
 func (s *Store) DeleteAppInstance(id string) (approw.Instance, error) {
-	var row AppInstance
-	var prefix string
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("id = ?", id).First(&row).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errAppRowNotFound
-			}
-			return err
-		}
-		p, err := revokeAppKey(tx, row.GatewayKeyID, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		prefix = p
-		return tx.Where("id = ?", id).Delete(&AppInstance{}).Error
-	})
-	if err != nil {
-		return approw.Instance{}, err
-	}
-	s.forgetAppKey(prefix)
-	s.publishApp(id, approw.ChangeDeleted)
-	return instanceFromRow(row), nil
+	inst, _, err := s.DeleteAppInstanceWithRuns(id)
+	return inst, err
 }
 
 // AppGatewayKey opens an instance's gateway key.

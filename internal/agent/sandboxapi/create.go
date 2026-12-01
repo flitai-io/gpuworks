@@ -20,7 +20,7 @@ func refuse(format string, args ...any) error {
 }
 
 // reservedNamePrefixes belong to the platform's own containers.
-var reservedNamePrefixes = []string{"gpuworks-", proto.AppContainerPrefix}
+var reservedNamePrefixes = []string{"gpuworks-", proto.AppContainerPrefix, proto.AppJobContainerPrefix}
 
 // configKeys are the top-level container config fields passed through as the
 // app sent them (Labels, HostConfig and NetworkingConfig are rewritten). Any

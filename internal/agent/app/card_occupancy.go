@@ -86,6 +86,9 @@ type cardOccupancy struct {
 	// slurm reports the cards other Slurm jobs hold, in place of the
 	// runtime, on a node whose cards Slurm allocates (slurm_node.go).
 	slurm atomic.Pointer[slurm.Leaser]
+	// jobCards reads the cards the node's app job runs hold (package apps
+	// owns them); nil when the node runs none (app_job_cards.go).
+	jobCards atomic.Pointer[jobCardsReader]
 }
 
 // learnCards records which card each device index names in a probe that
@@ -537,7 +540,8 @@ func (n *NodeRuntime) cardsInUse() (cards map[string]int, partitionsOnly map[str
 		}
 		return out
 	}
-	ours := count(held.Idents, held.Indexes)
+	jobIdents, jobIndexes := n.occupancy.heldByJobs()
+	ours := count(append(held.Idents, jobIdents...), append(held.Indexes, jobIndexes...))
 	partitions := count(held.Partitions, held.PartitionIndexes)
 	partitionsOnly = map[string]bool{}
 	for ident, slots := range ours {

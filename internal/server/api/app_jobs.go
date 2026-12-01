@@ -1,0 +1,238 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+// Job runs (docs/how-to/run-apps.md): one execution of an app's job against
+// an instance's data, on idle cards it holds until it ends. Every route is
+// for administrators; package apps does the work, and this file only
+// decodes, calls and maps the product errors to statuses.
+
+// AppJobsService is job runs as the management API sees them, in DTOs. The
+// apps service implements it beside AppsService; a server whose apps do not
+// is answered 503.
+type AppJobsService interface {
+	JobOptions(ctx context.Context, instanceID, job string) (dto.AppJobOptions, error)
+	CreateJobRun(ctx context.Context, instanceID string, req dto.AppJobRunCreateRequest) (dto.AppJobRun, error)
+	JobRuns(ctx context.Context, instanceID string, limit int, before string) ([]dto.AppJobRun, error)
+	JobRun(ctx context.Context, id string) (dto.AppJobRun, error)
+	CancelJobRun(ctx context.Context, id string) (dto.AppJobRun, error)
+	DeleteJobRun(ctx context.Context, id string) error
+	JobRunNodeUUID(ctx context.Context, id string) (string, error)
+}
+
+// appJobErrorStatus is the HTTP status of each job run product error that
+// is not a conflict with the platform's state.
+var appJobErrorStatus = map[string]int{
+	messages.ErrorAppJobNotFound:      http.StatusNotFound,
+	messages.ErrorAppJobRunNotFound:   http.StatusNotFound,
+	messages.ErrorAppJobParamsInvalid: http.StatusUnprocessableEntity,
+	messages.ErrorAppJobGPUsInvalid:   http.StatusBadRequest,
+}
+
+// fieldProblems is an error that lists field-level problems (the apps
+// service's invalid parameters).
+type fieldProblems interface {
+	FieldProblems() []dto.AppProblem
+}
+
+// appJobs is the apps service's job runs, or a 503 when there are none.
+func (a *apiHandlers) appJobs(w http.ResponseWriter) (AppJobsService, bool) {
+	if !a.appsReady(w) {
+		return nil, false
+	}
+	jobs, ok := a.d.Apps.(AppJobsService)
+	if !ok {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "job runs are not available on this server", nil)
+		return nil, false
+	}
+	return jobs, true
+}
+
+func writeAppJobErr(w http.ResponseWriter, err error) {
+	var problems fieldProblems
+	if errors.As(err, &problems) {
+		writeErrWith(w, http.StatusUnprocessableEntity, err, map[string]any{"problems": problems.FieldProblems()})
+		return
+	}
+	var product *messages.ProductError
+	if errors.As(err, &product) {
+		if status, ok := appJobErrorStatus[product.Code()]; ok {
+			writeErr(w, status, err)
+			return
+		}
+	}
+	writeAppErr(w, err)
+}
+
+func (a *apiHandlers) appJobOptions(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	job := strings.TrimSpace(r.URL.Query().Get("job"))
+	if job == "" {
+		writeFieldInvalid(w, "job", "is required")
+		return
+	}
+	out, err := jobs.JobOptions(r.Context(), chi.URLParam(r, "id"), job)
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *apiHandlers) createAppJobRun(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	var req dto.AppJobRunCreateRequest
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Job) == "" {
+		writeFieldInvalid(w, "job", "is required")
+		return
+	}
+	run, err := jobs.CreateJobRun(r.Context(), chi.URLParam(r, "id"), req)
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, run)
+}
+
+// listAppJobRuns pages an instance's runs newest first: ?limit= (1-200,
+// default 50) and ?before=<run id> for the page after that run.
+func (a *apiHandlers) listAppJobRuns(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	limit := 0
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 200 {
+			writeFieldInvalid(w, "limit", "must be an integer from 1 to 200")
+			return
+		}
+		limit = n
+	}
+	runs, err := jobs.JobRuns(r.Context(), chi.URLParam(r, "id"), limit, r.URL.Query().Get("before"))
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	if runs == nil {
+		runs = []dto.AppJobRun{}
+	}
+	writeJSON(w, http.StatusOK, dto.CursorPage[dto.AppJobRun]{Items: runs})
+}
+
+func (a *apiHandlers) getAppJobRun(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	run, err := jobs.JobRun(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (a *apiHandlers) cancelAppJobRun(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	run, err := jobs.CancelJobRun(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (a *apiHandlers) deleteAppJobRun(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	if err := jobs.DeleteJobRun(r.Context(), chi.URLParam(r, "id")); err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// appJobRunLogs streams a run's container logs over SSE, through the same
+// logtail stream an instance's logs take (ref = the run ID): the last 200
+// lines, then what follows until the container exits. The container, and
+// with it the logs, is kept until the run is deleted.
+func (a *apiHandlers) appJobRunLogs(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	nodeUUID, err := jobs.JobRunNodeUUID(r.Context(), id)
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	if a.d.NodeStreams == nil {
+		writeErr(w, http.StatusServiceUnavailable, errNoLogtail)
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, errStreamingUnsupported)
+		return
+	}
+	conn, err := a.d.NodeStreams.OpenLogtail(r.Context(), nodeUUID, id)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	defer conn.Close()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	stop := context.AfterFunc(r.Context(), func() { _ = conn.Close() })
+	defer stop()
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		if err := writeSSELogLine(w, sc.Text()); err != nil {
+			return
+		}
+		fl.Flush()
+	}
+}
+
+// appJobRoutes registers the job run routes; appRoutes calls it inside its
+// administrators-only group.
+func (a *apiHandlers) appJobRoutes(r chi.Router) {
+	r.Get("/app-instances/{id}/job-options", a.appJobOptions)
+	r.Get("/app-instances/{id}/job-runs", a.listAppJobRuns)
+	r.Post("/app-instances/{id}/job-runs", a.createAppJobRun)
+	r.Get("/app-job-runs/{id}", a.getAppJobRun)
+	r.Post("/app-job-runs/{id}/cancel", a.cancelAppJobRun)
+	r.Delete("/app-job-runs/{id}", a.deleteAppJobRun)
+	r.Get("/app-job-runs/{id}/logs", a.appJobRunLogs) // SSE
+}

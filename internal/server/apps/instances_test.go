@@ -75,9 +75,6 @@ func TestCreateRefusals(t *testing.T) {
 	r.installWeb(t)
 	r.install(t, "tools", false)
 	r.install(t, "notes", false)
-	if _, err := r.svc.Create(t.Context(), dto.AppInstanceCreateRequest{App: "tools"}, 1); productCode(err) != messages.ErrorAppJobsOnly {
-		t.Fatalf("job-only app: %v", err)
-	}
 	if _, err := r.svc.Create(t.Context(), dto.AppInstanceCreateRequest{App: "nothing"}, 1); productCode(err) != messages.ErrorAppNotInstalled {
 		t.Fatalf("unknown app: %v", err)
 	}

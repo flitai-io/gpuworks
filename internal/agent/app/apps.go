@@ -31,8 +31,12 @@ type appWiring struct {
 	storageRoot           func(storageID uint) (storagefiles.Root, error)
 	storageDo             func(storageID uint, op string, timeout time.Duration, fn func() error) error
 	stateDir              string
-	// report sends one app status to the server.
-	report func(proto.AppStatus)
+	// report sends one app status to the server, reportJob one job run's.
+	report    func(proto.AppStatus)
+	reportJob func(proto.AppJobRunStatus)
+	// grantDevices gives a job run's container its cards (the engine's
+	// device injection); nil runs no job runs.
+	grantDevices func(ws *runtime.WorkloadSpec, indexes []int) error
 }
 
 // newAppManager builds the runner of the node's app instances, or nil (the
@@ -51,6 +55,8 @@ func newAppManager(w appWiring) *apps.Manager {
 		StorageDo:        w.storageDo,
 		StateDir:         w.stateDir,
 		SandboxSupported: func() (bool, string) { return appSandboxSupported(w.runtimeName()) },
+		GrantDevices:     w.grantDevices,
+		ReportJob:        w.reportJob,
 	}
 	if w.puller != nil {
 		// A nil *imagepull.Puller must not become a non-nil interface: the
@@ -87,6 +93,17 @@ func appStatusReporter(gate *progressGate, emit func(t string, d any)) func(prot
 		terminal := st.State == proto.AppRunning || st.State == proto.AppFailed || st.State == proto.AppStopped
 		gate.report("app\x00"+st.ID, st.State+"\x00"+st.Code, terminal, func() {
 			emit(proto.TStatusApp, st)
+		})
+	}
+}
+
+// appJobStatusReporter is the one path a job run's status takes to the
+// server: a state change or a failure code at once, pull progress at most
+// once a second; a final state releases the gate's entry for the run.
+func appJobStatusReporter(gate *progressGate, emit func(t string, d any)) func(proto.AppJobRunStatus) {
+	return func(st proto.AppJobRunStatus) {
+		gate.report("job\x00"+st.ID, st.State+"\x00"+st.Code, proto.AppJobRunFinal(st.State), func() {
+			emit(proto.TStatusAppJob, st)
 		})
 	}
 }

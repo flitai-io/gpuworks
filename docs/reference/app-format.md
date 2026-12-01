@@ -2,7 +2,7 @@
 
 应用（app）是一个目录：里面一份标准的 compose 文件，加上它用到的镜像。不经过平台，`docker compose up` 就能运行它；在平台上，平台读 compose 文件里的 `x-gpuworks` 扩展，为它分配 GPU、开 Web 入口、提供模型网关和数据目录。一份 compose 文件里可以有一个长期运行的**常驻服务**，以及任意个运行到结束的**任务**（Job）。
 
-本页描述这个格式和检查它的命令 `gpuworks app lint`。平台能安装应用、为它的常驻服务创建并运行实例，见[安装应用并运行实例](../how-to/run-apps.md)；**Web 入口与任务的运行还没有实现**。读这个格式的代码在 `internal/appspec`，本页与代码不一致时以代码为准。
+本页描述这个格式和检查它的命令 `gpuworks app lint`。平台能安装应用、为它的常驻服务创建并运行实例、在空闲 GPU 上运行它的任务，见[安装应用并运行实例](../how-to/run-apps.md)；**Web 入口还没有实现**。读这个格式的代码在 `internal/appspec`，本页与代码不一致时以代码为准。
 
 ## 目录与文件
 
@@ -209,6 +209,20 @@ eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3
 2. **只用自己声明的参数，并且每个参数都要用到。** 任务里除平台变量外的每个变量都必须是它声明的参数（否则 `APP_VARIABLE_UNDECLARED`）；每个声明的参数都要在本服务的 `environment`、`command` 或 `entrypoint` 里至少引用一次（否则 `APP_PARAM_UNREFERENCED`）。
 3. **引用参数时写上声明的默认值。** 参数声明了默认值，引用就必须带同一个默认值（`${DURATION:-600}` 对应 `default: 600`）；没带报 `APP_PARAM_REFERENCE_NO_DEFAULT`，不一致（包括参数没声明默认值而引用带了）报 `APP_PARAM_DEFAULT_DIFFERS`。这样不经平台运行与在平台上用默认值运行，结果相同。
 4. **GPU 由平台分配，并且独占。** GPU 需求只写在 `x-gpuworks.job.gpus` 里；设备声明只为不经平台运行，平台忽略；不能申请共享 GPU。任务也没有 Web 界面、沙箱和 `ports`。
+
+## 任务在平台上怎样运行
+
+平台每次运行任务（一次**任务执行**）都对应一个应用实例，在选定节点上建一个容器、运行一次：
+
+- **数据目录**：`${GPUWORKS_APP_DATA}` 与 `${GPUWORKS_INSTANCE_DATA}` 取这个实例的值，与它的常驻服务绑定的是同一个目录，所以常驻服务能看到任务写下的结果。实例数据在本地存储上时，任务只能在实例所在的节点上运行。
+- **参数**：表单给的值（没给的取声明的默认值）代入文件里的 `${参数名}`，并且每个参数都以同名环境变量出现在容器里，不论文件的 `environment` 有没有写它。
+- **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
+- **GPU**：平台把选定的空闲卡独占分给它，按节点厂商的方式注入设备。文件里的设备声明（`deploy.resources.reservations.devices`、`gpus`、`devices`、`runtime`）被忽略。任务只能使用分给它的卡。
+- **网络**：`x-gpuworks.job.network: host` 时使用节点的主机网络，否则使用容器运行时的默认网络。
+- **退出码**：退出码就是结果，0 为成功，其他为失败（`APP_JOB_EXITED`，带 `exit_code`）；因内存超限被杀是 `APP_JOB_OOM_KILLED`。没有健康检查，平台也不重启它。
+- **取消**：平台向容器的主进程发 SIGTERM，等 30 秒后发 SIGKILL。要在取消时保存进度，处理 SIGTERM 并在 30 秒内退出；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。
+- **结果**：写进数据目录。平台只记录退出码和容器日志（日志在任务执行被删除之前一直可读），结果由应用自己的页面展示。
+- 要访问已部署模型的任务（`x-gpuworks.gateway: true`）暂时还不能在平台上运行。
 
 ## 完整示例
 

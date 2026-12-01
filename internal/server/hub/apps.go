@@ -34,6 +34,10 @@ type hubApps struct {
 	progress map[string]float64
 	// queue persists reports, the newest per instance.
 	queue *nodeQueue[approw.StatusReport]
+	// runs renders a node's job runs (app_jobs.go); jobQueue persists their
+	// reports, the newest per run.
+	runs     AppJobRunStates
+	jobQueue *nodeQueue[approw.JobRunReport]
 }
 
 func newHubApps(log *slog.Logger, st *store.Store) *hubApps {
@@ -46,6 +50,7 @@ func newHubApps(log *slog.Logger, st *store.Store) *hubApps {
 		}
 		return st.ApplyAppStatuses(reports)
 	}
+	a.jobQueue = newJobRunQueue(log, st)
 	return a
 }
 

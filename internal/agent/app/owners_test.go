@@ -170,7 +170,7 @@ var stateOwners = map[string]owner{
 	"OrphanCleanup": ownInstances, "ReleasedDirGroups": ownInstances, "ReleasedDirDeployments": ownInstances,
 	"ModelFiles": ownModels, "RemovedModelFiles": ownModels,
 	"Benchmarks": ownBench, "RemovedBenchmarks": ownBench,
-	"Apps": ownApps, "RemovedApps": ownApps,
+	"Apps": ownApps, "RemovedApps": ownApps, "AppJobRuns": ownApps, "RemovedAppJobRuns": ownApps,
 	"ImageRefs":             ownImages,
 	"Storages":              ownStorage,
 	"RuntimePreference":     ownRuntime,

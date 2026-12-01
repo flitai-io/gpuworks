@@ -57,6 +57,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		return identity.KeyID, ok
 	}, v1, log)
 	h.SetApps(svc.NodeAppStates, gateway.ServeConn)
+	h.SetAppJobRuns(svc.NodeJobRuns)
 	if seed && builtinApps != nil {
 		if err := svc.SeedBuiltin(context.Background(), builtinApps); err != nil {
 			log.Warn("seed builtin apps", "err", err)

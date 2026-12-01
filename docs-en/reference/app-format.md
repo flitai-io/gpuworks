@@ -2,7 +2,7 @@
 
 An app is a directory: a standard compose file plus the images it uses. Without the platform, `docker compose up` runs it; on the platform, the platform reads the compose file's `x-gpuworks` extensions, assigns it GPUs, opens a web entry, and provides a model gateway and data directories. One compose file can hold one long-running **resident service** and any number of run-to-completion **jobs**.
 
-This page describes the format and the command that checks it, `gpuworks app lint`. The platform installs apps and creates and runs instances of their resident services, see [Install Apps and Run Instances](../how-to/run-apps.md); **the web entry and running jobs are not implemented yet**. The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
+This page describes the format and the command that checks it, `gpuworks app lint`. The platform installs apps, creates and runs instances of their resident services and runs their jobs on idle GPUs, see [Install Apps and Run Instances](../how-to/run-apps.md); **the web entry is not implemented yet**. The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
 
 ## Directory and Files
 
@@ -210,6 +210,20 @@ eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3
 3. **Write the declared default where you reference a parameter.** When a parameter declares a default, each reference carries the same default (`${DURATION:-600}` for `default: 600`); a missing one is `APP_PARAM_REFERENCE_NO_DEFAULT`, a different one (including a default on a reference to a parameter that declares none) is `APP_PARAM_DEFAULT_DIFFERS`. A run without the platform and a run on the platform with the defaults then behave the same.
 4. **The platform assigns GPUs, exclusively.** A job's GPU needs go in `x-gpuworks.job.gpus` only; device stanzas exist for running without the platform and are ignored on it; shared GPUs cannot be requested. A job has no web interface, sandbox or `ports` either.
 
+## How a Job Runs on the Platform
+
+Each time the platform runs a job (a **job run**) it does so for an app instance, in one container created on the chosen node and run once:
+
+- **Data directories**: `${GPUWORKS_APP_DATA}` and `${GPUWORKS_INSTANCE_DATA}` take that instance's values, the very directories its resident service binds, so the resident service sees what the job writes. When the instance's data is on a local storage, its jobs run only on the instance's node.
+- **Parameters**: the form's values (a parameter left out takes its declared default) are substituted for `${NAME}` in the file, and every parameter is also an environment variable of its own name in the container, whether or not the file's `environment` names it.
+- **Environment the platform adds**: `GPUWORKS_JOB_RUN_ID` is the job run's ID, for naming what the job writes into the data directory; the node's proxy (`HTTP_PROXY` and the others, `NO_PROXY` always holding the loopback) and `TZ` are set as well. The card visibility variables (`CUDA_VISIBLE_DEVICES`, `ASCEND_VISIBLE_DEVICES` and the like) are set by the platform for the node's vendor; the container sees only the cards it was given.
+- **GPUs**: the platform gives the job the chosen idle cards exclusively and injects the devices as the node's vendor needs. The file's device declarations (`deploy.resources.reservations.devices`, `gpus`, `devices`, `runtime`) are ignored. A job uses only the cards it was given.
+- **Network**: with `x-gpuworks.job.network: host` the job uses the node's host network, otherwise the container runtime's default network.
+- **Exit code**: the exit code is the result: 0 succeeds, anything else fails (`APP_JOB_EXITED`, with `exit_code`); a job killed for running out of memory is `APP_JOB_OOM_KILLED`. There is no health probe, and the platform does not restart it.
+- **Cancel**: the platform sends the container's main process SIGTERM, then SIGKILL after 30 seconds. To save progress on a cancel, handle SIGTERM and exit within the 30 seconds; as the container's process 1, a program that does not handle SIGTERM is not ended by it and waits for SIGKILL.
+- **Results**: written into the data directory. The platform records only the exit code and the container's logs (readable until the job run is deleted); the app's own page shows the results.
+- A job that asks for access to deployed models (`x-gpuworks.gateway: true`) cannot run on the platform yet.
+
 ## Complete Example
 
 A burn-in app: the resident service `web` lists the logs of past runs with Python's built-in HTTP server, and the job `burn` runs gpu-burn on the GPUs it is assigned for `DURATION` seconds, writing its log to the app's data directory.
@@ -348,7 +362,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 
 When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
 
-<!-- translation-source-sha256: 3ae669b51a641f8366e10bf18774468c51a0e2b9ac44a887ef832f90d74cdc88 # App Format -->
+<!-- translation-source-sha256: ba445a28b09801960b7b58119916acade97d1148894eaf4dd6e44ab702197461 # App Format -->
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 <!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
@@ -361,6 +375,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 34849d6ec9a92638b8082e668b565713264e747dcfd5c19e992663b5a4216a58 ## Variables -->
 <!-- translation-source-sha256: 4bda89cddf28231b33210a92bd3d697f3f7c8c349e5df1d7cf89c00d9a7ee10c ## Identity Header -->
 <!-- translation-source-sha256: 71fac699b56664930e7fafa7c6d0869de6a0b5c1219049c5e332c0900a9711a0 ## The Four Rules a Job Follows -->
+<!-- translation-source-sha256: ff36730b8e350a16d315937d0bdb275b5d137d747d5d364a9462ebf4f99674da ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
