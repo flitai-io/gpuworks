@@ -88,3 +88,10 @@ func TestAppJobsOnlyInstanceWire(t *testing.T) {
 func TestAppTicketWire(t *testing.T) {
 	appWire[AppTicket](t, `{"url":"https://gpu.example.com:28801/?gpuworks_ticket=abc","entry_port":28801}`)
 }
+
+func TestAppPlacementWire(t *testing.T) {
+	appWire[AppPlacement](t, `{"storages":[{"id":1,"name":"local","type":"local","default":true,"eligible":false,"reason":"local"},`+
+		`{"id":2,"name":"team","type":"shared_dir","default":false,"eligible":true,"reason":""}],`+
+		`"nodes":[{"node_uuid":"n-1","node_name":"gpu-1","eligible":true,"reason":""},{"node_uuid":"n-2","node_name":"gpu-2","eligible":false,"reason":"agent"}]}`)
+	appWire[AppPlacement](t, `{"storages":[],"nodes":[]}`)
+}

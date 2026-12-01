@@ -282,6 +282,7 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Get("/app-catalog", a.listApps)
 	r.Post("/app-catalog", a.importApp)
 	r.Delete("/app-catalog/{name}", a.deleteApp)
+	r.Get("/app-catalog/{name}/placement", a.appPlacement)
 	r.Get("/app-instances", a.listAppInstances)
 	r.Post("/app-instances", a.createAppInstance)
 	r.Get("/app-instances/{id}", a.getAppInstance)

@@ -124,12 +124,14 @@ type Node struct {
 	Name string
 }
 
-// Storage is what apps need of a storage.
+// Storage is what apps need of a storage. Default is the storage new
+// work goes to unless told otherwise.
 type Storage struct {
 	ID      uint
 	Name    string
 	Type    string
 	Enabled bool
+	Default bool
 }
 
 // StatusReport is one instance's observed state from the node that sent it.

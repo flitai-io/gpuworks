@@ -113,7 +113,7 @@ func (s *Store) AppStorage(id uint) (approw.Storage, error) {
 	if err != nil {
 		return approw.Storage{}, appNotFound(err)
 	}
-	return approw.Storage{ID: st.ID, Name: st.Name, Type: st.Type, Enabled: st.Enabled}, nil
+	return appStorage(*st), nil
 }
 
 // AppStorageNodes lists the nodes where a storage applies, is ready and is
