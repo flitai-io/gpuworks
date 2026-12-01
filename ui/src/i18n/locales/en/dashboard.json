@@ -127,7 +127,7 @@
     "cardState": {
       "awake": "Serving",
       "asleep": "Asleep",
-      "job_run": "Running an app job",
+      "job_run": "Held by an app job",
       "free": "Free",
       "held_outside": "Held outside the platform",
       "unhealthy": "Faulty",
