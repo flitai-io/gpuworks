@@ -14,16 +14,16 @@ export const LOG_BUFFER_LINES = 5000;
 // How often lines that arrived are shown.
 const FLUSH_MS = 50;
 
-type Phase ="connecting" | "streaming" | "ended" | "stopped" | "failed";
+type Phase = "waiting" | "connecting" | "streaming" | "ended" | "stopped" | "failed";
 
 /**
  * AppJobRunLogs shows a run's container logs as they come: the last lines,
  * then what follows until the container exits. Follow keeps the newest
  * line in view; stop closes the stream; reconnect reads it again from the
  * last lines; copy takes what is shown. At most LOG_BUFFER_LINES lines are
- * kept. A stream that ends without a line means there is no container: not
- * yet, while the run has not started, or no more, once it was removed.
- * The stream is opened again when the run starts.
+ * kept. Until the run starts there is no container: the stream is opened
+ * once the server says the run started (or ended), not before. A stream
+ * that ends without a line means the container is gone.
  */
 export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
   run: Pick<AppJobRun, "id" | "started_at" | "finished_at">;
@@ -41,6 +41,8 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
   const abort = useRef<AbortController>(undefined);
   const pre = useRef<HTMLPreElement>(null);
   const started = run.started_at !== null;
+  // No container before the run starts: nothing to read yet.
+  const waiting = !started && run.finished_at === null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,6 +51,10 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
     setDropped(0);
     setReceived(0);
     setError(undefined);
+    if (waiting) {
+      setPhase("waiting");
+      return;
+    }
     setPhase("connecting");
     // Lines are gathered here and shown at most every FLUSH_MS, so a fast
     // stream does not render once per line.
@@ -92,7 +98,7 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
       if (timer !== undefined) clearTimeout(timer);
       controller.abort();
     };
-  }, [run.id, started, attempt, bufferLines, tCommon]);
+  }, [run.id, waiting, attempt, bufferLines, tCommon]);
 
   useEffect(() => {
     if (follow && pre.current) pre.current.scrollTop = pre.current.scrollHeight;
@@ -108,12 +114,12 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
   };
 
   let state: string;
-  if (phase === "connecting") state = t("logs.connecting");
+  if (phase === "waiting") state = t("logs.notStarted");
+  else if (phase === "connecting") state = t("logs.connecting");
   else if (phase === "streaming") state = t("logs.streaming");
   else if (phase === "stopped") state = t("logs.stopped");
   else if (phase === "failed") state = t("logs.failed");
   else if (received > 0) state = t("logs.ended");
-  else if (!started && run.finished_at === null) state = t("logs.notStarted");
   else state = t("logs.gone");
 
   const live = phase === "connecting" || phase === "streaming";
@@ -126,7 +132,7 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
             <input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />
             {t("logs.follow")}
           </label>
-          {live
+          {phase === "waiting" ? null : live
             ? <Button variant="ghost" size="sm" onClick={stop}>{t("logs.stop")}</Button>
             : <Button variant="ghost" size="sm" onClick={() => setAttempt((n) => n + 1)}>{t("logs.reconnect")}</Button>}
           <Button variant="ghost" size="sm" disabled={lines.length === 0} onClick={() => void copy()}>{t("logs.copy")}</Button>

@@ -16,7 +16,10 @@ export function paramHints(t: (key: string, options?: Record<string, unknown>) =
   else if (param.min !== null) hints.push(t("runForm.min", { min: param.min }));
   else if (param.max !== null) hints.push(t("runForm.max", { max: param.max }));
   if (param.type === "enum" && param.options.length > 0) hints.push(t("runForm.options", { options: param.options.join(" / ") }));
-  if (param.default !== null) hints.push(t("runForm.default", { value: param.default }));
+  if (param.default !== null) {
+    const value = param.type === "bool" ? t(param.default === "true" ? "runForm.yes" : "runForm.no") : param.default;
+    hints.push(t("runForm.default", { value }));
+  }
   return hints;
 }
 

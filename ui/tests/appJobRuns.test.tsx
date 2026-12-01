@@ -201,8 +201,9 @@ test("the logs viewer: no container, not started, a failure, copy and the bounde
   cleanup();
   stream = logStream();
   view({});
-  stream.end();
   assert.ok(await screen.findByText(j.logs.notStarted));
+  assert.deepEqual(stream.seen, [], "no container yet: the logs are not asked for");
+  assert.equal(screen.queryByRole("button", { name: j.logs.reconnect }), null);
   cleanup();
   stream = logStream(404);
   view({ started_at: "2026-11-30T10:00:05Z" });
