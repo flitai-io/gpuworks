@@ -36,6 +36,9 @@ read GET /api/v1/analytics/key-usage
 read GET /api/v1/analytics/quality
 read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
+read GET /api/v1/app-catalog
+read GET /api/v1/app-instances
+read GET /api/v1/app-instances/{id}
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary
 read GET /api/v1/batches/{id}
