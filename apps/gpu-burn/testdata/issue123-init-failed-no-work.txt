@@ -1,0 +1,24 @@
+GPU 0: Tesla V100-SXM2-32GB (UUID: GPU-e9f1360a-e941-dde5-d54a-9ba14c23644a)
+GPU 1: Tesla V100-SXM2-32GB (UUID: GPU-9fd4daea-7863-5fcc-fae1-811868f241de)
+GPU 2: Tesla V100-SXM2-32GB (UUID: GPU-8b15b0e8-437f-2330-a089-86a5dfed5213)
+GPU 3: Tesla V100-SXM2-32GB (UUID: GPU-73ee219f-ca3d-4369-e605-3a75e5267d12)
+GPU 4: Tesla V100-SXM2-32GB (UUID: GPU-516d6cdb-7f73-b12a-ca20-29dec4a09384)
+GPU 5: Tesla V100-SXM2-32GB (UUID: GPU-7abcbc7d-066f-6f43-e5cb-fee04678a3c5)
+GPU 6: Tesla V100-SXM2-32GB (UUID: GPU-eafc34cc-ef75-ff35-16e4-abc9bf695f59)
+GPU 7: Tesla V100-SXM2-32GB (UUID: GPU-143b6dac-9b44-419a-3799-ed5fcdf2552c)
+Couldn't init a GPU test: Error: CUDA_ERROR_UNKNOWN
+100.0%  proc'd: 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s)   errors: 0 - 0 - 0 - 0 - 0 - 0 - 0 - 0   temps: 41 C - 40 C - 45 C - 42 C - 39 C - 39 C - 43 C - 41 C
+        Summary at:   Wed Feb 19 01:48:43 AM UTC 2025
+
+100.0%  proc'd: 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s) - 0 (0 Gflop/s)   errors: 0 - 0 - 0 - 0 - 0 - 0 - 0 - 0   temps: 41 C - 40 C - 45 C - 42 C - 39 C - 39 C - 43 C - 41 C
+Killing processes.. done
+
+Tested 8 GPUs:
+        GPU 0: OK
+        GPU 1: OK
+        GPU 2: OK
+        GPU 3: OK
+        GPU 4: OK
+        GPU 5: OK
+        GPU 6: OK
+        GPU 7: OK

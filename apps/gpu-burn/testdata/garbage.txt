@@ -1,0 +1,6 @@
+this is not gpu-burn output
+50.0%  proc'd: garbage   errors: x   temps: y
+100.0%  proc'd: 1 (2 Gflop/s) - 3 (4 Gflop/s)   errors: 0   temps: 40 C 
+GPU 7: MAYBE
+Tested many GPUs:
+%%%%%%

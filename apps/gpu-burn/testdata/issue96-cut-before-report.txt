@@ -1,0 +1,24 @@
+Run length not specified in the command line. Using compare file: compare.ptx
+Burning for 10 seconds.
+GPU 0: NVIDIA GeForce RTX 4090 (UUID: GPU-0a1ac16e-d52a-607f-2a7e-d42cdeeb833f)
+GPU 1: NVIDIA GeForce RTX 4090 (UUID: GPU-ef3a2d12-f399-d913-4c15-65015ff34fc2)
+Initialized device 0 with 24217 MB of memory (23801 MB available, using 21420 MB of it), using FLOATS
+Results are 268435456 bytes each, thus performing 81 iterations
+Initialized device 1 with 24214 MB of memory (23759 MB available, using 21383 MB of it), using FLOATS
+Results are 268435456 bytes each, thus performing 81 iterations
+20.0%  proc'd: 81 (47174 Gflop/s) - 0 (0 Gflop/s)   errors: 0 - 0   temps: 50 C - 45 C 
+	Summary at:   Mon Jan 15 07:36:03 AM CET 2024
+
+30.0%  proc'd: 162 (52502 Gflop/s) - 81 (46929 Gflop/s)   errors: 0 - 0   temps: 50 C - 45 C 
+	Summary at:   Mon Jan 15 07:36:04 AM CET 2024
+
+50.0%  proc'd: 162 (52502 Gflop/s) - 162 (51733 Gflop/s)   errors: 0 - 0   temps: 50 C - 45 C 
+	Summary at:   Mon Jan 15 07:36:06 AM CET 2024
+
+70.0%  proc'd: 324 (52371 Gflop/s) - 243 (52472 Gflop/s)   errors: 0 - 0   temps: 69 C - 67 C 
+	Summary at:   Mon Jan 15 07:36:08 AM CET 2024
+
+90.0%  proc'd: 405 (52045 Gflop/s) - 324 (51946 Gflop/s)   errors: 0 - 0   temps: 69 C - 67 C 
+	Summary at:   Mon Jan 15 07:36:10 AM CET 2024
+
+100.0%  proc'd: 567 (51950 Gflop/s) - 486 (51834 Gflop/s)   errors: 0 - 0   temps: 71 C - 68 C 

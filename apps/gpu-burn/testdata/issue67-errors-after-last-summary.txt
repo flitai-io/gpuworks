@@ -1,0 +1,13 @@
+92.2%  proc'd: 2710955 (9344 Gflop/s) - 2744965 (9469 Gflop/s) - 2710060 (9341 Gflop/s)   errors: 0 - 0 - 0   temps: 70 C - 70 C - 81 C 
+92.2%  proc'd: 2710955 (9344 Gflop/s) - 2744965 (9469 Gflop/s) - 2710060 (9341 Gflop/s)   errors: 0 - 0 - 0   temps: 70 C - 70 C - 81 C 
+92.2%  proc'd: 2710955 (9344 Gflop/s) - 2744965 (9469 Gflop/s) - 2710060 (9341 Gflop/s)   errors: 0 - 0 - 0   temps: 70 C - 70 C - 81 C 
+92.2%  proc'd: 2710955 (9344 Gflop/s) - 2744965 (9469 Gflop/s) - 2710060 (9341 Gflop/s)   errors: 0 - 0 - 0   temps: 70 C - 70 C - 81 C 
+92.2%  proc'd: 2711850 (9347 Gflop/s) - 2744965 (9469 Gflop/s) - 2710060 (9341 Gflop/s)   errors: 1  (WARNING!)- 0 - 0   temps: 70 C - 70 C - 81 C 
+92.2%  proc'd: 2711850 (9347 Gflop/s) - 2744965 (9469 Gflop/s) - 2710955 (9347 Gflop/s)   errors: 1  (WARNING!)- 0 - 0   temps: 70 C - 70 C - 81 C 
+92.3%  proc'd: 2711850 (9347 Gflop/s) - 2745860 (9459 Gflop/s) - 2710955 (9347 Gflop/s)   errors: 1  (WARNING!)- 0 - 0   temps: 70 C - 70 C - 81 C 
+92.3%  proc'd: 2712745 (9341 Gflop/s) - 2745860 (9459 Gflop/s) - 2710955 (9347 Gflop/s)   errors: 1  (WARNING!)- 0 - 0   temps: 70 C - 70 C - 81 C 
+92.3%  proc'd: 2712745 (9341 Gflop/s) - 2745860 (9459 Gflop/s) - 2711850 (9343 Gflop/s)   errors: 1  (WARNING!)- 0 - 0   temps: 70 C - 70 C - 81 C 
+Tested 3 GPUs:
+	GPU 0: OK
+	GPU 1: OK
+	GPU 2: OK
