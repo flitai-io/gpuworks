@@ -94,3 +94,16 @@ func TestSleepPoolOnHostMemoryIsHygonOnly(t *testing.T) {
 		t.Fatal("vendor spelling is normalized and an unknown vendor backs nothing")
 	}
 }
+
+// Only NVIDIA declares job runs over several nodes; a vendor added later,
+// an unknown vendor and none do not.
+func TestMultiNodeJobsIsDeclaredByNVIDIAOnly(t *testing.T) {
+	for _, vendor := range KnownVendors() {
+		if got, want := MultiNodeJobs(vendor), vendor == VendorNVIDIA; got != want {
+			t.Errorf("MultiNodeJobs(%q) = %v, want %v", vendor, got, want)
+		}
+	}
+	if !MultiNodeJobs(" NVIDIA ") || MultiNodeJobs("") || MultiNodeJobs("unknown") {
+		t.Fatal("vendor spelling is normalized and an unknown vendor runs no multi-node job")
+	}
+}

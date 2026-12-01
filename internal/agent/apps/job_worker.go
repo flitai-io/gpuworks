@@ -26,8 +26,9 @@ type jobWorker struct {
 
 	// Owned by the worker goroutine.
 	last      *proto.AppJobRunStatus
-	created   bool // this worker created the container
-	canceling bool // SIGTERM was sent for a cancel
+	created   bool   // this worker created the container
+	canceling bool   // SIGTERM was sent for a cancel
+	prepared  string // the image to launch, once pulled for a rank that waits
 }
 
 func (w *jobWorker) wake() {
@@ -144,19 +145,38 @@ func (w *jobWorker) step(ctx context.Context, spec proto.AppJobRun) time.Duratio
 		w.end(proto.AppJobFailed, nil, proto.ErrorAppJobContainerLost, "the job's container is gone and its exit was not seen")
 		return -1
 	}
-	if err := w.start(ctx, driver, spec); err != nil {
-		if ctx.Err() != nil {
-			return 0 // superseded (a cancel, removal); the next step takes it
+	if spec.WaitForRanks {
+		// A rank of a run over several nodes: pull now, start when every
+		// rank has its image, so the ranks meet within moments.
+		if w.prepared == "" {
+			launch, err := w.prepare(ctx, driver, spec)
+			if err != nil {
+				return w.startFailed(ctx, err)
+			}
+			w.prepared = launch
 		}
-		var failure *jobFailure
-		if errors.As(err, &failure) {
-			w.end(proto.AppJobFailed, nil, failure.code, failure.message)
-			return -1
-		}
-		w.end(proto.AppJobFailed, nil, proto.ErrorAppJobStart, err.Error())
+		w.report(proto.AppJobRunStatus{ID: w.id, State: proto.AppJobReady})
 		return -1
 	}
+	if err := w.start(ctx, driver, spec); err != nil {
+		return w.startFailed(ctx, err)
+	}
 	return w.m.cfg.JobPoll
+}
+
+// startFailed ends the run for a start that failed, unless the attempt was
+// superseded (a cancel, a removal), which the next step takes up.
+func (w *jobWorker) startFailed(ctx context.Context, err error) time.Duration {
+	if ctx.Err() != nil {
+		return 0
+	}
+	var failure *jobFailure
+	if errors.As(err, &failure) {
+		w.end(proto.AppJobFailed, nil, failure.code, failure.message)
+		return -1
+	}
+	w.end(proto.AppJobFailed, nil, proto.ErrorAppJobStart, err.Error())
+	return -1
 }
 
 // jobFailure is a start that failed with a code of its own.
@@ -166,9 +186,8 @@ type jobFailure struct {
 
 func (f *jobFailure) Error() string { return f.code + ": " + f.message }
 
-// start pulls the run's image, prepares its mounts and cards, and creates
-// its container, once.
-func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, spec proto.AppJobRun) error {
+// prepare pulls the run's image and returns the reference to launch.
+func (w *jobWorker) prepare(ctx context.Context, driver runtime.Driver, spec proto.AppJobRun) (string, error) {
 	req := pullRequest{ref: spec.Image, candidates: spec.ImagePullCandidates}
 	req.opts.LaunchIntent, req.opts.NodeProxy = true, true
 	if len(req.candidates) == 0 {
@@ -178,10 +197,23 @@ func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, spec proto
 		w.report(proto.AppJobRunStatus{ID: w.id, State: proto.AppJobPulling, Message: ev.message, Progress: ev.fraction, BytesDone: ev.done, BytesTotal: ev.total})
 	})
 	if err != nil {
-		return &jobFailure{proto.ErrorAppImagePull, err.Error()}
+		return "", &jobFailure{proto.ErrorAppImagePull, err.Error()}
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return "", ctx.Err()
+	}
+	return launch, nil
+}
+
+// start pulls the run's image (unless a rank that waited has it), prepares
+// its mounts and cards, and creates its container, once.
+func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, spec proto.AppJobRun) error {
+	launch := w.prepared
+	if launch == "" {
+		var err error
+		if launch, err = w.prepare(ctx, driver, spec); err != nil {
+			return err
+		}
 	}
 	mounts, err := w.m.resolveMounts(spec.Mounts, driver)
 	if err != nil {

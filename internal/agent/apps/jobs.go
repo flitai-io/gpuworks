@@ -97,8 +97,8 @@ func (m *Manager) ApplyJobRunsUpdate(runs []proto.AppJobRun, removed []string) {
 
 // upsertJobLocked hands a run's body to its worker. The first body a worker
 // gets is what it creates the container from; a later one only says more
-// about the run's course (a cancel, its end), so only those changes
-// interrupt what the worker is doing.
+// about the run's course (a cancel, its end, the other ranks being ready),
+// so only those changes interrupt what the worker is doing.
 func (m *Manager) upsertJobLocked(run proto.AppJobRun) {
 	if m.ctx.Err() != nil {
 		return // closed
@@ -107,11 +107,12 @@ func (m *Manager) upsertJobLocked(run proto.AppJobRun) {
 	if w == nil {
 		w = m.startJobWorkerLocked(run.ID)
 	}
-	changed := !w.known || w.removed || w.spec.Cancel != run.Cancel || w.spec.Done != run.Done
+	changed := !w.known || w.removed || w.spec.Cancel != run.Cancel || w.spec.Done != run.Done || w.spec.WaitForRanks != run.WaitForRanks
 	if !w.known {
 		w.spec = run
 	} else {
 		w.spec.Cancel, w.spec.Done, w.spec.Started = run.Cancel, run.Done, w.spec.Started || run.Started
+		w.spec.WaitForRanks = run.WaitForRanks
 		if run.CancelGraceSeconds > 0 {
 			w.spec.CancelGraceSeconds = run.CancelGraceSeconds
 		}

@@ -1,0 +1,29 @@
+name: collective
+x-gpuworks:
+  schema: 2
+  title: {en: Collective, zh: 集合通信}
+  description: {en: A job over several nodes, zh: 多节点任务}
+  data:
+    prefer: shared
+services:
+  allreduce:
+    image: example/collective:1
+    profiles: [job]
+    command: ["collective", "--nodes", "${NNODES:-1}", "--rank", "${NODE_RANK:-0}", "--size", "${SIZE:-8}"]
+    environment:
+      MASTER_ADDR: ${MASTER_ADDR:-127.0.0.1}
+      MASTER_PORT: ${MASTER_PORT:-29500}
+      SIZE: ${SIZE:-8}
+    shm_size: 1g
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    x-gpuworks:
+      job:
+        title: {en: All-reduce, zh: 全规约}
+        gpus: {min: 1}
+        network: host
+        nodes: {min: 1, max: 4}
+        params:
+          - name: SIZE
+            type: int
+            default: 8

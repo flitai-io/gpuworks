@@ -14,6 +14,14 @@ import "regexp"
 // a word.
 const CapAppJobs = "apps.jobs"
 
+// CapAppJobRanks: the agent runs one rank of a multi-node job run
+// (AppJobRun.Ranks > 1): it holds the container back while WaitForRanks
+// says the other ranks are not ready, reporting AppJobReady once its image
+// is pulled, and gives the container ShmBytes and DockerArgs. The server
+// places a rank of a multi-node run only on a node that advertises it; an
+// agent with CapAppJobs alone runs single-node runs only.
+const CapAppJobRanks = "apps.jobs.ranks"
+
 // TStatusAppJob carries one AppJobRunStatus (agent -> server).
 const TStatusAppJob = "status.app_job"
 
@@ -81,6 +89,26 @@ type AppJobRun struct {
 	// HostNetwork: the job asked for the node's network (network: host). A
 	// job without it runs in the runtime's default network.
 	HostNetwork bool `json:"host_network,omitempty"`
+	// ShmBytes is the size of the container's /dev/shm (the service's
+	// shm_size); 0 keeps the runtime's default.
+	ShmBytes int64 `json:"shm_bytes,omitempty"`
+
+	// Ranks is how many nodes the run spans (0 or 1: one) and Rank this
+	// node's place among them, 0 being the master. Each node of a run gets
+	// its own body; Env carries the rank variables (NNODES, NODE_RANK,
+	// NODE_ADDR, MASTER_ADDR, MASTER_PORT) and the compute network's
+	// selection for the collective library.
+	Rank  int `json:"rank,omitempty"`
+	Ranks int `json:"ranks,omitempty"`
+	// WaitForRanks: not every rank's node is ready yet. The agent pulls the
+	// image and prepares the mounts, reports AppJobReady and creates the
+	// container only once a body without it arrives, so the ranks start
+	// within moments of each other.
+	WaitForRanks bool `json:"wait_for_ranks,omitempty"`
+	// DockerArgs are the container options the run's compute network needs
+	// (the RDMA devices and limits on a host RDMA network), as the server
+	// resolved them for an inference rank on the same network.
+	DockerArgs []string `json:"docker_args,omitempty"`
 }
 
 // Job run states. Pending is the server's (not yet reported by its node);
@@ -88,8 +116,11 @@ type AppJobRun struct {
 // out). The others are what the node reports; succeeded, failed and
 // canceled are final.
 const (
-	AppJobPending   = "pending"
-	AppJobPulling   = "pulling"
+	AppJobPending = "pending"
+	AppJobPulling = "pulling"
+	// AppJobReady: one rank of a multi-node run has its image and waits
+	// for the other ranks (WaitForRanks).
+	AppJobReady     = "ready"
 	AppJobRunning   = "running"
 	AppJobCanceling = "canceling"
 	AppJobSucceeded = "succeeded"
@@ -145,4 +176,8 @@ const (
 	// ErrorAppJobContentChanged: the app was imported again with other
 	// content before the job's container was created; the job did not run.
 	ErrorAppJobContentChanged = "APP_JOB_CONTENT_CHANGED"
+	// ErrorAppJobStartTimeout: not every rank of a multi-node run was
+	// running within the start timeout (param minutes); the ranks that
+	// started are canceled.
+	ErrorAppJobStartTimeout = "APP_JOB_START_TIMEOUT"
 )

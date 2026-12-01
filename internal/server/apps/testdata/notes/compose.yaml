@@ -19,6 +19,7 @@ services:
       MODEL_KEY: ${GPUWORKS_GATEWAY_KEY:-none}
       MODE: plain
       IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+    shm_size: 256m
     volumes:
       - ${GPUWORKS_APP_DATA:-./data}:/shared:ro
       - ${GPUWORKS_INSTANCE_DATA:-./instance}/notes:/shared/notes

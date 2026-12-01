@@ -87,6 +87,9 @@ type Options struct {
 	Nodes    Nodes
 	Bus      *bus.Bus
 	PlanPull PullPlanner
+	// Ranks plans how the ranks of a job run over several nodes reach each
+	// other; nil serves single-node runs only.
+	Ranks RankPlanner
 	// Ports overrides DefaultPorts (a harness's own range); zero keeps them.
 	Ports proto.PortRange
 	// EntryPorts are the server ports an instance in entry mode port can be
@@ -105,6 +108,7 @@ type Service struct {
 	nodes Nodes
 	bus   *bus.Bus
 	plan  PullPlanner
+	ranks RankPlanner
 	ports proto.PortRange
 	log   *slog.Logger
 	// entryPorts is the entry port pool; identity derives an instance's
@@ -130,7 +134,7 @@ func New(o Options) *Service {
 	if !ports.Valid() {
 		ports = DefaultPorts
 	}
-	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ports: ports, log: o.Log,
+	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ranks: o.Ranks, ports: ports, log: o.Log,
 		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret}
 }
 

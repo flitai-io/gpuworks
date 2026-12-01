@@ -82,6 +82,10 @@ type vendorSpec struct {
 	// inference (Supports). What is not listed is refused, on the server
 	// before scheduling and on the agent at admission.
 	supports []Feature
+	// multiNodeJobs: a job run may span several of its nodes, the ranks
+	// meeting through the collective library's own bootstrap over the
+	// compute network the platform picks (MultiNodeJobs).
+	multiNodeJobs bool
 	// partition is its dGPU backend, which divides a card's memory among
 	// workloads; nil for a vendor whose cards are given out whole.
 	partition Backend

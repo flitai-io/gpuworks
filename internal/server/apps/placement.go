@@ -194,18 +194,14 @@ func containsNode(nodes []approw.Node, id uint) bool {
 }
 
 // pickPorts gives an instance count ports on node from the apps' range,
-// none another instance there holds.
+// none another instance or a job run's master port there holds.
 func (s *Service) pickPorts(node approw.Node, count int) ([]int, error) {
 	if count == 0 {
 		return nil, nil
 	}
-	rows, err := s.store.AppInstancesForNode(node.ID)
+	used, err := s.usedPorts(node.ID)
 	if err != nil {
 		return nil, err
-	}
-	used := map[int]bool{}
-	for _, row := range rows {
-		used[row.WebPort], used[row.GatewayPort] = true, true
 	}
 	var out []int
 	for port := s.ports.Start; port <= s.ports.End && len(out) < count; port++ {

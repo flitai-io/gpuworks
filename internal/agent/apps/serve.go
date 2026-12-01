@@ -14,14 +14,15 @@ const sandboxReclaimTimeout = 2 * time.Minute
 
 // Capabilities are the app capabilities this agent offers in its hello:
 // CapApps always, CapAppsSandbox while the node can give a sandbox endpoint
-// now. The connection keeps only those its runtime can back.
+// now, CapAppJobs and CapAppJobRanks when it can grant a job its cards. The
+// connection keeps only those its runtime can back.
 func (m *Manager) Capabilities() []string {
 	caps := []string{proto.CapApps}
 	if ok, _ := m.sandboxSupport(); ok {
 		caps = append(caps, proto.CapAppsSandbox)
 	}
 	if m.cfg.GrantDevices != nil {
-		caps = append(caps, proto.CapAppJobs)
+		caps = append(caps, proto.CapAppJobs, proto.CapAppJobRanks)
 	}
 	return caps
 }

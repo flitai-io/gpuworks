@@ -104,8 +104,10 @@ func TestAppJobOptionsWire(t *testing.T) {
 		`{"name":"SECONDS","type":"int","default":"60","required":true,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":10,"max":null,"options":[]},` +
 		`{"name":"MODE","type":"enum","default":"fast","required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":["fast","slow"]},` +
 		`{"name":"TAG","type":"string","default":null,"required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}]},` +
+		`"nodes_min":1,"nodes_max":1,"network_groups":[],` +
 		`"nodes":[{"node_uuid":"` + r.node.UUID + `","node_name":"apps-host","eligible":true,"reason":"","cards":[` +
-		`{"index":0,"name":"L40S","memory_bytes":51539607552},{"index":1,"name":"L40S","memory_bytes":51539607552},{"index":2,"name":"L40S","memory_bytes":51539607552}]}]}` + "\n"
+		`{"index":0,"name":"L40S","memory_bytes":51539607552},{"index":1,"name":"L40S","memory_bytes":51539607552},{"index":2,"name":"L40S","memory_bytes":51539607552}],` +
+		`"multi_node_reason":"","network_groups":[]}]}` + "\n"
 	if rec.Body.String() != want {
 		t.Fatalf("options =\n%s\nwant\n%s", rec.Body, want)
 	}
@@ -147,6 +149,10 @@ func TestCreateAppJobRunWire(t *testing.T) {
 		{`{"job":"soak","gpu_indexes":[0,0]}`, http.StatusBadRequest, "APP_JOB_GPUS_INVALID", nil},
 		{`{"job":"soak","node_uuid":"elsewhere","gpu_indexes":[0,1]}`, http.StatusConflict, "APP_JOB_NODE_INELIGIBLE", nil},
 		{`{"job":"soak","gpu_indexes":[0,7]}`, http.StatusConflict, "APP_JOB_CARD_BUSY", nil},
+		// The job runs on one node: ranks are checked against that.
+		{`{"job":"soak","ranks":[{"node_uuid":"a","gpu_indexes":[0,1]},{"node_uuid":"b","gpu_indexes":[0,1]}]}`, http.StatusBadRequest, "APP_JOB_RANKS_INVALID", nil},
+		{`{"job":"soak","node_uuid":"a","ranks":[{"node_uuid":"a","gpu_indexes":[0,1]}]}`, http.StatusBadRequest, "APP_JOB_RANKS_INVALID", nil},
+		{`{"job":"soak","ranks":[{"node_uuid":"a","gpu_indexes":[0]}]}`, http.StatusBadRequest, "APP_JOB_GPUS_INVALID", nil},
 	} {
 		rec := r.do(r.session, http.MethodPost, path, tc.body)
 		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.code) {
@@ -184,7 +190,7 @@ func TestCreateAppJobRunWire(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,id,image,instance_id,job,node_name,node_uuid,params,progress,started_at,state,updated_at" {
+	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,id,image,instance_id,job,node_name,node_uuid,params,progress,ranks,started_at,state,updated_at" {
 		t.Fatalf("run keys = %v", keys)
 	}
 	for key, want := range map[string]any{
@@ -195,6 +201,11 @@ func TestCreateAppJobRunWire(t *testing.T) {
 		if run[key] != want {
 			t.Errorf("run.%s = %#v, want %#v", key, run[key], want)
 		}
+	}
+	wantRanks := []any{map[string]any{"rank": float64(0), "node_uuid": r.node.UUID, "node_name": "apps-host", "gpu_indexes": []any{float64(0), float64(2)},
+		"state": "pending", "exit_code": nil, "failure": nil}}
+	if !reflect.DeepEqual(run["ranks"], wantRanks) {
+		t.Fatalf("run.ranks = %#v", run["ranks"])
 	}
 	if !reflect.DeepEqual(run["params"], map[string]any{"SECONDS": "30", "MODE": "fast", "TAG": "nightly"}) ||
 		!reflect.DeepEqual(run["gpu_indexes"], []any{float64(0), float64(2)}) || len(run["content_digest"].(string)) != 64 {
@@ -253,9 +264,20 @@ func TestCreateAppJobRunWire(t *testing.T) {
 	if rec := r.do(r.session, http.MethodPut, "/api/v1/app-job-runs/"+runID, ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("PUT a run: %d", rec.Code)
 	}
-	// Logs need the node's stream; this server has none.
-	if rec := r.do(r.session, http.MethodGet, "/api/v1/app-job-runs/"+runID+"/logs", ""); rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("logs without streams: %d %s", rec.Code, rec.Body)
+	// Logs need the node's stream; this server has none. A rank the run
+	// does not have, or that is not a rank, is refused first.
+	for _, rank := range []string{"", "?rank=0"} {
+		if rec := r.do(r.session, http.MethodGet, "/api/v1/app-job-runs/"+runID+"/logs"+rank, ""); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("logs%s without streams: %d %s", rank, rec.Code, rec.Body)
+		}
+	}
+	if rec := r.do(r.session, http.MethodGet, "/api/v1/app-job-runs/"+runID+"/logs?rank=1", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "APP_JOB_RANK_NOT_FOUND") {
+		t.Errorf("logs of rank 1: %d %s", rec.Code, rec.Body)
+	}
+	for _, bad := range []string{"?rank=x", "?rank=-1"} {
+		if rec := r.do(r.session, http.MethodGet, "/api/v1/app-job-runs/"+runID+"/logs"+bad, ""); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "FIELD_INVALID") {
+			t.Errorf("logs%s: %d %s", bad, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -263,18 +285,26 @@ func TestCreateAppJobRunWire(t *testing.T) {
 func TestAppJobRunDTOWire(t *testing.T) {
 	created := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	finished := created.Add(time.Minute)
-	code := 3
+	code, canceled := 3, 143
 	run := dto.AppJobRun{
 		ID: "jobrun-0123456789ab", InstanceID: "app-0123456789ab", App: "soak", Job: "soak", State: "failed",
-		ExitCode: &code, Failure: &dto.AppJobRunFailure{Code: "APP_JOB_EXITED", Params: map[string]string{"exit_code": "3"}, Message: "the job exited with code 3"},
+		ExitCode: &code, Failure: &dto.AppJobRunFailure{Code: "APP_JOB_EXITED", Params: map[string]string{"exit_code": "3", "rank": "1"}, Message: "the job exited with code 3"},
 		NodeUUID: "n1", NodeName: "gpu-1", GPUCount: 1, GPUIndexes: []int{0}, Params: map[string]string{"SECONDS": "30"},
 		Image: "example/soak:1", ContentDigest: "ab", Deletable: true,
 		CreatedAt: created, StartedAt: &created, FinishedAt: &finished, UpdatedAt: finished,
+		Ranks: []dto.AppJobRunRank{
+			{Rank: 0, NodeUUID: "n1", NodeName: "gpu-1", GPUIndexes: []int{0}, State: "canceled", ExitCode: &canceled},
+			{Rank: 1, NodeUUID: "n2", NodeName: "gpu-2", GPUIndexes: []int{0}, State: "failed", ExitCode: &code,
+				Failure: &dto.AppJobRunFailure{Code: "APP_JOB_EXITED", Params: map[string]string{"exit_code": "3"}, Message: "the job exited with code 3"}},
+		},
 	}
 	const wire = `{"id":"jobrun-0123456789ab","instance_id":"app-0123456789ab","app":"soak","job":"soak","state":"failed","exit_code":3,` +
-		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"},"progress":0,` +
+		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3","rank":"1"},"message":"the job exited with code 3"},"progress":0,` +
 		`"node_uuid":"n1","node_name":"gpu-1","gpu_count":1,"gpu_indexes":[0],"params":{"SECONDS":"30"},"image":"example/soak:1","content_digest":"ab",` +
-		`"cancelable":false,"deletable":true,"created_at":"2026-12-01T08:00:00Z","started_at":"2026-12-01T08:00:00Z","finished_at":"2026-12-01T08:01:00Z","updated_at":"2026-12-01T08:01:00Z"}`
+		`"cancelable":false,"deletable":true,"created_at":"2026-12-01T08:00:00Z","started_at":"2026-12-01T08:00:00Z","finished_at":"2026-12-01T08:01:00Z","updated_at":"2026-12-01T08:01:00Z",` +
+		`"ranks":[{"rank":0,"node_uuid":"n1","node_name":"gpu-1","gpu_indexes":[0],"state":"canceled","exit_code":143,"failure":null},` +
+		`{"rank":1,"node_uuid":"n2","node_name":"gpu-2","gpu_indexes":[0],"state":"failed","exit_code":3,` +
+		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"}}]}`
 	raw, err := json.Marshal(run)
 	if err != nil || string(raw) != wire {
 		t.Fatalf("wire = %s %v", raw, err)
@@ -292,8 +322,19 @@ func TestAppJobRunDTOWire(t *testing.T) {
 		!reflect.DeepEqual(req, dto.AppJobRunCreateRequest{Job: "soak", Params: map[string]string{"SECONDS": "30"}, NodeUUID: "n1", GPUIndexes: []int{1, 0}}) {
 		t.Fatalf("request = %+v %v", req, err)
 	}
-	opts, _ := json.Marshal(dto.AppJobOptions{Job: dto.AppJob{Params: []dto.AppJobParam{}}, Nodes: []dto.AppJobNodeOption{{NodeUUID: "n1", NodeName: "gpu-1", Reason: "offline", Cards: []dto.AppJobCard{}}}})
-	if !strings.Contains(string(opts), `"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":false,"reason":"offline","cards":[]}]`) {
+	req = dto.AppJobRunCreateRequest{}
+	if err := json.Unmarshal([]byte(`{"job":"soak","ranks":[{"node_uuid":"n1","gpu_indexes":[0]},{"node_uuid":"n2","gpu_indexes":[1]}]}`), &req); err != nil ||
+		!reflect.DeepEqual(req, dto.AppJobRunCreateRequest{Job: "soak", Ranks: []dto.AppJobRankPlacement{{NodeUUID: "n1", GPUIndexes: []int{0}}, {NodeUUID: "n2", GPUIndexes: []int{1}}}}) {
+		t.Fatalf("ranked request = %+v %v", req, err)
+	}
+	if raw, _ := json.Marshal(dto.AppJobRunCreateRequest{Job: "soak"}); strings.Contains(string(raw), "ranks") {
+		t.Fatalf("a request without ranks says ranks: %s", raw)
+	}
+	opts, _ := json.Marshal(dto.AppJobOptions{Job: dto.AppJob{Params: []dto.AppJobParam{}}, NodesMin: 1, NodesMax: 8,
+		NetworkGroups: []dto.AppJobNetworkGroup{{Key: "network-7", NetworkName: "roce", NetworkType: "host_rdma"}},
+		Nodes:         []dto.AppJobNodeOption{{NodeUUID: "n1", NodeName: "gpu-1", Reason: "", Eligible: true, Cards: []dto.AppJobCard{}, MultiNodeReason: "vendor", NetworkGroups: []string{"network-7"}}}})
+	if !strings.Contains(string(opts), `"nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
+		`"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":true,"reason":"","cards":[],"multi_node_reason":"vendor","network_groups":["network-7"]}]`) {
 		t.Fatalf("options wire = %s", opts)
 	}
 }

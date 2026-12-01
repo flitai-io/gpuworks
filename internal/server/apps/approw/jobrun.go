@@ -21,6 +21,9 @@ const (
 	ChangeJobRunCanceled = "job_canceled" // a cancel was asked for: send it again
 	ChangeJobRunDeleted  = "job_deleted"  // a run was deleted: its node removes the container
 	ChangeJobRunStatus   = "job_status"   // what its node reported, or a state the server set
+	// ChangeJobRunRanks: every rank's node needs the run's body again (the
+	// ranks may start, or a rank failed and the others are to stop).
+	ChangeJobRunRanks = "job_ranks"
 )
 
 // MaxFinishedJobRuns is how many finished runs an instance keeps: creating
@@ -58,6 +61,56 @@ type JobRun struct {
 	StartedAt     *time.Time
 	FinishedAt    *time.Time
 	UpdatedAt     time.Time
+	// Ranks are the run's ranks in rank order, one per node (one for a
+	// single-node run): NodeID, GPUCount, Cards and GPUIndexes above are
+	// rank 0's. MasterPort is the port held on rank 0's node for the
+	// ranks' rendezvous while the run has not ended (0 for a single-node
+	// run). FailedRank is the rank whose failure failed the run (Code,
+	// Message and ExitCode are that rank's), nil when none failed.
+	Ranks      []JobRank
+	MasterPort int
+	FailedRank *int
+}
+
+// MultiNode reports whether the run spans several nodes.
+func (r JobRun) MultiNode() bool { return len(r.Ranks) > 1 }
+
+// RankOn returns the run's rank on node, if it has one there.
+func (r JobRun) RankOn(nodeID uint) (JobRank, bool) {
+	for _, rank := range r.Ranks {
+		if rank.NodeID == nodeID {
+			return rank, true
+		}
+	}
+	return JobRank{}, false
+}
+
+// NodeIDs are the nodes of the run's ranks, in rank order.
+func (r JobRun) NodeIDs() []uint {
+	out := make([]uint, 0, len(r.Ranks))
+	for _, rank := range r.Ranks {
+		out = append(out, rank.NodeID)
+	}
+	if len(out) == 0 && r.NodeID != 0 {
+		out = append(out, r.NodeID)
+	}
+	return out
+}
+
+// JobRank is one rank of a run: the node it runs on, the cards it was
+// given (Cards while they are held), and its own course as its node
+// reported it (or as the server ended it).
+type JobRank struct {
+	Rank       int
+	NodeID     uint
+	State      string
+	ExitCode   *int
+	Code       string
+	Message    string
+	GPUIndexes []int
+	Cards      []JobCard
+	StartedAt  *time.Time
+	FinishedAt *time.Time
 }
 
 // JobParam is one parameter value a run was given.
@@ -84,6 +137,17 @@ type NewJobRun struct {
 	Image         string
 	ContentDigest string
 	Params        []JobParam
+	// Ranks, when there are more than one, are the run's nodes and cards in
+	// rank order; NodeID and Cards are then ignored. MasterPort is the port
+	// held on rank 0's node for the rendezvous.
+	Ranks      []NewJobRank
+	MasterPort int
+}
+
+// NewJobRank is one rank of a new run: its node and the cards it claims.
+type NewJobRank struct {
+	NodeID uint
+	Cards  []JobCard
 }
 
 // JobRunCreated is a created run and the finished runs its creation
@@ -93,10 +157,12 @@ type JobRunCreated struct {
 	Pruned []PrunedJobRun
 }
 
-// PrunedJobRun is a deleted run's ID and node, whose container goes.
+// PrunedJobRun is a deleted run's ID and the nodes of its ranks, whose
+// containers go. NodeID is rank 0's.
 type PrunedJobRun struct {
-	ID     string
-	NodeID uint
+	ID      string
+	NodeID  uint
+	NodeIDs []uint
 }
 
 // JobRunReport is one run's observed state from the node that sent it.
@@ -133,6 +199,9 @@ const (
 type CardClaimError struct {
 	Index  int
 	Reason string // a CardBusy* reason, or "missing" for no such card
+	// Rank is the rank that asked for the card, NodeID its node.
+	Rank   int
+	NodeID uint
 }
 
 func (e *CardClaimError) Error() string { return "card is not idle: " + e.Reason }
@@ -143,4 +212,7 @@ var (
 	ErrJobRunActive = errors.New("the job run has not ended")
 	// ErrInstanceHasActiveRuns: the instance has runs that have not ended.
 	ErrInstanceHasActiveRuns = errors.New("the app instance has active job runs")
+	// ErrMasterPortTaken: another run that has not ended holds the master
+	// port on that node.
+	ErrMasterPortTaken = errors.New("the master port is held by another job run")
 )
