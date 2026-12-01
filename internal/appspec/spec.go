@@ -1,0 +1,224 @@
+// Package appspec reads the app format: a directory holding a standard
+// compose file whose x-gpuworks extensions tell the platform what the app
+// needs. Without the platform, `docker compose up` runs the app's resident
+// service and `docker compose run --rm <job>` runs one of its jobs; on the
+// platform, the same file is parsed here, every key outside the accepted
+// subset is refused with a reason, and Resolve substitutes the platform's
+// values and a job's parameters into what a node runs.
+//
+// The package is a leaf: YAML in, a Spec or a list of problems out, no I/O
+// beyond LoadDir reading the one file. The format is described in
+// docs/reference/app-format.md.
+package appspec
+
+// SchemaVersion is the format this package reads (x-gpuworks.schema). A file
+// of another version is refused, not guessed at.
+const SchemaVersion = 2
+
+// Compose file names LoadDir looks for, in docker compose's order.
+const (
+	ComposeFile    = "compose.yaml"
+	ComposeFileAlt = "compose.yml"
+)
+
+// SandboxDocker asks for the restricted Docker API endpoint.
+const SandboxDocker = "docker"
+
+// Data preferences (x-gpuworks.data.prefer).
+const (
+	DataPreferShared = "shared"
+	DataPreferLocal  = "local"
+)
+
+// NetworkHost is the only network a job may ask for.
+const NetworkHost = "host"
+
+// Text is a string in the languages the console speaks.
+type Text struct {
+	EN string
+	ZH string
+}
+
+// Spec is one parsed, valid app.
+type Spec struct {
+	Name        string
+	Schema      int
+	Title       Text
+	Description Text
+	// ImageSources are further references to the same images (ADR 0038).
+	ImageSources []string
+	// Data is where the app keeps its data; nil when it binds no data
+	// directory.
+	Data *Data
+	// Services in declaration order.
+	Services []Service
+}
+
+// Resident is the app's long-running service; nil for an app made of jobs
+// only.
+func (s *Spec) Resident() *Service {
+	for i := range s.Services {
+		if s.Services[i].Job == nil {
+			return &s.Services[i]
+		}
+	}
+	return nil
+}
+
+// Jobs are the app's run-to-completion services, in declaration order.
+func (s *Spec) Jobs() []*Service {
+	var out []*Service
+	for i := range s.Services {
+		if s.Services[i].Job != nil {
+			out = append(out, &s.Services[i])
+		}
+	}
+	return out
+}
+
+// Service returns the service named name.
+func (s *Spec) Service(name string) (*Service, bool) {
+	for i := range s.Services {
+		if s.Services[i].Name == name {
+			return &s.Services[i], true
+		}
+	}
+	return nil, false
+}
+
+// Data declares that the app keeps data on a storage: a directory shared by
+// every instance of the app (GPUWORKS_APP_DATA) and one per instance
+// (GPUWORKS_INSTANCE_DATA), bound into containers by the services' volumes.
+type Data struct {
+	Prefer     string
+	AllowLocal bool
+}
+
+// Service is one compose service of the app.
+type Service struct {
+	Name  string
+	Image string
+	// Entrypoint and Command are templates over the variables, as written
+	// (list form) or split the way compose splits a string.
+	Entrypoint  []string
+	Command     []string
+	Environment []EnvVar
+	Volumes     []Volume
+	// Web is set when the service serves a web interface (resident only).
+	Web     *Web
+	Gateway bool
+	// Sandbox is SandboxDocker or empty (resident only).
+	Sandbox string
+	// Job is set exactly when the service is a job: it has compose profiles
+	// and x-gpuworks.job.
+	Job *Job
+	// IgnoredOnPlatform are the YAML paths of keys the format accepts so that
+	// plain compose runs the app, but the platform does not use (ports,
+	// build, device reservations).
+	IgnoredOnPlatform []string
+}
+
+// EnvVar is one environment variable; Value is a template.
+type EnvVar struct {
+	Name  string
+	Value string
+}
+
+// Volume binds a platform data directory into the container. Base is
+// VarAppData or VarInstanceData, Sub the clean path below it ("" for the
+// directory itself), Default the source compose uses without the platform.
+// Label says what the directory is for (x-gpuworks.volume_labels); nil when
+// the file says nothing.
+type Volume struct {
+	Base     string
+	Sub      string
+	Default  string
+	Target   string
+	ReadOnly bool
+	Label    *Text
+}
+
+// Web declares that the service serves a web interface.
+type Web struct {
+	// HealthPath is probed with HTTP GET; empty means a TCP accept is healthy.
+	HealthPath string
+	// Views are the interfaces the app serves, the first the default; empty
+	// for an app with a single one.
+	Views []WebView
+	// BasePath says the interface works below a sub-path of the entry; it
+	// may read that path from ${GPUWORKS_BASE_PATH:-/}.
+	BasePath bool
+}
+
+// WebView is one interface of a web app: a same-origin absolute Path, named
+// by Key (stable, remembered by the console) and Label.
+type WebView struct {
+	Key   string
+	Path  string
+	Label Text
+}
+
+// Job describes a run-to-completion service: what the platform must give it
+// and the parameters a run takes.
+type Job struct {
+	Title       Text
+	Description Text
+	GPUs        GPURequest
+	// Network is "" or NetworkHost.
+	Network string
+	Params  []Param
+}
+
+// GPURequest is how many GPUs a job needs. Min 0 is a CPU-only job. GPUs
+// are always held exclusively: shared GPUs are not supported.
+type GPURequest struct {
+	Min       int
+	Exclusive bool
+}
+
+// ParamType is the type of a job parameter's value.
+type ParamType string
+
+// Parameter types.
+const (
+	ParamString ParamType = "string"
+	ParamInt    ParamType = "int"
+	ParamNumber ParamType = "number"
+	ParamBool   ParamType = "bool"
+	ParamEnum   ParamType = "enum"
+)
+
+// Param is one parameter of a job, passed to it through the variable of
+// the same name.
+type Param struct {
+	Name        string
+	Type        ParamType
+	Default     *string
+	Required    bool
+	Title       Text
+	Description Text
+	Min, Max    *float64
+	Options     []string
+}
+
+// Param returns the job's parameter named name.
+func (j *Job) Param(name string) (*Param, bool) {
+	for i := range j.Params {
+		if j.Params[i].Name == name {
+			return &j.Params[i], true
+		}
+	}
+	return nil, false
+}
+
+// Defaults are the declared defaults of the job's parameters, by name;
+// parameters without a default are absent.
+func (j *Job) Defaults() map[string]string {
+	out := map[string]string{}
+	for _, p := range j.Params {
+		if p.Default != nil {
+			out[p.Name] = *p.Default
+		}
+	}
+	return out
+}

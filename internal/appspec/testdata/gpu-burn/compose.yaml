@@ -1,0 +1,58 @@
+name: gpu-burn
+x-gpuworks:
+  schema: 2
+  title:
+    en: "GPU burn-in"
+    zh: "GPU 烤机"
+  description:
+    en: "Run gpu-burn on the assigned GPUs and browse the logs of past runs."
+    zh: "在分配到的 GPU 上运行 gpu-burn，并浏览历次运行的日志。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: python:3.12-slim
+    command: ["python3", "-m", "http.server", "${GPUWORKS_WEB_PORT:-8080}", "--bind", "${GPUWORKS_WEB_HOST:-0.0.0.0}", "--directory", "/data"]
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data:ro
+    x-gpuworks:
+      web:
+        health_path: /
+        base_path: true
+  burn:
+    image: oguzpastirmaci/gpu-burn:latest
+    profiles: [job]
+    entrypoint: ["sh", "-c", "./gpu_burn \"$$DURATION\" 2>&1 | tee \"/data/burn-$$(date +%Y%m%d-%H%M%S).log\""]
+    environment:
+      DURATION: ${DURATION:-600}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      job:
+        title:
+          en: "Burn in"
+          zh: "烤机"
+        description:
+          en: "Load every assigned GPU for DURATION seconds and write the log to the app's data directory."
+          zh: "让分配到的每张 GPU 满载 DURATION 秒，日志写进应用的数据目录。"
+        gpus:
+          min: 1
+          exclusive: true
+        params:
+          - name: DURATION
+            type: int
+            default: 600
+            min: 10
+            title:
+              en: "Duration (seconds)"
+              zh: "时长（秒）"

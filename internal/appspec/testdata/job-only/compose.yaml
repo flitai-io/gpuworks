@@ -1,0 +1,37 @@
+name: dataset-tools
+x-gpuworks:
+  schema: 2
+  title:
+    en: "Dataset tools"
+    zh: "数据集工具"
+  description:
+    en: "Convert a dataset in the app's data directory to another format."
+    zh: "把应用数据目录里的数据集转换成另一种格式。"
+  data:
+    prefer: shared
+services:
+  convert:
+    image: python:3.12-slim
+    profiles: [job]
+    command: ["python3", "-c", "import os; print('convert to', os.environ['FORMAT'], 'shuffle', os.environ['SHUFFLE'], 'cost $$0')"]
+    environment:
+      - FORMAT=${FORMAT:-jsonl}
+      - SHUFFLE=${SHUFFLE:-false}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    x-gpuworks:
+      job:
+        title: {en: "Convert", zh: "转换"}
+        gpus: {min: 0}
+        network: host
+        params:
+          - name: FORMAT
+            type: enum
+            options: [jsonl, parquet, csv]
+            default: jsonl
+            required: true
+            title: {en: "Output format", zh: "输出格式"}
+          - name: SHUFFLE
+            type: bool
+            default: false
+            description: {en: "Shuffle the rows first", zh: "先打乱行顺序"}
