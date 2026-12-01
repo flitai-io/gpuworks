@@ -124,6 +124,17 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 任务执行占着的卡，推理放置看不到；任务执行一结束（成功、失败、取消），卡立即释放。
 
+### 跨多个节点运行
+
+声明了 `x-gpuworks.job.nodes`（`max` 大于 1，见[应用格式](../reference/app-format.md#多节点任务)）的任务可以在几个节点上同时运行一次：每个节点一个容器，叫一个 **rank**，rank 0 是 master。只能在平台上这样运行；不经平台时 `docker compose run` 只跑单节点。
+
+- **表单**：`job-options` 另给出 `nodes_min`、`nodes_max`，以及 `network_groups`——能一起运行的节点分组：同在一个计算网络上的节点一组（`network-<id>`），管理网可承载计算流量的节点一组（`management`）。每个节点的 `network_groups` 列出它所在的分组，`multi_node_reason` 说明它为什么不能做 rank（`agent`：agent 太旧，升级它；`vendor`：卡的厂商不支持多节点任务，目前只有 NVIDIA 支持；只用 CPU 的任务不受厂商限制）。一次执行的节点都从同一个分组里选。
+- **发起**：请求体用 `ranks: [{"node_uuid": ..., "gpu_indexes": [...]}, ...]` 代替 `node_uuid` 与 `gpu_indexes`，第 i 项是 rank i。每个 rank 在自己的节点上（不能两个 rank 同一节点），卡数相同（否则 400 `APP_JOB_RANK_GPUS_MISMATCH`），rank 数在 `nodes_min` 到 `nodes_max` 之间（否则 400 `APP_JOB_RANKS_INVALID`）。所有 rank 的卡在**一个事务**里一起占：任何一张已不空闲，一张也不占（409 `APP_JOB_CARD_BUSY`，参数里有 `rank`）。
+- **网络**：平台用多节点推理部署的同一套规则选 rank 之间的网络：所有节点在同一个计算网络上就用它，否则在管理网可承载计算流量时用管理网，都不行回 409 `APP_JOB_COMPUTE_GROUP`；网络不能承载卡的集合通信时回 409（`COMPUTE_NETWORK_*`，与部署相同）。每个 rank 得到 `NNODES`、`NODE_RANK`、`NODE_ADDR`（它在这个网络上的地址）、`MASTER_ADDR`（rank 0 的地址）和 `MASTER_PORT`（平台在 rank 0 的节点上从应用端口范围里为这次执行留的端口，执行结束即释放），以及选这个网络的 `NCCL_SOCKET_IFNAME` 等变量；主机 RDMA 网络上容器还得到 `/dev/infiniband`、不限 memlock 与 `IPC_LOCK`。
+- **启动**：每个节点先拉镜像，拉好后 rank 报告 `ready` 并等待；所有 rank 都 `ready` 后平台让它们同时创建容器。这样 NCCL 用 `MASTER_ADDR:MASTER_PORT` 引导时，各 rank 相隔只有几秒，不会因一个节点拉镜像慢而让其他 rank 连接 rank 0 超时。30 分钟内没有全部 rank 开始运行，最早一个没运行的 rank 以 `APP_JOB_START_TIMEOUT` 失败，其余 rank 被取消。
+- **结束**：所有 rank 都运行过，执行才是 `running`；所有 rank 都结束，执行才结束——全部退出 0 为 `succeeded`。任何一个 rank 失败（非零退出、节点丢失、拉不到镜像……），其余 rank 被取消（SIGTERM、宽限期、SIGKILL），执行在它们结束后以那个 rank 的失败结束，`failure.params.rank` 指出是哪个 rank。所有 rank 的卡在执行结束时一起释放。
+- **结果**：`ranks` 列出每个 rank 的节点、卡、状态、退出码与失败。`nccl-tests` 这类工具只在 rank 0 打印结果表，日志默认读 rank 0。
+
 ### 状态与结果
 
 `GET /api/v1/app-instances/{id}/job-runs` 按时间倒序列出实例的任务执行（`?limit=` 1–200，默认 50；`?before=<任务执行 ID>` 取下一页），`GET /api/v1/app-job-runs/{id}` 返回一个。`state` 是：
@@ -138,23 +149,23 @@ apps_listen: ["0.0.0.0:28801-28810"]
 | `failed` | 失败，`failure` 给出码、参数与英文说明 |
 | `canceled` | 被取消，`exit_code` 是容器的退出码（被 SIGTERM 结束通常是 143，被杀是 137） |
 
-`exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
+`exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
 
 结果留在应用的数据目录里，由应用自己的页面展示；平台只有退出码和日志。
 
 ### 日志
 
-`GET /api/v1/app-job-runs/{id}/logs` 以 SSE 推送容器日志：先是最后 200 行，运行中则继续跟随到容器退出。它与实例日志走同一条节点日志流。任务结束后容器保留在节点上，日志一直可读，直到任务执行被删除或被保留规则淘汰。
+`GET /api/v1/app-job-runs/{id}/logs` 以 SSE 推送容器日志（跨节点执行用 `?rank=N` 选 rank，默认 rank 0；执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：先是最后 200 行，运行中则继续跟随到容器退出。它与实例日志走同一条节点日志流。任务结束后容器保留在节点上，日志一直可读，直到任务执行被删除或被保留规则淘汰。
 
 ### 取消与删除
 
-- `POST /api/v1/app-job-runs/{id}/cancel`：要求取消。节点向容器发 SIGTERM，等宽限期（30 秒）后 SIGKILL，任务执行以 `canceled` 结束。重复取消没有副作用；已结束的任务执行原样返回。节点还没接手（离线、或 agent 不能运行任务）时立即取消。
+- `POST /api/v1/app-job-runs/{id}/cancel`：要求取消。节点向容器发 SIGTERM，等宽限期（30 秒）后 SIGKILL，任务执行以 `canceled` 结束；跨节点执行取消所有 rank，全部结束后才结束。重复取消没有副作用；已结束的任务执行原样返回。节点还没接手（离线、或 agent 不能运行任务）时立即取消；跨节点执行中节点从未接手、现在也接不了的 rank 立即结束。
 - `DELETE /api/v1/app-job-runs/{id}`：删除已结束的任务执行，节点删掉它的容器与日志。没结束的返回 409 `APP_JOB_RUN_ACTIVE`，先取消。
 
 每个实例最多保留最近 200 个已结束的任务执行，发起新的时更早的连同容器一起删除。
 
 ### 节点离线、重启与重新导入
 
-- 节点离线时任务执行不迁移。节点 10 分钟内回来，任务照常结束并上报；超过 10 分钟没回来（或节点被删除），任务执行以 `APP_JOB_NODE_LOST` 失败并释放卡。server 自己重启时，这 10 分钟从它重新开始观察算起。
+- 节点离线时任务执行不迁移。节点 10 分钟内回来，任务照常结束并上报；超过 10 分钟没回来（或节点被删除），任务执行以 `APP_JOB_NODE_LOST` 失败并释放卡；跨节点执行中是那个 rank 以 `APP_JOB_NODE_LOST` 失败，其余 rank 被取消，执行随后失败并释放所有 rank 的卡。server 自己重启时，这 10 分钟从它重新开始观察算起。
 - agent 重启后按容器名（`gwjob-<任务执行 ID>`）认回它的任务：还在运行的接着等它结束，已经退出的上报退出码；一个已经建过容器的任务执行找不到容器时以 `APP_JOB_CONTAINER_LOST` 失败。同一个任务执行在节点上只建一次容器，绝不悄悄重跑。
 - 重新导入应用不影响已经在运行的任务执行；还没启动的以 `APP_JOB_CONTENT_CHANGED` 失败，请重新发起。

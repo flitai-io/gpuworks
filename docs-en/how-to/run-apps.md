@@ -124,6 +124,17 @@ A job is an app's run-to-completion service (see [the app format](../reference/a
 
 Inference placement does not see the cards a job run holds; the moment the run ends (succeeded, failed or canceled) they are free again.
 
+### Run over several nodes
+
+A job that declares `x-gpuworks.job.nodes` (`max` above 1, see [the app format](../reference/app-format.md#多节点任务)) can run once over several nodes at the same time: one container per node, called a **rank**, rank 0 being the master. Only the platform runs a job this way; without it `docker compose run` runs one node.
+
+- **The form**: `job-options` also gives `nodes_min`, `nodes_max` and `network_groups`, the groups of nodes that can run together: the nodes on one compute network make a group (`network-<id>`), and the nodes whose management network may carry compute traffic make one (`management`). Each node's `network_groups` lists the groups it is in, and `multi_node_reason` says why it cannot be a rank (`agent`: its agent is too old, upgrade it; `vendor`: its cards' vendor runs no multi-node jobs, only NVIDIA does today; a CPU-only job is not bound by the vendor). One run takes all its nodes from one group.
+- **Start it** with `ranks: [{"node_uuid": ..., "gpu_indexes": [...]}, ...]` instead of `node_uuid` and `gpu_indexes`, item i being rank i. Each rank is on a node of its own (two ranks on one node are refused) with as many cards as rank 0 (otherwise 400 `APP_JOB_RANK_GPUS_MISMATCH`), and there are `nodes_min` to `nodes_max` ranks (otherwise 400 `APP_JOB_RANKS_INVALID`). Every rank's cards are claimed in **one transaction**: if one is no longer idle, none is claimed (409 `APP_JOB_CARD_BUSY`, with `rank` among its parameters).
+- **The network** between the ranks is chosen by the rules a multi-node inference deployment follows: the compute network every node is on, else the management network when it may carry compute traffic for all of them, else 409 `APP_JOB_COMPUTE_GROUP`; a network that cannot carry the cards' collectives answers 409 (`COMPUTE_NETWORK_*`, as for deployments). Each rank gets `NNODES`, `NODE_RANK`, `NODE_ADDR` (its address on that network), `MASTER_ADDR` (rank 0's) and `MASTER_PORT` (a port the platform holds for the run on rank 0's node, from the apps' port range, released when the run ends), and the variables that select that network such as `NCCL_SOCKET_IFNAME`; on a host RDMA network the container also gets `/dev/infiniband`, no memlock limit and `IPC_LOCK`.
+- **The start**: each node pulls the image first, and its rank then reports `ready` and waits; once every rank is `ready` the platform lets them all create their containers. The ranks so start seconds apart when NCCL bootstraps from `MASTER_ADDR:MASTER_PORT`, and a node slow to pull cannot make the others time out connecting to rank 0. If not every rank is running within 30 minutes, the first rank that is not fails with `APP_JOB_START_TIMEOUT` and the others are canceled.
+- **The end**: the run is `running` once every rank has run, and it ends once every rank has: `succeeded` when all exited 0. When a rank fails (a non-zero exit, a lost node, an image it cannot pull, ...) the others are canceled (SIGTERM, the grace, SIGKILL), and once they have ended the run fails with that rank's failure, `failure.params.rank` naming it. Every rank's cards are released together when the run ends.
+- **Results**: `ranks` lists each rank's node, cards, state, exit code and failure. Tools such as `nccl-tests` print their results table on rank 0 only; the logs read rank 0 by default.
+
 ### State and results
 
 `GET /api/v1/app-instances/{id}/job-runs` lists the instance's job runs newest first (`?limit=` 1-200, default 50; `?before=<job run ID>` for the next page), `GET /api/v1/app-job-runs/{id}` returns one. `state` is:
@@ -138,24 +149,24 @@ Inference placement does not see the cards a job run holds; the moment the run e
 | `failed` | failed; `failure` has the code, its parameters and the English detail |
 | `canceled` | canceled; `exit_code` is the container's (usually 143 when SIGTERM ended it, 137 when it was killed) |
 
-`exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
+`exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started), and for a run over several nodes `APP_JOB_START_TIMEOUT` (see above). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
 
 Results stay in the app's data directory and are shown by the app's own page; the platform holds only the exit code and the logs.
 
 ### Logs
 
-`GET /api/v1/app-job-runs/{id}/logs` streams the container's logs over SSE: the last 200 lines, then what follows while it runs, until the container exits. It is the same node log stream an instance's logs take. The container stays on the node after the job ended, so the logs can be read until the job run is deleted or the retention below drops it.
+`GET /api/v1/app-job-runs/{id}/logs` streams the container's logs over SSE (`?rank=N` picks the rank of a run over several nodes, rank 0 by default; a rank the run does not have answers 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs, until the container exits. It is the same node log stream an instance's logs take. The container stays on the node after the job ended, so the logs can be read until the job run is deleted or the retention below drops it.
 
 ### Cancel and delete
 
-- `POST /api/v1/app-job-runs/{id}/cancel` asks for a cancel. The node sends the container SIGTERM, waits the grace (30 seconds), then SIGKILL, and the job run ends `canceled`. A repeated cancel changes nothing, and an ended job run is returned as it is. A job run its node has not taken up (offline, or an agent that runs no jobs) is canceled at once.
+- `POST /api/v1/app-job-runs/{id}/cancel` asks for a cancel. The node sends the container SIGTERM, waits the grace (30 seconds), then SIGKILL, and the job run ends `canceled`; a run over several nodes cancels every rank and ends once all have. A repeated cancel changes nothing, and an ended job run is returned as it is. A job run its node has not taken up (offline, or an agent that runs no jobs) is canceled at once; in a run over several nodes, a rank whose node never took it up and cannot now ends at once.
 - `DELETE /api/v1/app-job-runs/{id}` deletes an ended job run, and its node removes the container and its logs. One that has not ended answers 409 `APP_JOB_RUN_ACTIVE`: cancel it first.
 
 Each instance keeps its newest 200 ended job runs; starting a new one deletes the older ones, with their containers.
 
 ### Offline nodes, restarts and re-imports
 
-- A job run does not move when its node goes offline. A node back within 10 minutes reports how the job ended as usual; one that stays away longer (or is deleted) fails the run with `APP_JOB_NODE_LOST` and its cards are freed. When the server itself restarts, the 10 minutes count from when it started watching again.
+- A job run does not move when its node goes offline. A node back within 10 minutes reports how the job ended as usual; one that stays away longer (or is deleted) fails the run with `APP_JOB_NODE_LOST` and its cards are freed; in a run over several nodes that rank fails with `APP_JOB_NODE_LOST`, the other ranks are canceled, and the run then fails and frees every rank's cards. When the server itself restarts, the 10 minutes count from when it started watching again.
 - A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`): one still running is waited for, one that exited has its exit code reported; a job run whose container was created and can no longer be found fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
 - Importing the app again does not disturb a job run that is running; one that has not started yet fails with `APP_JOB_CONTENT_CHANGED`: start it again.
 
@@ -170,7 +181,8 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 1ba8da4b537a76b37ce89080d9ca04b5197e756550420d660767bb9678f7b733 ## Run a job -->
 <!-- translation-source-sha256: 4cb37a3bd8fca10335fe17766b8ca6e81572a8f3f9768963ce2110db3bf4cc72 ### Choose the node and the cards -->
 <!-- translation-source-sha256: 102b416c674e329b1b60cc9bb9e9c44d78741b167b4878beddeda8be9b3e3379 ### Start it -->
-<!-- translation-source-sha256: 24c36da0336a87b21a7c65ef7c4c1e27e8e6dbc25edf5acbb4bdeac111e1f249 ### State and results -->
-<!-- translation-source-sha256: 6ea05534471229ae32333f7995f93cc985c2c4791558e6511f0c455d87dcce43 ### Logs -->
-<!-- translation-source-sha256: 25577e609555934462a9ab07abc09739e73b4c3d7c833fbda45b8d251dd5f271 ### Cancel and delete -->
-<!-- translation-source-sha256: e196b07cb9afb6c273a7ec702a9fedcd78e8750ee1578a45c08090d1778cb7c2 ### Offline nodes, restarts and re-imports -->
+<!-- translation-source-sha256: 1600182fd49a3d4637cf67ab13848a565cb9a3a42cdba7a65d7f0b02ed7b04ab ### Run over several nodes -->
+<!-- translation-source-sha256: 5d5b44b6f13eb9836493b919786790e451d2000b4928541fc753ad284a62dbf2 ### State and results -->
+<!-- translation-source-sha256: 3653e86a62437a0e7fadf311d00a60c8c74b7c236e4bb41c64a8c29998808118 ### Logs -->
+<!-- translation-source-sha256: 12f628736223f22cf403c294613db791ab2b2cde5f839fc8d93ab133c82d42ef ### Cancel and delete -->
+<!-- translation-source-sha256: b2cef9b567c8f2664a7ecc7f9a4bd377627a32349cffc5a2eca54aed87d67761 ### Offline nodes, restarts and re-imports -->

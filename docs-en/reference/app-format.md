@@ -189,7 +189,7 @@ Rank variables are the second class of variables the platform supplies, besides 
 | `NODE_RANK` | This node's rank | `0` | The 0-based rank; rank 0 is the master |
 | `NODE_ADDR` | This node's address | Any | This node's address on the compute network the ranks share, else its management address |
 | `MASTER_ADDR` | The master's address | Any | The same kind of address of rank 0's node |
-| `MASTER_PORT` | The rendezvous port | Any | A port the platform reserves on rank 0's node for the run |
+| `MASTER_PORT` | The rendezvous port | Any | A port the platform reserves for the run on rank 0's node, from the apps' port range, released when the run ends |
 
 Rules:
 
@@ -442,8 +442,8 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 5db9bead2d0dbf44c91340287d30dbdbe1a0c39a957b67212ed483da5174d03a ### Data Directories -->
 <!-- translation-source-sha256: 90362281c0de19accbf4f7a5dac1853f5f04d000cbfac9492a303d56339ffcd1 ## Service x-gpuworks -->
 <!-- translation-source-sha256: 82d4b949d8658f2275ca5d47970bf02ecdbbd8e2805f7eb1974ae22e2fe734c3 ## Job x-gpuworks.job -->
-<!-- translation-source-sha256: 4fdc81be66986809adc82f607ae2ab819872c24326ac6ca1fdae0142228090df ## Multi-Node Jobs -->
-<!-- translation-source-sha256: 6f0edc85a4bbe849b335ce0fd254b4b8291957aa541b2982531b032c50ccb748 ### Rank Variables -->
+<!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
+<!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
 <!-- translation-source-sha256: 0ce954b174abe5ceedf8ac6c509133a3e341ac8af6340411f7b752a82e968f67 ## Variables -->
 <!-- translation-source-sha256: 4bda89cddf28231b33210a92bd3d697f3f7c8c349e5df1d7cf89c00d9a7ee10c ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->

@@ -177,7 +177,7 @@ x-gpuworks:
 
 `nodes` 里别的键报 `APP_EXTENSION_KEY_UNKNOWN`，值不是整数报 `APP_WRONG_TYPE`。`nodes.max` 大于 1 的任务必须写 `network: host`，让各个节点上的进程能互相连上，否则报 `APP_NODES_NEED_HOST_NETWORK`。不写 `nodes` 的任务是单节点任务。
 
-在平台上，多节点运行从控制台或 API 发起，平台在每个节点上各运行一次这个任务（一个**秩**，rank），并给每一份设置 rank 变量。
+在平台上，多节点运行从控制台或 API 发起，平台在每个节点上各运行一次这个任务（一个 **rank**），并给每一份设置 rank 变量。
 
 ### rank 变量
 
@@ -185,11 +185,11 @@ rank 变量是平台变量之外的第二类由平台提供的变量，只有 `n
 
 | 变量 | 含义 | 必须写的默认值 | 多节点运行里平台给的值 |
 |---|---|---|---|
-| `NNODES` | 这次运行的节点数 | `1` | 秩的个数 |
-| `NODE_RANK` | 本节点的秩 | `0` | 从 0 开始的序号，秩 0 是主节点 |
-| `NODE_ADDR` | 本节点的地址 | 任意 | 本节点在各秩共用的计算网络上的地址，没有共用网络时是它的管理地址 |
-| `MASTER_ADDR` | 主节点的地址 | 任意 | 秩 0 的节点的同一种地址 |
-| `MASTER_PORT` | 汇合用的端口 | 任意 | 平台在秩 0 的节点上为这次运行预留的端口 |
+| `NNODES` | 这次运行的节点数 | `1` | rank 的个数 |
+| `NODE_RANK` | 本节点的 rank | `0` | 从 0 开始的序号，rank 0 是主节点 |
+| `NODE_ADDR` | 本节点的地址 | 任意 | 本节点在各 rank 共用的计算网络上的地址，没有共用网络时是它的管理地址 |
+| `MASTER_ADDR` | 主节点的地址 | 任意 | rank 0 的节点的同一种地址 |
+| `MASTER_PORT` | 汇合用的端口 | 任意 | 平台在 rank 0 的节点上从应用端口范围里为这次运行预留的端口，运行结束即释放 |
 
 规则：
 
@@ -204,7 +204,7 @@ rank 变量是平台变量之外的第二类由平台提供的变量，只有 `n
 
 | 环境变量 | 值 |
 |---|---|
-| `NCCL_SOCKET_IFNAME`、`GLOO_SOCKET_IFNAME` | 各秩共用的计算网络的网卡 |
+| `NCCL_SOCKET_IFNAME`、`GLOO_SOCKET_IFNAME` | 各 rank 共用的计算网络的网卡 |
 | `NCCL_IB_DISABLE` | 以太网时为 `1`，主机 RDMA 时为 `0` |
 | `NCCL_NET`、`NCCL_IB_HCA`、`UCX_NET_DEVICES` | 只在主机 RDMA 时设置：`NCCL_NET=IB`，`NCCL_IB_HCA` 是用到的 rail，`UCX_NET_DEVICES` 同理 |
 
