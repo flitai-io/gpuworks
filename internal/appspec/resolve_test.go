@@ -6,13 +6,14 @@ import (
 )
 
 var platformValues = Values{
-	WebPort:      28001,
-	BasePath:     "/apps/gpu-burn/",
-	GatewayURL:   "http://127.0.0.1:28002/v1",
-	GatewayKey:   "sk-app",
-	GatewayPort:  28002,
-	AppData:      "/mnt/storage/.gpuworks/apps/gpu-burn",
-	InstanceData: "/mnt/storage/.gpuworks/apps/gpu-burn/app-0123456789ab",
+	WebPort:        28001,
+	BasePath:       "/apps/gpu-burn/",
+	GatewayURL:     "http://127.0.0.1:28002/v1",
+	GatewayKey:     "sk-app",
+	GatewayPort:    28002,
+	AppData:        "/mnt/storage/.gpuworks/apps/gpu-burn",
+	InstanceData:   "/mnt/storage/.gpuworks/apps/gpu-burn/app-0123456789ab",
+	IdentitySecret: "s3cret",
 }
 
 func TestResolveResidentService(t *testing.T) {
@@ -119,6 +120,7 @@ func TestResolvePlatformVariables(t *testing.T) {
 		`  URL: ${GPUWORKS_GATEWAY_URL:-http://localhost/v1}`,
 		`  KEY: ${GPUWORKS_GATEWAY_KEY:-}`,
 		`  PORT: ${GPUWORKS_GATEWAY_PORT:-81}`,
+		`  SECRET: ${GPUWORKS_IDENTITY_SECRET:-}`,
 		`volumes:`,
 		`  - ${GPUWORKS_INSTANCE_DATA:-./i}/out/runs:/data/out/runs`,
 		`  - ${GPUWORKS_APP_DATA:-./a}:/data`,
@@ -136,6 +138,7 @@ func TestResolvePlatformVariables(t *testing.T) {
 			{Name: "URL", Value: "http://127.0.0.1:28002/v1"},
 			{Name: "KEY", Value: "sk-app"},
 			{Name: "PORT", Value: "28002"},
+			{Name: "SECRET", Value: "s3cret"},
 		},
 		Binds: []Bind{
 			{Source: "/mnt/storage/.gpuworks/apps/gpu-burn", Target: "/data"},
@@ -147,7 +150,7 @@ func TestResolvePlatformVariables(t *testing.T) {
 		t.Fatalf("resolved =\n%+v\nwant\n%+v", got, want)
 	}
 	// A variable the service uses needs a value.
-	_, problems = spec.Resolve("web", Values{WebPort: 1, GatewayURL: "u", GatewayKey: "k", GatewayPort: 2, AppData: "/a", InstanceData: "/i"}, nil)
+	_, problems = spec.Resolve("web", Values{WebPort: 1, GatewayURL: "u", GatewayKey: "k", GatewayPort: 2, AppData: "/a", InstanceData: "/i", IdentitySecret: "s"}, nil)
 	if !reflect.DeepEqual(keys(problems), []string{" " + CodePlatformValueMissing}) || problems[0].Params["variable"] != VarBasePath {
 		t.Fatalf("problems = %v", problems)
 	}

@@ -109,13 +109,17 @@ func (s *Service) instanceDTO(row approw.Instance, title dto.AppText, mode strin
 		NodeUUID: node.UUID, NodeName: node.Name,
 		StorageID: row.StorageID, StorageName: storage.Name, StorageType: storage.Type,
 		Desired: row.Desired, State: row.State, Code: row.Code, Message: row.Message,
-		Generation: row.Generation, EntryMode: mode, EntryPort: row.EntryPort,
+		Generation: row.Generation, EntryMode: mode, EntryPath: EntryPathOf(mode, row.Name),
 		WebPort: row.WebPort, GatewayPort: row.GatewayPort,
 		Sandbox: dto.AppSandbox{
 			Available: row.Sandbox.Available, Reason: row.Sandbox.Reason,
 			Containers: row.Sandbox.Containers, MemoryBytes: row.Sandbox.MemoryBytes,
 		},
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}
+	// A port outside the pool (the pool changed or is off) opens nothing.
+	if mode == EntryPort && s.inPool(row.EntryPort) {
+		out.EntryPort = row.EntryPort
 	}
 	if row.State == proto.AppPulling && s.nodes != nil {
 		if progress, ok := s.nodes.AppProgress(row.ID); ok {

@@ -76,7 +76,9 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 		case err != nil:
 			return dto.AppInstance{}, err
 		}
-		return s.instanceDTO(row, text(spec.Title), EntryMode(app.Trusted, spec), &names{store: s.store}), nil
+		mode := EntryMode(app.Trusted, spec)
+		row = s.assignEntryPort(row, mode)
+		return s.instanceDTO(row, text(spec.Title), mode, &names{store: s.store}), nil
 	}
 	return dto.AppInstance{}, portsErr
 }

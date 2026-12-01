@@ -1179,6 +1179,10 @@
     "APP_NODE_UNSUPPORTED": "Node {{node}} cannot run the instance ({{reason}}).",
     "APP_PORTS_EXHAUSTED": "Node {{node}} has no free app ports in {{start}}-{{end}}; delete an instance there or choose another node.",
     "APP_SPEC_UNRESOLVED": "The app file could not be turned into what the node runs ({{count}} problems, first {{first}}). Import a corrected file.",
+    "APP_ENTRY_NOT_PORT": "{{name}} is not opened on an entry port (entry mode {{mode}}).",
+    "APP_ENTRY_NOT_CONFIGURED": "This server has no app entry ports. Set apps_listen in server.yaml.",
+    "APP_ENTRY_PORTS_EXHAUSTED": "All {{ports}} app entry ports are taken. Delete an instance or add ports.",
+    "APP_ENTRY_BUSY": "Too many app openings are pending. Try again shortly.",
     "APPS_NOT_CONFIGURED": "Apps are not available on this server.",
     "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node."
   },

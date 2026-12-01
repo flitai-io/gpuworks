@@ -1179,6 +1179,10 @@
     "APP_NODE_UNSUPPORTED": "节点 {{node}} 不能运行该实例（{{reason}}）。",
     "APP_PORTS_EXHAUSTED": "节点 {{node}} 在 {{start}}-{{end}} 内已无空闲应用端口。请删除该节点上的实例或换一个节点。",
     "APP_SPEC_UNRESOLVED": "应用文件无法转换为节点要运行的内容（{{count}} 处问题，首个为 {{first}}）。请导入修正后的文件。",
+    "APP_ENTRY_NOT_PORT": "{{name}} 不经入口端口打开（入口方式 {{mode}}）。",
+    "APP_ENTRY_NOT_CONFIGURED": "服务器没有应用入口端口。请在 server.yaml 设置 apps_listen。",
+    "APP_ENTRY_PORTS_EXHAUSTED": "{{ports}} 个应用入口端口已全部占用。请删除实例或增加端口。",
+    "APP_ENTRY_BUSY": "待打开的应用过多，请稍后重试。",
     "APPS_NOT_CONFIGURED": "此服务器未提供应用功能。",
     "NODE_DELETE_HAS_APPS": "该节点上有应用实例，请先删除它们再删除节点。"
   },

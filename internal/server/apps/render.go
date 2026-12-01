@@ -27,13 +27,23 @@ func GatewayURL(port int) string {
 	return "http://" + appspec.PlatformWebHost + ":" + strconv.Itoa(port) + "/v1"
 }
 
-// BasePath is the path an instance's web interface is served below: its
-// own under the console's origin in entry mode path, the root otherwise.
+// BasePath is ${GPUWORKS_BASE_PATH}: in entry mode path the instance's own
+// prefix under the console's origin, without the trailing slash
+// (/app/<name>); the root / otherwise.
 func BasePath(mode, instanceName string) string {
 	if mode == EntryPath {
-		return "/app/" + instanceName + "/"
+		return "/app/" + instanceName
 	}
 	return "/"
+}
+
+// EntryPathOf is where the console opens an instance in entry mode path
+// (/app/<name>/), empty in any other mode.
+func EntryPathOf(mode, instanceName string) string {
+	if mode == EntryPath {
+		return BasePath(mode, instanceName) + "/"
+	}
+	return ""
 }
 
 // AppDataRel is the app's shared data directory (${GPUWORKS_APP_DATA}),
@@ -53,7 +63,9 @@ var errNoResident = errors.New("the app has no resident service")
 // app asks for; the sender clears it for a node that cannot give one. key is
 // the instance's gateway key, used only when the service asks for gateway
 // access.
-func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key string) (proto.AppDesiredState, error) {
+// identity is the secret the instance verifies the entry's identity header
+// with (${GPUWORKS_IDENTITY_SECRET}).
+func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, identity string) (proto.AppDesiredState, error) {
 	res := spec.Resident()
 	if res == nil {
 		return proto.AppDesiredState{}, errNoResident
@@ -61,7 +73,7 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key string
 	mode := EntryMode(app.Trusted, spec)
 	values := appspec.Values{BasePath: BasePath(mode, inst.Name)}
 	if res.Web != nil {
-		values.WebPort = inst.WebPort
+		values.WebPort, values.IdentitySecret = inst.WebPort, identity
 	}
 	if res.Gateway {
 		values.GatewayPort, values.GatewayURL, values.GatewayKey = inst.GatewayPort, GatewayURL(inst.GatewayPort), key

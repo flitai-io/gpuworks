@@ -123,7 +123,7 @@ func (p *parser) checkPlatformReference(d *serviceDraft, r reference) {
 			p.add(r.node, r.path, CodeDataVariablePlacement,
 				"${"+name+"} names a storage directory: use it only as a volume source, and the container path here", "variable", name)
 		}
-	case VarWebPort, VarWebHost:
+	case VarWebPort, VarWebHost, VarIdentitySecret:
 		if d.svc.Web == nil {
 			need = "web"
 		}

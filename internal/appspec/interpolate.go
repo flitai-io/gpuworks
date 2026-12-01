@@ -18,13 +18,17 @@ const (
 	VarGatewayKey   = "GPUWORKS_GATEWAY_KEY"
 	VarAppData      = "GPUWORKS_APP_DATA"
 	VarInstanceData = "GPUWORKS_INSTANCE_DATA"
+	// VarIdentitySecret is the key the platform signs the X-GPUWorks-Identity
+	// header with for this instance (docs/reference/app-format.md). Empty
+	// outside the platform: an app without it trusts no identity header.
+	VarIdentitySecret = "GPUWORKS_IDENTITY_SECRET"
 )
 
 // PlatformVariables lists the platform variables in a stable order.
 var PlatformVariables = []string{
 	VarWebPort, VarWebHost, VarBasePath,
 	VarGatewayPort, VarGatewayURL, VarGatewayKey,
-	VarAppData, VarInstanceData,
+	VarAppData, VarInstanceData, VarIdentitySecret,
 }
 
 // PlatformPrefix starts every platform variable; no other name may use it.

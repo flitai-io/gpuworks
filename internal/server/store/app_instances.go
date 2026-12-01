@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -136,6 +137,45 @@ func (s *Store) appInstanceWhere(query string, arg any) (approw.Instance, error)
 		return approw.Instance{}, err
 	}
 	return instanceFromRow(row), nil
+}
+
+// AssignAppEntryPort gives instance id the first port of pool that no other
+// instance holds, in one transaction, unless it already holds a port of
+// pool; it returns the instance's port, 0 when every port of pool is taken
+// (the instance then keeps none). The ports in use are one read of the
+// partial index on entry_port, and the unique index there refuses a port two
+// writers both chose.
+func (s *Store) AssignAppEntryPort(id string, pool []int) (int, error) {
+	var port int
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var row AppInstance
+		if err := tx.Select("id", "entry_port").Where("id = ?", id).First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errAppRowNotFound
+			}
+			return err
+		}
+		if slices.Contains(pool, row.EntryPort) {
+			port = row.EntryPort
+			return nil
+		}
+		var used []int
+		if err := tx.Model(&AppInstance{}).Where("entry_port > 0").Pluck("entry_port", &used).Error; err != nil {
+			return err
+		}
+		for _, p := range pool {
+			if p > 0 && !slices.Contains(used, p) {
+				port = p
+				break
+			}
+		}
+		return tx.Model(&AppInstance{}).Where("id = ?", id).Updates(map[string]any{"entry_port": port, "updated_at": time.Now().UTC()}).Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	s.publishApp(id, approw.ChangeEntry)
+	return port, nil
 }
 
 // AppInstanceByID returns one instance, or ErrNotFound.

@@ -54,7 +54,7 @@ func TestAppInstanceWire(t *testing.T) {
 	const instance = `"id":"app-0123456789ab","name":"notes","app":"notes","title":{"en":"Notes","zh":"笔记"},` +
 		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":3,"storage_name":"team","storage_type":"shared_dir",` +
 		`"desired":"running","state":"failed","code":"APP_PORT_IN_USE","message":"port 28200 is in use","progress":0,` +
-		`"generation":2,"entry_mode":"path","entry_port":0,"web_port":28200,"gateway_port":28201,` +
+		`"generation":2,"entry_mode":"path","entry_port":0,"entry_path":"/app/notes/","web_port":28200,"gateway_port":28201,` +
 		`"sandbox":{"available":true,"reason":"","containers":1,"memory_bytes":4096},` +
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"`
 	appWire[AppInstance](t, `{`+instance+`}`)
@@ -63,4 +63,16 @@ func TestAppInstanceWire(t *testing.T) {
 		`{"path":".gpuworks/apps/notes/app-0123456789ab/notes","mount":"/shared/notes","read_only":false,"label":null}]}`)
 	appWire[AppInstanceDetail](t, `{`+instance+`,"access":null,"data_dirs":[]}`)
 	appWire[AppGatewayKey](t, `{"key":"gw-0123456789"}`)
+	// In entry mode port the instance is opened on its entry port and has no
+	// path; 0 means no web entry.
+	appWire[AppInstance](t, `{"id":"app-0123456789ab","name":"chat","app":"chat","title":{"en":"","zh":""},`+
+		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":0,"storage_name":"","storage_type":"",`+
+		`"desired":"running","state":"running","code":"","message":"","progress":0,`+
+		`"generation":1,"entry_mode":"port","entry_port":28801,"entry_path":"","web_port":28200,"gateway_port":0,`+
+		`"sandbox":{"available":false,"reason":"","containers":0,"memory_bytes":0},`+
+		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"}`)
+}
+
+func TestAppTicketWire(t *testing.T) {
+	appWire[AppTicket](t, `{"url":"https://gpu.example.com:28801/?gpuworks_ticket=abc","entry_port":28801}`)
 }

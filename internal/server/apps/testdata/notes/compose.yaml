@@ -18,6 +18,7 @@ services:
       MODEL_URL: ${GPUWORKS_GATEWAY_URL:-http://localhost:8000/v1}
       MODEL_KEY: ${GPUWORKS_GATEWAY_KEY:-none}
       MODE: plain
+      IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
     volumes:
       - ${GPUWORKS_APP_DATA:-./data}:/shared:ro
       - ${GPUWORKS_INSTANCE_DATA:-./instance}/notes:/shared/notes

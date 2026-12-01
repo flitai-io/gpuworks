@@ -133,8 +133,11 @@ type AppSandbox struct {
 // Code is a failure's stable code (APP_IMAGE_PULL_FAILED, ...), "" when
 // none; Message its English detail. Progress is the image pull's, 0..1,
 // while pulling. Generation increases whenever the container is recreated.
-// EntryMode is its app's (see AppCatalogEntry); EntryPort 0 while it has no
-// entry port. WebPort and GatewayPort are its ports on its node's loopback
+// EntryMode is its app's (see AppCatalogEntry). EntryPath is where it is
+// opened in entry mode path (/app/<name>/), "" in any other mode; EntryPort
+// is the server port it is opened on in entry mode port, 0 while it has
+// none (the server has no entry ports, or all are taken): it then has no web
+// entry. WebPort and GatewayPort are its ports on its node's loopback
 // (0: none).
 type AppInstance struct {
 	ID          string     `json:"id"`
@@ -154,6 +157,7 @@ type AppInstance struct {
 	Generation  int64      `json:"generation"`
 	EntryMode   string     `json:"entry_mode"`
 	EntryPort   int        `json:"entry_port"`
+	EntryPath   string     `json:"entry_path"`
 	WebPort     int        `json:"web_port"`
 	GatewayPort int        `json:"gateway_port"`
 	Sandbox     AppSandbox `json:"sandbox"`
@@ -186,6 +190,14 @@ type AppInstanceDetail struct {
 	AppInstance
 	Access   *AppAccess   `json:"access"`
 	DataDirs []AppDataDir `json:"data_dirs"`
+}
+
+// AppTicket opens an instance's web interface in entry mode port: URL is its
+// entry port on the console's host, carrying a one-time ticket valid for a
+// minute.
+type AppTicket struct {
+	URL       string `json:"url"`
+	EntryPort int    `json:"entry_port"`
 }
 
 // AppGatewayKey is an instance's gateway key in clear.

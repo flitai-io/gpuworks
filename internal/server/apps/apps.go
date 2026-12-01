@@ -13,6 +13,7 @@ package apps
 import (
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -34,6 +35,10 @@ type Store interface {
 	AppInstanceByID(id string) (approw.Instance, error)
 	AppInstanceByName(name string) (approw.Instance, error)
 	AppInstanceByEntryPort(port int) (approw.Instance, error)
+	// AssignAppEntryPort gives instance id the first port of pool no other
+	// instance holds, unless it already holds one of pool; it returns the
+	// port, 0 when every port is taken.
+	AssignAppEntryPort(id string, pool []int) (int, error)
 	ListAppInstances() ([]approw.Instance, error)
 	AppInstancesForNode(nodeID uint) ([]approw.Instance, error)
 	TakenAppInstanceNames(names []string) (map[string]bool, error)
@@ -84,7 +89,14 @@ type Options struct {
 	PlanPull PullPlanner
 	// Ports overrides DefaultPorts (a harness's own range); zero keeps them.
 	Ports proto.PortRange
-	Log   *slog.Logger
+	// EntryPorts are the server ports an instance in entry mode port can be
+	// given (the entry port pool); empty leaves those instances without a
+	// web entry.
+	EntryPorts []int
+	// IdentitySecret is the secret an instance verifies the entry's
+	// identity header with; nil gives none.
+	IdentitySecret func(instanceID string) string
+	Log            *slog.Logger
 }
 
 // Service is apps behind the management API, the hub and the gateway.
@@ -95,6 +107,10 @@ type Service struct {
 	plan  PullPlanner
 	ports proto.PortRange
 	log   *slog.Logger
+	// entryPorts is the entry port pool; identity derives an instance's
+	// identity secret.
+	entryPorts []int
+	identity   func(instanceID string) string
 
 	// specs are the parsed compose files of the installed apps.
 	specs specCache
@@ -114,7 +130,8 @@ func New(o Options) *Service {
 	if !ports.Valid() {
 		ports = DefaultPorts
 	}
-	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ports: ports, log: o.Log}
+	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ports: ports, log: o.Log,
+		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret}
 }
 
 // SetPorts sets the node ports new instances are given (a harness's own
