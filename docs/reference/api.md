@@ -1357,10 +1357,10 @@ const importBody = {
 {
   "summary": {
     "nodes": 3, "online_nodes": 2, "cards": 6,
-    "awake": 2, "asleep": 1, "free": 1, "held_outside": 1, "unhealthy": 0, "offline": 1,
+    "awake": 2, "asleep": 1, "free": 1, "held_outside": 1, "job_run": 0, "unhealthy": 0, "offline": 1,
     "contention": {"waiting_wakes": 1, "held_requests": 3, "yields_last_hour": 1}
   },
-  "states": ["offline", "unhealthy", "held_outside", "awake", "asleep", "free"],
+  "states": ["offline", "unhealthy", "job_run", "held_outside", "awake", "asleep", "free"],
   "models": ["L20", "H100"],
   "deployments": [{"id": 7, "name": "qwen", "yield_policy": "never"}, {"id": 9, "name": "night", "yield_policy": "idle"}],
   "job_runs": [{"id": "jobrun-0123456789ab", "app": "gpu-burn", "job": "burn", "instance_id": "app-0123456789ab", "instance_name": "gpu-burn"}],
@@ -1373,12 +1373,12 @@ const importBody = {
 
 | 字段 | 含义 |
 |---|---|
-| `summary` | 全集群的卡数。每张卡只计入第一个成立的桶，顺序为：`offline`（节点不在线）、`unhealthy`（卡故障或因所有权、健康状态不可用）、`held_outside`（被平台外进程占用）、`awake`（有实例占着显存）、`asleep`（只有休眠者的残留）、`free`；六个桶之和等于 `cards` |
+| `summary` | 全集群的卡数。每张卡只计入第一个成立的桶，顺序为：`offline`（节点不在线）、`unhealthy`（卡故障或因所有权、健康状态不可用）、`job_run`（应用的任务执行占着整张卡，见 `job_runs`；它不算分给部署的卡，即使任务的进程看起来是平台外的）、`held_outside`（被平台外进程占用）、`awake`（有实例占着显存）、`asleep`（只有休眠者的残留）、`free`；七个桶之和等于 `cards` |
 | `summary.contention` | `waiting_wakes`：有休眠实例在等位唤醒的部署数；`held_requests`：网关此刻挂起等唤醒的请求数；`yields_last_hour`：最近一小时为别的部署让位而休眠的次数。让位只有一个口径：驻留仲裁的抢占（`AUTO_SLEEP`，`trigger` 为 `preempt`）和运维的让位唤醒（`YIELDED_FOR_WAKE`）都算，时间线的 `yielded`、`yielded_to` 数的是同一批事件；让位唤醒同样记 `for_deployment` |
-| `states` | 卡的状态名，按上面互斥桶的先后：`offline`、`unhealthy`、`held_outside`、`awake`、`asleep`、`free`；卡用下标引用它。一张卡属于哪个状态由服务端判定（调度看板的 `gpus[].state` 是同一份结果），客户端只负责配色和措辞，不自己再推一遍 |
+| `states` | 卡的状态名，按上面互斥桶的先后：`offline`、`unhealthy`、`job_run`、`held_outside`、`awake`、`asleep`、`free`；卡用下标引用它。一张卡属于哪个状态由服务端判定（调度看板的 `gpus[].state` 是同一份结果），客户端只负责配色和措辞，不自己再推一遍 |
 | `models`、`deployments`、`job_runs` | 卡引用的字典：GPU 型号名；占着卡的部署（`id`、`name`、`yield_policy`：`never`、`idle`、`timeslice` 或 `anytime`），各按首次出现的顺序；占着整张卡的应用任务执行（`id`、`app`、`job`、`instance_id`、`instance_name`，实例已删除时 `instance_name` 为空串），按 ID 排序 |
 | `nodes[]` | 按名称排序。`labels` 是运维写的节点标签（没有则省略）；`contention` 是该节点上等位的休眠实例数，加上为在该节点上休眠的部署挂起的请求数，再加上该节点上有卡的部署的让位次数（没有则省略） |
-| `nodes[].cards[]` | 数组 `[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants, job_run]`：`index` 是卡在节点上的设备序号；`model` 是 `models` 的下标；`memory_mib` 是显存总量（MiB）；`awake_pct` / `sleeping_pct` 是醒着的实例占用、休眠者残留各占显存的百分比（0 到 100，非零不会舍入成 0，两者之和不超过 100）；`state` 是 `states` 的下标；`switching` 为 1 表示卡上有实例正在切换（启动、休眠、唤醒、排空中），否则 0（取代旧的 `flags` 位）；`occupants` 没有时整项省略（此时数组只有 7 项），否则是 `下标 × 2 + 1（休眠时）` 的整数列表，下标指 `deployments`；`job_run` 是占着这张卡的任务执行在 `job_runs` 中的下标，没有时省略，有时 `occupants` 一定写出（没有部署时为 `[]`，数组 9 项） |
+| `nodes[].cards[]` | 数组 `[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants, job_run]`：`index` 是卡在节点上的设备序号；`model` 是 `models` 的下标；`memory_mib` 是显存总量（MiB）；`awake_pct` / `sleeping_pct` 是醒着的实例占用、休眠者残留各占显存的百分比（0 到 100，非零不会舍入成 0，两者之和不超过 100）；`state` 是 `states` 的下标；`switching` 为 1 表示卡上有实例正在切换（启动、休眠、唤醒、排空中），否则 0（取代旧的 `flags` 位）；`occupants` 没有时整项省略（此时数组只有 7 项），否则是 `下标 × 2 + 1（休眠时）` 的整数列表，下标指 `deployments`；`job_run` 是占着这张卡的任务执行在 `job_runs` 中的下标，没有时省略，有时 `occupants` 一定写出（没有部署时为 `[]`，数组 9 项）；任务执行占着的卡 `state` 为 `job_run`，`awake_pct` 为 100（整卡被它占用，不是部署占用的显存） |
 
 只列节点自己拥有、设备序号有效的卡，与看板一致。
 

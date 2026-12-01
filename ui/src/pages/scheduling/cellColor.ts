@@ -10,6 +10,7 @@ import type { CardView, CellState } from "./overviewModel";
 export const stateFill: Record<CellState, string> = {
   awake: schedulingColors.serving,
   asleep: schedulingColors.sleeping,
+  job_run: schedulingColors.jobRun,
   free: schedulingColors.free,
   held_outside: schedulingColors.external,
   unhealthy: schedulingColors.failed,

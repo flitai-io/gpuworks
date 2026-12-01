@@ -141,6 +141,8 @@ func count(summary *dto.OverviewSummary, state planning.CardState) {
 		summary.Offline++
 	case planning.CardUnhealthy:
 		summary.Unhealthy++
+	case planning.CardJobRun:
+		summary.JobRun++
 	case planning.CardHeldOutside:
 		summary.HeldOutside++
 	case planning.CardAwake:

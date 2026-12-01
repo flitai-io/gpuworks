@@ -9,10 +9,10 @@ import type { OverviewDeployment, OverviewJobRun, SchedulingOverview } from "../
  * What a card is. The server derives it (the overview's `states`, which each
  * card refers to by position); the page only names and colours it.
  */
-export type CellState = "offline" | "unhealthy" | "held_outside" | "awake" | "asleep" | "free";
+export type CellState = "offline" | "unhealthy" | "job_run" | "held_outside" | "awake" | "asleep" | "free";
 
 /** The order the legend and the summary show the states in. */
-export const CELL_STATES: CellState[] = ["awake", "asleep", "free", "held_outside", "unhealthy", "offline"];
+export const CELL_STATES: CellState[] = ["awake", "asleep", "job_run", "free", "held_outside", "unhealthy", "offline"];
 
 export interface Occupant {
   /** Position in OverviewModel.deployments. */
@@ -237,7 +237,7 @@ export function arrange(model: OverviewModel, filters: Filters, groupBy: GroupBy
 
 /** How many cards of the arrangement are in each state. */
 export function countStates(arrangement: Arrangement): Record<CellState, number> {
-  const counts: Record<CellState, number> = { awake: 0, asleep: 0, free: 0, held_outside: 0, unhealthy: 0, offline: 0 };
+  const counts: Record<CellState, number> = { awake: 0, asleep: 0, job_run: 0, free: 0, held_outside: 0, unhealthy: 0, offline: 0 };
   for (const section of arrangement.sections) for (const item of section.nodes) for (const card of item.cards) counts[card.state] += 1;
   return counts;
 }

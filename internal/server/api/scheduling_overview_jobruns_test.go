@@ -12,7 +12,8 @@ import (
 
 // A card a job run holds is named in the overview: the run with its app,
 // job and instance, and the card pointing at it, so it no longer reads as
-// busy with no one on it. The card next to it stays free.
+// busy with no one on it, and the card is in state job_run, not serving.
+// The card next to it stays free.
 func TestSchedulingOverviewNamesTheJobRunHoldingACard(t *testing.T) {
 	rig := newOverviewRig(t)
 	n, err := rig.st.RegisterNode("gpu-j", store.HashToken("gpu-j"), "gpu-j")
@@ -60,8 +61,14 @@ func TestSchedulingOverviewNamesTheJobRunHoldingACard(t *testing.T) {
 			cards = append(cards, fmt.Sprintf("%d state=%s run=%s occupants=%v", card.Index, out.States[card.State], run, card.Occupants))
 		}
 	}
-	want := []string{"0 state=free run=none occupants=[]", "1 state=awake run=0 occupants=[]"}
+	// The card is the run's: its own state, not serving, counted in the
+	// summary's job_run bucket and not as allocated to deployments.
+	want := []string{"0 state=free run=none occupants=[]", "1 state=job_run run=0 occupants=[]"}
 	if !slices.Equal(cards, want) {
 		t.Fatalf("gpu-j cards = %v\nwant %v", cards, want)
 	}
+	if out.Summary.JobRun != 1 {
+		t.Fatalf("summary = %+v, want one card held by a job run", out.Summary)
+	}
+	assertCardStatesMatchSummary(t, out)
 }

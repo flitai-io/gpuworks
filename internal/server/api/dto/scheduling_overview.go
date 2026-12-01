@@ -14,8 +14,9 @@ import (
 // deployment is named once and referred to by its position.
 type SchedulingOverview struct {
 	Summary OverviewSummary `json:"summary"`
-	// States are the card states (offline, unhealthy, held_outside, awake,
-	// asleep, free: OverviewSummary's buckets, in their precedence) the cards
+	// States are the card states (offline, unhealthy, job_run, held_outside,
+	// awake, asleep, free: OverviewSummary's buckets, in their precedence)
+	// the cards
 	// refer to by position. The server derives a card's state; a client only
 	// names and colours it.
 	States []string `json:"states"`
@@ -43,7 +44,8 @@ type OverviewJobRun struct {
 
 // OverviewSummary counts the cards of the fleet. A card is counted once, in
 // the first of these that holds, in this order: Offline (its node is not
-// online), Unhealthy (the vendor tool or the platform finds it faulty), HeldOutside (a process
+// online), Unhealthy (the vendor tool or the platform finds it faulty), JobRun
+// (an app job run holds the whole card), HeldOutside (a process
 // outside the platform uses it), Awake (an instance claims memory on it),
 // Asleep (only sleepers' residue is on it), Free. They add up to Cards.
 type OverviewSummary struct {
@@ -54,6 +56,7 @@ type OverviewSummary struct {
 	Asleep      int                `json:"asleep"`
 	Free        int                `json:"free"`
 	HeldOutside int                `json:"held_outside"`
+	JobRun      int                `json:"job_run"`
 	Unhealthy   int                `json:"unhealthy"`
 	Offline     int                `json:"offline"`
 	Contention  OverviewContention `json:"contention"`

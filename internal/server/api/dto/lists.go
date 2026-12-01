@@ -229,8 +229,8 @@ type DashboardSummary struct {
 // DashboardCards is the scheduling overview's summary (its fields inline)
 // and Allocated, the cards a deployment holds: Awake+Asleep, a card a
 // sleeper keeps counting as allocated because its memory is reserved for
-// the wake. Cards held outside the platform, unhealthy or offline are not
-// allocated, so Allocated/Cards is the share of the fleet given to
+// the wake. Cards held by an app job run (JobRun), outside the platform,
+// unhealthy or offline are not allocated, so Allocated/Cards is the share of the fleet given to
 // deployments.
 type DashboardCards struct {
 	OverviewSummary

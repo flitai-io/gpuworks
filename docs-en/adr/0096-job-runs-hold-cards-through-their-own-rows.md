@@ -32,7 +32,7 @@ This decision instead adds one per-node source to the ledger and one per-node ch
 | Reader | Handling |
 |---|---|
 | `planning/ledger.go` `gpuAllocations`/`GPUAllocations` (`nodeSnapshot`, `wakeStates`, `YieldTargets` at `planning/lifecycle.go:131`, `planning/quota_room.go:62`) | charges a job run's cards (`chargeJobRuns`) |
-| `planning/fleet_cards.go` `FleetCards`, `FleetAllocations`, `NodeCards` (`api/scheduling_overview_build.go:29`) | one read of all held cards, then charged; the card shows `awake`, `JobRun` naming the run |
+| `planning/fleet_cards.go` `FleetCards`, `FleetAllocations`, `NodeCards` (`api/scheduling_overview_build.go:29`) | one read of all held cards, then charged; the card is in state `job_run` (ahead of `held_outside`, so the run's own processes do not read as held outside), `JobRun` naming the run |
 | `planning/cards.go` `HeldGPUs` (`controller/unit_pool.go:53`, `deployment/evaluate_placement.go:125`, `api/deployments_candidates.go:89`, `planning/node_failover.go:93`) | adds the cards job runs hold |
 | `planning/ledger.go` `suggestEviction` | suggests putting instances to sleep only; a job's card stays taken, so no useless eviction is suggested |
 | `planning/cards.go` `InstanceCards`, `SplitByCards` (`api/deployments_yield_policy.go:62`, `app/automation_adapter.go:283`) | concern cards shared between instances; a job run never shares a card with an instance, unchanged |
@@ -52,5 +52,5 @@ This decision instead adds one per-node source to the ledger and one per-node ch
 <!-- translation-source-sha256: 083864b7a06348c8843cb4a73078a3d96eb757fb8447393b92f22c06eb1c691f ## Context -->
 <!-- translation-source-sha256: 54bfcd9c39bf35848775dd5da6ad97772e05547d3d6134d8f17c1c38d0625b77 ## Decision -->
 <!-- translation-source-sha256: f9f1671655a5c60bdf11148af0c2423cd2849ba2d10e011772a835eb42e15703 ## Rejected: Each Rank of a Job Run as a Row of `instances` -->
-<!-- translation-source-sha256: 5e15813b25774ceacb5db5fd4d35af5e081d79ded9b4c6284f28676d34f2e708 ## Readers Checked -->
+<!-- translation-source-sha256: 67cf7fec884fdf9641c7bfe2f9ca0940797732295e12b6b6f317cb6601b7adff ## Readers Checked -->
 <!-- translation-source-sha256: b15a214f4b85d12f7c75b43bd7aa3eb93969b2562f47ee2caa06e97c0619d0e7 ## Consequences -->

@@ -48,7 +48,7 @@ func TestAJobRunsCardsAreNotOfferedToPlacement(t *testing.T) {
 		t.Fatalf("held = %v %v", held, err)
 	}
 	cards, err := NodeCards(c.st, c.node)
-	if err != nil || cards[0].JobRun != "jobrun-000000000001" || cards[0].State(true) != CardAwake || cards[1].State(true) != CardFree {
+	if err != nil || cards[0].JobRun != "jobrun-000000000001" || cards[0].State(true) != CardJobRun || cards[1].State(true) != CardFree {
 		t.Fatalf("node cards = %+v %v", cards, err)
 	}
 	fleet, err := FleetCards(c.st, []store.Node{*c.node})
