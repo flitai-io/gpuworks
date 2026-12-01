@@ -174,3 +174,22 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 		t.Fatalf("single-node PP2: %v", err)
 	}
 }
+
+func TestGroupNetworkUsesLegacyDeviceFailure(t *testing.T) {
+	nodes := []store.Node{{ID: 1, UUID: "a", GPUVendor: "kunlunxin"}, {ID: 2, UUID: "b", GPUVendor: "kunlunxin"}}
+	group := networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"rdma0:1"}, 2: {"rdma0:1"}})
+	for id, rank := range group.Ranks {
+		rank.Interface = "eth1"
+		group.Ranks[id] = rank
+	}
+	for _, tc := range []struct{ inventory, code string }{
+		{`{}`, ""}, {`{"kunlun_xdr_ready":false}`, messages.ErrorRankTransportDevice},
+		{`{"cross_host_devices":{"/dev/xdrdrv":false}}`, messages.ErrorRankTransportDevice},
+	} {
+		nodes[1].NetworkInventory = tc.inventory
+		code, params := productCodeAndParams(t, CheckGroupNetwork(nodes, group))
+		if code != tc.code || (code != "" && params["device"] != "/dev/xdrdrv") {
+			t.Fatalf("%s: %s %v", tc.inventory, code, params)
+		}
+	}
+}

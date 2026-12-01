@@ -54,9 +54,51 @@ func ReplicaUnitsOf(dep *store.Deployment, nodes []string) []PDUnit {
 	return []PDUnit{unit}
 }
 
+// Keep the same distinction as the top-level gpus and gpu_indexes keys.
+type storedCardChoice struct {
+	GPUs    []int `json:"gpus,omitempty"`
+	Indexes []int `json:"gpu_indexes,omitempty"`
+}
+
+func (p Placement) hasCardSelection() bool {
+	return p.PD == nil && (len(p.GPUIndexes) > 0 || len(p.nodeCards) > 0)
+}
+
+func (p Placement) onLaunchNode(node *store.Node, pinned string, nnodes int, original []uint) Placement {
+	if !p.hasCardSelection() {
+		return p
+	}
+	if nnodes > 1 {
+		return p.cardsOnHost(node, original)
+	}
+	if pinned == "" || pinned != node.UUID {
+		p.GPUIndexes = nil
+		return p.WithoutOperatorChoice()
+	}
+	return p
+}
+
+func (p Placement) cardsOnHost(node *store.Node, original []uint) Placement {
+	if len(p.GPUIndexes) == 0 && len(p.nodeCards) == 0 {
+		return p
+	}
+	if node == nil || !slices.Contains(original, node.ID) {
+		p.GPUIndexes = nil
+		return p.WithoutOperatorChoice()
+	}
+	if p.nodeCards != nil {
+		choice := p.nodeCards[node.UUID]
+		p.GPUIndexes, p.operatorChose = choice.Indexes, len(choice.GPUs) > 0
+		if p.operatorChose {
+			p.GPUIndexes = choice.GPUs
+		}
+	}
+	return p
+}
+
 // withReplicaUnits writes an ordinary multi-node deployment's replicas into
 // its stored placement, keeping everything else the placement says.
-func withReplicaUnits(stored string, units []PDUnit, retainCards bool) (string, error) {
+func withReplicaUnits(stored string, units []PDUnit, choices map[string]storedCardChoice) (string, error) {
 	document := map[string]any{}
 	if stored != "" && stored != "null" {
 		if err := json.Unmarshal([]byte(stored), &document); err != nil {
@@ -66,7 +108,11 @@ func withReplicaUnits(stored string, units []PDUnit, retainCards bool) (string, 
 	if document == nil {
 		document = map[string]any{}
 	}
-	if !retainCards {
+	if choices != nil {
+		delete(document, "node_cards")
+		if len(choices) > 0 {
+			document["node_cards"] = choices
+		}
 		delete(document, "gpus")
 		delete(document, "gpu_indexes")
 	}
@@ -176,8 +222,19 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 	}
 	// Physical card indexes apply only to hosts the operator selected.
 	originalNodes := dep.NodeIDList()
-	retainCards := !slices.ContainsFunc(order, func(uuid string) bool { return !slices.Contains(originalNodes, nodes[uuid].ID) })
-	encoded, err := withReplicaUnits(dep.Placement, units, retainCards)
+	var choices map[string]storedCardChoice
+	if placement.nodeCards != nil || (len(placement.GPUIndexes) > 0 && slices.ContainsFunc(order, func(uuid string) bool { return !slices.Contains(originalNodes, nodes[uuid].ID) })) {
+		choices = make(map[string]storedCardChoice)
+		for _, uuid := range order {
+			p := placement.cardsOnHost(nodes[uuid], originalNodes)
+			if p.OperatorPinned() {
+				choices[uuid] = storedCardChoice{GPUs: p.GPUIndexes}
+			} else if len(p.GPUIndexes) > 0 {
+				choices[uuid] = storedCardChoice{Indexes: p.GPUIndexes}
+			}
+		}
+	}
+	encoded, err := withReplicaUnits(dep.Placement, units, choices)
 	if err != nil {
 		return store.ReplicaUnitsPatch{}, err
 	}

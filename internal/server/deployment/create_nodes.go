@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -122,8 +121,7 @@ func (c *createState) admitWeights() error {
 // but waiting cannot change a fixed topology or grant operator consent.
 func (c *createState) checkRankPlacement() error {
 	resolver := templatePlacementResolver(c.selection.Placement)
-	if c.req.NNodes < 2 || c.pdReq != nil || len(c.placement.GPUIndexes) > 0 ||
-		!(placement.UsesAutomaticSelection(resolver) || placement.UsesLaunchParallelism(resolver)) {
+	if c.req.NNodes < 2 || c.pdReq != nil || len(c.placement.GPUIndexes) > 0 || resolver == "" {
 		return nil
 	}
 	group, err := c.s.ComputeGroup(c.distNodes)

@@ -37,5 +37,10 @@ func LaunchPlacementTopology(engine string, launch ResolvedLaunch, nodes int) (p
 			*dimension.degree = value
 		}
 	}
+	dp, err := placementDPMultiplier(engine, out.DP, arguments)
+	if err != nil {
+		return out, messages.NewProductError(messages.ErrorLaunchTopologyUnverifiable, err.Error(), map[string]any{"engine": engine, "reason": "symbolic_argument"})
+	}
+	out.DP = dp
 	return out.Normalized(), nil
 }
