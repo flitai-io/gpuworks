@@ -31,9 +31,10 @@ func parseWorkloadInspection(data []byte) (runtime.WorkloadInspection, error) {
 		Path   string   `json:"Path"`
 		Args   []string `json:"Args"`
 		Config struct {
-			Entrypoint []string `json:"Entrypoint"`
-			Cmd        []string `json:"Cmd"`
-			Env        []string `json:"Env"`
+			Entrypoint []string          `json:"Entrypoint"`
+			Cmd        []string          `json:"Cmd"`
+			Env        []string          `json:"Env"`
+			Labels     map[string]string `json:"Labels"`
 		} `json:"Config"`
 		HostConfig struct {
 			Runtime     string `json:"Runtime"`
@@ -63,7 +64,7 @@ func parseWorkloadInspection(data []byte) (runtime.WorkloadInspection, error) {
 		Cmd: nonNilStrings(raw.Config.Cmd), Path: raw.Path, Args: nonNilStrings(raw.Args),
 		Env: parseEnv(raw.Config.Env), Mounts: make([]runtime.InspectedMount, 0, len(raw.Mounts)),
 		Devices:     make([]string, 0, len(raw.HostConfig.Devices)+len(raw.HostConfig.DeviceRequests)),
-		RuntimeName: raw.HostConfig.Runtime, NetworkMode: raw.HostConfig.NetworkMode,
+		RuntimeName: raw.HostConfig.Runtime, NetworkMode: raw.HostConfig.NetworkMode, Labels: raw.Config.Labels,
 	}
 	for _, mount := range raw.Mounts {
 		result.Mounts = append(result.Mounts, runtime.InspectedMount{

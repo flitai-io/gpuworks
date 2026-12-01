@@ -301,6 +301,9 @@ type WorkloadInspection struct {
 	Devices     []string
 	RuntimeName string
 	NetworkMode string
+	// Labels are the container's labels (nil when it has none or the runtime
+	// keeps none).
+	Labels map[string]string
 }
 
 type InspectedMount struct {
