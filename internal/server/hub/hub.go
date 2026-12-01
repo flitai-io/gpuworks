@@ -64,6 +64,9 @@ type Hub struct {
 	statusQ  *nodeQueue[queuedNodeStatus]
 	touchQ   *nodeQueue[time.Time]
 	storageQ *nodeQueue[queuedStorageStatus]
+	// apps holds the app instances' reports, pull progress and wiring
+	// (apps.go).
+	apps *hubApps
 
 	// pushLimiter caps initial desired-state replays and network policy reads. A fleet
 	// connecting at once otherwise runs one multi-query replay per session
@@ -163,6 +166,7 @@ func New(st *store.Store, log *slog.Logger) *Hub {
 	}
 	h.statusQ = newStatusQueue(h)
 	h.storageQ = newStorageQueue(h)
+	h.apps = newHubApps(log, st)
 	return h
 }
 
@@ -175,6 +179,10 @@ func New(st *store.Store, log *slog.Logger) *Hub {
 func (h *Hub) RunNodeQueues(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Add(4)
+	if h.apps != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); h.apps.queue.run(ctx) }()
+	}
 	go func() { defer wg.Done(); h.statusQ.run(ctx) }()
 	go func() { defer wg.Done(); h.touchQ.run(ctx) }()
 	go func() { defer wg.Done(); h.storageQ.run(ctx) }()
@@ -497,6 +505,12 @@ func (h *Hub) serveSession(sess *Session, cleanup func(), remote string) {
 			h.log.Warn("push initial state failed", "node", sess.NodeUUID, "err", err)
 		}
 	})
+	if sess.sessionID == "" {
+		// A single-lane session (an older agent, --data-lane=false) carries
+		// its node's gateway streams; a dual-lane agent opens them on its
+		// data lane only (ADR 0024).
+		h.trackSessionWork(func() { sess.acceptSessionStreams(sess.ysess) })
+	}
 	sess.ctrlLoop() // blocks until the stream closes
 	h.log.Info("agent disconnected", "node", sess.NodeUUID)
 }

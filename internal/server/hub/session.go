@@ -159,6 +159,8 @@ type Session struct {
 	// ctrl-fallback design exists to guarantee, and tests assert it directly
 	// through CtrlDataPlaneStreamCount rather than inferring it from timing.
 	ctrlDataPlaneStreams atomic.Int64
+	// gateway bounds the node's open gateway streams (gateway.go).
+	gateway gatewaySlots
 }
 
 func newSession(h *Hub, ys *yamux.Session, ctrl io.ReadWriteCloser, remoteOpt ...string) *Session {
@@ -331,6 +333,8 @@ func (s *Session) handle(env proto.Envelope) {
 		s.handleModelFileStatus(env.D)
 	case proto.TStatusStorage:
 		s.handleStorageStatus(env.D)
+	case proto.TStatusApp:
+		s.handleStatusApp(env.D)
 	case proto.TStatusBenchmark:
 		s.handleBenchmarkStatus(env.D)
 	case proto.TMetrics:
