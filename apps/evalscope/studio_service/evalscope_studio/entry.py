@@ -19,7 +19,10 @@ the app runs at ``/`` and trusts no identity header (anyone who reaches the port
 
 The identity format is the platform's (its documentation, "Identity header"): ``base64url(JSON)``
 ``.`` ``base64url(HMAC-SHA256(secret, first part))``, both unpadded, the secret's string used as
-the key as given, valid until its ``exp`` (unix seconds).
+the key as given, valid until its ``exp`` (unix seconds). The payload names a subject: without
+``sub`` a signed-in account (``uid``, ``usr``, ``role``), with ``sub: app`` another app instance
+calling through the platform (``app``, ``ins_from``) and no account. Keys this verifier does not
+know are ignored; a ``sub`` it does not know is refused.
 """
 
 import base64
@@ -59,6 +62,9 @@ INVALID = 'identity.invalid'
 EXPIRED = 'identity.expired'
 
 
+SUBJECT_APP = 'app'
+
+
 @dataclass(frozen=True)
 class Identity:
     uid: int
@@ -67,6 +73,14 @@ class Identity:
     ins: str
     iat: int
     exp: int
+    sub: str = ''
+    app: str = ''
+    ins_from: str = ''
+
+    @property
+    def is_app(self) -> bool:
+        """Another app instance is calling (no account)."""
+        return self.sub == SUBJECT_APP
 
 
 def normalize_base_path(value: Optional[str]) -> str:
@@ -108,9 +122,16 @@ def verify_identity(value: Optional[str], secret: Optional[str], now: Optional[f
         raise IdentityError(INVALID, 'identity header is malformed or its signature does not match')
     try:
         data = json.loads(_b64url_decode(payload))
-        identity = Identity(uid=int(data['uid']), usr=str(data['usr']), role=str(data['role']),
-                            ins=str(data['ins']), iat=int(data['iat']), exp=int(data['exp']))
-    except (ValueError, binascii.Error, KeyError, TypeError):
+        sub = str(data.get('sub', ''))
+        if sub == SUBJECT_APP:
+            identity = Identity(uid=0, usr='', role='', ins=str(data['ins']), iat=int(data['iat']),
+                                exp=int(data['exp']), sub=sub, app=str(data['app']), ins_from=str(data['ins_from']))
+        elif sub == '':
+            identity = Identity(uid=int(data['uid']), usr=str(data['usr']), role=str(data['role']),
+                                ins=str(data['ins']), iat=int(data['iat']), exp=int(data['exp']))
+        else:
+            raise ValueError(f'unknown subject {sub!r}')
+    except (ValueError, binascii.Error, KeyError, TypeError, AttributeError):
         raise IdentityError(INVALID, 'identity header is malformed or its signature does not match') from None
     if (time.time() if now is None else now) >= identity.exp:
         raise IdentityError(EXPIRED, 'identity header has expired')

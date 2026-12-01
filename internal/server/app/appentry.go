@@ -28,6 +28,10 @@ func (x appsAPI) ServeAppPath(w http.ResponseWriter, r *http.Request, user auth.
 	x.entry.ServePath(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: user.Role})
 }
 
+func (x appsAPI) ServeAppCall(w http.ResponseWriter, r *http.Request, user auth.Claims, rest string) {
+	x.entry.ServeAdminCall(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: user.Role}, rest)
+}
+
 // storeSessions answers for a management session by the same lookup the
 // console's authentication uses.
 type storeSessions struct{ st *store.Store }

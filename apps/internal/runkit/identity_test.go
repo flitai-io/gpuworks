@@ -20,6 +20,21 @@ const (
 
 var goldenIdentity = Identity{UserID: 7, Username: "alice", Role: "admin", Instance: "notes", IssuedAt: 1796126400, Expires: 1796126460}
 
+// The app-call vector: another instance calling, no account.
+const goldenAppHeader = "eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg"
+
+var goldenAppIdentity = Identity{Instance: "notes", IssuedAt: 1796126400, Expires: 1796126460, Subject: SubjectApp, App: "flows", From: "pipeline"}
+
+func TestVerifyIdentityAppCallVector(t *testing.T) {
+	got, err := VerifyIdentity(goldenAppHeader, goldenSecret, time.Unix(goldenAppIdentity.IssuedAt, 0))
+	if err != nil || got != goldenAppIdentity || !got.IsApp() || got.Role == "admin" {
+		t.Fatalf("verified = %+v, %v", got, err)
+	}
+	if goldenIdentity.IsApp() {
+		t.Fatal("an account's identity reads as an app")
+	}
+}
+
 func TestVerifyIdentityGoldenVector(t *testing.T) {
 	got, err := VerifyIdentity(goldenHeader, goldenSecret, time.Unix(goldenIdentity.IssuedAt, 0))
 	if err != nil || got != goldenIdentity {
@@ -38,12 +53,17 @@ func TestGoldenVectorFileMatches(t *testing.T) {
 		Secret   string   `json:"secret"`
 		Identity Identity `json:"identity"`
 		Header   string   `json:"header"`
+		AppCall  struct {
+			Identity Identity `json:"identity"`
+			Header   string   `json:"header"`
+		} `json:"app_call"`
 	}
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	if file.Secret != goldenSecret || file.Header != goldenHeader || file.Identity != goldenIdentity {
-		t.Fatalf("testdata/identity_golden.json = %+v, want the vector in this file", file)
+	if file.Secret != goldenSecret || file.Header != goldenHeader || file.Identity != goldenIdentity ||
+		file.AppCall.Header != goldenAppHeader || file.AppCall.Identity != goldenAppIdentity {
+		t.Fatalf("testdata/identity_golden.json = %+v, want the vectors in this file", file)
 	}
 }
 

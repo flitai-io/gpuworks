@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,12 +16,14 @@ import (
 )
 
 // The apps gateway serves the connections apps make to their node-local
-// gateway endpoint, each arriving as one hub stream (proto.StreamGateway),
-// with the platform's own /v1 handler: API-key authentication, deployed
-// models only, request records as for any client. One long-lived
-// http.Server serves them all from a listener the hub feeds. A request is
+// endpoint, each arriving as one hub stream (proto.StreamGateway). Below
+// /v1 it serves the platform's own /v1 handler: API-key authentication,
+// deployed models only, request records as for any client; a request is
 // admitted only with the gateway key of the instance whose node opened the
-// stream.
+// stream, and only when its app asks for gateway access. Below /apps it
+// hands the request to the calls handler (apps calling apps), which admits
+// it by the instance's apps token instead. One long-lived http.Server
+// serves them all from a listener the hub feeds.
 
 // gatewayReadHeaderTimeout bounds a request's header; nothing bounds a body
 // or a response, which may stream for as long as a generation runs.
@@ -41,6 +44,17 @@ const gatewayOwnersMax = 4096
 // valid one.
 type KeyResolver func(presented string) (keyID uint, ok bool)
 
+// CallFrom is where a request below /apps came from: the instance whose
+// endpoint it was made to and the node whose agent carried it. Neither is
+// proof of who is calling; the apps token is.
+type CallFrom struct {
+	InstanceID string
+	NodeUUID   string
+}
+
+// CallHandler serves a request an app made below /apps.
+type CallHandler func(w http.ResponseWriter, r *http.Request, from CallFrom)
+
 // Gateway serves app gateway streams.
 type Gateway struct {
 	svc     *Service
@@ -50,6 +64,7 @@ type Gateway struct {
 
 	runMu sync.Mutex
 	ln    *connListener // nil while not running
+	calls CallHandler   // nil until SetCalls
 
 	owners gatewayOwners
 	now    func() time.Time
@@ -64,7 +79,9 @@ type gatewayOwners struct {
 type gatewayOwner struct {
 	nodeUUID string
 	keyID    uint
-	read     time.Time
+	// gateway says the instance's app asks for gateway access.
+	gateway bool
+	read    time.Time
 }
 
 // NewGateway builds the gateway in front of v1, the platform's /v1 handler.
@@ -74,9 +91,38 @@ func NewGateway(svc *Service, keys KeyResolver, v1 http.Handler, log *slog.Logge
 	}
 	g := &Gateway{svc: svc, keys: keys, log: log, now: time.Now}
 	mux := http.NewServeMux()
-	mux.Handle("/v1/", v1)
-	g.handler = g.authorize(mux)
+	mux.Handle("/v1/", g.authorize(v1))
+	// /apps is dispatched before the mux: the mux would redirect a path
+	// with "..", "." or empty segments to its cleaned form, and the calls
+	// handler refuses such a path instead.
+	g.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == AppsPathPrefix || strings.HasPrefix(r.URL.Path, AppsPathPrefix+"/") {
+			g.serveCalls(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 	return g
+}
+
+// SetCalls sets the handler of requests below /apps; until it is set they
+// are answered 404.
+func (g *Gateway) SetCalls(h CallHandler) {
+	g.runMu.Lock()
+	g.calls = h
+	g.runMu.Unlock()
+}
+
+func (g *Gateway) serveCalls(w http.ResponseWriter, r *http.Request) {
+	from, ok := r.Context().Value(appConnKey{}).(*appConn)
+	g.runMu.Lock()
+	calls := g.calls
+	g.runMu.Unlock()
+	if !ok || calls == nil {
+		http.NotFound(w, r)
+		return
+	}
+	calls(w, r, CallFrom{InstanceID: from.appID, NodeUUID: from.nodeUUID})
 }
 
 // Run serves streams until ctx ends, then lets the requests in flight finish
@@ -163,8 +209,15 @@ func (g *Gateway) authorize(next http.Handler) http.Handler {
 			gatewayError(w, http.StatusUnauthorized, messages.ErrorUnauthorized, "invalid or missing API key")
 			return
 		}
-		if !g.owns(from, keyID) {
+		owned, gateway := g.owns(from, keyID)
+		if !owned {
 			gatewayError(w, http.StatusForbidden, messages.ErrorForbidden, "the API key is not this app instance's gateway key")
+			return
+		}
+		if !gateway {
+			// The endpoint is there for calling apps; models are another
+			// permission (x-gpuworks.gateway).
+			gatewayError(w, http.StatusForbidden, messages.ErrorForbidden, "this app instance does not ask for gateway access")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -172,31 +225,35 @@ func (g *Gateway) authorize(next http.Handler) http.Handler {
 }
 
 // owns reports whether keyID is the gateway key of from's instance and the
-// instance is placed on from's node.
-func (g *Gateway) owns(from *appConn, keyID uint) bool {
+// instance is placed on from's node, and whether its app asks for gateway
+// access.
+func (g *Gateway) owns(from *appConn, keyID uint) (owned, gateway bool) {
 	g.owners.mu.Lock()
 	owner, cached := g.owners.byID[from.appID]
 	g.owners.mu.Unlock()
 	fresh := cached && g.now().Sub(owner.read) < gatewayOwnerTTL
 	if fresh && owner.nodeUUID == from.nodeUUID && owner.keyID == keyID {
-		return true
+		return true, owner.gateway
 	}
 	row, err := g.svc.store.AppInstanceByID(from.appID)
 	if err != nil {
 		g.forget(from.appID)
-		return false
+		return false, false
 	}
 	node, err := g.svc.store.AppNodeByID(row.NodeID)
 	if err != nil {
-		return false
+		return false, false
+	}
+	if _, spec, err := g.svc.installed(row.App); err == nil && spec.Resident() != nil {
+		gateway = spec.Resident().Gateway
 	}
 	g.owners.mu.Lock()
 	if g.owners.byID == nil || len(g.owners.byID) >= gatewayOwnersMax {
 		g.owners.byID = map[string]gatewayOwner{}
 	}
-	g.owners.byID[from.appID] = gatewayOwner{nodeUUID: node.UUID, keyID: row.GatewayKeyID, read: g.now()}
+	g.owners.byID[from.appID] = gatewayOwner{nodeUUID: node.UUID, keyID: row.GatewayKeyID, gateway: gateway, read: g.now()}
 	g.owners.mu.Unlock()
-	return node.UUID == from.nodeUUID && row.GatewayKeyID == keyID
+	return node.UUID == from.nodeUUID && row.GatewayKeyID == keyID, gateway
 }
 
 func (g *Gateway) forget(appID string) {

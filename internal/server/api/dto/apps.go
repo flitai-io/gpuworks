@@ -62,9 +62,82 @@ type AppCatalogEntry struct {
 	Data        *AppCatalogData `json:"data"`
 	Views       []AppWebView    `json:"views"`
 	Jobs        []AppJob        `json:"jobs"`
-	Instances   int             `json:"instances"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	// APIs are the HTTP APIs its resident service offers other apps through
+	// the platform, Pages the pages the console opens with parameters, Calls
+	// whether it calls other apps (docs/reference/app-format.md); [] and
+	// false when it declares none.
+	APIs      []AppAPI  `json:"apis"`
+	Pages     []AppPage `json:"pages"`
+	Calls     bool      `json:"calls"`
+	Instances int       `json:"instances"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// AppAPI is one API an app offers: every request below Path with one of
+// Methods is forwarded to it (Methods lists every method the API takes,
+// all of them when the file names none).
+type AppAPI struct {
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	Methods     []string `json:"methods"`
+	Title       AppText  `json:"title"`
+	Description AppText  `json:"description"`
+}
+
+// AppPage is one page of an app's web interface that opens with
+// parameters: Path below its entry, Params as the query (declared as job
+// parameters are).
+type AppPage struct {
+	Key         string        `json:"key"`
+	Path        string        `json:"path"`
+	Title       AppText       `json:"title"`
+	Description AppText       `json:"description"`
+	Params      []AppJobParam `json:"params"`
+}
+
+// AppDirectoryEntry is one instance an app may address
+// (GET ${GPUWORKS_APPS_URL}/): its name (what a call addresses), app and
+// state, whether it runs now, the APIs it offers and the pages it opens,
+// and OpenURL, the console address of its default view (append nothing) —
+// each page has its own, to which its parameters are added as the query.
+type AppDirectoryEntry struct {
+	Name    string             `json:"name"`
+	App     string             `json:"app"`
+	State   string             `json:"state"`
+	Running bool               `json:"running"`
+	APIs    []AppDirectoryAPI  `json:"apis"`
+	Pages   []AppDirectoryPage `json:"pages"`
+	OpenURL string             `json:"open_url"`
+}
+
+// AppDirectoryAPI is an API as a caller addresses it: below Path, with
+// one of Methods.
+type AppDirectoryAPI struct {
+	Name    string   `json:"name"`
+	Path    string   `json:"path"`
+	Methods []string `json:"methods"`
+}
+
+// AppDirectoryPage is a page as a caller links to it: OpenURL with the
+// parameters named in Params as its query.
+type AppDirectoryPage struct {
+	Key     string   `json:"key"`
+	Title   AppText  `json:"title"`
+	Params  []string `json:"params"`
+	OpenURL string   `json:"open_url"`
+}
+
+// AppPageOpen is where the console opens a declared page of an instance:
+// Path (the page's path) with Query (its checked parameters, encoded) below
+// the instance's entry. Instance says how it is entered and whether it
+// runs.
+type AppPageOpen struct {
+	Instance AppInstance `json:"instance"`
+	Page     string      `json:"page"`
+	Title    AppText     `json:"title"`
+	Path     string      `json:"path"`
+	Query    string      `json:"query"`
 }
 
 // AppCatalogData is where an app keeps its data: Prefer is "shared" or

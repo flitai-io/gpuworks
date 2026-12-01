@@ -22,17 +22,29 @@ const (
 	EnvIdentitySecret = "GPUWORKS_IDENTITY_SECRET"
 )
 
-// Identity is who a request is for: the account's ID, username and role
-// (admin or user), the instance name, and when the header was issued and
-// expires (unix seconds).
+// Identity is who a request is for, the instance name, and when the header
+// was issued and expires (unix seconds). Who is a subject: Subject "" is a
+// signed-in account (its ID, username and role, admin or user); Subject
+// SubjectApp is another app instance calling through the platform (its app
+// and instance name in App and From), with no account. Keys this verifier
+// does not know are ignored; the payload only grows.
 type Identity struct {
-	UserID   uint   `json:"uid"`
-	Username string `json:"usr"`
-	Role     string `json:"role"`
+	UserID   uint   `json:"uid,omitempty"`
+	Username string `json:"usr,omitempty"`
+	Role     string `json:"role,omitempty"`
 	Instance string `json:"ins"`
 	IssuedAt int64  `json:"iat"`
 	Expires  int64  `json:"exp"`
+	Subject  string `json:"sub,omitempty"`
+	App      string `json:"app,omitempty"`
+	From     string `json:"ins_from,omitempty"`
 }
+
+// SubjectApp marks an identity whose caller is an app instance.
+const SubjectApp = "app"
+
+// IsApp reports whether another app instance is calling.
+func (id Identity) IsApp() bool { return id.Subject == SubjectApp }
 
 // Errors VerifyIdentity returns.
 var (
@@ -71,6 +83,10 @@ func VerifyIdentity(value, secret string, now time.Time) (Identity, error) {
 	}
 	var id Identity
 	if err := json.Unmarshal(raw, &id); err != nil {
+		return Identity{}, ErrIdentityInvalid
+	}
+	// A subject this verifier does not know is no one it can trust.
+	if id.Subject != "" && id.Subject != SubjectApp {
 		return Identity{}, ErrIdentityInvalid
 	}
 	if now.Unix() >= id.Expires {

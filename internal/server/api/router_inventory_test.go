@@ -78,6 +78,7 @@ DELETE /api/v1/apikeys/{prefix}
 DELETE /api/v1/app-catalog/{name}
 DELETE /api/v1/app-instances/{id}
 DELETE /api/v1/app-job-runs/{id}
+DELETE /api/v1/apps/*
 DELETE /api/v1/benchmarks/{id}
 DELETE /api/v1/deployments/{id}
 DELETE /api/v1/deployments/{id}/schedule/{sid}
@@ -134,11 +135,15 @@ GET /api/v1/analytics/usage
 GET /api/v1/apikeys
 GET /api/v1/app-catalog
 GET /api/v1/app-instances
+GET /api/v1/app-instances/open/{name}
+GET /api/v1/app-instances/open/{name}/{page}
 GET /api/v1/app-instances/{id}
 GET /api/v1/app-instances/{id}/job-options
 GET /api/v1/app-instances/{id}/job-runs
 GET /api/v1/app-job-runs/{id}
 GET /api/v1/app-job-runs/{id}/logs
+GET /api/v1/apps
+GET /api/v1/apps/*
 GET /api/v1/auth/complete
 GET /api/v1/auth/me
 GET /api/v1/auth/sign-in-options
@@ -306,9 +311,12 @@ GET /kube/manifest.yaml
 GET /slurm/check.sh
 GET /slurm/setup.sh
 GET /slurm/token-status
+HEAD /api/v1/apps/*
 HEAD /app/*
+OPTIONS /api/v1/apps/*
 OPTIONS /app/*
 PATCH /api/v1/ai/configs/{id}
+PATCH /api/v1/apps/*
 PATCH /api/v1/branding
 PATCH /api/v1/images/versions/{id}
 PATCH /api/v1/images/{id}
@@ -342,6 +350,7 @@ POST /api/v1/app-instances/{id}/start
 POST /api/v1/app-instances/{id}/stop
 POST /api/v1/app-instances/{id}/ticket
 POST /api/v1/app-job-runs/{id}/cancel
+POST /api/v1/apps/*
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/logout
@@ -481,6 +490,7 @@ POST /api/v1/users/{id}/identities
 POST /app/*
 PUT /api/v1/apikeys/{prefix}/priority
 PUT /api/v1/apikeys/{prefix}/scope
+PUT /api/v1/apps/*
 PUT /api/v1/data-retention
 PUT /api/v1/deployments/{id}
 PUT /api/v1/deployments/{id}/dgpu

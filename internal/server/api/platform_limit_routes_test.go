@@ -38,11 +38,15 @@ read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
 read GET /api/v1/app-catalog
 read GET /api/v1/app-instances
+read GET /api/v1/app-instances/open/{name}
+read GET /api/v1/app-instances/open/{name}/{page}
 read GET /api/v1/app-instances/{id}
 read GET /api/v1/app-instances/{id}/job-options
 read GET /api/v1/app-instances/{id}/job-runs
 read GET /api/v1/app-job-runs/{id}
 read GET /api/v1/app-job-runs/{id}/logs
+read GET /api/v1/apps
+read GET /api/v1/apps/*
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary
 read GET /api/v1/batches/{id}
@@ -179,6 +183,8 @@ read GET /api/v1/usage-report/preview
 read GET /api/v1/users
 read GET /api/v1/users/{id}/identities
 read GET /api/v1/x/sample/things
+read HEAD /api/v1/apps/*
+read OPTIONS /api/v1/apps/*
 read POST /api/v1/ai/ask
 read POST /api/v1/ai/configs/test
 read POST /api/v1/benchmarks/models

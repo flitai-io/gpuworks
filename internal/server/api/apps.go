@@ -45,6 +45,14 @@ type AppsService interface {
 	// ServeAppPath serves a request below /app/<name>/ for user, an
 	// authenticated administrator.
 	ServeAppPath(w http.ResponseWriter, r *http.Request, user auth.Claims)
+	// ServeAppCall forwards /api/v1/apps<rest> (rest escaped) to the API an
+	// instance declares, for user, an authenticated administrator
+	// (app_calls.go).
+	ServeAppCall(w http.ResponseWriter, r *http.Request, user auth.Claims, rest string)
+	// OpenPage resolves where the console opens page key ("" for the
+	// default view) of the instance named name with params; parameters
+	// that do not fit are returned as problems beside the error.
+	OpenPage(ctx context.Context, name, key string, params map[string]string) (dto.AppPageOpen, []dto.AppProblem, error)
 }
 
 // appErrorStatus is the HTTP status of each app product error; any other
@@ -56,6 +64,9 @@ var appErrorStatus = map[string]int{
 	messages.ErrorAppInstanceNameInvalid: http.StatusBadRequest,
 	messages.ErrorAppStorageUnavailable:  http.StatusBadRequest,
 	messages.ErrorAppEntryBusy:           http.StatusServiceUnavailable,
+	messages.ErrorAppInstanceNameUnknown: http.StatusNotFound,
+	messages.ErrorAppPageNotFound:        http.StatusNotFound,
+	messages.ErrorAppPageParamsInvalid:   http.StatusUnprocessableEntity,
 }
 
 // appsReady answers 503 when no apps service is wired.
@@ -292,5 +303,7 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Post("/app-instances/{id}/gateway-key/reveal", a.revealAppKey)
 	r.Post("/app-instances/{id}/gateway-key/reset", a.resetAppKey)
 	r.With(sessionOnly).Post("/app-instances/{id}/ticket", a.appTicket)
+	r.Get("/app-instances/open/{name}", a.openAppPage)
+	r.Get("/app-instances/open/{name}/{page}", a.openAppPage)
 	a.appJobRoutes(r)
 }

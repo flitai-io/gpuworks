@@ -27,6 +27,13 @@ func GatewayURL(port int) string {
 	return "http://" + appspec.PlatformWebHost + ":" + strconv.Itoa(port) + "/v1"
 }
 
+// AppsURL is where an app calls other apps from inside its container
+// (${GPUWORKS_APPS_URL}): the same node-local endpoint as the gateway, below
+// AppsPathPrefix.
+func AppsURL(port int) string {
+	return "http://" + appspec.PlatformWebHost + ":" + strconv.Itoa(port) + AppsPathPrefix
+}
+
 // BasePath is ${GPUWORKS_BASE_PATH}: in entry mode path the instance's own
 // prefix under the console's origin, without the trailing slash
 // (/app/<name>); the root / otherwise.
@@ -64,8 +71,9 @@ var errNoResident = errors.New("the app has no resident service")
 // the instance's gateway key, used only when the service asks for gateway
 // access.
 // identity is the secret the instance verifies the entry's identity header
-// with (${GPUWORKS_IDENTITY_SECRET}).
-func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, identity string) (proto.AppDesiredState, error) {
+// with (${GPUWORKS_IDENTITY_SECRET}), callToken what it calls other apps
+// with (${GPUWORKS_APPS_TOKEN}, used only when the service asks for calls).
+func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, identity, callToken string) (proto.AppDesiredState, error) {
 	res := spec.Resident()
 	if res == nil {
 		return proto.AppDesiredState{}, errNoResident
@@ -77,6 +85,9 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, ident
 	}
 	if res.Gateway {
 		values.GatewayPort, values.GatewayURL, values.GatewayKey = inst.GatewayPort, GatewayURL(inst.GatewayPort), key
+	}
+	if res.Calls {
+		values.AppsURL, values.AppsToken = AppsURL(inst.GatewayPort), callToken
 	}
 	if spec.Data != nil {
 		values.AppData, values.InstanceData = AppDataRel(app.Name), InstanceDataRel(app.Name, inst.ID)
@@ -95,6 +106,10 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, ident
 	}
 	if res.Gateway {
 		env["OPENAI_BASE_URL"], env["OPENAI_API_KEY"] = values.GatewayURL, key
+	}
+	if res.Gateway || res.Calls {
+		// One node-local endpoint serves both; each request is admitted by
+		// what it presents (the gateway key on /v1, the apps token on /apps).
 		out.GatewayPort = inst.GatewayPort
 	}
 	if len(env) > 0 {
