@@ -20,7 +20,8 @@ type remote struct {
 	Name       string // "gitlab" or "github": the namespace of its fetched refs
 	URL        string
 	Creds      func(ctx context.Context) (user, password string, err error)
-	SSHCommand string // GIT_SSH_COMMAND for an ssh:// URL
+	SSHCommand string  // GIT_SSH_COMMAND for an ssh:// URL
+	Routes     *routes // network paths to try in turn (see routes.go); nil: the process environment's
 }
 
 // action is what one cycle decided for one ref.
@@ -178,11 +179,41 @@ func (s *syncer) push(ctx context.Context, a action) error {
 
 // git runs one git command in the cache. With a remote, the remote's
 // credentials reach git through the askpass hook, never through argv or the
-// URL, so they show up in neither ps nor an error message.
+// URL, so they show up in neither ps nor an error message. A remote with
+// routes is tried along each in turn until one works; a command that fails
+// for a reason other than the network (a refused push) fails on every route,
+// which costs a repeat but never changes what it does.
 func (s *syncer) git(ctx context.Context, r *remote, args ...string) (string, error) {
+	if r == nil || r.Routes == nil {
+		return s.gitOnce(ctx, r, nil, args...)
+	}
+	var failures []string
+	for i, rt := range r.Routes.order() {
+		attempt, cancel := context.WithTimeout(ctx, routeAttemptTimeout)
+		out, err := s.gitOnce(attempt, r, &rt, args...)
+		cancel()
+		if err == nil {
+			if i > 0 {
+				r.Routes.prefer(rt.Name)
+				s.logf("%s: %s; %s works, using it first from now on", r.Name, strings.Join(failures, "; "), rt.Name)
+			}
+			return out, nil
+		}
+		failures = append(failures, fmt.Sprintf("%s failed: %v", rt.Name, err))
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return "", fmt.Errorf("git %s: %s", args[0], strings.Join(failures, "; "))
+}
+
+func (s *syncer) gitOnce(ctx context.Context, r *remote, rt *route, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = s.cache
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	if rt != nil {
+		cmd.Env = rt.env(cmd.Env)
+	}
 	if r != nil && r.SSHCommand != "" {
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND="+r.SSHCommand)
 	}

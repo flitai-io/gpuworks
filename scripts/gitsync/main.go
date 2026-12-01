@@ -20,6 +20,8 @@
 //	GITSYNC_GITHUB_APP_ID        with GITSYNC_GITHUB_APP_KEY_FILE: push as a GitHub App
 //	GITSYNC_GITHUB_APP_KEY_FILE  the App's PEM private key
 //	GITSYNC_GITHUB_TOKEN         instead of an App: a token git uses as x-access-token
+//	GITSYNC_GITHUB_PROXY         optional: an HTTP proxy to github.com; each command then
+//	                             tries the proxy and the direct path, the one that last worked first
 //	GITSYNC_DINGTALK_WEBHOOK     optional: where alerts go besides the log
 //
 //	go run ./scripts/gitsync -once -dry-run   # one comparison, push nothing
@@ -103,6 +105,9 @@ func newSyncer(cache string, patterns []string, dryRun bool, logf func(string, .
 		gitlab.Creds = staticCreds(user, token)
 	}
 	github := remote{Name: "github", URL: githubURL}
+	if proxy := os.Getenv("GITSYNC_GITHUB_PROXY"); proxy != "" {
+		github.Routes = newRoutes(route{Name: "proxy", Proxy: proxy}, route{Name: "direct"})
+	}
 	switch {
 	case os.Getenv("GITSYNC_GITHUB_APP_ID") != "":
 		pemBytes, err := os.ReadFile(os.Getenv("GITSYNC_GITHUB_APP_KEY_FILE"))
