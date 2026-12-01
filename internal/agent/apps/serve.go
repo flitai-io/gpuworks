@@ -1,0 +1,93 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"io"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+)
+
+// sandboxReclaimTimeout bounds one reclaim of leftover sandbox containers.
+const sandboxReclaimTimeout = 2 * time.Minute
+
+// Capabilities are the app capabilities this agent offers in its hello:
+// CapApps always, CapAppsSandbox while the node can give a sandbox endpoint
+// now. The connection keeps only those its runtime can back.
+func (m *Manager) Capabilities() []string {
+	caps := []string{proto.CapApps}
+	if ok, _ := m.sandboxSupport(); ok {
+		caps = append(caps, proto.CapAppsSandbox)
+	}
+	return caps
+}
+
+// ApplySync applies the app part of a full desired state (SetDesiredFull).
+// With orphanCleanup it also sweeps app containers of instances this agent
+// does not hold and, in the background, the sandbox containers of instances
+// that no longer ask for one. Both find their containers by a name or label
+// any agent sharing this container runtime also uses, so like the instance
+// sweep they run only when the server enables orphan cleanup: with it off a
+// second agent cannot delete this node's apps or their running sandboxes. A
+// stopped or removed instance still drops its own sandbox containers, by its
+// own ID.
+func (m *Manager) ApplySync(ctx context.Context, specs []proto.AppDesiredState, orphanCleanup bool) {
+	m.SetDesiredFull(specs)
+	if !orphanCleanup {
+		return
+	}
+	m.reclaimInBackground()
+	if err := m.CleanupOrphans(ctx); err != nil {
+		m.log.Warn("app orphan container cleanup failed; leaked containers may remain", "err", err)
+	}
+}
+
+// reclaimInBackground runs ReclaimSandboxes on its own goroutine: it speaks
+// to the Docker daemon's socket directly, and a daemon that accepts but does
+// not answer must not hold up the rest of the desired state. One reclaim
+// runs at a time; a sync arriving meanwhile is covered by the next one.
+func (m *Manager) reclaimInBackground() {
+	if m.cfg.Sandbox == nil || !m.reclaiming.CompareAndSwap(false, true) {
+		return
+	}
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer m.reclaiming.Store(false)
+		ctx, cancel := context.WithTimeout(m.ctx, sandboxReclaimTimeout)
+		defer cancel()
+		if err := m.ReclaimSandboxes(ctx); err != nil {
+			m.log.Warn("app sandbox reclaim failed; leftover sandbox containers may remain", "err", err)
+		}
+	}()
+}
+
+// BindGateway hands the gateway endpoints the live server connection's
+// stream opener; nil while there is none.
+func (m *Manager) BindGateway(open Opener) { m.link.set(open) }
+
+// StreamLogs writes the logs of an app instance's container into w, following
+// them until ctx ends or the container does.
+func (m *Manager) StreamLogs(ctx context.Context, id string, follow bool, w io.Writer) error {
+	if !ValidID(id) {
+		return errors.New("not an app instance id")
+	}
+	driver := m.driver()
+	if driver == nil {
+		return errors.New("no container runtime is configured")
+	}
+	rc, err := driver.Logs(ctx, ContainerName(id), follow, 200)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	// Close the reader when the caller hangs up so a follow unblocks.
+	stop := context.AfterFunc(ctx, func() { _ = rc.Close() })
+	defer stop()
+	_, err = io.Copy(w, rc)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}

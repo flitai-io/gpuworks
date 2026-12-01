@@ -1,5 +1,7 @@
 package proto
 
+import "regexp"
+
 // Apps: long-running containers a node runs for tools the platform does not
 // build itself. The server decides what runs where and hands each node a
 // complete AppDesiredState; the agent knows nothing about any one app, so a
@@ -32,6 +34,14 @@ const StreamGateway = "gateway"
 // not the "gpuworks-" prefix of instance containers, so instance orphan
 // cleanup can never take an app container for one of its own.
 const AppContainerPrefix = "gwapp-"
+
+// appIDPattern is an app instance ID: "app-" + 12 lowercase hex.
+var appIDPattern = regexp.MustCompile(`^app-[0-9a-f]{12}$`)
+
+// ValidAppID reports whether id is a well-formed app instance ID. Anything
+// else is refused where an ID names a container, a file or a log stream; it
+// never matches an instance UUID.
+func ValidAppID(id string) bool { return appIDPattern.MatchString(id) }
 
 // SandboxLabel is the label the restricted Docker endpoint puts on every
 // container it creates, valued with the app instance ID.

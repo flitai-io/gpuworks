@@ -228,6 +228,18 @@ func resolve(root, rel string, followLast bool) (target, error) {
 	return target{rel: clean, abs: abs, real: real}, nil
 }
 
+// ResolveWithin resolves a storage-relative path below root the way every
+// operation here does (links of its existing part followed, the result kept
+// inside the resolved root) and returns it as a path below root. The path
+// need not exist. Apps place their data directories with it.
+func ResolveWithin(root, rel string) (string, error) {
+	t, err := resolve(root, rel, true)
+	if err != nil {
+		return "", err
+	}
+	return t.abs, nil
+}
+
 // regionAncestor reports whether a clean path is a region directory or one of
 // its ancestors (the root, .gpuworks): such a directory is listed even before
 // it exists, so the writable regions are always reachable.
