@@ -108,3 +108,6 @@ const (
 const (
 	RecommendationReasonNoLayout = "no_layout"
 )
+
+// ErrorModelDirectoryReserved: path is inside GPUWorks' internal directory.
+const ErrorModelDirectoryReserved = "MODEL_DIRECTORY_RESERVED"

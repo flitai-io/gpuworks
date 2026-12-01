@@ -268,8 +268,18 @@ func TestNodeRowIsRefusedOnStoragesWithoutNodeCopies(t *testing.T) {
 	if _, err := switchToNFS(s, st.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PrepareModelCopy(ref, "local/m1-main"); !errors.Is(err, ErrNoNodeCache) {
-		t.Fatalf("cache copy under nfs = %v, want ErrNoNodeCache", err)
+	for _, operation := range []struct {
+		name    string
+		prepare func(FileRef, string) (*ModelFile, error)
+	}{
+		{"copy", s.PrepareModelCopy},
+		{"download", s.PrepareModelDownload},
+		{"peer", s.PrepareModelPeerSync},
+		{"automatic acquisition", func(ref FileRef, path string) (*ModelFile, error) { return s.EnsureModelAcquisition(ref, path, 0) }},
+	} {
+		if _, err := operation.prepare(ref, "local/m1-main"); !errors.Is(err, ErrNoNodeCache) {
+			t.Fatalf("%s under nfs = %v, want ErrNoNodeCache", operation.name, err)
+		}
 	}
 	if _, err := s.RegisterModelFile(ref, "/x/m1", 1); !errors.Is(err, ErrNoNodeCache) {
 		t.Fatalf("node registration under nfs = %v, want ErrNoNodeCache", err)

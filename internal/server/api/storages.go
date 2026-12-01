@@ -14,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -148,7 +149,11 @@ func fillStorageNodeCapacity(status *dto.StorageNodeStatus, node *store.Node, st
 func writeStoreErr(w http.ResponseWriter, err error) {
 	var inUse *store.StorageInUseError
 	var cacheNotEmpty *store.StorageCacheNotEmptyError
+	var occupied *store.ModelFilePathOccupiedError
+	var reserved *store.ModelDirectoryReservedError
 	switch {
+	case errors.As(err, &occupied), errors.As(err, &reserved):
+		writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
 	case errors.Is(err, store.ErrCacheDeletionPending):

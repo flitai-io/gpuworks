@@ -228,7 +228,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	}
 	m, _, err := a.d.Store.RegisterLocalModel(entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, a.modelDTO(m, true))
@@ -283,7 +283,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if _, err := a.d.Store.RegisterModelFile(store.FileRef{ModelID: m.ID, StorageID: storage.ID, NodeID: node.ID}, reg.Path, reg.SizeBytes); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err)
 		return
 	}
 	if err := a.completeFromLocalCopy(r.Context(), m, node, reg); err != nil {

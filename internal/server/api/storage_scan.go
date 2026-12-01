@@ -275,6 +275,9 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 	} else if m := a.bindingModel(item.Source, item.SourceID, item.Revision, item.Subfolder); m != nil {
 		model = m
 	} else {
+		if err := a.d.Store.CheckModelDirectory(store.FileRef{StorageID: row.ID}, item.RelPath); err != nil {
+			return result, deployment.ModelFilePathProductError(err)
+		}
 		created, err := a.modelFromParsedDir(dir, item)
 		if err != nil {
 			return result, err

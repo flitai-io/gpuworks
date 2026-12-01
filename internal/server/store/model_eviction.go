@@ -103,6 +103,9 @@ func referencedBy(db *gorm.DB, rows []ModelFile) error {
 		if row.State == proto.MFDeleting {
 			return ErrCacheDeletionPending
 		}
+		if err := checkModelDirectory(db, FileRef{ModelID: row.ModelID, StorageID: row.StorageID, NodeID: row.NodeID}, row.Path); err != nil {
+			return err
+		}
 	}
 	inUse, err := modelFilesInUse(db, rows)
 	if err != nil {

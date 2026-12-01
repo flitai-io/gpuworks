@@ -93,6 +93,9 @@ func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes
 				return err
 			}
 		}
+		if err := checkModelDirectory(tx, FileRef{ModelID: out.ID, StorageID: storageID, NodeID: nodeID}, path); err != nil {
+			return err
+		}
 		if err := tx.Where("model_id = ? AND storage_id = ? AND node_id = ?", out.ID, storageID, nodeID).First(&mf).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			mf = ModelFile{ModelID: out.ID, StorageID: storageID, NodeID: nodeID, Path: path, State: proto.MFRegistered, Acquisition: proto.ModelAcquireRegistered, SizeBytes: sizeBytes, Downloaded: sizeBytes}
 			if err := tx.Create(&mf).Error; err != nil {
