@@ -69,6 +69,8 @@ Each entry is `IP:port` or `IP:start-end`, ports 1024 or above, at most 100 in a
 
 **How an app knows who is asking.** In both modes every request the platform forwards carries an `X-GPUWorks-Identity` header naming the account, signed with the instance's own secret (`GPUWORKS_IDENTITY_SECRET`) and valid for 60 seconds; a header of that name the browser sent is replaced. Its format and how to verify it are in [App Format](../reference/app-format.md#身份头).
 
+**Example: the model evaluation app.** [`apps/evalscope`](../../apps/evalscope/README.md) in the repository is a complete example: a resident service with two views (Eval Studio and EvalScope's classic interface), the model gateway, the code sandbox and data directories. It declares `web.base_path: true`, so a trusted instance opens at `/app/<instance name>/`. With `GPUWORKS_IDENTITY_SECRET` set it verifies the identity header on every request except its health check and refuses cross-origin writes, and it serves generated reports and other HTML under a sandbox CSP so that they never run scripts in the console's origin. Off the platform, `docker compose up` in its directory runs it.
+
 ## An instance's state
 
 `GET /api/v1/app-instances` and `GET /api/v1/app-instances/{id}` return instances. `state` is:
@@ -101,7 +103,7 @@ An app reaches models through its gateway port on its node's loopback: the agent
 <!-- translation-source-sha256: 206ab65443a11cd26b5daa3750d51eca7fddd62979c31d800534ad75873d811f ## In the console -->
 <!-- translation-source-sha256: f48a63b4f4d1d288ca2ca29f95b7f3985d5266d281508c6741e59595a44aaa90 ## Install an app -->
 <!-- translation-source-sha256: b8b894c1fc14ab387d9d1ea133a7508c39cce3ed3ee981cdfe5bd1660b2421c0 ## Create an instance -->
-<!-- translation-source-sha256: 7ab1899b7d33aba97e7a048233feb4eb045166d15e601e23f4f873c22ea39952 ## Open an instance's web interface -->
+<!-- translation-source-sha256: aa1b6a057bfa0270759617bf3c1eb0aff1b7c4daba83c343cc820a087a0c2ef4 ## Open an instance's web interface -->
 <!-- translation-source-sha256: 5bfdd2a41cea5c881549541e75db95b49348f688d9de5e9907de437be041ef5a ## An instance's state -->
 <!-- translation-source-sha256: 9a40cd2896c1005b3163f778760fb61e3511c954e8673ee3330c18210b0121d3 ## Start, stop, restart and delete -->
 <!-- translation-source-sha256: 5bc7500b601945b074277b1e54f06084a164be237f8f15669a018a52909f6ea3 ## The gateway key -->

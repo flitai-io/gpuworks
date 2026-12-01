@@ -69,6 +69,8 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 **应用怎么知道是谁。** 两种方式下，平台转发的每个请求都带 `X-GPUWorks-Identity` 头，说明发起请求的账号，用实例自己的密钥（`GPUWORKS_IDENTITY_SECRET`）签名，有效 60 秒；浏览器自己带来的同名头会被替换。格式与校验方法见[应用格式](../reference/app-format.md#身份头)。
 
+**示例：模型评测应用。** 仓库里的 [`apps/evalscope`](../../apps/evalscope/README.md) 是一个完整的例子：常驻服务带两个界面（Eval Studio 与 EvalScope 原版界面）、模型网关、代码沙箱和数据目录，声明 `web.base_path: true`，所以被信任时在 `/app/<实例名>/` 下打开。它在有 `GPUWORKS_IDENTITY_SECRET` 时对健康检查以外的每个请求校验身份头、拒绝跨源的写请求，并把生成的报告等 HTML 放在沙箱 CSP 下，避免它们在控制台的源里执行脚本。不经平台时在它的目录里 `docker compose up` 即可运行。
+
 ## 实例的状态
 
 `GET /api/v1/app-instances` 与 `GET /api/v1/app-instances/{id}` 返回实例。`state` 是：

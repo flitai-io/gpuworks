@@ -180,10 +180,11 @@ Top-level shared packages in `internal/`:
 
 ## First-Party Apps (`apps/`)
 
-Apps written in the [app format](../reference/app-format.md), one directory each with a `compose.yaml`, a `Dockerfile` and one Go binary (subcommand `serve` is the resident viewer of past runs, the other is the job). Each ships as an image of its own and runs without the platform, so their code does not import the platform's `internal/` (`make check-architecture` enforces this, the test support package `apptest` excepted).
+Apps written in the [app format](../reference/app-format.md), one directory each with a `compose.yaml` and the `Dockerfile` of its image. `gpu-burn` and `comm-test` are one Go binary each (subcommand `serve` is the resident viewer of past runs, the other is the job). Each ships as an image of its own and runs without the platform, so their code does not import the platform's `internal/` (`make check-architecture` enforces this, the test support package `apptest` excepted).
 
 - `gpu-burn`: GPU burn-in; job `burn` wraps gpu-burn and judges every GPU from its output (gpu-burn exits 0 even with a FAULTY GPU).
 - `comm-test`: collective communication test; job `all-reduce` wraps nccl-tests built without MPI and, for a multi-node run, translates `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT` into nccl-tests' `NCCL_COMM_ID` and `NCCL_TESTS_COMM_*`.
+- `evalscope`: model evaluation; the resident service is patched EvalScope plus our own Eval Studio (Python package `studio_service/`, React front end `studio/`; `patches/` holds the patches on upstream, `build.sh` builds the image `gpuworks/app-evalscope`). The whole app can sit below `GPUWORKS_BASE_PATH`; `studio_service/evalscope_studio/entry.py` verifies the identity header on every request when `GPUWORKS_IDENTITY_SECRET` is set and refuses cross-origin writes, and `security.py` puts generated reports and other HTML under a sandbox CSP. Only `spec_test.go` is Go; the front-end and Python tests are not part of `make test`, see its README for the commands.
 - `internal/runkit`: what the apps share: job parameters read and validated from environment variables, the wrapped tool run in its own process group with SIGTERM handled, one record directory per run (`runs/<id>/`, `result.json` written atomically), and the viewer served below `GPUWORKS_BASE_PATH` (strict CSP, template escaping, run ids checked before any file is read through an `os.Root`).
 - `internal/nvidia`: lists the NVIDIA GPUs visible to a job through `nvidia-smi` and `CUDA_VISIBLE_DEVICES`.
 - `internal/apptest`: test support: checks each app's compose file with the platform's `appspec` and compares the parameters each job declares, one by one, with the table its binary reads.
@@ -213,7 +214,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 <!-- translation-source-sha256: 12c8565c4319884127690b8c5bdb550d8ab1f7706eeffdae5982d0bd49d7510a ## Server Side (`internal/server/`) -->
 <!-- translation-source-sha256: b89dc89f878861de927cbe303b79216ada42ddaa8420a383f6e3e6b5e6793d71 ## Agent Side (`internal/agent/`) -->
 <!-- translation-source-sha256: 40f98291f408678d125435f713ffa90258e7cf03de7527c75be03f777ded31ab ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
-<!-- translation-source-sha256: 948f746d1eefedee03022f9ee960d840ae8eb0e4a84ff3ebd2a4757766d252b8 ## First-Party Apps (`apps/`) -->
+<!-- translation-source-sha256: 640b6872f4dbabe165b0d90e6e202296814b6e1f8fa99d92766a4676f55afe39 ## First-Party Apps (`apps/`) -->
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
 <!-- translation-source-sha256: 86c3bb29df4a9d97a40448de8fb95919127b5a1f5484fa303d28534d629cab95 ## Test Assets (`test/`) -->
 <!-- translation-source-sha256: 0cf534a1e01ef0258a30dafd393fad03c94f48c7dfd17bd35626668d76f3eecc ## Frontend (`ui/`) -->
