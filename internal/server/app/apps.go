@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	firstparty "gpuworks.ai/gpuworks/apps"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/appentry"
 	"gpuworks.ai/gpuworks/internal/server/apps"
@@ -18,8 +19,9 @@ import (
 )
 
 // builtinApps is the directory of apps shipped with the server, one
-// <name>/compose.yaml each, seeded as builtin at start. None ships yet.
-var builtinApps fs.FS
+// <name>/compose.yaml each (the first-party apps of the top-level apps/
+// tree), seeded as builtin at start.
+var builtinApps fs.FS = firstparty.Builtin()
 
 // appsRuntime is apps as the app holds them: the service behind the API and
 // the hub, the gateway serving the apps' connections to deployed models, and
@@ -58,8 +60,8 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 	}, v1, log)
 	h.SetApps(svc.NodeAppStates, gateway.ServeConn)
 	h.SetAppJobRuns(svc.NodeJobRuns)
-	if seed && builtinApps != nil {
-		if err := svc.SeedBuiltin(context.Background(), builtinApps); err != nil {
+	if builtinApps != nil {
+		if err := seedBuiltinApps(svc, builtinApps, seed); err != nil {
 			log.Warn("seed builtin apps", "err", err)
 		}
 	}
@@ -73,6 +75,15 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		return appsRuntime{}, err
 	}
 	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs}, nil
+}
+
+// seedBuiltinApps installs the built-in apps when this server owns its
+// store (seed); any other server only learns which ones it ships.
+func seedBuiltinApps(svc *apps.Service, fsys fs.FS, seed bool) error {
+	if seed {
+		return svc.SeedBuiltin(context.Background(), fsys)
+	}
+	return svc.ShipBuiltin(fsys)
 }
 
 // reconcile runs the controller and, beside it, apps sending instances to

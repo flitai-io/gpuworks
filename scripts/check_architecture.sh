@@ -1039,6 +1039,27 @@ else
   echo "  ok: apps import nothing from the platform's internal/ (apptest excepted)"
 fi
 
+# The other direction: the server ships the first-party apps' compose files
+# (built-in apps). The package gpuworks.ai/gpuworks/apps embeds them and
+# imports the standard library only; the platform imports it from its
+# assembly (internal/server/app) alone, and never an app's own code
+# (apps/<name>, apps/internal/...).
+apps_root_imports=$(go list -e -f '{{join .Imports "\n"}}' ./apps 2>/dev/null | grep '\.' || true)
+apps_importers=$(go list -e -f '{{.ImportPath}}	{{join .Imports " "}}' ./cmd/... ./internal/... ./pkg/... 2>/dev/null \
+  | awk -F'\t' '{ n = split($2, imports, " "); for (i = 1; i <= n; i++) {
+      if (imports[i] == "gpuworks.ai/gpuworks/apps" && $1 != "gpuworks.ai/gpuworks/internal/server/app") print $1 " imports the built-in apps";
+      else if (index(imports[i], "gpuworks.ai/gpuworks/apps/") == 1) print $1 " imports " imports[i] } }' | sort -u)
+if [ -z "$(go list -e ./apps 2>/dev/null)" ]; then
+  echo "  FAIL: the built-in apps package gpuworks.ai/gpuworks/apps is missing" >&2
+  failures=$((failures + 1))
+elif [ -n "$apps_root_imports" ] || [ -n "$apps_importers" ]; then
+  echo "  FAIL: the platform imports the built-in apps from internal/server/app only, and they import the standard library only" >&2
+  printf '%s\n%s\n' "$apps_root_imports" "$apps_importers" | sed '/^$/d; s/^/    /' >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: the platform imports the built-in apps from internal/server/app only, and they import the standard library only"
+fi
+
 # --- public wire module ------------------------------------------------------
 # pkg/extapi is a module of its own: the wire formats plugins import without
 # the server. `go list ./...` at the root does not enter it, so its rules are

@@ -83,7 +83,9 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 		} else {
 			row = s.assignEntryPort(row, mode)
 		}
-		return s.instanceDTO(row, text(spec.Title), mode, &names{store: s.store}), nil
+		out := s.instanceDTO(row, text(spec.Title), mode, &names{store: s.store})
+		out.Actions = instanceActions(out, spec)
+		return out, nil
 	}
 	return dto.AppInstance{}, portsErr
 }
@@ -97,20 +99,22 @@ func (s *Service) List(ctx context.Context) ([]dto.AppInstance, error) {
 	n := &names{store: s.store}
 	out := make([]dto.AppInstance, 0, len(rows))
 	for _, row := range rows {
-		title, mode := s.appLabel(row.App)
-		out = append(out, s.instanceDTO(row, title, mode, n))
+		title, mode, spec := s.appLabel(row.App)
+		item := s.instanceDTO(row, title, mode, n)
+		item.Actions = instanceActions(item, spec)
+		out = append(out, item)
 	}
 	return out, nil
 }
 
-// appLabel is an app's title and entry mode for an instance's row; the
-// name and none for an app whose file does not parse.
-func (s *Service) appLabel(name string) (dto.AppText, string) {
+// appLabel is an app's title, entry mode and spec for an instance's row;
+// the name, none and nil for an app whose file does not parse.
+func (s *Service) appLabel(name string) (dto.AppText, string, *appspec.Spec) {
 	app, spec, err := s.installed(name)
 	if err != nil {
-		return dto.AppText{EN: name, ZH: name}, EntryNone
+		return dto.AppText{EN: name, ZH: name}, EntryNone, nil
 	}
-	return text(spec.Title), EntryMode(app.Trusted, spec)
+	return text(spec.Title), EntryMode(app.Trusted, spec), spec
 }
 
 // Get returns one instance with its access to deployed models and its data
@@ -120,10 +124,10 @@ func (s *Service) Get(ctx context.Context, id string) (dto.AppInstanceDetail, er
 	if err != nil {
 		return dto.AppInstanceDetail{}, err
 	}
-	title, mode := s.appLabel(row.App)
+	title, mode, spec := s.appLabel(row.App)
 	out := dto.AppInstanceDetail{AppInstance: s.instanceDTO(row, title, mode, &names{store: s.store}), DataDirs: []dto.AppDataDir{}}
-	_, spec, err := s.installed(row.App)
-	if err != nil {
+	out.Actions = instanceActions(out.AppInstance, spec)
+	if spec == nil {
 		return out, nil
 	}
 	res := spec.Resident()
