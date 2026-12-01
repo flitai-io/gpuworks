@@ -26,6 +26,9 @@ type Values struct {
 	// IdentitySecret verifies the identity header the entry adds to every
 	// request to the web interface.
 	IdentitySecret string
+	// AppsURL and AppsToken let the service call other apps.
+	AppsURL   string
+	AppsToken string
 	// Rank holds the rank variables of one rank of a multi-node run. Nil
 	// leaves every reference to one at its written default (a one-node run),
 	// and a service that is not a multi-node job ignores it.
@@ -58,6 +61,10 @@ func (v Values) lookup(name string) string {
 		return v.InstanceData
 	case VarIdentitySecret:
 		return v.IdentitySecret
+	case VarAppsURL:
+		return v.AppsURL
+	case VarAppsToken:
+		return v.AppsToken
 	}
 	return ""
 }
@@ -149,12 +156,7 @@ func (s *Spec) Resolve(service string, v Values, params map[string]string) (Reso
 // resolveParams checks the given parameters against the job's declaration
 // and returns the value of every declared parameter.
 func resolveParams(ps *problems, svc *Service, given map[string]string) map[string]string {
-	names := make([]string, 0, len(given))
-	for name := range given {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range sortedKeys(given) {
 		if svc.Job == nil {
 			ps.add(nil, "params."+name, CodeParamUnknown, "the resident service takes no parameters ("+name+" given)", "param", name)
 			continue
@@ -166,8 +168,16 @@ func resolveParams(ps *problems, svc *Service, given map[string]string) map[stri
 	if svc.Job == nil {
 		return nil
 	}
+	return resolveDeclared(ps, svc.Job.Params, given)
+}
+
+// resolveDeclared checks the given values of declared parameters (a job's,
+// a page's) and returns the value of each: the given one, else its
+// default, else "". A required parameter without a value and a value that
+// does not fit its declaration are problems at params.<name>.
+func resolveDeclared(ps *problems, params []Param, given map[string]string) map[string]string {
 	out := map[string]string{}
-	for _, prm := range svc.Job.Params {
+	for _, prm := range params {
 		val, ok := given[prm.Name]
 		if !ok && prm.Default != nil {
 			val, ok = *prm.Default, true
@@ -192,6 +202,16 @@ func resolveParams(ps *problems, svc *Service, given map[string]string) map[stri
 		}
 		out[prm.Name] = val
 	}
+	return out
+}
+
+// sortedKeys are m's keys in order.
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
 	return out
 }
 

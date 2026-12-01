@@ -139,6 +139,10 @@ func (p *parser) checkPlatformReference(d *serviceDraft, r reference) {
 		if !d.svc.Gateway {
 			need = "gateway"
 		}
+	case VarAppsURL, VarAppsToken:
+		if !d.svc.Calls {
+			need = "calls"
+		}
 	}
 	if need != "" {
 		p.add(r.node, r.path, CodeVariableNeedsCapability,

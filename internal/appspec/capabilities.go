@@ -27,6 +27,10 @@ type capabilities struct {
 	sandbox *keyValue
 	labels  *keyValue
 	job     *keyValue
+	apis    []API
+	apiKV   *keyValue
+	calls   bool
+	callsKV *keyValue
 }
 
 func (p *parser) parseCapabilities(f keyValue) capabilities {
@@ -48,19 +52,25 @@ func (p *parser) parseCapabilities(f keyValue) capabilities {
 			c.labels = &kvs[i]
 		case "job":
 			c.job = &kvs[i]
+		case "api":
+			c.apiKV = &kvs[i]
+			c.apis = p.parseAPIs(kv)
+		case "calls":
+			c.callsKV = &kvs[i]
+			c.calls, _ = p.boolean(kv.value, kv.path)
 		default:
-			p.unknownKey(kv, "web, gateway, sandbox, volume_labels, job")
+			p.unknownKey(kv, "web, gateway, sandbox, volume_labels, job, api, calls")
 		}
 	}
 	return c
 }
 
-// applyCapabilities sets what the service declared; web and sandbox belong
-// to the resident service only.
+// applyCapabilities sets what the service declared; web, sandbox, api and
+// calls belong to the resident service only, and api needs web.
 func (d *serviceDraft) applyCapabilities(p *parser) {
 	d.svc.Gateway = d.caps.gateway
 	if d.job {
-		for _, kv := range []*keyValue{d.caps.webKV, d.caps.sandbox} {
+		for _, kv := range []*keyValue{d.caps.webKV, d.caps.sandbox, d.caps.apiKV, d.caps.callsKV} {
 			if kv != nil {
 				p.add(kv.knode, kv.path, CodeResidentOnly, kv.key+" is a capability of the resident service; a job has none", "field", kv.key)
 			}
@@ -68,6 +78,10 @@ func (d *serviceDraft) applyCapabilities(p *parser) {
 		return
 	}
 	d.svc.Web = d.caps.web
+	d.svc.APIs, d.svc.Calls = d.caps.apis, d.caps.calls
+	if kv := d.caps.apiKV; kv != nil && d.caps.webKV == nil {
+		p.add(kv.knode, kv.path, CodeAPIWithoutWeb, "api needs x-gpuworks.web: the platform forwards calls to the service's web port", "service", d.svc.Name)
+	}
 	if kv := d.caps.sandbox; kv != nil {
 		if v, ok := p.scalar(kv.value, kv.path); ok {
 			if v != SandboxDocker {
@@ -97,8 +111,10 @@ func (p *parser) parseWeb(f keyValue) *Web {
 			w.Views = p.parseWebViews(kv)
 		case "base_path":
 			w.BasePath, _ = p.boolean(kv.value, kv.path)
+		case "pages":
+			w.Pages = p.parsePages(kv)
 		default:
-			p.unknownKey(kv, "health_path, views, base_path")
+			p.unknownKey(kv, "health_path, views, base_path, pages")
 		}
 	}
 	return w

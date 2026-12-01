@@ -22,6 +22,11 @@ const (
 	// header with for this instance (docs/reference/app-format.md). Empty
 	// outside the platform: an app without it trusts no identity header.
 	VarIdentitySecret = "GPUWORKS_IDENTITY_SECRET"
+	// VarAppsURL is where the service calls other apps through the
+	// platform, and VarAppsToken what it authenticates with (x-gpuworks.calls).
+	// Empty outside the platform: there is nobody to call.
+	VarAppsURL   = "GPUWORKS_APPS_URL"
+	VarAppsToken = "GPUWORKS_APPS_TOKEN"
 )
 
 // PlatformVariables lists the platform variables in a stable order.
@@ -29,6 +34,7 @@ var PlatformVariables = []string{
 	VarWebPort, VarWebHost, VarBasePath,
 	VarGatewayPort, VarGatewayURL, VarGatewayKey,
 	VarAppData, VarInstanceData, VarIdentitySecret,
+	VarAppsURL, VarAppsToken,
 }
 
 // PlatformPrefix starts every platform variable; no other name may use it.

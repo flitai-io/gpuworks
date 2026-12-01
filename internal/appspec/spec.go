@@ -110,6 +110,14 @@ type Service struct {
 	// Web is set when the service serves a web interface (resident only).
 	Web     *Web
 	Gateway bool
+	// APIs are the HTTP APIs the service offers to other apps through the
+	// platform (x-gpuworks.api; resident only, needs Web), in declaration
+	// order. Only requests below one of their paths are forwarded.
+	APIs []API
+	// Calls says the service calls other apps' APIs through the platform
+	// (x-gpuworks.calls; resident only): it is given ${GPUWORKS_APPS_URL}
+	// and ${GPUWORKS_APPS_TOKEN}.
+	Calls bool
 	// Sandbox is SandboxDocker or empty (resident only).
 	Sandbox string
 	// Job is set exactly when the service is a job: it has compose profiles
@@ -151,6 +159,9 @@ type Web struct {
 	// BasePath says the interface works below a sub-path of the entry; it
 	// may read that path from ${GPUWORKS_BASE_PATH:-/}.
 	BasePath bool
+	// Pages are the pages the console (and other apps, through it) can open
+	// with parameters, in declaration order.
+	Pages []Page
 }
 
 // WebView is one interface of a web app: a same-origin absolute Path, named
