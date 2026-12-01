@@ -188,6 +188,11 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 			return err
 		}
 	}
+	// An export becomes a new template with independent image provenance.
+	// Keep the operations but drop promises made by the replaced adapter.
+	if spec := in.TemplateSpec; spec != nil && spec.API != nil && !selection.UsesValidatedImage(in.Image) {
+		spec.API.ChatContinuousUsageStats = nil
+	}
 	// The launched contract is the model's operations and carries no metrics,
 	// but the arguments above reference ${GPUWORKS_METRICS_PORT} when the
 	// template reserved the port, and a spec that does without declaring it

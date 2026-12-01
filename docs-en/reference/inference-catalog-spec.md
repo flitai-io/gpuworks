@@ -620,6 +620,8 @@ Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground
 
 `max_reference_images` is valid only on `openai.image.edit` and declares how many reference images one edit accepts (a positive count, default 1; the platform sets no upper bound, so state what the engine actually accepts). Each reference image is one `image` part of the multipart request, in upload order; Playground uses it to allow selecting several images, show their order, and cap the count.
 
+Optional `api.chat_continuous_usage_stats` declares whether this spec’s chat endpoint accepts `stream_options.continuous_usage_stats`. The Playground uses the deployed spec to request per-chunk usage. An omitted capability or an overridden image keeps the existing Playground stream options.
+
 When a template creates a deployment, if the deployment's model does not yet have its own operations, the operations declared by the template (along with model-level
 `input_modalities`) are written to the model as its initial operations. The deployment page, Playground, and its proxy read only the operations
 on the model. Existing nonempty operations are not overwritten by subsequent deployments, except that type-only operations inferred from the repository's tasks at registration count as unconfigured and are replaced by the template's declaration. An empty list, including `[]` explicitly cleared on the model page, is populated from the next deployed template that declares operations.
@@ -852,7 +854,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
-<!-- translation-source-sha256: 422f551f21b4d515b4b27624ed86e9aadd1b20b5d899221e00d590b20244b69e ## api: External HTTP Contract -->
+<!-- translation-source-sha256: bb50ba5107798382a3097c76c1be7d80dacb0f49f9b681db15a88b0fe6439ce7 ## api: External HTTP Contract -->
 <!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
 <!-- translation-source-sha256: c43a7f1c915e00849d832b88aa1423056a03dc492634a4d24793ca3c94807e8d ### api.request_stats: Per-Request Statistics in Responses -->

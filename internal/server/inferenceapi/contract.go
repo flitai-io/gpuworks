@@ -8,6 +8,9 @@ package inferenceapi
 type Contract struct {
 	HealthEndpoint string      `yaml:"health_endpoint,omitempty" json:"health_endpoint,omitempty"`
 	Operations     []Operation `yaml:"operations" json:"operations"`
+	// ChatContinuousUsageStats declares whether the served chat endpoint accepts
+	// stream_options.continuous_usage_stats. Omitted on older snapshots.
+	ChatContinuousUsageStats *bool `yaml:"chat_continuous_usage_stats,omitempty" json:"chat_continuous_usage_stats,omitempty"`
 	// TokenizerRef names a verified, commit-pinned tokenizer repository when
 	// the served weights do not include an independent tokenizer vocabulary.
 	// Benchmark auto resolution prefers an available node copy to this source.

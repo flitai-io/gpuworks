@@ -326,6 +326,11 @@ func (s CatalogSelection) ValidatedImage() string {
 	return s.Image
 }
 
+// UsesValidatedImage reports whether image runs the adapter declared by the template.
+func (s CatalogSelection) UsesValidatedImage(image string) bool {
+	return pullref.SameAdapter(s.ValidatedImage(), image)
+}
+
 // PlacementResolver returns the placement resolver language the selection
 // declares, or an empty string when the row carries none.
 func (s CatalogSelection) PlacementResolver() string {

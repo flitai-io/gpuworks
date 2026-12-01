@@ -1,11 +1,13 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -71,7 +73,7 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 		// deployment some of whose replicas are awake is served by them, so it
 		// needs no wake.
 		sleeping := candidate.score == 1
-		contract := inferenceapi.ResolveDeploymentContract(a.d.Store, dep)
+		contract := inferenceapi.ModelContract(model)
 		contract.Operations = omitUnservedTranscription(contract.Operations, candidate.instances)
 		if len(contract.Operations) == 0 {
 			// An explicitly empty or invalid model operation configuration has no
@@ -85,16 +87,40 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+		var unsupportedStreamOptions []string
+		if hasChat && !playgroundContinuousUsage(dep, candidate.instances, candidate.score) {
+			unsupportedStreamOptions = []string{playgroundContinuousUsageOption}
+		}
 		catalog.Models = append(catalog.Models, dto.PlaygroundModel{
 			ID: dep.ServedName, Label: dep.ServedName, Operations: playgroundOperations(contract, dep.ServedName),
 			InputModalities: modelView.InputModalities, ContextLength: model.ContextLength,
 			Sleeping: sleeping, WakesOnRequest: sleeping && planning.RequestWakes(dep, candidate.instances), DeploymentID: dep.ID, TemplateID: dep.TemplateID, TemplateSpecSource: dep.TemplateSpecSource, TemplateSpecName: dep.TemplateSpecName, PublicDataPlane: true,
 			RequestPriority: true, PriorityScheduling: dep.PriorityScheduling,
-			ExtraParameterPresets: playgroundPresets(playgroundThinkingSwitchFor(dep.Engine, dep.ServedName, model, hasChat)),
+			UnsupportedStreamOptions: unsupportedStreamOptions,
+			ExtraParameterPresets:    playgroundPresets(playgroundThinkingSwitchFor(dep.Engine, dep.ServedName, model, hasChat)),
 		})
 	}
 
 	writeJSON(w, http.StatusOK, catalog)
+}
+
+// The extension belongs to the server launched by this spec. The same
+// registered weights can serve different chat dialects at the same time.
+func playgroundContinuousUsage(dep *store.Deployment, instances []store.Instance, score int) bool {
+	selection, err := deploy.DecodeCatalogSelection([]byte(dep.CatalogSelectionSnapshot))
+	var contract inferenceapi.Contract
+	if err != nil || selection.Engine != dep.Engine || json.Unmarshal(selection.APIContract, &contract) != nil ||
+		contract.ChatContinuousUsageStats == nil || *contract.ChatContinuousUsageStats {
+		return true
+	}
+	// An edit may leave old replicas serving. Send only options accepted by
+	// every possible recipient, including replicas a wake would reactivate.
+	for i := range instances {
+		if playgroundInstanceScore(&instances[i]) == score && selection.UsesValidatedImage(instances[i].Image) {
+			return false
+		}
+	}
+	return true
 }
 
 // playgroundDeploymentScore ranks a deployment's instances for the catalog: 2
@@ -105,16 +131,23 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 // not counted as able to answer.
 func playgroundDeploymentScore(instances []store.Instance) int {
 	score := 0
-	for _, instance := range instances {
-		if instance.State != proto.InstRunning || instance.Headless || instance.APIPort <= 0 {
-			continue
+	for i := range instances {
+		score = max(score, playgroundInstanceScore(&instances[i]))
+		if score == 2 {
+			break
 		}
-		if !planning.InstanceAsleep(&instance) {
-			return 2
-		}
-		score = 1
 	}
 	return score
+}
+
+func playgroundInstanceScore(instance *store.Instance) int {
+	if instance.State != proto.InstRunning || instance.Headless || instance.APIPort <= 0 {
+		return 0
+	}
+	if planning.InstanceAsleep(instance) {
+		return 1
+	}
+	return 2
 }
 
 func playgroundOperations(contract inferenceapi.Contract, model string) []dto.PlaygroundOperation {
