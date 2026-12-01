@@ -2,7 +2,20 @@
 
 An app is a feature the platform does not build itself and leaves to a third-party tool, such as an evaluation interface or a data processing tool. An app is one compose file, in the format described in [App Format](../reference/app-format.md). An administrator installs it on the platform and creates instances of its resident service: the platform chooses a node, assigns ports, runs it there as a container, and lets it reach deployed models with an API key of its own.
 
-This page describes what can be done today: install and uninstall apps, create instances, open their web interfaces, start, stop and delete them, and reveal or reset an instance's gateway key. **Jobs cannot run yet**: an app made of jobs only can be installed, but has no instance to create. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
+This page describes what can be done today: install and uninstall apps, create instances, start, stop and delete them, reveal or reset an instance's gateway key, and open an instance's web interface in the console. All of it can be done on the console's Apps page (see [In the console](#在控制台中操作)) or through the API. **Jobs cannot run yet**: an app made of jobs only can be installed, but has no instance to create. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
+
+## In the console
+
+The Apps page, under Inference Services in the side menu, has two tabs:
+
+- **Installed apps**: one card per app with its title and description in the console's language, its source (built-in or imported), whether it is trusted, how its web interface opens (in the console, on its own port, or no web interface), what it needs, and how many jobs and instances it has. The instance count switches to the Instances tab filtered to that app; Details lists the app's interfaces (views) and its jobs with the GPUs each holds and its parameters; Delete is refused while the app has instances, and the confirmation shows why.
+- **Instances**: every instance with its name, app, node, storage and state, a failure shown as its code's text; it can be filtered by app. Each row opens the web interface (when the instance has an entry), starts or stops, restarts and deletes it; stopping, restarting and deleting ask first. The name opens the details: state, web entry, gateway address and key (shown and reset there), data directories (with a link to browse them on the Storage page), code sandbox and the ports on the node.
+
+**Import an app**: Import app at the top right; pick the compose file or paste its content. "Trust this app" starts unticked: a trusted app's pages are served in the console's own origin and can act as the signed-in administrator, so trust only apps whose code you have reviewed. A file with problems installs nothing; the dialog lists each problem with where it is (path, line, column) and what is wrong, to fix and import again.
+
+**Create an instance**: Create instance on the app's card. The name may be left empty (the app's name, numbered when taken); an app that keeps data asks for a storage; the node may be left to the platform. When the name, storage or node is not accepted, the dialog says why.
+
+**Open the web interface**: once the instance runs, Open in its row or its details shows the web interface inside the console, with reload, open in a new tab and details; an app with several interfaces lets you switch between them, and the console remembers the choice in this browser. An instance with entry mode `path` opens directly below the console's own origin at `/app/<instance name>/`, signed in by the console's session; one with entry mode `port` takes a single-use ticket from the server on every open and opens through its entry port. An instance with entry mode `port` but no entry port assigned yet shows that it has no web entry and that the administrator has to enable app entry ports on the server; an app with entry mode `none` has no web interface.
 
 ## Install an app
 
@@ -84,7 +97,8 @@ Each instance has a gateway key of its own, owned by the administrator who creat
 
 An app reaches models through its gateway port on its node's loopback: the agent listens there, and carries each connection over its connection to the server (on the data lane when there is one) to the server's `/v1` gateway, which authenticates it by key like any other client, admitting only this instance's own key and only from the node it runs on.
 
-<!-- translation-source-sha256: 4dd58693560cfa14e349b70c8c6176c6f9b6336eb63fecffbb2ecbff844d2a39 # Install Apps and Run Instances -->
+<!-- translation-source-sha256: ecc130d5cfc27479c8a6c8a3da921ee63318ce6231a17761bbb5c3374302e98b # Install Apps and Run Instances -->
+<!-- translation-source-sha256: 206ab65443a11cd26b5daa3750d51eca7fddd62979c31d800534ad75873d811f ## In the console -->
 <!-- translation-source-sha256: f48a63b4f4d1d288ca2ca29f95b7f3985d5266d281508c6741e59595a44aaa90 ## Install an app -->
 <!-- translation-source-sha256: b8b894c1fc14ab387d9d1ea133a7508c39cce3ed3ee981cdfe5bd1660b2421c0 ## Create an instance -->
 <!-- translation-source-sha256: 7ab1899b7d33aba97e7a048233feb4eb045166d15e601e23f4f873c22ea39952 ## Open an instance's web interface -->

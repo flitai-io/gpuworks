@@ -1,0 +1,93 @@
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { Badge, type BadgeStatus } from "../../components/ui/badge";
+import { Notice } from "../../ui-kit/Notice";
+import { Progress } from "../../ui-kit/Progress";
+import { apiErrorText } from "../../apiError";
+import { localizedText } from "../../i18n/localizedText";
+import type { AppInstance, AppText } from "../../appsApi";
+
+// How each instance state reads; a state the console does not know shows as written.
+const STATE_TONES: Record<string, BadgeStatus> = {
+  pending: "neutral",
+  node_offline: "warning",
+  pulling: "info",
+  starting: "info",
+  running: "success",
+  stopped: "neutral",
+  failed: "danger",
+  removing: "warning",
+};
+
+/** An app string in the reader's language, else the fallback (the app's or instance's name). */
+export function appText(language: string, text: AppText | null | undefined, fallback = ""): string {
+  return (text && localizedText({ en: text.en, zh: text.zh }, language)) || fallback;
+}
+
+/** appText bound to the console's language. */
+export function useAppText(): (text: AppText | null | undefined, fallback?: string) => string {
+  const { i18n } = useTranslation();
+  return (text, fallback) => appText(i18n.language, text, fallback);
+}
+
+/** The pull progress in percent while pulling, else undefined. */
+export function pullPercent(instance: Pick<AppInstance, "state" | "progress">): number | undefined {
+  if (instance.state !== "pulling") return undefined;
+  return Math.max(0, Math.min(100, Math.round((instance.progress ?? 0) * 100)));
+}
+
+export function appStateText(t: TFunction, state: string): string {
+  return t(`state.${state}`, { ns: "apps", defaultValue: state });
+}
+
+/** The instance's state; while pulling it carries the percentage. */
+export function AppStateBadge({ instance }: { instance: Pick<AppInstance, "state" | "progress"> }) {
+  const { t } = useTranslation("apps");
+  const percent = pullPercent(instance);
+  const text = percent === undefined ? appStateText(t, instance.state) : t("pullingPercent", { percent });
+  return <Badge status={STATE_TONES[instance.state] ?? "neutral"}>{text}</Badge>;
+}
+
+/** A failure code in the reader's language (common apiError.*), else the node's message. */
+export function appFailureText(t: TFunction, instance: Pick<AppInstance, "code" | "message">): string {
+  if (!instance.code) return instance.message ?? "";
+  return t(`apiError.${instance.code}`, { ns: "common", defaultValue: instance.message || instance.code });
+}
+
+/** Why the instance failed: the code's text, the node's detail when it adds something, and the code. */
+export function AppFailure({ instance }: { instance: Pick<AppInstance, "state" | "code" | "message"> }) {
+  const { t } = useTranslation("apps");
+  if (instance.state !== "failed" && !instance.code) return null;
+  const text = appFailureText(t, instance) || appStateText(t, "failed");
+  const detail = instance.message && instance.message !== text ? instance.message : undefined;
+  return (
+    <Notice tone="danger" title={text}>
+      {(detail || instance.code) && (
+        <div className="flex flex-col gap-1">
+          {detail && <span className="break-words">{detail}</span>}
+          {instance.code && <code>{instance.code}</code>}
+        </div>
+      )}
+    </Notice>
+  );
+}
+
+/** The image pull's progress bar while pulling. */
+export function AppPullProgress({ instance }: { instance: Pick<AppInstance, "state" | "progress"> }) {
+  const { t } = useTranslation("apps");
+  const percent = pullPercent(instance);
+  if (percent === undefined) return null;
+  return <Progress value={percent} label={t("details.pullProgress")} />;
+}
+
+/** A failed request as text: a product error in the reader's language, else its message. */
+export function appErrorText(t: TFunction, error: unknown): string {
+  return apiErrorText((key, options) => t(key, { ns: "common", ...options }), error);
+}
+
+/** Where the app's documentation lives, in the reader's language. */
+export function appsDocsURL(language: string): string {
+  return language.toLowerCase().startsWith("zh")
+    ? "https://gpuworks.zstack.ai/docs/how-to/run-apps/"
+    : "https://gpuworks.zstack.ai/docs/en/how-to/run-apps/";
+}
