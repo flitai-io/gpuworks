@@ -1,0 +1,886 @@
+{
+  "benchmarks": {
+    "aime25": "evalscope/aime25",
+    "arc": "allenai/ai2_arc",
+    "ceval": "evalscope/ceval",
+    "cmmlu": "evalscope/cmmlu",
+    "gsm8k": "AI-ModelScope/gsm8k",
+    "humaneval": "opencompass/humaneval",
+    "ifbench": "allenai/IFBench_test",
+    "ifeval": "opencompass/ifeval",
+    "math_500": "AI-ModelScope/MATH-500"
+  },
+  "comment": "Datasets baked into the EvalScope image (see README.md). Files are pinned by sha256; refresh with `evalscope-studio bundle-datasets --write-lock` and review the diff.",
+  "datasets": {
+    "AI-ModelScope/MATH-500": {
+      "dropped": [
+        "dataset_infos.json"
+      ],
+      "files": {
+        ".gitattributes": {
+          "sha256": "a2bdf429c1bc3858213bb4b7a748fa36a71536a5a1ff98861281853c3c2be1f2",
+          "size": 2419
+        },
+        "README.md": {
+          "sha256": "5d32f78943f75423da61419c5bb98cee964d5a29183b11a5294f661fb96f69f7",
+          "size": 412
+        },
+        "dataset_infos.json": {
+          "sha256": "ea3f74ac74bf1a1de29a475eb0f7f08906f0c23fb718d4dfe16cd24d00a54b69",
+          "size": 279
+        },
+        "eval.yaml": {
+          "sha256": "3b27aa1c196f11345dd75a1333fa47044605eced79bfa2cd770ccae65fe12621",
+          "size": 949
+        },
+        "test.jsonl": {
+          "sha256": "35dc41080a3680858b27fa7e0533d2d547825316fc5dafe5d316f4ccc5a06132",
+          "size": 446564
+        }
+      },
+      "revision": "master"
+    },
+    "AI-ModelScope/gsm8k": {
+      "dropped": [],
+      "files": {
+        ".gitattributes": {
+          "sha256": "0209b6c969d1b93c1fc521b6da74b1561d6933e6be7b3a223c3aa9ef6a3f6dbc",
+          "size": 1610
+        },
+        "README.md": {
+          "sha256": "a17e882503578c9e324560630e31017617714ee025c87cf4fea6fd916895f3c1",
+          "size": 7935
+        },
+        "eval.yaml": {
+          "sha256": "a115b103292f0d24a1483de6b5eac826292bd6c66f7f9f8fc31ffbc560260984",
+          "size": 920
+        },
+        "main/test-00000-of-00001.parquet": {
+          "sha256": "ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59",
+          "size": 419088
+        },
+        "main/train-00000-of-00001.parquet": {
+          "sha256": "ea82612ea9582142387730c793eb67d3b12849002bc0b7fa6f8efafa7351419d",
+          "size": 2306545
+        },
+        "socratic/test-00000-of-00001.parquet": {
+          "sha256": "477dba7028204b465491b8f346ec774262ccd77147d942a0881e94cc6da7c99e",
+          "size": 486995
+        },
+        "socratic/train-00000-of-00001.parquet": {
+          "sha256": "54eb5fd2105a9126ac6410541b2e9dbe0199701258957c9af02d9ed675c90378",
+          "size": 2677259
+        }
+      },
+      "revision": "master"
+    },
+    "allenai/IFBench_test": {
+      "dropped": [
+        "dataset_infos.json"
+      ],
+      "files": {
+        ".gitattributes": {
+          "sha256": "d32b6fc445b70b7508f62798245790d9bf03bf7f88d27b84ce3e2844a27cbb8d",
+          "size": 3844
+        },
+        "README.md": {
+          "sha256": "c50b4a9c37dcfb64092e83f13031852e1d24521125afc587e82a38805aa5c702",
+          "size": 2870
+        },
+        "data/train-00000-of-00001.parquet": {
+          "sha256": "80037e4d99c39a55c1e2e7d5a863d8d9edeb5ebe136ba8c1e849f8c015027c6a",
+          "size": 94446
+        },
+        "dataset_infos.json": {
+          "sha256": "ac26338bd9165ad29c6a89bf5202f3a758d1294f26f23618651ef4652d51fae3",
+          "size": 229
+        },
+        "eval.yaml": {
+          "sha256": "be158740a5290bfd278851e9e68fc9b3a201db8347ae9a0bcb8238560f301b07",
+          "size": 770
+        }
+      },
+      "revision": "master"
+    },
+    "allenai/ai2_arc": {
+      "dropped": [
+        "dataset_infos.json"
+      ],
+      "files": {
+        ".gitattributes": {
+          "sha256": "53b61e55812199dea8ffe90c52485e2ec5e5bdae1eed92cab20063003da14e29",
+          "size": 3818
+        },
+        "ARC-Challenge/test-00000-of-00001.parquet": {
+          "sha256": "62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9",
+          "size": 203808
+        },
+        "ARC-Challenge/train-00000-of-00001.parquet": {
+          "sha256": "e488c1587ffdcfc8443f916c53488a95cd471c5790e0746c6bfe4cecf20962cb",
+          "size": 189909
+        },
+        "ARC-Challenge/validation-00000-of-00001.parquet": {
+          "sha256": "395a5c88d1580d69855fbaee9450270578df1ad5af6259771cd0a42c20e99f05",
+          "size": 55743
+        },
+        "ARC-Easy/test-00000-of-00001.parquet": {
+          "sha256": "4160597d618ae851c7eb04e281574f3f654776216ac6b6641588d64527b47177",
+          "size": 346257
+        },
+        "ARC-Easy/train-00000-of-00001.parquet": {
+          "sha256": "b315db8a4be597dc7daa50a4e70d48dd7c990c32085629e6ccd8c926beaa80b5",
+          "size": 330598
+        },
+        "ARC-Easy/validation-00000-of-00001.parquet": {
+          "sha256": "ed890ff1e4cef7a7140d3a30dcea3ed2c9d467c6458f447ad9ef0176d8dcbb74",
+          "size": 86080
+        },
+        "README.md": {
+          "sha256": "4a293e352253d771604725c978adcea71ee6504e89ed40e1cb0024ecafa9b37e",
+          "size": 9001
+        },
+        "dataset_infos.json": {
+          "sha256": "991b067daffd69129462f11f54f10c56b99d5d23084045f3c71e30a487c061b3",
+          "size": 675
+        }
+      },
+      "revision": "master"
+    },
+    "evalscope/aime25": {
+      "dropped": [],
+      "files": {
+        ".gitattributes": {
+          "sha256": "78413bd29b2a85d8c1658ac4c0df8cba8a8e3ad2aa880d5d3331da9dc08ee0a3",
+          "size": 3782
+        },
+        "LICENSE": {
+          "sha256": "498cdc89653a01fca77c90c94f5deb526398a1d4c0f8b54f0fdb93827dd011a9",
+          "size": 11356
+        },
+        "README.md": {
+          "sha256": "ea8589560f464f85305edd22e4f5033759561af8040aa59d8b2759b606489c10",
+          "size": 878
+        },
+        "test.jsonl": {
+          "sha256": "b4e273c02d3e7fe1b74b59eae768fc8230bfb0f79539890cb56f4361caac0331",
+          "size": 15813
+        }
+      },
+      "revision": "master"
+    },
+    "evalscope/ceval": {
+      "dropped": [],
+      "files": {
+        ".gitattributes": {
+          "sha256": "53b61e55812199dea8ffe90c52485e2ec5e5bdae1eed92cab20063003da14e29",
+          "size": 3818
+        },
+        "README.md": {
+          "sha256": "f0d79d2d4fbe7d6affb3f330819732eebd966dfee298b85369d4fffeb85a575e",
+          "size": 40123
+        },
+        "accountant/dev-00000-of-00001.parquet": {
+          "sha256": "8968397b45ecc259ef5378c57cbd1ad27c2801e63cd79dffd073684761174de9",
+          "size": 9944
+        },
+        "accountant/test-00000-of-00001.parquet": {
+          "sha256": "37e61cdf5bf63420fe45dfe5a30a306cdd165a485f7dda38b6b4c617ca757eab",
+          "size": 120915
+        },
+        "accountant/val-00000-of-00001.parquet": {
+          "sha256": "f99296e281ce47302c8fe49d5d1b3dc870677a0d926a7bef8bcbbfcee16128bd",
+          "size": 20546
+        },
+        "advanced_mathematics/dev-00000-of-00001.parquet": {
+          "sha256": "0a59067cde7957336abfb77aabb2c3b10021e9f582afeba56e4caab1e493b26b",
+          "size": 14454
+        },
+        "advanced_mathematics/test-00000-of-00001.parquet": {
+          "sha256": "a3758476b61647a8280b3b91b07f815d46258cd0a1e798db9d4b78f8237c0117",
+          "size": 29432
+        },
+        "advanced_mathematics/val-00000-of-00001.parquet": {
+          "sha256": "e05ed87c1ea558e378838ec9c33ec6aba139a65546001d61d8822cfd3df7c819",
+          "size": 7833
+        },
+        "art_studies/dev-00000-of-00001.parquet": {
+          "sha256": "0af5d1f91c3772faf68d73556d3f12f4b7b4ce0e7919b7da26961e52aa10868e",
+          "size": 6517
+        },
+        "art_studies/test-00000-of-00001.parquet": {
+          "sha256": "17e9479ec72400657424dbe732812655b14ab65989110280a377239dc2a26a89",
+          "size": 33431
+        },
+        "art_studies/val-00000-of-00001.parquet": {
+          "sha256": "8d7f0e954f19a586d05c47ef6a3fe1c5851090e3db834e3c8f693b6483b0f5aa",
+          "size": 7531
+        },
+        "basic_medicine/dev-00000-of-00001.parquet": {
+          "sha256": "ab699967a442f895b6a6381b192e5094f870c6d29d77947c1d8975c8e26fc8de",
+          "size": 7105
+        },
+        "basic_medicine/test-00000-of-00001.parquet": {
+          "sha256": "255dba5d3bfccf458fc4b8b9627bd81f5e274bc58e5df87db51dad7c0d6b0e6b",
+          "size": 24965
+        },
+        "basic_medicine/val-00000-of-00001.parquet": {
+          "sha256": "41395a18f51c704a7233046aca1961a999f784f05576de180bea58a5b2abbec0",
+          "size": 6107
+        },
+        "business_administration/dev-00000-of-00001.parquet": {
+          "sha256": "7aec080858e7149aeface031d47c2cb5ea5eca4f43b222803930f7ac60ef5c7f",
+          "size": 9966
+        },
+        "business_administration/test-00000-of-00001.parquet": {
+          "sha256": "cb452864f24eb1aff0ea67286f1ccd9aa2e2fb15ca6a650479e1c5197f6e7d1e",
+          "size": 54589
+        },
+        "business_administration/val-00000-of-00001.parquet": {
+          "sha256": "b897dc81b061d1468900b9b38f9d697e291bda5d7f5b33d5de2db12e59afc4bc",
+          "size": 11765
+        },
+        "chinese_language_and_literature/dev-00000-of-00001.parquet": {
+          "sha256": "2ace6a34b59039921df5b420eb27b61818f124d1204dcde0663522b1a16d07b5",
+          "size": 6613
+        },
+        "chinese_language_and_literature/test-00000-of-00001.parquet": {
+          "sha256": "70d7d6f575a2c48d0b781502113d69fb748f86d7392cff28f8a25eb5c28a421c",
+          "size": 29887
+        },
+        "chinese_language_and_literature/val-00000-of-00001.parquet": {
+          "sha256": "50f20440e7a7893303db46c7eb0ec3612e3ea85d0cf841cfbdd5e9898f861c9c",
+          "size": 6646
+        },
+        "civil_servant/dev-00000-of-00001.parquet": {
+          "sha256": "3d55ffa824336809eb623cd4c534142173f552c8e6e7f69e775144973103402d",
+          "size": 13146
+        },
+        "civil_servant/test-00000-of-00001.parquet": {
+          "sha256": "015630aa00e7e36494e82dc33df43afc0eb48c7d884a83536f80a0ac185d51ba",
+          "size": 145167
+        },
+        "civil_servant/val-00000-of-00001.parquet": {
+          "sha256": "7018958b189d8018836d990b139b5bc30d778ce572091f4f213ab0b7f9053e59",
+          "size": 22397
+        },
+        "clinical_medicine/dev-00000-of-00001.parquet": {
+          "sha256": "aef59d638d0dbacead75c42a579f9522e0a89d03caf734950a5c2c0938b4945f",
+          "size": 6866
+        },
+        "clinical_medicine/test-00000-of-00001.parquet": {
+          "sha256": "546522335722adee9929b48bff62f880591caaa1b6ccec1689717d16ef4e9f4a",
+          "size": 35030
+        },
+        "clinical_medicine/val-00000-of-00001.parquet": {
+          "sha256": "c8d691d83dc21f5e4de2356dcbef544dec7196c43af164e4d2b497c4eae15bb6",
+          "size": 7549
+        },
+        "college_chemistry/dev-00000-of-00001.parquet": {
+          "sha256": "4b6a5f00256257258eca5e253ac3ea95dc9d558735f47120099ed441ea4f20d0",
+          "size": 9283
+        },
+        "college_chemistry/test-00000-of-00001.parquet": {
+          "sha256": "14910c6d4de700e38c72f392aeddd43815faeda553e280ce8daf6c0124d70e1e",
+          "size": 36901
+        },
+        "college_chemistry/val-00000-of-00001.parquet": {
+          "sha256": "7da3751d4784480a07b91bd9433440f109b04951884449a0fc4ab8b7a7f378d7",
+          "size": 7916
+        },
+        "college_economics/dev-00000-of-00001.parquet": {
+          "sha256": "ab842afe0b7f7915dbc80da11debe51aefcc18cd65840b6c59c09eb502409bda",
+          "size": 10341
+        },
+        "college_economics/test-00000-of-00001.parquet": {
+          "sha256": "9e81cca6de049895a6b57936ef46c7f1de4d197022fb7182d2710601d8f4212b",
+          "size": 81419
+        },
+        "college_economics/val-00000-of-00001.parquet": {
+          "sha256": "de20bf0e060430f0f1c98e0e0040735abeb2fbaaacd3f2d54a7b137ebf244079",
+          "size": 15142
+        },
+        "college_physics/dev-00000-of-00001.parquet": {
+          "sha256": "0bb90a140fc4f6d82eeca737eb7d039b5d08e2ff5dcb1bc1a9dc710c9bd79e55",
+          "size": 9775
+        },
+        "college_physics/test-00000-of-00001.parquet": {
+          "sha256": "17ebbf4776138eff0bbae90e5d213194d948df4749ad71a57bf856dfa8e16871",
+          "size": 43439
+        },
+        "college_physics/val-00000-of-00001.parquet": {
+          "sha256": "0e81a35b2dfa7e344d3eb666cd1308990c838c181f708030fd77f9dd81ef8a83",
+          "size": 9912
+        },
+        "college_programming/dev-00000-of-00001.parquet": {
+          "sha256": "3aad496c70e72aa524ebce66648332dde3049ecf18d93a4e8c1b0a6c9cb1fb27",
+          "size": 8560
+        },
+        "college_programming/test-00000-of-00001.parquet": {
+          "sha256": "e5fc86f55e628ca58e9b2502d8d9016b702ea1d9fb5c98af9fa37741d8b9f3dd",
+          "size": 60932
+        },
+        "college_programming/val-00000-of-00001.parquet": {
+          "sha256": "23705408d1e4733ce877217c64a5e6ba21b0a8f65347ff64f1f6c7654b446377",
+          "size": 14050
+        },
+        "computer_architecture/dev-00000-of-00001.parquet": {
+          "sha256": "788f847cadd9db2c82f698ae456fa73a96b9e46186cfcfe18533b0de8f0066e8",
+          "size": 8691
+        },
+        "computer_architecture/test-00000-of-00001.parquet": {
+          "sha256": "4d786875f9a9b395fd38518dfd63cf62c98fd8dc9f65c7ec2d8887b760d5c0e4",
+          "size": 32213
+        },
+        "computer_architecture/val-00000-of-00001.parquet": {
+          "sha256": "c1c5fab4950b04a91e1f9e0f024eae1f414e33dc47a4c02ec52650d1d319ae06",
+          "size": 7875
+        },
+        "computer_network/dev-00000-of-00001.parquet": {
+          "sha256": "db2a85d61052c56940f2f8fc95eb2a8eb3f1e176800822563f4a469c4ea03f7b",
+          "size": 8917
+        },
+        "computer_network/test-00000-of-00001.parquet": {
+          "sha256": "add0701bdef50f2bac363f2c807e91880f7814e71613f1aaf6a77c25ea999f47",
+          "size": 28484
+        },
+        "computer_network/val-00000-of-00001.parquet": {
+          "sha256": "f7dd2a0760c9ef14e569d6bde56f283a701ad61934e900e0b72fd29e32fd0f02",
+          "size": 7096
+        },
+        "discrete_mathematics/dev-00000-of-00001.parquet": {
+          "sha256": "a1521caa2f359bd018d7cc47e249b8dadbbeb57c925a1b07fe4003e76822111c",
+          "size": 7074
+        },
+        "discrete_mathematics/test-00000-of-00001.parquet": {
+          "sha256": "af0a3fbd33a8aa99cd36b01c97aaee4eb899c5a23bf38abba66aa751175b117e",
+          "size": 28380
+        },
+        "discrete_mathematics/val-00000-of-00001.parquet": {
+          "sha256": "7e04bdff838a745ff7118e47070ddca409fea61fe130672577945656dd9e2903",
+          "size": 8112
+        },
+        "education_science/dev-00000-of-00001.parquet": {
+          "sha256": "1907cdc9405b013e4e9d59bd27fbd888b0e37267ac25c66befeec17d0a050554",
+          "size": 9828
+        },
+        "education_science/test-00000-of-00001.parquet": {
+          "sha256": "94dbb1eccbef4cf3ca9d1da33e0dcdc68701b6c2747bfa29abaeb8480972d164",
+          "size": 43150
+        },
+        "education_science/val-00000-of-00001.parquet": {
+          "sha256": "6f3a48fc3b60c03e44b2f32b1fdb214967e5112de3ba3631c9e3df24d1e77fe6",
+          "size": 8789
+        },
+        "electrical_engineer/dev-00000-of-00001.parquet": {
+          "sha256": "3b353d9f859b7d7c34773c30a8b407254c7e36023e4a633a1e83f6ad4ec9b200",
+          "size": 7916
+        },
+        "electrical_engineer/test-00000-of-00001.parquet": {
+          "sha256": "460ed7b2595eeb6bcb33112091af7282b8a412daa5f433643cfefd615bd09c55",
+          "size": 57135
+        },
+        "electrical_engineer/val-00000-of-00001.parquet": {
+          "sha256": "cbcca6c3a508836b21ead049b8342a380a1480f768acc6e3139873d8bccb335c",
+          "size": 11201
+        },
+        "environmental_impact_assessment_engineer/dev-00000-of-00001.parquet": {
+          "sha256": "94d8ee2f0eea89909df4cf13d317ef747604a4461935b8581c8400d4b42d372b",
+          "size": 7865
+        },
+        "environmental_impact_assessment_engineer/test-00000-of-00001.parquet": {
+          "sha256": "2f1ec9afd3c07affb5658c2800fe1003c4b2f892b96f9bb90432f8063e2f6925",
+          "size": 56255
+        },
+        "environmental_impact_assessment_engineer/val-00000-of-00001.parquet": {
+          "sha256": "73aac8698483ded8535dce22ab102081b8fa51f58442035edf46bf515518eed4",
+          "size": 10549
+        },
+        "fire_engineer/dev-00000-of-00001.parquet": {
+          "sha256": "6cba11088ec4abfbee747d273a7b2ecbb57942f5274b84878abe53c3f527f1ab",
+          "size": 7376
+        },
+        "fire_engineer/test-00000-of-00001.parquet": {
+          "sha256": "9ade7267f7756c78ef088e4efa1e34d1a54415176c868a9dfd9e20d3943ef655",
+          "size": 60694
+        },
+        "fire_engineer/val-00000-of-00001.parquet": {
+          "sha256": "a9378038b664757a83bd14355773e9849edc1e4a8030246e3e8aeeaf62a3cc18",
+          "size": 12633
+        },
+        "high_school_biology/dev-00000-of-00001.parquet": {
+          "sha256": "4332625d5b7d9698894a9d976a31b8eb8dbaf28b00eb3dfc0f56b0a588c6a81b",
+          "size": 7446
+        },
+        "high_school_biology/test-00000-of-00001.parquet": {
+          "sha256": "22503cbaff33834f967819f3805582ef6351e622bfd5ddc442745fa86ca334fb",
+          "size": 43851
+        },
+        "high_school_biology/val-00000-of-00001.parquet": {
+          "sha256": "2177aa275ad4a2f972ddfd6aa318323c15fb136608200daa237f17528a37ecdd",
+          "size": 10031
+        },
+        "high_school_chemistry/dev-00000-of-00001.parquet": {
+          "sha256": "791d406f845a4050ee892c3ef33d06319a77319a5cb657739c1ff19e4d17b3d9",
+          "size": 7292
+        },
+        "high_school_chemistry/test-00000-of-00001.parquet": {
+          "sha256": "acb8c36898272d0cde99e0b938efcc6959db62880fd4f8a21f1f5b94fa1cf3a2",
+          "size": 39006
+        },
+        "high_school_chemistry/val-00000-of-00001.parquet": {
+          "sha256": "60d20961edd3318e1cb09df44e10e0101b6ec6c97332299f030b11fc48bb1953",
+          "size": 9916
+        },
+        "high_school_chinese/dev-00000-of-00001.parquet": {
+          "sha256": "620b74b738a7634f4ba3f8fd67b84d9fbb6c0626afc8374799331ca881d99f61",
+          "size": 14698
+        },
+        "high_school_chinese/test-00000-of-00001.parquet": {
+          "sha256": "208d6e28e6006a4111916912d08d960d6853fe99e464c54426f09db320d474e5",
+          "size": 90743
+        },
+        "high_school_chinese/val-00000-of-00001.parquet": {
+          "sha256": "1b3cb0cbba7393c1a3f555dad8205899fb991bca7e4c3adb123423ae6d6069b1",
+          "size": 15628
+        },
+        "high_school_geography/dev-00000-of-00001.parquet": {
+          "sha256": "3e7fee34cc7dc75da6ac74fb183316b988f6ae5832c6cacdc9a2cc685fdd537f",
+          "size": 7906
+        },
+        "high_school_geography/test-00000-of-00001.parquet": {
+          "sha256": "bab45b5c483e2828a17405ba92344379a6de4dc6653ce4664e9eafe0504e6566",
+          "size": 34890
+        },
+        "high_school_geography/val-00000-of-00001.parquet": {
+          "sha256": "4bad8dbc69442c2e2c57cabfc0d87e9c9b68f1271d5826787af678a5eeeedd85",
+          "size": 7921
+        },
+        "high_school_history/dev-00000-of-00001.parquet": {
+          "sha256": "926f1601358349b9c715adfc84cf81f1c528ab1106c74d031cd18ff40d390408",
+          "size": 8766
+        },
+        "high_school_history/test-00000-of-00001.parquet": {
+          "sha256": "97bf3996db04e92ce67679c47313d1f6ef9078705233d945a9762b925dc6ab53",
+          "size": 48941
+        },
+        "high_school_history/val-00000-of-00001.parquet": {
+          "sha256": "67691bf762376036c778b70963fae896cf72289efefa4d6d450e9366981a8aec",
+          "size": 11031
+        },
+        "high_school_mathematics/dev-00000-of-00001.parquet": {
+          "sha256": "3a8f4c098cc7c47b8d93fa8fd116d39db8f06b1a46d2ffe3419fe79014c68061",
+          "size": 12304
+        },
+        "high_school_mathematics/test-00000-of-00001.parquet": {
+          "sha256": "e87e6eb82977defc7fe98286a881ea5c0a41c08e25f78b11cbeb495572bc88e8",
+          "size": 31435
+        },
+        "high_school_mathematics/val-00000-of-00001.parquet": {
+          "sha256": "d0d33970cb39b68d63cbdcd708099825d04118562c8d940f46805b527907d9a3",
+          "size": 9968
+        },
+        "high_school_physics/dev-00000-of-00001.parquet": {
+          "sha256": "4ee020969257ab1cb22705c91862f54e68fe9ce1061b133e63ac58f790115a8b",
+          "size": 7672
+        },
+        "high_school_physics/test-00000-of-00001.parquet": {
+          "sha256": "20b10402b1a902700fa2e54cef7d7335426b2f60a2680a6b5e15a55d98b03afa",
+          "size": 48480
+        },
+        "high_school_physics/val-00000-of-00001.parquet": {
+          "sha256": "993415a68afbc7fe93e51027da272712c805fb95c6499c27cf5217041c559b43",
+          "size": 10576
+        },
+        "high_school_politics/dev-00000-of-00001.parquet": {
+          "sha256": "4af68acf7d4f729e4380080bb8e1358c077819c1fed631119095f4243dafa17f",
+          "size": 12971
+        },
+        "high_school_politics/test-00000-of-00001.parquet": {
+          "sha256": "8fa737389c8180469dd12604126a350879c49454fb3449836921d168cdf72cd3",
+          "size": 63929
+        },
+        "high_school_politics/val-00000-of-00001.parquet": {
+          "sha256": "ecac3d54c9fd1cae10e8b9d834da29753755013c52bdafdbe5e366631b21234e",
+          "size": 12920
+        },
+        "ideological_and_moral_cultivation/dev-00000-of-00001.parquet": {
+          "sha256": "ffe00a5f10af1214075870bc00bdc6dc286219017f84d6a67ea631e1c9860045",
+          "size": 5556
+        },
+        "ideological_and_moral_cultivation/test-00000-of-00001.parquet": {
+          "sha256": "f8290d4c9851bf7b56bd5205144f273eaaa3ddd37b5a7466581769bbcd0caeae",
+          "size": 29889
+        },
+        "ideological_and_moral_cultivation/val-00000-of-00001.parquet": {
+          "sha256": "464ee51a7c011b424d0f28e58c11691c7a6a1bd3746e3118568ef8f7991d8aad",
+          "size": 7519
+        },
+        "law/dev-00000-of-00001.parquet": {
+          "sha256": "aa946c425664b8bce7ead5f23ec903a70abffaba46bb89e140ed61e03ee748fe",
+          "size": 10760
+        },
+        "law/test-00000-of-00001.parquet": {
+          "sha256": "91bf9df05a2bece3b89f2f8981d474b373c787a7795ceba5d59a9f8becc2cd94",
+          "size": 61174
+        },
+        "law/val-00000-of-00001.parquet": {
+          "sha256": "bc940e6ca738861c9204507f613feef75447d909c70996b94c8f61624c4b0d6d",
+          "size": 12126
+        },
+        "legal_professional/dev-00000-of-00001.parquet": {
+          "sha256": "e3d2fe07b6e85cec739ea9ff2ed9adcefd6b23ea9ae3ab6af220a8245cdf2841",
+          "size": 15227
+        },
+        "legal_professional/test-00000-of-00001.parquet": {
+          "sha256": "65ff9d1b476a67c348979ea46821a9810aa50437624cc9eb50b9f141ac962068",
+          "size": 92880
+        },
+        "legal_professional/val-00000-of-00001.parquet": {
+          "sha256": "07ed092ba4e5c3154bb8e54cce4dd20fcf4760f3d970704d4f4b82723bdce9c7",
+          "size": 16518
+        },
+        "logic/dev-00000-of-00001.parquet": {
+          "sha256": "4bcad55d78cf043dd89047a82c611c12c8162cba60db9b529314cd332a1434c9",
+          "size": 15004
+        },
+        "logic/test-00000-of-00001.parquet": {
+          "sha256": "c8cbd6968a36eb3ab7e3f219fc0ff7d6536f3be38f5b11c554504cc19ab1669c",
+          "size": 106529
+        },
+        "logic/val-00000-of-00001.parquet": {
+          "sha256": "e6729770934549cd4d038a6c7ae9a1448728237a262e30db87225c775aaddd05",
+          "size": 19556
+        },
+        "mao_zedong_thought/dev-00000-of-00001.parquet": {
+          "sha256": "af010d2a53a3d9c1801dadc8dd141820ddc81498ca08ce43f9b62f6407e50bef",
+          "size": 9367
+        },
+        "mao_zedong_thought/test-00000-of-00001.parquet": {
+          "sha256": "85d790a63f26d5d0f28d2a9cfc9e9c4b2a34136e4e5d6634a6067faec9f5fad2",
+          "size": 39250
+        },
+        "mao_zedong_thought/val-00000-of-00001.parquet": {
+          "sha256": "a1540f6c8692375ae3b27238da805e5e45631edd7a1751af36d52dd796d1b767",
+          "size": 9260
+        },
+        "marxism/dev-00000-of-00001.parquet": {
+          "sha256": "477593d35fe76a51d060fab5684f24a2f096b6385c2355240db6859128faf2ec",
+          "size": 7088
+        },
+        "marxism/test-00000-of-00001.parquet": {
+          "sha256": "4b063bf7dba93c55ae6bb0db14f953ef627d9afca5356c8afc4191bbbf701442",
+          "size": 30474
+        },
+        "marxism/val-00000-of-00001.parquet": {
+          "sha256": "e1bedacb86e74700b60cd1016ba68574b543f27e503e6b131ac8e976a6519e06",
+          "size": 8030
+        },
+        "metrology_engineer/dev-00000-of-00001.parquet": {
+          "sha256": "2fed7f56dd7cb99faf446c103123ce8b84ffe107f4bf49f31c63c5d8e1f2af65",
+          "size": 8780
+        },
+        "metrology_engineer/test-00000-of-00001.parquet": {
+          "sha256": "31940a5ecc45d92227f2857923f213be488eeea719c8380a9649728910875b19",
+          "size": 37170
+        },
+        "metrology_engineer/val-00000-of-00001.parquet": {
+          "sha256": "fa22568373b0394011b9984098bb4c818e2d687855ebb11722b8655f88a254d2",
+          "size": 9648
+        },
+        "middle_school_biology/dev-00000-of-00001.parquet": {
+          "sha256": "ccfa8a7260f4bd6cdf96dfdbda574ffcf2fc0939afaa95d6aa0f29ce198664df",
+          "size": 10893
+        },
+        "middle_school_biology/test-00000-of-00001.parquet": {
+          "sha256": "9bf228ba9caf8fe5e34d8be029e129a751a1ed19c84b60b29eafbdebdf13d47b",
+          "size": 39761
+        },
+        "middle_school_biology/val-00000-of-00001.parquet": {
+          "sha256": "2d50c9b8702a2b5f71d6290dee07626c78895a3878c41a386560a8da6ccf3a89",
+          "size": 9567
+        },
+        "middle_school_chemistry/dev-00000-of-00001.parquet": {
+          "sha256": "57f7eb6200f372eb1a2ba67baa97a18d3e04e196ae5b3f9c58a04c1f8465fee4",
+          "size": 10461
+        },
+        "middle_school_chemistry/test-00000-of-00001.parquet": {
+          "sha256": "a091b1b544d01025bce7e09f4bcff27486dbacd034352e37b489c9cb37237d1a",
+          "size": 39467
+        },
+        "middle_school_chemistry/val-00000-of-00001.parquet": {
+          "sha256": "a34a2b9312b8bcaf76cbf6d0fca49088bf2d001b8701d26912acb020eaf3f859",
+          "size": 9195
+        },
+        "middle_school_geography/dev-00000-of-00001.parquet": {
+          "sha256": "560fafee90c73c717eed84abbf25cd387da343ea9611c369c99717f08b658cec",
+          "size": 8167
+        },
+        "middle_school_geography/test-00000-of-00001.parquet": {
+          "sha256": "6e497cf4d274bca008b863b86a7fd97a9f2787b21b59e9d49c19249bc88f0cdf",
+          "size": 22742
+        },
+        "middle_school_geography/val-00000-of-00001.parquet": {
+          "sha256": "655590d36e68787ee87ce4ddaa54f90ddb60f477acdbf6d6e18dd1f0e2eb0f63",
+          "size": 7195
+        },
+        "middle_school_history/dev-00000-of-00001.parquet": {
+          "sha256": "a57d0b7ee192ab2287ca0c2b8028aaedca323d9cf378b4e614f76f52c37a4c1a",
+          "size": 6336
+        },
+        "middle_school_history/test-00000-of-00001.parquet": {
+          "sha256": "440ab4d70ece42e8fcc2348cb0778852f1ece6842762153f55f3b5ac3159b735",
+          "size": 40309
+        },
+        "middle_school_history/val-00000-of-00001.parquet": {
+          "sha256": "83ba0d7e3d1e05286de0794ec0202e83e74af2b777681c7c30664e96dc7e250b",
+          "size": 9991
+        },
+        "middle_school_mathematics/dev-00000-of-00001.parquet": {
+          "sha256": "a5efc62f0bc67e1bd1955f57896698129d72d8a4dd97c4971367f8387e6fbe75",
+          "size": 9777
+        },
+        "middle_school_mathematics/test-00000-of-00001.parquet": {
+          "sha256": "34151a14afee794c3b17d616e4d287e604a94d4fc368dac2b3ac09083716dd75",
+          "size": 27371
+        },
+        "middle_school_mathematics/val-00000-of-00001.parquet": {
+          "sha256": "ddd771e85a96c091f45e7ea6bb6522f74e03e93e91c48e9f3dac11b8c5db3790",
+          "size": 9448
+        },
+        "middle_school_physics/dev-00000-of-00001.parquet": {
+          "sha256": "236c03f04d55849cc0abff711b6ae428ba2b47515e5a6e9f3678821ad4a4895f",
+          "size": 10336
+        },
+        "middle_school_physics/test-00000-of-00001.parquet": {
+          "sha256": "f8eab15dde69db3eb2d032358e03860ec4a488fd196c6fd174b190c5994c9aa6",
+          "size": 40707
+        },
+        "middle_school_physics/val-00000-of-00001.parquet": {
+          "sha256": "bd9ee6cfb116711a57393c0d4cdf12fb2d0bda6c1faa13e7f364d401941e220c",
+          "size": 9782
+        },
+        "middle_school_politics/dev-00000-of-00001.parquet": {
+          "sha256": "8270da43fc576f0c91b2aefc1ed939ba7a6fca1b4bf33007b386c0a04abadb3a",
+          "size": 9475
+        },
+        "middle_school_politics/test-00000-of-00001.parquet": {
+          "sha256": "ee9c650bb167e5344c14d5c7734fc738e9e23fcb5d36806dfc9b0ddf384441f4",
+          "size": 55395
+        },
+        "middle_school_politics/val-00000-of-00001.parquet": {
+          "sha256": "db974bc6ed17192998d95f3bae187470606f42b0c7e0bf31a544fd0b69ede594",
+          "size": 11323
+        },
+        "modern_chinese_history/dev-00000-of-00001.parquet": {
+          "sha256": "b34f9346bee8f91343319b7e027258ac6953352ce37059682d162f10c6e7a8ad",
+          "size": 10464
+        },
+        "modern_chinese_history/test-00000-of-00001.parquet": {
+          "sha256": "eb1cbdf6cbd1016f62025be5600b2594a976d0ec8d78575f2f8037f9fa665eb1",
+          "size": 40333
+        },
+        "modern_chinese_history/val-00000-of-00001.parquet": {
+          "sha256": "e929497b84918ec9860925167ad1ed13362ccc6d0575b8267235647c829c374a",
+          "size": 8724
+        },
+        "operating_system/dev-00000-of-00001.parquet": {
+          "sha256": "6703adcdfe9f0d491f6543adcaa873f7e8fd8181f921d341a9ec04439cbfc4b0",
+          "size": 7737
+        },
+        "operating_system/test-00000-of-00001.parquet": {
+          "sha256": "6eff3679a30a7eb110a505e137f334470cefba29dd990a63dcee8d70b4402f8f",
+          "size": 25835
+        },
+        "operating_system/val-00000-of-00001.parquet": {
+          "sha256": "e3b4d7b1d959c06cbca221535fb84ad697f9c8b88a1f91de6a2007b3bca78840",
+          "size": 7142
+        },
+        "physician/dev-00000-of-00001.parquet": {
+          "sha256": "f3e3dbcd3b90af86df746d23c03bb59570766f0d681c1fbec79b2d5705f52543",
+          "size": 8635
+        },
+        "physician/test-00000-of-00001.parquet": {
+          "sha256": "b3aefd17ddb4a8217ad9cb37b806b37052637565c5201a53203ddac8d5847c62",
+          "size": 71869
+        },
+        "physician/val-00000-of-00001.parquet": {
+          "sha256": "edc55a74f63c3c417da5a394ec0b1441f365946f3f226ec8959449d19e2c93ec",
+          "size": 11796
+        },
+        "plant_protection/dev-00000-of-00001.parquet": {
+          "sha256": "0740722f4816efd684b9938d9eccf0fefb891ac1340195d2cc3962462e8a2020",
+          "size": 9851
+        },
+        "plant_protection/test-00000-of-00001.parquet": {
+          "sha256": "9a6000a5d83b4f9d2159538d7d27af43e744bac006b117c483a899624c136b40",
+          "size": 26584
+        },
+        "plant_protection/val-00000-of-00001.parquet": {
+          "sha256": "7db8bdf498cf8049f5ba7c94b468ce2316ac647d1e0cd723d42b42d6bf973f04",
+          "size": 7105
+        },
+        "probability_and_statistics/dev-00000-of-00001.parquet": {
+          "sha256": "344d84bc659027bf6e6b3b064e4773db5f8399012f6c73c24e1a8c447f3282c2",
+          "size": 16077
+        },
+        "probability_and_statistics/test-00000-of-00001.parquet": {
+          "sha256": "269538a8921e14c7ccfaef577de6e3ad9492894b7a00d57ca0d59dca96b2eb12",
+          "size": 38609
+        },
+        "probability_and_statistics/val-00000-of-00001.parquet": {
+          "sha256": "f1dccb78d4f9184e7fbf5fe5c7f98fa59b49db817e0cd7cf40019d95a2cf5911",
+          "size": 8668
+        },
+        "professional_tour_guide/dev-00000-of-00001.parquet": {
+          "sha256": "a884f8d1f206053020cb69d78d873dda47736585b71502734bd3aa126d388ad3",
+          "size": 7069
+        },
+        "professional_tour_guide/test-00000-of-00001.parquet": {
+          "sha256": "111d306190c3485d62a4158d21330a56887c99d627f089b5f13d6688ec00e012",
+          "size": 37285
+        },
+        "professional_tour_guide/val-00000-of-00001.parquet": {
+          "sha256": "20d71b037cee629549ac1f2d6b5c8522b693c91381ad6c15c3795cfccbc9d247",
+          "size": 7924
+        },
+        "sports_science/dev-00000-of-00001.parquet": {
+          "sha256": "68cd9a9efbc24cc91b3f17662d28eff79456aeaf701213bff818c88903de4ce8",
+          "size": 10792
+        },
+        "sports_science/test-00000-of-00001.parquet": {
+          "sha256": "a830d825b9dd7909340780c488f20ca983cebb3b44b1e5d06659681bd322b144",
+          "size": 27672
+        },
+        "sports_science/val-00000-of-00001.parquet": {
+          "sha256": "0c7ef158b24787ce1e10465571c485869f4fbc3f700f7758ca3a4f403f204a4a",
+          "size": 7031
+        },
+        "tax_accountant/dev-00000-of-00001.parquet": {
+          "sha256": "ee1a74796bd9a60d9228655a9d99b8f68f42042506494dcaee94f671685d4d0b",
+          "size": 11520
+        },
+        "tax_accountant/test-00000-of-00001.parquet": {
+          "sha256": "b1b46763c190519a94704e592052a98e7abb9f62a71d1575bdbdd1f14af00f2e",
+          "size": 116659
+        },
+        "tax_accountant/val-00000-of-00001.parquet": {
+          "sha256": "ddded210a4dd031794c47d27406b1079905ab1d6b11b7b3c116821dc0202b0f2",
+          "size": 20057
+        },
+        "teacher_qualification/dev-00000-of-00001.parquet": {
+          "sha256": "20a5d7254e1a799682186ef76322cfa31151e3849a8e9f4e18cd4f5d4284589e",
+          "size": 9121
+        },
+        "teacher_qualification/test-00000-of-00001.parquet": {
+          "sha256": "f5453c2ae95e4af8b6a47ba7d388de81b1fa27009d696a3c6f4bac8fefad9784",
+          "size": 82621
+        },
+        "teacher_qualification/val-00000-of-00001.parquet": {
+          "sha256": "d230bdc88779b5d9ea97f2967d196f7cf89f8e8838aafb64e7c157fdcfe293ee",
+          "size": 14463
+        },
+        "urban_and_rural_planner/dev-00000-of-00001.parquet": {
+          "sha256": "5b0534b1b87c213e18587995ba7b17892e120b52b4d7064fcd73655cf7e4d955",
+          "size": 8432
+        },
+        "urban_and_rural_planner/test-00000-of-00001.parquet": {
+          "sha256": "bbc6981d82d53ae970b022ff826722667b0e9d84a1afe43b05dafa12cff9d296",
+          "size": 78207
+        },
+        "urban_and_rural_planner/val-00000-of-00001.parquet": {
+          "sha256": "085be7aa2a4e22cd68fec7979132cc1205d351a216d1cb4ecb6f0bc8883d29b6",
+          "size": 14336
+        },
+        "veterinary_medicine/dev-00000-of-00001.parquet": {
+          "sha256": "fd26a4844b43413df3bcf08674dd787a64f39ce7aff2f0ad173764e5af954841",
+          "size": 8896
+        },
+        "veterinary_medicine/test-00000-of-00001.parquet": {
+          "sha256": "9ebcf8a3f566e6c1c90fb5f53a659374c0dc17b31c37c3f7e63e9f5833627c82",
+          "size": 32296
+        },
+        "veterinary_medicine/val-00000-of-00001.parquet": {
+          "sha256": "96c35c3e0dc9fc5ce4405323d56ebf3d6212eef608d224dc0a1ec53c4955555d",
+          "size": 8022
+        }
+      },
+      "revision": "master"
+    },
+    "evalscope/cmmlu": {
+      "dropped": [
+        "dataset_infos.json"
+      ],
+      "files": {
+        ".gitattributes": {
+          "sha256": "c55149a8b20a06d283e78975cc3c1e0737ecb86db62c9c4b6adeefa89a9f2197",
+          "size": 3837
+        },
+        "README.md": {
+          "sha256": "3ff869fbdfc32e5dd739ea9d51ef9adddbbbf6201a057c5b3b41c28fcd828399",
+          "size": 418
+        },
+        "data/dev-00000-of-00001.parquet": {
+          "sha256": "a0b7538cacb4eae53ee7ba0f233608172bc6dd761b555990bc7c06145ad0cc73",
+          "size": 47759
+        },
+        "data/test-00000-of-00001.parquet": {
+          "sha256": "c5e9bd42e7b3cb8ca9dd2db7fd58f9655e53cb7351115944308b7446c7107a40",
+          "size": 2092166
+        },
+        "dataset_infos.json": {
+          "sha256": "18364493523ad32a5920d541e200b0e9fad8b2c912ec995151484aa8b74ab69e",
+          "size": 290
+        }
+      },
+      "revision": "master"
+    },
+    "opencompass/humaneval": {
+      "dropped": [
+        "dataset_infos.json"
+      ],
+      "files": {
+        ".gitattributes": {
+          "sha256": "40e650854e43f5d4a0efaa68f487161e1226e22bc5480bd0effa0a8dadb5b848",
+          "size": 1174
+        },
+        "README.md": {
+          "sha256": "f81cb59f7dae73d1ee1069d7de3ba1c0f9d2bd80f4df6d6990d12bf488e5b5ef",
+          "size": 6523
+        },
+        "dataset_infos.json": {
+          "sha256": "1a137f755a8758db603f784abbb91ef748f9e5987044b44e7ee0d6b4ed314ff6",
+          "size": 269
+        },
+        "openai_humaneval/test-00000-of-00001.parquet": {
+          "sha256": "2f2871a15fbc95b6c683043359f4ed8e144c5a1c4f24f25f66bc51f598dfcfb6",
+          "size": 83920
+        }
+      },
+      "revision": "master"
+    },
+    "opencompass/ifeval": {
+      "dropped": [
+        "dataset_infos.json"
+      ],
+      "files": {
+        ".gitattributes": {
+          "sha256": "f4e703ea6e44bbebe53aceed2a89c11e40b88b7ae130c480c89860ab805ffc8f",
+          "size": 2307
+        },
+        "README.md": {
+          "sha256": "4c6d31ffc22497d7561b07cde7ea7e794f16d97541eab32f13d04fa1dc072393",
+          "size": 4455
+        },
+        "dataset_infos.json": {
+          "sha256": "0b5e77fcb888f3e781e00f102ba997edb85863a782d79f8af06c06966b9302c7",
+          "size": 223
+        },
+        "ifeval_input_data.jsonl": {
+          "sha256": "6a85310ca8ce15eff755aa08a3a4ff931c7e273e7515ebb3c492ea85fd8288f2",
+          "size": 207111
+        }
+      },
+      "revision": "master"
+    }
+  }
+}

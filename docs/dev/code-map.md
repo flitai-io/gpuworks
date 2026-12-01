@@ -182,10 +182,11 @@
 
 ## 第一方应用（`apps/`）
 
-按[应用格式](../reference/app-format.md)写的应用，每个目录一份 `compose.yaml`、一个 `Dockerfile` 和一个 Go 二进制（子命令 `serve` 是常驻的运行记录查看页，另一个是任务）。它们各自打成镜像、不经平台也能跑，所以代码不引用平台的 `internal/`（`make check-architecture` 守护，测试支撑包 `apptest` 除外）。
+按[应用格式](../reference/app-format.md)写的应用，每个目录一份 `compose.yaml` 和构建镜像的 `Dockerfile`。`gpu-burn`、`comm-test` 各是一个 Go 二进制（子命令 `serve` 是常驻的运行记录查看页，另一个是任务）。它们各自打成镜像、不经平台也能跑，所以代码不引用平台的 `internal/`（`make check-architecture` 守护，测试支撑包 `apptest` 除外）。
 
 - `gpu-burn`：GPU 烤机，任务 `burn` 包装 gpu-burn，按输出判定每张卡（gpu-burn 有 FAULTY 卡也以 0 退出）。
 - `comm-test`：集合通信测试，任务 `all-reduce` 包装不带 MPI 的 nccl-tests；多机时把 `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT` 翻译成 nccl-tests 的 `NCCL_COMM_ID` 与 `NCCL_TESTS_COMM_*`。
+- `evalscope`：模型评测，常驻服务是打了补丁的 EvalScope 加我们自己的 Eval Studio（Python 包 `studio_service/`、React 前端 `studio/`，`patches/` 是对上游的补丁，`build.sh` 构建镜像 `gpuworks/app-evalscope`）。整个应用可挂在 `GPUWORKS_BASE_PATH` 下；`studio_service/evalscope_studio/entry.py` 在有 `GPUWORKS_IDENTITY_SECRET` 时校验每个请求的身份头、拒绝跨源的写请求，`security.py` 给生成的报告等 HTML 加沙箱 CSP。只有 `spec_test.go` 是 Go；前端与 Python 的测试不在 `make test` 里，命令见它的 README。
 - `internal/runkit`：应用共用部分：从环境变量读并校验任务参数、在独立进程组里运行被包装的工具并处理 SIGTERM、每次运行一个记录目录（`runs/<id>/`，`result.json` 原子写入）、挂在 `GPUWORKS_BASE_PATH` 下的查看页（严格 CSP、模板转义、运行 id 先校验再经 `os.Root` 读文件）。
 - `internal/nvidia`：经 `nvidia-smi` 与 `CUDA_VISIBLE_DEVICES` 列出任务可见的 NVIDIA GPU。
 - `internal/apptest`：测试支撑：用平台的 `appspec` 检查每个应用的 compose 文件，并逐个比对任务声明的参数与二进制实际读取的参数表。

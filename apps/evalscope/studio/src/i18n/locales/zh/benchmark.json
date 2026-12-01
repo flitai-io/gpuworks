@@ -1,0 +1,262 @@
+{
+  "title": {
+    "new": "新建自定义基准",
+    "edit": "编辑基准：{{name}}"
+  },
+  "actions": {
+    "backToList": "返回数据集",
+    "evaluate": "去评测"
+  },
+  "steps": {
+    "files": "① 文件",
+    "mapping": "② 字段映射",
+    "scoring": "③ 提示词与评分",
+    "save": "④ 校验与保存"
+  },
+  "files": {
+    "dropAria": "上传数据文件",
+    "dropTitle": "点击或拖拽文件到这里上传",
+    "dropAppend": "点击或拖拽文件到这里，追加到该基准",
+    "dropHint": "支持 .jsonl / .csv / .tsv / .json（顶层数组），或包含它们的 .zip / .tar.gz / .tgz / .tar。可一次选多个文件，列取并集；再次选择会重新上传并替换本次上传的文件。",
+    "uploading": "上传中…",
+    "columns": {
+      "title": "列",
+      "name": "列名",
+      "types": "类型",
+      "nonEmpty": "非空数",
+      "examples": "示例",
+      "distinct": "不同值数"
+    },
+    "uploaded": {
+      "title": "本次上传：{{count}} 个文件，共 {{rows}} 行",
+      "errors": "逐行校验",
+      "errorCount": "{{count}} 处错误",
+      "clean": "无错误",
+      "errorsTitle": "文件解析发现 {{count}} 处问题（这些行不会进入基准）"
+    },
+    "existing": {
+      "title": "现有文件",
+      "name": "文件",
+      "format": "格式",
+      "rows": "行数",
+      "size": "大小",
+      "actions": "操作",
+      "remove": "标记删除",
+      "undo": "撤销",
+      "markRemove": "标记删除 {{name}}",
+      "undoRemove": "撤销删除 {{name}}",
+      "removeHint": "标记删除的文件会在保存时移除，并重新生成数据。",
+      "columnsTitle": "已保存文件的列"
+    },
+    "legacy": {
+      "title": "从原版数据集“{{name}}”转换",
+      "body": "该数据集的文件在服务器目录 {{path}}。目前没有接口能把服务器上的目录直接转成上传，请从该目录取得文件（或用原始文件）重新上传，再在下一步映射字段。",
+      "files": "目录里的文件：",
+      "unknownPath": "（未能读取）"
+    }
+  },
+  "mapping": {
+    "title": "字段映射",
+    "pickColumn": "选择列",
+    "kind": {
+      "label": "类型",
+      "qa": "问答（qa）",
+      "mcq": "选择题（mcq）",
+      "qaHelp": "问答：模型自由作答，可与参考答案比对；没有参考答案时只能用裁判或评分函数。",
+      "mcqHelp": "选择题：每题 2–10 个选项，模型选字母；答案列要能对应到某个选项。"
+    },
+    "slot": {
+      "input": "问题",
+      "choices": "选项",
+      "answer": "答案列"
+    },
+    "input": {
+      "label": "问题",
+      "mode": "问题来源",
+      "field": "列",
+      "template": "模板",
+      "fieldAria": "问题列",
+      "templateAria": "问题模板",
+      "templateHelp": "模板里用 {列名} 引用列，例如：请简要回答：{prompt}。输入 { 会列出可选的列。"
+    },
+    "reference": {
+      "label": "参考答案",
+      "none": "无",
+      "noneHint": "没有参考答案：只能用数值型裁判模板或 Python 评分函数打分。"
+    },
+    "choices": {
+      "label": "选项",
+      "mode": "选项来源",
+      "fields": "多列",
+      "field": "列表列",
+      "fieldsAria": "选项列（多选）",
+      "fieldAria": "选项列表列",
+      "fieldsPlaceholder": "按顺序选择选项列，如 A、B、C、D",
+      "fieldsHelp": "每个选项一列，按选择顺序对应 A、B、C…，空值会被跳过。",
+      "fieldHelp": "一列里放全部选项：jsonl 里是字符串数组，csv 里用 | 分隔。"
+    },
+    "answer": {
+      "label": "答案列",
+      "format": "答案格式",
+      "letter": "字母",
+      "index": "序号",
+      "text": "文本",
+      "letterHelp": "答案是选项字母，如 B。",
+      "indexHelp": "答案是选项序号，从 0 开始（0 对应 A）。",
+      "textHelp": "答案是选项原文，必须与某个选项完全相同。"
+    },
+    "system": {
+      "label": "系统提示",
+      "mode": "系统提示来源",
+      "none": "无",
+      "field": "列",
+      "value": "固定文本",
+      "fieldAria": "系统提示列",
+      "valueAria": "固定系统提示"
+    },
+    "subset": {
+      "label": "子集列",
+      "none": "不分子集",
+      "help": "子集名会转为小写，空格等符号变为 _（保留中文等非拉丁字符），最多 64 个子集。"
+    },
+    "id": {
+      "label": "ID 列",
+      "none": "用行号"
+    },
+    "keep": {
+      "label": "保留列",
+      "all": "全部",
+      "help": "保留进样本元数据的源列；不选 = 保留全部，评分函数与逐样本页可以看到。"
+    }
+  },
+  "template": {
+    "columnsAria": "可插入的列",
+    "pickColumn": "点击插入列：",
+    "noColumn": "没有匹配的列"
+  },
+  "preview": {
+    "title": "预览（前 5 行）",
+    "refreshing": "刷新中…",
+    "loading": "正在生成预览…",
+    "needUpload": "先上传文件，才能预览。",
+    "needSlots": "请先选择必填字段：{{slots}}。",
+    "noRows": "没有可预览的行。",
+    "reference": "参考答案：",
+    "subsets": "子集：",
+    "totals": "共 {{rows}} 行 · 错误 {{errors}}",
+    "errorList": "错误列表",
+    "moreErrors": "还有 {{count}} 条错误…",
+    "rowError": "第 {{line}} 行：{{message}}"
+  },
+  "prompt": {
+    "title": "提示词",
+    "template": "提示词模板",
+    "templateHelp": "用 {question} 代表问题；选择题会自动拼上选项与作答格式说明。",
+    "system": "系统提示",
+    "systemHelp": "对所有样本生效；如果字段映射里已设置系统提示，以映射为准。",
+    "previewTitle": "渲染后的消息（第一行）",
+    "previewWaiting": "先完成上传与必填字段映射，这里会显示发给模型的消息。",
+    "previewNote": "这是最终发给模型的消息，与运行时一致。"
+  },
+  "scoring": {
+    "title": "评分",
+    "required": "请至少选择一种评分方式：内置指标、Python 评分函数或裁判模板。",
+    "needsReference": "没有参考答案时，答案抽取和内置指标无法比对，请改用评分函数或裁判。",
+    "extractor": {
+      "label": "答案抽取器",
+      "none": "不抽取",
+      "help": "从模型输出里取出最终答案，再交给指标比对。"
+    },
+    "try": {
+      "open": "试抽取",
+      "title": "试抽取：{{name}}",
+      "help": "每行一条模型输出（最多 50 行），看抽取结果是否符合预期。",
+      "inputAria": "模型输出（每行一条）",
+      "placeholder": "Let me think. The answer is: Paris",
+      "run": "运行",
+      "input": "模型输出",
+      "output": "抽取结果"
+    },
+    "metrics": {
+      "label": "内置指标",
+      "placeholder": "选择指标（可多选）",
+      "help": "仅列出适用于当前类型（{{kind}}）的指标。",
+      "byScorer": "由评分函数 {{scorer}} 报告",
+      "helpWithScorer": "仅列出适用于当前类型（{{kind}}）的指标。评分函数 {{scorer}} 报告的 {{metric}} 由它计算，不再重复选。"
+    },
+    "scorer": {
+      "label": "Python 评分函数",
+      "none": "不使用",
+      "create": "新建评分函数",
+      "edit": "编辑所选评分函数"
+    },
+    "judge": {
+      "label": "裁判模板",
+      "none": "不使用",
+      "help": "用裁判模型打分；评测时需要指定裁判模型。"
+    }
+  },
+  "validation": {
+    "title": "校验结果",
+    "waiting": "还没有可校验的数据。",
+    "totalRows": "总行数",
+    "subsets": "子集分布",
+    "status": "状态",
+    "allValid": "全部有效",
+    "hasErrors": "{{count}} 行有错误",
+    "errorsBlock": "有错误的行不会进入基准；存在错误时基准会标记为不可用，修复数据或映射后才能用于评测。",
+    "errorsAria": "错误清单",
+    "errorTotal": "共 {{count}} 条错误",
+    "truncated": "仅显示前 {{count}} 条",
+    "downloadCsv": "下载错误清单（CSV）",
+    "file": "文件",
+    "line": "行",
+    "reason": "原因"
+  },
+  "save": {
+    "title": "基本信息",
+    "name": "名称",
+    "namePlaceholder": "例如 faq",
+    "nameHelp": "小写字母、数字、下划线、连字符，以字母或数字开头（最多 64 个字符）。保存后注册为 studio_{{name}}。",
+    "nameFixed": "名称创建后不能修改，注册名 studio_{{name}}。",
+    "nameInvalid": "名称不合规：只能用小写字母、数字、下划线和连字符，且以字母或数字开头",
+    "nameRequired": "请填写名称",
+    "nameTaken": "同名基准已存在，请换一个名称",
+    "displayName": "显示名",
+    "displayNameHelp": "在选择基准和结果页展示；留空则用名称。",
+    "description": "说明",
+    "create": "创建基准",
+    "update": "保存修改",
+    "problemsTitle": "还有内容需要补充",
+    "problem": {
+      "upload": "还没有上传文件",
+      "mapping": "必填的字段映射还没选完",
+      "scoring": "还没有选择评分方式（指标、评分函数或裁判）",
+      "name": "名称不合规"
+    },
+    "fix": "去修改",
+    "materializedOk": "已生成数据：{{subsets}} 个子集，共 {{rows}} 行",
+    "materializedFailed": "已保存，但有 {{count}} 行数据错误，修复后才能用于评测"
+  },
+  "materialized": {
+    "title": "当前数据",
+    "status": "状态",
+    "ok": "可用",
+    "failed": "不可用（{{count}} 行错误）",
+    "builtAt": "生成时间",
+    "revision": "版本"
+  },
+  "rows": {
+    "title": "数据行",
+    "subset": "子集",
+    "allSubsets": "全部子集",
+    "errorsOnly": "只看错误",
+    "empty": "没有数据行",
+    "line": "行",
+    "file": "文件",
+    "subsetCol": "子集",
+    "input": "问题",
+    "target": "参考答案",
+    "error": "错误"
+  }
+}

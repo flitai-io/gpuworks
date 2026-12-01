@@ -1,0 +1,144 @@
+{
+  "title": "Tasks",
+  "tab": {
+    "all": "All",
+    "running": "Running",
+    "queued": "Queued",
+    "interrupted": "Interrupted",
+    "completed": "Completed",
+    "failed": "Failed",
+    "stopped": "Stopped"
+  },
+  "tab2": {
+    "progress": "Progress",
+    "log": "Log",
+    "results": "Results",
+    "config": "Config"
+  },
+  "col": {
+    "name": "Name",
+    "model": "Model",
+    "benchmarks": "Benchmarks",
+    "progressScore": "Progress / score",
+    "score": "Primary score",
+    "duration": "Duration",
+    "created": "Created",
+    "finished": "Finished",
+    "actions": "Actions"
+  },
+  "filter": {
+    "search": "Search name, model, benchmark",
+    "model": "Model",
+    "benchmark": "Benchmark",
+    "batch": "Batch ID (Enter to filter)"
+  },
+  "action": {
+    "stop": "Stop",
+    "resume": "Resume",
+    "rerun": "Rerun",
+    "clone": "Clone as draft",
+    "results": "Results",
+    "compare": "Compare",
+    "classicReport": "Classic report",
+    "more": "More actions for {{name}}"
+  },
+  "bulk": {
+    "label": "Bulk actions",
+    "selected": "{{count}} selected:",
+    "done": "Processed {{count}} tasks",
+    "resumed": "Resumed {{count}} tasks",
+    "partial": "{{ok}} succeeded, {{failed}} failed",
+    "resultTitle": "Some tasks were not processed",
+    "ok": "OK"
+  },
+  "confirm": {
+    "delete": "Delete task “{{name}}”? Its directory (predictions, reviews, reports) is removed too.",
+    "bulkDelete": "Delete the {{count}} selected tasks? Their directories are removed too."
+  },
+  "toast": {
+    "stopping": "Stopping",
+    "resumed": "Queued; it continues where it stopped",
+    "rerun": "Created a new task with the current library versions",
+    "cloned": "Cloned as a draft",
+    "deleted": "Deleted"
+  },
+  "empty": {
+    "title": "No evaluation tasks yet",
+    "help": "Start an evaluation; its results are kept here.",
+    "filtered": "No tasks match the filters",
+    "clear": "Clear filters"
+  },
+  "needsKey": "key needed to resume",
+  "queuePosition": "#{{n}} in queue",
+  "progress": {
+    "total": "Overall progress",
+    "doneTitle": "Evaluation completed",
+    "doneHelp": "Scores, per-sample details and comparisons are on the Results tab.",
+    "viewResults": "View results",
+    "nextStep": "Next step",
+    "endedHelp": "Check the log to see what happened; to continue, use Resume above — finished samples are not requested again.",
+    "viewLog": "View log"
+  },
+  "activity": {
+    "loading": "Loading dataset {{dataset}} ({{seconds}} s so far)",
+    "loadingHelp": "Datasets are downloaded on first use; offline instances need the cache imported under Datasets.",
+    "stalled": "No sample finished for {{minutes}} min (at {{processed}}/{{total}})",
+    "stalledHelp": "The model may be thinking at length or timing out. Set Max Tokens, disable thinking or raise the timeout.",
+    "retries": "Requests were retried {{count}} times after timeouts",
+    "retriesHelp": "Timeout retries slow the run down; raise the timeout or lower the batch size."
+  },
+  "detail": {
+    "batch": "Batch",
+    "errorTitle": "Why it failed",
+    "attempts": "Attempts",
+    "resumed": "resumed",
+    "thinkingOff": "Thinking disabled (compare with the same setting only)"
+  },
+  "resume": {
+    "title": {
+      "interrupted": "Interrupted by a service restart",
+      "failed": "The task failed",
+      "stopped": "The task was stopped",
+      "queued": "Queued",
+      "starting": "Starting",
+      "running": "Running",
+      "stopping": "Stopping",
+      "completed": "Completed"
+    },
+    "help": "Resuming reuses the task directory; finished samples are not requested again.",
+    "needsKey": "This task uses an endpoint whose key is entered per run; provide it again to resume.",
+    "rerunReview": "Only re-score (no new model requests)",
+    "rerunReviewHelp": "Useful after changing the judge or scorer; it changes what is measured and the results say so."
+  },
+  "log": {
+    "label": "Task log",
+    "search": "Search the log",
+    "matches": "{{count}} matching lines",
+    "follow": "Follow",
+    "earlier": "Load {{count}} earlier lines",
+    "empty": "No log yet",
+    "range": "Lines {{from}}–{{to}} of {{total}}"
+  },
+  "config": {
+    "yaml": "TaskConfig (compiled, no secrets)",
+    "copyYaml": "Copy YAML",
+    "meta": "Run details",
+    "keySources": "Key sources",
+    "keySource": {
+      "platform_default": "platform default key",
+      "endpoint_saved": "endpoint's saved key",
+      "per_run": "entered for this run",
+      "none": "not needed"
+    },
+    "outputs": "Output directory",
+    "snapshot": "Library objects used (revision)",
+    "driftTitle": "Library objects changed since; a rerun uses the new versions",
+    "driftItem": "{{kind}} {{id}}: the task used r{{from}}, current is r{{to}}",
+    "kind": {
+      "scorer": "Scorer",
+      "benchmark": "Custom benchmark",
+      "judge": "Judge template",
+      "extractor": "Extractor"
+    }
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "button": "Preview questions",
+  "drawerTitle": "Questions · {{name}}",
+  "buttonAria": "Preview the questions of {{name}}",
+  "cancel": "Cancel",
+  "rendering": "Preparing questions",
+  "cancelled": "Preparing the questions was cancelled",
+  "summary": "{{benchmarks}} benchmark(s) · {{total}} questions · limit per subset {{limit}}",
+  "noLimit": "none",
+  "failed": "Could not build the questions of {{name}}",
+  "empty": "No question matches",
+  "total": "{{count}} questions",
+  "inexact": "{{names}}: {{reason}}",
+  "inexactReason": {
+    "custom_inference": "this benchmark has a multi-turn or custom request flow; shown is the first request sent to the model",
+    "agent_loop": "the task runs an agent loop; shown is the first request sent to the model",
+    "media": "questions contain images/audio; inline media is abbreviated and token counts cover text only"
+  },
+  "phase": {
+    "queued": "Queued",
+    "starting": "Starting",
+    "loading": "Loading/downloading dataset (subset splits)",
+    "rendering": "Building questions",
+    "resolving": "Choosing a tokenizer",
+    "tokenizing": "Counting tokens"
+  },
+  "tabs": {
+    "questions": "Questions",
+    "lengths": "Input lengths"
+  },
+  "filter": {
+    "benchmark": "Benchmark",
+    "allBenchmarks": "All benchmarks",
+    "subset": "Subset",
+    "allSubsets": "All subsets",
+    "search": "Search question text"
+  },
+  "order": {
+    "label": "Order",
+    "index": "Original",
+    "random": "Random sample",
+    "longest": "Longest first",
+    "reshuffle": "Shuffle again"
+  },
+  "sample": {
+    "tokens": "{{count}} tokens",
+    "chars": "{{count}} chars",
+    "message": "Message {{n}} ({{role}})",
+    "tools": "Tool definitions ({{count}})",
+    "choices": "Choices",
+    "reference": "Reference answer",
+    "noReference": "(none)"
+  },
+  "needsDownload": {
+    "title": "Dataset not cached: {{names}}",
+    "description": "Previews and evaluations need the dataset in the local cache first (evaluations reuse the download).",
+    "button": "Download and preview"
+  },
+  "offline": {
+    "title": "Offline: the dataset cannot be downloaded",
+    "copy": "Copy the download command of {{name}}",
+    "import": "Import a cache pack under Datasets → Built-in benchmarks"
+  },
+  "tokenizer": {
+    "mode": "Tokenizer",
+    "modes": {
+      "auto": "Automatic (model server → local tokenizer → estimate)",
+      "endpoint": "Model server /tokenize",
+      "local": "Local tokenizer",
+      "estimate": "Estimate from characters"
+    },
+    "model": "Model under test",
+    "id": "Tokenizer (optional)",
+    "idPlaceholder": "e.g. Qwen/Qwen3-8B or a local path",
+    "endpoint": "Model server {{name}}",
+    "local": "Local tokenizer {{name}}",
+    "estimate": "Estimate",
+    "exact": "exact",
+    "approx": "approximate (no chat template)",
+    "fellBack": "Skipped unavailable sources: {{reasons}}",
+    "estimateWarning": "No tokenizer is available: token counts are estimated from characters and only indicative",
+    "partial": "{{count}} question(s) could not be tokenized and were estimated from characters"
+  },
+  "lengths": {
+    "summary": "Length statistics",
+    "count": "Questions",
+    "max": "Max",
+    "mean": "Mean",
+    "chars": "{{count}} chars",
+    "context": "Model context length",
+    "contextPlaceholder": "unknown, enter it",
+    "contextIs": "context {{context}} tokens ({{source}})",
+    "noContext": "The model's context length is unknown; enter it to count over-long questions.",
+    "overContext": "About {{count}} question(s) exceed the model context ({{context}} tokens) and will fail",
+    "overBudget": "About {{count}} question(s) plus the {{maxTokens}}-token output budget exceed the context and may be cut off or fail",
+    "recount": "Count again with these settings",
+    "counting": "Counting tokens",
+    "cancelled": "Counting was cancelled",
+    "groups": "By subset",
+    "col": {
+      "group": "Benchmark / subset",
+      "over": "Over context"
+    },
+    "showLongest": "Show the longest questions",
+    "histogram": "Distribution of input tokens",
+    "tokensAxis": "Input tokens",
+    "countAxis": "Questions"
+  },
+  "contextSource": {
+    "user": "entered",
+    "endpoint": "from the model server",
+    "model_config": "from the model config"
+  },
+  "task": {
+    "title": "Questions of this task",
+    "distribution": "Length distribution",
+    "noBenchmarks": "No benchmark selected yet",
+    "notCached": "Dataset not cached: {{names}}; download it to preview the questions and their lengths",
+    "renderFailed": "Building the questions failed",
+    "summary": "{{count}} questions · input P50 {{p50}} / P90 {{p90}} / max {{max}} tokens"
+  }
+}

@@ -1,0 +1,342 @@
+{
+  "page": {
+    "title": "Scoring",
+    "subtitle": "Decides whether a model's answer is right and how many points it earns: built-in metrics, answer extraction, judge-model templates and your own Python scoring functions."
+  },
+  "tabs": {
+    "metrics": "Built-in metrics",
+    "extractors": "Answer extraction",
+    "judges": "Judge templates",
+    "scorers": "Python scorers"
+  },
+  "common": {
+    "col": {
+      "name": "Name",
+      "description": "Description",
+      "actions": "Actions"
+    },
+    "field": {
+      "name": "Name",
+      "description": "Description"
+    },
+    "nameRequired": "Enter a name",
+    "copyName": "{{name}} (copy)",
+    "deleted": "Deleted",
+    "backToList": "Back to the list",
+    "builtinNotice": "Built-in objects are read-only. “Save as” creates your own copy that you can edit freely."
+  },
+  "metrics": {
+    "intro": "Built-in metrics you can pick for a benchmark; they compare the extracted answer with the reference.",
+    "reportNamesHelp": "The “report metric” of a Python scorer must be one of these names; the report knows how to display each of them:",
+    "reportNamesLabel": "Available report metrics",
+    "empty": {
+      "title": "No built-in metrics available",
+      "description": "The server returned no metric catalog; check the Studio service version."
+    },
+    "col": {
+      "name": "Name",
+      "aliases": "Aliases",
+      "range": "Range",
+      "direction": "Direction",
+      "appliesTo": "Applies to",
+      "args": "Arguments",
+      "description": "Description"
+    },
+    "direction": {
+      "higher_is_better": "Higher is better",
+      "lower_is_better": "Lower is better"
+    },
+    "type": {
+      "qa": "Q&A (qa)",
+      "mcq": "Multiple choice (mcq)"
+    }
+  },
+  "extractor": {
+    "intro": "Model outputs often contain their reasoning. An answer extractor runs a list of steps over the output (for example drop the thinking part, then pull the final answer with a regex); only the result is compared with the reference.",
+    "new": "New extractor",
+    "empty": {
+      "title": "No answer extractors yet",
+      "description": "Create one, or use a built-in preset."
+    },
+    "col": {
+      "steps": "Steps"
+    },
+    "title": {
+      "new": "New answer extractor",
+      "edit": "Edit answer extractor",
+      "view": "Answer extractor (built-in preset)"
+    },
+    "stepsTitle": "Extraction steps",
+    "stepsHelp": "Steps run from top to bottom; each step receives the previous step's result. A step type may appear only once.",
+    "addStep": "Add step",
+    "noSteps": "No steps yet. Click “Add step” to begin.",
+    "step": {
+      "typeLabel": "Step {{n}} type",
+      "moveUp": "Move step {{n}} up",
+      "moveDown": "Move step {{n}} down",
+      "remove": "Delete step {{n}}",
+      "default": "default {{value}}",
+      "reset": "Reset to default",
+      "resetArg": "Reset {{name}} to its default",
+      "required": "“{{name}}” is required",
+      "noArgs": "This step has no arguments.",
+      "unknown": "The server catalog has no step called “{{name}}”.",
+      "duplicate": "Step “{{name}}” appears more than once; a step type may be used only once and saving will be rejected."
+    },
+    "argHelp": {
+      "regex_pattern": "Regular expression; wrap the part to keep in ( ), otherwise the whole match is used.",
+      "group_select": "Which match to take when there are several: 0 is the first, -1 the last.",
+      "fallback": "What to output when nothing matches; leave empty for an empty string.",
+      "k": "How many leading results to keep.",
+      "delimiter": "Delete this delimiter and everything before it, e.g. </think>."
+    },
+    "test": {
+      "title": "Try it",
+      "help": "Enter one model output per line and click Run to see what gets extracted. Write \\n for a line break inside one output.",
+      "sample": "Let me think. ANSWER: B\nI think it's (C)",
+      "inputLabel": "Model outputs (one per line)",
+      "count": "{{count}} outputs",
+      "tooMany": "At most {{max}} outputs are tried; the rest is ignored",
+      "needSteps": "Add at least one step on the left first.",
+      "resultLabel": "Extraction results",
+      "error": "Error",
+      "unmatched": "No match",
+      "col": {
+        "input": "Input",
+        "output": "Extracted"
+      }
+    }
+  },
+  "judge": {
+    "intro": "A judge template tells the judge model how to grade an answer: the grading prompt, the scale (what each level is worth) and the recommended judge model.",
+    "new": "New judge template",
+    "noModel": "Not set",
+    "empty": {
+      "title": "No judge templates yet",
+      "description": "Create one, or use a built-in template."
+    },
+    "col": {
+      "type": "Type",
+      "scale": "Scale size",
+      "model": "Recommended judge model"
+    },
+    "type": {
+      "pattern": "Levels (pattern)",
+      "numeric": "Direct score (numeric)"
+    },
+    "typeHelp": {
+      "pattern": "The judge picks one level from a scale you define (A/B, 0/5/10 …); each level maps to a 0–1 score.",
+      "numeric": "The judge gives a 0–1 score directly; no scale needed."
+    },
+    "title": {
+      "new": "New judge template",
+      "edit": "Edit judge template",
+      "view": "Judge template (built-in)"
+    },
+    "field": {
+      "type": "Scoring type",
+      "systemPrompt": "System prompt",
+      "systemPromptHelp": "Optional. Sent to the judge as the system message to set its role.",
+      "promptTemplate": "Prompt template",
+      "promptTemplateHelp": "The grading prompt sent to the judge. Placeholders pull in the question, the answer and so on; other curly-brace text is kept as is.",
+      "questionNote": "At evaluation time {question} is the conversation as markdown text and carries a role prefix such as “**User**:”; the preview sample below has none, so there is no need to add role labels yourself.",
+      "scale": "Scale",
+      "scaleHelp": "The label is what the judge answers, the score is the 0–1 value it maps to, and the description goes into {scale} in the prompt. 2–20 rows, labels must be unique.",
+      "requiresReference": "Needs a reference answer",
+      "requiresReferenceHelp": "When on, questions without a reference answer are not sent to the judge.",
+      "model": "Recommended judge model",
+      "modelHelp": "Used when the task does not name a judge model itself.",
+      "generation": "Generation parameters (JSON)",
+      "generationHelp": "Sampling parameters of the judge model, such as temperature or max_tokens. Leave empty for defaults.",
+      "repeats": "Repeats",
+      "repeatsHelp": "How many times the judge grades the same question.",
+      "aggregation": "Aggregation",
+      "aggregationHelp": "How repeated gradings are combined into one score."
+    },
+    "aggregation": {
+      "mean": "Mean",
+      "max": "Max",
+      "min": "Min",
+      "median": "Median"
+    },
+    "insertHint": "Insert a placeholder (appended at the end):",
+    "insert": "Insert {{name}}",
+    "placeholderHelp": {
+      "question": "The question",
+      "pred": "The model's answer (required)",
+      "gold": "The reference answer",
+      "scale": "The grading criteria generated from the scale below"
+    },
+    "numericNote": "A direct-score judge needs no scale: it answers with a score between 0 and 1.",
+    "issue": {
+      "missingPred": "The prompt template must contain {pred}, otherwise the judge cannot see the model's answer.",
+      "missingGold": "“Needs a reference answer” is on but the template has no {gold}; the judge cannot see the reference.",
+      "missingScale": "This level-based template has no {scale}, so the judge will not see what each level means.",
+      "genConfig": "Generation parameters must be a JSON object, e.g. {\"temperature\": 0}"
+    },
+    "defaults": {
+      "promptTemplate": "Judge whether the response is correct, using the reference answer.\n[Question]\n{question}\n[Reference]\n{gold}\n[Response]\n{pred}\n\nCriteria:\n{scale}",
+      "labelCorrect": "The response is correct",
+      "labelWrong": "The response is wrong"
+    },
+    "scale": {
+      "label": "Label",
+      "score": "Score (0–1)",
+      "description": "Description",
+      "labelN": "Level {{n}} label",
+      "scoreN": "Level {{n}} score",
+      "descriptionN": "Level {{n}} description",
+      "moveUp": "Move level {{n}} up",
+      "moveDown": "Move level {{n}} down",
+      "remove": "Delete level {{n}}",
+      "add": "Add level",
+      "errEmpty": "The label cannot be empty",
+      "errDuplicate": "Labels must be unique",
+      "errRange": "The score must be between 0 and 1",
+      "errCount": "A scale needs 2–20 levels"
+    },
+    "sample": {
+      "question": "question",
+      "pred": "model answer",
+      "gold": "reference answer"
+    },
+    "preview": {
+      "title": "Preview",
+      "help": "Fills the placeholders with the sample below and shows the prompt the judge will actually receive (no model is called).",
+      "system": "System prompt",
+      "fullPrompt": "Full prompt",
+      "formatTitle": "Reply format appended automatically",
+      "formatLegend": "The highlighted part is the reply-format requirement appended automatically so the judge answers in a fixed JSON shape.",
+      "sample": {
+        "question": "What is 2 + 3?",
+        "pred": "The answer is 5",
+        "gold": "5"
+      }
+    },
+    "test": {
+      "title": "Test run",
+      "help": "Let a real judge model grade the rows below (up to 5) to check the prompt and the scale.",
+      "model": "Judge model",
+      "needModel": "Choose a judge model first.",
+      "rowN": "Row {{n}}",
+      "removeRow": "Delete row {{n}}",
+      "cell": "Row {{n}} {{field}}",
+      "addRow": "Add row",
+      "maxRows": "At most {{max}} rows",
+      "run": "Run test",
+      "resultLabel": "Test results",
+      "col": {
+        "verdict": "Verdict",
+        "score": "Score",
+        "reasoning": "Reasoning",
+        "latency": "Latency",
+        "raw": "Raw reply"
+      }
+    }
+  },
+  "scorer": {
+    "intro": "Write a Python score() function to decide how each question is scored. Good for keyword hits, numeric tolerance, structured-output comparison and other cases the built-in metrics do not cover.",
+    "new": "New scorer",
+    "empty": {
+      "title": "No scorers yet",
+      "description": "Create one; the editor starts from a commented template and has examples."
+    },
+    "col": {
+      "reportMetric": "Report metric",
+      "usedBy": "Used by"
+    },
+    "usedBenchmark": "benchmark {{name}}",
+    "usedTemplate": "template {{name}}",
+    "unused": "Not used",
+    "title": {
+      "new": "New scorer",
+      "edit": "Edit scorer"
+    },
+    "nameHelp": "Lowercase letters, digits, underscores or hyphens, starting with a letter or digit, up to 64 characters. It cannot be renamed later.",
+    "nameLocked": "A scorer cannot be renamed after creation.",
+    "nameInvalid": "Use lowercase letters, digits, underscores and hyphens only, starting with a letter or digit (max 64 characters)",
+    "reportMetric": "Report metric",
+    "reportMetricHelp": "Which metric name the score is filed under in the report.",
+    "code": "scorer.py",
+    "codeHelp": "Must define a top-level function score(sample, prediction, extracted, reference). Saving only checks the syntax; nothing is executed.",
+    "help": {
+      "button": "Help",
+      "title": "Scorer help",
+      "applied": "Replaced with the example code",
+      "contractTitle": "Function contract",
+      "contractIntro": "The code needs a top-level function score, called once per question, with exactly four parameters:",
+      "arg": {
+        "sample": "the full source row (dict); custom benchmarks only, {} for built-in ones.",
+        "prediction": "the raw model output (str).",
+        "extracted": "the answer after extraction (str).",
+        "reference": "the reference answer: a string; the option letter for multiple choice; a list when there are several answers."
+      },
+      "returns": "Return one of:",
+      "returnNumber": "a number between 0 and 1, e.g. 1.0 or 0.5.",
+      "returnBool": "a bool: True counts as 1, False as 0.",
+      "returnDict": "a dict with a reason; put numbers in extra under metric names from the catalog, other keys are only recorded as diagnostics.",
+      "raise": "Raising an exception excludes the question and records the reason.",
+      "limits": "Code size limit is 256 KiB. Test runs execute in a separate process under an overall timeout.",
+      "examplesTitle": "Examples",
+      "useExample": "Use this example",
+      "useExampleN": "Use example: {{name}}",
+      "example": {
+        "keywords": {
+          "title": "Keyword hits",
+          "desc": "The reference is a comma separated keyword list; the share found in the answer is the score."
+        },
+        "numeric": {
+          "title": "Numeric tolerance",
+          "desc": "Convert the extracted answer and the reference to numbers; within 1% relative error scores 1."
+        },
+        "jsonFields": {
+          "title": "JSON field comparison",
+          "desc": "Parse the output and the reference as JSON and compare field by field; the share of correct fields is the score."
+        }
+      }
+    },
+    "test": {
+      "title": "Test run",
+      "help": "Run the current code on a few sample rows (or real samples of a finished task) without saving first.",
+      "modeLabel": "Sample source",
+      "modeRows": "Hand-written rows",
+      "modeTask": "Import from a task",
+      "noRows": "No sample rows yet",
+      "addRow": "Add row",
+      "removeRow": "Delete row {{n}}",
+      "cell": "Row {{n}} {{field}}",
+      "badSample": "Row {{n}}: sample is not a valid JSON object",
+      "badReference": "Row {{n}}: reference is not valid JSON",
+      "taskHelp": "Takes rows from the per-sample records of a finished task (sample is the source data row; prediction / extracted / reference come from the evaluation record).",
+      "task": "Finished task",
+      "taskPlaceholder": "Choose a task",
+      "noTasks": "No finished tasks yet",
+      "benchmark": "Benchmark",
+      "benchmarkPlaceholder": "Choose a task first",
+      "limit": "Take at most",
+      "onlyWrong": "Wrong answers only",
+      "taskNote": "The server picks the rows from the task records; the result table shows each row's extracted answer and reference, and expanding a row shows the model output and the source row.",
+      "loadError": "The code could not be loaded",
+      "timedOut": "The test run timed out",
+      "timedOutHelp": "The limit is set by the server's EVALSCOPE_STUDIO_SCORER_TIMEOUT, 20 seconds by default; rows that finished are shown. Look for an infinite loop or very slow logic.",
+      "stdout": "Standard output (print)",
+      "summaryLine": "{{rows}} rows, {{ok}} succeeded, {{failed}} failed, mean score {{mean}}",
+      "ok": "Succeeded",
+      "failed": "Failed",
+      "errorAtLine": "{{type}}: {{message}} (line {{line}})",
+      "errorPlain": "{{type}}: {{message}}",
+      "col": {
+        "status": "Status",
+        "score": "Score",
+        "reason": "Reason",
+        "extra": "Extra metrics",
+        "duration": "Time",
+        "error": "Error",
+        "extracted": "Extracted",
+        "reference": "Reference"
+      },
+      "prediction": "Model output",
+      "sampleRow": "Source row (sample)"
+    }
+  }
+}

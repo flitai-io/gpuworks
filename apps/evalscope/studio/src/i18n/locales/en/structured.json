@@ -1,0 +1,267 @@
+{
+  "kind": {
+    "tool_call": "Tool calling (tool_call)",
+    "toolCallHelp": "Tool calling: each row gives the conversation (question or messages), the available tools (OpenAI tool definitions) and the expected tool_calls (or \"no call\"). Requests carry the tools and replies are scored by matching the calls — no regex extraction."
+  },
+  "slot": {
+    "messages": "messages",
+    "tools": "tools",
+    "toolCalls": "expected tool_calls or should-call"
+  },
+  "mapping": {
+    "source": "Conversation",
+    "sourceQuestion": "Question column (optional system prompt)",
+    "sourceMessages": "messages column (multi-turn)",
+    "messages": "messages column",
+    "messagesHelp": "OpenAI chat messages (a JSON array or its string); roles system/user/assistant/tool.",
+    "tools": "tools column",
+    "toolsHelp": "OpenAI tool definitions: [{\"type\": \"function\", \"function\": {\"name\", \"description\", \"parameters\"}}]; may differ per row.",
+    "toolCalls": "Expected tool_calls column",
+    "toolCallsHelp": "[{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}]; OpenAI's function shape works too. Empty means no tool should be called.",
+    "shouldCall": "Should-call column (optional)",
+    "shouldCallHelp": "Yes/no (true/false, 1/0, yes/no). Blank rows follow the expected calls; \"yes\" without expected calls accepts any call that fits the tool definitions.",
+    "shouldCallNone": "Not used (follow the expected calls)",
+    "formatHelp": "Map the expected calls, the should-call column, or both."
+  },
+  "settings": {
+    "title": "Structured output (JSON)",
+    "enable": "Ask the model to answer in JSON",
+    "enableHelp": "The answer is read from a JSON field (configurable path) instead of being pulled out of free text with a regex, so longer thinking or longer outputs do not break scoring.",
+    "mode": "Constraint",
+    "modeSchema": "Constrained decoding: requests carry response_format (json_schema) and the engine keeps the output to the schema (recommended)",
+    "modePrompt": "Prompt only: ask for JSON after the question and parse leniently (code fences stripped, first JSON object taken)",
+    "modeSchemaShort": "Constrained (response_format)",
+    "modePromptShort": "JSON asked in the prompt",
+    "fallback": "Fall back to \"prompt only\" when the engine does not support the constraint (fallbacks and parse failures are reported)",
+    "thinkingTitle": "What about thinking models?",
+    "thinkingHelp": "Constrained decoding forces JSON from the first output token. For a thinking model to think first and then answer in JSON, the deployment needs a reasoning parser (e.g. vLLM --reasoning-parser qwen3) so the thinking goes to the reasoning field; otherwise the constraint makes the model skip thinking and answer in JSON right away. You can also disable thinking, or keep the reasoning field in the schema so the model reasons inside the JSON. Every sample of the results is labelled with its constraint mode.",
+    "schema": "JSON Schema",
+    "schemaAuto": "Automatic",
+    "schemaCustom": "Custom",
+    "schemaHelp": "Draft 2020-12; fully validated by the server on save. Custom schemas are not sent as strict (OpenAI's strict mode needs additionalProperties: false).",
+    "schemaEditor": "JSON Schema editor",
+    "insertExample": "Insert example",
+    "insertAuto": "Start from the automatic schema",
+    "format": "Format",
+    "autoMcq": "Multiple choice: {\"reasoning\": string, \"answer\": enum of option letters}, letters per question.",
+    "autoQa": "Question answering: {\"reasoning\": string, \"answer\": string}.",
+    "answerPath": "Answer field path",
+    "answerPathHelp": "The field the benchmark's metrics (or Python scorer) compare, e.g. answer, result.choice, items[0].name.",
+    "scorer": "Scoring",
+    "tryOut": "Try it",
+    "tryOutTitle": "Try out: structured output scoring"
+  },
+  "schema": {
+    "notJson": "Not valid JSON: {{message}}",
+    "notObject": "A JSON Schema must be an object",
+    "badType": "Unknown type \"{{type}}\""
+  },
+  "scorer": {
+    "metrics": "Benchmark metrics on the answer field (default)",
+    "json_valid": "Valid JSON",
+    "json_schema": "JSON Schema validation",
+    "fields": "Field comparison"
+  },
+  "scorerHelp": {
+    "metrics": "The answer field's value goes to the benchmark's metrics (e.g. accuracy) or Python scorer.",
+    "json_valid": "1 when a JSON object or array can be parsed.",
+    "json_schema": "1 when the parsed output fits the JSON Schema above; each violation is listed.",
+    "fields": "Compare field by field; 1 when all pass, the passing share is reported as normalized_score. A blank expected value is taken from the reference (JSON) at the same path, or is the reference itself when it is not JSON."
+  },
+  "fields": {
+    "empty": "No fields yet",
+    "path": "Field path",
+    "pathAria": "Path of field {{n}}",
+    "compare": "Comparison",
+    "compareAria": "Comparison of field {{n}}",
+    "expected": "Expected (optional)",
+    "expectedAria": "Expected value of field {{n}}",
+    "fromReference": "From the reference",
+    "tolerance": "Tolerance",
+    "toleranceAria": "Tolerance of field {{n}}",
+    "normalize": "String normalisation",
+    "normalizeAria": "Normalisation of field {{n}}",
+    "remove": "Remove field {{n}}",
+    "add": "Add field",
+    "help": "Expected values may be JSON (e.g. [\"a\",\"b\"], 42), otherwise text; regex patterns go into the expected value."
+  },
+  "compare": {
+    "exact": "Exactly equal",
+    "number": "Number (tolerance)",
+    "set": "Same set",
+    "subset": "Subset (output ⊆ expected)",
+    "superset": "Superset (output ⊇ expected)",
+    "regex": "Regex match"
+  },
+  "normalize": {
+    "none": "As is",
+    "trim": "Trim and collapse spaces",
+    "trim_lower": "Trim and ignore case"
+  },
+  "tool": {
+    "title": "Tool-call scoring",
+    "engineTitle": "The deployment must have tool calling enabled",
+    "engineHelp": "For example vLLM with --enable-auto-tool-choice --tool-call-parser hermes (the parser depends on the model family). One minimal tools request probes the engine before tasks are created; an engine without tool calling is refused, so \"engine not enabled\" never shows up as \"the model cannot call tools\".",
+    "toolChoice": "tool_choice",
+    "toolChoiceHelp": {
+      "auto": "auto: the model decides whether to call (needed for rows that expect no call).",
+      "required": "required: the model must call a tool (vLLM uses constrained decoding; no auto parser flag needed).",
+      "none": "none: the model gets no tools (control run)."
+    },
+    "arguments": "Argument types",
+    "loose": "Loose (\"5\" equals 5, \"true\" equals true)",
+    "strict": "Strict (JSON types must match too)",
+    "order": "Order of several calls",
+    "orderAny": "Any order",
+    "orderStrict": "In order",
+    "ignore": "Ignored arguments",
+    "ignoreHelp": "Argument paths such as unit or options.verbose; a bare name is ignored at any depth. Press Enter to add.",
+    "tolerance": "Numeric tolerance",
+    "normalize": "String normalisation",
+    "allowExtraArgs": "Accept arguments beyond the expected ones (e.g. optional parameters)",
+    "allowExtraCalls": "Accept calls beyond the expected ones",
+    "validateSchema": "Also validate arguments against the tool definition (JSON Schema)",
+    "tryOutTitle": "Try out: tool-call matching"
+  },
+  "trial": {
+    "result": "Result",
+    "category": "Error",
+    "answer": "Parsed answer / calls",
+    "problems": "Problems",
+    "helpJson": "Paste model outputs and references; they are parsed and scored by exactly the code a run uses.",
+    "helpTool": "Give the model's tool_calls and the expected calls as JSON; blank expected calls mean no call should be made. Add the tool definitions to validate the arguments.",
+    "row": "Row {{n}}",
+    "removeRow": "Remove row {{n}}",
+    "outputAria": "Model output of row {{n}}",
+    "referenceAria": "Reference of row {{n}}",
+    "reference": "Reference",
+    "choicesAria": "Options of row {{n}}",
+    "choices": "Options (| separated)",
+    "callsAria": "Model tool_calls of row {{n}}",
+    "calls": "The model's tool_calls (JSON)",
+    "expectedAria": "Expected calls of row {{n}}",
+    "expected": "Expected tool_calls (JSON; blank = no call)",
+    "expectCall": "Should call:",
+    "expectCallOption": {
+      "auto": "Follow the expected calls",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "toolsAria": "Tool definitions of row {{n}}",
+    "tools": "tools (JSON, optional)",
+    "addRow": "Add row",
+    "run": "Run",
+    "summary": "{{rows}} rows: {{passed}} passed, {{failed}} failed"
+  },
+  "mode": {
+    "constrained": "Constrained",
+    "prompt_fallback": "Fell back to prompt",
+    "prompt": "Prompt only",
+    "tools": "Tool calls",
+    "trial": "Try-out"
+  },
+  "modeHelp": {
+    "constrained": "The request carried response_format (json_schema); the engine constrained the output",
+    "prompt_fallback": "The engine rejected response_format; JSON was asked for in the prompt and parsed leniently",
+    "prompt": "JSON was asked for in the prompt (as configured) and parsed leniently",
+    "tools": "The request carried tools; the reply's tool_calls were scored",
+    "trial": "Try-out, no model call"
+  },
+  "category": {
+    "invalid_json": "Not valid JSON",
+    "schema_mismatch": "Schema mismatch",
+    "missing_field": "Missing field",
+    "field_mismatch": "Field differs",
+    "wrong_answer": "Wrong answer",
+    "missing_call": "No call",
+    "unexpected_call": "Unexpected call",
+    "wrong_function": "Wrong function",
+    "wrong_arguments": "Wrong arguments",
+    "invalid_arguments": "Arguments not JSON",
+    "schema_violation": "Violates tool schema",
+    "call_count": "Wrong number of calls",
+    "order_mismatch": "Wrong order",
+    "request_error": "Request failed (not scored)"
+  },
+  "check": {
+    "unscored": "Not judged",
+    "pass": "Pass",
+    "fail": "Fail"
+  },
+  "parseHow": {
+    "direct": "Whole output is JSON",
+    "fenced": "From a code fence",
+    "embedded": "Cut out of the text"
+  },
+  "view": {
+    "path": "Field",
+    "expected": "Expected",
+    "actual": "Model output",
+    "state": "Comparison",
+    "noCalls": "(no calls)",
+    "fallback": "This sample fell back to the prompt mode because:",
+    "shouldNotCall": "No tool call is expected for this sample",
+    "expectedCalls": "Expected calls",
+    "actualCalls": "The model's calls",
+    "problems": "Problems",
+    "notParsed": "No JSON could be parsed from the output",
+    "parsed": "Parsed JSON",
+    "answer": "Answer field",
+    "diff": "Difference to the expected value"
+  },
+  "diff": {
+    "same": "Same",
+    "differs": "Differs",
+    "missing": "Missing in output",
+    "extra": "Extra in output"
+  },
+  "probe": {
+    "running": "Checking whether the model's engine supports tool calls / JSON constraints…",
+    "toolsOk": "Checked: the engine supports tool calls",
+    "tools": {
+      "not_enabled": "This deployment does not have tool calling enabled; tool calls cannot be evaluated",
+      "parser_missing": "This deployment has no tool-call parser (the model wrote the call into its text); tool calls cannot be evaluated",
+      "no_call": "The model did not call the tool during the check, so tool support is unconfirmed (you can continue)"
+    },
+    "toolsHint": "Enable tool calling in the deployment's arguments, e.g. vLLM: --enable-auto-tool-choice --tool-call-parser hermes (the parser depends on the model family), restart it and check again.",
+    "retry": "Check again",
+    "unknown": "Could not check the model's engine",
+    "jsonOk": "Checked: the engine supports JSON Schema constraints (response_format)",
+    "json": {
+      "rejected": "The engine does not support response_format: benchmarks with fallback on will ask for JSON in the prompt",
+      "not_json": "The engine accepted response_format but did not answer in JSON; the constraint may have no effect"
+    },
+    "perRun": "This endpoint's key is given per run; tool support is checked when the task is created"
+  },
+  "summary": {
+    "titleJson": "Structured output",
+    "titleTool": "Tool calls",
+    "passed": "Passed",
+    "failed": "Failed",
+    "parseFailures": "Parse failures",
+    "modes": "Constraint modes",
+    "fallback": "The engine rejected response_format; the run fell back to the prompt mode",
+    "categories": "Errors (click to filter):",
+    "noErrors": "No failed samples",
+    "clear": "Clear filter"
+  },
+  "tab": {
+    "label": "Structured & tool calls",
+    "intro": "Built-in structured scorers, chosen in the Scoring step of a custom benchmark (JSON scorers for question/multiple-choice benchmarks, tool-call matching for tool-call benchmarks). Try them on the right.",
+    "categories": "Error categories",
+    "code": "Code",
+    "meaning": "Meaning",
+    "playground": "Playground",
+    "kind": "Scorer type",
+    "kindJson": "JSON output",
+    "kindTool": "Tool calls",
+    "questionType": "Question type"
+  },
+  "task": {
+    "toolNote": "Needs tool calling on the deployment; checked before the task is created",
+    "customStructured": "JSON output (benchmark setting)",
+    "json": "Answer in JSON",
+    "fallback": "Fall back if unsupported",
+    "jsonNote": "The answer is the JSON answer field (option letter), no regex extraction"
+  }
+}

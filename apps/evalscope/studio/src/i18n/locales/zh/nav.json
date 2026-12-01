@@ -1,0 +1,20 @@
+{
+  "main": "主导航",
+  "overview": "概览",
+  "tasks": "任务",
+  "compare": "结果对比",
+  "datasets": "数据集",
+  "scoring": "评分方法",
+  "endpoints": "模型端点",
+  "templates": "模板",
+  "newEval": "新建评测",
+  "language": "界面语言",
+  "classic": "切换到经典界面",
+  "classicHint": "打开 EvalScope 原版界面（压测、原版报告等）",
+  "openMenu": "打开菜单",
+  "activeCount": "{{count}} 个任务进行中",
+  "notFound": {
+    "title": "页面不存在",
+    "back": "返回概览"
+  }
+}

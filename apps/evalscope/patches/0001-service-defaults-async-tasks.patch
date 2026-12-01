@@ -1,0 +1,1861 @@
+diff --git a/evalscope/service/api_models/__init__.py b/evalscope/service/api_models/__init__.py
+index d4fd8d8..64f1609 100644
+--- a/evalscope/service/api_models/__init__.py
++++ b/evalscope/service/api_models/__init__.py
+@@ -45,6 +45,7 @@ from .reports import (
+     ReportSummary,
+     ValueRange,
+ )
++from .service import ServiceDefaultsResponse, TaskListResponse, TaskSummary
+ 
+ 
+ class WebApiContracts(BaseModel):
+@@ -89,6 +90,9 @@ class WebApiContracts(BaseModel):
+     value_range: ValueRange
+     report_metric: ReportMetric
+     execution_summary: ExecutionSummary
++    service_defaults_response: ServiceDefaultsResponse
++    task_summary: TaskSummary
++    task_list_response: TaskListResponse
+ 
+ 
+ __all__ = [
+@@ -111,6 +115,9 @@ __all__ = [
+     'PerfRunsListResponse',
+     'PredictionsResponse',
+     'ProgressResponse',
++    'ServiceDefaultsResponse',
++    'TaskListResponse',
++    'TaskSummary',
+     'TaskStatusResponse',
+     'WebApiContracts',
+ ]
+diff --git a/evalscope/service/api_models/service.py b/evalscope/service/api_models/service.py
+new file mode 100644
+index 0000000..d4721cf
+--- /dev/null
++++ b/evalscope/service/api_models/service.py
+@@ -0,0 +1,31 @@
++from typing import List, Literal, Optional
++
++from .common import ApiResponseModel
++
++
++class ServiceDefaultsResponse(ApiResponseModel):
++    """Deployment defaults for the model endpoint; the key itself is never exposed."""
++
++    api_url: Optional[str] = None
++    has_api_key: bool
++    models: List[str]
++
++
++class TaskSummary(ApiResponseModel):
++    task_id: str
++    scope: Literal['eval', 'perf']
++    status: Literal['pending', 'running', 'completed', 'error', 'stopped', 'interrupted']
++    percent: Optional[float] = None
++    processed_count: Optional[int] = None
++    total_count: Optional[int] = None
++    created_at: Optional[str] = None
++    updated_at: Optional[str] = None
++    model: Optional[str] = None
++    datasets: Optional[List[str]] = None
++    resumable: bool
++    needs_api_key: bool
++    error: Optional[str] = None
++
++
++class TaskListResponse(ApiResponseModel):
++    tasks: List[TaskSummary]
+diff --git a/evalscope/service/app.py b/evalscope/service/app.py
+index 453d231..7d56a6d 100644
+--- a/evalscope/service/app.py
++++ b/evalscope/service/app.py
+@@ -11,7 +11,7 @@ from evalscope.utils.logger import get_logger
+ from evalscope.version import __version__
+ 
+ from .api_models import ConfigResponse
+-from .blueprints import bp_eval, bp_perf, bp_reports
++from .blueprints import bp_eval, bp_perf, bp_reports, bp_service
+ from .responses import json_response
+ from .utils import OUTPUT_DIR as _DEFAULT_ROOT
+ 
+@@ -54,6 +54,7 @@ def create_app(outputs: str = None):
+     app.register_blueprint(bp_eval)
+     app.register_blueprint(bp_perf)
+     app.register_blueprint(bp_reports)
++    app.register_blueprint(bp_service)
+ 
+     @app.route('/health', methods=['GET'])
+     def health_check():
+@@ -94,12 +95,17 @@ def create_app(outputs: str = None):
+                     'GET  /api/v1/config': 'Get runtime configuration',
+                     'GET  /api/v1/reports/media/file': 'Serve a local media file (image/audio/video) by path',
+                     'POST /api/v1/eval/invoke': 'Run model evaluation task (blocking)',
++                    'POST /api/v1/eval/invoke/async': 'Start model evaluation task in the background',
++                    'GET  /api/v1/eval/result': 'Get the final result of a finished evaluation task',
+                     'GET  /api/v1/eval/benchmarks': 'List supported benchmarks with descriptions',
+                     'GET  /api/v1/eval/log': 'Get evaluation log',
+                     'GET  /api/v1/eval/progress': 'Get real-time evaluation progress',
+                     'GET  /api/v1/eval/report': 'Get HTML evaluation report',
+                     'POST /api/v1/eval/resume/invoke': 'Resume a previous evaluation (blocking)',
++                    'POST /api/v1/eval/resume/invoke/async': 'Resume a previous evaluation in the background',
+                     'POST /api/v1/perf/invoke': 'Run performance benchmark task (blocking)',
++                    'POST /api/v1/perf/invoke/async': 'Start performance benchmark task in the background',
++                    'GET  /api/v1/perf/result': 'Get the final result of a finished perf task',
+                     'GET  /api/v1/perf/log': 'Get performance benchmark log',
+                     'GET  /api/v1/perf/progress': 'Get real-time performance benchmark progress',
+                     'GET  /api/v1/perf/report': 'Get HTML performance benchmark report',
+@@ -120,6 +126,9 @@ def create_app(outputs: str = None):
+                     'GET  /api/v1/reports/runs/<run_id>/models/<model_id>/charts/<chart_type>': 'Render a single-report chart',  # noqa: E501
+                     'GET  /api/v1/reports/runs/<run_id>/html': 'Get HTML report file',
+                     'GET  /api/v1/reports/charts/<chart_type>': 'Render a multi-report comparison chart',
++                    'GET  /api/v1/service/defaults': 'Get default endpoint URL, key presence and models',
++                    'GET  /api/v1/service/tasks': 'List evaluation and perf tasks (running, interrupted, ...)',
++                    'GET  /api/v1/service/tasks/<task_id>': 'Get the status of one task',
+                 },
+             }
+         ), 404
+@@ -155,6 +164,9 @@ def run_service(host: str = '0.0.0.0', port: int = 9000, debug: bool = False, ou
+     logger.info('  GET  /api/v1/eval/progress           - Get real-time evaluation progress')
+     logger.info('  GET  /api/v1/eval/report             - Get HTML evaluation report')
+     logger.info('  POST /api/v1/eval/resume/invoke      - Resume a previous evaluation (blocking)')
++    logger.info('  POST /api/v1/{eval,perf}/invoke/async - Start a task in the background')
++    logger.info('  GET  /api/v1/service/tasks           - List tasks (running, interrupted, ...)')
++    logger.info('  GET  /api/v1/service/defaults        - Default endpoint and models')
+     logger.info('  POST /api/v1/perf/invoke             - Run performance benchmark task (blocking)')
+     logger.info('  GET  /api/v1/perf/log                - Get performance benchmark log')
+     logger.info('  GET  /api/v1/perf/progress           - Get real-time performance benchmark progress')
+diff --git a/evalscope/service/blueprints/__init__.py b/evalscope/service/blueprints/__init__.py
+index 426e483..29cfd4e 100644
+--- a/evalscope/service/blueprints/__init__.py
++++ b/evalscope/service/blueprints/__init__.py
+@@ -4,5 +4,6 @@
+ from .eval import bp_eval
+ from .perf import bp_perf
+ from .reports import bp_reports
++from .service import bp_service
+ 
+-__all__ = ['bp_eval', 'bp_perf', 'bp_reports']
++__all__ = ['bp_eval', 'bp_perf', 'bp_reports', 'bp_service']
+diff --git a/evalscope/service/blueprints/eval.py b/evalscope/service/blueprints/eval.py
+index 7a6ca50..6e1a8a8 100644
+--- a/evalscope/service/blueprints/eval.py
++++ b/evalscope/service/blueprints/eval.py
+@@ -1,6 +1,6 @@
+ import json
+ import os
+-from typing import Any, Dict, List
++from typing import Any, Dict, List, Optional
+ 
+ from flask import Blueprint, current_app, jsonify, request, send_file
+ from tabulate import tabulate
+@@ -16,6 +16,7 @@ from evalscope.service.api_models import (
+     ProgressResponse,
+     TaskStatusResponse,
+ )
++from evalscope.service.utils.defaults import _is_blank
+ from evalscope.utils.logger import get_logger
+ 
+ from ..responses import json_response
+@@ -24,15 +25,23 @@ from ..utils import (
+     DEFAULT_TEXT_BENCHMARKS,
+     OUTPUT_DIR,
+     TaskStoppedError,
++    apply_eval_defaults,
+     build_benchmark_entry,
++    clear_result,
+     create_log_file,
+     discover_all_benchmarks,
+     get_log_content,
++    read_result,
++    read_task_record,
++    resume_request,
+     run_eval_wrapper,
+     run_in_subprocess,
+     serialize_result,
++    start_background,
+     stop_process,
+     validate_task_id,
++    write_result,
++    write_task_record,
+ )
+ 
+ logger = get_logger()
+@@ -95,31 +104,60 @@ def _handle_validation_error(exc: RequestValidationError):
+     return jsonify({'error': exc.message}), exc.status_code
+ 
+ 
+-def _parse_request() -> tuple[dict, str]:
++def _header_task_id() -> str:
++    """Return the validated ``EvalScope-Task-Id`` header."""
++    task_id = request.headers.get('EvalScope-Task-Id')
++    if not task_id:
++        raise RequestValidationError('EvalScope-Task-Id header is required')
++
++    try:
++        validate_task_id(task_id)
++    except ValueError as e:
++        raise RequestValidationError(str(e)) from e
++    return task_id
++
++
++def _parse_request(base: Optional[dict] = None) -> tuple[dict, str]:
+     """Validate the request body and return (data, task_id).
+ 
++    Missing ``api_url`` / ``api_key`` are filled from the deployment defaults
++    (``EVALSCOPE_DEFAULT_API_URL`` / ``EVALSCOPE_DEFAULT_API_KEY``) when set;
++    values in the request always win. Where the key came from is stored under
++    ``data['__api_key_source']`` and popped by :func:`_pop_key_source`.
++
++    Args:
++        base: Saved request of an existing task. When given, the body is
++            optional and its fields override *base* (used by resume).
++
+     Raises:
+         RequestValidationError: when the request is missing required fields or
+             the ``EvalScope-Task-Id`` header is absent or malformed.
+     """
+-    data = request.get_json()
+-    if not data:
+-        raise RequestValidationError('Request body is required')
++    if base is None:
++        data = request.get_json()
++        if not data:
++            raise RequestValidationError('Request body is required')
++    else:
++        body = request.get_json(silent=True) or {}
++        if not isinstance(body, dict):
++            raise RequestValidationError('Request body must be a JSON object')
++        data = {**base, **body}
++
++    key_source = 'none' if _is_blank(data.get('api_key')) else 'request'
++    if apply_eval_defaults(data)['api_key']:
++        key_source = 'default'
+ 
+     for field in _REQUIRED_FIELDS:
+         if field not in data:
+             raise RequestValidationError(f'{field} is required')
+ 
+-    task_id = request.headers.get('EvalScope-Task-Id')
+-    if not task_id:
+-        raise RequestValidationError('EvalScope-Task-Id header is required')
++    task_id = _header_task_id()
++    data['__api_key_source'] = key_source
++    return data, task_id
+ 
+-    try:
+-        validate_task_id(task_id)
+-    except ValueError as e:
+-        raise RequestValidationError(str(e)) from e
+ 
+-    return data, task_id
++def _pop_key_source(data: dict) -> str:
++    return data.pop('__api_key_source', 'none')
+ 
+ 
+ def _build_task_config(data: dict) -> TaskConfig:
+@@ -154,9 +192,19 @@ def _all_results_empty(result) -> bool:
+     return False
+ 
+ 
+-def _execute_task(task_id: str, task_config: TaskConfig, label: str = 'Task'):
+-    """Run the evaluation subprocess and return a Flask response."""
++def _prepare_task(task_id: str, data: dict, key_source: str) -> None:
++    """Create the task's log file and its durable record before it runs."""
+     create_log_file(task_id, os.path.join('logs', 'eval_log.log'))
++    clear_result(task_id)
++    write_task_record(task_id, 'eval', data, key_source)
++
++
++def _run_task(task_id: str, task_config: TaskConfig, label: str) -> tuple[dict, int]:
++    """Run the evaluation subprocess; return the invoke payload and its HTTP status.
++
++    The payload is also persisted as the task's result so background tasks and
++    later readers see the same outcome as a blocking caller.
++    """
+     try:
+         result = run_in_subprocess(run_eval_wrapper, task_config, task_id=task_id)
+         table_str = _build_result_table(task_config.work_dir)
+@@ -167,18 +215,39 @@ def _execute_task(task_id: str, task_config: TaskConfig, label: str = 'Task'):
+                 'Check the evaluation log for details.'
+             )
+             logger.error(f'[{task_id}] {label} produced empty results: {error_msg}')
+-            return jsonify({'status': 'error', 'task_id': task_id, 'error': error_msg}), 500
+-        logger.info(f'[{task_id}] {label} completed successfully')
+-        return json_response(
+-            EvalInvokeResponse,
+-            {'status': 'completed', 'task_id': task_id, 'result': serialize_result(result), 'table': table_str},
+-        )
++            payload, status = {'status': 'error', 'task_id': task_id, 'error': error_msg}, 500
++        else:
++            logger.info(f'[{task_id}] {label} completed successfully')
++            payload, status = {
++                'status': 'completed',
++                'task_id': task_id,
++                'result': serialize_result(result),
++                'table': table_str,
++            }, 200
+     except TaskStoppedError:
+         logger.info(f'[{task_id}] {label} stopped by user.')
+-        return json_response(EvalInvokeResponse, {'status': 'stopped', 'task_id': task_id})
++        payload, status = {'status': 'stopped', 'task_id': task_id}, 200
+     except Exception as e:
+         logger.error(f'[{task_id}] {label} failed: {e}')
+-        return jsonify({'status': 'error', 'task_id': task_id, 'error': str(e)}), 500
++        payload, status = {'status': 'error', 'task_id': task_id, 'error': str(e)}, 500
++    write_result(task_id, 'eval', payload)
++    return payload, status
++
++
++def _execute_task(task_id: str, task_config: TaskConfig, label: str = 'Task'):
++    """Run the evaluation subprocess and return a Flask response."""
++    payload, status = _run_task(task_id, task_config, label)
++    if status == 200:
++        return json_response(EvalInvokeResponse, payload)
++    return jsonify(payload), status
++
++
++def _execute_task_async(task_id: str, task_config: TaskConfig, label: str):
++    """Start the evaluation in the background and answer immediately."""
++    if not start_background(task_id, lambda: _run_task(task_id, task_config, label)):
++        return jsonify({'error': f'Task {task_id} is already running'}), 409
++    logger.info(f'[{task_id}] {label} accepted for background execution')
++    return json_response(TaskStatusResponse, {'status': 'accepted', 'task_id': task_id}, status=202)
+ 
+ 
+ @bp_eval.route('/invoke', methods=['POST'])
+@@ -188,6 +257,7 @@ def run_evaluation():
+     Returns the evaluation result when the task completes.
+     """
+     data, task_id = _parse_request()
++    key_source = _pop_key_source(data)
+ 
+     task_config = _build_task_config(data)
+     task_config.work_dir = os.path.join(OUTPUT_DIR, task_id)
+@@ -195,9 +265,52 @@ def run_evaluation():
+     logger.info(f'[{task_id}] Running evaluation task for model: {task_config.model}')
+     logger.info(f'[{task_id}] Datasets: {task_config.datasets}')
+ 
++    _prepare_task(task_id, data, key_source)
+     return _execute_task(task_id, task_config, label='Task')
+ 
+ 
++@bp_eval.route('/invoke/async', methods=['POST'])
++def run_evaluation_async():
++    """Start a model evaluation task in the background (non-blocking).
++
++    Same request as ``/invoke``. Answers ``202 {"status": "accepted"}`` at once;
++    follow the task with ``/progress`` and ``/log`` and read the final payload
++    from ``/result``.
++    """
++    data, task_id = _parse_request()
++    key_source = _pop_key_source(data)
++
++    task_config = _build_task_config(data)
++    task_config.work_dir = os.path.join(OUTPUT_DIR, task_id)
++
++    logger.info(f'[{task_id}] Accepted evaluation task for model: {task_config.model}')
++    logger.info(f'[{task_id}] Datasets: {task_config.datasets}')
++
++    _prepare_task(task_id, data, key_source)
++    return _execute_task_async(task_id, task_config, label='Task')
++
++
++@bp_eval.route('/result', methods=['GET'])
++def get_evaluation_result():
++    """Return the final invoke payload of a finished task (404 while it has none).
++
++    Query params:
++        task_id (str): the task identifier
++    """
++    task_id = request.args.get('task_id')
++    if not task_id:
++        return jsonify({'error': 'task_id is required'}), 400
++    try:
++        validate_task_id(task_id)
++    except ValueError as e:
++        return jsonify({'error': str(e)}), 400
++
++    payload = read_result(task_id)
++    if payload is None:
++        return jsonify({'error': f'No result yet for task_id: {task_id}'}), 404
++    return json_response(EvalInvokeResponse, payload)
++
++
+ @bp_eval.route('/stop', methods=['POST'])
+ def stop_evaluation():
+     """Stop a running evaluation task.
+@@ -223,20 +336,58 @@ def resume_evaluation():
+     Returns the evaluation result when the task completes.
+     """
+     data, task_id = _parse_request()
++    key_source = _pop_key_source(data)
+ 
+     work_dir = os.path.join(OUTPUT_DIR, task_id)
+     if not os.path.isdir(work_dir):
+         return jsonify({'error': f'Output directory not found for task_id: {task_id}'}), 404
+ 
++    task_config = _build_resume_config(data, work_dir)
++
++    logger.info(f'[{task_id}] Running resume task, work_dir: {work_dir}')
++    logger.info(f'[{task_id}] Model: {task_config.model}, Datasets: {task_config.datasets}')
++
++    _prepare_task(task_id, data, key_source)
++    return _execute_task(task_id, task_config, label='Resume task')
++
++
++def _build_resume_config(data: dict, work_dir: str) -> TaskConfig:
+     task_config = _build_task_config(data)
+     task_config.work_dir = work_dir
+     task_config.use_cache = work_dir
+     task_config.rerun_review = True
++    return task_config
+ 
+-    logger.info(f'[{task_id}] Running resume task, work_dir: {work_dir}')
+-    logger.info(f'[{task_id}] Model: {task_config.model}, Datasets: {task_config.datasets}')
+ 
+-    return _execute_task(task_id, task_config, label='Resume task')
++@bp_eval.route('/resume/invoke/async', methods=['POST'])
++def resume_evaluation_async():
++    """Resume a previously interrupted evaluation task in the background.
++
++    The body is optional: fields it carries override the task's saved request
++    (``service_task.json``, or the evaluation's own config snapshot). A task
++    whose original request carried its own API key needs ``api_key`` again,
++    because keys are never written to disk.
++    """
++    task_id = _header_task_id()
++    work_dir = os.path.join(OUTPUT_DIR, task_id)
++    if not os.path.isdir(work_dir):
++        return jsonify({'error': f'Output directory not found for task_id: {task_id}'}), 404
++
++    base = resume_request(task_id)
++    if base is None:
++        return jsonify({'error': f'No saved request found for task_id: {task_id}'}), 404
++    body = request.get_json(silent=True)
++    supplied_key = body.get('api_key') if isinstance(body, dict) else None
++    if (read_task_record(task_id) or {}).get('api_key_source') == 'request' and _is_blank(supplied_key):
++        raise RequestValidationError('api_key is required to resume this task')
++
++    data, task_id = _parse_request(base=base)
++    key_source = _pop_key_source(data)
++    task_config = _build_resume_config(data, work_dir)
++
++    logger.info(f'[{task_id}] Accepted resume task, work_dir: {work_dir}')
++    _prepare_task(task_id, data, key_source)
++    return _execute_task_async(task_id, task_config, label='Resume task')
+ 
+ 
+ @bp_eval.route('/progress', methods=['GET'])
+diff --git a/evalscope/service/blueprints/perf.py b/evalscope/service/blueprints/perf.py
+index f3b7401..3f697d4 100644
+--- a/evalscope/service/blueprints/perf.py
++++ b/evalscope/service/blueprints/perf.py
+@@ -29,14 +29,21 @@ from ..utils import (
+     OUTPUT_DIR,
+     TaskStoppedError,
+     active_task_ids,
++    apply_perf_defaults,
++    clear_result,
+     create_log_file,
+     get_log_content,
++    read_result,
+     run_in_subprocess,
+     run_perf_wrapper,
+     serialize_result,
++    start_background,
+     stop_process,
+     validate_task_id,
++    write_result,
++    write_task_record,
+ )
++from ..utils.defaults import _is_blank
+ 
+ logger = get_logger()
+ 
+@@ -95,33 +102,55 @@ def _build_perf_table(result, api_type: str = None) -> str:
+ bp_perf = Blueprint('perf', __name__, url_prefix='/api/v1/perf')
+ 
+ 
+-@bp_perf.route('/invoke', methods=['POST'])
+-def run_performance_test():
+-    """Run a performance benchmark task (blocking).
++class PerfRequestError(Exception):
++    """Raised by _parse_perf_request when the incoming request is invalid."""
+ 
+-    Returns the benchmark result when the task completes.
++    def __init__(self, message: str, status_code: int = 400):
++        super().__init__(message)
++        self.message = message
++        self.status_code = status_code
++
++
++@bp_perf.errorhandler(PerfRequestError)
++def _handle_perf_request_error(exc: PerfRequestError):
++    return jsonify({'error': exc.message}), exc.status_code
++
++
++def _parse_perf_request() -> tuple[dict, str, str]:
++    """Validate a perf request; return (data, task_id, api_key_source).
++
++    Missing ``url`` / ``api_key`` are filled from the deployment defaults
++    (``EVALSCOPE_DEFAULT_API_URL`` / ``EVALSCOPE_DEFAULT_API_KEY``) when set;
++    values in the request always win.
+     """
+     data = request.get_json()
+     if not data:
+-        return jsonify({'error': 'Request body is required'}), 400
++        raise PerfRequestError('Request body is required')
++
++    key_source = 'none' if _is_blank(data.get('api_key')) else 'request'
++    if apply_perf_defaults(data)['api_key']:
++        key_source = 'default'
+ 
+     required_fields = ['model', 'url']
+     for field in required_fields:
+         if field not in data:
+-            return jsonify({'error': f'{field} is required'}), 400
++            raise PerfRequestError(f'{field} is required')
+ 
+     task_id = request.headers.get('EvalScope-Task-Id')
+     if not task_id:
+-        return jsonify({'error': 'EvalScope-Task-Id header is required'}), 400
++        raise PerfRequestError('EvalScope-Task-Id header is required')
+     try:
+         validate_task_id(task_id)
+     except ValueError as e:
+-        return jsonify({'error': str(e)}), 400
++        raise PerfRequestError(str(e)) from e
+ 
+     # Default to openai API
+     if 'api' not in data:
+         data['api'] = 'openai'
++    return data, task_id, key_source
++
+ 
++def _prepare_perf_task(task_id: str, data: dict, key_source: str) -> PerfArguments:
+     perf_args = PerfArguments.from_dict(data)
+     perf_args.no_timestamp = True
+     perf_args.outputs_dir = os.path.join(OUTPUT_DIR, task_id)
+@@ -133,21 +162,87 @@ def run_performance_test():
+     logger.info(f'[{task_id}] URL: {perf_args.url}')
+ 
+     create_log_file(task_id, os.path.join('perf', 'benchmark.log'))
++    clear_result(task_id)
++    write_task_record(task_id, 'perf', data, key_source)
++    return perf_args
+ 
++
++def _run_perf_task(task_id: str, perf_args: PerfArguments) -> tuple[dict, int]:
++    """Run the benchmark subprocess; return the invoke payload and its HTTP status.
++
++    The payload is also persisted as the task's result (see ``/result``).
++    """
+     try:
+         result = run_in_subprocess(run_perf_wrapper, perf_args, task_id=task_id)
+         table_str = _build_perf_table(result, api_type=perf_args.api)
+         logger.info(f'[{task_id}] Task completed successfully')
+-        return json_response(
+-            EvalInvokeResponse,
+-            {'status': 'completed', 'task_id': task_id, 'result': serialize_result(result), 'table': table_str},
+-        )
++        payload, status = {
++            'status': 'completed',
++            'task_id': task_id,
++            'result': serialize_result(result),
++            'table': table_str,
++        }, 200
+     except TaskStoppedError:
+         logger.info(f'[{task_id}] Task stopped by user.')
+-        return json_response(EvalInvokeResponse, {'status': 'stopped', 'task_id': task_id})
++        payload, status = {'status': 'stopped', 'task_id': task_id}, 200
+     except Exception as e:
+         logger.error(f'[{task_id}] Task failed: {e}')
+-        return jsonify({'status': 'error', 'task_id': task_id, 'error': str(e)}), 500
++        payload, status = {'status': 'error', 'task_id': task_id, 'error': str(e)}, 500
++    write_result(task_id, 'perf', payload)
++    return payload, status
++
++
++@bp_perf.route('/invoke', methods=['POST'])
++def run_performance_test():
++    """Run a performance benchmark task (blocking).
++
++    Returns the benchmark result when the task completes.
++    """
++    data, task_id, key_source = _parse_perf_request()
++    perf_args = _prepare_perf_task(task_id, data, key_source)
++
++    payload, status = _run_perf_task(task_id, perf_args)
++    if status == 200:
++        return json_response(EvalInvokeResponse, payload)
++    return jsonify(payload), status
++
++
++@bp_perf.route('/invoke/async', methods=['POST'])
++def run_performance_test_async():
++    """Start a performance benchmark task in the background (non-blocking).
++
++    Same request as ``/invoke``. Answers ``202 {"status": "accepted"}`` at once;
++    follow the task with ``/progress`` and ``/log`` and read the final payload
++    from ``/result``.
++    """
++    data, task_id, key_source = _parse_perf_request()
++    perf_args = _prepare_perf_task(task_id, data, key_source)
++
++    if not start_background(task_id, lambda: _run_perf_task(task_id, perf_args)):
++        return jsonify({'error': f'Task {task_id} is already running'}), 409
++    logger.info(f'[{task_id}] Accepted for background execution')
++    return json_response(TaskStatusResponse, {'status': 'accepted', 'task_id': task_id}, status=202)
++
++
++@bp_perf.route('/result', methods=['GET'])
++def get_performance_result():
++    """Return the final invoke payload of a finished task (404 while it has none).
++
++    Query params:
++        task_id (str): the task identifier
++    """
++    task_id = request.args.get('task_id')
++    if not task_id:
++        return jsonify({'error': 'task_id is required'}), 400
++    try:
++        validate_task_id(task_id)
++    except ValueError as e:
++        return jsonify({'error': str(e)}), 400
++
++    payload = read_result(task_id)
++    if payload is None:
++        return jsonify({'error': f'No result yet for task_id: {task_id}'}), 404
++    return json_response(EvalInvokeResponse, payload)
+ 
+ 
+ @bp_perf.route('/stop', methods=['POST'])
+diff --git a/evalscope/service/blueprints/service.py b/evalscope/service/blueprints/service.py
+new file mode 100644
+index 0000000..ef1a0e4
+--- /dev/null
++++ b/evalscope/service/blueprints/service.py
+@@ -0,0 +1,68 @@
++"""Service-level endpoints: deployment defaults and the task list."""
++
++from flask import Blueprint, jsonify, request
++
++from evalscope.service.api_models import ServiceDefaultsResponse, TaskListResponse, TaskSummary
++from evalscope.utils.logger import get_logger
++
++from ..responses import json_response
++from ..utils import list_tasks, service_defaults, task_summary, validate_task_id
++from ..utils.tasks import SCOPES, TASK_STATUSES
++
++logger = get_logger()
++
++bp_service = Blueprint('service', __name__, url_prefix='/api/v1/service')
++
++_MAX_TASKS = 500
++
++
++@bp_service.route('/defaults', methods=['GET'])
++def get_defaults():
++    """Return the deployment's default endpoint, whether it has a key, and its models.
++
++    Configured with ``EVALSCOPE_DEFAULT_API_URL`` / ``EVALSCOPE_DEFAULT_API_KEY``.
++    With neither set, ``api_url`` is null and ``models`` empty.
++    """
++    return json_response(ServiceDefaultsResponse, service_defaults())
++
++
++@bp_service.route('/tasks', methods=['GET'])
++def get_tasks():
++    """List evaluation and perf tasks found under the output directory, newest first.
++
++    Query params:
++        scope  (str, optional): ``eval`` or ``perf``
++        status (str, optional): comma-separated statuses to keep
++            (``pending,running,completed,error,stopped,interrupted``)
++        limit  (int, optional): maximum number of tasks (default 100)
++    """
++    scope = request.args.get('scope') or None
++    if scope and scope not in SCOPES:
++        return jsonify({'error': f"Unknown scope '{scope}'. Use 'eval' or 'perf'."}), 400
++    statuses = [s.strip() for s in (request.args.get('status') or '').split(',') if s.strip()]
++    unknown = [s for s in statuses if s not in TASK_STATUSES]
++    if unknown:
++        return jsonify({'error': f'Unknown status: {", ".join(unknown)}'}), 400
++    limit = request.args.get('limit', 100, type=int)
++    if limit is None or limit < 1:
++        return jsonify({'error': 'limit must be >= 1'}), 400
++
++    try:
++        tasks = list_tasks(scope=scope, statuses=statuses or None, limit=min(limit, _MAX_TASKS))
++    except Exception as e:
++        logger.error(f'Failed to list tasks: {e}')
++        return jsonify({'error': str(e)}), 500
++    return json_response(TaskListResponse, {'tasks': tasks})
++
++
++@bp_service.route('/tasks/<task_id>', methods=['GET'])
++def get_task(task_id: str):
++    """Return the summary of one task (status, progress, whether it can be resumed)."""
++    try:
++        validate_task_id(task_id)
++    except ValueError as e:
++        return jsonify({'error': str(e)}), 400
++    summary = task_summary(task_id)
++    if summary is None:
++        return jsonify({'error': f'Task not found: {task_id}'}), 404
++    return json_response(TaskSummary, summary)
+diff --git a/evalscope/service/utils/__init__.py b/evalscope/service/utils/__init__.py
+index c283b00..99a1e57 100644
+--- a/evalscope/service/utils/__init__.py
++++ b/evalscope/service/utils/__init__.py
+@@ -8,6 +8,7 @@ from .benchmarks import (
+     discover_all_benchmarks,
+     parse_benchmark_description,
+ )
++from .defaults import apply_eval_defaults, apply_perf_defaults, service_defaults
+ from .log import OUTPUT_DIR, create_log_file, get_log_content, validate_task_id
+ from .process import (
+     TaskStoppedError,
+@@ -18,6 +19,18 @@ from .process import (
+     serialize_result,
+     stop_process,
+ )
++from .tasks import (
++    clear_result,
++    is_active,
++    list_tasks,
++    read_result,
++    read_task_record,
++    resume_request,
++    start_background,
++    task_summary,
++    write_result,
++    write_task_record,
++)
+ 
+ __all__ = [
+     'OUTPUT_DIR',
+@@ -36,4 +49,17 @@ __all__ = [
+     'build_benchmark_entry',
+     'discover_all_benchmarks',
+     'parse_benchmark_description',
++    'apply_eval_defaults',
++    'apply_perf_defaults',
++    'service_defaults',
++    'clear_result',
++    'is_active',
++    'list_tasks',
++    'read_result',
++    'read_task_record',
++    'resume_request',
++    'start_background',
++    'task_summary',
++    'write_result',
++    'write_task_record',
+ ]
+diff --git a/evalscope/service/utils/defaults.py b/evalscope/service/utils/defaults.py
+new file mode 100644
+index 0000000..0f19a1e
+--- /dev/null
++++ b/evalscope/service/utils/defaults.py
+@@ -0,0 +1,136 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""Deployment-wide defaults for the model endpoint used by evaluation and perf tasks.
++
++A deployment that puts the service next to an OpenAI-compatible endpoint can set:
++
++``EVALSCOPE_DEFAULT_API_URL``
++    Base URL of the endpoint, e.g. ``http://127.0.0.1:8000/v1``.
++``EVALSCOPE_DEFAULT_API_KEY``
++    Key for that endpoint. It never leaves the server: the Web UI only learns
++    whether one is configured.
++
++Requests that omit ``api_url`` / ``url`` / ``api_key`` get these values filled
++in; anything the user supplies always wins. With neither variable set every
++function here is a no-op and the service behaves exactly as before.
++"""
++
++import os
++from typing import Any, Dict, List, Optional
++
++from evalscope.utils.logger import get_logger
++
++logger = get_logger()
++
++ENV_API_URL = 'EVALSCOPE_DEFAULT_API_URL'
++ENV_API_KEY = 'EVALSCOPE_DEFAULT_API_KEY'
++
++# Perf API types that speak the OpenAI chat-completions protocol, for which a
++# default ``url`` can be derived from the default base URL.
++_OPENAI_CHAT_PERF_APIS = ('openai', )
++_MODELS_TIMEOUT_SECONDS = 5
++
++
++def default_api_url() -> Optional[str]:
++    value = (os.getenv(ENV_API_URL) or '').strip()
++    return value.rstrip('/') or None
++
++
++def default_api_key() -> Optional[str]:
++    value = (os.getenv(ENV_API_KEY) or '').strip()
++    return value or None
++
++
++def _is_blank(value: Any) -> bool:
++    return value is None or (isinstance(value, str) and not value.strip())
++
++
++def _targets_default_endpoint(url: Optional[str], base: Optional[str]) -> bool:
++    """True when *url* points at the default endpoint, so the default key may be sent there.
++
++    The default key is never attached to a URL the user typed for some other
++    server: that would hand the deployment's credential to a third party.
++    """
++    if not url or not base:
++        return False
++    url = url.strip().rstrip('/')
++    return url == base or url.startswith(base + '/')
++
++
++def apply_eval_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
++    """Fill ``api_url`` and ``api_key`` of an evaluation request in place.
++
++    Returns a small record of what was filled, for logging and for the task
++    record (``{'api_url': bool, 'api_key': bool}``).
++    """
++    filled = {'api_url': False, 'api_key': False}
++    base = default_api_url()
++    if base and _is_blank(data.get('api_url')):
++        data['api_url'] = base
++        filled['api_url'] = True
++    key = default_api_key()
++    if key and _is_blank(data.get('api_key')) and _targets_default_endpoint(data.get('api_url'), base):
++        data['api_key'] = key
++        filled['api_key'] = True
++    return filled
++
++
++def apply_perf_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
++    """Fill ``url`` and ``api_key`` of a perf request in place.
++
++    ``url`` is only derived for OpenAI-compatible perf APIs
++    (``{api_url}/chat/completions``); other API types keep requiring an
++    explicit URL.
++    """
++    filled = {'url': False, 'api_key': False}
++    base = default_api_url()
++    api = data.get('api') or 'openai'
++    if base and _is_blank(data.get('url')) and api in _OPENAI_CHAT_PERF_APIS:
++        data['url'] = f'{base}/chat/completions'
++        filled['url'] = True
++    key = default_api_key()
++    if key and _is_blank(data.get('api_key')) and _targets_default_endpoint(data.get('url'), base):
++        data['api_key'] = key
++        filled['api_key'] = True
++    return filled
++
++
++def list_default_models() -> List[str]:
++    """Model ids served by the default endpoint (``GET {api_url}/models``).
++
++    Any failure yields an empty list: the list only feeds suggestions, and the
++    model field stays free text.
++    """
++    base = default_api_url()
++    if not base:
++        return []
++    headers = {}
++    key = default_api_key()
++    if key:
++        headers['Authorization'] = f'Bearer {key}'
++    try:
++        import requests
++
++        resp = requests.get(f'{base}/models', headers=headers, timeout=_MODELS_TIMEOUT_SECONDS)
++        resp.raise_for_status()
++        payload = resp.json()
++    except Exception as e:  # noqa: BLE001 - suggestions are best effort
++        logger.warning(f'Failed to list models from default endpoint: {e}')
++        return []
++    items = payload.get('data') if isinstance(payload, dict) else payload
++    if not isinstance(items, list):
++        return []
++    models: List[str] = []
++    for item in items:
++        model_id = item.get('id') if isinstance(item, dict) else item
++        if isinstance(model_id, str) and model_id and model_id not in models:
++            models.append(model_id)
++    return models
++
++
++def service_defaults() -> Dict[str, Any]:
++    """Payload of ``GET /api/v1/service/defaults``. Never contains the key itself."""
++    return {
++        'api_url': default_api_url(),
++        'has_api_key': default_api_key() is not None,
++        'models': list_default_models(),
++    }
+diff --git a/evalscope/service/utils/tasks.py b/evalscope/service/utils/tasks.py
+new file mode 100644
+index 0000000..3e2da3d
+--- /dev/null
++++ b/evalscope/service/utils/tasks.py
+@@ -0,0 +1,404 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""Durable task records for service-launched evaluation and perf tasks.
++
++The service historically kept a running task only inside the HTTP request that
++started it. This module adds what is needed to run tasks in the background and
++to find them again after the browser tab or the service itself went away:
++
++* ``service_task.json`` in the task's output directory records what was asked
++  for (with every ``api_key`` removed) so an interrupted evaluation can be
++  resumed with one click;
++* ``service_result.json`` records the final invoke response of the task, the
++  same payload ``/invoke`` would have returned;
++* :func:`list_tasks` scans the output root and derives each task's status. A
++  task whose progress never reached a terminal state and whose process is no
++  longer alive in this service is reported as ``interrupted``.
++
++Everything lives in files under the task's output directory, so it survives a
++service restart and needs no database.
++"""
++
++import json
++import os
++import threading
++import time
++from datetime import datetime
++from typing import Any, Callable, Dict, Iterable, List, Optional
++
++from evalscope.utils.logger import get_logger
++
++from . import log as _log
++from .process import active_task_ids
++
++logger = get_logger()
++
++TASK_RECORD_FILE = 'service_task.json'
++TASK_RESULT_FILE = 'service_result.json'
++
++SCOPES = ('eval', 'perf')
++TERMINAL_STATUSES = ('completed', 'error', 'stopped')
++TASK_STATUSES = ('pending', 'running', 'completed', 'error', 'stopped', 'interrupted')
++
++# Keys of an evaluation task-config snapshot that describe a past run rather
++# than the request, and therefore must not be fed back into a resume.
++_SNAPSHOT_RUNTIME_KEYS = (
++    'resolved_benchmarks',
++    'evaluation_identity',
++    'evalscope_version',
++    'work_dir',
++    'use_cache',
++    'rerun_review',
++    'no_timestamp',
++    'enable_progress_tracker',
++)
++_MASKED_SECRET = '**********'
++
++_pending_lock = threading.Lock()
++_pending_tasks: set = set()
++"""Background tasks accepted but not yet finished (covers the gap before the subprocess registers)."""
++
++
++def _output_dir() -> str:
++    # Read through the module so tests can point OUTPUT_DIR at a temp directory.
++    return _log.OUTPUT_DIR
++
++
++def task_dir(task_id: str) -> str:
++    _log.validate_task_id(task_id)
++    return os.path.join(_output_dir(), task_id)
++
++
++def progress_path(task_id: str, scope: str) -> str:
++    if scope == 'perf':
++        return os.path.join(task_dir(task_id), 'perf', 'progress.json')
++    return os.path.join(task_dir(task_id), 'progress.json')
++
++
++def _read_json(path: str) -> Optional[Dict[str, Any]]:
++    try:
++        with open(path, 'r', encoding='utf-8') as f:
++            value = json.load(f)
++        return value if isinstance(value, dict) else None
++    except (OSError, ValueError):
++        return None
++
++
++def _write_json(path: str, value: Dict[str, Any]) -> None:
++    os.makedirs(os.path.dirname(path), exist_ok=True)
++    tmp = f'{path}.tmp'
++    with open(tmp, 'w', encoding='utf-8') as f:
++        json.dump(value, f, indent=2, ensure_ascii=False, default=str)
++    os.replace(tmp, path)
++
++
++def strip_secrets(value: Any) -> Any:
++    """Return a copy of *value* without any ``api_key`` entry, at any depth."""
++    if isinstance(value, dict):
++        return {k: strip_secrets(v) for k, v in value.items() if k != 'api_key'}
++    if isinstance(value, list):
++        return [strip_secrets(v) for v in value]
++    return value
++
++
++# ---------------------------------------------------------------------------
++# Records
++# ---------------------------------------------------------------------------
++
++
++def write_task_record(task_id: str, scope: str, request: Dict[str, Any], api_key_source: str) -> None:
++    """Persist the request of a task, without secrets.
++
++    ``api_key_source`` is ``'request'`` when the user supplied a key (it is not
++    stored, so a resume needs it again), ``'default'`` when the deployment
++    default was used, and ``'none'`` otherwise.
++
++    Like :func:`write_result`, this only writes into an existing task
++    directory (the task's log file creates it).
++    """
++    if not os.path.isdir(task_dir(task_id)):
++        return
++    record = {
++        'task_id': task_id,
++        'scope': scope,
++        'created_at': datetime.now().isoformat(timespec='seconds'),
++        'api_key_source': api_key_source,
++        'request': strip_secrets(request),
++    }
++    previous = read_task_record(task_id)
++    if previous and previous.get('created_at'):
++        record['created_at'] = previous['created_at']
++    try:
++        _write_json(os.path.join(task_dir(task_id), TASK_RECORD_FILE), record)
++    except OSError as e:
++        logger.warning(f'[{task_id}] Failed to write task record: {e}')
++
++
++def read_task_record(task_id: str) -> Optional[Dict[str, Any]]:
++    return _read_json(os.path.join(task_dir(task_id), TASK_RECORD_FILE))
++
++
++def read_result(task_id: str) -> Optional[Dict[str, Any]]:
++    return _read_json(os.path.join(task_dir(task_id), TASK_RESULT_FILE))
++
++
++def clear_result(task_id: str) -> None:
++    try:
++        os.remove(os.path.join(task_dir(task_id), TASK_RESULT_FILE))
++    except FileNotFoundError:
++        pass
++
++
++def write_result(task_id: str, scope: str, payload: Dict[str, Any]) -> None:
++    """Persist the final invoke payload and make the progress file agree with it.
++
++    The progress file is what pollers watch. A task that failed before the
++    progress tracker started, or that was stopped, would otherwise look like it
++    is still running.
++    """
++    if not os.path.isdir(task_dir(task_id)):
++        return
++    try:
++        _write_json(os.path.join(task_dir(task_id), TASK_RESULT_FILE), payload)
++    except OSError as e:
++        logger.warning(f'[{task_id}] Failed to write task result: {e}')
++        return
++    status = payload.get('status')
++    if status not in TERMINAL_STATUSES:
++        return
++    path = progress_path(task_id, scope)
++    progress = _read_json(path)
++    if progress is not None and progress.get('status') == status:
++        return
++    if progress is None:
++        progress = {'percent': 0.0, 'pipeline': scope}
++    if status == 'completed' and progress.get('status') == 'error':
++        return
++    progress['status'] = status
++    progress['updated_at'] = datetime.now().isoformat()
++    try:
++        _write_json(path, progress)
++    except OSError as e:
++        logger.warning(f'[{task_id}] Failed to update progress status: {e}')
++
++
++# ---------------------------------------------------------------------------
++# Background execution
++# ---------------------------------------------------------------------------
++
++
++def is_active(task_id: str) -> bool:
++    with _pending_lock:
++        if task_id in _pending_tasks:
++            return True
++    return task_id in active_task_ids()
++
++
++def start_background(task_id: str, target: Callable[[], None]) -> bool:
++    """Run *target* in a daemon thread. Returns False when *task_id* is already active."""
++    with _pending_lock:
++        if task_id in _pending_tasks or task_id in active_task_ids():
++            return False
++        _pending_tasks.add(task_id)
++
++    def _run():
++        try:
++            target()
++        except Exception as e:  # noqa: BLE001 - the thread must never die silently
++            logger.error(f'[{task_id}] Background task crashed: {e}')
++        finally:
++            with _pending_lock:
++                _pending_tasks.discard(task_id)
++
++    thread = threading.Thread(target=_run, name=f'evalscope-task-{task_id}', daemon=True)
++    thread.start()
++    return True
++
++
++# ---------------------------------------------------------------------------
++# Listing
++# ---------------------------------------------------------------------------
++
++
++def _snapshot_path(task_id: str) -> str:
++    return os.path.join(task_dir(task_id), 'configs', 'task_config.yaml')
++
++
++def _read_snapshot(task_id: str) -> Optional[Dict[str, Any]]:
++    path = _snapshot_path(task_id)
++    if not os.path.isfile(path):
++        return None
++    try:
++        from evalscope.utils.io_utils import yaml_to_dict
++
++        value = yaml_to_dict(path)
++        return value if isinstance(value, dict) else None
++    except Exception:  # noqa: BLE001 - a broken snapshot only costs the resume option
++        return None
++
++
++def _detect_scope(task_id: str, record: Optional[Dict[str, Any]]) -> Optional[str]:
++    if record and record.get('scope') in SCOPES:
++        return record['scope']
++    if os.path.isfile(progress_path(task_id, 'perf')):
++        return 'perf'
++    if os.path.isfile(progress_path(task_id, 'eval')):
++        return 'eval'
++    return None
++
++
++def resume_request(task_id: str) -> Optional[Dict[str, Any]]:
++    """Rebuild the request of an evaluation task for a resume, without secrets.
++
++    Prefers the service task record; falls back to the task-config snapshot the
++    evaluation wrote itself (``configs/task_config.yaml``), which covers tasks
++    started before records existed.
++    """
++    record = read_task_record(task_id)
++    if record and record.get('scope', 'eval') == 'eval' and isinstance(record.get('request'), dict):
++        return dict(record['request'])
++    snapshot = _read_snapshot(task_id)
++    if not snapshot:
++        return None
++    request = {k: v for k, v in snapshot.items() if k not in _SNAPSHOT_RUNTIME_KEYS}
++    return strip_secrets(request)
++
++
++def _needs_api_key(task_id: str, record: Optional[Dict[str, Any]], request: Optional[Dict[str, Any]]) -> bool:
++    """Whether a resume needs the user to supply the API key again."""
++    from .defaults import _targets_default_endpoint, default_api_key, default_api_url
++
++    if record and record.get('scope', 'eval') == 'eval':
++        return record.get('api_key_source') == 'request'
++    snapshot = _read_snapshot(task_id)
++    if not snapshot or snapshot.get('api_key') != _MASKED_SECRET:
++        return False
++    url = (request or {}).get('api_url')
++    return not (default_api_key() and _targets_default_endpoint(url, default_api_url()))
++
++
++def task_summary(task_id: str) -> Optional[Dict[str, Any]]:
++    """Derive the summary of one task from its files, or None when it is not a task directory."""
++    directory = task_dir(task_id)
++    if not os.path.isdir(directory):
++        return None
++    record = read_task_record(task_id)
++    scope = _detect_scope(task_id, record)
++    if scope is None:
++        return None
++    progress = _read_json(progress_path(task_id, scope))
++    result = read_result(task_id)
++    active = is_active(task_id)
++
++    if active:
++        status = 'running' if progress is not None else 'pending'
++    elif result and result.get('status') in TERMINAL_STATUSES:
++        status = result['status']
++    elif progress and progress.get('status') in TERMINAL_STATUSES:
++        status = progress['status']
++    else:
++        status = 'interrupted'
++
++    request = (record or {}).get('request') if record else None
++    if scope == 'eval' and request is None:
++        request = resume_request(task_id)
++    request = request if isinstance(request, dict) else {}
++
++    datasets = request.get('datasets')
++    if isinstance(datasets, str):
++        datasets = [datasets]
++    if scope == 'perf' and datasets is None and request.get('dataset'):
++        datasets = [request['dataset']]
++
++    resumable = scope == 'eval' and status in ('interrupted', 'error', 'stopped') and bool(request)
++
++    updated_at = (progress or {}).get('updated_at')
++    if not updated_at:
++        try:
++            updated_at = datetime.fromtimestamp(os.path.getmtime(directory)).isoformat()
++        except OSError:
++            updated_at = None
++
++    summary = {
++        'task_id': task_id,
++        'scope': scope,
++        'status': status,
++        'percent': (progress or {}).get('percent'),
++        'processed_count': (progress or {}).get('processed_count'),
++        'total_count': (progress or {}).get('total_count'),
++        'created_at': (record or {}).get('created_at'),
++        'updated_at': updated_at,
++        'model': request.get('model') if isinstance(request.get('model'), str) else None,
++        'datasets': [str(d) for d in datasets] if isinstance(datasets, list) else None,
++        'resumable': resumable,
++        'needs_api_key': resumable and _needs_api_key(task_id, record, request),
++    }
++    if result and result.get('error') and status == 'error':
++        summary['error'] = str(result['error'])
++    return summary
++
++
++def _mtime(path: str) -> float:
++    try:
++        return os.path.getmtime(path)
++    except OSError:
++        return 0.0
++
++
++def list_tasks(
++    scope: Optional[str] = None,
++    statuses: Optional[Iterable[str]] = None,
++    limit: int = 100,
++) -> List[Dict[str, Any]]:
++    """List tasks under the output root, newest first.
++
++    Only directories carrying a progress file or a service task record are
++    tasks. The scan reads a handful of small files per directory; directories
++    are visited newest first and the scan stops once *limit* matches are found.
++    """
++    root = _output_dir()
++    if not os.path.isdir(root):
++        return []
++    wanted = set(statuses) if statuses else None
++    entries = []
++    for name in os.listdir(root):
++        path = os.path.join(root, name)
++        if os.path.isdir(path):
++            entries.append((_task_mtime(path), name))
++    entries.sort(reverse=True)
++
++    tasks: List[Dict[str, Any]] = []
++    for _, name in entries:
++        try:
++            summary = task_summary(name)
++        except ValueError:
++            continue
++        if summary is None:
++            continue
++        if scope and summary['scope'] != scope:
++            continue
++        if wanted is not None and summary['status'] not in wanted:
++            continue
++        tasks.append(summary)
++        if len(tasks) >= limit:
++            break
++    return tasks
++
++
++def _task_mtime(path: str) -> float:
++    """Most recent activity of a task directory (progress files change while it runs)."""
++    return max(
++        _mtime(path),
++        _mtime(os.path.join(path, 'progress.json')),
++        _mtime(os.path.join(path, 'perf', 'progress.json')),
++        _mtime(os.path.join(path, TASK_RESULT_FILE)),
++    )
++
++
++def wait_until_idle(task_id: str, timeout: float = 10.0) -> bool:
++    """Block until *task_id* is no longer active (test helper)."""
++    deadline = time.monotonic() + timeout
++    while time.monotonic() < deadline:
++        if not is_active(task_id):
++            return True
++        time.sleep(0.05)
++    return False
+diff --git a/tests/service/test_api_contracts.py b/tests/service/test_api_contracts.py
+index abaeff2..dc60a47 100644
+--- a/tests/service/test_api_contracts.py
++++ b/tests/service/test_api_contracts.py
+@@ -32,7 +32,10 @@ from evalscope.service.api_models import (
+     PerfRunsListResponse,
+     PredictionsResponse,
+     ProgressResponse,
++    ServiceDefaultsResponse,
++    TaskListResponse,
+     TaskStatusResponse,
++    TaskSummary,
+     WebApiContracts,
+ )
+ from evalscope.service.api_models.reports import ReportSubset
+@@ -66,6 +69,9 @@ CONTRACT_REGISTRY = (
+     ('PerfDetailResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
+     ('PerfRunsListResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
+     ('PerfRequestsResponse', 'evalscope/web/src/api/perf.ts', 'evalscope/service/blueprints/perf.py'),
++    ('ServiceDefaultsResponse', 'evalscope/web/src/api/service.ts', 'evalscope/service/blueprints/service.py'),
++    ('TaskListResponse', 'evalscope/web/src/api/service.ts', 'evalscope/service/blueprints/service.py'),
++    ('TaskSummary', 'evalscope/web/src/api/service.ts', 'evalscope/service/blueprints/service.py'),
+ )
+ 
+ NON_JSON_ENDPOINTS = {
+@@ -103,6 +109,9 @@ RESPONSE_MODELS = (
+     PerfDetailResponse,
+     PerfRunsListResponse,
+     PerfRequestsResponse,
++    ServiceDefaultsResponse,
++    TaskListResponse,
++    TaskSummary,
+ )
+ 
+ 
+diff --git a/tests/service/test_service_defaults_tasks.py b/tests/service/test_service_defaults_tasks.py
+new file mode 100644
+index 0000000..1e4f102
+--- /dev/null
++++ b/tests/service/test_service_defaults_tasks.py
+@@ -0,0 +1,511 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""Deployment defaults, background (async) tasks, the task list and one-click resume."""
++import json
++import threading
++from pathlib import Path
++from types import SimpleNamespace
++from unittest import mock
++
++import pytest
++
++pytest.importorskip('flask')
++
++from evalscope.service.utils import TaskStoppedError
++from evalscope.service.utils import tasks as task_store
++
++DEFAULT_URL = 'http://127.0.0.1:8000/v1'
++DEFAULT_KEY = 'sk-default-secret'
++
++
++@pytest.fixture
++def outputs(tmp_path, monkeypatch):
++    root = tmp_path / 'outputs'
++    root.mkdir()
++    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(root))
++    monkeypatch.setattr('evalscope.service.blueprints.eval.OUTPUT_DIR', str(root))
++    monkeypatch.setattr('evalscope.service.blueprints.perf.OUTPUT_DIR', str(root))
++    monkeypatch.delenv('EVALSCOPE_DEFAULT_API_URL', raising=False)
++    monkeypatch.delenv('EVALSCOPE_DEFAULT_API_KEY', raising=False)
++    return root
++
++
++@pytest.fixture
++def client(outputs):
++    from evalscope.service.app import create_app
++
++    app = create_app(outputs=str(outputs))
++    app.config['TESTING'] = True
++    return app.test_client()
++
++
++@pytest.fixture
++def with_defaults(monkeypatch):
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_API_URL', DEFAULT_URL + '/')
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_API_KEY', DEFAULT_KEY)
++
++
++class _FakeModelsResponse:
++    """Shape of a ``requests`` response from an OpenAI-compatible ``GET /v1/models``."""
++
++    def __init__(self, status_code=200, payload=None):
++        self.status_code = status_code
++        self._payload = payload
++
++    def raise_for_status(self):
++        if self.status_code >= 400:
++            import requests
++
++            raise requests.HTTPError(f'{self.status_code} Client Error', response=self)
++
++    def json(self):
++        if self._payload is None:
++            raise ValueError('Expecting value: line 1 column 1 (char 0)')
++        return self._payload
++
++
++def _models_payload(*ids):
++    return {
++        'object': 'list',
++        'data': [{'id': i, 'object': 'model', 'created': 0, 'owned_by': 'vllm'} for i in ids],
++    }
++
++
++class _CapturedConfig:
++    """Replaces ``_build_task_config`` and records the request data it was given."""
++
++    def __init__(self):
++        self.calls = []
++
++    def __call__(self, data):
++        self.calls.append(dict(data))
++        return SimpleNamespace(model=data.get('model'), datasets=data.get('datasets'), work_dir='')
++
++
++def _secret(value):
++    """``TaskConfig.api_key`` is a pydantic ``SecretStr``."""
++    return value.get_secret_value() if hasattr(value, 'get_secret_value') else value
++
++
++def _eval_body(**extra):
++    body = {'model': 'Qwen/Qwen3-0.6B', 'datasets': ['gsm8k'], 'limit': 5}
++    body.update(extra)
++    return body
++
++
++# ---------------------------------------------------------------------------
++# Defaults
++# ---------------------------------------------------------------------------
++
++
++def test_defaults_without_environment_match_original_behaviour(client) -> None:
++    with mock.patch('requests.get') as get:
++        response = client.get('/api/v1/service/defaults')
++    assert response.status_code == 200
++    assert response.get_json() == {'api_url': None, 'has_api_key': False, 'models': []}
++    get.assert_not_called()
++
++    # Without defaults a request lacking api_url is rejected exactly as before.
++    response = client.post('/api/v1/eval/invoke', headers={'EvalScope-Task-Id': 't1'}, json=_eval_body())
++    assert response.status_code == 400
++    assert response.get_json() == {'error': 'api_url is required'}
++    response = client.post('/api/v1/eval/invoke/async', headers={'EvalScope-Task-Id': 't1'}, json=_eval_body())
++    assert response.status_code == 400
++    response = client.post('/api/v1/perf/invoke', headers={'EvalScope-Task-Id': 't2'}, json={'model': 'm'})
++    assert response.status_code == 400
++    assert response.get_json() == {'error': 'url is required'}
++
++
++def test_defaults_endpoint_lists_models_and_never_exposes_key(client, with_defaults) -> None:
++    with mock.patch('requests.get', return_value=_FakeModelsResponse(payload=_models_payload('a', 'b', 'a'))) as get:
++        response = client.get('/api/v1/service/defaults')
++    assert response.status_code == 200
++    body = response.get_json()
++    assert body == {'api_url': DEFAULT_URL, 'has_api_key': True, 'models': ['a', 'b']}
++    assert DEFAULT_KEY not in response.get_data(as_text=True)
++    get.assert_called_once()
++    assert get.call_args.args[0] == f'{DEFAULT_URL}/models'
++    assert get.call_args.kwargs['headers'] == {'Authorization': f'Bearer {DEFAULT_KEY}'}
++    assert get.call_args.kwargs['timeout'] > 0
++
++
++@pytest.mark.parametrize(
++    'side_effect',
++    [
++        _FakeModelsResponse(status_code=401, payload={'error': 'unauthorized'}),
++        _FakeModelsResponse(payload=None),
++        _FakeModelsResponse(payload={'object': 'list'}),
++        ConnectionError('connection refused'),
++    ],
++)
++def test_defaults_endpoint_tolerates_model_listing_failures(client, with_defaults, side_effect) -> None:
++    kwargs = {'side_effect': side_effect} if isinstance(side_effect, Exception) else {'return_value': side_effect}
++    with mock.patch('requests.get', **kwargs):
++        response = client.get('/api/v1/service/defaults')
++    assert response.status_code == 200
++    assert response.get_json() == {'api_url': DEFAULT_URL, 'has_api_key': True, 'models': []}
++
++
++def test_eval_request_gets_default_url_and_key(client, with_defaults) -> None:
++    captured = _CapturedConfig()
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config', captured), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', return_value={'gsm8k': {'score': 1}}), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post('/api/v1/eval/invoke', headers={'EvalScope-Task-Id': 'e1'}, json=_eval_body())
++    assert response.status_code == 200
++    assert captured.calls[0]['api_url'] == DEFAULT_URL
++    assert captured.calls[0]['api_key'] == DEFAULT_KEY
++
++
++def test_real_task_config_receives_default_key(client, with_defaults) -> None:
++    seen = {}
++
++    def fake_run(func, task_config, task_id=None):
++        seen['api_url'] = task_config.api_url
++        seen['api_key'] = _secret(task_config.api_key)
++        return {'gsm8k': {'score': 1}}
++
++    with mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', side_effect=fake_run), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post('/api/v1/eval/invoke', headers={'EvalScope-Task-Id': 'e-real'}, json=_eval_body())
++    assert response.status_code == 200, response.get_json()
++    assert seen == {'api_url': DEFAULT_URL, 'api_key': DEFAULT_KEY}
++
++
++@pytest.mark.parametrize(
++    'body, expected_url, expected_key',
++    [
++        # The user's own endpoint never receives the deployment key.
++        ({'api_url': 'http://other.example/v1'}, 'http://other.example/v1', None),
++        ({'api_url': 'http://other.example/v1', 'api_key': 'sk-user'}, 'http://other.example/v1', 'sk-user'),
++        # The user's own key wins on the default endpoint too.
++        ({'api_url': DEFAULT_URL, 'api_key': 'sk-user'}, DEFAULT_URL, 'sk-user'),
++        # An empty string counts as "not filled in".
++        ({'api_url': '', 'api_key': ''}, DEFAULT_URL, DEFAULT_KEY),
++    ],
++)
++def test_user_values_override_defaults(client, with_defaults, body, expected_url, expected_key) -> None:
++    captured = _CapturedConfig()
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config', captured), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', return_value={'gsm8k': {'score': 1}}), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post('/api/v1/eval/invoke', headers={'EvalScope-Task-Id': 'e2'}, json=_eval_body(**body))
++    assert response.status_code == 200
++    assert captured.calls[0]['api_url'] == expected_url
++    assert captured.calls[0].get('api_key') == (expected_key if expected_key is not None else body.get('api_key'))
++
++
++def test_perf_request_gets_default_url_and_key(client, with_defaults) -> None:
++    seen = {}
++
++    def from_dict(data):
++        seen.update(data)
++        return SimpleNamespace(model=data['model'], url=data['url'], api=data['api'])
++
++    with mock.patch('evalscope.service.blueprints.perf.PerfArguments.from_dict', side_effect=from_dict), \
++            mock.patch('evalscope.service.blueprints.perf.run_in_subprocess', return_value={'rps': 1}), \
++            mock.patch('evalscope.service.blueprints.perf._build_perf_table', return_value=''):
++        response = client.post('/api/v1/perf/invoke', headers={'EvalScope-Task-Id': 'p1'}, json={'model': 'm'})
++    assert response.status_code == 200
++    assert seen['url'] == f'{DEFAULT_URL}/chat/completions'
++    assert seen['api_key'] == DEFAULT_KEY
++    assert seen['api'] == 'openai'
++
++    # Non-OpenAI perf APIs keep requiring an explicit url.
++    response = client.post(
++        '/api/v1/perf/invoke', headers={'EvalScope-Task-Id': 'p2'}, json={'model': 'm', 'api': 'dashscope'}
++    )
++    assert response.status_code == 400
++    assert response.get_json() == {'error': 'url is required'}
++
++    # A user url elsewhere does not get the default key.
++    seen.clear()
++    with mock.patch('evalscope.service.blueprints.perf.PerfArguments.from_dict', side_effect=from_dict), \
++            mock.patch('evalscope.service.blueprints.perf.run_in_subprocess', return_value={'rps': 1}), \
++            mock.patch('evalscope.service.blueprints.perf._build_perf_table', return_value=''):
++        response = client.post(
++            '/api/v1/perf/invoke',
++            headers={'EvalScope-Task-Id': 'p3'},
++            json={'model': 'm', 'url': 'http://other.example/v1/chat/completions'},
++        )
++    assert response.status_code == 200
++    assert 'api_key' not in seen
++
++
++# ---------------------------------------------------------------------------
++# Async execution and task list
++# ---------------------------------------------------------------------------
++
++
++def _wait(task_id):
++    assert task_store.wait_until_idle(task_id, timeout=10)
++
++
++def test_async_eval_runs_in_background_and_persists_result(client, outputs, with_defaults) -> None:
++    release = threading.Event()
++    started = threading.Event()
++
++    def slow_run(func, task_config, task_id=None):
++        started.set()
++        assert release.wait(10)
++        return {'gsm8k': {'score': 1}}
++
++    captured = _CapturedConfig()
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config', captured), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', side_effect=slow_run), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value='| table |'):
++        response = client.post(
++            '/api/v1/eval/invoke/async', headers={'EvalScope-Task-Id': 'async-1'}, json=_eval_body()
++        )
++        assert response.status_code == 202
++        assert response.get_json() == {'status': 'accepted', 'task_id': 'async-1'}
++        assert started.wait(5)
++
++        # A second submit with the same id while it runs is refused.
++        again = client.post('/api/v1/eval/invoke/async', headers={'EvalScope-Task-Id': 'async-1'}, json=_eval_body())
++        assert again.status_code == 409
++
++        assert client.get('/api/v1/eval/result', query_string={'task_id': 'async-1'}).status_code == 404
++        listed = client.get('/api/v1/service/tasks').get_json()['tasks']
++        assert [(t['task_id'], t['status']) for t in listed] == [('async-1', 'pending')]
++        assert listed[0]['model'] == 'Qwen/Qwen3-0.6B'
++        assert listed[0]['datasets'] == ['gsm8k']
++
++        release.set()
++        _wait('async-1')
++
++    result = client.get('/api/v1/eval/result', query_string={'task_id': 'async-1'})
++    assert result.status_code == 200
++    assert result.get_json()['status'] == 'completed'
++    assert result.get_json()['table'] == '| table |'
++
++    progress = client.get('/api/v1/eval/progress', query_string={'task_id': 'async-1'}).get_json()
++    assert progress['status'] == 'completed'
++
++    summary = client.get('/api/v1/service/tasks/async-1').get_json()
++    assert summary['status'] == 'completed'
++    assert summary['resumable'] is False
++
++    # The task record never contains the key.
++    record_text = (outputs / 'async-1' / task_store.TASK_RECORD_FILE).read_text(encoding='utf-8')
++    assert DEFAULT_KEY not in record_text
++    record = json.loads(record_text)
++    assert record['api_key_source'] == 'default'
++    assert record['request']['api_url'] == DEFAULT_URL
++    assert 'api_key' not in record['request']
++
++
++def test_async_failure_marks_progress_as_error(client) -> None:
++    captured = _CapturedConfig()
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config', captured), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', side_effect=RuntimeError('boom')):
++        response = client.post(
++            '/api/v1/eval/invoke/async',
++            headers={'EvalScope-Task-Id': 'async-err'},
++            json=_eval_body(api_url='http://x/v1'),
++        )
++        assert response.status_code == 202
++        _wait('async-err')
++
++    result = client.get('/api/v1/eval/result', query_string={'task_id': 'async-err'}).get_json()
++    assert result == {'status': 'error', 'task_id': 'async-err', 'error': 'boom'}
++    # The tracker never started, but pollers must still see a terminal state.
++    progress = client.get('/api/v1/eval/progress', query_string={'task_id': 'async-err'}).get_json()
++    assert progress['status'] == 'error'
++    summary = client.get('/api/v1/service/tasks/async-err').get_json()
++    assert summary['status'] == 'error'
++    assert summary['error'] == 'boom'
++    assert summary['resumable'] is True
++
++
++def test_async_stop_is_recorded_as_stopped(client) -> None:
++    captured = _CapturedConfig()
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config', captured), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', side_effect=TaskStoppedError('s')):
++        client.post('/api/v1/eval/invoke/async', headers={'EvalScope-Task-Id': 's'}, json=_eval_body(api_url='u'))
++        _wait('s')
++    assert client.get('/api/v1/eval/result', query_string={'task_id': 's'}).get_json()['status'] == 'stopped'
++    assert client.get('/api/v1/service/tasks/s').get_json()['status'] == 'stopped'
++
++
++def test_async_perf_runs_in_background(client, with_defaults) -> None:
++    perf_args = SimpleNamespace(model='m', url='u', api='openai')
++    with mock.patch('evalscope.service.blueprints.perf.PerfArguments.from_dict', return_value=perf_args), \
++            mock.patch('evalscope.service.blueprints.perf.run_in_subprocess', return_value={'rps': 1}), \
++            mock.patch('evalscope.service.blueprints.perf._build_perf_table', return_value='t'):
++        response = client.post('/api/v1/perf/invoke/async', headers={'EvalScope-Task-Id': 'perf-1'}, json={'model': 'm'})
++        assert response.status_code == 202
++        _wait('perf-1')
++    result = client.get('/api/v1/perf/result', query_string={'task_id': 'perf-1'}).get_json()
++    assert result['status'] == 'completed'
++    assert client.get('/api/v1/perf/progress', query_string={'task_id': 'perf-1'}).get_json()['status'] == 'completed'
++    tasks = client.get('/api/v1/service/tasks', query_string={'scope': 'perf'}).get_json()['tasks']
++    assert [(t['task_id'], t['scope'], t['status'], t['resumable']) for t in tasks] == [
++        ('perf-1', 'perf', 'completed', False)
++    ]
++
++
++def _write_interrupted_eval(outputs: Path, task_id: str, api_key_source: str = 'default') -> None:
++    """The files an evaluation leaves behind when its process dies mid-run."""
++    work = outputs / task_id
++    (work / 'logs').mkdir(parents=True)
++    (work / 'logs' / 'eval_log.log').write_text('started\n', encoding='utf-8')
++    (work / 'progress.json').write_text(
++        json.dumps({
++            'status': 'running',
++            'pipeline': 'eval',
++            'total_count': 5,
++            'processed_count': 2,
++            'percent': 40.0,
++            'updated_at': '2026-01-01T00:00:00',
++        }),
++        encoding='utf-8',
++    )
++    (work / task_store.TASK_RECORD_FILE).write_text(
++        json.dumps({
++            'task_id': task_id,
++            'scope': 'eval',
++            'created_at': '2026-01-01T00:00:00',
++            'api_key_source': api_key_source,
++            'request': {'model': 'Qwen/Qwen3-0.6B', 'datasets': ['gsm8k'], 'limit': 5, 'api_url': DEFAULT_URL},
++        }),
++        encoding='utf-8',
++    )
++
++
++def test_interrupted_task_is_listed_and_resumes_in_background(client, outputs, with_defaults) -> None:
++    _write_interrupted_eval(outputs, 'dead-1')
++    (outputs / 'not-a-task').mkdir()
++
++    tasks = client.get('/api/v1/service/tasks', query_string={'status': 'running,interrupted'}).get_json()['tasks']
++    assert len(tasks) == 1
++    task = tasks[0]
++    assert task['task_id'] == 'dead-1'
++    assert task['status'] == 'interrupted'
++    assert task['percent'] == 40.0
++    assert task['resumable'] is True
++    assert task['needs_api_key'] is False
++
++    seen = {}
++
++    def fake_run(func, task_config, task_id=None):
++        seen.update(
++            model=task_config.model,
++            api_key=_secret(task_config.api_key),
++            use_cache=task_config.use_cache,
++            rerun_review=task_config.rerun_review,
++            work_dir=task_config.work_dir,
++        )
++        return {'gsm8k': {'score': 1}}
++
++    with mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', side_effect=fake_run), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post('/api/v1/eval/resume/invoke/async', headers={'EvalScope-Task-Id': 'dead-1'})
++        assert response.status_code == 202, response.get_json()
++        _wait('dead-1')
++
++    work_dir = str(outputs / 'dead-1')
++    assert seen == {
++        'model': 'Qwen/Qwen3-0.6B',
++        'api_key': DEFAULT_KEY,
++        'use_cache': work_dir,
++        'rerun_review': True,
++        'work_dir': work_dir,
++    }
++    assert client.get('/api/v1/service/tasks/dead-1').get_json()['status'] == 'completed'
++    assert client.get('/api/v1/service/tasks', query_string={'status': 'interrupted'}).get_json()['tasks'] == []
++
++
++def test_resume_of_task_with_user_key_requires_the_key_again(client, outputs) -> None:
++    _write_interrupted_eval(outputs, 'dead-2', api_key_source='request')
++    summary = client.get('/api/v1/service/tasks/dead-2').get_json()
++    assert summary['needs_api_key'] is True
++
++    response = client.post('/api/v1/eval/resume/invoke/async', headers={'EvalScope-Task-Id': 'dead-2'}, json={})
++    assert response.status_code == 400
++    assert response.get_json() == {'error': 'api_key is required to resume this task'}
++
++    seen = {}
++    with mock.patch(
++        'evalscope.service.blueprints.eval.run_in_subprocess',
++        side_effect=lambda f, c, task_id=None: seen.update(key=_secret(c.api_key)) or {'gsm8k': {'score': 1}},
++    ), mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post(
++            '/api/v1/eval/resume/invoke/async', headers={'EvalScope-Task-Id': 'dead-2'}, json={'api_key': 'sk-user'}
++        )
++        assert response.status_code == 202
++        _wait('dead-2')
++    assert seen == {'key': 'sk-user'}
++    record = (outputs / 'dead-2' / task_store.TASK_RECORD_FILE).read_text(encoding='utf-8')
++    assert 'sk-user' not in record
++    assert json.loads(record)['created_at'] == '2026-01-01T00:00:00'
++
++
++def test_resume_falls_back_to_evaluation_config_snapshot(client, outputs, with_defaults) -> None:
++    work = outputs / 'legacy'
++    (work / 'configs').mkdir(parents=True)
++    (work / 'progress.json').write_text(json.dumps({'status': 'running', 'percent': 10.0}), encoding='utf-8')
++    (work / 'configs' / 'task_config.yaml').write_text(
++        '\n'.join([
++            "api_key: '**********'",
++            f'api_url: {DEFAULT_URL}',
++            'datasets:',
++            '- gsm8k',
++            'eval_type: openai_api',
++            'evalscope_version: 1.14.0',
++            'limit: 5',
++            'model: Qwen/Qwen3-0.6B',
++            'no_timestamp: true',
++            f'work_dir: {work}',
++            'evaluation_identity: {}',
++            'resolved_benchmarks: {}',
++        ]) + '\n',
++        encoding='utf-8',
++    )
++    summary = client.get('/api/v1/service/tasks/legacy').get_json()
++    assert summary['status'] == 'interrupted'
++    assert summary['resumable'] is True
++    assert summary['needs_api_key'] is False  # the default key covers the default endpoint
++    assert summary['model'] == 'Qwen/Qwen3-0.6B'
++
++    seen = {}
++    with mock.patch(
++        'evalscope.service.blueprints.eval.run_in_subprocess',
++        side_effect=lambda f, c, task_id=None: seen.update(key=_secret(c.api_key), limit=c.limit) or {'gsm8k': {'score': 1}},
++    ), mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        response = client.post('/api/v1/eval/resume/invoke/async', headers={'EvalScope-Task-Id': 'legacy'})
++        assert response.status_code == 202, response.get_json()
++        _wait('legacy')
++    assert seen == {'key': DEFAULT_KEY, 'limit': 5}
++
++
++def test_resume_async_errors(client, outputs) -> None:
++    response = client.post('/api/v1/eval/resume/invoke/async', headers={'EvalScope-Task-Id': 'missing'})
++    assert response.status_code == 404
++    (outputs / 'bare').mkdir()
++    response = client.post('/api/v1/eval/resume/invoke/async', headers={'EvalScope-Task-Id': 'bare'})
++    assert response.status_code == 404
++    response = client.post('/api/v1/eval/resume/invoke/async')
++    assert response.status_code == 400
++
++
++def test_task_list_parameter_validation(client) -> None:
++    assert client.get('/api/v1/service/tasks', query_string={'scope': 'x'}).status_code == 400
++    assert client.get('/api/v1/service/tasks', query_string={'status': 'nope'}).status_code == 400
++    assert client.get('/api/v1/service/tasks', query_string={'limit': '0'}).status_code == 400
++    assert client.get('/api/v1/service/tasks').get_json() == {'tasks': []}
++    assert client.get('/api/v1/service/tasks/missing').status_code == 404
++    assert client.get('/api/v1/eval/result').status_code == 400
++    assert client.get('/api/v1/perf/result', query_string={'task_id': 'missing'}).status_code == 404
++
++
++def test_task_list_respects_limit_and_orders_newest_first(client, outputs) -> None:
++    import os
++    import time
++
++    for i, name in enumerate(['old', 'mid', 'new']):
++        _write_interrupted_eval(outputs, name)
++        stamp = time.time() - 100 + i * 10
++        for path in (outputs / name, outputs / name / 'progress.json'):
++            os.utime(path, (stamp, stamp))
++    tasks = client.get('/api/v1/service/tasks', query_string={'limit': 2}).get_json()['tasks']
++    assert [t['task_id'] for t in tasks] == ['new', 'mid']

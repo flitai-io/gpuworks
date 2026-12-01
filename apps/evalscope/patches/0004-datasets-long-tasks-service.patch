@@ -1,0 +1,2524 @@
+diff --git a/evalscope/service/api_models/__init__.py b/evalscope/service/api_models/__init__.py
+index 64f1609..b3ad17a 100644
+--- a/evalscope/service/api_models/__init__.py
++++ b/evalscope/service/api_models/__init__.py
+@@ -12,6 +12,14 @@ from .common import (
+     ProgressResponse,
+     TaskStatusResponse,
+ )
++from .datasets import (
++    CustomDataset,
++    CustomDatasetPreview,
++    CustomDatasetsResponse,
++    DatasetCacheImportResponse,
++    DatasetCacheResponse,
++    DeleteCustomDatasetResponse,
++)
+ from .eval import BenchmarkEntry, BenchmarksResponse, EvalInvokeResponse
+ from .perf import (
+     DeletePerfRunResponse,
+@@ -93,6 +101,12 @@ class WebApiContracts(BaseModel):
+     service_defaults_response: ServiceDefaultsResponse
+     task_summary: TaskSummary
+     task_list_response: TaskListResponse
++    custom_dataset: CustomDataset
++    custom_datasets_response: CustomDatasetsResponse
++    custom_dataset_preview: CustomDatasetPreview
++    delete_custom_dataset_response: DeleteCustomDatasetResponse
++    dataset_cache_response: DatasetCacheResponse
++    dataset_cache_import_response: DatasetCacheImportResponse
+ 
+ 
+ __all__ = [
+@@ -101,6 +115,12 @@ __all__ = [
+     'BenchmarkEntry',
+     'BenchmarksResponse',
+     'ConfigResponse',
++    'CustomDataset',
++    'CustomDatasetPreview',
++    'CustomDatasetsResponse',
++    'DatasetCacheImportResponse',
++    'DatasetCacheResponse',
++    'DeleteCustomDatasetResponse',
+     'DataFrameResponse',
+     'DeletePerfRunResponse',
+     'DeleteReportResponse',
+diff --git a/evalscope/service/api_models/datasets.py b/evalscope/service/api_models/datasets.py
+new file mode 100644
+index 0000000..cd3d35b
+--- /dev/null
++++ b/evalscope/service/api_models/datasets.py
+@@ -0,0 +1,75 @@
++from typing import Any, Dict, List, Literal, Optional
++
++from .common import ApiResponseModel
++
++
++class DatasetProblem(ApiResponseModel):
++    file: str
++    line: int
++    message: str
++
++
++class CustomDatasetFile(ApiResponseModel):
++    name: str
++    subset: str
++    split: Literal['val', 'dev', 'test']
++    size_bytes: int
++    rows: int
++
++
++class CustomDataset(ApiResponseModel):
++    name: str
++    type: Optional[Literal['general_mcq', 'general_qa']] = None
++    local_path: str
++    subsets: List[str]
++    files: List[CustomDatasetFile]
++    sample_count: int
++    valid: bool
++    error_count: int
++    errors: List[DatasetProblem]
++    multiple_correct: bool
++    updated_at: str
++    dataset_args: Optional[Dict[str, Dict[str, Any]]] = None
++    ignored_files: Optional[List[str]] = None
++
++
++class CustomDatasetsResponse(ApiResponseModel):
++    root: str
++    types: List[Literal['general_mcq', 'general_qa']]
++    datasets: List[CustomDataset]
++
++
++class CustomDatasetPreview(ApiResponseModel):
++    name: str
++    type: Optional[Literal['general_mcq', 'general_qa']] = None
++    subset: str
++    file: str
++    total: int
++    rows: List[Dict[str, Any]]
++
++
++class DeleteCustomDatasetResponse(ApiResponseModel):
++    name: str
++    deleted: bool
++
++
++class DatasetCacheEntry(ApiResponseModel):
++    dataset_id: str
++    kind: Literal['snapshot', 'processed']
++    revision: Optional[str] = None
++    path: str
++    size_bytes: int
++
++
++class DatasetCacheResponse(ApiResponseModel):
++    cache_dir: str
++    import_enabled: bool
++    offline: Optional[Literal['always', 'auto']] = None
++    entries: List[DatasetCacheEntry]
++    cached_benchmarks: List[str]
++
++
++class DatasetCacheImportResponse(ApiResponseModel):
++    imported: List[str]
++    files: int
++    cache: DatasetCacheResponse
+diff --git a/evalscope/service/api_models/service.py b/evalscope/service/api_models/service.py
+index d4721cf..f5b5d15 100644
+--- a/evalscope/service/api_models/service.py
++++ b/evalscope/service/api_models/service.py
+@@ -9,6 +9,11 @@ class ServiceDefaultsResponse(ApiResponseModel):
+     api_url: Optional[str] = None
+     has_api_key: bool
+     models: List[str]
++    timeout: Optional[float] = None
++    max_tokens: Optional[int] = None
++    custom_datasets: bool = False
++    dataset_cache: bool = False
++    datasets_offline: Optional[Literal['always', 'auto']] = None
+ 
+ 
+ class TaskSummary(ApiResponseModel):
+@@ -25,6 +30,9 @@ class TaskSummary(ApiResponseModel):
+     resumable: bool
+     needs_api_key: bool
+     error: Optional[str] = None
++    idle_seconds: Optional[float] = None
++    timeout_retries: Optional[int] = None
++    loading_dataset: Optional[str] = None
+ 
+ 
+ class TaskListResponse(ApiResponseModel):
+diff --git a/evalscope/service/app.py b/evalscope/service/app.py
+index 7d56a6d..8b32575 100644
+--- a/evalscope/service/app.py
++++ b/evalscope/service/app.py
+@@ -11,9 +11,10 @@ from evalscope.utils.logger import get_logger
+ from evalscope.version import __version__
+ 
+ from .api_models import ConfigResponse
+-from .blueprints import bp_eval, bp_perf, bp_reports, bp_service
++from .blueprints import bp_datasets, bp_eval, bp_perf, bp_reports, bp_service
+ from .responses import json_response
+ from .utils import OUTPUT_DIR as _DEFAULT_ROOT
++from .utils import custom_datasets, dataset_cache
+ 
+ logger = get_logger()
+ 
+@@ -55,6 +56,13 @@ def create_app(outputs: str = None):
+     app.register_blueprint(bp_perf)
+     app.register_blueprint(bp_reports)
+     app.register_blueprint(bp_service)
++    app.register_blueprint(bp_datasets)
++
++    # Optional dataset features (no-ops unless their environment variables are set).
++    dataset_cache.apply_offline_environment()
++    custom_datasets.cleanup_staging()
++    if dataset_cache.cache_import_enabled():
++        dataset_cache.cleanup_staging()
+ 
+     @app.route('/health', methods=['GET'])
+     def health_check():
+@@ -129,6 +137,13 @@ def create_app(outputs: str = None):
+                     'GET  /api/v1/service/defaults': 'Get default endpoint URL, key presence and models',
+                     'GET  /api/v1/service/tasks': 'List evaluation and perf tasks (running, interrupted, ...)',
+                     'GET  /api/v1/service/tasks/<task_id>': 'Get the status of one task',
++                    'GET  /api/v1/datasets/custom': 'List custom datasets (EVALSCOPE_CUSTOM_DATASET_DIR)',
++                    'POST /api/v1/datasets/custom': 'Upload and validate a custom dataset file or archive',
++                    'GET  /api/v1/datasets/custom/<name>': 'Describe one custom dataset',
++                    'GET  /api/v1/datasets/custom/<name>/preview': 'First rows of a custom dataset',
++                    'DELETE /api/v1/datasets/custom/<name>': 'Delete a custom dataset',
++                    'GET  /api/v1/datasets/cache': 'List the built-in dataset cache',
++                    'POST /api/v1/datasets/cache': 'Import a dataset cache pack or a ModelScope dataset directory',
+                 },
+             }
+         ), 404
+@@ -167,6 +182,7 @@ def run_service(host: str = '0.0.0.0', port: int = 9000, debug: bool = False, ou
+     logger.info('  POST /api/v1/{eval,perf}/invoke/async - Start a task in the background')
+     logger.info('  GET  /api/v1/service/tasks           - List tasks (running, interrupted, ...)')
+     logger.info('  GET  /api/v1/service/defaults        - Default endpoint and models')
++    logger.info('  GET  /api/v1/datasets/{custom,cache}  - Custom datasets and the dataset cache')
+     logger.info('  POST /api/v1/perf/invoke             - Run performance benchmark task (blocking)')
+     logger.info('  GET  /api/v1/perf/log                - Get performance benchmark log')
+     logger.info('  GET  /api/v1/perf/progress           - Get real-time performance benchmark progress')
+diff --git a/evalscope/service/blueprints/__init__.py b/evalscope/service/blueprints/__init__.py
+index 29cfd4e..cf59506 100644
+--- a/evalscope/service/blueprints/__init__.py
++++ b/evalscope/service/blueprints/__init__.py
+@@ -1,9 +1,10 @@
+ # Copyright (c) Alibaba, Inc. and its affiliates.
+ """Blueprint modules for EvalScope service."""
+ 
++from .datasets import bp_datasets
+ from .eval import bp_eval
+ from .perf import bp_perf
+ from .reports import bp_reports
+ from .service import bp_service
+ 
+-__all__ = ['bp_eval', 'bp_perf', 'bp_reports', 'bp_service']
++__all__ = ['bp_datasets', 'bp_eval', 'bp_perf', 'bp_reports', 'bp_service']
+diff --git a/evalscope/service/blueprints/datasets.py b/evalscope/service/blueprints/datasets.py
+new file mode 100644
+index 0000000..79e32e9
+--- /dev/null
++++ b/evalscope/service/blueprints/datasets.py
+@@ -0,0 +1,158 @@
++"""Dataset management: custom datasets in a server directory and the built-in dataset cache.
++
++Both are optional and off unless configured (``EVALSCOPE_CUSTOM_DATASET_DIR``,
++``EVALSCOPE_DATASET_CACHE_IMPORT`` / ``EVALSCOPE_DATASETS_OFFLINE``); while off
++every route answers 404 and nothing on disk is touched.
++"""
++
++import os
++
++from flask import Blueprint, jsonify, request
++
++from evalscope.service.api_models import (
++    CustomDataset,
++    CustomDatasetPreview,
++    CustomDatasetsResponse,
++    DatasetCacheImportResponse,
++    DatasetCacheResponse,
++    DeleteCustomDatasetResponse,
++)
++from evalscope.utils.logger import get_logger
++
++from ..responses import json_response
++from ..utils import custom_datasets, dataset_cache
++
++logger = get_logger()
++
++bp_datasets = Blueprint('datasets', __name__, url_prefix='/api/v1/datasets')
++
++#: Largest accepted upload (bytes); ``EVALSCOPE_DATASET_UPLOAD_MAX_BYTES`` overrides it.
++DEFAULT_MAX_UPLOAD_BYTES = 4 * 1024**3
++
++
++def _max_upload_bytes() -> int:
++    try:
++        return int(os.getenv('EVALSCOPE_DATASET_UPLOAD_MAX_BYTES') or DEFAULT_MAX_UPLOAD_BYTES)
++    except ValueError:
++        return DEFAULT_MAX_UPLOAD_BYTES
++
++
++def _too_large():
++    length = request.content_length
++    limit = _max_upload_bytes()
++    if length is not None and length > limit:
++        return jsonify({'error': f'Upload is larger than {limit} bytes'}), 413
++    return None
++
++
++def _flag(name: str) -> bool:
++    return (request.form.get(name) or '').strip().lower() in ('1', 'true', 'yes', 'on')
++
++
++@bp_datasets.errorhandler(custom_datasets.DatasetError)
++def _dataset_error(exc: custom_datasets.DatasetError):
++    body = {'error': exc.message}
++    if exc.errors:
++        body['errors'] = exc.errors
++    return jsonify(body), exc.status
++
++
++@bp_datasets.errorhandler(dataset_cache.CacheError)
++def _cache_error(exc: dataset_cache.CacheError):
++    return jsonify({'error': exc.message}), exc.status
++
++
++# ---------------------------------------------------------------------------
++# Custom datasets
++# ---------------------------------------------------------------------------
++
++
++@bp_datasets.route('/custom', methods=['GET'])
++def list_custom_datasets():
++    """List the custom datasets with their type, subsets, sample count and validation result."""
++    return json_response(CustomDatasetsResponse, custom_datasets.list_datasets())
++
++
++@bp_datasets.route('/custom', methods=['POST'])
++def upload_custom_dataset():
++    """Add a data file or an archive of data files to a custom dataset (multipart form).
++
++    Form fields: ``file`` (``.jsonl``/``.csv``, or ``.zip``/``.tar.gz``/``.tgz``/``.tar``),
++    ``type`` (``general_mcq`` or ``general_qa``), ``name`` (dataset name),
++    ``subset`` (optional, single files only), ``replace`` (``1`` overwrites
++    files of the same name). Invalid rows answer 400 with ``errors``
++    (``file``, ``line``, ``message``) and nothing is written.
++    """
++    too_large = _too_large()
++    if too_large:
++        return too_large
++    upload = request.files.get('file')
++    if upload is None:
++        raise custom_datasets.DatasetError('No file uploaded (multipart field "file")')
++    dataset = custom_datasets.save_upload(
++        upload,
++        upload.filename,
++        dataset_type=(request.form.get('type') or '').strip(),
++        name=request.form.get('name') or '',
++        subset=(request.form.get('subset') or '').strip() or None,
++        replace=_flag('replace'),
++    )
++    logger.info(f'Custom dataset {dataset["name"]} updated from {upload.filename}')
++    return json_response(CustomDataset, dataset, status=201)
++
++
++@bp_datasets.route('/custom/<name>', methods=['GET'])
++def get_custom_dataset(name: str):
++    return json_response(CustomDataset, custom_datasets.get_dataset(name))
++
++
++@bp_datasets.route('/custom/<name>/preview', methods=['GET'])
++def preview_custom_dataset(name: str):
++    """First rows of one subset. Query params: ``subset`` (optional), ``limit`` (default 5, at most 50)."""
++    limit = request.args.get('limit', 5, type=int) or 5
++    preview = custom_datasets.preview_dataset(name, request.args.get('subset') or None, limit)
++    return json_response(CustomDatasetPreview, preview)
++
++
++@bp_datasets.route('/custom/<name>', methods=['DELETE'])
++def delete_custom_dataset(name: str):
++    result = custom_datasets.delete_dataset(name)
++    logger.info(f'Custom dataset {name} deleted')
++    return json_response(DeleteCustomDatasetResponse, result)
++
++
++# ---------------------------------------------------------------------------
++# Built-in dataset cache
++# ---------------------------------------------------------------------------
++
++
++@bp_datasets.route('/cache', methods=['GET'])
++def get_dataset_cache():
++    """What the local dataset cache holds and which built-in benchmarks it can serve offline."""
++    return json_response(DatasetCacheResponse, dataset_cache.list_cache())
++
++
++@bp_datasets.route('/cache', methods=['POST'])
++def import_dataset_cache():
++    """Import a cache pack, or one ModelScope dataset directory, into the cache (multipart form).
++
++    Form fields: ``file`` (``.zip``/``.tar.gz``/``.tgz``/``.tar``); for a single
++    dataset directory also ``dataset_id`` (``<org>/<name>``), optionally
++    ``revision`` (default ``master``) and ``replace`` (``1``).
++    """
++    too_large = _too_large()
++    if too_large:
++        return too_large
++    upload = request.files.get('file')
++    if upload is None:
++        raise dataset_cache.CacheError('No file uploaded (multipart field "file")')
++    dataset_id = (request.form.get('dataset_id') or '').strip() or None
++    result = dataset_cache.import_archive(
++        upload,
++        upload.filename,
++        dataset_id=dataset_id,
++        revision=(request.form.get('revision') or '').strip() or None,
++        replace=_flag('replace'),
++    )
++    logger.info(f'Dataset cache import from {upload.filename}: {", ".join(result["imported"]) or "nothing"}')
++    return json_response(DatasetCacheImportResponse, result, status=201)
+diff --git a/evalscope/service/blueprints/eval.py b/evalscope/service/blueprints/eval.py
+index 7daaad7..15a7967 100644
+--- a/evalscope/service/blueprints/eval.py
++++ b/evalscope/service/blueprints/eval.py
+@@ -45,6 +45,7 @@ from ..utils import (
+     write_result,
+     write_task_record,
+ )
++from ..utils import dataset_cache
+ 
+ logger = get_logger()
+ 
+@@ -159,6 +160,10 @@ def _parse_request(base: Optional[dict] = None) -> tuple[dict, str]:
+             raise RequestValidationError(f'{field} is required')
+ 
+     task_id = _header_task_id()
++    # With EVALSCOPE_DATASETS_OFFLINE, refuse at once what would otherwise retry the hub for minutes.
++    offline_error = dataset_cache.offline_check(data)
++    if offline_error:
++        raise RequestValidationError(offline_error)
+     data['__api_key_source'] = key_source
+     data['__judge_api_key_source'] = judge_key_source
+     return data, task_id
+diff --git a/evalscope/service/utils/archives.py b/evalscope/service/utils/archives.py
+new file mode 100644
+index 0000000..e3402b9
+--- /dev/null
++++ b/evalscope/service/utils/archives.py
+@@ -0,0 +1,182 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""Safe extraction of uploaded archives (zip, tar, tar.gz).
++
++Uploaded archives come from browsers, so every member is treated as hostile:
++absolute paths, ``..`` components, symbolic and hard links, device files and
++other special members are refused, and the number of members and the total
++uncompressed size are capped (the size is counted while copying, so a member
++that lies about its size in the header cannot get past the cap). Members are
++always written as plain files below the destination directory.
++"""
++
++import os
++import posixpath
++import shutil
++import stat
++import tarfile
++import zipfile
++from typing import IO, List, Optional
++
++ARCHIVE_SUFFIXES = ('.zip', '.tar.gz', '.tgz', '.tar')
++
++#: Upper bounds for one archive. Module attributes so deployments and tests can adjust them.
++MAX_MEMBERS = 50000
++MAX_TOTAL_BYTES = 16 * 1024**3
++
++# Clutter that archivers on macOS and Windows add next to the real files.
++_JUNK_PREFIXES = ('__MACOSX/', )
++_JUNK_NAMES = ('.DS_Store', 'Thumbs.db', 'desktop.ini')
++_COPY_CHUNK = 1024 * 1024
++
++
++class ArchiveError(ValueError):
++    """The archive is malformed, unsafe or too large."""
++
++
++def archive_kind(filename: str) -> Optional[str]:
++    """``'zip'`` or ``'tar'`` for an archive file name, ``None`` for anything else."""
++    lower = (filename or '').lower()
++    if lower.endswith('.zip'):
++        return 'zip'
++    if lower.endswith(('.tar.gz', '.tgz', '.tar')):
++        return 'tar'
++    return None
++
++
++def safe_member_path(name: str) -> Optional[str]:
++    """Normalise an archive member name to a relative POSIX path.
++
++    Returns ``None`` for entries that carry no file (``./``) and for archiver
++    clutter; raises :class:`ArchiveError` for anything that would escape the
++    destination.
++    """
++    path = name.replace('\\', '/')
++    if path.startswith('/') or (len(path) > 1 and path[1] == ':'):
++        raise ArchiveError(f'Archive member has an absolute path: {name}')
++    parts = [p for p in path.split('/') if p not in ('', '.')]
++    if any(p == '..' for p in parts):
++        raise ArchiveError(f'Archive member escapes the archive root: {name}')
++    if not parts:
++        return None
++    clean = posixpath.join(*parts)
++    if clean.startswith(_JUNK_PREFIXES) or parts[-1] in _JUNK_NAMES or parts[-1].startswith('._'):
++        return None
++    return clean
++
++
++def _copy_limited(src: IO[bytes], target: str, budget: List[int]) -> None:
++    os.makedirs(os.path.dirname(target), exist_ok=True)
++    if os.path.lexists(target):
++        raise ArchiveError(f'Archive contains the same file twice: {os.path.basename(target)}')
++    with open(target, 'xb') as out:
++        while True:
++            chunk = src.read(_COPY_CHUNK)
++            if not chunk:
++                break
++            budget[0] += len(chunk)
++            if budget[0] > MAX_TOTAL_BYTES:
++                raise ArchiveError(f'Archive expands to more than {MAX_TOTAL_BYTES} bytes')
++            out.write(chunk)
++
++
++def extract_archive(archive_path: str, filename: str, dest_dir: str) -> List[str]:
++    """Extract the regular files of *archive_path* below *dest_dir*.
++
++    Args:
++        archive_path: The uploaded archive on disk.
++        filename: Its original name, which decides the format.
++        dest_dir: Empty destination directory.
++
++    Returns:
++        The extracted files as relative POSIX paths, in archive order.
++    """
++    kind = archive_kind(filename)
++    if kind is None:
++        raise ArchiveError(f'Unsupported archive type: {filename} (use {", ".join(ARCHIVE_SUFFIXES)})')
++    dest_dir = os.path.abspath(dest_dir)
++    budget = [0]
++    extracted: List[str] = []
++
++    def target_for(rel: str) -> str:
++        target = os.path.abspath(os.path.join(dest_dir, *rel.split('/')))
++        if not target.startswith(dest_dir + os.sep):
++            raise ArchiveError(f'Archive member escapes the archive root: {rel}')
++        return target
++
++    try:
++        if kind == 'zip':
++            with zipfile.ZipFile(archive_path) as zf:
++                members = zf.infolist()
++                if len(members) > MAX_MEMBERS:
++                    raise ArchiveError(f'Archive has more than {MAX_MEMBERS} entries')
++                for info in members:
++                    rel = safe_member_path(info.filename)
++                    if info.is_dir() or rel is None:
++                        continue
++                    mode = (info.external_attr >> 16) & 0o170000
++                    if mode and mode != stat.S_IFREG:
++                        raise ArchiveError(f'Archive member is not a regular file: {info.filename}')
++                    with zf.open(info) as src:
++                        _copy_limited(src, target_for(rel), budget)
++                    extracted.append(rel)
++        else:
++            with tarfile.open(archive_path, 'r:*') as tf:
++                count = 0
++                for member in tf:
++                    count += 1
++                    if count > MAX_MEMBERS:
++                        raise ArchiveError(f'Archive has more than {MAX_MEMBERS} entries')
++                    if member.isdir():
++                        safe_member_path(member.name)
++                        continue
++                    if not member.isreg():
++                        raise ArchiveError(f'Archive member is not a regular file: {member.name}')
++                    rel = safe_member_path(member.name)
++                    if rel is None:
++                        continue
++                    src = tf.extractfile(member)
++                    if src is None:
++                        raise ArchiveError(f'Cannot read archive member: {member.name}')
++                    with src:
++                        _copy_limited(src, target_for(rel), budget)
++                    extracted.append(rel)
++    except (zipfile.BadZipFile, tarfile.TarError, EOFError) as e:
++        raise ArchiveError(f'Cannot read archive {filename}: {e}') from e
++    return extracted
++
++
++def strip_common_root(paths: List[str]) -> Optional[str]:
++    """The single top-level directory shared by every path, if there is one.
++
++    Archives made with ``zip -r name.zip name/`` wrap everything in one folder;
++    callers strip it so both ways of packing are accepted.
++    """
++    if not paths:
++        return None
++    heads = {p.split('/', 1)[0] for p in paths}
++    if len(heads) != 1 or any('/' not in p for p in paths):
++        return None
++    return heads.pop()
++
++
++def move_tree(src_root: str, rel_paths: List[str], dest_root: str, strip: Optional[str] = None) -> List[str]:
++    """Move extracted files into *dest_root*, replacing files of the same name.
++
++    Returns the moved files relative to *dest_root*.
++    """
++    moved = []
++    for rel in rel_paths:
++        target_rel = rel[len(strip) + 1:] if strip else rel
++        source = os.path.join(src_root, *rel.split('/'))
++        target = os.path.join(dest_root, *target_rel.split('/'))
++        os.makedirs(os.path.dirname(target), exist_ok=True)
++        if os.path.islink(target) or os.path.isdir(target):
++            raise ArchiveError(f'Cannot replace {target_rel}: it is a link or a directory')
++        os.replace(source, target)
++        moved.append(target_rel)
++    return moved
++
++
++def remove_tree(path: str) -> None:
++    """Remove a staging directory, ignoring errors."""
++    shutil.rmtree(path, ignore_errors=True)
+diff --git a/evalscope/service/utils/custom_datasets.py b/evalscope/service/utils/custom_datasets.py
+new file mode 100644
+index 0000000..9c19852
+--- /dev/null
++++ b/evalscope/service/utils/custom_datasets.py
+@@ -0,0 +1,576 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""Custom datasets kept in a server-side directory, in the layouts of ``general_mcq`` and ``general_qa``.
++
++Enabled by ``EVALSCOPE_CUSTOM_DATASET_DIR``. Each sub-directory is one dataset
++that an evaluation reaches with ``dataset_args``::
++
++    {"general_mcq": {"local_path": "<dir>/<name>", "subset_list": [...]}}
++
++* ``general_mcq``: ``<subset>_val.jsonl|csv`` (evaluated) and an optional
++  ``<subset>_dev.jsonl|csv`` (few-shot examples). Rows carry ``question``, the
++  options ``A``, ``B``, ... (up to ``J``) and ``answer`` (a letter, or a list of
++  letters for multiple-answer questions); ``id`` is optional.
++* ``general_qa``: ``<subset>.jsonl|csv``. Rows carry ``query`` (or ``question``)
++  or a ``messages`` list, an optional ``response`` (or ``answer``) and an
++  optional ``system``.
++
++Uploads are validated row by row before anything is written, so a dataset in
++the directory is always one the evaluation can read. Names are restricted to
++``[A-Za-z0-9._-]`` and every path is resolved inside the directory; links are
++neither followed nor created. Without the variable every function here raises
++:class:`DatasetError` with status 404 and the service behaves as before.
++"""
++
++import csv
++import json
++import os
++import re
++import shutil
++import uuid
++from datetime import datetime
++from typing import Any, Dict, Iterator, List, Optional, Tuple
++
++from .archives import ArchiveError, archive_kind, extract_archive, remove_tree, strip_common_root
++
++ENV_CUSTOM_DIR = 'EVALSCOPE_CUSTOM_DATASET_DIR'
++
++TYPE_MCQ = 'general_mcq'
++TYPE_QA = 'general_qa'
++DATASET_TYPES = (TYPE_MCQ, TYPE_QA)
++
++DATA_EXTENSIONS = ('.jsonl', '.csv')
++NAME_PATTERN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
++CHOICE_KEYS = 'ABCDEFGHIJ'
++QA_ROLES = ('system', 'user', 'assistant', 'tool')
++
++#: Errors reported per upload or per dataset in a listing; the rest is counted.
++MAX_REPORTED_ERRORS = 50
++MAX_PREVIEW_ROWS = 50
++
++_STAGING_PREFIX = '.upload-'
++_MCQ_SPLITS = ('val', 'dev')
++
++
++class DatasetError(Exception):
++    """A request about custom datasets that cannot be served; carries the HTTP status."""
++
++    def __init__(self, message: str, status: int = 400, errors: Optional[List[Dict[str, Any]]] = None):
++        super().__init__(message)
++        self.message = message
++        self.status = status
++        self.errors = errors or []
++
++
++# ---------------------------------------------------------------------------
++# Directory and names
++# ---------------------------------------------------------------------------
++
++
++def custom_dataset_dir() -> Optional[str]:
++    """The configured directory (absolute), or ``None`` when the feature is off."""
++    value = (os.getenv(ENV_CUSTOM_DIR) or '').strip()
++    return os.path.abspath(value) if value else None
++
++
++def _root() -> str:
++    root = custom_dataset_dir()
++    if root is None:
++        raise DatasetError(f'Custom datasets are not enabled on this server (set {ENV_CUSTOM_DIR})', 404)
++    os.makedirs(root, exist_ok=True)
++    return os.path.realpath(root)
++
++
++def validate_name(value: str, what: str = 'dataset name') -> str:
++    value = (value or '').strip()
++    if not NAME_PATTERN.match(value) or value in ('.', '..'):
++        raise DatasetError(
++            f'Invalid {what} {value!r}: use 1-64 letters, digits, ".", "_" or "-", starting with a letter or digit'
++        )
++    return value
++
++
++def _dataset_path(root: str, name: str, must_exist: bool = True) -> str:
++    name = validate_name(name)
++    path = os.path.join(root, name)
++    if os.path.islink(path):
++        raise DatasetError(f'Dataset {name} is a link, which is not supported', 400)
++    if os.path.realpath(path) != os.path.join(root, name):
++        raise DatasetError(f'Dataset {name} resolves outside the dataset directory', 400)
++    if must_exist and not os.path.isdir(path):
++        raise DatasetError(f'Dataset not found: {name}', 404)
++    return path
++
++
++# ---------------------------------------------------------------------------
++# File naming
++# ---------------------------------------------------------------------------
++
++
++def split_file_name(filename: str, dataset_type: Optional[str]) -> Optional[Tuple[str, str, str]]:
++    """``(subset, split, extension)`` of a data file name, or ``None`` for other files.
++
++    ``split`` is ``val``/``dev`` for multiple-choice files and ``test`` for QA
++    files; a name without a split suffix counts as the evaluated split.
++    """
++    stem, ext = os.path.splitext(filename)
++    ext = ext.lower()
++    if ext not in DATA_EXTENSIONS or not stem:
++        return None
++    if dataset_type == TYPE_QA:
++        subset = stem[:-len('_test')] if stem.endswith('_test') else stem
++        return subset, 'test', ext
++    for split in _MCQ_SPLITS:
++        if stem.endswith(f'_{split}') and len(stem) > len(split) + 1:
++            return stem[:-len(split) - 1], split, ext
++    return stem, 'val', ext
++
++
++def _target_file_name(subset: str, split: str, ext: str, dataset_type: str) -> str:
++    if dataset_type == TYPE_QA:
++        return f'{subset}{ext}'
++    return f'{subset}_{split}{ext}'
++
++
++# ---------------------------------------------------------------------------
++# Reading and validation
++# ---------------------------------------------------------------------------
++
++
++def read_rows(path: str) -> Iterator[Tuple[int, Optional[Dict[str, Any]], Optional[str]]]:
++    """Yield ``(line, row, error)`` for every record of a JSONL or CSV file.
++
++    Exactly one of ``row`` and ``error`` is set. Blank JSONL lines are skipped,
++    as EvalScope's own reader does.
++    """
++    ext = os.path.splitext(path)[1].lower()
++    try:
++        with open(path, 'r', encoding='utf-8-sig', newline='' if ext == '.csv' else None) as f:
++            if ext == '.csv':
++                reader = csv.DictReader(f)
++                for row in reader:
++                    if None in row:
++                        yield reader.line_num, None, 'row has more cells than the header'
++                        continue
++                    yield reader.line_num, dict(row), None
++                return
++            for number, line in enumerate(f, start=1):
++                text = line.strip()
++                if not text:
++                    continue
++                try:
++                    value = json.loads(text)
++                except json.JSONDecodeError as e:
++                    yield number, None, f'invalid JSON: {e.msg} (column {e.colno})'
++                    continue
++                if not isinstance(value, dict):
++                    yield number, None, f'expected a JSON object, got {type(value).__name__}'
++                    continue
++                yield number, value, None
++    except UnicodeDecodeError as e:
++        yield 0, None, f'file is not UTF-8 text: {e.reason} at byte {e.start}'
++    except csv.Error as e:
++        yield 0, None, f'invalid CSV: {e}'
++
++
++def _blank(value: Any) -> bool:
++    return value is None or (isinstance(value, str) and not value.strip())
++
++
++def validate_mcq_row(row: Dict[str, Any]) -> List[str]:
++    """Problems that would make a ``general_mcq`` row unusable (empty when it is fine)."""
++    problems = []
++    question = row.get('question')
++    if _blank(question) or not isinstance(question, (str, int, float)):
++        problems.append('missing "question"')
++    choices = []
++    for key in CHOICE_KEYS:
++        if key not in row:
++            break
++        if _blank(row[key]):
++            problems.append(f'option "{key}" is empty')
++        choices.append(key)
++    if len(choices) < 2:
++        problems.append('needs at least the options "A" and "B"')
++    extra = [k for k in CHOICE_KEYS[len(choices):] if k in row]
++    if extra:
++        problems.append(f'option "{extra[0]}" follows a missing option (options must be consecutive from "A")')
++    answer = row.get('answer')
++    letters = answer if isinstance(answer, list) else [answer]
++    if _blank(answer) or (isinstance(answer, list) and not answer):
++        problems.append('missing "answer"')
++    else:
++        for letter in letters:
++            if not isinstance(letter, str) or letter.strip() not in choices:
++                problems.append(f'"answer" must be one of the option letters {", ".join(choices)}, got {letter!r}')
++                break
++    return problems
++
++
++def validate_qa_row(row: Dict[str, Any]) -> List[str]:
++    """Problems that would make a ``general_qa`` row unusable (empty when it is fine)."""
++    problems = []
++    messages = row.get('messages')
++    if messages not in (None, ''):
++        if not isinstance(messages, list) or not messages:
++            problems.append('"messages" must be a non-empty list')
++        else:
++            for index, message in enumerate(messages):
++                if not isinstance(message, dict) or message.get('role') not in QA_ROLES or 'content' not in message:
++                    problems.append(
++                        f'"messages"[{index}] must be an object with "role" ({"/".join(QA_ROLES)}) and "content"'
++                    )
++                    break
++    else:
++        query = row.get('query', row.get('question'))
++        if _blank(query) or not isinstance(query, str):
++            problems.append('needs "query" (or "question") text, or a "messages" list')
++    for key in ('response', 'answer', 'system'):
++        if key in row and row[key] is not None and not isinstance(row[key], str):
++            problems.append(f'"{key}" must be text')
++    return problems
++
++
++def detect_type(row: Dict[str, Any]) -> Optional[str]:
++    """Guess the dataset type of one row: options and an answer letter make a multiple-choice row."""
++    if 'question' in row and 'A' in row and 'B' in row and 'answer' in row:
++        return TYPE_MCQ
++    if 'messages' in row or 'query' in row or 'question' in row:
++        return TYPE_QA
++    return None
++
++
++def check_file(path: str, dataset_type: str, file_label: str) -> Dict[str, Any]:
++    """Validate one data file; returns ``{rows, errors, error_count, multiple_correct}``."""
++    validator = validate_mcq_row if dataset_type == TYPE_MCQ else validate_qa_row
++    rows = 0
++    error_count = 0
++    errors: List[Dict[str, Any]] = []
++    multiple_correct = False
++
++    def add(line: int, message: str) -> None:
++        nonlocal error_count
++        error_count += 1
++        if len(errors) < MAX_REPORTED_ERRORS:
++            errors.append({'file': file_label, 'line': line, 'message': message})
++
++    for line, row, error in read_rows(path):
++        if error:
++            add(line, error)
++            continue
++        rows += 1
++        for problem in validator(row):
++            add(line, problem)
++        if dataset_type == TYPE_MCQ and isinstance(row.get('answer'), list):
++            multiple_correct = True
++    if rows == 0 and error_count == 0:
++        add(0, 'file has no records')
++    return {'rows': rows, 'errors': errors, 'error_count': error_count, 'multiple_correct': multiple_correct}
++
++
++def _first_row(path: str) -> Optional[Dict[str, Any]]:
++    for _, row, _ in read_rows(path):
++        if row is not None:
++            return row
++    return None
++
++
++# ---------------------------------------------------------------------------
++# Listing
++# ---------------------------------------------------------------------------
++
++_inspect_cache: Dict[str, Tuple[Tuple, Dict[str, Any]]] = {}
++
++
++def _data_files(path: str) -> List[str]:
++    names = []
++    for entry in sorted(os.listdir(path)):
++        full = os.path.join(path, entry)
++        if entry.startswith('.') or os.path.islink(full) or not os.path.isfile(full):
++            continue
++        if os.path.splitext(entry)[1].lower() in DATA_EXTENSIONS:
++            names.append(entry)
++    return names
++
++
++def _infer_type(path: str, files: List[str]) -> Optional[str]:
++    if any(split_file_name(f, TYPE_MCQ)[1] == 'dev' or os.path.splitext(f)[0].endswith('_val') for f in files):
++        return TYPE_MCQ
++    for name in files:
++        row = _first_row(os.path.join(path, name))
++        if row is not None:
++            return detect_type(row)
++    return None
++
++
++def inspect_dataset(name: str, path: str) -> Dict[str, Any]:
++    """Describe one dataset directory: type, subsets, files, sample count and validation result."""
++    files = _data_files(path)
++    signature = tuple((f, os.path.getsize(os.path.join(path, f)), os.path.getmtime(os.path.join(path, f))) for f in files)
++    cached = _inspect_cache.get(path)
++    if cached and cached[0] == signature:
++        return cached[1]
++
++    dataset_type = _infer_type(path, files)
++    file_infos = []
++    errors: List[Dict[str, Any]] = []
++    error_count = 0
++    subsets: List[str] = []
++    sample_count = 0
++    multiple_correct = False
++    for file_name in files:
++        subset, split, _ = split_file_name(file_name, dataset_type)
++        full = os.path.join(path, file_name)
++        info = {'name': file_name, 'subset': subset, 'split': split, 'size_bytes': os.path.getsize(full), 'rows': 0}
++        if dataset_type is not None:
++            checked = check_file(full, dataset_type, file_name)
++            info['rows'] = checked['rows']
++            error_count += checked['error_count']
++            errors.extend(checked['errors'][:max(0, MAX_REPORTED_ERRORS - len(errors))])
++            multiple_correct = multiple_correct or checked['multiple_correct']
++        if split in ('val', 'test'):
++            if subset not in subsets:
++                subsets.append(subset)
++            sample_count += info['rows']
++        file_infos.append(info)
++    if dataset_type is None:
++        errors.append({
++            'file': '',
++            'line': 0,
++            'message': 'cannot tell the dataset type: no readable general_mcq or general_qa records',
++        })
++        error_count += 1
++    elif not subsets:
++        errors.append({'file': '', 'line': 0, 'message': 'no evaluation file (<subset>_val.jsonl or .csv)'})
++        error_count += 1
++
++    mtimes = [entry[2] for entry in signature] or [os.path.getmtime(path)]
++    description = {
++        'name': name,
++        'type': dataset_type,
++        'local_path': path,
++        'subsets': subsets,
++        'files': file_infos,
++        'sample_count': sample_count,
++        'valid': error_count == 0,
++        'error_count': error_count,
++        'errors': errors,
++        'multiple_correct': multiple_correct,
++        'updated_at': datetime.fromtimestamp(max(mtimes)).isoformat(timespec='seconds'),
++        'dataset_args': dataset_args_for(dataset_type, path, subsets, multiple_correct) if dataset_type else None,
++    }
++    _inspect_cache[path] = (signature, description)
++    return description
++
++
++def dataset_args_for(dataset_type: str, local_path: str, subsets: List[str], multiple_correct: bool = False):
++    """The ``dataset_args`` entry that points an evaluation at a dataset directory."""
++    args: Dict[str, Any] = {'local_path': local_path, 'subset_list': list(subsets)}
++    if multiple_correct:
++        args['extra_params'] = {'multiple_correct': True}
++    return {dataset_type: args}
++
++
++def list_datasets() -> Dict[str, Any]:
++    root = _root()
++    datasets = []
++    for entry in sorted(os.listdir(root)):
++        path = os.path.join(root, entry)
++        if entry.startswith('.') or os.path.islink(path) or not os.path.isdir(path) or not NAME_PATTERN.match(entry):
++            continue
++        datasets.append(inspect_dataset(entry, path))
++    return {'root': root, 'types': list(DATASET_TYPES), 'datasets': datasets}
++
++
++def get_dataset(name: str) -> Dict[str, Any]:
++    root = _root()
++    return inspect_dataset(validate_name(name), _dataset_path(root, name))
++
++
++def preview_dataset(name: str, subset: Optional[str] = None, limit: int = 5) -> Dict[str, Any]:
++    """The first rows of the evaluated file of one subset (the first subset by default)."""
++    root = _root()
++    path = _dataset_path(root, name)
++    info = inspect_dataset(name, path)
++    if not info['subsets']:
++        raise DatasetError(f'Dataset {name} has no evaluation file', 404)
++    subset = subset or info['subsets'][0]
++    file_info = next(
++        (f for f in info['files'] if f['subset'] == subset and f['split'] in ('val', 'test')),
++        None,
++    )
++    if file_info is None:
++        raise DatasetError(f'Subset not found in {name}: {subset}', 404)
++    limit = max(1, min(int(limit), MAX_PREVIEW_ROWS))
++    rows = []
++    for _, row, _ in read_rows(os.path.join(path, file_info['name'])):
++        if row is not None:
++            rows.append(row)
++            if len(rows) >= limit:
++                break
++    return {
++        'name': name,
++        'type': info['type'],
++        'subset': subset,
++        'file': file_info['name'],
++        'total': file_info['rows'],
++        'rows': rows,
++    }
++
++
++def delete_dataset(name: str) -> Dict[str, Any]:
++    root = _root()
++    path = _dataset_path(root, name)
++    for current, dirs, files in os.walk(path):
++        for entry in dirs + files:
++            if os.path.islink(os.path.join(current, entry)):
++                raise DatasetError(f'Dataset {name} contains links; remove it on the server instead', 400)
++    shutil.rmtree(path)
++    _inspect_cache.pop(path, None)
++    return {'name': name, 'deleted': True}
++
++
++# ---------------------------------------------------------------------------
++# Upload
++# ---------------------------------------------------------------------------
++
++
++def _staging(root: str) -> str:
++    path = os.path.join(root, f'{_STAGING_PREFIX}{uuid.uuid4().hex}')
++    os.makedirs(path)
++    return path
++
++
++def save_upload(
++    stream,
++    filename: str,
++    dataset_type: str,
++    name: str,
++    subset: Optional[str] = None,
++    replace: bool = False,
++) -> Dict[str, Any]:
++    """Validate an uploaded data file or archive and add it to dataset *name*.
++
++    Args:
++        stream: Readable binary stream of the upload (``werkzeug`` ``FileStorage``).
++        filename: Original file name; decides between a single file and an archive.
++        dataset_type: ``general_mcq`` or ``general_qa``.
++        name: Dataset (directory) name; created when missing.
++        subset: Subset name for a single file; defaults to the file name without
++            its split suffix. Ignored for archives, whose file names carry it.
++        replace: Overwrite files of the same name in an existing dataset.
++
++    Raises:
++        DatasetError: 400 with per-line ``errors`` when the data is invalid,
++            409 when the dataset holds another type or the files already exist.
++    """
++    if dataset_type not in DATASET_TYPES:
++        raise DatasetError(f'Unknown dataset type {dataset_type!r}: use {" or ".join(DATASET_TYPES)}')
++    name = validate_name(name)
++    filename = os.path.basename((filename or '').replace('\\', '/'))
++    if not filename:
++        raise DatasetError('No file uploaded')
++    root = _root()
++    dest = _dataset_path(root, name, must_exist=False)
++    staging = _staging(root)
++    try:
++        files_dir = os.path.join(staging, 'files')
++        os.makedirs(files_dir)
++        if archive_kind(filename):
++            raw = os.path.join(staging, 'upload')
++            stream.save(raw) if hasattr(stream, 'save') else _write_stream(stream, raw)
++            try:
++                members = extract_archive(raw, filename, files_dir)
++            except ArchiveError as e:
++                raise DatasetError(str(e)) from e
++            os.remove(raw)
++            prefix = strip_common_root(members)
++            placed = []
++            for member in members:
++                rel = member[len(prefix) + 1:] if prefix else member
++                if '/' in rel:
++                    raise DatasetError(f'Archive must hold the data files at its top level, found {member}')
++                placed.append((member, rel))
++        else:
++            parsed = split_file_name(filename, dataset_type)
++            if parsed is None:
++                raise DatasetError(
++                    f'Unsupported file {filename}: upload {", ".join(DATA_EXTENSIONS)} files or an archive of them'
++                )
++            file_subset, split, ext = parsed
++            subset = validate_name(subset, 'subset name') if subset else validate_name(file_subset, 'subset name')
++            target = _target_file_name(subset, split, ext, dataset_type)
++            path = os.path.join(files_dir, target)
++            stream.save(path) if hasattr(stream, 'save') else _write_stream(stream, path)
++            placed = [(target, target)]
++
++        accepted, ignored = [], []
++        for member, rel in placed:
++            parsed = split_file_name(rel, dataset_type)
++            if parsed is None:
++                ignored.append(rel)
++                continue
++            validate_name(parsed[0], 'subset name')
++            accepted.append((member, rel, parsed))
++        if not accepted:
++            raise DatasetError(f'No {", ".join(DATA_EXTENSIONS)} data files in {filename}')
++        if dataset_type == TYPE_MCQ:
++            # Few-shot (dev) files only make sense next to the evaluated (val) file of their subset.
++            existing = _data_files(dest) if os.path.isdir(dest) else []
++            have_val = {p[0] for _, _, p in accepted if p[1] == 'val'}
++            have_val.update(s[0] for s in (split_file_name(f, TYPE_MCQ) for f in existing) if s and s[1] == 'val')
++            orphans = sorted({p[0] for _, _, p in accepted if p[1] == 'dev'} - have_val)
++            if not have_val or orphans:
++                raise DatasetError(
++                    'A multiple-choice dataset needs an evaluation file named <subset>_val.jsonl or .csv'
++                    + (f' for subset {", ".join(orphans)}' if orphans else '')
++                )
++
++        errors: List[Dict[str, Any]] = []
++        error_count = 0
++        for member, rel, _ in accepted:
++            checked = check_file(os.path.join(files_dir, *member.split('/')), dataset_type, rel)
++            error_count += checked['error_count']
++            errors.extend(checked['errors'][:max(0, MAX_REPORTED_ERRORS - len(errors))])
++        if error_count:
++            raise DatasetError(
++                f'{error_count} problem(s) in {filename}; nothing was saved',
++                400,
++                errors,
++            )
++
++        if os.path.isdir(dest):
++            existing_type = inspect_dataset(name, dest)['type']
++            if existing_type and existing_type != dataset_type:
++                raise DatasetError(f'Dataset {name} already holds {existing_type} data', 409)
++            clashes = [rel for _, rel, _ in accepted if os.path.lexists(os.path.join(dest, rel))]
++            if clashes and not replace:
++                raise DatasetError(
++                    f'Dataset {name} already has {", ".join(clashes)}; choose another name or replace them',
++                    409,
++                )
++        os.makedirs(dest, exist_ok=True)
++        for member, rel, _ in accepted:
++            target = os.path.join(dest, rel)
++            if os.path.islink(target) or os.path.isdir(target):
++                raise DatasetError(f'Cannot replace {rel} in {name}: it is a link or a directory', 409)
++            os.replace(os.path.join(files_dir, *member.split('/')), target)
++        _inspect_cache.pop(dest, None)
++        result = inspect_dataset(name, dest)
++        return {**result, 'ignored_files': ignored}
++    finally:
++        remove_tree(staging)
++
++
++def _write_stream(stream, path: str) -> None:
++    with open(path, 'wb') as out:
++        shutil.copyfileobj(stream, out)
++
++
++def cleanup_staging() -> None:
++    """Remove upload leftovers of an interrupted service (best effort)."""
++    root = custom_dataset_dir()
++    if not root or not os.path.isdir(root):
++        return
++    for entry in os.listdir(root):
++        if entry.startswith(_STAGING_PREFIX):
++            remove_tree(os.path.join(root, entry))
+diff --git a/evalscope/service/utils/dataset_cache.py b/evalscope/service/utils/dataset_cache.py
+new file mode 100644
+index 0000000..ac6ec16
+--- /dev/null
++++ b/evalscope/service/utils/dataset_cache.py
+@@ -0,0 +1,482 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""The local cache of built-in benchmark datasets: what is in it, importing into it, offline checks.
++
++Built-in benchmarks read their data from ModelScope. EvalScope finds it
++locally, without any network access, in two places below
++``$MODELSCOPE_CACHE/datasets`` (the default ``TaskConfig.dataset_dir``):
++
++* ``<org>--<name>/snapshots/<revision>/``: a ModelScope SDK snapshot, the
++  layout ``modelscope download --dataset <org>/<name> --cache_dir <dir>``
++  creates under ``<dir>/datasets/``;
++* ``datasets/<org>_<name>-<hash>/``: the processed split EvalScope saves after
++  it loaded a dataset once.
++
++Environment variables (both optional; unset means upstream behaviour):
++
++``EVALSCOPE_DATASET_CACHE_IMPORT``
++    ``1`` lists the cache (``GET /api/v1/datasets/cache``) and accepts uploads
++    into it (``POST``): a cache pack (an archive of the ``datasets/`` directory
++    above) or one ModelScope dataset directory (``modelscope download
++    --local_dir``) together with its dataset id.
++``EVALSCOPE_DATASETS_OFFLINE``
++    ``1`` refuses, at submission, an evaluation that needs a built-in dataset
++    missing from the cache, with a message that says what to import, instead
++    of letting the run retry the hub for minutes; it also sets
++    ``HF_HUB_OFFLINE``/``HF_DATASETS_OFFLINE``. ``auto`` does the same only when
++    the dataset hub does not answer within a few seconds.
++"""
++
++import functools
++import os
++import re
++import shutil
++import threading
++import time
++import uuid
++from typing import Any, Dict, Iterable, List, Optional, Tuple
++
++from evalscope.utils.logger import get_logger
++
++from .archives import ArchiveError, archive_kind, extract_archive, move_tree, remove_tree, strip_common_root
++
++logger = get_logger()
++
++ENV_CACHE_IMPORT = 'EVALSCOPE_DATASET_CACHE_IMPORT'
++ENV_OFFLINE = 'EVALSCOPE_DATASETS_OFFLINE'
++
++DATASET_ID_PATTERN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$')
++REVISION_PATTERN = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
++_PROCESSED_PATTERN = re.compile(r'^(?P<safe>.+)-(?P<hash>[0-9a-f]{8,64})$')
++_SNAPSHOT_SEPARATOR = '--'
++_STAGING_PREFIX = '.import-'
++
++#: Seconds the ``auto`` mode waits for the dataset hub, and how long an answer is reused.
++PROBE_TIMEOUT_SECONDS = 4.0
++PROBE_CACHE_SECONDS = 60.0
++
++_TRUE = ('1', 'true', 'yes', 'on')
++
++
++class CacheError(Exception):
++    """A cache request that cannot be served; carries the HTTP status."""
++
++    def __init__(self, message: str, status: int = 400):
++        super().__init__(message)
++        self.message = message
++        self.status = status
++
++
++# ---------------------------------------------------------------------------
++# Configuration
++# ---------------------------------------------------------------------------
++
++
++def cache_import_enabled() -> bool:
++    return (os.getenv(ENV_CACHE_IMPORT) or '').strip().lower() in _TRUE
++
++
++def offline_mode() -> Optional[str]:
++    """``'always'``, ``'auto'`` or ``None`` (upstream behaviour)."""
++    value = (os.getenv(ENV_OFFLINE) or '').strip().lower()
++    if value in _TRUE:
++        return 'always'
++    if value == 'auto':
++        return 'auto'
++    return None
++
++
++def apply_offline_environment() -> None:
++    """In ``always`` mode, keep the Hugging Face libraries from reaching for the network."""
++    if offline_mode() == 'always':
++        os.environ.setdefault('HF_HUB_OFFLINE', '1')
++        os.environ.setdefault('HF_DATASETS_OFFLINE', '1')
++
++
++def cache_root() -> str:
++    """``$MODELSCOPE_CACHE`` as EvalScope resolves it (read now, so tests can redirect it)."""
++    return os.path.abspath(os.path.expanduser(os.getenv('MODELSCOPE_CACHE', '~/.cache/modelscope/hub')))
++
++
++def datasets_dir() -> str:
++    """The default ``TaskConfig.dataset_dir``."""
++    return os.path.join(cache_root(), 'datasets')
++
++
++def snapshot_dir_name(dataset_id: str) -> str:
++    return dataset_id.replace('/', _SNAPSHOT_SEPARATOR, 1)
++
++
++# ---------------------------------------------------------------------------
++# Built-in benchmarks and their dataset ids
++# ---------------------------------------------------------------------------
++
++
++@functools.lru_cache(maxsize=1)
++def benchmark_dataset_ids() -> Dict[str, str]:
++    """``{benchmark name: dataset id}`` for every benchmark that downloads from a hub."""
++    from evalscope.utils.resource_utils import load_benchmark_data
++
++    from .benchmarks import discover_all_benchmarks
++
++    ids = {}
++    for name in discover_all_benchmarks():
++        try:
++            meta = load_benchmark_data(name).get(name, {}).get('meta', {})
++        except Exception:  # noqa: BLE001 - one broken meta file must not hide the others
++            continue
++        dataset_id = meta.get('dataset_id') or ''
++        if DATASET_ID_PATTERN.match(dataset_id):
++            ids[name] = dataset_id
++    return ids
++
++
++def _safe_name(dataset_id: str) -> str:
++    from evalscope.utils.io_utils import safe_filename
++
++    return safe_filename(dataset_id)
++
++
++# ---------------------------------------------------------------------------
++# Listing
++# ---------------------------------------------------------------------------
++
++
++def _dir_size(path: str) -> int:
++    total = 0
++    for current, _, files in os.walk(path):
++        for name in files:
++            try:
++                total += os.lstat(os.path.join(current, name)).st_size
++            except OSError:
++                pass
++    return total
++
++
++def _snapshots() -> List[Dict[str, Any]]:
++    base = datasets_dir()
++    entries = []
++    if not os.path.isdir(base):
++        return entries
++    for name in sorted(os.listdir(base)):
++        snapshots = os.path.join(base, name, 'snapshots')
++        if _SNAPSHOT_SEPARATOR not in name or not os.path.isdir(snapshots):
++            continue
++        dataset_id = name.replace(_SNAPSHOT_SEPARATOR, '/', 1)
++        for revision in sorted(os.listdir(snapshots)):
++            path = os.path.join(snapshots, revision)
++            if os.path.isdir(path) and os.listdir(path):
++                entries.append({
++                    'dataset_id': dataset_id,
++                    'kind': 'snapshot',
++                    'revision': revision,
++                    'path': path,
++                    'size_bytes': _dir_size(path),
++                })
++    return entries
++
++
++def _processed() -> List[Tuple[str, str, int]]:
++    """``(safe name, path, size)`` of every processed split EvalScope saved."""
++    base = os.path.join(datasets_dir(), 'datasets')
++    found = []
++    if not os.path.isdir(base):
++        return found
++    for name in sorted(os.listdir(base)):
++        match = _PROCESSED_PATTERN.match(name)
++        path = os.path.join(base, name)
++        if match and os.path.isdir(path):
++            found.append((match.group('safe'), path, _dir_size(path)))
++    return found
++
++
++def cached_dataset_ids(snapshots: Optional[List[Dict[str, Any]]] = None,
++                       processed: Optional[List[Tuple[str, str, int]]] = None) -> Dict[str, List[str]]:
++    """``{dataset id: [kinds]}`` for the known dataset ids the cache can serve offline."""
++    snapshots = _snapshots() if snapshots is None else snapshots
++    processed = _processed() if processed is None else processed
++    result: Dict[str, List[str]] = {}
++    for entry in snapshots:
++        result.setdefault(entry['dataset_id'], []).append('snapshot')
++    processed_names = {safe for safe, _, _ in processed}
++    for dataset_id in set(benchmark_dataset_ids().values()):
++        if _safe_name(dataset_id) in processed_names:
++            kinds = result.setdefault(dataset_id, [])
++            if 'processed' not in kinds:
++                kinds.append('processed')
++    return result
++
++
++def list_cache() -> Dict[str, Any]:
++    """Payload of ``GET /api/v1/datasets/cache``."""
++    if not cache_import_enabled() and offline_mode() is None:
++        raise CacheError(f'The dataset cache is not managed by this server (set {ENV_CACHE_IMPORT}=1)', 404)
++    snapshots = _snapshots()
++    processed = _processed()
++    by_safe = {}
++    for dataset_id in set(benchmark_dataset_ids().values()):
++        by_safe.setdefault(_safe_name(dataset_id), dataset_id)
++    processed_entries = [{
++        'dataset_id': by_safe.get(safe, safe),
++        'kind': 'processed',
++        'revision': None,
++        'path': path,
++        'size_bytes': size,
++    } for safe, path, size in processed]
++    cached = cached_dataset_ids(snapshots, processed)
++    benchmarks = sorted(name for name, dataset_id in benchmark_dataset_ids().items() if dataset_id in cached)
++    root = cache_root()
++    return {
++        'cache_dir': root,
++        'import_enabled': cache_import_enabled(),
++        'offline': offline_mode(),
++        'entries': snapshots + processed_entries,
++        'cached_benchmarks': benchmarks,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Import
++# ---------------------------------------------------------------------------
++
++
++def import_archive(
++    stream,
++    filename: str,
++    dataset_id: Optional[str] = None,
++    revision: Optional[str] = None,
++    replace: bool = False,
++) -> Dict[str, Any]:
++    """Import an uploaded archive into the cache.
++
++    Without *dataset_id* the archive is a cache pack: its ``datasets/``
++    directory (as created by ``modelscope download --cache_dir``; an archive of
++    the directories inside it is accepted too) is merged into the cache. With
++    *dataset_id* the archive is one dataset directory (``modelscope download
++    --local_dir``), stored as the snapshot of that id and *revision*
++    (``master`` by default).
++    """
++    if not cache_import_enabled():
++        raise CacheError(f'Importing into the dataset cache is not enabled (set {ENV_CACHE_IMPORT}=1)', 404)
++    filename = os.path.basename((filename or '').replace('\\', '/'))
++    if not archive_kind(filename):
++        raise CacheError(f'Upload a .zip, .tar.gz, .tgz or .tar archive, got {filename or "no file"}')
++    if dataset_id is not None:
++        dataset_id = dataset_id.strip()
++        if not DATASET_ID_PATTERN.match(dataset_id):
++            raise CacheError(f'Invalid dataset id {dataset_id!r}: expected <organization>/<name>')
++        revision = (revision or 'master').strip()
++        if not REVISION_PATTERN.match(revision):
++            raise CacheError(f'Invalid revision {revision!r}')
++
++    root = cache_root()
++    os.makedirs(os.path.join(root, 'datasets'), exist_ok=True)
++    staging = os.path.join(root, f'{_STAGING_PREFIX}{uuid.uuid4().hex}')
++    os.makedirs(staging)
++    try:
++        raw = os.path.join(staging, 'upload')
++        if hasattr(stream, 'save'):
++            stream.save(raw)
++        else:
++            with open(raw, 'wb') as out:
++                shutil.copyfileobj(stream, out)
++        files_dir = os.path.join(staging, 'files')
++        os.makedirs(files_dir)
++        try:
++            members = extract_archive(raw, filename, files_dir)
++        except ArchiveError as e:
++            raise CacheError(str(e)) from e
++        os.remove(raw)
++        if not members:
++            raise CacheError(f'{filename} contains no files')
++        if dataset_id is not None:
++            return _import_snapshot(files_dir, members, dataset_id, revision, replace)
++        return _import_pack(files_dir, members)
++    finally:
++        remove_tree(staging)
++
++
++def _import_snapshot(files_dir: str, members: List[str], dataset_id: str, revision: str, replace: bool):
++    prefix = strip_common_root(members)
++    target = os.path.join(datasets_dir(), snapshot_dir_name(dataset_id), 'snapshots', revision)
++    if os.path.islink(target):
++        raise CacheError(f'{dataset_id} ({revision}) is a link in the cache; replace it on the server instead', 409)
++    if os.path.isdir(target) and os.listdir(target):
++        if not replace:
++            raise CacheError(f'{dataset_id} ({revision}) is already in the cache; choose replace to overwrite it', 409)
++        old = f'{target}.old-{uuid.uuid4().hex}'
++        os.replace(target, old)
++        remove_tree(old)
++    moved = move_tree(files_dir, members, target, strip=prefix)
++    _forget_probe()
++    return {'imported': [dataset_id], 'files': len(moved), 'cache': list_cache()}
++
++
++def _import_pack(files_dir: str, members: List[str]) -> Dict[str, Any]:
++    relative = list(members)
++    prefix = strip_common_root(members)
++    if prefix and prefix != 'datasets':
++        # An archive of the cache directory itself (cache/datasets/...).
++        stripped = [m[len(prefix) + 1:] for m in members]
++        if all(r.startswith(('datasets/', '.lock/')) or _is_snapshot_entry(r) for r in stripped):
++            relative = stripped
++    pairs = []
++    for member, rel in zip(members, relative):
++        if rel.startswith('.lock/'):
++            continue
++        if not rel.startswith('datasets/'):
++            if not _is_snapshot_entry(rel):
++                raise CacheError(
++                    'A cache pack must contain the datasets/ directory that '
++                    f'`modelscope download --dataset <id> --cache_dir <dir>` creates in <dir>; found {rel}. '
++                    'To import a single dataset directory, give its dataset id.'
++                )
++            # An archive of the directories inside datasets/.
++            rel = f'datasets/{rel}'
++        pairs.append((member, rel))
++    if not pairs:
++        raise CacheError('The cache pack holds no datasets/ entries')
++    imported = set()
++    root = cache_root()
++    for member, rel in pairs:
++        parts = rel.split('/')
++        if len(parts) >= 4 and _SNAPSHOT_SEPARATOR in parts[1] and parts[2] == 'snapshots':
++            imported.add(parts[1].replace(_SNAPSHOT_SEPARATOR, '/', 1))
++        elif len(parts) >= 4 and parts[1] == 'datasets':
++            match = _PROCESSED_PATTERN.match(parts[2])
++            if match:
++                imported.add(match.group('safe'))
++        target = os.path.join(root, *parts)
++        _check_inside(root, target)
++        os.makedirs(os.path.dirname(target), exist_ok=True)
++        if os.path.islink(target) or os.path.isdir(target):
++            raise CacheError(f'Cannot replace {rel}: it is a link or a directory in the cache', 409)
++        os.replace(os.path.join(files_dir, *member.split('/')), target)
++    _forget_probe()
++    return {'imported': sorted(imported), 'files': len(pairs), 'cache': list_cache()}
++
++
++def _is_snapshot_entry(rel: str) -> bool:
++    """A path relative to ``datasets/`` inside a ModelScope snapshot (``<org>--<name>/snapshots/<rev>/...``)."""
++    parts = rel.split('/')
++    return len(parts) >= 4 and _SNAPSHOT_SEPARATOR in parts[0] and parts[1] == 'snapshots'
++
++
++def _check_inside(root: str, target: str) -> None:
++    real_root = os.path.realpath(root)
++    parent = os.path.realpath(os.path.dirname(target)) if os.path.exists(os.path.dirname(target)) else None
++    if parent is not None and not (parent == real_root or parent.startswith(real_root + os.sep)):
++        raise CacheError(f'{target} resolves outside the cache directory', 400)
++
++
++def cleanup_staging() -> None:
++    root = cache_root()
++    if not os.path.isdir(root):
++        return
++    for entry in os.listdir(root):
++        if entry.startswith(_STAGING_PREFIX):
++            remove_tree(os.path.join(root, entry))
++
++
++# ---------------------------------------------------------------------------
++# Offline check at submission
++# ---------------------------------------------------------------------------
++
++_probe_lock = threading.Lock()
++_probe_state: Dict[str, Tuple[float, bool]] = {}
++
++
++def _forget_probe() -> None:
++    with _probe_lock:
++        _probe_state.clear()
++
++
++def hub_endpoint() -> str:
++    try:
++        from modelscope.hub.utils.utils import get_endpoint
++
++        return get_endpoint()
++    except Exception:  # noqa: BLE001 - fall back to the public endpoint
++        domain = (os.getenv('MODELSCOPE_DOMAIN') or 'www.modelscope.cn').strip()
++        return domain if domain.startswith('http') else f'https://{domain}'
++
++
++def hub_reachable() -> bool:
++    """Whether the dataset hub answers at all within :data:`PROBE_TIMEOUT_SECONDS` (cached briefly)."""
++    endpoint = hub_endpoint()
++    now = time.monotonic()
++    with _probe_lock:
++        cached = _probe_state.get(endpoint)
++        if cached and now - cached[0] < PROBE_CACHE_SECONDS:
++            return cached[1]
++    try:
++        import requests
++
++        requests.head(endpoint, timeout=PROBE_TIMEOUT_SECONDS, allow_redirects=False)
++        reachable = True
++    except Exception as e:  # noqa: BLE001 - any failure means "not reachable"
++        logger.info(f'Dataset hub {endpoint} is not reachable: {e}')
++        reachable = False
++    with _probe_lock:
++        _probe_state[endpoint] = (now, reachable)
++    return reachable
++
++
++def _requested_datasets(data: Dict[str, Any]) -> List[str]:
++    datasets = data.get('datasets')
++    if isinstance(datasets, str):
++        return [datasets]
++    if isinstance(datasets, list):
++        return [d for d in datasets if isinstance(d, str)]
++    return []
++
++
++def missing_datasets(data: Dict[str, Any]) -> List[Tuple[str, str]]:
++    """``(benchmark, dataset id)`` of every requested built-in dataset the cache cannot serve."""
++    if (data.get('dataset_hub') or 'modelscope') != 'modelscope':
++        return []
++    dataset_args = data.get('dataset_args') if isinstance(data.get('dataset_args'), dict) else {}
++    known = benchmark_dataset_ids()
++    wanted: List[Tuple[str, str]] = []
++    for name in _requested_datasets(data):
++        args = dataset_args.get(name) if isinstance(dataset_args.get(name), dict) else {}
++        if args.get('local_path'):
++            continue
++        dataset_id = args.get('dataset_id') or known.get(name)
++        if not dataset_id or os.path.exists(str(dataset_id)) or not DATASET_ID_PATTERN.match(str(dataset_id)):
++            continue
++        wanted.append((name, str(dataset_id)))
++    if not wanted:
++        return []
++    cached = cached_dataset_ids()
++    return [(name, dataset_id) for name, dataset_id in wanted if dataset_id not in cached]
++
++
++def offline_check(data: Dict[str, Any]) -> Optional[str]:
++    """The error to refuse an evaluation request with, or ``None`` to let it run.
++
++    Only active with ``EVALSCOPE_DATASETS_OFFLINE``; a no-op otherwise.
++    """
++    mode = offline_mode()
++    if mode is None:
++        return None
++    missing = missing_datasets(data)
++    if not missing:
++        return None
++    if mode == 'auto' and hub_reachable():
++        return None
++    listed = ', '.join(f'{name} ({dataset_id})' for name, dataset_id in missing)
++    reason = 'offline mode is on' if mode == 'always' else f'the dataset hub {hub_endpoint()} is not reachable'
++    commands = '; '.join(f'modelscope download --dataset {dataset_id} --cache_dir ./cache' for _, dataset_id in missing)
++    return (
++        f'Dataset(s) not in the local cache and {reason}: {listed}. '
++        f'Import them first: on a machine with network access run `{commands}`, '
++        'pack the result with `tar -czf datasets.tar.gz -C cache datasets` and upload it as a dataset cache pack '
++        f'(Benchmarks page), or place it under {datasets_dir()}.'
++    )
++
++
++def iter_benchmark_status(names: Iterable[str]) -> Dict[str, bool]:
++    """``{benchmark: cached}`` for the given names that download from a hub."""
++    cached = cached_dataset_ids()
++    known = benchmark_dataset_ids()
++    return {name: known[name] in cached for name in names if name in known}
+diff --git a/evalscope/service/utils/defaults.py b/evalscope/service/utils/defaults.py
+index 0694e5b..82ceea0 100644
+--- a/evalscope/service/utils/defaults.py
++++ b/evalscope/service/utils/defaults.py
+@@ -8,6 +8,9 @@ A deployment that puts the service next to an OpenAI-compatible endpoint can set
+ ``EVALSCOPE_DEFAULT_API_KEY``
+     Key for that endpoint. It never leaves the server: the Web UI only learns
+     whether one is configured.
++``EVALSCOPE_DEFAULT_TIMEOUT`` / ``EVALSCOPE_DEFAULT_MAX_TOKENS``
++    Initial values of the evaluation form's request timeout (seconds) and
++    maximum output tokens. They only prefill the form; requests are not changed.
+ 
+ Requests that omit ``api_url`` / ``url`` / ``api_key`` get these values filled
+ in; anything the user supplies always wins. The same rule applies to every
+@@ -25,6 +28,8 @@ logger = get_logger()
+ 
+ ENV_API_URL = 'EVALSCOPE_DEFAULT_API_URL'
+ ENV_API_KEY = 'EVALSCOPE_DEFAULT_API_KEY'
++ENV_TIMEOUT = 'EVALSCOPE_DEFAULT_TIMEOUT'
++ENV_MAX_TOKENS = 'EVALSCOPE_DEFAULT_MAX_TOKENS'
+ 
+ # Perf API types that speak the OpenAI chat-completions protocol, for which a
+ # default ``url`` can be derived from the default base URL.
+@@ -42,6 +47,31 @@ def default_api_key() -> Optional[str]:
+     return value or None
+ 
+ 
++def _positive_number(name: str, cast):
++    value = (os.getenv(name) or '').strip()
++    if not value:
++        return None
++    try:
++        number = cast(value)
++    except ValueError:
++        logger.warning(f'Ignoring {name}={value!r}: not a number')
++        return None
++    if number <= 0:
++        logger.warning(f'Ignoring {name}={value!r}: must be greater than 0')
++        return None
++    return number
++
++
++def default_timeout() -> Optional[float]:
++    """Initial request timeout (seconds) of the evaluation form, from ``EVALSCOPE_DEFAULT_TIMEOUT``."""
++    return _positive_number(ENV_TIMEOUT, float)
++
++
++def default_max_tokens() -> Optional[int]:
++    """Initial maximum output tokens of the evaluation form, from ``EVALSCOPE_DEFAULT_MAX_TOKENS``."""
++    return _positive_number(ENV_MAX_TOKENS, int)
++
++
+ def _is_blank(value: Any) -> bool:
+     return value is None or (isinstance(value, str) and not value.strip())
+ 
+@@ -176,9 +206,22 @@ def list_default_models() -> List[str]:
+ 
+ 
+ def service_defaults() -> Dict[str, Any]:
+-    """Payload of ``GET /api/v1/service/defaults``. Never contains the key itself."""
++    """Payload of ``GET /api/v1/service/defaults``. Never contains the key itself.
++
++    Besides the endpoint it tells the Web UI which optional dataset features
++    this deployment turned on (``custom_datasets``, ``dataset_cache``,
++    ``datasets_offline``); all of them are off when their variables are unset.
++    """
++    from .custom_datasets import custom_dataset_dir
++    from .dataset_cache import cache_import_enabled, offline_mode
++
+     return {
+         'api_url': default_api_url(),
+         'has_api_key': default_api_key() is not None,
+         'models': list_default_models(),
++        'timeout': default_timeout(),
++        'max_tokens': default_max_tokens(),
++        'custom_datasets': custom_dataset_dir() is not None,
++        'dataset_cache': cache_import_enabled() or offline_mode() is not None,
++        'datasets_offline': offline_mode(),
+     }
+diff --git a/evalscope/service/utils/tasks.py b/evalscope/service/utils/tasks.py
+index f696341..43022b1 100644
+--- a/evalscope/service/utils/tasks.py
++++ b/evalscope/service/utils/tasks.py
+@@ -20,6 +20,7 @@ service restart and needs no database.
+ 
+ import json
+ import os
++import re
+ import threading
+ import time
+ from datetime import datetime
+@@ -344,9 +345,60 @@ def task_summary(task_id: str) -> Optional[Dict[str, Any]]:
+     }
+     if result and result.get('error') and status == 'error':
+         summary['error'] = str(result['error'])
++    if status in ('running', 'pending') and scope == 'eval':
++        summary.update(_activity(task_id, progress))
+     return summary
+ 
+ 
++# How much of the end of the evaluation log is read to describe a running task.
++_LOG_TAIL_BYTES = 64 * 1024
++_RETRY_RE = re.compile(r'Attempt \d+ / \d+ failed: .*(?:timed out|Timeout)', re.IGNORECASE)
++_LOADING_RE = re.compile(r'Loading dataset (\S+) from (\w+)')
++_EVALUATING_RE = re.compile(r'Evaluating\[')
++
++
++def _log_tail(path: str) -> str:
++    try:
++        with open(path, 'rb') as f:
++            f.seek(0, os.SEEK_END)
++            size = f.tell()
++            f.seek(max(0, size - _LOG_TAIL_BYTES))
++            return f.read().decode('utf-8', errors='replace')
++    except OSError:
++        return ''
++
++
++def _activity(task_id: str, progress: Optional[Dict[str, Any]]) -> Dict[str, Any]:
++    """What a running evaluation is doing, for the "this is taking long" hint of the Web UI.
++
++    * ``idle_seconds``: time since the progress last moved (the progress file is
++      only rewritten when a sample finishes), or since the task started;
++    * ``timeout_retries``: request timeouts that were retried, in the recent log;
++    * ``loading_dataset``: the dataset being loaded (downloaded) before the first
++      sample finished.
++    """
++    directory = task_dir(task_id)
++    progress_file = os.path.join(directory, 'progress.json')
++    since = _mtime(progress_file) or _mtime(os.path.join(directory, TASK_RECORD_FILE)) or _mtime(directory)
++    activity: Dict[str, Any] = {}
++    if since:
++        activity['idle_seconds'] = round(max(0.0, time.time() - since), 1)
++    tail = _log_tail(os.path.join(directory, 'logs', 'eval_log.log'))
++    activity['timeout_retries'] = len(_RETRY_RE.findall(tail))
++    processed = (progress or {}).get('processed_count') or 0
++    if not processed:
++        loading = None
++        for line in tail.splitlines():
++            match = _LOADING_RE.search(line)
++            if match:
++                loading = match.group(1)
++            elif _EVALUATING_RE.search(line):
++                loading = None
++        if loading:
++            activity['loading_dataset'] = loading
++    return activity
++
++
+ def _mtime(path: str) -> float:
+     try:
+         return os.path.getmtime(path)
+diff --git a/tests/service/test_api_contracts.py b/tests/service/test_api_contracts.py
+index dc60a47..209eb21 100644
+--- a/tests/service/test_api_contracts.py
++++ b/tests/service/test_api_contracts.py
+@@ -18,7 +18,13 @@ from evalscope.service.api_models import (
+     AnalysisResponse,
+     BenchmarksResponse,
+     ConfigResponse,
++    CustomDataset,
++    CustomDatasetPreview,
++    CustomDatasetsResponse,
+     DataFrameResponse,
++    DatasetCacheImportResponse,
++    DatasetCacheResponse,
++    DeleteCustomDatasetResponse,
+     DeletePerfRunResponse,
+     DeleteReportResponse,
+     EvalInvokeResponse,
+@@ -72,6 +78,12 @@ CONTRACT_REGISTRY = (
+     ('ServiceDefaultsResponse', 'evalscope/web/src/api/service.ts', 'evalscope/service/blueprints/service.py'),
+     ('TaskListResponse', 'evalscope/web/src/api/service.ts', 'evalscope/service/blueprints/service.py'),
+     ('TaskSummary', 'evalscope/web/src/api/service.ts', 'evalscope/service/blueprints/service.py'),
++    ('CustomDatasetsResponse', 'evalscope/web/src/api/datasets.ts', 'evalscope/service/blueprints/datasets.py'),
++    ('CustomDataset', 'evalscope/web/src/api/datasets.ts', 'evalscope/service/blueprints/datasets.py'),
++    ('CustomDatasetPreview', 'evalscope/web/src/api/datasets.ts', 'evalscope/service/blueprints/datasets.py'),
++    ('DeleteCustomDatasetResponse', 'evalscope/web/src/api/datasets.ts', 'evalscope/service/blueprints/datasets.py'),
++    ('DatasetCacheResponse', 'evalscope/web/src/api/datasets.ts', 'evalscope/service/blueprints/datasets.py'),
++    ('DatasetCacheImportResponse', 'evalscope/web/src/api/datasets.ts', 'evalscope/service/blueprints/datasets.py'),
+ )
+ 
+ NON_JSON_ENDPOINTS = {
+@@ -112,6 +124,12 @@ RESPONSE_MODELS = (
+     ServiceDefaultsResponse,
+     TaskListResponse,
+     TaskSummary,
++    CustomDatasetsResponse,
++    CustomDataset,
++    CustomDatasetPreview,
++    DeleteCustomDatasetResponse,
++    DatasetCacheResponse,
++    DatasetCacheImportResponse,
+ )
+ 
+ 
+@@ -479,7 +497,7 @@ def test_frontend_json_endpoints_are_registered_with_generated_models() -> None:
+     frontend_models = set()
+     for _, frontend_path, _ in CONTRACT_REGISTRY:
+         frontend = (ROOT / frontend_path).read_text(encoding='utf-8')
+-        frontend_models.update(re.findall(r'api(?:Post|Delete)?Validated<(\w+)(?:\s*\|[^>]*)?>', frontend))
++        frontend_models.update(re.findall(r'api(?:Post|Delete|Upload)?Validated<(\w+)(?:\s*\|[^>]*)?>', frontend))
+ 
+     registered_models = {model_name for model_name, _, _ in CONTRACT_REGISTRY}
+     assert frontend_models == registered_models
+diff --git a/tests/service/test_service_datasets.py b/tests/service/test_service_datasets.py
+new file mode 100644
+index 0000000..7bb26a4
+--- /dev/null
++++ b/tests/service/test_service_datasets.py
+@@ -0,0 +1,586 @@
++# Copyright (c) Alibaba, Inc. and its affiliates.
++"""Custom datasets, the dataset cache, the offline check, form defaults and running-task activity."""
++import io
++import json
++import os
++import tarfile
++import time
++import zipfile
++from pathlib import Path
++from types import SimpleNamespace
++from unittest import mock
++
++import pytest
++
++pytest.importorskip('flask')
++
++from evalscope.service.utils import archives, custom_datasets, dataset_cache
++from evalscope.service.utils import tasks as task_store
++
++ENV = (
++    'EVALSCOPE_DEFAULT_API_URL',
++    'EVALSCOPE_DEFAULT_API_KEY',
++    'EVALSCOPE_DEFAULT_TIMEOUT',
++    'EVALSCOPE_DEFAULT_MAX_TOKENS',
++    'EVALSCOPE_CUSTOM_DATASET_DIR',
++    'EVALSCOPE_DATASET_CACHE_IMPORT',
++    'EVALSCOPE_DATASETS_OFFLINE',
++    'HF_HUB_OFFLINE',
++    'HF_DATASETS_OFFLINE',
++)
++
++MCQ_ROWS = [
++    {'id': 1, 'question': '1 + 1 = ?', 'A': '1', 'B': '2', 'C': '3', 'D': '4', 'answer': 'B'},
++    {'id': 2, 'question': 'Capital of France?', 'A': 'Paris', 'B': 'Rome', 'answer': 'A'},
++]
++QA_ROWS = [
++    {'system': 'You are a geographer', 'query': 'Capital of China?', 'response': 'Beijing'},
++    {'messages': [{'role': 'user', 'content': 'Largest desert?'}], 'response': 'Sahara'},
++]
++
++
++def _jsonl(rows):
++    return ('\n'.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n').encode('utf-8')
++
++
++@pytest.fixture
++def env(tmp_path, monkeypatch):
++    for name in ENV:
++        monkeypatch.delenv(name, raising=False)
++    outputs = tmp_path / 'outputs'
++    outputs.mkdir()
++    monkeypatch.setattr('evalscope.service.utils.log.OUTPUT_DIR', str(outputs))
++    monkeypatch.setattr('evalscope.service.blueprints.eval.OUTPUT_DIR', str(outputs))
++    monkeypatch.setenv('MODELSCOPE_CACHE', str(tmp_path / 'cache'))
++    custom_datasets._inspect_cache.clear()
++    dataset_cache._forget_probe()
++    return SimpleNamespace(tmp=tmp_path, outputs=outputs, cache=tmp_path / 'cache', custom=tmp_path / 'custom')
++
++
++@pytest.fixture
++def client(env):
++    from evalscope.service.app import create_app
++
++    app = create_app(outputs=str(env.outputs))
++    app.config['TESTING'] = True
++    return app.test_client()
++
++
++@pytest.fixture
++def custom(env, monkeypatch):
++    monkeypatch.setenv('EVALSCOPE_CUSTOM_DATASET_DIR', str(env.custom))
++    return env.custom
++
++
++def _upload(client, data: bytes, filename: str, **form):
++    payload = {'file': (io.BytesIO(data), filename)}
++    payload.update(form)
++    return client.post('/api/v1/datasets/custom', data=payload, content_type='multipart/form-data')
++
++
++def _zip(files) -> bytes:
++    buffer = io.BytesIO()
++    with zipfile.ZipFile(buffer, 'w') as zf:
++        for name, content in files.items():
++            zf.writestr(name, content)
++    return buffer.getvalue()
++
++
++def _targz(files, links=None) -> bytes:
++    buffer = io.BytesIO()
++    with tarfile.open(fileobj=buffer, mode='w:gz') as tf:
++        for name, content in files.items():
++            info = tarfile.TarInfo(name)
++            info.size = len(content)
++            tf.addfile(info, io.BytesIO(content))
++        for name, target in (links or {}).items():
++            info = tarfile.TarInfo(name)
++            info.type = tarfile.SYMTYPE
++            info.linkname = target
++            tf.addfile(info)
++    return buffer.getvalue()
++
++
++# ---------------------------------------------------------------------------
++# Without the variables: upstream behaviour
++# ---------------------------------------------------------------------------
++
++
++def test_dataset_routes_are_off_without_environment(client, env) -> None:
++    for method, path in (
++        ('get', '/api/v1/datasets/custom'),
++        ('get', '/api/v1/datasets/custom/demo'),
++        ('get', '/api/v1/datasets/custom/demo/preview'),
++        ('delete', '/api/v1/datasets/custom/demo'),
++        ('get', '/api/v1/datasets/cache'),
++    ):
++        response = getattr(client, method)(path)
++        assert response.status_code == 404, path
++        assert 'error' in response.get_json()
++    assert _upload(client, _jsonl(MCQ_ROWS), 'demo_val.jsonl', type='general_mcq', name='demo').status_code == 404
++    response = client.post(
++        '/api/v1/datasets/cache',
++        data={'file': (io.BytesIO(_zip({'a.txt': 'x'})), 'pack.zip')},
++        content_type='multipart/form-data',
++    )
++    assert response.status_code == 404
++    assert not env.custom.exists()
++    assert not env.cache.exists()
++    assert 'HF_HUB_OFFLINE' not in os.environ
++    assert dataset_cache.offline_check({'datasets': ['gsm8k']}) is None
++
++
++def test_eval_request_unchanged_without_offline_mode(client, env) -> None:
++    seen = []
++
++    def build(data):
++        seen.append(dict(data))
++        return SimpleNamespace(model=data['model'], datasets=data['datasets'], work_dir='')
++
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config', build), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', return_value={'gsm8k': {'s': 1}}), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''), \
++            mock.patch('requests.head') as head:
++        response = client.post(
++            '/api/v1/eval/invoke',
++            headers={'EvalScope-Task-Id': 'plain'},
++            json={'model': 'm', 'datasets': ['gsm8k'], 'api_url': 'http://x/v1'},
++        )
++    assert response.status_code == 200
++    assert seen[0]['datasets'] == ['gsm8k'] and 'dataset_args' not in seen[0]
++    head.assert_not_called()
++
++
++# ---------------------------------------------------------------------------
++# Form defaults
++# ---------------------------------------------------------------------------
++
++
++def test_defaults_report_form_values_and_features(client, env, custom, monkeypatch) -> None:
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_TIMEOUT', '1800')
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_MAX_TOKENS', '8192')
++    monkeypatch.setenv('EVALSCOPE_DATASET_CACHE_IMPORT', '1')
++    monkeypatch.setenv('EVALSCOPE_DATASETS_OFFLINE', 'auto')
++    body = client.get('/api/v1/service/defaults').get_json()
++    assert body == {
++        'api_url': None,
++        'has_api_key': False,
++        'models': [],
++        'timeout': 1800.0,
++        'max_tokens': 8192,
++        'custom_datasets': True,
++        'dataset_cache': True,
++        'datasets_offline': 'auto',
++    }
++
++
++@pytest.mark.parametrize('value', ['abc', '0', '-5', '1.5'])
++def test_invalid_form_defaults_are_ignored(client, env, monkeypatch, value) -> None:
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_MAX_TOKENS', value)
++    monkeypatch.setenv('EVALSCOPE_DEFAULT_TIMEOUT', value if value != '1.5' else '0')
++    body = client.get('/api/v1/service/defaults').get_json()
++    assert body['max_tokens'] is None
++    assert body['timeout'] is None
++
++
++# ---------------------------------------------------------------------------
++# Custom datasets
++# ---------------------------------------------------------------------------
++
++
++def test_upload_list_preview_and_delete_mcq(client, custom) -> None:
++    assert client.get('/api/v1/datasets/custom').get_json() == {
++        'root': os.path.realpath(custom),
++        'types': ['general_mcq', 'general_qa'],
++        'datasets': [],
++    }
++    response = _upload(client, _jsonl(MCQ_ROWS), 'quiz_val.jsonl', type='general_mcq', name='demo')
++    assert response.status_code == 201, response.get_json()
++    body = response.get_json()
++    local = os.path.join(os.path.realpath(custom), 'demo')
++    assert body['name'] == 'demo' and body['type'] == 'general_mcq'
++    assert body['subsets'] == ['quiz'] and body['sample_count'] == 2 and body['valid'] is True
++    assert body['dataset_args'] == {'general_mcq': {'local_path': local, 'subset_list': ['quiz']}}
++    assert (custom / 'demo' / 'quiz_val.jsonl').read_bytes() == _jsonl(MCQ_ROWS)
++
++    # A few-shot file for the same subset, as CSV, with an explicit subset name.
++    csv_data = 'id,question,A,B,answer\n1,"2 + 2 = ?",4,5,A\n'.encode('utf-8-sig')
++    response = _upload(client, csv_data, 'examples_dev.csv', type='general_mcq', name='demo', subset='quiz')
++    assert response.status_code == 201, response.get_json()
++    files = {f['name']: f for f in response.get_json()['files']}
++    assert files['quiz_dev.csv'] == {'name': 'quiz_dev.csv', 'subset': 'quiz', 'split': 'dev', 'size_bytes': len(csv_data), 'rows': 1}
++    assert response.get_json()['subsets'] == ['quiz']
++    assert response.get_json()['sample_count'] == 2
++
++    listed = client.get('/api/v1/datasets/custom').get_json()['datasets']
++    assert [d['name'] for d in listed] == ['demo']
++
++    preview = client.get('/api/v1/datasets/custom/demo/preview', query_string={'limit': 1}).get_json()
++    assert preview == {
++        'name': 'demo', 'type': 'general_mcq', 'subset': 'quiz', 'file': 'quiz_val.jsonl', 'total': 2,
++        'rows': [MCQ_ROWS[0]],
++    }
++    assert client.get('/api/v1/datasets/custom/demo/preview', query_string={'subset': 'nope'}).status_code == 404
++
++    assert client.delete('/api/v1/datasets/custom/demo').get_json() == {'name': 'demo', 'deleted': True}
++    assert not (custom / 'demo').exists()
++    assert client.delete('/api/v1/datasets/custom/demo').status_code == 404
++
++
++def test_upload_reports_errors_per_line_and_writes_nothing(client, custom) -> None:
++    lines = [
++        json.dumps(MCQ_ROWS[0]),
++        '{"question": "no answer", "A": "x", "B": "y"}',
++        'not json',
++        '',
++        '{"question": "bad letter", "A": "x", "B": "y", "answer": "C"}',
++        '{"question": "gap", "A": "x", "C": "z", "answer": "A"}',
++        '[1, 2]',
++    ]
++    response = _upload(client, '\n'.join(lines).encode(), 'bad_val.jsonl', type='general_mcq', name='bad')
++    assert response.status_code == 400
++    body = response.get_json()
++    assert 'nothing was saved' in body['error']
++    found = {(e['line'], e['message']) for e in body['errors']}
++    assert (2, 'missing "answer"') in found
++    assert any(line == 3 and message.startswith('invalid JSON') for line, message in found)
++    assert any(line == 5 and 'must be one of the option letters A, B' in message for line, message in found)
++    assert (6, 'needs at least the options "A" and "B"') in found
++    assert any(line == 6 and 'follows a missing option' in message for line, message in found)
++    assert (7, 'expected a JSON object, got list') in found
++    assert all(e['file'] == 'bad_val.jsonl' for e in body['errors'])
++    assert not (custom / 'bad').exists()
++    assert [p.name for p in custom.iterdir()] == []
++
++
++def test_upload_qa_and_its_validation(client, custom) -> None:
++    response = _upload(client, _jsonl(QA_ROWS), 'faq.jsonl', type='general_qa', name='faq')
++    assert response.status_code == 201, response.get_json()
++    body = response.get_json()
++    assert body['type'] == 'general_qa' and body['subsets'] == ['faq'] and body['sample_count'] == 2
++    assert body['dataset_args']['general_qa']['subset_list'] == ['faq']
++
++    bad = _jsonl([{'response': 'no question'}, {'messages': [{'content': 'no role'}]}, {'query': 'q', 'response': 3}])
++    response = _upload(client, bad, 'more.jsonl', type='general_qa', name='faq')
++    assert response.status_code == 400
++    messages = [e['message'] for e in response.get_json()['errors']]
++    assert messages[0] == 'needs "query" (or "question") text, or a "messages" list'
++    assert messages[1].startswith('"messages"[0] must be an object with "role"')
++    assert messages[2] == '"response" must be text'
++    assert not (custom / 'faq' / 'more.jsonl').exists()
++
++
++def test_upload_conflicts_and_replace(client, custom) -> None:
++    assert _upload(client, _jsonl(MCQ_ROWS), 'a_val.jsonl', type='general_mcq', name='d').status_code == 201
++    again = _upload(client, _jsonl(MCQ_ROWS[:1]), 'a_val.jsonl', type='general_mcq', name='d')
++    assert again.status_code == 409
++    assert 'a_val.jsonl' in again.get_json()['error']
++    replaced = _upload(client, _jsonl(MCQ_ROWS[:1]), 'a_val.jsonl', type='general_mcq', name='d', replace='1')
++    assert replaced.status_code == 201
++    assert replaced.get_json()['sample_count'] == 1
++    other_type = _upload(client, _jsonl(QA_ROWS), 'b.jsonl', type='general_qa', name='d')
++    assert other_type.status_code == 409
++    assert 'general_mcq' in other_type.get_json()['error']
++
++
++def test_upload_archive_with_top_folder(client, custom) -> None:
++    data = _zip({
++        'mydata/': '',
++        'mydata/math_val.jsonl': _jsonl(MCQ_ROWS),
++        'mydata/math_dev.jsonl': _jsonl(MCQ_ROWS[:1]),
++        'mydata/README.md': 'notes',
++        '__MACOSX/mydata/._math_val.jsonl': 'junk',
++    })
++    response = _upload(client, data, 'mydata.zip', type='general_mcq', name='mydata')
++    assert response.status_code == 201, response.get_json()
++    body = response.get_json()
++    assert body['subsets'] == ['math'] and body['ignored_files'] == ['README.md']
++    assert sorted(p.name for p in (custom / 'mydata').iterdir()) == ['math_dev.jsonl', 'math_val.jsonl']
++
++    tgz = _targz({'x_val.jsonl': _jsonl(MCQ_ROWS)})
++    assert _upload(client, tgz, 'x.tar.gz', type='general_mcq', name='tgz').status_code == 201
++
++
++@pytest.mark.parametrize('data,filename,expected', [
++    (_zip({'../evil_val.jsonl': _jsonl(MCQ_ROWS)}), 'evil.zip', 'escapes the archive root'),
++    (_zip({'/abs_val.jsonl': _jsonl(MCQ_ROWS)}), 'abs.zip', 'absolute path'),
++    (_targz({'ok_val.jsonl': _jsonl(MCQ_ROWS)}, links={'link_val.jsonl': '/etc/passwd'}), 'l.tar.gz', 'not a regular file'),
++    (_zip({'a/b/c_val.jsonl': _jsonl(MCQ_ROWS), 'a/d_val.jsonl': _jsonl(MCQ_ROWS)}), 'nested.zip', 'top level'),
++    (b'not a zip', 'broken.zip', 'Cannot read archive'),
++    (_zip({'notes.txt': 'x'}), 'empty.zip', 'No .jsonl, .csv data files'),
++    (_zip({'only_dev.jsonl': _jsonl(MCQ_ROWS)}), 'dev.zip', 'needs an evaluation file'),
++])
++def test_unsafe_or_unusable_archives_are_refused(client, custom, data, filename, expected) -> None:
++    response = _upload(client, data, filename, type='general_mcq', name='arch')
++    assert response.status_code == 400
++    assert expected in response.get_json()['error']
++    assert not (custom / 'arch').exists()
++    assert not (custom.parent / 'evil_val.jsonl').exists()
++    assert [p.name for p in custom.iterdir()] == []
++
++
++@pytest.mark.parametrize('name', ['../x', '..', '.hidden', 'a/b', 'x' * 65, ''])
++def test_dataset_names_cannot_escape(client, custom, name) -> None:
++    response = _upload(client, _jsonl(MCQ_ROWS), 'a_val.jsonl', type='general_mcq', name=name)
++    assert response.status_code == 400
++    assert 'Invalid dataset name' in response.get_json()['error']
++    assert not (custom.parent / 'x').exists()
++
++
++def test_bad_type_subset_and_extension(client, custom) -> None:
++    assert 'Unknown dataset type' in _upload(client, b'', 'a_val.jsonl', type='mcq', name='a').get_json()['error']
++    response = _upload(client, _jsonl(MCQ_ROWS), 'a_val.jsonl', type='general_mcq', name='a', subset='../b')
++    assert 'Invalid subset name' in response.get_json()['error']
++    response = _upload(client, b'x', 'a.parquet', type='general_mcq', name='a')
++    assert response.status_code == 400 and 'Unsupported file' in response.get_json()['error']
++
++
++def test_links_in_the_directory_are_not_followed(client, custom, tmp_path) -> None:
++    outside = tmp_path / 'outside'
++    outside.mkdir()
++    (outside / 'x_val.jsonl').write_bytes(_jsonl(MCQ_ROWS))
++    custom.mkdir(exist_ok=True)
++    os.symlink(outside, custom / 'linked')
++    assert client.get('/api/v1/datasets/custom').get_json()['datasets'] == []
++    assert client.get('/api/v1/datasets/custom/linked/preview').status_code == 400
++    assert client.delete('/api/v1/datasets/custom/linked').status_code == 400
++    assert _upload(client, _jsonl(MCQ_ROWS), 'y_val.jsonl', type='general_mcq', name='linked').status_code == 400
++    assert sorted(p.name for p in outside.iterdir()) == ['x_val.jsonl']
++
++
++def test_listing_flags_files_edited_on_disk(client, custom) -> None:
++    (custom / 'hand').mkdir(parents=True)
++    (custom / 'hand' / 's_val.jsonl').write_text('{"question": "q", "A": "1", "B": "2", "answer": "E"}\n')
++    entry = client.get('/api/v1/datasets/custom').get_json()['datasets'][0]
++    assert entry['valid'] is False and entry['error_count'] == 1
++    assert entry['errors'][0]['line'] == 1
++    (custom / 'hand' / 's_val.jsonl').write_text('{"question": "q", "A": "1", "B": "2", "answer": ["A", "B"]}\n')
++    entry = client.get('/api/v1/datasets/custom').get_json()['datasets'][0]
++    assert entry['valid'] is True and entry['multiple_correct'] is True
++    assert entry['dataset_args']['general_mcq']['extra_params'] == {'multiple_correct': True}
++
++
++def test_upload_size_limit(client, custom, monkeypatch) -> None:
++    monkeypatch.setenv('EVALSCOPE_DATASET_UPLOAD_MAX_BYTES', '100')
++    response = _upload(client, _jsonl(MCQ_ROWS * 10), 'a_val.jsonl', type='general_mcq', name='big')
++    assert response.status_code == 413
++    monkeypatch.setattr(archives, 'MAX_TOTAL_BYTES', 50)
++    monkeypatch.delenv('EVALSCOPE_DATASET_UPLOAD_MAX_BYTES')
++    response = _upload(client, _zip({'a_val.jsonl': _jsonl(MCQ_ROWS * 10)}), 'a.zip', type='general_mcq', name='big')
++    assert response.status_code == 400 and 'expands to more than' in response.get_json()['error']
++
++
++# ---------------------------------------------------------------------------
++# Dataset cache
++# ---------------------------------------------------------------------------
++
++
++@pytest.fixture
++def cache_import(env, monkeypatch):
++    monkeypatch.setenv('EVALSCOPE_DATASET_CACHE_IMPORT', '1')
++    return env.cache
++
++
++def _import(client, data: bytes, filename: str, **form):
++    payload = {'file': (io.BytesIO(data), filename)}
++    payload.update(form)
++    return client.post('/api/v1/datasets/cache', data=payload, content_type='multipart/form-data')
++
++
++GSM8K_ID = 'AI-ModelScope/gsm8k'
++
++
++def test_cache_listing_and_cache_pack_import(client, cache_import) -> None:
++    gsm8k_id = dataset_cache.benchmark_dataset_ids()['gsm8k']
++    assert gsm8k_id == GSM8K_ID
++    empty = client.get('/api/v1/datasets/cache').get_json()
++    assert empty == {
++        'cache_dir': str(cache_import),
++        'import_enabled': True,
++        'offline': None,
++        'entries': [],
++        'cached_benchmarks': [],
++    }
++    # `modelscope download --dataset AI-ModelScope/gsm8k --cache_dir cache`, then `tar -C cache datasets`.
++    pack = _targz({
++        'datasets/AI-ModelScope--gsm8k/snapshots/master/main/test-00000-of-00001.parquet': b'PAR1',
++        'datasets/AI-ModelScope--gsm8k/snapshots/master/README.md': b'# gsm8k',
++        '.lock/file_x.lock': b'',
++    })
++    response = _import(client, pack, 'datasets.tar.gz')
++    assert response.status_code == 201, response.get_json()
++    body = response.get_json()
++    assert body['imported'] == [GSM8K_ID] and body['files'] == 2
++    assert 'gsm8k' in body['cache']['cached_benchmarks']
++    snapshot = cache_import / 'datasets' / 'AI-ModelScope--gsm8k' / 'snapshots' / 'master'
++    assert (snapshot / 'main' / 'test-00000-of-00001.parquet').read_bytes() == b'PAR1'
++    assert not (cache_import / '.lock').exists()
++    entries = client.get('/api/v1/datasets/cache').get_json()['entries']
++    assert entries == [{
++        'dataset_id': GSM8K_ID, 'kind': 'snapshot', 'revision': 'master', 'path': str(snapshot), 'size_bytes': 11,
++    }]
++    # Staging directories never stay behind.
++    assert sorted(p.name for p in cache_import.iterdir()) == ['datasets']
++
++
++def test_cache_pack_variants(client, cache_import) -> None:
++    # An archive of the cache directory itself, and one of the directories inside datasets/.
++    wrapped = _zip({'cache/datasets/allenai--ai2_arc/snapshots/master/ARC-Easy/test.parquet': b'x'})
++    assert _import(client, wrapped, 'cache.zip').get_json()['imported'] == ['allenai/ai2_arc']
++    inner = _zip({'org--name/snapshots/v1/data.jsonl': b'{}'})
++    assert _import(client, inner, 'inner.zip').get_json()['imported'] == ['org/name']
++    assert (cache_import / 'datasets' / 'org--name' / 'snapshots' / 'v1' / 'data.jsonl').exists()
++    # A processed split saved by EvalScope.
++    processed = _targz({'datasets/datasets/AI-ModelScope_gsm8k-0123456789abcdef0123456789abcdef/state.json': b'{}'})
++    response = _import(client, processed, 'processed.tgz')
++    assert response.get_json()['imported'] == ['AI-ModelScope_gsm8k']
++    kinds = {(e['dataset_id'], e['kind']) for e in response.get_json()['cache']['entries']}
++    assert (GSM8K_ID, 'processed') in kinds
++    assert 'gsm8k' in response.get_json()['cache']['cached_benchmarks']
++    assert 'arc' in response.get_json()['cache']['cached_benchmarks']
++
++
++def test_single_dataset_directory_import(client, cache_import) -> None:
++    folder = _zip({'gsm8k/main/test.parquet': b'1', 'gsm8k/README.md': b'r'})
++    response = _import(client, folder, 'gsm8k.zip', dataset_id=GSM8K_ID)
++    assert response.status_code == 201, response.get_json()
++    target = cache_import / 'datasets' / 'AI-ModelScope--gsm8k' / 'snapshots' / 'master'
++    assert sorted(p.name for p in target.iterdir()) == ['README.md', 'main']
++    again = _import(client, folder, 'gsm8k.zip', dataset_id=GSM8K_ID)
++    assert again.status_code == 409
++    replaced = _import(client, _zip({'only.parquet': b'2'}), 'g.zip', dataset_id=GSM8K_ID, replace='1')
++    assert replaced.status_code == 201
++    assert sorted(p.name for p in target.iterdir()) == ['only.parquet']
++    other_rev = _import(client, folder, 'gsm8k.zip', dataset_id=GSM8K_ID, revision='v2')
++    assert other_rev.status_code == 201
++    assert (target.parent / 'v2' / 'main' / 'test.parquet').exists()
++
++
++@pytest.mark.parametrize('data,filename,form,expected', [
++    (_zip({'random/file.txt': b'x', 'other.txt': b'y'}), 'bad.zip', {}, 'must contain the datasets/ directory'),
++    (_zip({'datasets/../../evil': b'x'}), 'evil.zip', {}, 'escapes the archive root'),
++    (_zip({'a.parquet': b'x'}), 'a.zip', {'dataset_id': '../x'}, 'Invalid dataset id'),
++    (_zip({'a.parquet': b'x'}), 'a.zip', {'dataset_id': 'org/name', 'revision': '../x'}, 'Invalid revision'),
++    (b'plain', 'data.jsonl', {}, 'Upload a .zip'),
++    (_targz({}, links={'datasets/x--y/snapshots/master/l': '/etc'}), 'l.tgz', {}, 'not a regular file'),
++])
++def test_bad_cache_imports_are_refused(client, cache_import, data, filename, form, expected) -> None:
++    response = _import(client, data, filename, **form)
++    assert response.status_code == 400
++    assert expected in response.get_json()['error']
++    assert not (cache_import.parent / 'evil').exists()
++    leftovers = [p.name for p in cache_import.iterdir()] if cache_import.exists() else []
++    assert all(not name.startswith('.import-') for name in leftovers)
++
++
++# ---------------------------------------------------------------------------
++# Offline check
++# ---------------------------------------------------------------------------
++
++
++def _post_eval(client, task_id, **body):
++    request = {'model': 'm', 'datasets': ['gsm8k'], 'api_url': 'http://x/v1'}
++    request.update(body)
++    with mock.patch('evalscope.service.blueprints.eval._build_task_config',
++                    lambda data: SimpleNamespace(model='m', datasets=data['datasets'], work_dir='')), \
++            mock.patch('evalscope.service.blueprints.eval.run_in_subprocess', return_value={'x': {'s': 1}}), \
++            mock.patch('evalscope.service.blueprints.eval._build_result_table', return_value=''):
++        return client.post('/api/v1/eval/invoke', headers={'EvalScope-Task-Id': task_id}, json=request)
++
++
++def test_offline_mode_refuses_uncached_builtin_datasets(env, monkeypatch) -> None:
++    monkeypatch.setenv('EVALSCOPE_DATASETS_OFFLINE', '1')
++    from evalscope.service.app import create_app
++
++    client = create_app(outputs=str(env.outputs)).test_client()
++    assert os.environ['HF_HUB_OFFLINE'] == '1' and os.environ['HF_DATASETS_OFFLINE'] == '1'
++
++    with mock.patch('requests.head') as head:
++        response = _post_eval(client, 'off-1', datasets=['gsm8k', 'arc'])
++    assert response.status_code == 400
++    error = response.get_json()['error']
++    assert 'offline mode is on' in error
++    assert 'gsm8k (AI-ModelScope/gsm8k), arc (allenai/ai2_arc)' in error
++    assert 'modelscope download --dataset AI-ModelScope/gsm8k --cache_dir ./cache' in error
++    head.assert_not_called()
++    assert not (env.outputs / 'off-1').exists()
++
++    # Cached snapshot, a local path and custom datasets all pass.
++    snapshot = env.cache / 'datasets' / 'AI-ModelScope--gsm8k' / 'snapshots' / 'master'
++    snapshot.mkdir(parents=True)
++    (snapshot / 'README.md').write_text('x')
++    assert _post_eval(client, 'off-2').status_code == 200
++    local = env.tmp / 'arc-local'
++    local.mkdir()
++    assert _post_eval(client, 'off-3', datasets=['arc'], dataset_args={'arc': {'local_path': str(local)}}).status_code == 200
++    assert _post_eval(client, 'off-4', datasets=['general_mcq'],
++                      dataset_args={'general_mcq': {'local_path': str(local), 'subset_list': ['x']}}).status_code == 200
++    # The listing reports the mode even without import.
++    cache = client.get('/api/v1/datasets/cache').get_json()
++    assert cache['offline'] == 'always' and cache['import_enabled'] is False
++    assert cache['cached_benchmarks'] == ['gsm8k']
++
++
++@pytest.mark.parametrize('reachable', [True, False])
++def test_auto_offline_mode_probes_the_hub(client, env, monkeypatch, reachable) -> None:
++    monkeypatch.setenv('EVALSCOPE_DATASETS_OFFLINE', 'auto')
++    head = mock.Mock() if reachable else mock.Mock(side_effect=ConnectionError('timed out'))
++    with mock.patch('requests.head', head):
++        response = _post_eval(client, f'auto-{reachable}')
++        _post_eval(client, f'auto2-{reachable}')
++    assert head.call_count == 1  # the answer is reused for a while
++    assert head.call_args.kwargs['timeout'] == dataset_cache.PROBE_TIMEOUT_SECONDS
++    if reachable:
++        assert response.status_code == 200
++    else:
++        assert response.status_code == 400
++        assert 'is not reachable' in response.get_json()['error']
++    assert 'HF_HUB_OFFLINE' not in os.environ
++
++
++# ---------------------------------------------------------------------------
++# Activity of running tasks
++# ---------------------------------------------------------------------------
++
++
++def _running_task(outputs: Path, task_id: str, log: str, progress=None, idle: float = 0):
++    directory = outputs / task_id
++    (directory / 'logs').mkdir(parents=True)
++    (directory / 'logs' / 'eval_log.log').write_text(log)
++    task_store.write_task_record(task_id, 'eval', {'model': 'm', 'datasets': ['gsm8k']}, 'none')
++    if progress is not None:
++        (directory / 'progress.json').write_text(json.dumps(progress))
++        old = time.time() - idle
++        os.utime(directory / 'progress.json', (old, old))
++
++
++def test_running_task_reports_stall_and_retries(client, env) -> None:
++    log = (
++        '2026-10-21 15:16:36 - evalscope - INFO: Loading dataset AI-ModelScope/gsm8k from modelscope > subset: main\n'
++        '2026-10-21 15:16:36 - evalscope - INFO: Evaluating[gsm8k]  95%| 19/20\n'
++        '2026-10-21 15:19:51 - evalscope - WARNING: Attempt 3 / 5 failed: Request timed out.. Retrying...\n'
++        '2026-10-21 15:24:51 - evalscope - WARNING: Attempt 4 / 5 failed: Request timed out.. Retrying...\n'
++    )
++    _running_task(env.outputs, 'slow', log, {'status': 'running', 'processed_count': 19, 'total_count': 20,
++                                             'percent': 95.0}, idle=600)
++    with mock.patch.object(task_store, 'is_active', return_value=True):
++        summary = client.get('/api/v1/service/tasks/slow').get_json()
++    assert summary['status'] == 'running'
++    assert 590 <= summary['idle_seconds'] <= 700
++    assert summary['timeout_retries'] == 2
++    assert 'loading_dataset' not in summary
++
++
++def test_running_task_reports_dataset_loading(client, env) -> None:
++    log = 'x - INFO: Loading dataset allenai/ai2_arc from modelscope > subset: ARC-Easy > split: test ...\n'
++    _running_task(env.outputs, 'loading', log)
++    with mock.patch.object(task_store, 'is_active', return_value=True):
++        summary = client.get('/api/v1/service/tasks/loading').get_json()
++    assert summary['status'] == 'pending'
++    assert summary['loading_dataset'] == 'allenai/ai2_arc'
++    assert summary['timeout_retries'] == 0
++    # Finished tasks carry no activity fields.
++    with mock.patch.object(task_store, 'is_active', return_value=False):
++        summary = client.get('/api/v1/service/tasks/loading').get_json()
++    assert summary['status'] == 'interrupted'
++    assert not {'idle_seconds', 'timeout_retries', 'loading_dataset'} & set(summary)
+diff --git a/tests/service/test_service_defaults_tasks.py b/tests/service/test_service_defaults_tasks.py
+index 1e4f102..a1538c7 100644
+--- a/tests/service/test_service_defaults_tasks.py
++++ b/tests/service/test_service_defaults_tasks.py
+@@ -15,6 +15,21 @@ from evalscope.service.utils import tasks as task_store
+ 
+ DEFAULT_URL = 'http://127.0.0.1:8000/v1'
+ DEFAULT_KEY = 'sk-default-secret'
++# Optional dataset and form features reported by /service/defaults, all off without their variables.
++FEATURES_OFF = {
++    'timeout': None,
++    'max_tokens': None,
++    'custom_datasets': False,
++    'dataset_cache': False,
++    'datasets_offline': None,
++}
++_FEATURE_ENV = (
++    'EVALSCOPE_DEFAULT_TIMEOUT',
++    'EVALSCOPE_DEFAULT_MAX_TOKENS',
++    'EVALSCOPE_CUSTOM_DATASET_DIR',
++    'EVALSCOPE_DATASET_CACHE_IMPORT',
++    'EVALSCOPE_DATASETS_OFFLINE',
++)
+ 
+ 
+ @pytest.fixture
+@@ -26,6 +41,8 @@ def outputs(tmp_path, monkeypatch):
+     monkeypatch.setattr('evalscope.service.blueprints.perf.OUTPUT_DIR', str(root))
+     monkeypatch.delenv('EVALSCOPE_DEFAULT_API_URL', raising=False)
+     monkeypatch.delenv('EVALSCOPE_DEFAULT_API_KEY', raising=False)
++    for name in _FEATURE_ENV:
++        monkeypatch.delenv(name, raising=False)
+     return root
+ 
+ 
+@@ -101,7 +118,7 @@ def test_defaults_without_environment_match_original_behaviour(client) -> None:
+     with mock.patch('requests.get') as get:
+         response = client.get('/api/v1/service/defaults')
+     assert response.status_code == 200
+-    assert response.get_json() == {'api_url': None, 'has_api_key': False, 'models': []}
++    assert response.get_json() == {'api_url': None, 'has_api_key': False, 'models': [], **FEATURES_OFF}
+     get.assert_not_called()
+ 
+     # Without defaults a request lacking api_url is rejected exactly as before.
+@@ -120,7 +137,7 @@ def test_defaults_endpoint_lists_models_and_never_exposes_key(client, with_defau
+         response = client.get('/api/v1/service/defaults')
+     assert response.status_code == 200
+     body = response.get_json()
+-    assert body == {'api_url': DEFAULT_URL, 'has_api_key': True, 'models': ['a', 'b']}
++    assert body == {'api_url': DEFAULT_URL, 'has_api_key': True, 'models': ['a', 'b'], **FEATURES_OFF}
+     assert DEFAULT_KEY not in response.get_data(as_text=True)
+     get.assert_called_once()
+     assert get.call_args.args[0] == f'{DEFAULT_URL}/models'
+@@ -142,7 +159,7 @@ def test_defaults_endpoint_tolerates_model_listing_failures(client, with_default
+     with mock.patch('requests.get', **kwargs):
+         response = client.get('/api/v1/service/defaults')
+     assert response.status_code == 200
+-    assert response.get_json() == {'api_url': DEFAULT_URL, 'has_api_key': True, 'models': []}
++    assert response.get_json() == {'api_url': DEFAULT_URL, 'has_api_key': True, 'models': [], **FEATURES_OFF}
+ 
+ 
+ def test_eval_request_gets_default_url_and_key(client, with_defaults) -> None:

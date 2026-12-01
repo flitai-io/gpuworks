@@ -1,8 +1,10 @@
 package runkit
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,26 @@ func TestVerifyIdentityGoldenVector(t *testing.T) {
 	got, err := VerifyIdentity(goldenHeader, goldenSecret, time.Unix(goldenIdentity.IssuedAt, 0))
 	if err != nil || got != goldenIdentity {
 		t.Fatalf("verified = %+v, %v", got, err)
+	}
+}
+
+// Apps written in other languages (apps/evalscope's Python verifier) test
+// against testdata/identity_golden.json; it must hold this same vector.
+func TestGoldenVectorFileMatches(t *testing.T) {
+	raw, err := os.ReadFile("testdata/identity_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Secret   string   `json:"secret"`
+		Identity Identity `json:"identity"`
+		Header   string   `json:"header"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	if file.Secret != goldenSecret || file.Header != goldenHeader || file.Identity != goldenIdentity {
+		t.Fatalf("testdata/identity_golden.json = %+v, want the vector in this file", file)
 	}
 }
 

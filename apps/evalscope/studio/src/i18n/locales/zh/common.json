@@ -1,0 +1,106 @@
+{
+  "action": {
+    "retry": "重试",
+    "copy": "复制",
+    "copied": "已复制",
+    "delete": "删除",
+    "cancel": "取消",
+    "continue": "继续",
+    "save": "保存",
+    "saveAs": "另存为",
+    "edit": "编辑",
+    "close": "关闭",
+    "back": "返回",
+    "next": "下一步",
+    "prev": "上一步",
+    "add": "添加",
+    "remove": "移除",
+    "refresh": "刷新",
+    "run": "运行",
+    "view": "查看",
+    "new": "新建",
+    "reload": "重新加载",
+    "download": "下载",
+    "upload": "上传",
+    "search": "搜索",
+    "duplicate": "复制一份",
+    "open": "打开",
+    "more": "更多"
+  },
+  "status": {
+    "queued": "排队中",
+    "starting": "启动中",
+    "running": "运行中",
+    "stopping": "停止中",
+    "completed": "已完成",
+    "failed": "失败",
+    "stopped": "已停止",
+    "interrupted": "已中断"
+  },
+  "benchStatus": {
+    "pending": "未开始",
+    "running": "进行中",
+    "completed": "已完成",
+    "failed": "失败"
+  },
+  "state": {
+    "loading": "加载中",
+    "empty": "暂无数据",
+    "saving": "保存中…"
+  },
+  "error": {
+    "showDetails": "查看 {{count}} 条详情",
+    "hideDetails": "收起详情",
+    "loadFailed": "加载失败"
+  },
+  "confirm": {
+    "deleteTitle": "确定删除？此操作不可撤销。"
+  },
+  "save": {
+    "saved": "已保存",
+    "conflictTitle": "对象已被修改",
+    "conflictBody": "在你编辑期间，这个对象已被别人（或另一个标签页）保存过。可以载入最新版本（放弃你的修改），或用你的内容覆盖。",
+    "overwrite": "覆盖",
+    "loadLatest": "载入最新"
+  },
+  "model": {
+    "label": "模型",
+    "placeholder": "选择或输入模型名",
+    "placeholderMany": "选择一个或多个模型",
+    "platformGroup": "平台已部署",
+    "current": "当前选择",
+    "typeName": "需手动输入模型名",
+    "manualGroup": "手动输入",
+    "manualPlatform": "使用“{{name}}”（平台网关）",
+    "manualEndpoint": "使用“{{name}}”（{{endpoint}}）",
+    "loadFailed": "模型列表加载失败，可直接输入模型名",
+    "none": "没有可用模型"
+  },
+  "benchmark": {
+    "label": "基准",
+    "placeholder": "选择基准（可多选）",
+    "custom": "自定义",
+    "cached": "已缓存",
+    "needsDownload": "需下载",
+    "needsSandbox": "需沙箱",
+    "needsJudge": "需裁判",
+    "groupCustom": "自定义基准",
+    "groupBuiltin": "内置基准",
+    "groupOther": "其他（目录中未找到）"
+  },
+  "apiKey": {
+    "title": "需要 API Key",
+    "help": "这些端点设置为“每次输入 key”：key 只随本次请求发送，服务端只在排队期间保存在内存里，不写盘。",
+    "label": "{{name}} 的 API Key",
+    "required": "请输入 API Key"
+  },
+  "pagination": {
+    "total": "共 {{total}} 项"
+  },
+  "yes": "是",
+  "no": "否",
+  "none": "无",
+  "all": "全部",
+  "builtin": "内置",
+  "readonly": "只读"
+}

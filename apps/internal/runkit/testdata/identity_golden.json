@@ -1,0 +1,6 @@
+{
+  "comment": "Golden vector of the X-GPUWorks-Identity header (docs/reference/app-format.md). The platform's signer pins the same values; every app verifier tests against this file.",
+  "secret": "6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c",
+  "identity": {"uid": 7, "usr": "alice", "role": "admin", "ins": "notes", "iat": 1796126400, "exp": 1796126460},
+  "header": "eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3OTYxMjY0MDAsImV4cCI6MTc5NjEyNjQ2MH0.9K4BAaXcG96E0F5TKy4RuDD_hmvZGMqgJ9Lf7FuWpGU"
+}
