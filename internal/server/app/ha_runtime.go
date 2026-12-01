@@ -81,12 +81,13 @@ func (a *App) startMember(ctx context.Context, failed chan<- error) (func(), err
 	return stop, nil
 }
 
-// runController reconciles deployments into instances and dispatches Agent
-// upgrades. Among members only the local scheduling leader does: both loops
-// run in the one run the leader supervision is given, and share its leader
-// observation (ADR 0090 decision 10).
+// runController reconciles deployments into instances, sends app instances
+// to their nodes and dispatches Agent upgrades. Among members only the local
+// scheduling leader does: the loops run in the one run the leader
+// supervision is given, and share its leader observation (ADR 0090 decision
+// 10).
 func (a *App) runController(ctx context.Context) {
-	run := func(ctx context.Context) { a.agentUpgrades.RunBeside(ctx, a.ctrl.Run) }
+	run := func(ctx context.Context) { a.agentUpgrades.RunBeside(ctx, a.reconcile) }
 	if a.ha == nil {
 		run(ctx)
 		return

@@ -467,6 +467,16 @@ func (e *Env) SetControllerEnginePorts(start, end int) {
 	e.app.SetControllerEnginePorts(start, end)
 }
 
+// UseAppPorts gives app instances the top eight ports of the engine-port
+// range this harness holds, so sibling test processes never hand out the
+// same app ports. A harness without a range of its own keeps the default.
+func (e *Env) UseAppPorts() {
+	if e.portStart != 0 {
+		end := e.portStart + testEnginePortRangeSize - 1
+		e.app.SetAppPorts(end-7, end)
+	}
+}
+
 // APIClient is an authenticated management-plane client. Paths beginning with
 // "/" are resolved against the harness server and receive the admin bearer
 // token automatically.

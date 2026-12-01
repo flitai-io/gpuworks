@@ -71,6 +71,7 @@ type App struct {
 	cards     *cardHealth          // each card's checks and their failure records
 	batches   *batch.Service       // the Batch API's executor and files
 	telemetry *telemetryService    // the request trace export
+	apps      appsRuntime          // installed apps, their instances and gateway (apps.go)
 	http      *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
@@ -311,6 +312,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	})
 	a.recovery = recoverer
 
+	v1 := dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler())
+	a.apps = newApps(st, b, h, networks, v1, !generation, log)
 	metadataClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}
 	apiDeps := api.Deps{
 		NodeDoctor: newNodeDoctor(st, h, nodeInstaller),
@@ -341,12 +344,12 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		NodeRuntime: h,
 		Outside:     outside,
 		ImageFetch: api.ImageFetchHooks{
-			Pull:   h.PullImage,
-			Cancel: h.CancelImageTransfer,
-			Remove: h.RemoveImageFromNode,
+			Pull:    h.PullImage,
+			Cancel:  h.CancelImageTransfer,
+			Remove:  h.RemoveImageFromNode,
+			Inspect: h.InspectImage,
+			Exists:  h.ImageExists,
 		},
-		InspectImage:             h.InspectImage,
-		ImageExists:              h.ImageExists,
 		CatalogPackages:          catalogPackages,
 		ModelLogoDir:             modelLogoDir,
 		ForgetInitialCredentials: forgetInitialCredentials(cfg),
@@ -359,7 +362,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		NodeCaps:             h.NodeCaps,
 		Terminal:             webterm.New(st),
 		WakeHeld:             wakeHeldBy(px),
-		ProxyV1:              dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler()),
+		ProxyV1:              v1,
+		Apps:                 a.apps.svc,
 		Batches:              batchConsole{batches},
 		PlaygroundV1:         px.PlaygroundHandler(box),
 		NodePrecheck:         nodePrechecker,
