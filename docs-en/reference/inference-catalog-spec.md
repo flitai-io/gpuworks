@@ -626,6 +626,8 @@ Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground
 
 `max_reference_images` is valid only on `openai.image.edit` and declares how many reference images one edit accepts (a positive count, default 1; the platform sets no upper bound, so state what the engine actually accepts). Each reference image is one `image` part of the multipart request, in upload order; Playground uses it to allow selecting several images, show their order, and cap the count.
 
+Optional `api.chat_continuous_usage_stats` declares whether this spec’s chat endpoint accepts `stream_options.continuous_usage_stats`. The Playground uses the deployed spec to request per-chunk usage. An omitted capability or an overridden image keeps the existing Playground stream options.
+
 When a template creates a deployment, if the deployment's model does not yet have its own operations, the operations declared by the template (along with model-level
 `input_modalities`) are written to the model as its initial operations. The deployment page, Playground, and its proxy read only the operations
 on the model. Existing nonempty operations are not overwritten by subsequent deployments, except that type-only operations inferred from the repository's tasks at registration count as unconfigured and are replaced by the template's declaration. An empty list, including `[]` explicitly cleared on the model page, is populated from the next deployed template that declares operations.
@@ -908,7 +910,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 
-<!-- translation-source-sha256: 1e72298d021e805bb637a9104c27c7e5a3088de47cfc538580f0a748a073d93b ## api: External HTTP Contract -->
+<!-- translation-source-sha256: 1b4138142abdc25f9d726c6623531ecc1dbbecd02ea8921e0651ba154ed5bf37 ## api: External HTTP Contract -->
 
 <!-- translation-source-sha256: 84231f16b4517156fcbf9445ca1870b6549f70bf8285d18ea1b5f52a99256f05 ### api.routes: A Callable Engine's Own Interfaces -->
 

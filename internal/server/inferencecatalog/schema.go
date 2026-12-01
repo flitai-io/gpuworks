@@ -310,6 +310,7 @@ func specSchema(operationTypes, engineNames []any) map[string]any {
 				"type":                 "object",
 				"additionalProperties": false,
 				"properties": map[string]any{
+					"chat_continuous_usage_stats": map[string]any{"type": "boolean", "description": "Whether the chat endpoint accepts stream_options.continuous_usage_stats."},
 					"health_endpoint": map[string]any{"type": "string", "description": "HTTP health path, e.g. /health."},
 					"health_probe":    map[string]any{"type": "string", "enum": []any{"responds"}, "description": "responds: any HTTP answer below 500 from the health path counts as ready, for a service without a health endpoint. Absent: 200 is required."},
 					"routes": map[string]any{

@@ -293,7 +293,7 @@ export class ConversationStore {
    * It is refused as a whole when the columns would take the page past its
    * stream limit, or when another page is still generating here.
    */
-  send(text: string, attachments: Attachment[], streamOptions: StreamOptionDefinition[]): SendResult {
+  send(text: string, attachments: Attachment[], streamOptionsFor: (model: string) => StreamOptionDefinition[]): SendResult {
     const conversation = this.current();
     if (!conversation || (!text.trim() && !attachments.length)) return { status: "invalid", error: "" };
     if (streamingMessages(conversation).some((message) => message.owner !== this.opts.pageID)) return { status: "busy" };
@@ -302,7 +302,7 @@ export class ConversationStore {
     const { limit } = this.state.limit;
     if (this.streams.size - own + need > limit) return { status: "limited", need, running: this.streams.size, limit };
     try {
-      for (const column of conversation.columns) buildChatBody(column.model, historyMessages(column), column.parameters, streamOptions);
+      for (const column of conversation.columns) buildChatBody(column.model, historyMessages(column), column.parameters, streamOptionsFor(column.model));
     } catch (error) {
       return { status: "invalid", error: (error as Error).message };
     }
@@ -320,7 +320,7 @@ export class ConversationStore {
         return { ...column, messages: [...column.messages, user, reply] };
       }),
     }), "now");
-    for (const { column, message } of started) void this.streams.start(conversation.id, column, message, streamOptions);
+    for (const { column, message } of started) void this.streams.start(conversation.id, column, message, streamOptionsFor(column.model));
     return { status: "sent" };
   }
 
