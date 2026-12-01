@@ -1199,9 +1199,6 @@
     "NODE_DELETE_HAS_APPS": "该节点上有应用实例，请先删除它们再删除节点。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
-  "appInstanceStates": {
-    "jobs_only": "仅任务"
-  },
   "checkStatus": {
     "pass": "通过",
     "warn": "告警",

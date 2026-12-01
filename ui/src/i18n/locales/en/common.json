@@ -1199,9 +1199,6 @@
     "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
-  "appInstanceStates": {
-    "jobs_only": "Jobs only"
-  },
   "checkStatus": {
     "pass": "Passed",
     "warn": "Warning",
