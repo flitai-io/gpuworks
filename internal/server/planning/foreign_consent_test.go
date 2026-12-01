@@ -2,6 +2,7 @@ package planning
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -256,22 +257,30 @@ func TestDistributedCardConsentStaysOnSelectedHosts(t *testing.T) {
 	}
 }
 
-func TestMovingDistributedReplicaDropsStoredCardChoice(t *testing.T) {
-	dep := &store.Deployment{Engine: "vllm", Placement: `{"gpus":[0],"tp":2,"pp":1}`, NNodes: 2, NodeIDs: "[1,2]"}
+func TestMovingDistributedReplicaKeepsCardsOnSurvivingHost(t *testing.T) {
+	dep := &store.Deployment{Engine: "vllm", Placement: `{"gpus":[4,5],"tp":4,"pp":1}`, NNodes: 2, NodeIDs: "[1,2]"}
 	nodes := map[string]*store.Node{}
 	for i, uuid := range []string{"leader", "follower", "replacement"} {
-		node := &store.Node{UUID: uuid, State: store.NodeStateOnline, GPUCount: 1}
-		node.ID = uint(i + 1)
-		nodes[uuid] = node
+		n := &store.Node{UUID: uuid, State: store.NodeStateOnline, GPUCount: 8}
+		n.ID = uint(i + 1)
+		nodes[uuid] = n
 	}
-	for _, follower := range []string{"follower", "replacement"} {
+	// Moving back or rewriting an unchanged list must not restore lost consent.
+	for _, follower := range []string{"replacement", "replacement", "follower"} {
 		patch, err := PlanReplicaUnits(dep, nil, NodeFacts{}, []PDUnit{{NodeUUID: "leader", Followers: []PDRank{{NodeUUID: follower}}}}, nodes)
 		if err != nil {
 			t.Fatal(err)
 		}
-		place, err := ParsePlacement(patch.Placement)
-		if err != nil || place.OperatorPinned() != (follower == "follower") || place.TP != 2 {
-			t.Fatalf("%s: %s (%v)", follower, patch.Placement, err)
+		dep.NodeIDs, dep.Placement = patch.NodeIDs, patch.Placement
+		for _, uuid := range []string{"leader", follower} {
+			req, _, _, err := DeploymentLaunch(dep, nil, nodes[uuid], &store.Model{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := uuid == "leader"
+			if req.Placement.OperatorPinned() != want || (want && !slices.Equal(req.Placement.GPUIndexes, []int{4, 5})) || (!want && len(req.Placement.GPUIndexes) != 0) {
+				t.Fatalf("node %s: indexes %v, pinned %t", uuid, req.Placement.GPUIndexes, req.Placement.OperatorPinned())
+			}
 		}
 	}
 }

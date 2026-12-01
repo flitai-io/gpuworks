@@ -20,7 +20,7 @@ import (
 // scheduler may place a memory-limited draft on fewer cards than it states,
 // and only this step measures the request against its own statement.
 type launchPreflight struct {
-	checkRank       func(*store.Node, deploy.ResolvedLaunch) error
+	rankChecks      rankPreflightChecks
 	modelMount      string
 	componentMounts []proto.MountSpec
 	placement       planning.Placement
@@ -51,6 +51,7 @@ func (s *Service) prepareLaunchPreflight(ctx context.Context, eng deploy.Engine,
 		return out, err
 	}
 	if resolver := templatePlacementResolver(selection.Placement); nnodes > 1 && len(placement.GPUIndexes) > 0 && resolver != "" && pdReq == nil {
+		out.rankChecks.variables = make(map[string]map[string]any, nnodes)
 		for _, uuid := range req.NodeUUIDs {
 			node, err := s.d.Store.NodeWithGPUs(uuid)
 			if err != nil {
@@ -59,12 +60,14 @@ func (s *Service) prepareLaunchPreflight(ctx context.Context, eng deploy.Engine,
 			if err := planning.CardsOnNode(placement, node); err != nil {
 				return out, err
 			}
-			if err := planning.CheckRankPlacement(ctx, node, placement, placement.GPUIndexes, parallel, resolver); err != nil {
+			variables, err := planning.ResolveRankPlacement(ctx, node, placement, placement.GPUIndexes, parallel, resolver)
+			if err != nil {
 				return out, err
 			}
+			out.rankChecks.variables[uuid] = variables
 		}
 		if placementrule.UsesLaunchParallelism(resolver) {
-			out.checkRank = func(node *store.Node, resolved deploy.ResolvedLaunch) error {
+			out.rankChecks.verify = func(node *store.Node, resolved deploy.ResolvedLaunch) error {
 				return planning.VerifyRankTopology(eng.Name(), resolved, parallel, node)
 			}
 		}
@@ -98,7 +101,7 @@ func (s *Service) prepareLaunchPreflight(ctx context.Context, eng deploy.Engine,
 // run resolves the preflight on profileNode and every distributed or PD rank
 // node, each with the image imageFor resolves for it.
 func (p launchPreflight) run(req *dto.DeployRequest, selection templateSelection, profileNode *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver) error {
-	return preflightCreateRuntimes(p.input, req.ContainerOverrides, selection.Components, p.modelMount, profileNode, distNodes, pdReq, imageFor, p.checkRank)
+	return preflightCreateRuntimes(p.input, req.ContainerOverrides, selection.Components, p.modelMount, profileNode, distNodes, pdReq, imageFor, &p.rankChecks)
 }
 
 // evaluateLaunchPreflight runs the create's launch preflight on an evaluated

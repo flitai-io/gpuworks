@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
@@ -148,16 +147,10 @@ func DeploymentLaunch(dep *store.Deployment, reqs map[string][]string, node *sto
 	if err != nil {
 		return LaunchRequest{}, templateLayer, "", fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
-	if len(placement.GPUIndexes) > 0 && placement.PD == nil {
-		uuid, pinned := PinnedNode(reqs)
-		authorized := pinned && uuid == node.UUID
-		if dep.NNodes > 1 {
-			authorized = slices.Contains(dep.NodeIDList(), node.ID)
-		}
-		if !authorized {
-			placement = placement.WithoutOperatorChoice()
-			placement.GPUIndexes = nil
-		}
+	// A fleet admission scan supplies its node later, after reading this shared launch once.
+	if node != nil && placement.hasCardSelection() {
+		pinned, _ := PinnedNode(reqs)
+		placement = placement.onLaunchNode(node, pinned, dep.NNodes, dep.NodeIDList())
 	}
 	modelMount, modelHostPath, componentMounts := deploy.DefaultModelMount, "", []proto.MountSpec(nil)
 	if paths != nil {

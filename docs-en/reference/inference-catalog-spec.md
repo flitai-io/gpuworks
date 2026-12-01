@@ -456,7 +456,7 @@ placement:
   each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
   single node). A profile whose constraint covers the whole instance must check it too; a single-GPU profile writes
   `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`, because `gpu.count != 1` alone lets a multi-GPU group across nodes through.
-  `gpu.automatic` indicates platform-selected cards. Only a manual `placement.gpus` selection confirms cards on that node. Echoed `gpu_indexes` and automatic mode are platform selections. Rules may read `gpu.tensor_parallel`, `gpu.pipeline_parallel` and `gpu.data_parallel`. The platform rechecks these rules against the merged launch arguments. The catalog remains at schema 3. Older servers can execute profiles using attributes their interpreter supports.
+  `gpu.automatic` indicates platform-selected cards. Only a manual `placement.gpus` selection confirms cards on that node. Echoed `gpu_indexes` and automatic mode are platform selections. During failover, ranks on surviving nodes keep their card selections. Replacement nodes select cards again. Rules may read `gpu.tensor_parallel`, `gpu.pipeline_parallel` and `gpu.data_parallel`. The platform rechecks these rules against the merged launch arguments. `gpu.data_parallel` counts data replicas that occupy independent GPU groups. With SGLang DP attention, the attention replicas share the TP group and this value is 1. The catalog remains at schema 3. Older servers can execute profiles using attributes their interpreter supports.
 - There are only two predeclared built-ins: `accept(gpu_memory_mib_per_device, variables?, prefer?)` and
   `reject(reason)`. `gpu_memory_mib_per_device` is an **admission requirement** (1..16777216 MiB;
   the upper limit only prevents int64 overflow), not an allocation request.
@@ -844,7 +844,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 83b305081ab8f015fcc842b0f7d0a0d03a0c7e75846702aff54692db07c1894d ### PD Layout and Manual Command -->
 <!-- translation-source-sha256: 976c5f757c4398eddc3f8ce19c60b6a6b6db748335931649b2dd0f6939be82a3 ## What the Template Declares and What the Platform Provides -->
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
-<!-- translation-source-sha256: 7c9d7889e9457b8b7b4754089871bfb762351ee087f000bcee658889f35afaa4 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: 154c18d69571b90055fd4055d7a9e700b5b05cbb94bcabd052dbf04df3e591c0 ## placement: Starlark Topology Derivation -->
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
