@@ -33,8 +33,7 @@ const serviceKeys = "image, command, entrypoint, environment, volumes, profiles,
 
 // serviceDraft is a service as read, with what the cross-checks need.
 type serviceDraft struct {
-	svc  Service
-	path string
+	svc Service
 	// job is true when the service is not resident: it has profiles or
 	// x-gpuworks.job (a mismatch is reported once, not as a second resident).
 	job bool
@@ -58,7 +57,7 @@ func (p *parser) parseService(kv keyValue) *serviceDraft {
 	if !ok {
 		return nil
 	}
-	d := &serviceDraft{svc: Service{Name: kv.key}, path: kv.path, paramAt: map[string]position{}}
+	d := &serviceDraft{svc: Service{Name: kv.key}, paramAt: map[string]position{}}
 	fields := map[string]keyValue{}
 	for _, f := range kvs {
 		switch f.key {
