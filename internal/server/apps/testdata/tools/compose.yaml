@@ -1,0 +1,21 @@
+name: tools
+x-gpuworks:
+  schema: 2
+  title: {en: Tools, zh: 工具}
+  description: {en: Jobs only, zh: 只有作业}
+services:
+  convert:
+    image: python:3.12-slim
+    profiles: [job]
+    environment:
+      - FORMAT=${FORMAT:-jsonl}
+    x-gpuworks:
+      job:
+        title: {en: Convert, zh: 转换}
+        gpus: {min: 0}
+        params:
+          - name: FORMAT
+            type: enum
+            options: [jsonl, csv]
+            default: jsonl
+            title: {en: Format, zh: 格式}

@@ -1,0 +1,66 @@
+package dto
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// appWire decodes wire into a value of T and encodes it again: the field
+// names, defaults and nulls must come back exactly.
+func appWire[T any](t *testing.T, wire string) {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(wire), &v); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(v)
+	if err != nil || string(encoded) != wire {
+		t.Fatalf("wire = %s, err=%v\nwant    %s", encoded, err, wire)
+	}
+}
+
+func TestAppRequestsWire(t *testing.T) {
+	appWire[AppImportRequest](t, `{"compose":"name: hello\n","trusted":true}`)
+	appWire[AppInstanceCreateRequest](t, `{"app":"notes","name":"notes-2","node_uuid":"n-1","storage_id":3}`)
+	// Every field of a create but the app is optional.
+	var req AppInstanceCreateRequest
+	if err := json.Unmarshal([]byte(`{"app":"notes"}`), &req); err != nil || req != (AppInstanceCreateRequest{App: "notes"}) {
+		t.Fatalf("minimal create = %+v, %v", req, err)
+	}
+}
+
+func TestAppCatalogEntryWire(t *testing.T) {
+	appWire[AppCatalogEntry](t, `{"name":"notes","title":{"en":"Notes","zh":"笔记"},"description":{"en":"N","zh":"记"},`+
+		`"source":"imported","trusted":true,"resident":true,"entry_mode":"path","gateway":true,"sandbox":"docker",`+
+		`"data":{"prefer":"shared","allow_local":false},"views":[{"key":"main","path":"/","label":{"en":"Main","zh":"主页"}}],`+
+		`"jobs":[{"name":"convert","title":{"en":"Convert","zh":"转换"},"description":{"en":"","zh":""},"gpus":0,`+
+		`"params":[{"name":"FORMAT","type":"enum","default":"jsonl","required":true,"title":{"en":"Format","zh":"格式"},`+
+		`"description":{"en":"","zh":""},"min":null,"max":null,"options":["jsonl","csv"]}]}],`+
+		`"instances":2,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
+	// An app that keeps no data and has no web interface or job.
+	appWire[AppCatalogEntry](t, `{"name":"tools","title":{"en":"","zh":""},"description":{"en":"","zh":""},`+
+		`"source":"builtin","trusted":false,"resident":false,"entry_mode":"none","gateway":false,"sandbox":"",`+
+		`"data":null,"views":[],"jobs":[],"instances":0,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
+}
+
+func TestAppImportResultAndProblemWire(t *testing.T) {
+	appWire[AppProblem](t, `{"path":"x-gpuworks.schema","line":3,"column":11,"code":"APP_SCHEMA_UNSUPPORTED","params":{"schema":"7","want":"2"},"message":"schema 7 is not supported"}`)
+	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported",`+
+		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"instances":1,`+
+		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1}`)
+}
+
+func TestAppInstanceWire(t *testing.T) {
+	const instance = `"id":"app-0123456789ab","name":"notes","app":"notes","title":{"en":"Notes","zh":"笔记"},` +
+		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":3,"storage_name":"team","storage_type":"shared_dir",` +
+		`"desired":"running","state":"failed","code":"APP_PORT_IN_USE","message":"port 28200 is in use","progress":0,` +
+		`"generation":2,"entry_mode":"path","entry_port":0,"web_port":28200,"gateway_port":28201,` +
+		`"sandbox":{"available":true,"reason":"","containers":1,"memory_bytes":4096},` +
+		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"`
+	appWire[AppInstance](t, `{`+instance+`}`)
+	appWire[AppInstanceDetail](t, `{`+instance+`,"access":{"gateway_url":"http://127.0.0.1:28201/v1","gateway_key_masked":"gw-abc…"},`+
+		`"data_dirs":[{"path":".gpuworks/apps/notes","mount":"/shared","read_only":true,"label":{"en":"Shared","zh":"共享"}},`+
+		`{"path":".gpuworks/apps/notes/app-0123456789ab/notes","mount":"/shared/notes","read_only":false,"label":null}]}`)
+	appWire[AppInstanceDetail](t, `{`+instance+`,"access":null,"data_dirs":[]}`)
+	appWire[AppGatewayKey](t, `{"key":"gw-0123456789"}`)
+}

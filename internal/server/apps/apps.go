@@ -1,0 +1,161 @@
+// Package apps is the server side of apps (docs/reference/apps.md): the apps
+// installed from compose files, the instances created from them, what each
+// node is told to run for them, and the gateway that serves their
+// connections to deployed models. It knows no app in particular: what an
+// instance runs is rendered from its app's compose file through appspec.
+//
+// The package declares the store methods it calls (Store) and the hub's part
+// (Nodes); *store.Store and *hub.Hub satisfy them, and the app package wires
+// them in. It holds no row of its own: what it keeps in memory (parsed app
+// files, the entry lookups) is rebuilt from the store.
+package apps
+
+import (
+	"errors"
+	"log/slog"
+	"sync"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+)
+
+// Store is what apps read and write: the installed apps, their instances,
+// and the few node and storage facts placement needs.
+type Store interface {
+	PutApp(app approw.App) (approw.PutResult, error)
+	AppByName(name string) (approw.App, error)
+	ListApps() ([]approw.App, error)
+	DeleteApp(name, source string) error
+	AppInstanceCount(app string) (int, error)
+
+	CreateAppInstance(in approw.NewInstance) (approw.Instance, error)
+	AppInstanceByID(id string) (approw.Instance, error)
+	AppInstanceByName(name string) (approw.Instance, error)
+	AppInstanceByEntryPort(port int) (approw.Instance, error)
+	ListAppInstances() ([]approw.Instance, error)
+	AppInstancesForNode(nodeID uint) ([]approw.Instance, error)
+	TakenAppInstanceNames(names []string) (map[string]bool, error)
+	AppInstanceCountsByNode() (map[uint]int, error)
+	SetAppDesired(id string, running, restart bool) error
+	SetAppServerState(id, state, code, message string) (bool, error)
+	SetNodeAppsState(nodeID uint, from []string, exclude bool, state string) ([]string, error)
+	ResetAppGatewayKey(id string, userID uint) error
+	DeleteAppInstance(id string) (approw.Instance, error)
+	AppGatewayKey(id string) (string, error)
+	APIKeyPrefixByID(id uint) (string, error)
+
+	AppNodeByID(id uint) (approw.Node, error)
+	AppNodeByUUID(uuid string) (approw.Node, error)
+	OnlineAppNodes() ([]approw.Node, error)
+	AppStorage(id uint) (approw.Storage, error)
+	AppStorageNodes(storageID uint) ([]approw.Node, error)
+	// ImageCopies are the further references a node may pull image from:
+	// the app's own sources and the image catalog's copies.
+	ImageCopies(image string, sources []string) []string
+}
+
+// Nodes is the hub's part: which nodes are connected and what their agents
+// can do, sending a node its app instances, and an instance's pull progress
+// (kept in memory only).
+type Nodes interface {
+	Online(nodeUUID string) bool
+	NodeCaps(nodeUUID string) []string
+	PushToNode(nodeUUID string, su proto.StateUpdate) error
+	AppProgress(id string) (float64, bool)
+	ForgetAppProgress(id string)
+}
+
+// PullPlanner plans where a node pulls image from under its pull settings,
+// copies being further references to the same image.
+type PullPlanner func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error)
+
+// DefaultPorts are the node ports an instance's web interface and gateway
+// endpoint are given, on the node's loopback. They are apart from the
+// engine ports, so placing an app never races placing an engine.
+var DefaultPorts = proto.PortRange{Start: 28200, End: 28999}
+
+// Options assemble a Service.
+type Options struct {
+	Store    Store
+	Nodes    Nodes
+	Bus      *bus.Bus
+	PlanPull PullPlanner
+	// Ports overrides DefaultPorts (a harness's own range); zero keeps them.
+	Ports proto.PortRange
+	Log   *slog.Logger
+}
+
+// Service is apps behind the management API, the hub and the gateway.
+type Service struct {
+	store Store
+	nodes Nodes
+	bus   *bus.Bus
+	plan  PullPlanner
+	ports proto.PortRange
+	log   *slog.Logger
+
+	// specs are the parsed compose files of the installed apps.
+	specs specCache
+	// entries answer the entry's lookups by name and by port.
+	entries entryCache
+	// placeMu serializes creating and deleting instances, so two creations
+	// are never given the same name or the same node ports.
+	placeMu sync.Mutex
+}
+
+// New builds the service.
+func New(o Options) *Service {
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	ports := o.Ports
+	if !ports.Valid() {
+		ports = DefaultPorts
+	}
+	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ports: ports, log: o.Log}
+}
+
+// SetPorts sets the node ports new instances are given (a harness's own
+// range); an invalid range is ignored.
+func (s *Service) SetPorts(r proto.PortRange) {
+	if !r.Valid() {
+		return
+	}
+	s.placeMu.Lock()
+	s.ports = r
+	s.placeMu.Unlock()
+}
+
+// notInstalled answers an app name no app is installed under.
+func notInstalled(name string) error {
+	return messages.NewProductError(messages.ErrorAppNotInstalled, "no app "+name+" is installed", map[string]any{"app": name})
+}
+
+// instanceNotFound answers an instance ID or name no instance has.
+func instanceNotFound(id string) error {
+	return messages.NewProductError(messages.ErrorAppInstanceNotFound, "no app instance "+id, map[string]any{"id": id})
+}
+
+// instance loads the instance every per-instance operation acts on. It is
+// the one place an instance is looked up for a caller, so a scope (a
+// project, a tenant) would be checked here.
+func (s *Service) instance(id string) (approw.Instance, error) {
+	if !proto.ValidAppID(id) {
+		return approw.Instance{}, instanceNotFound(id)
+	}
+	row, err := s.store.AppInstanceByID(id)
+	if errors.Is(err, approw.ErrNotFound) {
+		return approw.Instance{}, instanceNotFound(id)
+	}
+	return row, err
+}
+
+// storeErr answers a missing instance as APP_INSTANCE_NOT_FOUND.
+func storeErr(id string, err error) error {
+	if errors.Is(err, approw.ErrNotFound) {
+		return instanceNotFound(id)
+	}
+	return err
+}

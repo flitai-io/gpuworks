@@ -1,0 +1,203 @@
+package apps
+
+import (
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// fakeNodes is the hub as apps see it: which nodes are connected with which
+// capabilities, and what was pushed to them. A push to a node in failPush
+// fails, as one to a session that just dropped does.
+type fakeNodes struct {
+	mu       sync.Mutex
+	online   map[string]bool
+	caps     map[string][]string
+	pushes   map[string][]proto.StateUpdate
+	failPush map[string]bool
+	progress map[string]float64
+	forgot   []string
+}
+
+func newFakeNodes() *fakeNodes {
+	return &fakeNodes{online: map[string]bool{}, caps: map[string][]string{}, pushes: map[string][]proto.StateUpdate{},
+		failPush: map[string]bool{}, progress: map[string]float64{}}
+}
+
+func (f *fakeNodes) connect(uuid string, caps ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.online[uuid], f.caps[uuid] = true, caps
+}
+
+func (f *fakeNodes) Online(uuid string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.online[uuid]
+}
+
+func (f *fakeNodes) NodeCaps(uuid string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.online[uuid] {
+		return nil
+	}
+	return append([]string(nil), f.caps[uuid]...)
+}
+
+func (f *fakeNodes) PushToNode(uuid string, su proto.StateUpdate) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.online[uuid] {
+		return errors.New("node not connected: " + uuid)
+	}
+	if f.failPush[uuid] {
+		return errors.New("session closed")
+	}
+	f.pushes[uuid] = append(f.pushes[uuid], su)
+	return nil
+}
+
+func (f *fakeNodes) pushed(uuid string) []proto.StateUpdate {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]proto.StateUpdate(nil), f.pushes[uuid]...)
+}
+
+func (f *fakeNodes) AppProgress(id string) (float64, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.progress[id]
+	return p, ok
+}
+
+func (f *fakeNodes) ForgetAppProgress(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.progress, id)
+	f.forgot = append(f.forgot, id)
+}
+
+// rig is a service on a real in-memory store, with two registered nodes.
+type rig struct {
+	st    *store.Store
+	bus   *bus.Bus
+	nodes *fakeNodes
+	svc   *Service
+	a, b  *store.Node
+	// plans records each planned pull; planErr fails them.
+	plans   []string
+	planErr error
+	// ready is each node's storage report so far: a report is the node's
+	// whole list.
+	ready map[uint][]proto.StorageStatus
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	b := bus.New()
+	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	box, err := auth.NewSecretbox("apps-test-master-secret-0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetSecretbox(box)
+	r := &rig{st: st, bus: b, nodes: newFakeNodes()}
+	if r.a, err = st.RegisterNode("node-a", store.HashToken("ta"), "host-a"); err != nil {
+		t.Fatal(err)
+	}
+	if r.b, err = st.RegisterNode("node-b", store.HashToken("tb"), "host-b"); err != nil {
+		t.Fatal(err)
+	}
+	r.svc = New(Options{Store: st, Nodes: r.nodes, Bus: b, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
+			r.plans = append(r.plans, image)
+			if r.planErr != nil {
+				return nil, r.planErr
+			}
+			out := []proto.ImagePullCandidate{{Ref: image}}
+			// As the planner does: the image first, each other reference once.
+			seen := map[string]bool{image: true}
+			for _, c := range copies {
+				if !seen[c] {
+					seen[c] = true
+					out = append(out, proto.ImagePullCandidate{Ref: c})
+				}
+			}
+			return out, nil
+		}})
+	return r
+}
+
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", name, "compose.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// install imports a fixture app.
+func (r *rig) install(t *testing.T, name string, trusted bool) dto.AppImportResult {
+	t.Helper()
+	res, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: fixture(t, name), Trusted: trusted})
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("import %s: %v %v", name, problems, err)
+	}
+	return res
+}
+
+// sharedStorage creates a shared storage ready and writable on node.
+func (r *rig) sharedStorage(t *testing.T, name string, node *store.Node, enabled bool) uint {
+	t.Helper()
+	row, err := r.st.CreateStorage(&store.Storage{Name: name, Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/mnt/" + name}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ready == nil {
+		r.ready = map[uint][]proto.StorageStatus{}
+	}
+	r.ready[node.ID] = append(r.ready[node.ID], proto.StorageStatus{ID: row.ID, State: proto.StorageStateReady, Path: row.Path, Writable: true})
+	if err := r.st.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: r.ready[node.ID]}); err != nil {
+		t.Fatal(err)
+	}
+	if !enabled {
+		off := false
+		if _, err := r.st.UpdateStorage(row.ID, store.StoragePatch{Enabled: &off}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return row.ID
+}
+
+func productCode(err error) string {
+	var p interface{ Code() string }
+	if errors.As(err, &p) {
+		return p.Code()
+	}
+	return ""
+}
+
+// connect brings node online, in the store and on the hub, with caps.
+func (r *rig) connect(t *testing.T, node *store.Node, caps ...string) {
+	t.Helper()
+	if err := r.st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
+		t.Fatal(err)
+	}
+	r.nodes.connect(node.UUID, caps...)
+}
