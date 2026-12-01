@@ -152,6 +152,22 @@ func envName(kv string) string {
 	return kv
 }
 
+// LookupEnv finds name in an environment list; the last setting wins, as
+// in exec.
+func LookupEnv(env []string, name string) (string, bool) {
+	for i := len(env) - 1; i >= 0; i-- {
+		if envName(env[i]) == name && len(env[i]) > len(name) {
+			return env[i][len(name)+1:], true
+		}
+	}
+	return "", false
+}
+
+// EnvLookup is LookupEnv over env, in the shape lookups take.
+func EnvLookup(env []string) func(string) (string, bool) {
+	return func(name string) (string, bool) { return LookupEnv(env, name) }
+}
+
 // LineFunc receives each line of the tool's output.
 type LineFunc func(line string)
 

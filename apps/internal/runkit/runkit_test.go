@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -331,5 +334,97 @@ func TestFormatting(t *testing.T) {
 	}
 	if (Text{EN: "e", ZH: "z"}).In("en") != "e" || (Text{EN: "e", ZH: "z"}).In("zh") != "z" {
 		t.Error("Text.In")
+	}
+}
+
+func TestAppMain(t *testing.T) {
+	var gotData string
+	app := App{
+		Binary: "x-app", Job: "go", DefaultWebPort: 1,
+		RunJob: func(_ context.Context, dataDir string, _ io.Writer) int { gotData = dataDir; return 7 },
+		Viewer: func(string, string, func(string, ...any)) (http.Handler, error) {
+			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("viewer")) }), nil
+		},
+	}
+	var stderr bytes.Buffer
+	if code := app.Main([]string{"go", "--data", "/somewhere"}, io.Discard, &stderr); code != 7 || gotData != "/somewhere" {
+		t.Fatalf("job: %d %q", code, gotData)
+	}
+	for _, args := range [][]string{nil, {"other"}, {"go", "--bogus"}} {
+		if code := app.Main(args, io.Discard, &stderr); code != ExitError {
+			t.Errorf("%v: %d", args, code)
+		}
+	}
+	if !strings.Contains(stderr.String(), "usage: x-app serve|go [--data DIR]") {
+		t.Fatalf("usage: %q", stderr.String())
+	}
+	app.Lookup = lookupMap(map[string]string{EnvWebPort: "not-a-port"})
+	if code := app.Main([]string{"serve"}, io.Discard, &stderr); code != ExitError {
+		t.Fatalf("bad port: %d", code)
+	}
+
+	// serve answers on the configured address until SIGTERM.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	_ = l.Close()
+	app.Lookup = lookupMap(map[string]string{EnvWebHost: "127.0.0.1", EnvWebPort: port})
+	done := make(chan int, 1)
+	go func() { done <- app.Main([]string{"serve"}, io.Discard, io.Discard) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get("http://127.0.0.1:" + port + "/")
+		if err == nil {
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if string(body) != "viewer" {
+				t.Fatalf("served %q", body)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("serve did not come up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("serve exited %d", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not stop on SIGTERM")
+	}
+}
+
+type fakeBackend struct {
+	name string
+	devs []Device
+	err  error
+}
+
+func (f fakeBackend) Name() string                              { return f.name }
+func (f fakeBackend) Devices(context.Context) ([]Device, error) { return f.devs, f.err }
+
+func TestSelectBackend(t *testing.T) {
+	ctx := context.Background()
+	broken := fakeBackend{name: "a", err: errors.New("driver mismatch")}
+	empty := fakeBackend{name: "b"}
+	good := fakeBackend{name: "c", devs: []Device{{Index: 0}}}
+	b, devs, err := SelectBackend(ctx, []fakeBackend{broken, empty, good})
+	if err != nil || b.name != "c" || len(devs) != 1 {
+		t.Fatalf("%v %v %v", b, devs, err)
+	}
+	_, _, err = SelectBackend(ctx, []fakeBackend{broken, empty})
+	if !errors.Is(err, ErrNoAccelerator) || !strings.Contains(err.Error(), "a: driver mismatch; b: no device visible") {
+		t.Fatalf("error %v", err)
+	}
+	if _, _, err = SelectBackend[fakeBackend](ctx, nil); !errors.Is(err, ErrNoAccelerator) {
+		t.Fatalf("no backends: %v", err)
 	}
 }

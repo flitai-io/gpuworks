@@ -126,6 +126,18 @@ func templateFuncs() template.FuncMap {
 		},
 		"fixed": func(digits int, f float64) string { return strconv.FormatFloat(f, 'f', digits, 64) },
 		"bytes": FormatBytes,
+		"deref": func(f *float64) float64 {
+			if f == nil {
+				return 0
+			}
+			return *f
+		},
+		"deref64": func(n *int64) int64 {
+			if n == nil {
+				return 0
+			}
+			return *n
+		},
 	}
 }
 
