@@ -67,6 +67,7 @@ func TestGPUBurnParsesToItsStructure(t *testing.T) {
 					Title:       Text{EN: "Burn in", ZH: "烤机"},
 					Description: Text{EN: "Load every assigned GPU for DURATION seconds and write the log to the app's data directory.", ZH: "让分配到的每张 GPU 满载 DURATION 秒，日志写进应用的数据目录。"},
 					GPUs:        GPURequest{Min: 1, Exclusive: true},
+					Nodes:       NodeRange{Min: 1, Max: 1},
 					Params: []Param{{
 						Name: "DURATION", Type: ParamInt, Default: ptr("600"), Min: ptr(10.0),
 						Title: Text{EN: "Duration (seconds)", ZH: "时长（秒）"},

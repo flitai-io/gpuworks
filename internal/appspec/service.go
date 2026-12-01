@@ -22,6 +22,7 @@ var refusedServiceKeys = map[string]string{
 	"privileged":     "apps run unprivileged",
 	"extends":        "an app is one self-contained file",
 	"labels":         "the platform labels the container",
+	"ipc":            "the platform does not share the host's IPC namespace; set shm_size for a larger /dev/shm (NCCL's shared-memory transport needs it)",
 }
 
 // deviceKeys ask compose for accelerators. A job may carry them so that
@@ -29,7 +30,7 @@ var refusedServiceKeys = map[string]string{
 // devices itself and ignores them.
 var deviceKeys = map[string]bool{"deploy": true, "gpus": true, "devices": true, "runtime": true}
 
-const serviceKeys = "image, command, entrypoint, environment, volumes, profiles, ports, build, deploy, gpus, devices, runtime and x-gpuworks"
+const serviceKeys = "image, command, entrypoint, environment, volumes, shm_size, profiles, ports, build, deploy, gpus, devices, runtime and x-gpuworks"
 
 // serviceDraft is a service as read, with what the cross-checks need.
 type serviceDraft struct {
@@ -42,6 +43,9 @@ type serviceDraft struct {
 	params bool
 	refs   []reference
 	caps   capabilities
+	// nodesBad says x-gpuworks.job.nodes did not read, so what depends on
+	// the job spanning several nodes is not checked.
+	nodesBad bool
 	// paramAt is where each parameter is declared.
 	paramAt map[string]position
 }
@@ -61,7 +65,7 @@ func (p *parser) parseService(kv keyValue) *serviceDraft {
 	fields := map[string]keyValue{}
 	for _, f := range kvs {
 		switch f.key {
-		case "image", "command", "entrypoint", "environment", "volumes", "x-gpuworks",
+		case "image", "command", "entrypoint", "environment", "volumes", "shm_size", "x-gpuworks",
 			"profiles", "ports", "build", "deploy", "gpus", "devices", "runtime":
 			fields[f.key] = f
 		default:
@@ -119,6 +123,9 @@ func (p *parser) parseService(kv keyValue) *serviceDraft {
 	}
 	if f, ok := fields["volumes"]; ok {
 		p.parseVolumes(d, f)
+	}
+	if f, ok := fields["shm_size"]; ok {
+		p.parseShmSize(d, f)
 	}
 	if d.caps.labels != nil {
 		p.parseVolumeLabels(d, *d.caps.labels)

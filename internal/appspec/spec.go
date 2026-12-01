@@ -104,6 +104,9 @@ type Service struct {
 	Command     []string
 	Environment []EnvVar
 	Volumes     []Volume
+	// ShmBytes is the size of the container's /dev/shm (shm_size); 0 leaves
+	// the runtime's default.
+	ShmBytes int64
 	// Web is set when the service serves a web interface (resident only).
 	Web     *Web
 	Gateway bool
@@ -166,7 +169,11 @@ type Job struct {
 	GPUs        GPURequest
 	// Network is "" or NetworkHost.
 	Network string
-	Params  []Param
+	// Nodes is how many nodes a run may span; {1, 1} when the job does not
+	// say. A job that may span several nodes needs the host network and is
+	// given the rank variables.
+	Nodes  NodeRange
+	Params []Param
 }
 
 // GPURequest is how many GPUs a job needs. Min 0 is a CPU-only job. GPUs

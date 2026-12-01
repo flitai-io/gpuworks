@@ -16,8 +16,9 @@ func (p *parser) parseJob(d *serviceDraft, f keyValue) *Job {
 	if !ok {
 		return nil
 	}
-	j := &Job{GPUs: GPURequest{Min: 1, Exclusive: true}}
+	j := &Job{GPUs: GPURequest{Min: 1, Exclusive: true}, Nodes: NodeRange{Min: 1, Max: 1}}
 	hasTitle := false
+	var nodes *keyValue
 	for _, kv := range kvs {
 		switch kv.key {
 		case "title":
@@ -34,11 +35,19 @@ func (p *parser) parseJob(d *serviceDraft, f keyValue) *Job {
 				}
 				j.Network = v
 			}
+		case "nodes":
+			kv := kv
+			nodes = &kv
+			p.parseNodes(d, j, kv)
 		case "params":
 			j.Params = p.parseParams(d, kv)
 		default:
-			p.unknownKey(kv, "title, description, gpus, network, params")
+			p.unknownKey(kv, "title, description, gpus, network, nodes, params")
 		}
+	}
+	if nodes != nil && !d.nodesBad && j.MultiNode() && j.Network == "" {
+		p.add(nodes.knode, nodes.path, CodeNodesNeedHostNetwork,
+			"a job that may span several nodes needs network: host, so that its ranks reach each other")
 	}
 	if !hasTitle {
 		p.required(f.value, f.path, "title")
@@ -123,6 +132,9 @@ func (p *parser) parseParam(n *yaml.Node, path string) (Param, *yaml.Node, bool)
 	switch {
 	case strings.HasPrefix(prm.Name, PlatformPrefix):
 		p.add(name.value, name.path, CodeParamNameReserved, prm.Name+": names starting with GPUWORKS_ belong to the platform", "param", prm.Name)
+		nameOK = false
+	case isRankVariable(prm.Name):
+		p.add(name.value, name.path, CodeParamNameRank, prm.Name+": the platform sets this name in a job that spans several nodes", "param", prm.Name)
 		nameOK = false
 	case !paramNameRE.MatchString(prm.Name):
 		p.add(name.value, name.path, CodeParamName, strconv.Quote(prm.Name)+" must be an environment variable name matching [A-Z][A-Z0-9_]*", "param", prm.Name)

@@ -251,7 +251,7 @@ func (p *parser) checkData(spec *Spec, meta *yaml.Node) {
 	}
 }
 
-// checkPlatformDefaults requires every reference to one platform variable to
+// checkPlatformDefaults requires every reference to one platform or rank variable to
 // carry the same default: plain compose substitutes each default where it is
 // written, so two defaults would run the app with two values (a web port in
 // the command and another in ports, say).
@@ -265,7 +265,7 @@ func (p *parser) checkPlatformDefaults() {
 	})
 	first := map[string]reference{}
 	for _, r := range refs {
-		if !isPlatformVariable(r.seg.name) || !r.seg.hasDefault {
+		if !(isPlatformVariable(r.seg.name) || isRankVariable(r.seg.name)) || !r.seg.hasDefault {
 			continue
 		}
 		f, ok := first[r.seg.name]

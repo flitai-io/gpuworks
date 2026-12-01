@@ -86,6 +86,19 @@ const (
 	CodeParamUnreferenced   = "APP_PARAM_UNREFERENCED"         // param, service
 	CodeParamDefaultDiffers = "APP_PARAM_DEFAULT_DIFFERS"      // param, declared, written
 	CodeParamRefNoDefault   = "APP_PARAM_REFERENCE_NO_DEFAULT" // param, declared
+	CodeParamNameRank       = "APP_PARAM_NAME_RANK_VARIABLE"   // param: a name the platform's rank variables use
+
+	// Multi-node jobs.
+	CodeNodesMin               = "APP_NODES_MIN"                 // min: below 1
+	CodeNodesMax               = "APP_NODES_MAX"                 // max, limit: above the most nodes a job may span
+	CodeNodesRange             = "APP_NODES_RANGE"               // min, max: max below min
+	CodeNodesNeedHostNetwork   = "APP_NODES_NEED_HOST_NETWORK"   //
+	CodeRankVariableSingleNode = "APP_RANK_VARIABLE_SINGLE_NODE" // variable, service: a rank variable outside a multi-node job
+	CodeRankDefault            = "APP_RANK_DEFAULT"              // variable, want, written: NNODES or NODE_RANK with a default that is not a one-node run
+
+	// Shared memory.
+	CodeShmSizeInvalid = "APP_SHM_SIZE_INVALID" // value: not a compose size
+	CodeShmSizeRange   = "APP_SHM_SIZE_RANGE"   // value, max: zero, or above the limit
 
 	// Variables.
 	CodeInterpolationInvalid     = "APP_INTERPOLATION_INVALID"     // at

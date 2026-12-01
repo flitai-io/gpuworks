@@ -38,6 +38,10 @@ func (p *parser) checkReferences(d *serviceDraft) {
 	used := map[string]bool{}
 	for _, r := range d.refs {
 		name := r.seg.name
+		if isRankVariable(name) {
+			p.checkRankReference(d, r)
+			continue
+		}
 		if strings.HasPrefix(name, PlatformPrefix) {
 			p.checkPlatformReference(d, r)
 			continue
