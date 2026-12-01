@@ -554,6 +554,9 @@ func (s *Store) createInstance(tx *gorm.DB, i *Instance) (InstanceEvent, error) 
 	if err := stampDeploymentSleep(tx, i); err != nil {
 		return InstanceEvent{}, err
 	}
+	if err := refuseJobRunCards(tx, i.NodeID, i.GPUIndexes); err != nil {
+		return InstanceEvent{}, err
+	}
 	if err := tx.Create(i).Error; err != nil {
 		return InstanceEvent{}, err
 	}

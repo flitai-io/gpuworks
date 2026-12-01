@@ -470,13 +470,16 @@ func runtimeDiskAvailable(node *store.Node) int64 {
 
 // GPUAllocation is the derived scheduler ledger for one physical GPU.
 // AllocatedBytes is what awake instances claim; SleepingBytes is the residue
-// sleeping instances keep. Both kinds are listed in Instances.
+// sleeping instances keep. Both kinds are listed in Instances. JobRun names
+// the job run that holds the whole card ("" for none): a run holds its cards
+// exclusively, so such a card has no instance and takes none (ADR 0095).
 type GPUAllocation struct {
 	WholeGPUAllocated bool
 
 	AllocatedBytes int64
 	SleepingBytes  int64
 	Instances      []store.Instance
+	JobRun         string
 }
 
 // GPUAllocations derives per-GPU claims from non-terminal instances. It is the
@@ -490,7 +493,33 @@ func gpuAllocations(st *store.Store, node *store.Node, view ledgerView) map[int]
 		return map[int]GPUAllocation{}
 	}
 	instances, _ := st.InstancesForNode(node.ID)
-	return allocateInstances(st, node, instances, view, newResidues(st), func(in *store.Instance) bool { return chargesResidue(st, in) })
+	result := allocateInstances(st, node, instances, view, newResidues(st), func(in *store.Instance) bool { return chargesResidue(st, in) })
+	jobs, _ := st.JobRunCardsForNode(node.ID)
+	return chargeJobRuns(node, result, jobs)
+}
+
+// chargeJobRuns charges each card a job run holds as a whole card, on top
+// of what the instances are charged: the run's claim is exclusive, so no
+// instance shares it, and placement reads the card as wholly allocated
+// (scheduler.GPU.WholeGPUAllocated). jobs is the node's held cards by index
+// (store.JobRunCardsForNode), nil for none.
+func chargeJobRuns(node *store.Node, result map[int]GPUAllocation, jobs map[int]string) map[int]GPUAllocation {
+	if len(jobs) == 0 || node == nil {
+		return result
+	}
+	for _, gpu := range node.OwnedGPUs() {
+		run, held := jobs[gpu.Index]
+		if !held {
+			continue
+		}
+		allocation := result[gpu.Index]
+		allocation.WholeGPUAllocated = true
+		allocation.AllocatedBytes = gpu.MemoryTotal
+		allocation.SleepingBytes = 0
+		allocation.JobRun = run
+		result[gpu.Index] = allocation
+	}
+	return result
 }
 
 // allocateInstances charges a node's instances to its GPUs: the arithmetic

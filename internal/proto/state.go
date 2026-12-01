@@ -64,6 +64,11 @@ type DesiredState struct {
 	// Apps is every app instance the node should hold; sent only to agents
 	// advertising CapApps. The agent removes the app containers of any other.
 	Apps []AppDesiredState `json:"apps,omitempty"`
+	// AppJobRuns is every job run placed on the node that it should still
+	// hold (ended ones too, while their run is kept); sent only to agents
+	// advertising CapAppJobs. The agent removes the job containers of any
+	// other.
+	AppJobRuns []AppJobRun `json:"app_job_runs,omitempty"`
 }
 
 // StateUpdate is the payload of a state.update (incremental) message. Each list
@@ -97,6 +102,10 @@ type StateUpdate struct {
 	// instances to remove (their containers, endpoints and sandboxes).
 	Apps        []AppDesiredState `json:"apps,omitempty"`
 	RemovedApps []string          `json:"removed_apps,omitempty"`
+	// AppJobRuns carries complete job run bodies; RemovedAppJobRuns the IDs
+	// of job runs whose containers go (deleted runs).
+	AppJobRuns        []AppJobRun `json:"app_job_runs,omitempty"`
+	RemovedAppJobRuns []string    `json:"removed_app_job_runs,omitempty"`
 }
 
 // ObservationUpdate is one instance's new observation together with the

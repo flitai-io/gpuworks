@@ -177,6 +177,10 @@ func (t *SchedulingTx) CreateInstance(i *Instance) error {
 	if i.State == "" {
 		i.State = proto.InstPending
 	}
+	if e := refuseJobRunCards(t.store.db, i.NodeID, i.GPUIndexes); e != nil {
+		t.err = e
+		return e
+	}
 	if e := t.store.db.Create(i).Error; e != nil {
 		t.err = e
 		return e

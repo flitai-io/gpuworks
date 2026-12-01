@@ -1,7 +1,6 @@
 package planning
 
 import (
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
 )
@@ -18,7 +17,7 @@ type Card struct {
 // until the agent confirms it stopped. The ledger, the board, the cards and
 // the quota room all charge the same instances.
 func holdsClaim(in *store.Instance) bool {
-	return in.State != proto.InstStopped && (in.State != proto.InstFailed || in.Phase == proto.PhaseSleep)
+	return store.HoldsCardClaim(in.State, in.Phase)
 }
 
 // InstanceCards are the cards the instances hold a claim on, awake or asleep:
@@ -69,6 +68,19 @@ func HeldGPUs(st *store.Store, policy string) (map[uint]map[int]bool, error) {
 	held, err := st.AwakeGPUHolders()
 	if err != nil {
 		return nil, err
+	}
+	// A card a job run holds takes nothing while the run lasts (ADR 0095).
+	jobs, err := st.JobRunCardsByNode()
+	if err != nil {
+		return nil, err
+	}
+	for nodeID, cards := range jobs {
+		if held[nodeID] == nil {
+			held[nodeID] = map[int]bool{}
+		}
+		for index := range cards {
+			held[nodeID][index] = true
+		}
 	}
 	reserved := reservedAgainst(st, policy)
 	if reserved == nil {
