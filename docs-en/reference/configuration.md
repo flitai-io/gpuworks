@@ -31,6 +31,7 @@ listen:                    # Example addresses: management 192.0.2.10, node acce
     - 198.51.100.10:8800
   gateway:                 # Inference API /v1; defaults to console when omitted
     - 203.0.113.10:8800
+apps_listen: ["192.0.2.10:28801-28810"] # the app entry port pool; absent turns it off
 data_dir: /opt/gpuworks/server/data
 log:
   file: /opt/gpuworks/server/logs/gpuworks-server.log
@@ -57,6 +58,7 @@ auth:
 | `listen.console` | Detected on first startup | List of `IP:port` addresses for the web console and management API | `--addr` (replaces the entire listen section; all functions use this single address) |
 | `listen.agent` | Same as console | Persistent agent connections, installation script, and agent downloads; installation commands point here | Same as above |
 | `listen.gateway` | Same as console | OpenAI-compatible `/v1` | Same as above |
+| `apps_listen` | Empty (off) | The app entry port pool: each app instance in entry mode `port` takes one port and is opened there as an origin of its own (see [Open an instance's web interface](../how-to/run-apps.md#打开实例的网页)). Each entry is `IP:port` or `IP:start-end` (an IP literal); ports are 1024 or above, at most 100 in all, none twice and none a port `listen` uses; with native TLS the entry ports serve TLS too. Without it such instances have no web entry. Edit the file only; takes effect on restart. Earlier versions do not know this key and refuse to start: delete the line before downgrading | — |
 | `data_dir` | `./data` | Database, master.key, metrics and log stores, inference catalog packages, and more | `--data` (the database path can also use `--db`) |
 | `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`, 10MB, 20 | File and rotation settings for the service's own logs (`max_size` uses KB/MB/GB in powers of 1024); empty entries use their defaults | `--log-file`, `--log-max-size`, `--log-keep` |
 | `log.level` | info | Log level: `debug` / `info` / `warn` / `error`; other values use info | `--log-level` |
@@ -427,7 +429,7 @@ The following names appear in the code but are not user-configurable settings. D
 - `__GPUWORKS_AGENT_PROCESS_OK__`, `__GPUWORKS_AGENT_PROCESS_WARN__`: Marker strings in the output of verification commands after SSH installation on a cloud provider; they are not environment variables.
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
-<!-- translation-source-sha256: 2f05458460875b639bc419aa1070951614bc38ff4b1657f98182830f08ede5e3 ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: 9f1755aacc18673d16d67111b2bcb72d2a97452911d0ffa9d6cb1f9add62b6ff ## Server Configuration File server.yaml -->
 <!-- translation-source-sha256: d7dd67b789f8b241cbd8b3967bf492083928fcc82017f21736fd516cd2d4a32f ### Management Sessions -->
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
 <!-- translation-source-sha256: 0f9cebe5ca9c73fa634534ea356eeaa3ac27791558b3b42a9065ce31a744e7bc ### Listen Rules -->
@@ -445,5 +447,5 @@ The following names appear in the code but are not user-configurable settings. D
 <!-- translation-source-sha256: e83b889545bc781db014647c1a2ef31619ef878e35a88640148bcdad938b8807 ### Other General-Purpose Variables Read -->
 <!-- translation-source-sha256: eb148b0c641c2132abcda95d460feb5369ebeaf448231429ca82ef7abf4cfef1 ### Variables for Testing and Development Only -->
 <!-- translation-source-sha256: 2ffcca8478f313bc1166e7cc2552185fd88d3151cdff23b5c107d5e570d4a9df ### Internal Implementation Details -->
-<!-- translation-localized-code-block: 16f32ca36dcdf43dabc0be776f4af0a738b9625b46aa9375c7d4458d2e71c879 7d285066e7bde1e16973225f5a188341cb62b1b1e9224d6a380efb934e67dd0c Reviewed the auth example comments (local_password, external.provision); keys and values unchanged. -->
+<!-- translation-localized-code-block: b33b19d8158492737b3b436e4d124b6f7c23073a3a4d5f5e4adbcf32217fe776 cbce04f3344c9258344a9acfa54ac6de0d4be4b4fe08643ff56d216407ed5937 -->
 <!-- translation-localized-code-block: 2a636013886e3274f9549d011376c48f05c387773ed46b7bf2ba8e5018147ee9 dcf0c95e55438a724e2ae70bef18a40f8ba32a257bab9f5a81a715cb374fc0e3 Reviewed the comments of the plugins example, including max_down_grace; keys and values unchanged. -->

@@ -44,6 +44,9 @@ type Config struct {
 	Addr string
 	// Listen binds each function to its own addresses (server.yaml).
 	Listen serverconfig.Listen
+	// AppsListen is server.yaml's apps_listen: the app entry port pool,
+	// empty when no instance is opened on a port of its own.
+	AppsListen []string
 	// ConfigPath is server.yaml; empty means the listen addresses cannot be
 	// edited from the console.
 	ConfigPath string

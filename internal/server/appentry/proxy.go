@@ -73,7 +73,11 @@ func newReverseProxy(tun Tunneler, log *slog.Logger) *reverseProxy {
 				pr.Out.Header.Del("Authorization")
 				pr.Out.Header.Del("Proxy-Authorization")
 			}
-			pr.Out.Header.Del(IdentityHeader)
+			for name := range pr.Out.Header {
+				if strings.EqualFold(name, IdentityHeader) {
+					delete(pr.Out.Header, name)
+				}
+			}
 			pr.Out.Header.Set(IdentityHeader, t.identity)
 		},
 		Transport:     transport,

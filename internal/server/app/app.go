@@ -313,7 +313,9 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.recovery = recoverer
 
 	v1 := dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler())
-	a.apps = newApps(st, b, h, networks, v1, !generation, log)
+	if a.apps, err = newApps(cfg, master, st, b, h, networks, v1, !generation, log); err != nil {
+		return nil, err
+	}
 	metadataClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}
 	apiDeps := api.Deps{
 		NodeDoctor: newNodeDoctor(st, h, nodeInstaller),
@@ -363,7 +365,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Terminal:             webterm.New(st),
 		WakeHeld:             wakeHeldBy(px),
 		ProxyV1:              v1,
-		Apps:                 a.apps.svc,
+		Apps:                 appsAPI{Service: a.apps.svc, entry: a.apps.entry},
 		Batches:              batchConsole{batches},
 		PlaygroundV1:         px.PlaygroundHandler(box),
 		NodePrecheck:         nodePrechecker,

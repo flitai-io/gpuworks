@@ -164,11 +164,38 @@ func (a *apiHandlers) managementSessionHash(r *http.Request) (string, error) {
 		}
 		return claims.SessionID, nil
 	}
+	return a.cookieSessionHash(r)
+}
+
+// cookieSessionHash is the hash of the session the session cookie carries.
+func (a *apiHandlers) cookieSessionHash(r *http.Request) (string, error) {
 	cookie, err := r.Cookie(a.sessionCookie())
 	if err != nil || cookie.Value == "" || len(cookie.Value) != 64 {
 		return "", auth.ErrInvalidToken
 	}
 	return store.HashToken(cookie.Value), nil
+}
+
+// cookieSessionClaims authenticates a request by the session cookie alone,
+// as a browser navigating to a page sends it: an Authorization header is
+// not looked at (it belongs to whatever the page is).
+func (a *apiHandlers) cookieSessionClaims(r *http.Request) (auth.Claims, error) {
+	if a.d.Store == nil {
+		return auth.Claims{}, auth.ErrInvalidToken
+	}
+	hash, err := a.cookieSessionHash(r)
+	if err != nil {
+		return auth.Claims{}, err
+	}
+	u, _, err := a.d.Store.ManagementSessionByHash(hash)
+	if err != nil {
+		return auth.Claims{}, err
+	}
+	return sessionClaims(u, hash), nil
+}
+
+func sessionClaims(u *store.User, hash string) auth.Claims {
+	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin()}
 }
 
 func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *store.ManagementSession, error) {
@@ -192,7 +219,7 @@ func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *sto
 			return auth.Claims{}, nil, auth.ErrInvalidToken
 		}
 	}
-	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin()}, session, nil
+	return sessionClaims(u, hash), session, nil
 }
 
 func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
