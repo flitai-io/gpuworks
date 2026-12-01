@@ -1021,6 +1021,23 @@ tree_forbids ./internal/agent/gpu/cardsmoke 'gpuworks/' 'cardsmoke schedules att
 tree_forbids ./internal/agent/gpu/pcicards 'gpuworks/internal/agent' 'pcicards reads sysfs and knows nothing of the agent'
 tree_forbids ./internal/server/slurmboot 'gpuworks/' 'slurmboot imports nothing from this repository (a leaf: parameters in, script text out)'
 tree_forbids ./internal/appspec 'gpuworks/' 'appspec imports nothing from this repository (a leaf: the app format in, a spec or problems out)'
+# The first-party apps under apps/ ship as images of their own and run
+# without the platform, so their code imports nothing from the platform's
+# internal/ tree. apps/internal/apptest, test support that holds each app's
+# compose file to the platform's own reader, is the one exception.
+apps_platform=$(go list -e -f '{{.ImportPath}}	{{join .Imports " "}}' ./apps/... 2>/dev/null \
+  | grep -v '^gpuworks\.ai/gpuworks/apps/internal/apptest	' \
+  | awk -F'\t' 'index($2, "gpuworks.ai/gpuworks/internal/") {print $1}' | sort -u)
+if [ -z "$(go list -e ./apps/... 2>/dev/null)" ]; then
+  echo "  FAIL: apps has no packages to check (tree missing or broken)" >&2
+  failures=$((failures + 1))
+elif [ -n "$apps_platform" ]; then
+  echo "  FAIL: apps import nothing from the platform's internal/ (apptest excepted)" >&2
+  echo "$apps_platform" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: apps import nothing from the platform's internal/ (apptest excepted)"
+fi
 
 # --- public wire module ------------------------------------------------------
 # pkg/extapi is a module of its own: the wire formats plugins import without

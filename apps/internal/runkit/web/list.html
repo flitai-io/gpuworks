@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>{{.T.runs}}</h1>
+{{if .Runs}}
+<table class="runs">
+<thead><tr><th>{{.T.started}}</th><th>{{.T.duration}}</th><th>{{.T.status}}</th><th class="num">{{.T.gpus}}</th><th class="num">{{.T.failures}}</th><th>{{.T.result}}</th></tr></thead>
+<tbody>
+{{range .Runs}}<tr>
+<td><a href="{{$.Base}}runs/{{.ID}}">{{if .Header}}{{utc .Header.StartedAt}}{{else}}{{.ID}}{{end}}</a>{{if .Summary.Label}} <span class="label">{{.Summary.Label}}</span>{{end}}</td>
+{{if .Header}}<td>{{seconds .Header.DurationSeconds}}</td>
+<td><span class="badge {{statusClass .Header.Status}}">{{statusText $.T .Header.Status}}</span></td>
+<td class="num">{{.Summary.GPUs}}</td>
+<td class="num">{{.Summary.Failures}}</td>
+<td>{{.Summary.Headline}}</td>
+{{else}}<td></td><td><span class="badge s-none">{{$.T.status_running}}</span></td><td class="num"></td><td class="num"></td><td></td>{{end}}
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}
+<p class="note">{{.T.empty}}</p>
+{{end}}
+<p class="links"><a href="{{.Base}}api/runs">{{.T.json}}</a></p>
+{{end}}

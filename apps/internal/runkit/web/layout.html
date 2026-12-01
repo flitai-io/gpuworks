@@ -1,0 +1,39 @@
+{{define "layout"}}<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.PageTitle}} · {{.AppTitle}}</title>
+<link rel="stylesheet" href="{{.Base}}static/style.css">
+</head>
+<body>
+<header class="top"><a href="{{.Base}}">{{.AppTitle}}</a></header>
+<main>
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "runheader"}}
+<dl class="facts">
+  <dt>{{.T.status}}</dt><dd>{{if .Header}}<span class="badge {{statusClass .Header.Status}}">{{statusText .T .Header.Status}}</span>{{else}}<span class="badge s-none">{{.T.status_running}}</span>{{end}}</dd>
+  {{with .Header}}
+  <dt>{{$.T.started}}</dt><dd>{{utc .StartedAt}}</dd>
+  <dt>{{$.T.duration}}</dt><dd>{{seconds .DurationSeconds}}</dd>
+  {{if .Backend}}<dt>{{$.T.backend}}</dt><dd>{{.Backend}}</dd>{{end}}
+  {{if .ToolExitCode}}<dt>{{$.T.tool_exit}}</dt><dd>{{.ToolExitCode}}</dd>{{end}}
+  {{if .Reason}}<dt>{{$.T.reason}}</dt><dd><code>{{.Reason}}</code></dd>{{end}}
+  {{if .Message}}<dt>{{$.T.message}}</dt><dd>{{.Message}}</dd>{{end}}
+  {{end}}
+  {{if .Summary.Label}}<dt>{{.T.run}}</dt><dd>{{.Summary.Label}}</dd>{{end}}
+</dl>
+{{if not .Finished}}<p class="note">{{.T.unfinished}}</p>{{end}}
+{{end}}
+
+{{define "logtail"}}
+<h2>{{.T.log}}</h2>
+{{if .Log}}<pre class="log">{{range .Log}}{{.}}
+{{end}}</pre>{{else}}<p class="note">{{.T.no_log}}</p>{{end}}
+<p class="links"><a href="{{.Base}}">{{.T.back}}</a> · <a href="{{.Base}}api/runs/{{.ID}}">{{.T.json}}</a></p>
+{{end}}
