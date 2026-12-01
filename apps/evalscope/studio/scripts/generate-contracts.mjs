@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Regenerate src/api/generated/{contracts.schema.json,contracts.ts} from the
-// backend's Pydantic models (ui-pages.md §5.1):
+// backend's Pydantic models:
 //
 //   ${PYTHON:-python3} -m evalscope_studio.schemas.export  →  contracts.schema.json
 //   json-schema-to-typescript                              →  contracts.ts

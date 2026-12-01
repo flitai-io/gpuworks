@@ -27,7 +27,7 @@
     },
     "ApiError": {
       "additionalProperties": false,
-      "description": "Body of every non-2xx response under /api/v1/studio (api.md §0.2).",
+      "description": "Body of every non-2xx response under /api/v1/studio.",
       "properties": {
         "error": {
           "$ref": "#/$defs/ErrorInfo"
@@ -41,7 +41,7 @@
     },
     "BatchSettings": {
       "additionalProperties": false,
-      "description": "Many models × (suites + benchmark sets); one task per combination (api.md §8.1).",
+      "description": "Many models × (suites + benchmark sets); one task per combination.",
       "properties": {
         "benchmark_sets": {
           "items": {

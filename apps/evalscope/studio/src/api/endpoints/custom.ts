@@ -34,7 +34,7 @@ import type {
 
 const enc = encodeURIComponent;
 
-// §9 custom benchmarks
+// custom benchmarks
 export const uploadBenchmarkFiles = (files: File[], onProgress?: (p: number) => void) =>
   uploadFiles<UploadResponse>(studioUrl("/benchmarks/uploads"), files, onProgress);
 export const getUpload = (id: string) => request<UploadResponse>("GET", `/benchmarks/uploads/${enc(id)}`);
@@ -56,7 +56,7 @@ export const benchmarkFileUrl = (name: string, file: string) =>
   studioUrl(`/benchmarks/${enc(name)}/files/${enc(file)}`);
 export const benchmarkExportUrl = (name: string) => studioUrl(`/benchmarks/${enc(name)}/export?format=jsonl`);
 
-// §10.1 extractors
+// extractors
 export const listExtractors = () => request<Items<Extractor>>("GET", "/extractors");
 export const getExtractor = (id: string) => request<Extractor>("GET", `/extractors/${enc(id)}`);
 export const createExtractor = (body: ExtractorInput) => request<Extractor>("POST", "/extractors", body);
@@ -66,7 +66,7 @@ export const deleteExtractor = (id: string) => request<void>("DELETE", `/extract
 export const testExtractor = (filters: FilterStep[], outputs: string[]) =>
   request<ExtractorTestResponse>("POST", "/extractors/test", { filters, outputs });
 
-// §10.2 judges
+// judges
 export type JudgeInput = Omit<JudgeTemplate, "id" | "builtin" | "revision"> & { revision?: number };
 export const listJudges = () => request<Items<JudgeTemplate>>("GET", "/judges");
 export const getJudge = (id: string) => request<JudgeTemplate>("GET", `/judges/${enc(id)}`);
@@ -83,7 +83,7 @@ export const testJudge = (body: {
   rows: JudgeSample[];
 }) => request<{ results: JudgeTestResult[] }>("POST", "/judges/test", body);
 
-// §10.3 scorers
+// scorers
 export const listScorers = () => request<Items<ScorerSummary>>("GET", "/scorers");
 export const getScorer = (name: string) => request<Scorer>("GET", `/scorers/${enc(name)}`);
 export const createScorer = (body: ScorerInput) => request<Scorer>("POST", "/scorers", body);
@@ -91,7 +91,7 @@ export const updateScorer = (name: string, body: ScorerInput) => request<Scorer>
 export const deleteScorer = (name: string) => request<void>("DELETE", `/scorers/${enc(name)}`);
 export const testScorer = (body: ScorerTestRequest) => request<ScorerTestResponse>("POST", "/scorers/test", body);
 
-// Patch endpoints called directly (api.md §0.3; shapes in build/apps/evalscope/README.md §5/§6).
+// Patch endpoints called directly (see README.md).
 export const LEGACY_DATASETS = "/api/v1/datasets/custom";
 export const listLegacyDatasets = () => rawRequest<LegacyDatasetList>("GET", LEGACY_DATASETS);
 export const previewLegacyDataset = (name: string, subset?: string, limit = 5) =>

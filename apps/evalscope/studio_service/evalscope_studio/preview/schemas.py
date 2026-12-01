@@ -1,4 +1,4 @@
-"""Contract models of the preview routes (api.md §14). Exported with the other contracts."""
+"""Contract models of the preview routes. Exported with the other contracts."""
 
 from typing import Any, Dict, List, Literal, Optional, Union
 

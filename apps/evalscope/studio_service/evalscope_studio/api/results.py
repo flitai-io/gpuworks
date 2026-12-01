@@ -1,4 +1,4 @@
-"""Routes: task results, samples, comparison and CSV exports (api.md §11)."""
+"""Routes: task results, samples, comparison and CSV exports."""
 
 import itertools
 

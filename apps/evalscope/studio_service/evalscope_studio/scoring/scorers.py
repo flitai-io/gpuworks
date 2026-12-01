@@ -1,4 +1,4 @@
-"""Python scoring functions: ``<library>/scorers/<name>/{scorer.json,scorer.py}`` (api.md §10.3)."""
+"""Python scoring functions: ``<library>/scorers/<name>/{scorer.json,scorer.py}``."""
 
 import ast
 import os

@@ -4,7 +4,7 @@ The model server is :class:`preview_support.TokenizeServer` (vLLM's ``/tokenize`
 shapes, deterministic counts); the local tokenizer is a tiny Hugging Face tokenizer written to disk.
 Questions come from EvalScope's ``general_mcq`` reading a local file, rendered by the real child.
 
-    docker run --rm -v $PWD/build/apps/evalscope:/src -w /src/studio_service gpuworks/evalscope:1.14.0-r4 \
+    docker run --rm -v $PWD/apps:/apps -w /apps/evalscope/studio_service gpuworks/app-evalscope:1.14.0-r7 \
         sh -c 'pip install -q pytest && python -m pytest -q tests/test_preview_lengths.py'
 """
 

@@ -1,4 +1,4 @@
-"""``POST /structured/test`` (score pasted rows) and ``POST /structured/probe`` (engine support), api.md §13.
+"""``POST /structured/test`` (score pasted rows) and ``POST /structured/probe`` (engine support)
 
 The try-out uses the same functions as the evaluation child, so a row scores the same here and in a run.
 The probe sends one tiny request per capability to the target model:

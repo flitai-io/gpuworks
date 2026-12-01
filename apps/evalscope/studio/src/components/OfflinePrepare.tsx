@@ -51,7 +51,7 @@ export function CommandLine({ command, copyLabel }: { command: string; copyLabel
 
 /**
  * How to get built-in datasets onto an air-gapped server: run this image's `prepare-offline` on a
- * machine that reaches ModelScope, then import the pack here (README §6). Benchmarks whose datasets
+ * machine that reaches ModelScope, then import the pack here (see README.md). Benchmarks whose datasets
  * ship in the image are left out of the command (they are seeded into the cache at start).
  */
 export function OfflinePrepare({ benchmarks, compact }: { benchmarks: string[]; compact?: boolean }) {

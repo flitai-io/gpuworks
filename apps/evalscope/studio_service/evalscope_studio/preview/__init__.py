@@ -1,4 +1,4 @@
-"""Question preview and input-length statistics (api.md §14).
+"""Question preview and input-length statistics.
 
 A *preview set* is the question set a StudioTaskSpec would evaluate: the spec is compiled exactly as
 for a task, and every benchmark of the compiled TaskConfig becomes a *unit* (one dataset with its

@@ -22,7 +22,7 @@ import {
 const FORM_ID = "endpoint-drawer-form";
 const KEY_MODES: KeyMode[] = ["saved", "none", "per_run"];
 
-/** Create / edit an external endpoint (api.md §2). Mount it only while open. */
+/** Create / edit an external endpoint. Mount it only while open. */
 export function EndpointDrawer({
   endpoint,
   onClose,

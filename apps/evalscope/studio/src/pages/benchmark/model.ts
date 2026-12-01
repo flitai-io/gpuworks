@@ -1,4 +1,4 @@
-// Form state of the custom-benchmark editor and its conversion to/from the wire shapes (api.md §9).
+// Form state of the custom-benchmark editor and its conversion to/from the wire shapes.
 import type {
   BenchmarkInput,
   BenchmarkKind,
@@ -46,7 +46,7 @@ export type EditorForm = {
   judgeId: string | null;
   displayName: string;
   description: string;
-  // tool_call benchmarks and JSON output (api.md §13)
+  // tool_call benchmarks and JSON output
   toolInput: ToolInput;
   messagesField: string;
   toolsField: string;

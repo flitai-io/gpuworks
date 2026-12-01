@@ -1,4 +1,4 @@
-// Structured output and tool calls (api.md §13): scorer catalog, try-out, engine probe, results summary,
+// Structured output and tool calls: scorer catalog, try-out, engine probe, results summary,
 // the pre-run tool check of POST /tasks, and a finished demo task with structured samples.
 //
 // Engine behaviour of the mock: platform model Qwen/Qwen3-8B-1c2d has no tool calling (vLLM answers 400)

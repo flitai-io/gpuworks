@@ -22,7 +22,7 @@ class ErrorInfo(StudioModel):
 
 
 class ApiError(StudioModel):
-    """Body of every non-2xx response under /api/v1/studio (api.md §0.2)."""
+    """Body of every non-2xx response under /api/v1/studio."""
 
     error: ErrorInfo
 
@@ -46,7 +46,7 @@ class EndpointModelRef(StudioModel):
     model: str = Field(min_length=1)
 
 
-#: The only shape that references a model in tasks, templates and judges (api.md §3).
+#: The only shape that references a model in tasks, templates and judges.
 ModelRef = Annotated[Union[PlatformModelRef, EndpointModelRef], Field(discriminator='source')]
 
 

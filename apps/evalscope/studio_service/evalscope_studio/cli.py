@@ -40,8 +40,9 @@ def _serve(args) -> int:
         logging.getLogger(__name__).exception('Seeding the bundled datasets failed')
     app = create_studio_app(outputs=args.outputs)
     display_host = args.host if args.host != '0.0.0.0' else '127.0.0.1'
-    print(f'\n  Eval Studio: http://{display_host}:{args.port}/studio/'
-          f'\n  Classic UI:  http://{display_host}:{args.port}/dashboard\n', flush=True)
+    base = app.extensions['evalscope_studio'].settings.base_path
+    print(f'\n  Eval Studio: http://{display_host}:{args.port}{base}/studio/'
+          f'\n  Classic UI:  http://{display_host}:{args.port}{base}/dashboard\n', flush=True)
     app.run(host=args.host, port=args.port, debug=args.debug, threaded=True, use_reloader=False)
     return 0
 

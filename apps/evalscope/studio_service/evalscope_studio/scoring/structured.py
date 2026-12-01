@@ -1,4 +1,4 @@
-"""Structured (JSON) output: settings, lenient parsing, schemas and the JSON scorers (api.md §13).
+"""Structured (JSON) output: settings, lenient parsing, schemas and the JSON scorers.
 
 Pure Python (no Flask, no EvalScope): the evaluation child (``plugins.structured``), the try-out route
 (``POST /structured/test``) and the results summary all use these functions, so a try-out scores a row

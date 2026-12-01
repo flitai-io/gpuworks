@@ -49,6 +49,14 @@ was removed, hidden or restricted):
      and the panel explains slow runs. Also: ?lang=en|zh sets the initial UI
      language, a single default model is preselected, the status panel and the
      submit button stay in view.
+  8. Base path and safer URLs: the Web UI is built with relative asset URLs
+     and works below the path a server announces in
+     <meta name="evalscope-base-path"> (router basename, API, chart, report
+     and media URLs); the theme script is a file instead of an inline script;
+     markdown links and images keep only safe URL schemes; the report viewer
+     accepts only same-origin report paths after URL parsing; chart and
+     report frames no longer grant allow-same-origin; "." and ".." are
+     refused as task ids.
 
 The original blocking endpoints and the evalscope CLI are unchanged.
 

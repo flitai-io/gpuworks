@@ -36,7 +36,7 @@ export function initI18n(lng: Locale = resolveInitialLocale()) {
   return i18n;
 }
 
-/** User-initiated switch: persisted and wins over later `?lang=` (ui-pages §4). */
+/** User-initiated switch: persisted and wins over later `?lang=`. */
 export function switchLocale(lng: Locale) {
   rememberLocale(lng, true);
   document.documentElement.lang = lng === "zh" ? "zh-CN" : "en";

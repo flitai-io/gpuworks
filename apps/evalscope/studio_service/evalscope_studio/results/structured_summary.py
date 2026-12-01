@@ -1,5 +1,5 @@
 """``GET /tasks/{id}/structured?benchmark=``: modes and error categories of a structured or tool-call
-benchmark, counted from the per-sample ``score.metadata["structured"]`` (api.md §13)."""
+benchmark, counted from the per-sample ``score.metadata["structured"]``."""
 
 from typing import Any, Dict, List
 

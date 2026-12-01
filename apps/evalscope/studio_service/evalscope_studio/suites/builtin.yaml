@@ -1,4 +1,4 @@
-# Built-in evaluation suites (design.md §5.2). EvalScope's limit is per task and per subset, so a
+# Built-in evaluation suites. EvalScope's limit is per task and per subset, so a
 # suite has one limit and controls its size through subset_list. Sample counts are per the shipped
 # _meta statistics (EvalScope 1.14.0); estimate.samples is computed from them at run time.
 - id: quick-checkup

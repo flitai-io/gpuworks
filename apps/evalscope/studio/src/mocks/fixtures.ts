@@ -1,4 +1,4 @@
-// Literal examples from artifacts/work/2026-10-21-apps/eval-studio/api.md, typed
+// Literal examples of the studio API, typed
 // against src/api/types.ts so a contract change breaks the build here first.
 // Additional rows (more tasks, results) follow the same shapes.
 import type {

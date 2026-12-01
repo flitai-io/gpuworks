@@ -1,4 +1,4 @@
-"""GET /catalog/benchmarks (api.md §4): built-ins from the service catalogue plus the provider's custom entries."""
+"""GET /catalog/benchmarks: built-ins from the service catalogue plus the provider's custom entries."""
 
 import json
 import os

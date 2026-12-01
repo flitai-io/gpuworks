@@ -1,4 +1,4 @@
-"""Suites (api.md §6) and templates/drafts (§7)."""
+"""Suites and templates/drafts."""
 
 import pytest
 

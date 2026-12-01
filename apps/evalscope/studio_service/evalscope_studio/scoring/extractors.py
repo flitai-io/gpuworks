@@ -1,4 +1,4 @@
-"""Answer extractors: ordered EvalScope filter lists, built-in presets plus library objects (api.md §10.1)."""
+"""Answer extractors: ordered EvalScope filter lists, built-in presets plus library objects."""
 
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Union

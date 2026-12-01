@@ -3,7 +3,7 @@
 Results never raise: they come back as ``{"ok", "status", "latency_ms", ..., "error"}`` with
 ``error.code`` ∈ ``endpoint.unreachable`` (connection/DNS), ``endpoint.timeout``,
 ``endpoint.unauthorized`` (401/403), ``endpoint.http_error`` (other non-2xx, ``params.status``),
-``endpoint.bad_response`` (not the OpenAI shape) — api.md §2.
+``endpoint.bad_response`` (not the OpenAI shape).
 
 ``route`` (:class:`.netproxy.Route`) decides the proxy: the session ignores the environment and uses
 exactly the route's proxy (None = direct), so a test goes where an evaluation would.

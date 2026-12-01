@@ -1,4 +1,4 @@
-"""Endpoints (api.md §2) and the model list (§3): CRUD, key handling, connectivity tests."""
+"""Endpoints and the model list: CRUD, key handling, connectivity tests."""
 
 import json
 import os

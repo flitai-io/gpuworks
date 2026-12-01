@@ -1,6 +1,6 @@
 """Fixtures for the custom-benchmark, scoring and results tests.
 
-The app here mounts the routes on a blueprint with the request rules of api.md §0.1/§0.2 (client
+The app here mounts the routes on a blueprint with the request rules of (client
 header, JSON media type, error shape) so the routes can be exercised the way the core serves them.
 """
 

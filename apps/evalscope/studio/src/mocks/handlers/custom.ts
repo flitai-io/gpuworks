@@ -108,7 +108,7 @@ function judgeWarnings(jt: JudgeTemplate) {
 }
 
 export const customHandlers = [
-  // §9 custom benchmarks
+  // custom benchmarks
   http.post(`${P}/benchmarks/uploads`, async ({ request }) => {
     const g = guardWrite(request);
     if (g) return g;
@@ -294,7 +294,7 @@ export const customHandlers = [
     return HttpResponse.json(paginate(items, url));
   }),
 
-  // §10.1 extractors
+  // extractors
   http.get(`${P}/extractors`, () => HttpResponse.json({ items: db.extractors })),
   http.post(`${P}/extractors/test`, async ({ request }) => {
     const g = guardWrite(request);
@@ -349,7 +349,7 @@ export const customHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  // §10.2 judges
+  // judges
   http.get(`${P}/judges`, () => HttpResponse.json({ items: db.judges })),
   http.post(`${P}/judges/render`, async ({ request }) => {
     const g = guardWrite(request);
@@ -418,7 +418,7 @@ export const customHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  // §10.3 scorers
+  // scorers
   http.get(`${P}/scorers`, () => HttpResponse.json({ items: db.scorers.map(({ code: _c, ...rest }) => rest) })),
   http.post(`${P}/scorers/test`, async ({ request }) => {
     const g = guardWrite(request);
@@ -495,7 +495,7 @@ export const customHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  // Patch endpoints (README §5/§6): different error shape {error: "text", errors: [...]}.
+  // Patch endpoints (see README.md): different error shape {error: "text", errors: [...]}.
   http.get("*/api/v1/datasets/custom", () =>
     db.info.features.legacy_custom_datasets
       ? HttpResponse.json(db.legacy)

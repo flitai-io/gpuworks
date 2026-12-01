@@ -1,4 +1,4 @@
-"""Routes: custom benchmarks (api.md §9)."""
+"""Routes: custom benchmarks."""
 
 import io
 import os

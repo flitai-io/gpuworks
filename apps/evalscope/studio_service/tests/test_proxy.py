@@ -1,4 +1,4 @@
-"""Per-endpoint proxy (api.md §2.1): settings, credentials kept secret, and which requests go through which proxy.
+"""Per-endpoint proxy: settings, credentials kept secret, and which requests go through which proxy.
 
 A recording forward proxy (``proxy_stub``) stands between the studio and a fake OpenAI server; each mode is
 checked by whether the proxy saw the request: connectivity tests, the model list, the judge try-out, OpenAI

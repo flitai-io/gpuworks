@@ -1,4 +1,4 @@
-"""``GET /info`` (api.md §1)."""
+"""``GET /info``."""
 
 from .. import __version__, netproxy, platform
 from ..context import current_ctx

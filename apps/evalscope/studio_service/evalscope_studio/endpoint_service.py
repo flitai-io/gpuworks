@@ -60,7 +60,7 @@ def same_origin(a: str, b: str) -> bool:
 
 
 def check_key(key_mode: str, api_key: Optional[str], has_saved_key: bool, creating: bool) -> None:
-    """api.md §2: saved needs a key; none/per_run must not carry one ("" = clear on update)."""
+    """saved needs a key; none/per_run must not carry one ("" = clear on update)."""
     if key_mode == 'saved':
         if creating and not api_key:
             raise StudioError(400, 'studio.invalid_request', 'api_key is required when key_mode is saved',

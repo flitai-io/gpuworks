@@ -1,4 +1,4 @@
-"""Per-sample results from review files via ``report.data_frames.get_model_prediction`` (api.md §11.2)."""
+"""Per-sample results from review files via ``report.data_frames.get_model_prediction``."""
 
 import os
 import threading
@@ -149,7 +149,7 @@ def filtered(task_id: str, benchmark: Optional[str], subset: Optional[str] = Non
             status == 'success' and it['score']['status'] == 'fallback')]
     if q:
         items = [it for it in items if _matches(it, q)]
-    if error_category:  # api.md §13: structured/tool-call error category
+    if error_category:  # Structured/tool-call error category
         items = [it for it in items if (it['score']['metadata'].get('structured') or {}).get('category')
                  == error_category]
     if sort == 'score':
@@ -180,7 +180,7 @@ def get_sample(task_id: str, benchmark: str, subset: str, index: int) -> Dict[st
 
 def scorer_rows(task_id: str, benchmark: str, subset: Optional[str], limit: int,
                 only_wrong: bool) -> List[Dict[str, Any]]:
-    """Rows for a scorer dry run taken from a finished task's samples (api.md §10.3 ``from_task``)."""
+    """Rows for a scorer dry run taken from a finished task's samples."""
     items, _ = filtered(task_id, benchmark, subset=subset, only_wrong=only_wrong)
     return [{'sample': it['source_row'] or {}, 'prediction': it['output'], 'extracted': it['extracted'],
              'reference': it['reference']} for it in items[:limit]]

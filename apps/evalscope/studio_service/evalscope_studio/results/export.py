@@ -1,4 +1,4 @@
-"""CSV exports (api.md §11.4): UTF-8 with BOM, produced row by row."""
+"""CSV exports: UTF-8 with BOM, produced row by row."""
 
 import csv
 import io

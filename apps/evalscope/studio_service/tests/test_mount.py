@@ -61,13 +61,15 @@ def test_studio_placeholder_without_build(studio):
 def test_studio_serves_build_files_and_spa_fallback(make_studio, tmp_path):
     static = tmp_path / 'dist'
     (static / 'assets').mkdir(parents=True)
-    (static / 'index.html').write_text('<html>studio-spa</html>')
+    (static / 'index.html').write_text('<html><head></head>studio-spa</html>')
     (static / 'assets' / 'app.js').write_text('console.log(1)')
     (static / 'classic-link.js').write_text('// from build')
     app, _ = make_studio(static_dir=str(static))
     c = app.test_client()
-    assert c.get('/studio/').data == b'<html>studio-spa</html>'
-    assert c.get('/studio/tasks/abc').data == b'<html>studio-spa</html>'  # beats the classic catch-all
+    # Served with the base path tag the front end reads ('' at the root).
+    index = b'<html><head><meta name="evalscope-base-path" content=""></head>studio-spa</html>'
+    assert c.get('/studio/').data == index
+    assert c.get('/studio/tasks/abc').data == index  # beats the classic catch-all
     assert c.get('/studio/assets/app.js').data == b'console.log(1)'
     assert c.get('/studio/assets/missing.js').status_code == 404
     assert c.get('/studio/classic-link.js').data == b'// from build'

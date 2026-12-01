@@ -2,6 +2,7 @@ import { App } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { StudioApiError } from "../../api/client";
+import { withBase } from "../../basePath";
 import { cloneTask, deleteTask, rerunTask, resumeTask, stopTask } from "../../api/endpoints/tasks";
 import { useInvalidateTasks } from "../../api/hooks/queries";
 import type { TaskSummary } from "../../api/types";
@@ -40,7 +41,9 @@ export async function withKeys<T>(
 }
 
 export function reportUrl(taskId: string, outputsDir: string | undefined) {
-  return `/api/v1/reports/runs/${encodeURIComponent(taskId)}/html?root_path=${encodeURIComponent(outputsDir ?? "/data/instance/outputs")}`;
+  return withBase(
+    `/api/v1/reports/runs/${encodeURIComponent(taskId)}/html?root_path=${encodeURIComponent(outputsDir ?? "/data/instance/outputs")}`,
+  );
 }
 
 /** Single-task actions shared by the list rows and the detail header. */

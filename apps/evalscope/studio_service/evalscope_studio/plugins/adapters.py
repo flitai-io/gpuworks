@@ -1,8 +1,8 @@
-"""Studio data adapters for field-mapped custom benchmarks (design.md §2.2).
+"""Studio data adapters for field-mapped custom benchmarks.
 
 They do not reuse ``general_qa`` (its ``match_score`` bypasses the metric registry) or ``general_mcq``
 (fixed column names). Each registered custom benchmark gets a subclass whose class attributes carry the
-per-benchmark configuration (``dataset_args.extra_params`` cannot add keys, design.md §2.2.6).
+per-benchmark configuration (``dataset_args.extra_params`` cannot add keys).
 """
 
 from typing import Any, Callable, Dict, Optional

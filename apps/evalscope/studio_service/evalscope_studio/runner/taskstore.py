@@ -1,4 +1,4 @@
-"""Task records: ``<outputs>/<task_id>/studio_task.json`` (design.md §6, §7).
+"""Task records: ``<outputs>/<task_id>/studio_task.json``.
 
 A task directory is an ordinary EvalScope work directory plus the studio's record and snapshot::
 
@@ -38,7 +38,7 @@ RESUMABLE_STATUSES = ('interrupted', 'failed', 'stopped')
 
 
 def derive_status(record: Dict[str, Any], active: bool, has_progress: bool, keys_available: bool) -> str:
-    """The API status of a task from its stored state and what this process knows (design.md §7).
+    """The API status of a task from its stored state and what this process knows.
 
     * ``starting``/``running``/``stopping`` without a live process in this service -> ``interrupted``
       (process or container restart, crash of the service);

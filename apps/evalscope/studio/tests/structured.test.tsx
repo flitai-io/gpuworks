@@ -1,4 +1,4 @@
-// Structured output and tool calls (api.md §13): scoring-page playground, benchmark editor (tool_call kind,
+// Structured output and tool calls: scoring-page playground, benchmark editor (tool_call kind,
 // JSON settings), results (summary, category filter, per-sample view) and the pre-run engine probe.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";

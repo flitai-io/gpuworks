@@ -1,4 +1,4 @@
-"""JSON parsing, JSON scorers and tool-call matching (api.md §13), without HTTP or EvalScope runs."""
+"""JSON parsing, JSON scorers and tool-call matching, without HTTP or EvalScope runs."""
 
 import pytest
 

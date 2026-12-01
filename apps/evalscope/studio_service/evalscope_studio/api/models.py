@@ -1,4 +1,4 @@
-"""``GET /models`` (api.md §3): platform models + every external endpoint's model list."""
+"""``GET /models``: platform models + every external endpoint's model list."""
 
 import threading
 import time

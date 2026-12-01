@@ -1,4 +1,4 @@
-"""StudioTaskSpec -> EvalScope TaskConfig dict (no secrets) + plugins summary + estimate (api.md §5).
+"""StudioTaskSpec -> EvalScope TaskConfig dict (no secrets) + plugins summary + estimate.
 
 :func:`compile_spec` never raises for problems in the spec: it collects them as issues
 (``{"code", "message", "params", "path"}``) and still returns the best TaskConfig it could build,

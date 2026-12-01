@@ -3,7 +3,7 @@
 ``benchmark_entry`` turns one ``spec.benchmarks[i]`` plus its ``scoring.per_benchmark`` entry into the
 dataset name and its ``dataset_args``; ``judge_entry`` turns ``scoring.judge`` into the ``judge``
 section minus resolved model addresses; ``plugins_summary`` is the ``plugins`` field of ``/compile``.
-Problems come back as ``{"code","message","params","path"}`` dicts (api.md §5), never as exceptions.
+Problems come back as ``{"code","message","params","path"}`` dicts, never as exceptions.
 """
 
 from typing import Any, Dict, List, Optional

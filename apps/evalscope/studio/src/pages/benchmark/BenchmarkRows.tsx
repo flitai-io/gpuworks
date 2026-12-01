@@ -8,7 +8,7 @@ import type { BenchmarkRow } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { truncate } from "../../utils/format";
 
-/** Paged view of the materialized rows (api.md §9.2 `GET /benchmarks/{name}/rows`). */
+/** Paged view of the materialized rows (`GET /benchmarks/{name}/rows`). */
 export function BenchmarkRows({ name, subsets, revision }: { name: string; subsets: string[]; revision: number }) {
   const { t } = useTranslation();
   const [subset, setSubset] = useState<string | undefined>(undefined);

@@ -2,7 +2,7 @@
 
 Run the image itself on a machine that reaches ModelScope::
 
-    docker run --rm -v "$PWD:/out" gpuworks/evalscope:1.14.0-r5 \\
+    docker run --rm -v "$PWD:/out" gpuworks/app-evalscope:1.14.0-r7 \\
         evalscope-studio prepare-offline --suite quick-checkup sciq -o /out/evalscope-datasets.tar.gz
 
 Benchmarks (and the benchmarks of built-in suites) resolve to their ModelScope dataset ids through

@@ -1,4 +1,4 @@
-"""Templates and drafts (api.md §7). Saving always compiles; errors are reported, never blocking."""
+"""Templates and drafts. Saving always compiles; errors are reported, never blocking."""
 
 from typing import Any, Dict, Optional
 

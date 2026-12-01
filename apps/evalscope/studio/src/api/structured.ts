@@ -1,4 +1,4 @@
-// Structured (JSON) output and tool calls (api.md §13): types, endpoints and react-query hooks.
+// Structured (JSON) output and tool calls: types, endpoints and react-query hooks.
 //
 // Settings objects come from the generated contracts (backend Pydantic models); the responses are plain
 // dicts on the backend and are typed here by hand, pinned by the backend's literal-JSON tests.
@@ -60,7 +60,7 @@ export type CheckError = {
 
 export type ToolCallValue = { name: string; arguments: Record<string, unknown> | string };
 
-/** `score.metadata.structured` of a sample, and one row of a try-out (api.md §13). */
+/** `score.metadata.structured` of a sample, and one row of a try-out. */
 export type StructuredCheck = {
   kind: "json" | "tool_call";
   mode: CheckMode;

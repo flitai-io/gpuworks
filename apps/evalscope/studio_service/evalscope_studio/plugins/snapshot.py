@@ -1,4 +1,4 @@
-"""Task snapshots of library objects (design.md §6) and loading them in the evaluation child.
+"""Task snapshots of library objects and loading them in the evaluation child.
 
 ``build_snapshot`` runs in the service when a task is created: it freezes every custom benchmark,
 scorer, judge template and extractor the task references into ``<task>/studio_snapshot/`` and writes
@@ -75,7 +75,7 @@ def build_snapshot(spec: Dict[str, Any], snapshot_dir: str) -> Dict[str, Dict[st
         if settings and settings.get('enabled', True):
             builtin_structured[ref[len('builtin:'):]] = settings
     if builtin_structured:
-        # api.md §13: built-in multiple-choice benchmarks answering in JSON (patched in the child)
+        # Built-in multiple-choice benchmarks answering in JSON (patched in the child)
         manifest['builtin_structured'] = builtin_structured
     for name, scorer in sorted(refs['benchmarks'].items()):
         src = store.bench_dir(name)

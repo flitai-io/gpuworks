@@ -53,7 +53,7 @@ function ImportForm({ importEnabled }: { importEnabled: boolean }) {
         { dataset_id: datasetId.trim(), revision: revision.trim(), replace },
         setProgress,
       );
-      // The answer carries the cache listing after the import (README §6), not the listing itself.
+      // The answer carries the cache listing after the import (see README.md), not the listing itself.
       qc.setQueryData(qk.datasetCache, res.cache);
       void qc.invalidateQueries({ queryKey: ["catalog"] });
       message.success(

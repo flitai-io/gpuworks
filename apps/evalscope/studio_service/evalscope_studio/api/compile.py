@@ -1,4 +1,4 @@
-"""``POST /compile`` and ``POST /validate-yaml`` (api.md §5). HTTP 200 unless the body itself is malformed."""
+"""``POST /compile`` and ``POST /validate-yaml``. HTTP 200 unless the body itself is malformed."""
 
 import yaml
 

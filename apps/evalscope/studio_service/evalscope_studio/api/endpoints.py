@@ -1,4 +1,4 @@
-"""External endpoints (api.md §2). The API never returns a key, only ``has_api_key`` and the last 4."""
+"""External endpoints. The API never returns a key, only ``has_api_key`` and the last 4."""
 
 from .. import endpoint_service as svc
 from .. import errors, netproxy

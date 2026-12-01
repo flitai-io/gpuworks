@@ -71,9 +71,11 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 # (ms-enclave[docker]); BLEU, IFEval and IFBench tokenize with NLTK punkt_tab (below).
 # The wheel cache lives in a BuildKit cache mount (not in the image), so a rebuild that does
 # miss this layer downloads nothing it has fetched before.
+# EvalScope 1.14 does not bound openai; openai 3 (httpx2) ignores the per-endpoint proxy
+# routes the studio mounts on httpx and fails its real-evaluation tests, so stay on 2.x.
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -i "${PIP_INDEX_URL}" \
-      "evalscope[service,perf,ifeval,ifbench,sandbox]==${EVALSCOPE_VERSION}" \
+      "evalscope[service,perf,ifeval,ifbench,sandbox]==${EVALSCOPE_VERSION}" "openai>=1,<3" \
     && python -c "import langdetect, emoji, syllapy, ms_enclave, docker, nltk"
 # Time zone data, so a container started with TZ=<Area/City> reports local
 # times (the Debian slim base already ships tzdata; install it on bases that do not).
@@ -132,7 +134,7 @@ ENV MODELSCOPE_CACHE=/cache \
 EXPOSE 9000
 CMD ["evalscope-studio", "serve", "--host", "0.0.0.0", "--port", "9000", "--outputs", "/data/outputs"]
 
-# Datasets baked into the image (README.md §6): the snapshots datasets-bundled.lock.json names,
+# Datasets baked into the image (README.md, "Bundled datasets"): the snapshots datasets-bundled.lock.json names,
 # from datasets-source/ when build.sh was given EVALSCOPE_DATASETS_SOURCE, else from ModelScope,
 # and either way checked file by file against the lock's sha256. Read-only; `serve` seeds them
 # into MODELSCOPE_CACHE at start.
@@ -181,6 +183,7 @@ EOF
 # models -> schema drift check runs), then a smoke test of the installed package.
 COPY studio_service/ /src-studio/studio_service/
 COPY datasets-bundled.lock.json /src-studio/datasets-bundled.lock.json
+COPY identity_golden.json /src-studio/identity_golden.json
 COPY studio/src/api/generated/contracts.schema.json /src-studio/studio/src/api/generated/contracts.schema.json
 WORKDIR /src-studio/studio_service
 RUN set -eux; \
@@ -209,6 +212,20 @@ assert spa.status_code == 200 and b'<div id="root">' in spa.data and b'/studio/a
 assert client.get('/studio/classic-link.js').status_code == 200
 classic = client.get('/dashboard')
 assert classic.status_code == 200 and b'/studio/classic-link.js' in classic.data, classic.data[:300]
+# No inline script in either page: their Content-Security-Policy allows scripts from the app only.
+assert b'<script>' not in spa.data and b'<script>' not in classic.data, classic.data[:600]
+csp = spa.headers['Content-Security-Policy']
+assert "script-src 'self'" in csp and classic.headers['Content-Security-Policy'] == csp, (csp, classic.headers)
+# Below a base path, as on the platform: both built front ends load their assets from below it.
+based = create_studio_app(outputs=os.environ['EVALSCOPE_OUTPUT_DIR'],
+                          settings=Settings.from_env(start_scheduler=False, base_path='/app/evalscope')).test_client()
+spa = based.get('/app/evalscope/studio/tasks')
+assert spa.status_code == 200 and b'"/app/evalscope/studio/assets/' in spa.data and b'"./' not in spa.data, spa.data[:400]
+assert b'<meta name="evalscope-base-path" content="/app/evalscope">' in spa.data
+classic = based.get('/app/evalscope/dashboard')
+assert classic.status_code == 200 and b'"/app/evalscope/assets/' in classic.data and b'"./' not in classic.data, classic.data[:600]
+assert b'/app/evalscope/studio/classic-link.js' in classic.data
+assert based.get('/studio/').status_code == 404 and based.get('/health').status_code == 200
 # The bundled datasets: seeded into an empty cache they make the quick check-up pass the offline check.
 import json
 from evalscope.service.utils import dataset_cache
@@ -228,3 +245,6 @@ print('studio smoke ok')
 EOF
 
 FROM runtime
+
+LABEL org.opencontainers.image.title="gpuworks app: EvalScope model evaluation" \
+      org.opencontainers.image.licenses="Apache-2.0"

@@ -1,6 +1,6 @@
 """File primitives of the studio store: atomic writes, safe paths, locks.
 
-Everything the studio persists is a file (design.md §6: the library may sit on NFS and be
+Everything the studio persists is a file (the library may sit on NFS and be
 opened by several instances, which rules out SQLite). The rules here are what keeps that safe:
 
 * a JSON document is written to a temporary file in the same directory, flushed, fsynced and

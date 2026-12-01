@@ -17,7 +17,7 @@ export function apiError(
 export const notFound = (kind: string, id: string) =>
   apiError(404, "studio.not_found", `${kind} ${id} not found`, { kind, id });
 
-/** Write requests must carry X-Studio-Client: 1 (api.md §0.1). Returns an error response or null. */
+/** Write requests must carry X-Studio-Client: 1. Returns an error response or null. */
 export function guardWrite(request: Request) {
   if (request.headers.get("X-Studio-Client") !== "1")
     return apiError(403, "studio.client_header_required", "missing X-Studio-Client header");

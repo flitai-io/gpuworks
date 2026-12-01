@@ -1,9 +1,9 @@
-"""Structured output and tool calls end to end: real ``run_task`` in the spawn child (api.md §13).
+"""Structured output and tool calls end to end: real ``run_task`` in the spawn child.
 
 One engine supports ``response_format`` and tools, another rejects ``response_format`` (the run falls
 back to asking for JSON in the prompt); the results routes then read what the child wrote.
 
-    docker run --rm --network host -v $PWD:/src -w /src gpuworks/evalscope:1.14.0-r4 \
+    docker run --rm --network host -v $PWD:/src -w /src gpuworks/app-evalscope:1.14.0-r7 \
         sh -c 'pip install pytest && python -m pytest -q tests/studio_b/test_structured_e2e.py'
 """
 

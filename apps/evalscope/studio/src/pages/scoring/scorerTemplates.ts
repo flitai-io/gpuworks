@@ -1,4 +1,4 @@
-// Starter code and help examples of the Python scoring function (api.md §10.3).
+// Starter code and help examples of the Python scoring function.
 import type { Locale } from "../../utils/locale";
 
 export type ScorerExampleCode = { key: "keywords" | "numeric" | "jsonFields"; code: string };

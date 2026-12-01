@@ -4,7 +4,7 @@ import { defaultStructured, isToolBenchmark, supportsStructured, type Structured
 import type { PerBenchmarkScoring } from "../../api/types";
 
 /**
- * Per-benchmark JSON output switch in the task form (api.md §13): built-in multiple-choice benchmarks can
+ * Per-benchmark JSON output switch in the task form: built-in multiple-choice benchmarks can
  * answer in JSON for this task; custom benchmarks carry their own settings (edited in the benchmark editor).
  */
 export function BenchmarkStructuredRow({

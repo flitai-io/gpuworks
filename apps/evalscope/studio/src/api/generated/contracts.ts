@@ -144,7 +144,7 @@ export interface AnswerMap {
   format?: "letter" | "index" | "text";
 }
 /**
- * Body of every non-2xx response under /api/v1/studio (api.md §0.2).
+ * Body of every non-2xx response under /api/v1/studio.
  *
  * This interface was referenced by `StudioContracts`'s JSON-Schema
  * via the `definition` "ApiError".
@@ -175,7 +175,7 @@ export interface ErrorDetail {
   path: string | null;
 }
 /**
- * Many models × (suites + benchmark sets); one task per combination (api.md §8.1).
+ * Many models × (suites + benchmark sets); one task per combination.
  *
  * This interface was referenced by `StudioContracts`'s JSON-Schema
  * via the `definition` "BatchSettings".

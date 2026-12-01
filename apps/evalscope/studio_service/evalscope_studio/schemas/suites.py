@@ -1,4 +1,4 @@
-"""Evaluation suites (api.md §6)."""
+"""Evaluation suites."""
 
 from typing import Any, Dict, List, Literal, Optional
 

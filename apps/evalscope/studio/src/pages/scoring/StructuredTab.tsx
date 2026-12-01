@@ -20,7 +20,7 @@ import { pickLocale } from "../../utils/locale";
 type ScorerChoice = "metrics" | JsonScorer["type"];
 
 /**
- * Built-in structured scorers (api.md §13): the catalog, the error categories, and a playground that
+ * Built-in structured scorers: the catalog, the error categories, and a playground that
  * scores pasted outputs with the same code a run uses. Benchmarks pick these in their editor.
  */
 export function StructuredTab() {

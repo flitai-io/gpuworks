@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { isActive, qk, useInfo, useTask, useTaskProgress } from "../../api/hooks/queries";
 import type { TaskDetail, TaskStatus } from "../../api/types";
+import { withBase } from "../../basePath";
 import { CodeEditor } from "../../components/CodeEditor";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { ConfirmDelete, CopyButton, PageHeader, PageSkeleton, RelativeTime } from "../../components/misc";
@@ -200,8 +201,9 @@ export default function TaskDetailPage({ initialTab }: { initialTab?: Tab }) {
             <Button onClick={() => void actions.clone(d)}>{t("tasks:action.clone")}</Button>
             {status === "completed" ? (
               <Button
-                href={d.report_html_url ?? reportUrl(d.task_id, info.data?.outputs_dir)}
+                href={d.report_html_url ? withBase(d.report_html_url) : reportUrl(d.task_id, info.data?.outputs_dir)}
                 target="_blank"
+                rel="noopener noreferrer"
                 icon={<ExportOutlined aria-hidden />}
               >
                 {t("tasks:action.classicReport")}

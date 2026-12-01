@@ -4,6 +4,15 @@
 (function () {
   if (window.__evalscopeStudioLink) return;
   window.__evalscopeStudioLink = true;
+  // Served below a path, this script is <base>/studio/classic-link.js.
+  var base = '';
+  try {
+    var own = new URL((document.currentScript && document.currentScript.src) || '', window.location.href).pathname;
+    var at = own.lastIndexOf('/studio/classic-link.js');
+    if (at > 0) base = own.slice(0, at);
+  } catch (e) {
+    base = '';
+  }
   function lang() {
     try {
       var v = window.localStorage.getItem('evalscope-locale') || '';
@@ -15,7 +24,7 @@
   function add() {
     var l = lang();
     var a = document.createElement('a');
-    a.href = '/studio/' + (l ? '?lang=' + l : '');
+    a.href = base + '/studio/' + (l ? '?lang=' + l : '');
     a.textContent = l === 'en' ? 'Eval Studio' : '新版界面 / Eval Studio';
     a.setAttribute('data-evalscope-studio-link', '1');
     a.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483000;padding:8px 14px;' +

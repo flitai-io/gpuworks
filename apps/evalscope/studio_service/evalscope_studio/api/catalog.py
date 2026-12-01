@@ -1,4 +1,4 @@
-"""``GET /catalog/benchmarks`` and ``GET /catalog/benchmarks/{ref}`` (api.md §4).
+"""``GET /catalog/benchmarks`` and ``GET /catalog/benchmarks/{ref}``.
 
 Built-ins come from the patched service's benchmark catalogue (the curated list of the classic
 "Benchmarks" page by default, everything with ``include_all=1``), custom benchmarks from the library

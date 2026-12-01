@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build the patched EvalScope service image (with Eval Studio).
+# Build the image of the EvalScope app: the patched EvalScope service with
+# Eval Studio (README.md).
 #
 #   ./build.sh <evalscope-version> <image-tag>
-#   ./build.sh 1.14.0 gpuworks/evalscope:1.14.0-r4
+#   ./build.sh 1.14.0 gpuworks/app-evalscope:1.14.0-r7
 #
 # Image revisions of 1.14.0: r1 = patches 0001-0002 (defaults, async tasks,
 # task list and resume); r2 = r1 + 0003 (judge model block and judge defaults);
@@ -14,7 +15,11 @@
 # packs for air-gapped servers) and the datasets pinned by
 # datasets-bundled.lock.json baked into the image (seeded into MODELSCOPE_CACHE
 # at start); r6 = r5 + walkthrough fixes (abandoned sandbox creates, metric display,
-# question-list refresh, library lists refresh on focus). The revision is taken from the tag's -rN suffix (IMAGE_REVISION
+# question-list refresh, library lists refresh on focus); r7 = r6 + patch 0007 and
+# the studio's request entry: the whole app below GPUWORKS_BASE_PATH, the platform's
+# identity header checked when GPUWORKS_IDENTITY_SECRET is set, cross-origin writes
+# refused, security headers (sandboxed reports), safe markdown and report URLs; the
+# image is named gpuworks/app-evalscope from r7 on. The revision is taken from the tag's -rN suffix (IMAGE_REVISION
 # overrides it) and shown by Eval Studio's GET /api/v1/studio/info, which also
 # reports <image-tag> itself (the image the offline command names).
 #
@@ -50,7 +55,7 @@ set -euo pipefail
 PUNKT_TAB_SHA256=e57f64187974277726a3417ca6f181ec5403676c717672eef6a748a7b20e0106
 
 if [[ $# -ne 2 ]]; then
-  sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 fi
 version="$1"
@@ -69,6 +74,8 @@ ctx="$(mktemp -d)"
 trap 'rm -rf "$ctx"' EXIT
 
 cp "$here/Dockerfile" "$here/NOTICE" "$here/datasets-bundled.lock.json" "$ctx/"
+# The platform's identity golden vector, which the studio's tests verify against.
+cp "$here/../internal/runkit/testdata/identity_golden.json" "$ctx/identity_golden.json"
 # Bundled datasets source: empty means "download from ModelScope" in the bundled-datasets stage.
 mkdir "$ctx/datasets-source"
 if [[ -n "${EVALSCOPE_DATASETS_SOURCE:-}" ]]; then

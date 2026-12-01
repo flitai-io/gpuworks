@@ -1,4 +1,4 @@
-// Mock-side question rendering and length statistics (api.md §14), deterministic per (ref, subset, index).
+// Mock-side question rendering and length statistics, deterministic per (ref, subset, index).
 // The numbers follow the backend's rules: nearest-rank percentiles, equal-width histogram with a 1/2/5×10^k
 // bin width starting at 0, "over context" = input > context, "over budget" = input + max_tokens > context.
 import type { LengthGroup, LengthSummary, PreviewSample, StudioTaskSpec } from "../../api/types";

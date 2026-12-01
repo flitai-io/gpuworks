@@ -1,4 +1,4 @@
-"""Saved API keys of external endpoints (design.md §8, decision 1 in §13).
+"""Saved API keys of external endpoints.
 
 ``<library>/secrets/<ep_id>.json`` = ``{"api_key": "..."}``, file mode 0600 in a 0700
 directory, written atomically. Nothing here is ever returned by the API: callers expose only

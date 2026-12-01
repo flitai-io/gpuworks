@@ -23,8 +23,12 @@ function mswWorker(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  base: "/studio/",
+export default defineConfig(({ command, mode }) => ({
+  // The build uses relative URLs: the service serves the studio at <base>/studio/
+  // and rewrites index.html's "./" references to that path (any base path, see
+  // studio_service/evalscope_studio/ui.py); chunks import each other relative to
+  // their own URL. The dev server keeps /studio/.
+  base: command === "build" ? "./" : "/studio/",
   plugins: [react(), ...(mode === "mock" ? [mswWorker()] : [])],
   build: {
     outDir: "dist",

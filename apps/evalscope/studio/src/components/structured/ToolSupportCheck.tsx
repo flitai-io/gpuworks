@@ -8,7 +8,7 @@ import { errorText } from "../ErrorAlert";
 
 type Checks = ("json_schema" | "tools")[];
 
-/** What a spec needs from the engine: tool calls and/or constrained JSON (api.md §13). */
+/** What a spec needs from the engine: tool calls and/or constrained JSON. */
 export function engineNeeds(
   spec: StudioTaskSpec,
   tagsOf: (ref: string) => string[] | undefined,

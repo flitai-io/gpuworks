@@ -29,7 +29,7 @@ export function missingRequired(steps: Step[], catalog: FilterInfo[]): Set<strin
   return out;
 }
 
-/** The same filter may appear only once (api.md §10.1). */
+/** The same filter may appear only once. */
 export function duplicateNames(steps: Step[]): Set<string> {
   const seen = new Set<string>();
   const dup = new Set<string>();

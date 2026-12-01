@@ -11,7 +11,7 @@ SCORER_METRIC_PREFIX = 'studio_scorer_'
 
 
 def primary_selector(metrics: List[str], scorer_metric: Optional[str]):
-    """The benchmark's primary metric (must be in metric_list, design.md §2.2.2)."""
+    """The benchmark's primary metric (must be in metric_list)."""
     from evalscope.api.metric.semantics import MetricSelector
     if scorer_metric:
         return MetricSelector(name=canonical(scorer_metric), aggregation='mean')
@@ -56,7 +56,7 @@ def register_custom_benchmark(spec: Dict[str, Any], data_dir: str, scorer: Optio
                               tool_call: Optional[Dict[str, Any]] = None) -> str:
     """Register ``studio_<name>`` for a custom benchmark spec whose canonical data is in ``data_dir``.
 
-    ``structured`` (qa/mcq) and ``tool_call`` (tool_call kind) are the effective api.md §13 settings
+    ``structured`` (qa/mcq) and ``tool_call`` (tool_call kind) are the effective structured-output settings
     (the task's per-benchmark override, else the benchmark's own)."""
     from evalscope.api.benchmark import BenchmarkMeta
     from evalscope.api.registry import BENCHMARK_REGISTRY, register_benchmark

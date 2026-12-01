@@ -1,4 +1,4 @@
-"""Catalogs of built-in metrics and answer-extraction filters (api.md §4 ``/catalog/metrics``, ``/catalog/filters``)."""
+"""Catalogs of built-in metrics and answer-extraction filters."""
 
 from typing import Any, Dict, List, Optional
 

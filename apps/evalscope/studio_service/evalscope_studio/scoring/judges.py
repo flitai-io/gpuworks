@@ -1,4 +1,4 @@
-"""LLM judge templates: prompt + label scale compiled into EvalScope's ``judge.contract`` (api.md §10.2).
+"""LLM judge templates: prompt + label scale compiled into EvalScope's ``judge.contract``.
 
 EvalScope fills ``{question}``, ``{pred}``, ``{gold}`` at run time (``metrics/judge/llm_judge.py``
 ``build_prompt``) and appends the reply-format instruction of the output contract

@@ -1,5 +1,5 @@
 // A finished task with a structured (JSON) multiple-choice benchmark and a tool-call benchmark, in the
-// shapes the backend answers (api.md §11, §13); literals follow the gpu3 run of 2026-10-22.
+// shapes the backend answers; literals follow the gpu3 run of 2026-10-22.
 import type { StructuredCheck, StructuredSummary } from "../api/structured";
 import type { ResultsResponse, SampleItem, TaskDetail } from "../api/types";
 import { tasks } from "./fixtures";

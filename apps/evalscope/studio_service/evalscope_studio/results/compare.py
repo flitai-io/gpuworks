@@ -1,4 +1,4 @@
-"""Comparing tasks: primary metric matrix and per-sample differences (api.md §11.3)."""
+"""Comparing tasks: primary metric matrix and per-sample differences."""
 
 import json
 from typing import Any, Dict, List, Optional

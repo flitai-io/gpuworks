@@ -89,7 +89,7 @@ class LibraryProvider:
         return []
 
     def custom_benchmark_detail(self, name: str) -> Optional[Dict[str, Any]]:
-        """The CustomBenchmark object (api.md §9), or None when it does not exist."""
+        """The CustomBenchmark object, or None when it does not exist."""
         return None
 
     def cleanup_uploads(self) -> None:

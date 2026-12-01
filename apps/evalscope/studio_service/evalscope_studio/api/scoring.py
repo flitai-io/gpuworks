@@ -1,4 +1,4 @@
-"""Routes: metric/filter catalogs, extractors, judge templates, Python scorers (api.md §4, §10)."""
+"""Routes: metric/filter catalogs, extractors, judge templates, Python scorers."""
 
 from flask import Blueprint, Response, request
 

@@ -1,4 +1,4 @@
-"""Routes: structured output and tool calls (api.md §13) — scorer catalog, try-out, engine probe, summary."""
+"""Routes: structured output and tool calls — scorer catalog, try-out, engine probe, summary."""
 
 from flask import Blueprint, request
 

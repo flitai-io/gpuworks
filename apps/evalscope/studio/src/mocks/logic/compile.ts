@@ -1,4 +1,4 @@
-// Mock of POST /compile and /validate-yaml (api.md §5). Produces the same
+// Mock of POST /compile and /validate-yaml. Produces the same
 // response shape with plausible estimates, warnings and errors.
 import { parseDocument, stringify } from "yaml";
 import type { CompileIssue, CompileResponse, StudioTaskSpec, ValidateYamlResponse } from "../../api/types";

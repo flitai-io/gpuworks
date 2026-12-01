@@ -4,7 +4,7 @@ Covers a field-mapped QA benchmark scored by a Python scorer (with an extractor 
 a CSV multiple-choice benchmark with answer extraction, an LLM judge template on the generic judge
 path, resume with ``use_cache`` (no new requests), and then the results routes over these outputs.
 
-    docker run --rm --network host -v $PWD:/src -w /src gpuworks/evalscope:1.14.0-r3 \
+    docker run --rm --network host -v $PWD:/src -w /src gpuworks/app-evalscope:1.14.0-r7 \
         sh -c 'pip install pytest && python -m pytest -q tests/studio_b'
 """
 

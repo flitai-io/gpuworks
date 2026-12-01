@@ -1,4 +1,4 @@
-// Mock side of api.md §2.1 (per-endpoint proxy): settings, masking and the route a request takes.
+// Mock side of the per-endpoint proxy: settings, masking and the route a request takes.
 import type { NodeProxy, ProxyRoute, ProxySetting, ProxySettingInput } from "../../api/types";
 
 const PROXY_URL_RE = /^(https?|socks5h?):\/\/[^\s/?#]+\/?$/i;

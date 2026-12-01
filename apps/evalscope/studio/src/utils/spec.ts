@@ -60,7 +60,7 @@ export function emptySpec(info?: StudioInfo | null): StudioTaskSpec {
   };
 }
 
-/** Apply a suite: its benchmarks replace the spec's, its params override defaults (api.md §5: suites are expanded client side). */
+/** Apply a suite: its benchmarks replace the spec's, its params override defaults (suites are expanded client side). */
 export function applySuite(spec: StudioTaskSpec, suite: Suite, info?: StudioInfo | null): StudioTaskSpec {
   return {
     ...spec,

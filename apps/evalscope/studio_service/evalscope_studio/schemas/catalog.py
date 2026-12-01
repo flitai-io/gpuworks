@@ -1,4 +1,4 @@
-"""``GET /catalog/benchmarks`` (api.md §4). Metrics and filters catalogs belong to the scoring modules."""
+"""``GET /catalog/benchmarks``. Metrics and filters catalogs belong to the scoring modules."""
 
 from typing import Any, Dict, List, Literal, Optional
 

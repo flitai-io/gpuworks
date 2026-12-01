@@ -7,7 +7,7 @@ non-trivial: a built-in benchmark (``general_mcq`` from a local file through ``t
 with a system prompt, one few-shot example and choice formatting, ``limit``, and a custom benchmark
 (field mapping with a template and its own system prompt) registered from a snapshot in the child.
 
-    docker run --rm -v $PWD/build/apps/evalscope:/src -w /src/studio_service gpuworks/evalscope:1.14.0-r4 \
+    docker run --rm -v $PWD/apps:/apps -w /apps/evalscope/studio_service gpuworks/app-evalscope:1.14.0-r7 \
         sh -c 'pip install -q pytest && python -m pytest -q tests/test_preview_render.py'
 """
 

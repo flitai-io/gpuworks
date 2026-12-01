@@ -1,4 +1,4 @@
-"""Custom benchmark routes: uploads, preview, CRUD, rows, downloads, errors (api.md §9)."""
+"""Custom benchmark routes: uploads, preview, CRUD, rows, downloads, errors."""
 
 import io
 import json

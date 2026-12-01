@@ -1,4 +1,4 @@
-"""Tasks (api.md §8): create (single/batch), list, detail, progress, log, stop, resume, rerun, clone, delete."""
+"""Tasks: create (single/batch), list, detail, progress, log, stop, resume, rerun, clone, delete."""
 
 from typing import Any, Dict, List, Optional
 

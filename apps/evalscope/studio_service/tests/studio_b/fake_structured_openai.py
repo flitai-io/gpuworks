@@ -1,4 +1,4 @@
-"""An OpenAI-compatible fake for structured output and tool calls (api.md §13 tests).
+"""An OpenAI-compatible fake for structured output and tool calls.
 
 It answers like vLLM where the studio relies on it:
 

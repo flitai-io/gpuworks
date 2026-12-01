@@ -1,4 +1,4 @@
-"""Creating tasks: batch expansion, all-or-nothing validation, snapshots, records (api.md §8.1).
+"""Creating tasks: batch expansion, all-or-nothing validation, snapshots, records.
 
 Every task of a request is compiled first; one invalid task rejects the whole batch (400
 ``task.invalid_spec``, ``details[].path`` like ``tasks[1].benchmarks[0].ref``). Only then are
@@ -129,7 +129,7 @@ def create_tasks(ctx, spec: Dict[str, Any], batch: Optional[Dict[str, Any]], api
     keys = check_keys(_needed_keys(ctx, specs, compiled), api_keys)
     preflight = getattr(ctx.provider, 'preflight', None)
     if preflight is not None:
-        for _, task_spec in specs:  # e.g. tool-call benchmarks need an engine with tool calling (api.md §13)
+        for _, task_spec in specs:  # e.g. tool-call benchmarks need an engine with tool calling
             preflight(task_spec, keys)
     batch_id = new_batch_id()
     created: List[dict] = []

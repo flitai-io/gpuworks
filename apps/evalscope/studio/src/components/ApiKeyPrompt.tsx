@@ -7,7 +7,7 @@ type Pending = { ids: string[]; resolve: (keys: Record<string, string> | null) =
 
 /**
  * Asks for the keys of `key_mode=per_run` endpoints. Keys stay in memory for
- * this one request (api.md §8.1) and are never persisted by the UI.
+ * this one request and are never persisted by the UI.
  */
 export function useApiKeyPrompt(): [ReactNode, (ids: string[]) => Promise<Record<string, string> | null>] {
   const { t } = useTranslation();

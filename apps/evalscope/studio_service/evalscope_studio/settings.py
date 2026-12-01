@@ -1,4 +1,4 @@
-"""Environment variables of Eval Studio (design.md §3.2).
+"""Environment variables of Eval Studio.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -12,6 +12,8 @@
 | ``EVALSCOPE_STUDIO_IMAGE`` | unset | full image reference (``GET /info.offline.image``), put into the offline preparation command |
 | ``EVALSCOPE_STUDIO_BUNDLED_DATASETS`` | unset | directory of datasets baked into the image, seeded into ``MODELSCOPE_CACHE`` at start (``offline.bundle``) |
 | ``EVALSCOPE_OUTPUT_DIR`` | upstream default | task output root; ``evalscope-studio serve --outputs`` sets it |
+| ``GPUWORKS_BASE_PATH`` | ``/`` | path the whole app is served below, e.g. ``/app/evalscope`` (:mod:`.entry`) |
+| ``GPUWORKS_IDENTITY_SECRET`` | unset | key of the platform's identity header; when set, every request but the health check must carry a valid one (:mod:`.entry`) |
 
 The outputs root is the one the patched service uses (``evalscope.service.utils.log.OUTPUT_DIR``):
 studio tasks are ordinary EvalScope work directories there, so the classic task list, log and
@@ -71,10 +73,17 @@ class Settings:
     image: Optional[str] = None
     scheduler_interval: float = 2.0
     start_scheduler: bool = True
+    #: '' (the root) or '/a/b'; see :func:`.entry.normalize_base_path`
+    base_path: str = ''
+    identity_secret: str = ''
 
     @classmethod
     def from_env(cls, **overrides) -> 'Settings':
+        from .entry import ENV_BASE_PATH, ENV_IDENTITY_SECRET, normalize_base_path
+
         values = dict(
+            base_path=normalize_base_path(os.getenv(ENV_BASE_PATH)),
+            identity_secret=os.getenv(ENV_IDENTITY_SECRET) or '',  # the key as given
             library_dir=os.path.abspath(os.getenv('EVALSCOPE_STUDIO_DIR') or DEFAULT_LIBRARY_DIR),
             outputs_dir=os.path.abspath(outputs_dir_from_service()),
             max_parallel=_positive_int('EVALSCOPE_STUDIO_MAX_PARALLEL', DEFAULT_MAX_PARALLEL),

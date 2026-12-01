@@ -1,4 +1,4 @@
-"""Field mapping of ``tool_call`` benchmarks (api.md §13.2): rows -> canonical tool-call records.
+"""Field mapping of ``tool_call`` benchmarks: rows -> canonical tool-call records.
 
 Slots: ``messages`` (a column holding OpenAI chat messages, list or JSON string) or ``input`` (+ optional
 ``system``) for the conversation; ``tools`` (OpenAI tool definitions, required); ``tool_calls`` (the

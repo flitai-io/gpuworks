@@ -1,4 +1,4 @@
-"""Identifier shapes (api.md §0.1) and the time format every API field uses."""
+"""Identifier shapes and the time format every API field uses."""
 
 import re
 import secrets

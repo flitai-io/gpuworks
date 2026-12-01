@@ -1,6 +1,6 @@
 import type { Endpoint, ProxyMode, ProxySettingInput } from "../../api/types";
 
-/** The proxy part of the endpoint form (api.md §2.1). `url` is only what the user typed. */
+/** The proxy part of the endpoint form. `url` is only what the user typed. */
 export type ProxyFormValues = { mode: ProxyMode; url?: string; no_proxy?: string };
 
 export const PROXY_MODES: ProxyMode[] = ["node", "custom", "direct"];

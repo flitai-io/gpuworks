@@ -1,4 +1,4 @@
-"""Scoring routes: catalogs, extractors, judge templates (render + test), Python scorers (api.md §4, §10)."""
+"""Scoring routes: catalogs, extractors, judge templates (render + test), Python scorers."""
 
 import json
 import os
@@ -290,7 +290,7 @@ def test_scorer_crud_and_static_checks(api):
 
 
 def test_scorer_metric_replaces_the_same_benchmark_metric(api):
-    """Not a 400 any more: the scorer's report metric replaces the listed one (api.md §9)."""
+    """Not a 400 any more: the scorer's report metric replaces the listed one."""
     api.post('/scorers', {'name': 'sc', 'report_metric': 'accuracy', 'code': SCORER_CODE})
     up = api.upload([('faq.jsonl', FAQ_JSONL)]).get_json()['upload_id']
     resp = api.post('/benchmarks', {'name': 'faq', 'kind': 'qa', 'upload_id': up, 'mapping': FAQ_MAPPING,

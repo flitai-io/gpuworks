@@ -1,7 +1,7 @@
-"""Who uses a library object (409 ``studio.in_use`` on delete, api.md §0.2).
+"""Who uses a library object (409 ``studio.in_use`` on delete).
 
 An object is in use while a template/draft references it or a task in a state that may still
-read the library (queued, starting, running, stopping; design.md §7). Finished and interrupted
+read the library (queued, starting, running, stopping; ). Finished and interrupted
 tasks run from the snapshot taken at creation (``studio_snapshot/``) and do not count.
 """
 
@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, List, Set, Tuple
 
 Ref = Tuple[str, str]  # (kind, id): kind in endpoint | benchmark | scorer | judge | extractor | suite
 
-#: Task states during which the task may still read library objects (design.md §7).
+#: Task states during which the task may still read library objects.
 UNFINISHED_STATES = ('queued', 'starting', 'running', 'stopping')
 
 

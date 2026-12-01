@@ -1,4 +1,4 @@
-// Mock implementations of the scoring "try it" endpoints (api.md §10).
+// Mock implementations of the scoring "try it" endpoints.
 import type {
   ExtractorTestResponse,
   FilterStep,

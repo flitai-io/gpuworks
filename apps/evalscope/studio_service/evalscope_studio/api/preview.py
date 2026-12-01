@@ -1,4 +1,4 @@
-"""Question preview and input-length statistics (api.md §14); the work is in :mod:`..preview.service`."""
+"""Question preview and input-length statistics; the work is in :mod:`..preview.service`."""
 
 from flask import request
 

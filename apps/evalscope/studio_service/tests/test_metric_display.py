@@ -1,4 +1,4 @@
-"""Every metric of a report carries its score formatted by its own semantics (api.md §11.1)."""
+"""Every metric of a report carries its score formatted by its own semantics."""
 from evalscope_studio.results.reports import _metric_entry
 
 

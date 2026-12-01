@@ -10,7 +10,7 @@
     "ifeval": "opencompass/ifeval",
     "math_500": "AI-ModelScope/MATH-500"
   },
-  "comment": "Datasets baked into the EvalScope image (build/apps/evalscope/README.md §6). Files are pinned by sha256; refresh with `evalscope-studio bundle-datasets --write-lock` and review the diff.",
+  "comment": "Datasets baked into the EvalScope image (see README.md). Files are pinned by sha256; refresh with `evalscope-studio bundle-datasets --write-lock` and review the diff.",
   "datasets": {
     "AI-ModelScope/MATH-500": {
       "dropped": [
@@ -94,6 +94,10 @@
         "dataset_infos.json": {
           "sha256": "ac26338bd9165ad29c6a89bf5202f3a758d1294f26f23618651ef4652d51fae3",
           "size": 229
+        },
+        "eval.yaml": {
+          "sha256": "be158740a5290bfd278851e9e68fc9b3a201db8347ae9a0bcb8238560f301b07",
+          "size": 770
         }
       },
       "revision": "master"

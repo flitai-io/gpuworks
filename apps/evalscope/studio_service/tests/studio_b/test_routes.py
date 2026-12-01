@@ -1,4 +1,4 @@
-"""Route inventory for the routes this package mounts (api.md §12 subset) and the shared error shapes."""
+"""Route inventory for the routes this package mounts and the shared error shapes."""
 
 from conftest import make_app
 from test_benchmarks_api import error_of

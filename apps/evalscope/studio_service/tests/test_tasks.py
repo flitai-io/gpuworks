@@ -1,4 +1,4 @@
-"""Tasks (api.md §8): creation, batches, scheduling limit, stop/resume/rerun/clone/delete, restart rules.
+"""Tasks: creation, batches, scheduling limit, stop/resume/rerun/clone/delete, restart rules.
 
 The scheduler runs real spawn subprocesses through the patched ``run_in_subprocess``; the worker is a
 stand-in from ``fake_workers`` (no evaluation) so lifecycle tests are fast and deterministic.

@@ -1,10 +1,10 @@
 """Shared fixtures: a classic service app with Eval Studio mounted on temporary directories.
 
-Runs where EvalScope 1.14 (r3 patches or later) is importable, e.g. inside the image (the image build's test
-stage runs it too):
+Runs where the patched EvalScope 1.14 is importable, e.g. inside the image (the image build's test stage runs it
+too); from the repository root:
 
-    docker run --rm -v $PWD/build/apps/evalscope/studio_service:/src -w /src \
-        gpuworks/evalscope:1.14.0-r4 sh -c 'pip install -q pytest && python -m pytest -q'
+    docker run --rm -v $PWD/apps:/apps -w /apps/evalscope/studio_service \
+        gpuworks/app-evalscope:1.14.0-r7 sh -c 'pip install -q pytest && python -m pytest -q -p no:cacheprovider tests'
 """
 
 import os
@@ -22,6 +22,7 @@ _ENV_TO_CLEAR = (
     'EVALSCOPE_UI_DEFAULT', 'EVALSCOPE_STUDIO_DIR', 'EVALSCOPE_STUDIO_MAX_PARALLEL', 'EVALSCOPE_STUDIO_SCORER_TIMEOUT',
     'EVALSCOPE_STUDIO_STATIC_DIR', 'EVALSCOPE_STUDIO_IMAGE_REVISION',  # the image sets the revision,
     'EVALSCOPE_STUDIO_IMAGE', 'EVALSCOPE_STUDIO_BUNDLED_DATASETS',  # its reference and the bundled datasets
+    'GPUWORKS_BASE_PATH', 'GPUWORKS_IDENTITY_SECRET',  # the platform's entry (tests set them per case)
     'http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY',
 )
 

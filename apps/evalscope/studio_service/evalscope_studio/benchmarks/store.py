@@ -26,9 +26,9 @@ class BenchmarkScoring(BaseModel):
     metrics: List[str] = Field(default_factory=list)
     scorer: Optional[str] = None
     judge_template_id: Optional[str] = None
-    #: qa/mcq: JSON output (constrained decoding, lenient parsing, optional JSON scorer), api.md §13
+    #: qa/mcq: JSON output (constrained decoding, lenient parsing, optional JSON scorer)
     structured: Optional[StructuredOutput] = None
-    #: tool_call: request tool_choice and how calls are matched, api.md §13
+    #: tool_call: request tool_choice and how calls are matched
     tool_call: Optional[ToolMatchOptions] = None
 
 
@@ -94,7 +94,7 @@ def _sha256(path: str) -> str:
 
 
 def column_stats(files: List[Tuple[str, str]]) -> List[Dict[str, Any]]:
-    """Columns of *files* (``[(name, path)]``) in the upload's ``columns`` shape (api.md §9.1)."""
+    """Columns of *files* (``[(name, path)]``) in the upload's ``columns`` shape."""
     stats = ColumnStats()
     for name, path in files:
         try:
@@ -253,7 +253,7 @@ def list_benchmarks(q: Optional[str] = None, kind: Optional[str] = None) -> List
 
 
 def catalog_entries() -> List[Dict[str, Any]]:
-    """Custom benchmarks as ``GET /catalog/benchmarks`` items (api.md §4)."""
+    """Custom benchmarks as ``GET /catalog/benchmarks`` items."""
     from ..scoring import scorers
     out = []
     for entry in sorted(os.listdir(root())):
@@ -447,7 +447,7 @@ class PreviewRequest(BaseModel):
 
 
 def preview(body: PreviewRequest) -> Dict[str, Any]:
-    """Map the given files without saving anything (api.md §9.1)."""
+    """Map the given files without saving anything."""
     from .mapping import rendered_messages
     from .uploads import upload_files
     if not body.upload_id and not body.name:

@@ -13,7 +13,7 @@ export const YAML_DEBOUNCE_MS = 800;
  * Expert YAML view of the compiled TaskConfig. Form → YAML: the compiled text
  * replaces the editor content unless the user is editing it. YAML → form:
  * debounced /validate-yaml turns the edit into `task_config_overrides`;
- * syntax errors stay on this side and never touch the form (ui-pages §3.11).
+ * syntax errors stay on this side and never touch the form.
  */
 export function YamlPane({
   spec,

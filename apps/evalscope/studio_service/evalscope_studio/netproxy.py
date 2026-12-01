@@ -1,4 +1,4 @@
-"""Per-endpoint proxy (api.md §2.1): which proxy, if any, requests to an external endpoint go through.
+"""Per-endpoint proxy: which proxy, if any, requests to an external endpoint go through.
 
 An endpoint's ``proxy`` setting is one of
 
@@ -211,7 +211,7 @@ def node_proxy() -> Dict[str, Any]:
 
 class Route:
     """Where requests to one endpoint go: ``proxy`` (full URL, credentials included, or None = direct)
-    and the public ``view`` (api.md ``ProxyRoute``)."""
+    and the public ``view`` (``ProxyRoute``)."""
 
     def __init__(self, proxy: Optional[str], reason: str, env_var: Optional[str] = None):
         self.proxy = proxy

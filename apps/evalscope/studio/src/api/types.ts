@@ -1,4 +1,4 @@
-// Contract types of the studio API (artifacts/work/2026-10-21-apps/eval-studio/api.md).
+// Contract types of the studio API.
 //
 // Everything the backend models with Pydantic is re-exported from ./generated/contracts (produced by
 // `npm run contracts:generate` from `evalscope_studio.schemas` and the library modules; `npm run drift`
@@ -6,8 +6,8 @@
 // typed backend field say so next to them.
 //
 // The second half is hand-written: responses of the library routes (custom benchmarks, scoring methods,
-// results) that the backend builds as plain dicts, and the patch's own endpoints (README §5/§6). Their
-// shapes are pinned by the backend's literal-JSON tests and api.md.
+// results) that the backend builds as plain dicts, and the patch's own endpoints (see README.md). Their
+// shapes are pinned by the backend's literal-JSON tests.
 
 import type * as G from "./generated/contracts";
 
@@ -25,10 +25,10 @@ export type Bilingual = G.LocalizedText;
 export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 export type Items<T> = { items: T[] };
 
-// §1 info
+// info
 export type StudioInfo = G.Info;
 
-// §2 endpoints
+// endpoints
 export type KeyMode = G.Endpoint["key_mode"];
 export type Endpoint = G.Endpoint;
 /** POST/PUT body (PUT adds `revision`). */
@@ -36,19 +36,19 @@ export type EndpointInput = G.EndpointCreate & { revision?: number };
 /** POST /endpoints/test body: an unsaved configuration (+ the edited endpoint whose stored key may be used). */
 export type EndpointTestInput = G.EndpointTestUnsaved;
 export type EndpointTestResult = G.EndpointTestResult;
-// §2.1 proxy
+// proxy
 export type ProxyMode = G.ProxySetting["mode"];
 export type ProxySetting = G.ProxySetting;
 export type ProxySettingInput = G.ProxySettingRequest;
 export type ProxyRoute = G.ProxyRoute;
 export type NodeProxy = G.NodeProxy;
 
-// §3 models
+// models
 export type ModelRef = G.PlatformModelRef | G.EndpointModelRef;
 export type ModelGroup = G.ModelGroup;
 export type ModelsResponse = G.ModelsResponse;
 
-// §4 catalog
+// catalog
 export type Requirement = G.CatalogBenchmark["requires"][number];
 export type CatalogBenchmark = Omit<G.CatalogBenchmark, "description"> & {
   description: Bilingual;
@@ -56,12 +56,12 @@ export type CatalogBenchmark = Omit<G.CatalogBenchmark, "description"> & {
   meta?: Record<string, unknown>;
 };
 
-// §5 spec
+// spec
 export type BenchmarkArgs = G.DatasetArgs;
 export type SpecBenchmark = Omit<G.BenchmarkItem, "args"> & { args: BenchmarkArgs };
 export type SpecParams = G.SpecParams;
 export type JudgeStrategy = G.JudgeSelection["strategy"];
-/** `structured`/`tool_call` (api.md §13) are optional on the wire (null = the benchmark's own settings). */
+/** `structured`/`tool_call` are optional on the wire (null = the benchmark's own settings). */
 export type PerBenchmarkScoring = Omit<G.PerBenchmarkScoring, "structured" | "tool_call"> &
   Partial<Pick<G.PerBenchmarkScoring, "structured" | "tool_call">>;
 export type StudioTaskSpec = Omit<G.StudioTaskSpec, "benchmarks" | "scoring"> & {
@@ -73,14 +73,14 @@ export type CompileResponse = G.CompileResponse;
 export type CompileIssue = G.CompileIssue;
 export type ValidateYamlResponse = Omit<G.ValidateYamlResponse, "compile"> & { compile?: CompileResponse | null };
 
-// §6 suites
+// suites
 export type Suite = Omit<G.Suite, "benchmarks" | "params"> & {
   benchmarks: SpecBenchmark[];
   /** The backend keeps suite params as a free mapping; they are a subset of the spec's params. */
   params: Partial<SpecParams>;
 };
 
-// §7 templates
+// templates
 export type BatchSpec = Omit<G.BatchSettings, "benchmark_sets"> & { benchmark_sets: SpecBenchmark[][] };
 export type TemplateKind = G.Template["kind"];
 export type Template = Omit<G.Template, "spec" | "batch"> & { spec: StudioTaskSpec; batch?: BatchSpec | null };
@@ -91,7 +91,7 @@ export type TemplateInput = Omit<G.TemplateCreate, "spec" | "batch"> & {
   revision?: number;
 };
 
-// §8 tasks
+// tasks
 export type TaskStatus = G.TaskSummary["status"];
 
 export const TASK_STATUSES: TaskStatus[] = [
@@ -126,7 +126,7 @@ export type DraftCreated = G.DraftCreated;
 export type TaskAction = G.TaskActionsRequest["action"];
 export type TaskActionsResponse = G.TaskActionsResponse;
 
-// §9 custom benchmarks (request side)
+// custom benchmarks (request side)
 //
 // The mapping's "exactly one of" rules (input field|template, system field|value, choices fields|field) are
 // validators the JSON Schema cannot express; the UI uses the narrowed unions below. `MappingFits` makes
@@ -144,7 +144,7 @@ export type BenchmarkMapping = {
   id?: FieldRef | null;
   subset?: FieldRef | null;
   keep_fields?: string[] | null;
-  /** tool_call benchmarks (api.md §13) */
+  /** tool_call benchmarks */
   messages?: FieldRef | null;
   tools?: FieldRef | null;
   tool_calls?: FieldRef | null;
@@ -168,7 +168,7 @@ export type BenchmarkInput = Omit<G.BenchmarkUpdate, "revision" | "kind" | "mapp
   scoring: BenchmarkScoring;
 };
 
-// §10 scoring (request side)
+// scoring (request side)
 export type FilterStep = Required<G.FilterStep>;
 /** `filters` must not be empty (the backend says 400; the editor checks before sending). */
 export type ExtractorInput = Omit<G.ExtractorBody, "filters"> & { filters: FilterStep[]; revision?: number };
@@ -180,7 +180,7 @@ export type ScorerTestRequest = Omit<G.ScorerTest, "rows"> & { rows: ScorerExamp
 
 // ---------------------------------------------------------------- hand-written (plain-dict responses)
 
-// §4 catalog: metrics and filters
+// catalog: metrics and filters
 export type ArgSpec = { name: string; type: string; default?: unknown; required?: boolean };
 
 export type MetricInfo = {
@@ -198,7 +198,7 @@ export type MetricsCatalog = { items: MetricInfo[]; report_names: string[] };
 
 export type FilterInfo = { name: string; args: ArgSpec[]; description: Bilingual };
 
-// §9 custom benchmarks
+// custom benchmarks
 export type RowError = { file: string | null; line: number | null; message: string };
 
 export type UploadColumn = {
@@ -251,7 +251,7 @@ export type CanonicalRecord = {
   input: string;
   target: string | string[] | null;
   choices: string[] | null;
-  /** tool_call records (api.md §13) */
+  /** tool_call records */
   tools?: unknown[];
   expected_calls?: { name: string; arguments: Record<string, unknown> }[];
   expect_call?: boolean;
@@ -274,7 +274,7 @@ export type PreviewResponse = {
 
 export type BenchmarkRow = { line: number; file: string; record: CanonicalRecord | null; error: string | null };
 
-// §10.1 extractors
+// extractors
 export type Extractor = {
   id: string;
   builtin: boolean;
@@ -286,7 +286,7 @@ export type Extractor = {
 
 export type ExtractorTestResponse = { results: { input: string; output: string; error: string | null }[] };
 
-// §10.2 judges
+// judges
 export type JudgeTemplate = {
   id: string;
   builtin: boolean;
@@ -325,7 +325,7 @@ export type JudgeTestResult = {
   error: InlineError | null;
 };
 
-// §10.3 scorers
+// scorers
 export type Scorer = {
   name: string;
   description: string;
@@ -361,7 +361,7 @@ export type ScorerTestResponse = {
   rows: ScorerExample[] | null;
 };
 
-// §11 results
+// results
 export type MetricSemantics = {
   kind: string;
   direction: "higher_is_better" | "lower_is_better";
@@ -450,7 +450,7 @@ export type SamplesQuery = {
   status?: "success" | "degraded" | "excluded";
   q?: string;
   sort?: "index" | "score" | "-score" | "latency";
-  /** structured / tool-call error category (api.md §13) */
+  /** structured / tool-call error category */
   error_category?: string;
   page?: number;
   page_size?: number;
@@ -480,7 +480,7 @@ export type CompareSamplesResponse = Page<{
   cells: { task_id: string; extracted: string | null; main_value: number | null }[];
 }>;
 
-// Patch (r3) endpoints the UI calls directly (build/apps/evalscope/README.md §5/§6), not under /api/v1/studio.
+// Patch endpoints the UI calls directly (see README.md), not under /api/v1/studio.
 export type LegacyDataset = {
   name: string;
   type: "general_mcq" | "general_qa";
@@ -498,7 +498,7 @@ export type LegacyDataset = {
 
 export type LegacyDatasetList = { root: string; types: string[]; datasets: LegacyDataset[] };
 
-/** GET /api/v1/datasets/custom/{name}/preview?subset=&limit= (README §5). */
+/** GET /api/v1/datasets/custom/{name}/preview?subset=&limit= (see README.md). */
 export type LegacyDatasetPreview = {
   name: string;
   type: "general_mcq" | "general_qa" | null;
@@ -523,14 +523,14 @@ export type DatasetCacheResponse = {
   cached_benchmarks: string[];
 };
 
-/** POST /api/v1/datasets/cache (README §6): what was imported, and the cache listing after it. */
+/** POST /api/v1/datasets/cache (see README.md): what was imported, and the cache listing after it. */
 export type DatasetCacheImportResponse = {
   imported: string[];
   files: number;
   cache: DatasetCacheResponse;
 };
 
-// §14 question preview and input lengths (generated from evalscope_studio.preview.schemas)
+// question preview and input lengths (generated from evalscope_studio.preview.schemas)
 export type PreviewSet = G.PreviewSet;
 export type PreviewUnit = G.PreviewUnit;
 export type PreviewJob = G.PreviewJob;

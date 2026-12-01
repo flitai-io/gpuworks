@@ -1,4 +1,4 @@
-"""StudioTaskSpec and the compile/validate-yaml exchange (api.md §5)."""
+"""StudioTaskSpec and the compile/validate-yaml exchange."""
 
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -64,9 +64,9 @@ class PerBenchmarkScoring(StudioModel):
     extractor_id: Optional[str] = None
     metrics: Optional[List[Union[str, Dict[str, Any]]]] = None
     scorer: Optional[str] = None
-    #: api.md §13: JSON output settings (``StructuredOutput``) for this benchmark; checked by the library
+    #: JSON output settings (``StructuredOutput``) for this benchmark; checked by the library
     structured: Optional[Dict[str, Any]] = None
-    #: api.md §13: tool-call settings (``ToolMatchOptions``) of a custom tool-call benchmark
+    #: Tool-call settings (``ToolMatchOptions``) of a custom tool-call benchmark
     tool_call: Optional[Dict[str, Any]] = None
 
 

@@ -1,6 +1,6 @@
 """``evalscope-studio bundle-datasets``: build the image's dataset bundle from a lock file (image build only).
 
-The lock (``build/apps/evalscope/datasets-bundled.lock.json`` in the repository) names the bundled
+The lock (``apps/evalscope/datasets-bundled.lock.json`` in the repository) names the bundled
 benchmarks and pins every file of every snapshot by size and sha256. ModelScope dataset snapshots
 are downloaded at their ``master`` revision, so the lock is what makes a build reproducible: when
 ModelScope content changes the build fails instead of shipping different data. Refresh it on
@@ -21,7 +21,7 @@ from .bundle import (MANIFEST_NAME, drop_unusable_metadata, file_digests, iter_s
                      unusable_metadata)
 from .prepare import Downloader, modelscope_download
 
-LOCK_COMMENT = ('Datasets baked into the EvalScope image (build/apps/evalscope/README.md §6). Files are pinned by '
+LOCK_COMMENT = ('Datasets baked into the EvalScope image (see README.md). Files are pinned by '
                 'sha256; refresh with `evalscope-studio bundle-datasets --write-lock` and review the diff.')
 
 

@@ -1,4 +1,4 @@
-"""Evaluation suites (api.md §6). Built-ins (``builtin:*``) are read-only and listed first."""
+"""Evaluation suites. Built-ins (``builtin:*``) are read-only and listed first."""
 
 from .. import errors, suites
 from ..context import current_ctx

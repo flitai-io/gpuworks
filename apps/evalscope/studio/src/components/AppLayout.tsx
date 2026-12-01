@@ -8,6 +8,7 @@ import { listTasks } from "../api/endpoints/tasks";
 import { keyEndpointsOf, resumeWithKeys } from "../utils/resume";
 import { useInfo, useInvalidateTasks } from "../api/hooks/queries";
 import { ACTIVE_STATUSES } from "../api/types";
+import { withBase } from "../basePath";
 import { switchLocale } from "../i18n";
 import { currentLocale, type Locale } from "../utils/locale";
 import { useApiKeyPrompt } from "./ApiKeyPrompt";
@@ -104,7 +105,7 @@ export function AppLayout() {
   const c = counts.data?.counts ?? {};
   const active = ACTIVE_STATUSES.reduce((s, k) => s + (c[k] ?? 0), 0);
   const lng = (i18n.language as Locale) ?? currentLocale();
-  const classicUrl = `${info.data?.classic_url ?? "/dashboard"}?lang=${lng}`;
+  const classicUrl = `${withBase(info.data?.classic_url ?? "/dashboard")}?lang=${lng}`;
 
   const items = NAV.map((n) => ({
     key: n.key,

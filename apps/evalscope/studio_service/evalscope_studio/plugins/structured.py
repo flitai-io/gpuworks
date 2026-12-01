@@ -1,4 +1,4 @@
-"""Structured (JSON) output in the evaluation child, and its compile-time checks (api.md §13).
+"""Structured (JSON) output in the evaluation child, and its compile-time checks.
 
 :class:`StructuredMixin` goes in front of a data adapter (the studio QA/MCQ adapters, or a built-in
 multiple-choice adapter in the child's registry):

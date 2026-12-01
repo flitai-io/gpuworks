@@ -2,7 +2,7 @@
 
 The service runs evaluations in a *spawn* child, so anything registered in the parent (custom
 benchmarks, scorer metrics) does not exist there: the child registers the task's plugins from
-its snapshot first, then calls ``run_task`` (design.md §2.2, constraint 1).
+its snapshot first, then calls ``run_task`` (constraint 1).
 
 payload::
 

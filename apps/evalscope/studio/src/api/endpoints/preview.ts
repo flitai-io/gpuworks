@@ -1,4 +1,4 @@
-// Question preview and input lengths (api.md §14).
+// Question preview and input lengths.
 import { buildQuery, request } from "../client";
 import type { LengthReport, LengthsRequest, PreviewJob, PreviewSamplePage, PreviewSet, StudioTaskSpec } from "../types";
 

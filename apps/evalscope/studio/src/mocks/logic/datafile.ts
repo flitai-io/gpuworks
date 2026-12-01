@@ -1,6 +1,6 @@
 // Mock-side file parsing and field mapping, so the benchmark editor can be
 // demoed and tested end to end without the Python backend. Rules follow
-// api.md §9 (mapping) closely enough to exercise every UI state; the backend
+// the field mapping closely enough to exercise every UI state; the backend
 // remains the authority.
 import { mapToolRow } from "./structured";
 import type {
@@ -265,7 +265,7 @@ export function mapRow(
   return { record, messages, error: null };
 }
 
-/** tool_call rows (api.md §13): the conversation, the tools and the expected calls. */
+/** tool_call rows: the conversation, the tools and the expected calls. */
 function toolRecord(
   mapping: BenchmarkMapping,
   prompt: { prompt_template: string; system_prompt: string | null },

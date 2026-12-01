@@ -4,7 +4,7 @@ import { StudioApiError } from "../api/client";
 import { errorText } from "./ErrorAlert";
 
 /**
- * Save helper for revisioned library objects (api.md §0.1): on 409
+ * Save helper for revisioned library objects: on 409
  * `studio.revision_conflict` asks whether to load the latest version or
  * overwrite (= resubmit with the current revision from `params.current`).
  */

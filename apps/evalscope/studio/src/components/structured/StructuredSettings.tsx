@@ -21,7 +21,7 @@ type ScorerChoice = "metrics" | JsonScorer["type"];
 const pretty = (v: unknown) => JSON.stringify(v, null, 2);
 
 /**
- * JSON output settings of a qa/mcq benchmark (api.md §13): constrained decoding with a JSON Schema
+ * JSON output settings of a qa/mcq benchmark: constrained decoding with a JSON Schema
  * (auto or custom), the answer field the metrics read, fallback, and an optional JSON scorer.
  */
 export function StructuredSettings({

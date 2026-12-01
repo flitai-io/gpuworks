@@ -1,4 +1,4 @@
-"""The task scheduler: queued -> starting -> running -> completed | failed | stopped (design.md §7).
+"""The task scheduler: queued -> starting -> running -> completed | failed | stopped.
 
 One daemon thread per service. Every ``interval`` seconds, or when woken by an event (task created,
 resumed, finished), it starts the oldest ``queued`` tasks (by ``created_at``) while fewer than
@@ -9,7 +9,7 @@ classic ``POST /api/v1/eval/stop`` stops studio tasks too). The final payload go
 ``service_result.json`` through the patch's ``write_result``, same name and shape as the classic
 async tasks.
 
-Restart rules (decision 3 in design.md §13): ``queued`` tasks start again by themselves (the user
+Restart rules: ``queued`` tasks start again by themselves (the user
 already asked for them); tasks that were starting/running/stopping are reported ``interrupted`` and
 wait for the user to resume them; a queued task whose per-run key was lost with the process is
 ``interrupted`` as well (its key must be given again).

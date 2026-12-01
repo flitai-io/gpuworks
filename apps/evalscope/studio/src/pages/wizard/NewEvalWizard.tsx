@@ -88,7 +88,7 @@ export default function NewEvalWizard() {
     else if (model) setStep(1);
   }, [params, suites.data, info.data]);
 
-  // A single platform model is preselected (design §5), whatever the external endpoints list.
+  // A single platform model is preselected, whatever the external endpoints list.
   useEffect(() => {
     if (spec.model || params.get("model") || params.get("from")) return;
     const platform = models.data?.groups.filter((g) => g.source === "platform").flatMap((g) => g.models) ?? [];

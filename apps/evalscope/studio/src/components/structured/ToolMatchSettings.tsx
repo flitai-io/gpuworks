@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { defaultToolMatch, type ToolMatchOptions } from "../../api/structured";
 import { StructuredTryout } from "./StructuredTryout";
 
-/** Tool-call settings of a tool_call benchmark: request tool_choice and how calls are matched (api.md §13). */
+/** Tool-call settings of a tool_call benchmark: request tool_choice and how calls are matched. */
 export function ToolMatchSettings({
   value,
   onChange,

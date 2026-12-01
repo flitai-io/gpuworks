@@ -1,8 +1,8 @@
-"""Contract plumbing: route inventory (api.md §12, task-core part) and the JSON Schema export."""
+"""Contract plumbing: route inventory (task-core part) and the JSON Schema export."""
 
 import json
 
-# api.md §12 rows implemented by the task core; the library side (benchmarks, extractors, judges, scorers,
+# Rows of the route inventory implemented by the task core; the library side (benchmarks, extractors, judges, scorers,
 # catalog metrics/filters, results/compare/CSV) has its own inventory test (tests/studio_b/test_routes.py).
 CORE_ROUTES = {
     ('GET', '/info'),
@@ -64,7 +64,7 @@ def test_export_check_detects_drift(tmp_path):
 
 
 def test_committed_schema_is_current():
-    """build/apps/evalscope/studio/src/api/generated/contracts.schema.json must match the models."""
+    """studio/src/api/generated/contracts.schema.json must match the models."""
     import os
 
     from evalscope_studio.schemas import export

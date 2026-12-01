@@ -1,4 +1,4 @@
-"""Routes and library checks of structured output and tool calls (api.md §13), against the fake engine."""
+"""Routes and library checks of structured output and tool calls, against the fake engine."""
 
 import json
 

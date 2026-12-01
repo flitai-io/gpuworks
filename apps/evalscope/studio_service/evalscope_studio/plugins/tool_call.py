@@ -1,4 +1,4 @@
-"""Tool-call benchmarks: the studio adapter (child side) and the pre-run tool support check (api.md §13).
+"""Tool-call benchmarks: the studio adapter (child side) and the pre-run tool support check.
 
 The adapter sends each row's ``tools`` with the configured ``tool_choice`` and scores the reply's
 ``tool_calls`` with :func:`..scoring.tool_match.match` (``accuracy`` 0/1; the StructuredCheck goes to

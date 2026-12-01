@@ -1,4 +1,4 @@
-"""Tool-call matching: the model's ``tool_calls`` against the expected calls (api.md §13).
+"""Tool-call matching: the model's ``tool_calls`` against the expected calls.
 
 Pure Python, shared by the evaluation child (``plugins.tool_call``) and ``POST /structured/test``.
 A call is ``{"name": str, "arguments": dict | str}``; expected calls come from the dataset in that shape

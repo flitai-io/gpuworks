@@ -5,7 +5,7 @@ import { initI18n } from "../src/i18n";
 import { LOCALE_CHOSEN_KEY, LOCALE_KEY, pickLocale, resolveInitialLocale } from "../src/utils/locale";
 import { renderRoute } from "./utils";
 
-describe("locale resolution (ui-pages §4)", () => {
+describe("locale resolution", () => {
   it("?lang= wins on first load and is remembered", () => {
     expect(resolveInitialLocale("?lang=en", "zh-CN")).toBe("en");
     expect(localStorage.getItem(LOCALE_KEY)).toBe("en");

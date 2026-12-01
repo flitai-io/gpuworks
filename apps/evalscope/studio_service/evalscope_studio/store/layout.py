@@ -1,4 +1,4 @@
-"""Library directory layout, its version marker and migrations (design.md §6).
+"""Library directory layout, its version marker and migrations.
 
 ```
 <library>/VERSION            layout version, an integer; a missing file means 1

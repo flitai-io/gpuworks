@@ -6,7 +6,7 @@ import { errorText } from "../../components/ErrorAlert";
 import { ProgressBar, RelativeTime } from "../../components/misc";
 import { benchmarkLabel } from "../../utils/spec";
 
-/** Thresholds follow the r3 patch's status hints (build/apps/evalscope/README.md §7). */
+/** Thresholds follow the r3 patch's status hints (see README.md). */
 export const STALL_SECONDS = 120;
 export const LOADING_SECONDS = 15;
 

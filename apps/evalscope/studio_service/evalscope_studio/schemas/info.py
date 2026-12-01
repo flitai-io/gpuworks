@@ -1,4 +1,4 @@
-"""``GET /info`` (api.md §1)."""
+"""``GET /info``."""
 
 from typing import List, Literal, Optional
 

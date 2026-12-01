@@ -1,4 +1,4 @@
-"""External OpenAI-compatible endpoints (api.md §2) and the model list (§3)."""
+"""External OpenAI-compatible endpoints and the model list."""
 
 from typing import Dict, List, Literal, Optional
 

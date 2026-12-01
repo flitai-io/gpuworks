@@ -1,4 +1,4 @@
-"""Field mapping: arbitrary source rows -> canonical studio records (api.md §9).
+"""Field mapping: arbitrary source rows -> canonical studio records.
 
 A canonical record is what ``data/<subset>.jsonl`` holds and what the studio adapters read:
 
@@ -395,7 +395,7 @@ SUGGEST_SHOULD = ('should_call', 'should_call_tool', 'need_call', 'call_expected
 
 
 def suggest_mapping(columns: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Heuristic first guess from column names (api.md §9.1 ``suggested``)."""
+    """Heuristic first guess from column names."""
     names = [c['name'] for c in columns]
     lower = {n.lower(): n for n in names}
 

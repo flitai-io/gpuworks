@@ -1,6 +1,6 @@
-"""Task results from EvalScope's report files (api.md §11.1).
+"""Task results from EvalScope's report files.
 
-Layout (design.md §2.4): ``<task>/reports/<model_id>/<dataset>.json`` is a ``report.Report``;
+Layout: ``<task>/reports/<model_id>/<dataset>.json`` is a ``report.Report``;
 ``<task>/reviews/<model_id>/<dataset>_<subset>.jsonl`` holds the per-sample reviews.
 """
 
@@ -236,7 +236,7 @@ def task_results(task_id: str) -> Dict[str, Any]:
         if item['primary'] and item['primary']['score'] is not None:
             scores.append(item['primary']['score'])
     if not any('primary' in b for b in benchmarks):
-        benchmarks = []  # no report at all yet (api.md §11.1)
+        benchmarks = []  # no report at all yet
     mean = sum(scores) / len(scores) if scores else None
     previous = _previous(ctx) if mean is not None else None
     if previous and previous['mean_primary'] is not None:

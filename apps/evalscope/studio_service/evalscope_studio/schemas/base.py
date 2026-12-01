@@ -1,6 +1,6 @@
 """Base classes of the contract models.
 
-Every request/response shape of api.md is a subclass of :class:`StudioModel` in a module of
+Every request/response shape of the studio API is a subclass of :class:`StudioModel` in a module of
 ``evalscope_studio.schemas``; ``python -m evalscope_studio.schemas.export`` collects all of them
 (no registration needed) into one JSON Schema document for the front end.
 """

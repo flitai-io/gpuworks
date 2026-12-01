@@ -1,4 +1,4 @@
-"""A directory of JSON library objects with optimistic concurrency (api.md §0.1).
+"""A directory of JSON library objects with optimistic concurrency.
 
 Two layouts:
 

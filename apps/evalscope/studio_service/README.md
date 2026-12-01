@@ -1,103 +1,142 @@
-# evalscope_studio：Eval Studio 后端
+# evalscope_studio: the Eval Studio backend
 
-设计与契约：[design.md](../../../../artifacts/work/2026-10-21-apps/eval-studio/design.md)、
-[api.md](../../../../artifacts/work/2026-10-21-apps/eval-studio/api.md)（**接口以它为准**）。
-本包挂在补丁后的 EvalScope 服务上（不改上游源码），只依赖镜像里已有的 Flask / Pydantic 2 / PyYAML / requests。
+This package mounts on the patched EvalScope service (it does not change upstream sources) and depends only on what
+the image already has: Flask, Pydantic 2, PyYAML and requests. The HTTP contract is the Pydantic models in `schemas/`
+(plus the modules next to the library code), exported for the front end as `contracts.schema.json`.
 
-## 运行
-
-```bash
-evalscope-studio serve --host 0.0.0.0 --port 9000 --outputs /data/outputs   # 等同 evalscope service + studio
-python -m evalscope_studio serve ...                                         # 未安装 console script 时
-```
-
-`--outputs` 同时写入 `EVALSCOPE_OUTPUT_DIR`（在 import EvalScope 之前），原版的任务列表、日志、停止、报告接口与 studio
-看到同一个输出根目录。环境变量见 `evalscope_studio/settings.py` 文件头（`EVALSCOPE_UI_DEFAULT`、`EVALSCOPE_STUDIO_DIR`、
-`EVALSCOPE_STUDIO_MAX_PARALLEL`、`EVALSCOPE_STUDIO_SANDBOX_POOL`、`EVALSCOPE_STUDIO_SCORER_TIMEOUT`、`EVALSCOPE_STUDIO_STATIC_DIR`、`EVALSCOPE_STUDIO_IMAGE_REVISION`、
-`EVALSCOPE_STUDIO_IMAGE`、`EVALSCOPE_STUDIO_BUNDLED_DATASETS`）。`serve` 建应用前把镜像内置的数据集补种进 `MODELSCOPE_CACHE`（`offline/bundle.py`）。
-
-离线工具（镜像 README §6.1、§6.2）：
+## Run
 
 ```bash
-evalscope-studio prepare-offline --suite quick-checkup sciq -o /out/evalscope-datasets.tar.gz   # 缓存包，给离线环境导入
-evalscope-studio bundle-datasets --lock ../datasets-bundled.lock.json --out /opt/evalscope/datasets-bundled  # 镜像构建用
+evalscope-studio serve --host 0.0.0.0 --port 9000 --outputs /data/outputs   # evalscope service + the studio
+python -m evalscope_studio serve ...                                         # without the console script
 ```
 
-## 包结构
+`--outputs` is also written to `EVALSCOPE_OUTPUT_DIR` (before EvalScope is imported), so the classic task list, log,
+stop and report endpoints and the studio see one outputs root. The environment variables are listed at the top of
+`evalscope_studio/settings.py` (`EVALSCOPE_UI_DEFAULT`, `EVALSCOPE_STUDIO_DIR`, `EVALSCOPE_STUDIO_MAX_PARALLEL`,
+`EVALSCOPE_STUDIO_SANDBOX_POOL`, `EVALSCOPE_STUDIO_SCORER_TIMEOUT`, `EVALSCOPE_STUDIO_STATIC_DIR`,
+`EVALSCOPE_STUDIO_IMAGE_REVISION`, `EVALSCOPE_STUDIO_IMAGE`, `EVALSCOPE_STUDIO_BUNDLED_DATASETS`, `GPUWORKS_BASE_PATH`,
+`GPUWORKS_IDENTITY_SECRET`). Before the app is built, `serve` seeds the datasets baked into the image into
+`MODELSCOPE_CACHE` (`offline/bundle.py`).
+
+Offline tools (see the app README, "Offline use"):
+
+```bash
+evalscope-studio prepare-offline --suite quick-checkup sciq -o /out/evalscope-datasets.tar.gz   # cache pack for an air-gapped server
+evalscope-studio bundle-datasets --lock ../datasets-bundled.lock.json --out /opt/evalscope/datasets-bundled  # image build
+```
+
+## Request entry and security headers
+
+`mount()` wraps the whole WSGI app (classic service and studio) in `entry.EntryMiddleware` and adds
+`security.install_security_headers`:
+
+- **Base path** (`GPUWORKS_BASE_PATH`, `/` by default): `<base>/...` is served with `SCRIPT_NAME=<base>`, so routes,
+  redirects and the two `index.html` rewrites (`ui.py`) all follow it; `<base>` redirects to `<base>/`; any other path
+  is 404 except `/health`, which answers at the root too (the platform probes it there).
+- **Identity** (`GPUWORKS_IDENTITY_SECRET`): when set, every request except `GET /health` must carry a valid, unexpired
+  `X-GPUWorks-Identity` header signed with it (401 with code `identity.missing` / `identity.invalid` /
+  `identity.expired` otherwise). The format is the platform's (`docs/reference/app-format.md`, "Identity header");
+  `tests/test_entry.py` checks it against the platform's golden vector
+  (`apps/internal/runkit/testdata/identity_golden.json`). Unset (off the platform) nothing is checked and the header is
+  ignored.
+- **Cross-origin writes**: POST/PUT/PATCH/DELETE that a browser marks as coming from another origin (`Sec-Fetch-Site`
+  other than `same-origin`/`none`, or an `Origin` that is not the request's host) get 403 `entry.cross_origin`. This
+  covers the classic and patch routes too, which have no custom-header guard of their own.
+- **Headers**: every response gets `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`, and loses the
+  CORS headers upstream adds for every origin. The two app pages get a Content-Security-Policy that allows scripts from
+  the app only; any other HTML, SVG or XML response (generated reports, Plotly charts, media files) gets
+  `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads`, so it
+  runs in an opaque origin.
+
+## Package layout
 
 ```
 evalscope_studio/
 ├── cli.py  __main__.py         evalscope-studio serve / prepare-offline / bundle-datasets
-├── offline/                    离线使用：bundle.py（内置数据集清单、启动补种）、prepare.py（准备包）、build.py（锁文件与镜像构建）
-├── app.py                      mount(app)：注册蓝图、根路径跳转、原版页注入、准备库目录、接线库模块、启动调度器
-├── settings.py  context.py     环境变量；StudioContext（app.extensions['evalscope_studio']，current_ctx()）
-├── errors.py                   StudioError 与通用错误码（api.md §0.2）
-├── ids.py                      ID 形状、名称规则、now_iso()
-├── platform.py                 平台默认端点/key、沙箱探测、数据集特性（包补丁 service.utils）
-├── endpoint_service.py         端点校验、公开视图（不含 key）、模型列表缓存、ModelRef → 地址/key
-├── openai_probe.py             /models 与 1-token chat 连通性测试
-├── netproxy.py                 端点代理（跟随节点 / 指定 / 直连）：路线判定、凭据 0600、评测子进程里给 httpx 挂载代理
-├── hooks.py  library_b.py      任务核心 ↔ 库模块的约定（LibraryProvider）与后端 B 的接线
-├── references.py               库对象被谁引用（删除时 409 studio.in_use）
-├── suites/                     内置评测套餐 builtin.yaml 与派生字段（requires/estimate/available）
-├── ui.py  ui_assets/           /studio/ 静态页（无构建产物时占位页）、classic-link.js 兜底
-├── api/                        Flask 蓝图 /api/v1/studio，每资源一个模块（自动发现）
-│   ├── _bp.py                  蓝图、写请求守卫（X-Studio-Client、Content-Type）、未知路由/405、错误处理
-│   ├── _common.py              body()/respond()/分页/布尔与整数查询参数/require_revision()
+├── offline/                    offline use: bundle.py (bundled dataset manifest, seeding at start), prepare.py (cache packs),
+│                               build.py (lock file and image build)
+├── app.py                      mount(app): blueprints, root redirect, classic page rewrite, security headers, request entry,
+│                               library directory, library modules, scheduler
+├── entry.py  security.py       base path, identity check, cross-origin writes; response headers
+├── settings.py  context.py     environment variables; StudioContext (app.extensions['evalscope_studio'], current_ctx())
+├── errors.py                   StudioError and the generic error codes
+├── ids.py                      identifier shapes, name rules, now_iso()
+├── platform.py                 default endpoint/key of the deployment, sandbox probe, dataset features (patched service.utils)
+├── endpoint_service.py         endpoint validation, public view (no key), model list cache, ModelRef -> URL/key
+├── openai_probe.py             /models and 1-token chat connectivity tests
+├── netproxy.py                 per-endpoint proxy (follow the node / given / direct): route, 0600 credentials, httpx mounts
+│                               in the evaluation child
+├── hooks.py  library_b.py      contract between the task core and the library modules (LibraryProvider) and its wiring
+├── references.py               who uses a library object (409 studio.in_use on delete)
+├── suites/                     built-in evaluation suites builtin.yaml and derived fields (requires/estimate/available)
+├── ui.py  ui_assets/           /studio/ static files (placeholder page without a build), classic-link.js fallback
+├── api/                        Flask blueprint /api/v1/studio, one module per resource (discovered automatically)
+│   ├── _bp.py                  blueprint, write guard (X-Studio-Client, Content-Type), unknown routes/405, error handlers
+│   ├── _common.py              body()/respond()/paging/boolean and integer query parameters/require_revision()
 │   └── info endpoints models catalog compile suites templates tasks
-├── schemas/                    Pydantic 契约模型（每资源一个模块）+ export.py（JSON Schema 导出）
-├── store/                      文件库：fs.py（原子写、exclusive create、safe_join、DirLock）、collection.py（revision）、
-│                               layout.py（VERSION/迁移）、secrets.py（0600 key）
-├── preview/                    题目预览与输入长度（api.md §14）：units（spec → 单元）、render（子进程里由 EvalScope 渲染请求）、
-│                               tokenizers（/tokenize → 本地分词器 → 估算）、jobs（spawn 任务、进度、取消）、cache、stats、service
-└── runner/                     compile.py（spec → TaskConfig）、builtin.py（内置基准事实）、creation.py（单个/批量建任务）、
-                                taskstore.py（studio_task.json、状态推导/恢复规则）、scheduler.py、launch.py（解析 key）、
-                                worker.py（子进程入口）、views.py（摘要/详情/进度）
+├── schemas/                    Pydantic contract models (one module per resource) + export.py (JSON Schema export)
+├── store/                      file library: fs.py (atomic writes, exclusive create, safe_join, DirLock), collection.py
+│                               (revisions), layout.py (VERSION/migrations), secrets.py (0600 keys)
+├── preview/                    question preview and input lengths: units (spec -> units), render (EvalScope renders the
+│                               requests in a child), tokenizers (/tokenize -> local tokenizer -> estimate), jobs, cache, stats
+└── runner/                     compile.py (spec -> TaskConfig), builtin.py (built-in benchmark facts), creation.py (single and
+                                batch task creation), taskstore.py (studio_task.json, status and restart rules), scheduler.py,
+                                launch.py (keys), worker.py (child entry), views.py (summary/detail/progress)
 ```
 
-## 与库模块（后端 B：自定义基准、评分、插件、结果）的接线
+## Wiring of the library modules (custom benchmarks, scoring, plugins, results)
 
-B 的模块（`benchmarks/`、`scoring/`、`plugins/`、`results/`、`api/{benchmarks,scoring,results,custom_routes}.py`、`_compat.py`）
-只经 `_compat.py` 与核心交互。`library_b.install(ctx)` 在 `mount()` 里（注册蓝图之前）完成全部接线，B 不在树里时自动跳过：
+The library modules (`benchmarks/`, `scoring/`, `plugins/`, `results/`, `api/{benchmarks,scoring,results,custom_routes}.py`,
+`_compat.py`) talk to the core only through `_compat.py`. `library_b.install(ctx)` does all of the wiring in `mount()`
+(before the blueprint is registered) and is skipped when the modules are absent:
 
-| 方向 | 内容 | 实现 |
+| Direction | What | How |
 |---|---|---|
-| 核心 → B | `_compat.library_dir/outputs_dir/scorer_timeout` | 指向本 app 的 `Settings` |
-| 核心 → B | 钩子 `resolve_model(ref, api_keys)` | `endpoint_service.resolve`（平台默认 key 只给平台引用；`per_run` 缺 key → `task.api_key_required`），返回 `{api_url, api_key, model, headers}` |
-| 核心 → B | 钩子 `task_dir`、`read_task`、`list_tasks` | `runner.taskstore` 记录 + 推导出的 `status`（含 `interrupted`） |
-| 核心 → B | 钩子 `references_to(kind, id)` | `references.used_by`（模板/草稿 + queued/starting/running/stopping 任务） |
-| 核心 → B | 路由、守卫、错误形状 | `register_custom_routes(bp)` 挂到核心蓝图；`X-Studio-Client`/Content-Type 由 `_bp.py` 检查（`POST /benchmarks/uploads` 在 `MULTIPART_ENDPOINTS`）；B 抛的 `_compat.StudioError` 按同名字段转成 api.md §0.2 形状 |
-| B → 核心 | 编译 | `compile.py` 对每个基准调 `benchmark_entry`，裁判调 `judge_entry`（`model_ref` 在启动时解析成 `judge.models[].api_url/api_key`），`plugins_summary` 给 `/compile.plugins` |
-| B → 核心 | 快照/漂移 | 建任务时 `build_snapshot(spec, <task>/studio_snapshot)`，返回的 revisions 存进 `studio_task.json.snapshot`；详情页 `library_drift(snapshot)` |
-| B → 核心 | 子进程 | worker 在 `run_task` 前调用 `plugins.snapshot:load_plugins(snapshot_dir)`（每个任务都调） |
-| B → 核心 | 目录与清理 | `/catalog/benchmarks` 的自定义条目用 `store.catalog_entries()`；启动时与之后每小时 `uploads.cleanup_expired(force=True)` |
+| core -> library | `_compat.library_dir/outputs_dir/scorer_timeout` | this app's `Settings` |
+| core -> library | hook `resolve_model(ref, api_keys)` | `endpoint_service.resolve` (the deployment's default key only for platform references; `per_run` without a key -> `task.api_key_required`), returns `{api_url, api_key, model, headers}` |
+| core -> library | hooks `task_dir`, `read_task`, `list_tasks` | `runner.taskstore` records plus the derived `status` (including `interrupted`) |
+| core -> library | hook `references_to(kind, id)` | `references.used_by` (templates/drafts + queued/starting/running/stopping tasks) |
+| core -> library | routes, guard, error shape | `register_custom_routes(bp)` on the core blueprint; `X-Studio-Client`/Content-Type checked by `_bp.py` (`POST /benchmarks/uploads` is in `MULTIPART_ENDPOINTS`); a `_compat.StudioError` becomes the studio error shape field by field |
+| library -> core | compile | `compile.py` calls `benchmark_entry` per benchmark and `judge_entry` per judge (`model_ref` resolved at start into `judge.models[].api_url/api_key`); `plugins_summary` feeds `/compile.plugins` |
+| library -> core | snapshot/drift | task creation calls `build_snapshot(spec, <task>/studio_snapshot)`; the returned revisions go into `studio_task.json.snapshot`; the detail page calls `library_drift(snapshot)` |
+| library -> core | child process | the worker calls `plugins.snapshot:load_plugins(snapshot_dir)` before `run_task` (every task) |
+| library -> core | catalog and cleanup | custom entries of `/catalog/benchmarks` from `store.catalog_entries()`; `uploads.cleanup_expired(force=True)` at start and hourly |
 
-核心侧的调用都经 `hooks.LibraryProvider`（方法与 B 的函数一一对应，见 `hooks.py` 文件头），`library_b.BLibrary` 是 B 的适配；
-`tests/fake_library.py` 按同一契约模拟 B，`tests/test_library_b.py` 在 B 的模块就位时跑真实接线（含 spawn 子进程里的端到端评测与续跑）。
+The core calls go through `hooks.LibraryProvider` (one method per library function, see the head of `hooks.py`);
+`library_b.BLibrary` adapts the library modules. `tests/fake_library.py` fakes the same contract, and
+`tests/test_library_b.py` runs the real wiring when the modules are present (including end-to-end evaluations and
+resumes in spawn children).
 
-新增资源模块：在 `api/` 下新建不以 `_` 开头的模块，`api/_bp.load_routes()` 自动 import；契约模型继承 `schemas.base.StudioModel`
-放在 `schemas/`，或像 B 一样放在模块旁边（导出脚本会扫描 `benchmarks/scoring/results/plugins` 下的 Pydantic 模型）。
+A new resource module: add a module not starting with `_` under `api/`; `api/_bp.load_routes()` imports it. Contract
+models subclass `schemas.base.StudioModel` in `schemas/` or next to the module (the exporter scans the Pydantic models
+under `benchmarks/scoring/results/plugins`).
 
-## 契约导出（给前端生成类型）
+## Contract export (types for the front end)
 
 ```bash
 python -m evalscope_studio.schemas.export > ../studio/src/api/generated/contracts.schema.json
-python -m evalscope_studio.schemas.export --check ../studio/src/api/generated/contracts.schema.json   # 漂移检查
+python -m evalscope_studio.schemas.export --check ../studio/src/api/generated/contracts.schema.json   # drift check
 ```
 
-单一 JSON Schema 文档，所有 `StudioModel` 子类在 `$defs` 下按类名导出（`Page<T>` 由前端自定义）。schema 描述的是**响应**：
-有默认值的字段在响应里总会出现，所以在 schema 里是必填（`json_schema_serialization_defaults_required`）；只作请求体的模型继承
-`StudioRequest`，有默认值的字段可省略。前端 `src/api/types.ts` 以原有类型名重新导出生成的类型；镜像构建时 `export --check`
-（模型 → schema）与前端 `npm run drift:ts`（schema → TS）分别守护两半。
+One JSON Schema document; every `StudioModel` subclass is exported under `$defs` by class name (`Page<T>` is defined by
+the front end). The schema describes **responses**: a field with a default is always present in a response, so it is
+required in the schema (`json_schema_serialization_defaults_required`); models used only as request bodies subclass
+`StudioRequest`, whose defaulted fields may be omitted. `src/api/types.ts` in the front end re-exports the generated
+types under their names; the image build guards both halves with `export --check` (models -> schema) and the front
+end's `npm run drift:ts` (schema -> TypeScript).
 
-## 测试
+## Tests
 
-需要能 import EvalScope 1.14（r3 起的补丁）的环境，即镜像本身（镜像构建的 `test` 阶段就这样跑）：
+They need an environment that imports the patched EvalScope 1.14, i.e. the image itself (the image build's `test`
+stage runs them the same way). From the repository root:
 
 ```bash
-docker run --rm -v "$PWD":/src -w /src gpuworks/evalscope:1.14.0-r4 \
-    sh -c 'pip install -q pytest && python -m pytest -q'
+docker run --rm -v "$PWD/apps":/apps -w /apps/evalscope/studio_service gpuworks/app-evalscope:1.14.0-r7 \
+    sh -c 'pip install -q pytest && python -m pytest -q -p no:cacheprovider tests'
 ```
 
-（镜像里没有 pytest；离线时先在有网络的容器里 `pip download pytest` 再挂进去安装，或预先做一个带 pytest 的派生镜像。
-挂载的源码优先于镜像里安装的 `evalscope_studio`。前端目录在旁边时 `test_contract.py` 还会检查提交的 `contracts.schema.json`。）
+The mounted sources take precedence over the `evalscope_studio` installed in the image. `tests/test_entry.py` finds the
+platform's identity golden vector at `../internal/runkit/testdata/identity_golden.json` from the repository (or at
+`../identity_golden.json`, where the image build puts it). With the front-end directory next to it,
+`test_contract.py` also checks the committed `contracts.schema.json`.

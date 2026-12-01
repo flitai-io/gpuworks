@@ -1,4 +1,4 @@
-"""Dry run of a Python scorer in an isolated child process (design.md §8, api.md §10.3).
+"""Dry run of a Python scorer in an isolated child process.
 
 ``python -I sandbox_child.py`` in a fresh temporary directory, with only harmless environment
 variables (no ``*_KEY``/``*_TOKEN``/``*_SECRET``: nothing outside the whitelist is passed), an

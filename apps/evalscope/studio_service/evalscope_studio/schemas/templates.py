@@ -1,4 +1,4 @@
-"""Templates and drafts (api.md §7)."""
+"""Templates and drafts."""
 
 from typing import List, Literal, Optional
 
@@ -12,7 +12,7 @@ TemplateKind = Literal['template', 'draft']
 
 
 class BatchSettings(StudioModel):
-    """Many models × (suites + benchmark sets); one task per combination (api.md §8.1)."""
+    """Many models × (suites + benchmark sets); one task per combination."""
 
     models: List[ModelRef] = Field(default_factory=list)
     suite_ids: List[str] = Field(default_factory=list)

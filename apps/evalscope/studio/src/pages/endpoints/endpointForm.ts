@@ -33,7 +33,7 @@ export function initialValues(ep?: Endpoint | null): EndpointFormValues {
 /**
  * Wire body for create/update/test. `api_key` is only sent when the user typed one
  * (new endpoint, or "replace" on a saved one) and the mode is `saved`; an unchanged
- * saved key is expressed by omitting the field (api.md §2).
+ * saved key is expressed by omitting the field.
  */
 export function toInput(v: EndpointFormValues, sendKey: boolean): EndpointInput {
   const headers: Record<string, string> = {};

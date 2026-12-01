@@ -1,4 +1,4 @@
-"""Tasks (api.md §8)."""
+"""Tasks."""
 
 from typing import Dict, List, Literal, Optional
 

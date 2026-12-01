@@ -1,4 +1,4 @@
-// Mock of the preview routes (api.md §14). Render and count jobs finish after `previewMock.polls` status
+// Mock of the preview routes. Render and count jobs finish after `previewMock.polls` status
 // polls (0 = at once); built-in benchmarks whose catalog entry is not `cached` need `download: true`, which
 // is refused while `db.info.features.datasets_offline === "always"`.
 import { http, HttpResponse } from "msw";

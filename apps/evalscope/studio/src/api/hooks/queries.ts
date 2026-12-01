@@ -59,7 +59,7 @@ export const useTasks = (p: tasks.TaskQuery, opts: { poll?: boolean } = {}) =>
     queryKey: qk.tasks(p),
     queryFn: () => tasks.listTasks(p),
     placeholderData: keepPreviousData,
-    // Poll only while the visible page has active rows (ui-pages §5.2).
+    // Poll only while the visible page has active rows.
     refetchInterval: (q) =>
       opts.poll !== false && q.state.data?.items.some((t) => isActive(t.status)) ? LIST_POLL_MS : false,
   });

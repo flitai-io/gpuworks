@@ -1,4 +1,4 @@
-"""The one error type of the studio API and its wire shape (api.md §0.2).
+"""The one error type of the studio API and its wire shape.
 
 Every handler raises :class:`StudioError` (or lets another exception escape, which
 becomes ``studio.internal``); the blueprint turns it into::
@@ -45,7 +45,7 @@ class StudioError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# Generic errors (api.md §0.2). Resource modules add their own codes with the
+# Generic errors. Resource modules add their own codes with the
 # plain constructor, e.g. StudioError(409, 'task.not_resumable', ...).
 # ---------------------------------------------------------------------------
 

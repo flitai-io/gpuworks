@@ -3,13 +3,13 @@
 The core (store layer, error type, settings, task records, model resolution) lives in its own
 modules; this file names exactly what these feature modules depend on so the seam stays small:
 
-* ``StudioError`` and the error helpers (api.md §0.2 shape);
+* ``StudioError`` and the error helpers;
 * settings: ``library_dir``, ``outputs_dir``, ``scorer_timeout``, ``upload_max_bytes``;
-* atomic JSON files and ``JsonCollection`` (revisioned library objects, api.md §0.1);
+* atomic JSON files and ``JsonCollection`` (revisioned library objects);
 * ``resolve_model`` (ModelRef -> base URL, key, model name) and the task lookup
   (``read_task``/``list_tasks``/``task_dir``) and ``references_to`` (who uses a library object).
 
-Each hook has a default implementation over the documented on-disk layout (design.md §6) and a
+Each hook has a default implementation over the documented on-disk layout and a
 ``set_*`` function so the core can install its own.
 """
 
@@ -32,7 +32,7 @@ ACTIVE_STATES = ('queued', 'starting', 'running', 'stopping')
 
 
 class StudioError(Exception):
-    """An API error with a stable code (api.md §0.2)."""
+    """An API error with a stable code."""
 
     def __init__(self, status: int, code: str, message: str, params: Optional[Dict[str, Any]] = None,
                  details: Optional[List[Dict[str, Any]]] = None):

@@ -1,3 +1,4 @@
+import { withBase } from "../basePath";
 import type { ErrorDetail } from "./types";
 
 export const API_PREFIX = "/api/v1/studio";
@@ -77,7 +78,7 @@ async function parseError(res: Response): Promise<StudioApiError> {
   return new StudioApiError({ code: "studio.bad_response", status: res.status, message: `HTTP ${res.status}` });
 }
 
-/** Low-level request against an absolute path (studio API or patch API). */
+/** Low-level request against an app-absolute path (studio API or patch API), below the app's base path. */
 export async function rawRequest<T>(
   method: Method,
   url: string,
@@ -96,7 +97,8 @@ export async function rawRequest<T>(
   let res: Response;
   try {
     // Absolute URL so Node's fetch (tests) resolves it the same way a browser does.
-    const abs = typeof window !== "undefined" ? new URL(url, window.location.href).toString() : url;
+    const based = withBase(url);
+    const abs = typeof window !== "undefined" ? new URL(based, window.location.href).toString() : based;
     res = await fetch(abs, { method, headers, body: payload, signal: init?.signal, credentials: "same-origin" });
   } catch (e) {
     if ((e as Error)?.name === "AbortError") throw e;
@@ -115,7 +117,8 @@ export function request<T>(method: Method, path: string, body?: unknown, init?: 
   return rawRequest<T>(method, `${API_PREFIX}${path}`, body, init);
 }
 
-export const studioUrl = (path: string) => `${API_PREFIX}${path}`;
+/** A studio API URL for links and downloads (below the base path). */
+export const studioUrl = (path: string) => withBase(`${API_PREFIX}${path}`);
 
 /**
  * multipart upload with progress (XMLHttpRequest, fetch has no upload progress).
@@ -132,7 +135,7 @@ export function uploadFiles<T>(
     for (const f of files) form.append("file", f, f.name);
     for (const [k, v] of Object.entries(extra ?? {})) form.append(k, v);
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
+    xhr.open("POST", withBase(url));
     xhr.setRequestHeader("X-Studio-Client", "1");
     xhr.withCredentials = true;
     xhr.upload.onprogress = (ev) => {

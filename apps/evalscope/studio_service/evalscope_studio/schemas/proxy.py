@@ -1,4 +1,4 @@
-"""Per-endpoint proxy (api.md §2.1): the setting, the route requests take, the node's proxy variables."""
+"""Per-endpoint proxy: the setting, the route requests take, the node's proxy variables."""
 
 from typing import Literal, Optional
 

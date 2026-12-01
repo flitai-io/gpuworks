@@ -1,9 +1,20 @@
 // Injected by the studio backend into the classic EvalScope index.html
-// (`<script src="/studio/classic-link.js" defer>`, design.md §3). Adds a
+// (`<script src=".../studio/classic-link.js" defer>`). Adds a
 // floating "Eval Studio" button; no dependency on the classic UI's DOM.
 (function () {
   if (window.__evalscopeStudioLink) return;
   window.__evalscopeStudioLink = true;
+
+  // The app may be served below a path (/app/<name>/...): the studio is next to
+  // this script, whose URL is <base>/studio/classic-link.js.
+  var base = "";
+  try {
+    var own = new URL((document.currentScript && document.currentScript.src) || "", window.location.href).pathname;
+    var at = own.lastIndexOf("/studio/classic-link.js");
+    if (at > 0) base = own.slice(0, at);
+  } catch {
+    base = "";
+  }
 
   function read(key) {
     try {
@@ -22,7 +33,7 @@
     var l = lang();
     var a = document.createElement("a");
     a.id = "evalscope-studio-link";
-    a.href = "/studio/?lang=" + l;
+    a.href = base + "/studio/?lang=" + l;
     a.textContent = l === "en" ? "New UI · Eval Studio" : "新版界面 · Eval Studio";
     a.title = l === "en" ? "Open Eval Studio" : "打开 Eval Studio";
     a.setAttribute(

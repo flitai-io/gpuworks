@@ -1,6 +1,6 @@
 import type { StudioInfo } from "../api/types";
 
-/** Pack name the command writes; the import form accepts it as a cache pack (README §6). */
+/** Pack name the command writes; the import form accepts it as a cache pack (see README.md). */
 export const OFFLINE_PACK = "evalscope-datasets.tar.gz";
 
 /**
