@@ -65,12 +65,14 @@ func TestFlagsOverrideTheFile(t *testing.T) {
 		DataDir: "/file/data", TrustedProxies: []string{"10.0.0.0/8", "::1/128"},
 		MetricsRetention: "168h", UdockerBundleSource: "/bundle",
 		SessionIdleTimeout: "2h", SessionMaxLifetime: "72h",
+		AppsListen: []string{"10.0.0.1:28801-28802"},
 	}
 	cfg := app.DefaultConfig()
 	applyServerConfig(&cfg, file, map[string]bool{})
 	if len(cfg.Listen.Console) != 1 || cfg.ListenOverridden || cfg.DataDir != "/file/data" ||
 		cfg.TrustedProxies != "10.0.0.0/8,::1/128" || cfg.MetricsRetention != 168*time.Hour ||
-		cfg.UdockerBundleSource != "/bundle" || cfg.SessionIdleTimeout != 2*time.Hour || cfg.SessionMaxLifetime != 72*time.Hour {
+		cfg.UdockerBundleSource != "/bundle" || cfg.SessionIdleTimeout != 2*time.Hour || cfg.SessionMaxLifetime != 72*time.Hour ||
+		len(cfg.AppsListen) != 1 || cfg.AppsListen[0] != "10.0.0.1:28801-28802" {
 		t.Fatalf("file values = %+v", cfg)
 	}
 
