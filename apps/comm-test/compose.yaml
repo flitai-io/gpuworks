@@ -21,6 +21,7 @@ services:
       GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
       GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8081}
       GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
     ports:
       - "127.0.0.1:${GPUWORKS_WEB_PORT:-8081}:${GPUWORKS_WEB_PORT:-8081}"
     volumes:
@@ -29,6 +30,29 @@ services:
       web:
         health_path: /healthz
         base_path: true
+        pages:
+          - key: run
+            path: /run
+            title:
+              en: "Communication test run"
+              zh: "通信测试运行"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Run ID"
+                  zh: "运行 ID"
+      api:
+        - name: runs
+          path: /api/runs
+          methods: [GET, HEAD]
+          title:
+            en: "Communication test runs"
+            zh: "通信测试运行记录"
+          description:
+            en: "GET /api/runs lists the runs with their bandwidth tables; GET /api/runs/<id> is one run with the end of its log."
+            zh: "GET /api/runs 列出历次运行及带宽表；GET /api/runs/<id> 是一次运行及其日志末尾。"
       volume_labels:
         /data:
           en: "Run records (read-only)"

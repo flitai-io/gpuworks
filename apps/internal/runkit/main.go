@@ -63,6 +63,9 @@ func (a App) serve(ctx context.Context, dataDir string, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
+	base, _ := NormalizeBasePath(cfg.BasePath)
+	secret, _ := lookup(EnvIdentitySecret)
+	h = SecurityHeaders(RequireIdentity(h, secret, "/healthz", base+"healthz"))
 	logf("serving %s on %s under %s", dataDir, cfg.Addr(), cfg.BasePath)
 	return Serve(ctx, cfg.Addr(), h)
 }

@@ -5,8 +5,11 @@
 package apptest
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/apps/internal/runkit"
@@ -134,4 +137,47 @@ func deref(s *string) string {
 		return "<none>"
 	}
 	return *s
+}
+
+// OffersRuns fails unless the app's resident service offers its run records
+// to other apps the way runkit's viewer serves them: the API runs below
+// /api/runs (GET and HEAD only), the page run at /run taking the required
+// id, and the identity secret passed through (runkit.App checks the header
+// with it); and viewer serving each below base.
+func OffersRuns(t *testing.T, spec *appspec.Spec, viewer http.Handler, base, runID string) {
+	t.Helper()
+	web := spec.Resident()
+	if web == nil || web.Web == nil {
+		t.Fatal("no resident web service")
+	}
+	if len(web.APIs) != 1 || web.APIs[0].Name != "runs" || web.APIs[0].Path != "/api/runs" || !slices.Equal(web.APIs[0].Methods, []string{"GET", "HEAD"}) {
+		t.Fatalf("apis %+v", web.APIs)
+	}
+	page, ok := web.Web.Page("run")
+	if !ok || page.Path != "/run" || len(page.Params) != 1 || page.Params[0].Name != "id" || !page.Params[0].Required || page.Params[0].Type != appspec.ParamString {
+		t.Fatalf("pages %+v", web.Web.Pages)
+	}
+	env := map[string]string{}
+	for _, e := range web.Environment {
+		env[e.Name] = e.Value
+	}
+	if env[runkit.EnvIdentitySecret] != "${"+appspec.VarIdentitySecret+":-}" {
+		t.Fatalf("environment %s = %q", runkit.EnvIdentitySecret, env[runkit.EnvIdentitySecret])
+	}
+	query, problems := page.Query(map[string]string{"id": runID})
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	for path, want := range map[string]int{
+		base + strings.TrimPrefix(web.APIs[0].Path, "/"):                     http.StatusOK,
+		base + strings.TrimPrefix(web.APIs[0].Path, "/") + "/" + runID:       http.StatusOK,
+		base + strings.TrimPrefix(page.Path, "/") + "?" + query:              http.StatusFound,
+		base + strings.TrimPrefix(page.Path, "/") + "?" + query + "&lang=zh": http.StatusFound,
+	} {
+		rr := httptest.NewRecorder()
+		viewer.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+		if rr.Code != want {
+			t.Errorf("%s: %d, want %d", path, rr.Code, want)
+		}
+	}
 }

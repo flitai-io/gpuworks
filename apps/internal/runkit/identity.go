@@ -99,3 +99,29 @@ func VerifyIdentity(value, secret string, now time.Time) (Identity, error) {
 func RequestIdentity(r *http.Request, secret string) (Identity, error) {
 	return VerifyIdentity(r.Header.Get(IdentityHeader), secret, time.Now())
 }
+
+// RequireIdentity admits only requests the platform forwarded: each must
+// carry a valid identity header (a signed-in account's, or another app's
+// call), except GET and HEAD of the open paths (the platform's health
+// probe, which comes without one). With secret "" (off the platform)
+// there is no identity to check and every request passes.
+func RequireIdentity(next http.Handler, secret string, open ...string) http.Handler {
+	if secret == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			for _, p := range open {
+				if r.URL.Path == p {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+		}
+		if _, err := RequestIdentity(r, secret); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

@@ -384,12 +384,13 @@ func TestAppMain(t *testing.T) {
 	}
 	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	_ = l.Close()
-	app.Lookup = lookupMap(map[string]string{EnvWebHost: "127.0.0.1", EnvWebPort: port})
+	app.Lookup = lookupMap(map[string]string{EnvWebHost: "127.0.0.1", EnvWebPort: port, EnvIdentitySecret: goldenSecret})
 	done := make(chan int, 1)
 	go func() { done <- app.Main([]string{"serve"}, io.Discard, io.Discard) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		resp, err := http.Get("http://127.0.0.1:" + port + "/")
+		// The health probe comes without an identity.
+		resp, err := http.Get("http://127.0.0.1:" + port + "/healthz")
 		if err == nil {
 			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
@@ -402,6 +403,25 @@ func TestAppMain(t *testing.T) {
 			t.Fatal("serve did not come up")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	// With the platform's secret every other request needs an identity.
+	resp, err := http.Get("http://127.0.0.1:" + port + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("without an identity: %d", resp.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+port+"/", nil)
+	req.Header.Set(IdentityHeader, signForTest(Identity{Subject: SubjectApp, App: "a", From: "b", Instance: "x", Expires: time.Now().Add(time.Minute).Unix()}, goldenSecret))
+	if resp, err = http.DefaultClient.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "viewer" {
+		t.Fatalf("with an app's identity: %d %q", resp.StatusCode, body)
 	}
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)

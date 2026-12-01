@@ -201,6 +201,20 @@ func TestViewerUnderEachBasePath(t *testing.T) {
 				t.Fatalf("healthz: %d %q", health.status, health.body)
 			}
 
+			// The declared page "run" opens a run by its id parameter.
+			run := get(t, srv, base+"run?id="+runPassed+"&lang=zh")
+			if run.status != http.StatusFound || run.header.Get("Location") != base+"runs/"+runPassed+"?lang=zh" {
+				t.Fatalf("run page: %d %q", run.status, run.header.Get("Location"))
+			}
+			if run := get(t, srv, base+"run?id="+runPassed+"&lang=fr"); run.header.Get("Location") != base+"runs/"+runPassed {
+				t.Fatalf("run page, other lang: %q", run.header.Get("Location"))
+			}
+			for _, bad := range []string{"run", "run?id=../secret", "run?id=" + strings.Repeat("x", 30)} {
+				if r := get(t, srv, base+bad); r.status != http.StatusNotFound {
+					t.Fatalf("%s: %d", bad, r.status)
+				}
+			}
+
 			var all struct {
 				Runs []RunJSON[testRecord] `json:"runs"`
 			}
