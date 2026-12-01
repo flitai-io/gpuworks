@@ -177,6 +177,16 @@
 - `experience`（`gpuworks experience` 进程：一个带 guard 的控制台、模拟节点 fleet、为所有模拟实例应答的引擎宿主、离线 HF 仓库、种子数据与持续的轻量流量；guard 按路由器自己的路由模式判断请求，写默认拒绝，读默认放行但沿用 `aihelper` 不可读的路由一律拒绝）、
 - `parentwatch`（父进程消失即结束子进程的工作，体验环境与其模拟节点共用）。
 
+## 第一方应用（`apps/`）
+
+按[应用格式](../reference/app-format.md)写的应用，每个目录一份 `compose.yaml`、一个 `Dockerfile` 和一个 Go 二进制（子命令 `serve` 是常驻的运行记录查看页，另一个是任务）。它们各自打成镜像、不经平台也能跑，所以代码不引用平台的 `internal/`（`make check-architecture` 守护，测试支撑包 `apptest` 除外）。
+
+- `gpu-burn`：GPU 烤机，任务 `burn` 包装 gpu-burn，按输出判定每张卡（gpu-burn 有 FAULTY 卡也以 0 退出）。
+- `comm-test`：集合通信测试，任务 `all-reduce` 包装不带 MPI 的 nccl-tests；多机时把 `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT` 翻译成 nccl-tests 的 `NCCL_COMM_ID` 与 `NCCL_TESTS_COMM_*`。
+- `internal/runkit`：应用共用部分：从环境变量读并校验任务参数、在独立进程组里运行被包装的工具并处理 SIGTERM、每次运行一个记录目录（`runs/<id>/`，`result.json` 原子写入）、挂在 `GPUWORKS_BASE_PATH` 下的查看页（严格 CSP、模板转义、运行 id 先校验再经 `os.Root` 读文件）。
+- `internal/nvidia`：经 `nvidia-smi` 与 `CUDA_VISIBLE_DEVICES` 列出任务可见的 NVIDIA GPU。
+- `internal/apptest`：测试支撑：用平台的 `appspec` 检查每个应用的 compose 文件，并逐个比对任务声明的参数与二进制实际读取的参数表。
+
 ## 辅助 cmd
 
 - `cmd/gpuworks-dist`：发布通道目录树的生成与核对（`assemble` 签名索引、`verify` 逐源读回、`newer` 防乱序、`prune` 挑旧版本），由 `scripts/publish_dist.sh` / `make dist-publish` 与 CI `release-publish` 调用；上传用 rclone，本工具不持有存储凭据。
