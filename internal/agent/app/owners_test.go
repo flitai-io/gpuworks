@@ -31,6 +31,7 @@ const (
 	ownRuntime   owner = "runtime"
 	ownNetwork   owner = "network"
 	ownBench     owner = "bench"
+	ownApps      owner = "apps"
 	ownLogs      owner = "logs"
 	ownPlatform  owner = "platform"
 	ownRelay     owner = "relay"
@@ -51,6 +52,7 @@ var owners = map[owner]string{
 	ownRuntime:   "which container runtime the node uses, whether it can use the cards, its proxy",
 	ownNetwork:   "probes and benchmarks of the node's network",
 	ownBench:     "benchmark runs against a served model",
+	ownApps:      "app instances: their containers, gateway endpoints and sandbox endpoints; package apps holds them, the composition root holds its manager outside NodeRuntime",
 	ownLogs:      "instance, node and agent logs, debug sessions",
 	ownPlatform:  "the allocator a node is a guest of: Kubernetes or Slurm",
 	ownRelay:     "the relayed connection between two nodes' transfers; the payload is its own owner's",
@@ -156,6 +158,9 @@ var streamOwners = map[string]owner{
 	proto.StreamCtrl:             ownElsewhere,
 	proto.StreamAgentUpgrade:     ownElsewhere,
 	proto.StreamTelemetry:        ownElsewhere,
+	// Opened by the agent for each connection an app makes to its gateway
+	// endpoint; package conn opens it, package apps uses it.
+	proto.StreamGateway: ownApps,
 }
 
 // stateOwners is the owner of every field the server syncs
@@ -165,6 +170,7 @@ var stateOwners = map[string]owner{
 	"OrphanCleanup": ownInstances, "ReleasedDirGroups": ownInstances, "ReleasedDirDeployments": ownInstances,
 	"ModelFiles": ownModels, "RemovedModelFiles": ownModels,
 	"Benchmarks": ownBench, "RemovedBenchmarks": ownBench,
+	"Apps": ownApps, "RemovedApps": ownApps,
 	"ImageRefs":             ownImages,
 	"Storages":              ownStorage,
 	"RuntimePreference":     ownRuntime,

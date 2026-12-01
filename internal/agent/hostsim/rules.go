@@ -106,6 +106,9 @@ var streamRules = map[string]rule{
 	proto.StreamDiagnosticsRead: allow,
 	// The agent opens telemetry streams itself and never serves one.
 	proto.StreamTelemetry: refuse,
+	// The agent opens gateway streams itself, for apps, which a simulated
+	// node does not run.
+	proto.StreamGateway: refuse,
 
 	proto.StreamPeerRelaySend:    refuse,
 	proto.StreamPeerRelayReceive: refuse,
@@ -134,4 +137,7 @@ var refusedCaps = map[string]bool{
 	proto.CapBenchInteractivity:      true,
 	proto.CapBenchEvidence:           true,
 	proto.CapBenchRequestTimeout:     true,
+	// App containers would run on the real host.
+	proto.CapApps:        true,
+	proto.CapAppsSandbox: true,
 }
