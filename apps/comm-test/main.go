@@ -49,7 +49,7 @@ var detailFS embed.FS
 
 func newViewer(dataDir, basePath string, logf func(string, ...any)) *runkit.Viewer[Result] {
 	return &runkit.Viewer[Result]{
-		Store:      runkit.Store[Result]{DataDir: dataDir, Logf: logf},
+		Store:      runkit.Store[Result]{DataDir: dataDir, App: appName, Logf: logf},
 		BasePath:   basePath,
 		Title:      runkit.Text{EN: "Communication test", ZH: "通信测试"},
 		Summarize:  summarize,

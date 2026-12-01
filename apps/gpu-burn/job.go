@@ -38,7 +38,7 @@ type jobEnv struct {
 // tool for DURATION seconds and write the run record. It returns the job's
 // exit code: 0 only when every visible GPU passed.
 func runBurn(ctx context.Context, env jobEnv) int {
-	rec := &Result{}
+	rec := &Result{GPUs: []GPUResult{}}
 	sess, err := runkit.Begin(env.DataDir, appName, jobName, rec, &rec.Header, env.Stdout, env.Now)
 	if err != nil {
 		fmt.Fprintf(env.Stdout, "[%s] %s: %v\n", appName, runkit.ReasonRecordFailed, err)

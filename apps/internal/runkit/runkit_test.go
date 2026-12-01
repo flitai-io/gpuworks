@@ -337,6 +337,20 @@ func TestFormatting(t *testing.T) {
 	}
 }
 
+func TestStoreKeepsOnlyItsApp(t *testing.T) {
+	data := testData(t)
+	if runs, _ := (Store[testRecord]{DataDir: data, App: "test"}).List(); len(runs) != 2 {
+		t.Fatalf("own app: %d runs", len(runs))
+	}
+	other := Store[testRecord]{DataDir: data, App: "other"}
+	if runs, _ := other.List(); len(runs) != 1 || runs[0].Finished() {
+		t.Fatalf("another app sees %+v, want only the unfinished run", runs)
+	}
+	if _, err := other.Get(runPassed); !errors.Is(err, ErrRunNotFound) {
+		t.Fatalf("another app's record: %v", err)
+	}
+}
+
 func TestAppMain(t *testing.T) {
 	var gotData string
 	app := App{

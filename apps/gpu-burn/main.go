@@ -47,7 +47,7 @@ var detailFS embed.FS
 
 func newViewer(dataDir, basePath string, logf func(string, ...any)) *runkit.Viewer[Result] {
 	return &runkit.Viewer[Result]{
-		Store:      runkit.Store[Result]{DataDir: dataDir, Logf: logf},
+		Store:      runkit.Store[Result]{DataDir: dataDir, App: appName, Logf: logf},
 		BasePath:   basePath,
 		Title:      runkit.Text{EN: "GPU burn-in", ZH: "GPU 烤机"},
 		Summarize:  summarize,

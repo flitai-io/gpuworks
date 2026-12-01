@@ -53,7 +53,7 @@ type jobEnv struct {
 // GPUs, run the collective benchmark once and write the run record. It
 // returns the job's exit code.
 func runTest(ctx context.Context, env jobEnv) int {
-	rec := &Result{World: World{Size: 1}}
+	rec := &Result{World: World{Size: 1}, GPUs: []runkit.Device{}, Ranks: []RankDevice{}, Rows: []Row{}}
 	sess, err := runkit.Begin(env.DataDir, appName, jobName, rec, &rec.Header, env.Stdout, env.Now)
 	if err != nil {
 		fmt.Fprintf(env.Stdout, "[%s] %s: %v\n", appName, runkit.ReasonRecordFailed, err)

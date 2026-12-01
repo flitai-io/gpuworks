@@ -31,6 +31,9 @@ func (e Entry[R]) Finished() bool { return e.Result != nil }
 // symbolic link inside it can reach a file outside.
 type Store[R any] struct {
 	DataDir string
+	// App, when set, keeps only the records this app wrote; another app's
+	// records in the same directory would not decode into R.
+	App string
 	// Logf reports run directories that were skipped; nil discards.
 	Logf func(format string, args ...any)
 }
@@ -128,6 +131,9 @@ func (s Store[R]) read(root *os.Root, id string) (Entry[R], error) {
 	}
 	if h.ID != id || h.Status == "" {
 		return Entry[R]{}, errors.New("result.json does not describe this run")
+	}
+	if s.App != "" && h.App != s.App {
+		return Entry[R]{}, errors.New("result.json is a record of app " + h.App)
 	}
 	var r R
 	if err := json.Unmarshal(data, &r); err != nil {
