@@ -60,7 +60,7 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 			if path == "" { // Struct updates leave zero-valued fields unchanged.
 				path = existing.Path
 			}
-			if err := sharedModelPathConflict(tx, ref, path); err != nil {
+			if err := checkUpsertModelPath(tx, ref, path, mf.Acquisition); err != nil {
 				return err
 			}
 			mf.ID = existing.ID
@@ -80,7 +80,7 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if err := sharedModelPathConflict(tx, ref, mf.Path); err != nil {
+		if err := checkUpsertModelPath(tx, ref, mf.Path, mf.Acquisition); err != nil {
 			return err
 		}
 		if err := tx.Create(mf).Error; err != nil {
@@ -444,10 +444,10 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 			}
 			updates["path"] = path
 		}
-		if err := sharedModelPathConflict(tx, ref, path); err != nil {
+		if err := checkNodeRowAllowed(tx, ref); err != nil {
 			return err
 		}
-		if err := checkNodeRowAllowed(tx, ref); err != nil {
+		if err := checkModelWritePath(tx, ref, path); err != nil {
 			return err
 		}
 		var err error

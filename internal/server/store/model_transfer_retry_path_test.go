@@ -48,7 +48,15 @@ func TestLocalModelTransferRetryRejectsOccupiedAllocatedDirectory(t *testing.T) 
 				if err != nil {
 					t.Fatal(err)
 				}
-				owner, err := f.st.RegisterModelFile(FileRef{ModelID: third.ID, StorageID: f.local.ID, NodeID: f.n1.ID}, filepath.Join(f.local.Path, allocated.Path), 41)
+				// Legacy records can overlap. Registration now refuses this
+				// state, so seed it directly to exercise the retry's own guard.
+				owner := &ModelFile{ModelID: third.ID, StorageID: f.local.ID, NodeID: f.n1.ID,
+					Path: filepath.Join(f.local.Path, allocated.Path), State: proto.MFRegistered,
+					Acquisition: proto.ModelAcquireRegistered, SizeBytes: 41, Downloaded: 41}
+				if err := f.st.db.Create(owner).Error; err != nil {
+					t.Fatal(err)
+				}
+				owner, err = f.st.ModelFileByID(owner.ID)
 				if err != nil {
 					t.Fatal(err)
 				}

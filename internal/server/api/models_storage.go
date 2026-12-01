@@ -322,10 +322,8 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	if err := a.d.Store.CheckModelFileEviction(ref); err != nil {
 		if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, r, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, r, err)
 		} else {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeStoreErr(w, r, err)
 		}
 		return
 	}
@@ -352,10 +350,8 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, r, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, r, err)
 		} else {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeStoreErr(w, r, err)
 		}
 		return
 	}
@@ -391,10 +387,8 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 	if err := a.d.Store.CheckModelFilesInStorage(modelID, storage.ID); err != nil {
 		if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, r, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, r, err)
 		} else {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeStoreErr(w, r, err)
 		}
 		return
 	}

@@ -122,11 +122,30 @@ func TestLocalModelRegistrationKeepsTheExplicitDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []uint{f.model.ID, other.ID} {
-		row, err := f.st.RegisterModelFile(FileRef{ModelID: id, StorageID: f.local.ID, NodeID: f.n1.ID}, "/operator/chosen", 13)
+	ref := FileRef{ModelID: f.model.ID, StorageID: f.local.ID, NodeID: f.n1.ID}
+	var owner *ModelFile
+	for range 2 {
+		row, err := f.st.RegisterModelFile(ref, "/operator/chosen", 13)
 		if err != nil || row.Path != "/operator/chosen" {
 			t.Fatalf("explicit registration=%+v err=%v", row, err)
 		}
+		if owner != nil && row.ID != owner.ID {
+			t.Fatal("registration retry created another file row")
+		}
+		owner = row
+	}
+	// An explicit directory is kept, but cannot be adopted by another model.
+	ref.ModelID = other.ID
+	row, err := f.st.RegisterModelFile(ref, "/operator/chosen", 13)
+	var occupied *ModelFilePathOccupiedError
+	if row != nil || !errors.As(err, &occupied) || occupied.ModelID != f.model.ID || occupied.Path != owner.Path {
+		t.Fatalf("registration reused an occupied directory: row=%+v err=%v", row, err)
+	}
+	if got, err := f.st.ModelFileAt(ref); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("refused registration left a row: %+v err=%v", got, err)
+	}
+	if got, err := f.st.ModelFileByID(owner.ID); err != nil || !reflect.DeepEqual(got, owner) {
+		t.Fatalf("refused registration changed the owner: %+v err=%v", got, err)
 	}
 }
 
