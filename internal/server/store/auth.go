@@ -141,18 +141,30 @@ func (s *Store) ListAPIKeys() ([]APIKey, error) {
 	return ks, err
 }
 
-// UserAPIKeys lists only the recorded user's keys, revoked keys included.
-func (s *Store) UserAPIKeys(userID uint) ([]APIKey, error) {
+// PersonalAPIKeys lists the keys people manage, revoked keys included:
+// every key but the ones app instances reach the gateway with, which are
+// managed with their instance.
+func (s *Store) PersonalAPIKeys() ([]APIKey, error) {
 	var keys []APIKey
-	err := s.reader().Where("user_id = ?", userID).Order("id desc").Find(&keys).Error
+	err := s.reader().Where("NOT " + appOwnedKeys).Order("id desc").Find(&keys).Error
 	return keys, err
 }
 
-// APIKeyOwner returns a key's immutable owner, including a revoked key so
-// its owner may repeat a revoke. It never loads the secret hash.
+// UserAPIKeys lists only the recorded user's personal keys (PersonalAPIKeys),
+// revoked keys included.
+func (s *Store) UserAPIKeys(userID uint) ([]APIKey, error) {
+	var keys []APIKey
+	err := s.reader().Where("user_id = ? AND NOT "+appOwnedKeys, userID).Order("id desc").Find(&keys).Error
+	return keys, err
+}
+
+// APIKeyOwner returns a personal key's immutable owner, including a revoked
+// key so its owner may repeat a revoke. An app instance's key is
+// ErrNotFound: it is revoked by resetting the key or deleting the instance.
+// It never loads the secret hash.
 func (s *Store) APIKeyOwner(prefix string) (uint, error) {
 	var key APIKey
-	err := s.reader().Select("user_id").Where("prefix = ?", prefix).First(&key).Error
+	err := s.reader().Select("user_id").Where("prefix = ? AND NOT "+appOwnedKeys, prefix).First(&key).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, ErrNotFound
 	}

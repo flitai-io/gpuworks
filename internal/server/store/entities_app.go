@@ -1,0 +1,61 @@
+package store
+
+import "time"
+
+// InstalledApp is one installed app (docs/reference/app-format.md): an app's
+// compose file, kept whole. Nothing else about the app is stored; its title,
+// services, capabilities and entry mode are read from the file.
+type InstalledApp struct {
+	Name    string `gorm:"primaryKey;size:40"` // the compose file's name
+	Source  string `gorm:"size:16;not null"`   // approw.SourceBuiltin | approw.SourceImported
+	Trusted bool   `gorm:"not null;default:false"`
+	// Compose is free text: the compose file verbatim, read and written
+	// whole and never queried into. Its only Go type is what appspec.Parse
+	// returns for it (*appspec.Spec).
+	Compose   string `gorm:"type:text;not null"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// TableName keeps the table named after what it holds.
+func (InstalledApp) TableName() string { return "apps" }
+
+// AppInstance is one instance of an installed app. Its desired state is
+// rendered from the app's compose file whenever it is sent.
+type AppInstance struct {
+	ID   string `gorm:"primaryKey;size:16;index:idx_app_instances_node,priority:2;index:idx_app_instances_created,priority:2"` // "app-" + 12 hex
+	Name string `gorm:"size:40;not null;uniqueIndex"`                                                                          // unique slug
+	// App names the installed app; the index serves the instances of one
+	// app (a re-import's generation bump, a delete's check).
+	App string `gorm:"size:40;not null;index"`
+	// NodeID with ID: the node's instances in ID order without a sort (its
+	// desired state, its port allocation, its offline handling).
+	NodeID    uint   `gorm:"not null;index:idx_app_instances_node,priority:1"`
+	StorageID uint   `gorm:"not null;default:0"` // 0: the app keeps no data
+	Desired   string `gorm:"size:16;not null"`   // approw.DesiredRunning | approw.DesiredStopped
+	// Generation increases whenever the container must be recreated.
+	Generation int64 `gorm:"not null;default:1"`
+	// State, Code and Message are the latest observation (proto.AppStatus),
+	// or approw.StatePending / approw.StateNodeOffline set by the server.
+	State   string `gorm:"size:16;not null"`
+	Code    string `gorm:"size:64;not null;default:''"`
+	Message string `gorm:"size:512;not null;default:''"`
+	// EntryPort is the server port in front of the web interface; 0 while
+	// none is assigned. Unique among assigned ports (a partial index).
+	EntryPort   int `gorm:"not null;default:0"`
+	WebPort     int `gorm:"not null;default:0"`
+	GatewayPort int `gorm:"not null;default:0"`
+	// GatewayKeyID is the api_keys row the app reaches the gateway with;
+	// GatewayKeyCipher is that key sealed with the store's secretbox, so the
+	// desired state can hand it to the container.
+	GatewayKeyID     uint   `gorm:"not null;default:0;index"`
+	GatewayKeyCipher string `gorm:"size:512;not null;default:''"`
+	// The sandbox endpoint as the node last reported it.
+	SandboxAvailable   bool   `gorm:"not null;default:false"`
+	SandboxReason      string `gorm:"size:256;not null;default:''"`
+	SandboxContainers  int    `gorm:"not null;default:0"`
+	SandboxMemoryBytes int64  `gorm:"not null;default:0"`
+	// CreatedAt with ID orders the management list without a sort.
+	CreatedAt time.Time `gorm:"index:idx_app_instances_created,priority:1"`
+	UpdatedAt time.Time
+}

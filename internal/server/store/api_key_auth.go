@@ -10,13 +10,15 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
-// HasAnyAPIKeyContext observes configured keys without granting request access.
+// HasAnyAPIKeyContext observes configured keys without granting request
+// access. An app instance's gateway key does not count: creating an app
+// instance must not close a gateway its users rely on being open.
 func (s *Store) HasAnyAPIKeyContext(ctx context.Context) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	var count int64
-	if err := s.reader().WithContext(ctx).Model(&APIKey{}).Count(&count).Error; err != nil {
+	if err := s.reader().WithContext(ctx).Model(&APIKey{}).Where("NOT " + appOwnedKeys).Count(&count).Error; err != nil {
 		return false, err
 	}
 	return count > 0, nil
@@ -40,7 +42,7 @@ func (s *Store) AuthenticateAPIKey(ctx context.Context, presented string) (bool,
 	allowed := false
 	err = s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&APIKey{}).Count(&count).Error; err != nil {
+		if err := tx.Model(&APIKey{}).Where("NOT " + appOwnedKeys).Count(&count).Error; err != nil {
 			return err
 		}
 		allowed = count == 0

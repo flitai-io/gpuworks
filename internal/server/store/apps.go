@@ -1,0 +1,164 @@
+package store
+
+import (
+	"errors"
+	"time"
+
+	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+)
+
+// The app methods answer approw's errors. A missing row is both
+// approw.ErrNotFound and ErrNotFound.
+var (
+	ErrAppSourceConflict    = approw.ErrSourceConflict
+	ErrAppInUse             = approw.ErrInUse
+	ErrAppInstanceNameTaken = approw.ErrNameTaken
+	ErrAppNotInstalled      = approw.ErrNotInstalled
+	errAppRowNotFound       = errors.Join(ErrNotFound, approw.ErrNotFound)
+)
+
+// appNotFound makes a store ErrNotFound approw's too.
+func appNotFound(err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return errAppRowNotFound
+	}
+	return err
+}
+
+func (s *Store) publishApp(key, reason string) {
+	if s.Bus != nil {
+		s.Bus.PublishChange(approw.Topic, key, reason)
+	}
+}
+
+func appFromRow(r InstalledApp) approw.App {
+	return approw.App{Name: r.Name, Source: r.Source, Trusted: r.Trusted, Compose: r.Compose,
+		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
+}
+
+// PutApp installs app, or replaces the installed app of that name when it
+// came from the same source. A replacement whose file or trust differs gives
+// every instance of the app a new generation in the same transaction, so its
+// containers are recreated from the new content; one that changes nothing
+// writes nothing. An app installed from another source is left alone
+// (ErrAppSourceConflict).
+func (s *Store) PutApp(app approw.App) (approw.PutResult, error) {
+	var out approw.PutResult
+	now := time.Now().UTC()
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		out = approw.PutResult{}
+		var existing InstalledApp
+		err := tx.Where("name = ?", app.Name).First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			out.Created = true
+			return tx.Create(&InstalledApp{Name: app.Name, Source: app.Source, Trusted: app.Trusted, Compose: app.Compose, CreatedAt: now, UpdatedAt: now}).Error
+		}
+		if err != nil {
+			return err
+		}
+		if existing.Source != app.Source {
+			return ErrAppSourceConflict
+		}
+		if existing.Compose == app.Compose && existing.Trusted == app.Trusted {
+			return nil
+		}
+		out.Replaced = true
+		if err := tx.Model(&InstalledApp{}).Where("name = ?", app.Name).
+			Updates(map[string]any{"compose": app.Compose, "trusted": app.Trusted, "updated_at": now}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&AppInstance{}).Where("app = ?", app.Name).Order("id").Pluck("id", &out.Bumped).Error; err != nil {
+			return err
+		}
+		if len(out.Bumped) == 0 {
+			return nil
+		}
+		return tx.Model(&AppInstance{}).Where("app = ?", app.Name).Updates(newGeneration(now)).Error
+	})
+	if err != nil {
+		return approw.PutResult{}, err
+	}
+	if out.Created || out.Replaced {
+		s.publishApp(approw.CatalogKey(app.Name), approw.ChangeInstalled)
+	}
+	for _, id := range out.Bumped {
+		s.publishApp(id, approw.ChangeContent)
+	}
+	return out, nil
+}
+
+// newGeneration is the update that asks for a new container: generation + 1,
+// pending its node's report unless the node is offline, the old failure
+// cleared.
+func newGeneration(now time.Time) map[string]any {
+	return map[string]any{
+		"generation": gorm.Expr("generation + 1"),
+		"state":      gorm.Expr("CASE WHEN state = ? THEN state ELSE ? END", approw.StateNodeOffline, approw.StatePending),
+		"code":       "", "message": "", "updated_at": now,
+	}
+}
+
+// AppByName returns one installed app, or ErrNotFound.
+func (s *Store) AppByName(name string) (approw.App, error) {
+	var row InstalledApp
+	if err := s.reader().Where("name = ?", name).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return approw.App{}, errAppRowNotFound
+		}
+		return approw.App{}, err
+	}
+	return appFromRow(row), nil
+}
+
+// ListApps returns every installed app by name (the primary key's order).
+func (s *Store) ListApps() ([]approw.App, error) {
+	var rows []InstalledApp
+	if err := s.reader().Order("name").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]approw.App, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, appFromRow(r))
+	}
+	return out, nil
+}
+
+// DeleteApp removes an installed app of the given source. An app with
+// instances is kept (ErrAppInUse); one of another source is
+// ErrAppSourceConflict; none is ErrNotFound.
+func (s *Store) DeleteApp(name, source string) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var existing InstalledApp
+		if err := tx.Where("name = ?", name).First(&existing).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errAppRowNotFound
+			}
+			return err
+		}
+		if existing.Source != source {
+			return ErrAppSourceConflict
+		}
+		var n int64
+		if err := tx.Model(&AppInstance{}).Where("app = ?", name).Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrAppInUse
+		}
+		return tx.Where("name = ?", name).Delete(&InstalledApp{}).Error
+	})
+	if err != nil {
+		return err
+	}
+	s.publishApp(approw.CatalogKey(name), approw.ChangeRemoved)
+	return nil
+}
+
+// AppInstanceCount counts the instances of one installed app (index on app).
+func (s *Store) AppInstanceCount(app string) (int, error) {
+	var n int64
+	err := s.reader().Model(&AppInstance{}).Where("app = ?", app).Count(&n).Error
+	return int(n), err
+}
