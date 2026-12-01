@@ -2,6 +2,7 @@ package apps
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -101,6 +102,51 @@ type rig struct {
 	// ready is each node's storage report so far: a report is the node's
 	// whole list.
 	ready map[uint][]proto.StorageStatus
+	// planner plans the ranks of runs over several nodes.
+	planner *fakePlanner
+}
+
+// fakePlanner is the network as runs over several nodes see it: every node
+// at 10.0.0.<id> on one Ethernet compute network (rdma: a host RDMA one),
+// unless err refuses the group (as nodes on different networks are);
+// vendorless names nodes whose cards' vendor runs no multi-node jobs. calls
+// counts the plans.
+type fakePlanner struct {
+	mu         sync.Mutex
+	err        error
+	rdma       bool
+	vendorless map[uint]bool
+	calls      int
+}
+
+func (p *fakePlanner) PlanRanks(nodeIDs []uint, withCards bool) ([]RankPlan, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	if p.err != nil {
+		return nil, p.err
+	}
+	out := make([]RankPlan, 0, len(nodeIDs))
+	for _, id := range nodeIDs {
+		plan := RankPlan{NodeID: id, Address: fmt.Sprintf("10.0.0.%d", id),
+			Env: map[string]string{"NCCL_SOCKET_IFNAME": "eth1", "GLOO_SOCKET_IFNAME": "eth1", "NCCL_IB_DISABLE": "1"}}
+		if p.rdma {
+			plan.Env = map[string]string{"NCCL_SOCKET_IFNAME": "eth1", "NCCL_IB_DISABLE": "0", "NCCL_NET": "IB", "NCCL_IB_HCA": "mlx5_0:1"}
+			plan.DockerArgs = []string{"--device", "/dev/infiniband", "--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK"}
+		}
+		out = append(out, plan)
+	}
+	return out, nil
+}
+
+func (p *fakePlanner) NetworkGroups(nodeIDs []uint) ([]NetworkGroup, map[uint]RankNode, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	info := map[uint]RankNode{}
+	for _, id := range nodeIDs {
+		info[id] = RankNode{Groups: []string{"network-7", "management"}, VendorOK: !p.vendorless[id]}
+	}
+	return []NetworkGroup{{Key: "network-7", Name: "rdma-a", Type: "host_rdma"}, {Key: "management", Name: "management", Type: "host_ethernet"}}, info, nil
 }
 
 func newRig(t *testing.T) *rig {
@@ -116,7 +162,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	st.SetSecretbox(box)
-	r := &rig{st: st, bus: b, nodes: newFakeNodes()}
+	r := &rig{st: st, bus: b, nodes: newFakeNodes(), planner: &fakePlanner{vendorless: map[uint]bool{}}}
 	if r.a, err = st.RegisterNode("node-a", store.HashToken("ta"), "host-a"); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +171,7 @@ func newRig(t *testing.T) *rig {
 	}
 	r.svc = New(Options{Store: st, Nodes: r.nodes, Bus: b, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		IdentitySecret: func(id string) string { return "identity-" + id },
+		Ranks:          r.planner,
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			r.plans = append(r.plans, image)
 			if r.planErr != nil {

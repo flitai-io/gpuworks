@@ -2,6 +2,8 @@ package apps
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -11,28 +13,34 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// What a node is told about its job runs: each run that has not ended,
-// rendered from its app's compose file as the instance's resident service
-// is (the same data directories), and each kept run that has, by ID, so the
-// node keeps its container (its logs) and starts nothing for it.
+// What a node is told about its job runs: for each run with a rank on it
+// that has not ended, that rank rendered from its app's compose file as the
+// instance's resident service is (the same data directories), and each
+// kept run that has, by ID, so the node keeps its container (its logs) and
+// starts nothing for it.
 
 // EnvJobRunID is set in every job run's container to the run's ID, so a job
 // can name what it writes into the data directory after the run.
 const EnvJobRunID = "GPUWORKS_JOB_RUN_ID"
 
-// jobNodeLostAfter is how long a run's node may stay unseen before the run
-// fails with proto.ErrorAppJobNodeLost and its cards go: the wait a lost
-// node's replicas are given before they move (planning.DefaultNodeReplaceAfter).
+// jobNodeLostAfter is how long a rank's node may stay unseen before the
+// rank fails with proto.ErrorAppJobNodeLost (and with it the run, whose
+// other ranks are canceled, its cards going when they have ended): the wait
+// a lost node's replicas are given before they move
+// (planning.DefaultNodeReplaceAfter).
 var jobNodeLostAfter = 10 * time.Minute
 
 // jobSweepEvery is how often the runs on offline nodes are looked at.
 var jobSweepEvery = time.Minute
 
-// renderJobRun is what run's node runs for it: the job's service with the
-// instance's data directories and the run's parameters substituted
+// renderJobRun is what the node of rank runs for run: the job's service
+// with the instance's data directories and the run's parameters substituted
 // (appspec Resolve), each parameter in the environment under its own name
-// as well, and the cards the run holds.
-func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run approw.JobRun) (proto.AppJobRun, error) {
+// as well, and the cards the rank holds. A rank of a run over several nodes
+// also gets the rank variables, substituted and in the environment, and its
+// plan's network selection and container options (plan nil for a
+// single-node run).
+func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run approw.JobRun, rank approw.JobRank, plan *rankPlan) (proto.AppJobRun, error) {
 	svc, ok := spec.Service(run.Job)
 	if !ok || svc.Job == nil {
 		return proto.AppJobRun{}, messages.NewProductError(messages.ErrorAppJobNotFound, "app "+app.Name+" has no job "+run.Job,
@@ -42,23 +50,41 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 	for _, p := range run.Params {
 		given[p.Name] = p.Value
 	}
-	resolved, problems := spec.Resolve(svc.Name, jobValues(app.Name, spec, inst), given)
+	values := jobValues(app.Name, spec, inst)
+	if plan != nil {
+		values.Rank = &plan.values
+	}
+	resolved, problems := spec.Resolve(svc.Name, values, given)
 	if len(problems) > 0 {
 		return proto.AppJobRun{}, unresolved(problems)
 	}
-	out := jobRunHeader(run)
+	out := jobRunHeader(run, rank)
 	out.Image, out.Entrypoint, out.Command = resolved.Image, resolved.Entrypoint, resolved.Command
 	out.HostNetwork = svc.Job.Network == appspec.NetworkHost
+	out.ShmBytes = resolved.ShmBytes
 	env := map[string]string{}
+	if plan != nil {
+		// The network's selection first: the file's own environment may
+		// set any of it otherwise, as a deployment's template may.
+		maps.Copy(env, plan.env)
+	}
 	for _, e := range resolved.Environment {
 		env[e.Name] = e.Value
 	}
-	// Parameters reach the job as variables of their own name, whether or
-	// not the file's environment names them (it names each one it uses).
+	// Parameters, and the rank variables, reach the job as variables of
+	// their own name, whether or not the file's environment names them.
 	for _, p := range run.Params {
 		if _, set := env[p.Name]; !set {
 			env[p.Name] = p.Value
 		}
+	}
+	if plan != nil {
+		for name, value := range rankEnv(plan.values) {
+			if _, set := env[name]; !set {
+				env[name] = value
+			}
+		}
+		out.DockerArgs = append([]string(nil), plan.dockerArgs...)
 	}
 	env[EnvJobRunID] = run.ID
 	out.Env = env
@@ -66,7 +92,7 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 		out.Mounts = append(out.Mounts, proto.AppMount{StorageID: inst.StorageID, Rel: b.Source, Target: b.Target, ReadOnly: b.ReadOnly})
 	}
 	identified := true
-	for _, c := range run.Cards {
+	for _, c := range rank.Cards {
 		out.GPUIndexes = append(out.GPUIndexes, c.Index)
 		out.GPUIdents = append(out.GPUIdents, c.Ident)
 		identified = identified && c.Ident != ""
@@ -77,60 +103,94 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 	return out, nil
 }
 
-// jobRunHeader is what every body of run says: who it is and what the
-// server knows of its course.
-func jobRunHeader(run approw.JobRun) proto.AppJobRun {
-	return proto.AppJobRun{
-		ID: run.ID, Instance: run.InstanceID, App: run.App, Job: run.Job,
-		Done:    proto.AppJobRunFinal(run.State),
-		Started: run.StartedAt != nil, Cancel: run.State == proto.AppJobCanceling,
-		CancelGraceSeconds: proto.DefaultAppJobCancelGrace,
-	}
+// rankPlan is one rank of a run over several nodes as its body renders it.
+type rankPlan struct {
+	values     appspec.RankValues
+	env        map[string]string
+	dockerArgs []string
 }
 
-// desiredRun is run's body for its node. A run that has ended is sent by ID
-// (Done). One whose app was imported again with other content is sent as
-// it was started when its container has run (the node adopts it and never
-// creates another), and ends APP_JOB_CONTENT_CHANGED when it has not: the
-// content it was created from is gone. A file that no longer resolves, or an
-// image no rule lets the node pull, ends a run that has not started the same
-// way. installed caches the apps read for one node's runs.
-func (s *Service) desiredRun(js JobStore, run approw.JobRun, installed func(string) (approw.App, *appspec.Spec, error)) proto.AppJobRun {
-	if proto.AppJobRunFinal(run.State) {
-		return jobRunHeader(run)
+// jobRunHeader is what every body of rank of run says: who it is and what
+// the server knows of its course. A rank is done once it or its run has
+// ended, started once its container was seen running; it is to stop when
+// the run is being canceled, whether a cancel was asked for or another rank
+// failed; and the ranks of a run over several nodes wait for each other
+// until every one has its image.
+func jobRunHeader(run approw.JobRun, rank approw.JobRank) proto.AppJobRun {
+	out := proto.AppJobRun{
+		ID: run.ID, Instance: run.InstanceID, App: run.App, Job: run.Job,
+		Done:    proto.AppJobRunFinal(run.State) || proto.AppJobRunFinal(rank.State),
+		Started: rank.StartedAt != nil, Cancel: run.State == proto.AppJobCanceling,
+		CancelGraceSeconds: proto.DefaultAppJobCancelGrace,
+	}
+	if run.MultiNode() {
+		out.Rank, out.Ranks = rank.Rank, len(run.Ranks)
+		out.WaitForRanks = !allRanksReady(run)
+	}
+	return out
+}
+
+// runRank is run's rank on node; a run read without its ranks (an ended
+// one) reads as its own rank 0.
+func runRank(run approw.JobRun, nodeID uint) approw.JobRank {
+	if rank, ok := run.RankOn(nodeID); ok {
+		return rank
+	}
+	return approw.JobRank{NodeID: run.NodeID, State: run.State, StartedAt: run.StartedAt, Cards: run.Cards}
+}
+
+// desiredRun is the body of run's rank on node. A run or rank that has
+// ended is sent by ID (Done). One whose app was imported again with other
+// content is sent as it was started when the rank's container has run (the
+// node adopts it and never creates another), and the rank fails
+// APP_JOB_CONTENT_CHANGED when it has not: the content it was created from
+// is gone. A file that no longer resolves, a network the ranks no longer
+// share, or an image no rule lets the node pull fail a rank that has not
+// started the same way; on a run over several nodes the others are then
+// canceled. c caches what one pass over runs reads.
+func (s *Service) desiredRun(js JobStore, run approw.JobRun, nodeID uint, c *renderCache) proto.AppJobRun {
+	rank := runRank(run, nodeID)
+	if proto.AppJobRunFinal(run.State) || proto.AppJobRunFinal(rank.State) {
+		return jobRunHeader(run, rank)
 	}
 	end := func(code, message string) proto.AppJobRun {
-		if _, err := js.EndAppJobRun(run.ID, proto.AppJobFailed, code, message); err != nil {
-			s.log.Warn("end job run", "run", run.ID, "err", err)
+		if _, err := js.EndAppJobRunRank(run.ID, rank.Rank, proto.AppJobFailed, code, message); err != nil {
+			s.log.Warn("end job run rank", "run", run.ID, "rank", rank.Rank, "err", err)
 		}
-		run.State = proto.AppJobFailed
-		return jobRunHeader(run)
+		rank.State = proto.AppJobFailed
+		return jobRunHeader(run, rank)
 	}
 	inst, err := s.store.AppInstanceByID(run.InstanceID)
 	if err != nil {
 		return end(messages.ErrorAppInstanceNotFound, "the run's app instance is gone")
 	}
-	app, spec, err := installed(inst.App)
+	app, spec, err := c.installed(inst.App)
 	if err != nil {
 		return end(messages.ErrorAppNotInstalled, "the run's app is not installed")
 	}
 	if contentDigest(app.Compose) != run.ContentDigest {
-		if run.StartedAt != nil {
-			return jobRunHeader(run)
+		if rank.StartedAt != nil {
+			return jobRunHeader(run, rank)
 		}
 		return end(proto.ErrorAppJobContentChanged, "the app was imported again with other content before the job started")
 	}
-	out, err := renderJobRun(app, spec, inst, run)
-	if err != nil {
-		code := messages.ErrorAppSpecUnresolved
-		var product *messages.ProductError
-		if errors.As(err, &product) {
-			code = product.Code()
+	var plan *rankPlan
+	if run.MultiNode() {
+		if plan, err = c.planRank(run, rank); err != nil {
+			if rank.StartedAt != nil {
+				// Its container exists: the node adopts it, whatever
+				// the network says now.
+				return jobRunHeader(run, rank)
+			}
+			return end(codeOf(err, messages.ErrorAppJobComputeGroup), err.Error())
 		}
-		return end(code, err.Error())
 	}
-	if run.StartedAt == nil && s.plan != nil && strings.TrimSpace(out.Image) != "" {
-		candidates, pullErr := s.plan(run.NodeID, out.Image, s.store.ImageCopies(out.Image, spec.ImageSources))
+	out, err := renderJobRun(app, spec, inst, run, rank, plan)
+	if err != nil {
+		return end(codeOf(err, messages.ErrorAppSpecUnresolved), err.Error())
+	}
+	if rank.StartedAt == nil && s.plan != nil && strings.TrimSpace(out.Image) != "" {
+		candidates, pullErr := s.plan(rank.NodeID, out.Image, s.store.ImageCopies(out.Image, spec.ImageSources))
 		if pullErr != nil {
 			return end(proto.ErrorAppImagePull, pullErr.Error())
 		}
@@ -139,27 +199,76 @@ func (s *Service) desiredRun(js JobStore, run approw.JobRun, installed func(stri
 	return out
 }
 
-// installedCache reads each app once for one pass over runs.
-func (s *Service) installedCache() func(string) (approw.App, *appspec.Spec, error) {
-	type entry struct {
-		app  approw.App
-		spec *appspec.Spec
-		err  error
+// codeOf is err's product code, fallback for an error without one.
+func codeOf(err error, fallback string) string {
+	var product *messages.ProductError
+	if errors.As(err, &product) {
+		return product.Code()
 	}
-	seen := map[string]entry{}
-	return func(name string) (approw.App, *appspec.Spec, error) {
-		if e, ok := seen[name]; ok {
-			return e.app, e.spec, e.err
-		}
-		app, spec, err := s.installed(name)
-		seen[name] = entry{app, spec, err}
-		return app, spec, err
+	return fallback
+}
+
+// planRank plans rank of a run over several nodes: its address and network
+// on the network its nodes share now, and rank 0's address and the run's
+// master port to meet at. The run's ranks are planned once per pass.
+func (c *renderCache) planRank(run approw.JobRun, rank approw.JobRank) (*rankPlan, error) {
+	planned, ok := c.plans[run.ID]
+	if !ok {
+		planned.plans, planned.err = c.s.planRanks(run.NodeIDs(), run.GPUCount > 0)
+		c.plans[run.ID] = planned
 	}
+	plans, err := planned.plans, planned.err
+	if err != nil {
+		return nil, err
+	}
+	if rank.Rank < 0 || rank.Rank >= len(plans) {
+		return nil, fmt.Errorf("run %s has no rank %d", run.ID, rank.Rank)
+	}
+	own := plans[rank.Rank]
+	return &rankPlan{
+		values: appspec.RankValues{
+			NNodes: len(plans), NodeRank: rank.Rank, NodeAddr: own.Address,
+			MasterAddr: plans[0].Address, MasterPort: run.MasterPort,
+		},
+		env: own.Env, dockerArgs: own.DockerArgs,
+	}, nil
+}
+
+// renderCache holds what one pass over runs reads once: each app, and the
+// ranks of each run over several nodes as the network plans them.
+type renderCache struct {
+	s     *Service
+	apps  map[string]installedEntry
+	plans map[string]plannedRanks
+}
+
+type installedEntry struct {
+	app  approw.App
+	spec *appspec.Spec
+	err  error
+}
+
+type plannedRanks struct {
+	plans []RankPlan
+	err   error
+}
+
+func (s *Service) newRenderCache() *renderCache {
+	return &renderCache{s: s, apps: map[string]installedEntry{}, plans: map[string]plannedRanks{}}
+}
+
+func (c *renderCache) installed(name string) (approw.App, *appspec.Spec, error) {
+	if e, ok := c.apps[name]; ok {
+		return e.app, e.spec, e.err
+	}
+	app, spec, err := c.s.installed(name)
+	c.apps[name] = installedEntry{app, spec, err}
+	return app, spec, err
 }
 
 // NodeJobRuns is the AppJobRuns of a node's full desired state: one indexed
-// read of the node's runs, each rendered. The caller sends them only to an
-// agent that runs jobs.
+// read of the node's ranks and their runs, each rendered. The caller sends
+// them only to an agent that runs jobs.
 func (s *Service) NodeJobRuns(nodeID uint) ([]proto.AppJobRun, error) {
 	js, err := s.jobStore()
 	if err != nil {
@@ -169,16 +278,17 @@ func (s *Service) NodeJobRuns(nodeID uint) ([]proto.AppJobRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	installed := s.installedCache()
+	c := s.newRenderCache()
 	out := make([]proto.AppJobRun, 0, len(runs))
 	for _, run := range runs {
-		out = append(out, s.desiredRun(js, run, installed))
+		out = append(out, s.desiredRun(js, run, nodeID, c))
 	}
 	return out, nil
 }
 
-// pushJobRun sends one run to its node. A node offline now, or one whose
-// agent runs no jobs, gets it with its next full desired state.
+// pushJobRun sends one run to the node of each of its ranks. A node offline
+// now, or one whose agent runs no jobs, gets it with its next full desired
+// state.
 func (s *Service) pushJobRun(id string) error {
 	js, err := s.jobStore()
 	if err != nil {
@@ -191,31 +301,98 @@ func (s *Service) pushJobRun(id string) error {
 	if err != nil {
 		return err
 	}
-	node, err := s.store.AppNodeByID(run.NodeID)
-	if err != nil {
-		return err
+	c := s.newRenderCache()
+	var failed []string
+	for _, nodeID := range run.NodeIDs() {
+		node, err := s.store.AppNodeByID(nodeID)
+		if err != nil {
+			if !errors.Is(err, approw.ErrNotFound) {
+				failed = append(failed, err.Error())
+			}
+			continue
+		}
+		if !s.nodes.Online(node.UUID) || !hasCap(s.nodes.NodeCaps(node.UUID), proto.CapAppJobs) {
+			continue
+		}
+		body := s.desiredRun(js, run, nodeID, c)
+		if err := s.nodes.PushToNode(node.UUID, proto.StateUpdate{AppJobRuns: []proto.AppJobRun{body}}); err != nil {
+			failed = append(failed, node.Name+": "+err.Error())
+		}
 	}
-	if !s.nodes.Online(node.UUID) || !hasCap(s.nodes.NodeCaps(node.UUID), proto.CapAppJobs) {
-		return nil
+	if len(failed) > 0 {
+		return errors.New("send job run " + id + ": " + strings.Join(failed, "; "))
 	}
-	body := s.desiredRun(js, run, s.installedCache())
-	return s.nodes.PushToNode(node.UUID, proto.StateUpdate{AppJobRuns: []proto.AppJobRun{body}})
+	return nil
 }
 
-// jobEvent acts on one job run change: a run created or canceled is sent to
-// its node; a deleted one was removed by its deleter. A send that fails is
-// retried (failed, keyed by the event key).
+// jobEvent acts on one job run change: a run created, canceled, or whose
+// ranks need their bodies again (they may start, or a rank failed) is sent
+// to its nodes; a deleted one was removed by its deleter. A send that fails
+// is retried (failed, keyed by the event key).
 func (s *Service) jobEvent(key, reason string, failed map[string]bool) {
 	id := strings.TrimPrefix(key, "jobrun:")
 	switch reason {
-	case approw.ChangeJobRunCreated, approw.ChangeJobRunCanceled:
+	case approw.ChangeJobRunCreated, approw.ChangeJobRunCanceled, approw.ChangeJobRunRanks:
 		if err := s.pushJobRun(id); err != nil {
-			s.log.Warn("send job run to its node", "run", id, "err", err)
+			s.log.Warn("send job run to its nodes", "run", id, "err", err)
+			failed[key] = true
+		}
+		if reason != approw.ChangeJobRunCreated {
+			s.cancelUnreachableByID(id)
+		}
+	case approw.ChangeJobRunStatus:
+		// The bus coalesces a backlog by key, newest first, so a ranks
+		// change can arrive as the status change that followed it: what the
+		// ranks are owed is read from the run itself.
+		if err := s.pushIfRanksOwed(id); err != nil {
+			s.log.Warn("send job run to its nodes", "run", id, "err", err)
 			failed[key] = true
 		}
 	case approw.ChangeJobRunDeleted:
 		delete(failed, key)
 	}
+}
+
+// pushIfRanksOwed sends a run over several nodes to its nodes when their
+// bodies have changed since they were sent: every rank is ready and not
+// all have started (the wait is lifted), or the run is being canceled (a
+// rank failed). Sending again is harmless; a node takes a body it has as is.
+func (s *Service) pushIfRanksOwed(id string) error {
+	js, err := s.jobStore()
+	if err != nil {
+		return nil
+	}
+	run, err := js.AppJobRunByID(id)
+	if errors.Is(err, approw.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !run.MultiNode() || proto.AppJobRunFinal(run.State) {
+		return nil
+	}
+	if run.State == proto.AppJobCanceling || (run.StartedAt == nil && allRanksReady(run)) {
+		if err := s.pushJobRun(id); err != nil {
+			return err
+		}
+		s.cancelUnreachableByID(id)
+	}
+	return nil
+}
+
+// cancelUnreachableByID ends the ranks of a canceling run that their nodes
+// never took up and cannot take up now.
+func (s *Service) cancelUnreachableByID(id string) {
+	js, err := s.jobStore()
+	if err != nil {
+		return
+	}
+	run, err := js.AppJobRunByID(id)
+	if err != nil || run.State != proto.AppJobCanceling || !run.MultiNode() {
+		return
+	}
+	s.cancelUnreachable(js, run)
 }
 
 // retryKey sends again what a failed event was about: a job run or an
@@ -227,11 +404,14 @@ func (s *Service) retryKey(key string) error {
 	return s.push(key)
 }
 
-// sweepJobRuns ends the runs whose node is gone: deleted, or offline and
+// sweepJobRuns ends the ranks whose node is gone: deleted, or offline and
 // unseen for jobNodeLostAfter, counted from no earlier than since (when
 // this server started watching, so a restart of the server does not make
-// every offline node lost at once). Their cards are released with the end.
-// It reads the runs that have not ended, through the state index.
+// every offline node lost at once). A run over several nodes whose ranks
+// have not all run within jobStartTimeout of its creation fails with its
+// first rank that has not. The run then follows its ranks (its other ranks
+// canceled, its cards released when all have ended). It reads the runs that
+// have not ended, with their ranks, through the state index.
 func (s *Service) sweepJobRuns(now, since time.Time) {
 	js, err := s.jobStore()
 	if err != nil {
@@ -242,34 +422,77 @@ func (s *Service) sweepJobRuns(now, since time.Time) {
 		s.log.Warn("read job runs that have not ended", "err", err)
 		return
 	}
+	lost := map[uint]string{} // node ID -> why it is lost ("" when it is not)
 	for _, run := range runs {
-		node, err := s.store.AppNodeByID(run.NodeID)
-		if errors.Is(err, approw.ErrNotFound) {
-			s.endLost(js, run, "the run's node was deleted")
-			continue
+		ranks := run.Ranks
+		if len(ranks) == 0 {
+			ranks = []approw.JobRank{runRank(run, run.NodeID)}
 		}
-		if err != nil || s.nodes.Online(node.UUID) {
-			continue
+		for _, rank := range ranks {
+			if proto.AppJobRunFinal(rank.State) {
+				continue
+			}
+			why, seen := lost[rank.NodeID]
+			if !seen {
+				why = s.nodeLost(js, rank.NodeID, run.UpdatedAt, now, since)
+				lost[rank.NodeID] = why
+			}
+			if why != "" {
+				s.endLost(js, run, rank.Rank, why)
+			}
 		}
-		seen, err := js.AppNodeLastSeen(node.ID)
-		if err != nil {
-			continue
-		}
-		at := run.UpdatedAt
-		if seen != nil {
-			at = *seen
-		}
-		if at.Before(since) {
-			at = since
-		}
-		if now.Sub(at) >= jobNodeLostAfter {
-			s.endLost(js, run, "node "+node.Name+" has been offline since "+at.UTC().Format(time.RFC3339))
-		}
+		s.checkStart(js, run, now)
 	}
 }
 
-func (s *Service) endLost(js JobStore, run approw.JobRun, message string) {
-	if _, err := js.EndAppJobRun(run.ID, proto.AppJobFailed, proto.ErrorAppJobNodeLost, message); err != nil {
-		s.log.Warn("end job run on a lost node", "run", run.ID, "err", err)
+// nodeLost says why a node is lost ("" when it is not): deleted, or offline
+// and unseen for jobNodeLostAfter, counted from no earlier than since.
+func (s *Service) nodeLost(js JobStore, nodeID uint, updated, now, since time.Time) string {
+	node, err := s.store.AppNodeByID(nodeID)
+	if errors.Is(err, approw.ErrNotFound) {
+		return "the run's node was deleted"
+	}
+	if err != nil || s.nodes.Online(node.UUID) {
+		return ""
+	}
+	seen, err := js.AppNodeLastSeen(node.ID)
+	if err != nil {
+		return ""
+	}
+	at := updated
+	if seen != nil {
+		at = *seen
+	}
+	if at.Before(since) {
+		at = since
+	}
+	if now.Sub(at) >= jobNodeLostAfter {
+		return "node " + node.Name + " has been offline since " + at.UTC().Format(time.RFC3339)
+	}
+	return ""
+}
+
+// checkStart fails a run over several nodes whose ranks have not all run
+// within jobStartTimeout of its creation: the first rank that has not fails
+// with proto.ErrorAppJobStartTimeout, and the others are canceled.
+func (s *Service) checkStart(js JobStore, run approw.JobRun, now time.Time) {
+	if !run.MultiNode() || run.StartedAt != nil || run.State == proto.AppJobCanceling || now.Sub(run.CreatedAt) < jobStartTimeout {
+		return
+	}
+	for _, rank := range run.Ranks {
+		if rank.StartedAt != nil || proto.AppJobRunFinal(rank.State) {
+			continue
+		}
+		message := fmt.Sprintf("rank %d was not running %s after the run was created", rank.Rank, jobStartTimeout)
+		if _, err := js.EndAppJobRunRank(run.ID, rank.Rank, proto.AppJobFailed, proto.ErrorAppJobStartTimeout, message); err != nil {
+			s.log.Warn("end a job run that did not start in time", "run", run.ID, "rank", rank.Rank, "err", err)
+		}
+		return
+	}
+}
+
+func (s *Service) endLost(js JobStore, run approw.JobRun, rank int, message string) {
+	if _, err := js.EndAppJobRunRank(run.ID, rank, proto.AppJobFailed, proto.ErrorAppJobNodeLost, message); err != nil {
+		s.log.Warn("end job run rank on a lost node", "run", run.ID, "rank", rank, "err", err)
 	}
 }

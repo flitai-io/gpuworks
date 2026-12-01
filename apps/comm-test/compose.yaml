@@ -46,6 +46,11 @@ services:
       MAX_BYTES: ${MAX_BYTES:-128M}
       ITERS: ${ITERS:-20}
       CHECK: ${CHECK:-true}
+      NNODES: ${NNODES:-1}
+      NODE_RANK: ${NODE_RANK:-0}
+      MASTER_ADDR: ${MASTER_ADDR:-127.0.0.1}
+      MASTER_PORT: ${MASTER_PORT:-29500}
+    shm_size: 1g
     volumes:
       - ${GPUWORKS_APP_DATA:-./data}:/data
     deploy:
@@ -71,6 +76,9 @@ services:
           min: 1
           exclusive: true
         network: host
+        nodes:
+          min: 1
+          max: 64
         params:
           - name: TEST
             type: enum

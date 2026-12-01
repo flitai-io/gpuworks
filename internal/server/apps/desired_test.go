@@ -33,7 +33,7 @@ func wantNotes(inst approw.Instance, storage uint, key, basePath string) proto.A
 			{StorageID: storage, Rel: ".gpuworks/apps/notes/" + inst.ID + "/notes", Target: "/shared/notes"},
 		},
 		WebPort: inst.WebPort, HealthPath: "/healthz", GatewayPort: inst.GatewayPort,
-		Sandbox: true, SandboxLimits: &limits,
+		Sandbox: true, SandboxLimits: &limits, ShmBytes: 256 << 20,
 	}
 }
 

@@ -30,4 +30,22 @@ const (
 	// ErrorAppInstanceHasActiveRuns: instance {id} has job runs that have
 	// not ended; cancel them before deleting it.
 	ErrorAppInstanceHasActiveRuns = "APP_INSTANCE_HAS_ACTIVE_RUNS"
+	// ErrorAppJobRanksInvalid: the ranks of a run are not what the job
+	// takes ({reason}: count, with {min}, {max} and {given}: the job runs
+	// on min to max nodes; duplicate_node, with {node}: two ranks on one
+	// node; both_forms: node_uuid or gpu_indexes given beside ranks).
+	ErrorAppJobRanksInvalid = "APP_JOB_RANKS_INVALID"
+	// ErrorAppJobRankGPUsMismatch: rank {rank} names {given} cards where
+	// rank 0 names {want}; every rank of a run holds as many cards.
+	ErrorAppJobRankGPUsMismatch = "APP_JOB_RANK_GPUS_MISMATCH"
+	// ErrorAppJobComputeGroup: the nodes of a multi-node run share no
+	// network that may carry their compute traffic ({reason}: none, mixed
+	// or mismatch; {node}, {other}, {network}, {expected} as the network
+	// API words them).
+	ErrorAppJobComputeGroup = "APP_JOB_COMPUTE_GROUP"
+	// ErrorAppJobMultiNodeVendor: node {node} has {vendor} cards, whose
+	// runs do not span nodes yet.
+	ErrorAppJobMultiNodeVendor = "APP_JOB_MULTI_NODE_VENDOR"
+	// ErrorAppJobRankNotFound: job run {id} has no rank {rank}.
+	ErrorAppJobRankNotFound = "APP_JOB_RANK_NOT_FOUND"
 )

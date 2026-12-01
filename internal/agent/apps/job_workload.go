@@ -6,8 +6,9 @@ import (
 )
 
 // buildJobWorkload is the container of a job run, launched from image: the
-// run's command and environment, its data directories, the node's network
-// when the job asked for it, no restart policy and no probe. The node's
+// run's command and environment, its data directories, its /dev/shm size,
+// the node's network when the job asked for it and the options its compute
+// network needs, no restart policy and no probe. The node's
 // proxy comes first in its environment and TZ is the node's, as for an app
 // instance; the run's own variables win. Its cards are granted after
 // (Config.GrantDevices), through the node's device injection.
@@ -28,6 +29,10 @@ func buildJobWorkload(spec proto.AppJobRun, image string, mounts []runtime.Mount
 		Env:         env,
 		Mounts:      append([]runtime.Mount(nil), mounts...),
 		HostNetwork: spec.HostNetwork,
+		ShmBytes:    spec.ShmBytes,
+		// The compute network's options (RDMA devices and limits), as the
+		// server resolved them for the run's rank.
+		DockerArgs: append([]string(nil), spec.DockerArgs...),
 		// Labels only docker and nerdctl carry; the run is found again by
 		// its container's name on the others.
 		Labels: map[string]string{

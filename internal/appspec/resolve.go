@@ -26,6 +26,10 @@ type Values struct {
 	// IdentitySecret verifies the identity header the entry adds to every
 	// request to the web interface.
 	IdentitySecret string
+	// Rank holds the rank variables of one rank of a multi-node run. Nil
+	// leaves every reference to one at its written default (a one-node run),
+	// and a service that is not a multi-node job ignores it.
+	Rank *RankValues
 }
 
 func (v Values) lookup(name string) string {
@@ -68,6 +72,8 @@ type Resolved struct {
 	Environment []EnvVar
 	// Binds are the service's volumes, parents before what they contain.
 	Binds []Bind
+	// ShmBytes is the service's shm_size, 0 for the runtime's default.
+	ShmBytes int64
 }
 
 // Bind is one data directory bound into the container.
@@ -95,6 +101,11 @@ func (s *Spec) Resolve(service string, v Values, params map[string]string) (Reso
 	for _, name := range PlatformVariables {
 		values[name] = v.lookup(name)
 	}
+	if v.Rank != nil && svc.Job != nil && svc.Job.MultiNode() {
+		for _, name := range RankVariables {
+			values[name] = v.Rank.lookup(name)
+		}
+	}
 	jobParams := resolveParams(&ps, svc, params)
 	for _, name := range svc.platformVariables() {
 		if values[name] == "" {
@@ -111,7 +122,7 @@ func (s *Spec) Resolve(service string, v Values, params map[string]string) (Reso
 		val, ok := values[name]
 		return val, ok
 	}
-	out := Resolved{Service: svc.Name, Image: svc.Image}
+	out := Resolved{Service: svc.Name, Image: svc.Image, ShmBytes: svc.ShmBytes}
 	for _, w := range svc.Entrypoint {
 		out.Entrypoint = append(out.Entrypoint, interpolate(w, lookup))
 	}

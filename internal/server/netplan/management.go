@@ -36,3 +36,11 @@ func managementEndpoint(node Node, role string) (Resolved, bool) {
 		Interface: addr.Interface, IP: addr.IP,
 	}, true
 }
+
+// ComputeOnManagement reports whether a node's management network may carry
+// its compute traffic: what ComputeGroup falls back to when a group shares no
+// compute network of its own.
+func ComputeOnManagement(node Node) bool {
+	_, ok := managementFor(node, RoleCompute)
+	return ok
+}

@@ -62,6 +62,7 @@
 | `command`、`entrypoint` | 可选 | 可选 | 列表或单个字符串。字符串按 compose 的规则分词（不经过 shell）：单引号原样、双引号成组、反斜杠转义下一个字符；未加引号的 `;`、`&`、`\|`、`<`、`>`、`` ` ``、`(`、`)` 报错，需要 shell 就写 `["sh", "-c", "..."]` |
 | `environment` | 可选 | 可选 | 映射或 `NAME=value` 列表；每个变量都要有值（平台不透传宿主机环境），名字不能重复，不能设平台注入的 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`DOCKER_HOST` 和代理变量 |
 | `volumes` | 可选 | 可选 | 只能绑定平台数据目录，见[数据目录](#数据目录) |
+| `shm_size` | 可选 | 可选 | 容器 `/dev/shm` 的大小，见 [shm_size](#shm_size) |
 | `profiles` | 不能有 | 必填 | 非空字符串列表，标出任务 |
 | `ports` | 有 `web` 时可选 | 拒绝 | 平台忽略，见 [ports](#ports) |
 | `build` | 可选 | 可选 | 平台忽略：平台运行发布好的镜像，`build` 留给开发时 `docker compose build`；`image` 仍然必填 |
@@ -85,6 +86,7 @@
 | `privileged` | 应用以非特权方式运行 |
 | `extends` | 一个应用是一个自包含的文件 |
 | `labels` | 容器标签由平台打 |
+| `ipc` | 平台不共享宿主机的 IPC 命名空间；要更大的 `/dev/shm` 就设 `shm_size`（NCCL 的共享内存传输需要它） |
 | 其他键 | 服务只接受上一张表里的键 |
 
 ### ports
@@ -103,6 +105,12 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 ### 设备声明
 
 任务可以带 `deploy.resources.reservations.devices`、`gpus`、`devices` 或 `runtime`，让 `docker compose run` 时容器拿到 GPU；在平台上设备由调度器按 `x-gpuworks.job.gpus` 分配，这些声明被忽略。`deploy` 里只允许 `resources.reservations.devices`，其他内容（`replicas`、`resources.limits` 等）报 `APP_DEPLOY_UNSUPPORTED`。常驻服务不分配 GPU，带任何一种设备声明都报 `APP_DEVICES_ON_RESIDENT`。
+
+### shm_size
+
+容器的 `/dev/shm` 默认只有运行时给的很小一块（Docker 为 64 MiB），NCCL 的共享内存传输等会因此失败。常驻服务和任务都可以写 `shm_size`，写法与 compose 一致：整数（字节），或字符串 `<数字>[单位]`，单位是 `b`、`k`、`m`、`g`、`kb`、`mb`、`gb` 之一（不分大小写，按 1024 进位，如 `1g`、`512m`），不接受小数。大小必须大于 0 且不超过 64 GiB（`APP_SHM_SIZE_RANGE`，参数 `value`、`max`）；写法不对报 `APP_SHM_SIZE_INVALID`（参数 `value`）。这个值不做插值，写变量报 `APP_VARIABLE_FORBIDDEN`。不写就用运行时的默认值。不经平台时 compose 照样按它设置 `/dev/shm`。
+
+`ipc` 一律拒绝（`APP_KEY_UNSUPPORTED`，说明见上面的表）：平台不让应用共享宿主机的 IPC 命名空间，需要更大的共享内存就用 `shm_size`。
 
 ### 数据目录
 
@@ -133,20 +141,74 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 | `title` | 必填，`{en, zh}` |
 | `description` | 可选，`{en, zh}` |
 | `gpus` | `{min: 整数, exclusive: true}`。`min` 默认 1，`0` 表示只用 CPU 的任务；GPU 总是独占的，`exclusive` 可以不写，写了只能是 `true`（`false` 报 `APP_GPUS_SHARED`，共享 GPU 不支持） |
-| `network` | 可选，只能是 `host` |
+| `network` | 可选，只能是 `host`；`nodes.max` 大于 1 时必填 |
+| `nodes` | 可选，`{min, max}`：一次运行可以跨多少个节点，见[多节点任务](#多节点任务)。不写等于 `{min: 1, max: 1}` |
 | `params` | 可选，参数列表，见下表 |
 
 参数经同名的环境变量传给任务：
 
 | 字段 | 说明 |
 |---|---|
-| `name` | 必填，环境变量名 `[A-Z][A-Z0-9_]*`，不能以 `GPUWORKS_` 开头，同一个任务里不能重复 |
+| `name` | 必填，环境变量名 `[A-Z][A-Z0-9_]*`，不能以 `GPUWORKS_` 开头，不能与[多节点任务的 rank 变量](#rank-变量)同名（`APP_PARAM_NAME_RANK_VARIABLE`，任何任务都一样），同一个任务里不能重复 |
 | `type` | 必填，`string`、`int`、`number`、`bool`（`true`/`false`）或 `enum` |
 | `default` | 可选，必须能按 `type` 解析，在 `min`/`max` 范围内，`enum` 时必须是 `options` 之一 |
 | `required` | 可选，布尔。`true` 且没有默认值时，平台的表单必须填写 |
 | `title`、`description` | 可选，`{en, zh}` |
 | `min`、`max` | 可选，只用于 `int` 与 `number`，`min` 不能大于 `max` |
 | `options` | `enum` 必填且只用于 `enum`：非空、不重复的字符串列表 |
+
+## 多节点任务
+
+`x-gpuworks.job.nodes` 说明一次运行可以跨多少个节点：
+
+```yaml
+x-gpuworks:
+  job:
+    network: host
+    nodes:
+      min: 1
+      max: 64
+```
+
+| 字段 | 说明 |
+|---|---|
+| `min` | 整数，至少 1，默认 1。小于 1 报 `APP_NODES_MIN`（参数 `min`） |
+| `max` | 整数，不小于 `min`，不超过 64，默认等于 `min`。小于 `min` 报 `APP_NODES_RANGE`（参数 `min`、`max`），超过 64 报 `APP_NODES_MAX`（参数 `max`、`limit`） |
+
+`nodes` 里别的键报 `APP_EXTENSION_KEY_UNKNOWN`，值不是整数报 `APP_WRONG_TYPE`。`nodes.max` 大于 1 的任务必须写 `network: host`，让各个节点上的进程能互相连上，否则报 `APP_NODES_NEED_HOST_NETWORK`。不写 `nodes` 的任务是单节点任务。
+
+在平台上，多节点运行从控制台或 API 发起，平台在每个节点上各运行一次这个任务（一个 **rank**），并给每一份设置 rank 变量。
+
+### rank 变量
+
+rank 变量是平台变量之外的第二类由平台提供的变量，只有 `nodes.max` 大于 1 的任务可以引用，名字与推理多机启动用的一致：
+
+| 变量 | 含义 | 必须写的默认值 | 多节点运行里平台给的值 |
+|---|---|---|---|
+| `NNODES` | 这次运行的节点数 | `1` | rank 的个数 |
+| `NODE_RANK` | 本节点的 rank | `0` | 从 0 开始的序号，rank 0 是主节点 |
+| `NODE_ADDR` | 本节点的地址 | 任意 | 本节点在各 rank 共用的计算网络上的地址，没有共用网络时是它的管理地址 |
+| `MASTER_ADDR` | 主节点的地址 | 任意 | rank 0 的节点的同一种地址 |
+| `MASTER_PORT` | 汇合用的端口 | 任意 | 平台在 rank 0 的节点上从应用端口范围里为这次运行预留的端口，运行结束即释放 |
+
+规则：
+
+- 每次引用都必须带默认值（`${NNODES:-1}`），否则报 `APP_PLATFORM_DEFAULT_MISSING`；同一个变量在整个文件里的默认值必须一致，否则报 `APP_PLATFORM_DEFAULT_DIFFERS`。
+- `NNODES` 的默认值必须是 `1`、`NODE_RANK` 的必须是 `0`，这样不经平台的 `docker compose run` 就是一次单节点运行；不是则报 `APP_RANK_DEFAULT`（参数 `variable`、`want`、`written`）。
+- 只能用在 `environment`、`command`、`entrypoint` 的值里，不能作 `volumes` 的源。字符串形式的 `command`/`entrypoint` 里，默认值同样不能含空白、引号或反斜杠（`APP_COMMAND_DEFAULT`）。
+- 常驻服务和 `nodes.max` 不大于 1 的任务引用它们报 `APP_RANK_VARIABLE_SINGLE_NODE`（参数 `variable`、`service`）。
+- 任务参数不能取这些名字（`APP_PARAM_NAME_RANK_VARIABLE`），它们也不用声明。
+- 单节点运行（`nodes.max` 大于 1 的任务只跑一个节点时也一样）不给 rank 值，每处引用取文件里写的默认值。
+
+多节点运行时，平台还为每个节点上的容器设置下面这些环境变量，用来选网络。它们不做插值，文件自己的 `environment` 里写了同名变量就以文件的为准：
+
+| 环境变量 | 值 |
+|---|---|
+| `NCCL_SOCKET_IFNAME`、`GLOO_SOCKET_IFNAME` | 各 rank 共用的计算网络的网卡 |
+| `NCCL_IB_DISABLE` | 以太网时为 `1`，主机 RDMA 时为 `0` |
+| `NCCL_NET`、`NCCL_IB_HCA`、`UCX_NET_DEVICES` | 只在主机 RDMA 时设置：`NCCL_NET=IB`，`NCCL_IB_HCA` 是用到的 rail，`UCX_NET_DEVICES` 同理 |
+
+主机 RDMA 时容器还会得到 `/dev/infiniband`、不限制的 memlock 和 `IPC_LOCK` 权限。
 
 ## 变量
 
@@ -171,7 +233,7 @@ compose 文件里的变量只接受两种写法：`${NAME}` 和 `${NAME:-默认�
 - 每次引用平台变量都必须带默认值（`${GPUWORKS_APP_DATA:-./data}`；空默认值 `${GPUWORKS_GATEWAY_KEY:-}` 也可以）。这保证不经平台时 `docker compose up` 能直接运行；平台总是代入自己的值，不用默认值。
 - 同一个平台变量在整个文件里的默认值必须一致，否则 compose 会用两个值运行（比如命令里一个端口、`ports` 里另一个）。
 - 以 `GPUWORKS_` 开头的其他名字报 `APP_PLATFORM_VARIABLE_UNKNOWN`。
-- 常驻服务只能用平台变量；其他变量报 `APP_VARIABLE_IN_RESIDENT`，请写字面值。
+- 常驻服务只能用平台变量；其他变量报 `APP_VARIABLE_IN_RESIDENT`，请写字面值。多节点任务另外可以用 [rank 变量](#rank-变量)。
 - 字符串形式的 `command`/`entrypoint` 里，变量的默认值不能含空白、引号或反斜杠（compose 先代入再分词，会分出不同的词），也不能引用任务参数；需要时写成列表。
 
 ## 身份头
@@ -206,7 +268,7 @@ eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3
 ## 任务必须遵守的四条规则
 
 1. **用 `profiles` 和 `x-gpuworks.job` 一起标出任务。** 只有 `profiles` 报 `APP_PROFILES_WITHOUT_JOB`，只有 `x-gpuworks.job` 报 `APP_JOB_WITHOUT_PROFILES`。`profiles` 让 `docker compose up` 不启动它，`x-gpuworks.job` 告诉平台它要什么。
-2. **只用自己声明的参数，并且每个参数都要用到。** 任务里除平台变量外的每个变量都必须是它声明的参数（否则 `APP_VARIABLE_UNDECLARED`）；每个声明的参数都要在本服务的 `environment`、`command` 或 `entrypoint` 里至少引用一次（否则 `APP_PARAM_UNREFERENCED`）。
+2. **只用自己声明的参数，并且每个参数都要用到。** 任务里除平台变量（和多节点任务的 rank 变量）外的每个变量都必须是它声明的参数（否则 `APP_VARIABLE_UNDECLARED`）；每个声明的参数都要在本服务的 `environment`、`command` 或 `entrypoint` 里至少引用一次（否则 `APP_PARAM_UNREFERENCED`）。
 3. **引用参数时写上声明的默认值。** 参数声明了默认值，引用就必须带同一个默认值（`${DURATION:-600}` 对应 `default: 600`）；没带报 `APP_PARAM_REFERENCE_NO_DEFAULT`，不一致（包括参数没声明默认值而引用带了）报 `APP_PARAM_DEFAULT_DIFFERS`。这样不经平台运行与在平台上用默认值运行，结果相同。
 4. **GPU 由平台分配，并且独占。** GPU 需求只写在 `x-gpuworks.job.gpus` 里；设备声明只为不经平台运行，平台忽略；不能申请共享 GPU。任务也没有 Web 界面、沙箱和 `ports`。
 
@@ -219,6 +281,8 @@ eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3
 - **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
 - **GPU**：平台把选定的空闲卡独占分给它，按节点厂商的方式注入设备。文件里的设备声明（`deploy.resources.reservations.devices`、`gpus`、`devices`、`runtime`）被忽略。任务只能使用分给它的卡。
 - **网络**：`x-gpuworks.job.network: host` 时使用节点的主机网络，否则使用容器运行时的默认网络。
+- **共享内存**：服务写了 `shm_size` 就按它设置容器的 `/dev/shm`。
+- **多节点**：`nodes.max` 大于 1 的任务可以跨节点运行，见[多节点任务](#多节点任务)；每个节点上各运行一个容器，代入各自的 rank 值。
 - **退出码**：退出码就是结果，0 为成功，其他为失败（`APP_JOB_EXITED`，带 `exit_code`）；因内存超限被杀是 `APP_JOB_OOM_KILLED`。没有健康检查，平台也不重启它。
 - **取消**：平台向容器的主进程发 SIGTERM，等 30 秒后发 SIGKILL。要在取消时保存进度，处理 SIGTERM 并在 30 秒内退出；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。
 - **结果**：写进数据目录。平台只记录退出码和容器日志（日志在任务执行被删除之前一直可读），结果由应用自己的页面展示。
@@ -351,6 +415,11 @@ gpuworks app lint DIR
 | `APP_HEALTH_PATH`、`APP_VIEWS_COUNT`、`APP_VIEW_KEY`、`APP_VIEW_KEY_DUPLICATE`、`APP_VIEW_PATH` | `web` 的健康检查路径与界面列表不合规则 |
 | `APP_SANDBOX_UNSUPPORTED` | `sandbox` 不是 `docker` |
 | `APP_GPUS_MIN`、`APP_GPUS_SHARED`、`APP_NETWORK_UNSUPPORTED` | `gpus.min` 为负、申请共享 GPU、`network` 不是 `host` |
+| `APP_NODES_MIN`、`APP_NODES_MAX`、`APP_NODES_RANGE` | `nodes.min` 小于 1、`nodes.max` 超过 64（参数 `max`、`limit`）、`nodes.max` 小于 `nodes.min` |
+| `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` 大于 1 却没有写 `network: host` |
+| `APP_RANK_VARIABLE_SINGLE_NODE`、`APP_RANK_DEFAULT` | 常驻服务或单节点任务引用了 rank 变量；`NNODES` 的默认值不是 `1` 或 `NODE_RANK` 的不是 `0` |
+| `APP_PARAM_NAME_RANK_VARIABLE` | 参数取了 rank 变量的名字 |
+| `APP_SHM_SIZE_INVALID`、`APP_SHM_SIZE_RANGE` | `shm_size` 不是 compose 的大小写法、为 0 或超过 64 GiB |
 | `APP_PARAM_NAME`、`APP_PARAM_NAME_RESERVED`、`APP_PARAM_DUPLICATE`、`APP_PARAM_TYPE` | 参数名不合规则、以 `GPUWORKS_` 开头、重复，类型不对 |
 | `APP_PARAM_DEFAULT`、`APP_PARAM_DEFAULT_RANGE`、`APP_PARAM_DEFAULT_OPTION` | 默认值不能按类型解析、超出范围、不在选项里 |
 | `APP_PARAM_RANGE_TYPE`、`APP_PARAM_RANGE_INVALID`、`APP_PARAM_OPTIONS_MISSING`、`APP_PARAM_OPTIONS_TYPE`、`APP_PARAM_OPTION_DUPLICATE` | `min`/`max` 用在非数值类型上或 `min` 大于 `max`；`enum` 缺选项、选项用在非 `enum` 上、选项重复 |

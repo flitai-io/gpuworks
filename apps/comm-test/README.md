@@ -26,10 +26,11 @@ docker compose down
 `docker compose run --rm all-reduce` exits with the job's status: `0` when the
 test passed, non-zero otherwise. nccl-tests' table is printed as it goes.
 
-If NCCL fails to set up shared memory (`Error while creating shared memory
-segment`), the container's 64 MiB `/dev/shm` is too small for its SHM
-transport. Run with `NCCL_SHM_DISABLE=1` in the job's environment, or use
-`docker run --shm-size=1g` as in the multi-node example below.
+The job asks for a 1 GiB `/dev/shm` with `shm_size: 1g` (NCCL's
+shared-memory transport needs more than the 64 MiB Docker gives by default),
+and plain compose honours it too. If NCCL still fails to set up shared memory
+(`Error while creating shared memory segment`), set `NCCL_SHM_DISABLE=1` in
+the job's environment.
 
 ## Parameters
 
@@ -49,18 +50,21 @@ range are refused before nccl-tests starts; the run is recorded with status
 
 ## Several nodes
 
-A run over several nodes starts the job once per node, each owning all the
-GPUs visible on its node; nccl-tests is built without MPI and the processes
-meet through NCCL's own bootstrap. Each process reads its place in the run
-from these environment variables (set by the platform; they are not job
-parameters):
+The job declares `nodes: {min: 1, max: 64}`, so one run can span up to 64
+nodes. On the platform you start a multi-node run from the console or the API:
+the platform starts the job once per node, each owning all the GPUs visible on
+its node, and sets the rank variables below for every rank. nccl-tests is built
+without MPI and the processes meet through NCCL's own bootstrap. Each process
+reads its place in the run from these environment variables (they are not job
+parameters; `compose.yaml` passes them with the defaults of a one-node run, so
+plain `docker compose run` is a one-node run):
 
-| Variable | Meaning |
-|---|---|
-| `NNODES` | Number of nodes (processes). Unset or `1`: a one-node run |
-| `NODE_RANK` | This node's rank, `0` to `NNODES-1` |
-| `MASTER_ADDR` | Address of rank 0, reachable from every node |
-| `MASTER_PORT` | Port rank 0 opens for the rendezvous |
+| Variable | Meaning | Default in `compose.yaml` |
+|---|---|---|
+| `NNODES` | Number of nodes (processes). Unset or `1`: a one-node run | `1` |
+| `NODE_RANK` | This node's rank, `0` to `NNODES-1` | `0` |
+| `MASTER_ADDR` | Address of rank 0, reachable from every node | `127.0.0.1` |
+| `MASTER_PORT` | Port rank 0 opens for the rendezvous | `29500` |
 
 The job turns them into what nccl-tests reads: `NCCL_COMM_ID=MASTER_ADDR:MASTER_PORT`
 (the same on every node), `NCCL_TESTS_COMM_NRANKS=NNODES`,
@@ -69,7 +73,7 @@ must see the same number of GPUs: the total rank count is nodes x GPUs per
 node. On a one-node run it removes any `NCCL_COMM_ID` or `NCCL_TESTS_COMM_*`
 from the environment.
 
-To drive two machines by hand, run the image on each with the host network,
+Without the platform, drive two machines by hand: run the image on each with the host network,
 starting rank 0 first (here `10.0.0.1` is machine A):
 
 ```bash

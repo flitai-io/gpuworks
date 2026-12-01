@@ -10,29 +10,34 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// jobStateRank orders a run's states: a report never moves a run back, a
-// final state is never left, and canceling (the server's) gives way only to
-// a final state.
+// jobStateRank orders a rank's states, and a run's: a report never moves
+// them back, a final state is never left, and canceling (the server's, a
+// run's only) gives way only to a final state.
 func jobStateRank(state string) int {
 	switch state {
 	case proto.AppJobPending:
 		return 0
 	case proto.AppJobPulling:
 		return 1
-	case proto.AppJobRunning:
+	case proto.AppJobReady:
 		return 2
-	case proto.AppJobCanceling:
+	case proto.AppJobRunning:
 		return 3
-	case proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled:
+	case proto.AppJobCanceling:
 		return 4
+	case proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled:
+		return jobStateFinal
 	}
 	return -1
 }
 
-// jobRunEnd is the update that ends a run, and releaseJobRunCards lets its
-// cards go: both in the transaction that records the end, so a card is
-// placeable again exactly when its run reads ended.
-func jobRunEnd(state, code, message string, exitCode *int, now time.Time) map[string]any {
+const jobStateFinal = 5
+
+// appJobRankActiveStates are the states of a rank that has not ended.
+var appJobRankActiveStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobReady, proto.AppJobRunning}
+
+// jobRankEnd is the update that ends one rank.
+func jobRankEnd(state, code, message string, exitCode *int, now time.Time) map[string]any {
 	return map[string]any{
 		"state": state, "code": truncate(code, appCodeMax), "message": truncate(message, appJobMessageMax),
 		"exit_code": exitCode, "finished_at": now, "updated_at": now,
@@ -43,18 +48,28 @@ func releaseJobRunCards(tx *gorm.DB, id string) error {
 	return tx.Model(&AppJobRunCard{}).Where("run_id = ? AND held", id).Update("held", false).Error
 }
 
+// jobRunChange is what a write did to a run, for the announcement after the
+// commit.
+type jobRunChange struct {
+	id     string
+	reason string
+}
+
 // ApplyAppJobRunStatuses persists a batch of reports in one transaction. A
-// report lands only on a run placed on the node that sent it, only when it
-// moves the run forward (jobStateRank): a late running never overwrites an
-// end, and a report of a run already ended changes nothing. A run's first
-// running records when it started; a final state records its end and
-// releases its cards. The runs it changed are announced after the commit.
+// report lands on the rank of the run placed on the node that sent it, and
+// only when it moves that rank forward (jobStateRank): a late running never
+// overwrites an end, and a report of a rank already ended changes nothing.
+// A rank's first running records when it started; a final state records its
+// end. The run then follows its ranks (settleJobRun): it ends, releasing
+// every rank's cards, once every rank has; a rank's failure makes the others
+// be canceled; the last rank to be ready lets them all start. The runs it
+// changed are announced after the commit.
 func (s *Store) ApplyAppJobRunStatuses(reports []approw.JobRunReport) error {
 	if len(reports) == 0 {
 		return nil
 	}
 	now := time.Now().UTC()
-	var changed []string
+	var changed []jobRunChange
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		changed = changed[:0]
 		for _, r := range reports {
@@ -63,82 +78,128 @@ func (s *Store) ApplyAppJobRunStatuses(reports []approw.JobRunReport) error {
 			if next < 0 || st.State == proto.AppJobPending || st.State == proto.AppJobCanceling {
 				continue
 			}
-			var row AppJobRun
-			err := tx.Select("ID", "NodeID", "State", "StartedAt").Where("id = ?", st.ID).First(&row).Error
+			var rank AppJobRunRank
+			err := tx.Where("run_id = ? AND node_id = ?", st.ID, r.NodeID).First(&rank).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			cur := jobStateRank(row.State)
-			if row.NodeID != r.NodeID || cur == 4 || next < cur || (next == cur && st.State == row.State) {
-				continue
-			}
-			if row.State == proto.AppJobCanceling && next < 4 {
+			cur := jobStateRank(rank.State)
+			if cur == jobStateFinal || next < cur || (next == cur && st.State == rank.State) {
 				continue
 			}
 			var updates map[string]any
 			if proto.AppJobRunFinal(st.State) {
-				updates = jobRunEnd(st.State, st.Code, st.Message, st.ExitCode, now)
-				if err := releaseJobRunCards(tx, row.ID); err != nil {
-					return err
-				}
+				updates = jobRankEnd(st.State, st.Code, st.Message, st.ExitCode, now)
 			} else {
 				updates = map[string]any{"state": st.State, "code": "", "message": truncate(st.Message, appJobMessageMax), "updated_at": now}
 			}
-			if st.State == proto.AppJobRunning || (proto.AppJobRunFinal(st.State) && st.ExitCode != nil) {
-				if row.StartedAt == nil {
-					updates["started_at"] = now
-				}
+			if (st.State == proto.AppJobRunning || (proto.AppJobRunFinal(st.State) && st.ExitCode != nil)) && rank.StartedAt == nil {
+				updates["started_at"] = now
 			}
-			if err := tx.Model(&AppJobRun{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
+			if err := tx.Model(&AppJobRunRank{}).Where("run_id = ? AND node_rank = ?", rank.RunID, rank.NodeRank).Updates(updates).Error; err != nil {
 				return err
 			}
-			changed = append(changed, row.ID)
+			reason, err := settleJobRun(tx, rank.RunID, now)
+			if err != nil {
+				return err
+			}
+			changed = append(changed, jobRunChange{id: rank.RunID, reason: reason})
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	for _, id := range changed {
-		s.publishApp(approw.JobRunKey(id), approw.ChangeJobRunStatus)
-	}
+	s.announceJobRuns(changed)
 	return nil
 }
 
-// EndAppJobRun records an end the server decides (a lost node, changed
-// content, a cancel of a run its node never had) and releases the cards, in
-// one transaction; a run already ended is left alone. It reports whether it
-// wrote.
+func (s *Store) announceJobRuns(changed []jobRunChange) {
+	for _, c := range changed {
+		s.publishApp(approw.JobRunKey(c.id), c.reason)
+	}
+}
+
+// EndAppJobRunRank records an end of one rank the server decides (its node
+// lost, its body unrenderable, a cancel its node never had): the rank ends
+// in state, and the run follows its ranks as on a report (settleJobRun). A
+// rank already ended is left alone. It reports whether it wrote.
+func (s *Store) EndAppJobRunRank(id string, rank int, state, code, message string) (bool, error) {
+	if !proto.AppJobRunFinal(state) {
+		return false, errors.New("not a final job run state: " + state)
+	}
+	var change *jobRunChange
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		change = nil
+		now := time.Now().UTC()
+		res := tx.Model(&AppJobRunRank{}).Where("run_id = ? AND node_rank = ? AND state IN ?", id, rank, appJobRankActiveStates).
+			Updates(jobRankEnd(state, code, message, nil, now))
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		reason, err := settleJobRun(tx, id, now)
+		if err != nil {
+			return err
+		}
+		change = &jobRunChange{id: id, reason: reason}
+		return nil
+	})
+	if err != nil || change == nil {
+		return false, err
+	}
+	s.announceJobRuns([]jobRunChange{*change})
+	return true, nil
+}
+
+// EndAppJobRun records an end of a whole run the server decides (changed
+// content, a cancel of a run no node had taken up): every rank that has not
+// ended ends in state, the first of them carrying the failure, and the run
+// ends with them, releasing its cards, in one transaction. A run already
+// ended is left alone. It reports whether it wrote.
 func (s *Store) EndAppJobRun(id, state, code, message string) (bool, error) {
 	if !proto.AppJobRunFinal(state) {
 		return false, errors.New("not a final job run state: " + state)
 	}
 	wrote := false
+	var reason string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&AppJobRun{}).Where("id = ? AND state IN ?", id, appJobActiveStates).
-			Updates(jobRunEnd(state, code, message, nil, time.Now().UTC()))
-		if res.Error != nil || res.RowsAffected == 0 {
+		wrote = false
+		now := time.Now().UTC()
+		var run AppJobRun
+		if err := tx.Select("ID", "State").Where("id = ?", id).First(&run).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		if proto.AppJobRunFinal(run.State) {
+			return nil
+		}
+		res := tx.Model(&AppJobRunRank{}).Where("run_id = ? AND state IN ?", id, appJobRankActiveStates).
+			Updates(jobRankEnd(state, code, message, nil, now))
+		if res.Error != nil {
 			return res.Error
 		}
 		wrote = true
-		return releaseJobRunCards(tx, id)
+		var err error
+		reason, err = settleJobRun(tx, id, now)
+		return err
 	})
-	if err != nil {
+	if err != nil || !wrote {
 		return false, err
 	}
-	if wrote {
-		s.publishApp(approw.JobRunKey(id), approw.ChangeJobRunStatus)
-	}
-	return wrote, nil
+	s.announceJobRuns([]jobRunChange{{id: id, reason: reason}})
+	return true, nil
 }
 
 // CancelAppJobRun asks a run to end. A run already ended is returned as it
-// is (a cancel is idempotent); one that has not is set canceling, for its
-// node to stop, or canceled at once when immediate (its node never had it),
-// which releases its cards. It reports whether it changed the run.
+// is (a cancel is idempotent); one that has not is set canceling, for the
+// nodes of its ranks to stop, or canceled at once when immediate (no node
+// ever had it), which releases its cards. It reports whether it changed the
+// run.
 func (s *Store) CancelAppJobRun(id string, immediate bool) (approw.JobRun, bool, error) {
 	changed := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -155,10 +216,15 @@ func (s *Store) CancelAppJobRun(id string, immediate bool) (approw.JobRun, bool,
 		changed = true
 		now := time.Now().UTC()
 		if immediate {
-			if err := tx.Model(&AppJobRun{}).Where("id = ?", id).Updates(jobRunEnd(proto.AppJobCanceled, "", "", nil, now)).Error; err != nil {
+			if err := tx.Model(&AppJobRunRank{}).Where("run_id = ? AND state IN ?", id, appJobRankActiveStates).
+				Updates(jobRankEnd(proto.AppJobCanceled, "", "", nil, now)).Error; err != nil {
 				return err
 			}
-			return releaseJobRunCards(tx, id)
+			if err := tx.Model(&AppJobRun{}).Where("id = ?", id).Updates(map[string]any{"state": proto.AppJobCanceling, "updated_at": now}).Error; err != nil {
+				return err
+			}
+			_, err := settleJobRun(tx, id, now)
+			return err
 		}
 		return tx.Model(&AppJobRun{}).Where("id = ?", id).
 			Updates(map[string]any{"state": proto.AppJobCanceling, "updated_at": now}).Error
@@ -173,12 +239,13 @@ func (s *Store) CancelAppJobRun(id string, immediate bool) (approw.JobRun, bool,
 	return run, changed, err
 }
 
-// DeleteAppJobRun deletes an ended run with its parameters and cards and
-// returns it (its node removes the container). A run that has not ended is
-// kept (approw.ErrJobRunActive): cancel it first.
+// DeleteAppJobRun deletes an ended run with its parameters, ranks and cards
+// and returns it, with its ranks (their nodes remove the containers). A run
+// that has not ended is kept (approw.ErrJobRunActive): cancel it first.
 func (s *Store) DeleteAppJobRun(id string) (approw.JobRun, error) {
-	var row AppJobRun
+	var out approw.JobRun
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var row AppJobRun
 		if err := tx.Where("id = ?", id).First(&row).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errAppRowNotFound
@@ -188,20 +255,26 @@ func (s *Store) DeleteAppJobRun(id string) (approw.JobRun, error) {
 		if !proto.AppJobRunFinal(row.State) {
 			return approw.ErrJobRunActive
 		}
+		ranks, err := jobRunRanks(tx, []string{id})
+		if err != nil {
+			return err
+		}
+		out = jobRunFromRow(row)
+		out.Ranks = ranks[id]
 		return deleteJobRunRows(tx, []string{id})
 	})
 	if err != nil {
 		return approw.JobRun{}, err
 	}
 	s.publishApp(approw.JobRunKey(id), approw.ChangeJobRunDeleted)
-	return jobRunFromRow(row), nil
+	return out, nil
 }
 
 // DeleteAppInstanceWithRuns removes an instance, as DeleteAppInstance does,
 // and its ended runs, in one transaction; an instance with a run that has
 // not ended is kept (approw.ErrInstanceHasActiveRuns). It returns the
-// removed instance and its deleted runs (their nodes remove the
-// containers).
+// removed instance and its deleted runs, with the nodes of their ranks
+// (which remove the containers).
 func (s *Store) DeleteAppInstanceWithRuns(id string) (approw.Instance, []approw.PrunedJobRun, error) {
 	var row AppInstance
 	var prefix string
@@ -218,14 +291,16 @@ func (s *Store) DeleteAppInstanceWithRuns(id string) (approw.Instance, []approw.
 		if err := tx.Select("ID", "NodeID", "State").Where("instance_id = ?", id).Find(&rows).Error; err != nil {
 			return err
 		}
-		ids := make([]string, 0, len(rows))
 		for _, r := range rows {
 			if !proto.AppJobRunFinal(r.State) {
 				return approw.ErrInstanceHasActiveRuns
 			}
-			ids = append(ids, r.ID)
-			runs = append(runs, approw.PrunedJobRun{ID: r.ID, NodeID: r.NodeID})
 		}
+		pruned, ids, err := prunedRuns(tx, rows)
+		if err != nil {
+			return err
+		}
+		runs = pruned
 		if err := deleteJobRunRows(tx, ids); err != nil {
 			return err
 		}

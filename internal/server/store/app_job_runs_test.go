@@ -44,7 +44,7 @@ func TestAppJobRunsMigrationAddsTheTablesAndIndexes(t *testing.T) {
 		t.Fatal("the held cards' partial unique index is missing")
 	}
 	// A card is held by one run at a time; released rows repeat.
-	for i, row := range []AppJobRunCard{
+	for i, row := range []appJobRunCardV255{
 		{RunID: "jobrun-000000000001", GPUIndex: 0, NodeID: 1, Held: false},
 		{RunID: "jobrun-000000000002", GPUIndex: 0, NodeID: 1, Held: false},
 		{RunID: "jobrun-000000000003", GPUIndex: 0, NodeID: 1, Held: true},
@@ -53,7 +53,7 @@ func TestAppJobRunsMigrationAddsTheTablesAndIndexes(t *testing.T) {
 			t.Fatalf("insert %d: %v", i, err)
 		}
 	}
-	if err := db.Create(&AppJobRunCard{RunID: "jobrun-000000000004", GPUIndex: 0, NodeID: 1, Held: true}).Error; err == nil {
+	if err := db.Create(&appJobRunCardV255{RunID: "jobrun-000000000004", GPUIndex: 0, NodeID: 1, Held: true}).Error; err == nil {
 		t.Fatal("a second run held a held card")
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {

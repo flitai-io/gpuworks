@@ -29,16 +29,25 @@ type AppJobsService interface {
 	JobRun(ctx context.Context, id string) (dto.AppJobRun, error)
 	CancelJobRun(ctx context.Context, id string) (dto.AppJobRun, error)
 	DeleteJobRun(ctx context.Context, id string) error
-	JobRunNodeUUID(ctx context.Context, id string) (string, error)
+	JobRunNodeUUID(ctx context.Context, id string, rank int) (string, error)
 }
 
 // appJobErrorStatus is the HTTP status of each job run product error that
 // is not a conflict with the platform's state.
 var appJobErrorStatus = map[string]int{
-	messages.ErrorAppJobNotFound:      http.StatusNotFound,
-	messages.ErrorAppJobRunNotFound:   http.StatusNotFound,
-	messages.ErrorAppJobParamsInvalid: http.StatusUnprocessableEntity,
-	messages.ErrorAppJobGPUsInvalid:   http.StatusBadRequest,
+	messages.ErrorAppJobNotFound:         http.StatusNotFound,
+	messages.ErrorAppJobRunNotFound:      http.StatusNotFound,
+	messages.ErrorAppJobRankNotFound:     http.StatusNotFound,
+	messages.ErrorAppJobParamsInvalid:    http.StatusUnprocessableEntity,
+	messages.ErrorAppJobGPUsInvalid:      http.StatusBadRequest,
+	messages.ErrorAppJobRanksInvalid:     http.StatusBadRequest,
+	messages.ErrorAppJobRankGPUsMismatch: http.StatusBadRequest,
+	// The network the ranks of a run over several nodes would share
+	// cannot carry their collectives: a conflict with the platform's
+	// state, as the deployments answer it.
+	messages.ErrorComputeNetworkAcceleratorRequired: http.StatusConflict,
+	messages.ErrorComputeNetworkNoCards:             http.StatusConflict,
+	messages.ErrorComputeNetworkRuntime:             http.StatusConflict,
 }
 
 // fieldProblems is an error that lists field-level problems (the apps
@@ -180,17 +189,28 @@ func (a *apiHandlers) deleteAppJobRun(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// appJobRunLogs streams a run's container logs over SSE, through the same
-// logtail stream an instance's logs take (ref = the run ID): the last 200
-// lines, then what follows until the container exits. The container, and
-// with it the logs, is kept until the run is deleted.
+// appJobRunLogs streams the container logs of one rank of a run over SSE
+// (?rank=N, default 0: a single-node run's only rank, and the rank that
+// prints the results of most collective tests), through the same logtail
+// stream an instance's logs take (ref = the run ID) on that rank's node: the
+// last 200 lines, then what follows until the container exits. The
+// container, and with it the logs, is kept until the run is deleted.
 func (a *apiHandlers) appJobRunLogs(w http.ResponseWriter, r *http.Request) {
 	jobs, ok := a.appJobs(w)
 	if !ok {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	nodeUUID, err := jobs.JobRunNodeUUID(r.Context(), id)
+	rank := 0
+	if raw := r.URL.Query().Get("rank"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			writeFieldInvalid(w, "rank", "must be a whole number from 0")
+			return
+		}
+		rank = n
+	}
+	nodeUUID, err := jobs.JobRunNodeUUID(r.Context(), id, rank)
 	if err != nil {
 		writeAppJobErr(w, err)
 		return

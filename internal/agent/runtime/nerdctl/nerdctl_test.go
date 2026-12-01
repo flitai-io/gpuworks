@@ -311,6 +311,22 @@ func TestBuildRunArgsHostNetworkAlwaysUsesHostFlag(t *testing.T) {
 	assertNotContains(t, args, "-p")
 }
 
+// A rank of a job run over several nodes on a host RDMA network: its
+// /dev/shm size in bytes, the node's network and the network's options reach
+// nerdctl run, which takes them as docker does.
+func TestBuildRunArgsCarryAJobRanksShmSizeAndNetworkOptions(t *testing.T) {
+	args := New().buildRunArgs(runtime.WorkloadSpec{
+		Name: "gwjob-jobrun-0123456789ab", Image: "fake", HostNetwork: true, ShmBytes: 1 << 30,
+		DockerArgs: []string{"--device", "/dev/infiniband", "--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK"},
+	})
+	assertContainsPair(t, args, "--shm-size", "1073741824")
+	assertContainsPair(t, args, "--network", "host")
+	assertContainsPair(t, args, "--device", "/dev/infiniband")
+	assertContainsPair(t, args, "--ulimit", "memlock=-1")
+	assertContainsPair(t, args, "--cap-add", "IPC_LOCK")
+	assertNotContains(t, New().buildRunArgs(runtime.WorkloadSpec{Name: "gwjob-jobrun-0123456789ab", Image: "fake"}), "--shm-size")
+}
+
 func TestBuildRunArgsOmitsRestartPolicy(t *testing.T) {
 	// nerdctl has no persistent daemon behind it; --restart is meaningless
 	// there, unlike for the docker driver which always sets --restart=no.

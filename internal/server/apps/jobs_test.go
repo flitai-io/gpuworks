@@ -482,7 +482,7 @@ func TestJobRunsPageNewestFirst(t *testing.T) {
 	if _, err := r.svc.JobRun(t.Context(), "jobrun-0000000000ff"); productCode(err) != messages.ErrorAppJobRunNotFound {
 		t.Fatalf("missing run: %v", err)
 	}
-	if uuid, err := r.svc.JobRunNodeUUID(t.Context(), ids[0]); err != nil || uuid != r.a.UUID {
+	if uuid, err := r.svc.JobRunNodeUUID(t.Context(), ids[0], 0); err != nil || uuid != r.a.UUID {
 		t.Fatalf("node = %q %v", uuid, err)
 	}
 }

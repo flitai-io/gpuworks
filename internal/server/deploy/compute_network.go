@@ -184,3 +184,25 @@ func hasDockerArgValue(args []string, flag, value string) bool {
 	}
 	return false
 }
+
+// RankNetworkEnv is computeNetworkEnv for one rank of a multi-node group that
+// is not a deployment (a job run's rank): the same variables an inference
+// rank on network n gets, for a group of nnodes whose rank advertises
+// nodeAddress, with vendor's collective library.
+func RankNetworkEnv(vendor string, nnodes int, nodeAddress string, n ComputeNetwork) map[string]string {
+	return computeNetworkEnv(Params{Vendor: vendor, NNodes: nnodes, NodeAddress: nodeAddress, ComputeNetwork: n})
+}
+
+// RankNetworkDockerArgs are the container options a multi-node rank on
+// network n needs: on a host RDMA network the verbs devices, an unlimited
+// locked-memory limit and IPC_LOCK (rdmaDockerArgs); none otherwise.
+func RankNetworkDockerArgs(n ComputeNetwork) []string {
+	if !n.HostRDMA() {
+		return nil
+	}
+	out := make([]string, 0, 2*len(rdmaDockerArgs))
+	for _, opt := range rdmaDockerArgs {
+		out = append(out, opt[0], opt[1])
+	}
+	return out
+}

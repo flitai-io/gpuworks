@@ -93,6 +93,11 @@ type AppDesiredState struct {
 	// SandboxLimits bound every sandbox container (applied when the request
 	// asks for less or nothing).
 	SandboxLimits *SandboxLimits `json:"sandbox_limits,omitempty"`
+	// ShmBytes is the size of the container's /dev/shm (the service's
+	// shm_size); 0 keeps the runtime's default. Part of what the
+	// generation names: a change reaches the container when it is
+	// recreated.
+	ShmBytes int64 `json:"shm_bytes,omitempty"`
 }
 
 // SandboxSocketDir is where the sandbox endpoint's socket appears inside an

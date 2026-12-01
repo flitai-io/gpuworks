@@ -87,7 +87,7 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, ident
 	}
 	out := proto.AppDesiredState{
 		ID: inst.ID, App: app.Name, Running: inst.Desired == approw.DesiredRunning, Generation: inst.Generation,
-		Image: resolved.Image, Entrypoint: resolved.Entrypoint, Command: resolved.Command,
+		Image: resolved.Image, Entrypoint: resolved.Entrypoint, Command: resolved.Command, ShmBytes: resolved.ShmBytes,
 	}
 	env := map[string]string{}
 	for _, e := range resolved.Environment {

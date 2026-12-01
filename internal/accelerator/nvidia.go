@@ -44,11 +44,14 @@ var nvidiaVendor = vendorSpec{
 	pci:            &pciVendor{classes: []uint32{pciClassVGA, pciClass3D}, drivers: []string{"nvidia"}},
 	arch:           nvidiaArch,
 
-	runtimes:    []string{RuntimeDocker, RuntimeNerdctl, RuntimeUdocker, RuntimeKube},
-	supports:    Features,
-	partition:   nvidiaLogicalBackend{},
-	gpuPlugins:  map[string]string{RuntimeDocker: PluginNVIDIAContainerToolkit, RuntimeNerdctl: PluginNVIDIAContainerToolkit},
-	gpuFallback: true,
+	runtimes:  []string{RuntimeDocker, RuntimeNerdctl, RuntimeUdocker, RuntimeKube},
+	supports:  Features,
+	partition: nvidiaLogicalBackend{},
+	// NCCL reads the compute network the platform names (NCCL_SOCKET_IFNAME,
+	// NCCL_IB_*) and bootstraps from MASTER_ADDR:MASTER_PORT.
+	multiNodeJobs: true,
+	gpuPlugins:    map[string]string{RuntimeDocker: PluginNVIDIAContainerToolkit, RuntimeNerdctl: PluginNVIDIAContainerToolkit},
+	gpuFallback:   true,
 
 	cardChecks:       true,
 	checks:           []string{CheckXid, CheckNVLink, CheckRuntime, CheckPeerMemory},

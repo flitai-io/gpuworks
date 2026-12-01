@@ -203,6 +203,26 @@ func TestBuildRunArgsMakesHostNetworkReachableOnDockerDesktop(t *testing.T) {
 	assertNotContains(t, args, "host")
 }
 
+// A rank of a job run over several nodes on a host RDMA network: its
+// /dev/shm size, the node's network and the network's options (the verbs
+// devices, no locked-memory limit, IPC_LOCK) reach docker run as docker
+// takes them, the size in bytes.
+func TestBuildRunArgsCarryAJobRanksShmSizeAndNetworkOptions(t *testing.T) {
+	args := buildRunArgs(runtime.WorkloadSpec{
+		Name: "gwjob-jobrun-0123456789ab", Image: "fake", HostNetwork: true, ShmBytes: 1 << 30,
+		DockerArgs: []string{"--device", "/dev/infiniband", "--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK"},
+	})
+	assertContainsPair(t, args, "--shm-size", "1073741824")
+	assertContainsPair(t, args, "--device", "/dev/infiniband")
+	assertContainsPair(t, args, "--ulimit", "memlock=-1")
+	assertContainsPair(t, args, "--cap-add", "IPC_LOCK")
+	if hostruntime.GOOS == "linux" {
+		assertContainsPair(t, args, "--network", "host")
+	}
+	// No size: the runtime's default, no option.
+	assertNotContains(t, buildRunArgs(runtime.WorkloadSpec{Name: "gwjob-jobrun-0123456789ab", Image: "fake"}), "--shm-size")
+}
+
 func assertContainsPair(t *testing.T, args []string, wantKey, wantValue string) {
 	t.Helper()
 	for i := 0; i+1 < len(args); i++ {

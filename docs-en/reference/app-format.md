@@ -62,6 +62,7 @@ Refused top-level keys:
 | `command`, `entrypoint` | Optional | Optional | A list or one string. A string is split the way compose splits it (no shell runs it): single quotes keep text literally, double quotes group, a backslash escapes the next character; an unquoted `;`, `&`, `\|`, `<`, `>`, `` ` ``, `(` or `)` is an error; for a shell write `["sh", "-c", "..."]` |
 | `environment` | Optional | Optional | A mapping or a `NAME=value` list; every variable needs a value (the platform passes no host environment), names may not repeat, and `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `DOCKER_HOST` and the proxy variables the platform injects may not be set |
 | `volumes` | Optional | Optional | Binds platform data directories only, see [Data Directories](#数据目录) |
+| `shm_size` | Optional | Optional | The size of the container's `/dev/shm`, see [shm_size](#shm_size) |
 | `profiles` | Not allowed | Required | A non-empty list of strings that marks a job |
 | `ports` | Optional with `web` | Refused | Ignored by the platform, see [ports](#ports) |
 | `build` | Optional | Optional | Ignored by the platform: the platform runs the published image, `build` is for `docker compose build` while developing; `image` is still required |
@@ -85,6 +86,7 @@ Refused service keys:
 | `privileged` | Apps run unprivileged |
 | `extends` | An app is one self-contained file |
 | `labels` | The platform labels the container |
+| `ipc` | The platform does not share the host's IPC namespace; set `shm_size` for a larger `/dev/shm` (NCCL's shared-memory transport needs it) |
 | Any other key | A service takes only the keys in the previous table |
 
 ### ports
@@ -103,6 +105,12 @@ The web server in the container should listen on `${GPUWORKS_WEB_HOST:-0.0.0.0}`
 ### Device Stanzas
 
 A job may carry `deploy.resources.reservations.devices`, `gpus`, `devices` or `runtime` so that `docker compose run` gives the container GPUs; on the platform the scheduler assigns devices per `x-gpuworks.job.gpus` and these stanzas are ignored. `deploy` may hold only `resources.reservations.devices`; anything else (`replicas`, `resources.limits` and so on) is `APP_DEPLOY_UNSUPPORTED`. The resident service gets no GPU; any device stanza on it is `APP_DEVICES_ON_RESIDENT`.
+
+### shm_size
+
+A container's `/dev/shm` is by default only the small one the runtime gives (64 MiB under Docker), which makes NCCL's shared-memory transport, among others, fail. The resident service and a job may both write `shm_size`, in compose's grammar: an integer (bytes), or a string `<digits>[unit]` where the unit is one of `b`, `k`, `m`, `g`, `kb`, `mb`, `gb` (any case, binary multiples, such as `1g` or `512m`); fractions are not accepted. The size must be above 0 and at most 64 GiB (`APP_SHM_SIZE_RANGE`, parameters `value` and `max`); another form is `APP_SHM_SIZE_INVALID` (parameter `value`). The value is not interpolated: a variable in it is `APP_VARIABLE_FORBIDDEN`. Without it the runtime's default applies. Without the platform, compose sets `/dev/shm` from it just the same.
+
+`ipc` is always refused (`APP_KEY_UNSUPPORTED`, with the explanation in the table above): the platform does not let an app share the host's IPC namespace; use `shm_size` for more shared memory.
 
 ### Data Directories
 
@@ -133,20 +141,74 @@ An unknown key anywhere inside `x-gpuworks` is `APP_EXTENSION_KEY_UNKNOWN`; it i
 | `title` | Required, `{en, zh}` |
 | `description` | Optional, `{en, zh}` |
 | `gpus` | `{min: integer, exclusive: true}`. `min` defaults to 1, `0` is a CPU-only job; GPUs are always exclusive, `exclusive` may be left out and can only be `true` (`false` is `APP_GPUS_SHARED`: shared GPUs are not supported) |
-| `network` | Optional, only `host` |
+| `network` | Optional, only `host`; required when `nodes.max` is above 1 |
+| `nodes` | Optional, `{min, max}`: how many nodes one run may span, see [Multi-Node Jobs](#多节点任务). Without it the job is `{min: 1, max: 1}` |
 | `params` | Optional, a list of parameters, see below |
 
 A parameter reaches the job through the environment variable of the same name:
 
 | Field | Description |
 |---|---|
-| `name` | Required, an environment variable name `[A-Z][A-Z0-9_]*`, not starting with `GPUWORKS_`, unique within the job |
+| `name` | Required, an environment variable name `[A-Z][A-Z0-9_]*`, not starting with `GPUWORKS_`, not the name of a [rank variable of multi-node jobs](#rank-变量) (`APP_PARAM_NAME_RANK_VARIABLE`, for every job), unique within the job |
 | `type` | Required, `string`, `int`, `number`, `bool` (`true`/`false`) or `enum` |
 | `default` | Optional; must parse as the `type`, lie within `min`/`max`, and for `enum` be one of `options` |
 | `required` | Optional, boolean. With `true` and no default, the platform's form must be filled in |
 | `title`, `description` | Optional, `{en, zh}` |
 | `min`, `max` | Optional, for `int` and `number` only; `min` may not exceed `max` |
 | `options` | Required for `enum` and for `enum` only: a non-empty list of distinct strings |
+
+## Multi-Node Jobs
+
+`x-gpuworks.job.nodes` says how many nodes one run may span:
+
+```yaml
+x-gpuworks:
+  job:
+    network: host
+    nodes:
+      min: 1
+      max: 64
+```
+
+| Field | Description |
+|---|---|
+| `min` | An integer, at least 1, default 1. Below 1 is `APP_NODES_MIN` (parameter `min`) |
+| `max` | An integer, not below `min` and at most 64, default `min`. Below `min` is `APP_NODES_RANGE` (parameters `min`, `max`), above 64 is `APP_NODES_MAX` (parameters `max`, `limit`) |
+
+Another key inside `nodes` is `APP_EXTENSION_KEY_UNKNOWN`, a value that is not an integer is `APP_WRONG_TYPE`. A job whose `nodes.max` is above 1 must write `network: host` so that its processes on the different nodes reach each other, otherwise `APP_NODES_NEED_HOST_NETWORK`. A job without `nodes` is a single-node job.
+
+On the platform a multi-node run is started from the console or the API, and the platform runs the job once on each node (one **rank**) and sets the rank variables for each.
+
+### Rank Variables
+
+Rank variables are the second class of variables the platform supplies, besides the platform variables, and only a job whose `nodes.max` is above 1 may reference them. The names are the ones the multi-node inference launch uses:
+
+| Variable | Meaning | Default it must be written with | What the platform gives on a multi-node run |
+|---|---|---|---|
+| `NNODES` | The number of nodes in the run | `1` | The number of ranks |
+| `NODE_RANK` | This node's rank | `0` | The 0-based rank; rank 0 is the master |
+| `NODE_ADDR` | This node's address | Any | This node's address on the compute network the ranks share, else its management address |
+| `MASTER_ADDR` | The master's address | Any | The same kind of address of rank 0's node |
+| `MASTER_PORT` | The rendezvous port | Any | A port the platform reserves for the run on rank 0's node, from the apps' port range, released when the run ends |
+
+Rules:
+
+- Every reference carries a default (`${NNODES:-1}`), otherwise `APP_PLATFORM_DEFAULT_MISSING`; one variable has the same default everywhere in the file, otherwise `APP_PLATFORM_DEFAULT_DIFFERS`.
+- The default of `NNODES` must be `1` and that of `NODE_RANK` must be `0`, so that `docker compose run` without the platform is a one-node run; otherwise `APP_RANK_DEFAULT` (parameters `variable`, `want`, `written`).
+- They may appear in the values of `environment`, `command` and `entrypoint`, not in the source of a `volumes` entry. In a `command`/`entrypoint` written as one string, the default may likewise not contain whitespace, quotes or backslashes (`APP_COMMAND_DEFAULT`).
+- The resident service and a job whose `nodes.max` is not above 1 that reference one get `APP_RANK_VARIABLE_SINGLE_NODE` (parameters `variable`, `service`).
+- A job parameter may not take one of these names (`APP_PARAM_NAME_RANK_VARIABLE`), and they need no declaration.
+- A single-node run (also a run of a job with `nodes.max` above 1 that uses one node) is given no rank values: every reference takes the default written in the file.
+
+On a multi-node run the platform also sets the following environment variables in each node's container, for choosing the network. They are not interpolated, and a variable of the same name in the file's own `environment` wins:
+
+| Environment variable | Value |
+|---|---|
+| `NCCL_SOCKET_IFNAME`, `GLOO_SOCKET_IFNAME` | The interface of the compute network the ranks share |
+| `NCCL_IB_DISABLE` | `1` on Ethernet, `0` on host RDMA |
+| `NCCL_NET`, `NCCL_IB_HCA`, `UCX_NET_DEVICES` | Set on host RDMA only: `NCCL_NET=IB`, `NCCL_IB_HCA` is the rails in use, `UCX_NET_DEVICES` likewise |
+
+On host RDMA the container also gets `/dev/infiniband`, unlimited memlock and the `IPC_LOCK` capability.
 
 ## Variables
 
@@ -171,7 +233,7 @@ Rules:
 - Every reference to a platform variable carries a default (`${GPUWORKS_APP_DATA:-./data}`; an empty default such as `${GPUWORKS_GATEWAY_KEY:-}` is fine). This is what lets `docker compose up` run the file without the platform; the platform always substitutes its own value, never the default.
 - One platform variable has the same default everywhere in the file; otherwise compose would run with two values (one port in the command and another in `ports`, say).
 - Any other name starting with `GPUWORKS_` is `APP_PLATFORM_VARIABLE_UNKNOWN`.
-- The resident service uses platform variables only; any other variable is `APP_VARIABLE_IN_RESIDENT`: write a literal.
+- The resident service uses platform variables only; any other variable is `APP_VARIABLE_IN_RESIDENT`: write a literal. A multi-node job may also use the [rank variables](#rank-变量).
 - In a `command`/`entrypoint` written as one string, a variable's default may not contain whitespace, quotes or backslashes (compose substitutes before splitting and would split it into other words), and a job parameter may not be used; write a list instead.
 
 ## Identity Header
@@ -206,7 +268,7 @@ eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3
 ## The Four Rules a Job Follows
 
 1. **Mark a job with both `profiles` and `x-gpuworks.job`.** `profiles` alone is `APP_PROFILES_WITHOUT_JOB`, `x-gpuworks.job` alone is `APP_JOB_WITHOUT_PROFILES`. `profiles` keeps `docker compose up` from starting it; `x-gpuworks.job` tells the platform what it needs.
-2. **Use only your own parameters, and use each of them.** Every variable of a job other than the platform's must be one of its declared parameters (otherwise `APP_VARIABLE_UNDECLARED`); every declared parameter is referenced at least once in the service's `environment`, `command` or `entrypoint` (otherwise `APP_PARAM_UNREFERENCED`).
+2. **Use only your own parameters, and use each of them.** Every variable of a job other than the platform's (and the rank variables of a multi-node job) must be one of its declared parameters (otherwise `APP_VARIABLE_UNDECLARED`); every declared parameter is referenced at least once in the service's `environment`, `command` or `entrypoint` (otherwise `APP_PARAM_UNREFERENCED`).
 3. **Write the declared default where you reference a parameter.** When a parameter declares a default, each reference carries the same default (`${DURATION:-600}` for `default: 600`); a missing one is `APP_PARAM_REFERENCE_NO_DEFAULT`, a different one (including a default on a reference to a parameter that declares none) is `APP_PARAM_DEFAULT_DIFFERS`. A run without the platform and a run on the platform with the defaults then behave the same.
 4. **The platform assigns GPUs, exclusively.** A job's GPU needs go in `x-gpuworks.job.gpus` only; device stanzas exist for running without the platform and are ignored on it; shared GPUs cannot be requested. A job has no web interface, sandbox or `ports` either.
 
@@ -219,6 +281,8 @@ Each time the platform runs a job (a **job run**) it does so for an app instance
 - **Environment the platform adds**: `GPUWORKS_JOB_RUN_ID` is the job run's ID, for naming what the job writes into the data directory; the node's proxy (`HTTP_PROXY` and the others, `NO_PROXY` always holding the loopback) and `TZ` are set as well. The card visibility variables (`CUDA_VISIBLE_DEVICES`, `ASCEND_VISIBLE_DEVICES` and the like) are set by the platform for the node's vendor; the container sees only the cards it was given.
 - **GPUs**: the platform gives the job the chosen idle cards exclusively and injects the devices as the node's vendor needs. The file's device declarations (`deploy.resources.reservations.devices`, `gpus`, `devices`, `runtime`) are ignored. A job uses only the cards it was given.
 - **Network**: with `x-gpuworks.job.network: host` the job uses the node's host network, otherwise the container runtime's default network.
+- **Shared memory**: when the service writes `shm_size`, the container's `/dev/shm` is set to it.
+- **Several nodes**: a job whose `nodes.max` is above 1 may run across nodes, see [Multi-Node Jobs](#多节点任务); one container runs on each node, with its own rank values substituted.
 - **Exit code**: the exit code is the result: 0 succeeds, anything else fails (`APP_JOB_EXITED`, with `exit_code`); a job killed for running out of memory is `APP_JOB_OOM_KILLED`. There is no health probe, and the platform does not restart it.
 - **Cancel**: the platform sends the container's main process SIGTERM, then SIGKILL after 30 seconds. To save progress on a cancel, handle SIGTERM and exit within the 30 seconds; as the container's process 1, a program that does not handle SIGTERM is not ended by it and waits for SIGKILL.
 - **Results**: written into the data directory. The platform records only the exit code and the container's logs (readable until the job run is deleted); the app's own page shows the results.
@@ -351,6 +415,11 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_HEALTH_PATH`, `APP_VIEWS_COUNT`, `APP_VIEW_KEY`, `APP_VIEW_KEY_DUPLICATE`, `APP_VIEW_PATH` | The web health path or the list of views breaks its rules |
 | `APP_SANDBOX_UNSUPPORTED` | `sandbox` is not `docker` |
 | `APP_GPUS_MIN`, `APP_GPUS_SHARED`, `APP_NETWORK_UNSUPPORTED` | A negative `gpus.min`, shared GPUs requested, a `network` other than `host` |
+| `APP_NODES_MIN`, `APP_NODES_MAX`, `APP_NODES_RANGE` | `nodes.min` below 1, `nodes.max` above 64 (parameters `max`, `limit`), `nodes.max` below `nodes.min` |
+| `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` above 1 without `network: host` |
+| `APP_RANK_VARIABLE_SINGLE_NODE`, `APP_RANK_DEFAULT` | A rank variable referenced by the resident service or a single-node job; a default of `NNODES` other than `1` or of `NODE_RANK` other than `0` |
+| `APP_PARAM_NAME_RANK_VARIABLE` | A parameter named like a rank variable |
+| `APP_SHM_SIZE_INVALID`, `APP_SHM_SIZE_RANGE` | A `shm_size` that is not a compose size, is 0, or exceeds 64 GiB |
 | `APP_PARAM_NAME`, `APP_PARAM_NAME_RESERVED`, `APP_PARAM_DUPLICATE`, `APP_PARAM_TYPE` | A parameter name that breaks the rule, starts with `GPUWORKS_` or repeats; a wrong type |
 | `APP_PARAM_DEFAULT`, `APP_PARAM_DEFAULT_RANGE`, `APP_PARAM_DEFAULT_OPTION` | A default that does not parse as its type, lies out of range, or is not an option |
 | `APP_PARAM_RANGE_TYPE`, `APP_PARAM_RANGE_INVALID`, `APP_PARAM_OPTIONS_MISSING`, `APP_PARAM_OPTIONS_TYPE`, `APP_PARAM_OPTION_DUPLICATE` | `min`/`max` on a non-numeric type or `min` above `max`; an `enum` without options, options on a type other than `enum`, a repeated option |
@@ -366,17 +435,20 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 <!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
-<!-- translation-source-sha256: 11a3324d4012528a8846085e7064912a2f426d2159b04f69ee9eee0c7884c57c ## Service Fields -->
+<!-- translation-source-sha256: 6832c1ebb5a85d8aa313aa867d7452009e3a19c26137c5eba65d7b08a5e02e74 ## Service Fields -->
 <!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
+<!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 5db9bead2d0dbf44c91340287d30dbdbe1a0c39a957b67212ed483da5174d03a ### Data Directories -->
 <!-- translation-source-sha256: 90362281c0de19accbf4f7a5dac1853f5f04d000cbfac9492a303d56339ffcd1 ## Service x-gpuworks -->
-<!-- translation-source-sha256: a6f99c8bb196d19e0c79959659b2159f455e9bf7f71b73d7ac28d499b4060e74 ## Job x-gpuworks.job -->
-<!-- translation-source-sha256: 34849d6ec9a92638b8082e668b565713264e747dcfd5c19e992663b5a4216a58 ## Variables -->
+<!-- translation-source-sha256: 82d4b949d8658f2275ca5d47970bf02ecdbbd8e2805f7eb1974ae22e2fe734c3 ## Job x-gpuworks.job -->
+<!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
+<!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
+<!-- translation-source-sha256: 0ce954b174abe5ceedf8ac6c509133a3e341ac8af6340411f7b752a82e968f67 ## Variables -->
 <!-- translation-source-sha256: 4bda89cddf28231b33210a92bd3d697f3f7c8c349e5df1d7cf89c00d9a7ee10c ## Identity Header -->
-<!-- translation-source-sha256: 71fac699b56664930e7fafa7c6d0869de6a0b5c1219049c5e332c0900a9711a0 ## The Four Rules a Job Follows -->
-<!-- translation-source-sha256: ff36730b8e350a16d315937d0bdb275b5d137d747d5d364a9462ebf4f99674da ## How a Job Runs on the Platform -->
+<!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
+<!-- translation-source-sha256: 044667a9059f58b2318020fba76de9e2a40c03e6ef3f2da2713392bf469d6994 ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
-<!-- translation-source-sha256: 3b4a21655d06725d1e74903d6125755247a41a36e04ac8fae91b16909b7aef38 ## Problem Codes -->
+<!-- translation-source-sha256: d1ec8eb37b2a2a3b90d3f01cb005853e5d6f56b43d1dae1ee5f007cac180f1a7 ## Problem Codes -->

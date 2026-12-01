@@ -47,7 +47,7 @@ func validatedAppCaps(runtimeDriver string, caps []string) []string {
 	var out []string
 	for _, cap := range caps {
 		switch cap {
-		case proto.CapApps, proto.CapAppJobs:
+		case proto.CapApps, proto.CapAppJobs, proto.CapAppJobRanks:
 			out = append(out, cap)
 		case proto.CapAppsSandbox:
 			if runtimeDriver == runtime.DriverDocker {

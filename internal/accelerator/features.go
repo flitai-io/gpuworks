@@ -87,3 +87,13 @@ func RequiresCollectiveInterface(vendor string, nNodes, devices int) bool {
 	spec, _ := vendorSpecOf(vendor)
 	return spec.collectiveInterface && (nNodes > 1 || devices > 1)
 }
+
+// MultiNodeJobs reports whether a job run may span several nodes with this
+// vendor's cards: each rank's cards come through the node's device
+// injection, and the ranks' collective library must take the compute network
+// the platform names in the environment. Only a vendor that declares it does;
+// a run whose ranks hold no card is not restricted here.
+func MultiNodeJobs(vendor string) bool {
+	spec, _ := vendorSpecOf(vendor)
+	return spec.multiNodeJobs
+}
