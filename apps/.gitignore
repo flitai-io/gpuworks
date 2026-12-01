@@ -1,0 +1,2 @@
+# Data directories of apps run with plain docker compose.
+/*/data/

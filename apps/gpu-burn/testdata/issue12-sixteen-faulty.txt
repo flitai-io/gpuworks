@@ -1,0 +1,20 @@
+100.0%  proc'd: 18000 (6311 Gflop/s) - 12600 (6440 Gflop/s) - 11700 (6490 Gflop/s) - 11700 (6457 Gflop/s) - 11700 (6451 Gflop/s) - 10800 (6454 Gflop/s) - 10800 (6446 Gflop/s) - 10800 (6461 Gflop/s) - 10800 (6480 Gflop/s) - 10800 (6411 Gflop/s) - 10800 (6660 Gflop/s) - 11700 (6532 Gflop/s) - 10800 (6523 Gflop/s) - 10800 (6490 Gflop/s) - 10800 (6432 Gflop/s) - 10800 (6439 Gflop/s)   errors: 0 - -524288000  (WARNING!)- -524288000  (WARNING!)- -524288000  (WARNING!)- -524288000  (WARNING!)- 0 - 0 - 0 - 0 - -524288000  (WARNING!)- 0 - -524288000  (WARNING!)- 0 - 0 - -524288000  (WARNING!)- 0   temps: 51 C - 45 C - 48 C - 50 C - 49 C - 46 C - 46 C - 50 C - 51 C - 47 C - 46 C - 50 C - 50 C - 47 C - 47 C - 52 C 
+Killing processes.. done
+
+Tested 16 GPUs:
+        GPU 0: FAULTY
+        GPU 1: FAULTY
+        GPU 2: FAULTY
+        GPU 3: FAULTY
+        GPU 4: FAULTY
+        GPU 5: FAULTY
+        GPU 6: FAULTY
+        GPU 7: FAULTY
+        GPU 8: FAULTY
+        GPU 9: FAULTY
+        GPU 10: FAULTY
+        GPU 11: FAULTY
+        GPU 12: FAULTY
+        GPU 13: FAULTY
+        GPU 14: FAULTY
+        GPU 15: FAULTY

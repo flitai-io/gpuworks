@@ -1,0 +1,104 @@
+name: gpu-burn
+x-gpuworks:
+  schema: 2
+  title:
+    en: "GPU burn-in"
+    zh: "GPU 烤机"
+  description:
+    en: "Load every assigned GPU with gpu-burn for a set time and fail the run if any GPU computes a wrong result, dies or is reported faulty. Past runs, per-GPU results and logs are listed on the app's page."
+    zh: "用 gpu-burn 让分配到的每张 GPU 满载一段时间；任何一张 GPU 算错、掉卡或被判为 FAULTY，本次运行即失败。应用页面列出历次运行、每张 GPU 的结果和日志。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: gpuworks/app-gpu-burn:0.1.0
+    build:
+      context: ../..
+      dockerfile: apps/gpu-burn/Dockerfile
+    command: ["gpu-burn-app", "serve", "--data", "/data"]
+    environment:
+      GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data:ro
+    x-gpuworks:
+      web:
+        health_path: /healthz
+        base_path: true
+      volume_labels:
+        /data:
+          en: "Run records (read-only)"
+          zh: "运行记录（只读）"
+  burn:
+    image: gpuworks/app-gpu-burn:0.1.0
+    build:
+      context: ../..
+      dockerfile: apps/gpu-burn/Dockerfile
+    profiles: [job]
+    command: ["gpu-burn-app", "burn", "--data", "/data"]
+    environment:
+      DURATION: ${DURATION:-600}
+      MEMORY_PERCENT: ${MEMORY_PERCENT:-90}
+      PRECISION: ${PRECISION:-single}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records: runs/<id>/result.json and output.log"
+          zh: "运行记录：runs/<id>/result.json 与 output.log"
+      job:
+        title:
+          en: "Burn in"
+          zh: "烤机"
+        description:
+          en: "Run gpu-burn on every assigned GPU for DURATION seconds. Exits non-zero if any GPU is faulty, counts a wrong result, dies or does no work."
+          zh: "在分配到的每张 GPU 上运行 gpu-burn，持续 DURATION 秒。任何一张 GPU 被判为 FAULTY、出现错误结果、掉卡或没有完成计算，任务即以非零退出。"
+        gpus:
+          min: 1
+          exclusive: true
+        params:
+          - name: DURATION
+            type: int
+            default: 600
+            min: 10
+            max: 604800
+            required: true
+            title:
+              en: "Duration (seconds)"
+              zh: "时长（秒）"
+            description:
+              en: "How long to load the GPUs."
+              zh: "GPU 满载的时间。"
+          - name: MEMORY_PERCENT
+            type: int
+            default: 90
+            min: 10
+            max: 100
+            title:
+              en: "GPU memory to use (%)"
+              zh: "使用的显存（%）"
+            description:
+              en: "Share of each GPU's free memory gpu-burn fills with matrices."
+              zh: "gpu-burn 用矩阵占满的、每张 GPU 空闲显存的比例。"
+          - name: PRECISION
+            type: enum
+            default: single
+            options: [single, double]
+            title:
+              en: "Precision"
+              zh: "精度"
+            description:
+              en: "single multiplies FP32 matrices, double FP64 (slow on consumer GPUs)."
+              zh: "single 做 FP32 矩阵乘，double 做 FP64（消费级显卡上很慢）。"
