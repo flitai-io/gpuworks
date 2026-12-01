@@ -28,8 +28,8 @@ type AppJobRun struct {
 	// Image is the image the run was created with and ContentDigest the
 	// sha256 (hex) of the app's compose file then; with the parameters they
 	// say what ran.
-	Image         string `gorm:"size:512;not null;default:''"`
-	ContentDigest string `gorm:"size:64;not null;default:''"`
+	Image         string    `gorm:"size:512;not null;default:''"`
+	ContentDigest string    `gorm:"size:64;not null;default:''"`
 	CreatedAt     time.Time `gorm:"index:idx_app_job_runs_instance,priority:2"`
 	StartedAt     *time.Time
 	FinishedAt    *time.Time

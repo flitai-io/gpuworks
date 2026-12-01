@@ -191,7 +191,9 @@ type pullError struct {
 	err error
 }
 
-func (e *pullError) Error() string { return "docker pull " + jobImage + ": " + e.err.Error() + ": " + e.out }
+func (e *pullError) Error() string {
+	return "docker pull " + jobImage + ": " + e.err.Error() + ": " + e.out
+}
 
 func newJobRunID(t *testing.T) string {
 	t.Helper()

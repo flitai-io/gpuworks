@@ -356,7 +356,9 @@ func TestJobRunStartFailures(t *testing.T) {
 	})
 	t.Run("runtime", func(t *testing.T) {
 		j := newJobHarness(t)
-		j.driver.set(func(d *fakeDriver) { d.runErr = errors.New("docker: Error response from daemon: OCI runtime create failed") })
+		j.driver.set(func(d *fakeDriver) {
+			d.runErr = errors.New("docker: Error response from daemon: OCI runtime create failed")
+		})
 		if failed := j.jobs.waitAfter(t, j, proto.AppJobFailed); failed.Code != proto.ErrorAppJobStart {
 			t.Fatalf("failed = %+v", failed)
 		}
