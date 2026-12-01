@@ -199,10 +199,12 @@ var platformReadingPosts = map[string]bool{
 }
 
 // platformServePatterns are the data plane: the OpenAI-compatible address
-// and the console's own entry to it, which reaches the same models.
+// and the console's own entry to it, which reaches the same models, and
+// the web interfaces of running app instances (ADR 0095).
 var platformServePatterns = map[string]bool{
 	"/v1/*":                   true,
 	"/api/v1/playground/v1/*": true,
+	"/app/*":                  true,
 }
 
 // platformExtensionRoot is where every extension's routes live; the core
