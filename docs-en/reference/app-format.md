@@ -122,6 +122,8 @@ A container's `/dev/shm` is by default only the small one the runtime gives (64 
 
 `${GPUWORKS_APP_DATA}` is shared by every instance of the app, `${GPUWORKS_INSTANCE_DATA}` belongs to one instance. These two variables may appear only in a volume's source; `command` and `environment` use the path inside the container.
 
+The platform owns these directories: before starting a container the node creates the ones that do not exist yet (with the bound sub-paths, mode 0775), read-only binds (`:ro`) included, so a fresh storage needs no directories made by hand. On a storage that is read-only on the node they cannot be created, and a missing one fails with `APP_MOUNT_FAILED`; the node binds only paths inside the app's own data directory.
+
 ## Service x-gpuworks
 
 | Field | Resident service | Job | Description |
@@ -439,7 +441,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
-<!-- translation-source-sha256: 5db9bead2d0dbf44c91340287d30dbdbe1a0c39a957b67212ed483da5174d03a ### Data Directories -->
+<!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: 90362281c0de19accbf4f7a5dac1853f5f04d000cbfac9492a303d56339ffcd1 ## Service x-gpuworks -->
 <!-- translation-source-sha256: 82d4b949d8658f2275ca5d47970bf02ecdbbd8e2805f7eb1974ae22e2fe734c3 ## Job x-gpuworks.job -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->

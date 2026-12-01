@@ -19,16 +19,24 @@ import (
 // fails the start instead of holding the worker.
 const mountTimeout = 30 * time.Second
 
-// resolveMounts turns the instance's storage directories into bind mounts:
-// each is resolved below its storage root on this node, created (0775) when
-// missing, and refused when it resolves outside the root. The bound source is
-// the resolved path, so a link swapped in later cannot redirect the bind.
-func (m *Manager) resolveMounts(mounts []proto.AppMount, driver runtime.Driver) ([]runtime.Mount, error) {
+// resolveMounts turns the storage directories of app's instance or job run
+// into bind mounts. Each must lie inside the app's data directory
+// (proto.AppDataRel), which the platform owns: it is resolved below its
+// storage root on this node, created (0775) when missing — also when the
+// container binds it read-only, since the platform's own directories are
+// not something an app or an admin is expected to make — and refused when
+// it names or resolves to anything outside the app's data directory. The
+// bound source is the resolved path, so a link swapped in later cannot
+// redirect the bind.
+func (m *Manager) resolveMounts(app string, mounts []proto.AppMount, driver runtime.Driver) ([]runtime.Mount, error) {
 	owner, chown := mountOwner(driver)
 	out := make([]runtime.Mount, 0, len(mounts))
 	for _, mount := range mounts {
 		if !path.IsAbs(mount.Target) || path.Clean(mount.Target) != mount.Target || mount.Target == "/" {
 			return nil, fmt.Errorf("mount target %q is not a clean absolute path", mount.Target)
+		}
+		if err := insideAppData(app, mount.Rel); err != nil {
+			return nil, err
 		}
 		if m.cfg.StorageRoot == nil {
 			return nil, errors.New("storages are not available on this agent")
@@ -46,7 +54,9 @@ func (m *Manager) resolveMounts(mounts []proto.AppMount, driver runtime.Driver) 
 		var source string
 		err = m.storageDo(mount.StorageID, "apps.mount", func() error {
 			var err error
-			source, err = prepareDir(root.Dir, mount.Rel, !mount.ReadOnly, owner, chown)
+			// A read-only storage cannot get the directory; one that is
+			// missing there fails below, when it is resolved.
+			source, err = prepareDir(root.Dir, proto.AppDataRel(app), mount.Rel, root.Writable, owner, chown)
 			return err
 		})
 		if err != nil {
@@ -78,10 +88,24 @@ func mountOwner(driver runtime.Driver) (runtime.MountOwner, bool) {
 	return owner, true
 }
 
+// insideAppData refuses a mount that does not name app's data directory or
+// a directory below it: the platform binds nothing else of a storage.
+func insideAppData(app, rel string) error {
+	clean, err := proto.CleanStorageRel(rel)
+	if err != nil {
+		return err
+	}
+	base := proto.AppDataRel(app)
+	if app == "" || path.Base(base) != app || (clean != base && !strings.HasPrefix(clean, base+"/")) {
+		return fmt.Errorf("%q is not inside the data directory of app %q", rel, app)
+	}
+	return nil
+}
+
 // prepareDir resolves rel below root, creates what is missing (when create)
 // and returns the resolved directory, which must lie inside the resolved
-// root.
-func prepareDir(root, rel string, create bool, owner runtime.MountOwner, chown bool) (string, error) {
+// root and inside the resolved base (the app's data directory).
+func prepareDir(root, base, rel string, create bool, owner runtime.MountOwner, chown bool) (string, error) {
 	clean, err := proto.CleanStorageRel(rel)
 	if err != nil {
 		return "", err
@@ -118,6 +142,13 @@ func prepareDir(root, rel string, create bool, owner runtime.MountOwner, chown b
 	within, err := filepath.Rel(realRoot, real)
 	if err != nil || within == "." || within == ".." || strings.HasPrefix(within, ".."+string(filepath.Separator)) || filepath.IsAbs(within) {
 		return "", fmt.Errorf("%q resolves outside the storage", clean)
+	}
+	realBase, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(base)))
+	if err != nil {
+		return "", err
+	}
+	if below, err := filepath.Rel(realBase, real); err != nil || below == ".." || strings.HasPrefix(below, ".."+string(filepath.Separator)) || filepath.IsAbs(below) {
+		return "", fmt.Errorf("%q resolves outside the app's data directory", clean)
 	}
 	info, err := os.Stat(real)
 	if err != nil {

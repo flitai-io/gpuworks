@@ -215,7 +215,7 @@ func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, spec proto
 			return err
 		}
 	}
-	mounts, err := w.m.resolveMounts(spec.Mounts, driver)
+	mounts, err := w.m.resolveMounts(spec.App, spec.Mounts, driver)
 	if err != nil {
 		return &jobFailure{proto.ErrorAppMount, err.Error()}
 	}

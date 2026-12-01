@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/agent/storagefiles"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -377,6 +378,42 @@ func TestJobRunStartFailures(t *testing.T) {
 		}
 		if !slices.Contains(j.m.Capabilities(), proto.CapAppJobs) {
 			t.Fatal("an agent that grants cards does not offer job runs")
+		}
+	})
+	t.Run("mount outside the app's data", func(t *testing.T) {
+		j := newJobHarness(t)
+		run := j.run()
+		run.Mounts = []proto.AppMount{{StorageID: 2, Rel: ".gpuworks/apps/other", Target: "/data", ReadOnly: true}}
+		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{run}, false)
+		if failed := j.jobs.wait(t, proto.AppJobFailed); failed.Code != proto.ErrorAppMount || j.driver.runCount() != 0 {
+			t.Fatalf("failed = %+v", failed)
+		}
+	})
+	t.Run("storage not mounted", func(t *testing.T) {
+		var j *jobHarness
+		j = newJobHarness(t, func(c *Config) {
+			c.StorageRoot = func(uint) (storagefiles.Root, error) {
+				return storagefiles.Root{Dir: j.storage}, nil
+			}
+		})
+		run := j.run()
+		run.Mounts[0].ReadOnly = true
+		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{run}, false)
+		if failed := j.jobs.wait(t, proto.AppJobFailed); failed.Code != proto.ErrorAppMount || j.driver.runCount() != 0 {
+			t.Fatalf("failed = %+v", failed)
+		}
+	})
+	// A job's read-only bind of its app's data on a fresh storage is created
+	// like a writable one.
+	t.Run("read-only mount on a fresh storage", func(t *testing.T) {
+		j := newJobHarness(t)
+		run := j.run()
+		run.Mounts = []proto.AppMount{{StorageID: 2, Rel: ".gpuworks/apps/burn/" + testID + "/in", Target: "/in", ReadOnly: true}}
+		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{run}, false)
+		j.jobs.wait(t, proto.AppJobRunning)
+		want := []runtime.Mount{{Source: j.dataDir(".gpuworks/apps/burn/" + testID + "/in"), Target: "/in", ReadOnly: true}}
+		if got := j.driver.lastRun().Mounts; !slices.Equal(got, want) {
+			t.Fatalf("mounts = %+v", got)
 		}
 	})
 	t.Run("cpu only", func(t *testing.T) {
