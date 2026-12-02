@@ -36,7 +36,22 @@
     "noCards": "This node has no idle GPU.",
     "cardsRefreshed": "The nodes and GPUs were read again.",
     "submit": "Run",
-    "failed": "The job did not start"
+    "failed": "The job did not start",
+    "ranks": "Nodes",
+    "ranksHint": "This job runs on {{min}} to {{max}} nodes, one rank on each. Rank 0 is the master; the others connect to it.",
+    "rankNetwork": "Shared network: {{names}}",
+    "rankMaster": "Rank 0 (master)",
+    "rank": "Rank {{rank}}",
+    "rankNode": "Node of rank {{rank}}",
+    "rankCard": "Rank {{rank}}: {{card}}",
+    "rankCardsHint_one": "The same number of GPUs as rank 0: {{count}}.",
+    "rankCardsHint_other": "The same number of GPUs as rank 0: {{count}}.",
+    "noRankNode": "No other node can take this rank in a network shared with the chosen nodes.",
+    "addRank": "Add a rank",
+    "remove": "Remove",
+    "removeRank": "Remove rank {{rank}}",
+    "notRanks": "Nodes that cannot be ranks",
+    "notRank": "{{node}} cannot be a rank: {{reason}}"
   },
   "nodeReason": {
     "offline": "Offline",
@@ -53,7 +68,8 @@
     "canceling": "Canceling",
     "succeeded": "Succeeded",
     "failed": "Failed",
-    "canceled": "Canceled"
+    "canceled": "Canceled",
+    "ready": "Ready, waiting for the other ranks"
   },
   "pullingPercent": "Pulling image {{percent}}%",
   "runs": {
@@ -75,7 +91,8 @@
       "started": "Started",
       "finished": "Finished",
       "duration": "Duration",
-      "actions": "Actions"
+      "actions": "Actions",
+      "rank": "Rank"
     },
     "details": "Details of {{id}}",
     "actionAria": "{{action}} {{id}}",
@@ -89,7 +106,10 @@
     "cancelDone": "Canceling {{id}}",
     "deleteDone": "Deleted {{id}}",
     "started": "Started {{id}}",
-    "openResults": "Open results"
+    "openResults": "Open results",
+    "failedRank": "Rank {{rank}} failed",
+    "nodes_one": "{{node}} and {{count}} more node",
+    "nodes_other": "{{node}} and {{count}} more nodes"
   },
   "runDetails": {
     "title": "{{job}} · {{id}}",
@@ -100,7 +120,9 @@
     "image": "Image",
     "digest": "App file",
     "params": "Parameters as given",
-    "noParams": "This job takes no parameters."
+    "noParams": "This job takes no parameters.",
+    "ranks": "Ranks",
+    "failedRank": "Failed the run"
   },
   "logs": {
     "title": "Logs",
@@ -118,7 +140,8 @@
     "copy": "Copy",
     "copied": "Logs copied",
     "copyFailed": "Could not copy the logs",
-    "truncated": "Showing the last {{count}} lines."
+    "truncated": "Showing the last {{count}} lines.",
+    "rank": "Rank whose logs are shown"
   },
   "pickInstance": {
     "title": "Run {{job}} against which instance?",
@@ -128,5 +151,9 @@
   },
   "occupant": {
     "holder": "Job run {{run}} ({{app}} {{job}}, instance {{instance}})"
+  },
+  "multiNodeReason": {
+    "agent": "its agent does not run ranks; upgrade it",
+    "vendor": "its GPU vendor does not run jobs over several nodes yet"
   }
 }

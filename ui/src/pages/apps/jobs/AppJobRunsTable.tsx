@@ -7,16 +7,19 @@ import { formatTime } from "../../../i18n/datetime";
 import type { AppJobRun } from "../../../appJobsApi";
 import type { AppJob } from "../../../appsApi";
 import { useAppText } from "../appDisplay";
-import { JobRunStateBadge, runCards, runDuration, runFailureText } from "./jobRunDisplay";
+import { JobRunStateBadge, runDuration, runFailureText } from "./jobRunDisplay";
 import type { useJobRunActions } from "./useJobRunActions";
 import type { useJobRuns } from "./useJobRuns";
 
 /**
  * AppJobRunsTable lists an instance's runs, newest first: the job, its state
- * (a failure as its code's text), the node and cards, the exit code, when it
- * was created, started and finished and how long it ran. An ID opens the
- * run's details; cancel and delete are offered when the server allows them.
- * Older runs are read a page at a time.
+ * (a failure as its code's text, and for a run over several nodes the rank
+ * that failed it), the node (rank 0's, with how many more a run over
+ * several nodes has), when it was created and how long it ran. It sits in
+ * the instance drawer, so the rest - cards, exit code, start and finish,
+ * each rank - is in the run's details, which its ID opens. Cancel and
+ * delete are offered when the server allows them. Older runs are read a
+ * page at a time.
  */
 export default function AppJobRunsTable({ runs, jobs, actions, onDetails }: {
   runs: ReturnType<typeof useJobRuns>;
@@ -52,11 +55,7 @@ export default function AppJobRunsTable({ runs, jobs, actions, onDetails }: {
             <TableHead>{t("runs.columns.job")}</TableHead>
             <TableHead>{t("runs.columns.state")}</TableHead>
             <TableHead>{t("runs.columns.node")}</TableHead>
-            <TableHead>{t("runs.columns.gpus")}</TableHead>
-            <TableHead>{t("runs.columns.exitCode")}</TableHead>
             <TableHead>{t("runs.columns.created")}</TableHead>
-            <TableHead>{t("runs.columns.started")}</TableHead>
-            <TableHead>{t("runs.columns.finished")}</TableHead>
             <TableHead>{t("runs.columns.duration")}</TableHead>
             <TableHead><span className="sr-only">{t("runs.columns.actions")}</span></TableHead>
           </TableRow>
@@ -74,15 +73,18 @@ export default function AppJobRunsTable({ runs, jobs, actions, onDetails }: {
                 <div className="flex min-w-0 flex-col gap-1">
                   <span><JobRunStateBadge run={run} /></span>
                   {run.failure && <span className="text-label text-fg-danger">{runFailureText(t, run.failure)}</span>}
+                  {run.failure?.params?.rank !== undefined && run.ranks.length > 1 && (
+                    <span className="text-label text-fg-danger">{t("runs.failedRank", { rank: run.failure.params.rank })}</span>
+                  )}
                 </div>
               </TableCell>
-              <TableCell>{run.node_name || run.node_uuid}</TableCell>
-              <TableCell>{runCards(run)}</TableCell>
-              <TableCell>{run.exit_code ?? "—"}</TableCell>
-              <TableCell>{formatTime(run.created_at)}</TableCell>
-              <TableCell>{formatTime(run.started_at)}</TableCell>
-              <TableCell>{formatTime(run.finished_at)}</TableCell>
-              <TableCell>{runDuration(t, run) || "—"}</TableCell>
+              <TableCell>
+                {run.ranks.length > 1
+                  ? t("runs.nodes", { node: run.node_name || run.node_uuid, count: run.ranks.length - 1 })
+                  : run.node_name || run.node_uuid}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">{formatTime(run.created_at)}</TableCell>
+              <TableCell className="whitespace-nowrap">{runDuration(t, run) || "—"}</TableCell>
               <TableCell>
                 <div className="flex gap-1">
                   {run.cancelable && (

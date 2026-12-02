@@ -45,6 +45,27 @@ test("the options, the runs and one run are read from their routes", async () =>
     "/api/v1/app-job-runs/jobrun-000000000001",
   ]);
   assert.equal(appJobsApi.logsPath("jobrun-000000000001"), "/api/v1/app-job-runs/jobrun-000000000001/logs");
+  assert.equal(appJobsApi.logsPath("jobrun-000000000001", 0), "/api/v1/app-job-runs/jobrun-000000000001/logs?rank=0");
+  assert.equal(appJobsApi.logsPath("jobrun-000000000001", 2), "/api/v1/app-job-runs/jobrun-000000000001/logs?rank=2");
+});
+
+test("a run over several nodes is started with ranks in rank order and no node or cards of its own", async () => {
+  const seen = fake(201, jobRun());
+  await appJobsApi.createRun("inst-1", {
+    job: "all-reduce", params: {}, node_uuid: "", gpu_indexes: [],
+    ranks: [{ node_uuid: "node-1", gpu_indexes: [0, 1] }, { node_uuid: "node-3", gpu_indexes: [2, 3] }],
+  });
+  assert.equal(seen[0].url, "/api/v1/app-instances/inst-1/job-runs");
+  assert.equal(seen[0].body,
+    '{"job":"all-reduce","params":{},"node_uuid":"","gpu_indexes":[],"ranks":[{"node_uuid":"node-1","gpu_indexes":[0,1]},{"node_uuid":"node-3","gpu_indexes":[2,3]}]}');
+});
+
+test("a refusal that names a rank keeps its code and rank", async () => {
+  fake(409, { code: "APP_JOB_CARD_BUSY", params: { node: "gpu-c", gpu_index: 2, reason: "job", rank: 1 }, error: "card 2 of node gpu-c is not idle (job)" });
+  await assert.rejects(
+    appJobsApi.createRun("inst-1", { job: "all-reduce", params: {}, node_uuid: "", gpu_indexes: [], ranks: [{ node_uuid: "node-1", gpu_indexes: [0] }, { node_uuid: "node-3", gpu_indexes: [2] }] }),
+    (error: unknown) => error instanceof APIError && error.code === "APP_JOB_CARD_BUSY" && error.params?.rank === 1 && error.status === 409,
+  );
 });
 
 test("a run is started with the exact body; cancel posts and delete deletes", async () => {

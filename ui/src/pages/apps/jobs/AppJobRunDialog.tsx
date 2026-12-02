@@ -12,15 +12,34 @@ import type { AppInstance } from "../../../appsApi";
 import { appErrorText, useAppText } from "../appDisplay";
 import { appProblemText } from "../AppProblems";
 import JobParamField from "./JobParamField";
+import JobRanksField, { initialRanks, type RankErrors } from "./JobRanksField";
+import { settleRanks, spansNodes, type RankDraft } from "./rankChoice";
 
 // Where a refusal of the server belongs on the form.
-type Placed = { params: Record<string, string[]>; node?: string; cards?: string; general: string[] };
-const NONE: Placed = { params: {}, general: [] };
+type Placed = { params: Record<string, string[]>; node?: string; cards?: string; ranks: RankErrors; general: string[] };
+const NONE: Placed = { params: {}, ranks: { byRank: {} }, general: [] };
 
 // Codes that are about the node or the cards; the options are read again after them.
 const NODE_CODES = new Set(["APP_JOB_NODE_INELIGIBLE"]);
 const CARD_CODES = new Set(["APP_JOB_GPUS_INVALID", "APP_JOB_CARD_BUSY"]);
 const REFETCH_CODES = new Set(["APP_JOB_CARD_BUSY", "APP_JOB_NODE_INELIGIBLE"]);
+// Codes about the ranks of a run over several nodes: shown at the rank they
+// name (params.rank, or the rank on params.node), else beside the ranks.
+const RANK_CODES = new Set(["APP_JOB_RANKS_INVALID", "APP_JOB_RANK_GPUS_MISMATCH", "APP_JOB_COMPUTE_GROUP", "APP_JOB_MULTI_NODE_VENDOR",
+  "APP_JOB_CARD_BUSY", "APP_JOB_NODE_INELIGIBLE", "APP_JOB_GPUS_INVALID"]);
+
+/** The rank a refusal names: its rank parameter, or the rank whose node it names. */
+function rankOf(error: APIError, options: AppJobOptions, ranks: RankDraft[]): number | undefined {
+  const raw = error.params?.rank;
+  if (raw !== undefined && raw !== null && raw !== "") {
+    const rank = Number(raw);
+    if (Number.isInteger(rank) && rank >= 0 && rank < ranks.length) return rank;
+  }
+  const node = error.params?.node;
+  if (typeof node !== "string" || node === "") return undefined;
+  const at = ranks.findIndex((r) => options.nodes.some((n) => n.node_uuid === r.node && (n.node_name === node || n.node_uuid === node)));
+  return at >= 0 ? at : undefined;
+}
 
 /** The node a form starts on: the instance's own when it can take the run, else the first that can. */
 function firstNode(options: AppJobOptions, instance: Pick<AppInstance, "node_uuid">): string {
@@ -77,6 +96,7 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
   const [values, setValues] = useState<Record<string, string>>({});
   const [node, setNode] = useState("");
   const [cards, setCards] = useState<number[]>([]);
+  const [ranks, setRanks] = useState<RankDraft[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [placed, setPlaced] = useState<Placed>(NONE);
   const [refreshed, setRefreshed] = useState(false);
@@ -90,7 +110,9 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
       if (first) {
         setValues(initialValues(next));
         setNode(firstNode(next, instance));
+        setRanks(spansNodes(next) ? initialRanks(next, instance.node_uuid) : []);
       } else {
+        setRanks((current) => settleRanks(next, current));
         setNode((current) => (next.nodes.some((n) => n.node_uuid === current && n.eligible) ? current : firstNode(next, instance)));
       }
       // Only cards still idle on the chosen node stay chosen.
@@ -104,7 +126,10 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
 
   const chosen = options?.nodes.find((n) => n.node_uuid === node);
   const gpus = options?.job.gpus ?? 0;
-  const ready = !!options && !!chosen && (gpus === 0 || cards.length > 0);
+  const multi = !!options && spansNodes(options);
+  const ready = !!options && (multi
+    ? ranks.length >= options.nodes_min && ranks.every((r) => r.node !== "" && (gpus === 0 || r.cards.length > 0))
+    : !!chosen && (gpus === 0 || cards.length > 0));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -114,12 +139,17 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
     setRefreshed(false);
     const params = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
     try {
-      const run = await appJobsApi.createRun(instance.id, {
-        job, params, node_uuid: node, gpu_indexes: gpus > 0 ? [...cards].sort((a, b) => a - b) : [],
-      });
+      const sorted = (list: number[]) => (gpus > 0 ? [...list].sort((a, b) => a - b) : []);
+      // One rank of a job that may also run on one node is a single-node run.
+      const placement = multi && (ranks.length > 1 || options.nodes_min > 1)
+        ? { node_uuid: "", gpu_indexes: [], ranks: ranks.map((r) => ({ node_uuid: r.node, gpu_indexes: sorted(r.cards) })) }
+        : multi
+          ? { node_uuid: ranks[0].node, gpu_indexes: sorted(ranks[0].cards) }
+          : { node_uuid: node, gpu_indexes: sorted(cards) };
+      const run = await appJobsApi.createRun(instance.id, { job, params, ...placement });
       onStarted(run);
     } catch (cause) {
-      const next: Placed = { params: {}, general: [] };
+      const next: Placed = { params: {}, ranks: { byRank: {} }, general: [] };
       if (cause instanceof AppJobParamProblems) {
         for (const problem of cause.problems) {
           const name = problem.params?.param;
@@ -131,7 +161,11 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
       } else {
         const message = appErrorText(tCommon, cause);
         const code = cause instanceof APIError ? cause.code : "";
-        if (NODE_CODES.has(code)) next.node = message;
+        if (multi && cause instanceof APIError && RANK_CODES.has(code)) {
+          const rank = rankOf(cause, options, ranks);
+          if (rank === undefined) next.ranks.general = message;
+          else next.ranks.byRank[rank] = message;
+        } else if (NODE_CODES.has(code)) next.node = message;
         else if (CARD_CODES.has(code)) next.cards = message;
         else next.general.push(message);
         if (REFETCH_CODES.has(code)) {
@@ -177,6 +211,10 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
             ))}
           </fieldset>
         )}
+        {multi ? (
+          <JobRanksField options={options} ranks={ranks} gpus={gpus} disabled={submitting} errors={placed.ranks}
+            onChange={(next) => { setRanks(next); setPlaced((current) => ({ ...current, ranks: { byRank: {} } })); }} />
+        ) : (<>
         <fieldset className="flex flex-col gap-2" aria-describedby={placed.node ? `${nodeName}-error` : undefined}>
           <legend className="mb-2 font-semibold">{t("runForm.node")}</legend>
           {options.nodes.length === 0 ? (
@@ -217,8 +255,9 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
             </>
           )}
           {placed.cards && <span role="alert" className="text-label text-fg-danger">{placed.cards}</span>}
-          {refreshed && <span role="status" className="text-label text-fg-muted">{t("runForm.cardsRefreshed")}</span>}
         </fieldset>
+        </>)}
+        {refreshed && <span role="status" className="text-label text-fg-muted">{t("runForm.cardsRefreshed")}</span>}
         {placed.general.length > 0 && (
           <Notice tone="danger" role="alert" title={t("runForm.failed")}>
             <ul className="flex flex-col gap-1">{placed.general.map((message, index) => <li key={index}>{message}</li>)}</ul>

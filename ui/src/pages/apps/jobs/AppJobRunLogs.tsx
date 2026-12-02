@@ -26,8 +26,10 @@ type Phase = "waiting" | "connecting" | "streaming" | "ended" | "stopped" | "fai
  * server says the container does not exist (it never started: an image
  * that did not pull; or it is gone) there are no logs.
  */
-export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
+export default function AppJobRunLogs({ run, rank, bufferLines = LOG_BUFFER_LINES }: {
   run: Pick<AppJobRun, "id" | "started_at" | "finished_at">;
+  /** The rank of a run over several nodes whose logs are read; undefined reads the server's default (rank 0). */
+  rank?: number;
   bufferLines?: number;
 }) {
   const { t } = useTranslation("appJobs");
@@ -80,7 +82,7 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
       setPhase("streaming");
       timer ??= setTimeout(flush, FLUSH_MS);
     };
-    void streamRunLogs(appJobsApi.logsPath(run.id), onLine, controller.signal).then((end) => {
+    void streamRunLogs(appJobsApi.logsPath(run.id, rank), onLine, controller.signal).then((end) => {
       if (disposed) return;
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -105,7 +107,7 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
       if (timer !== undefined) clearTimeout(timer);
       controller.abort();
     };
-  }, [run.id, waiting, attempt, bufferLines, tCommon]);
+  }, [run.id, rank, waiting, attempt, bufferLines, tCommon]);
 
   useEffect(() => {
     if (follow && pre.current) pre.current.scrollTop = pre.current.scrollHeight;
