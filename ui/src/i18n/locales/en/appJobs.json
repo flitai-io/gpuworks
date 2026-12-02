@@ -38,7 +38,7 @@
     "submit": "Run",
     "failed": "The job did not start",
     "ranks": "Nodes",
-    "ranksHint": "This job runs on {{min}} to {{max}} nodes, one rank on each. Rank 0 is the master; the others connect to it.",
+    "ranksHint": "Runs on {{min}} to {{max}} nodes, one rank each; rank 0 is the master.",
     "rankNetwork": "Shared network: {{names}}",
     "rankMaster": "Rank 0 (master)",
     "rank": "Rank {{rank}}",
