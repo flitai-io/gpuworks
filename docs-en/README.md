@@ -17,6 +17,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 | Having a problem | [Troubleshooting](how-to/troubleshooting.md) |
 | Choosing an approach | [Choosing Between dGPU, Sleep/Wake, Multi-Node Inference, Replicas, and PD](explanation/choosing-features.md), [Typical Deployment Topologies](explanation/topologies.md) |
 | Integrating with the API | [OpenAI-Compatible Gateway](reference/openai-gateway.md), [Complete REST API Routes](reference/api.md) |
+| Turning a tool into an app | [Build and Package Your First App](tutorials/build-an-app.md), then [App Developer Documentation](#应用开发者入口) |
 | Contributing to development | [Developer Documentation Overview](dev/README.md) |
 
 ## User Documentation
@@ -30,6 +31,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Deploy a PD Service and Observe the Request Path](tutorials/first-pd-deployment.md)
 - [Run a Performance Benchmark and Understand the Report](tutorials/benchmark-concurrency.md)
 - [Locate a Request with a Slow Response](tutorials/trace-slow-request.md)
+- [Build and Package Your First App](tutorials/build-an-app.md)
 
 ### How-To Guides
 
@@ -123,6 +125,16 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Security Model and Trust Boundaries](explanation/security-model.md)
 - [Architecture Decision Records (ADRs)](adr/README.md)
 
+## App Developer Documentation
+
+Turn a tool into a GPUWorks app: a standard compose file plus its images, which `docker compose up` runs without the platform. Read in this order:
+
+1. Tutorial: [Build and Package Your First App](tutorials/build-an-app.md) builds the example app from scratch and runs its job on the platform
+2. Format reference: [App Format (the compose file and its x-gpuworks extensions)](reference/app-format.md), and [`gpuworks app lint`](reference/cli.md#gpuworks-app)
+3. How-to: [Install Apps and Run Instances](how-to/run-apps.md), how the platform installs, runs, opens and calls apps
+4. Example apps: the tutorial's [`apps/examples/hello`](../apps/examples/hello/README.md); fuller ones are the built-in apps `evalscope` and `acceptance` in the repository's `apps/` directory
+5. Design decisions: [ADR 0094](adr/0094-apps-as-installed-compose-files.md)–[ADR 0098](adr/0098-apps-call-apps-through-the-platform.md)
+
 ## Release Notes
 
 - [Release notes for each version](releases/README.md): new features, behavior changes, bug fixes, and upgrade notes, newest first
@@ -156,13 +168,14 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - `CLAUDE.md` is the sole authority for development conventions; `CONTEXT.md` is the complete glossary. Guides in this directory only expand on procedures and link to those files.
 
 <!-- translation-source-sha256: e330e9ff3fcef1a328de2c6788c87c03a0bbf153f4fe67d18a00383cce17871c # GPUWorks Documentation -->
-<!-- translation-source-sha256: e3e65ed71dd9ac3bb9e8387740c4125fba5132bbac7bc1a1b3683c727c2ee5fd ## Where to Start -->
+<!-- translation-source-sha256: f95ff9d5d76f6208679a94a04906cb7e386066680457ab45af413bcfd77a949c ## Where to Start -->
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
-<!-- translation-source-sha256: 3551889ee6ad8f44f8530b34744e3c8b94abf0c771993cbbde92d466f5f3887b ### Tutorials -->
+<!-- translation-source-sha256: fbb4720098fe41b07f37882216b88b1e497f6b2a1b3e86137534767d9f4bf0b1 ### Tutorials -->
 <!-- translation-source-sha256: 38df60d1b866b8c31f42121a27e65ac7dfbd626620cb2844b8f8d8569c1b2798 ### How-To Guides -->
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 <!-- translation-source-sha256: 8aba050bda978d8516aec7f4ab506dad19d378f4732f703da522d84cbadc6aa8 ### Reference -->
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
+<!-- translation-source-sha256: 1a147f6a84ff553473b2aeba94a5df0147ee8ab0c9f3590722cde2b6c887447e ## App Developer Documentation -->
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 <!-- translation-source-sha256: 685f98c9a390cb15c42062493952623da68b4d4aeaf2cf5ad9bfd652494eea27 ## Developer Documentation -->
 <!-- translation-source-sha256: 69e1dc41f912694773f9570f06e6e98f87d7af73495f7851d6cbd62a14e97720 ## Document Placement Rules -->

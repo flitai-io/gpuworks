@@ -187,3 +187,47 @@ func TestComposeMatchesTheBinary(t *testing.T) {
 	}
 }
 
+// The tutorial quotes this app: its Go excerpts, the Dockerfile and the
+// parts of compose.yaml it shows for the finished app are the files' own
+// text, in both languages, so the page cannot drift from the code.
+func TestTutorialQuotesTheApp(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	mainGo, compose, dockerfile := read("main.go"), read("compose.yaml"), read("Dockerfile")
+	for _, page := range []string{"docs", "docs-en"} {
+		text := read(filepath.Join("..", "..", "..", page, "tutorials", "build-an-app.md"))
+		var goBlocks, finished int
+		parts := strings.Split(text, "```")
+		// Odd parts are the fenced blocks: an info string, then the body.
+		for i := 1; i < len(parts); i += 2 {
+			lang, body, ok := strings.Cut(parts[i], "\n")
+			if !ok {
+				continue
+			}
+			switch {
+			case lang == "go":
+				goBlocks++
+				if !strings.Contains(mainGo, body) {
+					t.Errorf("%s: Go excerpt is not in main.go:\n%s", page, body)
+				}
+			case lang == "dockerfile":
+				if !strings.HasSuffix(dockerfile, body) {
+					t.Errorf("%s: Dockerfile differs:\n%s", page, body)
+				}
+			case lang == "yaml" && (strings.HasPrefix(body, "  greet:") || strings.Contains(body, "        pages:")):
+				finished++
+				if !strings.Contains(compose, body) {
+					t.Errorf("%s: compose excerpt is not in compose.yaml:\n%s", page, body)
+				}
+			}
+		}
+		if goBlocks != 4 || finished != 2 {
+			t.Errorf("%s: found %d Go excerpts and %d compose excerpts, want 4 and 2", page, goBlocks, finished)
+		}
+	}
+}

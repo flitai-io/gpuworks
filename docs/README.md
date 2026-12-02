@@ -17,6 +17,7 @@
 | 遇到问题 | [排障指南](how-to/troubleshooting.md) |
 | 在选方案 | [怎么选：dGPU、sleep/wake、多机、副本、PD](explanation/choosing-features.md)、[典型部署拓扑](explanation/topologies.md) |
 | 对接 API | [OpenAI 兼容网关](reference/openai-gateway.md)、[REST API 全量路由](reference/api.md) |
+| 要把一个工具做成应用 | [构建并打包你的第一个应用](tutorials/build-an-app.md)，再看[应用开发者入口](#应用开发者入口) |
 | 参与开发 | [开发者文档总览](dev/README.md) |
 
 ## 用户入口
@@ -30,6 +31,7 @@
 - [部署 PD 服务并观测请求链路](tutorials/first-pd-deployment.md)
 - [运行一次性能评测并读懂报告](tutorials/benchmark-concurrency.md)
 - [定位一次回答慢的请求](tutorials/trace-slow-request.md)
+- [构建并打包你的第一个应用](tutorials/build-an-app.md)
 
 ### 操作指南（how-to）
 
@@ -122,6 +124,16 @@
 - [dGPU 的语义与边界](explanation/dgpu.md)
 - [安全模型与信任边界](explanation/security-model.md)
 - [架构决策记录（ADR）](adr/README.md)
+
+## 应用开发者入口
+
+把一个工具做成 GPUWorks 的应用：一份标准的 compose 文件加上镜像，不经平台 `docker compose up` 就能运行。按这个顺序读：
+
+1. 教程：[构建并打包你的第一个应用](tutorials/build-an-app.md)，从零做出示例应用并在平台上运行它的任务
+2. 格式参考：[应用格式（compose 文件与 x-gpuworks 扩展）](reference/app-format.md)，以及 [`gpuworks app lint`](reference/cli.md#gpuworks-app)
+3. 操作指南：[安装应用并运行实例](how-to/run-apps.md)，平台怎样安装、运行、打开和调用应用
+4. 示例应用：教程的 [`apps/examples/hello`](../apps/examples/hello/README.md)；更完整的是仓库 `apps/` 目录里的内置应用 `evalscope` 与 `acceptance`
+5. 设计取舍：[ADR 0094](adr/0094-apps-as-installed-compose-files.md)–[ADR 0098](adr/0098-apps-call-apps-through-the-platform.md)
 
 ## 发布说明
 
