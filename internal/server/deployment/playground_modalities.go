@@ -1,6 +1,8 @@
 package deployment
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -21,7 +23,14 @@ func PlaygroundInputModalities(dep *store.Deployment, declared string, instances
 	if dep.Engine != deploy.EngineVLLM || len(modalities) == 1 && modalities[0] == "text" {
 		return modalities
 	}
-	selection := translateGemmaSelection(dep)
+	// Read the few snapshot fields needed by older launches once per deployment.
+	var selection struct {
+		PreStartScript string `json:"pre_start_script"`
+		WeightRepoID   string `json:"weight_repo_id"`
+	}
+	if dep.CatalogSelectionSnapshot != "" {
+		_ = json.Unmarshal([]byte(dep.CatalogSelectionSnapshot), &selection)
+	}
 	for i := range instances {
 		in := &instances[i]
 		if in.State != proto.InstRunning || in.Headless || in.APIPort <= 0 {
@@ -32,20 +41,18 @@ func PlaygroundInputModalities(dep *store.Deployment, declared string, instances
 			continue
 		}
 		args := playgroundEngineArgs(desired.ResolvedLaunch)
-		if textOnlyChatTemplate(selection, args) {
+		languageOnly, imageDisabled := deploy.VLLMInputRestrictions(args)
+		if languageOnly || textOnlyChatTemplate(args, desired.ResolvedLaunch.PreStartScript, selection.PreStartScript, selection.WeightRepoID) {
 			if modalities == nil {
 				return []string{"text"}
 			}
 			return slices.DeleteFunc(modalities, func(value string) bool { return value != "text" })
 		}
-		if deploy.VLLMImageInputDisabled(args) {
+		if imageDisabled {
 			if modalities == nil {
 				modalities = []string{"text", "audio", "video"}
 			} else {
 				modalities = slices.DeleteFunc(modalities, func(value string) bool { return value == "image" })
-			}
-			if selection == nil {
-				return modalities
 			}
 		}
 	}
@@ -61,27 +68,23 @@ func playgroundEngineArgs(launch proto.ResolvedLaunch) []string {
 	return deploy.LaunchEngineArgs(deploy.EngineVLLM, launch)
 }
 
-// translateGemmaSelection returns the selected optimized profile's snapshot.
-// Its sources shipped different native templates before the catalog supplied
-// a text-only adapter for both. Other specs may override their image defaults.
-func translateGemmaSelection(dep *store.Deployment) *deploy.CatalogSelection {
-	const spec = "bf16-vllm-optimized-vllm-nvidia-general"
-	if dep.CatalogSelectionSnapshot == "" || dep.TemplateSpecName != "" && dep.TemplateSpecName != spec {
-		return nil
+// Earlier catalogs wrote both the vision and text-only adapters to the same
+// path. Only the exact shipped text-only script identifies that legacy file.
+func textOnlyChatTemplate(args []string, launchScript, savedScript, weightRepo string) bool {
+	path, custom := deploy.LaunchFlag(args, "--chat-template")
+	if !custom {
+		return strings.EqualFold(weightRepo, "Infomaniak-AI/vllm-translategemma-27b-it")
 	}
-	s, err := deploy.DecodeCatalogSelection([]byte(dep.CatalogSelectionSnapshot))
-	if err != nil || s.ModelID != "google/translategemma-27b-it" || s.SpecSource != "upstream" || s.SpecName != spec {
-		return nil
-	}
-	return &s
-}
-
-func textOnlyChatTemplate(s *deploy.CatalogSelection, args []string) bool {
-	if s == nil {
+	switch path {
+	case "/tmp/gpuworks-translategemma-text-only.jinja":
+		return true
+	case "/tmp/gpuworks-translategemma-chat.jinja":
+		if launchScript == "" {
+			launchScript = savedScript
+		}
+		digest := sha256.Sum256([]byte(strings.TrimSpace(launchScript)))
+		return hex.EncodeToString(digest[:]) == "d4602f8212abec2fa3740ff5c33385826642ed02a743c5237cd931c6185225d1"
+	default:
 		return false
 	}
-	if path, ok := deploy.LaunchFlag(args, "--chat-template"); ok {
-		return path == "/tmp/gpuworks-translategemma-chat.jinja" && s.PreStartScript != ""
-	}
-	return strings.EqualFold(s.WeightRepoID, "Infomaniak-AI/vllm-translategemma-27b-it")
 }

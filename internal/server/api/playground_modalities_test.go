@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -15,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/templateexport"
 )
 
 func TestPlaygroundCatalogRespectsTheRunningReplicasImageLimit(t *testing.T) {
@@ -49,12 +51,59 @@ func TestPlaygroundCatalogRespectsTheRunningReplicasImageLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Exercise save-as and import before checking the saved deployment's wire
+	// declaration. The exported profile gets its own name and source.
+	specs := catalog.Models[index].Specs
+	optimizedIndex := slices.IndexFunc(specs, func(s inferencecatalog.InferenceSpec) bool {
+		return s.Name == "bf16-vllm-optimized-vllm-nvidia-general"
+	})
+	if optimizedIndex < 0 {
+		t.Fatal("optimized TranslateGemma profile is missing")
+	}
+	optimized := specs[optimizedIndex]
+	launch, err := deploy.Materialize(deploy.MaterializeInput{Engine: optimized.Engine, TemplateArgs: optimized.Args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := templateexport.Build(templateexport.Input{
+		DeploymentID: 1, DeploymentName: "saved-translation", Engine: optimized.Engine, Image: optimized.Image,
+		Template: &catalog.Models[index], TemplateSpec: &optimized, TemplateEnv: optimized.Env,
+		Quick: launch.Quick, TemplateArgs: launch.TemplateResidual, GPUCount: 1,
+		GPUs: []templateexport.GPUFact{{Name: "Test Card", Vendor: "nvidia", MemoryMiB: 81920}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, err := inferencecatalog.ParseYAML([]byte(saved.YAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	userRows, err := inferencecatalog.ToFlatStoreModels(imported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userSpec := userRows[0].Specs[0]
+	userSpec.ModelID = template.ID
+	if err := st.UpsertInferenceSpec(&userSpec); err != nil {
+		t.Fatal(err)
+	}
+	if userSpec.Source != "user" || userSpec.Name == optimized.Name {
+		t.Fatalf("saved spec %s/%s", userSpec.Source, userSpec.Name)
+	}
+	template.Specs = append(template.Specs, userSpec)
 	for _, tc := range []struct {
 		name, spec, declared, override, want       string
 		snapshotJSON, defaultLimit, customTemplate string
 		editTemplate, manual                       bool
+		extra                                      []string
 	}{
 		{name: "google", spec: "bf16-default-vllm-nvidia-general", declared: vision, override: `{"image":1}`, want: `["text","image"]`},
+		{name: "saved", spec: userSpec.Name, declared: vision, override: `{"image":1}`, want: `["text"]`},
+		{name: "saved-vision", spec: userSpec.Name, declared: vision, override: `{"image":1}`, customTemplate: "/custom/vision.jinja", want: vision},
+		{name: "legacy-saved", spec: userSpec.Name, declared: vision, override: `{"image":1}`, snapshotJSON: "shared-path", want: `["text"]`},
+		{name: "dot-zero", spec: "bf16-default-vllm-nvidia-general", declared: vision, extra: []string{"--limit-mm-per-prompt.image", "0"}, want: `["text"]`},
+		{name: "dot-positive", spec: "bf16-default-vllm-nvidia-general", declared: vision, extra: []string{"--limit-mm-per-prompt.image=1"}, want: vision},
+		{name: "language-only", spec: "bf16-default-vllm-nvidia-general", declared: `["text","audio","image","video"]`, extra: []string{"--language-model-only"}, want: `["text"]`},
 		{name: "optimized", spec: "bf16-vllm-optimized-vllm-nvidia-general", declared: vision, want: `["text"]`},
 		{name: "optimized-overridden", spec: "bf16-vllm-optimized-vllm-nvidia-general", declared: vision, override: `{"image":1}`, want: `["text"]`},
 		{name: "google-disabled", spec: "bf16-default-vllm-nvidia-general", declared: vision, override: `{"image":{"count":0}}`, want: `["text"]`},
@@ -115,6 +164,15 @@ func TestPlaygroundCatalogRespectsTheRunningReplicasImageLimit(t *testing.T) {
 				}
 				snapshot := deployment.SpecCatalogSelection(template, &spec, storedModel)
 				snapshot.PreStartScript = spec.PreStartScript
+				if tc.snapshotJSON == "shared-path" {
+					const current, old = "/tmp/gpuworks-translategemma-text-only.jinja", "/tmp/gpuworks-translategemma-chat.jinja"
+					snapshot.PreStartScript = strings.ReplaceAll(snapshot.PreStartScript, current, old)
+					for i, arg := range args {
+						if arg == current {
+							args[i] = old
+						}
+					}
+				}
 				encoded, err := snapshot.Encode()
 				if err != nil {
 					t.Fatal(err)
@@ -175,6 +233,7 @@ func TestPlaygroundCatalogRespectsTheRunningReplicasImageLimit(t *testing.T) {
 					}
 				}
 				resolved := proto.ResolvedLaunch{Argv: built.Argv}
+				resolved.Argv = append(resolved.Argv, tc.extra...)
 				if tc.customTemplate != "" {
 					resolved.Argv = append(resolved.Argv, "--chat-template", tc.customTemplate)
 				}

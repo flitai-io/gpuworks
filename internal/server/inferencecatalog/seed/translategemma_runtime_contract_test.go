@@ -30,8 +30,12 @@ func TestTranslateGemmaUsesOpenAIContentParts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			path := "/tmp/gpuworks-translategemma-chat.jinja"
+			if tc.spec == "bf16-vllm-optimized-vllm-nvidia-general" {
+				path = "/tmp/gpuworks-translategemma-text-only.jinja"
+			}
 			if !containsArgumentPair(launch.Argv, "--chat-template-content-format", "openai") ||
-				!containsArgumentPair(launch.Argv, "--chat-template", "/tmp/gpuworks-translategemma-chat.jinja") ||
+				!containsArgumentPair(launch.Argv, "--chat-template", path) ||
 				launch.PreStartScript == "" || launch.Env["TRANSLATEGEMMA_MODEL_PATH"] != deploy.DefaultModelMount {
 				t.Fatalf("the launch must normalize OpenAI messages with the checkpoint's template: %+v", launch)
 			}

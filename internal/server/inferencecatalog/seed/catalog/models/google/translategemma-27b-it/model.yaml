@@ -131,7 +131,7 @@ specs:
   - --chat-template-content-format
   - openai
   - --chat-template
-  - /tmp/gpuworks-translategemma-chat.jinja
+  - /tmp/gpuworks-translategemma-text-only.jinja
   - --limit-mm-per-prompt
   - '{"image":0}'
   env: *translategemma_env
@@ -208,7 +208,7 @@ specs:
       {{- '<start_of_turn>model\n' -}}
     {%- endif -%}
     """
-    Path("/tmp/gpuworks-translategemma-chat.jinja").write_text(table.group(0) + template, encoding="utf-8")
+    Path("/tmp/gpuworks-translategemma-text-only.jinja").write_text(table.group(0) + template, encoding="utf-8")
     PYTHON
   api:
     health_endpoint: /health

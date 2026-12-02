@@ -112,6 +112,13 @@ type NodeDoctor interface {
 	Diagnose(context.Context, string, bool) (diagnostics.DoctorReport, error)
 }
 
+// GatewayState provides the live gateway observations used by the catalog and
+// scheduling overview. An absent observation means no known drains or holds.
+type GatewayState struct {
+	WakeHeld           func() map[uint]int
+	UndrainedInstances func(*store.Deployment, []store.Instance) []store.Instance
+}
+
 type Deps struct {
 	NodeDoctor NodeDoctor
 
@@ -131,10 +138,8 @@ type Deps struct {
 	Orders *lifecycle.Orders
 
 	// Hub integration.
-	Online func(uuid string) bool
-	// WakeHeld counts the requests the gateway holds for each deployment's
-	// wake right now (the scheduling overview's contention); nil reads none.
-	WakeHeld func() map[uint]int
+	Online   func(uuid string) bool
+	Gateway  GatewayState
 	KickNode func(uuid string)
 	NodeSync NodeSync
 	CallNode func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error)

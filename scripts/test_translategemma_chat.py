@@ -14,7 +14,6 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 MODEL = (Path(__file__).resolve().parents[1] / "internal/server/inferencecatalog/seed"
          / "catalog/models/google/translategemma-27b-it/model.yaml")
-TEMPLATE_PATH = "/tmp/gpuworks-translategemma-chat.jinja"
 LANGUAGES = '{%- set languages = {"en":"English","zh":"Chinese","fr":"French","de":"German",} -%}'
 # The source templates differ after their language tables. Only the table
 # belongs to the checkpoint when serving the optimized profile.
@@ -52,7 +51,7 @@ class TranslateGemmaChatTest(unittest.TestCase):
                     metadata = json.dumps({"chat_template": original})
                     (model / "tokenizer_config.json").write_text(metadata, encoding="utf-8")
                 generated = model / "chat.jinja"
-                wrapper = spec["pre_start_script"].replace(TEMPLATE_PATH, str(generated))
+                wrapper = spec["pre_start_script"].replace(spec["args"][spec["args"].index("--chat-template") + 1], str(generated))
                 subprocess.run(["sh", "-eu"], input=wrapper, text=True, check=True,
                                env=dict(os.environ, TRANSLATEGEMMA_MODEL_PATH=tmp), timeout=10)
                 template = env.from_string(generated.read_text(encoding="utf-8"))

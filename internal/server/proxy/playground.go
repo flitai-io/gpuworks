@@ -18,6 +18,25 @@ import (
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
+// UndrainedInstances returns the replicas the catalog may advertise. A
+// distributed deployment drains as a unit, as it does in route selection.
+func (p *Proxy) UndrainedInstances(dep *store.Deployment, instances []store.Instance) []store.Instance {
+	draining := p.hold.drainingOf(dep.ID)
+	if len(draining) == 0 {
+		return instances
+	}
+	if dep.NNodes > 1 {
+		return nil
+	}
+	available := make([]store.Instance, 0, len(instances))
+	for _, in := range instances {
+		if !draining[in.UUID] {
+			available = append(available, in)
+		}
+	}
+	return available
+}
+
 // PlaygroundHandler routes deployed models through the normal internal data
 // plane and namespaced external models through encrypted AI endpoint configs.
 // Callers must mount it below management JWT authentication.
