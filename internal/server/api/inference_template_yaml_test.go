@@ -75,7 +75,11 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 	}}
 	chat := inferenceapi.Operation{
 		Type: inferenceapi.OperationChat, Endpoint: "/v1/chat/completions", Mode: "stream", RequestEncoding: "json",
-		RequestDefaults: map[string]any{"stream": true, "temperature": 0.25, "nested": map[string]any{"top_k": 20}},
+		UserTurnKwargs: &inferenceapi.UserTurnKwargs{List: "translation_languages", Fields: []string{"source_lang_code", "target_lang_code"}},
+		RequestDefaults: map[string]any{
+			"stream": true, "temperature": 0.25, "nested": map[string]any{"top_k": 20},
+			"chat_template_kwargs": map[string]any{"source_lang_code": "en", "target_lang_code": "fr"},
+		},
 		Inputs: []inferenceapi.InputField{
 			{Name: "reasoning_effort", Kind: "select", Options: []string{"low", "high"}, Default: "low", Required: true, Label: localization.Text{"en": "Reasoning", "zh-CN": "推理"}},
 			{Name: "reference", Kind: "image", Encoding: "data_url"},
@@ -306,6 +310,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 		"tokenizer_ref: ms://Acme/Tokenizer@0123456789abcdef0123456789abcdef01234567",
 		"runtime_weight_bytes: 70000000000", "pd_mode: vllm-nixl", "shm_bytes: 429496729600", "memlock_unlimited: true", "start_timeout_sec: 5400", "docker_args:", "--cap-add=SYS_PTRACE", "kv_bytes_per_token:", "model_config:", "unsupported:",
 		"arch_id: sm_90", "readme_zh_cn: README.zh-CN.md", "resolver: |", "pre_start_script: |", "request_defaults:", "format: json",
+		"user_turn_kwargs:", "list: translation_languages",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("editor YAML lacks %q:\n%s", want, text)
