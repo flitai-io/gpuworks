@@ -91,3 +91,14 @@ export function TaskDuration({ task, now }: { task: Task; now: number }) {
   if (seconds == null) return null;
   return <span className="text-label text-fg-muted">{durationText(t as never, seconds, "elapsed")}</span>;
 }
+
+/** TaskGroupTag is a job run's group as a small tag; choosing it lists the runs of that group. */
+export function TaskGroupTag({ group, label, onChoose }: { group: string; label: string; onChoose: (group: string) => void }) {
+  return (
+    <button type="button" aria-label={label} title={label}
+      className="mt-0.5 inline-flex max-w-full cursor-pointer items-center self-start rounded border border-border bg-surface-raised px-1.5 text-label text-fg-muted hover:text-fg"
+      onClick={() => onChoose(group)}>
+      <span className="truncate">{group}</span>
+    </button>
+  );
+}

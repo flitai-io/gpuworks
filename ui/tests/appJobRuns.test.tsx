@@ -3,12 +3,12 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import React from "react";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import { appsHarness } from "./helpers/appsHarness.tsx";
-import { catalogEntry, instance, job, jobRun, list, runningRun } from "./helpers/appFixtures.ts";
+import { catalogEntry, instance, job, jobResult, jobRun, list, runningRun } from "./helpers/appFixtures.ts";
 
 // An instance's job runs, on the instance page's runs tab: the list (loading,
-// empty, error, success; state, job, GPU, result, created and duration; each
-// row linking to the run's page; older pages by cursor, and by id on a server
-// without the cluster-wide list), its live refresh while a run has not ended
+// empty, error, success; state, job, GPU, result, created by, created and duration; each
+// created by, created and duration; each row linking to the run's page; older
+// pages by cursor, and no second route when the list fails), its live refresh while a run has not ended
 // and none once all have, the row's menu (view, run again, stop and delete
 // after a confirmation, as the server allows them), and the logs viewer
 // (lines as they stream, the end, no container, a failure, pausing the
@@ -81,10 +81,10 @@ test("the runs load behind a status, then list state, job, GPU, result, creation
     runningRun({ id: idOf(3), gpu_indexes: [0, 1] }),
     jobRun({ id: idOf(2), state: "failed", exit_code: 3, deletable: true, failure,
       ranks: [
-        { rank: 0, node_uuid: "node-1", node_name: "gpu-a", gpu_indexes: [0], state: "canceled", exit_code: 143, failure: null },
-        { rank: 1, node_uuid: "node-3", node_name: "gpu-c", gpu_indexes: [0], state: "failed", exit_code: 3, failure: { code: "APP_JOB_EXITED", params: { exit_code: "3" }, message: "exited 3" } },
+        { rank: 0, node_uuid: "node-1", node_name: "gpu-a", gpu_indexes: [0], state: "canceled", exit_code: 143, failure: null, result: null },
+        { rank: 1, node_uuid: "node-3", node_name: "gpu-c", gpu_indexes: [0], state: "failed", exit_code: 3, failure: { code: "APP_JOB_EXITED", params: { exit_code: "3" }, message: "exited 3" }, result: null },
       ] }),
-    jobRun({ result: { verdict: "pass", headline: { label: { en: "Mean throughput", zh: "平均吞吐" }, value: 12824.5, unit: "Gflop/s" } } }),
+    jobRun({ created_by: { id: 1, username: "admin" }, result: jobResult({ headline: { label: { en: "Mean throughput", zh: "平均吞吐" }, value: 12824.5, unit: "Gflop/s" } }) }),
   ] }));
   const served = appJobsApi.list;
   appJobsApi.list = async (filter) => { await gate; return served(filter); };
@@ -94,13 +94,14 @@ test("the runs load behind a status, then list state, job, GPU, result, creation
   const table = await screen.findByRole("table", { name: j.runs.title });
   // The parameters are on the run's page, not here.
   assert.deepEqual(within(table).getAllByRole("columnheader").map((h) => h.textContent),
-    [j.runs.columns.state, j.runs.columns.job, j.runs.columns.gpus, j.runs.columns.result, j.runs.columns.created, j.runs.columns.duration, j.runs.columns.actions]);
+    [j.runs.columns.state, j.runs.columns.job, j.runs.columns.gpus, j.runs.columns.result, j.runs.columns.createdBy, j.runs.columns.created, j.runs.columns.duration, j.runs.columns.actions]);
   const rows = within(table).getAllByRole("row").slice(1);
   assert.equal(rows.length, 3);
   assert.ok(within(rows[0]).getByText(j.runState.running));
   assert.ok(within(rows[0]).getByText("gpu-a"));
   assert.ok(within(rows[0]).getByText(fill(j.runs.cards, { indexes: "0, 1" })));
-  assert.equal(within(rows[0]).getByText("—", { selector: "span" }).textContent, "—", "no result is a dash");
+  const cells = (row: HTMLElement) => within(row).getAllByRole("cell").map((cell) => cell.textContent);
+  assert.equal(cells(rows[0])[3], "—", "no result is a dash");
   assert.ok(within(rows[1]).getByText(j.runState.failed));
   assert.ok(within(rows[1]).getByText(fill(c.apiError.APP_JOB_EXITED, { exit_code: 3, rank: 1 })));
   // A run over two nodes: rank 0's node and how many more, and the rank that failed it.
@@ -111,6 +112,11 @@ test("the runs load behind a status, then list state, job, GPU, result, creation
   assert.ok(within(rows[2]).getByText(j.runState.succeeded));
   assert.ok(within(rows[2]).getByText(locale.common.checkStatus.pass));
   assert.ok(within(rows[2]).getByText("Mean throughput 12,824.5 Gflop/s"));
+  // Only the verdict and the headline: a list carries no checks.
+  assert.equal(within(rows[2]).queryByRole("table"), null);
+  assert.ok(within(rows[2]).getByText("admin"), "who it was created for");
+  assert.equal(cells(rows[0])[4], "—", "no user known is a dash");
+  assert.equal(cells(rows[2])[4], "admin");
   assert.ok(within(rows[2]).getByText(fill(locale.deployments.duration.minutes, { value: 1 })), "how long it ran");
   // Each row links to the run's page.
   assert.equal(within(rows[2]).getByRole("link", { name: fill(j.runs.details, { id: idOf(1) }) }).getAttribute("href"), `/tasks/job-runs/${idOf(1)}`);
@@ -146,17 +152,14 @@ test("older runs are read a page at a time with the cursor the server gave", asy
   assert.equal(screen.queryByRole("button", { name: j.runs.more }), null, "an empty next is the last page");
 });
 
-test("a server without the cluster-wide list answers 404 and the instance's own route is read, a page at a time by id", async () => {
-  const page1 = Array.from({ length: JOB_RUN_PAGE }, (_, i) => jobRun({ id: idOf(100 - i), created_at: `2026-11-30T10:${String(59 - i).padStart(2, "0")}:00Z` }));
+test("a list that fails is an error: the instance's own route is not tried in its place", async () => {
   serve(() => ({ items: [] }));
   appJobsApi.list = async () => { throw new APIError("NOT_FOUND", undefined, "404 page not found", 404); };
-  const legacy: { before?: string }[] = [];
-  appJobsApi.runs = async (_id, opts = {}) => { legacy.push(opts); return { items: opts.before ? [jobRun({ id: idOf(1), created_at: "2026-11-30T09:00:00Z" })] : page1 }; };
-  const user = mount(runsURL);
-  await user.click(await screen.findByRole("button", { name: j.runs.more }));
-  await waitFor(() => assert.ok(screen.getByRole("link", { name: fill(j.runs.details, { id: idOf(1) }) })));
-  assert.deepEqual(legacy.map((r) => r.before ?? ""), ["", page1[page1.length - 1].id]);
-  assert.equal(screen.queryByRole("button", { name: j.runs.more }), null, "a short page is the last");
+  let own = 0;
+  appJobsApi.runs = async () => { own += 1; return { items: [jobRun()] }; };
+  mount(runsURL);
+  assert.ok(await screen.findByText(j.runs.loadFailed));
+  assert.equal(own, 0);
 });
 
 test("a run that has not ended is read again, less often while nothing changes, and not at all once it ended", async () => {

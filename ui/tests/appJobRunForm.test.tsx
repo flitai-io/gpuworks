@@ -9,10 +9,10 @@ import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 // parameter by its type, with its title, description, default and bounds; a
 // required mark only where there is no default; Restore default; the nodes
 // with the server's reason; the chosen node's cards with their memory and
-// whether each is idle, busy or held back), the exact request it sends (the
-// cards as a rule: all idle, a count, or named; a group), the older request
-// form when the server does not know the rule, and each refusal of the server
-// shown at the field it is about. It is reached from an instance's jobs and
+// whether the job can use each or why not), the exact request it sends (the
+// cards as a rule: all idle, a count, or named; a group; never both forms and
+// never a second try in another form), and each refusal of the server, by its
+// code and parameters, shown at the field it is about. It is reached from an instance's jobs and
 // is keyboard operable.
 
 const closeChannels = trackMessageChannels();
@@ -176,73 +176,60 @@ test("by count sends the count as a rule; picked cards send their indexes; a gro
   await waitFor(() => assert.deepEqual(sent, [{ job: "burn", node_uuid: "node-1", gpu_indexes: [0, 3], params: { SECONDS: "60", MODE: "tensor" } }]));
 });
 
-test("a server that does not know the rule gets the same run with the cards' indexes", async () => {
+test("the default is the rule alone: all idle cards, no card indexes, and a 400 is shown and not retried in another form", async () => {
   serve(() => jobOptions());
   const { user, dialog } = await openForm("Burn the GPUs");
   await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
   appJobsApi.createRun = async (_id, body) => {
     sent.push(body);
-    if (body.gpus) throw new APIError("BAD_REQUEST", undefined, "json: unknown field \"gpus\"", 400);
-    return runningRun({ id: "jobrun-00000000000a" });
+    throw new APIError("BAD_REQUEST", undefined, "json: unknown field \"gpus\"", 400);
   };
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
-  await waitFor(() => assert.equal(sent.length, 2));
+  await within(dialog).findByText(/unknown field/);
+  assert.equal(sent.length, 1, "one request, no retry with the cards' indexes");
   assert.deepEqual(sent[0], { job: "burn", node_uuid: "node-1", gpus: { rule: "all_idle" }, params: { SECONDS: "60", MODE: "fp32" } });
-  assert.deepEqual(sent[1], { job: "burn", node_uuid: "node-1", gpu_indexes: [0, 1, 3], params: { SECONDS: "60", MODE: "fp32" } });
-  await waitFor(() => assert.equal(location(), "/tasks/job-runs/jobrun-00000000000a"));
+  assert.equal("gpu_indexes" in sent[0], false);
+  assert.equal(location(), "/apps/instances/inst-1?tab=jobs", "the form stays open");
 });
 
-test("the fallback of a count sends that many usable cards, and any other refusal is not retried", async () => {
-  const options = jobOptions();
-  options.nodes[0].cards[1] = { ...options.nodes[0].cards[1], reason: "memory" };
-  serve(() => options);
-  const { user, dialog } = await openForm("Burn the GPUs");
-  await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
-  await user.click(rule(dialog, "count"));
-  const count = within(dialog).getByRole("spinbutton", { name: j.runForm.gpuCount }) as HTMLInputElement;
-  assert.equal(count.max, "2", "a card held back is not counted");
-  await user.clear(count);
-  await user.type(count, "2");
-  appJobsApi.createRun = async (_id, body) => {
-    sent.push(body);
-    throw new APIError("BAD_REQUEST", { field: "gpus" }, "unknown field", 400);
-  };
-  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
-  await waitFor(() => assert.equal(sent.length, 2));
-  assert.deepEqual(sent[1].gpu_indexes, [0, 3], "the card with too little memory is left out");
-  // A refusal about something else (the parameters) is shown, not retried.
-  sent.length = 0;
-  appJobsApi.createRun = async (_id, body) => { sent.push(body); throw new APIError("APP_JOB_NODE_INELIGIBLE", { node: "gpu-a", reason: "offline" }, "no", 409); };
-  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
-  await within(dialog).findByText(fill(c.apiError.APP_JOB_NODE_INELIGIBLE, { node: "gpu-a", reason: "offline" }));
-  assert.equal(sent.length, 1);
-});
-
-test("a card the server holds back says why and cannot be picked; a card it says is busy is not idle", async () => {
+test("a count is limited to the cards the job can use; a card the server holds back says why in words and cannot be picked", async () => {
   const options = jobOptions();
   options.nodes[0].cards = [
-    { index: 0, name: "H100", memory_bytes: 80 * 1024 ** 3 },
-    { index: 1, name: "H100", memory_bytes: 80 * 1024 ** 3, reason: "vendor" },
-    { index: 3, name: "H100", memory_bytes: 80 * 1024 ** 3, busy: true },
+    { index: 0, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" },
+    { index: 1, name: "H100", memory_bytes: 16 * 1024 ** 3, eligible: false, reason: "memory" },
+    { index: 3, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: false, reason: "vendor" },
   ];
   serve(() => options);
   const { user, dialog } = await openForm("Burn the GPUs");
-  const list = within(dialog).getByRole("list", { name: j.runForm.cardList });
-  assert.ok(within(list).getByText(j.runForm.cardReason.vendor));
-  assert.ok(within(list).getByText(j.runForm.cardBusy));
-  await user.click(rule(dialog, "pick"));
-  assert.equal((within(dialog).getByRole("checkbox", { name: cardLabel(1) }) as HTMLInputElement).getAttribute("aria-disabled") ?? (within(dialog).getByRole("checkbox", { name: cardLabel(1) }) as HTMLInputElement).disabled, "true");
-  assert.equal(within(dialog).getByRole("checkbox", { name: cardLabel(3) }).getAttribute("aria-disabled"), "true");
+  const cards = within(dialog).getByRole("list", { name: j.runForm.cardList });
+  assert.equal(within(cards).getAllByText(j.runForm.cardIdle).length, 1);
+  assert.ok(within(cards).getByText(j.runForm.cardReason.memory));
+  assert.ok(within(cards).getByText(j.runForm.cardReason.vendor));
   assert.ok(within(dialog).getByText(fill(j.runForm.nodeCards_one, { count: 1 })), "one card is usable");
+  await user.click(rule(dialog, "count"));
+  assert.equal((within(dialog).getByRole("spinbutton", { name: j.runForm.gpuCount }) as HTMLInputElement).max, "1", "a card held back is not counted");
+  await user.click(rule(dialog, "pick"));
+  const boxes = [1, 3].map((index) => within(dialog).getByRole("checkbox", { name: fill(j.runForm.card, { index, name: "H100", memory: index === 1 ? "16.0 GiB" : GIB80 }) }));
+  assert.deepEqual(boxes.map((box) => box.getAttribute("aria-disabled") ?? String((box as HTMLInputElement).disabled)), ["true", "true"]);
+  await user.click(boxes[0]);
+  assert.equal(boxes[0].getAttribute("aria-checked"), "false", "it cannot be picked");
+  assert.equal((within(dialog).getByRole("button", { name: j.runForm.submit }) as HTMLButtonElement).disabled, true);
+  await user.click(within(dialog).getByRole("checkbox", { name: cardLabel(0) }));
+  await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
+  await waitFor(() => assert.deepEqual(sent, [{ job: "burn", node_uuid: "node-1", gpu_indexes: [0], params: { SECONDS: "60", MODE: "fp32" } }]));
 });
 
-test("a node the server holds back for its vendor or memory is shown with the reason and cannot be chosen", async () => {
+test("a node the server holds back for its vendor, memory or too few cards is shown with the reason and cannot be chosen", async () => {
   const options = jobOptions();
-  options.nodes[1] = { ...options.nodes[1], reason: "vendor" };
+  const more = (uuid: string, name: string, reason: string) => ({ ...options.nodes[1], node_uuid: uuid, node_name: name, reason });
+  options.nodes = [options.nodes[0], more("node-2", "gpu-b", "vendor"), more("node-3", "gpu-c", "memory"), more("node-4", "gpu-d", "cards")];
   serve(() => options);
   const { dialog } = await openForm("Burn the GPUs");
-  assert.ok(within(dialog).getByText(j.nodeReason.vendor));
-  assert.equal((within(dialog).getByRole("radio", { name: /gpu-b/ }) as HTMLInputElement).disabled, true);
+  for (const [name, reason] of [["gpu-b", j.nodeReason.vendor], ["gpu-c", j.nodeReason.memory], ["gpu-d", j.nodeReason.cards]]) {
+    assert.ok(within(dialog).getByText(reason), `${name}: ${reason}`);
+    assert.equal((within(dialog).getByRole("radio", { name: new RegExp(name) }) as HTMLInputElement).disabled, true);
+  }
 });
 
 test("a cleared parameter is left out (it takes its default); a job needing no GPU is ready with none picked", async () => {
@@ -260,7 +247,7 @@ test("a node without an idle card can still run a job that needs none", async ()
   serve(() => jobOptions({
     job: job({ gpus: 0 }),
     nodes: [
-      { node_uuid: "node-1", node_name: "gpu-a", eligible: true, reason: "", cards: [{ index: 2, name: "H100", memory_bytes: 80 * 1024 ** 3 }], multi_node_reason: "", network_groups: [] },
+      { node_uuid: "node-1", node_name: "gpu-a", eligible: true, reason: "", cards: [{ index: 2, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" }], multi_node_reason: "", network_groups: [] },
       { node_uuid: "node-3", node_name: "cpu-c", eligible: true, reason: "", cards: [], multi_node_reason: "", network_groups: [] },
     ],
   }));
@@ -349,6 +336,50 @@ test("a node and a card count the server refuses are shown at the node and at th
   const cardError = await within(dialog).findByText(fill(c.apiError.APP_JOB_GPUS_INVALID, { min: 2, given: 1 }));
   assert.ok(cardError.closest("fieldset")?.querySelector("legend")?.textContent === j.runForm.cards);
   assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_NODE_INELIGIBLE, { node: "gpu-a", reason: "offline" })), null);
+});
+
+test("CARDS_SHORT and CARD_INELIGIBLE are shown at the cards, the latter with its reason in words, and the options are read again", async () => {
+  serve(() => jobOptions());
+  const { user, dialog } = await openForm("Burn the GPUs");
+  await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
+  const submit = within(dialog).getByRole("button", { name: j.runForm.submit });
+  appJobsApi.createRun = async () => { throw new APIError("APP_JOB_CARDS_SHORT", { node: "gpu-a", idle: 1, want: 2 }, "gpu-a has 1 idle card", 409); };
+  await user.click(submit);
+  const short = await within(dialog).findByText(fill(c.apiError.APP_JOB_CARDS_SHORT, { node: "gpu-a", idle: 1, want: 2 }));
+  assert.ok(short.closest("fieldset")?.querySelector("legend")?.textContent === j.runForm.cards);
+  assert.equal(optionReads, 2);
+  appJobsApi.createRun = async () => { throw new APIError("APP_JOB_CARD_INELIGIBLE", { node: "gpu-a", gpu_index: 1, reason: "vendor" }, "card 1 does not suit", 409); };
+  await user.click(submit);
+  const ineligible = await within(dialog).findByText(fill(c.apiError.APP_JOB_CARD_INELIGIBLE, { node: "gpu-a", gpu_index: 1, reason: j.cardReason.vendor }));
+  assert.ok(ineligible.closest("fieldset")?.querySelector("legend")?.textContent === j.runForm.cards);
+  assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_CARDS_SHORT, { node: "gpu-a", idle: 1, want: 2 })), null, "the earlier refusal is gone");
+  assert.equal(optionReads, 3);
+  // Every reason of a refused card rule has its own text.
+  for (const reason of ["both_forms", "rule", "count", "equalize"] as const) {
+    appJobsApi.createRun = async () => { throw new APIError("APP_JOB_GPUS_INVALID", { reason }, "bad rule", 400); };
+    await user.click(submit);
+    assert.ok(await within(dialog).findByText(j.runForm.gpusInvalid[reason]));
+  }
+});
+
+test("a refused group name is shown at the group field, which opens to show it; editing the name clears it", async () => {
+  serve(() => jobOptions());
+  const { user, dialog } = await openForm("Burn the GPUs");
+  await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
+  const input = within(dialog).getByRole("textbox", { name: j.runForm.group }) as HTMLInputElement;
+  assert.equal((input.closest("details") as HTMLDetailsElement).open, false, "the advanced part starts closed");
+  await user.type(input, "Night Run");
+  appJobsApi.createRun = async (_id, body) => { sent.push(body); throw new APIError("APP_JOB_GROUP_INVALID", { group: "Night Run" }, "Night Run is not a valid run group name", 400); };
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
+  const refusal = await within(dialog).findByText(fill(c.apiError.APP_JOB_GROUP_INVALID, { group: "Night Run" }));
+  assert.equal(refusal.getAttribute("role"), "alert");
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  assert.equal((input.closest("details") as HTMLDetailsElement).open, true, "the advanced part opened to show it");
+  assert.equal(sent[0].group, "Night Run");
+  assert.equal(within(dialog).queryByText(j.runForm.failed), null, "not in the general notice");
+  await user.type(input, "x");
+  assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_GROUP_INVALID, { group: "Night Run" })), null);
+  assert.equal(input.getAttribute("aria-invalid"), null);
 });
 
 test("the options load behind a status; a failure says so and retries", async () => {

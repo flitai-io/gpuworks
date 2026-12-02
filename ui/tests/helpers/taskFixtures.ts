@@ -22,7 +22,7 @@ export function task(over: Partial<Task> = {}): Task {
     node_uuid: "n-1", node_name: "gpu-a",
     phase: "running", state_raw: "running", state_label: { en: "Running", zh: "运行中" },
     outcome: null, failure: null, progress: null, result: null,
-    cards: [{ node_uuid: "n-1", gpu_index: 0 }],
+    cards: [{ node_uuid: "n-1", gpu_index: 0 }], group: "",
     created_by: null, created_at: "2026-12-02T08:00:00Z", started_at: "2026-12-02T08:00:05Z", ended_at: null,
     actions: ["open", "cancel"],
     ...over,

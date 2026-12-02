@@ -167,7 +167,7 @@ test("details show the facts, the permissions the server lists with their risk, 
     capabilities: [
       { name: "console_origin", risky: true, granted: false },
       { name: "platform.jobs", risky: true, granted: true },
-      { name: "gpus", risky: false, granted: false },
+      { name: "gpus", risky: false, granted: true },
     ],
   })]);
   const user = mount();
@@ -178,14 +178,14 @@ test("details show the facts, the permissions the server lists with their risk, 
   const permissions = within(drawer).getByRole("list", { name: a.catalog.permissions });
   const items = within(permissions).getAllByRole("listitem");
   assert.equal(items.length, 3);
-  assert.ok(within(items[0]).getByText(a.capability.console_origin.title));
+  assert.ok(within(items[0]).getByText(a.capability.console_origin.name));
   assert.ok(within(items[0]).getByText(a.capability.console_origin.risk));
   assert.ok(within(items[0]).getByText(a.catalog.notGranted));
   // platform.jobs is the nested key capability.platform.jobs.
-  assert.ok(within(items[1]).getByText(a.capability.platform.jobs.title));
+  assert.ok(within(items[1]).getByText(a.capability["platform.jobs"].name));
   assert.ok(within(items[1]).getByText(a.catalog.granted));
-  // An informational permission has no grant state.
-  assert.ok(within(items[2]).getByText(a.capability.gpus.title));
+  // An informational permission has no grant state, though the server sends granted true for it.
+  assert.ok(within(items[2]).getByText(a.capability.gpus.name));
   assert.equal(within(items[2]).queryByText(a.catalog.granted), null);
   assert.equal(within(items[2]).queryByText(a.catalog.notGranted), null);
   assert.ok(within(drawer).getByRole("button", { name: fill(a.terms.label, { term: a.terms.permission.title }) }));
@@ -210,23 +210,51 @@ test("a server that sends no permissions gets no permissions section", async () 
   await waitFor(() => assert.equal(location(), "/apps/catalog"));
 });
 
-test("the app file is in the closed Advanced fold, and shown with line numbers only when the server sends it", async () => {
-  serve([catalogEntry({ compose: "name: evalscope\nservices:\n  web:\n    image: x\n" })]);
-  const user = mount("/apps/catalog?detail=evalscope");
-  const drawer = await screen.findByRole("dialog", { name: "EvalScope" });
-  const fold = within(drawer).getByText(a.catalog.advanced).closest("details") as HTMLDetailsElement;
-  assert.equal(fold.open, false);
-  await user.click(within(drawer).getByRole("button", { name: a.catalog.viewFile }));
-  const source = within(drawer).getByRole("region", { name: a.catalog.file });
-  assert.match(source.textContent ?? "", /name: evalscope/);
-  assert.equal(source.querySelector("[aria-hidden]")?.textContent, "1234", "one number per line");
-  await user.click(within(drawer).getByRole("button", { name: a.catalog.hideFile }));
-  assert.equal(within(drawer).queryByRole("region", { name: a.catalog.file }), null);
-  cleanup();
+test("the drawer has no app file: the server does not send it, and nothing offers to view it", async () => {
   serve([catalogEntry()]);
   mount("/apps/catalog?detail=evalscope");
-  const plain = await screen.findByRole("dialog", { name: "EvalScope" });
-  assert.equal(within(plain).queryByRole("button", { name: a.catalog.viewFile }), null);
+  const drawer = await screen.findByRole("dialog", { name: "EvalScope" });
+  const fold = within(drawer).getByText(a.catalog.advanced).closest("details") as HTMLDetailsElement;
+  assert.equal(fold.open, false, "the Advanced fold stays closed");
+  assert.equal(within(drawer).queryByRole("button", { name: /file|文件/i }), null);
+  assert.equal(within(drawer).queryByRole("region", { name: /file|文件/i }), null);
+});
+
+test("a job shows the vendors, the least memory and the privileged badge only when the server sets them", async () => {
+  serve([catalogEntry({ jobs: [
+    job({ name: "plain", title: { en: "Plain", zh: "普通" }, gpus: 1 }),
+    job({ name: "picky", title: { en: "Picky", zh: "挑剔" }, gpus: 2, gpu_vendors: ["nvidia", "ascend"], gpu_min_memory_gib: 40, privileged: true }),
+    job({ name: "cpu", title: { en: "Cpu", zh: "仅处理器" }, gpus: 0 }),
+  ] })]);
+  mount("/apps/catalog?detail=evalscope");
+  const drawer = await screen.findByRole("dialog", { name: "EvalScope" });
+  const plain = within(drawer).getByRole("region", { name: "Plain" });
+  assert.ok(within(plain).getByText(fill(a.jobs.gpus_one, { count: 1 })));
+  assert.equal(within(plain).queryByText(/Vendors|GiB/), null);
+  assert.equal(within(plain).queryByText(a.jobs.privileged), null);
+  const picky = within(drawer).getByRole("region", { name: "Picky" });
+  assert.ok(within(picky).getByText(fill(a.jobs.gpus_other, { count: 2 })));
+  assert.ok(within(picky).getByText(fill(a.jobs.vendors, { vendors: `${c.vendor.nvidia} / ${c.vendor.ascend}` })));
+  assert.ok(within(picky).getByText(fill(a.jobs.minMemory, { gib: 40 })));
+  assert.ok(within(picky).getByText(a.jobs.privileged));
+  assert.ok(within(within(drawer).getByRole("region", { name: "Cpu" })).getByText(a.jobs.cpuOnly));
+});
+
+test("Change permissions is offered for an imported app that has risky permissions, never for a built-in or one without", async () => {
+  const risky = [{ name: "console_origin", risky: true, granted: true }, { name: "gpus", risky: false, granted: true }];
+  serve([catalogEntry({ capabilities: risky }), catalogEntry({ name: "shipped", title: { en: "Shipped", zh: "自带" }, source: "builtin", removable: false, capabilities: risky }),
+    catalogEntry({ name: "calm", title: { en: "Calm", zh: "平静" }, capabilities: [{ name: "gpus", risky: false, granted: true }] })]);
+  const user = mount("/apps/catalog?detail=evalscope");
+  const drawer = await screen.findByRole("dialog", { name: "EvalScope" });
+  assert.ok(within(drawer).getByRole("button", { name: a.catalog.changeGrants }));
+  escape();
+  await waitFor(() => assert.ok(!location().includes("detail=")));
+  await user.click(within(card("Shipped")).getByRole("button", { name: a.catalog.details }));
+  assert.equal(within(await screen.findByRole("dialog", { name: "Shipped" })).queryByRole("button", { name: a.catalog.changeGrants }), null);
+  escape();
+  await waitFor(() => assert.ok(!location().includes("detail=")));
+  await user.click(within(card("Calm")).getByRole("button", { name: a.catalog.details }));
+  assert.equal(within(await screen.findByRole("dialog", { name: "Calm" })).queryByRole("button", { name: a.catalog.changeGrants }), null);
 });
 
 test("deleting an app from its details asks first; a refusal shows its reason and keeps the app", async () => {

@@ -102,9 +102,7 @@
     "granted": "已授予",
     "notGranted": "未授予",
     "advanced": "高级",
-    "viewFile": "查看应用文件",
-    "hideFile": "收起应用文件",
-    "file": "应用文件",
+    "changeGrants": "修改授权",
     "delete": "删除应用",
     "deleteTitle": "删除 {{app}}？",
     "deleteContent": "将卸载这个应用。请先删除它的实例。",
@@ -115,6 +113,9 @@
     "gpus_one": "{{count}} 张 GPU",
     "gpus_other": "{{count}} 张 GPU",
     "cpuOnly": "仅 CPU",
+    "vendors": "厂商：{{vendors}}",
+    "minMemory": "每张卡至少 {{gib}} GiB 显存",
+    "privileged": "特权",
     "params": "参数",
     "noParams": "没有参数",
     "required": "必填",
@@ -154,13 +155,13 @@
     "blockedNotice_one": "{{count}} 个实例无法使用新文件。请先修复或删除它，否则导入会被拒绝。",
     "blockedNotice_other": "{{count}} 个实例无法使用新文件。请先修复或删除它们，否则导入会被拒绝。",
     "permissions": "权限",
+    "toGrant": "需要授权的权限",
+    "toGrantHint": "勾选之前什么都不会授予。除个别权限另有说明外，应用需要下面每一项都被授予。",
+    "informational": "仅供了解",
+    "builtinTitle": "这个文件不能导入",
     "newPermission": "新增",
     "alreadyGranted": "已授予",
     "grantsMissing": "必须授予这些权限：{{names}}。",
-    "trusted": "信任这个应用，在控制台同源下提供它的页面",
-    "trustedWarning": "被信任应用的页面能以当前登录的管理员身份操作平台。",
-    "trustedWarningDetail": "只信任代码经过审查的应用。未信任的应用通过独立端口打开。",
-    "submit": "导入",
     "failed": "无法导入应用",
     "problemsTitle_one": "文件有 {{count}} 处问题，没有安装任何内容",
     "problemsTitle_other": "文件有 {{count}} 处问题，没有安装任何内容",
@@ -521,10 +522,19 @@
     "APP_GPUS_VENDOR": "这里不能用厂商 {{vendor}}（{{reason}}）。",
     "APP_GPUS_MEMORY": "min_memory_gib 必须是 0 或更大，而不是 {{value}}。"
   },
+  "grants": {
+    "title": "修改 {{app}} 的授权",
+    "description": "平台会把存着的文件连同你勾选的权限再导入一次，运行方式有变化的实例会被重建。",
+    "none": "这个应用没有需要授权的权限。",
+    "save": "保存授权",
+    "saved": "已保存 {{app}} 的授权",
+    "failed": "无法修改授权"
+  },
   "capability": {
     "console_origin": {
       "name": "页面在控制台地址下",
-      "risk": "页面运行在控制台自己的地址下，能以已登录管理员的身份操作。"
+      "risk": "页面运行在控制台自己的地址下，能以已登录管理员的身份操作。",
+      "optional": "可以不勾选：这时应用使用自己的入口端口。"
     },
     "gateway": {
       "name": "已部署的模型",

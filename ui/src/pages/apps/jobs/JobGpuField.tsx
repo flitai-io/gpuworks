@@ -8,17 +8,18 @@ import { usable, usableCards, type GpuChoice, type GpuMode } from "./jobGpuChoic
 
 const MODES: GpuMode[] = ["all_idle", "count", "pick"];
 
-/** What the server says about a card: idle, busy, or why the job cannot use it (vendor, memory). */
+/** What the server says about a card: idle (the job can use it), or why it cannot (vendor, memory). */
 function cardState(t: (key: string, options?: Record<string, unknown>) => string, card: AppJobCard): string {
-  if (card.reason) return t(`runForm.cardReason.${card.reason}`, { defaultValue: card.reason });
-  return t(card.busy ? "runForm.cardBusy" : "runForm.cardIdle");
+  if (!card.eligible) return t(`runForm.cardReason.${card.reason}`, { defaultValue: card.reason });
+  return t("runForm.cardIdle");
 }
 
 /**
  * JobGpuField is how a run gets its cards on one node: every idle card (the
- * default), a number of them, or the cards named. Each card of the node is
- * listed with its memory and whether it is idle, busy or held back for a
- * reason the server names; what may be used is the server's call. The server
+ * default), a number of them, or the cards named. Each idle card of the node
+ * is listed with its memory and whether the job can use it or the reason the
+ * server names (vendor, memory); only a card the server marks eligible can be
+ * named. What may be used is the server's call. The server
  * applies a rule when the run starts, so the choice does not go stale while
  * the form is open.
  */

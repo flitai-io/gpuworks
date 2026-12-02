@@ -4,7 +4,8 @@ import type { AppJobCard, AppJobGPURule, AppJobNodeOption } from "../../../appJo
 // default is a rule the server applies when the run starts (every idle card of
 // the node); a number of cards is a rule too; naming the cards is the way to
 // pin a run to particular ones. Which cards a job may use at all is the
-// server's: a card it holds back carries a reason, a busy one says so.
+// server's: each card of the options says whether the job can use it and, when
+// it cannot, why (vendor, memory).
 
 /** all_idle: every idle card; count: that many idle cards; pick: the cards named. */
 export type GpuMode = "all_idle" | "count" | "pick";
@@ -22,9 +23,9 @@ export function defaultGpuChoice(min = 1): GpuChoice {
   return { mode: "all_idle", count: Math.max(1, min), cards: [] };
 }
 
-/** A card the server lets the run use: not held back for a reason, not busy. */
+/** A card the server lets the run use (its eligible). */
 export function usable(card: AppJobCard): boolean {
-  return !card.reason && !card.busy;
+  return card.eligible;
 }
 
 /** The cards of the node a run may be given. */
@@ -32,14 +33,9 @@ export function usableCards(node: AppJobNodeOption | undefined): AppJobCard[] {
   return (node?.cards ?? []).filter(usable);
 }
 
-const byIndex = (a: number, b: number) => a - b;
-
-/** The cards the choice stands for on the node, as indexes; what the older request form sends. */
-export function choiceIndexes(choice: GpuChoice, node: AppJobNodeOption | undefined): number[] {
-  const free = usableCards(node).map((card) => card.index).sort(byIndex);
-  if (choice.mode === "all_idle") return free;
-  if (choice.mode === "count") return free.slice(0, Math.max(0, choice.count));
-  return [...choice.cards].sort(byIndex);
+/** The named cards of the choice, as the indexes the request sends. */
+export function choiceIndexes(choice: GpuChoice): number[] {
+  return [...choice.cards].sort((a, b) => a - b);
 }
 
 /** The rule the choice sends; undefined for named cards, which are sent as indexes. */

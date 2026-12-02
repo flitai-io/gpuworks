@@ -50,6 +50,12 @@ export interface AppJob {
   description: AppText;
   /** Cards a run holds; 0 for a CPU-only job. */
   gpus: number;
+  /** The vendors the job runs on; [] for any. */
+  gpu_vendors: string[];
+  /** The least memory in GiB each card needs; 0 for no minimum. */
+  gpu_min_memory_gib: number;
+  /** Its containers run privileged. */
+  privileged: boolean;
   params: AppJobParam[];
 }
 
@@ -90,7 +96,6 @@ export interface AppCatalogEntry {
   title: AppText;
   description: AppText;
   source: "builtin" | "imported" | string;
-  trusted: boolean;
   /** It has a resident service, so instances can be created from it. */
   resident: boolean;
   entry_mode: AppEntryMode | string;
@@ -110,8 +115,6 @@ export interface AppCatalogEntry {
   capabilities?: AppCapability[];
   /** The address of its icon; absent when it has none and the console draws a letter. */
   icon?: string;
-  /** The app file's text, when the server sends it. */
-  compose?: string;
   /** How many instances it has. */
   instances: number;
   /**
@@ -138,10 +141,8 @@ export interface AppProblem {
 export interface AppImportRequest {
   /** The compose file's text. */
   compose: string;
-  /** The risky permissions the administrator grants; sent after a preview. */
-  grants?: string[];
-  /** Older servers only: serve the app's pages under the console's own origin. */
-  trusted?: boolean;
+  /** The risky permissions the administrator grants, by name. */
+  grants: string[];
 }
 
 /** What importing a file would do to one existing instance of the app. */
@@ -342,17 +343,6 @@ export class AppFileProblems extends Error {
 }
 
 /**
- * AppPreviewUnavailable: the server has no preview route (404 or 405), so the
- * console imports in one step as it did before the preview existed.
- */
-export class AppPreviewUnavailable extends Error {
-  constructor() {
-    super("app preview is not available on this server");
-    this.name = "AppPreviewUnavailable";
-  }
-}
-
-/**
  * AppGrantsMissing is an import refused because the file asks for risky
  * permissions the request did not grant (409 APP_GRANTS_MISSING); missing
  * names them.
@@ -370,16 +360,15 @@ export class AppGrantsMissing extends Error {
 
 const instancePath = (id: string, rest = "") => `/api/v1/app-instances/${encodeURIComponent(id)}${rest}`;
 
-/** POSTs an app file to path; what rides beside a refusal (problems, missing grants) becomes its own error. */
-async function postAppFile<T>(path: string, body: unknown, missingRoute = false): Promise<T> {
+/** Sends an app file (or its grants) to path; what rides beside a refusal (problems, missing grants) becomes its own error. */
+async function sendAppFile<T>(method: "POST" | "PUT", path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
-    method: "POST",
+    method,
     credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    if (missingRoute && (res.status === 404 || res.status === 405)) throw new AppPreviewUnavailable();
     // The problems ride beside the product error; read them before the error consumes the body.
     let problems: AppProblem[] = [];
     let missing: string[] = [];
@@ -398,19 +387,25 @@ async function postAppFile<T>(path: string, body: unknown, missingRoute = false)
   return res.json() as Promise<T>;
 }
 
-const importApp = (body: AppImportRequest) => postAppFile<AppImportResult>("/api/v1/app-catalog", body);
-const previewApp = (compose: string) => postAppFile<AppPreview>("/api/v1/app-catalog/preview", { compose }, true);
+/** Whether error is the refusal of a built-in app (409 APP_BUILTIN): the server's own apps are not imported over or changed. */
+export function isAppBuiltin(error: unknown): error is APIError {
+  return error instanceof APIError && error.code === "APP_BUILTIN";
+}
+
+const appPath = (name: string, rest = "") => `/api/v1/app-catalog/${encodeURIComponent(name)}${rest}`;
 
 export const appsApi = {
   catalog: () => getJSON<List<AppCatalogEntry>>("/api/v1/app-catalog"),
-  importApp,
-  /** What importing compose would do; throws AppPreviewUnavailable on a server without the route. */
-  previewApp,
-  deleteApp: (name: string) => sendJSON<void>("DELETE", `/api/v1/app-catalog/${encodeURIComponent(name)}`),
+  importApp: (body: AppImportRequest) => sendAppFile<AppImportResult>("POST", "/api/v1/app-catalog", body),
+  /** What importing compose would do, changing nothing; a built-in app's file is refused (APP_BUILTIN). */
+  previewApp: (compose: string) => sendAppFile<AppPreview>("POST", "/api/v1/app-catalog/preview", { compose }),
+  /** Changes the grants of an installed imported app without a new file; answers like importApp. */
+  setGrants: (name: string, grants: string[]) => sendAppFile<AppImportResult>("PUT", appPath(name, "/grants"), { grants }),
+  deleteApp: (name: string) => sendJSON<void>("DELETE", appPath(name)),
   /** Where an instance of app can go; the nodes are weighed with storage storageID (0: none chosen). */
   placement: (name: string, storageID = 0) => {
     const query = storageID ? `?${new URLSearchParams({ storage_id: String(storageID) })}` : "";
-    return getJSON<AppPlacement>(`/api/v1/app-catalog/${encodeURIComponent(name)}/placement${query}`);
+    return getJSON<AppPlacement>(`${appPath(name, "/placement")}${query}`);
   },
   instances: () => getJSON<List<AppInstance>>("/api/v1/app-instances"),
   instance: (id: string) => getJSON<AppInstanceDetail>(instancePath(id)),

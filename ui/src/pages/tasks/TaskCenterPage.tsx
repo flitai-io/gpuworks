@@ -20,7 +20,8 @@ import { useTaskList, type Schedule } from "./useTaskList";
  * TaskCenterPage lists the work the platform runs for a person, across kinds:
  * what they submitted, and for an administrator the platform's own operations.
  * Its filters live in the address under the list API's own parameter names, so
- * a link opens it already narrowed (/tasks?kind=app_job_run&phase=running). A
+ * a link opens it already narrowed (/tasks?kind=app_job_run&phase=running), and a job run's
+ * group tag narrows it to that run group (?group=). A
  * running list refreshes itself, ever more slowly, and stops once every task
  * shown has ended. pollBaseMs, pollMaxMs and schedule are the cadence; only
  * tests change them.
@@ -35,6 +36,7 @@ export default function TaskCenterPage({ pollBaseMs, pollMaxMs, schedule, now = 
   const filters = { kind: listParamValues(params, "kind"), phase: listParamValues(params, "phase") };
   const node = params.get("node") ?? "";
   const q = params.get("q") ?? "";
+  const group = (params.get("group") ?? "").trim();
   const write = (patch: Record<string, string | string[] | undefined>) => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(patch)) {
@@ -44,7 +46,7 @@ export default function TaskCenterPage({ pollBaseMs, pollMaxMs, schedule, now = 
     if (next.toString() !== params.toString()) setParams(next, { replace: true });
   };
 
-  const list = useTaskList({ category, kind: filters.kind, phase: filters.phase, node: node || undefined, q }, { baseMs: pollBaseMs, maxMs: pollMaxMs, schedule });
+  const list = useTaskList({ category, kind: filters.kind, phase: filters.phase, node: node || undefined, q, group: group || undefined }, { baseMs: pollBaseMs, maxMs: pollMaxMs, schedule });
 
   // The kind filter keeps its options while the next answer is on its way.
   const knownKinds = useRef<{ category: TaskCategory; kinds: TaskKind[] }>({ category, kinds: [] });
@@ -55,17 +57,18 @@ export default function TaskCenterPage({ pollBaseMs, pollMaxMs, schedule, now = 
   useEffect(() => { setDraft(q); }, [q]);
   const commitSearch = (value: string) => { list.touch(); write({ q: value.trim() }); };
 
-  const filtering = filters.kind.length > 0 || filters.phase.length > 0 || node !== "" || q !== "";
+  const filtering = filters.kind.length > 0 || filters.phase.length > 0 || node !== "" || q !== "" || group !== "";
   const kindName = (kind: string) => localizedLabel(kinds.find((item) => item.kind === kind)?.label, i18n.language) || kind;
 
   // The search text and the node narrow the list outside the columns: listed as chips beside the column filters, each clearable.
   const nodeName = list.items.find((task) => task.node_uuid === node)?.node_name || node;
   const extraFilters = [
     ...(q ? [{ key: "q", name: t("filter.search"), value: q, onClear: () => { list.touch(); write({ q: undefined }); } }] : []),
+    ...(group ? [{ key: "group", name: t("filter.group"), value: group, onClear: () => { list.touch(); write({ group: undefined }); } }] : []),
     ...(node ? [{ key: "node", name: t("filter.node"), value: nodeName, onClear: () => { list.touch(); write({ node: undefined }); } }] : []),
   ];
 
-  const columns = taskColumns({ t, language: i18n.language, kinds, filters, now: now(), onChanged: list.reload });
+  const columns = taskColumns({ t, language: i18n.language, kinds, filters, now: now(), onChanged: list.reload, onGroup: (next) => { list.touch(); write({ group: next }); } });
 
   return (
     <>
@@ -74,7 +77,7 @@ export default function TaskCenterPage({ pollBaseMs, pollMaxMs, schedule, now = 
         breadcrumbTitle={t("page.title")}
         description={t("page.description")}
         toolbar={isAdmin ? (
-          <Tabs value={category} onValueChange={(next) => { list.touch(); write({ category: next === "system" ? "system" : undefined, kind: undefined }); }} variant="underline">
+          <Tabs value={category} onValueChange={(next) => { list.touch(); write({ category: next === "system" ? "system" : undefined, kind: undefined, group: undefined }); }} variant="underline">
             <TabsList aria-label={t("tabs.label")}>
               <TabItem value="submitted" label={t("tabs.submitted")} />
               <TabItem value="system" label={t("tabs.system")} />

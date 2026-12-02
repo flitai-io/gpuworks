@@ -32,6 +32,12 @@ export function runPullPercent(run: Pick<AppJobRun, "state" | "progress">): numb
   return Math.max(0, Math.min(100, Math.round((run.progress ?? 0) * 100)));
 }
 
+/** A state with how many runs of a group are in it, as the server counted them. */
+export function JobRunStateCount({ state, count }: { state: string; count: number }) {
+  const { t } = useTranslation("appJobs");
+  return <Badge status={STATE_TONES[state] ?? "neutral"}>{t("runs.group.count", { state: runStateText(t, state), count })}</Badge>;
+}
+
 /** The run's state; while pulling it carries the percentage (a rank, which has none, gives progress undefined). */
 export function JobRunStateBadge({ run }: { run: { state: string; progress?: number } }) {
   const { t } = useTranslation("appJobs");
@@ -52,6 +58,20 @@ export function runDuration(t: TFunction, run: Pick<AppJobRun, "started_at" | "f
   const end = run.finished_at ? Date.parse(run.finished_at) : now;
   if (!Number.isFinite(start) || !Number.isFinite(end)) return "";
   return durationText((key, options) => t(key, options), Math.max(0, (end - start) / 1000), "elapsed");
+}
+
+/** How the run was created in the reader's language: from the console or by its instance's app. */
+export function runViaText(t: TFunction, run: Pick<AppJobRun, "created_via">): string {
+  return t(`runPage.via.${run.created_via}`, { ns: "appJobs", defaultValue: run.created_via });
+}
+
+/**
+ * Who the run was created for: the user's name; for a run an app created
+ * without handing over a user, that fact; "—" when none is known.
+ */
+export function runCreatorText(t: TFunction, run: Pick<AppJobRun, "created_via" | "created_by">): string {
+  if (run.created_by) return run.created_by.username;
+  return run.created_via === "app" ? t("runPage.createdByApp", { ns: "appJobs" }) : "—";
 }
 
 /** The cards a run holds, by index ("—" for none). */

@@ -27,7 +27,7 @@ test("cards, facts and permissions read in Chinese", async () => {
   assert.ok(within(card).getByText(a.source.imported));
   await user.click(within(card).getByRole("button", { name: a.catalog.details }));
   const drawer = await screen.findByRole("dialog", { name: "EvalScope 评测" });
-  assert.ok(within(drawer).getByText("启动任务"));
+  assert.ok(within(drawer).getByText(a.capability["platform.jobs"].name));
   assert.ok(within(drawer).getByText(a.catalog.notGranted));
 });
 

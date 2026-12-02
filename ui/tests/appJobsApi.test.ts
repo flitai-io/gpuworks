@@ -13,7 +13,7 @@ for (const name of ["window", "document", "navigator", "localStorage"] as const)
 const { appJobsApi, AppJobParamProblems, JOB_RUN_PAGE } = await import("../src/appJobsApi.ts");
 const { appsApi } = await import("../src/appsApi.ts");
 const { APIError } = await import("../src/apiError.ts");
-const { jobOptions, jobRun, placement } = await import("./helpers/appFixtures.ts");
+const { jobGroup, jobOptions, jobResult, jobRun, placement } = await import("./helpers/appFixtures.ts");
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
@@ -105,14 +105,16 @@ test("a run refused for its parameters carries each problem; any other refusal i
 });
 
 test("the cluster-wide list asks with the set filters only, values comma-separated, and a cursor", async () => {
-  const seen = fake(200, { items: [jobRun({ group: "g1", result: { verdict: "pass", headline: { label: { en: "Throughput", zh: "吞吐" }, value: 12.5, unit: "Gflop/s" } } })], next: "c2" });
+  const seen = fake(200, { items: [jobRun({ group: "g1", result: jobResult({ headline: { label: { en: "Throughput", zh: "吞吐" }, value: 12.5, unit: "Gflop/s" } }) })], next: "c2" });
   const page = await appJobsApi.list();
   await appJobsApi.list({ instance: ["inst-1"], limit: 20 });
-  await appJobsApi.list({ app: ["acceptance", "evalscope"], state: ["running", "pending"], node: [], group: ["a b"], limit: 5, cursor: "c2" });
+  await appJobsApi.list({ app: ["acceptance", "evalscope"], state: ["running", "pending"], node: "", group: "a b", limit: 5, cursor: "c2" });
+  await appJobsApi.list({ node: "node-1", group: "nightly" });
   assert.deepEqual(seen.map((s) => [s.method, s.url, s.credentials]), [
     ["GET", "/api/v1/app-job-runs", "include"],
     ["GET", "/api/v1/app-job-runs?instance=inst-1&limit=20", "include"],
     ["GET", "/api/v1/app-job-runs?app=acceptance%2Cevalscope&state=running%2Cpending&group=a+b&limit=5&cursor=c2", "include"],
+    ["GET", "/api/v1/app-job-runs?node=node-1&group=nightly", "include"],
   ]);
   assert.equal(page.next, "c2");
   assert.equal(page.items[0].result?.headline?.value, 12.5);
@@ -135,4 +137,49 @@ test("the create dialog's placement asks with the chosen storage only", async ()
   await appsApi.placement("note book");
   await appsApi.placement("notes", 7);
   assert.deepEqual(seen.map((s) => s.url), ["/api/v1/app-catalog/note%20book/placement", "/api/v1/app-catalog/notes/placement?storage_id=7"]);
+});
+
+test("an instance's runs are listed by group and state, and a group is read and canceled by its own routes", async () => {
+  let seen = fake(200, { items: [jobRun({ group: "nightly" })] });
+  await appJobsApi.runs("inst-1", { group: "nightly", limit: 5 });
+  await appJobsApi.runs("inst-1", { group: "a b", before: "jobrun-000000000009", state: ["running", "pending"] });
+  assert.deepEqual(seen.map((s) => [s.method, s.url]), [
+    ["GET", "/api/v1/app-instances/inst-1/job-runs?limit=5&group=nightly"],
+    ["GET", `/api/v1/app-instances/inst-1/job-runs?limit=${JOB_RUN_PAGE}&before=jobrun-000000000009&group=a+b&state=running%2Cpending`],
+  ]);
+  const summary = jobGroup();
+  seen = fake(200, summary);
+  assert.deepEqual(await appJobsApi.group("inst/1", "a b"), summary);
+  const read = seen;
+  seen = fake(200, { canceled: ["jobrun-000000000001"], group: jobGroup({ active: 0, counts: { canceled: 1, succeeded: 2 } }) });
+  const outcome = await appJobsApi.cancelGroup("inst/1", "a b");
+  assert.deepEqual(outcome.canceled, ["jobrun-000000000001"]);
+  assert.equal(outcome.group.active, 0);
+  assert.deepEqual([...read, ...seen].map((s) => [s.method, s.url, s.body]), [
+    ["GET", "/api/v1/app-instances/inst%2F1/job-run-groups/a%20b", undefined],
+    ["POST", "/api/v1/app-instances/inst%2F1/job-run-groups/a%20b/cancel", undefined],
+  ]);
+});
+
+test("a group that has no run and a refused group name are the product errors of their codes", async () => {
+  fake(404, { error: "no runs in group x", code: "APP_JOB_GROUP_NOT_FOUND", params: { id: "inst-1", group: "x" } });
+  await assert.rejects(appJobsApi.group("inst-1", "x"), (error: unknown) => error instanceof APIError && error.status === 404 && error.code === "APP_JOB_GROUP_NOT_FOUND" && error.params?.group === "x");
+  fake(500, { error: "boom", code: "INTERNAL_ERROR" });
+  await assert.rejects(appJobsApi.cancelGroup("inst-1", "x"), (error: unknown) => error instanceof APIError && error.status === 500);
+  fake(400, { error: "bad group", code: "APP_JOB_GROUP_INVALID", params: { group: "A B" } });
+  await assert.rejects(
+    appJobsApi.createRun("inst-1", { job: "burn", params: {}, node_uuid: "node-1", gpus: { rule: "all_idle" }, group: "A B" }),
+    (error: unknown) => error instanceof APIError && error.code === "APP_JOB_GROUP_INVALID" && error.params?.group === "A B",
+  );
+});
+
+test("a run keeps every field the server always sends, and a card its eligibility", async () => {
+  const run = jobRun({ created_via: "app", created_by: { id: 3, username: "ops" }, group: "nightly", result_warnings: [{ code: "APP_JOB_RESULT_INVALID", params: { rank: "1", reason: "json", path: "" }, message: "rank 1 wrote bad JSON" }] });
+  fake(200, run);
+  assert.deepEqual(await appJobsApi.run(run.id), run);
+  const options = jobOptions();
+  options.nodes[0].cards[1] = { ...options.nodes[0].cards[1], eligible: false, reason: "memory" };
+  fake(200, options);
+  const read = await appJobsApi.options("inst-1", "burn");
+  assert.deepEqual(read.nodes[0].cards.map((card) => [card.index, card.eligible, card.reason]), [[0, true, ""], [1, false, "memory"], [3, true, ""]]);
 });

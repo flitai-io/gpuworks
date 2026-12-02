@@ -1,0 +1,96 @@
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Notice } from "../../ui-kit/Notice";
+import { message } from "../../ui-kit/feedback";
+import { AppGrantsMissing, appsApi, type AppCatalogEntry, type AppImportResult } from "../../appsApi";
+import { riskyNames } from "./AppCatalogCapabilities";
+import AppGrantBoxes, { toggledGrants } from "./AppGrantBoxes";
+import ImportOutcome, { importOutcomeShown } from "./AppImportOutcome";
+import { appErrorText, appText } from "./appDisplay";
+
+/**
+ * AppGrantsDialog changes which risky permissions an installed imported app
+ * holds, without a new file: every risky permission is a box that starts as
+ * the server says it is granted now, and Save sends the ticked ones. The
+ * server re-imports the stored file with them through the import's checks, so
+ * a permission the app cannot do without is refused (APP_GRANTS_MISSING) and
+ * named here; the console does not know which those are. The result reads like
+ * an import's: instances recreated, or that nothing changed.
+ */
+export default function AppGrantsDialog({ entry, onClose, onChanged }: {
+  entry: AppCatalogEntry;
+  onClose: () => void;
+  onChanged: (result: AppImportResult) => void;
+}) {
+  const { t, i18n } = useTranslation("apps");
+  const { t: tCommon } = useTranslation("common");
+  const capabilities = entry.capabilities ?? [];
+  const names = riskyNames(capabilities);
+  const [grants, setGrants] = useState(() => capabilities.filter((capability) => capability.risky && capability.granted).map((capability) => capability.name));
+  const [busy, setBusy] = useState(false);
+  const [missing, setMissing] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<AppImportResult | null>(null);
+  const title = appText(i18n.language, entry.title, entry.name);
+
+  const close = () => { if (!busy) onClose(); };
+  const toggle = (name: string, granted: boolean) => {
+    setGrants(toggledGrants(names, grants, name, granted));
+    setMissing([]);
+    setError(null);
+  };
+  const save = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setMissing([]);
+    try {
+      const result = await appsApi.setGrants(entry.name, grants);
+      onChanged(result);
+      if (importOutcomeShown(result)) {
+        setDone(result);
+      } else {
+        message.success(t("grants.saved", { app: title }));
+        onClose();
+      }
+    } catch (cause) {
+      if (cause instanceof AppGrantsMissing) setMissing(cause.missing);
+      else setError(appErrorText(t, cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
+      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy}
+        style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex max-h-[calc(100dvh-32px)] flex-col">
+        <DialogHeader>
+          <DialogTitle>{t("grants.title", { app: title })}</DialogTitle>
+          <DialogDescription>{t("grants.description")}</DialogDescription>
+        </DialogHeader>
+        {done ? (
+          <ImportOutcome result={done} onClose={onClose} />
+        ) : (
+          <form noValidate onSubmit={(event) => void save(event)} className="flex min-h-0 flex-col gap-4">
+            <div className="flex min-h-0 flex-col gap-4 overflow-auto">
+              {names.length === 0 ? (
+                <p className="text-fg-muted">{t("grants.none")}</p>
+              ) : (
+                <AppGrantBoxes names={names} grants={grants} onToggle={toggle} missing={missing} disabled={busy} />
+              )}
+              {error && <Notice tone="danger" role="alert" title={t("grants.failed")}>{error}</Notice>}
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={close} disabled={busy}>{tCommon("actions.cancel")}</Button>
+              <Button type="submit" variant="primary" loading={busy} disabled={names.length === 0}>{t("grants.save")}</Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

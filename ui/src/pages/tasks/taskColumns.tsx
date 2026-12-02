@@ -4,19 +4,21 @@ import { formatTime } from "../../i18n/datetime";
 import type { ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import { Badge } from "../../components/ui/badge";
 import { localizedLabel, TASK_PHASES, type Task, type TaskKind } from "../../tasksApi";
-import { TaskDuration, TaskNode, TaskOutcomeCell, TaskState } from "./taskDisplay";
+import { TaskDuration, TaskGroupTag, TaskNode, TaskOutcomeCell, TaskState } from "./taskDisplay";
 import TaskRowMenu from "./TaskRowMenu";
 
 export const TASK_TABLE_ID = "tasks";
 
 /** The table's columns. kinds are what the category offers; filters are what the address holds. */
-export function taskColumns({ t, language, kinds, filters, now, onChanged }: {
+export function taskColumns({ t, language, kinds, filters, now, onChanged, onGroup }: {
   t: TFunction<"tasks">;
   language: string;
   kinds: TaskKind[];
   filters: { kind: string[]; phase: string[] };
   now: number;
   onChanged: () => void;
+  /** A row's run group was chosen: the list narrows to it. */
+  onGroup: (group: string) => void;
 }): ResourceColumn<Task>[] {
   return [
     {
@@ -25,6 +27,7 @@ export function taskColumns({ t, language, kinds, filters, now, onChanged }: {
         <div className="flex min-w-0 flex-col">
           <Link to={task.link} className="truncate" title={task.title}>{task.title}</Link>
           {task.parent && <span className="truncate text-label text-fg-muted" title={task.parent.name}>{task.parent.name}</span>}
+          {task.group && <TaskGroupTag group={task.group} label={t("group.filterBy", { group: task.group })} onChoose={onGroup} />}
         </div>
       ),
     },

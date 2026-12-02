@@ -2,7 +2,7 @@
 // acceptance results of its cards (GET /api/v1/nodes/{uuid}/job-results).
 // The wire types mirror the server's DTOs; the occupants route answers
 // administrators in full and everyone else with inference instances only.
-import { getJSON, localizedResponseError } from "./api";
+import { getJSON } from "./api";
 import type { LocalizedLabel } from "./tasksApi";
 
 export type OccupantKind = "inference_instance" | "app_instance" | "app_job_run";
@@ -32,41 +32,52 @@ export type JobCheckStatus = "pass" | "warn" | "fail" | "skip" | "na";
 export interface JobCheckMetric {
   name: string;
   value: number;
-  unit?: string;
+  unit: string;
 }
 
+/** What a check is about: kind is node, gpu or link; gpu_index the host's card number, null when it names none. */
+export interface JobCheckEntity {
+  kind: string;
+  gpu_index: number | null;
+}
+
+/** One check of a job's result file (docs/reference/app-format.md, the result file). */
 export interface JobCheck {
   id: string;
   status: JobCheckStatus;
-  code?: string;
-  params?: Record<string, unknown>;
-  metrics?: JobCheckMetric[];
-  title?: LocalizedLabel;
-  run_id?: string;
-  at?: string;
+  entity: JobCheckEntity | null;
+  /** The app's own failure code and its values; "" and {} when none. */
+  code: string;
+  params: Record<string, string>;
+  metrics: JobCheckMetric[];
+  /** The app's wording of the check; empty strings when it gave none. */
+  title: LocalizedLabel;
 }
 
-export interface GpuJobResults {
+/** One card's latest checks: the run that reported them, its instance, app and job, and when. */
+export interface GpuJobResult {
   gpu_index: number;
+  run_id: string;
+  instance_id: string;
+  instance_name: string;
+  app: string;
+  job: string;
+  recorded_at: string;
   checks: JobCheck[];
 }
 
 export interface NodeJobResults {
-  items: GpuJobResults[];
+  node_uuid: string;
+  gpus: GpuJobResult[];
 }
 
 export const nodeOccupantsApi = {
   occupants: (uuid: string, signal?: AbortSignal) => getJSON<NodeOccupants>(`/api/v1/nodes/${encodeURIComponent(uuid)}/occupants`, signal),
   /**
-   * The latest acceptance checks per card, or null when the server has no such
-   * route (an older server answers 404): the section is then not shown.
+   * The latest checks of each card the node's job runs reported on, across
+   * apps. The server reads its newest 500 checks (`?limit=` takes 1-2000, of
+   * checks, not of cards), so no limit is sent. A 404 is a node that does not
+   * exist, an error like any other.
    */
-  async jobResults(uuid: string, limit = 5, signal?: AbortSignal): Promise<NodeJobResults | null> {
-    const path = `/api/v1/nodes/${encodeURIComponent(uuid)}/job-results?limit=${limit}`;
-    const res = await fetch(path, { signal, credentials: "include" });
-    // A missing route answers a bare 404 without a product code, so the status is read here.
-    if (res.status === 404) return null;
-    if (!res.ok) throw await localizedResponseError(res, `${path}: ${res.status}`);
-    return res.json();
-  },
+  jobResults: (uuid: string, signal?: AbortSignal) => getJSON<NodeJobResults>(`/api/v1/nodes/${encodeURIComponent(uuid)}/job-results`, signal),
 };

@@ -37,20 +37,20 @@ An app is a directory: a standard compose file plus the images it uses. Without 
 
 ## Step 1: A Minimal Web App
 
-Make a directory and copy the example's program and Dockerfile into it (from a checkout of the GPUWorks repository, or download these three files from the repository's web page):
+Make a directory and copy the example's program and Dockerfile into it (from a checkout of the GPUWorks repository, or download these four files from the repository's web page):
 
 ```bash
 mkdir hello && cd hello
-cp <gpuworks checkout>/apps/examples/hello/{main.go,Dockerfile,.dockerignore} .
+cp <gpuworks checkout>/apps/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
 ```
 
-`main.go` is one binary with two roles: `hello serve` is the web page, `hello job` is the job. It reads its settings only from environment variables, each with a default, so it runs with none set. The `Dockerfile` compiles it in the Go image and puts the static binary in an empty image:
+`main.go` and `platform.go` (the part that calls the platform API, see below) build one binary with two roles: `hello serve` is the web page, `hello job` is the job. It reads its settings only from environment variables, each with a default, so it runs with none set. The `Dockerfile` compiles it in the Go image and puts the static binary in an empty image:
 
 ```dockerfile
 FROM golang:1.26.11-bookworm AS build
 WORKDIR /src
-COPY main.go .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hello main.go
+COPY main.go platform.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hello main.go platform.go
 
 FROM scratch
 COPY --from=build /hello /hello
@@ -854,8 +854,8 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 53dad03b192ee6b929e5c59f275d35ccb72361cd559981cb9a23ecee9c2852aa # Build and Package Your First App -->
 <!-- translation-source-sha256: 8f224ca9a2bed4f5832b22278f8c8d0ddc20c3da1f99fbfde1b1d5c7ddaedbee ## Before You Begin -->
 <!-- translation-source-sha256: 1ec12eb8586c954d1544a84f4105b351c7a28f68cacc0cf310132bf9faeeaa8e ## What an App Is -->
-<!-- translation-source-sha256: 7a41f03aaec64d7d1e88f680313e42c1d8dc232846958951e75c48fb70b1dd3d ## Step 1: A Minimal Web App -->
-<!-- translation-source-sha256: 5cdd567ed660451177f39ba3a3cf622d68214727da7541844680f76d0d729f6b ## Step 2: Make It Platform-Ready -->
+<!-- translation-source-sha256: 82174799fd65778fec9b6fe7dfd85405fbd3edb94c196832fe277a8e3fb248ef ## Step 1: A Minimal Web App -->
+<!-- translation-source-sha256: d4622c2ec2e3153abb901f188f13247609972d51ba63bb262424d4fb7f3e2a4c ## Step 2: Make It Platform-Ready -->
 <!-- translation-source-sha256: f48da774055e4f98bd18ed6b5c7065b4a6c61b9b28af3ae9f74067aebbbdb309 ## Step 3: Install and Iterate -->
 <!-- translation-source-sha256: 38ad8e760976a3a7de6acf2e7a7b8d20065d4196fd6fb065c867438a792778b4 ### Import -->
 <!-- translation-source-sha256: e58d8708f8f9207004b1ea1bd1c8d1c39a83d1e422d87a68de9fdb2b00fa297c ### Permissions Decide the Entry -->
@@ -868,7 +868,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 3969d85317ac93fadfac88434e214ceed14bd258bf39b217272ad9634648aa6f ### The Identity Header -->
 <!-- translation-source-sha256: 6df5ad6abf54a0cddb9e65533574ca2d80e19af5a23d04e9f7af80c89a8be3c2 ### When the Secret Is Empty -->
 <!-- translation-source-sha256: 4897fb9ab1e6ae056edc2f91d01fdc33c0d40542e2ead55fc55888b7917340d9 ## Step 5: Keep Data -->
-<!-- translation-source-sha256: cf7f9407506ebe3c494be090cd30816789728c9756d9edec063da2a2d12f126f ## Step 6: Add a Job -->
+<!-- translation-source-sha256: aef1e2bf7eb28544834ccc1ecf4fd05a7924a2020ec3d3db6d1137196a3c10ab ## Step 6: Add a Job -->
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
 <!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0121e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
 <!-- translation-source-sha256: 1ba4601077a748aacf3bf942ae26af0968ca035372bcbc64fcfa06dd70d09600 ### Run It on the Platform -->

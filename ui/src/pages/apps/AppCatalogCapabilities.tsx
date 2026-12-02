@@ -16,15 +16,26 @@ export function capabilityRisk(t: TFunction, name: string): string {
   return t(`capability.${name}.risk`, { ns: "apps", defaultValue: "" });
 }
 
+/** The extra sentence some permissions carry in the import dialog, e.g. what an ungranted console_origin means; "" when there is none. */
+export function capabilityOptional(t: TFunction, name: string): string {
+  return t(`capability.${name}.optional`, { ns: "apps", defaultValue: "" });
+}
+
+/** The names of the risky permissions among capabilities, in the server's order. */
+export function riskyNames(capabilities: AppCapability[]): string[] {
+  return capabilities.filter((capability) => capability.risky).map((capability) => capability.name);
+}
+
 /**
  * The app's permissions: each one's title and risk, and for a risky one
  * whether it is granted. The server decides which are risky and which are
- * granted; the console only lists them.
+ * granted; the console only lists them. An informational one carries no
+ * granted flag of its own (the server sends true), so none is shown.
  */
-export default function AppCapabilityList({ capabilities }: { capabilities: AppCapability[] }) {
+export default function AppCapabilityList({ capabilities, label }: { capabilities: AppCapability[]; label?: string }) {
   const { t } = useTranslation("apps");
   return (
-    <ul aria-label={t("catalog.permissions")} className="flex flex-col gap-2">
+    <ul aria-label={label ?? t("catalog.permissions")} className="flex flex-col gap-2">
       {capabilities.map((capability) => (
         <li key={capability.name} className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">

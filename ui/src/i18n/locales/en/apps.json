@@ -102,9 +102,7 @@
     "granted": "Granted",
     "notGranted": "Not granted",
     "advanced": "Advanced",
-    "viewFile": "View app file",
-    "hideFile": "Hide app file",
-    "file": "App file",
+    "changeGrants": "Change permissions",
     "delete": "Delete app",
     "deleteTitle": "Delete {{app}}?",
     "deleteContent": "The app is uninstalled. Delete its instances first.",
@@ -115,6 +113,9 @@
     "gpus_one": "{{count}} GPU",
     "gpus_other": "{{count}} GPUs",
     "cpuOnly": "CPU only",
+    "vendors": "Vendors: {{vendors}}",
+    "minMemory": "At least {{gib}} GiB per card",
+    "privileged": "Privileged",
     "params": "Parameters",
     "noParams": "No parameters",
     "required": "Required",
@@ -154,13 +155,13 @@
     "blockedNotice_one": "{{count}} instance cannot take the new file. Fix or delete it, or the import is refused.",
     "blockedNotice_other": "{{count}} instances cannot take the new file. Fix or delete them, or the import is refused.",
     "permissions": "Permissions",
+    "toGrant": "Permissions to grant",
+    "toGrantHint": "Nothing is granted until you tick it. The app needs each of these to be granted, except where a permission says otherwise.",
+    "informational": "For information only",
+    "builtinTitle": "This file cannot be imported",
     "newPermission": "New",
     "alreadyGranted": "Already granted",
     "grantsMissing": "These permissions must be granted: {{names}}.",
-    "trusted": "Trust this app and serve its pages in the console's own origin",
-    "trustedWarning": "A trusted app's pages can act as the signed-in administrator.",
-    "trustedWarningDetail": "Trust only apps whose code you have reviewed. Untrusted apps open on a port of their own.",
-    "submit": "Import",
     "failed": "Could not import the app",
     "problemsTitle_one": "The file has {{count}} problem; nothing was installed",
     "problemsTitle_other": "The file has {{count}} problems; nothing was installed",
@@ -521,10 +522,19 @@
     "APP_GPUS_VENDOR": "{{vendor}} is not a usable vendor here ({{reason}}).",
     "APP_GPUS_MEMORY": "min_memory_gib must be 0 or more, not {{value}}."
   },
+  "grants": {
+    "title": "Change the permissions of {{app}}",
+    "description": "The stored file is imported again with the permissions you tick. Instances whose way of running changes are recreated.",
+    "none": "This app asks for no permission that needs granting.",
+    "save": "Save permissions",
+    "saved": "Permissions of {{app}} saved",
+    "failed": "Could not change the permissions"
+  },
   "capability": {
     "console_origin": {
       "name": "Pages on the console's address",
-      "risk": "Its pages run on the console's own address and can act as the signed-in administrator."
+      "risk": "Its pages run on the console's own address and can act as the signed-in administrator.",
+      "optional": "May stay unticked: the app then gets an entry port of its own."
     },
     "gateway": {
       "name": "Deployed models",

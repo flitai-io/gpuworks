@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import { appsHarness } from "./helpers/appsHarness.tsx";
-import { catalogEntry, instance, job, jobOptions, jobRun, list, runningRun } from "./helpers/appFixtures.ts";
+import { catalogEntry, instance, job, jobOptions, jobResult, jobRun, list, runningRun } from "./helpers/appFixtures.ts";
 import { chooseOption } from "./helpers/zeronSelect.ts";
 
 // A run's own page, /tasks/job-runs/<id>: loading, error, not found and
 // success; the summary (state, job, instance, node and cards, times,
-// duration, who started it and the group when it has either), what the job
-// reported (verdict, headline and checks, only when it reported one), the
-// ranks of a run over several nodes, the parameters in a fold, the logs; and
+// duration, how it was created and for whom, and the group when it has one),
+// what the job reported (verdict, headline, a note when the verdict
+// disagrees with the exit code, the result files not taken, and the checks
+// of a run on one node or of each rank of a run over several, only when it
+// reported one), the ranks of a run over several nodes, the parameters in a fold, the logs; and
 // the actions: the run's result page only when the run names one, run again
 // with the same parameters and placement (also from ?again=1), stop (when the
 // server says it can be stopped) and delete.
@@ -74,18 +76,28 @@ test("loading, then the page: the job and its state, the way back through the ta
   // The summary lists its facts; who started it and the group only when it has them.
   const facts = screen.getAllByRole("listitem");
   const text = facts.map((item) => item.textContent).join("|");
-  for (const expected of [j.runs.columns.node + "gpu-a", j.runs.columns.gpus + "0", j.runPage.createdBy + "admin", j.runPage.group + "nightly", j.runs.columns.exitCode + "0"]) {
+  for (const expected of [j.runs.columns.node + "gpu-a", j.runs.columns.gpus + "0", j.runPage.createdVia + j.runPage.via.console, j.runPage.createdBy + "admin", j.runPage.group + "nightly", j.runs.columns.exitCode + "0"]) {
     assert.ok(text.includes(expected), `${expected} is in the summary`);
   }
   assert.ok(screen.getByText("gpuworks/app-acceptance:0.2.0"));
 });
 
-test("a run without a creator or a group does not list them", async () => {
-  serve(() => jobRun());
-  mount(RUN_URL);
-  await header();
-  assert.equal(screen.queryByText(j.runPage.createdBy), null);
-  assert.equal(screen.queryByText(j.runPage.group), null);
+test("how a run was created: the console without a user, an app that handed a user over, an app that did not", async () => {
+  const facts = () => screen.getAllByRole("listitem").map((item) => item.textContent).join("|");
+  for (const [overrides, via, by] of [
+    [{ created_via: "console", created_by: null }, j.runPage.via.console, "—"],
+    [{ created_via: "app", created_by: { id: 4, username: "ops" } }, j.runPage.via.app, "ops"],
+    [{ created_via: "app", created_by: null }, j.runPage.via.app, j.runPage.createdByApp],
+  ] as const) {
+    serve(() => jobRun(overrides));
+    mount(RUN_URL);
+    await header();
+    assert.ok(facts().includes(j.runPage.createdVia + via), `${via} is the way it was created`);
+    assert.ok(facts().includes(j.runPage.createdBy + by), `${by} is who it was created for`);
+    assert.equal(screen.queryByText(j.runPage.group), null, "no group, no row for it");
+    cleanup();
+  }
+  assert.equal(j.runPage.createdByApp, "The app (no user handed over)");
 });
 
 test("a failed load says why and retries; the run that was read stays when a later read fails", async () => {
@@ -112,37 +124,99 @@ test("a run that does not exist is not found, with the way back to the task cent
   assert.equal(screen.getByRole("link", { name: j.runPage.back }).getAttribute("href"), "/tasks");
 });
 
-test("what the job reported: the verdict, the headline and each check; nothing when it reported none", async () => {
+const headline = { label: { en: "Mean throughput", zh: "平均吞吐" }, value: 12478, unit: "Gflop/s" };
+const check = (overrides: Partial<import("../src/appJobsApi.ts").AppJobResultCheck>) =>
+  ({ id: "gpu_burn", status: "pass", entity: { kind: "gpu", gpu_index: 0 }, code: "", params: {}, title: { en: "Burn-in", zh: "烤机" }, metrics: [], ...overrides });
+const rowsOf = (table: HTMLElement) => within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+
+test("what the job reported on one node: the verdict, the headline and a table of checks with subject, title, status, code and metrics", async () => {
   serve(() => jobRun({
-    result: {
-      verdict: "warn",
-      headline: { label: { en: "Mean throughput", zh: "平均吞吐" }, value: 12478, unit: "Gflop/s" },
+    result: jobResult({
+      verdict: "warn", headline,
       checks: [
-        { id: "gpu_burn", status: "pass", entity: { kind: "gpu", gpu_index: 0 }, code: "", params: null, title: { en: "Burn-in", zh: "烤机" },
-          metrics: [{ name: "peak_temp", value: 78, unit: "°C" }, { name: "flops", value: 12824.5, unit: "Gflop/s" }] },
-        { id: "gpu_memory", status: "warn", entity: { kind: "gpu", gpu_index: 1 }, code: "APP_NOT_A_CODE", params: {}, title: { en: "Memory errors", zh: "显存错误" }, metrics: [] },
+        check({ metrics: [{ name: "peak_temp", value: 78, unit: "°C" }, { name: "flops", value: 12824.5, unit: "Gflop/s" }] }),
+        check({ id: "gpu_memory", status: "warn", entity: { kind: "gpu", gpu_index: 1 }, code: "APP_NOT_A_CODE", title: { en: "Memory errors", zh: "显存错误" } }),
+        check({ id: "driver", status: "fail", entity: { kind: "node", gpu_index: null }, code: "APP_JOB_EXITED", params: { exit_code: "7" }, title: { en: "", zh: "" } }),
+        check({ id: "link", status: "skip", entity: null, title: { en: "Link speed", zh: "链路速度" } }),
       ],
-    },
+    }),
   }));
   mount(RUN_URL);
   const section = await screen.findByRole("region", { name: j.result.title });
+  assert.ok(within(section).getByText(j.result.verdict));
   assert.equal(within(section).getAllByText(c.checkStatus.warn).length, 2, "the verdict and the check that warned");
   assert.ok(within(section).getByText("Mean throughput 12,478 Gflop/s"));
-  const rows = within(within(section).getByRole("table", { name: j.result.checks })).getAllByRole("row").slice(1);
-  assert.deepEqual(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent)), [
-    [fill(j.result.gpu, { index: 0 }), "Burn-in", c.checkStatus.pass, "peak_temp 78 °Cflops 12,824.5 Gflop/s"],
-    [fill(j.result.gpu, { index: 1 }), "Memory errors" + "APP_NOT_A_CODE", c.checkStatus.warn, "—"],
+  assert.equal(within(section).queryByText(j.result.inconsistent), null, "a consistent verdict has no note");
+  assert.equal(within(section).queryByText(j.result.warnings), null);
+  const table = within(section).getByRole("table", { name: j.result.checks });
+  assert.deepEqual(within(table).getAllByRole("columnheader").map((h) => h.textContent), [j.result.columns.entity, j.result.columns.check, j.result.columns.status, j.result.columns.code, j.result.columns.metrics]);
+  assert.deepEqual(rowsOf(table), [
+    [fill(j.result.gpu, { index: 0 }), "Burn-in", c.checkStatus.pass, "—", "peak_temp 78 °Cflops 12,824.5 Gflop/s"],
+    [fill(j.result.gpu, { index: 1 }), "Memory errors", c.checkStatus.warn, "APP_NOT_A_CODE", "—"],
+    [j.result.entity.node, "driver", c.checkStatus.fail, fill(c.apiError.APP_JOB_EXITED, { exit_code: 7 }), "—"],
+    ["—", "Link speed", c.checkStatus.skip, "—", "—"],
   ]);
+  // Nothing reported, nothing shown.
   cleanup();
   serve(() => jobRun({ result: null }));
   mount(RUN_URL);
   await header();
   assert.equal(screen.queryByRole("region", { name: j.result.title }), null);
-  cleanup();
-  serve(() => jobRun());
+});
+
+test("a verdict that disagrees with the exit code is noted; the result files the platform did not take are listed with their rank, reason and path", async () => {
+  serve(() => jobRun({
+    result: jobResult({ verdict: "fail", consistent: false, checks: [check({ status: "fail" })] }),
+    result_warnings: [
+      { code: "APP_JOB_RESULT_INVALID", params: { rank: "1", reason: "schema", path: "checks[0].status" }, message: "rank 1 file invalid" },
+      { code: "APP_JOB_RESULT_INVALID", params: { rank: "2", reason: "too_large", path: "" }, message: "rank 2 file too large" },
+    ],
+  }));
   mount(RUN_URL);
-  await header();
-  assert.equal(screen.queryByRole("region", { name: j.result.title }), null, "a server that sends no result field shows none");
+  const section = await screen.findByRole("region", { name: j.result.title });
+  assert.ok(within(section).getByText(j.result.inconsistent));
+  assert.ok(within(section).getByText(j.result.warnings));
+  assert.ok(within(section).getByText(fill(j.resultWarning.APP_JOB_RESULT_INVALID, { rank: 1, detail: `${j.result.reason.schema}: checks[0].status` })));
+  assert.ok(within(section).getByText(fill(j.resultWarning.APP_JOB_RESULT_INVALID, { rank: 2, detail: j.result.reason.too_large })));
+  // The run itself still ended by its exit code.
+  assert.ok(within(await header()).getByText(j.runState.succeeded));
+  cleanup();
+  // A run that reported no result but whose file was refused still says so.
+  serve(() => jobRun({ result: null, result_warnings: [{ code: "APP_JOB_RESULT_INVALID", params: { rank: "0", reason: "json", path: "" }, message: "bad json" }] }));
+  mount(RUN_URL);
+  const only = await screen.findByRole("region", { name: j.result.title });
+  assert.ok(within(only).getByText(fill(j.resultWarning.APP_JOB_RESULT_INVALID, { rank: 0, detail: j.result.reason.json })));
+  assert.equal(within(only).queryByText(j.result.verdict), null);
+  assert.equal(within(only).queryByRole("table"), null);
+});
+
+test("a run over several nodes shows the run's verdict and rank 0's headline once, and a table of checks per rank (the run's own checks are empty)", async () => {
+  const rank = (n: number, node: string, result: import("../src/appJobsApi.ts").AppJobResult | null) =>
+    ({ rank: n, node_uuid: `node-${n + 1}`, node_name: node, gpu_indexes: [0], state: "succeeded", exit_code: 0, failure: null, result });
+  serve(() => jobRun({
+    result: jobResult({ verdict: "fail", headline, checks: [] }),
+    ranks: [
+      rank(0, "gpu-a", jobResult({ verdict: "pass", headline, checks: [check({ metrics: [{ name: "busbw", value: 420.5, unit: "GB/s" }] })] })),
+      rank(1, "gpu-b", jobResult({ verdict: "fail", consistent: false, checks: [check({ id: "all_reduce", status: "fail", entity: { kind: "link", gpu_index: null }, code: "NCCL_SLOW", title: { en: "All-reduce", zh: "全归约" } })] })),
+    ],
+  }));
+  mount(RUN_URL);
+  const section = await screen.findByRole("region", { name: j.result.title });
+  assert.ok(within(section).getAllByText("Mean throughput 12,478 Gflop/s").length >= 1);
+  assert.equal(within(section).queryByRole("table", { name: j.result.checks }), null, "no table for the run's own empty checks");
+  const first = within(section).getByRole("region", { name: fill(j.result.ofRank, { rank: 0 }) });
+  const second = within(section).getByRole("region", { name: fill(j.result.ofRank, { rank: 1 }) });
+  assert.deepEqual(rowsOf(within(first).getByRole("table", { name: fill(j.result.checksOfRank, { rank: 0 }) })), [
+    [fill(j.result.gpu, { index: 0 }), "Burn-in", c.checkStatus.pass, "—", "busbw 420.5 GB/s"],
+  ]);
+  assert.deepEqual(rowsOf(within(second).getByRole("table", { name: fill(j.result.checksOfRank, { rank: 1 }) })), [
+    [j.result.entity.link, "All-reduce", c.checkStatus.fail, "NCCL_SLOW", "—"],
+  ]);
+  assert.equal(within(first).getAllByText(c.checkStatus.pass).length, 2, "the rank's verdict and its passing check");
+  assert.equal(within(second).getAllByText(c.checkStatus.fail).length, 2, "the rank's verdict and its failing check");
+  assert.ok(within(second).getByText(j.result.inconsistent), "the note is at the rank whose verdict disagrees");
+  assert.equal(within(first).queryByText(j.result.inconsistent), null);
+  assert.ok(within(first).getByRole("heading", { name: `${j.runForm.rankMaster} · gpu-a` }));
 });
 
 test("the result page is offered only when the run names one", async () => {
@@ -178,8 +252,8 @@ test("a run over several nodes has a row per rank with the failed one marked, an
   serve(() => jobRun({
     state: "failed", exit_code: 3, failure,
     ranks: [
-      { rank: 0, node_uuid: "node-1", node_name: "gpu-a", gpu_indexes: [0, 1], state: "canceled", exit_code: 143, failure: null },
-      { rank: 1, node_uuid: "node-3", node_name: "gpu-c", gpu_indexes: [2, 3], state: "failed", exit_code: 3, failure: { code: "APP_JOB_EXITED", params: { exit_code: "3" }, message: "exited 3" } },
+      { rank: 0, node_uuid: "node-1", node_name: "gpu-a", gpu_indexes: [0, 1], state: "canceled", exit_code: 143, failure: null, result: null },
+      { rank: 1, node_uuid: "node-3", node_name: "gpu-c", gpu_indexes: [2, 3], state: "failed", exit_code: 3, failure: { code: "APP_JOB_EXITED", params: { exit_code: "3" }, message: "exited 3" }, result: null },
     ],
   }));
   mount(RUN_URL);

@@ -5,14 +5,14 @@ import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "..
 import { formatTime } from "../../../i18n/datetime";
 import type { AppJobRun } from "../../../appJobsApi";
 import { appInstancePath } from "../appEntry";
-import { runCards, runDuration } from "./jobRunDisplay";
+import { runCards, runCreatorText, runDuration, runViaText } from "./jobRunDisplay";
 
 /**
  * AppJobRunFacts is a run's summary: its job and instance, where it ran (a
  * run over several nodes lists them per rank elsewhere), its exit code, when
- * it was created, started and finished and how long it ran, who started it
- * and the group it belongs to when it has either, and the image and app file
- * it ran.
+ * it was created, started and finished and how long it ran, how it was
+ * created (console or app) and for whom, the group it belongs to when it has
+ * one, and the image and app file it ran.
  */
 export default function AppJobRunFacts({ run, jobTitle, instanceName }: { run: AppJobRun; jobTitle: string; instanceName?: string }) {
   const { t } = useTranslation("appJobs");
@@ -26,7 +26,8 @@ export default function AppJobRunFacts({ run, jobTitle, instanceName }: { run: A
     [t("runs.columns.started"), formatTime(run.started_at)],
     [t("runs.columns.finished"), formatTime(run.finished_at)],
     [t("runs.columns.duration"), runDuration(t, run) || "—"],
-    ...(run.created_by ? [[t("runPage.createdBy"), run.created_by.username]] as [string, ReactNode][] : []),
+    [t("runPage.createdVia"), runViaText(t, run)],
+    [t("runPage.createdBy"), runCreatorText(t, run)],
     ...(run.group ? [[t("runPage.group"), <code key="group" className="break-all">{run.group}</code>]] as [string, ReactNode][] : []),
     [t("runDetails.image"), <code key="image" className="break-all">{run.image}</code>],
     [t("runDetails.digest"), <code key="digest" className="break-all">{run.content_digest.slice(0, 12)}</code>],

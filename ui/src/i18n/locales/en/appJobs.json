@@ -43,7 +43,6 @@
     "gpuCount": "Number of cards",
     "cardList": "GPUs of the node",
     "cardIdle": "Idle",
-    "cardBusy": "Busy",
     "cardReason": {
       "vendor": "The job does not run on this vendor's cards",
       "memory": "Not enough memory"
@@ -73,7 +72,15 @@
     "remove": "Remove",
     "removeRank": "Remove rank {{rank}}",
     "notRanks": "Nodes that cannot be ranks",
-    "notRank": "{{node}} cannot be a rank: {{reason}}"
+    "notRank": "{{node}} cannot be a rank: {{reason}}",
+    "gpusInvalid": {
+      "both_forms": "The GPUs were given both by name and by rule; give one.",
+      "rule": "The GPU rule is not one the server knows.",
+      "count": "The number of GPUs is not valid.",
+      "equalize": "Using the smallest count on every node applies only to all idle cards."
+    },
+    "blockedNodes": "Nodes that cannot take the job",
+    "blockedNode": "{{node}} cannot take the job: {{reason}}"
   },
   "nodeReason": {
     "offline": "Offline",
@@ -82,8 +89,8 @@
     "local": "The instance's data is on another node's local storage",
     "cards": "Too few idle GPUs",
     "missing": "The node no longer exists",
-    "vendor": "no GPU of a vendor the job runs on",
-    "memory": "too few GPUs with the memory the job needs"
+    "vendor": "No GPU of a vendor the job runs on",
+    "memory": "Too few GPUs with the memory the job needs"
   },
   "runState": {
     "pending": "Waiting for the node",
@@ -118,7 +125,8 @@
       "finished": "Finished",
       "duration": "Duration",
       "actions": "Actions",
-      "rank": "Rank"
+      "rank": "Rank",
+      "createdBy": "Created by"
     },
     "details": "Details of {{id}}",
     "actionsAria": "Actions for {{id}}",
@@ -139,7 +147,24 @@
     "failedRank": "Rank {{rank}} failed",
     "nodes_one": "{{node}} and {{count}} more node",
     "nodes_other": "{{node}} and {{count}} more nodes",
-    "ranFor": "ran {{duration}}"
+    "ranFor": "ran {{duration}}",
+    "group": {
+      "label": "Group",
+      "counts": "Job runs of group {{group}} by state",
+      "count": "{{state}} {{count}}",
+      "total_one": "{{count}} job run",
+      "total_other": "{{count}} job runs",
+      "expand": "Show the job runs of group {{group}}",
+      "collapse": "Hide the job runs of group {{group}}",
+      "stop": "Stop group",
+      "stopAria": "Stop group {{group}}",
+      "cancelTitle": "Stop every job run of group {{group}}?",
+      "cancelContent": "Runs of the group that have not ended are told to end, and killed after the grace period.",
+      "cancelDone_one": "Stopping {{count}} job run of group {{group}}",
+      "cancelDone_other": "Stopping {{count}} job runs of group {{group}}",
+      "summaryFailed": "Could not read the group",
+      "runsFailed": "Could not read the job runs of the group."
+    }
   },
   "runDetails": {
     "title": "{{job}} · {{id}}",
@@ -163,7 +188,13 @@
     "summary": "Summary",
     "instance": "Instance",
     "createdBy": "Created by",
-    "group": "Group"
+    "group": "Group",
+    "createdVia": "Created via",
+    "createdByApp": "The app (no user handed over)",
+    "via": {
+      "console": "Console",
+      "app": "App"
+    }
   },
   "result": {
     "title": "Result",
@@ -173,7 +204,25 @@
       "entity": "Subject",
       "check": "Check",
       "status": "Status",
-      "metrics": "Metrics"
+      "metrics": "Metrics",
+      "code": "Code"
+    },
+    "verdict": "Verdict",
+    "inconsistent": "The verdict does not agree with the exit code. The run succeeded or failed by its exit code.",
+    "warnings": "Result files the platform did not take",
+    "ofRank": "Result of rank {{rank}}",
+    "checksOfRank": "Checks of rank {{rank}}",
+    "entity": {
+      "node": "Node",
+      "gpu": "GPU",
+      "gpuAny": "GPU",
+      "link": "Link"
+    },
+    "reason": {
+      "too_large": "too large",
+      "json": "not JSON",
+      "schema": "does not fit the schema",
+      "unreadable": "unreadable"
     }
   },
   "logs": {
@@ -212,6 +261,6 @@
     "memory": "less memory than the job needs"
   },
   "resultWarning": {
-    "APP_JOB_RESULT_INVALID": "Rank {{rank}} wrote a result file the platform did not take ({{reason}} {{path}}); the exit code still decides."
+    "APP_JOB_RESULT_INVALID": "Rank {{rank}} wrote a result file the platform did not take ({{detail}}); the exit code still decides."
   }
 }

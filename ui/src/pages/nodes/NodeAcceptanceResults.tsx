@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { CheckStatusBadge } from "../../checkStatus";
+import { CheckStatusBadge, worstCheckStatus } from "../../checkStatus";
 import DetailSection from "../../components/detail/DetailSection";
+import EmptyState from "../../components/EmptyState";
+import { Button } from "../../components/ui/button";
 import { productMessageText } from "../../apiError";
 import { formatTime } from "../../i18n/datetime";
-import { nodeOccupantsApi, type GpuJobResults, type JobCheck } from "../../nodeOccupantsApi";
+import { nodeOccupantsApi, type GpuJobResult, type JobCheck } from "../../nodeOccupantsApi";
 import { localizedLabel } from "../../tasksApi";
+import { Notice } from "../../ui-kit/Notice";
+import { Spinner } from "../../ui-kit/Spinner";
 
 /** The reason of a check that did not pass, only when the console has words for its code. */
 function reason(tc: (key: string, options: Record<string, unknown>) => string, check: JobCheck): string {
@@ -16,7 +20,7 @@ function reason(tc: (key: string, options: Record<string, unknown>) => string, c
 }
 
 function CheckLine({ check }: { check: JobCheck }) {
-  const { t, i18n } = useTranslation("nodes");
+  const { i18n } = useTranslation("nodes");
   const { t: tc } = useTranslation("common");
   const why = reason(tc as never, check);
   const metrics = (check.metrics ?? []).map((metric) => `${metric.name} ${metric.value}${metric.unit ? ` ${metric.unit}` : ""}`).join(" · ");
@@ -26,40 +30,57 @@ function CheckLine({ check }: { check: JobCheck }) {
       <span className="font-medium">{localizedLabel(check.title, i18n.language) || check.id}</span>
       {metrics && <span className="text-fg-muted">{metrics}</span>}
       {why && <span className="text-fg-muted">{why}</span>}
-      {check.at && <span className="text-label text-fg-subtle">{formatTime(check.at)}</span>}
-      {check.run_id && <Link to={`/tasks/job-runs/${encodeURIComponent(check.run_id)}`}>{t("acceptance.run")}</Link>}
     </li>
   );
 }
 
+/** One card: its overall status, the run whose checks these are, and each check. */
+function CardResult({ card }: { card: GpuJobResult }) {
+  const { t } = useTranslation("nodes");
+  const checks = card.checks ?? [];
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h6 className="m-0 font-semibold">{t("acceptance.card", { index: card.gpu_index })}</h6>
+        {/* The worst of the checks' own statuses, drawn as is: the card is not judged here. */}
+        {checks.length > 0 && <CheckStatusBadge status={worstCheckStatus(checks.map((check) => check.status))} />}
+        <Link to={`/tasks/job-runs/${encodeURIComponent(card.run_id)}`} title={t("acceptance.run")}>{card.app} / {card.job}</Link>
+        <span className="text-fg-muted">{card.instance_name}</span>
+        <span className="text-label text-fg-subtle">{formatTime(card.recorded_at)}</span>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">{checks.map((check, index) => <CheckLine key={`${index}/${check.id}`} check={check} />)}</ul>
+    </div>
+  );
+}
+
 /**
- * NodeAcceptanceResults is the latest acceptance checks of the node's cards,
- * from the job runs that ran on them. It is shown only when there is
- * something to show: a server without the route, an unreadable answer and a
- * node nothing has run on all leave the tab as it was.
+ * NodeAcceptanceResults is the latest checks of the node's cards, from the job
+ * runs that reported them, whichever app they belong to. Its states are the
+ * ones of any read: loading, the server's error (a node that does not exist
+ * is a 404 like any other), nothing recorded yet, and the cards.
  */
 export default function NodeAcceptanceResults({ nodeUUID }: { nodeUUID: string }) {
   const { t } = useTranslation("nodes");
-  const [cards, setCards] = useState<GpuJobResults[]>([]);
+  const [state, setState] = useState<{ cards: GpuJobResult[] } | { error: Error } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let alive = true;
-    setCards([]);
-    nodeOccupantsApi.jobResults(nodeUUID)
-      .then((results) => { if (alive) setCards((results?.items ?? []).filter((card) => (card.checks ?? []).length > 0)); })
-      .catch(() => { /* the section is an extra: without it the tab is complete */ });
-    return () => { alive = false; };
-  }, [nodeUUID]);
-  if (cards.length === 0) return null;
+    const controller = new AbortController();
+    setState(null);
+    nodeOccupantsApi.jobResults(nodeUUID, controller.signal).then(
+      (results) => { if (!controller.signal.aborted) setState({ cards: results.gpus ?? [] }); },
+      (cause: unknown) => { if (!controller.signal.aborted) setState({ error: cause instanceof Error ? cause : new Error(String(cause)) }); },
+    );
+    return () => controller.abort();
+  }, [nodeUUID, attempt]);
   return (
     <DetailSection title={t("acceptance.title")}>
-      <div className="flex flex-col gap-3">
-        {cards.map((card) => (
-          <div key={card.gpu_index} className="flex flex-col gap-1.5">
-            <h6 className="font-semibold">{t("acceptance.card", { index: card.gpu_index })}</h6>
-            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">{card.checks.map((check) => <CheckLine key={`${check.id}/${check.run_id ?? ""}`} check={check} />)}</ul>
-          </div>
-        ))}
-      </div>
+      {!state ? <Spinner label={t("acceptance.loading")} /> : "error" in state ? (
+        <Notice tone="danger" role="alert" title={t("acceptance.loadFailed")} action={<Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>{t("acceptance.retry")}</Button>}>{state.error.message}</Notice>
+      ) : state.cards.length === 0 ? (
+        <EmptyState compact description={t("acceptance.empty")} />
+      ) : (
+        <div className="flex flex-col gap-3">{state.cards.map((card) => <CardResult key={card.gpu_index} card={card} />)}</div>
+      )}
     </DetailSection>
   );
 }

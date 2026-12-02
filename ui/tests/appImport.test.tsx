@@ -7,13 +7,14 @@ import { catalogEntry, list, problem } from "./helpers/appFixtures.ts";
 // Importing an app from the app center, in two steps: the file is checked
 // (Validate), its problems listed and a problem's line selected in the editor;
 // then the preview says what changes and which risky permissions to grant, each
-// behind its own box, and Import sends {compose, grants}. A server without the
-// preview route is imported to in one step with the trust box, as before.
+// behind its own box (all unticked), and Import sends {compose, grants} with the
+// ticked ones. There is no one-step path and no trust box: the preview route
+// always exists.
 
 const closeChannels = trackMessageChannels();
 const { a, c, rtl, mount, message } = await appCenterHarness();
 const { cleanup, screen, waitFor, within, fireEvent } = rtl;
-const { appsApi, AppFileProblems, AppGrantsMissing, AppPreviewUnavailable } = await import("../src/appsApi.ts");
+const { appsApi, AppFileProblems, AppGrantsMissing } = await import("../src/appsApi.ts");
 const { APIError } = await import("../src/apiError.ts");
 type AppImportRequest = import("../src/appsApi.ts").AppImportRequest;
 type AppPreview = import("../src/appsApi.ts").AppPreview;
@@ -90,7 +91,7 @@ test("Validate sends the text to the preview; a new app with nothing risky impor
   assert.ok(within(dialog).getByText("Demo"));
   assert.ok(within(dialog).getByText("A demonstration."));
   assert.equal(within(dialog).queryByRole("checkbox"), null, "nothing to grant");
-  assert.equal(within(dialog).queryByText(a.import.trusted), null, "the trust box is for servers without the preview");
+  assert.equal(within(dialog).queryByText(/trust|信任/i), null, "there is no trust box");
   await user.click(within(dialog).getByRole("button", { name: a.import.confirm }));
   await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", grants: [] }]));
   await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: a.import.title }), null));
@@ -102,18 +103,29 @@ test("a risky permission is shown with its risk behind a box that starts unticke
   appsApi.previewApp = async () => previewOf({ capabilities: [
     { name: "console_origin", risky: true, granted: false },
     { name: "platform.jobs", risky: true, granted: false },
-    { name: "gpus", risky: false, granted: false },
+    { name: "gpus", risky: false, granted: true },
   ] }, { capabilities_added: ["platform.jobs"] });
   const { user, dialog } = await openDialog();
   await validate(user, dialog);
-  const origin = await within(dialog).findByRole("checkbox", { name: a.capability.console_origin.title });
-  const jobs = within(dialog).getByRole("checkbox", { name: a.capability.platform.jobs.title });
+  const origin = await within(dialog).findByRole("checkbox", { name: a.capability.console_origin.name });
+  const jobs = within(dialog).getByRole("checkbox", { name: a.capability["platform.jobs"].name });
   assert.equal(origin.getAttribute("aria-checked"), "false");
   assert.equal(jobs.getAttribute("aria-checked"), "false");
   assert.ok(within(dialog).getByText(a.capability.console_origin.risk));
-  assert.ok(within(dialog).getByText(a.capability.platform.jobs.risk));
+  assert.ok(within(dialog).getByText(a.capability["platform.jobs"].risk));
   assert.equal(within(dialog).getAllByText(a.import.newPermission).length, 1, "the file adds only platform.jobs");
-  assert.equal(within(dialog).queryByText(a.capability.gpus.title), null, "an informational permission needs no grant");
+  // An informational permission is listed for information, without a box or a granted state.
+  assert.ok(within(dialog).getByText(a.import.informational));
+  const info = within(dialog).getByRole("list", { name: a.import.informational });
+  assert.ok(within(info).getByText(a.capability.gpus.name));
+  assert.ok(within(info).getByText(a.capability.gpus.risk));
+  assert.equal(within(dialog).queryByRole("checkbox", { name: a.capability.gpus.name }), null);
+  assert.equal(within(dialog).getAllByRole("checkbox").length, 2, "one box per risky permission");
+  assert.equal(within(info).queryByText(a.catalog.granted), null);
+  assert.equal(within(info).queryByText(a.import.alreadyGranted), null);
+  // console_origin may stay unticked, and says what happens then; no other permission says so.
+  assert.ok(within(dialog).getByText(a.capability.console_origin.optional));
+  assert.equal(within(dialog).getAllByText(a.capability.console_origin.optional).length, 1);
   assert.ok(within(dialog).getByRole("button", { name: fill(a.terms.label, { term: a.terms.permission.title }) }));
   await user.click(origin);
   await user.click(within(dialog).getByRole("button", { name: a.import.confirm }));
@@ -128,8 +140,8 @@ test("ticking both sends both in the order shown, and unticking takes one back",
   ] });
   const { user, dialog } = await openDialog();
   await validate(user, dialog);
-  const jobs = await within(dialog).findByRole("checkbox", { name: a.capability.platform.jobs.title });
-  const origin = within(dialog).getByRole("checkbox", { name: a.capability.console_origin.title });
+  const jobs = await within(dialog).findByRole("checkbox", { name: a.capability["platform.jobs"].name });
+  const origin = within(dialog).getByRole("checkbox", { name: a.capability.console_origin.name });
   await user.click(jobs);
   await user.click(origin);
   await user.click(jobs);
@@ -138,7 +150,7 @@ test("ticking both sends both in the order shown, and unticking takes one back",
   await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", grants: ["console_origin", "platform.jobs"] }]));
 });
 
-test("a replacement lists the instances that restart or cannot take the file, and the permissions already granted", async () => {
+test("a replacement lists the instances that restart or cannot take the file, and the permissions: all unticked, those granted now marked", async () => {
   const { sent } = serve();
   appsApi.previewApp = async () => previewOf({ capabilities: [
     { name: "gateway", risky: true, granted: true },
@@ -162,13 +174,17 @@ test("a replacement lists the instances that restart or cannot take the file, an
     `demo-3${a.import.effect.blocked}${a.import.lacks.storage}`,
   ]);
   assert.ok(within(dialog).getByText(fill(a.import.blockedNotice_one, { count: 1 })));
-  // gateway was granted before and stays so, without a box; calls is new and asks.
-  assert.equal(within(dialog).queryByRole("checkbox", { name: a.capability.gateway.title }), null);
-  assert.ok(within(dialog).getByText(a.import.alreadyGranted));
-  assert.equal(within(dialog).getByRole("checkbox", { name: a.capability.calls.title }).getAttribute("aria-checked"), "false");
+  // Granting replaces the grants as a whole, so gateway (granted now) is a box too, unticked, marked as granted now; calls is new.
+  const gateway = within(dialog).getByRole("checkbox", { name: a.capability.gateway.name });
+  const calls = within(dialog).getByRole("checkbox", { name: a.capability.calls.name });
+  assert.equal(gateway.getAttribute("aria-checked"), "false");
+  assert.equal(calls.getAttribute("aria-checked"), "false");
+  assert.equal(within(dialog).getAllByText(a.import.alreadyGranted).length, 1);
+  assert.equal(within(dialog).getAllByText(a.import.newPermission).length, 1);
   // A blocked instance is the server's call: Import is still offered and the server answers.
+  await user.click(gateway);
   await user.click(within(dialog).getByRole("button", { name: a.import.confirm }));
-  await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", grants: [] }]));
+  await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", grants: ["gateway"] }]));
 });
 
 test("the file already installed says nothing changes", async () => {
@@ -195,8 +211,8 @@ test("a permission the server says is missing is named, marked, and importing ag
   await validate(user, dialog);
   await user.click(await within(dialog).findByRole("button", { name: a.import.confirm }));
   const alert = await within(dialog).findByRole("alert");
-  assert.equal(alert.textContent, fill(a.import.grantsMissing, { names: a.capability.console_origin.title }));
-  const box = within(dialog).getByRole("checkbox", { name: a.capability.console_origin.title });
+  assert.equal(alert.textContent, fill(a.import.grantsMissing, { names: a.capability.console_origin.name }));
+  const box = within(dialog).getByRole("checkbox", { name: a.capability.console_origin.name });
   assert.equal(box.getAttribute("aria-invalid"), "true");
   await user.click(box);
   assert.equal(box.getAttribute("aria-invalid"), null);
@@ -265,11 +281,11 @@ test("Edit the file goes back with the text kept, and the permissions are asked 
   appsApi.previewApp = async () => previewOf({ capabilities: [{ name: "console_origin", risky: true, granted: false }] });
   const { user, dialog } = await openDialog();
   await validate(user, dialog);
-  await user.click(await within(dialog).findByRole("checkbox", { name: a.capability.console_origin.title }));
+  await user.click(await within(dialog).findByRole("checkbox", { name: a.capability.console_origin.name }));
   await user.click(within(dialog).getByRole("button", { name: a.import.back }));
   assert.equal(editor(dialog).value, "name: demo");
   await user.click(within(dialog).getByRole("button", { name: a.import.validate }));
-  assert.equal((await within(dialog).findByRole("checkbox", { name: a.capability.console_origin.title })).getAttribute("aria-checked"), "false");
+  assert.equal((await within(dialog).findByRole("checkbox", { name: a.capability.console_origin.name })).getAttribute("aria-checked"), "false");
 });
 
 test("a failed check shows its reason in the editor step and keeps the text", async () => {
@@ -296,39 +312,33 @@ test("a picked file fills the editor", async () => {
   assert.deepEqual(checked, ["name: evalscope\nservices: {}\n"]);
 });
 
-test("without the preview route the first check turns the dialog into the one-step import with the trust box", async () => {
+test("previewing the file of a built-in app says why it cannot be imported, with no Import button", async () => {
   const { sent } = serve();
-  appsApi.previewApp = async () => { throw new AppPreviewUnavailable(); };
+  appsApi.previewApp = async () => { throw new APIError("APP_BUILTIN", { app: "evalscope" }, "evalscope ships with the server", 409); };
   const { user, dialog } = await openDialog();
-  await validate(user, dialog);
-  const trust = await within(dialog).findByRole("checkbox", { name: a.import.trusted });
-  assert.equal(trust.getAttribute("aria-checked"), "false");
-  assert.ok(within(dialog).getByText(a.import.trustedWarning));
-  assert.equal(within(dialog).queryByRole("button", { name: a.import.validate }), null);
-  assert.equal(within(dialog).queryByText(a.import.change.new), null, "there is no preview step");
-  assert.equal(editor(dialog).value, "name: demo", "the text is kept");
-  await user.click(within(dialog).getByRole("button", { name: a.import.submit }));
-  await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", trusted: false }]));
-  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: a.import.title }), null));
-  assert.ok(await screen.findByText(fill(a.import.created, { app: "Demo" })));
+  await validate(user, dialog, "name: evalscope");
+  const alert = await within(dialog).findByRole("alert");
+  assert.ok(within(alert).getByText(a.import.builtinTitle));
+  assert.ok(within(alert).getByText(fill(c.apiError.APP_BUILTIN, { app: "evalscope" })));
+  assert.equal(within(dialog).queryByText(a.import.previewFailed), null, "not a generic failure");
+  assert.equal(within(dialog).queryByRole("button", { name: a.import.confirm }), null);
+  assert.equal(editor(dialog).value, "name: evalscope", "the text is kept");
+  // Editing the file clears the reason.
+  await user.type(editor(dialog), "x");
+  assert.equal(within(dialog).queryByText(a.import.builtinTitle), null);
+  assert.deepEqual(sent, []);
 });
 
-test("the one-step import sends trusted true once ticked, and later imports skip the preview call", async () => {
-  const { sent } = serve();
-  let previews = 0;
-  appsApi.previewApp = async () => { previews += 1; throw new AppPreviewUnavailable(); };
+test("no step of the dialog offers a trust box", async () => {
+  serve();
+  appsApi.previewApp = async () => previewOf({ capabilities: [{ name: "console_origin", risky: true, granted: false }, { name: "gpus", risky: false, granted: true }] });
   const { user, dialog } = await openDialog();
+  assert.equal(within(dialog).queryByRole("checkbox"), null);
+  assert.equal(within(dialog).queryByText(/trust|信任/i), null);
   await validate(user, dialog);
-  await user.click(await within(dialog).findByRole("checkbox", { name: a.import.trusted }));
-  await user.click(within(dialog).getByRole("button", { name: a.import.submit }));
-  await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", trusted: true }]));
-  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: a.import.title }), null));
-  await user.click(screen.getByRole("button", { name: a.import.open }));
-  const again = await screen.findByRole("dialog", { name: a.import.title });
-  await user.type(editor(again), "name: next");
-  assert.ok(within(again).getByRole("button", { name: a.import.submit }), "the server's answer is remembered");
-  assert.equal(within(again).getByRole("checkbox", { name: a.import.trusted }).getAttribute("aria-checked"), "false", "trust is asked again each time");
-  assert.equal(previews, 1);
+  await within(dialog).findByText(a.import.change.new);
+  assert.equal(within(dialog).queryByText(/trust|信任/i), null);
+  assert.deepEqual(within(dialog).getAllByRole("checkbox").map((box) => box.getAttribute("aria-label")), [a.capability.console_origin.name]);
 });
 
 test("a replacement that recreated instances lists them with the ports they were given", async () => {

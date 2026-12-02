@@ -70,6 +70,8 @@ export interface Task {
   progress: TaskProgress | null;
   result: TaskResult | null;
   cards: TaskCard[];
+  /** The run group of a job run; "" when it has none and for every other kind. */
+  group: string;
   /** Who created it, when its owner records that. */
   created_by: { id: number; username: string } | null;
   created_at: string;
@@ -100,6 +102,8 @@ export interface TaskQuery {
   phase?: string[];
   node?: string;
   q?: string;
+  /** A run group's name: only the job runs of the groups of that name. */
+  group?: string;
   since?: string;
   limit?: number;
   cursor?: string;
@@ -114,6 +118,9 @@ export function taskQueryString(query: TaskQuery): string {
   if (query.node) params.set("node", query.node);
   const q = query.q?.trim();
   if (q) params.set("q", q);
+  // Not validated here: a name that is no group name is the server's 400.
+  const group = query.group?.trim();
+  if (group) params.set("group", group);
   if (query.since) params.set("since", query.since);
   if (query.limit) params.set("limit", String(query.limit));
   if (query.cursor) params.set("cursor", query.cursor);

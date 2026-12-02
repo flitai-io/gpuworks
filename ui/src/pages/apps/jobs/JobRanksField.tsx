@@ -37,6 +37,8 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
   // Nodes that could run the job alone but cannot be a rank of a run over
   // several nodes, with the server's reason.
   const notRanks = options.nodes.filter((n) => n.eligible && n.multi_node_reason);
+  // Nodes that cannot take the job at all, with the server's reason.
+  const blocked = options.nodes.filter((n) => !n.eligible);
   const set = (next: RankDraft[]) => onChange(settleRanks(options, next));
   const add = () => set([...ranks, { node: firstCandidate(options, [...ranks, emptyRank()], ranks.length), gpu: defaultGpuChoice(gpus) }]);
   const remove = (at: number) => set(ranks.filter((_, i) => i !== at));
@@ -85,6 +87,13 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
         </Button>
       )}
       {errors.general && <span role="alert" className="text-label text-fg-danger">{errors.general}</span>}
+      {blocked.length > 0 && (
+        <ul className="flex flex-col gap-0.5 text-label text-fg-muted" aria-label={t("runForm.blockedNodes")}>
+          {blocked.map((n) => (
+            <li key={n.node_uuid}>{t("runForm.blockedNode", { node: n.node_name || n.node_uuid, reason: t(`nodeReason.${n.reason}`, { defaultValue: n.reason }) })}</li>
+          ))}
+        </ul>
+      )}
       {notRanks.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-label text-fg-muted" aria-label={t("runForm.notRanks")}>
           {notRanks.map((n) => (

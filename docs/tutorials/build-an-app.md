@@ -37,20 +37,20 @@
 
 ## 第 1 步：一个最小的网页应用
 
-新建一个目录，把示例的程序和 Dockerfile 拷进来（在 GPUWorks 仓库的检出里执行，或从仓库网页下载这三个文件）：
+新建一个目录，把示例的程序和 Dockerfile 拷进来（在 GPUWorks 仓库的检出里执行，或从仓库网页下载这四个文件）：
 
 ```bash
 mkdir hello && cd hello
-cp <gpuworks checkout>/apps/examples/hello/{main.go,Dockerfile,.dockerignore} .
+cp <gpuworks checkout>/apps/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
 ```
 
-`main.go` 是一个二进制、两个角色：`hello serve` 是网页，`hello job` 是任务。它只从环境变量读配置，每个变量都有默认值，所以不设任何变量也能运行。`Dockerfile` 在 Go 镜像里编译，再把静态二进制放进空镜像：
+`main.go` 与 `platform.go`（调用平台 API 的部分，见后文）编译成一个二进制、两个角色：`hello serve` 是网页，`hello job` 是任务。它只从环境变量读配置，每个变量都有默认值，所以不设任何变量也能运行。`Dockerfile` 在 Go 镜像里编译，再把静态二进制放进空镜像：
 
 ```dockerfile
 FROM golang:1.26.11-bookworm AS build
 WORKDIR /src
-COPY main.go .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hello main.go
+COPY main.go platform.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hello main.go platform.go
 
 FROM scratch
 COPY --from=build /hello /hello

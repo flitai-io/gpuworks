@@ -12,6 +12,7 @@ import { usePolling, type List } from "../../api";
 import { appsApi, type AppCatalogEntry, type AppImportResult, type AppInstance } from "../../appsApi";
 import AppCatalogCard from "./AppCatalogCard";
 import AppCatalogDrawer from "./AppCatalogDrawer";
+import AppGrantsDialog from "./AppGrantsDialog";
 import AppImportDialog, { importOutcomeShown } from "./AppImportDialog";
 import AppInstanceDialog from "./AppInstanceDialog";
 import { appErrorText, useAppText } from "./appDisplay";
@@ -40,6 +41,7 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
   const openApp = params.get("detail");
   const [importing, setImporting] = useState(false);
   const [creating, setCreating] = useState<AppCatalogEntry>();
+  const [granting, setGranting] = useState<AppCatalogEntry>();
 
   const catalog = usePolling<List<AppCatalogEntry>>(() => appsApi.catalog(), 0);
   const instances = usePolling<List<AppInstance>>(() => appsApi.instances(), 0);
@@ -48,7 +50,7 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
   const refresh = () => { void catalog.refetch(); void instances.refetch(); };
 
   const inProgress = rows.some((row) => IN_PROGRESS.has(row.state));
-  const paused = importing || !!creating || !!openApp;
+  const paused = importing || !!creating || !!granting || !!openApp;
   useEffect(() => {
     if (!inProgress || paused || pollMs <= 0) return;
     const id = setInterval(() => {
@@ -128,8 +130,10 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
       <PageContent><PageBody>{body}</PageBody></PageContent>
       <AppCatalogDrawer entry={detailEntry} open={!!detailEntry} onClose={() => showApp()}
         onCreate={() => { if (!detailEntry) return; setCreating(detailEntry); showApp(); }}
+        onChangeGrants={(entry) => { setGranting(entry); showApp(); }}
         onDelete={deleteApp} />
       <AppImportDialog open={importing} onClose={() => setImporting(false)} onImported={imported} />
+      {granting && <AppGrantsDialog entry={granting} onClose={() => setGranting(undefined)} onChanged={refresh} />}
       {creating && <AppInstanceDialog entry={creating} onClose={() => setCreating(undefined)} onCreated={created} />}
     </PageLayout>
   );

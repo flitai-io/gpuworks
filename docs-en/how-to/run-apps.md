@@ -345,10 +345,10 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 - Importing the app again does not disturb a job run that is running; one that has not started yet fails with `APP_JOB_CONTENT_CHANGED`: start it again.
 
 <!-- translation-source-sha256: 580b136a5c335d1480b10052c14d27f071854e15b64a7da9bdb3cef1ef1f95c9 # Install Apps and Run Instances -->
-<!-- translation-source-sha256: 82df7dd314d2bbee86247a2d4eab248209d0b482b3d82b1f09eefdb8e71a51e4 ## In the console -->
+<!-- translation-source-sha256: 48b34175672b4732297b84b1084099152d3613f709a2d6ea91efd26dbe876b82 ## In the console -->
 <!-- translation-source-sha256: e6117ad78c06e11fb83cde25f4d6475e36ea8423a4357fcbffcee3b6b3ab55e8 ## Install an app -->
 <!-- translation-source-sha256: 0873287ce4b1c077e53a7e02efc5b972cbc8569f03d49861e1fb02936099ae6f ### Built-in apps -->
-<!-- translation-source-sha256: 7e97a9c9211bd9aa6ce004add0f28418d44fe4db70fa14410406d5bec47daea9 ## Approving an app's permissions -->
+<!-- translation-source-sha256: 2e8dafe55a7a19903204241d65ce544b27058c8f5ab1b0bfa6146047d271a0c0 ## Approving an app's permissions -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: c2a056cd396974f6bb81554c2aca8541a55611acbd2d0af8d09f6723581163f4 ## Open an instance's web interface -->
 <!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->

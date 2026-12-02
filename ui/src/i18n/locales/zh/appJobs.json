@@ -43,7 +43,6 @@
     "gpuCount": "数量",
     "cardList": "节点上的 GPU",
     "cardIdle": "空闲",
-    "cardBusy": "占用中",
     "cardReason": {
       "vendor": "任务不支持这个厂商的卡",
       "memory": "显存不足"
@@ -73,7 +72,15 @@
     "remove": "移除",
     "removeRank": "移除 rank {{rank}}",
     "notRanks": "不能做 rank 的节点",
-    "notRank": "{{node}} 不能做 rank：{{reason}}"
+    "notRank": "{{node}} 不能做 rank：{{reason}}",
+    "gpusInvalid": {
+      "both_forms": "同时用名字和规则指定了 GPU，请只用一种。",
+      "rule": "GPU 规则不是服务器认识的规则。",
+      "count": "GPU 数量无效。",
+      "equalize": "各节点取最小卡数只适用于所有空闲卡。"
+    },
+    "blockedNodes": "不能运行该任务的节点",
+    "blockedNode": "{{node}} 不能运行该任务：{{reason}}"
   },
   "nodeReason": {
     "offline": "离线",
@@ -118,7 +125,8 @@
       "finished": "结束时间",
       "duration": "时长",
       "actions": "操作",
-      "rank": "rank"
+      "rank": "rank",
+      "createdBy": "创建者"
     },
     "details": "{{id}} 的详情",
     "actionsAria": "{{id}} 的操作",
@@ -139,7 +147,24 @@
     "failedRank": "rank {{rank}} 失败",
     "nodes_one": "{{node}} 等 {{count}} 个其他节点",
     "nodes_other": "{{node}} 等 {{count}} 个其他节点",
-    "ranFor": "运行 {{duration}}"
+    "ranFor": "运行 {{duration}}",
+    "group": {
+      "label": "执行分组",
+      "counts": "分组 {{group}} 的任务执行，按状态",
+      "count": "{{state}} {{count}}",
+      "total_one": "{{count}} 个任务执行",
+      "total_other": "{{count}} 个任务执行",
+      "expand": "展开执行分组 {{group}} 的任务执行",
+      "collapse": "收起执行分组 {{group}} 的任务执行",
+      "stop": "停止整组",
+      "stopAria": "停止整组 {{group}}",
+      "cancelTitle": "停止执行分组 {{group}} 的全部任务执行？",
+      "cancelContent": "组里没结束的执行先收到结束信号，宽限期后仍未退出则被强制结束。",
+      "cancelDone_one": "正在停止执行分组 {{group}} 的 {{count}} 个任务执行",
+      "cancelDone_other": "正在停止执行分组 {{group}} 的 {{count}} 个任务执行",
+      "summaryFailed": "无法读取这个分组",
+      "runsFailed": "无法读取分组里的任务执行。"
+    }
   },
   "runDetails": {
     "title": "{{job}} · {{id}}",
@@ -163,7 +188,13 @@
     "summary": "概要",
     "instance": "实例",
     "createdBy": "创建者",
-    "group": "分组"
+    "group": "分组",
+    "createdVia": "创建方式",
+    "createdByApp": "应用（未转交用户）",
+    "via": {
+      "console": "控制台",
+      "app": "应用"
+    }
   },
   "result": {
     "title": "结果",
@@ -173,7 +204,25 @@
       "entity": "对象",
       "check": "检查",
       "status": "状态",
-      "metrics": "指标"
+      "metrics": "指标",
+      "code": "代码"
+    },
+    "verdict": "结论",
+    "inconsistent": "结论与退出码不一致，任务执行的成败仍以退出码为准。",
+    "warnings": "平台没有采用的结果文件",
+    "ofRank": "rank {{rank}} 的结果",
+    "checksOfRank": "rank {{rank}} 的检查项",
+    "entity": {
+      "node": "节点",
+      "gpu": "GPU",
+      "gpuAny": "GPU",
+      "link": "链路"
+    },
+    "reason": {
+      "too_large": "文件太大",
+      "json": "不是 JSON",
+      "schema": "不符合格式",
+      "unreadable": "读不出来"
     }
   },
   "logs": {
@@ -212,6 +261,6 @@
     "memory": "显存少于任务要求"
   },
   "resultWarning": {
-    "APP_JOB_RESULT_INVALID": "rank {{rank}} 写的结果文件未被平台采用（{{reason}} {{path}}），结果仍以退出码为准。"
+    "APP_JOB_RESULT_INVALID": "rank {{rank}} 写的结果文件未被平台采用（{{detail}}），成败仍以退出码为准。"
   }
 }

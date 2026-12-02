@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -10,8 +10,8 @@ import { formatTime } from "../../i18n/datetime";
 import type { AppCatalogEntry, AppJob, AppJobParam } from "../../appsApi";
 import AppAdvanced from "./AppCatalogAdvanced";
 import AppCapabilityList from "./AppCatalogCapabilities";
-import AppCatalogSource from "./AppCatalogSource";
 import { useAppText } from "./appDisplay";
+import { vendorName } from "../../vendorName";
 import { TermHelp } from "./TermHelp";
 
 /** A job parameter's bounds and default as the app file declares them, e.g. "int · 1–64 · default 8". */
@@ -31,14 +31,19 @@ function ParamFacts({ param }: { param: AppJobParam }) {
  */
 export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode }) {
   const { t } = useTranslation("apps");
+  const { t: tCommon } = useTranslation("common");
   const text = useAppText();
   const title = text(job.title, job.name);
+  const vendors = job.gpu_vendors.map((vendor) => vendorName(vendor, tCommon));
   return (
     <section aria-label={title} className="flex flex-col gap-2 rounded-xl border border-border-subtle p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{title}</span>
         <code className="text-label text-fg-muted">{job.name}</code>
         <Badge status="neutral">{job.gpus > 0 ? t("jobs.gpus", { count: job.gpus }) : t("jobs.cpuOnly")}</Badge>
+        {vendors.length > 0 && <Badge status="neutral">{t("jobs.vendors", { vendors: vendors.join(" / ") })}</Badge>}
+        {job.gpu_min_memory_gib > 0 && <Badge status="neutral">{t("jobs.minMemory", { gib: job.gpu_min_memory_gib })}</Badge>}
+        {job.privileged && <Badge status="warning">{t("jobs.privileged")}</Badge>}
         {actions && <span className="ml-auto">{actions}</span>}
       </div>
       {text(job.description) && <p className="text-fg-muted">{text(job.description)}</p>}
@@ -65,21 +70,22 @@ export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode 
 
 /**
  * AppCatalogDrawer shows one installed app: what it is, how it is opened
- * and what it needs, the permissions it holds, its interfaces and jobs, and
- * on request its file. Deleting the app is here, at the bottom, so it is not
- * one click from a card.
+ * and what it needs, the permissions it holds (an imported app's can be
+ * changed from here), its interfaces and jobs. Deleting the app is here, at
+ * the bottom, so it is not one click from a card.
  */
-export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onDelete }: {
+export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onChangeGrants, onDelete }: {
   entry: AppCatalogEntry | undefined;
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
+  /** Opens the dialog that changes an imported app's grants. */
+  onChangeGrants: (entry: AppCatalogEntry) => void;
   /** Deletes the app; a refusal is thrown and shows in the confirmation. */
   onDelete: (entry: AppCatalogEntry) => Promise<unknown>;
 }) {
   const { t } = useTranslation("apps");
   const text = useAppText();
-  const [showFile, setShowFile] = useState(false);
   if (!entry) return <DetailDrawer open={false} onClose={onClose} title="" />;
   const title = text(entry.title, entry.name);
   const apis = entry.apis ?? [];
@@ -95,7 +101,7 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onDel
   return (
     <DetailDrawer
       open={open}
-      onClose={() => { setShowFile(false); onClose(); }}
+      onClose={onClose}
       title={title}
       subtitle={<code>{entry.name}</code>}
       extra={<Button variant="primary" onClick={onCreate}>{t("catalog.create")}</Button>}
@@ -113,7 +119,12 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onDel
         </DetailList>
         {capabilities.length > 0 && (
           <DetailSection title={t("catalog.permissions")} extra={<TermHelp term="permission" />}>
-            <AppCapabilityList capabilities={capabilities} />
+            <div className="flex flex-col gap-3">
+              <AppCapabilityList capabilities={capabilities} />
+              {entry.source === "imported" && capabilities.some((capability) => capability.risky) && (
+                <Button variant="secondary" size="sm" className="self-start" onClick={() => onChangeGrants(entry)}>{t("catalog.changeGrants")}</Button>
+              )}
+            </div>
           </DetailSection>
         )}
         {entry.views.length > 0 && (
@@ -148,14 +159,6 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onDel
         </DetailSection>
         <AppAdvanced>
           <span className="text-fg-muted">{t("catalog.updated")} {formatTime(entry.updated_at)}</span>
-          {entry.compose !== undefined && (
-            <div className="flex flex-col gap-2">
-              <Button variant="secondary" size="sm" className="self-start" aria-expanded={showFile} onClick={() => setShowFile((shown) => !shown)}>
-                {t(showFile ? "catalog.hideFile" : "catalog.viewFile")}
-              </Button>
-              {showFile && <AppCatalogSource text={entry.compose} />}
-            </div>
-          )}
         </AppAdvanced>
         {entry.removable && (
           <div>

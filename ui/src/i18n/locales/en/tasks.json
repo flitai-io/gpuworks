@@ -44,7 +44,11 @@
   },
   "filter": {
     "search": "Search tasks",
-    "node": "Node"
+    "node": "Node",
+    "group": "Run group"
+  },
+  "group": {
+    "filterBy": "Show only the runs of group {{group}}"
   },
   "list": {
     "loading": "Loading tasks",

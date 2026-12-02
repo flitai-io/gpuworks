@@ -1,7 +1,7 @@
 // Apps fixtures shaped like the server's wire DTOs (internal/server/api/dto/apps.go),
 // with every field the server always sends.
 import type { AppCatalogEntry, AppInstanceDetail, AppJob, AppPlacement, AppProblem } from "../../src/appsApi.ts";
-import type { AppJobOptions, AppJobRun } from "../../src/appJobsApi.ts";
+import type { AppJobOptions, AppJobResult, AppJobRun, AppJobRunGroup } from "../../src/appJobsApi.ts";
 
 export function job(overrides: Partial<AppJob> = {}): AppJob {
   return {
@@ -9,6 +9,9 @@ export function job(overrides: Partial<AppJob> = {}): AppJob {
     title: { en: "Burn the GPUs", zh: "GPU 压力测试" },
     description: { en: "Runs every card at full load.", zh: "让每张卡满载。" },
     gpus: 1,
+    gpu_vendors: [],
+    gpu_min_memory_gib: 0,
+    privileged: false,
     params: [
       { name: "SECONDS", type: "int", default: "60", required: false, title: { en: "Duration", zh: "时长" }, description: { en: "How long to burn.", zh: "持续多久。" }, min: 1, max: 3600, options: [] },
       { name: "MODE", type: "enum", default: null, required: true, title: { en: "Mode", zh: "模式" }, description: { en: "", zh: "" }, min: null, max: null, options: ["fp32", "tensor"] },
@@ -23,7 +26,6 @@ export function catalogEntry(overrides: Partial<AppCatalogEntry> = {}): AppCatal
     title: { en: "EvalScope", zh: "EvalScope 评测" },
     description: { en: "Evaluate deployed models.", zh: "评测已部署的模型。" },
     source: "imported",
-    trusted: false,
     resident: true,
     entry_mode: "port",
     gateway: true,
@@ -100,9 +102,9 @@ export function jobOptions(overrides: Partial<AppJobOptions> = {}): AppJobOption
     network_groups: [],
     nodes: [
       { node_uuid: "node-1", node_name: "gpu-a", eligible: true, reason: "", cards: [
-        { index: 0, name: "H100", memory_bytes: 80 * 1024 ** 3 },
-        { index: 1, name: "H100", memory_bytes: 80 * 1024 ** 3 },
-        { index: 3, name: "H100", memory_bytes: 80 * 1024 ** 3 },
+        { index: 0, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" },
+        { index: 1, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" },
+        { index: 3, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" },
       ], multi_node_reason: "", network_groups: [] },
       { node_uuid: "node-2", node_name: "gpu-b", eligible: false, reason: "agent", cards: [], multi_node_reason: "", network_groups: [] },
     ],
@@ -135,13 +137,38 @@ export function jobRun(overrides: Partial<AppJobRun> = {}): AppJobRun {
     started_at: "2026-11-30T10:00:05Z",
     finished_at: "2026-11-30T10:01:05Z",
     updated_at: "2026-11-30T10:01:05Z",
+    group: "",
+    created_via: "console",
+    created_by: null,
+    result: null,
+    result_warnings: [],
     ...overrides,
   };
   // A single-node run has one rank, rank 0, which is the run itself.
   return {
     ...run,
     ranks: run.ranks ?? [{ rank: 0, node_uuid: run.node_uuid, node_name: run.node_name, gpu_indexes: run.gpu_indexes,
-      state: run.state, exit_code: run.exit_code, failure: run.failure }],
+      state: run.state, exit_code: run.exit_code, failure: run.failure, result: null }],
+  };
+}
+
+/** A result file as the server sends it: a passing, consistent one without a headline or checks unless given. */
+export function jobResult(overrides: Partial<AppJobResult> = {}): AppJobResult {
+  return { verdict: "pass", consistent: true, headline: null, checks: [], ...overrides };
+}
+
+/** A run group's summary as the server sends it: three runs, one still running. */
+export function jobGroup(overrides: Partial<AppJobRunGroup> = {}): AppJobRunGroup {
+  return {
+    group: "nightly",
+    instance_id: "inst-1",
+    total: 3,
+    active: 1,
+    counts: { running: 1, succeeded: 2 },
+    first_created_at: "2026-11-30T09:00:00Z",
+    last_created_at: "2026-11-30T10:00:00Z",
+    last_finished_at: "2026-11-30T09:30:00Z",
+    ...overrides,
   };
 }
 

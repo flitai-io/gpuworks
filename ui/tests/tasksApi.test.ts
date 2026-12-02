@@ -30,25 +30,29 @@ test("the query string carries the category and only the filters that are set, l
     taskQueryString({ category: "system", kind: ["image_transfer", "agent_upgrade"], phase: ["running", "pending"], node: "n-1", q: "  burn ", since: "2026-12-01T00:00:00Z", limit: 50, cursor: "abc=" }),
     "category=system&kind=image_transfer%2Cagent_upgrade&phase=running%2Cpending&node=n-1&q=burn&since=2026-12-01T00%3A00%3A00Z&limit=50&cursor=abc%3D",
   );
-  assert.equal(taskQueryString({ kind: [], phase: [], q: "   " }), "category=submitted");
+  assert.equal(taskQueryString({ kind: [], phase: [], q: "   ", group: "  " }), "category=submitted");
+  assert.equal(taskQueryString({ group: " nightly-1 " }), "category=submitted&group=nightly-1", "the group is trimmed and sent as typed, not judged");
+  assert.equal(taskQueryString({ group: "Not A Group!" }), "category=submitted&group=Not+A+Group%21", "a name that is no group name is the server's to refuse");
 });
 
 test("list reads GET /api/v1/tasks and returns the answer as sent", async () => {
   const wire = {
     items: [{ kind: "batch", kind_label: { en: "Batch", zh: "批处理任务" }, id: "batch_1", title: "batch_1", link: "/batches?detail=batch_1", parent: null, node_uuid: "", node_name: "",
       phase: "ended", state_raw: "completed", state_label: { en: "Completed", zh: "已完成" }, outcome: "succeeded", failure: null,
-      progress: { done: 5, total: 5, unit: "requests" }, result: null, cards: [], created_by: "alice", created_at: "2026-12-02T08:00:00Z", started_at: null, ended_at: null, actions: ["open"] }],
+      progress: { done: 5, total: 5, unit: "requests" }, result: { verdict: "warn", headline: { label: { en: "Avg bus bandwidth", zh: "平均总线带宽" }, value: 1.78, unit: "GB/s" } }, cards: [], group: "nightly", created_by: { id: 7, username: "alice" }, created_at: "2026-12-02T08:00:00Z", started_at: null, ended_at: null, actions: ["open"] }],
     next: "", kinds: [{ kind: "batch", label: { en: "Batch", zh: "批处理任务" } }], unavailable: ["benchmark_run"],
   };
   const seen = fake(200, wire);
-  const got = await tasksApi.list({ category: "submitted", phase: ["running"], limit: 25 });
-  assert.deepEqual(seen.map((s) => [s.url, s.credentials]), [["/api/v1/tasks?category=submitted&phase=running&limit=25", "include"]]);
+  const got = await tasksApi.list({ category: "submitted", phase: ["running"], group: "nightly", limit: 25 });
+  assert.deepEqual(seen.map((s) => [s.url, s.credentials]), [["/api/v1/tasks?category=submitted&phase=running&group=nightly&limit=25", "include"]]);
   assert.deepEqual(got, wire);
 });
 
 test("a refused list is a localized error carrying its product code", async () => {
   fake(403, { code: "ADMINISTRATOR_REQUIRED", error: "administrator required" });
   await assert.rejects(tasksApi.list({ category: "system" }), (error: Error & { code?: string; status?: number }) => error.code === "ADMINISTRATOR_REQUIRED" && error.status === 403);
+  fake(400, { code: "LIST_FILTER_INVALID", error: "bad filter", params: { name: "group", value: "Bad Group" } });
+  await assert.rejects(tasksApi.list({ group: "Bad Group" }), (error: Error & { code?: string; status?: number; params?: unknown }) => error.code === "LIST_FILTER_INVALID" && error.status === 400 && JSON.stringify(error.params) === '{"name":"group","value":"Bad Group"}');
   fake(400, { code: "LIST_FILTER_INVALID", error: "bad filter", params: { name: "phase", value: "x" } });
   await assert.rejects(tasksApi.list({ phase: ["x"] }), (error: Error & { code?: string; params?: unknown }) => error.code === "LIST_FILTER_INVALID" && JSON.stringify(error.params) === '{"name":"phase","value":"x"}');
 });

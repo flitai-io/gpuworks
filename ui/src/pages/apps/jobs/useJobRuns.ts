@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APIError } from "../../../apiError";
 import { appJobsApi, JOB_RUN_PAGE, type AppJobRun } from "../../../appJobsApi";
 import { runEnded } from "./jobRunDisplay";
 
@@ -22,23 +21,10 @@ interface RunsPage {
   next: string;
 }
 
-/**
- * Reads a page of the instance's runs from the cluster-wide list. A server
- * that has no such route answers 404 (legacy): its per-instance route is
- * read instead, whose next page starts after the last run of this one.
- */
-async function readPage(instanceID: string, legacy: boolean, from: string): Promise<{ page: RunsPage; legacy: boolean }> {
-  if (!legacy) {
-    try {
-      const page = await appJobsApi.list({ instance: [instanceID], limit: JOB_RUN_PAGE, cursor: from });
-      return { page: { items: page.items, next: page.next ?? "" }, legacy: false };
-    } catch (cause) {
-      if (!(cause instanceof APIError && cause.status === 404)) throw cause;
-    }
-  }
-  const page = await appJobsApi.runs(instanceID, { before: from || undefined });
-  const last = page.items[page.items.length - 1];
-  return { page: { items: page.items, next: page.items.length >= JOB_RUN_PAGE && last ? last.id : "" }, legacy: true };
+/** Reads a page of the instance's runs from the cluster-wide list; from is the cursor of the page ("" for the newest). */
+async function readPage(instanceID: string, from: string): Promise<RunsPage> {
+  const page = await appJobsApi.list({ instance: [instanceID], limit: JOB_RUN_PAGE, cursor: from });
+  return { items: page.items, next: page.next ?? "" };
 }
 
 /**
@@ -48,7 +34,9 @@ async function readPage(instanceID: string, legacy: boolean, from: string): Prom
  * then twice as long each time nothing changed, up to RUNS_POLL_MAX_FACTOR
  * times as long; a change, or refresh(), starts again from the shortest
  * wait. Once every run has ended there is no more polling. A hidden page
- * waits until it is shown.
+ * waits until it is shown. version counts the reads of the newest page that
+ * succeeded, for what is derived from the runs (a run group's summary) to
+ * be read again with them.
  */
 export function useJobRuns(instanceID: string, pollMs = RUNS_POLL_MS) {
   const [runs, setRuns] = useState<AppJobRun[]>([]);
@@ -56,9 +44,9 @@ export function useJobRuns(instanceID: string, pollMs = RUNS_POLL_MS) {
   const [error, setError] = useState<Error | null>(null);
   const [more, setMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [version, setVersion] = useState(0);
   const runsRef = useRef<AppJobRun[]>([]);
   const loadedRef = useRef(false);
-  const legacy = useRef(false);
   const next = useRef("");
   const factor = useRef(1);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -81,15 +69,15 @@ export function useJobRuns(instanceID: string, pollMs = RUNS_POLL_MS) {
   const readHead = useCallback(async () => {
     const mine = generation.current;
     try {
-      const { page, legacy: old } = await readPage(instanceID, legacy.current, "");
+      const page = await readPage(instanceID, "");
       if (!alive.current || mine !== generation.current) return;
-      legacy.current = old;
       const merged = merge(page.items, runsRef.current);
       const changed = JSON.stringify(merged) !== JSON.stringify(runsRef.current);
       factor.current = changed ? 1 : Math.min(factor.current * 2, RUNS_POLL_MAX_FACTOR);
       runsRef.current = merged;
       setRuns(merged);
       setError(null);
+      setVersion((count) => count + 1);
       if (!loadedRef.current) {
         next.current = page.next;
         setMore(page.next !== "");
@@ -110,7 +98,6 @@ export function useJobRuns(instanceID: string, pollMs = RUNS_POLL_MS) {
     generation.current++;
     runsRef.current = [];
     loadedRef.current = false;
-    legacy.current = false;
     next.current = "";
     factor.current = 1;
     setRuns([]);
@@ -136,7 +123,7 @@ export function useJobRuns(instanceID: string, pollMs = RUNS_POLL_MS) {
     if (!next.current) return;
     setLoadingMore(true);
     try {
-      const { page } = await readPage(instanceID, legacy.current, next.current);
+      const page = await readPage(instanceID, next.current);
       if (!alive.current) return;
       const known = new Set(runsRef.current.map((run) => run.id));
       runsRef.current = [...runsRef.current, ...page.items.filter((run) => !known.has(run.id))];
@@ -152,5 +139,5 @@ export function useJobRuns(instanceID: string, pollMs = RUNS_POLL_MS) {
     }
   }, [instanceID, readHead, schedule]);
 
-  return { runs, loaded, error, more, loadingMore, refresh, loadMore };
+  return { instanceID, pollMs, runs, loaded, error, more, loadingMore, version, refresh, loadMore };
 }

@@ -28,7 +28,8 @@ const TASKS_PATH = "/tasks";
 /**
  * AppJobRunPage is one run of an app's job at /tasks/job-runs/<id>: its
  * state and failure, its summary, what the job reported (the verdict, its
- * headline and each check), the ranks of a run over several nodes, the
+ * headline, the result files not taken and the checks, per rank for a run
+ * over several nodes), the ranks of a run over several nodes, the
  * parameters it was given, and its logs. While it has not ended it is read
  * again. The header offers the actions the server allows (stop, delete),
  * the run's own result page when the job names one, and starting it again
@@ -141,7 +142,7 @@ function RunPage({ id, pollMs }: { id: string; pollMs: number }) {
             <h3 className="flex items-center gap-1 font-semibold">{t("runPage.summary")}<TermHelp term="jobRun" /></h3>
             <AppJobRunFacts run={run} jobTitle={jobTitle} instanceName={instance?.name} />
           </section>
-          {run.result && <AppJobRunResult result={run.result} />}
+          <AppJobRunResult run={run} />
           {several && (
             <section className="flex flex-col gap-2">
               <h3 className="font-semibold">{t("runDetails.ranks")}</h3>

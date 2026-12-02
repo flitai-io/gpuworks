@@ -1,37 +1,38 @@
 // Client for an app's job runs (docs/how-to/run-apps.md, docs/reference/api.md
 // "Job runs"): the options the run form is built from, starting a run against
-// an instance, an instance's runs, one run, cancelling and deleting it, and
-// its container's logs. Every route is for administrators. The wire types
+// an instance, an instance's runs and run groups, one run, cancelling and
+// deleting it, and its container's logs. Every route is for administrators. The wire types
 // mirror the server's DTOs (internal/server/api/dto/app_jobs.go).
 import { APIError } from "./apiError";
 import { getJSON, localizedResponseError, sendJSON, type CursorPage } from "./api";
 import type { AppJob, AppProblem, AppText } from "./appsApi";
 
 /**
- * One card of a node the options list: its device index, model and memory.
- * reason, when the server sends one, says why the job cannot use it (vendor:
- * the job does not run on its vendor; memory: it has too little memory);
- * busy, when the server sends it, says another run holds it. The server
- * decides which cards a run may be given; the form only shows its answer.
+ * One idle card of a node the options list: its device index, model and
+ * memory. eligible says the job can use it; when it cannot, reason says why
+ * (vendor: the job does not run on its vendor; memory: it has too little
+ * memory), and "" otherwise. The server decides which cards a run may be
+ * given; the form only shows its answer.
  */
 export interface AppJobCard {
   index: number;
   name: string;
   memory_bytes: number;
-  busy?: boolean;
-  reason?: "vendor" | "memory" | string;
+  eligible: boolean;
+  reason: "" | "vendor" | "memory" | string;
 }
 
 /**
  * One node a run could use. eligible says it may start there now; reason
- * says why not (offline, agent, storage, local, cards, vendor, memory).
+ * says why not (offline, agent, storage, local, vendor, memory, cards), ""
+ * when it can.
  */
 export interface AppJobNodeOption {
   node_uuid: string;
   node_name: string;
   eligible: boolean;
   reason: string;
-  /** Its idle cards, the ones a run may be given. */
+  /** Its idle cards, each with whether the job can use it. */
   cards: AppJobCard[];
   /**
    * For a job that spans nodes: why the node cannot be a rank of a run over
@@ -70,9 +71,11 @@ export interface AppJobOptions {
 
 /**
  * Which cards of a node a run gets, by a rule the server applies when the
- * run starts: every idle card of the node, or that many idle cards.
+ * run starts: every idle card of the node the job can use, or that many of
+ * them. equalize (all_idle only, for a run over several nodes) trims every
+ * rank to the smallest count instead of refusing different counts.
  */
-export type AppJobGPURule = { rule: "all_idle" } | { rule: "count"; count: number };
+export type AppJobGPURule = { rule: "all_idle"; equalize?: boolean } | { rule: "count"; count: number };
 
 /**
  * Where one rank of a run over several nodes goes: its node and the cards it
@@ -90,7 +93,7 @@ export interface AppJobRunCreateRequest {
   params: Record<string, string>;
   /** "" for the instance's own node. */
   node_uuid: string;
-  /** Idle cards of that node (at least the job's gpus; [] for a CPU-only job), or a rule instead (gpus). */
+  /** Idle cards of that node (at least the job's gpus; [] for a CPU-only job), or a rule instead (gpus); never both. */
   gpu_indexes?: number[];
   gpus?: AppJobGPURule;
   /**
@@ -99,7 +102,7 @@ export interface AppJobRunCreateRequest {
    * rank 0.
    */
   ranks?: AppJobRankPlacement[];
-  /** Names the runs that belong together (a comparison across nodes); optional. */
+  /** The run group the run belongs to ([a-z0-9][a-z0-9_-]{0,62}); optional. */
   group?: string;
 }
 
@@ -123,6 +126,8 @@ export interface AppJobRunRank {
   state: string;
   exit_code: number | null;
   failure: AppJobRunFailure | null;
+  /** What the rank's result file reported; null when it wrote none that was taken, and in a listing. */
+  result: AppJobResult | null;
 }
 
 /** The verdict of a run's result, and of each of its checks (the check statuses). */
@@ -142,25 +147,40 @@ export interface AppJobResultMetric {
   unit: string;
 }
 
-/** One check of a result: what it looked at (a card), its status and code, the values it measured. */
+/** What a check is about: a node, a card (gpu_index is its host device index) or a link. */
+export interface AppJobResultEntity {
+  kind: "node" | "gpu" | "link" | string;
+  gpu_index: number | null;
+}
+
+/**
+ * One check of a result: what it looked at, its status (pass, warn, fail,
+ * skip, na) and the app's code with its values ("" and {} when none), what it
+ * measured and its title (empty strings when none).
+ */
 export interface AppJobResultCheck {
   id: string;
   status: string;
-  entity: { kind: string; gpu_index: number } | null;
+  entity: AppJobResultEntity | null;
   code: string;
-  params: Record<string, string> | null;
+  params: Record<string, string>;
   metrics: AppJobResultMetric[];
   title: AppText;
 }
 
 /**
- * What a run reports when its job reports one. A list row carries only the
- * verdict and the headline; one run also its checks.
+ * A result file as the platform took it. consistent says the verdict agrees
+ * with the exit code (the run's success or failure follows the exit code
+ * either way). A run on one node carries its file; a run over several nodes
+ * the worst verdict of its ranks with rank 0's headline, and its checks are
+ * [] (each rank's are under ranks[].result). In a listing checks is [] and
+ * ranks[].result null: only one run carries the checks.
  */
 export interface AppJobResult {
   verdict: AppJobVerdict;
+  consistent: boolean;
   headline: AppJobResultHeadline | null;
-  checks?: AppJobResultCheck[];
+  checks: AppJobResultCheck[];
 }
 
 /** Who started a run. */
@@ -206,27 +226,52 @@ export interface AppJobRun {
   ranks: AppJobRunRank[];
   /** The console page that shows this run (the job's result_page with the run ID), "" when the job names none. */
   result_url: string;
-  /** What the run belongs to (a comparison across nodes); "" when none. Absent on an older server. */
-  group?: string;
-  /** How it was started (console, api, ...); absent on an older server. */
-  created_via?: string;
-  /** Who started it; null when unknown, absent on an older server. */
-  created_by?: AppJobRunUser | null;
-  /** What the job reported; null until it did or when it reports none, absent on an older server. */
-  result?: AppJobResult | null;
+  /** The run group it belongs to; "" when none. */
+  group: string;
+  /** How it was started: the management API (console) or its instance's app (app). */
+  created_via: "console" | "app";
+  /** The account it was started for; null when none is known (an app that forwarded no user). */
+  created_by: AppJobRunUser | null;
+  /** What the job reported; null when no rank wrote a result file that was taken. */
+  result: AppJobResult | null;
+  /** The ranks whose result file the platform did not take (APP_JOB_RESULT_INVALID: rank, reason, path). */
+  result_warnings: AppJobRunFailure[];
 }
 
 /**
- * The filter of the cluster-wide list of runs: each field takes values that
- * are sent comma-separated. An unknown value is refused (LIST_FILTER_INVALID).
+ * A run group of an instance: how many runs it has, how many have not ended
+ * (active) and how many are in each state (only states with runs).
+ */
+export interface AppJobRunGroup {
+  group: string;
+  instance_id: string;
+  total: number;
+  active: number;
+  counts: Record<string, number>;
+  first_created_at: string;
+  last_created_at: string;
+  /** null while no run of the group has ended. */
+  last_finished_at: string | null;
+}
+
+/** A group cancel's outcome: the runs it asked to end, by ID ([] when every run had ended), and the group after. */
+export interface AppJobRunGroupCancel {
+  canceled: string[];
+  group: AppJobRunGroup;
+}
+
+/**
+ * The filter of the cluster-wide list of runs: app, instance, job and state
+ * take values that are sent comma-separated; node (a node UUID) and group (one
+ * run group name) take one. An unknown value is refused (LIST_FILTER_INVALID).
  */
 export interface AppJobRunFilter {
   app?: string[];
   instance?: string[];
   job?: string[];
   state?: string[];
-  node?: string[];
-  group?: string[];
+  node?: string;
+  group?: string;
   limit?: number;
   /** The `next` of the previous page. */
   cursor?: string;
@@ -256,6 +301,7 @@ export class AppJobParamProblems extends Error {
 
 const instancePath = (id: string, rest = "") => `/api/v1/app-instances/${encodeURIComponent(id)}${rest}`;
 const runPath = (id: string, rest = "") => `/api/v1/app-job-runs/${encodeURIComponent(id)}${rest}`;
+const groupPath = (id: string, group: string, rest = "") => instancePath(id, `/job-run-groups/${encodeURIComponent(group)}${rest}`);
 
 async function createJobRun(instanceID: string, body: AppJobRunCreateRequest): Promise<AppJobRun> {
   const path = instancePath(instanceID, "/job-runs");
@@ -284,14 +330,19 @@ async function createJobRun(instanceID: string, body: AppJobRunCreateRequest): P
 /** The page size the console asks for. */
 export const JOB_RUN_PAGE = 20;
 
-const FILTER_FIELDS = ["app", "instance", "job", "state", "node", "group"] as const;
+const LIST_FIELDS = ["app", "instance", "job", "state"] as const;
+const SINGLE_FIELDS = ["node", "group"] as const;
 
-/** The query of the cluster-wide list for filter: set fields only, values comma-separated. */
+/** The query of the cluster-wide list for filter: set fields only, lists comma-separated. */
 export function runFilterQuery(filter: AppJobRunFilter): string {
   const query = new URLSearchParams();
-  for (const field of FILTER_FIELDS) {
+  for (const field of LIST_FIELDS) {
     const values = (filter[field] ?? []).filter((value) => value !== "");
     if (values.length > 0) query.set(field, values.join(","));
+  }
+  for (const field of SINGLE_FIELDS) {
+    const value = filter[field];
+    if (value) query.set(field, value);
   }
   if (filter.limit !== undefined) query.set("limit", String(filter.limit));
   if (filter.cursor) query.set("cursor", filter.cursor);
@@ -302,16 +353,22 @@ export const appJobsApi = {
   options: (instanceID: string, job: string) =>
     getJSON<AppJobOptions>(`${instancePath(instanceID, "/job-options")}?${new URLSearchParams({ job })}`),
   createRun: createJobRun,
-  /** An instance's runs newest first; before is the last run of the previous page. */
-  runs: (instanceID: string, opts: { limit?: number; before?: string } = {}) => {
+  /**
+   * An instance's runs newest first; before is the last run of the previous
+   * page, group one run group only, state these states only.
+   */
+  runs: (instanceID: string, opts: { limit?: number; before?: string; group?: string; state?: string[] } = {}) => {
     const query = new URLSearchParams({ limit: String(opts.limit ?? JOB_RUN_PAGE) });
     if (opts.before) query.set("before", opts.before);
+    if (opts.group) query.set("group", opts.group);
+    if (opts.state && opts.state.length > 0) query.set("state", opts.state.join(","));
     return getJSON<CursorPage<AppJobRun>>(`${instancePath(instanceID, "/job-runs")}?${query}`);
   },
-  /**
-   * The runs of every instance, newest first, as the filter selects. An older
-   * server has no such route and answers 404: the caller falls back to runs.
-   */
+  /** The summary of one run group of an instance (404 APP_JOB_GROUP_NOT_FOUND when it has no run). */
+  group: (instanceID: string, group: string) => getJSON<AppJobRunGroup>(groupPath(instanceID, group)),
+  /** Cancels every run of the group that has not ended, in one transaction. */
+  cancelGroup: (instanceID: string, group: string) => sendJSON<AppJobRunGroupCancel>("POST", groupPath(instanceID, group, "/cancel")),
+  /** The runs of every instance, newest first, as the filter selects. */
   list: (filter: AppJobRunFilter = {}) => {
     const query = runFilterQuery(filter);
     return getJSON<AppJobRunPage>(`/api/v1/app-job-runs${query ? `?${query}` : ""}`);

@@ -44,7 +44,11 @@
   },
   "filter": {
     "search": "搜索任务",
-    "node": "节点"
+    "node": "节点",
+    "group": "执行分组"
+  },
+  "group": {
+    "filterBy": "只看执行分组 {{group}} 的任务"
   },
   "list": {
     "loading": "正在加载任务",

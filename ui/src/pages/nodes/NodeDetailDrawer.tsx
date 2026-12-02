@@ -179,7 +179,7 @@ export default function NodeDetailDrawer({
                 children: (
                   <>
                     <NodeGpuTab node={shown} topology={full?.topology} highlight={highlight} onUpdated={merge} />
-                    <NodeAcceptanceResults nodeUUID={shown.uuid} />
+                    {isAdmin && <NodeAcceptanceResults nodeUUID={shown.uuid} />}
                   </>
                 ),
               },

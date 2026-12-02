@@ -173,6 +173,71 @@ test("each row shows its kind, state, result, progress, node and cards, who made
   assert.ok(within(failed).getByText("node gpu-a is offline"));
 });
 
+test("a job run row shows its verdict and headline, its creator and its run group", async () => {
+  serve(() => answer([ended({
+    created_by: { id: 7, username: "alice" }, group: "nightly",
+    result: { verdict: "fail", headline: { label: { en: "Avg bus bandwidth", zh: "平均总线带宽" }, value: 1.78, unit: "GB/s" } },
+  })]));
+  mount();
+  await screen.findByRole("link", { name: "acceptance / memtest" });
+  const row = rowOf("acceptance / memtest");
+  assert.ok(within(row).getByText(k.verdict.fail));
+  assert.ok(within(row).getByText("Avg bus bandwidth 1.78 GB/s"));
+  assert.ok(within(row).getByText("alice"));
+  assert.ok(within(row).getByRole("button", { name: k.group.filterBy.replace("{{group}}", "nightly") }));
+  // A row without a group has no tag.
+  assert.equal(within(row).getAllByRole("button").filter((button) => button.textContent === "nightly").length, 1);
+});
+
+test("a row without a run group has no group tag", async () => {
+  serve(() => answer([task()]));
+  mount();
+  await screen.findByRole("link", { name: "acceptance / gpu-burn" });
+  assert.equal(within(rowOf("acceptance / gpu-burn")).queryByRole("button", { name: /group/i }), null);
+});
+
+test("a group in the address is sent as group= and shown as a chip that clears it", async () => {
+  serve(() => answer([ended({ group: "nightly" })]));
+  const user = mount("/tasks?group=nightly");
+  await screen.findByRole("link", { name: "acceptance / memtest" });
+  assert.deepEqual(queries[0], { category: "submitted", kind: [], phase: [], node: undefined, q: "", group: "nightly", limit: 50 });
+  const active = screen.getByRole("group", { name: c.resourceTable.activeFilters });
+  const chip = within(active).getByRole("button", { name: new RegExp(`Clear filter: ${k.filter.group}`) });
+  assert.ok(chip.textContent?.includes("nightly"));
+  await user.click(chip);
+  await waitFor(() => assert.equal(loc(), "/tasks"));
+  await waitFor(() => assert.equal(queries.at(-1)?.group, undefined));
+});
+
+test("choosing a row's group tag narrows the list to that group, by keyboard too", async () => {
+  serve((query) => answer(query.group ? [ended({ group: query.group })] : [ended({ group: "nightly" }), task({ group: "weekly" })]));
+  const user = mount("/tasks?phase=running");
+  await screen.findByRole("link", { name: "acceptance / memtest" });
+  const tag = within(rowOf("acceptance / gpu-burn")).getByRole("button", { name: k.group.filterBy.replace("{{group}}", "weekly") });
+  tag.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(loc(), "/tasks?phase=running&group=weekly"));
+  await waitFor(() => assert.equal(queries.at(-1)?.group, "weekly"));
+  assert.deepEqual(queries.at(-1)?.phase, ["running"], "the other filters stay");
+  const active = await screen.findByRole("group", { name: c.resourceTable.activeFilters });
+  assert.ok(within(active).getByRole("button", { name: new RegExp(`Clear filter: ${k.filter.group}`) }));
+});
+
+test("a group the server refuses is shown as the list's error and the chip can clear it", async () => {
+  serve((query) => {
+    if (query.group) throw new APIError("LIST_FILTER_INVALID", { name: "group", value: query.group }, "bad group", 400);
+    return answer([task()]);
+  });
+  const user = mount("/tasks?group=Not%20A%20Group");
+  const alert = await screen.findByRole("alert");
+  assert.ok(within(alert).getByText(k.list.loadFailed));
+  assert.equal(queries[0].group, "Not A Group");
+  const active = screen.getByRole("group", { name: c.resourceTable.activeFilters });
+  await user.click(within(active).getByRole("button", { name: new RegExp(`Clear filter: ${k.filter.group}`) }));
+  await screen.findByRole("link", { name: "acceptance / gpu-burn" });
+  assert.equal(loc(), "/tasks");
+});
+
 test("a task without a result, progress, node or author shows a dash, not an empty cell", async () => {
   serve(() => answer([task({ node_uuid: "", node_name: "", cards: [], started_at: null, state_label: { en: "Pending", zh: "等待中" }, phase: "pending", state_raw: "pending" })]));
   mount();
@@ -187,14 +252,14 @@ test("the first request asks for the submitted category and no filters", async (
   serve(() => answer([task()]));
   mount();
   await screen.findByRole("link", { name: "acceptance / gpu-burn" });
-  assert.deepEqual(queries, [{ category: "submitted", kind: [], phase: [], node: undefined, q: "", limit: 50 }]);
+  assert.deepEqual(queries, [{ category: "submitted", kind: [], phase: [], node: undefined, q: "", group: undefined, limit: 50 }]);
 });
 
 test("filters are read from the address and sent under the API's parameter names", async () => {
   serve(() => answer([]));
   mount("/tasks?kind=batch,benchmark_run&phase=running,pending&node=n-1&q=burn");
   await screen.findByText(k.empty.filtered);
-  assert.deepEqual(queries[0], { category: "submitted", kind: ["batch", "benchmark_run"], phase: ["running", "pending"], node: "n-1", q: "burn", limit: 50 });
+  assert.deepEqual(queries[0], { category: "submitted", kind: ["batch", "benchmark_run"], phase: ["running", "pending"], node: "n-1", q: "burn", group: undefined, limit: 50 });
   const active = screen.getByRole("group", { name: c.resourceTable.activeFilters });
   const chips = within(active).getAllByRole("button").map((button) => button.textContent);
   assert.ok(chips.some((text) => text?.includes(`${k.columns.kind}`) && text.includes("Batch") && text.includes("Evaluation run")), chips.join("|"));

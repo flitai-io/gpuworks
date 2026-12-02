@@ -10,7 +10,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http:
 for (const name of ["window", "document", "navigator", "localStorage"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
-const { appsApi, AppFileProblems, AppGrantsMissing, AppPreviewUnavailable } = await import("../src/appsApi.ts");
+const { appsApi, AppFileProblems, AppGrantsMissing, isAppBuiltin } = await import("../src/appsApi.ts");
 const { APIError } = await import("../src/apiError.ts");
 const entry = await import("../src/pages/apps/appEntry.ts");
 const { catalogEntry, instance, list, problem } = await import("./helpers/appFixtures.ts");
@@ -41,7 +41,7 @@ test("the catalog and the instances are read from their collections", async () =
   assert.deepEqual(seen.map((s) => s.url), ["/api/v1/app-instances", "/api/v1/app-instances/inst%2F1"]);
 });
 
-test("import posts the file text with the grants exactly; an older server is sent the trust flag", async () => {
+test("import posts the file text with the grants exactly, and nothing else", async () => {
   const seen = fake(201, { app: catalogEntry(), created: true, recreated: 0, recreated_instances: [], notice: null, restart_instances: [] });
   const result = await appsApi.importApp({ compose: "name: demo\n", grants: ["console_origin", "platform.jobs"] });
   assert.equal(seen[0].url, "/api/v1/app-catalog");
@@ -52,9 +52,7 @@ test("import posts the file text with the grants exactly; an older server is sen
   const none = fake(200, { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [], notice: null, restart_instances: [] });
   await appsApi.importApp({ compose: "x", grants: [] });
   assert.equal(none[0].body, '{"compose":"x","grants":[]}');
-  const older = fake(200, { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [], notice: null, restart_instances: [] });
-  await appsApi.importApp({ compose: "x", trusted: true });
-  assert.equal(older[0].body, '{"compose":"x","trusted":true}');
+  assert.ok(!none[0].body?.includes("trusted"), "the server refuses a body with an unknown field");
 });
 
 test("a preview posts only the file and reads what the import would change", async () => {
@@ -78,20 +76,44 @@ test("a preview of a file with problems answers valid false with the problems", 
   assert.deepEqual(preview.problems, problems);
 });
 
-test("a server without the preview route (404 or 405) is AppPreviewUnavailable; other refusals are not", async () => {
+test("a preview that fails is the plain error: there is no one-step fallback, a 404 stays a 404", async () => {
   for (const status of [404, 405]) {
-    globalThis.fetch = (async () => new Response("404 page not found", { status })) as typeof fetch;
-    await assert.rejects(appsApi.previewApp("x"), (error: unknown) => error instanceof AppPreviewUnavailable);
+    const seen = fake(status, { error: "gone", code: status === 404 ? "NOT_FOUND" : "METHOD_NOT_ALLOWED" });
+    await assert.rejects(appsApi.previewApp("x"), (error: unknown) => error instanceof APIError && error.status === status);
+    assert.equal(seen.length, 1, "no second request is made");
   }
   fake(500, { error: "boom", code: "INTERNAL_ERROR" });
-  await assert.rejects(appsApi.previewApp("x"), (error: unknown) => {
-    assert.ok(error instanceof APIError);
-    assert.ok(!(error instanceof AppPreviewUnavailable));
+  await assert.rejects(appsApi.previewApp("x"), (error: unknown) => error instanceof APIError && error.status === 500);
+});
+
+test("previewing the file of a built-in app is the APP_BUILTIN refusal", async () => {
+  fake(409, { error: "evalscope ships with the server", code: "APP_BUILTIN", params: { app: "evalscope" } });
+  await assert.rejects(appsApi.previewApp("x"), (error: unknown) => isAppBuiltin(error) && (error as InstanceType<typeof APIError>).params?.app === "evalscope");
+  assert.equal(isAppBuiltin(new Error("x")), false);
+});
+
+test("changing grants puts only the grants to the app's path, and answers like an import", async () => {
+  const body = { app: catalogEntry(), created: false, recreated: 1, recreated_instances: [{ id: "i1", name: "evalscope", assigned: [] }], notice: null, restart_instances: [] };
+  const seen = fake(200, body);
+  const result = await appsApi.setGrants("eval/scope", ["gateway", "console_origin"]);
+  assert.deepEqual(seen.map((s) => [s.url, s.method, s.contentType, s.body]), [["/api/v1/app-catalog/eval%2Fscope/grants", "PUT", "application/json", '{"grants":["gateway","console_origin"]}']]);
+  assert.equal(result.recreated, 1);
+  const none = fake(200, body);
+  await appsApi.setGrants("evalscope", []);
+  assert.equal(none[0].body, '{"grants":[]}', "an empty list is sent, not left out");
+});
+
+test("changing grants keeps the refusals: missing grants by name, an invalid grant, not installed, built-in", async () => {
+  fake(409, { error: "needs permissions", code: "APP_GRANTS_MISSING", params: { app: "evalscope", missing: "gateway" }, missing: ["gateway"] });
+  await assert.rejects(appsApi.setGrants("evalscope", []), (error: unknown) => {
+    assert.ok(error instanceof AppGrantsMissing);
+    assert.deepEqual(error.missing, ["gateway"]);
     return true;
   });
-  // The import route answering 404 is a plain error: only the preview has a fallback.
-  fake(404, { error: "no app", code: "NOT_FOUND" });
-  await assert.rejects(appsApi.importApp({ compose: "x", grants: [] }), (error: unknown) => error instanceof APIError && !(error instanceof AppPreviewUnavailable));
+  for (const [status, code] of [[400, "APP_GRANT_INVALID"], [404, "APP_NOT_INSTALLED"], [409, "APP_BUILTIN"]] as const) {
+    fake(status, { error: "refused", code, params: { app: "evalscope", capability: "x", reason: "undeclared" } });
+    await assert.rejects(appsApi.setGrants("evalscope", ["x"]), (error: unknown) => error instanceof APIError && !(error instanceof AppGrantsMissing) && error.code === code && error.status === status);
+  }
 });
 
 test("an import refused for missing grants carries which ones", async () => {

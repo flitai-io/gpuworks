@@ -1548,6 +1548,10 @@
   "acceptance": {
     "title": "Acceptance results",
     "card": "GPU #{{index}}",
-    "run": "View job run"
+    "run": "View job run",
+    "loading": "Loading acceptance results",
+    "loadFailed": "Cannot load acceptance results",
+    "retry": "Retry",
+    "empty": "No acceptance results yet. Results come from jobs that report checks, such as the built-in acceptance app."
   }
 }

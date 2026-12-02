@@ -29,7 +29,7 @@ let sent: AppJobRunCreateRequest[] = [];
 const fill = (text: string, values: Record<string, unknown>) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{{${k}}}`, String(v)), text);
 
 const allReduce = job({ name: "all-reduce", title: { en: "All-reduce", zh: "全归约" }, gpus: 1, params: [] });
-const cards = [0, 1].map((index) => ({ index, name: "H100", memory_bytes: 80 * 1024 ** 3 }));
+const cards = [0, 1].map((index) => ({ index, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" }));
 const node = (uuid: string, name: string, groups: string[], extra: Partial<AppJobOptions["nodes"][number]> = {}) =>
   ({ node_uuid: uuid, node_name: name, eligible: true, reason: "", cards, multi_node_reason: "", network_groups: groups, ...extra });
 
@@ -103,6 +103,8 @@ test("ranks are added and removed; each is offered only the nodes that share a n
   await user.keyboard("{Escape}");
   // The node that cannot be a rank says why.
   assert.ok(within(dialog).getByText(fill(j.runForm.notRank, { node: "gpu-d", reason: j.multiNodeReason.vendor })));
+  // The node that cannot take the job at all says why too.
+  assert.ok(within(dialog).getByText(fill(j.runForm.blockedNode, { node: "gpu-e", reason: j.nodeReason.offline })));
   await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
   // Rank 1 starts on the only node sharing rdma-a with gpu-a, and that is all it is offered.
   assert.equal(nodeSelect(dialog, 1).textContent, label("gpu-b"));
@@ -208,23 +210,50 @@ test("each rank is sent its own card rule: every idle card, or a count", async (
   }]));
 });
 
-test("a server that does not know the rule gets the ranks with the cards' indexes", async () => {
+test("a 400 is shown and not retried in another form; the ranks keep the rule", async () => {
   serve(() => multiOptions());
   appJobsApi.createRun = async (_id, body) => {
     sent.push(body);
-    if (body.ranks?.some((r) => r.gpus)) throw new APIError("BAD_REQUEST", undefined, "json: unknown field \"gpus\"", 400);
-    return runningRun({ id: "jobrun-00000000000a" });
+    throw new APIError("BAD_REQUEST", undefined, "json: unknown field \"gpus\"", 400);
   };
   const { user, dialog } = await openForm();
   await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
-  await user.click(within(rankItem(dialog, 1)).getByRole("radio", { name: j.runForm.gpuRule.count }));
-  const count = within(rankItem(dialog, 1)).getByRole("spinbutton", { name: j.runForm.gpuCount });
-  await user.clear(count);
-  await user.type(count, "1");
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
-  await waitFor(() => assert.equal(sent.length, 2));
-  assert.deepEqual(sent[1], {
-    job: "all-reduce", params: {}, node_uuid: "", gpu_indexes: [],
-    ranks: [{ node_uuid: "node-1", gpu_indexes: [0, 1] }, { node_uuid: "node-2", gpu_indexes: [0] }],
-  });
+  await within(dialog).findByText(/unknown field/);
+  assert.equal(sent.length, 1, "no second request with the cards' indexes");
+  assert.deepEqual(sent[0].ranks, [{ node_uuid: "node-1", gpus: { rule: "all_idle" } }, { node_uuid: "node-2", gpus: { rule: "all_idle" } }]);
+  assert.equal(JSON.stringify(sent[0]).includes("gpu_indexes\":[0"), false);
+});
+
+test("a rank short of cards or given a card that does not suit the job is shown at that rank, with the reason in words", async () => {
+  serve(() => multiOptions());
+  const { user, dialog } = await openForm();
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
+  const submit = within(dialog).getByRole("button", { name: j.runForm.submit });
+  appJobsApi.createRun = async () => { throw new APIError("APP_JOB_CARDS_SHORT", { node: "gpu-b", idle: 1, want: 2, rank: 1 }, "gpu-b has 1 idle card", 409); };
+  await user.click(submit);
+  const short = await within(rankItem(dialog, 1)).findByText(fill(c.apiError.APP_JOB_CARDS_SHORT, { node: "gpu-b", idle: 1, want: 2 }));
+  assert.equal(short.getAttribute("role"), "alert");
+  assert.equal(within(rankItem(dialog, 0)).queryByRole("alert"), null);
+  appJobsApi.createRun = async () => { throw new APIError("APP_JOB_CARD_INELIGIBLE", { node: "gpu-a", gpu_index: 1, reason: "memory" }, "card 1 does not suit", 409); };
+  await user.click(submit);
+  const ineligible = await within(rankItem(dialog, 0)).findByText(fill(c.apiError.APP_JOB_CARD_INELIGIBLE, { node: "gpu-a", gpu_index: 1, reason: j.cardReason.memory }));
+  assert.equal(ineligible.getAttribute("role"), "alert");
+  assert.equal(within(rankItem(dialog, 1)).queryByRole("alert"), null, "the earlier refusal is gone");
+});
+
+test("the ranks of a run with different idle counts are refused by the server's code, not trimmed here", async () => {
+  serve(() => multiOptions({
+    nodes: [node("node-1", "gpu-a", ["network-1"]), node("node-2", "gpu-b", ["network-1"], { cards: cards.slice(0, 1) })],
+  }));
+  appJobsApi.createRun = async (_id, body) => {
+    sent.push(body);
+    throw new APIError("APP_JOB_RANK_GPUS_MISMATCH", { rank: 1, given: 1, want: 2 }, "rank 1 has 1", 400);
+  };
+  const { user, dialog } = await openForm();
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
+  assert.ok(await within(rankItem(dialog, 1)).findByText(fill(c.apiError.APP_JOB_RANK_GPUS_MISMATCH, { rank: 1, given: 1, want: 2 })));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].ranks?.every((rank) => rank.gpus?.rule === "all_idle" && rank.gpus.equalize === undefined), true);
 });

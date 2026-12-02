@@ -2731,8 +2731,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: b4dc52b015553f925e0f7f1675b1373ebdad131f022a17361e56f2bc72978e9b ## API Keys (Gateway Keys) -->
 <!-- translation-source-sha256: 76e34784e2bc78ac53f7cfec6138ae0da78f55035ac27592c8a6ab471b8e30e7 ## Priority Classes (Request Priority) -->
 <!-- translation-source-sha256: df002fa7f5282fe8c271ae6d7bcdf6698cf6b9d9cb5844c03c0807d98649ef7f ## Platform Tokens (Platform API Tokens) -->
-<!-- translation-source-sha256: 68e0aa40c4377d37ff24e692beef9add98a507f508c4d65b93c2334507c67c44 ## Apps -->
-<!-- translation-source-sha256: ab5ca6e49ab37b5b369aa1ac77a1e300a4a97549e4365ce6b0ac20bd93714124 ## Tasks -->
+<!-- translation-source-sha256: dd35078a13e652045c34af061337acd440237c95bb67ae63cc01d7aed22c5753 ## Apps -->
+<!-- translation-source-sha256: ceda5647222335c22ab313a9b00f48af49c08c6305617761c1e44f3b11b5b939 ## Tasks -->
 <!-- translation-source-sha256: b5db8cf5bc957f862713388e0b3b5a447a3a6ef992dfd4526f4ac73e2176f851 ## Plugins -->
 <!-- translation-source-sha256: 27e7237d7d4898fe1d91b63f5541e270fcfe0753ea4b49747532acd75d0c5729 ## Providers (Cloud Instance Rental) -->
 <!-- translation-source-sha256: 943c135b4dd17cb7a5163ff1ef96f31bfe4cc8daf3b1332d2dae254d1ff3a973 ### Provider Connection Test -->

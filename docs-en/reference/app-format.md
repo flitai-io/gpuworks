@@ -631,7 +631,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 6be8a1ac3a401a2fdddb81825ee751f370861a954c1e02618210ca629f5a53c2 ## Permissions -->
 <!-- translation-source-sha256: cf3164d6042cc583f1cb1a411313d00572b868aafc6297f9cb24364eb3111def ## Platform API -->
 <!-- translation-source-sha256: f38a4f49817a17e32890cdcfa2592bb690604a0857f5405797e10d2d068d918f ## Privileged Containers -->
-<!-- translation-source-sha256: 0d188ca9faeed0d59355b2210d36b77f66b1eb9c55b6594032d238df722af43c ## APIs, Pages and Calls for Other Apps -->
+<!-- translation-source-sha256: fa898a28b656cec9fec271d62ce716597fadce28be7704568e22a4a51d37bc5d ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: fb2690a6aaae6c9599be64abd28ca1ca4ddb58a2dc2361089901d00cbaae893b ### web.pages -->
 <!-- translation-source-sha256: 08fe9d72a4f85a43ac3666e9b9a69a558d5f7ea67f715267790289a7cedd83d4 ### Hints the console gives a page -->
