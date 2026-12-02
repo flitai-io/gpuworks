@@ -471,16 +471,3 @@ func jsonTypeName(t reflect.Type) string {
 	}
 	return ""
 }
-
-// readUpload reads a file an administrator uploads as the request body
-// (an official catalog package, an app index bundle): its bytes whole, up
-// to limit. A body it cannot read, or one over limit, is 400 BAD_REQUEST;
-// the endpoint checks what the bytes are.
-func readUpload(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return nil, false
-	}
-	return raw, true
-}

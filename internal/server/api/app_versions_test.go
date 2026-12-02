@@ -87,8 +87,8 @@ func TestAppVersionsAndRollbackOnTheWire(t *testing.T) {
 		{http.MethodPost, "/api/v1/app-repositories", `{"name":"lab","url":"file:///etc/passwd"}`, http.StatusBadRequest, "APP_REPOSITORY_INVALID"},
 		{http.MethodDelete, "/api/v1/app-repositories/official", "", http.StatusNotFound, "APP_REPOSITORY_NOT_FOUND"},
 		{http.MethodPost, "/api/v1/app-repositories/nothing/refresh", "", http.StatusNotFound, "APP_REPOSITORY_NOT_FOUND"},
-		{http.MethodPost, "/api/v1/app-repositories/official/upload", "", http.StatusBadRequest, "FIELD_INVALID"},
-		{http.MethodPost, "/api/v1/app-repositories/official/upload", "not a bundle", http.StatusBadRequest, "APP_INDEX_BUNDLE"},
+		{http.MethodPost, "/api/v1/app-repositories/official/upload", `{"bundle":""}`, http.StatusBadRequest, "FIELD_INVALID"},
+		{http.MethodPost, "/api/v1/app-repositories/official/upload", `{"bundle":"bm90IGEgYnVuZGxl"}`, http.StatusBadRequest, "APP_INDEX_BUNDLE"},
 	} {
 		rec := r.do(r.session, c.method, c.path, c.body)
 		if rec.Code != c.status || errorCode(t, rec) != c.code {
@@ -102,7 +102,7 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// bundle is a gzip-compressed tar of files.
+// bundle is the upload body of a gzip-compressed tar of files.
 func bundle(t *testing.T, files map[string]string) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -116,7 +116,8 @@ func bundle(t *testing.T, files map[string]string) string {
 	}
 	_ = tw.Close()
 	_ = gz.Close()
-	return buf.String()
+	body, _ := json.Marshal(map[string][]byte{"bundle": buf.Bytes()})
+	return string(body)
 }
 
 // The official repository takes an uploaded bundle; it is then listed with

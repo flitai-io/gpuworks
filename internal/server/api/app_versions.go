@@ -31,9 +31,10 @@ type AppVersionsService interface {
 // officialAppRepository is the official repository's name.
 const officialAppRepository = "official"
 
-// maxAppBundleBytes bounds an uploaded app index bundle (compressed); the
-// bundle's own limits bound what it unpacks to.
-const maxAppBundleBytes = 64 << 20
+// maxAppBundleBodyBytes bounds an uploaded app index bundle's request: a
+// 64 MiB bundle, base64-encoded, in its JSON envelope; the bundle's own
+// limits bound what it unpacks to.
+const maxAppBundleBodyBytes = 64<<20*4/3 + 4096
 
 func (a *apiHandlers) actorName(r *http.Request) string {
 	claims, _ := a.claimsFromRequest(r)
@@ -193,21 +194,23 @@ func (a *apiHandlers) refreshAppRepository(w http.ResponseWriter, r *http.Reques
 }
 
 // uploadAppRepositoryBundle: POST /api/v1/app-repositories/official/upload
-// with a bundle (tar or tar.gz of index.json and its files) as the body:
-// the official repository for a site that cannot reach the channel.
+// {bundle}: a bundle (tar or tar.gz of index.json and its files),
+// base64-encoded, taken as the official repository's index for a site that
+// cannot reach the channel. The body is read as JSON by the request body
+// rules, like every management write.
 func (a *apiHandlers) uploadAppRepositoryBundle(w http.ResponseWriter, r *http.Request) {
 	if !a.appsReady(w) {
 		return
 	}
-	raw, ok := readUpload(w, r, maxAppBundleBytes)
-	if !ok {
+	var req dto.AppBundleUploadRequest
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: maxAppBundleBodyBytes}) {
 		return
 	}
-	if len(raw) == 0 {
-		writeFieldInvalid(w, "body", "is required: an app index bundle")
+	if len(req.Bundle) == 0 {
+		writeFieldInvalid(w, "bundle", "is required: an app index bundle, base64-encoded")
 		return
 	}
-	a.applyAppBundle(w, r.Context(), raw)
+	a.applyAppBundle(w, r.Context(), req.Bundle)
 }
 
 func (a *apiHandlers) applyAppBundle(w http.ResponseWriter, ctx context.Context, raw []byte) {

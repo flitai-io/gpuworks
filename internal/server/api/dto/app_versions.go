@@ -167,3 +167,11 @@ type AppAvailableImage struct {
 	Sources   []string `json:"sources"`
 	SizeBytes int64    `json:"size_bytes"`
 }
+
+// AppBundleUploadRequest uploads an app index bundle for the official
+// repository: a tar or tar.gz of index.json and the files it lists, as
+// `gpuworks app index build --bundle` writes it, base64-encoded (the JSON
+// encoding of a byte slice).
+type AppBundleUploadRequest struct {
+	Bundle []byte `json:"bundle"`
+}

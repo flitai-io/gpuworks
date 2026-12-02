@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -47,8 +48,9 @@ func (a *apiHandlers) syncInferenceTemplates(w http.ResponseWriter, r *http.Requ
 // It replaces the upstream catalog exactly as "check for updates" does; a
 // user's own templates go through /inference-templates/import instead.
 func (a *apiHandlers) uploadOfficialInferenceCatalog(w http.ResponseWriter, r *http.Request) {
-	raw, ok := readUpload(w, r, 32<<20)
-	if !ok {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	a.applyOfficialInferenceCatalog(w, raw)
