@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -161,6 +163,11 @@ func (s *Service) ServeCall(w http.ResponseWriter, r *http.Request, from apps.Ca
 	}
 	info.caller = "app:" + self.Name
 	if !self.Calls {
+		if slices.Contains(self.Ungranted, appspec.CapCalls) {
+			writeCallError(rw, http.StatusForbidden, messages.ErrorAppGrantMissing,
+				"app "+self.App+" was not granted calls", map[string]any{"app": self.App, "capability": appspec.CapCalls})
+			return
+		}
 		writeCallError(rw, http.StatusForbidden, messages.ErrorAppCallNotPermitted,
 			"instance "+self.Name+" does not declare x-gpuworks.calls", map[string]any{"name": self.Name})
 		return

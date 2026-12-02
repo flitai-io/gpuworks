@@ -291,6 +291,13 @@ func TestCallAuthentication(t *testing.T) {
 	if status, code, _ := c.call(http.MethodGet, "/burn/api/runs", nil, nil); status != http.StatusForbidden || code != "APP_CALL_NOT_PERMITTED" {
 		t.Fatalf("without calls: %d %s", status, code)
 	}
+	// Declared but not granted: refused as a missing grant.
+	revoked := callerParty(false)
+	revoked.Ungranted = []string{appspec.CapCalls}
+	c.parties.put(revoked)
+	if status, code, _ := c.call(http.MethodGet, "/burn/api/runs", nil, nil); status != http.StatusForbidden || code != "APP_GRANT_MISSING" {
+		t.Fatalf("calls not granted: %d %s", status, code)
+	}
 	if len(got()) != 0 {
 		t.Fatal("a refused call reached the app")
 	}

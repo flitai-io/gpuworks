@@ -119,6 +119,64 @@ func TestUngrantedCapabilitiesAreRefusedEverywhere(t *testing.T) {
 	}
 }
 
+// The sandbox and privileged containers follow the grant: granted, the
+// desired state and the job's body ask for them; revoked, the instance is
+// not rendered and no job runs (APP_GRANT_MISSING); undeclared, neither is
+// asked for.
+func TestSandboxAndPrivilegedFollowTheGrant(t *testing.T) {
+	r, inst, _ := burnRig(t)
+	burn := fixture(t, "burn")
+	privileged := replaceOnce(t, burn, "    profiles: [job]\n", "    profiles: [job]\n    privileged: true\n")
+	if _, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: privileged, Grants: []string{appspec.CapPrivileged}}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := r.body(t, r.a, run.ID); !body.Privileged {
+		t.Fatalf("granted privileged body = %+v", body)
+	}
+	app, _ := r.st.AppByName("burn")
+	app.Grants = nil
+	if _, err := r.st.PutApp(app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1), 0); productCode(err) != messages.ErrorAppGrantMissing {
+		t.Fatalf("revoked privileged: %v", err)
+	}
+	if _, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: burn, Grants: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1), 0)
+	if err != nil || r.body(t, r.a, plain.ID).Privileged {
+		t.Fatalf("undeclared privileged: %v", err)
+	}
+
+	t.Run("sandbox", func(t *testing.T) { sandboxFollowsTheGrant(t) })
+}
+
+func sandboxFollowsTheGrant(t *testing.T) {
+	s := newRig(t)
+	s.connect(t, s.a, proto.CapApps, proto.CapAppsSandbox)
+	storage := s.sharedStorage(t, "team", s.a, true)
+	s.install(t, "notes", true)
+	notes := s.create(t, dto.AppInstanceCreateRequest{App: "notes", StorageID: storage, NodeUUID: s.a.UUID})
+	row, _ := s.st.AppInstanceByID(notes.ID)
+	if p, err := s.svc.desired(row); err != nil || !p.spec.Sandbox {
+		t.Fatalf("granted sandbox: %+v %v", p.spec, err)
+	}
+	app, _ := s.st.AppByName("notes")
+	app.Grants = []string{appspec.CapConsoleOrigin, appspec.CapGateway}
+	if _, err := s.st.PutApp(app); err != nil {
+		t.Fatal(err)
+	}
+	row, _ = s.st.AppInstanceByID(notes.ID)
+	if _, err := s.svc.desired(row); productCode(err) != messages.ErrorAppGrantMissing || productParams(err)["capability"] != appspec.CapSandbox {
+		t.Fatalf("revoked sandbox: %v", err)
+	}
+}
+
 // The preview says what an import would do and changes nothing: the
 // problems of a bad file; for a new app every risky capability to grant;
 // for an installed one its grants, the capabilities added, and each
