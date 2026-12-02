@@ -53,7 +53,7 @@ func TestProxyKeepsPlatformCookiesAwayFromTheApplication(t *testing.T) {
 	if resp.Header.Get("X-Frame-Options") != "" {
 		t.Fatal("X-Frame-Options kept")
 	}
-	if got := resp.Header.Values("Content-Security-Policy"); !slices.Equal(got, []string{"default-src 'self'", "frame-ancestors " + testConsole}) {
+	if got := resp.Header.Values("Content-Security-Policy"); !slices.Equal(got, []string{"default-src 'self'", "frame-ancestors 'self' " + testConsole}) {
 		t.Fatalf("CSP %q", got)
 	}
 }
@@ -71,7 +71,7 @@ func TestProxyKeepsTheBrowsersHost(t *testing.T) {
 		t.Fatalf("upstream host %q", got)
 	}
 	// Without an upstream policy the entry still sets its own.
-	if got := resp.Header.Values("Content-Security-Policy"); !slices.Equal(got, []string{"frame-ancestors " + testConsole}) {
+	if got := resp.Header.Values("Content-Security-Policy"); !slices.Equal(got, []string{"frame-ancestors 'self' " + testConsole}) {
 		t.Fatalf("CSP %q", got)
 	}
 }
@@ -217,10 +217,12 @@ func TestStripPlatformCookiesAcrossHeaderLines(t *testing.T) {
 	}
 }
 
-func TestFilterResponseHeadersWithoutAConsoleOriginDeniesFraming(t *testing.T) {
+// Without a console origin no other origin may frame the entry; the app's
+// own pages may still frame each other.
+func TestFilterResponseHeadersWithoutAConsoleOriginLetsOnlyTheAppFrameItself(t *testing.T) {
 	h := http.Header{"Content-Security-Policy": {"frame-ancestors *"}}
 	filterPortResponse(h, "", isPlatform)
-	if got := h.Values("Content-Security-Policy"); !slices.Equal(got, []string{"frame-ancestors 'none'"}) {
+	if got := h.Values("Content-Security-Policy"); !slices.Equal(got, []string{"frame-ancestors 'self'"}) {
 		t.Fatalf("CSP %q", got)
 	}
 }
