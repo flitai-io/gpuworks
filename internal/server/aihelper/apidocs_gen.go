@@ -61,7 +61,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/app-instances/{}/logs": "实例容器的日志（SSE）：最后 200 行，然后继续跟随到容器退出；走任务执行日志的同一条节点日志流，节点不在线回 503。失败的容器留在节点上，直到下一次尝试、重启、停止或删除替换或删除它；容器在节点上不存在时（还在拉镜像、没拉下来、实例已停止）回 404 `APP_INSTANCE_LOGS_NONE`（`params`：`id`），节点读不到日志时回 503 `APP_INSTANCE_LOGS_UNAVAILABLE`；没有这个实例 404 `APP_INSTANCE_NOT_FOUND`",
 
-	"/api/v1/app-job-runs": "全部任务执行，新的在前：`?app=&instance=&job=&state=`（可重复或逗号分隔）`&node=<节点 UUID，有 rank 在其上的>&limit=1..200&cursor=<上一页的 next>`；`{items:[同上], next}`，`next` 为空串表示最后一页；不认识的状态、节点、游标与 `group`（这一版的任务执行没有分组）回 400 `LIST_FILTER_INVALID`",
+	"/api/v1/app-job-runs": "全部任务执行，新的在前：`?app=&instance=&job=&state=`（可重复或逗号分隔）`&node=<节点 UUID，有 rank 在其上的>&group=<执行分组名>&limit=1..200&cursor=<上一页的 next>`；`group` 只列这个名字的执行分组（分组属于实例，不带 `instance` 时列出各实例同名的分组）；`{items:[同上], next}`，`next` 为空串表示最后一页；不认识的状态、节点、游标与不是分组名的 `group` 回 400 `LIST_FILTER_INVALID`",
 
 	"/api/v1/app-job-runs/{}": "一个任务执行，同列表里的一项，另带每个 rank 的结果文件与全部检查",
 
@@ -373,7 +373,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/storages/{}/model-files": "存储里的模型文件：共享存储每个模型一行，本地存储与 `nfs_cache` 的节点缓存每台节点一行（含最近使用时间与绑定的部署）",
 
-	"/api/v1/tasks": "一页任务，新的在前：`?category=submitted|system`（默认 `submitted`；`system` 只对管理员，其他用户 403 `ADMINISTRATOR_REQUIRED`）`&kind=`、`&phase=`（可重复或逗号分隔）`&node=<节点 UUID>&q=<标题文字>&since=<RFC 3339>&limit=1..100&cursor=<上一页的 next>`。列出全部进行中的任务和 `since`（默认 7 天前）之后创建的已结束任务。不认识的 `category`、`kind`（包括调用者看不到的种类）、`phase`、`cursor` 回 400 `LIST_FILTER_INVALID`（`params.name`、`params.value`），`limit`、`since` 不合法回 400 `FIELD_INVALID`，节点不存在回 404。响应 `{items, next, kinds:[{kind,label}], unavailable:[kind]}`：`next` 为空串表示最后一页；`kinds` 是这个分类里调用者能看到的种类；`unavailable` 是这次没能读到的种类（页面不完整）。`items[]` 见下表",
+	"/api/v1/tasks": "一页任务，新的在前：`?category=submitted|system`（默认 `submitted`；`system` 只对管理员，其他用户 403 `ADMINISTRATOR_REQUIRED`）`&kind=`、`&phase=`（可重复或逗号分隔）`&node=<节点 UUID>&q=<标题文字>&group=<执行分组名>&since=<RFC 3339>&limit=1..100&cursor=<上一页的 next>`。列出全部进行中的任务和 `since`（默认 7 天前）之后创建的已结束任务；带 `group` 时只列这个执行分组的任务执行（各实例同名的分组），其他种类没有分组、不列。不认识的 `category`、`kind`（包括调用者看不到的种类）、`phase`、`cursor` 与不是分组名的 `group` 回 400 `LIST_FILTER_INVALID`（`params.name`、`params.value`），`limit`、`since` 不合法回 400 `FIELD_INVALID`，节点不存在回 404。响应 `{items, next, kinds:[{kind,label}], unavailable:[kind]}`：`next` 为空串表示最后一页；`kinds` 是这个分类里调用者能看到的种类；`unavailable` 是这次没能读到的种类（页面不完整）。`items[]` 见下表",
 
 	"/api/v1/telemetry/export": "网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态)",
 
