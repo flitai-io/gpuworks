@@ -34,6 +34,7 @@ import DataRetentionCard, { DATA_RETENTION_ANCHOR } from "./settings/DataRetenti
 import PrioritySettingsCard, { PRIORITY_ANCHOR } from "./settings/PrioritySettingsCard";
 import AICard, { externalHost } from "./settings/AIConfigCard";
 import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
+import MenuSettings, { MENU_ANCHOR } from "./settings/menu/MenuSettings";
 import { consoleExtensions, isExtensionTab, mergeSettingsTabs, type ResolvedSettingsTab } from "../extensions";
 import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../extensions/shell";
 
@@ -47,7 +48,7 @@ export { externalHost };
  * (/settings#security) opens the tab holding it, so links into the page keep
  * working. Console extensions' tabs (ui/src/extensions) follow these.
  */
-type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode };
+type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode; admin?: true };
 const SETTINGS_TABS: SettingsTab[] = [
   {
     key: "general",
@@ -68,6 +69,8 @@ const SETTINGS_TABS: SettingsTab[] = [
   { key: "integrations", anchors: [TELEMETRY_ANCHOR], cards: () => <><AICard /><TelemetryCard /></> },
   { key: "data", anchors: [DATA_RETENTION_ANCHOR], cards: () => <DataRetentionCard /> },
   { key: "diagnostics", anchors: [DIAGNOSTICS_ANCHOR], cards: () => <><DiagnosticsBundleCard /><DebugSessionCard /></> },
+  // Menu management: administrators only; the server refuses its routes to anyone else.
+  { key: MENU_ANCHOR, anchors: [], cards: () => <MenuSettings />, admin: true },
 ];
 
 /** settingsTabFor returns the tab a URL fragment selects (the first by default). */
@@ -91,7 +94,7 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const availabilityOf = useExtensionAvailability();
   const isAdmin = useViewerIsAdmin();
-  const tabs = useMemo(() => mergeSettingsTabs(SETTINGS_TABS, consoleExtensions(), availabilityOf, isAdmin), [availabilityOf, isAdmin]);
+  const tabs = useMemo(() => mergeSettingsTabs(SETTINGS_TABS.filter((tab) => isAdmin || !tab.admin), consoleExtensions(), availabilityOf, isAdmin), [availabilityOf, isAdmin]);
   const active = settingsTabFor(hash, tabs);
   // A card's fragment opens its tab; then bring the card into view once the
   // tab has rendered it (the browser's own jump ran against an empty page).
