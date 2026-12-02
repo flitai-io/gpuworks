@@ -203,6 +203,18 @@ The resident service's `x-gpuworks.api` is 1–32 APIs, each:
 
 The parameters reach the page as its query: the platform checks the given values against the declaration, adds the defaults and encodes them in declaration order, leaving out parameters without a value. The console opens the page at `/apps/open/<instance name>/<key>?<parameters>`.
 
+### Hints the console gives a page
+
+When the console embeds an instance's web page or opens it in a new tab (the entry, `views`, `web.pages`), it adds three hint parameters to the query; a page should follow them, but they are hints only:
+
+| Parameter | Value |
+|---|---|
+| `lang` | The console's language: `zh` or `en` |
+| `theme` | The console's colour scheme: `light` or `dark` (the console has only the light scheme for now, so always `light`) |
+| `tz` | The browser's time zone, an IANA name such as `Asia/Shanghai` |
+
+When the address already has a parameter of that name (a page that declares a parameter called `theme` or `tz`, say), the console neither overrides it nor adds another. A page should work without them: opened without the console, they are absent.
+
 ### calls
 
 `x-gpuworks.calls: true` lets the resident service call other apps through the platform: it gets the platform variables `GPUWORKS_APPS_URL` and `GPUWORKS_APPS_TOKEN`, and referencing them needs `calls` (otherwise `APP_VARIABLE_NEEDS_CAPABILITY`). `calls` and `gateway` are independent: a service with only `calls` cannot use the models on `/v1`, and one with only `gateway` cannot call other apps. `calls` on a job is `APP_RESIDENT_ONLY`: job runs have no node-local endpoint yet. In this version it is a boolean and lists no apps to call: what may be called is decided by the `api` the targets declare, and a caller may call any instance that declares an API.
@@ -536,6 +548,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 0d188ca9faeed0d59355b2210d36b77f66b1eb9c55b6594032d238df722af43c ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->
+<!-- translation-source-sha256: 08fe9d72a4f85a43ac3666e9b9a69a558d5f7ea67f715267790289a7cedd83d4 ### Hints the console gives a page -->
 <!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->
 <!-- translation-source-sha256: caed3803c0a1e8044bd4a8fb5bdfafc68f32cd0dffea6387de6f741e43d20e49 ## Job x-gpuworks.job -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
