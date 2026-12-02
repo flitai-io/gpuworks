@@ -33,6 +33,8 @@ type Placement struct {
 	// cards an operator picked, rather than a plan echoed back
 	// ("gpu_indexes") or indexes the platform filled in (OperatorPinned).
 	operatorChose bool
+	// nodeCards holds the surviving host-local choices after a rank moved.
+	nodeCards map[string]storedCardChoice
 }
 
 // OperatorPinned is whether the placement pins cards an operator chose: its
@@ -174,6 +176,15 @@ func placementFromDocument(document map[string]any) (Placement, error) {
 		return Placement{}, err
 	}
 	placement.Units = units
+	if raw, ok := document["node_cards"]; ok {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return Placement{}, err
+		}
+		if err := json.Unmarshal(b, &placement.nodeCards); err != nil {
+			return Placement{}, fmt.Errorf("placement.node_cards: %w", err)
+		}
+	}
 	return placement, nil
 }
 

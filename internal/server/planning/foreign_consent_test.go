@@ -2,6 +2,7 @@ package planning
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -232,5 +233,54 @@ func TestForeignHeadroomFollowsTheDeploymentPolicy(t *testing.T) {
 	}
 	if got := card(); got.ForeignHeadroomBytes != 8<<30 {
 		t.Fatalf("floor only: headroom %d, want 8 GiB", got.ForeignHeadroomBytes)
+	}
+}
+
+func TestDistributedCardConsentStaysOnSelectedHosts(t *testing.T) {
+	dep := &store.Deployment{Engine: "vllm", Placement: `{"gpus":[0,1],"tp":4}`, NNodes: 2, NodeIDs: "[1,2]"}
+	for _, id := range []uint{1, 2, 3} {
+		node := &store.Node{}
+		node.ID = id
+		req, _, _, err := DeploymentLaunch(dep, nil, node, &store.Model{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := req.Placement.OperatorPinned(); got != (id <= 2) {
+			t.Fatalf("node %d consent=%t", id, got)
+		}
+		if id == 3 {
+			req.Placement.GPUIndexes = []int{0}
+			if req.Placement.OperatorPinned() {
+				t.Fatal("scheduler-provided indexes inherited operator consent")
+			}
+		}
+	}
+}
+
+func TestMovingDistributedReplicaKeepsCardsOnSurvivingHost(t *testing.T) {
+	dep := &store.Deployment{Engine: "vllm", Placement: `{"gpus":[4,5],"tp":4,"pp":1}`, NNodes: 2, NodeIDs: "[1,2]"}
+	nodes := map[string]*store.Node{}
+	for i, uuid := range []string{"leader", "follower", "replacement"} {
+		n := &store.Node{UUID: uuid, State: store.NodeStateOnline, GPUCount: 8}
+		n.ID = uint(i + 1)
+		nodes[uuid] = n
+	}
+	// Moving back or rewriting an unchanged list must not restore lost consent.
+	for _, follower := range []string{"replacement", "replacement", "follower"} {
+		patch, err := PlanReplicaUnits(dep, nil, NodeFacts{}, []PDUnit{{NodeUUID: "leader", Followers: []PDRank{{NodeUUID: follower}}}}, nodes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dep.NodeIDs, dep.Placement = patch.NodeIDs, patch.Placement
+		for _, uuid := range []string{"leader", follower} {
+			req, _, _, err := DeploymentLaunch(dep, nil, nodes[uuid], &store.Model{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := uuid == "leader"
+			if req.Placement.OperatorPinned() != want || (want && !slices.Equal(req.Placement.GPUIndexes, []int{4, 5})) || (!want && len(req.Placement.GPUIndexes) != 0) {
+				t.Fatalf("node %s: indexes %v, pinned %t", uuid, req.Placement.GPUIndexes, req.Placement.OperatorPinned())
+			}
+		}
 	}
 }
