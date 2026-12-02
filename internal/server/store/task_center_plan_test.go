@@ -251,6 +251,7 @@ func TestTaskCenterAppJobRunReadsUseTheirIndexes(t *testing.T) {
 		{}, {Limit: 20}, {Before: r.id(3), Limit: 20}, {Instances: []string{r.one.ID}}, {Instances: []string{r.one.ID}, Before: r.id(3)},
 		{Apps: []string{"burn"}}, {Jobs: []string{"burn"}}, {States: []string{"failed", "succeeded"}},
 		{States: []string{"running"}, Instances: []string{r.one.ID}, Apps: []string{"burn"}, Jobs: []string{"burn"}, Before: r.id(3), Limit: 5},
+		{Group: "suite-1", Limit: 20}, {Group: "suite-1", Instances: []string{r.one.ID}, Before: r.id(3), Limit: 20},
 	} {
 		if _, err := r.st.AppJobRunList(f); err != nil {
 			t.Fatal(err)

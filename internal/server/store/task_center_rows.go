@@ -36,13 +36,20 @@ func (s *Store) AppJobRunTasks(w taskrow.Window) ([]approw.JobRun, error) {
 			p := likeText(w.Text)
 			q = q.Where(`(app LIKE ? ESCAPE '\' OR job LIKE ? ESCAPE '\')`, p, p)
 		}
+		if w.Group != "" {
+			q = q.Where("group_name = ?", w.Group)
+		}
 		return q
 	}
 	rows, err := taskHalves[AppJobRun](base, jobRunTaskCols, w)
 	if err != nil {
 		return nil, err
 	}
-	return fillJobRunPlaces(s.reader(), rows)
+	runs, err := fillJobRunPlaces(s.reader(), rows)
+	if err != nil {
+		return nil, err
+	}
+	return runs, attachResults(s.reader(), runs, false)
 }
 
 // AppInstanceNames is the names of the app instances of ids, one read by
@@ -108,7 +115,8 @@ func fillJobRunPlaces(db *gorm.DB, rows []AppJobRun) ([]approw.JobRun, error) {
 // the run before (its ID; "" for the first page), with their parameters,
 // ranks and cards: GET /api/v1/app-job-runs. A filter left empty keeps
 // every value. With no instance it walks idx_app_job_runs_created, with one
-// idx_app_job_runs_instance; a node keeps the runs with a rank there.
+// idx_app_job_runs_instance (idx_app_job_runs_group for one group); a node
+// keeps the runs with a rank there.
 func (s *Store) AppJobRunList(f approw.JobRunFilter) ([]approw.JobRun, error) {
 	q := s.reader().Model(&AppJobRun{})
 	if len(f.Instances) > 0 {
@@ -124,6 +132,11 @@ func (s *Store) AppJobRunList(f approw.JobRunFilter) ([]approw.JobRun, error) {
 		// +state: the time index orders the page; the state index would
 		// read every run of those states and sort them.
 		q = q.Where("+state IN ?", f.States)
+	}
+	if f.Group != "" {
+		// With one instance idx_app_job_runs_group orders the page; across
+		// instances the time index does and the group is checked on it.
+		q = q.Where("group_name = ?", f.Group)
 	}
 	if f.NodeID != 0 {
 		q = q.Where("id IN (SELECT run_id FROM app_job_run_ranks WHERE node_id = ?)", f.NodeID)

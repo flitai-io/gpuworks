@@ -318,6 +318,22 @@ func TestAppJobRunListFiltersAndPages(t *testing.T) {
 			t.Errorf("%s = %v, want %v", name, got, tc.want)
 		}
 	}
+	// A run group: one instance's runs that carry the name, alone or with
+	// the instance named (the group index orders that page).
+	if err := r.st.db.Model(&AppJobRun{}).Where("id IN ?", r.ids(4, 8)).Update("group_name", "suite-1").Error; err != nil {
+		t.Fatal(err)
+	}
+	for name, f := range map[string]approw.JobRunFilter{
+		"a group":                {Group: "suite-1"},
+		"a group of an instance": {Group: "suite-1", Instances: []string{r.one.ID}},
+	} {
+		if got := list(f); !reflect.DeepEqual(got, r.ids(4, 8)) {
+			t.Errorf("%s = %v", name, got)
+		}
+	}
+	if got := list(approw.JobRunFilter{Group: "suite-1", Instances: []string{r.two.ID}}); len(got) != 0 {
+		t.Errorf("a group of another instance = %v", got)
+	}
 	// Pages of three after each page's last run walk every run once.
 	var seen []string
 	f := approw.JobRunFilter{Limit: 3}

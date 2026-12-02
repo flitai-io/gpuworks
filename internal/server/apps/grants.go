@@ -182,3 +182,26 @@ const (
 	effectNone    = "none"
 	effectBlocked = "blocked"
 )
+
+// SetGrants changes what an installed, imported app is granted without
+// uploading its file again: the import of the stored file with these
+// grants, through the same checks (a grant the file does not declare, a
+// risky one left out) and the same rules (a changed grant set gives every
+// instance a new generation; an unchanged one changes nothing). A built-in
+// app is granted what it declares by the platform (APP_BUILTIN).
+func (s *Service) SetGrants(ctx context.Context, name string, grants []string) (dto.AppImportResult, []dto.AppProblem, error) {
+	app, err := s.store.AppByName(name)
+	if errors.Is(err, approw.ErrNotFound) {
+		return dto.AppImportResult{}, nil, notInstalled(name)
+	}
+	if err != nil {
+		return dto.AppImportResult{}, nil, err
+	}
+	if app.Source == approw.SourceBuiltin {
+		return dto.AppImportResult{}, nil, builtinApp(name)
+	}
+	if grants == nil {
+		grants = []string{}
+	}
+	return s.Import(ctx, dto.AppImportRequest{Compose: app.Compose, Grants: grants})
+}

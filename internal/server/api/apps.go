@@ -28,6 +28,9 @@ type AppsService interface {
 	Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error)
 	// Preview says what importing compose would do, changing nothing.
 	Preview(ctx context.Context, compose string) (dto.AppImportPreview, error)
+	// SetGrants changes an installed imported app's grants: the import of
+	// its stored file with these grants, through the import's checks.
+	SetGrants(ctx context.Context, name string, grants []string) (dto.AppImportResult, []dto.AppProblem, error)
 	DeleteApp(ctx context.Context, name string) error
 
 	List(ctx context.Context) ([]dto.AppInstance, error)
@@ -147,6 +150,13 @@ func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, problems, err := a.d.Apps.Import(r.Context(), req)
+	writeImportOutcome(w, result, problems, err)
+}
+
+// writeImportOutcome answers an import (or a change of grants, which is
+// the import of the stored file): the refusals that list what they are
+// about beside the error, the file's problems, or the app installed.
+func writeImportOutcome(w http.ResponseWriter, result dto.AppImportResult, problems []dto.AppProblem, err error) {
 	var lacking instancesLacking
 	if errors.As(err, &lacking) {
 		writeErrWith(w, http.StatusConflict, err, map[string]any{"instances": lacking.LackingInstances()})
@@ -172,6 +182,26 @@ func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, result)
+}
+
+// setAppGrants changes what an installed imported app is granted without
+// uploading its file again: PUT /api/v1/app-catalog/{name}/grants with
+// {grants}. It answers as an import of the stored file does; a built-in
+// app is 409 APP_BUILTIN, an app not installed 404 APP_NOT_INSTALLED.
+func (a *apiHandlers) setAppGrants(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	var req dto.AppGrantsRequest
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{}) {
+		return
+	}
+	if req.Grants == nil {
+		writeFieldInvalid(w, "grants", "is required")
+		return
+	}
+	result, problems, err := a.d.Apps.SetGrants(r.Context(), chi.URLParam(r, "name"), req.Grants)
+	writeImportOutcome(w, result, problems, err)
 }
 
 // previewAppImport says what importing a compose file would do: its
@@ -350,6 +380,7 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Post("/app-catalog", a.importApp)
 	r.Post("/app-catalog/preview", a.previewAppImport)
 	r.Delete("/app-catalog/{name}", a.deleteApp)
+	r.Put("/app-catalog/{name}/grants", a.setAppGrants)
 	r.Get("/app-catalog/{name}/placement", a.appPlacement)
 	r.Get("/app-instances", a.listAppInstances)
 	r.Post("/app-instances", a.createAppInstance)

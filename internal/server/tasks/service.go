@@ -115,6 +115,19 @@ func (s *Service) List(ctx context.Context, userID uint, admin bool, req dto.Tas
 			chosen = append(chosen, visible[i])
 		}
 	}
+	if req.Group != "" {
+		// A group is a job run's: only kinds with groups have rows in one.
+		var grouped []Provider
+		for _, p := range chosen {
+			if g, ok := p.(GroupedProvider); ok {
+				if !g.ValidGroup(req.Group) {
+					return out, &ErrInvalid{"group", req.Group}
+				}
+				grouped = append(grouped, p)
+			}
+		}
+		chosen = grouped
+	}
 	cursor, err := ParseCursor(req.Cursor)
 	if err != nil {
 		return out, &ErrInvalid{"cursor", req.Cursor}
@@ -130,7 +143,7 @@ func (s *Service) List(ctx context.Context, userID uint, admin bool, req dto.Tas
 	if req.Since != nil {
 		since = *req.Since
 	}
-	q := Query{Caller: caller, Phases: req.Phases, Text: strings.TrimSpace(req.Query), Since: since.UTC(), Cursor: cursor, Limit: limit}
+	q := Query{Caller: caller, Phases: req.Phases, Text: strings.TrimSpace(req.Query), Group: req.Group, Since: since.UTC(), Cursor: cursor, Limit: limit}
 	if req.NodeUUID != "" {
 		id, err := s.lookup.TaskNodeIDByUUID(req.NodeUUID)
 		if err != nil {

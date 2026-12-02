@@ -22,7 +22,7 @@ into an image from `scratch`.
 ## Run it without the platform
 
 ```bash
-docker compose build                     # builds gpuworks-example/hello:0.1.0
+docker compose build                     # builds gpuworks-example/hello:0.2.0
 docker compose up -d                     # the page: http://127.0.0.1:8080/
 docker compose run --rm greet            # run the job with its defaults
 GREETING=bonjour DURATION=3 FAIL=true docker compose run --rm greet; echo $?

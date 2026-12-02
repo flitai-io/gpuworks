@@ -78,7 +78,8 @@ export function embedParams(language: string): Array<[string, string]> {
  */
 export function pathEntryURL(entryPath: string, language: string, viewPath?: string, query?: string): string {
   const params = new URLSearchParams(query ?? "");
-  // A page's own declared parameter of the same name wins; no key is repeated.
+  // The server reserves these names (a page cannot declare them); a query that
+  // already holds one keeps it, so no key is repeated.
   for (const [name, value] of embedParams(language)) if (!params.has(name)) params.set(name, value);
   return `${joinEntryPath(entryPath, viewPath)}?${params}`;
 }

@@ -71,7 +71,7 @@ x-gpuworks:
     zh: "应用教程的示例应用。"
 services:
   web:
-    image: gpuworks-example/hello:0.1.0
+    image: gpuworks-example/hello:0.2.0
     build: .
     command: ["/hello", "serve"]
     ports:
@@ -87,7 +87,7 @@ curl -s http://127.0.0.1:8080/healthz
 ```
 
 ```text
- Image gpuworks-example/hello:0.1.0 Built
+ Image gpuworks-example/hello:0.2.0 Built
  Container hello-web-1 Started
 ok
 ```
@@ -100,7 +100,7 @@ On the platform the app's container runs in the node's host network with a port 
 
 ```yaml
   web:
-    image: gpuworks-example/hello:0.1.0
+    image: gpuworks-example/hello:0.2.0
     build: .
     command: ["/hello", "serve"]
     environment:
@@ -392,7 +392,7 @@ A job is a service that runs to completion, and its result is its exit code. Add
 
 ```yaml
   greet:
-    image: gpuworks-example/hello:0.1.0
+    image: gpuworks-example/hello:0.2.0
     build: .
     profiles: [job]
     command: ["/hello", "job"]

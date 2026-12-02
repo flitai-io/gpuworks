@@ -43,7 +43,9 @@ type Window struct {
 	// every user's.
 	UserID uint
 	// Text narrows to rows whose name contains it.
-	Text  string
+	Text string
+	// Group narrows to one run group (owners with groups only).
+	Group string
 	Limit int
 }
 

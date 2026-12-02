@@ -89,6 +89,7 @@ func (a *apiHandlers) listTasks(w http.ResponseWriter, r *http.Request) {
 		Phases:   taskListValues(q, "phase"),
 		NodeUUID: strings.TrimSpace(q.Get("node")),
 		Query:    strings.TrimSpace(q.Get("q")),
+		Group:    strings.TrimSpace(q.Get("group")),
 		Cursor:   strings.TrimSpace(q.Get("cursor")),
 	}
 	if raw := strings.TrimSpace(q.Get("since")); raw != "" {

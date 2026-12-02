@@ -413,3 +413,31 @@ func TestNodeOccupants(t *testing.T) {
 		t.Fatalf("unknown node: %v", err)
 	}
 }
+
+// groupedProvider is a fake kind whose rows belong to run groups.
+type groupedProvider struct{ *fakeProvider }
+
+func (groupedProvider) ValidGroup(name string) bool { return name == "suite-1" || name == "other" }
+
+// A list for a run group reads only the kinds with groups, hands them the
+// group, and refuses a name such a kind says is no group.
+func TestListForAGroupReadsOnlyGroupedKinds(t *testing.T) {
+	plain := &fakeProvider{kind: "batch", rows: []fakeRow{{id: "b1", state: "running", at: t0}}}
+	runs := groupedProvider{&fakeProvider{kind: "app_job_run", rows: []fakeRow{{id: "r1", state: "running", at: t0}}}}
+	s, _ := newTestService(plain, runs)
+	page, err := s.List(context.Background(), 1, true, dto.TaskListRequest{Group: "suite-1"})
+	if err != nil || !slices.Equal(ids(page.Items), []string{"app_job_run:r1"}) {
+		t.Fatalf("page = %v %v", ids(page.Items), err)
+	}
+	if len(plain.windows) != 0 || len(runs.windows) != 1 || runs.windows[0].Group != "suite-1" {
+		t.Fatalf("windows: plain %d, runs %+v", len(plain.windows), runs.windows)
+	}
+	if _, err := s.List(context.Background(), 1, true, dto.TaskListRequest{Group: "Bad name"}); !isInvalid(err, "group") {
+		t.Fatalf("a bad group: %v", err)
+	}
+	// Only kinds without groups chosen: nothing to list.
+	page, err = s.List(context.Background(), 1, true, dto.TaskListRequest{Group: "suite-1", Kinds: []string{"batch"}})
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("a group of plain kinds = %v %v", ids(page.Items), err)
+	}
+}

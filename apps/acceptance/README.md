@@ -8,7 +8,7 @@ the app, and one resident service `web` lists the runs of every check:
 | `burn` | Loads every GPU visible to the container for a set time and **fails if any GPU computes a wrong result, dies, does no work or is reported FAULTY** | [gpu-burn](https://github.com/wilicc/gpu-burn) |
 | `all-reduce` | Runs one collective (all-reduce by default) over every GPU visible to the container, on one node or as one rank of a run over several nodes, and **fails if nccl-tests fails or, with `CHECK` on, any result is wrong** | [nccl-tests](https://github.com/NVIDIA/nccl-tests) |
 
-One image (`gpuworks/app-acceptance:0.2.0`) holds both tools and one binary,
+One image (`gpuworks/app-acceptance:0.3.0`) holds both tools and one binary,
 `acceptance-app`, whose subcommands are `serve` (the viewer) and one per job.
 Further checks are added as further jobs of the same app.
 
@@ -20,7 +20,7 @@ with plain `docker compose`, and the platform runs the same `compose.yaml`.
 You need Docker with the NVIDIA Container Toolkit. In this directory:
 
 ```bash
-docker compose build                       # build gpuworks/app-acceptance:0.2.0 from source
+docker compose build                       # build gpuworks/app-acceptance:0.3.0 from source
 docker compose up -d                       # the viewer: http://127.0.0.1:8080/
 docker compose run --rm burn               # burn every GPU for 600 s
 DURATION=60 PRECISION=double docker compose run --rm burn
@@ -128,11 +128,11 @@ the host network, starting rank 0 first (here `10.0.0.1` is machine A):
 # machine A (rank 0)
 docker run --rm --gpus all --network host --shm-size=1g -v "$PWD/data:/data" \
   -e NNODES=2 -e NODE_RANK=0 -e MASTER_ADDR=10.0.0.1 -e MASTER_PORT=29500 \
-  gpuworks/app-acceptance:0.2.0 acceptance-app all-reduce
+  gpuworks/app-acceptance:0.3.0 acceptance-app all-reduce
 # machine B (rank 1)
 docker run --rm --gpus all --network host --shm-size=1g -v "$PWD/data:/data" \
   -e NNODES=2 -e NODE_RANK=1 -e MASTER_ADDR=10.0.0.1 -e MASTER_PORT=29500 \
-  gpuworks/app-acceptance:0.2.0 acceptance-app all-reduce
+  gpuworks/app-acceptance:0.3.0 acceptance-app all-reduce
 ```
 
 Add `-e NCCL_SOCKET_IFNAME=<interface>` (and the usual `NCCL_IB_*` settings)

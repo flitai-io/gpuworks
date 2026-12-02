@@ -66,6 +66,8 @@ type Query struct {
 	Phases []string
 	NodeID uint
 	Text   string
+	// Group is a run group name; only GroupedProviders list rows for it.
+	Group  string
 	Since  time.Time
 	Cursor *Cursor
 	Limit  int
@@ -92,7 +94,7 @@ func (q Query) Window(kind string, active, ended []string, phaseOf func(state st
 		}
 		return out
 	}
-	w := taskrow.Window{ActiveStates: keep(active), EndedStates: keep(ended), Since: q.Since, NodeID: q.NodeID, Text: q.Text, Limit: q.Limit + 1}
+	w := taskrow.Window{ActiveStates: keep(active), EndedStates: keep(ended), Since: q.Since, NodeID: q.NodeID, Text: q.Text, Group: q.Group, Limit: q.Limit + 1}
 	if !q.Caller.Admin {
 		w.UserID = q.Caller.UserID
 	}
@@ -125,6 +127,14 @@ type Provider interface {
 	// newest first and then by the kind's ID descending, all after the
 	// cursor, only the rows the caller may see.
 	List(ctx context.Context, q Query) ([]Row, error)
+}
+
+// GroupedProvider is a kind whose rows belong to run groups (job runs): a
+// list for a group reads only such kinds, and ValidGroup says whether a
+// name can be a group at all.
+type GroupedProvider interface {
+	Provider
+	ValidGroup(name string) bool
 }
 
 // Cursor is where the next page starts: after the row at At of Kind with

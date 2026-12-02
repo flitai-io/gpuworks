@@ -54,7 +54,7 @@ func TestComposeMatchesTheBinary(t *testing.T) {
 		if len(job.Volumes) != 1 || job.Volumes[0].Target != "/data" || job.Volumes[0].ReadOnly || job.Volumes[0].Base != appspec.VarAppData {
 			t.Errorf("%s: volumes %+v", job.Name, job.Volumes)
 		}
-		if job.Image != web.Image || job.Image != "gpuworks/app-acceptance:0.2.0" {
+		if job.Image != web.Image || job.Image != "gpuworks/app-acceptance:0.3.0" {
 			t.Errorf("%s: image %s, viewer %s", job.Name, job.Image, web.Image)
 		}
 	}

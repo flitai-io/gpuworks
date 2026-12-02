@@ -85,6 +85,37 @@ func TestImportGrantsAndPreviewRoutes(t *testing.T) {
 		res.App.Capabilities[0] != (dto.AppCapability{Name: "gateway", Risky: true, Granted: true}) {
 		t.Fatalf("granted import: %d %s", rec.Code, rec.Body)
 	}
+
+	// Grants change without the file: the stored file is imported again.
+	rec = r.do(r.session, http.MethodPut, "/api/v1/app-catalog/chat/grants", `{"grants":[]}`)
+	if code, _, missing := grantErrorBody(t, rec.Body.Bytes()); rec.Code != http.StatusConflict || code != "APP_GRANTS_MISSING" || len(missing) != 1 || missing[0] != "gateway" {
+		t.Fatalf("revoking a required grant: %d %s", rec.Code, rec.Body)
+	}
+	rec = r.do(r.session, http.MethodPut, "/api/v1/app-catalog/chat/grants", `{"grants":["gateway"]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"code":"APP_IMPORT_UNCHANGED"`) || !strings.Contains(rec.Body.String(), `"created":false`) {
+		t.Fatalf("the same grants: %d %s", rec.Code, rec.Body)
+	}
+	rec = r.do(r.session, http.MethodPut, "/api/v1/app-catalog/chat/grants", `{"grants":["sandbox"]}`)
+	if code, params, _ := grantErrorBody(t, rec.Body.Bytes()); rec.Code != http.StatusBadRequest || code != "APP_GRANT_INVALID" || params["reason"] != "undeclared" {
+		t.Fatalf("an undeclared grant: %d %s", rec.Code, rec.Body)
+	}
+	for _, tc := range []struct {
+		path, body string
+		status     int
+		code       string
+	}{
+		{"/api/v1/app-catalog/none/grants", `{"grants":[]}`, http.StatusNotFound, "APP_NOT_INSTALLED"},
+		{"/api/v1/app-catalog/chat/grants", `{}`, http.StatusBadRequest, "FIELD_INVALID"},
+		{"/api/v1/app-catalog/chat/grants", `{"grants":[],"compose":"x"}`, http.StatusBadRequest, "REQUEST_FIELD_UNKNOWN"},
+	} {
+		rec := r.do(r.session, http.MethodPut, tc.path, tc.body)
+		if code, _, _ := grantErrorBody(t, rec.Body.Bytes()); rec.Code != tc.status || code != tc.code {
+			t.Fatalf("PUT %s %s: %d %s", tc.path, tc.body, rec.Code, rec.Body)
+		}
+	}
+	if rec := r.do(r.viewer, http.MethodPut, "/api/v1/app-catalog/chat/grants", `{"grants":["gateway"]}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("a viewer's change of grants: %d", rec.Code)
+	}
 }
 
 // Runs of a group are listed by group and state, summarized and canceled

@@ -77,7 +77,7 @@ func TestTaskWireShape(t *testing.T) {
 		Outcome: &outcome, Failure: &dto.TaskFailure{Code: "APP_JOB_EXITED", Params: map[string]string{"exit_code": "1"}, Message: "exited 1"},
 		Progress: &dto.TaskProgress{Done: 1, Total: 2, Unit: "points"},
 		Result:   &dto.TaskResult{Verdict: "fail", Headline: &dto.TaskResultHeadline{Label: dto.LabelText{EN: "Pairs passed", ZH: "通过的节点对"}, Value: 4, Unit: "/6"}},
-		Cards:    []dto.TaskCard{{NodeUUID: "n-1", GPUIndex: 0}}, CreatedBy: &dto.TaskUser{ID: 7, Username: "alice"},
+		Cards:    []dto.TaskCard{{NodeUUID: "n-1", GPUIndex: 0}}, CreatedBy: &dto.TaskUser{ID: 7, Username: "alice"}, Group: "suite-1",
 		CreatedAt: started.Add(-5 * time.Second), StartedAt: &started, EndedAt: nil, Actions: []string{"open", "retry", "delete"},
 	}
 	page := dto.TaskPage{Items: []dto.Task{task}, Next: "abc", Kinds: []dto.TaskKindInfo{{Kind: "batch", Label: dto.LabelText{EN: "Batch", ZH: "批处理任务"}}}, Unavailable: []string{}}
@@ -90,7 +90,7 @@ func TestTaskWireShape(t *testing.T) {
 		`"phase":"ended","state_raw":"failed","state_label":{"en":"Failed","zh":"失败"},"outcome":"failed",` +
 		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"1"},"message":"exited 1"},"progress":{"done":1,"total":2,"unit":"points"},` +
 		`"result":{"verdict":"fail","headline":{"label":{"en":"Pairs passed","zh":"通过的节点对"},"value":4,"unit":"/6"}},` +
-		`"cards":[{"node_uuid":"n-1","gpu_index":0}],"created_by":{"id":7,"username":"alice"},"created_at":"2026-12-02T08:00:00Z",` +
+		`"cards":[{"node_uuid":"n-1","gpu_index":0}],"created_by":{"id":7,"username":"alice"},"group":"suite-1","created_at":"2026-12-02T08:00:00Z",` +
 		`"started_at":"2026-12-02T08:00:05Z","ended_at":null,"actions":["open","retry","delete"]}],` +
 		`"next":"abc","kinds":[{"kind":"batch","label":{"en":"Batch","zh":"批处理任务"}}],"unavailable":[]}`
 	if string(raw) != want {

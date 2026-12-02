@@ -24,6 +24,12 @@ type AppImportRequest struct {
 	Grants  []string `json:"grants"`
 }
 
+// AppGrantsRequest replaces what an installed imported app is granted:
+// the risky capabilities by name, as an import's grants ([] for none).
+type AppGrantsRequest struct {
+	Grants []string `json:"grants"`
+}
+
 // AppImportPreviewRequest asks what importing Compose would do.
 type AppImportPreviewRequest struct {
 	Compose string `json:"compose"`

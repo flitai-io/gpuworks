@@ -499,6 +499,7 @@ POST /api/v1/users/{id}/identities
 POST /app/*
 PUT /api/v1/apikeys/{prefix}/priority
 PUT /api/v1/apikeys/{prefix}/scope
+PUT /api/v1/app-catalog/{name}/grants
 PUT /api/v1/apps/*
 PUT /api/v1/data-retention
 PUT /api/v1/deployments/{id}

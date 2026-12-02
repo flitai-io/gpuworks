@@ -193,7 +193,7 @@ Apps never talk to each other directly: an app calling an API another instance d
 ```yaml
 services:
   web:
-    image: gpuworks/app-acceptance:0.2.0
+    image: gpuworks/app-acceptance:0.3.0
     environment:
       GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
     x-gpuworks:

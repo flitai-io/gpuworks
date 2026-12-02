@@ -1,7 +1,7 @@
 # Acceptance test app image: gpu-burn and nccl-tests (without MPI) built
 # from pinned upstream source, and the app binary (web viewer + one job
 # wrapper per check). Build from the repository root:
-#   docker build -f apps/acceptance/Dockerfile -t gpuworks/app-acceptance:0.2.0 .
+#   docker build -f apps/acceptance/Dockerfile -t gpuworks/app-acceptance:0.3.0 .
 # or `docker compose build` in apps/acceptance.
 
 ARG CUDA_VERSION=12.8.1

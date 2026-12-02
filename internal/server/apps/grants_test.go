@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	firstparty "gpuworks.ai/gpuworks/apps"
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -245,4 +246,50 @@ func mustSpec(t *testing.T, compose string) *appspec.Spec {
 		t.Fatal(problems)
 	}
 	return spec
+}
+
+// SetGrants re-imports the stored file with other grants: revoking
+// console_origin moves the instance to port entry with a new generation,
+// the same grants again change nothing, a risky grant left out or not
+// declared is refused as at import, and an app not installed or built in is
+// refused.
+func TestSetGrantsReimportsTheStoredFile(t *testing.T) {
+	r := newRig(t)
+	r.connect(t, r.a, proto.CapApps)
+	storage := r.sharedStorage(t, "team", r.a, true)
+	r.install(t, "notes", true)
+	inst := r.create(t, dto.AppInstanceCreateRequest{App: "notes", StorageID: storage, NodeUUID: r.a.UUID})
+	before, _ := r.st.AppInstanceByID(inst.ID)
+	notes := fixture(t, "notes")
+	grants := grantsFor(t, notes, false)
+	res, problems, err := r.svc.SetGrants(t.Context(), "notes", grants)
+	if err != nil || len(problems) > 0 || res.Recreated != 1 || res.App.EntryMode != EntryPort {
+		t.Fatalf("revoke = %+v %v %v", res, problems, err)
+	}
+	after, _ := r.st.AppInstanceByID(inst.ID)
+	if after.Generation != before.Generation+1 {
+		t.Fatalf("generation %d -> %d", before.Generation, after.Generation)
+	}
+	if app, _ := r.st.AppByName("notes"); app.Compose != notes || app.Granted(appspec.CapConsoleOrigin) {
+		t.Fatalf("stored app = %+v", app)
+	}
+	res, _, err = r.svc.SetGrants(t.Context(), "notes", grants)
+	if err != nil || res.Recreated != 0 || res.Notice == nil || res.Notice.Code != messages.NoticeAppImportUnchanged {
+		t.Fatalf("same grants = %+v %v", res, err)
+	}
+	if _, _, err := r.svc.SetGrants(t.Context(), "notes", []string{appspec.CapGateway}); productCode(err) != messages.ErrorAppGrantsMissing {
+		t.Fatalf("missing: %v", err)
+	}
+	if _, _, err := r.svc.SetGrants(t.Context(), "notes", append(grants, appspec.CapPrivileged)); productCode(err) != messages.ErrorAppGrantInvalid {
+		t.Fatalf("undeclared: %v", err)
+	}
+	if _, _, err := r.svc.SetGrants(t.Context(), "nothing", nil); productCode(err) != messages.ErrorAppNotInstalled {
+		t.Fatalf("not installed: %v", err)
+	}
+	if err := r.svc.SeedBuiltin(t.Context(), firstparty.Builtin()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.svc.SetGrants(t.Context(), "acceptance", nil); productCode(err) != messages.ErrorAppBuiltin {
+		t.Fatalf("builtin: %v", err)
+	}
 }

@@ -32,6 +32,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/app-instances/{id}/gateway-key/reveal":            {503, "APPS_NOT_CONFIGURED", reasonNoApps},
 	"POST /api/v1/app-instances/{id}/job-runs":                      {503, "APPS_NOT_CONFIGURED", reasonNoApps},
 	"POST /api/v1/app-catalog/preview":                              {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"PUT /api/v1/app-catalog/{name}/grants":                         {503, "APPS_NOT_CONFIGURED", reasonNoApps},
 	"POST /api/v1/app-instances/{id}/job-run-groups/{group}/cancel": {503, "APPS_NOT_CONFIGURED", reasonNoApps},
 	"POST /api/v1/app-instances/{id}/restart":                       {503, "APPS_NOT_CONFIGURED", reasonNoApps},
 	"POST /api/v1/app-instances/{id}/start":                         {503, "APPS_NOT_CONFIGURED", reasonNoApps},

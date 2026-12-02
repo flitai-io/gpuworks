@@ -119,9 +119,12 @@ type Task struct {
 	Result     *TaskResult   `json:"result"`
 	Cards      []TaskCard    `json:"cards"`
 	CreatedBy  *TaskUser     `json:"created_by"`
-	CreatedAt  time.Time     `json:"created_at"`
-	StartedAt  *time.Time    `json:"started_at"`
-	EndedAt    *time.Time    `json:"ended_at"`
+	// Group is the run group of a job run ("" for none and for every other
+	// kind).
+	Group     string     `json:"group"`
+	CreatedAt time.Time  `json:"created_at"`
+	StartedAt *time.Time `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at"`
 	// Actions are what the caller may do with it now (TaskAction values).
 	Actions []string `json:"actions"`
 }
@@ -137,6 +140,7 @@ type TaskListRequest struct {
 	Phases   []string   `json:"phase"`
 	NodeUUID string     `json:"node"`
 	Query    string     `json:"q"`
+	Group    string     `json:"group"`
 	Since    *time.Time `json:"since"`
 	Limit    int        `json:"limit"`
 	Cursor   string     `json:"cursor"`

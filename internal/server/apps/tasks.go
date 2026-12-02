@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -59,6 +58,7 @@ func (jobRunTasks) Kind() string                { return "app_job_run" }
 func (jobRunTasks) Label() dto.LabelText        { return tasks.Label("Job run", "任务执行") }
 func (jobRunTasks) Category() string            { return dto.TaskCategorySubmitted }
 func (jobRunTasks) Visible(c tasks.Caller) bool { return c.Admin }
+func (jobRunTasks) ValidGroup(name string) bool { return ValidJobGroup(name) }
 
 func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error) {
 	js, err := p.s.jobTaskStore()
@@ -82,13 +82,16 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 	for _, run := range runs {
 		t := dto.Task{
 			Kind: p.Kind(), KindLabel: p.Label(), ID: run.ID, Title: run.App + " / " + run.Job,
-			Link: JobRunPath(run.ID), CreatedAt: run.CreatedAt, StartedAt: tasks.UTC(run.StartedAt),
+			Link: JobRunPath(run.ID), CreatedAt: run.CreatedAt, StartedAt: tasks.UTC(run.StartedAt), Group: run.Group,
 		}
 		t.Parent = &dto.TaskRef{Kind: "app_instance", ID: run.InstanceID, Name: instNames[run.InstanceID]}
 		jobRunStates.Apply(&t, run.State, run.FinishedAt)
 		if run.State == proto.AppJobFailed {
 			f := failureDTO(run.Code, run.Message, run.ExitCode, "", nil)
 			t.Failure = &dto.TaskFailure{Code: f.Code, Params: f.Params, Message: f.Message}
+		}
+		if res := runResult(run); res != nil {
+			t.Result = res
 		}
 		t.Actions = []string{dto.TaskActionOpen}
 		switch {
@@ -97,7 +100,7 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 		case run.State != proto.AppJobCanceling:
 			t.Actions = append(t.Actions, dto.TaskActionCancel)
 		}
-		row := tasks.Row{Task: t, At: run.CreatedAt, NodeID: run.NodeID}
+		row := tasks.Row{Task: t, At: run.CreatedAt, NodeID: run.NodeID, UserID: run.CreatedBy}
 		for _, rank := range run.Ranks {
 			for _, idx := range rank.GPUIndexes {
 				row.Cards = append(row.Cards, tasks.Card{NodeID: rank.NodeID, GPUIndex: idx})
@@ -106,6 +109,21 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 		rows = append(rows, row)
 	}
 	return tasks.SortRows(rows, q.Limit, false), nil
+}
+
+// runResult is a run's result as the task center shows it: the verdict and
+// the headline the run's own DTO carries (nil when the run reported none).
+func runResult(run approw.JobRun) *dto.TaskResult {
+	var out dto.AppJobRun
+	resultsDTO(run, &out, false)
+	if out.Result == nil {
+		return nil
+	}
+	res := &dto.TaskResult{Verdict: out.Result.Verdict}
+	if h := out.Result.Headline; h != nil {
+		res.Headline = &dto.TaskResultHeadline{Label: dto.LabelText{EN: h.Label.EN, ZH: h.Label.ZH}, Value: h.Value, Unit: h.Unit}
+	}
+	return res
 }
 
 // ListFilterError is a list filter value the list does not know.
@@ -134,8 +152,7 @@ func (s *Service) ListJobRuns(_ context.Context, req dto.AppJobRunListRequest) (
 			return out, &ListFilterError{"state", st}
 		}
 	}
-	if strings.TrimSpace(req.Group) != "" {
-		// Runs carry no group on this server.
+	if req.Group != "" && !ValidJobGroup(req.Group) {
 		return out, &ListFilterError{"group", req.Group}
 	}
 	if req.Cursor != "" && !proto.ValidAppJobRunID(req.Cursor) {
@@ -146,7 +163,7 @@ func (s *Service) ListJobRuns(_ context.Context, req dto.AppJobRunListRequest) (
 		limit = DefaultJobRunPage
 	}
 	limit = min(limit, MaxJobRunPage)
-	f := approw.JobRunFilter{Apps: req.Apps, Instances: req.Instances, Jobs: req.Jobs, States: req.States, Before: req.Cursor, Limit: limit + 1}
+	f := approw.JobRunFilter{Apps: req.Apps, Instances: req.Instances, Jobs: req.Jobs, States: req.States, Group: req.Group, Before: req.Cursor, Limit: limit + 1}
 	if req.Node != "" {
 		node, err := s.store.AppNodeByUUID(req.Node)
 		if err != nil || node.ID == 0 {

@@ -12,7 +12,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks-example/hello:0.1.0
+    image: gpuworks-example/hello:0.2.0
     build: .
     command: ["/hello", "serve"]
     environment:
@@ -53,7 +53,7 @@ services:
           zh: "任务结果（只读）"
       platform: [jobs]
   greet:
-    image: gpuworks-example/hello:0.1.0
+    image: gpuworks-example/hello:0.2.0
     build: .
     profiles: [job]
     command: ["/hello", "job"]

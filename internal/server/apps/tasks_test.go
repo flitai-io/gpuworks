@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/tasks"
 )
 
@@ -193,5 +194,40 @@ func TestJobRunTasksNameTheCardsOfARunOverTwoNodes(t *testing.T) {
 	}
 	if got[0].NodeID != cr.a.ID {
 		t.Errorf("node = %d, want rank 0's %d", got[0].NodeID, cr.a.ID)
+	}
+}
+
+// A job run's task row carries its run group, who started it and the
+// verdict and headline of its result file; a list for a group keeps that
+// group's runs only, and a name that is no group is refused by the kind.
+func TestJobRunTasksCarryGroupCreatorAndResult(t *testing.T) {
+	r, inst, _ := burnRig(t)
+	req := runRequest(nil, r.a.UUID, 0)
+	req.Group = "suite-1"
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, req, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1), 7); err != nil {
+		t.Fatal(err)
+	}
+	file := `{"schema":1,"verdict":"warn","headline":{"label":{"en":"Max temperature","zh":"最高温度"},"value":84,"unit":"C"}}`
+	st := proto.AppJobRunStatus{ID: run.ID, State: proto.AppJobSucceeded, ExitCode: exit(0), ResultFile: []byte(file)}
+	if err := r.st.ApplyAppJobRunStatuses([]approw.JobRunReport{{NodeID: r.a.ID, Status: st}}); err != nil {
+		t.Fatal(err)
+	}
+	p := r.svc.JobRunTasks()
+	q := tasks.Query{Caller: tasks.Caller{Admin: true}, Group: "suite-1", Since: time.Now().Add(-time.Hour), Limit: 10}
+	rows, err := p.List(t.Context(), q)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows = %+v %v", rows, err)
+	}
+	got := rows[0]
+	if got.Task.ID != run.ID || got.Task.Group != "suite-1" || got.UserID != 7 || got.Task.Result == nil || got.Task.Result.Verdict != "warn" ||
+		got.Task.Result.Headline == nil || got.Task.Result.Headline.Value != 84 || got.Task.Result.Headline.Label.ZH != "最高温度" {
+		t.Fatalf("row = %+v (result %+v)", got, got.Task.Result)
+	}
+	if g, ok := p.(tasks.GroupedProvider); !ok || !g.ValidGroup("suite-1") || g.ValidGroup("Suite 1") {
+		t.Fatal("job runs are a grouped kind that checks group names")
 	}
 }

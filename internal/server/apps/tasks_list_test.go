@@ -151,7 +151,7 @@ func filterError(err error) (name, value string, ok bool) {
 }
 
 // A filter value the list does not know is a *ListFilterError naming it: a
-// state outside the run states, a group (runs carry none here), a cursor
+// state outside the run states, a group that is no group name, a cursor
 // that is no run ID or names a run that is gone, a node that is not one.
 func TestListJobRunsRefusesUnknownFilters(t *testing.T) {
 	tr := newTaskRuns(t)
@@ -160,7 +160,7 @@ func TestListJobRunsRefusesUnknownFilters(t *testing.T) {
 		field, text string
 	}{
 		"state":         {dto.AppJobRunListRequest{States: []string{proto.AppJobRunning, "paused"}}, "state", "paused"},
-		"group":         {dto.AppJobRunListRequest{Group: "team-a"}, "group", "team-a"},
+		"group":         {dto.AppJobRunListRequest{Group: "Team A"}, "group", "Team A"},
 		"cursor syntax": {dto.AppJobRunListRequest{Cursor: "bogus"}, "cursor", "bogus"},
 		"cursor gone":   {dto.AppJobRunListRequest{Cursor: "jobrun-0000000000ff"}, "cursor", "jobrun-0000000000ff"},
 		"node":          {dto.AppJobRunListRequest{Node: "no-such-node"}, "node", "no-such-node"},
@@ -174,9 +174,9 @@ func TestListJobRunsRefusesUnknownFilters(t *testing.T) {
 			t.Errorf("%s: items = %v, want an empty list", name, page.Items)
 		}
 	}
-	// A blank group is no filter.
-	if _, err := tr.svc.ListJobRuns(t.Context(), dto.AppJobRunListRequest{Group: "  "}); err != nil {
-		t.Errorf("a blank group: %v", err)
+	// A group name filters; this rig's runs carry none.
+	if page, err := tr.svc.ListJobRuns(t.Context(), dto.AppJobRunListRequest{Group: "team-a"}); err != nil || len(page.Items) != 0 {
+		t.Errorf("a group: %v %v", page.Items, err)
 	}
 }
 

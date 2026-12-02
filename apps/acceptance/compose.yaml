@@ -12,7 +12,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-acceptance:0.2.0
+    image: gpuworks/app-acceptance:0.3.0
     build:
       context: ../..
       dockerfile: apps/acceptance/Dockerfile
@@ -58,7 +58,7 @@ services:
           en: "Run records (read-only)"
           zh: "运行记录（只读）"
   burn:
-    image: gpuworks/app-acceptance:0.2.0
+    image: gpuworks/app-acceptance:0.3.0
     build:
       context: ../..
       dockerfile: apps/acceptance/Dockerfile
@@ -128,7 +128,7 @@ services:
               en: "single multiplies FP32 matrices, double FP64 (slow on consumer GPUs)."
               zh: "single 做 FP32 矩阵乘，double 做 FP64（消费级显卡上很慢）。"
   all-reduce:
-    image: gpuworks/app-acceptance:0.2.0
+    image: gpuworks/app-acceptance:0.3.0
     build:
       context: ../..
       dockerfile: apps/acceptance/Dockerfile
