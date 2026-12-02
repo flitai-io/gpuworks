@@ -176,7 +176,7 @@ function GroupRow({ group, index, count, error, onChange, onEdit, onDelete, onDr
     <div className="flex flex-col gap-1 border-b border-border-subtle px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span draggable onDragStart={onDragStart} onDragEnd={onDragEnd} className="cursor-grab text-fg-subtle" aria-hidden="true" title={t("editor.drag")}>⋮⋮</span>
-        <span className={`min-w-0 flex-1 truncate font-semibold ${group.hidden ? "text-fg-subtle line-through" : ""}`}>{name}</span>
+        <span className={`min-w-24 flex-1 truncate font-semibold ${group.hidden ? "text-fg-subtle line-through" : ""}`}>{name}</span>
         {custom && <Badge size="sm">{t("editor.custom")}</Badge>}
         <Switch label={t("editor.showGroup", { name })} labelVisibility="sr-only" checked={!group.hidden} disabled={holdsRequired && !group.hidden}
           onCheckedChange={(shown) => onChange((d) => updateGroup(d, group.id, { hidden: !shown }))} />
