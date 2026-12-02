@@ -81,6 +81,7 @@
     "refresh": "Refresh",
     "more": "Older job runs",
     "columns": {
+      "run": "Job run",
       "id": "ID",
       "job": "Job",
       "state": "State",
@@ -109,7 +110,8 @@
     "openResults": "Open results",
     "failedRank": "Rank {{rank}} failed",
     "nodes_one": "{{node}} and {{count}} more node",
-    "nodes_other": "{{node}} and {{count}} more nodes"
+    "nodes_other": "{{node}} and {{count}} more nodes",
+    "ranFor": "ran {{duration}}"
   },
   "runDetails": {
     "title": "{{job}} · {{id}}",

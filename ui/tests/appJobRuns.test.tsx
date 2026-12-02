@@ -85,7 +85,7 @@ test("the runs load behind a status, then list job, state, node, creation and du
   const table = await within(drawer).findByRole("table", { name: j.runs.title });
   // The drawer is narrow: cards, exit code, start and finish are in the details.
   assert.deepEqual(within(table).getAllByRole("columnheader").map((h) => h.textContent),
-    [j.runs.columns.id, j.runs.columns.job, j.runs.columns.state, j.runs.columns.node, j.runs.columns.created, j.runs.columns.duration, j.runs.columns.actions]);
+    [j.runs.columns.run, j.runs.columns.state, j.runs.columns.node, j.runs.columns.created, j.runs.columns.actions]);
   const rows = within(table).getAllByRole("row").slice(1);
   assert.equal(rows.length, 3);
   assert.ok(within(rows[0]).getByText(j.runState.running));
@@ -100,7 +100,7 @@ test("the runs load behind a status, then list job, state, node, creation and du
   assert.equal(within(rows[0]).queryByText(fill(j.runs.failedRank, { rank: 1 })), null);
   assert.ok(within(rows[2]).getByText("Burn the GPUs"));
   assert.ok(within(rows[2]).getByText(j.runState.succeeded));
-  assert.ok(within(rows[2]).getByText(fill(locale.deployments.duration.minutes, { value: 1 })));
+  assert.ok(within(rows[2]).getByText(fill(j.runs.ranFor, { duration: fill(locale.deployments.duration.minutes, { value: 1 }) })));
   assert.equal(within(rows[2]).queryByRole("button", { name: fill(j.runs.actionAria, { action: j.runs.cancel, id: "jobrun-000000000001" }) }), null);
 });
 

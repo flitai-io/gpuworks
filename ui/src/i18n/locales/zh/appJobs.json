@@ -81,6 +81,7 @@
     "refresh": "刷新",
     "more": "更早的任务执行",
     "columns": {
+      "run": "任务执行",
       "id": "ID",
       "job": "任务",
       "state": "状态",
@@ -109,7 +110,8 @@
     "openResults": "查看结果",
     "failedRank": "rank {{rank}} 失败",
     "nodes_one": "{{node}} 等 {{count}} 个其他节点",
-    "nodes_other": "{{node}} 等 {{count}} 个其他节点"
+    "nodes_other": "{{node}} 等 {{count}} 个其他节点",
+    "ranFor": "运行 {{duration}}"
   },
   "runDetails": {
     "title": "{{job}} · {{id}}",
