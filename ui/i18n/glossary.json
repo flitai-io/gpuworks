@@ -2337,6 +2337,51 @@
           "作业"
         ]
       }
+    },
+    {
+      "term_en": "App Permission",
+      "translations": {
+        "zh": "权限"
+      },
+      "namespaces": [
+        "apps",
+        "appJobs"
+      ]
+    },
+    {
+      "term_en": "Permission Grant",
+      "translations": {
+        "zh": "授权"
+      },
+      "namespaces": [
+        "apps",
+        "appJobs"
+      ]
+    },
+    {
+      "term_en": "Run Group",
+      "translations": {
+        "zh": "执行分组"
+      },
+      "namespaces": [
+        "apps",
+        "appJobs"
+      ],
+      "forbidden": {
+        "zh": [
+          "批次"
+        ]
+      }
+    },
+    {
+      "term_en": "Result File",
+      "translations": {
+        "zh": "结果文件"
+      },
+      "namespaces": [
+        "apps",
+        "appJobs"
+      ]
     }
   ],
   "do_not_translate": [

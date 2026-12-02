@@ -1103,6 +1103,22 @@ _Avoid_: 运行（压测的一次提交，见[[运行]]）、批处理任务（�
 [[任务]]的一次执行：管理员对一个应用实例发起，平台在选定节点的空闲卡上建一个容器运行它，结果是退出码（0 为成功，否则失败并带码 `APP_JOB_EXITED`）。它属于该实例、用该实例的数据目录（常驻服务看得到它写的结果）；执行期间独占它的卡，推理放置看不到这些卡，结束时（成功、失败、取消）立即释放。取消是 SIGTERM，等宽限期（默认 30 秒）后 SIGKILL。同一个执行在节点上只建一次容器，agent 重启后按容器认回，绝不悄悄重跑。声明了 `x-gpuworks.job.nodes` 的任务的一次执行可以跨几个节点：每个节点一个 rank（rank 0 为 master），所有 rank 的卡一起占、一起释放，任何一个 rank 失败则其余取消、整个执行失败。见 `docs/how-to/run-apps.md`、ADR 0113 与 ADR 0114。
 _Avoid_: 运行/Run（压测的一次提交，见[[运行]]）、作业、任务实例（应用实例是另一回事）
 
+**权限 — App Permission**:
+应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`，以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md` 与 ADR 0116。
+_Avoid_: 信任/trusted（旧的单一开关，已由逐项授权取代）、能力（代码里的 capability 即权限，文档与界面说权限）
+
+**授权 — Permission Grant**:
+管理员在导入应用时对需要授权的[[权限]]逐项给出的批准，按应用存在 `app_grants`；应用运行时拿到的是声明与授权的交集。声明了需要授权的权限而不授予会让导入失败，唯独 `console_origin` 不授予时应用改用独立的入口端口；再次导入多出的权限要重新授权；内置应用由平台授予它声明的全部权限。见 `docs/how-to/run-apps.md` 与 ADR 0116。
+_Avoid_: 信任、设备授予（agent 把卡注入容器，见运行时的 DeviceGrant）
+
+**执行分组 — Run Group**:
+一个应用实例的几次[[任务执行]]共用的名字（`group`，`[a-z0-9][a-z0-9_-]{0,62}`），用来一起列出、一起取消、汇总状态；平台不给组内的执行排先后。保留按整组删除，应用读回一个分组时不会只剩一部分。见 `docs/how-to/run-apps.md`。
+_Avoid_: 批次、套件（套件是应用自己的概念，平台只给名字）
+
+**结果文件 — Result File**:
+[[任务]]退出前写进 `$GPUWORKS_RESULT_FILE` 的结构化结果（schema 1：结论、一个 headline、逐项检查，卡用宿主机编号），由 agent 读取、server 校验后存进带类型的表，显示在[[任务执行]]旁边并按卡汇总到节点。退出码仍决定成败；文件不合格只带警告 `APP_JOB_RESULT_INVALID`。见 `docs/reference/app-format.md` 与 ADR 0117。
+_Avoid_: 运行记录（应用写进数据目录、自己展示的详细结果）、结果页（`result_page`，应用自己展示一次执行的页面）
+
 ### 推理网关
 
 **令牌信息 — Key Information**:

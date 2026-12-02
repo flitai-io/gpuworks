@@ -2,6 +2,7 @@ package appspec
 
 import (
 	"os"
+	"reflect"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,6 +45,33 @@ func TestReferencePageExampleIsTheFixture(t *testing.T) {
 		}
 		if strings.Join(shown, "\n") != strings.Join(notes, "\n") {
 			t.Fatalf("%s: lint notes =\n%s\nwant\n%s", file, strings.Join(shown, "\n"), strings.Join(notes, "\n"))
+		}
+	}
+}
+
+// The result file example of the reference page (and its translation) is
+// one the parser takes, the very result the tests read.
+func TestReferencePageResultExampleParses(t *testing.T) {
+	want, problem := ParseResult([]byte(resultExample))
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	for _, page := range []string{"docs", "docs-en"} {
+		file := filepath.Join("..", "..", page, "reference", "app-format.md")
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(b)
+		start := strings.Index(text, "```json\n{\n  \"schema\": 1,")
+		if start < 0 {
+			t.Fatalf("%s: no result file example", file)
+		}
+		body := text[start+len("```json\n"):]
+		body = body[:strings.Index(body, "```\n")]
+		got, problem := ParseResult([]byte(body))
+		if problem != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: the example reads %+v %v, want the tests' example", file, got, problem)
 		}
 	}
 }

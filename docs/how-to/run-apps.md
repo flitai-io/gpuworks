@@ -10,10 +10,10 @@
 
 侧边栏「推理服务」分组下的「应用」页有两个页签：
 
-- **已安装的应用**：每个应用一张卡片，显示控制台语言下的标题与说明、来源（内置或导入）、是否信任、网页的打开方式（在控制台中打开、通过独立端口打开、没有网页）、需要的能力、任务数和实例数。点实例数会切到实例页签并只列这个应用的实例；「详情」列出应用的界面（views）和任务，以及每个任务占用的 GPU 和参数；「删除」在还有实例时被拒绝，确认框里显示原因。
+- **已安装的应用**：每个应用一张卡片，显示控制台语言下的标题与说明、来源（内置或导入）、权限（需要授权的与仅供了解的，各自是否已授予）、网页的打开方式（在控制台中打开、通过独立端口打开、没有网页）、需要的能力、任务数和实例数。点实例数会切到实例页签并只列这个应用的实例；「详情」列出应用的界面（views）和任务，以及每个任务占用的 GPU 和参数；「删除」在还有实例时被拒绝，确认框里显示原因。
 - **实例**：列出全部实例的名称、应用、节点、存储和状态，失败时显示失败码对应的说明；可以按应用筛选。每行只显示平台允许的操作（实例的 `actions`）：打开网页（实例有入口时）、任务（应用有任务时）、启动或停止、重启和删除，停止、重启和删除都要确认。点名称打开详情：「概览」页签是状态、网页入口、网关地址与 key（可以显示和重置）、数据目录（可以到存储页浏览）、代码沙箱和节点上的端口；「任务」页签见下文。只有任务的应用的实例不运行容器，没有打开、启动、停止和重启，详情直接打开在「任务」页签。
 
-**导入应用**：页面右上角「导入应用」，选择 compose 文件或直接粘贴内容。「信任这个应用」默认不勾选：被信任的应用的页面放在控制台同源下，能以当前登录的管理员身份操作平台，只信任代码经过审查的应用。文件有问题时什么都不安装，对话框逐条列出问题的位置（路径、行、列）和说明，改好后再导入。
+**导入应用**：页面右上角「导入应用」，选择 compose 文件或直接粘贴内容。对话框先预览文件，列出它声明的权限：需要授权的逐项勾选（默认不勾选；`console_origin` 让页面放在控制台同源下、能以当前登录的管理员身份操作平台，只授予代码经过审查的应用），仅供了解的只列出来，见[批准应用的权限](#批准应用的权限)。文件有问题时什么都不安装，对话框逐条列出问题的位置（路径、行、列）和说明，改好后再导入。
 
 **创建实例**：在应用卡片上点「创建实例」。实例名可以留空（用应用名，被占用时加序号）；应用要存数据时选择存储；节点可以留给平台自动选择。可选的存储和节点由平台按创建时的同一套规则算好（`GET /api/v1/app-catalog/{name}/placement`）：不能用的存储或节点不可选，后面写着原因（存储已停用、应用需要共享存储；节点离线、节点的 agent 不运行应用、存储在该节点上未就绪），换存储后节点重新计算。名称不被接受时，对话框显示原因。
 
@@ -25,24 +25,44 @@
 
 ## 安装应用
 
-`POST /api/v1/app-catalog`，请求体 `{"compose": "<compose 文件全文>", "trusted": false}`：
+`POST /api/v1/app-catalog`，请求体 `{"compose": "<compose 文件全文>", "grants": ["gateway"]}`：
 
 - 文件按[应用格式](../reference/app-format.md)检查，与 `gpuworks app lint` 用的是同一份检查。有问题时什么都不安装，返回 422 `APP_FILE_INVALID`，`problems` 列出每一处问题的位置（`path`、`line`、`column`）、稳定的码（如 `APP_SCHEMA_UNSUPPORTED`）、参数和英文说明。
 - 应用以文件里的 `name` 安装；同名的、管理员导入的应用被替换。替换后内容有变化时，这个应用的每个实例都换一代（`generation` 加一），节点按新内容重建容器——改了文件就再导入一次，这是开发应用时的循环。响应的 `recreated_instances` 按名字列出换代的实例。
 - 新内容要的东西，平台能自己给的就在同一个事务里给已有实例：新声明了 `web`、`gateway` 或 `calls` 而实例还没有对应的端口时，按创建实例的同一套规则在它的节点上分配网页端口或节点本地端点端口，`recreated_instances[].assigned` 写明给了什么（`web_port`、`endpoint_port`）；网关 key 每个实例创建时就有。平台给不了的就拒绝导入：新内容要存数据（`x-gpuworks.data`）而有实例创建时没选存储，返回 409 `APP_INSTANCES_LACK_STORAGE`，`instances` 列出每个缺存储的实例，什么都不安装——删除这些实例后选存储重建，或者保留原来的声明。去掉 `data`、`gateway`、`calls` 不需要什么，实例保留它已有的存储和端口。
 - 内容没变的导入什么都不做，也不重启实例：响应带 `notice`（码 `APP_IMPORT_UNCHANGED`）和 `restart_instances`（重启会重建的实例）。节点上已有镜像的 tag 就不会重新拉取，所以同一个 tag 重建的镜像只有在实例重启后才会用上，而且只在本机已重建过的节点上；控制台的导入对话框据此提供「重启实例」。发给别人用的镜像每次构建都换 tag。
-- `trusted` 表示信任这个应用：只有被信任、且常驻服务声明了 `web.base_path: true` 的应用，网页才会放在控制台同源的路径下（入口方式 `path`）；其他有网页的应用各用一个独立端口（入口方式 `port`）。入口方式由平台算出，不存储，见应用列表的 `entry_mode`。
+- `grants` 是你授予的权限，文件声明的需要授权的权限都要在里面（`console_origin` 除外），见[批准应用的权限](#批准应用的权限)。只有被授予 `console_origin`（常驻服务声明了 `web.base_path: true`）的应用，网页才会放在控制台同源的路径下（入口方式 `path`）；其他有网页的应用各用一个独立端口（入口方式 `port`）。入口方式由平台算出，不存储，见应用列表的 `entry_mode`。
 - 随平台提供的内置应用（`source: builtin`）不能替换也不能删除，同名导入返回 409 `APP_BUILTIN`；请换一个名字导入你的版本。
 
-`GET /api/v1/app-catalog` 列出已安装的应用：名称、中英文标题与说明、来源、是否信任、是否有常驻服务、入口方式、需要的能力（模型网关、代码沙箱、数据存储）、它的任务及其参数、实例数，以及能否卸载（`removable`）。`DELETE /api/v1/app-catalog/{name}` 卸载一个应用；还有实例时返回 409 `APP_IN_USE`，随平台提供的内置应用返回 409 `APP_BUILTIN`。
+`GET /api/v1/app-catalog` 列出已安装的应用：名称、中英文标题与说明、来源、权限及其授权（`capabilities`；`trusted` 已弃用，等于 `console_origin` 已授予）、是否有常驻服务、入口方式、需要的能力（模型网关、代码沙箱、数据存储）、它的任务及其参数、实例数，以及能否卸载（`removable`）。`DELETE /api/v1/app-catalog/{name}` 卸载一个应用；还有实例时返回 409 `APP_IN_USE`，随平台提供的内置应用返回 409 `APP_BUILTIN`。
 
 ### 内置应用
 
-server 自带第一方应用 `acceptance`（验收测试：任务 `burn` 做 GPU 烤机，任务 `all-reduce` 做集合通信测试，一个页面列出两者的运行记录）与 `evalscope`（EvalScope 模型评测，见下文[示例](#打开实例的网页)），它们的 compose 文件编译在 server 里，源码在仓库的 `apps/` 目录。server 每次启动时安装它们：来源 `builtin`、被信任；文件有变化（升级了 server）时替换，它们的实例换一代、按新内容重建容器；文件没变时什么都不做。管理员导入过同名应用时，内置应用不覆盖它，server 日志里记一条跳过。
+server 自带第一方应用 `acceptance`（验收测试：任务 `burn` 做 GPU 烤机，任务 `all-reduce` 做集合通信测试，一个页面列出两者的运行记录）与 `evalscope`（EvalScope 模型评测，见下文[示例](#打开实例的网页)），它们的 compose 文件编译在 server 里，源码在仓库的 `apps/` 目录。server 每次启动时安装它们：来源 `builtin`、被授予它们声明的全部权限；文件有变化（升级了 server）时替换，它们的实例换一代、按新内容重建容器；文件没变时什么都不做。管理员导入过同名应用时，内置应用不覆盖它，server 日志里记一条跳过。
 
 新版 server 不再自带某个内置应用时：它没有实例就被卸载；还有实例就保留下来，实例照常运行，`removable` 变为 `true`，删除全部实例后可以像导入的应用一样卸载。
 
 内置应用的镜像（`gpuworks/app-acceptance:<版本>`、`gpuworks/app-evalscope:<版本>`）要能从节点拉取，拉取失败时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败；离线环境请先在拉取设置里配置能拿到这些镜像的来源。
+
+## 批准应用的权限
+
+导入一个应用（或者导入它的新版本）就是批准它要的东西。平台从文件里读出应用声明的权限（完整列表与读法见[应用格式](../reference/app-format.md#权限)），其中需要授权的由你逐项授予，仅供了解的只是告诉你应用做什么：
+
+| 权限 | 是什么 | 风险 |
+|---|---|---|
+| `console_origin` | 页面放在控制台同源的 `/app/<实例名>/` 下 | 页面的脚本能以当前登录的管理员身份调用控制台接口。不授予时应用改用独立的入口端口，照样能用 |
+| `gateway` | 经网关调用已部署的模型 | 以创建实例的管理员身份调用模型、读该用户的批处理，产生用量 |
+| `calls` | 调用其他应用实例声明的 API | 能读写其他应用经 API 公开的数据 |
+| `sandbox` | 经受限的 Docker API 在节点上启动沙箱容器 | 在节点上运行任意镜像（有资源上限） |
+| `platform.jobs` | 自己发起、取消本实例的任务执行 | 能在空闲卡上自动跑任务，占用 GPU |
+| `privileged` | 以特权容器运行 | 容器能看到宿主机的全部设备、能改动宿主机：等于把这台主机交给应用 |
+| `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages` | 仅供了解：存数据、任务占卡、跨节点、主机网络、提供 API、提供页面 | 不需要批准 |
+
+导入前先预览：`POST /api/v1/app-catalog/preview`，请求体 `{"compose": "<文件全文>"}`，什么都不改，返回文件的问题（同导入的）、应用的名称与标题、每个权限 `{name, risky, granted}`（`granted` 是同名已安装应用现在的授权），以及导入会带来的变化：是不是新应用、文件是否没变、`capabilities_added`（需要授权而现在没有授予的）、每个实例的结果 `effect`（`restart` 重建容器、`none`、`blocked` 缺 `lacks` 里的东西、导入会被拒绝）。控制台的导入对话框据此让你逐项勾选。
+
+导入时在 `grants` 里列出你授予的权限名。文件声明的每个需要授权的权限都要授予，否则导入失败（409 `APP_GRANTS_MISSING`，`missing` 列出缺的）；只有 `console_origin` 可以不授予，这时应用用独立的入口端口。授权按应用记录，导入时整体替换成你这次授予且文件声明的那些。新版本多声明了需要授权的权限，就要重新授予；同一份文件换了授权（比如收回 `console_origin`）也算变化，实例换一代、按新的入口方式重建。随平台提供的内置应用由平台授予它声明的全部权限，升级带来的新权限也一样。
+
+平台在每一处都按授权放行：入口方式、模型网关、调用其他应用、沙箱、平台 API 和特权容器。声明了却没有授权的（例如从旧版本升级、文件读不出时只保留了 `console_origin`），对应的请求被拒绝，实例以 `APP_GRANT_MISSING` 失败，重新导入并授权即可。旧版本里的「信任」在升级时变成 `console_origin` 授权，应用声明的其他需要授权的权限一并授予（它们当初是管理员按旧规则安装的）。
 
 ## 创建实例
 
@@ -72,11 +92,11 @@ agent 另外设置节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环�
 
 有网页的实例按入口方式打开，列表与详情里的 `entry_mode` 给出方式，`entry_path`、`entry_port` 给出地址。
 
-**入口方式 `path`：控制台同源的 `/app/<实例名>/`。** 只有被信任（安装时 `trusted: true`）、且常驻服务声明了 `web.base_path: true` 的应用用这种方式。实例以 `GPUWORKS_BASE_PATH=/app/<实例名>` 启动，自己在这个前缀下提供页面；平台原样转发路径，不去掉前缀。打开它要用控制台的登录会话（会话 cookie），这一版只对管理员开放：没登录的浏览器被带到登录页（`/login?next=<原路径>`），非管理员回 403。`/app/<实例名>` 会 308 到 `/app/<实例名>/`；实例没在运行时是一个简短的 503 页面。
+**入口方式 `path`：控制台同源的 `/app/<实例名>/`。** 只有被授予 `console_origin`（常驻服务声明了 `web.base_path: true`）的应用用这种方式。实例以 `GPUWORKS_BASE_PATH=/app/<实例名>` 启动，自己在这个前缀下提供页面；平台原样转发路径，不去掉前缀。打开它要用控制台的登录会话（会话 cookie），这一版只对管理员开放：没登录的浏览器被带到登录页（`/login?next=<原路径>`），非管理员回 403。`/app/<实例名>` 会 308 到 `/app/<实例名>/`；实例没在运行时是一个简短的 503 页面。
 
-**信任意味着什么。** 同源的页面与控制台共享一个源：它的脚本能以当前管理员的身份调用控制台的接口（浏览器会带上会话 cookie，HttpOnly 只挡住脚本读取 cookie 本身）。所以只有你信任它的代码时才把应用标为信任。平台转发时去掉了它能直接拿到的凭据：请求里的平台 cookie（会话 cookie 及所有 `gpuworks_` 开头的 cookie）和 `Authorization` 头不会到达应用；应用只能为自己的前缀设置 cookie（不带路径的补上 `/app/<实例名>/`，路径在前缀外、带 `Domain`、或与平台 cookie 同名的都丢弃），`Service-Worker-Allowed` 与 `Clear-Site-Data` 响应头被去掉。设计取舍见 [ADR 0112](../adr/0112-app-web-entries.md)。
+**授予 `console_origin` 意味着什么。** 同源的页面与控制台共享一个源：它的脚本能以当前管理员的身份调用控制台的接口（浏览器会带上会话 cookie，HttpOnly 只挡住脚本读取 cookie 本身）。所以只有你信任它的代码时才授予 `console_origin`。平台转发时去掉了它能直接拿到的凭据：请求里的平台 cookie（会话 cookie 及所有 `gpuworks_` 开头的 cookie）和 `Authorization` 头不会到达应用；应用只能为自己的前缀设置 cookie（不带路径的补上 `/app/<实例名>/`，路径在前缀外、带 `Domain`、或与平台 cookie 同名的都丢弃），`Service-Worker-Allowed` 与 `Clear-Site-Data` 响应头被去掉。设计取舍见 [ADR 0112](../adr/0112-app-web-entries.md)。
 
-**入口方式 `port`：每个实例一个入口端口、一个独立的源。** 不被信任、或不支持子路径的应用用这种方式，页面拿不到控制台的会话。入口端口池默认关闭，在 server.yaml 里用 `apps_listen` 打开（见[配置参考](../reference/configuration.md)），例如：
+**入口方式 `port`：每个实例一个入口端口、一个独立的源。** 没有被授予 `console_origin`、或不支持子路径的应用用这种方式，页面拿不到控制台的会话。入口端口池默认关闭，在 server.yaml 里用 `apps_listen` 打开（见[配置参考](../reference/configuration.md)），例如：
 
 ```yaml
 apps_listen: ["0.0.0.0:28801-28810"]
@@ -86,7 +106,7 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 **应用怎么知道是谁。** 两种方式下，平台转发的每个请求都带 `X-GPUWorks-Identity` 头，说明发起请求的账号，用实例自己的密钥（`GPUWORKS_IDENTITY_SECRET`）签名，有效 60 秒；浏览器自己带来的同名头会被替换。格式与校验方法见[应用格式](../reference/app-format.md#身份头)。
 
-**示例：模型评测应用。** 内置应用 `evalscope`（源码在仓库的 [`apps/evalscope`](../../apps/evalscope/README.md)）是一个完整的例子：常驻服务带两个界面（Eval Studio 与 EvalScope 原版界面）、模型网关、代码沙箱和数据目录，声明 `web.base_path: true`，作为内置应用被信任，所以在 `/app/<实例名>/` 下打开（入口方式 `path`）；它没有任务，不需要 GPU。它在有 `GPUWORKS_IDENTITY_SECRET` 时对健康检查以外的每个请求校验身份头、拒绝跨源的写请求，并把生成的报告等 HTML 放在沙箱 CSP 下，避免它们在控制台的源里执行脚本。不经平台时在它的目录里 `docker compose up` 即可运行。
+**示例：模型评测应用。** 内置应用 `evalscope`（源码在仓库的 [`apps/evalscope`](../../apps/evalscope/README.md)）是一个完整的例子：常驻服务带两个界面（Eval Studio 与 EvalScope 原版界面）、模型网关、代码沙箱和数据目录，声明 `web.base_path: true`，作为内置应用被授予 `console_origin`，所以在 `/app/<实例名>/` 下打开（入口方式 `path`）；它没有任务，不需要 GPU。它在有 `GPUWORKS_IDENTITY_SECRET` 时对健康检查以外的每个请求校验身份头、拒绝跨源的写请求，并把生成的报告等 HTML 放在沙箱 CSP 下，避免它们在控制台的源里执行脚本。不经平台时在它的目录里 `docker compose up` 即可运行。
 
 ## 实例的状态
 
@@ -251,6 +271,20 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 任务执行占着的卡，推理放置看不到；任务执行一结束（成功、失败、取消），卡立即释放。
 
+### 按规则选卡、厂商与显存
+
+发起时可以不指名卡，而用 `gpus` 给一条规则，在占卡的同一个事务里从当时空闲的卡中选（不会出现先读后占的竞争）：`{"rule": "all_idle"}` 拿这个节点上任务能用的全部空闲卡（至少 `gpus.min` 张），`{"rule": "count", "count": N}` 拿编号最小的 N 张。`gpus` 与 `gpu_indexes` 同时给回 400 `APP_JOB_GPUS_INVALID`；空闲卡不够回 409 `APP_JOB_CARDS_SHORT`。跨节点执行时每个 rank 在自己的节点上选，然后照常要求各 rank 卡数相同（`APP_JOB_RANK_GPUS_MISMATCH` 指出哪个 rank）；`{"rule": "all_idle", "equalize": true}` 把每个 rank 截到最少的那个数（保留编号小的）。卡忙时没有排队，照样 409，由调用方重试。执行显示实际拿到的卡。
+
+任务可以在 `x-gpuworks.job.gpus` 里写 `vendors`（只用这些厂商的卡）和 `min_memory_gib`（每张卡至少的显存）。发起表单把不合要求的卡标为不可用（`reason` 为 `vendor` 或 `memory`），没有可用卡的节点也写着这两个原因；指名这样的卡回 409 `APP_JOB_CARD_INELIGIBLE`，规则会跳过它们。
+
+### 执行分组
+
+发起时可以带 `group`（`[a-z0-9][a-z0-9_-]{0,62}`）把几次执行归为实例的一个执行分组：列表可以按 `?group=` 和 `?state=` 筛选，`GET /api/v1/app-instances/{id}/job-run-groups/{group}` 给出分组概况（各状态的个数、没结束的个数、最早与最晚的创建时间、最后的结束时间），`POST .../job-run-groups/{group}/cancel` 在一个事务里取消组里所有没结束的执行。平台不给组里的执行排先后：先后、预设和「全部运行」是应用自己的事。保留按整组算：一个实例保留最新的 200 个已结束执行，跨过这个数的那一组整组保留，有执行没结束的组不删，总数超过 2000 时从最旧的已结束分组整组删起，所以应用读回一个分组时不会只剩一部分。
+
+### 应用自己发起的执行
+
+声明了 `x-gpuworks.platform: [jobs]` 并被授予 `platform.jobs` 的应用，可以经平台 API 为自己的实例发起、列出、取消执行（见[应用格式](../reference/app-format.md#平台-api)）。这些执行与控制台发起的一样出现在列表里，`created_via` 为 `app`；应用转交了用户身份时 `created_by` 是那个用户，否则为 null；控制台发起的是 `console` 与当前登录的用户。一个实例经平台 API 发起、还没结束的执行至多 64 个。
+
 ### 跨多个节点运行
 
 声明了 `x-gpuworks.job.nodes`（`max` 大于 1，见[应用格式](../reference/app-format.md#多节点任务)）的任务可以在几个节点上同时运行一次：每个节点一个容器，叫一个 **rank**，rank 0 是 master。只能在平台上这样运行；不经平台时 `docker compose run` 只跑单节点。
@@ -279,6 +313,8 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 `exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
 
 结果留在应用的数据目录里，由应用自己的页面展示；平台只有退出码和日志。任务声明了 `x-gpuworks.job.result_page` 时，每个任务执行带 `result_url`——控制台里展示这一次执行的页面 `/apps/open/<实例名>/<页面>?<参数>=<任务执行 ID>`，控制台的「查看结果」直接打开它；没有时为空串，「查看结果」打开实例。
+
+**结构化结果。** 任务可以在退出前写一个[结果文件](../reference/app-format.md#结果文件)：结论（`pass`、`warn`、`fail`）、一个最值得看的数（headline）和逐项检查（关于节点、某张卡或链路，带码、参数和测量值）。执行的 `result` 显示它（跨节点执行显示各 rank 最差的结论与 rank 0 的 headline，各 rank 的在 `ranks[].result`），列表里只带结论与 headline。文件不合格时执行照样按退出码结束，`result_warnings` 里有 `APP_JOB_RESULT_INVALID` 说明哪里不对；结论与退出码不一致时照原样记录并标为 `consistent: false`，成败仍以退出码为准。`GET /api/v1/nodes/{uuid}/job-results` 按卡列出这个节点最近的检查（跨应用），节点页用它显示每张卡最近一次验收的结果。
 
 ### 日志
 

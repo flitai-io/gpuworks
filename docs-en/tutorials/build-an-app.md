@@ -150,10 +150,10 @@ On the console's Inference → Apps page, click Import app at the top right and 
 
 ![The import dialog lists the file's two problems; nothing was installed](../assets/screenshots/en/app-tutorial-import-problems.png)
 
-Importing through the API is the same thing; the body is the file's text and whether to trust it:
+Importing through the API is the same thing; the body is the file's text and the permissions you grant it (at this point the file declares only `web.base_path`, which is `console_origin`):
 
 ```bash
-jq -Rs '{compose: ., trusted: true}' compose.yaml \
+jq -Rs '{compose: ., grants: ["console_origin"]}' compose.yaml \
   | curl -s -X POST -H "Authorization: Bearer $GPUWORKS_TOKEN" -H 'Content-Type: application/json' \
       -d @- https://gpuworks.example.com/api/v1/app-catalog \
   | jq -c '{name: .app.name, created, recreated, entry_mode: .app.entry_mode}'
@@ -165,16 +165,16 @@ jq -Rs '{compose: ., trusted: true}' compose.yaml \
 
 With problems it returns 422 `APP_FILE_INVALID`, and `problems` match lint's output one for one (`path`, `line`, `column`, `code`).
 
-### Trust Decides the Entry
+### Permissions Decide the Entry
 
-"Trust this app" (`trusted`) is unchecked by default. It decides how the page opens (`entry_mode`):
+On import the platform lists the permissions the file declares, and you grant the risky ones one by one (see [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限)). Of them `console_origin` is not granted by default, and it decides how the page opens (`entry_mode`):
 
 | | Where the page is | `GPUWORKS_BASE_PATH` |
 |---|---|---|
-| Trusted, and `web.base_path: true` (`path`) | `/app/<instance name>/` on the console's own origin, with the console's sign-in session | `/app/<instance name>` |
+| Declares `web.base_path: true` and granted `console_origin` (`path`) | `/app/<instance name>/` on the console's own origin, with the console's sign-in session | `/app/<instance name>` |
 | Any other app with a web page (`port`) | An entry port and an origin of its own per instance; the server must open a port pool in `apps_listen` | `/` |
 
-A page on the console's origin can call the console's API as the signed-in administrator, so trust only apps whose code has been reviewed. Your own app under development can be trusted; an app you got from someone else starts untrusted. See [Opening an instance's web page](../how-to/run-apps.md#打开实例的网页).
+A page on the console's origin can call the console's API as the signed-in administrator, so grant `console_origin` only to apps whose code has been reviewed. Your own app under development can have it; an app you got from someone else starts without it and still opens on a port of its own. See [Opening an instance's web page](../how-to/run-apps.md#打开实例的网页).
 
 ### Create an Instance and Open It
 
@@ -595,7 +595,7 @@ A job run canceled while running (`POST /api/v1/app-job-runs/<ID>/cancel`) ends 
 
 **What changes on a real GPU node.** The GPUs column above is 0: the node used for the screenshots had no real GPU device to inject. On an NVIDIA node with the NVIDIA Container Toolkit, the platform injects the chosen card into the container, the job's first line lists the `/dev/nvidia<N>` it can see, and the GPUs column is the number of cards granted; while the run lasts the card takes no inference placement, and it is released as soon as the run ends.
 
-**Opening the results of one run.** The example's resident service has a page `run` that takes a parameter `id` (step 7); the job ends with:
+**Opening the results of one run.** The example's resident service has a page `run` that takes a parameter `id` (step 9); the job ends with:
 
 ```yaml
         result_page: run
@@ -603,7 +603,58 @@ A job run canceled while running (`POST /api/v1/app-job-runs/<ID>/cancel`) ends 
 
 and the platform fills that parameter with the run's ID (`GPUWORKS_JOB_RUN_ID` inside the job, which also names the result file): the job run carries `result_url`, and Open results in the job run's details opens `/apps/open/hello/run?id=<job run ID>` directly; without it, it opens the instance's home page. The page must take exactly one required `string` parameter, or lint reports `APP_JOB_RESULT_PAGE_PARAMS`; a name that is not a declared page is `APP_JOB_RESULT_PAGE_UNKNOWN`.
 
-## Step 7: Optional Capabilities
+## Step 7: Write a Result File
+
+The results on the app's page are the app's own; the platform also takes a small structured result, shown beside the job run and gathered by card on the node page. Before it exits the job writes it to `$GPUWORKS_RESULT_FILE`: the platform binds a directory of each run's own into the container, and the variable is the path of `result.json` in it; without the platform it is empty and nothing is written. The example's job writes one as it ends:
+
+```go
+func writeResultFile(getenv func(string) string, r result, passed bool) {
+	path := getenv("GPUWORKS_RESULT_FILE")
+	if path == "" {
+		return
+	}
+```
+
+It holds a verdict, one figure worth showing and checks (the full format: [Result file](../reference/app-format.md#结果文件)). A few rules: **the exit code still decides success**, the file only explains; write the file whole (a temporary file, then a rename); write cards by their host index: the container's card i is item i of `$GPUWORKS_GPU_INDEXES`, so the app reports the card numbers the console shows. A file that does not pass is not taken, the run still ends by its exit code, and its details gain an `APP_JOB_RESULT_INVALID` saying what was wrong.
+
+Import again, run "Greet" once, and the job run's details carry a `result`:
+
+```bash
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
+  https://gpuworks.example.com/api/v1/app-job-runs/jobrun-e27bd88255c8 | jq -c '.result'
+```
+
+```text
+{"verdict":"pass","consistent":true,"headline":{"label":{"en":"Greetings","zh":"问候次数"},"value":3,"unit":""},"checks":[{"id":"greet","status":"pass","entity":{"kind":"node","gpu_index":null},"code":"","params":{},"metrics":[{"name":"steps","value":3,"unit":""}],"title":{"en":"","zh":""}}]}
+```
+
+## Step 8: Start Your Own Job Runs from the Resident Service
+
+One user action is often more than one job: a suite of acceptance tests, a few parameter sets run together. That orchestration stays in the app, and the platform gives the resident service an interface to start job runs of **its own instance**. The resident service's `environment` references two platform variables, and the end of its `x-gpuworks` declares that it uses the platform API:
+
+```yaml
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+```
+
+```yaml
+          zh: "任务结果（只读）"
+      platform: [jobs]
+```
+
+On import the administrator grants `platform.jobs` (it can run jobs on idle cards by itself). The example's page gains a button "Run 3 greetings as a group": it starts three "Greet" runs through the platform API in one run group, each on an idle card the platform picks, forwarding the identity of whoever pressed it:
+
+```go
+		req.Header.Set("Authorization", "Bearer "+p.token)
+		req.Header.Set("Content-Type", "application/json")
+		if identity != "" {
+			req.Header.Set("X-GPUWorks-On-Behalf-Of", identity)
+		}
+```
+
+The body is the console's start request plus `group` and the card rule `{"rule": "count", "count": 1}`. The platform records these runs as `created_via: "app"`, with `created_by` the user who pressed the button; the console's job run list shows them like any other, filters by group and cancels a whole group. With too few cards the third answers 409 `APP_JOB_CARDS_SHORT` and the page shows it: the platform does not queue, and when to retry is the app's call. The whole interface (listing nodes, reading a group, cancelling, a log tail): [Platform API](../reference/app-format.md#平台-api).
+
+## Step 9: Optional Capabilities
 
 Each part below adds to `compose.yaml` and passes `gpuworks app lint`; the example app itself uses only the API and page.
 
@@ -806,8 +857,8 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 7a41f03aaec64d7d1e88f680313e42c1d8dc232846958951e75c48fb70b1dd3d ## Step 1: A Minimal Web App -->
 <!-- translation-source-sha256: 5cdd567ed660451177f39ba3a3cf622d68214727da7541844680f76d0d729f6b ## Step 2: Make It Platform-Ready -->
 <!-- translation-source-sha256: f48da774055e4f98bd18ed6b5c7065b4a6c61b9b28af3ae9f74067aebbbdb309 ## Step 3: Install and Iterate -->
-<!-- translation-source-sha256: 04f933f9d420257368530d6dd2dc5c790ab64536ae50b33e042a07108e50b8ba ### Import -->
-<!-- translation-source-sha256: d03d9cb59add8e48996e4a6eec57d372da0cc04b461299cea971d6f188db1c59 ### Trust Decides the Entry -->
+<!-- translation-source-sha256: 38ad8e760976a3a7de6acf2e7a7b8d20065d4196fd6fb065c867438a792778b4 ### Import -->
+<!-- translation-source-sha256: e58d8708f8f9207004b1ea1bd1c8d1c39a83d1e422d87a68de9fdb2b00fa297c ### Permissions Decide the Entry -->
 <!-- translation-source-sha256: ff78f148800d53dfc3b82de22d1bfa5a988c5943821faa7438d771468e149d54 ### Create an Instance and Open It -->
 <!-- translation-source-sha256: 794c74af806f6b2a6701d6d0dac4f5715ad728ca3f37e771acee8676f27f4958 ### Health Check: the Platform Probes the Port's Root -->
 <!-- translation-source-sha256: 8fa9b67e4240135b7d9862616f5d13172cf41142b3f770184907028b5dbc936c ### When You Change the Code -->
@@ -820,8 +871,10 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: cf7f9407506ebe3c494be090cd30816789728c9756d9edec063da2a2d12f126f ## Step 6: Add a Job -->
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
 <!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0121e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
-<!-- translation-source-sha256: 9cceda4cc0f738684e8da5160dfed89f9e3caddaff393e741a33e048a80487b7 ### Run It on the Platform -->
-<!-- translation-source-sha256: a6305c97bfc98b694f8e17ef5929f7b4ca294d816b49c0358b8000c1a68082fd ## Step 7: Optional Capabilities -->
+<!-- translation-source-sha256: 1ba4601077a748aacf3bf942ae26af0968ca035372bcbc64fcfa06dd70d09600 ### Run It on the Platform -->
+<!-- translation-source-sha256: 085e369346b35a1a5c4f7e7a77438d196eba80f62609752cbff5c955cc148433 ## Step 7: Write a Result File -->
+<!-- translation-source-sha256: ed64cf9658bb01978988033deadc24f099dea0c5707ce75ef6b8db268445ffac ## Step 8: Start Your Own Job Runs from the Resident Service -->
+<!-- translation-source-sha256: 4ab12ae884aef91d99d43084deeb77c972ac045fcc562850b24ae1c3feec26e5 ## Step 9: Optional Capabilities -->
 <!-- translation-source-sha256: 9af0fd24244af3f397b8481947cea2763d31e324b474cc521e365c802dbb04d5 ### Calling Deployed Models -->
 <!-- translation-source-sha256: 6ddc2d4851aceae4293b11c9c0758aa101a03ead889838b7e62dbf847d48d87a ### Multi-Node Jobs and shm_size -->
 <!-- translation-source-sha256: 51a3963e7869d196a03b0a3a5d4a7798911a1f93263e8ac24964d4c46ac5b71e ### Offering an API and Pages to Other Apps -->
