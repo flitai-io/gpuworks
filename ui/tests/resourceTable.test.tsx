@@ -77,13 +77,6 @@ test("the name column leads frozen left and the actions column trails frozen rig
   assert.equal(table.style.width, "510px", "the scroll width is the sum of the shown columns");
 });
 
-test("wide resource tables scroll horizontally and leave vertical scrolling to the page", () => {
-  renderTable({ data: rows.slice(0, 1) });
-  const frame = screen.getByRole("table").closest('[data-slot="table-container"]');
-  assert.ok(frame?.classList.contains("overflow-x-auto"), "wide columns can scroll into view");
-  assert.ok(frame?.classList.contains("overflow-y-hidden"), "row hover cannot show a vertical scrollbar");
-});
-
 test("the page size can be changed and is remembered", async () => {
   renderTable();
   assert.equal(firstCells().length, 20);

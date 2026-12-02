@@ -115,7 +115,7 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
       </div>
       <div className="relative" aria-busy={switching || undefined}>
       {switching && rows.length > 0 && <div className="absolute inset-0 z-10 flex items-start justify-center bg-surface-floating/60 pt-10"><Spinner label={t("batchUpgrade.loadingRun")} /></div>}
-      <Table size="sm" className="table-fixed" containerClassName="max-w-full overflow-x-auto overflow-y-hidden" style={{ width: TABLE_WIDTH, minWidth: "100%", tableLayout: "fixed" }}>
+      <Table size="sm" className="table-fixed" containerClassName="max-w-full overflow-x-auto" style={{ width: TABLE_WIDTH, minWidth: "100%", tableLayout: "fixed" }}>
         <TableHeader>
           <TableRow>
             <TableHead style={{ width: COLUMN_WIDTHS.node }}>{t("batchUpgrade.columns.node")}</TableHead>

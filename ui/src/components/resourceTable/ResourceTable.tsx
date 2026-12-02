@@ -336,7 +336,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
           never falls back to 12px; second lines are 12px by their own class. */}
       {/* Separate borders: with collapsed ones Chrome paints row rules under the
           opaque sticky cells, so the name and action columns lost them. */}
-      <Table variant="bordered" size="md" className="border-separate border-spacing-0" containerClassName="max-w-full overflow-x-auto overflow-y-hidden [container-type:inline-size]" style={{ tableLayout: "fixed", width: totalWidth, minWidth: "100%" }} aria-busy={loading}>
+      <Table variant="bordered" size="md" className="border-separate border-spacing-0" containerClassName="max-w-full overflow-x-auto [container-type:inline-size]" style={{ tableLayout: "fixed", width: totalWidth, minWidth: "100%" }} aria-busy={loading}>
         <TableHeader><TableRow>
           {rowSelection && <TableHead style={{ width: 48, position: "sticky", left: 0, zIndex: 2, background: "var(--surface-raised)" }}><Checkbox aria-label={t("resourceTable.selectPage")} checked={table.getIsAllPageRowsSelected()} indeterminate={table.getIsSomePageRowsSelected()} onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)} /></TableHead>}
           {expandable && <TableHead style={{ width: 36, position: "sticky", left: rowSelection ? 48 : 0, zIndex: 2, background: "var(--surface-raised)" }} />}

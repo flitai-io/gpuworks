@@ -87,6 +87,11 @@ test("moving the pointer over the body marks the nearest row active until the po
   fireEvent.mouseMove(container, { clientX: 10, clientY: 90 });
   await waitFor(() => assert.ok(rows[2].classList.contains("is-active")));
   assert.ok(!rows[1].classList.contains("is-active"));
+  await waitFor(() => {
+    const highlight = container.querySelector('[data-slot="table-hover-highlight"]');
+    assert.equal(Number.parseFloat(highlight?.getAttribute("y") ?? ""), rows[2].offsetTop);
+    assert.equal(Number.parseFloat(highlight?.getAttribute("height") ?? ""), rows[2].offsetHeight);
+  });
   fireEvent.mouseLeave(container);
   await waitFor(() => assert.ok(rows.every((row) => !row.classList.contains("is-active"))));
 });

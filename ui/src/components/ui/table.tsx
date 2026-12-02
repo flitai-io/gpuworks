@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useEffect, useMemo, createContext, useContext, forwardRef, type ReactNode, type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes, } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { spring } from "@/lib/springs";
@@ -30,30 +30,26 @@ const Table = forwardRef<HTMLTableElement, TableProps>(({ children, className, v
         measureItems();
     }, [measureItems, children]);
     const activeRect = activeIndex !== null ? itemRects[activeIndex] : null;
+    const highlight = activeRect && {
+        attrX: activeRect.left,
+        attrY: activeRect.top,
+        width: activeRect.width,
+        height: activeRect.height,
+    };
     const contextValue = useMemo(() => ({ registerItem, activeIndex, variant, size }), [registerItem, activeIndex, variant, size]);
     return (<TableContext.Provider value={contextValue}>
-        <div ref={containerRef} data-slot="table-container" className={cn("relative", variant === "bordered" && "max-w-full overflow-x-auto rounded-md border border-border", containerClassName)} onMouseEnter={handlers.onMouseEnter} onMouseMove={handlers.onMouseMove} onMouseLeave={handlers.onMouseLeave}>
-          {/* Hover background */}
+        <div ref={containerRef} data-slot="table-container" className={cn("relative", variant === "bordered" && "max-w-full overflow-x-auto rounded-xl border border-border", containerClassName)} onMouseEnter={handlers.onMouseEnter} onMouseMove={handlers.onMouseMove} onMouseLeave={handlers.onMouseLeave}>
+          {/* SVG paint keeps the animated highlight out of the scrollable layout. */}
           <AnimatePresence>
-            {activeRect && (<motion.div key={sessionRef.current} className="absolute bg-hover pointer-events-none" initial={{
-                opacity: 0,
-                top: activeRect.top,
-                left: activeRect.left,
-                width: activeRect.width,
-                height: activeRect.height,
-            }} animate={{
-                opacity: 1,
-                top: activeRect.top,
-                left: activeRect.left,
-                width: activeRect.width,
-                height: activeRect.height,
-            }} exit={{ opacity: 0, transition: spring.fast.exit }} transition={{
+            {highlight && (<svg key={sessionRef.current} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 size-full overflow-visible">
+                <motion.rect data-slot="table-hover-highlight" className="fill-hover" initial={{ ...highlight, opacity: 0 }} animate={{ ...highlight, opacity: 1 }} exit={{ opacity: 0, transition: spring.fast.exit }} transition={{
                 ...spring.fast,
                 opacity: { duration: spring.fast.duration },
-            }}/>)}
+            }}/>
+              </svg>)}
           </AnimatePresence>
 
-          <table ref={ref} data-slot="table" className={cn("w-full border-collapse", size === "sm" ? "text-label" : "text-body", variant === "bordered" && "text-left", className)} {...props}>
+          <table ref={ref} data-slot="table" className={cn("w-full border-collapse tabular-nums", size === "sm" ? "text-label" : "text-body", variant === "bordered" && "text-left", className)} {...props}>
             {children}
           </table>
         </div>

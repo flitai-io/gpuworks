@@ -197,7 +197,7 @@ export default function ProviderResources({ provider, kindInfo, refreshKey, entr
         </Notice>
       )}
       {hpc.loadError && <Notice tone="danger" title={t("hpc.loadFailed")} children={hpc.loadError} action={<Button variant="secondary" size="sm" onClick={() => hpc.load({ fresh: true })}>{t("instances.retry")}</Button>} />}
-      <Table variant="bordered" size="md" containerClassName="overflow-y-hidden" aria-busy={instances === null || (hasClusters && clusters.clusters === null) || (hasHPC && hpc.clusters === null)}>
+      <Table variant="bordered" size="md" aria-busy={instances === null || (hasClusters && clusters.clusters === null) || (hasHPC && hpc.clusters === null)}>
         <TableHeader>
           <TableRow>{titles.map(({ title, className }) => <TableHead key={title} className={`whitespace-nowrap ${className ?? ""}`}>{title}</TableHead>)}</TableRow>
         </TableHeader>

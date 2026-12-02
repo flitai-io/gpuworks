@@ -1310,6 +1310,66 @@
         "@base-ui/react@^1.4.1"
       ],
       "devDependencies": []
+    },
+    {
+      "items": [
+        "surfaces",
+        "tailwind-merge-tokens",
+        "utils",
+        "skeleton",
+        "springs",
+        "use-proximity-hover",
+        "table"
+      ],
+      "registryBase": "http://127.0.0.1:5211/r",
+      "cliVersion": "0.2.0-beta.18",
+      "files": [
+        "src/lib/tailwind-merge-tokens.ts",
+        "src/lib/utils.ts",
+        "src/components/ui/skeleton.tsx",
+        "src/lib/springs.ts",
+        "src/hooks/use-proximity-hover.ts",
+        "src/components/ui/table.tsx"
+      ],
+      "fileHashes": {
+        "src/lib/tailwind-merge-tokens.ts": {
+          "sourceHash": "291ce6646cc7dc435267a06af6eeb55183297da1e52cd546b327ab6196d10bfb",
+          "configHash": "6b72dd83797f16783b4ab17b9bfb1eab2d773d8c45449a40c0dbce2bb700f87c",
+          "installedHash": "64fb650f112da79633f41164f9433db6c4787a373206282e093fe2d598ba2d78"
+        },
+        "src/lib/utils.ts": {
+          "sourceHash": "cf9fc93475f659394ad472dd2fb8faabc46850604c3f556dc652143b741afa4f",
+          "configHash": "6b72dd83797f16783b4ab17b9bfb1eab2d773d8c45449a40c0dbce2bb700f87c",
+          "installedHash": "ad3b1397c01dd619a707c72b10aeec5062655003b9a66443b6c2bc8456300c95"
+        },
+        "src/components/ui/skeleton.tsx": {
+          "sourceHash": "25a6b53b732ae9ccd16164bceae5b263bbb7953006d66aad46f6f2891e62554a",
+          "configHash": "6b72dd83797f16783b4ab17b9bfb1eab2d773d8c45449a40c0dbce2bb700f87c",
+          "installedHash": "7b4f0da87bceef218455895664128f678567a46ff8d892ece007c87b6ffb103d"
+        },
+        "src/lib/springs.ts": {
+          "sourceHash": "ed42d0bca6bce0d36d79a70cb162e38be422a45ad70155c5d008946d8cf4823f",
+          "configHash": "6b72dd83797f16783b4ab17b9bfb1eab2d773d8c45449a40c0dbce2bb700f87c",
+          "installedHash": "5453027c1a35a2bb8879cfb883fc24ddebc041c59524095f8052d035df62be58"
+        },
+        "src/hooks/use-proximity-hover.ts": {
+          "sourceHash": "b62d8ad1767b64428022c1ea6f28ecf1d117ab24f3852724406bc2f16add4d2f",
+          "configHash": "6b72dd83797f16783b4ab17b9bfb1eab2d773d8c45449a40c0dbce2bb700f87c",
+          "installedHash": "9578c73a6880ca950ef2735a55d20f1e5f0b5a1cd0fb22fda90045f5b4c02591"
+        },
+        "src/components/ui/table.tsx": {
+          "sourceHash": "6fc626719ce6112c0826377878edece87540436eb8cd5aefe41b24c4bd2d5652",
+          "configHash": "6b72dd83797f16783b4ab17b9bfb1eab2d773d8c45449a40c0dbce2bb700f87c",
+          "installedHash": "a617b35256ca0ef631146ea041e8f98a1e29c179859f205261b578b02d1214a6"
+        }
+      },
+      "dependencies": [
+        "tw-animate-css@^1.4.0",
+        "clsx@^2.1.1",
+        "tailwind-merge@^3.4.0",
+        "motion@^12.42.2"
+      ],
+      "devDependencies": []
     }
   ]
 }

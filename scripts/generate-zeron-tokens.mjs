@@ -51,4 +51,4 @@ for (const [file, content] of [['ui/src/theme/zeron.generated.ts', ts]]) {
     if (readFileSync(path, 'utf8') !== content) throw new Error(`Stale generated tokens: ${file}`);
   } else writeFileSync(path, content);
 }
-console.log(`Zeron ${source.commit}: ${Object.keys(light).length} tokens per mode for antd and charts`);
+console.log(`Zeron ${source.tokenSnapshotCommit}: ${Object.keys(light).length} tokens per mode for antd and charts`);
