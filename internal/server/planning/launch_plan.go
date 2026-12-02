@@ -480,7 +480,13 @@ func componentSum(components []deploy.ComponentBinding, rank int) (int64, []Arti
 }
 
 func placementVariables(out Output, gpuCount, tp int, modelMount string) map[string]any {
-	return placement.RuntimeVariables(out.Placement, gpuCount, tp, modelMount)
+	variables := placement.RuntimeVariables(out.Placement, gpuCount, tp, modelMount)
+	// Launch supplies the inferred TP itself. Keep it distinct from a
+	// resolver declaration, which can also constrain the engine's command.
+	if _, declared := out.Placement.Variables[placement.VarTPSize]; !declared {
+		delete(variables, placement.VarTPSize)
+	}
+	return variables
 }
 
 // componentModelMount is the template component's primary mount a launch's

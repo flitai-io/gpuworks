@@ -1,6 +1,29 @@
 package messages
 
-import "gpuworks.ai/gpuworks/internal/proto"
+import (
+	"fmt"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+)
+
+const (
+	ErrorDistributedTemplateTPMismatch = "DISTRIBUTED_TEMPLATE_TP_MISMATCH"
+	ErrorDistributedTemplateLayout     = "DISTRIBUTED_TEMPLATE_LAYOUT"
+	ErrorDistributedTemplateResolver   = "DISTRIBUTED_TEMPLATE_RESOLVER"
+)
+
+// DistributedGPUCount reports the capacity of the rank that cannot fit the layout.
+func DistributedGPUCount(node string, available, required int) *ProductError {
+	return NewProductError(ErrorDistributedGPUCount, fmt.Sprintf("node %s has %d GPUs, the parallelism needs %d per node", node, available, required), map[string]any{"node": node, "available": available, "required": required})
+}
+
+// TemplateTPMismatch identifies the degree the placement or the final command
+// would use in place of the template's global tensor-parallel degree.
+func TemplateTPMismatch(required, actual int, source string) *ProductError {
+	return NewProductError(ErrorDistributedTemplateTPMismatch,
+		fmt.Sprintf("the template requires TP%d, but %s provides TP%d", required, source, actual),
+		map[string]any{"required": required, "actual": actual, "source": source})
+}
 
 // Product error codes of the deployment use cases (internal/server/deployment):
 // creating and evaluating a deployment, and the placement, model, image and

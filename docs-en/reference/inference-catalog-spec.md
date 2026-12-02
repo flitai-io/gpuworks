@@ -487,8 +487,8 @@ the vocabulary in `internal/server/placement/expand.go` and `internal/server/dep
 |---|---|---|
 | Any variable returned by the resolver | Placement result (a resolver returns `SP_DEGREE`; reference it as `${GPUWORKS_SP_DEGREE}`) | When a resolver exists |
 | `GPUWORKS_GPU_COUNT` | Number of GPUs allocated on this node (overrides a resolver-returned value with the same name) | Placement is determined |
-| `GPUWORKS_TP_SIZE` | Tensor parallelism for the entire deployment; a resolver-returned value takes precedence | Placement is determined |
-| `GPUWORKS_PP_SIZE` | **Intentionally has no default**: multi-node pipeline parallelism already has a single owner (the engine injects it based on node count); it can only be returned by the resolver | Only when returned by the resolver |
+| `GPUWORKS_TP_SIZE` | Resolver launch variable, defaulting to the deployment’s tensor-parallel degree | Placement is determined |
+| `GPUWORKS_PP_SIZE` | This template variable comes from the resolver. The engine's PP argument is injected from the solved deployment topology | Only when returned by the resolver |
 | `GPUWORKS_MODEL_PATH` | Mount path of the primary weights in the container (including a primary component or deployment override) | Always |
 | `GPUWORKS_SERVED_MODEL_NAME` | The deployment's served name, which the gateway and the health check send to the engine as `model` | Always |
 | `GPUWORKS_API_HOST` | Address the service binds to: `0.0.0.0` for callable, `127.0.0.1` for other engines | Always |
@@ -508,6 +508,9 @@ Rules:
 
 - **The resolver cannot return platform facts**: returning `MODEL_PATH`, `SERVED_MODEL_NAME`, `API_*`, `METRICS_PORT`, `NNODES`, `NODE_RANK`, `HEADLESS`, `NODE_ADDR`, `MASTER_*`, `PEERS_FILE`, or `PD_*`
   in resolver results causes an immediate error—the node, port, and rank are not yet available when the resolver runs.
+- **Multi-node tensor parallelism**. For ordinary distributed vLLM and SGLang deployments, the resolver can return a positive integer `DISTRIBUTED_TP_SIZE` to request a global TP. For older recipes that return only `TP_SIZE`, a value larger than the rank's card count also specifies global TP. A TP16 recipe on two eight-card nodes therefore runs with TP16/PP1.
+  Older values that fit on one node, including `TP_SIZE = gpu.count`, expand as before. The deployment can specify a cross-node TP and DP independently. Every rank must use all pinned cards.
+  Preview, create and multi-node edit validate each rank's expanded command. Restart checks the stored template against the actual allocation. vLLM's `-tp` and `-pp` aliases participate in argument injection and validation.
 - **Missing variables cause failure**: unresolved names in args / env / entrypoint / `pre_start_argv` cause deployment errors. A spec without a resolver
   that references a name outside the vocabulary (such as the typo `${NODE_RNAK}` or `${PP_SIZE}` without a resolver) is rejected during import. A single-node deployment
   that references `${MASTER_ADDR}` also fails instead of receiving an empty string.
@@ -844,7 +847,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 976c5f757c4398eddc3f8ce19c60b6a6b6db748335931649b2dd0f6939be82a3 ## What the Template Declares and What the Platform Provides -->
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
 <!-- translation-source-sha256: 8aa019b6e8ab20f918555f11275840ef6da3032607bd6140c43350c2e156f044 ## placement: Starlark Topology Derivation -->
-<!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
+<!-- translation-source-sha256: 8f22136c3d4346a2dc948ac383d72d0fbd3731f545c039f41e8266b11f237da0 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 <!-- translation-source-sha256: 337fd141dfd2b52db1656e6c86d6e8edf190f60f84c7666315f6e06f907847a7 ## api: External HTTP Contract -->

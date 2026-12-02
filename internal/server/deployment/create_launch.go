@@ -60,9 +60,9 @@ func (c *createState) materializeLaunch() error {
 			if launchErr != nil {
 				return invalid(launchErr)
 			}
-			c.distNodes, err = c.s.recommendDistributed(c.ctx, c.req, c.dp, c.eng, candidateLaunch, preview, model)
+			c.distNodes, c.rankVariables, err = c.s.recommendDistributed(c.ctx, c.req, c.dp, c.eng, candidateLaunch, preview, model)
 		} else {
-			c.distNodes, err = c.s.PrepareDistributedDeployRequest(c.req, c.dp)
+			c.distNodes, c.rankVariables, err = c.s.PrepareDistributedTemplateRequest(c.ctx, c.req, c.dp, c.eng.Name(), templatePlacementResolver(c.selection.Placement))
 		}
 		// A request cancelled or out of time during the recommendation's
 		// trials is not a wrong request.
@@ -98,7 +98,7 @@ func (c *createState) runPreflight() error {
 	imageFor := func(node *store.Node) string {
 		return c.s.rankImage(c.eng.Name(), c.selection, c.req.Image, node).Image
 	}
-	if err := c.preflight.run(c.req, c.selection, c.profileNode, c.distNodes, c.pdReq, imageFor); err != nil {
+	if err := c.preflight.run(c.req, c.selection, c.profileNode, c.distNodes, c.pdReq, imageFor, c.rankVariables); err != nil {
 		return invalid(err)
 	}
 	return nil

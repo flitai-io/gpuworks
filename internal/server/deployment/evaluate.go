@@ -132,7 +132,8 @@ type evaluateState struct {
 	launch     deploy.Materialized
 	quick      deploy.LaunchConfig
 
-	rankNodes []*store.Node
+	rankNodes     []*store.Node
+	rankVariables []map[string]any
 	// parallelInvalid: a parallelism the nodes cannot hold is reported on
 	// its field, but the image and weight acquisition still resolves: they
 	// depend only on the nodes and the model, and the form shows them above
@@ -198,7 +199,7 @@ func (r *evaluateState) finish() bool {
 	// memory-limited draft can get fewer cards than it states. The same
 	// preflight here makes what the create would refuse a blocking error.
 	if r.errs.empty() {
-		if r.errs.add("", r.s.evaluateLaunchPreflight(r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base)) {
+		if r.errs.add("", r.s.evaluateLaunchPreflight(r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base, r.rankVariables)) {
 			r.writeFieldErrors()
 			return false
 		}
@@ -240,6 +241,8 @@ func distributedErrorField(err error, placement planning.Placement) string {
 				return "placement.pp"
 			}
 			return "placement.tp"
+		case messages.ErrorDistributedTemplateTPMismatch, messages.ErrorDistributedTemplateLayout, messages.ErrorDistributedTemplateResolver:
+			return launchErrorField("placement.tp", productErr)
 		case messages.ErrorDistributedParallelIndivisible:
 			return "placement.pp"
 		}
