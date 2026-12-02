@@ -4,6 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
 import { api } from "../../src/api";
 import ResourceTable from "../../src/components/resourceTable/ResourceTable";
+import { DataTable, useDataTable } from "../../src/components/ui/data-table";
 import common from "../../src/i18n/locales/zh/common.json";
 import kubernetes from "../../src/i18n/locales/zh/kubernetes.json";
 import providers from "../../src/i18n/locales/zh/providers.json";
@@ -13,8 +14,18 @@ import ProviderResources from "../../src/pages/platforms/ProviderResources";
 import { list } from "../helpers/listPage";
 import { account, instance, kubeEntry, zstackKind } from "../helpers/platformFixtures";
 
+const nodes = Array.from({ length: 10 }, (_, i) => ({ name: `node-${i}` }));
+const nodeColumns = [{ accessorKey: "name", header: "Name" }];
+
+function ScrollableDataTable() {
+  const { table } = useDataTable({ data: nodes, columns: nodeColumns });
+  return <DataTable table={table} scrollAreaMaxHeight={120} showPagination={false} />;
+}
+
 function table() {
   switch (location.pathname) {
+    case "/data-table":
+      return <ScrollableDataTable />;
     case "/resources":
       // At 18px the row starts at 38.5px and is 58.5px tall. Rounding each
       // measurement separately puts the bottom of its highlight 1px past the table.

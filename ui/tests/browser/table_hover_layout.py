@@ -11,11 +11,12 @@ from agent_upgrade_results_layout import FIXTURE as UPGRADE_RESULTS
 from reduced_motion import BUILD, UI
 
 
-def frame_widths(frame):
-    return frame.evaluate("""el => {
+def scroll_geometry(scroller):
+    return scroller.evaluate("""el => {
         const css = getComputedStyle(el);
         const borders = parseFloat(css.borderLeftWidth) + parseFloat(css.borderRightWidth);
-        return {available: el.clientWidth, gutter: el.offsetWidth - borders - el.clientWidth};
+        return {width: el.clientWidth, gutter: el.offsetWidth - borders - el.clientWidth,
+                horizontalRange: el.scrollWidth - el.clientWidth, verticalRange: el.scrollHeight - el.clientHeight};
     }""")
 
 
@@ -39,9 +40,9 @@ class TableHoverLayout(unittest.TestCase):
         )
         cls.addClassCleanup(cls.browser.close)
 
-    def test_last_row_highlight_keeps_the_table_width(self):
+    def test_last_row_highlight_preserves_scroll_bounds(self):
         # These sizes expose fractional row bounds in each component's layout.
-        for case, font in [("resources", 18), ("provider", 18), ("upgrade", 17), ("rollout", 17), ("operation", 19)]:
+        for case, font in [("resources", 18), ("data-table", 18), ("provider", 18), ("upgrade", 17), ("rollout", 17), ("operation", 19)]:
             with self.subTest(table=case, font=font), self.browser.new_page(viewport={"width": 1280, "height": 780}) as page:
                 page.context.new_cdp_session(page).send("Page.setFontSizes", {"fontSizes": {"standard": font}})
                 page.route("http://table-layout.test/" + case, lambda route: route.fulfill(
@@ -56,20 +57,26 @@ class TableHoverLayout(unittest.TestCase):
                     expect(page.get_by_text("已从集群卸载", exact=True)).to_be_visible()
 
                 frame = page.locator('[data-slot="table-container"]')
-                expect(frame).to_have_css("overflow-x", "auto")
+                scroller = page.locator('[data-slot="data-table-scroll-area"]') if case == "data-table" else frame
+                expect(scroller).to_have_css("overflow-x", "auto")
+                expect(scroller).to_have_css("overflow-y", "auto")
                 last = frame.locator('tbody tr[data-proximity-index]').last
                 last.scroll_into_view_if_needed()
-                highlight = frame.locator(":scope > .bg-hover")
+                highlight = frame.locator('[data-slot="table-hover-highlight"]')
                 expect(highlight).to_have_count(0)
-                before = frame_widths(frame)
-                self.assertEqual(before["gutter"], 0)
+                before = scroll_geometry(scroller)
+                if case == "data-table":
+                    self.assertGreater(scroller.evaluate("el => el.scrollTop"), 0, "last row requires vertical scrolling")
+                else:
+                    self.assertEqual(before["verticalRange"], 0)
+                    self.assertEqual(before["gutter"], 0)
 
                 last.locator("td").first.hover()
                 expect(last).to_be_in_viewport()
                 expect(last).to_have_class(re.compile(r"\bis-active\b"))
                 expect(highlight).to_be_visible()
                 expect(highlight).to_have_css("opacity", "1")
-                self.assertEqual(frame_widths(frame), before, "hover changed the gutter or available width")
+                self.assertEqual(scroll_geometry(scroller), before, "hover changed the scroll range, gutter or available width")
 
 
 if __name__ == "__main__":
