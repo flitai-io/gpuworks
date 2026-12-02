@@ -601,7 +601,7 @@ data: run jobrun-e27bd88255c8: failed
         result_page: run
 ```
 
-平台就把这次执行的 ID（任务里的 `GPUWORKS_JOB_RUN_ID`，也是结果文件的名字）填进这个参数：任务执行带 `result_url`，任务执行详情里的「打开结果」直接打开 `/apps/open/hello/run?id=<任务执行 ID>`，不写时打开实例的首页。页面必须恰好有一个必填的 `string` 参数，否则 lint 报 `APP_JOB_RESULT_PAGE_PARAMS`；名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`。
+平台就把这次执行的 ID（任务里的 `GPUWORKS_JOB_RUN_ID`，也是结果文件的名字）填进这个参数：任务执行带 `result_url`，任务执行详情里的「查看结果」直接打开 `/apps/open/hello/run?id=<任务执行 ID>`，不写时打开实例的首页。页面必须恰好有一个必填的 `string` 参数，否则 lint 报 `APP_JOB_RESULT_PAGE_PARAMS`；名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`。
 
 ## 第 7 步：可选能力
 

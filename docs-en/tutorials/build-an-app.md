@@ -820,7 +820,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: cf7f9407506ebe3c494be090cd30816789728c9756d9edec063da2a2d12f126f ## Step 6: Add a Job -->
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
 <!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0121e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
-<!-- translation-source-sha256: a504574b29bead6259f4853e32bd1ab7c2b32b3a14977038929a4ab4d9206a7a ### Run It on the Platform -->
+<!-- translation-source-sha256: 9cceda4cc0f738684e8da5160dfed89f9e3caddaff393e741a33e048a80487b7 ### Run It on the Platform -->
 <!-- translation-source-sha256: a6305c97bfc98b694f8e17ef5929f7b4ca294d816b49c0358b8000c1a68082fd ## Step 7: Optional Capabilities -->
 <!-- translation-source-sha256: 9af0fd24244af3f397b8481947cea2763d31e324b474cc521e365c802dbb04d5 ### Calling Deployed Models -->
 <!-- translation-source-sha256: 6ddc2d4851aceae4293b11c9c0758aa101a03ead889838b7e62dbf847d48d87a ### Multi-Node Jobs and shm_size -->

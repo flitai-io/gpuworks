@@ -278,7 +278,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 `exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
 
-结果留在应用的数据目录里，由应用自己的页面展示；平台只有退出码和日志。任务声明了 `x-gpuworks.job.result_page` 时，每个任务执行带 `result_url`——控制台里展示这一次执行的页面 `/apps/open/<实例名>/<页面>?<参数>=<任务执行 ID>`，控制台的「打开结果」直接打开它；没有时为空串，「打开结果」打开实例。
+结果留在应用的数据目录里，由应用自己的页面展示；平台只有退出码和日志。任务声明了 `x-gpuworks.job.result_page` 时，每个任务执行带 `result_url`——控制台里展示这一次执行的页面 `/apps/open/<实例名>/<页面>?<参数>=<任务执行 ID>`，控制台的「查看结果」直接打开它；没有时为空串，「查看结果」打开实例。
 
 ### 日志
 

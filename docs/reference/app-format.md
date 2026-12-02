@@ -217,7 +217,7 @@ services:
 | `network` | 可选，只能是 `host`；`nodes.max` 大于 1 时必填 |
 | `nodes` | 可选，`{min, max}`：一次运行可以跨多少个节点，见[多节点任务](#多节点任务)。不写等于 `{min: 1, max: 1}` |
 | `params` | 可选，参数列表，见下表 |
-| `result_page` | 可选，常驻服务 [`web.pages`](#webpages) 里展示一次执行结果的页面的 `key`。这个页面必须恰好有一个参数，而且是必填的 `string`：平台把执行 ID（任务里的 `GPUWORKS_JOB_RUN_ID`）填进去，控制台的「打开结果」直接打开 `/apps/open/<实例名>/<key>?<参数>=<执行 ID>`。名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`，页面参数不合要求报 `APP_JOB_RESULT_PAGE_PARAMS`。所以应用要按 `GPUWORKS_JOB_RUN_ID` 保存每次执行的结果 |
+| `result_page` | 可选，常驻服务 [`web.pages`](#webpages) 里展示一次执行结果的页面的 `key`。这个页面必须恰好有一个参数，而且是必填的 `string`：平台把执行 ID（任务里的 `GPUWORKS_JOB_RUN_ID`）填进去，控制台的「查看结果」直接打开 `/apps/open/<实例名>/<key>?<参数>=<执行 ID>`。名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`，页面参数不合要求报 `APP_JOB_RESULT_PAGE_PARAMS`。所以应用要按 `GPUWORKS_JOB_RUN_ID` 保存每次执行的结果 |
 
 参数经同名的环境变量传给任务：
 
@@ -374,7 +374,7 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 - **多节点**：`nodes.max` 大于 1 的任务可以跨节点运行，见[多节点任务](#多节点任务)；每个节点上各运行一个容器，代入各自的 rank 值。
 - **退出码**：退出码就是结果，0 为成功，其他为失败（`APP_JOB_EXITED`，带 `exit_code`）；因内存超限被杀是 `APP_JOB_OOM_KILLED`。没有健康检查，平台也不重启它。
 - **取消**：平台向容器的主进程发 SIGTERM，等 30 秒后发 SIGKILL。要在取消时保存进度，处理 SIGTERM 并在 30 秒内退出；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。
-- **结果**：写进数据目录，按 `GPUWORKS_JOB_RUN_ID` 命名。平台只记录退出码和容器日志（日志在任务执行被删除之前一直可读），结果由应用自己的页面展示；任务声明了 `result_page` 时，控制台的「打开结果」直接打开展示这一次执行的页面。
+- **结果**：写进数据目录，按 `GPUWORKS_JOB_RUN_ID` 命名。平台只记录退出码和容器日志（日志在任务执行被删除之前一直可读），结果由应用自己的页面展示；任务声明了 `result_page` 时，控制台的「查看结果」直接打开展示这一次执行的页面。
 - 要访问已部署模型的任务（`x-gpuworks.gateway: true`）暂时还不能在平台上运行。
 
 ## 完整示例

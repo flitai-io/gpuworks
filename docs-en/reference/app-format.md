@@ -537,13 +537,13 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->
 <!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->
-<!-- translation-source-sha256: 36ba5a29ec2c2b21e2e8d81f057ff5902b65805b19ca84379016b61bfba72a85 ## Job x-gpuworks.job -->
+<!-- translation-source-sha256: caed3803c0a1e8044bd4a8fb5bdfafc68f32cd0dffea6387de6f741e43d20e49 ## Job x-gpuworks.job -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
 <!-- translation-source-sha256: 00f670d9aa676a0da829e99edd52b9b00ed6f566ed19b421ffc0b22a2e3d893f ## Variables -->
 <!-- translation-source-sha256: 175f4184d3b8f441ffcf0ec52cf98278bf171afbbce93e9765a26a3e19655dcb ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
-<!-- translation-source-sha256: c3a12f813046dfc41e3677e7951659242b63094e0b2b01d33c0ee31781a5cc06 ## How a Job Runs on the Platform -->
+<!-- translation-source-sha256: 36cab0998f837ebcf66a358b732872423abdbf18537fa7e5dcd1f3c9e2eaf900 ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->

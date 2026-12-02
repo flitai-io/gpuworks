@@ -319,7 +319,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: ba30208df786a766aa90f573f650636e43d4ce5d7f1e3865ec4f453ea15a1a9e ### Choose the node and the cards -->
 <!-- translation-source-sha256: b27fcd743b017b4051ad70e2446819ffd16c3d103e9558e1a60870d6674c8bec ### Start it -->
 <!-- translation-source-sha256: 1600182fd49a3d4637cf67ab13848a565cb9a3a42cdba7a65d7f0b02ed7b04ab ### Run over several nodes -->
-<!-- translation-source-sha256: ac440bab313586e5261fe0c0e7dbc70a9d51d2c9a540dd6256d0a4db2fa579a0 ### State and results -->
+<!-- translation-source-sha256: 4b18f9b3c57365f77acf71000bc3758a18f2514192b9022d5bc2bfe6a541a532 ### State and results -->
 <!-- translation-source-sha256: 2ebf8b35a2a6756385c3409280d50832931f60532c01919582a8e419ce02b1c1 ### Logs -->
 <!-- translation-source-sha256: 12f628736223f22cf403c294613db791ab2b2cde5f839fc8d93ab133c82d42ef ### Cancel and delete -->
 <!-- translation-source-sha256: b1b494fc89a91725ccdd21d9a6bec8259ea6a90db66bc60428c01cb0169b2044 ### Offline nodes, restarts and re-imports -->
