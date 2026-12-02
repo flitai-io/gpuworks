@@ -286,6 +286,23 @@ test("tasks count batches and evaluations, a zero is not a link and unknown batc
   await waitFor(() => assert.equal(document.querySelector(".dashboard-tasks .dashboard-task-count")?.textContent, "—"));
 });
 
+test("job runs are counted beside batches and evaluations, link to the task center filtered by kind, and are absent when the server sends null", async () => {
+  stub(); api.dashboardSummary = async () => ({ ...summary, tasks: { batches: { active: 2, waiting: 1 }, benchmarks: 0, app_job_runs: { active: 3, waiting: 2 } } });
+  renderPage();
+  const tasks = await waitFor(() => { const element = document.querySelector(".dashboard-tasks"); ok(element?.textContent?.includes("Job runs")); return element!; });
+  const rows = [...tasks.querySelectorAll(".dashboard-task")];
+  assert.deepEqual(rows.map((row) => [row.querySelector(".dashboard-task-count")?.textContent, row.querySelector(".dashboard-task-name")?.textContent]), [["2", "Batch jobs"], ["0", "Evaluations"], ["3", "Job runs"]]);
+  assert.equal(rows[2].querySelector(".dashboard-task-count a")?.getAttribute("href"), "/tasks?kind=app_job_run");
+  assert.equal(rows[2].querySelector("a.dashboard-overview-module-arrow")?.getAttribute("href"), "/tasks?kind=app_job_run");
+  ok(rows[2].textContent?.includes("Waiting2"));
+  cleanup();
+  // Someone who is not an administrator, or a count the server could not make: no row, not a zero.
+  api.dashboardSummary = async () => ({ ...summary, tasks: { batches: { active: 2, waiting: 1 }, benchmarks: 0, app_job_runs: null } });
+  renderPage();
+  await waitFor(() => ok(document.querySelector(".dashboard-tasks")?.textContent?.includes("Batch jobs")));
+  assert.equal(document.querySelectorAll(".dashboard-tasks .dashboard-task").length, 2);
+});
+
 test("every panel arrow goes to a real page and both clouds link to the connected platforms", async () => {
   stub(); renderPage();
   await waitFor(() => ok(panel("Token usage")));

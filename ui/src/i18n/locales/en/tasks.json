@@ -1,3 +1,87 @@
 {
-  "navigation": "Task center"
+  "navigation": "Task center",
+  "page": {
+    "title": "Task center",
+    "description": "See the tasks you submitted and the platform's operations, and cancel, retry or delete them here.",
+    "umbrellaLabel": "What is a task",
+    "umbrellaHelp": "A task is any piece of work that starts and ends: job runs, batches, evaluation runs, and the platform's own model transfers, image transfers, agent upgrades and network tests."
+  },
+  "tabs": {
+    "label": "Task scope",
+    "submitted": "Submitted",
+    "system": "Platform operations"
+  },
+  "columns": {
+    "title": "Task",
+    "kind": "Type",
+    "phase": "State",
+    "result": "Result",
+    "node": "Node",
+    "createdBy": "Created by",
+    "createdAt": "Created",
+    "actions": "Actions"
+  },
+  "phase": {
+    "pending": "Pending",
+    "running": "Running",
+    "stopping": "Stopping",
+    "ended": "Ended"
+  },
+  "verdict": {
+    "pass": "Pass",
+    "warn": "Warning",
+    "fail": "Fail"
+  },
+  "headline": "{{label}} {{value}} {{unit}}",
+  "progress": "{{done}} / {{total}} {{unit}}",
+  "unit": {
+    "requests": "requests",
+    "points": "points",
+    "nodes": "nodes",
+    "items": "items",
+    "steps": "steps"
+  },
+  "filter": {
+    "search": "Search tasks",
+    "node": "Node"
+  },
+  "list": {
+    "loading": "Loading tasks",
+    "loadFailed": "Cannot load tasks",
+    "retry": "Retry",
+    "loadMore": "Load more",
+    "updateFailed": "Refresh failed"
+  },
+  "unavailable": {
+    "title": "Some tasks cannot be read, so the list may be incomplete: {{kinds}}",
+    "separator": ", "
+  },
+  "empty": {
+    "submitted": "No tasks yet. Batches, evaluations and app tasks you submit appear here.",
+    "system": "The platform has no operations to show.",
+    "filtered": "No tasks match these filters."
+  },
+  "action": {
+    "open": "Open",
+    "retry": "Run again",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "more": "More",
+    "menu": "Actions for {{title}}"
+  },
+  "confirm": {
+    "cancel": {
+      "title": "Cancel this task?",
+      "body": "\"{{title}}\" will be stopped.",
+      "ok": "Cancel task",
+      "keep": "Keep it",
+      "done": "Cancelled \"{{title}}\""
+    },
+    "delete": {
+      "title": "Delete this task?",
+      "body": "The record of \"{{title}}\" will be deleted and cannot be restored.",
+      "ok": "Delete",
+      "done": "Deleted \"{{title}}\""
+    }
+  }
 }

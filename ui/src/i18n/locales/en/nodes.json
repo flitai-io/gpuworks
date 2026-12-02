@@ -347,6 +347,7 @@
       "basic": "Overview",
       "accelerators": "GPUs",
       "doctor": "Diagnosis",
+      "occupants": "Running here",
       "count": "{{count}} in total"
     },
     "section": {
@@ -1522,5 +1523,31 @@
   "terminalPage": {
     "title": "Terminal · {{label}} — {{product}}",
     "loading": "Loading terminal…"
+  },
+  "occupants": {
+    "kind": {
+      "inference_instance": "Inference instance",
+      "app_instance": "App instance",
+      "app_job_run": "Job run"
+    },
+    "columns": {
+      "name": "Name",
+      "kind": "Type",
+      "parent": "Belongs to",
+      "cards": "GPUs",
+      "ports": "Ports",
+      "state": "State",
+      "startedAt": "Started"
+    },
+    "loading": "Loading what runs on this node",
+    "loadFailed": "Cannot load what runs on this node",
+    "retry": "Retry",
+    "empty": "Nothing is running on this node.",
+    "unavailable": "Some workloads cannot be read, so the list may be incomplete."
+  },
+  "acceptance": {
+    "title": "Acceptance results",
+    "card": "GPU #{{index}}",
+    "run": "View job run"
   }
 }

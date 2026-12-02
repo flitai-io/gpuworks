@@ -7,11 +7,25 @@ import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from ".
 import { formatTime } from "../../i18n/datetime";
 import { CardTrack } from "./TimelineLanes";
 import ResidencyLegend from "./ResidencyLegend";
-import { CHART_WIDTH, tickLabel, ticksOf, lanesOf, windowSpan, stateOrder, type Lane, type Span, type Tick } from "./timelineChart";
+import { CHART_WIDTH, tickLabel, ticksOf, lanesOf, windowSpan, stateOrder, jobRunsOf, isJobRunSegment, type Lane, type Span, type Tick } from "./timelineChart";
 
-import { deploymentColor } from "./palette";
+import { deploymentColor, schedulingColors } from "./palette";
 import { durationText } from "../durationText";
 import { Tooltip } from "../../components/ui/tooltip";
+
+// How many of the job runs that held a card are named in its row; the rest are counted.
+const JOB_RUNS_SHOWN = 3;
+
+/** The job runs that held the card, each a link to the run, newest first. */
+function JobRunHolders({ gpu }: { gpu: TimelineGPU }) {
+  const { t } = useTranslation("scheduling");
+  const runs = jobRunsOf(gpu.segments);
+  if (!runs.length) return null;
+  return <>{runs.slice(0, JOB_RUNS_SHOWN).map(run => <Link key={run.id} to={run.link} aria-label={t("timeline.jobRunLink", { run: run.title })}>
+    <Badge size="sm" color={{ base: schedulingColors.jobRun, onStrong: "#fff" }}>{run.title}</Badge>
+  </Link>)}
+  {runs.length > JOB_RUNS_SHOWN && <span className="text-label text-fg-muted">{t("timeline.jobRunsMore", { count: runs.length - JOB_RUNS_SHOWN })}</span>}</>;
+}
 
 function GpuRowTimeline({ gpu, lanes, span, ticks }: {
   gpu: TimelineGPU; lanes: Lane[]; span: Span; ticks: Tick[];
@@ -34,7 +48,7 @@ function GpuRowTimeline({ gpu, lanes, span, ticks }: {
       const badge = <Badge size="sm" color={{ base: deploymentColor(lane.deploymentID), onStrong: "#fff" }}>{name}</Badge>;
       const label = lane.deleted ? <span tabIndex={detail ? 0 : undefined}>{badge}</span> : <Link to={`/deployments?deployment=${lane.deploymentID}`}>{badge}</Link>;
       return detail ? <Tooltip key={lane.deploymentID} content={detail}>{label}</Tooltip> : <span key={lane.deploymentID}>{label}</span>;
-    })}</div>
+    })}<JobRunHolders gpu={gpu}/></div>
     <CardTrack gpu={gpu} span={span} ticks={ticks}/>
   </div>;
 }
@@ -54,7 +68,8 @@ export function NodeHistoryChart({ node, timeline }: { node: BoardNode; timeline
     if (/^gpu-\d+-residency$/.test(anchor)) document.getElementById(anchor)?.scrollIntoView({ block: "nearest" });
   }, [node.uuid]);
   return <>
-    <ResidencyLegend items={stateOrder.map(state => ({ state, label: t(`timeline.state.${state}`) }))}>
+    {/* The job-run entry is offered only when some card was held for a run: otherwise it would name a state nothing here has. */}
+    <ResidencyLegend items={stateOrder.filter(state => state !== "job_run" || rows.some(row => row.gpu?.segments.some(isJobRunSegment))).map(state => ({ state, label: t(`timeline.state.${state}`) }))}>
       {rows.some(row => row.gpu?.summary?.length) && <span><i className="timeline-summary-swatch" aria-hidden="true"/>{t("timeline.summary.legend")}</span>}
     </ResidencyLegend>
     <Table size="md" className="table-fixed" containerClassName="max-w-full">
@@ -69,7 +84,7 @@ export function NodeHistoryChart({ node, timeline }: { node: BoardNode; timeline
               <strong>GPU {index}</strong>
               {gpu?.truncated && <small className="block">{gpu.summarized_before ? t("timeline.summarized", { time: formatTime(gpu.summarized_before) }) : t("timeline.truncated")}</small>}
             </TableCell>
-            <TableCell>{gpu && lanes.length > 0
+            <TableCell>{gpu && (lanes.length > 0 || gpu.segments.some(isJobRunSegment))
               ? <GpuRowTimeline gpu={gpu} lanes={lanes} span={span} ticks={ticks}/>
               : <div className="residency-history"><small>{gpu?.truncated ? t("timeline.truncated") : t("nodeChart.emptyWindow")}</small><CardTrack gpu={gpu ?? { index, truncated: false, segments: [] }} span={span} ticks={ticks}/></div>}</TableCell>
           </TableRow>

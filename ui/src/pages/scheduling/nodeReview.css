@@ -19,6 +19,7 @@
 .node-review :is(.resident-marker,.residency-meter i,.residency-legend i)[data-state="asleep"] {background:repeating-linear-gradient(45deg,currentColor 0 2px,transparent 2px 4px);background-color:color-mix(in srgb,currentColor 18%,transparent)}
 .node-review .residency-legend i[data-state="starting"] {background:radial-gradient(currentColor 1.2px,transparent 1.3px) 0 0/4px 4px}
 .node-review .residency-legend i[data-state="free"] {background:var(--border)}
+.node-review .residency-legend i[data-state="job_run"] {background:var(--chart-6)}
 .node-review .residency-history {display:grid;gap:8px;color:var(--fg-default)}
 .node-review .residency-legend {padding:10px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--fg-muted)}
 .node-review .residency-deployments {display:flex;flex-wrap:wrap;gap:4px 8px;min-width:0}
