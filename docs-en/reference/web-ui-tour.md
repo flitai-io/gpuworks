@@ -13,7 +13,7 @@ Conventions:
 
 ## Global Shell
 
-By default, the top bar title combines the product name with “Cluster Management Platform”; the screenshots show “GPUWorks Cluster Management Platform”. You can customize it under **Settings → General → Branding**. “Overview” sits at the top of the left menu, above five groups: “Monitoring & Analytics”, “Compute”, “Models”, “Inference”, and “Administration”.
+By default, the top bar title combines the product name with “Cluster Management Platform”; the screenshots show “GPUWorks Cluster Management Platform”. You can customize it under **Settings → General → Branding**. “Overview” sits at the top of the left menu, above five groups: “Monitoring & Analytics”, “Compute”, “Models”, “Inference”, and “Administration”. This is the default menu; administrators can change it under **Settings → Menu**, see [Manage the Console Menu](../how-to/manage-console-menu.md).
 
 Monitoring and analytics come first, then the compute and models that inference depends on, then inference, with administration last. New features are added at the end of their group, so existing entries keep their place. “Collapse menu” at the bottom folds the menu into an icon bar; the choice is saved in the browser.
 
@@ -173,6 +173,10 @@ Set retention periods for raw metric samples, container logs, individual request
 
 Shortening a retention period requires confirmation. Data beyond the new retention period is deleted in the background. Only administrators can change these settings; see [View Usage Analytics](../how-to/analyze-operations.md).
 
+#### Menu
+
+Administrators only (`#menu`). Arrange the left menu: reorder entries, move them between groups, show or hide them, rename them per language, limit who sees them by role, add custom groups and entries (external links or console pages), and choose the page that opens after sign-in. A preview beside the editor shows each role's menu as it will be after saving. See [Manage the Console Menu](../how-to/manage-console-menu.md).
+
 Further reading: [Install and Upgrade the Control Plane](../how-to/install-server.md), [Configure Node Networks](../how-to/configure-networks.md), [Configure Image and Model Pulls](../how-to/configure-pull-settings.md), [Use the AI Assistant](../how-to/use-ai-helper.md), [Connect Through MCP](../how-to/use-mcp.md), and [Configuration and Environment Variables](configuration.md).
 
 ## Mapping to the API
@@ -180,12 +184,12 @@ Further reading: [Install and Upgrade the Control Plane](../how-to/install-serve
 Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST API Routes](api.md) for the full route list. For the fields and decision logic behind upgrade-related UI elements (the “Agent” column and “Upgrade available” badge on the node page), see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md).
 
 <!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
-<!-- translation-source-sha256: 87efe12f7f9b671894475976658c18e3947f2ffccff5887469b7158f759be866 ## Global Shell -->
+<!-- translation-source-sha256: 1fc106b7b451d5675a67f2b044d606f0f8bbb4d5cec54c3f41caa5e4e72f5a33 ## Global Shell -->
 <!-- translation-source-sha256: 18ce2e47a8708fa1ce477375ce9e19a373111511b9c6702440a2c1592072d012 ## Overview -->
 <!-- translation-source-sha256: c8ab7add5fc324741e85b2c819d5ab53e08dfb62527d8e2b6eee70b22c5b7386 ## Monitoring & Analytics -->
 <!-- translation-source-sha256: e86a6d0450456e24b0e3197ca929a4de19ad325fd8ade52f7a692a04bff6319f ## Compute -->
 <!-- translation-source-sha256: a14a44efbbe6d3e078fbc37136b41c0024ff9ada258ca779e45e0d9e98697178 ## Models -->
 <!-- translation-source-sha256: c47c7bac268fc35c04c75f28d66a4b7fc2829a8f1d3c62454730d05b4425442a ## Inference -->
 <!-- translation-source-sha256: eddceb7ecf3e155e1388d7fbcb530b0d399f331fccbaa412c3c40024593447f4 ## Administration -->
-<!-- translation-source-sha256: 0fa92768ce99a49401b297fd04c27d19575dd8bc999ad9f220a3be504424d086 ### Settings -->
+<!-- translation-source-sha256: 8ac84c5dc039bc63f9bad775f207c5be05c9dc0f07e294ea5a987dc5d2c8d8b4 ### Settings -->
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->

@@ -92,6 +92,8 @@
 - `pluginexec`、`pluginhost`：`pluginexec` 是 `gpuworks plugin-exec` 跳板，在 `execve` 插件之前施加沙箱；`pluginhost` 监管插件进程并在两对 socketpair 上说 `gwx/1`（握手、健康、宿主接口）。
 - `pluginbridge`：把 `extpkg`、`pushstate` 与 `pluginhost` 接成插件宿主：启动时校验已安装的包并读入推送状态，运行时启动已启用的常驻插件，按启动时校验的包认定推送方，承担 `/api/v1/plugins` 的安装、启用、停用与卸载；`app` 的内置模块 `plugins` 只做装配。
 - `featuregate`：功能可用性的叶子包（只依赖 `messages`）：功能键、四种可用性（完整、只读、锁定、隐藏）与预先构造的拒绝；扩展路由与控制台清单经它询问扩展模块提供的功能来源，社区路径从不查询。
+- `menu`：控制台菜单的叶子包（只依赖 `messages`）：内置分组与条目的唯一定义（稳定 id、路径、图标、允许的角色），扩展条目的并入，管理员覆盖的布局、校验与按角色解析，以及按版本缓存的解析结果；store 存覆盖（[ADR 0111](../adr/0111-console-menu-management.md)）。
+- `consolemenu`：菜单管理的服务：按 `menu` 的规则与 store 的覆盖解析每个查看者的菜单、服务管理员的编辑（读取、预览、保存、重置），收发 api 的 DTO；经 `api.Deps.Menus`（接口 `api.ConsoleMenus`）交给 api，api 只做解码、调用与状态码映射，不依赖 `menu`。
 - `accounts`：经外部身份到达的账号规则（[ADR 0085](../adr/0085-external-identity-connectors.md)）：身份源归哪个扩展（`Registry`）、经来源登录时找或建账号（按 `auth.external.provision`）、连接器能对本来源的账号做什么；管理员不受连接器管辖，由 store 在写入的事务里检查。只经本包声明的窄接口 `Store` 读写，`app` 把 `*store.Store` 适配给它并把 store 的错误转成码；编译模块经 `app.Host.Accounts()` 拿到它。
 - `holdpass`：扩展模块请求的调度保持重新应用（`Host.ReapplySchedulingHolds`）：合并请求，两次全表写事务之间有下限间隔，失败退避重试；只依赖标准库，由 app 接进 `services()` 循环。
 - `selfinstall` / `installcred`：`gpuworks install` / `upgrade` 的实现（复制二进制、写 service 定义、从发布通道或发布站拉发布件、带备份可回滚）、控制台升级的启动守卫、无 systemd 时的 `serve --supervise` 守护循环，与首启 bootstrap admin 凭据记录（叶子包，install 与 server 两端共用，不得反向依赖 server）。

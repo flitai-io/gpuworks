@@ -48,19 +48,21 @@ func newLogsHarness(t *testing.T) *logsHarness {
 	h.router = Router(Deps{
 		Store:      st,
 		AuthSigner: signer,
-		LogsSearch: func(f LogsFilter) (LogsPage, error) {
-			captured := f
-			h.searchF = &captured
-			return h.page, nil
-		},
-		LogsContext: func(instance, node string, ts, id int64, before, after int) (LogsWindow, error) {
-			h.contextReq = [6]any{instance, node, ts, id, before, after}
-			return h.window, nil
-		},
-		LogsHistogram: func(f LogsFilter, bucketMS int64) ([]LogsBucket, error) {
-			captured := f
-			h.searchF = &captured
-			return h.buckets, nil
+		Logs: LogsHooks{
+			Search: func(f LogsFilter) (LogsPage, error) {
+				captured := f
+				h.searchF = &captured
+				return h.page, nil
+			},
+			Context: func(instance, node string, ts, id int64, before, after int) (LogsWindow, error) {
+				h.contextReq = [6]any{instance, node, ts, id, before, after}
+				return h.window, nil
+			},
+			Histogram: func(f LogsFilter, bucketMS int64) ([]LogsBucket, error) {
+				captured := f
+				h.searchF = &captured
+				return h.buckets, nil
+			},
 		},
 	})
 	h.token = token

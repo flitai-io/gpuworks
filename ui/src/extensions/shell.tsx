@@ -1,9 +1,10 @@
-import { useMemo, type ComponentType, type ReactNode } from "react";
+import { useEffect, useMemo, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Spinner } from "../ui-kit/Spinner";
-import { navGroups, type NavGroup } from "../navigation";
+import type { NavGroup } from "../navigation";
+import { cachedMenu, navGroupsFromMenu, rememberMenu } from "../app/menu/consoleMenu";
 import { useSessionUser } from "../components/sessionUser";
-import { useFeatureResolver, type Availability } from "./featureAccess";
+import { useFeatureResolver, useManifestMenu, type Availability } from "./featureAccess";
 import { accountMenuItems, consoleExtensions, entryAvailability, extensionHeaderItems, mergeNavGroups, needsManifest, type AccountMenuEntry } from "./index";
 import { LockedFeature } from "./LockedFeature";
 import type { ExtensionRoute, LockedSlotProps, SlotProps } from "./types";
@@ -77,12 +78,40 @@ export function ExtensionHeaderItems() {
   );
 }
 
-/** useConsoleNavGroups is the side menu: the built-in groups merged with the extensions' entries. */
-export function useConsoleNavGroups(): readonly NavGroup[] {
+/**
+ * SideMenu is the side menu as the shell renders it. status is "ready" once
+ * the groups are the server's answer, or the user's last menu while it is
+ * asked again; "loading" with no groups before either exists; "failed" when
+ * the server could not be asked and nothing was remembered.
+ */
+export interface SideMenu {
+  groups: readonly NavGroup[];
+  status: "loading" | "ready" | "failed";
+  /** The console path "/" opens; absent until known. */
+  landing?: string;
+}
+
+/**
+ * useConsoleNavGroups is the side menu: the server's menu (from the console
+ * manifest, or the one this user saw last while it loads) with the console
+ * extensions' own entries merged in.
+ */
+export function useConsoleNavGroups(): SideMenu {
   const extensions = consoleExtensions();
   const availabilityOf = useFeatureResolver(needsManifest(extensions));
   const isAdmin = useViewerIsAdmin();
-  return useMemo(() => mergeNavGroups(navGroups, extensions, availabilityOf, isAdmin), [extensions, availabilityOf, isAdmin]);
+  const username = useSessionUser()?.username;
+  const { menu, status } = useManifestMenu();
+  const remembered = useMemo(() => (menu ? undefined : cachedMenu(username)), [menu, username]);
+  useEffect(() => {
+    if (menu) rememberMenu(username, menu);
+  }, [menu, username]);
+  const shown = menu ?? remembered;
+  const groups = useMemo(
+    () => mergeNavGroups(navGroupsFromMenu(shown), extensions, availabilityOf, isAdmin),
+    [shown, extensions, availabilityOf, isAdmin],
+  );
+  return { groups, status: shown ? "ready" : status === "failed" ? "failed" : "loading", landing: shown?.landing };
 }
 
 /** useAccountMenuItems is the extensions' entries of the account menu, as the viewer may see them. */

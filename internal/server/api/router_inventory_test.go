@@ -145,6 +145,7 @@ GET /api/v1/benchmarks/{id}/points/{seq}/timeline
 GET /api/v1/benchmarks/{id}/report
 GET /api/v1/branding
 GET /api/v1/console/manifest
+GET /api/v1/console/menu
 GET /api/v1/dashboard/attention
 GET /api/v1/dashboard/summary
 GET /api/v1/data-retention
@@ -329,6 +330,8 @@ POST /api/v1/benchmarks/models
 POST /api/v1/benchmarks/probe
 POST /api/v1/benchmarks/tokenizers/import
 POST /api/v1/benchmarks/{id}/cancel
+POST /api/v1/console/menu/preview
+POST /api/v1/console/menu/reset
 POST /api/v1/deployments
 POST /api/v1/deployments/preflight
 POST /api/v1/deployments/{id}/catalog-template
@@ -455,6 +458,7 @@ POST /api/v1/users/{id}/enable
 POST /api/v1/users/{id}/identities
 PUT /api/v1/apikeys/{prefix}/priority
 PUT /api/v1/apikeys/{prefix}/scope
+PUT /api/v1/console/menu
 PUT /api/v1/data-retention
 PUT /api/v1/deployments/{id}
 PUT /api/v1/deployments/{id}/dgpu

@@ -83,7 +83,9 @@ const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, RouterProvider, createMemoryRouter } = await import("react-router-dom");
 const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
-const { navGroups } = await import("../src/navigation.tsx");
+const { navGroupsFromMenu } = await import("../src/app/menu/consoleMenu.ts");
+const { manifestWithMenu, consoleMenu } = await import("./helpers/consoleMenu.ts");
+const navGroups = navGroupsFromMenu(consoleMenu());
 const { resetBrandingForTest } = await import("../src/branding.tsx");
 // helpers/dom.ts drops a finished test's pending animation frames; Base UI's
 // process-wide frame scheduler would then wait forever for the dropped one, and
@@ -98,7 +100,7 @@ const frameRoutes: Record<string, Route> = {
   "/api/v1/auth/me": () => Response.json({ id: 1, username: "admin", role: "admin" }),
   "/api/v1/branding": () => Response.json({ product_name: "", console_title: "", login_description: "", logo: "" }),
   "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
-  "/api/v1/console/manifest": () => Response.json({ edition: "community", features: [], nav: [], banners: [] }),
+  "/api/v1/console/manifest": () => Response.json(manifestWithMenu()),
   // No update check result: the server could not reach the channel.
   "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
 };
@@ -133,13 +135,15 @@ async function mountApp(path: string) {
     </I18nextProvider>,
   );
   await screen.findByRole("complementary", { name: common.header.navigation });
+  // The menu is the server's: its entries appear once the manifest answered.
+  await within(screen.getByRole("complementary", { name: common.header.navigation })).findAllByRole("link");
   return view;
 }
 const menu = () => screen.getByRole("complementary", { name: common.header.navigation });
 const sidebarState = () => menu().closest("[data-slot=sidebar]")?.getAttribute("data-state");
 const toggleButton = () => within(menu()).getByRole("button", { name: /^(Collapse menu|Expand menu)$/ });
 
-test("the menu lists every group and entry from navigation.tsx and marks the current route's entry", async () => {
+test("the menu lists every group and entry the server sent and marks the current route's entry", async () => {
   // A path below a menu entry with no page of its own still files under that entry.
   await mountApp("/nodes/does-not-exist");
   for (const group of navGroups) {
@@ -147,7 +151,7 @@ test("the menu lists every group and entry from navigation.tsx and marks the cur
     const region = within(menu()).getByRole("region", { name: label });
     if (group.labelKey) assert.ok(within(region).getByText(label), `group heading ${label}`);
     const links = within(region).getAllByRole("link");
-    assert.deepEqual(links.map((link) => link.textContent), group.items.map((item) => i18n.t(item.labelKey)));
+    assert.deepEqual(links.map((link) => link.textContent), group.items.map((item) => i18n.t(item.labelKey ?? "")));
     assert.deepEqual(links.map((link) => link.getAttribute("href")), group.items.map((item) => item.key));
   }
   const current = within(menu()).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");

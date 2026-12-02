@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/consolemenu"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -43,7 +44,7 @@ func newTokenRig(t *testing.T, with ...func(*Deps)) *tokenRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := Deps{AuthSigner: signer, Store: st, AI: &fakeAI{available: true}, SchedulingActivity: replayActivity{st}}
+	deps := Deps{AuthSigner: signer, Store: st, AI: &fakeAI{available: true}, SchedulingActivity: replayActivity{st}, Menus: consolemenu.New(st)}
 	for _, f := range with {
 		f(&deps)
 	}

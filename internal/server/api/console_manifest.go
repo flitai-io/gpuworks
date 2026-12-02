@@ -10,7 +10,8 @@ import (
 
 // consoleManifest answers GET /console/manifest: the edition, the declared
 // features' availability, the extensions' menu entries the viewer's features
-// leave visible, and the banners for this viewer.
+// leave visible, the side menu this viewer sees (console_menu.go) and the
+// banners for this viewer.
 func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	ext := a.d.Extensions
 	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}}
@@ -27,6 +28,12 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 		out.Nav = append(out.Nav, n)
 	}
 	claims, _ := a.claimsFromRequest(r)
+	viewerMenu, err := a.viewerMenu(claims.Role)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out.Menu = viewerMenu
 	for _, b := range ext.Banners {
 		for _, banner := range b.Banners(r.Context(), claims) {
 			if banner.ID == "" || banner.Message.Code == "" {

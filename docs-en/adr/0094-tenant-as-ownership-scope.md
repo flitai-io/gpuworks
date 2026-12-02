@@ -94,7 +94,7 @@ No installation has a second tenant today, and no code can create one. Until one
      - The clusters nodes live in and cloud provider onboarding: `KubeCluster`, `KubeClusterPool`, `SlurmCluster`, `SlurmGPUNode`, `Provider`, `ProviderInstance`, `ProviderBootstrapToken`, and `CloudHost` and `CloudResourceLease` of `store/zstack/cloud` (the discovered snapshot of a ZStack Cloud host and the reservations of resources on it, shared like nodes by deployments of several tenants).
      - Storage and networks that nodes mount: `Storage`, `StorageNode`, `StorageNodeState`, `StorageCacheOperation`, `Network`, `NetworkAttachment`, `NetworkTestRun`. They describe what is attached to nodes (mount points, network interfaces, RDMA networks) and, like nodes, are shared by deployments of several tenants, so they stay with the platform and keep their global names; a tenant reaches them only through its deployments, and once deployments are owned by tenants (step 2), the storage and networks a tenant can see follow from its deployments.
      - The control-plane cluster and replication: `ClusterIdentity`, `ClusterInvitation`, `ClusterAdmission`, `ActionDrainBarrier`, `ActionGrantReservation`, `ActionGrantRosterRecord`, `ActionGrantRosterMemberRecord`, `ActionRosterDrainBarrier`, `MaterialManifestRecord`, `MaterialRemoteReceipt`, `MaterialReplica`, `OfflineBlobGCClaim`, `CommittedNotification`.
-     - Scheduling policy and whole-installation settings: `PriorityClass`, `Setting`, `AIConfig`.
+     - Scheduling policy and whole-installation settings: `PriorityClass`, `Setting`, `AIConfig`, and the console menu's customization `MenuState`, `MenuGroupOverride`, `MenuItemOverride`, `MenuItemRole` ([ADR 0111](0111-console-menu-management.md)).
      - Plugin trust, version markers and pushed state: `PluginFloor`, `PluginMarker`, `PluginRevocation`, `PluginTrustRoot`, `PluginTrustSerial`, and every pushed-state table listed by `pstate.Models()` (the table kinds extensions push, such as `node_holds` and `availability`).
      - The tenant itself: `Tenant` (the `tenants` table, created in step 1; each row is a tenant and belongs to no tenant).
      - Migration records and retired tables: `SchemaMigration`, `DataStep` (the record of one-time data steps), `NamespaceMigration`, `Profile`.
@@ -131,7 +131,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 <!-- translation-source-sha256: 555f8c4000cb65ec2691d832d28ae695c976c88603dea377316c994ac36a3b0b # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
-<!-- translation-source-sha256: b3cfcd22563824d9a49b1d0bc5e2869f8db87c5f9cf019d26c002295cc92ddb5 ## Decision -->
+<!-- translation-source-sha256: 33e4d4cfb82d2d6f2d3a8eb910c8e7265d4b0f803715a1fe078cba370b41aec6 ## Decision -->
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 <!-- translation-source-sha256: 2c034a754ca957ed3cb8868d44fc72b2b8860ffaeee106ed7a102a3a846c965f ## Trade-offs -->
 <!-- translation-source-sha256: 6dead191ab812ebc266aa7836786df4df5f51af2ea76bc4fda373516d822d4c9 ## Implementation status -->

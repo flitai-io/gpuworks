@@ -39,6 +39,9 @@ const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
 const registry = await import("../src/extensions/index.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
+const { consoleMenu } = await import("./helpers/consoleMenu.ts");
+// The server's default side menu, which every manifest here carries.
+const MENU_WIRE = JSON.stringify(consoleMenu());
 const { resetBrandingForTest } = await import("../src/branding.tsx");
 const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
 type SlotProps = import("../src/extensions/types.ts").SlotProps;
@@ -100,7 +103,7 @@ function serve(manifest?: Route) {
 }
 // The manifest as the server writes it, with audit.log at the given access.
 const manifestWith = (access: string) => () => new Response(
-  `{"edition":"test","features":[{"key":"audit.log","access":"${access}","presentation":"promote","link":"https://example.com/audit"}],"nav":[],"banners":[]}`,
+  `{"edition":"test","features":[{"key":"audit.log","access":"${access}","presentation":"promote","link":"https://example.com/audit"}],"nav":[],"banners":[],"menu":${MENU_WIRE}}`,
   { headers: { "Content-Type": "application/json" } },
 );
 
@@ -131,10 +134,11 @@ const menu = () => screen.getByRole("complementary", { name: common.header.navig
 // The frame's top bar (a page header below it is a banner too).
 const topBar = () => document.querySelector<HTMLElement>("header.app-header")!;
 const adminLinks = () => within(within(menu()).getByRole("region", { name: common.navigation.groups.admin })).getAllByRole("link");
-const builtInTabs = ["general", "pull", "nodes", "access", "integrations", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+// Signed in as an administrator: the menu management tab is theirs.
+const builtInTabs = ["general", "pull", "nodes", "access", "integrations", "data", "diagnostics", "menu"].map((key) => locale.settings.page.tabs[key]);
 
 test("with no extension the frame is the built-in one and reads the manifest once, for its banners", async () => {
-  serve(() => Response.json({ edition: "community", features: [], nav: [], banners: [] }));
+  serve(() => Response.json({ edition: "community", features: [], nav: [], banners: [], menu: consoleMenu() }));
   await mountApp("/audit");
   // The whole menu, group by group: name, then each entry's label and address.
   const regions = within(menu()).getAllByRole("region");
@@ -210,7 +214,7 @@ test("a locked feature keeps its menu entry, marked locked, and its page explain
 });
 
 test("a locked page without a server link offers none, and an extension's own locked page replaces the default", async () => {
-  const locked = () => Response.json({ edition: "test", features: [{ key: "audit.log", access: "locked", presentation: "promote" }], nav: [], banners: [] });
+  const locked = () => Response.json({ edition: "test", features: [{ key: "audit.log", access: "locked", presentation: "promote" }], nav: [], banners: [], menu: consoleMenu() });
   registry.setConsoleExtensionsForTest([auditExtension]);
   serve(locked);
   await mountApp("/audit");
@@ -227,7 +231,7 @@ test("a locked page without a server link offers none, and an extension's own lo
 });
 
 test("a hidden feature, or one the manifest does not list, leaves no trace and its page is not found", async () => {
-  for (const manifest of [manifestWith("hidden"), () => Response.json({ edition: "test", features: [], nav: [], banners: [] })]) {
+  for (const manifest of [manifestWith("hidden"), () => Response.json({ edition: "test", features: [], nav: [], banners: [], menu: consoleMenu() })]) {
     registry.setConsoleExtensionsForTest([auditExtension]);
     resetConsoleManifestForTest();
     serve(manifest);
@@ -272,7 +276,7 @@ test("the extension's menu entry is reached with the arrow keys and opened with 
 
 // The manifest of a server limited as a whole, with audit.log fully available.
 const limitedManifest = (platform: object) => () => Response.json({
-  edition: "test", nav: [], banners: [],
+  edition: "test", nav: [], banners: [], menu: consoleMenu(),
   features: [{ key: "audit.log", access: "full", presentation: "promote", limits: [] }],
   platform,
 });

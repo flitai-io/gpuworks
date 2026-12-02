@@ -139,10 +139,10 @@ func TestLogsSearchPlumbsTimeBounds(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var got LogsFilter
 			handler := &apiHandlers{d: Deps{
-				LogsSearch: func(f LogsFilter) (LogsPage, error) {
+				Logs: LogsHooks{Search: func(f LogsFilter) (LogsPage, error) {
 					got = f
 					return LogsPage{Items: []LogEntry{}}, nil
-				},
+				}},
 			}}
 			req := httptest.NewRequest("GET", "/api/v1/logs/search?"+test.query, nil)
 			rec := httptest.NewRecorder()
@@ -173,9 +173,9 @@ func TestLogsSearchPlumbsTimeBounds(t *testing.T) {
 }
 
 func TestLogsSearchRejectsInvertedWindow(t *testing.T) {
-	handler := &apiHandlers{d: Deps{LogsSearch: func(LogsFilter) (LogsPage, error) {
+	handler := &apiHandlers{d: Deps{Logs: LogsHooks{Search: func(LogsFilter) (LogsPage, error) {
 		return LogsPage{}, nil
-	}}}
+	}}}}
 	req := httptest.NewRequest("GET", "/api/v1/logs/search?q=boom&from=900&to=100", nil)
 	rec := httptest.NewRecorder()
 	handler.logsSearch(rec, req)
@@ -186,11 +186,11 @@ func TestLogsSearchRejectsInvertedWindow(t *testing.T) {
 
 func TestLogsSearchFlagsTruncation(t *testing.T) {
 	handler := &apiHandlers{d: Deps{
-		LogsSearch: func(f LogsFilter) (LogsPage, error) {
+		Logs: LogsHooks{Search: func(f LogsFilter) (LogsPage, error) {
 			// Truncation is the store's own call now (logstore.Result
 			// .Truncated) - simulate a full page with more rows behind it.
 			return LogsPage{Items: make([]LogEntry, f.Limit), Truncated: true}, nil
-		},
+		}},
 	}}
 	req := httptest.NewRequest("GET", "/api/v1/logs/search?q=boom&limit=50", nil)
 	rec := httptest.NewRecorder()

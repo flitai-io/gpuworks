@@ -477,6 +477,12 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.With(a.managementAdmin).Post("/experience/password", a.postExperiencePassword)
 			r.Get("/notices", a.getNotices)
 			r.Get("/console/manifest", a.consoleManifest)
+			// Menu management (console_menu.go): the effective menu is in
+			// the manifest; the editable model is administrators'.
+			r.With(a.managementAdmin).Get("/console/menu", a.getConsoleMenu)
+			r.With(a.managementAdmin).Put("/console/menu", a.putConsoleMenu)
+			r.With(a.managementAdmin).Post("/console/menu/preview", a.previewConsoleMenu)
+			r.With(a.managementAdmin).Post("/console/menu/reset", a.resetConsoleMenu)
 			r.Post("/notices/read", a.postNoticesRead)
 			r.With(a.managementAdmin).Get("/server/outbound-policy", a.getServerOutboundPolicy)
 			r.With(a.managementAdmin).Put("/server/outbound-policy", a.putServerOutboundPolicy)
