@@ -199,6 +199,31 @@ func TestStatusParsesExitCodeAndRemoveIgnoresMissing(t *testing.T) {
 	}
 }
 
+func TestStopUsesBoundedContainerTimeout(t *testing.T) {
+	installFakeNerdctl(t, `case "$*" in
+	'-n gpuworks container inspect --format {{index .Config.Labels "nerdctl/stop-timeout"}} workload')
+		printf '%s\n' "$INSPECT_TIMEOUT"
+		[ -z "$INSPECT_FAILED" ] || exit 1 ;;
+	*) [ "$*" = "-n gpuworks stop ${EXPECTED_TIMEOUT:+-t $EXPECTED_TIMEOUT }workload" ] || exit 42 ;;
+	esac`)
+	for _, tc := range []struct{ name, output, failed, want string }{
+		{"configured", "20", "", "20"},
+		{"immediate", "0", "", "0"},
+		{"legacy", "", "", "10"},
+		{"over budget", "26", "", "10"},
+		{"inspect failed", "20", "yes", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("INSPECT_TIMEOUT", tc.output)
+			t.Setenv("INSPECT_FAILED", tc.failed)
+			t.Setenv("EXPECTED_TIMEOUT", tc.want)
+			if err := New().Stop(t.Context(), "workload"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // A container that exits stays inspectable with its code; only the CLI's own
 // "no such object" answer means absent, and nothing else may be guessed into a
 // stopped container, since the engine retires a running instance on that.

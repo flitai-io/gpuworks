@@ -471,7 +471,7 @@ func refusedPlacementContract(resolver string, node *store.Node, indexes []int, 
 // group resolves on its own node's cards, so a resolver that limits the whole
 // instance reads it beside the count.
 func placementGPU(node *store.Node, indexes []int, automatic bool, nnodes int) placement.GPU {
-	input := placement.GPU{Count: len(indexes), NNodes: max(nnodes, 1), Indexes: append([]int(nil), indexes...), Automatic: automatic}
+	input := placement.GPU{NodeArch: strings.ToLower(strings.TrimSpace(node.Arch)), Count: len(indexes), NNodes: max(nnodes, 1), Indexes: append([]int(nil), indexes...), Automatic: automatic}
 	selected := make(map[int]struct{}, len(indexes))
 	for _, index := range indexes {
 		selected[index] = struct{}{}
@@ -482,6 +482,7 @@ func placementGPU(node *store.Node, indexes []int, automatic bool, nnodes int) p
 		}
 		if input.Vendor == "" {
 			input.Vendor = strings.ToLower(strings.TrimSpace(gpu.Vendor))
+			input.DriverVersion = node.DriverForGPU(gpu)
 		}
 		input.Names = append(input.Names, gpu.Name)
 		memory := float64(gpu.MemoryTotal) / (1 << 30)

@@ -80,13 +80,26 @@ func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io
 
 // Stop kills the process group and reaps what it leaves behind.
 func (d *Driver) Stop(ctx context.Context, id string) error {
+	if !validContainerID(id) {
+		return fmt.Errorf("invalid container name %q", id)
+	}
 	if pid, ok := d.procs().PID(id); ok {
 		slog.Info("stopping udocker workload process group", "container", id, "pid", pid)
 	}
-	if err := d.procs().Stop(ctx, id, 3*time.Second); err != nil {
+	grace := 3 * time.Second
+	if spec, found, err := d.loadSpec(id); err != nil {
+		slog.Warn("reading udocker workload stop grace", "container", id, "err", err)
+	} else if found {
+		grace = runtime.WorkloadStopGrace(spec.DockerArgs, grace)
+	}
+	if err := d.procs().Stop(ctx, id, grace); err != nil {
 		return teardownFailure(id, err)
 	}
 	return nil
+}
+
+func validContainerID(id string) bool {
+	return !(id == "" || filepath.Base(id) != id || id == "." || id == ".." || strings.HasPrefix(id, "-") || strings.ContainsRune(id, 0))
 }
 
 // teardownFailure states a teardown outcome as a code (ADR 0067). Only a stop
@@ -157,7 +170,7 @@ func (d *Driver) procs() *procgroup.Tracker {
 // rather than decorative, and it is the reason a workload that never runs as
 // root cannot be torn down here.
 func (d *Driver) Remove(ctx context.Context, id string) error {
-	if id == "" || filepath.Base(id) != id || id == "." || id == ".." || strings.HasPrefix(id, "-") || strings.ContainsRune(id, 0) {
+	if !validContainerID(id) {
 		return fmt.Errorf("invalid container name %q", id)
 	}
 	if err := d.Stop(ctx, id); err != nil {

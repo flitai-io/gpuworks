@@ -391,10 +391,9 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 	return args
 }
 
-// Stop stops a container (10s graceful window).
+// Stop uses the bounded grace period configured when the container was created.
 func (d *Driver) Stop(ctx context.Context, id string) error {
-	_, err := outputMutating(ctx, 30*time.Second, "stop", "-t", "10", id)
-	return err
+	return runtime.StopContainerCLI(ctx, id, "{{json .Config.StopTimeout}}", output, outputMutating)
 }
 
 // Remove force-deletes a container.

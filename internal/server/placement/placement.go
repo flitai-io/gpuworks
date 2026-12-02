@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,13 +56,15 @@ var placementVariableName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 // cards, so a contract about the whole instance ("runs on one GPU") has to read
 // NNodes too: Count alone is one for every rank of a group with a card apiece.
 type GPU struct {
-	Count        int
-	Vendor       string
-	Names        []string
-	MemoriesGiB  []float64
-	MinMemoryGiB float64
-	Indexes      []int
-	Automatic    bool
+	NodeArch      string
+	DriverVersion string
+	Count         int
+	Vendor        string
+	Names         []string
+	MemoriesGiB   []float64
+	MinMemoryGiB  float64
+	Indexes       []int
+	Automatic     bool
 	// NNodes is how many nodes the instance spans. Below one reads as one.
 	NNodes int
 }
@@ -341,10 +344,32 @@ func gpuValue(gpu GPU) starlark.Value {
 	}
 	return starlarkstruct.FromStringDict(starlark.String("gpu"), starlark.StringDict{
 		"count": starlark.MakeInt(gpu.Count), "vendor": starlark.String(gpu.Vendor),
+		"node_arch": starlark.String(gpu.NodeArch), "driver_version": driverVersionValue(gpu.DriverVersion),
 		"names": starlark.NewList(names), "memories_gib": starlark.NewList(memories),
 		"min_memory_gib": starlark.Float(gpu.MinMemoryGiB), "indexes": starlark.NewList(indexes),
 		"automatic": starlark.Bool(gpu.Automatic), "nnodes": starlark.MakeInt(max(gpu.NNodes, 1)),
 	})
+}
+
+// driverVersionValue projects a numeric host driver version as a comparable
+// three-part tuple. A missing or unparseable report remains unknown.
+func driverVersionValue(raw string) starlark.Value {
+	if len(raw) > 64 {
+		return starlark.None
+	}
+	parts := strings.Split(strings.TrimSpace(raw), ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return starlark.None
+	}
+	version := starlark.Tuple{starlark.MakeInt(0), starlark.MakeInt(0), starlark.MakeInt(0)}
+	for index, part := range parts {
+		number, err := strconv.ParseUint(part, 10, 32)
+		if err != nil {
+			return starlark.None
+		}
+		version[index] = starlark.MakeUint64(number)
+	}
+	return version
 }
 
 func decodeResult(value starlark.Value) (Result, error) {

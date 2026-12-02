@@ -36,6 +36,17 @@ downloads and installs the released 1Cat-vLLM wheel at build time, unmodified:
 The image carries the license at `/opt/gpuworks/licenses/1Cat-vLLM.Apache-2.0.txt`
 (a copy of licenses/Apache-2.0.txt).
 
+The standalone DeepSeek runner includes the following pinned inputs.
+
+- Strata v0.2.13, MIT, copyright 2026 Niko1221 and the Strata contributors.
+  https://github.com/Niko1221/Strata/tree/d2f096475817d4666c364c820b0ca830f751cfc5
+  Its license and upstream third-party notices are retained under `/opt/strata`.
+- The bundled zero-tensor Engram metadata GGUF comes from Unsloth's
+  DeepSeek-V4.1-Flash-1017-GGUF revision 8a6ec9cf118e785a362ea94ee123c61c70553be6,
+  whose model card declares MIT. DeepSeek's MIT license accompanies the
+  metadata at `/opt/gpuworks/licenses/DeepSeek.MIT.txt`.
+  https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/tree/8a6ec9cf118e785a362ea94ee123c61c70553be6
+
 Image labels and user-visible strings
 -------------------------------------
 

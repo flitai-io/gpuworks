@@ -296,6 +296,13 @@
           "compatible": true,
           "engine": "callable",
           "engine_version": "0.1.38"
+        },
+        {
+          "image": "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "callable",
+          "engine_version": "0.1.59"
         }
       ]
     },

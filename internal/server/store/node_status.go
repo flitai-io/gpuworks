@@ -213,7 +213,7 @@ const NodeChangeStatus = "status"
 // statfs path usage: a disk that fills is seen after the report window), and
 // the platform's cordon, which is announced on its own.
 var nodePlacementColumns = []string{
-	"gpu_count", "gpu_vendor", "gpu_driver", "framework", "framework_version",
+	"arch", "gpu_count", "gpu_vendor", "gpu_driver", "nvidia_driver", "framework", "framework_version",
 	"mem_total_kb", "partition_safety_protocol", "runtime_driver", "runtime_plugin",
 	"runtime_gpu_blocked", "peer_memory", "accelerator_vendors", "runtimes",
 	"partition_assets", "partition_probes", "network_inventory", "gpu_probe_error",
@@ -224,7 +224,7 @@ var nodePlacementColumns = []string{
 // same transaction, so this costs no read.
 func nodePlacementFactsChanged(n Node, updates map[string]any) bool {
 	stored := map[string]any{
-		"gpu_count": n.GPUCount, "gpu_vendor": n.GPUVendor, "gpu_driver": n.GPUDriver,
+		"arch": n.Arch, "gpu_count": n.GPUCount, "gpu_vendor": n.GPUVendor, "gpu_driver": n.GPUDriver, "nvidia_driver": n.NvidiaDriver,
 		"framework": n.Framework, "framework_version": n.FrameworkVersion,
 		"mem_total_kb": n.MemTotalKB, "partition_safety_protocol": n.PartitionSafetyProtocol,
 		"runtime_driver": n.RuntimeDriver, "runtime_plugin": n.RuntimePlugin,
@@ -240,6 +240,18 @@ func nodePlacementFactsChanged(n Node, updates map[string]any) bool {
 		}
 	}
 	return false
+}
+
+// DriverForGPU returns the node's driver report for this card's vendor.
+func (n *Node) DriverForGPU(gpu GPU) string {
+	vendor := n.VendorOf(gpu)
+	if vendor == accelerator.VendorNVIDIA && n.NvidiaDriver != "" {
+		return n.NvidiaDriver
+	}
+	if vendor == accelerator.VendorKey(n.GPUVendor) {
+		return n.GPUDriver
+	}
+	return ""
 }
 
 func nodeGPUVendor(st proto.NodeStatus) string {

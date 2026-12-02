@@ -26,7 +26,8 @@ case "$*" in
   'ps -a --format {{.Names}}'|'ps --format {{.Names}}')
     command="$1"; shift
     exec "$real" "$command" --filter "label=gpuworks.l2-orphan=$owner" "$@" ;;
-  'stop -t 10 '"$name"|'rm -f '"$name")
+  'container inspect --format {{json .Config.StopTimeout}} '"$name"|\
+  'stop -t 10 '"$name"|'stop '"$name"|'rm -f '"$name")
     actual=$("$real" inspect --format '{{index .Config.Labels "gpuworks.l2-orphan"}}' "$name")
     [ "$actual" = "$owner" ] || { echo 'orphan fixture ownership mismatch' >&2; exit 93; }
     exec "$real" "$@" ;;
@@ -50,12 +51,20 @@ func TestOrphanDockerScopeRejectsForeignMutations(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls")
 	real := filepath.Join(dir, "real-docker")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + orphanShellQuote(log) + "\ncase \"$1\" in inspect) echo owner;; esac\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + orphanShellQuote(log) + "\ncase \"$1\" in inspect) echo owner;; container) echo null;; esac\n"
 	if err := os.WriteFile(real, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	wrapper := filepath.Join(orphanDockerScope(t, real, "gpuworks-owned", "owner"), "docker")
-	for _, args := range [][]string{{"rm", "-f", "gpuworks-foreign"}, {"stop", "-t", "10", "gpuworks-foreign"}, {"container", "prune", "-f"}, {"ps", "-a"}} {
+	for _, args := range [][]string{
+		{"rm", "-f", "gpuworks-foreign"},
+		{"stop", "-t", "10", "gpuworks-foreign"},
+		{"stop", "gpuworks-foreign"},
+		{"container", "inspect", "--format", "{{json .Config.StopTimeout}}", "gpuworks-foreign"},
+		{"container", "inspect", "--format", "{{json .Config.Env}}", "gpuworks-owned"},
+		{"container", "prune", "-f"},
+		{"ps", "-a"},
+	} {
 		if err := exec.Command(wrapper, args...).Run(); err == nil {
 			t.Fatalf("unscoped command accepted: %v", args)
 		}
@@ -63,7 +72,13 @@ func TestOrphanDockerScopeRejectsForeignMutations(t *testing.T) {
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
 		t.Fatal("rejected command reached Docker")
 	}
-	for _, args := range [][]string{{"ps", "-a", "--format", "{{.Names}}"}, {"rm", "-f", "gpuworks-owned"}} {
+	for _, args := range [][]string{
+		{"ps", "-a", "--format", "{{.Names}}"},
+		{"container", "inspect", "--format", "{{json .Config.StopTimeout}}", "gpuworks-owned"},
+		{"stop", "-t", "10", "gpuworks-owned"},
+		{"stop", "gpuworks-owned"},
+		{"rm", "-f", "gpuworks-owned"},
+	} {
 		if out, err := exec.Command(wrapper, args...).CombinedOutput(); err != nil {
 			t.Fatalf("scoped command %v: %v: %s", args, err, out)
 		}
@@ -72,7 +87,12 @@ func TestOrphanDockerScopeRejectsForeignMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "ps --filter label=gpuworks.l2-orphan=owner -a --format {{.Names}}\ninspect --format {{index .Config.Labels \"gpuworks.l2-orphan\"}} gpuworks-owned\nrm -f gpuworks-owned\n"
+	const inspectOwner = "inspect --format {{index .Config.Labels \"gpuworks.l2-orphan\"}} gpuworks-owned\n"
+	want := "ps --filter label=gpuworks.l2-orphan=owner -a --format {{.Names}}\n" +
+		inspectOwner + "container inspect --format {{json .Config.StopTimeout}} gpuworks-owned\n" +
+		inspectOwner + "stop -t 10 gpuworks-owned\n" +
+		inspectOwner + "stop gpuworks-owned\n" +
+		inspectOwner + "rm -f gpuworks-owned\n"
 	if string(calls) != want {
 		t.Fatalf("Docker calls=%q want=%q", calls, want)
 	}
@@ -82,7 +102,13 @@ func TestOrphanDockerScopeRejectsForeignMutations(t *testing.T) {
 	if err := os.WriteFile(real, []byte("#!/bin/sh\ncase \"$1\" in inspect) echo foreign;; *) exit 0;; esac\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(wrapper, "rm", "-f", "gpuworks-owned").CombinedOutput(); err == nil || !strings.Contains(string(out), "ownership mismatch") {
-		t.Fatalf("foreign label accepted: err=%v output=%s", err, out)
+	for _, args := range [][]string{
+		{"container", "inspect", "--format", "{{json .Config.StopTimeout}}", "gpuworks-owned"},
+		{"stop", "gpuworks-owned"},
+		{"rm", "-f", "gpuworks-owned"},
+	} {
+		if out, err := exec.Command(wrapper, args...).CombinedOutput(); err == nil || !strings.Contains(string(out), "ownership mismatch") {
+			t.Fatalf("foreign label accepted for %v: err=%v output=%s", args, err, out)
+		}
 	}
 }

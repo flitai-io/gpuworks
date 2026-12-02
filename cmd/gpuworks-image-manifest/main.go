@@ -293,7 +293,7 @@ func versionFromItem(item matrixItem, defaultPlatforms []string, registry string
 			sources = item.RegistrySources
 			for _, source := range sources {
 				mirror, ok := strings.CutSuffix(source, ":"+immutable)
-				if !ok || !slices.Contains(publishedRegistries, mirror) || source == ref {
+				if !ok || (mirror != DefaultRegistry && !slices.Contains(publishedRegistries, mirror)) || source == ref {
 					return manifest.ManifestVersion{}, tag, fmt.Errorf("%s: invalid mirror %q", immutable, source)
 				}
 			}

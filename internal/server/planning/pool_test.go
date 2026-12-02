@@ -147,6 +147,7 @@ func TestHardwareShape(t *testing.T) {
 		"more memory":    {GPUVendor: "nvidia", Arch: "amd64", GPUs: []store.GPU{card(0, "A100", 80, true), card(1, "A100", 80, true)}},
 		"one card fewer": {GPUVendor: "nvidia", Arch: "amd64", GPUs: []store.GPU{card(0, "A100", 80, true)}},
 		"another CPU":    {GPUVendor: "nvidia", Arch: "arm64", GPUs: []store.GPU{card(0, "A100", 80, true), card(1, "A100", 40, true)}},
+		"known driver":   {GPUVendor: "nvidia", Arch: "amd64", NvidiaDriver: "580.65.0", GPUs: a.GPUs},
 	} {
 		if HardwareShape(other, true) == HardwareShape(a, true) {
 			t.Errorf("%s: same shape", name)
