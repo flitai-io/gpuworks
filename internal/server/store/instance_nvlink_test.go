@@ -162,7 +162,7 @@ func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
-		"CREATE TABLE images (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE image_versions (id INTEGER PRIMARY KEY)",
 		"CREATE TABLE instances (id INTEGER PRIMARY KEY, node_id INTEGER, spec TEXT, nvlink_cards TEXT, gpu_cleanup_confirmed BOOLEAN NOT NULL DEFAULT false)",
 		"CREATE INDEX idx_instance_nvlink_grant ON instances(node_id) WHERE nvlink_cards <> ''",
 		`INSERT INTO instances VALUES (1, 1, '{"launch":{"templated":true},"uuid":"kept"}', '["card-a","card-b"]', 0)`,
