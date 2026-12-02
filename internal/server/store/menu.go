@@ -13,7 +13,7 @@ import (
 
 // ErrMenuRevisionConflict: the menu was saved by someone else since the
 // revision the caller based its save on.
-var ErrMenuRevisionConflict = errors.New("the menu changed since it was read")
+var ErrMenuRevisionConflict = menu.ErrRevisionConflict
 
 const menuStateID = 1
 

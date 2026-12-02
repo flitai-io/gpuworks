@@ -50,4 +50,4 @@
 
 ## 实施状态
 
-已实施：`internal/server/menu`（目录、覆盖、布局、解析、校验、缓存）、迁移 259 与 `store/menu.go`、`api/console_menu.go` 与清单的 `menu`、控制台的侧边菜单与「设置 → 菜单」编辑器。插件包 `ui.nav` 的接入随插件包控制台包的实施再做。
+已实施：`internal/server/menu`（目录、覆盖、布局、解析、校验、缓存）、迁移 259 与 `store/menu.go`、服务 `internal/server/consolemenu`（经 `api.Deps.Menus` 交给 api；为此把日志的三个回调并成 `api.LogsHooks`，`api_deps_fields` 从 64 收紧到 63）、`api/console_menu.go` 与清单的 `menu`、控制台的侧边菜单与「设置 → 菜单」编辑器。插件包 `ui.nav` 的接入随插件包控制台包的实施再做。

@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/consolemenu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -39,7 +40,7 @@ func newMenuRig(t *testing.T) *menuRig {
 	t.Cleanup(func() { _ = st.Close() })
 	signer, admin := roleTestToken(t, st, "admin")
 	_, user := roleTestToken(t, st, "user")
-	return &menuRig{t: t, st: st, h: Router(Deps{Store: st, AuthSigner: signer}), admin: admin, user: user}
+	return &menuRig{t: t, st: st, h: Router(Deps{Store: st, AuthSigner: signer, Menus: consolemenu.New(st)}), admin: admin, user: user}
 }
 
 func (m *menuRig) do(token, method, path, body string) (int, string) {
@@ -63,7 +64,10 @@ func (m *menuRig) manifestMenu(token string) dto.ConsoleMenu {
 	if err := json.Unmarshal([]byte(body), &out); err != nil {
 		m.t.Fatal(err)
 	}
-	return out.Menu
+	if out.Menu == nil {
+		m.t.Fatalf("no menu in %s", body)
+	}
+	return *out.Menu
 }
 
 func menuIDs(m dto.ConsoleMenu) []string {

@@ -11,8 +11,9 @@ type ConsoleManifest struct {
 	Nav      []NavContribution `json:"nav"`
 	Banners  []ConsoleBanner   `json:"banners"`
 	// Menu is the side menu this viewer sees: the console's one source for
-	// it. Nav stays for older consoles; Menu already holds its entries.
-	Menu ConsoleMenu `json:"menu"`
+	// it (absent from a server built without menu management). Nav stays
+	// for older consoles; Menu already holds its entries.
+	Menu *ConsoleMenu `json:"menu,omitempty"`
 	// Platform is the limit on the whole server; absent while nothing is
 	// limited.
 	Platform *ConsolePlatform `json:"platform,omitempty"`

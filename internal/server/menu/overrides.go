@@ -1,6 +1,13 @@
 package menu
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrRevisionConflict: the menu was saved by someone else since the revision
+// a save was based on.
+var ErrRevisionConflict = errors.New("the menu changed since it was read")
 
 // Text is a name in the console's languages. An empty language falls back to
 // the entry's default name in that language (a built-in or contributed

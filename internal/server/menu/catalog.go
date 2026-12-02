@@ -2,8 +2,8 @@
 // built-in entries and the entries extensions contribute), the
 // administrator's customization of it (Overrides), and the effective menu a
 // viewer sees (Resolve). It is a leaf: no store, no HTTP. The store keeps the
-// overrides in typed tables; the api resolves the menu into the console
-// manifest and serves the editor. See docs/adr/0111-console-menu-management.md.
+// overrides in typed tables; internal/server/consolemenu serves the menu to
+// the console manifest and the editor. See docs/adr/0111-console-menu-management.md.
 package menu
 
 import "strings"

@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"gpuworks.ai/gpuworks/internal/server/menu"
 	"io"
 	"log/slog"
 	"net"
@@ -198,9 +197,12 @@ type Deps struct {
 	// selecting the latest sample for each series.
 	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
 	MetricsIngest func(node string, samples []proto.MetricSample)
-	LogsSearch    func(filter LogsFilter) (LogsPage, error)
-	LogsContext   func(instance, node string, ts, id int64, before, after int) (LogsWindow, error)
-	LogsHistogram func(filter LogsFilter, bucketMS int64) ([]LogsBucket, error)
+	// Logs searches the log store (logs_search.go).
+	Logs LogsHooks
+	// Menus is menu management (console_menu.go): the menu in the console
+	// manifest and the administrators' editor; nil leaves the manifest
+	// without a menu and the editor routes 404.
+	Menus ConsoleMenus
 	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
 	// /monitor/series. One field of a small interface (rather than three
 	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see
@@ -324,13 +326,6 @@ type apiHandlers struct {
 	// extensionNav are the extensions' console menu entries, checked once
 	// by Router (extension.go).
 	extensionNav []dto.NavContribution
-	// menuContributions are the same entries with their extension's name,
-	// for the console menu's catalog; menus resolves the menu over the
-	// built-in entries and them (console_menu.go), made on first use, after
-	// Router has read every extension.
-	menuContributions []menu.Contribution
-	menusOnce         sync.Once
-	menus             *menu.Cache
 	// publicRoutes are the extensions' AccessPublic routes by "METHOD
 	// /api/v1<pattern>", and publicLimits their rate per client address
 	// (extension_public.go), read at publicNow (time.Now; a fixed clock in

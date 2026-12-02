@@ -62,7 +62,10 @@ func menuOf(t *testing.T, api *testenv.APIClient) dto.ConsoleMenu {
 	if err := json.Unmarshal(body, &m); err != nil {
 		t.Fatal(err)
 	}
-	return m.Menu
+	if m.Menu == nil {
+		t.Fatalf("no menu in %s", body)
+	}
+	return *m.Menu
 }
 
 func layout(m dto.ConsoleMenu) string {

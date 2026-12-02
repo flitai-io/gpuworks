@@ -50,7 +50,7 @@ Facts that shape the design:
 
 ## Implementation status
 
-Implemented: `internal/server/menu` (catalog, overrides, layout, resolution, validation, cache), migration 259 and `store/menu.go`, `api/console_menu.go` and the manifest's `menu`, the console's side menu and the Settings → Menu editor. A plugin package's `ui.nav` joins when plugin packages' console bundles are implemented.
+Implemented: `internal/server/menu` (catalog, overrides, layout, resolution, validation, cache), migration 259 and `store/menu.go`, the service `internal/server/consolemenu` (handed to the api as `api.Deps.Menus`; to make room, the three log callbacks became `api.LogsHooks` and `api_deps_fields` tightened from 64 to 63), `api/console_menu.go` and the manifest's `menu`, the console's side menu and the Settings → Menu editor. A plugin package's `ui.nav` joins when plugin packages' console bundles are implemented.
 
 <!-- translation-source-sha256: 91fda9a1891294d3d2b77d49de8d66d2fcca5e7820c0750d3a75f78714e61f3e # ADR 0111: The server resolves the console menu: the built-in catalog plus administrators' overrides, stored as typed rows by stable id, roles only narrowing -->
 <!-- translation-source-sha256: e6144006018808313ef8786a65fe265ca1b4d67b1b795480802b16034680908c ## Context -->
@@ -58,4 +58,4 @@ Implemented: `internal/server/menu` (catalog, overrides, layout, resolution, val
 <!-- translation-source-sha256: b0a6b399aafe92e953ff62d3b9a3559608ee28537f116400bc877578fd202313 ## Extension level -->
 <!-- translation-source-sha256: 1caee870edc454d41a595f50d3721421792989e2151b5573a91b9a98f62687b6 ## Trade-offs -->
 <!-- translation-source-sha256: a45259c78183ca4762179d73c6bc295978ba7d9d740ada26c506c0cfcb704dd8 ## Deliberately not built -->
-<!-- translation-source-sha256: 9e31790eb0fdeadb495e8b832a37e8fff27502b70f9ad2d69f7a606a7a596a9e ## Implementation status -->
+<!-- translation-source-sha256: 37d6af645d218aa6ae57b88148e641dfd37ec10ddfda442e440edcc457aced94 ## Implementation status -->
