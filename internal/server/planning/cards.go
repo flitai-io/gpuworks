@@ -15,7 +15,7 @@ type Card struct {
 // A persisted NVLink grant holds the group until the agent confirms cleanup,
 // including when the worker has already reported a terminal state.
 func holdsClaim(in *store.Instance) bool {
-	return in.NVLinkCards != "" || proto.InstanceClaimsCards(in.State, in.Phase)
+	return in.NVLinkGrantActive || proto.InstanceClaimsCards(in.State, in.Phase)
 }
 
 // InstanceCards are the cards the instances hold a claim on, awake or asleep:

@@ -209,6 +209,8 @@ type Mode struct {
 	// NVLink requires the chosen cards to share an NVLink clique and the
 	// two workers to see the same host IPC and PID namespaces.
 	NVLink bool
+	// GPUPlugin is the container runtime plugin required to expose devices to both roles.
+	GPUPlugin string
 	// DecodeDPPorts reserves SGLang's rendezvous and adjacent ZMQ sockets
 	// for a single-host decoder, including the per-DP-rank Rust slots.
 	DecodeDPPorts bool

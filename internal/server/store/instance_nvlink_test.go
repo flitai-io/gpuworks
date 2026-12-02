@@ -3,7 +3,11 @@ package store
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -38,11 +42,13 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := reportedCardIdents(cards)
-	group := jsonOf(t, []string{ids[0], ids[1]})
-	instance := func(name string, dep uint, idx int, grant string) *Instance {
-		return &Instance{UUID: name, NodeID: node.ID, DeploymentID: dep, GPUIndexes: fmt.Sprintf("[%d]", idx), NVLinkCards: grant}
+	group := []string{ids[0], ids[1]}
+	instance := func(name string, dep uint, idx int, grant []string) *Instance {
+		spec := proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{NVLinkCards: grant}}
+		return &Instance{UUID: name, NodeID: node.ID, DeploymentID: dep, GPUIndexes: fmt.Sprintf("[%d]", idx),
+			NVLinkGrantActive: len(grant) != 0, DesiredStateJSON: jsonOf(t, spec)}
 	}
-	create := func(name string, dep uint, idx int, grant string, want bool) {
+	create := func(name string, dep uint, idx int, grant []string, want bool) {
 		t.Helper()
 		_, err := s.CreateInstance(instance(name, dep, idx, grant))
 		if (err == nil) != want {
@@ -69,7 +75,7 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 	for _, isGroup := range []bool{true, false} {
 		go func() {
 			<-start
-			i := instance("racer-ordinary", two.ID, 1, "")
+			i := instance("racer-ordinary", two.ID, 1, nil)
 			if isGroup {
 				i = instance("racer-group", one.ID, 0, group)
 			}
@@ -90,7 +96,7 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 	} else {
 		stop("racer-ordinary")
 	}
-	create("preexisting", two.ID, 1, "", true)
+	create("preexisting", two.ID, 1, nil, true)
 	if err := s.SetInstanceFailed("preexisting", proto.RuntimeFailure{Code: proto.ErrorContainerExited}, "failed before first container report"); err != nil {
 		t.Fatal(err)
 	}
@@ -108,16 +114,16 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 	if err != nil || !held[node.ID][0] || !held[node.ID][1] || held[node.ID][2] {
 		t.Fatalf("pool ranking after restart: %v err=%v", held, err)
 	}
-	stale := instance("stale-index", two.ID, 1, "")
+	stale := instance("stale-index", two.ID, 1, nil)
 	stale.GPUIdents = jsonOf(t, []string{ids[2]})
 	if _, err := s.CreateInstance(stale); err == nil {
 		t.Fatal("accepted an index rebound onto the active group")
 	}
-	create("peer-in-gap", two.ID, 1, "", false)
+	create("peer-in-gap", two.ID, 1, nil, false)
 	create("different-deployment", two.ID, 1, group, false)
 	create("duplicate-compute", one.ID, 0, group, false)
-	create("same-dep-ordinary", one.ID, 1, "", false)
-	create("outside", two.ID, 2, "", true)
+	create("same-dep-ordinary", one.ID, 1, nil, false)
+	create("outside", two.ID, 2, nil, true)
 	create("d", one.ID, 1, group, true)
 	if err := s.SetInstanceFailed("p", proto.RuntimeFailure{Code: proto.ErrorContainerExited}, "test"); err != nil {
 		t.Fatal(err)
@@ -142,10 +148,43 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 		t.Fatal("grant cleanup missing from desired-state replay")
 	}
 	stop("p")
-	create("peer-after-p-exit", two.ID, 0, "", false)
+	create("peer-after-p-exit", two.ID, 0, nil, false)
 	create("p-replacement", one.ID, 0, group, true)
 	stop("d")
-	create("peer-after-d-exit", two.ID, 1, "", false)
+	create("peer-after-d-exit", two.ID, 1, nil, false)
 	stop("p-replacement")
-	create("new-owner", two.ID, 1, "", true)
+	create("new-owner", two.ID, 1, nil, true)
+}
+
+func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "preview.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"CREATE TABLE instances (id INTEGER PRIMARY KEY, node_id INTEGER, spec TEXT, nvlink_cards TEXT, gpu_cleanup_confirmed BOOLEAN NOT NULL DEFAULT false)",
+		"CREATE INDEX idx_instance_nvlink_grant ON instances(node_id) WHERE nvlink_cards <> ''",
+		`INSERT INTO instances VALUES (1, 1, '{"launch":{"templated":true},"uuid":"kept"}', '["card-a","card-b"]', 0)`,
+		`INSERT INTO instances VALUES (2, 1, '{"launch":{"nvlink_cards":["card-a","card-b"]}}', '', 1)`,
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := db.Transaction(migratePreviewNVLinkGrants); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows []Instance
+	if err := db.Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || !rows[0].NVLinkGrantActive || rows[1].NVLinkGrantActive || !rows[1].GPUCleanupConfirmed {
+		t.Fatalf("unexpected grant state after migration: %+v", rows)
+	}
+	spec, err := rows[0].DesiredState()
+	if err != nil || spec.UUID != "kept" || !slices.Equal(spec.NVLinkCards, []string{"card-a", "card-b"}) {
+		t.Fatalf("lost launch or GPU identities: %+v, %v", spec, err)
+	}
 }

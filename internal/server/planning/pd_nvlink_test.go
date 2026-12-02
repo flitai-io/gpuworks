@@ -43,7 +43,7 @@ func TestNVLinkPlacementOnlyAcceptsAConnectedSet(t *testing.T) {
 
 func TestNVIDIAMooncakeRDMAEndpoints(t *testing.T) {
 	mode, _ := pdmode.Lookup("sglang-nvidia-mooncake-rdma")
-	nodes := []store.Node{{ID: 1, RuntimeDriver: "docker"}, {ID: 2, RuntimeDriver: "docker"}}
+	nodes := []store.Node{{ID: 1, GPUVendor: "nvidia", RuntimeDriver: "docker"}, {ID: 2, GPUVendor: "nvidia", RuntimeDriver: "docker"}}
 	group := netplan.Group{Network: netplan.Network{Type: netplan.TypeHostRDMA}, Ranks: map[uint]netplan.Resolved{
 		1: {IP: "192.0.2.1", HCAs: []string{"mlx5_2:1"}}, 2: {IP: "192.0.2.2", HCAs: []string{"mlx5_3:1"}},
 	}}

@@ -1401,6 +1401,7 @@ var migrations = []migration{
 	{Version: 256, Name: "data_steps", Apply: addDataSteps},
 	{Version: 257, Name: "tenants", Apply: addTenants},
 	{Version: 258, Name: "instance_nvlink_grants", Apply: addNVLinkGrants},
+	{Version: 259, Name: "instance_nvlink_grant_snapshot", Apply: migratePreviewNVLinkGrants},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

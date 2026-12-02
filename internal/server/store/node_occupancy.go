@@ -17,15 +17,15 @@ func (s *Store) AwakeGPUHolders() (map[uint]map[int]bool, error) {
 	// "gp_uindexes", and a hand-written name is how a query drifts from the
 	// entity.
 	var rows []Instance
-	err := s.reader().Select("NodeID", "GPUIndexes", "NVLinkCards").
-		Where("nvlink_cards <> '' OR (state NOT IN ? AND sleep_level = 0)", []string{proto.InstStopped, proto.InstFailed}).
+	err := s.reader().Select("NodeID", "GPUIndexes", "NVLinkGrantActive", activeNVLinkSpecColumn).
+		Where("nvlink_grant_active = 1 OR (state NOT IN ? AND sleep_level = 0)", []string{proto.InstStopped, proto.InstFailed}).
 		Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	var groupNodes []uint
 	for _, r := range rows {
-		if r.NVLinkCards != "" {
+		if r.NVLinkGrantActive {
 			groupNodes = append(groupNodes, r.NodeID)
 		}
 	}
