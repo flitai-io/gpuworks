@@ -76,11 +76,11 @@ func (a *apiHandlers) getConsoleMenu(w http.ResponseWriter, r *http.Request) {
 // putConsoleMenu answers PUT /console/menu: replace the customization in one
 // transaction if nobody saved since the revision the editor read.
 func (a *apiHandlers) putConsoleMenu(w http.ResponseWriter, r *http.Request) {
-	if !a.menusOrMissing(w) {
-		return
-	}
 	var req dto.MenuSave
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: menuBodyLimit}) {
+		return
+	}
+	if !a.menusOrMissing(w) {
 		return
 	}
 	by := a.menuActor(r)
@@ -94,11 +94,11 @@ func (a *apiHandlers) putConsoleMenu(w http.ResponseWriter, r *http.Request) {
 
 // resetConsoleMenu answers POST /console/menu/reset: drop every override.
 func (a *apiHandlers) resetConsoleMenu(w http.ResponseWriter, r *http.Request) {
-	if !a.menusOrMissing(w) {
-		return
-	}
 	var req dto.MenuRevision
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{}) {
+		return
+	}
+	if !a.menusOrMissing(w) {
 		return
 	}
 	by := a.menuActor(r)
@@ -113,11 +113,11 @@ func (a *apiHandlers) resetConsoleMenu(w http.ResponseWriter, r *http.Request) {
 // previewConsoleMenu answers POST /console/menu/preview: each role's menu
 // under a proposed customization, validated like a save, with nothing stored.
 func (a *apiHandlers) previewConsoleMenu(w http.ResponseWriter, r *http.Request) {
-	if !a.menusOrMissing(w) {
-		return
-	}
 	var req dto.MenuSave
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: menuBodyLimit}) {
+		return
+	}
+	if !a.menusOrMissing(w) {
 		return
 	}
 	out, err := a.d.Menus.Preview(req, a.featureAccess)
