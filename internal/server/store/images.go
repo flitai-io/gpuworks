@@ -64,6 +64,9 @@ func emptyJSONList(raw string) bool {
 const (
 	ImagePurposeInference  = "inference"
 	ImagePurposeEvaluation = "evaluation"
+	// ImagePurposeApp: an image an installed app's services run, registered
+	// when the app is installed or upgraded (RegisterAppImages).
+	ImagePurposeApp = "app"
 )
 
 // UpsertImageSeries upserts a series by its stable display name.
@@ -75,8 +78,8 @@ func (s *Store) UpsertImageSeries(series *ImageSeries) (*ImageSeries, error) {
 	if series.Purpose == "" {
 		series.Purpose = ImagePurposeInference
 	}
-	if series.Purpose != ImagePurposeInference && series.Purpose != ImagePurposeEvaluation {
-		return nil, errors.New("purpose must be inference or evaluation")
+	if series.Purpose != ImagePurposeInference && series.Purpose != ImagePurposeEvaluation && series.Purpose != ImagePurposeApp {
+		return nil, errors.New("purpose must be inference, evaluation or app")
 	}
 	if series.Source == "" {
 		series.Source = "community"

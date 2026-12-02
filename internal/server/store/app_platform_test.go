@@ -94,7 +94,7 @@ func TestAppGrantsMigrationKeepsWhatAdministratorsAllowed(t *testing.T) {
 	if db.Migrator().HasColumn("apps", "trusted") {
 		t.Fatal("apps.trusted survived")
 	}
-	var apps []InstalledApp
+	var apps []installedAppV266
 	if err := db.Order("name").Find(&apps).Error; err != nil || len(apps) != 3 || apps[1].Compose != grantedApp {
 		t.Fatalf("apps = %+v %v", apps, err)
 	}

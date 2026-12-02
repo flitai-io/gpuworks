@@ -41,16 +41,23 @@ const (
 	SourceImported = "imported"
 )
 
-// App is one installed app. Compose is the compose file verbatim; what it
-// means is appspec.Parse's to say. Grants are the risky capabilities an
-// administrator granted it (appspec.Cap*), in name order.
+// App is one installed app. Compose is its current version's compose file
+// verbatim (what it means is appspec.Parse's to say), with that version's
+// row (VersionID), semantic version ("" for none), digest, origin and
+// repository. Grants are the risky capabilities an administrator granted it
+// (appspec.Cap*), in name order.
 type App struct {
-	Name      string
-	Source    string
-	Compose   string
-	Grants    []string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Name       string
+	Source     string
+	Compose    string
+	VersionID  uint
+	Version    string
+	Digest     string
+	Origin     string
+	Repository string
+	Grants     []string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // Granted reports whether the app was granted capability.
@@ -86,6 +93,9 @@ type Instance struct {
 	App       string
 	NodeID    uint
 	StorageID uint // 0: the app keeps no data
+	// VersionID is the kept version of its app it runs (Version.ID): the
+	// app's current one unless the instance was moved alone.
+	VersionID uint
 	Desired   string
 	// Generation increases whenever the container must be recreated.
 	Generation int64

@@ -3,10 +3,13 @@ package store
 import (
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"sort"
+	"sync"
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/pullref"
 )
@@ -47,7 +50,86 @@ func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
 			}
 		}
 	}
+	if err := appImageReferenceCounts(db, refs, out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// appImageReferenceCounts adds to out, per image ref of refs, the app job
+// runs that have not ended with it and the app instances whose version runs
+// it. An instance's images are read from its version's compose file: the
+// instances are counted per distinct version (one grouped read), and each
+// file's images are parsed once per process (appVersionImages, by digest).
+func appImageReferenceCounts(db *gorm.DB, refs []string, out map[string]int) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	wanted := make(map[string]bool, len(refs))
+	for _, ref := range refs {
+		wanted[ref] = true
+	}
+	type runCount struct {
+		Ref   string `gorm:"column:ref"`
+		Count int    `gorm:"column:n"`
+	}
+	var runs []runCount
+	if err := db.Table("app_job_runs").Select("image AS ref, COUNT(*) AS n").Where("state IN ? AND image <> ''", appJobActiveStates).
+		Group("image").Scan(&runs).Error; err != nil {
+		return err
+	}
+	for _, r := range runs {
+		if wanted[r.Ref] {
+			out[r.Ref] += r.Count
+		}
+	}
+	type versionCount struct {
+		Digest string `gorm:"column:digest"`
+		Count  int    `gorm:"column:n"`
+	}
+	var versions []versionCount
+	if err := db.Table("app_instances").Select("app_versions.digest AS digest, COUNT(*) AS n").
+		Joins("JOIN app_versions ON app_versions.id = app_instances.version_id").Group("app_versions.digest").Scan(&versions).Error; err != nil {
+		return err
+	}
+	for _, v := range versions {
+		images, err := appVersionImages(db, v.Digest)
+		if err != nil {
+			return err
+		}
+		for _, ref := range images {
+			if wanted[ref] {
+				out[ref] += v.Count
+			}
+		}
+	}
+	return nil
+}
+
+// appImagesByDigest caches the images of a compose file by its digest:
+// the content never changes under a digest.
+var appImagesByDigest sync.Map // digest -> []string
+
+// appVersionImages are the distinct images of the services of the kept
+// version whose file has digest; a file that no longer parses has none.
+func appVersionImages(db *gorm.DB, digest string) ([]string, error) {
+	if cached, ok := appImagesByDigest.Load(digest); ok {
+		return cached.([]string), nil
+	}
+	var compose string
+	if err := db.Model(&AppVersion{}).Where("digest = ?", digest).Limit(1).Pluck("compose", &compose).Error; err != nil {
+		return nil, err
+	}
+	var images []string
+	if spec, problems := appspec.Parse([]byte(compose)); len(problems) == 0 {
+		for _, svc := range spec.Services {
+			if svc.Image != "" && !slices.Contains(images, svc.Image) {
+				images = append(images, svc.Image)
+			}
+		}
+	}
+	appImagesByDigest.Store(digest, images)
+	return images, nil
 }
 
 // ReconcileMissingOfficialImages applies the catalog's removal rule to the
