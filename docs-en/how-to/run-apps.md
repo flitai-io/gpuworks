@@ -281,7 +281,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 ### Offline nodes, restarts and re-imports
 
 - A job run does not move when its node goes offline. A node back within 10 minutes reports how the job ended as usual; one that stays away longer (or is deleted) fails the run with `APP_JOB_NODE_LOST` and its cards are freed; in a run over several nodes that rank fails with `APP_JOB_NODE_LOST`, the other ranks are canceled, and the run then fails and frees every rank's cards. When the server itself restarts, the 10 minutes count from when it started watching again.
-- A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`): one still running is waited for, one that exited has its exit code reported; a job run whose container was created and can no longer be found fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
+- A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`; a rank of a run over several nodes `gwjob-<job run ID>-r<rank>`, so two logical nodes on one host can each run a rank of the same run): one still running is waited for, one that exited has its exit code reported; a job run whose container was created and can no longer be found fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
 - Importing the app again does not disturb a job run that is running; one that has not started yet fails with `APP_JOB_CONTENT_CHANGED`: start it again.
 
 <!-- translation-source-sha256: dfbb3363a2bb04beb8c33f98acfff7aa78c2f50bccdcf1177ec8fb867e63315f # Install Apps and Run Instances -->
@@ -308,4 +308,4 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 5d5b44b6f13eb9836493b919786790e451d2000b4928541fc753ad284a62dbf2 ### State and results -->
 <!-- translation-source-sha256: 2ebf8b35a2a6756385c3409280d50832931f60532c01919582a8e419ce02b1c1 ### Logs -->
 <!-- translation-source-sha256: 12f628736223f22cf403c294613db791ab2b2cde5f839fc8d93ab133c82d42ef ### Cancel and delete -->
-<!-- translation-source-sha256: b2cef9b567c8f2664a7ecc7f9a4bd377627a32349cffc5a2eca54aed87d67761 ### Offline nodes, restarts and re-imports -->
+<!-- translation-source-sha256: b1b494fc89a91725ccdd21d9a6bec8259ea6a90db66bc60428c01cb0169b2044 ### Offline nodes, restarts and re-imports -->

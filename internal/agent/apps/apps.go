@@ -90,6 +90,13 @@ type Config struct {
 	// StateDir holds the generation marker of each container (for runtimes
 	// whose containers carry no labels). Empty keeps none.
 	StateDir string
+	// Owner tells this agent apart from the other agents that may share its
+	// container runtime: its state directory as an absolute path, labelled
+	// on every container the Manager makes (runtime.LabelStateDir). The
+	// orphan sweeps leave a container labelled with another owner alone; a
+	// container with no such label (made before it, or on a runtime that
+	// keeps no labels) is judged by its name alone. Empty labels none.
+	Owner string
 	// Sandbox serves sandbox endpoints; nil means this agent offers none.
 	Sandbox SandboxProvider
 	// SandboxSupported says whether the node can offer a sandbox endpoint
@@ -326,7 +333,8 @@ func (m *Manager) IDs() []string {
 // CleanupOrphans removes app containers ("gwapp-") of instances this agent
 // does not hold. Like the instance sweep it runs only when the server enables
 // orphan cleanup (DesiredState.OrphanCleanup), after SetDesiredFull: name
-// ownership is not cluster-scoped. Instance containers are never touched.
+// ownership is not cluster-scoped. A container labelled with another agent's
+// owner (Config.Owner) is left alone. Instance containers are never touched.
 func (m *Manager) CleanupOrphans(ctx context.Context) error {
 	driver := m.driver()
 	if driver == nil {
@@ -345,6 +353,14 @@ func (m *Manager) CleanupOrphans(ctx context.Context) error {
 	var failures []string
 	for _, name := range names {
 		if !strings.HasPrefix(name, proto.AppContainerPrefix) || keep[name] {
+			continue
+		}
+		other, err := m.ownedByAnother(ctx, driver, name)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", name, err))
+			continue
+		}
+		if other {
 			continue
 		}
 		m.log.Info("removing orphan app container", "name", name)
@@ -366,6 +382,33 @@ func (m *Manager) CleanupOrphans(ctx context.Context) error {
 		return fmt.Errorf("app orphan cleanup failed for %d container(s): %s", len(failures), strings.Join(failures, "; "))
 	}
 	return nil
+}
+
+// ownedByAnother reports whether container name is labelled as made by an
+// agent other than this one (Config.Owner). On a runtime that reports no
+// labels nothing is: the container is judged by its name. A container gone
+// meanwhile is not another's (removing it is a no-op).
+func (m *Manager) ownedByAnother(ctx context.Context, driver runtime.Driver, name string) (bool, error) {
+	inspector, ok := driver.(runtime.WorkloadInspector)
+	if !ok {
+		return false, nil
+	}
+	inspected, err := inspector.InspectWorkload(ctx, name)
+	if err != nil {
+		if st, serr := driver.Status(ctx, name); serr == nil && !st.Exists {
+			return false, nil
+		}
+		return false, fmt.Errorf("inspect owner: %w", err)
+	}
+	owner := inspected.Labels[runtime.LabelStateDir]
+	return owner != "" && owner != m.cfg.Owner, nil
+}
+
+// ownerLabel labels a container this Manager makes with its owner.
+func (m *Manager) ownerLabel(labels map[string]string) {
+	if m.cfg.Owner != "" {
+		labels[runtime.LabelStateDir] = m.cfg.Owner
+	}
 }
 
 func (m *Manager) driver() runtime.Driver {

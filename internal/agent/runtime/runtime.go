@@ -233,8 +233,8 @@ type WorkloadSpec struct {
 	// are in Grant, not here.
 	DockerArgs []string
 	// Labels are container labels naming who launched the workload (see
-	// engine.WorkloadOwner). Runtimes with labels (docker, nerdctl) render
-	// them; the others ignore them. They identify, they never select.
+	// engine.WorkloadOwner and LabelStateDir). Runtimes with labels
+	// (docker, nerdctl) render them; the others ignore them.
 	Labels      map[string]string
 	HostNetwork bool
 	ShmBytes    int64
@@ -305,6 +305,13 @@ type WorkloadInspection struct {
 	// keeps none).
 	Labels map[string]string
 }
+
+// LabelStateDir is the label naming the state directory (an absolute path)
+// of the agent that launched a workload. Several agents can share one
+// container runtime (two logical nodes on one host); the app and job run
+// orphan sweeps leave a container labelled with another agent's state
+// directory alone.
+const LabelStateDir = "gpuworks.state-dir"
 
 type InspectedMount struct {
 	Type        string

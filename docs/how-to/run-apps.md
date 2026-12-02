@@ -281,5 +281,5 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 ### 节点离线、重启与重新导入
 
 - 节点离线时任务执行不迁移。节点 10 分钟内回来，任务照常结束并上报；超过 10 分钟没回来（或节点被删除），任务执行以 `APP_JOB_NODE_LOST` 失败并释放卡；跨节点执行中是那个 rank 以 `APP_JOB_NODE_LOST` 失败，其余 rank 被取消，执行随后失败并释放所有 rank 的卡。server 自己重启时，这 10 分钟从它重新开始观察算起。
-- agent 重启后按容器名（`gwjob-<任务执行 ID>`）认回它的任务：还在运行的接着等它结束，已经退出的上报退出码；一个已经建过容器的任务执行找不到容器时以 `APP_JOB_CONTAINER_LOST` 失败。同一个任务执行在节点上只建一次容器，绝不悄悄重跑。
+- agent 重启后按容器名（`gwjob-<任务执行 ID>`，跨节点执行的 rank 为 `gwjob-<任务执行 ID>-r<rank>`，所以一台主机上的两个逻辑节点能各跑同一个执行的一个 rank）认回它的任务：还在运行的接着等它结束，已经退出的上报退出码；一个已经建过容器的任务执行找不到容器时以 `APP_JOB_CONTAINER_LOST` 失败。同一个任务执行在节点上只建一次容器，绝不悄悄重跑。
 - 重新导入应用不影响已经在运行的任务执行；还没启动的以 `APP_JOB_CONTENT_CHANGED` 失败，请重新发起。

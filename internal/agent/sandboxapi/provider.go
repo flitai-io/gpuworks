@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -87,7 +88,11 @@ const createTimeout = 10 * time.Minute
 var instanceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 type provider struct {
-	dir      string
+	dir string
+	// agent is this agent's state directory as an absolute path: labelled
+	// on every sandbox container (runtime.LabelStateDir) so that Reclaim
+	// leaves alone the sandboxes of another agent sharing the daemon.
+	agent    string
 	upstream *upstream
 	puller   ImagePuller
 	log      *slog.Logger
@@ -102,8 +107,13 @@ func New(stateDir string, upstream string, puller ImagePuller, log *slog.Logger)
 	if log == nil {
 		log = slog.Default()
 	}
+	agent := stateDir
+	if abs, err := filepath.Abs(stateDir); err == nil && stateDir != "" {
+		agent = abs
+	}
 	return &provider{
 		dir:       filepath.Join(stateDir, "sandbox"),
+		agent:     agent,
 		upstream:  newUpstream(upstream),
 		puller:    puller,
 		log:       log.With("component", "sandboxapi"),
@@ -165,6 +175,7 @@ func (p *provider) Start(id string, limits *proto.SandboxLimits) (string, error)
 		return "", fmt.Errorf("sandbox: %w", err)
 	}
 	ep := newEndpoint(id, effectiveLimits(limits), p.upstream, p.puller, p.log.With("app_instance", id))
+	ep.agent = p.agent
 	ep.serve(ln)
 	p.endpoints[id] = ep
 	p.log.Info("sandbox endpoint started", "app_instance", id, "socket", sock)
@@ -211,7 +222,7 @@ func (p *provider) Stop(id string) error {
 	if p.upstream.socket != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), upstreamTimeout)
 		defer cancel()
-		if err := p.removeContainers(ctx, func(owner string) bool { return owner == id }); err != nil {
+		if err := p.removeContainers(ctx, func(owner, _ string) bool { return owner == id }); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -236,9 +247,12 @@ func (p *provider) Reclaim(ctx context.Context, keep map[string]bool) error {
 	}
 	p.mu.Unlock()
 	stale := func(owner string) bool { return !keep[owner] && !running[owner] }
+	// Another agent sharing the daemon keeps instances this one does not
+	// know: its labelled sandboxes are not this agent's to reclaim.
+	staleHere := func(owner, agent string) bool { return stale(owner) && (agent == "" || agent == p.agent) }
 	var errs []error
 	if p.upstream.socket != "" {
-		if err := p.removeContainers(ctx, stale); err != nil {
+		if err := p.removeContainers(ctx, staleHere); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -257,8 +271,9 @@ func (p *provider) Reclaim(ctx context.Context, keep map[string]bool) error {
 }
 
 // removeContainers force-removes, with their anonymous volumes, the sandbox
-// containers whose owner label matches.
-func (p *provider) removeContainers(ctx context.Context, match func(owner string) bool) error {
+// containers match takes, by the instance (owner) and the agent
+// (runtime.LabelStateDir) they are labelled with.
+func (p *provider) removeContainers(ctx context.Context, match func(owner, agent string) bool) error {
 	list, err := p.upstream.listSandbox(ctx, "")
 	if err != nil {
 		return fmt.Errorf("sandbox: list containers: %w", err)
@@ -266,7 +281,7 @@ func (p *provider) removeContainers(ctx context.Context, match func(owner string
 	var errs []error
 	for _, c := range list {
 		owner := c.Labels[proto.SandboxLabel]
-		if !match(owner) {
+		if !match(owner, c.Labels[runtime.LabelStateDir]) {
 			continue
 		}
 		if err := p.upstream.remove(ctx, c.ID); err != nil {

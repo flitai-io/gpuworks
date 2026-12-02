@@ -71,9 +71,10 @@ func freePort(t *testing.T) int {
 // reach the container's environment as sent, the node's network
 // (network: host) lets the ranks meet, the /dev/shm size reaches docker, and
 // a rank that waits for the others pulls, reports ready and creates nothing
-// until released. Each rank's container is named by its run ID, so on one
-// docker daemon the two ranks carry run IDs of their own; on two hosts they
-// share the run's.
+// until released. The two ranks share the run's ID, as on two hosts: each
+// rank's container carries its rank in its name and its agent's state
+// directory in its labels, so the two agents on one docker daemon neither
+// take each other's name nor read, sweep or remove each other's container.
 //
 //	go test -tags=docker ./test/l3/ -run TestDockerJobRanksMeetOverTheHostNetwork -v
 func TestDockerJobRanksMeetOverTheHostNetwork(t *testing.T) {
@@ -90,14 +91,18 @@ func TestDockerJobRanksMeetOverTheHostNetwork(t *testing.T) {
 	}
 	port := freePort(t)
 	driver := dockerdrv.New()
+	var owners []string
 	newManager := func(st *rankStatuses) *apps.Manager {
+		stateDir := t.TempDir()
+		owners = append(owners, stateDir)
 		m := apps.New(apps.Config{
 			Log:    slog.Default(),
 			Driver: func() runtime.Driver { return driver },
 			StorageRoot: func(uint) (storagefiles.Root, error) {
 				return storagefiles.Root{}, nil
 			},
-			StateDir:       t.TempDir(),
+			StateDir:       stateDir,
+			Owner:          stateDir,
 			JobPoll:        200 * time.Millisecond,
 			JobCancelGrace: 2 * time.Second,
 			GrantDevices:   func(*runtime.WorkloadSpec, []int) error { return nil },
@@ -117,9 +122,10 @@ msg=$(nc -l -p "$MASTER_PORT"); echo "rank $NODE_RANK of $NNODES at $NODE_ADDR g
 		`for i in $(seq 1 100); do echo "rank $NODE_RANK of $NNODES" | nc -w 2 "$MASTER_ADDR" "$MASTER_PORT" && exit 0; sleep 0.2; done; echo "rank 0 never listened"; exit 1`,
 	}
 	runs := make([]proto.AppJobRun, 2)
+	id := newJobRunID(t)
 	for rank := range runs {
-		id := newJobRunID(t)
-		t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", apps.JobContainerName(id)).Run() })
+		name := apps.JobContainerName(id, rank, len(runs))
+		t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
 		runs[rank] = proto.AppJobRun{
 			ID: id, Instance: "app-0123456789ab", App: "comm", Job: "pair", Image: jobImage,
 			Entrypoint:  []string{"sh", "-c", scripts[rank]},
@@ -138,7 +144,7 @@ msg=$(nc -l -p "$MASTER_PORT"); echo "rank $NODE_RANK of $NNODES at $NODE_ADDR g
 	}
 	time.Sleep(500 * time.Millisecond)
 	for rank := range runs {
-		if st, err := driver.Status(context.Background(), apps.JobContainerName(runs[rank].ID)); err != nil || st.Exists {
+		if st, err := driver.Status(context.Background(), apps.JobContainerName(id, rank, len(runs))); err != nil || st.Exists {
 			t.Fatalf("rank %d created its container while waiting: %+v %v", rank, st, err)
 		}
 	}
@@ -162,5 +168,37 @@ msg=$(nc -l -p "$MASTER_PORT"); echo "rank $NODE_RANK of $NNODES at $NODE_ADDR g
 	}
 	if !strings.Contains(logs.String(), "rank 0 of 2 at 127.0.0.1 got: rank 1 of 2") {
 		t.Fatalf("rank 0's logs = %q", logs.String())
+	}
+	logs.Reset()
+	if err := managers[1].StreamLogs(context.Background(), id, false, &logs); err != nil || strings.Contains(logs.String(), "got:") {
+		t.Fatalf("rank 1's logs = %q, %v", logs.String(), err)
+	}
+	// Each rank's container is labelled with its rank and its agent, and
+	// removing the run on rank 0's agent removes rank 0's container only.
+	// (No orphan sweep here: it would look at every job container of this
+	// daemon, not only the test's.)
+	for rank := range managers {
+		out, err := exec.Command("docker", "inspect", "--format",
+			`{{index .Config.Labels "`+apps.LabelJobRank+`"}} {{index .Config.Labels "`+runtime.LabelStateDir+`"}}`,
+			apps.JobContainerName(id, rank, len(runs))).Output()
+		if err != nil || strings.TrimSpace(string(out)) != strconv.Itoa(rank)+" "+owners[rank] {
+			t.Fatalf("rank %d labels = %q, %v", rank, out, err)
+		}
+	}
+	managers[0].ApplyJobRunsSync(context.Background(), nil, false)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		gone, err := driver.Status(context.Background(), apps.JobContainerName(id, 0, len(runs)))
+		kept, err2 := driver.Status(context.Background(), apps.JobContainerName(id, 1, len(runs)))
+		if err != nil || err2 != nil || !kept.Exists {
+			t.Fatalf("after rank 0's removal: rank 1 %+v, %v %v", kept, err, err2)
+		}
+		if !gone.Exists {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("rank 0's container outlived its removal")
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

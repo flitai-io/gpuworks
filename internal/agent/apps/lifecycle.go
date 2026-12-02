@@ -58,6 +58,7 @@ func (w *worker) start(ctx context.Context, spec proto.AppDesiredState) (code, m
 	}
 	sandboxDir := w.startSandbox(spec)
 	ws := buildWorkload(spec, launch, mounts, w.m.cfg.Network(), sandboxDir, w.m.cfg.Timezone())
+	w.m.ownerLabel(ws.Labels)
 	w.report(spec, proto.AppStarting, "", "creating container")
 	if _, err := driver.Run(ctx, ws); err != nil {
 		return proto.ErrorAppStart, err.Error()

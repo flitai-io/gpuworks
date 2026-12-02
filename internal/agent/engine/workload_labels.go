@@ -12,12 +12,13 @@ import (
 // different state directories, each enrolled by a different server, may share
 // one host's docker daemon or nerdctl namespace; these labels are how an
 // operator tells their containers apart (`docker ps --filter
-// label=gpuworks.server=https://...`, `docker inspect`). They are for
-// people: nothing in the agent selects containers by them.
+// label=gpuworks.server=https://...`, `docker inspect`). The engine selects
+// no container by them; the app and job run containers carry
+// LabelStateDir too, and their orphan sweeps skip another agent's.
 const (
 	LabelServer     = "gpuworks.server"     // control-plane address the agent dials
 	LabelNode       = "gpuworks.node"       // node UUID the server issued
-	LabelStateDir   = "gpuworks.state-dir"  // the launching agent's state directory
+	LabelStateDir   = runtime.LabelStateDir // the launching agent's state directory
 	LabelInstance   = "gpuworks.instance"   // instance UUID (instance containers only)
 	LabelDeployment = "gpuworks.deployment" // deployment ID (instance containers only)
 )

@@ -2,6 +2,7 @@ package app
 
 import (
 	"log/slog"
+	"path/filepath"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/apps"
@@ -54,6 +55,7 @@ func newAppManager(w appWiring) *apps.Manager {
 		StorageRoot:      w.storageRoot,
 		StorageDo:        w.storageDo,
 		StateDir:         w.stateDir,
+		Owner:            appOwner(w.stateDir),
 		SandboxSupported: func() (bool, string) { return appSandboxSupported(w.runtimeName()) },
 		GrantDevices:     w.grantDevices,
 		ReportJob:        w.reportJob,
@@ -68,6 +70,20 @@ func newAppManager(w appWiring) *apps.Manager {
 		cfg.Sandbox = sandboxapi.New(w.stateDir, sock, apps.SandboxPuller{Puller: cfg.Puller, Driver: w.driver}, w.log)
 	}
 	return apps.New(cfg)
+}
+
+// appOwner is what tells this agent's app and job run containers from those
+// of another agent on the same container runtime: its state directory as an
+// absolute path, the value the engine labels its own containers with
+// (engine.WorkloadOwner.StateDir).
+func appOwner(stateDir string) string {
+	if stateDir == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(stateDir); err == nil {
+		return abs
+	}
+	return stateDir
 }
 
 // withApps makes c serve the node's app instances, when it has any.

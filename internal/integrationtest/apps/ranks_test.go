@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	agentapps "gpuworks.ai/gpuworks/internal/agent/apps"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -180,11 +181,10 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 	if len(run.Ranks) != 2 || run.Ranks[1].NodeUUID != nodes[1].UUID {
 		t.Fatalf("created = %+v", run)
 	}
-	container := proto.AppJobContainerPrefix + run.ID
 	env.Eventually(t, 60*time.Second, func() bool { return get(run.ID).State == proto.AppJobRunning })
 	var port string
 	for rank, rec := range recorders {
-		spec, ok := rec.get(container)
+		spec, ok := rec.get(agentapps.JobContainerName(run.ID, rank, 2))
 		if !ok {
 			t.Fatalf("node %d created no container for its rank", rank)
 		}
@@ -204,8 +204,8 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 			t.Fatalf("rank %d workload = %+v", rank, spec)
 		}
 	}
-	for _, node := range nodes {
-		node.Driver.Exit(container, 0)
+	for rank, node := range nodes {
+		node.Driver.Exit(agentapps.JobContainerName(run.ID, rank, 2), 0)
 	}
 	row0, err := env.Store().NodeByUUID(nodes[0].UUID)
 	if err != nil {
@@ -224,16 +224,15 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 
 	// Rank 1 exits 1: rank 0 is stopped, the run fails naming rank 1.
 	second := start()
-	container = proto.AppJobContainerPrefix + second.ID
 	env.Eventually(t, 60*time.Second, func() bool { return get(second.ID).State == proto.AppJobRunning })
-	nodes[1].Driver.Exit(container, 1)
+	nodes[1].Driver.Exit(agentapps.JobContainerName(second.ID, 1, 2), 1)
 	env.Eventually(t, 60*time.Second, func() bool { return get(second.ID).State == proto.AppJobFailed })
 	failed := get(second.ID)
 	if failed.Failure == nil || failed.Failure.Code != proto.ErrorAppJobExited || failed.Failure.Params["rank"] != "1" ||
 		failed.Failure.Params["exit_code"] != "1" || failed.Ranks[0].State != proto.AppJobCanceled {
 		t.Fatalf("failed = %+v %+v", failed, failed.Failure)
 	}
-	if names, _ := nodes[0].Driver.RunningContainers(ctx); slices.Contains(names, container) {
+	if names, _ := nodes[0].Driver.RunningContainers(ctx); slices.Contains(names, agentapps.JobContainerName(second.ID, 0, 2)) {
 		t.Fatal("rank 0's container still runs after rank 1 failed")
 	}
 	resp, err = api.Get("/api/v1/app-instances/" + inst.ID + "/job-options?job=all-reduce")

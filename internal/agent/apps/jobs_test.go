@@ -169,13 +169,13 @@ func TestJobRunToExitZeroSucceeds(t *testing.T) {
 	if labels[LabelJobRun] != jobID || labels[LabelJobInstance] != testID || labels[LabelJob] != "burn" || labels[LabelApp] != "burn" {
 		t.Fatalf("labels = %v", labels)
 	}
-	j.driver.exit(JobContainerName(jobID), 0)
+	j.driver.exit(JobContainerName(jobID, 0, 0), 0)
 	done := j.jobs.wait(t, proto.AppJobSucceeded)
 	if done.ExitCode == nil || *done.ExitCode != 0 || done.Code != "" {
 		t.Fatalf("succeeded = %+v", done)
 	}
 	eventually(t, "the cards let go", func() bool { idents, indexes := j.cards(); return len(idents)+len(indexes) == 0 })
-	if !j.driver.has(JobContainerName(jobID)) {
+	if !j.driver.has(JobContainerName(jobID, 0, 0)) {
 		t.Fatal("the exited container was not kept for its logs")
 	}
 	// Redelivery of the same run, by update and by a full state, starts
@@ -207,7 +207,7 @@ func TestJobRunNonZeroExitAndOOMFail(t *testing.T) {
 			j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{j.run()}, false)
 			j.jobs.wait(t, proto.AppJobRunning)
 			j.driver.set(func(d *fakeDriver) {
-				c := d.containers[JobContainerName(jobID)]
+				c := d.containers[JobContainerName(jobID, 0, 0)]
 				c.running, c.exitCode, c.oom = false, tc.exit, tc.oom
 			})
 			failed := j.jobs.wait(t, proto.AppJobFailed)
@@ -288,10 +288,10 @@ func TestJobRunCancelWithoutSignalsAndBeforeStart(t *testing.T) {
 func TestRestartedAgentAdoptsJobContainers(t *testing.T) {
 	t.Run("running", func(t *testing.T) {
 		j := newJobHarness(t)
-		j.driver.containers[JobContainerName(jobID)] = &fakeContainer{running: true, labels: map[string]string{LabelJobRun: jobID}}
+		j.driver.containers[JobContainerName(jobID, 0, 0)] = &fakeContainer{running: true, labels: map[string]string{LabelJobRun: jobID}}
 		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{j.run()}, false)
 		j.jobs.wait(t, proto.AppJobRunning)
-		j.driver.exit(JobContainerName(jobID), 0)
+		j.driver.exit(JobContainerName(jobID, 0, 0), 0)
 		j.jobs.wait(t, proto.AppJobSucceeded)
 		if j.driver.runCount() != 0 {
 			t.Fatal("an adopted run was created again")
@@ -299,7 +299,7 @@ func TestRestartedAgentAdoptsJobContainers(t *testing.T) {
 	})
 	t.Run("exited", func(t *testing.T) {
 		j := newJobHarness(t)
-		j.driver.containers[JobContainerName(jobID)] = &fakeContainer{running: false, exitCode: 2}
+		j.driver.containers[JobContainerName(jobID, 0, 0)] = &fakeContainer{running: false, exitCode: 2}
 		run := j.run()
 		run.Started = true
 		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{run}, false)
@@ -322,7 +322,7 @@ func TestRestartedAgentAdoptsJobContainers(t *testing.T) {
 		first.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{j.run()}, false)
 		j.jobs.wait(t, proto.AppJobRunning)
 		first.Close()
-		j.driver.set(func(d *fakeDriver) { delete(d.containers, JobContainerName(jobID)) })
+		j.driver.set(func(d *fakeDriver) { delete(d.containers, JobContainerName(jobID, 0, 0)) })
 		j.jobs.mu.Lock()
 		j.jobs.all = nil
 		j.jobs.mu.Unlock()
@@ -446,14 +446,14 @@ func TestJobRunsLeaveWithTheirContainers(t *testing.T) {
 	run.Done = true
 	j.m.ApplyJobRunsUpdate([]proto.AppJobRun{run}, nil)
 	eventually(t, "the done run's container stopped", func() bool {
-		st, _ := j.driver.Status(context.Background(), JobContainerName(jobID))
+		st, _ := j.driver.Status(context.Background(), JobContainerName(jobID, 0, 0))
 		return st.Exists && !st.Running
 	})
 	if idents, _ := j.cards(); len(idents) != 0 {
 		t.Fatalf("a done run holds %v", idents)
 	}
 	j.m.ApplyJobRunsUpdate(nil, []string{jobID, "not-a-run"})
-	eventually(t, "the run's container removed", func() bool { return !j.driver.has(JobContainerName(jobID)) })
+	eventually(t, "the run's container removed", func() bool { return !j.driver.has(JobContainerName(jobID, 0, 0)) })
 	if j.m.jobMarked(jobID) {
 		t.Fatal("the marker outlived the run")
 	}
@@ -463,7 +463,7 @@ func TestJobRunsLeaveWithTheirContainers(t *testing.T) {
 	// run's stays.
 	other := "jobrun-aaaaaaaaaaaa"
 	j.driver.set(func(d *fakeDriver) {
-		d.containers[JobContainerName(other)] = &fakeContainer{}
+		d.containers[JobContainerName(other, 0, 0)] = &fakeContainer{}
 		d.containers[ContainerName(testID)] = &fakeContainer{running: true}
 	})
 	listed := j.run()
@@ -472,8 +472,8 @@ func TestJobRunsLeaveWithTheirContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{listed}, true)
-	if j.driver.has(JobContainerName(other)) || !j.driver.has(ContainerName(testID)) {
-		t.Fatalf("after the sweep: orphan job %v, app container %v", j.driver.has(JobContainerName(other)), j.driver.has(ContainerName(testID)))
+	if j.driver.has(JobContainerName(other, 0, 0)) || !j.driver.has(ContainerName(testID)) {
+		t.Fatalf("after the sweep: orphan job %v, app container %v", j.driver.has(JobContainerName(other, 0, 0)), j.driver.has(ContainerName(testID)))
 	}
 	eventually(t, "the listed run running", func() bool {
 		for _, st := range j.jobs.snapshot() {
@@ -483,7 +483,7 @@ func TestJobRunsLeaveWithTheirContainers(t *testing.T) {
 		}
 		return false
 	})
-	if !j.driver.has(JobContainerName(listed.ID)) {
+	if !j.driver.has(JobContainerName(listed.ID, 0, 0)) {
 		t.Fatal("a listed run's container was swept")
 	}
 	j.driver.set(func(d *fakeDriver) { d.listErr = errors.New("docker ps failed") })
@@ -511,10 +511,10 @@ func TestJobRunLogsAreItsContainers(t *testing.T) {
 		t.Fatalf("answered logs without a container = %q, %v", out.String(), err)
 	}
 	j.driver.set(func(d *fakeDriver) {
-		d.containers[JobContainerName(jobID)] = &fakeContainer{labels: map[string]string{}}
+		d.containers[JobContainerName(jobID, 0, 0)] = &fakeContainer{labels: map[string]string{}}
 	})
 	out.Reset()
-	if err := m.StreamLogs(context.Background(), jobID, false, &out); err != nil || asked != JobContainerName(jobID) || out.String() != "burn: ok\n" {
+	if err := m.StreamLogs(context.Background(), jobID, false, &out); err != nil || asked != JobContainerName(jobID, 0, 0) || out.String() != "burn: ok\n" {
 		t.Fatalf("logs = %q from %q, %v", out.String(), asked, err)
 	}
 	out.Reset()

@@ -1,6 +1,8 @@
 package apps
 
 import (
+	"strconv"
+
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -23,8 +25,19 @@ func buildJobWorkload(spec proto.AppJobRun, image string, mounts []runtime.Mount
 	for _, key := range []string{"NO_PROXY", "no_proxy"} {
 		env[key] = withLoopback(env[key])
 	}
+	// Labels only docker and nerdctl carry; the run is found again by its
+	// container's name on the others.
+	labels := map[string]string{
+		LabelJobRun:      spec.ID,
+		LabelJobInstance: spec.Instance,
+		LabelJob:         spec.Job,
+		LabelApp:         spec.App,
+	}
+	if spec.Ranks > 1 {
+		labels[LabelJobRank] = strconv.Itoa(spec.Rank)
+	}
 	return runtime.WorkloadSpec{
-		Name:        JobContainerName(spec.ID),
+		Name:        JobContainerName(spec.ID, spec.Rank, spec.Ranks),
 		Image:       image,
 		Env:         env,
 		Mounts:      append([]runtime.Mount(nil), mounts...),
@@ -33,14 +46,7 @@ func buildJobWorkload(spec proto.AppJobRun, image string, mounts []runtime.Mount
 		// The compute network's options (RDMA devices and limits), as the
 		// server resolved them for the run's rank.
 		DockerArgs: append([]string(nil), spec.DockerArgs...),
-		// Labels only docker and nerdctl carry; the run is found again by
-		// its container's name on the others.
-		Labels: map[string]string{
-			LabelJobRun:      spec.ID,
-			LabelJobInstance: spec.Instance,
-			LabelJob:         spec.Job,
-			LabelApp:         spec.App,
-		},
+		Labels:     labels,
 		Entrypoint: append([]string(nil), spec.Entrypoint...),
 		Cmd:        append([]string(nil), spec.Command...),
 	}
