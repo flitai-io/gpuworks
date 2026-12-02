@@ -59,6 +59,11 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 			if path == "" { // Struct updates leave zero-valued fields unchanged.
 				path = existing.Path
 			}
+			if mf.Acquisition == proto.ModelAcquireImported {
+				if err := checkModelDirectory(tx, ref, path); err != nil {
+					return err
+				}
+			}
 			if err := sharedModelPathConflict(tx, ref, path); err != nil {
 				return err
 			}
@@ -78,6 +83,11 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
+		}
+		if mf.Acquisition == proto.ModelAcquireImported {
+			if err := checkModelDirectory(tx, ref, mf.Path); err != nil {
+				return err
+			}
 		}
 		if err := sharedModelPathConflict(tx, ref, mf.Path); err != nil {
 			return err
@@ -425,10 +435,13 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 			}
 			updates["path"] = path
 		}
-		if err := sharedModelPathConflict(tx, ref, path); err != nil {
+		if err := checkNodeRowAllowed(tx, ref); err != nil {
 			return err
 		}
-		if err := checkNodeRowAllowed(tx, ref); err != nil {
+		if err := checkModelDirectory(tx, ref, path); err != nil {
+			return err
+		}
+		if err := sharedModelPathConflict(tx, ref, path); err != nil {
 			return err
 		}
 		var err error

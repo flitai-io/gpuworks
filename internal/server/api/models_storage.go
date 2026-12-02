@@ -306,7 +306,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, err)
 		} else {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeStoreErr(w, err)
 		}
 		return
 	}
@@ -329,7 +329,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, err)
 		} else {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeStoreErr(w, err)
 		}
 		return
 	}
@@ -368,7 +368,7 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, err)
 		} else {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeStoreErr(w, err)
 		}
 		return
 	}

@@ -124,7 +124,7 @@ func TestModelHTTPSyncReportsAllocatedDirectoryConflict(t *testing.T) {
 			if modelID != 42 || target != "target" || source != "source" || rate != -1 {
 				t.Fatalf("unexpected sync: %d %q %q %d", modelID, target, source, rate)
 			}
-			return nil, &store.ModelFilePathOccupiedError{StorageID: 3, Path: "weights-model-42", ModelID: 43}
+			return nil, &store.ModelFilePathOccupiedError{StorageID: 3, Path: "weights-model-42", ModelID: 43, ConflictingStorageID: 3, ConflictingPath: "weights-model-42"}
 		}}
 	})
 	t.Cleanup(func() { _ = r.st.Close() })
@@ -136,7 +136,7 @@ func TestModelHTTPSyncReportsAllocatedDirectoryConflict(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if response.Code != http.StatusConflict || body.Code != "MODEL_FILE_PATH_OCCUPIED" || len(body.Params) != 3 || body.Params["path"] != "weights-model-42" || body.Params["model_id"] != float64(43) || body.Params["storage_id"] != float64(3) {
+	if response.Code != http.StatusConflict || body.Code != "MODEL_FILE_PATH_OCCUPIED" || len(body.Params) != 5 || body.Params["conflicting_path"] != "weights-model-42" || body.Params["conflicting_storage_id"] != float64(3) || body.Params["path"] != "weights-model-42" || body.Params["model_id"] != float64(43) || body.Params["storage_id"] != float64(3) {
 		t.Fatalf("sync response=%d %s", response.Code, response.Body.String())
 	}
 }

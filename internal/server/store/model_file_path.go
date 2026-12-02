@@ -35,10 +35,13 @@ func (s *Store) EnsureModelAcquisition(ref FileRef, path string, deploymentID ui
 		if err != nil {
 			return err
 		}
-		if err := sharedModelPathConflict(tx, ref, path); err != nil {
+		if err := checkNodeRowAllowed(tx, ref); err != nil {
 			return err
 		}
-		if err := checkNodeRowAllowed(tx, ref); err != nil {
+		if err := checkModelDirectory(tx, ref, path); err != nil {
+			return err
+		}
+		if err := sharedModelPathConflict(tx, ref, path); err != nil {
 			return err
 		}
 		row = ModelFile{ModelID: ref.ModelID, StorageID: ref.StorageID, NodeID: ref.NodeID,
@@ -93,7 +96,8 @@ func localModelTransferPath(db *gorm.DB, ref FileRef, requested string) (string,
 		return requested, nil
 	}
 	if occupied := owner(fallback); occupied != nil {
-		return "", &ModelFilePathOccupiedError{StorageID: ref.StorageID, Path: fallback, ModelID: occupied.ModelID}
+		return "", &ModelFilePathOccupiedError{StorageID: ref.StorageID, Path: fallback, ModelID: occupied.ModelID,
+			ConflictingStorageID: ref.StorageID, ConflictingPath: occupied.Path}
 	}
 	return fallback, nil
 }
@@ -116,10 +120,108 @@ type ModelFilePathOccupiedError struct {
 	StorageID uint
 	Path      string
 	ModelID   uint
+
+	ConflictingStorageID uint
+	ConflictingPath      string
 }
 
 func (e *ModelFilePathOccupiedError) Error() string {
 	return fmt.Sprintf("storage %d path %q is occupied by model %d", e.StorageID, e.Path, e.ModelID)
+}
+
+type ModelDirectoryReservedError struct{ Path string }
+
+func (e *ModelDirectoryReservedError) Error() string {
+	return fmt.Sprintf("directory %q is reserved for GPUWorks", e.Path)
+}
+
+// CheckModelDirectory checks ownership before an import creates its model.
+// The file write repeats the check in its transaction. Recognition does not
+// participate: adopting a directory also makes it a deletion target.
+func (s *Store) CheckModelDirectory(ref FileRef, path string) error {
+	return checkModelDirectory(s.db, s.resolveRef(ref), path)
+}
+
+func checkModelDirectory(db *gorm.DB, ref FileRef, requested string) error {
+	if requested == "" {
+		return nil // A pending row can have no directory yet.
+	}
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(requested)), "/") {
+		if part == proto.StorageMetaDir {
+			return &ModelDirectoryReservedError{Path: requested}
+		}
+	}
+	q := db.Select("model_id", "storage_id", "node_id", "path").Where("node_id = ?", ref.NodeID)
+	if ref.NodeID == 0 {
+		q = q.Where("storage_id = ?", ref.StorageID)
+	}
+	var rows []ModelFile
+	if err := q.Where("model_id <> ? OR storage_id <> ?", ref.ModelID, ref.StorageID).Order("id").Find(&rows).Error; err != nil {
+		return err
+	}
+	// Absolute local paths share the node's filesystem even when registered
+	// under different storage IDs. Older/pending rows may still be relative.
+	roots := map[uint]string{}
+	clean := func(storageID uint, path string) (string, error) {
+		if ref.NodeID == 0 || filepath.IsAbs(path) {
+			return filepath.Clean(path), nil
+		}
+		root, ok := roots[storageID]
+		if !ok {
+			var err error
+			root, err = modelDirectoryRoot(db, storageID, ref.NodeID)
+			if err != nil {
+				return "", err
+			}
+			roots[storageID] = root
+		}
+		return filepath.Join(root, path), nil
+	}
+	target, err := clean(ref.StorageID, requested)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Path == "" {
+			continue
+		}
+		other, err := clean(row.StorageID, row.Path)
+		if err != nil {
+			return err
+		}
+		if StoragePathWithin(other, target) || StoragePathWithin(target, other) {
+			return &ModelFilePathOccupiedError{StorageID: ref.StorageID, Path: requested, ModelID: row.ModelID,
+				ConflictingStorageID: row.StorageID, ConflictingPath: other}
+		}
+	}
+	return nil
+}
+
+// modelDirectoryRoot resolves a node-local relative row using its reported
+// root, falling back to the configured node override and storage default.
+func modelDirectoryRoot(db *gorm.DB, storageID, nodeID uint) (string, error) {
+	var storage Storage
+	if err := db.First(&storage, storageID).Error; err != nil {
+		return "", err
+	}
+	var target StorageNode
+	if err := db.Where("storage_id = ? AND node_id = ?", storageID, nodeID).Find(&target).Error; err != nil {
+		return "", err
+	}
+	var state StorageNodeState
+	if err := db.Where("storage_id = ? AND node_id = ?", storageID, nodeID).Find(&state).Error; err != nil {
+		return "", err
+	}
+	paths := []string{state.Path, target.Path, storage.Path}
+	if storage.Type == proto.StorageNFSCache {
+		paths = []string{state.CachePath, target.CachePath, storage.CachePath}
+	}
+	for _, path := range paths {
+		if path != "" {
+			return path, nil
+		}
+	}
+	return "", ErrStoragePathRequired
 }
 
 func sharedModelPathConflict(db *gorm.DB, ref FileRef, path string) error {
@@ -134,7 +236,8 @@ func sharedModelPathConflict(db *gorm.DB, ref FileRef, path string) error {
 	if err != nil {
 		return err
 	}
-	return &ModelFilePathOccupiedError{StorageID: ref.StorageID, Path: path, ModelID: owner.ModelID}
+	return &ModelFilePathOccupiedError{StorageID: ref.StorageID, Path: path, ModelID: owner.ModelID,
+		ConflictingStorageID: ref.StorageID, ConflictingPath: path}
 }
 
 func modelFilePathWriteError(db *gorm.DB, ref FileRef, path string, err error) error {
