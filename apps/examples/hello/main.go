@@ -1,7 +1,8 @@
 // Command hello is the example app of the tutorial "Build and package your
 // first app" (docs/tutorials/build-an-app.md). One binary has two roles:
 //
-//	hello serve   the resident service: a page listing the job's results
+//	hello serve   the resident service: a page listing the job's results,
+//	              and a button that starts three greetings as a group
 //	hello job     the job: works for DURATION seconds and writes one result
 //
 // It uses the Go standard library only and knows nothing about the platform
@@ -42,7 +43,8 @@ func main() {
 	case "serve":
 		addr := net.JoinHostPort(env(os.Getenv, "GPUWORKS_WEB_HOST", "0.0.0.0"), env(os.Getenv, "GPUWORKS_WEB_PORT", "8080"))
 		log.Printf("hello: listening on %s", addr)
-		log.Fatal(http.ListenAndServe(addr, handler(env(os.Getenv, "GPUWORKS_BASE_PATH", "/"), os.Getenv("GPUWORKS_IDENTITY_SECRET"))))
+		log.Fatal(http.ListenAndServe(addr, handler(env(os.Getenv, "GPUWORKS_BASE_PATH", "/"), os.Getenv("GPUWORKS_IDENTITY_SECRET"),
+			platform{url: os.Getenv("GPUWORKS_PLATFORM_URL"), token: os.Getenv("GPUWORKS_PLATFORM_TOKEN")})))
 	case "job":
 		stop := make(chan os.Signal, 1)
 		// The platform cancels a job with SIGTERM (Ctrl-C locally is SIGINT).
@@ -68,7 +70,7 @@ func env(getenv func(string) string, name, def string) string {
 // when the console opens it on its own origin. The platform forwards the
 // full path, prefix included, so the prefix is stripped here and every link
 // on the pages is relative.
-func handler(base, secret string) http.Handler {
+func handler(base, secret string, plat platform) http.Handler {
 	prefix := strings.TrimSuffix(base, "/")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/runs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, readRuns()) })
@@ -82,12 +84,29 @@ func handler(base, secret string) http.Handler {
 	mux.HandleFunc("GET /run", func(w http.ResponseWriter, r *http.Request) {
 		if run := findRun(r.URL.Query().Get("id")); run != nil {
 			b, _ := json.MarshalIndent(run, "", "  ")
-			render(w, r, secret, nil, string(b))
+			render(w, r, secret, plat, nil, string(b))
 		} else {
 			http.NotFound(w, r)
 		}
 	})
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { render(w, r, secret, readRuns(), "") })
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { render(w, r, secret, plat, readRuns(), "") })
+	// On the platform: start three greetings as one run group.
+	mux.HandleFunc("POST /greet-group", func(w http.ResponseWriter, r *http.Request) {
+		if plat.url == "" {
+			http.Error(w, "not on the platform: run the job with docker compose run", http.StatusConflict)
+			return
+		}
+		// Forward who asked, so the platform records the user beside
+		// the runs.
+		group, err := plat.greetGroup(r.Header.Get("X-GPUWorks-Identity"), 3)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		// Relative, so it stays below the base path.
+		w.Header().Set("Location", "./?group="+group)
+		w.WriteHeader(http.StatusSeeOther)
+	})
 
 	strip := http.StripPrefix(prefix, mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -114,19 +133,20 @@ var page = template.Must(template.New("page").Parse(`<!doctype html>
 <style>body{font:15px system-ui;margin:2em}td,th{padding:4px 12px;text-align:left}</style>
 <h1>Hello app</h1>
 <p>Signed in: <b>{{.Who}}</b></p>
+{{if .Platform}}<form method="post" action="greet-group"><button>Run 3 greetings as a group</button></form>{{end}}
 {{if .Detail}}<p><a href="./">All runs</a></p><pre>{{.Detail}}</pre>{{else}}
 <table><tr><th>Run</th><th>Greeting</th><th>Status</th><th>Steps</th><th>GPUs</th><th>Started</th></tr>
 {{range .Runs}}<tr><td><a href="run?id={{.ID}}">{{.ID}}</a></td><td>{{.Greeting}}</td><td>{{.Status}}</td>
 <td>{{.Done}}/{{.Seconds}}</td><td>{{len .Devices}}</td><td>{{.Started.Format "2006-01-02 15:04:05"}}</td></tr>
 {{else}}<tr><td colspan="6">No runs yet: run the job "greet".</td></tr>{{end}}</table>{{end}}`))
 
-func render(w http.ResponseWriter, r *http.Request, secret string, runs []result, detail string) {
+func render(w http.ResponseWriter, r *http.Request, secret string, plat platform, runs []result, detail string) {
 	who := "nobody: not on the platform, so no identity to trust"
 	if id, err := verify(r.Header.Get("X-GPUWorks-Identity"), secret, time.Now()); err == nil {
 		who = id.String()
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = page.Execute(w, map[string]any{"Who": who, "Runs": runs, "Detail": detail})
+	_ = page.Execute(w, map[string]any{"Who": who, "Runs": runs, "Detail": detail, "Platform": plat.url != ""})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -281,7 +301,9 @@ func job(getenv func(string) string, stop <-chan os.Signal) int {
 		}
 	}
 	if fail {
+		writeResultFile(getenv, r, false)
 		return finish("failed", 1)
 	}
+	writeResultFile(getenv, r, true)
 	return finish("passed", 0)
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/apps/acceptance/internal/kit"
+	"gpuworks.ai/gpuworks/apps/internal/runkit"
 )
 
 const (
@@ -109,6 +110,9 @@ func runTest(ctx context.Context, env jobEnv) int {
 		return sess.End(kit.StatusError, kit.ReasonToolExit, outcome.Err.Error())
 	}
 	status, reason, message := judge(p, w, rep, outcome.ExitCode)
+	if err := runkit.WriteResult(env.Lookup, resultFile(rep, status, reason)); err != nil {
+		sess.Logf("write the platform result file: %v", err)
+	}
 	return sess.End(status, reason, message)
 }
 

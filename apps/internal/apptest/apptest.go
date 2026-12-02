@@ -57,3 +57,14 @@ func PassesParamsThroughEnvironment(t *testing.T, job *appspec.Service) {
 		}
 	}
 }
+
+// Result parses a job's result file with the platform's own reader and
+// fails on any problem: what an app writes is what the platform takes.
+func Result(t *testing.T, raw []byte) appspec.JobResult {
+	t.Helper()
+	r, problem := appspec.ParseResult(raw)
+	if problem != nil {
+		t.Fatalf("the platform refuses the result file: %v\n%s", problem, raw)
+	}
+	return r
+}

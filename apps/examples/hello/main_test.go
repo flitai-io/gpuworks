@@ -78,8 +78,8 @@ func TestHandlerServesBelowTheBasePath(t *testing.T) {
 	if err := save(result{ID: "r1", Greeting: "hi", Seconds: 1, Status: "passed", Started: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	onPlatform := handler("/app/hello", secret)
-	offPlatform := handler("/", "")
+	onPlatform := handler("/app/hello", secret, platform{})
+	offPlatform := handler("/", "", platform{})
 	for _, c := range []struct {
 		h        http.Handler
 		path     string
@@ -203,7 +203,7 @@ func TestResultPageShowsThePlatformsRun(t *testing.T) {
 		t.Fatalf("exit code %d", code)
 	}
 	rr := httptest.NewRecorder()
-	handler("/", "").ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/run?id=jobrun-0123456789ab", nil))
+	handler("/", "", platform{}).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/run?id=jobrun-0123456789ab", nil))
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `&#34;id&#34;: &#34;jobrun-0123456789ab&#34;`) {
 		t.Fatalf("result page: %d %s", rr.Code, rr.Body)
 	}
@@ -220,7 +220,7 @@ func TestTutorialQuotesTheApp(t *testing.T) {
 		}
 		return string(b)
 	}
-	mainGo, compose, dockerfile := read("main.go"), read("compose.yaml"), read("Dockerfile")
+	mainGo, compose, dockerfile := read("main.go")+read("platform.go"), read("compose.yaml"), read("Dockerfile")
 	for _, page := range []string{"docs", "docs-en"} {
 		text := read(filepath.Join("..", "..", "..", page, "tutorials", "build-an-app.md"))
 		var goBlocks, finished int
@@ -235,21 +235,21 @@ func TestTutorialQuotesTheApp(t *testing.T) {
 			case lang == "go":
 				goBlocks++
 				if !strings.Contains(mainGo, body) {
-					t.Errorf("%s: Go excerpt is not in main.go:\n%s", page, body)
+					t.Errorf("%s: Go excerpt is not in main.go or platform.go:\n%s", page, body)
 				}
 			case lang == "dockerfile":
 				if !strings.HasSuffix(dockerfile, body) {
 					t.Errorf("%s: Dockerfile differs:\n%s", page, body)
 				}
-			case lang == "yaml" && (strings.HasPrefix(body, "  greet:") || strings.Contains(body, "        pages:")):
+			case lang == "yaml" && (strings.HasPrefix(body, "  greet:") || strings.Contains(body, "        pages:") || strings.Contains(body, "platform: [jobs]") || strings.Contains(body, "GPUWORKS_PLATFORM_URL")):
 				finished++
 				if !strings.Contains(compose, body) {
 					t.Errorf("%s: compose excerpt is not in compose.yaml:\n%s", page, body)
 				}
 			}
 		}
-		if goBlocks != 4 || finished != 2 {
-			t.Errorf("%s: found %d Go excerpts and %d compose excerpts, want 4 and 2", page, goBlocks, finished)
+		if goBlocks != 6 || finished != 4 {
+			t.Errorf("%s: found %d Go excerpts and %d compose excerpts, want 6 and 4", page, goBlocks, finished)
 		}
 	}
 }

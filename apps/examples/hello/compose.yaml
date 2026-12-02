@@ -20,6 +20,8 @@ services:
       GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
       GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
       GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
     ports:
       - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
     volumes:
@@ -49,6 +51,7 @@ services:
         /data:
           en: "Job results (read-only)"
           zh: "任务结果（只读）"
+      platform: [jobs]
   greet:
     image: gpuworks-example/hello:0.1.0
     build: .
