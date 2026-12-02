@@ -86,6 +86,10 @@ func (f *fakeNodeStreams) OpenLogtail(context.Context, string, string) (net.Conn
 	return nil, errors.New("logtail is not part of this test")
 }
 
+func (f *fakeNodeStreams) OpenAppJobLogs(context.Context, string, string) (proto.AppLogsAnswer, net.Conn, error) {
+	return proto.AppLogsAnswer{}, nil, errors.New("job logs are not part of this test")
+}
+
 func (*fakeNodeStreams) UpgradeAgent(string, string, string) (bool, error) {
 	return false, errors.New("fakeNodeStreams does not upgrade agents")
 }

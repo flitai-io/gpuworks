@@ -1220,6 +1220,8 @@
     "APP_CALL_UPSTREAM_TIMEOUT": "Instance {{name}} sent no response within {{seconds}} seconds.",
     "APP_PAGE_NOT_FOUND": "Instance {{name}} has no page {{page}}.",
     "APP_PAGE_PARAMS_INVALID": "The page's parameters have {{count}} problems; each is listed.",
+    "APP_JOB_LOGS_NONE": "Rank {{rank}} of job execution {{id}} has no logs: its container does not exist on the node.",
+    "APP_JOB_LOGS_UNAVAILABLE": "The node could not read the logs of rank {{rank}} of job execution {{id}}.",
     "APPS_NOT_CONFIGURED": "Apps are not available on this server.",
     "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node."
   },

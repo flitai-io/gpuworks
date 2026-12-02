@@ -1220,6 +1220,8 @@
     "APP_CALL_UPSTREAM_TIMEOUT": "实例 {{name}} 在 {{seconds}} 秒内没有响应。",
     "APP_PAGE_NOT_FOUND": "实例 {{name}} 没有页面 {{page}}。",
     "APP_PAGE_PARAMS_INVALID": "页面参数有 {{count}} 处问题，逐条列出。",
+    "APP_JOB_LOGS_NONE": "任务执行 {{id}} 的 rank {{rank}} 没有日志：它的容器在节点上不存在。",
+    "APP_JOB_LOGS_UNAVAILABLE": "节点读不到任务执行 {{id}} 的 rank {{rank}} 的日志。",
     "APPS_NOT_CONFIGURED": "此服务器未提供应用功能。",
     "NODE_DELETE_HAS_APPS": "该节点上有应用实例，请先删除它们再删除节点。"
   },

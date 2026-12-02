@@ -16,6 +16,7 @@ export interface SchedulingCardSummary {
   asleep: number;
   free: number;
   held_outside: number;
+  job_run: number;
   unhealthy: number;
   offline: number;
   contention: { waiting_wakes: number; held_requests: number; yields_last_hour: number };

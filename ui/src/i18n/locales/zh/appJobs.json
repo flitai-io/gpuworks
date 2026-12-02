@@ -36,7 +36,22 @@
     "noCards": "该节点没有空闲 GPU。",
     "cardsRefreshed": "已重新读取节点和 GPU。",
     "submit": "执行",
-    "failed": "任务未能开始"
+    "failed": "任务未能开始",
+    "ranks": "节点",
+    "ranksHint": "每个节点一个 rank，共 {{min}}–{{max}} 个；rank 0 是 master。",
+    "rankNetwork": "共用的网络：{{names}}",
+    "rankMaster": "rank 0（master）",
+    "rank": "rank {{rank}}",
+    "rankNode": "rank {{rank}} 的节点",
+    "rankCard": "rank {{rank}}：{{card}}",
+    "rankCardsHint_one": "与 rank 0 张数相同：{{count}} 张。",
+    "rankCardsHint_other": "与 rank 0 张数相同：{{count}} 张。",
+    "noRankNode": "没有别的节点能在与已选节点共用的网络里做这个 rank。",
+    "addRank": "添加 rank",
+    "remove": "移除",
+    "removeRank": "移除 rank {{rank}}",
+    "notRanks": "不能做 rank 的节点",
+    "notRank": "{{node}} 不能做 rank：{{reason}}"
   },
   "nodeReason": {
     "offline": "离线",
@@ -53,7 +68,8 @@
     "canceling": "正在取消",
     "succeeded": "成功",
     "failed": "失败",
-    "canceled": "已取消"
+    "canceled": "已取消",
+    "ready": "就绪，等待其他 rank"
   },
   "pullingPercent": "正在拉取镜像 {{percent}}%",
   "runs": {
@@ -65,6 +81,7 @@
     "refresh": "刷新",
     "more": "更早的任务执行",
     "columns": {
+      "run": "任务执行",
       "id": "ID",
       "job": "任务",
       "state": "状态",
@@ -75,7 +92,8 @@
       "started": "开始时间",
       "finished": "结束时间",
       "duration": "时长",
-      "actions": "操作"
+      "actions": "操作",
+      "rank": "rank"
     },
     "details": "{{id}} 的详情",
     "actionAria": "{{action}} {{id}}",
@@ -89,7 +107,11 @@
     "cancelDone": "正在取消 {{id}}",
     "deleteDone": "已删除 {{id}}",
     "started": "已开始 {{id}}",
-    "openResults": "查看结果"
+    "openResults": "查看结果",
+    "failedRank": "rank {{rank}} 失败",
+    "nodes_one": "{{node}} 等 {{count}} 个其他节点",
+    "nodes_other": "{{node}} 等 {{count}} 个其他节点",
+    "ranFor": "运行 {{duration}}"
   },
   "runDetails": {
     "title": "{{job}} · {{id}}",
@@ -100,7 +122,9 @@
     "image": "镜像",
     "digest": "应用文件",
     "params": "提交时的参数",
-    "noParams": "这个任务没有参数。"
+    "noParams": "这个任务没有参数。",
+    "ranks": "各 rank",
+    "failedRank": "导致执行失败"
   },
   "logs": {
     "title": "日志",
@@ -118,7 +142,8 @@
     "copy": "复制",
     "copied": "已复制日志",
     "copyFailed": "无法复制日志",
-    "truncated": "只显示最后 {{count}} 行。"
+    "truncated": "只显示最后 {{count}} 行。",
+    "rank": "显示哪个 rank 的日志"
   },
   "pickInstance": {
     "title": "对哪个实例执行 {{job}}？",
@@ -128,5 +153,9 @@
   },
   "occupant": {
     "holder": "任务执行 {{run}}（{{app}} {{job}}，实例 {{instance}}）"
+  },
+  "multiNodeReason": {
+    "agent": "它的 agent 不能运行 rank，请升级",
+    "vendor": "它的 GPU 厂商暂不支持跨节点任务"
   }
 }

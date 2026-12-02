@@ -521,6 +521,10 @@ func (upgradeStreams) OpenLogtail(context.Context, string, string) (net.Conn, er
 	return nil, errors.New("logtail not used")
 }
 
+func (upgradeStreams) OpenAppJobLogs(context.Context, string, string) (proto.AppLogsAnswer, net.Conn, error) {
+	return proto.AppLogsAnswer{}, nil, errors.New("job logs not used")
+}
+
 func (upgradeStreams) OpenLargeFileRead(context.Context, string, string) (net.Conn, error) {
 	return nil, errors.New("large file read not used")
 }

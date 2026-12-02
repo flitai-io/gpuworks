@@ -127,6 +127,7 @@
     "cardState": {
       "awake": "提供服务",
       "asleep": "休眠",
+      "job_run": "应用任务占用",
       "free": "空闲",
       "held_outside": "平台外进程占用",
       "unhealthy": "故障",

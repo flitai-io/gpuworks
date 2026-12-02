@@ -89,13 +89,16 @@ export const list = <T,>(items: T[]) => ({ items, total: items.length });
 export function jobOptions(overrides: Partial<AppJobOptions> = {}): AppJobOptions {
   return {
     job: job(),
+    nodes_min: 1,
+    nodes_max: 1,
+    network_groups: [],
     nodes: [
       { node_uuid: "node-1", node_name: "gpu-a", eligible: true, reason: "", cards: [
         { index: 0, name: "H100", memory_bytes: 80 * 1024 ** 3 },
         { index: 1, name: "H100", memory_bytes: 80 * 1024 ** 3 },
         { index: 3, name: "H100", memory_bytes: 80 * 1024 ** 3 },
-      ] },
-      { node_uuid: "node-2", node_name: "gpu-b", eligible: false, reason: "agent", cards: [] },
+      ], multi_node_reason: "", network_groups: [] },
+      { node_uuid: "node-2", node_name: "gpu-b", eligible: false, reason: "agent", cards: [], multi_node_reason: "", network_groups: [] },
     ],
     ...overrides,
   };
@@ -103,7 +106,7 @@ export function jobOptions(overrides: Partial<AppJobOptions> = {}): AppJobOption
 
 /** A run as the server sends it, by default one that succeeded. */
 export function jobRun(overrides: Partial<AppJobRun> = {}): AppJobRun {
-  return {
+  const run: Omit<AppJobRun, "ranks"> & { ranks?: AppJobRun["ranks"] } = {
     id: "jobrun-000000000001",
     instance_id: "inst-1",
     app: "evalscope",
@@ -126,6 +129,12 @@ export function jobRun(overrides: Partial<AppJobRun> = {}): AppJobRun {
     finished_at: "2026-11-30T10:01:05Z",
     updated_at: "2026-11-30T10:01:05Z",
     ...overrides,
+  };
+  // A single-node run has one rank, rank 0, which is the run itself.
+  return {
+    ...run,
+    ranks: run.ranks ?? [{ rank: 0, node_uuid: run.node_uuid, node_name: run.node_name, gpu_indexes: run.gpu_indexes,
+      state: run.state, exit_code: run.exit_code, failure: run.failure }],
   };
 }
 

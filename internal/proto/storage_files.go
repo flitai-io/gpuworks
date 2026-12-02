@@ -62,6 +62,15 @@ const (
 	StorageAppsDirName = "apps"
 )
 
+// AppDataRel is an app's data directory (${GPUWORKS_APP_DATA}), relative to
+// a storage root; each instance's directory (${GPUWORKS_INSTANCE_DATA}) lies
+// below it, named by the instance's ID. The platform owns these directories:
+// the agent creates them, and the subdirectories an app binds, when they are
+// missing, and binds nothing of a storage outside them (AppMount).
+func AppDataRel(app string) string {
+	return path.Join(StorageMetaDir, StorageAppsDirName, app)
+}
+
 // StorageWritableRegions lists the writable regions, as clean slash paths.
 func StorageWritableRegions() []string {
 	return []string{StorageFilesDir, path.Join(StorageMetaDir, StorageAppsDirName)}

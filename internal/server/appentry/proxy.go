@@ -154,7 +154,10 @@ func stripPlatformCookies(h http.Header, platform func(string) bool) {
 
 // filterPortResponse keeps the app from setting platform cookies, and
 // replaces its framing policy with the platform's: only the console that
-// asked for the ticket may frame the entry.
+// asked for the ticket, and the app's own pages on its entry origin, may
+// frame the entry. A browser checks frame-ancestors against every ancestor,
+// so a page the app frames inside itself (a report, a chart) has the app's
+// page and the console above it; without 'self' it could not be shown.
 func filterPortResponse(h http.Header, consoleOrigin string, platform func(string) bool) {
 	if cookies := h.Values("Set-Cookie"); len(cookies) > 0 {
 		h.Del("Set-Cookie")
@@ -173,9 +176,9 @@ func filterPortResponse(h http.Header, consoleOrigin string, platform func(strin
 			h.Add("Content-Security-Policy", rest)
 		}
 	}
-	ancestors := "'none'"
+	ancestors := "'self'"
 	if consoleOrigin != "" {
-		ancestors = consoleOrigin
+		ancestors += " " + consoleOrigin
 	}
 	h.Add("Content-Security-Policy", "frame-ancestors "+ancestors)
 }

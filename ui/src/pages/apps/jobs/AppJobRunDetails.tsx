@@ -12,7 +12,9 @@ import { appJobsApi, type AppJobRun } from "../../../appJobsApi";
 import type { AppJob } from "../../../appsApi";
 import { appErrorText, useAppText } from "../appDisplay";
 import { appInstancePath } from "../appEntry";
+import { OptionSelect } from "../../../ui-kit/OptionSelect";
 import AppJobRunLogs from "./AppJobRunLogs";
+import AppJobRunRanks from "./AppJobRunRanks";
 import { JobRunStateBadge, runCards, runDuration, runEnded, runFailureText, runPullPercent } from "./jobRunDisplay";
 import type { useJobRunActions } from "./useJobRunActions";
 
@@ -21,10 +23,11 @@ export const RUN_POLL_MS = 3000;
 
 function RunFacts({ run, jobTitle }: { run: AppJobRun; jobTitle: string }) {
   const { t } = useTranslation("appJobs");
+  // A run over several nodes lists its nodes and cards per rank (AppJobRunRanks).
+  const several = run.ranks.length > 1;
   const rows: [string, ReactNode][] = [
     [t("runs.columns.job"), jobTitle],
-    [t("runs.columns.node"), run.node_name || run.node_uuid],
-    [t("runs.columns.gpus"), runCards(run)],
+    ...(several ? [] : [[t("runs.columns.node"), run.node_name || run.node_uuid], [t("runs.columns.gpus"), runCards(run)]] as [string, ReactNode][]),
     [t("runs.columns.exitCode"), run.exit_code ?? "—"],
     [t("runs.columns.created"), formatTime(run.created_at)],
     [t("runs.columns.started"), formatTime(run.started_at)],
@@ -63,6 +66,7 @@ export default function AppJobRunDetails({ id, jobs, canOpenResults, actions, on
   const [run, setRun] = useState<AppJobRun>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [rank, setRank] = useState(0);
   const ended = run ? runEnded(run) : false;
 
   useEffect(() => {
@@ -123,6 +127,12 @@ export default function AppJobRunDetails({ id, jobs, canOpenResults, actions, on
         )}
         {error && <Notice tone="warning" title={t("runDetails.refreshFailed")}>{error}</Notice>}
         <RunFacts run={run} jobTitle={jobTitle} />
+        {run.ranks.length > 1 && (
+          <section className="flex flex-col gap-2">
+            <h3 className="font-semibold">{t("runDetails.ranks")}</h3>
+            <div className="overflow-x-auto"><AppJobRunRanks run={run} /></div>
+          </section>
+        )}
         <section aria-label={t("runDetails.params")} className="flex flex-col gap-2">
           <h3 className="font-semibold">{t("runDetails.params")}</h3>
           {params.length === 0 ? <span className="text-fg-muted">{t("runDetails.noParams")}</span> : (
@@ -134,8 +144,19 @@ export default function AppJobRunDetails({ id, jobs, canOpenResults, actions, on
           )}
         </section>
         <section className="flex flex-col gap-2">
-          <h3 className="font-semibold">{t("logs.title")}</h3>
-          <AppJobRunLogs run={run} />
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold">{t("logs.title")}</h3>
+            {run.ranks.length > 1 && (
+              <div className="ml-auto w-64">
+                <OptionSelect aria-label={t("logs.rank")} value={String(rank)} onChange={(value) => setRank(Number(value))}
+                  options={run.ranks.map((r) => ({
+                    value: String(r.rank),
+                    label: `${r.rank === 0 ? t("runForm.rankMaster") : t("runForm.rank", { rank: r.rank })} · ${r.node_name || r.node_uuid}`,
+                  }))} />
+              </div>
+            )}
+          </div>
+          <AppJobRunLogs run={run} rank={run.ranks.length > 1 ? rank : undefined} />
         </section>
       </div>
     );

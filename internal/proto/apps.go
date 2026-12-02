@@ -73,9 +73,11 @@ type AppDesiredState struct {
 	Entrypoint []string          `json:"entrypoint,omitempty"`
 	Command    []string          `json:"command,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
-	// Mounts are storage directories bound into the container. The agent
-	// resolves each against the storage root on this node, creates it (0775)
-	// when missing, and refuses one that resolves outside the root.
+	// Mounts are storage directories bound into the container, each inside
+	// the app's data directory (AppDataRel). The agent resolves each against
+	// the storage root on this node, creates it (0775) when missing whether or
+	// not the container binds it read-only, and refuses one outside the app's
+	// data directory or resolving outside the root.
 	Mounts []AppMount `json:"mounts,omitempty"`
 	// WebPort is where the app serves its web UI on the node's loopback (the
 	// container runs in the host network); 0 = no web UI.

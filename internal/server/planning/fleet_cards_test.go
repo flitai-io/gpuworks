@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -60,8 +61,10 @@ func assertFleetMatchesPerNode(t *testing.T, st *store.Store, nodes ...*store.No
 	}
 }
 
-// A card's state is the first that holds: offline, unhealthy, held outside
-// with nothing of ours serving on it, awake, asleep, free. A card that
+// A card's state is the first that holds: offline, unhealthy, held by an
+// app job run, held outside with nothing of ours serving on it, awake,
+// asleep, free. A job run's card is the run's even though its processes
+// read as outside the platform and the ledger charges it whole. A card that
 // serves partitions beside processes outside the platform (ADR 0068) is
 // serving: reading it as held would hide that the platform works on it.
 func TestFleetCardStatePrecedence(t *testing.T) {
@@ -72,6 +75,10 @@ func TestFleetCardStatePrecedence(t *testing.T) {
 	}{
 		{FleetCard{Unhealthy: true, AwakeBytes: 1}, false, CardOffline},
 		{FleetCard{Unhealthy: true, HeldOutside: true, AwakeBytes: 1}, true, CardUnhealthy},
+		{FleetCard{Unhealthy: true, JobRun: "jobrun-1", AwakeBytes: 1}, true, CardUnhealthy},
+		{FleetCard{JobRun: "jobrun-1", AwakeBytes: 1}, false, CardOffline},
+		{FleetCard{JobRun: "jobrun-1", HeldOutside: true, AwakeBytes: 1}, true, CardJobRun},
+		{FleetCard{JobRun: "jobrun-1", AwakeBytes: 1}, true, CardJobRun},
 		{FleetCard{HeldOutside: true, SleepingBytes: 1}, true, CardHeldOutside},
 		{FleetCard{HeldOutside: true, AwakeBytes: 1, SleepingBytes: 1}, true, CardAwake},
 		{FleetCard{AwakeBytes: 1, SleepingBytes: 1}, true, CardAwake},
@@ -82,7 +89,7 @@ func TestFleetCardStatePrecedence(t *testing.T) {
 			t.Errorf("%+v online=%v = %s, want %s", tc.card, tc.online, got, tc.want)
 		}
 	}
-	if len(CardStates) != 6 || CardStates[0] != CardOffline || CardStates[5] != CardFree {
+	if !slices.Equal(CardStates, []CardState{CardOffline, CardUnhealthy, CardJobRun, CardHeldOutside, CardAwake, CardAsleep, CardFree}) {
 		t.Fatalf("CardStates = %v", CardStates)
 	}
 }

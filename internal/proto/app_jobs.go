@@ -22,6 +22,35 @@ const CapAppJobs = "apps.jobs"
 // agent with CapAppJobs alone runs single-node runs only.
 const CapAppJobRanks = "apps.jobs.ranks"
 
+// CapAppJobLogsAnswer: asked for a job run's logs on a logtail stream whose
+// header sets LogAnswer, the agent first writes one AppLogsAnswer JSON line
+// and only then, when it has no code, the log bytes. The server reads the
+// answer only from an agent that advertises this; any other agent's stream
+// is the log bytes alone.
+const CapAppJobLogsAnswer = "apps.jobs.logs_answer"
+
+// AppLogsAnswer opens an answered logtail stream (CapAppJobLogsAnswer). Code
+// is empty when the logs follow; otherwise nothing follows and Code says
+// why: ErrorAppJobLogsNone or ErrorAppJobLogsUnavailable (Message is then
+// the English detail). The server answers the console with the same codes,
+// with params id and rank.
+type AppLogsAnswer struct {
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// Codes of AppLogsAnswer.
+const (
+	// ErrorAppJobLogsNone: rank {rank} of job run {id} has no logs: its
+	// container does not exist on the node - it was never created (its
+	// image could not be pulled, its mounts or cards could not be
+	// prepared) or it is gone.
+	ErrorAppJobLogsNone = "APP_JOB_LOGS_NONE"
+	// ErrorAppJobLogsUnavailable: the node of rank {rank} of job run {id}
+	// could not read its logs (no container runtime, the runtime failed).
+	ErrorAppJobLogsUnavailable = "APP_JOB_LOGS_UNAVAILABLE"
+)
+
 // TStatusAppJob carries one AppJobRunStatus (agent -> server).
 const TStatusAppJob = "status.app_job"
 

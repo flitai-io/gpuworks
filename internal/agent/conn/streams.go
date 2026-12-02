@@ -51,7 +51,7 @@ func (c *Conn) handleStream(ctx context.Context, stream *yamux.Stream) {
 	case proto.StreamTunnel:
 		c.handleTunnel(hdr.Dst, stream)
 	case proto.StreamLogtail:
-		c.handleLogtail(ctx, hdr.Ref, stream)
+		c.handleLogtail(ctx, hdr, stream)
 	case proto.StreamTerminal:
 		c.handleTerminal(hdr, stream)
 	case proto.StreamModelRead:
@@ -173,7 +173,8 @@ func (w *tunnelWriter) Write(p []byte) (int, error) {
 }
 
 // handleLogtail streams a container's logs into the stream.
-func (c *Conn) handleLogtail(ctx context.Context, ref string, stream *yamux.Stream) {
+func (c *Conn) handleLogtail(ctx context.Context, hdr proto.StreamHeader, stream *yamux.Stream) {
+	ref := hdr.Ref
 	defer stream.Close()
 	if c.handlers == nil {
 		return
@@ -186,7 +187,7 @@ func (c *Conn) handleLogtail(ctx context.Context, ref string, stream *yamux.Stre
 		_, _ = stream.Read(buf) // server side is write-only; read unblocks on close
 		cancel()
 	}()
-	if c.appLogs(ctx, ref, stream) {
+	if c.appLogs(ctx, hdr, stream) {
 		return
 	}
 	_ = c.handlers.StreamLogs(ctx, ref, true, stream)

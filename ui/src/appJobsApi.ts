@@ -25,12 +25,41 @@ export interface AppJobNodeOption {
   reason: string;
   /** Its idle cards, the ones a run may be given. */
   cards: AppJobCard[];
+  /**
+   * For a job that spans nodes: why the node cannot be a rank of a run over
+   * several nodes (agent, vendor); "" when it can.
+   */
+  multi_node_reason: string;
+  /** The keys of the network groups it is in (AppJobOptions.network_groups). */
+  network_groups: string[];
+}
+
+/**
+ * A set of nodes that can run a job over several nodes together: the nodes
+ * of one compute network (network-<id>), or the nodes whose management
+ * network may carry compute traffic (management).
+ */
+export interface AppJobNetworkGroup {
+  key: string;
+  network_name: string;
+  network_type: string;
 }
 
 /** What the run form needs, computed by the server. */
 export interface AppJobOptions {
   job: AppJob;
+  /** How many nodes a run may span (1 and 1 for a single-node job). */
+  nodes_min: number;
+  nodes_max: number;
+  /** The groups a run over several nodes takes all its nodes from ([] for a single-node job). */
+  network_groups: AppJobNetworkGroup[];
   nodes: AppJobNodeOption[];
+}
+
+/** Where one rank of a run over several nodes goes: its node and that node's idle cards it holds. */
+export interface AppJobRankPlacement {
+  node_uuid: string;
+  gpu_indexes: number[];
 }
 
 export interface AppJobRunCreateRequest {
@@ -41,6 +70,12 @@ export interface AppJobRunCreateRequest {
   node_uuid: string;
   /** Idle cards of that node, at least the job's gpus; [] for a CPU-only job. */
   gpu_indexes: number[];
+  /**
+   * A run over several nodes instead of node_uuid and gpu_indexes (then ""
+   * and []): rank i (0 the master) on ranks[i]; every rank as many cards as
+   * rank 0.
+   */
+  ranks?: AppJobRankPlacement[];
 }
 
 /** How a run failed: a stable code, the values its text is built from, the English detail. */
@@ -48,6 +83,21 @@ export interface AppJobRunFailure {
   code: string;
   params: Record<string, string>;
   message: string;
+}
+
+/**
+ * One rank of a run: its node and cards, its state (a run's states, and
+ * ready: pulled and waiting for the other ranks), its exit code (null until
+ * its container exited) and its failure (null unless it failed).
+ */
+export interface AppJobRunRank {
+  rank: number;
+  node_uuid: string;
+  node_name: string;
+  gpu_indexes: number[];
+  state: string;
+  exit_code: number | null;
+  failure: AppJobRunFailure | null;
 }
 
 /** The states of a run; succeeded, failed and canceled are final. */
@@ -83,6 +133,8 @@ export interface AppJobRun {
   /** null until it ended. */
   finished_at: string | null;
   updated_at: string;
+  /** In rank order; a single-node run has one, rank 0, which is the run itself. */
+  ranks: AppJobRunRank[];
 }
 
 /**
@@ -144,6 +196,10 @@ export const appJobsApi = {
   run: (id: string) => getJSON<AppJobRun>(runPath(id)),
   cancel: (id: string) => sendJSON<AppJobRun>("POST", runPath(id, "/cancel")),
   remove: (id: string) => sendJSON<void>("DELETE", runPath(id)),
-  /** The SSE route of the run's container logs: the last lines, then what follows. */
-  logsPath: (id: string) => runPath(id, "/logs"),
+  /**
+   * The SSE route of the run's container logs: the last lines, then what
+   * follows. rank picks a rank of a run over several nodes (the server
+   * reads rank 0 when none is given).
+   */
+  logsPath: (id: string, rank?: number) => runPath(id, rank === undefined ? "/logs" : `/logs?rank=${rank}`),
 };

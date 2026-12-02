@@ -226,6 +226,7 @@
   "states": {
     "awake": "Serving",
     "asleep": "Asleep",
+    "job_run": "Held by an app job",
     "free": "Free",
     "held_outside": "Held outside the platform",
     "unhealthy": "Faulty",

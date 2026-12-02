@@ -32,7 +32,7 @@
 | 读取方 | 处理 |
 |---|---|
 | `planning/ledger.go` `gpuAllocations`/`GPUAllocations`（`nodeSnapshot`、`wakeStates`、`YieldTargets` 在 `planning/lifecycle.go:131`、`planning/quota_room.go:62`） | 计入任务执行的卡（`chargeJobRuns`） |
-| `planning/fleet_cards.go` `FleetCards`、`FleetAllocations`、`NodeCards`（`api/scheduling_overview_build.go:29`） | 一次读全体占着的卡后计入；卡显示为 `awake`，`JobRun` 标明任务执行 |
+| `planning/fleet_cards.go` `FleetCards`、`FleetAllocations`、`NodeCards`（`api/scheduling_overview_build.go:29`） | 一次读全体占着的卡后计入；卡的状态是 `job_run`（排在 `held_outside` 之前，任务自己的进程不算平台外占用），`JobRun` 标明任务执行 |
 | `planning/cards.go` `HeldGPUs`（`controller/unit_pool.go:53`、`deployment/evaluate_placement.go:125`、`api/deployments_candidates.go:89`、`planning/node_failover.go:93`） | 加入任务执行占着的卡 |
 | `planning/ledger.go` `suggestEviction` | 只建议让实例休眠；任务的卡仍被占，不会建议出无效的驱逐 |
 | `planning/cards.go` `InstanceCards`、`SplitByCards`（`api/deployments_yield_policy.go:62`、`app/automation_adapter.go:283`） | 只关心实例之间的共卡；任务执行从不与实例共卡，不变 |

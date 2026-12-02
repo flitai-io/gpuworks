@@ -34,7 +34,7 @@ export default function CardTooltip({ active, deployments }: { active: ActiveCar
       <strong>{t("heatmap.tipTitle", { node: card.node.name, index: card.index })}</strong>
       <div>{t("heatmap.tipModel", { model: card.model, memory: formatBytes(card.memoryMiB * 1024 * 1024) })}</div>
       <div>{t(`states.${card.state}`)}{card.switching ? ` · ${t("heatmap.detail.switching")}` : ""}</div>
-      {card.state !== "offline" && (
+      {card.state !== "offline" && !card.jobRun && (
         <div className="scheduling-num">{t("heatmap.tipShares", { awake: card.awakePct, sleeping: card.sleepingPct, free: freePct })}</div>
       )}
       {card.occupants.length > 0 && (

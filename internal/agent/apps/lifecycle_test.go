@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"slices"
@@ -136,11 +137,17 @@ func TestMountFailures(t *testing.T) {
 	for name, tc := range map[string]struct {
 		mount proto.AppMount
 	}{
-		"unknown storage":   {mount: proto.AppMount{StorageID: 9, Rel: ".gpuworks/apps/x", Target: "/data/app"}},
-		"storage root":      {mount: proto.AppMount{StorageID: 2, Rel: "", Target: "/data/app"}},
-		"escaping rel":      {mount: proto.AppMount{StorageID: 2, Rel: "../etc", Target: "/data/app"}},
-		"relative target":   {mount: proto.AppMount{StorageID: 2, Rel: ".gpuworks/apps/x", Target: "data"}},
-		"missing read-only": {mount: proto.AppMount{StorageID: 2, Rel: ".gpuworks/apps/none", Target: "/data/app", ReadOnly: true}},
+		"unknown storage": {mount: proto.AppMount{StorageID: 9, Rel: ".gpuworks/apps/evalscope", Target: "/data/app"}},
+		"storage root":    {mount: proto.AppMount{StorageID: 2, Rel: "", Target: "/data/app"}},
+		"escaping rel":    {mount: proto.AppMount{StorageID: 2, Rel: "../etc", Target: "/data/app"}},
+		"relative target": {mount: proto.AppMount{StorageID: 2, Rel: ".gpuworks/apps/evalscope", Target: "data"}},
+		// The platform binds nothing of a storage outside the app's own
+		// data directory, read-only or not.
+		"other app's data":    {mount: proto.AppMount{StorageID: 2, Rel: ".gpuworks/apps/other", Target: "/data/app", ReadOnly: true}},
+		"prefix lookalike":    {mount: proto.AppMount{StorageID: 2, Rel: ".gpuworks/apps/evalscope-2", Target: "/data/app"}},
+		"user files":          {mount: proto.AppMount{StorageID: 2, Rel: "files/x", Target: "/data/app", ReadOnly: true}},
+		"platform directory":  {mount: proto.AppMount{StorageID: 2, Rel: ".gpuworks/apps", Target: "/data/app", ReadOnly: true}},
+		"climbing out of app": {mount: proto.AppMount{StorageID: 2, Rel: ".gpuworks/apps/evalscope/../other", Target: "/data/app"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
@@ -150,6 +157,79 @@ func TestMountFailures(t *testing.T) {
 			h.rec.waitState(t, proto.AppFailed, proto.ErrorAppMount)
 			if h.driver.runCount() != 0 {
 				t.Fatal("container created despite a bad mount")
+			}
+		})
+	}
+}
+
+// The platform owns the app's data directories: on a fresh storage they,
+// and the subdirectories an app binds, are created even when the container
+// binds them read-only (a resident page reading what its jobs write).
+func TestReadOnlyMountsOnAFreshStorageAreCreated(t *testing.T) {
+	h := newHarness(t)
+	spec := h.spec()
+	spec.Mounts = []proto.AppMount{
+		{StorageID: 2, Rel: ".gpuworks/apps/evalscope", Target: "/data", ReadOnly: true},
+		{StorageID: 2, Rel: ".gpuworks/apps/evalscope/" + testID + "/reports", Target: "/data/reports", ReadOnly: true},
+	}
+	h.m.SetDesiredFull([]proto.AppDesiredState{spec})
+	h.rec.waitState(t, proto.AppRunning, "")
+	want := []runtime.Mount{
+		{Source: h.dataDir(".gpuworks/apps/evalscope"), Target: "/data", ReadOnly: true},
+		{Source: h.dataDir(".gpuworks/apps/evalscope/" + testID + "/reports"), Target: "/data/reports", ReadOnly: true},
+	}
+	if got := h.driver.lastRun().Mounts; !slices.Equal(got, want) {
+		t.Fatalf("mounts = %+v, want %+v", got, want)
+	}
+	for _, rel := range []string{".gpuworks/apps/evalscope", ".gpuworks/apps/evalscope/" + testID, ".gpuworks/apps/evalscope/" + testID + "/reports"} {
+		info, err := os.Stat(h.dataDir(rel))
+		if err != nil || !info.IsDir() || info.Mode().Perm() != 0o775 {
+			t.Fatalf("%s: %v %v", rel, info, err)
+		}
+	}
+}
+
+// Refused mounts create nothing on the storage.
+func TestRefusedMountsCreateNothing(t *testing.T) {
+	h := newHarness(t)
+	spec := h.spec()
+	spec.Mounts = []proto.AppMount{
+		{StorageID: 2, Rel: ".gpuworks/apps/evalscope", Target: "/data"},
+		{StorageID: 2, Rel: "files/elsewhere", Target: "/data/x", ReadOnly: true},
+	}
+	h.m.SetDesiredFull([]proto.AppDesiredState{spec})
+	h.rec.waitState(t, proto.AppFailed, proto.ErrorAppMount)
+	if _, err := os.Stat(h.dataDir("files")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("files/ was created: %v", err)
+	}
+	if h.driver.runCount() != 0 {
+		t.Fatal("container created")
+	}
+}
+
+// A read-only storage cannot be given the directory: a read-only mount runs
+// when the directory is there and fails when it is missing.
+func TestReadOnlyMountOnAReadOnlyStorage(t *testing.T) {
+	for name, present := range map[string]bool{"present": true, "missing": false} {
+		t.Run(name, func(t *testing.T) {
+			var h *harness
+			h = newHarness(t, func(c *Config) {
+				c.StorageRoot = func(uint) (storagefiles.Root, error) {
+					return storagefiles.Root{Dir: h.storage, Ready: true}, nil
+				}
+			})
+			spec := h.spec()
+			spec.Mounts = []proto.AppMount{{StorageID: 2, Rel: ".gpuworks/apps/evalscope", Target: "/data", ReadOnly: true}}
+			if present {
+				mustMkdir(t, h.dataDir(".gpuworks/apps/evalscope"))
+				h.m.SetDesiredFull([]proto.AppDesiredState{spec})
+				h.rec.waitState(t, proto.AppRunning, "")
+				return
+			}
+			h.m.SetDesiredFull([]proto.AppDesiredState{spec})
+			h.rec.waitState(t, proto.AppFailed, proto.ErrorAppMount)
+			if _, err := os.Stat(h.dataDir(".gpuworks")); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("created on a read-only storage: %v", err)
 			}
 		})
 	}

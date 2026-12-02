@@ -29,22 +29,23 @@ The **Scheduling policy** card in deployment details keeps these settings in one
 
 Open **Scheduling Analysis** from the “Overview” group of the left menu (`/scheduling`, right below “Usage analytics”). The upper half shows the whole cluster, the lower half the queues and the history:
 
-- **Summary strip**: the total number of cards in the cluster; how many are serving, asleep, free, held by a process outside the platform, faulty, or on an offline node (six disjoint classes that add up to the total); and contention - wakes waiting for room, requests the gateway holds for a wake right now, yields in the last hour - plus the deployments waiting for placement and the schedule actions in the next 24 hours. These figures are computed by the server for the whole cluster and do not change with the filters below.
+- **Summary strip**: the total number of cards in the cluster; how many are serving, asleep, held by an app job, free, held by a process outside the platform, faulty, or on an offline node (seven disjoint classes that add up to the total); and contention - wakes waiting for room, requests the gateway holds for a wake right now, yields in the last hour - plus the deployments waiting for placement and the schedule actions in the next 24 hours. These figures are computed by the server for the whole cluster and do not change with the filters below.
 - **GPU heatmap**: one small cell (about 12 px) per card, grouped by node; 1000 nodes of 8 cards fit on one or two screens. The colour is the card's state, with the legend at the top right of the card:
 
   | Colour | Meaning |
   |---|---|
   | Blue, deeper = more claimed | Serving: an instance holds memory on the card; the depth is the share of memory claimed |
   | Purple | Asleep: only the residue of sleepers is on the card |
+  | Violet | Held by an app job: one run of an app's job holds the whole card (see [Run a job](run-apps.md#运行任务)); the details name the run, its app, job and instance |
   | Light green with a green border | Free |
   | Orange | Held by a process outside the platform |
   | Red | Faulty, or unusable because of its ownership or health |
   | Grey, hatched | Its node is offline (as last reported, so possibly stale) |
   | Black inner outline | An instance on the card is starting, going to sleep, waking or draining |
 
-  A card has exactly one state, which the server derives in a fixed order (its node is offline, faulty, held by a process outside the platform with no instance of the platform serving on it, serving, asleep, free: the first that holds; a card where a memory-limited partition shares the card with processes outside the platform counts as serving); the summary, the heatmap colours and the card states in the node drawer all use that one result, and the page only maps a state to its colour and words.
+  A card has exactly one state, which the server derives in a fixed order (its node is offline, faulty, held by an app job, held by a process outside the platform with no instance of the platform serving on it, serving, asleep, free: the first that holds; a job run's processes look like ones outside the platform, but its card still counts as held by an app job; a card where a memory-limited partition shares the card with processes outside the platform counts as serving); the summary, the heatmap colours and the card states in the node drawer all use that one result, and the page only maps a state to its colour and words.
 
-  Hover or keyboard-focus a cell to see the card's details: node, card index, model, memory, the shares that are serving, asleep and free, and its occupants (deployment, yield policy, serving or asleep). The heatmap itself carries no occupant detail, so even a thousand-card fleet costs one read of about 290 KB (about 25 KB gzipped).
+  Hover or keyboard-focus a cell to see the card's details: node, card index, model, memory, the shares that are serving, asleep and free, and its occupants (deployment, yield policy, serving or asleep); a card a job run holds shows the run that holds it instead of the shares. The heatmap itself carries no occupant detail, so even a thousand-card fleet costs one read of about 290 KB (about 25 KB gzipped).
 - **Filters and view**: filter by GPU model (several allowed), node label (`key=value`) and node state (has free cards, has sleepers, has cards held outside, offline); type a part of a deployment name in "Find a deployment" and the cards it occupies get a red ring while the rest fade, with a count of the occupied cards. Group by node (the default), by GPU model, or by the value of a node label; sort by name, by free capacity (the unclaimed memory of the cards, not counting offline, faulty or externally held cards) or by contention (sleepers waiting to wake, plus the requests held for deployments asleep on the node, plus the yields of deployments that have cards on it). **Clear filters and view** returns to the default.
 - **Node drawer**: click a cell, or a node name anywhere on the page ("Cards that switched most" beside the scheduling activity, the "Node and GPUs" column of the sharing table, the "Node" column of the scheduling history), and a drawer opens that node: a bar per card split into serving usage, the residue memory of sleepers and free memory, the occupants of each card (deployment and its yield policy, serving or asleep, sleep level, claim and residue), cards held by processes outside the platform marked, and below them the node's [residency timeline](#驻留时间线). The drawer reads only that one node, and only when it is open. The open node is in the address (`/scheduling?node=<node UUID>`), so a link to it opens it directly; closing the drawer removes the parameter, and the browser's Back button returns to the node opened before.
 - **Scheduling activity**: below the heatmap, a bar chart of scheduling events stacked by reason, with the cards that switched most over the same range beside it; see [Scheduling Activity](#调度活动).
@@ -87,7 +88,7 @@ The overview's structure is in the [API reference](../reference/api.md#调度总
 }
 ```
 
-The real `free_bytes` and the other sizes are integer bytes, and the values above are only illustrative; `residue_bytes` appears only on sleeping occupants. The `state` of each card takes the same values as the overview (`offline`, `unhealthy`, `held_outside`, `awake`, `asleep`, `free`), and `switching` says an instance on the card is starting, going to sleep, waking or draining. The board no longer carries `recent` (the latest automation events); read the scheduling history below for those.
+The real `free_bytes` and the other sizes are integer bytes, and the values above are only illustrative; `residue_bytes` appears only on sleeping occupants. The `state` of each card takes the same values as the overview (`offline`, `unhealthy`, `job_run`, `held_outside`, `awake`, `asleep`, `free`; `job_run` is a card an app job run holds whole), and `switching` says an instance on the card is starting, going to sleep, waking or draining. The board no longer carries `recent` (the latest automation events); read the scheduling history below for those.
 
 ### Residency Timeline
 
@@ -458,7 +459,7 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: 560f54e1f215dbf40d77a934a5fea50cb4083de9c0a66f3094b47f1891ce3ee7 # Use Scheduling Analysis: Schedules, Yield Policies, and Waiting Wakes -->
 <!-- translation-source-sha256: 500b04554c12cb8a4e7ef325340c3f601fcd51e757e700c8cf739af4b1d3b1e3 ## What Scheduling Analysis Does -->
-<!-- translation-source-sha256: 2a95b65b1d3ad7bf38c8d27b9d532d9f9acd880c0587d00ebbf22537b3271987 ## Scheduling Board -->
+<!-- translation-source-sha256: 39ceb380eb28ff090f57adb3eff0d8d31436a1a740112046e3572ec64e3bb5c8 ## Scheduling Board -->
 <!-- translation-source-sha256: fbd5603cb0bd46bee2871c20ec703c42ab0f6428683b0834a1f07859ee15c2a8 ### Residency Timeline -->
 <!-- translation-source-sha256: b4ff2cd8587af216c9ba2a56c301e26225f15e43e3f01ec5e7e80b76880bcb44 ## Scheduling Activity -->
 <!-- translation-source-sha256: b661ace5960bd8c848c3c0feaeaac03458b7ab4f33b5bf524ecd50bd7fd5fd31 ## Schedules -->

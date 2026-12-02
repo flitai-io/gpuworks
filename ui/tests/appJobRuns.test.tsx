@@ -4,6 +4,7 @@ import React from "react";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import { appsHarness } from "./helpers/appsHarness.tsx";
 import { catalogEntry, instance, job, jobRun, list, runningRun } from "./helpers/appFixtures.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 // An instance's job runs: the list (loading, empty, error, success, older
 // pages with before), its live refresh while a run has not ended and none
@@ -38,13 +39,13 @@ function serve(pages: (before?: string) => AppJobRun[]) {
 }
 
 /** A logs answer the test feeds: push lines, then end or fail it. */
-function logStream(status = 200) {
+function logStream(status = 200, code = "APP_JOB_RUN_NOT_FOUND") {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
   const seen: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     seen.push(`${String(input)} ${new Headers(init?.headers).get("Accept")}`);
-    if (status !== 200) return new Response(JSON.stringify({ code: "APP_JOB_RUN_NOT_FOUND", params: { id: "jobrun-000000000001" }, error: "no job run" }), { status, headers: { "Content-Type": "application/json" } });
+    if (status !== 200) return new Response(JSON.stringify({ code, params: { id: "jobrun-000000000001", rank: 0 }, error: "no job run" }), { status, headers: { "Content-Type": "application/json" } });
     return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
   }) as typeof fetch;
   const enc = new TextEncoder();
@@ -62,12 +63,17 @@ after(() => closeChannels());
 
 const runsURL = "/apps?tab=instances&instance=inst-1&view=jobs";
 
-test("the runs load behind a status, then list job, state, node, cards, exit code and failure by its code", async () => {
+test("the runs load behind a status, then list job, state, node, creation and duration, and failure by its code", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
+  const failure = { code: "APP_JOB_EXITED", params: { exit_code: "3", rank: "1" }, message: "exited 3" };
   serve(() => [
     runningRun({ id: "jobrun-000000000003", gpu_indexes: [0, 1] }),
-    jobRun({ id: "jobrun-000000000002", state: "failed", exit_code: 3, deletable: true, failure: { code: "APP_JOB_EXITED", params: { exit_code: "3" }, message: "exited 3" } }),
+    jobRun({ id: "jobrun-000000000002", state: "failed", exit_code: 3, deletable: true, failure,
+      ranks: [
+        { rank: 0, node_uuid: "node-1", node_name: "gpu-a", gpu_indexes: [0], state: "canceled", exit_code: 143, failure: null },
+        { rank: 1, node_uuid: "node-3", node_name: "gpu-c", gpu_indexes: [0], state: "failed", exit_code: 3, failure: { code: "APP_JOB_EXITED", params: { exit_code: "3" }, message: "exited 3" } },
+      ] }),
     jobRun(),
   ]);
   const served = appJobsApi.runs;
@@ -77,18 +83,24 @@ test("the runs load behind a status, then list job, state, node, cards, exit cod
   assert.ok(await within(drawer).findByText(j.runs.loading));
   release();
   const table = await within(drawer).findByRole("table", { name: j.runs.title });
+  // The drawer is narrow: cards, exit code, start and finish are in the details.
+  assert.deepEqual(within(table).getAllByRole("columnheader").map((h) => h.textContent),
+    [j.runs.columns.run, j.runs.columns.state, j.runs.columns.node, j.runs.columns.created, j.runs.columns.actions]);
   const rows = within(table).getAllByRole("row").slice(1);
   assert.equal(rows.length, 3);
   assert.ok(within(rows[0]).getByText(j.runState.running));
-  assert.ok(within(rows[0]).getByText("0, 1"));
+  assert.ok(within(rows[0]).getByText("gpu-a"));
   assert.ok(within(rows[0]).getByRole("button", { name: fill(j.runs.actionAria, { action: j.runs.cancel, id: "jobrun-000000000003" }) }));
   assert.equal(within(rows[0]).queryByRole("button", { name: fill(j.runs.actionAria, { action: j.runs.delete, id: "jobrun-000000000003" }) }), null);
   assert.ok(within(rows[1]).getByText(j.runState.failed));
-  assert.ok(within(rows[1]).getByText(fill(c.apiError.APP_JOB_EXITED, { exit_code: 3 })));
-  assert.ok(within(rows[1]).getByText("3"));
+  assert.ok(within(rows[1]).getByText(fill(c.apiError.APP_JOB_EXITED, { exit_code: 3, rank: 1 })));
+  // A run over two nodes: rank 0's node and how many more, and the rank that failed it.
+  assert.ok(within(rows[1]).getByText(fill(j.runs.nodes_one, { node: "gpu-a", count: 1 })));
+  assert.ok(within(rows[1]).getByText(fill(j.runs.failedRank, { rank: 1 })));
+  assert.equal(within(rows[0]).queryByText(fill(j.runs.failedRank, { rank: 1 })), null);
   assert.ok(within(rows[2]).getByText("Burn the GPUs"));
   assert.ok(within(rows[2]).getByText(j.runState.succeeded));
-  assert.ok(within(rows[2]).getByText(fill(locale.deployments.duration.minutes, { value: 1 })));
+  assert.ok(within(rows[2]).getByText(fill(j.runs.ranFor, { duration: fill(locale.deployments.duration.minutes, { value: 1 }) })));
   assert.equal(within(rows[2]).queryByRole("button", { name: fill(j.runs.actionAria, { action: j.runs.cancel, id: "jobrun-000000000001" }) }), null);
 });
 
@@ -188,6 +200,56 @@ test("a run's details: parameters as given, facts, results link, and logs as the
   await waitFor(() => assert.ok(!location().includes("run=")));
 });
 
+// A run over two nodes whose rank 1 failed: the details list each rank's
+// node, cards, state and exit code, mark the rank that failed the run, and
+// read the logs of the rank chosen (rank 0 first, as the server does).
+test("a run over several nodes: a row per rank, the failed rank marked, and the logs of the chosen rank", async () => {
+  const failure = { code: "APP_JOB_EXITED", params: { exit_code: "3", rank: "1" }, message: "exited 3" };
+  const run = jobRun({
+    state: "failed", exit_code: 3, failure,
+    ranks: [
+      { rank: 0, node_uuid: "node-1", node_name: "gpu-a", gpu_indexes: [0, 1], state: "canceled", exit_code: 143, failure: null },
+      { rank: 1, node_uuid: "node-3", node_name: "gpu-c", gpu_indexes: [2, 3], state: "failed", exit_code: 3, failure: { code: "APP_JOB_EXITED", params: { exit_code: "3" }, message: "exited 3" } },
+      { rank: 2, node_uuid: "node-4", node_name: "gpu-d", gpu_indexes: [0, 1], state: "ready", exit_code: null, failure: null },
+    ],
+  });
+  serve(() => [run]);
+  appJobsApi.run = async () => run;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    asked.push(url);
+    const rank = new URL(url, "http://console.example").searchParams.get("rank");
+    return new Response(`data: from rank ${rank}\n\n`, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  }) as typeof fetch;
+  mount(`${runsURL}&run=jobrun-000000000001`);
+  const details = await screen.findByRole("dialog", { name: fill(j.runDetails.title, { job: "Burn the GPUs", id: "jobrun-000000000001" }) });
+  const ranks = await within(details).findByRole("table", { name: j.runDetails.ranks });
+  const rows = within(ranks).getAllByRole("row").slice(1);
+  assert.deepEqual(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent)), [
+    [j.runForm.rankMaster, "gpu-a", "0, 1", j.runState.canceled, "143"],
+    [fill(j.runForm.rank, { rank: 1 }) + j.runDetails.failedRank, "gpu-c", "2, 3", j.runState.failed + fill(c.apiError.APP_JOB_EXITED, { exit_code: 3 }), "3"],
+    [fill(j.runForm.rank, { rank: 2 }), "gpu-d", "0, 1", j.runState.ready, "—"],
+  ]);
+  assert.deepEqual(rows.map((row) => row.getAttribute("data-failed")), [null, "true", null]);
+  const lines = within(details).getByLabelText(j.logs.lines);
+  await waitFor(() => assert.equal(lines.textContent, "from rank 0"));
+  assert.deepEqual(asked, ["/api/v1/app-job-runs/jobrun-000000000001/logs?rank=0"]);
+  await chooseOption(within(details).getByRole("combobox", { name: j.logs.rank }), `${fill(j.runForm.rank, { rank: 1 })} · gpu-c`);
+  await waitFor(() => assert.equal(lines.textContent, "from rank 1"));
+  assert.deepEqual(asked, ["/api/v1/app-job-runs/jobrun-000000000001/logs?rank=0", "/api/v1/app-job-runs/jobrun-000000000001/logs?rank=1"]);
+  // A run on one node has no rank table and no rank choice.
+  cleanup();
+  serve(() => [jobRun()]);
+  appJobsApi.run = async () => jobRun();
+  mount(`${runsURL}&run=jobrun-000000000001`);
+  const single = await screen.findByRole("dialog", { name: fill(j.runDetails.title, { job: "Burn the GPUs", id: "jobrun-000000000001" }) });
+  await within(single).findByRole("region", { name: j.runDetails.params });
+  assert.equal(within(single).queryByRole("table", { name: j.runDetails.ranks }), null);
+  assert.equal(within(single).queryByRole("combobox", { name: j.logs.rank }), null);
+  await waitFor(() => assert.equal(asked.at(-1), "/api/v1/app-job-runs/jobrun-000000000001/logs"));
+});
+
 test("the logs viewer: no container, not started, a failure, copy and the bounded buffer", async () => {
   const { render } = rtl;
   const { I18nextProvider } = await import("react-i18next");
@@ -198,6 +260,15 @@ test("the logs viewer: no container, not started, a failure, copy and the bounde
   view({ started_at: "2026-11-30T10:00:05Z", finished_at: "2026-11-30T10:01:05Z" });
   stream.end();
   assert.ok(await screen.findByText(j.logs.gone));
+  cleanup();
+  // A run that ended without its container ever existing (its image did
+  // not pull): the server says there are no logs, which is not a failure.
+  stream = logStream(404, "APP_JOB_LOGS_NONE");
+  view({ finished_at: "2026-11-30T10:01:05Z" });
+  assert.ok(await screen.findByText(j.logs.gone));
+  assert.equal(screen.queryByRole("alert"), null);
+  assert.deepEqual(stream.seen, ["/api/v1/app-job-runs/jobrun-000000000001/logs text/event-stream"]);
+  assert.equal(screen.getByLabelText(j.logs.lines).textContent, "");
   cleanup();
   stream = logStream();
   view({});

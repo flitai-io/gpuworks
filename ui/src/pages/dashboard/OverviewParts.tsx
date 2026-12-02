@@ -111,9 +111,9 @@ export function StorageCapacityRow({ row }: { row: StorageRow }) {
   return <div className="dashboard-overview-storage-row"><DatabaseOutlined /><div><Link to={storageDetailPath(row.id)}>{row.name}</Link>{row.problems > 0 && <small>{t("overview.storageProblem", { count: row.problems })}</small>}</div><div className="dashboard-overview-storage-capacity"><span>{used == null ? t("overview.capacityUnknown") : t("overview.usedStorage", { used: gib(used), total: gib(row.total) })}</span>{row.available != null && <span>{t("overview.availableStorage", { size: gib(row.available) })}</span>}</div>{used != null && <i className="dashboard-overview-storage-progress"><b style={{ width: `${percent}%` }} /></i>}</div>;
 }
 
-// The card states in the scheduling overview's order: the three a working
+// The card states in the scheduling overview's order: the four a working
 // fleet is in, then the three that need someone.
-const CARD_STATES = ["awake", "asleep", "free", "held_outside", "unhealthy", "offline"] as const;
+const CARD_STATES = ["awake", "asleep", "job_run", "free", "held_outside", "unhealthy", "offline"] as const;
 
 /** The fleet's cards by state, as a ring of card counts rather than a capacity bar. */
 export function CardOccupancy({ cards }: { cards: SchedulingCardSummary }) {

@@ -19,7 +19,8 @@ export function cellText(t: TFunction<"scheduling">, tDeploy: TFunction<"deploym
   const parts = [t("heatmap.cell", {
     node: card.node.name, index: card.index, model: card.model, memory: formatBytes(card.memoryMiB * 1024 * 1024), state: t(`states.${card.state}`),
   })];
-  if (card.awakePct > 0) parts.push(t("heatmap.detail.claimed", { pct: card.awakePct }));
+  // A job run's card is held whole by the run, not claimed by deployments.
+  if (card.awakePct > 0 && !card.jobRun) parts.push(t("heatmap.detail.claimed", { pct: card.awakePct }));
   if (card.sleepingPct > 0) parts.push(t("heatmap.detail.residue", { pct: card.sleepingPct }));
   if (card.switching) parts.push(t("heatmap.detail.switching"));
   if (card.occupants.length > 0) {

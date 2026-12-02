@@ -22,11 +22,14 @@ type Phase = "waiting" | "connecting" | "streaming" | "ended" | "stopped" | "fai
  * line in view; stop closes the stream; reconnect reads it again from the
  * last lines; copy takes what is shown. At most LOG_BUFFER_LINES lines are
  * kept. Until the run starts there is no container: the stream is opened
- * once the server says the run started (or ended), not before. A stream
- * that ends without a line means the container is gone.
+ * once the server says the run started (or ended), not before. When the
+ * server says the container does not exist (it never started: an image
+ * that did not pull; or it is gone) there are no logs.
  */
-export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
+export default function AppJobRunLogs({ run, rank, bufferLines = LOG_BUFFER_LINES }: {
   run: Pick<AppJobRun, "id" | "started_at" | "finished_at">;
+  /** The rank of a run over several nodes whose logs are read; undefined reads the server's default (rank 0). */
+  rank?: number;
   bufferLines?: number;
 }) {
   const { t } = useTranslation("appJobs");
@@ -79,13 +82,19 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
       setPhase("streaming");
       timer ??= setTimeout(flush, FLUSH_MS);
     };
-    void streamRunLogs(appJobsApi.logsPath(run.id), onLine, controller.signal).then((end) => {
+    void streamRunLogs(appJobsApi.logsPath(run.id, rank), onLine, controller.signal).then((end) => {
       if (disposed) return;
       if (timer !== undefined) {
         clearTimeout(timer);
         flush();
       }
       if (end.kind === "aborted") return;
+      // No container on the node: the same "no logs" as a stream that ends
+      // without a line.
+      if (end.kind === "none") {
+        setPhase("ended");
+        return;
+      }
       if (end.kind === "failed") {
         setError(appErrorText(tCommon, end.error));
         setPhase("failed");
@@ -98,7 +107,7 @@ export default function AppJobRunLogs({ run, bufferLines = LOG_BUFFER_LINES }: {
       if (timer !== undefined) clearTimeout(timer);
       controller.abort();
     };
-  }, [run.id, waiting, attempt, bufferLines, tCommon]);
+  }, [run.id, rank, waiting, attempt, bufferLines, tCommon]);
 
   useEffect(() => {
     if (follow && pre.current) pre.current.scrollTop = pre.current.scrollHeight;

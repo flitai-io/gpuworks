@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -224,9 +226,21 @@ func (a *apiHandlers) appJobRunLogs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, errStreamingUnsupported)
 		return
 	}
-	conn, err := a.d.NodeStreams.OpenLogtail(r.Context(), nodeUUID, id)
+	answer, conn, err := a.d.NodeStreams.OpenAppJobLogs(r.Context(), nodeUUID, id)
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	params := map[string]any{"id": id, "rank": rank}
+	switch answer.Code {
+	case "":
+	case proto.ErrorAppJobLogsNone:
+		writeProductError(w, http.StatusNotFound, proto.ErrorAppJobLogsNone,
+			fmt.Sprintf("rank %d of job run %s has no logs: its container does not exist on the node", rank, id), params)
+		return
+	default:
+		writeProductError(w, http.StatusServiceUnavailable, proto.ErrorAppJobLogsUnavailable,
+			fmt.Sprintf("the node could not read the logs of rank %d of job run %s: %s", rank, id, answer.Message), params)
 		return
 	}
 	defer conn.Close()

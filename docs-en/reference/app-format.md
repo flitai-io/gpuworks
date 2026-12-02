@@ -2,7 +2,7 @@
 
 An app is a directory: a standard compose file plus the images it uses. Without the platform, `docker compose up` runs it; on the platform, the platform reads the compose file's `x-gpuworks` extensions, assigns it GPUs, opens a web entry, and provides a model gateway and data directories. One compose file can hold one long-running **resident service** and any number of run-to-completion **jobs**.
 
-This page describes the format and the command that checks it, `gpuworks app lint`. The platform installs apps, creates and runs instances of their resident services and runs their jobs on idle GPUs, see [Install Apps and Run Instances](../how-to/run-apps.md); **the web entry is not implemented yet**. The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
+This page describes the format and the command that checks it, `gpuworks app lint`. The platform installs apps, creates and runs instances of their resident services and runs their jobs on idle GPUs, and opens their web pages in the console, see [Install Apps and Run Instances](../how-to/run-apps.md). The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
 
 ## Directory and Files
 
@@ -121,6 +121,8 @@ A container's `/dev/shm` is by default only the small one the runtime gives (64 
 - When a service binds a data directory, the top level needs `x-gpuworks.data`, and the other way round.
 
 `${GPUWORKS_APP_DATA}` is shared by every instance of the app, `${GPUWORKS_INSTANCE_DATA}` belongs to one instance. These two variables may appear only in a volume's source; `command` and `environment` use the path inside the container.
+
+The platform owns these directories: before starting a container the node creates the ones that do not exist yet (with the bound sub-paths, mode 0775), read-only binds (`:ro`) included, so a fresh storage needs no directories made by hand. On a storage that is read-only on the node they cannot be created, and a missing one fails with `APP_MOUNT_FAILED`; the node binds only paths inside the app's own data directory.
 
 ## Service x-gpuworks
 
@@ -517,7 +519,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 
 When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
 
-<!-- translation-source-sha256: ba445a28b09801960b7b58119916acade97d1148894eaf4dd6e44ab702197461 # App Format -->
+<!-- translation-source-sha256: e42cece200df65e5dd5a452d769b5b3b42b2d709f8d2860b34657b346cf92b13 # App Format -->
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 <!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
@@ -525,7 +527,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
-<!-- translation-source-sha256: 5db9bead2d0dbf44c91340287d30dbdbe1a0c39a957b67212ed483da5174d03a ### Data Directories -->
+<!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: 2c156ba93d9a6e16a39d2995b31ff12777dac53bbd20e1c38739607e32925c7f ## Service x-gpuworks -->
 <!-- translation-source-sha256: 4b40524224b7605044acd2a4ac1b68c8024c4cc494f064b99b36965e1e6034a3 ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->

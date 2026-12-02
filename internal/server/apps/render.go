@@ -55,7 +55,7 @@ func EntryPathOf(mode, instanceName string) string {
 
 // AppDataRel is the app's shared data directory (${GPUWORKS_APP_DATA}),
 // relative to a storage root.
-func AppDataRel(app string) string { return path.Join(proto.StorageMetaDir, "apps", app) }
+func AppDataRel(app string) string { return proto.AppDataRel(app) }
 
 // InstanceDataRel is one instance's data directory
 // (${GPUWORKS_INSTANCE_DATA}), relative to a storage root.

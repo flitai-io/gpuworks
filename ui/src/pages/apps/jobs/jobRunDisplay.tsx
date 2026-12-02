@@ -11,6 +11,7 @@ import type { AppJobRun, AppJobRunFailure } from "../../../appJobsApi";
 const STATE_TONES: Record<string, BadgeStatus> = {
   pending: "neutral",
   pulling: "info",
+  ready: "info",
   running: "info",
   canceling: "warning",
   succeeded: "success",
@@ -29,10 +30,10 @@ export function runPullPercent(run: Pick<AppJobRun, "state" | "progress">): numb
   return Math.max(0, Math.min(100, Math.round((run.progress ?? 0) * 100)));
 }
 
-/** The run's state; while pulling it carries the percentage. */
-export function JobRunStateBadge({ run }: { run: Pick<AppJobRun, "state" | "progress"> }) {
+/** The run's state; while pulling it carries the percentage (a rank, which has none, gives progress undefined). */
+export function JobRunStateBadge({ run }: { run: { state: string; progress?: number } }) {
   const { t } = useTranslation("appJobs");
-  const percent = runPullPercent(run);
+  const percent = run.progress === undefined ? undefined : runPullPercent({ state: run.state, progress: run.progress });
   const text = percent === undefined ? runStateText(t, run.state) : t("pullingPercent", { percent });
   return <Badge status={STATE_TONES[run.state] ?? "neutral"}>{text}</Badge>;
 }

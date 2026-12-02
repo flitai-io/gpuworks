@@ -190,6 +190,9 @@ type StreamHeader struct {
 	Overwrite bool   `json:"overwrite,omitempty"`
 	// Storage download: the archive format a directory is packed into.
 	Format string `json:"format,omitempty"`
+	// Logtail of a job run: the agent answers with an AppLogsAnswer line
+	// before the logs (CapAppJobLogsAnswer).
+	LogAnswer bool `json:"log_answer,omitempty"`
 }
 
 // Control-message envelope types (the "t" field).

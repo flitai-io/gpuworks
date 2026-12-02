@@ -90,11 +90,23 @@ func (c *Conn) updateApps(su proto.StateUpdate) {
 	}
 }
 
+// AppLogsAnswerer answers a logtail stream before its logs
+// (proto.CapAppJobLogsAnswer, *apps.Manager).
+type AppLogsAnswerer interface {
+	StreamLogsAnswered(ctx context.Context, id string, follow bool, w io.Writer) error
+}
+
 // appLogs serves a logtail stream whose ref is an app instance ID or a job
-// run ID; it reports false for any other ref, which the handlers serve.
-func (c *Conn) appLogs(ctx context.Context, ref string, w io.Writer) bool {
+// run ID; it reports false for any other ref, which the handlers serve. A
+// stream whose header asks for an answer (LogAnswer) gets one first.
+func (c *Conn) appLogs(ctx context.Context, hdr proto.StreamHeader, w io.Writer) bool {
+	ref := hdr.Ref
 	if c.apps == nil || (!proto.ValidAppID(ref) && !proto.ValidAppJobRunID(ref)) {
 		return false
+	}
+	if answerer, ok := c.apps.(AppLogsAnswerer); ok && hdr.LogAnswer {
+		_ = answerer.StreamLogsAnswered(ctx, ref, true, w)
+		return true
 	}
 	_ = c.apps.StreamLogs(ctx, ref, true, w)
 	return true

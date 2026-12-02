@@ -46,7 +46,7 @@ func (w *worker) start(ctx context.Context, spec proto.AppDesiredState) (code, m
 	if err != nil {
 		return proto.ErrorAppImagePull, err.Error()
 	}
-	mounts, err := w.m.resolveMounts(spec.Mounts, driver)
+	mounts, err := w.m.resolveMounts(spec.App, spec.Mounts, driver)
 	if err != nil {
 		return proto.ErrorAppMount, err.Error()
 	}

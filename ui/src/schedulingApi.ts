@@ -215,6 +215,8 @@ export interface OverviewCounts {
   asleep: number;
   free: number;
   held_outside: number;
+  /** Cards an app job run holds whole. */
+  job_run: number;
   unhealthy: number;
   offline: number;
 }

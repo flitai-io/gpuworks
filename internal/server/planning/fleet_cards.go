@@ -27,6 +27,7 @@ type CardState string
 const (
 	CardOffline     CardState = "offline"      // its node is not online
 	CardUnhealthy   CardState = "unhealthy"    // faulty or unusable for a reason other than being held
+	CardJobRun      CardState = "job_run"      // an app job run holds the whole card (ADR 0096)
 	CardHeldOutside CardState = "held_outside" // a process outside the platform uses it, and nothing of ours serves there
 	CardAwake       CardState = "awake"        // an instance claims memory on it
 	CardAsleep      CardState = "asleep"       // only sleepers' residue is on it
@@ -34,7 +35,7 @@ const (
 )
 
 // CardStates are the states in their precedence.
-var CardStates = []CardState{CardOffline, CardUnhealthy, CardHeldOutside, CardAwake, CardAsleep, CardFree}
+var CardStates = []CardState{CardOffline, CardUnhealthy, CardJobRun, CardHeldOutside, CardAwake, CardAsleep, CardFree}
 
 // State is the card's state on a node that is online or not.
 func (c FleetCard) State(online bool) CardState {
@@ -43,6 +44,10 @@ func (c FleetCard) State(online bool) CardState {
 		return CardOffline
 	case c.Unhealthy:
 		return CardUnhealthy
+	case c.JobRun != "":
+		// The run's own processes are on the card; it is the run's, not
+		// a deployment's and not someone else's outside the platform.
+		return CardJobRun
 	case c.HeldOutside && c.AwakeBytes <= 0:
 		// A held card our instances serve on - partitions beside the
 		// holders (ADR 0068), or work an operator allowed - is serving.

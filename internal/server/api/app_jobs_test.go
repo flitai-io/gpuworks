@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"reflect"
 	"sort"
@@ -9,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -279,6 +283,64 @@ func TestCreateAppJobRunWire(t *testing.T) {
 			t.Errorf("logs%s: %d %s", bad, rec.Code, rec.Body)
 		}
 	}
+	testAppJobRunLogsAnswers(t, r, runID)
+}
+
+// testAppJobRunLogsAnswers serves the logs of runID through node streams
+// that answer as the agent does: a container that does not exist is 404
+// APP_JOB_LOGS_NONE, never the runtime's words as a log line; a node that
+// cannot read them 503 APP_JOB_LOGS_UNAVAILABLE; logs that follow are one
+// SSE event per line.
+func testAppJobRunLogsAnswers(t *testing.T, r *appsRig, runID string) {
+	t.Helper()
+	streams := &jobLogStreams{}
+	deps := r.deps
+	deps.NodeStreams = streams
+	r.h = Router(deps)
+	path := "/api/v1/app-job-runs/" + runID + "/logs"
+	for _, tc := range []struct {
+		answer proto.AppLogsAnswer
+		logs   string
+		status int
+		body   string
+	}{
+		{proto.AppLogsAnswer{Code: proto.ErrorAppJobLogsNone}, "", http.StatusNotFound,
+			`{"code":"APP_JOB_LOGS_NONE","error":"rank 0 of job run ` + runID + ` has no logs: its container does not exist on the node","params":{"id":"` + runID + `","rank":0}}`},
+		{proto.AppLogsAnswer{Code: proto.ErrorAppJobLogsUnavailable, Message: "Cannot connect to the Docker daemon"}, "", http.StatusServiceUnavailable,
+			`{"code":"APP_JOB_LOGS_UNAVAILABLE","error":"the node could not read the logs of rank 0 of job run ` + runID + `: Cannot connect to the Docker daemon","params":{"id":"` + runID + `","rank":0}}`},
+		{proto.AppLogsAnswer{}, "burn: 1\nburn: 2\n", http.StatusOK, "data: burn: 1\n\ndata: burn: 2\n\n"},
+	} {
+		streams.answer, streams.logs = tc.answer, tc.logs
+		rec := r.do(r.session, http.MethodGet, path, "")
+		if rec.Code != tc.status || strings.TrimSpace(rec.Body.String()) != strings.TrimSpace(tc.body) {
+			t.Errorf("answer %+v: %d %s, want %d %s", tc.answer, rec.Code, rec.Body, tc.status, tc.body)
+		}
+		if streams.node != r.node.UUID || streams.run != runID {
+			t.Errorf("opened %s on %s", streams.run, streams.node)
+		}
+	}
+}
+
+// jobLogStreams answers a job run's logs as the hub does once it read the
+// agent's answer: a coded answer with no stream, or the logs.
+type jobLogStreams struct {
+	fakeStorageStreams
+	answer    proto.AppLogsAnswer
+	logs      string
+	node, run string
+}
+
+func (s *jobLogStreams) OpenAppJobLogs(_ context.Context, node, run string) (proto.AppLogsAnswer, net.Conn, error) {
+	s.node, s.run = node, run
+	if s.answer.Code != "" {
+		return s.answer, nil, nil
+	}
+	server, client := net.Pipe()
+	go func() {
+		_, _ = io.WriteString(server, s.logs)
+		_ = server.Close()
+	}()
+	return s.answer, client, nil
 }
 
 // The run on the wire, literally: every key, null where nothing is known.
