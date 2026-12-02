@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 560" role="img" aria-labelledby="t d">
+<title id="t">应用是什么</title>
+<desc id="d">左：你的应用，一份 compose.yaml 和它的镜像，至多一个常驻服务和任意个任务。中：平台运行同一份文件时加上的东西：带签名身份头的网页入口、存储上的数据目录、分给任务执行的 GPU、模型网关和应用之间的调用。右：控制台里的管理员和其他应用。下：同一份文件不经平台用 docker compose 运行，每个平台变量取默认值。</desc>
+<defs><marker id="a" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="10" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#91b9e5"/></marker></defs>
+<rect width="1100" height="560" rx="14" fill="#101925"/>
+<g font-family="'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif">
+<g fill="#acc6e6" font-size="20" font-weight="bold"><text x="40" y="50">你的应用</text><text x="400" y="50">平台（GPUWorks）</text><text x="860" y="50">谁在用它</text></g>
+<rect x="40" y="70" width="300" height="330" rx="10" fill="#14301f" stroke="#5fbf7f" stroke-width="2"/>
+<g fill="#e6f2ea" font-size="16"><text x="60" y="102" font-weight="bold">compose.yaml + 镜像</text>
+<text x="60" y="130" fill="#9fd4b0">x-gpuworks：schema 2、标题、数据</text></g>
+<rect x="60" y="150" width="260" height="100" rx="8" fill="#1d4029" stroke="#5fbf7f"/>
+<g fill="#e6f2ea" font-size="15"><text x="76" y="176" font-weight="bold">常驻服务（0 或 1 个）</text><text x="76" y="200">长期运行的网页</text><text x="76" y="222">不分 GPU；api、pages、网关</text><text x="76" y="242" fill="#9fd4b0">没有 profiles</text></g>
+<rect x="60" y="270" width="260" height="110" rx="8" fill="#1d4029" stroke="#5fbf7f"/>
+<g fill="#e6f2ea" font-size="15"><text x="76" y="296" font-weight="bold">任务（任意个）</text><text x="76" y="320">运行到结束，退出码即结果</text><text x="76" y="342">参数 → 同名环境变量</text><text x="76" y="364" fill="#9fd4b0">profiles + x-gpuworks.job</text></g>
+<rect x="400" y="70" width="400" height="330" rx="10" fill="#162536" stroke="#5b8fd0" stroke-width="2"/>
+<g font-size="15" fill="#e3ecf7">
+<rect x="420" y="90" width="360" height="52" rx="7" fill="#1e3550"/><text x="436" y="112" font-weight="bold">网页入口</text><text x="436" y="132">/app/&lt;实例名&gt;/ 或独立端口；X-GPUWorks-Identity</text>
+<rect x="420" y="152" width="360" height="52" rx="7" fill="#1e3550"/><text x="436" y="174" font-weight="bold">数据目录</text><text x="436" y="194">GPUWORKS_APP_DATA / _INSTANCE_DATA</text>
+<rect x="420" y="214" width="360" height="52" rx="7" fill="#1e3550"/><text x="436" y="236" font-weight="bold">任务执行的 GPU</text><text x="436" y="256">空闲卡，独占，结束即释放</text>
+<rect x="420" y="276" width="360" height="52" rx="7" fill="#1e3550"/><text x="436" y="298" font-weight="bold">模型网关</text><text x="436" y="318">GPUWORKS_GATEWAY_*（gateway: true）</text>
+<rect x="420" y="338" width="360" height="52" rx="7" fill="#1e3550"/><text x="436" y="360" font-weight="bold">应用之间的调用</text><text x="436" y="380">api、web.pages、calls：都经过平台</text></g>
+<rect x="860" y="70" width="200" height="150" rx="10" fill="#2a2238" stroke="#a98bd6" stroke-width="2"/>
+<g fill="#eee6f7" font-size="15"><text x="878" y="102" font-weight="bold">管理员</text><text x="878" y="126">在控制台里：</text><text x="878" y="148">导入、建实例、</text><text x="878" y="170">打开网页、</text><text x="878" y="192">执行任务</text></g>
+<rect x="860" y="250" width="200" height="150" rx="10" fill="#2a2238" stroke="#a98bd6" stroke-width="2"/>
+<g fill="#eee6f7" font-size="15"><text x="878" y="282" font-weight="bold">其他应用</text><text x="878" y="306">调用你的 api、</text><text x="878" y="328">打开你的页面</text></g>
+<g fill="none" stroke="#91b9e5" stroke-width="2.5" marker-end="url(#a)"><path d="M398 235 H342"/><path d="M858 145 H802"/><path d="M858 325 H802"/></g>
+<rect x="40" y="430" width="1020" height="100" rx="10" fill="#2b2616" stroke="#d9b45a" stroke-width="2" stroke-dasharray="7 5"/>
+<g fill="#f5ecd2" font-size="16"><text x="60" y="462" font-weight="bold">不经平台：docker compose up / docker compose run --rm &lt;任务&gt;</text>
+<text x="60" y="490">同一份文件。每个 ${GPUWORKS_*} 取默认值：端口 8080、./data、身份密钥为空（不信任任何身份）。</text>
+<text x="60" y="514">ports、build 和设备声明只在这里起作用，平台忽略它们。</text></g>
+</g>
+</svg>

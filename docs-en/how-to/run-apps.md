@@ -4,6 +4,8 @@ An app is a feature the platform does not build itself and leaves to a third-par
 
 This page describes what can be done today: install and uninstall apps, create instances, start, stop and delete them, reveal or reset an instance's gateway key, open an instance's web interface in the console, let an app call the APIs another app declares through the platform (see [Calling another app](#调用另一个应用)), open a page an app declares by the instance's name (see [Opening an app's page](#打开应用的页面)), and run an app's jobs on idle GPUs (see [Run a job](#运行任务)). All of it can be done on the console's Apps page (see [In the console](#在控制台中操作)) or through the API. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
 
+Writing your first app? Work through [Build and Package Your First App](../tutorials/build-an-app.md) first, then come back here.
+
 ## In the console
 
 The Apps page, under Inference Services in the side menu, has two tabs:
@@ -284,7 +286,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 - A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`; a rank of a run over several nodes `gwjob-<job run ID>-r<rank>`, so two logical nodes on one host can each run a rank of the same run): one still running is waited for, one that exited has its exit code reported; a job run whose container was created and can no longer be found fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
 - Importing the app again does not disturb a job run that is running; one that has not started yet fails with `APP_JOB_CONTENT_CHANGED`: start it again.
 
-<!-- translation-source-sha256: dfbb3363a2bb04beb8c33f98acfff7aa78c2f50bccdcf1177ec8fb867e63315f # Install Apps and Run Instances -->
+<!-- translation-source-sha256: 7b0d444c85768b17deb65097a53cfc68d4e3e0d08a798e4fae30010cb59320a1 # Install Apps and Run Instances -->
 <!-- translation-source-sha256: b165cd7d2a59d4b51f4fb3ac70d50d2f7c2d66b18c1f3455b7e540a3dded9298 ## In the console -->
 <!-- translation-source-sha256: 34072e4647eb81ce7266aefaea697fbbe97f3417cffdf77fa8c7c736c0ff82fc ## Install an app -->
 <!-- translation-source-sha256: a9de8745a0649a5ea210383ec5f40e07ef482f72cfa95d1d71dc3eabc03f7ae1 ### Built-in apps -->

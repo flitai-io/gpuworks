@@ -4,6 +4,8 @@
 
 本页描述这个格式和检查它的命令 `gpuworks app lint`。平台能安装应用、为它的常驻服务创建并运行实例、在空闲 GPU 上运行它的任务、在控制台里打开它的网页，见[安装应用并运行实例](../how-to/run-apps.md)。读这个格式的代码在 `internal/appspec`，本页与代码不一致时以代码为准。
 
+第一次写应用？先跟着[构建并打包你的第一个应用](../tutorials/build-an-app.md)做一遍：它从零做出一个应用，并逐步说明每个字段为什么这样写。
+
 ## 目录与文件
 
 - 应用目录里放 `compose.yaml`（也接受 `compose.yml`，两个同时存在时报错，因为 compose 只会读其中一个）。
@@ -128,7 +130,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 | 字段 | 常驻服务 | 任务 | 说明 |
 |---|---|---|---|
-| `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康）；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读；`pages`：可带参数打开的页面，见 [web.pages](#webpages) |
+| `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康），节点在网页端口的根上探测它，不加 `GPUWORKS_BASE_PATH`、不带身份头，状态码小于 400 算健康，新容器 10 分钟内不健康以 `APP_UNHEALTHY` 失败；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读；`pages`：可带参数打开的页面，见 [web.pages](#webpages) |
 | `gateway` | 可选 | 可选 | `true` 时平台给服务一个模型网关地址和 key（`GPUWORKS_GATEWAY_*` 变量） |
 | `api` | 可选 | 拒绝 | 服务给其他应用调用的 HTTP API，需要 `web`，见 [api](#api) |
 | `calls` | 可选 | 拒绝 | `true` 时服务可以经平台调用其他应用的 API（`GPUWORKS_APPS_*` 变量），见 [calls](#calls) |

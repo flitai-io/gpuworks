@@ -4,6 +4,8 @@ An app is a directory: a standard compose file plus the images it uses. Without 
 
 This page describes the format and the command that checks it, `gpuworks app lint`. The platform installs apps, creates and runs instances of their resident services and runs their jobs on idle GPUs, and opens their web pages in the console, see [Install Apps and Run Instances](../how-to/run-apps.md). The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
 
+Writing your first app? Work through [Build and Package Your First App](../tutorials/build-an-app.md) first: it builds an app from scratch and explains each field as it is added.
+
 ## Directory and Files
 
 - The app directory holds `compose.yaml` (`compose.yml` is accepted too; having both is an error, because compose reads only one of them).
@@ -128,7 +130,7 @@ The platform owns these directories: before starting a container the node create
 
 | Field | Resident service | Job | Description |
 |---|---|---|---|
-| `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy); `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it; `pages`: pages that open with parameters, see [web.pages](#webpages) |
+| `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy), which the node probes at the root of the web port, without `GPUWORKS_BASE_PATH` and without an identity header; a status below 400 is healthy, and a new container not healthy within 10 minutes fails with `APP_UNHEALTHY`; `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it; `pages`: pages that open with parameters, see [web.pages](#webpages) |
 | `gateway` | Optional | Optional | `true` gives the service a model gateway address and key (the `GPUWORKS_GATEWAY_*` variables) |
 | `api` | Optional | Refused | HTTP APIs the service offers other apps; needs `web`; see [api](#api) |
 | `calls` | Optional | Refused | `true` lets the service call other apps' APIs through the platform (the `GPUWORKS_APPS_*` variables); see [calls](#calls) |
@@ -519,7 +521,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 
 When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
 
-<!-- translation-source-sha256: e42cece200df65e5dd5a452d769b5b3b42b2d709f8d2860b34657b346cf92b13 # App Format -->
+<!-- translation-source-sha256: 42eacce5c5c93bb7406d5a6289188ec56152ae3191436f4f0847da00fb70924e # App Format -->
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 <!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
@@ -528,7 +530,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
-<!-- translation-source-sha256: 2c156ba93d9a6e16a39d2995b31ff12777dac53bbd20e1c38739607e32925c7f ## Service x-gpuworks -->
+<!-- translation-source-sha256: d6e1c34a31f934817d43e63803176e81676ce538a5f6cd1695dc626416363c61 ## Service x-gpuworks -->
 <!-- translation-source-sha256: ac59cc7a7ec232fd6f0036253e588434565d36c02dbd312f47272d0e7c39d3f7 ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->

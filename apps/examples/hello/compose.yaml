@@ -1,0 +1,93 @@
+name: hello
+x-gpuworks:
+  schema: 2
+  title:
+    en: "Hello app"
+    zh: "Hello 示例应用"
+  description:
+    en: "The example app of the app tutorial: a page that lists the results of its job and shows who is signed in, and a job that greets for a few seconds on the GPU it is given and works without one under plain compose."
+    zh: "应用教程的示例应用：一个页面列出任务的结果并显示当前登录的用户，一个任务在分配给它的 GPU 上问候几秒，不经平台时没有 GPU 也能运行。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: gpuworks-example/hello:0.1.0
+    build: .
+    command: ["/hello", "serve"]
+    environment:
+      GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./data}:/data:ro
+    x-gpuworks:
+      web:
+        health_path: /healthz
+        base_path: true
+        pages:
+          - key: run
+            path: /run
+            title:
+              en: "Greeting run"
+              zh: "问候运行"
+            params:
+              - name: id
+                type: string
+                required: true
+      api:
+        - name: runs
+          path: /api/runs
+          methods: [GET, HEAD]
+          title:
+            en: "Greeting runs"
+            zh: "问候运行记录"
+      volume_labels:
+        /data:
+          en: "Job results (read-only)"
+          zh: "任务结果（只读）"
+  greet:
+    image: gpuworks-example/hello:0.1.0
+    build: .
+    profiles: [job]
+    command: ["/hello", "job"]
+    environment:
+      GREETING: ${GREETING:-hello}
+      DURATION: ${DURATION:-10}
+      FAIL: ${FAIL:-false}
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./data}:/data
+    x-gpuworks:
+      job:
+        title:
+          en: "Greet"
+          zh: "问候"
+        description:
+          en: "Print GREETING once a second for DURATION seconds and write the result to runs/<id>.json; FAIL=true makes the run fail."
+          zh: "每秒打印一次 GREETING，持续 DURATION 秒，结果写进 runs/<id>.json；FAIL=true 让这次执行失败。"
+        gpus:
+          min: 1
+        params:
+          - name: GREETING
+            type: string
+            default: hello
+            title:
+              en: "Greeting"
+              zh: "问候语"
+          - name: DURATION
+            type: int
+            default: 10
+            min: 1
+            max: 3600
+            title:
+              en: "Duration (seconds)"
+              zh: "时长（秒）"
+          - name: FAIL
+            type: bool
+            default: false
+            title:
+              en: "Fail on purpose"
+              zh: "故意失败"
