@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -124,10 +123,7 @@ func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 	api := env.API(t)
 	ctx := context.Background()
 
-	compose, err := os.ReadFile("../../../apps/acceptance/compose.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	compose := embeddedCompose(t, "acceptance")
 	// The app ships with the server under its own name, which an import may
 	// not replace; the copy without data is installed under another.
 	compose = bytes.Replace(compose, []byte("name: acceptance\n"), []byte("name: acceptance-nodata\n"), 1)

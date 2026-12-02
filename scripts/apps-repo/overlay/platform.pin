@@ -1,0 +1,6 @@
+# The platform this repository is built against: `make platform` builds
+# `gpuworks` (app lint, app index) from this commit of the gpuworks repository,
+# or downloads the named release when `release=` is set. The extraction script
+# writes the commit it extracted the sources from; see the README.
+commit=@PLATFORM_COMMIT@
+release=

@@ -1,5 +1,0 @@
-this is not nccl-tests output
-#  Rank x Group
-   12  34  float  sum  -1  1.0  2.0  3.0  0  1.0  2.0  3.0
-# Avg bus bandwidth    : banana
-   8   2   float   sum   -1   bad   0.00   0.00   0   1.0   0.00   0.00   0

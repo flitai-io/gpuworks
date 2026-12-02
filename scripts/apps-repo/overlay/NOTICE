@@ -1,0 +1,12 @@
+gpuworks-apps
+Copyright 2026 The GPUWorks Authors
+
+This repository is licensed under the Apache License, Version 2.0 (see
+LICENSE), except where an app's directory says otherwise in its own NOTICE.
+
+Third-party software that an app's image bundles is listed in that app's
+NOTICE file:
+
+  acceptance/NOTICE   gpu-burn (BSD-2-Clause) and nccl-tests (BSD-3-Clause)
+  evalscope/NOTICE    EvalScope (Apache-2.0), modified; the patches are in
+                      evalscope/patches

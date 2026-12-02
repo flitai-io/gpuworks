@@ -1,0 +1,15 @@
+The .go files in this directory (the tests excluded) are a verbatim copy of the
+gpuworks platform's own reader of an app's compose.yaml, the appspec package
+in the internal directory of the gpuworks repository. The apps' tests use it to hold
+their compose files, and the result files their jobs write, to the same code
+the platform runs.
+
+They are generated: scripts/apps-repo/extract.sh in the gpuworks repository
+copies them, and ../CONTRACTS records the platform commit and the sha256 of
+every one. Never edit them here (contracts_test.go fails if they change); change
+the platform's copy and re-run the extraction, or run `make vendor-contracts`
+in the apps repository to refresh them from a platform checkout.
+
+The package imports the standard library and gopkg.in/yaml.v3 only, so it
+builds outside the platform's module. Its own tests stay in the platform
+repository.

@@ -1,18 +1,0 @@
-Using compare file: compare.fatbin
-Burning for 30 seconds.
-GPU 0: NVIDIA A100-SXM4-80GB (UUID: GPU-11111111-2222-3333-4444-555555555555)
-GPU 1: NVIDIA A100-SXM4-80GB (UUID: GPU-66666666-7777-8888-9999-000000000000)
-Initialized device 0 with 81037 MB of memory (80614 MB available, using 72552 MB of it), using FLOATS
-Results are 268435456 bytes each, thus performing 281 iterations
-Initialized device 1 with 81037 MB of memory (80614 MB available, using 72552 MB of it), using FLOATS
-Results are 268435456 bytes each, thus performing 281 iterations
-13.3%  proc'd: 281 (18803 Gflop/s) - 281 (18750 Gflop/s)   errors: 0 - 0   temps: 52 C - 50 C Failure during compute: Error in "Read faultyelemdata": an illegal memory access was encountered
-16.7%  proc'd: 562 (19020 Gflop/s) - -1 (18750 Gflop/s)   errors: 0 - 0  (DIED!)  temps: 55 C - 51 C 100.0%  proc'd: 3372 (19011 Gflop/s) - -1 (18750 Gflop/s)   errors: 0 - 0  (DIED!)  temps: 63 C - 44 C 
-Killing processes with SIGTERM (soft kill)
-Freed memory for dev 0
-Uninitted cublas
-done
-
-Tested 2 GPUs:
-	GPU 0: OK
-	GPU 1: OK

@@ -1,0 +1,23 @@
+gpuworks app: acceptance tests
+Copyright 2026 The GPUWorks Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE at the repository
+root).
+
+The image built from the Dockerfile in this directory also contains two
+third-party programs, built from pinned upstream source (the commits are in the
+Dockerfile) and distributed under their own licenses. The image carries the
+license texts beside the binaries:
+
+gpu-burn
+  https://github.com/wilicc/gpu-burn
+  Copyright (c) Ville Timonen
+  License: BSD 2-Clause (/opt/gpu-burn/LICENSE in the image)
+
+nccl-tests
+  https://github.com/NVIDIA/nccl-tests
+  Copyright (c) NVIDIA CORPORATION
+  License: BSD 3-Clause (/opt/nccl-tests/LICENSE.txt in the image)
+
+They run as separate programs; the app's binary does not link them. The base
+images (NVIDIA CUDA, Ubuntu) carry their own licenses.

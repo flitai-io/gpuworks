@@ -1,0 +1,97 @@
+# Draft: not run anywhere yet.
+#
+# For every app directory a change touches: lint it with the pinned platform's
+# `gpuworks app lint`, run its tests and build its image (never pushed). A
+# change to the sdk, the Makefile, platform.pin or the workflows touches every
+# app. Publishing is release.yml's business and is disabled.
+name: apps
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  platform:
+    uses: ./.github/workflows/platform.yml
+
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.detect.outputs.apps }}
+      sdk: ${{ steps.detect.outputs.sdk }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          # No usable base (first push, a new branch): everything counts as changed.
+          if [[ -z "${BASE_SHA:-}" || "${BASE_SHA}" =~ ^0+$ ]] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            changed="$(git ls-files)"
+          else
+            changed="$(git diff --name-only "${BASE_SHA}" HEAD)"
+          fi
+          # app name -> directory (a new app is one more line here and in the Makefile)
+          declare -A dirs=([acceptance]=acceptance [evalscope]=evalscope [hello]=examples/hello)
+          all=0; sdk=false
+          if grep -qE '^(sdk/go/|Makefile$|platform\.pin$|\.github/)' <<< "$changed"; then all=1; sdk=true; fi
+          apps=()
+          for app in acceptance evalscope hello; do
+            if (( all )) || grep -q "^${dirs[$app]}/" <<< "$changed"; then apps+=("\"$app\""); fi
+          done
+          echo "apps=[$(IFS=,; echo "${apps[*]:-}")]" >> "$GITHUB_OUTPUT"
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+
+  sdk:
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sdk/go/go.mod
+      - run: make test-sdk
+
+  app:
+    needs: [changes, platform]
+    if: needs.changes.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sdk/go/go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpuworks-platform
+          path: .platform/bin
+      - run: chmod +x .platform/bin/gpuworks
+
+      - name: Lint
+        run: make lint-${{ matrix.app }}
+
+      - name: Test
+        run: make test-${{ matrix.app }}
+
+      # The image is built, not pushed. EvalScope's build downloads the
+      # upstream source and runs the whole Python and Node suites in its test
+      # stage; it takes a long while.
+      - name: Build the image
+        run: make image-${{ matrix.app }}

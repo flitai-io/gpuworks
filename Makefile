@@ -508,6 +508,17 @@ test: check-change-record
 check-time-policy:
 	./scripts/check_time_policy.sh
 
+APPS_REPO ?= ../gpuworks-apps
+.PHONY: apps-snapshot
+## apps-snapshot: regenerate the app index embedded in the server
+## (internal/server/appsnapshot/index) and apps.lock from a checkout of the
+## apps repository, taking each locked app at the version that checkout holds
+## (APPS_REPO, default ../gpuworks-apps); then lint and check it against the lock.
+apps-snapshot:
+	$(GO) run ./scripts/appsnapshot -repo $(APPS_REPO) -update
+	$(GO) run ./scripts/appsnapshot -check
+	$(GO) test ./internal/server/appsnapshot
+
 .PHONY: check-architecture
 ## check-architecture: enforce scripts/arch-constraints.txt (ratcheting grep/go list
 ## budgets) and the package dependency-direction rules. See scripts/arch-constraints.md.

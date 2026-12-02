@@ -1,0 +1,133 @@
+# Draft: not run anywhere yet, and PUBLISHING IS DISABLED.
+#
+# A release of one app is a tag `<app>/v<version>` (acceptance/v0.3.0). The
+# `verify` job runs for every such tag: the tag's version must be the app's
+# x-gpuworks.version, and the app must lint, pass its tests and build.
+#
+# The two publishing jobs below (push the image, publish the index and its
+# bundle as release assets) are present so the steps are reviewable, and are
+# switched off twice:
+#
+#   1. `false &&` in their `if:` makes them never run. Removing it is a
+#      reviewed change of its own, made when the open product decisions below
+#      are settled.
+#   2. They also need the repository variable PUBLISH_ENABLED to be 'true'.
+#
+# Open product decisions (the values below are placeholders):
+#   - the image registry and the image tag scheme (IMAGE_REGISTRY,
+#     IMAGE_REF below);
+#   - the URL the published index is served from (INDEX_BASE_URL, which the
+#     next build takes as its --base);
+#   - the platform release channel, once a release holds `app lint` and `app
+#     index` (platform.pin's release=).
+# Published versions are immutable: a version that is published is never
+# rebuilt; the next change is the next version.
+name: release
+
+on:
+  push:
+    tags:
+      - '*/v*'
+
+permissions:
+  contents: read
+
+jobs:
+  platform:
+    uses: ./.github/workflows/platform.yml
+
+  verify:
+    needs: platform
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      app: ${{ steps.tag.outputs.app }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sdk/go/go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpuworks-platform
+          path: .platform/bin
+      - run: chmod +x .platform/bin/gpuworks
+
+      - name: The tag names the app and its version
+        id: tag
+        run: |
+          set -euo pipefail
+          app="${GITHUB_REF_NAME%%/v*}"
+          version="${GITHUB_REF_NAME#*/v}"
+          case "$app" in
+            acceptance) dir=acceptance ;;
+            evalscope) dir=evalscope ;;
+            hello) dir=examples/hello ;;
+            *) echo "no app named $app" >&2; exit 1 ;;
+          esac
+          declared="$(sed -n 's/^  version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "$dir/compose.yaml" | head -1)"
+          if [[ "$declared" != "$version" ]]; then
+            echo "tag $GITHUB_REF_NAME is version $version but $dir/compose.yaml declares $declared" >&2
+            exit 1
+          fi
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: make lint-${{ steps.tag.outputs.app }} test-${{ steps.tag.outputs.app }}
+      - run: make image-${{ steps.tag.outputs.app }}
+
+  # DISABLED: see the header.
+  publish-image:
+    needs: verify
+    if: ${{ false && vars.PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # Placeholders: the registry and the tag scheme are not decided.
+      IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || 'REGISTRY-IS-NOT-DECIDED.invalid' }}
+      IMAGE_REF: ${{ vars.IMAGE_REGISTRY || 'REGISTRY-IS-NOT-DECIDED.invalid' }}/app-${{ needs.verify.outputs.app }}:${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ secrets.IMAGE_REGISTRY_USER }}
+          password: ${{ secrets.IMAGE_REGISTRY_PASSWORD }}
+      - name: Build and push the image
+        run: |
+          make image-${{ needs.verify.outputs.app }}
+          # Retag the compose file's image reference with the registry's, then push.
+          local_ref="$(make -s print-image-${{ needs.verify.outputs.app }})"
+          docker tag "$local_ref" "$IMAGE_REF"
+          docker push "$IMAGE_REF"
+
+  # DISABLED: see the header.
+  publish-index:
+    needs: [verify, platform]
+    if: ${{ false && vars.PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sdk/go/go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpuworks-platform
+          path: .platform/bin
+      - run: chmod +x .platform/bin/gpuworks
+      - name: Fetch the last published index (the new one keeps its versions)
+        run: curl -fL --retry 3 -o index-base.tar.gz "${{ vars.INDEX_BASE_URL }}"
+      - name: Build and verify the index and its bundle
+        run: make bundle INDEX_BASE=index-base.tar.gz
+      - name: Attach the index and the bundle to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "App index with $GITHUB_REF_NAME" \
+            index.tar.gz index/index.json

@@ -1,0 +1,16 @@
+# Data directories of apps run with plain docker compose.
+/*/data/
+/examples/*/data/
+
+# Build output.
+/index/
+/index.tar.gz
+/.platform/
+
+# Tool caches and local dependencies.
+node_modules/
+dist/
+coverage/
+__pycache__/
+.pytest_cache/
+*.egg-info/

@@ -1,9 +1,0 @@
-# Build context is the repository root; send only what the image needs.
-*
-!go.mod
-!go.sum
-!pkg/extapi/go.mod
-!pkg/pluginsdk/go.mod
-!apps/internal/runkit
-!apps/acceptance
-apps/acceptance/data
