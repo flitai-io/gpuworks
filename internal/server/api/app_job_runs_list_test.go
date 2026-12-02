@@ -64,11 +64,14 @@ func TestListAllAppJobRuns(t *testing.T) {
 	if got := page("?app=soak&instance=" + instance + "&job=soak&node=" + r.node.UUID); len(got.Items) != 2 {
 		t.Fatalf("filtered = %+v", got)
 	}
+	if got := page("?group=nightly"); len(got.Items) != 0 || got.Items == nil {
+		t.Fatalf("a group without runs = %+v", got)
+	}
 	if got := page("?app=other"); len(got.Items) != 0 || got.Items == nil {
 		t.Fatalf("no match = %+v", got)
 	}
 	for _, bad := range []struct{ query, name string }{
-		{"?state=sleeping", "state"}, {"?group=nightly", "group"}, {"?node=missing", "node"}, {"?cursor=x", "cursor"},
+		{"?state=sleeping", "state"}, {"?group=Night%20ly", "group"}, {"?node=missing", "node"}, {"?cursor=x", "cursor"},
 		{"?cursor=jobrun-000000000000", "cursor"},
 	} {
 		rec := r.do(r.session, http.MethodGet, "/api/v1/app-job-runs"+bad.query, "")
