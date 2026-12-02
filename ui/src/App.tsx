@@ -73,9 +73,13 @@ const NetworkTopologyGuide = lazyPage(() => import("./pages/networks/topology/Ne
 const GPUPage = lazyPage(() => import("./pages/GPUPage"));
 const TerminalPage = lazyPage(() => import("./pages/TerminalPage"));
 const PlaygroundPage = lazyPage(() => import("./pages/playground/PlaygroundPage"));
-const AppsPage = lazyPage(() => import("./pages/AppsPage"));
-const AppEmbedPage = lazyPage(() => import("./pages/apps/AppEmbedPage"));
+const AppsLegacyRedirect = lazyPage(() => import("./pages/apps/AppsLegacyRedirect"));
+const AppCatalogPage = lazyPage(() => import("./pages/apps/AppCatalogPage"));
+const AppInstancesPage = lazyPage(() => import("./pages/apps/AppInstancesPage"));
+const AppInstancePage = lazyPage(() => import("./pages/apps/AppInstancePage"));
 const AppOpenPage = lazyPage(() => import("./pages/apps/AppOpenPage"));
+const AppJobRunPage = lazyPage(() => import("./pages/apps/jobs/AppJobRunPage"));
+const TaskCenterPage = lazyPage(() => import("./pages/tasks/TaskCenterPage"));
 
 
 export default function App() {
@@ -167,8 +171,13 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
             <Route path="/evaluations" element={<EvaluationsPage />} />
 			<Route path="/evaluations/compare" element={<EvaluationComparePage />} />
 			<Route path="/evaluations/:id" element={<EvaluationDetailPage />} />
-            <Route path="/apps" element={<AppsPage />} />
-            <Route path="/apps/instances/:id" element={<AppEmbedPage />} />
+            {/* The older single apps page: its address (tab, instance, run) maps onto the pages below. */}
+            <Route path="/apps" element={<AppsLegacyRedirect />} />
+            <Route path="/apps/catalog" element={<AppCatalogPage />} />
+            <Route path="/apps/instances" element={<AppInstancesPage />} />
+            <Route path="/apps/instances/:id" element={<AppInstancePage />} />
+            <Route path="/tasks" element={<TaskCenterPage />} />
+            <Route path="/tasks/job-runs/:id" element={<AppJobRunPage />} />
             <Route path="/apps/open/:name" element={<AppOpenPage />} />
             <Route path="/apps/open/:name/:page" element={<AppOpenPage />} />
             <Route path="/apikeys" element={<APIKeysPage />} />

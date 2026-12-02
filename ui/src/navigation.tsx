@@ -38,6 +38,9 @@ export const navGroups: NavGroup[] = [
     { key: "/monitor", icon: icon(ConsoleIcon.monitor), labelKey: "navigation.monitor" },
     { key: "/scheduling", icon: icon(ConsoleIcon.scheduling), labelKey: "navigation.scheduling" },
     { key: "/analytics", icon: icon(ConsoleIcon.analytics), labelKey: "navigation.analytics" },
+    // Every task in one list: what users submitted and what the platform
+    // runs. A job run's page (/tasks/job-runs/:id) files under it.
+    { key: "/tasks", icon: icon(ConsoleIcon.tasks), labelKey: "tasks:navigation" },
   ] },
   { id: "compute", labelKey: "navigation.groups.compute", items: [
     // External platforms provide nodes, so they sit above them. Public and
@@ -60,8 +63,13 @@ export const navGroups: NavGroup[] = [
     { key: "/batches", icon: icon(ConsoleIcon.batches), labelKey: "navigation.batches" },
     { key: "/playground/chat", icon: icon(ConsoleIcon.playground), labelKey: "navigation.playground" },
     { key: "/evaluations", icon: icon(ConsoleIcon.evaluations), labelKey: "navigation.evaluations" },
-    // Apps are third-party tools that run on the nodes and use the deployed models.
-    { key: "/apps", icon: icon(ConsoleIcon.apps), labelKey: "apps:navigation" },
+  ] },
+  // Apps are tools that run on the nodes and use the deployed models: the
+  // installed apps (importing one included), then their instances, under
+  // which an instance's own page and the older /apps addresses file.
+  { id: "apps", labelKey: "apps:navigation", items: [
+    { key: "/apps/catalog", icon: icon(ConsoleIcon.apps), labelKey: "apps:nav.catalog" },
+    { key: "/apps/instances", icon: icon(ConsoleIcon.appInstances), labelKey: "apps:nav.instances", also: ["apps"] },
   ] },
   { id: "admin", labelKey: "navigation.groups.admin", items: [
     { key: "/apikeys", icon: icon(ConsoleIcon.apiKeys), labelKey: "navigation.apiKeys" },
@@ -80,9 +88,15 @@ function pathSection(pathname: string) {
  * merged with extension entries.
  */
 export function navItemForPath(pathname: string, groups: readonly NavGroup[] = navGroups) {
+  // Entries sharing a first segment (/apps/catalog, /apps/instances) are
+  // told apart by their whole key: each owns the paths below it.
+  for (const group of groups) {
+    const item = group.items.find((entry) => entry.key.startsWith("/apps/") && (pathname === entry.key || pathname.startsWith(`${entry.key}/`)));
+    if (item) return { group, item };
+  }
   const section = pathSection(pathname);
   for (const group of groups) {
-    const item = group.items.find((entry) => entry.key.split("/")[1] === section || entry.also?.includes(section));
+    const item = group.items.find((entry) => (entry.key.split("/")[1] === section && !entry.key.startsWith("/apps/")) || entry.also?.includes(section));
     if (item) return { group, item };
   }
   return undefined;

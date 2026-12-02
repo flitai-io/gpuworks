@@ -1,5 +1,9 @@
 {
   "navigation": "Apps",
+  "nav": {
+    "catalog": "App center",
+    "instances": "My apps"
+  },
   "page": {
     "title": "Apps",
     "description": "Install third-party tools and run them on your nodes.",

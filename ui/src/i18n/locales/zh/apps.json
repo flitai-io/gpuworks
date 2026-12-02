@@ -1,5 +1,9 @@
 {
   "navigation": "应用",
+  "nav": {
+    "catalog": "应用中心",
+    "instances": "我的应用"
+  },
   "page": {
     "title": "应用",
     "description": "安装第三方工具，在节点上运行。",
