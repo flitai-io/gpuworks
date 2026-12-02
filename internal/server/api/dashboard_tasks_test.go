@@ -84,7 +84,7 @@ func TestDashboardTasksCountBatchesByStatusAndRunningBenchmarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const wire = `{"batches":{"active":3,"waiting":3},"benchmarks":3}`
+	const wire = `{"batches":{"active":3,"waiting":3},"benchmarks":3,"app_job_runs":null}`
 	if string(raw) != wire {
 		t.Fatalf("wire JSON\n got: %s\nwant: %s", raw, wire)
 	}
