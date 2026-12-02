@@ -48,7 +48,11 @@ func (r *evaluateState) resolveEngineAndModel() bool {
 	}
 	r.preflightSelection = r.selection
 	r.preflightSelection.Components = append([]deploy.ComponentBinding(nil), r.selection.Components...)
-	r.model, err = r.s.resolveDeploymentModelFromTemplate(r.ctx, r.req.ModelID, &r.selection, r.req.TemplateID)
+	if r.storedMultiEdit != nil {
+		r.model, err = r.s.d.Store.GetModel(r.storedMultiEdit.ModelID)
+	} else {
+		r.model, err = r.s.resolveDeploymentModelFromTemplate(r.ctx, r.req.ModelID, &r.selection, r.req.TemplateID)
+	}
 	if r.errs.add("model_id", err) {
 		r.writeFieldErrors()
 		return false
@@ -87,6 +91,9 @@ func (r *evaluateState) materializeLaunch() bool {
 		// extra-args parse error is the one that starts on the text box.
 		r.writeFieldErrors()
 		return false
+	}
+	if r.req.NNodes > 1 && templatePlacementResolver(r.selection.Placement) != "" {
+		r.servedName = distributedServedName(r.req, r.model, &r.launch.Quick)
 	}
 	r.quick = r.launch.Quick
 	// Materialization parsed this text already. Compare the original user

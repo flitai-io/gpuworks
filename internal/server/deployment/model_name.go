@@ -5,6 +5,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // trimServedName settles the request's public name. Left empty, the
@@ -12,6 +13,17 @@ import (
 // its default (namedAfterModelMount).
 func trimServedName(req *dto.DeployRequest) {
 	req.ServedName = strings.TrimSpace(req.ServedName)
+}
+
+// distributedServedName supplies the public name to the rank's template
+// while preserving the engine's model-mount default when the user left the
+// name empty. The model is already resolved or was read without registering it.
+func distributedServedName(req *dto.DeployRequest, model *store.Model, quick *deploy.LaunchConfig) string {
+	if req.ServedName != "" || model == nil {
+		return req.ServedName
+	}
+	namedAfterModelMount(req, quick)
+	return model.Name
 }
 
 // namedAfterModelMount records in a new deployment's launch configuration
