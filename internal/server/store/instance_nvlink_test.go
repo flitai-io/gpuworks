@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -150,18 +151,52 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 	stop("p")
 	create("peer-after-p-exit", two.ID, 0, nil, false)
 	create("p-replacement", one.ID, 0, group, true)
-	stop("d")
+	reportRunning := func(id string) {
+		t.Helper()
+		if err := s.UpdateInstanceStatusFromNode(node.ID, proto.InstanceStatus{UUID: "d", State: proto.InstRunning, ContainerID: id, RuntimeObservation: observedContainer(id)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reportRunning(endedContainer)
+	oldWorker, err := s.InstanceByUUID("d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reportRunning(runningContainer)
+	if err := s.updateInstanceStatus(oldWorker, terminalReport("d", proto.InstStopped, endedContainer)); !errors.Is(err, errInstanceAttemptMoved) {
+		t.Fatalf("stale stop: got %v, want a reread", err)
+	}
+	live, err := s.InstanceByUUID("d")
+	if err != nil || !live.NVLinkGrantActive || live.GPUCleanupConfirmed || live.ContainerID != runningContainer {
+		t.Fatalf("stale stop changed the replacement's grant: %+v, err=%v", live, err)
+	}
+	if err := s.UpdateInstanceStatusFromNode(node.ID, terminalReport("d", proto.InstStopped, runningContainer)); err != nil {
+		t.Fatal(err)
+	}
+	live, err = s.InstanceByUUID("d")
+	if err != nil || live.NVLinkGrantActive || !live.GPUCleanupConfirmed || live.State != proto.InstStopped {
+		t.Fatalf("current stop did not release the grant: %+v, err=%v", live, err)
+	}
 	create("peer-after-d-exit", two.ID, 1, nil, false)
 	stop("p-replacement")
 	create("new-owner", two.ID, 1, nil, true)
 }
 
 func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
+	t.Run("original grant column", func(t *testing.T) { testNVLinkPreviewUpgrade(t, false) })
+	t.Run("previous snapshot at 259", func(t *testing.T) { testNVLinkPreviewUpgrade(t, true) })
+}
+
+func testNVLinkPreviewUpgrade(t *testing.T, snapshotAt259 bool) {
+	t.Helper()
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "preview.db")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
+		"CREATE TABLE image_versions (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE deployments (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE inference_specs (id INTEGER PRIMARY KEY)",
 		"CREATE TABLE instances (id INTEGER PRIMARY KEY, node_id INTEGER, spec TEXT, nvlink_cards TEXT, gpu_cleanup_confirmed BOOLEAN NOT NULL DEFAULT false)",
 		"CREATE INDEX idx_instance_nvlink_grant ON instances(node_id) WHERE nvlink_cards <> ''",
 		`INSERT INTO instances VALUES (1, 1, '{"launch":{"templated":true},"uuid":"kept"}', '["card-a","card-b"]', 0)`,
@@ -171,9 +206,34 @@ func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for range 2 {
-		if err := db.Transaction(migratePreviewNVLinkGrants); err != nil {
+	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&SchemaMigration{Version: 258, Name: "instance_nvlink_grants"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if snapshotAt259 {
+		if err := migrateDB(db, []migration{{Version: 259, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants}}); err != nil {
 			t.Fatal(err)
+		}
+	}
+	upgrade := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259), migrationByVersion(t, 265)}
+	for range 2 {
+		if err := migrateDB(db, upgrade); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var marker SchemaMigration
+	if err := db.First(&marker, 258).Error; err != nil || marker.Name != "image_kv_offload" || !db.Migrator().HasColumn(&Image{}, "KVMemoryTier") {
+		t.Fatalf("image migration was skipped: marker=%+v err=%v", marker, err)
+	}
+	var limitsMarker SchemaMigration
+	if err := db.First(&limitsMarker, 259).Error; err != nil || limitsMarker.Name != "container_resource_limits" {
+		t.Fatalf("container limits migration was skipped: marker=%+v err=%v", limitsMarker, err)
+	}
+	for _, model := range []any{&Deployment{}, &InferenceSpecRow{}} {
+		if !db.Migrator().HasColumn(model, "CPULimitMillis") || !db.Migrator().HasColumn(model, "MemoryLimitBytes") {
+			t.Fatalf("missing container resource limits for %T", model)
 		}
 	}
 	var rows []Instance
