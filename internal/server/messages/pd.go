@@ -43,7 +43,14 @@ const (
 	ErrorPDVendorMixed          = "PD_VENDOR_MIXED"
 	// ErrorPDSameNodeRequired: the mode's KV transport stays inside one host
 	// and the placement spreads the instances over several nodes.
-	ErrorPDSameNodeRequired = "PD_SAME_NODE_REQUIRED"
+	ErrorPDNVLinkDeviceOverride = "PD_NVLINK_DEVICE_OVERRIDE"
+	ErrorPDNVLinkNamespace      = "PD_NVLINK_NAMESPACE"
+	ErrorPDNVLinkExclusive      = "PD_NVLINK_EXCLUSIVE"
+	ErrorPDNVLinkBusy           = "PD_NVLINK_BUSY"
+	ErrorPDNVLinkRequired       = "PD_NVLINK_REQUIRED"
+	ErrorPDMooncakeRuntime      = "PD_MOONCAKE_RUNTIME"
+	ErrorPDRDMAEndpoint         = "PD_RDMA_ENDPOINT"
+	ErrorPDSameNodeRequired     = "PD_SAME_NODE_REQUIRED"
 	// ErrorPDPeerMemoryMissing: a node the placement names cannot register its
 	// cards' memory with the RDMA NIC (the vendor's peer-memory module is not
 	// loaded), and the mode moves the KV over RDMA. ErrorPDPeerMemoryNone is

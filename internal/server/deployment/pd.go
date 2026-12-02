@@ -76,6 +76,16 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 	if err := s.matchNodes(nodes, reqs); err != nil {
 		return nil, err
 	}
+	if mode.NVLink && len(nodes) == 1 && len(pd.NVLinkIndexes()) == 0 {
+		if pd.PinNVLinkUnits(nodes[0], planning.GPUAllocations(s.d.Store, nodes[0])) {
+			if err := setPlacementPD(req, pd); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if mode.NVLink && (req.VRAMLimitGiB != 0 || req.Sleepable) {
+		return nil, productError(messages.ErrorPDNVLinkExclusive, "NVLink IPC requires exclusive whole GPUs and awake workers", nil)
+	}
 	warnings, err := planning.ValidatePDNodes(pd, mode, byUUID, true)
 	if err != nil {
 		return nil, err
@@ -298,7 +308,7 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 	rankSelection := snapshotTemplateSelection(env.selection, env.response.Image)
 	rankSelection.ExtraArgs = env.launch.TemplateResidual
 	ports := planning.PDRankPorts{SideChannel: planning.PreviewAPIPort + 1, LeaderAddress: leaderAddress, LeaderSideChannel: planning.PreviewAPIPort + 1}
-	if unit.MultiNode() {
+	if mode.MasterPorts(role, pd.TP(role), unit.MultiNode()) > 0 {
 		ports.Master = deploy.DefaultMasterPort
 	}
 	modelMount, componentMounts := previewComponentMounts(s.d.Store, env.selection.Components, target)

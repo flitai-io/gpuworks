@@ -367,6 +367,13 @@ func ValidatePDNodes(p *PDPlacement, mode pdmode.Mode, nodes map[string]*store.N
 		sort.Strings(names)
 		return nil, pdError(messages.ErrorPDSameNodeRequired, fmt.Sprintf("PD mode %s moves the KV inside one host; its instances are on %d nodes", mode.Name, len(perNode)), map[string]any{"mode": mode.Name, "nodes": strings.Join(names, ", ")})
 	}
+	if mode.NVLink {
+		for uuid := range perNode {
+			if err := checkPDNVLink(p, nodes[uuid]); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var warnings []messages.Warning
 	if len(models) > 1 {
 		names := make([]string, 0, len(models))

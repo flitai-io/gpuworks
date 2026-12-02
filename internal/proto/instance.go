@@ -49,10 +49,16 @@ func (f *RequestedFeatures) Names() []string {
 	return out
 }
 
-// ResolvedLaunch is the one fully merged launch truth shared by preview,
-// persistence and agent execution. It contains no instance identity or node
-// allocation facts; those belong to InstanceDesiredState.
+// CapNVLinkGroup is advertised by agents that grant a deployment's exclusive
+// NVLink group while binding a worker's computation to its own cards.
+const CapNVLinkGroup = "launch.nvlink_group"
+
+// ResolvedLaunch contains the merged launch shared by preview, persistence
+// and agent execution. GPU indexes used for computation belong to the instance.
 type ResolvedLaunch struct {
+	// NVLinkCards are the hardware identities of the complete, exclusively
+	// reserved IPC group. GPUIdents on the instance still name its compute cards.
+	NVLinkCards     []string         `json:"nvlink_cards,omitempty"`
 	StartupEstimate *StartupEstimate `json:"startup_estimate,omitempty"`
 	// These are the resolved health budget, not a startup-time prediction.
 	StartTimeoutSeconds       int                `json:"start_timeout_seconds,omitempty"`

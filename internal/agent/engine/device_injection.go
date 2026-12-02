@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 func (e *Engine) applyDeviceInjection(ws *runtime.WorkloadSpec, indexes []int) error {
@@ -86,4 +87,63 @@ func compactDeviceIndexes(count int) string {
 		indexes[index] = strconv.Itoa(index)
 	}
 	return strings.Join(indexes, ",")
+}
+
+// injectInstanceDevices grants the IPC group but keeps the worker's CUDA
+// compute view in role order. UUIDs avoid compact-device numbering changes.
+func (e *Engine) injectInstanceDevices(ctx context.Context, ws *runtime.WorkloadSpec, spec proto.InstanceDesiredState, target runtime.Target) error {
+	if len(spec.NVLinkCards) == 0 {
+		return e.applyDeviceInjectionForLaunch(ctx, ws, spec.GPUIndexes, target, spec.NNodes)
+	}
+	if e.prober == nil || accelerator.NormalizeVendor(e.prober.Vendor()) != accelerator.VendorNVIDIA || target.View != runtime.ViewGranted || spec.VRAMLimitBytes != 0 || len(spec.GPUIdents) == 0 {
+		return fmt.Errorf("NVLink IPC requires a confined NVIDIA runtime and identified whole GPUs")
+	}
+	cards, err := e.prober.Probe(ctx)
+	if err != nil {
+		return err
+	}
+	indexes, visible, err := nvlinkDeviceSelection(cards, spec.NVLinkCards, spec.GPUIdents)
+	if err != nil {
+		return err
+	}
+	if err = e.applyDeviceInjectionForLaunch(ctx, ws, indexes, target, spec.NNodes); err != nil {
+		return err
+	}
+	if len(ws.Grant.ToolkitDevices) != len(indexes) {
+		return fmt.Errorf("runtime did not grant the complete NVLink group")
+	}
+	ws.Env["CUDA_VISIBLE_DEVICES"] = strings.Join(visible, ",")
+	return nil
+}
+
+func nvlinkDeviceSelection(cards []proto.GPUInfo, group, role []string) ([]int, []string, error) {
+	if len(group) < 2 || len(role) == 0 {
+		return nil, nil, fmt.Errorf("NVLink IPC requires a complete group and at least one compute GPU")
+	}
+	byID := map[string]proto.GPUInfo{}
+	for _, c := range cards {
+		if c.Index >= 0 && c.UUID != "" {
+			byID[accelerator.CardIdent(c.UUID, c.PCIeBDF)] = c
+		}
+	}
+	allowed := map[string]string{}
+	var indexes []int
+	for _, id := range group {
+		c, ok := byID[id]
+		if !ok || id == "" || allowed[id] != "" {
+			return nil, nil, fmt.Errorf("missing or duplicate NVLink group member %q", id)
+		}
+		indexes = append(indexes, c.Index)
+		allowed[id] = c.UUID
+	}
+	var visible []string
+	for _, id := range role {
+		u := allowed[id]
+		if u == "" {
+			return nil, nil, fmt.Errorf("worker card %q is outside the reserved NVLink group or repeated", id)
+		}
+		visible = append(visible, u)
+		delete(allowed, id)
+	}
+	return indexes, visible, nil
 }

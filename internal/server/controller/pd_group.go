@@ -60,8 +60,9 @@ func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDep
 	if sideSize > 0 {
 		blocks = append(blocks, sideSize)
 	}
-	if slot.Unit.MultiNode() {
-		blocks = append(blocks, 1)
+	masterSize := pd.mode.MasterPorts(role, pd.placement.TP(role), slot.Unit.MultiNode())
+	if masterSize > 0 {
+		blocks = append(blocks, masterSize)
 	}
 	ports, rejected := c.pickPorts(nodes[0], blocks...)
 	if rejected != nil {
@@ -80,9 +81,9 @@ func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDep
 		leader.ports.SideChannel = ports[next]
 		leader.held = append(leader.held, portBlock(ports[next], sideSize)...)
 	}
-	if slot.Unit.MultiNode() {
+	if masterSize > 0 {
 		leader.ports.Master = ports[len(ports)-1]
-		leader.held = append(leader.held, leader.ports.Master)
+		leader.held = append(leader.held, portBlock(leader.ports.Master, masterSize)...)
 	}
 	// The whole generation is planned before any rank is written; see
 	// launchGeneration.
@@ -154,6 +155,16 @@ func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment,
 		return nil, planning.PDRecord{}, nil, err
 	}
 	pd.placement.RankLaunch(pd.mode, launch.role, launch.unit, launch.rank.Rank, topology, launch.ports).Apply(&req)
+	if pd.mode.NVLink {
+		if len(req.PD.NVLinkCards) < 2 || len(store.CardIdentsFor(node, req.Placement.GPUIndexes)) == 0 {
+			return nil, planning.PDRecord{}, nil, fmt.Errorf("NVLink group or role GPUs on %s have no stable identity", node.UUID)
+		}
+		// A disconnected agent has no negotiated capabilities. The planner
+		// uses nil for an offline preview; a real launch must fail closed.
+		if req.AgentCaps == nil {
+			req.AgentCaps = []string{}
+		}
+	}
 	plan, refusal, err := c.planInstanceLaunch(ctx, dep, node, req, templateLayer)
 	if err != nil {
 		return nil, planning.PDRecord{}, nil, err
