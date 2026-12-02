@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsolePlatform, type FeatureAccess } from "../consoleManifest";
+import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsoleMenu, type ConsolePlatform, type FeatureAccess } from "../consoleManifest";
 
 /**
  * Availability is how the console shows one feature-keyed entry. "pending"
@@ -19,6 +19,8 @@ interface Snapshot {
   banners: readonly ConsoleBanner[];
   /** The limit on the whole server; absent while nothing is limited. */
   platform?: ConsolePlatform;
+  /** The viewer's side menu, as the server resolved it. */
+  menu?: ConsoleMenu;
 }
 
 const knownAccess: ReadonlySet<string> = new Set<FeatureAccess>(["full", "read_only", "locked", "hidden"]);
@@ -62,6 +64,7 @@ export function loadConsoleManifest(): Promise<boolean> {
         features: new Map((manifest.features ?? []).map((feature) => [feature.key, feature])),
         banners: manifest.banners ?? NO_BANNERS,
         platform: knownPlatform(manifest.platform),
+        menu: manifest.menu,
       });
       return true;
     },
@@ -144,6 +147,35 @@ export function useConsolePlatform(): PlatformState {
     if (snapshot.status === "idle") void loadConsoleManifest();
   }, []);
   return { platform: current.platform, settled: current.status === "ready" || current.status === "failed" };
+}
+
+/** ManifestMenu is the side menu as the shell reads it: absent until the manifest answers. */
+export interface ManifestMenu {
+  menu?: ConsoleMenu;
+  status: "loading" | "ready" | "failed";
+}
+
+/**
+ * useManifestMenu returns the viewer's side menu from the console manifest,
+ * reading the manifest if nothing has asked yet. A refresh keeps the last
+ * answer, so the menu never blinks back to nothing.
+ */
+export function useManifestMenu(): ManifestMenu {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  const status = current.status === "ready" ? "ready" : current.status === "failed" ? "failed" : "loading";
+  return { menu: current.menu, status };
+}
+
+/**
+ * useLoadedConsoleMenu is the side menu if the manifest has answered, without
+ * asking for it: for readers beside the shell (a page's breadcrumb), which
+ * the shell's own read serves.
+ */
+export function useLoadedConsoleMenu(): ConsoleMenu | undefined {
+  return useSyncExternalStore(subscribe, () => snapshot, () => snapshot).menu;
 }
 
 /** resetConsoleManifestForTest forgets the manifest, so the next test reads it again. */

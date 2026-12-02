@@ -42,6 +42,9 @@ const UserMenu = (await import("../src/components/UserMenu.tsx")).default;
 const { SessionUserContext } = await import("../src/components/sessionUser.ts");
 const registry = await import("../src/extensions/index.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
+const { consoleMenu } = await import("./helpers/consoleMenu.ts");
+// The server's default side menu, which every manifest here carries.
+const MENU_WIRE = JSON.stringify(consoleMenu());
 const { resetBrandingForTest } = await import("../src/branding.tsx");
 const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
 type ConsoleExtension = import("../src/extensions/types.ts").ConsoleExtension;
@@ -81,7 +84,7 @@ function serve(me: Route, profileAccess = "full") {
     "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
     "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
     "/api/v1/console/manifest": () => new Response(
-      `{"edition":"test","features":[{"key":"profile.view","access":"${profileAccess}","presentation":"promote"}],"nav":[],"banners":[]}`,
+      `{"edition":"test","features":[{"key":"profile.view","access":"${profileAccess}","presentation":"promote"}],"nav":[],"banners":[],"menu":${MENU_WIRE}}`,
       { headers: { "Content-Type": "application/json" } },
     ),
   };
@@ -122,6 +125,8 @@ const sideMenu = () => screen.getByRole("complementary", { name: common.header.n
 const topBar = () => document.querySelector<HTMLElement>("header.app-header")!;
 const adminLinks = () => within(within(sideMenu()).getByRole("region", { name: common.navigation.groups.admin })).getAllByRole("link").map((link) => link.textContent);
 const builtInTabs = ["general", "pull", "nodes", "access", "integrations", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+// An administrator also has menu management.
+const adminTabs = [...builtInTabs, locale.settings.page.tabs.menu];
 
 async function openAccountMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: common.header.account.replace("{{name}}", "ops") }));
@@ -146,7 +151,7 @@ test("an administrator gets the account entries between the built-in ones and si
   await waitFor(() => assert.equal(screen.queryByRole("menu"), null), "selecting an entry closes the menu");
 
   await user.click(within(sideMenu()).getByRole("link", { name: common.navigation.settings }));
-  await waitFor(() => assert.deepEqual(screen.getAllByRole("tab").map((tab) => tab.textContent), [...builtInTabs, "Keys"]));
+  await waitFor(() => assert.deepEqual(screen.getAllByRole("tab").map((tab) => tab.textContent), [...adminTabs, "Keys"]));
 });
 
 test("a member sees no admin-only entry and the admin-only page is not found", async () => {
