@@ -755,6 +755,9 @@ awk '/^type Deps struct/ {inside=1; next}
 
 排除：注释行与空行（只计一级缩进的导出字段）。
 
+2026-12-02：日志的三个回调 `LogsSearch` / `LogsContext` / `LogsHistogram` 收成一个 `Logs LogsService`
+字段（按本节意图分组为具名类型），任务中心加一个 `Tasks TasksService` 字段（ADR 0116），63→62，收紧。
+
 2026-11-12：`Deps` 早已从 `api.go` 移到 `dependencies.go`，计数仍读 `api.go`，实测一直为 0，预算形同虚设。计数改读
 `dependencies.go`，实测 61（8ac050aa0 自身的字段数），预算 60→61 是对齐实测的一次性调整，不是新增字段；棘轮从 61 起继续只降不升。
 

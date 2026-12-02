@@ -53,6 +53,37 @@ export interface AppJob {
   params: AppJobParam[];
 }
 
+/** One HTTP API the app offers other apps through the platform. */
+export interface AppAPI {
+  name: string;
+  path: string;
+  methods: string[];
+  title: AppText;
+  description: AppText;
+}
+
+/** One page of the app's web interface that opens with parameters. */
+export interface AppPage {
+  key: string;
+  path: string;
+  title: AppText;
+  description: AppText;
+  params: AppJobParam[];
+}
+
+/**
+ * One permission of an app, as the server derives it from the app file:
+ * whether it is a risky one an administrator grants on purpose, and whether
+ * it is granted now. The names: risky console_origin, gateway, calls,
+ * sandbox, platform.jobs, privileged; informational data, gpus, multi_node,
+ * host_network, api, pages.
+ */
+export interface AppCapability {
+  name: string;
+  risky: boolean;
+  granted: boolean;
+}
+
 /** One installed app. */
 export interface AppCatalogEntry {
   name: string;
@@ -69,6 +100,18 @@ export interface AppCatalogEntry {
   data: AppCatalogData | null;
   views: AppWebView[];
   jobs: AppJob[];
+  /** HTTP APIs it offers other apps; [] or absent when none. */
+  apis?: AppAPI[];
+  /** Pages of its web interface that open with parameters; [] or absent when none. */
+  pages?: AppPage[];
+  /** It calls other apps. */
+  calls?: boolean;
+  /** Its permissions; absent from a server that does not derive them, and then none is shown. */
+  capabilities?: AppCapability[];
+  /** The address of its icon; absent when it has none and the console draws a letter. */
+  icon?: string;
+  /** The app file's text, when the server sends it. */
+  compose?: string;
   /** How many instances it has. */
   instances: number;
   /**
@@ -95,8 +138,37 @@ export interface AppProblem {
 export interface AppImportRequest {
   /** The compose file's text. */
   compose: string;
-  /** Serve the app's pages under the console's own origin. */
-  trusted: boolean;
+  /** The risky permissions the administrator grants; sent after a preview. */
+  grants?: string[];
+  /** Older servers only: serve the app's pages under the console's own origin. */
+  trusted?: boolean;
+}
+
+/** What importing a file would do to one existing instance of the app. */
+export interface AppPreviewInstance {
+  id: string;
+  name: string;
+  /** restart: recreated from the new content; none: untouched; blocked: the import would be refused for it. */
+  effect: "restart" | "none" | "blocked" | string;
+  /** What a blocked instance lacks (storage). */
+  lacks: string[];
+}
+
+/** What importing a file would change: POST /api/v1/app-catalog/preview. */
+export interface AppPreview {
+  valid: boolean;
+  problems: AppProblem[];
+  app: { name: string; title: AppText; description: AppText } | null;
+  capabilities: AppCapability[];
+  changes: {
+    /** No app of this name is installed. */
+    new: boolean;
+    /** The file is the one installed. */
+    unchanged: boolean;
+    /** Risky permissions the file asks for that the installed app did not have. */
+    capabilities_added: string[];
+    instances: AppPreviewInstance[];
+  };
 }
 
 export interface AppImportResult {
@@ -269,10 +341,37 @@ export class AppFileProblems extends Error {
   }
 }
 
+/**
+ * AppPreviewUnavailable: the server has no preview route (404 or 405), so the
+ * console imports in one step as it did before the preview existed.
+ */
+export class AppPreviewUnavailable extends Error {
+  constructor() {
+    super("app preview is not available on this server");
+    this.name = "AppPreviewUnavailable";
+  }
+}
+
+/**
+ * AppGrantsMissing is an import refused because the file asks for risky
+ * permissions the request did not grant (409 APP_GRANTS_MISSING); missing
+ * names them.
+ */
+export class AppGrantsMissing extends Error {
+  readonly missing: string[];
+  readonly error: APIError;
+  constructor(error: APIError, missing: string[]) {
+    super(error.message);
+    this.name = "AppGrantsMissing";
+    this.error = error;
+    this.missing = missing;
+  }
+}
+
 const instancePath = (id: string, rest = "") => `/api/v1/app-instances/${encodeURIComponent(id)}${rest}`;
 
-async function importApp(body: AppImportRequest): Promise<AppImportResult> {
-  const path = "/api/v1/app-catalog";
+/** POSTs an app file to path; what rides beside a refusal (problems, missing grants) becomes its own error. */
+async function postAppFile<T>(path: string, body: unknown, missingRoute = false): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
     credentials: "include",
@@ -280,24 +379,33 @@ async function importApp(body: AppImportRequest): Promise<AppImportResult> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
+    if (missingRoute && (res.status === 404 || res.status === 405)) throw new AppPreviewUnavailable();
     // The problems ride beside the product error; read them before the error consumes the body.
     let problems: AppProblem[] = [];
+    let missing: string[] = [];
     try {
-      const payload = (await res.clone().json()) as { problems?: AppProblem[] };
+      const payload = (await res.clone().json()) as { problems?: AppProblem[]; missing?: string[] };
       if (Array.isArray(payload.problems)) problems = payload.problems;
+      if (Array.isArray(payload.missing)) missing = payload.missing;
     } catch {
       // Not JSON: the error below says what the answer was.
     }
     const error = await localizedResponseError(res, `${path}: ${res.status}`);
     if (error instanceof APIError && problems.length > 0) throw new AppFileProblems(error, problems);
+    if (error instanceof APIError && error.code === "APP_GRANTS_MISSING") throw new AppGrantsMissing(error, missing);
     throw error;
   }
-  return res.json() as Promise<AppImportResult>;
+  return res.json() as Promise<T>;
 }
+
+const importApp = (body: AppImportRequest) => postAppFile<AppImportResult>("/api/v1/app-catalog", body);
+const previewApp = (compose: string) => postAppFile<AppPreview>("/api/v1/app-catalog/preview", { compose }, true);
 
 export const appsApi = {
   catalog: () => getJSON<List<AppCatalogEntry>>("/api/v1/app-catalog"),
   importApp,
+  /** What importing compose would do; throws AppPreviewUnavailable on a server without the route. */
+  previewApp,
   deleteApp: (name: string) => sendJSON<void>("DELETE", `/api/v1/app-catalog/${encodeURIComponent(name)}`),
   /** Where an instance of app can go; the nodes are weighed with storage storageID (0: none chosen). */
   placement: (name: string, storageID = 0) => {

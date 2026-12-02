@@ -104,6 +104,9 @@ func (a *apiHandlers) schedulingTimeline(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	if claims, _ := a.claimsFromRequest(r); claims.Role != "admin" {
+		out = withoutJobRunRefs(out)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -177,7 +180,15 @@ func (a *apiHandlers) residencyTimeline(uuids []string, rng timelineRange, now t
 	for i, node := range out.Nodes {
 		nodeUUIDs[i] = node.UUID
 	}
-	return a.fillTimeline(out, nodeUUIDs, cards, insts, events, from, to)
+	if out, err = a.fillTimeline(out, nodeUUIDs, cards, insts, events, from, to); err != nil {
+		return out, err
+	}
+	runs, err := a.d.Store.JobRunResidencyBetween(nodeIDs, from, to)
+	if err != nil {
+		return out, err
+	}
+	addJobRunSegments(cards, runs, from, to)
+	return out, nil
 }
 
 // fillTimeline derives the segments of the instances into the cards' lanes

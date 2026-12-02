@@ -49,6 +49,8 @@ import LinkSquare02 from "@hugeicons/core-free-icons/LinkSquare02Icon";
 import MoreHorizontal from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 import Copy01 from "@hugeicons/core-free-icons/Copy01Icon";
 import GitBranch from "@hugeicons/core-free-icons/GitBranchIcon";
+import CheckList from "@hugeicons/core-free-icons/CheckListIcon";
+import GridView from "@hugeicons/core-free-icons/GridViewIcon";
 
 /**
  * The console's own icons (side menu, top bar), drawn from the same
@@ -67,6 +69,8 @@ export const ConsoleIcon = {
   playground: createHugeIcon(TestTube01),
   evaluations: createHugeIcon(ChartLineData01),
   apps: createHugeIcon(DashboardSquareAdd),
+  appInstances: createHugeIcon(GridView),
+  tasks: createHugeIcon(CheckList),
   models: createHugeIcon(Cube),
   inferenceTemplates: createHugeIcon(Blueprint),
   images: createHugeIcon(Container),

@@ -42,6 +42,23 @@ func (t *TenantStore) UserByID(id uint) (*User, error) {
 	return &u, nil
 }
 
+// UsernamesByID is the usernames of the tenant's accounts of ids, one read
+// by primary key; an id of another tenant or none is absent.
+func (t *TenantStore) UsernamesByID(ids []uint) (map[uint]string, error) {
+	out := map[uint]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []User
+	if err := t.users(t.reader()).Select("id", "username").Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, u := range rows {
+		out[u.ID] = u.Username
+	}
+	return out, nil
+}
+
 // ListUsers is TenantStore.ListUsers in the default tenant.
 func (s *Store) ListUsers() ([]User, error) { return s.defaultTenant().ListUsers() }
 

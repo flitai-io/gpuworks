@@ -72,6 +72,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Reschedule Replicas on Node Loss](how-to/node-failover.md)
 - [Run Batches: the Batch API and the Console](how-to/batch-api.md)
 - [Install Apps and Run Instances](how-to/run-apps.md)
+- [See Every Task in the Task Center](how-to/task-center.md)
 
 **Operations and Benchmarking**
 
@@ -171,7 +172,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 <!-- translation-source-sha256: f95ff9d5d76f6208679a94a04906cb7e386066680457ab45af413bcfd77a949c ## Where to Start -->
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
 <!-- translation-source-sha256: fbb4720098fe41b07f37882216b88b1e497f6b2a1b3e86137534767d9f4bf0b1 ### Tutorials -->
-<!-- translation-source-sha256: 38df60d1b866b8c31f42121a27e65ac7dfbd626620cb2844b8f8d8569c1b2798 ### How-To Guides -->
+<!-- translation-source-sha256: da2d085a2728ab666caf0de017d8c4c62938c547aa001736f403cccb9b69d9ab ### How-To Guides -->
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 <!-- translation-source-sha256: 8aba050bda978d8516aec7f4ab506dad19d378f4732f703da522d84cbadc6aa8 ### Reference -->
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->

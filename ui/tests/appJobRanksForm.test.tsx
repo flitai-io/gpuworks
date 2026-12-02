@@ -61,6 +61,7 @@ function serve(options: () => AppJobOptions) {
   appsApi.instance = async () => inst;
   appJobsApi.options = async () => options();
   appJobsApi.runs = async () => ({ items: [] });
+  appJobsApi.list = async () => ({ items: [], next: "" });
   appJobsApi.run = async (id) => runningRun({ id });
   appJobsApi.createRun = async (_id, body) => { sent.push(body); return runningRun({ id: "jobrun-00000000000a", job: body.job }); };
 }
@@ -69,13 +70,17 @@ beforeEach(() => { sent = []; });
 afterEach(() => { cleanup(); Object.assign(appsApi, originalApps); Object.assign(appJobsApi, originalJobs); });
 after(() => closeChannels());
 
-async function openForm() {
-  const user = mount("/apps?tab=instances&instance=inst-1&view=jobs");
-  const drawer = await screen.findByRole("dialog", { name: /evalscope/ });
-  await user.click(await within(drawer).findByRole("button", { name: fill(j.jobs.runAria, { job: "All-reduce" }) }));
+async function openFormWith({ min, max }: { min: number; max: number }) {
+  const user = mount("/apps/instances/inst-1?tab=jobs");
+  const jobs = await screen.findByRole("list", { name: j.jobs.title });
+  await user.click(await within(jobs).findByRole("button", { name: fill(j.jobs.runAria, { job: "All-reduce" }) }));
   const dialog = await screen.findByRole("dialog", { name: fill(j.runForm.title, { job: "All-reduce", instance: "evalscope" }) });
-  await within(dialog).findByText(fill(j.runForm.ranksHint, { min: 1, max: 3 }));
+  await within(dialog).findByText(fill(j.runForm.ranksHint, { min, max }));
   return { user, dialog };
+}
+
+async function openForm() {
+  return openFormWith({ min: 1, max: 3 });
 }
 
 const rankItem = (dialog: HTMLElement, rank: number) =>
@@ -84,6 +89,9 @@ const nodeSelect = (dialog: HTMLElement, rank: number) => within(rankItem(dialog
 const cardBox = (dialog: HTMLElement, rank: number, index: number) => within(rankItem(dialog, rank)).getByRole("checkbox", {
   name: fill(j.runForm.rankCard, { rank, card: fill(j.runForm.card, { index, name: "H100", memory: "80.0 GiB" }) }),
 });
+/** Switches a rank from the default (every idle card) to naming its cards. */
+const pickCards = (user: { click: (element: Element) => Promise<void> }, dialog: HTMLElement, rank: number) =>
+  user.click(within(rankItem(dialog, rank)).getByRole("radio", { name: j.runForm.gpuRule.pick }));
 const label = (name: string) => `${name} · ${fill(j.runForm.nodeCards_other, { count: 2 })}`;
 
 test("ranks are added and removed; each is offered only the nodes that share a network with the others; the request is exact", async () => {
@@ -107,11 +115,14 @@ test("ranks are added and removed; each is offered only the nodes that share a n
   // No third node shares rdma-a: no more ranks.
   assert.equal((within(dialog).getByRole("button", { name: j.runForm.addRank }) as HTMLButtonElement).disabled, true);
   const submit = within(dialog).getByRole("button", { name: j.runForm.submit }) as HTMLButtonElement;
-  assert.equal(submit.disabled, true, "no cards chosen");
+  assert.equal(submit.disabled, false, "every idle card of each node is the default");
+  await pickCards(user, dialog, 0);
+  assert.equal(submit.disabled, true, "rank 0 names no card yet");
   await user.click(cardBox(dialog, 0, 1));
   await user.click(cardBox(dialog, 0, 0));
-  assert.equal(submit.disabled, true, "rank 1 has no card");
-  assert.ok(within(rankItem(dialog, 1)).getByText(fill(j.runForm.rankCardsHint_other, { count: 2 })));
+  assert.equal(submit.disabled, false, "rank 1 still takes every idle card");
+  await pickCards(user, dialog, 1);
+  assert.equal(submit.disabled, true, "rank 1 names no card yet");
   await user.click(cardBox(dialog, 1, 1));
   await user.click(cardBox(dialog, 1, 0));
   await user.click(submit);
@@ -125,6 +136,7 @@ test("removing a rank renumbers the others; one rank left is a single-node run",
   serve(() => multiOptions());
   const { user, dialog } = await openForm();
   await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
+  await pickCards(user, dialog, 1);
   await user.click(cardBox(dialog, 1, 1));
   // Remove the master: gpu-b becomes rank 0 with its card.
   await user.click(within(dialog).getByRole("button", { name: fill(j.runForm.removeRank, { rank: 0 }) }));
@@ -134,6 +146,7 @@ test("removing a rank renumbers the others; one rank left is a single-node run",
   assert.equal(within(dialog).queryByRole("button", { name: fill(j.runForm.removeRank, { rank: 0 }) }), null, "the last rank cannot be removed");
   // Alone again, rank 0 may move to gpu-c, which shares no network with gpu-a or gpu-b.
   await chooseOption(nodeSelect(dialog, 0), label("gpu-c"));
+  await pickCards(user, dialog, 0);
   await user.click(cardBox(dialog, 0, 0));
   assert.equal((within(dialog).getByRole("button", { name: j.runForm.addRank }) as HTMLButtonElement).disabled, true, "no node shares rdma-b with gpu-c");
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
@@ -142,17 +155,12 @@ test("removing a rank renumbers the others; one rank left is a single-node run",
 
 test("a job that needs two nodes sends ranks and cannot be submitted with one", async () => {
   serve(() => multiOptions({ nodes_min: 2, nodes_max: 2 }));
-  const user = mount("/apps?tab=instances&instance=inst-1&view=jobs");
-  const drawer = await screen.findByRole("dialog", { name: /evalscope/ });
-  await user.click(await within(drawer).findByRole("button", { name: fill(j.jobs.runAria, { job: "All-reduce" }) }));
-  const dialog = await screen.findByRole("dialog", { name: fill(j.runForm.title, { job: "All-reduce", instance: "evalscope" }) });
-  await within(dialog).findByText(fill(j.runForm.ranksHint, { min: 2, max: 2 }));
-  await user.click(cardBox(dialog, 0, 0));
+  const { user, dialog } = await openFormWith({ min: 2, max: 2 });
   const submit = within(dialog).getByRole("button", { name: j.runForm.submit }) as HTMLButtonElement;
   assert.equal(submit.disabled, true, "one rank of two");
   await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
-  await user.click(cardBox(dialog, 1, 0));
   assert.equal(within(dialog).queryByRole("button", { name: j.runForm.addRank }), null, "nodes_max reached");
+  assert.equal(submit.disabled, false);
   await user.click(submit);
   await waitFor(() => assert.deepEqual(sent.map((body) => body.ranks?.map((r) => r.node_uuid)), [["node-1", "node-2"]]));
 });
@@ -161,8 +169,6 @@ test("the server's refusals are shown at the rank they name; one about the ranks
   serve(() => multiOptions());
   const { user, dialog } = await openForm();
   await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
-  await user.click(cardBox(dialog, 0, 0));
-  await user.click(cardBox(dialog, 1, 0));
   const submit = within(dialog).getByRole("button", { name: j.runForm.submit });
   for (const refusal of [
     new APIError("APP_JOB_CARD_BUSY", { node: "gpu-b", gpu_index: 0, reason: "job", rank: 1 }, "card 0 of node gpu-b is not idle", 409),
@@ -183,6 +189,42 @@ test("the server's refusals are shown at the rank they name; one about the ranks
   assert.equal(group.closest("li"), null, "not at a rank");
   assert.equal(within(rankItem(dialog, 1)).queryByRole("alert"), null, "the earlier refusal is gone");
   // Changing a rank clears the refusals.
-  await user.click(cardBox(dialog, 1, 1));
+  await pickCards(user, dialog, 1);
   assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_COMPUTE_GROUP, { reason: "none" })), null);
+});
+
+test("each rank is sent its own card rule: every idle card, or a count", async () => {
+  serve(() => multiOptions());
+  const { user, dialog } = await openForm();
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
+  await user.click(within(rankItem(dialog, 1)).getByRole("radio", { name: j.runForm.gpuRule.count }));
+  const count = within(rankItem(dialog, 1)).getByRole("spinbutton", { name: j.runForm.gpuCount });
+  await user.clear(count);
+  await user.type(count, "1");
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
+  await waitFor(() => assert.deepEqual(sent, [{
+    job: "all-reduce", params: {}, node_uuid: "", gpu_indexes: [],
+    ranks: [{ node_uuid: "node-1", gpus: { rule: "all_idle" } }, { node_uuid: "node-2", gpus: { rule: "count", count: 1 } }],
+  }]));
+});
+
+test("a server that does not know the rule gets the ranks with the cards' indexes", async () => {
+  serve(() => multiOptions());
+  appJobsApi.createRun = async (_id, body) => {
+    sent.push(body);
+    if (body.ranks?.some((r) => r.gpus)) throw new APIError("BAD_REQUEST", undefined, "json: unknown field \"gpus\"", 400);
+    return runningRun({ id: "jobrun-00000000000a" });
+  };
+  const { user, dialog } = await openForm();
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.addRank }));
+  await user.click(within(rankItem(dialog, 1)).getByRole("radio", { name: j.runForm.gpuRule.count }));
+  const count = within(rankItem(dialog, 1)).getByRole("spinbutton", { name: j.runForm.gpuCount });
+  await user.clear(count);
+  await user.type(count, "1");
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
+  await waitFor(() => assert.equal(sent.length, 2));
+  assert.deepEqual(sent[1], {
+    job: "all-reduce", params: {}, node_uuid: "", gpu_indexes: [],
+    ranks: [{ node_uuid: "node-1", gpu_indexes: [0, 1] }, { node_uuid: "node-2", gpu_indexes: [0] }],
+  });
 });

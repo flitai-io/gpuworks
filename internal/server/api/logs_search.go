@@ -75,6 +75,14 @@ type LogsBucket struct {
 const logsInstancesMax = 64
 
 // LogsFilter mirrors the query parameters of the logs endpoints.
+// LogsService is the log search behind the logs routes, decoupled from
+// logstore: a nil callback answers that route as not available.
+type LogsService struct {
+	Search    func(filter LogsFilter) (LogsPage, error)
+	Context   func(instance, node string, ts, id int64, before, after int) (LogsWindow, error)
+	Histogram func(filter LogsFilter, bucketMS int64) ([]LogsBucket, error)
+}
+
 type LogsFilter struct {
 	Query    string
 	Instance string
@@ -214,7 +222,7 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 	if !validateTextField(w, "q", r.URL.Query().Get("q"), 4096) {
 		return
 	}
-	if a.d.LogsSearch == nil {
+	if a.d.Logs.Search == nil {
 		writeJSON(w, http.StatusOK, LogsPage{Items: []LogEntry{}})
 		return
 	}
@@ -244,7 +252,7 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 	// only way to get this right at the MaxLimit boundary - a limit+1 probe
 	// done here, on top of the store's own clamp, could get silently
 	// clamped right back down and lose the signal.
-	page, err := a.d.LogsSearch(f)
+	page, err := a.d.Logs.Search(f)
 	if err != nil {
 		a.writeLogQueryError(w, err)
 		return
@@ -262,7 +270,7 @@ func (a *apiHandlers) logsSearch(w http.ResponseWriter, r *http.Request) {
 // the match's own instance. before/after are capped at logsContextMaxLines each.
 // GET /api/v1/logs/context?instance=..&ts=..&id=..&before=5&after=5
 func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
-	if a.d.LogsContext == nil {
+	if a.d.Logs.Context == nil {
 		writeJSON(w, http.StatusOK, LogsWindow{Items: []LogEntry{}})
 		return
 	}
@@ -281,7 +289,7 @@ func (a *apiHandlers) logsContext(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorLogsContextInvalid, "context needs a row reference (instance or node), ts, id and a 0-1000 before/after window", nil)
 		return
 	}
-	window, err := a.d.LogsContext(instance, node, ts, id, before, after)
+	window, err := a.d.Logs.Context(instance, node, ts, id, before, after)
 	if err != nil {
 		a.writeLogQueryError(w, err)
 		return
@@ -299,7 +307,7 @@ func (a *apiHandlers) logsHistogram(w http.ResponseWriter, r *http.Request) {
 	if !validateTextField(w, "q", r.URL.Query().Get("q"), 4096) {
 		return
 	}
-	if a.d.LogsHistogram == nil {
+	if a.d.Logs.Histogram == nil {
 		writeJSON(w, http.StatusOK, dto.NewList[LogsBucket](nil))
 		return
 	}
@@ -319,7 +327,7 @@ func (a *apiHandlers) logsHistogram(w http.ResponseWriter, r *http.Request) {
 	if bucket < 1000 || bucket > 24*60*60*1000 {
 		bucket = 60_000
 	}
-	buckets, err := a.d.LogsHistogram(f, bucket)
+	buckets, err := a.d.Logs.Histogram(f, bucket)
 	if err != nil {
 		a.writeLogQueryError(w, err)
 		return

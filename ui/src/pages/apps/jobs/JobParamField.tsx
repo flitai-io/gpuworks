@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../../components/ui/badge";
+import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { OptionSelect } from "../../../ui-kit/OptionSelect";
 import type { AppJobParam } from "../../../appsApi";
@@ -29,12 +30,13 @@ export function paramHints(t: (key: string, options?: Record<string, unknown>) =
  * bounds), a choice for bool and enum. Its title and description are the
  * app's, in the reader's language; errors are the server's, shown under it.
  */
-export default function JobParamField({ param, value, onChange, errors, disabled }: {
+export default function JobParamField({ param, value, onChange, errors, disabled, autoFocus }: {
   param: AppJobParam;
   value: string;
   onChange: (value: string) => void;
   errors: string[];
   disabled?: boolean;
+  autoFocus?: boolean;
 }) {
   const { t } = useTranslation("appJobs");
   const text = useAppText();
@@ -45,6 +47,8 @@ export default function JobParamField({ param, value, onChange, errors, disabled
   const description = text(param.description);
   const hints = paramHints(t, param);
   const invalid = errors.length > 0;
+  // Offered once the value differs from the default it can go back to.
+  const resettable = param.default !== null && value !== "" && value !== param.default;
   const describedBy = [hints.length || description ? hintID : "", invalid ? errorID : ""].filter(Boolean).join(" ") || undefined;
 
   let control;
@@ -52,7 +56,7 @@ export default function JobParamField({ param, value, onChange, errors, disabled
     const values = param.type === "bool" ? ["true", "false"] : param.options;
     const label = (v: string) => (param.type === "bool" ? t(v === "true" ? "runForm.yes" : "runForm.no") : v);
     control = (
-      <OptionSelect id={id} value={value} disabled={disabled} aria-describedby={describedBy} aria-invalid={invalid || undefined}
+      <OptionSelect id={id} name={param.name} value={value} disabled={disabled} autoFocus={autoFocus} aria-describedby={describedBy} aria-invalid={invalid || undefined}
         placeholder={param.default !== null ? t("runForm.default", { value: label(param.default) }) : t("runForm.choose")}
         clearable={!param.required || param.default !== null}
         onChange={onChange}
@@ -61,7 +65,7 @@ export default function JobParamField({ param, value, onChange, errors, disabled
   } else {
     const numeric = param.type === "int" || param.type === "number";
     control = (
-      <Input id={id} value={value} disabled={disabled} autoComplete="off" spellCheck={false}
+      <Input id={id} name={param.name} value={value} disabled={disabled} autoFocus={autoFocus} autoComplete="off" spellCheck={false}
         type={numeric ? "number" : "text"} inputMode={param.type === "int" ? "numeric" : numeric ? "decimal" : undefined}
         step={param.type === "int" ? 1 : numeric ? "any" : undefined}
         min={numeric && param.min !== null ? param.min : undefined} max={numeric && param.max !== null ? param.max : undefined}
@@ -73,11 +77,18 @@ export default function JobParamField({ param, value, onChange, errors, disabled
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5" data-param={param.name}>
-      <label htmlFor={id} className="flex flex-wrap items-center gap-2 font-medium">
-        <span>{title}</span>
-        <code className="text-label text-fg-muted">{param.name}</code>
-        {param.required && <Badge status="warning">{t("runForm.required")}</Badge>}
-      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={id} className="flex flex-wrap items-center gap-2 font-medium">
+          <span>{title}</span>
+          <code className="text-label text-fg-muted">{param.name}</code>
+          {/* A parameter with a default always has a value: nothing is required of the user. */}
+          {param.required && param.default === null && <Badge status="warning">{t("runForm.required")}</Badge>}
+        </label>
+        {resettable && (
+          <Button variant="link" size="sm" className="ml-auto" disabled={disabled}
+            aria-label={t("runForm.resetAria", { name: param.name })} onClick={() => onChange(param.default ?? "")}>{t("runForm.reset")}</Button>
+        )}
+      </div>
       {control}
       {(description || hints.length > 0) && (
         <span id={hintID} className="text-label text-fg-muted">{[description, hints.join(" · ")].filter(Boolean).join(" · ")}</span>

@@ -1,13 +1,40 @@
 {
   "navigation": "Apps",
+  "nav": {
+    "catalog": "App center",
+    "instances": "My apps"
+  },
+  "terms": {
+    "label": "What is {{term}}",
+    "docs": "Read the apps guide",
+    "app": { "title": "App", "meaningHelp": "A tool installed from a compose file. Create an instance to run it." },
+    "instance": { "title": "Instance", "meaningHelp": "One copy of an app running on a node, with its own data directories and web entry." },
+    "job": { "title": "Job", "meaningHelp": "A program an app declares that runs to its end, such as an acceptance check or an evaluation." },
+    "jobRun": { "title": "Job run", "meaningHelp": "One run of a job: it holds the chosen GPUs until it ends, and its result is its exit code." },
+    "entryMode": { "title": "Entry mode", "meaningHelp": "How the instance's web page opens: under the console's own address, or on a port of its own." },
+    "permission": { "title": "Permission", "meaningHelp": "A capability an app asks the platform for, such as calling the inference gateway or running jobs." },
+    "task": { "title": "Task", "meaningHelp": "Any work the task center lists: job runs, batches and evaluation runs users submit, and platform operations." }
+  },
   "page": {
     "title": "Apps",
-    "description": "Install third-party tools and run them on your nodes.",
-    "tabs": "Apps and instances"
+    "description": "Install third-party tools and run them on your nodes."
   },
-  "tabs": {
-    "apps": "Installed apps",
-    "instances": "Instances"
+  "catalogPage": {
+    "title": "App center",
+    "description": "Install apps from a compose file, then create instances to run them."
+  },
+  "myApps": {
+    "title": "My apps",
+    "description": "Open your app instances, run their tasks, start or stop them.",
+    "search": "Search by instance or app",
+    "appFilter": "App",
+    "allApps": "All apps",
+    "browse": "App center",
+    "list": "Instances",
+    "menu": "Actions of {{name}}",
+    "details": "Details",
+    "runTasks": "Run tasks",
+    "created": "Created {{time}}"
   },
   "retry": "Retry",
   "source": {
@@ -44,22 +71,21 @@
     "loadFailed": "Could not load the installed apps",
     "refreshFailed": "Could not refresh the apps; showing the last list.",
     "empty": "No app is installed. Import an app's compose file to start.",
-    "trusted": "Trusted",
-    "untrusted": "Not trusted",
-    "gateway": "Uses deployed models",
-    "sandbox": "Code sandbox",
-    "data": "Keeps data",
     "jobs_one": "{{count}} job",
     "jobs_other": "{{count}} jobs",
     "instances_zero": "No instances",
     "instances_one": "{{count}} instance",
     "instances_other": "{{count}} instances",
+    "instancesRunning_one": "{{running}} of {{count}} instance running",
+    "instancesRunning_other": "{{running}} of {{count}} instances running",
+    "noInstances": "No instances yet",
+    "facts": "Facts",
+    "needsGpu": "Needs a GPU",
+    "open": "Open",
     "create": "Create instance",
     "details": "Details",
     "overview": "Overview",
-    "jobsTab": "Jobs",
     "source": "Source",
-    "trust": "Trust",
     "entry": "Web interface",
     "residentLabel": "Service",
     "resident": "Resident service",
@@ -69,9 +95,72 @@
     "instancesLabel": "Instances",
     "updated": "Updated",
     "views": "Interfaces",
+    "jobsTitle": "Jobs",
+    "apis": "APIs it offers",
+    "pages": "Pages it opens",
+    "permissions": "Permissions",
+    "granted": "Granted",
+    "notGranted": "Not granted",
+    "advanced": "Advanced",
+    "viewFile": "View app file",
+    "hideFile": "Hide app file",
+    "file": "App file",
+    "delete": "Delete app",
     "deleteTitle": "Delete {{app}}?",
     "deleteContent": "The app is uninstalled. Delete its instances first.",
     "deleted": "{{app}} deleted"
+  },
+  "capability": {
+    "console_origin": {
+      "title": "Serve pages in the console's origin",
+      "risk": "Its pages can act as the signed-in administrator."
+    },
+    "gateway": {
+      "title": "Call deployed models",
+      "risk": "It uses your inference services and their quota."
+    },
+    "calls": {
+      "title": "Call other apps",
+      "risk": "It can reach the APIs of your other app instances."
+    },
+    "sandbox": {
+      "title": "Run code in a sandbox",
+      "risk": "It starts containers on the node to run code."
+    },
+    "platform": {
+      "jobs": {
+        "title": "Start jobs",
+        "risk": "It can start job runs that hold your GPUs."
+      }
+    },
+    "privileged": {
+      "title": "Privileged container",
+      "risk": "It gets wide access to the node. Grant it only to apps you trust."
+    },
+    "data": {
+      "title": "Keep data",
+      "risk": "It stores files on a storage you choose."
+    },
+    "gpus": {
+      "title": "Use GPUs",
+      "risk": "Its jobs hold GPUs while they run."
+    },
+    "multi_node": {
+      "title": "Span several nodes",
+      "risk": "A job run can use several nodes at once."
+    },
+    "host_network": {
+      "title": "Host network",
+      "risk": "Its job containers share the node's network."
+    },
+    "api": {
+      "title": "Offer APIs",
+      "risk": "Other apps can call the APIs it declares."
+    },
+    "pages": {
+      "title": "Offer pages",
+      "risk": "The console opens its declared pages with parameters."
+    }
   },
   "jobs": {
     "none": "This app has no jobs.",
@@ -87,11 +176,39 @@
   "import": {
     "open": "Import app",
     "title": "Import an app",
-    "description": "Pick the app's compose file or paste its text. An app of the same name is replaced.",
+    "description": "Paste the app's compose file or choose one. An app of the same name is replaced.",
+    "docs": "App file format",
     "file": "Compose file",
     "text": "File content",
     "textPlaceholder": "name: my-app\nservices:\n  ...",
     "readFailed": "Could not read {{name}}.",
+    "validate": "Validate",
+    "back": "Edit the file",
+    "confirm": "Import",
+    "jumpTo": "Go to this line in the file",
+    "previewFailed": "Could not check the file",
+    "valid": "The file is valid.",
+    "changes": "What changes",
+    "change": {
+      "new": "A new app. No instance is affected.",
+      "replace": "Replaces the installed app of the same name.",
+      "unchanged": "The same as the installed file. Nothing changes."
+    },
+    "instances": "Instances of this app",
+    "effect": {
+      "restart": "Restarts",
+      "none": "Unchanged",
+      "blocked": "Cannot update"
+    },
+    "lacks": {
+      "storage": "needs a storage"
+    },
+    "blockedNotice_one": "{{count}} instance cannot take the new file. Fix or delete it, or the import is refused.",
+    "blockedNotice_other": "{{count}} instances cannot take the new file. Fix or delete them, or the import is refused.",
+    "permissions": "Permissions",
+    "newPermission": "New",
+    "alreadyGranted": "Already granted",
+    "grantsMissing": "These permissions must be granted: {{names}}.",
     "trusted": "Trust this app and serve its pages in the console's own origin",
     "trustedWarning": "A trusted app's pages can act as the signed-in administrator.",
     "trustedWarningDetail": "Trust only apps whose code you have reviewed. Untrusted apps open on a port of their own.",
@@ -127,7 +244,7 @@
     "loading": "Loading storages and nodes",
     "loadFailed": "Could not load storages and nodes",
     "name": "Instance name",
-    "nameHint": "Lowercase letters, digits and hyphens. Leave empty for the app's name.",
+    "nameHint": "Leave empty to use the app's name. A number is added if it is taken.",
     "storage": "Storage",
     "storagePlaceholder": "Choose a storage",
     "noStorage": "There is no storage. Add one on the Storage page first.",
@@ -150,13 +267,12 @@
       "state": "State",
       "created": "Created"
     },
-    "openDetails": "Details of {{name}}",
-    "openAria": "Open {{name}}",
-    "actionAria": "{{action}} {{name}}",
     "unassigned": "Not assigned",
     "noStorage": "None",
-    "empty": "No instance yet. Create one from an installed app.",
-    "emptyFiltered": "No instance of the chosen apps."
+    "empty": "No instance yet. Create one from the app center.",
+    "emptyFiltered": "No instance matches the search or the chosen apps.",
+    "openPage": "Open app page",
+    "overview": "Instance overview"
   },
   "state": {
     "pending": "Waiting for the node",
@@ -235,6 +351,7 @@
     "ports": "Ports on the node",
     "portsValue": "web {{web}} · gateway {{gateway}}",
     "generation": "Generation",
+    "advanced": "Advanced",
     "created": "Created"
   },
   "open": {
@@ -242,6 +359,55 @@
     "failed": "Could not open the page",
     "refused": "This page cannot be opened",
     "toInstance": "Go to the instance"
+  },
+  "instancePage": {
+    "parentList": "My apps",
+    "loading": "Loading the instance",
+    "notFound": "The instance does not exist",
+    "back": "Back to my apps",
+    "loadFailed": "Could not load the instance",
+    "toolbar": "Instance toolbar",
+    "tabs": "Instance content",
+    "tab": {
+      "app": "App",
+      "jobs": "Jobs",
+      "runs": "Job runs",
+      "logs": "Logs",
+      "settings": "Settings"
+    },
+    "view": "Interface",
+    "newTab": "New tab",
+    "fullscreen": "Full screen",
+    "more": "More actions",
+    "stopped": "The instance is stopped. Start it to open the app.",
+    "notRunning": "The app opens here once the instance runs. Now: {{state}}.",
+    "narrow": "The screen is too narrow to show the app here. Open it in a new tab.",
+    "opening": "Opening the page",
+    "pageFailed": "Could not open the page",
+    "pageRefused": "Could not open this page",
+    "frame": {
+      "opening": "Opening the app",
+      "openFailed": "Could not open the app",
+      "loadFailed": "The app's page did not load in the console",
+      "loadFailedFix": "Open it in a new tab instead."
+    },
+    "settings": {
+      "entry": "Web entry",
+      "access": "Model access",
+      "dataDirs": "Data directories",
+      "sandbox": "Code sandbox",
+      "basics": "Basics",
+      "id": "Instance ID",
+      "node": "Node",
+      "unassigned": "Unassigned",
+      "storage": "Storage",
+      "noStorage": "None",
+      "created": "Created",
+      "advanced": "Advanced",
+      "ports": "Ports on the node",
+      "portsValue": "Web {{web}} · Gateway {{gateway}}",
+      "generation": "Generation"
+    }
   },
   "embed": {
     "loading": "Loading the instance",

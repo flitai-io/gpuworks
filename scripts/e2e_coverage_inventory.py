@@ -63,7 +63,9 @@ def _modules(root: Path, warnings: list[str]) -> list[dict]:
 
     def label(key: str, namespace: str, fallback: str) -> str:
         # "navigation.<key>" is common's; "<namespace>:navigation" is a
-        # feature's own namespace naming its menu entry.
+        # feature's own namespace naming its menu entry, and
+        # "<namespace>:nav.<key>" one of several entries of that feature,
+        # filed under the feature's module (its first path segment).
         if not namespace:
             return navigation.get(key, fallback)
         own = _safe_file(root, f"ui/src/i18n/locales/zh/{namespace}.json")
@@ -78,7 +80,7 @@ def _modules(root: Path, warnings: list[str]) -> list[dict]:
         block = re.search(r"\bconst\s+navGroups(?:\s*:\s*[\w\[\]<>]+)?\s*=\s*\[(.*?)\n\s*\];", source, re.S)
         if block:
             for path, key, namespace in re.findall(
-                r'\{\s*key:\s*["\']([^"\']+)["\'].*?labelKey:\s*["\'](?:navigation\.([^"\']+)|(\w+):navigation)["\']',
+                r'\{\s*key:\s*["\']([^"\']+)["\'].*?labelKey:\s*["\'](?:navigation\.([^"\']+)|(\w+):nav(?:igation|\.[\w.]+))["\']',
                 block.group(1),
             ):
                 module_id = path.strip("/").split("/")[0]

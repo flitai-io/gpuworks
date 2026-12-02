@@ -17,13 +17,15 @@ test("the overview sits above the groups, which run from monitoring through reso
     "navigation.groups.compute",
     "navigation.groups.models",
     "navigation.groups.inference",
+    "apps:navigation",
     "navigation.groups.admin",
   ]);
-  assert.deepEqual(keysIn("navigation.groups.inference"), ["/deployments", "/batches", "/playground/chat", "/evaluations", "/apps"]);
+  assert.deepEqual(keysIn("navigation.groups.inference"), ["/deployments", "/batches", "/playground/chat", "/evaluations"]);
+  assert.deepEqual(keysIn("apps:navigation"), ["/apps/catalog", "/apps/instances"]);
   assert.deepEqual(keysIn("navigation.groups.models"), ["/models", "/inference-templates", "/images"]);
   // Kubernetes clusters are listed with the external platforms: no entry of their own.
   assert.deepEqual(keysIn("navigation.groups.compute"), ["/providers", "/nodes", "/gpus", "/storage", "/networks"]);
-  assert.deepEqual(keysIn("navigation.groups.observability"), ["/monitor", "/scheduling", "/analytics"]);
+  assert.deepEqual(keysIn("navigation.groups.observability"), ["/monitor", "/scheduling", "/analytics", "/tasks"]);
   assert.deepEqual(keysIn("navigation.groups.admin"), ["/apikeys", "/logs", "/settings"]);
 });
 
@@ -59,4 +61,18 @@ test("the overview shows no section crumb; every other page names its group", ()
   assert.equal(sectionLabelKey("/scheduling"), "navigation.groups.observability");
   assert.equal(sectionLabelKey("/logs"), "navigation.groups.admin");
   assert.equal(sectionLabelKey("/providers"), "navigation.groups.compute");
+});
+
+// Apps have a group of their own: the app center and the instances. An
+// instance's page, the open resolver and the older /apps address file under
+// the instances; a job run's page files under the task center.
+test("app pages file under their two entries, a job run's page under the task center", () => {
+  assert.equal(selectedNavKey("/apps/catalog"), "/apps/catalog");
+  assert.equal(selectedNavKey("/apps/instances"), "/apps/instances");
+  assert.equal(selectedNavKey("/apps/instances/inst-1"), "/apps/instances");
+  assert.equal(selectedNavKey("/apps/open/hello/home"), "/apps/instances");
+  assert.equal(selectedNavKey("/apps"), "/apps/instances");
+  assert.equal(sectionLabelKey("/apps/catalog"), "apps:navigation");
+  assert.equal(selectedNavKey("/tasks/job-runs/jobrun-1"), "/tasks");
+  assert.equal(sectionLabelKey("/tasks"), "navigation.groups.observability");
 });

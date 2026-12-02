@@ -2198,7 +2198,11 @@
       },
       "namespaces": [
         "apps",
-        "appJobs"
+        "appJobs",
+        "tasks",
+        "nodes",
+        "scheduling",
+        "dashboard"
       ]
     },
     {
@@ -2335,6 +2339,18 @@
       "forbidden": {
         "zh": [
           "作业"
+        ]
+      }
+    },
+    {
+      "term_en": "Task Center",
+      "translations": {
+        "zh": "任务中心"
+      },
+      "forbidden": {
+        "zh": [
+          "作业中心",
+          "任务列表"
         ]
       }
     }

@@ -204,6 +204,7 @@ export default function DashboardPage() {
     <Panel title={t("overview.tasksGroup")} tag={t("overview.tasksGroupHint")} className="dashboard-tasks">
       <TaskRow count={tasks?.batches?.active} name={t("overview.batches")} tip={t("overview.batchesActiveTip")} to="/batches" label={t("overview.viewBatches")} detail={tasks?.batches ? <Figure label={t("overview.batchesWaitingLabel")} value={tasks.batches.waiting} /> : undefined} />
       <TaskRow count={tasks?.benchmarks} name={t("overview.evaluations")} tip={t("overview.evaluationsActiveTip")} to="/evaluations" label={t("overview.viewEvaluations")} />
+      {tasks?.app_job_runs && <TaskRow count={tasks.app_job_runs.active} name={t("overview.jobRuns")} tip={t("overview.jobRunsActiveTip")} to="/tasks?kind=app_job_run" label={t("overview.viewJobRuns")} detail={<Figure label={t("overview.jobRunsWaitingLabel")} value={tasks.app_job_runs.waiting} />} />}
     </Panel>
       <Panel title={t("overview.monitorSummary")} tag={monitorStatus} to="/monitor" label={t("overview.viewMonitor")} className="dashboard-quality">
         <div className="dashboard-metrics">

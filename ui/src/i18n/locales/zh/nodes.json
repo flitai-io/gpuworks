@@ -347,6 +347,7 @@
       "basic": "基础信息",
       "accelerators": "GPU",
       "doctor": "诊断",
+      "occupants": "运行中",
       "count": "共 {{count}} 张"
     },
     "section": {
@@ -1522,5 +1523,31 @@
   "terminalPage": {
     "title": "终端 · {{label}} — {{product}}",
     "loading": "正在加载终端…"
+  },
+  "occupants": {
+    "kind": {
+      "inference_instance": "推理实例",
+      "app_instance": "应用实例",
+      "app_job_run": "任务执行"
+    },
+    "columns": {
+      "name": "名称",
+      "kind": "类型",
+      "parent": "所属",
+      "cards": "GPU",
+      "ports": "端口",
+      "state": "状态",
+      "startedAt": "开始时间"
+    },
+    "loading": "正在加载节点上的工作",
+    "loadFailed": "无法加载节点上的工作",
+    "retry": "重试",
+    "empty": "这个节点上没有正在运行的工作。",
+    "unavailable": "部分工作无法读取，列表可能不完整。"
+  },
+  "acceptance": {
+    "title": "验收结果",
+    "card": "GPU #{{index}}",
+    "run": "查看任务执行"
   }
 }

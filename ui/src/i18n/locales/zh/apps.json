@@ -1,13 +1,40 @@
 {
   "navigation": "应用",
+  "nav": {
+    "catalog": "应用中心",
+    "instances": "我的应用"
+  },
+  "terms": {
+    "label": "什么是{{term}}",
+    "docs": "查看应用指南",
+    "app": { "title": "应用", "meaningHelp": "从一个 compose 文件安装的工具。安装后可以创建实例来运行它。" },
+    "instance": { "title": "实例", "meaningHelp": "应用在某个节点上运行的一份，有自己的数据目录和网页入口。" },
+    "job": { "title": "任务", "meaningHelp": "应用声明的、运行到结束的程序，例如一次验收或一次评测。" },
+    "jobRun": { "title": "任务执行", "meaningHelp": "任务的一次运行：占用选定的 GPU，结束后释放，结果是退出码。" },
+    "entryMode": { "title": "入口方式", "meaningHelp": "实例网页的打开方式：控制台同源路径，或独立端口。" },
+    "permission": { "title": "权限", "meaningHelp": "应用要求平台授予的能力，例如调用推理网关或运行任务。" },
+    "task": { "title": "任务", "meaningHelp": "任务中心列出的所有工作：用户提交的任务执行、批处理任务、评测运行，以及平台操作。" }
+  },
   "page": {
     "title": "应用",
-    "description": "安装第三方工具，在节点上运行。",
-    "tabs": "应用与实例"
+    "description": "安装第三方工具，在节点上运行。"
   },
-  "tabs": {
-    "apps": "已安装的应用",
-    "instances": "实例"
+  "catalogPage": {
+    "title": "应用中心",
+    "description": "从 compose 文件安装应用，再创建实例运行它。"
+  },
+  "myApps": {
+    "title": "我的应用",
+    "description": "打开应用实例，运行它的任务，或启动、停止它。",
+    "search": "按实例或应用搜索",
+    "appFilter": "应用",
+    "allApps": "全部应用",
+    "browse": "应用中心",
+    "list": "实例",
+    "menu": "{{name}} 的操作",
+    "details": "详情",
+    "runTasks": "运行任务",
+    "created": "创建于 {{time}}"
   },
   "retry": "重试",
   "source": {
@@ -44,22 +71,21 @@
     "loadFailed": "无法加载已安装的应用",
     "refreshFailed": "无法刷新应用，显示的是上次的列表。",
     "empty": "还没有安装应用。导入应用的 compose 文件即可开始。",
-    "trusted": "已信任",
-    "untrusted": "未信任",
-    "gateway": "使用已部署的模型",
-    "sandbox": "代码沙箱",
-    "data": "保存数据",
     "jobs_one": "{{count}} 个任务",
     "jobs_other": "{{count}} 个任务",
     "instances_zero": "没有实例",
     "instances_one": "{{count}} 个实例",
     "instances_other": "{{count}} 个实例",
+    "instancesRunning_one": "{{running}}/{{count}} 个实例运行中",
+    "instancesRunning_other": "{{running}}/{{count}} 个实例运行中",
+    "noInstances": "尚无实例",
+    "facts": "概况",
+    "needsGpu": "需要 GPU",
+    "open": "打开",
     "create": "创建实例",
     "details": "详情",
     "overview": "概览",
-    "jobsTab": "任务",
     "source": "来源",
-    "trust": "信任",
     "entry": "网页入口",
     "residentLabel": "服务",
     "resident": "常驻服务",
@@ -69,9 +95,72 @@
     "instancesLabel": "实例",
     "updated": "更新时间",
     "views": "界面",
+    "jobsTitle": "任务",
+    "apis": "对外提供的 API",
+    "pages": "可打开的页面",
+    "permissions": "权限",
+    "granted": "已授予",
+    "notGranted": "未授予",
+    "advanced": "高级",
+    "viewFile": "查看应用文件",
+    "hideFile": "收起应用文件",
+    "file": "应用文件",
+    "delete": "删除应用",
     "deleteTitle": "删除 {{app}}？",
     "deleteContent": "将卸载这个应用。请先删除它的实例。",
     "deleted": "已删除 {{app}}"
+  },
+  "capability": {
+    "console_origin": {
+      "title": "在控制台同源下提供页面",
+      "risk": "它的页面能以当前登录的管理员身份操作平台。"
+    },
+    "gateway": {
+      "title": "调用已部署的模型",
+      "risk": "它会使用你的推理服务及其额度。"
+    },
+    "calls": {
+      "title": "调用其他应用",
+      "risk": "它能访问你其他应用实例的 API。"
+    },
+    "sandbox": {
+      "title": "在沙箱中运行代码",
+      "risk": "它会在节点上启动容器来运行代码。"
+    },
+    "platform": {
+      "jobs": {
+        "title": "启动任务",
+        "risk": "它能启动占用你 GPU 的任务执行。"
+      }
+    },
+    "privileged": {
+      "title": "特权容器",
+      "risk": "它获得节点上的广泛权限，只授予你信任的应用。"
+    },
+    "data": {
+      "title": "保存数据",
+      "risk": "它把文件存到你选择的存储上。"
+    },
+    "gpus": {
+      "title": "使用 GPU",
+      "risk": "它的任务运行期间占用 GPU。"
+    },
+    "multi_node": {
+      "title": "跨多个节点",
+      "risk": "一次任务执行可以同时用到多个节点。"
+    },
+    "host_network": {
+      "title": "主机网络",
+      "risk": "它的任务容器与节点共用网络。"
+    },
+    "api": {
+      "title": "提供 API",
+      "risk": "其他应用可以调用它声明的 API。"
+    },
+    "pages": {
+      "title": "提供页面",
+      "risk": "控制台可以带参数打开它声明的页面。"
+    }
   },
   "jobs": {
     "none": "这个应用没有任务。",
@@ -87,11 +176,39 @@
   "import": {
     "open": "导入应用",
     "title": "导入应用",
-    "description": "选择应用的 compose 文件或粘贴内容。同名应用会被替换。",
+    "description": "粘贴应用的 compose 文件，或选择一个文件。同名应用会被替换。",
+    "docs": "应用文件格式",
     "file": "compose 文件",
     "text": "文件内容",
     "textPlaceholder": "name: my-app\nservices:\n  ...",
     "readFailed": "无法读取 {{name}}。",
+    "validate": "校验",
+    "back": "返回修改",
+    "confirm": "确认导入",
+    "jumpTo": "跳到文件中的这一行",
+    "previewFailed": "无法检查文件",
+    "valid": "文件有效。",
+    "changes": "将发生的变化",
+    "change": {
+      "new": "新应用，不影响任何实例。",
+      "replace": "将替换已安装的同名应用。",
+      "unchanged": "与已安装的文件相同，不会有变化。"
+    },
+    "instances": "这个应用的实例",
+    "effect": {
+      "restart": "将重启",
+      "none": "不变",
+      "blocked": "无法更新"
+    },
+    "lacks": {
+      "storage": "需要存储"
+    },
+    "blockedNotice_one": "{{count}} 个实例无法使用新文件。请先修复或删除它，否则导入会被拒绝。",
+    "blockedNotice_other": "{{count}} 个实例无法使用新文件。请先修复或删除它们，否则导入会被拒绝。",
+    "permissions": "权限",
+    "newPermission": "新增",
+    "alreadyGranted": "已授予",
+    "grantsMissing": "必须授予这些权限：{{names}}。",
     "trusted": "信任这个应用，在控制台同源下提供它的页面",
     "trustedWarning": "被信任应用的页面能以当前登录的管理员身份操作平台。",
     "trustedWarningDetail": "只信任代码经过审查的应用。未信任的应用通过独立端口打开。",
@@ -127,7 +244,7 @@
     "loading": "正在加载存储和节点",
     "loadFailed": "无法加载存储和节点",
     "name": "实例名",
-    "nameHint": "小写字母、数字和连字符。留空则用应用名。",
+    "nameHint": "留空则用应用名；重名时自动加序号。",
     "storage": "存储",
     "storagePlaceholder": "选择存储",
     "noStorage": "还没有存储。请先在存储页面添加。",
@@ -150,13 +267,12 @@
       "state": "状态",
       "created": "创建时间"
     },
-    "openDetails": "{{name}} 的详情",
-    "openAria": "打开 {{name}}",
-    "actionAria": "{{action}} {{name}}",
     "unassigned": "未分配",
     "noStorage": "无",
-    "empty": "还没有实例。从已安装的应用创建一个。",
-    "emptyFiltered": "所选应用没有实例。"
+    "empty": "还没有实例。到应用中心创建一个。",
+    "emptyFiltered": "没有符合搜索或所选应用的实例。",
+    "openPage": "打开应用页",
+    "overview": "实例概览"
   },
   "state": {
     "pending": "等待节点",
@@ -234,7 +350,8 @@
     "storage": "存储",
     "ports": "节点上的端口",
     "portsValue": "网页 {{web}} · 网关 {{gateway}}",
-    "generation": "代",
+    "generation": "更新代数",
+    "advanced": "高级",
     "created": "创建时间"
   },
   "open": {
@@ -242,6 +359,55 @@
     "failed": "无法打开页面",
     "refused": "无法打开这个页面",
     "toInstance": "前往实例"
+  },
+  "instancePage": {
+    "parentList": "我的应用",
+    "loading": "正在加载实例",
+    "notFound": "实例不存在",
+    "back": "返回我的应用",
+    "loadFailed": "无法加载实例",
+    "toolbar": "实例工具栏",
+    "tabs": "实例内容",
+    "tab": {
+      "app": "应用",
+      "jobs": "任务",
+      "runs": "执行记录",
+      "logs": "日志",
+      "settings": "设置"
+    },
+    "view": "界面",
+    "newTab": "新标签页",
+    "fullscreen": "全屏",
+    "more": "更多操作",
+    "stopped": "实例已停止。启动后即可打开应用。",
+    "notRunning": "实例运行后会在这里打开应用。当前：{{state}}。",
+    "narrow": "屏幕太窄，无法在这里显示应用。请在新标签页打开。",
+    "opening": "正在打开页面",
+    "pageFailed": "无法打开页面",
+    "pageRefused": "无法打开这个页面",
+    "frame": {
+      "opening": "正在打开应用",
+      "openFailed": "无法打开应用",
+      "loadFailed": "应用页面没有在控制台中加载出来",
+      "loadFailedFix": "请改在新标签页打开。"
+    },
+    "settings": {
+      "entry": "网页入口",
+      "access": "模型访问",
+      "dataDirs": "数据目录",
+      "sandbox": "代码沙箱",
+      "basics": "基本信息",
+      "id": "实例 ID",
+      "node": "节点",
+      "unassigned": "未分配",
+      "storage": "存储",
+      "noStorage": "无",
+      "created": "创建时间",
+      "advanced": "高级",
+      "ports": "节点上的端口",
+      "portsValue": "网页 {{web}} · 网关 {{gateway}}",
+      "generation": "代"
+    }
   },
   "embed": {
     "loading": "正在加载实例",

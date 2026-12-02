@@ -1,10 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "../../../components/ui/button";
-import { Checkbox } from "../../../components/ui/checkbox";
 import { OptionSelect } from "../../../ui-kit/OptionSelect";
-import { formatBytes } from "../../../format";
 import type { AppJobOptions } from "../../../appJobsApi";
-import { canAddRank, commonGroups, firstCandidate, rankCandidates, settleRanks, type RankDraft } from "./rankChoice";
+import JobGpuField from "./JobGpuField";
+import { defaultGpuChoice } from "./jobGpuChoice";
+import { canAddRank, commonGroups, emptyRank, firstCandidate, rankCandidates, settleRanks, type RankDraft } from "./rankChoice";
 
 /** Refusals of the server placed on the ranks: by rank, and about the ranks as a whole. */
 export interface RankErrors {
@@ -38,7 +38,7 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
   // several nodes, with the server's reason.
   const notRanks = options.nodes.filter((n) => n.eligible && n.multi_node_reason);
   const set = (next: RankDraft[]) => onChange(settleRanks(options, next));
-  const add = () => set([...ranks, { node: firstCandidate(options, [...ranks, { node: "", cards: [] }], ranks.length), cards: [] }]);
+  const add = () => set([...ranks, { node: firstCandidate(options, [...ranks, emptyRank()], ranks.length), gpu: defaultGpuChoice(gpus) }]);
   const remove = (at: number) => set(ranks.filter((_, i) => i !== at));
 
   return (
@@ -67,32 +67,12 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
                 <OptionSelect aria-label={t("runForm.rankNode", { rank: at })} value={rank.node} disabled={disabled}
                   placeholder={t("runForm.choose")}
                   options={candidates.map((n) => ({ value: n.node_uuid, label: `${n.node_name || n.node_uuid} · ${t("runForm.nodeCards", { count: n.cards.length })}` }))}
-                  onChange={(value) => set(ranks.map((r, i) => (i === at ? { node: value, cards: [] } : r)))} />
+                  onChange={(value) => set(ranks.map((r, i) => (i === at ? { node: value, gpu: defaultGpuChoice(gpus) } : r)))} />
               )}
               {(gpus > 0 || optional) && node && (
-                node.cards.length === 0 ? <span className="text-label text-fg-muted">{t(optional ? "runForm.noCardsOptional" : "runForm.noCards")}</span> : (
-                  <>
-                    <span className="text-label text-fg-muted">
-                      {at === 0 ? (optional ? t("runForm.cardsOptional") : t("runForm.cardsHint", { count: gpus })) : t("runForm.rankCardsHint", { count: ranks[0].cards.length || gpus })}
-                    </span>
-                    <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
-                      {node.cards.map((card) => {
-                        const label = t("runForm.card", { index: card.index, name: card.name, memory: formatBytes(card.memory_bytes) });
-                        const on = rank.cards.includes(card.index);
-                        return (
-                          <li key={card.index}>
-                            <label className="flex items-center gap-2">
-                              <Checkbox checked={on} disabled={disabled} aria-label={t("runForm.rankCard", { rank: at, card: label })}
-                                onCheckedChange={(next) => set(ranks.map((r, i) => (i !== at ? r
-                                  : { ...r, cards: next === true ? [...r.cards, card.index] : r.cards.filter((c) => c !== card.index) })))} />
-                              <span>{label}</span>
-                            </label>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </>
-                )
+                <JobGpuField node={node} choice={rank.gpu} min={gpus} optional={optional} disabled={disabled} legend={t("runForm.rankCards", { rank: at })}
+                  cardLabel={(card) => t("runForm.rankCard", { rank: at, card })}
+                  onChange={(gpu) => set(ranks.map((r, i) => (i === at ? { ...r, gpu } : r)))} />
               )}
               {error && <span role="alert" className="text-label text-fg-danger">{error}</span>}
             </li>
@@ -118,5 +98,5 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
 
 /** The ranks a form starts with: one, on the instance's node when it can take the run. */
 export function initialRanks(options: AppJobOptions, preferNode: string): RankDraft[] {
-  return [{ node: firstCandidate(options, [{ node: "", cards: [] }], 0, preferNode), cards: [] }];
+  return [{ node: firstCandidate(options, [emptyRank()], 0, preferNode), gpu: defaultGpuChoice(options.gpus_min) }];
 }

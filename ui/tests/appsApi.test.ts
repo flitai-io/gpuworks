@@ -10,7 +10,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http:
 for (const name of ["window", "document", "navigator", "localStorage"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
-const { appsApi, AppFileProblems } = await import("../src/appsApi.ts");
+const { appsApi, AppFileProblems, AppGrantsMissing, AppPreviewUnavailable } = await import("../src/appsApi.ts");
 const { APIError } = await import("../src/apiError.ts");
 const entry = await import("../src/pages/apps/appEntry.ts");
 const { catalogEntry, instance, list, problem } = await import("./helpers/appFixtures.ts");
@@ -41,23 +41,74 @@ test("the catalog and the instances are read from their collections", async () =
   assert.deepEqual(seen.map((s) => s.url), ["/api/v1/app-instances", "/api/v1/app-instances/inst%2F1"]);
 });
 
-test("import posts the file text and the trust flag exactly", async () => {
+test("import posts the file text with the grants exactly; an older server is sent the trust flag", async () => {
   const seen = fake(201, { app: catalogEntry(), created: true, recreated: 0, recreated_instances: [], notice: null, restart_instances: [] });
-  const result = await appsApi.importApp({ compose: "name: demo\n", trusted: false });
+  const result = await appsApi.importApp({ compose: "name: demo\n", grants: ["console_origin", "platform.jobs"] });
   assert.equal(seen[0].url, "/api/v1/app-catalog");
   assert.equal(seen[0].method, "POST");
   assert.equal(seen[0].contentType, "application/json");
-  assert.equal(seen[0].body, JSON.stringify({ compose: "name: demo\n", trusted: false }));
+  assert.equal(seen[0].body, '{"compose":"name: demo\\n","grants":["console_origin","platform.jobs"]}');
   assert.equal(result.created, true);
-  const again = fake(200, { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [], notice: null, restart_instances: [] });
+  const none = fake(200, { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [], notice: null, restart_instances: [] });
+  await appsApi.importApp({ compose: "x", grants: [] });
+  assert.equal(none[0].body, '{"compose":"x","grants":[]}');
+  const older = fake(200, { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [], notice: null, restart_instances: [] });
   await appsApi.importApp({ compose: "x", trusted: true });
-  assert.equal(again[0].body, '{"compose":"x","trusted":true}');
+  assert.equal(older[0].body, '{"compose":"x","trusted":true}');
+});
+
+test("a preview posts only the file and reads what the import would change", async () => {
+  const body = {
+    valid: true, problems: [],
+    app: { name: "demo", title: { en: "Demo", zh: "演示" }, description: { en: "A demo.", zh: "演示。" } },
+    capabilities: [{ name: "console_origin", risky: true, granted: false }, { name: "data", risky: false, granted: false }],
+    changes: { new: false, unchanged: false, capabilities_added: ["console_origin"], instances: [{ id: "app-1", name: "demo", effect: "restart", lacks: [] }, { id: "app-2", name: "demo-2", effect: "blocked", lacks: ["storage"] }] },
+  };
+  const seen = fake(200, body);
+  const preview = await appsApi.previewApp("name: demo\n");
+  assert.deepEqual(seen.map((s) => [s.url, s.method, s.body]), [["/api/v1/app-catalog/preview", "POST", '{"compose":"name: demo\\n"}']]);
+  assert.deepEqual(preview, body);
+});
+
+test("a preview of a file with problems answers valid false with the problems", async () => {
+  const problems = [problem()];
+  fake(200, { valid: false, problems, app: null, capabilities: [], changes: { new: false, unchanged: false, capabilities_added: [], instances: [] } });
+  const preview = await appsApi.previewApp("x");
+  assert.equal(preview.valid, false);
+  assert.deepEqual(preview.problems, problems);
+});
+
+test("a server without the preview route (404 or 405) is AppPreviewUnavailable; other refusals are not", async () => {
+  for (const status of [404, 405]) {
+    globalThis.fetch = (async () => new Response("404 page not found", { status })) as typeof fetch;
+    await assert.rejects(appsApi.previewApp("x"), (error: unknown) => error instanceof AppPreviewUnavailable);
+  }
+  fake(500, { error: "boom", code: "INTERNAL_ERROR" });
+  await assert.rejects(appsApi.previewApp("x"), (error: unknown) => {
+    assert.ok(error instanceof APIError);
+    assert.ok(!(error instanceof AppPreviewUnavailable));
+    return true;
+  });
+  // The import route answering 404 is a plain error: only the preview has a fallback.
+  fake(404, { error: "no app", code: "NOT_FOUND" });
+  await assert.rejects(appsApi.importApp({ compose: "x", grants: [] }), (error: unknown) => error instanceof APIError && !(error instanceof AppPreviewUnavailable));
+});
+
+test("an import refused for missing grants carries which ones", async () => {
+  fake(409, { error: "the app needs permissions", code: "APP_GRANTS_MISSING", params: { missing: "console_origin" }, missing: ["console_origin", "platform.jobs"] });
+  await assert.rejects(appsApi.importApp({ compose: "x", grants: [] }), (error: unknown) => {
+    assert.ok(error instanceof AppGrantsMissing);
+    assert.deepEqual(error.missing, ["console_origin", "platform.jobs"]);
+    assert.equal(error.error.code, "APP_GRANTS_MISSING");
+    assert.equal(error.error.status, 409);
+    return true;
+  });
 });
 
 test("an import refused for problems carries every problem with the localized summary", async () => {
   const problems = [problem(), problem({ path: "", line: 0, column: 0, code: "APP_FILE_EMPTY", params: null, message: "the file is empty" })];
   fake(422, { error: "the app file has problems", code: "APP_FILE_INVALID", params: { count: 2 }, problems });
-  await assert.rejects(appsApi.importApp({ compose: "x", trusted: false }), (error: unknown) => {
+  await assert.rejects(appsApi.importApp({ compose: "x", grants: [] }), (error: unknown) => {
     assert.ok(error instanceof AppFileProblems);
     assert.deepEqual(error.problems, problems);
     assert.equal(error.error.code, "APP_FILE_INVALID");
@@ -68,7 +119,7 @@ test("an import refused for problems carries every problem with the localized su
 
 test("an import refused without problems is the plain product error", async () => {
   fake(409, { error: "evalscope ships with the server", code: "APP_BUILTIN", params: { app: "evalscope" } });
-  await assert.rejects(appsApi.importApp({ compose: "x", trusted: false }), (error: unknown) => {
+  await assert.rejects(appsApi.importApp({ compose: "x", grants: [] }), (error: unknown) => {
     assert.ok(error instanceof APIError);
     assert.ok(!(error instanceof AppFileProblems));
     assert.equal(error.code, "APP_BUILTIN");
@@ -125,17 +176,20 @@ test("the entry follows the server's mode, path and port", () => {
   assert.equal(entry.canOpenEntry({ kind: "none" }), false);
 });
 
+// The console's time zone as an address parameter (tests/appEntryParams.test.ts has the cases).
+const tz = `&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`;
+
 test("a path entry joins the view below it and adds the console language", () => {
   assert.equal(entry.joinEntryPath("/app/demo/"), "/app/demo/");
   assert.equal(entry.joinEntryPath("/app/demo", "/studio/"), "/app/demo/studio/");
   assert.equal(entry.joinEntryPath("/app/demo/", "//evil.example/"), "/app/demo/");
-  assert.equal(entry.pathEntryURL("/app/demo/", "zh-CN", "/studio/"), "/app/demo/studio/?lang=zh");
-  assert.equal(entry.pathEntryURL("/app/demo/", "en"), "/app/demo/?lang=en");
+  assert.equal(entry.pathEntryURL("/app/demo/", "zh-CN", "/studio/"), `/app/demo/studio/?lang=zh&theme=light${tz}`);
+  assert.equal(entry.pathEntryURL("/app/demo/", "en"), `/app/demo/?lang=en&theme=light${tz}`);
 });
 
-test("a ticket URL keeps its ticket, takes the view's path and the language", () => {
-  assert.equal(entry.ticketEntryURL("http://h:28801/?ticket=t1", "en", "/classic/"), "http://h:28801/classic/?ticket=t1&lang=en");
-  assert.equal(entry.ticketEntryURL("http://h:28801/?ticket=t1", "zh", "https://other/"), "http://h:28801/?ticket=t1&lang=zh");
+test("a ticket URL keeps its ticket, takes the view's path and the console's parameters", () => {
+  assert.equal(entry.ticketEntryURL("http://h:28801/?ticket=t1", "en", "/classic/"), `http://h:28801/classic/?ticket=t1&lang=en&theme=light${tz}`);
+  assert.equal(entry.ticketEntryURL("http://h:28801/?ticket=t1", "zh", "https://other/"), `http://h:28801/?ticket=t1&lang=zh&theme=light${tz}`);
   assert.equal(entry.ticketEntryURL("http://[bad", "zh"), "http://[bad");
   assert.equal(entry.appLanguage(" ZH-tw"), "zh");
   assert.equal(entry.appLanguage("fr"), "en");

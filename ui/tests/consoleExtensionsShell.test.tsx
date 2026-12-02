@@ -141,10 +141,11 @@ test("with no extension the frame is the built-in one and reads the manifest onc
   const structure = regions.map((region) => [region.getAttribute("aria-label"), within(region).getAllByRole("link").map((link) => `${link.textContent} ${link.getAttribute("href")}`)]);
   assert.deepEqual(structure, [
     ["Overview", ["Overview /dashboard"]],
-    ["Monitoring & Analytics", ["Monitor Center /monitor", "Scheduling analysis /scheduling", "Usage analytics /analytics"]],
+    ["Monitoring & Analytics", ["Monitor Center /monitor", "Scheduling analysis /scheduling", "Usage analytics /analytics", "Task center /tasks"]],
     ["Compute", ["External Platforms /providers", "Compute Nodes /nodes", "GPU Devices /gpus", "Storage /storage", "Networks /networks"]],
     ["Models", ["Model Repository /models", "Inference Templates /inference-templates", "Images /images"]],
-    ["Inference", ["Inference Services /deployments", "Batches /batches", "Playground /playground/chat", "Evaluations /evaluations", "Apps /apps"]],
+    ["Inference", ["Inference Services /deployments", "Batches /batches", "Playground /playground/chat", "Evaluations /evaluations"]],
+    ["Apps", ["App center /apps/catalog", "My apps /apps/instances"]],
     ["Administration", ["API Tokens /apikeys", "Logs /logs", "Settings /settings"]],
   ]);
   assert.ok(await screen.findByText(common.notFound.title), "an unregistered page is not found");

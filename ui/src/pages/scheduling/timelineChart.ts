@@ -105,9 +105,25 @@ export const stateColor: Record<TimelineState, string> = {
   asleep: schedulingColors.sleeping,
   switching: schedulingColors.switching,
   starting: schedulingColors.starting,
+  job_run: schedulingColors.jobRun,
 };
 
-export const stateOrder: TimelineState[] = ["awake", "asleep", "switching", "starting"];
+export const stateOrder: TimelineState[] = ["awake", "asleep", "switching", "starting", "job_run"];
+
+/** Whether a segment is a card held for an app job run rather than by a deployment. */
+export const isJobRunSegment = (segment: Pick<TimelineSegment, "state">) => segment.state === "job_run";
+
+/** The job runs that held a card in the segments, newest first, each once. */
+export function jobRunsOf(segments: TimelineSegment[]): NonNullable<TimelineSegment["job_run"]>[] {
+  const runs = new Map<string, { run: NonNullable<TimelineSegment["job_run"]>; at: number }>();
+  for (const segment of segments) {
+    if (!isJobRunSegment(segment) || !segment.job_run) continue;
+    const at = Date.parse(segment.to);
+    const known = runs.get(segment.job_run.id);
+    if (!known || known.at < at) runs.set(segment.job_run.id, { run: segment.job_run, at });
+  }
+  return [...runs.values()].sort((a, b) => b.at - a.at).map((entry) => entry.run);
+}
 
 /** A summarized slice as one deployment's lane draws it: the slice and what the server counted for the deployment in it. */
 export interface LaneSlice {
@@ -149,7 +165,8 @@ export function lanesOf(segments: TimelineSegment[], stats: TimelineDeployment[]
   for (const slice of summary) {
     for (const deployment of slice.deployments) laneOf(deployment.deployment_id, deployment.deployment, deployment.deployment_deleted).summary.push({ slice, deployment });
   }
-  for (const segment of segments) laneOf(segment.deployment_id, segment.deployment, segment.deployment_deleted).segments.push(segment);
+  // A card held for a job run belongs to no deployment: it has no lane, the track draws it and the row names the run.
+  for (const segment of segments) if (!isJobRunSegment(segment)) laneOf(segment.deployment_id, segment.deployment, segment.deployment_deleted).segments.push(segment);
   return [...lanes.values()];
 }
 
@@ -167,7 +184,7 @@ export function cardIntervals(segments: TimelineSegment[], span: Span) {
     edge(from).start.push(segment);
     edge(to).end.push(segment);
   }
-  const priority = { awake: 0, switching: 1, starting: 2, asleep: 3 };
+  const priority: Record<TimelineState, number> = { job_run: 0, awake: 0, switching: 1, starting: 2, asleep: 3 };
   const times = [...edges.keys()].sort((a, b) => a - b);
   const active = new Set<TimelineSegment>();
   return times.flatMap((from, index) => {

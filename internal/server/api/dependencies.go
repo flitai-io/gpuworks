@@ -204,9 +204,12 @@ type Deps struct {
 	// selecting the latest sample for each series.
 	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
 	MetricsIngest func(node string, samples []proto.MetricSample)
-	LogsSearch    func(filter LogsFilter) (LogsPage, error)
-	LogsContext   func(instance, node string, ts, id int64, before, after int) (LogsWindow, error)
-	LogsHistogram func(filter LogsFilter, bucketMS int64) ([]LogsBucket, error)
+	// Logs is the log search behind /logs/search, /logs/context and
+	// /logs/histogram: one field of three callbacks.
+	Logs LogsService
+	// Tasks is the task center (tasks.go): GET /tasks and
+	// /nodes/{uuid}/occupants; nil answers 503.
+	Tasks TasksService
 	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
 	// /monitor/series. One field of a small interface (rather than three
 	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see

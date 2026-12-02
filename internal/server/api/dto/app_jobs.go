@@ -153,6 +153,28 @@ type AppJobRun struct {
 	ResultURL string `json:"result_url"`
 }
 
+// AppJobRunListRequest is GET /api/v1/app-job-runs's query, decoded: each
+// list (repeatable or comma-separated) left empty keeps every value; Node
+// is a node UUID (runs with a rank there); Group a run group; Limit 1-200
+// (default 50); Cursor a page's Next.
+type AppJobRunListRequest struct {
+	Apps      []string `json:"app"`
+	Instances []string `json:"instance"`
+	Jobs      []string `json:"job"`
+	States    []string `json:"state"`
+	Node      string   `json:"node"`
+	Group     string   `json:"group"`
+	Limit     int      `json:"limit"`
+	Cursor    string   `json:"cursor"`
+}
+
+// AppJobRunPage is one page of the cluster's job runs, newest first; Next
+// is the cursor of the page after it, "" on the last.
+type AppJobRunPage struct {
+	Items []AppJobRun `json:"items"`
+	Next  string      `json:"next"`
+}
+
 // AppJobRunRank is one rank of a run: its node and cards, its state
 // (pending, pulling, ready: pulled and waiting for the other ranks,
 // running, succeeded, failed or canceled), its exit code (null until its

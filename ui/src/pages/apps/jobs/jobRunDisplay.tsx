@@ -1,8 +1,10 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Badge, type BadgeStatus } from "../../../components/ui/badge";
+import { CheckStatusBadge } from "../../../checkStatus";
 import { durationText } from "../../durationText";
-import type { AppJobRun, AppJobRunFailure } from "../../../appJobsApi";
+import type { AppJobResultHeadline, AppJobRun, AppJobRunFailure } from "../../../appJobsApi";
+import { appText } from "../appDisplay";
 
 // How a job run reads: its state, its failure by code, how long it ran.
 // What a run may do next (cancel, delete) and whether it has ended are the
@@ -60,4 +62,46 @@ export function runCards(run: Pick<AppJobRun, "gpu_indexes">): string {
 /** Whether the run has ended, as the server says it: it has a finish time. */
 export function runEnded(run: Pick<AppJobRun, "finished_at">): boolean {
   return run.finished_at !== null;
+}
+
+/** The console page of one run. */
+export function jobRunPath(id: string): string {
+  return `/tasks/job-runs/${encodeURIComponent(id)}`;
+}
+
+/** A figure for the reader's language, at most three decimals. */
+export function formatFigure(language: string, value: number): string {
+  return new Intl.NumberFormat(language, { maximumFractionDigits: 3 }).format(value);
+}
+
+/** The headline of a result as one line: label, value, unit. */
+export function headlineText(language: string, headline: AppJobResultHeadline): string {
+  return [appText(language, headline.label), formatFigure(language, headline.value), headline.unit].filter((part) => part !== "").join(" ");
+}
+
+/**
+ * A run's result as the list shows it: the verdict and, when the job names
+ * one, the headline figure; a dash when the run reports no result.
+ */
+export function RunResultCell({ run }: { run: Pick<AppJobRun, "result"> }) {
+  const { i18n } = useTranslation();
+  if (!run.result) return <span className="text-fg-muted">—</span>;
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <CheckStatusBadge status={run.result.verdict} />
+      {run.result.headline && <span className="text-label text-fg-muted">{headlineText(i18n.language, run.result.headline)}</span>}
+    </div>
+  );
+}
+
+/** Where a run is: its node (rank 0's, with how many more a run over several nodes has) and the cards it holds. */
+export function RunPlacement({ run }: { run: Pick<AppJobRun, "node_name" | "node_uuid" | "gpu_indexes" | "ranks"> }) {
+  const { t } = useTranslation("appJobs");
+  const node = run.node_name || run.node_uuid;
+  return (
+    <div className="flex min-w-0 flex-col">
+      <span>{run.ranks.length > 1 ? t("runs.nodes", { node, count: run.ranks.length - 1 }) : node}</span>
+      {run.gpu_indexes.length > 0 && <span className="text-label text-fg-muted">{t("runs.cards", { indexes: runCards(run) })}</span>}
+    </div>
+  );
 }

@@ -173,6 +173,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/nodes/{uuid}/health-checks/detail", a.nodeHealthCheckDetail)
 			r.Get("/nodes/{uuid}/health-records", a.nodeHealthRecords)
 			r.Get("/nodes/{uuid}/replicas", a.nodeReplicas)
+			r.Get("/nodes/{uuid}/occupants", a.nodeOccupants)
+			r.Get("/tasks", a.listTasks)
 			r.Post("/nodes/{uuid}/evict", a.evictNode)
 			r.Patch("/nodes/{uuid}/name", a.renameNode)
 			r.Get("/nodes/{uuid}/network", a.nodeNetworkRemoved)

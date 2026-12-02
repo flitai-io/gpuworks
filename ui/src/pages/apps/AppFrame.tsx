@@ -18,19 +18,42 @@ export function frameFillHeight(viewportHeight: number, top: number, bottomGap: 
   return Math.max(minHeight, Math.floor(viewportHeight - top - bottomGap));
 }
 
-/** Whether the viewport is narrower than a tablet, where an embedded app is unusable. */
-export function useNarrowViewport(): boolean {
-  const query = "(max-width: 767px)";
+/** Whether the viewport matches a media query; false where the browser cannot say. */
+export function useMediaQuery(query: string): boolean {
   const read = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
-  const [narrow, setNarrow] = useState(read);
+  const [matches, setMatches] = useState(read);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const list = window.matchMedia(query);
-    const onChange = () => setNarrow(list.matches);
+    const onChange = () => setMatches(list.matches);
+    onChange();
     list.addEventListener?.("change", onChange);
     return () => list.removeEventListener?.("change", onChange);
-  }, []);
-  return narrow;
+  }, [query]);
+  return matches;
+}
+
+/** Whether the viewport is narrower than a tablet, where an embedded app is unusable. */
+export function useNarrowViewport(): boolean {
+  return useMediaQuery("(max-width: 767px)");
+}
+
+/**
+ * What lies between the frame's bottom edge and the window's: the page's
+ * bottom padding, and the panel's margin and border. The frame leaves exactly
+ * that, so the page itself does not scroll beside the app's own scrolling.
+ */
+export function frameBottomGap(frame: Element): number {
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  let gap = 0;
+  const page = frame.closest(".app-page");
+  if (page) gap += px(window.getComputedStyle(page).paddingBottom);
+  const panel = frame.closest(".app-content");
+  if (panel) {
+    const style = window.getComputedStyle(panel);
+    gap += px(style.marginBottom) + px(style.borderBottomWidth);
+  }
+  return gap;
 }
 
 /**
@@ -50,11 +73,13 @@ export async function entryURL(id: string, entry: AppEntry, language: string, vi
  * a fresh ticket for every load (reloadKey bumps it). When the page does not
  * load in time the console offers a new tab.
  */
-export default function AppFrame({ id, entry, title, reloadKey, viewPath, viewQuery, onOpenInNewTab, timeoutMs = FRAME_LOAD_TIMEOUT_MS }: {
+export default function AppFrame({ id, entry, title, reloadKey, viewPath, viewQuery, onOpenInNewTab, fullscreen = false, timeoutMs = FRAME_LOAD_TIMEOUT_MS }: {
   id: string;
   entry: AppEntry;
   title: string;
   reloadKey: number;
+  /** The frame's container is shown full screen: the frame fills it instead of the space below the toolbar. */
+  fullscreen?: boolean;
   /** The view of the app to open (a path below its entry); its root when absent. */
   viewPath?: string;
   /** The query to open it with (a declared page's parameters, as the server encoded them). */
@@ -88,16 +113,12 @@ export default function AppFrame({ id, entry, title, reloadKey, viewPath, viewQu
   // Fill the window below the toolbar, again whenever the window changes.
   useLayoutEffect(() => {
     const el = frame.current;
-    if (!el) return;
-    const measure = () => {
-      const content = el.closest(".app-content");
-      const gap = content ? Number.parseFloat(window.getComputedStyle(content).paddingBottom) || 0 : 0;
-      setHeight(frameFillHeight(window.innerHeight, el.getBoundingClientRect().top + window.scrollY, gap));
-    };
+    if (!el || fullscreen) return;
+    const measure = () => setHeight(frameFillHeight(window.innerHeight, el.getBoundingClientRect().top + window.scrollY, frameBottomGap(el)));
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [src, failed]);
+  }, [src, failed, fullscreen]);
 
   useEffect(() => {
     if (!src || loaded) return;
@@ -106,13 +127,13 @@ export default function AppFrame({ id, entry, title, reloadKey, viewPath, viewQu
   }, [src, loaded, timeoutMs]);
 
   const retryButton = <Button variant="secondary" size="sm" onClick={() => setRetry((n) => n + 1)}>{t("retry")}</Button>;
-  if (openError) return <Notice tone="danger" role="alert" title={t("embed.openFailed")} action={retryButton}>{openError}</Notice>;
-  if (!src) return <Spinner label={t("embed.opening")} />;
+  if (openError) return <Notice tone="danger" role="alert" title={t("instancePage.frame.openFailed")} action={retryButton}>{openError}</Notice>;
+  if (!src) return <Spinner label={t("instancePage.frame.opening")} />;
   if (failed) {
     return (
-      <Notice tone="warning" title={t("embed.loadFailed")}
-        action={<div className="flex flex-col gap-2"><Button variant="primary" size="sm" onClick={onOpenInNewTab}>{t("embed.openInNewTab")}</Button>{retryButton}</div>}>
-        {t("embed.loadFailedFix")}
+      <Notice tone="warning" title={t("instancePage.frame.loadFailed")}
+        action={<div className="flex flex-col gap-2"><Button variant="primary" size="sm" onClick={onOpenInNewTab}>{t("instancePage.newTab")}</Button>{retryButton}</div>}>
+        {t("instancePage.frame.loadFailedFix")}
       </Notice>
     );
   }
@@ -126,7 +147,7 @@ export default function AppFrame({ id, entry, title, reloadKey, viewPath, viewQu
       referrerPolicy={pathEntry ? "same-origin" : "no-referrer"}
       allow="clipboard-write"
       onLoad={() => setLoaded(true)}
-      style={{ height: height ?? "calc(100vh - 200px)", minHeight: FRAME_MIN_HEIGHT }}
+      style={fullscreen ? { height: "100%" } : { height: height ?? "calc(100vh - 200px)", minHeight: FRAME_MIN_HEIGHT }}
     />
   );
 }

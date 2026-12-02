@@ -1,4 +1,5 @@
 import type { AppJobNodeOption, AppJobOptions } from "../../../appJobsApi";
+import { defaultGpuChoice, settleChoice, type GpuChoice } from "./jobGpuChoice";
 
 // The ranks of a run over several nodes as the form holds them, and which
 // nodes a rank may be given. Every fact comes from the server's job
@@ -8,11 +9,14 @@ import type { AppJobNodeOption, AppJobOptions } from "../../../appJobsApi";
 // the chosen nodes within one group the server listed, as the server
 // requires; the server still checks everything on submit.
 
-/** One rank as the form holds it: its node ("" for none yet) and the cards chosen on it. */
+/** One rank as the form holds it: its node ("" for none yet) and which of its cards it gets. */
 export interface RankDraft {
   node: string;
-  cards: number[];
+  gpu: GpuChoice;
 }
+
+/** A rank on no node yet. */
+export const emptyRank = (): RankDraft => ({ node: "", gpu: defaultGpuChoice() });
 
 /** Whether the job's runs may span several nodes (the server says how many: nodes_max). */
 export function spansNodes(options: Pick<AppJobOptions, "nodes_max">): boolean {
@@ -67,7 +71,7 @@ export function firstCandidate(options: AppJobOptions, ranks: RankDraft[], at: n
 export function canAddRank(options: AppJobOptions, ranks: RankDraft[]): boolean {
   if (ranks.length >= (options.nodes_max ?? 1)) return false;
   if (ranks.some((r) => r.node === "" || nodeOf(options, r.node)?.multi_node_reason)) return false;
-  return rankCandidates(options, [...ranks, { node: "", cards: [] }], ranks.length).length > 0;
+  return rankCandidates(options, [...ranks, emptyRank()], ranks.length).length > 0;
 }
 
 /**
@@ -82,11 +86,10 @@ export function settleRanks(options: AppJobOptions, ranks: RankDraft[]): RankDra
     const node = out[i].node;
     if (node === "") continue;
     if (!rankCandidates(options, out, i).some((n) => n.node_uuid === node)) {
-      out[i] = { node: "", cards: [] };
+      out[i] = emptyRank();
       continue;
     }
-    const idle = nodeOf(options, node)?.cards.map((c) => c.index) ?? [];
-    out[i].cards = out[i].cards.filter((c) => idle.includes(c));
+    out[i].gpu = settleChoice(out[i].gpu, nodeOf(options, node));
   }
   return out;
 }

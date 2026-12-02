@@ -23,7 +23,18 @@ export interface BoardOccupant {
 // The residency timeline (GET /scheduling/timeline): for the nodes of a board
 // page, which deployment's instance held each GPU over a window or a custom
 // range and in what state, and the stats of the deployments that share GPUs.
-export type TimelineState = "awake" | "asleep" | "switching" | "starting";
+export type TimelineState = "awake" | "asleep" | "switching" | "starting" | "job_run";
+
+/** The app job run behind a job_run segment: the card was held for it, not by a deployment. */
+export interface TimelineJobRun {
+  id: string;
+  app: string;
+  job: string;
+  /** "app / job", ready to show. */
+  title: string;
+  /** Its own page. */
+  link: string;
+}
 
 export interface TimelineSegment {
   deployment_id: number;
@@ -34,6 +45,8 @@ export interface TimelineSegment {
   level?: number;
   from: string;
   to: string;
+  /** Present when state is job_run (deployment_id is then 0 and deployment empty); such segments are always listed raw, never summarized. */
+  job_run?: TimelineJobRun;
 }
 
 export interface TimelineGPU {

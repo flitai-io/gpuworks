@@ -1,14 +1,18 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "../../components/ui/detail-list";
 import DetailDrawer from "../../components/detail/DetailDrawer";
 import DetailSection from "../../components/detail/DetailSection";
+import { confirm } from "../../ui-kit/feedback";
 import { formatTime } from "../../i18n/datetime";
 import type { AppCatalogEntry, AppJob, AppJobParam } from "../../appsApi";
-import { AppCatalogTags } from "./AppCatalogCard";
+import AppAdvanced from "./AppCatalogAdvanced";
+import AppCapabilityList from "./AppCatalogCapabilities";
+import AppCatalogSource from "./AppCatalogSource";
 import { useAppText } from "./appDisplay";
+import { TermHelp } from "./TermHelp";
 
 /** A job parameter's bounds and default as the app file declares them, e.g. "int · 1–64 · default 8". */
 function ParamFacts({ param }: { param: AppJobParam }) {
@@ -22,7 +26,8 @@ function ParamFacts({ param }: { param: AppJobParam }) {
 
 /**
  * One job of the app: what it does, the cards a run holds and its
- * parameters, with its actions (running it) beside the title.
+ * parameters, with its actions (running it) beside the title. A parameter
+ * with a default is not marked required: the run starts without it.
  */
 export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode }) {
   const { t } = useTranslation("apps");
@@ -46,7 +51,7 @@ export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode 
               <span>
                 <code>{param.name}</code>
                 {text(param.title) && <span className="ml-2">{text(param.title)}</span>}
-                {param.required && <Badge status="warning" className="ml-2">{t("jobs.required")}</Badge>}
+                {param.required && param.default === null && <Badge status="warning" className="ml-2">{t("jobs.required")}</Badge>}
               </span>
               <ParamFacts param={param} />
               {text(param.description) && <span className="text-label text-fg-muted">{text(param.description)}</span>}
@@ -59,80 +64,105 @@ export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode 
 }
 
 /**
- * AppCatalogDrawer shows one installed app: what it is, how it is opened and
- * what it needs, its views and its jobs. A job is run against one of the
- * app's instances (its data); with none, create one first.
+ * AppCatalogDrawer shows one installed app: what it is, how it is opened
+ * and what it needs, the permissions it holds, its interfaces and jobs, and
+ * on request its file. Deleting the app is here, at the bottom, so it is not
+ * one click from a card.
  */
-export default function AppCatalogDrawer({ entry, open, onClose, onCreate, runnableInstances, onRunJob }: {
+export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onDelete }: {
   entry: AppCatalogEntry | undefined;
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
-  /** How many of the app's instances the server lets run jobs. */
-  runnableInstances: number;
-  /** Runs a job: against the one instance, or after choosing one. */
-  onRunJob: (job: AppJob) => void;
+  /** Deletes the app; a refusal is thrown and shows in the confirmation. */
+  onDelete: (entry: AppCatalogEntry) => Promise<unknown>;
 }) {
   const { t } = useTranslation("apps");
-  const { t: tJobs } = useTranslation("appJobs");
   const text = useAppText();
+  const [showFile, setShowFile] = useState(false);
   if (!entry) return <DetailDrawer open={false} onClose={onClose} title="" />;
   const title = text(entry.title, entry.name);
+  const apis = entry.apis ?? [];
+  const pages = entry.pages ?? [];
+  const capabilities = entry.capabilities ?? [];
+  const askDelete = () => confirm({
+    title: t("catalog.deleteTitle", { app: title }),
+    content: <p>{t("catalog.deleteContent")}</p>,
+    okText: t("actions.delete"),
+    okButtonProps: { danger: true },
+    onOk: () => onDelete(entry),
+  });
   return (
     <DetailDrawer
       open={open}
-      onClose={onClose}
+      onClose={() => { setShowFile(false); onClose(); }}
       title={title}
       subtitle={<code>{entry.name}</code>}
       extra={<Button variant="primary" onClick={onCreate}>{t("catalog.create")}</Button>}
-      tabs={[
-        {
-          key: "overview",
-          label: t("catalog.overview"),
-          children: (
-            <div className="flex flex-col gap-6">
-              <p>{text(entry.description)}</p>
-              <AppCatalogTags entry={entry} />
-              <DetailList>
-                <DetailListItem><DetailListLabel>{t("catalog.source")}</DetailListLabel><DetailListValue>{t(`source.${entry.source}`, { defaultValue: entry.source })}</DetailListValue></DetailListItem>
-                <DetailListItem><DetailListLabel>{t("catalog.trust")}</DetailListLabel><DetailListValue>{entry.trusted ? t("catalog.trusted") : t("catalog.untrusted")}</DetailListValue></DetailListItem>
-                <DetailListItem><DetailListLabel>{t("catalog.entry")}</DetailListLabel><DetailListValue>{t(`entryMode.${entry.entry_mode}`, { defaultValue: entry.entry_mode })}</DetailListValue></DetailListItem>
-                <DetailListItem><DetailListLabel>{t("catalog.residentLabel")}</DetailListLabel><DetailListValue>{entry.resident ? t("catalog.resident") : t("catalog.jobsOnly")}</DetailListValue></DetailListItem>
-                {entry.data && (
-                  <DetailListItem><DetailListLabel>{t("catalog.dataLabel")}</DetailListLabel><DetailListValue>{t(`dataPrefer.${entry.data.prefer}`, { defaultValue: entry.data.prefer })}{entry.data.allow_local ? ` · ${t("catalog.localAllowed")}` : ""}</DetailListValue></DetailListItem>
-                )}
-                <DetailListItem><DetailListLabel>{t("catalog.instancesLabel")}</DetailListLabel><DetailListValue>{entry.instances}</DetailListValue></DetailListItem>
-                <DetailListItem><DetailListLabel>{t("catalog.updated")}</DetailListLabel><DetailListValue>{formatTime(entry.updated_at)}</DetailListValue></DetailListItem>
-              </DetailList>
-              {entry.views.length > 0 && (
-                <DetailSection title={t("catalog.views")}>
-                  <ul className="flex flex-col gap-1">
-                    {entry.views.map((view) => <li key={view.key}>{text(view.label, view.key)} <code className="text-label text-fg-muted">{view.path}</code></li>)}
-                  </ul>
-                </DetailSection>
-              )}
-            </div>
-          ),
-        },
-        {
-          key: "jobs",
-          label: t("catalog.jobsTab"),
-          count: entry.jobs.length,
-          children: entry.jobs.length === 0 ? (
+    >
+      <div className="flex flex-col gap-6">
+        <p>{text(entry.description)}</p>
+        <DetailList>
+          <DetailListItem><DetailListLabel>{t("catalog.source")}</DetailListLabel><DetailListValue>{t(`source.${entry.source}`, { defaultValue: entry.source })}</DetailListValue></DetailListItem>
+          <DetailListItem><DetailListLabel>{t("catalog.entry")} <TermHelp term="entryMode" /></DetailListLabel><DetailListValue>{t(`entryMode.${entry.entry_mode}`, { defaultValue: entry.entry_mode })}</DetailListValue></DetailListItem>
+          <DetailListItem><DetailListLabel>{t("catalog.residentLabel")}</DetailListLabel><DetailListValue>{entry.resident ? t("catalog.resident") : t("catalog.jobsOnly")}</DetailListValue></DetailListItem>
+          {entry.data && (
+            <DetailListItem><DetailListLabel>{t("catalog.dataLabel")}</DetailListLabel><DetailListValue>{t(`dataPrefer.${entry.data.prefer}`, { defaultValue: entry.data.prefer })}{entry.data.allow_local ? ` · ${t("catalog.localAllowed")}` : ""}</DetailListValue></DetailListItem>
+          )}
+          <DetailListItem><DetailListLabel>{t("catalog.instancesLabel")}</DetailListLabel><DetailListValue>{entry.instances}</DetailListValue></DetailListItem>
+        </DetailList>
+        {capabilities.length > 0 && (
+          <DetailSection title={t("catalog.permissions")} extra={<TermHelp term="permission" />}>
+            <AppCapabilityList capabilities={capabilities} />
+          </DetailSection>
+        )}
+        {entry.views.length > 0 && (
+          <DetailSection title={t("catalog.views")}>
+            <ul className="flex flex-col gap-1">
+              {entry.views.map((view) => <li key={view.key}>{text(view.label, view.key)} <code className="text-label text-fg-muted">{view.path}</code></li>)}
+            </ul>
+          </DetailSection>
+        )}
+        {apis.length > 0 && (
+          <DetailSection title={t("catalog.apis")}>
+            <ul className="flex flex-col gap-1">
+              {apis.map((api) => <li key={api.name}>{text(api.title, api.name)} <code className="text-label text-fg-muted">{api.methods.join(" ")} {api.path}</code></li>)}
+            </ul>
+          </DetailSection>
+        )}
+        {pages.length > 0 && (
+          <DetailSection title={t("catalog.pages")}>
+            <ul className="flex flex-col gap-1">
+              {pages.map((page) => <li key={page.key}>{text(page.title, page.key)} <code className="text-label text-fg-muted">{page.path}</code></li>)}
+            </ul>
+          </DetailSection>
+        )}
+        <DetailSection title={t("catalog.jobsTitle")} extra={<TermHelp term="job" />}>
+          {entry.jobs.length === 0 ? (
             <p className="text-fg-muted">{t("jobs.none")}</p>
           ) : (
             <div className="flex flex-col gap-3">
-              {runnableInstances === 0 && <p className="text-fg-muted">{tJobs("pickInstance.none")}</p>}
-              {entry.jobs.map((job) => (
-                <AppJobCard key={job.name} job={job} actions={(
-                  <Button variant="primary" size="sm" disabled={runnableInstances === 0}
-                    aria-label={tJobs("jobs.runAria", { job: text(job.title, job.name) })} onClick={() => onRunJob(job)}>{tJobs("jobs.run")}</Button>
-                )} />
-              ))}
+              {entry.jobs.map((job) => <AppJobCard key={job.name} job={job} />)}
             </div>
-          ),
-        },
-      ]}
-    />
+          )}
+        </DetailSection>
+        <AppAdvanced>
+          <span className="text-fg-muted">{t("catalog.updated")} {formatTime(entry.updated_at)}</span>
+          {entry.compose !== undefined && (
+            <div className="flex flex-col gap-2">
+              <Button variant="secondary" size="sm" className="self-start" aria-expanded={showFile} onClick={() => setShowFile((shown) => !shown)}>
+                {t(showFile ? "catalog.hideFile" : "catalog.viewFile")}
+              </Button>
+              {showFile && <AppCatalogSource text={entry.compose} />}
+            </div>
+          )}
+        </AppAdvanced>
+        {entry.removable && (
+          <div>
+            <Button variant="destructive" onClick={askDelete}>{t("catalog.delete")}</Button>
+          </div>
+        )}
+      </div>
+    </DetailDrawer>
   );
 }

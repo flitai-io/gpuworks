@@ -11,26 +11,36 @@ func activePhase(phase string) bool {
 	return phase == "draining" || phase == "transferring" || phase == "waiting_registration" || phase == "observing_recovery"
 }
 func countItems(items []store.AgentUpgradeItem) Counts {
-	c := Counts{Total: len(items)}
+	phases := map[string]int{}
 	for _, i := range items {
-		switch i.Phase {
+		phases[i.Phase]++
+	}
+	return countPhases(phases)
+}
+
+// countPhases counts a run's items from how many are in each phase.
+func countPhases(phases map[string]int) Counts {
+	var c Counts
+	for phase, n := range phases {
+		c.Total += n
+		switch phase {
 		case "queued":
-			c.Queued++
+			c.Queued += n
 		case "succeeded":
-			c.Succeeded++
+			c.Succeeded += n
 		case "failed":
-			c.Failed++
+			c.Failed += n
 		case "skipped":
-			c.Skipped++
+			c.Skipped += n
 		case "cancelled":
-			c.Cancelled++
+			c.Cancelled += n
 		case "interrupted":
-			c.Interrupted++
+			c.Interrupted += n
 		case "unconfirmed":
-			c.Unconfirmed++
+			c.Unconfirmed += n
 		default:
-			if activePhase(i.Phase) {
-				c.Active++
+			if activePhase(phase) {
+				c.Active += n
 			}
 		}
 	}
@@ -48,7 +58,12 @@ func (s *Service) view(run store.AgentUpgradeRun) (RunView, error) {
 	return v, err
 }
 func runView(run store.AgentUpgradeRun, items []store.AgentUpgradeItem) RunView {
-	v := RunView{Record: run, Counts: countItems(items), State: "finished"}
+	return runViewOf(run, countItems(items))
+}
+
+// runViewOf is a run's view from its items' counts.
+func runViewOf(run store.AgentUpgradeRun, counts Counts) RunView {
+	v := RunView{Record: run, Counts: counts, State: "finished"}
 	switch {
 	case run.InterruptedReason != "":
 		v.State = "interrupted"

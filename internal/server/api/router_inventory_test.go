@@ -142,6 +142,7 @@ GET /api/v1/app-instances/{id}
 GET /api/v1/app-instances/{id}/job-options
 GET /api/v1/app-instances/{id}/job-runs
 GET /api/v1/app-instances/{id}/logs
+GET /api/v1/app-job-runs
 GET /api/v1/app-job-runs/{id}
 GET /api/v1/app-job-runs/{id}/logs
 GET /api/v1/apps
@@ -243,6 +244,7 @@ GET /api/v1/nodes/{uuid}/health-checks/detail
 GET /api/v1/nodes/{uuid}/health-records
 GET /api/v1/nodes/{uuid}/network
 GET /api/v1/nodes/{uuid}/networks
+GET /api/v1/nodes/{uuid}/occupants
 GET /api/v1/nodes/{uuid}/pull-proxy
 GET /api/v1/nodes/{uuid}/replicas
 GET /api/v1/nodes/{uuid}/ssh
@@ -297,6 +299,7 @@ GET /api/v1/storages/{id}/control-planes
 GET /api/v1/storages/{id}/files
 GET /api/v1/storages/{id}/files/download
 GET /api/v1/storages/{id}/model-files
+GET /api/v1/tasks
 GET /api/v1/telemetry/export
 GET /api/v1/terminal/sessions
 GET /api/v1/updates

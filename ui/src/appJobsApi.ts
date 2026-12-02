@@ -5,18 +5,26 @@
 // mirror the server's DTOs (internal/server/api/dto/app_jobs.go).
 import { APIError } from "./apiError";
 import { getJSON, localizedResponseError, sendJSON, type CursorPage } from "./api";
-import type { AppJob, AppProblem } from "./appsApi";
+import type { AppJob, AppProblem, AppText } from "./appsApi";
 
-/** One idle card of a node: its device index, model and memory. */
+/**
+ * One card of a node the options list: its device index, model and memory.
+ * reason, when the server sends one, says why the job cannot use it (vendor:
+ * the job does not run on its vendor; memory: it has too little memory);
+ * busy, when the server sends it, says another run holds it. The server
+ * decides which cards a run may be given; the form only shows its answer.
+ */
 export interface AppJobCard {
   index: number;
   name: string;
   memory_bytes: number;
+  busy?: boolean;
+  reason?: "vendor" | "memory" | string;
 }
 
 /**
  * One node a run could use. eligible says it may start there now; reason
- * says why not (offline, agent, storage, local, cards).
+ * says why not (offline, agent, storage, local, cards, vendor, memory).
  */
 export interface AppJobNodeOption {
   node_uuid: string;
@@ -60,10 +68,20 @@ export interface AppJobOptions {
   nodes: AppJobNodeOption[];
 }
 
-/** Where one rank of a run over several nodes goes: its node and that node's idle cards it holds. */
+/**
+ * Which cards of a node a run gets, by a rule the server applies when the
+ * run starts: every idle card of the node, or that many idle cards.
+ */
+export type AppJobGPURule = { rule: "all_idle" } | { rule: "count"; count: number };
+
+/**
+ * Where one rank of a run over several nodes goes: its node and the cards it
+ * holds, as a rule (gpus) or as the idle cards' indexes (gpu_indexes).
+ */
 export interface AppJobRankPlacement {
   node_uuid: string;
-  gpu_indexes: number[];
+  gpu_indexes?: number[];
+  gpus?: AppJobGPURule;
 }
 
 export interface AppJobRunCreateRequest {
@@ -72,14 +90,17 @@ export interface AppJobRunCreateRequest {
   params: Record<string, string>;
   /** "" for the instance's own node. */
   node_uuid: string;
-  /** Idle cards of that node, at least the job's gpus; [] for a CPU-only job. */
-  gpu_indexes: number[];
+  /** Idle cards of that node (at least the job's gpus; [] for a CPU-only job), or a rule instead (gpus). */
+  gpu_indexes?: number[];
+  gpus?: AppJobGPURule;
   /**
-   * A run over several nodes instead of node_uuid and gpu_indexes (then ""
-   * and []): rank i (0 the master) on ranks[i]; every rank as many cards as
+   * A run over several nodes instead of node_uuid and the cards (then "" and
+   * []): rank i (0 the master) on ranks[i]; every rank as many cards as
    * rank 0.
    */
   ranks?: AppJobRankPlacement[];
+  /** Names the runs that belong together (a comparison across nodes); optional. */
+  group?: string;
 }
 
 /** How a run failed: a stable code, the values its text is built from, the English detail. */
@@ -102,6 +123,50 @@ export interface AppJobRunRank {
   state: string;
   exit_code: number | null;
   failure: AppJobRunFailure | null;
+}
+
+/** The verdict of a run's result, and of each of its checks (the check statuses). */
+export type AppJobVerdict = "pass" | "warn" | "fail" | string;
+
+/** The one figure a result leads with: its label in both languages, its value and unit. */
+export interface AppJobResultHeadline {
+  label: AppText;
+  value: number;
+  unit: string;
+}
+
+/** One measurement of a check. */
+export interface AppJobResultMetric {
+  name: string;
+  value: number;
+  unit: string;
+}
+
+/** One check of a result: what it looked at (a card), its status and code, the values it measured. */
+export interface AppJobResultCheck {
+  id: string;
+  status: string;
+  entity: { kind: string; gpu_index: number } | null;
+  code: string;
+  params: Record<string, string> | null;
+  metrics: AppJobResultMetric[];
+  title: AppText;
+}
+
+/**
+ * What a run reports when its job reports one. A list row carries only the
+ * verdict and the headline; one run also its checks.
+ */
+export interface AppJobResult {
+  verdict: AppJobVerdict;
+  headline: AppJobResultHeadline | null;
+  checks?: AppJobResultCheck[];
+}
+
+/** Who started a run. */
+export interface AppJobRunUser {
+  id: number;
+  username: string;
 }
 
 /** The states of a run; succeeded, failed and canceled are final. */
@@ -141,6 +206,36 @@ export interface AppJobRun {
   ranks: AppJobRunRank[];
   /** The console page that shows this run (the job's result_page with the run ID), "" when the job names none. */
   result_url: string;
+  /** What the run belongs to (a comparison across nodes); "" when none. Absent on an older server. */
+  group?: string;
+  /** How it was started (console, api, ...); absent on an older server. */
+  created_via?: string;
+  /** Who started it; null when unknown, absent on an older server. */
+  created_by?: AppJobRunUser | null;
+  /** What the job reported; null until it did or when it reports none, absent on an older server. */
+  result?: AppJobResult | null;
+}
+
+/**
+ * The filter of the cluster-wide list of runs: each field takes values that
+ * are sent comma-separated. An unknown value is refused (LIST_FILTER_INVALID).
+ */
+export interface AppJobRunFilter {
+  app?: string[];
+  instance?: string[];
+  job?: string[];
+  state?: string[];
+  node?: string[];
+  group?: string[];
+  limit?: number;
+  /** The `next` of the previous page. */
+  cursor?: string;
+}
+
+/** A page of runs, newest first; next is "" on the last page. */
+export interface AppJobRunPage {
+  items: AppJobRun[];
+  next: string;
 }
 
 /**
@@ -189,6 +284,20 @@ async function createJobRun(instanceID: string, body: AppJobRunCreateRequest): P
 /** The page size the console asks for. */
 export const JOB_RUN_PAGE = 20;
 
+const FILTER_FIELDS = ["app", "instance", "job", "state", "node", "group"] as const;
+
+/** The query of the cluster-wide list for filter: set fields only, values comma-separated. */
+export function runFilterQuery(filter: AppJobRunFilter): string {
+  const query = new URLSearchParams();
+  for (const field of FILTER_FIELDS) {
+    const values = (filter[field] ?? []).filter((value) => value !== "");
+    if (values.length > 0) query.set(field, values.join(","));
+  }
+  if (filter.limit !== undefined) query.set("limit", String(filter.limit));
+  if (filter.cursor) query.set("cursor", filter.cursor);
+  return query.toString();
+}
+
 export const appJobsApi = {
   options: (instanceID: string, job: string) =>
     getJSON<AppJobOptions>(`${instancePath(instanceID, "/job-options")}?${new URLSearchParams({ job })}`),
@@ -198,6 +307,14 @@ export const appJobsApi = {
     const query = new URLSearchParams({ limit: String(opts.limit ?? JOB_RUN_PAGE) });
     if (opts.before) query.set("before", opts.before);
     return getJSON<CursorPage<AppJobRun>>(`${instancePath(instanceID, "/job-runs")}?${query}`);
+  },
+  /**
+   * The runs of every instance, newest first, as the filter selects. An older
+   * server has no such route and answers 404: the caller falls back to runs.
+   */
+  list: (filter: AppJobRunFilter = {}) => {
+    const query = runFilterQuery(filter);
+    return getJSON<AppJobRunPage>(`/api/v1/app-job-runs${query ? `?${query}` : ""}`);
   },
   run: (id: string) => getJSON<AppJobRun>(runPath(id)),
   cancel: (id: string) => sendJSON<AppJobRun>("POST", runPath(id, "/cancel")),
