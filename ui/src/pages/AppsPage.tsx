@@ -46,7 +46,8 @@ export default function AppsPage({ pollMs = APPS_POLL_MS, runsPollMs }: { pollMs
   const appFilter = (params.get("app") ?? "").split(",").filter(Boolean);
   const openApp = params.get("detail");
   const openInstance = params.get("instance");
-  const instanceTab = params.get("view") === "jobs" ? "jobs" : params.get("view") === "overview" ? "overview" : null;
+  const view = params.get("view");
+  const instanceTab: InstanceTab | null = view === "jobs" || view === "overview" || view === "logs" ? view : null;
   const openRun = params.get("run");
   const [importing, setImporting] = useState(false);
   const [creating, setCreating] = useState<AppCatalogEntry>();

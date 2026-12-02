@@ -57,4 +57,11 @@ const (
 	// ErrorAppEntryBusy: the app entry holds as many unused tickets as it
 	// keeps; retry shortly.
 	ErrorAppEntryBusy = "APP_ENTRY_BUSY"
+	// ErrorAppInstanceLogsNone: instance {id} has no logs: its container
+	// does not exist on its node (not created yet: the image is still being
+	// pulled or could not be; or removed: the instance is stopped).
+	ErrorAppInstanceLogsNone = "APP_INSTANCE_LOGS_NONE"
+	// ErrorAppInstanceLogsUnavailable: the node of instance {id} could not
+	// read its logs (no container runtime, the runtime failed).
+	ErrorAppInstanceLogsUnavailable = "APP_INSTANCE_LOGS_UNAVAILABLE"
 )

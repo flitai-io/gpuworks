@@ -55,6 +55,21 @@ func TestAppStatusWire(t *testing.T) {
 	if string(failed) != `{"id":"app-0123456789ab","state":"failed","generation":2,"code":"APP_PORT_IN_USE","message":"port 30001 is already in use on this node"}` {
 		t.Fatalf("failed wire = %s", failed)
 	}
+	waiting, err := json.Marshal(AppStatus{ID: "app-0123456789ab", State: AppStarting, Generation: 2, Step: AppStepAwaitingHealth,
+		Probe: &AppProbe{Status: 401}, Message: "waiting for the app to answer /healthz on port 30001 (last: HTTP 401)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(waiting) != `{"id":"app-0123456789ab","state":"starting","generation":2,"message":"waiting for the app to answer /healthz on port 30001 (last: HTTP 401)","step":"awaiting_health","probe":{"status":401}}` {
+		t.Fatalf("waiting wire = %s", waiting)
+	}
+	unhealthy, err := json.Marshal(AppStatus{ID: "app-0123456789ab", State: AppFailed, Code: ErrorAppUnhealthy, Probe: &AppProbe{Error: AppProbeRefused}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(unhealthy) != `{"id":"app-0123456789ab","state":"failed","code":"APP_UNHEALTHY","probe":{"error":"connection_refused"}}` {
+		t.Fatalf("unhealthy wire = %s", unhealthy)
+	}
 	pulling, err := json.Marshal(AppStatus{ID: "app-0123456789ab", State: AppPulling, Progress: 0.5, BytesDone: 5, BytesTotal: 10,
 		Sandbox: &AppSandboxStatus{Available: false, Reason: "runtime nerdctl has no Docker API"}})
 	if err != nil {

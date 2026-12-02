@@ -32,6 +32,26 @@ export default function AppJobRunLogs({ run, rank, bufferLines = LOG_BUFFER_LINE
   rank?: number;
   bufferLines?: number;
 }) {
+  // No container before the run starts: nothing to read yet.
+  const waiting = run.started_at === null && run.finished_at === null;
+  return <ContainerLogs path={appJobsApi.logsPath(run.id, rank)} waiting={waiting} bufferLines={bufferLines} />;
+}
+
+/**
+ * ContainerLogs is the log viewer of a container the server streams over
+ * SSE at path (a job run's rank, an app instance): see AppJobRunLogs. While
+ * waiting nothing is read; a change of streamKey reads the stream again (the
+ * container it names may have been replaced). notStarted and gone override
+ * the words for "no container yet" and "no logs".
+ */
+export function ContainerLogs({ path, waiting = false, streamKey = "", notStarted, gone, bufferLines = LOG_BUFFER_LINES }: {
+  path: string;
+  waiting?: boolean;
+  streamKey?: string;
+  notStarted?: string;
+  gone?: string;
+  bufferLines?: number;
+}) {
   const { t } = useTranslation("appJobs");
   const { t: tCommon } = useTranslation("common");
   const [lines, setLines] = useState<string[]>([]);
@@ -43,9 +63,6 @@ export default function AppJobRunLogs({ run, rank, bufferLines = LOG_BUFFER_LINE
   const [attempt, setAttempt] = useState(0);
   const abort = useRef<AbortController>(undefined);
   const pre = useRef<HTMLPreElement>(null);
-  const started = run.started_at !== null;
-  // No container before the run starts: nothing to read yet.
-  const waiting = !started && run.finished_at === null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -82,7 +99,7 @@ export default function AppJobRunLogs({ run, rank, bufferLines = LOG_BUFFER_LINE
       setPhase("streaming");
       timer ??= setTimeout(flush, FLUSH_MS);
     };
-    void streamRunLogs(appJobsApi.logsPath(run.id, rank), onLine, controller.signal).then((end) => {
+    void streamRunLogs(path, onLine, controller.signal).then((end) => {
       if (disposed) return;
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -107,7 +124,7 @@ export default function AppJobRunLogs({ run, rank, bufferLines = LOG_BUFFER_LINE
       if (timer !== undefined) clearTimeout(timer);
       controller.abort();
     };
-  }, [run.id, rank, waiting, attempt, bufferLines, tCommon]);
+  }, [path, waiting, streamKey, attempt, bufferLines, tCommon]);
 
   useEffect(() => {
     if (follow && pre.current) pre.current.scrollTop = pre.current.scrollHeight;
@@ -123,13 +140,13 @@ export default function AppJobRunLogs({ run, rank, bufferLines = LOG_BUFFER_LINE
   };
 
   let state: string;
-  if (phase === "waiting") state = t("logs.notStarted");
+  if (phase === "waiting") state = notStarted ?? t("logs.notStarted");
   else if (phase === "connecting") state = t("logs.connecting");
   else if (phase === "streaming") state = t("logs.streaming");
   else if (phase === "stopped") state = t("logs.stopped");
   else if (phase === "failed") state = t("logs.failed");
   else if (received > 0) state = t("logs.ended");
-  else state = t("logs.gone");
+  else state = gone ?? t("logs.gone");
 
   const live = phase === "connecting" || phase === "streaming";
   return (

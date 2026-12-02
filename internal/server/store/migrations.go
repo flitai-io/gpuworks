@@ -1398,6 +1398,7 @@ var migrations = []migration{
 	{Version: 254, Name: "apps", Apply: addApps},
 	{Version: 255, Name: "app_job_runs", Apply: addAppJobRuns},
 	{Version: 256, Name: "app_job_run_ranks", Apply: addAppJobRunRanks},
+	{Version: 257, Name: "app_instance_probe", Apply: addAppInstanceProbe},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

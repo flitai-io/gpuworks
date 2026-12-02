@@ -57,7 +57,7 @@ func TestAppImportResultAndProblemWire(t *testing.T) {
 func TestAppInstanceWire(t *testing.T) {
 	const instance = `"id":"app-0123456789ab","name":"notes","app":"notes","title":{"en":"Notes","zh":"笔记"},` +
 		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":3,"storage_name":"team","storage_type":"shared_dir",` +
-		`"desired":"running","state":"failed","code":"APP_PORT_IN_USE","message":"port 28200 is in use","progress":0,` +
+		`"desired":"running","state":"failed","code":"APP_PORT_IN_USE","message":"port 28200 is in use","step":"","probe":null,"progress":0,` +
 		`"generation":2,"entry_mode":"path","entry_port":0,"entry_path":"/app/notes/","web_port":28200,"gateway_port":28201,` +
 		`"sandbox":{"available":true,"reason":"","containers":1,"memory_bytes":4096},` +
 		`"actions":["open","stop","restart","delete","run_jobs"],` +
@@ -72,10 +72,24 @@ func TestAppInstanceWire(t *testing.T) {
 	// path; 0 means no web entry.
 	appWire[AppInstance](t, `{"id":"app-0123456789ab","name":"chat","app":"chat","title":{"en":"","zh":""},`+
 		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":0,"storage_name":"","storage_type":"",`+
-		`"desired":"running","state":"running","code":"","message":"","progress":0,`+
+		`"desired":"running","state":"running","code":"","message":"","step":"","probe":null,"progress":0,`+
 		`"generation":1,"entry_mode":"port","entry_port":28801,"entry_path":"","web_port":28200,"gateway_port":0,`+
 		`"sandbox":{"available":false,"reason":"","containers":0,"memory_bytes":0},"actions":["open","stop","restart","delete"],`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"}`)
+}
+
+// A starting instance says what it is doing; while its node waits for the
+// health path, and after APP_UNHEALTHY, the probe says what it asks and what
+// it last saw.
+func TestAppInstanceProbeWire(t *testing.T) {
+	appWire[AppInstance](t, `{"id":"app-0123456789ab","name":"hello","app":"hello","title":{"en":"","zh":""},`+
+		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":0,"storage_name":"","storage_type":"",`+
+		`"desired":"running","state":"starting","code":"","message":"waiting for the app to answer /healthz on port 28200 (last: HTTP 401)",`+
+		`"step":"awaiting_health","probe":{"port":28200,"path":"/healthz","status":401,"error":"","hint":"identity"},"progress":0,`+
+		`"generation":1,"entry_mode":"path","entry_port":0,"entry_path":"/app/hello/","web_port":28200,"gateway_port":0,`+
+		`"sandbox":{"available":false,"reason":"","containers":0,"memory_bytes":0},"actions":["open","stop","restart","delete"],`+
+		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"}`)
+	appWire[AppProbe](t, `{"port":28200,"path":"","status":0,"error":"connection_refused","hint":"listen"}`)
 }
 
 // An instance of an app with only jobs runs no container: nothing to open,
@@ -83,7 +97,7 @@ func TestAppInstanceWire(t *testing.T) {
 func TestAppJobsOnlyInstanceWire(t *testing.T) {
 	appWire[AppInstance](t, `{"id":"app-0123456789ab","name":"tools","app":"tools","title":{"en":"","zh":""},`+
 		`"node_uuid":"n-1","node_name":"gpu-1","storage_id":3,"storage_name":"team","storage_type":"shared_dir",`+
-		`"desired":"running","state":"jobs_only","code":"","message":"","progress":0,`+
+		`"desired":"running","state":"jobs_only","code":"","message":"","step":"","probe":null,"progress":0,`+
 		`"generation":1,"entry_mode":"none","entry_port":0,"entry_path":"","web_port":0,"gateway_port":0,`+
 		`"sandbox":{"available":false,"reason":"","containers":0,"memory_bytes":0},"actions":["delete","run_jobs"],`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:01:00Z"}`)

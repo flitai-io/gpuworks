@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -27,37 +28,80 @@ var probeClient = &http.Client{
 	},
 }
 
-// probe reports whether the app answers: its health path with a status below
-// 400, or its web port accepting a connection when it names no path. An app
-// without a web port is healthy while its container runs.
-func probe(ctx context.Context, spec proto.AppDesiredState) bool {
+// probe reports whether the app answers, and what the probe saw: its health
+// path with a status below 400, or its web port accepting a connection when
+// it names no path. The path is asked at the root of the web port, never
+// below the instance's base path, and without an identity. An app without a
+// web port is healthy while its container runs.
+func probe(ctx context.Context, spec proto.AppDesiredState) (bool, proto.AppProbe) {
 	if spec.WebPort <= 0 {
-		return true
+		return true, proto.AppProbe{}
 	}
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(spec.WebPort))
 	if spec.HealthPath == "" {
 		dialer := net.Dialer{Timeout: probeTimeout}
 		conn, err := dialer.DialContext(ctx, "tcp", addr)
 		if err != nil {
-			return false
+			return false, proto.AppProbe{Error: probeErrorClass(err)}
 		}
 		_ = conn.Close()
-		return true
+		return true, proto.AppProbe{}
 	}
-	path := spec.HealthPath
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+healthPath(spec), nil)
 	if err != nil {
-		return false
+		return false, proto.AppProbe{Error: proto.AppProbeOther}
 	}
 	resp, err := probeClient.Do(req)
 	if err != nil {
-		return false
+		return false, proto.AppProbe{Error: probeErrorClass(err)}
 	}
 	_ = resp.Body.Close()
-	return resp.StatusCode < 400
+	return resp.StatusCode < 400, proto.AppProbe{Status: resp.StatusCode}
+}
+
+// healthPath is the path the probe asks, absolute.
+func healthPath(spec proto.AppDesiredState) string {
+	if spec.HealthPath == "" || strings.HasPrefix(spec.HealthPath, "/") {
+		return spec.HealthPath
+	}
+	return "/" + spec.HealthPath
+}
+
+// probeErrorClass sorts a probe's connection error into the classes a
+// developer acts on (proto.AppProbe*), told by the error's type, never by
+// its text.
+func probeErrorClass(err error) string {
+	var netErr net.Error
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return proto.AppProbeRefused
+	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return proto.AppProbeReset
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return proto.AppProbeTimeout
+	default:
+		return proto.AppProbeOther
+	}
+}
+
+// probeText is what the probe saw, in English, for a status message.
+func probeText(p proto.AppProbe) string {
+	switch {
+	case p.Status > 0:
+		return "HTTP " + strconv.Itoa(p.Status)
+	case p.Error != "":
+		return strings.ReplaceAll(p.Error, "_", " ")
+	default:
+		return "not probed yet"
+	}
+}
+
+// probeTarget names what the probe asks, in English.
+func probeTarget(spec proto.AppDesiredState) string {
+	if path := healthPath(spec); path != "" {
+		return fmt.Sprintf("%s on port %d", path, spec.WebPort)
+	}
+	return fmt.Sprintf("port %d", spec.WebPort)
 }
 
 // portFree makes sure the web port the server allocated is still free before

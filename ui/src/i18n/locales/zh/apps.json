@@ -154,6 +154,32 @@
     "removing": "删除中"
   },
   "pullingPercent": "正在拉取镜像 {{percent}}%",
+  "step": {
+    "creating_container": "正在创建容器",
+    "awaiting_health": "等待应用回答健康检查"
+  },
+  "probe": {
+    "target": "探测端口 {{port}} 上的 {{path}}",
+    "targetPort": "探测能否连上端口 {{port}}",
+    "none": "还没有回答",
+    "status": "最近一次回答：HTTP {{status}}",
+    "error": {
+      "connection_refused": "最近一次：连接被拒绝",
+      "connection_reset": "最近一次：连接被关闭，没有回答",
+      "timeout": "最近一次：超时没有回答",
+      "other": "最近一次：连接失败"
+    },
+    "hint": {
+      "identity": "健康检查路径不要求登录身份就应回答。",
+      "base_path": "在端口根上回答健康检查路径，不要只在子路径下回答。",
+      "listen": "监听平台给的地址和端口（网页变量）。",
+      "slow": "应用回答太慢，看看它的日志。"
+    }
+  },
+  "logs": {
+    "title": "日志",
+    "gone": "没有日志：容器还没创建，或已被删除。"
+  },
   "entry": {
     "path": "在控制台中打开，地址",
     "port": "通过入口端口 {{port}} 打开",

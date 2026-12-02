@@ -31,8 +31,9 @@ type worker struct {
 	stopped   bool // the instance is stopped and its container gone
 	failures  int
 	retryAt   time.Time
-	sandboxOn bool   // the sandbox endpoint was started for this instance
-	sandboxNo string // why it was not, when it was asked for
+	sandboxOn bool            // the sandbox endpoint was started for this instance
+	sandboxNo string          // why it was not, when it was asked for
+	lastProbe *proto.AppProbe // what the health probe of this attempt saw last
 	last      *proto.AppStatus
 	lastSpec  proto.AppDesiredState
 }
@@ -163,7 +164,16 @@ func (w *worker) reconcile(ctx context.Context, spec proto.AppDesiredState) time
 		return 0 // superseded by a change; the next pass takes it
 	}
 	w.closeEndpoint()
-	w.report(spec, proto.AppFailed, code, message)
+	failed := proto.AppStatus{ID: w.id, State: proto.AppFailed, Generation: spec.Generation, Code: code, Message: message}
+	if code == proto.ErrorAppUnhealthy && w.lastProbe != nil {
+		// What the probe saw last: a developer tells a 401 (the health
+		// path wants an identity) from a refused connection (the app
+		// listens elsewhere). The container stays until the next attempt
+		// replaces it, so its logs can be read meanwhile.
+		seen := *w.lastProbe
+		failed.Probe = &seen
+	}
+	w.emit(failed)
 	return w.backoff()
 }
 
@@ -217,6 +227,19 @@ func exitMessage(st runtime.Status) string {
 // report sends a status of the instance as spec describes it.
 func (w *worker) report(spec proto.AppDesiredState, state, code, message string) {
 	w.emit(proto.AppStatus{ID: w.id, State: state, Generation: spec.Generation, Code: code, Message: message})
+}
+
+// reportWaiting reports that the container runs and the agent waits for it
+// to answer its probe; seen is what the probe saw last (nil: not yet).
+func (w *worker) reportWaiting(spec proto.AppDesiredState, seen *proto.AppProbe) {
+	st := proto.AppStatus{ID: w.id, State: proto.AppStarting, Generation: spec.Generation, Step: proto.AppStepAwaitingHealth,
+		Message: "waiting for the app to answer " + probeTarget(spec)}
+	if seen != nil {
+		copied := *seen
+		st.Probe = &copied
+		st.Message += " (last: " + probeText(copied) + ")"
+	}
+	w.emit(st)
 }
 
 func (w *worker) reportProgress(spec proto.AppDesiredState, message string, fraction float64, done, total int64) {

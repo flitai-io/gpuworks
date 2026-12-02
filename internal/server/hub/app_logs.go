@@ -12,11 +12,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-// OpenAppJobLogs opens a logtail stream for a job run's container. An agent
-// that answers (proto.CapAppJobLogsAnswer) is asked to, and its answer is
-// read here: a coded answer comes back with no stream, otherwise the stream
-// positioned at the first log byte. Any other agent's stream is returned as
-// is, with an empty answer.
+// OpenAppJobLogs opens a logtail stream for the container of a job run or
+// an app instance (runID is either ID; the agent tells them apart). An
+// agent that answers (proto.CapAppJobLogsAnswer) is asked to, and its
+// answer is read here: a coded answer comes back with no stream, otherwise
+// the stream positioned at the first log byte. Any other agent's stream is
+// returned as is, with an empty answer.
 func (h *Hub) OpenAppJobLogs(ctx context.Context, nodeUUID, runID string) (proto.AppLogsAnswer, net.Conn, error) {
 	s := h.session(nodeUUID)
 	if s == nil {

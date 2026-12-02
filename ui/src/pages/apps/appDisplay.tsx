@@ -5,7 +5,7 @@ import { Notice } from "../../ui-kit/Notice";
 import { Progress } from "../../ui-kit/Progress";
 import { apiErrorText } from "../../apiError";
 import { localizedText } from "../../i18n/localizedText";
-import type { AppInstance, AppText } from "../../appsApi";
+import type { AppInstance, AppProbe, AppText } from "../../appsApi";
 
 // How each instance state reads; a state the console does not know shows as written.
 const STATE_TONES: Record<string, BadgeStatus> = {
@@ -56,16 +56,52 @@ export function appFailureText(t: TFunction, instance: Pick<AppInstance, "code" 
   return t(`apiError.${instance.code}`, { ns: "common", defaultValue: instance.message || instance.code });
 }
 
-/** Why the instance failed: the code's text, the node's detail when it adds something, and the code. */
-export function AppFailure({ instance }: { instance: Pick<AppInstance, "state" | "code" | "message"> }) {
+/** What a starting instance is doing, in the reader's language; "" when it is not starting. */
+export function appStepText(t: TFunction, instance: Pick<AppInstance, "state" | "step">): string {
+  if (instance.state !== "starting" || !instance.step) return "";
+  return t(`step.${instance.step}`, { ns: "apps", defaultValue: instance.step });
+}
+
+/** The probe's lines: what it asks, what it saw last, and the server's hint about it. */
+export function AppProbeFacts({ probe }: { probe: AppProbe }) {
+  const { t } = useTranslation("apps");
+  let seen: string;
+  if (probe.status > 0) seen = t("probe.status", { status: probe.status });
+  else if (probe.error) seen = t(`probe.error.${probe.error}`, { defaultValue: probe.error });
+  else seen = t("probe.none");
+  return (
+    <div className="flex flex-col gap-1">
+      <span>{probe.path ? t("probe.target", { path: probe.path, port: probe.port }) : t("probe.targetPort", { port: probe.port })}</span>
+      <span>{seen}</span>
+      {probe.hint && <span className="text-fg-default">{t(`probe.hint.${probe.hint}`, { defaultValue: "" })}</span>}
+    </div>
+  );
+}
+
+/** What a starting instance is doing; while it waits for its health path, what the probe saw. */
+export function AppStarting({ instance }: { instance: Pick<AppInstance, "state" | "step" | "probe"> }) {
+  const { t } = useTranslation("apps");
+  const step = appStepText(t, instance);
+  if (!step) return null;
+  return (
+    <div className="flex flex-col gap-1 text-label text-fg-muted" role="status">
+      <span>{step}</span>
+      {instance.probe && <AppProbeFacts probe={instance.probe} />}
+    </div>
+  );
+}
+
+/** Why the instance failed: the code's text, the node's detail when it adds something, what the probe saw, and the code. */
+export function AppFailure({ instance }: { instance: Pick<AppInstance, "state" | "code" | "message"> & { probe?: AppProbe | null } }) {
   const { t } = useTranslation("apps");
   if (instance.state !== "failed" && !instance.code) return null;
   const text = appFailureText(t, instance) || appStateText(t, "failed");
   const detail = instance.message && instance.message !== text ? instance.message : undefined;
   return (
     <Notice tone="danger" title={text}>
-      {(detail || instance.code) && (
+      {(detail || instance.code || instance.probe) && (
         <div className="flex flex-col gap-1">
+          {instance.probe && <AppProbeFacts probe={instance.probe} />}
           {detail && <span className="break-words">{detail}</span>}
           {instance.code && <code>{instance.code}</code>}
         </div>

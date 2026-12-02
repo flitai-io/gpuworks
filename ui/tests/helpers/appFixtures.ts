@@ -54,6 +54,8 @@ export function instance(overrides: Partial<AppInstanceDetail> = {}): AppInstanc
     state: "running",
     code: "",
     message: "",
+    step: "",
+    probe: null,
     progress: 0,
     generation: 1,
     entry_mode: "port",

@@ -1222,6 +1222,8 @@
     "APP_PAGE_PARAMS_INVALID": "页面参数有 {{count}} 处问题，逐条列出。",
     "APP_JOB_LOGS_NONE": "任务执行 {{id}} 的 rank {{rank}} 没有日志：它的容器在节点上不存在。",
     "APP_JOB_LOGS_UNAVAILABLE": "节点读不到任务执行 {{id}} 的 rank {{rank}} 的日志。",
+    "APP_INSTANCE_LOGS_NONE": "应用实例 {{id}} 没有日志：它的容器在节点上不存在。",
+    "APP_INSTANCE_LOGS_UNAVAILABLE": "应用实例 {{id}} 所在的节点读不到它的日志。",
     "APPS_NOT_CONFIGURED": "此服务器未提供应用功能。",
     "NODE_DELETE_HAS_APPS": "该节点上有应用实例，请先删除它们再删除节点。"
   },

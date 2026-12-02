@@ -15,8 +15,8 @@ import { decodeLogEvent } from "../../logStream";
  */
 export type LogStreamEnd = { kind: "ended"; lines: number } | { kind: "none" } | { kind: "failed"; error: Error } | { kind: "aborted" };
 
-/** The server's answer for a rank whose container does not exist. */
-export const LOGS_NONE = "APP_JOB_LOGS_NONE";
+/** The server's answers for a container that does not exist (a job run's rank, an app instance). */
+export const LOGS_NONE: readonly string[] = ["APP_JOB_LOGS_NONE", "APP_INSTANCE_LOGS_NONE"];
 
 /**
  * SSEDecoder turns the bytes of an SSE answer into its events' data, one
@@ -85,7 +85,7 @@ export async function streamRunLogs(path: string, onLine: (line: string) => void
     const res = await fetch(path, { credentials: "include", headers: { Accept: "text/event-stream" }, signal });
     if (!res.ok) {
       const error = await localizedResponseError(res, `${path}: ${res.status}`);
-      if (error instanceof APIError && error.code === LOGS_NONE) return { kind: "none" };
+      if (error instanceof APIError && LOGS_NONE.includes(error.code)) return { kind: "none" };
       return { kind: "failed", error };
     }
     if (!res.body) return { kind: "ended", lines };

@@ -1222,6 +1222,8 @@
     "APP_PAGE_PARAMS_INVALID": "The page's parameters have {{count}} problems; each is listed.",
     "APP_JOB_LOGS_NONE": "Rank {{rank}} of job execution {{id}} has no logs: its container does not exist on the node.",
     "APP_JOB_LOGS_UNAVAILABLE": "The node could not read the logs of rank {{rank}} of job execution {{id}}.",
+    "APP_INSTANCE_LOGS_NONE": "App instance {{id}} has no logs: its container does not exist on its node.",
+    "APP_INSTANCE_LOGS_UNAVAILABLE": "The node of app instance {{id}} could not read its logs.",
     "APPS_NOT_CONFIGURED": "Apps are not available on this server.",
     "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node."
   },

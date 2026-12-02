@@ -84,6 +84,10 @@ type Instance struct {
 	State   string
 	Code    string
 	Message string
+	// Step is what a starting instance is doing (proto.AppStep*) and Probe
+	// what its health probe last saw (zero: nothing), as its node reported.
+	Step  string
+	Probe proto.AppProbe
 	// EntryPort is the server port in front of the web interface; 0 while
 	// none is assigned.
 	EntryPort   int

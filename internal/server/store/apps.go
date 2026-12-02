@@ -93,11 +93,20 @@ func (s *Store) PutApp(app approw.App) (approw.PutResult, error) {
 // pending its node's report unless the node is offline, the old failure
 // cleared.
 func newGeneration(now time.Time) map[string]any {
-	return map[string]any{
+	updates := map[string]any{
 		"generation": gorm.Expr("generation + 1"),
 		"state":      gorm.Expr("CASE WHEN state = ? THEN state ELSE ? END", approw.StateNodeOffline, approw.StatePending),
-		"code":       "", "message": "", "updated_at": now,
+		"updated_at": now,
 	}
+	clearObservation(updates)
+	return updates
+}
+
+// clearObservation adds to updates the clearing of what the node last
+// reported beside the state: the failure, the step and the probe.
+func clearObservation(updates map[string]any) {
+	updates["code"], updates["message"] = "", ""
+	updates["step"], updates["probe_status"], updates["probe_error"] = "", 0, ""
 }
 
 // AppByName returns one installed app, or ErrNotFound.

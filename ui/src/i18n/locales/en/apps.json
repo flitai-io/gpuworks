@@ -154,6 +154,32 @@
     "removing": "Removing"
   },
   "pullingPercent": "Pulling image {{percent}}%",
+  "step": {
+    "creating_container": "Creating the container",
+    "awaiting_health": "Waiting for the app to answer"
+  },
+  "probe": {
+    "target": "Probing {{path}} on port {{port}}",
+    "targetPort": "Probing a connection to port {{port}}",
+    "none": "No answer yet",
+    "status": "Last answer: HTTP {{status}}",
+    "error": {
+      "connection_refused": "Last try: connection refused",
+      "connection_reset": "Last try: closed without an answer",
+      "timeout": "Last try: no answer in time",
+      "other": "Last try: the connection failed"
+    },
+    "hint": {
+      "identity": "Answer the health path without asking who is signed in.",
+      "base_path": "Answer the health path at the root of the port, not only below the base path.",
+      "listen": "Listen on the address and port the platform gives (its web variables).",
+      "slow": "The app answers too slowly; read its logs."
+    }
+  },
+  "logs": {
+    "title": "Logs",
+    "gone": "No logs: the container is not created yet or was removed."
+  },
   "entry": {
     "path": "Opens in the console at",
     "port": "Opens on entry port {{port}}",

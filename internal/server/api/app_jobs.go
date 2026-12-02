@@ -217,6 +217,25 @@ func (a *apiHandlers) appJobRunLogs(w http.ResponseWriter, r *http.Request) {
 		writeAppJobErr(w, err)
 		return
 	}
+	params := map[string]any{"id": id, "rank": rank}
+	a.streamAppLogs(w, r, nodeUUID, id, func(answer proto.AppLogsAnswer) {
+		if answer.Code == proto.ErrorAppJobLogsNone {
+			writeProductError(w, http.StatusNotFound, proto.ErrorAppJobLogsNone,
+				fmt.Sprintf("rank %d of job run %s has no logs: its container does not exist on the node", rank, id), params)
+			return
+		}
+		writeProductError(w, http.StatusServiceUnavailable, proto.ErrorAppJobLogsUnavailable,
+			fmt.Sprintf("the node could not read the logs of rank %d of job run %s: %s", rank, id, answer.Message), params)
+	})
+}
+
+// streamAppLogs streams over SSE the container logs of ref (an app
+// instance ID or a job run ID) on node nodeUUID, through the node's logtail
+// stream: the last 200 lines, then what follows until the container exits
+// or the client hangs up. A node without the stream is 503; a node that
+// answered with a code (no container, logs unreadable) is answered by
+// refuse, before anything is streamed.
+func (a *apiHandlers) streamAppLogs(w http.ResponseWriter, r *http.Request, nodeUUID, ref string, refuse func(proto.AppLogsAnswer)) {
 	if a.d.NodeStreams == nil {
 		writeErr(w, http.StatusServiceUnavailable, errNoLogtail)
 		return
@@ -226,21 +245,13 @@ func (a *apiHandlers) appJobRunLogs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, errStreamingUnsupported)
 		return
 	}
-	answer, conn, err := a.d.NodeStreams.OpenAppJobLogs(r.Context(), nodeUUID, id)
+	answer, conn, err := a.d.NodeStreams.OpenAppJobLogs(r.Context(), nodeUUID, ref)
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err)
 		return
 	}
-	params := map[string]any{"id": id, "rank": rank}
-	switch answer.Code {
-	case "":
-	case proto.ErrorAppJobLogsNone:
-		writeProductError(w, http.StatusNotFound, proto.ErrorAppJobLogsNone,
-			fmt.Sprintf("rank %d of job run %s has no logs: its container does not exist on the node", rank, id), params)
-		return
-	default:
-		writeProductError(w, http.StatusServiceUnavailable, proto.ErrorAppJobLogsUnavailable,
-			fmt.Sprintf("the node could not read the logs of rank %d of job run %s: %s", rank, id, answer.Message), params)
+	if answer.Code != "" {
+		refuse(answer)
 		return
 	}
 	defer conn.Close()

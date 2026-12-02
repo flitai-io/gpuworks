@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import { formatTime } from "../../i18n/datetime";
 import type { AppCatalogEntry, AppInstance } from "../../appsApi";
-import { AppStateBadge, appFailureText, useAppText } from "./appDisplay";
+import { AppStateBadge, appFailureText, appStepText, useAppText } from "./appDisplay";
 import { appInstancePath } from "./appEntry";
 import type { useInstanceActions } from "./useInstanceActions";
 
@@ -59,6 +59,7 @@ export default function AppInstancesTable({ instances, catalog, loading, error, 
         <div className="flex min-w-0 flex-col gap-1">
           <span><AppStateBadge instance={row} /></span>
           {row.code && <span className="truncate text-label text-fg-danger" title={appFailureText(t, row)}>{appFailureText(t, row)}</span>}
+          {!row.code && appStepText(t, row) && <span className="truncate text-label text-fg-muted">{appStepText(t, row)}</span>}
         </div>
       ),
     },

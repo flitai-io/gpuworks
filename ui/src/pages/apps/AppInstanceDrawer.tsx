@@ -12,9 +12,10 @@ import { formatTime } from "../../i18n/datetime";
 import { appsApi, type AppInstance, type AppInstanceDetail, type AppJob } from "../../appsApi";
 import AppAccessInfo from "./AppAccessInfo";
 import AppDataDirs from "./AppDataDirs";
-import { AppFailure, AppPullProgress, AppStateBadge, appsDocsURL, useAppText } from "./appDisplay";
+import { AppFailure, AppPullProgress, AppStarting, AppStateBadge, appsDocsURL, useAppText } from "./appDisplay";
 import { appEntry, appInstancePath } from "./appEntry";
 import AppInstanceJobs from "./jobs/AppInstanceJobs";
+import { ContainerLogs } from "./jobs/AppJobRunLogs";
 import type { useInstanceActions } from "./useInstanceActions";
 
 // How often an open drawer refreshes the instance (state, pull progress, sandbox).
@@ -58,6 +59,7 @@ function InstanceDetail({ instance, actions, onChanged }: {
         <div className="flex flex-col gap-3">
           <span><AppStateBadge instance={instance} /></span>
           <AppPullProgress instance={instance} />
+          <AppStarting instance={instance} />
           <AppFailure instance={instance} />
           {!container && can("run_jobs") && <Notice tone="info" title={tJobs("jobs.jobsOnly")} />}
           <div className="flex flex-wrap gap-2">
@@ -105,8 +107,21 @@ function InstanceDetail({ instance, actions, onChanged }: {
   );
 }
 
-/** The drawer's tabs: the instance, and its jobs with their runs. */
-export type InstanceTab = "overview" | "jobs";
+/** The drawer's tabs: the instance, its jobs with their runs, and its container's logs. */
+export type InstanceTab = "overview" | "jobs" | "logs";
+
+/**
+ * The instance's container logs. The stream is read again whenever the
+ * container may have changed: a new generation, or a new state (a started,
+ * restarted or failed attempt).
+ */
+function InstanceLogs({ instance }: { instance: AppInstanceDetail }) {
+  const { t } = useTranslation("apps");
+  return (
+    <ContainerLogs path={appsApi.logsPath(instance.id)} streamKey={`${instance.generation}:${instance.state}`}
+      gone={t("logs.gone")} />
+  );
+}
 
 /**
  * AppInstanceDrawer is one instance's details: its state and the actions
@@ -164,6 +179,8 @@ export default function AppInstanceDrawer({ id, jobs, tab, onTabChange, openRun,
               onRunJob={(job) => onRunJob(data, job)} refreshKey={runsKey} pollMs={runsPollMs} />
           ) : overview,
         },
+        // Only an instance that runs a container has logs.
+        ...(container && data ? [{ key: "logs", label: t("logs.title"), children: <InstanceLogs instance={data} /> }] : []),
       ]} />
   );
 }

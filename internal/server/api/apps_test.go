@@ -174,6 +174,7 @@ func TestAppsRoutesNeedAnAdministrator(t *testing.T) {
 		{http.MethodPost, "/api/v1/app-instances/app-0123456789ab/gateway-key/reveal"},
 		{http.MethodPost, "/api/v1/app-instances/app-0123456789ab/gateway-key/reset"},
 		{http.MethodPost, "/api/v1/app-instances/app-0123456789ab/ticket"},
+		{http.MethodGet, "/api/v1/app-instances/app-0123456789ab/logs"},
 	} {
 		if rec := r.do("", route[0], route[1], ""); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a session: %d", route[0], route[1], rec.Code)

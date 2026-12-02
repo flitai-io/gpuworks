@@ -40,6 +40,14 @@ type AppInstance struct {
 	State   string `gorm:"size:16;not null"`
 	Code    string `gorm:"size:64;not null;default:''"`
 	Message string `gorm:"size:512;not null;default:''"`
+	// Step, ProbeStatus and ProbeError belong to the same observation: what
+	// a starting instance is doing (proto.AppStep*) and what its health
+	// probe last saw (proto.AppProbe: an HTTP status, or the class of the
+	// connection error), kept with an APP_UNHEALTHY failure too. Cleared
+	// whenever State, Code and Message are.
+	Step        string `gorm:"size:32;not null;default:''"`
+	ProbeStatus int    `gorm:"not null;default:0"`
+	ProbeError  string `gorm:"size:32;not null;default:''"`
 	// EntryPort is the server port in front of the web interface; 0 while
 	// none is assigned. Unique among assigned ports (a partial index).
 	EntryPort   int `gorm:"not null;default:0"`
