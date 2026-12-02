@@ -442,6 +442,7 @@ core-test:
   # index, the coverage inventory) run in core-vet: they take seconds and do
   # not need the test compile, so the longest job carries tests only.
   script:
+    - apt-get -qq update && apt-get install -y --no-install-recommends python3-jinja2 python3-yaml
     - make seed-manifest
     - SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build
     - if [ "${CHECK_CORE_IMAGE_SHELLCHECK:-}" = 1 ]; then ./scripts/test_slurmboot_shellcheck.sh; fi
