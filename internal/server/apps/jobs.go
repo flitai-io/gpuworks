@@ -262,7 +262,7 @@ func resolveRun(app approw.App, spec *appspec.Spec, svc *appspec.Service, inst a
 		sort.SliceStable(problems, func(i, j int) bool { return problems[i].Path < problems[j].Path })
 		return appspec.Resolved{}, nil, &paramsInvalid{
 			ProductError: messages.NewProductError(messages.ErrorAppJobParamsInvalid,
-				fmt.Sprintf("the job's parameters have %d problems", len(problems)), map[string]any{"count": len(problems)}),
+				"the job's parameters have "+problemCount(len(problems)), map[string]any{"count": len(problems)}),
 			Problems: problemsDTO(problems),
 		}
 	}

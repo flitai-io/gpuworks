@@ -87,8 +87,16 @@ func (c *specCache) forget(name string) {
 func unresolved(problems []appspec.Problem) error {
 	first := problems[0]
 	return messages.NewProductError(messages.ErrorAppSpecUnresolved,
-		fmt.Sprintf("the app file does not resolve: %s (%d problems)", first.String(), len(problems)),
+		fmt.Sprintf("the app file does not resolve: %s (%s)", first.String(), problemCount(len(problems))),
 		map[string]any{"count": len(problems), "first": first.Code})
+}
+
+// problemCount is "1 problem" or "<n> problems", for an English fallback.
+func problemCount(n int) string {
+	if n == 1 {
+		return "1 problem"
+	}
+	return strconv.Itoa(n) + " problems"
 }
 
 // installed reads an installed app and its spec.
@@ -189,8 +197,8 @@ func unchangedNotice(spec *appspec.Spec, before map[string]approw.Instance) (*dt
 	return &dto.AppImportNotice{
 		Code:   messages.NoticeAppImportUnchanged,
 		Params: map[string]string{"app": spec.Name, "instances": count},
-		Message: "the file of app " + spec.Name + " is the one installed; nothing was replaced and none of its " + count +
-			" instances was restarted (a node that holds the image's tag does not pull it again: restart the instances to run an image rebuilt under the same tag)",
+		Message: "the file of app " + spec.Name + " is the one installed; nothing was replaced and no instance was restarted " +
+			"(a node that holds the image's tag does not pull it again: restart the instances to run an image rebuilt under the same tag)",
 	}, restart
 }
 

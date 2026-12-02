@@ -47,7 +47,7 @@ func TestReimportOnTheWire(t *testing.T) {
 	rec = r.do(r.session, http.MethodPost, "/api/v1/app-catalog", importBody(appsWebApp, false))
 	want := `"created":false,"recreated":0,"recreated_instances":[],` +
 		`"notice":{"code":"APP_IMPORT_UNCHANGED","params":{"app":"hello","instances":"1"},"message":"the file of app hello is the one installed; ` +
-		`nothing was replaced and none of its 1 instances was restarted (a node that holds the image's tag does not pull it again: ` +
+		`nothing was replaced and no instance was restarted (a node that holds the image's tag does not pull it again: ` +
 		`restart the instances to run an image rebuilt under the same tag)"},` +
 		`"restart_instances":[{"id":"` + inst.ID + `","name":"hello","assigned":[]}]}`
 	if rec.Code != http.StatusOK || !strings.HasSuffix(strings.TrimSpace(rec.Body.String()), want) {
@@ -57,8 +57,8 @@ func TestReimportOnTheWire(t *testing.T) {
 	withData := strings.Replace(appsWebApp, "services:\n", "  data: {prefer: shared}\nservices:\n", 1) +
 		"    volumes:\n      - ${GPUWORKS_INSTANCE_DATA:-./data}:/data\n"
 	rec = r.do(r.session, http.MethodPost, "/api/v1/app-catalog", importBody(withData, false))
-	want = `{"code":"APP_INSTANCES_LACK_STORAGE","error":"app hello now keeps data, but instances hello were created without a storage: ` +
-		`delete and recreate them with a storage, or keep the earlier declaration","instances":[{"id":"` + inst.ID + `","name":"hello","lacks":["storage"]}],` +
+	want = `{"code":"APP_INSTANCES_LACK_STORAGE","error":"app hello now keeps data, but instance hello was created without a storage: ` +
+		`delete and recreate it with a storage, or keep the earlier declaration","instances":[{"id":"` + inst.ID + `","name":"hello","lacks":["storage"]}],` +
 		`"params":{"app":"hello","count":1,"instances":"hello"}}`
 	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("data without a storage: %d %s\nwant %s", rec.Code, rec.Body, want)

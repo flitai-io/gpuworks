@@ -62,9 +62,13 @@ func (s *Service) contentPorts(app string, spec *appspec.Spec, instances []appro
 			names = append(names, l.Name)
 		}
 		list := strings.Join(names, ", ")
+		which := "instances " + list + " were created without a storage: delete and recreate them"
+		if len(lacking) == 1 {
+			which = "instance " + list + " was created without a storage: delete and recreate it"
+		}
 		return nil, &instancesLack{
 			ProductError: messages.NewProductError(messages.ErrorAppInstancesLackStorage,
-				fmt.Sprintf("app %s now keeps data, but instances %s were created without a storage: delete and recreate them with a storage, or keep the earlier declaration", app, list),
+				fmt.Sprintf("app %s now keeps data, but %s with a storage, or keep the earlier declaration", app, which),
 				map[string]any{"app": app, "count": len(lacking), "instances": list}),
 			Instances: lacking,
 		}
