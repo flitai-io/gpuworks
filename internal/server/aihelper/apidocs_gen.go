@@ -59,6 +59,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/app-instances/{}/logs": "实例容器的日志（SSE）：最后 200 行，然后继续跟随到容器退出；走任务执行日志的同一条节点日志流，节点不在线回 503。失败的容器留在节点上，直到下一次尝试、重启、停止或删除替换或删除它；容器在节点上不存在时（还在拉镜像、没拉下来、实例已停止）回 404 `APP_INSTANCE_LOGS_NONE`（`params`：`id`），节点读不到日志时回 503 `APP_INSTANCE_LOGS_UNAVAILABLE`；没有这个实例 404 `APP_INSTANCE_NOT_FOUND`",
 
+	"/api/v1/app-job-runs": "全部任务执行，新的在前：`?app=&instance=&job=&state=`（可重复或逗号分隔）`&node=<节点 UUID，有 rank 在其上的>&limit=1..200&cursor=<上一页的 next>`；`{items:[同上], next}`，`next` 为空串表示最后一页；不认识的状态、节点、游标与 `group`（这一版的任务执行没有分组）回 400 `LIST_FILTER_INVALID`",
+
 	"/api/v1/app-job-runs/{}": "一个任务执行，同列表里的一项",
 
 	"/api/v1/app-job-runs/{}/logs": "一个 rank 的容器日志（SSE），`?rank=N` 默认 0（不是非负整数回 400 `FIELD_INVALID`，执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：最后 200 行，运行中继续跟随到容器退出；走实例日志的同一条节点日志流，节点不在线回 503。容器在任务执行删除之前一直保留；这个 rank 的容器在节点上不存在（从未创建，例如镜像没拉下来；或已删除）时回 404 `APP_JOB_LOGS_NONE`（`params`：`id`、`rank`），而不是把容器运行时的报错当日志行；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE`",
@@ -259,6 +261,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/nodes/{}/networks": "节点每个角色解析到的网络（网卡/IP/HCA/提示）、管理网（地址、NAT、关闭的角色）与上报的网卡、RDMA 端口清单（带最近两分钟的收发速率）和加速卡网口清单（`accelerator_ports`）",
 
+	"/api/v1/nodes/{}/occupants": "节点上在跑的东西：`{items:[{kind,id,name,link,parent,cards,ports,state,state_label,started_at}], unavailable}`。`kind` 为 `inference_instance`（推理实例，`cards` 是它的卡，`ports` 是它的 API 端口）、`app_instance`（应用实例，不占卡，`ports` 是它在节点上的网页与网关端口）、`app_job_run`（还没结束的任务执行，`cards` 是它在这个节点上的卡，多节点执行的 rank 0 带 master 端口）；后两种只对管理员。节点不存在回 404",
+
 	"/api/v1/nodes/{}/pull-proxy": "节点使用的代理：`proxy`（首个选中它的代理条目，形同 `/pull/proxies` 的一项；没有条目选中时为 `null`，节点 agent 用自身环境）与 `runtime`：运行时类型，docker 节点另有 dockerd 实际使用的代理、与该条目是否一致（`applied`；节点没有代理时比较 systemd 当前加载的配置 `configured_*` 与实际值）、live-restore、`daemon.json` 是否也配了代理，以及 agent 的权限（`root` / `sudo` / `none`）",
 
 	"/api/v1/nodes/{}/replicas": "节点上仍在运行的实例与驱逐对它的处理：`{\"scheduling\", \"items\": [{\"instance\", \"deployment_id\", \"deployment\", \"state\", \"kind\"}]}`，`kind` 为 `pool`（迁到别的节点）、`pinned`（部署只钉在这台，等待）或 `named`（多机、PD 的 rank：驱逐时先在别的节点起替代，运行后切过去，没有节点可去则等待；强制驱逐才立即撤下）；已停止、已失败的实例不列。驱逐时还可返回 `drain_reason`（最近的结构化调度反馈）、`drain_reason_at`、`drain_message`（其他节点最近一次失败尝试的英文信息）与 `drain_failure`（该尝试的结构化失败原因，形状同实例的 `runtime_failure`；旧尝试缺省）。这些是现有观测，不是新的驱逐状态；反馈时间用于辨别历史记录。 驱逐时还可返回顶层 `drain_offline`，表示当前 agent 连接已离线，退役和容器移除尚无法确认；重连后此标记清除。",
@@ -364,6 +368,8 @@ var routeDocs = map[string]string{
 	"/api/v1/storages/{}/files/download": "下载文件或目录：`?node_uuid=&path=&format=zip|tar.gz`。文件原样返回（`Content-Length`、`application/octet-stream`）；目录边打包边传（默认 zip，`application/zip` 或 `application/gzip`，无 `Content-Length`），符号链接跳过并在包内 `SKIPPED_SYMLINKS.txt` 列出；`Content-Disposition: attachment` 带文件名（目录加 `.zip`/`.tar.gz`）。开始传字节之前的错误返回 JSON，之后出错直接断开连接。存储停用时仍可下载",
 
 	"/api/v1/storages/{}/model-files": "存储里的模型文件：共享存储每个模型一行，本地存储与 `nfs_cache` 的节点缓存每台节点一行（含最近使用时间与绑定的部署）",
+
+	"/api/v1/tasks": "一页任务，新的在前：`?category=submitted|system`（默认 `submitted`；`system` 只对管理员，其他用户 403 `ADMINISTRATOR_REQUIRED`）`&kind=`、`&phase=`（可重复或逗号分隔）`&node=<节点 UUID>&q=<标题文字>&since=<RFC 3339>&limit=1..100&cursor=<上一页的 next>`。列出全部进行中的任务和 `since`（默认 7 天前）之后创建的已结束任务。不认识的 `category`、`kind`（包括调用者看不到的种类）、`phase`、`cursor` 回 400 `LIST_FILTER_INVALID`（`params.name`、`params.value`），`limit`、`since` 不合法回 400 `FIELD_INVALID`，节点不存在回 404。响应 `{items, next, kinds:[{kind,label}], unavailable:[kind]}`：`next` 为空串表示最后一页；`kinds` 是这个分类里调用者能看到的种类；`unavailable` 是这次没能读到的种类（页面不完整）。`items[]` 见下表",
 
 	"/api/v1/telemetry/export": "网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态)",
 

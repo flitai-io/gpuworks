@@ -72,6 +72,7 @@
 - [节点失联重调度](how-to/node-failover.md)
 - [运行批处理任务：Batch API 与控制台](how-to/batch-api.md)
 - [安装应用并运行实例](how-to/run-apps.md)
+- [在任务中心查看所有任务](how-to/task-center.md)
 
 **运维与评测**
 
