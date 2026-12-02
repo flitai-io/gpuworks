@@ -64,7 +64,7 @@ function mount(entry: string) {
 
 const fill = (text: string, values: Record<string, unknown>) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{{${k}}}`, String(v)), text);
 const opened = (overrides: Record<string, unknown> = {}) => ({
-  instance: instance({ name: "burn", app: "gpu-burn", entry_mode: "path", entry_path: "/app/burn/", entry_port: 0 }),
+  instance: instance({ name: "burn", app: "acceptance", entry_mode: "path", entry_path: "/app/burn/", entry_port: 0 }),
   page: "run", title: { en: "Burn-in run", zh: "烤机运行" }, path: "/run", query: "id=r%201", ...overrides,
 });
 const refusal = (code: string, params: Record<string, unknown>, extra: Record<string, unknown> = {}) =>

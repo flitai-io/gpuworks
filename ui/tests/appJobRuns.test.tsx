@@ -178,7 +178,7 @@ test("a run's details: parameters as given, facts, results link, and logs as the
   assert.ok(within(params).getByText("MODE"));
   assert.ok(within(params).getByText("fp32"));
   assert.ok(within(params).getByText("SECONDS"));
-  assert.ok(within(details).getByText("gpuworks/app-gpu-burn:0.1.0"));
+  assert.ok(within(details).getByText("gpuworks/app-acceptance:0.2.0"));
   assert.equal(within(details).getByRole("link", { name: j.runs.openResults }).getAttribute("href"), "/apps/instances/inst-1");
   await waitFor(() => assert.deepEqual(logs.seen, ["/api/v1/app-job-runs/jobrun-000000000001/logs text/event-stream"]));
   logs.send("data: burning GPU 0\n\ndata: GPU 0: OK\n");

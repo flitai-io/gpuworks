@@ -1,0 +1,217 @@
+name: acceptance
+x-gpuworks:
+  schema: 2
+  title:
+    en: "Acceptance tests"
+    zh: "验收测试"
+  description:
+    en: "Hardware acceptance tests for GPU nodes, one job per check. Burn in: load every assigned GPU with gpu-burn for a set time and fail if any GPU computes a wrong result, dies or is reported faulty. Collective test: measure collective communication (all-reduce, all-gather, ...) across the assigned GPUs with nccl-tests, on one node or several, and check every result. The app's page lists the runs of every check with their results and logs."
+    zh: "GPU 节点的硬件验收测试，每项检查一个任务。烤机：用 gpu-burn 让分配到的每张 GPU 满载一段时间，任何一张 GPU 算错、掉卡或被判为 FAULTY 即失败。集合通信测试：用 nccl-tests 测量分配到的 GPU 之间的集合通信（all-reduce、all-gather 等），单节点或多节点均可，并校验每个结果。应用页面列出各项检查的历次运行、结果和日志。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: gpuworks/app-acceptance:0.2.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    command: ["acceptance-app", "serve", "--data", "/data"]
+    environment:
+      GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data:ro
+    x-gpuworks:
+      web:
+        health_path: /healthz
+        base_path: true
+        pages:
+          - key: run
+            path: /run
+            title:
+              en: "Acceptance test run"
+              zh: "验收测试运行"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Run ID"
+                  zh: "运行 ID"
+      api:
+        - name: runs
+          path: /api/runs
+          methods: [GET, HEAD]
+          title:
+            en: "Acceptance test runs"
+            zh: "验收测试运行记录"
+          description:
+            en: "GET /api/runs lists the runs of every check, newest first, each with its kind (the job that wrote it: burn or all-reduce) and its result.json (null while running); ?kind=<job> keeps one kind. GET /api/runs/<id> is one run with the end of its log."
+            zh: "GET /api/runs 按时间倒序列出各项检查的运行记录，每条带 kind（写它的任务：burn 或 all-reduce）和 result.json（运行中为 null）；?kind=<任务名> 只列一种。GET /api/runs/<id> 是一次运行及其日志末尾。"
+      volume_labels:
+        /data:
+          en: "Run records (read-only)"
+          zh: "运行记录（只读）"
+  burn:
+    image: gpuworks/app-acceptance:0.2.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "burn", "--data", "/data"]
+    environment:
+      DURATION: ${DURATION:-600}
+      MEMORY_PERCENT: ${MEMORY_PERCENT:-90}
+      PRECISION: ${PRECISION:-single}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records: runs/burn/<id>/result.json and output.log"
+          zh: "运行记录：runs/burn/<id>/result.json 与 output.log"
+      job:
+        title:
+          en: "Burn in"
+          zh: "烤机"
+        description:
+          en: "Run gpu-burn on every assigned GPU for DURATION seconds. Exits non-zero if any GPU is faulty, counts a wrong result, dies or does no work."
+          zh: "在分配到的每张 GPU 上运行 gpu-burn，持续 DURATION 秒。任何一张 GPU 被判为 FAULTY、出现错误结果、掉卡或没有完成计算，任务即以非零退出。"
+        gpus:
+          min: 1
+          exclusive: true
+        params:
+          - name: DURATION
+            type: int
+            default: 600
+            min: 10
+            max: 604800
+            required: true
+            title:
+              en: "Duration (seconds)"
+              zh: "时长（秒）"
+            description:
+              en: "How long to load the GPUs."
+              zh: "GPU 满载的时间。"
+          - name: MEMORY_PERCENT
+            type: int
+            default: 90
+            min: 10
+            max: 100
+            title:
+              en: "GPU memory to use (%)"
+              zh: "使用的显存（%）"
+            description:
+              en: "Share of each GPU's free memory gpu-burn fills with matrices."
+              zh: "gpu-burn 用矩阵占满的、每张 GPU 空闲显存的比例。"
+          - name: PRECISION
+            type: enum
+            default: single
+            options: [single, double]
+            title:
+              en: "Precision"
+              zh: "精度"
+            description:
+              en: "single multiplies FP32 matrices, double FP64 (slow on consumer GPUs)."
+              zh: "single 做 FP32 矩阵乘，double 做 FP64（消费级显卡上很慢）。"
+  all-reduce:
+    image: gpuworks/app-acceptance:0.2.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "all-reduce", "--data", "/data"]
+    environment:
+      TEST: ${TEST:-all_reduce}
+      MIN_BYTES: ${MIN_BYTES:-8}
+      MAX_BYTES: ${MAX_BYTES:-128M}
+      ITERS: ${ITERS:-20}
+      CHECK: ${CHECK:-true}
+      NNODES: ${NNODES:-1}
+      NODE_RANK: ${NODE_RANK:-0}
+      MASTER_ADDR: ${MASTER_ADDR:-127.0.0.1}
+      MASTER_PORT: ${MASTER_PORT:-29500}
+    shm_size: 1g
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records: runs/all-reduce/<id>/result.json and output.log"
+          zh: "运行记录：runs/all-reduce/<id>/result.json 与 output.log"
+      job:
+        title:
+          en: "Collective test"
+          zh: "集合通信测试"
+        description:
+          en: "Run one nccl-tests collective over every assigned GPU, sizes doubling from MIN_BYTES to MAX_BYTES. Exits non-zero if nccl-tests fails or, with CHECK on, any result is wrong."
+          zh: "在分配到的所有 GPU 上运行一种 nccl-tests 集合通信，消息大小从 MIN_BYTES 倍增到 MAX_BYTES。nccl-tests 出错，或开启 CHECK 时有任何结果错误，任务即以非零退出。"
+        gpus:
+          min: 1
+          exclusive: true
+        network: host
+        nodes:
+          min: 1
+          max: 64
+        params:
+          - name: TEST
+            type: enum
+            default: all_reduce
+            options: [all_reduce, all_gather, reduce_scatter, broadcast, reduce, alltoall, sendrecv]
+            title:
+              en: "Collective"
+              zh: "集合通信"
+          - name: MIN_BYTES
+            type: string
+            default: "8"
+            title:
+              en: "Smallest message"
+              zh: "最小消息"
+            description:
+              en: "Bytes, with an optional K, M or G (binary units), e.g. 8, 512K, 1M."
+              zh: "字节数，可加 K、M、G（二进制单位），如 8、512K、1M。"
+          - name: MAX_BYTES
+            type: string
+            default: "128M"
+            title:
+              en: "Largest message"
+              zh: "最大消息"
+            description:
+              en: "Bytes, with an optional K, M or G; at most 64G and not below the smallest."
+              zh: "字节数，可加 K、M、G；不超过 64G，不小于最小消息。"
+          - name: ITERS
+            type: int
+            default: 20
+            min: 1
+            max: 10000
+            title:
+              en: "Iterations per size"
+              zh: "每个大小的迭代次数"
+          - name: CHECK
+            type: bool
+            default: true
+            title:
+              en: "Check results"
+              zh: "校验结果"
+            description:
+              en: "Verify every result (nccl-tests -c 1); a wrong value fails the run."
+              zh: "校验每个结果（nccl-tests -c 1）；任何错误值都使运行失败。"

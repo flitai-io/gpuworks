@@ -14,8 +14,7 @@ import (
 // builtin is the compose file of every app the server ships. Adding an app
 // is one more <name>/compose.yaml here.
 //
-//go:embed gpu-burn/compose.yaml
-//go:embed comm-test/compose.yaml
+//go:embed acceptance/compose.yaml
 //go:embed evalscope/compose.yaml
 var builtin embed.FS
 
