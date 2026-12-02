@@ -184,14 +184,16 @@
 
 ## 第一方应用（`apps/`）
 
-按[应用格式](../reference/app-format.md)写的应用，每个目录一份 `compose.yaml` 和构建镜像的 `Dockerfile`。`acceptance` 是一个 Go 二进制（子命令 `serve` 是常驻的运行记录查看页，其余每个子命令是一个任务）。它打成自己的镜像、不经平台也能跑，所以代码不引用平台的 `internal/`（`make check-architecture` 守护，测试支撑包 `apptest` 除外）。
+按[应用格式](../reference/app-format.md)写的应用，每个目录一份 `compose.yaml` 和构建镜像的 `Dockerfile`。`acceptance` 是一个 Go 二进制（子命令 `serve` 是常驻服务：套件页面与运行记录查看页，其余每个子命令是一个任务）。它打成自己的镜像、不经平台也能跑，所以代码不引用平台的 `internal/`（`make check-architecture` 守护，测试支撑包 `apptest` 除外）。
 
 - 根包（`apps/builtin.go`）：用 `go:embed` 收下 server 自带的内置应用（`acceptance`、`evalscope`）的 `compose.yaml`（`Builtin()`），只依赖标准库；平台只在装配根 `internal/server/app` 引用它（`make check-architecture` 守护），每次启动交给 `apps.Service.SeedBuiltin`。
-- `acceptance`：硬件验收测试，每项检查一个任务，一个镜像装下全部工具，一个常驻查看页列出所有检查的运行记录（按检查分类、可筛选）。以后的检查作为新任务加进来：`main.go` 里多一个子命令、查看页多一种记录。
+- `acceptance`：硬件验收测试，每项测试一个任务，一个镜像装下全部工具；常驻服务经平台 API 运行套件（多项测试 × 多个节点），并列出所有运行记录。以后的测试作为新任务加进来：`main.go` 里多一个子命令、查看页多一种记录、`suite.TestOrder` 多一项。
   - `internal/burn`：任务 `burn` 包装 gpu-burn，按输出判定每张卡（gpu-burn 有 FAULTY 卡也以 0 退出）。
-  - `internal/allreduce`：任务 `all-reduce` 包装不带 MPI 的 nccl-tests；多机时把 `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT` 翻译成 nccl-tests 的 `NCCL_COMM_ID` 与 `NCCL_TESTS_COMM_*`。
+  - `internal/nccl`：任务 `nccl-single`、`nccl-multi`、`nccl-nic` 包装不带 MPI 的 nccl-tests；多机时把 `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT` 翻译成 nccl-tests 的 `NCCL_COMM_ID` 与 `NCCL_TESTS_COMM_*`；`nccl-nic` 关闭 P2P 与 SHM 传输，迫使节点内流量走网络传输并核对 NCCL 报告的通道传输方式。
+  - `internal/dcgm`、`internal/nvbw`、`internal/fio`、`internal/stress`：任务 `dcgm-diag`（首次运行时获取并校验固定版本的 DCGM 软件包，在容器内起 nv-hostengine）、`nvbandwidth`、`storage-fio`、`cpu-mem`，各自解析工具输出并按阈值写出检查。
+  - `internal/suite`：套件：目录（测试取自平台的任务表单字典）、预设（`presets.json`）、纯函数状态机（`Advance` 等：套件状态加分组的执行 → 下一步动作）、轮询分组并执行动作的 `Manager`、报告（矩阵、失败清单）。`internal/suiteweb` 是套件页面与 `/api/suites`，`internal/platformapi` 是平台 API 客户端，`internal/fakeplatform` 是测试用的平台 API 替身。
   - `internal/kit`：各任务共用部分：从环境变量读并校验任务参数、在独立进程组里运行被包装的工具并处理 SIGTERM、每次运行一个记录目录（`runs/<任务>/<id>/`，任务名就是记录的种类，`result.json` 原子写入并带同一个 `job`）、挂在 `GPUWORKS_BASE_PATH` 下的查看页（严格 CSP、模板转义、运行 id 先校验再经 `os.Root` 读文件，每种记录用自己的详情模板）；有 `GPUWORKS_IDENTITY_SECRET` 时只放行带平台身份头的请求（经 `apps/internal/runkit` 校验，健康检查除外）。查看页的 `/api/runs`（每条带 `kind`）与 `run?id=` 是应用给其他应用声明的 API `runs` 与页面 `run`。
-  - `internal/nvidia`：经 `nvidia-smi` 与 `CUDA_VISIBLE_DEVICES` 列出任务可见的 NVIDIA GPU。
+  - `internal/nvidia`：经 `nvidia-smi` 与 `CUDA_VISIBLE_DEVICES` 列出任务可见的 NVIDIA GPU；特权容器看到宿主机全部卡时按 `GPUWORKS_GPU_INDEXES` 选出分给它的卡。
 - `evalscope`：模型评测，常驻服务是打了补丁的 EvalScope 加我们自己的 Eval Studio（Python 包 `studio_service/`、React 前端 `studio/`，`patches/` 是对上游的补丁，`build.sh` 构建镜像 `gpuworks/app-evalscope`）。整个应用可挂在 `GPUWORKS_BASE_PATH` 下；`studio_service/evalscope_studio/entry.py` 在有 `GPUWORKS_IDENTITY_SECRET` 时校验每个请求的身份头、拒绝跨源的写请求，`security.py` 给生成的报告等 HTML 加沙箱 CSP。只有 `spec_test.go` 是 Go；前端与 Python 的测试不在 `make test` 里，命令见它的 README。
 - `internal/runkit`：Go 应用信任平台用的部分：平台身份头的校验（`VerifyIdentity`、`RequireIdentity`，账号与应用调用都认），以及平台签名方与 Python 校验实现共同测试的黄金向量（`testdata/identity_golden.json`）。只依赖标准库。`result.go` 写任务的结果文件（原子写入）并把容器里的卡号换成宿主机编号（`HostGPUIndex`）。
 - `internal/apptest`：测试支撑：用平台的 `appspec` 检查应用的 compose 文件，并核对任务声明的每个参数都经同名环境变量传给容器。

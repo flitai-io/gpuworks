@@ -849,7 +849,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 - Every detail of the format and the problem codes: [App Format](../reference/app-format.md)
 - How the platform installs, runs and calls apps: [Install Apps and Run Instances](../how-to/run-apps.md)
 - Exit statuses of `gpuworks app lint`: [CLI reference](../reference/cli.md#gpuworks-app)
-- Fuller examples: the built-in apps `evalscope` (a resident service with two interfaces, the model gateway, a code sandbox and data directories) and `acceptance` (a resident viewer plus two jobs, GPU burn-in and multi-node all-reduce), both with their sources in the repository's `apps/` directory
+- Fuller examples: the built-in apps `evalscope` (a resident service with two interfaces, the model gateway, a code sandbox and data directories) and `acceptance` (a resident service that runs its eight acceptance jobs as suites through the platform API, with result files, pages with parameters and an API for other apps), both with their sources in the repository's `apps/` directory
 
 <!-- translation-source-sha256: 53dad03b192ee6b929e5c59f275d35ccb72361cd559981cb9a23ecee9c2852aa # Build and Package Your First App -->
 <!-- translation-source-sha256: 8f224ca9a2bed4f5832b22278f8c8d0ddc20c3da1f99fbfde1b1d5c7ddaedbee ## Before You Begin -->
@@ -882,4 +882,4 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: a7aa588d43cfc039c2f01571cb41e8752563c1b7c4f35325c130fab161a2cd7b ## Packaging and Shipping -->
 <!-- translation-source-sha256: 282af9624e4d586ff9a3ba7d374832c4e0196036660a15978ebbfb6f2142dade ## Troubleshooting -->
 <!-- translation-source-sha256: 80f82ee86a51fb828949b9f3c55609d941be12cbe85ba999b902dfdceac4f6ba ## What the Platform Will Not Do for You -->
-<!-- translation-source-sha256: b6f1dddef576a81f88b651ac0b672de2b5f029dec5d28b43520ce50021c4e938 ## Next Steps -->
+<!-- translation-source-sha256: d15068516981b8568e8473e926a3e30a2cf55b35c9cc7eb3507d8655dbdde0b7 ## Next Steps -->

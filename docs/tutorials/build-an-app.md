@@ -849,4 +849,4 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 - 格式的全部细节与问题码：[应用格式](../reference/app-format.md)
 - 平台怎样安装、运行、调用应用：[安装应用并运行实例](../how-to/run-apps.md)
 - `gpuworks app lint` 的退出码：[CLI 参考](../reference/cli.md#gpuworks-app)
-- 更完整的例子：内置应用 `evalscope`（常驻服务带两个界面、模型网关、代码沙箱和数据目录）与 `acceptance`（一个常驻的查看页面，加上 GPU 烤机和多节点 all-reduce 两个任务），源码都在仓库的 `apps/` 目录
+- 更完整的例子：内置应用 `evalscope`（常驻服务带两个界面、模型网关、代码沙箱和数据目录）与 `acceptance`（常驻服务经平台 API 以套件的方式运行自己的八个验收任务，并有结果文件、带参数的页面和给其他应用的 API），源码都在仓库的 `apps/` 目录
