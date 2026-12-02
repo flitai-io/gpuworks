@@ -42,7 +42,7 @@ export function taskColumns({ t, language, kinds, filters, now, onChanged }: {
     },
     { key: "result", title: t("columns.result"), width: 220, render: (_: unknown, task) => <TaskOutcomeCell task={task} /> },
     { key: "node", title: t("columns.node"), width: 160, render: (_: unknown, task) => <TaskNode task={task} /> },
-    { key: "created_by", title: t("columns.createdBy"), width: 110, render: (_: unknown, task) => task.created_by || <span className="text-fg-muted">—</span> },
+    { key: "created_by", title: t("columns.createdBy"), width: 110, render: (_: unknown, task) => task.created_by?.username || <span className="text-fg-muted">—</span> },
     {
       key: "created_at", title: t("columns.createdAt"), width: 160,
       render: (_: unknown, task) => (

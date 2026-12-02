@@ -251,9 +251,13 @@ function navEntries() {
 
 // pageForPath mirrors navItemForPath: the menu entry owning a route's first segment.
 function pageForPath(path, entries) {
+  // Entries sharing a first segment (/apps/catalog, /apps/instances) own the paths below their whole key.
+  for (const e of entries) {
+    if (e.key.startsWith("/apps/") && (path === e.key || path.startsWith(`${e.key}/`))) return e.key;
+  }
   const section = path.split("/")[1] || "";
   for (const e of entries) {
-    if (e.key.split("/")[1] === section || e.also.includes(section)) return e.key;
+    if ((e.key.split("/")[1] === section && !e.key.startsWith("/apps/")) || e.also.includes(section)) return e.key;
   }
   if (path === "*") return "/not-found";
   return null;

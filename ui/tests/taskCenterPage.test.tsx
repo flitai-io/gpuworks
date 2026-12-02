@@ -135,7 +135,7 @@ test("a failed load names the error, keeps the table frame and retries on reques
 
 test("each row shows its kind, state, result, progress, node and cards, who made it and when", async () => {
   serve(() => answer([
-    task({ created_by: "alice" }),
+    task({ created_by: { id: 7, username: "alice" } }),
     ended({
       kind: "benchmark_run", kind_label: { en: "Evaluation run", zh: "评测运行" }, id: "7", title: "qwen sweep", link: "/evaluations?run=7", parent: null,
       node_uuid: "", node_name: "", cards: [],

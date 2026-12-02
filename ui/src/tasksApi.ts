@@ -70,7 +70,8 @@ export interface Task {
   progress: TaskProgress | null;
   result: TaskResult | null;
   cards: TaskCard[];
-  created_by: string | null;
+  /** Who created it, when its owner records that. */
+  created_by: { id: number; username: string } | null;
   created_at: string;
   started_at: string | null;
   ended_at: string | null;

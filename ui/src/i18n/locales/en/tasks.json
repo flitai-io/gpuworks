@@ -38,6 +38,7 @@
     "requests": "requests",
     "points": "points",
     "nodes": "nodes",
+    "pairs": "node pairs",
     "items": "items",
     "steps": "steps"
   },
