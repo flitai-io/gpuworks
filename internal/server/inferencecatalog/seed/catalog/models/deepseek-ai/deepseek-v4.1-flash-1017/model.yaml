@@ -525,10 +525,10 @@ specs:
   display_name_en: B200 / B300 · FP4 · 4 or 8 GPUs
   scenario: throughput
   engine: callable
-  image: gpuworks/deepinfer:774ce24-r9
+  image: gpuworks/deepinfer:7008148-r1
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/deepinfer:774ce24-r9
-  - quay.io/gpuworks/deepinfer:774ce24-r9
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/deepinfer:7008148-r1
+  - quay.io/gpuworks/deepinfer:7008148-r1
   weights:
     quantization: fp4
     sources:
@@ -592,10 +592,10 @@ specs:
   display_name_en: B200 / B300 · FP4 · 4 or 8 GPUs · Multi-node
   scenario: throughput
   engine: callable
-  image: gpuworks/deepinfer:774ce24-r9
+  image: gpuworks/deepinfer:7008148-r1
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/deepinfer:774ce24-r9
-  - quay.io/gpuworks/deepinfer:774ce24-r9
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/deepinfer:7008148-r1
+  - quay.io/gpuworks/deepinfer:7008148-r1
   weights:
     quantization: fp4
     sources:
