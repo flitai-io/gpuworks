@@ -1,9 +1,10 @@
 package engine
 
 import (
-	"gpuworks.ai/gpuworks/internal/proto"
 	"slices"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 func TestNVLinkDeviceSelectionUsesHardwareIdentity(t *testing.T) {
