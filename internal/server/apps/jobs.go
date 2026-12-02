@@ -563,7 +563,7 @@ func (s *Service) jobRunDTO(run approw.JobRun, n *names) dto.AppJobRun {
 		Cancelable: !proto.AppJobRunFinal(run.State) && run.State != proto.AppJobCanceling,
 		Deletable:  proto.AppJobRunFinal(run.State),
 		CreatedAt:  run.CreatedAt, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, UpdatedAt: run.UpdatedAt,
-		Ranks: ranksDTO(run, n),
+		Ranks: ranksDTO(run, n), ResultURL: s.resultURL(run, n),
 	}
 	if run.ExitCode != nil {
 		code := *run.ExitCode

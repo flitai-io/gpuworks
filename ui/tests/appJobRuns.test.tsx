@@ -179,6 +179,7 @@ test("a run's details: parameters as given, facts, results link, and logs as the
   assert.ok(within(params).getByText("fp32"));
   assert.ok(within(params).getByText("SECONDS"));
   assert.ok(within(details).getByText("gpuworks/app-acceptance:0.2.0"));
+  // The job names no page of its own: results open on the instance.
   assert.equal(within(details).getByRole("link", { name: j.runs.openResults }).getAttribute("href"), "/apps/instances/inst-1");
   await waitFor(() => assert.deepEqual(logs.seen, ["/api/v1/app-job-runs/jobrun-000000000001/logs text/event-stream"]));
   logs.send("data: burning GPU 0\n\ndata: GPU 0: OK\n");
@@ -198,6 +199,17 @@ test("a run's details: parameters as given, facts, results link, and logs as the
   assert.equal(within(details).getByRole("status").textContent, j.logs.stopped);
   await user.keyboard("{Escape}");
   await waitFor(() => assert.ok(!location().includes("run=")));
+});
+
+test("a run whose job names its result page opens that page with the run, as the server addresses it", async () => {
+  const run = jobRun({ result_url: "/apps/open/evalscope/run?id=jobrun-000000000001" });
+  serve(() => [run]);
+  appJobsApi.run = async () => run;
+  logStream();
+  mount(`${runsURL}&run=jobrun-000000000001`);
+  const details = await screen.findByRole("dialog", { name: fill(j.runDetails.title, { job: "Burn the GPUs", id: "jobrun-000000000001" }) });
+  const link = await within(details).findByRole("link", { name: j.runs.openResults });
+  assert.equal(link.getAttribute("href"), "/apps/open/evalscope/run?id=jobrun-000000000001");
 });
 
 // A run over two nodes whose rank 1 failed: the details list each rank's

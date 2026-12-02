@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -28,6 +29,9 @@ type Entry struct {
 	Header *Header
 	// Result is the record as the kind decoded it (a pointer to its type).
 	Result any
+	// Started is when the run started: its record's, or, before it wrote
+	// one, when its directory was made. The list is ordered by it.
+	Started time.Time
 }
 
 // Finished reports whether the run wrote its record.
@@ -112,8 +116,15 @@ func (s Store) List(job string) ([]Entry, error) {
 			out = append(out, e)
 		}
 	}
-	// Ids start with the start time: newest first across kinds.
-	slices.SortStableFunc(out, func(a, b Entry) int { return cmp.Compare(b.ID, a.ID) })
+	// Newest first across kinds, by when each run started: a platform run
+	// ID (GPUWORKS_JOB_RUN_ID) says nothing of time, unlike the IDs made
+	// off the platform.
+	slices.SortStableFunc(out, func(a, b Entry) int {
+		if c := b.Started.Compare(a.Started); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
 	return out, nil
 }
 
@@ -152,7 +163,7 @@ func (s Store) read(root *os.Root, k *Kind, id string) (Entry, error) {
 	}
 	data, err := readFile(root, path.Join(dir, ResultFile), maxResultBytes)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Entry{ID: id, Kind: k}, nil
+		return Entry{ID: id, Kind: k, Started: info.ModTime().UTC()}, nil
 	}
 	if err != nil {
 		return Entry{}, err
@@ -174,7 +185,7 @@ func (s Store) read(root *os.Root, k *Kind, id string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	return Entry{ID: id, Kind: k, Header: &h, Result: r}, nil
+	return Entry{ID: id, Kind: k, Header: &h, Result: r, Started: h.StartedAt}, nil
 }
 
 // maxResultBytes bounds result.json; a bigger one is treated as corrupt.

@@ -17,11 +17,12 @@ type Session struct {
 	now    func() time.Time
 }
 
-// Begin creates the run directory under dataDir and fills h (the Header
+// Begin creates the run directory under dataDir (its id from lookup, the
+// environment: RunID) and fills h (the Header
 // embedded in record) with the run's identity and start time.
-func Begin(dataDir, app, job string, record any, h *Header, stdout io.Writer, now func() time.Time) (*Session, error) {
+func Begin(dataDir, app, job string, record any, h *Header, stdout io.Writer, now func() time.Time, lookup func(string) (string, bool)) (*Session, error) {
 	start := now().UTC()
-	run, err := CreateRun(dataDir, job, start)
+	run, err := CreateRun(dataDir, job, start, lookup)
 	if err != nil {
 		return nil, fmt.Errorf("create the run record under %s: %w", dataDir, err)
 	}

@@ -366,6 +366,8 @@
     "APP_RANK_VARIABLE_SINGLE_NODE": "{{variable}} is given only to a job that can span several nodes; {{service}} cannot use it.",
     "APP_RANK_DEFAULT": "{{variable}} must default to {{want}} so that plain docker compose runs one node, not {{written}}.",
     "APP_PARAM_NAME_RANK_VARIABLE": "{{param}} is a variable the platform sets for multi-node runs; choose another parameter name.",
+    "APP_JOB_RESULT_PAGE_UNKNOWN": "Job {{job}}: result_page {{page}} is not a page of the resident service's web.pages.",
+    "APP_JOB_RESULT_PAGE_PARAMS": "Job {{job}}: page {{page}} must take exactly one parameter, a required string, for the run ID.",
     "APP_SHM_SIZE_INVALID": "shm_size {{value}} is not a size; write bytes, or a whole number with b, k, m, g, kb, mb or gb, such as 1g.",
     "APP_SHM_SIZE_RANGE": "shm_size {{value}} must be above 0 and at most {{max}}.",
     "APP_PARAM_NAME": "{{param}} must be an environment variable name ([A-Z][A-Z0-9_]*).",

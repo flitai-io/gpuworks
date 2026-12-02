@@ -118,6 +118,7 @@ export function jobRun(overrides: Partial<AppJobRun> = {}): AppJobRun {
     app: "evalscope",
     job: "burn",
     state: "succeeded",
+    result_url: "",
     exit_code: 0,
     failure: null,
     progress: 0,

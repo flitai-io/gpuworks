@@ -33,6 +33,16 @@ type parser struct {
 	// volumes is set when a service lists volumes, read or not: data is
 	// then expected, whatever is wrong with a volume.
 	volumes bool
+	// resultPages are the jobs' result_page references, checked once every
+	// service is read (the resident service may come after the job).
+	resultPages []resultPageRef
+}
+
+// resultPageRef is a job's x-gpuworks.job.result_page, where it is written.
+type resultPageRef struct {
+	node      *yaml.Node
+	path      string
+	job, page string
 }
 
 // Parse decodes and validates one compose file. It reports every problem it
@@ -108,6 +118,7 @@ func (p *parser) parse(data []byte) *Spec {
 		return spec
 	}
 	p.parseServices(spec, services)
+	p.checkResultPages(spec)
 	p.checkData(spec, meta)
 	p.checkPlatformDefaults()
 	return spec
@@ -236,6 +247,30 @@ func (p *parser) parseServices(spec *Spec, n *yaml.Node) {
 			}
 		}
 		spec.Services = append(spec.Services, d.svc)
+	}
+}
+
+// checkResultPages checks each job's result_page against the resident
+// service's web.pages: it names one of them, and that page takes exactly one
+// parameter, a required string, which the platform fills with the run's ID.
+func (p *parser) checkResultPages(spec *Spec) {
+	var web *Web
+	if res := spec.Resident(); res != nil {
+		web = res.Web
+	}
+	for _, ref := range p.resultPages {
+		page, ok := web.Page(ref.page)
+		if !ok {
+			p.add(ref.node, ref.path, CodeResultPageUnknown,
+				"result_page "+strconv.Quote(ref.page)+" is not a page of the resident service's x-gpuworks.web.pages",
+				"job", ref.job, "page", ref.page)
+			continue
+		}
+		if _, ok := page.RunParam(); !ok {
+			p.add(ref.node, ref.path, CodeResultPageParams,
+				"page "+ref.page+" must take exactly one parameter, a required string, for the run's ID",
+				"job", ref.job, "page", ref.page)
+		}
 	}
 }
 

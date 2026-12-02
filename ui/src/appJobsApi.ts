@@ -139,6 +139,8 @@ export interface AppJobRun {
   updated_at: string;
   /** In rank order; a single-node run has one, rank 0, which is the run itself. */
   ranks: AppJobRunRank[];
+  /** The console page that shows this run (the job's result_page with the run ID), "" when the job names none. */
+  result_url: string;
 }
 
 /**

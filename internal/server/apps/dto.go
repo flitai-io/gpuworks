@@ -99,6 +99,9 @@ type names struct {
 	store    Store
 	nodes    map[uint]approw.Node
 	storages map[uint]approw.Storage
+	// instances are the instances runs name (job_result.go); a zero row
+	// is one that is gone.
+	instances map[string]approw.Instance
 }
 
 func (n *names) node(id uint) approw.Node {

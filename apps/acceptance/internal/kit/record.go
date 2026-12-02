@@ -112,9 +112,45 @@ func (h *Header) Finish(end time.Time, s Status, reason, message string) {
 
 var runIDPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
 
-// ValidRunID reports whether id has the shape NewRunID produces. The viewer
-// refuses any other id before it touches the file system.
-func ValidRunID(id string) bool { return runIDPattern.MatchString(id) }
+// platformRunIDPattern is the ID the platform gives a job run
+// (GPUWORKS_JOB_RUN_ID), with "-r<rank>" for a rank other than 0 of a run
+// over several nodes (RunID).
+var (
+	platformRunIDPattern     = regexp.MustCompile(`^jobrun-[0-9a-f]{12}(-r[1-9][0-9]{0,3})?$`)
+	platformBaseRunIDPattern = regexp.MustCompile(`^jobrun-[0-9a-f]{12}$`)
+)
+
+// EnvJobRunID is where the platform tells a job its run's ID; it also names
+// the page that shows the run (the job's result_page), so a record kept
+// under it is the one the console opens.
+const EnvJobRunID = "GPUWORKS_JOB_RUN_ID"
+
+// envNodeRank is this node's rank in a run over several nodes (0-based).
+const envNodeRank = "NODE_RANK"
+
+// ValidRunID reports whether id has the shape NewRunID or RunID produces.
+// The viewer refuses any other id before it touches the file system.
+func ValidRunID(id string) bool {
+	return runIDPattern.MatchString(id) || platformRunIDPattern.MatchString(id)
+}
+
+// RunID is the ID a run's record is kept under. On the platform it is the
+// run's own ID (GPUWORKS_JOB_RUN_ID), so the console's link to the run's
+// result page finds the record; a rank other than 0 of a run over several
+// nodes, which shares the data directory with rank 0, appends "-r<rank>".
+// Off the platform (no GPUWORKS_JOB_RUN_ID, or one of another shape) it is
+// NewRunID's.
+func RunID(lookup func(string) (string, bool), start time.Time, random io.Reader) (string, error) {
+	if id, ok := lookup(EnvJobRunID); ok && platformBaseRunIDPattern.MatchString(id) {
+		if rank, ok := lookup(envNodeRank); ok && rank != "" && rank != "0" {
+			id += "-r" + rank
+		}
+		if platformRunIDPattern.MatchString(id) {
+			return id, nil
+		}
+	}
+	return NewRunID(start, random)
+}
 
 // NewRunID is the start time in UTC and eight random hex digits, so ids
 // sort by time and two runs started in the same second (two ranks of one
@@ -141,12 +177,15 @@ var kindPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // below runs/ its records sit in, so lower-case words joined by '-'.
 func ValidKind(job string) bool { return kindPattern.MatchString(job) }
 
-// CreateRun makes runs/<job>/<id>/ under dataDir and opens its output.log.
-func CreateRun(dataDir, job string, start time.Time) (*Run, error) {
+// CreateRun makes runs/<job>/<id>/ under dataDir, the id being RunID's
+// (lookup reads the environment), and opens its output.log. A run whose
+// directory exists already (the platform ran the same run's container
+// again) is refused rather than written over.
+func CreateRun(dataDir, job string, start time.Time, lookup func(string) (string, bool)) (*Run, error) {
 	if !ValidKind(job) {
 		return nil, fmt.Errorf("job %q cannot name a records directory", job)
 	}
-	id, err := NewRunID(start, rand.Reader)
+	id, err := RunID(lookup, start, rand.Reader)
 	if err != nil {
 		return nil, err
 	}

@@ -39,7 +39,7 @@ type jobEnv struct {
 // exit code: 0 only when every visible GPU passed.
 func runBurn(ctx context.Context, env jobEnv) int {
 	rec := &Result{GPUs: []GPUResult{}}
-	sess, err := kit.Begin(env.DataDir, appName, jobName, rec, &rec.Header, env.Stdout, env.Now)
+	sess, err := kit.Begin(env.DataDir, appName, jobName, rec, &rec.Header, env.Stdout, env.Now, env.Lookup)
 	if err != nil {
 		fmt.Fprintf(env.Stdout, "[%s] %s: %v\n", appName, kit.ReasonRecordFailed, err)
 		return kit.ExitError

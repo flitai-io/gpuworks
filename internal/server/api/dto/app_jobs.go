@@ -147,6 +147,10 @@ type AppJobRun struct {
 	FinishedAt    *time.Time        `json:"finished_at"`
 	UpdatedAt     time.Time         `json:"updated_at"`
 	Ranks         []AppJobRunRank   `json:"ranks"`
+	// ResultURL is the console address of the page that shows this run
+	// (/apps/open/<instance>/<page>?<param>=<run id>) when its job names a
+	// result_page the app still declares; "" otherwise.
+	ResultURL string `json:"result_url"`
 }
 
 // AppJobRunRank is one rank of a run: its node and cards, its state

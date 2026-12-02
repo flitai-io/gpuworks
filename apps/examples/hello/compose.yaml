@@ -91,3 +91,4 @@ services:
             title:
               en: "Fail on purpose"
               zh: "故意失败"
+        result_page: run

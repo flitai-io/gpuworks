@@ -359,6 +359,7 @@ func TestAppJobRunDTOWire(t *testing.T) {
 			{Rank: 1, NodeUUID: "n2", NodeName: "gpu-2", GPUIndexes: []int{0}, State: "failed", ExitCode: &code,
 				Failure: &dto.AppJobRunFailure{Code: "APP_JOB_EXITED", Params: map[string]string{"exit_code": "3"}, Message: "the job exited with code 3"}},
 		},
+		ResultURL: "/apps/open/soak-lab/run?id=jobrun-0123456789ab",
 	}
 	const wire = `{"id":"jobrun-0123456789ab","instance_id":"app-0123456789ab","app":"soak","job":"soak","state":"failed","exit_code":3,` +
 		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3","rank":"1"},"message":"the job exited with code 3"},"progress":0,` +
@@ -366,7 +367,8 @@ func TestAppJobRunDTOWire(t *testing.T) {
 		`"cancelable":false,"deletable":true,"created_at":"2026-12-01T08:00:00Z","started_at":"2026-12-01T08:00:00Z","finished_at":"2026-12-01T08:01:00Z","updated_at":"2026-12-01T08:01:00Z",` +
 		`"ranks":[{"rank":0,"node_uuid":"n1","node_name":"gpu-1","gpu_indexes":[0],"state":"canceled","exit_code":143,"failure":null},` +
 		`{"rank":1,"node_uuid":"n2","node_name":"gpu-2","gpu_indexes":[0],"state":"failed","exit_code":3,` +
-		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"}}]}`
+		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"}}],` +
+		`"result_url":"/apps/open/soak-lab/run?id=jobrun-0123456789ab"}`
 	raw, err := json.Marshal(run)
 	if err != nil || string(raw) != wire {
 		t.Fatalf("wire = %s %v", raw, err)
