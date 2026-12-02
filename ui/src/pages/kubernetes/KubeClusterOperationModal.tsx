@@ -113,7 +113,7 @@ export default function KubeClusterOperationModal({ cluster, op, onClose, onDone
           {rows.length > 0 && (
             <div className="flex min-w-0 flex-col gap-2">
               <strong className="font-semibold text-fg-default">{t(stage === "done" ? "operation.resultTitle" : "operation.planTitle")}</strong>
-              <Table variant="bordered" size="sm">
+              <Table variant="bordered" size="sm" containerClassName="overflow-y-hidden">
                 <TableHeader>
                   <TableRow>
                     <TableHead style={{ width: 170 }}>{t("operation.column.kind")}</TableHead>
