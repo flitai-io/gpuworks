@@ -72,7 +72,7 @@ func TestGPUBurnParsesToItsStructure(t *testing.T) {
 		Schema:      2,
 		Title:       Text{EN: "GPU burn-in", ZH: "GPU 烤机"},
 		Description: Text{EN: "Run gpu-burn on the assigned GPUs and browse the logs of past runs.", ZH: "在分配到的 GPU 上运行 gpu-burn，并浏览历次运行的日志。"},
-		Data:        &Data{Prefer: DataPreferShared, AllowLocal: true},
+		Data:        &Data{Prefer: DataPreferShared, AllowLocal: true, Downgrade: DowngradeAllowed},
 		Services: []Service{
 			{
 				Name:              "web",

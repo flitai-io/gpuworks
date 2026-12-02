@@ -202,8 +202,12 @@ func (p *parser) parseMeta(spec *Spec, n *yaml.Node) {
 			}
 		case "data":
 			spec.Data = p.parseData(kv)
+		case "version":
+			spec.Version = p.parseVersion(kv)
+		case "requires":
+			spec.Requires = p.parseRequires(kv)
 		default:
-			p.unknownKey(kv, "schema, title, description, image_sources, data")
+			p.unknownKey(kv, "schema, title, description, version, requires, image_sources, data")
 		}
 	}
 	for _, f := range []struct {
@@ -221,7 +225,7 @@ func (p *parser) parseData(kv keyValue) *Data {
 	if !ok {
 		return nil
 	}
-	d := &Data{}
+	d := &Data{Downgrade: DowngradeAllowed}
 	hasPrefer := false
 	for _, f := range kvs {
 		switch f.key {
@@ -234,8 +238,12 @@ func (p *parser) parseData(kv keyValue) *Data {
 			d.Prefer = v
 		case "allow_local":
 			d.AllowLocal, _ = p.boolean(f.value, f.path)
+		case "downgrade":
+			d.Downgrade = p.parseDowngrade(f.value, f.path)
+		case "shared_across_versions":
+			d.SharedAcrossVersions, _ = p.boolean(f.value, f.path)
 		default:
-			p.unknownKey(f, "prefer, allow_local")
+			p.unknownKey(f, "prefer, allow_local, downgrade, shared_across_versions")
 		}
 	}
 	if !hasPrefer {
