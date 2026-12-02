@@ -4,6 +4,17 @@
     "catalog": "App center",
     "instances": "My apps"
   },
+  "terms": {
+    "label": "What is {{term}}",
+    "docs": "Read the apps guide",
+    "app": { "title": "App", "meaningHelp": "A tool installed from a compose file. Create an instance to run it." },
+    "instance": { "title": "Instance", "meaningHelp": "One copy of an app running on a node, with its own data directories and web entry." },
+    "job": { "title": "Job", "meaningHelp": "A program an app declares that runs to its end, such as an acceptance check or an evaluation." },
+    "jobRun": { "title": "Job run", "meaningHelp": "One run of a job: it holds the chosen GPUs until it ends, and its result is its exit code." },
+    "entryMode": { "title": "Entry mode", "meaningHelp": "How the instance's web page opens: under the console's own address, or on a port of its own." },
+    "permission": { "title": "Permission", "meaningHelp": "A capability an app asks the platform for, such as calling the inference gateway or running jobs." },
+    "task": { "title": "Task", "meaningHelp": "Any work the task center lists: job runs, batches and evaluation runs users submit, and platform operations." }
+  },
   "page": {
     "title": "Apps",
     "description": "Install third-party tools and run them on your nodes.",
