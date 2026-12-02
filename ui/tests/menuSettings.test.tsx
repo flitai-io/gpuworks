@@ -193,13 +193,15 @@ test("a save refused for one entry shows the refusal on that entry", async () =>
   assert.equal((await within(row(nav.logs)).findByRole("alert")).textContent, "This entry cannot be shown to the role user.");
 });
 
-test("a save after another administrator's is refused; reloading keeps these edits on the new revision", async () => {
+test("a save after another administrator's is refused; reloading replays these edits on their menu", async () => {
   let first = true;
   consoleMenuApi.save = async (body) => {
     saves.push(structuredClone(body));
     if (first) {
       first = false;
+      // Bob hid the batches meanwhile.
       served = { ...defaultEditor(5), updated_by: "bob", updated_at: "2026-12-01T09:00:00Z" };
+      served.groups.find((g) => g.id === "inference")!.items.find((i) => i.id === "batches")!.hidden = true;
       throw new APIError("MENU_REVISION_CONFLICT", { revision: 5 }, "conflict", 409);
     }
     served = defaultEditor(body.revision + 1);
@@ -217,7 +219,8 @@ test("a save after another administrator's is refused; reloading keeps these edi
   await user.click(saveButton());
   await waitFor(() => assert.equal(saves.length, 2));
   assert.equal(saves[1].revision, 5);
-  assert.deepEqual(saves[1].items, [{ id: "gpus", label: { en: "", zh: "" }, hidden: true }]);
+  // Both stand: bob's hidden batches and this editor's hidden GPUs.
+  assert.deepEqual(saves[1].items, [{ id: "gpus", label: { en: "", zh: "" }, hidden: true }, { id: "batches", label: { en: "", zh: "" }, hidden: true }]);
 });
 
 test("the conflict can also drop these edits", async () => {

@@ -11,6 +11,19 @@ export interface MenuDraft {
   groups: MenuEditorGroup[];
 }
 
+/**
+ * Edit is one change to a draft, kept as a function of the draft it applies
+ * to, so the editor can replay its edits on another base (a menu another
+ * administrator saved meanwhile). An edit naming an entry the base no longer
+ * has changes nothing.
+ */
+export type Edit = (draft: MenuDraft) => MenuDraft;
+
+/** replay applies edits in order to base. */
+export function replay(base: MenuDraft, edits: readonly Edit[]): MenuDraft {
+  return edits.reduce((draft, edit) => edit(draft), base);
+}
+
 const EMPTY_TEXT: MenuText = { en: "", zh: "" };
 
 /** draftOf is a fresh working copy of the server's model. */

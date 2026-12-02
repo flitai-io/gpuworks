@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addGroup, addItem, customID, customItem, draftOf, findItem, moveGroupBy, moveGroupTo, moveItem, moveItemBy, removeGroup, removeItem,
-  resetGroup, resetItem, sameSave, toSave, toggleRole, updateGroup, updateItem,
+  replay, resetGroup, resetItem, sameSave, toSave, toggleRole, updateGroup, updateItem,
 } from "../src/pages/settings/menu/menuDraft.ts";
 import { defaultEditor } from "./helpers/menuEditor.ts";
 
@@ -112,4 +112,17 @@ test("saves compare by content, not revision; custom ids follow the server's gra
   assert.ok(!sameSave(a, toSave(updateItem(draftOf(editor), "gpus", { hidden: true }), editor)));
   assert.match(customID(), /^custom\.[0-9a-f]{12}$/);
   assert.notEqual(customID(), customID());
+});
+
+test("edits replay on another base: theirs stay, mine apply, ones naming what is gone change nothing", () => {
+  const theirs = updateItem(draftOf(editor), "batches", { hidden: true });
+  const mine = [
+    (d: ReturnType<typeof draftOf>) => updateItem(d, "gpus", { hidden: true }),
+    (d: ReturnType<typeof draftOf>) => moveItemBy(d, "monitor", 1),
+    (d: ReturnType<typeof draftOf>) => removeItem(d, "custom.gone01"),
+  ];
+  const merged = toSave(replay(theirs, mine), editor);
+  assert.deepEqual(merged.items.filter((item) => item.hidden).map((item) => item.id), ["gpus", "batches"]);
+  assert.deepEqual(ids(replay(theirs, mine), "observability"), ["scheduling", "monitor", "analytics"]);
+  assert.equal(replay(theirs, []), theirs);
 });

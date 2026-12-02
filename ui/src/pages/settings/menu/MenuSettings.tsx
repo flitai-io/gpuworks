@@ -15,8 +15,8 @@ import MenuTree, { type FieldError } from "./MenuTree";
 import MenuPreview from "./MenuPreview";
 import { GroupDialog, ItemDialog } from "./MenuEntryDialogs";
 import {
-  addGroup, addItem, customID, customItem, draftOf, findItem, removeGroup, removeItem, sameSave, toSave, updateGroup, updateItem,
-  type CustomItemFields, type MenuDraft,
+  addGroup, addItem, customID, customItem, draftOf, findItem, removeGroup, removeItem, replay, sameSave, toSave, updateGroup, updateItem,
+  type CustomItemFields, type Edit, type MenuDraft,
 } from "./menuDraft";
 import { useUnsavedChangesGuard } from "./useUnsavedChangesGuard";
 
@@ -57,11 +57,14 @@ export default function MenuSettings() {
   const [error, setError] = useState<FieldError | { text: string }>();
   const [dialog, setDialog] = useState<Dialog>();
   const root = useRef<HTMLDivElement>(null);
+  // The edits since the editor last took the server's menu: replayed on
+  // another administrator's menu after a conflict.
+  const edits = useRef<Edit[]>([]);
 
   const load = useCallback(() => {
     setLoadError(undefined);
     return consoleMenuApi.editor().then(
-      (answer) => { setEditor(answer); setDraft(draftOf(answer)); setConflict(false); setError(undefined); return answer; },
+      (answer) => { edits.current = []; setEditor(answer); setDraft(draftOf(answer)); setConflict(false); setError(undefined); return answer; },
       (e: unknown) => { setLoadError(e instanceof Error ? e.message : String(e)); return undefined; },
     );
   }, []);
@@ -74,8 +77,19 @@ export default function MenuSettings() {
     confirm({ title: t("guard.title"), content: <p>{t("guard.body")}</p>, okText: t("guard.leave"), okButtonProps: { danger: true }, onOk: () => resolve(true), onCancel: () => resolve(false) });
   }));
 
-  const edit = (next: MenuDraft) => { setDraft(next); setError(undefined); };
+  const edit = (change: Edit) => {
+    edits.current = [...edits.current, change];
+    setDraft((current) => (current ? change(current) : current));
+    setError(undefined);
+  };
+  const discard = () => {
+    if (!editor) return;
+    edits.current = [];
+    setDraft(draftOf(editor));
+    setError(undefined);
+  };
   const settled = (answer: MenuEditor, done: string) => {
+    edits.current = [];
     setEditor(answer);
     setDraft(draftOf(answer));
     setConflict(false);
@@ -118,9 +132,11 @@ export default function MenuSettings() {
   // After a conflict: take the other administrator's menu as the base and
   // keep these edits on top of it, or drop them.
   const reapply = async () => {
-    const mine = draft;
+    const mine = edits.current;
     const fresh = await load();
-    if (fresh && mine) setDraft(mine);
+    if (!fresh) return;
+    edits.current = mine;
+    setDraft(replay(draftOf(fresh), mine));
   };
 
   // A dialog's entry is checked by the server before it joins the draft.
@@ -181,14 +197,14 @@ export default function MenuSettings() {
               error={error && "id" in error ? error : undefined}
               onChange={edit}
               onEditItem={(id) => setDialog({ kind: "item", id })}
-              onDeleteItem={(id) => edit(removeItem(draft, id))}
+              onDeleteItem={(id) => edit((d) => removeItem(d, id))}
               onEditGroup={(id) => setDialog({ kind: "group", id })}
-              onDeleteGroup={(id) => edit(removeGroup(draft, id))}
+              onDeleteGroup={(id) => edit((d) => removeGroup(d, id))}
             />
             <div className="flex flex-col gap-4">
               <label className="flex flex-col gap-1">
                 <span>{t("editor.landing")}</span>
-                <Select value={draft.landing || editor.default_landing} onValueChange={(id) => edit({ ...draft, landing: id === editor.default_landing ? "" : id })}>
+                <Select value={draft.landing || editor.default_landing} onValueChange={(id) => edit((d) => ({ ...d, landing: id === editor.default_landing ? "" : id }))}>
                   <SelectTrigger aria-label={t("editor.landing")} className="w-full" />
                   <SelectContent>
                     {pages.map((item) => <SelectItem key={item.id} value={item.id}>{menuLabel(tc, language, { labelKey: item.label_key, label: item.label })}</SelectItem>)}
@@ -202,7 +218,7 @@ export default function MenuSettings() {
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-subtle pt-3">
             {dirty && <span className="me-auto text-label text-fg-warning" role="status">{t("editor.unsaved")}</span>}
             <Button variant="ghost" tone="warning" onClick={resetAll}>{t("editor.resetAll")}</Button>
-            <Button variant="secondary" disabled={!dirty || saving} onClick={() => edit(draftOf(editor))}>{t("editor.discard")}</Button>
+            <Button variant="secondary" disabled={!dirty || saving} onClick={discard}>{t("editor.discard")}</Button>
             <Button variant="primary" disabled={!dirty} loading={saving} onClick={() => void submit()}>{t("editor.save")}</Button>
           </div>
         </ContainerBody>
@@ -217,7 +233,8 @@ export default function MenuSettings() {
           return check(editingGroup ? updateGroup(draft, id, { label }) : addGroup(draft, label, id), id);
         }}
         onDone={(label) => {
-          edit(editingGroup ? updateGroup(draft, editingGroup.id, { label }) : addGroup(draft, label));
+          const id = editingGroup?.id ?? customID();
+          edit((d) => (editingGroup ? updateGroup(d, id, { label }) : addGroup(d, label, id)));
           setDialog(undefined);
         }}
       />
@@ -233,7 +250,9 @@ export default function MenuSettings() {
           return check(withItem(draft, editor, fields, group, id, Boolean(editingItem)), id);
         }}
         onDone={(fields, group) => {
-          edit(withItem(draft, editor, fields, group, editingItem?.id ?? customID(), Boolean(editingItem)));
+          const id = editingItem?.id ?? customID();
+          const existing = Boolean(editingItem);
+          edit((d) => withItem(d, editor, fields, group, id, existing));
           setDialog(undefined);
         }}
       />

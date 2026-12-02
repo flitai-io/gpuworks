@@ -10,7 +10,7 @@ import type { MenuText } from "../../../consoleManifest";
 import type { MenuEditor, MenuEditorGroup, MenuEditorItem } from "../../../consoleMenuApi";
 import { menuLabel } from "../../../app/menu/consoleMenu";
 import { menuIcon } from "../../../app/menu/menuIcons";
-import { moveGroupBy, moveGroupTo, moveItem, moveItemBy, resetGroup, resetItem, toggleRole, updateGroup, updateItem, type MenuDraft } from "./menuDraft";
+import { moveGroupBy, moveGroupTo, moveItem, moveItemBy, resetGroup, resetItem, toggleRole, updateGroup, updateItem, type Edit, type MenuDraft } from "./menuDraft";
 
 /** FieldError is the server's refusal of one entry, shown beside it. */
 export interface FieldError {
@@ -23,7 +23,7 @@ interface TreeProps {
   draft: MenuDraft;
   editor: MenuEditor;
   error?: FieldError;
-  onChange: (draft: MenuDraft) => void;
+  onChange: (edit: Edit) => void;
   onEditItem: (id: string) => void;
   onDeleteItem: (id: string) => void;
   onEditGroup: (id: string) => void;
@@ -62,14 +62,14 @@ export default function MenuTree({ draft, editor, error, onChange, onEditItem, o
     event.preventDefault();
     event.stopPropagation();
     const what = dragged.current;
-    if (what?.kind === "item") onChange(moveItem(draft, what.id, group.id, index));
+    if (what?.kind === "item") onChange((d) => moveItem(d, what.id, group.id, index));
     end();
   };
   const dropOnGroup = (event: DragEvent, group: MenuEditorGroup, groupIndex: number) => {
     event.preventDefault();
     const what = dragged.current;
-    if (what?.kind === "item") onChange(moveItem(draft, what.id, group.id, group.items.length));
-    if (what?.kind === "group") onChange(moveGroupTo(draft, what.id, groupIndex));
+    if (what?.kind === "item") onChange((d) => moveItem(d, what.id, group.id, group.items.length));
+    if (what?.kind === "group") onChange((d) => moveGroupTo(d, what.id, groupIndex));
     end();
   };
 
@@ -86,7 +86,6 @@ export default function MenuTree({ draft, editor, error, onChange, onEditItem, o
             group={group}
             index={groupIndex}
             count={draft.groups.length}
-            draft={draft}
             error={error?.id === group.id ? error : undefined}
             onChange={onChange}
             onEdit={() => onEditGroup(group.id)}
@@ -161,9 +160,9 @@ function RenameFields({ label, fallback, onChange, onDone, error }: { label: Men
   );
 }
 
-function GroupRow({ group, index, count, draft, error, onChange, onEdit, onDelete, onDragStart, onDragEnd }: {
-  group: MenuEditorGroup; index: number; count: number; draft: MenuDraft; error?: FieldError;
-  onChange: (draft: MenuDraft) => void; onEdit: () => void; onDelete: () => void;
+function GroupRow({ group, index, count, error, onChange, onEdit, onDelete, onDragStart, onDragEnd }: {
+  group: MenuEditorGroup; index: number; count: number; error?: FieldError;
+  onChange: (edit: Edit) => void; onEdit: () => void; onDelete: () => void;
   onDragStart: (event: DragEvent) => void; onDragEnd: () => void;
 }) {
   const names = useNames();
@@ -180,9 +179,9 @@ function GroupRow({ group, index, count, draft, error, onChange, onEdit, onDelet
         <span className={`min-w-0 flex-1 truncate font-semibold ${group.hidden ? "text-fg-subtle line-through" : ""}`}>{name}</span>
         {custom && <Badge size="sm">{t("editor.custom")}</Badge>}
         <Switch label={t("editor.showGroup", { name })} labelVisibility="sr-only" checked={!group.hidden} disabled={holdsRequired && !group.hidden}
-          onCheckedChange={(shown) => onChange(updateGroup(draft, group.id, { hidden: !shown }))} />
-        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.groupUp", { name })} disabled={index === 0} onClick={() => onChange(moveGroupBy(draft, group.id, -1))}>↑</Button>
-        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.groupDown", { name })} disabled={index === count - 1} onClick={() => onChange(moveGroupBy(draft, group.id, 1))}>↓</Button>
+          onCheckedChange={(shown) => onChange((d) => updateGroup(d, group.id, { hidden: !shown }))} />
+        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.groupUp", { name })} disabled={index === 0} onClick={() => onChange((d) => moveGroupBy(d, group.id, -1))}>↑</Button>
+        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.groupDown", { name })} disabled={index === count - 1} onClick={() => onChange((d) => moveGroupBy(d, group.id, 1))}>↓</Button>
         {custom
           ? <>
             <Button variant="ghost" size="sm" onClick={onEdit} aria-label={t("editor.editGroup", { name })}>{t("editor.edit")}</Button>
@@ -190,11 +189,11 @@ function GroupRow({ group, index, count, draft, error, onChange, onEdit, onDelet
           </>
           : <>
             <Button variant="ghost" size="sm" onClick={() => setRenaming(!renaming)} aria-label={t("editor.renameGroup", { name })} aria-expanded={renaming}>{t("editor.rename")}</Button>
-            <Button variant="ghost" size="sm" onClick={() => onChange(resetGroup(draft, group.id))} aria-label={t("editor.resetGroup", { name })}>{t("editor.reset")}</Button>
+            <Button variant="ghost" size="sm" onClick={() => onChange((d) => resetGroup(d, group.id))} aria-label={t("editor.resetGroup", { name })}>{t("editor.reset")}</Button>
           </>}
       </div>
       {renaming && <RenameFields label={group.label} fallback={group.label_key ? name : ""} error={error}
-        onChange={(label) => onChange(updateGroup(draft, group.id, { label }))} onDone={() => setRenaming(false)} />}
+        onChange={(label) => onChange((d) => updateGroup(d, group.id, { label }))} onDone={() => setRenaming(false)} />}
       {error && <p role="alert" className="text-label text-fg-danger">{error.text}</p>}
     </div>
   );
@@ -202,7 +201,7 @@ function GroupRow({ group, index, count, draft, error, onChange, onEdit, onDelet
 
 function ItemRow({ item, group, index, draft, editor, highlighted, error, onChange, onEdit, onDelete, onDragStart, onDragEnd, onDragOver, onDrop }: {
   item: MenuEditorItem; group: MenuEditorGroup; index: number; draft: MenuDraft; editor: MenuEditor; highlighted: boolean; error?: FieldError;
-  onChange: (draft: MenuDraft) => void; onEdit: () => void; onDelete: () => void;
+  onChange: (edit: Edit) => void; onEdit: () => void; onDelete: () => void;
   onDragStart: (event: DragEvent) => void; onDragEnd: () => void; onDragOver: (event: DragEvent) => void; onDrop: (event: DragEvent) => void;
 }) {
   const names = useNames();
@@ -238,17 +237,17 @@ function ItemRow({ item, group, index, draft, editor, highlighted, error, onChan
             return (
               <Button key={role} variant={shown ? "primary" : "secondary"} size="xs" aria-pressed={shown} disabled={locked}
                 aria-label={t("editor.roleFor", { role: t(`roles.${role}`, { defaultValue: role }), name })}
-                onClick={() => onChange(toggleRole(draft, item.id, role))}>
+                onClick={() => onChange((d) => toggleRole(d, item.id, role))}>
                 {t(`roles.${role}`, { defaultValue: role })}
               </Button>
             );
           })}
         </span>
         <Switch label={t("editor.showItem", { name })} labelVisibility="sr-only" checked={!item.hidden} disabled={item.required && !item.hidden}
-          onCheckedChange={(shown) => onChange(updateItem(draft, item.id, { hidden: !shown }))} />
-        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.itemUp", { name })} disabled={index === 0} onClick={() => onChange(moveItemBy(draft, item.id, -1))}>↑</Button>
-        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.itemDown", { name })} disabled={index === group.items.length - 1} onClick={() => onChange(moveItemBy(draft, item.id, 1))}>↓</Button>
-        <Select size="sm" value="" onValueChange={(to) => { if (to) onChange(moveItem(draft, item.id, to, Number.MAX_SAFE_INTEGER)); }}>
+          onCheckedChange={(shown) => onChange((d) => updateItem(d, item.id, { hidden: !shown }))} />
+        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.itemUp", { name })} disabled={index === 0} onClick={() => onChange((d) => moveItemBy(d, item.id, -1))}>↑</Button>
+        <Button variant="ghost" size="sm" iconOnly aria-label={t("editor.itemDown", { name })} disabled={index === group.items.length - 1} onClick={() => onChange((d) => moveItemBy(d, item.id, 1))}>↓</Button>
+        <Select size="sm" value="" onValueChange={(to) => { if (to) onChange((d) => moveItem(d, item.id, to, Number.MAX_SAFE_INTEGER)); }}>
           <SelectTrigger aria-label={t("editor.moveTo", { name })} placeholder={t("editor.moveToShort")} contentSized />
           <SelectContent>
             {draft.groups.filter((g) => g.id !== group.id).map((g) => <SelectItem key={g.id} value={g.id}>{names.group(g)}</SelectItem>)}
@@ -261,11 +260,11 @@ function ItemRow({ item, group, index, draft, editor, highlighted, error, onChan
           </>
           : <>
             <Button variant="ghost" size="sm" onClick={() => setRenaming(!renaming)} aria-label={t("editor.renameItem", { name })} aria-expanded={renaming}>{t("editor.rename")}</Button>
-            <Button variant="ghost" size="sm" onClick={() => onChange(resetItem(draft, editor, item.id))} aria-label={t("editor.resetItem", { name })}>{t("editor.reset")}</Button>
+            <Button variant="ghost" size="sm" onClick={() => onChange((d) => resetItem(d, editor, item.id))} aria-label={t("editor.resetItem", { name })}>{t("editor.reset")}</Button>
           </>}
       </div>
       {renaming && <RenameFields label={item.label} fallback={names.defaultItem(item)} error={error}
-        onChange={(label) => onChange(updateItem(draft, item.id, { label }))} onDone={() => setRenaming(false)} />}
+        onChange={(label) => onChange((d) => updateItem(d, item.id, { label }))} onDone={() => setRenaming(false)} />}
       {error && <p role="alert" className="text-label text-fg-danger">{error.text}</p>}
     </li>
   );
