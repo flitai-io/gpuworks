@@ -1104,11 +1104,11 @@ _Avoid_: 运行（压测的一次提交，见[[运行]]）、批处理任务（�
 _Avoid_: 运行/Run（压测的一次提交，见[[运行]]）、作业、任务实例（应用实例是另一回事）
 
 **权限 — App Permission**:
-应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`，以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md` 与 ADR 0116。
+应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`，以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md` 与 ADR 0117。
 _Avoid_: 信任/trusted（旧的单一开关，已由逐项授权取代）、能力（代码里的 capability 即权限，文档与界面说权限）
 
 **授权 — Permission Grant**:
-管理员在导入应用时对需要授权的[[权限]]逐项给出的批准，按应用存在 `app_grants`；应用运行时拿到的是声明与授权的交集。声明了需要授权的权限而不授予会让导入失败，唯独 `console_origin` 不授予时应用改用独立的入口端口；再次导入多出的权限要重新授权；内置应用由平台授予它声明的全部权限。见 `docs/how-to/run-apps.md` 与 ADR 0116。
+管理员在导入应用时对需要授权的[[权限]]逐项给出的批准，按应用存在 `app_grants`；应用运行时拿到的是声明与授权的交集。声明了需要授权的权限而不授予会让导入失败，唯独 `console_origin` 不授予时应用改用独立的入口端口；再次导入多出的权限要重新授权；内置应用由平台授予它声明的全部权限。见 `docs/how-to/run-apps.md` 与 ADR 0117。
 _Avoid_: 信任、设备授予（agent 把卡注入容器，见运行时的 DeviceGrant）
 
 **执行分组 — Run Group**:
@@ -1116,7 +1116,7 @@ _Avoid_: 信任、设备授予（agent 把卡注入容器，见运行时的 Devi
 _Avoid_: 批次、套件（套件是应用自己的概念，平台只给名字）
 
 **结果文件 — Result File**:
-[[任务]]退出前写进 `$GPUWORKS_RESULT_FILE` 的结构化结果（schema 1：结论、一个 headline、逐项检查，卡用宿主机编号），由 agent 读取、server 校验后存进带类型的表，显示在[[任务执行]]旁边并按卡汇总到节点。退出码仍决定成败；文件不合格只带警告 `APP_JOB_RESULT_INVALID`。见 `docs/reference/app-format.md` 与 ADR 0117。
+[[任务]]退出前写进 `$GPUWORKS_RESULT_FILE` 的结构化结果（schema 1：结论、一个 headline、逐项检查，卡用宿主机编号），由 agent 读取、server 校验后存进带类型的表，显示在[[任务执行]]旁边并按卡汇总到节点。退出码仍决定成败；文件不合格只带警告 `APP_JOB_RESULT_INVALID`。见 `docs/reference/app-format.md` 与 ADR 0118。
 _Avoid_: 运行记录（应用写进数据目录、自己展示的详细结果）、结果页（`result_page`，应用自己展示一次执行的页面）
 
 ### 推理网关

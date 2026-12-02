@@ -200,7 +200,8 @@ func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 			}
 		}
 		if p <= 0 || !spec.HostNetwork || spec.ShmBytes != 1<<30 ||
-			!slices.Equal(spec.Cmd, []string{"acceptance-app", "all-reduce", "--data", "/data"}) || len(spec.Mounts) != 0 {
+			!slices.Equal(spec.Cmd, []string{"acceptance-app", "all-reduce", "--data", "/data"}) ||
+			len(spec.Mounts) != 1 || spec.Mounts[0].Target != proto.AppJobResultDir {
 			t.Fatalf("rank %d workload = %+v", rank, spec)
 		}
 	}

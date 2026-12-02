@@ -1,4 +1,4 @@
-# ADR 0117: 任务的结构化结果：一份有界的结果文件，存进带类型的表，退出码仍是成败
+# ADR 0118: 任务的结构化结果：一份有界的结果文件，存进带类型的表，退出码仍是成败
 
 日期：2026-12-02 · 状态：已接受；补充 [ADR 0113](0113-job-runs-hold-cards-through-their-own-rows.md)、[ADR 0114](0114-job-runs-over-several-nodes.md)
 

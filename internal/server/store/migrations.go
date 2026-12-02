@@ -1405,9 +1405,10 @@ var migrations = []migration{
 	{Version: 260, Name: "app_job_runs", Apply: addAppJobRuns},
 	{Version: 261, Name: "app_job_run_ranks", Apply: addAppJobRunRanks},
 	{Version: 262, Name: "app_instance_probe", Apply: addAppInstanceProbe},
-	{Version: 263, Name: "app_grants", Apply: addAppGrants},
-	{Version: 264, Name: "app_job_run_origin", Apply: addAppJobRunOrigin},
-	{Version: 265, Name: "app_job_run_results", Apply: addAppJobRunResults},
+	// 263 is allocated to the task center's time indexes.
+	{Version: 264, Name: "app_grants", Apply: addAppGrants},
+	{Version: 265, Name: "app_job_run_origin", Apply: addAppJobRunOrigin},
+	{Version: 266, Name: "app_job_run_results", Apply: addAppJobRunResults},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

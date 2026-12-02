@@ -143,7 +143,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 ## 权限
 
-一份应用文件要平台给它的东西，平台从文件里读成一张封闭的**权限**清单（代码里的 `appspec.Capabilities`，`gpuworks app lint`、导入前的预览与导入都用它）。**需要授权**的权限由管理员在导入时逐项授予；**仅供了解**的列出来让管理员知道应用做什么，不用批准。应用运行时拿到的是它声明并且被授予的：声明了需要授权的权限而导入时没有授予（`console_origin` 除外），导入失败（`APP_GRANTS_MISSING`），要么授予，要么从文件里去掉。再次导入多出了需要授权的权限时要重新授权；随平台提供的内置应用由平台授予它声明的全部权限。用法与每项的风险见[批准应用的权限](../how-to/run-apps.md#批准应用的权限)，设计见 [ADR 0116](../adr/0116-app-permissions-and-the-platform-api.md)。
+一份应用文件要平台给它的东西，平台从文件里读成一张封闭的**权限**清单（代码里的 `appspec.Capabilities`，`gpuworks app lint`、导入前的预览与导入都用它）。**需要授权**的权限由管理员在导入时逐项授予；**仅供了解**的列出来让管理员知道应用做什么，不用批准。应用运行时拿到的是它声明并且被授予的：声明了需要授权的权限而导入时没有授予（`console_origin` 除外），导入失败（`APP_GRANTS_MISSING`），要么授予，要么从文件里去掉。再次导入多出了需要授权的权限时要重新授权；随平台提供的内置应用由平台授予它声明的全部权限。用法与每项的风险见[批准应用的权限](../how-to/run-apps.md#批准应用的权限)，设计见 [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md)。
 
 | 权限 | 需要授权 | 从文件里怎么读出来 |
 |---|---|---|
@@ -245,7 +245,7 @@ services:
 | `path` | 必填，入口下的绝对路径，规则同 `views` 的 `path`，自己不带查询参数（`APP_PAGE_PATH`） |
 | `title` | 必填，`{en, zh}` |
 | `description` | 可选，`{en, zh}` |
-| `params` | 可选，至多 32 个参数（`APP_PAGE_PARAMS_COUNT`），声明与检查同[任务参数](#任务的-x-gpuworksjob)（`type`、`default`、`required`、`min`、`max`、`options`），只是名字是查询参数名 `[a-z][a-z0-9_]{0,31}`（`APP_PAGE_PARAM_NAME`），不能是控制台自己用的 `lang` 或以 `gpuworks_` 开头（`APP_PAGE_PARAM_RESERVED`） |
+| `params` | 可选，至多 32 个参数（`APP_PAGE_PARAMS_COUNT`），声明与检查同[任务参数](#任务的-x-gpuworksjob)（`type`、`default`、`required`、`min`、`max`、`options`），只是名字是查询参数名 `[a-z][a-z0-9_]{0,31}`（`APP_PAGE_PARAM_NAME`），不能是控制台打开页面时自己加的 `lang`、`theme`、`tz`，也不能以 `gpuworks_` 开头（`APP_PAGE_PARAM_RESERVED`） |
 
 参数作为查询串传给页面：平台按声明检查给的值、补上默认值，按声明顺序编码，没有值的参数不出现。控制台在 `/apps/open/<实例名>/<key>?<参数>` 打开它。
 
@@ -428,7 +428,7 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 
 ## 结果文件
 
-任务退出前可以把结构化的结果写进 `$GPUWORKS_RESULT_FILE`（平台把一个每次执行、每个 rank 各自的目录挂进容器，文件是其中的 `result.json`；不经平台时这个变量为空，什么都不写）。节点在容器退出后读它，平台校验后存进带类型的表，控制台在执行旁边显示，节点页按卡汇总最近的检查。**退出码仍然决定成功与失败**：文件说明测到了什么、发现了什么。设计见 [ADR 0117](../adr/0117-structured-job-results.md)，JSON Schema 见 [app-result.schema.json](app-result.schema.json)。
+任务退出前可以把结构化的结果写进 `$GPUWORKS_RESULT_FILE`（平台把一个每次执行、每个 rank 各自的目录挂进容器，文件是其中的 `result.json`；不经平台时这个变量为空，什么都不写）。节点在容器退出后读它，平台校验后存进带类型的表，控制台在执行旁边显示，节点页按卡汇总最近的检查。**退出码仍然决定成功与失败**：文件说明测到了什么、发现了什么。设计见 [ADR 0118](../adr/0118-structured-job-results.md)，JSON Schema 见 [app-result.schema.json](app-result.schema.json)。
 
 ```json
 {
@@ -586,7 +586,7 @@ gpuworks app lint DIR
 | `APP_HEALTH_PATH`、`APP_VIEWS_COUNT`、`APP_VIEW_KEY`、`APP_VIEW_KEY_DUPLICATE`、`APP_VIEW_PATH` | `web` 的健康检查路径与界面列表不合规则 |
 | `APP_SANDBOX_UNSUPPORTED` | `sandbox` 不是 `docker` |
 | `APP_API_COUNT`、`APP_API_NAME`、`APP_API_NAME_DUPLICATE`、`APP_API_PATH`、`APP_API_PATH_OVERLAP`、`APP_API_METHOD`、`APP_API_WITHOUT_WEB` | `api` 为空或多于 32 个、名称不合规则或重复、路径不合规则、两个路径互相覆盖、方法未知、重复或列表为空、服务没有 `web` |
-| `APP_PAGES_COUNT`、`APP_PAGE_KEY`、`APP_PAGE_KEY_DUPLICATE`、`APP_PAGE_PATH`、`APP_PAGE_PARAMS_COUNT`、`APP_PAGE_PARAM_NAME`、`APP_PAGE_PARAM_RESERVED` | `pages` 为空或多于 32 个、key 不合规则或重复、路径不合规则、参数多于 32 个、参数名不是查询参数名、参数名是 `lang` 或以 `gpuworks_` 开头 |
+| `APP_PAGES_COUNT`、`APP_PAGE_KEY`、`APP_PAGE_KEY_DUPLICATE`、`APP_PAGE_PATH`、`APP_PAGE_PARAMS_COUNT`、`APP_PAGE_PARAM_NAME`、`APP_PAGE_PARAM_RESERVED` | `pages` 为空或多于 32 个、key 不合规则或重复、路径不合规则、参数多于 32 个、参数名不是查询参数名、参数名是 `lang`、`theme`、`tz` 或以 `gpuworks_` 开头 |
 | `APP_GPUS_MIN`、`APP_GPUS_SHARED`、`APP_NETWORK_UNSUPPORTED` | `gpus.min` 为负、申请共享 GPU、`network` 不是 `host` |
 | `APP_GPUS_VENDOR`、`APP_GPUS_MEMORY` | `gpus.vendors` 列了不认识或重复的厂商、为空（参数 `vendor`、`reason`）；`gpus.min_memory_gib` 为负（参数 `value`） |
 | `APP_NODES_MIN`、`APP_NODES_MAX`、`APP_NODES_RANGE` | `nodes.min` 小于 1、`nodes.max` 超过 64（参数 `max`、`limit`）、`nodes.max` 小于 `nodes.min` |

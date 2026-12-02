@@ -143,7 +143,7 @@ An unknown key anywhere inside `x-gpuworks` is `APP_EXTENSION_KEY_UNKNOWN`; it i
 
 ## Permissions
 
-What an app file asks of the platform is read from the file as a closed list of **permissions** (`appspec.Capabilities` in the code; `gpuworks app lint`, the import preview and the import all use it). A **risky** permission is granted by an administrator, item by item, at import; an **informational** one is listed so the administrator knows what the app does, and needs no approval. An app runs with what it declares and was granted: declaring a risky permission the import does not grant (but `console_origin`) fails the import (`APP_GRANTS_MISSING`): grant it or drop it from the file. A re-import that asks for another risky permission needs it granted again; a built-in app shipped with the platform is granted everything it declares. How to approve them and what each risks: [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限); the design: [ADR 0116](../adr/0116-app-permissions-and-the-platform-api.md).
+What an app file asks of the platform is read from the file as a closed list of **permissions** (`appspec.Capabilities` in the code; `gpuworks app lint`, the import preview and the import all use it). A **risky** permission is granted by an administrator, item by item, at import; an **informational** one is listed so the administrator knows what the app does, and needs no approval. An app runs with what it declares and was granted: declaring a risky permission the import does not grant (but `console_origin`) fails the import (`APP_GRANTS_MISSING`): grant it or drop it from the file. A re-import that asks for another risky permission needs it granted again; a built-in app shipped with the platform is granted everything it declares. How to approve them and what each risks: [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限); the design: [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md).
 
 | Permission | Risky | Read from the file as |
 |---|---|---|
@@ -245,7 +245,7 @@ The resident service's `x-gpuworks.api` is 1–32 APIs, each:
 | `path` | Required, an absolute path below the entry, by the rules of a view's `path`, with no query of its own (`APP_PAGE_PATH`) |
 | `title` | Required, `{en, zh}` |
 | `description` | Optional, `{en, zh}` |
-| `params` | Optional, at most 32 parameters (`APP_PAGE_PARAMS_COUNT`), declared and checked as [job parameters](#任务的-x-gpuworksjob) are (`type`, `default`, `required`, `min`, `max`, `options`), except that the name is a query parameter's name `[a-z][a-z0-9_]{0,31}` (`APP_PAGE_PARAM_NAME`), and not `lang`, which the console sets, nor one starting with `gpuworks_` (`APP_PAGE_PARAM_RESERVED`) |
+| `params` | Optional, at most 32 parameters (`APP_PAGE_PARAMS_COUNT`), declared and checked as [job parameters](#任务的-x-gpuworksjob) are (`type`, `default`, `required`, `min`, `max`, `options`), except that the name is a query parameter's name `[a-z][a-z0-9_]{0,31}` (`APP_PAGE_PARAM_NAME`), and not `lang`, `theme` or `tz`, which the console adds when it opens a page, nor one starting with `gpuworks_` (`APP_PAGE_PARAM_RESERVED`) |
 
 The parameters reach the page as its query: the platform checks the given values against the declaration, adds the defaults and encodes them in declaration order, leaving out parameters without a value. The console opens the page at `/apps/open/<instance name>/<key>?<parameters>`.
 
@@ -428,7 +428,7 @@ Each time the platform runs a job (a **job run**) it does so for an app instance
 
 ## Result File
 
-Before it exits a job may write a structured result to `$GPUWORKS_RESULT_FILE` (the platform binds a directory of each run's, each rank's, own into the container, and the file is `result.json` in it; without the platform the variable is empty and nothing is written). The node reads it once the container exited, the platform checks it and keeps it in typed tables, the console shows it beside the run, and the node page gathers each card's latest checks. **The exit code still decides success and failure**: the file says what was measured and found. The design: [ADR 0117](../adr/0117-structured-job-results.md); the JSON Schema: [app-result.schema.json](app-result.schema.json).
+Before it exits a job may write a structured result to `$GPUWORKS_RESULT_FILE` (the platform binds a directory of each run's, each rank's, own into the container, and the file is `result.json` in it; without the platform the variable is empty and nothing is written). The node reads it once the container exited, the platform checks it and keeps it in typed tables, the console shows it beside the run, and the node page gathers each card's latest checks. **The exit code still decides success and failure**: the file says what was measured and found. The design: [ADR 0118](../adr/0118-structured-job-results.md); the JSON Schema: [app-result.schema.json](app-result.schema.json).
 
 ```json
 {
@@ -586,7 +586,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_HEALTH_PATH`, `APP_VIEWS_COUNT`, `APP_VIEW_KEY`, `APP_VIEW_KEY_DUPLICATE`, `APP_VIEW_PATH` | The web health path or the list of views breaks its rules |
 | `APP_SANDBOX_UNSUPPORTED` | `sandbox` is not `docker` |
 | `APP_API_COUNT`, `APP_API_NAME`, `APP_API_NAME_DUPLICATE`, `APP_API_PATH`, `APP_API_PATH_OVERLAP`, `APP_API_METHOD`, `APP_API_WITHOUT_WEB` | `api` empty or longer than 32, a name that breaks the rules or repeats, a path that breaks the rules, two paths that cover each other, a method unknown or repeated or an empty list, a service without `web` |
-| `APP_PAGES_COUNT`, `APP_PAGE_KEY`, `APP_PAGE_KEY_DUPLICATE`, `APP_PAGE_PATH`, `APP_PAGE_PARAMS_COUNT`, `APP_PAGE_PARAM_NAME`, `APP_PAGE_PARAM_RESERVED` | `pages` empty or longer than 32, a key that breaks the rules or repeats, a path that breaks the rules, more than 32 parameters, a parameter name that is no query parameter name, a parameter named `lang` or starting with `gpuworks_` |
+| `APP_PAGES_COUNT`, `APP_PAGE_KEY`, `APP_PAGE_KEY_DUPLICATE`, `APP_PAGE_PATH`, `APP_PAGE_PARAMS_COUNT`, `APP_PAGE_PARAM_NAME`, `APP_PAGE_PARAM_RESERVED` | `pages` empty or longer than 32, a key that breaks the rules or repeats, a path that breaks the rules, more than 32 parameters, a parameter name that is no query parameter name, a parameter named `lang`, `theme` or `tz` or starting with `gpuworks_` |
 | `APP_GPUS_MIN`, `APP_GPUS_SHARED`, `APP_NETWORK_UNSUPPORTED` | A negative `gpus.min`, shared GPUs requested, a `network` other than `host` |
 | `APP_GPUS_VENDOR`, `APP_GPUS_MEMORY` | An unknown or repeated vendor in `gpus.vendors`, or an empty list (params `vendor`, `reason`); a negative `gpus.min_memory_gib` (param `value`) |
 | `APP_NODES_MIN`, `APP_NODES_MAX`, `APP_NODES_RANGE` | `nodes.min` below 1, `nodes.max` above 64 (parameters `max`, `limit`), `nodes.max` below `nodes.min` |
@@ -616,12 +616,12 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: 28e877445974640ed91da7901bb616bafae3481bc54817b608bfd93e21194237 ## Service x-gpuworks -->
-<!-- translation-source-sha256: 3b09e8a29b89b23e6bebe38047136709be1be84517d30f87ef62254be034c391 ## Permissions -->
+<!-- translation-source-sha256: 6be8a1ac3a401a2fdddb81825ee751f370861a954c1e02618210ca629f5a53c2 ## Permissions -->
 <!-- translation-source-sha256: cf3164d6042cc583f1cb1a411313d00572b868aafc6297f9cb24364eb3111def ## Platform API -->
 <!-- translation-source-sha256: f38a4f49817a17e32890cdcfa2592bb690604a0857f5405797e10d2d068d918f ## Privileged Containers -->
 <!-- translation-source-sha256: 0d188ca9faeed0d59355b2210d36b77f66b1eb9c55b6594032d238df722af43c ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
-<!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->
+<!-- translation-source-sha256: fb2690a6aaae6c9599be64abd28ca1ca4ddb58a2dc2361089901d00cbaae893b ### web.pages -->
 <!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->
 <!-- translation-source-sha256: 34f1ed85fca8ce4938b0ab5c36fb5f67454a4bae78e5ceb9be3a3459f2305a6d ## Job x-gpuworks.job -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
@@ -630,8 +630,8 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 1e788f3745612c47749e3e0bdb814fb019c2bc9e223f7c6a05a24bd18409267c ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
 <!-- translation-source-sha256: 48f693f5daa894063f51a2a575949c6627cd1b9715e79f5d71b7d04b606b8924 ## How a Job Runs on the Platform -->
-<!-- translation-source-sha256: eadb21c843601fa2dfcb7ca043220c3e7da30b29372fb814b5132a70c6a378eb ## Result File -->
+<!-- translation-source-sha256: 39cd41d65c9fdf44f5a6cca2703f6a1941241391070baffa126b445338e76a99 ## Result File -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
-<!-- translation-source-sha256: db5d7e0f800005030fef4e866fdc3556baf3cce4bcea9fe4a9649d996bf1e483 ## Problem Codes -->
+<!-- translation-source-sha256: 1fa4006463b4846b2f7d44eadbd6ac649a63c8d403f1f09e882367996d5258e8 ## Problem Codes -->

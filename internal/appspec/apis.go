@@ -3,6 +3,7 @@ package appspec
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,11 +31,11 @@ var APIMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTI
 var pageParamNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // Query parameter names a page parameter may not take: the console adds
-// lang, and gpuworks_ names belong to the platform's entries.
-const (
-	pageParamLang          = "lang"
-	pageParamPlatformStart = "gpuworks_"
-)
+// lang, theme and tz when it opens a page, and gpuworks_ names belong to
+// the platform's entries.
+var pageParamsConsole = []string{"lang", "theme", "tz"}
+
+const pageParamPlatformStart = "gpuworks_"
 
 // API is one HTTP API the resident service offers other apps: every request
 // whose path is Path or below it (segment by segment: /api covers /api/x,
@@ -401,7 +402,7 @@ func (p *parser) parsePageParams(f keyValue) ([]Param, bool) {
 // console and the entries do not use themselves.
 func pageParamName(p *parser, n *yaml.Node, path, name string) bool {
 	switch {
-	case name == pageParamLang || strings.HasPrefix(name, pageParamPlatformStart):
+	case slices.Contains(pageParamsConsole, name) || strings.HasPrefix(name, pageParamPlatformStart):
 		p.add(n, path, CodePageParamReserved, name+": the console sets this query parameter itself", "param", name)
 		return false
 	case !pageParamNameRE.MatchString(name):

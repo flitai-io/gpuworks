@@ -18,7 +18,7 @@ func addApps(db *gorm.DB) error {
 }
 
 // installedAppV259 is apps as migration 259 created it: with the trusted
-// switch that migration 263 turns into grants and drops.
+// switch that migration 264 turns into grants and drops.
 type installedAppV259 struct {
 	Name      string `gorm:"primaryKey;size:40"`
 	Source    string `gorm:"size:16;not null"`

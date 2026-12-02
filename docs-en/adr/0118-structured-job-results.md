@@ -1,4 +1,4 @@
-# ADR 0117: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict
+# ADR 0118: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict
 
 Date: 2026-12-02 · Status: Accepted; supplements [ADR 0113](0113-job-runs-hold-cards-through-their-own-rows.md) and [ADR 0114](0114-job-runs-over-several-nodes.md)
 
@@ -26,7 +26,7 @@ The job runs of ADR 0113 record only an exit code and logs; the app's own page s
 - The job run DTO gains `result`, `result_warnings` and each rank's `result`; the node page can show each card's latest acceptance verdict.
 - A job that writes no result file works as before; the platform does not require one.
 
-<!-- translation-source-sha256: 2d2cba57ea94cc1ee0b4cffdeac78348b9ef3c0e26d7c5dcea53fdf7934b20ae # ADR 0117: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict -->
+<!-- translation-source-sha256: 257c55a0139968f10551f83ea531ee2b7c7d1736749356b044b2911a64e775ab # ADR 0118: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict -->
 <!-- translation-source-sha256: dc3d029097461a276067fb934b2e5a0e98f061f03b41ec8acb5ece96422ff64f ## Context -->
 <!-- translation-source-sha256: 16ca5866205ebbe2281025b4b67797ea7eb24bb09fe7ed0819c9ab69e26f6b76 ## Decision -->
 <!-- translation-source-sha256: c5042eb099870a6cc73a5eba682acc9676a4d0154a9396b99572c9f30bea3760 ## Trade-offs -->
