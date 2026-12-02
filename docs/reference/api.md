@@ -1363,7 +1363,7 @@ const importBody = {
   "states": ["offline", "unhealthy", "job_run", "held_outside", "awake", "asleep", "free"],
   "models": ["L20", "H100"],
   "deployments": [{"id": 7, "name": "qwen", "yield_policy": "never"}, {"id": 9, "name": "night", "yield_policy": "idle"}],
-  "job_runs": [{"id": "jobrun-0123456789ab", "app": "gpu-burn", "job": "burn", "instance_id": "app-0123456789ab", "instance_name": "gpu-burn"}],
+  "job_runs": [{"id": "jobrun-0123456789ab", "app": "acceptance", "job": "burn", "instance_id": "app-0123456789ab", "instance_name": "acceptance"}],
   "nodes": [{
     "uuid": "…", "name": "gpu-a", "online": true, "labels": {"zone": "a"}, "contention": 5,
     "cards": [[0, 0, 49152, 100, 0, 3, 0, [0]], [1, 0, 49152, 25, 4, 3, 1, [2, 1]], [2, 0, 49152, 100, 0, 3, 0, [], 0]]

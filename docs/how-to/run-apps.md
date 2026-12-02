@@ -34,11 +34,11 @@
 
 ### 内置应用
 
-server 自带第一方应用 `gpu-burn`（GPU 烤机）、`comm-test`（通信测试）与 `evalscope`（EvalScope 模型评测，见下文[示例](#打开实例的网页)），它们的 compose 文件编译在 server 里，源码在仓库的 `apps/` 目录。server 每次启动时安装它们：来源 `builtin`、被信任；文件有变化（升级了 server）时替换，它们的实例换一代、按新内容重建容器；文件没变时什么都不做。管理员导入过同名应用时，内置应用不覆盖它，server 日志里记一条跳过。
+server 自带第一方应用 `acceptance`（验收测试：任务 `burn` 做 GPU 烤机，任务 `all-reduce` 做集合通信测试，一个页面列出两者的运行记录）与 `evalscope`（EvalScope 模型评测，见下文[示例](#打开实例的网页)），它们的 compose 文件编译在 server 里，源码在仓库的 `apps/` 目录。server 每次启动时安装它们：来源 `builtin`、被信任；文件有变化（升级了 server）时替换，它们的实例换一代、按新内容重建容器；文件没变时什么都不做。管理员导入过同名应用时，内置应用不覆盖它，server 日志里记一条跳过。
 
 新版 server 不再自带某个内置应用时：它没有实例就被卸载；还有实例就保留下来，实例照常运行，`removable` 变为 `true`，删除全部实例后可以像导入的应用一样卸载。
 
-内置应用的镜像（`gpuworks/app-gpu-burn:<版本>`、`gpuworks/app-comm-test:<版本>`、`gpuworks/app-evalscope:<版本>`）要能从节点拉取，拉取失败时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败；离线环境请先在拉取设置里配置能拿到这些镜像的来源。
+内置应用的镜像（`gpuworks/app-acceptance:<版本>`、`gpuworks/app-evalscope:<版本>`）要能从节点拉取，拉取失败时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败；离线环境请先在拉取设置里配置能拿到这些镜像的来源。
 
 ## 创建实例
 
@@ -146,8 +146,8 @@ services:
 # What may be called: instances whose app declares an API or a page
 curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/"
 
-# Call the API runs of the instance named gpu-burn
-curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/gpu-burn/api/runs"
+# Call the API runs of the instance named acceptance
+curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/acceptance/api/runs"
 ```
 
 目录 `GET $GPUWORKS_APPS_URL/` 返回 `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`，只列应用声明了 API 或页面的实例，按名称排序，至多 1000 个；它在应用变化后至多每 2 秒重建一次，状态可能晚几秒。实例按名字寻址：名字由管理员在创建实例时决定，调用方应当把目标名做成自己的配置项，而不是写死。
@@ -192,12 +192,12 @@ curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/gpu-
 管理员与工具可以经主 API 调用同样的 API：`/api/v1/apps/<实例名>/<路径>`，用控制台的登录会话或平台 token（只读 token 只能 GET、HEAD、OPTIONS），目录在 `GET /api/v1/apps`。规则与错误码同上，目标收到的身份是这个账号；因为响应在控制台的源上，平台另加 `Content-Security-Policy: sandbox`，它不能当作控制台的页面运行。见 [API 参考](../reference/api.md#apps应用)。
 
 ```bash
-curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/gpu-burn/api/runs"
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/acceptance/api/runs"
 ```
 
 ## 打开应用的页面
 
-应用可以在常驻服务的 `x-gpuworks.web.pages` 里声明能带参数打开的页面（格式见[应用格式](../reference/app-format.md#webpages)），例如 gpu-burn 的 `run` 页面带参数 `id`。控制台用一个稳定的地址打开它：
+应用可以在常驻服务的 `x-gpuworks.web.pages` 里声明能带参数打开的页面（格式见[应用格式](../reference/app-format.md#webpages)），例如 acceptance 的 `run` 页面带参数 `id`。控制台用一个稳定的地址打开它：
 
 ```text
 /apps/open/<instance name>/<page key>?<parameters>
@@ -209,7 +209,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 其他应用经目录拿到每个页面的 `open_url`（参数接在查询串里），可以在自己的页面上放链接。入口方式为 `path` 的应用与控制台同源，嵌在控制台里时用相对地址加 `target="_top"` 就能让整个控制台打开那个页面：
 
 ```html
-<a href="/apps/open/gpu-burn/run?id=20261201T101500Z-0a1b2c3d" target="_top">Open the run</a>
+<a href="/apps/open/acceptance/run?id=20261201T101500Z-0a1b2c3d" target="_top">Open the run</a>
 ```
 
 入口方式为 `port` 的应用在另一个源上，相对地址会指向它自己的入口端口；这一版它拿不到控制台的地址，只能把 `open_url` 显示出来。

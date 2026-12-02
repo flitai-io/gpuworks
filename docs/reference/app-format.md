@@ -145,7 +145,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 ```yaml
 services:
   web:
-    image: gpuworks/app-gpu-burn:0.1.0
+    image: gpuworks/app-acceptance:0.2.0
     environment:
       GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
     x-gpuworks:
@@ -154,14 +154,14 @@ services:
         pages:
           - key: run
             path: /run
-            title: {en: "Burn-in run", zh: "烤机运行"}
+            title: {en: "Acceptance test run", zh: "验收测试运行"}
             params:
               - {name: id, type: string, required: true}
       api:
         - name: runs
           path: /api/runs
           methods: [GET, HEAD]
-          title: {en: "Burn-in runs", zh: "烤机运行记录"}
+          title: {en: "Acceptance test runs", zh: "验收测试运行记录"}
   flows:
     image: example/flows:1
     environment:
