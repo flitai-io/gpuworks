@@ -1,0 +1,14 @@
+# Optional override for running the job on this machine's NVIDIA GPUs with
+# plain compose (needs the NVIDIA Container Toolkit):
+#   docker compose -f compose.yaml -f compose.gpu.yaml run --rm greet
+# The platform reads compose.yaml only and grants the job the GPUs picked in
+# its job form, so nothing here reaches it.
+services:
+  greet:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
