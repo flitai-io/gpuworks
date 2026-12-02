@@ -25,12 +25,13 @@ type Contract struct {
 // Operation selects one registered protocol and, when needed, overrides its
 // standard endpoint or execution mode.
 type Operation struct {
-	RequestDefaults map[string]any `yaml:"request_defaults,omitempty" json:"request_defaults,omitempty"`
-	Inputs          []InputField   `yaml:"inputs,omitempty" json:"inputs"`
-	RequestEncoding string         `yaml:"request_encoding,omitempty" json:"request_encoding,omitempty"`
-	Type            string         `yaml:"type" json:"type"`
-	Endpoint        string         `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
-	Mode            string         `yaml:"mode,omitempty" json:"mode,omitempty"`
+	UserTurnKwargs  *UserTurnKwargs `yaml:"user_turn_kwargs,omitempty" json:"user_turn_kwargs,omitempty"`
+	RequestDefaults map[string]any  `yaml:"request_defaults,omitempty" json:"request_defaults,omitempty"`
+	Inputs          []InputField    `yaml:"inputs,omitempty" json:"inputs"`
+	RequestEncoding string          `yaml:"request_encoding,omitempty" json:"request_encoding,omitempty"`
+	Type            string          `yaml:"type" json:"type"`
+	Endpoint        string          `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Mode            string          `yaml:"mode,omitempty" json:"mode,omitempty"`
 	// ExampleInput is a working value for a text primary input (prompt,
 	// input, query) of a model that needs a particular format, such as
 	// PLaMo 2 Translate's tagged prompt. It only shapes the generated usage

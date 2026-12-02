@@ -125,6 +125,7 @@ func playgroundOperations(contract inferenceapi.Contract, model string) []dto.Pl
 			continue
 		}
 		operationView := dto.PlaygroundOperation{
+			UserTurnKwargs:  operation.UserTurnKwargs,
 			RequestDefaults: operation.RequestDefaults, Inputs: append([]inferenceapi.InputField{}, operation.Inputs...),
 			PrimaryInputs: definition.PrimaryInputs, Discovery: definition.Discovery,
 			Type: operation.Type, Endpoint: operation.Endpoint, Mode: operation.Mode,

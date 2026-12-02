@@ -228,8 +228,10 @@ jobs:
       # records are verified by the GitLab merge-request gate only; this step
       # prints which decision paths it did not check.
       - run: CGO_ENABLED=0 go run ./scripts/changerecord
+      - name: Install catalog render dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-jinja2 python3-yaml
       - run: make seed-manifest
-      - run: SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build
+      - run: SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build CATALOG_PYTHON=/usr/bin/python3
       - uses: actions/upload-artifact@v5
         if: inputs.release_gates
         with:

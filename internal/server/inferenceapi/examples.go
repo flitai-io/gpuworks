@@ -349,11 +349,8 @@ func renderPython(example Example, model string, definition Definition, at examp
 	}
 	lines = append(lines, "import os", "import requests", "", "base_url = "+at.pythonHTTP, "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
 	if request.ContentType == "application/json" {
-		var pretty bytes.Buffer
-		if err := json.Indent(&pretty, request.Body, "", "    "); err != nil {
-			pretty.Write(request.Body)
-		}
-		lines = append(lines, "payload = "+pretty.String(), fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
+		lines = append([]string{"import json"}, lines...)
+		lines = append(lines, "payload = json.loads("+strconv.Quote(string(request.Body))+")", fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	} else {
 		lines = append(lines, fmt.Sprintf("data = {\"model\": %s}", strconv.Quote(model)), "with open(\"audio.wav\", \"rb\") as audio:", fmt.Sprintf("    response = requests.%s(base_url + %s, headers=headers, data=data, files={\"file\": audio})", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	}

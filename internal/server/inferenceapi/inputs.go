@@ -34,6 +34,36 @@ type InputField struct {
 	DefaultsByCount [][]string        `yaml:"defaults_by_count,omitempty" json:"defaults_by_count,omitempty"`
 }
 
+// UserTurnKwargs declares the chat_template_kwargs list containing one record
+// per user message on the wire. Fields name the string-valued kwargs to snapshot.
+type UserTurnKwargs struct {
+	List   string   `yaml:"list" json:"list"`
+	Fields []string `yaml:"fields" json:"fields"`
+}
+
+func normalizeUserTurnKwargs(operation *Operation) error {
+	declaration := operation.UserTurnKwargs
+	if declaration == nil {
+		return nil
+	}
+	if operation.Type != OperationChat || strings.TrimSpace(declaration.List) == "" || len(declaration.Fields) == 0 {
+		return fmt.Errorf("user_turn_kwargs requires openai.chat, a list name and nonempty fields")
+	}
+	defaults, _ := operation.RequestDefaults["chat_template_kwargs"].(map[string]any)
+	if _, exists := defaults[declaration.List]; exists {
+		return fmt.Errorf("user_turn_kwargs.list %q conflicts with a default", declaration.List)
+	}
+	seen := map[string]bool{}
+	for _, key := range declaration.Fields {
+		if _, ok := defaults[key].(string); !ok || strings.TrimSpace(key) == "" || seen[key] {
+			return fmt.Errorf("user_turn_kwargs.fields requires unique names with string defaults in chat_template_kwargs: %q", key)
+		}
+		seen[key] = true
+	}
+	operation.UserTurnKwargs = &UserTurnKwargs{List: declaration.List, Fields: append([]string(nil), declaration.Fields...)}
+	return nil
+}
+
 func normalizeRequestDeclaration(operation *Operation, definition Definition) error {
 	reserved := map[string]bool{"model": true}
 	for _, name := range definition.PrimaryInputs {
@@ -215,7 +245,7 @@ func normalizeRequestDeclaration(operation *Operation, definition Definition) er
 		}
 		operation.RequestDefaults = value.(map[string]any)
 	}
-	return nil
+	return normalizeUserTurnKwargs(operation)
 }
 
 func validMediaMIME(mime, kind string) bool {
