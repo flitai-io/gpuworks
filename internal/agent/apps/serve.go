@@ -111,8 +111,8 @@ func (m *Manager) StreamLogsAnswered(ctx context.Context, id string, follow bool
 // (never created, or removed).
 var ErrNoContainer = errors.New("the container does not exist")
 
-// openLogs opens the logs of the container of an app instance or a job run:
-// the last 200 lines, then, with follow, what follows. A container the
+// openLogs opens the logs of the container of an app instance or a job run
+// (this node's rank of it, jobContainer): the last 200 lines, then, with follow, what follows. A container the
 // runtime does not know is ErrNoContainer, told by the runtime's typed
 // status rather than by what its logs command prints.
 func (m *Manager) openLogs(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
@@ -121,7 +121,7 @@ func (m *Manager) openLogs(ctx context.Context, id string, follow bool) (io.Read
 	case ValidID(id):
 		name = ContainerName(id)
 	case proto.ValidAppJobRunID(id):
-		name = JobContainerName(id)
+		name = m.jobContainer(id)
 	default:
 		return nil, errors.New("not an app instance or job run id")
 	}

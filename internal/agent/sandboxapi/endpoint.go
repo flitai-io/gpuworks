@@ -17,7 +17,14 @@ const maxExecs = 4096
 
 // endpoint is one app instance's sandbox API server.
 type endpoint struct {
-	id       string
+	id string
+	// hostDir is the directory holding the endpoint's socket, bound into
+	// the app container.
+	hostDir string
+	// agent is the state directory of the agent serving the endpoint,
+	// labelled on every container it creates (runtime.LabelStateDir); ""
+	// labels none.
+	agent    string
 	upstream *upstream
 	puller   ImagePuller
 	log      *slog.Logger

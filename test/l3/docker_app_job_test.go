@@ -84,7 +84,7 @@ func TestDockerAppJobRunsEndToEnd(t *testing.T) {
 	var ids []string
 	t.Cleanup(func() {
 		for _, id := range ids {
-			_ = exec.Command("docker", "rm", "-f", apps.JobContainerName(id)).Run()
+			_ = exec.Command("docker", "rm", "-f", apps.JobContainerName(id, 0, 0)).Run()
 		}
 	})
 	final := func(id string) proto.AppJobRunStatus {
@@ -175,7 +175,7 @@ func TestDockerAppJobRunsEndToEnd(t *testing.T) {
 	m.ApplyJobRunsUpdate(nil, []string{ok.ID})
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		st, err := driver.Status(context.Background(), apps.JobContainerName(ok.ID))
+		st, err := driver.Status(context.Background(), apps.JobContainerName(ok.ID, 0, 0))
 		if err == nil && !st.Exists {
 			break
 		}

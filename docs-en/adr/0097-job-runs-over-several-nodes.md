@@ -34,10 +34,10 @@ Jobs such as a collective communication test must run once over several nodes at
 
 - Single-node runs keep their wire, states and behaviour; they only gain `ranks` (one item).
 - Results are usually printed by rank 0 only; the logs route takes `?rank=N`, rank 0 by default.
-- One host cannot hold two ranks of one run: containers are named by the run ID.
+- Two ranks of one run can land on two logical nodes that share one container runtime (two agents on one host): a rank of a run over several nodes names its container with its rank (`gwjob-<run ID>-r<rank>`; a single-node run keeps `gwjob-<run ID>`), the created marker records the container's name, and the label `gpuworks.state-dir` records the state directory of the agent that made it. An agent adopts, reads the logs of and removes only the container its marker names, and the orphan sweeps skip a container labelled with another agent. A rank container made before the upgrade as `gwjob-<run ID>` is adopted through its empty marker.
 
 <!-- translation-source-sha256: 1a3e5b179e707d0e3cbcac935d7b14bd2ba37d0441106b6dc6f3822036d3f423 # ADR 0097: Job runs over several nodes: one rank per node, cards claimed together, one rank failing fails the run -->
 <!-- translation-source-sha256: 5dcf5887c4a5ca493f18e6bf0060850957733ed1ee802ae2e66a30045b7672eb ## Context -->
 <!-- translation-source-sha256: 61c21fe26e758ecc66fdf6150da07b93dbc2db1cc78fe564ebb1785972bc5331 ## Decision -->
 <!-- translation-source-sha256: 336076288653ce011509479f9785a8673fef583f25a21c929f95b2e8bf22c29e ## Rejected alternatives -->
-<!-- translation-source-sha256: bf4bac5625406ca98b0cf5f82205e62b2334b35474241c204f2f79ee864f8ca3 ## Consequences -->
+<!-- translation-source-sha256: ef337d4c3c1c828647f1bf9a93765e6efdabd4968beabe8a1b986c12ca958249 ## Consequences -->

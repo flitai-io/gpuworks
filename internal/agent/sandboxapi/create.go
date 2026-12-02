@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -75,7 +76,7 @@ func (ep *endpoint) createContainer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := rewriteCreate(body, ep.id, ep.currentLimits()); err != nil {
+	if err := rewriteCreate(body, ep.id, ep.agent, ep.currentLimits()); err != nil {
 		ep.log.Warn("sandbox create refused", "reason", err.Error())
 		writeError(w, http.StatusForbidden, "%s", err.Error())
 		return
@@ -118,8 +119,9 @@ func (ep *endpoint) createContainer(w http.ResponseWriter, r *http.Request) {
 
 // rewriteCreate checks a POST /containers/create body and rewrites it in
 // place: resource limits capped, ports bound to loopback, the instance label
-// set, and anything that reaches outside a plain container refused.
-func rewriteCreate(body map[string]any, id string, limits proto.SandboxLimits) error {
+// and the agent's (agent, when set) set, and anything that reaches outside a
+// plain container refused.
+func rewriteCreate(body map[string]any, id, agent string, limits proto.SandboxLimits) error {
 	for k, v := range body {
 		switch {
 		case k == "Labels" || k == "HostConfig" || k == "NetworkingConfig":
@@ -135,6 +137,10 @@ func rewriteCreate(body map[string]any, id string, limits proto.SandboxLimits) e
 		return err
 	}
 	labels[proto.SandboxLabel] = id
+	delete(labels, runtime.LabelStateDir)
+	if agent != "" {
+		labels[runtime.LabelStateDir] = agent
+	}
 	body["Labels"] = labels
 
 	if err := rewriteEnv(body); err != nil {

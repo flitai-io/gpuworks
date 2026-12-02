@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -13,27 +14,64 @@ import (
 )
 
 // Job runs: one container per run of an app's job, on the cards the server
-// gave it (proto.AppJobRun). The container is created once per run ID: one
-// that exists for the ID is adopted, never recreated; an exited one is
-// reported, not run again; and one that is gone after it was created is a
-// failure (proto.ErrorAppJobContainerLost), never a second start. A marker
-// file in the state directory records that a run's container was created,
-// so a restarted agent that finds no container fails the run instead of
-// starting it. The exit code is the verdict. An exited container is kept,
-// for its logs, until the run leaves the desired state.
+// gave it (proto.AppJobRun). The container is created once per run ID and
+// rank (JobContainerName): one that exists is adopted, never recreated; an
+// exited one is reported, not run again; and one that is gone after it was
+// created is a failure (proto.ErrorAppJobContainerLost), never a second
+// start. A marker file in the state directory records that a run's container
+// was created, and under which name, so a restarted agent that finds no
+// container fails the run instead of starting it, and finds the container of
+// a run whose body no longer names its rank. The exit code is the verdict.
+// An exited container is kept, for its logs, until the run leaves the
+// desired state.
 //
 // Each run has a worker goroutine of its own; the set of them has its own
 // lock, apart from the app instances'.
 
-// Container labels of a job run's container.
+// Container labels of a job run's container. LabelJobRank is set on the
+// ranks of a run over several nodes only.
 const (
 	LabelJobRun      = "ai.gpuworks.job-run"
+	LabelJobRank     = "ai.gpuworks.job-rank"
 	LabelJobInstance = "ai.gpuworks.job-instance"
 	LabelJob         = "ai.gpuworks.job"
 )
 
-// JobContainerName is the container of a job run.
-func JobContainerName(id string) string { return proto.AppJobContainerPrefix + id }
+// jobRankSuffix separates a run's ID from its rank in a container name.
+const jobRankSuffix = "-r"
+
+// JobContainerName is the container of rank rank of job run id over ranks
+// nodes: proto.AppJobContainerPrefix + id for a run on one node, with
+// "-r<rank>" after it for every rank of a run over several, so the ranks of
+// one run on nodes that share a container runtime (two logical nodes on one
+// host) never take each other's name.
+func JobContainerName(id string, rank, ranks int) string {
+	if ranks > 1 {
+		return proto.AppJobContainerPrefix + id + jobRankSuffix + strconv.Itoa(rank)
+	}
+	return proto.AppJobContainerPrefix + id
+}
+
+// jobRunOfContainer is the run a job container's name belongs to, whatever
+// its rank.
+func jobRunOfContainer(name string) (string, bool) {
+	rest, ok := strings.CutPrefix(name, proto.AppJobContainerPrefix)
+	if !ok {
+		return "", false
+	}
+	if proto.ValidAppJobRunID(rest) {
+		return rest, true
+	}
+	i := strings.LastIndex(rest, jobRankSuffix)
+	if i < 0 {
+		return "", false
+	}
+	id, rank := rest[:i], rest[i+len(jobRankSuffix):]
+	if !proto.ValidAppJobRunID(id) || rank == "" || strings.Trim(rank, "0123456789") != "" {
+		return "", false
+	}
+	return id, true
+}
 
 // jobSet is the node's job runs.
 type jobSet struct {
@@ -202,9 +240,11 @@ func (m *Manager) JobCards() (idents []string, indexes []int) {
 	return idents, indexes
 }
 
-// cleanupJobOrphans removes job containers ("gwjob-") of runs this agent
-// does not hold, and their markers. App and instance containers are never
-// touched.
+// cleanupJobOrphans removes job containers ("gwjob-", any rank) of runs this
+// agent does not hold, and their markers. A container labelled with another
+// agent's owner (one sharing this container runtime) is left alone, and so
+// is every container of a run this agent holds. App and instance containers
+// are never touched.
 func (m *Manager) cleanupJobOrphans(ctx context.Context) error {
 	driver := m.driver()
 	if driver == nil {
@@ -215,14 +255,23 @@ func (m *Manager) cleanupJobOrphans(ctx context.Context) error {
 		return fmt.Errorf("list containers for job run orphan cleanup: %w", err)
 	}
 	m.jobs.mu.Lock()
-	keep := map[string]bool{}
+	held := map[string]bool{}
 	for id := range m.jobs.workers {
-		keep[JobContainerName(id)] = true
+		held[id] = true
 	}
 	m.jobs.mu.Unlock()
 	var failures []string
 	for _, name := range names {
-		if !strings.HasPrefix(name, proto.AppJobContainerPrefix) || keep[name] {
+		id, isRun := jobRunOfContainer(name)
+		if !strings.HasPrefix(name, proto.AppJobContainerPrefix) || (isRun && held[id]) {
+			continue
+		}
+		other, err := m.ownedByAnother(ctx, driver, name)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", name, err))
+			continue
+		}
+		if other {
 			continue
 		}
 		m.log.Info("removing orphan job run container", "name", name)
@@ -233,7 +282,7 @@ func (m *Manager) cleanupJobOrphans(ctx context.Context) error {
 			failures = append(failures, fmt.Sprintf("%s: %v", name, err))
 			continue
 		}
-		if id := strings.TrimPrefix(name, proto.AppJobContainerPrefix); proto.ValidAppJobRunID(id) {
+		if isRun {
 			m.dropJobMarker(id)
 		}
 	}
@@ -243,8 +292,32 @@ func (m *Manager) cleanupJobOrphans(ctx context.Context) error {
 	return nil
 }
 
+// jobContainer is the container of job run id on this node, for its logs:
+// the one its worker looks after, else the one its created marker names,
+// else the one its body names (the name of a run on one node when there is
+// none).
+func (m *Manager) jobContainer(id string) string {
+	m.jobs.mu.Lock()
+	w := m.jobs.workers[id]
+	var spec proto.AppJobRun
+	if w != nil {
+		if w.container != "" {
+			defer m.jobs.mu.Unlock()
+			return w.container
+		}
+		spec = w.spec
+	}
+	m.jobs.mu.Unlock()
+	if name, ok := m.markedJobContainer(id); ok {
+		return name
+	}
+	return JobContainerName(id, spec.Rank, spec.Ranks)
+}
+
 // The created marker of a run: written before its container is created,
-// removed with the container.
+// removed with the container. It holds the container's name; an empty one
+// was written by an agent that named every rank's container
+// proto.AppJobContainerPrefix + ID, which is then the container's name.
 func (m *Manager) jobMarkerPath(id string) string {
 	if m.cfg.StateDir == "" {
 		return ""
@@ -252,7 +325,7 @@ func (m *Manager) jobMarkerPath(id string) string {
 	return filepath.Join(m.cfg.StateDir, "apps", "jobs", id+".created")
 }
 
-func (m *Manager) writeJobMarker(id string) error {
+func (m *Manager) writeJobMarker(id, container string) error {
 	path := m.jobMarkerPath(id)
 	if path == "" {
 		return nil
@@ -260,16 +333,32 @@ func (m *Manager) writeJobMarker(id string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, nil, 0o600)
+	return os.WriteFile(path, []byte(container+"\n"), 0o600)
 }
 
 func (m *Manager) jobMarked(id string) bool {
+	_, ok := m.markedJobContainer(id)
+	return ok
+}
+
+// markedJobContainer is the container the run's created marker names, and
+// whether there is a marker. A marker that names no container of the run
+// (empty, or written by an agent before ranks were named) names
+// proto.AppJobContainerPrefix + ID.
+func (m *Manager) markedJobContainer(id string) (string, bool) {
 	path := m.jobMarkerPath(id)
 	if path == "" {
-		return false
+		return "", false
 	}
-	_, err := os.Stat(path)
-	return err == nil
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	name := strings.TrimSpace(string(data))
+	if run, ok := jobRunOfContainer(name); !ok || run != id {
+		name = JobContainerName(id, 0, 0)
+	}
+	return name, true
 }
 
 func (m *Manager) dropJobMarker(id string) {

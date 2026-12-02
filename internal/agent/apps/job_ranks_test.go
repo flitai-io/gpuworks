@@ -78,7 +78,10 @@ func TestARankWaitsForTheOthersThenStartsWithItsEnvironment(t *testing.T) {
 	if !ws.HostNetwork || ws.ShmBytes != 1<<30 || !slices.Equal(ws.DockerArgs, run.DockerArgs) || !slices.Equal(ws.GPUIndexes, []int{1, 3}) {
 		t.Fatalf("workload = %+v", ws)
 	}
-	j.driver.exit(JobContainerName(jobID), 0)
+	if ws.Name != "gwjob-"+jobID+"-r1" || j.driver.containers[ws.Name].labels[LabelJobRank] != "1" {
+		t.Fatalf("rank container %s, labels %v", ws.Name, j.driver.containers[ws.Name].labels)
+	}
+	j.driver.exit(JobContainerName(jobID, 1, 2), 0)
 	j.jobs.wait(t, proto.AppJobSucceeded)
 	if j.driver.runCount() != 1 {
 		t.Fatalf("%d containers for one rank", j.driver.runCount())

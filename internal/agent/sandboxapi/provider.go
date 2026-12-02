@@ -1,8 +1,10 @@
 // Package sandboxapi gives an app instance a restricted Docker API endpoint
 // for its code-execution sandboxes. Each instance gets its own unix socket
-// under <state dir>/sandbox/<id>/docker.sock; the directory, not the socket,
-// is bound into the app container at proto.SandboxSocketDir so an endpoint
-// started anew is still reached.
+// under <state dir>/sandbox/<id>/docker.sock, or, when that path is longer
+// than a unix socket path may be, in a short private directory of this
+// agent's (socketpath.go); the directory, not the socket, is bound into the
+// app container at proto.SandboxSocketDir so an endpoint started anew is
+// still reached.
 //
 // The endpoint forwards an allowlist of Docker API calls to the local daemon:
 // the calls an evaluation sandbox was observed to make (the list is in
@@ -30,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -38,12 +41,15 @@ const SocketName = "docker.sock"
 
 // Provider runs the sandbox endpoints of the app instances on this node.
 type Provider interface {
-	// Start listens on <state dir>/sandbox/<id>/docker.sock and returns that
-	// directory, to be bound to proto.SandboxSocketDir in the app container.
+	// Start listens on <state dir>/sandbox/<id>/docker.sock (or in a short
+	// private directory when that path is too long for a socket) and returns
+	// the socket's directory, to be bound to proto.SandboxSocketDir in the
+	// app container.
 	// Starting a running endpoint again only replaces its limits.
 	Start(id string, limits *proto.SandboxLimits) (hostDir string, err error)
 	// Stop closes the endpoint and removes every sandbox container of the
-	// instance. It is safe for an instance that was never started.
+	// instance, and its socket's directory when that is a short private
+	// one. It is safe for an instance that was never started.
 	Stop(id string) error
 	// Status reports the endpoint and the instance's live sandbox containers.
 	// It never waits on the daemon: the counts are refreshed in the background.
@@ -87,7 +93,11 @@ const createTimeout = 10 * time.Minute
 var instanceIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 type provider struct {
-	dir      string
+	dir string
+	// agent is this agent's state directory as an absolute path: labelled
+	// on every sandbox container (runtime.LabelStateDir) so that Reclaim
+	// leaves alone the sandboxes of another agent sharing the daemon.
+	agent    string
 	upstream *upstream
 	puller   ImagePuller
 	log      *slog.Logger
@@ -102,8 +112,13 @@ func New(stateDir string, upstream string, puller ImagePuller, log *slog.Logger)
 	if log == nil {
 		log = slog.Default()
 	}
+	agent := stateDir
+	if abs, err := filepath.Abs(stateDir); err == nil && stateDir != "" {
+		agent = abs
+	}
 	return &provider{
 		dir:       filepath.Join(stateDir, "sandbox"),
+		agent:     agent,
 		upstream:  newUpstream(upstream),
 		puller:    puller,
 		log:       log.With("component", "sandboxapi"),
@@ -138,12 +153,15 @@ func (p *provider) Start(id string, limits *proto.SandboxLimits) (string, error)
 	if p.upstream.socket == "" {
 		return "", errors.New("sandbox: no local Docker daemon socket")
 	}
-	dir := filepath.Join(p.dir, id)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if ep, ok := p.endpoints[id]; ok {
 		ep.setLimits(effectiveLimits(limits))
-		return dir, nil
+		return ep.hostDir, nil
+	}
+	dir, err := p.socketDir(id)
+	if err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("sandbox: %w", err)
@@ -165,6 +183,7 @@ func (p *provider) Start(id string, limits *proto.SandboxLimits) (string, error)
 		return "", fmt.Errorf("sandbox: %w", err)
 	}
 	ep := newEndpoint(id, effectiveLimits(limits), p.upstream, p.puller, p.log.With("app_instance", id))
+	ep.agent, ep.hostDir = p.agent, dir
 	ep.serve(ln)
 	p.endpoints[id] = ep
 	p.log.Info("sandbox endpoint started", "app_instance", id, "socket", sock)
@@ -201,17 +220,27 @@ func (p *provider) Stop(id string) error {
 	var errs []error
 	if ep != nil {
 		ep.close()
-		// Keep the directory: the app container binds it, and a restarted
-		// endpoint must appear in the same directory, not a new one.
-		if err := os.Remove(filepath.Join(p.dir, id, SocketName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// Keep the directory under the state directory: an endpoint started
+		// anew appears in the same one.
+		if err := os.Remove(filepath.Join(ep.hostDir, SocketName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)
 		}
 		p.log.Info("sandbox endpoint stopped", "app_instance", id)
 	}
+	// A short private directory goes with the instance's container, which
+	// is gone when Stop is called. Under the lock: a Start meanwhile must
+	// not find its private directory removed under it.
+	p.mu.Lock()
+	if _, started := p.endpoints[id]; !started {
+		if err := p.removeShortDirsLocked(func(name string) bool { return name == shortName(id) }); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	p.mu.Unlock()
 	if p.upstream.socket != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), upstreamTimeout)
 		defer cancel()
-		if err := p.removeContainers(ctx, func(owner string) bool { return owner == id }); err != nil {
+		if err := p.removeContainers(ctx, func(owner, _ string) bool { return owner == id }); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -236,9 +265,12 @@ func (p *provider) Reclaim(ctx context.Context, keep map[string]bool) error {
 	}
 	p.mu.Unlock()
 	stale := func(owner string) bool { return !keep[owner] && !running[owner] }
+	// Another agent sharing the daemon keeps instances this one does not
+	// know: its labelled sandboxes are not this agent's to reclaim.
+	staleHere := func(owner, agent string) bool { return stale(owner) && (agent == "" || agent == p.agent) }
 	var errs []error
 	if p.upstream.socket != "" {
-		if err := p.removeContainers(ctx, stale); err != nil {
+		if err := p.removeContainers(ctx, staleHere); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -253,12 +285,25 @@ func (p *provider) Reclaim(ctx context.Context, keep map[string]bool) error {
 			}
 		}
 	}
+	p.mu.Lock()
+	live := map[string]bool{}
+	for id := range keep {
+		live[shortName(id)] = true
+	}
+	for id := range p.endpoints {
+		live[shortName(id)] = true
+	}
+	if err := p.removeShortDirsLocked(func(name string) bool { return !live[name] }); err != nil {
+		errs = append(errs, err)
+	}
+	p.mu.Unlock()
 	return errors.Join(errs...)
 }
 
 // removeContainers force-removes, with their anonymous volumes, the sandbox
-// containers whose owner label matches.
-func (p *provider) removeContainers(ctx context.Context, match func(owner string) bool) error {
+// containers match takes, by the instance (owner) and the agent
+// (runtime.LabelStateDir) they are labelled with.
+func (p *provider) removeContainers(ctx context.Context, match func(owner, agent string) bool) error {
 	list, err := p.upstream.listSandbox(ctx, "")
 	if err != nil {
 		return fmt.Errorf("sandbox: list containers: %w", err)
@@ -266,7 +311,7 @@ func (p *provider) removeContainers(ctx context.Context, match func(owner string
 	var errs []error
 	for _, c := range list {
 		owner := c.Labels[proto.SandboxLabel]
-		if !match(owner) {
+		if !match(owner, c.Labels[runtime.LabelStateDir]) {
 			continue
 		}
 		if err := p.upstream.remove(ctx, c.ID); err != nil {

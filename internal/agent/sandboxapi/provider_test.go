@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -207,6 +208,35 @@ func TestReclaimRemovesOnlyUnwantedInstances(t *testing.T) {
 	h.docker.mu.Unlock()
 	if err := h.p.Reclaim(context.Background(), nil); err == nil {
 		t.Fatalf("Reclaim hid a daemon failure")
+	}
+}
+
+// Another agent sharing the daemon holds instances this one does not know:
+// the sandboxes labelled with its state directory are not reclaimed here,
+// while unlabelled ones (made before the label) still are. Every sandbox
+// this agent creates carries its own state directory, whatever the app
+// asked for.
+func TestReclaimLeavesAnotherAgentsSandboxes(t *testing.T) {
+	h := newHarness(t)
+	c := h.start(appA, nil)
+	c.create("", map[string]any{"Image": "python:3.11-slim", "Labels": map[string]any{runtime.LabelStateDir: "/elsewhere"}})
+	labels, _ := h.docker.lastCreate()["Labels"].(map[string]any)
+	if labels[runtime.LabelStateDir] != h.state || labels[proto.SandboxLabel] != appA {
+		t.Fatalf("created labels = %v", labels)
+	}
+	other := h.docker.addContainer("o", map[string]string{proto.SandboxLabel: "app-other0000000", runtime.LabelStateDir: "/var/lib/other-agent"}, true)
+	own := h.docker.addContainer("w", map[string]string{proto.SandboxLabel: "app-gone00000000", runtime.LabelStateDir: h.state}, true)
+	old := h.docker.addContainer("u", map[string]string{proto.SandboxLabel: "app-old000000000"}, true)
+	if err := h.p.Reclaim(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	h.docker.mu.Lock()
+	_, hasOther := h.docker.containers[other.ID]
+	_, hasOwn := h.docker.containers[own.ID]
+	_, hasOld := h.docker.containers[old.ID]
+	h.docker.mu.Unlock()
+	if !hasOther || hasOwn || hasOld {
+		t.Fatalf("reclaim: other agent's=%t own stale=%t unlabelled=%t", hasOther, hasOwn, hasOld)
 	}
 }
 

@@ -55,7 +55,9 @@ const (
 const TStatusAppJob = "status.app_job"
 
 // AppJobContainerPrefix names every job run's container:
-// AppJobContainerPrefix + run ID. It is neither the instance prefix
+// AppJobContainerPrefix + run ID, followed by "-r" + rank for a rank of a
+// run over several nodes (two logical nodes sharing one container runtime
+// may hold two ranks of one run). It is neither the instance prefix
 // ("gpuworks-") nor AppContainerPrefix, so neither sweep takes a job's
 // container for one of its own; the apps orphan sweep removes the ones no
 // run lists, under the same rule as app containers.
@@ -80,8 +82,8 @@ const DefaultAppJobCancelGrace = 30
 // it and stops its container if one still runs, but keeps an exited
 // container (its logs) until the run leaves the desired state.
 type AppJobRun struct {
-	// ID is the run's ID (ValidAppJobRunID); the container is
-	// AppJobContainerPrefix + ID.
+	// ID is the run's ID (ValidAppJobRunID); it names the container
+	// (AppJobContainerPrefix).
 	ID string `json:"id"`
 	// Instance is the app instance the run belongs to, App and Job the app
 	// and the job's service name: labels and logs only.
