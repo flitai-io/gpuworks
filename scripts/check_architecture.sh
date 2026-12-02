@@ -1161,43 +1161,29 @@ tree_forbids ./internal/agent/gpu/cardsmoke 'gpuworks/' 'cardsmoke schedules att
 tree_forbids ./internal/agent/gpu/pcicards 'gpuworks/internal/agent' 'pcicards reads sysfs and knows nothing of the agent'
 tree_forbids ./internal/server/slurmboot 'gpuworks/' 'slurmboot imports nothing from this repository (a leaf: parameters in, script text out)'
 tree_forbids ./internal/appspec 'gpuworks/' 'appspec imports nothing from this repository (a leaf: the app format in, a spec or problems out)'
-# The first-party apps under apps/ ship as images of their own and run
-# without the platform, so their code imports nothing from the platform's
-# internal/ tree. apps/internal/apptest, test support that holds each app's
-# compose file to the platform's own reader, is the one exception.
-apps_platform=$(go list -e -f '{{.ImportPath}}	{{join .Imports " "}}' ./apps/... 2>/dev/null \
-  | grep -v '^gpuworks\.ai/gpuworks/apps/internal/apptest	' \
-  | awk -F'\t' 'index($2, "gpuworks.ai/gpuworks/internal/") {print $1}' | sort -u)
-if [ -z "$(go list -e ./apps/... 2>/dev/null)" ]; then
-  echo "  FAIL: apps has no packages to check (tree missing or broken)" >&2
-  failures=$((failures + 1))
-elif [ -n "$apps_platform" ]; then
-  echo "  FAIL: apps import nothing from the platform's internal/ (apptest excepted)" >&2
-  echo "$apps_platform" | sed 's/^/    /' >&2
+tree_forbids ./internal/server/appsnapshot 'gpuworks/' 'appsnapshot is generated data: the embedded app index, nothing else'
+# The first-party apps live in a repository of their own (ADR 0119): the
+# platform embeds a pinned snapshot of their index (internal/server/appsnapshot,
+# apps.lock), never their code. No apps/ tree comes back, and the index format
+# stays a leaf over appspec, which the apps repository's tooling and the
+# server share.
+if [ -d ./apps ]; then
+  echo "  FAIL: apps/ is back in the platform repository; first-party apps live in their own repository" >&2
   failures=$((failures + 1))
 else
-  echo "  ok: apps import nothing from the platform's internal/ (apptest excepted)"
+  echo "  ok: no apps/ tree in the platform repository"
 fi
-
-# The other direction: the server ships the first-party apps' compose files
-# (built-in apps). The package gpuworks.ai/gpuworks/apps embeds them and
-# imports the standard library only; the platform imports it from its
-# assembly (internal/server/app) alone, and never an app's own code
-# (apps/<name>, apps/internal/...).
-apps_root_imports=$(go list -e -f '{{join .Imports "\n"}}' ./apps 2>/dev/null | grep '\.' || true)
-apps_importers=$(go list -e -f '{{.ImportPath}}	{{join .Imports " "}}' ./cmd/... ./internal/... ./pkg/... 2>/dev/null \
-  | awk -F'\t' '{ n = split($2, imports, " "); for (i = 1; i <= n; i++) {
-      if (imports[i] == "gpuworks.ai/gpuworks/apps" && $1 != "gpuworks.ai/gpuworks/internal/server/app") print $1 " imports the built-in apps";
-      else if (index(imports[i], "gpuworks.ai/gpuworks/apps/") == 1) print $1 " imports " imports[i] } }' | sort -u)
-if [ -z "$(go list -e ./apps 2>/dev/null)" ]; then
-  echo "  FAIL: the built-in apps package gpuworks.ai/gpuworks/apps is missing" >&2
+appindex_imports=$(go list -e -f '{{join .Imports "\n"}}' ./internal/appindex 2>/dev/null \
+  | grep '^gpuworks\.ai/gpuworks/' | grep -v '^gpuworks\.ai/gpuworks/internal/appspec$' || true)
+if [ -z "$(go list -e ./internal/appindex 2>/dev/null)" ]; then
+  echo "  FAIL: internal/appindex is missing" >&2
   failures=$((failures + 1))
-elif [ -n "$apps_root_imports" ] || [ -n "$apps_importers" ]; then
-  echo "  FAIL: the platform imports the built-in apps from internal/server/app only, and they import the standard library only" >&2
-  printf '%s\n%s\n' "$apps_root_imports" "$apps_importers" | sed '/^$/d; s/^/    /' >&2
+elif [ -n "$appindex_imports" ]; then
+  echo "  FAIL: appindex imports appspec only from this repository" >&2
+  echo "$appindex_imports" | sed 's/^/    /' >&2
   failures=$((failures + 1))
 else
-  echo "  ok: the platform imports the built-in apps from internal/server/app only, and they import the standard library only"
+  echo "  ok: appindex imports appspec only from this repository"
 fi
 
 # --- public wire module ------------------------------------------------------
