@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,8 +27,12 @@ import (
 // is answered 503.
 type AppJobsService interface {
 	JobOptions(ctx context.Context, instanceID, job string) (dto.AppJobOptions, error)
-	CreateJobRun(ctx context.Context, instanceID string, req dto.AppJobRunCreateRequest) (dto.AppJobRun, error)
-	JobRuns(ctx context.Context, instanceID string, limit int, before string) ([]dto.AppJobRun, error)
+	// CreateJobRun starts a run for the signed-in account userID.
+	CreateJobRun(ctx context.Context, instanceID string, req dto.AppJobRunCreateRequest, userID uint) (dto.AppJobRun, error)
+	JobRuns(ctx context.Context, instanceID string, q dto.AppJobRunQuery) ([]dto.AppJobRun, error)
+	JobRunGroup(ctx context.Context, instanceID, group string) (dto.AppJobRunGroup, error)
+	CancelJobRunGroup(ctx context.Context, instanceID, group string) (dto.AppJobRunGroupCancel, error)
+	NodeJobResults(ctx context.Context, nodeUUID string, limit int) (dto.AppNodeJobResults, error)
 	JobRun(ctx context.Context, id string) (dto.AppJobRun, error)
 	CancelJobRun(ctx context.Context, id string) (dto.AppJobRun, error)
 	DeleteJobRun(ctx context.Context, id string) error
@@ -44,6 +49,9 @@ var appJobErrorStatus = map[string]int{
 	messages.ErrorAppJobGPUsInvalid:      http.StatusBadRequest,
 	messages.ErrorAppJobRanksInvalid:     http.StatusBadRequest,
 	messages.ErrorAppJobRankGPUsMismatch: http.StatusBadRequest,
+	messages.ErrorAppJobGroupInvalid:     http.StatusBadRequest,
+	messages.ErrorAppJobGroupNotFound:    http.StatusNotFound,
+	messages.ErrorNotFound:               http.StatusNotFound,
 	// The network the ranks of a run over several nodes would share
 	// cannot carry their collectives: a conflict with the platform's
 	// state, as the deployments answer it.
@@ -118,7 +126,8 @@ func (a *apiHandlers) createAppJobRun(w http.ResponseWriter, r *http.Request) {
 		writeFieldInvalid(w, "job", "is required")
 		return
 	}
-	run, err := jobs.CreateJobRun(r.Context(), chi.URLParam(r, "id"), req)
+	claims, _ := a.claimsFromRequest(r)
+	run, err := jobs.CreateJobRun(r.Context(), chi.URLParam(r, "id"), req, claims.UserID)
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -127,22 +136,18 @@ func (a *apiHandlers) createAppJobRun(w http.ResponseWriter, r *http.Request) {
 }
 
 // listAppJobRuns pages an instance's runs newest first: ?limit= (1-200,
-// default 50) and ?before=<run id> for the page after that run.
+// default 50), ?before=<run id> for the page after that run, ?group= for
+// one run group and ?state= (repeated or comma-separated) for some states.
 func (a *apiHandlers) listAppJobRuns(w http.ResponseWriter, r *http.Request) {
 	jobs, ok := a.appJobs(w)
 	if !ok {
 		return
 	}
-	limit := 0
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > 200 {
-			writeFieldInvalid(w, "limit", "must be an integer from 1 to 200")
-			return
-		}
-		limit = n
+	q, ok := jobRunQuery(w, r)
+	if !ok {
+		return
 	}
-	runs, err := jobs.JobRuns(r.Context(), chi.URLParam(r, "id"), limit, r.URL.Query().Get("before"))
+	runs, err := jobs.JobRuns(r.Context(), chi.URLParam(r, "id"), q)
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -270,9 +275,65 @@ func (a *apiHandlers) streamAppLogs(w http.ResponseWriter, r *http.Request, node
 	}
 }
 
+// getAppJobRunGroup summarizes one run group of an instance.
+func (a *apiHandlers) getAppJobRunGroup(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	out, err := jobs.JobRunGroup(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "group"))
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// cancelAppJobRunGroup asks every run of a group that has not ended to end.
+func (a *apiHandlers) cancelAppJobRunGroup(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	out, err := jobs.CancelJobRunGroup(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "group"))
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// nodeJobResults is the node read model of job results: the latest checks
+// about each card of the node, across apps (?limit=, 1-2000: how many of
+// the newest checks are read; default 500).
+func (a *apiHandlers) nodeJobResults(w http.ResponseWriter, r *http.Request) {
+	jobs, ok := a.appJobs(w)
+	if !ok {
+		return
+	}
+	limit := 0
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 2000 {
+			writeFieldInvalid(w, "limit", "must be an integer from 1 to 2000")
+			return
+		}
+		limit = n
+	}
+	out, err := jobs.NodeJobResults(r.Context(), chi.URLParam(r, "uuid"), limit)
+	if err != nil {
+		writeAppJobErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // appJobRoutes registers the job run routes; appRoutes calls it inside its
 // administrators-only group.
 func (a *apiHandlers) appJobRoutes(r chi.Router) {
+	r.Get("/app-instances/{id}/job-run-groups/{group}", a.getAppJobRunGroup)
+	r.Post("/app-instances/{id}/job-run-groups/{group}/cancel", a.cancelAppJobRunGroup)
+	r.Get("/nodes/{uuid}/job-results", a.nodeJobResults)
 	r.Get("/app-instances/{id}/job-options", a.appJobOptions)
 	r.Get("/app-instances/{id}/job-runs", a.listAppJobRuns)
 	r.Post("/app-instances/{id}/job-runs", a.createAppJobRun)
@@ -281,4 +342,34 @@ func (a *apiHandlers) appJobRoutes(r chi.Router) {
 	r.Post("/app-job-runs/{id}/cancel", a.cancelAppJobRun)
 	r.Delete("/app-job-runs/{id}", a.deleteAppJobRun)
 	r.Get("/app-job-runs/{id}/logs", a.appJobRunLogs) // SSE
+}
+
+// jobRunStates are the run states a listing filters on.
+var jobRunStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
+	proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled}
+
+// jobRunQuery reads a listing's query: limit (1-200), before, group and
+// state (repeated or comma-separated, each a run state).
+func jobRunQuery(w http.ResponseWriter, r *http.Request) (dto.AppJobRunQuery, bool) {
+	query := r.URL.Query()
+	q := dto.AppJobRunQuery{Before: query.Get("before"), Group: query.Get("group")}
+	if raw := query.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 200 {
+			writeFieldInvalid(w, "limit", "must be an integer from 1 to 200")
+			return q, false
+		}
+		q.Limit = n
+	}
+	for _, raw := range query["state"] {
+		for _, state := range strings.Split(raw, ",") {
+			state = strings.TrimSpace(state)
+			if !slices.Contains(jobRunStates, state) {
+				writeFieldInvalid(w, "state", "must be one of "+strings.Join(jobRunStates, ", "))
+				return q, false
+			}
+			q.States = append(q.States, state)
+		}
+	}
+	return q, true
 }

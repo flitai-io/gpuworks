@@ -61,7 +61,7 @@ func readBuiltin(fsys fs.FS) ([]builtinFile, []error, error) {
 			skipped = append(skipped, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
-		spec, problems := appspec.Parse(raw)
+		spec, problems := lintApp(raw)
 		if len(problems) > 0 {
 			skipped = append(skipped, fmt.Errorf("%s: %w", file, unresolved(problems)))
 			continue

@@ -150,10 +150,10 @@ note: services.web.ports: accepted, ignored on the platform: the platform runs c
 
 ![导入对话框列出文件的两处问题，什么都没有安装](../assets/screenshots/app-tutorial-import-problems.png)
 
-用 API 导入是同一件事，请求体是文件全文和是否信任：
+用 API 导入是同一件事，请求体是文件全文和你授予它的权限（这时文件只声明了 `web.base_path`，对应 `console_origin`）：
 
 ```bash
-jq -Rs '{compose: ., trusted: true}' compose.yaml \
+jq -Rs '{compose: ., grants: ["console_origin"]}' compose.yaml \
   | curl -s -X POST -H "Authorization: Bearer $GPUWORKS_TOKEN" -H 'Content-Type: application/json' \
       -d @- https://gpuworks.example.com/api/v1/app-catalog \
   | jq -c '{name: .app.name, created, recreated, entry_mode: .app.entry_mode}'
@@ -165,16 +165,16 @@ jq -Rs '{compose: ., trusted: true}' compose.yaml \
 
 有问题时返回 422 `APP_FILE_INVALID`，`problems` 与 lint 的输出一一对应（`path`、`line`、`column`、`code`）。
 
-### 信任决定入口
+### 权限决定入口
 
-「信任这个应用」（`trusted`）默认不勾。它决定网页怎么打开（`entry_mode`）：
+导入时平台列出文件声明的权限，需要授权的由你逐项授予（见[批准应用的权限](../how-to/run-apps.md#批准应用的权限)）。其中 `console_origin` 默认不授予，它决定网页怎么打开（`entry_mode`）：
 
 | | 网页在哪里 | `GPUWORKS_BASE_PATH` |
 |---|---|---|
-| 被信任，且 `web.base_path: true`（`path`） | 控制台同源的 `/app/<实例名>/`，用控制台的登录会话 | `/app/<实例名>` |
+| 声明 `web.base_path: true` 并被授予 `console_origin`（`path`） | 控制台同源的 `/app/<实例名>/`，用控制台的登录会话 | `/app/<实例名>` |
 | 其他有网页的应用（`port`） | 每个实例一个入口端口、一个独立的源；server 要在 `apps_listen` 里开端口池 | `/` |
 
-同源的页面能以当前管理员的身份调用控制台的接口，所以只信任代码经过审查的应用。你自己写的、正在开发的应用可以信任；拿到别人的应用先不信任。详见[打开实例的网页](../how-to/run-apps.md#打开实例的网页)。
+同源的页面能以当前管理员的身份调用控制台的接口，所以只给代码经过审查的应用授予 `console_origin`。你自己写的、正在开发的应用可以授予；拿到别人的应用先不授予，它照样能经独立端口打开。详见[打开实例的网页](../how-to/run-apps.md#打开实例的网页)。
 
 ### 创建实例并打开
 
@@ -595,7 +595,7 @@ data: run jobrun-e27bd88255c8: failed
 
 **换成真的 GPU 节点有什么不同。** 上图的 GPUs 列是 0：截图用的节点没有真的 GPU 设备可注入。在装了 NVIDIA Container Toolkit 的 NVIDIA 节点上，平台把选中的卡注入容器，任务的第一行会列出看得到的 `/dev/nvidia<N>`，GPUs 列是分到的卡数；执行期间这张卡不接受推理放置，结束后立即释放。
 
-**直接打开某一次执行的结果。** 示例的常驻服务有一个带参数 `id` 的页面 `run`（第 7 步），任务在结尾写上：
+**直接打开某一次执行的结果。** 示例的常驻服务有一个带参数 `id` 的页面 `run`（第 9 步），任务在结尾写上：
 
 ```yaml
         result_page: run
@@ -603,7 +603,58 @@ data: run jobrun-e27bd88255c8: failed
 
 平台就把这次执行的 ID（任务里的 `GPUWORKS_JOB_RUN_ID`，也是结果文件的名字）填进这个参数：任务执行带 `result_url`，任务执行详情里的「查看结果」直接打开 `/apps/open/hello/run?id=<任务执行 ID>`，不写时打开实例的首页。页面必须恰好有一个必填的 `string` 参数，否则 lint 报 `APP_JOB_RESULT_PAGE_PARAMS`；名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`。
 
-## 第 7 步：可选能力
+## 第 7 步：写结果文件
+
+应用页面上的结果是应用自己的；平台另外认一个小小的结构化结果，显示在任务执行旁边，节点页也按卡汇总。任务退出前把它写进 `$GPUWORKS_RESULT_FILE`：平台给每次执行一个自己的目录挂进容器，这个变量就是其中 `result.json` 的路径；不经平台时它为空，什么都不写。示例的任务在结束时写一个：
+
+```go
+func writeResultFile(getenv func(string) string, r result, passed bool) {
+	path := getenv("GPUWORKS_RESULT_FILE")
+	if path == "" {
+		return
+	}
+```
+
+内容是结论、一个最值得看的数和逐项检查（完整格式见[结果文件](../reference/app-format.md#结果文件)）。几条规矩：**退出码仍然是成败**，文件只是说明；整个文件一次写好（先写临时文件再改名）；卡号写宿主机上的编号——容器里的第 i 张卡是 `$GPUWORKS_GPU_INDEXES` 的第 i 项，这样应用报的卡号与控制台一致。文件不合格时平台不采用它，执行照样按退出码结束，详情里多一条 `APP_JOB_RESULT_INVALID` 说明哪里不对。
+
+重新导入、运行一次「问候」，任务执行的详情就带着 `result`：
+
+```bash
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
+  https://gpuworks.example.com/api/v1/app-job-runs/jobrun-e27bd88255c8 | jq -c '.result'
+```
+
+```text
+{"verdict":"pass","consistent":true,"headline":{"label":{"en":"Greetings","zh":"问候次数"},"value":3,"unit":""},"checks":[{"id":"greet","status":"pass","entity":{"kind":"node","gpu_index":null},"code":"","params":{},"metrics":[{"name":"steps","value":3,"unit":""}],"title":{"en":"","zh":""}}]}
+```
+
+## 第 8 步：从常驻服务发起自己的任务执行
+
+一次用户操作往往不止一个任务：一套验收测试、几组参数一起跑。这些编排留在应用里，平台给常驻服务一个为**自己的实例**发起任务执行的接口。常驻服务的 `environment` 引用两个平台变量，`x-gpuworks` 末尾声明它要平台 API：
+
+```yaml
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+```
+
+```yaml
+          zh: "任务结果（只读）"
+      platform: [jobs]
+```
+
+导入时管理员要授予 `platform.jobs`（它能在空闲卡上自己跑任务）。示例的页面多了一个按钮「Run 3 greetings as a group」，按下时用平台 API 发起三次「问候」，放进同一个执行分组，每次让平台挑一张空闲卡，并把按按钮的人的身份转交给平台：
+
+```go
+		req.Header.Set("Authorization", "Bearer "+p.token)
+		req.Header.Set("Content-Type", "application/json")
+		if identity != "" {
+			req.Header.Set("X-GPUWorks-On-Behalf-Of", identity)
+		}
+```
+
+请求体就是控制台发起时的那份，加上 `group` 和选卡规则 `{"rule": "count", "count": 1}`。平台把这些执行记为 `created_via: "app"`，`created_by` 是按按钮的用户；控制台的任务执行列表照样看得到它们，可以按分组筛选、整组取消。卡不够时第三次回 409 `APP_JOB_CARDS_SHORT`，页面把它显示出来：平台不排队，什么时候重试由应用决定。完整的接口（列出节点、查询分组、取消、读日志尾部）见[平台 API](../reference/app-format.md#平台-api)。
+
+## 第 9 步：可选能力
 
 下面每段都是对 `compose.yaml` 的补充，都能通过 `gpuworks app lint`；示例应用本身只用了其中的 API 与页面。
 

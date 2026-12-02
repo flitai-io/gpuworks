@@ -12,11 +12,73 @@ type AppText struct {
 }
 
 // AppImportRequest installs an app from its compose file, or replaces the
-// imported app of the same name. Trusted lets the app's web interface be
-// served below a path of the console's own origin (entry mode "path").
+// imported app of the same name. Grants are the capabilities the
+// administrator grants it (AppCapability names): every risky capability
+// the file declares must be among them, except console_origin, which, not
+// granted, gives the app an entry port of its own instead of a path below
+// the console's origin. A name the file does not declare, or no capability
+// at all, is refused. The app's grants become exactly the risky ones
+// granted.
 type AppImportRequest struct {
+	Compose string   `json:"compose"`
+	Grants  []string `json:"grants"`
+}
+
+// AppImportPreviewRequest asks what importing Compose would do.
+type AppImportPreviewRequest struct {
 	Compose string `json:"compose"`
-	Trusted bool   `json:"trusted"`
+}
+
+// AppCapability is one capability an app file declares: Risky ones need an
+// administrator's grant at import; Granted says the installed app of that
+// name holds it now (false for an app not installed; always true for an
+// informational one, which needs no grant). The console words each name.
+type AppCapability struct {
+	Name    string `json:"name"`
+	Risky   bool   `json:"risky"`
+	Granted bool   `json:"granted"`
+}
+
+// AppImportPreview is what importing a file would do; nothing is changed.
+// Valid is false when the file has Problems (the import's, the same
+// shape); App, Capabilities and Changes are then empty.
+type AppImportPreview struct {
+	Valid        bool             `json:"valid"`
+	Problems     []AppProblem     `json:"problems"`
+	App          AppPreviewApp    `json:"app"`
+	Capabilities []AppCapability  `json:"capabilities"`
+	Changes      AppImportChanges `json:"changes"`
+}
+
+// AppPreviewApp is the app a previewed file names.
+type AppPreviewApp struct {
+	Name        string  `json:"name"`
+	Title       AppText `json:"title"`
+	Description AppText `json:"description"`
+}
+
+// AppImportChanges is what an import would change: New for an app not
+// installed; Unchanged when the file is the one installed;
+// CapabilitiesAdded the risky capabilities the file declares that the
+// installed app does not hold (every risky one for a new app); Instances
+// what would happen to each existing instance.
+type AppImportChanges struct {
+	New               bool                      `json:"new"`
+	Unchanged         bool                      `json:"unchanged"`
+	CapabilitiesAdded []string                  `json:"capabilities_added"`
+	Instances         []AppImportInstanceEffect `json:"instances"`
+}
+
+// AppImportInstanceEffect is what an import would do to one instance:
+// "restart" (new content: its container is recreated, with the ports the
+// content needs), "none", or "blocked" (it lacks what the content needs and
+// the platform cannot supply: Lacks, e.g. "storage"; the import would be
+// refused).
+type AppImportInstanceEffect struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Effect string   `json:"effect"`
+	Lacks  []string `json:"lacks"`
 }
 
 // AppProblem is one problem of an app file: Path is where in the file
@@ -93,20 +155,24 @@ type AppInstanceLack struct {
 // platform; Data is null for an app that keeps no data. Views are its web
 // interfaces, the first the default ([] for one or none). Jobs are its
 // run-to-completion services with their parameters, the form a job is run
-// with. Instances counts its instances.
+// with. Instances counts its instances. Capabilities are what its file
+// declares and whether each is granted; Trusted is deprecated, kept for
+// earlier clients: it says console_origin is granted.
 type AppCatalogEntry struct {
-	Name        string          `json:"name"`
-	Title       AppText         `json:"title"`
-	Description AppText         `json:"description"`
-	Source      string          `json:"source"`
-	Trusted     bool            `json:"trusted"`
-	Resident    bool            `json:"resident"`
-	EntryMode   string          `json:"entry_mode"`
-	Gateway     bool            `json:"gateway"`
-	Sandbox     string          `json:"sandbox"`
-	Data        *AppCatalogData `json:"data"`
-	Views       []AppWebView    `json:"views"`
-	Jobs        []AppJob        `json:"jobs"`
+	Name         string          `json:"name"`
+	Title        AppText         `json:"title"`
+	Description  AppText         `json:"description"`
+	Source       string          `json:"source"`
+	Capabilities []AppCapability `json:"capabilities"`
+	// Deprecated: read capabilities (console_origin granted).
+	Trusted   bool            `json:"trusted"`
+	Resident  bool            `json:"resident"`
+	EntryMode string          `json:"entry_mode"`
+	Gateway   bool            `json:"gateway"`
+	Sandbox   string          `json:"sandbox"`
+	Data      *AppCatalogData `json:"data"`
+	Views     []AppWebView    `json:"views"`
+	Jobs      []AppJob        `json:"jobs"`
 	// APIs are the HTTP APIs its resident service offers other apps through
 	// the platform, Pages the pages the console opens with parameters, Calls
 	// whether it calls other apps (docs/reference/app-format.md); [] and
@@ -204,12 +270,19 @@ type AppWebView struct {
 
 // AppJob is one job of an app: GPUs is how many cards a run holds (0 for a
 // CPU-only job), Params the parameters a run takes.
+//
+// GPUVendors are the accelerator vendors whose cards it runs on ([]: any),
+// GPUMinMemoryGiB the least memory each of its cards must have (0: none);
+// Privileged says its container runs privileged.
 type AppJob struct {
-	Name        string        `json:"name"`
-	Title       AppText       `json:"title"`
-	Description AppText       `json:"description"`
-	GPUs        int           `json:"gpus"`
-	Params      []AppJobParam `json:"params"`
+	Name            string        `json:"name"`
+	Title           AppText       `json:"title"`
+	Description     AppText       `json:"description"`
+	GPUs            int           `json:"gpus"`
+	GPUVendors      []string      `json:"gpu_vendors"`
+	GPUMinMemoryGiB int           `json:"gpu_min_memory_gib"`
+	Privileged      bool          `json:"privileged"`
+	Params          []AppJobParam `json:"params"`
 }
 
 // AppJobParam is one parameter of a job. Type is string, int, number, bool

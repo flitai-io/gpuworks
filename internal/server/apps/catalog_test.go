@@ -50,7 +50,7 @@ func TestImportReturnsEveryProblem(t *testing.T) {
 	r := newRig(t)
 	bad := strings.Replace(fixture(t, "notes"), "schema: 2", "schema: 9", 1)
 	bad = strings.Replace(bad, "MODE: plain", "MODE: plain\n      OPENAI_API_KEY: x", 1)
-	_, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: bad})
+	_, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: bad, Grants: grantsFor(t, bad, true)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestReimportBumpsTheAppsInstances(t *testing.T) {
 		t.Fatalf("same file = %+v", res)
 	}
 	changed := strings.Replace(fixture(t, "notes"), "MODE: plain", "MODE: fancy", 1)
-	res, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: changed})
+	res, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: changed, Grants: grantsFor(t, changed, true)})
 	if err != nil || res.Created || res.Recreated != 1 {
 		t.Fatalf("new file = %+v, %v", res, err)
 	}
@@ -104,7 +104,7 @@ func TestBuiltinAppCannotBeReplacedOrDeleted(t *testing.T) {
 	if err := r.svc.SeedBuiltin(t.Context(), fsys); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: fixture(t, "notes")})
+	_, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: fixture(t, "notes"), Grants: grantsFor(t, fixture(t, "notes"), true)})
 	if productCode(err) != messages.ErrorAppBuiltin {
 		t.Fatalf("import over a builtin: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestSeedBuiltin(t *testing.T) {
 	}
 	for _, name := range []string{"keep", "drop", "used"} {
 		got, err := r.st.AppByName(name)
-		if err != nil || got.Source != approw.SourceBuiltin || !got.Trusted {
+		if err != nil || got.Source != approw.SourceBuiltin || len(got.Grants) != 0 {
 			t.Fatalf("%s = %+v, %v", name, got, err)
 		}
 	}
@@ -164,7 +164,7 @@ func TestSeedBuiltin(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An administrator imported an app under a name a later release ships.
-	if _, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: string(app("mine", "1").Data)}); err != nil {
+	if _, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: string(app("mine", "1").Data), Grants: grantsFor(t, string(app("mine", "1").Data), true)}); err != nil {
 		t.Fatal(err)
 	}
 	second := fstest.MapFS{
@@ -215,7 +215,11 @@ func TestEntryMode(t *testing.T) {
 		{"trusted without base_path", true, portOnly, EntryPort},
 		{"no web", true, tools, EntryNone},
 	} {
-		if got := EntryMode(tc.trusted, tc.spec); got != tc.want {
+		app := approw.App{}
+		if tc.trusted {
+			app.Grants = []string{appspec.CapConsoleOrigin}
+		}
+		if got := EntryMode(app, tc.spec); got != tc.want {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
 		}
 	}

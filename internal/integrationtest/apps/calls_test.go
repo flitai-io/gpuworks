@@ -95,7 +95,7 @@ func TestAppCallsAnotherApp(t *testing.T) {
 	}
 	var created []dto.AppInstance
 	for _, compose := range []string{targetApp, callerApp} {
-		body, _ := json.Marshal(dto.AppImportRequest{Compose: compose})
+		body, _ := json.Marshal(importRequest(t, compose, false))
 		resp, err := api.PostJSON("/api/v1/app-catalog", body)
 		if err != nil {
 			t.Fatal(err)

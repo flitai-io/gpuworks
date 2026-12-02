@@ -43,6 +43,7 @@ func buildJobWorkload(spec proto.AppJobRun, image string, mounts []runtime.Mount
 		Mounts:      append([]runtime.Mount(nil), mounts...),
 		HostNetwork: spec.HostNetwork,
 		ShmBytes:    spec.ShmBytes,
+		Privileged:  spec.Privileged,
 		// The compute network's options (RDMA devices and limits), as the
 		// server resolved them for the run's rank.
 		DockerArgs: append([]string(nil), spec.DockerArgs...),

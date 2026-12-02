@@ -98,7 +98,7 @@ func TestAnAppWithOnlyJobsGetsADataOnlyInstance(t *testing.T) {
 		t.Fatalf("after its node went offline: %+v", got.AppInstance)
 	}
 	// A CPU-only job runs against it on any node that runs jobs.
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "convert", GPUIndexes: []int{}})
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "convert", GPUIndexes: []int{}}, 0)
 	if err != nil || run.GPUCount != 0 || !reflect.DeepEqual(run.Params, map[string]string{"FORMAT": "jsonl"}) {
 		t.Fatalf("cpu-only run = %+v %v", run, err)
 	}
@@ -131,7 +131,7 @@ func TestJobOptionsListIdleCardsAndWhyANodeCannot(t *testing.T) {
 		t.Fatalf("node b = %+v", b)
 	}
 	// Every idle card taken: the node cannot take a run.
-	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0, 2)); err != nil {
+	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0, 2), 0); err != nil {
 		t.Fatal(err)
 	}
 	opts, _ = r.svc.JobOptions(t.Context(), inst.ID, "burn")
@@ -168,7 +168,7 @@ func TestCreateJobRunChecksTheParameters(t *testing.T) {
 		{"several", map[string]string{"DURATION": "1", "MODE": "x"}, map[string]string{"params.DURATION": "APP_PARAM_VALUE_RANGE", "params.MODE": "APP_PARAM_VALUE_OPTION"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(tc.params, r.a.UUID, 0))
+			_, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(tc.params, r.a.UUID, 0), 0)
 			if productCode(err) != messages.ErrorAppJobParamsInvalid {
 				t.Fatalf("err = %v", err)
 			}
@@ -185,7 +185,7 @@ func TestCreateJobRunChecksTheParameters(t *testing.T) {
 			}
 		})
 	}
-	runs, err := r.svc.JobRuns(t.Context(), inst.ID, 0, "")
+	runs, err := r.svc.JobRuns(t.Context(), inst.ID, dto.AppJobRunQuery{Limit: 0, Before: ""})
 	if err != nil || len(runs) != 0 {
 		t.Fatalf("runs after refusals = %+v %v", runs, err)
 	}
@@ -209,12 +209,12 @@ func TestCreateJobRunChecksCardsAndNode(t *testing.T) {
 		{runRequest(nil, r.a.UUID, 9), messages.ErrorAppJobCardBusy, "missing"},
 		{dto.AppJobRunCreateRequest{Job: "nope", GPUIndexes: []int{0}}, messages.ErrorAppJobNotFound, ""},
 	} {
-		_, err := r.svc.CreateJobRun(t.Context(), inst.ID, tc.req)
+		_, err := r.svc.CreateJobRun(t.Context(), inst.ID, tc.req, 0)
 		if productCode(err) != tc.code || (tc.reason != "" && productParams(err)["reason"] != tc.reason) {
 			t.Fatalf("%+v: err = %v, want %s %s", tc.req, err, tc.code, tc.reason)
 		}
 	}
-	first, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(map[string]string{"DURATION": "60"}, "", 1))
+	first, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(map[string]string{"DURATION": "60"}, "", 1), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,14 +223,14 @@ func TestCreateJobRunChecksCardsAndNode(t *testing.T) {
 		first.Image != "example/burn:1" || len(first.ContentDigest) != 64 || !first.Cancelable || first.Deletable || first.Failure != nil || first.ExitCode != nil {
 		t.Fatalf("first = %+v", first)
 	}
-	_, err = r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1))
+	_, err = r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1), 0)
 	if productCode(err) != messages.ErrorAppJobCardBusy || productParams(err)["reason"] != approw.CardBusyJob || productParams(err)["gpu_index"] != 1 {
 		t.Fatalf("second run on the same card: %v %v", err, productParams(err))
 	}
 	r.nodes.mu.Lock()
 	r.nodes.online[r.a.UUID] = false
 	r.nodes.mu.Unlock()
-	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 2)); productCode(err) != messages.ErrorAppJobNodeIneligible || productParams(err)["reason"] != "offline" {
+	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 2), 0); productCode(err) != messages.ErrorAppJobNodeIneligible || productParams(err)["reason"] != "offline" {
 		t.Fatalf("offline node: %v", err)
 	}
 }
@@ -242,7 +242,7 @@ func TestCreateJobRunChecksCardsAndNode(t *testing.T) {
 // the image's pull planned. A run that ended is sent by ID.
 func TestJobRunIsSentToItsNodeRendered(t *testing.T) {
 	r, inst, storage := burnRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(map[string]string{"DURATION": "60", "NOTE": "hi"}, r.a.UUID, 2, 0))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(map[string]string{"DURATION": "60", "NOTE": "hi"}, r.a.UUID, 2, 0), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,8 @@ func TestJobRunIsSentToItsNodeRendered(t *testing.T) {
 		Image:               "example/burn:1",
 		ImagePullCandidates: []proto.ImagePullCandidate{{Ref: "example/burn:1"}, {Ref: "mirror.example/burn:1"}},
 		Command:             []string{"burn", "--seconds", "60", "--data", "/data"},
-		Env:                 map[string]string{"MODE": "single", "VERBOSE": "false", "NOTE": "hi", "DURATION": "60", EnvJobRunID: run.ID},
+		Env: map[string]string{"MODE": "single", "VERBOSE": "false", "NOTE": "hi", "DURATION": "60", EnvJobRunID: run.ID,
+			EnvJobGPUIndexes: "0,2", EnvJobNodeName: r.a.DisplayName()},
 		Mounts: []proto.AppMount{
 			{StorageID: storage, Rel: ".gpuworks/apps/burn", Target: "/data"},
 			{StorageID: storage, Rel: ".gpuworks/apps/burn/" + inst.ID + "/scratch", Target: "/scratch"},
@@ -307,11 +308,11 @@ func TestJobRunIsSentToItsNodeRendered(t *testing.T) {
 // has not started ends APP_JOB_CONTENT_CHANGED and is sent done.
 func TestReimportDoesNotDisturbAStartedRun(t *testing.T) {
 	r, inst, _ := burnRig(t)
-	started, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0))
+	started, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	waiting, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1))
+	waiting, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +320,7 @@ func TestReimportDoesNotDisturbAStartedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := fixture(t, "burn") + "# a new revision\n"
-	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: changed}); err != nil || len(problems) > 0 {
+	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: changed, Grants: grantsFor(t, changed, true)}); err != nil || len(problems) > 0 {
 		t.Fatalf("reimport: %v %v", problems, err)
 	}
 	runs, err := r.svc.NodeJobRuns(r.a.ID)
@@ -350,7 +351,7 @@ func TestReimportDoesNotDisturbAStartedRun(t *testing.T) {
 // deleted while a run has not ended.
 func TestCancelDeleteAndTheInstancesDelete(t *testing.T) {
 	r, inst, _ := burnRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +376,7 @@ func TestCancelDeleteAndTheInstancesDelete(t *testing.T) {
 		t.Fatalf("canceled = %+v", got)
 	}
 	// A run on a node that went offline before taking it up ends at once.
-	other, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0))
+	other, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 0)
 	if err != nil {
 		t.Fatalf("the canceled run's card is idle again: %v", err)
 	}
@@ -415,7 +416,7 @@ func TestCancelDeleteAndTheInstancesDelete(t *testing.T) {
 // run fails at once; an online node's is left alone.
 func TestSweepEndsRunsOnLostNodes(t *testing.T) {
 	r, inst, _ := burnRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +444,7 @@ func TestSweepEndsRunsOnLostNodes(t *testing.T) {
 	r.nodes.mu.Lock()
 	r.nodes.online[r.a.UUID] = true
 	r.nodes.mu.Unlock()
-	second, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0))
+	second, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,22 +462,22 @@ func TestJobRunsPageNewestFirst(t *testing.T) {
 	r, inst, _ := burnRig(t)
 	var ids []string
 	for i := 0; i < 3; i++ {
-		run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, i))
+		run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, i), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, run.ID)
 		time.Sleep(2 * time.Millisecond)
 	}
-	page, err := r.svc.JobRuns(t.Context(), inst.ID, 2, "")
+	page, err := r.svc.JobRuns(t.Context(), inst.ID, dto.AppJobRunQuery{Limit: 2, Before: ""})
 	if err != nil || len(page) != 2 || page[0].ID != ids[2] || page[1].ID != ids[1] {
 		t.Fatalf("page = %+v %v", page, err)
 	}
-	rest, err := r.svc.JobRuns(t.Context(), inst.ID, 2, page[1].ID)
+	rest, err := r.svc.JobRuns(t.Context(), inst.ID, dto.AppJobRunQuery{Limit: 2, Before: page[1].ID})
 	if err != nil || len(rest) != 1 || rest[0].ID != ids[0] {
 		t.Fatalf("rest = %+v %v", rest, err)
 	}
-	if _, err := r.svc.JobRuns(t.Context(), inst.ID, 2, "bogus"); productCode(err) != messages.ErrorAppJobRunNotFound {
+	if _, err := r.svc.JobRuns(t.Context(), inst.ID, dto.AppJobRunQuery{Limit: 2, Before: "bogus"}); productCode(err) != messages.ErrorAppJobRunNotFound {
 		t.Fatalf("bad cursor: %v", err)
 	}
 	if _, err := r.svc.JobRun(t.Context(), "jobrun-0000000000ff"); productCode(err) != messages.ErrorAppJobRunNotFound {

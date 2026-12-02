@@ -30,7 +30,7 @@ func newTaskRuns(t *testing.T) *taskRuns {
 	tr := &taskRuns{rig: r, inst: inst, started: time.Now().UTC(), failExit: 3}
 	create := func(card int) string {
 		t.Helper()
-		run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, card))
+		run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, card), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +180,7 @@ func TestJobRunTasksNameTheirCardsRankByRank(t *testing.T) {
 // A run over two nodes names the cards of each rank.
 func TestJobRunTasksNameTheCardsOfARunOverTwoNodes(t *testing.T) {
 	cr, inst := collectiveRig(t)
-	run, err := cr.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(cr, []int{1, 0}, []int{1, 0}))
+	run, err := cr.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(cr, []int{1, 0}, []int{1, 0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -167,7 +167,7 @@ func (s *Service) ListJobRuns(_ context.Context, req dto.AppJobRunListRequest) (
 	}
 	n := &names{store: s.store}
 	for _, run := range runs {
-		out.Items = append(out.Items, s.jobRunDTO(run, n))
+		out.Items = append(out.Items, s.jobRunDTO(run, n, false))
 	}
 	return out, nil
 }

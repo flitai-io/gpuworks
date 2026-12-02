@@ -26,10 +26,21 @@ const (
 	ChangeJobRunRanks = "job_ranks"
 )
 
-// MaxFinishedJobRuns is how many finished runs an instance keeps: creating
-// a run deletes the older ones, with their parameters, in the same
-// transaction.
-const MaxFinishedJobRuns = 200
+// Retention of an instance's runs: creating a run deletes, in the same
+// transaction, the finished runs beyond the newest MaxFinishedJobRuns,
+// whole groups at a time (a group straddling the limit is kept whole, and
+// a group with a run that has not ended is never deleted), oldest first,
+// and keeps at most MaxJobRunsPerInstance runs whatever their groups.
+const (
+	MaxFinishedJobRuns    = 200
+	MaxJobRunsPerInstance = 2000
+)
+
+// How a run was created (JobRun.CreatedVia).
+const (
+	CreatedViaConsole = "console" // the management API: the console, a tool
+	CreatedViaApp     = "app"     // the instance's own app, through the platform API
+)
 
 // JobRun is one run of a job: what it ran, where, on which cards, and how it
 // ended. ExitCode is nil until the container exited. Code is a failure's
@@ -70,6 +81,15 @@ type JobRun struct {
 	Ranks      []JobRank
 	MasterPort int
 	FailedRank *int
+	// CreatedVia is how it was created (CreatedVia*); CreatedBy the account
+	// that asked (0: none known: an app that forwarded no user). Group is
+	// the run group it was created in ("" for none).
+	CreatedVia string
+	CreatedBy  uint
+	Group      string
+	// Results are the result files its ranks wrote, in rank order; read
+	// only where asked for (a run's own read, a listing's summary).
+	Results []JobRankResult
 }
 
 // MultiNode reports whether the run spans several nodes.
@@ -127,6 +147,10 @@ type JobCard struct {
 
 // NewJobRun is what the server decided for a new run.
 type NewJobRun struct {
+	// CreatedVia, CreatedBy and Group are JobRun's.
+	CreatedVia    string
+	CreatedBy     uint
+	Group         string
 	ID            string
 	InstanceID    string
 	App           string
@@ -144,21 +168,51 @@ type NewJobRun struct {
 	MasterPort int
 }
 
-// NewJobRank is one rank of a new run: its node and the cards it claims.
+// NewJobRank is one rank of a new run: its node and the cards it claims,
+// named (Cards) or by a rule resolved inside the claiming transaction
+// (Rule). Cards the job cannot use are refused or left out: those of
+// another vendor than Vendors (empty: any) and those with less memory than
+// MinMemoryBytes.
 type NewJobRank struct {
-	NodeID uint
-	Cards  []JobCard
+	NodeID         uint
+	Cards          []JobCard
+	Rule           *CardRule
+	Vendors        []string
+	MinMemoryBytes int64
 }
 
-// JobRunFilter is a page of the cluster's job runs (GET
-// /api/v1/app-job-runs): each list left empty keeps every value; NodeID
-// keeps the runs with a rank on that node; Before is the last run of the
-// previous page; Limit the rows to read.
+// Card rules (CardRule.Kind).
+const (
+	// CardRuleAllIdle: every idle card of the node the job can use, at
+	// least Min.
+	CardRuleAllIdle = "all_idle"
+	// CardRuleCount: the Count lowest-index idle cards the job can use.
+	CardRuleCount = "count"
+)
+
+// CardRule picks a rank's cards from its node's idle ones when the run is
+// claimed. Equalize (all_idle only) trims every rank of the run to the
+// smallest rank's count, lowest indexes kept; without it ranks that resolve
+// to different counts are refused (*RankCardsMismatchError).
+type CardRule struct {
+	Kind     string
+	Count    int
+	Min      int
+	Equalize bool
+}
+
+// JobRunFilter narrows job runs. A page of the cluster's runs (GET
+// /api/v1/app-job-runs) reads every field: each list left empty keeps every
+// value; Group keeps one run group ("" any); NodeID keeps the runs with a
+// rank on that node; Before is the last run of the previous page; Limit the
+// rows to read. An instance's runs (its own paging) read Group and States
+// only.
 type JobRunFilter struct {
 	Apps      []string
 	Instances []string
 	Jobs      []string
 	States    []string
+	Group     string
 	NodeID    uint
 	Before    string
 	Limit     int
@@ -193,6 +247,7 @@ type NodeCard struct {
 	Ident       string
 	Name        string
 	MemoryBytes int64
+	Vendor      string
 	Busy        string
 }
 
@@ -219,6 +274,45 @@ type CardClaimError struct {
 }
 
 func (e *CardClaimError) Error() string { return "card is not idle: " + e.Reason }
+
+// Why a named card cannot be claimed besides being busy.
+const (
+	CardMissing = "missing" // the node has no such card
+	CardVendor  = "vendor"  // its vendor is not one the job runs on
+	CardMemory  = "memory"  // it has less memory than the job needs
+)
+
+// CardsShortError says a rank's rule found fewer usable idle cards on its
+// node than it needs.
+type CardsShortError struct {
+	Rank   int
+	NodeID uint
+	Want   int
+	Idle   int
+}
+
+func (e *CardsShortError) Error() string { return "too few idle cards" }
+
+// RankCardsMismatchError says a rank's cards, as resolved, are not as many
+// as rank 0's.
+type RankCardsMismatchError struct {
+	Rank  int
+	Given int
+	Want  int
+}
+
+func (e *RankCardsMismatchError) Error() string { return "ranks hold different numbers of cards" }
+
+// JobRunGroup summarizes the runs of one group of an instance: how many are
+// in each state and when the first and the last were created and the last
+// one finished (nil while none has).
+type JobRunGroup struct {
+	Name         string
+	Counts       map[string]int
+	FirstCreated time.Time
+	LastCreated  time.Time
+	LastFinished *time.Time
+}
 
 // Errors of the job run store methods; errors.Is tells them apart.
 var (

@@ -268,7 +268,7 @@ func TestAppOccupantsOfANode(t *testing.T) {
 // rendezvous port is rank 0's node's alone.
 func TestJobRunOccupantsOfARunOverTwoNodes(t *testing.T) {
 	r, inst := collectiveRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0, 1}, []int{1, 0}))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0, 1}, []int{1, 0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

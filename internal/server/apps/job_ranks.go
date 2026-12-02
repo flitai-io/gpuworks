@@ -73,10 +73,12 @@ const (
 	rankNodeVendor = "vendor"
 )
 
-// placement is one rank as the request names it.
+// placement is one rank as the request names it: its cards named (gpus) or
+// by rule.
 type placement struct {
 	nodeUUID string
 	gpus     []int
+	rule     *approw.CardRule
 }
 
 func ranksInvalid(reason, message string, params map[string]any) error {
@@ -85,18 +87,27 @@ func ranksInvalid(reason, message string, params map[string]any) error {
 }
 
 // placements are the ranks a request asks for, checked against the job:
-// within its node range, every rank as many cards as rank 0.
+// within its node range, every rank that names its cards as many as rank 0
+// (ranks whose cards a rule picks are checked when the rule is resolved).
 func placements(svc *appspec.Service, req dto.AppJobRunCreateRequest) ([]placement, error) {
 	var out []placement
 	if len(req.Ranks) > 0 {
-		if strings.TrimSpace(req.NodeUUID) != "" || len(req.GPUIndexes) > 0 {
-			return nil, ranksInvalid("both_forms", "give either ranks or node_uuid and gpu_indexes, not both", map[string]any{})
+		if strings.TrimSpace(req.NodeUUID) != "" || len(req.GPUIndexes) > 0 || req.GPUs != nil {
+			return nil, ranksInvalid("both_forms", "give either ranks or node_uuid and gpu_indexes (or gpus), not both", map[string]any{})
 		}
 		for _, r := range req.Ranks {
-			out = append(out, placement{nodeUUID: strings.TrimSpace(r.NodeUUID), gpus: r.GPUIndexes})
+			rule, err := cardRule(svc, r.GPUIndexes, r.GPUs)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, placement{nodeUUID: strings.TrimSpace(r.NodeUUID), gpus: r.GPUIndexes, rule: rule})
 		}
 	} else {
-		out = []placement{{nodeUUID: strings.TrimSpace(req.NodeUUID), gpus: req.GPUIndexes}}
+		rule, err := cardRule(svc, req.GPUIndexes, req.GPUs)
+		if err != nil {
+			return nil, err
+		}
+		out = []placement{{nodeUUID: strings.TrimSpace(req.NodeUUID), gpus: req.GPUIndexes, rule: rule}}
 	}
 	nodes := svc.Job.Nodes
 	if nodes.Min < 1 {
@@ -110,10 +121,13 @@ func placements(svc *appspec.Service, req dto.AppJobRunCreateRequest) ([]placeme
 			map[string]any{"min": nodes.Min, "max": nodes.Max, "given": len(out)})
 	}
 	for rank, p := range out {
+		if p.rule != nil {
+			continue
+		}
 		if err := checkGPUs(svc, p.gpus); err != nil {
 			return nil, err
 		}
-		if len(p.gpus) != len(out[0].gpus) {
+		if out[0].rule == nil && len(p.gpus) != len(out[0].gpus) {
 			return nil, messages.NewProductError(messages.ErrorAppJobRankGPUsMismatch,
 				fmt.Sprintf("rank %d names %d cards where rank 0 names %d; every rank holds as many", rank, len(p.gpus), len(out[0].gpus)),
 				map[string]any{"rank": rank, "given": len(p.gpus), "want": len(out[0].gpus)})

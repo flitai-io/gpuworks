@@ -1,6 +1,6 @@
 // Package approw holds the rows of apps as the store hands them out and
-// takes them in: installed apps and their instances. It is a leaf (proto
-// only), so the store can return these types and package apps can declare the
+// takes them in: installed apps and their instances. It is a leaf (proto and
+// appspec only), so the store can return these types and package apps can declare the
 // store methods it calls without importing the store.
 package approw
 
@@ -42,14 +42,25 @@ const (
 )
 
 // App is one installed app. Compose is the compose file verbatim; what it
-// means is appspec.Parse's to say.
+// means is appspec.Parse's to say. Grants are the risky capabilities an
+// administrator granted it (appspec.Cap*), in name order.
 type App struct {
 	Name      string
 	Source    string
-	Trusted   bool
 	Compose   string
+	Grants    []string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// Granted reports whether the app was granted capability.
+func (a App) Granted(capability string) bool {
+	for _, g := range a.Grants {
+		if g == capability {
+			return true
+		}
+	}
+	return false
 }
 
 // Desired states of an instance.

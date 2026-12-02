@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/appspec"
 )
 
@@ -64,7 +65,7 @@ has problems, 2 when DIR cannot be read.`)
 		fmt.Fprintln(stderr, "gpuworks app lint:", err)
 		return 2
 	}
-	spec, problems := appspec.Parse(data)
+	spec, problems := appspec.Lint(data, accelerator.KnownVendors())
 	if len(problems) > 0 {
 		for _, p := range problems {
 			where := file

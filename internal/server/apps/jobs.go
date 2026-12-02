@@ -32,7 +32,7 @@ import (
 type JobStore interface {
 	CreateAppJobRun(in approw.NewJobRun) (approw.JobRunCreated, error)
 	AppJobRunByID(id string) (approw.JobRun, error)
-	AppJobRunsForInstance(instanceID string, limit int, before string) ([]approw.JobRun, error)
+	AppJobRunsForInstance(instanceID string, filter approw.JobRunFilter, limit int, before string) ([]approw.JobRun, error)
 	AppJobRunsForNode(nodeID uint) ([]approw.JobRun, error)
 	ActiveAppJobRuns() ([]approw.JobRun, error)
 	CancelAppJobRun(id string, immediate bool) (approw.JobRun, bool, error)
@@ -43,6 +43,15 @@ type JobStore interface {
 	DeleteAppInstanceWithRuns(id string) (approw.Instance, []approw.PrunedJobRun, error)
 	AppJobNodeCards(nodeID uint) ([]approw.NodeCard, error)
 	AppNodeLastSeen(nodeID uint) (*time.Time, error)
+	AppUsername(id uint) (string, error)
+
+	// Run groups (job_groups.go).
+	ActiveAppJobRunsInGroup(instanceID, group string) ([]approw.JobRun, error)
+	CancelAppJobRuns(instanceID string, ids []string, immediate map[string]bool) ([]string, error)
+	AppJobRunGroup(instanceID, group string) (approw.JobRunGroup, error)
+	ActiveAppJobRunsVia(instanceID, via string) (int, error)
+	// AppNodeGPUChecks is the node read model of results (job_results.go).
+	AppNodeGPUChecks(nodeID uint, limit int) ([]approw.NodeGPUCheck, error)
 }
 
 // errNoJobStore: the service's store keeps no job runs.
@@ -109,6 +118,9 @@ func (s *Service) job(inst approw.Instance, name string) (approw.App, *appspec.S
 	if svc.Gateway {
 		return approw.App{}, nil, nil, messages.NewProductError(messages.ErrorAppJobGatewayUnsupported,
 			"job "+svc.Name+" asks for gateway access, which job runs do not get yet", map[string]any{"job": svc.Name})
+	}
+	if err := requireGrants(app, spec); err != nil {
+		return approw.App{}, nil, nil, err
 	}
 	return app, spec, svc, nil
 }
@@ -197,14 +209,7 @@ func (s *Service) JobOptions(ctx context.Context, instanceID, job string) (dto.A
 			if err != nil {
 				return dto.AppJobOptions{}, err
 			}
-			for _, c := range cards {
-				if c.Busy == "" {
-					opt.Cards = append(opt.Cards, dto.AppJobCard{Index: c.Index, Name: c.Name, MemoryBytes: c.MemoryBytes})
-				}
-			}
-			if len(opt.Cards) < svc.Job.GPUs.Min {
-				opt.Reason = jobNodeCards
-			}
+			opt.Cards, opt.Reason = jobCardOptions(svc.Job.GPUs, cards)
 		}
 		opt.Eligible = opt.Reason == ""
 		out.Nodes = append(out.Nodes, opt)
@@ -277,149 +282,35 @@ func resolveRun(app approw.App, spec *appspec.Spec, svc *appspec.Service, inst a
 	return resolved, params, nil
 }
 
-// CreateJobRun starts a run of a job against an instance's data: it checks
-// the parameters, the nodes and the cards, and stores the run with every
-// rank's cards claimed in one transaction, which refuses a card that is no
-// longer idle (APP_JOB_CARD_BUSY): of two requests for one card, exactly
-// one wins, and a run over several nodes gets all its cards or none. A run
-// over several nodes is also planned on the network its nodes share (the
-// planner refuses nodes that share none) and holds a port of rank 0's node
-// for its ranks to meet at. Its creation then sends it to its nodes.
-func (s *Service) CreateJobRun(ctx context.Context, instanceID string, req dto.AppJobRunCreateRequest) (dto.AppJobRun, error) {
-	js, err := s.jobStore()
-	if err != nil {
-		return dto.AppJobRun{}, err
-	}
-	inst, err := s.instance(instanceID)
-	if err != nil {
-		return dto.AppJobRun{}, err
-	}
-	app, spec, svc, err := s.job(inst, req.Job)
-	if err != nil {
-		return dto.AppJobRun{}, err
-	}
-	resolved, params, err := resolveRun(app, spec, svc, inst, req.Params)
-	if err != nil {
-		return dto.AppJobRun{}, err
-	}
-	ps, err := placements(svc, req)
-	if err != nil {
-		return dto.AppJobRun{}, err
-	}
-	nodes, err := s.rankNodes(inst, spec, ps)
-	if err != nil {
-		return dto.AppJobRun{}, err
-	}
-	id, err := newJobRunID()
-	if err != nil {
-		return dto.AppJobRun{}, err
-	}
-	in := approw.NewJobRun{
-		ID: id, InstanceID: inst.ID, App: app.Name, Job: svc.Name, NodeID: nodes[0].ID, GPUCount: len(ps[0].gpus),
-		Image: resolved.Image, ContentDigest: contentDigest(app.Compose), Params: params,
-	}
-	for rank, p := range ps {
-		r := approw.NewJobRank{NodeID: nodes[rank].ID}
-		for _, index := range p.gpus {
-			r.Cards = append(r.Cards, approw.JobCard{Index: index})
-		}
-		in.Ranks = append(in.Ranks, r)
-	}
-	in.Cards = in.Ranks[0].Cards
-	var created approw.JobRunCreated
-	if len(nodes) > 1 {
-		ids := make([]uint, 0, len(nodes))
-		for _, node := range nodes {
-			ids = append(ids, node.ID)
-		}
-		if _, err := s.planRanks(ids, len(ps[0].gpus) > 0); err != nil {
-			return dto.AppJobRun{}, err
-		}
-		// The master port is picked and held under the lock instance ports
-		// are given out under, so neither takes the other's.
-		s.placeMu.Lock()
-		in.MasterPort, err = s.pickMasterPort(nodes[0])
-		if err == nil {
-			created, err = js.CreateAppJobRun(in)
-		}
-		s.placeMu.Unlock()
-	} else {
-		created, err = js.CreateAppJobRun(in)
-	}
-	var busy *approw.CardClaimError
-	switch {
-	case errors.As(err, &busy):
-		node := nodes[min(busy.Rank, len(nodes)-1)]
-		params := map[string]any{"node": node.Name, "gpu_index": busy.Index, "reason": busy.Reason}
-		if len(nodes) > 1 {
-			params["rank"] = busy.Rank
-		}
-		return dto.AppJobRun{}, messages.NewProductError(messages.ErrorAppJobCardBusy,
-			fmt.Sprintf("card %d of node %s is not idle (%s)", busy.Index, node.Name, busy.Reason), params)
-	case errors.Is(err, approw.ErrMasterPortTaken):
-		return dto.AppJobRun{}, messages.NewProductError(messages.ErrorAppPortsExhausted,
-			"node "+nodes[0].Name+" has no free port for the run's ranks to meet at",
-			map[string]any{"node": nodes[0].Name, "start": s.ports.Start, "end": s.ports.End})
-	case errors.Is(err, approw.ErrNotFound):
-		return dto.AppJobRun{}, instanceNotFound(inst.ID)
-	case err != nil:
-		return dto.AppJobRun{}, err
-	}
-	s.removeRunContainers(created.Pruned)
-	return s.jobRunDTO(created.Run, &names{store: s.store}), nil
-}
-
-// runNode is the node a run asks for (the instance's own when none is
-// named), if it can take the run now.
-func (s *Service) runNode(inst approw.Instance, spec *appspec.Spec, nodeUUID string) (approw.Node, error) {
-	ineligible := func(name, reason string) error {
-		return messages.NewProductError(messages.ErrorAppJobNodeIneligible, "node "+name+" cannot run the job ("+reason+")",
-			map[string]any{"node": name, "reason": reason})
-	}
-	var node approw.Node
-	var err error
-	if nodeUUID == "" {
-		node, err = s.store.AppNodeByID(inst.NodeID)
-	} else {
-		node, err = s.store.AppNodeByUUID(nodeUUID)
-	}
-	if errors.Is(err, approw.ErrNotFound) {
-		return approw.Node{}, ineligible(nodeUUID, jobNodeMissing)
-	}
-	if err != nil {
-		return approw.Node{}, err
-	}
-	candidates, storage, err := s.jobNodes(inst, spec)
-	if err != nil {
-		return approw.Node{}, err
-	}
-	if spec.Data == nil || inst.StorageID == 0 {
-		candidates = []approw.Node{node}
-	}
-	if reason := s.jobNodeReason(inst, spec, storage, node, candidates); reason != "" {
-		return approw.Node{}, ineligible(node.Name, reason)
-	}
-	return node, nil
-}
-
-// JobRuns lists an instance's runs, newest first: up to limit
-// (DefaultJobRunPage when 0, at most MaxJobRunPage), after the run before.
-func (s *Service) JobRuns(ctx context.Context, instanceID string, limit int, before string) ([]dto.AppJobRun, error) {
-	js, err := s.jobStore()
-	if err != nil {
-		return nil, err
-	}
+// JobRuns lists an instance's runs, newest first: those of one group and in
+// some states when the query says so, up to its limit (DefaultJobRunPage
+// when 0, at most MaxJobRunPage), after the run before.
+func (s *Service) JobRuns(ctx context.Context, instanceID string, q dto.AppJobRunQuery) ([]dto.AppJobRun, error) {
 	if _, err := s.instance(instanceID); err != nil {
 		return nil, err
 	}
+	return s.jobRuns(instanceID, q)
+}
+
+// jobRuns is JobRuns for an instance already looked up.
+func (s *Service) jobRuns(instanceID string, q dto.AppJobRunQuery) ([]dto.AppJobRun, error) {
+	js, err := s.jobStore()
+	if err != nil {
+		return nil, err
+	}
+	limit := q.Limit
 	if limit <= 0 {
 		limit = DefaultJobRunPage
 	}
 	limit = min(limit, MaxJobRunPage)
-	if before != "" && !proto.ValidAppJobRunID(before) {
-		return nil, jobRunNotFound(before)
+	if q.Before != "" && !proto.ValidAppJobRunID(q.Before) {
+		return nil, jobRunNotFound(q.Before)
 	}
-	runs, err := js.AppJobRunsForInstance(instanceID, limit, before)
+	if q.Group != "" && !ValidJobGroup(q.Group) {
+		return nil, jobGroupInvalid(q.Group)
+	}
+	before := q.Before
+	runs, err := js.AppJobRunsForInstance(instanceID, approw.JobRunFilter{Group: q.Group, States: q.States}, limit, before)
 	if errors.Is(err, approw.ErrNotFound) {
 		return nil, jobRunNotFound(before)
 	}
@@ -429,7 +320,7 @@ func (s *Service) JobRuns(ctx context.Context, instanceID string, limit int, bef
 	n := &names{store: s.store}
 	out := make([]dto.AppJobRun, 0, len(runs))
 	for _, run := range runs {
-		out = append(out, s.jobRunDTO(run, n))
+		out = append(out, s.jobRunDTO(run, n, false))
 	}
 	return out, nil
 }
@@ -456,7 +347,7 @@ func (s *Service) JobRun(ctx context.Context, id string) (dto.AppJobRun, error) 
 	if err != nil {
 		return dto.AppJobRun{}, err
 	}
-	return s.jobRunDTO(run, &names{store: s.store}), nil
+	return s.jobRunDTO(run, &names{store: s.store}, true), nil
 }
 
 // CancelJobRun asks a run to end: the node of each rank sends the job
@@ -485,7 +376,7 @@ func (s *Service) CancelJobRun(ctx context.Context, id string) (dto.AppJobRun, e
 			}
 		}
 	}
-	return s.jobRunDTO(run, &names{store: s.store}), nil
+	return s.jobRunDTO(run, &names{store: s.store}, true), nil
 }
 
 // DeleteJobRun deletes a run that has ended, and tells its node to remove
@@ -550,39 +441,4 @@ func (s *Service) removeRunContainers(runs []approw.PrunedJobRun) {
 			s.log.Warn("tell node to remove job run containers", "node", node.UUID, "runs", len(ids), "err", err)
 		}
 	}
-}
-
-// jobRunDTO is a run on the wire.
-func (s *Service) jobRunDTO(run approw.JobRun, n *names) dto.AppJobRun {
-	node := n.node(run.NodeID)
-	out := dto.AppJobRun{
-		ID: run.ID, InstanceID: run.InstanceID, App: run.App, Job: run.Job, State: run.State,
-		NodeUUID: node.UUID, NodeName: node.Name, GPUCount: run.GPUCount,
-		GPUIndexes: append([]int{}, run.GPUIndexes...), Params: map[string]string{},
-		Image: run.Image, ContentDigest: run.ContentDigest,
-		Cancelable: !proto.AppJobRunFinal(run.State) && run.State != proto.AppJobCanceling,
-		Deletable:  proto.AppJobRunFinal(run.State),
-		CreatedAt:  run.CreatedAt, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, UpdatedAt: run.UpdatedAt,
-		Ranks: ranksDTO(run, n), ResultURL: s.resultURL(run, n),
-	}
-	if run.ExitCode != nil {
-		code := *run.ExitCode
-		out.ExitCode = &code
-	}
-	for _, p := range run.Params {
-		out.Params[p.Name] = p.Value
-	}
-	if run.State == proto.AppJobFailed {
-		failedNode, rank := node, (*int)(nil)
-		if run.MultiNode() && run.FailedRank != nil && *run.FailedRank < len(run.Ranks) {
-			failedNode, rank = n.node(run.Ranks[*run.FailedRank].NodeID), run.FailedRank
-		}
-		out.Failure = failureDTO(run.Code, run.Message, run.ExitCode, failedNode.Name, rank)
-	}
-	if run.State == proto.AppJobPulling && s.nodes != nil {
-		if progress, ok := s.nodes.AppProgress(run.ID); ok {
-			out.Progress = progress
-		}
-	}
-	return out
 }

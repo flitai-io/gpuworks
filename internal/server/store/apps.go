@@ -34,16 +34,59 @@ func (s *Store) publishApp(key, reason string) {
 	}
 }
 
-func appFromRow(r InstalledApp) approw.App {
-	return approw.App{Name: r.Name, Source: r.Source, Trusted: r.Trusted, Compose: r.Compose,
+func appFromRow(r InstalledApp, grants []string) approw.App {
+	return approw.App{Name: r.Name, Source: r.Source, Compose: r.Compose, Grants: grants,
 		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC()}
 }
 
+// appGrants reads the grants of the named apps (all of them when names is
+// nil) by name, each in capability order: one read of the primary key.
+func appGrants(db *gorm.DB, names []string) (map[string][]string, error) {
+	q := db.Model(&AppGrant{}).Order("app, capability")
+	if names != nil {
+		q = q.Where("app IN ?", names)
+	}
+	var rows []AppGrant
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, g := range rows {
+		out[g.App] = append(out[g.App], g.Capability)
+	}
+	return out, nil
+}
+
+// replaceAppGrants makes grants the app's grants; it reports whether they
+// changed.
+func replaceAppGrants(tx *gorm.DB, app string, grants []string, now time.Time) (bool, error) {
+	before, err := appGrants(tx, []string{app})
+	if err != nil {
+		return false, err
+	}
+	want := slices.Clone(grants)
+	slices.Sort(want)
+	want = slices.Compact(want)
+	if slices.Equal(before[app], want) {
+		return false, nil
+	}
+	if err := tx.Where("app = ?", app).Delete(&AppGrant{}).Error; err != nil {
+		return false, err
+	}
+	for _, capability := range want {
+		if err := tx.Create(&AppGrant{App: app, Capability: capability, CreatedAt: now}).Error; err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // PutApp installs app, or replaces the installed app of that name when it
-// came from the same source. A replacement whose file or trust differs gives
-// every instance of the app a new generation in the same transaction, so its
-// containers are recreated from the new content; one that changes nothing
-// writes nothing. An app installed from another source is left alone
+// came from the same source. A replacement whose file or grants differ
+// gives every instance of the app a new generation in the same
+// transaction, so its containers are recreated from the new content; one
+// that changes nothing writes nothing. The app's grants become exactly
+// app.Grants. An app installed from another source is left alone
 // (ErrAppSourceConflict).
 func (s *Store) PutApp(app approw.App) (approw.PutResult, error) {
 	return s.PutAppWithPorts(app, nil)
@@ -67,7 +110,11 @@ func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (
 		err := tx.Where("name = ?", app.Name).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			out.Created = true
-			return tx.Create(&InstalledApp{Name: app.Name, Source: app.Source, Trusted: app.Trusted, Compose: app.Compose, CreatedAt: now, UpdatedAt: now}).Error
+			if err := tx.Create(&InstalledApp{Name: app.Name, Source: app.Source, Compose: app.Compose, CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+				return err
+			}
+			_, err := replaceAppGrants(tx, app.Name, app.Grants, now)
+			return err
 		}
 		if err != nil {
 			return err
@@ -81,7 +128,11 @@ func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (
 		for _, p := range ports {
 			out.Assigned = append(out.Assigned, p.ID)
 		}
-		if existing.Compose == app.Compose && existing.Trusted == app.Trusted {
+		regranted, err := replaceAppGrants(tx, app.Name, app.Grants, now)
+		if err != nil {
+			return err
+		}
+		if existing.Compose == app.Compose && !regranted {
 			if len(ports) == 0 {
 				return nil
 			}
@@ -91,7 +142,7 @@ func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (
 		}
 		out.Replaced = true
 		if err := tx.Model(&InstalledApp{}).Where("name = ?", app.Name).
-			Updates(map[string]any{"compose": app.Compose, "trusted": app.Trusted, "updated_at": now}).Error; err != nil {
+			Updates(map[string]any{"compose": app.Compose, "updated_at": now}).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&AppInstance{}).Where("app = ?", app.Name).Order("id").Pluck("id", &out.Bumped).Error; err != nil {
@@ -181,7 +232,11 @@ func (s *Store) AppByName(name string) (approw.App, error) {
 		}
 		return approw.App{}, err
 	}
-	return appFromRow(row), nil
+	grants, err := appGrants(s.reader(), []string{name})
+	if err != nil {
+		return approw.App{}, err
+	}
+	return appFromRow(row, grants[name]), nil
 }
 
 // ListApps returns every installed app by name (the primary key's order).
@@ -190,9 +245,13 @@ func (s *Store) ListApps() ([]approw.App, error) {
 	if err := s.reader().Order("name").Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	grants, err := appGrants(s.reader(), nil)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]approw.App, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, appFromRow(r))
+		out = append(out, appFromRow(r, grants[r.Name]))
 	}
 	return out, nil
 }
@@ -218,6 +277,9 @@ func (s *Store) DeleteApp(name, source string) error {
 		}
 		if n > 0 {
 			return ErrAppInUse
+		}
+		if err := tx.Where("app = ?", name).Delete(&AppGrant{}).Error; err != nil {
+			return err
 		}
 		return tx.Where("name = ?", name).Delete(&InstalledApp{}).Error
 	})

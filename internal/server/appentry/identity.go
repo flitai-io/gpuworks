@@ -139,3 +139,40 @@ func (s *Service) appIdentityFor(fromApp, fromName, instanceID, instanceName str
 		IssuedAt: now.Unix(), Expires: now.Add(IdentityTTL).Unix()}
 	return SignIdentity(id, s.identity.Secret(instanceID))
 }
+
+// OnBehalfOfHeader carries, on a request an app makes to the platform API,
+// the X-GPUWorks-Identity value the app received from the account it is
+// serving: the platform records that account as who asked.
+const OnBehalfOfHeader = "X-GPUWorks-On-Behalf-Of"
+
+// OnBehalfOfValidity is how long after it was issued an identity may be
+// forwarded: longer than IdentityTTL, since an app may hold a user's request
+// (a form, a queue of its own) a little before it acts on it.
+const OnBehalfOfValidity = 10 * time.Minute
+
+// ErrIdentityNotAccount: a forwarded identity names no account (an app's
+// call, or no user ID).
+var ErrIdentityNotAccount = errors.New("identity header names no account")
+
+// VerifyForwarded checks an identity an app forwards on behalf of the
+// account it serves: signed with secret (the app's own instance's), issued
+// no more than OnBehalfOfValidity before now (and not in the future beyond
+// a minute's clock skew), and naming an account. Its own exp is not
+// checked: the identity was valid when the app received it.
+func VerifyForwarded(value, secret string, now time.Time) (Identity, error) {
+	id, err := VerifyIdentity(value, secret, time.Unix(0, 0))
+	switch {
+	case errors.Is(err, ErrIdentityExpired):
+		return Identity{}, ErrIdentityInvalid
+	case err != nil:
+		return Identity{}, err
+	}
+	issued := time.Unix(id.IssuedAt, 0)
+	if now.Sub(issued) > OnBehalfOfValidity || issued.Sub(now) > time.Minute {
+		return Identity{}, ErrIdentityExpired
+	}
+	if id.Subject != "" || id.UserID == 0 {
+		return Identity{}, ErrIdentityNotAccount
+	}
+	return id, nil
+}

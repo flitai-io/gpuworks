@@ -67,6 +67,11 @@ const (
 	CodeViewPath             = "APP_VIEW_PATH"              // path, reason
 	CodeSandboxUnsupported   = "APP_SANDBOX_UNSUPPORTED"    // sandbox
 
+	// The platform APIs a service uses (x-gpuworks.platform).
+	CodePlatformEmpty           = "APP_PLATFORM_EMPTY"            //
+	CodePlatformMemberUnknown   = "APP_PLATFORM_MEMBER_UNKNOWN"   // member, allowed
+	CodePlatformMemberDuplicate = "APP_PLATFORM_MEMBER_DUPLICATE" // member
+
 	// What an app offers other apps (x-gpuworks.api, x-gpuworks.web.pages).
 	CodeAPICount          = "APP_API_COUNT"           // count, max
 	CodeAPIName           = "APP_API_NAME"            // name
@@ -86,6 +91,8 @@ const (
 	// Jobs.
 	CodeGPUsMin             = "APP_GPUS_MIN"                   // min
 	CodeGPUsShared          = "APP_GPUS_SHARED"                // exclusive: false is not supported
+	CodeGPUsVendor          = "APP_GPUS_VENDOR"                // vendor, reason (unknown, duplicate, empty), known
+	CodeGPUsMemory          = "APP_GPUS_MEMORY"                // value: min_memory_gib below 0
 	CodeNetworkUnsupported  = "APP_NETWORK_UNSUPPORTED"        // network
 	CodeParamName           = "APP_PARAM_NAME"                 // param
 	CodeParamNameReserved   = "APP_PARAM_NAME_RESERVED"        // param

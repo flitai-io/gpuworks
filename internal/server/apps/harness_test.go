@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
@@ -200,10 +201,29 @@ func fixture(t *testing.T, name string) string {
 	return string(raw)
 }
 
-// install imports a fixture app.
-func (r *rig) install(t *testing.T, name string, trusted bool) dto.AppImportResult {
+// grantsFor are the grants an administrator gives a file: every risky
+// capability it declares, console_origin only when consoleOrigin.
+func grantsFor(t *testing.T, compose string, consoleOrigin bool) []string {
 	t.Helper()
-	res, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: fixture(t, name), Trusted: trusted})
+	spec, problems := appspec.Parse([]byte(compose))
+	if len(problems) > 0 {
+		return nil
+	}
+	var out []string
+	for _, c := range spec.RiskyCapabilities() {
+		if c != appspec.CapConsoleOrigin || consoleOrigin {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// install imports a fixture app, granted what it declares (console_origin
+// only when consoleOrigin).
+func (r *rig) install(t *testing.T, name string, consoleOrigin bool) dto.AppImportResult {
+	t.Helper()
+	compose := fixture(t, name)
+	res, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: compose, Grants: grantsFor(t, compose, consoleOrigin)})
 	if err != nil || len(problems) > 0 {
 		t.Fatalf("import %s: %v %v", name, problems, err)
 	}

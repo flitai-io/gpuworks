@@ -23,6 +23,9 @@ func (w *worker) start(ctx context.Context, spec proto.AppDesiredState) (code, m
 	if !runsContainers(driver) {
 		return proto.ErrorAppRuntimeUnsupported, "this node's runtime cannot run app containers"
 	}
+	if spec.Privileged && !runtime.SupportsPrivileged(driver) {
+		return proto.ErrorAppPrivilegedUnsupported, "this node's runtime cannot run a privileged container"
+	}
 	name := ContainerName(w.id)
 	st, err := driver.Status(ctx, name)
 	if err != nil {

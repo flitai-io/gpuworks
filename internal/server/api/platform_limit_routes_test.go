@@ -44,6 +44,7 @@ read GET /api/v1/app-instances/open/{name}
 read GET /api/v1/app-instances/open/{name}/{page}
 read GET /api/v1/app-instances/{id}
 read GET /api/v1/app-instances/{id}/job-options
+read GET /api/v1/app-instances/{id}/job-run-groups/{group}
 read GET /api/v1/app-instances/{id}/job-runs
 read GET /api/v1/app-instances/{id}/logs
 read GET /api/v1/app-job-runs
@@ -134,6 +135,7 @@ read GET /api/v1/nodes/{uuid}/fs
 read GET /api/v1/nodes/{uuid}/health-checks
 read GET /api/v1/nodes/{uuid}/health-checks/detail
 read GET /api/v1/nodes/{uuid}/health-records
+read GET /api/v1/nodes/{uuid}/job-results
 read GET /api/v1/nodes/{uuid}/network
 read GET /api/v1/nodes/{uuid}/networks
 read GET /api/v1/nodes/{uuid}/occupants
@@ -193,6 +195,7 @@ read HEAD /api/v1/apps/*
 read OPTIONS /api/v1/apps/*
 read POST /api/v1/ai/ask
 read POST /api/v1/ai/configs/test
+read POST /api/v1/app-catalog/preview
 read POST /api/v1/benchmarks/models
 read POST /api/v1/benchmarks/probe
 read POST /api/v1/evaluate

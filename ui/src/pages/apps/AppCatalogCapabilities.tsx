@@ -5,11 +5,11 @@ import type { AppCapability } from "../../appsApi";
 
 /**
  * A permission's title and its one-sentence risk, in the reader's language
- * (apps capability.<name>; the name platform.jobs nests as platform → jobs).
+ * (apps capability.<name>.name and .risk; platform.jobs is one key with a dot).
  * A name this console has no text for shows as the server wrote it.
  */
 export function capabilityTitle(t: TFunction, name: string): string {
-  return t(`capability.${name}.title`, { ns: "apps", defaultValue: name });
+  return t(`capability.${name}.name`, { ns: "apps", defaultValue: name });
 }
 
 export function capabilityRisk(t: TFunction, name: string): string {

@@ -62,7 +62,7 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 		case err != nil:
 			return dto.AppInstance{}, err
 		}
-		mode := EntryMode(app.Trusted, spec)
+		mode := EntryMode(app, spec)
 		if spec.Resident() == nil {
 			row = s.markJobsOnly(row)
 		} else {
@@ -99,7 +99,7 @@ func (s *Service) appLabel(name string) (dto.AppText, string, *appspec.Spec) {
 	if err != nil {
 		return dto.AppText{EN: name, ZH: name}, EntryNone, nil
 	}
-	return text(spec.Title), EntryMode(app.Trusted, spec), spec
+	return text(spec.Title), EntryMode(app, spec), spec
 }
 
 // Get returns one instance with its access to deployed models and its data

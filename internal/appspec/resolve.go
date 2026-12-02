@@ -29,6 +29,10 @@ type Values struct {
 	// AppsURL and AppsToken let the service call other apps.
 	AppsURL   string
 	AppsToken string
+	// PlatformURL and PlatformToken let the service manage its own
+	// instance's job runs.
+	PlatformURL   string
+	PlatformToken string
 	// Rank holds the rank variables of one rank of a multi-node run. Nil
 	// leaves every reference to one at its written default (a one-node run),
 	// and a service that is not a multi-node job ignores it.
@@ -65,6 +69,10 @@ func (v Values) lookup(name string) string {
 		return v.AppsURL
 	case VarAppsToken:
 		return v.AppsToken
+	case VarPlatformURL:
+		return v.PlatformURL
+	case VarPlatformToken:
+		return v.PlatformToken
 	}
 	return ""
 }

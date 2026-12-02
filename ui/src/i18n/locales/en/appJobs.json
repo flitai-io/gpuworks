@@ -81,9 +81,9 @@
     "storage": "The instance's storage is not ready here",
     "local": "The instance's data is on another node's local storage",
     "cards": "Too few idle GPUs",
-    "vendor": "The job does not run on this node's GPU vendor",
-    "memory": "This node's GPUs have too little memory",
-    "missing": "The node no longer exists"
+    "missing": "The node no longer exists",
+    "vendor": "no GPU of a vendor the job runs on",
+    "memory": "too few GPUs with the memory the job needs"
   },
   "runState": {
     "pending": "Waiting for the node",
@@ -206,5 +206,12 @@
   "multiNodeReason": {
     "agent": "its agent does not run ranks; upgrade it",
     "vendor": "its GPU vendor does not run jobs over several nodes yet"
+  },
+  "cardReason": {
+    "vendor": "not a vendor the job runs on",
+    "memory": "less memory than the job needs"
+  },
+  "resultWarning": {
+    "APP_JOB_RESULT_INVALID": "Rank {{rank}} wrote a result file the platform did not take ({{reason}} {{path}}); the exit code still decides."
   }
 }

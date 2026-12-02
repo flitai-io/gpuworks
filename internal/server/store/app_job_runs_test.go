@@ -395,15 +395,15 @@ func TestCreateAppJobRunKeepsTheNewestFinishedRuns(t *testing.T) {
 	if kept != approw.MaxFinishedJobRuns+1 || params != 0 {
 		t.Fatalf("kept %d runs (want %d) and %d of a pruned run's parameters", kept, approw.MaxFinishedJobRuns+1, params)
 	}
-	page, err := st.AppJobRunsForInstance(inst.ID, 2, "")
+	page, err := st.AppJobRunsForInstance(inst.ID, approw.JobRunFilter{}, 2, "")
 	if err != nil || len(page) != 2 || page[0].ID != "jobrun-0000000fffff" || page[1].ID != fmt.Sprintf("jobrun-%012d", approw.MaxFinishedJobRuns+2) {
 		t.Fatalf("first page = %+v %v", page, err)
 	}
-	next, err := st.AppJobRunsForInstance(inst.ID, 2, page[1].ID)
+	next, err := st.AppJobRunsForInstance(inst.ID, approw.JobRunFilter{}, 2, page[1].ID)
 	if err != nil || len(next) != 2 || next[0].ID != fmt.Sprintf("jobrun-%012d", approw.MaxFinishedJobRuns+1) {
 		t.Fatalf("second page = %+v %v", next, err)
 	}
-	if _, err := st.AppJobRunsForInstance("app-0000000000ff", 2, page[1].ID); !errors.Is(err, ErrNotFound) {
+	if _, err := st.AppJobRunsForInstance("app-0000000000ff", approw.JobRunFilter{}, 2, page[1].ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a cursor of another instance: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -121,6 +122,42 @@ func TestGatewayAdmitsOnlyTheInstancesOwnKey(t *testing.T) {
 	}
 	if status, _ := g.request(t, g.a.UUID, one.ID, keyOne); status != http.StatusUnauthorized {
 		t.Fatalf("old key after reset: %d", status)
+	}
+}
+
+// /v1 asks the grant: an app that declares gateway and holds the grant
+// reaches the models; with the grant withdrawn its own key is refused with
+// APP_GRANT_MISSING; an app that does not declare gateway is refused as
+// not asking for it.
+func TestGatewayAsksTheGrant(t *testing.T) {
+	g := newGatewayRig(t)
+	g.connect(t, g.a, proto.CapApps)
+	g.installWeb(t)
+	inst := g.create(t, dto.AppInstanceCreateRequest{App: "web", NodeUUID: g.a.UUID})
+	key, _ := g.svc.RevealKey(t.Context(), inst.ID)
+	if status, _ := g.request(t, g.a.UUID, inst.ID, key); status != http.StatusOK {
+		t.Fatalf("granted: %d", status)
+	}
+	app, _ := g.st.AppByName("web")
+	app.Grants = nil
+	if _, err := g.st.PutApp(app); err != nil {
+		t.Fatal(err)
+	}
+	g.gw.forget(inst.ID)
+	if status, code := g.request(t, g.a.UUID, inst.ID, key); status != http.StatusForbidden || code != "APP_GRANT_MISSING" {
+		t.Fatalf("revoked: %d %s", status, code)
+	}
+	compose := strings.Replace(webOnly, "      gateway: true\n", "", 1)
+	if compose == webOnly {
+		t.Fatal("the fixture declares no gateway")
+	}
+	app.Compose, app.Grants = compose, grantsFor(t, compose, true)
+	if _, err := g.st.PutApp(app); err != nil {
+		t.Fatal(err)
+	}
+	g.gw.forget(inst.ID)
+	if status, code := g.request(t, g.a.UUID, inst.ID, key); status != http.StatusForbidden || code != "FORBIDDEN" {
+		t.Fatalf("undeclared: %d %s", status, code)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/appentry"
@@ -151,8 +152,18 @@ func (unreachableTunnel) OpenTunnel(context.Context, string, string) (net.Conn, 
 const appsWebApp = "name: hello\nx-gpuworks:\n  schema: 2\n  title: {en: Hello, zh: 你好}\n  description: {en: A web app, zh: 网页应用}\n" +
 	"services:\n  web:\n    image: example/hello:1\n    x-gpuworks:\n      web: {}\n      gateway: true\n"
 
-func importBody(compose string, trusted bool) string {
-	raw, _ := json.Marshal(map[string]any{"compose": compose, "trusted": trusted})
+// importBody imports compose granting every risky capability it declares,
+// console_origin only when consoleOrigin.
+func importBody(compose string, consoleOrigin bool) string {
+	grants := []string{}
+	if spec, problems := appspec.Parse([]byte(compose)); len(problems) == 0 {
+		for _, c := range spec.RiskyCapabilities() {
+			if c != appspec.CapConsoleOrigin || consoleOrigin {
+				grants = append(grants, c)
+			}
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"compose": compose, "grants": grants})
 	return string(raw)
 }
 

@@ -230,7 +230,7 @@ func residentPorts(res *appspec.Service) (web, endpoint bool) {
 	if res == nil {
 		return false, false
 	}
-	return res.Web != nil, res.Gateway || res.Calls
+	return res.Web != nil, res.Gateway || res.Calls || res.PlatformJobs()
 }
 
 // allocatePorts picks the ports an instance on node needs (web, endpoint),

@@ -27,6 +27,11 @@ const (
 	// Empty outside the platform: there is nobody to call.
 	VarAppsURL   = "GPUWORKS_APPS_URL"
 	VarAppsToken = "GPUWORKS_APPS_TOKEN"
+	// VarPlatformURL is where the service reaches the platform API for its
+	// own instance, and VarPlatformToken what it authenticates with
+	// (x-gpuworks.platform). Empty outside the platform.
+	VarPlatformURL   = "GPUWORKS_PLATFORM_URL"
+	VarPlatformToken = "GPUWORKS_PLATFORM_TOKEN"
 )
 
 // PlatformVariables lists the platform variables in a stable order.
@@ -35,6 +40,7 @@ var PlatformVariables = []string{
 	VarGatewayPort, VarGatewayURL, VarGatewayKey,
 	VarAppData, VarInstanceData, VarIdentitySecret,
 	VarAppsURL, VarAppsToken,
+	VarPlatformURL, VarPlatformToken,
 }
 
 // PlatformPrefix starts every platform variable; no other name may use it.

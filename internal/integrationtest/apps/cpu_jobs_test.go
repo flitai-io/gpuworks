@@ -54,7 +54,7 @@ func TestZeroGPUJobOnACPUOnlyNode(t *testing.T) {
 	env.Eventually(t, 10*time.Second, func() bool {
 		return slices.Contains(env.Hub().NodeCaps(node.UUID), proto.CapAppJobs)
 	})
-	body, _ := json.Marshal(dto.AppImportRequest{Compose: cpuJobApp})
+	body, _ := json.Marshal(importRequest(t, cpuJobApp, false))
 	resp, err := api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)

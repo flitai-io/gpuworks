@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +20,16 @@ import (
 // kept run that has, by ID, so the node keeps its container (its logs) and
 // starts nothing for it.
 
-// EnvJobRunID is set in every job run's container to the run's ID, so a job
-// can name what it writes into the data directory after the run.
-const EnvJobRunID = "GPUWORKS_JOB_RUN_ID"
+// Environment variables set in every job run's container: the run's ID, so
+// a job can name what it writes into the data directory after the run; the
+// host device indexes of its cards, comma-separated in the order its
+// container sees them (so it reports the GPU numbers the console shows);
+// and the name of the node it runs on.
+const (
+	EnvJobRunID      = "GPUWORKS_JOB_RUN_ID"
+	EnvJobGPUIndexes = "GPUWORKS_GPU_INDEXES"
+	EnvJobNodeName   = "GPUWORKS_NODE_NAME"
+)
 
 // jobNodeLostAfter is how long a rank's node may stay unseen before the
 // rank fails with proto.ErrorAppJobNodeLost (and with it the run, whose
@@ -40,11 +48,14 @@ var jobSweepEvery = time.Minute
 // also gets the rank variables, substituted and in the environment, and its
 // plan's network selection and container options (plan nil for a
 // single-node run).
-func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run approw.JobRun, rank approw.JobRank, plan *rankPlan) (proto.AppJobRun, error) {
+func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run approw.JobRun, rank approw.JobRank, plan *rankPlan, nodeName string) (proto.AppJobRun, error) {
 	svc, ok := spec.Service(run.Job)
 	if !ok || svc.Job == nil {
 		return proto.AppJobRun{}, messages.NewProductError(messages.ErrorAppJobNotFound, "app "+app.Name+" has no job "+run.Job,
 			map[string]any{"app": app.Name, "job": run.Job})
+	}
+	if err := requireGrants(app, spec); err != nil {
+		return proto.AppJobRun{}, err
 	}
 	given := make(map[string]string, len(run.Params))
 	for _, p := range run.Params {
@@ -62,6 +73,7 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 	out.Image, out.Entrypoint, out.Command = resolved.Image, resolved.Entrypoint, resolved.Command
 	out.HostNetwork = svc.Job.Network == appspec.NetworkHost
 	out.ShmBytes = resolved.ShmBytes
+	out.Privileged = svc.Privileged
 	env := map[string]string{}
 	if plan != nil {
 		// The network's selection first: the file's own environment may
@@ -87,6 +99,11 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 		out.DockerArgs = append([]string(nil), plan.dockerArgs...)
 	}
 	env[EnvJobRunID] = run.ID
+	indexes := make([]string, 0, len(rank.Cards))
+	for _, c := range rank.Cards {
+		indexes = append(indexes, strconv.Itoa(c.Index))
+	}
+	env[EnvJobGPUIndexes], env[EnvJobNodeName] = strings.Join(indexes, ","), nodeName
 	out.Env = env
 	for _, b := range resolved.Binds {
 		out.Mounts = append(out.Mounts, proto.AppMount{StorageID: inst.StorageID, Rel: b.Source, Target: b.Target, ReadOnly: b.ReadOnly})
@@ -185,7 +202,7 @@ func (s *Service) desiredRun(js JobStore, run approw.JobRun, nodeID uint, c *ren
 			return end(codeOf(err, messages.ErrorAppJobComputeGroup), err.Error())
 		}
 	}
-	out, err := renderJobRun(app, spec, inst, run, rank, plan)
+	out, err := renderJobRun(app, spec, inst, run, rank, plan, c.nodeName(rank.NodeID))
 	if err != nil {
 		return end(codeOf(err, messages.ErrorAppSpecUnresolved), err.Error())
 	}
@@ -240,6 +257,20 @@ type renderCache struct {
 	s     *Service
 	apps  map[string]installedEntry
 	plans map[string]plannedRanks
+	names map[uint]string
+}
+
+// nodeName is the name of node id, read once per pass.
+func (c *renderCache) nodeName(id uint) string {
+	if name, ok := c.names[id]; ok {
+		return name
+	}
+	if c.names == nil {
+		c.names = map[uint]string{}
+	}
+	node, _ := c.s.store.AppNodeByID(id)
+	c.names[id] = node.Name
+	return node.Name
 }
 
 type installedEntry struct {

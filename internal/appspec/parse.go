@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +37,37 @@ type parser struct {
 	// resultPages are the jobs' result_page references, checked once every
 	// service is read (the resident service may come after the job).
 	resultPages []resultPageRef
+	// vendors are the vendor names jobs' gpus.vendors list, checked by Lint
+	// against the vendors its caller knows.
+	vendors []vendorRef
+}
+
+// vendorRef is one name of a job's gpus.vendors, where it is written.
+type vendorRef struct {
+	node   *yaml.Node
+	path   string
+	vendor string
+}
+
+// Lint is Parse with the vendor names of jobs' gpus.vendors checked against
+// known, the accelerator vendors the platform defines
+// (accelerator.KnownVendors, which this leaf package does not import): the
+// check gpuworks app lint, an import and its preview all make. Parse alone
+// takes any well-formed vendor name.
+func Lint(data []byte, known []string) (*Spec, []Problem) {
+	p := &parser{}
+	spec := p.parse(data)
+	list := strings.Join(known, ", ")
+	for _, v := range p.vendors {
+		if !slices.Contains(known, v.vendor) {
+			p.add(v.node, v.path, CodeGPUsVendor, strconv.Quote(v.vendor)+" is not an accelerator vendor ("+list+")",
+				"vendor", v.vendor, "reason", "unknown", "known", list)
+		}
+	}
+	if len(p.items) > 0 {
+		return nil, p.sorted()
+	}
+	return spec, nil
 }
 
 // resultPageRef is a job's x-gpuworks.job.result_page, where it is written.

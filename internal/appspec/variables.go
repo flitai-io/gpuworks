@@ -143,6 +143,10 @@ func (p *parser) checkPlatformReference(d *serviceDraft, r reference) {
 		if !d.svc.Calls {
 			need = "calls"
 		}
+	case VarPlatformURL, VarPlatformToken:
+		if !d.svc.PlatformJobs() {
+			need = "platform"
+		}
 	}
 	if need != "" {
 		p.add(r.node, r.path, CodeVariableNeedsCapability,

@@ -29,7 +29,8 @@ func problemsDTO(problems []appspec.Problem) []dto.AppProblem {
 func catalogDTO(app approw.App, spec *appspec.Spec, instances int) dto.AppCatalogEntry {
 	out := dto.AppCatalogEntry{
 		Name: app.Name, Title: text(spec.Title), Description: text(spec.Description),
-		Source: app.Source, Trusted: app.Trusted, EntryMode: EntryMode(app.Trusted, spec),
+		Source: app.Source, Capabilities: capabilitiesDTO(spec, app.Granted),
+		Trusted: allowed(app, spec, appspec.CapConsoleOrigin), EntryMode: EntryMode(app, spec),
 		Views: []dto.AppWebView{}, Jobs: []dto.AppJob{}, APIs: apisDTO(nil), Pages: pagesDTO(nil), Instances: instances,
 		CreatedAt: app.CreatedAt, UpdatedAt: app.UpdatedAt,
 	}
@@ -54,7 +55,9 @@ func catalogDTO(app approw.App, spec *appspec.Spec, instances int) dto.AppCatalo
 
 func jobDTO(svc *appspec.Service) dto.AppJob {
 	j := svc.Job
-	return dto.AppJob{Name: svc.Name, Title: text(j.Title), Description: text(j.Description), GPUs: j.GPUs.Min, Params: paramsDTO(j.Params)}
+	return dto.AppJob{Name: svc.Name, Title: text(j.Title), Description: text(j.Description), GPUs: j.GPUs.Min,
+		GPUVendors: append([]string{}, j.GPUs.Vendors...), GPUMinMemoryGiB: j.GPUs.MinMemoryGiB, Privileged: svc.Privileged,
+		Params: paramsDTO(j.Params)}
 }
 
 // paramsDTO are declared parameters (a job's, a page's) on the wire.
@@ -102,6 +105,8 @@ type names struct {
 	// instances are the instances runs name (job_result.go); a zero row
 	// is one that is gone.
 	instances map[string]approw.Instance
+	// users are the accounts runs were created for, by ID (job_dto.go).
+	users map[uint]string
 }
 
 func (n *names) node(id uint) approw.Node {

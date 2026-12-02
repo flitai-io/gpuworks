@@ -105,7 +105,11 @@ type Options struct {
 	// CallToken is the token an instance of generation generation calls
 	// other apps with (${GPUWORKS_APPS_TOKEN}); nil gives none.
 	CallToken func(instanceID string, generation int64) string
-	Log       *slog.Logger
+	// PlatformToken is the token an instance of generation generation
+	// reaches the platform API with (${GPUWORKS_PLATFORM_TOKEN}); nil gives
+	// none.
+	PlatformToken func(instanceID string, generation int64) string
+	Log           *slog.Logger
 }
 
 // Service is apps behind the management API, the hub and the gateway.
@@ -121,8 +125,10 @@ type Service struct {
 	// identity secret.
 	entryPorts []int
 	identity   func(instanceID string) string
-	// callTokens derives an instance's apps token.
-	callTokens func(instanceID string, generation int64) string
+	// callTokens derives an instance's apps token, platformTokens its
+	// platform token.
+	callTokens     func(instanceID string, generation int64) string
+	platformTokens func(instanceID string, generation int64) string
 
 	// specs are the parsed compose files of the installed apps.
 	specs specCache
@@ -149,7 +155,7 @@ func New(o Options) *Service {
 		ports = DefaultPorts
 	}
 	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ranks: o.Ranks, ports: ports, log: o.Log,
-		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken}
+		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken, platformTokens: o.PlatformToken}
 }
 
 // SetPorts sets the node ports new instances are given (a harness's own

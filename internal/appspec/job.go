@@ -78,10 +78,53 @@ func (p *parser) parseGPUs(j *Job, f keyValue) {
 			if v, ok := p.boolean(kv.value, kv.path); ok && !v {
 				p.add(kv.value, kv.path, CodeGPUsShared, "shared GPUs are not supported; a job holds its GPUs exclusively (leave exclusive out or write true)")
 			}
+		case "vendors":
+			j.GPUs.Vendors = p.parseVendors(kv)
+		case "min_memory_gib":
+			if v, ok := p.integer(kv.value, kv.path); ok {
+				if v < 0 {
+					p.add(kv.value, kv.path, CodeGPUsMemory, "min_memory_gib must be 0 (no minimum) or more", "value", strconv.Itoa(v))
+				}
+				j.GPUs.MinMemoryGiB = v
+			}
 		default:
-			p.unknownKey(kv, "min, exclusive")
+			p.unknownKey(kv, "min, exclusive, vendors, min_memory_gib")
 		}
 	}
+}
+
+var vendorNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// parseVendors reads gpus.vendors: accelerator vendors the job runs on,
+// each named once, in their canonical lowercase spelling. Which names are
+// vendors is not this package's to know (internal/accelerator is the one
+// place vendors are defined): Lint checks the names against the list its
+// caller gives, so each is remembered with where it is written.
+func (p *parser) parseVendors(f keyValue) []string {
+	items, ok := p.stringList(f.value, f.path)
+	if !ok {
+		return nil
+	}
+	if len(items) == 0 {
+		p.add(f.value, f.path, CodeGPUsVendor, "vendors names no vendor; leave it out to run on every vendor's cards", "vendor", "", "reason", "empty")
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for i, v := range items {
+		n, at := f.value.Content[i], index(f.path, i)
+		switch {
+		case !vendorNameRE.MatchString(v):
+			p.add(n, at, CodeGPUsVendor, strconv.Quote(v)+" is not a vendor name (lowercase, as the platform spells vendors)", "vendor", v, "reason", "unknown")
+		case seen[v]:
+			p.add(n, at, CodeGPUsVendor, strconv.Quote(v)+" is listed twice", "vendor", v, "reason", "duplicate")
+		default:
+			out = append(out, v)
+			p.vendors = append(p.vendors, vendorRef{node: n, path: at, vendor: v})
+		}
+		seen[v] = true
+	}
+	return out
 }
 
 func (p *parser) parseParams(d *serviceDraft, f keyValue) []Param {

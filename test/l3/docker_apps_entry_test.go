@@ -139,7 +139,7 @@ func TestDockerAppWebReachableThroughTheServerEntry(t *testing.T) {
 		return false
 	})
 
-	body, _ = json.Marshal(dto.AppImportRequest{Compose: fmt.Sprintf(entryAppCompose, image), Trusted: true})
+	body, _ = json.Marshal(dto.AppImportRequest{Compose: fmt.Sprintf(entryAppCompose, image), Grants: []string{"console_origin", "gateway"}})
 	resp, err = api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)

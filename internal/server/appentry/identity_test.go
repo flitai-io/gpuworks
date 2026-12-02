@@ -113,4 +113,30 @@ func TestIdentityForCarriesTheUserAndTheInstance(t *testing.T) {
 	}
 }
 
+// A forwarded identity is good for OnBehalfOfValidity after it was issued,
+// past its own exp, and only an account's, signed with the right secret.
+func TestVerifyForwarded(t *testing.T) {
+	issued := time.Unix(1796126400, 0)
+	id := Identity{UserID: 7, Username: "alice", Role: "admin", Instance: "notes", IssuedAt: issued.Unix(), Expires: issued.Add(IdentityTTL).Unix()}
+	value := SignIdentity(id, goldenSecret)
+	if got, err := VerifyForwarded(value, goldenSecret, issued.Add(9*time.Minute)); err != nil || got != id {
+		t.Fatalf("within the window: %+v %v", got, err)
+	}
+	for name, tc := range map[string]struct {
+		value string
+		at    time.Time
+		want  error
+	}{
+		"stale":     {value, issued.Add(OnBehalfOfValidity + time.Second), ErrIdentityExpired},
+		"future":    {value, issued.Add(-2 * time.Minute), ErrIdentityExpired},
+		"forged":    {SignIdentity(id, "another-secret"), issued, ErrIdentityInvalid},
+		"app call":  {SignIdentity(Identity{Subject: SubjectApp, App: "x", From: "y", Instance: "notes", IssuedAt: issued.Unix(), Expires: issued.Add(IdentityTTL).Unix()}, goldenSecret), issued, ErrIdentityNotAccount},
+		"malformed": {"not-a-header", issued, ErrIdentityInvalid},
+	} {
+		if _, err := VerifyForwarded(tc.value, goldenSecret, tc.at); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", name, err, tc.want)
+		}
+	}
+}
+
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

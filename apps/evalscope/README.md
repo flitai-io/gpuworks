@@ -31,7 +31,7 @@ port 9000 on `127.0.0.1`, data under `./data/app` (shared library, dataset cache
 Docker API for their sandbox containers; the platform provides one, plain compose does not (those benchmarks report the
 sandbox as unavailable).
 
-To serve it below a path, as the platform does for a trusted instance, set the base path; a reverse proxy in front must
+To serve it below a path, as the platform does for an instance granted `console_origin`, set the base path; a reverse proxy in front must
 forward the path unchanged (not strip the prefix):
 
 ```bash
@@ -45,10 +45,10 @@ Install the app from this `compose.yaml` (console: Apps > Import app, or `POST /
 runtime and a storage for its data. The instance's two views are Eval Studio (`/studio/`, the default) and the classic
 EvalScope UI (`/dashboard`).
 
-- **Trusted** (installed with `trusted: true`): the app declares `web.base_path: true`, so the platform opens it on the
-  console's own origin at `/app/<instance name>/`, starting it with `GPUWORKS_BASE_PATH=/app/<instance name>`.
-- **Not trusted**: the platform opens it on an entry port of its own, at the root (`GPUWORKS_BASE_PATH=/`). This needs
-  `apps_listen` in server.yaml.
+- **Granted `console_origin`** (as the built-in app is): the app declares `web.base_path: true`, so the platform opens
+  it on the console's own origin at `/app/<instance name>/`, starting it with `GPUWORKS_BASE_PATH=/app/<instance name>`.
+- **Not granted `console_origin`**: the platform opens it on an entry port of its own, at the root
+  (`GPUWORKS_BASE_PATH=/`). This needs `apps_listen` in server.yaml.
 
 The platform sets `GPUWORKS_GATEWAY_URL`/`GPUWORKS_GATEWAY_KEY` (the compose file passes them on as EvalScope's
 default endpoint and key, so the deployed models are listed and preselected), `GPUWORKS_WEB_HOST`/`GPUWORKS_WEB_PORT`,

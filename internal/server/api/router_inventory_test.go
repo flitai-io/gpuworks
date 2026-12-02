@@ -140,6 +140,7 @@ GET /api/v1/app-instances/open/{name}
 GET /api/v1/app-instances/open/{name}/{page}
 GET /api/v1/app-instances/{id}
 GET /api/v1/app-instances/{id}/job-options
+GET /api/v1/app-instances/{id}/job-run-groups/{group}
 GET /api/v1/app-instances/{id}/job-runs
 GET /api/v1/app-instances/{id}/logs
 GET /api/v1/app-job-runs
@@ -242,6 +243,7 @@ GET /api/v1/nodes/{uuid}/fs
 GET /api/v1/nodes/{uuid}/health-checks
 GET /api/v1/nodes/{uuid}/health-checks/detail
 GET /api/v1/nodes/{uuid}/health-records
+GET /api/v1/nodes/{uuid}/job-results
 GET /api/v1/nodes/{uuid}/network
 GET /api/v1/nodes/{uuid}/networks
 GET /api/v1/nodes/{uuid}/occupants
@@ -346,9 +348,11 @@ POST /api/v1/ai/configs
 POST /api/v1/ai/configs/test
 POST /api/v1/apikeys
 POST /api/v1/app-catalog
+POST /api/v1/app-catalog/preview
 POST /api/v1/app-instances
 POST /api/v1/app-instances/{id}/gateway-key/reset
 POST /api/v1/app-instances/{id}/gateway-key/reveal
+POST /api/v1/app-instances/{id}/job-run-groups/{group}/cancel
 POST /api/v1/app-instances/{id}/job-runs
 POST /api/v1/app-instances/{id}/restart
 POST /api/v1/app-instances/{id}/start

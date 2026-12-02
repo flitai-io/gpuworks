@@ -30,7 +30,7 @@ func TestSchedulingOverviewNamesTheJobRunHoldingACard(t *testing.T) {
 		t.Fatal(err)
 	}
 	rig.st.SetSecretbox(box) // an instance's gateway key is sealed with it
-	if _, err := rig.st.PutApp(approw.App{Name: "acceptance", Source: approw.SourceBuiltin, Trusted: true, Compose: "name: acceptance\n"}); err != nil {
+	if _, err := rig.st.PutApp(approw.App{Name: "acceptance", Source: approw.SourceBuiltin, Compose: "name: acceptance\n"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rig.st.CreateAppInstance(approw.NewInstance{ID: "app-0123456789ab", Name: "burn-lab", App: "acceptance", NodeID: n.ID, UserID: 1}); err != nil {

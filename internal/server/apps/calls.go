@@ -37,9 +37,14 @@ type CallParty struct {
 	App   string
 	State string
 	// Calls says the instance may call other apps; Gateway that it may use
-	// the model gateway.
-	Calls   bool
-	Gateway bool
+	// the model gateway; Platform that it may manage its own job runs
+	// through the platform API: each declared and granted. Ungranted are
+	// the risky capabilities it declares and was not granted, so a refusal
+	// can say a grant is missing rather than a declaration.
+	Calls     bool
+	Gateway   bool
+	Platform  bool
+	Ungranted []string
 	// APIs are the APIs it offers; empty for none.
 	APIs []appspec.API
 }
@@ -149,13 +154,15 @@ func (s *Service) readParty(read func() (approw.Instance, error)) (CallParty, er
 	party := CallParty{
 		EntryTarget: EntryTarget{
 			ID: inst.ID, Name: inst.Name, NodeUUID: node.UUID, WebPort: inst.WebPort, Generation: inst.Generation,
-			Mode:    EntryMode(app.Trusted, spec),
+			Mode:    EntryMode(app, spec),
 			Running: inst.Desired == approw.DesiredRunning && inst.State == proto.AppRunning,
 		},
 		App: inst.App, State: inst.State,
 	}
+	party.Ungranted = ungranted(app, spec)
+	party.Calls, party.Gateway = allowed(app, spec, appspec.CapCalls), allowed(app, spec, appspec.CapGateway)
+	party.Platform = allowed(app, spec, appspec.CapPlatformJobs)
 	if res := spec.Resident(); res != nil {
-		party.Calls, party.Gateway = res.Calls, res.Gateway
 		if res.Web != nil {
 			party.APIs = append([]appspec.API(nil), res.APIs...)
 		}
@@ -171,6 +178,15 @@ func (s *Service) callToken(inst approw.Instance) string {
 		return ""
 	}
 	return s.callTokens(inst.ID, inst.Generation)
+}
+
+// platformToken is the token inst reaches the platform API with, derived
+// as its apps token is under a label of its own.
+func (s *Service) platformToken(inst approw.Instance) string {
+	if s.platformTokens == nil {
+		return ""
+	}
+	return s.platformTokens(inst.ID, inst.Generation)
 }
 
 // directoryMax bounds the instances discovery lists.

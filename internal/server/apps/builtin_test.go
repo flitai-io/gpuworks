@@ -59,7 +59,7 @@ func TestTheServerShipsTheFirstPartyApps(t *testing.T) {
 			t.Fatalf("delete %s: %v", name, err)
 		}
 		app, _ := r.st.AppByName(name)
-		_, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: app.Compose})
+		_, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: app.Compose, Grants: grantsFor(t, app.Compose, true)})
 		if productCode(err) != messages.ErrorAppBuiltin {
 			t.Fatalf("import over %s: %v", name, err)
 		}

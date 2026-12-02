@@ -147,7 +147,11 @@ func (s *Store) AppJobRunList(f approw.JobRunFilter) ([]approw.JobRun, error) {
 	if err := q.Order("created_at DESC, id DESC").Limit(limit).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	return fillJobRuns(s.reader(), rows)
+	runs, err := fillJobRuns(s.reader(), rows)
+	if err != nil {
+		return nil, err
+	}
+	return runs, attachResults(s.reader(), runs, false)
 }
 
 // CountActiveAppJobRuns counts the job runs that have not ended by state,
