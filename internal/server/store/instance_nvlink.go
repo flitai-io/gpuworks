@@ -28,12 +28,12 @@ func addNVLinkGrants(db *gorm.DB) error {
 
 // Older preview builds also stored the grant in a separate column. Preserve
 // only outstanding grants: a stopped worker still has its original launch.
-func migratePreviewNVLinkGrants(db *gorm.DB) error {
-	if !db.Migrator().HasColumn(&Instance{}, "nvlink_cards") {
-		return nil
-	}
+func migrateNVLinkGrants(db *gorm.DB) error {
 	if err := addNVLinkGrants(db); err != nil {
 		return err
+	}
+	if !db.Migrator().HasColumn(&Instance{}, "nvlink_cards") {
+		return nil
 	}
 	var rows []struct {
 		ID          uint

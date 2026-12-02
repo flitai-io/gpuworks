@@ -162,6 +162,7 @@ func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
+		"CREATE TABLE images (id INTEGER PRIMARY KEY)",
 		"CREATE TABLE instances (id INTEGER PRIMARY KEY, node_id INTEGER, spec TEXT, nvlink_cards TEXT, gpu_cleanup_confirmed BOOLEAN NOT NULL DEFAULT false)",
 		"CREATE INDEX idx_instance_nvlink_grant ON instances(node_id) WHERE nvlink_cards <> ''",
 		`INSERT INTO instances VALUES (1, 1, '{"launch":{"templated":true},"uuid":"kept"}', '["card-a","card-b"]', 0)`,
@@ -171,10 +172,21 @@ func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&SchemaMigration{Version: 258, Name: "instance_nvlink_grants"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	upgrade := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259)}
 	for range 2 {
-		if err := db.Transaction(migratePreviewNVLinkGrants); err != nil {
+		if err := migrateDB(db, upgrade); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var marker SchemaMigration
+	if err := db.First(&marker, 258).Error; err != nil || marker.Name != "image_kv_offload" || !db.Migrator().HasColumn(&Image{}, "KVMemoryTier") {
+		t.Fatalf("image migration was skipped: marker=%+v err=%v", marker, err)
 	}
 	var rows []Instance
 	if err := db.Order("id").Find(&rows).Error; err != nil {
