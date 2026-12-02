@@ -111,7 +111,16 @@
       "web_port": "given a web port",
       "endpoint_port": "given the endpoint for models and calls"
     },
-    "done": "Done"
+    "done": "Done",
+    "unchangedHint": "A node that holds the image tag does not pull it again; restart to run an image rebuilt under the same tag.",
+    "restart_one": "Restart {{count}} instance",
+    "restart_other": "Restart {{count}} instances",
+    "restarted_one": "{{count}} instance restarts",
+    "restarted_other": "{{count}} instances restart",
+    "restartFailed": "Could not restart {{name}}"
+  },
+  "notice": {
+    "APP_IMPORT_UNCHANGED": "{{app}} is unchanged: nothing was replaced or restarted"
   },
   "create": {
     "title": "Create an instance of {{app}}",

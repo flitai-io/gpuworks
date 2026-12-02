@@ -42,6 +42,23 @@ type AppImportResult struct {
 	// name ([] when none): their containers are recreated from the new
 	// content, each with the ports the import gave it.
 	RecreatedInstances []AppImportInstance `json:"recreated_instances"`
+	// Notice says, by code, what the import did when that is not plain
+	// (APP_IMPORT_UNCHANGED: the file is the one installed; nothing was
+	// replaced or restarted); null otherwise.
+	Notice *AppImportNotice `json:"notice"`
+	// RestartInstances are the instances a restart would recreate when the
+	// file was unchanged - every instance of the app that runs a container
+	// - so an image rebuilt under the same tag reaches them; [] otherwise
+	// (Assigned is always []).
+	RestartInstances []AppImportInstance `json:"restart_instances"`
+}
+
+// AppImportNotice is a stable code with the values its text is built from
+// (app; instances, how many the app has) and the English fallback.
+type AppImportNotice struct {
+	Code    string            `json:"code"`
+	Params  map[string]string `json:"params"`
+	Message string            `json:"message"`
 }
 
 // AppImportInstance is an instance an import gave a new generation.

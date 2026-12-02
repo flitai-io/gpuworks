@@ -107,6 +107,10 @@ export interface AppImportResult {
   recreated: number;
   /** Those instances by name, with the ports the import gave each (web_port, endpoint_port). */
   recreated_instances: AppImportInstance[];
+  /** What the import did, by code, when that is not plain (APP_IMPORT_UNCHANGED); null otherwise. */
+  notice: { code: string; params: Record<string, string>; message: string } | null;
+  /** For an unchanged file: the instances a restart would recreate, so a rebuilt image under the same tag runs. */
+  restart_instances: AppImportInstance[];
 }
 
 /** An instance an import recreated, and the ports of its node it was given. */

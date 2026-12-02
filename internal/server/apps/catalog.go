@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"sort"
+	"strconv"
 	"sync"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
@@ -163,8 +165,33 @@ func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.App
 	if err != nil {
 		return dto.AppImportResult{}, nil, err
 	}
-	return dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped),
-		RecreatedInstances: recreatedDTO(put, before, spec)}, nil, nil
+	out := dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped),
+		RecreatedInstances: recreatedDTO(put, before, spec), RestartInstances: []dto.AppImportInstance{}}
+	if !put.Created && !put.Replaced && len(put.Bumped) == 0 {
+		out.Notice, out.RestartInstances = unchangedNotice(spec, before)
+	}
+	return out, nil, nil
+}
+
+// unchangedNotice is what an import of the file already installed says:
+// nothing was replaced or restarted, and which instances a restart would
+// recreate (every one that runs a container; none for an app with only
+// jobs), since a node that holds the image's tag does not pull it again.
+func unchangedNotice(spec *appspec.Spec, before map[string]approw.Instance) (*dto.AppImportNotice, []dto.AppImportInstance) {
+	restart := []dto.AppImportInstance{}
+	if spec.Resident() != nil {
+		for _, inst := range before {
+			restart = append(restart, dto.AppImportInstance{ID: inst.ID, Name: inst.Name, Assigned: []string{}})
+		}
+		sort.Slice(restart, func(i, j int) bool { return restart[i].Name < restart[j].Name })
+	}
+	count := strconv.Itoa(len(before))
+	return &dto.AppImportNotice{
+		Code:   messages.NoticeAppImportUnchanged,
+		Params: map[string]string{"app": spec.Name, "instances": count},
+		Message: "the file of app " + spec.Name + " is the one installed; nothing was replaced and none of its " + count +
+			" instances was restarted (a node that holds the image's tag does not pull it again: restart the instances to run an image rebuilt under the same tag)",
+	}, restart
 }
 
 func builtinApp(name string) error {

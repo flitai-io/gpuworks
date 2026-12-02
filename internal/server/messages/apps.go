@@ -64,6 +64,12 @@ const (
 	// instance with what it lacks. Delete and recreate those instances
 	// with a storage, or keep the earlier declaration.
 	ErrorAppInstancesLackStorage = "APP_INSTANCES_LACK_STORAGE"
+	// NoticeAppImportUnchanged: not a failure but what an import did: the
+	// file of app {app} is the one installed, so nothing was replaced and
+	// none of its {instances} instances was restarted. A node that holds
+	// the image's tag does not pull it again; an image rebuilt under the
+	// same tag reaches an instance when it is restarted.
+	NoticeAppImportUnchanged = "APP_IMPORT_UNCHANGED"
 	// ErrorAppInstanceLogsNone: instance {id} has no logs: its container
 	// does not exist on its node (not created yet: the image is still being
 	// pulled or could not be; or removed: the instance is stopped).

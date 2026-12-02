@@ -39,7 +39,7 @@ async function openDialog() {
 
 test("trust starts unticked and an import sends the text with trusted false", async () => {
   const sent = serve();
-  appsApi.importApp = async (body) => { sent.push(body); return { app: catalogEntry({ name: "demo", title: { en: "Demo", zh: "演示" } }), created: true, recreated: 0, recreated_instances: [] }; };
+  appsApi.importApp = async (body) => { sent.push(body); return { app: catalogEntry({ name: "demo", title: { en: "Demo", zh: "演示" } }), created: true, recreated: 0, recreated_instances: [], notice: null, restart_instances: [] }; };
   const { user, dialog } = await openDialog();
   const trust = within(dialog).getByRole("checkbox", { name: a.import.trusted });
   assert.equal(trust.getAttribute("aria-checked"), "false");
@@ -58,7 +58,7 @@ test("ticking trust sends trusted true; a picked file fills the text", async () 
   appsApi.importApp = async (body) => { sent.push(body); return { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [
     { id: "app-000000000001", name: "evalscope", assigned: [] },
     { id: "app-000000000002", name: "evalscope-2", assigned: ["endpoint_port"] },
-  ] }; };
+  ], notice: null, restart_instances: [] }; };
   const { user, dialog } = await openDialog();
   const file = new File(["name: evalscope\nservices: {}\n"], "compose.yaml", { type: "application/yaml" });
   await user.upload(within(dialog).getByLabelText(a.import.file), file);
@@ -76,6 +76,34 @@ test("ticking trust sends trusted true; a picked file fills the text", async () 
   ]);
   await user.click(within(dialog).getByRole("button", { name: a.import.done }));
   await waitFor(() => assert.ok(!screen.queryByRole("dialog")));
+});
+
+test("the file already installed: the dialog says nothing was restarted and restarts the instances the server names", async () => {
+  serve();
+  appsApi.importApp = async () => ({
+    app: catalogEntry(), created: false, recreated: 0, recreated_instances: [],
+    notice: { code: "APP_IMPORT_UNCHANGED", params: { app: "evalscope", instances: "2" }, message: "the file of app evalscope is the one installed" },
+    restart_instances: [{ id: "app-000000000001", name: "evalscope", assigned: [] }, { id: "app-000000000002", name: "evalscope-2", assigned: [] }],
+  });
+  const restarted: string[] = [];
+  appsApi.restart = async (id) => {
+    if (id === "app-000000000002" && restarted.length === 1) { restarted.push("refused"); throw new APIError("APP_INSTANCE_NOT_FOUND", { id }, "no app instance", 404); }
+    restarted.push(id);
+  };
+  const { user, dialog } = await openDialog();
+  await user.type(within(dialog).getByRole("textbox", { name: a.import.text }), "name: evalscope");
+  await user.click(within(dialog).getByRole("button", { name: a.import.submit }));
+  assert.ok(await within(dialog).findByText(fill(a.notice.APP_IMPORT_UNCHANGED, { app: "EvalScope" })));
+  assert.ok(within(dialog).getByText(a.import.unchangedHint));
+  const restart = within(dialog).getByRole("button", { name: fill(a.import.restart_other, { count: 2 }) });
+  await user.click(restart);
+  // A refused restart is said, and the dialog stays.
+  const alert = await within(dialog).findByRole("alert");
+  assert.ok(within(alert).getByText(new RegExp(fill(a.import.restartFailed, { name: "evalscope-2" }))));
+  await user.click(within(dialog).getByRole("button", { name: fill(a.import.restart_other, { count: 2 }) }));
+  await waitFor(() => assert.ok(!screen.queryByRole("dialog")));
+  assert.deepEqual(restarted, ["app-000000000001", "refused", "app-000000000002"], "a retry restarts only what is left");
+  assert.ok(await screen.findByText(fill(a.import.restarted_other, { count: 2 })));
 });
 
 test("content existing instances cannot run is refused with the instances and how to proceed", async () => {

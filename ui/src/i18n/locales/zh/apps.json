@@ -111,7 +111,16 @@
       "web_port": "分到了网页端口",
       "endpoint_port": "分到了访问模型与调用的端点"
     },
-    "done": "完成"
+    "done": "完成",
+    "unchangedHint": "节点已有这个 tag 时不会重新拉取；重启实例才会用上同一 tag 重建的镜像。",
+    "restart_one": "重启 {{count}} 个实例",
+    "restart_other": "重启 {{count}} 个实例",
+    "restarted_one": "{{count}} 个实例正在重启",
+    "restarted_other": "{{count}} 个实例正在重启",
+    "restartFailed": "无法重启 {{name}}"
+  },
+  "notice": {
+    "APP_IMPORT_UNCHANGED": "{{app}} 没有变化：没有替换，也没有重启实例"
   },
   "create": {
     "title": "创建 {{app}} 的实例",

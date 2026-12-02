@@ -42,14 +42,14 @@ test("the catalog and the instances are read from their collections", async () =
 });
 
 test("import posts the file text and the trust flag exactly", async () => {
-  const seen = fake(201, { app: catalogEntry(), created: true, recreated: 0, recreated_instances: [] });
+  const seen = fake(201, { app: catalogEntry(), created: true, recreated: 0, recreated_instances: [], notice: null, restart_instances: [] });
   const result = await appsApi.importApp({ compose: "name: demo\n", trusted: false });
   assert.equal(seen[0].url, "/api/v1/app-catalog");
   assert.equal(seen[0].method, "POST");
   assert.equal(seen[0].contentType, "application/json");
   assert.equal(seen[0].body, JSON.stringify({ compose: "name: demo\n", trusted: false }));
   assert.equal(result.created, true);
-  const again = fake(200, { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [] });
+  const again = fake(200, { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [], notice: null, restart_instances: [] });
   await appsApi.importApp({ compose: "x", trusted: true });
   assert.equal(again[0].body, '{"compose":"x","trusted":true}');
 });

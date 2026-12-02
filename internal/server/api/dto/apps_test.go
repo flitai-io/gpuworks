@@ -52,7 +52,8 @@ func TestAppImportResultAndProblemWire(t *testing.T) {
 	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported",`+
 		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"instances":1,"removable":true,`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1,`+
-		`"recreated_instances":[{"id":"app-0123456789ab","name":"a","assigned":["endpoint_port"]}]}`)
+		`"recreated_instances":[{"id":"app-0123456789ab","name":"a","assigned":["endpoint_port"]}],"notice":null,"restart_instances":[]}`)
+	appWire[AppImportNotice](t, `{"code":"APP_IMPORT_UNCHANGED","params":{"app":"a","instances":"1"},"message":"the file of app a is the one installed"}`)
 	appWire[AppInstanceLack](t, `{"id":"app-0123456789ab","name":"a","lacks":["storage"]}`)
 }
 
