@@ -400,6 +400,61 @@
     "APP_PARAM_VALUE": "{{value}} 不是 {{param}} 合法的 {{type}} 值。",
     "APP_PARAM_VALUE_RANGE": "{{param}} = {{value}} 不在 {{min}} 到 {{max}} 之间。",
     "APP_PARAM_VALUE_OPTION": "{{value}} 不在 {{param}} 的选项里。",
-    "APP_PLATFORM_VALUE_MISSING": "没有为 {{variable}} 提供值。"
+    "APP_PLATFORM_VALUE_MISSING": "没有为 {{variable}} 提供值。",
+    "APP_PLATFORM_EMPTY": "platform 没有列出任何平台 API，删掉它即可。",
+    "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} 不是平台 API，只有 {{allowed}}。",
+    "APP_PLATFORM_MEMBER_DUPLICATE": "{{member}} 列了两次。",
+    "APP_GPUS_VENDOR": "这里不能用厂商 {{vendor}}（{{reason}}）。",
+    "APP_GPUS_MEMORY": "min_memory_gib 必须是 0 或更大，而不是 {{value}}。"
+  },
+  "capability": {
+    "console_origin": {
+      "name": "页面在控制台地址下",
+      "risk": "页面运行在控制台自己的地址下，能以已登录管理员的身份操作。"
+    },
+    "gateway": {
+      "name": "已部署的模型",
+      "risk": "以创建实例的管理员身份经网关调用已部署的模型。"
+    },
+    "calls": {
+      "name": "调用其他应用",
+      "risk": "调用其他应用实例提供的 API。"
+    },
+    "sandbox": {
+      "name": "沙箱容器",
+      "risk": "经受限的 Docker API 在节点上自己启动容器。"
+    },
+    "platform.jobs": {
+      "name": "自行发起任务执行",
+      "risk": "自己在空闲 GPU 上发起和取消任务执行。"
+    },
+    "privileged": {
+      "name": "特权容器",
+      "risk": "容器能看到宿主机的所有设备，并能修改宿主机。"
+    },
+    "data": {
+      "name": "存储上的数据",
+      "risk": "在存储上自己的目录里保存数据。"
+    },
+    "gpus": {
+      "name": "占用 GPU 的任务",
+      "risk": "任务运行期间独占 GPU。"
+    },
+    "multi_node": {
+      "name": "跨节点任务",
+      "risk": "一次任务执行可以跨多个节点。"
+    },
+    "host_network": {
+      "name": "任务使用主机网络",
+      "risk": "任务使用节点的网络。"
+    },
+    "api": {
+      "name": "给其他应用的 API",
+      "risk": "其他应用实例可以调用它提供的 API。"
+    },
+    "pages": {
+      "name": "供打开的页面",
+      "risk": "控制台与其他应用可以带参数打开它的页面。"
+    }
   }
 }

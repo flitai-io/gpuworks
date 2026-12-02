@@ -400,6 +400,61 @@
     "APP_PARAM_VALUE": "{{value}} is not a valid {{type}} for {{param}}.",
     "APP_PARAM_VALUE_RANGE": "{{param}} = {{value}} is outside {{min}} to {{max}}.",
     "APP_PARAM_VALUE_OPTION": "{{value}} is not one of the options of {{param}}.",
-    "APP_PLATFORM_VALUE_MISSING": "No value was given for {{variable}}."
+    "APP_PLATFORM_VALUE_MISSING": "No value was given for {{variable}}.",
+    "APP_PLATFORM_EMPTY": "platform lists no platform API; leave it out.",
+    "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} is not a platform API; only {{allowed}} is.",
+    "APP_PLATFORM_MEMBER_DUPLICATE": "{{member}} is listed twice.",
+    "APP_GPUS_VENDOR": "{{vendor}} is not a usable vendor here ({{reason}}).",
+    "APP_GPUS_MEMORY": "min_memory_gib must be 0 or more, not {{value}}."
+  },
+  "capability": {
+    "console_origin": {
+      "name": "Pages on the console's address",
+      "risk": "Its pages run on the console's own address and can act as the signed-in administrator."
+    },
+    "gateway": {
+      "name": "Deployed models",
+      "risk": "It calls the deployed models through the gateway, as the administrator who created the instance."
+    },
+    "calls": {
+      "name": "Call other apps",
+      "risk": "It calls the APIs other app instances offer."
+    },
+    "sandbox": {
+      "name": "Sandbox containers",
+      "risk": "It starts containers of its own on the node through a restricted Docker API."
+    },
+    "platform.jobs": {
+      "name": "Start its own job executions",
+      "risk": "It starts and cancels job executions on idle GPUs by itself."
+    },
+    "privileged": {
+      "name": "Privileged containers",
+      "risk": "Its containers see every device of the host and can change the host."
+    },
+    "data": {
+      "name": "Data on a storage",
+      "risk": "It keeps data in its directory on a storage."
+    },
+    "gpus": {
+      "name": "Jobs on GPUs",
+      "risk": "Its jobs hold GPUs while they run."
+    },
+    "multi_node": {
+      "name": "Jobs over several nodes",
+      "risk": "A job execution can span several nodes."
+    },
+    "host_network": {
+      "name": "Host network for jobs",
+      "risk": "Its jobs use the node's network."
+    },
+    "api": {
+      "name": "APIs for other apps",
+      "risk": "Other app instances can call the APIs it offers."
+    },
+    "pages": {
+      "name": "Pages others open",
+      "risk": "The console and other apps can open its pages with parameters."
+    }
   }
 }

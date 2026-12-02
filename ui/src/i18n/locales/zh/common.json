@@ -1239,7 +1239,20 @@
     "APP_INSTANCE_LOGS_UNAVAILABLE": "应用实例 {{id}} 所在的节点读不到它的日志。",
     "APPS_NOT_CONFIGURED": "此服务器未提供应用功能。",
     "NODE_DELETE_HAS_APPS": "该节点上有应用实例，请先删除它们再删除节点。",
-    "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。"
+    "IMAGE_DRIVER_TOO_OLD": "节点 {{node}} 的 NVIDIA 驱动 {{driver}} 低于平台 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}，镜像无法在该节点启动。请升级节点驱动或更换节点。",
+    "APP_GRANTS_MISSING": "{{app}} 需要授予这些权限：{{missing}}。请授予，或从文件中去掉。",
+    "APP_GRANT_INVALID": "无法授予 {{capability}}（{{reason}}）。",
+    "APP_GRANT_MISSING": "{{app}} 未被授予 {{capability}}。请重新导入并授予。",
+    "APP_PLATFORM_TOKEN_INVALID": "平台 API 请求没有这个实例有效的平台 token。",
+    "APP_PLATFORM_NOT_PERMITTED": "实例 {{name}} 没有声明平台 API（x-gpuworks.platform: [jobs]）。",
+    "APP_PLATFORM_BUSY": "实例 {{name}} 调用平台 API 过于频繁，请稍后重试。",
+    "APP_PLATFORM_RUNS_LIMIT": "实例 {{name}} 自己发起、尚未结束的任务执行已有 {{limit}} 个。",
+    "APP_ON_BEHALF_OF_INVALID": "转交的用户身份对这个实例无效（{{reason}}）。",
+    "APP_JOB_CARDS_SHORT": "{{node}} 上任务可用的空闲 GPU 有 {{idle}} 张，需要 {{want}} 张。",
+    "APP_JOB_CARD_INELIGIBLE": "{{node}} 上的 GPU {{gpu_index}} 不能运行这个任务（{{reason}}）。请换一张 GPU。",
+    "APP_JOB_GROUP_INVALID": "{{group}} 不是有效的执行分组名。",
+    "APP_JOB_GROUP_NOT_FOUND": "实例 {{id}} 没有执行分组 {{group}} 的任务执行。",
+    "APP_PRIVILEGED_UNSUPPORTED": "节点的容器运行时无法运行特权容器。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

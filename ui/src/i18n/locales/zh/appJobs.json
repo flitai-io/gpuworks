@@ -60,7 +60,9 @@
     "storage": "实例的存储在该节点上未就绪",
     "local": "实例的数据在另一节点的本地存储上",
     "cards": "空闲 GPU 不足",
-    "missing": "该节点已不存在"
+    "missing": "该节点已不存在",
+    "vendor": "没有任务支持的厂商的 GPU",
+    "memory": "显存满足任务要求的 GPU 不够"
   },
   "runState": {
     "pending": "等待节点",
@@ -158,5 +160,12 @@
   "multiNodeReason": {
     "agent": "它的 agent 不能运行 rank，请升级",
     "vendor": "它的 GPU 厂商暂不支持跨节点任务"
+  },
+  "cardReason": {
+    "vendor": "不是任务支持的厂商",
+    "memory": "显存少于任务要求"
+  },
+  "resultWarning": {
+    "APP_JOB_RESULT_INVALID": "rank {{rank}} 写的结果文件未被平台采用（{{reason}} {{path}}），结果仍以退出码为准。"
   }
 }
