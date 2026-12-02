@@ -147,6 +147,20 @@ type TimelineSegment struct {
 	Level             int       `json:"level,omitempty"`
 	From              time.Time `json:"from"`
 	To                time.Time `json:"to"`
+	// JobRun names the job run of an app that held the card in a segment
+	// of state job_run (no deployment); absent otherwise, and for a user
+	// who is not an administrator.
+	JobRun *TimelineJobRun `json:"job_run,omitempty"`
+}
+
+// TimelineJobRun is the job run a job_run segment stands for, and its
+// page in the console.
+type TimelineJobRun struct {
+	ID    string `json:"id"`
+	App   string `json:"app"`
+	Job   string `json:"job"`
+	Title string `json:"title"`
+	Link  string `json:"link"`
 }
 
 // TimelineDeployment is what a deployment that shares GPUs (any yield policy

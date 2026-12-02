@@ -25,7 +25,7 @@ func TestLogsRejectUnsafeQueriesWithRealStore(t *testing.T) {
 	}
 	var logged bytes.Buffer
 	h.router = Router(Deps{Store: h.store, AuthSigner: h.signer, Log: slog.New(slog.NewTextHandler(&logged, nil)),
-		LogsSearch: func(f LogsFilter) (LogsPage, error) {
+		Logs: LogsService{Search: func(f LogsFilter) (LogsPage, error) {
 			result, err := logs.Search(logstore.Filter{Query: f.Query, Source: f.Source})
 			page := LogsPage{}
 			for _, entry := range result.Entries {
@@ -33,14 +33,14 @@ func TestLogsRejectUnsafeQueriesWithRealStore(t *testing.T) {
 			}
 			return page, err
 		},
-		LogsHistogram: func(f LogsFilter, bucket int64) ([]LogsBucket, error) {
-			buckets, err := logs.Histogram(logstore.Filter{Query: f.Query, Source: f.Source}, bucket)
-			var result []LogsBucket
-			for _, bucket := range buckets {
-				result = append(result, LogsBucket{StartMS: bucket.StartMS, Counts: bucket.Counts})
-			}
-			return result, err
-		},
+			Histogram: func(f LogsFilter, bucket int64) ([]LogsBucket, error) {
+				buckets, err := logs.Histogram(logstore.Filter{Query: f.Query, Source: f.Source}, bucket)
+				var result []LogsBucket
+				for _, bucket := range buckets {
+					result = append(result, LogsBucket{StartMS: bucket.StartMS, Counts: bucket.Counts})
+				}
+				return result, err
+			}},
 	})
 	for _, endpoint := range []string{"search", "histogram"} {
 		for _, query := range []string{"\x00null", "null\x00", "bad\nquery", "bad\x7fquery", strings.Repeat("a", 4097)} {

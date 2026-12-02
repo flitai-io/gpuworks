@@ -150,6 +150,20 @@ type NewJobRank struct {
 	Cards  []JobCard
 }
 
+// JobRunFilter is a page of the cluster's job runs (GET
+// /api/v1/app-job-runs): each list left empty keeps every value; NodeID
+// keeps the runs with a rank on that node; Before is the last run of the
+// previous page; Limit the rows to read.
+type JobRunFilter struct {
+	Apps      []string
+	Instances []string
+	Jobs      []string
+	States    []string
+	NodeID    uint
+	Before    string
+	Limit     int
+}
+
 // JobRunCreated is a created run and the finished runs its creation
 // deleted (the instance's retention), each with its node.
 type JobRunCreated struct {

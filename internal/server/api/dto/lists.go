@@ -278,6 +278,17 @@ type DashboardTasks struct {
 	// Benchmarks are the evaluation runs pending or running, of every user:
 	// evaluation runs are not owned per user.
 	Benchmarks int `json:"benchmarks"`
+	// AppJobRuns counts the job runs of apps that have not ended; null for
+	// a user who is not an administrator (apps are theirs only) or when the
+	// count failed.
+	AppJobRuns *DashboardJobRuns `json:"app_job_runs"`
+}
+
+// DashboardJobRuns counts job runs: Active are running or stopping,
+// Waiting are pending or pulling their image.
+type DashboardJobRuns struct {
+	Active  int `json:"active"`
+	Waiting int `json:"waiting"`
 }
 
 // DashboardBatches counts the batches the caller may see: Active are in

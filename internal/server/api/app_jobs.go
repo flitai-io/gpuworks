@@ -276,6 +276,7 @@ func (a *apiHandlers) appJobRoutes(r chi.Router) {
 	r.Get("/app-instances/{id}/job-options", a.appJobOptions)
 	r.Get("/app-instances/{id}/job-runs", a.listAppJobRuns)
 	r.Post("/app-instances/{id}/job-runs", a.createAppJobRun)
+	r.Get("/app-job-runs", a.listAllAppJobRuns)
 	r.Get("/app-job-runs/{id}", a.getAppJobRun)
 	r.Post("/app-job-runs/{id}/cancel", a.cancelAppJobRun)
 	r.Delete("/app-job-runs/{id}", a.deleteAppJobRun)

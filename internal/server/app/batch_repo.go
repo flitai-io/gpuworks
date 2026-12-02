@@ -6,11 +6,21 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/tasks/taskrow"
 )
 
 // batchRepo gives the batch service its files and batches over the store.
 type batchRepo struct {
 	st *store.Store
+}
+
+// TaskBatches is the task center's window of batches (batch.TaskRepo).
+func (r batchRepo) TaskBatches(w taskrow.Window) ([]batch.Batch, error) {
+	rows, err := r.st.BatchTasks(w)
+	if err != nil {
+		return nil, err
+	}
+	return r.batchesOf(rows)
 }
 
 func (r batchRepo) owner(o batch.Owner) store.BatchOwnerFilter {

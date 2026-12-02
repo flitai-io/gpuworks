@@ -81,6 +81,15 @@ func (a *apiHandlers) dashboardTasks(r *http.Request) dto.DashboardTasks {
 			a.d.Log.Warn("dashboard batch count unavailable", "error", err)
 		}
 	}
+	if claims, _ := a.claimsFromRequest(r); claims.Role == "admin" {
+		if counter, ok := a.d.Apps.(AppJobRunCounter); ok {
+			if active, waiting, err := counter.CountActiveJobRuns(); err == nil {
+				out.AppJobRuns = &dto.DashboardJobRuns{Active: active, Waiting: waiting}
+			} else if a.d.Log != nil {
+				a.d.Log.Warn("dashboard job run count unavailable", "error", err)
+			}
+		}
+	}
 	if n, err := a.d.Store.CountActiveBenchmarkRuns(); err == nil {
 		out.Benchmarks = int(n)
 	} else if a.d.Log != nil {
