@@ -194,7 +194,7 @@ func TestCreateAppJobRunWire(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,id,image,instance_id,job,node_name,node_uuid,params,progress,ranks,started_at,state,updated_at" {
+	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,id,image,instance_id,job,node_name,node_uuid,params,progress,ranks,result_url,started_at,state,updated_at" {
 		t.Fatalf("run keys = %v", keys)
 	}
 	for key, want := range map[string]any{
