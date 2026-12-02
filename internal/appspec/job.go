@@ -3,13 +3,10 @@ package appspec
 import (
 	"math"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
-
-	"gpuworks.ai/gpuworks/internal/accelerator"
 )
 
 var paramNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
@@ -96,28 +93,34 @@ func (p *parser) parseGPUs(j *Job, f keyValue) {
 	}
 }
 
+var vendorNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
 // parseVendors reads gpus.vendors: accelerator vendors the job runs on,
-// each named once (accelerator.KnownVendors).
+// each named once, in their canonical lowercase spelling. Which names are
+// vendors is not this package's to know (internal/accelerator is the one
+// place vendors are defined): Lint checks the names against the list its
+// caller gives, so each is remembered with where it is written.
 func (p *parser) parseVendors(f keyValue) []string {
 	items, ok := p.stringList(f.value, f.path)
 	if !ok {
 		return nil
 	}
-	known := strings.Join(accelerator.KnownVendors(), ", ")
 	if len(items) == 0 {
-		p.add(f.value, f.path, CodeGPUsVendor, "vendors names no vendor; leave it out to run on every vendor's cards", "vendor", "", "known", known)
+		p.add(f.value, f.path, CodeGPUsVendor, "vendors names no vendor; leave it out to run on every vendor's cards", "vendor", "", "reason", "empty")
 		return nil
 	}
 	seen := map[string]bool{}
 	var out []string
 	for i, v := range items {
+		n, at := f.value.Content[i], index(f.path, i)
 		switch {
-		case !slices.Contains(accelerator.KnownVendors(), v):
-			p.add(f.value.Content[i], index(f.path, i), CodeGPUsVendor, strconv.Quote(v)+" is not an accelerator vendor ("+known+")", "vendor", v, "known", known)
+		case !vendorNameRE.MatchString(v):
+			p.add(n, at, CodeGPUsVendor, strconv.Quote(v)+" is not a vendor name (lowercase, as the platform spells vendors)", "vendor", v, "reason", "unknown")
 		case seen[v]:
-			p.add(f.value.Content[i], index(f.path, i), CodeGPUsVendor, strconv.Quote(v)+" is listed twice", "vendor", v, "known", known)
+			p.add(n, at, CodeGPUsVendor, strconv.Quote(v)+" is listed twice", "vendor", v, "reason", "duplicate")
 		default:
 			out = append(out, v)
+			p.vendors = append(p.vendors, vendorRef{node: n, path: at, vendor: v})
 		}
 		seen[v] = true
 	}

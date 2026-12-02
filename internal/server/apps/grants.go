@@ -130,7 +130,7 @@ func capabilitiesDTO(spec *appspec.Spec, granted func(string) bool) []dto.AppCap
 func (s *Service) Preview(ctx context.Context, compose string) (dto.AppImportPreview, error) {
 	out := dto.AppImportPreview{Problems: []dto.AppProblem{}, Capabilities: []dto.AppCapability{},
 		Changes: dto.AppImportChanges{CapabilitiesAdded: []string{}, Instances: []dto.AppImportInstanceEffect{}}}
-	spec, problems := appspec.Parse([]byte(compose))
+	spec, problems := lintApp([]byte(compose))
 	if len(problems) > 0 {
 		out.Problems = problemsDTO(problems)
 		return out, nil

@@ -20,7 +20,8 @@ func appWire[T any](t *testing.T, wire string) {
 }
 
 func TestAppRequestsWire(t *testing.T) {
-	appWire[AppImportRequest](t, `{"compose":"name: hello\n","trusted":true}`)
+	appWire[AppImportRequest](t, `{"compose":"name: hello\n","grants":["gateway","console_origin"]}`)
+	appWire[AppImportPreviewRequest](t, `{"compose":"name: hello\n"}`)
 	appWire[AppInstanceCreateRequest](t, `{"app":"notes","name":"notes-2","node_uuid":"n-1","storage_id":3}`)
 	// Every field of a create but the app is optional.
 	var req AppInstanceCreateRequest
@@ -31,9 +32,11 @@ func TestAppRequestsWire(t *testing.T) {
 
 func TestAppCatalogEntryWire(t *testing.T) {
 	appWire[AppCatalogEntry](t, `{"name":"notes","title":{"en":"Notes","zh":"笔记"},"description":{"en":"N","zh":"记"},`+
-		`"source":"imported","trusted":true,"resident":true,"entry_mode":"path","gateway":true,"sandbox":"docker",`+
+		`"source":"imported","capabilities":[{"name":"console_origin","risky":true,"granted":true},{"name":"data","risky":false,"granted":true}],`+
+		`"trusted":true,"resident":true,"entry_mode":"path","gateway":true,"sandbox":"docker",`+
 		`"data":{"prefer":"shared","allow_local":false},"views":[{"key":"main","path":"/","label":{"en":"Main","zh":"主页"}}],`+
 		`"jobs":[{"name":"convert","title":{"en":"Convert","zh":"转换"},"description":{"en":"","zh":""},"gpus":0,`+
+		`"gpu_vendors":["nvidia"],"gpu_min_memory_gib":40,"privileged":true,`+
 		`"params":[{"name":"FORMAT","type":"enum","default":"jsonl","required":true,"title":{"en":"Format","zh":"格式"},`+
 		`"description":{"en":"","zh":""},"min":null,"max":null,"options":["jsonl","csv"]}]}],`+
 		`"apis":[{"name":"notes","path":"/api/notes","methods":["GET","HEAD"],"title":{"en":"Notes","zh":"笔记"},"description":{"en":"","zh":""}}],`+
@@ -43,13 +46,13 @@ func TestAppCatalogEntryWire(t *testing.T) {
 		`"instances":2,"removable":true,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 	// An app that keeps no data and has no web interface or job.
 	appWire[AppCatalogEntry](t, `{"name":"tools","title":{"en":"","zh":""},"description":{"en":"","zh":""},`+
-		`"source":"builtin","trusted":false,"resident":false,"entry_mode":"none","gateway":false,"sandbox":"",`+
+		`"source":"builtin","capabilities":[],"trusted":false,"resident":false,"entry_mode":"none","gateway":false,"sandbox":"",`+
 		`"data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"instances":0,"removable":false,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 }
 
 func TestAppImportResultAndProblemWire(t *testing.T) {
 	appWire[AppProblem](t, `{"path":"x-gpuworks.schema","line":3,"column":11,"code":"APP_SCHEMA_UNSUPPORTED","params":{"schema":"7","want":"2"},"message":"schema 7 is not supported"}`)
-	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported",`+
+	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported","capabilities":[],`+
 		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"instances":1,"removable":true,`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1,`+
 		`"recreated_instances":[{"id":"app-0123456789ab","name":"a","assigned":["endpoint_port"]}],"notice":null,"restart_instances":[]}`)

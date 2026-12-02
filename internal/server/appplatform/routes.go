@@ -327,14 +327,19 @@ func writeFieldInvalid(w http.ResponseWriter, field, detail string) {
 	writeError(w, http.StatusBadRequest, messages.ErrorFieldInvalid, field+" "+detail, map[string]any{"field": field, "detail": detail})
 }
 
-// writeProblems answers 422 in the management API's error shape with each
-// field-level problem under "problems", as the console's routes do.
+// problemsBody is the management API's error shape with each field-level
+// problem under "problems", as the console's routes answer invalid
+// parameters.
+type problemsBody struct {
+	Error    string           `json:"error"`
+	Code     string           `json:"code"`
+	Params   map[string]any   `json:"params,omitempty"`
+	Problems []dto.AppProblem `json:"problems"`
+}
+
+// writeProblems answers 422 with the problems.
 func writeProblems(w http.ResponseWriter, product *messages.ProductError, problems []dto.AppProblem) {
-	body := map[string]any{"error": product.Error(), "code": product.Code(), "problems": problems}
-	if params := product.Params(); len(params) > 0 {
-		body["params"] = params
-	}
-	raw, _ := json.Marshal(body)
+	raw, _ := json.Marshal(problemsBody{Error: product.Error(), Code: product.Code(), Params: product.Params(), Problems: problems})
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")

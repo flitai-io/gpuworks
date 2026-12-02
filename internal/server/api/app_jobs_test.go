@@ -104,13 +104,14 @@ func TestAppJobOptionsWire(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("options: %d %s", rec.Code, rec.Body)
 	}
-	want := `{"job":{"name":"soak","title":{"en":"Soak","zh":"浸泡"},"description":{"en":"","zh":""},"gpus":2,"params":[` +
+	want := `{"job":{"name":"soak","title":{"en":"Soak","zh":"浸泡"},"description":{"en":"","zh":""},"gpus":2,"gpu_vendors":[],"gpu_min_memory_gib":0,"privileged":false,"params":[` +
 		`{"name":"SECONDS","type":"int","default":"60","required":true,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":10,"max":null,"options":[]},` +
 		`{"name":"MODE","type":"enum","default":"fast","required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":["fast","slow"]},` +
 		`{"name":"TAG","type":"string","default":null,"required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}]},` +
 		`"gpus_min":2,"gpus_optional":false,"nodes_min":1,"nodes_max":1,"network_groups":[],` +
 		`"nodes":[{"node_uuid":"` + r.node.UUID + `","node_name":"apps-host","eligible":true,"reason":"","cards":[` +
-		`{"index":0,"name":"L40S","memory_bytes":51539607552},{"index":1,"name":"L40S","memory_bytes":51539607552},{"index":2,"name":"L40S","memory_bytes":51539607552}],` +
+		`{"index":0,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""},{"index":1,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""},` +
+		`{"index":2,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""}],` +
 		`"multi_node_reason":"","network_groups":[]}]}` + "\n"
 	if rec.Body.String() != want {
 		t.Fatalf("options =\n%s\nwant\n%s", rec.Body, want)
@@ -194,7 +195,7 @@ func TestCreateAppJobRunWire(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,id,image,instance_id,job,node_name,node_uuid,params,progress,ranks,result_url,started_at,state,updated_at" {
+	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,created_by,created_via,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,group,id,image,instance_id,job,node_name,node_uuid,params,progress,ranks,result,result_url,result_warnings,started_at,state,updated_at" {
 		t.Fatalf("run keys = %v", keys)
 	}
 	for key, want := range map[string]any{
@@ -207,7 +208,7 @@ func TestCreateAppJobRunWire(t *testing.T) {
 		}
 	}
 	wantRanks := []any{map[string]any{"rank": float64(0), "node_uuid": r.node.UUID, "node_name": "apps-host", "gpu_indexes": []any{float64(0), float64(2)},
-		"state": "pending", "exit_code": nil, "failure": nil}}
+		"state": "pending", "exit_code": nil, "failure": nil, "result": nil}}
 	if !reflect.DeepEqual(run["ranks"], wantRanks) {
 		t.Fatalf("run.ranks = %#v", run["ranks"])
 	}
@@ -359,16 +360,19 @@ func TestAppJobRunDTOWire(t *testing.T) {
 			{Rank: 1, NodeUUID: "n2", NodeName: "gpu-2", GPUIndexes: []int{0}, State: "failed", ExitCode: &code,
 				Failure: &dto.AppJobRunFailure{Code: "APP_JOB_EXITED", Params: map[string]string{"exit_code": "3"}, Message: "the job exited with code 3"}},
 		},
-		ResultURL: "/apps/open/soak-lab/run?id=jobrun-0123456789ab",
+		ResultURL:  "/apps/open/soak-lab/run?id=jobrun-0123456789ab",
+		CreatedVia: "app", CreatedBy: &dto.AppJobRunUser{ID: 7, Username: "alice"}, Group: "suite-1",
+		ResultWarnings: []dto.AppJobRunFailure{},
 	}
 	const wire = `{"id":"jobrun-0123456789ab","instance_id":"app-0123456789ab","app":"soak","job":"soak","state":"failed","exit_code":3,` +
 		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3","rank":"1"},"message":"the job exited with code 3"},"progress":0,` +
 		`"node_uuid":"n1","node_name":"gpu-1","gpu_count":1,"gpu_indexes":[0],"params":{"SECONDS":"30"},"image":"example/soak:1","content_digest":"ab",` +
 		`"cancelable":false,"deletable":true,"created_at":"2026-12-01T08:00:00Z","started_at":"2026-12-01T08:00:00Z","finished_at":"2026-12-01T08:01:00Z","updated_at":"2026-12-01T08:01:00Z",` +
-		`"ranks":[{"rank":0,"node_uuid":"n1","node_name":"gpu-1","gpu_indexes":[0],"state":"canceled","exit_code":143,"failure":null},` +
+		`"ranks":[{"rank":0,"node_uuid":"n1","node_name":"gpu-1","gpu_indexes":[0],"state":"canceled","exit_code":143,"failure":null,"result":null},` +
 		`{"rank":1,"node_uuid":"n2","node_name":"gpu-2","gpu_indexes":[0],"state":"failed","exit_code":3,` +
-		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"}}],` +
-		`"result_url":"/apps/open/soak-lab/run?id=jobrun-0123456789ab"}`
+		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"},"result":null}],` +
+		`"result_url":"/apps/open/soak-lab/run?id=jobrun-0123456789ab","created_via":"app","created_by":{"id":7,"username":"alice"},` +
+		`"group":"suite-1","result":null,"result_warnings":[]}`
 	raw, err := json.Marshal(run)
 	if err != nil || string(raw) != wire {
 		t.Fatalf("wire = %s %v", raw, err)

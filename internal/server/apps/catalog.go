@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
@@ -81,6 +82,13 @@ func (c *specCache) forget(name string) {
 	c.mu.Lock()
 	delete(c.specs, name)
 	c.mu.Unlock()
+}
+
+// lintApp checks a file as gpuworks app lint does, with the vendors the
+// platform defines: what an import, its preview and the built-in seed
+// accept.
+func lintApp(data []byte) (*appspec.Spec, []appspec.Problem) {
+	return appspec.Lint(data, accelerator.KnownVendors())
 }
 
 // unresolved is APP_SPEC_UNRESOLVED for a file's problems.
@@ -157,7 +165,7 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 // file with problems installs nothing; they are returned, each with its
 // path and code. A builtin app cannot be replaced (APP_BUILTIN).
 func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error) {
-	spec, problems := appspec.Parse([]byte(req.Compose))
+	spec, problems := lintApp([]byte(req.Compose))
 	if len(problems) > 0 {
 		return dto.AppImportResult{}, problemsDTO(problems), nil
 	}

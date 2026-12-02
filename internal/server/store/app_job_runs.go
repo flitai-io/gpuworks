@@ -224,7 +224,7 @@ func (s *Store) AppJobRunsForInstance(instanceID string, filter approw.JobRunFil
 		q = q.Where("group_name = ?", filter.Group)
 	}
 	if len(filter.States) > 0 {
-		q = q.Where("state IN ?", filter.States)
+		q = q.Where("+state IN ?", filter.States) // "+": the instance index orders the walk, not the state index
 	}
 	if before != "" {
 		var anchor AppJobRun

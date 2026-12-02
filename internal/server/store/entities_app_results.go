@@ -21,7 +21,7 @@ type AppJobRunResult struct {
 	Verdict string `gorm:"size:8;not null;default:''"`
 	// Consistent: the verdict agrees with the rank's exit code
 	// (appspec.VerdictConsistent).
-	Consistent bool `gorm:"not null;default:true"`
+	Consistent bool `gorm:"not null"`
 	// The headline: shown when HeadlineValue is not NULL.
 	HeadlineLabelEN string   `gorm:"column:headline_label_en;size:256;not null;default:''"`
 	HeadlineLabelZH string   `gorm:"column:headline_label_zh;size:256;not null;default:''"`

@@ -51,6 +51,7 @@ var appJobErrorStatus = map[string]int{
 	messages.ErrorAppJobRankGPUsMismatch: http.StatusBadRequest,
 	messages.ErrorAppJobGroupInvalid:     http.StatusBadRequest,
 	messages.ErrorAppJobGroupNotFound:    http.StatusNotFound,
+	messages.ErrorNotFound:               http.StatusNotFound,
 	// The network the ranks of a run over several nodes would share
 	// cannot carry their collectives: a conflict with the platform's
 	// state, as the deployments answer it.

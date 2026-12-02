@@ -118,8 +118,21 @@ func TestGPUVendorsAndMemory(t *testing.T) {
 	if !g.AcceptsVendor("ascend") || g.AcceptsVendor("amd") || !(GPURequest{}).AcceptsVendor("amd") {
 		t.Fatal("AcceptsVendor")
 	}
+	// Which names are vendors is the caller's to say (Lint); Parse takes
+	// any well-formed one.
+	unknown := doc("", jobService(nil, []string{"gpus: {vendors: [nvidia, tpu]}"}))
+	if _, problems := Parse([]byte(unknown)); len(problems) != 0 {
+		t.Fatalf("parse: %v", problems)
+	}
+	if spec, problems := Lint([]byte(unknown), []string{"nvidia", "ascend"}); spec != nil || len(problems) != 1 ||
+		problems[0].Path != "services.burn.x-gpuworks.job.gpus.vendors[1]" || problems[0].Code != CodeGPUsVendor || problems[0].Params["vendor"] != "tpu" || problems[0].Line == 0 {
+		t.Fatalf("lint: %v", problems)
+	}
+	if spec, problems := Lint([]byte(unknown), []string{"nvidia", "tpu"}); spec == nil || len(problems) != 0 {
+		t.Fatalf("lint of known vendors: %v", problems)
+	}
 	runProblemCases(t, []problemCase{
-		{"unknown vendor", doc("", jobService(nil, []string{"gpus: {vendors: [nvidia, tpu]}"})),
+		{"not a vendor name", doc("", jobService(nil, []string{"gpus: {vendors: [nvidia, NVIDIA]}"})),
 			[]string{"services.burn.x-gpuworks.job.gpus.vendors[1] " + CodeGPUsVendor}},
 		{"duplicate vendor", doc("", jobService(nil, []string{"gpus: {vendors: [nvidia, nvidia]}"})),
 			[]string{"services.burn.x-gpuworks.job.gpus.vendors[1] " + CodeGPUsVendor}},

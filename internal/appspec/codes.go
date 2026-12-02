@@ -91,7 +91,7 @@ const (
 	// Jobs.
 	CodeGPUsMin             = "APP_GPUS_MIN"                   // min
 	CodeGPUsShared          = "APP_GPUS_SHARED"                // exclusive: false is not supported
-	CodeGPUsVendor          = "APP_GPUS_VENDOR"                // vendor, known: not an accelerator vendor, listed twice, or none listed
+	CodeGPUsVendor          = "APP_GPUS_VENDOR"                // vendor, reason (unknown, duplicate, empty), known
 	CodeGPUsMemory          = "APP_GPUS_MEMORY"                // value: min_memory_gib below 0
 	CodeNetworkUnsupported  = "APP_NETWORK_UNSUPPORTED"        // network
 	CodeParamName           = "APP_PARAM_NAME"                 // param

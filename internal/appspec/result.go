@@ -10,9 +10,21 @@ import (
 	"sort"
 	"strconv"
 	"unicode/utf8"
-
-	"gpuworks.ai/gpuworks/internal/proto"
 )
+
+// CheckStatuses are the statuses a check of a result file takes: the five
+// check statuses of the platform (proto.CheckStatuses, ADR 0067), which
+// this leaf package does not import; a test holds the two lists equal.
+var CheckStatuses = []string{"pass", "warn", "fail", "skip", "na"}
+
+func validCheckStatus(s string) bool {
+	for _, status := range CheckStatuses {
+		if s == status {
+			return true
+		}
+	}
+	return false
+}
 
 // A job's result file (docs/reference/app-format.md "Result file"): a job
 // may write a structured result to ${GPUWORKS_RESULT_FILE} before it exits;
@@ -70,8 +82,7 @@ type ResultHeadline struct {
 	Unit  string
 }
 
-// ResultCheck is one finding. Status is one of the five proto.Check*
-// values; Entity what it is about (Kind "" when it says nothing);
+// ResultCheck is one finding. Status is one of CheckStatuses; Entity what it is about (Kind "" when it says nothing);
 // GPUIndex a host device index, nil unless the entity names a card.
 type ResultCheck struct {
 	ID       string
@@ -285,7 +296,7 @@ func (c resultCheck) check(at string) (ResultCheck, *ResultProblem) {
 		return out, schemaProblem(at + ".id")
 	}
 	out.ID = *c.ID
-	if c.Status == nil || !proto.ValidCheckStatus(*c.Status) {
+	if c.Status == nil || !validCheckStatus(*c.Status) {
 		return out, schemaProblem(at + ".status")
 	}
 	out.Status = *c.Status
