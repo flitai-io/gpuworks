@@ -321,7 +321,7 @@ This build compiles in no project root, so for now only packages certified by an
 | `1` | The file has problems |
 | `2` | A usage error, or the directory does not exist, holds no compose file, or cannot be read |
 
-The platform does not run apps yet; this command checks the format only.
+This command checks the format only and installs nothing; a file that passes can be imported in the console or installed through the API, see [Install Apps and Run Instances](../how-to/run-apps.md).
 
 ## gpuworks host-identity
 
@@ -690,7 +690,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 01a05a53a113b047e5fc58e261e66d64ec1fb44fd74f7f3683fdf00f31c18693 ## gpuworks reset-password -->
 <!-- translation-source-sha256: 3971e0f58259c786cafecb857f1d3b3756b975ea7be8103bc4b90ef33446cb53 ## gpuworks plugin -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
-<!-- translation-source-sha256: 4be72a453a165d5fdc3e0acddf9cae3b455b04199da07c6001a7951f69b52d32 ## gpuworks app -->
+<!-- translation-source-sha256: 74925dc50ac01ea2a4ffa3f7b456aa844163c29a492931793b9f04a144565f1c ## gpuworks app -->
 <!-- translation-source-sha256: 9a164d00b28c9de9331829caf45f211142a51aaf4f906caca6c0798dc0328add ## gpuworks host-identity -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
