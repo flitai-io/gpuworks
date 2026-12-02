@@ -209,6 +209,19 @@ type NamedVolumeDriver interface {
 	NamedVolumes() bool
 }
 
+// PrivilegedDriver is implemented by a driver that can run a privileged
+// container (docker, nerdctl). A driver without it never runs one: the
+// caller refuses a privileged workload before it reaches the driver.
+type PrivilegedDriver interface {
+	PrivilegedContainers() bool
+}
+
+// SupportsPrivileged reports whether driver runs privileged containers.
+func SupportsPrivileged(driver Driver) bool {
+	p, ok := driver.(PrivilegedDriver)
+	return ok && p.PrivilegedContainers()
+}
+
 // SupportsNamedVolumes reports whether driver runs Volume mounts.
 func SupportsNamedVolumes(driver Driver) bool {
 	named, ok := driver.(NamedVolumeDriver)
@@ -238,7 +251,10 @@ type WorkloadSpec struct {
 	Labels      map[string]string
 	HostNetwork bool
 	ShmBytes    int64
-	Ports       []int // published ports (ignored under host network)
+	// Privileged runs the container privileged; only a PrivilegedDriver
+	// runs one (SupportsPrivileged), and a caller refuses it elsewhere.
+	Privileged bool
+	Ports      []int // published ports (ignored under host network)
 	// PreparationNotes are factual host/runtime changes or checks performed
 	// while constructing the workload. The engine reports them before launch so
 	// persistent mutations such as Ascend device-share remain in the instance

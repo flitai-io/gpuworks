@@ -185,6 +185,7 @@ var platformReadingPosts = map[string]bool{
 	// Previews of a form: what a model, a deployment or a benchmark would
 	// be, computed and returned.
 	"POST /api/v1/models/local/preview": true,
+	"POST /api/v1/app-catalog/preview":  true,
 	"POST /api/v1/models/preview-url":   true,
 	"POST /api/v1/evaluate":             true,
 	"POST /api/v1/benchmarks/models":    true,

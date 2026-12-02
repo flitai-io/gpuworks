@@ -38,7 +38,7 @@ func TestZeroGPUJobRunsOnANodeWithoutCards(t *testing.T) {
 		t.Fatalf("node with cards = %+v", a)
 	}
 
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "convert", NodeUUID: r.b.UUID, GPUIndexes: []int{}})
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "convert", NodeUUID: r.b.UUID, GPUIndexes: []int{}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestZeroGPUJobRunsOnANodeWithoutCards(t *testing.T) {
 	}
 
 	// Cards picked for an optional job are held as any job's.
-	withCard, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "convert", NodeUUID: r.a.UUID, GPUIndexes: []int{1}})
+	withCard, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "convert", NodeUUID: r.a.UUID, GPUIndexes: []int{1}}, 0)
 	if err != nil || withCard.GPUCount != 1 || len(withCard.GPUIndexes) != 1 || withCard.GPUIndexes[0] != 1 {
 		t.Fatalf("run with a card = %+v, %v", withCard, err)
 	}

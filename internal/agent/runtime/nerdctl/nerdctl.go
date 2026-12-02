@@ -68,6 +68,9 @@ func (d *Driver) Name() string { return runtime.DriverNerdctl }
 // NamedVolumes: nerdctl creates a named volume on first use and keeps it.
 func (d *Driver) NamedVolumes() bool { return true }
 
+// PrivilegedContainers: nerdctl runs a privileged container (--privileged).
+func (d *Driver) PrivilegedContainers() bool { return true }
+
 // Detect reports whether nerdctl is usable (binary present + containerd
 // reachable in our namespace). Docker is preferred when both are available;
 // node.go only tries this driver after docker detection fails.
@@ -400,6 +403,9 @@ func (d *Driver) buildRunArgs(spec runtime.WorkloadSpec) []string {
 
 	if spec.ShmBytes > 0 {
 		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
+	}
+	if spec.Privileged {
+		args = append(args, "--privileged")
 	}
 	for k, v := range spec.Env {
 		args = append(args, "-e", k+"="+v)

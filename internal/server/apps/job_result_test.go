@@ -47,7 +47,7 @@ func TestJobRunCarriesItsResultURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	inst := r.create(t, dto.AppInstanceCreateRequest{App: "lab", Name: "lab-1"})
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "measure", GPUIndexes: []int{}})
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "measure", GPUIndexes: []int{}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestJobRunCarriesItsResultURL(t *testing.T) {
 	if got, _ := r.svc.JobRun(t.Context(), run.ID); got.ResultURL != want {
 		t.Fatalf("read alone: %q", got.ResultURL)
 	}
-	if list, _ := r.svc.JobRuns(t.Context(), inst.ID, 0, ""); len(list) != 1 || list[0].ResultURL != want {
+	if list, _ := r.svc.JobRuns(t.Context(), inst.ID, dto.AppJobRunQuery{Limit: 0, Before: ""}); len(list) != 1 || list[0].ResultURL != want {
 		t.Fatalf("listed: %+v", list)
 	}
 	// The page resolves with that parameter, as the console opens it.

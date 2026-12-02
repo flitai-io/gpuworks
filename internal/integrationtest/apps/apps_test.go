@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/testenv"
@@ -34,6 +35,24 @@ services:
       web: {}
       gateway: true
 `
+
+// importRequest imports compose granted every risky capability it declares
+// (console_origin only when consoleOrigin), as an administrator approving
+// the app would.
+func importRequest(t *testing.T, compose string, consoleOrigin bool) dto.AppImportRequest {
+	t.Helper()
+	spec, problems := appspec.Parse([]byte(compose))
+	if len(problems) > 0 {
+		t.Fatalf("app file: %v", problems)
+	}
+	req := dto.AppImportRequest{Compose: compose, Grants: []string{}}
+	for _, c := range spec.RiskyCapabilities() {
+		if c != appspec.CapConsoleOrigin || consoleOrigin {
+			req.Grants = append(req.Grants, c)
+		}
+	}
+	return req
+}
 
 func decode[T any](t *testing.T, resp *http.Response, want int) T {
 	t.Helper()
@@ -70,7 +89,7 @@ func appLifecycle(t *testing.T, options ...testenv.NodeOption) {
 	api := env.API(t)
 	ctx := context.Background()
 
-	body, _ := json.Marshal(dto.AppImportRequest{Compose: webApp})
+	body, _ := json.Marshal(importRequest(t, webApp, false))
 	resp, err := api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)

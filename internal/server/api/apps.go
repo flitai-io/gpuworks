@@ -26,6 +26,8 @@ type AppsService interface {
 	// Import installs or replaces an app; a file with problems installs
 	// nothing and returns them.
 	Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error)
+	// Preview says what importing compose would do, changing nothing.
+	Preview(ctx context.Context, compose string) (dto.AppImportPreview, error)
 	DeleteApp(ctx context.Context, name string) error
 
 	List(ctx context.Context) ([]dto.AppInstance, error)
@@ -67,6 +69,9 @@ var appErrorStatus = map[string]int{
 	messages.ErrorAppInstanceNameUnknown: http.StatusNotFound,
 	messages.ErrorAppPageNotFound:        http.StatusNotFound,
 	messages.ErrorAppPageParamsInvalid:   http.StatusUnprocessableEntity,
+	messages.ErrorAppGrantInvalid:        http.StatusBadRequest,
+	messages.ErrorAppGrantMissing:        http.StatusForbidden,
+	messages.ErrorNotFound:               http.StatusNotFound,
 }
 
 // appsReady answers 503 when no apps service is wired.
@@ -117,9 +122,18 @@ type instancesLacking interface {
 	LackingInstances() []dto.AppInstanceLack
 }
 
+// grantsLacking is an import refused because the request did not grant
+// risky capabilities the file declares (APP_GRANTS_MISSING): the response
+// lists them.
+type grantsLacking interface {
+	MissingGrants() []string
+}
+
 // importApp installs an app from its compose file. A file with problems is
 // answered 422 APP_FILE_INVALID with every problem under "problems"; content
-// existing instances cannot run is 409 with each under "instances".
+// existing instances cannot run is 409 with each under "instances"; risky
+// capabilities the request did not grant are 409 with each under
+// "missing".
 func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
 	if !a.appsReady(w) {
 		return
@@ -138,6 +152,11 @@ func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
 		writeErrWith(w, http.StatusConflict, err, map[string]any{"instances": lacking.LackingInstances()})
 		return
 	}
+	var ungranted grantsLacking
+	if errors.As(err, &ungranted) {
+		writeErrWith(w, http.StatusConflict, err, map[string]any{"missing": ungranted.MissingGrants()})
+		return
+	}
 	if err != nil {
 		writeAppErr(w, err)
 		return
@@ -153,6 +172,30 @@ func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, result)
+}
+
+// previewAppImport says what importing a compose file would do: its
+// problems, the capabilities it declares with their grants, and the changes
+// to the installed app and its instances. It changes nothing; a file with
+// problems is answered 200 with valid false.
+func (a *apiHandlers) previewAppImport(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	var req dto.AppImportPreviewRequest
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: appImportLimit}) {
+		return
+	}
+	if strings.TrimSpace(req.Compose) == "" {
+		writeFieldInvalid(w, "compose", "is required")
+		return
+	}
+	preview, err := a.d.Apps.Preview(r.Context(), req.Compose)
+	if err != nil {
+		writeAppErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
 }
 
 func (a *apiHandlers) deleteApp(w http.ResponseWriter, r *http.Request) {
@@ -305,6 +348,7 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Use(a.managementAdmin)
 	r.Get("/app-catalog", a.listApps)
 	r.Post("/app-catalog", a.importApp)
+	r.Post("/app-catalog/preview", a.previewAppImport)
 	r.Delete("/app-catalog/{name}", a.deleteApp)
 	r.Get("/app-catalog/{name}/placement", a.appPlacement)
 	r.Get("/app-instances", a.listAppInstances)

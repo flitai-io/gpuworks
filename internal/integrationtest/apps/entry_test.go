@@ -74,7 +74,7 @@ func TestPathEntryReachesTheApp(t *testing.T) {
 	})
 
 	api := env.API(t)
-	body, _ := json.Marshal(dto.AppImportRequest{Compose: pathApp, Trusted: true})
+	body, _ := json.Marshal(importRequest(t, pathApp, true))
 	resp, err := api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)

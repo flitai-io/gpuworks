@@ -61,7 +61,7 @@ services:
 
 func (r *rig) importCompose(t *testing.T, compose string) {
 	t.Helper()
-	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: compose}); err != nil || len(problems) > 0 {
+	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: compose, Grants: grantsFor(t, compose, true)}); err != nil || len(problems) > 0 {
 		t.Fatalf("import: %v %v", problems, err)
 	}
 }

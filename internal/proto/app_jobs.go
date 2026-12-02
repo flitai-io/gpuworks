@@ -140,7 +140,33 @@ type AppJobRun struct {
 	// (the RDMA devices and limits on a host RDMA network), as the server
 	// resolved them for an inference rank on the same network.
 	DockerArgs []string `json:"docker_args,omitempty"`
+	// Privileged runs the container privileged: the job declares it and an
+	// administrator granted it. The cards it holds are still granted the
+	// usual way. A runtime that cannot run a privileged container fails the
+	// run with ErrorAppPrivilegedUnsupported; an agent that predates the
+	// field runs it unprivileged.
+	Privileged bool `json:"privileged,omitempty"`
 }
+
+// The result file of a job run (docs/reference/app-format.md "Result
+// file"): the agent binds a directory of its own into the container at
+// AppJobResultDir and sets GPUWORKS_RESULT_FILE to AppJobResultName in it;
+// once the container exited it reads the file, at most AppJobResultMax
+// bytes, and sends it with the run's final status for the server to check.
+const (
+	AppJobResultDir  = "/run/gpuworks-result"
+	AppJobResultName = "result.json"
+	AppJobResultMax  = 64 << 10
+)
+
+// Why a node sends no result file of a run that wrote one
+// (AppJobRunStatus.ResultError).
+const (
+	// AppJobResultTooLarge: the file is above AppJobResultMax bytes.
+	AppJobResultTooLarge = "too_large"
+	// AppJobResultUnreadable: the file is there but could not be read.
+	AppJobResultUnreadable = "unreadable"
+)
 
 // Job run states. Pending is the server's (not yet reported by its node);
 // canceling is the server's too (a cancel asked for and not yet carried
@@ -180,6 +206,13 @@ type AppJobRunStatus struct {
 	Progress   float64 `json:"progress,omitempty"`
 	BytesDone  int64   `json:"bytes_done,omitempty"`
 	BytesTotal int64   `json:"bytes_total,omitempty"`
+	// ResultFile is the job's result file as it wrote it (at most
+	// AppJobResultMax bytes), sent with a final state once the container
+	// exited; nil when it wrote none. ResultError says why a file that is
+	// there is not sent (AppJobResult*). The server checks the file; the
+	// exit code stays the run's verdict.
+	ResultFile  []byte `json:"result_file,omitempty"`
+	ResultError string `json:"result_error,omitempty"`
 }
 
 // Job run failure codes (AppJobRunStatus.Code, and the ones the server sets).
@@ -211,4 +244,7 @@ const (
 	// running within the start timeout (param minutes); the ranks that
 	// started are canceled.
 	ErrorAppJobStartTimeout = "APP_JOB_START_TIMEOUT"
+	// ErrorAppPrivilegedUnsupported: the node's runtime cannot run a
+	// privileged container (only docker and nerdctl can).
+	ErrorAppPrivilegedUnsupported = "APP_PRIVILEGED_UNSUPPORTED"
 )

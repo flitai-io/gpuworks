@@ -17,7 +17,7 @@ const webOnly = "name: web\nx-gpuworks:\n  schema: 2\n  title: {en: Web, zh: 网
 
 func (r *rig) installWeb(t *testing.T) {
 	t.Helper()
-	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: webOnly}); err != nil || len(problems) > 0 {
+	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: webOnly, Grants: grantsFor(t, webOnly, true)}); err != nil || len(problems) > 0 {
 		t.Fatalf("import: %v %v", problems, err)
 	}
 }

@@ -131,7 +131,7 @@ func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 	// The app ships with the server under its own name, which an import may
 	// not replace; the copy without data is installed under another.
 	compose = bytes.Replace(compose, []byte("name: acceptance\n"), []byte("name: acceptance-nodata\n"), 1)
-	body, _ := json.Marshal(dto.AppImportRequest{Compose: string(withoutData(t, compose))})
+	body, _ := json.Marshal(importRequest(t, string(withoutData(t, compose)), false))
 	resp, err := api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)

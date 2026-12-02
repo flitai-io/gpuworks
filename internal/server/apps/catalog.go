@@ -25,16 +25,16 @@ const (
 	EntryNone = "none"
 )
 
-// EntryMode is how an app's web interface is reached. Only a trusted app
-// whose resident service declares web.base_path is served below the
-// console's origin, since a page there could reach the console's session;
-// any other web interface gets an origin of its own.
-func EntryMode(trusted bool, spec *appspec.Spec) string {
+// EntryMode is how an app's web interface is reached. Only an app granted
+// console_origin, which its resident service declares with web.base_path,
+// is served below the console's origin, since a page there could reach the
+// console's session; any other web interface gets an origin of its own.
+func EntryMode(app approw.App, spec *appspec.Spec) string {
 	res := spec.Resident()
 	switch {
 	case res == nil || res.Web == nil:
 		return EntryNone
-	case trusted && res.Web.BasePath:
+	case allowed(app, spec, appspec.CapConsoleOrigin):
 		return EntryPath
 	default:
 		return EntryPort
@@ -147,17 +147,25 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 // Import installs an app from its compose file, or replaces the imported
 // app of the same name: every instance of a replaced app gets a new
 // generation, so its container is recreated from the new content, with the
-// ports the new content needs and the instance lacked (reimport.go). New
-// content that keeps data while some instances have no storage is refused
-// (APP_INSTANCES_LACK_STORAGE) and installs nothing. A file with problems
-// installs nothing; they are returned, each with its path and code. A
-// builtin app cannot be replaced (APP_BUILTIN).
+// ports the new content needs and the instance lacked (reimport.go). The
+// request grants the app its risky capabilities (grants.go): one the file
+// declares and the request does not grant, console_origin aside, refuses
+// the import (APP_GRANTS_MISSING), and the app's grants become exactly the
+// granted ones the file declares; different grants for the same file are a
+// change too. New content that keeps data while some instances have no
+// storage is refused (APP_INSTANCES_LACK_STORAGE) and installs nothing. A
+// file with problems installs nothing; they are returned, each with its
+// path and code. A builtin app cannot be replaced (APP_BUILTIN).
 func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error) {
 	spec, problems := appspec.Parse([]byte(req.Compose))
 	if len(problems) > 0 {
 		return dto.AppImportResult{}, problemsDTO(problems), nil
 	}
-	app := approw.App{Name: spec.Name, Source: approw.SourceImported, Trusted: req.Trusted, Compose: req.Compose}
+	grants, err := importGrants(spec, req.Grants)
+	if err != nil {
+		return dto.AppImportResult{}, nil, err
+	}
+	app := approw.App{Name: spec.Name, Source: approw.SourceImported, Grants: grants, Compose: req.Compose}
 	put, before, err := s.putApp(app, spec)
 	if errors.Is(err, approw.ErrSourceConflict) {
 		return dto.AppImportResult{}, nil, builtinApp(spec.Name)
@@ -239,8 +247,9 @@ func (s *Service) DeleteApp(ctx context.Context, name string) error {
 }
 
 // SeedBuiltin installs the apps shipped with the server: every
-// <dir>/compose.yaml of fsys, as builtin and trusted, and records them as
-// shipped. A builtin whose file changed is replaced (its instances get a new
+// <dir>/compose.yaml of fsys, as builtin and granted every capability it
+// declares (they ship with the platform, so a version that asks for more is
+// granted it too), and records them as shipped. A builtin whose file changed is replaced (its instances get a new
 // generation, so their containers are recreated from it). One no longer
 // shipped is uninstalled unless it still has instances: it is kept for them,
 // can no longer be replaced by a later seed, and can be deleted like an
@@ -257,7 +266,7 @@ func (s *Service) SeedBuiltin(ctx context.Context, fsys fs.FS) error {
 		shipped[f.spec.Name] = true
 		// A new version gives the instances the ports it needs, as an
 		// import does; one its instances cannot run is skipped.
-		_, _, err = s.putApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Trusted: true, Compose: string(f.raw)}, f.spec)
+		_, _, err = s.putApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Grants: f.spec.RiskyCapabilities(), Compose: string(f.raw)}, f.spec)
 		if err != nil {
 			skipped = append(skipped, fmt.Errorf("%s (app %s): %w", f.file, f.spec.Name, err))
 		}

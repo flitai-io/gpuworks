@@ -252,6 +252,12 @@ func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, name strin
 	ws := buildJobWorkload(spec, launch, mounts, w.m.cfg.Network(), w.m.cfg.Timezone())
 	ws.Name = name
 	w.m.ownerLabel(ws.Labels)
+	if spec.Privileged && !runtime.SupportsPrivileged(driver) {
+		return &jobFailure{proto.ErrorAppPrivilegedUnsupported, "this node's runtime cannot run a privileged container"}
+	}
+	if err := w.m.prepareJobResult(w.id, &ws); err != nil {
+		return &jobFailure{proto.ErrorAppJobStart, "prepare the job's result directory: " + err.Error()}
+	}
 	if len(spec.GPUIndexes) > 0 {
 		if w.m.cfg.GrantDevices == nil {
 			return &jobFailure{proto.ErrorAppJobDevices, "this agent cannot grant cards to a job"}
@@ -338,26 +344,37 @@ func (w *jobWorker) waitExit(ctx context.Context, driver runtime.Driver, name st
 // verdict ends the run from its exited container: exit 0 succeeds, an OOM
 // kill or another code fails; a run whose cancel was asked for ends
 // canceled.
+//
+// The job's result file, if it wrote one, goes with the final status.
 func (w *jobWorker) verdict(st runtime.Status, canceled bool) {
 	code := st.ExitCode
+	final := proto.AppJobRunStatus{ID: w.id, ExitCode: &code}
+	final.ResultFile, final.ResultError = w.m.readJobResult(w.id)
 	switch {
 	case canceled:
-		w.end(proto.AppJobCanceled, &code, "", fmt.Sprintf("canceled; the job exited with code %d", code))
+		final.State, final.Message = proto.AppJobCanceled, fmt.Sprintf("canceled; the job exited with code %d", code)
 	case st.OOMKilled:
-		w.end(proto.AppJobFailed, &code, proto.ErrorAppJobOOMKilled, fmt.Sprintf("the job was killed for running out of memory (code %d)", code))
+		final.State, final.Code = proto.AppJobFailed, proto.ErrorAppJobOOMKilled
+		final.Message = fmt.Sprintf("the job was killed for running out of memory (code %d)", code)
 	case code == 0:
-		w.end(proto.AppJobSucceeded, &code, "", "")
+		final.State = proto.AppJobSucceeded
 	default:
-		w.end(proto.AppJobFailed, &code, proto.ErrorAppJobExited, fmt.Sprintf("the job exited with code %d", code))
+		final.State, final.Code, final.Message = proto.AppJobFailed, proto.ErrorAppJobExited, fmt.Sprintf("the job exited with code %d", code)
 	}
+	w.endWith(final)
 }
 
 // end reports the run's final state and lets its cards go.
 func (w *jobWorker) end(state string, exitCode *int, code, message string) {
+	w.endWith(proto.AppJobRunStatus{ID: w.id, State: state, ExitCode: exitCode, Code: code, Message: message})
+}
+
+// endWith reports final, a final state, and lets the run's cards go.
+func (w *jobWorker) endWith(final proto.AppJobRunStatus) {
 	w.m.jobs.mu.Lock()
 	w.ended = true
 	w.m.jobs.mu.Unlock()
-	w.report(proto.AppJobRunStatus{ID: w.id, State: state, ExitCode: exitCode, Code: code, Message: message})
+	w.report(final)
 }
 
 // report sends st, unless it repeats the last one (a running container is
@@ -422,5 +439,6 @@ func (w *jobWorker) remove(ctx context.Context, spec proto.AppJobRun) bool {
 		}
 	}
 	w.m.dropJobMarker(w.id)
+	w.m.dropJobResult(w.id)
 	return true
 }

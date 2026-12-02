@@ -29,7 +29,7 @@ func plainApp(extra string, data bool) string {
 
 func (r *rig) importFile(t *testing.T, compose string) (dto.AppImportResult, error) {
 	t.Helper()
-	res, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: compose})
+	res, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: compose, Grants: grantsFor(t, compose, true)})
 	if len(problems) > 0 {
 		t.Fatalf("problems: %+v", problems)
 	}

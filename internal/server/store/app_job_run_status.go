@@ -69,10 +69,17 @@ func (s *Store) ApplyAppJobRunStatuses(reports []approw.JobRunReport) error {
 		return nil
 	}
 	now := time.Now().UTC()
+	// A final report's result file is checked before the transaction.
+	results := make([]*approw.JobRankResult, len(reports))
+	for i, r := range reports {
+		if proto.AppJobRunFinal(r.Status.State) {
+			results[i] = reportedResult(r.Status)
+		}
+	}
 	var changed []jobRunChange
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		changed = changed[:0]
-		for _, r := range reports {
+		for i, r := range reports {
 			st := r.Status
 			next := jobStateRank(st.State)
 			if next < 0 || st.State == proto.AppJobPending || st.State == proto.AppJobCanceling {
@@ -101,6 +108,11 @@ func (s *Store) ApplyAppJobRunStatuses(reports []approw.JobRunReport) error {
 			}
 			if err := tx.Model(&AppJobRunRank{}).Where("run_id = ? AND node_rank = ?", rank.RunID, rank.NodeRank).Updates(updates).Error; err != nil {
 				return err
+			}
+			if res := results[i]; res != nil {
+				if err := storeRankResult(tx, rank.RunID, rank.NodeRank, rank.NodeID, res, now); err != nil {
+					return err
+				}
 			}
 			reason, err := settleJobRun(tx, rank.RunID, now)
 			if err != nil {
@@ -203,31 +215,9 @@ func (s *Store) EndAppJobRun(id, state, code, message string) (bool, error) {
 func (s *Store) CancelAppJobRun(id string, immediate bool) (approw.JobRun, bool, error) {
 	changed := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var row AppJobRun
-		if err := tx.Select("ID", "State").Where("id = ?", id).First(&row).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errAppRowNotFound
-			}
-			return err
-		}
-		if proto.AppJobRunFinal(row.State) || (row.State == proto.AppJobCanceling && !immediate) {
-			return nil
-		}
-		changed = true
-		now := time.Now().UTC()
-		if immediate {
-			if err := tx.Model(&AppJobRunRank{}).Where("run_id = ? AND state IN ?", id, appJobRankActiveStates).
-				Updates(jobRankEnd(proto.AppJobCanceled, "", "", nil, now)).Error; err != nil {
-				return err
-			}
-			if err := tx.Model(&AppJobRun{}).Where("id = ?", id).Updates(map[string]any{"state": proto.AppJobCanceling, "updated_at": now}).Error; err != nil {
-				return err
-			}
-			_, err := settleJobRun(tx, id, now)
-			return err
-		}
-		return tx.Model(&AppJobRun{}).Where("id = ?", id).
-			Updates(map[string]any{"state": proto.AppJobCanceling, "updated_at": now}).Error
+		var err error
+		changed, err = cancelJobRunTx(tx, id, immediate, time.Now().UTC())
+		return err
 	})
 	if err != nil {
 		return approw.JobRun{}, false, err
@@ -239,7 +229,34 @@ func (s *Store) CancelAppJobRun(id string, immediate bool) (approw.JobRun, bool,
 	return run, changed, err
 }
 
-// DeleteAppJobRun deletes an ended run with its parameters, ranks and cards
+// cancelJobRunTx is CancelAppJobRun inside tx.
+func cancelJobRunTx(tx *gorm.DB, id string, immediate bool, now time.Time) (bool, error) {
+	var row AppJobRun
+	if err := tx.Select("ID", "State").Where("id = ?", id).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, errAppRowNotFound
+		}
+		return false, err
+	}
+	if proto.AppJobRunFinal(row.State) || (row.State == proto.AppJobCanceling && !immediate) {
+		return false, nil
+	}
+	if immediate {
+		if err := tx.Model(&AppJobRunRank{}).Where("run_id = ? AND state IN ?", id, appJobRankActiveStates).
+			Updates(jobRankEnd(proto.AppJobCanceled, "", "", nil, now)).Error; err != nil {
+			return false, err
+		}
+		if err := tx.Model(&AppJobRun{}).Where("id = ?", id).Updates(map[string]any{"state": proto.AppJobCanceling, "updated_at": now}).Error; err != nil {
+			return false, err
+		}
+		_, err := settleJobRun(tx, id, now)
+		return true, err
+	}
+	return true, tx.Model(&AppJobRun{}).Where("id = ?", id).
+		Updates(map[string]any{"state": proto.AppJobCanceling, "updated_at": now}).Error
+}
+
+// DeleteAppJobRun deletes an ended run with its parameters, ranks, cards and results
 // and returns it, with its ranks (their nodes remove the containers). A run
 // that has not ended is kept (approw.ErrJobRunActive): cancel it first.
 func (s *Store) DeleteAppJobRun(id string) (approw.JobRun, error) {

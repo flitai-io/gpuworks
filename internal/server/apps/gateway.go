@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -62,9 +63,10 @@ type Gateway struct {
 	log     *slog.Logger
 	handler http.Handler
 
-	runMu sync.Mutex
-	ln    *connListener // nil while not running
-	calls CallHandler   // nil until SetCalls
+	runMu    sync.Mutex
+	ln       *connListener // nil while not running
+	calls    CallHandler   // nil until SetCalls
+	platform CallHandler   // nil until SetPlatform
 
 	owners gatewayOwners
 	now    func() time.Time
@@ -79,9 +81,11 @@ type gatewayOwners struct {
 type gatewayOwner struct {
 	nodeUUID string
 	keyID    uint
-	// gateway says the instance's app asks for gateway access.
-	gateway bool
-	read    time.Time
+	// gateway says the instance's app asks for gateway access and was
+	// granted it; declared that it asks for it.
+	gateway  bool
+	declared bool
+	read     time.Time
 }
 
 // NewGateway builds the gateway in front of v1, the platform's /v1 handler.
@@ -100,6 +104,10 @@ func NewGateway(svc *Service, keys KeyResolver, v1 http.Handler, log *slog.Logge
 			g.serveCalls(w, r)
 			return
 		}
+		if r.URL.Path == PlatformPathPrefix || strings.HasPrefix(r.URL.Path, PlatformPathPrefix+"/") {
+			g.servePlatform(w, r)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 	return g
@@ -111,6 +119,27 @@ func (g *Gateway) SetCalls(h CallHandler) {
 	g.runMu.Lock()
 	g.calls = h
 	g.runMu.Unlock()
+}
+
+// SetPlatform sets the handler of requests below /platform (the platform
+// API for an instance's own job runs); until it is set they are answered
+// 404.
+func (g *Gateway) SetPlatform(h CallHandler) {
+	g.runMu.Lock()
+	g.platform = h
+	g.runMu.Unlock()
+}
+
+func (g *Gateway) servePlatform(w http.ResponseWriter, r *http.Request) {
+	from, ok := r.Context().Value(appConnKey{}).(*appConn)
+	g.runMu.Lock()
+	platform := g.platform
+	g.runMu.Unlock()
+	if !ok || platform == nil {
+		http.NotFound(w, r)
+		return
+	}
+	platform(w, r, CallFrom{InstanceID: from.appID, NodeUUID: from.nodeUUID})
 }
 
 func (g *Gateway) serveCalls(w http.ResponseWriter, r *http.Request) {
@@ -209,15 +238,18 @@ func (g *Gateway) authorize(next http.Handler) http.Handler {
 			gatewayError(w, http.StatusUnauthorized, messages.ErrorUnauthorized, "invalid or missing API key")
 			return
 		}
-		owned, gateway := g.owns(from, keyID)
-		if !owned {
+		owned, owner := g.owns(from, keyID)
+		switch {
+		case !owned:
 			gatewayError(w, http.StatusForbidden, messages.ErrorForbidden, "the API key is not this app instance's gateway key")
 			return
-		}
-		if !gateway {
-			// The endpoint is there for calling apps; models are another
-			// permission (x-gpuworks.gateway).
+		case !owner.declared:
+			// The endpoint is there for calling apps and the platform API;
+			// models are another permission (x-gpuworks.gateway).
 			gatewayError(w, http.StatusForbidden, messages.ErrorForbidden, "this app instance does not ask for gateway access")
+			return
+		case !owner.gateway:
+			gatewayError(w, http.StatusForbidden, messages.ErrorAppGrantMissing, "this app instance was not granted gateway access")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -225,35 +257,38 @@ func (g *Gateway) authorize(next http.Handler) http.Handler {
 }
 
 // owns reports whether keyID is the gateway key of from's instance and the
-// instance is placed on from's node, and whether its app asks for gateway
-// access.
-func (g *Gateway) owns(from *appConn, keyID uint) (owned, gateway bool) {
+// instance is placed on from's node, and what it read of the instance
+// (whether its app asks for gateway access and was granted it).
+func (g *Gateway) owns(from *appConn, keyID uint) (bool, gatewayOwner) {
 	g.owners.mu.Lock()
 	owner, cached := g.owners.byID[from.appID]
 	g.owners.mu.Unlock()
 	fresh := cached && g.now().Sub(owner.read) < gatewayOwnerTTL
 	if fresh && owner.nodeUUID == from.nodeUUID && owner.keyID == keyID {
-		return true, owner.gateway
+		return true, owner
 	}
 	row, err := g.svc.store.AppInstanceByID(from.appID)
 	if err != nil {
 		g.forget(from.appID)
-		return false, false
+		return false, gatewayOwner{}
 	}
 	node, err := g.svc.store.AppNodeByID(row.NodeID)
 	if err != nil {
-		return false, false
+		return false, gatewayOwner{}
 	}
-	if _, spec, err := g.svc.installed(row.App); err == nil && spec.Resident() != nil {
-		gateway = spec.Resident().Gateway
+	owner = gatewayOwner{nodeUUID: node.UUID, keyID: row.GatewayKeyID, read: g.now()}
+	if app, spec, err := g.svc.installed(row.App); err == nil {
+		res := spec.Resident()
+		owner.declared = res != nil && res.Gateway
+		owner.gateway = owner.declared && app.Granted(appspec.CapGateway)
 	}
 	g.owners.mu.Lock()
 	if g.owners.byID == nil || len(g.owners.byID) >= gatewayOwnersMax {
 		g.owners.byID = map[string]gatewayOwner{}
 	}
-	g.owners.byID[from.appID] = gatewayOwner{nodeUUID: node.UUID, keyID: row.GatewayKeyID, gateway: gateway, read: g.now()}
+	g.owners.byID[from.appID] = owner
 	g.owners.mu.Unlock()
-	return node.UUID == from.nodeUUID && row.GatewayKeyID == keyID, gateway
+	return node.UUID == from.nodeUUID && row.GatewayKeyID == keyID, owner
 }
 
 func (g *Gateway) forget(appID string) {

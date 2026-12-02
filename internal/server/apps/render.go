@@ -27,6 +27,13 @@ func GatewayURL(port int) string {
 	return "http://" + appspec.PlatformWebHost + ":" + strconv.Itoa(port) + "/v1"
 }
 
+// PlatformURL is where an app reaches the platform API for its own
+// instance from inside its container (${GPUWORKS_PLATFORM_URL}): the same
+// node-local endpoint, below PlatformPathPrefix.
+func PlatformURL(port int) string {
+	return "http://" + appspec.PlatformWebHost + ":" + strconv.Itoa(port) + PlatformPathPrefix
+}
+
 // AppsURL is where an app calls other apps from inside its container
 // (${GPUWORKS_APPS_URL}): the same node-local endpoint as the gateway, below
 // AppsPathPrefix.
@@ -64,24 +71,35 @@ func InstanceDataRel(app, id string) string { return path.Join(AppDataRel(app), 
 // errNoResident: the app has no resident service to run.
 var errNoResident = errors.New("the app has no resident service")
 
+// renderSecrets are what render hands an instance beside its file: the
+// gateway key (used only when the service asks for gateway access), the
+// secret it verifies the entry's identity header with
+// (${GPUWORKS_IDENTITY_SECRET}), and the tokens it calls other apps
+// (${GPUWORKS_APPS_TOKEN}) and the platform API (${GPUWORKS_PLATFORM_TOKEN})
+// with, each used only when the service asks for it.
+type renderSecrets struct {
+	key, identity, callToken, platformToken string
+}
+
 // render is what inst's node runs for it: its app's resident service with
 // the platform's values substituted (appspec Resolve), the gateway's
 // address and key, the storage directories as mounts. Sandbox is what the
-// app asks for; the sender clears it for a node that cannot give one. key is
-// the instance's gateway key, used only when the service asks for gateway
-// access.
-// identity is the secret the instance verifies the entry's identity header
-// with (${GPUWORKS_IDENTITY_SECRET}), callToken what it calls other apps
-// with (${GPUWORKS_APPS_TOKEN}, used only when the service asks for calls).
-func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, identity, callToken string) (proto.AppDesiredState, error) {
+// app asks for; the sender clears it for a node that cannot give one. An
+// app that declares a risky capability it was not granted is refused
+// (APP_GRANT_MISSING): nothing it asks for is handed out ungranted.
+func render(app approw.App, spec *appspec.Spec, inst approw.Instance, sec renderSecrets) (proto.AppDesiredState, error) {
 	res := spec.Resident()
 	if res == nil {
 		return proto.AppDesiredState{}, errNoResident
 	}
-	mode := EntryMode(app.Trusted, spec)
+	if err := requireGrants(app, spec); err != nil {
+		return proto.AppDesiredState{}, err
+	}
+	key := sec.key
+	mode := EntryMode(app, spec)
 	values := appspec.Values{BasePath: BasePath(mode, inst.Name)}
 	if res.Web != nil {
-		values.WebPort, values.IdentitySecret = inst.WebPort, identity
+		values.WebPort, values.IdentitySecret = inst.WebPort, sec.identity
 	}
 	if res.Gateway {
 		values.GatewayPort, values.GatewayURL, values.GatewayKey = inst.GatewayPort, GatewayURL(inst.GatewayPort), key
@@ -90,7 +108,10 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, ident
 		// An instance created before its app asked for calls has no
 		// endpoint port: the variables stay empty, so the file does not
 		// resolve (APP_SPEC_UNRESOLVED) until the instance is created again.
-		values.AppsURL, values.AppsToken = AppsURL(inst.GatewayPort), callToken
+		values.AppsURL, values.AppsToken = AppsURL(inst.GatewayPort), sec.callToken
+	}
+	if res.PlatformJobs() && inst.GatewayPort > 0 {
+		values.PlatformURL, values.PlatformToken = PlatformURL(inst.GatewayPort), sec.platformToken
 	}
 	if spec.Data != nil {
 		values.AppData, values.InstanceData = AppDataRel(app.Name), InstanceDataRel(app.Name, inst.ID)
@@ -102,6 +123,7 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, ident
 	out := proto.AppDesiredState{
 		ID: inst.ID, App: app.Name, Running: inst.Desired == approw.DesiredRunning, Generation: inst.Generation,
 		Image: resolved.Image, Entrypoint: resolved.Entrypoint, Command: resolved.Command, ShmBytes: resolved.ShmBytes,
+		Privileged: res.Privileged,
 	}
 	env := map[string]string{}
 	for _, e := range resolved.Environment {
@@ -110,9 +132,10 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, key, ident
 	if res.Gateway {
 		env["OPENAI_BASE_URL"], env["OPENAI_API_KEY"] = values.GatewayURL, key
 	}
-	if res.Gateway || res.Calls {
-		// One node-local endpoint serves both; each request is admitted by
-		// what it presents (the gateway key on /v1, the apps token on /apps).
+	if res.Gateway || res.Calls || res.PlatformJobs() {
+		// One node-local endpoint serves them all; each request is admitted
+		// by what it presents (the gateway key on /v1, the apps token on
+		// /apps, the platform token on /platform).
 		out.GatewayPort = inst.GatewayPort
 	}
 	if len(env) > 0 {

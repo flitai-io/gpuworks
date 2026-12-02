@@ -38,6 +38,9 @@ func (d *Driver) Name() string { return runtime.DriverDocker }
 // NamedVolumes: docker creates a named volume on first use and keeps it.
 func (d *Driver) NamedVolumes() bool { return true }
 
+// PrivilegedContainers: docker runs a privileged container (--privileged).
+func (d *Driver) PrivilegedContainers() bool { return true }
+
 // Detect reports whether Docker is usable for workloads on this host. A
 // reachable remote daemon is deliberately rejected because bind mounts and
 // accelerator devices would resolve on the remote machine, not this node.
@@ -385,6 +388,9 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 
 	if spec.ShmBytes > 0 {
 		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
+	}
+	if spec.Privileged {
+		args = append(args, "--privileged")
 	}
 	for k, v := range spec.Env {
 		args = append(args, "-e", k+"="+v)

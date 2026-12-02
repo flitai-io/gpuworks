@@ -77,7 +77,7 @@ func exit(code int) *int { return &code }
 // and then lets every card and the port go.
 func TestARunOverTwoNodesSucceedsWhenEveryRankDoes(t *testing.T) {
 	r, inst := collectiveRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0, 1}, []int{1, 0}))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0, 1}, []int{1, 0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +107,7 @@ func TestARunOverTwoNodesSucceedsWhenEveryRankDoes(t *testing.T) {
 		return map[string]string{
 			"NNODES": "2", "NODE_RANK": strconv.Itoa(rank), "NODE_ADDR": addr, "MASTER_ADDR": addrA, "MASTER_PORT": strconv.Itoa(port),
 			"SIZE": "8", "NCCL_SOCKET_IFNAME": "eth1", "GLOO_SOCKET_IFNAME": "eth1", "NCCL_IB_DISABLE": "1", EnvJobRunID: run.ID,
+			EnvJobGPUIndexes: "0,1", EnvJobNodeName: map[int]string{0: r.a.DisplayName(), 1: r.b.DisplayName()}[rank],
 		}
 	}
 	if a.Rank != 0 || a.Ranks != 2 || !a.WaitForRanks || !a.HostNetwork || a.ShmBytes != 1<<30 ||
@@ -191,7 +192,7 @@ func TestARunOverTwoNodesSucceedsWhenEveryRankDoes(t *testing.T) {
 // code and rank; the cards go only then.
 func TestOneRankFailingCancelsTheOthersAndFailsTheRun(t *testing.T) {
 	r, inst := collectiveRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,11 +239,11 @@ func TestOneRankFailingCancelsTheOthersAndFailsTheRun(t *testing.T) {
 // offline now ends at once, so the run does not wait for it.
 func TestCancelStopsEveryRank(t *testing.T) {
 	r, inst := collectiveRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{1}, []int{1}))
+	second, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{1}, []int{1}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +275,7 @@ func TestCancelStopsEveryRank(t *testing.T) {
 // the other rank is told to stop and the run fails naming the lost rank.
 func TestALostRankFailsTheRun(t *testing.T) {
 	r, inst := collectiveRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +313,7 @@ func TestALostRankFailsTheRun(t *testing.T) {
 // not run fails APP_JOB_START_TIMEOUT and the others are told to stop.
 func TestARunWhoseRanksDoNotAllStartTimesOut(t *testing.T) {
 	r, inst := collectiveRig(t)
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +364,7 @@ func TestRanksAreChecked(t *testing.T) {
 		{"rank 1's card busy", twoRanks(r, []int{0}, []int{1}), messages.ErrorAppJobCardBusy, map[string]any{"node": "host-b", "gpu_index": 1, "reason": "instance", "rank": 1}},
 	}
 	for _, tc := range cases {
-		_, err := r.svc.CreateJobRun(t.Context(), inst.ID, tc.req)
+		_, err := r.svc.CreateJobRun(t.Context(), inst.ID, tc.req, 0)
 		if productCode(err) != tc.code || !reflect.DeepEqual(productParams(err), tc.params) {
 			t.Fatalf("%s: %v %v", tc.name, err, productParams(err))
 		}
@@ -377,7 +378,7 @@ func TestRanksAreChecked(t *testing.T) {
 	r.planner.mu.Lock()
 	r.planner.err = messages.NewProductError(messages.ErrorAppJobComputeGroup, "no shared network", map[string]any{"reason": "mismatch"})
 	r.planner.mu.Unlock()
-	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0})); productCode(err) != messages.ErrorAppJobComputeGroup {
+	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}), 0); productCode(err) != messages.ErrorAppJobComputeGroup {
 		t.Fatalf("different networks: %v", err)
 	}
 	if held, _ := r.st.JobRunCardsForNode(r.a.ID); len(held) != 0 {
@@ -388,12 +389,12 @@ func TestRanksAreChecked(t *testing.T) {
 	r.planner.mu.Unlock()
 	// An agent that runs jobs but no ranks.
 	r.nodes.connect(r.b.UUID, proto.CapApps, proto.CapAppJobs)
-	_, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}))
+	_, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}), 0)
 	if productCode(err) != messages.ErrorAppJobNodeIneligible || productParams(err)["reason"] != "agent" {
 		t.Fatalf("old agent: %v", err)
 	}
 	// One rank of the same job is an ordinary single-node run.
-	single, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "allreduce", NodeUUID: r.b.UUID, GPUIndexes: []int{0}})
+	single, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "allreduce", NodeUUID: r.b.UUID, GPUIndexes: []int{0}}, 0)
 	if err != nil || len(single.Ranks) != 1 || single.NodeUUID != r.b.UUID {
 		t.Fatalf("single = %+v %v", single, err)
 	}
@@ -409,7 +410,7 @@ func TestRanksAreChecked(t *testing.T) {
 func TestRanksOnAHostRDMANetworkGetItsDevices(t *testing.T) {
 	r, inst := collectiveRig(t)
 	r.planner.rdma = true
-	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}))
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, twoRanks(r, []int{0}, []int{0}), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

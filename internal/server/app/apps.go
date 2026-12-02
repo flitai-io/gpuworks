@@ -9,6 +9,7 @@ import (
 	firstparty "gpuworks.ai/gpuworks/apps"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/appentry"
+	"gpuworks.ai/gpuworks/internal/server/appplatform"
 	"gpuworks.ai/gpuworks/internal/server/apps"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/hub"
@@ -43,10 +44,11 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		return appsRuntime{}, err
 	}
 	entryPorts, _ := serverconfig.AppsPorts(cfg.AppsListen)
-	identity, callKeys := appentry.NewIdentityKeys(master), appentry.NewCallKeys(master)
+	identity, callKeys, platformKeys := appentry.NewIdentityKeys(master), appentry.NewCallKeys(master), appplatform.NewKeys(master)
 	svc := apps.New(apps.Options{
 		Store: st, Nodes: h, Bus: b, Log: log, EntryPorts: entryPorts, IdentitySecret: identity.Secret, CallToken: callKeys.Token,
-		Ranks: jobRankPlanner{st: st, networks: networks},
+		PlatformToken: platformKeys.Token,
+		Ranks:         jobRankPlanner{st: st, networks: networks},
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			node, err := st.NodeByID(nodeID)
 			if err != nil {
@@ -77,6 +79,10 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		return appsRuntime{}, err
 	}
 	gateway.SetCalls(entry.ServeCall)
+	gateway.SetPlatform(appplatform.New(appplatform.Options{
+		Parties: svc, Jobs: svc, Logs: h, Keys: platformKeys, Identity: identity.Secret,
+		Log: log.With("component", "app-platform"),
+	}).Serve)
 	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs}, nil
 }
 

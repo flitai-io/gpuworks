@@ -123,7 +123,7 @@ func (s *Service) readEntry(read func() (approw.Instance, error)) (EntryTarget, 
 	}
 	return EntryTarget{
 		ID: inst.ID, Name: inst.Name, NodeUUID: node.UUID, WebPort: inst.WebPort, Generation: inst.Generation,
-		Mode:    EntryMode(app.Trusted, spec),
+		Mode:    EntryMode(app, spec),
 		Running: inst.Desired == approw.DesiredRunning && inst.State == proto.AppRunning,
 	}, nil
 }

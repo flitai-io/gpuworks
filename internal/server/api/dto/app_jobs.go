@@ -45,8 +45,10 @@ type AppJobNetworkGroup struct {
 // run may be started there now; otherwise Reason says why not: "offline",
 // "agent" (its agent runs no jobs), "storage" (the instance's storage is not
 // ready there), "local" (the instance's data is on another node's local
-// storage) or "cards" (fewer idle cards than the job needs). Cards are its
-// idle cards ([] for none), the ones a run may be given.
+// storage), "vendor" (none of its idle cards is of a vendor the job runs
+// on), "memory" (too few of its idle cards have the memory the job needs)
+// or "cards" (fewer idle cards than the job needs). Cards are its idle
+// cards ([] for none), each eligible or not for the job.
 //
 // For a job that spans several nodes, MultiNodeReason says why an eligible
 // node cannot be a rank of a run over several nodes ("" when it can):
@@ -63,12 +65,16 @@ type AppJobNodeOption struct {
 	NetworkGroups   []string     `json:"network_groups"`
 }
 
-// AppJobCard is one card: its device index on the node, its model and its
-// memory.
+// AppJobCard is one idle card: its device index on the node, its model and
+// its memory, and whether the job can use it; when it cannot, Reason says
+// why ("vendor": not of a vendor the job runs on; "memory": less memory
+// than the job needs).
 type AppJobCard struct {
 	Index       int    `json:"index"`
 	Name        string `json:"name"`
 	MemoryBytes int64  `json:"memory_bytes"`
+	Eligible    bool   `json:"eligible"`
+	Reason      string `json:"reason"`
 }
 
 // AppJobRunCreateRequest starts a run of Job against the instance: Params
@@ -81,19 +87,49 @@ type AppJobCard struct {
 // nodes: rank i (0 the master) on Ranks[i].NodeUUID with those cards. Every
 // rank names a node of its own and as many cards as rank 0, and there are
 // the job's nodes_min to nodes_max ranks.
+//
+// GPUs, instead of GPUIndexes (here or in a rank), picks the cards by a
+// rule when the run is claimed (AppJobGPURule); giving both is refused.
+// Group puts the run in a run group of the instance
+// ([a-z0-9][a-z0-9_-]{0,62}; "" for none).
 type AppJobRunCreateRequest struct {
 	Job        string                `json:"job"`
 	Params     map[string]string     `json:"params"`
 	NodeUUID   string                `json:"node_uuid"`
 	GPUIndexes []int                 `json:"gpu_indexes"`
+	GPUs       *AppJobGPURule        `json:"gpus,omitempty"`
 	Ranks      []AppJobRankPlacement `json:"ranks,omitempty"`
+	Group      string                `json:"group,omitempty"`
+}
+
+// AppJobRunQuery narrows a listing of an instance's runs: Limit (0: the
+// default page), Before (the run after which the page starts), Group (one
+// run group; "" any) and States (any of these states; empty: any).
+type AppJobRunQuery struct {
+	Limit  int      `json:"limit"`
+	Before string   `json:"before"`
+	Group  string   `json:"group"`
+	States []string `json:"states"`
 }
 
 // AppJobRankPlacement is where one rank of a run goes: its node and the
-// idle cards of that node it holds.
+// idle cards of that node it holds, named or by rule.
 type AppJobRankPlacement struct {
-	NodeUUID   string `json:"node_uuid"`
-	GPUIndexes []int  `json:"gpu_indexes"`
+	NodeUUID   string         `json:"node_uuid"`
+	GPUIndexes []int          `json:"gpu_indexes"`
+	GPUs       *AppJobGPURule `json:"gpus,omitempty"`
+}
+
+// AppJobGPURule picks a run's (a rank's) cards from its node's idle ones the
+// job can use, inside the transaction that claims them: Rule "all_idle"
+// takes every one (at least the job's gpus.min), "count" the Count
+// lowest-index ones. A run over several nodes whose ranks resolve to
+// different counts is refused, unless Equalize (all_idle only) trims every
+// rank to the smallest count.
+type AppJobGPURule struct {
+	Rule     string `json:"rule"`
+	Count    int    `json:"count,omitempty"`
+	Equalize bool   `json:"equalize,omitempty"`
 }
 
 // AppJobRunFailure is how a run (or one rank of it) failed: a stable code
@@ -151,6 +187,120 @@ type AppJobRun struct {
 	// (/apps/open/<instance>/<page>?<param>=<run id>) when its job names a
 	// result_page the app still declares; "" otherwise.
 	ResultURL string `json:"result_url"`
+	// CreatedVia is how the run was created: "console" (the management
+	// API) or "app" (its instance's app, through the platform API).
+	// CreatedBy is the account that asked: the session's for the console,
+	// the user an app forwarded the identity of; null when none is known.
+	// Group is its run group ("" for none).
+	CreatedVia string         `json:"created_via"`
+	CreatedBy  *AppJobRunUser `json:"created_by"`
+	Group      string         `json:"group"`
+	// Result is what the job's result file reported: for a run on one
+	// node, its file; for a run over several nodes, the worst verdict of
+	// its ranks with rank 0's headline (each rank's file is under ranks[]).
+	// Null when no rank wrote one that was taken. In a listing, checks are
+	// [] and ranks[].result null: read the run for them.
+	// ResultWarnings say which ranks wrote a file the platform did not take
+	// (APP_JOB_RESULT_INVALID, with rank, reason and path).
+	Result         *AppJobResult      `json:"result"`
+	ResultWarnings []AppJobRunFailure `json:"result_warnings"`
+}
+
+// AppJobRunUser is the account a run was created for.
+type AppJobRunUser struct {
+	ID       uint   `json:"id"`
+	Username string `json:"username"`
+}
+
+// AppJobResult is a result file as the platform took it (docs/reference/
+// app-format.md "Result file"): Verdict is pass, warn or fail; Consistent
+// says it agrees with the exit code (a fail verdict from a job that exited
+// 0, or a pass or warn from one that did not, is not: the exit code stays
+// the run's verdict); Headline is the run's one figure, null when none.
+type AppJobResult struct {
+	Verdict    string                `json:"verdict"`
+	Consistent bool                  `json:"consistent"`
+	Headline   *AppJobResultHeadline `json:"headline"`
+	Checks     []AppJobResultCheck   `json:"checks"`
+}
+
+// AppJobResultHeadline is a result's one figure.
+type AppJobResultHeadline struct {
+	Label AppText `json:"label"`
+	Value float64 `json:"value"`
+	Unit  string  `json:"unit"`
+}
+
+// AppJobResultCheck is one finding: Status is pass, warn, fail, skip or
+// na; Entity what it is about (null when it names nothing), a card by its
+// host device index; Code and Params a stable code the app defines and its
+// values ("" and {} when none); Metrics what it measured; Title its text
+// (empty strings when none).
+type AppJobResultCheck struct {
+	ID      string               `json:"id"`
+	Status  string               `json:"status"`
+	Entity  *AppJobResultEntity  `json:"entity"`
+	Code    string               `json:"code"`
+	Params  map[string]string    `json:"params"`
+	Metrics []AppJobResultMetric `json:"metrics"`
+	Title   AppText              `json:"title"`
+}
+
+// AppJobResultEntity is what a check is about: Kind node, gpu or link;
+// GPUIndex the host device index of a card (null when it names none).
+type AppJobResultEntity struct {
+	Kind     string `json:"kind"`
+	GPUIndex *int   `json:"gpu_index"`
+}
+
+// AppJobResultMetric is one measured value.
+type AppJobResultMetric struct {
+	Name  string  `json:"name"`
+	Value float64 `json:"value"`
+	Unit  string  `json:"unit"`
+}
+
+// AppJobRunGroup summarizes a run group of an instance: how many runs it
+// has (Total), how many in each state (Counts, by state name; only states
+// with runs), how many have not ended (Active), when the first and the
+// last were created and when the last one finished (null while none has).
+type AppJobRunGroup struct {
+	Group          string         `json:"group"`
+	InstanceID     string         `json:"instance_id"`
+	Total          int            `json:"total"`
+	Active         int            `json:"active"`
+	Counts         map[string]int `json:"counts"`
+	FirstCreatedAt time.Time      `json:"first_created_at"`
+	LastCreatedAt  time.Time      `json:"last_created_at"`
+	LastFinishedAt *time.Time     `json:"last_finished_at"`
+}
+
+// AppJobRunGroupCancel is a group cancel's outcome: the runs it asked to
+// end (Canceled, by ID; [] when every run had ended) and the group after.
+type AppJobRunGroupCancel struct {
+	Canceled []string       `json:"canceled"`
+	Group    AppJobRunGroup `json:"group"`
+}
+
+// AppNodeJobResults is the node read model of job results
+// (GET /nodes/{uuid}/job-results): for each card of the node, the checks
+// about it of the newest run that reported any, across apps.
+type AppNodeJobResults struct {
+	NodeUUID string                `json:"node_uuid"`
+	GPUs     []AppNodeGPUJobResult `json:"gpus"`
+}
+
+// AppNodeGPUJobResult is one card's latest checks: the run that reported
+// them, its instance, app and job, and when.
+type AppNodeGPUJobResult struct {
+	GPUIndex     int                 `json:"gpu_index"`
+	RunID        string              `json:"run_id"`
+	InstanceID   string              `json:"instance_id"`
+	InstanceName string              `json:"instance_name"`
+	App          string              `json:"app"`
+	Job          string              `json:"job"`
+	RecordedAt   time.Time           `json:"recorded_at"`
+	Checks       []AppJobResultCheck `json:"checks"`
 }
 
 // AppJobRunRank is one rank of a run: its node and cards, its state
@@ -165,4 +315,30 @@ type AppJobRunRank struct {
 	State      string            `json:"state"`
 	ExitCode   *int              `json:"exit_code"`
 	Failure    *AppJobRunFailure `json:"failure"`
+	// Result is the rank's result file (null when it wrote none that was
+	// taken, and in a listing).
+	Result *AppJobResult `json:"result"`
+}
+
+// AppPlatformNode is a node an instance's jobs can run on at all, as the
+// platform API lists it for an app (GET ${GPUWORKS_PLATFORM_URL}/v1/nodes):
+// whether it is online, its cards' vendor ("" without cards), every card
+// with whether it is idle now, and the network groups it is in (see
+// AppJobOptions.NetworkGroups; [] when none).
+type AppPlatformNode struct {
+	NodeUUID          string           `json:"node_uuid"`
+	NodeName          string           `json:"node_name"`
+	Online            bool             `json:"online"`
+	AcceleratorVendor string           `json:"accelerator_vendor"`
+	GPUs              []AppPlatformGPU `json:"gpus"`
+	NetworkGroups     []string         `json:"network_groups"`
+}
+
+// AppPlatformGPU is one card of a node: its device index, model, memory and
+// whether a run may take it now.
+type AppPlatformGPU struct {
+	Index       int    `json:"index"`
+	Name        string `json:"name"`
+	MemoryBytes int64  `json:"memory_bytes"`
+	Idle        bool   `json:"idle"`
 }

@@ -51,7 +51,7 @@ func TestJobRunFromImportToItsEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(dto.AppImportRequest{Compose: string(compose)})
+	body, _ := json.Marshal(importRequest(t, string(compose), false))
 	resp, err = api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)

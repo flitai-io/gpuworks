@@ -162,7 +162,11 @@ func TestJobRunToExitZeroSucceeds(t *testing.T) {
 		ws.Env["TZ"] != "Asia/Shanghai" || ws.Env["NVIDIA_VISIBLE_DEVICES"] != "granted" || ws.Env["NO_PROXY"] != "127.0.0.1,localhost,::1" {
 		t.Fatalf("env = %v", ws.Env)
 	}
-	if !slices.Equal(ws.Mounts, []runtime.Mount{{Source: j.dataDir(".gpuworks/apps/burn"), Target: "/data"}}) {
+	if ws.Env[EnvResultFile] != proto.AppJobResultDir+"/result.json" {
+		t.Fatalf("result file = %q", ws.Env[EnvResultFile])
+	}
+	if !slices.Equal(ws.Mounts, []runtime.Mount{{Source: j.dataDir(".gpuworks/apps/burn"), Target: "/data"},
+		{Source: j.m.jobResultDir(jobID), Target: proto.AppJobResultDir}}) {
 		t.Fatalf("mounts = %+v", ws.Mounts)
 	}
 	labels := j.driver.containers[ws.Name].labels
@@ -411,7 +415,8 @@ func TestJobRunStartFailures(t *testing.T) {
 		run.Mounts = []proto.AppMount{{StorageID: 2, Rel: ".gpuworks/apps/burn/" + testID + "/in", Target: "/in", ReadOnly: true}}
 		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{run}, false)
 		j.jobs.wait(t, proto.AppJobRunning)
-		want := []runtime.Mount{{Source: j.dataDir(".gpuworks/apps/burn/" + testID + "/in"), Target: "/in", ReadOnly: true}}
+		want := []runtime.Mount{{Source: j.dataDir(".gpuworks/apps/burn/" + testID + "/in"), Target: "/in", ReadOnly: true},
+			{Source: j.m.jobResultDir(jobID), Target: proto.AppJobResultDir}}
 		if got := j.driver.lastRun().Mounts; !slices.Equal(got, want) {
 			t.Fatalf("mounts = %+v", got)
 		}

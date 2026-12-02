@@ -45,6 +45,7 @@ func buildWorkload(spec proto.AppDesiredState, image string, mounts []runtime.Mo
 		Mounts:      mounts,
 		HostNetwork: true,
 		ShmBytes:    spec.ShmBytes,
+		Privileged:  spec.Privileged,
 		// Labels only docker and nerdctl carry; other runtimes ignore them
 		// and the generation is read from the agent's marker instead.
 		Labels: map[string]string{

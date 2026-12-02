@@ -34,6 +34,7 @@ func jobRunFromRow(r AppJobRun) approw.JobRun {
 		ID: r.ID, InstanceID: r.InstanceID, App: r.App, Job: r.Job, State: r.State,
 		Code: r.Code, Message: r.Message, NodeID: r.NodeID, GPUCount: r.GPUCount,
 		Image: r.Image, ContentDigest: r.ContentDigest, MasterPort: r.MasterPort,
+		CreatedVia: r.CreatedVia, CreatedBy: r.CreatedBy, Group: r.GroupName,
 		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 		ExitCode: copyInt(r.ExitCode), FailedRank: copyInt(r.FailedRank),
 		StartedAt: utcTime(r.StartedAt), FinishedAt: utcTime(r.FinishedAt),
@@ -168,7 +169,7 @@ func nodeJobCards(db *gorm.DB, nodeID uint) ([]approw.NodeCard, error) {
 		if g.Index < 0 || !accelerator.CardUsable(g.Ownership) {
 			continue
 		}
-		card := approw.NodeCard{Index: g.Index, Ident: g.Ident, Name: g.Name, MemoryBytes: g.MemoryTotal}
+		card := approw.NodeCard{Index: g.Index, Ident: g.Ident, Name: g.Name, MemoryBytes: g.MemoryTotal, Vendor: accelerator.NormalizeVendor(g.Vendor)}
 		switch {
 		case g.HeldOutsidePlatform():
 			card.Busy = approw.CardBusyForeign
@@ -192,216 +193,6 @@ func (s *Store) AppJobNodeCards(nodeID uint) ([]approw.NodeCard, error) {
 	return nodeJobCards(s.reader(), nodeID)
 }
 
-// newRanks are the ranks a new run asks for: in.Ranks, or the one rank of
-// in.NodeID and in.Cards.
-func newRanks(in approw.NewJobRun) []approw.NewJobRank {
-	if len(in.Ranks) > 0 {
-		return in.Ranks
-	}
-	return []approw.NewJobRank{{NodeID: in.NodeID, Cards: in.Cards}}
-}
-
-// claimRankCards checks the cards one rank asks for, as read inside the
-// transaction, and returns their rows.
-func claimRankCards(tx *gorm.DB, runID string, rank int, want approw.NewJobRank) ([]AppJobRunCard, error) {
-	if len(want.Cards) == 0 {
-		return nil, nil
-	}
-	node, err := nodeJobCards(tx, want.NodeID)
-	if err != nil {
-		return nil, err
-	}
-	byIndex := make(map[int]approw.NodeCard, len(node))
-	for _, c := range node {
-		byIndex[c.Index] = c
-	}
-	out := make([]AppJobRunCard, 0, len(want.Cards))
-	for _, c := range want.Cards {
-		card, ok := byIndex[c.Index]
-		switch {
-		case !ok:
-			return nil, &approw.CardClaimError{Index: c.Index, Reason: "missing", Rank: rank, NodeID: want.NodeID}
-		case card.Busy != "":
-			return nil, &approw.CardClaimError{Index: c.Index, Reason: card.Busy, Rank: rank, NodeID: want.NodeID}
-		}
-		out = append(out, AppJobRunCard{RunID: runID, NodeRank: rank, GPUIndex: c.Index, NodeID: want.NodeID, Ident: card.Ident, Held: true})
-	}
-	return out, nil
-}
-
-// CreateAppJobRun stores a run with its ranks and claims every rank's cards
-// in one transaction: all of them, or none. Each card must be one of its
-// rank's node's, able to take work, used by nothing outside the platform,
-// claimed by no instance (awake or asleep) and held by no other run, as
-// read inside the transaction (a *approw.CardClaimError names the first
-// that is not, with its rank). Two runs asking for one card at once cannot
-// both commit: the writer runs one transaction at a time, and the partial
-// unique index on held cards refuses a second holder whatever the code
-// above does. A master port another run that has not ended holds on rank
-// 0's node is refused the same way (approw.ErrMasterPortTaken). The
-// instance must exist (ErrNotFound). The same transaction deletes the
-// instance's finished runs beyond approw.MaxFinishedJobRuns, which it
-// returns so their containers can go.
-func (s *Store) CreateAppJobRun(in approw.NewJobRun) (approw.JobRunCreated, error) {
-	now := time.Now().UTC()
-	ranks := newRanks(in)
-	row := AppJobRun{
-		ID: in.ID, InstanceID: in.InstanceID, App: in.App, Job: in.Job, State: proto.AppJobPending,
-		NodeID: ranks[0].NodeID, GPUCount: in.GPUCount, MasterPort: in.MasterPort,
-		Image: truncate(in.Image, 512), ContentDigest: in.ContentDigest,
-		CreatedAt: now, UpdatedAt: now,
-	}
-	var out approw.JobRunCreated
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		out = approw.JobRunCreated{}
-		var n int64
-		if err := tx.Model(&AppInstance{}).Where("id = ?", in.InstanceID).Count(&n).Error; err != nil {
-			return err
-		}
-		if n == 0 {
-			return errAppRowNotFound
-		}
-		if in.MasterPort > 0 {
-			ports, err := jobMasterPorts(tx, row.NodeID)
-			if err != nil {
-				return err
-			}
-			if ports[in.MasterPort] {
-				return approw.ErrMasterPortTaken
-			}
-		}
-		var cards []AppJobRunCard
-		for rank, want := range ranks {
-			claimed, err := claimRankCards(tx, in.ID, rank, want)
-			if err != nil {
-				return err
-			}
-			cards = append(cards, claimed...)
-		}
-		if err := tx.Create(&row).Error; err != nil {
-			return err
-		}
-		for rank, want := range ranks {
-			k := AppJobRunRank{RunID: in.ID, NodeRank: rank, NodeID: want.NodeID, State: proto.AppJobPending, UpdatedAt: now}
-			if err := tx.Create(&k).Error; err != nil {
-				return err
-			}
-		}
-		for _, p := range in.Params {
-			param := AppJobRunParam{RunID: in.ID, Name: p.Name, Value: p.Value}
-			if err := tx.Create(&param).Error; err != nil {
-				return err
-			}
-		}
-		for i := range cards {
-			if err := tx.Create(&cards[i]).Error; err != nil {
-				return err
-			}
-		}
-		pruned, err := pruneFinishedJobRuns(tx, in.InstanceID)
-		if err != nil {
-			return err
-		}
-		out.Pruned = pruned
-		return nil
-	})
-	if err != nil {
-		return approw.JobRunCreated{}, err
-	}
-	run, err := s.AppJobRunByID(in.ID)
-	if err != nil {
-		return approw.JobRunCreated{}, err
-	}
-	out.Run = run
-	s.publishApp(approw.JobRunKey(in.ID), approw.ChangeJobRunCreated)
-	for _, p := range out.Pruned {
-		s.publishApp(approw.JobRunKey(p.ID), approw.ChangeJobRunDeleted)
-	}
-	return out, nil
-}
-
-// jobMasterPorts are the master ports runs that have not ended hold on a
-// node: one read of the partial index idx_app_job_runs_master_port.
-func jobMasterPorts(db *gorm.DB, nodeID uint) (map[int]bool, error) {
-	var ports []int
-	err := db.Model(&AppJobRun{}).Where("node_id = ? AND master_port > 0 AND finished_at IS NULL", nodeID).Pluck("master_port", &ports).Error
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int]bool, len(ports))
-	for _, p := range ports {
-		out[p] = true
-	}
-	return out, nil
-}
-
-// AppJobMasterPorts are the ports of a node that runs which have not ended
-// hold for their ranks' rendezvous: what a new instance's ports and a new
-// run's master port stay clear of.
-func (s *Store) AppJobMasterPorts(nodeID uint) (map[int]bool, error) {
-	return jobMasterPorts(s.db, nodeID)
-}
-
-// prunedRuns are runs about to be deleted with the nodes of their ranks.
-func prunedRuns(tx *gorm.DB, rows []AppJobRun) ([]approw.PrunedJobRun, []string, error) {
-	ids := make([]string, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.ID)
-	}
-	ranks, err := jobRunRanks(tx, ids)
-	if err != nil {
-		return nil, nil, err
-	}
-	out := make([]approw.PrunedJobRun, 0, len(rows))
-	for _, r := range rows {
-		p := approw.PrunedJobRun{ID: r.ID, NodeID: r.NodeID}
-		for _, k := range ranks[r.ID] {
-			p.NodeIDs = append(p.NodeIDs, k.NodeID)
-		}
-		if len(p.NodeIDs) == 0 {
-			p.NodeIDs = []uint{r.NodeID}
-		}
-		out = append(out, p)
-	}
-	return out, ids, nil
-}
-
-// pruneFinishedJobRuns deletes an instance's finished runs beyond the newest
-// approw.MaxFinishedJobRuns, with their parameters, ranks and cards. It
-// walks the instance's runs newest first through idx_app_job_runs_instance.
-func pruneFinishedJobRuns(tx *gorm.DB, instanceID string) ([]approw.PrunedJobRun, error) {
-	var old []AppJobRun
-	err := tx.Select("ID", "NodeID").Where("instance_id = ? AND finished_at IS NOT NULL", instanceID).
-		Order("created_at DESC, id DESC").Offset(approw.MaxFinishedJobRuns).Limit(-1).Find(&old).Error
-	if err != nil || len(old) == 0 {
-		return nil, err
-	}
-	out, ids, err := prunedRuns(tx, old)
-	if err != nil {
-		return nil, err
-	}
-	if err := deleteJobRunRows(tx, ids); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func deleteJobRunRows(tx *gorm.DB, ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	if err := tx.Where("run_id IN ?", ids).Delete(&AppJobRunParam{}).Error; err != nil {
-		return err
-	}
-	if err := tx.Where("run_id IN ?", ids).Delete(&AppJobRunCard{}).Error; err != nil {
-		return err
-	}
-	if err := tx.Where("run_id IN ?", ids).Delete(&AppJobRunRank{}).Error; err != nil {
-		return err
-	}
-	return tx.Where("id IN ?", ids).Delete(&AppJobRun{}).Error
-}
-
 // AppJobRunByID returns one run with its parameters, ranks and cards, or
 // ErrNotFound.
 func (s *Store) AppJobRunByID(id string) (approw.JobRun, error) {
@@ -416,14 +207,25 @@ func (s *Store) AppJobRunByID(id string) (approw.JobRun, error) {
 	if err != nil {
 		return approw.JobRun{}, err
 	}
+	if err := attachResults(s.db, runs, true); err != nil {
+		return approw.JobRun{}, err
+	}
 	return runs[0], nil
 }
 
-// AppJobRunsForInstance returns up to limit runs of an instance, newest
-// first, starting after the run before (its creation time and ID; "" for
-// the newest): one walk of idx_app_job_runs_instance, no sort.
-func (s *Store) AppJobRunsForInstance(instanceID string, limit int, before string) ([]approw.JobRun, error) {
+// AppJobRunsForInstance returns up to limit runs of an instance that pass
+// filter, newest first, starting after the run before (its creation time
+// and ID; "" for the newest): one walk of idx_app_job_runs_instance (of
+// idx_app_job_runs_group for one group), no sort. A state filter is checked
+// on the rows the walk visits.
+func (s *Store) AppJobRunsForInstance(instanceID string, filter approw.JobRunFilter, limit int, before string) ([]approw.JobRun, error) {
 	q := s.reader().Where("instance_id = ?", instanceID)
+	if filter.Group != "" {
+		q = q.Where("group_name = ?", filter.Group)
+	}
+	if len(filter.States) > 0 {
+		q = q.Where("state IN ?", filter.States)
+	}
 	if before != "" {
 		var anchor AppJobRun
 		if err := s.reader().Select("ID", "InstanceID", "CreatedAt").Where("id = ?", before).First(&anchor).Error; err != nil {
@@ -441,7 +243,11 @@ func (s *Store) AppJobRunsForInstance(instanceID string, limit int, before strin
 	if err := q.Order("created_at DESC, id DESC").Limit(limit).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	return fillJobRuns(s.reader(), rows)
+	runs, err := fillJobRuns(s.reader(), rows)
+	if err != nil {
+		return nil, err
+	}
+	return runs, attachResults(s.reader(), runs, false)
 }
 
 // AppJobRunsForNode returns every run with a rank on a node, ended ones too

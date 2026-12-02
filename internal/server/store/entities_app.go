@@ -8,9 +8,8 @@ import "time"
 //
 // Ownership: platform.
 type InstalledApp struct {
-	Name    string `gorm:"primaryKey;size:40"` // the compose file's name
-	Source  string `gorm:"size:16;not null"`   // approw.SourceBuiltin | approw.SourceImported
-	Trusted bool   `gorm:"not null;default:false"`
+	Name   string `gorm:"primaryKey;size:40"` // the compose file's name
+	Source string `gorm:"size:16;not null"`   // approw.SourceBuiltin | approw.SourceImported
 	// Compose is free text: the compose file verbatim, read and written
 	// whole and never queried into. Its only Go type is what appspec.Parse
 	// returns for it (*appspec.Spec).
@@ -21,6 +20,19 @@ type InstalledApp struct {
 
 // TableName keeps the table named after what it holds.
 func (InstalledApp) TableName() string { return "apps" }
+
+// AppGrant is one risky capability (appspec.Cap*) an administrator granted
+// an installed app when importing it: the app runs with what its file
+// declares and is granted. A new import replaces the app's grants with
+// exactly the granted and declared ones; a built-in app is granted what it
+// declares when it is seeded.
+//
+// Ownership: platform.
+type AppGrant struct {
+	App        string `gorm:"primaryKey;size:40"` // apps.name
+	Capability string `gorm:"primaryKey;size:32"` // appspec.Cap*, a risky one
+	CreatedAt  time.Time
+}
 
 // AppInstance is one instance of an installed app. Its desired state is
 // rendered from the app's compose file whenever it is sent.

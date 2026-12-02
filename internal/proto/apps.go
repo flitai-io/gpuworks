@@ -100,6 +100,10 @@ type AppDesiredState struct {
 	// generation names: a change reaches the container when it is
 	// recreated.
 	ShmBytes int64 `json:"shm_bytes,omitempty"`
+	// Privileged runs the container privileged (the app declares it and an
+	// administrator granted it). A runtime that cannot fails the instance
+	// with ErrorAppPrivilegedUnsupported. Part of what the generation names.
+	Privileged bool `json:"privileged,omitempty"`
 }
 
 // SandboxSocketDir is where the sandbox endpoint's socket appears inside an

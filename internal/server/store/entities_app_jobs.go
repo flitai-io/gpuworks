@@ -9,10 +9,10 @@ import "time"
 //
 // Ownership: platform.
 type AppJobRun struct {
-	ID string `gorm:"primaryKey;size:24;index:idx_app_job_runs_instance,priority:3;index:idx_app_job_runs_node,priority:2"` // "jobrun-" + 12 hex
+	ID string `gorm:"primaryKey;size:24;index:idx_app_job_runs_instance,priority:3;index:idx_app_job_runs_node,priority:2;index:idx_app_job_runs_group,priority:4"` // "jobrun-" + 12 hex
 	// InstanceID with CreatedAt and ID: an instance's runs newest first, and
 	// its retention, without a sort (idx_app_job_runs_instance).
-	InstanceID string `gorm:"size:16;not null;index:idx_app_job_runs_instance,priority:1"`
+	InstanceID string `gorm:"size:16;not null;index:idx_app_job_runs_instance,priority:1;index:idx_app_job_runs_group,priority:1"`
 	App        string `gorm:"size:40;not null"`
 	Job        string `gorm:"size:40;not null"`
 	// State is proto.AppJob*, the run's as a whole (its ranks' states are
@@ -41,12 +41,21 @@ type AppJobRun struct {
 	// FailedRank is the rank whose failure failed the run (the first to
 	// fail); NULL while none has.
 	FailedRank *int
+	// CreatedVia is how the run was created (approw.CreatedVia*) and
+	// CreatedBy the account that asked (users.id; 0 when none is known: an
+	// app that forwarded no user's identity).
+	CreatedVia string `gorm:"size:16;not null;default:'console'"`
+	CreatedBy  uint   `gorm:"not null;default:0"`
+	// GroupName is the run group the run was created in ("" for none);
+	// with InstanceID, CreatedAt and ID it lists one group of an instance
+	// newest first without a sort (idx_app_job_runs_group).
+	GroupName string `gorm:"size:63;not null;default:'';index:idx_app_job_runs_group,priority:2"`
 	// Image is the image the run was created with and ContentDigest the
 	// sha256 (hex) of the app's compose file then; with the parameters they
 	// say what ran.
 	Image         string    `gorm:"size:512;not null;default:''"`
 	ContentDigest string    `gorm:"size:64;not null;default:''"`
-	CreatedAt     time.Time `gorm:"index:idx_app_job_runs_instance,priority:2"`
+	CreatedAt     time.Time `gorm:"index:idx_app_job_runs_instance,priority:2;index:idx_app_job_runs_group,priority:3"`
 	// StartedAt is when every rank was first seen running; FinishedAt when
 	// the last rank ended.
 	StartedAt  *time.Time
