@@ -27,15 +27,17 @@ func catalogDTO(app approw.App, spec *appspec.Spec, instances int) dto.AppCatalo
 	out := dto.AppCatalogEntry{
 		Name: app.Name, Title: text(spec.Title), Description: text(spec.Description),
 		Source: app.Source, Trusted: app.Trusted, EntryMode: EntryMode(app.Trusted, spec),
-		Views: []dto.AppWebView{}, Jobs: []dto.AppJob{}, Instances: instances,
+		Views: []dto.AppWebView{}, Jobs: []dto.AppJob{}, APIs: apisDTO(nil), Pages: pagesDTO(nil), Instances: instances,
 		CreatedAt: app.CreatedAt, UpdatedAt: app.UpdatedAt,
 	}
 	if res := spec.Resident(); res != nil {
-		out.Resident, out.Gateway, out.Sandbox = true, res.Gateway, res.Sandbox
+		out.Resident, out.Gateway, out.Sandbox, out.Calls = true, res.Gateway, res.Sandbox, res.Calls
+		out.APIs = apisDTO(res.APIs)
 		if res.Web != nil {
 			for _, v := range res.Web.Views {
 				out.Views = append(out.Views, dto.AppWebView{Key: v.Key, Path: v.Path, Label: text(v.Label)})
 			}
+			out.Pages = pagesDTO(res.Web.Pages)
 		}
 	}
 	if spec.Data != nil {
@@ -49,13 +51,36 @@ func catalogDTO(app approw.App, spec *appspec.Spec, instances int) dto.AppCatalo
 
 func jobDTO(svc *appspec.Service) dto.AppJob {
 	j := svc.Job
-	out := dto.AppJob{Name: svc.Name, Title: text(j.Title), Description: text(j.Description), GPUs: j.GPUs.Min, Params: []dto.AppJobParam{}}
-	for _, p := range j.Params {
+	return dto.AppJob{Name: svc.Name, Title: text(j.Title), Description: text(j.Description), GPUs: j.GPUs.Min, Params: paramsDTO(j.Params)}
+}
+
+// paramsDTO are declared parameters (a job's, a page's) on the wire.
+func paramsDTO(params []appspec.Param) []dto.AppJobParam {
+	out := []dto.AppJobParam{}
+	for _, p := range params {
 		options := append([]string{}, p.Options...)
-		out.Params = append(out.Params, dto.AppJobParam{
+		out = append(out, dto.AppJobParam{
 			Name: p.Name, Type: string(p.Type), Default: p.Default, Required: p.Required,
 			Title: text(p.Title), Description: text(p.Description), Min: p.Min, Max: p.Max, Options: options,
 		})
+	}
+	return out
+}
+
+// apisDTO are the APIs an app offers, each with every method it takes.
+func apisDTO(apis []appspec.API) []dto.AppAPI {
+	out := []dto.AppAPI{}
+	for _, a := range apis {
+		out = append(out, dto.AppAPI{Name: a.Name, Path: a.Path, Methods: a.AllowedMethods(), Title: text(a.Title), Description: text(a.Description)})
+	}
+	return out
+}
+
+// pagesDTO are the pages an app's interface opens with parameters.
+func pagesDTO(pages []appspec.Page) []dto.AppPage {
+	out := []dto.AppPage{}
+	for _, p := range pages {
+		out = append(out, dto.AppPage{Key: p.Key, Path: p.Path, Title: text(p.Title), Description: text(p.Description), Params: paramsDTO(p.Params)})
 	}
 	return out
 }

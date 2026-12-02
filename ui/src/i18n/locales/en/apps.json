@@ -196,6 +196,12 @@
     "generation": "Generation",
     "created": "Created"
   },
+  "open": {
+    "opening": "Opening the page",
+    "failed": "Could not open the page",
+    "refused": "This page cannot be opened",
+    "toInstance": "Go to the instance"
+  },
   "embed": {
     "loading": "Loading the instance",
     "notFound": "The instance does not exist",
@@ -295,6 +301,20 @@
     "APP_VIEW_KEY_DUPLICATE": "View key {{key}} appears twice.",
     "APP_VIEW_PATH": "View path {{path}} {{reason}}.",
     "APP_SANDBOX_UNSUPPORTED": "Sandbox {{sandbox}} is not supported; only docker is.",
+    "APP_API_COUNT": "api needs 1 to {{max}} APIs, not {{count}}.",
+    "APP_API_NAME": "{{name}} is not a valid API name.",
+    "APP_API_NAME_DUPLICATE": "API name {{name}} appears twice.",
+    "APP_API_PATH": "API path {{path}} {{reason}}.",
+    "APP_API_PATH_OVERLAP": "API path {{path}} overlaps {{other}}; a request must name one API.",
+    "APP_API_METHOD": "Method {{method}} is unknown, repeated, or the list is empty.",
+    "APP_API_WITHOUT_WEB": "{{service}}: api needs x-gpuworks.web.",
+    "APP_PAGES_COUNT": "pages needs 1 to {{max}} pages, not {{count}}.",
+    "APP_PAGE_KEY": "{{key}} is not a valid page key.",
+    "APP_PAGE_KEY_DUPLICATE": "Page key {{key}} appears twice.",
+    "APP_PAGE_PATH": "Page path {{path}} {{reason}}.",
+    "APP_PAGE_PARAMS_COUNT": "A page takes at most {{max}} parameters, not {{count}}.",
+    "APP_PAGE_PARAM_NAME": "{{param}} must be a query parameter name ([a-z][a-z0-9_]*).",
+    "APP_PAGE_PARAM_RESERVED": "{{param}} is a query parameter the console sets itself.",
     "APP_GPUS_MIN": "min must be 0 or more, not {{min}}.",
     "APP_GPUS_SHARED": "Shared GPUs are not supported; a job holds its GPUs exclusively.",
     "APP_NETWORK_UNSUPPORTED": "Network {{network}} is not supported; only host is.",

@@ -51,7 +51,7 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 	if res.Web != nil {
 		count++
 	}
-	if res.Gateway {
+	if res.Gateway || res.Calls {
 		count++
 	}
 	var portsErr error
@@ -65,7 +65,7 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 		if res.Web != nil {
 			in.WebPort, ports = ports[0], ports[1:]
 		}
-		if res.Gateway {
+		if res.Gateway || res.Calls {
 			in.GatewayPort = ports[0]
 		}
 		row, err := s.store.CreateAppInstance(in)

@@ -126,13 +126,82 @@ A container's `/dev/shm` is by default only the small one the runtime gives (64 
 
 | Field | Resident service | Job | Description |
 |---|---|---|---|
-| `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy); `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it |
+| `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy); `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it; `pages`: pages that open with parameters, see [web.pages](#webpages) |
 | `gateway` | Optional | Optional | `true` gives the service a model gateway address and key (the `GPUWORKS_GATEWAY_*` variables) |
+| `api` | Optional | Refused | HTTP APIs the service offers other apps; needs `web`; see [api](#api) |
+| `calls` | Optional | Refused | `true` lets the service call other apps' APIs through the platform (the `GPUWORKS_APPS_*` variables); see [calls](#calls) |
 | `sandbox` | Optional | Refused | Only `docker`: the service may start sandbox containers through a restricted Docker API |
 | `volume_labels` | Optional | Optional | `{container-path: {en, zh}}`, what each data directory is for; every key must be the container path of a volume of this service |
 | `job` | Not allowed | Required | See the next section |
 
 An unknown key anywhere inside `x-gpuworks` is `APP_EXTENSION_KEY_UNKNOWN`; it is never ignored.
+
+## APIs, Pages and Calls for Other Apps
+
+Apps never talk to each other directly: an app calling an API another instance declares, or the console opening a page another app declares, always goes through the platform. The platform identifies the caller, checks that the target declared the API, forwards the request as it is (it does not read the body), and tells the target who is calling with a signed [identity header](#身份头). How to use it is in [Calling another app](../how-to/run-apps.md#调用另一个应用) and [Opening an app's page](../how-to/run-apps.md#打开应用的页面); the design is [ADR 0098](../adr/0098-apps-call-apps-through-the-platform.md).
+
+```yaml
+services:
+  web:
+    image: gpuworks/app-gpu-burn:0.1.0
+    environment:
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+    x-gpuworks:
+      web:
+        base_path: true
+        pages:
+          - key: run
+            path: /run
+            title: {en: "Burn-in run", zh: "烤机运行"}
+            params:
+              - {name: id, type: string, required: true}
+      api:
+        - name: runs
+          path: /api/runs
+          methods: [GET, HEAD]
+          title: {en: "Burn-in runs", zh: "烤机运行记录"}
+  flows:
+    image: example/flows:1
+    environment:
+      GPUWORKS_APPS_URL: ${GPUWORKS_APPS_URL:-}
+      GPUWORKS_APPS_TOKEN: ${GPUWORKS_APPS_TOKEN:-}
+    x-gpuworks:
+      calls: true
+```
+
+(To show both sides at once, this snippet puts two resident services together; in fact they belong to two apps, as an app has at most one resident service.)
+
+### api
+
+The resident service's `x-gpuworks.api` is 1–32 APIs, each:
+
+| Field | Description |
+|---|---|
+| `name` | Required, `[a-z][a-z0-9_-]{0,31}`, unique within the service (`APP_API_NAME`, `APP_API_NAME_DUPLICATE`) |
+| `path` | Required, a path prefix: a clean path starting with `/`, without a query, fragment, `%` escape, backslash, empty segment, or `.` or `..` segment, and not ending with `/` unless it is `/` itself (`APP_API_PATH`, params `path` and `reason`). It covers itself and the paths below it by segment: `/api/runs` covers `/api/runs` and `/api/runs/7`, not `/api/runsx`. No two APIs' paths may cover each other (`APP_API_PATH_OVERLAP`, params `path` and `other`), so a request belongs to at most one API |
+| `methods` | Optional, distinct methods out of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, in upper case; leaving it out means all seven; an empty list, or an unknown or repeated method, is `APP_API_METHOD` |
+| `title` | Required, `{en, zh}` |
+| `description` | Optional, `{en, zh}` |
+
+`api` needs `web` on the same service (`APP_API_WITHOUT_WEB`): the platform forwards calls to the instance's web port, below `/app/<instance name>` for an instance in entry mode `path`. Only a request whose path falls below a declared API and whose method is in its `methods` is forwarded; the platform refuses any other, which never reaches the app. `api` on a job is `APP_RESIDENT_ONLY`.
+
+### web.pages
+
+`x-gpuworks.web.pages` is 1–32 pages that open with parameters, each:
+
+| Field | Description |
+|---|---|
+| `key` | Required, `[a-z][a-z0-9_-]{0,31}`, unique (`APP_PAGE_KEY`, `APP_PAGE_KEY_DUPLICATE`) |
+| `path` | Required, an absolute path below the entry, by the rules of a view's `path`, with no query of its own (`APP_PAGE_PATH`) |
+| `title` | Required, `{en, zh}` |
+| `description` | Optional, `{en, zh}` |
+| `params` | Optional, at most 32 parameters (`APP_PAGE_PARAMS_COUNT`), declared and checked as [job parameters](#任务的-x-gpuworksjob) are (`type`, `default`, `required`, `min`, `max`, `options`), except that the name is a query parameter's name `[a-z][a-z0-9_]{0,31}` (`APP_PAGE_PARAM_NAME`), and not `lang`, which the console sets, nor one starting with `gpuworks_` (`APP_PAGE_PARAM_RESERVED`) |
+
+The parameters reach the page as its query: the platform checks the given values against the declaration, adds the defaults and encodes them in declaration order, leaving out parameters without a value. The console opens the page at `/apps/open/<instance name>/<key>?<parameters>`.
+
+### calls
+
+`x-gpuworks.calls: true` lets the resident service call other apps through the platform: it gets the platform variables `GPUWORKS_APPS_URL` and `GPUWORKS_APPS_TOKEN`, and referencing them needs `calls` (otherwise `APP_VARIABLE_NEEDS_CAPABILITY`). `calls` and `gateway` are independent: a service with only `calls` cannot use the models on `/v1`, and one with only `gateway` cannot call other apps. `calls` on a job is `APP_RESIDENT_ONLY`: job runs have no node-local endpoint yet. In this version it is a boolean and lists no apps to call: what may be called is decided by the `api` the targets declare, and a caller may call any instance that declares an API.
 
 ## Job x-gpuworks.job
 
@@ -225,6 +294,8 @@ Platform variables:
 | `GPUWORKS_GATEWAY_URL` | The model gateway address (`.../v1`) | `gateway: true` |
 | `GPUWORKS_GATEWAY_KEY` | The model gateway key | `gateway: true` |
 | `GPUWORKS_GATEWAY_PORT` | The model gateway's port on the node | `gateway: true` |
+| `GPUWORKS_APPS_URL` | Where the service calls other apps: `http://127.0.0.1:<port>/apps` on the node-local endpoint, without a trailing `/`; empty without the platform (write `${GPUWORKS_APPS_URL:-}`), meaning there is no platform and nothing to call | `calls: true` |
+| `GPUWORKS_APPS_TOKEN` | The token the service calls other apps with (`gwapps_` and 64 hex digits), one per instance and generation; empty without the platform | `calls: true` |
 | `GPUWORKS_APP_DATA` | The data directory shared by the app | A volume source only |
 | `GPUWORKS_INSTANCE_DATA` | The instance's own data directory | A volume source only |
 
@@ -250,17 +321,30 @@ The JSON keys:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `uid` | integer | The account's numeric ID |
-| `usr` | string | The username |
-| `role` | string | `admin` or `user` (only administrators open apps in this version) |
+| `sub` | string | The kind of caller: absent for a signed-in account, `app` for another app instance calling through the platform |
+| `uid` | integer | The account's numeric ID (for an account only) |
+| `usr` | string | The username (for an account only) |
+| `role` | string | `admin` or `user` (for an account only; only administrators open apps in this version) |
+| `app` | string | The calling instance's app name (only when `sub` is `app`) |
+| `ins_from` | string | The calling instance's name (only when `sub` is `app`) |
 | `ins` | string | The instance name the request is for |
 | `iat` | integer | When it was issued, unix seconds |
 | `exp` | integer | When it expires, unix seconds (60 seconds after issue) |
+
+Requests from the web entry and from `/api/v1/apps/...` are an account's; requests from an app calling an app (`$GPUWORKS_APPS_URL`) are `sub: app`, for example `{"ins":"notes","iat":1796126400,"exp":1796126460,"sub":"app","app":"flows","ins_from":"pipeline"}`.
+
+**Compatibility rule.** The payload only grows: an existing key never changes its meaning; a verifier ignores keys it does not know; a new kind of caller is a new `sub` value, and a verifier must refuse a `sub` it does not know; a later field narrowing who may call (a tenant or a project) is a new key, which an app that needs it requires to be present. The header's format (two base64url parts) stays. So a verifier written before `sub` existed either refuses an app call for lack of the account's keys (an implementation that requires `uid`, `usr` and `role`) or sees a request with no account and no role, never an administrator; an app that authorizes by `role` stays safe.
 
 To verify: compare the signature in constant time, then decode the JSON, and refuse it once the current time is at or past `exp`. Each instance has its own secret, derived from the platform's master secret, the same for the same instance across server restarts; it verifies only the headers meant for its instance and cannot sign one for another. With `GPUWORKS_IDENTITY_SECRET` empty (running without the platform) there is no trusted identity, and an app should trust no identity header. The repository's `apps/internal/runkit` has a standard-library-only Go implementation (`VerifyIdentity`), and the platform's signer is checked against the same test vector: secret `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`, identity `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`, header value
 
 ```
 eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3OTYxMjY0MDAsImV4cCI6MTc5NjEyNjQ2MH0.9K4BAaXcG96E0F5TKy4RuDD_hmvZGMqgJ9Lf7FuWpGU
+```
+
+With the same secret, the app-call vector is the `sub: app` identity above, and the header value is (also under `app_call` in `apps/internal/runkit/testdata/identity_golden.json`):
+
+```
+eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg
 ```
 
 **The sub-path.** An instance in entry mode `path` (the app trusted, its resident service declaring `web.base_path: true`) is opened at `/app/<instance name>/` on the console's own origin, and `GPUWORKS_BASE_PATH` is `/app/<instance name>`; the platform forwards the path as it is, without stripping the prefix, so every page, asset and API of the app must be below it, and the platform redirects `/app/<instance name>` to `/app/<instance name>/`. Requests carry none of the console's cookies and no `Authorization` header, and the cookies the app sets hold only within its prefix (see [Install Apps and Run Instances](../how-to/run-apps.md#打开实例的网页)). In entry mode `port` the app is at the root of an origin of its own and `GPUWORKS_BASE_PATH` is `/`.
@@ -406,7 +490,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_PROFILES_WITHOUT_JOB`, `APP_JOB_WITHOUT_PROFILES`, `APP_PROFILES_INVALID` | Only one of a job's two marks, empty `profiles` |
 | `APP_PORTS_NOT_RESIDENT`, `APP_PORTS_WITHOUT_WEB`, `APP_PORTS_SHAPE` | `ports` on a job, on a resident service without `web`, or not the one accepted form |
 | `APP_DEVICES_ON_RESIDENT`, `APP_DEPLOY_UNSUPPORTED` | A device stanza on the resident service, `deploy` content other than device reservations |
-| `APP_RESIDENT_ONLY` | `web` or `sandbox` on a job |
+| `APP_RESIDENT_ONLY` | `web`, `sandbox`, `api` or `calls` on a job |
 | `APP_COMMAND_EMPTY`, `APP_COMMAND_QUOTE`, `APP_COMMAND_BACKSLASH`, `APP_COMMAND_SHELL_OPERATOR` | An empty command, an unterminated quote, a trailing backslash, an unquoted shell operator |
 | `APP_COMMAND_PARAM`, `APP_COMMAND_DEFAULT` | A job parameter in a string command, a variable default that would be split |
 | `APP_ENV_NAME_INVALID`, `APP_ENV_RESERVED`, `APP_ENV_DUPLICATE`, `APP_ENV_VALUE_MISSING` | An invalid environment variable name, one the platform sets, a repeated one, one without a value |
@@ -414,6 +498,8 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_VOLUME_LABEL_TARGET`, `APP_VOLUME_LABELS_EMPTY` | A `volume_labels` key that is not a volume of the service, an empty `volume_labels` |
 | `APP_HEALTH_PATH`, `APP_VIEWS_COUNT`, `APP_VIEW_KEY`, `APP_VIEW_KEY_DUPLICATE`, `APP_VIEW_PATH` | The web health path or the list of views breaks its rules |
 | `APP_SANDBOX_UNSUPPORTED` | `sandbox` is not `docker` |
+| `APP_API_COUNT`, `APP_API_NAME`, `APP_API_NAME_DUPLICATE`, `APP_API_PATH`, `APP_API_PATH_OVERLAP`, `APP_API_METHOD`, `APP_API_WITHOUT_WEB` | `api` empty or longer than 32, a name that breaks the rules or repeats, a path that breaks the rules, two paths that cover each other, a method unknown or repeated or an empty list, a service without `web` |
+| `APP_PAGES_COUNT`, `APP_PAGE_KEY`, `APP_PAGE_KEY_DUPLICATE`, `APP_PAGE_PATH`, `APP_PAGE_PARAMS_COUNT`, `APP_PAGE_PARAM_NAME`, `APP_PAGE_PARAM_RESERVED` | `pages` empty or longer than 32, a key that breaks the rules or repeats, a path that breaks the rules, more than 32 parameters, a parameter name that is no query parameter name, a parameter named `lang` or starting with `gpuworks_` |
 | `APP_GPUS_MIN`, `APP_GPUS_SHARED`, `APP_NETWORK_UNSUPPORTED` | A negative `gpus.min`, shared GPUs requested, a `network` other than `host` |
 | `APP_NODES_MIN`, `APP_NODES_MAX`, `APP_NODES_RANGE` | `nodes.min` below 1, `nodes.max` above 64 (parameters `max`, `limit`), `nodes.max` below `nodes.min` |
 | `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` above 1 without `network: host` |
@@ -440,15 +526,19 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 5db9bead2d0dbf44c91340287d30dbdbe1a0c39a957b67212ed483da5174d03a ### Data Directories -->
-<!-- translation-source-sha256: 90362281c0de19accbf4f7a5dac1853f5f04d000cbfac9492a303d56339ffcd1 ## Service x-gpuworks -->
+<!-- translation-source-sha256: 2c156ba93d9a6e16a39d2995b31ff12777dac53bbd20e1c38739607e32925c7f ## Service x-gpuworks -->
+<!-- translation-source-sha256: 4b40524224b7605044acd2a4ac1b68c8024c4cc494f064b99b36965e1e6034a3 ## APIs, Pages and Calls for Other Apps -->
+<!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
+<!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->
+<!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->
 <!-- translation-source-sha256: 82d4b949d8658f2275ca5d47970bf02ecdbbd8e2805f7eb1974ae22e2fe734c3 ## Job x-gpuworks.job -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
-<!-- translation-source-sha256: 0ce954b174abe5ceedf8ac6c509133a3e341ac8af6340411f7b752a82e968f67 ## Variables -->
-<!-- translation-source-sha256: 4bda89cddf28231b33210a92bd3d697f3f7c8c349e5df1d7cf89c00d9a7ee10c ## Identity Header -->
+<!-- translation-source-sha256: 00f670d9aa676a0da829e99edd52b9b00ed6f566ed19b421ffc0b22a2e3d893f ## Variables -->
+<!-- translation-source-sha256: 175f4184d3b8f441ffcf0ec52cf98278bf171afbbce93e9765a26a3e19655dcb ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
 <!-- translation-source-sha256: 044667a9059f58b2318020fba76de9e2a40c03e6ef3f2da2713392bf469d6994 ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
-<!-- translation-source-sha256: d1ec8eb37b2a2a3b90d3f01cb005853e5d6f56b43d1dae1ee5f007cac180f1a7 ## Problem Codes -->
+<!-- translation-source-sha256: 8247bed93c24da1d435356d9ae117a5611396f7224d02bd48080d72ae0c4ed5f ## Problem Codes -->

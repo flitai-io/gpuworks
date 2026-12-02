@@ -126,13 +126,82 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 | 字段 | 常驻服务 | 任务 | 说明 |
 |---|---|---|---|
-| `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康）；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读 |
+| `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康）；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读；`pages`：可带参数打开的页面，见 [web.pages](#webpages) |
 | `gateway` | 可选 | 可选 | `true` 时平台给服务一个模型网关地址和 key（`GPUWORKS_GATEWAY_*` 变量） |
+| `api` | 可选 | 拒绝 | 服务给其他应用调用的 HTTP API，需要 `web`，见 [api](#api) |
+| `calls` | 可选 | 拒绝 | `true` 时服务可以经平台调用其他应用的 API（`GPUWORKS_APPS_*` 变量），见 [calls](#calls) |
 | `sandbox` | 可选 | 拒绝 | 只认 `docker`：服务可以经受限的 Docker API 启动沙箱容器 |
 | `volume_labels` | 可选 | 可选 | `{容器路径: {en, zh}}`，说明每个数据目录的用途；键必须是本服务某个 volume 的容器路径 |
 | `job` | 不能有 | 必填 | 见下一节 |
 
 `x-gpuworks` 里任何位置出现未知的键都报 `APP_EXTENSION_KEY_UNKNOWN`，不会被忽略。
+
+## 给其他应用用的 API、页面与调用
+
+应用之间从不直接通信：一个应用调用另一个实例声明的 API、或控制台打开另一个应用声明的页面，都经过平台。平台认出调用方、核对目标声明了这个 API、原样转发请求（不解析请求体），并用签名的[身份头](#身份头)告诉目标是谁在调用。用法见[调用另一个应用](../how-to/run-apps.md#调用另一个应用)与[打开应用的页面](../how-to/run-apps.md#打开应用的页面)，设计取舍见 [ADR 0098](../adr/0098-apps-call-apps-through-the-platform.md)。
+
+```yaml
+services:
+  web:
+    image: gpuworks/app-gpu-burn:0.1.0
+    environment:
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+    x-gpuworks:
+      web:
+        base_path: true
+        pages:
+          - key: run
+            path: /run
+            title: {en: "Burn-in run", zh: "烤机运行"}
+            params:
+              - {name: id, type: string, required: true}
+      api:
+        - name: runs
+          path: /api/runs
+          methods: [GET, HEAD]
+          title: {en: "Burn-in runs", zh: "烤机运行记录"}
+  flows:
+    image: example/flows:1
+    environment:
+      GPUWORKS_APPS_URL: ${GPUWORKS_APPS_URL:-}
+      GPUWORKS_APPS_TOKEN: ${GPUWORKS_APPS_TOKEN:-}
+    x-gpuworks:
+      calls: true
+```
+
+（为了同时展示两边，这个片段把两个常驻服务写在一起；实际上它们属于两个应用，一个应用至多一个常驻服务。）
+
+### api
+
+常驻服务的 `x-gpuworks.api` 是 1–32 个 API，每项：
+
+| 字段 | 说明 |
+|---|---|
+| `name` | 必填，`[a-z][a-z0-9_-]{0,31}`，同一个服务里不重复（`APP_API_NAME`、`APP_API_NAME_DUPLICATE`） |
+| `path` | 必填，路径前缀：以 `/` 开头的干净路径，不带查询、片段、`%` 转义、反斜杠、空段与 `.`、`..` 段，除 `/` 本身外不以 `/` 结尾（`APP_API_PATH`，参数 `path`、`reason`）。它覆盖自己和按段在它之下的路径：`/api/runs` 覆盖 `/api/runs` 与 `/api/runs/7`，不覆盖 `/api/runsx`。两个 API 的路径不能互相覆盖（`APP_API_PATH_OVERLAP`，参数 `path`、`other`），所以一个请求至多属于一个 API |
+| `methods` | 可选，`GET`、`HEAD`、`POST`、`PUT`、`PATCH`、`DELETE`、`OPTIONS` 中不重复的若干个，大写；不写即全部七种；空列表、未知或重复的方法报 `APP_API_METHOD` |
+| `title` | 必填，`{en, zh}` |
+| `description` | 可选，`{en, zh}` |
+
+`api` 需要同一服务的 `web`（`APP_API_WITHOUT_WEB`）：平台把调用转发到实例的网页端口，入口方式为 `path` 的实例在 `/app/<实例名>` 之下。只有路径落在某个声明的 API 之下、方法也在它的 `methods` 里的请求才会被转发；其余由平台拒绝，不到达应用。任务上写 `api` 报 `APP_RESIDENT_ONLY`。
+
+### web.pages
+
+`x-gpuworks.web.pages` 是 1–32 个可以带参数打开的页面，每项：
+
+| 字段 | 说明 |
+|---|---|
+| `key` | 必填，`[a-z][a-z0-9_-]{0,31}`，不重复（`APP_PAGE_KEY`、`APP_PAGE_KEY_DUPLICATE`） |
+| `path` | 必填，入口下的绝对路径，规则同 `views` 的 `path`，自己不带查询参数（`APP_PAGE_PATH`） |
+| `title` | 必填，`{en, zh}` |
+| `description` | 可选，`{en, zh}` |
+| `params` | 可选，至多 32 个参数（`APP_PAGE_PARAMS_COUNT`），声明与检查同[任务参数](#任务的-x-gpuworksjob)（`type`、`default`、`required`、`min`、`max`、`options`），只是名字是查询参数名 `[a-z][a-z0-9_]{0,31}`（`APP_PAGE_PARAM_NAME`），不能是控制台自己用的 `lang` 或以 `gpuworks_` 开头（`APP_PAGE_PARAM_RESERVED`） |
+
+参数作为查询串传给页面：平台按声明检查给的值、补上默认值，按声明顺序编码，没有值的参数不出现。控制台在 `/apps/open/<实例名>/<key>?<参数>` 打开它。
+
+### calls
+
+`x-gpuworks.calls: true` 让常驻服务可以经平台调用其他应用：它得到平台变量 `GPUWORKS_APPS_URL` 与 `GPUWORKS_APPS_TOKEN`，引用它们需要 `calls`（否则 `APP_VARIABLE_NEEDS_CAPABILITY`）。`calls` 与 `gateway` 互相独立：只有 `calls` 的服务调不了 `/v1` 的模型，只有 `gateway` 的服务调不了其他应用。任务上写 `calls` 报 `APP_RESIDENT_ONLY`：任务执行目前没有节点本地端点。这一版只能是布尔值，不列出要调用的应用：谁能被调用由目标声明的 `api` 决定，调用方能调用任何声明了 API 的实例。
 
 ## 任务的 x-gpuworks.job
 
@@ -225,6 +294,8 @@ compose 文件里的变量只接受两种写法：`${NAME}` 和 `${NAME:-默认�
 | `GPUWORKS_GATEWAY_URL` | 模型网关地址（`.../v1`） | `gateway: true` |
 | `GPUWORKS_GATEWAY_KEY` | 模型网关 key | `gateway: true` |
 | `GPUWORKS_GATEWAY_PORT` | 模型网关在节点上的端口 | `gateway: true` |
+| `GPUWORKS_APPS_URL` | 调用其他应用的地址：节点本地端点下的 `http://127.0.0.1:<端口>/apps`，没有结尾的 `/`；不经平台时为空（写 `${GPUWORKS_APPS_URL:-}`），表示没有平台、不调用 | `calls: true` |
+| `GPUWORKS_APPS_TOKEN` | 调用其他应用用的 token（`gwapps_` 加 64 位十六进制），每个实例每一代一个；不经平台时为空 | `calls: true` |
 | `GPUWORKS_APP_DATA` | 应用共用的数据目录 | 只能作 `volumes` 的源 |
 | `GPUWORKS_INSTANCE_DATA` | 实例自己的数据目录 | 只能作 `volumes` 的源 |
 
@@ -250,17 +321,30 @@ JSON 的字段：
 
 | 键 | 类型 | 含义 |
 |---|---|---|
-| `uid` | 整数 | 账号的数字 ID |
-| `usr` | 字符串 | 用户名 |
-| `role` | 字符串 | `admin` 或 `user`（这一版只有管理员能打开应用） |
+| `sub` | 字符串 | 调用方的种类：不出现时是登录的账号，`app` 是另一个应用实例经平台调用 |
+| `uid` | 整数 | 账号的数字 ID（只在账号时出现） |
+| `usr` | 字符串 | 用户名（只在账号时出现） |
+| `role` | 字符串 | `admin` 或 `user`（只在账号时出现；这一版只有管理员能打开应用） |
+| `app` | 字符串 | 调用方实例的应用名（只在 `sub` 为 `app` 时出现） |
+| `ins_from` | 字符串 | 调用方的实例名（只在 `sub` 为 `app` 时出现） |
 | `ins` | 字符串 | 请求访问的实例名 |
 | `iat` | 整数 | 签发时间，Unix 秒 |
 | `exp` | 整数 | 过期时间，Unix 秒（签发后 60 秒） |
+
+经网页入口与 `/api/v1/apps/...` 来的请求是账号；应用调用应用（`$GPUWORKS_APPS_URL`）来的请求是 `sub: app`，例如 `{"ins":"notes","iat":1796126400,"exp":1796126460,"sub":"app","app":"flows","ins_from":"pipeline"}`。
+
+**兼容规则。** 载荷只增不改：已有键的含义不变；校验方忽略不认识的键；新的调用方种类是新的 `sub` 值，校验方遇到不认识的 `sub` 必须拒绝；以后限定调用方范围的字段（如租户或项目）是新增的键，需要它的应用自己要求它出现。头的格式（两段 base64url）不变。所以在 `sub` 出现之前写的校验方看一次应用调用，要么因为缺账号的键而拒绝（如要求 `uid`、`usr`、`role` 的实现），要么看到一个没有账号、没有角色的请求，不会把它当成管理员；按 `role` 放行的应用照旧安全。
 
 校验：用常量时间比较核对签名，再解码 JSON，当前时间不小于 `exp` 即拒绝。密钥每个实例一个，由平台的主密钥派生，同一实例在 server 重启后不变；它只能校验发给本实例的头，签不出发给其他实例的头。`GPUWORKS_IDENTITY_SECRET` 为空（不经平台运行）时没有可信的身份，应用不应相信任何身份头。仓库里的 `apps/internal/runkit` 有一个只用标准库的 Go 实现（`VerifyIdentity`），平台的签名与它用同一组测试向量核对：密钥 `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`，身份 `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`，头的值是
 
 ```
 eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3OTYxMjY0MDAsImV4cCI6MTc5NjEyNjQ2MH0.9K4BAaXcG96E0F5TKy4RuDD_hmvZGMqgJ9Lf7FuWpGU
+```
+
+同一密钥下，应用调用的向量是上面那个 `sub: app` 的身份，头的值是（也在 `apps/internal/runkit/testdata/identity_golden.json` 的 `app_call` 里）：
+
+```
+eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg
 ```
 
 **子路径。** 入口方式为 `path` 的实例（应用被信任、常驻服务声明 `web.base_path: true`）在控制台同源的 `/app/<实例名>/` 下打开，`GPUWORKS_BASE_PATH` 是 `/app/<实例名>`；平台原样转发路径，不去掉前缀，应用的每个页面、资源与接口都要在这个前缀下，`/app/<实例名>` 由平台跳到 `/app/<实例名>/`。请求里不会有控制台的 cookie 与 `Authorization` 头，应用设置的 cookie 只在它的前缀内有效（见[安装应用并运行实例](../how-to/run-apps.md#打开实例的网页)）。入口方式为 `port` 时应用在自己的源的根路径下，`GPUWORKS_BASE_PATH` 是 `/`。
@@ -406,7 +490,7 @@ gpuworks app lint DIR
 | `APP_PROFILES_WITHOUT_JOB`、`APP_JOB_WITHOUT_PROFILES`、`APP_PROFILES_INVALID` | 任务的两个标记只有一个、`profiles` 为空 |
 | `APP_PORTS_NOT_RESIDENT`、`APP_PORTS_WITHOUT_WEB`、`APP_PORTS_SHAPE` | `ports` 写在任务上、常驻服务没有 `web`、不是唯一接受的写法 |
 | `APP_DEVICES_ON_RESIDENT`、`APP_DEPLOY_UNSUPPORTED` | 常驻服务带设备声明、`deploy` 里有设备预留以外的内容 |
-| `APP_RESIDENT_ONLY` | 任务上写了 `web` 或 `sandbox` |
+| `APP_RESIDENT_ONLY` | 任务上写了 `web`、`sandbox`、`api` 或 `calls` |
 | `APP_COMMAND_EMPTY`、`APP_COMMAND_QUOTE`、`APP_COMMAND_BACKSLASH`、`APP_COMMAND_SHELL_OPERATOR` | 命令为空、引号未闭合、末尾是反斜杠、未加引号的 shell 运算符 |
 | `APP_COMMAND_PARAM`、`APP_COMMAND_DEFAULT` | 字符串命令里引用了任务参数、变量默认值会被分词 |
 | `APP_ENV_NAME_INVALID`、`APP_ENV_RESERVED`、`APP_ENV_DUPLICATE`、`APP_ENV_VALUE_MISSING` | 环境变量名不合法、由平台设置、重复、没有值 |
@@ -414,6 +498,8 @@ gpuworks app lint DIR
 | `APP_VOLUME_LABEL_TARGET`、`APP_VOLUME_LABELS_EMPTY` | `volume_labels` 的键不是本服务的 volume、`volume_labels` 为空 |
 | `APP_HEALTH_PATH`、`APP_VIEWS_COUNT`、`APP_VIEW_KEY`、`APP_VIEW_KEY_DUPLICATE`、`APP_VIEW_PATH` | `web` 的健康检查路径与界面列表不合规则 |
 | `APP_SANDBOX_UNSUPPORTED` | `sandbox` 不是 `docker` |
+| `APP_API_COUNT`、`APP_API_NAME`、`APP_API_NAME_DUPLICATE`、`APP_API_PATH`、`APP_API_PATH_OVERLAP`、`APP_API_METHOD`、`APP_API_WITHOUT_WEB` | `api` 为空或多于 32 个、名称不合规则或重复、路径不合规则、两个路径互相覆盖、方法未知、重复或列表为空、服务没有 `web` |
+| `APP_PAGES_COUNT`、`APP_PAGE_KEY`、`APP_PAGE_KEY_DUPLICATE`、`APP_PAGE_PATH`、`APP_PAGE_PARAMS_COUNT`、`APP_PAGE_PARAM_NAME`、`APP_PAGE_PARAM_RESERVED` | `pages` 为空或多于 32 个、key 不合规则或重复、路径不合规则、参数多于 32 个、参数名不是查询参数名、参数名是 `lang` 或以 `gpuworks_` 开头 |
 | `APP_GPUS_MIN`、`APP_GPUS_SHARED`、`APP_NETWORK_UNSUPPORTED` | `gpus.min` 为负、申请共享 GPU、`network` 不是 `host` |
 | `APP_NODES_MIN`、`APP_NODES_MAX`、`APP_NODES_RANGE` | `nodes.min` 小于 1、`nodes.max` 超过 64（参数 `max`、`limit`）、`nodes.max` 小于 `nodes.min` |
 | `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` 大于 1 却没有写 `network: host` |

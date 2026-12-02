@@ -75,6 +75,7 @@ const TerminalPage = lazyPage(() => import("./pages/TerminalPage"));
 const PlaygroundPage = lazyPage(() => import("./pages/playground/PlaygroundPage"));
 const AppsPage = lazyPage(() => import("./pages/AppsPage"));
 const AppEmbedPage = lazyPage(() => import("./pages/apps/AppEmbedPage"));
+const AppOpenPage = lazyPage(() => import("./pages/apps/AppOpenPage"));
 
 
 export default function App() {
@@ -168,6 +169,8 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
 			<Route path="/evaluations/:id" element={<EvaluationDetailPage />} />
             <Route path="/apps" element={<AppsPage />} />
             <Route path="/apps/instances/:id" element={<AppEmbedPage />} />
+            <Route path="/apps/open/:name" element={<AppOpenPage />} />
+            <Route path="/apps/open/:name/:page" element={<AppOpenPage />} />
             <Route path="/apikeys" element={<APIKeysPage />} />
             <Route path="/logs" element={<LogsPage />} />
             <Route path="/settings" element={<SettingsPage />} />

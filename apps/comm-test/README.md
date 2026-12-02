@@ -125,7 +125,20 @@ reader never sees half of it.
 The viewer lists the runs (ranks of a multi-node run are labelled
 `rank r / n`) and shows each table; `/api/runs` and `/api/runs/<id>` return the
 same as JSON, and `/healthz` answers `ok`. On the platform these sit under the
-entry's sub-path (`GPUWORKS_BASE_PATH`).
+entry's sub-path (`GPUWORKS_BASE_PATH`), and every request but `/healthz` must
+carry the platform's identity header (`GPUWORKS_IDENTITY_SECRET` set; without
+it, off the platform, nothing is checked).
+
+## Offered to other apps
+
+The resident service declares what other apps may use through the platform
+([calling another app](../../docs/how-to/run-apps.md#调用另一个应用)):
+
+- the API `runs` (`/api/runs`, `GET` and `HEAD`): another app calls
+  `$GPUWORKS_APPS_URL/<instance>/api/runs` and `.../api/runs/<id>` and gets the
+  runs and their tables as JSON;
+- the page `run` (`/run`, parameter `id`): the console opens
+  `/apps/open/<instance>/run?id=<run id>` at that run's page.
 
 ## Image
 

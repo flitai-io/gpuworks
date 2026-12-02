@@ -80,7 +80,21 @@ killed before it could write.
 
 The viewer reads the same files: `/` lists runs, `/runs/<id>` shows one, and
 `/api/runs` and `/api/runs/<id>` return them as JSON; `/healthz` answers `ok`.
-On the platform these sit under the entry's sub-path (`GPUWORKS_BASE_PATH`).
+On the platform these sit under the entry's sub-path (`GPUWORKS_BASE_PATH`),
+and every request but `/healthz` must carry the platform's identity header
+(`GPUWORKS_IDENTITY_SECRET` set; without it, off the platform, nothing is
+checked).
+
+## Offered to other apps
+
+The resident service declares what other apps may use through the platform
+([calling another app](../../docs/how-to/run-apps.md#调用另一个应用)):
+
+- the API `runs` (`/api/runs`, `GET` and `HEAD`): another app calls
+  `$GPUWORKS_APPS_URL/<instance>/api/runs` and `.../api/runs/<id>` and gets the
+  JSON above;
+- the page `run` (`/run`, parameter `id`): the console opens
+  `/apps/open/<instance>/run?id=<run id>` at that run's page.
 
 ## Image
 

@@ -99,7 +99,10 @@ type Options struct {
 	// IdentitySecret is the secret an instance verifies the entry's
 	// identity header with; nil gives none.
 	IdentitySecret func(instanceID string) string
-	Log            *slog.Logger
+	// CallToken is the token an instance of generation generation calls
+	// other apps with (${GPUWORKS_APPS_TOKEN}); nil gives none.
+	CallToken func(instanceID string, generation int64) string
+	Log       *slog.Logger
 }
 
 // Service is apps behind the management API, the hub and the gateway.
@@ -115,6 +118,8 @@ type Service struct {
 	// identity secret.
 	entryPorts []int
 	identity   func(instanceID string) string
+	// callTokens derives an instance's apps token.
+	callTokens func(instanceID string, generation int64) string
 
 	// specs are the parsed compose files of the installed apps.
 	specs specCache
@@ -122,6 +127,10 @@ type Service struct {
 	entries entryCache
 	// shipped are the builtin apps this binary ships.
 	shipped shippedApps
+	// calls answer the call lookups by name and by ID.
+	calls callCache
+	// directory is what callers may address, rebuilt when apps change.
+	directory directoryCache
 	// placeMu serializes creating and deleting instances, so two creations
 	// are never given the same name or the same node ports.
 	placeMu sync.Mutex
@@ -137,7 +146,7 @@ func New(o Options) *Service {
 		ports = DefaultPorts
 	}
 	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ranks: o.Ranks, ports: ports, log: o.Log,
-		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret}
+		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken}
 }
 
 // SetPorts sets the node ports new instances are given (a harness's own

@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -116,6 +117,7 @@ func (v *Viewer[R]) Handler() (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+base+"{$}", h.listHTML)
 	mux.HandleFunc("GET "+base+"runs/{id}", h.detailHTML)
+	mux.HandleFunc("GET "+base+"run", h.runByQuery)
 	mux.HandleFunc("GET "+base+"api/runs", h.listJSON)
 	mux.HandleFunc("GET "+base+"api/runs/{id}", h.detailJSON)
 	mux.HandleFunc("GET "+base+"healthz", healthz)
@@ -227,6 +229,22 @@ func (h *viewerHandler[R]) detailHTML(w http.ResponseWriter, r *http.Request) {
 		Summary: h.summarize(e), Finished: e.Finished(), Log: lines,
 	}
 	render(w, h.detail, page)
+}
+
+// runByQuery is the run page as the platform opens it, the run named by
+// the id query parameter (the app's declared page "run"): it redirects to
+// the run's own page, keeping the console's lang.
+func (h *viewerHandler[R]) runByQuery(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if !ValidRunID(id) {
+		http.Error(w, "run not found", http.StatusNotFound)
+		return
+	}
+	target := h.base + "runs/" + url.PathEscape(id)
+	if lang := r.URL.Query().Get("lang"); lang == "en" || lang == "zh" {
+		target += "?lang=" + lang
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 // get loads the run named in the path; it answers 404 itself for an id that

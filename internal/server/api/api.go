@@ -110,6 +110,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		})
 		// MCP serves read-only tools, so a read token may POST to it.
 		r.With(a.managementAuth).Post("/mcp", a.mcp)
+		// The APIs apps declare, for administrators and tools (app_calls.go).
+		r.Group(a.appCallRoutes)
 		r.Group(func(r chi.Router) {
 			r.Use(a.managementAuth, readTokensRead)
 			r.Use(compressJSON)

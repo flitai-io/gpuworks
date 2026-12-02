@@ -67,6 +67,22 @@ const (
 	CodeViewPath             = "APP_VIEW_PATH"              // path, reason
 	CodeSandboxUnsupported   = "APP_SANDBOX_UNSUPPORTED"    // sandbox
 
+	// What an app offers other apps (x-gpuworks.api, x-gpuworks.web.pages).
+	CodeAPICount          = "APP_API_COUNT"           // count, max
+	CodeAPIName           = "APP_API_NAME"            // name
+	CodeAPINameDuplicate  = "APP_API_NAME_DUPLICATE"  // name
+	CodeAPIPath           = "APP_API_PATH"            // path, reason
+	CodeAPIPathOverlap    = "APP_API_PATH_OVERLAP"    // path, other: one prefix covers the other
+	CodeAPIMethod         = "APP_API_METHOD"          // method: unknown, repeated, or none listed
+	CodeAPIWithoutWeb     = "APP_API_WITHOUT_WEB"     // service: api needs x-gpuworks.web
+	CodePagesCount        = "APP_PAGES_COUNT"         // count, max
+	CodePageKey           = "APP_PAGE_KEY"            // key
+	CodePageKeyDuplicate  = "APP_PAGE_KEY_DUPLICATE"  // key
+	CodePagePath          = "APP_PAGE_PATH"           // path, reason
+	CodePageParamsCount   = "APP_PAGE_PARAMS_COUNT"   // count, max
+	CodePageParamName     = "APP_PAGE_PARAM_NAME"     // param
+	CodePageParamReserved = "APP_PAGE_PARAM_RESERVED" // param: lang or gpuworks_*
+
 	// Jobs.
 	CodeGPUsMin             = "APP_GPUS_MIN"                   // min
 	CodeGPUsShared          = "APP_GPUS_SHARED"                // exclusive: false is not supported

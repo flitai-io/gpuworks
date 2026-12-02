@@ -2,7 +2,7 @@
 
 An app is a feature the platform does not build itself and leaves to a third-party tool, such as an evaluation interface or a data processing tool. An app is one compose file, in the format described in [App Format](../reference/app-format.md). An administrator installs it on the platform and creates instances of its resident service: the platform chooses a node, assigns ports, runs it there as a container, and lets it reach deployed models with an API key of its own.
 
-This page describes what can be done today: install and uninstall apps, create instances, start, stop and delete them, reveal or reset an instance's gateway key, open an instance's web interface in the console, and run an app's jobs on idle GPUs (see [Run a job](#运行任务)). All of it can be done on the console's Apps page (see [In the console](#在控制台中操作)) or through the API. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
+This page describes what can be done today: install and uninstall apps, create instances, start, stop and delete them, reveal or reset an instance's gateway key, open an instance's web interface in the console, let an app call the APIs another app declares through the platform (see [Calling another app](#调用另一个应用)), open a page an app declares by the instance's name (see [Opening an app's page](#打开应用的页面)), and run an app's jobs on idle GPUs (see [Run a job](#运行任务)). All of it can be done on the console's Apps page (see [In the console](#在控制台中操作)) or through the API. Everything below is for administrators only; the routes are in [the Apps section of the API reference](../reference/api.md#apps应用).
 
 ## In the console
 
@@ -60,6 +60,7 @@ The platform assigns each instance its web port and gateway port on its node fro
 | `GPUWORKS_GATEWAY_URL`, `OPENAI_BASE_URL` | `http://127.0.0.1:<gateway port>/v1` |
 | `GPUWORKS_GATEWAY_KEY`, `OPENAI_API_KEY` | the instance's gateway key |
 | `GPUWORKS_APP_DATA`, `GPUWORKS_INSTANCE_DATA` | the two data directories above |
+| `GPUWORKS_APPS_URL`, `GPUWORKS_APPS_TOKEN` | with `calls: true`: `http://127.0.0.1:<gateway port>/apps` and the token for calling other apps (see [Calling another app](#调用另一个应用)) |
 
 The agent also sets the node's proxy (`HTTP_PROXY` and the rest; `NO_PROXY` always holds the loopback), `TZ`, and `DOCKER_HOST` when the app has a code sandbox.
 
@@ -113,6 +114,105 @@ Each instance has a gateway key of its own, owned by the administrator who creat
 - `POST /api/v1/app-instances/{id}/gateway-key/reset` replaces it: the old key stops working at once and the container is recreated with the new one.
 
 An app reaches models through its gateway port on its node's loopback: the agent listens there, and carries each connection over its connection to the server (on the data lane when there is one) to the server's `/v1` gateway, which authenticates it by key like any other client, admitting only this instance's own key and only from the node it runs on.
+
+## Calling another app
+
+Apps do not talk to each other directly. When an app needs another app's data or function, it calls an API the other app's instance declares, and the request goes through the platform: the platform identifies which instance is calling, checks that the target runs and declares an API covering the path and method, forwards the request to the target as it is (it does not read the body), and signs who is calling into the `X-GPUWorks-Identity` header. Like one app on a phone calling another through the operating system. The design is in [ADR 0098](../adr/0098-apps-call-apps-through-the-platform.md).
+
+### Offering an API
+
+Declare the APIs offered to other apps in the resident service's `x-gpuworks.api`: a name, a path prefix, optional methods and a title in both languages (format in [App Format](../reference/app-format.md#api)). Only requests below a declared path, with a method it takes, reach the app; the app's other pages and interfaces are out of other apps' reach.
+
+A request arrives without the caller's `Authorization` and cookies (the platform removes them), with its path and query as sent (below `/app/<instance name>` for an instance in entry mode `path`), and with `X-GPUWorks-Identity`: for an app calling, the payload is `{"sub":"app","app":"<caller's app>","ins_from":"<caller instance>","ins":"<this instance>",...}`; for an administrator calling through `/api/v1/apps/...` it is that account. Verify it with `GPUWORKS_IDENTITY_SECRET` (see [Identity Header](../reference/app-format.md#身份头)) and decide by `sub`, `app` and `ins_from` what to show. The response streams back to the caller as it is, without `Set-Cookie`.
+
+### Calling
+
+The caller's resident service declares `x-gpuworks.calls: true` and hands the two platform variables to its process:
+
+```yaml
+services:
+  worker:
+    image: example/flows:1
+    environment:
+      GPUWORKS_APPS_URL: ${GPUWORKS_APPS_URL:-}
+      GPUWORKS_APPS_TOKEN: ${GPUWORKS_APPS_TOKEN:-}
+    x-gpuworks:
+      calls: true
+```
+
+`GPUWORKS_APPS_URL` is `/apps` on the same node-loopback endpoint as the model gateway, and `GPUWORKS_APPS_TOKEN` is the token this instance calls other apps with. Request `$GPUWORKS_APPS_URL/<target instance name>/<API path>` with `Authorization: Bearer $GPUWORKS_APPS_TOKEN`. Inside the caller's container:
+
+```bash
+# What may be called: instances whose app declares an API or a page
+curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/"
+
+# Call the API runs of the instance named gpu-burn
+curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/gpu-burn/api/runs"
+```
+
+The directory `GET $GPUWORKS_APPS_URL/` returns `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`, only instances whose app declares an API or a page, by name, at most 1000; it is rebuilt at most every 2 seconds after the apps change, so a state may lag by a few seconds. Instances are addressed by name: the administrator chooses it when creating the instance, so a caller should make the target's name a setting of its own rather than hard-code it.
+
+An empty `GPUWORKS_APPS_URL` means the app runs without the platform (`docker compose up`); the app should turn off what calls other apps rather than fail. The endpoint's port is assigned when the instance is created: when an app gains `calls` later, its existing instances have no endpoint port and report `APP_SPEC_UNRESOLVED` on their next generation; delete and create them again.
+
+### When a call fails
+
+A failed call is answered with JSON `{"error": "<English text>", "code": "<code>", "params": {...}}`; decide by `code`, never by the text:
+
+| Status | Code | When | What the caller does |
+|---|---|---|---|
+| 401 | `APP_CALL_TOKEN_INVALID` | No token, or not this instance's token for its current generation | A recreated instance gets a new token: use the one in the environment now |
+| 403 | `APP_CALL_NOT_PERMITTED` | The caller does not declare `calls` | Fix the app file |
+| 404 | `APP_INSTANCE_NAME_UNKNOWN` | No instance has that name | The target may not exist yet, or was deleted: degrade, do not retry in a loop |
+| 404 | `APP_CALL_API_NOT_OFFERED` | The target declares no API covering the path | The target is another version: degrade |
+| 405 | `APP_CALL_METHOD_NOT_ALLOWED` | The API does not take the method; `Allow` lists the ones it takes | Fix the call |
+| 400 | `APP_CALL_PATH_INVALID` | The path has an encoded `/` or `\`, an empty segment, or a `.` or `..` segment | Fix the call |
+| 503 | `APP_CALL_NOT_RUNNING` | The target is not running (`params.state`), with `Retry-After` | Retry later, or degrade |
+| 503 | `APP_CALL_UNAVAILABLE` | The target node's data lane is reconnecting | Retry shortly |
+| 502 | `APP_CALL_UPSTREAM_FAILED` | The target's web port does not answer | Retry shortly |
+| 504 | `APP_CALL_UPSTREAM_TIMEOUT` | The target sent no response header within 120 seconds | Have the target answer first, then stream |
+| 413 | `APP_CALL_BODY_TOO_LARGE` | The body is larger than 32 MiB | Send it in parts, or put large files in the data directory |
+| 429 | `APP_CALL_BUSY` | The caller already has 16 calls in flight, with `Retry-After` | Call less in parallel |
+| 508 | `APP_CALL_LOOP` | The chain of calls has passed through 4 forwards | Check whether calls go round in a circle |
+
+What the target's declared API itself answers reaches the caller unchanged; the platform does not rewrite it.
+
+### Limits
+
+- Each caller (an instance, or an account calling through `/api/v1/apps`) has at most 16 calls in flight; a body is at most 32 MiB; the target must send its response header within 120 seconds, after which the body has no time limit and is not buffered; SSE and WebSocket upgrades are forwarded (an upgraded connection holds an in-flight slot for as long as it lasts).
+- The platform adds `X-GPUWorks-Call-Depth` to forwarded requests (1 on the first forward) and adds one to a call that arrives with it; a call that would reach 4 is refused. An app that calls other apps while serving a call should copy the header from the request it serves, or the platform cannot count a circle of calls (the in-flight limit still holds).
+- Each call is one `app call` line in the server's log: caller, target, API name, method, status, bytes and duration; never the query, a body or the token.
+- An app may call an API it declares itself, through the platform as for any other.
+
+### The token
+
+`GPUWORKS_APPS_TOKEN` is not stored: it is derived from the server's master key, the instance ID and its generation. It can only call other apps, not reach the models on `/v1`, and the gateway key does not stand in for it. When the instance gets a new generation (a restart, a start from stopped, new content, a gateway key reset) the token is replaced and the old one stops working at once. If a token may have leaked, restart the instance. Like the gateway key, whoever can read the container's environment can read it, which is within a node root's reach anyway.
+
+### Administrators and tools
+
+Administrators and tools call the same APIs through the main API: `/api/v1/apps/<instance name>/<path>`, with a console login session or a platform token (a read-only token may only GET, HEAD and OPTIONS), and the directory at `GET /api/v1/apps`. The rules and codes are those above, and the target gets that account's identity; since the response is on the console's origin, the platform also sets `Content-Security-Policy: sandbox`, so it cannot run as a page of the console. See [the API reference](../reference/api.md#apps应用).
+
+```bash
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/gpu-burn/api/runs"
+```
+
+## Opening an app's page
+
+An app may declare pages that open with parameters in its resident service's `x-gpuworks.web.pages` (format in [App Format](../reference/app-format.md#webpages)), such as gpu-burn's page `run` with the parameter `id`. The console opens one at a stable address:
+
+```text
+/apps/open/<instance name>/<page key>?<parameters>
+/apps/open/<instance name>
+```
+
+The console first asks the server (`GET /api/v1/app-instances/open/<instance name>/<page>?<parameters>`), which checks the instance, the page and the parameters against the app's declaration, adds the defaults and answers the page's path below the entry and the encoded query; the console then embeds the page as it embeds an instance's interface. Without a page it opens the instance's default view. An unknown instance or page, or parameters that do not fit, show why, the code and a link back to Apps; an instance that is not running says to start it first.
+
+Other apps get each page's `open_url` from the directory (the parameters go in its query) and can link to it from their own pages. An app in entry mode `path` shares the console's origin, so embedded in the console it opens the page across the whole console with a relative link and `target="_top"`:
+
+```html
+<a href="/apps/open/gpu-burn/run?id=20261201T101500Z-0a1b2c3d" target="_top">Open the run</a>
+```
+
+An app in entry mode `port` is on another origin, where a relative address points at its own entry port; in this version it has no way to learn the console's address, so it can only show `open_url`.
 
 ## Run a job
 
@@ -184,15 +284,23 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 - A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`): one still running is waited for, one that exited has its exit code reported; a job run whose container was created and can no longer be found fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
 - Importing the app again does not disturb a job run that is running; one that has not started yet fails with `APP_JOB_CONTENT_CHANGED`: start it again.
 
-<!-- translation-source-sha256: 8e04082e1989a9d5655ce8eef46fa3ba8dc51d55a4c03c11af124445dfbe51d9 # Install Apps and Run Instances -->
+<!-- translation-source-sha256: dfbb3363a2bb04beb8c33f98acfff7aa78c2f50bccdcf1177ec8fb867e63315f # Install Apps and Run Instances -->
 <!-- translation-source-sha256: 6bbbfcfabe90defc2e88f2dfd568a2b4af543cc89eac3d8bac82690241aa1ca0 ## In the console -->
 <!-- translation-source-sha256: 34072e4647eb81ce7266aefaea697fbbe97f3417cffdf77fa8c7c736c0ff82fc ## Install an app -->
 <!-- translation-source-sha256: 809703cc57d38ede7aba3e746b78274064a342a32e442bc1ed6feed72d8c76e7 ### Built-in apps -->
-<!-- translation-source-sha256: 433d6ddc30f23974e37465b1316ec3f49293dc97b3dfe849b7238b98d940dceb ## Create an instance -->
+<!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: aa1b6a057bfa0270759617bf3c1eb0aff1b7c4daba83c343cc820a087a0c2ef4 ## Open an instance's web interface -->
 <!-- translation-source-sha256: 0fa693815f7644f79bc0d45b857fa197238a23b3f85611ec3925ed3469bb95a0 ## An instance's state -->
 <!-- translation-source-sha256: ac5621f318f917c03bbcf763a6aa509bfd49fd2032c305ae45a2b877538c8fe8 ## Start, stop, restart and delete -->
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
+<!-- translation-source-sha256: 3f244b3e553d09d70a9b2f8e2aae97178387a04c72f1a2f78b0f7b2f090fc5f4 ## Calling another app -->
+<!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
+<!-- translation-source-sha256: 5cd02d29ab59e3e2330ef7b4d42c4d01e8a3e7f30cce9f700633c46323d9b802 ### Calling -->
+<!-- translation-source-sha256: 806c0a0bc779227e0397e4107a860741ff5d99ebc67a79ee6f083c0b4d0fd26a ### When a call fails -->
+<!-- translation-source-sha256: 8dab207c5a7e42c42a2341c92b2a08853ea5bf67584937fa667792f20c036a02 ### Limits -->
+<!-- translation-source-sha256: fcad1549c3ddf180e9c5883d416b691d03f57e68a42500e0e662e41b2046f5d4 ### The token -->
+<!-- translation-source-sha256: abe070f329e5ae4026438f36f98e82b5f56d0d487782a213183d4772014c9a2c ### Administrators and tools -->
+<!-- translation-source-sha256: 711f6b87ebcb2d0df2b3ec2245250004abd3d8970c1bd01429a5497d9f0abb1d ## Opening an app's page -->
 <!-- translation-source-sha256: 1ba8da4b537a76b37ce89080d9ca04b5197e756550420d660767bb9678f7b733 ## Run a job -->
 <!-- translation-source-sha256: 4cb37a3bd8fca10335fe17766b8ca6e81572a8f3f9768963ce2110db3bf4cc72 ### Choose the node and the cards -->
 <!-- translation-source-sha256: 102b416c674e329b1b60cc9bb9e9c44d78741b167b4878beddeda8be9b3e3379 ### Start it -->

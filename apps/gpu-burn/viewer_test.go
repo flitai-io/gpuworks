@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/apps/internal/apptest"
 	"gpuworks.ai/gpuworks/apps/internal/runkit"
 )
 
@@ -74,6 +75,8 @@ func TestViewerEscapesRecordAndLog(t *testing.T) {
 			t.Errorf("detail lacks %q", want)
 		}
 	}
+	// What the app offers other apps is what the viewer serves.
+	apptest.OffersRuns(t, apptest.Load(t, "."), h, "/apps/gpu-burn/", id)
 }
 
 func TestRunSubcommands(t *testing.T) {

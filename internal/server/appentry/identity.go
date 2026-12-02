@@ -21,17 +21,32 @@ const IdentityHeader = "X-GPUWorks-Identity"
 const IdentityTTL = 60 * time.Second
 
 // Identity is the payload of the identity header, as JSON with these short
-// keys (docs/reference/app-format.md "Identity header"): the account's
-// numeric ID and username, its role (admin or user), the instance name the
-// request is for, and when it was issued and expires (unix seconds).
+// keys (docs/reference/app-format.md "Identity header"): who is asking, the
+// instance name the request is for, and when it was issued and expires
+// (unix seconds).
+//
+// Who is asking is a subject. Sub "" (the key absent) is an account: its
+// numeric ID, username and role (admin or user). Sub "app" is another app
+// instance calling through the platform: its app and instance name, and no
+// account (uid, usr and role absent). The payload only grows: a key never
+// changes its meaning, a verifier ignores keys it does not know, and a new
+// kind of caller is a new sub. A verifier that predates sub therefore sees
+// an app call either as invalid (one that requires the account keys) or as
+// a request without an account or role, never as an administrator.
 type Identity struct {
-	UserID   uint   `json:"uid"`
-	Username string `json:"usr"`
-	Role     string `json:"role"`
+	UserID   uint   `json:"uid,omitempty"`
+	Username string `json:"usr,omitempty"`
+	Role     string `json:"role,omitempty"`
 	Instance string `json:"ins"`
 	IssuedAt int64  `json:"iat"`
 	Expires  int64  `json:"exp"`
+	Subject  string `json:"sub,omitempty"`
+	App      string `json:"app,omitempty"`
+	From     string `json:"ins_from,omitempty"`
 }
+
+// SubjectApp marks an identity whose caller is an app instance.
+const SubjectApp = "app"
 
 // IdentityKeys derive each instance's identity secret from the server's
 // master secret: an instance can verify the headers meant for it and sign
@@ -112,6 +127,15 @@ func VerifyIdentity(value, secret string, now time.Time) (Identity, error) {
 func (s *Service) identityFor(user User, instanceID, instanceName string) string {
 	now := s.now()
 	id := Identity{UserID: user.ID, Username: user.Username, Role: user.Role, Instance: instanceName,
+		IssuedAt: now.Unix(), Expires: now.Add(IdentityTTL).Unix()}
+	return SignIdentity(id, s.identity.Secret(instanceID))
+}
+
+// appIdentityFor is the header value for a call from instance fromName of
+// app fromApp to an instance, signed with the target's secret.
+func (s *Service) appIdentityFor(fromApp, fromName, instanceID, instanceName string) string {
+	now := s.now()
+	id := Identity{Subject: SubjectApp, App: fromApp, From: fromName, Instance: instanceName,
 		IssuedAt: now.Unix(), Expires: now.Add(IdentityTTL).Unix()}
 	return SignIdentity(id, s.identity.Secret(instanceID))
 }

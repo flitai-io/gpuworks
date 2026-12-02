@@ -18,6 +18,21 @@ const (
 
 var goldenIdentity = Identity{UserID: 7, Username: "alice", Role: "admin", Instance: "notes", IssuedAt: 1796126400, Expires: 1796126460}
 
+// The app-call vector, shared with the verifiers as well
+// (apps/internal/runkit/testdata/identity_golden.json "app_call").
+const goldenAppHeader = "eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg"
+
+func TestIdentityGoldenVectorOfAnAppCall(t *testing.T) {
+	id := Identity{Subject: SubjectApp, App: "flows", From: "pipeline", Instance: "notes", IssuedAt: 1796126400, Expires: 1796126460}
+	if got := SignIdentity(id, goldenSecret); got != goldenAppHeader {
+		t.Fatalf("signed = %s", got)
+	}
+	got, err := VerifyIdentity(goldenAppHeader, goldenSecret, time.Unix(id.IssuedAt, 0))
+	if err != nil || got != id {
+		t.Fatalf("verified = %+v, %v", got, err)
+	}
+}
+
 func TestIdentityGoldenVector(t *testing.T) {
 	if got := SignIdentity(goldenIdentity, goldenSecret); got != goldenHeader {
 		t.Fatalf("signed = %s", got)

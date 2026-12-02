@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/apps/internal/apptest"
 	"gpuworks.ai/gpuworks/apps/internal/runkit"
 )
 
@@ -98,6 +99,8 @@ func TestViewerShowsTablesAndRanksEscaped(t *testing.T) {
 	if r := get(t, h, "/apps/comm-test/api/runs/..%2F..%2Fetc%2Fpasswd"); r.Code != http.StatusNotFound {
 		t.Fatalf("traversal: %d", r.Code)
 	}
+	// What the app offers other apps is what the viewer serves.
+	apptest.OffersRuns(t, apptest.Load(t, "."), h, "/apps/comm-test/", rank0.ID)
 }
 
 func TestMainSubcommands(t *testing.T) {

@@ -90,14 +90,15 @@ func newAppsRigWith(t *testing.T, pool []int, tunnel appentry.Tunneler) *appsRig
 	if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}
-	identity := appentry.NewIdentityKeys(appsTestMaster)
+	identity, callKeys := appentry.NewIdentityKeys(appsTestMaster), appentry.NewCallKeys(appsTestMaster)
 	svc := apps.New(apps.Options{Store: st, Nodes: appsNodes{uuid: node.UUID}, Bus: st.Bus, EntryPorts: pool,
-		IdentitySecret: identity.Secret, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		IdentitySecret: identity.Secret, CallToken: callKeys.Token, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if tunnel == nil {
 		tunnel = unreachableTunnel{}
 	}
 	entry, err := appentry.New(appentry.Options{Instances: svc, Tunneler: tunnel, Sessions: appsSessions{st: st},
-		Ports: pool, Key: []byte(strings.Repeat("k", 32)), Identity: identity, CookieTTL: time.Hour})
+		Ports: pool, Key: []byte(strings.Repeat("k", 32)), Identity: identity, CookieTTL: time.Hour,
+		Calls: svc, CallKeys: callKeys})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +121,10 @@ func (x appsWithEntry) Ticket(ctx context.Context, id, origin, session string, u
 
 func (x appsWithEntry) ServeAppPath(w http.ResponseWriter, r *http.Request, user auth.Claims) {
 	x.entry.ServePath(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: user.Role})
+}
+
+func (x appsWithEntry) ServeAppCall(w http.ResponseWriter, r *http.Request, user auth.Claims, rest string) {
+	x.entry.ServeAdminCall(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: user.Role}, rest)
 }
 
 // appsSessions answers for sessions from the store, as the server does.

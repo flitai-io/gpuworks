@@ -119,7 +119,11 @@ type Options struct {
 	// SessionCookie is the management session cookie's name; the entry
 	// keeps it from every app, whatever it is called.
 	SessionCookie string
-	Log           *slog.Logger
+	// Calls looks up the parties of apps calling apps, and CallKeys derive
+	// the callers' tokens; nil Calls answers every call 404 (calls.go).
+	Calls    CallParties
+	CallKeys CallKeys
+	Log      *slog.Logger
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -138,6 +142,10 @@ type Service struct {
 	now           func() time.Time
 	tickets       ticketTable
 	proxy         *reverseProxy
+	calls         CallParties
+	callKeys      CallKeys
+	callProxy     *callProxy
+	callSlots     callSlots
 
 	sessMu    sync.Mutex
 	sessCache map[string]sessionAnswer
@@ -173,8 +181,10 @@ func New(o Options) (*Service, error) {
 		instances: o.Instances, tunneler: o.Tunneler, sessions: o.Sessions,
 		ports: slices.Clone(o.Ports), key: slices.Clone(o.Key), identity: o.Identity, cookieTTL: o.CookieTTL,
 		sessionCookie: o.SessionCookie, log: o.Log, now: o.Now, sessCache: map[string]sessionAnswer{},
+		calls: o.Calls, callKeys: o.CallKeys,
 	}
 	s.proxy = newReverseProxy(s.tunneler, s.log)
+	s.callProxy = newCallProxy(s.tunneler, s.log)
 	return s, nil
 }
 

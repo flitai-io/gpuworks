@@ -1,8 +1,12 @@
 package runkit
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -19,6 +23,21 @@ const (
 )
 
 var goldenIdentity = Identity{UserID: 7, Username: "alice", Role: "admin", Instance: "notes", IssuedAt: 1796126400, Expires: 1796126460}
+
+// The app-call vector: another instance calling, no account.
+const goldenAppHeader = "eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg"
+
+var goldenAppIdentity = Identity{Instance: "notes", IssuedAt: 1796126400, Expires: 1796126460, Subject: SubjectApp, App: "flows", From: "pipeline"}
+
+func TestVerifyIdentityAppCallVector(t *testing.T) {
+	got, err := VerifyIdentity(goldenAppHeader, goldenSecret, time.Unix(goldenAppIdentity.IssuedAt, 0))
+	if err != nil || got != goldenAppIdentity || !got.IsApp() || got.Role == "admin" {
+		t.Fatalf("verified = %+v, %v", got, err)
+	}
+	if goldenIdentity.IsApp() {
+		t.Fatal("an account's identity reads as an app")
+	}
+}
 
 func TestVerifyIdentityGoldenVector(t *testing.T) {
 	got, err := VerifyIdentity(goldenHeader, goldenSecret, time.Unix(goldenIdentity.IssuedAt, 0))
@@ -38,12 +57,63 @@ func TestGoldenVectorFileMatches(t *testing.T) {
 		Secret   string   `json:"secret"`
 		Identity Identity `json:"identity"`
 		Header   string   `json:"header"`
+		AppCall  struct {
+			Identity Identity `json:"identity"`
+			Header   string   `json:"header"`
+		} `json:"app_call"`
 	}
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	if file.Secret != goldenSecret || file.Header != goldenHeader || file.Identity != goldenIdentity {
-		t.Fatalf("testdata/identity_golden.json = %+v, want the vector in this file", file)
+	if file.Secret != goldenSecret || file.Header != goldenHeader || file.Identity != goldenIdentity ||
+		file.AppCall.Header != goldenAppHeader || file.AppCall.Identity != goldenAppIdentity {
+		t.Fatalf("testdata/identity_golden.json = %+v, want the vectors in this file", file)
+	}
+}
+
+// signForTest signs id as the platform does.
+func signForTest(id Identity, secret string) string {
+	raw, _ := json.Marshal(id)
+	payload := base64.RawURLEncoding.EncodeToString(raw)
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(payload))
+	return payload + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func TestRequireIdentity(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("in")) })
+	later := time.Now().Add(time.Minute).Unix()
+	user := signForTest(Identity{UserID: 1, Username: "u", Role: "admin", Instance: "x", Expires: later}, goldenSecret)
+	app := signForTest(Identity{Subject: SubjectApp, App: "a", From: "b", Instance: "x", Expires: later}, goldenSecret)
+	robot := signForTest(Identity{Subject: "robot", Instance: "x", Expires: later}, goldenSecret)
+	guarded := RequireIdentity(inner, goldenSecret, "/healthz")
+	for _, tc := range []struct {
+		name, method, path, header string
+		status                     int
+	}{
+		{"an account", "GET", "/api/runs", user, 200},
+		{"an app", "POST", "/api/runs", app, 200},
+		{"no identity", "GET", "/api/runs", "", 401},
+		{"an unknown subject", "GET", "/api/runs", robot, 401},
+		{"a forged identity", "GET", "/api/runs", signForTest(Identity{Subject: SubjectApp, Expires: later}, "other"), 401},
+		{"the health probe", "GET", "/healthz", "", 200},
+		{"a write to the health path", "POST", "/healthz", "", 401},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		if tc.header != "" {
+			req.Header.Set(IdentityHeader, tc.header)
+		}
+		guarded.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Errorf("%s: %d %s", tc.name, rec.Code, rec.Body)
+		}
+	}
+	// Off the platform nothing is checked.
+	rec := httptest.NewRecorder()
+	RequireIdentity(inner, "", "/healthz").ServeHTTP(rec, httptest.NewRequest("GET", "/api/runs", nil))
+	if rec.Code != 200 {
+		t.Fatalf("off the platform: %d", rec.Code)
 	}
 }
 

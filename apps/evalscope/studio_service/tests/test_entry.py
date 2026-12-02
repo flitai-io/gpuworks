@@ -75,6 +75,28 @@ def test_identity_refusals(case):
     assert exc.value.code == want
 
 
+def test_golden_app_call_verifies():
+    from evalscope_studio.entry import Identity, verify_identity
+
+    vector = GOLDEN['app_call']
+    got = verify_identity(vector['header'], GOLDEN['secret'], now=vector['identity']['iat'])
+    assert got == Identity(uid=0, usr='', role='', **vector['identity'])
+    assert got.is_app and got.app == 'flows' and got.ins_from == 'pipeline' and got.role != 'admin'
+
+
+@pytest.mark.parametrize('payload', [
+    {'sub': 'robot', 'ins': 'notes', 'iat': 0, 'exp': 2 ** 40},
+    {'sub': 'app', 'ins': 'notes', 'iat': 0, 'exp': 2 ** 40},
+    {'sub': 'app', 'app': 'flows', 'iat': 0, 'exp': 2 ** 40, 'ins_from': 'p'},
+])
+def test_signed_app_payloads_that_are_invalid(payload):
+    from evalscope_studio import entry
+
+    with pytest.raises(entry.IdentityError) as exc:
+        entry.verify_identity(_sign(payload, GOLDEN['secret']), GOLDEN['secret'], now=0)
+    assert exc.value.code == entry.INVALID
+
+
 def test_signed_but_incomplete_payload_is_invalid():
     from evalscope_studio import entry
 

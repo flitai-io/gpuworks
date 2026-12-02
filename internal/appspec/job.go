@@ -88,7 +88,7 @@ func (p *parser) parseParams(d *serviceDraft, f keyValue) []Param {
 	var out []Param
 	for i, item := range items {
 		path := index(f.path, i)
-		prm, nameNode, ok := p.parseParam(item, path)
+		prm, nameNode, ok := p.parseParam(item, path, jobParamName)
 		if !ok {
 			continue
 		}
@@ -103,9 +103,29 @@ func (p *parser) parseParams(d *serviceDraft, f keyValue) []Param {
 	return out
 }
 
-// parseParam reads one parameter; ok is false when its name is unusable, so
-// the caller does not count it.
-func (p *parser) parseParam(n *yaml.Node, path string) (Param, *yaml.Node, bool) {
+// paramNameCheck checks a parameter's name where it is declared (a job's
+// environment variable, a page's query parameter), reporting what is wrong.
+type paramNameCheck func(p *parser, n *yaml.Node, path, name string) bool
+
+// jobParamName checks a job parameter's name: an environment variable the
+// platform does not set itself.
+func jobParamName(p *parser, n *yaml.Node, path, name string) bool {
+	switch {
+	case strings.HasPrefix(name, PlatformPrefix):
+		p.add(n, path, CodeParamNameReserved, name+": names starting with GPUWORKS_ belong to the platform", "param", name)
+	case isRankVariable(name):
+		p.add(n, path, CodeParamNameRank, name+": the platform sets this name in a job that spans several nodes", "param", name)
+	case !paramNameRE.MatchString(name):
+		p.add(n, path, CodeParamName, strconv.Quote(name)+" must be an environment variable name matching [A-Z][A-Z0-9_]*", "param", name)
+	default:
+		return true
+	}
+	return false
+}
+
+// parseParam reads one parameter, its name checked by checkName; ok is
+// false when its name is unusable, so the caller does not count it.
+func (p *parser) parseParam(n *yaml.Node, path string, checkName paramNameCheck) (Param, *yaml.Node, bool) {
 	kvs, ok := p.mapping(n, path)
 	if !ok {
 		return Param{}, nil, false
@@ -129,17 +149,7 @@ func (p *parser) parseParam(n *yaml.Node, path string) (Param, *yaml.Node, bool)
 	if prm.Name, nameOK = p.scalar(name.value, name.path); !nameOK {
 		return Param{}, nil, false
 	}
-	switch {
-	case strings.HasPrefix(prm.Name, PlatformPrefix):
-		p.add(name.value, name.path, CodeParamNameReserved, prm.Name+": names starting with GPUWORKS_ belong to the platform", "param", prm.Name)
-		nameOK = false
-	case isRankVariable(prm.Name):
-		p.add(name.value, name.path, CodeParamNameRank, prm.Name+": the platform sets this name in a job that spans several nodes", "param", prm.Name)
-		nameOK = false
-	case !paramNameRE.MatchString(prm.Name):
-		p.add(name.value, name.path, CodeParamName, strconv.Quote(prm.Name)+" must be an environment variable name matching [A-Z][A-Z0-9_]*", "param", prm.Name)
-		nameOK = false
-	}
+	nameOK = checkName(p, name.value, name.path, prm.Name)
 	typeOK := false
 	if kv, ok := fields["type"]; !ok {
 		p.required(n, path, "type")

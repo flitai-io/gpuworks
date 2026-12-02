@@ -43,9 +43,9 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		return appsRuntime{}, err
 	}
 	entryPorts, _ := serverconfig.AppsPorts(cfg.AppsListen)
-	identity := appentry.NewIdentityKeys(master)
+	identity, callKeys := appentry.NewIdentityKeys(master), appentry.NewCallKeys(master)
 	svc := apps.New(apps.Options{
-		Store: st, Nodes: h, Bus: b, Log: log, EntryPorts: entryPorts, IdentitySecret: identity.Secret,
+		Store: st, Nodes: h, Bus: b, Log: log, EntryPorts: entryPorts, IdentitySecret: identity.Secret, CallToken: callKeys.Token,
 		Ranks: jobRankPlanner{st: st, networks: networks},
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			node, err := st.NodeByID(nodeID)
@@ -70,11 +70,13 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		Instances: svc, Tunneler: h, Sessions: storeSessions{st: st},
 		Ports: entryPorts, Key: entryCookieKey(master), Identity: identity,
 		CookieTTL: cfg.SessionMaxLifetime, SessionCookie: cfg.sessionCookie(),
+		Calls: svc, CallKeys: callKeys,
 		Log: log.With("component", "app-entry"),
 	})
 	if err != nil {
 		return appsRuntime{}, err
 	}
+	gateway.SetCalls(entry.ServeCall)
 	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs}, nil
 }
 

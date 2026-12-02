@@ -32,7 +32,7 @@ func (s *Service) desired(inst approw.Instance) (planned, error) {
 			return planned{}, err
 		}
 	}
-	out, err := render(app, spec, inst, key, s.identitySecret(inst.ID))
+	out, err := render(app, spec, inst, key, s.identitySecret(inst.ID), s.callToken(inst))
 	if err != nil {
 		return planned{}, err
 	}
