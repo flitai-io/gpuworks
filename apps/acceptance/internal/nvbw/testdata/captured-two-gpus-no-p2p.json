@@ -1,15 +1,15 @@
 {
-	"nvbandwidth" : 
+	"nvbandwidth" :
 	{
 		"CUDA Runtime Version" : 13000,
 		"Driver Version" : "580.126.09",
 		"GPU Device list" : null,
 		"git_version" : "v0.9",
-		"testcases" : 
+		"testcases" :
 		[
 			{
 				"bandwidth_description" : "memcpy CE CPU(row) -> GPU(column) bandwidth (GB/s)",
-				"bandwidth_matrix" : 
+				"bandwidth_matrix" :
 				[
 					[
 						"6.26807",
@@ -22,7 +22,7 @@
 			},
 			{
 				"bandwidth_description" : "memcpy CE CPU(row) <- GPU(column) bandwidth (GB/s)",
-				"bandwidth_matrix" : 
+				"bandwidth_matrix" :
 				[
 					[
 						"6.60708",
@@ -45,4 +45,3 @@
 		"version" : "v0.9"
 	}
 }
-

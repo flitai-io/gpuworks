@@ -1,22 +1,22 @@
 {
-	"DCGM Diagnostic" : 
+	"DCGM Diagnostic" :
 	{
-		"test_categories" : 
+		"test_categories" :
 		[
 			{
 				"category" : "Deployment",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "software",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
 								"status" : "Fail",
-								"warnings" : 
+								"warnings" :
 								[
 									{
 										"error_category" : 8,
@@ -27,15 +27,15 @@
 								]
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Error getting the SRAM Threshold Count for GPU 0. Status = 0. Value = 9223372036854775794. SRAM Threshold checking was skipped.",
 								"Test runtime: 0.188 seconds"
 							],
 							"status" : "Fail",
-							"warnings" : 
+							"warnings" :
 							[
 								{
 									"error_category" : 8,
@@ -50,26 +50,26 @@
 			},
 			{
 				"category" : "Hardware",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "memory",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
-								"info" : 
+								"info" :
 								[
 									"Allocated 46907924085 bytes (98.6%)"
 								],
 								"status" : "Pass"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 6.196 seconds"
 							],
@@ -78,13 +78,13 @@
 					},
 					{
 						"name" : "diagnostic",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
-								"info" : 
+								"info" :
 								[
 									"Allocated space for 1267 double precision output matrices from 42645454848 bytes available.",
 									"Running with precisions: FP64 0, FP32 1, FP16 1",
@@ -93,9 +93,9 @@
 								"status" : "Pass"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Using matrix seed 10.",
 								"Test runtime: 183.827 seconds"
@@ -105,7 +105,7 @@
 					},
 					{
 						"name" : "nvbandwidth",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
@@ -114,9 +114,9 @@
 								"status" : "Skip"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 0.042 seconds"
 							],
@@ -127,17 +127,17 @@
 			},
 			{
 				"category" : "Integration",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "pcie",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
-								"info" : 
+								"info" :
 								[
 									"GPU to Host bandwidth:\t\t6.61 GB/s",
 									"Host to GPU bandwidth:\t\t6.27 GB/s",
@@ -147,7 +147,7 @@
 									"bidirectional latency:\t\t3.552 us"
 								],
 								"status" : "Fail",
-								"warnings" : 
+								"warnings" :
 								[
 									{
 										"error_category" : 13,
@@ -158,14 +158,14 @@
 								]
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 5.476 seconds"
 							],
 							"status" : "Fail",
-							"warnings" : 
+							"warnings" :
 							[
 								{
 									"error_category" : 13,
@@ -180,26 +180,26 @@
 			},
 			{
 				"category" : "Stress",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "targeted_stress",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
-								"info" : 
+								"info" :
 								[
 									"GPU 0 relative stress level\t1847"
 								],
 								"status" : "Pass"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 32.536 seconds"
 							],
@@ -208,22 +208,22 @@
 					},
 					{
 						"name" : "targeted_power",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
-								"info" : 
+								"info" :
 								[
 									"GPU 0 max power: 255.1 W average power usage: 245.9 W"
 								],
 								"status" : "Pass"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 124.664 seconds"
 							],
@@ -234,10 +234,10 @@
 			}
 		]
 	},
-	"entity_groups" : 
+	"entity_groups" :
 	[
 		{
-			"entities" : 
+			"entities" :
 			[
 				{
 					"device_id" : "1e78",
@@ -249,7 +249,7 @@
 			"entity_group_id" : 1
 		}
 	],
-	"metadata" : 
+	"metadata" :
 	{
 		"Driver Version Detected" : "580.126.09",
 		"version" : "4.8.0"

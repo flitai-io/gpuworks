@@ -1,22 +1,22 @@
 {
-	"DCGM Diagnostic" : 
+	"DCGM Diagnostic" :
 	{
-		"test_categories" : 
+		"test_categories" :
 		[
 			{
 				"category" : "Deployment",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "software",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
 								"status" : "Fail",
-								"warnings" : 
+								"warnings" :
 								[
 									{
 										"error_category" : 8,
@@ -27,15 +27,15 @@
 								]
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Error getting the SRAM Threshold Count for GPU 0. Status = 0. Value = 9223372036854775794. SRAM Threshold checking was skipped.",
 								"Test runtime: 0.187 seconds"
 							],
 							"status" : "Fail",
-							"warnings" : 
+							"warnings" :
 							[
 								{
 									"error_category" : 8,
@@ -50,26 +50,26 @@
 			},
 			{
 				"category" : "Hardware",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "memory",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
-								"info" : 
+								"info" :
 								[
 									"Allocated 46907924085 bytes (98.6%)"
 								],
 								"status" : "Pass"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 5.441 seconds"
 							],
@@ -80,17 +80,17 @@
 			},
 			{
 				"category" : "Integration",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "pcie",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
-								"info" : 
+								"info" :
 								[
 									"GPU to Host bandwidth:\t\t6.61 GB/s",
 									"Host to GPU bandwidth:\t\t3.37 GB/s",
@@ -100,7 +100,7 @@
 									"bidirectional latency:\t\t3.492 us"
 								],
 								"status" : "Fail",
-								"warnings" : 
+								"warnings" :
 								[
 									{
 										"error_category" : 13,
@@ -111,14 +111,14 @@
 								]
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 6.020 seconds"
 							],
 							"status" : "Fail",
-							"warnings" : 
+							"warnings" :
 							[
 								{
 									"error_category" : 13,
@@ -133,10 +133,10 @@
 			}
 		]
 	},
-	"entity_groups" : 
+	"entity_groups" :
 	[
 		{
-			"entities" : 
+			"entities" :
 			[
 				{
 					"device_id" : "1e78",
@@ -148,7 +148,7 @@
 			"entity_group_id" : 1
 		}
 	],
-	"metadata" : 
+	"metadata" :
 	{
 		"Driver Version Detected" : "580.126.09",
 		"version" : "4.8.0"

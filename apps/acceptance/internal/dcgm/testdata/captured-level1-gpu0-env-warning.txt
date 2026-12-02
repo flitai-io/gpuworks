@@ -10,24 +10,24 @@ Dcgmi Process Value: 0,1
 Status: Values are consistent
 
 {
-	"DCGM Diagnostic" : 
+	"DCGM Diagnostic" :
 	{
-		"test_categories" : 
+		"test_categories" :
 		[
 			{
 				"category" : "Deployment",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "software",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 0,
 								"status" : "Fail",
-								"warnings" : 
+								"warnings" :
 								[
 									{
 										"error_category" : 8,
@@ -38,15 +38,15 @@ Status: Values are consistent
 								]
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Error getting the SRAM Threshold Count for GPU 0. Status = 0. Value = 9223372036854775794. SRAM Threshold checking was skipped.",
 								"Test runtime: 0.189 seconds"
 							],
 							"status" : "Fail",
-							"warnings" : 
+							"warnings" :
 							[
 								{
 									"error_category" : 8,
@@ -61,10 +61,10 @@ Status: Values are consistent
 			}
 		]
 	},
-	"entity_groups" : 
+	"entity_groups" :
 	[
 		{
-			"entities" : 
+			"entities" :
 			[
 				{
 					"device_id" : "1e78",
@@ -76,7 +76,7 @@ Status: Values are consistent
 			"entity_group_id" : 1
 		}
 	],
-	"metadata" : 
+	"metadata" :
 	{
 		"Driver Version Detected" : "580.126.09",
 		"version" : "4.8.0"

@@ -1,22 +1,22 @@
 {
-	"DCGM Diagnostic" : 
+	"DCGM Diagnostic" :
 	{
-		"test_categories" : 
+		"test_categories" :
 		[
 			{
 				"category" : "Deployment",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "software",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
 								"entity_group_id" : 1,
 								"entity_id" : 1,
 								"status" : "Fail",
-								"warnings" : 
+								"warnings" :
 								[
 									{
 										"error_category" : 8,
@@ -27,15 +27,15 @@
 								]
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Error getting the SRAM Threshold Count for GPU 1. Status = 0. Value = 9223372036854775794. SRAM Threshold checking was skipped.",
 								"Test runtime: 0.034 seconds"
 							],
 							"status" : "Fail",
-							"warnings" : 
+							"warnings" :
 							[
 								{
 									"error_category" : 8,
@@ -50,11 +50,11 @@
 			},
 			{
 				"category" : "Hardware",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "memory",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
@@ -63,9 +63,9 @@
 								"status" : "Skip"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 0.062 seconds"
 							],
@@ -74,7 +74,7 @@
 					},
 					{
 						"name" : "diagnostic",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
@@ -83,9 +83,9 @@
 								"status" : "Skip"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 0.065 seconds"
 							],
@@ -94,7 +94,7 @@
 					},
 					{
 						"name" : "nvbandwidth",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
@@ -103,9 +103,9 @@
 								"status" : "Skip"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 0.063 seconds"
 							],
@@ -116,11 +116,11 @@
 			},
 			{
 				"category" : "Integration",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "pcie",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
@@ -129,9 +129,9 @@
 								"status" : "Skip"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 0.224 seconds"
 							],
@@ -142,11 +142,11 @@
 			},
 			{
 				"category" : "Stress",
-				"tests" : 
+				"tests" :
 				[
 					{
 						"name" : "targeted_stress",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
@@ -155,9 +155,9 @@
 								"status" : "Skip"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 0.059 seconds"
 							],
@@ -166,7 +166,7 @@
 					},
 					{
 						"name" : "targeted_power",
-						"results" : 
+						"results" :
 						[
 							{
 								"entity_group" : "GPU",
@@ -175,9 +175,9 @@
 								"status" : "Skip"
 							}
 						],
-						"test_summary" : 
+						"test_summary" :
 						{
-							"info" : 
+							"info" :
 							[
 								"Test runtime: 0.060 seconds"
 							],
@@ -188,10 +188,10 @@
 			}
 		]
 	},
-	"entity_groups" : 
+	"entity_groups" :
 	[
 		{
-			"entities" : 
+			"entities" :
 			[
 				{
 					"device_id" : "1e04",
@@ -203,7 +203,7 @@
 			"entity_group_id" : 1
 		}
 	],
-	"metadata" : 
+	"metadata" :
 	{
 		"Driver Version Detected" : "580.126.09",
 		"version" : "4.8.0"

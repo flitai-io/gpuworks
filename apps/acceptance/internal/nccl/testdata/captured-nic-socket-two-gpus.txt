@@ -53,7 +53,7 @@ node-a:74:80 [0] NCCL INFO Init timings - ncclCommInitRankConfig: rank 0 nranks 
 #
 #                                                              out-of-place                       in-place
 #       size         count      type   redop    root     time   algbw   busbw  #wrong     time   algbw   busbw  #wrong
-#        (B)    (elements)                               (us)  (GB/s)  (GB/s)             (us)  (GB/s)  (GB/s)        
+#        (B)    (elements)                               (us)  (GB/s)  (GB/s)             (us)  (GB/s)  (GB/s)
            8             2     float     sum      -1node-a:74:89 [0] NCCL INFO [Proxy Progress] Device 0 CPU core 16
 node-a:74:88 [0] NCCL INFO Channel 00/0 : 1[1] -> 0[0] [receive] via NET/Socket/1
 node-a:74:88 [0] NCCL INFO Channel 01/0 : 1[1] -> 0[0] [receive] via NET/Socket/2
@@ -110,8 +110,7 @@ node-a:74:87 [1] NCCL INFO Connected all rings, use ring PXN 0 GDR 0
 node-a:74:92 [0] NCCL INFO comm 0x5606f62896f0 rank 0 nranks 2 cudaDev 0 busId 17000 - Destroy COMPLETE
 node-a:74:92 [1] NCCL INFO comm 0x5606f6309070 rank 1 nranks 2 cudaDev 1 busId 65000 - Destroy COMPLETE
 # Out of bounds values : 0 OK
-# Avg bus bandwidth    : 0.873689 
+# Avg bus bandwidth    : 0.873689
 #
 # Collective test concluded: all_reduce_perf
 #
-
