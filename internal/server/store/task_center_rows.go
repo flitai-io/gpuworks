@@ -45,6 +45,23 @@ func (s *Store) AppJobRunTasks(w taskrow.Window) ([]approw.JobRun, error) {
 	return fillJobRunPlaces(s.reader(), rows)
 }
 
+// AppInstanceNames is the names of the app instances of ids, one read by
+// primary key; an unknown id is absent.
+func (s *Store) AppInstanceNames(ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []AppInstance
+	if err := s.reader().Select("id", "name").Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.ID] = r.Name
+	}
+	return out, nil
+}
+
 // fillJobRunPlaces loads the ranks and cards of runs (not their
 // parameters): two reads by run ID.
 func fillJobRunPlaces(db *gorm.DB, rows []AppJobRun) ([]approw.JobRun, error) {

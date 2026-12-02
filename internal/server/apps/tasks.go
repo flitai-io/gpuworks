@@ -21,6 +21,8 @@ import (
 type JobTaskStore interface {
 	AppJobRunTasks(w taskrow.Window) ([]approw.JobRun, error)
 	AppJobRunList(f approw.JobRunFilter) ([]approw.JobRun, error)
+	// AppInstanceNames is the names of the instances of ids, one read.
+	AppInstanceNames(ids []string) (map[string]string, error)
 }
 
 // jobRunStates is what a run's states are to the task center.
@@ -68,15 +70,21 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 	if err != nil {
 		return nil, err
 	}
-	n := &names{store: p.s.store}
+	instIDs := make([]string, 0, len(runs))
+	for _, run := range runs {
+		instIDs = append(instIDs, run.InstanceID)
+	}
+	instNames, err := js.AppInstanceNames(instIDs)
+	if err != nil {
+		return nil, err
+	}
 	rows := make([]tasks.Row, 0, len(runs))
 	for _, run := range runs {
 		t := dto.Task{
 			Kind: p.Kind(), KindLabel: p.Label(), ID: run.ID, Title: run.App + " / " + run.Job,
 			Link: JobRunPath(run.ID), CreatedAt: run.CreatedAt, StartedAt: tasks.UTC(run.StartedAt),
 		}
-		inst, _ := n.instance(run.InstanceID)
-		t.Parent = &dto.TaskRef{Kind: "app_instance", ID: run.InstanceID, Name: inst.Name}
+		t.Parent = &dto.TaskRef{Kind: "app_instance", ID: run.InstanceID, Name: instNames[run.InstanceID]}
 		jobRunStates.Apply(&t, run.State, run.FinishedAt)
 		if run.State == proto.AppJobFailed {
 			f := failureDTO(run.Code, run.Message, run.ExitCode, "", nil)
