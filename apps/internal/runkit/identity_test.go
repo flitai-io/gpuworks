@@ -49,7 +49,7 @@ func TestVerifyIdentityGoldenVector(t *testing.T) {
 // Apps written in other languages (apps/evalscope's Python verifier) test
 // against testdata/identity_golden.json; it must hold this same vector.
 func TestGoldenVectorFileMatches(t *testing.T) {
-	raw, err := os.ReadFile("testdata/identity_golden.json")
+	raw, err := os.ReadFile("../../../internal/server/appentry/testdata/identity_golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}

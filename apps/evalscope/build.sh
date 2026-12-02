@@ -75,7 +75,7 @@ trap 'rm -rf "$ctx"' EXIT
 
 cp "$here/Dockerfile" "$here/NOTICE" "$here/datasets-bundled.lock.json" "$ctx/"
 # The platform's identity golden vector, which the studio's tests verify against.
-cp "$here/../internal/runkit/testdata/identity_golden.json" "$ctx/identity_golden.json"
+cp "$here/../../internal/server/appentry/testdata/identity_golden.json" "$ctx/identity_golden.json"
 # Bundled datasets source: empty means "download from ModelScope" in the bundled-datasets stage.
 mkdir "$ctx/datasets-source"
 if [[ -n "${EVALSCOPE_DATASETS_SOURCE:-}" ]]; then

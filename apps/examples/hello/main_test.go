@@ -27,7 +27,7 @@ func TestVerifyAcceptsTheGoldenVectors(t *testing.T) {
 			Header string `json:"header"`
 		} `json:"app_call"`
 	}
-	b, err := os.ReadFile(filepath.Join("..", "..", "internal", "runkit", "testdata", "identity_golden.json"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "internal", "server", "appentry", "testdata", "identity_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

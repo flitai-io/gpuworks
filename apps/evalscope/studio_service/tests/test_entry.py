@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # The platform's golden vector: apps/internal/runkit/testdata/identity_golden.json in the repository;
 # the image build copies it next to studio_service/.
 GOLDEN_CANDIDATES = (
-    os.path.join(HERE, '..', '..', '..', 'internal', 'runkit', 'testdata', 'identity_golden.json'),
+    os.path.join(HERE, '..', '..', '..', '..', 'internal', 'server', 'appentry', 'testdata', 'identity_golden.json'),
     os.path.join(HERE, '..', '..', 'identity_golden.json'),
 )
 

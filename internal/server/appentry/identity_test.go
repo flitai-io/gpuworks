@@ -9,7 +9,7 @@ import (
 )
 
 // The golden vector of the identity header, shared with
-// apps/internal/runkit's verifier (and documented for apps in any
+// the verifiers of apps (and documented for apps in any
 // language): the same secret, identity and header on both sides.
 const (
 	goldenSecret = "6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c"
@@ -19,7 +19,7 @@ const (
 var goldenIdentity = Identity{UserID: 7, Username: "alice", Role: "admin", Instance: "notes", IssuedAt: 1796126400, Expires: 1796126460}
 
 // The app-call vector, shared with the verifiers as well
-// (apps/internal/runkit/testdata/identity_golden.json "app_call").
+// (testdata/identity_golden.json "app_call").
 const goldenAppHeader = "eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg"
 
 func TestIdentityGoldenVectorOfAnAppCall(t *testing.T) {
