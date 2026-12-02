@@ -44,7 +44,7 @@ func TestJobRunFromImportToItsEnd(t *testing.T) {
 	catalog := decode[dto.List[dto.AppCatalogEntry]](t, resp, http.StatusOK)
 	burn := slices.IndexFunc(catalog.Items, func(e dto.AppCatalogEntry) bool { return e.Name == "acceptance" })
 	if burn < 0 || catalog.Items[burn].Source != "builtin" || catalog.Items[burn].Removable ||
-		len(catalog.Items[burn].Jobs) != 2 || catalog.Items[burn].Jobs[0].Name != "burn" {
+		len(catalog.Items[burn].Jobs) != 8 || catalog.Items[burn].Jobs[1].Name != "burn" {
 		t.Fatalf("catalog = %+v", catalog.Items)
 	}
 	compose, err := os.ReadFile("../../../apps/acceptance/compose.yaml")

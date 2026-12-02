@@ -1,0 +1,156 @@
+{
+	"DCGM Diagnostic" :
+	{
+		"test_categories" :
+		[
+			{
+				"category" : "Deployment",
+				"tests" :
+				[
+					{
+						"name" : "software",
+						"results" :
+						[
+							{
+								"entity_group" : "GPU",
+								"entity_group_id" : 1,
+								"entity_id" : 0,
+								"status" : "Fail",
+								"warnings" :
+								[
+									{
+										"error_category" : 8,
+										"error_id" : 29,
+										"error_severity" : 5,
+										"warning" : "Persistence Mode: Persistence mode for GPU 0 is disabled. Enable persistence mode by running \"nvidia-smi -i <gpuId> -pm 1 \" as root."
+									}
+								]
+							}
+						],
+						"test_summary" :
+						{
+							"info" :
+							[
+								"Error getting the SRAM Threshold Count for GPU 0. Status = 0. Value = 9223372036854775794. SRAM Threshold checking was skipped.",
+								"Test runtime: 0.187 seconds"
+							],
+							"status" : "Fail",
+							"warnings" :
+							[
+								{
+									"error_category" : 8,
+									"error_id" : 29,
+									"error_severity" : 5,
+									"warning" : "Persistence Mode: Persistence mode for GPU 0 is disabled. Enable persistence mode by running \"nvidia-smi -i <gpuId> -pm 1 \" as root."
+								}
+							]
+						}
+					}
+				]
+			},
+			{
+				"category" : "Hardware",
+				"tests" :
+				[
+					{
+						"name" : "memory",
+						"results" :
+						[
+							{
+								"entity_group" : "GPU",
+								"entity_group_id" : 1,
+								"entity_id" : 0,
+								"info" :
+								[
+									"Allocated 46907924085 bytes (98.6%)"
+								],
+								"status" : "Pass"
+							}
+						],
+						"test_summary" :
+						{
+							"info" :
+							[
+								"Test runtime: 5.441 seconds"
+							],
+							"status" : "Pass"
+						}
+					}
+				]
+			},
+			{
+				"category" : "Integration",
+				"tests" :
+				[
+					{
+						"name" : "pcie",
+						"results" :
+						[
+							{
+								"entity_group" : "GPU",
+								"entity_group_id" : 1,
+								"entity_id" : 0,
+								"info" :
+								[
+									"GPU to Host bandwidth:\t\t6.61 GB/s",
+									"Host to GPU bandwidth:\t\t3.37 GB/s",
+									"bidirectional bandwidth:\t11.33 GB/s",
+									"GPU to Host latency:\t\t1.854 us",
+									"Host to GPU latency:\t\t1.934 us",
+									"bidirectional latency:\t\t3.492 us"
+								],
+								"status" : "Fail",
+								"warnings" :
+								[
+									{
+										"error_category" : 13,
+										"error_id" : 46,
+										"error_severity" : 5,
+										"warning" : "GPU 0 is running at PCI link width 8X, which is below the minimum allowed link width of 16 (parameter 'min_pci_width') Check DCGM and system configuration. This error may be eliminated with an updated configuration."
+									}
+								]
+							}
+						],
+						"test_summary" :
+						{
+							"info" :
+							[
+								"Test runtime: 6.020 seconds"
+							],
+							"status" : "Fail",
+							"warnings" :
+							[
+								{
+									"error_category" : 13,
+									"error_id" : 46,
+									"error_severity" : 5,
+									"warning" : "GPU 0 is running at PCI link width 8X, which is below the minimum allowed link width of 16 (parameter 'min_pci_width') Check DCGM and system configuration. This error may be eliminated with an updated configuration."
+								}
+							]
+						}
+					}
+				]
+			}
+		]
+	},
+	"entity_groups" :
+	[
+		{
+			"entities" :
+			[
+				{
+					"device_id" : "1e78",
+					"entity_id" : 0,
+					"serial_num" : "0000000000000"
+				}
+			],
+			"entity_group" : "GPU",
+			"entity_group_id" : 1
+		}
+	],
+	"metadata" :
+	{
+		"Driver Version Detected" : "580.126.09",
+		"version" : "4.8.0"
+	}
+}

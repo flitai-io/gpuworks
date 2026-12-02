@@ -1,0 +1,47 @@
+{
+	"nvbandwidth" :
+	{
+		"CUDA Runtime Version" : 13000,
+		"Driver Version" : "580.126.09",
+		"GPU Device list" : null,
+		"git_version" : "v0.9",
+		"testcases" :
+		[
+			{
+				"bandwidth_description" : "memcpy CE CPU(row) -> GPU(column) bandwidth (GB/s)",
+				"bandwidth_matrix" :
+				[
+					[
+						"6.26807",
+						"6.21519"
+					]
+				],
+				"name" : "host_to_device_memcpy_ce",
+				"status" : "Passed",
+				"sum" : 12.483262557
+			},
+			{
+				"bandwidth_description" : "memcpy CE CPU(row) <- GPU(column) bandwidth (GB/s)",
+				"bandwidth_matrix" :
+				[
+					[
+						"6.60708",
+						"6.60832"
+					]
+				],
+				"name" : "device_to_host_memcpy_ce",
+				"status" : "Passed",
+				"sum" : 13.215406091000002
+			},
+			{
+				"name" : "device_to_device_memcpy_read_ce",
+				"status" : "Waived"
+			},
+			{
+				"name" : "device_to_device_memcpy_write_ce",
+				"status" : "Waived"
+			}
+		],
+		"version" : "v0.9"
+	}
+}

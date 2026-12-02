@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 //go:embed web
@@ -38,6 +39,20 @@ type Viewer struct {
 	Title    Text
 	// Messages are strings of the list page beyond the shared ones.
 	Messages map[string]Text
+	// Home, when set, serves the entry's root; the run list is then only
+	// at runs. Routes registers further pages on the same mux, each
+	// pattern under base.
+	Home   http.Handler
+	Routes func(mux *http.ServeMux, base string)
+	// Nav are the links of the page header after the app's title.
+	Nav []NavLink
+}
+
+// NavLink is one link of the page header: a path below the base and its
+// text.
+type NavLink struct {
+	Path  string
+	Title Text
 }
 
 // Log tail shown on a detail page.
@@ -92,7 +107,25 @@ type pageCommon struct {
 	T         map[string]string
 	AppTitle  string
 	PageTitle string
+	Hints     Hints
+	Nav       []NavItem
 }
+
+// NavItem is a header link in the page's language.
+type NavItem struct {
+	Href  string
+	Title string
+}
+
+// Href is path below the base with the page's hints.
+func (p pageCommon) Href(path string) string { return p.Hints.Link(p.Base, path) }
+
+// When is t in the page's time zone.
+func (p pageCommon) When(t time.Time) string { return p.Hints.Time(t) }
+
+// PageCommon is the shared part of every page's data, for the pages of
+// other packages drawn in the shared layout.
+type PageCommon = pageCommon
 
 // Handler builds the HTTP handler. It fails when BasePath is not a clean
 // absolute path, a kind is incomplete or a template does not parse.
@@ -132,13 +165,21 @@ func (v *Viewer) Handler() (http.Handler, error) {
 	h := &viewerHandler{v: v, base: base, list: list, details: details}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+base+"{$}", h.listHTML)
+	if v.Home != nil {
+		mux.Handle("GET "+base+"{$}", v.Home)
+	} else {
+		mux.HandleFunc("GET "+base+"{$}", h.listHTML)
+	}
+	mux.HandleFunc("GET "+base+"runs", h.listHTML)
 	mux.HandleFunc("GET "+base+"runs/{id}", h.detailHTML)
 	mux.HandleFunc("GET "+base+"run", h.runByQuery)
 	mux.HandleFunc("GET "+base+"api/runs", h.listJSON)
 	mux.HandleFunc("GET "+base+"api/runs/{id}", h.detailJSON)
 	mux.HandleFunc("GET "+base+"healthz", healthz)
 	mux.Handle("GET "+base+"static/", http.StripPrefix(base+"static/", http.FileServerFS(static)))
+	if v.Routes != nil {
+		v.Routes(mux, base)
+	}
 	if base != "/" {
 		// The entry may be opened without its trailing slash; relative to
 		// that URL the page's links would resolve one level up.
@@ -204,13 +245,39 @@ type viewerHandler struct {
 	details map[string]*template.Template
 }
 
-func (h *viewerHandler) common(lang, pageTitle string, kindMessages map[string]Text) pageCommon {
-	t := messages(lang, h.v.Messages, kindMessages)
+func (h *viewerHandler) common(r *http.Request, pageTitle string, more ...map[string]Text) pageCommon {
+	hints := ReadHints(r)
+	lang := hints.Language(r)
+	t := messages(lang, append([]map[string]Text{h.v.Messages}, more...)...)
 	title := h.v.Title.In(lang)
 	if pageTitle == "" {
 		pageTitle = title
 	}
-	return pageCommon{Base: h.base, Lang: lang, T: t, AppTitle: title, PageTitle: pageTitle}
+	p := pageCommon{Base: h.base, Lang: lang, T: t, AppTitle: title, PageTitle: pageTitle, Hints: hints}
+	for _, n := range h.v.Nav {
+		p.Nav = append(p.Nav, NavItem{Href: p.Href(n.Path), Title: n.Title.In(lang)})
+	}
+	return p
+}
+
+// Common is the shared part of a page drawn by another package for r: the
+// base, the hints, the language, the header links and the strings (the
+// shared ones, then the viewer's, then more).
+func (v *Viewer) Common(r *http.Request, pageTitle string, more ...map[string]Text) PageCommon {
+	base, _ := NormalizeBasePath(v.BasePath)
+	return (&viewerHandler{v: v, base: base}).common(r, pageTitle, more...)
+}
+
+// Render draws a page of another package: t is parsed over
+// LayoutTemplate and data embeds PageCommon.
+func Render(w http.ResponseWriter, t *template.Template, data any) { render(w, t, data) }
+
+// LayoutTemplate is the shared layout with the shared template functions
+// and funcs, for another package to parse its pages over.
+func LayoutTemplate(funcs template.FuncMap) (*template.Template, error) {
+	all := templateFuncs()
+	maps.Copy(all, funcs)
+	return template.New("layout").Funcs(all).ParseFS(webFS, "web/layout.html")
 }
 
 func summarize(e Entry) Summary {
@@ -241,8 +308,8 @@ func (h *viewerHandler) listHTML(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read the runs", http.StatusInternalServerError)
 		return
 	}
-	lang := PickLanguage(r.Header.Get("Accept-Language"))
-	page := ListPage{pageCommon: h.common(lang, "", nil), Filter: job}
+	page := ListPage{pageCommon: h.common(r, ""), Filter: job}
+	lang := page.Lang
 	for _, k := range h.v.Store.Kinds {
 		page.Kinds = append(page.Kinds, KindLink{Job: k.Job, Title: k.Title.In(lang), Selected: k.Job == job})
 	}
@@ -259,10 +326,10 @@ func (h *viewerHandler) detailHTML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lines, _ := h.v.Store.LogTail(e.Kind.Job, e.ID, tailBytes, tailLines)
-	lang := PickLanguage(r.Header.Get("Accept-Language"))
+	common := h.common(r, e.ID, e.Kind.Messages)
 	page := DetailPage{
-		pageCommon: h.common(lang, e.ID, e.Kind.Messages),
-		ID:         e.ID, Kind: e.Kind.Job, KindTitle: e.Kind.Title.In(lang),
+		pageCommon: common,
+		ID:         e.ID, Kind: e.Kind.Job, KindTitle: e.Kind.Title.In(common.Lang),
 		Header: e.Header, Result: e.Result,
 		Summary: summarize(e), Finished: e.Finished(), Log: lines,
 	}
@@ -278,11 +345,7 @@ func (h *viewerHandler) runByQuery(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "run not found", http.StatusNotFound)
 		return
 	}
-	target := h.base + "runs/" + url.PathEscape(id)
-	if lang := r.URL.Query().Get("lang"); lang == "en" || lang == "zh" {
-		target += "?lang=" + lang
-	}
-	http.Redirect(w, r, target, http.StatusFound)
+	http.Redirect(w, r, ReadHints(r).Link(h.base, "runs/"+url.PathEscape(id)), http.StatusFound)
 }
 
 // get loads the run named in the path; it answers 404 itself for an id that
@@ -361,3 +424,15 @@ func render(w http.ResponseWriter, t *template.Template, data any) {
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(buf.String()))
 }
+
+// StaticFS is the shared stylesheet and other static files.
+func StaticFS() fs.FS {
+	sub, err := fs.Sub(webFS, "web/static")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+// TemplateFuncs are the shared template functions.
+func TemplateFuncs() template.FuncMap { return templateFuncs() }

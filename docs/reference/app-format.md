@@ -193,7 +193,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 ```yaml
 services:
   web:
-    image: gpuworks/app-acceptance:0.3.0
+    image: gpuworks/app-acceptance:0.4.0
     environment:
       GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
     x-gpuworks:

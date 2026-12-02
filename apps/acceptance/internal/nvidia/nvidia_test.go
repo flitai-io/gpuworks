@@ -110,3 +110,29 @@ cat <<'EOF'
 		t.Fatal("a hanging nvidia-smi was not timed out")
 	}
 }
+
+// A privileged container sees every GPU of the host while the platform's
+// CUDA_VISIBLE_DEVICES counts the granted cards from 0 (checked on a node:
+// docker --privileged --gpus device=1 lists both cards): the granted cards
+// are then their host indexes, which the tool must be given instead.
+func TestHostView(t *testing.T) {
+	if v, ok := HostView(env(map[string]string{"GPUWORKS_GPU_INDEXES": "1", "CUDA_VISIBLE_DEVICES": "0"}), 2); !ok || v != "1" {
+		t.Fatalf("host view %q %v", v, ok)
+	}
+	if _, ok := HostView(env(map[string]string{"GPUWORKS_GPU_INDEXES": "0,1"}), 2); ok {
+		t.Fatal("granted view taken for the host's")
+	}
+	if _, ok := HostView(env(nil), 8); ok {
+		t.Fatal("off the platform")
+	}
+	all, _ := ParseQuery("0, Quadro RTX 8000, GPU-a\n1, NVIDIA GeForce RTX 2080 Ti, GPU-b\n")
+	v, _ := HostView(env(map[string]string{"GPUWORKS_GPU_INDEXES": "1"}), len(all))
+	if got := ApplyVisible(all, v); len(got) != 1 || got[0].UUID != "GPU-b" || got[0].Index != 0 {
+		t.Fatalf("selected %+v", got)
+	}
+	smi := fakeSMI(t, `printf '0, Quadro RTX 8000, GPU-a\n1, NVIDIA GeForce RTX 2080 Ti, GPU-b\n'`)
+	devs, visible, err := Prober{SMI: smi}.View(context.Background(), env(map[string]string{"GPUWORKS_GPU_INDEXES": "1", "CUDA_VISIBLE_DEVICES": "0"}))
+	if err != nil || visible != "1" || len(devs) != 1 || devs[0].UUID != "GPU-b" {
+		t.Fatalf("view %+v %q %v", devs, visible, err)
+	}
+}

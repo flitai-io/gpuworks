@@ -13,6 +13,7 @@ const (
 	reasonGPUDied      = "GPU_DIED"
 	reasonGPUNoWork    = "GPU_NO_WORK"
 	reasonGPUNotTested = "GPU_NOT_TESTED"
+	reasonGPUTooHot    = "GPU_TOO_HOT"
 )
 
 // GPUResult is one device in the run record.
@@ -38,7 +39,7 @@ type GPUResult struct {
 // judge turns what the tool printed and how it exited into per-device
 // results and the run's status. The tool's exit code alone is not enough:
 // gpu-burn exits 0 with FAULTY GPUs.
-func judge(devices []kit.Device, rep BurnReport, exitCode int) ([]GPUResult, kit.Status, string, string) {
+func judge(devices []kit.Device, rep BurnReport, exitCode int, maxTempC int) ([]GPUResult, kit.Status, string, string) {
 	byIndex := map[int]GPUReport{}
 	for _, g := range rep.GPUs {
 		byIndex[g.Index] = g
@@ -75,6 +76,8 @@ func judge(devices []kit.Device, rep BurnReport, exitCode int) ([]GPUResult, kit
 			reason, problem = reasonGPUNotTested, "the tool gave no final verdict for this GPU"
 		case g.Iterations <= 0:
 			reason, problem = reasonGPUNoWork, "no work completed on this GPU"
+		case maxTempC > 0 && g.PeakTempC != nil && *g.PeakTempC > maxTempC:
+			reason, problem = reasonGPUTooHot, fmt.Sprintf("peak temperature %d °C is above %d °C", *g.PeakTempC, maxTempC)
 		}
 		res.Passed = reason == "" && g.Verdict == VerdictOK
 		if reason != "" {

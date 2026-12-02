@@ -8,6 +8,7 @@
   <dt>{{$.T.duration_s}}</dt><dd>{{.DurationSeconds}}</dd>
   <dt>{{$.T.memory_pct}}</dt><dd>{{.MemoryPercent}}</dd>
   <dt>{{$.T.precision}}</dt><dd>{{.Precision}}</dd>
+  <dt>{{$.T.max_temp}}</dt><dd>{{if .MaxTempC}}{{.MaxTempC}}{{else}}-{{end}}</dd>
 </dl>
 {{end}}
 {{if .GPUs}}

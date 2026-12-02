@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"gpuworks.ai/gpuworks/apps/acceptance/internal/nvidia"
 	"gpuworks.ai/gpuworks/apps/acceptance/internal/kit"
+	"gpuworks.ai/gpuworks/apps/acceptance/internal/nvidia"
 )
 
 // The test binary doubles as the fake nvidia-smi and the fake gpu_burn
@@ -164,13 +164,13 @@ func TestBurnPasses(t *testing.T) {
 	if r.ToolExitCode == nil || *r.ToolExitCode != 0 {
 		t.Fatalf("tool exit code %v", r.ToolExitCode)
 	}
-	if *r.Params != (Params{DurationSeconds: 600, MemoryPercent: 90, Precision: "single"}) {
+	if *r.Params != (Params{DurationSeconds: 60, MemoryPercent: 90, Precision: "single"}) {
 		t.Fatalf("params %+v", *r.Params)
 	}
 	if len(r.GPUs) != 2 || r.GPUs[1].Name != "NVIDIA GeForce RTX 4090" || r.GPUs[1].UUID != "GPU-ef3a2d12-f399-d913-4c15-65015ff34fc2" || !r.GPUs[1].Passed {
 		t.Fatalf("gpus %+v", r.GPUs)
 	}
-	if got := strings.Join(f.toolArgs(), " "); got != "-m 90% -stts 5 600" {
+	if got := strings.Join(f.toolArgs(), " "); got != "-m 90% -stts 5 60" {
 		t.Fatalf("gpu_burn args %q", got)
 	}
 	// The progress went to stdout (the platform's log) and to output.log.

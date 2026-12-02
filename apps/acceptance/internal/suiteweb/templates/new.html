@@ -1,0 +1,52 @@
+{{define "content"}}
+<h1>{{.T.new_suite}}</h1>
+{{if not .OnPlatform}}
+<p class="notice">{{.T.needs_platform}}</p>
+{{else}}
+{{with .Error}}<p class="error-box">{{$.T.platform_error}}: {{.}}</p>{{end}}
+{{with .PresetsErr}}<p class="error-box">{{$.T.presets_error}}: {{.}}</p>{{end}}
+{{with .Problem}}<p class="error-box">{{$.T.invalid}}: {{.}}</p>{{end}}
+<nav class="kinds">{{.T.preset}}:
+{{range .Presets}} · {{if eq .Name $.Preset}}<strong>{{title $.Lang .Title}}</strong>{{else}}<a href="{{$.Href (printf "new?preset=%s" .Name)}}">{{title $.Lang .Title}}</a>{{end}}{{end}}
+ · {{if eq .Preset "custom"}}<strong>{{.T.custom}}</strong>{{else}}<a href="{{.Href "new?preset=custom"}}">{{.T.custom}}</a>{{end}}
+</nav>
+{{range .Presets}}{{if eq .Name $.Preset}}<p class="note">{{title $.Lang .Description}}</p>{{end}}{{end}}
+{{if eq .Preset "custom"}}<p class="note">{{.T.custom_desc}}</p>{{end}}
+
+<form class="suite" method="post" action="{{.Href "suites"}}">
+<input type="hidden" name="preset" value="{{.Preset}}">
+<fieldset>
+<legend>{{.T.targets}}</legend>
+<p class="note">{{.T.targets_hint}}</p>
+{{range .Nodes}}<div><label><input type="checkbox" name="node" value="{{.NodeUUID}}"{{if .Checked}} checked{{end}}{{if not .Online}} disabled{{end}}> {{.NodeName}}</label>
+<span class="label">{{.AcceleratorVendor}} · {{.Idle}}/{{len .GPUs}} {{$.T.gpus_idle}}{{if not .Online}} · {{$.T.offline}}{{end}}</span></div>
+{{else}}<p class="note">{{.T.no_nodes}}</p>{{end}}
+</fieldset>
+
+<fieldset>
+<legend>{{.T.steps}}</legend>
+{{range .Steps}}<div class="step">
+<label><input type="checkbox" name="step" value="{{.Index}}"{{if .Included}} checked{{end}}> <strong>{{title $.Lang .Title}}</strong></label>
+<span class="label">{{.Step.ID}} · {{if eq .Step.Scope "cluster"}}{{$.T.scope_cluster}}{{else}}{{$.T.scope_per_node}}{{end}}{{with .Step.Needs}} · {{$.T.needs}} {{range $i, $n := .}}{{if $i}}, {{end}}{{$n}}{{end}}{{end}}</span>
+{{if eq .Step.Scope "per_node"}}<label class="label"><input type="checkbox" name="stop.{{.Index}}"{{if .Step.StopNodeOnFail}} checked{{end}}> {{$.T.stop_on_fail}}</label>{{end}}
+<div class="params">
+{{$i := .Index}}{{range .Params}}<label title="{{title $.Lang .Description}}">{{if .Title.EN}}{{title $.Lang .Title}}{{else}}{{.Name}}{{end}}
+{{if eq .Type "enum"}}<select name="p.{{$i}}.{{.Name}}">{{$v := .Value}}{{range .Options}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>
+{{else if eq .Type "bool"}}<select name="p.{{$i}}.{{.Name}}"><option value="true"{{if eq .Value "true"}} selected{{end}}>true</option><option value="false"{{if eq .Value "false"}} selected{{end}}>false</option></select>
+{{else if or (eq .Type "int") (eq .Type "number")}}<input type="number" name="p.{{$i}}.{{.Name}}" value="{{.Value}}"{{if eq .Type "number"}} step="any"{{end}}{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}}>
+{{else}}<input type="text" name="p.{{$i}}.{{.Name}}" value="{{.Value}}">{{end}}
+</label>{{end}}
+</div>
+</div>
+{{end}}
+</fieldset>
+
+<fieldset>
+<legend>{{.T.busy_wait}}</legend>
+<input type="number" name="busy_wait" min="1" max="10080" value="{{.BusyWait}}">
+<p class="note">{{.T.busy_wait_hint}}</p>
+</fieldset>
+<button class="primary" type="submit">{{.T.start}}</button>
+</form>
+{{end}}
+{{end}}

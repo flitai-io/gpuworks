@@ -239,7 +239,7 @@ func TestViewerUnderEachBasePath(t *testing.T) {
 			if iu < 0 || io < 0 || ip < 0 || iu > io || io > ip {
 				t.Errorf("runs are not newest first across kinds: %d %d %d", iu, io, ip)
 			}
-			for _, want := range []string{`href="` + base + `?kind=other">其他类</a>`, `href="` + base + `?kind=job">任务类</a>`, "4 KiB", "<strong>全部</strong>"} {
+			for _, want := range []string{`href="` + base + `runs?kind=other">其他类</a>`, `href="` + base + `runs?kind=job">任务类</a>`, "4 KiB", "<strong>全部</strong>"} {
 				if !strings.Contains(list.body, want) {
 					t.Errorf("list lacks %s", want)
 				}

@@ -38,6 +38,14 @@ type Prober struct {
 // lists them in; tools are started with that order). An empty list with a
 // nil error means nvidia-smi ran and no GPU is visible.
 func (p Prober) Devices(ctx context.Context, lookup func(string) (string, bool)) ([]kit.Device, error) {
+	devs, _, err := p.View(ctx, lookup)
+	return devs, err
+}
+
+// View is Devices and, when the container sees the host's GPUs
+// (HostView), the CUDA_VISIBLE_DEVICES the tool must be given to use the
+// same ones; "" otherwise.
+func (p Prober) View(ctx context.Context, lookup func(string) (string, bool)) ([]kit.Device, string, error) {
 	smi := p.SMI
 	if smi == "" {
 		smi = DefaultSMI
@@ -50,7 +58,7 @@ func (p Prober) Devices(ctx context.Context, lookup func(string) (string, bool))
 	defer cancel()
 	out, err := exec.CommandContext(ctx, smi, "--query-gpu=index,name,uuid", "--format=csv,noheader").Output()
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrNoSMI
+		return nil, "", ErrNoSMI
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -59,19 +67,42 @@ func (p Prober) Devices(ctx context.Context, lookup func(string) (string, bool))
 			if msg == "" {
 				msg = strings.TrimSpace(string(exitErr.Stderr))
 			}
-			return nil, fmt.Errorf("nvidia-smi exited with %d: %s", exitErr.ExitCode(), firstLine(msg))
+			return nil, "", fmt.Errorf("nvidia-smi exited with %d: %s", exitErr.ExitCode(), firstLine(msg))
 		}
-		return nil, fmt.Errorf("nvidia-smi: %w", err)
+		return nil, "", fmt.Errorf("nvidia-smi: %w", err)
 	}
 	all, err := ParseQuery(string(out))
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	if host, ok := HostView(lookup, len(all)); ok {
+		return ApplyVisible(all, host), host, nil
 	}
 	visible, set := lookup("CUDA_VISIBLE_DEVICES")
 	if !set {
-		return all, nil
+		return all, "", nil
 	}
-	return ApplyVisible(all, visible), nil
+	return ApplyVisible(all, visible), "", nil
+}
+
+// HostView reports whether the container sees more GPUs (seen) than the
+// platform granted the job, as a privileged container sees the host's:
+// the platform's CUDA_VISIBLE_DEVICES counts the granted cards from 0 as
+// if only they were there, which would select the host's first cards
+// instead. Then the granted cards are their host indexes
+// ($GPUWORKS_GPU_INDEXES, in the host's order), and the tool must be given
+// them as its CUDA_VISIBLE_DEVICES.
+func HostView(lookup func(string) (string, bool), seen int) (string, bool) {
+	raw, _ := lookup("GPUWORKS_GPU_INDEXES")
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false
+	}
+	n := len(strings.Split(raw, ","))
+	if seen <= n {
+		return "", false
+	}
+	return strings.ReplaceAll(raw, " ", ""), true
 }
 
 // ParseQuery reads `nvidia-smi --query-gpu=index,name,uuid

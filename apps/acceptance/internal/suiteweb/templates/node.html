@@ -1,0 +1,21 @@
+{{define "head"}}{{if .Running}}<meta http-equiv="refresh" content="10">{{end}}{{end}}
+{{define "content"}}
+<h1>{{.T.node}} {{.Node.Name}}</h1>
+<p class="links"><a href="{{.Href (printf "suite?id=%s" .Report.Suite.Def.ID)}}">{{.T.back_suite}}</a></p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>{{.T.step}}</th><th>{{.T.result}}</th><th>{{.T.cards}}</th><th>{{.T.message}}</th><th>{{.T.links}}</th></tr></thead>
+<tbody>
+{{range .Row.Cells}}<tr>
+<td>{{.Step}}</td>
+<td><span class="badge {{checkClass .Status}}">{{statusText $.T .Status}}</span>{{with .Headline}} {{title $.Lang .Label}}: {{metric .Value .Unit}}{{end}}</td>
+<td>{{gpus .GPUIndexes}}</td>
+<td>{{reason $.Lang .Reason .ReasonParams}}</td>
+<td>{{with .RunID}}<a href="{{$.Href (printf "runs/%s" .)}}">{{$.T.app_run}}</a>{{if $.ConsoleLinks}} · <a href="/tasks/job-runs/{{.}}" target="_top">{{$.T.console_run}}</a>{{end}}{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+<h2>{{.T.node_checks}}</h2>
+{{template "gpuchecks" (gpuView .T .Lang .GPUs)}}
+{{end}}

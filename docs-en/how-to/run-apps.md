@@ -47,11 +47,22 @@ The side menu's "Apps" group has two entries: "App center" (`/apps/catalog`) and
 
 ### Built-in apps
 
-The server ships the first-party apps `acceptance` (acceptance tests: job `burn` burns in the GPUs, job `all-reduce` tests collective communication, one page lists the runs of both) and `evalscope` (EvalScope model evaluation, see the example under opening an instance's web interface); their compose files are compiled into the server, and their source is in the repository's `apps/` directory. The server installs them at every start: source `builtin`, granted every permission they declare; when a file changed (the server was upgraded) the app is replaced and its instances get a new generation, their containers recreated from the new content; an unchanged file changes nothing. When an administrator has imported an app of the same name, the built-in app does not overwrite it, and the server logs that it skipped it.
+The server ships the first-party apps `acceptance` (acceptance tests: DCGM diagnostics, GPU burn-in, memcpy bandwidth, NCCL within a node, through its network adapters and across nodes, storage and CPU/memory, one job each; its page runs them over many nodes at once as suites, see [Acceptance suites](#验收套件)) and `evalscope` (EvalScope model evaluation, see the example under opening an instance's web interface); their compose files are compiled into the server, and their source is in the repository's `apps/` directory. The server installs them at every start: source `builtin`, granted every permission they declare; when a file changed (the server was upgraded) the app is replaced and its instances get a new generation, their containers recreated from the new content; an unchanged file changes nothing. When an administrator has imported an app of the same name, the built-in app does not overwrite it, and the server logs that it skipped it.
 
 When a newer server no longer ships a built-in app: one without instances is uninstalled; one that still has instances is kept, its instances keep running, `removable` becomes `true`, and once all its instances are deleted it can be uninstalled like an imported app.
 
 The built-in apps' images (`gpuworks/app-acceptance:<version>`, `gpuworks/app-evalscope:<version>`) must be pullable from the nodes; when the pull fails, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. In an offline site, first configure a pull source in the pull settings that has these images.
+
+### Acceptance suites
+
+The page of `acceptance` (the view **Suites**) runs many acceptance tests over many nodes as one action, a **suite**: pick a preset (`quick`, about five minutes: DCGM level 1, a 60-second burn-in, NCCL within the node; `standard`: DCGM level 2, a ten-minute burn-in, memcpy bandwidth, NCCL within the node and through its network adapters, storage, CPU/memory, then NCCL across the nodes that passed; `full`: every test, longer), or **Custom** and tick the tests; adjust parameters and thresholds (the form's titles, defaults and bounds are the same dictionary as the console's job form), tick the target nodes, and click **Start suite**.
+
+- Per-node tests run in parallel across nodes and in order on a node, each on all of the node's idle cards (the storage and CPU tests take none); when a step fails and is set to stop the node's later tests, they are skipped on that node. The cross-node `nccl-multi` runs after every per-node test has ended, over the nodes that passed what it needs (at least two); when their idle card counts differ, every rank is trimmed to the smallest and the report says so.
+- When cards are busy (the platform answers 409) a step is retried with a backoff, and skipped on that node after the wait set on the form.
+- A suite is one run group on the platform (named by the suite's ID); **Cancel suite** cancels the group. After the app restarts it resumes its unfinished suites from the group's run states without starting any run twice.
+- The report shows a node by test matrix, a list of failures and warnings (node, host GPU index, check, measured value and threshold, code, links to the app's record of the run and the console's job run page), every node's checks by GPU, and exports as JSON and as a printable self-contained HTML page. Other apps read suites through `GET /api/suites` and `GET /api/suites/{id}`.
+
+Presets are data: on first start the app copies `presets.json` into the app's data directory, where an administrator can edit it (for example to set thresholds such as `MIN_BUSBW_GBS` per hardware class). `dcgm-diag` fetches a pinned DCGM from NVIDIA's repository on its first run (its binary license does not allow shipping it in the image); offline sites point the parameter `DCGM_REPO` at a mirror. `nccl-nic` needs the `privileged` permission (a single-node job reaches RDMA adapters only as a privileged container), which a built-in app is granted. The tests, their parameters and what passes are in the app directory's `README.md`.
 
 ## Approving an app's permissions
 
@@ -347,7 +358,8 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 580b136a5c335d1480b10052c14d27f071854e15b64a7da9bdb3cef1ef1f95c9 # Install Apps and Run Instances -->
 <!-- translation-source-sha256: 172a3129fbeea2919cab142ca373ef7d2788d07263ccf0741ed00edc674e11a7 ## In the console -->
 <!-- translation-source-sha256: e6117ad78c06e11fb83cde25f4d6475e36ea8423a4357fcbffcee3b6b3ab55e8 ## Install an app -->
-<!-- translation-source-sha256: 0873287ce4b1c077e53a7e02efc5b972cbc8569f03d49861e1fb02936099ae6f ### Built-in apps -->
+<!-- translation-source-sha256: 8eab89a2b7263d9eb5c5b452bd768e3c7032739fde129dca9fed90ca8ffdcff9 ### Built-in apps -->
+<!-- translation-source-sha256: ccef7130f991b5cf4be0912b2212a975d7e6a506c4275a6794b2f42f4356feae ### Acceptance suites -->
 <!-- translation-source-sha256: 2e8dafe55a7a19903204241d65ce544b27058c8f5ab1b0bfa6146047d271a0c0 ## Approving an app's permissions -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: c2a056cd396974f6bb81554c2aca8541a55611acbd2d0af8d09f6723581163f4 ## Open an instance's web interface -->

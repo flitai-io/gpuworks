@@ -144,12 +144,12 @@ func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 	}
 	inst := decode[dto.AppInstance](t, resp, http.StatusCreated)
 
-	resp, err = api.Get("/api/v1/app-instances/" + inst.ID + "/job-options?job=all-reduce")
+	resp, err = api.Get("/api/v1/app-instances/" + inst.ID + "/job-options?job=nccl-multi")
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts := decode[dto.AppJobOptions](t, resp, http.StatusOK)
-	if opts.NodesMin != 1 || opts.NodesMax != 64 || len(opts.Nodes) != 2 || len(opts.NetworkGroups) != 1 || opts.NetworkGroups[0].Key != "management" {
+	if opts.NodesMin != 2 || opts.NodesMax != 64 || len(opts.Nodes) != 2 || len(opts.NetworkGroups) != 1 || opts.NetworkGroups[0].Key != "management" {
 		t.Fatalf("options = %+v", opts)
 	}
 	for _, n := range opts.Nodes {
@@ -160,7 +160,7 @@ func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 
 	start := func() dto.AppJobRun {
 		t.Helper()
-		raw, _ := json.Marshal(dto.AppJobRunCreateRequest{Job: "all-reduce", Params: map[string]string{"MAX_BYTES": "1M"}, Ranks: []dto.AppJobRankPlacement{
+		raw, _ := json.Marshal(dto.AppJobRunCreateRequest{Job: "nccl-multi", Params: map[string]string{"MAX_BYTES": "1M"}, Ranks: []dto.AppJobRankPlacement{
 			{NodeUUID: nodes[0].UUID, GPUIndexes: []int{0}}, {NodeUUID: nodes[1].UUID, GPUIndexes: []int{0}},
 		}})
 		resp, err := api.PostJSON("/api/v1/app-instances/"+inst.ID+"/job-runs", raw)
@@ -200,7 +200,7 @@ func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 			}
 		}
 		if p <= 0 || !spec.HostNetwork || spec.ShmBytes != 1<<30 ||
-			!slices.Equal(spec.Cmd, []string{"acceptance-app", "all-reduce", "--data", "/data"}) ||
+			!slices.Equal(spec.Cmd, []string{"acceptance-app", "nccl-multi", "--data", "/data"}) ||
 			len(spec.Mounts) != 1 || spec.Mounts[0].Target != proto.AppJobResultDir {
 			t.Fatalf("rank %d workload = %+v", rank, spec)
 		}
@@ -236,7 +236,7 @@ func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 	if names, _ := nodes[0].Driver.RunningContainers(ctx); slices.Contains(names, agentapps.JobContainerName(second.ID, 0, 2)) {
 		t.Fatal("rank 0's container still runs after rank 1 failed")
 	}
-	resp, err = api.Get("/api/v1/app-instances/" + inst.ID + "/job-options?job=all-reduce")
+	resp, err = api.Get("/api/v1/app-instances/" + inst.ID + "/job-options?job=nccl-multi")
 	if err != nil {
 		t.Fatal(err)
 	}

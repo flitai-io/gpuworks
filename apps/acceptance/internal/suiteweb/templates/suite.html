@@ -1,0 +1,17 @@
+{{define "head"}}{{if .Running}}<meta http-equiv="refresh" content="10">{{end}}{{end}}
+{{define "content"}}
+<h1>{{.T.suite}} {{.Report.Suite.Def.ID}}</h1>
+{{template "facts" .}}
+<div class="actions">
+{{if .Running}}<form method="post" action="{{.Href (printf "suites/%s/cancel" .Report.Suite.Def.ID)}}"><button class="danger" type="submit">{{.T.cancel}}</button></form>{{end}}
+<a href="{{.Base}}suites/{{.Report.Suite.Def.ID}}/export.json">{{.T.export_json}}</a>
+<a href="{{.Href (printf "suites/%s/report.html" .Report.Suite.Def.ID)}}">{{.T.export_html}}</a>
+<a href="{{.Href ""}}">{{.T.suites}}</a>
+</div>
+{{if .Running}}<p class="note noprint">{{.T.auto_refresh}}</p>{{end}}
+<h2>{{.T.matrix}}</h2>
+{{template "matrix" .}}
+{{range .Report.Suite.Cells}}{{if .Note}}<p class="note">{{$.T.note}}: {{.Step}}: {{.Note}}</p>{{end}}{{end}}
+<h2>{{.T.failures}}</h2>
+{{template "punch" .}}
+{{end}}

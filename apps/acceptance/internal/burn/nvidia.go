@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"gpuworks.ai/gpuworks/apps/acceptance/internal/nvidia"
 	"gpuworks.ai/gpuworks/apps/acceptance/internal/kit"
+	"gpuworks.ai/gpuworks/apps/acceptance/internal/nvidia"
 )
 
 // Where the image installs gpu-burn (see the Dockerfile): the binary and

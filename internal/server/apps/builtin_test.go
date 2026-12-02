@@ -65,9 +65,9 @@ func TestTheServerShipsTheFirstPartyApps(t *testing.T) {
 		}
 	}
 	acc := catalogEntryOf(t, r, "acceptance")
-	// One app, one resident viewer, one job per acceptance check.
-	if acc.EntryMode != EntryPath || !acc.Resident || len(acc.Jobs) != 2 ||
-		acc.Jobs[0].Name != "burn" || acc.Jobs[0].GPUs != 1 || acc.Jobs[1].Name != "all-reduce" || acc.Jobs[1].GPUs != 1 {
+	// One app, one resident service, one job per acceptance test.
+	if acc.EntryMode != EntryPath || !acc.Resident || len(acc.Jobs) != 8 ||
+		acc.Jobs[1].Name != "burn" || acc.Jobs[1].GPUs != 1 || acc.Jobs[4].Name != "nccl-multi" || acc.Jobs[7].Name != "cpu-mem" || acc.Jobs[7].GPUs != 0 {
 		t.Fatalf("acceptance = %+v", acc)
 	}
 	// EvalScope is trusted and serves below a base path, so it opens in the
