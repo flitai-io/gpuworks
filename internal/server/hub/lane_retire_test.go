@@ -471,3 +471,52 @@ func TestCallOnDataStreamEndsWhenARetirementResetsItsStream(t *testing.T) {
 		t.Fatal("the retired lane closed while its tunnel was open")
 	}
 }
+
+// A gateway stream (an app's connection to the gateway) is not a tunnel: a
+// retirement of its lane resets it at both ends, a new one the agent opens
+// on the retired lane is refused, and one on the lane that replaced it is
+// served.
+func TestRetiringALaneResetsItsGatewayStreams(t *testing.T) {
+	f := newRetireFixture(t, true)
+	served := make(chan net.Conn, 4)
+	f.h.SetApps(nil, func(_, _ string, c net.Conn) { served <- c })
+	hdr := proto.StreamHeader{Kind: proto.StreamGateway, Ref: "app-0123456789ab"}
+	agentGW := writeGatewayHeader(t, f.agent.lane, hdr)
+	var serverGW net.Conn
+	select {
+	case serverGW = <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the gateway stream never reached the handler")
+	}
+	waitFor(t, 5*time.Second, func() bool { return f.openOnLane(f.lane) == 3 }, "the gateway stream to be recorded")
+
+	next, nextAgent := f.attachLane(t, f.sess)
+	waitFor(t, 5*time.Second, func() bool { return f.agent.notices.Load() == 1 }, "the lane.retire notice")
+	if !readFails(agentGW) || !readFails(serverGW) {
+		t.Fatal("the gateway stream on the retired lane was not reset")
+	}
+	// The reset may land before the header write finishes (the write
+	// fails) or after it (the next read fails).
+	refused, err := f.agent.lane.OpenStream(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, _ := json.Marshal(hdr)
+	if _, err := refused.Write(append(line, '\n')); err == nil && !readFails(refused) {
+		t.Fatal("a gateway stream opened on the retired lane was not reset")
+	}
+	select {
+	case c := <-served:
+		t.Fatalf("a gateway stream on the retired lane reached the handler: %v", c)
+	default:
+	}
+	writeGatewayHeader(t, nextAgent.lane, hdr)
+	select {
+	case <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a gateway stream on the new lane was not served")
+	}
+	if next.IsClosed() {
+		t.Fatal("retiring the old lane closed the new one")
+	}
+}
