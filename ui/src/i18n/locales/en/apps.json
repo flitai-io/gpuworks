@@ -105,7 +105,13 @@
     "problemAt": "{{path}} · line {{line}}, column {{column}}",
     "created": "{{app}} installed",
     "replaced_one": "{{app}} replaced; {{count}} instance restarts with it",
-    "replaced_other": "{{app}} replaced; {{count}} instances restart with it"
+    "replaced_other": "{{app}} replaced; {{count}} instances restart with it",
+    "recreatedList": "Instances recreated",
+    "assigned": {
+      "web_port": "given a web port",
+      "endpoint_port": "given the endpoint for models and calls"
+    },
+    "done": "Done"
   },
   "create": {
     "title": "Create an instance of {{app}}",

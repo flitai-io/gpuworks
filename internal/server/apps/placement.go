@@ -221,9 +221,48 @@ func containsNode(nodes []approw.Node, id uint) bool {
 	return false
 }
 
+// residentPorts says which ports of its node an instance of an app whose
+// resident service is res holds: a web port when the service serves a web
+// interface, the node-local endpoint port when it reaches deployed models or
+// calls other apps (one endpoint serves both). An app with only jobs (res
+// nil) holds none.
+func residentPorts(res *appspec.Service) (web, endpoint bool) {
+	if res == nil {
+		return false, false
+	}
+	return res.Web != nil, res.Gateway || res.Calls
+}
+
+// allocatePorts picks the ports an instance on node needs (web, endpoint),
+// none that another instance or a job run's master port there holds, nor
+// one in avoid (ports this pass already handed out); 0 for a port it does
+// not need. Creating an instance and re-importing its app both take their
+// ports from here, with s.placeMu held.
+func (s *Service) allocatePorts(node approw.Node, web, endpoint bool, avoid map[int]bool) (webPort, endpointPort int, err error) {
+	count := 0
+	if web {
+		count++
+	}
+	if endpoint {
+		count++
+	}
+	ports, err := s.pickPorts(node, count, avoid)
+	if err != nil {
+		return 0, 0, err
+	}
+	if web {
+		webPort, ports = ports[0], ports[1:]
+	}
+	if endpoint {
+		endpointPort = ports[0]
+	}
+	return webPort, endpointPort, nil
+}
+
 // pickPorts gives an instance count ports on node from the apps' range,
-// none another instance or a job run's master port there holds.
-func (s *Service) pickPorts(node approw.Node, count int) ([]int, error) {
+// none another instance or a job run's master port there holds, nor one in
+// avoid.
+func (s *Service) pickPorts(node approw.Node, count int, avoid map[int]bool) ([]int, error) {
 	if count == 0 {
 		return nil, nil
 	}
@@ -233,7 +272,7 @@ func (s *Service) pickPorts(node approw.Node, count int) ([]int, error) {
 	}
 	var out []int
 	for port := s.ports.Start; port <= s.ports.End && len(out) < count; port++ {
-		if !used[port] {
+		if !used[port] && !avoid[port] {
 			out = append(out, port)
 		}
 	}

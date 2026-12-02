@@ -38,6 +38,30 @@ type AppImportResult struct {
 	App       AppCatalogEntry `json:"app"`
 	Created   bool            `json:"created"`
 	Recreated int             `json:"recreated"`
+	// RecreatedInstances are the instances given a new generation, by
+	// name ([] when none): their containers are recreated from the new
+	// content, each with the ports the import gave it.
+	RecreatedInstances []AppImportInstance `json:"recreated_instances"`
+}
+
+// AppImportInstance is an instance an import gave a new generation.
+// Assigned are the ports of its node the import gave it because the new
+// content needs them (web_port, endpoint_port: the node-local endpoint for
+// deployed models and calls to other apps), [] when none.
+type AppImportInstance struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Assigned []string `json:"assigned"`
+}
+
+// AppInstanceLack is an instance a refused import lists: what the new
+// content needs that the instance lacks and the platform cannot supply by
+// itself (storage: the app now keeps data, and the instance was created
+// without a storage).
+type AppInstanceLack struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Lacks []string `json:"lacks"`
 }
 
 // AppCatalogEntry is one installed app. Source is "builtin" or "imported".

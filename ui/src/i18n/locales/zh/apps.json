@@ -105,7 +105,13 @@
     "problemAt": "{{path}} · 第 {{line}} 行第 {{column}} 列",
     "created": "已安装 {{app}}",
     "replaced_one": "已替换 {{app}}，{{count}} 个实例随之重启",
-    "replaced_other": "已替换 {{app}}，{{count}} 个实例随之重启"
+    "replaced_other": "已替换 {{app}}，{{count}} 个实例随之重启",
+    "recreatedList": "重建的实例",
+    "assigned": {
+      "web_port": "分到了网页端口",
+      "endpoint_port": "分到了访问模型与调用的端点"
+    },
+    "done": "完成"
   },
   "create": {
     "title": "创建 {{app}} 的实例",

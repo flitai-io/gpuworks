@@ -14,7 +14,7 @@ import { appsApi, type AppCatalogEntry, type AppImportResult, type AppInstance, 
 import type { AppJobRun } from "../appJobsApi";
 import AppCatalogCard from "./apps/AppCatalogCard";
 import AppCatalogDrawer from "./apps/AppCatalogDrawer";
-import AppImportDialog from "./apps/AppImportDialog";
+import AppImportDialog, { importOutcomeShown } from "./apps/AppImportDialog";
 import AppInstanceDialog from "./apps/AppInstanceDialog";
 import AppInstanceDrawer, { type InstanceTab } from "./apps/AppInstanceDrawer";
 import AppInstancesTable from "./apps/AppInstancesTable";
@@ -113,6 +113,9 @@ export default function AppsPage({ pollMs = APPS_POLL_MS, runsPollMs }: { pollMs
   });
 
   const imported = (result: AppImportResult) => {
+    refresh();
+    // The dialog lists what the import did to existing instances.
+    if (importOutcomeShown(result)) return;
     setImporting(false);
     const name = text(result.app.title, result.app.name);
     if (result.created) message.success(t("import.created", { app: name }));

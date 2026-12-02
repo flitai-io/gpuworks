@@ -105,6 +105,15 @@ export interface AppImportResult {
   created: boolean;
   /** Instances that get a new container from the new content. */
   recreated: number;
+  /** Those instances by name, with the ports the import gave each (web_port, endpoint_port). */
+  recreated_instances: AppImportInstance[];
+}
+
+/** An instance an import recreated, and the ports of its node it was given. */
+export interface AppImportInstance {
+  id: string;
+  name: string;
+  assigned: ("web_port" | "endpoint_port" | string)[];
 }
 
 /** The code sandbox endpoint of an instance, as its node reported it. */

@@ -57,6 +57,13 @@ const (
 	// ErrorAppEntryBusy: the app entry holds as many unused tickets as it
 	// keeps; retry shortly.
 	ErrorAppEntryBusy = "APP_ENTRY_BUSY"
+	// ErrorAppInstancesLackStorage: the new content of app {app} keeps data
+	// (x-gpuworks.data), but {count} of its instances ({instances}, by
+	// name) were created without a storage, and only an administrator can
+	// choose one: the import is refused and the response lists each
+	// instance with what it lacks. Delete and recreate those instances
+	// with a storage, or keep the earlier declaration.
+	ErrorAppInstancesLackStorage = "APP_INSTANCES_LACK_STORAGE"
 	// ErrorAppInstanceLogsNone: instance {id} has no logs: its container
 	// does not exist on its node (not created yet: the image is still being
 	// pulled or could not be; or removed: the instance is stopped).

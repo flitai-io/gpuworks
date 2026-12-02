@@ -39,7 +39,7 @@ async function openDialog() {
 
 test("trust starts unticked and an import sends the text with trusted false", async () => {
   const sent = serve();
-  appsApi.importApp = async (body) => { sent.push(body); return { app: catalogEntry({ name: "demo", title: { en: "Demo", zh: "演示" } }), created: true, recreated: 0 }; };
+  appsApi.importApp = async (body) => { sent.push(body); return { app: catalogEntry({ name: "demo", title: { en: "Demo", zh: "演示" } }), created: true, recreated: 0, recreated_instances: [] }; };
   const { user, dialog } = await openDialog();
   const trust = within(dialog).getByRole("checkbox", { name: a.import.trusted });
   assert.equal(trust.getAttribute("aria-checked"), "false");
@@ -55,7 +55,10 @@ test("trust starts unticked and an import sends the text with trusted false", as
 
 test("ticking trust sends trusted true; a picked file fills the text", async () => {
   const sent = serve();
-  appsApi.importApp = async (body) => { sent.push(body); return { app: catalogEntry(), created: false, recreated: 2 }; };
+  appsApi.importApp = async (body) => { sent.push(body); return { app: catalogEntry(), created: false, recreated: 2, recreated_instances: [
+    { id: "app-000000000001", name: "evalscope", assigned: [] },
+    { id: "app-000000000002", name: "evalscope-2", assigned: ["endpoint_port"] },
+  ] }; };
   const { user, dialog } = await openDialog();
   const file = new File(["name: evalscope\nservices: {}\n"], "compose.yaml", { type: "application/yaml" });
   await user.upload(within(dialog).getByLabelText(a.import.file), file);
@@ -64,7 +67,27 @@ test("ticking trust sends trusted true; a picked file fills the text", async () 
   await user.click(within(dialog).getByRole("checkbox", { name: a.import.trusted }));
   await user.click(within(dialog).getByRole("button", { name: a.import.submit }));
   await waitFor(() => assert.deepEqual(sent, [{ compose: "name: evalscope\nservices: {}\n", trusted: true }]));
-  assert.ok(await screen.findByText(fill(a.import.replaced_other, { app: "EvalScope", count: 2 })));
+  // The dialog stays to list what the import did to the existing instances.
+  const outcome = (await within(dialog).findByRole("list", { name: a.import.recreatedList })).parentElement as HTMLElement;
+  assert.ok(within(outcome).getByText(fill(a.import.replaced_other, { app: "EvalScope", count: 2 })));
+  const recreated = within(outcome).getByRole("list", { name: a.import.recreatedList });
+  assert.deepEqual(within(recreated).getAllByRole("listitem").map((item) => item.textContent), [
+    "evalscope", `evalscope-2${a.import.assigned.endpoint_port}`,
+  ]);
+  await user.click(within(dialog).getByRole("button", { name: a.import.done }));
+  await waitFor(() => assert.ok(!screen.queryByRole("dialog")));
+});
+
+test("content existing instances cannot run is refused with the instances and how to proceed", async () => {
+  serve();
+  appsApi.importApp = async () => {
+    throw new APIError("APP_INSTANCES_LACK_STORAGE", { app: "evalscope", count: 2, instances: "evalscope, evalscope-2" }, "app evalscope now keeps data", 409);
+  };
+  const { user, dialog } = await openDialog();
+  await user.type(within(dialog).getByRole("textbox", { name: a.import.text }), "name: evalscope");
+  await user.click(within(dialog).getByRole("button", { name: a.import.submit }));
+  const alert = await within(dialog).findByRole("alert");
+  assert.ok(within(alert).getByText(fill(c.apiError.APP_INSTANCES_LACK_STORAGE, { app: "evalscope", instances: "evalscope, evalscope-2" })));
 });
 
 test("a file with problems lists each by place and code in the reader's language; the dialog stays open", async () => {

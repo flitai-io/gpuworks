@@ -136,16 +136,19 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 
 // Import installs an app from its compose file, or replaces the imported
 // app of the same name: every instance of a replaced app gets a new
-// generation, so its container is recreated from the new content. A file
-// with problems installs nothing; they are returned, each with its path and
-// code. A builtin app cannot be replaced (APP_BUILTIN).
+// generation, so its container is recreated from the new content, with the
+// ports the new content needs and the instance lacked (reimport.go). New
+// content that keeps data while some instances have no storage is refused
+// (APP_INSTANCES_LACK_STORAGE) and installs nothing. A file with problems
+// installs nothing; they are returned, each with its path and code. A
+// builtin app cannot be replaced (APP_BUILTIN).
 func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error) {
 	spec, problems := appspec.Parse([]byte(req.Compose))
 	if len(problems) > 0 {
 		return dto.AppImportResult{}, problemsDTO(problems), nil
 	}
 	app := approw.App{Name: spec.Name, Source: approw.SourceImported, Trusted: req.Trusted, Compose: req.Compose}
-	put, err := s.store.PutApp(app)
+	put, before, err := s.putApp(app, spec)
 	if errors.Is(err, approw.ErrSourceConflict) {
 		return dto.AppImportResult{}, nil, builtinApp(spec.Name)
 	}
@@ -160,7 +163,8 @@ func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.App
 	if err != nil {
 		return dto.AppImportResult{}, nil, err
 	}
-	return dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped)}, nil, nil
+	return dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped),
+		RecreatedInstances: recreatedDTO(put, before, spec)}, nil, nil
 }
 
 func builtinApp(name string) error {
@@ -216,7 +220,9 @@ func (s *Service) SeedBuiltin(ctx context.Context, fsys fs.FS) error {
 	shipped := map[string]bool{}
 	for _, f := range files {
 		shipped[f.spec.Name] = true
-		_, err = s.store.PutApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Trusted: true, Compose: string(f.raw)})
+		// A new version gives the instances the ports it needs, as an
+		// import does; one its instances cannot run is skipped.
+		_, _, err = s.putApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Trusted: true, Compose: string(f.raw)}, f.spec)
 		if err != nil {
 			skipped = append(skipped, fmt.Errorf("%s (app %s): %w", f.file, f.spec.Name, err))
 		}

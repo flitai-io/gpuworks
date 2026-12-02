@@ -51,7 +51,9 @@ func TestAppImportResultAndProblemWire(t *testing.T) {
 	appWire[AppProblem](t, `{"path":"x-gpuworks.schema","line":3,"column":11,"code":"APP_SCHEMA_UNSUPPORTED","params":{"schema":"7","want":"2"},"message":"schema 7 is not supported"}`)
 	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported",`+
 		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"instances":1,"removable":true,`+
-		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1}`)
+		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1,`+
+		`"recreated_instances":[{"id":"app-0123456789ab","name":"a","assigned":["endpoint_port"]}]}`)
+	appWire[AppInstanceLack](t, `{"id":"app-0123456789ab","name":"a","lacks":["storage"]}`)
 }
 
 func TestAppInstanceWire(t *testing.T) {
