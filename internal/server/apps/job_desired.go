@@ -181,15 +181,15 @@ func (s *Service) desiredRun(js JobStore, run approw.JobRun, nodeID uint, c *ren
 	if err != nil {
 		return end(messages.ErrorAppInstanceNotFound, "the run's app instance is gone")
 	}
-	app, spec, err := c.installed(inst.App)
-	if err != nil {
-		return end(messages.ErrorAppNotInstalled, "the run's app is not installed")
-	}
-	if contentDigest(app.Compose) != run.ContentDigest {
+	app, spec, err := c.ofRun(inst, run)
+	switch {
+	case errors.Is(err, approw.ErrVersionNotKept):
 		if rank.StartedAt != nil {
 			return jobRunHeader(run, rank)
 		}
-		return end(proto.ErrorAppJobContentChanged, "the app was imported again with other content before the job started")
+		return end(proto.ErrorAppJobContentChanged, "the version of the app the run was created from is no longer kept")
+	case err != nil:
+		return end(messages.ErrorAppNotInstalled, "the run's app is not installed")
 	}
 	var plan *rankPlan
 	if run.MultiNode() {
@@ -288,12 +288,21 @@ func (s *Service) newRenderCache() *renderCache {
 	return &renderCache{s: s, apps: map[string]installedEntry{}, plans: map[string]plannedRanks{}}
 }
 
-func (c *renderCache) installed(name string) (approw.App, *appspec.Spec, error) {
-	if e, ok := c.apps[name]; ok {
+// ofRun is the content a run was created from, read once per pass: its
+// instance's version when that is the run's (by digest), else the kept
+// version of the app with the run's digest (a run created before an
+// upgrade keeps the content it was created with); approw.ErrVersionNotKept
+// when the app no longer keeps it.
+func (c *renderCache) ofRun(inst approw.Instance, run approw.JobRun) (approw.App, *appspec.Spec, error) {
+	key := inst.App + "@" + run.ContentDigest
+	if e, ok := c.apps[key]; ok {
 		return e.app, e.spec, e.err
 	}
-	app, spec, err := c.s.installed(name)
-	c.apps[name] = installedEntry{app, spec, err}
+	app, spec, err := c.s.ofInstance(inst)
+	if err == nil && app.Digest != run.ContentDigest {
+		app, spec, err = c.s.ofDigest(app, run.ContentDigest)
+	}
+	c.apps[key] = installedEntry{app, spec, err}
 	return app, spec, err
 }
 

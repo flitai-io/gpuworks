@@ -87,13 +87,10 @@ func replaceAppGrants(tx *gorm.DB, app string, grants []string, now time.Time) (
 }
 
 // appContent is the content of app as approw.App carries it: its compose
-// file with its version and where it came from, the digest computed when
-// the caller left it out.
+// file with its version and where it came from, and the file's digest,
+// always computed here from the file itself.
 func appContent(app approw.App) approw.Content {
-	c := approw.Content{Compose: app.Compose, Version: app.Version, Digest: app.Digest, Origin: app.Origin, Repository: app.Repository}
-	if c.Digest == "" {
-		c.Digest = composeDigest(c.Compose)
-	}
+	c := approw.Content{Compose: app.Compose, Version: app.Version, Digest: composeDigest(app.Compose), Origin: app.Origin, Repository: app.Repository}
 	if c.Origin == "" {
 		c.Origin = approw.OriginImport
 		if app.Source == approw.SourceBuiltin {
@@ -281,9 +278,7 @@ func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (
 func (s *Store) PutAppInstanceVersion(app, instanceID string, c approw.Content, ports []approw.PortAssignment) (approw.PutResult, error) {
 	var out approw.PutResult
 	now := time.Now().UTC()
-	if c.Digest == "" {
-		c.Digest = composeDigest(c.Compose)
-	}
+	c.Digest = composeDigest(c.Compose)
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		out = approw.PutResult{}
 		var inst AppInstance
@@ -476,9 +471,7 @@ func (s *Store) appVersionWhere(query string, args ...any) (approw.Version, erro
 
 // DeleteApp removes an installed app of the given source with its kept
 // versions and grants. An app with instances is kept (ErrAppInUse); one of
-// another source is ErrAppSourceConflict; none is ErrNotFound. A built-in
-// app is remembered as uninstalled (AppBuiltins), so the next start does
-// not install it again.
+// another source is ErrAppSourceConflict; none is ErrNotFound.
 func (s *Store) DeleteApp(name, source string) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var existing InstalledApp
@@ -503,11 +496,6 @@ func (s *Store) DeleteApp(name, source string) error {
 		}
 		if err := tx.Where("app = ?", name).Delete(&AppVersion{}).Error; err != nil {
 			return err
-		}
-		if source == approw.SourceBuiltin {
-			if err := setBuiltinRemoved(tx, name, true); err != nil {
-				return err
-			}
 		}
 		return tx.Where("name = ?", name).Delete(&InstalledApp{}).Error
 	})

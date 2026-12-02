@@ -42,7 +42,7 @@ func (s *Service) PlatformNodes(ctx context.Context, instanceID string) ([]dto.A
 	if err != nil {
 		return nil, err
 	}
-	_, spec, err := s.installed(inst.App)
+	_, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return nil, err
 	}

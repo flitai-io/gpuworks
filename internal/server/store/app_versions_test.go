@@ -259,7 +259,7 @@ func TestAppVersionsUpgradeRollbackAndRetention(t *testing.T) {
 }
 
 // Uninstalling an app drops its versions; a built-in one is remembered as
-// uninstalled, and what the server seeded of it stays.
+// uninstalled apart from it, and what the server seeded of it stays.
 func TestDeleteAppDropsVersionsAndRemembersABuiltin(t *testing.T) {
 	st, _, _ := appsStore(t)
 	if _, err := st.PutApp(approw.App{Name: "notes", Source: approw.SourceBuiltin, Compose: versionedApp("1.0.0"), Version: "1.0.0"}); err != nil {
@@ -272,6 +272,9 @@ func TestDeleteAppDropsVersionsAndRemembersABuiltin(t *testing.T) {
 		t.Fatalf("origin of a builtin = %q", app.Origin)
 	}
 	if err := st.DeleteApp("notes", approw.SourceBuiltin); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetAppBuiltinRemoved("notes", true); err != nil {
 		t.Fatal(err)
 	}
 	var n int64

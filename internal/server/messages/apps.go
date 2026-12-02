@@ -78,3 +78,48 @@ const (
 	// read its logs (no container runtime, the runtime failed).
 	ErrorAppInstanceLogsUnavailable = "APP_INSTANCE_LOGS_UNAVAILABLE"
 )
+
+// Codes of app versions, indexes and repositories (docs/how-to/run-apps.md
+// "Versions"). The index's own codes (APP_INDEX_*: a file that does not
+// verify) come from package appindex with their parameters, as
+// APP_NEEDS_NEWER_PLATFORM does (appindex.CodeNeedsNewerPlatform, which
+// ErrorAppNeedsNewerPlatform names here for the api's statuses).
+const (
+	// ErrorAppNeedsNewerPlatform: {app} {version} requires platform
+	// {requires}; this platform is {platform}.
+	ErrorAppNeedsNewerPlatform = "APP_NEEDS_NEWER_PLATFORM"
+	// ErrorAppDowngradeRefused: the installed {from} of {app} keeps data
+	// that {to}, a lower version, may not read (it declares
+	// x-gpuworks.data.downgrade: refused); force the install to go ahead.
+	ErrorAppDowngradeRefused = "APP_DOWNGRADE_REFUSED"
+	// ErrorAppVersionPinRefused: instance {instance} of {app} cannot move
+	// to another version alone ({reason}: data_not_shared, the app's
+	// instances share its data directory and it does not declare
+	// x-gpuworks.data.shared_across_versions; not_installed, the app is
+	// not installed); move the whole app instead.
+	ErrorAppVersionPinRefused = "APP_VERSION_PIN_REFUSED"
+	// ErrorAppVersionNotKept: {app} keeps no version {version}.
+	ErrorAppVersionNotKept = "APP_VERSION_NOT_KEPT"
+	// ErrorAppRepositoryNotFound: no app repository {repository}.
+	ErrorAppRepositoryNotFound = "APP_REPOSITORY_NOT_FOUND"
+	// ErrorAppRepositoryExists: a repository named {repository}, or at its
+	// URL, exists.
+	ErrorAppRepositoryExists = "APP_REPOSITORY_EXISTS"
+	// ErrorAppRepositoryInvalid: the repository's {field} is not usable
+	// ({reason}).
+	ErrorAppRepositoryInvalid = "APP_REPOSITORY_INVALID"
+	// ErrorAppIndexVersionNotFound: repository {repository} offers no
+	// {app} {version}.
+	ErrorAppIndexVersionNotFound = "APP_INDEX_VERSION_NOT_FOUND"
+	// ErrorAppIndexSerialOlder: the index of repository {repository} has
+	// serial {serial}, below the {have} the server has: an older index is
+	// not taken back.
+	ErrorAppIndexSerialOlder = "APP_INDEX_SERIAL_OLDER"
+	// ErrorAppRepositoryUnreachable: the repository's {url} did not answer
+	// ({detail}: the HTTP status or the transport's error).
+	ErrorAppRepositoryUnreachable = "APP_REPOSITORY_UNREACHABLE"
+	// ErrorAppRepositoryNotCached: this server holds no copy of repository
+	// {repository}'s index (another server refreshed it, or its file was
+	// removed); refresh it here.
+	ErrorAppRepositoryNotCached = "APP_REPOSITORY_NOT_CACHED"
+)

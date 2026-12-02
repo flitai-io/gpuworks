@@ -37,16 +37,12 @@ func (s *Store) SetAppBuiltinSeeded(name, version, digest string) error {
 // SetAppBuiltinRemoved records that an administrator uninstalled a built-in
 // app (removed), or installed it again (not removed).
 func (s *Store) SetAppBuiltinRemoved(name string, removed bool) error {
-	return setBuiltinRemoved(s.db, name, removed)
-}
-
-func setBuiltinRemoved(tx *gorm.DB, name string, removed bool) error {
 	now := time.Now().UTC()
 	var at *time.Time
 	if removed {
 		at = &now
 	}
-	return tx.Clauses(clause.OnConflict{
+	return s.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "name"}},
 		DoUpdates: clause.Assignments(map[string]any{"removed_at": at, "updated_at": now}),
 	}).Create(&AppBuiltin{Name: name, RemovedAt: at, UpdatedAt: now}).Error

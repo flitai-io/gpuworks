@@ -5,14 +5,13 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
 // AppImage is an image an app version's services run, with the further
 // references to the same image the app declares.
-type AppImage struct {
-	Ref     string
-	Sources []string
-}
+type AppImage = approw.Image
 
 // AppImageSeries names the image series an app's images are registered in.
 func AppImageSeries(app string) string { return "app: " + app }

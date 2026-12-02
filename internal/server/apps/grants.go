@@ -120,23 +120,44 @@ func capabilitiesDTO(spec *appspec.Spec, granted func(string) bool) []dto.AppCap
 	return out
 }
 
-// Preview says what importing a file would do, changing nothing: its
-// problems (the same as the import's), the app it names, the capabilities
-// it declares with their current grants (none for an app not installed),
-// the risky ones the import would have to grant anew, and what would happen
-// to each existing instance (the import's rules: new content restarts every
-// instance that runs a container, an instance without the storage new
-// content needs blocks the import).
-func (s *Service) Preview(ctx context.Context, compose string) (dto.AppImportPreview, error) {
+// Preview says what installing a file would do, changing nothing: a file
+// imported by hand, or a version a repository offers (req.Repository).
+// It lists the file's problems (the same as the install's), the app it
+// names with its version, the capabilities it declares with their current
+// grants (none for an app not installed), the risky ones the install would
+// have to grant anew, the change of the app's version (and whether the
+// installed version's data refuses it), and what would happen to each
+// existing instance, or to req.Instance alone (the install's rules: new
+// content restarts every instance that runs a container, an instance
+// without the storage new content needs blocks the install). A file whose
+// platform requirement this platform does not meet is refused as the
+// install refuses it.
+func (s *Service) Preview(ctx context.Context, req dto.AppImportPreviewRequest) (dto.AppImportPreview, error) {
 	out := dto.AppImportPreview{Problems: []dto.AppProblem{}, Capabilities: []dto.AppCapability{},
 		Changes: dto.AppImportChanges{CapabilitiesAdded: []string{}, Instances: []dto.AppImportInstanceEffect{}}}
+	compose, byIndex := req.Compose, req.Repository != ""
+	var changelog *dto.AppText
+	if byIndex {
+		loaded, v, err := s.indexVersion(ctx, req.Repository, req.App, req.Version)
+		if err != nil {
+			return dto.AppImportPreview{}, err
+		}
+		if compose, err = indexCompose(loaded, req.App, v, s.platform); err != nil {
+			return dto.AppImportPreview{}, err
+		}
+		changelog = &dto.AppText{EN: v.Changelog.EN, ZH: v.Changelog.ZH}
+	}
 	spec, problems := lintApp([]byte(compose))
 	if len(problems) > 0 {
 		out.Problems = problemsDTO(problems)
 		return out, nil
 	}
+	if err := s.platformAllows(spec); err != nil {
+		return dto.AppImportPreview{}, err
+	}
 	out.Valid = true
-	out.App = dto.AppPreviewApp{Name: spec.Name, Title: text(spec.Title), Description: text(spec.Description)}
+	out.App = dto.AppPreviewApp{Name: spec.Name, Title: text(spec.Title), Description: text(spec.Description),
+		Version: spec.Version, Requires: spec.Requires.Platform, Changelog: changelog}
 	installed, err := s.store.AppByName(spec.Name)
 	switch {
 	case errors.Is(err, approw.ErrNotFound):
@@ -154,23 +175,40 @@ func (s *Service) Preview(ctx context.Context, compose string) (dto.AppImportPre
 	if out.Changes.New {
 		return out, nil
 	}
-	if installed.Source == approw.SourceBuiltin {
+	if installed.Source == approw.SourceBuiltin && !byIndex {
 		return out, builtinApp(spec.Name)
 	}
-	out.Changes.Unchanged = installed.Compose == compose
+	out.Changes.Version = s.versionChange(installed, spec)
+	digest := contentDigest(compose)
+	out.Changes.Unchanged = installed.Digest == digest
 	instances, err := s.store.AppInstancesOfApp(spec.Name)
 	if err != nil {
 		return dto.AppImportPreview{}, err
 	}
 	for _, inst := range instances {
+		if req.Instance != "" && inst.ID != req.Instance {
+			continue
+		}
+		runs := installed.Digest
+		if inst.VersionID != installed.VersionID {
+			if v, err := s.store.AppVersionByID(inst.VersionID); err == nil {
+				runs = v.Digest
+			}
+		}
 		effect := dto.AppImportInstanceEffect{ID: inst.ID, Name: inst.Name, Effect: effectNone, Lacks: []string{}}
 		switch {
 		case spec.Data != nil && inst.StorageID == 0:
 			effect.Effect, effect.Lacks = effectBlocked, []string{lackStorage}
-		case !out.Changes.Unchanged && spec.Resident() != nil:
+		case runs != digest && spec.Resident() != nil:
 			effect.Effect = effectRestart
 		}
 		out.Changes.Instances = append(out.Changes.Instances, effect)
+	}
+	if req.Instance != "" {
+		if len(out.Changes.Instances) == 0 {
+			return dto.AppImportPreview{}, instanceNotFound(req.Instance)
+		}
+		out.Changes.Unchanged = out.Changes.Instances[0].Effect == effectNone
 	}
 	sort.Slice(out.Changes.Instances, func(i, j int) bool { return out.Changes.Instances[i].Name < out.Changes.Instances[j].Name })
 	return out, nil
@@ -203,5 +241,6 @@ func (s *Service) SetGrants(ctx context.Context, name string, grants []string) (
 	if grants == nil {
 		grants = []string{}
 	}
-	return s.Import(ctx, dto.AppImportRequest{Compose: app.Compose, Grants: grants})
+	return s.install(ctx, installRequest{compose: app.Compose, grants: grants, origin: app.Origin, repository: app.Repository,
+		byIndex: app.Origin == approw.OriginIndex})
 }

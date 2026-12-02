@@ -7,9 +7,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/appindex"
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -173,6 +176,7 @@ func newRig(t *testing.T) *rig {
 	r.svc = New(Options{Store: st, Nodes: r.nodes, Bus: b, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		IdentitySecret: func(id string) string { return "identity-" + id },
 		Ranks:          r.planner,
+		Images:         st,
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			r.plans = append(r.plans, image)
 			if r.planErr != nil {
@@ -259,6 +263,50 @@ func productCode(err error) string {
 		return p.Code()
 	}
 	return ""
+}
+
+// versioned is compose naming version (x-gpuworks.version).
+func versioned(compose, version string) string {
+	if version == "" {
+		return compose
+	}
+	return strings.Replace(compose, "  schema: 2\n", "  schema: 2\n  version: \""+version+"\"\n", 1)
+}
+
+// indexOf is the index of the compose files (each names its version), as
+// gpuworks app index build writes it.
+func indexOf(t *testing.T, composes map[string]string) appindex.MemFS {
+	t.Helper()
+	dir := t.TempDir()
+	for name, compose := range composes {
+		writeApp(t, dir, name, compose)
+	}
+	files, _, err := appindex.Build(dir, appindex.BuildOptions{Known: accelerator.KnownVendors()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// writeApp writes an app directory below dir.
+func writeApp(t *testing.T, dir, name, compose string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name, "compose.yaml"), []byte(compose), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seed embeds the index of composes in the service and seeds it, as a
+// server's start does.
+func (r *rig) seed(t *testing.T, composes map[string]string) error {
+	t.Helper()
+	if err := r.svc.SetEmbedded(indexOf(t, composes)); err != nil {
+		t.Fatal(err)
+	}
+	return r.svc.SeedBuiltin(t.Context())
 }
 
 // connect brings node online, in the store and on the hub, with caps.

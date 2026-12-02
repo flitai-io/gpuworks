@@ -89,3 +89,10 @@ var ErrRepositoryExists = errors.New("an app repository of that name or URL exis
 
 // ErrVersionNotKept: no kept version of the app matches.
 var ErrVersionNotKept = errors.New("the app keeps no such version")
+
+// Image is an image an app version's services run, with the further
+// references to the same image the app declares (its image_sources).
+type Image struct {
+	Ref     string
+	Sources []string
+}

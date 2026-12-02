@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -255,32 +254,4 @@ func TestReimportGivesAJobsOnlyInstanceItsWebPort(t *testing.T) {
 		t.Fatalf("instance = %+v", got)
 	}
 	r.renders(t, inst.ID)
-}
-
-// A builtin's new version goes through the same check: its instances get
-// the endpoint port it now needs.
-func TestSeedBuiltinGivesInstancesTheirPorts(t *testing.T) {
-	r := newRig(t)
-	r.connect(t, r.a, proto.CapApps)
-	seed := func(extra string) fstest.MapFS {
-		return fstest.MapFS{"plain/compose.yaml": {Data: []byte(plainApp(extra, false))}}
-	}
-	if err := r.svc.SeedBuiltin(t.Context(), seed("")); err != nil {
-		t.Fatal(err)
-	}
-	inst := r.create(t, dto.AppInstanceCreateRequest{App: "plain"})
-	if err := r.svc.SeedBuiltin(t.Context(), seed("      gateway: true\n")); err != nil {
-		t.Fatal(err)
-	}
-	if spec := r.renders(t, inst.ID); spec.GatewayPort == 0 {
-		t.Fatalf("no endpoint port: %+v", spec)
-	}
-	// A version that keeps data is skipped: the instance has no storage.
-	err := r.svc.SeedBuiltin(t.Context(), fstest.MapFS{"plain/compose.yaml": {Data: []byte(plainApp("", true))}})
-	if err == nil || !strings.Contains(err.Error(), "plain") {
-		t.Fatalf("seed error = %v", err)
-	}
-	if got, _ := r.st.AppByName("plain"); strings.Contains(got.Compose, "data:") {
-		t.Fatal("the version the instances cannot run was installed")
-	}
 }

@@ -413,7 +413,8 @@ func TestAppJobRunDTOWire(t *testing.T) {
 // (its fixture has no apps service, so it lists these as refused first).
 func TestAppWriteRoutesRefuseAnUndeclaredBodyKey(t *testing.T) {
 	r, id := jobsRig(t)
-	for _, path := range []string{"/api/v1/app-catalog", "/api/v1/app-instances", "/api/v1/app-instances/" + id + "/job-runs"} {
+	for _, path := range []string{"/api/v1/app-catalog", "/api/v1/app-instances", "/api/v1/app-instances/" + id + "/job-runs",
+		"/api/v1/app-catalog/install", "/api/v1/app-catalog/burn/rollback", "/api/v1/app-repositories"} {
 		rec := r.do(r.session, http.MethodPost, path, `{"gwks_unknown_probe":1}`)
 		var answer struct {
 			Code   string         `json:"code"`

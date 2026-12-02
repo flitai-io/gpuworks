@@ -38,7 +38,9 @@ read GET /api/v1/analytics/quality
 read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
 read GET /api/v1/app-catalog
+read GET /api/v1/app-catalog/available
 read GET /api/v1/app-catalog/{name}/placement
+read GET /api/v1/app-catalog/{name}/versions
 read GET /api/v1/app-instances
 read GET /api/v1/app-instances/open/{name}
 read GET /api/v1/app-instances/open/{name}/{page}
@@ -50,6 +52,7 @@ read GET /api/v1/app-instances/{id}/logs
 read GET /api/v1/app-job-runs
 read GET /api/v1/app-job-runs/{id}
 read GET /api/v1/app-job-runs/{id}/logs
+read GET /api/v1/app-repositories
 read GET /api/v1/apps
 read GET /api/v1/apps/*
 read GET /api/v1/batches

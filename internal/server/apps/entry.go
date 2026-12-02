@@ -113,7 +113,7 @@ func (s *Service) readEntry(read func() (approw.Instance, error)) (EntryTarget, 
 	if err != nil {
 		return EntryTarget{}, err
 	}
-	app, spec, err := s.installed(inst.App)
+	app, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return EntryTarget{}, err
 	}

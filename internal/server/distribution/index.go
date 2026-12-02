@@ -1,5 +1,6 @@
 // Package distribution fetches what GPUWorks publishes — server releases, the
-// system image catalog and the built-in inference template catalog — from a
+// system image catalog, the built-in inference template catalog and the
+// official app repository's index — from a
 // channel mirrored on several sources.
 //
 // Trust comes from the signed index, not from the source: every source is
@@ -65,6 +66,10 @@ type Index struct {
 	ImageCatalogV4  *CatalogFile     `json:"image_catalog_v4,omitempty"`
 	ImageCatalog    *CatalogFile     `json:"image_catalog,omitempty"`
 	TemplateCatalog *TemplateCatalog `json:"template_catalog,omitempty"`
+	// AppIndex is the official app repository's index as a bundle
+	// (docs/reference/app-index.md): a tar.gz of index.json and the compose
+	// files it lists; absent when the channel publishes none.
+	AppIndex *CatalogFile `json:"app_index,omitempty"`
 }
 
 // ServerRelease is the server build a channel offers, one archive per platform.
@@ -205,6 +210,11 @@ func (x Index) Validate() error {
 	}
 	if x.ImageCatalog != nil {
 		if err := x.ImageCatalog.validate("image catalog"); err != nil {
+			return err
+		}
+	}
+	if x.AppIndex != nil {
+		if err := x.AppIndex.validate("app index"); err != nil {
 			return err
 		}
 	}

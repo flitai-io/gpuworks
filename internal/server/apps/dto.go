@@ -32,6 +32,7 @@ func catalogDTO(app approw.App, spec *appspec.Spec, instances int) dto.AppCatalo
 		Source: app.Source, Capabilities: capabilitiesDTO(spec, app.Granted),
 		Trusted: allowed(app, spec, appspec.CapConsoleOrigin), EntryMode: EntryMode(app, spec),
 		Views: []dto.AppWebView{}, Jobs: []dto.AppJob{}, APIs: apisDTO(nil), Pages: pagesDTO(nil), Instances: instances,
+		Version: app.Version, Origin: app.Origin, Repository: app.Repository,
 		CreatedAt: app.CreatedAt, UpdatedAt: app.UpdatedAt,
 	}
 	if res := spec.Resident(); res != nil {

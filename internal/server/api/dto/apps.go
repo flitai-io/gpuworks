@@ -18,10 +18,17 @@ type AppText struct {
 // granted, gives the app an entry port of its own instead of a path below
 // the console's origin. A name the file does not declare, or no capability
 // at all, is refused. The app's grants become exactly the risky ones
-// granted.
+// granted. Force installs a version below one whose data refuses a
+// downgrade; Instance moves that instance alone to the file (an app whose
+// data is shared across versions).
 type AppImportRequest struct {
-	Compose string   `json:"compose"`
-	Grants  []string `json:"grants"`
+	Compose  string   `json:"compose"`
+	Grants   []string `json:"grants"`
+	Force    bool     `json:"force"`
+	Instance string   `json:"instance"`
+	// Actor is the account that asks, for the audit line a forced
+	// downgrade writes; the server sets it, it is never read from the wire.
+	Actor string `json:"-"`
 }
 
 // AppGrantsRequest replaces what an installed imported app is granted:
@@ -30,9 +37,15 @@ type AppGrantsRequest struct {
 	Grants []string `json:"grants"`
 }
 
-// AppImportPreviewRequest asks what importing Compose would do.
+// AppImportPreviewRequest asks what importing Compose would do, or
+// installing Version of App from Repository (Compose empty; an empty
+// Version is the newest); Instance asks for that instance alone.
 type AppImportPreviewRequest struct {
-	Compose string `json:"compose"`
+	Compose    string `json:"compose"`
+	Repository string `json:"repository"`
+	App        string `json:"app"`
+	Version    string `json:"version"`
+	Instance   string `json:"instance"`
 }
 
 // AppCapability is one capability an app file declares: Risky ones need an
@@ -56,11 +69,16 @@ type AppImportPreview struct {
 	Changes      AppImportChanges `json:"changes"`
 }
 
-// AppPreviewApp is the app a previewed file names.
+// AppPreviewApp is the app a previewed file names, with its version (""
+// for none), what it requires of the platform ("" for nothing) and, for a
+// version a repository offers, its changelog (null for a file).
 type AppPreviewApp struct {
-	Name        string  `json:"name"`
-	Title       AppText `json:"title"`
-	Description AppText `json:"description"`
+	Name        string   `json:"name"`
+	Title       AppText  `json:"title"`
+	Description AppText  `json:"description"`
+	Version     string   `json:"version"`
+	Requires    string   `json:"requires"`
+	Changelog   *AppText `json:"changelog"`
 }
 
 // AppImportChanges is what an import would change: New for an app not
@@ -68,9 +86,13 @@ type AppPreviewApp struct {
 // CapabilitiesAdded the risky capabilities the file declares that the
 // installed app does not hold (every risky one for a new app); Instances
 // what would happen to each existing instance.
+//
+// Version is the change of the app's version (null for an app not
+// installed).
 type AppImportChanges struct {
 	New               bool                      `json:"new"`
 	Unchanged         bool                      `json:"unchanged"`
+	Version           *AppVersionChange         `json:"version"`
 	CapabilitiesAdded []string                  `json:"capabilities_added"`
 	Instances         []AppImportInstanceEffect `json:"instances"`
 }
@@ -149,10 +171,10 @@ type AppInstanceLack struct {
 	Lacks []string `json:"lacks"`
 }
 
-// AppCatalogEntry is one installed app. Source is "builtin" or "imported".
-// Removable says it can be deleted at all: false for a built-in app this
-// server ships (one it no longer ships, kept for its instances, can be);
-// the server still refuses an app that has instances. Resident says it has
+// AppCatalogEntry is one installed app. Source is "builtin" (preinstalled
+// from the index embedded in the server) or "imported". Removable is
+// deprecated and always true: every app can be uninstalled once it has no
+// instances (a built-in one is then not installed again at the next start). Resident says it has
 // a resident service; an app with only jobs gets instances too, which run
 // no container and hold the data its jobs use;
 // EntryMode is how its web interface is reached: "path" (below the console's
@@ -188,8 +210,19 @@ type AppCatalogEntry struct {
 	Calls     bool      `json:"calls"`
 	Instances int       `json:"instances"`
 	Removable bool      `json:"removable"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	// Version is its current version ("" when the file names none), Origin
+	// and Repository where that version came from (builtin, index or
+	// import; the repository of an index version), VersionsKept how many
+	// versions it keeps (the current one among them), UpdateAvailable the
+	// newest installable version above it that its repositories offer
+	// (null when none).
+	Version         string     `json:"version"`
+	Origin          string     `json:"origin"`
+	Repository      string     `json:"repository"`
+	VersionsKept    int        `json:"versions_kept"`
+	UpdateAvailable *AppUpdate `json:"update_available"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // AppAPI is one API an app offers: every request below Path with one of

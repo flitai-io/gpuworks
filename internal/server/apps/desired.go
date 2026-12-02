@@ -22,7 +22,7 @@ type planned struct {
 // error; a pull no source rule allows leaves the candidates empty beside a
 // usable spec.
 func (s *Service) desired(inst approw.Instance) (planned, error) {
-	app, spec, err := s.installed(inst.App)
+	app, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return planned{}, err
 	}
@@ -95,7 +95,7 @@ func (s *Service) push(id string) error {
 	if err != nil {
 		return err
 	}
-	if _, spec, err := s.installed(inst.App); err == nil && spec.Resident() == nil {
+	if _, spec, err := s.ofInstance(inst); err == nil && spec.Resident() == nil {
 		return s.pushJobsOnly(inst, node.UUID, s.nodes.NodeCaps(node.UUID))
 	}
 	if !s.nodes.Online(node.UUID) {

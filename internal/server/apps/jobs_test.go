@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -303,9 +304,11 @@ func TestJobRunIsSentToItsNodeRendered(t *testing.T) {
 	}
 }
 
-// Importing the app again with other content: a run whose container has
-// run is sent as it is (its node adopts it, never makes another); one that
-// has not started ends APP_JOB_CONTENT_CHANGED and is sent done.
+// Importing the app again with other content: each run keeps the content
+// it was created from, the kept version with its digest - a started run is
+// sent as it runs, one that has not started still starts with it. One
+// whose version is no longer kept ends APP_JOB_CONTENT_CHANGED before it
+// starts.
 func TestReimportDoesNotDisturbAStartedRun(t *testing.T) {
 	r, inst, _ := burnRig(t)
 	started, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 0)
@@ -319,7 +322,7 @@ func TestReimportDoesNotDisturbAStartedRun(t *testing.T) {
 	if err := r.st.ApplyAppJobRunStatuses([]approw.JobRunReport{{NodeID: r.a.ID, Status: proto.AppJobRunStatus{ID: started.ID, State: proto.AppJobRunning}}}); err != nil {
 		t.Fatal(err)
 	}
-	changed := fixture(t, "burn") + "# a new revision\n"
+	changed := strings.Replace(fixture(t, "burn"), "    image: example/burn:1", "    image: example/burn:2", 1)
 	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: changed, Grants: grantsFor(t, changed, true)}); err != nil || len(problems) > 0 {
 		t.Fatalf("reimport: %v %v", problems, err)
 	}
@@ -331,11 +334,18 @@ func TestReimportDoesNotDisturbAStartedRun(t *testing.T) {
 	for _, run := range runs {
 		byID[run.ID] = run
 	}
-	if got := byID[started.ID]; got.Done || !got.Started || got.Image != "" {
+	if got := byID[started.ID]; got.Done || !got.Started || got.Image != "example/burn:1" {
 		t.Fatalf("started run = %+v", got)
 	}
-	if got := byID[waiting.ID]; !got.Done {
+	if got := byID[waiting.ID]; got.Done || got.Image != "example/burn:1" {
 		t.Fatalf("waiting run = %+v", got)
+	}
+	// Its version is no longer kept: the waiting run cannot start.
+	if err := r.st.DB().Exec("DELETE FROM app_versions WHERE app = 'burn' AND digest = ?", contentDigest(fixture(t, "burn"))).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.NodeJobRuns(r.a.ID); err != nil {
+		t.Fatal(err)
 	}
 	if got, _ := r.svc.JobRun(t.Context(), waiting.ID); got.State != proto.AppJobFailed || got.Failure == nil || got.Failure.Code != proto.ErrorAppJobContentChanged {
 		t.Fatalf("waiting run = %+v", got)

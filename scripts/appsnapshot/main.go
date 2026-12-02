@@ -1,0 +1,166 @@
+// Command appsnapshot regenerates the app index embedded in the server
+// (internal/server/appsnapshot/index) and apps.lock, which pins it, from the
+// apps repository: a local checkout (-repo, the index is built from it as
+// `gpuworks app index build` does) or a published index (-index: a
+// directory, a bundle, or the http(s) URL of an index.json). Each app the
+// lock lists is taken at the version the lock pins, checked against the
+// digest the lock records; -update takes each at the newest version the
+// source offers instead and records it. Nothing else reads the network:
+// the build embeds the committed files.
+//
+//	go run ./scripts/appsnapshot -repo ../gpuworks-apps -update
+//	go run ./scripts/appsnapshot -index https://apps.example/index.json
+//	go run ./scripts/appsnapshot -check
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/appindex"
+	"gpuworks.ai/gpuworks/internal/server/apprepo"
+)
+
+func main() {
+	repo := flag.String("repo", "", "a local checkout of the apps repository to build the index from")
+	index := flag.String("index", "", "a published index: a directory, a bundle, or the URL of an index.json")
+	lockPath := flag.String("lock", "apps.lock", "the lock file")
+	out := flag.String("out", filepath.Join("internal", "server", "appsnapshot", "index"), "the embedded index directory")
+	update := flag.Bool("update", false, "take each locked app at the newest version the source offers")
+	check := flag.Bool("check", false, "only check the embedded index against the lock")
+	flag.Parse()
+	if err := run(*repo, *index, *lockPath, *out, *update, *check); err != nil {
+		fmt.Fprintln(os.Stderr, "appsnapshot:", err)
+		os.Exit(1)
+	}
+}
+
+func run(repo, index, lockPath, out string, update, check bool) error {
+	known := accelerator.KnownVendors()
+	raw, err := os.ReadFile(lockPath)
+	if err != nil {
+		return err
+	}
+	lock, err := appindex.ParseLock(raw)
+	if err != nil {
+		return err
+	}
+	if check {
+		if _, err := appindex.CheckSnapshot(os.DirFS(out), lock, known); err != nil {
+			return err
+		}
+		fmt.Println(out + ": matches " + lockPath)
+		return nil
+	}
+	var files fs.FS
+	switch {
+	case repo != "" && index == "":
+		opt := appindex.BuildOptions{Known: known, Only: lock.Names()}
+		if at, err := commitTime(repo); err == nil {
+			opt.Now = at
+		}
+		built, _, err := appindex.Build(repo, opt)
+		if err != nil {
+			return err
+		}
+		files = built
+		// The checkout is recorded by its directory's name, which does not
+		// depend on where it is checked out, with its commit.
+		abs, _ := filepath.Abs(repo)
+		lock.Index = filepath.Base(abs)
+		lock.Source = commitOf(repo)
+	case index != "" && repo == "":
+		if files, err = openIndex(index); err != nil {
+			return err
+		}
+		lock.Index, lock.Source = index, ""
+	default:
+		return fmt.Errorf("give -repo or -index (or -check)")
+	}
+	if update {
+		for i := range lock.Apps {
+			lock.Apps[i].Version, lock.Apps[i].ComposeSHA256 = "", ""
+		}
+	}
+	snap, pinned, err := appindex.Pin(files, lock, known)
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(out); err != nil {
+		return err
+	}
+	if err := appindex.WriteDir(out, snap); err != nil {
+		return err
+	}
+	data, err := appindex.MarshalLock(pinned)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(lockPath, data, 0o644); err != nil {
+		return err
+	}
+	for _, a := range pinned.Apps {
+		fmt.Printf("%s %s %s\n", a.Name, a.Version, a.ComposeSHA256)
+	}
+	return nil
+}
+
+// openIndex reads a published index: a directory, a bundle, or a URL.
+func openIndex(src string) (fs.FS, error) {
+	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		return apprepo.Fetch(ctx, &http.Client{Timeout: 2 * time.Minute}, src)
+	}
+	info, err := os.Stat(src)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return os.DirFS(src), nil
+	}
+	f, err := os.Open(src)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return appindex.ReadBundle(f)
+}
+
+// commitOf is the checkout's commit, with "-dirty" when it has changes;
+// "" when it is not a git checkout.
+func commitOf(dir string) string {
+	head, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	commit := strings.TrimSpace(string(head))
+	if status, err := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); err == nil && len(strings.TrimSpace(string(status))) > 0 {
+		commit += "-dirty"
+	}
+	return commit
+}
+
+// commitTime is the checkout's last commit time, which stamps the index so
+// the same checkout gives the same files.
+func commitTime(dir string) (time.Time, error) {
+	out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%ct").Output()
+	if err != nil {
+		return time.Time{}, err
+	}
+	sec, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(sec, 0), nil
+}

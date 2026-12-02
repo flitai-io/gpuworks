@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	firstparty "gpuworks.ai/gpuworks/apps"
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/appsnapshot"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -186,12 +186,12 @@ func sandboxFollowsTheGrant(t *testing.T) {
 func TestPreviewChangesNothing(t *testing.T) {
 	r := newRig(t)
 	r.connect(t, r.a, proto.CapApps, proto.CapAppJobs)
-	bad, err := r.svc.Preview(t.Context(), "name: x\n")
+	bad, err := r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Compose: "name: x\n"})
 	if err != nil || bad.Valid || len(bad.Problems) == 0 || len(bad.Capabilities) != 0 {
 		t.Fatalf("bad = %+v %v", bad, err)
 	}
 	notes := fixture(t, "notes")
-	fresh, err := r.svc.Preview(t.Context(), notes)
+	fresh, err := r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Compose: notes})
 	if err != nil || !fresh.Valid || !fresh.Changes.New || fresh.App.Name != "notes" ||
 		!reflect.DeepEqual(fresh.Changes.CapabilitiesAdded, []string{appspec.CapConsoleOrigin, appspec.CapGateway, appspec.CapSandbox}) {
 		t.Fatalf("fresh = %+v %v", fresh, err)
@@ -208,7 +208,7 @@ func TestPreviewChangesNothing(t *testing.T) {
 	r.install(t, "tools", false)
 	tools := fixture(t, "tools")
 	inst := r.create(t, dto.AppInstanceCreateRequest{App: "tools"})
-	same, err := r.svc.Preview(t.Context(), tools)
+	same, err := r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Compose: tools})
 	if err != nil || same.Changes.New || !same.Changes.Unchanged || len(same.Changes.Instances) != 1 || same.Changes.Instances[0].Effect != "none" {
 		t.Fatalf("same = %+v %v", same, err)
 	}
@@ -216,7 +216,7 @@ func TestPreviewChangesNothing(t *testing.T) {
 	// storage: the import would be refused for it.
 	withData := strings.Replace(tools, "services:", "  data: {prefer: shared}\nservices:", 1)
 	withData = strings.Replace(withData, "profiles: [job]", "profiles: [job]\n    volumes: [\"${GPUWORKS_APP_DATA:-./d}:/d\"]", 1)
-	blocked, err := r.svc.Preview(t.Context(), withData)
+	blocked, err := r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Compose: withData})
 	if err != nil || !blocked.Valid {
 		t.Fatalf("blocked = %+v %v", blocked, err)
 	}
@@ -286,7 +286,10 @@ func TestSetGrantsReimportsTheStoredFile(t *testing.T) {
 	if _, _, err := r.svc.SetGrants(t.Context(), "nothing", nil); productCode(err) != messages.ErrorAppNotInstalled {
 		t.Fatalf("not installed: %v", err)
 	}
-	if err := r.svc.SeedBuiltin(t.Context(), firstparty.Builtin()); err != nil {
+	if err := r.svc.SetEmbedded(appsnapshot.FS()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.SeedBuiltin(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := r.svc.SetGrants(t.Context(), "acceptance", nil); productCode(err) != messages.ErrorAppBuiltin {

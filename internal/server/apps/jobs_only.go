@@ -29,7 +29,7 @@ func (s *Service) hasResident(id string) error {
 	if err != nil {
 		return err
 	}
-	_, spec, err := s.installed(inst.App)
+	_, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return err
 	}

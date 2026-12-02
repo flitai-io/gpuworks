@@ -1,0 +1,17 @@
+{
+  "index": "gpuworks-apps",
+  "source": "21b136565d0c982b6c9567c17698f301da5ef23b",
+  "serial": 1,
+  "apps": [
+    {
+      "name": "acceptance",
+      "version": "0.3.0",
+      "compose_sha256": "09f5f8f0833bbf740ddc4ea3d5f04b2c86ae2a06c60d739aedf19f808a90e630"
+    },
+    {
+      "name": "evalscope",
+      "version": "1.0.0",
+      "compose_sha256": "2f7e5ab3fa2c01347c98b85c9f261fac357c6127dadbf5013ecd3ac3ca05f212"
+    }
+  ]
+}

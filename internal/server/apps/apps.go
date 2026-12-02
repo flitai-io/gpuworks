@@ -13,10 +13,13 @@ package apps
 import (
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/apprepo"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -33,6 +36,24 @@ type Store interface {
 	ListApps() ([]approw.App, error)
 	DeleteApp(name, source string) error
 	AppInstanceCount(app string) (int, error)
+
+	// Kept versions (versions.go): an app's versions newest first, one with
+	// its compose file, and moving one instance alone to a version.
+	AppVersions(app string) ([]approw.Version, error)
+	AppVersionByID(id uint) (approw.Version, error)
+	AppVersionByDigest(app, digest string) (approw.Version, error)
+	PutAppInstanceVersion(app, instanceID string, c approw.Content, ports []approw.PortAssignment) (approw.PutResult, error)
+	// What the server remembers of the built-in apps (seed.go).
+	AppBuiltins() (map[string]approw.Builtin, error)
+	SetAppBuiltinSeeded(name, version, digest string) error
+	SetAppBuiltinRemoved(name string, removed bool) error
+	// App repositories (repositories.go).
+	AppRepositories() ([]approw.Repository, error)
+	AppRepository(name string) (approw.Repository, error)
+	CreateAppRepository(name, url string) (approw.Repository, error)
+	DeleteAppRepository(name string) error
+	SetAppRepositoryIndex(name, digest string, serial uint64) error
+	SetAppRepositoryError(name, code, message string) error
 
 	CreateAppInstance(in approw.NewInstance) (approw.Instance, error)
 	AppInstanceByID(id string) (approw.Instance, error)
@@ -75,6 +96,12 @@ type Nodes interface {
 	ForgetAppProgress(id string)
 }
 
+// ImageRegistrar lists an app's images in the image catalog
+// (store.RegisterAppImages).
+type ImageRegistrar interface {
+	RegisterAppImages(app string, images []approw.Image) (int, error)
+}
+
 // PullPlanner plans where a node pulls image from under its pull settings,
 // copies being further references to the same image.
 type PullPlanner func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error)
@@ -109,7 +136,19 @@ type Options struct {
 	// reaches the platform API with (${GPUWORKS_PLATFORM_TOKEN}); nil gives
 	// none.
 	PlatformToken func(instanceID string, generation int64) string
-	Log           *slog.Logger
+	// Platform is the server's version string (internal/version.Version),
+	// which apps' x-gpuworks.requires.platform is checked against.
+	Platform string
+	// Indexes keeps the repositories' verified indexes on the server's
+	// disk; nil lists the embedded index only.
+	Indexes *apprepo.Cache
+	// HTTP reads added repositories (the server's outbound client, with
+	// its proxy settings); nil refreshes none.
+	HTTP *http.Client
+	// Images lists installed apps' images in the image catalog; nil lists
+	// none.
+	Images ImageRegistrar
+	Log    *slog.Logger
 }
 
 // Service is apps behind the management API, the hub and the gateway.
@@ -134,8 +173,14 @@ type Service struct {
 	specs specCache
 	// entries answer the entry's lookups by name and by port.
 	entries entryCache
-	// shipped are the builtin apps this binary ships.
-	shipped shippedApps
+	// platform is the server's version; indexes, httpClient and images
+	// are Options'.
+	platform   string
+	indexes    *apprepo.Cache
+	httpClient *http.Client
+	images     ImageRegistrar
+	// embedded is the index embedded in the server (*apprepo.Loaded).
+	embedded atomic.Value
 	// calls answer the call lookups by name and by ID.
 	calls callCache
 	// directory is what callers may address, rebuilt when apps change.
@@ -155,7 +200,8 @@ func New(o Options) *Service {
 		ports = DefaultPorts
 	}
 	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ranks: o.Ranks, ports: ports, log: o.Log,
-		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken, platformTokens: o.PlatformToken}
+		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken, platformTokens: o.PlatformToken,
+		platform: o.Platform, indexes: o.Indexes, httpClient: o.HTTP, images: o.Images}
 }
 
 // SetPorts sets the node ports new instances are given (a harness's own
