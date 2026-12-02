@@ -162,7 +162,7 @@ func TestSessionWritesOneRecord(t *testing.T) {
 	rec := &testRecord{}
 	clock := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	now := func() time.Time { clock = clock.Add(1500 * time.Millisecond); return clock }
-	s, err := Begin(data, "app", "job", rec, &rec.Header, &out, now)
+	s, err := Begin(data, "app", "job", rec, &rec.Header, &out, now, noEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestSessionWritesOneRecord(t *testing.T) {
 	if r := got.Result.(*testRecord); r.Status != StatusFailed || r.Reason != "SOMETHING" || r.DurationSeconds != 1.5 || r.Job != "job" {
 		t.Fatalf("record %+v", r)
 	}
-	if _, err := Begin(data, "app", "Not/A-Kind", rec, &rec.Header, &out, now); err == nil {
+	if _, err := Begin(data, "app", "Not/A-Kind", rec, &rec.Header, &out, now, noEnv); err == nil {
 		t.Fatal("Begin accepted a job name that cannot name a directory")
 	}
 	log, _ := os.ReadFile(filepath.Join(s.Run.Dir, LogFile))

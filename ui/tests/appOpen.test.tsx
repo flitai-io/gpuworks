@@ -127,7 +127,7 @@ test("parameters that do not fit list each problem", async () => {
   })]);
   mount("/apps/open/burn/run");
   assert.ok(await screen.findByText(a.open.refused));
-  assert.ok(screen.getByText(fill(c.apiError.APP_PAGE_PARAMS_INVALID, { count: 1 })));
+  assert.ok(screen.getByText(fill(c.apiError.APP_PAGE_PARAMS_INVALID_one, { count: 1 })));
   const list = screen.getByRole("list");
   assert.ok(within(list).getByText(fill(a.fileError.APP_PARAM_REQUIRED, { param: "id" })));
   assert.ok(within(list).getByText("params.id"));

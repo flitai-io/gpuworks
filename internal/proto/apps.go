@@ -134,6 +134,37 @@ const (
 	AppRemoving = "removing"
 )
 
+// Steps of a starting instance (AppStatus.Step): what the agent is doing
+// while State is starting.
+const (
+	// AppStepCreating: the image is there; the container is being created.
+	AppStepCreating = "creating_container"
+	// AppStepAwaitingHealth: the container runs; the agent probes its
+	// health path (or its web port) until it answers.
+	AppStepAwaitingHealth = "awaiting_health"
+)
+
+// AppProbe is what the health probe last saw: the HTTP status of the
+// answer, or, when there was none, the class of the connection error. Both
+// empty: the probe has not run yet.
+type AppProbe struct {
+	Status int    `json:"status,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Connection error classes of a probe (AppProbe.Error).
+const (
+	// AppProbeRefused: nothing listens on the web port of the node's
+	// loopback (the app listens on another port or another address).
+	AppProbeRefused = "connection_refused"
+	// AppProbeReset: the connection was closed before an HTTP answer.
+	AppProbeReset = "connection_reset"
+	// AppProbeTimeout: no answer within the probe's time limit.
+	AppProbeTimeout = "timeout"
+	// AppProbeOther: any other error.
+	AppProbeOther = "other"
+)
+
 // AppStatus is one app instance's observed state.
 type AppStatus struct {
 	ID    string `json:"id"`
@@ -144,6 +175,12 @@ type AppStatus struct {
 	// is the English detail, a fallback only.
 	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Step is what a starting instance is doing (AppStep*), "" otherwise.
+	Step string `json:"step,omitempty"`
+	// Probe is what the health probe last saw while Step is
+	// AppStepAwaitingHealth, and, with ErrorAppUnhealthy, what it saw last
+	// before the agent gave up; nil otherwise.
+	Probe *AppProbe `json:"probe,omitempty"`
 	// Pull progress while State is pulling.
 	Progress   float64 `json:"progress,omitempty"`
 	BytesDone  int64   `json:"bytes_done,omitempty"`
@@ -173,7 +210,10 @@ const (
 	ErrorAppPortInUse = "APP_PORT_IN_USE"
 	// ErrorAppStart: the runtime refused the container, or it exited.
 	ErrorAppStart = "APP_START_FAILED"
-	// ErrorAppUnhealthy: the health probe never passed.
+	// ErrorAppUnhealthy: the health probe never passed; AppStatus.Probe is
+	// what it saw last. The container is left as it is, so its logs can be
+	// read, until the next attempt (after a backoff), a restart, a stop or
+	// the instance's removal replaces or removes it.
 	ErrorAppUnhealthy = "APP_UNHEALTHY"
 	// ErrorAppRuntimeUnsupported: the node's runtime cannot run app containers.
 	ErrorAppRuntimeUnsupported = "APP_RUNTIME_UNSUPPORTED"

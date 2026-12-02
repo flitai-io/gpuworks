@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -45,6 +46,19 @@ func appFromRow(r InstalledApp) approw.App {
 // writes nothing. An app installed from another source is left alone
 // (ErrAppSourceConflict).
 func (s *Store) PutApp(app approw.App) (approw.PutResult, error) {
+	return s.PutAppWithPorts(app, nil)
+}
+
+// PutAppWithPorts is PutApp that also gives existing instances of the app
+// the ports its new content needs and they lack (a web port, the node-local
+// endpoint port), in the same transaction: each assignment fills only a
+// port the instance does not hold yet (0), and an instance given one gets a
+// new generation even when the file itself is unchanged, so its container
+// is recreated with the port. The caller chose the ports under the lock
+// instance placement takes; an assignment to an instance of another app, or
+// one that already holds the port, is refused (ErrAppPortsChanged) and
+// nothing is written.
+func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (approw.PutResult, error) {
 	var out approw.PutResult
 	now := time.Now().UTC()
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -61,8 +75,19 @@ func (s *Store) PutApp(app approw.App) (approw.PutResult, error) {
 		if existing.Source != app.Source {
 			return ErrAppSourceConflict
 		}
+		if err := assignAppPorts(tx, app.Name, ports, now); err != nil {
+			return err
+		}
+		for _, p := range ports {
+			out.Assigned = append(out.Assigned, p.ID)
+		}
 		if existing.Compose == app.Compose && existing.Trusted == app.Trusted {
-			return nil
+			if len(ports) == 0 {
+				return nil
+			}
+			out.Bumped = append(out.Bumped, out.Assigned...)
+			slices.Sort(out.Bumped)
+			return tx.Model(&AppInstance{}).Where("id IN ?", out.Bumped).Updates(newGeneration(now)).Error
 		}
 		out.Replaced = true
 		if err := tx.Model(&InstalledApp{}).Where("name = ?", app.Name).
@@ -89,15 +114,62 @@ func (s *Store) PutApp(app approw.App) (approw.PutResult, error) {
 	return out, nil
 }
 
+// ErrAppPortsChanged: a port assignment of an import no longer fits the
+// instance (it is gone, belongs to another app, or holds the port already).
+var ErrAppPortsChanged = approw.ErrPortsChanged
+
+// assignAppPorts writes each assignment onto its instance of app, only where
+// the instance holds no such port yet.
+func assignAppPorts(tx *gorm.DB, app string, ports []approw.PortAssignment, now time.Time) error {
+	for _, p := range ports {
+		for _, col := range []struct {
+			name string
+			port int
+		}{{"web_port", p.WebPort}, {"gateway_port", p.GatewayPort}} {
+			if col.port <= 0 {
+				continue
+			}
+			res := tx.Model(&AppInstance{}).Where("id = ? AND app = ? AND "+col.name+" = 0", p.ID, app).
+				Updates(map[string]any{col.name: col.port, "updated_at": now})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return ErrAppPortsChanged
+			}
+		}
+	}
+	return nil
+}
+
+// AppInstancesOfApp returns the instances of one installed app in ID order
+// (the index on app): what a re-import checks against the new content.
+func (s *Store) AppInstancesOfApp(app string) ([]approw.Instance, error) {
+	var rows []AppInstance
+	if err := s.db.Where("app = ?", app).Order("id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return instancesFromRows(rows), nil
+}
+
 // newGeneration is the update that asks for a new container: generation + 1,
 // pending its node's report unless the node is offline, the old failure
 // cleared.
 func newGeneration(now time.Time) map[string]any {
-	return map[string]any{
+	updates := map[string]any{
 		"generation": gorm.Expr("generation + 1"),
 		"state":      gorm.Expr("CASE WHEN state = ? THEN state ELSE ? END", approw.StateNodeOffline, approw.StatePending),
-		"code":       "", "message": "", "updated_at": now,
+		"updated_at": now,
 	}
+	clearObservation(updates)
+	return updates
+}
+
+// clearObservation adds to updates the clearing of what the node last
+// reported beside the state: the failure, the step and the probe.
+func clearObservation(updates map[string]any) {
+	updates["code"], updates["message"] = "", ""
+	updates["step"], updates["probe_status"], updates["probe_error"] = "", 0, ""
 }
 
 // AppByName returns one installed app, or ErrNotFound.

@@ -186,7 +186,8 @@ func (s *Service) JobOptions(ctx context.Context, instanceID, job string) (dto.A
 	if err != nil {
 		return dto.AppJobOptions{}, err
 	}
-	out := dto.AppJobOptions{Job: jobDTO(svc), NodesMin: svc.Job.Nodes.Min, NodesMax: svc.Job.Nodes.Max,
+	out := dto.AppJobOptions{Job: jobDTO(svc), GPUsMin: svc.Job.GPUs.Min, GPUsOptional: svc.Job.GPUs.Min == 0,
+		NodesMin: svc.Job.Nodes.Min, NodesMax: svc.Job.Nodes.Max,
 		NetworkGroups: []dto.AppJobNetworkGroup{}, Nodes: make([]dto.AppJobNodeOption, 0, len(nodes))}
 	for _, node := range nodes {
 		opt := dto.AppJobNodeOption{NodeUUID: node.UUID, NodeName: node.Name, Cards: []dto.AppJobCard{}, NetworkGroups: []string{}}
@@ -261,7 +262,7 @@ func resolveRun(app approw.App, spec *appspec.Spec, svc *appspec.Service, inst a
 		sort.SliceStable(problems, func(i, j int) bool { return problems[i].Path < problems[j].Path })
 		return appspec.Resolved{}, nil, &paramsInvalid{
 			ProductError: messages.NewProductError(messages.ErrorAppJobParamsInvalid,
-				fmt.Sprintf("the job's parameters have %d problems", len(problems)), map[string]any{"count": len(problems)}),
+				"the job's parameters have "+problemCount(len(problems)), map[string]any{"count": len(problems)}),
 			Problems: problemsDTO(problems),
 		}
 	}
@@ -562,7 +563,7 @@ func (s *Service) jobRunDTO(run approw.JobRun, n *names) dto.AppJobRun {
 		Cancelable: !proto.AppJobRunFinal(run.State) && run.State != proto.AppJobCanceling,
 		Deletable:  proto.AppJobRunFinal(run.State),
 		CreatedAt:  run.CreatedAt, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, UpdatedAt: run.UpdatedAt,
-		Ranks: ranksDTO(run, n),
+		Ranks: ranksDTO(run, n), ResultURL: s.resultURL(run, n),
 	}
 	if run.ExitCode != nil {
 		code := *run.ExitCode

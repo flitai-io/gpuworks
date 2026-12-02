@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"sort"
+	"strconv"
 	"sync"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
@@ -85,8 +87,16 @@ func (c *specCache) forget(name string) {
 func unresolved(problems []appspec.Problem) error {
 	first := problems[0]
 	return messages.NewProductError(messages.ErrorAppSpecUnresolved,
-		fmt.Sprintf("the app file does not resolve: %s (%d problems)", first.String(), len(problems)),
+		fmt.Sprintf("the app file does not resolve: %s (%s)", first.String(), problemCount(len(problems))),
 		map[string]any{"count": len(problems), "first": first.Code})
+}
+
+// problemCount is "1 problem" or "<n> problems", for an English fallback.
+func problemCount(n int) string {
+	if n == 1 {
+		return "1 problem"
+	}
+	return strconv.Itoa(n) + " problems"
 }
 
 // installed reads an installed app and its spec.
@@ -136,16 +146,19 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 
 // Import installs an app from its compose file, or replaces the imported
 // app of the same name: every instance of a replaced app gets a new
-// generation, so its container is recreated from the new content. A file
-// with problems installs nothing; they are returned, each with its path and
-// code. A builtin app cannot be replaced (APP_BUILTIN).
+// generation, so its container is recreated from the new content, with the
+// ports the new content needs and the instance lacked (reimport.go). New
+// content that keeps data while some instances have no storage is refused
+// (APP_INSTANCES_LACK_STORAGE) and installs nothing. A file with problems
+// installs nothing; they are returned, each with its path and code. A
+// builtin app cannot be replaced (APP_BUILTIN).
 func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error) {
 	spec, problems := appspec.Parse([]byte(req.Compose))
 	if len(problems) > 0 {
 		return dto.AppImportResult{}, problemsDTO(problems), nil
 	}
 	app := approw.App{Name: spec.Name, Source: approw.SourceImported, Trusted: req.Trusted, Compose: req.Compose}
-	put, err := s.store.PutApp(app)
+	put, before, err := s.putApp(app, spec)
 	if errors.Is(err, approw.ErrSourceConflict) {
 		return dto.AppImportResult{}, nil, builtinApp(spec.Name)
 	}
@@ -160,7 +173,33 @@ func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.App
 	if err != nil {
 		return dto.AppImportResult{}, nil, err
 	}
-	return dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped)}, nil, nil
+	out := dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped),
+		RecreatedInstances: recreatedDTO(put, before, spec), RestartInstances: []dto.AppImportInstance{}}
+	if !put.Created && !put.Replaced && len(put.Bumped) == 0 {
+		out.Notice, out.RestartInstances = unchangedNotice(spec, before)
+	}
+	return out, nil, nil
+}
+
+// unchangedNotice is what an import of the file already installed says:
+// nothing was replaced or restarted, and which instances a restart would
+// recreate (every one that runs a container; none for an app with only
+// jobs), since a node that holds the image's tag does not pull it again.
+func unchangedNotice(spec *appspec.Spec, before map[string]approw.Instance) (*dto.AppImportNotice, []dto.AppImportInstance) {
+	restart := []dto.AppImportInstance{}
+	if spec.Resident() != nil {
+		for _, inst := range before {
+			restart = append(restart, dto.AppImportInstance{ID: inst.ID, Name: inst.Name, Assigned: []string{}})
+		}
+		sort.Slice(restart, func(i, j int) bool { return restart[i].Name < restart[j].Name })
+	}
+	count := strconv.Itoa(len(before))
+	return &dto.AppImportNotice{
+		Code:   messages.NoticeAppImportUnchanged,
+		Params: map[string]string{"app": spec.Name, "instances": count},
+		Message: "the file of app " + spec.Name + " is the one installed; nothing was replaced and no instance was restarted " +
+			"(a node that holds the image's tag does not pull it again: restart the instances to run an image rebuilt under the same tag)",
+	}, restart
 }
 
 func builtinApp(name string) error {
@@ -216,7 +255,9 @@ func (s *Service) SeedBuiltin(ctx context.Context, fsys fs.FS) error {
 	shipped := map[string]bool{}
 	for _, f := range files {
 		shipped[f.spec.Name] = true
-		_, err = s.store.PutApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Trusted: true, Compose: string(f.raw)})
+		// A new version gives the instances the ports it needs, as an
+		// import does; one its instances cannot run is skipped.
+		_, _, err = s.putApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Trusted: true, Compose: string(f.raw)}, f.spec)
 		if err != nil {
 			skipped = append(skipped, fmt.Errorf("%s (app %s): %w", f.file, f.spec.Name, err))
 		}

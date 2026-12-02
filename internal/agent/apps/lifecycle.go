@@ -59,7 +59,7 @@ func (w *worker) start(ctx context.Context, spec proto.AppDesiredState) (code, m
 	sandboxDir := w.startSandbox(spec)
 	ws := buildWorkload(spec, launch, mounts, w.m.cfg.Network(), sandboxDir, w.m.cfg.Timezone())
 	w.m.ownerLabel(ws.Labels)
-	w.report(spec, proto.AppStarting, "", "creating container")
+	w.emit(proto.AppStatus{ID: w.id, State: proto.AppStarting, Generation: spec.Generation, Step: proto.AppStepCreating, Message: "creating container"})
 	if _, err := driver.Run(ctx, ws); err != nil {
 		return proto.ErrorAppStart, err.Error()
 	}
@@ -75,7 +75,6 @@ func (w *worker) adopt(ctx context.Context, driver runtime.Driver, spec proto.Ap
 		return code, message
 	}
 	w.startSandbox(spec)
-	w.report(spec, proto.AppStarting, "", "adopting the running container")
 	return w.awaitHealthy(ctx, driver, spec)
 }
 
@@ -112,12 +111,17 @@ func (w *worker) observedGeneration(ctx context.Context, driver runtime.Driver) 
 }
 
 // awaitHealthy probes the new container until it answers, exits or runs out
-// of time, and reports running when it answers.
+// of time, and reports running when it answers. While it waits it reports
+// the step awaiting_health, again whenever what the probe sees changes (an
+// HTTP status, a connection error class), so the console shows why the app
+// is not up yet; on APP_UNHEALTHY w.lastProbe is what it saw last.
 func (w *worker) awaitHealthy(ctx context.Context, driver runtime.Driver, spec proto.AppDesiredState) (string, string) {
 	name := ContainerName(w.id)
 	deadline := time.Now().Add(w.m.cfg.HealthTimeout)
 	ticker := time.NewTicker(w.m.cfg.HealthInterval)
 	defer ticker.Stop()
+	w.lastProbe = nil
+	w.reportWaiting(spec, nil)
 	for {
 		st, err := driver.Status(ctx, name)
 		switch {
@@ -127,12 +131,26 @@ func (w *worker) awaitHealthy(ctx context.Context, driver runtime.Driver, spec p
 			w.m.log.Warn("app container check failed", "app_instance", w.id, "err", err)
 		case !st.Exists || !st.Running:
 			return proto.ErrorAppStart, exitMessage(st)
-		case probe(ctx, spec):
-			w.report(spec, proto.AppRunning, "", "")
-			return "", ""
+		default:
+			ok, seen := probe(ctx, spec)
+			if ok {
+				w.report(spec, proto.AppRunning, "", "")
+				return "", ""
+			}
+			if ctx.Err() != nil {
+				return proto.ErrorAppStart, ctx.Err().Error()
+			}
+			if w.lastProbe == nil || *w.lastProbe != seen {
+				w.lastProbe = &seen
+				w.reportWaiting(spec, w.lastProbe)
+			}
 		}
 		if time.Now().After(deadline) {
-			return proto.ErrorAppUnhealthy, fmt.Sprintf("the app did not answer on port %d within %s", spec.WebPort, w.m.cfg.HealthTimeout)
+			last := "not probed"
+			if w.lastProbe != nil {
+				last = probeText(*w.lastProbe)
+			}
+			return proto.ErrorAppUnhealthy, fmt.Sprintf("the app did not answer %s within %s (last: %s)", probeTarget(spec), w.m.cfg.HealthTimeout, last)
 		}
 		select {
 		case <-ctx.Done():

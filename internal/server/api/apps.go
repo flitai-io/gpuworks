@@ -110,8 +110,16 @@ func (a *apiHandlers) listApps(w http.ResponseWriter, r *http.Request) {
 // appImportLimit bounds an imported compose file with its JSON envelope.
 const appImportLimit = 256 << 10
 
+// instancesLacking is an import refused because existing instances lack
+// what the new content needs and the platform cannot supply
+// (APP_INSTANCES_LACK_STORAGE): the response lists them.
+type instancesLacking interface {
+	LackingInstances() []dto.AppInstanceLack
+}
+
 // importApp installs an app from its compose file. A file with problems is
-// answered 422 APP_FILE_INVALID with every problem under "problems".
+// answered 422 APP_FILE_INVALID with every problem under "problems"; content
+// existing instances cannot run is 409 with each under "instances".
 func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
 	if !a.appsReady(w) {
 		return
@@ -125,6 +133,11 @@ func (a *apiHandlers) importApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, problems, err := a.d.Apps.Import(r.Context(), req)
+	var lacking instancesLacking
+	if errors.As(err, &lacking) {
+		writeErrWith(w, http.StatusConflict, err, map[string]any{"instances": lacking.LackingInstances()})
+		return
+	}
 	if err != nil {
 		writeAppErr(w, err)
 		return
@@ -303,6 +316,7 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Post("/app-instances/{id}/restart", a.appAction(AppsService.Restart))
 	r.Post("/app-instances/{id}/gateway-key/reveal", a.revealAppKey)
 	r.Post("/app-instances/{id}/gateway-key/reset", a.resetAppKey)
+	r.Get("/app-instances/{id}/logs", a.appInstanceLogs) // SSE
 	r.With(sessionOnly).Post("/app-instances/{id}/ticket", a.appTicket)
 	r.Get("/app-instances/open/{name}", a.openAppPage)
 	r.Get("/app-instances/open/{name}/{page}", a.openAppPage)

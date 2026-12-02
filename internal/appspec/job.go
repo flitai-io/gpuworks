@@ -41,8 +41,13 @@ func (p *parser) parseJob(d *serviceDraft, f keyValue) *Job {
 			p.parseNodes(d, j, kv)
 		case "params":
 			j.Params = p.parseParams(d, kv)
+		case "result_page":
+			if v, ok := p.scalar(kv.value, kv.path); ok {
+				j.ResultPage = v
+				p.resultPages = append(p.resultPages, resultPageRef{node: kv.value, path: kv.path, job: d.svc.Name, page: v})
+			}
 		default:
-			p.unknownKey(kv, "title, description, gpus, network, nodes, params")
+			p.unknownKey(kv, "title, description, gpus, network, nodes, params, result_page")
 		}
 	}
 	if nodes != nil && !d.nodesBad && j.MultiNode() && j.Network == "" {

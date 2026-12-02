@@ -92,6 +92,7 @@ services:
         gpus:
           min: 1
           exclusive: true
+        result_page: run
         params:
           - name: DURATION
             type: int
@@ -168,6 +169,7 @@ services:
         gpus:
           min: 1
           exclusive: true
+        result_page: run
         network: host
         nodes:
           min: 1

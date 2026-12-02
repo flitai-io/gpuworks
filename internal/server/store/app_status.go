@@ -16,6 +16,8 @@ const (
 	appCodeMax    = 64
 	appMessageMax = 512
 	appReasonMax  = 256
+	// appStepMax bounds the step and the probe's error class.
+	appStepMax = 32
 )
 
 // ApplyAppStatuses persists a batch of reports in one transaction. A report
@@ -34,9 +36,15 @@ func (s *Store) ApplyAppStatuses(reports []approw.StatusReport) error {
 		for _, r := range reports {
 			st := r.Status
 			state, code, message := truncate(st.State, appStateMax), truncate(st.Code, appCodeMax), truncate(st.Message, appMessageMax)
-			updates := map[string]any{"state": state, "code": code, "message": message, "updated_at": now}
-			same := "state = ? AND code = ? AND message = ?"
-			args := []any{state, code, message}
+			step := truncate(st.Step, appStepMax)
+			var probe proto.AppProbe
+			if st.Probe != nil {
+				probe = proto.AppProbe{Status: st.Probe.Status, Error: truncate(st.Probe.Error, appStepMax)}
+			}
+			updates := map[string]any{"state": state, "code": code, "message": message, "updated_at": now,
+				"step": step, "probe_status": probe.Status, "probe_error": probe.Error}
+			same := "state = ? AND code = ? AND message = ? AND step = ? AND probe_status = ? AND probe_error = ?"
+			args := []any{state, code, message, step, probe.Status, probe.Error}
 			if sb := st.Sandbox; sb != nil {
 				reason := truncate(sb.Reason, appReasonMax)
 				updates["sandbox_available"], updates["sandbox_reason"] = sb.Available, reason

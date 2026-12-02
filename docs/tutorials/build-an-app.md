@@ -194,11 +194,19 @@ curl -s -X POST -H "Authorization: Bearer $GPUWORKS_TOKEN" -H 'Content-Type: app
 
 ### 健康检查：平台在端口根上探测
 
-平台在节点上用 HTTP GET `http://127.0.0.1:<网页端口><health_path>` 探测，**不加子路径、不带身份头**，状态码小于 400 算健康。应用只在 `/app/hello/healthz` 回答、或者对没有身份的请求回 401 时，探测永远不过：实例一直停在 `starting`（说明写着 `creating container`），10 分钟后以 `APP_UNHEALTHY` 失败：
+平台在节点上用 HTTP GET `http://127.0.0.1:<网页端口><health_path>` 探测，**不加子路径、不带身份头**，状态码小于 400 算健康。应用只在 `/app/hello/healthz` 回答、或者对没有身份的请求回 401 时，探测永远不过：实例停在 `starting`，步骤是「等待应用回答健康检查」，下面写着探测最近一次看到了什么；10 分钟后以 `APP_UNHEALTHY` 失败，失败里留着最后一次的探测结果：
+
+```bash
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
+  https://gpuworks.example.com/api/v1/app-instances/app-abae1cd2e387 | jq -c '{state, step, code, probe}'
+```
 
 ```text
-{"state":"failed","code":"APP_UNHEALTHY","message":"the app did not answer on port 28200 within 10m0s"}
+{"state":"starting","step":"awaiting_health","code":"","probe":{"port":28200,"path":"/healthz","status":401,"error":"","hint":"identity"}}
+{"state":"failed","step":"","code":"APP_UNHEALTHY","probe":{"port":28200,"path":"/healthz","status":401,"error":"","hint":"identity"}}
 ```
+
+`status` 是最近一次回答的 HTTP 状态码，没有回答时 `error` 是连接错误的类别；`hint` 是平台的解读，控制台照它提示：401 或 403 是健康检查路径要求身份（`identity`），404 是它只在子路径下回答（`base_path`），`connection_refused` 是网页端口上没人监听——应用监听的端口或地址不是 `GPUWORKS_WEB_HOST:GPUWORKS_WEB_PORT`（`listen`）。
 
 所以 `main.go` 在端口根和子路径下都回答健康检查，并且在校验身份之前回答：
 
@@ -211,7 +219,7 @@ curl -s -X POST -H "Authorization: Bearer $GPUWORKS_TOKEN" -H 'Content-Type: app
 		}
 ```
 
-实例停在 `starting` 时，在节点上 `docker logs gwapp-<实例 ID>` 看应用自己的日志（失败后容器留在节点上），用 `curl http://127.0.0.1:<网页端口>/healthz` 看探测拿到了什么；网页端口在实例详情的「节点上的端口」里。
+应用自己的日志在实例详情的「日志」页签里（`GET /api/v1/app-instances/<ID>/logs`）。失败后容器留在节点上，日志一直能读，直到节点在退避之后再试一次、你重启或删除实例。
 
 ### 改了代码怎么办
 
@@ -220,8 +228,10 @@ curl -s -X POST -H "Authorization: Bearer $GPUWORKS_TOKEN" -H 'Content-Type: app
 | 改了什么 | 怎么做 | 结果 |
 |---|---|---|
 | `compose.yaml` 的内容（含 `trusted`） | 再导入一次 | 每个实例换一代（`generation` 加一），节点按新内容重建容器；响应里 `recreated` 是换代的实例数 |
-| 只改了镜像，tag 不变 | 再导入同一份文件**不会**做任何事（`"recreated":0`）；在实例上点「重启」 | 重启是新的一代，节点重建容器；节点上已有这个 tag 就直接用本地的镜像 |
+| 只改了镜像，tag 不变 | 再导入同一份文件**不会**做任何事：响应带 `notice`（`APP_IMPORT_UNCHANGED`），导入对话框说明「没有替换，也没有重启实例」并提供「重启实例」；或在实例上点「重启」 | 重启是新的一代，节点按这个 tag 现在指向的本地镜像重建容器；节点上已有这个 tag 就不再拉取 |
 | 镜像换了 tag | 改 `image` 后再导入 | 节点拉新 tag |
+| 新声明了 `web`、`gateway` 或 `calls` | 再导入 | 平台在导入的同一个事务里给已有实例分配需要的端口，`recreated_instances` 写明给了什么 |
+| 新声明了 `x-gpuworks.data` | 再导入 | 有实例当初没选存储时，导入以 409 `APP_INSTANCES_LACK_STORAGE` 拒绝并列出它们：删掉这些实例后选存储重建，或保留原来的声明 |
 
 单节点开发时，在节点上 `docker compose build` 后「重启」最快：节点发现本地已有这个 tag，不再拉取。多节点时，别的节点上可能留着同一个 tag 的旧镜像，它们不会重新拉，所以发给别人用之前要换 tag（见[打包与发布](#打包与发布)）。本教程里修好健康检查后就是这样做的：
 
@@ -241,7 +251,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 
 - 「应用 → 实例」列出每个实例的状态，失败时显示失败码对应的说明；实例详情的「概览」有网页入口、数据目录、节点上的端口和代数。
 - 实例失败时 `code` 是稳定的码：`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_SPEC_UNRESOLVED`，见[实例的状态](../how-to/run-apps.md#实例的状态)。
-- 常驻服务的标准输出就是容器日志：在节点上 `docker logs gwapp-<实例 ID>`。任务执行的日志在控制台里看（第 6 步）。
+- 常驻服务的标准输出就是容器日志：实例详情的「日志」页签，或 `GET /api/v1/app-instances/<ID>/logs`（SSE）。任务执行的日志在任务执行详情里看（第 6 步）。
 
 ## 第 4 步：在子路径下工作，并知道是谁
 
@@ -366,13 +376,13 @@ missing or invalid identity header
 {"code":"APP_STORAGE_UNAVAILABLE","error":"storage 0 cannot hold app hello's data (required)","params":{"app":"hello","reason":"required","storage":0}}
 ```
 
-**给已经有实例的应用加上数据目录**：这些实例创建时没有选存储，重新导入后它们换代并以 `APP_MOUNT_FAILED` 失败：
+**给已经有实例的应用加上数据目录**：这些实例创建时没有选存储，平台替它们选不了，所以重新导入被拒绝，什么都没安装，响应列出缺存储的实例：
 
 ```text
-{"state":"failed","code":"APP_MOUNT_FAILED","message":"storage 0 is not configured on this node","generation":3,"storage_id":0}
+{"code":"APP_INSTANCES_LACK_STORAGE","error":"app hello now keeps data, but instance hello was created without a storage: delete and recreate it with a storage, or keep the earlier declaration","instances":[{"id":"app-abae1cd2e387","name":"hello","lacks":["storage"]}],"params":{"app":"hello","count":1,"instances":"hello"}}
 ```
 
-删掉它们、带上存储重新创建。
+删掉它们，再导入，然后带上存储重新创建；或者先不加 `data`。反过来，后加 `gateway`、`calls` 或网页不需要你做什么：平台在导入时给已有实例分配需要的端口。
 
 同一个应用的两个实例各有自己的实例目录：在新建的实例 `hello-2` 上 `GET /api/runs` 是 `[]`，看不到 `hello` 的结果；要让所有实例共用的东西（比如下载好的数据集）放在 `GPUWORKS_APP_DATA`。
 
@@ -523,7 +533,7 @@ docker compose -f compose.yaml -f compose.gpu.yaml run --rm greet
 Error response from daemon: could not select device driver "nvidia" with capabilities: [[gpu]]
 ```
 
-在平台上，GPU 只由 `x-gpuworks.job.gpus` 决定：`min: 1` 表示至少一张，平台把选定的**空闲**卡**独占**分给这次执行——属于这个节点、能接受工作、没有任何实例或别的任务执行占着它——执行一结束立即释放；卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`）由平台按厂商设置。`min: 0` 表示只用 CPU 的任务，表单不让选卡。你的节点都没有 GPU 时，把 `min` 改成 `0` 再导入，就能在平台上走完这一步。
+在平台上，GPU 只由 `x-gpuworks.job.gpus` 决定：`min: 1` 表示至少一张，平台把选定的**空闲**卡**独占**分给这次执行——属于这个节点、能接受工作、没有任何实例或别的任务执行占着它——执行一结束立即释放；卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`）由平台按厂商设置。`min: 0` 表示卡是可选的：表单照样列出空闲卡，不选就只用 CPU 运行，没有 GPU 的节点也能执行，选了的卡照常独占。你的节点都没有 GPU 时，把 `min` 改成 `0` 再导入，就能在平台上走完这一步。
 
 ### 在平台上运行
 
@@ -584,6 +594,14 @@ data: run jobrun-e27bd88255c8: failed
 ![应用页面列出各次任务执行的结果和当前登录的用户](../assets/screenshots/app-tutorial-app-page.png)
 
 **换成真的 GPU 节点有什么不同。** 上图的 GPUs 列是 0：截图用的节点没有真的 GPU 设备可注入。在装了 NVIDIA Container Toolkit 的 NVIDIA 节点上，平台把选中的卡注入容器，任务的第一行会列出看得到的 `/dev/nvidia<N>`，GPUs 列是分到的卡数；执行期间这张卡不接受推理放置，结束后立即释放。
+
+**直接打开某一次执行的结果。** 示例的常驻服务有一个带参数 `id` 的页面 `run`（第 7 步），任务在结尾写上：
+
+```yaml
+        result_page: run
+```
+
+平台就把这次执行的 ID（任务里的 `GPUWORKS_JOB_RUN_ID`，也是结果文件的名字）填进这个参数：任务执行带 `result_url`，任务执行详情里的「打开结果」直接打开 `/apps/open/hello/run?id=<任务执行 ID>`，不写时打开实例的首页。页面必须恰好有一个必填的 `string` 参数，否则 lint 报 `APP_JOB_RESULT_PAGE_PARAMS`；名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`。
 
 ## 第 7 步：可选能力
 
@@ -717,7 +735,7 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 **镜像。**
 
 - `image` 是字面的引用，节点必须能拉到它：放在节点能访问的仓库里（公共仓库、你们自己的仓库），离线环境在「拉取设置」里配置来源。拉不到时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败。顶层 `x-gpuworks.image_sources` 可以列同一组镜像的其他拉取地址。
-- 用不可变的版本 tag（`0.1.0`、`0.1.1`），不要用 `latest`，也不要覆盖已经发出去的 tag：节点上已有某个 tag 时直接用本地的那份，不会重新拉取。
+- 用不可变的版本 tag（`0.1.0`、`0.1.1`），每次构建都换一个，不要用 `latest`，也不要覆盖已经发出去的 tag：节点上已有某个 tag 时直接用本地的那份，不会重新拉取，所以别的节点会一直运行旧镜像。
 - 常驻服务和任务可以用同一个镜像（示例就是），分别靠 `command` 区分角色。
 
 **版本。** 应用按 `name` 安装，再导入同名文件就是替换：内容有变化时实例换代、重建容器；还没启动的任务执行以 `APP_JOB_CONTENT_CHANGED` 失败，已经在运行的不受影响。发新版本 = 推新 tag 的镜像 + 改 `image` + 再导入。
@@ -747,13 +765,13 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 | `APP_KEY_UNSUPPORTED` | 用了平台不接受的 compose 键（`depends_on`、`healthcheck`、`restart`、`networks`、`ipc` 等） | 按[应用格式](../reference/app-format.md#服务字段)的说明替换；健康检查写 `x-gpuworks.web.health_path` |
 | 导入返回 409 `APP_BUILTIN` | 和内置应用同名 | 换个 `name` |
 | 创建实例返回 400 `APP_STORAGE_UNAVAILABLE` | 应用要存数据但没选存储，或存储不合要求（`reason`） | 选一个已启用的存储；只接受共享存储的应用要选共享存储 |
-| 实例一直 `starting`，10 分钟后 `APP_UNHEALTHY` | 健康检查没回答 2xx/3xx：路径只在子路径下、要求身份，或进程没监听 `GPUWORKS_WEB_HOST:GPUWORKS_WEB_PORT` | 在端口根上、不校验身份地回答 `health_path`；`docker logs gwapp-<实例 ID>` 看应用日志 |
+| 实例一直 `starting`（等待健康检查），10 分钟后 `APP_UNHEALTHY` | 健康检查没回答 2xx/3xx：探测结果是 401/403（路径要求身份）、404（只在子路径下回答）或连接被拒（进程没监听 `GPUWORKS_WEB_HOST:GPUWORKS_WEB_PORT`） | 在端口根上、不校验身份地回答 `health_path`；实例详情的「日志」页签看应用日志 |
 | 实例 `APP_IMAGE_PULL_FAILED` | 节点拉不到镜像 | 推到节点能访问的仓库，或配置拉取来源；单节点开发时先在节点上构建 |
-| 实例 `APP_MOUNT_FAILED`，`storage 0 is not configured on this node` | 应用加上了数据目录，实例是之前不带存储建的 | 删除实例，选存储重新创建 |
-| 实例 `APP_START_FAILED` | 容器起不来或立即退出 | `docker logs gwapp-<实例 ID>`；检查 `command` 与镜像 |
+| 导入返回 409 `APP_INSTANCES_LACK_STORAGE` | 应用加上了数据目录，列出的实例当初没选存储 | 删除这些实例后选存储重新创建，或保留原来的声明 |
+| 实例 `APP_START_FAILED` | 容器起不来或立即退出 | 实例详情的「日志」页签；检查 `command` 与镜像 |
 | 实例 `APP_PORT_IN_USE` | 平台分配的端口在节点上被别的进程占着 | 停掉占用这个端口的进程，再重启实例 |
-| 实例 `APP_SPEC_UNRESOLVED` | 文件无法转成节点要运行的内容，例如后来才加 `calls` 的旧实例没有端点端口 | 删除实例后重新创建 |
-| 改了镜像、再导入后什么都没变 | 文件内容没变，导入不做任何事 | 重启实例；或换 tag、改 `image` 再导入 |
+| 实例 `APP_SPEC_UNRESOLVED` | 文件无法转成节点要运行的内容 | 按失败码的说明改文件后再导入 |
+| 改了镜像、再导入后什么都没变 | 文件内容没变，导入不做任何事（`APP_IMPORT_UNCHANGED`） | 在导入对话框里「重启实例」；发给别人用之前换 tag、改 `image` 再导入 |
 | 网页 401 `missing or invalid identity header` | 请求没经过平台入口，或头已过期 | 从控制台打开；本机测试时自己签头，或不设密钥 |
 | 打开网页是 503 页面 | 实例没在运行 | 看实例状态与失败码 |
 | 任务执行以 `APP_JOB_EXITED` 失败 | 任务以非零退出 | 看任务执行的日志；这是应用自己的结论 |

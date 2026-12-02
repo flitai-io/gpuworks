@@ -109,7 +109,8 @@ export default function AppJobRunDetails({ id, jobs, canOpenResults, actions, on
           <JobRunStateBadge run={run} />
           <span className="ml-auto flex flex-wrap gap-1">
             {canOpenResults && (
-              <Button asChild variant="secondary" size="sm"><Link to={appInstancePath(run.instance_id)}>{t("runs.openResults")}</Link></Button>
+              // The page that shows this run when the server names one, else the instance.
+              <Button asChild variant="secondary" size="sm"><Link to={run.result_url || appInstancePath(run.instance_id)}>{t("runs.openResults")}</Link></Button>
             )}
             {run.cancelable && (
               <Button variant="secondary" size="sm" loading={actions.isBusy(run, "cancel")} onClick={() => actions.cancel(run)}>{t("runs.cancel")}</Button>

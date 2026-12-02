@@ -105,7 +105,22 @@
     "problemAt": "{{path}} · line {{line}}, column {{column}}",
     "created": "{{app}} installed",
     "replaced_one": "{{app}} replaced; {{count}} instance restarts with it",
-    "replaced_other": "{{app}} replaced; {{count}} instances restart with it"
+    "replaced_other": "{{app}} replaced; {{count}} instances restart with it",
+    "recreatedList": "Instances recreated",
+    "assigned": {
+      "web_port": "given a web port",
+      "endpoint_port": "given the endpoint for models and calls"
+    },
+    "done": "Done",
+    "unchangedHint": "A node that holds the image tag does not pull it again; restart to run an image rebuilt under the same tag.",
+    "restart_one": "Restart {{count}} instance",
+    "restart_other": "Restart {{count}} instances",
+    "restarted_one": "{{count}} instance restarts",
+    "restarted_other": "{{count}} instances restart",
+    "restartFailed": "Could not restart {{name}}"
+  },
+  "notice": {
+    "APP_IMPORT_UNCHANGED": "{{app}} is unchanged: nothing was replaced or restarted"
   },
   "create": {
     "title": "Create an instance of {{app}}",
@@ -154,6 +169,32 @@
     "removing": "Removing"
   },
   "pullingPercent": "Pulling image {{percent}}%",
+  "step": {
+    "creating_container": "Creating the container",
+    "awaiting_health": "Waiting for the app to answer"
+  },
+  "probe": {
+    "target": "Probing {{path}} on port {{port}}",
+    "targetPort": "Probing a connection to port {{port}}",
+    "none": "No answer yet",
+    "status": "Last answer: HTTP {{status}}",
+    "error": {
+      "connection_refused": "Last try: connection refused",
+      "connection_reset": "Last try: closed without an answer",
+      "timeout": "Last try: no answer in time",
+      "other": "Last try: the connection failed"
+    },
+    "hint": {
+      "identity": "Answer the health path without asking who is signed in.",
+      "base_path": "Answer the health path at the root of the port, not only below the base path.",
+      "listen": "Listen on the address and port the platform gives (its web variables).",
+      "slow": "The app answers too slowly; read its logs."
+    }
+  },
+  "logs": {
+    "title": "Logs",
+    "gone": "No logs: the container is not created yet or was removed."
+  },
   "entry": {
     "path": "Opens in the console at",
     "port": "Opens on entry port {{port}}",
@@ -325,6 +366,8 @@
     "APP_RANK_VARIABLE_SINGLE_NODE": "{{variable}} is given only to a job that can span several nodes; {{service}} cannot use it.",
     "APP_RANK_DEFAULT": "{{variable}} must default to {{want}} so that plain docker compose runs one node, not {{written}}.",
     "APP_PARAM_NAME_RANK_VARIABLE": "{{param}} is a variable the platform sets for multi-node runs; choose another parameter name.",
+    "APP_JOB_RESULT_PAGE_UNKNOWN": "Job {{job}}: result_page {{page}} is not a page of the resident service's web.pages.",
+    "APP_JOB_RESULT_PAGE_PARAMS": "Job {{job}}: page {{page}} must take exactly one parameter, a required string, for the run ID.",
     "APP_SHM_SIZE_INVALID": "shm_size {{value}} is not a size; write bytes, or a whole number with b, k, m, g, kb, mb or gb, such as 1g.",
     "APP_SHM_SIZE_RANGE": "shm_size {{value}} must be above 0 and at most {{max}}.",
     "APP_PARAM_NAME": "{{param}} must be an environment variable name ([A-Z][A-Z0-9_]*).",

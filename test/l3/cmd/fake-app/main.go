@@ -35,6 +35,7 @@ func main() {
 	port := flag.String("port", "", "port to listen on")
 	base := flag.String("base", "", "path the app is served below (no trailing slash)")
 	data := flag.String("data", "", "directory to write a marker file into at start")
+	healthStatus := flag.Int("health-status", http.StatusOK, "status the health route answers (an app whose health path wants an identity answers 401)")
 	flag.Parse()
 	if *port == "" {
 		log.Fatal("usage: fake-app --port P [--host H] [--base /path] [--data DIR]")
@@ -51,7 +52,13 @@ func main() {
 	mux := http.NewServeMux()
 	// Control routes live below the base path; anything else is the page.
 	handle := func(route string, fn http.HandlerFunc) { mux.HandleFunc(prefix+route, fn) }
-	handle("/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
+	handle("/health", func(w http.ResponseWriter, _ *http.Request) {
+		if *healthStatus != http.StatusOK {
+			log.Printf("health check answered %d", *healthStatus)
+		}
+		w.WriteHeader(*healthStatus)
+		_, _ = io.WriteString(w, "ok")
+	})
 	handle("/env", func(w http.ResponseWriter, _ *http.Request) {
 		out := map[string]string{}
 		for _, kv := range os.Environ() {

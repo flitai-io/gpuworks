@@ -108,7 +108,7 @@ func TestAppJobOptionsWire(t *testing.T) {
 		`{"name":"SECONDS","type":"int","default":"60","required":true,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":10,"max":null,"options":[]},` +
 		`{"name":"MODE","type":"enum","default":"fast","required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":["fast","slow"]},` +
 		`{"name":"TAG","type":"string","default":null,"required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}]},` +
-		`"nodes_min":1,"nodes_max":1,"network_groups":[],` +
+		`"gpus_min":2,"gpus_optional":false,"nodes_min":1,"nodes_max":1,"network_groups":[],` +
 		`"nodes":[{"node_uuid":"` + r.node.UUID + `","node_name":"apps-host","eligible":true,"reason":"","cards":[` +
 		`{"index":0,"name":"L40S","memory_bytes":51539607552},{"index":1,"name":"L40S","memory_bytes":51539607552},{"index":2,"name":"L40S","memory_bytes":51539607552}],` +
 		`"multi_node_reason":"","network_groups":[]}]}` + "\n"
@@ -194,7 +194,7 @@ func TestCreateAppJobRunWire(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,id,image,instance_id,job,node_name,node_uuid,params,progress,ranks,started_at,state,updated_at" {
+	if strings.Join(keys, ",") != "app,cancelable,content_digest,created_at,deletable,exit_code,failure,finished_at,gpu_count,gpu_indexes,id,image,instance_id,job,node_name,node_uuid,params,progress,ranks,result_url,started_at,state,updated_at" {
 		t.Fatalf("run keys = %v", keys)
 	}
 	for key, want := range map[string]any{
@@ -359,6 +359,7 @@ func TestAppJobRunDTOWire(t *testing.T) {
 			{Rank: 1, NodeUUID: "n2", NodeName: "gpu-2", GPUIndexes: []int{0}, State: "failed", ExitCode: &code,
 				Failure: &dto.AppJobRunFailure{Code: "APP_JOB_EXITED", Params: map[string]string{"exit_code": "3"}, Message: "the job exited with code 3"}},
 		},
+		ResultURL: "/apps/open/soak-lab/run?id=jobrun-0123456789ab",
 	}
 	const wire = `{"id":"jobrun-0123456789ab","instance_id":"app-0123456789ab","app":"soak","job":"soak","state":"failed","exit_code":3,` +
 		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3","rank":"1"},"message":"the job exited with code 3"},"progress":0,` +
@@ -366,7 +367,8 @@ func TestAppJobRunDTOWire(t *testing.T) {
 		`"cancelable":false,"deletable":true,"created_at":"2026-12-01T08:00:00Z","started_at":"2026-12-01T08:00:00Z","finished_at":"2026-12-01T08:01:00Z","updated_at":"2026-12-01T08:01:00Z",` +
 		`"ranks":[{"rank":0,"node_uuid":"n1","node_name":"gpu-1","gpu_indexes":[0],"state":"canceled","exit_code":143,"failure":null},` +
 		`{"rank":1,"node_uuid":"n2","node_name":"gpu-2","gpu_indexes":[0],"state":"failed","exit_code":3,` +
-		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"}}]}`
+		`"failure":{"code":"APP_JOB_EXITED","params":{"exit_code":"3"},"message":"the job exited with code 3"}}],` +
+		`"result_url":"/apps/open/soak-lab/run?id=jobrun-0123456789ab"}`
 	raw, err := json.Marshal(run)
 	if err != nil || string(raw) != wire {
 		t.Fatalf("wire = %s %v", raw, err)
@@ -395,7 +397,7 @@ func TestAppJobRunDTOWire(t *testing.T) {
 	opts, _ := json.Marshal(dto.AppJobOptions{Job: dto.AppJob{Params: []dto.AppJobParam{}}, NodesMin: 1, NodesMax: 8,
 		NetworkGroups: []dto.AppJobNetworkGroup{{Key: "network-7", NetworkName: "roce", NetworkType: "host_rdma"}},
 		Nodes:         []dto.AppJobNodeOption{{NodeUUID: "n1", NodeName: "gpu-1", Reason: "", Eligible: true, Cards: []dto.AppJobCard{}, MultiNodeReason: "vendor", NetworkGroups: []string{"network-7"}}}})
-	if !strings.Contains(string(opts), `"nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
+	if !strings.Contains(string(opts), `"gpus_min":0,"gpus_optional":false,"nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
 		`"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":true,"reason":"","cards":[],"multi_node_reason":"vendor","network_groups":["network-7"]}]`) {
 		t.Fatalf("options wire = %s", opts)
 	}

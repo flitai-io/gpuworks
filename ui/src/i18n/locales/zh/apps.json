@@ -105,7 +105,22 @@
     "problemAt": "{{path}} · 第 {{line}} 行第 {{column}} 列",
     "created": "已安装 {{app}}",
     "replaced_one": "已替换 {{app}}，{{count}} 个实例随之重启",
-    "replaced_other": "已替换 {{app}}，{{count}} 个实例随之重启"
+    "replaced_other": "已替换 {{app}}，{{count}} 个实例随之重启",
+    "recreatedList": "重建的实例",
+    "assigned": {
+      "web_port": "分到了网页端口",
+      "endpoint_port": "分到了访问模型与调用的端点"
+    },
+    "done": "完成",
+    "unchangedHint": "节点已有这个 tag 时不会重新拉取；重启实例才会用上同一 tag 重建的镜像。",
+    "restart_one": "重启 {{count}} 个实例",
+    "restart_other": "重启 {{count}} 个实例",
+    "restarted_one": "{{count}} 个实例正在重启",
+    "restarted_other": "{{count}} 个实例正在重启",
+    "restartFailed": "无法重启 {{name}}"
+  },
+  "notice": {
+    "APP_IMPORT_UNCHANGED": "{{app}} 没有变化：没有替换，也没有重启实例"
   },
   "create": {
     "title": "创建 {{app}} 的实例",
@@ -154,6 +169,32 @@
     "removing": "删除中"
   },
   "pullingPercent": "正在拉取镜像 {{percent}}%",
+  "step": {
+    "creating_container": "正在创建容器",
+    "awaiting_health": "等待应用回答健康检查"
+  },
+  "probe": {
+    "target": "探测端口 {{port}} 上的 {{path}}",
+    "targetPort": "探测能否连上端口 {{port}}",
+    "none": "还没有回答",
+    "status": "最近一次回答：HTTP {{status}}",
+    "error": {
+      "connection_refused": "最近一次：连接被拒绝",
+      "connection_reset": "最近一次：连接被关闭，没有回答",
+      "timeout": "最近一次：超时没有回答",
+      "other": "最近一次：连接失败"
+    },
+    "hint": {
+      "identity": "健康检查路径不要求登录身份就应回答。",
+      "base_path": "在端口根上回答健康检查路径，不要只在子路径下回答。",
+      "listen": "监听平台给的地址和端口（网页变量）。",
+      "slow": "应用回答太慢，看看它的日志。"
+    }
+  },
+  "logs": {
+    "title": "日志",
+    "gone": "没有日志：容器还没创建，或已被删除。"
+  },
   "entry": {
     "path": "在控制台中打开，地址",
     "port": "通过入口端口 {{port}} 打开",
@@ -325,6 +366,8 @@
     "APP_RANK_VARIABLE_SINGLE_NODE": "{{variable}} 只提供给可以跨多个节点的任务，{{service}} 不能用它。",
     "APP_RANK_DEFAULT": "{{variable}} 的默认值必须是 {{want}}，这样直接 docker compose 运行才是单节点，不能是 {{written}}。",
     "APP_PARAM_NAME_RANK_VARIABLE": "{{param}} 是平台在多节点运行时设置的变量，请换一个参数名。",
+    "APP_JOB_RESULT_PAGE_UNKNOWN": "任务 {{job}} 的 result_page {{page}} 不是常驻服务 web.pages 里的页面。",
+    "APP_JOB_RESULT_PAGE_PARAMS": "任务 {{job}}：页面 {{page}} 要恰好有一个必填的字符串参数，用来接收执行 ID。",
     "APP_SHM_SIZE_INVALID": "shm_size {{value}} 不是合法的大小，请写字节数，或整数加 b、k、m、g、kb、mb、gb，如 1g。",
     "APP_SHM_SIZE_RANGE": "shm_size {{value}} 必须大于 0 且不超过 {{max}}。",
     "APP_PARAM_NAME": "{{param}} 必须是环境变量名（[A-Z][A-Z0-9_]*）。",

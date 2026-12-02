@@ -278,8 +278,8 @@ func (s *Service) OpenPage(ctx context.Context, name, key string, params map[str
 	if err != nil {
 		return dto.AppPageOpen{}, nil, err
 	}
-	title, mode, _ := s.appLabel(row.App)
-	out := dto.AppPageOpen{Instance: s.instanceDTO(row, title, mode, &names{store: s.store}), Page: key, Title: title, Path: "/"}
+	title, mode, labelSpec := s.appLabel(row.App)
+	out := dto.AppPageOpen{Instance: s.instanceDTO(row, title, mode, labelSpec, &names{store: s.store}), Page: key, Title: title, Path: "/"}
 	_, spec, err := s.installed(row.App)
 	var web *appspec.Web
 	if err == nil && spec.Resident() != nil {

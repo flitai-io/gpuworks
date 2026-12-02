@@ -38,6 +38,47 @@ type AppImportResult struct {
 	App       AppCatalogEntry `json:"app"`
 	Created   bool            `json:"created"`
 	Recreated int             `json:"recreated"`
+	// RecreatedInstances are the instances given a new generation, by
+	// name ([] when none): their containers are recreated from the new
+	// content, each with the ports the import gave it.
+	RecreatedInstances []AppImportInstance `json:"recreated_instances"`
+	// Notice says, by code, what the import did when that is not plain
+	// (APP_IMPORT_UNCHANGED: the file is the one installed; nothing was
+	// replaced or restarted); null otherwise.
+	Notice *AppImportNotice `json:"notice"`
+	// RestartInstances are the instances a restart would recreate when the
+	// file was unchanged - every instance of the app that runs a container
+	// - so an image rebuilt under the same tag reaches them; [] otherwise
+	// (Assigned is always []).
+	RestartInstances []AppImportInstance `json:"restart_instances"`
+}
+
+// AppImportNotice is a stable code with the values its text is built from
+// (app; instances, how many the app has) and the English fallback.
+type AppImportNotice struct {
+	Code    string            `json:"code"`
+	Params  map[string]string `json:"params"`
+	Message string            `json:"message"`
+}
+
+// AppImportInstance is an instance an import gave a new generation.
+// Assigned are the ports of its node the import gave it because the new
+// content needs them (web_port, endpoint_port: the node-local endpoint for
+// deployed models and calls to other apps), [] when none.
+type AppImportInstance struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Assigned []string `json:"assigned"`
+}
+
+// AppInstanceLack is an instance a refused import lists: what the new
+// content needs that the instance lacks and the platform cannot supply by
+// itself (storage: the app now keeps data, and the instance was created
+// without a storage).
+type AppInstanceLack struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Lacks []string `json:"lacks"`
 }
 
 // AppCatalogEntry is one installed app. Source is "builtin" or "imported".
@@ -221,6 +262,12 @@ type AppSandbox struct {
 // administrator may do with it now, computed by the server: open (it has a
 // web entry), start or stop (by what it is meant to be), restart, delete,
 // run_jobs (its app has jobs).
+//
+// Step is what a starting instance is doing, as its node reports it:
+// creating_container, or awaiting_health (the container runs; the node
+// probes it until it answers); "" in any other state. Probe is the health
+// probe while Step is awaiting_health and with an APP_UNHEALTHY failure,
+// null otherwise.
 type AppInstance struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -235,6 +282,8 @@ type AppInstance struct {
 	State       string     `json:"state"`
 	Code        string     `json:"code"`
 	Message     string     `json:"message"`
+	Step        string     `json:"step"`
+	Probe       *AppProbe  `json:"probe"`
 	Progress    float64    `json:"progress"`
 	Generation  int64      `json:"generation"`
 	EntryMode   string     `json:"entry_mode"`
@@ -246,6 +295,26 @@ type AppInstance struct {
 	Actions     []string   `json:"actions"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// AppProbe is an instance's health probe: what it asks and what it last
+// saw. Port is the web port on the node's loopback and Path the health path,
+// both asked at the root of the port, without an identity ("" Path: the port
+// accepting a connection is healthy). Status is the HTTP status of the last
+// answer (0: none yet, or no answer); Error the class of the connection
+// error when there was no answer (connection_refused, connection_reset,
+// timeout, other; "" otherwise). Hint is the server's reading of what it
+// saw, for the app's developer: identity (401 or 403: the health path asks
+// for an identity the probe never sends), base_path (404: the health path is
+// answered only below the base path), listen (refused: nothing listens on
+// the web port of the node's loopback), slow (no answer in time), "" when it
+// has none.
+type AppProbe struct {
+	Port   int    `json:"port"`
+	Path   string `json:"path"`
+	Status int    `json:"status"`
+	Error  string `json:"error"`
+	Hint   string `json:"hint"`
 }
 
 // AppAccess is how the app reaches deployed models: the gateway address

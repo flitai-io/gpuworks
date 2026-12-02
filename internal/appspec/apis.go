@@ -102,6 +102,20 @@ func (s *Service) APIFor(path string) (*API, bool) {
 	return nil, false
 }
 
+// RunParam is the name of the page's one parameter when the page can show
+// one job run (a job's result_page): it takes exactly one parameter, a
+// required string, which the platform fills with the run's ID.
+func (pg *Page) RunParam() (string, bool) {
+	if pg == nil || len(pg.Params) != 1 {
+		return "", false
+	}
+	prm := pg.Params[0]
+	if prm.Type != ParamString || !prm.Required {
+		return "", false
+	}
+	return prm.Name, true
+}
+
 // Page returns the page of the web interface keyed key.
 func (w *Web) Page(key string) (*Page, bool) {
 	if w == nil {

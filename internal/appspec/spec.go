@@ -185,6 +185,11 @@ type Job struct {
 	// given the rank variables.
 	Nodes  NodeRange
 	Params []Param
+	// ResultPage is the key of the page of the resident service's
+	// web.pages that shows one run of the job ("": none). The page takes
+	// exactly one required string parameter, which the platform fills with
+	// the run's ID (GPUWORKS_JOB_RUN_ID inside the job).
+	ResultPage string
 }
 
 // GPURequest is how many GPUs a job needs. Min 0 is a CPU-only job. GPUs

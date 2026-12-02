@@ -84,6 +84,10 @@ type Instance struct {
 	State   string
 	Code    string
 	Message string
+	// Step is what a starting instance is doing (proto.AppStep*) and Probe
+	// what its health probe last saw (zero: nothing), as its node reported.
+	Step  string
+	Probe proto.AppProbe
 	// EntryPort is the server port in front of the web interface; 0 while
 	// none is assigned.
 	EntryPort   int
@@ -141,11 +145,21 @@ type StatusReport struct {
 }
 
 // PutResult is what installing an app did: whether it was new, replaced, or
-// already held that content, and the instances it gave a new generation.
+// already held that content; the instances it gave a new generation, and
+// those of them it gave the ports the new content needs (Assigned).
 type PutResult struct {
 	Created  bool
 	Replaced bool
 	Bumped   []string
+	Assigned []string
+}
+
+// PortAssignment gives an existing instance the ports its app's new content
+// needs and it lacks (0: that port is not assigned).
+type PortAssignment struct {
+	ID          string
+	WebPort     int
+	GatewayPort int
 }
 
 // Errors the store's app methods return; errors.Is tells them apart.
@@ -162,4 +176,7 @@ var (
 	ErrNameTaken = errors.New("the app instance name is taken")
 	// ErrNotInstalled: the instance's app is not installed.
 	ErrNotInstalled = errors.New("the app is not installed")
+	// ErrPortsChanged: a port assignment no longer fits its instance (it
+	// is gone, or holds that port already).
+	ErrPortsChanged = errors.New("the instance's ports changed meanwhile")
 )

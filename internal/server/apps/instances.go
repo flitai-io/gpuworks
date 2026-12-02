@@ -26,10 +26,6 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 	if err != nil {
 		return dto.AppInstance{}, err
 	}
-	res := spec.Resident()
-	if res == nil {
-		res = &appspec.Service{}
-	}
 	if err := s.checkStorage(app.Name, spec, req.StorageID); err != nil {
 		return dto.AppInstance{}, err
 	}
@@ -47,27 +43,16 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 	if err != nil {
 		return dto.AppInstance{}, err
 	}
-	count := 0
-	if res.Web != nil {
-		count++
-	}
-	if res.Gateway || res.Calls {
-		count++
-	}
+	web, endpoint := residentPorts(spec.Resident())
 	var portsErr error
 	for _, node := range nodes {
-		ports, err := s.pickPorts(node, count)
+		webPort, endpointPort, err := s.allocatePorts(node, web, endpoint, nil)
 		if err != nil {
 			portsErr = err
 			continue
 		}
-		in := approw.NewInstance{ID: id, Name: name, App: app.Name, NodeID: node.ID, StorageID: req.StorageID, UserID: userID}
-		if res.Web != nil {
-			in.WebPort, ports = ports[0], ports[1:]
-		}
-		if res.Gateway || res.Calls {
-			in.GatewayPort = ports[0]
-		}
+		in := approw.NewInstance{ID: id, Name: name, App: app.Name, NodeID: node.ID, StorageID: req.StorageID, UserID: userID,
+			WebPort: webPort, GatewayPort: endpointPort}
 		row, err := s.store.CreateAppInstance(in)
 		switch {
 		case errors.Is(err, approw.ErrNameTaken):
@@ -83,7 +68,7 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 		} else {
 			row = s.assignEntryPort(row, mode)
 		}
-		out := s.instanceDTO(row, text(spec.Title), mode, &names{store: s.store})
+		out := s.instanceDTO(row, text(spec.Title), mode, spec, &names{store: s.store})
 		out.Actions = instanceActions(out, spec)
 		return out, nil
 	}
@@ -100,7 +85,7 @@ func (s *Service) List(ctx context.Context) ([]dto.AppInstance, error) {
 	out := make([]dto.AppInstance, 0, len(rows))
 	for _, row := range rows {
 		title, mode, spec := s.appLabel(row.App)
-		item := s.instanceDTO(row, title, mode, n)
+		item := s.instanceDTO(row, title, mode, spec, n)
 		item.Actions = instanceActions(item, spec)
 		out = append(out, item)
 	}
@@ -125,7 +110,7 @@ func (s *Service) Get(ctx context.Context, id string) (dto.AppInstanceDetail, er
 		return dto.AppInstanceDetail{}, err
 	}
 	title, mode, spec := s.appLabel(row.App)
-	out := dto.AppInstanceDetail{AppInstance: s.instanceDTO(row, title, mode, &names{store: s.store}), DataDirs: []dto.AppDataDir{}}
+	out := dto.AppInstanceDetail{AppInstance: s.instanceDTO(row, title, mode, spec, &names{store: s.store}), DataDirs: []dto.AppDataDir{}}
 	out.Actions = instanceActions(out.AppInstance, spec)
 	if spec == nil {
 		return out, nil

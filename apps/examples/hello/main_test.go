@@ -182,8 +182,30 @@ func TestComposeMatchesTheBinary(t *testing.T) {
 	if len(web.APIs) != 1 || web.APIs[0].Path != "/api/runs" {
 		t.Fatalf("apis %+v", web.APIs)
 	}
-	if page, ok := web.Web.Page("run"); !ok || page.Path != "/run" {
+	page, ok := web.Web.Page("run")
+	if !ok || page.Path != "/run" {
 		t.Fatalf("pages %+v", web.Web.Pages)
+	}
+	// The job's results open on that page, with the run's ID as id: the
+	// GPUWORKS_JOB_RUN_ID its record is kept under.
+	if param, ok := page.RunParam(); job.Job.ResultPage != "run" || !ok || param != "id" {
+		t.Fatalf("result page %q, param %q %v", job.Job.ResultPage, param, ok)
+	}
+}
+
+// A run on the platform is kept under the run ID the platform gave it, and
+// the result page the console opens with that ID shows it.
+func TestResultPageShowsThePlatformsRun(t *testing.T) {
+	step = time.Millisecond
+	dataDir = t.TempDir()
+	env := map[string]string{"GPUWORKS_JOB_RUN_ID": "jobrun-0123456789ab", "DURATION": "1"}
+	if code := job(func(k string) string { return env[k] }, make(chan os.Signal, 1)); code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	rr := httptest.NewRecorder()
+	handler("/", "").ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/run?id=jobrun-0123456789ab", nil))
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `&#34;id&#34;: &#34;jobrun-0123456789ab&#34;`) {
+		t.Fatalf("result page: %d %s", rr.Code, rr.Body)
 	}
 }
 

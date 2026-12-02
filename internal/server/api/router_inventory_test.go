@@ -141,6 +141,7 @@ GET /api/v1/app-instances/open/{name}/{page}
 GET /api/v1/app-instances/{id}
 GET /api/v1/app-instances/{id}/job-options
 GET /api/v1/app-instances/{id}/job-runs
+GET /api/v1/app-instances/{id}/logs
 GET /api/v1/app-job-runs/{id}
 GET /api/v1/app-job-runs/{id}/logs
 GET /api/v1/apps

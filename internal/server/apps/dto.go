@@ -1,6 +1,9 @@
 package apps
 
 import (
+	"net/http"
+	"strings"
+
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -96,6 +99,9 @@ type names struct {
 	store    Store
 	nodes    map[uint]approw.Node
 	storages map[uint]approw.Storage
+	// instances are the instances runs name (job_result.go); a zero row
+	// is one that is gone.
+	instances map[string]approw.Instance
 }
 
 func (n *names) node(id uint) approw.Node {
@@ -126,8 +132,9 @@ func (n *names) storage(id uint) approw.Storage {
 }
 
 // instanceDTO is an instance on the wire. mode is its app's entry mode and
-// title its app's title (the name when the app does not parse).
-func (s *Service) instanceDTO(row approw.Instance, title dto.AppText, mode string, n *names) dto.AppInstance {
+// title its app's title (the name when the app does not parse); spec is its
+// app's (nil when it does not parse).
+func (s *Service) instanceDTO(row approw.Instance, title dto.AppText, mode string, spec *appspec.Spec, n *names) dto.AppInstance {
 	node, storage := n.node(row.NodeID), n.storage(row.StorageID)
 	out := dto.AppInstance{
 		ID: row.ID, Name: row.Name, App: row.App, Title: title,
@@ -150,6 +157,45 @@ func (s *Service) instanceDTO(row approw.Instance, title dto.AppText, mode strin
 		if progress, ok := s.nodes.AppProgress(row.ID); ok {
 			out.Progress = progress
 		}
+	}
+	if row.State == proto.AppStarting {
+		out.Step = row.Step
+	}
+	out.Probe = probeDTO(row, spec)
+	return out
+}
+
+// Hints of what a health probe saw (dto.AppProbe.Hint).
+const (
+	probeHintIdentity = "identity"
+	probeHintBasePath = "base_path"
+	probeHintListen   = "listen"
+	probeHintSlow     = "slow"
+)
+
+// probeDTO is the instance's health probe while its node waits for it to
+// answer, and with an APP_UNHEALTHY failure; nil otherwise. What the probe
+// saw is read here into a hint, so the console only words it.
+func probeDTO(row approw.Instance, spec *appspec.Spec) *dto.AppProbe {
+	waiting := row.State == proto.AppStarting && row.Step == proto.AppStepAwaitingHealth
+	if !waiting && row.Code != proto.ErrorAppUnhealthy {
+		return nil
+	}
+	out := &dto.AppProbe{Port: row.WebPort, Status: row.Probe.Status, Error: row.Probe.Error}
+	if spec != nil {
+		if res := spec.Resident(); res != nil && res.Web != nil && res.Web.HealthPath != "" {
+			out.Path = "/" + strings.TrimPrefix(res.Web.HealthPath, "/")
+		}
+	}
+	switch {
+	case out.Status == http.StatusUnauthorized || out.Status == http.StatusForbidden:
+		out.Hint = probeHintIdentity
+	case out.Status == http.StatusNotFound:
+		out.Hint = probeHintBasePath
+	case out.Error == proto.AppProbeRefused:
+		out.Hint = probeHintListen
+	case out.Error == proto.AppProbeTimeout:
+		out.Hint = probeHintSlow
 	}
 	return out
 }

@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 )
@@ -29,6 +30,7 @@ func instanceFromRow(r AppInstance) approw.Instance {
 	return approw.Instance{
 		ID: r.ID, Name: r.Name, App: r.App, NodeID: r.NodeID, StorageID: r.StorageID,
 		Desired: r.Desired, Generation: r.Generation, State: r.State, Code: r.Code, Message: r.Message,
+		Step: r.Step, Probe: proto.AppProbe{Status: r.ProbeStatus, Error: r.ProbeError},
 		EntryPort: r.EntryPort, WebPort: r.WebPort, GatewayPort: r.GatewayPort, GatewayKeyID: r.GatewayKeyID,
 		Sandbox: approw.Sandbox{
 			Available: r.SandboxAvailable, Reason: r.SandboxReason,
@@ -255,6 +257,9 @@ func (s *Store) SetAppDesired(id string, running, restart bool) error {
 		updates["state"] = gorm.Expr("CASE WHEN desired = ? AND state <> ? THEN ? ELSE state END", stopped, approw.StateNodeOffline, approw.StatePending)
 		updates["code"] = gorm.Expr("CASE WHEN desired = ? THEN '' ELSE code END", stopped)
 		updates["message"] = gorm.Expr("CASE WHEN desired = ? THEN '' ELSE message END", stopped)
+		updates["step"] = gorm.Expr("CASE WHEN desired = ? THEN '' ELSE step END", stopped)
+		updates["probe_status"] = gorm.Expr("CASE WHEN desired = ? THEN 0 ELSE probe_status END", stopped)
+		updates["probe_error"] = gorm.Expr("CASE WHEN desired = ? THEN '' ELSE probe_error END", stopped)
 	}
 	res := s.db.Model(&AppInstance{}).Where("id = ?", id).Updates(updates)
 	if res.Error != nil {
@@ -268,12 +273,14 @@ func (s *Store) SetAppDesired(id string, running, restart bool) error {
 }
 
 // SetAppServerState records a state the server decides for one instance (a
-// failure it found before the node could try, with its code and message). It
-// writes only a change and reports whether it wrote.
+// failure it found before the node could try, with its code and message;
+// the node's step and probe no longer apply). It writes only a change and
+// reports whether it wrote.
 func (s *Store) SetAppServerState(id, state, code, message string) (bool, error) {
 	code, message = truncate(code, appCodeMax), truncate(message, appMessageMax)
-	res := s.db.Model(&AppInstance{}).Where("id = ? AND NOT (state = ? AND code = ? AND message = ?)", id, state, code, message).
-		Updates(map[string]any{"state": state, "code": code, "message": message, "updated_at": time.Now().UTC()})
+	res := s.db.Model(&AppInstance{}).
+		Where("id = ? AND NOT (state = ? AND code = ? AND message = ? AND step = '' AND probe_status = 0 AND probe_error = '')", id, state, code, message).
+		Updates(map[string]any{"state": state, "code": code, "message": message, "step": "", "probe_status": 0, "probe_error": "", "updated_at": time.Now().UTC()})
 	if res.Error != nil || res.RowsAffected == 0 {
 		return false, res.Error
 	}
@@ -300,8 +307,9 @@ func (s *Store) SetNodeAppsState(nodeID uint, from []string, exclude bool, state
 		if len(moved) == 0 {
 			return nil
 		}
-		return tx.Model(&AppInstance{}).Where("id IN ?", moved).
-			Updates(map[string]any{"state": state, "code": "", "message": "", "updated_at": time.Now().UTC()}).Error
+		updates := map[string]any{"state": state, "updated_at": time.Now().UTC()}
+		clearObservation(updates)
+		return tx.Model(&AppInstance{}).Where("id IN ?", moved).Updates(updates).Error
 	})
 	if err != nil {
 		return nil, err

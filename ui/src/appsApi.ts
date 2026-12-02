@@ -105,6 +105,19 @@ export interface AppImportResult {
   created: boolean;
   /** Instances that get a new container from the new content. */
   recreated: number;
+  /** Those instances by name, with the ports the import gave each (web_port, endpoint_port). */
+  recreated_instances: AppImportInstance[];
+  /** What the import did, by code, when that is not plain (APP_IMPORT_UNCHANGED); null otherwise. */
+  notice: { code: string; params: Record<string, string>; message: string } | null;
+  /** For an unchanged file: the instances a restart would recreate, so a rebuilt image under the same tag runs. */
+  restart_instances: AppImportInstance[];
+}
+
+/** An instance an import recreated, and the ports of its node it was given. */
+export interface AppImportInstance {
+  id: string;
+  name: string;
+  assigned: ("web_port" | "endpoint_port" | string)[];
 }
 
 /** The code sandbox endpoint of an instance, as its node reported it. */
@@ -120,6 +133,22 @@ export interface AppSandbox {
  * this generation yet, jobs_only that its app has only jobs (no container).
  */
 export type AppState = "pending" | "node_offline" | "pulling" | "starting" | "running" | "stopped" | "failed" | "removing" | "jobs_only";
+
+/** What a starting instance is doing, as its node reports it. */
+export type AppStep = "creating_container" | "awaiting_health";
+
+/**
+ * An instance's health probe: what it asks (path at the root of port, "" path:
+ * a connection to the port) and what it last saw (an HTTP status, or the class
+ * of the connection error), with the server's hint of what that means.
+ */
+export interface AppProbe {
+  port: number;
+  path: string;
+  status: number;
+  error: "" | "connection_refused" | "connection_reset" | "timeout" | "other" | string;
+  hint: "" | "identity" | "base_path" | "listen" | "slow" | string;
+}
 
 /** What an administrator may do with an instance now, as the server computes it. */
 export type AppInstanceAction = "open" | "start" | "stop" | "restart" | "delete" | "run_jobs";
@@ -141,6 +170,10 @@ export interface AppInstance {
   /** A failure's stable code (APP_IMAGE_PULL_FAILED, ...); "" when none. */
   code: string;
   message: string;
+  /** What a starting instance is doing (creating_container, awaiting_health); "" otherwise. */
+  step: AppStep | string;
+  /** The health probe while the node waits for it and after APP_UNHEALTHY; null otherwise. */
+  probe: AppProbe | null;
   /** The image pull's progress, 0..1, while pulling. */
   progress: number;
   generation: number;
@@ -282,4 +315,6 @@ export const appsApi = {
   resetKey: (id: string) => sendJSON<void>("POST", instancePath(id, "/gateway-key/reset")),
   /** A one-time ticket into the instance's entry port (entry mode port only). */
   ticket: (id: string) => sendJSON<AppTicket>("POST", instancePath(id, "/ticket")),
+  /** The SSE route of the instance's container logs: the last lines, then what follows. */
+  logsPath: (id: string) => instancePath(id, "/logs"),
 };

@@ -103,6 +103,8 @@ const (
 	CodeParamDefaultDiffers = "APP_PARAM_DEFAULT_DIFFERS"      // param, declared, written
 	CodeParamRefNoDefault   = "APP_PARAM_REFERENCE_NO_DEFAULT" // param, declared
 	CodeParamNameRank       = "APP_PARAM_NAME_RANK_VARIABLE"   // param: a name the platform's rank variables use
+	CodeResultPageUnknown   = "APP_JOB_RESULT_PAGE_UNKNOWN"    // job, page: not a page of the resident service's web.pages
+	CodeResultPageParams    = "APP_JOB_RESULT_PAGE_PARAMS"     // job, page: the page does not take exactly one required string parameter
 
 	// Multi-node jobs.
 	CodeNodesMin               = "APP_NODES_MIN"                 // min: below 1
