@@ -66,6 +66,10 @@ func (e *Engine) leaseCards(ctx context.Context, spec *proto.InstanceDesiredStat
 	e.mu.Lock()
 	leaser, canRebind := e.cardLeaser, e.canRebind
 	e.mu.Unlock()
+	if leaser != nil && len(spec.NVLinkCards) > 0 {
+		err := fmt.Errorf("an external card allocator cannot rebind an exclusive NVLink group")
+		return false, withFailure(proto.RuntimeFailure{Code: proto.ErrorCardLeaseFailed, Detail: err.Error()}, err)
+	}
 	if leaser == nil || len(spec.GPUIdents) == 0 {
 		return false, nil
 	}

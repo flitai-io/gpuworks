@@ -54,6 +54,11 @@ func (c *Controller) finalizeFailedAttempts(ctx context.Context, dep *store.Depl
 // row is removed, so resource leases cannot be orphaned by a retry or reset
 // path.
 func (c *Controller) finalizeInstanceRemoval(ctx context.Context, inst store.Instance, deleteRow bool) (bool, error) {
+	if inst.NVLinkCards != "" {
+		// A failed process and a stopped database row can both outlive a
+		// container. Keep the entire group until the agent confirms removal.
+		return false, c.pushRemoveOnline([]store.Instance{inst}, []string{inst.UUID})
+	}
 	terminal := inst.State == proto.InstStopped || inst.State == proto.InstFailed
 	if c.inferenceNodeHandler != nil {
 		wait, err := c.requiresStopConfirmation(ctx, inst)

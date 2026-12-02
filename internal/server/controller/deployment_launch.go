@@ -407,6 +407,7 @@ func scheduledInstance(dep *store.Deployment, plan planning.LaunchPlan, port int
 		State:            proto.InstPending,
 		GPUIndexes:       jsonInts(gpus),
 		GPUIdents:        jsonStrings(gpuIdents),
+		NVLinkCards:      jsonStrings(spec.NVLinkCards),
 		Ports:            jsonInts(ports),
 		APIPort:          port,
 		Image:            spec.Image,

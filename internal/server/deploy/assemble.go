@@ -128,6 +128,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if input.Engine == nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: engine is required")
 	}
+	originalTemplateArgs := input.TemplateDockerArgs
 	overrides := input.ContainerOverrides
 	command, err := ResolveEffectiveCommand(overrides, input.Entrypoint)
 	if err != nil {
@@ -299,6 +300,14 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 		Template: cloneEnv(built.EnvLayers.Template),
 		User:     cloneEnv(overrides.Env),
 	}
+	if params.PD != nil && params.PD.mode().NVLink {
+		launch.NVLinkCards = params.PD.NVLinkCards
+		groupArgs, err := nvlinkNamespaceArgs(input.TemplateDockerArgs, overrides.DockerArgs)
+		if err != nil {
+			return ResolvedLaunch{}, nil, err
+		}
+		input.TemplateDockerArgs = groupArgs
+	}
 	engram := inspectEngramLaunch(launch.Entrypoint, launch.Argv)
 	engramShared := engram.state.shared
 	launch.DockerArgs = launchDockerArgs(input.TemplateDockerArgs, overrides.DockerArgs, params, input.TemplateMemlockUnlimited || engramShared)
@@ -396,6 +405,9 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	}
 	if err := resolveStartupBudget(input, &launch); err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
+	}
+	if params.PD != nil && params.PD.mode().NVLink && !hasDockerArgValue(splitDockerArgRows(append(append([]string{}, originalTemplateArgs...), overrides.DockerArgs...)), "--pid", "host") {
+		warnings = append(warnings, DockerArgHostAccessWarnings([]string{"--pid=host"})...)
 	}
 	return launch, warnings, nil
 }
