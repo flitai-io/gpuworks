@@ -52,6 +52,7 @@ if [ -z "${CHROME_PATH:-}" ]; then
   done
 fi
 UI_BROWSER_CHANNEL=chrome make test-ui-template-catalog-layout UI_TEMPLATE_CATALOG_TESTS="TemplateCatalogLayout.test_vendor_marks_follow_the_theme TemplateCatalogLayout.test_detail_profile_list_uses_theme_surface_and_dividers"
+UI_BROWSER_CHANNEL=chrome make test-ui-table-hover-layout
 
 routes_arg=()
 if [ -n "${UI_CHECK_BASE_REF:-}" ]; then

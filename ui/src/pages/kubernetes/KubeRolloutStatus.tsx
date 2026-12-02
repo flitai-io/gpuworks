@@ -52,7 +52,7 @@ export default function KubeRolloutStatus({ uuid }: { uuid: string }) {
       {error === null && rollout === null && <Spinner label={t("rollout.reading")} />}
       {rollout !== null && (
         <>
-          <Table variant="bordered" size="sm">
+          <Table variant="bordered" size="sm" containerClassName="overflow-y-hidden">
             <TableHeader>
               <TableRow>
                 <TableHead style={{ width: 200 }}>{t("rollout.column.node")}</TableHead>
