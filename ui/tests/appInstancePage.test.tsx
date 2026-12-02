@@ -78,8 +78,12 @@ test("the tabs are the app, the jobs, their runs, the logs and the settings; the
   serve(running(), [job()]);
   mount("/apps/instances/inst-1");
   await toolbar();
-  const tabs = within(screen.getByRole("tablist", { name: a.instancePage.tabs })).getAllByRole("tab");
-  assert.deepEqual(tabs.map((tab) => tab.textContent?.replace(/\d+$/, "")), [a.instancePage.tab.app, a.instancePage.tab.jobs, a.instancePage.tab.runs, a.instancePage.tab.logs, a.instancePage.tab.settings]);
+  // The job tabs follow the app's jobs, which the catalog brings in after the instance.
+  const tabs = await waitFor(() => {
+    const found = within(screen.getByRole("tablist", { name: a.instancePage.tabs })).getAllByRole("tab");
+    assert.deepEqual(found.map((tab) => tab.textContent?.replace(/\d+$/, "")), [a.instancePage.tab.app, a.instancePage.tab.jobs, a.instancePage.tab.runs, a.instancePage.tab.logs, a.instancePage.tab.settings]);
+    return found;
+  });
   assert.equal(tabs[0].getAttribute("aria-selected"), "true");
   await frame();
 });
