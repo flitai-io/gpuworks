@@ -62,6 +62,11 @@ func (s *Service) NodeAppStates(nodeID uint) ([]proto.AppDesiredState, error) {
 		p, err := s.desired(row)
 		if err != nil {
 			s.log.Warn("app instance left out of its node's desired state", "app", row.ID, "err", err)
+			// As push records it: the instance reads failed with the code
+			// (APP_GRANT_MISSING, APP_SPEC_UNRESOLVED), not a bare stop.
+			if _, setErr := s.store.SetAppServerState(row.ID, proto.AppFailed, renderFailureCode(err), err.Error()); setErr != nil {
+				s.log.Warn("record an app instance's failure", "app", row.ID, "err", setErr)
+			}
 			continue
 		}
 		if p.pullErr != nil {
@@ -103,12 +108,7 @@ func (s *Service) push(id string) error {
 	}
 	p, err := s.desired(inst)
 	if err != nil {
-		code := messages.ErrorAppSpecUnresolved
-		var product *messages.ProductError
-		if errors.As(err, &product) {
-			code = product.Code()
-		}
-		_, setErr := s.store.SetAppServerState(inst.ID, proto.AppFailed, code, err.Error())
+		_, setErr := s.store.SetAppServerState(inst.ID, proto.AppFailed, renderFailureCode(err), err.Error())
 		return setErr
 	}
 	if p.pullErr != nil {
@@ -117,6 +117,17 @@ func (s *Service) push(id string) error {
 	}
 	fitCaps(&p.spec, caps)
 	return s.nodes.PushToNode(node.UUID, proto.StateUpdate{Apps: []proto.AppDesiredState{p.spec}})
+}
+
+// renderFailureCode is the code an instance that cannot be rendered fails
+// with: the product error's (APP_GRANT_MISSING, ...), else
+// APP_SPEC_UNRESOLVED.
+func renderFailureCode(err error) string {
+	var product *messages.ProductError
+	if errors.As(err, &product) {
+		return product.Code()
+	}
+	return messages.ErrorAppSpecUnresolved
 }
 
 // nodeState follows a node going offline or coming back: its instances read

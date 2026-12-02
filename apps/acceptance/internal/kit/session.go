@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"gpuworks.ai/gpuworks/apps/internal/runkit"
 )
 
 // Session is one run of a job from its record's point of view: it owns the
@@ -15,6 +17,7 @@ type Session struct {
 	record any
 	stdout io.Writer
 	now    func() time.Time
+	lookup func(string) (string, bool)
 }
 
 // Begin creates the run directory under dataDir (its id from lookup, the
@@ -30,7 +33,7 @@ func Begin(dataDir, app, job string, record any, h *Header, stdout io.Writer, no
 	h.App = app
 	h.Job = job
 	h.StartedAt = start
-	return &Session{Run: run, header: h, record: record, stdout: stdout, now: now}, nil
+	return &Session{Run: run, header: h, record: record, stdout: stdout, now: now, lookup: lookup}, nil
 }
 
 // Logf writes one line of the wrapper's own to stdout and the run's log,
@@ -64,4 +67,26 @@ func (s *Session) End(status Status, reason, message string) int {
 		return ExitError
 	}
 	return status.ExitCode()
+}
+
+// Fail ends a run that stopped before it had anything to report about the
+// GPUs (bad parameters, no accelerator, a tool that would not start or
+// failed to run): the platform's result file says so in one check about
+// the node, coded by reason, and the run ends as an error.
+func (s *Session) Fail(reason, message string) int {
+	res := runkit.Result{Verdict: runkit.VerdictFail, Checks: []runkit.Check{{
+		ID: s.header.Job, Status: runkit.CheckFail, Entity: runkit.Node(), Code: reason,
+		Params: map[string]string{"message": truncate(message, 200)},
+	}}}
+	if err := runkit.WriteResult(s.lookup, res); err != nil {
+		s.Logf("write the platform result file: %v", err)
+	}
+	return s.End(StatusError, reason, message)
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
 }

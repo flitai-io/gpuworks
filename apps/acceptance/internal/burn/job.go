@@ -49,7 +49,7 @@ func runBurn(ctx context.Context, env jobEnv) int {
 
 	values, err := kit.ReadParams(burnParams, env.Lookup)
 	if err != nil {
-		return sess.End(kit.StatusError, kit.ReasonParamInvalid, kit.ErrorText(err))
+		return sess.Fail(kit.ReasonParamInvalid, kit.ErrorText(err))
 	}
 	p := paramsFrom(values)
 	rec.Params = &p
@@ -57,7 +57,7 @@ func runBurn(ctx context.Context, env jobEnv) int {
 
 	burner, devices, err := kit.SelectBackend(ctx, env.Burners)
 	if err != nil {
-		return sess.End(kit.StatusError, kit.ReasonNoAccelerator, err.Error())
+		return sess.Fail(kit.ReasonNoAccelerator, err.Error())
 	}
 	rec.Backend = burner.Name()
 	for _, d := range devices {
@@ -76,7 +76,7 @@ func runBurn(ctx context.Context, env jobEnv) int {
 	rec.ToolExitCode = outcome.ExitCodePtr()
 
 	if !outcome.Started {
-		return sess.End(kit.StatusError, kit.ReasonToolStart, fmt.Sprintf("start %s: %v", cmd.Path, outcome.Err))
+		return sess.Fail(kit.ReasonToolStart, fmt.Sprintf("start %s: %v", cmd.Path, outcome.Err))
 	}
 	report := parser.Report()
 	gpus, status, reason, message := judge(devices, report, outcome.ExitCode)
@@ -86,7 +86,7 @@ func runBurn(ctx context.Context, env jobEnv) int {
 		return sess.End(kit.StatusCancelled, kit.ReasonCancelled, "cancelled by SIGTERM; the tool was stopped")
 	}
 	if outcome.Err != nil {
-		return sess.End(kit.StatusError, kit.ReasonToolExit, outcome.Err.Error())
+		return sess.Fail(kit.ReasonToolExit, outcome.Err.Error())
 	}
 	if err := runkit.WriteResult(env.Lookup, resultFile(env.Lookup, gpus, status)); err != nil {
 		sess.Logf("write the platform result file: %v", err)

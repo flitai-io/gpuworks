@@ -3,8 +3,9 @@
 //   path  the app is served below the console's own origin at entry_path; the
 //         session cookie signs the browser in, so the page is opened directly;
 //   port  the app has an entry port of its own; every load takes a single-use
-//         ticket from the server and opens the URL it names (entry_port 0: no
-//         port is assigned, so there is nothing to open);
+//         ticket from the server and opens the URL it names. A port is given
+//         when the instance is opened, so the server's "open" action, not the
+//         port, says whether there is something to open;
 //   none  the app has no web interface.
 // An app with several interfaces (views) lets the user choose one; the choice
 // is remembered per app in this browser only.
@@ -16,9 +17,9 @@ const VIEW_STORAGE_PREFIX = "gpuworks.appView.";
 export type AppEntry = { kind: "path"; path: string } | { kind: "ticket" } | { kind: "noPort" } | { kind: "none" };
 
 /** The instance's entry as the server describes it. */
-export function appEntry(instance: Pick<AppInstance, "entry_mode" | "entry_path" | "entry_port">): AppEntry {
+export function appEntry(instance: Pick<AppInstance, "entry_mode" | "entry_path" | "entry_port" | "actions">): AppEntry {
   if (instance.entry_mode === "path" && instance.entry_path) return { kind: "path", path: instance.entry_path };
-  if (instance.entry_mode === "port") return instance.entry_port > 0 ? { kind: "ticket" } : { kind: "noPort" };
+  if (instance.entry_mode === "port") return instance.entry_port > 0 || instance.actions.includes("open") ? { kind: "ticket" } : { kind: "noPort" };
   return { kind: "none" };
 }
 

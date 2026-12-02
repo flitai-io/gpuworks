@@ -150,7 +150,7 @@ test("ticking both sends both in the order shown, and unticking takes one back",
   await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", grants: ["console_origin", "platform.jobs"] }]));
 });
 
-test("a replacement lists the instances that restart or cannot take the file, and the permissions: all unticked, those granted now marked", async () => {
+test("a replacement lists the instances that restart or cannot take the file, and the permissions: those granted now ticked and marked, new ones unticked", async () => {
   const { sent } = serve();
   appsApi.previewApp = async () => previewOf({ capabilities: [
     { name: "gateway", risky: true, granted: true },
@@ -174,15 +174,14 @@ test("a replacement lists the instances that restart or cannot take the file, an
     `demo-3${a.import.effect.blocked}${a.import.lacks.storage}`,
   ]);
   assert.ok(within(dialog).getByText(fill(a.import.blockedNotice_one, { count: 1 })));
-  // Granting replaces the grants as a whole, so gateway (granted now) is a box too, unticked, marked as granted now; calls is new.
+  // Granting replaces the grants as a whole: gateway (granted now) starts ticked and marked; calls is new and starts unticked.
   const gateway = within(dialog).getByRole("checkbox", { name: a.capability.gateway.name });
   const calls = within(dialog).getByRole("checkbox", { name: a.capability.calls.name });
-  assert.equal(gateway.getAttribute("aria-checked"), "false");
+  assert.equal(gateway.getAttribute("aria-checked"), "true");
   assert.equal(calls.getAttribute("aria-checked"), "false");
   assert.equal(within(dialog).getAllByText(a.import.alreadyGranted).length, 1);
   assert.equal(within(dialog).getAllByText(a.import.newPermission).length, 1);
   // A blocked instance is the server's call: Import is still offered and the server answers.
-  await user.click(gateway);
   await user.click(within(dialog).getByRole("button", { name: a.import.confirm }));
   await waitFor(() => assert.deepEqual(sent, [{ compose: "name: demo", grants: ["gateway"] }]));
 });

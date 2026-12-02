@@ -96,7 +96,10 @@ export default function AppImportDialog({ open, onClose, onImported }: {
         setProblems(result.problems);
       } else {
         setPreview(result);
-        setGrants([]);
+        // What the installed app holds now starts ticked, so importing the same
+        // grants again needs no new ticks; whatever the file newly asks for
+        // starts unticked and is granted only when ticked.
+        setGrants(result.capabilities.filter((capability) => capability.risky && capability.granted).map((capability) => capability.name));
         setMissing([]);
       }
     } catch (cause) {

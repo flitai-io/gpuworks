@@ -21,11 +21,15 @@ const (
 // instanceActions are the actions of an instance as out describes it, its
 // app's spec being spec (nil when the app's file does not parse: then it
 // can only be deleted). An instance of an app with only jobs runs no
-// container: nothing to open, start, stop or restart.
-func instanceActions(out dto.AppInstance, spec *appspec.Spec) []string {
+// container: nothing to open, start, stop or restart. pool says the server
+// has an entry port pool: an instance in entry mode port without a port yet
+// (created while the pool was full or off, or moved to port entry by a
+// change of grants) gets one when it is opened (EntryPortFor), so it can be
+// opened.
+func instanceActions(out dto.AppInstance, spec *appspec.Spec, pool bool) []string {
 	actions := []string{}
 	if spec != nil && spec.Resident() != nil {
-		if out.EntryPath != "" || out.EntryPort > 0 {
+		if out.EntryPath != "" || out.EntryPort > 0 || (out.EntryMode == EntryPort && pool) {
 			actions = append(actions, ActionOpen)
 		}
 		if out.Desired == approw.DesiredStopped {

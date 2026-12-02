@@ -212,3 +212,31 @@ func TestPushFitsTheAgent(t *testing.T) {
 		t.Fatalf("offline node: %+v", got)
 	}
 }
+
+// An instance whose app lost a grant it needs (an upgrade that kept only
+// console_origin, say) is left out of its node's full desired state and
+// recorded as failed with APP_GRANT_MISSING, as a push records it.
+func TestNodeAppStatesRecordAMissingGrant(t *testing.T) {
+	r := newRig(t)
+	r.connect(t, r.a, proto.CapApps)
+	r.install(t, "notes", false)
+	inst := r.create(t, dto.AppInstanceCreateRequest{App: "notes", StorageID: r.sharedStorage(t, "team", r.a, true)})
+	app, err := r.st.AppByName("notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Grants = nil
+	if _, err := r.st.PutApp(app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.SetAppServerState(inst.ID, approw.StatePending, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if states, err := r.svc.NodeAppStates(r.a.ID); err != nil || len(states) != 0 {
+		t.Fatalf("an ungranted instance was sent: %+v %v", states, err)
+	}
+	got, _ := r.st.AppInstanceByID(inst.ID)
+	if got.State != proto.AppFailed || got.Code != messages.ErrorAppGrantMissing {
+		t.Fatalf("instance = %s %s", got.State, got.Code)
+	}
+}

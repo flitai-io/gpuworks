@@ -58,6 +58,7 @@ test("the instances load behind a status, list with state badges and failures, a
     return list([
       instance({ id: "i-ok", name: "studio" }),
       instance({ id: "i-fail", name: "broken", state: "failed", code: "APP_IMAGE_PULL_FAILED", message: "pull access denied" }),
+      instance({ id: "i-grant", name: "ungranted", state: "failed", code: "APP_GRANT_MISSING", message: "app x was not granted platform.jobs" }),
       instance({ id: "i-pull", name: "pulling", state: "pulling", progress: 0.42 }),
       instance({ id: "i-start", name: "starting", state: "starting", step: "awaiting_health" }),
     ]);
@@ -71,6 +72,8 @@ test("the instances load behind a status, list with state badges and failures, a
   assert.ok(within(row("studio")).getByText(a.state.running));
   assert.ok(within(row("broken")).getByText(a.state.failed));
   assert.ok(within(row("broken")).getByText(c.apiError.APP_IMAGE_PULL_FAILED));
+  // A code whose API text needs parameters has an instance text of its own (an instance's failure has none).
+  assert.ok(within(row("ungranted")).getByText(a.instanceFailure.APP_GRANT_MISSING));
   assert.ok(within(row("pulling")).getByText(fill(a.pullingPercent, { percent: 42 })));
   assert.ok(within(row("starting")).getByText(a.step.awaiting_health));
   assert.ok(screen.getByRole("button", { name: fill(a.terms.label, { term: a.terms.instance.title }) }));

@@ -53,7 +53,10 @@ export function AppStateBadge({ instance }: { instance: Pick<AppInstance, "state
 /** A failure code in the reader's language (common apiError.*), else the node's message. */
 export function appFailureText(t: TFunction, instance: Pick<AppInstance, "code" | "message">): string {
   if (!instance.code) return instance.message ?? "";
-  return t(`apiError.${instance.code}`, { ns: "common", defaultValue: instance.message || instance.code });
+  // An instance's failure carries a code and no parameters: a code whose API
+  // text needs parameters has an instance text of its own.
+  const common = t(`apiError.${instance.code}`, { ns: "common", defaultValue: instance.message || instance.code });
+  return t(`instanceFailure.${instance.code}`, { ns: "apps", defaultValue: common });
 }
 
 /** What a starting instance is doing, in the reader's language; "" when it is not starting. */

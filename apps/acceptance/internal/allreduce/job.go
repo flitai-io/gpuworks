@@ -64,12 +64,12 @@ func runTest(ctx context.Context, env jobEnv) int {
 
 	p, err := readParams(env.Lookup)
 	if err != nil {
-		return sess.End(kit.StatusError, kit.ReasonParamInvalid, kit.ErrorText(err))
+		return sess.Fail(kit.ReasonParamInvalid, kit.ErrorText(err))
 	}
 	rec.Params = &p
 	w, err := readWorld(env.Lookup)
 	if err != nil {
-		return sess.End(kit.StatusError, reasonWorldInvalid, err.Error())
+		return sess.Fail(reasonWorldInvalid, err.Error())
 	}
 	rec.World = w
 	sess.Logf("parameters: %s, %s to %s bytes, %d iterations, data check %v; rank %d of %d",
@@ -77,7 +77,7 @@ func runTest(ctx context.Context, env jobEnv) int {
 
 	tester, devices, err := kit.SelectBackend(ctx, env.Testers)
 	if err != nil {
-		return sess.End(kit.StatusError, kit.ReasonNoAccelerator, err.Error())
+		return sess.Fail(kit.ReasonNoAccelerator, err.Error())
 	}
 	rec.Backend = tester.Name()
 	rec.GPUs = devices
@@ -96,7 +96,7 @@ func runTest(ctx context.Context, env jobEnv) int {
 	flush()
 	rec.ToolExitCode = outcome.ExitCodePtr()
 	if !outcome.Started {
-		return sess.End(kit.StatusError, kit.ReasonToolStart, fmt.Sprintf("start %s: %v", cmd.Path, outcome.Err))
+		return sess.Fail(kit.ReasonToolStart, fmt.Sprintf("start %s: %v", cmd.Path, outcome.Err))
 	}
 
 	rep := parser.Report()
@@ -107,7 +107,7 @@ func runTest(ctx context.Context, env jobEnv) int {
 		return sess.End(kit.StatusCancelled, kit.ReasonCancelled, "cancelled by SIGTERM; the tool was stopped")
 	}
 	if outcome.Err != nil {
-		return sess.End(kit.StatusError, kit.ReasonToolExit, outcome.Err.Error())
+		return sess.Fail(kit.ReasonToolExit, outcome.Err.Error())
 	}
 	status, reason, message := judge(p, w, rep, outcome.ExitCode)
 	if err := runkit.WriteResult(env.Lookup, resultFile(rep, status, reason)); err != nil {

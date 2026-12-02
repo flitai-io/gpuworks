@@ -64,6 +64,13 @@ test("a path-mode instance opens its entry path on this origin, with no ticket",
   assert.equal(crumbs.getAttribute("href"), "/apps/instances");
 });
 
+test("a port-mode instance without a port yet that the server lets open takes a ticket, which gives it one", async () => {
+  serve(instance({ entry_port: 0 }));
+  mount("/apps/instances/inst-1");
+  await waitFor(() => assert.ok(document.querySelector("iframe")));
+  assert.equal(tickets, 1);
+});
+
 test("a port-mode instance takes a fresh ticket for each load", async () => {
   serve(instance());
   const user = mount("/apps/instances/inst-1");
@@ -89,7 +96,8 @@ test("a refused ticket says why and retries", async () => {
 });
 
 test("a port-mode instance without an entry port shows the notice and nothing to open", async () => {
-  serve(instance({ entry_port: 0 }));
+  // The server offers no open without a pool to take a port from.
+  serve(instance({ entry_port: 0, actions: ["stop", "restart", "delete"] }));
   mount("/apps/instances/inst-1");
   assert.ok(await screen.findByText(a.entry.noPort));
   assert.ok(screen.getByText(a.entry.noPortFix));

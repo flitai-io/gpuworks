@@ -1,4 +1,7 @@
 {
+  "instanceFailure": {
+    "APP_GRANT_MISSING": "The app was not granted every permission it declares, so it does not run. Change its permissions in the app center or import it again."
+  },
   "navigation": "Apps",
   "nav": {
     "catalog": "App center",
@@ -156,7 +159,7 @@
     "blockedNotice_other": "{{count}} instances cannot take the new file. Fix or delete them, or the import is refused.",
     "permissions": "Permissions",
     "toGrant": "Permissions to grant",
-    "toGrantHint": "Nothing is granted until you tick it. The app needs each of these to be granted, except where a permission says otherwise.",
+    "toGrantHint": "What the app holds now stays ticked; a newly asked permission is granted only when you tick it. The app needs each one, except where a permission says otherwise.",
     "informational": "For information only",
     "builtinTitle": "This file cannot be imported",
     "newPermission": "New",

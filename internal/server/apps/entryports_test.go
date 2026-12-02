@@ -1,8 +1,10 @@
 package apps
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -84,5 +86,39 @@ func TestPathInstancesTakeNoEntryPort(t *testing.T) {
 	}
 	if got, ok := r.svc.EntryByName("notes"); !ok || got.Mode != EntryPath || got.ID != notes.ID {
 		t.Fatalf("by name = %+v %v", got, ok)
+	}
+}
+
+// An instance moved to port entry by a change of grants holds no entry
+// port yet: with a pool it may be opened (opening assigns the port), and
+// without one it may not.
+func TestAnInstanceMovedToPortEntryCanBeOpened(t *testing.T) {
+	for _, pool := range []bool{true, false} {
+		t.Run(fmt.Sprintf("pool %v", pool), func(t *testing.T) { portEntryAfterRegrant(t, pool) })
+	}
+}
+
+func portEntryAfterRegrant(t *testing.T, pool bool) {
+	{
+		r := newRig(t)
+		if pool {
+			r.withEntryPorts(28801)
+		}
+		r.connect(t, r.a, proto.CapApps)
+		storage := r.sharedStorage(t, "team", r.a, true)
+		r.install(t, "notes", true)
+		inst := r.create(t, dto.AppInstanceCreateRequest{App: "notes", StorageID: storage, NodeUUID: r.a.UUID})
+		if _, _, err := r.svc.SetGrants(t.Context(), "notes", grantsFor(t, fixture(t, "notes"), false)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.svc.Get(t.Context(), inst.ID)
+		if err != nil || got.EntryMode != EntryPort || got.EntryPort != 0 || slices.Contains(got.Actions, ActionOpen) != pool {
+			t.Fatalf("pool %v: %+v %v", pool, got.AppInstance, err)
+		}
+		if pool {
+			if _, port, err := r.svc.EntryPortFor(inst.ID); err != nil || port != 28801 {
+				t.Fatalf("opening: %d %v", port, err)
+			}
+		}
 	}
 }

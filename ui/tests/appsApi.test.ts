@@ -188,7 +188,9 @@ test("lifecycle, key and ticket calls go to the instance's routes", async () => 
 test("the entry follows the server's mode, path and port", () => {
   assert.deepEqual(entry.appEntry(instance({ entry_mode: "path", entry_path: "/app/demo/", entry_port: 0 })), { kind: "path", path: "/app/demo/" });
   assert.deepEqual(entry.appEntry(instance({ entry_mode: "port", entry_port: 28801 })), { kind: "ticket" });
-  assert.deepEqual(entry.appEntry(instance({ entry_mode: "port", entry_port: 0 })), { kind: "noPort" });
+  assert.deepEqual(entry.appEntry(instance({ entry_mode: "port", entry_port: 0, actions: ["stop"] })), { kind: "noPort" });
+  // Without a port yet, the server's open action says opening gives it one.
+  assert.deepEqual(entry.appEntry(instance({ entry_mode: "port", entry_port: 0, actions: ["open", "stop"] })), { kind: "ticket" });
   assert.deepEqual(entry.appEntry(instance({ entry_mode: "none", entry_port: 0 })), { kind: "none" });
   // A path mode without a path is nothing to open.
   assert.deepEqual(entry.appEntry(instance({ entry_mode: "path", entry_path: "" })), { kind: "none" });

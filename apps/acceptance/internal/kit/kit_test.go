@@ -499,3 +499,50 @@ func TestSelectBackend(t *testing.T) {
 		t.Fatalf("no backends: %v", err)
 	}
 }
+
+// A run that stops before it has anything to say about the GPUs still
+// leaves the platform a result file: a failed verdict and one check about
+// the node, coded by the reason; the run's own record ends as an error.
+func TestSessionFailWritesANodeCheck(t *testing.T) {
+	data := t.TempDir()
+	resultPath := filepath.Join(t.TempDir(), "result.json")
+	lookup := func(k string) (string, bool) {
+		if k == "GPUWORKS_RESULT_FILE" {
+			return resultPath, true
+		}
+		return "", false
+	}
+	var out bytes.Buffer
+	rec := &testRecord{}
+	now := func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
+	s, err := Begin(data, "app", "job", rec, &rec.Header, &out, now, lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := s.Fail(ReasonNoAccelerator, "no supported accelerator is visible"); code != ExitError {
+		t.Fatalf("exit %d", code)
+	}
+	raw, err := os.ReadFile(resultPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Schema  int    `json:"schema"`
+		Verdict string `json:"verdict"`
+		Checks  []struct {
+			ID, Status, Code string
+			Entity           struct{ Kind string }
+			Params           map[string]string
+		} `json:"checks"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil || got.Verdict != "fail" || len(got.Checks) != 1 {
+		t.Fatalf("result file %s: %v", raw, err)
+	}
+	c := got.Checks[0]
+	if c.ID != "job" || c.Status != "fail" || c.Code != ReasonNoAccelerator || c.Entity.Kind != "node" || c.Params["message"] == "" {
+		t.Fatalf("check %+v", c)
+	}
+	if rec.Status != StatusError || rec.Reason != ReasonNoAccelerator {
+		t.Fatalf("record %+v", rec.Header)
+	}
+}

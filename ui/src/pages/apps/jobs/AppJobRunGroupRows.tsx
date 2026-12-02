@@ -61,8 +61,10 @@ export default function AppJobRunGroupRows({ instanceID, group, token, pollMs, j
           <div className="flex min-w-0 flex-col items-start">
             <Button variant="link" className="h-auto gap-1 p-0" aria-expanded={open}
               aria-label={t(open ? "runs.group.collapse" : "runs.group.expand", { group })} onClick={() => setOpen((current) => !current)}>
-              {open ? <ConsoleIcon.chevronDown size={16} aria-hidden /> : <ConsoleIcon.chevronRight size={16} aria-hidden />}
-              <span>{t("runs.group.label")}</span> <code>{group}</code>
+              <span className="inline-flex flex-row items-center gap-1">
+                {open ? <ConsoleIcon.chevronDown size={16} aria-hidden /> : <ConsoleIcon.chevronRight size={16} aria-hidden />}
+                <span>{t("runs.group.label")}</span> <code>{group}</code>
+              </span>
             </Button>
             {summary && <span className="text-label text-fg-muted">{t("runs.group.total", { count: summary.total })}</span>}
             {state.summaryError && (

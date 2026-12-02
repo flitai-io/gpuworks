@@ -1,4 +1,7 @@
 {
+  "instanceFailure": {
+    "APP_GRANT_MISSING": "应用声明的权限没有全部被授予，平台不会运行它。在应用中心修改授权或重新导入。"
+  },
   "navigation": "应用",
   "nav": {
     "catalog": "应用中心",
@@ -156,7 +159,7 @@
     "blockedNotice_other": "{{count}} 个实例无法使用新文件。请先修复或删除它们，否则导入会被拒绝。",
     "permissions": "权限",
     "toGrant": "需要授权的权限",
-    "toGrantHint": "勾选之前什么都不会授予。除个别权限另有说明外，应用需要下面每一项都被授予。",
+    "toGrantHint": "已授予的保持勾选；新要的权限勾选后才授予。除另有说明外，每项都须授予。",
     "informational": "仅供了解",
     "builtinTitle": "这个文件不能导入",
     "newPermission": "新增",

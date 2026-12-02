@@ -69,7 +69,7 @@ func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, 
 			row = s.assignEntryPort(row, mode)
 		}
 		out := s.instanceDTO(row, text(spec.Title), mode, spec, &names{store: s.store})
-		out.Actions = instanceActions(out, spec)
+		out.Actions = instanceActions(out, spec, len(s.entryPorts) > 0)
 		return out, nil
 	}
 	return dto.AppInstance{}, portsErr
@@ -86,7 +86,7 @@ func (s *Service) List(ctx context.Context) ([]dto.AppInstance, error) {
 	for _, row := range rows {
 		title, mode, spec := s.appLabel(row.App)
 		item := s.instanceDTO(row, title, mode, spec, n)
-		item.Actions = instanceActions(item, spec)
+		item.Actions = instanceActions(item, spec, len(s.entryPorts) > 0)
 		out = append(out, item)
 	}
 	return out, nil
@@ -111,7 +111,7 @@ func (s *Service) Get(ctx context.Context, id string) (dto.AppInstanceDetail, er
 	}
 	title, mode, spec := s.appLabel(row.App)
 	out := dto.AppInstanceDetail{AppInstance: s.instanceDTO(row, title, mode, spec, &names{store: s.store}), DataDirs: []dto.AppDataDir{}}
-	out.Actions = instanceActions(out.AppInstance, spec)
+	out.Actions = instanceActions(out.AppInstance, spec, len(s.entryPorts) > 0)
 	if spec == nil {
 		return out, nil
 	}
