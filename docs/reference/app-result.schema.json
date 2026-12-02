@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gpuworks.ai/schemas/app-result-1.json",
+  "title": "GPUWorks job result file, schema 1",
+  "description": "What a job may write to ${GPUWORKS_RESULT_FILE} before it exits (docs/reference/app-format.md). The file is at most 65536 bytes; strings are at most 256 bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "verdict"],
+  "properties": {
+    "schema": {"const": 1},
+    "verdict": {"enum": ["pass", "warn", "fail"]},
+    "headline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "value"],
+      "properties": {
+        "label": {"$ref": "#/$defs/text"},
+        "value": {"type": "number"},
+        "unit": {"type": "string", "maxLength": 256}
+      }
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 256},
+          "status": {"enum": ["pass", "warn", "fail", "skip", "na"]},
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["node", "gpu", "link"]},
+              "gpu_index": {"type": "integer", "minimum": 0}
+            },
+            "allOf": [
+              {"if": {"properties": {"kind": {"const": "gpu"}}}, "then": {"required": ["gpu_index"]}},
+              {"if": {"properties": {"kind": {"const": "node"}}}, "then": {"not": {"required": ["gpu_index"]}}}
+            ]
+          },
+          "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$", "maxLength": 256},
+          "params": {
+            "type": "object",
+            "maxProperties": 16,
+            "additionalProperties": {"type": "string", "maxLength": 256}
+          },
+          "metrics": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "value"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1, "maxLength": 256},
+                "value": {"type": "number"},
+                "unit": {"type": "string", "maxLength": 256}
+              }
+            }
+          },
+          "title": {"$ref": "#/$defs/text"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["en"],
+      "properties": {
+        "en": {"type": "string", "minLength": 1, "maxLength": 256},
+        "zh": {"type": "string", "maxLength": 256}
+      }
+    }
+  }
+}

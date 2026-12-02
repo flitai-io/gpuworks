@@ -31,6 +31,9 @@ type capabilities struct {
 	apiKV   *keyValue
 	calls   bool
 	callsKV *keyValue
+	// platform is x-gpuworks.platform as read.
+	platform   []string
+	platformKV *keyValue
 }
 
 func (p *parser) parseCapabilities(f keyValue) capabilities {
@@ -58,19 +61,22 @@ func (p *parser) parseCapabilities(f keyValue) capabilities {
 		case "calls":
 			c.callsKV = &kvs[i]
 			c.calls, _ = p.boolean(kv.value, kv.path)
+		case "platform":
+			c.platformKV = &kvs[i]
+			c.platform = p.parsePlatform(kv)
 		default:
-			p.unknownKey(kv, "web, gateway, sandbox, volume_labels, job, api, calls")
+			p.unknownKey(kv, "web, gateway, sandbox, volume_labels, job, api, calls, platform")
 		}
 	}
 	return c
 }
 
-// applyCapabilities sets what the service declared; web, sandbox, api and
-// calls belong to the resident service only, and api needs web.
+// applyCapabilities sets what the service declared; web, sandbox, api,
+// calls and platform belong to the resident service only, and api needs web.
 func (d *serviceDraft) applyCapabilities(p *parser) {
 	d.svc.Gateway = d.caps.gateway
 	if d.job {
-		for _, kv := range []*keyValue{d.caps.webKV, d.caps.sandbox, d.caps.apiKV, d.caps.callsKV} {
+		for _, kv := range []*keyValue{d.caps.webKV, d.caps.sandbox, d.caps.apiKV, d.caps.callsKV, d.caps.platformKV} {
 			if kv != nil {
 				p.add(kv.knode, kv.path, CodeResidentOnly, kv.key+" is a capability of the resident service; a job has none", "field", kv.key)
 			}
@@ -78,7 +84,7 @@ func (d *serviceDraft) applyCapabilities(p *parser) {
 		return
 	}
 	d.svc.Web = d.caps.web
-	d.svc.APIs, d.svc.Calls = d.caps.apis, d.caps.calls
+	d.svc.APIs, d.svc.Calls, d.svc.Platform = d.caps.apis, d.caps.calls, d.caps.platform
 	if kv := d.caps.apiKV; kv != nil && d.caps.webKV == nil {
 		p.add(kv.knode, kv.path, CodeAPIWithoutWeb, "api needs x-gpuworks.web: the platform forwards calls to the service's web port", "service", d.svc.Name)
 	}
@@ -90,6 +96,34 @@ func (d *serviceDraft) applyCapabilities(p *parser) {
 			d.svc.Sandbox = v
 		}
 	}
+}
+
+// parsePlatform reads x-gpuworks.platform: the platform APIs the service
+// uses, each named once; PlatformJobs is the only one.
+func (p *parser) parsePlatform(f keyValue) []string {
+	items, ok := p.stringList(f.value, f.path)
+	if !ok {
+		return nil
+	}
+	if len(items) == 0 {
+		p.add(f.value, f.path, CodePlatformEmpty, "platform lists no platform API; leave it out")
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for i, v := range items {
+		switch {
+		case v != PlatformJobs:
+			p.add(f.value.Content[i], index(f.path, i), CodePlatformMemberUnknown,
+				"platform API "+strconv.Quote(v)+" is not one the platform offers (only "+PlatformJobs+")", "member", v, "allowed", PlatformJobs)
+		case seen[v]:
+			p.add(f.value.Content[i], index(f.path, i), CodePlatformMemberDuplicate, "platform API "+strconv.Quote(v)+" is listed twice", "member", v)
+		default:
+			out = append(out, v)
+		}
+		seen[v] = true
+	}
+	return out
 }
 
 func (p *parser) parseWeb(f keyValue) *Web {

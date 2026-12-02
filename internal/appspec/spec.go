@@ -120,6 +120,13 @@ type Service struct {
 	Calls bool
 	// Sandbox is SandboxDocker or empty (resident only).
 	Sandbox string
+	// Platform are the platform APIs the service uses
+	// (x-gpuworks.platform; resident only): PlatformJobs is the only one.
+	// It is given ${GPUWORKS_PLATFORM_URL} and ${GPUWORKS_PLATFORM_TOKEN}.
+	Platform []string
+	// Privileged: the service runs as a privileged container (privileged:
+	// true), which the administrator must grant (CapPrivileged).
+	Privileged bool
 	// Job is set exactly when the service is a job: it has compose profiles
 	// and x-gpuworks.job.
 	Job *Job
@@ -193,10 +200,46 @@ type Job struct {
 }
 
 // GPURequest is how many GPUs a job needs. Min 0 is a CPU-only job. GPUs
-// are always held exclusively: shared GPUs are not supported.
+// are always held exclusively: shared GPUs are not supported. Vendors, when
+// set, are the accelerator vendors (accelerator.KnownVendors) whose cards
+// the job runs on; MinMemoryGiB, when above 0, is the least memory each card
+// it is given must have.
 type GPURequest struct {
-	Min       int
-	Exclusive bool
+	Min          int
+	Exclusive    bool
+	Vendors      []string
+	MinMemoryGiB int
+}
+
+// AcceptsVendor reports whether the job runs on cards of vendor: every
+// vendor when it names none.
+func (g GPURequest) AcceptsVendor(vendor string) bool {
+	if len(g.Vendors) == 0 {
+		return true
+	}
+	for _, v := range g.Vendors {
+		if v == vendor {
+			return true
+		}
+	}
+	return false
+}
+
+// MinMemoryBytes is MinMemoryGiB in bytes (0: no minimum).
+func (g GPURequest) MinMemoryBytes() int64 { return int64(g.MinMemoryGiB) << 30 }
+
+// PlatformJobs is the platform API that lets a resident service start and
+// manage its own instance's job runs (x-gpuworks.platform: [jobs]).
+const PlatformJobs = "jobs"
+
+// PlatformJobs reports whether the service uses the platform's job API.
+func (svc *Service) PlatformJobs() bool {
+	for _, p := range svc.Platform {
+		if p == PlatformJobs {
+			return true
+		}
+	}
+	return false
 }
 
 // ParamType is the type of a job parameter's value.

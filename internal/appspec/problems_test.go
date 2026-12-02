@@ -59,7 +59,7 @@ func TestTopLevelProblems(t *testing.T) {
 func TestServiceProblems(t *testing.T) {
 	var cases []problemCase
 	for _, key := range []string{"expose", "networks", "network_mode", "depends_on", "links", "healthcheck", "restart",
-		"container_name", "env_file", "privileged", "extends", "labels", "stdin_open", "user"} {
+		"container_name", "env_file", "extends", "labels", "stdin_open", "user"} {
 		cases = append(cases, problemCase{"refuses " + key, doc("", webService(key+": x")), []string{"services.web." + key + " " + CodeKeyUnsupported}})
 	}
 	runProblemCases(t, cases)

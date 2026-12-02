@@ -3,10 +3,13 @@ package appspec
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
 )
 
 var paramNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
@@ -78,10 +81,47 @@ func (p *parser) parseGPUs(j *Job, f keyValue) {
 			if v, ok := p.boolean(kv.value, kv.path); ok && !v {
 				p.add(kv.value, kv.path, CodeGPUsShared, "shared GPUs are not supported; a job holds its GPUs exclusively (leave exclusive out or write true)")
 			}
+		case "vendors":
+			j.GPUs.Vendors = p.parseVendors(kv)
+		case "min_memory_gib":
+			if v, ok := p.integer(kv.value, kv.path); ok {
+				if v < 0 {
+					p.add(kv.value, kv.path, CodeGPUsMemory, "min_memory_gib must be 0 (no minimum) or more", "value", strconv.Itoa(v))
+				}
+				j.GPUs.MinMemoryGiB = v
+			}
 		default:
-			p.unknownKey(kv, "min, exclusive")
+			p.unknownKey(kv, "min, exclusive, vendors, min_memory_gib")
 		}
 	}
+}
+
+// parseVendors reads gpus.vendors: accelerator vendors the job runs on,
+// each named once (accelerator.KnownVendors).
+func (p *parser) parseVendors(f keyValue) []string {
+	items, ok := p.stringList(f.value, f.path)
+	if !ok {
+		return nil
+	}
+	known := strings.Join(accelerator.KnownVendors(), ", ")
+	if len(items) == 0 {
+		p.add(f.value, f.path, CodeGPUsVendor, "vendors names no vendor; leave it out to run on every vendor's cards", "vendor", "", "known", known)
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for i, v := range items {
+		switch {
+		case !slices.Contains(accelerator.KnownVendors(), v):
+			p.add(f.value.Content[i], index(f.path, i), CodeGPUsVendor, strconv.Quote(v)+" is not an accelerator vendor ("+known+")", "vendor", v, "known", known)
+		case seen[v]:
+			p.add(f.value.Content[i], index(f.path, i), CodeGPUsVendor, strconv.Quote(v)+" is listed twice", "vendor", v, "known", known)
+		default:
+			out = append(out, v)
+		}
+		seen[v] = true
+	}
+	return out
 }
 
 func (p *parser) parseParams(d *serviceDraft, f keyValue) []Param {

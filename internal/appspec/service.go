@@ -19,7 +19,6 @@ var refusedServiceKeys = map[string]string{
 	"restart":        "the platform restarts the resident service itself",
 	"container_name": "the platform names the container",
 	"env_file":       "list the variables in environment",
-	"privileged":     "apps run unprivileged",
 	"extends":        "an app is one self-contained file",
 	"labels":         "the platform labels the container",
 	"ipc":            "the platform does not share the host's IPC namespace; set shm_size for a larger /dev/shm (NCCL's shared-memory transport needs it)",
@@ -30,7 +29,7 @@ var refusedServiceKeys = map[string]string{
 // devices itself and ignores them.
 var deviceKeys = map[string]bool{"deploy": true, "gpus": true, "devices": true, "runtime": true}
 
-const serviceKeys = "image, command, entrypoint, environment, volumes, shm_size, profiles, ports, build, deploy, gpus, devices, runtime and x-gpuworks"
+const serviceKeys = "image, command, entrypoint, environment, volumes, shm_size, privileged, profiles, ports, build, deploy, gpus, devices, runtime and x-gpuworks"
 
 // serviceDraft is a service as read, with what the cross-checks need.
 type serviceDraft struct {
@@ -65,7 +64,7 @@ func (p *parser) parseService(kv keyValue) *serviceDraft {
 	fields := map[string]keyValue{}
 	for _, f := range kvs {
 		switch f.key {
-		case "image", "command", "entrypoint", "environment", "volumes", "shm_size", "x-gpuworks",
+		case "image", "command", "entrypoint", "environment", "volumes", "shm_size", "privileged", "x-gpuworks",
 			"profiles", "ports", "build", "deploy", "gpus", "devices", "runtime":
 			fields[f.key] = f
 		default:
@@ -126,6 +125,12 @@ func (p *parser) parseService(kv keyValue) *serviceDraft {
 	}
 	if f, ok := fields["shm_size"]; ok {
 		p.parseShmSize(d, f)
+	}
+	if f, ok := fields["privileged"]; ok {
+		// Accepted as a declared capability (CapPrivileged): the platform
+		// runs the container privileged only when an administrator granted
+		// it at import.
+		d.svc.Privileged, _ = p.boolean(f.value, f.path)
 	}
 	if d.caps.labels != nil {
 		p.parseVolumeLabels(d, *d.caps.labels)

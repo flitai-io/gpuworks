@@ -129,7 +129,7 @@ func TestJobOnlyAppHasNoResidentService(t *testing.T) {
 		t.Fatalf("jobs = %+v", jobs)
 	}
 	j := jobs[0].Job
-	if j.GPUs != (GPURequest{Min: 0, Exclusive: true}) || j.Network != NetworkHost || len(j.Params) != 2 {
+	if !reflect.DeepEqual(j.GPUs, GPURequest{Min: 0, Exclusive: true}) || j.Network != NetworkHost || len(j.Params) != 2 {
 		t.Fatalf("job = %+v", j)
 	}
 	format, shuffle := j.Params[0], j.Params[1]
