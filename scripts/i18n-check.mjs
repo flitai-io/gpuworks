@@ -364,7 +364,13 @@ const translatedProductErrorCodes = new Set(
     .filter((key) => key.startsWith("apiError."))
     .map((key) => key.slice("apiError.".length)),
 );
+// A plural form (i18next's <key>_one, <key>_other, ...) of a code whose
+// text interpolates {{count}} belongs to that code; the code's own key is
+// still required above, and is what a language without the form shows.
+const pluralForm = /_(?:zero|one|two|few|many|other)$/;
 for (const code of translatedProductErrorCodes) {
+  const base = code.replace(pluralForm, "");
+  if (base !== code && productErrorCodes.has(base) && translatedProductErrorCodes.has(base)) continue;
   if (!productErrorCodes.has(code)) errors.push(`en/common.json:apiError.${code}: no matching product API error code`);
 }
 for (const [index, source] of productErrorSources.entries()) {
