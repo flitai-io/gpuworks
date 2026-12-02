@@ -44,29 +44,57 @@ export function joinEntryPath(entryPath: string, viewPath?: string): string {
   return base + viewPath.slice(1);
 }
 
+/** The console's theme as the app should start in it: dark when the console is drawn dark, else light. */
+export function consoleTheme(root: Pick<HTMLElement, "dataset" | "classList"> | undefined = typeof document === "undefined" ? undefined : document.documentElement): "light" | "dark" {
+  if (!root) return "light";
+  return root.dataset.theme === "dark" || root.classList.contains("dark") ? "dark" : "light";
+}
+
+/** The browser's IANA time zone name (Asia/Shanghai); "" when it cannot say. */
+export function consoleTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * What every address the console builds into an app carries, so the app
+ * starts as the console looks: lang (zh or en), theme (light or dark) and tz
+ * (the browser's IANA time zone). The app may ignore any of them.
+ */
+export function embedParams(language: string): Array<[string, string]> {
+  const params: Array<[string, string]> = [["lang", appLanguage(language)], ["theme", consoleTheme()]];
+  const tz = consoleTimeZone();
+  if (tz) params.push(["tz", tz]);
+  return params;
+}
+
 /**
  * The address of a path-mode entry on this origin, with the console's
- * language added (lang=zh|en) after query, a page's parameters as the
+ * parameters (embedParams) added after query, a page's parameters as the
  * server encoded them.
  */
 export function pathEntryURL(entryPath: string, language: string, viewPath?: string, query?: string): string {
   const params = new URLSearchParams(query ?? "");
-  params.set("lang", appLanguage(language));
+  // A page's own declared parameter of the same name wins; no key is repeated.
+  for (const [name, value] of embedParams(language)) if (!params.has(name)) params.set(name, value);
   return `${joinEntryPath(entryPath, viewPath)}?${params}`;
 }
 
 /**
- * The ticket URL with the console's language added. The entry keeps every
- * query parameter but the ticket when it redirects, so the app reads lang on
- * its first page. A view's path replaces the ticket URL's own; anything that
- * is not a same-origin absolute path is ignored.
+ * The ticket URL with the console's parameters (embedParams) added. The
+ * entry keeps every query parameter but the ticket when it redirects, so the
+ * app reads them on its first page. A view's path replaces the ticket URL's
+ * own; anything that is not a same-origin absolute path is ignored.
  */
 export function ticketEntryURL(url: string, language: string, viewPath?: string, query?: string): string {
   try {
     const parsed = new URL(url, window.location.href);
     if (viewPath && isViewPath(viewPath)) parsed.pathname = viewPath;
     for (const [name, value] of new URLSearchParams(query ?? "")) parsed.searchParams.append(name, value);
-    parsed.searchParams.set("lang", appLanguage(language));
+    for (const [name, value] of embedParams(language)) if (!parsed.searchParams.has(name)) parsed.searchParams.set(name, value);
     return parsed.toString();
   } catch {
     return url;

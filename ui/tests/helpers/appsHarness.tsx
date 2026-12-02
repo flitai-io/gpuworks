@@ -14,22 +14,32 @@ export async function appsHarness(lng: "en" | "zh" = "en") {
   const userEvent = (await import("@testing-library/user-event")).default;
   const { FeedbackHost, message } = await import("../../src/ui-kit/feedback/index.tsx");
   const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
-  const { default: AppsPage } = await import("../../src/pages/AppsPage.tsx");
-  const { default: AppEmbedPage } = await import("../../src/pages/apps/AppEmbedPage.tsx");
+  const { default: AppsLegacyRedirect } = await import("../../src/pages/apps/AppsLegacyRedirect.tsx");
+  const { default: AppCatalogPage } = await import("../../src/pages/apps/AppCatalogPage.tsx");
+  const { default: AppInstancesPage } = await import("../../src/pages/apps/AppInstancesPage.tsx");
+  const { default: AppInstancePage } = await import("../../src/pages/apps/AppInstancePage.tsx");
+  const { default: AppOpenPage } = await import("../../src/pages/apps/AppOpenPage.tsx");
+  const { default: AppJobRunPage } = await import("../../src/pages/apps/jobs/AppJobRunPage.tsx");
 
   function Probe() {
     const location = useLocation();
     return <div data-testid="loc">{location.pathname}{location.search}</div>;
   }
 
-  function mount(entry = "/apps", props: { pollMs?: number; frameTimeoutMs?: number; runsPollMs?: number } = {}) {
+  function mount(entry = "/apps/catalog", props: { pollMs?: number; frameTimeoutMs?: number; runsPollMs?: number } = {}) {
     rtl.render(
       <I18nextProvider i18n={i18n}>
         <FeedbackHost />
         <MemoryRouter initialEntries={[entry]}>
           <Routes>
-            <Route path="/apps" element={<AppsPage pollMs={props.pollMs ?? 60_000} runsPollMs={props.runsPollMs ?? 60_000} />} />
-            <Route path="/apps/instances/:id" element={<AppEmbedPage pollMs={props.pollMs ?? 60_000} frameTimeoutMs={props.frameTimeoutMs} />} />
+            <Route path="/apps" element={<AppsLegacyRedirect />} />
+            <Route path="/apps/catalog" element={<AppCatalogPage pollMs={props.pollMs ?? 60_000} />} />
+            <Route path="/apps/instances" element={<AppInstancesPage pollMs={props.pollMs ?? 60_000} />} />
+            <Route path="/apps/instances/:id" element={<AppInstancePage pollMs={props.pollMs ?? 60_000} frameTimeoutMs={props.frameTimeoutMs} runsPollMs={props.runsPollMs ?? 60_000} />} />
+            <Route path="/apps/open/:name" element={<AppOpenPage />} />
+            <Route path="/apps/open/:name/:page" element={<AppOpenPage />} />
+            <Route path="/tasks/job-runs/:id" element={<AppJobRunPage pollMs={props.runsPollMs ?? 60_000} />} />
+            <Route path="/tasks" element={<div>task center</div>} />
             <Route path="*" element={<div>elsewhere</div>} />
           </Routes>
           <Probe />

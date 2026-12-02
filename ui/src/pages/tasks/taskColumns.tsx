@@ -29,18 +29,18 @@ export function taskColumns({ t, language, kinds, filters, now, onChanged }: {
       ),
     },
     {
-      key: "kind", title: t("columns.kind"), width: 130,
+      key: "kind", title: t("columns.kind"), width: 110,
       filters: kinds.map((kind) => ({ value: kind.kind, text: localizedLabel(kind.label, language) })),
       filteredValue: filters.kind.length ? filters.kind : null,
       render: (_: unknown, task) => <Badge color="gray">{localizedLabel(task.kind_label, language) || task.kind}</Badge>,
     },
     {
-      key: "phase", title: t("columns.phase"), width: 170,
+      key: "phase", title: t("columns.phase"), width: 150,
       filters: TASK_PHASES.map((phase) => ({ value: phase, text: t(`phase.${phase}`) })),
       filteredValue: filters.phase.length ? filters.phase : null,
       render: (_: unknown, task) => <TaskState task={task} />,
     },
-    { key: "result", title: t("columns.result"), width: 220, render: (_: unknown, task) => <TaskOutcomeCell task={task} /> },
+    { key: "result", title: t("columns.result"), width: 160, render: (_: unknown, task) => <TaskOutcomeCell task={task} /> },
     { key: "node", title: t("columns.node"), width: 160, render: (_: unknown, task) => <TaskNode task={task} /> },
     { key: "created_by", title: t("columns.createdBy"), width: 110, render: (_: unknown, task) => task.created_by?.username || <span className="text-fg-muted">—</span> },
     {

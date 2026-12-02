@@ -7,7 +7,7 @@ import { appErrorText } from "../appDisplay";
 export type JobRunAction = "cancel" | "delete";
 
 /**
- * useJobRunActions cancels and deletes runs, each after a confirmation;
+ * useJobRunActions stops ("cancel": 停止执行) and deletes runs, each after a confirmation;
  * whether a run offers either is the server's (cancelable, deletable). A
  * refusal is the server's error in the reader's language, shown in the
  * confirmation, which stays open. busy names the run and action in flight.
@@ -36,7 +36,8 @@ export function useJobRunActions(onChanged: (action: JobRunAction, run: AppJobRu
       title: t(`runs.${action}Title`, { id: run.id }),
       content: <p>{t(`runs.${action}Content`)}</p>,
       okText: t(action === "cancel" ? "runs.cancelConfirm" : "runs.delete"),
-      okButtonProps: action === "delete" ? { danger: true } : undefined,
+      // Both end something for good; the dismiss button is the common "Cancel".
+      okButtonProps: { danger: true },
       onOk: () => perform(action, run),
     });
   };

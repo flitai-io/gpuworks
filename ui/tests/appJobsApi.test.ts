@@ -104,6 +104,32 @@ test("a run refused for its parameters carries each problem; any other refusal i
   });
 });
 
+test("the cluster-wide list asks with the set filters only, values comma-separated, and a cursor", async () => {
+  const seen = fake(200, { items: [jobRun({ group: "g1", result: { verdict: "pass", headline: { label: { en: "Throughput", zh: "吞吐" }, value: 12.5, unit: "Gflop/s" } } })], next: "c2" });
+  const page = await appJobsApi.list();
+  await appJobsApi.list({ instance: ["inst-1"], limit: 20 });
+  await appJobsApi.list({ app: ["acceptance", "evalscope"], state: ["running", "pending"], node: [], group: ["a b"], limit: 5, cursor: "c2" });
+  assert.deepEqual(seen.map((s) => [s.method, s.url, s.credentials]), [
+    ["GET", "/api/v1/app-job-runs", "include"],
+    ["GET", "/api/v1/app-job-runs?instance=inst-1&limit=20", "include"],
+    ["GET", "/api/v1/app-job-runs?app=acceptance%2Cevalscope&state=running%2Cpending&group=a+b&limit=5&cursor=c2", "include"],
+  ]);
+  assert.equal(page.next, "c2");
+  assert.equal(page.items[0].result?.headline?.value, 12.5);
+});
+
+test("a run is started with a card rule and a group as exact JSON", async () => {
+  const seen = fake(201, jobRun());
+  await appJobsApi.createRun("inst-1", { job: "burn", params: {}, node_uuid: "node-1", gpus: { rule: "all_idle" }, group: "nightly" });
+  await appJobsApi.createRun("inst-1", { job: "burn", params: {}, node_uuid: "node-1", gpus: { rule: "count", count: 2 } });
+  await appJobsApi.createRun("inst-1", { job: "all-reduce", params: {}, node_uuid: "", gpu_indexes: [], ranks: [{ node_uuid: "node-1", gpus: { rule: "all_idle" } }, { node_uuid: "node-3", gpus: { rule: "count", count: 2 } }] });
+  assert.deepEqual(seen.map((s) => s.body), [
+    '{"job":"burn","params":{},"node_uuid":"node-1","gpus":{"rule":"all_idle"},"group":"nightly"}',
+    '{"job":"burn","params":{},"node_uuid":"node-1","gpus":{"rule":"count","count":2}}',
+    '{"job":"all-reduce","params":{},"node_uuid":"","gpu_indexes":[],"ranks":[{"node_uuid":"node-1","gpus":{"rule":"all_idle"}},{"node_uuid":"node-3","gpus":{"rule":"count","count":2}}]}',
+  ]);
+});
+
 test("the create dialog's placement asks with the chosen storage only", async () => {
   const seen = fake(200, placement());
   await appsApi.placement("note book");

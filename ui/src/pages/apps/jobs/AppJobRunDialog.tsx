@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../../components/ui/button";
-import { Checkbox } from "../../../components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
+import { Input } from "../../../components/ui/input";
 import { Notice } from "../../../ui-kit/Notice";
 import { Spinner } from "../../../ui-kit/Spinner";
 import { APIError } from "../../../apiError";
-import { formatBytes } from "../../../format";
 import { appJobsApi, AppJobParamProblems, type AppJobNodeOption, type AppJobOptions, type AppJobRun } from "../../../appJobsApi";
 import type { AppInstance } from "../../../appsApi";
 import { appErrorText, useAppText } from "../appDisplay";
 import { appProblemText } from "../AppProblems";
+import JobGpuField from "./JobGpuField";
 import JobParamField from "./JobParamField";
 import JobRanksField, { initialRanks, type RankErrors } from "./JobRanksField";
+import { choiceReady, defaultGpuChoice, settleChoice, usableCards, type GpuChoice } from "./jobGpuChoice";
+import { buildRequests, startRun } from "./jobRunRequest";
 import { settleRanks, spansNodes, type RankDraft } from "./rankChoice";
 
 // Where a refusal of the server belongs on the form.
@@ -27,6 +29,9 @@ const REFETCH_CODES = new Set(["APP_JOB_CARD_BUSY", "APP_JOB_NODE_INELIGIBLE"]);
 // name (params.rank, or the rank on params.node), else beside the ranks.
 const RANK_CODES = new Set(["APP_JOB_RANKS_INVALID", "APP_JOB_RANK_GPUS_MISMATCH", "APP_JOB_COMPUTE_GROUP", "APP_JOB_MULTI_NODE_VENDOR",
   "APP_JOB_CARD_BUSY", "APP_JOB_NODE_INELIGIBLE", "APP_JOB_GPUS_INVALID"]);
+
+/** What a run started again from another takes over: its parameters, placement and group. */
+export type RunPrefill = Pick<AppJobRun, "params" | "node_uuid" | "gpu_indexes" | "ranks"> & { group?: string };
 
 /** The rank a refusal names: its rank parameter, or the rank whose node it names. */
 function rankOf(error: APIError, options: AppJobOptions, ranks: RankDraft[]): number | undefined {
@@ -47,9 +52,16 @@ function firstNode(options: AppJobOptions, instance: Pick<AppInstance, "node_uui
   return (own ?? options.nodes.find((node) => node.eligible))?.node_uuid ?? "";
 }
 
-/** The values a form starts with: each parameter's default, or nothing. */
-function initialValues(options: AppJobOptions): Record<string, string> {
-  return Object.fromEntries(options.job.params.map((param) => [param.name, param.default ?? ""]));
+/** The values a form starts with: each parameter's default, then what a run started again was given. */
+function initialValues(options: AppJobOptions, prefill?: RunPrefill): Record<string, string> {
+  return Object.fromEntries(options.job.params.map((param) => [param.name, prefill?.params[param.name] ?? param.default ?? ""]));
+}
+
+/** The cards of the earlier run when all of them are idle on the node again (named cards); else the default choice. */
+function choiceFor(node: AppJobNodeOption | undefined, earlier: number[], min: number): GpuChoice {
+  const free = new Set(usableCards(node).map((card) => card.index));
+  if (earlier.length > 0 && earlier.every((index) => free.has(index))) return { ...defaultGpuChoice(min), mode: "pick", cards: [...earlier] };
+  return defaultGpuChoice(min);
 }
 
 function NodeChoice({ node, checked, onSelect, disabled, name }: {
@@ -65,7 +77,7 @@ function NodeChoice({ node, checked, onSelect, disabled, name }: {
         <span className="font-medium">{node.node_name || node.node_uuid}</span>
         <span id={`${id}-facts`} className={node.eligible ? "text-label text-fg-muted" : "text-label text-fg-warning"}>
           {node.eligible
-            ? t("runForm.nodeCards", { count: node.cards.length })
+            ? t("runForm.nodeCards", { count: usableCards(node).length })
             : t(`nodeReason.${node.reason}`, { defaultValue: node.reason })}
         </span>
       </label>
@@ -77,13 +89,16 @@ function NodeChoice({ node, checked, onSelect, disabled, name }: {
  * AppJobRunDialog starts a run of one job against an instance. The form is
  * built from the server's job options alone: the job's parameters by type,
  * the nodes that can hold the instance's data (one that cannot, with the
- * server's reason) and the chosen node's idle cards. What is valid is the
+ * server's reason) and the chosen node's cards, which a run takes as every
+ * idle card, a number of them, or the ones named. What is valid is the
  * server's call: a refusal is shown at the field it is about, and after a
- * card or the node turned out busy the options are read again.
+ * card or the node turned out busy the options are read again. prefill
+ * starts the form from an earlier run (run again).
  */
-export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
+export default function AppJobRunDialog({ instance, job, prefill, onClose, onStarted }: {
   instance: Pick<AppInstance, "id" | "name" | "node_uuid">;
   job: string;
+  prefill?: RunPrefill;
   onClose: () => void;
   onStarted: (run: AppJobRun) => void;
 }) {
@@ -91,12 +106,16 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
   const { t: tCommon } = useTranslation("common");
   const text = useAppText();
   const nodeName = useId();
+  const groupID = useId();
   const [options, setOptions] = useState<AppJobOptions>();
   const [loadError, setLoadError] = useState<string>();
   const [values, setValues] = useState<Record<string, string>>({});
   const [node, setNode] = useState("");
-  const [cards, setCards] = useState<number[]>([]);
+  const [gpu, setGpu] = useState<GpuChoice>(defaultGpuChoice());
   const [ranks, setRanks] = useState<RankDraft[]>([]);
+  const [group, setGroup] = useState(prefill?.group ?? "");
+  // The advanced part starts open when a run started again had a group.
+  const [advancedOpen] = useState(!!prefill?.group);
   const [submitting, setSubmitting] = useState(false);
   const [placed, setPlaced] = useState<Placed>(NONE);
   const [refreshed, setRefreshed] = useState(false);
@@ -107,20 +126,31 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
     try {
       const next = await appJobsApi.options(instance.id, job);
       setOptions(next);
+      const byUuid = (uuid: string) => next.nodes.find((n) => n.node_uuid === uuid);
       if (first) {
-        setValues(initialValues(next));
-        setNode(firstNode(next, instance));
-        setRanks(spansNodes(next) ? initialRanks(next, instance.node_uuid) : []);
+        setValues(initialValues(next, prefill));
+        const start = prefill && byUuid(prefill.node_uuid)?.eligible ? prefill.node_uuid : firstNode(next, instance);
+        setNode(start);
+        setGpu(choiceFor(byUuid(start), prefill?.node_uuid === start ? prefill.gpu_indexes : [], next.gpus_min));
+        if (spansNodes(next)) {
+          const earlier = prefill?.ranks ?? [];
+          setRanks(earlier.length > 1
+            ? settleRanks(next, earlier.map((r) => ({ node: r.node_uuid, gpu: choiceFor(byUuid(r.node_uuid), r.gpu_indexes, next.gpus_min) })))
+            : initialRanks(next, prefill?.node_uuid || instance.node_uuid));
+        } else setRanks([]);
       } else {
         setRanks((current) => settleRanks(next, current));
         setNode((current) => (next.nodes.some((n) => n.node_uuid === current && n.eligible) ? current : firstNode(next, instance)));
+        // Only cards still idle somewhere stay named.
+        setGpu((current) => (current.mode === "pick"
+          ? { ...current, cards: current.cards.filter((index) => next.nodes.some((n) => usableCards(n).some((card) => card.index === index))) }
+          : current));
       }
-      // Only cards still idle on the chosen node stay chosen.
-      setCards((current) => current.filter((index) => next.nodes.some((n) => n.cards.some((c) => c.index === index))));
     } catch (cause) {
       setLoadError(appErrorText(tCommon, cause));
     }
-  }, [instance, job, tCommon]);
+  // The prefill and the instance are fixed for the dialog's life.
+  }, [instance.id, instance.node_uuid, job, tCommon]);
 
   useEffect(() => { void load(true); }, [load]);
 
@@ -130,8 +160,8 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
   const optional = !!options?.gpus_optional;
   const multi = !!options && spansNodes(options);
   const ready = !!options && (multi
-    ? ranks.length >= options.nodes_min && ranks.every((r) => r.node !== "" && (optional || r.cards.length > 0))
-    : !!chosen && (optional || cards.length > 0));
+    ? ranks.length >= options.nodes_min && ranks.every((r) => r.node !== "" && choiceReady(r.gpu, options.nodes.find((n) => n.node_uuid === r.node), optional))
+    : !!chosen && choiceReady(gpu, chosen, optional));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -139,16 +169,9 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
     setSubmitting(true);
     setPlaced(NONE);
     setRefreshed(false);
-    const params = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
     try {
-      const sorted = (list: number[]) => [...list].sort((a, b) => a - b);
-      // One rank of a job that may also run on one node is a single-node run.
-      const placement = multi && (ranks.length > 1 || options.nodes_min > 1)
-        ? { node_uuid: "", gpu_indexes: [], ranks: ranks.map((r) => ({ node_uuid: r.node, gpu_indexes: sorted(r.cards) })) }
-        : multi
-          ? { node_uuid: ranks[0].node, gpu_indexes: sorted(ranks[0].cards) }
-          : { node_uuid: node, gpu_indexes: sorted(cards) };
-      const run = await appJobsApi.createRun(instance.id, { job, params, ...placement });
+      const requests = buildRequests({ job, values, node, gpu, ranks, group }, options);
+      const run = await startRun((body) => appJobsApi.createRun(instance.id, body), requests);
       onStarted(run);
     } catch (cause) {
       const next: Placed = { params: {}, ranks: { byRank: {} }, general: [] };
@@ -181,9 +204,14 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
     }
   };
 
-  const toggleCard = (index: number, on: boolean) => {
-    setCards((current) => (on ? [...current, index] : current.filter((c) => c !== index)));
+  const changeGpu = (next: GpuChoice) => {
+    setGpu(next);
     setPlaced((current) => ({ ...current, cards: undefined }));
+  };
+  const selectNode = (uuid: string) => {
+    setNode(uuid);
+    setGpu((current) => settleChoice({ ...current, cards: [] }, options?.nodes.find((n) => n.node_uuid === uuid)));
+    setPlaced((current) => ({ ...current, node: undefined, cards: undefined }));
   };
 
   let body: ReactNode;
@@ -203,8 +231,8 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
         {options.job.params.length > 0 && (
           <fieldset className="flex flex-col gap-4">
             <legend className="mb-2 font-semibold">{t("runForm.params")}</legend>
-            {options.job.params.map((param) => (
-              <JobParamField key={param.name} param={param} value={values[param.name] ?? ""} disabled={submitting}
+            {options.job.params.map((param, index) => (
+              <JobParamField key={param.name} param={param} value={values[param.name] ?? ""} disabled={submitting} autoFocus={index === 0}
                 errors={placed.params[param.name] ?? []}
                 onChange={(value) => {
                   setValues((current) => ({ ...current, [param.name]: value }));
@@ -225,38 +253,24 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
             <ul className="flex flex-col gap-2">
               {options.nodes.map((n) => (
                 <NodeChoice key={n.node_uuid} node={n} name={nodeName} disabled={submitting} checked={n.node_uuid === node}
-                  onSelect={() => { setNode(n.node_uuid); setCards([]); setPlaced((current) => ({ ...current, node: undefined, cards: undefined })); }} />
+                  onSelect={() => selectNode(n.node_uuid)} />
               ))}
             </ul>
           )}
           {placed.node && <span id={`${nodeName}-error`} role="alert" className="text-label text-fg-danger">{placed.node}</span>}
         </fieldset>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 font-semibold">{t("runForm.cards")}</legend>
-          {!chosen ? null : chosen.cards.length === 0 ? (
-            <span className="text-fg-muted">{t(optional ? "runForm.noCardsOptional" : "runForm.noCards")}</span>
-          ) : (
-            <>
-              <span className="text-label text-fg-muted">{optional ? t("runForm.cardsOptional") : t("runForm.cardsHint", { count: gpus })}</span>
-              <ul className="flex flex-col gap-1.5">
-                {chosen.cards.map((card) => {
-                  const label = t("runForm.card", { index: card.index, name: card.name, memory: formatBytes(card.memory_bytes) });
-                  return (
-                    <li key={card.index}>
-                      <label className="flex items-center gap-2">
-                        <Checkbox checked={cards.includes(card.index)} disabled={submitting} aria-label={label}
-                          onCheckedChange={(on) => toggleCard(card.index, on === true)} />
-                        <span>{label}</span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-          {placed.cards && <span role="alert" className="text-label text-fg-danger">{placed.cards}</span>}
-        </fieldset>
+        <JobGpuField node={chosen} choice={gpu} onChange={changeGpu} min={gpus} optional={optional} disabled={submitting}
+          legend={t("runForm.cards")} error={placed.cards} />
         </>)}
+        <details open={advancedOpen} className="flex flex-col gap-2">
+          <summary className="cursor-pointer font-semibold">{t("runForm.advanced")}</summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            <label htmlFor={groupID} className="font-medium">{t("runForm.group")}</label>
+            <Input id={groupID} name="group" value={group} disabled={submitting} autoComplete="off" spellCheck={false}
+              onChange={(event) => setGroup(event.target.value)} />
+            <span className="text-label text-fg-muted">{t("runForm.groupHint")}</span>
+          </div>
+        </details>
         {refreshed && <span role="status" className="text-label text-fg-muted">{t("runForm.cardsRefreshed")}</span>}
         {placed.general.length > 0 && (
           <Notice tone="danger" role="alert" title={t("runForm.failed")}>

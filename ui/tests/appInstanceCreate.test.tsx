@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
-import { appsHarness } from "./helpers/appsHarness.tsx";
+import { appCenterHarness } from "./helpers/appCenterHarness.tsx";
 import { catalogEntry, instance, list, placement } from "./helpers/appFixtures.ts";
 import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 
@@ -13,7 +13,7 @@ import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 // does not accept) in the reader's language.
 
 const closeChannels = trackMessageChannels();
-const { a, c, rtl, mount, location, message } = await appsHarness();
+const { a, c, rtl, mount, location, message } = await appCenterHarness();
 const { cleanup, screen, waitFor, within } = rtl;
 const { appsApi } = await import("../src/appsApi.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -67,7 +67,7 @@ test("defaults: the server names the instance and picks the node, the default st
   await user.click(within(dialog).getByRole("button", { name: a.create.submit }));
   await waitFor(() => assert.deepEqual(sent, [{ app: "evalscope", name: "", node_uuid: "", storage_id: 3 }]));
   await waitFor(() => assert.ok(!screen.queryByRole("dialog", { name: fill(a.create.title, { app: "EvalScope" }) })));
-  await waitFor(() => assert.equal(location(), "/apps?tab=instances&instance=new-1"));
+  await waitFor(() => assert.equal(location(), "/apps/instances/new-1"));
   assert.ok(await screen.findByText(fill(a.create.created, { name: "evalscope" })));
 });
 
@@ -109,13 +109,44 @@ test("a name the server refuses shows its reason and keeps the dialog open", asy
     sent.push(body);
     throw new APIError("APP_INSTANCE_NAME_INVALID", { name: body.name }, "not an instance name", 400);
   };
-  await user.type(within(dialog).getByRole("textbox", { name: a.create.name }), "Bad_Name");
+  const field = within(dialog).getByRole("textbox", { name: a.create.name });
+  await user.type(field, "Bad_Name");
+  await user.click(within(dialog).getByRole("button", { name: a.create.submit }));
+  // The refusal is under the field it is about, not a banner or a toast.
+  const alert = await within(dialog).findByRole("alert");
+  assert.equal(alert.textContent, fill(c.apiError.APP_INSTANCE_NAME_INVALID, { name: "Bad_Name" }));
+  assert.equal(field.getAttribute("aria-invalid"), "true");
+  assert.equal(within(dialog).queryByText(a.create.failed), null);
+  await user.type(field, "x");
+  assert.equal(within(dialog).queryByRole("alert"), null, "editing clears the stale refusal");
+  assert.equal(field.getAttribute("aria-invalid"), null);
+});
+
+test("a name that is taken is refused under the name field too", async () => {
+  const { user, dialog } = await openDialog(catalogEntry());
+  appsApi.createInstance = async (body) => { throw new APIError("APP_INSTANCE_NAME_TAKEN", { name: body.name }, "taken", 409); };
+  await user.type(within(dialog).getByRole("textbox", { name: a.create.name }), "evalscope");
+  await user.click(within(dialog).getByRole("button", { name: a.create.submit }));
+  assert.equal((await within(dialog).findByRole("alert")).textContent, fill(c.apiError.APP_INSTANCE_NAME_TAKEN, { name: "evalscope" }));
+});
+
+test("any other refusal is a banner in the dialog, which stays open", async () => {
+  const { user, dialog } = await openDialog(catalogEntry());
+  appsApi.createInstance = async () => { throw new APIError("STORAGE_NOT_READY", {}, "storage not ready", 409); };
   await user.click(within(dialog).getByRole("button", { name: a.create.submit }));
   const alert = await within(dialog).findByRole("alert");
   assert.ok(within(alert).getByText(a.create.failed));
-  assert.ok(within(alert).getByText(fill(c.apiError.APP_INSTANCE_NAME_INVALID, { name: "Bad_Name" })));
-  await user.type(within(dialog).getByRole("textbox", { name: a.create.name }), "x");
-  assert.equal(within(dialog).queryByRole("alert"), null, "editing clears the stale refusal");
+  assert.equal(within(dialog).getByRole("textbox", { name: a.create.name }).getAttribute("aria-invalid"), null);
+});
+
+test("the name field takes the focus, carries a name, and says what an empty name does: the app's name, numbered when taken", async () => {
+  const { dialog } = await openDialog(catalogEntry());
+  const field = within(dialog).getByRole("textbox", { name: a.create.name }) as HTMLInputElement;
+  await waitFor(() => assert.equal(document.activeElement, field));
+  assert.equal(field.getAttribute("name"), "name");
+  assert.equal(field.getAttribute("placeholder"), "evalscope", "an empty name is the app's name");
+  assert.ok(within(dialog).getByText(a.create.nameHint));
+  assert.equal(field.getAttribute("aria-describedby")?.endsWith("-hint"), true);
 });
 
 test("loading storages and nodes: a status, then a failure with retry", async () => {

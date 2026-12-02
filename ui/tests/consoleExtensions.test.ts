@@ -54,12 +54,12 @@ test("the community build registers no extension: every merge returns the built-
 });
 
 test("built-in menu groups carry stable ids extensions file entries under", () => {
-  assert.deepEqual(navGroups.map((group) => group.id), ["overview", "observability", "compute", "models", "inference", "admin"]);
+  assert.deepEqual(navGroups.map((group) => group.id), ["overview", "observability", "compute", "models", "inference", "apps", "admin"]);
 });
 
 test("extension entries go to the end of their group; a new group sits before administration", () => {
   const merged = registry.mergeNavGroups(navGroups, [audit], accessFrom({ "audit.log": { access: "full" }, "quota.write": { access: "read_only" } }));
-  assert.deepEqual(merged.map((group) => group.id), ["overview", "observability", "compute", "models", "inference", "governance", "admin"]);
+  assert.deepEqual(merged.map((group) => group.id), ["overview", "observability", "compute", "models", "inference", "apps", "governance", "admin"]);
   const keys = (id: string) => merged.find((group) => group.id === id)?.items.map((item) => item.key);
   assert.deepEqual(keys("governance"), ["/audit"]);
   assert.deepEqual(keys("admin"), ["/apikeys", "/logs", "/settings", "/quotas"]);

@@ -34,11 +34,11 @@ const glossary = JSON.parse(fs.readFileSync(path.join(repo, "ui/i18n/glossary.js
   terms: { term_en: string; namespaces?: string[]; forbidden?: Record<string, string[]> }[];
 };
 
-test("the glossary keeps Run forbidding Job, and Job owns only the app namespaces", () => {
+test("the glossary keeps Run forbidding Job, and Job owns the app namespaces and the pages that list job runs", () => {
   const run = glossary.terms.find((term) => term.term_en === "Run");
   const job = glossary.terms.find((term) => term.term_en === "Job");
   assert.deepEqual(run?.forbidden?.en, ["Job"]);
-  assert.deepEqual(job?.namespaces, ["apps", "appJobs"]);
+  assert.deepEqual(job?.namespaces, ["apps", "appJobs", "tasks", "nodes", "scheduling", "dashboard"]);
 });
 
 test("Job next to run is the app's own word in an app namespace", () => {

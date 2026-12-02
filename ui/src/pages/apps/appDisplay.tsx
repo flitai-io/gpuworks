@@ -123,6 +123,13 @@ export function appErrorText(t: TFunction, error: unknown): string {
   return apiErrorText((key, options) => t(key, { ns: "common", ...options }), error);
 }
 
+/** Where the app file format is documented, in the reader's language. */
+export function appFormatDocsURL(language: string): string {
+  return language.toLowerCase().startsWith("zh")
+    ? "https://gpuworks.zstack.ai/docs/reference/app-format/"
+    : "https://gpuworks.zstack.ai/docs/en/reference/app-format/";
+}
+
 /** Where the app's documentation lives, in the reader's language. */
 export function appsDocsURL(language: string): string {
   return language.toLowerCase().startsWith("zh")

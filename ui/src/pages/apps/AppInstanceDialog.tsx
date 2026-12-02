@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { APIError } from "../../apiError";
 import { Notice } from "../../ui-kit/Notice";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { Spinner } from "../../ui-kit/Spinner";
@@ -12,6 +13,8 @@ import { appErrorText, useAppText } from "./appDisplay";
 
 // The node choice that lets the server pick one.
 const AUTO_NODE = "auto";
+// The refusals that belong to the name field, shown under it.
+const NAME_ERRORS: ReadonlySet<string> = new Set(["APP_INSTANCE_NAME_INVALID", "APP_INSTANCE_NAME_TAKEN"]);
 
 /**
  * AppInstanceDialog creates an instance of an installed app. The name may be
@@ -43,6 +46,7 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
   const [node, setNode] = useState(AUTO_NODE);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  const [nameError, setNameError] = useState<string>();
 
   // The nodes depend on the storage: read again whenever it changes.
   useEffect(() => {
@@ -65,6 +69,7 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
     if (submitting || (needsStorage && !storage)) return;
     setSubmitting(true);
     setError(undefined);
+    setNameError(undefined);
     try {
       const created = await appsApi.createInstance({
         app: entry.name,
@@ -74,7 +79,8 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
       });
       onCreated(created);
     } catch (cause) {
-      setError(appErrorText(t, cause));
+      if (cause instanceof APIError && NAME_ERRORS.has(cause.code)) setNameError(appErrorText(t, cause));
+      else setError(appErrorText(t, cause));
     } finally {
       setSubmitting(false);
     }
@@ -95,9 +101,11 @@ export default function AppInstanceDialog({ entry, onClose, onCreated }: {
       <>
         <div className="flex flex-col gap-1.5">
           <label htmlFor={nameID} className="font-medium">{t("create.name")}</label>
-          <Input id={nameID} value={name} placeholder={entry.name} disabled={submitting} autoComplete="off" spellCheck={false}
-            onChange={(event) => { setName(event.target.value); setError(undefined); }} />
-          <span className="text-label text-fg-muted">{t("create.nameHint")}</span>
+          <Input id={nameID} name="name" value={name} placeholder={entry.name} disabled={submitting} autoComplete="off" spellCheck={false} autoFocus
+            aria-invalid={nameError ? true : undefined} aria-describedby={`${nameID}-hint`}
+            onChange={(event) => { setName(event.target.value); setError(undefined); setNameError(undefined); }} />
+          {nameError && <span role="alert" className="text-label text-fg-danger">{nameError}</span>}
+          <span id={`${nameID}-hint`} className="text-label text-fg-muted">{t("create.nameHint")}</span>
         </div>
         {needsStorage && (
           <div className="flex flex-col gap-1.5">
