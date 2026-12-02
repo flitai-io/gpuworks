@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-02T23:11:49Z",
+  "generated_at": "2026-12-02T23:45:39Z",
   "apps": [
     {
       "name": "acceptance",
@@ -43,7 +43,7 @@
             "en": "First release from the apps repository.",
             "zh": "应用仓库中的第一个版本。"
           },
-          "released_at": "2026-12-02T23:11:49Z"
+          "released_at": "2026-12-02T23:45:39Z"
         }
       ]
     },
@@ -84,7 +84,7 @@
             "en": "First release from the apps repository.",
             "zh": "应用仓库中的第一个版本。"
           },
-          "released_at": "2026-12-02T23:11:49Z"
+          "released_at": "2026-12-02T23:45:39Z"
         }
       ]
     }

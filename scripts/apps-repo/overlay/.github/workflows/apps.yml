@@ -87,7 +87,27 @@ jobs:
       - name: Lint
         run: make lint-${{ matrix.app }}
 
+      # hello's tutorial check reads the tutorial from the platform at the
+      # pinned commit: the excerpts the tutorial quotes are this example's
+      # files, and this repository is where they are kept (one source of
+      # truth), so the check runs here, strictly.
+      - id: pin
+        run: echo "commit=$(sed -n 's/^commit=//p' platform.pin)" >> "$GITHUB_OUTPUT"
+      - name: Check out the platform's docs at the pin
+        if: matrix.app == 'hello'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PLATFORM_REPOSITORY || 'flitai-io/gpuworks' }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: .platform/src
+          sparse-checkout: |
+            docs
+            docs-en
+
       - name: Test
+        env:
+          GPUWORKS_PLATFORM_SRC: ${{ matrix.app == 'hello' && format('{0}/.platform/src', github.workspace) || '' }}
+          GPUWORKS_TEST_STRICT: ${{ matrix.app == 'hello' && '1' || '' }}
         run: make test-${{ matrix.app }}
 
       # The image is built, not pushed. EvalScope's build downloads the
