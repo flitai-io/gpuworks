@@ -318,21 +318,36 @@ func eventually(t *testing.T, what string, cond func() bool) {
 // out itself is soon reused as the source port of some other test's outgoing
 // connection, and the fake app then cannot bind it (seen in a loaded full
 // run). The port cannot be held open for the test, since the agent probes it
-// before it starts the container.
+// before it starts the container. No port is handed out twice in one test
+// binary: a spec's web and gateway ports drawn alike would otherwise be the
+// same port now and then, the gateway endpoint would take it after the web
+// port's probe, and the fake app could not bind it.
 func freePort(t *testing.T) int {
 	t.Helper()
+	handedOut.mu.Lock()
+	defer handedOut.mu.Unlock()
 	for range 200 {
 		port := 20000 + rand.IntN(12000)
+		if handedOut.ports[port] {
+			continue
+		}
 		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 		if err != nil {
 			continue
 		}
 		_ = ln.Close()
+		handedOut.ports[port] = true
 		return port
 	}
 	t.Fatal("no free port below the ephemeral range")
 	return 0
 }
+
+// handedOut are the ports freePort has given in this test binary.
+var handedOut = struct {
+	mu    sync.Mutex
+	ports map[int]bool
+}{ports: map[int]bool{}}
 
 // appServer stands in for the app's web UI: it starts listening on the web
 // port when the container "runs", as a real app does.

@@ -453,11 +453,15 @@ func TestJobRunsLeaveWithTheirContainers(t *testing.T) {
 		t.Fatalf("a done run holds %v", idents)
 	}
 	j.m.ApplyJobRunsUpdate(nil, []string{jobID, "not-a-run"})
-	eventually(t, "the run's container removed", func() bool { return !j.driver.has(JobContainerName(jobID, 0, 0)) })
+	// The worker goes once the container and then the marker went: only
+	// then is the marker's absence the removal's.
+	eventually(t, "the worker gone", func() bool { return len(j.m.JobRunIDs()) == 0 })
+	if j.driver.has(JobContainerName(jobID, 0, 0)) {
+		t.Fatal("the run's container outlived the run")
+	}
 	if j.m.jobMarked(jobID) {
 		t.Fatal("the marker outlived the run")
 	}
-	eventually(t, "the worker gone", func() bool { return len(j.m.JobRunIDs()) == 0 })
 
 	// Orphans: a job container nobody lists goes, an app's stays, a listed
 	// run's stays.
