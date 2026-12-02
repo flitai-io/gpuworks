@@ -2,6 +2,7 @@ package gpu
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,7 +41,8 @@ func TestKunlunLargePCIDomainIsNotTruncated(t *testing.T) {
 		}
 		return oldRead(path)
 	}
-	if inj := p.RuntimeInjectionForDriver([]int{0}, runtime.TargetNamed("docker")); inj.UnsupportedReason != "Kunlun PCI vendor cannot be verified" || len(inj.Grant.DockerDeviceArgs()) != 0 {
+	inj := p.RuntimeInjectionForDriver([]int{0}, runtime.TargetNamed("docker"))
+	if !strings.Contains(inj.UnsupportedReason, "/sys/bus/pci/devices/10000:09:00.0/vendor") || !strings.Contains(inj.UnsupportedReason, os.ErrNotExist.Error()) || len(inj.Grant.DockerDeviceArgs()) != 0 {
 		t.Fatalf("domain-zero fallback: %+v", inj)
 	}
 }
@@ -87,10 +89,44 @@ func TestKunlunInjectionRequiresProbeBaselineAndManagesWholeInventory(t *testing
 	if strings.Join(inj.Grant.Replaces.Devices, ",") != "/dev/xpu0,/dev/xpu1,/dev/xpuctrl" {
 		t.Fatalf("managed device paths = %+v", inj.Grant.Replaces)
 	}
-	if len(inj.ClearEnv) != 1 || inj.ClearEnv[0] != "XPU_VISIBLE_DEVICES" {
+	if len(inj.ClearEnv) != 2 || inj.ClearEnv[0] != "XPU_VISIBLE_DEVICES" {
 		t.Fatalf("managed environment = %+v", inj.ClearEnv)
 	}
-	if inj.Env["XPU_VISIBLE_DEVICES"] != "0" {
+	if inj.Env["XPU_VISIBLE_DEVICES"] != "0" || inj.Env["CUDA_VISIBLE_DEVICES"] != "0" {
 		t.Fatalf("Docker must use compact container-logical XPU indexes: %+v", inj.Env)
+	}
+}
+
+func TestKunlunInjectionReadsHostSysfsWhenCLIOnHost(t *testing.T) {
+	p, raw := kunlunFixture(t)
+	*raw = strings.ReplaceAll(*raw, "P800 PCIe", "P800 OAM")
+	*raw = strings.ReplaceAll(*raw, "00000000:07:00.0", "00000000:63:00.0")
+	*raw = strings.ReplaceAll(*raw, "<minor_number>0</minor_number>", "<minor_number>2</minor_number>")
+	oldStat := p.stat
+	p.stat = func(path string) (os.FileInfo, error) {
+		if path == "/dev/xpu2" {
+			return kunlunDeviceInfo{minor: 2, major: 195, mode: os.ModeDevice | os.ModeCharDevice}, nil
+		}
+		return oldStat(path)
+	}
+	p.readFile = nil // Exercise the production sysfs reader with a synthetic host.
+	base := "/sys/bus/pci/devices/0000:63:00.0"
+	host := withHostRoot(t, base+"/vendor", base+"/device", base+"/kunlun/xpu2/dev", "/sys/class/kunlun/xpuctrl/dev")
+	for path, value := range map[string]string{
+		base + "/vendor":                "0x1d22",
+		base + "/device":                "0x3688",
+		base + "/kunlun/xpu2/dev":       "195:2",
+		"/sys/class/kunlun/xpuctrl/dev": "195:255",
+	} {
+		if err := os.WriteFile(filepath.Join(host, path), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	inj := p.RuntimeInjectionForDriver([]int{2}, runtime.TargetNamed("docker"))
+	if inj.UnsupportedReason != "" || !strings.Contains(strings.Join(inj.Grant.DockerDeviceArgs(), " "), "/dev/xpu2:/dev/xpu2:rwm") {
+		t.Fatalf("host XPU injection: %+v", inj)
 	}
 }

@@ -291,13 +291,13 @@ func TestKunlunSelectedDevicesIsolation(t *testing.T) {
 					"duplicate":       "invalid or duplicate Kunlun device selection",
 					"absent":          "invalid or duplicate Kunlun device selection",
 					"renumbered":      "Kunlun device identity changed since probe",
-					"other-model":     "Kunlun device is not a supported P800 PCIe/KL3",
-					"other-arch":      "Kunlun device is not a supported P800 PCIe/KL3",
+					"other-model":     "Kunlun device is not a supported P800 PCIe or OAM/KL3",
+					"other-arch":      "Kunlun device is not a supported P800 PCIe or OAM/KL3",
 					"missing-device":  "Kunlun character device unavailable: /dev/xpu1",
 					"regular-file":    "Kunlun character device unavailable: /dev/xpu1",
 					"wrong-rdev":      "Kunlun character device major/minor mismatch",
 					"wrong-sysfs":     "Kunlun sysfs minor mismatch",
-					"wrong-vendor":    "Kunlun PCI vendor cannot be verified",
+					"wrong-vendor":    "cannot read Kunlun PCI device ID",
 					"missing-control": "Kunlun control device unavailable",
 					"control-rdev":    "Kunlun character device major/minor mismatch",
 					"udocker":         "runtime_unsupported:",
@@ -321,10 +321,11 @@ func TestKunlunSelectedDevicesIsolation(t *testing.T) {
 			}
 
 			want := []string{"--runtime", "runc", "--device", "/dev/xpu1:/dev/xpu1:rwm"}
-			wantEnv := map[string]string{"XPU_VISIBLE_DEVICES": "0"}
+			wantEnv := map[string]string{"XPU_VISIBLE_DEVICES": "0", "CUDA_VISIBLE_DEVICES": "0"}
 			if kind == "multi" {
 				want = append(want, "--device", "/dev/xpu0:/dev/xpu0:rwm")
 				wantEnv["XPU_VISIBLE_DEVICES"] = "0,1"
+				wantEnv["CUDA_VISIBLE_DEVICES"] = "0,1"
 			}
 			want = append(want, "--device", "/dev/xpuctrl:/dev/xpuctrl:rwm")
 			if !reflect.DeepEqual(got.Grant.DockerDeviceArgs(), want) || !reflect.DeepEqual(got.Env, wantEnv) {

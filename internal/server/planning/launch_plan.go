@@ -357,7 +357,7 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		return Input{}, err
 	}
 	requests, features := targetRequestsFor(req, validator, targetRequestCache{}, previewRequestedFeatures)
-	dp, err := deploy.PlacementDataParallel(req.Engine, req.Quick.DP, req.Selection.ExtraArgs, req.ExtraArgs)
+	engineDP, dp, err := deploy.DataParallelDegrees(req.Engine, req.Quick.DP, req.Selection.ExtraArgs, req.ExtraArgs)
 	if err != nil {
 		return Input{}, err
 	}
@@ -382,6 +382,7 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		YieldPolicy:          req.YieldPolicy,
 		ExplainHolders:       req.ExplainHolders,
 		Parallel:             parallel,
+		EngineDP:             engineDP,
 		GPUIndexes:           req.Placement.GPUIndexes,
 		Consent:              scheduler.Consent{CardsChosen: req.Placement.OperatorPinned()},
 		VRAMLimitBytes:       req.VRAMLimitBytes,

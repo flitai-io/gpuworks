@@ -20,7 +20,7 @@ func (vLLMEngine) Name() string { return EngineVLLM }
 // vLLMParamDict is the key→flag map this adapter publishes to clients.
 func vLLMParamDict() map[string]string { return paramDictForEngine(EngineVLLM) }
 
-// TPFlags: vLLM accepts three spellings of the tensor-parallel dimension and
+// TPFlags: vLLM accepts aliases for the tensor-parallel dimension and
 // injects the first one.
 func (vLLMEngine) TPFlags() []string { return vllmTensorParallelFlags }
 

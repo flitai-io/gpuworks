@@ -19,7 +19,8 @@ type ComputeNetwork struct {
 	// HCAs are the rails: RDMA ports as "device:port", handed to NCCL (all
 	// rails) and UCX, or accelerator cards, which no environment names (HCCL
 	// uses the cards the container was given).
-	HCAs []string
+	HCAs        []string
+	RailNetDevs []string
 	// LinkLayer is "infiniband" or "roce" as detected on this node's ports.
 	LinkLayer string
 }
@@ -113,6 +114,9 @@ func computeNetworkEnv(p Params) map[string]string {
 	if !n.HostRDMA() {
 		env["NCCL_IB_DISABLE"] = "1"
 		return env
+	}
+	if key := accelerator.HostRDMANetDevsEnv(p.Vendor); key != "" && len(n.RailNetDevs) > 0 {
+		env[key] = strings.Join(n.RailNetDevs, ",")
 	}
 	env["NCCL_IB_DISABLE"] = "0"
 	env["NCCL_NET"] = "IB"

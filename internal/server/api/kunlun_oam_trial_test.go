@@ -1,0 +1,280 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// Import the same catalog that the operator uploads, then exercise both HTTP
+// entry points. A follower that serves its own API cannot join a TP world.
+func TestOAMTrialImportAndRanks(t *testing.T) {
+
+	for _, tc := range []struct {
+		model, spec   string
+		nodes, tp, pp int
+	}{
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 2, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 4, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 8, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 4, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 8, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 1, 2},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 2},
+		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 1, 8, 1},
+		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 2, 8, 1},
+	} {
+		t.Run(fmt.Sprintf("%s/n%d-tp%d-pp%d", tc.model, tc.nodes, tc.tp, tc.pp), func(t *testing.T) {
+			r, req := oamTrial(t, tc.model, tc.spec, tc.nodes, tc.tp*tc.pp/tc.nodes, tc.tp, tc.pp, nil)
+			body, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := r.do("POST", "/api/v1/evaluate", body)
+			var ev dto.EvaluateResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &ev); err != nil || rec.Code != 200 || !ev.OK || len(ev.RankCommands) != tc.nodes {
+				t.Fatalf("evaluate %d errors=%+v ranks=%d %.900s", rec.Code, ev.Errors, len(ev.RankCommands), rec.Body.String())
+			}
+			for rank, cmd := range ev.RankCommands {
+				val, _ := deploy.LaunchFlag(cmd.Command, "--tensor-parallel-size")
+				if val != strconv.Itoa(tc.tp) || cmd.Headless != (rank != 0) {
+					t.Fatalf("rank %d: %+v", rank, cmd)
+				}
+				if tc.model == "qwen3.8-27b" {
+					checkOAMParallelDefaults(t, cmd.Command)
+				}
+				if pp, ok := deploy.LaunchFlag(cmd.Command, "--pipeline-parallel-size"); (ok && pp != strconv.Itoa(tc.pp)) || (!ok && tc.pp != 1) {
+					t.Fatalf("rank %d: PP flag %q, want PP%d", rank, pp, tc.pp)
+				}
+				if tc.nodes == 2 {
+					for k, w := range map[string]string{"--node-rank": strconv.Itoa(rank), "--nnodes": "2", "--master-addr": "198.51.100.10"} {
+						if v, _ := deploy.LaunchFlag(cmd.Command, k); v != w {
+							t.Fatalf("%s=%s want %s", k, v, w)
+						}
+					}
+					if cmd.Env["BKCL_RDMA_NICS"] != fmt.Sprintf("rdma%d", rank) {
+						t.Fatalf("rank %d NICs: %v", rank, cmd.Env)
+					}
+					if cmd.Env["VLLM_HOST_IP"] != fmt.Sprintf("198.51.100.%d", 10+rank) {
+						t.Fatalf("rank %d host=%s", rank, cmd.Env["VLLM_HOST_IP"])
+					}
+				}
+			}
+			if (tc.nodes == 2 && tc.tp == 8) || (tc.nodes == 1 && tc.tp == 2) {
+				req["extra_args"] = "--tensor-parallel-size 4 --pipeline-parallel-size 2"
+				if tc.nodes == 1 {
+					req["extra_args"] = "--tensor_parallel_size=4 --pipeline_parallel_size=2"
+				}
+				bad, err := json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec := r.do("POST", "/api/v1/evaluate", bad)
+				var reject dto.EvaluateResponse
+				if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reject) != nil || reject.OK {
+					t.Fatalf("incompatible override evaluate %d %.600s", rec.Code, rec.Body.String())
+				}
+				if rec := r.do("POST", "/api/v1/deployments", bad); rec.Code != 400 {
+					t.Fatalf("incompatible override create %d %.600s", rec.Code, rec.Body.String())
+				}
+			}
+			if rec := r.do("POST", "/api/v1/deployments", body); rec.Code != 201 {
+				t.Fatalf("create %d %.900s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func checkOAMParallelDefaults(t *testing.T, args []string) {
+	t.Helper()
+	for key, want := range map[string]string{"--max-model-len": "auto", "--dtype": "float16", "--gpu-memory-utilization": "0.7"} {
+		if actual, _ := deploy.LaunchFlag(args, key); actual != want {
+			t.Errorf("%s=%q, want %q", key, actual, want)
+		}
+	}
+	for _, key := range []string{"--enforce-eager", "--max-num-seqs", "--max-num-batched-tokens", "--no-enable-prefix-caching", "--speculative-config"} {
+		if slices.Contains(args, key) {
+			t.Errorf("unexpected rank argument %s", key)
+		}
+	}
+	config, _ := deploy.LaunchFlag(args, "--compilation-config")
+	var graph struct {
+		Mode   string   `json:"cudagraph_mode"`
+		Sizes  []int    `json:"cudagraph_capture_sizes"`
+		Splits []string `json:"splitting_ops"`
+	}
+	if json.Unmarshal([]byte(config), &graph) != nil || graph.Mode != "PIECEWISE" || !slices.Equal(graph.Sizes, []int{1}) || !slices.Contains(graph.Splits, "vllm::gdn_attention_core_xpu") || !slices.Contains(graph.Splits, "vllm::unified_kv_cache_update") {
+		t.Errorf("unexpected compiled graph %q", config)
+	}
+	if !slices.Contains(args, "--enable-prefix-caching") || !slices.Contains(args, "--language-model-only") {
+		t.Errorf("unexpected text/cache settings in %q", args)
+	}
+}
+
+func oamTrial(t *testing.T, modelID, spec string, hosts, cardsPerNode, tp, pp int, edit func([]byte) []byte) (*officialCatalogRun, map[string]any) {
+	t.Helper()
+	const base = "../../../build/inference-templates/"
+	r := newOfficialCatalogRun(t)
+	if _, err := imagecatalog.SyncSeed(r.store); err != nil {
+		t.Fatal(err)
+	}
+	root := base + "kunlun-oam-trial/catalog/"
+	modelPath := "models/qwen/" + modelID + "/model.yaml"
+	source := root + modelPath
+	if modelID == "qwen3.8-flash-next" {
+		root = base + "kunlun-flash-next-tp8/"
+		source = root + "model.yaml.in"
+	}
+	manifest, err := os.ReadFile(root + "manifest.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edit != nil {
+		model = edit(model)
+	}
+	image := "registry.example/site/qwen@sha256:" + strings.Repeat("b", 64)
+	files := fstest.MapFS{"manifest.yaml": {Data: manifest}, modelPath: {Data: bytes.ReplaceAll(model, []byte("@RUNNER@"), []byte(image))}}
+	var archive bytes.Buffer
+	if err := inferencecatalog.PackPackage(&archive, files); err != nil {
+		t.Fatal(err)
+	}
+	if rec := r.do("POST", "/api/v1/inference-templates/import", archive.Bytes()); rec.Code != 200 {
+		t.Fatalf("import %d %.900s", rec.Code, rec.Body.String())
+	}
+	tpl, err := r.store.InferenceModelByModelID("qwen/" + modelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := []string{"oam-a", "oam-b"}[:hosts]
+	for rank, node := range nodes {
+		if _, err := r.store.RegisterNode(node, store.HashToken("test"), node); err != nil {
+			t.Fatal(err)
+		}
+		var cards []proto.GPUInfo
+		for i := 0; i < cardsPerNode; i++ {
+			cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("%s-%d", node, i), Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true})
+		}
+		if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: kunlunRankInventory(rank), GPUs: cards}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hosts == 2 {
+		attachKunlunNetwork(t, r.store, nodes...)
+	}
+	req := map[string]any{"name": "oam-trial", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "user", "template_spec_name": spec, "nnodes": hosts, "node_uuid": nodes[0], "node_uuids": nodes, "placement": map[string]int{"tp": tp, "pp": pp}}
+	return r, req
+}
+
+func TestOAMSingleHostGuardWithUnknownWeights(t *testing.T) {
+	for _, weight := range []string{"55586114863", "0"} {
+		t.Run(weight, func(t *testing.T) {
+			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 4, 8, 1, func(src []byte) []byte {
+				src = bytes.Replace(src, []byte("weight_bytes: 55586114863"), []byte("weight_bytes: "+weight), 1)
+				return bytes.Replace(src, []byte("if gpu.nnodes == 2:"), []byte("if gpu.nnodes != 1: return reject('single host only')\n          if gpu.nnodes == 2:"), 1)
+			})
+			body, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := r.do("POST", "/api/v1/evaluate", body)
+			var preview dto.EvaluateResponse
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &preview) != nil || preview.OK {
+				t.Fatalf("preview %d %.700s", rec.Code, rec.Body.String())
+			}
+			rec = r.do("POST", "/api/v1/deployments", body)
+			code, _ := errorBody(t, rec.Body.String())
+			if rec.Code != 400 || code != "DISTRIBUTED_PARALLELISM_UNAVAILABLE" {
+				t.Fatalf("create %d %.700s", rec.Code, rec.Body.String())
+			}
+			if deps, err := r.store.ListDeployments(); err != nil || len(deps) != 0 {
+				t.Fatalf("saved %d deployments, err=%v", len(deps), err)
+			}
+			// On the same spec the first host's four cards form a valid TP4.
+			req["nnodes"] = 1
+			req["node_uuids"] = []string{"oam-a"}
+			req["placement"] = map[string]int{"tp": 4, "pp": 1}
+			one, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if good := r.do("POST", "/api/v1/deployments", one); good.Code != 201 {
+				t.Fatalf("valid single host %d %.700s", good.Code, good.Body.String())
+			}
+
+		})
+	}
+}
+
+func TestOAMTrialRejectsWorkerWithoutRDMAPort(t *testing.T) {
+	r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 1, 2, 1, nil)
+	inv := kunlunRankInventory(1)
+	inv.RDMAPorts = nil
+	node := "oam-b"
+	if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: inv, GPUs: []proto.GPUInfo{{Index: 0, UUID: node + "-0", Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.do("POST", "/api/v1/evaluate", body)
+	var preview dto.EvaluateResponse
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &preview) != nil || preview.OK {
+		t.Fatalf("preview %d %.700s", rec.Code, rec.Body.String())
+	}
+	rec = r.do("POST", "/api/v1/deployments", body)
+	code, params := errorBody(t, rec.Body.String())
+	if rec.Code != 400 || code != "COMPUTE_NETWORK_RESOURCE" || params["node"] != node || params["resource"] != "BKCL_RDMA_NICS" {
+		t.Fatalf("create %d %.700s", rec.Code, rec.Body.String())
+	}
+	if deps, err := r.store.ListDeployments(); err != nil || len(deps) != 0 {
+		t.Fatalf("saved %d deployments, err=%v", len(deps), err)
+	}
+}
+
+func TestOAMTrialSingleHostAutomaticTP(t *testing.T) {
+	for _, mode := range []string{"auto", "selected"} {
+		t.Run(mode, func(t *testing.T) {
+			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 2, 2, 1, nil)
+			req["name"] = mode
+			req["served_name"] = mode
+			delete(req, "placement")
+			if mode == "selected" {
+				req["placement"] = map[string]any{"gpus": []int{0, 1}}
+			}
+			b, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview := r.do("POST", "/api/v1/evaluate", b)
+			var v dto.EvaluateResponse
+			if err := json.Unmarshal(preview.Body.Bytes(), &v); err != nil || !v.OK || len(v.RankCommands) != 1 {
+				t.Fatalf("%s: %d %.800s", mode, preview.Code, preview.Body.String())
+			}
+			if tp, _ := deploy.LaunchFlag(v.RankCommands[0].Command, "--tensor-parallel-size"); tp != "2" {
+				t.Fatalf("%s TP=%s", mode, tp)
+			}
+			if c := r.do("POST", "/api/v1/deployments", b); c.Code != 201 {
+				t.Fatalf("%s create=%d %.600s", mode, c.Code, c.Body.String())
+			}
+		})
+	}
+}

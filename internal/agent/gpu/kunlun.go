@@ -96,7 +96,7 @@ func (p *KunlunProber) read(path string) ([]byte, error) {
 	if p.readFile != nil {
 		return p.readFile(path)
 	}
-	return os.ReadFile(path)
+	return readTool(path)
 }
 func (p *KunlunProber) inspect(path string) (os.FileInfo, error) {
 	if p.stat != nil {

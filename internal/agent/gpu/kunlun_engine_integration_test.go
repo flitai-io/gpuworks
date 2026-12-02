@@ -3,7 +3,9 @@ package gpu_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 )
 
 // Stop at the runtime boundary, after the actual Engine has applied the real
@@ -74,7 +77,7 @@ func TestResolvedNetworkThroughEngineAndCapturedKunlun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			input := deploy.ResolveLaunchInput{Engine: eng, Params: deploy.Params{Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: 1, TensorParallel: 2, NNodes: 2, MasterAddr: "192.0.2.1", MasterPort: 29500, ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}}}}
+			input := deploy.ResolveLaunchInput{Engine: eng, Params: deploy.Params{Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: 1, TensorParallel: 2, NNodes: 2, MasterAddr: "192.0.2.1", MasterPort: 29500, ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}, RailNetDevs: []string{"bond0"}}}}
 			if mode == "finite-memlock" {
 				input.ContainerOverrides.DockerArgs = []string{"--ulimit", "memlock=4096"}
 			}
@@ -85,7 +88,6 @@ func TestResolvedNetworkThroughEngineAndCapturedKunlun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			launch.Env["BKCL_RDMA_NICS"] = "bond0,bond0"
 			indexes := []int{7}
 			if mode == "duplicate-selection" {
 				indexes = []int{7, 7}
@@ -125,6 +127,66 @@ func TestResolvedNetworkThroughEngineAndCapturedKunlun(t *testing.T) {
 			}
 			if got.Env["XPU_VISIBLE_DEVICES"] != "0" {
 				t.Fatalf("container-logical XPU selection = %+v", got.Env)
+			}
+		})
+	}
+}
+
+// The published XRE image defaults its CUDA and XPU selectors to one
+// device. A template override from a saved deployment can do the same.
+func TestKunlunWorkerVisibilityMatchesLocalSelection(t *testing.T) {
+	eng, err := deploy.SelectEngine("vllm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		nodes, rank int
+		indexes     []int
+		want        string
+	}{
+		{"single host, TP8", 1, 0, []int{0, 1, 2, 3, 4, 5, 6, 7}, "0,1,2,3,4,5,6,7"},
+		{"single host, two GPUs", 1, 0, []int{2, 7}, "0,1"},
+		{"second host, one GPU", 2, 1, []int{7}, "0"},
+		{"second host, two GPUs", 2, 1, []int{2, 7}, "0,1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := deploy.ResolveLaunchInput{Engine: eng, Params: deploy.Params{
+				Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: len(tc.indexes),
+				TensorParallel: tc.nodes * len(tc.indexes), NNodes: tc.nodes, NodeRank: tc.rank,
+				MasterAddr: "192.0.2.1", MasterPort: 29500,
+				ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}, RailNetDevs: []string{"bond0"}},
+			}}
+			launch, err := deploy.ResolveLaunch(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			launch.Env["CUDA_VISIBLE_DEVICES"] = "0"
+			launch.Env["XPU_VISIBLE_DEVICES"] = "0"
+			got, status := driveInjection(t, t.Context(), gpu.CapturedKunlunForTest(t, false, nil), proto.InstanceDesiredState{
+				UUID: "kunlun-rank-mask", DesiredState: "running", Image: "fixture:present", Engine: "vllm",
+				GPUIndexes: tc.indexes, NNodes: tc.nodes, HostNetwork: true, ResolvedLaunch: launch,
+			})
+			if got == nil {
+				t.Fatalf("never reached runtime: %+v", status)
+			}
+			for _, key := range []string{"XPU_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"} {
+				if got.Env[key] != tc.want || launch.Env[key] != "0" {
+					t.Fatalf("%s: runtime=%q want=%q saved=%q", key, got.Env[key], tc.want, launch.Env[key])
+				}
+			}
+			var mappings []string
+			for _, arg := range got.Grant.DockerDeviceArgs() {
+				if strings.HasPrefix(arg, "/dev/xpu") && !strings.HasPrefix(arg, "/dev/xpuctrl") {
+					mappings = append(mappings, arg)
+				}
+			}
+			var wantMappings []string
+			for _, n := range tc.indexes {
+				wantMappings = append(wantMappings, fmt.Sprintf("/dev/xpu%d:/dev/xpu%d:rwm", n, n))
+			}
+			if !reflect.DeepEqual(mappings, wantMappings) {
+				t.Fatalf("physical devices %v, want %v", mappings, wantMappings)
 			}
 		})
 	}
@@ -209,5 +271,61 @@ func TestExistingNativeBackendsThroughEngineTopologySeam(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Drive both resolved endpoints through the real injection path. The prober
+// replays captured PCIe sysfs and device nodes with the customer OAM product
+// name; Run records the spec instead of starting an inference container.
+func TestKunlunRDMASelectedNetworkThroughBothRanks(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("worker-missing-%v", missing), func(t *testing.T) {
+			in := netplan.Inputs{Networks: []netplan.Network{{ID: 9, Name: "compute", CIDR: "198.51.100.0/24", Type: netplan.TypeHostRDMA, Roles: []string{netplan.RoleCompute}}}}
+			for i := range 2 {
+				id := uint(i + 1)
+				nic := fmt.Sprintf("ens%df0", i+1)
+				inv := &proto.NetInventory{Interfaces: []proto.NetInterface{{Name: nic, Addrs: []string{fmt.Sprintf("198.51.100.%d/24", id)}}}, RDMAPorts: []proto.RDMAPort{{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", NetDev: nic}}}
+				if missing && i == 1 {
+					inv.RDMAPorts = nil
+				}
+				in.Nodes = append(in.Nodes, netplan.Node{ID: id, Inventory: inv})
+				in.Attachments = append(in.Attachments, netplan.Attachment{NodeID: id, NetworkID: 9})
+			}
+			group, err := netplan.ComputeGroup(in.Nodes, netplan.Resolve(in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			eng, err := deploy.SelectEngine("vllm")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rank, node := range in.Nodes {
+				topo := planning.PreviewRankTopology(2, rank, group.Ranks[node.ID])
+				params := deploy.Params{Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: 1, TensorParallel: 2, NNodes: 2, NodeRank: rank, Headless: topo.Headless, NodeAddress: topo.NodeAddress, ComputeNetwork: topo.Network, MasterAddr: group.Ranks[1].IP, MasterPort: 29500}
+				launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{Engine: eng, Params: params})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, status := driveInjection(t, t.Context(), gpu.SimulatedKunlunOAMForTest(t), proto.InstanceDesiredState{UUID: "oam-rank", DesiredState: "running", Image: "fixture:present", Engine: "vllm", GPUIndexes: []int{7}, NNodes: 2, HostNetwork: true, ResolvedLaunch: launch})
+				if rank == 1 && missing {
+					if got != nil || !strings.Contains(status.Message, "RDMA") && !strings.Contains(status.Message, "infiniband") {
+						t.Fatalf("worker reached runtime or wrong refusal: %v %+v", got != nil, status)
+					}
+					continue
+				}
+				nic := fmt.Sprintf("ens%df0", node.ID)
+				if got == nil {
+					t.Fatal(status)
+				}
+				if got.Env["BKCL_RDMA_NICS"] != nic || got.Env["BKCL_SOCKET_IFNAME"] != nic || got.Env["BKCL_ENABLE_XDR"] != "1" || got.Env["XPU_VISIBLE_DEVICES"] != "0" {
+					t.Fatalf("rank %d env=%v", rank, got.Env)
+				}
+				for _, arg := range []string{"/dev/infiniband", "/dev/xdrdrv", "/dev/xpu7:/dev/xpu7:rwm", "memlock=-1", "IPC_LOCK"} {
+					if !slices.Contains(got.DockerRunArgs(), arg) {
+						t.Fatalf("rank %d missing %s", rank, arg)
+					}
+				}
+			}
+		})
 	}
 }
