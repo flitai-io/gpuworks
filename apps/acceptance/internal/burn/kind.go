@@ -73,5 +73,6 @@ var viewerMessages = map[string]kit.Text{
 	"duration_s":   {EN: "Duration (s)", ZH: "时长（秒）"},
 	"memory_pct":   {EN: "Memory (%)", ZH: "显存（%）"},
 	"precision":    {EN: "Precision", ZH: "精度"},
+	"max_temp":     {EN: "Temperature limit (°C)", ZH: "温度上限（°C）"},
 	"notes":        {EN: "Tool errors", ZH: "工具报错"},
 }

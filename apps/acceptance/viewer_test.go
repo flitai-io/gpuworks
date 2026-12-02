@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"gpuworks.ai/gpuworks/apps/acceptance/internal/allreduce"
 	"gpuworks.ai/gpuworks/apps/acceptance/internal/burn"
+	"gpuworks.ai/gpuworks/apps/acceptance/internal/dcgm"
 	"gpuworks.ai/gpuworks/apps/acceptance/internal/kit"
+	"gpuworks.ai/gpuworks/apps/acceptance/internal/nccl"
+	"gpuworks.ai/gpuworks/apps/acceptance/internal/nvbw"
 	"gpuworks.ai/gpuworks/apps/internal/apptest"
 	"gpuworks.ai/gpuworks/apps/internal/runkit"
 	"gpuworks.ai/gpuworks/internal/appspec"
@@ -60,13 +62,13 @@ func testData(t *testing.T) string {
 		GPUs:   []burn.GPUResult{{Index: 0, Name: "NVIDIA H20", Passed: true, ToolVerdict: burn.VerdictOK, Iterations: 10}},
 	})
 	avg := 172.526
-	writeRecord(t, data, allreduce.Job, commID, allreduce.Result{
-		Header: header(commID, allreduce.Job, kit.StatusPassed),
-		Params: &allreduce.Params{Test: "all_reduce", MinBytes: "8", MaxBytes: "128M", Iters: 20, Check: true},
-		World:  allreduce.World{Size: 1},
+	writeRecord(t, data, nccl.Single.Job, commID, nccl.Result{
+		Header: header(commID, nccl.Single.Job, kit.StatusPassed),
+		Params: &nccl.Params{Test: "all_reduce", MinBytes: "8", MaxBytes: "128M", Iters: 20, Check: true},
+		World:  nccl.World{Size: 1},
 		GPUs:   []kit.Device{{Index: 0, Name: "NVIDIA H20"}},
-		Rows: []allreduce.Row{{SizeBytes: 134217728, Count: 33554432, Type: "float", Redop: "sum", Root: -1,
-			OutOfPlace: allreduce.Measure{TimeUS: 900, AlgBWGBs: 149.1, BusBWGBs: 260.9}}},
+		Rows: []nccl.Row{{SizeBytes: 134217728, Count: 33554432, Type: "float", Redop: "sum", Root: -1,
+			OutOfPlace: nccl.Measure{TimeUS: 900, AlgBWGBs: 149.1, BusBWGBs: 260.9}}},
 		AvgBusBandwidthGBs: &avg,
 	})
 	writeRecord(t, data, burn.Job, runningID, nil)
@@ -105,14 +107,14 @@ func TestViewerListsEveryKind(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		list := get(t, h, base, "Accept-Language", "en")
+		list := get(t, h, base+"runs", "Accept-Language", "en")
 		body := list.Body.String()
 		if list.Code != http.StatusOK {
 			t.Fatalf("%s: %d", base, list.Code)
 		}
-		for _, want := range []string{"Acceptance tests", "GPU burn-in", "Communication test", "all_reduce · 172.53 GB/s", "single · 1m00s",
+		for _, want := range []string{"Acceptance tests", "GPU burn-in", "NCCL (one node)", "all_reduce · 172.53 GB/s", "single · 1m00s",
 			`href="` + base + `runs/` + burnID + `"`, `href="` + base + `runs/` + commID + `"`, `href="` + base + `runs/` + runningID + `"`,
-			`href="` + base + `?kind=burn"`, `href="` + base + `?kind=all-reduce"`} {
+			`href="` + base + `runs?kind=burn"`, `href="` + base + `runs?kind=nccl-single"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: list lacks %q", base, want)
 			}
@@ -126,7 +128,7 @@ func TestViewerListsEveryKind(t *testing.T) {
 			t.Errorf("%s: runs not newest first", base)
 		}
 
-		only := get(t, h, base+"?kind=all-reduce").Body.String()
+		only := get(t, h, base+"runs?kind=nccl-single").Body.String()
 		if !strings.Contains(only, commID) || strings.Contains(only, burnID) || strings.Contains(only, runningID) {
 			t.Errorf("%s: filtered list:\n%s", base, only)
 		}
@@ -154,7 +156,7 @@ func TestViewerListsEveryKind(t *testing.T) {
 		for _, r := range all.Runs {
 			got = append(got, r.ID+" "+r.Kind)
 		}
-		if !slices.Equal(got, []string{runningID + " burn", commID + " all-reduce", burnID + " burn"}) || all.Runs[0].Finished || string(all.Runs[0].Result) != "null" {
+		if !slices.Equal(got, []string{runningID + " burn", commID + " nccl-single", burnID + " burn"}) || all.Runs[0].Finished || string(all.Runs[0].Result) != "null" {
 			t.Fatalf("%s: api runs %v", base, got)
 		}
 		var comm struct {
@@ -164,7 +166,7 @@ func TestViewerListsEveryKind(t *testing.T) {
 				AvgBusBandwidthGBs float64 `json:"avg_bus_bandwidth_gbs"`
 			} `json:"result"`
 		}
-		if err := json.Unmarshal(get(t, h, base+"api/runs/"+commID).Body.Bytes(), &comm); err != nil || comm.Kind != allreduce.Job || comm.Result.Job != allreduce.Job || comm.Result.AvgBusBandwidthGBs != avgBusBW {
+		if err := json.Unmarshal(get(t, h, base+"api/runs/"+commID).Body.Bytes(), &comm); err != nil || comm.Kind != nccl.Single.Job || comm.Result.Job != nccl.Single.Job || comm.Result.AvgBusBandwidthGBs != avgBusBW {
 			t.Fatalf("%s: api run %+v %v", base, comm, err)
 		}
 
@@ -192,7 +194,8 @@ func offersRuns(t *testing.T, spec *appspec.Spec, viewer http.Handler, base, run
 	if web == nil || web.Web == nil {
 		t.Fatal("no resident web service")
 	}
-	if len(web.APIs) != 1 || web.APIs[0].Name != "runs" || web.APIs[0].Path != "/api/runs" || !slices.Equal(web.APIs[0].Methods, []string{"GET", "HEAD"}) {
+	if len(web.APIs) != 2 || web.APIs[0].Name != "runs" || web.APIs[0].Path != "/api/runs" || !slices.Equal(web.APIs[0].Methods, []string{"GET", "HEAD"}) ||
+		web.APIs[1].Name != "suites" || web.APIs[1].Path != "/api/suites" || !slices.Equal(web.APIs[1].Methods, []string{"GET", "HEAD"}) {
 		t.Fatalf("apis %+v", web.APIs)
 	}
 	page, ok := web.Web.Page("run")
@@ -224,7 +227,7 @@ func offersRuns(t *testing.T, spec *appspec.Spec, viewer http.Handler, base, run
 
 func TestRunSubcommands(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if code := app.Main(nil, &out, &errOut); code != kit.ExitError || !strings.Contains(errOut.String(), "usage: acceptance-app serve|burn|all-reduce [--data DIR]") {
+	if code := app.Main(nil, &out, &errOut); code != kit.ExitError || !strings.Contains(errOut.String(), "usage: acceptance-app serve|dcgm-diag|burn|nvbandwidth|nccl-single|nccl-multi|nccl-nic|storage-fio|cpu-mem [--data DIR]") {
 		t.Fatalf("no args: %d %q", code, errOut.String())
 	}
 	if code := app.Main([]string{"bogus"}, &out, &errOut); code != kit.ExitError {
@@ -244,7 +247,8 @@ func TestRunSubcommands(t *testing.T) {
 func TestJobsWithoutAGPURecordAnError(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	data := t.TempDir()
-	for _, job := range []string{burn.Job, allreduce.Job} {
+	gpuJobs := []string{dcgm.Job, burn.Job, nvbw.Job, nccl.Single.Job}
+	for _, job := range gpuJobs {
 		var out bytes.Buffer
 		if code := app.Main([]string{job, "--data", data}, &out, io.Discard); code != kit.ExitError {
 			t.Fatalf("%s: exit %d\n%s", job, code, out.String())
@@ -263,7 +267,7 @@ func TestJobsWithoutAGPURecordAnError(t *testing.T) {
 			} `json:"result"`
 		} `json:"runs"`
 	}
-	if err := json.Unmarshal(get(t, h, "/api/runs").Body.Bytes(), &all); err != nil || len(all.Runs) != 2 {
+	if err := json.Unmarshal(get(t, h, "/api/runs").Body.Bytes(), &all); err != nil || len(all.Runs) != len(gpuJobs) {
 		t.Fatalf("runs %+v %v", all.Runs, err)
 	}
 	kinds := map[string]bool{}
@@ -273,7 +277,7 @@ func TestJobsWithoutAGPURecordAnError(t *testing.T) {
 			t.Errorf("%s: %+v", r.Kind, r.Result)
 		}
 	}
-	if !kinds[burn.Job] || !kinds[allreduce.Job] {
+	if len(kinds) != len(gpuJobs) {
 		t.Fatalf("kinds %v", kinds)
 	}
 }

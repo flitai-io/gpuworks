@@ -5,31 +5,37 @@ x-gpuworks:
     en: "Acceptance tests"
     zh: "验收测试"
   description:
-    en: "Hardware acceptance tests for GPU nodes, one job per check. Burn in: load every assigned GPU with gpu-burn for a set time and fail if any GPU computes a wrong result, dies or is reported faulty. Collective test: measure collective communication (all-reduce, all-gather, ...) across the assigned GPUs with nccl-tests, on one node or several, and check every result. The app's page lists the runs of every check with their results and logs."
-    zh: "GPU 节点的硬件验收测试，每项检查一个任务。烤机：用 gpu-burn 让分配到的每张 GPU 满载一段时间，任何一张 GPU 算错、掉卡或被判为 FAULTY 即失败。集合通信测试：用 nccl-tests 测量分配到的 GPU 之间的集合通信（all-reduce、all-gather 等），单节点或多节点均可，并校验每个结果。应用页面列出各项检查的历次运行、结果和日志。"
+    en: "Acceptance tests for GPU nodes, run as suites over many nodes from the app's page: DCGM diagnostics, GPU burn-in, NCCL within a node, through its network adapters and across nodes, memcpy bandwidth (nvbandwidth), storage throughput (fio) and CPU/memory stress (stress-ng), each with pass thresholds. Presets (quick, standard, full) or a custom selection run node by node in parallel; the suite report shows a node by test matrix, every GPU's checks against their thresholds and a list of failures, and exports as JSON or a printable page. Each test is also a job of its own."
+    zh: "GPU 节点的验收测试，在应用页面上以套件的方式对多个节点一次运行：DCGM 诊断、GPU 烤机、节点内 NCCL、经网卡的 NCCL 与跨节点 NCCL、显存拷贝带宽（nvbandwidth）、存储吞吐（fio）和 CPU/内存压力（stress-ng），各带通过阈值。预设（quick、standard、full）或自选的测试按节点并行运行；套件报告给出节点 × 测试矩阵、每张 GPU 的检查与阈值对比和失败清单，可导出 JSON 或可打印的页面。每项测试也是一个可以单独运行的任务。"
   data:
     prefer: shared
     allow_local: true
 services:
   web:
-    image: gpuworks/app-acceptance:0.3.0
+    image: gpuworks/app-acceptance:0.4.0
     build:
       context: ../..
       dockerfile: apps/acceptance/Dockerfile
-    command: ["acceptance-app", "serve", "--data", "/data"]
+    command: ["acceptance-app", "serve", "--data", "/data", "--instance", "/instance"]
     environment:
       GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
       GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
       GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
       GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
     ports:
       - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
     volumes:
-      - ${GPUWORKS_APP_DATA:-./data}:/data:ro
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+      - ${GPUWORKS_INSTANCE_DATA:-./instance}:/instance
     x-gpuworks:
       web:
         health_path: /healthz
         base_path: true
+        views:
+          - {key: suites, path: /, label: {en: "Suites", zh: "套件"}}
+          - {key: runs, path: /runs, label: {en: "Runs", zh: "运行记录"}}
         pages:
           - key: run
             path: /run
@@ -43,6 +49,18 @@ services:
                 title:
                   en: "Run ID"
                   zh: "运行 ID"
+          - key: suite
+            path: /suite
+            title:
+              en: "Acceptance suite"
+              zh: "验收套件"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Suite ID"
+                  zh: "套件 ID"
       api:
         - name: runs
           path: /api/runs
@@ -51,23 +69,90 @@ services:
             en: "Acceptance test runs"
             zh: "验收测试运行记录"
           description:
-            en: "GET /api/runs lists the runs of every check, newest first, each with its kind (the job that wrote it: burn or all-reduce) and its result.json (null while running); ?kind=<job> keeps one kind. GET /api/runs/<id> is one run with the end of its log."
-            zh: "GET /api/runs 按时间倒序列出各项检查的运行记录，每条带 kind（写它的任务：burn 或 all-reduce）和 result.json（运行中为 null）；?kind=<任务名> 只列一种。GET /api/runs/<id> 是一次运行及其日志末尾。"
+            en: "GET /api/runs lists the runs of every test, newest first, each with its kind (the job that wrote it) and its result.json (null while running); ?kind=<job> keeps one kind. GET /api/runs/<id> is one run with the end of its log."
+            zh: "GET /api/runs 按时间倒序列出各项测试的运行记录，每条带 kind（写它的任务）和 result.json（运行中为 null）；?kind=<任务名> 只列一种。GET /api/runs/<id> 是一次运行及其日志末尾。"
+        - name: suites
+          path: /api/suites
+          methods: [GET, HEAD]
+          title:
+            en: "Acceptance suites"
+            zh: "验收套件"
+          description:
+            en: "GET /api/suites lists the suites, newest first, each with its status and its count of cells by outcome. GET /api/suites/<id> is one suite in full: its definition, every node by test cell with the run and its checks, the failures and the summary (the JSON export)."
+            zh: "GET /api/suites 按时间倒序列出套件，每个带状态和各结果的单元格数。GET /api/suites/<id> 是一个套件的全部内容：定义、每个节点 × 测试单元格及其运行与检查、失败清单和汇总（即 JSON 导出）。"
       volume_labels:
         /data:
-          en: "Run records (read-only)"
-          zh: "运行记录（只读）"
+          en: "Run records of every test, the editable presets.json and the DCGM package cache"
+          zh: "各项测试的运行记录、可编辑的 presets.json 和 DCGM 软件包缓存"
+        /instance:
+          en: "This instance's suites"
+          zh: "本实例的套件"
+      platform: [jobs]
+  dcgm-diag:
+    image: gpuworks/app-acceptance:0.4.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "dcgm-diag", "--data", "/data"]
+    environment:
+      LEVEL: ${LEVEL:-2}
+      DCGM_REPO: ${DCGM_REPO:-https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records (runs/dcgm-diag/<id>/) and the DCGM packages (tools/dcgm/)"
+          zh: "运行记录（runs/dcgm-diag/<id>/）与 DCGM 软件包（tools/dcgm/）"
+      job:
+        title:
+          en: "DCGM diagnostic"
+          zh: "DCGM 诊断"
+        description:
+          en: "NVIDIA DCGM's diagnostic (dcgmi diag) at LEVEL on every assigned GPU, one diag per GPU model: 1 checks the deployment (seconds), 2 adds memory and PCIe (about a minute), 3 adds compute, stress and power (several minutes per GPU), 4 adds long memory and pulse tests (an hour or more). DCGM is not in the image: its pinned packages are fetched from DCGM_REPO on the first run and kept in the app's data directory. Fails when any DCGM test fails."
+          zh: "在分配到的每张 GPU 上以 LEVEL 级别运行 NVIDIA DCGM 诊断（dcgmi diag），每种 GPU 型号一次：1 检查部署（数秒），2 增加显存与 PCIe（约一分钟），3 增加计算、压力和功耗（每卡数分钟），4 增加长时显存与脉冲测试（一小时以上）。DCGM 不在镜像里：首次运行时从 DCGM_REPO 获取固定版本的软件包并保存在应用数据目录。任何一项 DCGM 测试失败即失败。"
+        gpus:
+          min: 1
+          exclusive: true
+          vendors: [nvidia]
+        result_page: run
+        params:
+          - name: LEVEL
+            type: enum
+            default: "2"
+            options: ["1", "2", "3", "4"]
+            title:
+              en: "Diagnostic level"
+              zh: "诊断级别"
+          - name: DCGM_REPO
+            type: string
+            default: "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64"
+            title:
+              en: "DCGM package source"
+              zh: "DCGM 软件包来源"
+            description:
+              en: "A URL of a directory with the DCGM 4.8.0-2 .deb files (NVIDIA's CUDA repository for Ubuntu 24.04, or a mirror of it). Each file is checked against its pinned SHA-256."
+              zh: "存放 DCGM 4.8.0-2 .deb 文件的目录地址（NVIDIA 的 Ubuntu 24.04 CUDA 软件源或其镜像）。每个文件都按固定的 SHA-256 校验。"
   burn:
-    image: gpuworks/app-acceptance:0.3.0
+    image: gpuworks/app-acceptance:0.4.0
     build:
       context: ../..
       dockerfile: apps/acceptance/Dockerfile
     profiles: [job]
     command: ["acceptance-app", "burn", "--data", "/data"]
     environment:
-      DURATION: ${DURATION:-600}
+      DURATION: ${DURATION:-60}
       MEMORY_PERCENT: ${MEMORY_PERCENT:-90}
       PRECISION: ${PRECISION:-single}
+      MAX_TEMP_C: ${MAX_TEMP_C:-0}
     volumes:
       - ${GPUWORKS_APP_DATA:-./data}:/data
     deploy:
@@ -87,16 +172,17 @@ services:
           en: "Burn in"
           zh: "烤机"
         description:
-          en: "Run gpu-burn on every assigned GPU for DURATION seconds. Exits non-zero if any GPU is faulty, counts a wrong result, dies or does no work."
-          zh: "在分配到的每张 GPU 上运行 gpu-burn，持续 DURATION 秒。任何一张 GPU 被判为 FAULTY、出现错误结果、掉卡或没有完成计算，任务即以非零退出。"
+          en: "Run gpu-burn on every assigned GPU for DURATION seconds. A GPU passes with no faulty result and, when MAX_TEMP_C is set, a peak temperature at most that. Exits non-zero if any GPU is faulty, counts a wrong result, dies, does no work or runs too hot."
+          zh: "在分配到的每张 GPU 上运行 gpu-burn，持续 DURATION 秒。一张 GPU 没有错误结果、且（设置了 MAX_TEMP_C 时）最高温度不超过它才算通过。任何一张 GPU 被判为 FAULTY、出现错误结果、掉卡、没有完成计算或温度过高，任务即以非零退出。"
         gpus:
           min: 1
           exclusive: true
+          vendors: [nvidia]
         result_page: run
         params:
           - name: DURATION
             type: int
-            default: 600
+            default: 60
             min: 10
             max: 604800
             required: true
@@ -104,8 +190,8 @@ services:
               en: "Duration (seconds)"
               zh: "时长（秒）"
             description:
-              en: "How long to load the GPUs."
-              zh: "GPU 满载的时间。"
+              en: "How long to load the GPUs. Acceptance runs use 10 minutes to hours."
+              zh: "GPU 满载的时间。正式验收用 10 分钟到数小时。"
           - name: MEMORY_PERCENT
             type: int
             default: 90
@@ -127,19 +213,206 @@ services:
             description:
               en: "single multiplies FP32 matrices, double FP64 (slow on consumer GPUs)."
               zh: "single 做 FP32 矩阵乘，double 做 FP64（消费级显卡上很慢）。"
-  all-reduce:
-    image: gpuworks/app-acceptance:0.3.0
+          - name: MAX_TEMP_C
+            type: int
+            default: 0
+            min: 0
+            max: 150
+            title:
+              en: "Temperature limit (°C)"
+              zh: "温度上限（°C）"
+            description:
+              en: "A GPU whose peak temperature goes above this fails; 0 only reports it."
+              zh: "最高温度超过此值的 GPU 判为失败；0 只报告温度。"
+  nvbandwidth:
+    image: gpuworks/app-acceptance:0.4.0
     build:
       context: ../..
       dockerfile: apps/acceptance/Dockerfile
     profiles: [job]
-    command: ["acceptance-app", "all-reduce", "--data", "/data"]
+    command: ["acceptance-app", "nvbandwidth", "--data", "/data"]
+    environment:
+      MIN_H2D_GBS: ${MIN_H2D_GBS:-0}
+      MIN_D2H_GBS: ${MIN_D2H_GBS:-0}
+      MIN_D2D_GBS: ${MIN_D2D_GBS:-0}
+      SAMPLES: ${SAMPLES:-3}
+      BUFFER_MIB: ${BUFFER_MIB:-512}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records: runs/nvbandwidth/<id>/"
+          zh: "运行记录：runs/nvbandwidth/<id>/"
+      job:
+        title:
+          en: "Memcpy bandwidth"
+          zh: "拷贝带宽"
+        description:
+          en: "NVIDIA nvbandwidth: copy-engine memcpy bandwidth host to device and device to host for every assigned GPU and, with two or more, device to device between every pair with peer access. Each figure is held to its least (GB/s; 0 only reports it)."
+          zh: "NVIDIA nvbandwidth：测量分配到的每张 GPU 的主机到设备、设备到主机的拷贝引擎带宽；两张及以上时，还测量每对可互访 GPU 之间的带宽。每个数值按其下限检查（GB/s；0 只报告）。"
+        gpus:
+          min: 1
+          exclusive: true
+          vendors: [nvidia]
+        result_page: run
+        params:
+          - name: MIN_H2D_GBS
+            type: number
+            default: 0
+            min: 0
+            max: 10000
+            title:
+              en: "Least host to device (GB/s)"
+              zh: "主机到设备下限（GB/s）"
+          - name: MIN_D2H_GBS
+            type: number
+            default: 0
+            min: 0
+            max: 10000
+            title:
+              en: "Least device to host (GB/s)"
+              zh: "设备到主机下限（GB/s）"
+          - name: MIN_D2D_GBS
+            type: number
+            default: 0
+            min: 0
+            max: 10000
+            title:
+              en: "Least device to device (GB/s)"
+              zh: "设备间下限（GB/s）"
+          - name: SAMPLES
+            type: int
+            default: 3
+            min: 1
+            max: 100
+            title:
+              en: "Samples"
+              zh: "采样次数"
+          - name: BUFFER_MIB
+            type: int
+            default: 512
+            min: 16
+            max: 8192
+            title:
+              en: "Buffer size (MiB)"
+              zh: "缓冲区大小（MiB）"
+  nccl-single:
+    image: gpuworks/app-acceptance:0.4.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "nccl-single", "--data", "/data"]
     environment:
       TEST: ${TEST:-all_reduce}
       MIN_BYTES: ${MIN_BYTES:-8}
       MAX_BYTES: ${MAX_BYTES:-128M}
       ITERS: ${ITERS:-20}
       CHECK: ${CHECK:-true}
+      MIN_BUSBW_GBS: ${MIN_BUSBW_GBS:-0}
+    shm_size: 1g
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records: runs/nccl-single/<id>/"
+          zh: "运行记录：runs/nccl-single/<id>/"
+      job:
+        title:
+          en: "NCCL (one node)"
+          zh: "NCCL（单节点）"
+        description:
+          en: "One nccl-tests collective over every assigned GPU of one node, sizes doubling from MIN_BYTES to MAX_BYTES. Fails if nccl-tests fails, any result is wrong (CHECK on) or the average bus bandwidth is below MIN_BUSBW_GBS."
+          zh: "在一个节点上分配到的所有 GPU 之间运行一种 nccl-tests 集合通信，消息大小从 MIN_BYTES 倍增到 MAX_BYTES。nccl-tests 出错、有错误结果（开启 CHECK 时）或平均总线带宽低于 MIN_BUSBW_GBS 即失败。"
+        gpus:
+          min: 1
+          exclusive: true
+          vendors: [nvidia]
+        result_page: run
+        params:
+          - name: TEST
+            type: enum
+            default: all_reduce
+            options: [all_reduce, all_gather, reduce_scatter, broadcast, reduce, alltoall, sendrecv]
+            title:
+              en: "Collective"
+              zh: "集合通信"
+          - name: MIN_BYTES
+            type: string
+            default: "8"
+            title:
+              en: "Smallest message"
+              zh: "最小消息"
+            description:
+              en: "Bytes, with an optional K, M or G (binary units), e.g. 8, 512K, 1M."
+              zh: "字节数，可加 K、M、G（二进制单位），如 8、512K、1M。"
+          - name: MAX_BYTES
+            type: string
+            default: "128M"
+            title:
+              en: "Largest message"
+              zh: "最大消息"
+            description:
+              en: "Bytes, with an optional K, M or G; at most 64G and not below the smallest."
+              zh: "字节数，可加 K、M、G；不超过 64G，不小于最小消息。"
+          - name: ITERS
+            type: int
+            default: 20
+            min: 1
+            max: 10000
+            title:
+              en: "Iterations per size"
+              zh: "每个大小的迭代次数"
+          - name: CHECK
+            type: bool
+            default: true
+            title:
+              en: "Check results"
+              zh: "校验结果"
+            description:
+              en: "Verify every result (nccl-tests -c 1); a wrong value fails the run."
+              zh: "校验每个结果（nccl-tests -c 1）；任何错误值都使运行失败。"
+          - name: MIN_BUSBW_GBS
+            type: number
+            default: 0
+            min: 0
+            max: 100000
+            title:
+              en: "Least average bus bandwidth (GB/s)"
+              zh: "平均总线带宽下限（GB/s）"
+            description:
+              en: "The run fails below it; 0 only reports the bandwidth."
+              zh: "低于此值即失败；0 只报告带宽。"
+  nccl-multi:
+    image: gpuworks/app-acceptance:0.4.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "nccl-multi", "--data", "/data"]
+    environment:
+      TEST: ${TEST:-all_reduce}
+      MIN_BYTES: ${MIN_BYTES:-8}
+      MAX_BYTES: ${MAX_BYTES:-128M}
+      ITERS: ${ITERS:-20}
+      CHECK: ${CHECK:-true}
+      MIN_BUSBW_GBS: ${MIN_BUSBW_GBS:-0}
       NNODES: ${NNODES:-1}
       NODE_RANK: ${NODE_RANK:-0}
       MASTER_ADDR: ${MASTER_ADDR:-127.0.0.1}
@@ -157,22 +430,23 @@ services:
     x-gpuworks:
       volume_labels:
         /data:
-          en: "Run records: runs/all-reduce/<id>/result.json and output.log"
-          zh: "运行记录：runs/all-reduce/<id>/result.json 与 output.log"
+          en: "Run records: runs/nccl-multi/<id>[-r<rank>]/"
+          zh: "运行记录：runs/nccl-multi/<id>[-r<rank>]/"
       job:
         title:
-          en: "Collective test"
-          zh: "集合通信测试"
+          en: "NCCL (several nodes)"
+          zh: "NCCL（多节点）"
         description:
-          en: "Run one nccl-tests collective over every assigned GPU, sizes doubling from MIN_BYTES to MAX_BYTES. Exits non-zero if nccl-tests fails or, with CHECK on, any result is wrong."
-          zh: "在分配到的所有 GPU 上运行一种 nccl-tests 集合通信，消息大小从 MIN_BYTES 倍增到 MAX_BYTES。nccl-tests 出错，或开启 CHECK 时有任何结果错误，任务即以非零退出。"
+          en: "One nccl-tests collective over the assigned GPUs of two to 64 nodes (one rank per node, the same card count on each), across the nodes' compute network: InfiniBand/RoCE when the platform's network has RDMA, sockets otherwise. Fails if nccl-tests fails, any result is wrong (CHECK on) or the average bus bandwidth is below MIN_BUSBW_GBS."
+          zh: "在 2 到 64 个节点分配到的 GPU 之间运行一种 nccl-tests 集合通信（每节点一个 rank，各节点卡数相同），经节点间的计算网络：平台网络支持 RDMA 时走 InfiniBand/RoCE，否则走 socket。nccl-tests 出错、有错误结果（开启 CHECK 时）或平均总线带宽低于 MIN_BUSBW_GBS 即失败。"
         gpus:
           min: 1
           exclusive: true
+          vendors: [nvidia]
         result_page: run
         network: host
         nodes:
-          min: 1
+          min: 2
           max: 64
         params:
           - name: TEST
@@ -217,3 +491,268 @@ services:
             description:
               en: "Verify every result (nccl-tests -c 1); a wrong value fails the run."
               zh: "校验每个结果（nccl-tests -c 1）；任何错误值都使运行失败。"
+          - name: MIN_BUSBW_GBS
+            type: number
+            default: 0
+            min: 0
+            max: 100000
+            title:
+              en: "Least average bus bandwidth (GB/s)"
+              zh: "平均总线带宽下限（GB/s）"
+            description:
+              en: "The run fails below it; 0 only reports the bandwidth."
+              zh: "低于此值即失败；0 只报告带宽。"
+  nccl-nic:
+    image: gpuworks/app-acceptance:0.4.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "nccl-nic", "--data", "/data"]
+    environment:
+      TEST: ${TEST:-all_reduce}
+      MIN_BYTES: ${MIN_BYTES:-8}
+      MAX_BYTES: ${MAX_BYTES:-128M}
+      ITERS: ${ITERS:-20}
+      CHECK: ${CHECK:-true}
+      MIN_BUSBW_GBS: ${MIN_BUSBW_GBS:-0}
+      TRANSPORT: ${TRANSPORT:-ib}
+    shm_size: 1g
+    privileged: true
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records: runs/nccl-nic/<id>/"
+          zh: "运行记录：runs/nccl-nic/<id>/"
+      job:
+        title:
+          en: "NCCL through the NICs"
+          zh: "NCCL（经网卡）"
+        description:
+          en: "The single-node check of the network path: one nccl-tests collective over two or more assigned GPUs of one node with NCCL's peer-to-peer and shared-memory transports off (NCCL_P2P_DISABLE=1, NCCL_SHM_DISABLE=1), so every channel goes through NCCL's network transport, over the InfiniBand/RoCE adapters (TRANSPORT=ib) or TCP sockets (TRANSPORT=socket). Not applicable (exit 0) with one GPU, or with ib on a node without an RDMA adapter. Runs privileged on the host network: the platform gives RDMA devices only to multi-node ranks. Fails like nccl-single, or when NCCL still used another transport."
+          zh: "网络路径的单节点检查：在一个节点的两张及以上 GPU 之间运行一种 nccl-tests 集合通信，关闭 NCCL 的点对点与共享内存传输（NCCL_P2P_DISABLE=1、NCCL_SHM_DISABLE=1），使每个通道都走 NCCL 的网络传输：InfiniBand/RoCE 网卡（TRANSPORT=ib）或 TCP socket（TRANSPORT=socket）。只有一张 GPU，或 ib 方式下节点没有 RDMA 网卡时不适用（退出码 0）。以特权方式在主机网络上运行：平台只给多节点任务的 rank 分配 RDMA 设备。失败条件同 nccl-single，另外 NCCL 仍使用了其他传输方式时也失败。"
+        gpus:
+          min: 1
+          exclusive: true
+          vendors: [nvidia]
+        result_page: run
+        network: host
+        params:
+          - name: TEST
+            type: enum
+            default: all_reduce
+            options: [all_reduce, all_gather, reduce_scatter, broadcast, reduce, alltoall, sendrecv]
+            title:
+              en: "Collective"
+              zh: "集合通信"
+          - name: MIN_BYTES
+            type: string
+            default: "8"
+            title:
+              en: "Smallest message"
+              zh: "最小消息"
+            description:
+              en: "Bytes, with an optional K, M or G (binary units), e.g. 8, 512K, 1M."
+              zh: "字节数，可加 K、M、G（二进制单位），如 8、512K、1M。"
+          - name: MAX_BYTES
+            type: string
+            default: "128M"
+            title:
+              en: "Largest message"
+              zh: "最大消息"
+            description:
+              en: "Bytes, with an optional K, M or G; at most 64G and not below the smallest."
+              zh: "字节数，可加 K、M、G；不超过 64G，不小于最小消息。"
+          - name: ITERS
+            type: int
+            default: 20
+            min: 1
+            max: 10000
+            title:
+              en: "Iterations per size"
+              zh: "每个大小的迭代次数"
+          - name: CHECK
+            type: bool
+            default: true
+            title:
+              en: "Check results"
+              zh: "校验结果"
+            description:
+              en: "Verify every result (nccl-tests -c 1); a wrong value fails the run."
+              zh: "校验每个结果（nccl-tests -c 1）；任何错误值都使运行失败。"
+          - name: MIN_BUSBW_GBS
+            type: number
+            default: 0
+            min: 0
+            max: 100000
+            title:
+              en: "Least average bus bandwidth (GB/s)"
+              zh: "平均总线带宽下限（GB/s）"
+            description:
+              en: "The run fails below it; 0 only reports the bandwidth."
+              zh: "低于此值即失败；0 只报告带宽。"
+          - name: TRANSPORT
+            type: enum
+            default: ib
+            options: [ib, socket]
+            title:
+              en: "Network transport"
+              zh: "网络传输方式"
+            description:
+              en: "ib: through the node's InfiniBand/RoCE adapters (not applicable without one); socket: through TCP sockets on the node's network interfaces."
+              zh: "ib：经节点的 InfiniBand/RoCE 网卡（没有时不适用）；socket：经节点网络接口上的 TCP socket。"
+  storage-fio:
+    image: gpuworks/app-acceptance:0.4.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "storage-fio", "--data", "/data"]
+    environment:
+      TARGET: ${TARGET:-instance}
+      SIZE_MIB: ${SIZE_MIB:-1024}
+      RUNTIME: ${RUNTIME:-60}
+      DIRECT: ${DIRECT:-true}
+      MIN_READ_MBS: ${MIN_READ_MBS:-0}
+      MIN_WRITE_MBS: ${MIN_WRITE_MBS:-0}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+      - ${GPUWORKS_INSTANCE_DATA:-./instance}:/instance
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records (runs/storage-fio/<id>/); with TARGET=app, the directory tested"
+          zh: "运行记录（runs/storage-fio/<id>/）；TARGET=app 时即被测目录"
+        /instance:
+          en: "The instance's data directory, tested with TARGET=instance"
+          zh: "实例的数据目录，TARGET=instance 时被测"
+      job:
+        title:
+          en: "Storage throughput"
+          zh: "存储吞吐"
+        description:
+          en: "fio writes, then reads, one file of SIZE_MIB sequentially (1 MiB blocks, O_DIRECT unless DIRECT is false) in the instance's data directory (TARGET=instance) or the app's (TARGET=app), each phase at most RUNTIME seconds, and removes it. Fails below MIN_WRITE_MBS or MIN_READ_MBS (MB/s, 0 only reports), when fio reports an error, or when the directory lacks the space. Takes no GPU."
+          zh: "fio 在实例的数据目录（TARGET=instance）或应用的数据目录（TARGET=app）中顺序写入、再顺序读取一个 SIZE_MIB 大小的文件（1 MiB 块，DIRECT 为 false 以外使用 O_DIRECT），每个阶段至多 RUNTIME 秒，结束后删除。低于 MIN_WRITE_MBS 或 MIN_READ_MBS（MB/s，0 只报告）、fio 报错或目录空间不足时失败。不占用 GPU。"
+        gpus:
+          min: 0
+        result_page: run
+        params:
+          - name: TARGET
+            type: enum
+            default: instance
+            options: [instance, app]
+            title:
+              en: "Directory tested"
+              zh: "被测目录"
+          - name: SIZE_MIB
+            type: int
+            default: 1024
+            min: 16
+            max: 65536
+            title:
+              en: "File size (MiB)"
+              zh: "文件大小（MiB）"
+          - name: RUNTIME
+            type: int
+            default: 60
+            min: 5
+            max: 1800
+            title:
+              en: "Longest phase (seconds)"
+              zh: "每阶段最长时间（秒）"
+          - name: DIRECT
+            type: bool
+            default: true
+            title:
+              en: "Bypass the page cache (O_DIRECT)"
+              zh: "绕过页缓存（O_DIRECT）"
+          - name: MIN_READ_MBS
+            type: number
+            default: 0
+            min: 0
+            max: 1000000
+            title:
+              en: "Least read throughput (MB/s)"
+              zh: "读吞吐下限（MB/s）"
+          - name: MIN_WRITE_MBS
+            type: number
+            default: 0
+            min: 0
+            max: 1000000
+            title:
+              en: "Least write throughput (MB/s)"
+              zh: "写吞吐下限（MB/s）"
+  cpu-mem:
+    image: gpuworks/app-acceptance:0.4.0
+    build:
+      context: ../..
+      dockerfile: apps/acceptance/Dockerfile
+    profiles: [job]
+    command: ["acceptance-app", "cpu-mem", "--data", "/data"]
+    environment:
+      DURATION: ${DURATION:-60}
+      CPU_WORKERS: ${CPU_WORKERS:-0}
+      VM_WORKERS: ${VM_WORKERS:-2}
+      MEMORY_PERCENT: ${MEMORY_PERCENT:-25}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "Run records: runs/cpu-mem/<id>/"
+          zh: "运行记录：runs/cpu-mem/<id>/"
+      job:
+        title:
+          en: "CPU and memory stress"
+          zh: "CPU 与内存压力"
+        description:
+          en: "stress-ng for DURATION seconds: CPU_WORKERS CPU stressors (0: one per CPU) and VM_WORKERS memory stressors filling MEMORY_PERCENT of the available memory with patterns they verify. Fails when any stressor fails (a memory error, a crash). Takes no GPU."
+          zh: "stress-ng 运行 DURATION 秒：CPU_WORKERS 个 CPU 压力进程（0 为每个 CPU 一个）和 VM_WORKERS 个内存压力进程，后者用会被校验的数据填充可用内存的 MEMORY_PERCENT。任何压力进程失败（内存错误、崩溃）即失败。不占用 GPU。"
+        gpus:
+          min: 0
+        result_page: run
+        params:
+          - name: DURATION
+            type: int
+            default: 60
+            min: 10
+            max: 86400
+            title:
+              en: "Duration (seconds)"
+              zh: "时长（秒）"
+          - name: CPU_WORKERS
+            type: int
+            default: 0
+            min: 0
+            max: 1024
+            title:
+              en: "CPU stressors (0: one per CPU)"
+              zh: "CPU 压力进程数（0 为每 CPU 一个）"
+          - name: VM_WORKERS
+            type: int
+            default: 2
+            min: 1
+            max: 64
+            title:
+              en: "Memory stressors"
+              zh: "内存压力进程数"
+          - name: MEMORY_PERCENT
+            type: int
+            default: 25
+            min: 1
+            max: 80
+            title:
+              en: "Memory to fill (%)"
+              zh: "填充的内存（%）"
+            description:
+              en: "Share of the available memory the memory stressors fill in all."
+              zh: "内存压力进程合计填充的可用内存比例。"

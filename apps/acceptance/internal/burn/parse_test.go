@@ -121,7 +121,7 @@ func TestParseRealOutputs(t *testing.T) {
 				} else if rep.Tested == nil || *rep.Tested != tc.tested {
 					t.Fatalf("Tested = %v, want %d", rep.Tested, tc.tested)
 				}
-				gpus, status, reason, msg := judge(devicesN(tc.devices), rep, tc.exitCode)
+				gpus, status, reason, msg := judge(devicesN(tc.devices), rep, tc.exitCode, 0)
 				if status != tc.status || reason != tc.reason {
 					t.Fatalf("judge = %s %s (%s), want %s %s", status, reason, msg, tc.status, tc.reason)
 				}
@@ -192,7 +192,7 @@ func TestParseKeepsWorkerErrors(t *testing.T) {
 func TestJudgeFlagsGPUsMissingFromTheReport(t *testing.T) {
 	// Three GPUs visible, the tool's report covers two.
 	rep := parseFixture(t, "issue96-two-gpus-ok.txt", false)
-	gpus, status, reason, _ := judge(devicesN(3), rep, 0)
+	gpus, status, reason, _ := judge(devicesN(3), rep, 0, 0)
 	if status != kit.StatusFailed || reason != reasonGPUNotTested || gpus[2].Passed {
 		t.Fatalf("judge = %s %s, GPU 2 passed %v", status, reason, gpus[2].Passed)
 	}

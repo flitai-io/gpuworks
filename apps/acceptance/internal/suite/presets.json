@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "presets": [
+    {
+      "name": "quick",
+      "title": {"en": "Quick", "zh": "快速"},
+      "description": {
+        "en": "About five minutes: DCGM's deployment checks, a one-minute burn-in and NCCL within each node.",
+        "zh": "约五分钟：DCGM 部署检查、一分钟烤机和节点内 NCCL。"
+      },
+      "busy_wait_minutes": 30,
+      "steps": [
+        {"test": "dcgm-diag", "params": {"LEVEL": "1"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "burn", "params": {"DURATION": "60"}, "scope": "per_node", "stop_node_on_fail": true},
+        {"test": "nccl-single", "params": {"MIN_BUSBW_GBS": "0"}, "scope": "per_node", "stop_node_on_fail": false}
+      ]
+    },
+    {
+      "name": "standard",
+      "title": {"en": "Standard", "zh": "标准"},
+      "description": {
+        "en": "About half an hour per node: DCGM level 2, a ten-minute burn-in, memcpy bandwidth, NCCL within the node and through its network adapters, storage and CPU/memory; then NCCL across the nodes that passed.",
+        "zh": "每节点约半小时：DCGM 2 级、十分钟烤机、拷贝带宽、节点内与经网卡的 NCCL、存储与 CPU/内存；之后在通过的节点之间跑跨节点 NCCL。"
+      },
+      "busy_wait_minutes": 60,
+      "steps": [
+        {"test": "dcgm-diag", "params": {"LEVEL": "2"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "burn", "params": {"DURATION": "600", "MAX_TEMP_C": "90"}, "scope": "per_node", "stop_node_on_fail": true},
+        {"test": "nvbandwidth", "params": {}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "nccl-single", "params": {"MIN_BUSBW_GBS": "0"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "nccl-nic", "params": {"TRANSPORT": "ib"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "storage-fio", "params": {"SIZE_MIB": "4096"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "cpu-mem", "params": {"DURATION": "120"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "nccl-multi", "params": {"MIN_BUSBW_GBS": "0"}, "scope": "cluster", "needs": ["burn", "nccl-single"], "stop_node_on_fail": false}
+      ]
+    },
+    {
+      "name": "full",
+      "title": {"en": "Full", "zh": "完整"},
+      "description": {
+        "en": "Several hours per node: DCGM level 3, a one-hour burn-in and every other test with longer runs; then NCCL across the nodes that passed.",
+        "zh": "每节点数小时：DCGM 3 级、一小时烤机和其余全部测试（运行更久）；之后在通过的节点之间跑跨节点 NCCL。"
+      },
+      "busy_wait_minutes": 120,
+      "steps": [
+        {"test": "dcgm-diag", "params": {"LEVEL": "3"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "burn", "params": {"DURATION": "3600", "MAX_TEMP_C": "90"}, "scope": "per_node", "stop_node_on_fail": true},
+        {"test": "nvbandwidth", "params": {"SAMPLES": "10"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "nccl-single", "params": {"MAX_BYTES": "1G", "ITERS": "50"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "nccl-nic", "params": {"TRANSPORT": "ib", "MAX_BYTES": "1G"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "storage-fio", "params": {"SIZE_MIB": "16384", "RUNTIME": "300"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "cpu-mem", "params": {"DURATION": "900", "MEMORY_PERCENT": "50"}, "scope": "per_node", "stop_node_on_fail": false},
+        {"test": "nccl-multi", "params": {"MAX_BYTES": "1G", "ITERS": "50"}, "scope": "cluster", "needs": ["dcgm-diag", "burn", "nccl-single"], "stop_node_on_fail": false}
+      ]
+    }
+  ]
+}

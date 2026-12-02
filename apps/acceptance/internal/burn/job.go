@@ -79,7 +79,7 @@ func runBurn(ctx context.Context, env jobEnv) int {
 		return sess.Fail(kit.ReasonToolStart, fmt.Sprintf("start %s: %v", cmd.Path, outcome.Err))
 	}
 	report := parser.Report()
-	gpus, status, reason, message := judge(devices, report, outcome.ExitCode)
+	gpus, status, reason, message := judge(devices, report, outcome.ExitCode, p.MaxTempC)
 	rec.GPUs = gpus
 	rec.Notes = report.Problems
 	if outcome.Cancelled {
@@ -88,7 +88,7 @@ func runBurn(ctx context.Context, env jobEnv) int {
 	if outcome.Err != nil {
 		return sess.Fail(kit.ReasonToolExit, outcome.Err.Error())
 	}
-	if err := runkit.WriteResult(env.Lookup, resultFile(env.Lookup, gpus, status)); err != nil {
+	if err := runkit.WriteResult(env.Lookup, resultFile(env.Lookup, gpus, status, p.MaxTempC)); err != nil {
 		sess.Logf("write the platform result file: %v", err)
 	}
 	return sess.End(status, reason, message)

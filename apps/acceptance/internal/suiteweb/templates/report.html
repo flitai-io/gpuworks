@@ -1,0 +1,26 @@
+{{define "report"}}<!doctype html>
+<html lang="{{.Lang}}"{{with .Hints.Theme}} data-theme="{{.}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.T.report_title}} {{.Report.Suite.Def.ID}}</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+<main>
+<h1>{{.T.report_title}} {{.Report.Suite.Def.ID}}</h1>
+<p class="note">{{.T.generated}}: {{.Generated}}</p>
+{{template "facts" .}}
+<h2>{{.T.matrix}}</h2>
+{{template "matrix" .}}
+{{range .Report.Suite.Cells}}{{if .Note}}<p class="note">{{$.T.note}}: {{.Step}}: {{.Note}}</p>{{end}}{{end}}
+<h2>{{.T.failures}}</h2>
+{{template "punch" .}}
+{{range .Nodes}}
+<h2 id="node-{{.Node.UUID}}">{{$.T.node}} {{.Node.Name}}</h2>
+{{template "gpuchecks" (gpuView $.T $.Lang .GPUs)}}
+{{end}}
+</main>
+</body>
+</html>
+{{end}}

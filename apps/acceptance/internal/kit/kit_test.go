@@ -390,7 +390,7 @@ func TestAppMain(t *testing.T) {
 	}
 	app := App{
 		Binary: "x-app", Jobs: []Job{job("go", 7), job("stop", 3)}, DefaultWebPort: 1,
-		Viewer: func(string, string, func(string, ...any)) (http.Handler, error) {
+		Viewer: func(context.Context, Dirs, string, func(string, ...any)) (http.Handler, error) {
 			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("viewer")) }), nil
 		},
 	}

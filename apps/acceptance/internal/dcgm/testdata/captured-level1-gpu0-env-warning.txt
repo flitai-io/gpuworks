@@ -1,0 +1,84 @@
+=================================
+Environment Variable Information:
+=================================
+WARNING: CUDA_VISIBLE_DEVICES is set to 0,1 on dcgmi process. This does not affect which GPUs are selected for diagnostics. Unset CUDA_VISIBLE_DEVICES on dcgmi process. Set CUDA_VISIBLE_DEVICES on nv-hostengine to select GPUs.
+
+Variable Name: CUDA_VISIBLE_DEVICES
+Host: localhost
+Hostengine Process Value: 0,1
+Dcgmi Process Value: 0,1
+Status: Values are consistent
+
+{
+	"DCGM Diagnostic" : 
+	{
+		"test_categories" : 
+		[
+			{
+				"category" : "Deployment",
+				"tests" : 
+				[
+					{
+						"name" : "software",
+						"results" : 
+						[
+							{
+								"entity_group" : "GPU",
+								"entity_group_id" : 1,
+								"entity_id" : 0,
+								"status" : "Fail",
+								"warnings" : 
+								[
+									{
+										"error_category" : 8,
+										"error_id" : 29,
+										"error_severity" : 5,
+										"warning" : "Persistence Mode: Persistence mode for GPU 0 is disabled. Enable persistence mode by running \"nvidia-smi -i <gpuId> -pm 1 \" as root."
+									}
+								]
+							}
+						],
+						"test_summary" : 
+						{
+							"info" : 
+							[
+								"Error getting the SRAM Threshold Count for GPU 0. Status = 0. Value = 9223372036854775794. SRAM Threshold checking was skipped.",
+								"Test runtime: 0.189 seconds"
+							],
+							"status" : "Fail",
+							"warnings" : 
+							[
+								{
+									"error_category" : 8,
+									"error_id" : 29,
+									"error_severity" : 5,
+									"warning" : "Persistence Mode: Persistence mode for GPU 0 is disabled. Enable persistence mode by running \"nvidia-smi -i <gpuId> -pm 1 \" as root."
+								}
+							]
+						}
+					}
+				]
+			}
+		]
+	},
+	"entity_groups" : 
+	[
+		{
+			"entities" : 
+			[
+				{
+					"device_id" : "1e78",
+					"entity_id" : 0,
+					"serial_num" : "0000000000000"
+				}
+			],
+			"entity_group" : "GPU",
+			"entity_group_id" : 1
+		}
+	],
+	"metadata" : 
+	{
+		"Driver Version Detected" : "580.126.09",
+		"version" : "4.8.0"
+	}
+}

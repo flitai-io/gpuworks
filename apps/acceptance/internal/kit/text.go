@@ -135,6 +135,14 @@ func templateFuncs() template.FuncMap {
 			}
 			return *f
 		},
+		"checkClass": CheckClass,
+		"metric":     MetricText,
+		"textIn": func(lang string, en, zh string) string {
+			if lang == "zh" && zh != "" {
+				return zh
+			}
+			return en
+		},
 		"deref64": func(n *int64) int64 {
 			if n == nil {
 				return 0
@@ -142,6 +150,32 @@ func templateFuncs() template.FuncMap {
 			return *n
 		},
 	}
+}
+
+// checkClasses are the CSS classes of check statuses and suite outcomes;
+// anything else gets the neutral one.
+var checkClasses = map[string]string{
+	"pass": "s-pass", "warn": "s-warn", "fail": "s-fail", "skip": "s-skip", "na": "s-na",
+	"error": "s-error", "cancelled": "s-cancelled", "running": "s-running", "starting": "s-starting", "pending": "s-pending",
+	"finished": "s-pass", "cancelling": "s-warn",
+}
+
+// CheckClass is the CSS class of a check status or suite outcome.
+func CheckClass(status string) string {
+	if c, ok := checkClasses[status]; ok {
+		return c
+	}
+	return "s-none"
+}
+
+// MetricText shows a metric value with up to two decimals and its unit.
+func MetricText(value float64, unit string) string {
+	s := strconv.FormatFloat(value, 'f', 2, 64)
+	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	if unit != "" {
+		s += " " + unit
+	}
+	return s
 }
 
 // FormatSeconds shows a duration as 1h02m03s, 2m05s or 4.2s.

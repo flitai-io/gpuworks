@@ -1,0 +1,117 @@
+# nccl-tests version 2.22.0 (826b3e6) nccl-headers=22501 nccl-library=22501
+# Collective test starting: all_reduce_perf
+# nThread 1 nGpus 2 minBytes 8 maxBytes 134217728 step: 2(factor) warmup iters: 1 iters: 20 agg iters: 1 validation: 1 graph: 0 unalign: 0
+#
+# Using devices
+#  Rank  0 Group  0 Pid     74 on node-a device  0 [0000:17:00] Quadro RTX 8000
+#  Rank  1 Group  0 Pid     74 on node-a device  1 [0000:65:00] NVIDIA GeForce RTX 2080 Ti
+node-a:74:74 [0] NCCL INFO Bootstrap: Using br_bond0_31:10.0.0.1<0>
+node-a:74:74 [0] NCCL INFO cudaDriverVersion 13000
+node-a:74:74 [0] NCCL INFO NCCL version 2.25.1+cuda12.8
+node-a:74:80 [0] NCCL INFO NET/Plugin: Could not find: libnccl-net.so. Using internal network plugin.
+node-a:74:80 [0] NCCL INFO NCCL_IB_DISABLE set by environment to 1.
+node-a:74:80 [0] NCCL INFO NET/Socket : Using [0]br_bond0_31:10.0.0.1<0> [1]br-8a8cd6a59c28:172.18.0.1<0> [2]br-0220fb847592:172.19.0.1<0> [3]enp102s0f0:fe80::1%enp102s0f0<0>
+node-a:74:80 [0] NCCL INFO PROFILER/Plugin: Could not find: libnccl-profiler.so.
+node-a:74:80 [0] NCCL INFO Using network Socket
+node-a:74:81 [1] NCCL INFO Using network Socket
+node-a:74:81 [1] NCCL INFO ncclCommInitRankConfig comm 0x5606f6309070 rank 1 nranks 2 cudaDev 1 nvmlDev 1 busId 65000 commId 0x8e587c9ba0aaf314 - Init START
+node-a:74:80 [0] NCCL INFO ncclCommInitRankConfig comm 0x5606f62896f0 rank 0 nranks 2 cudaDev 0 nvmlDev 0 busId 17000 commId 0x8e587c9ba0aaf314 - Init START
+node-a:74:81 [1] NCCL INFO RAS client listening socket at ::1<28028>
+node-a:74:80 [0] NCCL INFO Bootstrap timings total 0.000696 (create 0.000021, send 0.000092, recv 0.000194, ring 0.000027, delay 0.000000)
+node-a:74:81 [1] NCCL INFO Bootstrap timings total 0.000754 (create 0.000032, send 0.000115, recv 0.000157, ring 0.000034, delay 0.000000)
+node-a:74:80 [0] NCCL INFO NCCL_P2P_DISABLE set by environment to 1
+node-a:74:80 [0] NCCL INFO NCCL_SHM_DISABLE set by environment to 1.
+node-a:74:81 [1] NCCL INFO Setting affinity for GPU 1 to 0fffff
+node-a:74:80 [0] NCCL INFO Setting affinity for GPU 0 to 0fffff
+node-a:74:80 [0] NCCL INFO comm 0x5606f62896f0 rank 0 nRanks 2 nNodes 2 localRanks 1 localRank 0 MNNVL 0
+node-a:74:81 [1] NCCL INFO comm 0x5606f6309070 rank 1 nRanks 2 nNodes 2 localRanks 1 localRank 0 MNNVL 0
+node-a:74:80 [0] NCCL INFO Channel 00/06 : 0 1
+node-a:74:80 [0] NCCL INFO Channel 01/06 : 0 1
+node-a:74:81 [1] NCCL INFO Trees [0] -1/-1/-1->1->0 [1] -1/-1/-1->1->0 [2] -1/-1/-1->1->0 [3] 0/-1/-1->1->-1 [4] 0/-1/-1->1->-1 [5] 0/-1/-1->1->-1
+node-a:74:81 [1] NCCL INFO P2P Chunksize set to 131072
+node-a:74:80 [0] NCCL INFO Channel 02/06 : 0 1
+node-a:74:80 [0] NCCL INFO Channel 03/06 : 0 1
+node-a:74:80 [0] NCCL INFO Channel 04/06 : 0 1
+node-a:74:80 [0] NCCL INFO Channel 05/06 : 0 1
+node-a:74:80 [0] NCCL INFO Trees [0] 1/-1/-1->0->-1 [1] 1/-1/-1->0->-1 [2] 1/-1/-1->0->-1 [3] -1/-1/-1->0->1 [4] -1/-1/-1->0->1 [5] -1/-1/-1->0->1
+node-a:74:80 [0] NCCL INFO P2P Chunksize set to 131072
+node-a:74:80 [0] NCCL INFO Check P2P Type intraNodeP2pSupport 0 directMode 0
+node-a:74:83 [1] NCCL INFO [Proxy Service] Device 1 CPU core 4
+node-a:74:84 [0] NCCL INFO [Proxy Service] Device 0 CPU core 10
+node-a:74:85 [1] NCCL INFO [Proxy Service UDS] Device 1 CPU core 12
+node-a:74:86 [0] NCCL INFO [Proxy Service UDS] Device 0 CPU core 17
+node-a:74:81 [1] NCCL INFO threadThresholds 8/8/64 | 16/8/64 | 512 | 512
+node-a:74:81 [1] NCCL INFO 6 coll channels, 6 collnet channels, 0 nvls channels, 8 p2p channels, 8 p2p channels per peer
+node-a:74:80 [0] NCCL INFO threadThresholds 8/8/64 | 16/8/64 | 512 | 512
+node-a:74:80 [0] NCCL INFO 6 coll channels, 6 collnet channels, 0 nvls channels, 8 p2p channels, 8 p2p channels per peer
+node-a:74:80 [0] NCCL INFO CC Off, workFifoBytes 1048576
+node-a:74:81 [1] NCCL INFO TUNER/Plugin: Could not find: libnccl-tuner.so libnccl-net.so. Using internal tuner plugin.
+node-a:74:81 [1] NCCL INFO ncclCommInitRankConfig comm 0x5606f6309070 rank 1 nranks 2 cudaDev 1 nvmlDev 1 busId 65000 commId 0x8e587c9ba0aaf314 - Init COMPLETE
+node-a:74:80 [0] NCCL INFO ncclCommInitRankConfig comm 0x5606f62896f0 rank 0 nranks 2 cudaDev 0 nvmlDev 0 busId 17000 commId 0x8e587c9ba0aaf314 - Init COMPLETE
+node-a:74:81 [1] NCCL INFO Init timings - ncclCommInitRankConfig: rank 1 nranks 2 total 0.38 (kernels 0.22, alloc 0.03, bootstrap 0.00, allgathers 0.00, topo 0.01, graphs 0.12, connections 0.00, rest 0.00)
+node-a:74:80 [0] NCCL INFO Init timings - ncclCommInitRankConfig: rank 0 nranks 2 total 0.38 (kernels 0.21, alloc 0.03, bootstrap 0.00, allgathers 0.00, topo 0.01, graphs 0.12, connections 0.00, rest 0.00)
+#
+#                                                              out-of-place                       in-place
+#       size         count      type   redop    root     time   algbw   busbw  #wrong     time   algbw   busbw  #wrong
+#        (B)    (elements)                               (us)  (GB/s)  (GB/s)             (us)  (GB/s)  (GB/s)        
+           8             2     float     sum      -1node-a:74:89 [0] NCCL INFO [Proxy Progress] Device 0 CPU core 16
+node-a:74:88 [0] NCCL INFO Channel 00/0 : 1[1] -> 0[0] [receive] via NET/Socket/1
+node-a:74:88 [0] NCCL INFO Channel 01/0 : 1[1] -> 0[0] [receive] via NET/Socket/2
+node-a:74:88 [0] NCCL INFO Channel 02/0 : 1[1] -> 0[0] [receive] via NET/Socket/7
+node-a:74:88 [0] NCCL INFO Channel 03/0 : 1[1] -> 0[0] [receive] via NET/Socket/1
+node-a:74:88 [0] NCCL INFO Channel 04/0 : 1[1] -> 0[0] [receive] via NET/Socket/2
+node-a:74:88 [0] NCCL INFO Channel 05/0 : 1[1] -> 0[0] [receive] via NET/Socket/7
+node-a:74:88 [0] NCCL INFO Channel 00/0 : 0[0] -> 1[1] [send] via NET/Socket/1
+node-a:74:88 [0] NCCL INFO Channel 01/0 : 0[0] -> 1[1] [send] via NET/Socket/2
+node-a:74:88 [0] NCCL INFO Channel 02/0 : 0[0] -> 1[1] [send] via NET/Socket/7
+node-a:74:88 [0] NCCL INFO Channel 03/0 : 0[0] -> 1[1] [send] via NET/Socket/1
+node-a:74:88 [0] NCCL INFO Channel 04/0 : 0[0] -> 1[1] [send] via NET/Socket/2
+node-a:74:88 [0] NCCL INFO Channel 05/0 : 0[0] -> 1[1] [send] via NET/Socket/7
+node-a:74:90 [1] NCCL INFO [Proxy Progress] Device 1 CPU core 14
+node-a:74:87 [1] NCCL INFO Channel 00/0 : 0[0] -> 1[1] [receive] via NET/Socket/2
+node-a:74:87 [1] NCCL INFO Channel 01/0 : 0[0] -> 1[1] [receive] via NET/Socket/7
+node-a:74:87 [1] NCCL INFO Channel 02/0 : 0[0] -> 1[1] [receive] via NET/Socket/8
+node-a:74:87 [1] NCCL INFO Channel 03/0 : 0[0] -> 1[1] [receive] via NET/Socket/2
+node-a:74:87 [1] NCCL INFO Channel 04/0 : 0[0] -> 1[1] [receive] via NET/Socket/7
+node-a:74:87 [1] NCCL INFO Channel 05/0 : 0[0] -> 1[1] [receive] via NET/Socket/8
+node-a:74:87 [1] NCCL INFO Channel 00/0 : 1[1] -> 0[0] [send] via NET/Socket/2
+node-a:74:87 [1] NCCL INFO Channel 01/0 : 1[1] -> 0[0] [send] via NET/Socket/7
+node-a:74:87 [1] NCCL INFO Channel 02/0 : 1[1] -> 0[0] [send] via NET/Socket/8
+node-a:74:87 [1] NCCL INFO Channel 03/0 : 1[1] -> 0[0] [send] via NET/Socket/2
+node-a:74:87 [1] NCCL INFO Channel 04/0 : 1[1] -> 0[0] [send] via NET/Socket/7
+node-a:74:87 [1] NCCL INFO Channel 05/0 : 1[1] -> 0[0] [send] via NET/Socket/8
+node-a:74:88 [0] NCCL INFO Connected all rings, use ring PXN 0 GDR 0
+node-a:74:87 [1] NCCL INFO Connected all rings, use ring PXN 0 GDR 0
+    34.87    0.00    0.00       0    31.67    0.00    0.00       0
+          16             4     float     sum      -1    31.29    0.00    0.00       0    31.78    0.00    0.00       0
+          32             8     float     sum      -1    31.66    0.00    0.00       0    30.58    0.00    0.00       0
+          64            16     float     sum      -1    30.37    0.00    0.00       0    31.11    0.00    0.00       0
+         128            32     float     sum      -1    30.93    0.00    0.00       0    31.11    0.00    0.00       0
+         256            64     float     sum      -1    31.93    0.01    0.01       0    31.02    0.01    0.01       0
+         512           128     float     sum      -1    31.28    0.02    0.02       0    32.40    0.02    0.02       0
+        1024           256     float     sum      -1    39.57    0.03    0.03       0    37.87    0.03    0.03       0
+        2048           512     float     sum      -1    41.61    0.05    0.05       0    38.46    0.05    0.05       0
+        4096          1024     float     sum      -1    42.99    0.10    0.10       0    43.96    0.09    0.09       0
+        8192          2048     float     sum      -1    46.00    0.18    0.18       0    45.79    0.18    0.18       0
+       16384          4096     float     sum      -1    75.83    0.22    0.22       0    81.21    0.20    0.20       0
+       32768          8192     float     sum      -1   131.73    0.25    0.25       0   135.66    0.24    0.24       0
+       65536         16384     float     sum      -1   153.09    0.43    0.43       0   151.97    0.43    0.43       0
+      131072         32768     float     sum      -1   241.56    0.54    0.54       0   232.76    0.56    0.56       0
+      262144         65536     float     sum      -1   341.31    0.77    0.77       0   348.21    0.75    0.75       0
+      524288        131072     float     sum      -1   470.36    1.11    1.11       0   474.52    1.10    1.10       0
+     1048576        262144     float     sum      -1   613.85    1.71    1.71       0   629.99    1.66    1.66       0
+     2097152        524288     float     sum      -1  1038.01    2.02    2.02       0  1029.17    2.04    2.04       0
+     4194304       1048576     float     sum      -1  1827.94    2.29    2.29       0  1872.61    2.24    2.24       0
+     8388608       2097152     float     sum      -1  3645.95    2.30    2.30       0  3605.66    2.33    2.33       0
+    16777216       4194304     float     sum      -1  7249.36    2.31    2.31       0  7280.98    2.30    2.30       0
+    33554432       8388608     float     sum      -1  13701.8    2.45    2.45       0  13792.7    2.43    2.43       0
+    67108864      16777216     float     sum      -1  26578.4    2.52    2.52       0  26439.4    2.54    2.54       0
+   134217728      33554432     float     sum      -1  52195.3    2.57    2.57       0  52054.7    2.58    2.58       0
+node-a:74:92 [0] NCCL INFO comm 0x5606f62896f0 rank 0 nranks 2 cudaDev 0 busId 17000 - Destroy COMPLETE
+node-a:74:92 [1] NCCL INFO comm 0x5606f6309070 rank 1 nranks 2 cudaDev 1 busId 65000 - Destroy COMPLETE
+# Out of bounds values : 0 OK
+# Avg bus bandwidth    : 0.873689 
+#
+# Collective test concluded: all_reduce_perf
+#
+
