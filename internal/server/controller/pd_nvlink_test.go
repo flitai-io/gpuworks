@@ -41,7 +41,7 @@ func TestNVLinkReconcileNegotiatesAndReservesBothRoles(t *testing.T) {
 	}
 	for _, in := range insts {
 		spec := desiredOf(t, in)
-		if in.NVLinkCards == "" || len(spec.NVLinkCards) != 2 || len(spec.GPUIndexes) != 1 || len(spec.GPUIdents) != 1 {
+		if !in.NVLinkGrantActive || len(spec.NVLinkCards) != 2 || len(spec.GPUIndexes) != 1 || len(spec.GPUIdents) != 1 {
 			t.Fatalf("%s: group %v role %v", in.Role, spec.NVLinkCards, spec.GPUIndexes)
 		}
 		if (in.Role == "prefill") != (spec.GPUIndexes[0] == 0) {

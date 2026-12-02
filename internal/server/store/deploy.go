@@ -549,6 +549,12 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	updates := map[string]any{}
 	if st.State != "" {
 		updates["state"] = st.State
+		if st.State == proto.InstStopped {
+			updates["gpu_cleanup_confirmed"] = true
+			if inst.NVLinkGrantActive {
+				updates["nvlink_grant_active"] = false
+			}
+		}
 		if st.State == proto.InstFailed {
 			// The update leaves a row that already failed alone (blockedStates).
 			updates["failed_at"] = time.Now().UTC()
@@ -627,7 +633,7 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	// holds). The failed row itself stays - it is a spent attempt of its unit -
 	// so the confirmation is recorded by ending its sleep phase, which is what
 	// releases the claim.
-	if inst.State == proto.InstFailed && inst.Phase == proto.PhaseSleep && st.State == proto.InstStopped && inst.NVLinkCards == "" {
+	if inst.State == proto.InstFailed && inst.Phase == proto.PhaseSleep && st.State == proto.InstStopped && !inst.NVLinkGrantActive {
 		res := acrossTenants(s.db).db.Model(&Instance{}).Where("id = ? AND state = ? AND phase = ?", inst.ID, proto.InstFailed, proto.PhaseSleep).Updates(map[string]any{"phase": "", "gpu_cleanup_confirmed": true})
 		if res.Error != nil {
 			return res.Error
@@ -677,19 +683,8 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	var rowsAffected int64
 	rolledBack, grantReleased := false, false
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if st.State == proto.InstStopped {
-			cleanup := map[string]any{"gpu_cleanup_confirmed": true}
-			if inst.NVLinkCards != "" {
-				cleanup["nvlink_cards"], cleanup["container_id"], cleanup["phase"] = "", "", ""
-			}
-			res := acrossTenants(tx).db.Model(&Instance{}).Where("id = ? AND gpu_cleanup_confirmed = ?", inst.ID, false).Updates(cleanup)
-			if res.Error != nil {
-				return res.Error
-			}
-			grantReleased = res.RowsAffected != 0 && inst.NVLinkCards != ""
-		}
 		if rebound, ok := updates["GPUIdents"].(string); ok && st.State != proto.InstStopped {
-			if inst.NVLinkCards != "" {
+			if inst.NVLinkGrantActive {
 				return errors.New("cannot rebind the compute GPUs of an active NVLink worker")
 			}
 			next := *inst
@@ -715,6 +710,19 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 		}
 		rowsAffected = result.RowsAffected
 		if rowsAffected == 0 {
+			if guarded {
+				return errInstanceAttemptMoved
+			}
+			// A retired row keeps its state but still needs the agent's teardown confirmation.
+			if st.State == proto.InstStopped {
+				cleanup := map[string]any{"gpu_cleanup_confirmed": true}
+				if inst.NVLinkGrantActive {
+					cleanup["nvlink_grant_active"], cleanup["container_id"], cleanup["phase"] = false, "", ""
+				}
+				res := acrossTenants(tx).db.Model(&Instance{}).Where("id = ? AND gpu_cleanup_confirmed = ?", inst.ID, false).Updates(cleanup)
+				grantReleased = res.RowsAffected != 0 && inst.NVLinkGrantActive
+				return res.Error
+			}
 			return nil
 		}
 		var err error
@@ -730,9 +738,6 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 		return err
 	}
 	if rowsAffected == 0 {
-		if guarded {
-			return errInstanceAttemptMoved
-		}
 		if grantReleased {
 			s.Bus.PublishChange("instance", inst.UUID, "status")
 			s.Bus.PublishChange("deployment", uintKey(inst.DeploymentID), "status")
@@ -841,7 +846,7 @@ func (s *Store) DeleteInstance(uuid string) error {
 // It returns the INSTANCE_REMOVED event it wrote, if any, for the caller to
 // observe once the transaction commits.
 func deleteInstanceRecords(tx *gorm.DB, inst *Instance) ([]InstanceEvent, error) {
-	if inst.NVLinkCards != "" {
+	if inst.NVLinkGrantActive {
 		return nil, nvlinkBusy(inst.NodeID, inst.DeploymentID)
 	}
 	if err := acrossTenants(tx).db.Where("instance_id = ?", inst.ID).Delete(&InstanceModelFile{}).Error; err != nil {
@@ -999,7 +1004,7 @@ func (s *Store) DesiredStateForNode(nodeID uint) (proto.DesiredState, error) {
 		return ds, err
 	}
 	for _, in := range insts {
-		if in.State == proto.InstRemoving || (in.NVLinkCards != "" && (in.State == proto.InstFailed || in.State == proto.InstPendingRemoval || in.State == proto.InstStopped)) {
+		if in.State == proto.InstRemoving || (in.NVLinkGrantActive && (in.State == proto.InstFailed || in.State == proto.InstPendingRemoval || in.State == proto.InstStopped)) {
 			// After reconnect, explicitly reclaim an outstanding grant even if
 			// this agent no longer remembers the failed worker.
 			// A failed or partially created instance may have no serialized launch

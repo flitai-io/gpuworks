@@ -185,9 +185,8 @@ type Instance struct {
 	// one fails, is passed through to a VM, or is added, and the instance
 	// would silently follow the index onto another card.
 	GPUIdents string `gorm:"size:512;column:gpu_idents"`
-	// NVLinkCards is this worker's exclusive IPC grant, JSON []string of
-	// accelerator.CardIdent. It survives placement edits and failed teardown.
-	NVLinkCards string `gorm:"column:nvlink_cards;type:text;not null;default:''"`
+	// NVLinkGrantActive holds the launch snapshot's entire GPU group until confirmed cleanup.
+	NVLinkGrantActive bool `gorm:"column:nvlink_grant_active;not null;default:false"`
 	// GPUCleanupConfirmed distinguishes a failed generation the agent has
 	// removed from one that failed before it reported a container ID.
 	GPUCleanupConfirmed bool   `gorm:"column:gpu_cleanup_confirmed;not null;default:false"`
