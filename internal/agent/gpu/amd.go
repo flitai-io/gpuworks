@@ -43,10 +43,19 @@ func (p *AMDProber) Available() bool {
 	// Explicit vendor selection still reports its inventory and failure.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if p.boundedKFDDeviceError(ctx) != nil {
-		return false
-	}
-	gs, err := p.inventory(ctx)
+	return p.available(ctx)
+}
+
+func (p *AMDProber) available(ctx context.Context) bool {
+	gs, err := boundedSysfsRead(ctx, &amdDiscoveryRead, func() ([]proto.GPUInfo, error) {
+		if err := p.kfdDeviceError(); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return p.inventoryRaw(ctx)
+	})
 	if err != nil {
 		return false
 	}

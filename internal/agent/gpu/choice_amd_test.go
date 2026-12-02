@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -46,8 +47,8 @@ func TestMixedVendorAutoKeepsExistingProberPriority(t *testing.T) {
 			mixed = append(mixed, &choiceTestProber{vendor: prober.Vendor(), available: true})
 		}
 	}
-	if got := firstAvailable(mixed).Vendor(); got != "nvidia" {
-		t.Fatalf("mixed-vendor automatic choice = %q, want existing NVIDIA priority", got)
+	if got := selectAvailable(mixed, func(v string) bool { return v == "nvidia" || v == "amd" }, accelerator.WorkloadRuntimeDeclared); got == nil || got.Vendor() != "nvidia" {
+		t.Fatalf("mixed-vendor automatic choice = %#v, want existing NVIDIA priority", got)
 	}
 	if got := chosenProber(probers, "amd").Vendor(); got != "amd" {
 		t.Fatalf("explicit AMD choice = %q, want amd", got)
@@ -67,7 +68,7 @@ func TestAMDAutoChoicePreservesFailedPhysicalNVIDIA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			probers := []Prober{&choiceTestProber{vendor: "nvidia"}, &choiceTestProber{vendor: "amd", available: tc.amdReady}}
-			got := firstAvailableWithBus(probers, func(v string) bool { return v == "nvidia" && tc.nvidiaPresent })
+			got := selectAvailable(probers, func(v string) bool { return v == "nvidia" && tc.nvidiaPresent }, accelerator.WorkloadRuntimeDeclared)
 			vendor := ""
 			if got != nil {
 				vendor = got.Vendor()
@@ -135,7 +136,7 @@ func TestAMDAutoChoicePreservesEveryPhysicalVendor(t *testing.T) {
 		t.Run(vendor, func(t *testing.T) {
 			failed := &choiceTestProber{vendor: vendor}
 			amd := &choiceTestProber{vendor: "amd", available: true}
-			if got := firstAvailableWithBus([]Prober{failed, amd}, func(v string) bool { return v == vendor }); got != failed {
+			if got := selectAvailable([]Prober{failed, amd}, func(v string) bool { return v == vendor }, accelerator.WorkloadRuntimeDeclared); got != failed {
 				t.Fatalf("replaced failed %s with %v", vendor, got)
 			}
 		})
@@ -145,7 +146,7 @@ func TestAMDAutoChoicePreservesEveryPhysicalVendor(t *testing.T) {
 func TestPCIBusVendorViewsShareScanAndExcludeVFIO(t *testing.T) {
 	root := t.TempDir()
 	writeBusCard(t, root, "0000:44:00.0", "0x10de", "0x2204", "0x030000", "vfio-pci")
-	all, managed := pciBusVendors(root)
+	all, managed := pciBusVendors(root, os.ReadFile)
 	if !all("nvidia") || managed("nvidia") {
 		t.Fatal("VFIO assigned to automatic management")
 	}

@@ -325,10 +325,10 @@ esac
 }
 
 func TestFirstAvailableSkipsStaleNVIDIA(t *testing.T) {
-	p := firstAvailable([]Prober{
+	p := selectAvailable([]Prober{
 		availabilityProber{vendor: "nvidia", available: false},
 		availabilityProber{vendor: "ppu", available: true},
-	})
+	}, func(string) bool { return false }, accelerator.WorkloadRuntimeDeclared)
 	if p == nil || p.Vendor() != "ppu" {
 		t.Fatalf("selected = %#v", p)
 	}

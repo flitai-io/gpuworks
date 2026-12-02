@@ -20,9 +20,9 @@ func TestKunlunAutomaticAndExplicitSelectionPolicy(t *testing.T) {
 			}
 			nv := availabilityProber{vendor: accelerator.VendorNVIDIA, available: true}
 			probers := []Prober{p, nv}
-			got := firstAvailableWithBus(probers, func(vendor string) bool {
+			got := selectAvailable(probers, func(vendor string) bool {
 				return vendor == accelerator.VendorKunlunxin || (vendor == accelerator.VendorNVIDIA && nvidiaOnBus)
-			})
+			}, accelerator.WorkloadRuntimeDeclared)
 			want := accelerator.VendorNVIDIA
 			if available || !nvidiaOnBus {
 				want = accelerator.VendorKunlunxin
@@ -43,7 +43,7 @@ func TestKunlunNoPCIFactsDoesNotOverrideWorkingNVIDIA(t *testing.T) {
 	p, _ := kunlunFixture(t)
 	p.command = func(context.Context, ...string) (string, error) { return "", errors.New("no native driver") }
 	nv := availabilityProber{vendor: accelerator.VendorNVIDIA, available: true}
-	got := firstAvailableWithBus([]Prober{p, nv}, func(string) bool { return false })
+	got := selectAvailable([]Prober{p, nv}, func(string) bool { return false }, accelerator.WorkloadRuntimeDeclared)
 	if got.Vendor() != accelerator.VendorNVIDIA {
 		t.Fatalf("fallback=%s", got.Vendor())
 	}

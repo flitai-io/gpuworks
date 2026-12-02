@@ -209,6 +209,13 @@ func vendorSpecByID(id string) (vendorSpec, bool) {
 	return vendorSpec{}, false
 }
 
+// WorkloadRuntimeDeclared distinguishes a discovery-only vendor from an
+// unknown vendor. It describes the definition, not which runtime this host has.
+func WorkloadRuntimeDeclared(vendor string) (declared, known bool) {
+	spec, known := vendorSpecOf(vendor)
+	return len(spec.runtimes) != 0, known
+}
+
 // ControlDevices are the device nodes the vendor's kernel driver creates.
 func ControlDevices(vendor string) []string {
 	spec, _ := vendorSpecOf(vendor)

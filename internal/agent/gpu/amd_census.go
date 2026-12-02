@@ -17,13 +17,21 @@ import (
 // waiting for AMD: omit its unverified candidate after this discovery budget.
 const censusAMDReadTimeout = time.Second
 
+// Automatic redetections construct new probers and PCI snapshots. Keep their
+// sysfs reads in one slot until the kernel actually releases a stalled read.
+var amdDiscoveryRead sysfsReadGate
+
 func (c *VendorCensus) amdComputeCandidates(ctx context.Context) map[string]bool {
-	candidates, err := boundedSysfsRead(ctx, &c.amdRead, func() (map[string]bool, error) {
-		read := c.amdReadFile
-		if read == nil {
-			read = os.ReadFile
-		}
-		return amdComputePCIFunctions(ctx, c.HostRoot, read, filepath.Glob), nil
+	read := c.amdReadFile
+	if read == nil {
+		read = os.ReadFile
+	}
+	return readAMDComputeCandidates(ctx, c.HostRoot, &c.amdRead, read)
+}
+
+func readAMDComputeCandidates(ctx context.Context, root string, gate *sysfsReadGate, read func(string) ([]byte, error)) map[string]bool {
+	candidates, err := boundedSysfsRead(ctx, gate, func() (map[string]bool, error) {
+		return amdComputePCIFunctions(ctx, root, read, filepath.Glob), nil
 	})
 	if err != nil {
 		return nil

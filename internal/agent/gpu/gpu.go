@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -187,18 +188,14 @@ type Prober interface {
 	RuntimeInjection(indexes []int) RuntimeInjection
 }
 
-// New returns the first accelerator backend whose CLI can actually query the
-// driver. Looking up the binary is not sufficient: mixed-purpose hosts often
-// retain a stale nvidia-smi while their accelerators use another vendor stack.
-// Answering is not sufficient for nvidia-smi either, which is why NVIDIA is
-// tried last: the PPU SDK ships a CUDA-compat nvidia-smi that answers with
-// the PPU cards, and only the vendor's own CLI reports them as what they are.
-// When none answers, fallbackProber names the host's vendor from weaker
-// evidence, or reports that the host has no accelerator.
+// New normally picks the first backend that can query its driver. An answering
+// compatibility CLI or discovery-only backend can give way to a physical
+// workload vendor, even if the latter's driver is failing. When none answers,
+// fallbackProber names a vendor from weaker evidence.
 func New() Prober {
 	probers := defaultProbers()
-	bus, managed := pciBusVendors(busScanRoot())
-	if p := firstAvailableWithBus(probers, managed); p != nil {
+	bus, physical := pciBusVendors(busScanRoot(), os.ReadFile)
+	if p := selectAvailable(probers, physical, accelerator.WorkloadRuntimeDeclared); p != nil {
 		return p
 	}
 	return fallbackProber(probers, deviceExists, commandExists, bus)
@@ -224,55 +221,105 @@ func busScanRoot() string {
 	return ""
 }
 
-// Prefer physical native evidence over an answering compatibility CLI.
-// NewFor remains authoritative when an operator explicitly chooses a backend.
-func firstAvailableWithBus(probers []Prober, onBus func(string) bool) Prober {
-	for _, p := range probers {
+// selectAvailable keeps the registered order unless physical evidence says a
+// working tool would hide the host's workload vendor. Explicit choices don't
+// use this policy.
+func selectAvailable(probers []Prober, onBus func(string) bool, runtimeDeclared func(string) (bool, bool)) Prober {
+	for i, p := range probers {
 		if p == nil || !p.Available() {
 			continue
 		}
-		// A CUDA-compatible CLI can answer even when a native driver has failed.
-		// Without a physical NVIDIA card, retain the earlier native PCI owner so
-		// the failure remains attributable. An actual NVIDIA card is still a valid
-		// fallback on a mixed host. This does not invent PCI facts in containers.
-		if p.Vendor() == accelerator.VendorNVIDIA && !onBus(accelerator.VendorNVIDIA) {
-			for _, native := range probers {
-				if native != nil && native.Vendor() == p.Vendor() {
-					break
-				}
-				if native != nil && onBus(native.Vendor()) {
-					return native
-				}
+		selected := preferNativePCI(probers, p, onBus)
+		if declared, known := runtimeDeclared(selected.Vendor()); known && !declared {
+			if workload := preferPhysicalWorkload(probers, i, onBus, runtimeDeclared); workload != nil {
+				return workload
 			}
 		}
-		if p.Vendor() == accelerator.VendorAMD {
-			for _, other := range probers {
-				if other != nil && other.Vendor() != accelerator.VendorAMD && onBus(other.Vendor()) {
-					return other
-				}
-			}
-		}
-		return p
+		return selected
 	}
 	return nil
 }
 
-// pciBusVendors shares one scan between fallback evidence and managed choices.
-func pciBusVendors(hostRoot string) (func(string) bool, func(string) bool) {
-	var once sync.Once
-	vendors, managed := map[string]bool{}, map[string]bool{}
-	scan := func() {
-		once.Do(func() {
-			cards, _ := pcicards.Scanner{Root: hostRoot}.Scan()
-			for _, card := range cards {
-				vendors[card.Vendor] = true
-				if card.Driver != pcicards.DriverVFIO {
-					managed[card.Vendor] = true
-				}
+func preferNativePCI(probers []Prober, p Prober, onBus func(string) bool) Prober {
+	// A CUDA-compatible CLI can answer even when a native driver has failed.
+	// Keep the earlier PCI owner unless the answering CLI has an actual NVIDIA
+	// card of its own. With no PCI evidence the CLI order still applies.
+	if p.Vendor() == accelerator.VendorNVIDIA && !onBus(accelerator.VendorNVIDIA) {
+		for _, native := range probers {
+			if native != nil && native.Vendor() == p.Vendor() {
+				break
 			}
-		})
+			if native != nil && onBus(native.Vendor()) {
+				return native
+			}
+		}
 	}
-	return func(vendor string) bool { scan(); return vendors[vendor] }, func(vendor string) bool { scan(); return managed[vendor] }
+	// AMD remains an explicit choice when another compute vendor is present.
+	if p.Vendor() == accelerator.VendorAMD {
+		for _, other := range probers {
+			if other != nil && other.Vendor() != accelerator.VendorAMD && onBus(other.Vendor()) {
+				return other
+			}
+		}
+	}
+	return p
+}
+
+func preferPhysicalWorkload(probers []Prober, firstAnswered int, onBus func(string) bool, runtimeDeclared func(string) (bool, bool)) Prober {
+	workloadOnBus := func(vendor string) bool {
+		declared, known := runtimeDeclared(vendor)
+		return known && declared && onBus(vendor)
+	}
+	var failed Prober
+	for i, p := range probers {
+		if p == nil || !workloadOnBus(p.Vendor()) {
+			continue
+		}
+		// Earlier calls have already failed. Reuse their results and avoid
+		// asking a stuck driver twice in the same decision.
+		if i == firstAnswered || (i > firstAnswered && p.Available()) {
+			return preferNativePCI(probers, p, workloadOnBus)
+		}
+		if failed == nil {
+			failed = p
+		}
+	}
+	return failed // Preserve the PCI vendor so its probe can report the failure.
+}
+
+// pciBusVendors shares one lazy scan between the roster fallback and the
+// selection policy. A bound native driver (or no driver yet) is local hardware
+// evidence. Foreign bindings stay visible only in the presence view.
+func pciBusVendors(hostRoot string, readFile func(string) ([]byte, error)) (present, physical func(string) bool) {
+	cards := sync.OnceValue(func() []pcicards.Card {
+		cards, _ := (pcicards.Scanner{Root: hostRoot}).Scan()
+		return cards
+	})
+	amdCompute := sync.OnceValue(func() map[string]bool {
+		ctx, cancel := context.WithTimeout(context.Background(), censusAMDReadTimeout)
+		defer cancel()
+		return readAMDComputeCandidates(ctx, hostRoot, &amdDiscoveryRead, readFile)
+	})
+	present = func(vendor string) bool {
+		for _, card := range cards() {
+			if card.Vendor == vendor {
+				return true
+			}
+		}
+		return false
+	}
+	physical = func(vendor string) bool {
+		for _, card := range cards() {
+			if card.Vendor != vendor || (card.Driver != pcicards.DriverNone && !accelerator.IsVendorAcceleratorDriver(card.VendorID, card.Driver)) {
+				continue
+			}
+			if vendor != accelerator.VendorAMD || amdCompute()[card.BDF] {
+				return true
+			}
+		}
+		return false
+	}
+	return present, physical
 }
 
 // deviceExists checks the host's live /dev when CLIs run there: a
@@ -341,13 +388,4 @@ func defaultProbers() []Prober {
 	// choice on mixed-vendor nodes; inserting it before NVIDIA would silently
 	// change which vendor the single-prober agent reports in auto mode.
 	return []Prober{&HygonProber{}, &AscendProber{}, &PPUProber{}, &KunlunProber{}, &SMIProber{}, &AppleProber{}, &AMDProber{}}
-}
-
-func firstAvailable(probers []Prober) Prober {
-	for _, p := range probers {
-		if p != nil && p.Available() {
-			return p
-		}
-	}
-	return nil
 }
