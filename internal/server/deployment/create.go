@@ -152,6 +152,7 @@ type createState struct {
 	launch          deploy.Materialized
 	dp              int
 	distNodes       []*store.Node
+	rankVariables   []map[string]any
 	preflight       launchPreflight
 	modelMount      string
 	componentMounts []proto.MountSpec

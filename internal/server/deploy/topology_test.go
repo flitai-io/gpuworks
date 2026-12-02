@@ -5,6 +5,36 @@ import (
 	"testing"
 )
 
+func TestDistributedLaunchChecksTemplateTPAgainstPlacementAndEngineFlags(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		tp, pp  int
+		args    []string
+		wantErr string
+	}{
+		{name: "injected TP", tp: 16, pp: 1},
+		{name: "stale placement", tp: 8, pp: 2, wantErr: "placement provides TP8"},
+		{name: "overriding flags", tp: 16, pp: 1, args: []string{"--tensor-parallel-size", "8", "--pipeline-parallel-size", "2"}, wantErr: "command provides TP8"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ResolveLaunch(ResolveLaunchInput{
+				Engine: vLLMEngine{},
+				Params: Params{ModelPath: "/model", NNodes: 2, AssignedGPUs: 8,
+					TensorParallel: test.tp, PipelineParallel: test.pp, TemplateArgs: test.args},
+				PlacementVariables: map[string]any{"TP_SIZE": int64(16)},
+				StoredLaunch:       true,
+			})
+			if test.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("want %q, got %v", test.wantErr, err)
+			}
+		})
+	}
+}
+
 // TestValidateTopologyMeasuresAssignedGPUs pins the meaning of the two counts:
 // placement writes AssignedGPUs, and topology validation measures the effective
 // argv against AssignedGPUs × NNodes. TensorParallel is the degree the engine

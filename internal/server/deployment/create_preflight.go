@@ -1,6 +1,8 @@
 package deployment
 
 import (
+	"context"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -74,8 +76,8 @@ func (s *Service) prepareLaunchPreflight(eng deploy.Engine, req *dto.DeployReque
 
 // run resolves the preflight on profileNode and every distributed or PD rank
 // node, each with the image imageFor resolves for it.
-func (p launchPreflight) run(req *dto.DeployRequest, selection templateSelection, profileNode *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver) error {
-	return preflightCreateRuntimes(p.input, req.ContainerOverrides, selection.Components, p.modelMount, profileNode, distNodes, pdReq, imageFor)
+func (p launchPreflight) run(req *dto.DeployRequest, selection templateSelection, profileNode *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver, rankVariables []map[string]any) error {
+	return preflightCreateRuntimes(p.input, req.ContainerOverrides, selection.Components, p.modelMount, profileNode, distNodes, pdReq, imageFor, rankVariables)
 }
 
 // evaluateLaunchPreflight runs the create's launch preflight on an evaluated
@@ -87,7 +89,7 @@ func (p launchPreflight) run(req *dto.DeployRequest, selection templateSelection
 // (resp.RankCommands), so this step reads no image catalog of its own. An edit
 // uses the same stored base as the earlier preview; otherwise unchanged form
 // fields would conflict with newly supplied extra_args in this final check.
-func (s *Service) evaluateLaunchPreflight(eng deploy.Engine, req *dto.DeployRequest, selection templateSelection, targetVendor string, profileNode *store.Node, rankNodes []*store.Node, resp *dto.EvaluateResponse, base *editLaunchBase) error {
+func (s *Service) evaluateLaunchPreflight(eng deploy.Engine, req *dto.DeployRequest, selection templateSelection, targetVendor string, profileNode *store.Node, rankNodes []*store.Node, resp *dto.EvaluateResponse, base *editLaunchBase, rankVariables []map[string]any) error {
 	draft := cloneRequest(*req)
 	selection.APIContract = nil
 	launch, err := materializeDeployRequestWithBase(eng.Name(), &draft, selection, requestTargetCards(profileNode, &draft), s.requestEngineVersion(eng.Name(), &draft, selection, targetVendor, profileNode), base)
@@ -116,5 +118,38 @@ func (s *Service) evaluateLaunchPreflight(eng deploy.Engine, req *dto.DeployRequ
 		}
 		return s.rankImage(eng.Name(), selection, draft.Image, node).Image
 	}
-	return preflight.run(&draft, selection, profileNode, distNodes, nil, imageFor)
+	return preflight.run(&draft, selection, profileNode, distNodes, nil, imageFor, rankVariables)
+}
+
+// PreflightDistributedEdit validates the command the edited deployment would
+// use on every rank before the API plans or persists the change.
+func (s *Service) PreflightDistributedEdit(ctx context.Context, dep *store.Deployment, req *dto.DeployRequest, eng deploy.Engine, launch deploy.Materialized, snapshot deploy.CatalogSelection) error {
+	dp, err := deploy.PlacementDataParallel(eng.Name(), launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
+	if err != nil {
+		return err
+	}
+	nodes, variables, err := s.PrepareDistributedTemplateRequest(ctx, req, dp, eng.Name(), snapshot.PlacementResolver())
+	if err != nil {
+		return err
+	}
+	draft := cloneRequest(*req)
+	if draft.Image == "" {
+		draft.Image = dep.Image
+	}
+	draft.ServedName = dep.ServedName
+	selection := templateSelection{
+		Spec:       &store.InferenceSpecRow{Image: snapshot.Image, ShmBytes: snapshot.ShmBytes, MemlockUnlimited: snapshot.MemlockUnlimited, StartTimeoutSec: snapshot.StartTimeoutSec},
+		Components: snapshot.Components, APIContract: snapshot.APIContract, Entrypoint: snapshot.Entrypoint, Env: snapshot.Env,
+		PreStartArgv: snapshot.PreStartArgv, PreStartScript: snapshot.PreStartScript, Assets: snapshot.RuntimeAssets,
+		Dirs: snapshot.Dirs, DockerArgs: snapshot.DockerArgs,
+	}
+	preflight, err := s.prepareLaunchPreflight(eng, &draft, selection, launch, dp, draft.TargetVendor, nodes[0], nil)
+	if err != nil {
+		return err
+	}
+	preflight.input.StoredLaunch = true
+	imageFor := func(node *store.Node) string {
+		return s.rankImage(eng.Name(), selection, draft.Image, node).Image
+	}
+	return preflight.run(&draft, selection, nodes[0], nodes, nil, imageFor, variables)
 }

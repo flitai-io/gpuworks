@@ -319,14 +319,13 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return bad(err)
 	}
+	// The create's rule on the pinned cards, judged as the edit preview
+	// judges it: only when the edit changes what the rule reads.
+	if err := deployment.CheckEditPinnedParallelism(engine.Name(), req, launch, dep); err != nil {
+		return bad(err)
+	}
 	if shape == deploymentShapeMulti {
-		// Count the effective DP after applying the stored base and edits,
-		// exactly as create does. An omitted field retains the stored value.
-		dp, err := deploy.PlacementDataParallel(engine.Name(), launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
-		if err != nil {
-			return bad(err)
-		}
-		if _, err := a.deployments().PrepareDistributedDeployRequest(req, dp); err != nil {
+		if err := a.deployments().PreflightDistributedEdit(ctx, dep, req, engine, launch, snapshot); err != nil {
 			return bad(err)
 		}
 		next.Placement = deployment.KeepStoredPlacement(dep.Placement, deployment.StoredPlacement(req.Placement, false))
@@ -338,11 +337,6 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	}
 	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
-	// The create's rule on the pinned cards, judged as the edit preview
-	// judges it: only when the edit changes what the rule reads.
-	if err := deployment.CheckEditPinnedParallelism(engine.Name(), req, launch, dep); err != nil {
-		return bad(err)
-	}
 	next.ContainerOverrides = keepEquivalentJSON(dep.ContainerOverrides, jsonStr(req.ContainerOverrides))
 	if image := strings.TrimSpace(req.Image); image != "" {
 		// The snapshot keeps the template's image: its pull sources apply
