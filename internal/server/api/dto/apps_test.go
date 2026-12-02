@@ -36,17 +36,21 @@ func TestAppCatalogEntryWire(t *testing.T) {
 		`"jobs":[{"name":"convert","title":{"en":"Convert","zh":"转换"},"description":{"en":"","zh":""},"gpus":0,`+
 		`"params":[{"name":"FORMAT","type":"enum","default":"jsonl","required":true,"title":{"en":"Format","zh":"格式"},`+
 		`"description":{"en":"","zh":""},"min":null,"max":null,"options":["jsonl","csv"]}]}],`+
+		`"apis":[{"name":"notes","path":"/api/notes","methods":["GET","HEAD"],"title":{"en":"Notes","zh":"笔记"},"description":{"en":"","zh":""}}],`+
+		`"pages":[{"key":"note","path":"/note","title":{"en":"Note","zh":"笔记"},"description":{"en":"","zh":""},`+
+		`"params":[{"name":"id","type":"string","default":"","required":true,"title":{"en":"ID","zh":"编号"},`+
+		`"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}]}],"calls":true,`+
 		`"instances":2,"removable":true,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 	// An app that keeps no data and has no web interface or job.
 	appWire[AppCatalogEntry](t, `{"name":"tools","title":{"en":"","zh":""},"description":{"en":"","zh":""},`+
 		`"source":"builtin","trusted":false,"resident":false,"entry_mode":"none","gateway":false,"sandbox":"",`+
-		`"data":null,"views":[],"jobs":[],"instances":0,"removable":false,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
+		`"data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"instances":0,"removable":false,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 }
 
 func TestAppImportResultAndProblemWire(t *testing.T) {
 	appWire[AppProblem](t, `{"path":"x-gpuworks.schema","line":3,"column":11,"code":"APP_SCHEMA_UNSUPPORTED","params":{"schema":"7","want":"2"},"message":"schema 7 is not supported"}`)
 	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported",`+
-		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"instances":1,"removable":true,`+
+		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"instances":1,"removable":true,`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1}`)
 }
 
