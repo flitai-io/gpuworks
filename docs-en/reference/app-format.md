@@ -142,7 +142,7 @@ An unknown key anywhere inside `x-gpuworks` is `APP_EXTENSION_KEY_UNKNOWN`; it i
 
 ## APIs, Pages and Calls for Other Apps
 
-Apps never talk to each other directly: an app calling an API another instance declares, or the console opening a page another app declares, always goes through the platform. The platform identifies the caller, checks that the target declared the API, forwards the request as it is (it does not read the body), and tells the target who is calling with a signed [identity header](#身份头). How to use it is in [Calling another app](../how-to/run-apps.md#调用另一个应用) and [Opening an app's page](../how-to/run-apps.md#打开应用的页面); the design is [ADR 0098](../adr/0098-apps-call-apps-through-the-platform.md).
+Apps never talk to each other directly: an app calling an API another instance declares, or the console opening a page another app declares, always goes through the platform. The platform identifies the caller, checks that the target declared the API, forwards the request as it is (it does not read the body), and tells the target who is calling with a signed [identity header](#身份头). How to use it is in [Calling another app](../how-to/run-apps.md#调用另一个应用) and [Opening an app's page](../how-to/run-apps.md#打开应用的页面); the design is [ADR 0115](../adr/0115-apps-call-apps-through-the-platform.md).
 
 ```yaml
 services:
@@ -533,7 +533,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: 9b56de3594872ace42b9a136c4ace63bdf4e74ebed629878a727bd57e307ffd5 ## Service x-gpuworks -->
-<!-- translation-source-sha256: ac59cc7a7ec232fd6f0036253e588434565d36c02dbd312f47272d0e7c39d3f7 ## APIs, Pages and Calls for Other Apps -->
+<!-- translation-source-sha256: 0d188ca9faeed0d59355b2210d36b77f66b1eb9c55b6594032d238df722af43c ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->
 <!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->

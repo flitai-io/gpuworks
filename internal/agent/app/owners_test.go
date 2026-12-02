@@ -158,6 +158,7 @@ var streamOwners = map[string]owner{
 	proto.StreamCtrl:             ownElsewhere,
 	proto.StreamAgentUpgrade:     ownElsewhere,
 	proto.StreamTelemetry:        ownElsewhere,
+	proto.StreamLaneRetire:       ownElsewhere, // served by the connection (agent/conn)
 	// Opened by the agent for each connection an app makes to its gateway
 	// endpoint; package conn opens it, package apps uses it.
 	proto.StreamGateway: ownApps,

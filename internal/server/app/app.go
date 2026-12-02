@@ -183,6 +183,10 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	}
 	if !generation {
 		pruneCatalogPackages(st, catalogPackages, log)
+		// No logo writer runs before the first generation's handlers.
+		if err := api.RemoveStrayModelLogoTemporaries(modelLogoDir); err != nil {
+			log.Warn("stray temporary model logo files were not removed", "err", err)
+		}
 	}
 	h.SetRuntimeAssetLoader(func(packageDigest, modelID, file string) ([]byte, error) {
 		return catalogPackages.ReadAsset(strings.ToLower(strings.TrimSpace(packageDigest)), modelID, file)
@@ -195,7 +199,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	h.SetEnginePorts(ctrl.EnginePorts)
 	px := proxy.New(storeplane.New(st), networks, storeplane.Tunnels(h), log, cfg.ProxyMaxBodyBytes)
 	a.proxy = px
-	ctrl.SetDrainProbe(px)
 
 	// Credential encryption for cloud providers (master secret persisted in data dir).
 	box, err := auth.NewSecretbox(master)
@@ -233,6 +236,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	a.obs = obs
+	ctrl.SetInstanceViews(px, obs)
 	diag := newDiagnostics(cfg, st, h, obs, px, log)
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {
 		inst, err := st.InstanceByUUID(instanceUUID)
@@ -275,6 +279,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		restart = a.requestRestart
 	}
 	a.settings = newServerSettings(cfg, restart, st.SnapshotTo)
+	a.settings.replicated = st.RuntimeBackend().Replicated()
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution)
@@ -323,7 +328,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Store:          st,
 		Bus:            b,
 		Log:            log,
-		SessionCount:   h.SessionCount,
+		Health:         api.HealthHooks{SessionCount: h.SessionCount, MemberAnswers: a.memberHealthAnswers()},
 		AgentConnect:   h.ServeWS,
 		InstallSh:      a.installHandler(),
 		RecentRejects:  func() []dto.AgentReject { return agentRejectDTOs(h.RecentRejects()) },
@@ -336,17 +341,17 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		CallNode:       h.CallNode,
 		ModelTransfers: ctrl.Transfers(),
 		PeerSync: api.PeerSyncHooks{
-			SyncImageWithRate: h.SyncImageFromRate,
+			SyncImageWithRate: h.SyncImageFromRateForRequest,
 			ProbeImage:        h.ProbeImagePath,
 			ProbeImageResult:  h.ProbeImagePathResult,
-			RetryImage:        h.RetryImageSync,
+			RetryImage:        h.RetryImageSyncForRequest,
 		},
 		Preparation: modelPreparation{h, ctrl},
 		Lists:       lists,
 		NodeRuntime: h,
 		Outside:     outside,
 		ImageFetch: api.ImageFetchHooks{
-			Pull:    h.PullImage,
+			Pull:    h.PullImageForRequest,
 			Cancel:  h.CancelImageTransfer,
 			Remove:  h.RemoveImageFromNode,
 			Inspect: h.InspectImage,

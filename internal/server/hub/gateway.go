@@ -44,17 +44,25 @@ func (s *Session) acceptSessionStreams(ysess *yamux.Session) {
 			_ = stream.Reset()
 			continue
 		}
-		s.serveGateway(stream, hdr, stream)
+		s.serveGateway(hdr, stream)
 	}
 }
 
-// serveGateway hands a gateway stream to the gateway handler as conn (the
-// stream itself, or the lane's view of it), within the node's stream slots.
-func (s *Session) serveGateway(stream *yamux.Stream, hdr proto.StreamHeader, conn net.Conn) {
+// gatewayStream is a gateway stream as the handler gets it: the yamux stream
+// itself, or the data lane's view of it (laneStream), which a retirement of
+// the lane resets like any stream but a tunnel (ADR 0096).
+type gatewayStream interface {
+	net.Conn
+	Reset() error
+}
+
+// serveGateway hands a gateway stream to the gateway handler, within the
+// node's stream slots.
+func (s *Session) serveGateway(hdr proto.StreamHeader, conn gatewayStream) {
 	handler := s.hub.gatewayHandler()
 	if handler == nil || !proto.ValidAppID(hdr.Ref) {
 		s.hub.log.Debug("refuse gateway stream", "node", s.NodeUUID, "ref", hdr.Ref)
-		_ = stream.Reset()
+		_ = conn.Reset()
 		return
 	}
 	slots := s.gateway.get()
@@ -62,7 +70,7 @@ func (s *Session) serveGateway(stream *yamux.Stream, hdr proto.StreamHeader, con
 	case slots <- struct{}{}:
 	default:
 		s.hub.log.Warn("gateway stream refused: too many open for the node", "node", s.NodeUUID, "limit", gatewayStreamsPerNode)
-		_ = stream.Reset()
+		_ = conn.Reset()
 		return
 	}
 	release := sync.OnceFunc(func() { <-slots })

@@ -74,7 +74,7 @@ An instance with a web interface is opened by its entry mode: `entry_mode` in th
 
 **Entry mode `path`: `/app/<instance name>/` on the console's own origin.** Only an app that is trusted (`trusted: true` when installed) and whose resident service declares `web.base_path: true` is opened this way. The instance starts with `GPUWORKS_BASE_PATH=/app/<instance name>` and serves its pages below that prefix; the platform forwards the path as it is, without stripping the prefix. Opening it takes the console's login session (the session cookie), and in this version administrators only: a browser that is not signed in is sent to the sign-in page (`/login?next=<the path>`), a non-administrator gets 403. `/app/<instance name>` redirects 308 to `/app/<instance name>/`; an instance that is not running answers a short 503 page.
 
-**What trusting an app means.** A page on the same origin shares it with the console: its scripts can call the console's API as the signed-in administrator (the browser sends the session cookie; HttpOnly only keeps scripts from reading the cookie itself). So mark an app trusted only when you trust its code. The platform strips the credentials it could take directly: the platform cookies of the request (the session cookie and every cookie whose name starts with `gpuworks_`) and its `Authorization` header never reach the app; the app can set cookies only for its own prefix (one without a path gets `/app/<instance name>/`; one with a path outside the prefix, with a `Domain`, or under a platform cookie's name is dropped), and the `Service-Worker-Allowed` and `Clear-Site-Data` response headers are removed. The reasoning is in [ADR 0095](../adr/0095-app-web-entries.md).
+**What trusting an app means.** A page on the same origin shares it with the console: its scripts can call the console's API as the signed-in administrator (the browser sends the session cookie; HttpOnly only keeps scripts from reading the cookie itself). So mark an app trusted only when you trust its code. The platform strips the credentials it could take directly: the platform cookies of the request (the session cookie and every cookie whose name starts with `gpuworks_`) and its `Authorization` header never reach the app; the app can set cookies only for its own prefix (one without a path gets `/app/<instance name>/`; one with a path outside the prefix, with a `Domain`, or under a platform cookie's name is dropped), and the `Service-Worker-Allowed` and `Clear-Site-Data` response headers are removed. The reasoning is in [ADR 0112](../adr/0112-app-web-entries.md).
 
 **Entry mode `port`: an entry port and an origin of its own per instance.** An app that is not trusted, or does not work below a sub-path, is opened this way, and its pages cannot reach the console's session. The entry port pool is off by default; turn it on with `apps_listen` in server.yaml (see the [configuration reference](../reference/configuration.md)), for example:
 
@@ -129,7 +129,7 @@ An app reaches models through its gateway port on its node's loopback: the agent
 
 ## Calling another app
 
-Apps do not talk to each other directly. When an app needs another app's data or function, it calls an API the other app's instance declares, and the request goes through the platform: the platform identifies which instance is calling, checks that the target runs and declares an API covering the path and method, forwards the request to the target as it is (it does not read the body), and signs who is calling into the `X-GPUWorks-Identity` header. Like one app on a phone calling another through the operating system. The design is in [ADR 0098](../adr/0098-apps-call-apps-through-the-platform.md).
+Apps do not talk to each other directly. When an app needs another app's data or function, it calls an API the other app's instance declares, and the request goes through the platform: the platform identifies which instance is calling, checks that the target runs and declares an API covering the path and method, forwards the request to the target as it is (it does not read the body), and signs who is calling into the `X-GPUWorks-Identity` header. Like one app on a phone calling another through the operating system. The design is in [ADR 0115](../adr/0115-apps-call-apps-through-the-platform.md).
 
 ### Offering an API
 
@@ -302,12 +302,12 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: f99b3ef019fad5f7ba3479612c2ccb1ee6fc2fc368eb87f1d8b4ab8af8d8002e ## Install an app -->
 <!-- translation-source-sha256: a9de8745a0649a5ea210383ec5f40e07ef482f72cfa95d1d71dc3eabc03f7ae1 ### Built-in apps -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
-<!-- translation-source-sha256: 88d0eb4b54d56eca475c193b3fb8d8907e934ea92e055198bc4f74536d1a241b ## Open an instance's web interface -->
+<!-- translation-source-sha256: 3d2e5d04d8fefa5b5d1e46fa623fa993da91324408c19f4537db4b5e68823d2d ## Open an instance's web interface -->
 <!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->
 <!-- translation-source-sha256: 085eb017d67262fbcf586a59642751b0c3054a0bf5b66c08334048caef2372c4 ### Instance Logs -->
 <!-- translation-source-sha256: 6b448d16c1bcb37da28d0470fa9199c014edd872edb4b64fb86e22e7a9e766cd ## Start, stop, restart and delete -->
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
-<!-- translation-source-sha256: 3f244b3e553d09d70a9b2f8e2aae97178387a04c72f1a2f78b0f7b2f090fc5f4 ## Calling another app -->
+<!-- translation-source-sha256: 364ef9d2c7864788dbfaad17d96244f1a3aba0951e1732093496177cdc6a01eb ## Calling another app -->
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
 <!-- translation-source-sha256: 24eba626cab62dcc183b57bd964c4547d78697ce0dac98d250965c2eed3552da ### Calling -->
 <!-- translation-source-sha256: 806c0a0bc779227e0397e4107a860741ff5d99ebc67a79ee6f083c0b4d0fd26a ### When a call fails -->

@@ -5,6 +5,8 @@ import "time"
 // InstalledApp is one installed app (docs/reference/app-format.md): an app's
 // compose file, kept whole. Nothing else about the app is stored; its title,
 // services, capabilities and entry mode are read from the file.
+//
+// Ownership: platform.
 type InstalledApp struct {
 	Name    string `gorm:"primaryKey;size:40"` // the compose file's name
 	Source  string `gorm:"size:16;not null"`   // approw.SourceBuiltin | approw.SourceImported
@@ -22,6 +24,8 @@ func (InstalledApp) TableName() string { return "apps" }
 
 // AppInstance is one instance of an installed app. Its desired state is
 // rendered from the app's compose file whenever it is sent.
+//
+// Ownership: platform.
 type AppInstance struct {
 	ID   string `gorm:"primaryKey;size:16;index:idx_app_instances_node,priority:2;index:idx_app_instances_created,priority:2"` // "app-" + 12 hex
 	Name string `gorm:"size:40;not null;uniqueIndex"`                                                                          // unique slug

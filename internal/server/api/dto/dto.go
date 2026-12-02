@@ -141,9 +141,11 @@ type Node struct {
 	// absent when they need none. It is what gpu_plugin_missing is missing.
 	RuntimeGPUPlugin string `json:"runtime_gpu_plugin,omitempty"`
 	// RuntimeGPUBlocked is the code for why this node's container runtime
-	// cannot give a container its accelerators: the vendor plugin is not
-	// installed (gpu_plugin_missing), or the daemon that has it was never
-	// configured to use it (gpu_runtime_unconfigured). While it is set the
+	// cannot run instances: the vendor plugin is not installed
+	// (gpu_plugin_missing), the daemon that has it was never configured to
+	// use it (gpu_runtime_unconfigured), or the runtime the agent was told
+	// to use never came up: it does not answer (runtime_unreachable) or
+	// could not be set up (runtime_setup_failed). While it is set the
 	// platform keeps the node cordoned, and turning scheduling back on is
 	// shown as going against it. A client renders the code in its own
 	// language, naming the plugin from RuntimeGPUPlugin.
@@ -261,14 +263,45 @@ type SystemLabel struct {
 	DisplayCode string `json:"display_code,omitempty"`
 }
 
-// Health is the /healthz payload. Edition is the build's edition
-// (version.Edition), shown for support; it never changes what the server does.
+// Liveness is the part of the /healthz payload a live server process gives
+// from its build alone. It is the whole answer of a control-plane member
+// whose business is closed, which has no business service to count with.
+// Edition is the build's edition (version.Edition), shown for support; it
+// never changes what the server does.
+type Liveness struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	Edition string `json:"edition"`
+}
+
+// Health is the /healthz payload of a server whose business is open: its
+// liveness and what the business service counts.
 type Health struct {
-	Status   string `json:"status"`
-	Version  string `json:"version"`
-	Edition  string `json:"edition"`
-	Nodes    int    `json:"nodes"`
-	Sessions int    `json:"sessions"`
+	Liveness
+	Nodes    int `json:"nodes"`
+	Sessions int `json:"sessions"`
+}
+
+// MemberAnswers is what a control-plane cluster member says of itself: live,
+// business-ready, the scheduling leader, a candidate for the cluster entry,
+// and, once it refused business, the refusals per code since it started.
+type MemberAnswers struct {
+	Live             bool              `json:"live"`
+	BusinessReady    bool              `json:"business_ready"`
+	Schedulable      bool              `json:"schedulable"`
+	EntryCandidate   bool              `json:"entry_candidate"`
+	BusinessRefusals map[string]uint64 `json:"business_refusals,omitempty"`
+}
+
+// MemberHealth is the authenticated /api/v1/healthz payload of a
+// control-plane cluster member: the server's health and the member's
+// answers. The counts are absent when they could not be read, as in the
+// public liveness answer.
+type MemberHealth struct {
+	Liveness
+	Nodes    *int `json:"nodes,omitempty"`
+	Sessions *int `json:"sessions,omitempty"`
+	MemberAnswers
 }
 
 // CardSchedulingRequest sets whether one card of a node takes new work: the

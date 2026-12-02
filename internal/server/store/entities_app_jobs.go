@@ -6,6 +6,8 @@ import "time"
 // data it ran against, where, how it ended. Its parameters, its ranks (one
 // per node) and its cards are rows of their own (AppJobRunParam,
 // AppJobRunRank, AppJobRunCard).
+//
+// Ownership: platform.
 type AppJobRun struct {
 	ID string `gorm:"primaryKey;size:24;index:idx_app_job_runs_instance,priority:3;index:idx_app_job_runs_node,priority:2"` // "jobrun-" + 12 hex
 	// InstanceID with CreatedAt and ID: an instance's runs newest first, and
@@ -53,6 +55,8 @@ type AppJobRun struct {
 }
 
 // AppJobRunParam is one parameter value a run was given.
+//
+// Ownership: platform.
 type AppJobRunParam struct {
 	RunID string `gorm:"primaryKey;size:24"`
 	Name  string `gorm:"primaryKey;size:64"`
@@ -63,6 +67,8 @@ type AppJobRunParam struct {
 // and how that container's course went, as the node reported it (or as the
 // server ended it). A single-node run has rank 0 only. A node holds at most
 // one rank of a run, so a node's report of a run names its rank.
+//
+// Ownership: platform.
 type AppJobRunRank struct {
 	RunID string `gorm:"primaryKey;size:24;index:idx_app_job_run_ranks_node,priority:2"`
 	// NodeRank is the rank, 0 the master (NODE_RANK).
@@ -87,6 +93,8 @@ type AppJobRunRank struct {
 // enforces in the database, so two runs racing for a card cannot both
 // commit. An ended run keeps its rows, not held, as the record of where it
 // ran.
+//
+// Ownership: platform.
 type AppJobRunCard struct {
 	RunID string `gorm:"primaryKey;size:24"`
 	// NodeRank is the rank that holds the card.

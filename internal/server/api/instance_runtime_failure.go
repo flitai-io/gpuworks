@@ -53,6 +53,11 @@ func runtimeFailureMessage(failure proto.RuntimeFailure, message string) *dto.Pr
 	if len(failure.Evidence) > 0 {
 		params["evidence"] = failure.Evidence
 	}
+	if len(failure.Peers) > 0 {
+		// The other ranks' last lines (ADR 0057, 2026-12-02 revision), in
+		// proto.PeerOutput's own wire keys.
+		params["peers"] = failure.Peers
+	}
 	if len(failure.Causes) > 0 {
 		causes := make([]dto.ProductMessage, len(failure.Causes))
 		for i, c := range failure.Causes {
@@ -86,9 +91,12 @@ func failureCauseMessage(c proto.FailureCause) dto.ProductMessage {
 	return dto.ProductMessage{Code: c.Code, Params: params, Message: aihelper.CauseFallback(c)}
 }
 
-// eventRuntimeFailure replaces the structured reason a failed transition's
-// event stores with the product message the client renders; the event's
-// detail param stays its English fallback.
+// eventRuntimeFailure replaces the structured reason an event stores (a
+// failed transition's, or the failed attempt of a rebuild or give-up entry)
+// with the product message the client renders; the event's English text
+// stays its fallback: a transition's detail param, an attempt entry's reason.
+// An event carries one of the two, never both, so the order does not choose
+// between them.
 func eventRuntimeFailure(params map[string]any) {
 	if _, ok := params["failure"]; !ok {
 		return
@@ -98,6 +106,9 @@ func eventRuntimeFailure(params map[string]any) {
 		delete(params, "failure")
 		return
 	}
-	detail, _ := params["detail"].(string)
-	params["failure"] = runtimeFailureMessage(*failure, detail)
+	fallback, _ := params["detail"].(string)
+	if fallback == "" {
+		fallback, _ = params["reason"].(string)
+	}
+	params["failure"] = runtimeFailureMessage(*failure, fallback)
 }

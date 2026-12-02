@@ -14,7 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// oldJobRunsDB is a database at the shape migration 255 left, holding two
+// oldJobRunsDB is a database at the shape migration 260 left, holding two
 // runs of before ranks: one ended, one running on two cards.
 func oldJobRunsDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -25,7 +25,7 @@ func oldJobRunsDB(t *testing.T) *gorm.DB {
 	started := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
 	finished := started.Add(time.Minute)
 	code := 3
-	for _, row := range []appJobRunV255{
+	for _, row := range []appJobRunV260{
 		{ID: "jobrun-000000000001", InstanceID: "app-000000000001", App: "burn", Job: "burn", State: proto.AppJobFailed,
 			ExitCode: &code, Code: proto.ErrorAppJobExited, Message: "the job exited with code 3", NodeID: 4, GPUCount: 1,
 			CreatedAt: started, StartedAt: &started, FinishedAt: &finished, UpdatedAt: finished},
@@ -36,7 +36,7 @@ func oldJobRunsDB(t *testing.T) *gorm.DB {
 			t.Fatal(err)
 		}
 	}
-	for _, card := range []appJobRunCardV255{
+	for _, card := range []appJobRunCardV260{
 		{RunID: "jobrun-000000000001", GPUIndex: 0, NodeID: 4, Ident: "GPU-0"},
 		{RunID: "jobrun-000000000002", GPUIndex: 0, NodeID: 4, Ident: "GPU-0", Held: true},
 		{RunID: "jobrun-000000000002", GPUIndex: 1, NodeID: 4, Ident: "GPU-1", Held: true},
@@ -48,14 +48,14 @@ func oldJobRunsDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// Migration 256 gives every run of before ranks one rank 0 on its node with
+// Migration 261 gives every run of before ranks one rank 0 on its node with
 // its own course, every card rank 0's (held ones still held), and the run a
 // master port of 0; it runs again on its own shape without a change.
 func TestAppJobRunRanksMigrationMakesEveryOldRunRankZero(t *testing.T) {
 	db := oldJobRunsDB(t)
 	m := migrationByName(t, "app_job_run_ranks")
-	if m.Version != 256 || LatestMigration() < m.Version {
-		t.Fatalf("app_job_run_ranks is migration %d, want 256 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 261 || LatestMigration() < m.Version {
+		t.Fatalf("app_job_run_ranks is migration %d, want 261 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestAppJobRunRanksMigrationMakesEveryOldRunRankZero(t *testing.T) {
 			}
 		}
 	}
-	if db.Migrator().HasTable("app_job_run_cards_v256") {
+	if db.Migrator().HasTable("app_job_run_cards_v261") {
 		t.Fatal("the rebuilt cards table kept its temporary name")
 	}
 	for table, index := range map[string]string{
@@ -144,7 +144,7 @@ func TestAppJobRunRanksMigrationRollsBackItsStepAndMarker(t *testing.T) {
 		t.Fatal("the injected failure did not fail the migration")
 	}
 	if db.Migrator().HasTable("app_job_run_ranks") || db.Migrator().HasColumn("app_job_run_cards", "node_rank") ||
-		db.Migrator().HasColumn("app_job_runs", "master_port") || db.Migrator().HasTable("app_job_run_cards_v256") {
+		db.Migrator().HasColumn("app_job_runs", "master_port") || db.Migrator().HasTable("app_job_run_cards_v261") {
 		t.Fatal("the change survived the rollback")
 	}
 	var markers, cards int64

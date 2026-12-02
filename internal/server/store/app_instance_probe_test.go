@@ -11,9 +11,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// appInstanceV256 is app_instances as migration 254 made it, before the
+// appInstanceV261 is app_instances as migration 259 made it, before the
 // step and probe columns.
-type appInstanceV256 struct {
+type appInstanceV261 struct {
 	ID         string `gorm:"primaryKey;size:16"`
 	Name       string `gorm:"size:40;not null;uniqueIndex"`
 	App        string `gorm:"size:40;not null;index"`
@@ -28,16 +28,16 @@ type appInstanceV256 struct {
 	UpdatedAt  time.Time
 }
 
-func (appInstanceV256) TableName() string { return "app_instances" }
+func (appInstanceV261) TableName() string { return "app_instances" }
 
 func oldAppInstancesDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := appsDB(t)
-	if err := db.AutoMigrate(&appInstanceV256{}); err != nil {
+	if err := db.AutoMigrate(&appInstanceV261{}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
-	row := appInstanceV256{ID: "app-000000000001", Name: "hello", App: "hello", NodeID: 4, Desired: approw.DesiredRunning,
+	row := appInstanceV261{ID: "app-000000000001", Name: "hello", App: "hello", NodeID: 4, Desired: approw.DesiredRunning,
 		Generation: 3, State: proto.AppFailed, Code: proto.ErrorAppUnhealthy, Message: "the app did not answer", CreatedAt: now, UpdatedAt: now}
 	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
@@ -45,14 +45,14 @@ func oldAppInstancesDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// Migration 257 adds the step and probe columns with their defaults on
+// Migration 262 adds the step and probe columns with their defaults on
 // every existing instance, keeps what the row held, and runs again without
 // a change.
 func TestAppInstanceProbeMigration(t *testing.T) {
 	db := oldAppInstancesDB(t)
 	m := migrationByName(t, "app_instance_probe")
-	if m.Version != 257 || LatestMigration() < m.Version {
-		t.Fatalf("app_instance_probe is migration %d, want 257 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 262 || LatestMigration() < m.Version {
+		t.Fatalf("app_instance_probe is migration %d, want 262 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	for range 2 {
 		if err := migrateDB(db, []migration{m}); err != nil {

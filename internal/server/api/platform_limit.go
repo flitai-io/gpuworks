@@ -61,6 +61,10 @@ const (
 	// need, and what an administrator needs to lift the limit or to repair
 	// the server.
 	platformRecovery
+	// platformReducing only lowers what the server runs or offers to new
+	// work (platformReducingWrites, ADR 0091): served under any limit when
+	// its body, for a route that names a judge, asks only for a reduction.
+	platformReducing
 )
 
 // platformRecoveryRoutes are served under any limit, by method and route
@@ -200,7 +204,7 @@ var platformReadingPosts = map[string]bool{
 
 // platformServePatterns are the data plane: the OpenAI-compatible address
 // and the console's own entry to it, which reaches the same models, and
-// the web interfaces of running app instances (ADR 0095).
+// the web interfaces of running app instances (ADR 0112).
 var platformServePatterns = map[string]bool{
 	"/v1/*":                   true,
 	"/api/v1/playground/v1/*": true,
@@ -226,6 +230,9 @@ func classifyPlatformRoute(method, pattern, path, owner string) (class platformC
 	}
 	if platformRefusedRecovery[key] {
 		return platformChange, true
+	}
+	if _, ok := platformReducingWrites[key]; ok {
+		return platformReducing, true
 	}
 	for _, prefix := range platformRecoveryPrefixes {
 		if pattern == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(pattern, strings.TrimSuffix(prefix, "/")+"/") {
@@ -283,7 +290,7 @@ func (c platformClass) allows(access featuregate.Access) bool {
 	case featuregate.ReadOnly:
 		return c != platformChange
 	}
-	return c == platformRecovery || c == platformRead
+	return c == platformRecovery || c == platformRead || c == platformReducing
 }
 
 // platformRefusal is what a refused request is answered with under limit.
@@ -304,6 +311,8 @@ func platformRefusal(limit PlatformLimit) *messages.ProductError {
 // A management route (under /api/v1) is refused only to a caller who has
 // authenticated: an anonymous one gets the 401 an unlimited server gives,
 // and so learns neither which routes exist nor that the server is limited.
+// A reducing write's caller is authenticated before its body is read, so
+// an anonymous request is answered 401 with its body unread.
 // The data plane and the routes that hand out enrollment material carry
 // credentials the guard cannot check, and are refused to anyone.
 //
@@ -352,11 +361,26 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 			if signIn {
 				class = platformRecovery
 			}
+			management := !public && strings.HasPrefix(pattern, "/api/v1/")
+			authenticated := false
+			if class == platformReducing {
+				if management {
+					if _, err := a.authenticateIdentity(r); err != nil {
+						a.writeManagementAuthError(w, err)
+						return
+					}
+					authenticated = true
+				}
+				var reduces bool
+				if r, reduces = servedAsReducing(r, r.Method+" "+pattern, platformRefusal(limit)); !reduces {
+					class = platformChange
+				}
+			}
 			if class.allows(limit.Access) || (public && feature != "" && a.d.Extensions.Features.Access(feature) == featuregate.Hidden) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if !public && strings.HasPrefix(pattern, "/api/v1/") {
+			if management && !authenticated {
 				if _, err := a.authenticateIdentity(r); err != nil {
 					a.writeManagementAuthError(w, err)
 					return

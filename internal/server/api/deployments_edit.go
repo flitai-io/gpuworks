@@ -81,13 +81,16 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, plan)
 		return
 	}
-	if len(changes) == 0 {
-		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentDTO(dep, true)})
-		return
-	}
+	// How the edit asks to reach the instances is judged whether or not it
+	// changes anything: an apply, wake or start the plan does not offer is
+	// refused, not answered as a no-op (GWKS-593).
 	edit, refusal := editApply(plan, body)
 	if refusal != nil {
 		writeErr(w, http.StatusBadRequest, refusal)
+		return
+	}
+	if len(changes) == 0 && !edit.Start {
+		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentDTO(dep, true)})
 		return
 	}
 	if edit.Apply != store.EditApplyNone {
@@ -111,13 +114,16 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	fields := make([]string, 0, len(changes))
-	for _, change := range changes {
-		fields = append(fields, change.Field)
+	if len(changes) > 0 {
+		// A start with nothing changed is no edit to record.
+		fields := make([]string, 0, len(changes))
+		for _, change := range changes {
+			fields = append(fields, change.Field)
+		}
+		a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
+			"fields": strings.Join(fields, ", "), "count": len(fields), "apply": string(edit.Apply),
+		})
 	}
-	a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
-		"fields": strings.Join(fields, ", "), "count": len(fields), "apply": string(edit.Apply),
-	})
 	updated, err := a.d.Store.GetDeployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -264,7 +270,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if _, err := planning.ParsePlacement(placement); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(placement))
+		next.Placement = deployment.KeepStoredPlacement(dep.Placement, placement)
 		// Only a card choice the edit makes is judged: an edit of other
 		// fields still saves after a pinned card stops being reported.
 		if next.NodeID != dep.NodeID || next.Placement != dep.Placement {
@@ -326,10 +332,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		if err != nil {
 			return bad(err)
 		}
-		if _, err := a.deployments().PrepareDistributedDeployRequest(req, dp); err != nil {
+		if _, err := a.deployments().PrepareDistributedEdit(req, dp, dep.ID); err != nil {
 			return bad(err)
 		}
-		next.Placement = keepStoredPlacement(dep.Placement, jsonStr(deployment.StoredPlacement(req.Placement, false)))
+		next.Placement = deployment.KeepStoredPlacement(dep.Placement, deployment.StoredPlacement(req.Placement, false))
 	}
 	if shape == deploymentShapePD {
 		if err := planning.CheckPDArgs(engine.Name(), launch.TemplateResidual, launch.UserResidual); err != nil {
@@ -338,18 +344,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	}
 	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
-	// The create's rule on the pinned cards (GWKS-582/589), judged when the
-	// edit changes the placement or the launch that sets the data-parallel
-	// degree: an edit of other fields still saves a deployment stored
-	// before the rule.
-	if next.Placement != dep.Placement || next.QuickParams != dep.QuickParams || next.ExtraArgs != dep.ExtraArgs {
-		dp, err := deploy.PlacementDataParallel(engine.Name(), launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
-		if err != nil {
-			return bad(err)
-		}
-		if err := deployment.CheckRequestPinnedParallelism(req, dp); err != nil {
-			return bad(err)
-		}
+	// The create's rule on the pinned cards, judged as the edit preview
+	// judges it: only when the edit changes what the rule reads.
+	if err := deployment.CheckEditPinnedParallelism(engine.Name(), req, launch, dep); err != nil {
+		return bad(err)
 	}
 	next.ContainerOverrides = keepEquivalentJSON(dep.ContainerOverrides, jsonStr(req.ContainerOverrides))
 	if image := strings.TrimSpace(req.Image); image != "" {
@@ -357,10 +355,26 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		// only while the deployment runs that image (ImageSourcesFor).
 		next.Image = image
 	}
+	// A changed image or node is judged on the nodes it names as a create
+	// judges it: the platform's CUDA image below a node's driver floor, or
+	// an image the node's platform cannot run, is refused (ADR 0019).
+	if next.Image != dep.Image || next.NodeID != dep.NodeID || !sameRequirementSets(reqs, nextReqs) {
+		if err := a.deployments().AdmitEditedImage(engine.Name(), next.Image, req); err != nil {
+			if deployment.KindOf(err) == deployment.KindInvalid {
+				return bad(err)
+			}
+			return internal(err)
+		}
+	}
 	if sleepErr := planning.SleepDeclarable(req.Sleepable, engine.Name(), req.TargetVendor); sleepErr != nil {
 		return bad(sleepErr)
 	}
 	next.Sleepable = req.Sleepable
+	// Sleep is judged on the host memory behind it, as a create is: refused,
+	// not saved and restarted into an engine the kernel kills.
+	if err := a.deployments().CheckEditSleepHostBacking(engine.Name(), req, launch.Quick, dep, node); err != nil {
+		return nil, nil, useCaseStatus(err), err
+	}
 	// A yield policy that gives way needs the sleep it gives way by, as on
 	// create (planning.YieldPolicyRefusal); the policy is changed on its own
 	// route, so the edit is refused rather than the policy dropped.

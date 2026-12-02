@@ -79,8 +79,8 @@ func TestTheLedgerAndAJobRunShareTheClaimRule(t *testing.T) {
 		for _, phase := range []string{"", proto.PhaseSleep} {
 			in := store.Instance{State: state, Phase: phase}
 			want := state != proto.InstStopped && (state != proto.InstFailed || phase == proto.PhaseSleep)
-			if holdsClaim(&in) != want || store.HoldsCardClaim(state, phase) != want {
-				t.Fatalf("%s/%s: ledger %v, store %v, want %v", state, phase, holdsClaim(&in), store.HoldsCardClaim(state, phase), want)
+			if holdsClaim(&in) != want || proto.InstanceClaimsCards(state, phase) != want {
+				t.Fatalf("%s/%s: ledger %v, store %v, want %v", state, phase, holdsClaim(&in), proto.InstanceClaimsCards(state, phase), want)
 			}
 		}
 	}

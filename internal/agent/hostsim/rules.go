@@ -106,6 +106,8 @@ var streamRules = map[string]rule{
 	proto.StreamDiagnosticsRead: allow,
 	// The agent opens telemetry streams itself and never serves one.
 	proto.StreamTelemetry: refuse,
+	// The server retiring a data lane: it touches nothing of the host.
+	proto.StreamLaneRetire: allow,
 	// The agent opens gateway streams itself, for apps, which a simulated
 	// node does not run.
 	proto.StreamGateway: refuse,

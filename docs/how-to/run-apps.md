@@ -74,7 +74,7 @@ agent 另外设置节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环�
 
 **入口方式 `path`：控制台同源的 `/app/<实例名>/`。** 只有被信任（安装时 `trusted: true`）、且常驻服务声明了 `web.base_path: true` 的应用用这种方式。实例以 `GPUWORKS_BASE_PATH=/app/<实例名>` 启动，自己在这个前缀下提供页面；平台原样转发路径，不去掉前缀。打开它要用控制台的登录会话（会话 cookie），这一版只对管理员开放：没登录的浏览器被带到登录页（`/login?next=<原路径>`），非管理员回 403。`/app/<实例名>` 会 308 到 `/app/<实例名>/`；实例没在运行时是一个简短的 503 页面。
 
-**信任意味着什么。** 同源的页面与控制台共享一个源：它的脚本能以当前管理员的身份调用控制台的接口（浏览器会带上会话 cookie，HttpOnly 只挡住脚本读取 cookie 本身）。所以只有你信任它的代码时才把应用标为信任。平台转发时去掉了它能直接拿到的凭据：请求里的平台 cookie（会话 cookie 及所有 `gpuworks_` 开头的 cookie）和 `Authorization` 头不会到达应用；应用只能为自己的前缀设置 cookie（不带路径的补上 `/app/<实例名>/`，路径在前缀外、带 `Domain`、或与平台 cookie 同名的都丢弃），`Service-Worker-Allowed` 与 `Clear-Site-Data` 响应头被去掉。设计取舍见 [ADR 0095](../adr/0095-app-web-entries.md)。
+**信任意味着什么。** 同源的页面与控制台共享一个源：它的脚本能以当前管理员的身份调用控制台的接口（浏览器会带上会话 cookie，HttpOnly 只挡住脚本读取 cookie 本身）。所以只有你信任它的代码时才把应用标为信任。平台转发时去掉了它能直接拿到的凭据：请求里的平台 cookie（会话 cookie 及所有 `gpuworks_` 开头的 cookie）和 `Authorization` 头不会到达应用；应用只能为自己的前缀设置 cookie（不带路径的补上 `/app/<实例名>/`，路径在前缀外、带 `Domain`、或与平台 cookie 同名的都丢弃），`Service-Worker-Allowed` 与 `Clear-Site-Data` 响应头被去掉。设计取舍见 [ADR 0112](../adr/0112-app-web-entries.md)。
 
 **入口方式 `port`：每个实例一个入口端口、一个独立的源。** 不被信任、或不支持子路径的应用用这种方式，页面拿不到控制台的会话。入口端口池默认关闭，在 server.yaml 里用 `apps_listen` 打开（见[配置参考](../reference/configuration.md)），例如：
 
@@ -129,7 +129,7 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 ## 调用另一个应用
 
-应用之间不直接通信。一个应用要用另一个应用的数据或功能时，调用对方实例声明的 API，请求经过平台：平台认出调用方是哪个实例，核对目标在运行、并声明了覆盖这个路径与方法的 API，再把请求原样转给目标（不解析请求体），并在 `X-GPUWorks-Identity` 头里签上调用方是谁。就像手机上一个应用经系统打开或调用另一个应用。设计取舍见 [ADR 0098](../adr/0098-apps-call-apps-through-the-platform.md)。
+应用之间不直接通信。一个应用要用另一个应用的数据或功能时，调用对方实例声明的 API，请求经过平台：平台认出调用方是哪个实例，核对目标在运行、并声明了覆盖这个路径与方法的 API，再把请求原样转给目标（不解析请求体），并在 `X-GPUWorks-Identity` 头里签上调用方是谁。就像手机上一个应用经系统打开或调用另一个应用。设计取舍见 [ADR 0115](../adr/0115-apps-call-apps-through-the-platform.md)。
 
 ### 提供 API
 

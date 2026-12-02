@@ -8,20 +8,20 @@ import (
 
 // addAppJobRuns creates app_job_runs, the runs of apps' jobs, with their
 // parameters and cards, in the shape they had before runs had ranks
-// (appJobRunV255, appJobRunCardV255; migration 256 brings them to today's).
+// (appJobRunV260, appJobRunCardV260; migration 261 brings them to today's).
 // All three are new, so nothing is backfilled. A card is held by one run at
 // a time: a partial unique index, created explicitly so the schema does not
 // depend on how the ORM renders one; it also serves the ledger's read of a
 // node's held cards.
 func addAppJobRuns(db *gorm.DB) error {
-	if err := db.AutoMigrate(&appJobRunV255{}, &AppJobRunParam{}, &appJobRunCardV255{}); err != nil {
+	if err := db.AutoMigrate(&appJobRunV260{}, &AppJobRunParam{}, &appJobRunCardV260{}); err != nil {
 		return err
 	}
 	return db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_app_job_run_cards_held ON app_job_run_cards(node_id, gpu_index) WHERE held`).Error
 }
 
-// appJobRunV255 is app_job_runs as migration 255 created it.
-type appJobRunV255 struct {
+// appJobRunV260 is app_job_runs as migration 260 created it.
+type appJobRunV260 struct {
 	ID            string `gorm:"primaryKey;size:24;index:idx_app_job_runs_instance,priority:3;index:idx_app_job_runs_node,priority:2"`
 	InstanceID    string `gorm:"size:16;not null;index:idx_app_job_runs_instance,priority:1"`
 	App           string `gorm:"size:40;not null"`
@@ -40,11 +40,11 @@ type appJobRunV255 struct {
 	UpdatedAt     time.Time
 }
 
-func (appJobRunV255) TableName() string { return "app_job_runs" }
+func (appJobRunV260) TableName() string { return "app_job_runs" }
 
-// appJobRunCardV255 is app_job_run_cards as migration 255 created it: one
+// appJobRunCardV260 is app_job_run_cards as migration 260 created it: one
 // node per run, so a card was named by its run and index alone.
-type appJobRunCardV255 struct {
+type appJobRunCardV260 struct {
 	RunID    string `gorm:"primaryKey;size:24"`
 	GPUIndex int    `gorm:"column:gpu_index;primaryKey;autoIncrement:false"`
 	NodeID   uint   `gorm:"not null"`
@@ -52,13 +52,13 @@ type appJobRunCardV255 struct {
 	Held     bool   `gorm:"not null;default:false"`
 }
 
-func (appJobRunCardV255) TableName() string { return "app_job_run_cards" }
+func (appJobRunCardV260) TableName() string { return "app_job_run_cards" }
 
-// appJobRunCardV256 is app_job_run_cards as migration 256 rebuilds it,
+// appJobRunCardV261 is app_job_run_cards as migration 261 rebuilds it,
 // under a name of its own until the old table is gone: the rank joins the
 // primary key, since two ranks of one run hold cards of the same index on
 // their own nodes.
-type appJobRunCardV256 struct {
+type appJobRunCardV261 struct {
 	RunID    string `gorm:"primaryKey;size:24"`
 	NodeRank int    `gorm:"column:node_rank;primaryKey;autoIncrement:false;not null;default:0"`
 	GPUIndex int    `gorm:"column:gpu_index;primaryKey;autoIncrement:false"`
@@ -67,9 +67,9 @@ type appJobRunCardV256 struct {
 	Held     bool   `gorm:"not null;default:false"`
 }
 
-func (appJobRunCardV256) TableName() string { return "app_job_run_cards_v256" }
+func (appJobRunCardV261) TableName() string { return "app_job_run_cards_v261" }
 
-// addAppJobRunRanks gives job runs ranks (ADR 0097): app_job_run_ranks, one
+// addAppJobRunRanks gives job runs ranks (ADR 0114): app_job_run_ranks, one
 // row per node of a run; the rank in each card's key; the master port and
 // the failed rank on the run, with the partial unique index that holds a
 // master port of a node for one run that has not ended. Every existing run
@@ -93,14 +93,14 @@ func addAppJobRunRanks(db *gorm.DB) error {
 		return err
 	}
 	if !db.Migrator().HasColumn("app_job_run_cards", "node_rank") {
-		if err := db.AutoMigrate(&appJobRunCardV256{}); err != nil {
+		if err := db.AutoMigrate(&appJobRunCardV261{}); err != nil {
 			return err
 		}
 		for _, stmt := range []string{
-			`INSERT INTO app_job_run_cards_v256 (run_id, node_rank, gpu_index, node_id, ident, held)
+			`INSERT INTO app_job_run_cards_v261 (run_id, node_rank, gpu_index, node_id, ident, held)
 				SELECT run_id, 0, gpu_index, node_id, ident, held FROM app_job_run_cards`,
 			`DROP TABLE app_job_run_cards`,
-			`ALTER TABLE app_job_run_cards_v256 RENAME TO app_job_run_cards`,
+			`ALTER TABLE app_job_run_cards_v261 RENAME TO app_job_run_cards`,
 		} {
 			if err := db.Exec(stmt).Error; err != nil {
 				return err

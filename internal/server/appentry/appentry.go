@@ -1,4 +1,4 @@
-// Package appentry serves the web interfaces of app instances (ADR 0095),
+// Package appentry serves the web interfaces of app instances (ADR 0112),
 // two ways, by the app's entry mode (apps.EntryMode):
 //
 //   - path: below the console's own origin at /app/<instance name>/, for a

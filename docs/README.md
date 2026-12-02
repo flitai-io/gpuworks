@@ -133,7 +133,7 @@
 2. 格式参考：[应用格式（compose 文件与 x-gpuworks 扩展）](reference/app-format.md)，以及 [`gpuworks app lint`](reference/cli.md#gpuworks-app)
 3. 操作指南：[安装应用并运行实例](how-to/run-apps.md)，平台怎样安装、运行、打开和调用应用
 4. 示例应用：教程的 [`apps/examples/hello`](../apps/examples/hello/README.md)；更完整的是仓库 `apps/` 目录里的内置应用 `evalscope` 与 `acceptance`
-5. 设计取舍：[ADR 0094](adr/0094-apps-as-installed-compose-files.md)–[ADR 0098](adr/0098-apps-call-apps-through-the-platform.md)
+5. 设计取舍：[ADR 0111](adr/0111-apps-as-installed-compose-files.md)–[ADR 0115](adr/0115-apps-call-apps-through-the-platform.md)
 
 ## 发布说明
 

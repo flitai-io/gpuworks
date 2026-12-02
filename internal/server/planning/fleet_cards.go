@@ -27,7 +27,7 @@ type CardState string
 const (
 	CardOffline     CardState = "offline"      // its node is not online
 	CardUnhealthy   CardState = "unhealthy"    // faulty or unusable for a reason other than being held
-	CardJobRun      CardState = "job_run"      // an app job run holds the whole card (ADR 0096)
+	CardJobRun      CardState = "job_run"      // an app job run holds the whole card (ADR 0113)
 	CardHeldOutside CardState = "held_outside" // a process outside the platform uses it, and nothing of ours serves there
 	CardAwake       CardState = "awake"        // an instance claims memory on it
 	CardAsleep      CardState = "asleep"       // only sleepers' residue is on it

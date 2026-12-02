@@ -33,7 +33,8 @@ import (
 // memberForward is both ends of that hand-over for one business generation:
 // on a member that does not lead it forwards, and on the leader it serves
 // what the others forward. Probes stay local, so an entry layer keeps seeing
-// each member's own readiness.
+// each member's own readiness; on a member that does not lead, readiness
+// also says whether its route to the leader carries (member_forward_reach.go).
 
 const (
 	// The leader is observed on this interval; an observation older than
@@ -86,6 +87,12 @@ type memberForward struct {
 	done      chan struct{}
 
 	observed atomic.Pointer[memberLeaderObservation]
+	// reach is the verdict on the route to the observed leader
+	// (member_forward_reach.go); nil while there is none.
+	reach atomic.Pointer[memberReach]
+	// withoutReach leaves the route unprobed, for a test that counts the
+	// leader's answers to business connections alone.
+	withoutReach bool
 }
 
 type memberLeaderObservation struct {
@@ -149,9 +156,14 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	f.server, f.stop, f.done = server, stop, make(chan struct{})
 	config, done := f.serverTLS, f.done
 	f.mu.Unlock()
+	var loops sync.WaitGroup
+	loops.Go(func() { f.observeLeader(ctx) })
+	if !f.withoutReach {
+		loops.Go(func() { f.probeLeaderRoute(ctx) })
+	}
 	go func() {
 		defer close(done)
-		f.observeLeader(ctx)
+		loops.Wait()
 	}()
 	err := server.Serve(tls.NewListener(ln, config))
 	if errors.Is(err, http.ErrServerClosed) {
@@ -235,10 +247,23 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "member is not admitted", http.StatusForbidden)
 		return
 	}
+	// A member-only path is for the member's own requests, which never carry
+	// a client's address; a forwarded client request always does (the
+	// proxy's Rewrite sets it). Refuse it here as well, whatever the
+	// forwarding member's public listener let through.
+	if memberRoutePath(r) && r.Header.Get(memberForwardRemoteHeader) != "" {
+		http.NotFound(w, r)
+		return
+	}
 	// A question to a module is answered here, by whichever member it
 	// reaches (member_ask.go).
 	if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
 		f.serveAsk(w, r)
+		return
+	}
+	// The probe of the route is answered by the member it reaches.
+	if r.URL.Path == memberReachPath {
+		f.serveReach(w, r)
 		return
 	}
 	// A member forwards to the leader it observed. One that is no longer the
@@ -282,11 +307,26 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		r.Header.Del(memberForwardRemoteHeader)
 		r.Header.Del(memberForwardTLSHeader)
 		r.Header.Del(memberForwardSessionHeader)
+		if memberRoutePath(r) {
+			// Only the member route answers these; forwarding one would let
+			// a client reach the leader's route as this member.
+			http.NotFound(w, r)
+			return
+		}
 		if memberProbe(r) {
+			// Readiness also says whether business sent here can reach the
+			// leader; liveness does not.
+			if r.URL.Path == "/api/v1/readyz" && f.refuseUnreachableLeader(w, r) {
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
 		if f.agents != nil && f.routed() && agentControlConnect(r) {
+			if f.refuseUnreachableLeader(w, r) {
+				// Not held here while the route cannot carry its session.
+				return
+			}
 			// The agent's connection stays with this member whoever leads.
 			f.agents.serve(w, r)
 			return
@@ -300,19 +340,37 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			f.refusals.refuse(w, r, refusalNoKnownLeader)
 			return
 		}
+		if f.refuseUnreachableLeader(w, r) {
+			// Refused at once rather than left to hang on a route that
+			// carries nothing.
+			return
+		}
 		proxy.ServeHTTP(w, r)
 	})
 }
 
-// memberProbe reports a request that asks about this member itself.
+// memberRoutePrefix starts every path the member route answers itself
+// rather than forwarding. A member's public listener answers none of them.
+const memberRoutePrefix = "/_member/"
+
+// memberRoutePath reports a path only the member route answers.
+func memberRoutePath(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, memberRoutePrefix)
+}
+
+// memberProbe reports a request that asks about this member itself, the
+// member route's own probe included. A refusal of one is not counted.
 func memberProbe(r *http.Request) bool {
-	return r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/api/v1/healthz" || r.URL.Path == "/api/v1/readyz")
+	return r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/api/v1/healthz" || r.URL.Path == "/api/v1/readyz" || r.URL.Path == memberReachPath)
 }
 
 // forwardTarget decides one request. forward is false when this member
 // serves it: it leads, or the route is not in use. A nil proxy with forward
 // set means no leader is known now, and the request is refused as a closed
-// member refuses it, for the entry layer to retry.
+// member refuses it: a 503 with nothing committed, which the client may send
+// again. An entry that passes TCP through (the configuration the cluster guide
+// gives) never replays a request it has sent; it only connects to another
+// member when a connection cannot be established.
 func (f *memberForward) forwardTarget() (proxy *httputil.ReverseProxy, forward bool) {
 	f.mu.Lock()
 	id, serving, peerTLS := f.id, f.server != nil, f.peerTLS

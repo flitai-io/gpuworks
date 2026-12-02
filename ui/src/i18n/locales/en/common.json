@@ -5,10 +5,6 @@
     "proxies": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure proxies and source rules.",
     "credentials": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure host credentials."
   },
-  "terminalPage": {
-    "title": "Terminal · {{label}} — {{product}}",
-    "loading": "Loading terminal…"
-  },
   "vendor": {
     "nvidia": "NVIDIA",
     "ascend": "Ascend",
@@ -268,6 +264,7 @@
     "SERVER_LISTEN_LOCKOUT": "You are connected through {{address}}, which would no longer serve the console after a restart. Keep it in the console addresses.",
     "SERVER_LISTEN_READ_ONLY": "The listen addresses cannot be changed from the console on this server.",
     "SERVER_RESTART_MANUAL": "Nothing restarts this server automatically. Run on its host: {{command}}",
+    "CLUSTER_DATABASE_LOCAL_WRITE_FAILED": "This member stopped because it could not write its database log in {{path}}. If that disk is full, free space on it; the service starts the member again and it catches up with the cluster.",
     "SERVER_STORAGE_FULL": "The server host's disk is full, so the change was not saved. Free space on the disk holding the server's data directory, then retry.",
     "NODE_LABELS_INVALID": "Invalid node labels: {{detail}}",
     "NODE_REQUIREMENTS_INVALID": "The node requirements are invalid: {{detail}}",
@@ -418,6 +415,7 @@
     "DISTRIBUTED_TP_REQUIRED": "Multi-node deployments need a tensor parallel (TP) degree.",
     "MASTER_PORT_INVALID": "The master port must be between {{minimum}} and {{maximum}}.",
     "DISTRIBUTED_DUPLICATE_NODE": "The distributed node list contains duplicate node “{{node}}”.",
+    "DISTRIBUTED_VENDOR_MISMATCH": "Node “{{node}}” (rank {{rank}}) has {{vendor}} GPUs, rank 0 has {{expected_vendor}}. One multi-node replica cannot span GPU vendors: choose nodes of one vendor.",
     "DISTRIBUTED_NODE_OFFLINE": "Node “{{node}}” is not online.",
     "DISTRIBUTED_PARTITION_BACKEND_UNAVAILABLE": "The dGPU backend {{backend}} chosen for this deployment is unavailable on node “{{node}}”.",
     "PARTITION_RUNTIME_MISSING": "{{backend}} is unavailable on node “{{node}}”: the node has no usable container runtime.",
@@ -520,11 +518,13 @@
     "UPDATE_SOURCES_UNAVAILABLE": "No distribution source served a valid index: {{detail}}. Nothing was changed.",
     "UPDATE_DOWNLOAD_FAILED": "The index is valid, but no distribution source served {{file}} as the index lists it: {{detail}}. Nothing was changed.",
     "UPDATE_NOT_PUBLISHED": "The current channel does not publish this item ({{kind}}).",
+    "UPDATE_NO_CHANNEL": "This edition has no online update channel. Update the server and the official catalogs by uploading their files.",
     "UPDATE_CATALOG_INCOMPATIBLE": "The published inference template catalog uses schema {{schema_version}}; this server supports up to {{supported}}. Upgrade the server first.",
     "OFFICIAL_CATALOG_PACKAGE_REQUIRED": "An official inference template catalog must be a .tar.gz catalog package.",
     "OFFICIAL_CATALOG_NEEDS_NEWER_SERVER": "This inference template catalog requires the latest server. Error: {{error}}",
     "SERVER_UPGRADE_UNAVAILABLE": "This server cannot be upgraded from the console ({{reason}}); run gpuworks upgrade on its host.",
     "SERVER_UPGRADE_ARCHIVE_INVALID": "Not a gpuworks release archive this server can use: {{detail}}",
+    "SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD": "{{release}} does not speak console upgrade protocol {{required}}, so it cannot be installed from this server's console. Nothing was changed. Install this archive from the command line on the server host.",
     "SERVER_ALREADY_AT_RELEASE": "The server already runs {{release}}; there is nothing to upgrade.",
     "SERVER_EDITION_MISMATCH": "{{release}} is the {{release_edition}} edition, but this server runs the {{edition}} edition. Run gpuworks upgrade with --allow-edition-change on the server host.",
     "SERVER_NEWER_THAN_RELEASE": "The server runs {{current}}, which is newer than {{release}} in this channel; it will not be downgraded.",
@@ -803,6 +803,8 @@
     "KV_OFFLOAD_BACKEND_CONFLICTS_ARG": "{{flag}} would replace the {{backend}} connector configuration. Remove {{flag}} from the arguments, or choose the engine's own KV offload.",
     "KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET": "{{backend}} does not run on {{vendor}} nodes. Choose another KV offload or other nodes.",
     "KV_OFFLOAD_BACKEND_TOPOLOGY_UNSUPPORTED": "{{backend}} does not run in this topology ({{nnodes}} nodes, pipeline parallel {{pp}}, data parallel {{dp}}). Change the node count or the parallelism to one this backend supports, or choose another KV offload.",
+    "KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE": "The engine in {{image}} has no $t(deploy:kvTier.{{tier}}). Turn it off, or choose another image.",
+    "KV_OFFLOAD_NEEDS_HMA_OFF": "{{image}} runs KV offload only with the hybrid KV cache manager off, and $t(deploy:hmaSource.{{source}}) keeps it on. Turn KV offload off, or choose another image.",
     "PD_NOT_PD": "This deployment is not a PD deployment.",
     "PD_IMMUTABLE": "The PD mode, a role's TP and the KV load failure policy are fixed when the instances start; clone the deployment to change them.",
     "UNIT_UNKNOWN": "The deployment has no such unit.",
@@ -824,6 +826,7 @@
     "REPLICA_UNIT_NODE_OFFLINE": "Replica {{replica}} names node {{node}}, which is not online.",
     "REPLICA_UNIT_GPUS_INSUFFICIENT": "Node {{node}} has {{available}} GPUs; the replicas listed on it need {{required}}.",
     "REPLICA_UNIT_REQUIREMENTS": "Replica {{replica}} names node {{node}}, which the deployment's node requirements exclude: {{detail}}",
+    "REPLICA_UNIT_VENDOR_MISMATCH": "Replica {{replica}}: node {{node}} (rank {{rank}}) has {{vendor}} GPUs, its other ranks have {{expected_vendor}}. One replica cannot span GPU vendors.",
     "REPLICAS_CHANGED": "The replicas changed while this request was on its way; reload and try again.",
     "REPLICAS_REMOVE_TOO_MANY": "{{count}} instances were named, but only {{maximum}} replicas are removed.",
     "BENCHMARK_INSTANCE_ORIGIN": "A single instance is measured from its own node; choose that node or the gateway.",
@@ -876,6 +879,7 @@
     "AUTO_PLACEMENT_PD_MULTI_NODE": "Automatic placement takes PD instances that fit one node, but the {{role}} role's instances span nodes. Switch to manual placement and name their nodes.",
     "PLACEMENT_GPU_NOT_ON_NODE": "Node {{node}} has no GPU with index {{gpu_index}} (usable GPUs on it: {{node_gpus}}). A GPU index names a card on one node; choose cards on this node again, or leave them for the scheduler.",
     "PLACEMENT_NUMBER_INVALID": "{{field}} must be at least {{minimum}}; the request has {{value}}. Leave a degree out to let the platform choose it.",
+    "PLACEMENT_GPU_DUPLICATE": "{{field}} pins GPU {{gpu}} a second time; pin each card once.",
     "PLACEMENT_PARALLEL_CARDS_MISMATCH": "TP {{tp}} × PP {{pp}} × DP {{dp}} needs {{required}} GPUs, which does not fit the {{gpus}} pinned per node on {{nnodes}} node(s); change the degrees or the pinned cards.",
     "PLACEMENT_MODE_SHAPE": "A single-node deployment states its placement in its node requirements; automatic and manual placement apply to multi-node and PD deployments.",
     "BATCH_NOT_FOUND": "The batch or file was not found, or its output has expired and was deleted.",
@@ -1092,6 +1096,9 @@
     "PLUGIN_APPROVAL_REQUIRED": "Installing {{id}} {{version}} needs your approval of what it asks for (permissions: {{permissions}}; roles: {{roles}}). Nothing was installed; send the upload again with approval {{approve_hash}}.",
     "PLUGIN_HOST_SETUP_REQUIRED": "Plugin {{id}} needs a root setup step: run {{command}}.",
     "PLUGIN_HOST_SETUP_UNSUPPORTED": "Host setup steps are not supported on this platform.",
+    "UNINSTALL_DATABASE_IN_USE": "A running server holds the database, so its resources could not be listed. Stop the server and run uninstall again, or keep the resources explicitly.",
+    "UNINSTALL_DATABASE_NEEDS_CLUSTER_RUNTIME": "The database is replicated, and this gpuworks build cannot read it. Run uninstall with the installed gpuworks binary.",
+    "UNINSTALL_DATABASE_NOT_READ": "The resources in the replicated database could not be read. See the details, or keep the resources explicitly.",
     "PLUGIN_BROKEN": "Plugin {{id}} no longer verifies, so it cannot run. Reinstall it or remove it.",
     "PLUGIN_DISABLED": "Plugin {{id}} is disabled.",
     "PLUGIN_UNINSTALL_CONFIRM_REQUIRED": "Uninstalling {{id}} releases {{held_nodes}} held nodes, affects {{users_affected}} users and locks {{features_locked}} features. Confirm to continue.",
@@ -1231,7 +1238,8 @@
     "APP_INSTANCES_LACK_STORAGE_one": "App {{app}} now keeps data, but instance {{instances}} has no storage. Delete and recreate it with a storage, or keep the earlier declaration.",
     "APP_INSTANCE_LOGS_UNAVAILABLE": "The node of app instance {{id}} could not read its logs.",
     "APPS_NOT_CONFIGURED": "Apps are not available on this server.",
-    "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node."
+    "NODE_DELETE_HAS_APPS": "App instances are placed on this node; delete them before deleting the node.",
+    "IMAGE_DRIVER_TOO_OLD": "Node {{node}} has NVIDIA driver {{driver}}, older than {{minimum_driver}}, which the platform's {{framework}} {{framework_version}} image {{image}} needs; it cannot start there. Upgrade the node's driver or choose another node."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {
@@ -1624,7 +1632,7 @@
     "recentMean": "{{ok}} of the last {{count}} answered in time, {{time}} on average",
     "recentNone": "None of the last {{count}} answered in time",
     "every": "Checked every minute, threshold {{seconds}} s",
-    "noReplicaHelp": "No replica is running awake, so no check was sent",
+    "noReplicaHelp": "No replica is running awake now, so checks are paused",
     "enable": "Health check",
     "threshold": "Threshold",
     "seconds": "s",
@@ -1737,7 +1745,8 @@
     "busyPerRank": "{{n}} lack {{per_rank}} free GPU(s)",
     "no_network": "{{n}} without a compute network",
     "ucx_netlink_hang": "{{n}} have a kernel that hangs UCX, which NIXL uses ({{names}})",
-    "largest": "largest group sharing a network and GPU architecture: {{n}}"
+    "largest": "largest group sharing a network and GPU architecture: {{n}}",
+    "image_driver_too_old": "{{n}} have an NVIDIA driver older than {{minimum_driver}}, which the image needs ({{names}})"
   },
   "peerTransfer": {
     "title": "Peer transfer observation",

@@ -31,6 +31,7 @@ var streamLanes = map[string]string{
 	"StreamStorageUpload":    LaneData,
 	"StreamStorageDownload":  LaneData,
 	"StreamTelemetry":        LaneData,
+	"StreamLaneRetire":       LaneData,
 	"StreamGateway":          LaneData,
 }
 

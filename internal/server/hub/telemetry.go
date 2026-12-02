@@ -47,7 +47,8 @@ func (h *Hub) SetLogIngestWait(wait func(ctx context.Context, nodeUUID string, l
 // the lane closes: StreamTelemetry, which the server advertises with
 // CapTelemetryStream, so an agent never opens one on a server that would
 // leave it unread, and StreamGateway, one per connection an app makes to
-// its gateway endpoint (gateway.go).
+// its gateway endpoint (gateway.go). A stream opened on a retired lane is
+// reset, and a retirement resets both kinds (lane_retire.go).
 //
 // Streams of one batch type are read one after another in the order they
 // were accepted: the agent opens a new one only after the last one failed,
@@ -59,13 +60,34 @@ func (s *Session) acceptDataStreams(data *yamux.Session) {
 		if err != nil {
 			return
 		}
+		if s.laneRetired(data) {
+			// A retired lane takes no new stream (ADR 0096); its agent
+			// opens the stream again on the lane that replaces it.
+			_ = stream.Reset()
+			continue
+		}
 		hdr, ok := s.agentStreamHeader(stream)
 		if !ok {
 			_ = stream.Reset()
 			continue
 		}
 		if hdr.Kind == proto.StreamGateway {
-			s.serveGateway(stream, hdr, &laneStream{Conn: stream, sess: s, ysess: data})
+			// Recorded like any stream but a tunnel, so a retirement of
+			// the lane resets it; refused if the lane retired while the
+			// header was read.
+			ls := &laneStream{Conn: stream, sess: s, ysess: data, reset: make(chan struct{})}
+			if !s.noteLaneStream(data, ls) {
+				_ = stream.Reset()
+				continue
+			}
+			ls.tracked = true
+			s.serveGateway(hdr, ls)
+			continue
+		}
+		// Recorded so a retirement resets it; refused if the lane retired
+		// while the header was read.
+		if !s.noteLaneStream(data, stream) {
+			_ = stream.Reset()
 			continue
 		}
 		s.telMu.Lock()
@@ -77,6 +99,7 @@ func (s *Session) acceptDataStreams(data *yamux.Session) {
 		s.telMu.Unlock()
 		s.hub.trackSessionWork(func() {
 			defer close(done)
+			defer s.dropLaneStream(data, stream)
 			defer stream.Close()
 			if prev != nil {
 				<-prev

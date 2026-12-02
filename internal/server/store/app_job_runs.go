@@ -18,7 +18,7 @@ import (
 // run holds its cards through its own rows (app_job_run_cards, held while
 // it has not ended); the ledger reads them beside the instances
 // (JobRunCardsForNode, JobRunCardsByNode), and an instance is never created
-// on a held card (refuseJobRunCards). See ADR 0096 and ADR 0097.
+// on a held card (refuseJobRunCards). See ADR 0113 and ADR 0114.
 
 // appJobActiveStates are the states of a run that has not ended.
 var appJobActiveStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling}
@@ -152,7 +152,7 @@ func nodeJobCards(db *gorm.DB, nodeID uint) ([]approw.NodeCard, error) {
 	}
 	claimed := map[int]bool{}
 	for _, in := range insts {
-		if !HoldsCardClaim(in.State, in.Phase) {
+		if !proto.InstanceClaimsCards(in.State, in.Phase) {
 			continue
 		}
 		for _, index := range decodeIndexes(in.GPUIndexes) {

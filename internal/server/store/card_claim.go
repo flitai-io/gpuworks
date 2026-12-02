@@ -5,20 +5,7 @@ import (
 	"errors"
 
 	"gorm.io/gorm"
-
-	"gpuworks.ai/gpuworks/internal/proto"
 )
-
-// HoldsCardClaim says an instance in state and phase holds a claim on its
-// cards, awake or asleep. A failed generation outside a sleep is the
-// controller's to remove and holds none; a failed sleep report does, since
-// its engine may still own the card until the agent confirms it stopped.
-// The ledger (planning) and a job run's claim (CreateAppJobRun) ask this one
-// rule, so a card the ledger charges is never given to a job and the other
-// way round.
-func HoldsCardClaim(state, phase string) bool {
-	return state != proto.InstStopped && (state != proto.InstFailed || phase == proto.PhaseSleep)
-}
 
 // ErrCardHeldByJobRun: an instance was to be created on a card a job run
 // holds. The placement that chose the card read the ledger before the run

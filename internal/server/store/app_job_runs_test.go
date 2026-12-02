@@ -17,8 +17,8 @@ import (
 func TestAppJobRunsMigrationAddsTheTablesAndIndexes(t *testing.T) {
 	db := appsDB(t)
 	m := migrationByName(t, "app_job_runs")
-	if m.Version != 255 || LatestMigration() < m.Version {
-		t.Fatalf("app_job_runs is migration %d, want 255 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 260 || LatestMigration() < m.Version {
+		t.Fatalf("app_job_runs is migration %d, want 260 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestAppJobRunsMigrationAddsTheTablesAndIndexes(t *testing.T) {
 		t.Fatal("the held cards' partial unique index is missing")
 	}
 	// A card is held by one run at a time; released rows repeat.
-	for i, row := range []appJobRunCardV255{
+	for i, row := range []appJobRunCardV260{
 		{RunID: "jobrun-000000000001", GPUIndex: 0, NodeID: 1, Held: false},
 		{RunID: "jobrun-000000000002", GPUIndex: 0, NodeID: 1, Held: false},
 		{RunID: "jobrun-000000000003", GPUIndex: 0, NodeID: 1, Held: true},
@@ -53,7 +53,7 @@ func TestAppJobRunsMigrationAddsTheTablesAndIndexes(t *testing.T) {
 			t.Fatalf("insert %d: %v", i, err)
 		}
 	}
-	if err := db.Create(&appJobRunCardV255{RunID: "jobrun-000000000004", GPUIndex: 0, NodeID: 1, Held: true}).Error; err == nil {
+	if err := db.Create(&appJobRunCardV260{RunID: "jobrun-000000000004", GPUIndex: 0, NodeID: 1, Held: true}).Error; err == nil {
 		t.Fatal("a second run held a held card")
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
