@@ -17,10 +17,10 @@ import (
 var (
 	jobRunTaskCols    = taskCols{time: "created_at", id: "id", state: "state", loc: time.UTC}
 	batchTaskCols     = taskCols{time: "created_at", id: "id", state: "status", loc: time.UTC}
-	benchmarkTaskCols = taskCols{time: "created_at", id: "id", state: "state", loc: time.Local, numericID: true}
-	netTestTaskCols   = taskCols{time: "started_at", id: "id", state: "status", loc: time.Local, numericID: true}
-	modelFileTaskCols = taskCols{time: "updated_at", id: "id", state: "state", loc: time.Local, numericID: true, endedByState: true}
-	imageNodeTaskCols = taskCols{time: "updated_at", id: "id", state: "state", loc: time.Local, numericID: true, endedByState: true}
+	benchmarkTaskCols = taskCols{time: "created_at", id: "id", state: "state", loc: time.UTC, numericID: true}
+	netTestTaskCols   = taskCols{time: "started_at", id: "id", state: "status", loc: time.UTC, numericID: true}
+	modelFileTaskCols = taskCols{time: "updated_at", id: "id", state: "state", loc: time.UTC, numericID: true, endedByState: true}
+	imageNodeTaskCols = taskCols{time: "updated_at", id: "id", state: "state", loc: time.UTC, numericID: true, endedByState: true}
 )
 
 // AppJobRunTasks is the window's job runs with their ranks and cards (no
@@ -137,7 +137,7 @@ func (s *Store) AppJobRunList(f approw.JobRunFilter) ([]approw.JobRun, error) {
 		if anchor.ID == "" {
 			return nil, errAppRowNotFound
 		}
-		q = q.Where("(created_at < ? OR (created_at = ? AND id < ?))", anchor.CreatedAt, anchor.CreatedAt, anchor.ID)
+		q = q.Where("(created_at, id) < (?, ?)", anchor.CreatedAt, anchor.ID)
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 201 {

@@ -133,7 +133,7 @@ func (s *Store) JobRunResidencyBetween(nodeIDs []uint, from, until time.Time) ([
 // node index, one of the deployments by primary key.
 func (s *Store) NodeInferenceOccupants(nodeID uint) ([]taskrow.Inference, error) {
 	var rows []Instance
-	if err := s.reader().Select("id", "uuid", "deployment_id", "state", "gpu_indexes", "api_port", "created_at").
+	if err := s.reader().Select("id", "uuid", "deployment_id", "state", "GPUIndexes", "api_port", "created_at").
 		Where("node_id = ?", nodeID).Order("id").Find(&rows).Error; err != nil {
 		return nil, err
 	}

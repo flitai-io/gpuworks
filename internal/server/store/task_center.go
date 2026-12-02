@@ -18,7 +18,8 @@ import (
 // taskCols names how one table is cut into a task window: the time it is
 // ordered by and the zone its writers store that time in (the driver keeps
 // a time as text in the zone it was given, so a bound compares only in the
-// same zone), its ID (numeric or text) and its state column.
+// same zone; every owner here writes UTC), its ID (numeric or text) and its
+// state column.
 type taskCols struct {
 	time, id, state string
 	loc             *time.Location
@@ -49,7 +50,9 @@ func (c taskCols) bound(q *gorm.DB, w taskrow.Window) *gorm.DB {
 	case taskrow.BoundAtOrBefore:
 		return q.Where(c.time+" <= ?", at)
 	case taskrow.BoundTuple:
-		return q.Where("("+c.time+" < ? OR ("+c.time+" = ? AND "+c.id+" < ?))", at, at, c.idParam(w.ID))
+		// A row value, so the planner walks the (time, id) index once
+		// rather than ORing two ranges and sorting what they read.
+		return q.Where("("+c.time+", "+c.id+") < (?, ?)", at, c.idParam(w.ID))
 	}
 	return q
 }
