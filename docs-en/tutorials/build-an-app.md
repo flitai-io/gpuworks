@@ -194,11 +194,19 @@ The instance's `state` goes `pending`, `pulling` (the node pulls the image), `st
 
 ### Health Check: the Platform Probes the Port's Root
 
-On the node, the platform does an HTTP GET of `http://127.0.0.1:<web port><health_path>`, **without the sub-path and without an identity header**; a status below 400 is healthy. An app that only answers at `/app/hello/healthz`, or answers requests without an identity with 401, never passes: the instance stays `starting` (with the message `creating container`) and fails with `APP_UNHEALTHY` after 10 minutes:
+On the node, the platform does an HTTP GET of `http://127.0.0.1:<web port><health_path>`, **without the sub-path and without an identity header**; a status below 400 is healthy. An app that only answers at `/app/hello/healthz`, or answers requests without an identity with 401, never passes: the instance stays `starting`, its step is "waiting for the app to answer its health check", with what the probe saw last below it; after 10 minutes it fails with `APP_UNHEALTHY`, which keeps the last probe result:
+
+```bash
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
+  https://gpuworks.example.com/api/v1/app-instances/app-abae1cd2e387 | jq -c '{state, step, code, probe}'
+```
 
 ```text
-{"state":"failed","code":"APP_UNHEALTHY","message":"the app did not answer on port 28200 within 10m0s"}
+{"state":"starting","step":"awaiting_health","code":"","probe":{"port":28200,"path":"/healthz","status":401,"error":"","hint":"identity"}}
+{"state":"failed","step":"","code":"APP_UNHEALTHY","probe":{"port":28200,"path":"/healthz","status":401,"error":"","hint":"identity"}}
 ```
+
+`status` is the HTTP status of the last answer; when there was none, `error` is the class of the connection error. `hint` is the platform's reading of it, which the console puts into words: 401 or 403 means the health path asks for an identity (`identity`), 404 that it is only answered below the sub-path (`base_path`), and `connection_refused` that nothing listens on the web port — the app listens on a port or address other than `GPUWORKS_WEB_HOST:GPUWORKS_WEB_PORT` (`listen`).
 
 So `main.go` answers the health check both at the port's root and below the sub-path, before it checks any identity:
 
@@ -211,7 +219,7 @@ So `main.go` answers the health check both at the port's root and below the sub-
 		}
 ```
 
-While an instance stays `starting`, run `docker logs gwapp-<instance ID>` on the node to see the app's own log (the container stays on the node after the failure), and `curl http://127.0.0.1:<web port>/healthz` to see what the probe gets; the web port is under Ports on the node in the instance's details.
+The app's own log is on the Logs tab of the instance's details (`GET /api/v1/app-instances/<ID>/logs`). After a failure the container stays on the node, and its log readable, until the node tries again after a backoff, or you restart or delete the instance.
 
 ### When You Change the Code
 
@@ -220,8 +228,10 @@ The development loop is: change the code → build the image → have the platfo
 | What changed | What to do | Result |
 |---|---|---|
 | The content of `compose.yaml` (including `trusted`) | Import it again | Every instance gets a new generation (`generation` plus one) and the node recreates its container from the new content; `recreated` in the response is the number of instances renewed |
-| Only the image, same tag | Importing the same file again does **nothing** (`"recreated":0`); click Restart on the instance | A restart is a new generation and the node recreates the container; a node that already has the tag uses its local image |
+| Only the image, same tag | Importing the same file again does **nothing**: the response carries `notice` (`APP_IMPORT_UNCHANGED`), and the import dialog says nothing was replaced or restarted and offers Restart instances; or click Restart on the instance | A restart is a new generation, and the node recreates the container from the local image the tag names now; a node that already has the tag does not pull it again |
 | The image's tag | Change `image` and import again | The node pulls the new tag |
+| A newly declared `web`, `gateway` or `calls` | Import it again | In the import's own transaction the platform gives the existing instances the ports they need; `recreated_instances` says what each got |
+| A newly declared `x-gpuworks.data` | Import it again | When instances were created without a storage, the import is refused with 409 `APP_INSTANCES_LACK_STORAGE`, listing them: delete them and create them again with a storage, or keep the earlier declaration |
 
 On a single node, `docker compose build` on that node followed by Restart is fastest: the node finds the tag locally and does not pull. With several nodes, other nodes may keep an old image under the same tag and will not pull it again, so change the tag before others use it (see [Packaging and Shipping](#打包与发布)). This is what this tutorial did after fixing the health check:
 
@@ -241,7 +251,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 
 - Apps → Instances lists each instance's state, with the description of its failure code when it failed; the instance's Overview has the web entry, data directories, ports on the node and the generation.
 - A failed instance's `code` is a stable code: `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_PORT_IN_USE`, `APP_START_FAILED`, `APP_UNHEALTHY`, `APP_SPEC_UNRESOLVED`; see [Instance states](../how-to/run-apps.md#实例的状态).
-- The resident service's standard output is the container log: `docker logs gwapp-<instance ID>` on the node. Job run logs are in the console (step 6).
+- The resident service's standard output is the container log: the Logs tab of the instance's details, or `GET /api/v1/app-instances/<ID>/logs` (SSE). Job run logs are in the job run's details (step 6).
 
 ## Step 4: Serve Below a Base Path and Know the User
 
@@ -366,13 +376,13 @@ Creating an instance now **requires a storage**: the console's create dialog gai
 {"code":"APP_STORAGE_UNAVAILABLE","error":"storage 0 cannot hold app hello's data (required)","params":{"app":"hello","reason":"required","storage":0}}
 ```
 
-**Adding data directories to an app that already has instances**: those instances were created without a storage; after the re-import they get a new generation and fail with `APP_MOUNT_FAILED`:
+**Adding data directories to an app that already has instances**: those instances were created without a storage, and the platform cannot choose one for them, so the re-import is refused, installs nothing, and lists the instances that lack a storage:
 
 ```text
-{"state":"failed","code":"APP_MOUNT_FAILED","message":"storage 0 is not configured on this node","generation":3,"storage_id":0}
+{"code":"APP_INSTANCES_LACK_STORAGE","error":"app hello now keeps data, but instance hello was created without a storage: delete and recreate it with a storage, or keep the earlier declaration","instances":[{"id":"app-abae1cd2e387","name":"hello","lacks":["storage"]}],"params":{"app":"hello","count":1,"instances":"hello"}}
 ```
 
-Delete them and create them again with a storage.
+Delete them, import again, then create them again with a storage; or leave `data` out for now. The other way round, adding `gateway`, `calls` or a web interface later needs nothing from you: the import gives the existing instances the ports they need.
 
 Two instances of the same app each have their own instance directory: on a new instance `hello-2`, `GET /api/runs` is `[]` and does not show `hello`'s results; put what all instances should share (a downloaded dataset, say) in `GPUWORKS_APP_DATA`.
 
@@ -523,7 +533,7 @@ The platform reads only `compose.yaml`, so this file never reaches it. A device 
 Error response from daemon: could not select device driver "nvidia" with capabilities: [[gpu]]
 ```
 
-On the platform, GPUs come only from `x-gpuworks.job.gpus`: `min: 1` means at least one card, and the platform grants the chosen **idle** cards to the run **exclusively** — cards of that node that can take work and that no instance or other job run holds — and releases them as soon as the run ends; the card visibility variables (such as `CUDA_VISIBLE_DEVICES`) are set by the platform for the vendor. `min: 0` is a CPU-only job, whose form offers no cards. If none of your nodes has a GPU, change `min` to `0` and import again to finish this step on the platform.
+On the platform, GPUs come only from `x-gpuworks.job.gpus`: `min: 1` means at least one card, and the platform grants the chosen **idle** cards to the run **exclusively** — cards of that node that can take work and that no instance or other job run holds — and releases them as soon as the run ends; the card visibility variables (such as `CUDA_VISIBLE_DEVICES`) are set by the platform for the vendor. `min: 0` makes the cards optional: the form still lists the idle cards, a run with none picked uses the CPU only and can run on a node without a GPU, and cards picked are held exclusively as usual. If none of your nodes has a GPU, change `min` to `0` and import again to finish this step on the platform.
 
 ### Run It on the Platform
 
@@ -584,6 +594,14 @@ A job run canceled while running (`POST /api/v1/app-job-runs/<ID>/cancel`) ends 
 ![The app's page lists the results of the job runs and who is signed in](../assets/screenshots/en/app-tutorial-app-page.png)
 
 **What changes on a real GPU node.** The GPUs column above is 0: the node used for the screenshots had no real GPU device to inject. On an NVIDIA node with the NVIDIA Container Toolkit, the platform injects the chosen card into the container, the job's first line lists the `/dev/nvidia<N>` it can see, and the GPUs column is the number of cards granted; while the run lasts the card takes no inference placement, and it is released as soon as the run ends.
+
+**Opening the results of one run.** The example's resident service has a page `run` that takes a parameter `id` (step 7); the job ends with:
+
+```yaml
+        result_page: run
+```
+
+and the platform fills that parameter with the run's ID (`GPUWORKS_JOB_RUN_ID` inside the job, which also names the result file): the job run carries `result_url`, and Open results in the job run's details opens `/apps/open/hello/run?id=<job run ID>` directly; without it, it opens the instance's home page. The page must take exactly one required `string` parameter, or lint reports `APP_JOB_RESULT_PAGE_PARAMS`; a name that is not a declared page is `APP_JOB_RESULT_PAGE_UNKNOWN`.
 
 ## Step 7: Optional Capabilities
 
@@ -717,7 +735,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 **Images.**
 
 - `image` is a literal reference the nodes must be able to pull: put it in a registry the nodes can reach (a public registry or your own), and in offline environments configure a source in the pull settings. When it cannot be pulled, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. The top-level `x-gpuworks.image_sources` can list other pull addresses for the same images.
-- Use immutable version tags (`0.1.0`, `0.1.1`), not `latest`, and never overwrite a tag you have shipped: a node that already has a tag uses its local copy and does not pull again.
+- Use immutable version tags (`0.1.0`, `0.1.1`), a new one for every build, not `latest`, and never overwrite a tag you have shipped: a node that already has a tag uses its local copy and does not pull again, so other nodes keep running the old image.
 - The resident service and the jobs can share one image (the example does) and tell their roles apart by `command`.
 
 **Versions.** An app is installed by its `name`, and importing a file of the same name replaces it: when the content changed, instances get a new generation and their containers are recreated; job runs not yet started fail with `APP_JOB_CONTENT_CHANGED`, while those already running are not affected. Shipping a new version = push the image under a new tag + change `image` + import again.
@@ -747,13 +765,13 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 | `APP_KEY_UNSUPPORTED` | A compose key the platform does not accept (`depends_on`, `healthcheck`, `restart`, `networks`, `ipc` and others) | Replace it as [App Format](../reference/app-format.md#服务字段) says; a health check is `x-gpuworks.web.health_path` |
 | Import returns 409 `APP_BUILTIN` | Same name as a built-in app | Change `name` |
 | Creating an instance returns 400 `APP_STORAGE_UNAVAILABLE` | The app keeps data and no storage was chosen, or the storage does not qualify (`reason`) | Choose an enabled storage; an app that only accepts shared storage needs a shared one |
-| Instance stays `starting`, then `APP_UNHEALTHY` after 10 minutes | The health check did not answer 2xx/3xx: the path is only below the sub-path, requires an identity, or the process does not listen on `GPUWORKS_WEB_HOST:GPUWORKS_WEB_PORT` | Answer `health_path` at the port's root without checking identity; see the app's log with `docker logs gwapp-<instance ID>` |
+| Instance stays `starting` (waiting for the health check), then `APP_UNHEALTHY` after 10 minutes | The health check did not answer 2xx/3xx: the probe saw 401/403 (the path requires an identity), 404 (it is only answered below the sub-path) or a refused connection (the process does not listen on `GPUWORKS_WEB_HOST:GPUWORKS_WEB_PORT`) | Answer `health_path` at the port's root without checking identity; read the app's log on the Logs tab of the instance's details |
 | Instance `APP_IMAGE_PULL_FAILED` | The node cannot pull the image | Push it to a registry the node reaches, or configure a pull source; for single-node development, build on the node first |
-| Instance `APP_MOUNT_FAILED`, `storage 0 is not configured on this node` | The app gained data directories and the instance was created earlier without a storage | Delete the instance and create it again with a storage |
-| Instance `APP_START_FAILED` | The container does not start or exits at once | `docker logs gwapp-<instance ID>`; check `command` and the image |
+| Import answers 409 `APP_INSTANCES_LACK_STORAGE` | The app gained data directories and the instances listed were created without a storage | Delete those instances and create them again with a storage, or keep the earlier declaration |
+| Instance `APP_START_FAILED` | The container does not start or exits at once | The Logs tab of the instance's details; check `command` and the image |
 | Instance `APP_PORT_IN_USE` | Another process on the node holds the port the platform assigned | Stop the process that holds the port, then restart the instance |
-| Instance `APP_SPEC_UNRESOLVED` | The file cannot be turned into what the node runs, for example an older instance without an endpoint port after `calls` was added | Delete the instance and create it again |
-| Changed the image, re-imported, nothing changed | The file's content did not change, so the import does nothing | Restart the instance; or change the tag and `image` and import again |
+| Instance `APP_SPEC_UNRESOLVED` | The file cannot be turned into what the node runs | Fix the file as the failure code says and import it again |
+| Changed the image, re-imported, nothing changed | The file's content did not change, so the import does nothing (`APP_IMPORT_UNCHANGED`) | Restart instances from the import dialog; before others use it, change the tag and `image` and import again |
 | Page returns 401 `missing or invalid identity header` | The request did not come through the platform's entry, or the header expired | Open it from the console; for local tests sign a header yourself or leave the secret empty |
 | Opening the page shows a 503 page | The instance is not running | Check the instance's state and failure code |
 | Job run fails with `APP_JOB_EXITED` | The job exited non-zero | Read the job run's log; this is the app's own verdict |
@@ -791,24 +809,24 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 04f933f9d420257368530d6dd2dc5c790ab64536ae50b33e042a07108e50b8ba ### Import -->
 <!-- translation-source-sha256: d03d9cb59add8e48996e4a6eec57d372da0cc04b461299cea971d6f188db1c59 ### Trust Decides the Entry -->
 <!-- translation-source-sha256: ff78f148800d53dfc3b82de22d1bfa5a988c5943821faa7438d771468e149d54 ### Create an Instance and Open It -->
-<!-- translation-source-sha256: e88223f8a9c22fd1730c2cc60bad25836fc8f6a870c610b93e66fd38d189c03f ### Health Check: the Platform Probes the Port's Root -->
-<!-- translation-source-sha256: 5b4ec2ec467e4832f4f498e68660cd732b5b074dd276369f64ee73235643f24b ### When You Change the Code -->
-<!-- translation-source-sha256: 895127c9f92662fc5cdda84126575a00b1e7c4531482036dd9ca696cb9c6ed6e ### Where States, Logs and Failure Codes Show -->
+<!-- translation-source-sha256: 794c74af806f6b2a6701d6d0dac4f5715ad728ca3f37e771acee8676f27f4958 ### Health Check: the Platform Probes the Port's Root -->
+<!-- translation-source-sha256: 8fa9b67e4240135b7d9862616f5d13172cf41142b3f770184907028b5dbc936c ### When You Change the Code -->
+<!-- translation-source-sha256: e23fe2a1ee1def402d9ecacd8e9c6603db475b1ea2b2da9890c80b7d68c52bb3 ### Where States, Logs and Failure Codes Show -->
 <!-- translation-source-sha256: 3d9d514d792b451046203aa46cc0653c1847c59d0f64a6be561e90ae68ab143b ## Step 4: Serve Below a Base Path and Know the User -->
 <!-- translation-source-sha256: 01b8a425eef25bac4325c2cf451266a7b1b066d3aceca09fc4169292b7d0dc03 ### The Base Path -->
 <!-- translation-source-sha256: 3969d85317ac93fadfac88434e214ceed14bd258bf39b217272ad9634648aa6f ### The Identity Header -->
 <!-- translation-source-sha256: 6df5ad6abf54a0cddb9e65533574ca2d80e19af5a23d04e9f7af80c89a8be3c2 ### When the Secret Is Empty -->
-<!-- translation-source-sha256: 7bdd827fe71714e207e68dc756a8eb8bdc25cc584c3563a056ab904e9b3073ba ## Step 5: Keep Data -->
+<!-- translation-source-sha256: 4897fb9ab1e6ae056edc2f91d01fdc33c0d40542e2ead55fc55888b7917340d9 ## Step 5: Keep Data -->
 <!-- translation-source-sha256: cf7f9407506ebe3c494be090cd30816789728c9756d9edec063da2a2d12f126f ## Step 6: Add a Job -->
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
-<!-- translation-source-sha256: 1e6cbd7f3d37b49760f7a3c73f232850e352269a16d12dc84e4f35b6a3069716 ### GPUs: Device Stanzas and the Platform's Grant -->
-<!-- translation-source-sha256: a812fdf308b9d668f7801eaccb6ab7dcea343901630d8e484b5a8c35f766174e ### Run It on the Platform -->
+<!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0121e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
+<!-- translation-source-sha256: a504574b29bead6259f4853e32bd1ab7c2b32b3a14977038929a4ab4d9206a7a ### Run It on the Platform -->
 <!-- translation-source-sha256: a6305c97bfc98b694f8e17ef5929f7b4ca294d816b49c0358b8000c1a68082fd ## Step 7: Optional Capabilities -->
 <!-- translation-source-sha256: 9af0fd24244af3f397b8481947cea2763d31e324b474cc521e365c802dbb04d5 ### Calling Deployed Models -->
 <!-- translation-source-sha256: 6ddc2d4851aceae4293b11c9c0758aa101a03ead889838b7e62dbf847d48d87a ### Multi-Node Jobs and shm_size -->
 <!-- translation-source-sha256: 51a3963e7869d196a03b0a3a5d4a7798911a1f93263e8ac24964d4c46ac5b71e ### Offering an API and Pages to Other Apps -->
 <!-- translation-source-sha256: 2ff242718fc9fe11206c8bbf68684d8749ab9f29dd31c0a80dd72ce3e3f9d0ed ### Calling Another App -->
-<!-- translation-source-sha256: 857f0cb451d7c14a2799639917fcb7da0fb2b80fc2659e90d2ff980ee632e672 ## Packaging and Shipping -->
-<!-- translation-source-sha256: e0daacb38aec75c83f25bf36a90a9d6858e12cfeecce4cf7268af64add65efa8 ## Troubleshooting -->
+<!-- translation-source-sha256: a7aa588d43cfc039c2f01571cb41e8752563c1b7c4f35325c130fab161a2cd7b ## Packaging and Shipping -->
+<!-- translation-source-sha256: 282af9624e4d586ff9a3ba7d374832c4e0196036660a15978ebbfb6f2142dade ## Troubleshooting -->
 <!-- translation-source-sha256: 80f82ee86a51fb828949b9f3c55609d941be12cbe85ba999b902dfdceac4f6ba ## What the Platform Will Not Do for You -->
 <!-- translation-source-sha256: b6f1dddef576a81f88b651ac0b672de2b5f029dec5d28b43520ce50021c4e938 ## Next Steps -->

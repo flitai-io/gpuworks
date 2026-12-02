@@ -60,7 +60,7 @@ Refused top-level keys:
 
 | Key | Resident service | Job | Description |
 |---|---|---|---|
-| `image` | Required | Required | Literal, no variables or whitespace |
+| `image` | Required | Required | Literal, no variables or whitespace. A node that holds the tag does not pull it again, so give every build a new tag (such as `:0.1.1`); a tag that gets overwritten, like `latest`, is not pulled again, and an image rebuilt under the same tag reaches an instance only on a node where it was rebuilt, after the instance restarts |
 | `command`, `entrypoint` | Optional | Optional | A list or one string. A string is split the way compose splits it (no shell runs it): single quotes keep text literally, double quotes group, a backslash escapes the next character; an unquoted `;`, `&`, `\|`, `<`, `>`, `` ` ``, `(` or `)` is an error; for a shell write `["sh", "-c", "..."]` |
 | `environment` | Optional | Optional | A mapping or a `NAME=value` list; every variable needs a value (the platform passes no host environment), names may not repeat, and `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `DOCKER_HOST` and the proxy variables the platform injects may not be set |
 | `volumes` | Optional | Optional | Binds platform data directories only, see [Data Directories](#数据目录) |
@@ -130,7 +130,7 @@ The platform owns these directories: before starting a container the node create
 
 | Field | Resident service | Job | Description |
 |---|---|---|---|
-| `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy), which the node probes at the root of the web port, without `GPUWORKS_BASE_PATH` and without an identity header; a status below 400 is healthy, and a new container not healthy within 10 minutes fails with `APP_UNHEALTHY`; `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it; `pages`: pages that open with parameters, see [web.pages](#webpages) |
+| `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy), which the node probes at the root of the web port, without `GPUWORKS_BASE_PATH` and without an identity header; a status below 400 is healthy. While it waits the instance is `starting` with the step "waiting for the app to answer its health check" and what the probe saw last (an HTTP status or the class of a connection error); a new container not healthy within 10 minutes fails with `APP_UNHEALTHY`, which keeps the last probe result; `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it; `pages`: pages that open with parameters, see [web.pages](#webpages) |
 | `gateway` | Optional | Optional | `true` gives the service a model gateway address and key (the `GPUWORKS_GATEWAY_*` variables) |
 | `api` | Optional | Refused | HTTP APIs the service offers other apps; needs `web`; see [api](#api) |
 | `calls` | Optional | Refused | `true` lets the service call other apps' APIs through the platform (the `GPUWORKS_APPS_*` variables); see [calls](#calls) |
@@ -213,10 +213,11 @@ The parameters reach the page as its query: the platform checks the given values
 |---|---|
 | `title` | Required, `{en, zh}` |
 | `description` | Optional, `{en, zh}` |
-| `gpus` | `{min: integer, exclusive: true}`. `min` defaults to 1, `0` is a CPU-only job; GPUs are always exclusive, `exclusive` may be left out and can only be `true` (`false` is `APP_GPUS_SHARED`: shared GPUs are not supported) |
+| `gpus` | `{min: integer, exclusive: true}`. `min` defaults to 1 and is how many cards a run (each rank of a run over several nodes) holds at least; `0` makes the cards optional: a run with none picked uses the CPU only and can run on a node without a GPU, and cards picked are held exclusively; GPUs are always exclusive, `exclusive` may be left out and can only be `true` (`false` is `APP_GPUS_SHARED`: shared GPUs are not supported) |
 | `network` | Optional, only `host`; required when `nodes.max` is above 1 |
 | `nodes` | Optional, `{min, max}`: how many nodes one run may span, see [Multi-Node Jobs](#多节点任务). Without it the job is `{min: 1, max: 1}` |
 | `params` | Optional, a list of parameters, see below |
+| `result_page` | Optional, the `key` of the page in the resident service's [`web.pages`](#webpages) that shows one run. That page must take exactly one parameter, a required `string`: the platform fills it with the run's ID (`GPUWORKS_JOB_RUN_ID` inside the job), and Open results in the console opens `/apps/open/<instance name>/<key>?<param>=<run ID>` directly. A name that is not a declared page is `APP_JOB_RESULT_PAGE_UNKNOWN`, a page whose parameters do not fit is `APP_JOB_RESULT_PAGE_PARAMS`. So the app keeps each run's results under `GPUWORKS_JOB_RUN_ID` |
 
 A parameter reaches the job through the environment variable of the same name:
 
@@ -367,13 +368,13 @@ Each time the platform runs a job (a **job run**) it does so for an app instance
 - **Data directories**: `${GPUWORKS_APP_DATA}` and `${GPUWORKS_INSTANCE_DATA}` take that instance's values, the very directories its resident service binds, so the resident service sees what the job writes. When the instance's data is on a local storage, its jobs run only on the instance's node.
 - **Parameters**: the form's values (a parameter left out takes its declared default) are substituted for `${NAME}` in the file, and every parameter is also an environment variable of its own name in the container, whether or not the file's `environment` names it.
 - **Environment the platform adds**: `GPUWORKS_JOB_RUN_ID` is the job run's ID, for naming what the job writes into the data directory; the node's proxy (`HTTP_PROXY` and the others, `NO_PROXY` always holding the loopback) and `TZ` are set as well. The card visibility variables (`CUDA_VISIBLE_DEVICES`, `ASCEND_VISIBLE_DEVICES` and the like) are set by the platform for the node's vendor; the container sees only the cards it was given.
-- **GPUs**: the platform gives the job the chosen idle cards exclusively and injects the devices as the node's vendor needs. The file's device declarations (`deploy.resources.reservations.devices`, `gpus`, `devices`, `runtime`) are ignored. A job uses only the cards it was given.
+- **GPUs**: the platform gives the job the chosen idle cards exclusively and injects the devices as the node's vendor needs. The file's device declarations (`deploy.resources.reservations.devices`, `gpus`, `devices`, `runtime`) are ignored. A job uses only the cards it was given. A job with `gpus.min: 0` may be run with no card: such a run holds none, gets no device, and can run on a node without a GPU; cards picked are held exclusively as usual.
 - **Network**: with `x-gpuworks.job.network: host` the job uses the node's host network, otherwise the container runtime's default network.
 - **Shared memory**: when the service writes `shm_size`, the container's `/dev/shm` is set to it.
 - **Several nodes**: a job whose `nodes.max` is above 1 may run across nodes, see [Multi-Node Jobs](#多节点任务); one container runs on each node, with its own rank values substituted.
 - **Exit code**: the exit code is the result: 0 succeeds, anything else fails (`APP_JOB_EXITED`, with `exit_code`); a job killed for running out of memory is `APP_JOB_OOM_KILLED`. There is no health probe, and the platform does not restart it.
 - **Cancel**: the platform sends the container's main process SIGTERM, then SIGKILL after 30 seconds. To save progress on a cancel, handle SIGTERM and exit within the 30 seconds; as the container's process 1, a program that does not handle SIGTERM is not ended by it and waits for SIGKILL.
-- **Results**: written into the data directory. The platform records only the exit code and the container's logs (readable until the job run is deleted); the app's own page shows the results.
+- **Results**: written into the data directory, named by `GPUWORKS_JOB_RUN_ID`. The platform records only the exit code and the container's logs (readable until the job run is deleted); the app's own page shows the results, and for a job that declares `result_page` the console's Open results opens the page that shows that one run.
 - A job that asks for access to deployed models (`x-gpuworks.gateway: true`) cannot run on the platform yet.
 
 ## Complete Example
@@ -509,6 +510,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` above 1 without `network: host` |
 | `APP_RANK_VARIABLE_SINGLE_NODE`, `APP_RANK_DEFAULT` | A rank variable referenced by the resident service or a single-node job; a default of `NNODES` other than `1` or of `NODE_RANK` other than `0` |
 | `APP_PARAM_NAME_RANK_VARIABLE` | A parameter named like a rank variable |
+| `APP_JOB_RESULT_PAGE_UNKNOWN`, `APP_JOB_RESULT_PAGE_PARAMS` | `result_page` is not a page of the resident service's `web.pages`; that page does not take exactly one required `string` parameter (params `job`, `page`) |
 | `APP_SHM_SIZE_INVALID`, `APP_SHM_SIZE_RANGE` | A `shm_size` that is not a compose size, is 0, or exceeds 64 GiB |
 | `APP_PARAM_NAME`, `APP_PARAM_NAME_RESERVED`, `APP_PARAM_DUPLICATE`, `APP_PARAM_TYPE` | A parameter name that breaks the rule, starts with `GPUWORKS_` or repeats; a wrong type |
 | `APP_PARAM_DEFAULT`, `APP_PARAM_DEFAULT_RANGE`, `APP_PARAM_DEFAULT_OPTION` | A default that does not parse as its type, lies out of range, or is not an option |
@@ -525,24 +527,24 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 <!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
-<!-- translation-source-sha256: 6832c1ebb5a85d8aa313aa867d7452009e3a19c26137c5eba65d7b08a5e02e74 ## Service Fields -->
+<!-- translation-source-sha256: 82b375ed805fcf42755074e6ed6ccba31663fabb37f3b7cbc3de637ea39d1ec1 ## Service Fields -->
 <!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
-<!-- translation-source-sha256: d6e1c34a31f934817d43e63803176e81676ce538a5f6cd1695dc626416363c61 ## Service x-gpuworks -->
+<!-- translation-source-sha256: 9b56de3594872ace42b9a136c4ace63bdf4e74ebed629878a727bd57e307ffd5 ## Service x-gpuworks -->
 <!-- translation-source-sha256: ac59cc7a7ec232fd6f0036253e588434565d36c02dbd312f47272d0e7c39d3f7 ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->
 <!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->
-<!-- translation-source-sha256: 82d4b949d8658f2275ca5d47970bf02ecdbbd8e2805f7eb1974ae22e2fe734c3 ## Job x-gpuworks.job -->
+<!-- translation-source-sha256: 36ba5a29ec2c2b21e2e8d81f057ff5902b65805b19ca84379016b61bfba72a85 ## Job x-gpuworks.job -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
 <!-- translation-source-sha256: 00f670d9aa676a0da829e99edd52b9b00ed6f566ed19b421ffc0b22a2e3d893f ## Variables -->
 <!-- translation-source-sha256: 175f4184d3b8f441ffcf0ec52cf98278bf171afbbce93e9765a26a3e19655dcb ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
-<!-- translation-source-sha256: 044667a9059f58b2318020fba76de9e2a40c03e6ef3f2da2713392bf469d6994 ## How a Job Runs on the Platform -->
+<!-- translation-source-sha256: c3a12f813046dfc41e3677e7951659242b63094e0b2b01d33c0ee31781a5cc06 ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
-<!-- translation-source-sha256: 8247bed93c24da1d435356d9ae117a5611396f7224d02bd48080d72ae0c4ed5f ## Problem Codes -->
+<!-- translation-source-sha256: aac24e35c6cc0215bf7869c4170efd253961d7ce59e70e3f601a6b871d942d25 ## Problem Codes -->

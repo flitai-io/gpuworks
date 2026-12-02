@@ -60,7 +60,7 @@
 
 | 键 | 常驻服务 | 任务 | 说明 |
 |---|---|---|---|
-| `image` | 必填 | 必填 | 字面值，不能含变量或空白 |
+| `image` | 必填 | 必填 | 字面值，不能含变量或空白。节点上已有这个 tag 时不再拉取，所以每次构建换一个 tag（如 `:0.1.1`）；`latest` 这类会被覆盖的 tag 不会被重新拉取，同一个 tag 重建后，只有本机已重建的节点在实例重启后用上它 |
 | `command`、`entrypoint` | 可选 | 可选 | 列表或单个字符串。字符串按 compose 的规则分词（不经过 shell）：单引号原样、双引号成组、反斜杠转义下一个字符；未加引号的 `;`、`&`、`\|`、`<`、`>`、`` ` ``、`(`、`)` 报错，需要 shell 就写 `["sh", "-c", "..."]` |
 | `environment` | 可选 | 可选 | 映射或 `NAME=value` 列表；每个变量都要有值（平台不透传宿主机环境），名字不能重复，不能设平台注入的 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`DOCKER_HOST` 和代理变量 |
 | `volumes` | 可选 | 可选 | 只能绑定平台数据目录，见[数据目录](#数据目录) |
@@ -130,7 +130,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 | 字段 | 常驻服务 | 任务 | 说明 |
 |---|---|---|---|
-| `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康），节点在网页端口的根上探测它，不加 `GPUWORKS_BASE_PATH`、不带身份头，状态码小于 400 算健康，新容器 10 分钟内不健康以 `APP_UNHEALTHY` 失败；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读；`pages`：可带参数打开的页面，见 [web.pages](#webpages) |
+| `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康），节点在网页端口的根上探测它，不加 `GPUWORKS_BASE_PATH`、不带身份头，状态码小于 400 算健康，等待期间实例的状态是 `starting`，步骤是「等待应用回答健康检查」并带上探测最近一次看到的结果（HTTP 状态码或连接错误的类别），新容器 10 分钟内不健康以 `APP_UNHEALTHY` 失败，失败里带着最后一次的探测结果；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读；`pages`：可带参数打开的页面，见 [web.pages](#webpages) |
 | `gateway` | 可选 | 可选 | `true` 时平台给服务一个模型网关地址和 key（`GPUWORKS_GATEWAY_*` 变量） |
 | `api` | 可选 | 拒绝 | 服务给其他应用调用的 HTTP API，需要 `web`，见 [api](#api) |
 | `calls` | 可选 | 拒绝 | `true` 时服务可以经平台调用其他应用的 API（`GPUWORKS_APPS_*` 变量），见 [calls](#calls) |
@@ -213,10 +213,11 @@ services:
 |---|---|
 | `title` | 必填，`{en, zh}` |
 | `description` | 可选，`{en, zh}` |
-| `gpus` | `{min: 整数, exclusive: true}`。`min` 默认 1，`0` 表示只用 CPU 的任务；GPU 总是独占的，`exclusive` 可以不写，写了只能是 `true`（`false` 报 `APP_GPUS_SHARED`，共享 GPU 不支持） |
+| `gpus` | `{min: 整数, exclusive: true}`。`min` 默认 1，是一次执行（多节点时每个 rank）至少拿到的卡数；`0` 表示卡是可选的：不选卡就只用 CPU 运行，没有 GPU 的节点也能接，选了的卡照样独占；GPU 总是独占的，`exclusive` 可以不写，写了只能是 `true`（`false` 报 `APP_GPUS_SHARED`，共享 GPU 不支持） |
 | `network` | 可选，只能是 `host`；`nodes.max` 大于 1 时必填 |
 | `nodes` | 可选，`{min, max}`：一次运行可以跨多少个节点，见[多节点任务](#多节点任务)。不写等于 `{min: 1, max: 1}` |
 | `params` | 可选，参数列表，见下表 |
+| `result_page` | 可选，常驻服务 [`web.pages`](#webpages) 里展示一次执行结果的页面的 `key`。这个页面必须恰好有一个参数，而且是必填的 `string`：平台把执行 ID（任务里的 `GPUWORKS_JOB_RUN_ID`）填进去，控制台的「打开结果」直接打开 `/apps/open/<实例名>/<key>?<参数>=<执行 ID>`。名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`，页面参数不合要求报 `APP_JOB_RESULT_PAGE_PARAMS`。所以应用要按 `GPUWORKS_JOB_RUN_ID` 保存每次执行的结果 |
 
 参数经同名的环境变量传给任务：
 
@@ -367,13 +368,13 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 - **数据目录**：`${GPUWORKS_APP_DATA}` 与 `${GPUWORKS_INSTANCE_DATA}` 取这个实例的值，与它的常驻服务绑定的是同一个目录，所以常驻服务能看到任务写下的结果。实例数据在本地存储上时，任务只能在实例所在的节点上运行。
 - **参数**：表单给的值（没给的取声明的默认值）代入文件里的 `${参数名}`，并且每个参数都以同名环境变量出现在容器里，不论文件的 `environment` 有没有写它。
 - **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
-- **GPU**：平台把选定的空闲卡独占分给它，按节点厂商的方式注入设备。文件里的设备声明（`deploy.resources.reservations.devices`、`gpus`、`devices`、`runtime`）被忽略。任务只能使用分给它的卡。
+- **GPU**：平台把选定的空闲卡独占分给它，按节点厂商的方式注入设备。文件里的设备声明（`deploy.resources.reservations.devices`、`gpus`、`devices`、`runtime`）被忽略。任务只能使用分给它的卡。`gpus.min: 0` 的任务可以不选卡：这样的执行不占卡、不注入任何设备，也能在没有 GPU 的节点上运行；选了卡就照常独占。
 - **网络**：`x-gpuworks.job.network: host` 时使用节点的主机网络，否则使用容器运行时的默认网络。
 - **共享内存**：服务写了 `shm_size` 就按它设置容器的 `/dev/shm`。
 - **多节点**：`nodes.max` 大于 1 的任务可以跨节点运行，见[多节点任务](#多节点任务)；每个节点上各运行一个容器，代入各自的 rank 值。
 - **退出码**：退出码就是结果，0 为成功，其他为失败（`APP_JOB_EXITED`，带 `exit_code`）；因内存超限被杀是 `APP_JOB_OOM_KILLED`。没有健康检查，平台也不重启它。
 - **取消**：平台向容器的主进程发 SIGTERM，等 30 秒后发 SIGKILL。要在取消时保存进度，处理 SIGTERM 并在 30 秒内退出；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。
-- **结果**：写进数据目录。平台只记录退出码和容器日志（日志在任务执行被删除之前一直可读），结果由应用自己的页面展示。
+- **结果**：写进数据目录，按 `GPUWORKS_JOB_RUN_ID` 命名。平台只记录退出码和容器日志（日志在任务执行被删除之前一直可读），结果由应用自己的页面展示；任务声明了 `result_page` 时，控制台的「打开结果」直接打开展示这一次执行的页面。
 - 要访问已部署模型的任务（`x-gpuworks.gateway: true`）暂时还不能在平台上运行。
 
 ## 完整示例
@@ -509,6 +510,7 @@ gpuworks app lint DIR
 | `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` 大于 1 却没有写 `network: host` |
 | `APP_RANK_VARIABLE_SINGLE_NODE`、`APP_RANK_DEFAULT` | 常驻服务或单节点任务引用了 rank 变量；`NNODES` 的默认值不是 `1` 或 `NODE_RANK` 的不是 `0` |
 | `APP_PARAM_NAME_RANK_VARIABLE` | 参数取了 rank 变量的名字 |
+| `APP_JOB_RESULT_PAGE_UNKNOWN`、`APP_JOB_RESULT_PAGE_PARAMS` | `result_page` 不是常驻服务 `web.pages` 里的页面、那个页面不是恰好一个必填的 `string` 参数（参数 `job`、`page`） |
 | `APP_SHM_SIZE_INVALID`、`APP_SHM_SIZE_RANGE` | `shm_size` 不是 compose 的大小写法、为 0 或超过 64 GiB |
 | `APP_PARAM_NAME`、`APP_PARAM_NAME_RESERVED`、`APP_PARAM_DUPLICATE`、`APP_PARAM_TYPE` | 参数名不合规则、以 `GPUWORKS_` 开头、重复，类型不对 |
 | `APP_PARAM_DEFAULT`、`APP_PARAM_DEFAULT_RANGE`、`APP_PARAM_DEFAULT_OPTION` | 默认值不能按类型解析、超出范围、不在选项里 |

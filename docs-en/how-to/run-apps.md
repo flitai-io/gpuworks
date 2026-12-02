@@ -28,7 +28,9 @@ The Apps page, under Inference Services in the side menu, has two tabs:
 `POST /api/v1/app-catalog` with `{"compose": "<the whole compose file>", "trusted": false}`:
 
 - The file is checked against the [App Format](../reference/app-format.md), the same check `gpuworks app lint` runs. A file with problems installs nothing and answers 422 `APP_FILE_INVALID`; `problems` lists each problem with where it is (`path`, `line`, `column`), its stable code (such as `APP_SCHEMA_UNSUPPORTED`), its parameters and an English message.
-- The app is installed under the file's `name`; an app of the same name an administrator imported is replaced. When the content changed, every instance of the app gets a new generation (`generation` plus one) and its node recreates the container from the new content: edit the file and import it again, which is the loop for developing an app. An import that changes nothing does nothing.
+- The app is installed under the file's `name`; an app of the same name an administrator imported is replaced. When the content changed, every instance of the app gets a new generation (`generation` plus one) and its node recreates the container from the new content: edit the file and import it again, which is the loop for developing an app. The response's `recreated_instances` lists the instances renewed, by name.
+- What the new content needs and the platform can supply by itself, it gives the existing instances in the same transaction: when `web`, `gateway` or `calls` is newly declared and an instance lacks the matching port, it gets a web port or a node-local endpoint port on its node, picked by the same rules as at instance creation, and `recreated_instances[].assigned` says which (`web_port`, `endpoint_port`); every instance has had its gateway key since it was created. What the platform cannot supply makes the import fail: new content that keeps data (`x-gpuworks.data`) while instances were created without a storage answers 409 `APP_INSTANCES_LACK_STORAGE`, with each such instance under `instances`, and installs nothing — delete those instances and create them again with a storage, or keep the earlier declaration. Removing `data`, `gateway` or `calls` needs nothing; the instances keep the storage and ports they hold.
+- An import that changes nothing does nothing and restarts no instance: the response carries `notice` (code `APP_IMPORT_UNCHANGED`) and `restart_instances` (the instances a restart would recreate). A node that holds the image's tag does not pull it again, so an image rebuilt under the same tag runs only after the instance restarts, and only on a node where it was rebuilt; the console's import dialog offers Restart instances. Give an image you ship to others a new tag for every build.
 - `trusted` says the app is trusted: only a trusted app whose resident service declares `web.base_path: true` has its web interface served below a path of the console's own origin (entry mode `path`); every other app with a web interface gets a port of its own (entry mode `port`). The entry mode is derived by the platform, never stored; see `entry_mode` in the app list.
 - A builtin app shipped with the platform (`source: builtin`) can be neither replaced nor deleted; importing one of its name answers 409 `APP_BUILTIN`. Import your version under another name.
 
@@ -95,13 +97,21 @@ Each entry is `IP:port` or `IP:start-end`, ports 1024 or above, at most 100 in a
 - `node_offline`: its node is offline; the instance stays on that node (its data may be there) and is `pending` again once the node returns;
 - what the node reports: `pulling` (the image, `progress` from 0 to 1), `starting`, `running`, `stopped`, `failed`, `removing`.
 
-When `failed`, `code` is a stable code and `message` the English detail: `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_PORT_IN_USE`, `APP_START_FAILED`, `APP_UNHEALTHY` and `APP_RUNTIME_UNSUPPORTED` come from the node; `APP_SPEC_UNRESOLVED` (the app file could not be turned into what the node runs) is set by the platform. One instance's detail also has `access` (the gateway address and the key, masked) and `data_dirs` (the storage directories bound into the container).
+While `starting`, `step` says what the node is doing: `creating_container`, or `awaiting_health` (the container runs; the node probes `health_path` at the root of the web port, without the sub-path and without an identity). While it waits for the health check, `probe` is `{port, path, status, error, hint}`: `status` is the HTTP status of the last answer, and when there was none `error` is the class of the connection error (`connection_refused`, `connection_reset`, `timeout`, `other`); `hint` is the platform's reading of it, which the console words: `identity` (401/403: the health path asks for an identity the probe never sends), `base_path` (404: the health check is answered only below the sub-path), `listen` (refused: nothing listens on the web port; the app listens on another port or address), `slow` (a timeout).
+
+When `failed`, `code` is a stable code and `message` the English detail: `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_PORT_IN_USE`, `APP_START_FAILED`, `APP_UNHEALTHY` and `APP_RUNTIME_UNSUPPORTED` come from the node; `APP_SPEC_UNRESOLVED` (the app file could not be turned into what the node runs) is set by the platform. `APP_UNHEALTHY` (no passing health check within 10 minutes) keeps the last `probe`. One instance's detail also has `access` (the gateway address and the key, masked) and `data_dirs` (the storage directories bound into the container).
+
+A failed container stays on the node so its log can be read: it is replaced when the node tries again after a backoff or the instance restarts, and removed when the instance stops or is deleted.
+
+### Instance Logs
+
+`GET /api/v1/app-instances/{id}/logs` streams the instance's container log over SSE: the last 200 lines, then what follows until the container exits, through the same node log stream as job run logs. When the container does not exist on the node (the image is still being pulled or could not be, or the instance is stopped) the answer is 404 `APP_INSTANCE_LOGS_NONE` and the console shows no logs; a node that cannot read the log answers 503 `APP_INSTANCE_LOGS_UNAVAILABLE`, and a node that is not connected 503. The console shows the log on the Logs tab of the instance's details.
 
 ## Start, stop, restart and delete
 
 - `POST /api/v1/app-instances/{id}/stop`: stop the container; the instance keeps its ports, key and data.
 - `POST /api/v1/app-instances/{id}/start`: start it; starting a stopped instance is a new generation.
-- `POST /api/v1/app-instances/{id}/restart`: recreate the container (a new generation), starting a stopped instance too.
+- `POST /api/v1/app-instances/{id}/restart`: recreate the container (a new generation), starting a stopped instance too. The new container is created from the image the tag names on the node now: an image rebuilt on the node under the same tag is used after a restart.
 - `DELETE /api/v1/app-instances/{id}`: delete the instance, revoke its gateway key and tell its node to remove the container; a node offline at the time no longer finds the instance in the full desired state it gets when it returns, and removes the container then. The instance's ended job runs are deleted with it (their containers and logs too); while it has a job run that has not ended the delete is refused with 409 `APP_INSTANCE_HAS_ACTIVE_RUNS`: cancel the runs first. The data directories on the storage stay.
 
 Stopping or restarting an instance does not touch its job runs.
@@ -225,6 +235,7 @@ A job is an app's run-to-completion service (see [the app format](../reference/a
 `GET /api/v1/app-instances/{id}/job-options?job=<job name>` returns everything the form needs, computed by the platform:
 
 - `job`: the job and its parameters (as in the app catalog);
+- `gpus_min`, `gpus_optional`: how many cards a run (each rank) holds at least, and whether it may hold none. The cards of a job whose `gpus.min` is 0 are optional: the form lists the idle cards to pick, a run starts with none picked, and a node without a GPU can take it;
 - `nodes`: every node that can reach the instance's data: every online node for an app that keeps no data, the instance's own node when its data is on a local storage, and the nodes where the shared storage is ready and writable otherwise. Each lists its idle cards (`index`, model `name`, `memory_bytes`); a node that cannot take the run has `eligible` false and a `reason`: `offline` (the node is offline), `agent` (its agent runs no jobs; upgrade it), `storage` (the instance's storage is not ready there), `local` (the instance's data is on another node's local storage) or `cards` (fewer idle cards than the job's `gpus.min`).
 
 **Idle cards** are the only cards a job may use: the node's own, able to take work (healthy, not stopped by an operator), used by no process outside the platform, claimed by no instance (awake or asleep) and held by no other job run. A job holds its cards exclusively; it preempts no deployment and shares no card with inference.
@@ -235,7 +246,7 @@ A job is an app's run-to-completion service (see [the app format](../reference/a
 
 - `params` gives parameters by name, every value a string; one left out takes its declared default. Each value is checked against the job's declaration (type, `min`/`max`, `enum` options, required), and a name the job does not declare is refused; problems answer 422 `APP_JOB_PARAMS_INVALID`, with each under `problems` as its `path` (`params.<name>`) and code (`APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION`, `APP_PARAM_REQUIRED`, `APP_PARAM_UNKNOWN`).
 - Without `node_uuid` the instance's node is used; a node that cannot take the run answers 409 `APP_JOB_NODE_INELIGIBLE` with the `reason` above.
-- `gpu_indexes` are the node's cards to use, at least `gpus.min` of them and none twice (otherwise 400 `APP_JOB_GPUS_INVALID`); a CPU-only job gives `[]`. The cards are checked again when the run is committed, in the transaction that claims them: one no longer idle answers 409 `APP_JOB_CARD_BUSY`, with the card and why (`instance`, `job`, `foreign`, `unusable`, `missing`). Of two requests for one card at once exactly one succeeds.
+- `gpu_indexes` are the node's cards to use, at least `gpus.min` of them and none twice (otherwise 400 `APP_JOB_GPUS_INVALID`); a job whose cards are optional may give `[]` (CPU only: no card held, no device injected) or the cards it wants. The cards are checked again when the run is committed, in the transaction that claims them: one no longer idle answers 409 `APP_JOB_CARD_BUSY`, with the card and why (`instance`, `job`, `foreign`, `unusable`, `missing`). Of two requests for one card at once exactly one succeeds.
 - A job that asks for access to deployed models (`x-gpuworks.gateway: true`) cannot run yet: 409 `APP_JOB_GATEWAY_UNSUPPORTED`.
 
 Inference placement does not see the cards a job run holds; the moment the run ends (succeeded, failed or canceled) they are free again.
@@ -267,7 +278,7 @@ A job that declares `x-gpuworks.job.nodes` (`max` above 1, see [the app format](
 
 `exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started), and for a run over several nodes `APP_JOB_START_TIMEOUT` (see above). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
 
-Results stay in the app's data directory and are shown by the app's own page; the platform holds only the exit code and the logs.
+Results stay in the app's data directory and are shown by the app's own page; the platform holds only the exit code and the logs. For a job that declares `x-gpuworks.job.result_page`, every run carries `result_url` — the console page that shows that run, `/apps/open/<instance name>/<page>?<param>=<job run ID>` — which the console's Open results opens; it is an empty string otherwise, and Open results opens the instance.
 
 ### Logs
 
@@ -288,12 +299,13 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 
 <!-- translation-source-sha256: 7b0d444c85768b17deb65097a53cfc68d4e3e0d08a798e4fae30010cb59320a1 # Install Apps and Run Instances -->
 <!-- translation-source-sha256: b165cd7d2a59d4b51f4fb3ac70d50d2f7c2d66b18c1f3455b7e540a3dded9298 ## In the console -->
-<!-- translation-source-sha256: 34072e4647eb81ce7266aefaea697fbbe97f3417cffdf77fa8c7c736c0ff82fc ## Install an app -->
+<!-- translation-source-sha256: f99b3ef019fad5f7ba3479612c2ccb1ee6fc2fc368eb87f1d8b4ab8af8d8002e ## Install an app -->
 <!-- translation-source-sha256: a9de8745a0649a5ea210383ec5f40e07ef482f72cfa95d1d71dc3eabc03f7ae1 ### Built-in apps -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: 88d0eb4b54d56eca475c193b3fb8d8907e934ea92e055198bc4f74536d1a241b ## Open an instance's web interface -->
-<!-- translation-source-sha256: 0fa693815f7644f79bc0d45b857fa197238a23b3f85611ec3925ed3469bb95a0 ## An instance's state -->
-<!-- translation-source-sha256: ac5621f318f917c03bbcf763a6aa509bfd49fd2032c305ae45a2b877538c8fe8 ## Start, stop, restart and delete -->
+<!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->
+<!-- translation-source-sha256: 085eb017d67262fbcf586a59642751b0c3054a0bf5b66c08334048caef2372c4 ### Instance Logs -->
+<!-- translation-source-sha256: 6b448d16c1bcb37da28d0470fa9199c014edd872edb4b64fb86e22e7a9e766cd ## Start, stop, restart and delete -->
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
 <!-- translation-source-sha256: 3f244b3e553d09d70a9b2f8e2aae97178387a04c72f1a2f78b0f7b2f090fc5f4 ## Calling another app -->
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
@@ -304,10 +316,10 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: df3b1d48e49342db9c1a0990bee0ef7378f50745adfca0fe69d463e2edf082a5 ### Administrators and tools -->
 <!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
 <!-- translation-source-sha256: 1ba8da4b537a76b37ce89080d9ca04b5197e756550420d660767bb9678f7b733 ## Run a job -->
-<!-- translation-source-sha256: 4cb37a3bd8fca10335fe17766b8ca6e81572a8f3f9768963ce2110db3bf4cc72 ### Choose the node and the cards -->
-<!-- translation-source-sha256: 102b416c674e329b1b60cc9bb9e9c44d78741b167b4878beddeda8be9b3e3379 ### Start it -->
+<!-- translation-source-sha256: ba30208df786a766aa90f573f650636e43d4ce5d7f1e3865ec4f453ea15a1a9e ### Choose the node and the cards -->
+<!-- translation-source-sha256: b27fcd743b017b4051ad70e2446819ffd16c3d103e9558e1a60870d6674c8bec ### Start it -->
 <!-- translation-source-sha256: 1600182fd49a3d4637cf67ab13848a565cb9a3a42cdba7a65d7f0b02ed7b04ab ### Run over several nodes -->
-<!-- translation-source-sha256: 5d5b44b6f13eb9836493b919786790e451d2000b4928541fc753ad284a62dbf2 ### State and results -->
+<!-- translation-source-sha256: ac440bab313586e5261fe0c0e7dbc70a9d51d2c9a540dd6256d0a4db2fa579a0 ### State and results -->
 <!-- translation-source-sha256: 2ebf8b35a2a6756385c3409280d50832931f60532c01919582a8e419ce02b1c1 ### Logs -->
 <!-- translation-source-sha256: 12f628736223f22cf403c294613db791ab2b2cde5f839fc8d93ab133c82d42ef ### Cancel and delete -->
 <!-- translation-source-sha256: b1b494fc89a91725ccdd21d9a6bec8259ea6a90db66bc60428c01cb0169b2044 ### Offline nodes, restarts and re-imports -->

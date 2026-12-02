@@ -28,7 +28,9 @@
 `POST /api/v1/app-catalog`，请求体 `{"compose": "<compose 文件全文>", "trusted": false}`：
 
 - 文件按[应用格式](../reference/app-format.md)检查，与 `gpuworks app lint` 用的是同一份检查。有问题时什么都不安装，返回 422 `APP_FILE_INVALID`，`problems` 列出每一处问题的位置（`path`、`line`、`column`）、稳定的码（如 `APP_SCHEMA_UNSUPPORTED`）、参数和英文说明。
-- 应用以文件里的 `name` 安装；同名的、管理员导入的应用被替换。替换后内容有变化时，这个应用的每个实例都换一代（`generation` 加一），节点按新内容重建容器——改了文件就再导入一次，这是开发应用时的循环。内容没变的导入什么都不做。
+- 应用以文件里的 `name` 安装；同名的、管理员导入的应用被替换。替换后内容有变化时，这个应用的每个实例都换一代（`generation` 加一），节点按新内容重建容器——改了文件就再导入一次，这是开发应用时的循环。响应的 `recreated_instances` 按名字列出换代的实例。
+- 新内容要的东西，平台能自己给的就在同一个事务里给已有实例：新声明了 `web`、`gateway` 或 `calls` 而实例还没有对应的端口时，按创建实例的同一套规则在它的节点上分配网页端口或节点本地端点端口，`recreated_instances[].assigned` 写明给了什么（`web_port`、`endpoint_port`）；网关 key 每个实例创建时就有。平台给不了的就拒绝导入：新内容要存数据（`x-gpuworks.data`）而有实例创建时没选存储，返回 409 `APP_INSTANCES_LACK_STORAGE`，`instances` 列出每个缺存储的实例，什么都不安装——删除这些实例后选存储重建，或者保留原来的声明。去掉 `data`、`gateway`、`calls` 不需要什么，实例保留它已有的存储和端口。
+- 内容没变的导入什么都不做，也不重启实例：响应带 `notice`（码 `APP_IMPORT_UNCHANGED`）和 `restart_instances`（重启会重建的实例）。节点上已有镜像的 tag 就不会重新拉取，所以同一个 tag 重建的镜像只有在实例重启后才会用上，而且只在本机已重建过的节点上；控制台的导入对话框据此提供「重启实例」。发给别人用的镜像每次构建都换 tag。
 - `trusted` 表示信任这个应用：只有被信任、且常驻服务声明了 `web.base_path: true` 的应用，网页才会放在控制台同源的路径下（入口方式 `path`）；其他有网页的应用各用一个独立端口（入口方式 `port`）。入口方式由平台算出，不存储，见应用列表的 `entry_mode`。
 - 随平台提供的内置应用（`source: builtin`）不能替换也不能删除，同名导入返回 409 `APP_BUILTIN`；请换一个名字导入你的版本。
 
@@ -95,13 +97,21 @@ apps_listen: ["0.0.0.0:28801-28810"]
 - `node_offline`：节点离线，实例留在原节点上（数据可能就在那里），节点回来后回到 `pending`；
 - 节点报告的 `pulling`（拉镜像，`progress` 为 0 到 1）、`starting`、`running`、`stopped`、`failed`、`removing`。
 
-`failed` 时 `code` 是稳定的码，`message` 是英文细节：`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_RUNTIME_UNSUPPORTED` 由节点报告；`APP_SPEC_UNRESOLVED`（应用文件无法转换为节点要运行的内容）由平台设置。单个实例的详情另有 `access`（网关地址与打码的 key）和 `data_dirs`（挂进容器的存储目录）。
+`starting` 时 `step` 说明节点在做什么：`creating_container`（创建容器），或 `awaiting_health`（容器在运行，节点在网页端口的根上探测 `health_path`，不加子路径、不带身份头）。等待健康检查时 `probe` 是 `{port, path, status, error, hint}`：`status` 是最近一次回答的 HTTP 状态码，没有回答时 `error` 是连接错误的类别（`connection_refused`、`connection_reset`、`timeout`、`other`）；`hint` 是平台对它的解读，控制台据此提示：`identity`（401/403：健康检查路径要求身份，而探测不带身份）、`base_path`（404：健康检查只在子路径下回答）、`listen`（连接被拒：网页端口上没有监听，应用监听的端口或地址不对）、`slow`（超时）。
+
+`failed` 时 `code` 是稳定的码，`message` 是英文细节：`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_RUNTIME_UNSUPPORTED` 由节点报告；`APP_SPEC_UNRESOLVED`（应用文件无法转换为节点要运行的内容）由平台设置。`APP_UNHEALTHY`（10 分钟内没通过健康检查）带着最后一次的 `probe`。单个实例的详情另有 `access`（网关地址与打码的 key）和 `data_dirs`（挂进容器的存储目录）。
+
+失败的容器留在节点上，好让人读它的日志：节点在退避之后再试一次时、重启时会替换它，停止或删除实例时删除它。
+
+### 实例日志
+
+`GET /api/v1/app-instances/{id}/logs` 以 SSE 推送实例容器的日志：先是最后 200 行，然后继续跟随到容器退出，与任务执行的日志走同一条节点日志流。容器在节点上不存在时（还在拉镜像、没拉下来，或实例已停止）回 404 `APP_INSTANCE_LOGS_NONE`，控制台显示没有日志；节点读不到日志时回 503 `APP_INSTANCE_LOGS_UNAVAILABLE`；节点不在线回 503。控制台在实例详情的「日志」页签里显示它。
 
 ## 启动、停止、重启与删除
 
 - `POST /api/v1/app-instances/{id}/stop`：停掉容器，实例保留端口、key 与数据。
 - `POST /api/v1/app-instances/{id}/start`：启动；从停止状态启动是新的一代。
-- `POST /api/v1/app-instances/{id}/restart`：重建容器（新的一代），停止的实例也会启动。
+- `POST /api/v1/app-instances/{id}/restart`：重建容器（新的一代），停止的实例也会启动。新容器按节点上这个 tag 现在指向的镜像创建：在节点上同一个 tag 重建了镜像，重启后就用上它。
 - `DELETE /api/v1/app-instances/{id}`：删除实例并吊销它的网关 key，通知节点删除容器；节点离线时，它回来后收到的完整期望状态里已没有这个实例，同样会删除容器。实例已结束的任务执行随之删除（连同它们的容器与日志）；还有没结束的任务执行时拒绝删除，返回 409 `APP_INSTANCE_HAS_ACTIVE_RUNS`，先取消它们。存储上的数据目录保留。
 
 停止、重启实例不影响它的任务执行。
@@ -225,6 +235,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 `GET /api/v1/app-instances/{id}/job-options?job=<任务名>` 返回表单要的一切，都由平台算好：
 
 - `job`：任务与它的参数（与应用列表里的一样）；
+- `gpus_min`、`gpus_optional`：一次执行（每个 rank）至少拿几张卡，以及能不能一张都不拿。`gpus.min` 为 0 的任务卡是可选的：表单列出空闲卡供选择，不选也能发起，没有 GPU 的节点同样能执行；
 - `nodes`：能拿到实例数据的每个节点——应用不存数据时是所有在线节点，实例数据在本地存储上时只有实例所在的节点，在共享存储上时是存储在其上就绪且可写的节点。每个节点给出它的空闲卡（`index`、型号 `name`、`memory_bytes`）；不能执行时 `eligible` 为 `false`，`reason` 说明原因：`offline`（节点离线）、`agent`（节点的 agent 不能运行任务，升级它）、`storage`（实例的存储在该节点上没有就绪）、`local`（实例数据在另一个节点的本地存储上）、`cards`（空闲卡少于任务的 `gpus.min`）。
 
 **空闲卡**是任务唯一能用的卡：属于这个节点、能接受工作（健康、没有被运维停用）、没有平台之外的进程在用，也没有任何实例占着它（醒着或休眠的都算）、没有别的任务执行占着它。任务独占它的卡，不抢占任何部署，也不和推理共享。
@@ -235,7 +246,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 - `params` 按名字给参数，值一律是字符串；没给的取声明的默认值。平台按任务的声明检查每个值（类型、`min`/`max`、`enum` 选项、必填），并拒绝没有声明的名字；有问题时返回 422 `APP_JOB_PARAMS_INVALID`，`problems` 逐条列出 `path`（`params.<名字>`）和码（`APP_PARAM_VALUE`、`APP_PARAM_VALUE_RANGE`、`APP_PARAM_VALUE_OPTION`、`APP_PARAM_REQUIRED`、`APP_PARAM_UNKNOWN`）。
 - `node_uuid` 省略时用实例所在的节点；节点不能执行时返回 409 `APP_JOB_NODE_INELIGIBLE`，`reason` 同上。
-- `gpu_indexes` 是该节点上要用的卡，至少 `gpus.min` 张、不能重复（否则 400 `APP_JOB_GPUS_INVALID`）；只用 CPU 的任务给 `[]`。卡在提交的那一刻、在占用它们的同一个事务里再检查一次：已不空闲时返回 409 `APP_JOB_CARD_BUSY`，参数里有卡号和原因（`instance`、`job`、`foreign`、`unusable`、`missing`）。同时对同一张卡的两个请求只有一个成功。
+- `gpu_indexes` 是该节点上要用的卡，至少 `gpus.min` 张、不能重复（否则 400 `APP_JOB_GPUS_INVALID`）；卡可选的任务可以给 `[]`（只用 CPU，不占卡、不注入设备），也可以给要用的卡。卡在提交的那一刻、在占用它们的同一个事务里再检查一次：已不空闲时返回 409 `APP_JOB_CARD_BUSY`，参数里有卡号和原因（`instance`、`job`、`foreign`、`unusable`、`missing`）。同时对同一张卡的两个请求只有一个成功。
 - 要访问已部署模型的任务（`x-gpuworks.gateway: true`）暂不能运行，返回 409 `APP_JOB_GATEWAY_UNSUPPORTED`。
 
 任务执行占着的卡，推理放置看不到；任务执行一结束（成功、失败、取消），卡立即释放。
@@ -267,7 +278,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 `exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
 
-结果留在应用的数据目录里，由应用自己的页面展示；平台只有退出码和日志。
+结果留在应用的数据目录里，由应用自己的页面展示；平台只有退出码和日志。任务声明了 `x-gpuworks.job.result_page` 时，每个任务执行带 `result_url`——控制台里展示这一次执行的页面 `/apps/open/<实例名>/<页面>?<参数>=<任务执行 ID>`，控制台的「打开结果」直接打开它；没有时为空串，「打开结果」打开实例。
 
 ### 日志
 
