@@ -19,9 +19,26 @@ const (
 	reasonNoBody       = "takes no body"
 	reasonAgentBody    = "an agent's body, read leniently by design (jsonBody.FromAgent): newer agents may send keys an older server predates"
 	reasonRefusedFirst = "refused before its body is read: the fixture lacks the service, resource or state the route checks first"
+	// The fixture has no apps service; TestAppWriteRoutesRefuseAnUndeclaredBodyKey
+	// probes the app routes that read a body with one.
+	reasonNoApps = reasonRefusedFirst + " (apps)"
+	reasonAppAPI = "forwarded to an app's own API, whose body is the app's, not a platform request; /api/v1/apps alone takes GET"
 )
 
 var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
+	"POST /api/v1/app-catalog":                                  {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances":                                {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances/{id}/gateway-key/reset":         {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances/{id}/gateway-key/reveal":        {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances/{id}/job-runs":                  {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances/{id}/restart":                   {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances/{id}/start":                     {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances/{id}/stop":                      {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-instances/{id}/ticket":                    {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"POST /api/v1/app-job-runs/{id}/cancel":                     {503, "APPS_NOT_CONFIGURED", reasonNoApps},
+	"PATCH /api/v1/apps/*":                                      {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
+	"POST /api/v1/apps/*":                                       {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
+	"PUT /api/v1/apps/*":                                        {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
 	"PATCH /api/v1/nodes/{uuid}/accelerator":                    {503, "NODE_RPC_UNAVAILABLE", reasonRefusedFirst},
 	"PATCH /api/v1/nodes/{uuid}/runtime":                        {503, "NODE_RPC_UNAVAILABLE", reasonRefusedFirst},
 	"PATCH /api/v1/storages/{id}/node-overrides":                {400, "STORAGE_TYPE_INVALID", reasonRefusedFirst},

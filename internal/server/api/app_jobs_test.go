@@ -402,3 +402,22 @@ func TestAppJobRunDTOWire(t *testing.T) {
 		t.Fatalf("options wire = %s", opts)
 	}
 }
+
+// The app write routes that read a body read it by the request body rules:
+// a key no request declares is refused by its name, as
+// TestNoWriteRouteTakesABodyKeyItDoesNotDeclare asks of every write route
+// (its fixture has no apps service, so it lists these as refused first).
+func TestAppWriteRoutesRefuseAnUndeclaredBodyKey(t *testing.T) {
+	r, id := jobsRig(t)
+	for _, path := range []string{"/api/v1/app-catalog", "/api/v1/app-instances", "/api/v1/app-instances/" + id + "/job-runs"} {
+		rec := r.do(r.session, http.MethodPost, path, `{"gwks_unknown_probe":1}`)
+		var answer struct {
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &answer)
+		if rec.Code != http.StatusBadRequest || answer.Code != "REQUEST_FIELD_UNKNOWN" || answer.Params["field"] != "gwks_unknown_probe" {
+			t.Errorf("POST %s = %d %s, want 400 REQUEST_FIELD_UNKNOWN naming gwks_unknown_probe", path, rec.Code, rec.Body)
+		}
+	}
+}
