@@ -183,7 +183,7 @@ func (a *apiHandlers) residencyTimeline(uuids []string, rng timelineRange, now t
 	if out, err = a.fillTimeline(out, nodeUUIDs, cards, insts, events, from, to); err != nil {
 		return out, err
 	}
-	runs, err := a.d.Store.JobRunResidencyBetween(nodeIDs, from, rng.until())
+	runs, err := a.d.Store.JobRunResidencyBetween(nodeIDs, from, to)
 	if err != nil {
 		return out, err
 	}

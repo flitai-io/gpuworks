@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -110,5 +111,48 @@ func TestDashboardCountsJobRuns(t *testing.T) {
 	}
 	if v, ok := read(r.viewer)["app_job_runs"]; !ok || v != nil {
 		t.Fatalf("viewer job runs = %v (present %v), want null", v, ok)
+	}
+}
+
+// The residency timeline shows the cards a job run holds, in a quick window
+// as in a custom range, naming the run to administrators only.
+func TestTimelineShowsJobRunSegments(t *testing.T) {
+	r, instance := jobsRig(t)
+	run := startSoakRun(t, r, instance, "[0,1]")
+	// A quick window ends at the current whole second: the run started a
+	// minute before it.
+	if err := r.st.DB().Exec("UPDATE app_job_runs SET created_at = ? WHERE id = ?", time.Now().UTC().Add(-time.Minute), run).Error; err != nil {
+		t.Fatal(err)
+	}
+	deps := r.deps
+	deps.SchedulingActivity = replayActivity{r.st}
+	r.h = Router(deps)
+	read := func(session string) dto.SchedulingTimeline {
+		t.Helper()
+		rec := r.do(session, http.MethodGet, "/api/v1/scheduling/timeline?window=1h&node="+r.node.UUID, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("timeline: %d %s", rec.Code, rec.Body)
+		}
+		var out dto.SchedulingTimeline
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	held := map[int]dto.TimelineSegment{}
+	for _, gpu := range read(r.session).Nodes[0].GPUs {
+		for _, seg := range gpu.Segments {
+			if seg.State == TimelineStateJobRun {
+				held[gpu.Index] = seg
+			}
+		}
+	}
+	if len(held) != 2 || held[0].JobRun == nil || held[0].JobRun.ID != run || held[0].JobRun.Link != "/tasks/job-runs/"+run || held[0].Instance == "" {
+		t.Fatalf("admin segments = %+v", held)
+	}
+	for _, gpu := range read(r.viewer).Nodes[0].GPUs {
+		for _, seg := range gpu.Segments {
+			if seg.State == TimelineStateJobRun && (seg.JobRun != nil || seg.Instance != "") {
+				t.Fatalf("viewer sees the run: %+v", seg)
+			}
+		}
 	}
 }
