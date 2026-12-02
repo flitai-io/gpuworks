@@ -139,6 +139,12 @@ func (c Catalog) group(id string) (CatalogGroup, bool) {
 	return CatalogGroup{}, false
 }
 
+// HasGroup reports whether the catalog defines the group id.
+func (c Catalog) HasGroup(id string) bool {
+	_, ok := c.group(id)
+	return ok
+}
+
 // Item returns the catalog entry with id.
 func (c Catalog) Item(id string) (CatalogItem, bool) {
 	for _, it := range c.Items {

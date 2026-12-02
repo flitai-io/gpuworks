@@ -21,7 +21,8 @@ func TestConsoleManifestOfACommunityServer(t *testing.T) {
 	}
 	for _, bearer := range []string{rig.session, read} {
 		rec := rig.do(bearer, "GET", "/api/v1/console/manifest", "")
-		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"edition":"community","features":[],"nav":[],"banners":[]}` {
+		// The menu is the default one (TestDefaultConsoleMenuIsTheConsoleFixture).
+		if rec.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(rec.Body.String()), `{"edition":"community","features":[],"nav":[],"banners":[],"menu":{"revision":0,"landing":"/dashboard","groups":[{"id":"overview",`) {
 			t.Fatalf("community manifest = %d %s", rec.Code, rec.Body)
 		}
 	}
@@ -94,9 +95,28 @@ func TestConsoleManifestCarriesFeaturesNavAndBanners(t *testing.T) {
 		`{"id":"b6","severity":"info","message":{"code":"LONG_KEY","message":"key dropped"}},` +
 		`{"id":"b7","severity":"info","message":{"code":"LONGEST_KEY","message":"key kept"},"ack_key":"` + strings.Repeat("k", 128) + `"},` +
 		`{"id":"b8","severity":"info","message":{"code":"OFFSET_KEY","message":"key dropped"}}]}`
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+	body := strings.TrimSpace(rec.Body.String())
+	at := strings.Index(body, `,"menu":`)
+	if rec.Code != http.StatusOK || at < 0 || body[:at]+"}" != want {
 		t.Fatalf("manifest = %d\n%s\nwant\n%s", rec.Code, rec.Body, want)
 	}
+	// The extension's entries join the menu under their stable ids, at the
+	// end of administration (their group "system" is not one of the
+	// menu's): hidden infra left out, locked sso marked, an icon outside
+	// the menu's set drawn as a document.
+	var withMenu dto.ConsoleManifest
+	if err := json.Unmarshal(rec.Body.Bytes(), &withMenu); err != nil {
+		t.Fatal(err)
+	}
+	last := withMenu.Menu.Groups[len(withMenu.Menu.Groups)-1]
+	gotMenu, _ := json.Marshal(last.Items[3:])
+	if last.ID != "admin" || string(gotMenu) != `[`+
+		`{"id":"ext:fake:fake-audit","source":"contributed","label_key":"fake:nav.audit","icon":"document","target":{"kind":"internal","path":"/fake/audit"}},`+
+		`{"id":"ext:fake:fake-sso","source":"contributed","label_key":"fake:nav.sso","icon":"document","target":{"kind":"internal","path":"/fake/sso"},"locked":true},`+
+		`{"id":"ext:fake:fake-about","source":"contributed","label_key":"fake:nav.about","icon":"document","target":{"kind":"internal","path":"/fake/about"}}]` {
+		t.Fatalf("contributed entries = %s %s", last.ID, gotMenu)
+	}
+	want = want[:len(want)-1] + body[at:]
 	if len(viewers) != 1 || viewers[0] != "admin" {
 		t.Fatalf("banner sources saw viewers %v, want [admin]", viewers)
 	}

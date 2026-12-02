@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"net/http"
 	"path"
 	"regexp"
@@ -206,7 +207,11 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 		e.Routes(m)
 		if nc, ok := e.(NavContributor); ok {
 			for _, n := range nc.Nav() {
-				a.extensionNav = append(a.extensionNav, m.checkNav(n))
+				n = m.checkNav(n)
+				a.extensionNav = append(a.extensionNav, n)
+				a.menuContributions = append(a.menuContributions, menu.Contribution{
+					Contributor: name, ID: n.ID, Group: n.Group, LabelKey: n.LabelKey, Icon: n.Icon, Path: n.Route, Feature: n.Feature,
+				})
 			}
 		}
 	}

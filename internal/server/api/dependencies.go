@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"io"
 	"log/slog"
 	"net"
@@ -323,6 +324,13 @@ type apiHandlers struct {
 	// extensionNav are the extensions' console menu entries, checked once
 	// by Router (extension.go).
 	extensionNav []dto.NavContribution
+	// menuContributions are the same entries with their extension's name,
+	// for the console menu's catalog; menus resolves the menu over the
+	// built-in entries and them (console_menu.go), made on first use, after
+	// Router has read every extension.
+	menuContributions []menu.Contribution
+	menusOnce         sync.Once
+	menus             *menu.Cache
 	// publicRoutes are the extensions' AccessPublic routes by "METHOD
 	// /api/v1<pattern>", and publicLimits their rate per client address
 	// (extension_public.go), read at publicNow (time.Now; a fixed clock in
