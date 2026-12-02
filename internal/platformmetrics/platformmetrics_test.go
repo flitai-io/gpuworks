@@ -26,6 +26,7 @@ var notMetrics = map[string]string{
 	"gpuworks_sign_in":         "the browser-binding cookie of a sign-in through an identity connector",
 	"gpuworks_sign_in_refusal": "the cookie that carries a refused sign-in to the sign-in page",
 	"gpuworks_callable":        "the callable adapter's metric prefix, which the agent maps through inferencemetrics",
+	"gpuworks_ticket":          "the query parameter that carries an app entry port's one-time ticket",
 }
 
 // knownSeries is every series name the two vocabularies define, with the
