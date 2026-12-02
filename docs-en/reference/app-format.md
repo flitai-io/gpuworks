@@ -2,7 +2,7 @@
 
 An app is a directory: a standard compose file plus the images it uses. Without the platform, `docker compose up` runs it; on the platform, the platform reads the compose file's `x-gpuworks` extensions, assigns it GPUs, opens a web entry, and provides a model gateway and data directories. One compose file can hold one long-running **resident service** and any number of run-to-completion **jobs**.
 
-This page describes the format and the command that checks it, `gpuworks app lint`. The platform installs apps, creates and runs instances of their resident services and runs their jobs on idle GPUs, see [Install Apps and Run Instances](../how-to/run-apps.md); **the web entry is not implemented yet**. The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
+This page describes the format and the command that checks it, `gpuworks app lint`. The platform installs apps, creates and runs instances of their resident services and runs their jobs on idle GPUs, and opens their web pages in the console, see [Install Apps and Run Instances](../how-to/run-apps.md). The code that reads the format is `internal/appspec`; where this page and the code disagree, the code wins.
 
 ## Directory and Files
 
@@ -433,7 +433,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 
 When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
 
-<!-- translation-source-sha256: ba445a28b09801960b7b58119916acade97d1148894eaf4dd6e44ab702197461 # App Format -->
+<!-- translation-source-sha256: e42cece200df65e5dd5a452d769b5b3b42b2d709f8d2860b34657b346cf92b13 # App Format -->
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 <!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
