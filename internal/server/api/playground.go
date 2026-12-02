@@ -6,6 +6,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -62,7 +63,6 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		modelView := a.modelDTO(model, false)
 		// The page offers a wake exactly when the gateway refuses every request
 		// of the deployment for sleep, which is what score 1 means: at least one
 		// instance fills a replica, and every one of them is asleep. A
@@ -85,7 +85,7 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 		}
 		catalog.Models = append(catalog.Models, dto.PlaygroundModel{
 			ID: dep.ServedName, Label: dep.ServedName, Operations: playgroundOperations(contract, dep.ServedName),
-			InputModalities: modelView.InputModalities, ContextLength: model.ContextLength,
+			InputModalities: deployment.PlaygroundInputModalities(dep, model.InputModalities, candidate.instances, sleeping), ContextLength: model.ContextLength,
 			Sleeping: sleeping, WakesOnRequest: sleeping && planning.RequestWakes(dep, candidate.instances), DeploymentID: dep.ID, TemplateID: dep.TemplateID, TemplateSpecSource: dep.TemplateSpecSource, TemplateSpecName: dep.TemplateSpecName, PublicDataPlane: true,
 			RequestPriority: true, PriorityScheduling: dep.PriorityScheduling,
 			ExtraParameterPresets: playgroundPresets(playgroundThinkingSwitchFor(dep.Engine, dep.ServedName, model, hasChat)),

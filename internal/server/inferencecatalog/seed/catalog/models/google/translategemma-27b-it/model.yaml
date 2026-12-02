@@ -27,7 +27,52 @@ specs:
         revision: 749380b7771ca7417933a6dd8fa3d3b54c673180
   weight_bytes: 54864980440
   gpus: {vendor: ppu, name: '(?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)'}
-  args: [--trust-remote-code, --skip-mm-profiling]
+  args:
+  - --trust-remote-code
+  - --skip-mm-profiling
+  - --chat-template-content-format
+  - openai
+  - --chat-template
+  - /tmp/gpuworks-translategemma-chat.jinja
+  env: &translategemma_env
+    TRANSLATEGEMMA_MODEL_PATH: ${GPUWORKS_MODEL_PATH}
+  pre_start_script: &translategemma_chat |
+    python3 - "$TRANSLATEGEMMA_MODEL_PATH" <<'PYTHON'
+    import json
+    import sys
+    from pathlib import Path
+
+    model = Path(sys.argv[1])
+    source = model / "chat_template.jinja"
+    if source.is_file():
+        original = source.read_text(encoding="utf-8")
+    else:
+        original = json.loads((model / "tokenizer_config.json").read_text(encoding="utf-8"))["chat_template"]
+
+    # vLLM's OpenAI parser supplies standard text/image parts without language
+    # fields. Keep the checkpoint's translation prompt and language validation.
+    wrapper = r"""
+    {%- set normalized = namespace(messages=[]) -%}
+    {%- for message in messages -%}
+      {%- set content = message.content -%}
+      {%- set parts = [{'type': 'text', 'text': content}] if content is string else content -%}
+      {%- if message.role == 'assistant' -%}
+        {%- set content = parts | selectattr('type', 'equalto', 'text') | map(attribute='text') | join('\n') -%}
+      {%- elif message.role == 'user' -%}
+        {%- if parts | length != 1 or parts[0].type not in ['text', 'image'] -%}
+          {{- raise_exception('TranslateGemma needs one text or image part per user message.') -}}
+        {%- endif -%}
+        {%- set part = parts[0] -%}
+        {%- set src = part.source_lang_code | default(source_lang_code | default('en')) -%}
+        {%- set dst = part.target_lang_code | default(target_lang_code | default('zh')) -%}
+        {%- set content = [dict(part, source_lang_code=src, target_lang_code=dst)] -%}
+      {%- endif -%}
+      {%- set normalized.messages = normalized.messages + [dict(message, content=content)] -%}
+    {%- endfor -%}
+    {%- set messages = normalized.messages -%}
+    """
+    Path("/tmp/gpuworks-translategemma-chat.jinja").write_text(wrapper + original, encoding="utf-8")
+    PYTHON
   api:
     health_endpoint: /health
     operations: [{type: openai.chat, endpoint: /v1/chat/completions, mode: stream}]
@@ -53,6 +98,10 @@ specs:
   args:
   - --chat-template-content-format
   - openai
+  - --chat-template
+  - /tmp/gpuworks-translategemma-chat.jinja
+  env: *translategemma_env
+  pre_start_script: *translategemma_chat
   api:
     health_endpoint: /health
     operations:
@@ -81,6 +130,86 @@ specs:
   args:
   - --chat-template-content-format
   - openai
+  - --chat-template
+  - /tmp/gpuworks-translategemma-chat.jinja
+  - --limit-mm-per-prompt
+  - '{"image":0}'
+  env: *translategemma_env
+  pre_start_script: |
+    python3 - "$TRANSLATEGEMMA_MODEL_PATH" <<'PYTHON'
+    import json
+    import re
+    import sys
+    from pathlib import Path
+
+    model = Path(sys.argv[1])
+    source = model / "chat_template.jinja"
+    if source.is_file():
+        original = source.read_text(encoding="utf-8")
+    else:
+        original = json.loads((model / "tokenizer_config.json").read_text(encoding="utf-8"))["chat_template"]
+
+    # The two sources ship different chat templates but use the same language
+    # table and Gemma turn tokens. Own the marker grammar for both sources.
+    table = re.search(r"{%-?\s*set languages\s*=\s*(\{.*?\})\s*-?%}", original, re.S)
+    if table is None:
+        raise ValueError("TranslateGemma checkpoint is missing its language table")
+    template = r"""
+    {{- bos_token -}}
+    {%- for message in messages -%}
+      {%- set role = 'user' if loop.index0 % 2 == 0 else 'assistant' -%}
+      {%- if message.role != role -%}
+        {{- raise_exception('TranslateGemma requires alternating user and assistant messages.') -}}
+      {%- endif -%}
+      {%- set content = message.content -%}
+      {%- set parts = [{'type':'text', 'text':content}] if content is string else content -%}
+      {%- if role == 'assistant' -%}
+        {{- '<start_of_turn>model\n' ~ (parts | selectattr('type', 'equalto', 'text') | map(attribute='text') | join('\n') | trim) -}}
+      {%- else -%}
+        {%- if parts | length != 1 or parts[0].type != 'text' -%}
+          {{- raise_exception('This TranslateGemma profile accepts one text part per user message.') -}}
+        {%- endif -%}
+        {%- set part = parts[0] -%}
+        {%- set text = part.text -%}
+        {%- set legacy = text.lstrip() -%}
+        {%- set src = part.source_lang_code | default(source_lang_code | default('en')) -%}
+        {%- set dst = part.target_lang_code | default(target_lang_code | default('zh')) -%}
+        {%- set custom = legacy.startswith('<<<custom>>>') and (legacy[12:] | trim) -%}
+        {%- if legacy.startswith('<<<source>>>') -%}
+          {%- set pair = legacy[12:].split('<<<target>>>', 1) -%}
+          {%- if pair | length == 2 -%}
+            {%- set target = pair[1].split('<<<text>>>', 1) -%}
+            {%- if target | length == 2 and (pair[0] | trim) and (target[0] | trim) and (target[1] | trim) -%}
+              {%- set src = pair[0] | trim -%}
+              {%- set dst = target[0] | trim -%}
+              {%- set text = target[1] | trim -%}
+            {%- endif -%}
+          {%- endif -%}
+        {%- endif -%}
+        {{- '<start_of_turn>user\n' -}}
+        {%- if custom -%}
+          {{- custom -}}
+        {%- else -%}
+          {%- set src = src | replace('_', '-') -%}
+          {%- set dst = dst | replace('_', '-') -%}
+          {%- set src_name = languages.get(src, src) -%}
+          {%- set dst_name = languages.get(dst, dst) -%}
+          {{- 'You are a professional ' ~ src_name ~ ' (' ~ src ~ ') to ' ~ dst_name ~ ' (' ~ dst ~ ') translator. '
+              ~ 'Your goal is to accurately convey the meaning and nuances of the original '
+              ~ src_name ~ ' text while adhering to ' ~ dst_name ~ ' grammar, vocabulary, and cultural sensitivities.\n'
+              ~ 'Produce only the ' ~ dst_name ~ ' translation, without any additional explanations or commentary. '
+              ~ 'Please translate the following ' ~ src_name ~ ' text into ' ~ dst_name ~ ':\n\n\n'
+              ~ text -}}
+        {%- endif -%}
+      {%- endif -%}
+      {{- '<end_of_turn>\n' -}}
+    {%- endfor -%}
+    {%- if add_generation_prompt -%}
+      {{- '<start_of_turn>model\n' -}}
+    {%- endif -%}
+    """
+    Path("/tmp/gpuworks-translategemma-chat.jinja").write_text(table.group(0) + template, encoding="utf-8")
+    PYTHON
   api:
     health_endpoint: /health
     operations:
@@ -88,3 +217,5 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 input_modalities: [text, image]
+readme_zh_cn: README.zh-CN.md
+readme_en: README.en.md
