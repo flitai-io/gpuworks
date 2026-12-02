@@ -36,7 +36,7 @@ By [ADR 0084](0084-extension-levels-and-table-kind-registry.md) and [ADR 0071](0
 - Criterion 4 (runs code in containers or on the host, grants devices?): it runs no new code and grants no device; the apps already run (installed by an administrator, ADR 0094), and the core checks closed outputs: the declared path prefixes and methods, and the signed identity.
 - Criterion 5 (needs real-machine validation?): no, it has nothing to do with hardware.
 - Criterion 6 (useful, or no change, on a platform where no app declares an API?): nothing changes when no app declares an API; the only behavior change is that `/v1` now requires the app to declare `gateway`, and an app that did not was never given the gateway key.
-- Criterion 7 (contract cost): accepted. The app format only gains keys (`schema` stays 2; an old platform refuses keys it does not know rather than silently ignoring them), the identity payload only grows by the rule above, and two golden vectors are tested by both the Go and the Python verifier; there is already a second user: gpu-burn and comm-test offer APIs and pages, and the planned pipeline app is a caller.
+- Criterion 7 (contract cost): accepted. The app format only gains keys (`schema` stays 2; an old platform refuses keys it does not know rather than silently ignoring them), the identity payload only grows by the rule above, and two golden vectors are tested by both the Go and the Python verifier; there is already a second user: gpu-burn and comm-test offer APIs and pages, and the planned pipeline app is a caller. (Note: the two apps were later merged into one acceptance test app, `acceptance`, whose API `runs` and page `run` cover both kinds of run, each record naming its kind.)
 
 It has nothing to do with plugin packages (T2 and T3 of ADR 0071): apps push no tables and run no code in the server process; the judgment point stays in the core (ADR 0071 decision 3), which only gains one more kind of data declared by app files.
 
@@ -53,5 +53,5 @@ It has nothing to do with plugin packages (T2 and T3 of ADR 0071): apps push no 
 <!-- translation-source-sha256: 68b3968481ad289c29a8ed37ba44df11332bc0ce2178c1c0beb9b8715419d079 ## Context -->
 <!-- translation-source-sha256: b82d3a1cb7ddef83f567a11763503363edbd28d6bee31c3da7c1e344673ca703 ## Decision -->
 <!-- translation-source-sha256: bdde7045c6a45699fe40c2fcdeed8bf58f548c0748820a4146afa683d79a49e6 ## Not built -->
-<!-- translation-source-sha256: 75e190a413c476c7c0f84f2eea7e6ba9755a4d6c7a5ac3519e245957607126d6 ## Extension level -->
+<!-- translation-source-sha256: a280151abba3680d5eae5981c950013c932312fa9f22641a808688207cd1a9ba ## Extension level -->
 <!-- translation-source-sha256: 340b77684dd47947c1c71d3513e04943867c2fe10d54a2fc45579424fcd1ac06 ## Trade-offs -->

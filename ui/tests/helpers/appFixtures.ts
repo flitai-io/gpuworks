@@ -120,7 +120,7 @@ export function jobRun(overrides: Partial<AppJobRun> = {}): AppJobRun {
     gpu_count: 1,
     gpu_indexes: [0],
     params: { MODE: "fp32", SECONDS: "60" },
-    image: "gpuworks/app-gpu-burn:0.1.0",
+    image: "gpuworks/app-acceptance:0.2.0",
     content_digest: "0123456789abcdef0123456789abcdef",
     cancelable: false,
     deletable: true,

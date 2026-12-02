@@ -9,19 +9,19 @@ import (
 // A job run as the server writes it, every key as the wire spells it, the
 // optional ones left out when empty; an ended run is its ID and done.
 func TestAppJobRunWire(t *testing.T) {
-	raw := `{"id":"jobrun-0123456789ab","instance":"app-0123456789ab","app":"gpu-burn","job":"burn","started":true,"cancel":true,"cancel_grace_seconds":30,` +
-		`"image":"gpuworks/app-gpu-burn:0.1.0","image_pull_candidates":[{"ref":"mirror.example/app-gpu-burn:0.1.0"}],"command":["gpu-burn-app","burn"],` +
-		`"env":{"DURATION":"600","GPUWORKS_JOB_RUN_ID":"jobrun-0123456789ab"},"mounts":[{"storage_id":2,"rel":".gpuworks/apps/gpu-burn","target":"/data"}],` +
+	raw := `{"id":"jobrun-0123456789ab","instance":"app-0123456789ab","app":"acceptance","job":"burn","started":true,"cancel":true,"cancel_grace_seconds":30,` +
+		`"image":"gpuworks/app-acceptance:0.2.0","image_pull_candidates":[{"ref":"mirror.example/app-acceptance:0.2.0"}],"command":["acceptance-app","burn"],` +
+		`"env":{"DURATION":"600","GPUWORKS_JOB_RUN_ID":"jobrun-0123456789ab"},"mounts":[{"storage_id":2,"rel":".gpuworks/apps/acceptance","target":"/data"}],` +
 		`"gpu_indexes":[1,3],"gpu_idents":["GPU-b","GPU-d"],"host_network":true}`
 	var got AppJobRun
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatal(err)
 	}
 	want := AppJobRun{
-		ID: "jobrun-0123456789ab", Instance: "app-0123456789ab", App: "gpu-burn", Job: "burn", Started: true, Cancel: true, CancelGraceSeconds: 30,
-		Image: "gpuworks/app-gpu-burn:0.1.0", ImagePullCandidates: []ImagePullCandidate{{Ref: "mirror.example/app-gpu-burn:0.1.0"}},
-		Command: []string{"gpu-burn-app", "burn"}, Env: map[string]string{"DURATION": "600", "GPUWORKS_JOB_RUN_ID": "jobrun-0123456789ab"},
-		Mounts:     []AppMount{{StorageID: 2, Rel: ".gpuworks/apps/gpu-burn", Target: "/data"}},
+		ID: "jobrun-0123456789ab", Instance: "app-0123456789ab", App: "acceptance", Job: "burn", Started: true, Cancel: true, CancelGraceSeconds: 30,
+		Image: "gpuworks/app-acceptance:0.2.0", ImagePullCandidates: []ImagePullCandidate{{Ref: "mirror.example/app-acceptance:0.2.0"}},
+		Command: []string{"acceptance-app", "burn"}, Env: map[string]string{"DURATION": "600", "GPUWORKS_JOB_RUN_ID": "jobrun-0123456789ab"},
+		Mounts:     []AppMount{{StorageID: 2, Rel: ".gpuworks/apps/acceptance", Target: "/data"}},
 		GPUIndexes: []int{1, 3}, GPUIdents: []string{"GPU-b", "GPU-d"}, HostNetwork: true,
 	}
 	if !reflect.DeepEqual(got, want) {

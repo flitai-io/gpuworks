@@ -1350,7 +1350,7 @@ For timeline event codes see [Use Scheduling Analysis](../how-to/scheduling-cent
   "states": ["offline", "unhealthy", "job_run", "held_outside", "awake", "asleep", "free"],
   "models": ["L20", "H100"],
   "deployments": [{"id": 7, "name": "qwen", "yield_policy": "never"}, {"id": 9, "name": "night", "yield_policy": "idle"}],
-  "job_runs": [{"id": "jobrun-0123456789ab", "app": "gpu-burn", "job": "burn", "instance_id": "app-0123456789ab", "instance_name": "gpu-burn"}],
+  "job_runs": [{"id": "jobrun-0123456789ab", "app": "acceptance", "job": "burn", "instance_id": "app-0123456789ab", "instance_name": "acceptance"}],
   "nodes": [{
     "uuid": "…", "name": "gpu-a", "online": true, "labels": {"zone": "a"}, "contention": 5,
     "cards": [[0, 0, 49152, 100, 0, 3, 0, [0]], [1, 0, 49152, 25, 4, 3, 1, [2, 1]], [2, 0, 49152, 100, 0, 3, 0, [], 0]]
@@ -2671,7 +2671,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 0e907540cc6d8cde88f1086843caf8fbdfff962fe0c7a9b5464eaec83cf1aa9f ### Yield Policy -->
 <!-- translation-source-sha256: c4ccfcdf9aba569f30fef80195fedf6bfea949ac0e85c172a65179834a222914 ### Schedules -->
 <!-- translation-source-sha256: c4a7172711a0b5be1e0554d9f7cebcdbf63b233978824fec033008301170d4f9 ### Scheduling Board -->
-<!-- translation-source-sha256: 0102d12447d10c4c8c7a15afa1dc0dcde1e2c85cd5aeee82af17c53268bab5e3 ### Scheduling Overview -->
+<!-- translation-source-sha256: 33ccd15ba2854a8bc732d74dda52b6731e91688c2d72266992bc3f464e1b1432 ### Scheduling Overview -->
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 <!-- translation-source-sha256: 8904b35f67e5b13cc1a29b2bafeb6871cd88e1c7b72122e119b43ce71671d46a ### 调度记录 -->

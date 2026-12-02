@@ -34,8 +34,8 @@ function overview(jobRuns: Overview["job_runs"]): Overview {
   };
 }
 
-const run = { id: "jobrun-0123456789ab", app: "gpu-burn", job: "burn", instance_id: "app-0123456789ab", instance_name: "burn-lab" };
-const holder = fill(locale.appJobs.occupant.holder, { run: run.id, app: "gpu-burn", job: "burn", instance: "burn-lab" });
+const run = { id: "jobrun-0123456789ab", app: "acceptance", job: "burn", instance_id: "app-0123456789ab", instance_name: "burn-lab" };
+const holder = fill(locale.appJobs.occupant.holder, { run: run.id, app: "acceptance", job: "burn", instance: "burn-lab" });
 
 test("the job run holding a card is decoded onto it; the free card has none", () => {
   const { model } = buildModel(overview([run]));

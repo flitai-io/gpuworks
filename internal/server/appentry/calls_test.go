@@ -74,7 +74,7 @@ func callerParty(calls bool) apps.CallParty {
 func targetParty(mode string, running bool) apps.CallParty {
 	return apps.CallParty{
 		EntryTarget: apps.EntryTarget{ID: targetID, Name: "burn", NodeUUID: testNode, WebPort: testWebPort, Generation: 1, Mode: mode, Running: running},
-		App:         "gpu-burn", State: "running",
+		App:         "acceptance", State: "running",
 		APIs: []appspec.API{
 			{Name: "runs", Path: "/api/runs", Methods: []string{"GET"}},
 			{Name: "hooks", Path: "/hooks"},
@@ -493,12 +493,12 @@ func TestCallStreamsTheResponse(t *testing.T) {
 
 func TestDirectory(t *testing.T) {
 	c := newCallRig(t, http.NotFoundHandler())
-	c.parties.dir = []dto.AppDirectoryEntry{{Name: "burn", App: "gpu-burn", State: "running", Running: true,
+	c.parties.dir = []dto.AppDirectoryEntry{{Name: "burn", App: "acceptance", State: "running", Running: true,
 		APIs: []dto.AppDirectoryAPI{}, Pages: []dto.AppDirectoryPage{}, OpenURL: "/apps/open/burn"}}
 	for _, path := range []string{"", "/"} {
 		status, _, resp := c.call("GET", path, nil, nil)
 		b, _ := io.ReadAll(resp.Body)
-		if status != 200 || string(b) != `{"items":[{"name":"burn","app":"gpu-burn","state":"running","running":true,"apis":[],"pages":[],"open_url":"/apps/open/burn"}],"total":1}` {
+		if status != 200 || string(b) != `{"items":[{"name":"burn","app":"acceptance","state":"running","running":true,"apis":[],"pages":[],"open_url":"/apps/open/burn"}],"total":1}` {
 			t.Fatalf("%q: %d %s", path, status, b)
 		}
 	}

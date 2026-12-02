@@ -29,7 +29,7 @@ func catalogEntryOf(t *testing.T, r *rig, name string) dto.AppCatalogEntry {
 	return dto.AppCatalogEntry{}
 }
 
-// The apps this binary ships are the first-party gpu-burn, comm-test and
+// The apps this binary ships are the first-party acceptance and
 // evalscope: seeded as builtin and trusted, listed as not removable, refused
 // to an import or a delete, and seeded again without a change at the next
 // start.
@@ -47,10 +47,10 @@ func TestTheServerShipsTheFirstPartyApps(t *testing.T) {
 		names = append(names, e.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"comm-test", "evalscope", "gpu-burn"}) {
+	if !slices.Equal(names, []string{"acceptance", "evalscope"}) {
 		t.Fatalf("built-in apps = %v", names)
 	}
-	for name, jobs := range map[string]bool{"comm-test": true, "gpu-burn": true, "evalscope": false} {
+	for name, jobs := range map[string]bool{"acceptance": true, "evalscope": false} {
 		entry := catalogEntryOf(t, r, name)
 		if entry.Source != approw.SourceBuiltin || !entry.Trusted || entry.Removable || (len(entry.Jobs) > 0) != jobs {
 			t.Fatalf("%s = %+v", name, entry)
@@ -64,9 +64,11 @@ func TestTheServerShipsTheFirstPartyApps(t *testing.T) {
 			t.Fatalf("import over %s: %v", name, err)
 		}
 	}
-	burn := catalogEntryOf(t, r, "gpu-burn")
-	if burn.EntryMode != EntryPath || !burn.Resident || burn.Jobs[0].Name != "burn" || burn.Jobs[0].GPUs != 1 {
-		t.Fatalf("gpu-burn = %+v", burn)
+	acc := catalogEntryOf(t, r, "acceptance")
+	// One app, one resident viewer, one job per acceptance check.
+	if acc.EntryMode != EntryPath || !acc.Resident || len(acc.Jobs) != 2 ||
+		acc.Jobs[0].Name != "burn" || acc.Jobs[0].GPUs != 1 || acc.Jobs[1].Name != "all-reduce" || acc.Jobs[1].GPUs != 1 {
+		t.Fatalf("acceptance = %+v", acc)
 	}
 	// EvalScope is trusted and serves below a base path, so it opens in the
 	// console's origin at /app/<instance>/.
@@ -74,11 +76,11 @@ func TestTheServerShipsTheFirstPartyApps(t *testing.T) {
 	if eval.EntryMode != EntryPath || !eval.Resident || len(eval.Jobs) != 0 {
 		t.Fatalf("evalscope = %+v", eval)
 	}
-	before, _ := r.st.AppByName("gpu-burn")
+	before, _ := r.st.AppByName("acceptance")
 	if err := r.svc.SeedBuiltin(t.Context(), firstparty.Builtin()); err != nil {
 		t.Fatal(err)
 	}
-	if after, _ := r.st.AppByName("gpu-burn"); !after.UpdatedAt.Equal(before.UpdatedAt) {
+	if after, _ := r.st.AppByName("acceptance"); !after.UpdatedAt.Equal(before.UpdatedAt) {
 		t.Fatalf("an unchanged file was written again: %v -> %v", before.UpdatedAt, after.UpdatedAt)
 	}
 }

@@ -58,7 +58,7 @@ func TestFirstPartyAppsParseWithoutProblems(t *testing.T) {
 			names[spec.Name] = true
 		})
 	}
-	for _, want := range []string{"gpu-burn", "comm-test", "evalscope"} {
+	for _, want := range []string{"acceptance", "evalscope"} {
 		if !names[want] {
 			t.Errorf("first-party app %s not found among %v", want, files)
 		}

@@ -145,7 +145,7 @@ Apps never talk to each other directly: an app calling an API another instance d
 ```yaml
 services:
   web:
-    image: gpuworks/app-gpu-burn:0.1.0
+    image: gpuworks/app-acceptance:0.2.0
     environment:
       GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
     x-gpuworks:
@@ -154,14 +154,14 @@ services:
         pages:
           - key: run
             path: /run
-            title: {en: "Burn-in run", zh: "烤机运行"}
+            title: {en: "Acceptance test run", zh: "验收测试运行"}
             params:
               - {name: id, type: string, required: true}
       api:
         - name: runs
           path: /api/runs
           methods: [GET, HEAD]
-          title: {en: "Burn-in runs", zh: "烤机运行记录"}
+          title: {en: "Acceptance test runs", zh: "验收测试运行记录"}
   flows:
     image: example/flows:1
     environment:
@@ -529,7 +529,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: 2c156ba93d9a6e16a39d2995b31ff12777dac53bbd20e1c38739607e32925c7f ## Service x-gpuworks -->
-<!-- translation-source-sha256: 4b40524224b7605044acd2a4ac1b68c8024c4cc494f064b99b36965e1e6034a3 ## APIs, Pages and Calls for Other Apps -->
+<!-- translation-source-sha256: ac59cc7a7ec232fd6f0036253e588434565d36c02dbd312f47272d0e7c39d3f7 ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: 05e755100eae4845ff66b0915263205252a7d72a44fdc0ff9efbc3d42bd6bf71 ### web.pages -->
 <!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->

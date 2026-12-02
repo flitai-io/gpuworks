@@ -34,11 +34,11 @@ The Apps page, under Inference Services in the side menu, has two tabs:
 
 ### Built-in apps
 
-The server ships the first-party apps `gpu-burn` (GPU burn-in), `comm-test` (communication test) and `evalscope` (EvalScope model evaluation, see the example under opening an instance's web interface); their compose files are compiled into the server, and their source is in the repository's `apps/` directory. The server installs them at every start: source `builtin`, trusted; when a file changed (the server was upgraded) the app is replaced and its instances get a new generation, their containers recreated from the new content; an unchanged file changes nothing. When an administrator has imported an app of the same name, the built-in app does not overwrite it, and the server logs that it skipped it.
+The server ships the first-party apps `acceptance` (acceptance tests: job `burn` burns in the GPUs, job `all-reduce` tests collective communication, one page lists the runs of both) and `evalscope` (EvalScope model evaluation, see the example under opening an instance's web interface); their compose files are compiled into the server, and their source is in the repository's `apps/` directory. The server installs them at every start: source `builtin`, trusted; when a file changed (the server was upgraded) the app is replaced and its instances get a new generation, their containers recreated from the new content; an unchanged file changes nothing. When an administrator has imported an app of the same name, the built-in app does not overwrite it, and the server logs that it skipped it.
 
 When a newer server no longer ships a built-in app: one without instances is uninstalled; one that still has instances is kept, its instances keep running, `removable` becomes `true`, and once all its instances are deleted it can be uninstalled like an imported app.
 
-The built-in apps' images (`gpuworks/app-gpu-burn:<version>`, `gpuworks/app-comm-test:<version>`, `gpuworks/app-evalscope:<version>`) must be pullable from the nodes; when the pull fails, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. In an offline site, first configure a pull source in the pull settings that has these images.
+The built-in apps' images (`gpuworks/app-acceptance:<version>`, `gpuworks/app-evalscope:<version>`) must be pullable from the nodes; when the pull fails, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. In an offline site, first configure a pull source in the pull settings that has these images.
 
 ## Create an instance
 
@@ -146,8 +146,8 @@ services:
 # What may be called: instances whose app declares an API or a page
 curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/"
 
-# Call the API runs of the instance named gpu-burn
-curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/gpu-burn/api/runs"
+# Call the API runs of the instance named acceptance
+curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/acceptance/api/runs"
 ```
 
 The directory `GET $GPUWORKS_APPS_URL/` returns `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`, only instances whose app declares an API or a page, by name, at most 1000; it is rebuilt at most every 2 seconds after the apps change, so a state may lag by a few seconds. Instances are addressed by name: the administrator chooses it when creating the instance, so a caller should make the target's name a setting of its own rather than hard-code it.
@@ -192,12 +192,12 @@ What the target's declared API itself answers reaches the caller unchanged; the 
 Administrators and tools call the same APIs through the main API: `/api/v1/apps/<instance name>/<path>`, with a console login session or a platform token (a read-only token may only GET, HEAD and OPTIONS), and the directory at `GET /api/v1/apps`. The rules and codes are those above, and the target gets that account's identity; since the response is on the console's origin, the platform also sets `Content-Security-Policy: sandbox`, so it cannot run as a page of the console. See [the API reference](../reference/api.md#apps应用).
 
 ```bash
-curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/gpu-burn/api/runs"
+curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/acceptance/api/runs"
 ```
 
 ## Opening an app's page
 
-An app may declare pages that open with parameters in its resident service's `x-gpuworks.web.pages` (format in [App Format](../reference/app-format.md#webpages)), such as gpu-burn's page `run` with the parameter `id`. The console opens one at a stable address:
+An app may declare pages that open with parameters in its resident service's `x-gpuworks.web.pages` (format in [App Format](../reference/app-format.md#webpages)), such as acceptance's page `run` with the parameter `id`. The console opens one at a stable address:
 
 ```text
 /apps/open/<instance name>/<page key>?<parameters>
@@ -209,7 +209,7 @@ The console first asks the server (`GET /api/v1/app-instances/open/<instance nam
 Other apps get each page's `open_url` from the directory (the parameters go in its query) and can link to it from their own pages. An app in entry mode `path` shares the console's origin, so embedded in the console it opens the page across the whole console with a relative link and `target="_top"`:
 
 ```html
-<a href="/apps/open/gpu-burn/run?id=20261201T101500Z-0a1b2c3d" target="_top">Open the run</a>
+<a href="/apps/open/acceptance/run?id=20261201T101500Z-0a1b2c3d" target="_top">Open the run</a>
 ```
 
 An app in entry mode `port` is on another origin, where a relative address points at its own entry port; in this version it has no way to learn the console's address, so it can only show `open_url`.
@@ -287,7 +287,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: dfbb3363a2bb04beb8c33f98acfff7aa78c2f50bccdcf1177ec8fb867e63315f # Install Apps and Run Instances -->
 <!-- translation-source-sha256: b165cd7d2a59d4b51f4fb3ac70d50d2f7c2d66b18c1f3455b7e540a3dded9298 ## In the console -->
 <!-- translation-source-sha256: 34072e4647eb81ce7266aefaea697fbbe97f3417cffdf77fa8c7c736c0ff82fc ## Install an app -->
-<!-- translation-source-sha256: b76f73f9910a9de3b425a2e3c20eb99fd6810018056929557a35417492e8fea6 ### Built-in apps -->
+<!-- translation-source-sha256: a9de8745a0649a5ea210383ec5f40e07ef482f72cfa95d1d71dc3eabc03f7ae1 ### Built-in apps -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: 88d0eb4b54d56eca475c193b3fb8d8907e934ea92e055198bc4f74536d1a241b ## Open an instance's web interface -->
 <!-- translation-source-sha256: 0fa693815f7644f79bc0d45b857fa197238a23b3f85611ec3925ed3469bb95a0 ## An instance's state -->
@@ -295,12 +295,12 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
 <!-- translation-source-sha256: 3f244b3e553d09d70a9b2f8e2aae97178387a04c72f1a2f78b0f7b2f090fc5f4 ## Calling another app -->
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
-<!-- translation-source-sha256: 5cd02d29ab59e3e2330ef7b4d42c4d01e8a3e7f30cce9f700633c46323d9b802 ### Calling -->
+<!-- translation-source-sha256: 24eba626cab62dcc183b57bd964c4547d78697ce0dac98d250965c2eed3552da ### Calling -->
 <!-- translation-source-sha256: 806c0a0bc779227e0397e4107a860741ff5d99ebc67a79ee6f083c0b4d0fd26a ### When a call fails -->
 <!-- translation-source-sha256: 8dab207c5a7e42c42a2341c92b2a08853ea5bf67584937fa667792f20c036a02 ### Limits -->
 <!-- translation-source-sha256: fcad1549c3ddf180e9c5883d416b691d03f57e68a42500e0e662e41b2046f5d4 ### The token -->
-<!-- translation-source-sha256: abe070f329e5ae4026438f36f98e82b5f56d0d487782a213183d4772014c9a2c ### Administrators and tools -->
-<!-- translation-source-sha256: 711f6b87ebcb2d0df2b3ec2245250004abd3d8970c1bd01429a5497d9f0abb1d ## Opening an app's page -->
+<!-- translation-source-sha256: df3b1d48e49342db9c1a0990bee0ef7378f50745adfca0fe69d463e2edf082a5 ### Administrators and tools -->
+<!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
 <!-- translation-source-sha256: 1ba8da4b537a76b37ce89080d9ca04b5197e756550420d660767bb9678f7b733 ## Run a job -->
 <!-- translation-source-sha256: 4cb37a3bd8fca10335fe17766b8ca6e81572a8f3f9768963ce2110db3bf4cc72 ### Choose the node and the cards -->
 <!-- translation-source-sha256: 102b416c674e329b1b60cc9bb9e9c44d78741b167b4878beddeda8be9b3e3379 ### Start it -->

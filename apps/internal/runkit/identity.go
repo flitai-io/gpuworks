@@ -1,3 +1,7 @@
+// Package runkit is what any Go app under apps/ can use to trust the
+// platform: the verifier of the identity header the platform's web entry
+// signs, and the golden vectors (testdata/identity_golden.json) that the
+// platform's signer and the apps in other languages test against.
 package runkit
 
 import (
@@ -119,7 +123,10 @@ func RequireIdentity(next http.Handler, secret string, open ...string) http.Hand
 			}
 		}
 		if _, err := RequestIdentity(r, secret); err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 			return
 		}
 		next.ServeHTTP(w, r)

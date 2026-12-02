@@ -91,7 +91,7 @@ func withoutData(t *testing.T, raw []byte) []byte {
 	return out
 }
 
-// A real server and two in-process agents run the comm-test reference app's
+// A real server and two in-process agents run the acceptance app's
 // collective job over both nodes. The hermetic agents cannot offer a shared
 // storage (an agent checks that a share is really mounted, which a test
 // directory is not), so the run takes the app's no-data path: the same file
@@ -103,8 +103,8 @@ func withoutData(t *testing.T, raw []byte) []byte {
 // when both exit 0. A second run whose rank 1 exits 1 has rank 0 canceled
 // and fails naming rank 1; every card is free again afterwards.
 //
-//	go test ./internal/integrationtest/apps/ -run TestCommTestRunsOverTwoNodes -v
-func TestCommTestRunsOverTwoNodes(t *testing.T) {
+//	go test ./internal/integrationtest/apps/ -run TestCollectiveTestRunsOverTwoNodes -v
+func TestCollectiveTestRunsOverTwoNodes(t *testing.T) {
 	env := testenv.New(t)
 	env.UseAppPorts()
 	nodes := []*testenv.Node{
@@ -124,20 +124,20 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 	api := env.API(t)
 	ctx := context.Background()
 
-	compose, err := os.ReadFile("../../../apps/comm-test/compose.yaml")
+	compose, err := os.ReadFile("../../../apps/acceptance/compose.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The app ships with the server under its own name, which an import may
 	// not replace; the copy without data is installed under another.
-	compose = bytes.Replace(compose, []byte("name: comm-test\n"), []byte("name: comm-test-nodata\n"), 1)
+	compose = bytes.Replace(compose, []byte("name: acceptance\n"), []byte("name: acceptance-nodata\n"), 1)
 	body, _ := json.Marshal(dto.AppImportRequest{Compose: string(withoutData(t, compose))})
 	resp, err := api.PostJSON("/api/v1/app-catalog", body)
 	if err != nil {
 		t.Fatal(err)
 	}
 	decode[dto.AppImportResult](t, resp, http.StatusCreated)
-	instBody, _ := json.Marshal(dto.AppInstanceCreateRequest{App: "comm-test-nodata", NodeUUID: nodes[0].UUID})
+	instBody, _ := json.Marshal(dto.AppInstanceCreateRequest{App: "acceptance-nodata", NodeUUID: nodes[0].UUID})
 	resp, err = api.PostJSON("/api/v1/app-instances", instBody)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestCommTestRunsOverTwoNodes(t *testing.T) {
 			}
 		}
 		if p <= 0 || !spec.HostNetwork || spec.ShmBytes != 1<<30 ||
-			!slices.Equal(spec.Cmd, []string{"comm-test-app", "all-reduce", "--data", "/data"}) || len(spec.Mounts) != 0 {
+			!slices.Equal(spec.Cmd, []string{"acceptance-app", "all-reduce", "--data", "/data"}) || len(spec.Mounts) != 0 {
 			t.Fatalf("rank %d workload = %+v", rank, spec)
 		}
 	}

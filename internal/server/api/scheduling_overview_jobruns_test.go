@@ -30,21 +30,21 @@ func TestSchedulingOverviewNamesTheJobRunHoldingACard(t *testing.T) {
 		t.Fatal(err)
 	}
 	rig.st.SetSecretbox(box) // an instance's gateway key is sealed with it
-	if _, err := rig.st.PutApp(approw.App{Name: "gpu-burn", Source: approw.SourceBuiltin, Trusted: true, Compose: "name: gpu-burn\n"}); err != nil {
+	if _, err := rig.st.PutApp(approw.App{Name: "acceptance", Source: approw.SourceBuiltin, Trusted: true, Compose: "name: acceptance\n"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.st.CreateAppInstance(approw.NewInstance{ID: "app-0123456789ab", Name: "burn-lab", App: "gpu-burn", NodeID: n.ID, UserID: 1}); err != nil {
+	if _, err := rig.st.CreateAppInstance(approw.NewInstance{ID: "app-0123456789ab", Name: "burn-lab", App: "acceptance", NodeID: n.ID, UserID: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rig.st.CreateAppJobRun(approw.NewJobRun{
-		ID: "jobrun-0123456789ab", InstanceID: "app-0123456789ab", App: "gpu-burn", Job: "burn", NodeID: n.ID,
-		GPUCount: 1, Cards: []approw.JobCard{{Index: 1}}, Image: "gpuworks/app-gpu-burn:0.1.0", ContentDigest: "x",
+		ID: "jobrun-0123456789ab", InstanceID: "app-0123456789ab", App: "acceptance", Job: "burn", NodeID: n.ID,
+		GPUCount: 1, Cards: []approw.JobCard{{Index: 1}}, Image: "gpuworks/app-acceptance:0.2.0", ContentDigest: "x",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	rig.h = Router(rig.deps) // a fresh cache: the rows were written past the bus
 	out, _ := rig.overview(t)
-	if len(out.JobRuns) != 1 || out.JobRuns[0].ID != "jobrun-0123456789ab" || out.JobRuns[0].App != "gpu-burn" ||
+	if len(out.JobRuns) != 1 || out.JobRuns[0].ID != "jobrun-0123456789ab" || out.JobRuns[0].App != "acceptance" ||
 		out.JobRuns[0].Job != "burn" || out.JobRuns[0].InstanceID != "app-0123456789ab" || out.JobRuns[0].InstanceName != "burn-lab" {
 		t.Fatalf("job runs = %+v", out.JobRuns)
 	}
