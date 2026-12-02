@@ -1,4 +1,4 @@
-import { createElement, useState, type DragEvent } from "react";
+import { createElement, useRef, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -42,17 +42,18 @@ const DRAG_TYPE = "application/x-gpuworks-menu";
 export default function MenuTree({ draft, editor, error, onChange, onEditItem, onDeleteItem, onEditGroup, onDeleteGroup }: TreeProps) {
   const names = useNames();
   const { t } = names;
-  const [dragged, setDragged] = useState<Dragged | null>(null);
+  // A ref, not state: the drag events of one gesture arrive before React renders.
+  const dragged = useRef<Dragged | null>(null);
   const [over, setOver] = useState<string | null>(null);
 
   const start = (event: DragEvent, what: Dragged) => {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(what));
-    setDragged(what);
+    dragged.current = what;
   };
-  const end = () => { setDragged(null); setOver(null); };
+  const end = () => { dragged.current = null; setOver(null); };
   const allow = (event: DragEvent, target: string) => {
-    if (!dragged) return;
+    if (!dragged.current) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     setOver(target);
@@ -60,18 +61,20 @@ export default function MenuTree({ draft, editor, error, onChange, onEditItem, o
   const dropOnItem = (event: DragEvent, group: MenuEditorGroup, index: number) => {
     event.preventDefault();
     event.stopPropagation();
-    if (dragged?.kind === "item") onChange(moveItem(draft, dragged.id, group.id, index));
+    const what = dragged.current;
+    if (what?.kind === "item") onChange(moveItem(draft, what.id, group.id, index));
     end();
   };
   const dropOnGroup = (event: DragEvent, group: MenuEditorGroup, groupIndex: number) => {
     event.preventDefault();
-    if (dragged?.kind === "item") onChange(moveItem(draft, dragged.id, group.id, group.items.length));
-    if (dragged?.kind === "group") onChange(moveGroupTo(draft, dragged.id, groupIndex));
+    const what = dragged.current;
+    if (what?.kind === "item") onChange(moveItem(draft, what.id, group.id, group.items.length));
+    if (what?.kind === "group") onChange(moveGroupTo(draft, what.id, groupIndex));
     end();
   };
 
   return (
-    <ol className="flex flex-col gap-3" aria-label={t("editor.treeLabel")}>
+    <ol className="flex list-none flex-col gap-3 ps-0" aria-label={t("editor.treeLabel")}>
       {draft.groups.map((group, groupIndex) => (
         <li
           key={group.id}
@@ -91,7 +94,7 @@ export default function MenuTree({ draft, editor, error, onChange, onEditItem, o
             onDragStart={(event) => start(event, { kind: "group", id: group.id })}
             onDragEnd={end}
           />
-          <ol className="flex flex-col gap-px px-2 pb-2" aria-label={names.group(group)}>
+          <ol className="flex list-none flex-col gap-px px-2 pb-2" aria-label={names.group(group)}>
             {group.items.length === 0 && <li className="px-2 py-1.5 text-label text-fg-subtle">{t("editor.emptyGroup")}</li>}
             {group.items.map((item, itemIndex) => (
               <ItemRow
@@ -233,7 +236,7 @@ function ItemRow({ item, group, index, draft, editor, highlighted, error, onChan
             const shown = item.roles.includes(role);
             const locked = !allowed || (item.required && role === "admin");
             return (
-              <Button key={role} variant={shown ? "secondary" : "ghost"} size="xs" aria-pressed={shown} disabled={locked}
+              <Button key={role} variant={shown ? "primary" : "secondary"} size="xs" aria-pressed={shown} disabled={locked}
                 aria-label={t("editor.roleFor", { role: t(`roles.${role}`, { defaultValue: role }), name })}
                 onClick={() => onChange(toggleRole(draft, item.id, role))}>
                 {t(`roles.${role}`, { defaultValue: role })}

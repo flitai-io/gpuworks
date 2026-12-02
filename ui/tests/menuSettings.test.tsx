@@ -32,7 +32,7 @@ await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources:
 const t = en.menu;
 const nav = en.common.navigation;
 
-const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter } = await import("react-router-dom");
 const { consoleMenuApi } = await import("../src/consoleMenuApi.ts");
@@ -293,4 +293,23 @@ test("the preview shows each role's menu as the server resolves the edits, and s
   await user.click(screen.getByRole("switch", { name: `Show ${nav.gpus}` }));
   assert.ok(await screen.findByText(t.preview.unavailable));
   assert.ok(await screen.findByText(en.common.apiError.MENU_SETTINGS_REQUIRED));
+});
+
+test("dragging an entry onto another places it before that one, and onto a group heading moves it to that group's end", async () => {
+  await open();
+  const dataTransfer = { setData() {}, getData: () => "", effectAllowed: "", dropEffect: "" };
+  const handle = (name: string) => row(name).querySelector("[draggable=true]") as HTMLElement;
+  fireEvent.dragStart(handle(nav.networks), { dataTransfer });
+  fireEvent.dragOver(row(nav.platforms), { dataTransfer });
+  fireEvent.drop(row(nav.platforms), { dataTransfer });
+  fireEvent.dragEnd(handle(nav.networks), { dataTransfer });
+  const order = () => within(screen.getByRole("list", { name: nav.groups.compute })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
+  assert.deepEqual(order(), [nav.networks, nav.platforms, nav.nodes, nav.gpus, nav.storage]);
+  const admin = screen.getByRole("list", { name: nav.groups.admin }).parentElement as HTMLElement;
+  fireEvent.dragStart(handle(nav.gpus), { dataTransfer });
+  fireEvent.dragOver(admin, { dataTransfer });
+  fireEvent.drop(admin, { dataTransfer });
+  assert.deepEqual(within(screen.getByRole("list", { name: nav.groups.admin })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")),
+    [nav.apiKeys, nav.logs, nav.settings, nav.gpus]);
+  assert.ok(screen.getByText(t.editor.unsaved));
 });

@@ -151,7 +151,7 @@ export function ItemDialog({ open, initial, icons, groups, group: initialGroup, 
             <label className="flex flex-col gap-1">
               <span>{kind === "internal" ? t("dialog.path") : t("dialog.url")}</span>
               <Input aria-label={kind === "internal" ? t("dialog.path") : t("dialog.url")} value={address} aria-invalid={targetInvalid}
-                placeholder={kind === "internal" ? "/deployments" : "https://wiki.example.com"} onChange={(event) => setAddress(event.target.value)} />
+                placeholder={kind === "internal" ? "/deployments" : "https://wiki.example.com"} onChange={(event) => { setAddress(event.target.value); setError(undefined); }} />
             </label>
             <span className="text-label text-fg-muted">{kind === "internal" ? t("dialog.pathHint") : t("dialog.urlHint")}</span>
             {targetInvalid && <p role="alert" className="text-label text-fg-danger">{error?.text}</p>}
