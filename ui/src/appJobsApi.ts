@@ -48,6 +48,10 @@ export interface AppJobNetworkGroup {
 /** What the run form needs, computed by the server. */
 export interface AppJobOptions {
   job: AppJob;
+  /** How many cards a run (each rank) holds at least. */
+  gpus_min: number;
+  /** A run may hold no card (minimum 0): the form offers cards to pick, none required. */
+  gpus_optional: boolean;
   /** How many nodes a run may span (1 and 1 for a single-node job). */
   nodes_min: number;
   nodes_max: number;

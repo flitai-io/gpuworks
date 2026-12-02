@@ -122,14 +122,41 @@ test("the nodes come with the server's reason; the cards are the chosen node's; 
   assert.ok(await screen.findByText(fill(j.runs.started, { id: "jobrun-00000000000a" })));
 });
 
-test("a cleared parameter is left out (it takes its default); a CPU-only job sends no cards", async () => {
+test("a cleared parameter is left out (it takes its default); a job needing no GPU offers the cards as optional and sends none unpicked", async () => {
   serve(() => jobOptions({ job: job({ gpus: 0 }) }));
   const { user, dialog } = await openForm("Burn the GPUs");
-  assert.ok(within(dialog).getByText(j.runForm.cpuOnly));
+  assert.ok(within(dialog).getByText(j.runForm.cardsOptional));
+  assert.ok(within(dialog).getByRole("checkbox", { name: fill(j.runForm.card, { index: 0, name: "H100", memory: "80.0 GiB" }) }));
   await user.clear(within(field(dialog, "SECONDS")).getByRole("spinbutton"));
   await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
   await waitFor(() => assert.deepEqual(sent, [{ job: "burn", node_uuid: "node-1", gpu_indexes: [], params: { MODE: "fp32" } }]));
+});
+
+test("a job needing no GPU sends the cards picked; a node without an idle card can still run it", async () => {
+  serve(() => jobOptions({
+    job: job({ gpus: 0 }),
+    nodes: [
+      { node_uuid: "node-1", node_name: "gpu-a", eligible: true, reason: "", cards: [{ index: 2, name: "H100", memory_bytes: 80 * 1024 ** 3 }], multi_node_reason: "", network_groups: [] },
+      { node_uuid: "node-3", node_name: "cpu-c", eligible: true, reason: "", cards: [], multi_node_reason: "", network_groups: [] },
+    ],
+  }));
+  const { user, dialog } = await openForm("Burn the GPUs");
+  await user.click(within(dialog).getByRole("checkbox", { name: fill(j.runForm.card, { index: 2, name: "H100", memory: "80.0 GiB" }) }));
+  await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
+  await waitFor(() => assert.equal(sent.length, 1));
+  assert.deepEqual(sent[0].gpu_indexes, [2]);
+  cleanup();
+  sent.length = 0;
+  const again = await openForm("Burn the GPUs");
+  await again.user.click(within(again.dialog).getByRole("radio", { name: /cpu-c/ }));
+  assert.ok(within(again.dialog).getByText(j.runForm.noCardsOptional));
+  const submit = within(again.dialog).getByRole("button", { name: j.runForm.submit }) as HTMLButtonElement;
+  assert.equal(submit.disabled, false, "no idle card is no obstacle to a job that needs none");
+  await again.user.click(submit);
+  await waitFor(() => assert.equal(sent.length, 1));
+  assert.equal(sent[0].node_uuid, "node-3");
+  assert.deepEqual(sent[0].gpu_indexes, []);
 });
 
 test("parameter problems are shown at their parameters; one without a parameter above the buttons", async () => {

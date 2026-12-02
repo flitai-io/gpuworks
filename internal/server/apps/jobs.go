@@ -186,7 +186,8 @@ func (s *Service) JobOptions(ctx context.Context, instanceID, job string) (dto.A
 	if err != nil {
 		return dto.AppJobOptions{}, err
 	}
-	out := dto.AppJobOptions{Job: jobDTO(svc), NodesMin: svc.Job.Nodes.Min, NodesMax: svc.Job.Nodes.Max,
+	out := dto.AppJobOptions{Job: jobDTO(svc), GPUsMin: svc.Job.GPUs.Min, GPUsOptional: svc.Job.GPUs.Min == 0,
+		NodesMin: svc.Job.Nodes.Min, NodesMax: svc.Job.Nodes.Max,
 		NetworkGroups: []dto.AppJobNetworkGroup{}, Nodes: make([]dto.AppJobNodeOption, 0, len(nodes))}
 	for _, node := range nodes {
 		opt := dto.AppJobNodeOption{NodeUUID: node.UUID, NodeName: node.Name, Cards: []dto.AppJobCard{}, NetworkGroups: []string{}}

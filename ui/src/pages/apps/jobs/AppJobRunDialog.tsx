@@ -125,11 +125,13 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
   useEffect(() => { void load(true); }, [load]);
 
   const chosen = options?.nodes.find((n) => n.node_uuid === node);
-  const gpus = options?.job.gpus ?? 0;
+  // How many cards a run needs, and whether it may hold none: the server's to say.
+  const gpus = options?.gpus_min ?? 0;
+  const optional = !!options?.gpus_optional;
   const multi = !!options && spansNodes(options);
   const ready = !!options && (multi
-    ? ranks.length >= options.nodes_min && ranks.every((r) => r.node !== "" && (gpus === 0 || r.cards.length > 0))
-    : !!chosen && (gpus === 0 || cards.length > 0));
+    ? ranks.length >= options.nodes_min && ranks.every((r) => r.node !== "" && (optional || r.cards.length > 0))
+    : !!chosen && (optional || cards.length > 0));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -139,7 +141,7 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
     setRefreshed(false);
     const params = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
     try {
-      const sorted = (list: number[]) => (gpus > 0 ? [...list].sort((a, b) => a - b) : []);
+      const sorted = (list: number[]) => [...list].sort((a, b) => a - b);
       // One rank of a job that may also run on one node is a single-node run.
       const placement = multi && (ranks.length > 1 || options.nodes_min > 1)
         ? { node_uuid: "", gpu_indexes: [], ranks: ranks.map((r) => ({ node_uuid: r.node, gpu_indexes: sorted(r.cards) })) }
@@ -212,7 +214,7 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
           </fieldset>
         )}
         {multi ? (
-          <JobRanksField options={options} ranks={ranks} gpus={gpus} disabled={submitting} errors={placed.ranks}
+          <JobRanksField options={options} ranks={ranks} gpus={gpus} optional={optional} disabled={submitting} errors={placed.ranks}
             onChange={(next) => { setRanks(next); setPlaced((current) => ({ ...current, ranks: { byRank: {} } })); }} />
         ) : (<>
         <fieldset className="flex flex-col gap-2" aria-describedby={placed.node ? `${nodeName}-error` : undefined}>
@@ -231,13 +233,11 @@ export default function AppJobRunDialog({ instance, job, onClose, onStarted }: {
         </fieldset>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 font-semibold">{t("runForm.cards")}</legend>
-          {gpus === 0 ? (
-            <span className="text-fg-muted">{t("runForm.cpuOnly")}</span>
-          ) : !chosen ? null : chosen.cards.length === 0 ? (
-            <span className="text-fg-muted">{t("runForm.noCards")}</span>
+          {!chosen ? null : chosen.cards.length === 0 ? (
+            <span className="text-fg-muted">{t(optional ? "runForm.noCardsOptional" : "runForm.noCards")}</span>
           ) : (
             <>
-              <span className="text-label text-fg-muted">{t("runForm.cardsHint", { count: gpus })}</span>
+              <span className="text-label text-fg-muted">{optional ? t("runForm.cardsOptional") : t("runForm.cardsHint", { count: gpus })}</span>
               <ul className="flex flex-col gap-1.5">
                 {chosen.cards.map((card) => {
                   const label = t("runForm.card", { index: card.index, name: card.name, memory: formatBytes(card.memory_bytes) });

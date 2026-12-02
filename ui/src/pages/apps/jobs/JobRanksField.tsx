@@ -19,12 +19,14 @@ export interface RankErrors {
  * share a network group with the other chosen ranks (rankChoice). The
  * server's refusals are shown at the rank they name.
  */
-export default function JobRanksField({ options, ranks, onChange, gpus, disabled, errors }: {
+export default function JobRanksField({ options, ranks, onChange, gpus, optional = false, disabled, errors }: {
   options: AppJobOptions;
   ranks: RankDraft[];
   onChange: (ranks: RankDraft[]) => void;
-  /** The cards the job needs at least (0: CPU only). */
+  /** The cards the job needs at least. */
   gpus: number;
+  /** Cards may be picked but none is needed (the server says so: a minimum of 0). */
+  optional?: boolean;
   disabled: boolean;
   errors: RankErrors;
 }) {
@@ -67,11 +69,11 @@ export default function JobRanksField({ options, ranks, onChange, gpus, disabled
                   options={candidates.map((n) => ({ value: n.node_uuid, label: `${n.node_name || n.node_uuid} · ${t("runForm.nodeCards", { count: n.cards.length })}` }))}
                   onChange={(value) => set(ranks.map((r, i) => (i === at ? { node: value, cards: [] } : r)))} />
               )}
-              {gpus > 0 && node && (
-                node.cards.length === 0 ? <span className="text-label text-fg-muted">{t("runForm.noCards")}</span> : (
+              {(gpus > 0 || optional) && node && (
+                node.cards.length === 0 ? <span className="text-label text-fg-muted">{t(optional ? "runForm.noCardsOptional" : "runForm.noCards")}</span> : (
                   <>
                     <span className="text-label text-fg-muted">
-                      {at === 0 ? t("runForm.cardsHint", { count: gpus }) : t("runForm.rankCardsHint", { count: ranks[0].cards.length || gpus })}
+                      {at === 0 ? (optional ? t("runForm.cardsOptional") : t("runForm.cardsHint", { count: gpus })) : t("runForm.rankCardsHint", { count: ranks[0].cards.length || gpus })}
                     </span>
                     <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
                       {node.cards.map((card) => {

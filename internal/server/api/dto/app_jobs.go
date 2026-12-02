@@ -16,8 +16,16 @@ import "time"
 // nodes on one compute network, or the nodes whose management network may
 // carry compute traffic. A multi-node run takes all its nodes from one
 // group ([] for a single-node job).
+//
+// GPUsMin is how many cards a run (each rank of it) holds at least;
+// GPUsOptional says a run may hold none (a job whose minimum is 0): the
+// form offers a node's idle cards to pick, none required, and the run is
+// given the cards picked. A node with no idle card, or no card at all, can
+// take such a run.
 type AppJobOptions struct {
 	Job           AppJob               `json:"job"`
+	GPUsMin       int                  `json:"gpus_min"`
+	GPUsOptional  bool                 `json:"gpus_optional"`
 	NodesMin      int                  `json:"nodes_min"`
 	NodesMax      int                  `json:"nodes_max"`
 	NetworkGroups []AppJobNetworkGroup `json:"network_groups"`

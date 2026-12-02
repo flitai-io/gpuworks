@@ -108,7 +108,7 @@ func TestAppJobOptionsWire(t *testing.T) {
 		`{"name":"SECONDS","type":"int","default":"60","required":true,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":10,"max":null,"options":[]},` +
 		`{"name":"MODE","type":"enum","default":"fast","required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":["fast","slow"]},` +
 		`{"name":"TAG","type":"string","default":null,"required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}]},` +
-		`"nodes_min":1,"nodes_max":1,"network_groups":[],` +
+		`"gpus_min":2,"gpus_optional":false,"nodes_min":1,"nodes_max":1,"network_groups":[],` +
 		`"nodes":[{"node_uuid":"` + r.node.UUID + `","node_name":"apps-host","eligible":true,"reason":"","cards":[` +
 		`{"index":0,"name":"L40S","memory_bytes":51539607552},{"index":1,"name":"L40S","memory_bytes":51539607552},{"index":2,"name":"L40S","memory_bytes":51539607552}],` +
 		`"multi_node_reason":"","network_groups":[]}]}` + "\n"
@@ -395,7 +395,7 @@ func TestAppJobRunDTOWire(t *testing.T) {
 	opts, _ := json.Marshal(dto.AppJobOptions{Job: dto.AppJob{Params: []dto.AppJobParam{}}, NodesMin: 1, NodesMax: 8,
 		NetworkGroups: []dto.AppJobNetworkGroup{{Key: "network-7", NetworkName: "roce", NetworkType: "host_rdma"}},
 		Nodes:         []dto.AppJobNodeOption{{NodeUUID: "n1", NodeName: "gpu-1", Reason: "", Eligible: true, Cards: []dto.AppJobCard{}, MultiNodeReason: "vendor", NetworkGroups: []string{"network-7"}}}})
-	if !strings.Contains(string(opts), `"nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
+	if !strings.Contains(string(opts), `"gpus_min":0,"gpus_optional":false,"nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
 		`"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":true,"reason":"","cards":[],"multi_node_reason":"vendor","network_groups":["network-7"]}]`) {
 		t.Fatalf("options wire = %s", opts)
 	}

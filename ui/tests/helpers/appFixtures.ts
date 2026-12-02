@@ -89,8 +89,12 @@ export const list = <T,>(items: T[]) => ({ items, total: items.length });
 
 /** The run form's options for job(): the instance's node with three idle cards, another that cannot take the run. */
 export function jobOptions(overrides: Partial<AppJobOptions> = {}): AppJobOptions {
+  // The server derives the card rule from the job's minimum.
+  const gpus = (overrides.job ?? job()).gpus;
   return {
     job: job(),
+    gpus_min: gpus,
+    gpus_optional: gpus === 0,
     nodes_min: 1,
     nodes_max: 1,
     network_groups: [],
