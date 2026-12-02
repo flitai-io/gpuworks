@@ -81,6 +81,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Run Benchmarks and Interpret Reports](how-to/benchmark.md)
 - [Use the AI Assistant](how-to/use-ai-helper.md)
 - [Connect Through MCP](how-to/use-mcp.md)
+- [Manage the Console Menu](how-to/manage-console-menu.md)
 
 ## Lookup Documentation
 
@@ -157,7 +158,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 <!-- translation-source-sha256: e3e65ed71dd9ac3bb9e8387740c4125fba5132bbac7bc1a1b3683c727c2ee5fd ## Where to Start -->
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
 <!-- translation-source-sha256: 3551889ee6ad8f44f8530b34744e3c8b94abf0c771993cbbde92d466f5f3887b ### Tutorials -->
-<!-- translation-source-sha256: b451976f9ceeb704a02e089929bbd396547ec3818945b58d3442ba358dfe6346 ### How-To Guides -->
+<!-- translation-source-sha256: 0b6eeb9cd76e871c48c73c0eb627a0b80418024369ee7968952c6689807864e1 ### How-To Guides -->
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 <!-- translation-source-sha256: 37a93fcc0763f871e216200ec1fd2f2ee2302d961fd043c647b750848c105844 ### Reference -->
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
