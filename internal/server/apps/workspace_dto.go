@@ -59,6 +59,12 @@ func (s *Service) workspaceDTO(ws approw.Workspace, n *names) dto.AppWorkspace {
 	sort.Ints(out.GPUIndexes)
 	if ws.Code != "" {
 		out.Failure = workspaceFailure(ws.Code, ws.Message)
+		switch {
+		case ws.Code == proto.ErrorWorkspaceLifetime:
+			out.Failure.Params["seconds"] = strconv.Itoa(ws.MaxLifetimeSeconds)
+		case ws.Code == proto.ErrorWorkspaceWaitTimeout && ws.WaitSince != nil && ws.WaitDeadline != nil:
+			out.Failure.Params["seconds"] = strconv.Itoa(int(ws.WaitDeadline.Sub(*ws.WaitSince).Round(time.Second).Seconds()))
+		}
 	}
 	if ws.CreatedBy != 0 {
 		out.CreatedBy = &dto.AppWorkspaceUser{ID: ws.CreatedBy, Username: n.username(ws.CreatedBy)}
@@ -105,7 +111,7 @@ func (s *Service) workspaceWaitReason(ws approw.Workspace, node approw.Node) *dt
 	if blocker == nil {
 		return nil
 	}
-	return failureOf(s.workspaceError(blocker, "", node))
+	return failureOf(s.workspaceError(blocker, errCtx{node: node, ws: ws}))
 }
 
 // workspaceActions are what may be done with a workspace now.

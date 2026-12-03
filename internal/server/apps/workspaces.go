@@ -169,7 +169,7 @@ func (s *Service) CreateWorkspace(ctx context.Context, instanceID string, req dt
 	ws, err := wst.CreateAppWorkspace(in)
 	s.placeMu.Unlock()
 	if err != nil {
-		return dto.AppWorkspace{}, s.workspaceError(err, inst.Name, node)
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{inst: inst.Name, node: node, name: req.Name})
 	}
 	if err := wst.RegisterWorkspaceImage(app.Name, ws.Image); err != nil {
 		s.log.Warn("register a workspace image in the catalog", "workspace", ws.ID, "image", ws.Image, "err", err)
@@ -224,7 +224,7 @@ func (s *Service) StopWorkspace(ctx context.Context, scope, id string) (dto.AppW
 	}
 	ws, err = wst.StopAppWorkspace(id, "", "")
 	if err != nil {
-		return dto.AppWorkspace{}, s.workspaceError(err, "", approw.Node{})
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{ws: ws, action: "stop"})
 	}
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
 }
@@ -272,13 +272,13 @@ func (s *Service) StartWorkspace(ctx context.Context, scope, id string, req dto.
 		// that differs from the one it failed on, so the start goes through
 		// a stop (which also releases whatever it holds).
 		if _, err := wst.StopAppWorkspace(id, ws.Code, ws.Message); err != nil {
-			return dto.AppWorkspace{}, s.workspaceError(err, "", node)
+			return dto.AppWorkspace{}, s.workspaceError(err, errCtx{node: node, ws: ws, action: "start"})
 		}
 	}
 	ws, err = wst.StartAppWorkspace(approw.WorkspaceStart{ID: id, Cards: cards, WaitDeadline: deadline,
 		MaxCardsPerInstance: s.workspaceLimits().CardsPerInstance})
 	if err != nil {
-		return dto.AppWorkspace{}, s.workspaceError(err, "", node)
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{node: node, ws: ws, action: "start"})
 	}
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
 }
@@ -299,7 +299,7 @@ func (s *Service) RestartWorkspace(ctx context.Context, scope, id string) (dto.A
 	}
 	sort.Ints(held)
 	if _, err := wst.StopAppWorkspace(id, "", ""); err != nil {
-		return dto.AppWorkspace{}, s.workspaceError(err, "", approw.Node{})
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{ws: ws, action: "restart"})
 	}
 	// The same cards: they were released a moment ago in the stop's
 	// transaction, and a claim in between takes them from it only by
@@ -307,7 +307,7 @@ func (s *Service) RestartWorkspace(ctx context.Context, scope, id string) (dto.A
 	ws, err = wst.StartAppWorkspace(approw.WorkspaceStart{ID: id, Cards: approw.WorkspaceCards{Indexes: held},
 		MaxCardsPerInstance: s.workspaceLimits().CardsPerInstance})
 	if err != nil {
-		return dto.AppWorkspace{}, s.workspaceError(err, "", approw.Node{})
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{ws: ws, action: "restart"})
 	}
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
 }
@@ -323,7 +323,7 @@ func (s *Service) DeleteWorkspace(ctx context.Context, scope, id string) error {
 	_, nodeErr := s.store.AppNodeByID(ws.NodeID)
 	immediately := errors.Is(nodeErr, approw.ErrNotFound)
 	if _, err := wst.DeleteAppWorkspace(id, immediately); err != nil {
-		return s.workspaceError(err, "", approw.Node{})
+		return s.workspaceError(err, errCtx{ws: ws, action: "delete"})
 	}
 	if immediately {
 		s.forgetWorkspace(id)
@@ -347,7 +347,7 @@ func (s *Service) PatchWorkspace(ctx context.Context, scope, id string, req dto.
 	}
 	ws, err := wst.UpdateAppWorkspaceMeta(id, req.Description, labels)
 	if err != nil {
-		return dto.AppWorkspace{}, s.workspaceError(err, "", approw.Node{})
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{action: "patch"})
 	}
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
 }
@@ -421,7 +421,7 @@ func (s *Service) RecreateWorkspace(ctx context.Context, scope, id string, req d
 		PortStart: s.ports.Start, PortEnd: s.ports.End})
 	s.placeMu.Unlock()
 	if err != nil {
-		return dto.AppWorkspace{}, s.workspaceError(err, inst.Name, node)
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{inst: inst.Name, node: node, ws: ws, action: "recreate"})
 	}
 	if err := wst.RegisterWorkspaceImage(app.Name, ws.Image); err != nil {
 		s.log.Warn("register a workspace image in the catalog", "workspace", ws.ID, "image", ws.Image, "err", err)
@@ -483,7 +483,7 @@ func (s *Service) SnapshotWorkspace(ctx context.Context, scope, id string, req d
 			return dto.AppWorkspace{}, messages.NewProductError(messages.ErrorWorkspaceSnapshotRunning,
 				"a snapshot of workspace "+id+" is still being taken", map[string]any{"id": id})
 		}
-		return dto.AppWorkspace{}, s.workspaceError(err, "", node)
+		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{node: node, ws: ws, action: "snapshot"})
 	}
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
 }
@@ -511,8 +511,19 @@ func workspaceNodeIneligible(node, reason string) error {
 		map[string]any{"node": node, "reason": reason})
 }
 
+// errCtx is what a refusal names: the instance, the node, the workspace
+// and the action asked for, and the name a create asked for.
+type errCtx struct {
+	inst   string
+	node   approw.Node
+	ws     approw.Workspace
+	action string
+	name   string
+}
+
 // workspaceError answers a store refusal as a product error.
-func (s *Service) workspaceError(err error, instName string, node approw.Node) error {
+func (s *Service) workspaceError(err error, c errCtx) error {
+	instName, node := c.inst, c.node
 	var busy *approw.CardClaimError
 	var short *approw.CardsShortError
 	var limit *approw.WaitLimitError
@@ -531,7 +542,8 @@ func (s *Service) workspaceError(err error, instName string, node approw.Node) e
 			fmt.Sprintf("%d starts already wait for cards (%s)", limit.Limit, limit.Scope),
 			map[string]any{"scope": limit.Scope, "limit": limit.Limit})
 	case errors.Is(err, approw.ErrWorkspaceNameTaken):
-		return messages.NewProductError(messages.ErrorWorkspaceNameTaken, "the instance already has a workspace of that name", nil)
+		return messages.NewProductError(messages.ErrorWorkspaceNameTaken, "the instance already has a workspace named "+c.name,
+			map[string]any{"name": c.name})
 	case errors.Is(err, approw.ErrWorkspaceLimit):
 		return messages.NewProductError(messages.ErrorWorkspaceLimit,
 			fmt.Sprintf("instance %s already has %d workspaces", instName, l.PerInstance), map[string]any{"name": instName, "limit": l.PerInstance})
@@ -544,9 +556,9 @@ func (s *Service) workspaceError(err error, instName string, node approw.Node) e
 			fmt.Sprintf("node %s has no free host port in %d-%d", node.Name, s.ports.Start, s.ports.End),
 			map[string]any{"node": node.Name, "start": s.ports.Start, "end": s.ports.End})
 	case errors.Is(err, approw.ErrWorkspaceState):
-		return messages.NewProductError(messages.ErrorWorkspaceStateConflict, "the workspace's state does not allow this", nil)
+		return workspaceStateConflict(c.ws, c.action)
 	case errors.Is(err, approw.ErrNotFound):
-		return workspaceNotFound("")
+		return workspaceNotFound(c.ws.ID)
 	}
 	return err
 }

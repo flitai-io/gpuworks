@@ -154,7 +154,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if started.Binding == body.Binding || len(started.GPUIndexes) != 0 {
 		t.Fatalf("a start on other cards keeps the binding: %+v (was %d)", started, body.Binding)
 	}
-	if _, err := r.svc.StartWorkspace(t.Context(), "", ws.ID, dto.AppWorkspaceStartRequest{}); productCode(err) != messages.ErrorWorkspaceStateConflict {
+	if _, err := r.svc.StartWorkspace(t.Context(), "", ws.ID, dto.AppWorkspaceStartRequest{}); productCode(err) != messages.ErrorWorkspaceStateConflict || productParams(err)["action"] != "start" {
 		t.Fatalf("start of a running one: %v", err)
 	}
 
@@ -260,7 +260,7 @@ func TestWorkspaceRequestsAreChecked(t *testing.T) {
 	if _, err := r.svc.CreateWorkspace(t.Context(), inst.ID, wsRequest("lab"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.svc.CreateWorkspace(t.Context(), inst.ID, wsRequest("lab"), 0); productCode(err) != messages.ErrorWorkspaceNameTaken {
+	if _, err := r.svc.CreateWorkspace(t.Context(), inst.ID, wsRequest("lab"), 0); productCode(err) != messages.ErrorWorkspaceNameTaken || productParams(err)["name"] != "lab" {
 		t.Fatalf("a taken name: %v", err)
 	}
 }
@@ -391,7 +391,7 @@ func TestWorkspaceWaitsAndLifetime(t *testing.T) {
 	}
 	r.svc.passWorkspaces(time.Now().Add(2 * time.Minute))
 	got := r.workspace(t, short.ID)
-	if got.Desired != proto.WorkspaceDesiredStopped || got.Failure == nil || got.Failure.Code != proto.ErrorWorkspaceLifetime || len(got.GPUIndexes) != 0 {
+	if got.Desired != proto.WorkspaceDesiredStopped || got.Failure == nil || got.Failure.Code != proto.ErrorWorkspaceLifetime || got.Failure.Params["seconds"] != "60" || len(got.GPUIndexes) != 0 {
 		t.Fatalf("past its lifetime = %+v", got)
 	}
 }
