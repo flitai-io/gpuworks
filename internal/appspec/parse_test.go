@@ -40,17 +40,19 @@ func TestFixturesParseWithoutProblems(t *testing.T) {
 	}
 }
 
-// The first-party apps (apps/<name>/compose.yaml) are the real files this
-// reader must accept as they are; each app's own test checks its content.
+// The first-party apps the server embeds (internal/server/appsnapshot, one
+// <name>/<version>/compose.yaml each) are real files this reader must accept
+// as they are; each app's own tests, in the apps repository, check their
+// content.
 func TestFirstPartyAppsParseWithoutProblems(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("..", "..", "apps", "*", ComposeFile))
+	files, err := filepath.Glob(filepath.Join("..", "server", "appsnapshot", "index", "*", "*", ComposeFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	names := map[string]bool{}
 	for _, file := range files {
 		dir := filepath.Dir(file)
-		t.Run(filepath.Base(dir), func(t *testing.T) {
+		t.Run(filepath.Base(filepath.Dir(dir)), func(t *testing.T) {
 			spec, problems, err := LoadDir(dir)
 			if err != nil || len(problems) > 0 || spec == nil {
 				t.Fatalf("err = %v, problems = %v", err, problems)
