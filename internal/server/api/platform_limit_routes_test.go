@@ -11,6 +11,8 @@ package api
 // nothing, starts nothing and hands out nothing that brings a machine in;
 // one that does belongs in platformChangingReads.
 const platformLimitRoutes = `
+change GET /api/v1/app-workspaces/{id}/terminal
+change GET /api/v1/app-workspaces/{id}/tunnel/{name}
 change GET /api/v1/kube/clusters/{uuid}/manifest
 change GET /api/v1/nodes/{uuid}/terminal
 change GET /api/v1/slurm/clusters/{uuid}/script
@@ -49,10 +51,14 @@ read GET /api/v1/app-instances/{id}/job-options
 read GET /api/v1/app-instances/{id}/job-run-groups/{group}
 read GET /api/v1/app-instances/{id}/job-runs
 read GET /api/v1/app-instances/{id}/logs
+read GET /api/v1/app-instances/{id}/workspaces
 read GET /api/v1/app-job-runs
 read GET /api/v1/app-job-runs/{id}
 read GET /api/v1/app-job-runs/{id}/logs
 read GET /api/v1/app-repositories
+read GET /api/v1/app-workspaces/{id}
+read GET /api/v1/app-workspaces/{id}/logs
+read GET /api/v1/app-workspaces/{id}/stats
 read GET /api/v1/apps
 read GET /api/v1/apps/*
 read GET /api/v1/batches
