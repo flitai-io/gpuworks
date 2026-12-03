@@ -117,6 +117,9 @@ func (f fakeModels) PlatformRegisterModel(_ context.Context, id string, req dto.
 func (f fakeModels) PlatformModels(_ context.Context, id string) ([]dto.AppPlatformModel, error) {
 	return nil, f.jobs.record("models " + id)
 }
+func (f fakeModels) PlatformModel(_ context.Context, id string, model uint) (dto.AppPlatformModel, error) {
+	return dto.AppPlatformModel{ID: model}, f.jobs.record("model " + id + " " + strconv.FormatUint(uint64(model), 10))
+}
 func (f fakeModels) PlatformDeleteModel(_ context.Context, id string, model uint) error {
 	return f.jobs.record("delete-model " + id + " " + strconv.FormatUint(uint64(model), 10))
 }

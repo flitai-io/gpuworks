@@ -38,6 +38,9 @@ type appsRuntime struct {
 	gateway    *apps.Gateway
 	entry      *appentry.Service
 	entryAddrs []string
+	// platform serves the platform API; the API's handlers give it the
+	// built-in inference side once they exist (apiRouter).
+	platform *appplatform.Handler
 }
 
 // newApps assembles apps on the store, the hub and the /v1 handler v1, and
@@ -99,11 +102,12 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		return appsRuntime{}, err
 	}
 	gateway.SetCalls(entry.ServeCall)
-	gateway.SetPlatform(appplatform.New(appplatform.Options{
+	platform := appplatform.New(appplatform.Options{
 		Parties: svc, Jobs: svc, Models: svc, Logs: h, Keys: platformKeys, Identity: identity.Secret, Workspaces: svc, Entry: entry,
 		Log: log.With("component", "app-platform"),
-	}).Serve)
-	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs}, nil
+	})
+	gateway.SetPlatform(platform.Serve)
+	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs, platform: platform}, nil
 }
 
 // seedBuiltinApps reads the embedded index and preinstalls its apps when

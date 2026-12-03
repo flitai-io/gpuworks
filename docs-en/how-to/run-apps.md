@@ -106,6 +106,9 @@ Importing an app (or a new version of it) approves what it asks for. The platfor
 | `platform.jobs` | It starts and cancels its own instance's job runs | It can run jobs on idle cards by itself, holding GPUs |
 | `privileged` | Its containers run privileged | They see every device of the host and can change the host: the app is trusted with the machine |
 | `platform.workspaces` | It creates, starts and stops its own instance's workspaces | Long-lived containers of any image on idle cards hold GPUs, their ports reachable through the platform; they can mount the storage paths you grant besides |
+| `platform.deployments` | It deploys platform models and manages the deployments it created | Inference services on idle cards hold GPUs and are served through the gateway |
+| `platform.benchmarks` | It starts performance benchmarks against deployments | It can send load to any deployment, affecting the requests it is serving |
+| `platform.read` | It reads the directory of models and deployments | The app's code sees the names and states of every model and deployment on the platform |
 | `data`, `gpus`, `multi_node`, `host_network`, `api`, `pages` | Informational: keeps data, jobs hold cards, spans nodes, host network, offers APIs, offers pages | No approval needed |
 
 Preview before importing: `POST /api/v1/app-catalog/preview` with `{"compose": "<the whole file>"}` changes nothing and returns the file's problems (as the import's), the app's name and title, each permission as `{name, risky, granted}` (`granted`: the installed app of that name holds it now), and what the import would change: whether the app is new, whether the file is unchanged, `capabilities_added` (risky ones not granted now), and each instance's `effect` (`restart`: its container is recreated, `none`, `blocked`: it lacks what `lacks` names and the import would be refused). The console's import dialog lets you tick them one by one from this.
@@ -234,7 +237,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/"
 curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/acceptance/api/runs"
 ```
 
-The directory `GET $GPUWORKS_APPS_URL/` returns `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`, only instances whose app declares an API or a page, by name, at most 1000; it is rebuilt at most every 2 seconds after the apps change, so a state may lag by a few seconds. Instances are addressed by name: the administrator chooses it when creating the instance, so a caller should make the target's name a setting of its own rather than hard-code it.
+The directory `GET $GPUWORKS_APPS_URL/` returns `{items:[{name, app, state, running, apis:[{name,path,methods,title,description}], pages:[{key,title,params,open_url}], open_url}], total}` (`title` and `description` are the `{en, zh}` the app wrote, empty when it wrote no description), only instances whose app declares an API or a page, by name, at most 1000; it is rebuilt at most every 2 seconds after the apps change, so a state may lag by a few seconds. Instances are addressed by name: the administrator chooses it when creating the instance, so a caller should make the target's name a setting of its own rather than hard-code it.
 
 An empty `GPUWORKS_APPS_URL` means the app runs without the platform (`docker compose up`); the app should turn off what calls other apps rather than fail. The endpoint's port is assigned when the instance is created: when an app gains `calls` later, its existing instances have no endpoint port and report `APP_SPEC_UNRESOLVED` on their next generation; delete and create them again.
 
@@ -278,6 +281,12 @@ Administrators and tools call the same APIs through the main API: `/api/v1/apps/
 ```bash
 curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/acceptance/api/runs"
 ```
+
+## Orchestrating several apps
+
+The platform has no workflow engine: chaining several apps and the platform's own inference into one flow (for example fine-tune → register the model → deploy → benchmark → stop the deployment, with a scheduled start, and a scheduled checkpoint save and pause) is the work of an **orchestration app**. The first-party app repository's "Pipelines" (`pipelines`) is such an app: it keeps pipelines and their runs, schedules them by cron, [calls the APIs other apps declare](#调用另一个应用) through the platform (for example the fine-tuning app's `/api/jobs`), and through the platform API deploys models, benchmarks deployments and reads the directory of models and deployments. It exists only on sites that install it.
+
+The permissions it needs: `calls` (calling other apps), `platform.deployments`, `platform.benchmarks` and `platform.read` (see [Approving an app's permissions](#批准应用的权限)). The deployments and benchmarks it creates are visible in the console as usual and record which instance created them; it can stop and delete only the deployments it created. The routes are in [The platform API for apps](../reference/app-platform-api.md#部署deployments), the design in [ADR 0122](../adr/0122-orchestration-is-an-app-over-the-platform-api.md).
 
 ## Opening an app's page
 
@@ -470,7 +479,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 <!-- translation-source-sha256: ca237527ca281a32fd9d04e223aff6d2972530d19b8a0cdf70c8d3243472613d ## Installable Apps and App Repositories -->
 <!-- translation-source-sha256: 4cc3a7656fdd2b04321410b69326cc4ab33f3101f0ab965879dde332efe8060d ### Built-in apps -->
 <!-- translation-source-sha256: 6c26b8d170fe65dc05cd247627874ef9809d035d293fea1633165e1abf5ccb8a ### Acceptance suites -->
-<!-- translation-source-sha256: 7ce12ae2fbffd1f5c248bb5c2ade5cae1708ab0a8c00482e30599be1b54bd6ea ## Approving an app's permissions -->
+<!-- translation-source-sha256: 285c03d2d8e5e5a251ce2fc0c8ceb209ed31d2a6a41c09babc1182bdf3034518 ## Approving an app's permissions -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: 8f34d44a39d0832b0b742471c45907378c1d8862d42ecf3d99a1b628ce97809a ## Open an instance's web interface -->
 <!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->
@@ -479,11 +488,12 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
 <!-- translation-source-sha256: 364ef9d2c7864788dbfaad17d96244f1a3aba0951e1732093496177cdc6a01eb ## Calling another app -->
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
-<!-- translation-source-sha256: 24eba626cab62dcc183b57bd964c4547d78697ce0dac98d250965c2eed3552da ### Calling -->
+<!-- translation-source-sha256: 6b2661937ab19087fa7a71546f5cd1bcdb99e9355e5ce3df6390915b96ad6279 ### Calling -->
 <!-- translation-source-sha256: 806c0a0bc779227e0397e4107a860741ff5d99ebc67a79ee6f083c0b4d0fd26a ### When a call fails -->
 <!-- translation-source-sha256: 8dab207c5a7e42c42a2341c92b2a08853ea5bf67584937fa667792f20c036a02 ### Limits -->
 <!-- translation-source-sha256: fcad1549c3ddf180e9c5883d416b691d03f57e68a42500e0e662e41b2046f5d4 ### The token -->
 <!-- translation-source-sha256: df3b1d48e49342db9c1a0990bee0ef7378f50745adfca0fe69d463e2edf082a5 ### Administrators and tools -->
+<!-- translation-source-sha256: 9aa37cd6edfa4cfdbc4a5aa661d2adf6002c03fe9529358db3a34a3b25fac5d7 ## Orchestrating several apps -->
 <!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
 <!-- translation-source-sha256: dd6c1114326fad5c31cfa3d1f9706a0dc3e4e0935975b8952b5a99245206bad4 ## Run a job -->
 <!-- translation-source-sha256: ae996e6c7c4a6de78de60d2502e1a0b57d19d047c5389650a44431745d6df786 ### Choose the node and the cards -->

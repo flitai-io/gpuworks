@@ -31,10 +31,14 @@ type BenchmarkRun struct {
 	Verdict        string `gorm:"type:text"` // JSON store.BenchmarkVerdict
 	Error          string `gorm:"type:text"` // free text
 	CreatedBy      uint   `gorm:"index"`
-	StartedAt      *time.Time
-	EndedAt        *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// AppInstanceID is the app instance that started the run through the
+	// platform API (empty otherwise); CreatedBy is then the account it
+	// acted for. The instance reads and cancels only its own (ADR 0122).
+	AppInstanceID string `gorm:"size:16;not null;default:'';index"`
+	StartedAt     *time.Time
+	EndedAt       *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Ownership: tenant.

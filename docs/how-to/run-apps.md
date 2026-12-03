@@ -106,6 +106,9 @@ server 预装第一方应用 `acceptance`（验收测试：DCGM 诊断、GPU 烤
 | `platform.jobs` | 自己发起、取消本实例的任务执行 | 能在空闲卡上自动跑任务，占用 GPU |
 | `privileged` | 以特权容器运行 | 容器能看到宿主机的全部设备、能改动宿主机：等于把这台主机交给应用 |
 | `platform.workspaces` | 自己创建、启停本实例的工作空间 | 在空闲卡上长期运行任意镜像的容器、占用 GPU，端口经平台可达；能挂载你另外授予的存储路径 |
+| `platform.deployments` | 部署平台模型，管理自己创建的部署 | 在空闲卡上运行推理服务、占用 GPU，经网关对外提供 |
+| `platform.benchmarks` | 对部署发起性能压测 | 能向任何部署发送负载，影响正在服务的请求 |
+| `platform.read` | 读取模型与部署的目录 | 应用的代码能看到整个平台的模型与部署的名称与状态 |
 | `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages` | 仅供了解：存数据、任务占卡、跨节点、主机网络、提供 API、提供页面 | 不需要批准 |
 
 导入前先预览：`POST /api/v1/app-catalog/preview`，请求体 `{"compose": "<文件全文>"}`，什么都不改，返回文件的问题（同导入的）、应用的名称与标题、每个权限 `{name, risky, granted}`（`granted` 是同名已安装应用现在的授权），以及导入会带来的变化：是不是新应用、文件是否没变、`capabilities_added`（需要授权而现在没有授予的）、每个实例的结果 `effect`（`restart` 重建容器、`none`、`blocked` 缺 `lacks` 里的东西、导入会被拒绝）。控制台的导入对话框据此让你逐项勾选。
@@ -234,7 +237,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/"
 curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/acceptance/api/runs"
 ```
 
-目录 `GET $GPUWORKS_APPS_URL/` 返回 `{items:[{name, app, state, running, apis:[{name,path,methods}], pages:[{key,title,params,open_url}], open_url}], total}`，只列应用声明了 API 或页面的实例，按名称排序，至多 1000 个；它在应用变化后至多每 2 秒重建一次，状态可能晚几秒。实例按名字寻址：名字由管理员在创建实例时决定，调用方应当把目标名做成自己的配置项，而不是写死。
+目录 `GET $GPUWORKS_APPS_URL/` 返回 `{items:[{name, app, state, running, apis:[{name,path,methods,title,description}], pages:[{key,title,params,open_url}], open_url}], total}`（`title`、`description` 是应用写的 `{en, zh}`，没写说明时为空），只列应用声明了 API 或页面的实例，按名称排序，至多 1000 个；它在应用变化后至多每 2 秒重建一次，状态可能晚几秒。实例按名字寻址：名字由管理员在创建实例时决定，调用方应当把目标名做成自己的配置项，而不是写死。
 
 `GPUWORKS_APPS_URL` 为空表示不在平台上运行（`docker compose up`），应用应当把调用其他应用的功能关掉，而不是报错。端点端口在创建实例时分配：应用后来才加上 `calls` 时，已有的实例没有端点端口，换代后报 `APP_SPEC_UNRESOLVED`，删除后重新创建即可。
 
@@ -278,6 +281,12 @@ curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/acce
 ```bash
 curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com/api/v1/apps/acceptance/api/runs"
 ```
+
+## 编排多个应用
+
+平台不提供工作流引擎：把几个应用和平台自带的推理串成一条流程（例如微调 → 登记模型 → 部署 → 压测 → 停止部署，并定时开始、定时保存检查点再暂停），由一个**编排应用**来做。第一方应用仓库的「编排中心」（`pipelines`）就是这样的应用：它保存流水线与运行，按 cron 定时，经平台[调用其他应用](#调用另一个应用)声明的 API（例如微调应用的 `/api/jobs`），经平台 API 部署模型、压测部署、读取模型与部署的目录。它只在你安装它的站点存在。
+
+它要的权限：`calls`（调用其他应用）、`platform.deployments`、`platform.benchmarks`、`platform.read`（见[批准应用的权限](#批准应用的权限)）。它创建的部署与压测在控制台里照常可见，并记着是哪个实例创建的；它只能停止、删除自己创建的部署。接口见[应用的平台 API](../reference/app-platform-api.md#部署deployments)，设计见 [ADR 0122](../adr/0122-orchestration-is-an-app-over-the-platform-api.md)。
 
 ## 打开应用的页面
 

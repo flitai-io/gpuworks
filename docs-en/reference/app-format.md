@@ -173,6 +173,9 @@ What an app file asks of the platform is read from the file as a closed list of 
 | `platform.models` | Yes | A service declares `x-gpuworks.platform` containing `models`: it registers a directory of its own data as a platform model that anyone can then deploy, see [Registering a model](#登记模型) |
 | `rdma` | Yes | A job writes `x-gpuworks.job.rdma: true`: the container gets the node's RDMA devices, unlimited locked memory and `IPC_LOCK`, see [RDMA](#rdma) |
 | `platform.workspaces` | Yes | A service declares `x-gpuworks.platform` with `workspaces`: long-lived containers of any image on idle cards, their ports reachable through the platform, see [Workspaces](#工作空间); the grant may come with [storage mount grants](#存储挂载授权) |
+| `platform.deployments` | Yes | A service declares `x-gpuworks.platform` with `deployments`: it deploys platform models on idle cards, and stops, starts and deletes the deployments it created |
+| `platform.benchmarks` | Yes | A service declares `x-gpuworks.platform` with `benchmarks`: it starts performance benchmarks against any deployment (sending load to it), and reads and cancels the ones it started |
+| `platform.read` | Yes | A service declares `x-gpuworks.platform` with `read`: it reads the IDs, names and states of every model and deployment on the platform |
 | `data` | No | The top level has `x-gpuworks.data` |
 | `gpus` | No | The app has jobs (a job run holds its cards exclusively) |
 | `multi_node` | No | A job's `nodes.max` is above 1 |
@@ -189,10 +192,13 @@ A service that writes `x-gpuworks.platform` may use the platform API to act for 
 | `jobs` | `platform.jobs` | Start, read and cancel job runs of its own instance: suites, presets, thresholds, "run all" and reports live in the app, and the platform gives it the interface to run jobs |
 | `models` | `platform.models` | Register a directory of its own instance's (or app's) data as a platform model, list and delete the ones it registered, see [Registering a model](#登记模型) |
 | `workspaces` | `platform.workspaces` | Create and manage its own instance's workspaces: long-lived containers that keep their files and release their cards when stopped, see [Workspaces](#工作空间) |
+| `deployments` | `platform.deployments` | Deploy platform models as inference services (the request is the same as the console's create request), and read, stop, start and delete the deployments it created, see [The platform API for apps: deployments](app-platform-api.md#部署deployments) |
+| `benchmarks` | `platform.benchmarks` | Start performance benchmarks against deployments, and read and cancel the ones it started, see [The platform API for apps: benchmarks](app-platform-api.md#压测benchmarks) |
+| `read` | `platform.read` | Read the platform's directory of models and deployments (bounded), see [The platform API for apps: directory](app-platform-api.md#目录read) |
 
 Any other value is `APP_PLATFORM_MEMBER_UNKNOWN` (parameters `member`, `allowed`), one listed twice `APP_PLATFORM_MEMBER_DUPLICATE`, an empty list `APP_PLATFORM_EMPTY`. Resident services and jobs may both write it; each run of a job gets its own endpoint and token, see [A job's node-local endpoint](#任务的节点本地端点). Each member needs the administrator to grant its permission.
 
-The service gets the platform variables `GPUWORKS_PLATFORM_URL` (`http://127.0.0.1:<port>/platform` on the node-local endpoint, the same endpoint as `GPUWORKS_APPS_URL`) and `GPUWORKS_PLATFORM_TOKEN` (`gwplat_` and 64 hex digits; a resident service has one per instance and generation, derived as the apps token is under a label of its own; a job has one per run, valid until the run ends); both are empty without the platform. A request may use only the members the service declared and was granted: one not declared answers 403 `APP_PLATFORM_NOT_PERMITTED` (`jobs`), `APP_PLATFORM_MODELS_NOT_PERMITTED` (`models`) or `APP_PLATFORM_WORKSPACES_NOT_PERMITTED` (`workspaces`), one declared but not granted answers 403 `APP_GRANT_MISSING`. The complete reference of every route is [The platform API for apps](app-platform-api.md). A request carries `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`; the token is valid below `/platform` only, `/v1` and `/apps` refuse it, and neither the apps token nor a gateway key is valid below `/platform`. Errors have the management API's body (`{error, code, params}`).
+The service gets the platform variables `GPUWORKS_PLATFORM_URL` (`http://127.0.0.1:<port>/platform` on the node-local endpoint, the same endpoint as `GPUWORKS_APPS_URL`) and `GPUWORKS_PLATFORM_TOKEN` (`gwplat_` and 64 hex digits; a resident service has one per instance and generation, derived as the apps token is under a label of its own; a job has one per run, valid until the run ends); both are empty without the platform. A request may use only the members the service declared and was granted: one not declared answers 403 `APP_PLATFORM_NOT_PERMITTED` (`jobs`), `APP_PLATFORM_MODELS_NOT_PERMITTED` (`models`), `APP_PLATFORM_WORKSPACES_NOT_PERMITTED` (`workspaces`) or `APP_PLATFORM_MEMBER_NOT_PERMITTED` (`deployments`, `benchmarks`, `read`; parameters `name`, `member`), one declared but not granted answers 403 `APP_GRANT_MISSING`. The complete reference of every route is [The platform API for apps](app-platform-api.md). A request carries `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`; the token is valid below `/platform` only, `/v1` and `/apps` refuse it, and neither the apps token nor a gateway key is valid below `/platform`. Errors have the management API's body (`{error, code, params}`).
 
 The routes are below `$GPUWORKS_PLATFORM_URL/v1/` and act on the caller's own instance and its runs only: another instance's run reads as one that does not exist (`APP_JOB_RUN_NOT_FOUND`).
 
@@ -770,8 +776,8 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: dabc09a292f5d000c6b015857e09c5dfc4bb414a1ba099d6ab5b525cd1456bf0 ## Service x-gpuworks -->
-<!-- translation-source-sha256: 436746134d1b3778a85c1ca6f9f73196a8511a1768abf8d27d10c3c60af50070 ## Permissions -->
-<!-- translation-source-sha256: 58dbdfdf1990f13b86c1ce39ea820effdc240de4ddc6ef584aa83c2967319ae7 ## Platform API -->
+<!-- translation-source-sha256: 7522e1bdf3ef0bd3b692fe3b5bae6d3a8dec293cf611f2fb7d3b2236c6aa47ef ## Permissions -->
+<!-- translation-source-sha256: 7b059e693d8cd845033081ec0841928ece869229f7b07dd1fa316a3004499106 ## Platform API -->
 <!-- translation-source-sha256: bd6cf378481bc2f52db26ce18159060a91c8c7623e7d2094b18349b7c6f5a357 ### Registering a Model -->
 <!-- translation-source-sha256: 1e1221792adbbfcdd609707405e530b568f1784743794c91d6b7b73948bb1b3b ### A Job's Node-Local Endpoint -->
 <!-- translation-source-sha256: 5d208ce64afa54c8ed4163d2463a6d9f29183ca21fb412549a2914bf2c48e8d1 ### Waiting for Cards -->
