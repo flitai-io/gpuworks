@@ -122,6 +122,8 @@
     "details": "详情"
   },
   "versionTable": {
+    "snapshot": "快照",
+    "inUse": "{{count}} 处使用",
     "enabledLabel": "启用镜像版本 {{ref}}",
     "column": {
       "tag": "镜像 tag",
