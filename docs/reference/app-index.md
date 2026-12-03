@@ -96,10 +96,23 @@ server 内嵌一份索引（`internal/server/appsnapshot/index`），只含每�
   "source": "<应用仓库的提交>",
   "serial": 1,
   "apps": [
-    {"name": "acceptance", "version": "0.4.0", "compose_sha256": "…"},
-    {"name": "evalscope", "version": "1.0.0", "compose_sha256": "…"}
+    {"name": "acceptance", "version": "0.4.0", "compose_sha256": "…", "preinstall": true},
+    {"name": "evalscope", "version": "1.0.0", "compose_sha256": "…", "preinstall": true},
+    {"name": "finetune", "version": "0.1.0", "compose_sha256": "…", "preinstall": false}
   ]
 }
 ```
 
 `make apps-snapshot APPS_REPO=../gpuworks-apps` 从应用仓库的检出按锁里的应用名重新生成快照与锁（取检出里的版本），`go run ./scripts/appsnapshot -index <URL、目录或索引包>` 改从已发布的索引按锁取版本、核对摘要。生成的文件提交进仓库，构建不联网；`internal/server/appsnapshot` 的测试核对快照与锁一致。
+
+`preinstall` 决定拥有 store 的 server 是否自己装这个应用（ADR 0119 修订）：
+
+- `true`：内置应用，新装的 server 启动时预装，平台升级时提升到内嵌的版本（规则见 [运行应用](../how-to/run-apps.md)）。
+- `false`：只在内嵌仓库 `builtin` 里列为可安装（`GET /api/v1/app-catalog/available` 中 `installed: null`、`action: "install"`），新装与升级都不自动装。管理员从内嵌仓库装上后它就是内置应用，之后和其他内置应用一样随平台升级、可以卸载。
+- 不写读作 `true`，所以在这个字段之前写的锁照旧预装每个应用；`make apps-snapshot` 为每个应用写出它。
+
+已经预装过、后来改为 `false` 的应用不会被卸载；管理员卸载的内置应用不会被装回。
+
+生成时锁被原样复制进快照（`internal/server/appsnapshot/index/apps.lock`），server 从这份副本读 `preinstall`，`index.json` 的格式不变；快照测试要求副本与根目录的锁一致。
+
+要内嵌一个新应用，在 `apps.lock` 的 `apps` 里按名字顺序手工加一项，只写名字与是否预装，例如 `{"name": "finetune", "preinstall": false}`，然后对含有它的应用仓库检出运行 `make apps-snapshot`：生成器取检出里该应用的最新版本，补上 `version` 与 `compose_sha256`。注意 `make apps-snapshot` 带 `-update`，锁里的每个应用都会取检出里的最新版本。

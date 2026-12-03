@@ -77,6 +77,8 @@ server 预装第一方应用 `acceptance`（验收测试：DCGM 诊断、GPU 烤
 
 内置应用没有实例时可以卸载；卸载后下次启动不再装回，要再装就在「可安装的应用」里从 `builtin` 安装。新版 server 不再自带某个内置应用时：它没有实例就被卸载；还有实例就保留下来，实例照常运行，删除全部实例后可以卸载。
 
+有些第一方应用随平台内嵌但不预装（`apps.lock` 里写着 `"preinstall": false`，见[应用索引](../reference/app-index.md#内嵌快照与-appslock)），比如微调应用 `finetune`：新装与升级的 server 都不自动装它，它只出现在「可安装的应用」的 `builtin` 里；从那里装上后它就是内置应用，按上面的规则随平台升级、可以卸载。
+
 内置应用的镜像（`gpuworks/app-acceptance:<版本>`、`gpuworks/app-evalscope:<版本>`）要能从节点拉取，拉取失败时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败；离线环境请先在拉取设置里配置能拿到这些镜像的来源。
 
 ### 验收套件

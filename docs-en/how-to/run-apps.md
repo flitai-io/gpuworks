@@ -77,6 +77,8 @@ The server preinstalls the first-party apps `acceptance` (acceptance tests: DCGM
 
 A built-in app without instances can be uninstalled; after that it is not installed again at the next start, and to have it back you install it from `builtin` under "Available apps". When a newer server no longer ships a built-in app: one without instances is uninstalled; one that still has instances is kept, its instances keep running, and once all its instances are deleted it can be uninstalled.
 
+Some first-party apps are embedded with the platform but not preinstalled (`"preinstall": false` in `apps.lock`, see [App Index](../reference/app-index.md#内嵌快照与-appslock)), such as the fine-tuning app `finetune`: neither a fresh nor an upgraded server installs it by itself, and it only appears under `builtin` in "Available apps"; once installed from there it is a built-in app, raised with platform upgrades and uninstallable by the rules above.
+
 The built-in apps' images (`gpuworks/app-acceptance:<version>`, `gpuworks/app-evalscope:<version>`) must be pullable from the nodes; when the pull fails, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. In an offline site, first configure a pull source in the pull settings that has these images.
 
 ### Acceptance suites
@@ -410,7 +412,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: f70943c345083eb4ebd8a7c1965aa25a9ace05e0fd2aac58e2a2fb565ff416d4 ## Install an app -->
 <!-- translation-source-sha256: 1a55c551e052e61dae23a88ca3870ea7e2369616d13ea0ee9f73103d1a30c2cf ## Version Upgrades and Rollbacks -->
 <!-- translation-source-sha256: 5c0fbe11905faa9989b1e5640a94475b37f30af6955c2438221cd493ea206d50 ## Installable Apps and App Repositories -->
-<!-- translation-source-sha256: a73385506ada67685b4c7149e38da4b46e3dfb34425180331508382552decc87 ### Built-in apps -->
+<!-- translation-source-sha256: 4cc3a7656fdd2b04321410b69326cc4ab33f3101f0ab965879dde332efe8060d ### Built-in apps -->
 <!-- translation-source-sha256: ccef7130f991b5cf4be0912b2212a975d7e6a506c4275a6794b2f42f4356feae ### Acceptance suites -->
 <!-- translation-source-sha256: 2e8dafe55a7a19903204241d65ce544b27058c8f5ab1b0bfa6146047d271a0c0 ## Approving an app's permissions -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->

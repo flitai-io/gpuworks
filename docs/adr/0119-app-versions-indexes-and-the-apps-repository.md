@@ -61,3 +61,11 @@ ADR 0071 决策 4 写的是「云厂商驱动与第三方应用用同一种格�
 - 控制台的应用中心多了「可安装的应用」、版本对话框（回滚）与应用仓库对话框；设置里有入口。
 - 新路由：`GET /api/v1/app-catalog/available`、`POST /api/v1/app-catalog/install`、`GET /api/v1/app-catalog/{name}/versions`、`POST /api/v1/app-catalog/{name}/rollback`、`/api/v1/app-repositories` 的列出、添加、删除、`{name}/refresh` 与 `official/upload`；目录项多了 `version`、`origin`、`repository`、`versions_kept`、`update_available`。
 - 第一方应用的源码、测试与镜像构建不再在平台仓库里跑；平台只核对内嵌快照与锁一致。
+
+## 修订（2026-12-02）：内嵌但不预装的应用
+
+第一方应用 `finetune`（微调）要随平台发布、在内嵌仓库里可装，但不是每个站点都需要，不能像 `acceptance`、`evalscope` 一样每台 server 自动装上。
+
+1. **预装与否写在 `apps.lock` 里。** 每个应用多一个 `preinstall`（布尔）：`true` 照决策 8 预装，`false` 只在内嵌仓库 `builtin` 里列为可安装，由管理员自己装。不写读作 `true`：在这个字段之前写的锁照旧预装它列的每个应用；反过来默认 `false` 会让一份漏写字段的旧锁或手改的锁在下一次发布时悄悄停止预装、新装的站点少了验收与评测，而默认 `true` 的代价只是多装一个可以卸载的应用。为了让取舍看得见，`make apps-snapshot` 为每个应用都写出这个字段。
+2. **server 从快照里的锁副本读它。** `make apps-snapshot` 把写出的锁原样复制进快照（`internal/server/appsnapshot/index/apps.lock`），快照测试要求副本与根目录的锁一致（来源、序号、应用、版本、摘要与 `preinstall` 都相同）。索引格式不变：`index.json` 不带这个字段，它是平台怎样发布内嵌快照的事，不是应用仓库的发布格式。
+3. **预装规则。** 标为不预装的应用：新装的 server 与升级后的 server 都不装它，也不记进 `app_builtins`；管理员与它同名的自有应用不算冲突。管理员从内嵌仓库装上后它就是内置应用，和其他内置应用一样随平台升级提升版本、可以卸载，卸载后不再装回。已经预装过、后来改为不预装的应用不卸载，照旧按内置应用提升；内嵌索引不再列出的内置应用仍按决策 8 处理。
