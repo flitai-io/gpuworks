@@ -264,24 +264,6 @@ func rankEnv(values appspec.RankValues) map[string]string {
 	}
 }
 
-// failureDTO is how a run, or one of its ranks, failed on the wire.
-func failureDTO(code, message string, exitCode *int, node string, rank *int) *dto.AppJobRunFailure {
-	out := &dto.AppJobRunFailure{Code: code, Params: map[string]string{}, Message: message}
-	if exitCode != nil {
-		out.Params["exit_code"] = strconv.Itoa(*exitCode)
-	}
-	if code == proto.ErrorAppJobNodeLost {
-		out.Params["node"] = node
-	}
-	if code == proto.ErrorAppJobStartTimeout {
-		out.Params["minutes"] = strconv.Itoa(int(jobStartTimeout / time.Minute))
-	}
-	if rank != nil {
-		out.Params["rank"] = strconv.Itoa(*rank)
-	}
-	return out
-}
-
 // ranksDTO are a run's ranks on the wire.
 func ranksDTO(run approw.JobRun, n *names) []dto.AppJobRunRank {
 	out := make([]dto.AppJobRunRank, 0, len(run.Ranks))
@@ -292,7 +274,7 @@ func ranksDTO(run approw.JobRun, n *names) []dto.AppJobRunRank {
 			State: rank.State, ExitCode: copyExit(rank.ExitCode),
 		}
 		if rank.State == proto.AppJobFailed {
-			r.Failure = failureDTO(rank.Code, rank.Message, rank.ExitCode, node.Name, nil)
+			r.Failure = failureDTO(run, rank.Code, rank.Message, rank.ExitCode, node.Name, nil)
 		}
 		out = append(out, r)
 	}

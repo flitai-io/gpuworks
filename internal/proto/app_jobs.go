@@ -311,9 +311,12 @@ const (
 	// wait (param seconds) and never got them.
 	ErrorAppJobWaitTimeout = "APP_JOB_WAIT_TIMEOUT"
 	// ErrorAppJobModelMount: the node could not bind a model a parameter
-	// names (param param): its directory is gone or not a directory.
+	// names: its directory is gone or not a directory. Stored with the
+	// code and message alone, it has no parameters; the message names the
+	// parameter and the path.
 	ErrorAppJobModelMount = "APP_JOB_MODEL_MOUNT_FAILED"
 	// ErrorAppJobEndpoint: the node could not open the run's node-local
-	// endpoint (param port).
+	// endpoint. Stored with the code and message alone, it has no
+	// parameters; the message names the port and the error.
 	ErrorAppJobEndpoint = "APP_JOB_ENDPOINT_FAILED"
 )

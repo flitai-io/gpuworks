@@ -1284,13 +1284,25 @@
     "APP_JOB_MODEL_NOT_FOUND": "参数 {{param}} 指定的模型 {{model}} 不存在。",
     "APP_JOB_MODEL_NOT_PRESENT": "{{node}} 读不到参数 {{param}} 的模型 {{model}}（{{reason}}）。请先把模型下载或复制到那里。",
     "APP_JOB_WAIT_TIMEOUT": "任务执行等待 GPU {{seconds}} 秒，一直没有等到。",
-    "APP_JOB_MODEL_MOUNT_FAILED": "节点无法挂载参数 {{param}} 的模型：目录已不存在。",
-    "APP_JOB_ENDPOINT_FAILED": "节点无法在端口 {{port}} 上为任务执行打开节点本地端点。",
+    "APP_JOB_MODEL_MOUNT_FAILED": "节点无法挂载任务执行要用的模型：模型目录已不在节点上。",
+    "APP_JOB_ENDPOINT_FAILED": "节点无法为任务执行打开节点本地端点：端口被占用或无法打开。",
     "APP_PLATFORM_MODELS_NOT_PERMITTED": "实例 {{name}} 没有声明 x-gpuworks.platform: [models]。",
     "APP_MODEL_SOURCE_INVALID": "源路径 {{path}} 不是实例数据里的目录（{{reason}}）。",
     "APP_MODEL_REJECTED": "节点不把 {{path}} 当作模型目录（{{reason}}）。",
     "APP_MODEL_NOT_FOUND": "实例 {{name}} 没有登记过模型 {{id}}。",
     "APP_MODEL_IN_USE": "模型 {{id}} 被 {{count}} 个部署使用，请先删除这些部署。"
+  },
+  "storedFailure": {
+    "APP_INSTANCE_NOT_FOUND": "任务执行所属的应用实例已不存在。",
+    "APP_NOT_INSTALLED": "任务执行所属的应用已不再安装。",
+    "APP_JOB_COMPUTE_GROUP": "任务执行的节点之间已没有可承载计算流量的共同网络。",
+    "APP_JOB_MULTI_NODE_VENDOR": "任务执行的某个节点上的 GPU 厂商暂不支持跨节点运行任务。",
+    "APP_JOB_NOT_FOUND": "应用里已没有这次执行运行的任务。",
+    "APP_GRANT_MISSING": "应用未被授予它声明的某项权限。请重新导入并授予。",
+    "APP_SPEC_UNRESOLVED": "应用文件无法转换为节点要运行的内容。请导入修正后的文件。",
+    "APP_JOB_NODE_INELIGIBLE": "任务执行的某个节点已不能执行它。",
+    "APP_JOB_MODEL_NOT_FOUND": "任务执行要用的某个模型已不存在。",
+    "APP_JOB_MODEL_NOT_PRESENT": "任务执行的某个节点读不到它要用的模型。请先把模型下载或复制到那里。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

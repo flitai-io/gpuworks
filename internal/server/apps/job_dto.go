@@ -2,7 +2,6 @@ package apps
 
 import (
 	"strconv"
-	"time"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -41,15 +40,7 @@ func (s *Service) jobRunDTO(run approw.JobRun, n *names, full bool) dto.AppJobRu
 		out.Params[p.Name] = p.Value
 	}
 	if run.State == proto.AppJobFailed {
-		failedNode, rank := node, (*int)(nil)
-		if run.MultiNode() && run.FailedRank != nil && *run.FailedRank < len(run.Ranks) {
-			failedNode, rank = n.node(run.Ranks[*run.FailedRank].NodeID), run.FailedRank
-		}
-		out.Failure = failureDTO(run.Code, run.Message, run.ExitCode, failedNode.Name, rank)
-		if run.Code == proto.ErrorAppJobWaitTimeout && run.WaitDeadline != nil {
-			// How long it waited: from its creation to its deadline, both kept.
-			out.Failure.Params["seconds"] = strconv.Itoa(int(run.WaitDeadline.Sub(run.CreatedAt).Round(time.Second).Seconds()))
-		}
+		out.Failure = runFailureDTO(run, n)
 	}
 	if run.State == proto.AppJobPulling && s.nodes != nil {
 		if progress, ok := s.nodes.AppProgress(run.ID); ok {

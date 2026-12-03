@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Badge, type BadgeStatus } from "../../components/ui/badge";
 import { Notice } from "../../ui-kit/Notice";
 import { Progress } from "../../ui-kit/Progress";
-import { apiErrorText } from "../../apiError";
+import { apiErrorText, storedFailureText } from "../../apiError";
 import { localizedText } from "../../i18n/localizedText";
 import type { AppInstance, AppProbe, AppText } from "../../appsApi";
 
@@ -54,8 +54,8 @@ export function AppStateBadge({ instance }: { instance: Pick<AppInstance, "state
 export function appFailureText(t: TFunction, instance: Pick<AppInstance, "code" | "message">): string {
   if (!instance.code) return instance.message ?? "";
   // An instance's failure carries a code and no parameters: a code whose API
-  // text needs parameters has an instance text of its own.
-  const common = t(`apiError.${instance.code}`, { ns: "common", defaultValue: instance.message || instance.code });
+  // text needs parameters has a stored text, or an instance text, of its own.
+  const common = storedFailureText((key, options) => t(key, { ns: "common", ...options }), { code: instance.code, message: instance.message ?? "" });
   return t(`instanceFailure.${instance.code}`, { ns: "apps", defaultValue: common });
 }
 

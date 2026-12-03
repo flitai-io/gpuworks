@@ -80,6 +80,8 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 		return nil, err
 	}
 	rows := make([]tasks.Row, 0, len(runs))
+	// A failure names its node only when the node was lost: read then, once.
+	n := &names{store: p.s.store}
 	for _, run := range runs {
 		t := dto.Task{
 			Kind: p.Kind(), KindLabel: p.Label(), ID: run.ID, Title: run.App + " / " + run.Job,
@@ -88,7 +90,7 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 		t.Parent = &dto.TaskRef{Kind: "app_instance", ID: run.InstanceID, Name: instNames[run.InstanceID]}
 		jobRunStates.Apply(&t, run.State, run.FinishedAt)
 		if run.State == proto.AppJobFailed {
-			f := failureDTO(run.Code, run.Message, run.ExitCode, "", nil)
+			f := runFailureDTO(run, n)
 			t.Failure = &dto.TaskFailure{Code: f.Code, Params: f.Params, Message: f.Message}
 		}
 		if res := runResult(run); res != nil {

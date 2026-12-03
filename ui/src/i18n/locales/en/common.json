@@ -1284,13 +1284,25 @@
     "APP_JOB_MODEL_NOT_FOUND": "Parameter {{param}} names model {{model}}, which does not exist.",
     "APP_JOB_MODEL_NOT_PRESENT": "{{node}} cannot read model {{model}} of parameter {{param}} ({{reason}}). Download or copy the model there first.",
     "APP_JOB_WAIT_TIMEOUT": "The job execution waited {{seconds}} seconds for its GPUs and never got them.",
-    "APP_JOB_MODEL_MOUNT_FAILED": "The node could not bind the model of parameter {{param}}: its directory is gone.",
-    "APP_JOB_ENDPOINT_FAILED": "The node could not open the job execution's endpoint on port {{port}}.",
+    "APP_JOB_MODEL_MOUNT_FAILED": "The node could not bind a model the job execution takes: its directory is no longer on the node.",
+    "APP_JOB_ENDPOINT_FAILED": "The node could not open the job execution's node-local endpoint: its port is in use or cannot be opened.",
     "APP_PLATFORM_MODELS_NOT_PERMITTED": "Instance {{name}} does not declare x-gpuworks.platform: [models].",
     "APP_MODEL_SOURCE_INVALID": "Source path {{path}} is not a directory of the instance's data ({{reason}}).",
     "APP_MODEL_REJECTED": "The node does not take {{path}} as a model directory ({{reason}}).",
     "APP_MODEL_NOT_FOUND": "Instance {{name}} registered no model {{id}}.",
     "APP_MODEL_IN_USE": "Model {{id}} is used by {{count}} deployments. Delete them first."
+  },
+  "storedFailure": {
+    "APP_INSTANCE_NOT_FOUND": "The job execution's app instance no longer exists.",
+    "APP_NOT_INSTALLED": "The job execution's app is no longer installed.",
+    "APP_JOB_COMPUTE_GROUP": "The job execution's nodes no longer share a network that can carry compute traffic.",
+    "APP_JOB_MULTI_NODE_VENDOR": "A node of the job execution has GPUs of a vendor that cannot take part in a job across nodes yet.",
+    "APP_JOB_NOT_FOUND": "The app no longer has the job of this execution.",
+    "APP_GRANT_MISSING": "The app was not granted a permission it declares. Import it again and grant it.",
+    "APP_SPEC_UNRESOLVED": "The app file could not be turned into what the node runs. Import a corrected file.",
+    "APP_JOB_NODE_INELIGIBLE": "A node of the job execution can no longer take it.",
+    "APP_JOB_MODEL_NOT_FOUND": "A model the job execution takes no longer exists.",
+    "APP_JOB_MODEL_NOT_PRESENT": "A node of the job execution cannot read a model it takes. Download or copy the model there first."
   },
   "apiErrorDetail": "{{category}}: {{detail}}",
   "checkStatus": {

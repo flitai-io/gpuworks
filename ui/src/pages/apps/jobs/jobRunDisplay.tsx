@@ -4,6 +4,7 @@ import { Badge, type BadgeStatus } from "../../../components/ui/badge";
 import { CheckStatusBadge } from "../../../checkStatus";
 import { durationText } from "../../durationText";
 import type { AppJobResultHeadline, AppJobRun, AppJobRunFailure } from "../../../appJobsApi";
+import { storedFailureText } from "../../../apiError";
 import { appText } from "../appDisplay";
 
 // How a job run reads: its state, its failure by code, how long it ran.
@@ -47,9 +48,9 @@ export function JobRunStateBadge({ run }: { run: { state: string; progress?: num
   return <Badge status={STATE_TONES[run.state] ?? "neutral"}>{text}</Badge>;
 }
 
-/** Why a run failed in the reader's language, from its code and parameters (common apiError.*). */
+/** Why a run failed in the reader's language, from its stored code and parameters (common storedFailure.*, else apiError.*). */
 export function runFailureText(t: TFunction, failure: AppJobRunFailure): string {
-  return t(`apiError.${failure.code}`, { ns: "common", ...failure.params, defaultValue: failure.message || failure.code });
+  return storedFailureText((key, options) => t(key, { ns: "common", ...options }), failure);
 }
 
 /** How long the run ran: from its start to its end, or to now while it runs; "" before it started. */

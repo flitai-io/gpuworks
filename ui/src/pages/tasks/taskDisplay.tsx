@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Badge, type BadgeStatus } from "../../components/ui/badge";
-import { productMessageText } from "../../apiError";
+import { storedFailureText } from "../../apiError";
 import { formatBytes } from "../../format";
 import { durationText } from "../durationText";
 import { localizedLabel, type Task, type TaskResult } from "../../tasksApi";
@@ -21,7 +21,7 @@ export function taskBadgeStatus(task: Pick<Task, "phase" | "outcome">): BadgeSta
 export function TaskState({ task }: { task: Task }) {
   const { i18n, t: tc } = useTranslation("common");
   const label = localizedLabel(task.state_label, i18n.language) || task.state_raw;
-  const failure = task.failure ? productMessageText(tc as never, task.failure) : "";
+  const failure = task.failure ? storedFailureText(tc as never, task.failure) : "";
   return (
     <div className="flex min-w-0 flex-col items-start gap-0.5">
       <Badge status={taskBadgeStatus(task)}>{label}</Badge>

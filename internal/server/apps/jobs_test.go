@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/tasks"
 )
 
 // cards gives node n cards with these indexes.
@@ -446,6 +447,11 @@ func TestSweepEndsRunsOnLostNodes(t *testing.T) {
 	got, _ := r.svc.JobRun(t.Context(), run.ID)
 	if got.State != proto.AppJobFailed || got.Failure == nil || got.Failure.Code != proto.ErrorAppJobNodeLost || got.Failure.Params["node"] == "" {
 		t.Fatalf("lost node's run = %+v", got)
+	}
+	// The task center words the failure as the run's page does: the node.
+	rows, err := r.svc.JobRunTasks().List(t.Context(), tasks.Query{Since: now.Add(-time.Hour), Limit: 50, Caller: admin})
+	if err != nil || len(rows) != 1 || rows[0].Task.Failure == nil || !reflect.DeepEqual(rows[0].Task.Failure.Params, got.Failure.Params) {
+		t.Fatalf("task rows = %+v %v, want the failure %+v", rows, err, got.Failure)
 	}
 	if held, _ := r.st.JobRunCardsForNode(r.a.ID); len(held) != 0 {
 		t.Fatalf("a lost run still holds %v", held)

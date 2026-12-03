@@ -266,6 +266,23 @@ test("a run over several nodes has a row per rank with the failed one marked, an
   await waitFor(() => assert.deepEqual(logRequests, [`/api/v1/app-job-runs/${ID}/logs?rank=0`, `/api/v1/app-job-runs/${ID}/logs?rank=1`]));
 });
 
+test("a stored failure reads whole without the parameters it never keeps: its own stored text, else the API text", async () => {
+  for (const [failure, text] of [
+    // A refusal the run's end carried: the API text needs node and reason, which the stored failure lacks.
+    [{ code: "APP_JOB_NODE_INELIGIBLE", params: {}, message: "node gpu-b cannot run the job (agent)" }, c.storedFailure.APP_JOB_NODE_INELIGIBLE],
+    // The node's own failures need none.
+    [{ code: "APP_JOB_ENDPOINT_FAILED", params: {}, message: "the run's endpoint port 30123: address already in use" }, c.apiError.APP_JOB_ENDPOINT_FAILED],
+    [{ code: "APP_JOB_MODEL_MOUNT_FAILED", params: {}, message: "model BASE: /models/x is not a directory on this node" }, c.apiError.APP_JOB_MODEL_MOUNT_FAILED],
+  ] as const) {
+    serve(() => jobRun({ state: "failed", exit_code: null, failure }));
+    mount(RUN_URL);
+    const notice = await screen.findByText(text);
+    assert.ok(!notice.textContent?.includes("{{"), "no placeholder is left");
+    assert.ok(screen.getByText(failure.code), "the code is shown beside it");
+    cleanup();
+  }
+});
+
 test("a run that has not ended is read again until it has", async () => {
   let state: AppJobRun = runningRun();
   serve(() => state);
