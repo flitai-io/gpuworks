@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-02T23:45:39Z",
+  "generated_at": "2026-12-03T00:39:51Z",
   "apps": [
     {
       "name": "acceptance",
@@ -10,28 +10,30 @@
         "zh": "验收测试"
       },
       "description": {
-        "en": "Hardware acceptance tests for GPU nodes, one job per check. Burn in: load every assigned GPU with gpu-burn for a set time and fail if any GPU computes a wrong result, dies or is reported faulty. Collective test: measure collective communication (all-reduce, all-gather, ...) across the assigned GPUs with nccl-tests, on one node or several, and check every result. The app's page lists the runs of every check with their results and logs.",
-        "zh": "GPU 节点的硬件验收测试，每项检查一个任务。烤机：用 gpu-burn 让分配到的每张 GPU 满载一段时间，任何一张 GPU 算错、掉卡或被判为 FAULTY 即失败。集合通信测试：用 nccl-tests 测量分配到的 GPU 之间的集合通信（all-reduce、all-gather 等），单节点或多节点均可，并校验每个结果。应用页面列出各项检查的历次运行、结果和日志。"
+        "en": "Acceptance tests for GPU nodes, run as suites over many nodes from the app's page: DCGM diagnostics, GPU burn-in, NCCL within a node, through its network adapters and across nodes, memcpy bandwidth (nvbandwidth), storage throughput (fio) and CPU/memory stress (stress-ng), each with pass thresholds. Presets (quick, standard, full) or a custom selection run node by node in parallel; the suite report shows a node by test matrix, every GPU's checks against their thresholds and a list of failures, and exports as JSON or a printable page. Each test is also a job of its own.",
+        "zh": "GPU 节点的验收测试，在应用页面上以套件的方式对多个节点一次运行：DCGM 诊断、GPU 烤机、节点内 NCCL、经网卡的 NCCL 与跨节点 NCCL、显存拷贝带宽（nvbandwidth）、存储吞吐（fio）和 CPU/内存压力（stress-ng），各带通过阈值。预设（quick、standard、full）或自选的测试按节点并行运行；套件报告给出节点 × 测试矩阵、每张 GPU 的检查与阈值对比和失败清单，可导出 JSON 或可打印的页面。每项测试也是一个可以单独运行的任务。"
       },
       "versions": [
         {
-          "version": "0.3.0",
+          "version": "0.4.0",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "acceptance/0.3.0/compose.yaml",
-            "sha256": "09f5f8f0833bbf740ddc4ea3d5f04b2c86ae2a06c60d739aedf19f808a90e630"
+            "path": "acceptance/0.4.0/compose.yaml",
+            "sha256": "2d492931ca2c28d1d36121007bf65f3fb7980bf72a8366bed68be84e4ffb441c"
           },
           "images": [
             {
-              "ref": "gpuworks/app-acceptance:0.3.0",
+              "ref": "gpuworks/app-acceptance:0.4.0",
               "sources": []
             }
           ],
           "capabilities": [
             "console_origin",
+            "platform.jobs",
+            "privileged",
             "data",
             "gpus",
             "multi_node",
@@ -40,10 +42,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "First release from the apps repository.",
-            "zh": "应用仓库中的第一个版本。"
+            "en": "Eight acceptance tests run as suites over many nodes through the platform API: DCGM diagnostics, GPU burn-in, NCCL within a node, through the network adapters and across nodes, memcpy bandwidth, storage throughput and CPU/memory stress, each with pass thresholds and a result file.",
+            "zh": "八项验收测试经平台 API 以套件的方式对多个节点运行：DCGM 诊断、GPU 烤机、节点内/经网卡/跨节点 NCCL、显存拷贝带宽、存储吞吐与 CPU/内存压力，各带通过阈值与结果文件。"
           },
-          "released_at": "2026-12-02T23:45:39Z"
+          "released_at": "2026-12-03T00:39:51Z"
         }
       ]
     },
@@ -84,7 +86,7 @@
             "en": "First release from the apps repository.",
             "zh": "应用仓库中的第一个版本。"
           },
-          "released_at": "2026-12-02T23:45:39Z"
+          "released_at": "2026-12-03T00:39:51Z"
         }
       ]
     }

@@ -51,10 +51,28 @@ func TestTheServerPreinstallsTheEmbeddedApps(t *testing.T) {
 		t.Fatalf("built-in apps = %v", names)
 	}
 	acc := catalogEntryOf(t, r, "acceptance")
-	if acc.EntryMode != EntryPath || !acc.Resident || len(acc.Jobs) != 2 || acc.Jobs[0].Name != "burn" || acc.Jobs[1].Name != "all-reduce" {
+	// One resident service and one job per acceptance test; nccl-nic alone
+	// runs privileged.
+	var jobs, privileged []string
+	for _, j := range acc.Jobs {
+		jobs = append(jobs, j.Name)
+		if j.Privileged {
+			privileged = append(privileged, j.Name)
+		}
+	}
+	if acc.EntryMode != EntryPath || !acc.Resident || acc.Version != "0.4.0" ||
+		!slices.Equal(jobs, []string{"dcgm-diag", "burn", "nvbandwidth", "nccl-single", "nccl-multi", "nccl-nic", "storage-fio", "cpu-mem"}) ||
+		!slices.Equal(privileged, []string{"nccl-nic"}) || acc.Jobs[1].GPUs != 1 || acc.Jobs[7].GPUs != 0 {
 		t.Fatalf("acceptance = %+v", acc)
 	}
+	// Built-ins are granted every risky capability they declare: the suite
+	// starts job runs through the platform API, and nccl-nic is privileged.
 	before, _ := r.st.AppByName("acceptance")
+	for _, want := range []string{"platform.jobs", "privileged"} {
+		if !slices.Contains(before.Grants, want) {
+			t.Fatalf("acceptance grants = %v, want %s", before.Grants, want)
+		}
+	}
 	if err := r.svc.SeedBuiltin(t.Context()); err != nil {
 		t.Fatal(err)
 	}
