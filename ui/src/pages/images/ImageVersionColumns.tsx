@@ -1,6 +1,7 @@
 import { Space, Switch, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { ImageCatalogEntry } from "../../api";
+import { Badge } from "../../components/ui/badge";
 import { rollingTag, upstreamGoneTag } from "./ImagePageHelpers";
 import type { TFunction } from "i18next";
 
@@ -45,11 +46,11 @@ export function buildVersionColumns({
               </a>
               {rollingTag(t, row)}
               {upstreamGoneTag(t, row)}
-              {row.source === "snapshot" && <Tag color="purple">{t("versionTable.snapshot")}</Tag>}
-              {!row.deprecated && row.reference_count > 0 && <Tag>{t("versionTable.inUse", { count: row.reference_count })}</Tag>}
+              {row.source === "snapshot" && <Badge status="info">{t("versionTable.snapshot")}</Badge>}
+              {!row.deprecated && row.reference_count > 0 && <Badge status="neutral">{t("versionTable.inUse", { count: row.reference_count })}</Badge>}
             </Space>
             {repository && <Text type="secondary">{repository}</Text>}
-            {row.source === "snapshot" && row.name && row.name !== value && <Text type="secondary">{row.name}</Text>}
+            {row.source === "snapshot" && row.name && row.name !== value && <span className="text-fg-muted">{row.name}</span>}
           </div>
         );
       },

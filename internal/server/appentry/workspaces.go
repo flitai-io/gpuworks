@@ -56,8 +56,11 @@ const (
 	tunnelOpenTimeout = 15 * time.Second
 )
 
-// tunnelIdle is TunnelIdleTimeout, a variable so tests can shorten it.
-var tunnelIdle = TunnelIdleTimeout
+// tunnelIdle holds TunnelIdleTimeout in nanoseconds; tests shorten it while
+// tunnels of earlier tests may still read it, hence atomic.
+var tunnelIdle atomic.Int64
+
+func init() { tunnelIdle.Store(int64(TunnelIdleTimeout)) }
 
 // grantUser is who a ticket or a cookie acts for: the session's account
 // (a console ticket), or the account alone (a platform API ticket), cached
@@ -242,7 +245,8 @@ func (s *Service) bridgeTunnel(ctx context.Context, c *websocket.Conn, upstream 
 		_ = client.Close()
 		done <- "workspace"
 	}()
-	tick := time.NewTicker(min(tunnelIdle/4, time.Minute))
+	idle := time.Duration(tunnelIdle.Load())
+	tick := time.NewTicker(min(idle/4, time.Minute))
 	defer tick.Stop()
 	reason, prevTick := "", time.Now()
 	for reason == "" {
@@ -253,7 +257,7 @@ func (s *Service) bridgeTunnel(ctx context.Context, c *websocket.Conn, upstream 
 			reason = "canceled"
 		case now := <-tick.C:
 			seen := time.Unix(0, last.Load())
-			if now.Sub(seen) >= tunnelIdle {
+			if now.Sub(seen) >= idle {
 				reason = "idle"
 			} else {
 				if seen.After(prevTick) {
