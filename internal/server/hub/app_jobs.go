@@ -66,7 +66,7 @@ func (h *Hub) appJobRunStates() AppJobRunStates {
 
 // handleStatusAppJob queues a run's report; the read loop never waits on the
 // store. A report lands only on a run placed on this node. Only the newest
-// report of a run waits: a final state is reported once the container
+// report of a run per node waits: a final state is reported once the container
 // exited and nothing follows it, and an older one superseded by it says
 // less.
 func (s *Session) handleStatusAppJob(raw json.RawMessage) {
@@ -79,7 +79,15 @@ func (s *Session) handleStatusAppJob(raw json.RawMessage) {
 		return
 	}
 	s.hub.apps.record(proto.AppStatus{ID: st.ID, State: st.State, Progress: st.Progress})
-	s.hub.apps.jobQueue.submit(st.ID, approw.JobRunReport{NodeID: s.nodeID, Status: st})
+	s.hub.apps.jobQueue.submit(jobRunQueueKey(st.ID, s.NodeUUID), approw.JobRunReport{NodeID: s.nodeID, Status: st})
+}
+
+// jobRunQueueKey is the pending slot of a run's report from one node: each
+// rank of a run over several nodes reports under the run's ID, so the slot
+// is the run and the node, or one node's final report would replace
+// another's still waiting and that rank would never be recorded as ended.
+func jobRunQueueKey(runID, nodeUUID string) string {
+	return runID + "\x00" + nodeUUID
 }
 
 // fillAppJobRuns adds the node's job runs to its full desired state, only for

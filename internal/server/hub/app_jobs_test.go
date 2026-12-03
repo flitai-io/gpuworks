@@ -107,6 +107,30 @@ func TestFinalReportKeepsTheProgressItSupersedes(t *testing.T) {
 	}
 }
 
+// The ranks of a run over several nodes report under the run's ID: one
+// node's report never replaces another node's that still waits, so every
+// rank's final state is recorded.
+func TestReportsOfOneRunFromTwoNodesBothWait(t *testing.T) {
+	_, sess, _, _ := appsHub(t, proto.CapApps, proto.CapAppJobs)
+	const id = "jobrun-0123456789ad"
+	code := 0
+	q := sess.hub.apps.jobQueue
+	first := sess.NodeUUID
+	sess.handle(proto.Envelope{T: proto.TStatusAppJob, D: jobStatus(t, proto.AppJobRunStatus{ID: id, State: proto.AppJobSucceeded, ExitCode: &code})})
+	sess.NodeUUID = "another-node"
+	t.Cleanup(func() { sess.NodeUUID = first })
+	sess.handle(proto.Envelope{T: proto.TStatusAppJob, D: jobStatus(t, proto.AppJobRunStatus{ID: id, State: proto.AppJobRunning})})
+	sess.handle(proto.Envelope{T: proto.TStatusAppJob, D: jobStatus(t, proto.AppJobRunStatus{ID: id, State: proto.AppJobSucceeded, ExitCode: &code})})
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.pending) != 2 {
+		t.Fatalf("pending = %d reports, want one per node", len(q.pending))
+	}
+	if r, ok := q.pending[jobRunQueueKey(id, first)]; !ok || r.Status.State != proto.AppJobSucceeded {
+		t.Fatalf("the first node's final report = %+v, %v", r, ok)
+	}
+}
+
 // A node's full desired state carries its job runs only for an agent that
 // runs them; a failure to render them fails the replay rather than send a
 // state without them (the agent would remove their containers).
