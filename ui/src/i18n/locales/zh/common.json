@@ -1206,7 +1206,6 @@
     "APP_JOB_GPUS_INVALID": "任务至少需要 {{min}} 张不重复的 GPU，当前选了 {{given}} 张。",
     "APP_JOB_NODE_INELIGIBLE": "节点 {{node}} 现在不能执行这个任务（{{reason}}）。",
     "APP_JOB_CARD_BUSY": "{{node}} 上的 GPU {{gpu_index}} 已不空闲（{{reason}}）。请换一张 GPU。",
-    "APP_JOB_GATEWAY_UNSUPPORTED": "任务 {{job}} 要访问已部署的模型，任务暂不支持。",
     "APP_JOB_RUN_NOT_FOUND": "任务执行 {{id}} 不存在。",
     "APP_JOB_RUN_ACTIVE": "任务执行 {{id}} 尚未结束；请先取消再删除。",
     "APP_INSTANCE_HAS_ACTIVE_RUNS": "实例 {{id}} 有尚未结束的任务执行；请先取消它们再删除实例。",
@@ -1252,7 +1251,19 @@
     "APP_JOB_CARD_INELIGIBLE": "{{node}} 上的 GPU {{gpu_index}} 不能运行这个任务（{{reason}}）。请换一张 GPU。",
     "APP_JOB_GROUP_INVALID": "{{group}} 不是有效的执行分组名。",
     "APP_JOB_GROUP_NOT_FOUND": "实例 {{id}} 没有执行分组 {{group}} 的任务执行。",
-    "APP_PRIVILEGED_UNSUPPORTED": "节点的容器运行时无法运行特权容器。"
+    "APP_PRIVILEGED_UNSUPPORTED": "节点的容器运行时无法运行特权容器。",
+    "APP_JOB_WAIT_INVALID": "等待时长 {{given}} 必须在 {{min}} 到 {{max}} 秒之间。",
+    "APP_JOB_WAIT_LIMIT": "已有 {{limit}} 个任务执行在等待 GPU（{{scope}}），这个执行不能再排队。",
+    "APP_JOB_MODEL_NOT_FOUND": "参数 {{param}} 指定的模型 {{model}} 不存在。",
+    "APP_JOB_MODEL_NOT_PRESENT": "{{node}} 读不到参数 {{param}} 的模型 {{model}}（{{reason}}）。请先把模型下载或复制到那里。",
+    "APP_JOB_WAIT_TIMEOUT": "任务执行等待 GPU {{seconds}} 秒，一直没有等到。",
+    "APP_JOB_MODEL_MOUNT_FAILED": "节点无法挂载参数 {{param}} 的模型：目录已不存在。",
+    "APP_JOB_ENDPOINT_FAILED": "节点无法在端口 {{port}} 上为任务执行打开节点本地端点。",
+    "APP_PLATFORM_MODELS_NOT_PERMITTED": "实例 {{name}} 没有声明 x-gpuworks.platform: [models]。",
+    "APP_MODEL_SOURCE_INVALID": "源路径 {{path}} 不是实例数据里的目录（{{reason}}）。",
+    "APP_MODEL_REJECTED": "节点不把 {{path}} 当作模型目录（{{reason}}）。",
+    "APP_MODEL_NOT_FOUND": "实例 {{name}} 没有登记过模型 {{id}}。",
+    "APP_MODEL_IN_USE": "模型 {{id}} 被 {{count}} 个部署使用，请先删除这些部署。"
   },
   "apiErrorDetail": "{{category}}：{{detail}}",
   "checkStatus": {

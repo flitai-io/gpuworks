@@ -90,7 +90,8 @@
     "cards": "空闲 GPU 不足",
     "missing": "该节点已不存在",
     "vendor": "没有任务支持的厂商的 GPU",
-    "memory": "显存满足任务要求的 GPU 不够"
+    "memory": "显存满足任务要求的 GPU 不够",
+    "model": "读不到所选的模型"
   },
   "runState": {
     "pending": "等待节点",
@@ -100,7 +101,8 @@
     "succeeded": "成功",
     "failed": "失败",
     "canceled": "已取消",
-    "ready": "就绪，等待其他 rank"
+    "ready": "就绪，等待其他 rank",
+    "waiting": "等待 GPU"
   },
   "pullingPercent": "正在拉取镜像 {{percent}}%",
   "runs": {
