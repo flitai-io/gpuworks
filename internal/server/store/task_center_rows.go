@@ -164,7 +164,7 @@ func (s *Store) AppJobRunList(f approw.JobRunFilter) ([]approw.JobRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	return runs, attachResults(s.reader(), runs, false)
+	return runs, attachResults(s.reader(), runs, f.FullResults)
 }
 
 // CountActiveAppJobRuns counts the job runs that have not ended by state,

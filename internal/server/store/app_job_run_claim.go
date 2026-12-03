@@ -39,12 +39,15 @@ func cardUsable(card approw.NodeCard, want approw.NewJobRank) string {
 // rankCards are the cards one rank takes, as read inside the transaction:
 // the ones it names, each of them idle and usable by the job, or the ones
 // its rule picks among the idle, usable cards in index order.
-func rankCards(tx *gorm.DB, rank int, want approw.NewJobRank) ([]approw.NodeCard, error) {
+func rankCards(tx *gorm.DB, rank int, want approw.NewJobRank, order *runOrder) ([]approw.NodeCard, error) {
 	if len(want.Cards) == 0 && want.Rule == nil {
 		return nil, nil
 	}
 	node, err := nodeJobCards(tx, want.NodeID)
 	if err != nil {
+		return nil, err
+	}
+	if err := markQueued(tx, want.NodeID, order, node); err != nil {
 		return nil, err
 	}
 	if want.Rule != nil {
@@ -94,11 +97,11 @@ func rankCards(tx *gorm.DB, rank int, want approw.NewJobRank) ([]approw.NodeCard
 // many each: a rule with Equalize trims them all to the smallest rank's
 // count (lowest indexes kept); otherwise a rank with another count than
 // rank 0's is refused (*approw.RankCardsMismatchError).
-func claimRanks(tx *gorm.DB, runID string, ranks []approw.NewJobRank) ([]AppJobRunCard, int, error) {
+func claimRanks(tx *gorm.DB, runID string, ranks []approw.NewJobRank, order *runOrder) ([]AppJobRunCard, int, error) {
 	picked := make([][]approw.NodeCard, len(ranks))
 	equalize := false
 	for rank, want := range ranks {
-		cards, err := rankCards(tx, rank, want)
+		cards, err := rankCards(tx, rank, want, order)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -148,16 +151,21 @@ func (s *Store) CreateAppJobRun(in approw.NewJobRun) (approw.JobRunCreated, erro
 	if via == "" {
 		via = approw.CreatedViaConsole
 	}
+	grace := in.CancelGraceSeconds
+	if grace <= 0 {
+		grace = proto.DefaultAppJobCancelGrace
+	}
 	row := AppJobRun{
 		ID: in.ID, InstanceID: in.InstanceID, App: in.App, Job: in.Job, State: proto.AppJobPending,
 		NodeID: ranks[0].NodeID, GPUCount: in.GPUCount, MasterPort: in.MasterPort,
 		CreatedVia: via, CreatedBy: in.CreatedBy, GroupName: in.Group,
 		Image: truncate(in.Image, 512), ContentDigest: in.ContentDigest,
-		CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now, WaitDeadline: utcTime(in.WaitDeadline), CancelGraceSeconds: grace,
 	}
 	var out approw.JobRunCreated
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		out = approw.JobRunCreated{}
+		row.State, row.MasterPort = proto.AppJobPending, in.MasterPort
 		var n int64
 		if err := tx.Model(&AppInstance{}).Where("id = ?", in.InstanceID).Count(&n).Error; err != nil {
 			return err
@@ -165,18 +173,22 @@ func (s *Store) CreateAppJobRun(in approw.NewJobRun) (approw.JobRunCreated, erro
 		if n == 0 {
 			return errAppRowNotFound
 		}
-		if in.MasterPort > 0 {
-			ports, err := jobMasterPorts(tx, row.NodeID)
-			if err != nil {
+		if err := checkRunPorts(tx, row.NodeID, in.MasterPort, ranks); err != nil {
+			return err
+		}
+		cards, perRank, err := claimRanks(tx, in.ID, ranks, nil)
+		waiting := false
+		if err != nil {
+			if in.WaitDeadline == nil || !waitable(err) {
 				return err
 			}
-			if ports[in.MasterPort] {
-				return approw.ErrMasterPortTaken
+			if err := checkWaitLimits(tx, in.InstanceID); err != nil {
+				return err
 			}
-		}
-		cards, perRank, err := claimRanks(tx, in.ID, ranks)
-		if err != nil {
-			return err
+			// Waits holding nothing: its named cards are rows that are not
+			// held, its rules are its ranks', and it has no port.
+			waiting, cards, perRank = true, waitingCards(in.ID, ranks), in.GPUCount
+			row.State, row.MasterPort = proto.AppJobWaiting, 0
 		}
 		row.GPUCount = perRank
 		if err := tx.Create(&row).Error; err != nil {
@@ -184,6 +196,17 @@ func (s *Store) CreateAppJobRun(in approw.NewJobRun) (approw.JobRunCreated, erro
 		}
 		for rank, want := range ranks {
 			k := AppJobRunRank{RunID: in.ID, NodeRank: rank, NodeID: want.NodeID, State: proto.AppJobPending, UpdatedAt: now}
+			if waiting {
+				k.State = proto.AppJobWaiting
+				if want.Rule != nil {
+					k.Rule, k.RuleCount, k.RuleEqualize = want.Rule.Kind, want.Rule.Count, want.Rule.Equalize
+				}
+			} else {
+				k.EndpointPort = want.EndpointPort
+				if err := storeRankModels(tx, in.ID, rank, want.Models); err != nil {
+					return err
+				}
+			}
 			if err := tx.Create(&k).Error; err != nil {
 				return err
 			}
@@ -221,24 +244,66 @@ func (s *Store) CreateAppJobRun(in approw.NewJobRun) (approw.JobRunCreated, erro
 	return out, nil
 }
 
-// jobMasterPorts are the master ports runs that have not ended hold on a
-// node: one read of the partial index idx_app_job_runs_master_port.
+// jobMasterPorts are the ports runs that have not ended hold on a node:
+// their master ports (one read of the partial index
+// idx_app_job_runs_master_port) and their ranks' endpoint ports (one read
+// of idx_app_job_run_ranks_endpoint).
 func jobMasterPorts(db *gorm.DB, nodeID uint) (map[int]bool, error) {
-	var ports []int
+	var ports, endpoints []int
 	err := db.Model(&AppJobRun{}).Where("node_id = ? AND master_port > 0 AND finished_at IS NULL", nodeID).Pluck("master_port", &ports).Error
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[int]bool, len(ports))
-	for _, p := range ports {
+	err = db.Model(&AppJobRunRank{}).Where("node_id = ? AND endpoint_port > 0 AND finished_at IS NULL", nodeID).Pluck("endpoint_port", &endpoints).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int]bool, len(ports)+len(endpoints))
+	for _, p := range append(ports, endpoints...) {
 		out[p] = true
 	}
 	return out, nil
 }
 
+// checkRunPorts refuses a new run's master port, or a rank's endpoint
+// port, that a run which has not ended holds on that node
+// (approw.ErrMasterPortTaken).
+func checkRunPorts(tx *gorm.DB, masterNode uint, masterPort int, ranks []approw.NewJobRank) error {
+	held := map[uint]map[int]bool{}
+	taken := func(nodeID uint, port int) (bool, error) {
+		if port <= 0 {
+			return false, nil
+		}
+		if held[nodeID] == nil {
+			ports, err := jobMasterPorts(tx, nodeID)
+			if err != nil {
+				return false, err
+			}
+			held[nodeID] = ports
+		}
+		return held[nodeID][port], nil
+	}
+	if t, err := taken(masterNode, masterPort); err != nil || t {
+		return firstErr(err, approw.ErrMasterPortTaken)
+	}
+	for _, r := range ranks {
+		if t, err := taken(r.NodeID, r.EndpointPort); err != nil || t {
+			return firstErr(err, approw.ErrMasterPortTaken)
+		}
+	}
+	return nil
+}
+
+func firstErr(err, otherwise error) error {
+	if err != nil {
+		return err
+	}
+	return otherwise
+}
+
 // AppJobMasterPorts are the ports of a node that runs which have not ended
-// hold for their ranks' rendezvous: what a new instance's ports and a new
-// run's master port stay clear of.
+// hold (their ranks' rendezvous, their endpoints): what a new instance's
+// ports and a new run's ports stay clear of.
 func (s *Store) AppJobMasterPorts(nodeID uint) (map[int]bool, error) {
 	return jobMasterPorts(s.db, nodeID)
 }

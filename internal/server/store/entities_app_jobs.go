@@ -61,6 +61,15 @@ type AppJobRun struct {
 	StartedAt  *time.Time
 	FinishedAt *time.Time
 	UpdatedAt  time.Time
+	// WaitDeadline is when a run created with a wait gives up waiting for
+	// its cards (proto.ErrorAppJobWaitTimeout); NULL for a run created
+	// without one. A run waits while its state is waiting, since its
+	// CreatedAt; the partial index idx_app_job_runs_waiting lists the
+	// waiting runs oldest first.
+	WaitDeadline *time.Time
+	// CancelGraceSeconds is the grace between SIGTERM and SIGKILL its job
+	// declared when the run was created (the app may be imported again).
+	CancelGraceSeconds int `gorm:"not null;default:30"`
 }
 
 // AppJobRunParam is one parameter value a run was given.
@@ -94,6 +103,56 @@ type AppJobRunRank struct {
 	StartedAt  *time.Time
 	FinishedAt *time.Time
 	UpdatedAt  time.Time
+	// Rule, RuleCount and RuleEqualize are how a waiting rank picks its
+	// cards when its turn comes (approw.CardRule*; "" when it names them,
+	// as rows of app_job_run_cards that are not held).
+	Rule         string `gorm:"size:16;not null;default:''"`
+	RuleCount    int    `gorm:"not null;default:0"`
+	RuleEqualize bool   `gorm:"not null;default:false"`
+	// EndpointPort is the port of the run's node-local endpoint on the
+	// rank's node (0: none), held while the rank has not ended: the
+	// partial unique index idx_app_job_run_ranks_endpoint gives a port of a
+	// node to one such rank at a time.
+	EndpointPort int `gorm:"not null;default:0"`
+	// The latest progress the rank's job wrote (appspec.JobProgress; no
+	// history): ProgressAt is when it was taken, NULL while it wrote none.
+	// Its metrics are rows of app_job_run_progress_metrics.
+	ProgressStep       *int64
+	ProgressTotal      *int64
+	ProgressETASeconds *int64 `gorm:"column:progress_eta_seconds"`
+	ProgressMessageEN  string `gorm:"column:progress_message_en;size:128;not null;default:''"`
+	ProgressMessageZH  string `gorm:"column:progress_message_zh;size:128;not null;default:''"`
+	ProgressAt         *time.Time
+}
+
+// AppJobRunProgressMetric is one metric of a rank's latest progress, in
+// the order the job wrote them (Seq).
+//
+// Ownership: platform.
+type AppJobRunProgressMetric struct {
+	RunID    string  `gorm:"primaryKey;size:24"`
+	NodeRank int     `gorm:"column:node_rank;primaryKey;autoIncrement:false"`
+	Seq      int     `gorm:"primaryKey;autoIncrement:false"`
+	Name     string  `gorm:"size:128;not null"`
+	Value    float64 `gorm:"not null"`
+	Unit     string  `gorm:"size:128;not null;default:''"`
+}
+
+// AppJobRunModel is the model one model parameter of a run named, as the
+// rank's node reads it: the model (ModelID; ModelName as it was then), the
+// host directory resolved on that node and the revision of its files
+// there ("" when the model store has none). The record of what ran: kept
+// when the model is deleted.
+//
+// Ownership: platform.
+type AppJobRunModel struct {
+	RunID     string `gorm:"primaryKey;size:24"`
+	NodeRank  int    `gorm:"column:node_rank;primaryKey;autoIncrement:false"`
+	Param     string `gorm:"primaryKey;size:64"`
+	ModelID   uint   `gorm:"not null;index"`
+	ModelName string `gorm:"size:255;not null;default:''"`
+	HostPath  string `gorm:"size:512;not null;default:''"`
+	Revision  string `gorm:"size:64;not null;default:''"`
 }
 
 // AppJobRunCard is one card a rank of a run was given. Held while the run

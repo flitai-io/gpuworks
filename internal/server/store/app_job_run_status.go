@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
@@ -15,7 +16,7 @@ import (
 // run's only) gives way only to a final state.
 func jobStateRank(state string) int {
 	switch state {
-	case proto.AppJobPending:
+	case proto.AppJobWaiting, proto.AppJobPending:
 		return 0
 	case proto.AppJobPulling:
 		return 1
@@ -34,7 +35,7 @@ func jobStateRank(state string) int {
 const jobStateFinal = 5
 
 // appJobRankActiveStates are the states of a rank that has not ended.
-var appJobRankActiveStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobReady, proto.AppJobRunning}
+var appJobRankActiveStates = []string{proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobReady, proto.AppJobRunning}
 
 // jobRankEnd is the update that ends one rank.
 func jobRankEnd(state, code, message string, exitCode *int, now time.Time) map[string]any {
@@ -69,12 +70,15 @@ func (s *Store) ApplyAppJobRunStatuses(reports []approw.JobRunReport) error {
 		return nil
 	}
 	now := time.Now().UTC()
-	// A final report's result file is checked before the transaction.
+	// A final report's result file, and a progress file, are checked
+	// before the transaction.
 	results := make([]*approw.JobRankResult, len(reports))
+	progress := make([]*appspec.JobProgress, len(reports))
 	for i, r := range reports {
 		if proto.AppJobRunFinal(r.Status.State) {
 			results[i] = reportedResult(r.Status)
 		}
+		progress[i] = reportedProgress(r.Status.ProgressFile)
 	}
 	var changed []jobRunChange
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -82,7 +86,7 @@ func (s *Store) ApplyAppJobRunStatuses(reports []approw.JobRunReport) error {
 		for i, r := range reports {
 			st := r.Status
 			next := jobStateRank(st.State)
-			if next < 0 || st.State == proto.AppJobPending || st.State == proto.AppJobCanceling {
+			if next < 0 || st.State == proto.AppJobPending || st.State == proto.AppJobCanceling || st.State == proto.AppJobWaiting {
 				continue
 			}
 			var rank AppJobRunRank
@@ -94,7 +98,14 @@ func (s *Store) ApplyAppJobRunStatuses(reports []approw.JobRunReport) error {
 				return err
 			}
 			cur := jobStateRank(rank.State)
-			if cur == jobStateFinal || next < cur || (next == cur && st.State == rank.State) {
+			if p := progress[i]; p != nil && cur != jobStateFinal && rank.State != proto.AppJobWaiting {
+				// Progress alone is written in the batch's transaction and
+				// announced to no one: nothing follows a snapshot.
+				if err := storeRankProgress(tx, rank.RunID, rank.NodeRank, *p, now); err != nil {
+					return err
+				}
+			}
+			if cur == jobStateFinal || next < cur || (next == cur && st.State == rank.State) || rank.State == proto.AppJobWaiting {
 				continue
 			}
 			var updates map[string]any

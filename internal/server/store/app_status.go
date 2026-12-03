@@ -76,7 +76,7 @@ func (s *Store) ApplyAppStatuses(reports []approw.StatusReport) error {
 }
 
 func appNode(n Node) approw.Node {
-	return approw.Node{ID: n.ID, UUID: n.UUID, Name: n.DisplayName()}
+	return approw.Node{ID: n.ID, UUID: n.UUID, Name: n.DisplayName(), ServerURL: n.ServerURL}
 }
 
 // AppNodeByID is a node as apps see it, or ErrNotFound: one read by primary
