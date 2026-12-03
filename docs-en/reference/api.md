@@ -1927,7 +1927,7 @@ The installed apps, their instances and job runs; for how to use them see [Insta
 
 ### Workspaces
 
-The workspaces apps create for their instances through the platform API ([ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md)), which administrators read and act on here; usage is in [Install apps and run instances: workspaces](../how-to/run-apps.md#工作空间). The object, states, `actions` and codes are the platform API's, see [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces); a workspace's `{id}` is `ws-` and 12 hex digits, and a malformed one answers 404 `WORKSPACE_NOT_FOUND` like a missing one. Storage mount grants are given with `storage_mounts` in `POST /api/v1/app-catalog` and `PUT /api/v1/app-catalog/{name}/grants` (omitted keeps them, `[]` clears them), and each app catalog entry carries `storage_mounts`, see [App format: storage mount grants](app-format.md#存储挂载授权).
+The workspaces apps create for their instances through the platform API ([ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md)), which administrators read and act on here; usage is in [Install apps and run instances: workspaces](../how-to/run-apps.md#工作空间). The object, states, `actions` and codes are the platform API's (here `actions` also has `terminal`, which the platform API does not offer apps: the terminal below opens while the workspace runs and its node is online), see [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces); a workspace's `{id}` is `ws-` and 12 hex digits, and a malformed one answers 404 `WORKSPACE_NOT_FOUND` like a missing one. Storage mount grants are given with `storage_mounts` in `POST /api/v1/app-catalog` and `PUT /api/v1/app-catalog/{name}/grants` (omitted keeps them, `[]` clears them), and each app catalog entry carries `storage_mounts`, see [App format: storage mount grants](app-format.md#存储挂载授权).
 
 | Method | Path | Description | Auth |
 |---|---|---|---|
@@ -2761,7 +2761,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 76e34784e2bc78ac53f7cfec6138ae0da78f55035ac27592c8a6ab471b8e30e7 ## Priority Classes (Request Priority) -->
 <!-- translation-source-sha256: df002fa7f5282fe8c271ae6d7bcdf6698cf6b9d9cb5844c03c0807d98649ef7f ## Platform Tokens (Platform API Tokens) -->
 <!-- translation-source-sha256: 9a047528705e01b96a235e1a64dfee7ca295e6212c76b6b2a8aa4938240b7ec9 ## Apps -->
-<!-- translation-source-sha256: 104698b605eafc3c825bb32ae4ba98117e1181293eb650bf709a86e177bc58dd ### Workspaces -->
+<!-- translation-source-sha256: 630be523c3f79ee13f8a6eced6f4d92598e4c56624dc17a45f30fad8745d442c ### Workspaces -->
 <!-- translation-source-sha256: 94b6e589c1c08caef3f63c5b3a2b577af2c50ff744ca47846d24bd4d2fd29a56 ## Tasks -->
 <!-- translation-source-sha256: b5db8cf5bc957f862713388e0b3b5a447a3a6ef992dfd4526f4ac73e2176f851 ## Plugins -->
 <!-- translation-source-sha256: 27e7237d7d4898fe1d91b63f5541e270fcfe0753ea4b49747532acd75d0c5729 ## Providers (Cloud Instance Rental) -->
