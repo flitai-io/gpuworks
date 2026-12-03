@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../ui-kit/Notice";
@@ -10,7 +10,7 @@ import AppFrame from "./AppFrame";
 import { AppEntryFacts } from "./AppInstancePageSettings";
 import AppProblems from "./AppProblems";
 import { AppFailure, AppPullProgress, appErrorText, appStateText } from "./appDisplay";
-import type { AppEntry } from "./appEntry";
+import { canOpenEntry, type AppEntry } from "./appEntry";
 import type { ViewTarget } from "./AppInstancePageTarget";
 import type { useInstanceActions } from "./useInstanceActions";
 
@@ -45,6 +45,11 @@ function Refusal({ error, onRetry }: { error: unknown; onRetry: () => void }) {
  * its state and how to start it; an app without an entry port or without a
  * web interface says so; a narrow window offers a new tab instead; a page
  * the address asks for and the server refuses shows why.
+ *
+ * The frame is made once for the page it opens on: a window that turns
+ * narrow after it opened (a resize, a full-page capture) hides it rather
+ * than removing it, so the place the user reached inside the app and what
+ * they typed there are still there when the window widens again.
  */
 export default function AppInstancePageApp({ instance, entry, running, target, targetState, narrow, reloadKey, frameTimeoutMs, fullscreen, stage, onOpenTab, actions }: {
   instance: AppInstanceDetail;
@@ -65,6 +70,10 @@ export default function AppInstancePageApp({ instance, entry, running, target, t
   actions: ReturnType<typeof useInstanceActions>;
 }) {
   const { t } = useTranslation("apps");
+  // Whether the frame has been on screen: from then on a narrow window only hides it.
+  const [framed, setFramed] = useState(false);
+  const frameable = canOpenEntry(entry) && running && targetState.error === undefined && !targetState.loading;
+  useEffect(() => { if (frameable && !narrow) setFramed(true); else if (!frameable) setFramed(false); }, [frameable, narrow]);
   let main: ReactNode;
   if (entry.kind === "none") {
     main = <Notice tone="info" title={t("entry.none")} />;
@@ -83,7 +92,7 @@ export default function AppInstancePageApp({ instance, entry, running, target, t
         </div>
       </div>
     );
-  } else if (narrow) {
+  } else if (narrow && !(framed && frameable)) {
     // The toolbar has the new tab (a button, or an item of its menu): the notice does not offer it a second time.
     main = <Notice tone="info" title={t("instancePage.narrow")} />;
   } else if (targetState.error !== undefined) {
@@ -92,10 +101,13 @@ export default function AppInstancePageApp({ instance, entry, running, target, t
     main = <Spinner label={t("instancePage.opening")} />;
   } else {
     main = (
-      <div ref={stage} className="bg-surface-floating [&:fullscreen]:h-screen">
-        <AppFrame id={instance.id} entry={entry} title={instance.name} reloadKey={reloadKey} viewPath={target.path} viewQuery={target.query}
-          fullscreen={fullscreen} timeoutMs={frameTimeoutMs} onOpenInNewTab={onOpenTab} />
-      </div>
+      <>
+        {narrow && <Notice tone="info" title={t("instancePage.narrow")} />}
+        <div ref={stage} hidden={narrow} className="bg-surface-floating [&:fullscreen]:h-screen">
+          <AppFrame id={instance.id} entry={entry} title={instance.name} reloadKey={reloadKey} viewPath={target.path} viewQuery={target.query}
+            fullscreen={fullscreen} timeoutMs={frameTimeoutMs} onOpenInNewTab={onOpenTab} />
+        </div>
+      </>
     );
   }
   return <>{main}</>;
