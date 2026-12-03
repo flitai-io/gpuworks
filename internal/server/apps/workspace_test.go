@@ -565,3 +565,25 @@ func TestWorkspaceSSHUserIsKept(t *testing.T) {
 		t.Fatalf("default: %q %q", read.SSHUser, read.Connect.SSHCommand)
 	}
 }
+
+// A workspace's stats carry its node's logical CPU count, the scale of
+// cpu_percent (100 per CPU), and null while the node has not reported it.
+func TestWorkspaceStatsCarryTheNodesCPUCount(t *testing.T) {
+	r, inst, _ := benchRig(t)
+	ws, err := r.svc.CreateWorkspace(t.Context(), inst.ID, wsRequest("lab"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.DB().Model(&store.Node{}).Where("id = ?", r.a.ID).Update("cpu_cores", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	if st, err := r.svc.WorkspaceStats(t.Context(), inst.ID, ws.ID); err != nil || st.CPUCores != nil {
+		t.Fatalf("unknown: %+v %v", st.CPUCores, err)
+	}
+	if err := r.st.DB().Model(&store.Node{}).Where("id = ?", r.a.ID).Update("cpu_cores", 64).Error; err != nil {
+		t.Fatal(err)
+	}
+	if st, err := r.svc.WorkspaceStats(t.Context(), inst.ID, ws.ID); err != nil || st.CPUCores == nil || *st.CPUCores != 64 {
+		t.Fatalf("known: %+v %v", st.CPUCores, err)
+	}
+}

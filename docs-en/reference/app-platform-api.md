@@ -578,13 +578,14 @@ Pages are served at the entry port's root (no path prefix): Jupyter takes `--Ser
     {"index": 2, "utilization_percent": 0, "memory_used_bytes": 1073741824, "memory_total_bytes": 85899345920, "sampled_at": "2026-12-02T10:06:10Z"}
   ],
   "cpu_percent": 1.5,
+  "cpu_cores": 64,
   "memory_bytes": 734003200,
   "sampled_at": "2026-12-02T10:06:00Z",
   "activity": {"last_terminal_at": null, "last_tunnel_at": "2026-12-02T10:02:00Z", "last_http_at": "2026-12-02T10:05:00Z"}
 }
 ```
 
-`gpus` is each held card's latest telemetry (`null` values before the first sample); `cpu_percent` and `memory_bytes` are the container's latest, reported by the node about once a minute, `null` when its runtime cannot report them; `activity` is as in the workspace object. This version of the platform does not stop workspaces when idle; it provides these figures and `max_lifetime_seconds`.
+`gpus` is each held card's latest telemetry (`null` values before the first sample); `cpu_percent` and `memory_bytes` are the container's latest, reported by the node about once a minute, `null` when its runtime cannot report them. `cpu_percent` is measured as `docker stats` measures it (it comes from the container runtime's stats): 100 is one logical CPU fully busy, so it goes above 100 when several cores are busy, up to about `cpu_cores` × 100; divide by `cpu_cores` for the share of the whole machine. `cpu_cores` is the node's logical CPU count (as its agent reported it); a workspace is given no CPU limit, so this is the most it can use; `null` when the node has not reported it. `activity` is as in the workspace object. This version of the platform does not stop workspaces when idle; it provides these figures and `max_lifetime_seconds`.
 
 ### Codes
 
@@ -666,6 +667,6 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: 917a2fe87951b281bb96228970bd15d936937e7ea27446bf9d63b8f7f3830c41 ### Snapshots -->
 <!-- translation-source-sha256: 6b747b9ce8d46a78837c1d77c040697d8d45bb0bd1fb4babb1bb489fec7f4f9d ### Opening an HTTP Port -->
 <!-- translation-source-sha256: c09a09cc43191caa9d4d60895457c8280d7406ed41b0f29044f9c3bb4be1d933 ### TCP Tunnel -->
-<!-- translation-source-sha256: e3d68f18f370f531a2c13979f00fb26d09b8a491a5002fbeb90feeae47c4c343 ### Logs and Statistics -->
+<!-- translation-source-sha256: cd69142449d27ea2ab162d2edff39532d55d269d16608f8b646297d2e2f4f1a7 ### Logs and Statistics -->
 <!-- translation-source-sha256: e3ad6085ff71f11f500dbc7fd62519a6d6846245b3a5145b41d23831e34a75c6 ### Codes -->
 <!-- translation-source-sha256: 085b79421d2792ed3272c379a78a884fedf72af052ca2b612c25f0a88fbf9d93 ### Not in This Version -->

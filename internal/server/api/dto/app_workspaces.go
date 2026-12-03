@@ -258,12 +258,16 @@ type AppWorkspacePortOpen struct {
 
 // AppWorkspaceStats is what an idle policy reads: the latest telemetry of
 // each held card, the container's CPU and memory when the node reports
-// them, and the last activity.
+// them, and the last activity. CPUPercent is the container runtime's
+// (docker/nerdctl stats): 100 is one CPU fully busy, so it reaches
+// CPUCores x 100; CPUCores is the node's logical CPU count, the bound a
+// workspace has (it is not given a CPU limit), nil when unknown.
 type AppWorkspaceStats struct {
 	ID          string                `json:"id"`
 	State       string                `json:"state"`
 	GPUs        []AppWorkspaceGPUStat `json:"gpus"`
 	CPUPercent  *float64              `json:"cpu_percent"`
+	CPUCores    *int                  `json:"cpu_cores"`
 	MemoryBytes *int64                `json:"memory_bytes"`
 	SampledAt   *time.Time            `json:"sampled_at"`
 	Activity    AppWorkspaceActivity  `json:"activity"`

@@ -578,13 +578,14 @@
     {"index": 2, "utilization_percent": 0, "memory_used_bytes": 1073741824, "memory_total_bytes": 85899345920, "sampled_at": "2026-12-02T10:06:10Z"}
   ],
   "cpu_percent": 1.5,
+  "cpu_cores": 64,
   "memory_bytes": 734003200,
   "sampled_at": "2026-12-02T10:06:00Z",
   "activity": {"last_terminal_at": null, "last_tunnel_at": "2026-12-02T10:02:00Z", "last_http_at": "2026-12-02T10:05:00Z"}
 }
 ```
 
-`gpus` 是每张占着的卡最新的遥测（还没有样本时各值为 `null`）；`cpu_percent`、`memory_bytes` 是容器的最新值，节点约每分钟报告一次，运行时报告不了时为 `null`；`activity` 同工作空间对象。平台这一版不按闲置自动停止工作空间，只提供这些数据和 `max_lifetime_seconds`。
+`gpus` 是每张占着的卡最新的遥测（还没有样本时各值为 `null`）；`cpu_percent`、`memory_bytes` 是容器的最新值，节点约每分钟报告一次，运行时报告不了时为 `null`。`cpu_percent` 与 `docker stats` 的口径相同（取自容器运行时的 stats）：100 表示占满一个逻辑 CPU，多核忙时会超过 100，最大约为 `cpu_cores` × 100；要换算成占整机的比例，除以 `cpu_cores`。`cpu_cores` 是节点的逻辑 CPU 数（agent 上报的），工作空间不设 CPU 上限，所以这就是它能用到的上限；节点没报告时为 `null`。`activity` 同工作空间对象。平台这一版不按闲置自动停止工作空间，只提供这些数据和 `max_lifetime_seconds`。
 
 ### 码
 

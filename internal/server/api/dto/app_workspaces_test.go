@@ -49,7 +49,7 @@ func TestAppWorkspaceWire(t *testing.T) {
 		`"forward_commands":[{"port":"ssh","command":"gpuworks workspace forward --server https://h:8800 ws-0123456789ab ssh 28203"}]},`+
 		`"actions":["stop","restart","delete","snapshot","open_port","terminal"]}`)
 	appWire[AppWorkspaceStats](t, `{"id":"ws-0123456789ab","state":"running","gpus":[{"index":0,"utilization_percent":87.5,`+
-		`"memory_used_bytes":1073741824,"memory_total_bytes":85899345920,"sampled_at":"2026-12-02T00:05:00Z"}],"cpu_percent":null,`+
+		`"memory_used_bytes":1073741824,"memory_total_bytes":85899345920,"sampled_at":"2026-12-02T00:05:00Z"}],"cpu_percent":null,"cpu_cores":64,`+
 		`"memory_bytes":2147483648,"sampled_at":"2026-12-02T00:05:10Z","activity":{"last_terminal_at":null,"last_tunnel_at":null,"last_http_at":null}}`)
 	appWire[AppWorkspacePortOpen](t, `{"url":"https://h:9001/?gpuworks_ticket=abc","entry_port":9001}`)
 	appWire[AppStorageMountGrant](t, `{"storage_id":3,"path_prefix":"datasets","read_only":true}`)

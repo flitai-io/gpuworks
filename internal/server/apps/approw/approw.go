@@ -151,6 +151,9 @@ type Node struct {
 	UUID      string
 	Name      string
 	ServerURL string
+	// CPUCores is the node's logical CPU count as its agent reported it
+	// (0: unknown).
+	CPUCores int
 }
 
 // Storage is what apps need of a storage. Default is the storage new

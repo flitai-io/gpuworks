@@ -249,6 +249,10 @@ func (s *Service) WorkspaceStats(ctx context.Context, scope, id string) (dto.App
 	out := dto.AppWorkspaceStats{ID: ws.ID, State: ws.State, GPUs: []dto.AppWorkspaceGPUStat{},
 		Activity: dto.AppWorkspaceActivity{LastTerminalAt: ws.LastTerminalAt, LastTunnelAt: ws.LastTunnelAt, LastHTTPAt: ws.LastHTTPAt}}
 	node, _ := s.store.AppNodeByID(ws.NodeID)
+	if node.CPUCores > 0 {
+		cores := node.CPUCores
+		out.CPUCores = &cores
+	}
 	memory := map[int]int64{}
 	if js, err := s.jobStore(); err == nil {
 		if cards, err := js.AppJobNodeCards(ws.NodeID); err == nil {
