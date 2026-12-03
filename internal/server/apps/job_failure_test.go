@@ -209,7 +209,7 @@ var placeholderRE = regexp.MustCompile(`\{\{\s*([A-Za-z_][A-Za-z0-9_]*)`)
 
 // TestStoredFailureTextsUseOnlyTheParamsTheyAreGiven: for every stored
 // failure code, in English and Chinese, the console's text of a job run's
-// failure (common storedFailure.<code>, else apiError.<code>) interpolates
+// failure (appJobs storedFailure.<code>, else common apiError.<code>) interpolates
 // only the parameters failureDTO gives that code, and the text of an
 // instance's failure (apps instanceFailure.<code>, else the job run's)
 // none: a stored failure keeps no other.
@@ -217,16 +217,19 @@ func TestStoredFailureTextsUseOnlyTheParamsTheyAreGiven(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		dir := filepath.Join("..", "..", "..", "ui", "src", "i18n", "locales", lang)
 		var common struct {
-			APIError      map[string]string `json:"apiError"`
+			APIError map[string]string `json:"apiError"`
+		}
+		var appJobs struct {
 			StoredFailure map[string]string `json:"storedFailure"`
 		}
 		var apps struct {
 			InstanceFailure map[string]string `json:"instanceFailure"`
 		}
 		readJSON(t, filepath.Join(dir, "common.json"), &common)
+		readJSON(t, filepath.Join(dir, "appJobs.json"), &appJobs)
 		readJSON(t, filepath.Join(dir, "apps.json"), &apps)
 		for code, sf := range storedFailures {
-			jobText, ok := common.StoredFailure[code]
+			jobText, ok := appJobs.StoredFailure[code]
 			if !ok {
 				jobText, ok = common.APIError[code]
 			}
@@ -251,7 +254,7 @@ func TestStoredFailureTextsUseOnlyTheParamsTheyAreGiven(t *testing.T) {
 				}
 			}
 		}
-		for code := range common.StoredFailure {
+		for code := range appJobs.StoredFailure {
 			if _, ok := storedFailures[code]; !ok {
 				t.Errorf("%s: storedFailure.%s is not a stored failure code", lang, code)
 			}

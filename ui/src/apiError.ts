@@ -196,10 +196,10 @@ export function productMessageText(t: APIErrorTranslator, message: ProductMessag
 /** A failure the server stored as a code and an English message (a job
  * run's, a task's, an app instance's), in the reader's language. A stored
  * failure keeps only the parameters the server derives for its code, so a
- * code whose API text needs others has a text of its own
- * (common storedFailure.<code>). */
+ * code whose API text needs others has a text of its own (appJobs
+ * storedFailure.<code>: the codes are the apps' and their jobs'). */
 export function storedFailureText(t: APIErrorTranslator, failure: ProductMessage): string {
-  return t(`storedFailure.${failure.code}`, { ...failure.params, defaultValue: productMessageText(t, failure) });
+  return t(`storedFailure.${failure.code}`, { ...failure.params, ns: "appJobs", defaultValue: productMessageText(t, failure) });
 }
 
 // ProxyErrorPage is an HTML page in place of a gpuworks JSON error: a reverse

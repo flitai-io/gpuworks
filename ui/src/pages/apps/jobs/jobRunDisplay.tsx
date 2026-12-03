@@ -48,7 +48,7 @@ export function JobRunStateBadge({ run }: { run: { state: string; progress?: num
   return <Badge status={STATE_TONES[run.state] ?? "neutral"}>{text}</Badge>;
 }
 
-/** Why a run failed in the reader's language, from its stored code and parameters (common storedFailure.*, else apiError.*). */
+/** Why a run failed in the reader's language, from its stored code and parameters (appJobs storedFailure.*, else common apiError.*). */
 export function runFailureText(t: TFunction, failure: AppJobRunFailure): string {
   return storedFailureText((key, options) => t(key, { ns: "common", ...options }), failure);
 }

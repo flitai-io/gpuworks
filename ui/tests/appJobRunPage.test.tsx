@@ -269,7 +269,7 @@ test("a run over several nodes has a row per rank with the failed one marked, an
 test("a stored failure reads whole without the parameters it never keeps: its own stored text, else the API text", async () => {
   for (const [failure, text] of [
     // A refusal the run's end carried: the API text needs node and reason, which the stored failure lacks.
-    [{ code: "APP_JOB_NODE_INELIGIBLE", params: {}, message: "node gpu-b cannot run the job (agent)" }, c.storedFailure.APP_JOB_NODE_INELIGIBLE],
+    [{ code: "APP_JOB_NODE_INELIGIBLE", params: {}, message: "node gpu-b cannot run the job (agent)" }, j.storedFailure.APP_JOB_NODE_INELIGIBLE],
     // The node's own failures need none.
     [{ code: "APP_JOB_ENDPOINT_FAILED", params: {}, message: "the run's endpoint port 30123: address already in use" }, c.apiError.APP_JOB_ENDPOINT_FAILED],
     [{ code: "APP_JOB_MODEL_MOUNT_FAILED", params: {}, message: "model BASE: /models/x is not a directory on this node" }, c.apiError.APP_JOB_MODEL_MOUNT_FAILED],
