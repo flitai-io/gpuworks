@@ -463,7 +463,7 @@ func TestWorkspaceRecreateAndMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	re := approw.WorkspaceRecreate{ID: w.ID, Image: "example/dev:2", Env: []approw.WorkspaceEnv{{Name: "B", Value: "2"}},
-		Ports: []approw.WorkspacePort{{Name: "ssh", Port: 2222, Protocol: approw.PortTCP}, {Name: "lab", Port: 8889, Protocol: approw.PortHTTP}},
+		Ports:     []approw.WorkspacePort{{Name: "ssh", Port: 2222, Protocol: approw.PortTCP}, {Name: "lab", Port: 8889, Protocol: approw.PortHTTP}},
 		PortStart: 28200, PortEnd: 28999}
 	if _, err := st.RecreateAppWorkspace(re); !errors.Is(err, approw.ErrWorkspaceState) {
 		t.Fatalf("recreate of a pending workspace: %v", err)
