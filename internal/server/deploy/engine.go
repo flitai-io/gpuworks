@@ -10,7 +10,9 @@ import (
 
 	enginenames "gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
@@ -112,6 +114,8 @@ type EngineHooks interface {
 	// the merged result — the operator's environment, the command mode, the
 	// final argv — does it here instead of guessing inside Build.
 	FinalizeLaunch(ResolvedLaunch) ResolvedLaunch
+	// ImageWarnings reports advisory compatibility findings for the resolved command and selected image.
+	ImageWarnings(ResolvedLaunch, string, ImageVersionLookup) []messages.Warning
 	// DefaultApplicable reports whether a dictionary key's default may be
 	// stated for this concrete launch when the deployment says nothing about
 	// it. A default is withheld where the launch may run a program, or a
@@ -175,6 +179,14 @@ func RuntimeBindHost(runtimeDriver string) string {
 	return ""
 }
 
+// ImageVersionLookup reads the selected reference from the active system manifest.
+type ImageVersionLookup func(string) *manifest.ManifestVersion
+
+// PreviewImageWarnings delegates the preview of a resolved command to its engine.
+func PreviewImageWarnings(engine Engine, launch ResolvedLaunch, image string, lookup ImageVersionLookup) []messages.Warning {
+	return hooks(engine).ImageWarnings(launch, image, lookup)
+}
+
 // BaseEngine is the empty implementation of EngineHooks: the documented
 // default for every capability an adapter does not override. Adapters embed it
 // rather than leaving the method set incomplete, because a capability that is
@@ -182,6 +194,10 @@ func RuntimeBindHost(runtimeDriver string) string {
 type BaseEngine struct{}
 
 func (BaseEngine) FinalizeLaunch(launch ResolvedLaunch) ResolvedLaunch { return launch }
+
+func (BaseEngine) ImageWarnings(ResolvedLaunch, string, ImageVersionLookup) []messages.Warning {
+	return nil
+}
 
 func (BaseEngine) DefaultApplicable(string, LaunchShape) bool { return true }
 

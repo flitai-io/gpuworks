@@ -186,10 +186,10 @@ const imageImportMaxBytes = 8 << 20
 // import before anything is written. uploaded says the manifest was uploaded
 // by hand rather than fetched from the channel.
 func (a *apiHandlers) applyOfficialManifest(w http.ResponseWriter, body []byte, uploaded bool) {
-	result, err := imagecatalog.ImportManifest(a.d.Store, body)
+	result, err := a.d.Outside.Images.Import(a.d.Store, body, uploaded)
 	switch {
 	case errors.Is(err, imagecatalog.ErrLegacyProjection):
-		writeProductError(w, http.StatusBadRequest, ErrorImageManifestLegacyProjection, "this catalog is for older servers; upload the file at image_catalog_v5.path in the signed channel index", map[string]any{"path": "image_catalog_v5.path"})
+		writeProductError(w, http.StatusBadRequest, ErrorImageManifestLegacyProjection, "this catalog is for older servers; upload the file at image_catalog_v6.path in the signed channel index", map[string]any{"path": "image_catalog_v6.path"})
 		return
 	case errors.Is(err, imagecatalog.ErrManifestInvalid):
 		writeProductError(w, http.StatusBadRequest, ErrorImageManifestInvalid, err.Error(), map[string]any{"detail": err.Error()})
@@ -198,13 +198,6 @@ func (a *apiHandlers) applyOfficialManifest(w http.ResponseWriter, body []byte, 
 		writeProductError(w, http.StatusBadRequest, ErrorImageImportConflict, "image manifest conflicts with an existing image: "+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	// The import is committed. The record is what keeps an uploaded catalog
-	// from being replaced by the channel's, so failing to write it is an
-	// error; importing the same manifest again writes it.
-	if err := a.d.Store.RecordImageCatalogImport(result.CatalogVersion, uploaded); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -249,6 +249,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 				}
 				draftInputs = append(draftInputs, plan.LaunchInput)
 				resp.Warnings = append(resp.Warnings, plan.Warnings...)
+				resp.Warnings = append(resp.Warnings, deploy.PreviewImageWarnings(env.engine, plan.Resolved, plan.LaunchInput.Image, s.d.ImageVersion)...)
 				resp.Warnings = append(resp.Warnings, plan.Output.Warnings...)
 				if !preview.Fits {
 					resp.OK = false

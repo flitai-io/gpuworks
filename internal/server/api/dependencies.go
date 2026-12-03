@@ -50,6 +50,9 @@ type ImageFetchHooks struct {
 // built-in sources with the built-in keys): the app always passes its
 // edition's. Which channel is read is the server's setting (ServerSettings).
 type OutsideSources struct {
+	// Images is the site copy of the active upstream or uploaded image manifest.
+	Images *imagecatalog.ActiveManifest
+
 	AllowPrivateHosts []string
 	Community         *community.Browser
 	Channel           *distribution.Client
