@@ -40,6 +40,18 @@ const (
 	// workspace containers of its own instance through the platform API
 	// (x-gpuworks.platform: [workspaces]).
 	CapPlatformWorkspaces = "platform.workspaces"
+	// CapPlatformDeployments: a service creates inference deployments of
+	// platform models and stops, starts and deletes the ones it created,
+	// through the platform API (x-gpuworks.platform: [deployments]).
+	CapPlatformDeployments = "platform.deployments"
+	// CapPlatformBenchmarks: a service starts performance benchmarks
+	// against deployments and reads and cancels the ones it started
+	// (x-gpuworks.platform: [benchmarks]).
+	CapPlatformBenchmarks = "platform.benchmarks"
+	// CapPlatformRead: a service reads the directory of the platform's
+	// models and deployments (ids, names, states), every one an
+	// administrator sees (x-gpuworks.platform: [read]).
+	CapPlatformRead = "platform.read"
 
 	// CapData: the app keeps data on a storage (x-gpuworks.data).
 	CapData = "data"
@@ -67,6 +79,7 @@ var capabilityOrder = []struct {
 }{
 	{CapConsoleOrigin, true}, {CapGateway, true}, {CapCalls, true}, {CapSandbox, true},
 	{CapPlatformJobs, true}, {CapPrivileged, true}, {CapPlatformModels, true}, {CapRDMA, true}, {CapPlatformWorkspaces, true},
+	{CapPlatformDeployments, true}, {CapPlatformBenchmarks, true}, {CapPlatformRead, true},
 	{CapData, false}, {CapGPUs, false}, {CapMultiNode, false}, {CapHostNetwork, false},
 	{CapAPI, false}, {CapPages, false},
 }
@@ -160,6 +173,11 @@ func (s *Spec) declared() map[string]bool {
 		}
 		if svc.PlatformWorkspaces() {
 			out[CapPlatformWorkspaces] = true
+		}
+		for member, capability := range platformInferenceCapabilities {
+			if svc.UsesPlatform(member) {
+				out[capability] = true
+			}
 		}
 		if job := svc.Job; job != nil {
 			out[CapGPUs] = true

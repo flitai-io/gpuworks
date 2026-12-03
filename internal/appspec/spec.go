@@ -288,10 +288,39 @@ const (
 	// PlatformWorkspaces lets it create and manage its own instance's
 	// workspaces (long-lived containers, ADR 0121).
 	PlatformWorkspaces = "workspaces"
+	// PlatformDeployments lets it deploy platform models and manage the
+	// deployments it created; PlatformBenchmarks run performance benchmarks
+	// against deployments; PlatformRead read the directory of the
+	// platform's models and deployments (ADR 0122).
+	PlatformDeployments = "deployments"
+	PlatformBenchmarks  = "benchmarks"
+	PlatformRead        = "read"
 )
 
 // PlatformMembers lists the platform APIs in their order.
-var PlatformMembers = []string{PlatformJobs, PlatformModels, PlatformWorkspaces}
+var PlatformMembers = []string{PlatformJobs, PlatformModels, PlatformWorkspaces, PlatformDeployments, PlatformBenchmarks, PlatformRead}
+
+// platformInferenceCapabilities is the capability each platform member of
+// the built-in inference side needs.
+var platformInferenceCapabilities = map[string]string{
+	PlatformDeployments: CapPlatformDeployments,
+	PlatformBenchmarks:  CapPlatformBenchmarks,
+	PlatformRead:        CapPlatformRead,
+}
+
+// PlatformCapability is the capability platform member member needs; empty
+// for a name that is not a member.
+func PlatformCapability(member string) string {
+	switch member {
+	case PlatformJobs:
+		return CapPlatformJobs
+	case PlatformModels:
+		return CapPlatformModels
+	case PlatformWorkspaces:
+		return CapPlatformWorkspaces
+	}
+	return platformInferenceCapabilities[member]
+}
 
 // PlatformWorkspaces reports whether the service uses the platform's
 // workspace API.

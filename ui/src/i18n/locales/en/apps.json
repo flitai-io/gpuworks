@@ -608,6 +608,18 @@
       "name": "Workspaces",
       "risk": "It runs long-lived containers of any image on idle GPUs, with their ports reachable through the platform."
     },
+    "platform.deployments": {
+      "name": "Deploy models",
+      "risk": "It deploys platform models on idle GPUs (an inference deployment served through the gateway), and stops, starts and deletes the deployments it created."
+    },
+    "platform.benchmarks": {
+      "name": "Benchmark deployments",
+      "risk": "It runs performance benchmarks that send load to any deployment, and reads and cancels the ones it started."
+    },
+    "platform.read": {
+      "name": "Read the model and deployment directory",
+      "risk": "It reads the IDs, names and states of every platform model and deployment."
+    },
     "rdma": {
       "name": "RDMA devices for jobs",
       "risk": "Its job containers get the node's RDMA devices, unlimited locked memory and IPC_LOCK."
