@@ -29,6 +29,13 @@ const (
 	// CapPrivileged: a service runs as a privileged container
 	// (privileged: true).
 	CapPrivileged = "privileged"
+	// CapPlatformModels: a service registers directories of its data as
+	// platform models through the platform API (x-gpuworks.platform:
+	// [models]).
+	CapPlatformModels = "platform.models"
+	// CapRDMA: a job's container gets the node's RDMA devices, an unlimited
+	// locked-memory limit and IPC_LOCK (x-gpuworks.job.rdma: true).
+	CapRDMA = "rdma"
 
 	// CapData: the app keeps data on a storage (x-gpuworks.data).
 	CapData = "data"
@@ -54,7 +61,7 @@ var capabilityOrder = []struct {
 	risky bool
 }{
 	{CapConsoleOrigin, true}, {CapGateway, true}, {CapCalls, true}, {CapSandbox, true},
-	{CapPlatformJobs, true}, {CapPrivileged, true},
+	{CapPlatformJobs, true}, {CapPrivileged, true}, {CapPlatformModels, true}, {CapRDMA, true},
 	{CapData, false}, {CapGPUs, false}, {CapMultiNode, false}, {CapHostNetwork, false},
 	{CapAPI, false}, {CapPages, false},
 }
@@ -136,6 +143,16 @@ func (s *Spec) declared() map[string]bool {
 		if svc.Privileged {
 			out[CapPrivileged] = true
 		}
+		// A job's endpoint counts as the resident service's would.
+		if svc.Calls {
+			out[CapCalls] = true
+		}
+		if svc.PlatformJobs() {
+			out[CapPlatformJobs] = true
+		}
+		if svc.PlatformModels() {
+			out[CapPlatformModels] = true
+		}
 		if job := svc.Job; job != nil {
 			out[CapGPUs] = true
 			if job.MultiNode() {
@@ -143,6 +160,9 @@ func (s *Spec) declared() map[string]bool {
 			}
 			if job.Network == NetworkHost {
 				out[CapHostNetwork] = true
+			}
+			if job.RDMA {
+				out[CapRDMA] = true
 			}
 			continue
 		}
@@ -152,14 +172,8 @@ func (s *Spec) declared() map[string]bool {
 		if svc.Web != nil && len(svc.Web.Pages) > 0 {
 			out[CapPages] = true
 		}
-		if svc.Calls {
-			out[CapCalls] = true
-		}
 		if svc.Sandbox == SandboxDocker {
 			out[CapSandbox] = true
-		}
-		if svc.PlatformJobs() {
-			out[CapPlatformJobs] = true
 		}
 		if len(svc.APIs) > 0 {
 			out[CapAPI] = true

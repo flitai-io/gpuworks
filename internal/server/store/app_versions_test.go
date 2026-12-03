@@ -228,16 +228,22 @@ func TestAppVersionsUpgradeRollbackAndRetention(t *testing.T) {
 		ContentDigest: composeDigest(versionedApp("1.2.0")), CreatedAt: time.Now()}).Error; err != nil {
 		t.Fatal(err)
 	}
-	for i := 3; i <= 10; i++ {
+	putVersion(t, st, "notes", "1.3.0")
+	// A run waiting for its cards keeps its version as well.
+	if err := st.db.Create(&AppJobRun{ID: "jobrun-000000000002", InstanceID: one.ID, App: "notes", Job: "j", State: proto.AppJobWaiting,
+		ContentDigest: composeDigest(versionedApp("1.3.0")), CreatedAt: time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 4; i <= 10; i++ {
 		putVersion(t, st, "notes", fmt.Sprintf("1.%d.0", i))
 	}
 	kept := keptVersions(t, st, "notes")
-	want := []string{"1.10.0", "1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.5.0", "1.2.0"} // an upgrade of the whole app moved the second instance off 1.1.0
+	want := []string{"1.10.0", "1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.5.0", "1.3.0", "1.2.0"} // an upgrade of the whole app moved the second instance off 1.1.0
 	if strings.Join(kept, ",") != strings.Join(want, ",") {
 		t.Fatalf("kept %v, want %v", kept, want)
 	}
-	// Once the run ended, it goes.
-	st.db.Model(&AppJobRun{}).Where("id = ?", "jobrun-000000000001").Update("state", proto.AppJobSucceeded)
+	// Once the runs ended, their versions go.
+	st.db.Model(&AppJobRun{}).Where("id IN ?", []string{"jobrun-000000000001", "jobrun-000000000002"}).Update("state", proto.AppJobSucceeded)
 	putVersion(t, st, "notes", "2.0.0")
 	if kept := keptVersions(t, st, "notes"); strings.Join(kept, ",") != "2.0.0,1.10.0,1.9.0,1.8.0,1.7.0,1.6.0" {
 		t.Fatalf("kept after the run ended %v", kept)

@@ -35,8 +35,14 @@ type Model struct {
 	// them opaque so validation remains in the API/inferenceapi packages.
 	Operations      string `gorm:"type:text"`                         // JSON []inferenceapi.Operation
 	InputModalities string `gorm:"column:input_modalities;type:text"` // JSON []string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// AppInstanceID is the app instance that registered the model from its
+	// data through the platform API, and AppJobRunID the job run that made
+	// it ("" when the app named none); both "" for every other model. The
+	// index lists an instance's own models.
+	AppInstanceID string `gorm:"size:16;not null;default:'';index"`
+	AppJobRunID   string `gorm:"size:24;not null;default:''"`
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // DisplayName is how messages name a model: its name, or its repository id.

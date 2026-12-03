@@ -1104,7 +1104,7 @@ _Avoid_: 运行（压测的一次提交，见[[运行]]）、批处理任务（�
 _Avoid_: 运行/Run（压测的一次提交，见[[运行]]）、作业、任务实例（应用实例是另一回事）
 
 **权限 — App Permission**:
-应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`，以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md` 与 ADR 0117。
+应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`、`platform.models`（经平台 API 把自己数据里的目录登记为模型）、`rdma`（任务容器拿到节点的 RDMA 设备），以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md` 与 ADR 0117。
 _Avoid_: 信任/trusted（旧的单一开关，已由逐项授权取代）、能力（代码里的 capability 即权限，文档与界面说权限）
 
 **授权 — Permission Grant**:
@@ -1126,6 +1126,12 @@ _Avoid_: 镜像仓库（registry）、代码仓库（第一方应用的源码仓
 **执行分组 — Run Group**:
 一个应用实例的几次[[任务执行]]共用的名字（`group`，`[a-z0-9][a-z0-9_-]{0,62}`），用来一起列出、一起取消、汇总状态；平台不给组内的执行排先后。保留按整组删除，应用读回一个分组时不会只剩一部分。见 `docs/how-to/run-apps.md`。
 _Avoid_: 批次、套件（套件是应用自己的概念，平台只给名字）
+
+**等卡 — Waiting for Cards**:
+带 `wait` 发起的[[任务执行]]在卡拿不到时的状态（`waiting`）：什么都不占，平台按创建顺序、每张卡先到先得地为它占卡，到期以 `APP_JOB_WAIT_TIMEOUT` 失败。不是预留，没有优先级与抢占，推理部署不为它等。见 `docs/reference/app-format.md` 与 ADR 0120。
+
+**进度文件 — Progress File**:
+[[任务]]运行时写进 `$GPUWORKS_PROGRESS_FILE` 的进度（schema 1：步数、总步数、剩余秒数、一句话、至多 8 个指标）。agent 在它变了时读取，平台只保留每个 rank 最近的一份（不留历史），显示为执行的 `progress_detail`。见 `docs/reference/app-format.md` 与 ADR 0120。
 
 **结果文件 — Result File**:
 [[任务]]退出前写进 `$GPUWORKS_RESULT_FILE` 的结构化结果（schema 1：结论、一个 headline、逐项检查，卡用宿主机编号），由 agent 读取、server 校验后存进带类型的表，显示在[[任务执行]]旁边并按卡汇总到节点。退出码仍决定成败；文件不合格只带警告 `APP_JOB_RESULT_INVALID`。见 `docs/reference/app-format.md` 与 ADR 0118。

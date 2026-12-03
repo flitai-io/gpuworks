@@ -26,7 +26,9 @@ import (
 // apps service implements it beside AppsService; a server whose apps do not
 // is answered 503.
 type AppJobsService interface {
-	JobOptions(ctx context.Context, instanceID, job string) (dto.AppJobOptions, error)
+	// JobOptionsForModels answers the form with the models chosen for the
+	// job's model parameters, as the query writes them (model=PARAM:ID).
+	JobOptionsForModels(ctx context.Context, instanceID, job string, models []string) (dto.AppJobOptions, error)
 	// CreateJobRun starts a run for the signed-in account userID.
 	CreateJobRun(ctx context.Context, instanceID string, req dto.AppJobRunCreateRequest, userID uint) (dto.AppJobRun, error)
 	JobRuns(ctx context.Context, instanceID string, q dto.AppJobRunQuery) ([]dto.AppJobRun, error)
@@ -51,6 +53,9 @@ var appJobErrorStatus = map[string]int{
 	messages.ErrorAppJobRankGPUsMismatch: http.StatusBadRequest,
 	messages.ErrorAppJobGroupInvalid:     http.StatusBadRequest,
 	messages.ErrorAppJobGroupNotFound:    http.StatusNotFound,
+	messages.ErrorAppJobWaitInvalid:      http.StatusBadRequest,
+	messages.ErrorAppJobModelNotFound:    http.StatusNotFound,
+	messages.ErrorFieldInvalid:           http.StatusBadRequest,
 	messages.ErrorNotFound:               http.StatusNotFound,
 	// The network the ranks of a run over several nodes would share
 	// cannot carry their collectives: a conflict with the platform's
@@ -105,7 +110,7 @@ func (a *apiHandlers) appJobOptions(w http.ResponseWriter, r *http.Request) {
 		writeFieldInvalid(w, "job", "is required")
 		return
 	}
-	out, err := jobs.JobOptions(r.Context(), chi.URLParam(r, "id"), job)
+	out, err := jobs.JobOptionsForModels(r.Context(), chi.URLParam(r, "id"), job, r.URL.Query()["model"])
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -345,7 +350,7 @@ func (a *apiHandlers) appJobRoutes(r chi.Router) {
 }
 
 // jobRunStates are the run states a listing filters on.
-var jobRunStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
+var jobRunStates = []string{proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
 	proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled}
 
 // jobRunQuery reads a listing's query: limit (1-200), before, group and
@@ -353,6 +358,11 @@ var jobRunStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJ
 func jobRunQuery(w http.ResponseWriter, r *http.Request) (dto.AppJobRunQuery, bool) {
 	query := r.URL.Query()
 	q := dto.AppJobRunQuery{Before: query.Get("before"), Group: query.Get("group")}
+	full, ok := includeResult(w, query.Get("include"))
+	if !ok {
+		return q, false
+	}
+	q.FullResults = full
 	if raw := query.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 200 {
@@ -372,4 +382,18 @@ func jobRunQuery(w http.ResponseWriter, r *http.Request) (dto.AppJobRunQuery, bo
 		}
 	}
 	return q, true
+}
+
+// includeResult reads a listing's include: "result" asks for every run's
+// result files whole (the page is then at most 50 runs), "" for the
+// summaries; anything else is refused.
+func includeResult(w http.ResponseWriter, raw string) (bool, bool) {
+	switch raw {
+	case "":
+		return false, true
+	case "result":
+		return true, true
+	}
+	writeFieldInvalid(w, "include", "must be result")
+	return false, false
 }

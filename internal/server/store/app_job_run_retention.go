@@ -146,7 +146,8 @@ func deleteJobRunRows(tx *gorm.DB, ids []string) error {
 	for len(ids) > 0 {
 		batch := ids[:min(len(ids), 500)]
 		ids = ids[len(batch):]
-		for _, model := range []any{&AppJobRunParam{}, &AppJobRunCard{}, &AppJobRunRank{}, &AppJobRunResult{}, &AppJobRunCheck{}, &AppJobRunCheckValue{}} {
+		for _, model := range []any{&AppJobRunParam{}, &AppJobRunCard{}, &AppJobRunRank{}, &AppJobRunResult{}, &AppJobRunCheck{}, &AppJobRunCheckValue{},
+			&AppJobRunProgressMetric{}, &AppJobRunModel{}} {
 			if err := tx.Where("run_id IN ?", batch).Delete(model).Error; err != nil {
 				return err
 			}

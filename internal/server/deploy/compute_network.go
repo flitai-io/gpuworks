@@ -200,6 +200,14 @@ func RankNetworkDockerArgs(n ComputeNetwork) []string {
 	if !n.HostRDMA() {
 		return nil
 	}
+	return RDMADockerArgs()
+}
+
+// RDMADockerArgs are the container options that give a container the
+// node's RDMA devices: the verbs devices, an unlimited locked-memory limit
+// and IPC_LOCK (rdmaDockerArgs). A job that declares rdma: true gets them
+// on one node, as a rank does on a host RDMA network.
+func RDMADockerArgs() []string {
 	out := make([]string, 0, 2*len(rdmaDockerArgs))
 	for _, opt := range rdmaDockerArgs {
 		out = append(out, opt[0], opt[1])

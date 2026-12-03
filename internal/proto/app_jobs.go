@@ -144,9 +144,60 @@ type AppJobRun struct {
 	// administrator granted it. The cards it holds are still granted the
 	// usual way. A runtime that cannot run a privileged container fails the
 	// run with ErrorAppPrivilegedUnsupported; an agent that predates the
-	// field runs it unprivileged.
+	// field runs it unprivileged. A privileged container sees every card of
+	// the host, so its cards' visibility variables name their host
+	// identities (CapAppJobModels and later agents).
 	Privileged bool `json:"privileged,omitempty"`
+
+	// EndpointPort is the port of the run's node-local endpoint on this
+	// node (the gateway, calls and the platform API, as an instance's
+	// GatewayPort is), 0 for none. The agent listens on the loopback while
+	// the run has not ended and carries every connection to the server on a
+	// gateway stream whose Ref is the run's ID (CapAppJobEndpoint).
+	EndpointPort int `json:"endpoint_port,omitempty"`
+	// ModelMounts are the models the run's model parameters name, each
+	// bound read-only at its target (CapAppJobModels).
+	ModelMounts []AppJobModelMount `json:"model_mounts,omitempty"`
 }
+
+// CapAppJobEndpoint: the agent serves a job run's node-local endpoint
+// (AppJobRun.EndpointPort), opening gateway streams with the run's ID as
+// their Ref. The server gives a run whose job declares gateway, calls or a
+// platform API only to a node that advertises it.
+const CapAppJobEndpoint = "apps.jobs.endpoint"
+
+// CapAppJobModels: the agent binds AppJobRun.ModelMounts, reads the job's
+// progress file (AppJobRunStatus.ProgressFile), captures an exited job's
+// log before removing its container, and names the host identities of a
+// privileged job's cards. The server places a run that takes a model only
+// on a node that advertises it.
+const CapAppJobModels = "apps.jobs.models"
+
+// AppJobModelMount is one model a job run reads: the host directory the
+// server resolved on this node (a local storage's directory or a shared
+// storage's mount below this node's mount point), bound read-only at
+// Target (appspec.ModelMountPath of its parameter).
+type AppJobModelMount struct {
+	Param    string `json:"param"`
+	HostPath string `json:"host_path"`
+	Target   string `json:"target"`
+}
+
+// The progress file of a job run (docs/reference/app-format.md "Progress
+// file"): the agent sets GPUWORKS_PROGRESS_FILE to AppJobProgressName in
+// the run's result directory; while the container runs it reads the file
+// when its modification time changes, no more often than
+// AppJobProgressEvery, at most AppJobProgressMax bytes, and sends it when
+// its content changed. The server checks it.
+const (
+	AppJobProgressName  = "progress.json"
+	AppJobProgressMax   = 4 << 10
+	AppJobProgressEvery = 5 // seconds
+)
+
+// AppJobLogMax bounds the log an agent keeps of an exited job run's
+// container (its last bytes) once the container is removed.
+const AppJobLogMax = 10 << 20
 
 // The result file of a job run (docs/reference/app-format.md "Result
 // file"): the agent binds a directory of its own into the container at
@@ -173,6 +224,9 @@ const (
 // out). The others are what the node reports; succeeded, failed and
 // canceled are final.
 const (
+	// AppJobWaiting: the server's; the run waits for its cards (it was
+	// created with a wait) and holds nothing. No node has it.
+	AppJobWaiting = "waiting"
 	AppJobPending = "pending"
 	AppJobPulling = "pulling"
 	// AppJobReady: one rank of a multi-node run has its image and waits
@@ -213,6 +267,12 @@ type AppJobRunStatus struct {
 	// exit code stays the run's verdict.
 	ResultFile  []byte `json:"result_file,omitempty"`
 	ResultError string `json:"result_error,omitempty"`
+	// ProgressFile is the job's progress file as it last wrote it (at most
+	// AppJobProgressMax bytes), sent with a running state when its content
+	// changed; nil when it did not. The server checks it and keeps the
+	// latest snapshot; a status carrying only progress is announced to no
+	// one.
+	ProgressFile []byte `json:"progress_file,omitempty"`
 }
 
 // Job run failure codes (AppJobRunStatus.Code, and the ones the server sets).
@@ -247,4 +307,13 @@ const (
 	// ErrorAppPrivilegedUnsupported: the node's runtime cannot run a
 	// privileged container (only docker and nerdctl can).
 	ErrorAppPrivilegedUnsupported = "APP_PRIVILEGED_UNSUPPORTED"
+	// ErrorAppJobWaitTimeout: the run waited for its cards for its whole
+	// wait (param seconds) and never got them.
+	ErrorAppJobWaitTimeout = "APP_JOB_WAIT_TIMEOUT"
+	// ErrorAppJobModelMount: the node could not bind a model a parameter
+	// names (param param): its directory is gone or not a directory.
+	ErrorAppJobModelMount = "APP_JOB_MODEL_MOUNT_FAILED"
+	// ErrorAppJobEndpoint: the node could not open the run's node-local
+	// endpoint (param port).
+	ErrorAppJobEndpoint = "APP_JOB_ENDPOINT_FAILED"
 )

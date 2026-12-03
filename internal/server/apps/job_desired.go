@@ -48,7 +48,7 @@ var jobSweepEvery = time.Minute
 // also gets the rank variables, substituted and in the environment, and its
 // plan's network selection and container options (plan nil for a
 // single-node run).
-func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run approw.JobRun, rank approw.JobRank, plan *rankPlan, nodeName string) (proto.AppJobRun, error) {
+func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run approw.JobRun, rank approw.JobRank, plan *rankPlan, node jobNode) (proto.AppJobRun, error) {
 	svc, ok := spec.Service(run.Job)
 	if !ok || svc.Job == nil {
 		return proto.AppJobRun{}, messages.NewProductError(messages.ErrorAppJobNotFound, "app "+app.Name+" has no job "+run.Job,
@@ -62,9 +62,13 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 		given[p.Name] = p.Value
 	}
 	values := jobValues(app.Name, spec, inst)
+	values.ConsoleURL = node.consoleURL
 	if plan != nil {
 		values.Rank = &plan.values
 	}
+	endpointEnv := endpointValues(svc, rank.EndpointPort, node.tokens, &values)
+	modelBinds, modelValues := modelMounts(svc, rank)
+	values.Models = modelValues
 	resolved, problems := spec.Resolve(svc.Name, values, given)
 	if len(problems) > 0 {
 		return proto.AppJobRun{}, unresolved(problems)
@@ -74,21 +78,36 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 	out.HostNetwork = svc.Job.Network == appspec.NetworkHost
 	out.ShmBytes = resolved.ShmBytes
 	out.Privileged = svc.Privileged
+	out.EndpointPort, out.ModelMounts = rank.EndpointPort, modelBinds
 	env := map[string]string{}
 	if plan != nil {
 		// The network's selection first: the file's own environment may
 		// set any of it otherwise, as a deployment's template may.
 		maps.Copy(env, plan.env)
 	}
+	maps.Copy(env, endpointEnv)
 	for _, e := range resolved.Environment {
 		env[e.Name] = e.Value
 	}
-	// Parameters, and the rank variables, reach the job as variables of
-	// their own name, whether or not the file's environment names them.
+	// Parameters, a model parameter's derived variables and the rank
+	// variables reach the job as variables of their own name, whether or
+	// not the file's environment names them.
 	for _, p := range run.Params {
 		if _, set := env[p.Name]; !set {
 			env[p.Name] = p.Value
 		}
+	}
+	for name, m := range modelValues {
+		for k, v := range map[string]string{appspec.ModelPathVariable(name): m.Path, appspec.ModelNameVariable(name): m.Name} {
+			if _, set := env[k]; !set {
+				env[k] = v
+			}
+		}
+	}
+	if svc.Job.RDMA {
+		// The verbs devices and their limits, as a rank on a host RDMA
+		// network gets them, without full privilege.
+		out.DockerArgs = appendMissingArgs(out.DockerArgs, node.rdmaArgs)
 	}
 	if plan != nil {
 		for name, value := range rankEnv(plan.values) {
@@ -96,14 +115,14 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 				env[name] = value
 			}
 		}
-		out.DockerArgs = append([]string(nil), plan.dockerArgs...)
+		out.DockerArgs = appendMissingArgs(append([]string(nil), plan.dockerArgs...), out.DockerArgs)
 	}
 	env[EnvJobRunID] = run.ID
 	indexes := make([]string, 0, len(rank.Cards))
 	for _, c := range rank.Cards {
 		indexes = append(indexes, strconv.Itoa(c.Index))
 	}
-	env[EnvJobGPUIndexes], env[EnvJobNodeName] = strings.Join(indexes, ","), nodeName
+	env[EnvJobGPUIndexes], env[EnvJobNodeName] = strings.Join(indexes, ","), node.name
 	out.Env = env
 	for _, b := range resolved.Binds {
 		out.Mounts = append(out.Mounts, proto.AppMount{StorageID: inst.StorageID, Rel: b.Source, Target: b.Target, ReadOnly: b.ReadOnly})
@@ -138,7 +157,10 @@ func jobRunHeader(run approw.JobRun, rank approw.JobRank) proto.AppJobRun {
 		ID: run.ID, Instance: run.InstanceID, App: run.App, Job: run.Job,
 		Done:    proto.AppJobRunFinal(run.State) || proto.AppJobRunFinal(rank.State),
 		Started: rank.StartedAt != nil, Cancel: run.State == proto.AppJobCanceling,
-		CancelGraceSeconds: proto.DefaultAppJobCancelGrace,
+		CancelGraceSeconds: run.CancelGraceSeconds,
+	}
+	if out.CancelGraceSeconds <= 0 {
+		out.CancelGraceSeconds = proto.DefaultAppJobCancelGrace
 	}
 	if run.MultiNode() {
 		out.Rank, out.Ranks = rank.Rank, len(run.Ranks)
@@ -202,7 +224,7 @@ func (s *Service) desiredRun(js JobStore, run approw.JobRun, nodeID uint, c *ren
 			return end(codeOf(err, messages.ErrorAppJobComputeGroup), err.Error())
 		}
 	}
-	out, err := renderJobRun(app, spec, inst, run, rank, plan, c.nodeName(rank.NodeID))
+	out, err := renderJobRun(app, spec, inst, run, rank, plan, c.jobNode(run.ID, rank.NodeID))
 	if err != nil {
 		return end(codeOf(err, messages.ErrorAppSpecUnresolved), err.Error())
 	}
@@ -257,20 +279,44 @@ type renderCache struct {
 	s     *Service
 	apps  map[string]installedEntry
 	plans map[string]plannedRanks
-	names map[uint]string
+	names map[uint]approw.Node
 }
 
-// nodeName is the name of node id, read once per pass.
-func (c *renderCache) nodeName(id uint) string {
-	if name, ok := c.names[id]; ok {
-		return name
+// jobNode is what a rank's body needs of its node and the server: the
+// node's name, the console's address as the node knows it, the run's
+// endpoint tokens and the RDMA options.
+type jobNode struct {
+	name, consoleURL string
+	tokens           RunTokens
+	rdmaArgs         []string
+}
+
+// jobNode is run's view of node id, the node read once per pass.
+func (c *renderCache) jobNode(runID string, id uint) jobNode {
+	node, ok := c.names[id]
+	if !ok {
+		if c.names == nil {
+			c.names = map[uint]approw.Node{}
+		}
+		node, _ = c.s.store.AppNodeByID(id)
+		c.names[id] = node
 	}
-	if c.names == nil {
-		c.names = map[uint]string{}
+	return jobNode{name: node.Name, consoleURL: node.ServerURL, tokens: c.s.runTokens(runID), rdmaArgs: c.s.rdmaArgs}
+}
+
+// appendMissingArgs appends to args the options of extra (flag, value
+// pairs) args does not hold already.
+func appendMissingArgs(args, extra []string) []string {
+	have := map[string]bool{}
+	for i := 0; i+1 < len(args); i += 2 {
+		have[args[i]+"\x00"+args[i+1]] = true
 	}
-	node, _ := c.s.store.AppNodeByID(id)
-	c.names[id] = node.Name
-	return node.Name
+	for i := 0; i+1 < len(extra); i += 2 {
+		if !have[extra[i]+"\x00"+extra[i+1]] {
+			args = append(args, extra[i], extra[i+1])
+		}
+	}
+	return args
 }
 
 type installedEntry struct {
@@ -298,10 +344,7 @@ func (c *renderCache) ofRun(inst approw.Instance, run approw.JobRun) (approw.App
 	if e, ok := c.apps[key]; ok {
 		return e.app, e.spec, e.err
 	}
-	app, spec, err := c.s.ofInstance(inst)
-	if err == nil && app.Digest != run.ContentDigest {
-		app, spec, err = c.s.ofDigest(app, run.ContentDigest)
-	}
+	app, spec, err := c.s.ofRunAt(inst, run)
 	c.apps[key] = installedEntry{app, spec, err}
 	return app, spec, err
 }
@@ -321,6 +364,9 @@ func (s *Service) NodeJobRuns(nodeID uint) ([]proto.AppJobRun, error) {
 	c := s.newRenderCache()
 	out := make([]proto.AppJobRun, 0, len(runs))
 	for _, run := range runs {
+		if run.Waiting() {
+			continue // no node has a waiting run
+		}
 		out = append(out, s.desiredRun(js, run, nodeID, c))
 	}
 	return out, nil
@@ -340,6 +386,9 @@ func (s *Service) pushJobRun(id string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if run.Waiting() {
+		return nil // its nodes get it once it is claimed
 	}
 	c := s.newRenderCache()
 	var failed []string
@@ -464,6 +513,9 @@ func (s *Service) sweepJobRuns(now, since time.Time) {
 	}
 	lost := map[uint]string{} // node ID -> why it is lost ("" when it is not)
 	for _, run := range runs {
+		if run.Waiting() {
+			continue // it holds nothing on any node; its deadline ends it
+		}
 		ranks := run.Ranks
 		if len(ranks) == 0 {
 			ranks = []approw.JobRank{runRank(run, run.NodeID)}

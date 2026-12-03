@@ -54,4 +54,23 @@ const (
 	// unreadable; {path}, the field at fault for schema). The run's verdict
 	// is still its exit code.
 	WarningAppJobResultInvalid = "APP_JOB_RESULT_INVALID"
+
+	// ErrorAppPlatformModelsNotPermitted: instance {name} does not declare
+	// x-gpuworks.platform: [models] on the service that called.
+	ErrorAppPlatformModelsNotPermitted = "APP_PLATFORM_MODELS_NOT_PERMITTED"
+	// ErrorAppModelSourceInvalid: source path {path} is not a directory of
+	// the instance's data ({reason}: empty, absolute, outside, base,
+	// no_data, no_node: no node that holds the data is online).
+	ErrorAppModelSourceInvalid = "APP_MODEL_SOURCE_INVALID"
+	// ErrorAppModelRejected: the node does not take {path} as a model
+	// directory ({reason}: outside, a link leads out of the data
+	// directory; invalid, the directory is not one complete model;
+	// unavailable, the node could not be asked). The node's words are the
+	// message.
+	ErrorAppModelRejected = "APP_MODEL_REJECTED"
+	// ErrorAppModelNotFound: instance {name} registered no model {id}.
+	ErrorAppModelNotFound = "APP_MODEL_NOT_FOUND"
+	// ErrorAppModelInUse: model {id} is named by {count} deployments;
+	// delete them first.
+	ErrorAppModelInUse = "APP_MODEL_IN_USE"
 )

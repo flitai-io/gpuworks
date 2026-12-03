@@ -90,7 +90,8 @@
     "cards": "Too few idle GPUs",
     "missing": "The node no longer exists",
     "vendor": "No GPU of a vendor the job runs on",
-    "memory": "Too few GPUs with the memory the job needs"
+    "memory": "Too few GPUs with the memory the job needs",
+    "model": "Cannot read the chosen model"
   },
   "runState": {
     "pending": "Waiting for the node",
@@ -100,7 +101,8 @@
     "succeeded": "Succeeded",
     "failed": "Failed",
     "canceled": "Canceled",
-    "ready": "Ready, waiting for the other ranks"
+    "ready": "Ready, waiting for the other ranks",
+    "waiting": "Waiting for GPUs"
   },
   "pullingPercent": "Pulling image {{percent}}%",
   "runs": {

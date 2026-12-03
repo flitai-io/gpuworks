@@ -148,11 +148,11 @@ The platform owns these directories: before starting a container the node create
 | Field | Resident service | Job | Description |
 |---|---|---|---|
 | `web` | Optional | Refused | The service serves a web interface and the platform opens an entry in front of it. `health_path`: the path probed with HTTP GET (starts with `/`; without it a TCP connection counts as healthy), which the node probes at the root of the web port, without `GPUWORKS_BASE_PATH` and without an identity header; a status below 400 is healthy. While it waits the instance is `starting` with the step "waiting for the app to answer its health check" and what the probe saw last (an HTTP status or the class of a connection error); a new container not healthy within 10 minutes fails with `APP_UNHEALTHY`, which keeps the last probe result; `views`: 2–8 interfaces `{key, path, label}`, the first the default; `base_path`: boolean, `true` means the interface works below a sub-path of the entry and reads that path from `${GPUWORKS_BASE_PATH:-/}` when it needs it; `pages`: pages that open with parameters, see [web.pages](#webpages) |
-| `gateway` | Optional | Optional | `true` gives the service a model gateway address and key (the `GPUWORKS_GATEWAY_*` variables) |
+| `gateway` | Optional | Optional | `true` gives the service a model gateway address and key (the `GPUWORKS_GATEWAY_*` variables); each run of a job gets its own, see [A job's node-local endpoint](#任务的节点本地端点) |
 | `api` | Optional | Refused | HTTP APIs the service offers other apps; needs `web`; see [api](#api) |
-| `calls` | Optional | Refused | `true` lets the service call other apps' APIs through the platform (the `GPUWORKS_APPS_*` variables); see [calls](#calls) |
+| `calls` | Optional | Optional | `true` lets the service call other apps' APIs through the platform (the `GPUWORKS_APPS_*` variables); see [calls](#calls) |
 | `sandbox` | Optional | Refused | Only `docker`: the service may start sandbox containers through a restricted Docker API |
-| `platform` | Optional | Refused | The platform APIs the service uses, only `jobs` for now (the `GPUWORKS_PLATFORM_*` variables), see [Platform API](#平台-api) |
+| `platform` | Optional | Optional | The platform APIs the service uses: `jobs`, `models` (the `GPUWORKS_PLATFORM_*` variables), see [Platform API](#平台-api) |
 | `volume_labels` | Optional | Optional | `{container-path: {en, zh}}`, what each data directory is for; every key must be the container path of a volume of this service |
 | `job` | Not allowed | Required | See the next section |
 
@@ -165,11 +165,13 @@ What an app file asks of the platform is read from the file as a closed list of 
 | Permission | Risky | Read from the file as |
 |---|---|---|
 | `console_origin` | Yes | The resident service declares `web.base_path: true`. Granted, its pages are served below the console's own origin at `/app/<instance name>/` (entry mode `path`); not granted, it gets an entry port of its own (`port`) and the import does not fail |
-| `gateway` | Yes | A service declares `x-gpuworks.gateway: true` |
-| `calls` | Yes | The resident service declares `x-gpuworks.calls: true` |
+| `gateway` | Yes | A service (resident or job) declares `x-gpuworks.gateway: true` |
+| `calls` | Yes | A service declares `x-gpuworks.calls: true` |
 | `sandbox` | Yes | The resident service declares `x-gpuworks.sandbox: docker` |
-| `platform.jobs` | Yes | The resident service declares `x-gpuworks.platform: [jobs]`, see [Platform API](#平台-api) |
+| `platform.jobs` | Yes | A service declares `x-gpuworks.platform` containing `jobs`, see [Platform API](#平台-api) |
 | `privileged` | Yes | A service writes `privileged: true`, see [Privileged containers](#特权容器) |
+| `platform.models` | Yes | A service declares `x-gpuworks.platform` containing `models`: it registers a directory of its own data as a platform model that anyone can then deploy, see [Registering a model](#登记模型) |
+| `rdma` | Yes | A job writes `x-gpuworks.job.rdma: true`: the container gets the node's RDMA devices, unlimited locked memory and `IPC_LOCK`, see [RDMA](#rdma) |
 | `data` | No | The top level has `x-gpuworks.data` |
 | `gpus` | No | The app has jobs (a job run holds its cards exclusively) |
 | `multi_node` | No | A job's `nodes.max` is above 1 |
@@ -179,29 +181,70 @@ What an app file asks of the platform is read from the file as a closed list of 
 
 ## Platform API
 
-With `x-gpuworks.platform: [jobs]` a resident service starts, reads and cancels job runs of **its own instance** through the platform API: suites, presets, thresholds, "run all" and reports live in the app, and the platform gives it the interface to run jobs. `jobs` is the only member now; any other is `APP_PLATFORM_MEMBER_UNKNOWN`, one listed twice `APP_PLATFORM_MEMBER_DUPLICATE`, an empty list `APP_PLATFORM_EMPTY`, and `platform` on a job `APP_RESIDENT_ONLY`. It needs the administrator to grant `platform.jobs`.
+A service that writes `x-gpuworks.platform` may use the platform API to act for **its own instance**. The members of the list:
 
-The service gets the platform variables `GPUWORKS_PLATFORM_URL` (`http://127.0.0.1:<port>/platform` on the node-local endpoint, the same endpoint as `GPUWORKS_APPS_URL`) and `GPUWORKS_PLATFORM_TOKEN` (`gwplat_` and 64 hex digits, one per instance and generation, derived as the apps token is under a label of its own); both are empty without the platform. A request carries `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`; the token is valid below `/platform` only, `/v1` and `/apps` refuse it, and neither the apps token nor a gateway key is valid below `/platform`. Errors have the management API's body (`{error, code, params}`).
+| Member | Permission | What it can do |
+|---|---|---|
+| `jobs` | `platform.jobs` | Start, read and cancel job runs of its own instance: suites, presets, thresholds, "run all" and reports live in the app, and the platform gives it the interface to run jobs |
+| `models` | `platform.models` | Register a directory of its own instance's (or app's) data as a platform model, list and delete the ones it registered, see [Registering a model](#登记模型) |
+
+Any other value is `APP_PLATFORM_MEMBER_UNKNOWN` (parameters `member`, `allowed`), one listed twice `APP_PLATFORM_MEMBER_DUPLICATE`, an empty list `APP_PLATFORM_EMPTY`. Resident services and jobs may both write it; each run of a job gets its own endpoint and token, see [A job's node-local endpoint](#任务的节点本地端点). Each member needs the administrator to grant its permission.
+
+The service gets the platform variables `GPUWORKS_PLATFORM_URL` (`http://127.0.0.1:<port>/platform` on the node-local endpoint, the same endpoint as `GPUWORKS_APPS_URL`) and `GPUWORKS_PLATFORM_TOKEN` (`gwplat_` and 64 hex digits; a resident service has one per instance and generation, derived as the apps token is under a label of its own; a job has one per run, valid until the run ends); both are empty without the platform. A request may use only the members the service declared and was granted: one not declared answers 403 `APP_PLATFORM_NOT_PERMITTED` (`jobs`) or `APP_PLATFORM_MODELS_NOT_PERMITTED` (`models`), one declared but not granted answers 403 `APP_GRANT_MISSING`. A request carries `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`; the token is valid below `/platform` only, `/v1` and `/apps` refuse it, and neither the apps token nor a gateway key is valid below `/platform`. Errors have the management API's body (`{error, code, params}`).
 
 The routes are below `$GPUWORKS_PLATFORM_URL/v1/` and act on the caller's own instance and its runs only: another instance's run reads as one that does not exist (`APP_JOB_RUN_NOT_FOUND`).
 
 | Method and path | What it does |
 |---|---|
 | `GET nodes` | The nodes this instance's jobs can run on: `{items:[{node_uuid,node_name,online,accelerator_vendor,gpus:[{index,name,memory_bytes,idle}],network_groups}]}` |
-| `GET job-options?job=<job>` | The same dictionary as the console's start form |
-| `POST job-runs` | Start a run; the console's request, `gpus` rules and `group` included; returns the run |
-| `GET job-runs?group=&state=&limit=&before=` | Its own instance's runs, newest first |
+| `GET job-options?job=<job>&model=<param>:<model ID>` | The same dictionary as the console's start form (`model` is optional; with a model chosen, the nodes that cannot read it are marked) |
+| `POST job-runs` | Start a run; the console's request, `gpus` rules, `group` and `wait` included (waiting for cards, see [Waiting for cards](#等卡)); returns the run |
+| `GET job-runs?group=&state=&limit=&before=&include=result` | Its own instance's runs, newest first; with `include=result` each item carries the full result file (checks included), at most 50 to a page |
 | `GET job-runs/{id}`, `POST job-runs/{id}/cancel`, `DELETE job-runs/{id}` | Read, cancel, delete a run |
-| `GET job-run-groups/{group}`, `POST job-run-groups/{group}/cancel` | A run group's summary; cancel the whole group |
-| `GET job-runs/{id}/logs?rank=&tail=` | The last lines of a rank's container logs (plain text, `tail` 1-200, default 200), not followed; link to the console for live logs |
+| `GET job-run-groups/{group}?wait_seconds=&since=`, `POST job-run-groups/{group}/cancel` | A run group's summary (with a `marker`); cancel the whole group. With `since=<the last marker>` and `wait_seconds` (1–60) it is a long poll: it answers at once when the summary's `marker` differs from `since`, otherwise waits until it changes or `wait_seconds` is up (the server wakes on the runs' change events and does not poll) |
+| `GET job-runs/{id}/logs?rank=&tail=` | The last lines of a rank's container logs (plain text, `tail` 1-200, default 200), not followed; a run that ended reads the logs the node stored; link to the console for live logs |
+| `GET models?mine=true` | The models this instance registered `{items:[{id,name,source_id,job_run_id,created_at,console_path,deploy_path}]}`, newest first (`models` member) |
+| `POST models` | Register a directory as a model, see [Registering a model](#登记模型) (`models` member) |
+| `DELETE models/{id}` | Delete a model it registered (the files in the directory stay); another's or a missing one answers 404 `APP_MODEL_NOT_FOUND`, one a deployment uses 409 `APP_MODEL_IN_USE` (`id`, `count`) (`models` member) |
 
-**On whose behalf.** A run the app starts is `created_via: "app"`. When the app acts for a signed-in user it may put the `X-GPUWorks-Identity` it received, as it was, in the request header `X-GPUWorks-On-Behalf-Of`: the platform verifies it with the instance's identity secret (valid for 10 minutes after it was issued, longer than the header's own 60 seconds, so the app may hold it a little before acting) and records that user as `created_by`; one that does not verify answers 400 `APP_ON_BEHALF_OF_INVALID` (`reason`: `signature`, `expired`, `instance`, `subject`). Without the header the run records no user.
+**On whose behalf.** A run the app starts is `created_via: "app"`. When the app acts for a signed-in user it may put the `X-GPUWorks-Identity` it received, as it was, in the request header `X-GPUWorks-On-Behalf-Of`: the platform verifies it with the instance's identity secret (valid for 10 minutes after it was issued, longer than the header's own 60 seconds, so the app may hold it a little before acting) and records that user as `created_by`; one that does not verify answers 400 `APP_ON_BEHALF_OF_INVALID` (`reason`: `signature`, `expired`, `instance`, `subject`). Without the header the run records no user, with one exception: when the run is in a run group whose first run was started by the same instance through the platform API with a verified on-behalf-of identity, within the last 7 days, the run records that user. That way a test that runs for hours does not lose its user in the later runs because the identity header expired; the group's first run is the record (there is no separate group row). A job run that calls the platform API through its own endpoint acts as its instance likewise.
 
-**Limits.** At most 20 requests a second per instance (bursts of 40; beyond that 429 `APP_PLATFORM_BUSY` with `Retry-After`); at most 64 runs started through the platform API that have not ended (`APP_PLATFORM_RUNS_LIMIT`); a body of at most 256 KiB. Each request is logged on one line (instance, route, status, duration), never a token, a query or a body. There is no queue: a busy card is still 409, and the app retries.
+**Limits.** At most 20 requests a second per instance (bursts of 40; beyond that 429 `APP_PLATFORM_BUSY` with `Retry-After`); at most 64 runs started through the platform API that have not ended (`APP_PLATFORM_RUNS_LIMIT`); a body of at most 256 KiB. Each request is logged on one line (instance, route, status, duration), never a token, a query or a body. A request without `wait` is still 409 when a card is busy; one with `wait` waits, see [Waiting for cards](#等卡).
+
+### Registering a Model
+
+`POST $GPUWORKS_PLATFORM_URL/v1/models`, with the body:
+
+| Field | Description |
+|---|---|
+| `name` | Required, the model's name, 1–255 bytes |
+| `source_path` | Required, the directory to register, a clean path relative to the data directory (not absolute, and it cannot climb out with `..`) |
+| `base` | Optional, `instance` (default: relative to the instance's own data directory `${GPUWORKS_INSTANCE_DATA}`) or `app` (relative to the app's shared data directory `${GPUWORKS_APP_DATA}`) |
+| `job_run_id` | Optional, the job run that produced the directory (it must be this instance's) |
+| `description` | Optional, at most 512 bytes, the model's description when the directory has no README |
+
+The platform reads the directory on the node that holds the data (for local storage, the node of the instance; for shared storage, preferably the node of rank 0 of the run named by `job_run_id`, then the instance's node, then any online node with the storage mounted): the same path as the console's "register a path that already exists on a node", so the directory must be exactly one complete model (an unfinished `.part` file, no model files, a parent directory and the like are refused), and after symbolic links are resolved it must still lie inside the data directory. The data directories are under the storage's `.gpuworks/apps/...`; a storage scan skips directories that start with a dot, but registering by path is not affected. On success it answers 201 `{id,name,source_id,job_run_id,created_at,console_path,deploy_path}`: the model's source is `local` and its source ID `app:<instance ID>/<name>` (registering the same name again from the same instance updates the same model); it lies on the storage the app's data is on and records the instance and the run that registered it; `console_path` is the model's address in the console (`/models?detail=<id>`) and `deploy_path` is the deploy form with this model chosen (`/deploy?model=<id>`), which the app can join to `GPUWORKS_CONSOLE_URL` to make links. After that it appears in the console's model list and can be deployed like any other model.
+
+Errors: a `source_path` that breaks the rules is 400 `APP_MODEL_SOURCE_INVALID` (`reason`: `empty`, `absolute`, `outside`, `base`, `no_data`: the app has no data directory, `no_node`: no online node holds the data); a directory the node does not accept is 409 `APP_MODEL_REJECTED` (`reason`: `invalid`, `unavailable`, `path`); a `job_run_id` that is not a run of this instance is 404 `APP_JOB_RUN_NOT_FOUND`.
+
+### A Job's Node-Local Endpoint
+
+A job that declares `gateway`, `calls` or `platform` gets, for each run, an endpoint of its own on the node of each of its ranks: its port is allocated from the apps' port range for the run and released when the run (that rank) ends. The run gets the variables the resident service gets, with the same names and meanings: `GPUWORKS_GATEWAY_URL`, `GPUWORKS_GATEWAY_KEY`, `GPUWORKS_GATEWAY_PORT` (and `OPENAI_BASE_URL`, `OPENAI_API_KEY`), `GPUWORKS_APPS_URL`, `GPUWORKS_APPS_TOKEN`, `GPUWORKS_PLATFORM_URL`, `GPUWORKS_PLATFORM_TOKEN`, each with a value only when the matching capability is declared. The tokens and the gateway key are derived from the server's master secret by run ID (the gateway key starts with `sk-gwjob-`) and are valid only while the run has not ended and the request comes from the node of one of its ranks; they stop working the moment the run ends. The run acts as its instance: calling a model uses the instance's gateway key for usage (recorded as `app:<instance name>`, as for a resident service), and calling the platform API acts on the instance only. A job like this cannot be placed on a node whose agent does not support it (no `apps.jobs.endpoint` capability): `APP_JOB_NODE_INELIGIBLE` with `reason` `agent`.
+
+### Waiting for Cards
+
+When a start request carries `wait: {"timeout_seconds": N}` (1–86400), a run whose cards cannot be had now (busy, not enough idle cards, the cards the ranks' rules pick differ in number) is not refused but stored in the state `waiting`: it holds nothing (no cards, ports or models) and is sent to no node. When cards may have been released (a job run ends, an inference instance changes, merged into at most one round a second) and every 15 seconds, the platform claims cards for the waiting runs in creation order, trying at most 64 a round; claiming uses the same transaction as starting, and on success the run becomes `pending` and is sent to its nodes. The rules:
+
+- **Every card is first come, first served.** A card that an earlier waiting run wants is busy (`reason` `queued`) for every later claim, with or without `wait`, so a later, smaller run does not take the cards an earlier waiting run wants; a run that wants other cards is not affected. A rank that names cards wants those cards; a rank whose cards are picked by a rule (`all_idle`, `count`) wants **every** card of its node.
+- **`all_idle` does not wait for every card to be idle.** It claims all the cards idle at that moment once at least the job's `gpus.min` of them are.
+- **A multi-node run claims together.** It claims only when every rank can claim its cards in the same transaction; otherwise it keeps waiting.
+- **No priority, no preemption, no reservation.** The placement of inference deployments is not affected and never waits for a job: a deployment may take the idle cards a waiting run wants.
+- **Bounded.** At most 32 waiting runs per instance and 1000 on the whole platform (beyond that 409 `APP_JOB_WAIT_LIMIT`); a run that has no cards by its deadline fails with `APP_JOB_WAIT_TIMEOUT`; a waiting run may be canceled at any time (it ends at once). Cards that do not exist, cards the job cannot use, and a node that cannot run it are still refused outright.
+- The run's `waiting_since`, `wait_deadline` and `wait_reason` say since when it has waited, until when, and why it cannot have cards now (a code, with the cards and the node); the start form's `wait` gives the bounds and how many are waiting now.
 
 ## Privileged Containers
 
-With `privileged: true` on a service (resident or job) the platform runs its container privileged (`--privileged` on docker and nerdctl) once an administrator granted `privileged`; any other runtime fails it with `APP_PRIVILEGED_UNSUPPORTED`. A privileged container sees every device of the host and can change the host: granting it trusts the app with the machine. A job still holds only the cards it is given (a privileged job **claims** only those), though its container can technically see the others. `pid: host` and `cap_add` stay refused.
+With `privileged: true` on a service (resident or job) the platform runs its container privileged (`--privileged` on docker and nerdctl) once an administrator granted `privileged`; any other runtime fails it with `APP_PRIVILEGED_UNSUPPORTED`. A privileged container sees every device of the host and can change the host: granting it trusts the app with the machine. A job still holds only the cards it is given (a privileged job **claims** only those), though its container can technically see the others. So for a privileged job the card visibility variables (such as `CUDA_VISIBLE_DEVICES`, `ASCEND_RT_VISIBLE_DEVICES`) carry the **host** indexes or identifiers of the cards it was given, not numbers counted again from 0: the libraries in the container count every card of the host, and numbering from 0 would make the tools use the wrong cards. This goes through the same vendor-neutral path as the other device injection (how each vendor writes it when the container can see the host's devices); where a vendor cannot work out the host form, the ordinary form is kept. A job that only needs RDMA does not have to be privileged, see [RDMA](#rdma). `pid: host` and `cap_add` stay refused.
 
 ## APIs, Pages and Calls for Other Apps
 
@@ -280,7 +323,7 @@ When the address already has a parameter of that name (a page that declares a pa
 
 ### calls
 
-`x-gpuworks.calls: true` lets the resident service call other apps through the platform: it gets the platform variables `GPUWORKS_APPS_URL` and `GPUWORKS_APPS_TOKEN`, and referencing them needs `calls` (otherwise `APP_VARIABLE_NEEDS_CAPABILITY`). `calls` and `gateway` are independent: a service with only `calls` cannot use the models on `/v1`, and one with only `gateway` cannot call other apps. `calls` on a job is `APP_RESIDENT_ONLY`: job runs have no node-local endpoint yet. In this version it is a boolean and lists no apps to call: what may be called is decided by the `api` the targets declare, and a caller may call any instance that declares an API.
+`x-gpuworks.calls: true` lets the service call other apps through the platform: it gets the platform variables `GPUWORKS_APPS_URL` and `GPUWORKS_APPS_TOKEN`, and referencing them needs `calls` (otherwise `APP_VARIABLE_NEEDS_CAPABILITY`). `calls` and `gateway` are independent: a service with only `calls` cannot use the models on `/v1`, and one with only `gateway` cannot call other apps. A job may write `calls` too; each of its runs calls through an endpoint of its own, see [A job's node-local endpoint](#任务的节点本地端点). In this version it is a boolean and lists no apps to call: what may be called is decided by the `api` the targets declare, and a caller may call any instance that declares an API.
 
 ## Job x-gpuworks.job
 
@@ -292,6 +335,8 @@ When the address already has a parameter of that name (a page that declares a pa
 | `network` | Optional, only `host`; required when `nodes.max` is above 1 |
 | `nodes` | Optional, `{min, max}`: how many nodes one run may span, see [Multi-Node Jobs](#多节点任务). Without it the job is `{min: 1, max: 1}` |
 | `params` | Optional, a list of parameters, see below |
+| `cancel_grace_seconds` | Optional, an integer 1–3600, default 30: the seconds between SIGTERM and SIGKILL on a cancel; outside the range is `APP_JOB_CANCEL_GRACE_RANGE` (parameters `value`, `min`, `max`). The job should save a checkpoint and exit in that time |
+| `rdma` | Optional, boolean; with `true` the container gets the node's RDMA devices, see [RDMA](#rdma); needs the administrator to grant `rdma` |
 | `result_page` | Optional, the `key` of the page in the resident service's [`web.pages`](#webpages) that shows one run. That page must take exactly one parameter, a required `string`: the platform fills it with the run's ID (`GPUWORKS_JOB_RUN_ID` inside the job), and Open results in the console opens `/apps/open/<instance name>/<key>?<param>=<run ID>` directly. A name that is not a declared page is `APP_JOB_RESULT_PAGE_UNKNOWN`, a page whose parameters do not fit is `APP_JOB_RESULT_PAGE_PARAMS`. So the app keeps each run's results under `GPUWORKS_JOB_RUN_ID` |
 
 A parameter reaches the job through the environment variable of the same name:
@@ -299,12 +344,37 @@ A parameter reaches the job through the environment variable of the same name:
 | Field | Description |
 |---|---|
 | `name` | Required, an environment variable name `[A-Z][A-Z0-9_]*`, not starting with `GPUWORKS_`, not the name of a [rank variable of multi-node jobs](#rank-变量) (`APP_PARAM_NAME_RANK_VARIABLE`, for every job), unique within the job |
-| `type` | Required, `string`, `int`, `number`, `bool` (`true`/`false`) or `enum` |
+| `type` | Required, `string`, `int`, `number`, `bool` (`true`/`false`), `enum` or `model` (a platform model, see [Model parameters](#模型参数); only for a job's parameters, a page parameter that writes it is `APP_PARAM_MODEL_PAGE`) |
 | `default` | Optional; must parse as the `type`, lie within `min`/`max`, and for `enum` be one of `options` |
 | `required` | Optional, boolean. With `true` and no default, the platform's form must be filled in |
 | `title`, `description` | Optional, `{en, zh}` |
 | `min`, `max` | Optional, for `int` and `number` only; `min` may not exceed `max` |
 | `options` | Required for `enum` and for `enum` only: a non-empty list of distinct strings |
+
+### Model Parameters
+
+A parameter with `type: model` lets the start form pick a platform model; its value is the model's ID (a positive integer):
+
+```yaml
+environment:
+  BASE_MODEL: ${BASE_MODEL_PATH:-./models/base}
+x-gpuworks:
+  job:
+    params:
+      - name: BASE
+        type: model
+        required: true
+        title: {en: "Base model", zh: "基础模型"}
+```
+
+- The platform mounts the model's directory **read-only** into the container at `/gpuworks/models/<parameter name>` (`/gpuworks/models/BASE` above) and sets three variables: `<parameter name>` (the model ID), `<parameter name>_PATH` (the mount path) and `<parameter name>_NAME` (the model's name). The file may reference any one of them (`${BASE_PATH:-./models/base}`), and referencing any one counts as using the parameter; write any default (it only serves `docker compose run` without the platform). All three variables are in the container's environment whether or not the file writes them. With no model picked (not required), all three are empty and nothing is mounted.
+- A model parameter may not write `default` (`APP_PARAM_MODEL_FIELD`), `min`/`max` or `options`; no other parameter may take the names `<parameter name>_PATH` or `<parameter name>_NAME` (`APP_PARAM_MODEL_VARIABLE`); a command in string form may not reference these variables (`APP_COMMAND_PARAM`).
+- The node of every rank of the run must **already** be able to read the model's files: in the node's local storage, or on a shared storage the node mounts (an nfs_cache storage must already be in the node's cache), by the same rules as a deployment reading a model. When it cannot, the answer is 409 `APP_JOB_MODEL_NOT_PRESENT` (`reason` is the model location's reason); a model that does not exist is 404 `APP_JOB_MODEL_NOT_FOUND`. **A job run never downloads or copies a model**: ask the administrator to put it there first. The start form's `model_params` lists the models to pick from, and with `?model=<param>:<ID>` it marks the nodes that cannot read it (`reason` `model`).
+- The run records the models it used (for each rank: the model ID, its name at the time, the path on the node, the files' revision) in its `models`; deleting the model later does not change the record. When the directory is gone from the node the run fails with `APP_JOB_MODEL_MOUNT_FAILED`. It needs the node's agent to have the `apps.jobs.models` capability.
+
+### RDMA
+
+A single-node job that needs RDMA (to measure IB bandwidth, say) without a whole privileged container writes `x-gpuworks.job.rdma: true`: the container gets `/dev/infiniband`, unlimited memlock and the `IPC_LOCK` capability, the same (one set of options) as the ranks of a multi-node run on the host's RDMA network get, with no need for `privileged`. It needs the administrator to grant `rdma`. It takes effect only on runtimes that have these options, which are docker and nerdctl.
 
 ## Multi-Node Jobs
 
@@ -376,8 +446,9 @@ Platform variables:
 | `GPUWORKS_GATEWAY_PORT` | The model gateway's port on the node | `gateway: true` |
 | `GPUWORKS_APPS_URL` | Where the service calls other apps: `http://127.0.0.1:<port>/apps` on the node-local endpoint, without a trailing `/`; empty without the platform (write `${GPUWORKS_APPS_URL:-}`), meaning there is no platform and nothing to call | `calls: true` |
 | `GPUWORKS_APPS_TOKEN` | The token the service calls other apps with (`gwapps_` and 64 hex digits), one per instance and generation; empty without the platform | `calls: true` |
-| `GPUWORKS_PLATFORM_URL` | The platform API for the instance's own job runs: `http://127.0.0.1:<port>/platform` on the node-local endpoint; empty without the platform | `platform: [jobs]` |
-| `GPUWORKS_PLATFORM_TOKEN` | The token for the platform API (`gwplat_` and 64 hex digits), one per instance and generation; empty without the platform | `platform: [jobs]` |
+| `GPUWORKS_PLATFORM_URL` | The platform API: `http://127.0.0.1:<port>/platform` on the node-local endpoint; empty without the platform | `platform` |
+| `GPUWORKS_PLATFORM_TOKEN` | The token for the platform API (`gwplat_` and 64 hex digits), one per instance and generation for a resident service, one per run for a job; empty without the platform | `platform` |
+| `GPUWORKS_CONSOLE_URL` | The console's external address as the server knows it: the server address recorded when the node it runs on was installed (such as `https://gpu.example.com`, no trailing `/`); empty when the server does not know it (a node the server dials in to, say) and without the platform. An app in port mode may use it to link to console pages (such as the `deploy_path` that registering a model returns). The value is substituted when the container is created | None |
 | `GPUWORKS_APP_DATA` | The data directory shared by the app | A volume source only |
 | `GPUWORKS_INSTANCE_DATA` | The instance's own data directory | A volume source only |
 
@@ -444,16 +515,40 @@ Each time the platform runs a job (a **job run**) it does so for an app instance
 
 - **Data directories**: `${GPUWORKS_APP_DATA}` and `${GPUWORKS_INSTANCE_DATA}` take that instance's values, the very directories its resident service binds, so the resident service sees what the job writes. When the instance's data is on a local storage, its jobs run only on the instance's node.
 - **Parameters**: the form's values (a parameter left out takes its declared default) are substituted for `${NAME}` in the file, and every parameter is also an environment variable of its own name in the container, whether or not the file's `environment` names it.
-- **Environment the platform adds**: `GPUWORKS_JOB_RUN_ID` is the job run's ID, for naming what the job writes into the data directory; `GPUWORKS_GPU_INDEXES` are the host indexes of its cards (comma-separated, in the order the container sees them, so the app reports the card numbers the console shows), `GPUWORKS_NODE_NAME` is the node's name, and `GPUWORKS_RESULT_FILE` is the path of the [result file](#结果文件); the node's proxy (`HTTP_PROXY` and the others, `NO_PROXY` always holding the loopback) and `TZ` are set as well. The card visibility variables (`CUDA_VISIBLE_DEVICES`, `ASCEND_VISIBLE_DEVICES` and the like) are set by the platform for the node's vendor; the container sees only the cards it was given.
+- **Environment the platform adds**: `GPUWORKS_JOB_RUN_ID` is the job run's ID, for naming what the job writes into the data directory; `GPUWORKS_GPU_INDEXES` are the host indexes of its cards (comma-separated, in the order the container sees them, so the app reports the card numbers the console shows), `GPUWORKS_NODE_NAME` is the node's name, `GPUWORKS_RESULT_FILE` is the path of the [result file](#结果文件) and `GPUWORKS_PROGRESS_FILE` the path of the [progress file](#进度文件) (in the same per-run, per-rank directory `/run/gpuworks-result` as the result file), and each model parameter has `<parameter name>`, `<parameter name>_PATH` and `<parameter name>_NAME`; the node's proxy (`HTTP_PROXY` and the others, `NO_PROXY` always holding the loopback) and `TZ` are set as well. The card visibility variables (`CUDA_VISIBLE_DEVICES`, `ASCEND_VISIBLE_DEVICES` and the like) are set by the platform for the node's vendor; the container sees only the cards it was given.
 - **GPUs**: the platform gives the job the chosen idle cards exclusively and injects the devices as the node's vendor needs. The file's device declarations (`deploy.resources.reservations.devices`, `gpus`, `devices`, `runtime`) are ignored. A job uses only the cards it was given. A job with `gpus.min: 0` may be run with no card: such a run holds none, gets no device, and can run on a node without a GPU; cards picked are held exclusively as usual.
 - **Network**: with `x-gpuworks.job.network: host` the job uses the node's host network, otherwise the container runtime's default network.
 - **Shared memory**: when the service writes `shm_size`, the container's `/dev/shm` is set to it.
 - **Several nodes**: a job whose `nodes.max` is above 1 may run across nodes, see [Multi-Node Jobs](#多节点任务); one container runs on each node, with its own rank values substituted.
 - **Exit code**: the exit code is the result: 0 succeeds, anything else fails (`APP_JOB_EXITED`, with `exit_code`); a job killed for running out of memory is `APP_JOB_OOM_KILLED`. There is no health probe, and the platform does not restart it.
-- **Cancel**: the platform sends the container's main process SIGTERM, then SIGKILL after 30 seconds. To save progress on a cancel, handle SIGTERM and exit within the 30 seconds; as the container's process 1, a program that does not handle SIGTERM is not ended by it and waits for SIGKILL.
+- **Cancel**: the platform sends the container's main process SIGTERM, then SIGKILL after the job's `cancel_grace_seconds` (default 30 seconds). To save a checkpoint on a cancel, handle SIGTERM and exit within the grace period (the run is then `canceled`); as the container's process 1, a program that does not handle SIGTERM is not ended by it and waits for SIGKILL. The run's `cancel_grace_seconds` gives its grace period (the value when it was created).
+- **Waiting for cards**: a run started with `wait` waits when the cards cannot be had, see [Waiting for cards](#等卡).
+- **Progress**: the job may write its progress to `$GPUWORKS_PROGRESS_FILE`, see [Progress File](#进度文件).
+- **Models**: a parameter with `type: model` mounts the picked model into the container read-only, see [Model parameters](#模型参数).
+- **Endpoint**: a job that declares `gateway`, `calls` or `platform` has a node-local endpoint of its own for each run, see [A job's node-local endpoint](#任务的节点本地端点).
+- **Logs**: once the container exits, the node stores the last 10 MiB of its logs in the agent's state directory and removes the container (an exited container pins the old image); after that the console's and the platform API's log routes read the stored logs, which are deleted with the run. When storing the logs fails, the container is kept until the run is deleted.
 - **Results**: detailed results go into the data directory, named by `GPUWORKS_JOB_RUN_ID`, and the app's own page shows them; for a job that declares `result_page` the console's Open results opens the page that shows that one run. The platform records the exit code, the container's logs (readable until the job run is deleted) and the [result file](#结果文件) the job writes.
 - **Privileges**: a service with `privileged: true`, granted, runs privileged, see [Privileged containers](#特权容器).
-- A job that asks for access to deployed models (`x-gpuworks.gateway: true`) cannot run on the platform yet.
+- **Console address**: `${GPUWORKS_CONSOLE_URL}` is the console's external address (empty when unknown), see [Variables](#变量).
+
+## Progress File
+
+While it runs a job may write its progress to `$GPUWORKS_PROGRESS_FILE` (`progress.json` in the same directory as the result file; the variable is empty without the platform), rewriting the **whole** file each time (write a temporary file, then rename it):
+
+```json
+{"schema": 1, "step": 120, "total": 1000, "eta_seconds": 340,
+ "message": {"en": "Epoch 2 of 8", "zh": "第 2 轮，共 8 轮"},
+ "metrics": [{"name": "loss", "value": 1.23, "unit": ""}]}
+```
+
+| Field | Description |
+|---|---|
+| `schema` | Required, `1` |
+| `step`, `total`, `eta_seconds` | Optional, non-negative integers: which step it is on, how many steps there are, the estimated seconds left |
+| `message` | Optional, `{en, zh}`, `en` required |
+| `metrics` | Optional, at most 8 of `{name, value, unit}` (`name` and `value` required) |
+
+The file is at most 4 KiB, each string at most 128 bytes, and any key it does not know is refused; the JSON Schema is [app-progress.schema.json](app-progress.schema.json). The node reads the file when its modification time changes, at most once every 5 seconds, and reports it only when the content changed; after checking it the platform keeps only each rank's **latest** one (no history: the app saves its own curves), given in the run's `progress_detail` (rank 0's) and in `ranks[].progress_detail`, with an `updated_at`. A file that does not pass is ignored and the previous one kept; after the run ends it is no longer updated. The run's `progress` field is still only the image pull progress.
 
 ## Result File
 
@@ -607,7 +702,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_PROFILES_WITHOUT_JOB`, `APP_JOB_WITHOUT_PROFILES`, `APP_PROFILES_INVALID` | Only one of a job's two marks, empty `profiles` |
 | `APP_PORTS_NOT_RESIDENT`, `APP_PORTS_WITHOUT_WEB`, `APP_PORTS_SHAPE` | `ports` on a job, on a resident service without `web`, or not the one accepted form |
 | `APP_DEVICES_ON_RESIDENT`, `APP_DEPLOY_UNSUPPORTED` | A device stanza on the resident service, `deploy` content other than device reservations |
-| `APP_RESIDENT_ONLY` | `web`, `sandbox`, `api`, `calls` or `platform` on a job |
+| `APP_RESIDENT_ONLY` | `web`, `sandbox` or `api` on a job |
 | `APP_PLATFORM_EMPTY`, `APP_PLATFORM_MEMBER_UNKNOWN`, `APP_PLATFORM_MEMBER_DUPLICATE` | An empty `platform`, an unknown platform API (params `member`, `allowed`), one listed twice |
 | `APP_COMMAND_EMPTY`, `APP_COMMAND_QUOTE`, `APP_COMMAND_BACKSLASH`, `APP_COMMAND_SHELL_OPERATOR` | An empty command, an unterminated quote, a trailing backslash, an unquoted shell operator |
 | `APP_COMMAND_PARAM`, `APP_COMMAND_DEFAULT` | A job parameter in a string command, a variable default that would be split |
@@ -623,7 +718,9 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_NODES_MIN`, `APP_NODES_MAX`, `APP_NODES_RANGE` | `nodes.min` below 1, `nodes.max` above 64 (parameters `max`, `limit`), `nodes.max` below `nodes.min` |
 | `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` above 1 without `network: host` |
 | `APP_RANK_VARIABLE_SINGLE_NODE`, `APP_RANK_DEFAULT` | A rank variable referenced by the resident service or a single-node job; a default of `NNODES` other than `1` or of `NODE_RANK` other than `0` |
-| `APP_PARAM_NAME_RANK_VARIABLE` | A parameter named like a rank variable |
+| `APP_PARAM_NAME_RANK_VARIABLE` | A parameter takes a rank variable's name |
+| `APP_JOB_CANCEL_GRACE_RANGE` | `cancel_grace_seconds` is outside 1–3600 (params `value`, `min`, `max`) |
+| `APP_PARAM_MODEL_FIELD`, `APP_PARAM_MODEL_VARIABLE`, `APP_PARAM_MODEL_PAGE` | A model parameter writes `default` (params `param`, `field`), another parameter takes a variable name derived from a model parameter (params `param`, `variable`), a page parameter writes `type: model` |
 | `APP_JOB_RESULT_PAGE_UNKNOWN`, `APP_JOB_RESULT_PAGE_PARAMS` | `result_page` is not a page of the resident service's `web.pages`; that page does not take exactly one required `string` parameter (params `job`, `page`) |
 | `APP_SHM_SIZE_INVALID`, `APP_SHM_SIZE_RANGE` | A `shm_size` that is not a compose size, is 0, or exceeds 64 GiB |
 | `APP_PARAM_NAME`, `APP_PARAM_NAME_RESERVED`, `APP_PARAM_DUPLICATE`, `APP_PARAM_TYPE` | A parameter name that breaks the rule, starts with `GPUWORKS_` or repeats; a wrong type |
@@ -635,7 +732,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_VARIABLE_NEEDS_CAPABILITY`, `APP_DATA_VARIABLE_PLACEMENT` | A platform variable without the capability it needs, a data directory variable outside a volume source |
 | `APP_VARIABLE_UNDECLARED`, `APP_VARIABLE_IN_RESIDENT` | A job uses an undeclared variable, the resident service uses a variable other than the platform's |
 
-When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
+When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option; a model parameter whose value is not a positive integer ID is also `APP_PARAM_VALUE`), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
 
 <!-- translation-source-sha256: 42eacce5c5c93bb7406d5a6289188ec56152ae3191436f4f0847da00fb70924e # App Format -->
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
@@ -647,24 +744,30 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
-<!-- translation-source-sha256: 28e877445974640ed91da7901bb616bafae3481bc54817b608bfd93e21194237 ## Service x-gpuworks -->
-<!-- translation-source-sha256: 6be8a1ac3a401a2fdddb81825ee751f370861a954c1e02618210ca629f5a53c2 ## Permissions -->
-<!-- translation-source-sha256: cf3164d6042cc583f1cb1a411313d00572b868aafc6297f9cb24364eb3111def ## Platform API -->
-<!-- translation-source-sha256: f38a4f49817a17e32890cdcfa2592bb690604a0857f5405797e10d2d068d918f ## Privileged Containers -->
+<!-- translation-source-sha256: dabc09a292f5d000c6b015857e09c5dfc4bb414a1ba099d6ab5b525cd1456bf0 ## Service x-gpuworks -->
+<!-- translation-source-sha256: edcf930de1658d4a6da8393a0a4cae0fb903025b40d826b374716323b0f943da ## Permissions -->
+<!-- translation-source-sha256: 46e59cf8ed44f998227d49eaaa9543901a0c87d6784e068f32b77904458c379a ## Platform API -->
+<!-- translation-source-sha256: bd6cf378481bc2f52db26ce18159060a91c8c7623e7d2094b18349b7c6f5a357 ### Registering a Model -->
+<!-- translation-source-sha256: bc033d5fd8d4cc30444a32667fd1c2d647beacb974926c06d20c405a7dfec0ff ### A Job's Node-Local Endpoint -->
+<!-- translation-source-sha256: 5d208ce64afa54c8ed4163d2463a6d9f29183ca21fb412549a2914bf2c48e8d1 ### Waiting for Cards -->
+<!-- translation-source-sha256: 8e3ba58cc5a5dcfd111fcd5e0a837c9eeffd7ef57a5776747aacf0065b463e3f ## Privileged Containers -->
 <!-- translation-source-sha256: a0eb82dfd994f918c7f0c8747d74ad8bd8ee538710ab1d8706bbecca56603e8b ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 <!-- translation-source-sha256: fb2690a6aaae6c9599be64abd28ca1ca4ddb58a2dc2361089901d00cbaae893b ### web.pages -->
 <!-- translation-source-sha256: 08fe9d72a4f85a43ac3666e9b9a69a558d5f7ea67f715267790289a7cedd83d4 ### Hints the console gives a page -->
-<!-- translation-source-sha256: 937d6140d6ceb57b592ac270168fe44fcdd63a78e763aac28c27a01ffc1abdf2 ### calls -->
-<!-- translation-source-sha256: 34f1ed85fca8ce4938b0ab5c36fb5f67454a4bae78e5ceb9be3a3459f2305a6d ## Job x-gpuworks.job -->
+<!-- translation-source-sha256: 8d8891f7a283a29299d5e3f0aa1149f8e2da8c73b768bcc62418c303c6ad6c24 ### calls -->
+<!-- translation-source-sha256: e545e0332fdaa04a62a91ffb21a7fd4665eeaf8e6fd687d7ec80284fade31281 ## Job x-gpuworks.job -->
+<!-- translation-source-sha256: 5739558eca3627864768bc99180b37a0c846b2277b2d1c297f67b152167dbad9 ### Model Parameters -->
+<!-- translation-source-sha256: 3a2ef88d69ad1d9106a494eb6708808b8e4d69cc47b675c7bbf29d94ad661ea1 ### RDMA -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
-<!-- translation-source-sha256: 3981f0670c4b3537b76b1f8c2ab1a6efeb3223dd6d20add67fb209a17525917a ## Variables -->
+<!-- translation-source-sha256: 7d4ccb7a661e5f2988ad7f7aca2729a2bee7664e5a742c9400d5668c468efced ## Variables -->
 <!-- translation-source-sha256: a50c441ebd917ed725fe053f0aacb8047e48809c9354db70122326c8bc462f9b ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
-<!-- translation-source-sha256: 48f693f5daa894063f51a2a575949c6627cd1b9715e79f5d71b7d04b606b8924 ## How a Job Runs on the Platform -->
+<!-- translation-source-sha256: 6ee94323f93a5d39e689bdf2e4dc0869ee1120dba34b5d3f40a3e9925662aa46 ## How a Job Runs on the Platform -->
+<!-- translation-source-sha256: 2652d54a0e0fec1e370395512d63aed163efcd0ef5deb47bb2c54ca1cd7f658f ## Progress File -->
 <!-- translation-source-sha256: 39cd41d65c9fdf44f5a6cca2703f6a1941241391070baffa126b445338e76a99 ## Result File -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
-<!-- translation-source-sha256: 77a3b5f90f319eead3edb71321d09b5a3b82544d47e8e2c3d98d8f8cb5fa3b6d ## Problem Codes -->
+<!-- translation-source-sha256: 093c6f3e86f271ae1f4156f23a10bbea4a374909c4e090b4e3f87df7e142ecbf ## Problem Codes -->

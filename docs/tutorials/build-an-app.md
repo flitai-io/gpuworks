@@ -438,7 +438,7 @@ missing or invalid identity header
 - **`profiles` 和 `x-gpuworks.job` 一起标出任务。** `profiles` 让 `docker compose up` 不启动它；`x-gpuworks.job` 告诉平台它要什么。
 - **参数是带类型的环境变量。** 平台按声明生成表单、检查值（类型、范围、选项），再以同名环境变量交给容器；`environment` 里引用参数时带上与声明相同的默认值，这样不经平台运行和在平台上用默认值运行，结果相同。
 - **退出码就是结论。** 示例约定 0 成功、1 失败（`FAIL=true`）、2 参数不对、143 被取消；平台只记 0 与非 0（`APP_JOB_EXITED`，带 `exit_code`）。
-- **SIGTERM 就是取消。** 平台取消任务执行时向容器的 1 号进程发 SIGTERM，30 秒后 SIGKILL。示例收到信号后把这次结果记成 `canceled` 再退出；不处理 SIGTERM 的 1 号进程只能等到 SIGKILL。
+- **SIGTERM 就是取消。** 平台取消任务执行时向容器的 1 号进程发 SIGTERM，宽限期（`x-gpuworks.job.cancel_grace_seconds`，1–3600，默认 30 秒）后 SIGKILL。示例收到信号后把这次结果记成 `canceled` 再退出；长任务（训练）应当在宽限期里存好检查点，需要更久就把宽限期写长。不处理 SIGTERM 的 1 号进程只能等到 SIGKILL。
 - **结果写进数据目录，由网页展示。** 平台只记退出码和日志。示例把结果写成 `runs/<任务执行 ID>.json`（ID 来自平台注入的 `GPUWORKS_JOB_RUN_ID`，不经平台时用时间戳），先写临时文件再改名，网页不会读到半个文件。
 
 lint 会抓住参数与引用不一致的地方。比如把 `DURATION` 的默认值写成 5、把 `FAIL` 写成字面值：
@@ -628,6 +628,24 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 {"verdict":"pass","consistent":true,"headline":{"label":{"en":"Greetings","zh":"问候次数"},"value":3,"unit":""},"checks":[{"id":"greet","status":"pass","entity":{"kind":"node","gpu_index":null},"code":"","params":{},"metrics":[{"name":"steps","value":3,"unit":""}],"title":{"en":"","zh":""}}]}
 ```
 
+### 报告进度
+
+跑得久的任务可以告诉平台做到了哪里：把 `{"schema":1,"step":120,"total":1000,"eta_seconds":340,"message":{"en":"Epoch 2 of 8"},"metrics":[{"name":"loss","value":1.23}]}` 整个写进 `$GPUWORKS_PROGRESS_FILE`（同样先写临时文件再改名，至多 4 KiB）。节点在文件变了时读它，平台只留最近的一份，显示在执行的 `progress_detail` 里（完整格式见[进度文件](../reference/app-format.md#进度文件)）。不经平台时变量为空，跳过即可：
+
+```go
+func writeProgress(getenv func(string) string, step, total int) {
+	path := getenv("GPUWORKS_PROGRESS_FILE")
+	if path == "" {
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"schema": 1, "step": step, "total": total})
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, raw, 0o644) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+```
+
 ## 第 8 步：从常驻服务发起自己的任务执行
 
 一次用户操作往往不止一个任务：一套验收测试、几组参数一起跑。这些编排留在应用里，平台给常驻服务一个为**自己的实例**发起任务执行的接口。常驻服务的 `environment` 引用两个平台变量，`x-gpuworks` 末尾声明它要平台 API：
@@ -671,7 +689,24 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
       gateway: true
 ```
 
-网关是 OpenAI 兼容的（`$GPUWORKS_GATEWAY_URL` 以 `/v1` 结尾），平台另外注入 `OPENAI_BASE_URL` 与 `OPENAI_API_KEY`，OpenAI SDK 不用改代码就能用；用量按 `app:<实例名>` 归属。不经平台时这两个变量为空，应用应当关掉用模型的功能，或者让用户填一个自己的地址。目前只有常驻服务能用网关：写了 `gateway: true` 的任务在平台上发起时返回 409 `APP_JOB_GATEWAY_UNSUPPORTED`。
+网关是 OpenAI 兼容的（`$GPUWORKS_GATEWAY_URL` 以 `/v1` 结尾），平台另外注入 `OPENAI_BASE_URL` 与 `OPENAI_API_KEY`，OpenAI SDK 不用改代码就能用；用量按 `app:<实例名>` 归属。不经平台时这两个变量为空，应用应当关掉用模型的功能，或者让用户填一个自己的地址。任务也可以写 `gateway: true`（以及 `calls`、`platform`）：它的每次执行得到自己的端点与 key，执行结束即失效，用量同样记在实例名下（见[任务的节点本地端点](../reference/app-format.md#任务的节点本地端点)）。
+
+### 以模型为输入
+
+训练、评测这类任务要一个模型时，声明一个 `type: model` 的参数，表单里就能选平台上的模型；平台把它的目录只读挂到 `/gpuworks/models/<参数名>`，路径在 `<参数名>_PATH` 里：
+
+```yaml
+    command: ["train", "--base", "${BASE_PATH:-./models/base}"]
+    x-gpuworks:
+      job:
+        params:
+          - name: BASE
+            type: model
+            required: true
+            title: {en: "Base model", zh: "基础模型"}
+```
+
+不经平台时 `${BASE_PATH:-./models/base}` 取默认值，指向你本机的一个目录。平台不会为任务下载模型：运行的节点上要已经有模型的文件。训练完要把输出交回平台，就声明 `platform: [models]`，经平台 API 把输出目录登记为模型（见[登记模型](../reference/app-format.md#登记模型)）。
 
 ### 多节点任务与 shm_size
 
@@ -800,7 +835,7 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 - [ ] 健康检查路径在端口根上、不需要身份就回答 2xx
 - [ ] 设了 `GPUWORKS_BASE_PATH=/app/<名字>` 后页面、资源、接口都在前缀下，链接是相对的
 - [ ] 设了密钥后，没有有效身份头的请求被拒绝；密钥为空时不信任任何身份头
-- [ ] 任务处理 SIGTERM，在 30 秒内退出
+- [ ] 任务处理 SIGTERM，在宽限期（默认 30 秒）内存好检查点并退出
 - [ ] 结果写进数据目录（整份写入），网页能展示
 - [ ] 镜像推到了节点能拉取的仓库，tag 是新的
 - [ ] 调用别的应用或模型的功能，在对方不在、变量为空时能降级
@@ -830,10 +865,10 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 | 任务执行以 `APP_JOB_EXITED` 失败 | 任务以非零退出 | 看任务执行的日志；这是应用自己的结论 |
 | 发起任务 422 `APP_JOB_PARAMS_INVALID` | 参数不合声明 | 按 `problems` 里每个 `params.<名字>` 改 |
 | 发起任务 409 `APP_JOB_CARD_BUSY`、`APP_JOB_NODE_INELIGIBLE` | 卡已被占，或节点不能执行（`reason`：`offline`、`agent`、`storage`、`local`、`cards`） | 重新读 `job-options` 选别的卡或节点 |
-| 发起任务 409 `APP_JOB_GATEWAY_UNSUPPORTED` | 任务写了 `gateway: true` | 用模型的工作放在常驻服务里 |
+| 发起任务 409 `APP_JOB_MODEL_NOT_PRESENT` | 节点读不到模型参数选的模型 | 先在模型页把模型下载或复制到那个节点，或换一个节点 |
 | 任务执行 `APP_JOB_OOM_KILLED` | 内存超限 | 减小用量 |
-| 任务执行 `APP_JOB_CONTENT_CHANGED` | 还没启动时应用被重新导入且内容变了 | 重新发起 |
-| 取消后等了 30 秒才结束，`exit_code` 137 | 1 号进程没处理 SIGTERM | 处理 SIGTERM 并尽快退出 |
+| 任务执行 `APP_JOB_CONTENT_CHANGED` | 还没启动时，它创建时的应用版本已不再保留（应用升级多次后被清理） | 重新发起 |
+| 取消后等满宽限期才结束，`exit_code` 137 | 1 号进程没处理 SIGTERM | 处理 SIGTERM 并在宽限期内退出 |
 | 本机 `could not select device driver "nvidia"` | 任务带设备声明，本机没有 NVIDIA Container Toolkit | 把设备声明放进只给 compose 用的覆盖文件 |
 | 本机删不掉 `./data` | 容器以 root 写的文件 | `docker run --rm -v "$PWD:/app" busybox rm -rf /app/data` |
 

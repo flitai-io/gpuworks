@@ -21,6 +21,11 @@ type registerPathParams struct {
 	Path          string `json:"path"`
 	ParseMetadata bool   `json:"inspect_metadata,omitempty"`
 	StorageID     uint   `json:"storage_id,omitempty"`
+	// Within, when set, is a host directory inside the storage the path
+	// must stay inside, symbolic links resolved: an app's data directory
+	// whose model an app registers (it lies below a dot directory, which
+	// storage scans skip; naming it here scans below it).
+	Within string `json:"within,omitempty"`
 }
 
 type registerPathResult struct {
@@ -49,6 +54,13 @@ func (n *NodeRuntime) rpcRegisterPath(ctx context.Context, params json.RawMessag
 		if err != nil {
 			return nil, err
 		}
+	}
+	if p.Within != "" {
+		within := filepath.Clean(p.Within)
+		if root != "" && within != filepath.Clean(root) && !strings.HasPrefix(within, filepath.Clean(root)+string(filepath.Separator)) {
+			return nil, fmt.Errorf("%s is not inside the storage", within)
+		}
+		root = within
 	}
 	readModelDirectory := func() error {
 		if err := ctx.Err(); err != nil {

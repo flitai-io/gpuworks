@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps"
 	"gpuworks.ai/gpuworks/internal/server/appsnapshot"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
@@ -60,7 +61,11 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 	svc := apps.New(apps.Options{
 		Store: st, Nodes: h, Bus: b, Log: log, EntryPorts: entryPorts, IdentitySecret: identity.Secret, CallToken: callKeys.Token,
 		PlatformToken: platformKeys.Token, Platform: version.Version, Indexes: indexes, HTTP: repoClient, Images: st,
-		Ranks: jobRankPlanner{st: st, networks: networks},
+		RunTokens: func(runID string) apps.RunTokens {
+			return apps.RunTokens{Gateway: platformKeys.RunGatewayKey(runID), Apps: callKeys.RunToken(runID), Platform: platformKeys.RunToken(runID)}
+		},
+		RDMADockerArgs: deploy.RDMADockerArgs(),
+		Ranks:          jobRankPlanner{st: st, networks: networks},
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			node, err := st.NodeByID(nodeID)
 			if err != nil {
@@ -73,6 +78,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		identity, ok := st.ResolveAPIKey(presented)
 		return identity.KeyID, ok
 	}, v1, log)
+	svc.SetModels(appModelRegistrar{st: st, call: h.CallNode})
 	h.SetApps(svc.NodeAppStates, gateway.ServeConn)
 	h.SetAppJobRuns(svc.NodeJobRuns)
 	if builtinApps != nil {
@@ -92,7 +98,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 	}
 	gateway.SetCalls(entry.ServeCall)
 	gateway.SetPlatform(appplatform.New(appplatform.Options{
-		Parties: svc, Jobs: svc, Logs: h, Keys: platformKeys, Identity: identity.Secret,
+		Parties: svc, Jobs: svc, Models: svc, Logs: h, Keys: platformKeys, Identity: identity.Secret,
 		Log: log.With("component", "app-platform"),
 	}).Serve)
 	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs}, nil

@@ -55,6 +55,17 @@ func (p *parser) checkReferences(d *serviceDraft) {
 			// The job's declaration did not read; its parameters are unknown.
 		default:
 			prm, ok := d.svc.Job.Param(name)
+			if model, derived := modelParamOf(d.svc.Job, name); !ok && derived {
+				// NAME_PATH or NAME_NAME of a model parameter: the platform
+				// always gives it a value, so any default is the file's own
+				// choice for plain compose.
+				used[model] = true
+				if r.stringForm {
+					p.add(r.node, r.path, CodeCommandParam,
+						"${"+name+"}: write the command as a list to use a model parameter's variable", "variable", name)
+				}
+				continue
+			}
 			if !ok {
 				p.add(r.node, r.path, CodeVariableUndeclared,
 					"${"+name+"} is not a parameter of this job; declare it in x-gpuworks.job.params",
@@ -78,6 +89,17 @@ func (p *parser) checkReferences(d *serviceDraft) {
 	}
 }
 
+// modelParamOf is the model parameter whose derived variable name is
+// (NAME_PATH, NAME_NAME), if any.
+func modelParamOf(j *Job, name string) (string, bool) {
+	for _, mp := range j.ModelParams() {
+		if name == ModelPathVariable(mp.Name) || name == ModelNameVariable(mp.Name) {
+			return mp.Name, true
+		}
+	}
+	return "", false
+}
+
 func (p *parser) checkParamReference(prm Param, r reference) {
 	name := prm.Name
 	if r.stringForm {
@@ -86,6 +108,9 @@ func (p *parser) checkParamReference(prm Param, r reference) {
 			"variable", name)
 	}
 	switch {
+	case prm.Type == ParamModel:
+		// A model parameter declares no default (a model's ID is this
+		// platform's own); the file's default is for plain compose only.
 	case prm.Default != nil && !r.seg.hasDefault:
 		p.add(r.node, r.path, CodeParamRefNoDefault,
 			"${"+name+"} must carry the declared default: write ${"+name+":-"+*prm.Default+"} so plain compose runs with it",
@@ -144,7 +169,7 @@ func (p *parser) checkPlatformReference(d *serviceDraft, r reference) {
 			need = "calls"
 		}
 	case VarPlatformURL, VarPlatformToken:
-		if !d.svc.PlatformJobs() {
+		if len(d.svc.Platform) == 0 {
 			need = "platform"
 		}
 	}

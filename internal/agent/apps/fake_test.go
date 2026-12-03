@@ -54,6 +54,9 @@ type fakeDriver struct {
 	listErr   error
 	extraList []string // names ListContainers reports beside the containers
 	onRun     func(runtime.WorkloadSpec)
+	// logText is each container's log; logErr fails every Logs.
+	logText map[string]string
+	logErr  error
 }
 
 func newFakeDriver() *fakeDriver {
@@ -195,8 +198,13 @@ func (d *fakeDriver) Status(_ context.Context, name string) (runtime.Status, err
 	return runtime.Status{Exists: true, Running: c.running, ExitCode: c.exitCode, OOMKilled: c.oom}, nil
 }
 
-func (d *fakeDriver) Logs(context.Context, string, bool, int) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader("")), nil
+func (d *fakeDriver) Logs(_ context.Context, name string, _ bool, _ int) (io.ReadCloser, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.logErr != nil {
+		return nil, d.logErr
+	}
+	return io.NopCloser(strings.NewReader(d.logText[name])), nil
 }
 
 func (d *fakeDriver) Exec(context.Context, string, []string) ([]byte, error) {

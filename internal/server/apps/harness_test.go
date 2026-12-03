@@ -175,6 +175,10 @@ func newRig(t *testing.T) *rig {
 	}
 	r.svc = New(Options{Store: st, Nodes: r.nodes, Bus: b, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		IdentitySecret: func(id string) string { return "identity-" + id },
+		RunTokens: func(id string) RunTokens {
+			return RunTokens{Gateway: "sk-gwjob-" + id, Apps: "gwapps_" + id, Platform: "gwplat_" + id}
+		},
+		RDMADockerArgs: []string{"--device", "/dev/infiniband", "--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK"},
 		Ranks:          r.planner,
 		Images:         st,
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {

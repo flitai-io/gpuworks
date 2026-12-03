@@ -214,8 +214,8 @@ func TestAnUpgradedAgentAdoptsARankUnderItsEarlierName(t *testing.T) {
 }
 
 // A restarted agent told only that a rank's run ended (a body by ID, no
-// rank) stops the rank's container it made, found by its marker, keeps it
-// for the logs and removes it with the run.
+// rank) stops the rank's container it made, found by its marker, keeps
+// its log and removes the container; the run's removal takes the rest.
 func TestADoneRunWithoutItsRankFindsTheRankByItsMarker(t *testing.T) {
 	j := newJobHarness(t)
 	first := New(j.cfg)
@@ -229,9 +229,9 @@ func TestADoneRunWithoutItsRankFindsTheRankByItsMarker(t *testing.T) {
 		t.Fatalf("rank container %s not running", name)
 	}
 	j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{{ID: jobID, Done: true}}, false)
-	eventually(t, "the ended rank's container stopped", func() bool {
+	eventually(t, "the ended rank's container stopped and retired", func() bool {
 		st, _ := j.driver.Status(context.Background(), name)
-		return st.Exists && !st.Running
+		return !st.Exists
 	})
 	if sent := j.sig.sent(); len(sent) == 0 || sent[0] != "TERM" {
 		t.Fatalf("signals = %v", sent)

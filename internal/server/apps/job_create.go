@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -80,6 +81,18 @@ func (s *Service) createJobRun(ctx context.Context, inst approw.Instance, req dt
 	if err != nil {
 		return dto.AppJobRun{}, err
 	}
+	if err := s.checkJobAgents(svc, nodes); err != nil {
+		return dto.AppJobRun{}, err
+	}
+	deadline, err := waitDeadline(req.Wait, time.Now())
+	if err != nil {
+		return dto.AppJobRun{}, err
+	}
+	models, err := s.runModels(js, svc, params, nodes)
+	if err != nil {
+		return dto.AppJobRun{}, err
+	}
+	origin = s.groupOrigin(js, inst, req.Group, origin)
 	id, err := newJobRunID()
 	if err != nil {
 		return dto.AppJobRun{}, err
@@ -88,10 +101,12 @@ func (s *Service) createJobRun(ctx context.Context, inst approw.Instance, req dt
 		ID: id, InstanceID: inst.ID, App: app.Name, Job: svc.Name, NodeID: nodes[0].ID, GPUCount: len(ps[0].gpus),
 		Image: resolved.Image, ContentDigest: contentDigest(app.Compose), Params: params,
 		CreatedVia: origin.via, CreatedBy: origin.userID, Group: req.Group,
+		WaitDeadline: deadline, CancelGraceSeconds: svc.Job.CancelGraceSeconds,
 	}
 	withCards := false
 	for rank, p := range ps {
-		r := approw.NewJobRank{NodeID: nodes[rank].ID, Rule: p.rule, Vendors: svc.Job.GPUs.Vendors, MinMemoryBytes: svc.Job.GPUs.MinMemoryBytes()}
+		r := approw.NewJobRank{NodeID: nodes[rank].ID, Rule: p.rule, Vendors: svc.Job.GPUs.Vendors, MinMemoryBytes: svc.Job.GPUs.MinMemoryBytes(),
+			Models: models[rank]}
 		for _, index := range p.gpus {
 			r.Cards = append(r.Cards, approw.JobCard{Index: index})
 		}
@@ -99,7 +114,6 @@ func (s *Service) createJobRun(ctx context.Context, inst approw.Instance, req dt
 		in.Ranks = append(in.Ranks, r)
 	}
 	in.Cards = in.Ranks[0].Cards
-	var created approw.JobRunCreated
 	if len(nodes) > 1 {
 		ids := make([]uint, 0, len(nodes))
 		for _, node := range nodes {
@@ -108,17 +122,8 @@ func (s *Service) createJobRun(ctx context.Context, inst approw.Instance, req dt
 		if _, err := s.planRanks(ids, withCards); err != nil {
 			return dto.AppJobRun{}, err
 		}
-		// The master port is picked and held under the lock instance ports
-		// are given out under, so neither takes the other's.
-		s.placeMu.Lock()
-		in.MasterPort, err = s.pickMasterPort(nodes[0])
-		if err == nil {
-			created, err = js.CreateAppJobRun(in)
-		}
-		s.placeMu.Unlock()
-	} else {
-		created, err = js.CreateAppJobRun(in)
 	}
+	created, err := s.storeRun(js, &in, svc, nodes, func() (approw.JobRunCreated, error) { return js.CreateAppJobRun(in) })
 	if err != nil {
 		return dto.AppJobRun{}, s.claimError(err, nodes)
 	}
@@ -132,6 +137,7 @@ func (s *Service) claimError(err error, nodes []approw.Node) error {
 	var busy *approw.CardClaimError
 	var short *approw.CardsShortError
 	var mismatch *approw.RankCardsMismatchError
+	var limit *approw.WaitLimitError
 	switch {
 	case errors.As(err, &busy):
 		node := nodeOf(busy.Rank)
@@ -159,8 +165,12 @@ func (s *Service) claimError(err error, nodes []approw.Node) error {
 			map[string]any{"rank": mismatch.Rank, "given": mismatch.Given, "want": mismatch.Want})
 	case errors.Is(err, approw.ErrMasterPortTaken):
 		return messages.NewProductError(messages.ErrorAppPortsExhausted,
-			"node "+nodes[0].Name+" has no free port for the run's ranks to meet at",
+			"node "+nodes[0].Name+" has no free port for the run",
 			map[string]any{"node": nodes[0].Name, "start": s.ports.Start, "end": s.ports.End})
+	case errors.As(err, &limit):
+		return messages.NewProductError(messages.ErrorAppJobWaitLimit,
+			fmt.Sprintf("%d job runs already wait for cards (%s)", limit.Limit, limit.Scope),
+			map[string]any{"scope": limit.Scope, "limit": limit.Limit})
 	case errors.Is(err, approw.ErrNotFound):
 		return instanceNotFound("")
 	}

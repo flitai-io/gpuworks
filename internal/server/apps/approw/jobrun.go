@@ -90,7 +90,16 @@ type JobRun struct {
 	// Results are the result files its ranks wrote, in rank order; read
 	// only where asked for (a run's own read, a listing's summary).
 	Results []JobRankResult
+	// WaitDeadline is when a run created with a wait gives up waiting (nil
+	// for one created without); it waits while its State is waiting, since
+	// CreatedAt. CancelGraceSeconds is its job's grace between SIGTERM and
+	// SIGKILL when it was created.
+	WaitDeadline       *time.Time
+	CancelGraceSeconds int
 }
+
+// Waiting reports whether the run waits for its cards.
+func (r JobRun) Waiting() bool { return r.State == proto.AppJobWaiting }
 
 // MultiNode reports whether the run spans several nodes.
 func (r JobRun) MultiNode() bool { return len(r.Ranks) > 1 }
@@ -131,6 +140,14 @@ type JobRank struct {
 	Cards      []JobCard
 	StartedAt  *time.Time
 	FinishedAt *time.Time
+	// Rule is how a waiting rank picks its cards (nil: it names them, as
+	// GPUIndexes). EndpointPort is the run's node-local endpoint on the
+	// rank's node (0: none). Progress is the latest its job wrote, nil
+	// while none; Models the models its model parameters named.
+	Rule         *CardRule
+	EndpointPort int
+	Progress     *JobProgress
+	Models       []JobModel
 }
 
 // JobParam is one parameter value a run was given.
@@ -166,19 +183,29 @@ type NewJobRun struct {
 	// held on rank 0's node for the rendezvous.
 	Ranks      []NewJobRank
 	MasterPort int
+	// WaitDeadline, when set, lets the run wait for its cards until then:
+	// cards that are busy (or too few idle) store it waiting, holding
+	// nothing (no cards, ports or models), instead of refusing it.
+	WaitDeadline *time.Time
+	// CancelGraceSeconds is the job's declared cancel grace.
+	CancelGraceSeconds int
 }
 
 // NewJobRank is one rank of a new run: its node and the cards it claims,
 // named (Cards) or by a rule resolved inside the claiming transaction
 // (Rule). Cards the job cannot use are refused or left out: those of
 // another vendor than Vendors (empty: any) and those with less memory than
-// MinMemoryBytes.
+// MinMemoryBytes. EndpointPort is the port of the run's node-local
+// endpoint held on the rank's node (0: none); Models the models its model
+// parameters name, resolved on its node.
 type NewJobRank struct {
 	NodeID         uint
 	Cards          []JobCard
 	Rule           *CardRule
 	Vendors        []string
 	MinMemoryBytes int64
+	EndpointPort   int
+	Models         []JobModel
 }
 
 // Card rules (CardRule.Kind).
@@ -216,6 +243,9 @@ type JobRunFilter struct {
 	NodeID    uint
 	Before    string
 	Limit     int
+	// FullResults reads each run's result files whole, checks included
+	// (include=result), instead of the verdict and headline alone.
+	FullResults bool
 }
 
 // JobRunCreated is a created run and the finished runs its creation

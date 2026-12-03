@@ -141,11 +141,11 @@ func itoa(i int) string { return strconv.Itoa(i) }
 func TestCapabilitiesOfTheResidentServiceOnly(t *testing.T) {
 	title := "title: {en: T, zh: 标题}"
 	job := jobBlock{svc: []string{}, job: nil}.yaml()
-	// A job's x-gpuworks holds job; api and calls beside it are refused.
+	// A job's x-gpuworks holds job; api beside it is refused, calls is a
+	// job's too (its run gets an endpoint of its own).
 	job = strings.Replace(job, "x-gpuworks:\n      job:", "x-gpuworks:\n      calls: true\n      api: [{name: a, path: /a, "+title+"}]\n      job:", 1)
 	runProblemCases(t, []problemCase{
-		{"calls and api on a job", doc("", webService(), job), []string{
-			"services.burn.x-gpuworks.calls " + CodeResidentOnly,
+		{"api on a job", doc("", webService(), job), []string{
 			"services.burn.x-gpuworks.api " + CodeResidentOnly,
 		}},
 		{"calls not a boolean", doc("", apiService("calls: yes")), []string{"services.web.x-gpuworks.calls " + CodeWrongType}},

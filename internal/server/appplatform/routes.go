@@ -45,6 +45,9 @@ func (h *Handler) routes() *http.ServeMux {
 	mux.HandleFunc("GET "+prefix+"job-runs/{id}/logs", h.runLogs)
 	mux.HandleFunc("GET "+prefix+"job-run-groups/{group}", h.getGroup)
 	mux.HandleFunc("POST "+prefix+"job-run-groups/{group}/cancel", h.cancelGroup)
+	mux.HandleFunc("GET "+prefix+"models", h.listModels)
+	mux.HandleFunc("POST "+prefix+"models", h.registerModel)
+	mux.HandleFunc("DELETE "+prefix+"models/{id}", h.deleteModel)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, messages.ErrorNotFound, "no platform API route "+r.Method+" "+r.URL.Path, nil)
 	})
@@ -62,7 +65,7 @@ func (h *Handler) jobOptions(w http.ResponseWriter, r *http.Request) {
 		writeFieldInvalid(w, "job", "is required")
 		return
 	}
-	out, err := h.jobs.JobOptions(r.Context(), callerOf(r).ID, job)
+	out, err := h.jobs.JobOptionsForModels(r.Context(), callerOf(r).ID, job, r.URL.Query()["model"])
 	h.answer(w, http.StatusOK, out, err)
 }
 
@@ -125,12 +128,20 @@ func (h *Handler) onBehalfOf(party apps.CallParty, value string) (uint, string) 
 	return id.UserID, ""
 }
 
-var runStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
+var runStates = []string{proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
 	proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled}
 
 func (h *Handler) listRuns(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := dto.AppJobRunQuery{Before: query.Get("before"), Group: query.Get("group")}
+	switch query.Get("include") {
+	case "":
+	case "result":
+		q.FullResults = true
+	default:
+		writeFieldInvalid(w, "include", "must be result")
+		return
+	}
 	if raw := query.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > apps.MaxJobRunPage {
@@ -174,9 +185,67 @@ func (h *Handler) deleteRun(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// getGroup answers a run group's summary; with wait_seconds (1-60) and
+// since (a summary's marker) it answers once the summary's marker differs
+// from since, or when the wait ends, whichever comes first.
 func (h *Handler) getGroup(w http.ResponseWriter, r *http.Request) {
-	out, err := h.jobs.JobRunGroup(r.Context(), callerOf(r).ID, r.PathValue("group"))
+	query := r.URL.Query()
+	wait := 0
+	if raw := query.Get("wait_seconds"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > apps.MaxGroupWaitSeconds {
+			writeFieldInvalid(w, "wait_seconds", "must be an integer from 1 to 60")
+			return
+		}
+		wait = n
+	}
+	out, err := h.jobs.WaitJobRunGroup(r.Context(), callerOf(r).ID, r.PathValue("group"), query.Get("since"), time.Duration(wait)*time.Second)
 	h.answer(w, http.StatusOK, out, err)
+}
+
+func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
+	if mine := r.URL.Query().Get("mine"); mine != "" && mine != "true" {
+		writeFieldInvalid(w, "mine", "must be true")
+		return
+	}
+	out, err := h.models.PlatformModels(r.Context(), callerOf(r).ID)
+	if out == nil {
+		out = []dto.AppPlatformModel{}
+	}
+	h.answer(w, http.StatusOK, dto.NewList(out), err)
+}
+
+// registerModel registers a directory of the caller's data as a platform
+// model.
+func (h *Handler) registerModel(w http.ResponseWriter, r *http.Request) {
+	var req dto.AppPlatformModelRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, messages.ErrorRequestTooLarge, "the request body is too large",
+				map[string]any{"limit": requestBodyLimit})
+			return
+		}
+		writeError(w, http.StatusBadRequest, messages.ErrorBadRequest, "the request body is not a model registration", nil)
+		return
+	}
+	out, err := h.models.PlatformRegisterModel(r.Context(), callerOf(r).ID, req)
+	h.answer(w, http.StatusCreated, out, err)
+}
+
+func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || id == 0 {
+		writeFieldInvalid(w, "id", "must be a model ID")
+		return
+	}
+	if err := h.models.PlatformDeleteModel(r.Context(), callerOf(r).ID, uint(id)); err != nil {
+		h.answer(w, 0, nil, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) cancelGroup(w http.ResponseWriter, r *http.Request) {
@@ -280,6 +349,11 @@ var statusOf = map[string]int{
 	messages.ErrorAppJobRanksInvalid:                http.StatusBadRequest,
 	messages.ErrorAppJobRankGPUsMismatch:            http.StatusBadRequest,
 	messages.ErrorAppJobGroupInvalid:                http.StatusBadRequest,
+	messages.ErrorAppJobWaitInvalid:                 http.StatusBadRequest,
+	messages.ErrorAppJobModelNotFound:               http.StatusNotFound,
+	messages.ErrorAppModelSourceInvalid:             http.StatusBadRequest,
+	messages.ErrorAppModelNotFound:                  http.StatusNotFound,
+	messages.ErrorFieldInvalid:                      http.StatusBadRequest,
 	messages.ErrorAppGrantMissing:                   http.StatusForbidden,
 	messages.ErrorComputeNetworkAcceleratorRequired: http.StatusConflict,
 }

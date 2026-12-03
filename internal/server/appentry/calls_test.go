@@ -46,6 +46,13 @@ func (f *fakeParties) CallPartyByID(id string) (apps.CallParty, bool) {
 	return p, ok
 }
 
+func (f *fakeParties) RunParty(runID, nodeUUID string) (apps.CallParty, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.byID[runID]
+	return p, ok && p.RunID == runID && p.NodeUUID == nodeUUID
+}
+
 func (f *fakeParties) Directory(context.Context) ([]dto.AppDirectoryEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

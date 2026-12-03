@@ -20,6 +20,7 @@ type Model struct {
 	// SourceURL is the HTTP directory a Source="url" model is served from. It
 	// is absent for every other source, which has no directory of its own.
 	SourceURL         string                   `json:"source_url,omitempty"`
+	App               *ModelAppOrigin          `json:"app,omitempty"` // the app that registered it (ModelAppOrigin)
 	Revision          string                   `json:"revision"`
 	ArtifactSubfolder string                   `json:"artifact_subfolder,omitempty"`
 	Name              string                   `json:"name"`

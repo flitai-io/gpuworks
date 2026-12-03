@@ -32,6 +32,11 @@ const (
 	// (x-gpuworks.platform). Empty outside the platform.
 	VarPlatformURL   = "GPUWORKS_PLATFORM_URL"
 	VarPlatformToken = "GPUWORKS_PLATFORM_TOKEN"
+	// VarConsoleURL is the console's external base URL as the server knows
+	// it (the address the node's agent was installed to reach), for links
+	// to console pages. Empty when the server knows none, and outside the
+	// platform; any service may use it.
+	VarConsoleURL = "GPUWORKS_CONSOLE_URL"
 )
 
 // PlatformVariables lists the platform variables in a stable order.
@@ -41,7 +46,12 @@ var PlatformVariables = []string{
 	VarAppData, VarInstanceData, VarIdentitySecret,
 	VarAppsURL, VarAppsToken,
 	VarPlatformURL, VarPlatformToken,
+	VarConsoleURL,
 }
+
+// optionalPlatformValue reports whether a platform variable may resolve to
+// "" on the platform: the console's URL is unknown to some servers.
+func optionalPlatformValue(name string) bool { return name == VarConsoleURL }
 
 // PlatformPrefix starts every platform variable; no other name may use it.
 const PlatformPrefix = "GPUWORKS_"

@@ -59,7 +59,7 @@ func settleJobRun(tx *gorm.DB, id string, now time.Time) (string, error) {
 		allFinal = allFinal && final
 		allStarted = allStarted && k.StartedAt != nil
 		allReady = allReady && (final || jobStateRank(k.State) >= jobStateRank(proto.AppJobReady))
-		anyTaken = anyTaken || k.State != proto.AppJobPending
+		anyTaken = anyTaken || (k.State != proto.AppJobPending && k.State != proto.AppJobWaiting)
 		anyCanceled = anyCanceled || k.State == proto.AppJobCanceled
 	}
 	switch {

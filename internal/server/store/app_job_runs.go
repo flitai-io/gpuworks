@@ -21,7 +21,7 @@ import (
 // on a held card (refuseJobRunCards). See ADR 0113 and ADR 0114.
 
 // appJobActiveStates are the states of a run that has not ended.
-var appJobActiveStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling}
+var appJobActiveStates = []string{proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling}
 
 // Column bounds of a job run's observation and parameters.
 const (
@@ -38,15 +38,35 @@ func jobRunFromRow(r AppJobRun) approw.JobRun {
 		CreatedAt: r.CreatedAt.UTC(), UpdatedAt: r.UpdatedAt.UTC(),
 		ExitCode: copyInt(r.ExitCode), FailedRank: copyInt(r.FailedRank),
 		StartedAt: utcTime(r.StartedAt), FinishedAt: utcTime(r.FinishedAt),
+		WaitDeadline: utcTime(r.WaitDeadline), CancelGraceSeconds: r.CancelGraceSeconds,
 	}
 	return out
 }
 
 func rankFromRow(k AppJobRunRank) approw.JobRank {
-	return approw.JobRank{
+	out := approw.JobRank{
 		Rank: k.NodeRank, NodeID: k.NodeID, State: k.State, ExitCode: copyInt(k.ExitCode),
 		Code: k.Code, Message: k.Message, StartedAt: utcTime(k.StartedAt), FinishedAt: utcTime(k.FinishedAt),
+		EndpointPort: k.EndpointPort,
 	}
+	if k.Rule != "" {
+		out.Rule = &approw.CardRule{Kind: k.Rule, Count: k.RuleCount, Equalize: k.RuleEqualize}
+	}
+	if k.ProgressAt != nil {
+		p := &approw.JobProgress{UpdatedAt: k.ProgressAt.UTC()}
+		p.Step, p.Total, p.ETASeconds = copyInt64(k.ProgressStep), copyInt64(k.ProgressTotal), copyInt64(k.ProgressETASeconds)
+		p.Message.EN, p.Message.ZH = k.ProgressMessageEN, k.ProgressMessageZH
+		out.Progress = p
+	}
+	return out
+}
+
+func copyInt64(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func copyInt(p *int) *int {
@@ -88,13 +108,13 @@ func fillJobRuns(db *gorm.DB, rows []AppJobRun) ([]approw.JobRun, error) {
 	if err := db.Where("run_id IN ?", ids).Order("run_id, node_rank, gpu_index").Find(&cards).Error; err != nil {
 		return nil, err
 	}
+	extras, err := jobRankExtras(db, ids)
+	if err != nil {
+		return nil, err
+	}
 	byRunParams := map[string][]approw.JobParam{}
 	for _, p := range params {
 		byRunParams[p.RunID] = append(byRunParams[p.RunID], approw.JobParam{Name: p.Name, Value: p.Value})
-	}
-	type rankKey struct {
-		run  string
-		rank int
 	}
 	byRank := map[rankKey][]AppJobRunCard{}
 	for _, c := range cards {
@@ -111,6 +131,7 @@ func fillJobRuns(db *gorm.DB, rows []AppJobRun) ([]approw.JobRun, error) {
 					rank.Cards = append(rank.Cards, approw.JobCard{Index: c.GPUIndex, Ident: c.Ident})
 				}
 			}
+			extras.fill(r.ID, &rank)
 			run.Ranks = append(run.Ranks, rank)
 		}
 		if len(run.Ranks) > 0 {
@@ -190,7 +211,12 @@ func nodeJobCards(db *gorm.DB, nodeID uint) ([]approw.NodeCard, error) {
 // idle, why the others are not), for the form that starts a run. The claim
 // itself checks again in its transaction (CreateAppJobRun).
 func (s *Store) AppJobNodeCards(nodeID uint) ([]approw.NodeCard, error) {
-	return nodeJobCards(s.reader(), nodeID)
+	cards, err := nodeJobCards(s.reader(), nodeID)
+	if err != nil {
+		return nil, err
+	}
+	// A card a waiting run wants is not idle to a new run.
+	return cards, markQueued(s.reader(), nodeID, nil, cards)
 }
 
 // AppJobRunByID returns one run with its parameters, ranks and cards, or
@@ -247,7 +273,7 @@ func (s *Store) AppJobRunsForInstance(instanceID string, filter approw.JobRunFil
 	if err != nil {
 		return nil, err
 	}
-	return runs, attachResults(s.reader(), runs, false)
+	return runs, attachResults(s.reader(), runs, filter.FullResults)
 }
 
 // AppJobRunsForNode returns every run with a rank on a node, ended ones too

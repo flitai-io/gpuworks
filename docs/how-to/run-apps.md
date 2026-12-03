@@ -315,15 +315,38 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 - `params` 按名字给参数，值一律是字符串；没给的取声明的默认值。平台按任务的声明检查每个值（类型、`min`/`max`、`enum` 选项、必填），并拒绝没有声明的名字；有问题时返回 422 `APP_JOB_PARAMS_INVALID`，`problems` 逐条列出 `path`（`params.<名字>`）和码（`APP_PARAM_VALUE`、`APP_PARAM_VALUE_RANGE`、`APP_PARAM_VALUE_OPTION`、`APP_PARAM_REQUIRED`、`APP_PARAM_UNKNOWN`）。
 - `node_uuid` 省略时用实例所在的节点；节点不能执行时返回 409 `APP_JOB_NODE_INELIGIBLE`，`reason` 同上。
 - `gpu_indexes` 是该节点上要用的卡，至少 `gpus.min` 张、不能重复（否则 400 `APP_JOB_GPUS_INVALID`）；卡可选的任务可以给 `[]`（只用 CPU，不占卡、不注入设备），也可以给要用的卡。卡在提交的那一刻、在占用它们的同一个事务里再检查一次：已不空闲时返回 409 `APP_JOB_CARD_BUSY`，参数里有卡号和原因（`instance`、`job`、`foreign`、`unusable`、`missing`）。同时对同一张卡的两个请求只有一个成功。
-- 要访问已部署模型的任务（`x-gpuworks.gateway: true`）暂不能运行，返回 409 `APP_JOB_GATEWAY_UNSUPPORTED`。
+- `wait: {"timeout_seconds": N}`（1–86400）让卡现在拿不到的执行等卡，而不是返回 409，见下面的[等卡](#等卡)。
+- 任务有模型参数时，值是模型 ID，见[模型作为输入](#模型作为输入)。
+- 声明了 `gateway`、`calls` 或 `platform` 的任务，每次执行在节点上得到自己的节点本地端点（模型网关、调用应用、平台 API），节点的 agent 要支持（否则 409 `APP_JOB_NODE_INELIGIBLE`，`reason` `agent`）。
 
 任务执行占着的卡，推理放置看不到；任务执行一结束（成功、失败、取消），卡立即释放。
 
 ### 按规则选卡、厂商与显存
 
-发起时可以不指名卡，而用 `gpus` 给一条规则，在占卡的同一个事务里从当时空闲的卡中选（不会出现先读后占的竞争）：`{"rule": "all_idle"}` 拿这个节点上任务能用的全部空闲卡（至少 `gpus.min` 张），`{"rule": "count", "count": N}` 拿编号最小的 N 张。`gpus` 与 `gpu_indexes` 同时给回 400 `APP_JOB_GPUS_INVALID`；空闲卡不够回 409 `APP_JOB_CARDS_SHORT`。跨节点执行时每个 rank 在自己的节点上选，然后照常要求各 rank 卡数相同（`APP_JOB_RANK_GPUS_MISMATCH` 指出哪个 rank）；`{"rule": "all_idle", "equalize": true}` 把每个 rank 截到最少的那个数（保留编号小的）。卡忙时没有排队，照样 409，由调用方重试。执行显示实际拿到的卡。
+发起时可以不指名卡，而用 `gpus` 给一条规则，在占卡的同一个事务里从当时空闲的卡中选（不会出现先读后占的竞争）：`{"rule": "all_idle"}` 拿这个节点上任务能用的全部空闲卡（至少 `gpus.min` 张），`{"rule": "count", "count": N}` 拿编号最小的 N 张。`gpus` 与 `gpu_indexes` 同时给回 400 `APP_JOB_GPUS_INVALID`；空闲卡不够回 409 `APP_JOB_CARDS_SHORT`。跨节点执行时每个 rank 在自己的节点上选，然后照常要求各 rank 卡数相同（`APP_JOB_RANK_GPUS_MISMATCH` 指出哪个 rank）；`{"rule": "all_idle", "equalize": true}` 把每个 rank 截到最少的那个数（保留编号小的）。卡忙时不带 `wait` 的请求照样 409；带 `wait` 的等卡。执行显示实际拿到的卡。
 
 任务可以在 `x-gpuworks.job.gpus` 里写 `vendors`（只用这些厂商的卡）和 `min_memory_gib`（每张卡至少的显存）。发起表单把不合要求的卡标为不可用（`reason` 为 `vendor` 或 `memory`），没有可用卡的节点也写着这两个原因；指名这样的卡回 409 `APP_JOB_CARD_INELIGIBLE`，规则会跳过它们。
+
+### 等卡
+
+发起时带 `"wait": {"timeout_seconds": 3600}`，卡现在拿不到（被占、空闲卡不够）的执行以状态 `waiting` 存下来，什么都不占、不发给节点；平台在卡可能被释放时（任务执行结束、推理实例变化）和每 15 秒，按创建顺序为等待中的执行占卡，占到后执行变成 `pending` 并照常运行。
+
+- **先到先得，按卡算。** 更早等待的执行要的卡，之后的请求（带不带 `wait` 都一样）都拿不到（`APP_JOB_CARD_BUSY`，`reason` `queued`）；要别的卡的执行不受影响。指名卡的执行要的是那几张卡，按规则选卡的执行要的是它节点上的每一张卡；`all_idle` 不等全部卡空闲，有任务的 `gpus.min` 张空闲就占下当时空闲的全部。
+- **推理不等任务。** 等卡不是预留：部署可以拿走等待中的执行想要的空闲卡，没有优先级，也不抢占任何东西。
+- **期限与上限。** 到期还没拿到卡以 `APP_JOB_WAIT_TIMEOUT` 失败；每个实例至多 32 个、全平台至多 1000 个等待中的执行（再多回 409 `APP_JOB_WAIT_LIMIT`）。等待中的执行可以随时取消，立即结束。
+- **看得见。** 执行的 `waiting_since`、`wait_deadline` 和 `wait_reason`（码与卡、节点，例如被别的任务执行占着，或排在更早的执行后面）说明它在等什么；发起表单的 `wait` 给出界限和现在等待的个数。
+
+### 进度
+
+任务运行时可以把进度写进 `$GPUWORKS_PROGRESS_FILE`（[进度文件](../reference/app-format.md#进度文件)：做到第几步、一共几步、估计还要多久、一句话和至多 8 个指标）。节点在文件变了时读它（至多每 5 秒一次），平台只保留每个 rank 最近的一份，在执行的 `progress_detail` 与 `ranks[].progress_detail` 里给出；完整的曲线请应用自己保存。`progress` 字段仍然只是拉镜像的进度。
+
+### 模型作为输入
+
+任务的 `type: model` 参数让表单选一个平台模型（`job-options` 的 `model_params` 列出可选的模型）。平台把模型的目录只读挂进容器的 `/gpuworks/models/<参数名>`，并设置 `<参数名>`、`<参数名>_PATH`、`<参数名>_NAME`。每个 rank 的节点都必须已经能读到模型的文件（节点的本地存储，或节点挂着的共享存储），判断方式与部署相同；读不到时回 409 `APP_JOB_MODEL_NOT_PRESENT`。**任务执行不下载模型**：先在模型页把模型下载或复制到要运行的节点上。发起表单带上 `?model=<参数>:<ID>` 时，读不到这个模型的节点标为不可执行（`reason` `model`）。执行的 `models` 记录用了哪个模型。
+
+### 模型作为输出
+
+声明了 `x-gpuworks.platform: [models]` 并被授予 `platform.models` 的应用（常驻服务或任务），可以经平台 API 把自己数据目录里的一个目录登记为平台模型（见[登记模型](../reference/app-format.md#登记模型)），例如训练任务结束前登记它的输出目录。模型出现在控制台的模型列表里，可以像别的模型一样部署；它记着登记它的实例和任务执行。应用可以列出、删除自己登记的模型（目录里的文件不动，有部署在用时不能删），删不了别人的。
 
 ### 执行分组
 
@@ -331,7 +354,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 ### 应用自己发起的执行
 
-声明了 `x-gpuworks.platform: [jobs]` 并被授予 `platform.jobs` 的应用，可以经平台 API 为自己的实例发起、列出、取消执行（见[应用格式](../reference/app-format.md#平台-api)）。这些执行与控制台发起的一样出现在列表里，`created_via` 为 `app`；应用转交了用户身份时 `created_by` 是那个用户，否则为 null；控制台发起的是 `console` 与当前登录的用户。一个实例经平台 API 发起、还没结束的执行至多 64 个。
+声明了 `x-gpuworks.platform: [jobs]` 并被授予 `platform.jobs` 的应用，可以经平台 API 为自己的实例发起、列出、取消执行（见[应用格式](../reference/app-format.md#平台-api)）。这些执行与控制台发起的一样出现在列表里，`created_via` 为 `app`；应用转交了用户身份时 `created_by` 是那个用户，否则为 null——除非执行所在分组的第一个执行（7 天内、同一个实例经平台 API 发起）带了用户，这时记为那个用户；控制台发起的是 `console` 与当前登录的用户。一个实例经平台 API 发起、还没结束的执行至多 64 个。
 
 ### 跨多个节点运行
 
@@ -350,6 +373,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 | 状态 | 含义 |
 |---|---|
+| `waiting` | 带等待发起，在等卡，什么都不占（见[等卡](#等卡)） |
 | `pending` | 节点还没有接手（节点离线时一直停在这里） |
 | `pulling` | 节点在拉镜像，`progress` 为 0 到 1 |
 | `running` | 容器在运行，`started_at` 是第一次看到它运行的时间 |
@@ -358,7 +382,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 | `failed` | 失败，`failure` 给出码、参数与英文说明 |
 | `canceled` | 被取消，`exit_code` 是容器的退出码（被 SIGTERM 结束通常是 143，被杀是 137） |
 
-`exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
+`exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变）、`APP_JOB_WAIT_TIMEOUT`（等卡到期）、`APP_JOB_MODEL_MOUNT_FAILED`（节点上模型目录不在了）、`APP_JOB_ENDPOINT_FAILED`（节点打不开执行的端点），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
 
 详细的结果留在应用的数据目录里，由应用自己的页面展示；平台记录退出码、日志和下面的结构化结果。任务声明了 `x-gpuworks.job.result_page` 时，每个任务执行带 `result_url`——控制台里展示这一次执行的页面 `/apps/open/<实例名>/<页面>?<参数>=<任务执行 ID>`，控制台的「查看结果」直接打开它；没有时为空串，「查看结果」打开实例。
 
@@ -366,17 +390,17 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 ### 日志
 
-`GET /api/v1/app-job-runs/{id}/logs` 以 SSE 推送容器日志（跨节点执行用 `?rank=N` 选 rank，默认 rank 0；执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：先是最后 200 行，运行中则继续跟随到容器退出。它与实例日志走同一条节点日志流。任务结束后容器保留在节点上，日志一直可读，直到任务执行被删除或被保留规则淘汰。容器在节点上不存在时（从未创建，例如镜像拉取失败；或已删除）回 404 `APP_JOB_LOGS_NONE`，控制台显示没有日志；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE`。
+`GET /api/v1/app-job-runs/{id}/logs` 以 SSE 推送容器日志（跨节点执行用 `?rank=N` 选 rank，默认 rank 0；执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：先是最后 200 行，运行中则继续跟随到容器退出。它与实例日志走同一条节点日志流。容器退出后，节点把它日志的最后 10 MiB 存进 agent 的状态目录，然后删掉容器（退出的容器会钉住旧镜像，让节点的镜像清不掉）；之后同一个路由读存下的日志（最后 200 行），回答与原来相同，直到任务执行被删除或被保留规则淘汰，存下的日志随之删除。容器在节点上不存在、也没有存下的日志时（从未创建，例如镜像拉取失败）回 404 `APP_JOB_LOGS_NONE`，控制台显示没有日志；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE`。
 
 ### 取消与删除
 
-- `POST /api/v1/app-job-runs/{id}/cancel`：要求取消。节点向容器发 SIGTERM，等宽限期（30 秒）后 SIGKILL，任务执行以 `canceled` 结束；跨节点执行取消所有 rank，全部结束后才结束。重复取消没有副作用；已结束的任务执行原样返回。节点还没接手（离线、或 agent 不能运行任务）时立即取消；跨节点执行中节点从未接手、现在也接不了的 rank 立即结束。
-- `DELETE /api/v1/app-job-runs/{id}`：删除已结束的任务执行，节点删掉它的容器与日志。没结束的返回 409 `APP_JOB_RUN_ACTIVE`，先取消。
+- `POST /api/v1/app-job-runs/{id}/cancel`：要求取消。节点向容器发 SIGTERM，等任务声明的宽限期（`cancel_grace_seconds`，默认 30 秒，执行上显示）后 SIGKILL，任务执行以 `canceled` 结束；等待中的执行立即取消；跨节点执行取消所有 rank，全部结束后才结束。重复取消没有副作用；已结束的任务执行原样返回。节点还没接手（离线、或 agent 不能运行任务）时立即取消；跨节点执行中节点从未接手、现在也接不了的 rank 立即结束。
+- `DELETE /api/v1/app-job-runs/{id}`：删除已结束的任务执行，节点删掉它的容器（如果还在）与存下的日志。没结束的返回 409 `APP_JOB_RUN_ACTIVE`，先取消。
 
 每个实例最多保留最近 200 个已结束的任务执行，发起新的时更早的连同容器一起删除。
 
 ### 节点离线、重启与重新导入
 
 - 节点离线时任务执行不迁移。节点 10 分钟内回来，任务照常结束并上报；超过 10 分钟没回来（或节点被删除），任务执行以 `APP_JOB_NODE_LOST` 失败并释放卡；跨节点执行中是那个 rank 以 `APP_JOB_NODE_LOST` 失败，其余 rank 被取消，执行随后失败并释放所有 rank 的卡。server 自己重启时，这 10 分钟从它重新开始观察算起。
-- agent 重启后按容器名（`gwjob-<任务执行 ID>`，跨节点执行的 rank 为 `gwjob-<任务执行 ID>-r<rank>`，所以一台主机上的两个逻辑节点能各跑同一个执行的一个 rank）认回它的任务：还在运行的接着等它结束，已经退出的上报退出码；一个已经建过容器的任务执行找不到容器时以 `APP_JOB_CONTAINER_LOST` 失败。同一个任务执行在节点上只建一次容器，绝不悄悄重跑。
-- 重新导入应用或换版本不影响已经在运行的任务执行；还没启动的按它创建时的版本启动，那个版本已不再保留时以 `APP_JOB_CONTENT_CHANGED` 失败，请重新发起。
+- agent 重启后按容器名（`gwjob-<任务执行 ID>`，跨节点执行的 rank 为 `gwjob-<任务执行 ID>-r<rank>`，所以一台主机上的两个逻辑节点能各跑同一个执行的一个 rank）认回它的任务：还在运行的接着等它结束，已经退出的上报退出码；容器已经在存下日志后删掉的，上报存下的结局；一个已经建过容器的任务执行找不到容器、也没有存下的结局时以 `APP_JOB_CONTAINER_LOST` 失败。同一个任务执行在节点上只建一次容器，绝不悄悄重跑。
+- 重新导入应用或换版本不影响已经在运行的任务执行；还没启动的（包括在等卡的）按它创建时的版本启动，那个版本已不再保留时以 `APP_JOB_CONTENT_CHANGED` 失败，请重新发起。

@@ -173,31 +173,33 @@ msg=$(nc -l -p "$MASTER_PORT"); echo "rank $NODE_RANK of $NNODES at $NODE_ADDR g
 	if err := managers[1].StreamLogs(context.Background(), id, false, &logs); err != nil || strings.Contains(logs.String(), "got:") {
 		t.Fatalf("rank 1's logs = %q, %v", logs.String(), err)
 	}
-	// Each rank's container is labelled with its rank and its agent, and
-	// removing the run on rank 0's agent removes rank 0's container only.
+	// Each rank's container exited and was removed once its agent kept its
+	// log (the labels, rank and agent, were what the agents found them by);
+	// removing the run on rank 0's agent removes rank 0's kept log only.
 	// (No orphan sweep here: it would look at every job container of this
 	// daemon, not only the test's.)
 	for rank := range managers {
-		out, err := exec.Command("docker", "inspect", "--format",
-			`{{index .Config.Labels "`+apps.LabelJobRank+`"}} {{index .Config.Labels "`+runtime.LabelStateDir+`"}}`,
-			apps.JobContainerName(id, rank, len(runs))).Output()
-		if err != nil || strings.TrimSpace(string(out)) != strconv.Itoa(rank)+" "+owners[rank] {
-			t.Fatalf("rank %d labels = %q, %v", rank, out, err)
+		name := apps.JobContainerName(id, rank, len(runs))
+		for deadline := time.Now().Add(20 * time.Second); exec.Command("docker", "inspect", name).Run() == nil; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("rank %d's exited container was not removed", rank)
+			}
 		}
 	}
 	managers[0].ApplyJobRunsSync(context.Background(), nil, false)
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		gone, err := driver.Status(context.Background(), apps.JobContainerName(id, 0, len(runs)))
-		kept, err2 := driver.Status(context.Background(), apps.JobContainerName(id, 1, len(runs)))
-		if err != nil || err2 != nil || !kept.Exists {
-			t.Fatalf("after rank 0's removal: rank 1 %+v, %v %v", kept, err, err2)
+		var gone, kept bytes.Buffer
+		goneErr := managers[0].StreamLogsAnswered(context.Background(), id, false, &gone)
+		keptErr := managers[1].StreamLogsAnswered(context.Background(), id, false, &kept)
+		if keptErr != nil || !strings.HasPrefix(kept.String(), "{}\n") {
+			t.Fatalf("after rank 0's removal: rank 1's log %q, %v", kept.String(), keptErr)
 		}
-		if !gone.Exists {
+		if strings.HasPrefix(gone.String(), `{"code":"`+proto.ErrorAppJobLogsNone+`"`) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("rank 0's container outlived its removal")
+			t.Fatalf("rank 0's log outlived its removal: %q %v", gone.String(), goneErr)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

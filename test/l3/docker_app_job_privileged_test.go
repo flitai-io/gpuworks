@@ -75,7 +75,9 @@ func TestDockerPrivilegedJobRun(t *testing.T) {
 	}
 	// The job mounts a tmpfs; it writes whether that worked as its result
 	// and exits by it.
-	script := `mkdir -p /tmp/m; if mount -t tmpfs none /tmp/m 2>/dev/null; then v=pass; c=0; else v=fail; c=1; fi; ` +
+	// It lingers a moment first, so the container can be inspected while it
+	// runs: an exited job's container is removed once its log is kept.
+	script := `sleep 2; mkdir -p /tmp/m; if mount -t tmpfs none /tmp/m 2>/dev/null; then v=pass; c=0; else v=fail; c=1; fi; ` +
 		`printf '{"schema":1,"verdict":"%s","checks":[{"id":"mount","status":"%s","entity":{"kind":"node"}}]}' "$v" "$v" > "$GPUWORKS_RESULT_FILE.tmp" && ` +
 		`mv "$GPUWORKS_RESULT_FILE.tmp" "$GPUWORKS_RESULT_FILE"; exit $c`
 	run := func(privileged bool) proto.AppJobRun {
@@ -86,6 +88,16 @@ func TestDockerPrivilegedJobRun(t *testing.T) {
 	}
 	privileged, plain := run(true), run(false)
 	m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{privileged, plain}, false)
+	inspected := ""
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline) && inspected == ""; time.Sleep(100 * time.Millisecond) {
+		out, err := exec.Command("docker", "inspect", "--format", "{{.HostConfig.Privileged}}", apps.JobContainerName(privileged.ID, 0, 0)).CombinedOutput()
+		if err == nil {
+			inspected = string(out)
+		}
+	}
+	if inspected != "true\n" {
+		t.Fatalf("docker inspect of the privileged container: %q", inspected)
+	}
 
 	verdict := func(st proto.AppJobRunStatus) string {
 		var r struct {
@@ -101,9 +113,5 @@ func TestDockerPrivilegedJobRun(t *testing.T) {
 	}
 	if st := final(plain.ID); st.State != proto.AppJobFailed || st.Code != proto.ErrorAppJobExited || verdict(st) != "fail" {
 		t.Fatalf("unprivileged run = %+v %s", st, st.ResultFile)
-	}
-	out, err := exec.Command("docker", "inspect", "--format", "{{.HostConfig.Privileged}}", apps.JobContainerName(privileged.ID, 0, 0)).CombinedOutput()
-	if err != nil || string(out) != "true\n" {
-		t.Fatalf("docker inspect of the privileged container: %q %v", out, err)
 	}
 }

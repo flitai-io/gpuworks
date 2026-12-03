@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,7 +35,14 @@ type fakeParties map[string]apps.CallParty
 
 func (f fakeParties) CallPartyByID(id string) (apps.CallParty, bool) {
 	p, ok := f[id]
-	return p, ok
+	return p, ok && p.RunID == ""
+}
+
+// RunParty is a run's party, kept under the run's ID while the run has not
+// ended (a test deletes it to end the run).
+func (f fakeParties) RunParty(runID, node string) (apps.CallParty, bool) {
+	p, ok := f[runID]
+	return p, ok && p.RunID == runID && p.NodeUUID == node
 }
 
 // fakeJobs records each call as "method instance args" and answers what
@@ -56,8 +64,16 @@ func (f *fakeJobs) record(s string) error {
 func (f *fakeJobs) PlatformNodes(_ context.Context, id string) ([]dto.AppPlatformNode, error) {
 	return []dto.AppPlatformNode{{NodeUUID: nodeUUID, GPUs: []dto.AppPlatformGPU{}, NetworkGroups: []string{}}}, f.record("nodes " + id)
 }
-func (f *fakeJobs) JobOptions(_ context.Context, id, job string) (dto.AppJobOptions, error) {
-	return dto.AppJobOptions{}, f.record("options " + id + " " + job)
+func (f *fakeJobs) JobOptionsForModels(_ context.Context, id, job string, chosen []string) (dto.AppJobOptions, error) {
+	chosenModels, err := apps.ChosenModels(chosen)
+	if err != nil {
+		return dto.AppJobOptions{}, err
+	}
+	models := ""
+	for k, v := range chosenModels {
+		models += " " + k + ":" + strconv.FormatUint(uint64(v), 10)
+	}
+	return dto.AppJobOptions{}, f.record("options " + id + " " + job + models)
 }
 func (f *fakeJobs) PlatformCreateJobRun(_ context.Context, id string, req dto.AppJobRunCreateRequest, user uint) (dto.AppJobRun, error) {
 	f.mu.Lock()
@@ -66,7 +82,11 @@ func (f *fakeJobs) PlatformCreateJobRun(_ context.Context, id string, req dto.Ap
 	return dto.AppJobRun{ID: "jobrun-000000000001", Group: req.Group}, f.record("create " + id + " " + req.Job)
 }
 func (f *fakeJobs) JobRuns(_ context.Context, id string, q dto.AppJobRunQuery) ([]dto.AppJobRun, error) {
-	return nil, f.record("list " + id + " " + q.Group + " " + strings.Join(q.States, ","))
+	full := ""
+	if q.FullResults {
+		full = " full"
+	}
+	return nil, f.record("list " + id + " " + q.Group + " " + strings.Join(q.States, ",") + full)
 }
 func (f *fakeJobs) PlatformJobRun(_ context.Context, id, run string) (dto.AppJobRun, error) {
 	return dto.AppJobRun{ID: run}, f.record("get " + id + " " + run)
@@ -80,8 +100,25 @@ func (f *fakeJobs) PlatformDeleteJobRun(_ context.Context, id, run string) error
 func (f *fakeJobs) PlatformJobRunNodeUUID(_ context.Context, id, run string, rank int) (string, error) {
 	return nodeUUID, f.record("logs " + id + " " + run)
 }
-func (f *fakeJobs) JobRunGroup(_ context.Context, id, group string) (dto.AppJobRunGroup, error) {
-	return dto.AppJobRunGroup{Group: group}, f.record("group " + id + " " + group)
+func (f *fakeJobs) WaitJobRunGroup(_ context.Context, id, group, since string, wait time.Duration) (dto.AppJobRunGroup, error) {
+	extra := ""
+	if since != "" || wait > 0 {
+		extra = " " + since + " " + wait.String()
+	}
+	return dto.AppJobRunGroup{Group: group}, f.record("group " + id + " " + group + extra)
+}
+
+// fakeModels records each call as fakeJobs does.
+type fakeModels struct{ jobs *fakeJobs }
+
+func (f fakeModels) PlatformRegisterModel(_ context.Context, id string, req dto.AppPlatformModelRequest) (dto.AppPlatformModel, error) {
+	return dto.AppPlatformModel{ID: 9, Name: req.Name}, f.jobs.record("register-model " + id + " " + req.SourcePath + " " + req.JobRunID)
+}
+func (f fakeModels) PlatformModels(_ context.Context, id string) ([]dto.AppPlatformModel, error) {
+	return nil, f.jobs.record("models " + id)
+}
+func (f fakeModels) PlatformDeleteModel(_ context.Context, id string, model uint) error {
+	return f.jobs.record("delete-model " + id + " " + strconv.FormatUint(uint64(model), 10))
 }
 func (f *fakeJobs) CancelJobRunGroup(_ context.Context, id, group string) (dto.AppJobRunGroupCancel, error) {
 	return dto.AppJobRunGroupCancel{Canceled: []string{}}, f.record("cancel-group " + id + " " + group)
@@ -124,7 +161,7 @@ func newRig(t *testing.T) *rig {
 	party := apps.CallParty{EntryTarget: apps.EntryTarget{ID: instID, Name: instName, NodeUUID: nodeUUID, Generation: 3}, App: "suite", Platform: true}
 	r := &rig{jobs: &fakeJobs{}, logs: &bytes.Buffer{}, token: keys.Token(instID, 3), party: party, parties: fakeParties{instID: party}}
 	identity := appentry.NewIdentityKeys(master)
-	r.h = New(Options{Parties: r.parties, Jobs: r.jobs, Logs: fakeLogs{lines: []string{"one", "two", "three"}}, Keys: keys,
+	r.h = New(Options{Parties: r.parties, Jobs: r.jobs, Models: fakeModels{r.jobs}, Logs: fakeLogs{lines: []string{"one", "two", "three"}}, Keys: keys,
 		Identity: identity.Secret, Log: slog.New(slog.NewTextHandler(r.logs, nil))})
 	return r
 }

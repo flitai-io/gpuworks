@@ -33,6 +33,12 @@ type Values struct {
 	// instance's job runs.
 	PlatformURL   string
 	PlatformToken string
+	// ConsoleURL is the console's external base URL ("" when unknown).
+	ConsoleURL string
+	// Models are the models a job's model parameters were given, by
+	// parameter name: what NAME_PATH and NAME_NAME resolve to. A parameter
+	// without a model resolves them to "".
+	Models map[string]ModelValue
 	// Rank holds the rank variables of one rank of a multi-node run. Nil
 	// leaves every reference to one at its written default (a one-node run),
 	// and a service that is not a multi-node job ignores it.
@@ -73,8 +79,17 @@ func (v Values) lookup(name string) string {
 		return v.PlatformURL
 	case VarPlatformToken:
 		return v.PlatformToken
+	case VarConsoleURL:
+		return v.ConsoleURL
 	}
 	return ""
+}
+
+// ModelValue is the model one model parameter of a run was given: the path
+// its directory is mounted at in the container and its name.
+type ModelValue struct {
+	Path string
+	Name string
 }
 
 // Resolved is a service with every template substituted: what a node runs.
@@ -123,7 +138,7 @@ func (s *Spec) Resolve(service string, v Values, params map[string]string) (Reso
 	}
 	jobParams := resolveParams(&ps, svc, params)
 	for _, name := range svc.platformVariables() {
-		if values[name] == "" {
+		if values[name] == "" && !optionalPlatformValue(name) {
 			ps.add(nil, "", CodePlatformValueMissing, "the service uses ${"+name+"} but no value was given for it", "variable", name)
 		}
 	}
@@ -132,6 +147,12 @@ func (s *Spec) Resolve(service string, v Values, params map[string]string) (Reso
 	}
 	for k, val := range jobParams {
 		values[k] = val
+	}
+	if svc.Job != nil {
+		for _, mp := range svc.Job.ModelParams() {
+			m := v.Models[mp.Name]
+			values[ModelPathVariable(mp.Name)], values[ModelNameVariable(mp.Name)] = m.Path, m.Name
+		}
 	}
 	lookup := func(name string) (string, bool) {
 		val, ok := values[name]

@@ -69,6 +69,23 @@ type appJobRunCardV261 struct {
 
 func (appJobRunCardV261) TableName() string { return "app_job_run_cards_v261" }
 
+// appJobRunRankV261 is app_job_run_ranks as migration 261 created it;
+// migration 268 adds the wait, endpoint and progress columns.
+type appJobRunRankV261 struct {
+	RunID      string `gorm:"primaryKey;size:24;index:idx_app_job_run_ranks_node,priority:2"`
+	NodeRank   int    `gorm:"column:node_rank;primaryKey;autoIncrement:false"`
+	NodeID     uint   `gorm:"not null;index:idx_app_job_run_ranks_node,priority:1"`
+	State      string `gorm:"size:16;not null"`
+	ExitCode   *int
+	Code       string `gorm:"size:64;not null;default:''"`
+	Message    string `gorm:"size:512;not null;default:''"`
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	UpdatedAt  time.Time
+}
+
+func (appJobRunRankV261) TableName() string { return "app_job_run_ranks" }
+
 // addAppJobRunRanks gives job runs ranks (ADR 0114): app_job_run_ranks, one
 // row per node of a run; the rank in each card's key; the master port and
 // the failed rank on the run, with the partial unique index that holds a
@@ -89,7 +106,7 @@ func addAppJobRunRanks(db *gorm.DB) error {
 	if err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_app_job_runs_master_port ON app_job_runs(node_id, master_port) WHERE master_port > 0 AND finished_at IS NULL`).Error; err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(&AppJobRunRank{}); err != nil {
+	if err := db.AutoMigrate(&appJobRunRankV261{}); err != nil {
 		return err
 	}
 	if !db.Migrator().HasColumn("app_job_run_cards", "node_rank") {

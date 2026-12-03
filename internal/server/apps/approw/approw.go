@@ -142,11 +142,15 @@ type NewInstance struct {
 	UserID uint
 }
 
-// Node is what apps need of a node.
+// Node is what apps need of a node. ServerURL is the server address its
+// agent was installed to reach ("" when none was recorded, as for a node
+// the server dials): the console's external base URL as the server knows
+// it (${GPUWORKS_CONSOLE_URL}).
 type Node struct {
-	ID   uint
-	UUID string
-	Name string
+	ID        uint
+	UUID      string
+	Name      string
+	ServerURL string
 }
 
 // Storage is what apps need of a storage. Default is the storage new

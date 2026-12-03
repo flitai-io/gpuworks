@@ -260,6 +260,7 @@ func (m *Manager) cleanupJobOrphans(ctx context.Context) error {
 		held[id] = true
 	}
 	m.jobs.mu.Unlock()
+	m.sweepJobFiles(held)
 	var failures []string
 	for _, name := range names {
 		id, isRun := jobRunOfContainer(name)

@@ -79,7 +79,8 @@
     "int": "整数",
     "number": "数值",
     "bool": "是/否",
-    "enum": "选项"
+    "enum": "选项",
+    "model": "模型"
   },
   "storageReason": {
     "disabled": "已停用",
@@ -506,13 +507,17 @@
     "APP_RANK_DEFAULT": "{{variable}} 的默认值必须是 {{want}}，这样直接 docker compose 运行才是单节点，不能是 {{written}}。",
     "APP_PARAM_NAME_RANK_VARIABLE": "{{param}} 是平台在多节点运行时设置的变量，请换一个参数名。",
     "APP_JOB_RESULT_PAGE_UNKNOWN": "任务 {{job}} 的 result_page {{page}} 不是常驻服务 web.pages 里的页面。",
+    "APP_JOB_CANCEL_GRACE_RANGE": "cancel_grace_seconds {{value}} 必须在 {{min}} 到 {{max}} 之间。",
+    "APP_PARAM_MODEL_FIELD": "{{param}}：模型参数不能写 {{field}}，模型在发起表单里选。",
+    "APP_PARAM_MODEL_VARIABLE": "{{variable}} 是模型参数 {{param}} 派生的变量名，请给另一个参数改名。",
+    "APP_PARAM_MODEL_PAGE": "{{param}}：页面参数不能是模型，只有任务参数可以。",
     "APP_JOB_RESULT_PAGE_PARAMS": "任务 {{job}}：页面 {{page}} 要恰好有一个必填的字符串参数，用来接收执行 ID。",
     "APP_SHM_SIZE_INVALID": "shm_size {{value}} 不是合法的大小，请写字节数，或整数加 b、k、m、g、kb、mb、gb，如 1g。",
     "APP_SHM_SIZE_RANGE": "shm_size {{value}} 必须大于 0 且不超过 {{max}}。",
     "APP_PARAM_NAME": "{{param}} 必须是环境变量名（[A-Z][A-Z0-9_]*）。",
     "APP_PARAM_NAME_RESERVED": "{{param}}：以 GPUWORKS_ 开头的名字留给平台。",
     "APP_PARAM_DUPLICATE": "参数 {{param}} 声明了两次。",
-    "APP_PARAM_TYPE": "{{param}}：类型 {{type}} 必须是 string、int、number、bool 或 enum。",
+    "APP_PARAM_TYPE": "{{param}}：类型 {{type}} 必须是 string、int、number、bool、enum 或 model。",
     "APP_PARAM_DEFAULT": "{{param}}：默认值 {{value}} 不是合法的 {{type}}。",
     "APP_PARAM_DEFAULT_RANGE": "{{param}}：默认值 {{value}} 不在 {{min}} 到 {{max}} 之间。",
     "APP_PARAM_RANGE_TYPE": "{{param}}：min 和 max 只适用于 int 和 number 参数，不适用于 {{type}}。",
@@ -541,7 +546,7 @@
     "APP_PARAM_VALUE_OPTION": "{{value}} 不在 {{param}} 的选项里。",
     "APP_PLATFORM_VALUE_MISSING": "没有为 {{variable}} 提供值。",
     "APP_PLATFORM_EMPTY": "platform 没有列出任何平台 API，删掉它即可。",
-    "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} 不是平台 API，只有 {{allowed}}。",
+    "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} 不是平台 API，平台 API 有 {{allowed}}。",
     "APP_PLATFORM_MEMBER_DUPLICATE": "{{member}} 列了两次。",
     "APP_GPUS_VENDOR": "这里不能用厂商 {{vendor}}（{{reason}}）。",
     "APP_GPUS_MEMORY": "min_memory_gib 必须是 0 或更大，而不是 {{value}}。",
@@ -582,6 +587,14 @@
     "privileged": {
       "name": "特权容器",
       "risk": "容器能看到宿主机的所有设备，并能修改宿主机。"
+    },
+    "platform.models": {
+      "name": "登记模型",
+      "risk": "把自己数据目录里的目录登记为平台模型，之后任何人都能部署。"
+    },
+    "rdma": {
+      "name": "任务使用 RDMA 设备",
+      "risk": "任务容器拿到节点的 RDMA 设备、不受限的锁定内存和 IPC_LOCK 权限。"
     },
     "data": {
       "name": "存储上的数据",

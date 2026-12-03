@@ -148,7 +148,14 @@ type Options struct {
 	// Images lists installed apps' images in the image catalog; nil lists
 	// none.
 	Images ImageRegistrar
-	Log    *slog.Logger
+	// RunTokens derives a job run's endpoint tokens (RunTokens); nil gives
+	// none.
+	RunTokens func(runID string) RunTokens
+	// RDMADockerArgs are the container options that give a container the
+	// node's RDMA devices (the ones a multi-node rank gets on a host RDMA
+	// network), for a job that declares rdma: true.
+	RDMADockerArgs []string
+	Log            *slog.Logger
 }
 
 // Service is apps behind the management API, the hub and the gateway.
@@ -168,6 +175,12 @@ type Service struct {
 	// platform token.
 	callTokens     func(instanceID string, generation int64) string
 	platformTokens func(instanceID string, generation int64) string
+	// runTokenFn derives a job run's endpoint tokens; rdmaArgs give a job's
+	// container the node's RDMA devices.
+	runTokenFn func(runID string) RunTokens
+	rdmaArgs   []string
+	// models registers directories of apps' data as platform models.
+	models ModelRegistrar
 
 	// specs are the parsed compose files of the installed apps.
 	specs specCache
@@ -201,7 +214,8 @@ func New(o Options) *Service {
 	}
 	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ranks: o.Ranks, ports: ports, log: o.Log,
 		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken, platformTokens: o.PlatformToken,
-		platform: o.Platform, indexes: o.Indexes, httpClient: o.HTTP, images: o.Images}
+		platform: o.Platform, indexes: o.Indexes, httpClient: o.HTTP, images: o.Images,
+		runTokenFn: o.RunTokens, rdmaArgs: slices.Clone(o.RDMADockerArgs)}
 }
 
 // SetPorts sets the node ports new instances are given (a harness's own

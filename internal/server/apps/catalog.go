@@ -145,6 +145,28 @@ func (s *Service) ofDigest(app approw.App, digest string) (approw.App, *appspec.
 	return s.atVersion(app, v)
 }
 
+// ofRunAt is the content run was created from: inst's version when that
+// is the run's (by digest), else the app's kept version with the run's
+// digest (a run created before an upgrade keeps the content it was created
+// with, whether it waited for its cards or not); approw.ErrVersionNotKept
+// when the app no longer keeps it.
+func (s *Service) ofRunAt(inst approw.Instance, run approw.JobRun) (approw.App, *appspec.Spec, error) {
+	app, spec, err := s.ofInstance(inst)
+	if err == nil && app.Digest != run.ContentDigest {
+		return s.ofDigest(app, run.ContentDigest)
+	}
+	return app, spec, err
+}
+
+// ofJobRun is ofRunAt with the run's instance read.
+func (s *Service) ofJobRun(run approw.JobRun) (approw.App, *appspec.Spec, error) {
+	inst, err := s.store.AppInstanceByID(run.InstanceID)
+	if err != nil {
+		return approw.App{}, nil, err
+	}
+	return s.ofRunAt(inst, run)
+}
+
 // atVersion is app with v's content in place of its current version's.
 func (s *Service) atVersion(app approw.App, v approw.Version) (approw.App, *appspec.Spec, error) {
 	app.Compose, app.VersionID, app.Version, app.Digest, app.Origin, app.Repository = v.Compose, v.ID, v.Version, v.Digest, v.Origin, v.Repository

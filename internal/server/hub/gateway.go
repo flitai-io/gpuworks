@@ -60,7 +60,7 @@ type gatewayStream interface {
 // node's stream slots.
 func (s *Session) serveGateway(hdr proto.StreamHeader, conn gatewayStream) {
 	handler := s.hub.gatewayHandler()
-	if handler == nil || !proto.ValidAppID(hdr.Ref) {
+	if handler == nil || (!proto.ValidAppID(hdr.Ref) && !proto.ValidAppJobRunID(hdr.Ref)) {
 		s.hub.log.Debug("refuse gateway stream", "node", s.NodeUUID, "ref", hdr.Ref)
 		_ = conn.Reset()
 		return

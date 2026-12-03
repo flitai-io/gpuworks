@@ -79,7 +79,8 @@
     "int": "Integer",
     "number": "Number",
     "bool": "Yes/no",
-    "enum": "Choice"
+    "enum": "Choice",
+    "model": "Model"
   },
   "storageReason": {
     "disabled": "disabled",
@@ -506,13 +507,17 @@
     "APP_RANK_DEFAULT": "{{variable}} must default to {{want}} so that plain docker compose runs one node, not {{written}}.",
     "APP_PARAM_NAME_RANK_VARIABLE": "{{param}} is a variable the platform sets for multi-node runs; choose another parameter name.",
     "APP_JOB_RESULT_PAGE_UNKNOWN": "Job {{job}}: result_page {{page}} is not a page of the resident service's web.pages.",
+    "APP_JOB_CANCEL_GRACE_RANGE": "cancel_grace_seconds {{value}} must be from {{min}} to {{max}}.",
+    "APP_PARAM_MODEL_FIELD": "{{param}}: a model parameter takes no {{field}}; the run form picks a model.",
+    "APP_PARAM_MODEL_VARIABLE": "{{variable}} is the name model parameter {{param}} derives; rename the other parameter.",
+    "APP_PARAM_MODEL_PAGE": "{{param}}: a page parameter cannot take a model; only a job parameter can.",
     "APP_JOB_RESULT_PAGE_PARAMS": "Job {{job}}: page {{page}} must take exactly one parameter, a required string, for the run ID.",
     "APP_SHM_SIZE_INVALID": "shm_size {{value}} is not a size; write bytes, or a whole number with b, k, m, g, kb, mb or gb, such as 1g.",
     "APP_SHM_SIZE_RANGE": "shm_size {{value}} must be above 0 and at most {{max}}.",
     "APP_PARAM_NAME": "{{param}} must be an environment variable name ([A-Z][A-Z0-9_]*).",
     "APP_PARAM_NAME_RESERVED": "{{param}}: names starting with GPUWORKS_ belong to the platform.",
     "APP_PARAM_DUPLICATE": "Parameter {{param}} is declared twice.",
-    "APP_PARAM_TYPE": "{{param}}: type {{type}} must be string, int, number, bool or enum.",
+    "APP_PARAM_TYPE": "{{param}}: type {{type}} must be string, int, number, bool, enum or model.",
     "APP_PARAM_DEFAULT": "{{param}}: the default {{value}} is not a valid {{type}}.",
     "APP_PARAM_DEFAULT_RANGE": "{{param}}: the default {{value}} is outside {{min}} to {{max}}.",
     "APP_PARAM_RANGE_TYPE": "{{param}}: min and max apply to int and number parameters only, not {{type}}.",
@@ -541,7 +546,7 @@
     "APP_PARAM_VALUE_OPTION": "{{value}} is not one of the options of {{param}}.",
     "APP_PLATFORM_VALUE_MISSING": "No value was given for {{variable}}.",
     "APP_PLATFORM_EMPTY": "platform lists no platform API; leave it out.",
-    "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} is not a platform API; only {{allowed}} is.",
+    "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} is not a platform API; the platform APIs are {{allowed}}.",
     "APP_PLATFORM_MEMBER_DUPLICATE": "{{member}} is listed twice.",
     "APP_GPUS_VENDOR": "{{vendor}} is not a usable vendor here ({{reason}}).",
     "APP_GPUS_MEMORY": "min_memory_gib must be 0 or more, not {{value}}.",
@@ -582,6 +587,14 @@
     "privileged": {
       "name": "Privileged containers",
       "risk": "Its containers see every device of the host and can change the host."
+    },
+    "platform.models": {
+      "name": "Register models",
+      "risk": "It registers directories of its data as platform models, which anyone can then deploy."
+    },
+    "rdma": {
+      "name": "RDMA devices for jobs",
+      "risk": "Its job containers get the node's RDMA devices, unlimited locked memory and IPC_LOCK."
     },
     "data": {
       "name": "Data on a storage",

@@ -34,21 +34,32 @@ import (
 // Parties says who an instance is: the caller a gateway stream names.
 type Parties interface {
 	CallPartyByID(id string) (apps.CallParty, bool)
+	// RunParty is the instance a job run's endpoint acts as (false once
+	// the run ended, or for a node that holds no rank of it).
+	RunParty(runID, nodeUUID string) (apps.CallParty, bool)
 }
 
 // Jobs are the job run methods an app reaches, each scoped to its own
 // instance (apps.Service).
 type Jobs interface {
 	PlatformNodes(ctx context.Context, instanceID string) ([]dto.AppPlatformNode, error)
-	JobOptions(ctx context.Context, instanceID, job string) (dto.AppJobOptions, error)
+	JobOptionsForModels(ctx context.Context, instanceID, job string, models []string) (dto.AppJobOptions, error)
 	PlatformCreateJobRun(ctx context.Context, instanceID string, req dto.AppJobRunCreateRequest, userID uint) (dto.AppJobRun, error)
 	JobRuns(ctx context.Context, instanceID string, q dto.AppJobRunQuery) ([]dto.AppJobRun, error)
 	PlatformJobRun(ctx context.Context, instanceID, id string) (dto.AppJobRun, error)
 	PlatformCancelJobRun(ctx context.Context, instanceID, id string) (dto.AppJobRun, error)
 	PlatformDeleteJobRun(ctx context.Context, instanceID, id string) error
 	PlatformJobRunNodeUUID(ctx context.Context, instanceID, id string, rank int) (string, error)
-	JobRunGroup(ctx context.Context, instanceID, group string) (dto.AppJobRunGroup, error)
+	WaitJobRunGroup(ctx context.Context, instanceID, group, since string, wait time.Duration) (dto.AppJobRunGroup, error)
 	CancelJobRunGroup(ctx context.Context, instanceID, group string) (dto.AppJobRunGroupCancel, error)
+}
+
+// Models are the model methods an app reaches (x-gpuworks.platform:
+// [models]), each scoped to its own instance (apps.Service).
+type Models interface {
+	PlatformRegisterModel(ctx context.Context, instanceID string, req dto.AppPlatformModelRequest) (dto.AppPlatformModel, error)
+	PlatformModels(ctx context.Context, instanceID string) ([]dto.AppPlatformModel, error)
+	PlatformDeleteModel(ctx context.Context, instanceID string, id uint) error
 }
 
 // Logs opens the container logs of a job run's rank on its node (the hub's
@@ -88,6 +99,31 @@ func (k Keys) Token(instanceID string, generation int64) string {
 	return TokenPrefix + hex.EncodeToString(m.Sum(nil))
 }
 
+// RunToken is job run runID's platform token: TokenPrefix +
+// hex(HMAC-SHA256(root, "app-platform-run:<run ID>")). It works while the
+// run has not ended. Empty without a root.
+func (k Keys) RunToken(runID string) string { return k.derive(TokenPrefix, "app-platform-run:"+runID) }
+
+// RunGatewayKeyPrefix starts a job run's gateway key.
+const RunGatewayKeyPrefix = "sk-gwjob-"
+
+// RunGatewayKey is job run runID's key to the model gateway on its
+// endpoint: RunGatewayKeyPrefix + hex(HMAC-SHA256(root,
+// "app-job-gateway:<run ID>")). The gateway admits it only for that run
+// while it has not ended, and calls the models as the run's instance.
+func (k Keys) RunGatewayKey(runID string) string {
+	return k.derive(RunGatewayKeyPrefix, "app-job-gateway:"+runID)
+}
+
+func (k Keys) derive(prefix, label string) string {
+	if len(k.root) == 0 {
+		return ""
+	}
+	m := hmac.New(sha256.New, k.root)
+	m.Write([]byte(label))
+	return prefix + hex.EncodeToString(m.Sum(nil))
+}
+
 // Limits of the platform API, per instance.
 const (
 	// RequestsPerSecond and RequestBurst bound how fast one instance calls
@@ -104,6 +140,7 @@ const (
 type Options struct {
 	Parties Parties
 	Jobs    Jobs
+	Models  Models
 	Logs    Logs
 	Keys    Keys
 	// Identity is an instance's identity secret: what a forwarded
@@ -116,6 +153,7 @@ type Options struct {
 type Handler struct {
 	parties  Parties
 	jobs     Jobs
+	models   Models
 	logs     Logs
 	keys     Keys
 	identity func(instanceID string) string
@@ -138,7 +176,7 @@ func New(o Options) *Handler {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	h := &Handler{parties: o.Parties, jobs: o.Jobs, logs: o.Logs, keys: o.Keys, identity: o.Identity, log: o.Log, now: time.Now,
+	h := &Handler{parties: o.Parties, jobs: o.Jobs, models: o.Models, logs: o.Logs, keys: o.Keys, identity: o.Identity, log: o.Log, now: time.Now,
 		rates: map[string]*bucket{}}
 	h.mux = h.routes()
 	return h
@@ -170,9 +208,12 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, from apps.CallFr
 		h.log.Info("app platform call", "instance", from.InstanceID, "route", route, "method", r.Method,
 			"status", rw.statusCode(), "duration_ms", h.now().Sub(started).Seconds()*1000)
 	}()
-	party, ok := h.parties.CallPartyByID(from.InstanceID)
+	party, ok := h.party(from)
 	want := ""
-	if ok && party.NodeUUID == from.NodeUUID {
+	switch {
+	case ok && party.RunID != "":
+		want = h.keys.RunToken(party.RunID)
+	case ok && party.NodeUUID == from.NodeUUID:
 		want = h.keys.Token(party.ID, party.Generation)
 	}
 	presented, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -180,14 +221,8 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, from apps.CallFr
 		writeError(rw, http.StatusUnauthorized, messages.ErrorAppPlatformTokenInvalid, "missing or invalid platform token", nil)
 		return
 	}
-	if !party.Platform {
-		if slices.Contains(party.Ungranted, appspec.CapPlatformJobs) {
-			writeError(rw, http.StatusForbidden, messages.ErrorAppGrantMissing, "app "+party.App+" was not granted the platform API",
-				map[string]any{"app": party.App, "capability": appspec.CapPlatformJobs})
-			return
-		}
-		writeError(rw, http.StatusForbidden, messages.ErrorAppPlatformNotPermitted,
-			"instance "+party.Name+" does not declare x-gpuworks.platform: [jobs]", map[string]any{"name": party.Name})
+	if refused := memberRefusal(party, r.URL.Path); refused != nil {
+		writeError(rw, refused.status, refused.code, refused.message, refused.params)
 		return
 	}
 	if !h.admit(party.ID) {
@@ -205,6 +240,49 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, from apps.CallFr
 		route = "unknown"
 	}
 	h.mux.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller{party: party})))
+}
+
+// party is who a request is from: the instance whose endpoint it came
+// through, or the instance a job run's endpoint acts as.
+func (h *Handler) party(from apps.CallFrom) (apps.CallParty, bool) {
+	if from.RunID != "" {
+		return h.parties.RunParty(from.RunID, from.NodeUUID)
+	}
+	return h.parties.CallPartyByID(from.InstanceID)
+}
+
+type refusal struct {
+	status  int
+	code    string
+	message string
+	params  map[string]any
+}
+
+// modelsPrefix starts the routes of the models member.
+const modelsPrefix = apps.PlatformPathPrefix + "/v1/models"
+
+// memberRefusal refuses a request to a platform API member the caller does
+// not declare on its service, or was not granted: models below
+// modelsPrefix, jobs everywhere else.
+func memberRefusal(party apps.CallParty, path string) *refusal {
+	member, capability, allowed := appspec.PlatformJobs, appspec.CapPlatformJobs, party.Platform
+	if path == modelsPrefix || strings.HasPrefix(path, modelsPrefix+"/") {
+		member, capability, allowed = appspec.PlatformModels, appspec.CapPlatformModels, party.PlatformModels
+	}
+	if allowed {
+		return nil
+	}
+	declared := slices.Contains(party.DeclaresPlatform, member)
+	if declared || (party.RunID == "" && slices.Contains(party.Ungranted, capability)) {
+		return &refusal{http.StatusForbidden, messages.ErrorAppGrantMissing, "app " + party.App + " was not granted " + capability,
+			map[string]any{"app": party.App, "capability": capability}}
+	}
+	code := messages.ErrorAppPlatformNotPermitted
+	if member == appspec.PlatformModels {
+		code = messages.ErrorAppPlatformModelsNotPermitted
+	}
+	return &refusal{http.StatusForbidden, code, "instance " + party.Name + " does not declare x-gpuworks.platform: [" + member + "]",
+		map[string]any{"name": party.Name}}
 }
 
 // admit takes a token from the instance's bucket.

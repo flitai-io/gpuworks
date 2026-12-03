@@ -2,6 +2,7 @@ package appspec
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -71,12 +72,14 @@ func (p *parser) parseCapabilities(f keyValue) capabilities {
 	return c
 }
 
-// applyCapabilities sets what the service declared; web, sandbox, api,
-// calls and platform belong to the resident service only, and api needs web.
+// applyCapabilities sets what the service declared; web, sandbox and api
+// belong to the resident service only, and api needs web. gateway, calls
+// and platform are any service's: a job's run reaches them through an
+// endpoint of its own.
 func (d *serviceDraft) applyCapabilities(p *parser) {
-	d.svc.Gateway = d.caps.gateway
+	d.svc.Gateway, d.svc.Calls, d.svc.Platform = d.caps.gateway, d.caps.calls, d.caps.platform
 	if d.job {
-		for _, kv := range []*keyValue{d.caps.webKV, d.caps.sandbox, d.caps.apiKV, d.caps.callsKV, d.caps.platformKV} {
+		for _, kv := range []*keyValue{d.caps.webKV, d.caps.sandbox, d.caps.apiKV} {
 			if kv != nil {
 				p.add(kv.knode, kv.path, CodeResidentOnly, kv.key+" is a capability of the resident service; a job has none", "field", kv.key)
 			}
@@ -84,7 +87,7 @@ func (d *serviceDraft) applyCapabilities(p *parser) {
 		return
 	}
 	d.svc.Web = d.caps.web
-	d.svc.APIs, d.svc.Calls, d.svc.Platform = d.caps.apis, d.caps.calls, d.caps.platform
+	d.svc.APIs = d.caps.apis
 	if kv := d.caps.apiKV; kv != nil && d.caps.webKV == nil {
 		p.add(kv.knode, kv.path, CodeAPIWithoutWeb, "api needs x-gpuworks.web: the platform forwards calls to the service's web port", "service", d.svc.Name)
 	}
@@ -99,7 +102,7 @@ func (d *serviceDraft) applyCapabilities(p *parser) {
 }
 
 // parsePlatform reads x-gpuworks.platform: the platform APIs the service
-// uses, each named once; PlatformJobs is the only one.
+// uses (PlatformMembers), each named once.
 func (p *parser) parsePlatform(f keyValue) []string {
 	items, ok := p.stringList(f.value, f.path)
 	if !ok {
@@ -111,11 +114,12 @@ func (p *parser) parsePlatform(f keyValue) []string {
 	}
 	seen := map[string]bool{}
 	var out []string
+	allowed := strings.Join(PlatformMembers, ", ")
 	for i, v := range items {
 		switch {
-		case v != PlatformJobs:
+		case !slices.Contains(PlatformMembers, v):
 			p.add(f.value.Content[i], index(f.path, i), CodePlatformMemberUnknown,
-				"platform API "+strconv.Quote(v)+" is not one the platform offers (only "+PlatformJobs+")", "member", v, "allowed", PlatformJobs)
+				"platform API "+strconv.Quote(v)+" is not one the platform offers ("+allowed+")", "member", v, "allowed", allowed)
 		case seen[v]:
 			p.add(f.value.Content[i], index(f.path, i), CodePlatformMemberDuplicate, "platform API "+strconv.Quote(v)+" is listed twice", "member", v)
 		default:
