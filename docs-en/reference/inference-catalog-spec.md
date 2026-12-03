@@ -610,7 +610,13 @@ Special cases:
 
 `example_input` provides a ready-to-run value for models that require a specific format (such as the tagged prompt for `pfnet/plamo-2-translate`):
 the curl / Python examples under "Usage" on the template page and the initial input of every Playground page use it instead of a generic example, preserving it exactly (including multiple lines and trailing newlines).
-It only affects examples and initial values and never rewrites actual requests. Keys must be the operation's primary text input, and values must be nonempty. The primary input of `openai.chat`, `messages`, is a list, so it accepts only the key `message`: the text of the first user message (such as `<image> SVG:` for `baidu/unlimited-svg`), which Playground prefills in an empty conversation. Examples also include `request_defaults`.
+It only affects examples and initial values and never rewrites actual requests. Keys normally name the operation's primary text input, and values must be nonempty. The primary input of `openai.chat`, `messages`, is a list, so it accepts only the key `message`: the text of the first user message (such as `<image> SVG:` for `baidu/unlimited-svg`), which Playground prefills in an empty conversation. Examples also include `request_defaults`.
+
+`openai.audio.speech` can also set examples for declared `text`, `select`, or `audio` inputs, such as `voice: casual_female`.
+For `data_url` audio, supply a local WAV filename such as `"@reference.wav"` and prepare that file before running the example. The curl snippet uses `python3` to encode the file, and the Python snippet performs the same conversion before sending the request.
+
+Both snippets save the synthesized audio to `speech.wav`. If that name matches a reference file, the snippets use a numbered filename. If the output file already exists, change the `output` path in the snippet before running it.
+These field values appear in the usage examples. Playground inputs and API request defaults are controlled by their own contract fields.
 
 Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground-request-composition.md)): form pages merge it into the request as fixed values; the chat page uses it to initialize the parameter panel, checking and filling the fields the panel has and putting the rest into "Extra parameters", where the user can change them. It does not rewrite requests that call the API directly; server-side default sampling belongs in the engine arguments (`--override-generation-config` for vLLM).
 
@@ -848,7 +854,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
-<!-- translation-source-sha256: 337fd141dfd2b52db1656e6c86d6e8edf190f60f84c7666315f6e06f907847a7 ## api: External HTTP Contract -->
+<!-- translation-source-sha256: bbd8b6b6cba6c90b086d971a8d7668bcd694f7e792f22ed40d91b95f81ed55f1 ## api: External HTTP Contract -->
 <!-- translation-source-sha256: 4070ee0770711185358f42c24fdc671a935929a1849ef47543173cae553e89a3 ### api.tokenizer_ref: Independent Tokenizer Source -->
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
 <!-- translation-source-sha256: c43a7f1c915e00849d832b88aa1423056a03dc492634a4d24793ca3c94807e8d ### api.request_stats: Per-Request Statistics in Responses -->
