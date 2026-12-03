@@ -19,7 +19,12 @@ type Model struct {
 	SourceIDEditable bool `json:"source_id_editable,omitempty"`
 	// SourceURL is the HTTP directory a Source="url" model is served from. It
 	// is absent for every other source, which has no directory of its own.
-	SourceURL         string                   `json:"source_url,omitempty"`
+	SourceURL string `json:"source_url,omitempty"`
+	// AppInstanceID is the app instance that registered the model from its
+	// data through the platform API, AppJobRunID the job run that made it;
+	// both absent for any other model.
+	AppInstanceID     string                   `json:"app_instance_id,omitempty"`
+	AppJobRunID       string                   `json:"app_job_run_id,omitempty"`
 	Revision          string                   `json:"revision"`
 	ArtifactSubfolder string                   `json:"artifact_subfolder,omitempty"`
 	Name              string                   `json:"name"`

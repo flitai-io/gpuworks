@@ -55,9 +55,12 @@ func RegisterLocalModelDir(ctx context.Context, st *store.Store, call func(conte
 	if err != nil {
 		return nil, err
 	}
-	raw, err := call(ctx, d.NodeUUID, proto.RPCRegisterPath, map[string]any{
-		"path": d.HostPath, "inspect_metadata": true, "storage_id": d.StorageID, "within": d.Within,
-	})
+	params := map[string]any{"path": d.HostPath, "inspect_metadata": true, "within": d.Within}
+	if d.Shared {
+		// The node reads a shared storage under its mount guard.
+		params["storage_id"] = d.StorageID
+	}
+	raw, err := call(ctx, d.NodeUUID, proto.RPCRegisterPath, params)
 	if err != nil {
 		return nil, &LocalModelRefusedError{Detail: err.Error()}
 	}
