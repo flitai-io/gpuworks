@@ -30,7 +30,7 @@ func TestCapabilitiesAreReadFromTheFile(t *testing.T) {
 			"  gateway: true",
 			"  calls: true",
 			"  sandbox: docker",
-			"  platform: [jobs, models]",
+			"  platform: [jobs, models, workspaces]",
 			"  web:",
 			"    base_path: true",
 			"    pages: [{key: run, path: /run, title: {en: Run, zh: 运行}}]",
@@ -47,10 +47,10 @@ func TestCapabilitiesAreReadFromTheFile(t *testing.T) {
 	if !reflect.DeepEqual(names, CapabilityNames()) {
 		t.Fatalf("capabilities = %v, want every one: %v", names, CapabilityNames())
 	}
-	if !reflect.DeepEqual(risky, []bool{true, true, true, true, true, true, true, true, false, false, false, false, false, false}) {
+	if !reflect.DeepEqual(risky, []bool{true, true, true, true, true, true, true, true, true, false, false, false, false, false, false}) {
 		t.Fatalf("risky = %v", risky)
 	}
-	if !reflect.DeepEqual(everything.RiskyCapabilities(), []string{CapConsoleOrigin, CapGateway, CapCalls, CapSandbox, CapPlatformJobs, CapPrivileged, CapPlatformModels, CapRDMA}) {
+	if !reflect.DeepEqual(everything.RiskyCapabilities(), []string{CapConsoleOrigin, CapGateway, CapCalls, CapSandbox, CapPlatformJobs, CapPrivileged, CapPlatformModels, CapRDMA, CapPlatformWorkspaces}) {
 		t.Fatalf("risky capabilities = %v", everything.RiskyCapabilities())
 	}
 	// A privileged job is privileged too; a job's gateway is the gateway.

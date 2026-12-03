@@ -36,6 +36,10 @@ const (
 	// CapRDMA: a job's container gets the node's RDMA devices, an unlimited
 	// locked-memory limit and IPC_LOCK (x-gpuworks.job.rdma: true).
 	CapRDMA = "rdma"
+	// CapPlatformWorkspaces: a service creates and manages long-lived
+	// workspace containers of its own instance through the platform API
+	// (x-gpuworks.platform: [workspaces]).
+	CapPlatformWorkspaces = "platform.workspaces"
 
 	// CapData: the app keeps data on a storage (x-gpuworks.data).
 	CapData = "data"
@@ -61,7 +65,7 @@ var capabilityOrder = []struct {
 	risky bool
 }{
 	{CapConsoleOrigin, true}, {CapGateway, true}, {CapCalls, true}, {CapSandbox, true},
-	{CapPlatformJobs, true}, {CapPrivileged, true}, {CapPlatformModels, true}, {CapRDMA, true},
+	{CapPlatformJobs, true}, {CapPrivileged, true}, {CapPlatformModels, true}, {CapRDMA, true}, {CapPlatformWorkspaces, true},
 	{CapData, false}, {CapGPUs, false}, {CapMultiNode, false}, {CapHostNetwork, false},
 	{CapAPI, false}, {CapPages, false},
 }
@@ -152,6 +156,9 @@ func (s *Spec) declared() map[string]bool {
 		}
 		if svc.PlatformModels() {
 			out[CapPlatformModels] = true
+		}
+		if svc.PlatformWorkspaces() {
+			out[CapPlatformWorkspaces] = true
 		}
 		if job := svc.Job; job != nil {
 			out[CapGPUs] = true
