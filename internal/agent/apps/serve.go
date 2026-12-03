@@ -15,7 +15,8 @@ const sandboxReclaimTimeout = 2 * time.Minute
 
 // Capabilities are the app capabilities this agent offers in its hello:
 // CapApps always, CapAppsSandbox while the node can give a sandbox endpoint
-// now, CapAppJobs, CapAppJobRanks and CapAppJobLogsAnswer when it can grant
+// now, CapAppJobs, CapAppJobRanks, CapAppJobLogsAnswer, CapAppJobEndpoint
+// and CapAppJobModels when it can grant
 // a job its cards. The connection keeps only those its runtime can back.
 func (m *Manager) Capabilities() []string {
 	caps := []string{proto.CapApps}
@@ -23,7 +24,7 @@ func (m *Manager) Capabilities() []string {
 		caps = append(caps, proto.CapAppsSandbox)
 	}
 	if m.cfg.GrantDevices != nil {
-		caps = append(caps, proto.CapAppJobs, proto.CapAppJobRanks, proto.CapAppJobLogsAnswer)
+		caps = append(caps, proto.CapAppJobs, proto.CapAppJobRanks, proto.CapAppJobLogsAnswer, proto.CapAppJobEndpoint, proto.CapAppJobModels)
 	}
 	return caps
 }
@@ -74,8 +75,8 @@ func (m *Manager) BindGateway(open Opener) { m.link.set(open) }
 
 // StreamLogs writes the logs of an app instance's or a job run's container
 // into w (the last 200 lines first), following them until ctx ends or the
-// container does. A job run's exited container is kept, so its logs are
-// read after it ended too.
+// container does. A job run whose container exited and was removed is
+// read from the log captured before the removal (the same answer codes).
 func (m *Manager) StreamLogs(ctx context.Context, id string, follow bool, w io.Writer) error {
 	rc, err := m.openLogs(ctx, id, follow)
 	if err != nil {
@@ -134,6 +135,10 @@ func (m *Manager) openLogs(ctx context.Context, id string, follow bool) (io.Read
 		return nil, err
 	}
 	if !st.Exists {
+		if proto.ValidAppJobRunID(id) {
+			// An ended run's container is gone; its log was captured.
+			return m.capturedLog(id, 200)
+		}
 		return nil, ErrNoContainer
 	}
 	return driver.Logs(ctx, name, follow, 200)

@@ -179,8 +179,15 @@ func TestJobRunToExitZeroSucceeds(t *testing.T) {
 		t.Fatalf("succeeded = %+v", done)
 	}
 	eventually(t, "the cards let go", func() bool { idents, indexes := j.cards(); return len(idents)+len(indexes) == 0 })
-	if !j.driver.has(JobContainerName(jobID, 0, 0)) {
-		t.Fatal("the exited container was not kept for its logs")
+	// The exited container's log was captured, and the container removed
+	// so it pins no image.
+	if j.driver.has(JobContainerName(jobID, 0, 0)) {
+		t.Fatal("the exited container was kept")
+	}
+	if rc, err := j.m.capturedLog(jobID, 0); err != nil {
+		t.Fatalf("no captured log: %v", err)
+	} else {
+		_ = rc.Close()
 	}
 	// Redelivery of the same run, by update and by a full state, starts
 	// nothing; a full state makes the worker report its end again.
@@ -450,9 +457,9 @@ func TestJobRunsLeaveWithTheirContainers(t *testing.T) {
 	j.jobs.wait(t, proto.AppJobRunning)
 	run.Done = true
 	j.m.ApplyJobRunsUpdate([]proto.AppJobRun{run}, nil)
-	eventually(t, "the done run's container stopped", func() bool {
+	eventually(t, "the done run's container stopped and retired", func() bool {
 		st, _ := j.driver.Status(context.Background(), JobContainerName(jobID, 0, 0))
-		return st.Exists && !st.Running
+		return !st.Exists
 	})
 	if idents, _ := j.cards(); len(idents) != 0 {
 		t.Fatalf("a done run holds %v", idents)

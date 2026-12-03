@@ -32,6 +32,10 @@ type jobWorker struct {
 	created   bool   // this worker created the container
 	canceling bool   // SIGTERM was sent for a cancel
 	prepared  string // the image to launch, once pulled for a rank that waits
+	// ep is the run's node-local endpoint while it has not ended; prog
+	// what the worker knows of its progress file.
+	ep   *endpoint
+	prog progress
 }
 
 func (w *jobWorker) wake() {
@@ -135,13 +139,19 @@ func (w *jobWorker) step(ctx context.Context, spec proto.AppJobRun) time.Duratio
 		if spec.Cancel {
 			return w.cancel(ctx, driver, name, spec)
 		}
-		w.report(proto.AppJobRunStatus{ID: w.id, State: proto.AppJobRunning})
+		if err := w.openJobEndpoint(spec); err != nil {
+			// An adopted container's endpoint: the run goes on without it.
+			w.m.log.Warn("job run endpoint not reopened", "job_run", w.id, "err", err)
+		}
+		w.report(proto.AppJobRunStatus{ID: w.id, State: proto.AppJobRunning, ProgressFile: w.pollProgress(time.Now())})
 		return w.m.cfg.JobPoll
 	case st.Exists:
-		w.verdict(st, spec.Cancel || w.canceling)
+		w.verdict(ctx, driver, name, st, spec.Cancel || w.canceling)
 		return -1
 	case spec.Cancel:
 		w.end(proto.AppJobCanceled, nil, "", "canceled before the job started")
+		return -1
+	case w.endRecorded():
 		return -1
 	case w.created || spec.Started || w.m.jobMarked(w.id):
 		// Created once already: starting it again would run the job twice.
@@ -165,6 +175,17 @@ func (w *jobWorker) step(ctx context.Context, spec proto.AppJobRun) time.Duratio
 		return w.startFailed(ctx, err)
 	}
 	return w.m.cfg.JobPoll
+}
+
+// endRecorded reports the run's recorded final status, if its container
+// exited and was removed (its log captured) before the server took the
+// report: the end, never a lost container.
+func (w *jobWorker) endRecorded() bool {
+	final, ok := w.m.readFinal(w.id)
+	if ok {
+		w.endWith(final)
+	}
+	return ok
 }
 
 // containerFor is the run's container on this node: the one its created
@@ -249,6 +270,14 @@ func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, name strin
 	if err != nil {
 		return &jobFailure{proto.ErrorAppMount, err.Error()}
 	}
+	models, err := modelMounts(spec)
+	if err != nil {
+		return err
+	}
+	mounts = append(mounts, models...)
+	if err := w.openJobEndpoint(spec); err != nil {
+		return err
+	}
 	ws := buildJobWorkload(spec, launch, mounts, w.m.cfg.Network(), w.m.cfg.Timezone())
 	ws.Name = name
 	w.m.ownerLabel(ws.Labels)
@@ -257,6 +286,9 @@ func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, name strin
 	}
 	if err := w.m.prepareJobResult(w.id, &ws); err != nil {
 		return &jobFailure{proto.ErrorAppJobStart, "prepare the job's result directory: " + err.Error()}
+	}
+	if _, ok := ws.Env[EnvResultFile]; ok {
+		ws.Env[EnvProgressFile] = proto.AppJobResultDir + "/" + proto.AppJobProgressName
 	}
 	if len(spec.GPUIndexes) > 0 {
 		if w.m.cfg.GrantDevices == nil {
@@ -345,8 +377,9 @@ func (w *jobWorker) waitExit(ctx context.Context, driver runtime.Driver, name st
 // kill or another code fails; a run whose cancel was asked for ends
 // canceled.
 //
-// The job's result file, if it wrote one, goes with the final status.
-func (w *jobWorker) verdict(st runtime.Status, canceled bool) {
+// The job's result file, if it wrote one, goes with the final status; its
+// log is captured and the container removed (retireContainer).
+func (w *jobWorker) verdict(ctx context.Context, driver runtime.Driver, name string, st runtime.Status, canceled bool) {
 	code := st.ExitCode
 	final := proto.AppJobRunStatus{ID: w.id, ExitCode: &code}
 	final.ResultFile, final.ResultError = w.m.readJobResult(w.id)
@@ -361,6 +394,7 @@ func (w *jobWorker) verdict(st runtime.Status, canceled bool) {
 	default:
 		final.State, final.Code, final.Message = proto.AppJobFailed, proto.ErrorAppJobExited, fmt.Sprintf("the job exited with code %d", code)
 	}
+	w.retireContainer(ctx, driver, name, &final)
 	w.endWith(final)
 }
 
@@ -374,13 +408,14 @@ func (w *jobWorker) endWith(final proto.AppJobRunStatus) {
 	w.m.jobs.mu.Lock()
 	w.ended = true
 	w.m.jobs.mu.Unlock()
+	w.closeJobEndpoint()
 	w.report(final)
 }
 
 // report sends st, unless it repeats the last one (a running container is
 // looked at every JobPoll).
 func (w *jobWorker) report(st proto.AppJobRunStatus) {
-	if st.State != proto.AppJobPulling && w.last != nil && w.last.State == st.State && w.last.Code == st.Code {
+	if st.State != proto.AppJobPulling && st.ProgressFile == nil && w.last != nil && w.last.State == st.State && w.last.Code == st.Code {
 		return
 	}
 	copied := st
@@ -404,9 +439,14 @@ func (w *jobWorker) settleDone(ctx context.Context, spec proto.AppJobRun) time.D
 	if err != nil {
 		return w.m.cfg.JobPoll
 	}
+	w.closeJobEndpoint()
 	if st.Exists && st.Running {
 		spec.Cancel = true
 		return w.cancel(ctx, driver, name, spec)
+	}
+	if st.Exists {
+		// Ended on the server: keep its log, not its container.
+		w.retireContainer(ctx, driver, name, nil)
 	}
 	return -1
 }
@@ -438,7 +478,9 @@ func (w *jobWorker) remove(ctx context.Context, spec proto.AppJobRun) bool {
 			return false
 		}
 	}
+	w.closeJobEndpoint()
 	w.m.dropJobMarker(w.id)
 	w.m.dropJobResult(w.id)
+	w.m.dropJobFiles(w.id)
 	return true
 }
