@@ -212,7 +212,7 @@ test("the connection commands are the server's, with the platform variables", as
   assert.ok(within(dialog).getByText("GPUWORKS_GPU_INDEXES"));
   assert.ok(within(dialog).getByText(w.env.GPUWORKS_GPU_INDEXES));
   // The token: an administrator's platform API token, from the API tokens page, never on the command line.
-  assert.equal(within(dialog).getByRole("link", { name: /API/ }).getAttribute("href"), "/apikeys");
+  assert.equal(within(dialog).getByRole("link", { name: w.connectTokenLink }).getAttribute("href"), "/apikeys");
   assert.ok(!workspace().connect.ssh_command!.includes("--token"));
   // Confirmations are queued for the whole page: close it before the next test.
   await user.click(within(dialog).getByRole("button", { name: c.actions.confirm }));
