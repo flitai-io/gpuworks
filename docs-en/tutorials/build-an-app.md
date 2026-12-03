@@ -670,7 +670,7 @@ On import the administrator grants `platform.jobs` (it can run jobs on idle card
 		}
 ```
 
-The body is the console's start request plus `group` and the card rule `{"rule": "count", "count": 1}`. The platform records these runs as `created_via: "app"`, with `created_by` the user who pressed the button; the console's job run list shows them like any other, filters by group and cancels a whole group. With too few cards the third answers 409 `APP_JOB_CARDS_SHORT` and the page shows it: the platform does not queue, and when to retry is the app's call. The whole interface (listing nodes, reading a group, cancelling, a log tail): [Platform API](../reference/app-format.md#平台-api).
+The body is the console's start request plus `group` and the card rule `{"rule": "count", "count": 1}`. The platform records these runs as `created_via: "app"`, with `created_by` the user who pressed the button; the console's job run list shows them like any other, filters by group and cancels a whole group. With too few cards the third answers 409 `APP_JOB_CARDS_SHORT` and the page shows it: by default the platform does not queue, and when to retry is the app's call; to have the platform wait for cards, add `wait: {"timeout_seconds": N}` to the request, and a run short of cards is stored as `waiting` and sent to its node once cards are free (see [Waiting for Cards](../reference/app-format.md#等卡)). The whole interface (listing nodes, reading a group, cancelling, a log tail): [Platform API](../reference/app-format.md#平台-api).
 
 ## Step 9: Optional Capabilities
 
@@ -911,7 +911,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 1ba4601077a748aacf3bf942ae26af0968ca035372bcbc64fcfa06dd70d09600 ### Run It on the Platform -->
 <!-- translation-source-sha256: 085e369346b35a1a5c4f7e7a77438d196eba80f62609752cbff5c955cc148433 ## Step 7: Write a Result File -->
 <!-- translation-source-sha256: 678e0101e7d7d9244b904455975dcd91b24a993983339e5ad622b25609934722 ### Reporting Progress -->
-<!-- translation-source-sha256: ed64cf9658bb01978988033deadc24f099dea0c5707ce75ef6b8db268445ffac ## Step 8: Start Your Own Job Runs from the Resident Service -->
+<!-- translation-source-sha256: 4ad7725d457ba4da8b0655ee2bf0dfd86aa6acc9f7af87a5393cc9ba498e40cb ## Step 8: Start Your Own Job Runs from the Resident Service -->
 <!-- translation-source-sha256: 4ab12ae884aef91d99d43084deeb77c972ac045fcc562850b24ae1c3feec26e5 ## Step 9: Optional Capabilities -->
 <!-- translation-source-sha256: f67ce91e7c5f085bb733533bf5ea2d2da353625758de5d12f7dba9a17bb2c16d ### Calling Deployed Models -->
 <!-- translation-source-sha256: def64453cbd13f5ca3dc8281926fe182ac27895d5773840efb02485774424d20 ### Models as Input -->

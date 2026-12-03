@@ -90,7 +90,7 @@ The page of `acceptance` (the view **Suites**) runs many acceptance tests over m
 - A suite is one run group on the platform (named by the suite's ID); **Cancel suite** cancels the group. After the app restarts it resumes its unfinished suites from the group's run states without starting any run twice.
 - The report shows a node by test matrix, a list of failures and warnings (node, host GPU index, check, measured value and threshold, code, links to the app's record of the run and the console's job run page), every node's checks by GPU, and exports as JSON and as a printable self-contained HTML page. Other apps read suites through `GET /api/suites` and `GET /api/suites/{id}`.
 
-Presets are data: on first start the app copies `presets.json` into the app's data directory, where an administrator can edit it (for example to set thresholds such as `MIN_BUSBW_GBS` per hardware class). `dcgm-diag` fetches a pinned DCGM from NVIDIA's repository on its first run (its binary license does not allow shipping it in the image); offline sites point the parameter `DCGM_REPO` at a mirror. `nccl-nic` needs the `privileged` permission (a single-node job reaches RDMA adapters only as a privileged container), which a built-in app is granted. The tests, their parameters and what passes are in the app directory's `README.md`.
+Presets are data: on first start the app copies `presets.json` into the app's data directory, where an administrator can edit it (for example to set thresholds such as `MIN_BUSBW_GBS` per hardware class). `dcgm-diag` fetches a pinned DCGM from NVIDIA's repository on its first run (its binary license does not allow shipping it in the image); offline sites point the parameter `DCGM_REPO` at a mirror. `nccl-nic` declares `rdma: true` and needs the `rdma` permission (the container gets the node's RDMA devices, unlimited locked memory and `IPC_LOCK`, without being privileged), which a built-in app is granted; on a node without RDMA devices the job still starts and the test reports that there is no RDMA adapter. None of this app's jobs runs privileged. The tests, their parameters and what passes are in the app directory's `README.md`.
 
 ## Approving an app's permissions
 
@@ -413,7 +413,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 1a55c551e052e61dae23a88ca3870ea7e2369616d13ea0ee9f73103d1a30c2cf ## Version Upgrades and Rollbacks -->
 <!-- translation-source-sha256: 5c0fbe11905faa9989b1e5640a94475b37f30af6955c2438221cd493ea206d50 ## Installable Apps and App Repositories -->
 <!-- translation-source-sha256: 4cc3a7656fdd2b04321410b69326cc4ab33f3101f0ab965879dde332efe8060d ### Built-in apps -->
-<!-- translation-source-sha256: ccef7130f991b5cf4be0912b2212a975d7e6a506c4275a6794b2f42f4356feae ### Acceptance suites -->
+<!-- translation-source-sha256: 6c26b8d170fe65dc05cd247627874ef9809d035d293fea1633165e1abf5ccb8a ### Acceptance suites -->
 <!-- translation-source-sha256: 2e8dafe55a7a19903204241d65ce544b27058c8f5ab1b0bfa6146047d271a0c0 ## Approving an app's permissions -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: 8f34d44a39d0832b0b742471c45907378c1d8862d42ecf3d99a1b628ce97809a ## Open an instance's web interface -->

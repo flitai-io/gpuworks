@@ -670,7 +670,7 @@ func writeProgress(getenv func(string) string, step, total int) {
 		}
 ```
 
-请求体就是控制台发起时的那份，加上 `group` 和选卡规则 `{"rule": "count", "count": 1}`。平台把这些执行记为 `created_via: "app"`，`created_by` 是按按钮的用户；控制台的任务执行列表照样看得到它们，可以按分组筛选、整组取消。卡不够时第三次回 409 `APP_JOB_CARDS_SHORT`，页面把它显示出来：平台不排队，什么时候重试由应用决定。完整的接口（列出节点、查询分组、取消、读日志尾部）见[平台 API](../reference/app-format.md#平台-api)。
+请求体就是控制台发起时的那份，加上 `group` 和选卡规则 `{"rule": "count", "count": 1}`。平台把这些执行记为 `created_via: "app"`，`created_by` 是按按钮的用户；控制台的任务执行列表照样看得到它们，可以按分组筛选、整组取消。卡不够时第三次回 409 `APP_JOB_CARDS_SHORT`，页面把它显示出来：默认平台不排队，什么时候重试由应用决定；想让平台等卡，请求里加 `wait: {"timeout_seconds": N}`，卡不够的执行就以 `waiting` 存下来、有卡时再发给节点（见[等卡](../reference/app-format.md#等卡)）。完整的接口（列出节点、查询分组、取消、读日志尾部）见[平台 API](../reference/app-format.md#平台-api)。
 
 ## 第 9 步：可选能力
 
