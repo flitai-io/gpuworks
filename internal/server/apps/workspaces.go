@@ -267,6 +267,14 @@ func (s *Service) StartWorkspace(ctx context.Context, scope, id string, req dto.
 	if reason := s.workspaceNodeReason(node); reason != "" {
 		return dto.AppWorkspace{}, workspaceNodeIneligible(node.Name, reason)
 	}
+	if ws.Desired == proto.WorkspaceDesiredRunning {
+		// A failed workspace still asked to run: its node waits for a body
+		// that differs from the one it failed on, so the start goes through
+		// a stop (which also releases whatever it holds).
+		if _, err := wst.StopAppWorkspace(id, ws.Code, ws.Message); err != nil {
+			return dto.AppWorkspace{}, s.workspaceError(err, "", node)
+		}
+	}
 	ws, err = wst.StartAppWorkspace(approw.WorkspaceStart{ID: id, Cards: cards, WaitDeadline: deadline,
 		MaxCardsPerInstance: s.workspaceLimits().CardsPerInstance})
 	if err != nil {

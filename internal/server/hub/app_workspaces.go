@@ -121,6 +121,19 @@ func (w *hubWorkspaces) record(st proto.AppWorkspaceStatus, now time.Time) {
 	}
 }
 
+// handleAppStatus dispatches the status of an app instance, a job run or
+// a workspace to its handler.
+func (s *Session) handleAppStatus(t string, raw json.RawMessage) {
+	switch t {
+	case proto.TStatusApp:
+		s.handleStatusApp(raw)
+	case proto.TStatusAppJob:
+		s.handleStatusAppJob(raw)
+	case proto.TStatusAppWorkspace:
+		s.handleStatusAppWorkspace(raw)
+	}
+}
+
 // handleStatusAppWorkspace queues a workspace's report; the read loop never
 // waits on the store. A report lands only on a workspace placed on this
 // node. A report that only carries a new sample is kept in memory and not
@@ -134,7 +147,7 @@ func (s *Session) handleStatusAppWorkspace(raw json.RawMessage) {
 	if s.hub.apps == nil {
 		return
 	}
-	s.hub.apps.ws.record(st, time.Now())
+	s.hub.apps.ws.record(st, s.hub.now())
 	r := approw.WorkspaceReport{NodeID: s.nodeID, ID: st.ID, State: st.State, Generation: st.Generation, Binding: st.Binding,
 		Code: st.Code, Message: st.Message, Removed: st.Removed}
 	if sn := st.Snapshot; sn != nil {

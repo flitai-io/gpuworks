@@ -56,20 +56,22 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		writeNodeInUse(w, refused, false)
 		return
 	}
+	// Workspaces keep their files on the node: deleting it is refused while
+	// it holds any, unless forced, which deletes them with it once every
+	// other check has passed (below).
+	workspaces, _ := a.d.Apps.(AppWorkspacesService)
+	if workspaces != nil && !force {
+		if err := workspaces.ReleaseNodeWorkspaces(r.Context(), node.UUID, false); err != nil {
+			writeWorkspaceErr(w, err)
+			return
+		}
+	}
 	if apps, err := a.d.Store.AppInstancesForNode(node.ID); err != nil || len(apps) > 0 {
 		if err == nil {
 			err = store.ErrNodeHasAppInstances
 		}
 		a.writeNodeDeleteError(w, err)
 		return
-	}
-	// Workspaces keep their files on the node: deleting it is refused while
-	// it holds any, unless forced, which deletes them with it.
-	if ws, ok := a.d.Apps.(AppWorkspacesService); ok && a.d.Apps != nil {
-		if err := ws.ReleaseNodeWorkspaces(r.Context(), node.UUID, force); err != nil {
-			writeWorkspaceErr(w, err)
-			return
-		}
 	}
 	instances, err := a.d.Store.InstancesForNode(node.ID)
 	if err != nil {
@@ -126,6 +128,12 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		uninstalled = true
+	}
+	if workspaces != nil && force {
+		if err := workspaces.ReleaseNodeWorkspaces(r.Context(), node.UUID, true); err != nil {
+			writeWorkspaceErr(w, err)
+			return
+		}
 	}
 	deleted, err := a.d.Store.DeleteNodeAndDeployments(uuid, withIdle)
 	if err != nil {

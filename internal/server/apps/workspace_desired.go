@@ -132,6 +132,12 @@ func (s *Service) modelHostPath(id, nodeID uint) string {
 func (s *Service) failWorkspace(wst WorkspaceStore, id, code, message string) {
 	if _, err := wst.SetAppWorkspaceState(id, proto.WorkspaceFailed, code, message); err != nil {
 		s.log.Warn("fail a workspace", "workspace", id, "err", err)
+		return
+	}
+	// A failed workspace is asked to stay stopped (its cards go): its node
+	// waits for a body that differs, and a start asks it to run again.
+	if _, err := wst.StopAppWorkspace(id, code, message); err != nil {
+		s.log.Warn("stop a failed workspace", "workspace", id, "err", err)
 	}
 }
 

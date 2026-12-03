@@ -145,22 +145,13 @@ func workspaceProxy(ctx context.Context, args []string, stdin io.Reader, stdout,
 	return 0
 }
 
-// pipe copies stdin to conn and conn to stdout until conn ends (or stdin
-// ends and the far side closes).
+// pipe copies stdin to conn and conn to stdout until conn ends. The far end
+// may still answer after stdin ends (ssh closes its side first), so only
+// the end of conn ends the pipe.
 func pipe(conn net.Conn, in io.Reader, out io.Writer) {
-	done := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(conn, in)
-		// The far end may still answer after our side is done: keep
-		// reading until it closes.
-		close(done)
-	}()
+	go func() { _, _ = io.Copy(conn, in) }()
 	_, _ = io.Copy(out, conn)
 	_ = conn.Close()
-	select {
-	case <-done:
-	default:
-	}
 }
 
 func workspaceForward(ctx context.Context, args []string, stdout, stderr io.Writer) int {

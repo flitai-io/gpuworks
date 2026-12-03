@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/tasks"
@@ -27,6 +28,61 @@ var snapshotStates = tasks.StateWords{
 // page, on the workspaces tab.
 func WorkspacePath(instanceID, id string) string {
 	return InstancePath(instanceID) + "?tab=workspaces&workspace=" + id
+}
+
+// workspaceStates are what a workspace's states are to a node's occupants.
+var workspaceStates = map[string]dto.LabelText{
+	proto.WorkspaceWaiting:      tasks.Label("Waiting for GPUs", "等待 GPU"),
+	proto.WorkspacePending:      tasks.Label("Pending", "等待中"),
+	proto.WorkspacePulling:      tasks.Label("Pulling image", "拉取镜像中"),
+	proto.WorkspaceStarting:     tasks.Label("Starting", "启动中"),
+	proto.WorkspaceRunning:      tasks.Label("Running", "运行中"),
+	proto.WorkspaceStopping:     tasks.Label("Stopping", "停止中"),
+	proto.WorkspaceStopped:      tasks.Label("Stopped", "已停止"),
+	proto.WorkspaceFailed:       tasks.Label("Failed", "失败"),
+	proto.WorkspaceSnapshotting: tasks.Label("Saving image", "保存镜像中"),
+	proto.WorkspaceDeleting:     tasks.Label("Deleting", "删除中"),
+}
+
+// WorkspaceOccupants lists the workspaces on a node, stopped ones too
+// (their files and host ports are there), with the cards each holds now.
+func (s *Service) WorkspaceOccupants() tasks.OccupantSource { return workspaceOccupants{s} }
+
+type workspaceOccupants struct{ s *Service }
+
+func (workspaceOccupants) OccupantKind() string        { return "workspace" }
+func (workspaceOccupants) Visible(c tasks.Caller) bool { return c.Admin }
+func (o workspaceOccupants) NodeOccupants(_ context.Context, nodeID uint) ([]dto.NodeOccupant, error) {
+	wst, err := o.s.workspaceStore()
+	if err != nil {
+		return nil, nil
+	}
+	list, err := wst.AppWorkspacesForNode(nodeID)
+	if err != nil {
+		return nil, err
+	}
+	n := &names{store: o.s.store}
+	out := make([]dto.NodeOccupant, 0, len(list))
+	for _, ws := range list {
+		inst, _ := n.instance(ws.InstanceID)
+		label, ok := workspaceStates[ws.State]
+		if !ok {
+			label = tasks.Label(ws.State, ws.State)
+		}
+		item := dto.NodeOccupant{
+			Kind: "workspace", ID: ws.ID, Name: ws.Name, Link: WorkspacePath(ws.InstanceID, ws.ID),
+			Parent: &dto.TaskRef{Kind: "app_instance", ID: ws.InstanceID, Name: inst.Name},
+			Cards:  []int{}, Ports: []int{}, State: ws.State, StateLabel: label, StartedAt: tasks.UTC(ws.StartedAt),
+		}
+		for _, c := range ws.Held {
+			item.Cards = append(item.Cards, c.Index)
+		}
+		for _, p := range ws.Ports {
+			item.Ports = append(item.Ports, p.HostPort)
+		}
+		out = append(out, item)
+	}
+	return out, nil
 }
 
 // WorkspaceSnapshotTasks is the task center's provider of workspace

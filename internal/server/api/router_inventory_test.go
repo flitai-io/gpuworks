@@ -79,6 +79,7 @@ DELETE /api/v1/app-catalog/{name}
 DELETE /api/v1/app-instances/{id}
 DELETE /api/v1/app-job-runs/{id}
 DELETE /api/v1/app-repositories/{name}
+DELETE /api/v1/app-workspaces/{id}
 DELETE /api/v1/apps/*
 DELETE /api/v1/benchmarks/{id}
 DELETE /api/v1/deployments/{id}
@@ -146,10 +147,16 @@ GET /api/v1/app-instances/{id}/job-options
 GET /api/v1/app-instances/{id}/job-run-groups/{group}
 GET /api/v1/app-instances/{id}/job-runs
 GET /api/v1/app-instances/{id}/logs
+GET /api/v1/app-instances/{id}/workspaces
 GET /api/v1/app-job-runs
 GET /api/v1/app-job-runs/{id}
 GET /api/v1/app-job-runs/{id}/logs
 GET /api/v1/app-repositories
+GET /api/v1/app-workspaces/{id}
+GET /api/v1/app-workspaces/{id}/logs
+GET /api/v1/app-workspaces/{id}/stats
+GET /api/v1/app-workspaces/{id}/terminal
+GET /api/v1/app-workspaces/{id}/tunnel/{name}
 GET /api/v1/apps
 GET /api/v1/apps/*
 GET /api/v1/auth/complete
@@ -327,6 +334,7 @@ HEAD /app/*
 OPTIONS /api/v1/apps/*
 OPTIONS /app/*
 PATCH /api/v1/ai/configs/{id}
+PATCH /api/v1/app-workspaces/{id}
 PATCH /api/v1/apps/*
 PATCH /api/v1/branding
 PATCH /api/v1/images/versions/{id}
@@ -368,6 +376,11 @@ POST /api/v1/app-job-runs/{id}/cancel
 POST /api/v1/app-repositories
 POST /api/v1/app-repositories/official/upload
 POST /api/v1/app-repositories/{name}/refresh
+POST /api/v1/app-workspaces/{id}/ports/{name}/open
+POST /api/v1/app-workspaces/{id}/restart
+POST /api/v1/app-workspaces/{id}/snapshot
+POST /api/v1/app-workspaces/{id}/start
+POST /api/v1/app-workspaces/{id}/stop
 POST /api/v1/apps/*
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
