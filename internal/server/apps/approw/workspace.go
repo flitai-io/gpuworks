@@ -265,6 +265,21 @@ type WorkspaceSnapshotReport struct {
 	Message   string
 }
 
+// WorkspaceSample is a running workspace's latest CPU and memory sample as
+// its node reported it (kept in memory by the hub), and when it arrived.
+type WorkspaceSample struct {
+	CPUPercent  *float64
+	MemoryBytes *int64
+	At          time.Time
+}
+
+// GPUSample is a card's latest telemetry sample (nil fields: none).
+type GPUSample struct {
+	UtilizationPercent *float64
+	MemoryUsedBytes    *int64
+	At                 *time.Time
+}
+
 // StorageMountGrant is one storage path an administrator allowed an app's
 // workspaces to mount: PathPrefix of storage StorageID (relative to its
 // root, "" for all of it), read-only unless ReadOnly is false.

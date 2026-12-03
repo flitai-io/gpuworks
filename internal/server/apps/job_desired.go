@@ -487,6 +487,9 @@ func (s *Service) cancelUnreachableByID(id string) {
 // retryKey sends again what a failed event was about: a job run or an
 // instance.
 func (s *Service) retryKey(key string) error {
+	if id, ok := strings.CutPrefix(key, workspaceKeyPrefix); ok {
+		return s.pushWorkspace(id)
+	}
 	if id, ok := strings.CutPrefix(key, "jobrun:"); ok {
 		return s.pushJobRun(id)
 	}

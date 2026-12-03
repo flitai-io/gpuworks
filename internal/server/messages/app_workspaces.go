@@ -1,5 +1,45 @@
 package messages
 
+import "net/http"
+
+// WorkspaceHTTPStatus is the HTTP status of each workspace code, as the
+// console's routes and the platform API answer it; a code it does not
+// list is a conflict with the platform's state.
+var WorkspaceHTTPStatus = map[string]int{
+	ErrorWorkspaceNotFound:                 http.StatusNotFound,
+	ErrorWorkspaceNameInvalid:              http.StatusBadRequest,
+	ErrorWorkspaceNameTaken:                http.StatusConflict,
+	ErrorWorkspaceStateConflict:            http.StatusConflict,
+	ErrorWorkspaceDiscardRequired:          http.StatusBadRequest,
+	ErrorWorkspaceLimit:                    http.StatusConflict,
+	ErrorWorkspaceCardLimit:                http.StatusConflict,
+	ErrorWorkspaceNodeIneligible:           http.StatusConflict,
+	ErrorWorkspaceCardsBusy:                http.StatusConflict,
+	ErrorWorkspaceMountInvalid:             http.StatusBadRequest,
+	ErrorWorkspacePortInvalid:              http.StatusBadRequest,
+	ErrorWorkspacePortNotFound:             http.StatusNotFound,
+	ErrorWorkspacePortProtocol:             http.StatusBadRequest,
+	ErrorWorkspacePortsExhausted:           http.StatusConflict,
+	ErrorWorkspaceNotRunning:               http.StatusConflict,
+	ErrorWorkspaceNodeOffline:              http.StatusServiceUnavailable,
+	ErrorWorkspaceTunnelLimit:              http.StatusTooManyRequests,
+	ErrorWorkspaceSnapshotRunning:          http.StatusConflict,
+	ErrorWorkspaceImageInvalid:             http.StatusBadRequest,
+	ErrorWorkspaceRequestInvalid:           http.StatusBadRequest,
+	ErrorAppPlatformWorkspacesNotPermitted: http.StatusForbidden,
+	ErrorAppStorageGrantInvalid:            http.StatusBadRequest,
+	ErrorAppInstanceHasWorkspaces:          http.StatusConflict,
+	ErrorNodeHasWorkspaces:                 http.StatusConflict,
+	ErrorAppEntryNotConfigured:             http.StatusConflict,
+	ErrorAppEntryPortsExhausted:            http.StatusServiceUnavailable,
+	ErrorAppEntryBusy:                      http.StatusServiceUnavailable,
+	ErrorAppJobWaitInvalid:                 http.StatusBadRequest,
+	ErrorAppJobWaitLimit:                   http.StatusConflict,
+	ErrorAppInstanceNotFound:               http.StatusNotFound,
+	ErrorFieldInvalid:                      http.StatusBadRequest,
+	"WORKSPACE_SNAPSHOT_UNSUPPORTED":       http.StatusConflict,
+}
+
 // Codes of workspaces (docs/reference/app-platform-api.md "Workspaces",
 // ADR 0121), raised by package apps, the platform API and the app entry,
 // answered with the management API's error body. The codes the node

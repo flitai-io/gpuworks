@@ -210,6 +210,7 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 	}
 	entry := catalogDTO(app, spec, count)
 	entry.VersionsKept = len(versions)
+	entry.StorageMounts = s.storageMountsDTO(app.Name)
 	entry.Removable = true
 	return entry, nil
 }
@@ -229,8 +230,26 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 // a file (APP_BUILTIN): it moves between the versions its repositories
 // offer. Instance moves that one instance alone (versions.go).
 func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error) {
-	return s.install(ctx, installRequest{compose: req.Compose, grants: req.Grants, origin: approw.OriginImport,
+	if req.StorageMounts != nil {
+		// The grants are checked against the file before anything is
+		// installed, and replaced once it is.
+		if spec, problems := appspec.Parse([]byte(req.Compose)); spec != nil && len(problems) == 0 {
+			if _, err := checkStorageGrants(s.store, spec, *req.StorageMounts); err != nil {
+				return dto.AppImportResult{}, nil, err
+			}
+		}
+	}
+	out, problems, err := s.install(ctx, installRequest{compose: req.Compose, grants: req.Grants, origin: approw.OriginImport,
 		force: req.Force, instance: req.Instance, actor: req.Actor})
+	if err != nil || len(problems) > 0 || req.StorageMounts == nil {
+		return out, problems, err
+	}
+	mounts, err := s.SetStorageMountGrants(ctx, out.App.Name, *req.StorageMounts)
+	if err != nil {
+		return dto.AppImportResult{}, nil, err
+	}
+	out.App.StorageMounts = mounts
+	return out, problems, nil
 }
 
 // unchangedNotice is what an import of the file already installed says:

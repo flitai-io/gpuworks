@@ -22,10 +22,13 @@ type AppText struct {
 // downgrade; Instance moves that instance alone to the file (an app whose
 // data is shared across versions).
 type AppImportRequest struct {
-	Compose  string   `json:"compose"`
-	Grants   []string `json:"grants"`
-	Force    bool     `json:"force"`
-	Instance string   `json:"instance"`
+	Compose string   `json:"compose"`
+	Grants  []string `json:"grants"`
+	// StorageMounts, when given, replaces the storage paths the app's
+	// workspaces may mount (omitted: kept; [] none).
+	StorageMounts *[]AppStorageMountGrant `json:"storage_mounts,omitempty"`
+	Force         bool                    `json:"force"`
+	Instance      string                  `json:"instance"`
 	// Actor is the account that asks, for the audit line a forced
 	// downgrade writes; the server sets it, it is never read from the wire.
 	Actor string `json:"-"`
@@ -35,6 +38,9 @@ type AppImportRequest struct {
 // the risky capabilities by name, as an import's grants ([] for none).
 type AppGrantsRequest struct {
 	Grants []string `json:"grants"`
+	// StorageMounts, when given, replaces the storage paths the app's
+	// workspaces may mount (omitted: kept; [] none).
+	StorageMounts *[]AppStorageMountGrant `json:"storage_mounts,omitempty"`
 }
 
 // AppImportPreviewRequest asks what importing Compose would do, or
@@ -205,11 +211,14 @@ type AppCatalogEntry struct {
 	// the platform, Pages the pages the console opens with parameters, Calls
 	// whether it calls other apps (docs/reference/app-format.md); [] and
 	// false when it declares none.
-	APIs      []AppAPI  `json:"apis"`
-	Pages     []AppPage `json:"pages"`
-	Calls     bool      `json:"calls"`
-	Instances int       `json:"instances"`
-	Removable bool      `json:"removable"`
+	APIs  []AppAPI  `json:"apis"`
+	Pages []AppPage `json:"pages"`
+	Calls bool      `json:"calls"`
+	// StorageMounts are the storage paths an administrator lets the app's
+	// workspaces mount ([] for none; ADR 0121).
+	StorageMounts []AppStorageMountGrant `json:"storage_mounts"`
+	Instances     int                    `json:"instances"`
+	Removable     bool                   `json:"removable"`
 	// Version is its current version ("" when the file names none), Origin
 	// and Repository where that version came from (builtin, index or
 	// import; the repository of an index version), VersionsKept how many
