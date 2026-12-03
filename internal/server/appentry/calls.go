@@ -60,6 +60,9 @@ var callHeaderTimeout = 120 * time.Second
 type CallParties interface {
 	CallPartyByName(name string) (apps.CallParty, bool)
 	CallPartyByID(id string) (apps.CallParty, bool)
+	// RunParty is the instance a job run's endpoint acts as, for a stream
+	// a node carried for the run (false once the run ended).
+	RunParty(runID, nodeUUID string) (apps.CallParty, bool)
 	Directory(ctx context.Context) ([]dto.AppDirectoryEntry, error)
 }
 
@@ -91,6 +94,18 @@ func (k CallKeys) Token(instanceID string, generation int64) string {
 	}
 	m := hmac.New(sha256.New, k.root)
 	m.Write([]byte("app-calls:" + instanceID + ":" + strconv.FormatInt(generation, 10)))
+	return CallTokenPrefix + hex.EncodeToString(m.Sum(nil))
+}
+
+// RunToken is job run runID's apps token: CallTokenPrefix +
+// hex(HMAC-SHA256(root, "app-calls-run:<run ID>")). It works while the run
+// has not ended (the run's party is gone after). Empty without a root.
+func (k CallKeys) RunToken(runID string) string {
+	if len(k.root) == 0 {
+		return ""
+	}
+	m := hmac.New(sha256.New, k.root)
+	m.Write([]byte("app-calls-run:" + runID))
 	return CallTokenPrefix + hex.EncodeToString(m.Sum(nil))
 }
 
@@ -152,9 +167,16 @@ func (s *Service) ServeCall(w http.ResponseWriter, r *http.Request, from apps.Ca
 		return
 	}
 	self, ok := s.calls.CallPartyByID(from.InstanceID)
+	if from.RunID != "" {
+		self, ok = s.calls.RunParty(from.RunID, from.NodeUUID)
+		info.caller = "run:" + from.RunID
+	}
 	presented, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	want := ""
-	if ok && self.NodeUUID == from.NodeUUID {
+	switch {
+	case ok && self.RunID != "":
+		want = s.callKeys.RunToken(self.RunID)
+	case ok && self.NodeUUID == from.NodeUUID:
 		want = s.callKeys.Token(self.ID, self.Generation)
 	}
 	if want == "" || !hmac.Equal([]byte(strings.TrimSpace(presented)), []byte(want)) {
@@ -163,7 +185,7 @@ func (s *Service) ServeCall(w http.ResponseWriter, r *http.Request, from apps.Ca
 	}
 	info.caller = "app:" + self.Name
 	if !self.Calls {
-		if slices.Contains(self.Ungranted, appspec.CapCalls) {
+		if slices.Contains(self.Ungranted, appspec.CapCalls) && (self.RunID == "" || self.DeclaresCalls) {
 			writeCallError(rw, http.StatusForbidden, messages.ErrorAppGrantMissing,
 				"app "+self.App+" was not granted calls", map[string]any{"app": self.App, "capability": appspec.CapCalls})
 			return

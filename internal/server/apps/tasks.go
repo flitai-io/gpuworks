@@ -26,6 +26,7 @@ type JobTaskStore interface {
 
 // jobRunStates is what a run's states are to the task center.
 var jobRunStates = tasks.StateWords{
+	proto.AppJobWaiting:   tasks.Word(dto.TaskPhasePending, "", "Waiting for GPUs", "等待 GPU"),
 	proto.AppJobPending:   tasks.Word(dto.TaskPhasePending, "", "Pending", "等待中"),
 	proto.AppJobPulling:   tasks.Word(dto.TaskPhasePending, "", "Pulling image", "拉取镜像中"),
 	proto.AppJobRunning:   tasks.Word(dto.TaskPhaseRunning, "", "Running", "运行中"),
@@ -135,7 +136,7 @@ func (e *ListFilterError) Error() string { return "unknown " + e.Name + " filter
 func (e *ListFilterError) ListFilter() (string, string) { return e.Name, e.Value }
 
 var jobRunStateNames = []string{
-	proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
+	proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
 	proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled,
 }
 
@@ -163,7 +164,11 @@ func (s *Service) ListJobRuns(_ context.Context, req dto.AppJobRunListRequest) (
 		limit = DefaultJobRunPage
 	}
 	limit = min(limit, MaxJobRunPage)
-	f := approw.JobRunFilter{Apps: req.Apps, Instances: req.Instances, Jobs: req.Jobs, States: req.States, Group: req.Group, Before: req.Cursor, Limit: limit + 1}
+	if req.FullResults {
+		limit = min(limit, MaxJobRunPageWithResults)
+	}
+	f := approw.JobRunFilter{Apps: req.Apps, Instances: req.Instances, Jobs: req.Jobs, States: req.States, Group: req.Group, Before: req.Cursor,
+		Limit: limit + 1, FullResults: req.FullResults}
 	if req.Node != "" {
 		node, err := s.store.AppNodeByUUID(req.Node)
 		if err != nil || node.ID == 0 {
@@ -184,7 +189,7 @@ func (s *Service) ListJobRuns(_ context.Context, req dto.AppJobRunListRequest) (
 	}
 	n := &names{store: s.store}
 	for _, run := range runs {
-		out.Items = append(out.Items, s.jobRunDTO(run, n, false))
+		out.Items = append(out.Items, s.jobRunDTO(run, n, req.FullResults))
 	}
 	return out, nil
 }
@@ -202,7 +207,7 @@ func (s *Service) CountActiveJobRuns() (active, waiting int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	return counts[proto.AppJobRunning] + counts[proto.AppJobCanceling], counts[proto.AppJobPending] + counts[proto.AppJobPulling], nil
+	return counts[proto.AppJobRunning] + counts[proto.AppJobCanceling], counts[proto.AppJobWaiting] + counts[proto.AppJobPending] + counts[proto.AppJobPulling], nil
 }
 
 var instanceStates = map[string]dto.LabelText{

@@ -125,8 +125,9 @@ func (s *Store) SetModelAppOrigin(id uint, instanceID, runID string) error {
 }
 
 // DeleteAppModel deletes model id when instance instanceID registered it
-// and no deployment names it (a *ModelReferenceError); a model of anyone
-// else is ErrNotFound. The model's files stay where the app wrote them.
+// and no deployment names it (an *approw.ModelInUseError); a model of
+// anyone else is ErrNotFound. The model's files stay where the app wrote
+// them.
 func (s *Store) DeleteAppModel(id uint, instanceID string) error {
 	m, err := s.AppModelByID(id)
 	if err != nil {
@@ -136,6 +137,10 @@ func (s *Store) DeleteAppModel(id uint, instanceID string) error {
 		return errAppRowNotFound
 	}
 	_, err = s.DeleteModel(id, false)
+	var refused *ModelReferenceError
+	if errors.As(err, &refused) {
+		return &approw.ModelInUseError{Deployments: len(refused.Deployments)}
+	}
 	return err
 }
 

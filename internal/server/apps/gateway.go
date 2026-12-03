@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"crypto/hmac"
 	"errors"
 	"log/slog"
 	"net"
@@ -51,6 +52,10 @@ type KeyResolver func(presented string) (keyID uint, ok bool)
 type CallFrom struct {
 	InstanceID string
 	NodeUUID   string
+	// RunID is set when the stream came from a job run's endpoint (its
+	// Ref was the run's ID); InstanceID is then empty, the run's party
+	// says which instance it acts as (Service.RunParty).
+	RunID string
 }
 
 // CallHandler serves a request an app made below /apps.
@@ -139,7 +144,7 @@ func (g *Gateway) servePlatform(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	platform(w, r, CallFrom{InstanceID: from.appID, NodeUUID: from.nodeUUID})
+	platform(w, r, CallFrom{InstanceID: from.appID, NodeUUID: from.nodeUUID, RunID: from.runID})
 }
 
 func (g *Gateway) serveCalls(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +156,7 @@ func (g *Gateway) serveCalls(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	calls(w, r, CallFrom{InstanceID: from.appID, NodeUUID: from.nodeUUID})
+	calls(w, r, CallFrom{InstanceID: from.appID, NodeUUID: from.nodeUUID, RunID: from.runID})
 }
 
 // Run serves streams until ctx ends, then lets the requests in flight finish
@@ -191,22 +196,32 @@ func (g *Gateway) Run(ctx context.Context) {
 	<-done
 }
 
-// ServeConn hands one gateway stream of instance appID on node nodeUUID to
-// the server. It owns c from the call on.
-func (g *Gateway) ServeConn(nodeUUID, appID string, c net.Conn) {
+// ServeConn hands one gateway stream on node nodeUUID to the server: of
+// instance ref, or of job run ref's endpoint. It owns c from the call on.
+func (g *Gateway) ServeConn(nodeUUID, ref string, c net.Conn) {
 	g.runMu.Lock()
 	ln := g.ln
 	g.runMu.Unlock()
-	if ln == nil || !proto.ValidAppID(appID) || !ln.push(&appConn{Conn: c, nodeUUID: nodeUUID, appID: appID}) {
+	conn := &appConn{Conn: c, nodeUUID: nodeUUID}
+	switch {
+	case proto.ValidAppID(ref):
+		conn.appID = ref
+	case proto.ValidAppJobRunID(ref):
+		conn.runID = ref
+	default:
+		ln = nil
+	}
+	if ln == nil || !ln.push(conn) {
 		_ = c.Close()
 	}
 }
 
-// appConn is a gateway stream and the instance it came from.
+// appConn is a gateway stream and the instance (or job run) it came from.
 type appConn struct {
 	net.Conn
 	nodeUUID string
 	appID    string
+	runID    string
 }
 
 // CloseWrite half-closes as the stream does; net/http uses it to finish a
@@ -230,6 +245,10 @@ func (g *Gateway) authorize(next http.Handler) http.Handler {
 			return
 		}
 		presented := auth.BearerToken(r.Header.Get("Authorization"))
+		if from.runID != "" {
+			g.authorizeRun(w, r, from, presented, next)
+			return
+		}
 		keyID, ok := uint(0), false
 		if presented != "" && g.keys != nil {
 			keyID, ok = g.keys(presented)
@@ -254,6 +273,38 @@ func (g *Gateway) authorize(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// authorizeRun admits a request a job run's endpoint carried: with the
+// run's gateway key, while the run has not ended and has a rank on the node
+// that carried it, when its job declares gateway access and its app was
+// granted it. The request then goes on with the instance's own gateway
+// key: a run's model calls are its instance's (ADR 0111).
+func (g *Gateway) authorizeRun(w http.ResponseWriter, r *http.Request, from *appConn, presented string, next http.Handler) {
+	party, ok := g.svc.RunParty(from.runID, from.nodeUUID)
+	want := ""
+	if ok {
+		want = g.svc.RunGatewayKey(from.runID)
+	}
+	if want == "" || presented == "" || !hmac.Equal([]byte(presented), []byte(want)) {
+		gatewayError(w, http.StatusUnauthorized, messages.ErrorUnauthorized, "invalid or missing gateway key")
+		return
+	}
+	switch {
+	case !party.DeclaresGateway:
+		gatewayError(w, http.StatusForbidden, messages.ErrorForbidden, "this job does not ask for gateway access")
+		return
+	case !party.Gateway:
+		gatewayError(w, http.StatusForbidden, messages.ErrorAppGrantMissing, "this app was not granted gateway access")
+		return
+	}
+	key, err := g.svc.store.AppGatewayKey(party.ID)
+	if err != nil || key == "" {
+		gatewayError(w, http.StatusForbidden, messages.ErrorForbidden, "the instance has no gateway key")
+		return
+	}
+	r.Header.Set("Authorization", "Bearer "+key)
+	next.ServeHTTP(w, r)
 }
 
 // owns reports whether keyID is the gateway key of from's instance and the

@@ -52,6 +52,20 @@ type JobStore interface {
 	ActiveAppJobRunsVia(instanceID, via string) (int, error)
 	// AppNodeGPUChecks is the node read model of results (job_results.go).
 	AppNodeGPUChecks(nodeID uint, limit int) ([]approw.NodeGPUCheck, error)
+
+	// Waiting runs (job_wait.go).
+	WaitingAppJobRuns(limit int) ([]approw.JobRun, error)
+	ClaimWaitingAppJobRun(in approw.NewJobRun) (approw.JobRun, error)
+	AppJobRunWaitBlocker(in approw.NewJobRun, createdAt time.Time) error
+	AppJobRunGroupStart(instanceID, group string) (createdBy uint, via string, at time.Time, found bool, err error)
+	// Models a run reads and an app registers (job_models.go).
+	AppModelOn(id, nodeID uint) (approw.ModelPresence, error)
+	AppModels(limit int) ([]approw.Model, error)
+	AppModelByID(id uint) (approw.Model, error)
+	AppInstanceModels(instanceID string) ([]approw.Model, error)
+	SetModelAppOrigin(id uint, instanceID, runID string) error
+	DeleteAppModel(id uint, instanceID string) error
+	AppStorageRootOn(storageID, nodeID uint) (string, error)
 }
 
 // errNoJobStore: the service's store keeps no job runs.
@@ -69,6 +83,9 @@ func (s *Service) jobStore() (JobStore, error) {
 const (
 	DefaultJobRunPage = 50
 	MaxJobRunPage     = 200
+	// MaxJobRunPageWithResults bounds a page that carries every run's
+	// result files whole (include=result).
+	MaxJobRunPageWithResults = 50
 )
 
 // jobParamValueMax bounds one parameter value (the column's size).
@@ -114,10 +131,6 @@ func (s *Service) job(inst approw.Instance, name string) (approw.App, *appspec.S
 	if !ok || svc.Job == nil {
 		return approw.App{}, nil, nil, messages.NewProductError(messages.ErrorAppJobNotFound,
 			"app "+app.Name+" has no job "+strconv.Quote(name), map[string]any{"app": app.Name, "job": name})
-	}
-	if svc.Gateway {
-		return approw.App{}, nil, nil, messages.NewProductError(messages.ErrorAppJobGatewayUnsupported,
-			"job "+svc.Name+" asks for gateway access, which job runs do not get yet", map[string]any{"job": svc.Name})
 	}
 	if err := requireGrants(app, spec); err != nil {
 		return approw.App{}, nil, nil, err
@@ -182,6 +195,24 @@ func (s *Service) jobNodeReason(inst approw.Instance, spec *appspec.Spec, storag
 // idle cards and why it cannot take the run, when it cannot. Eligibility is
 // decided here, never by the client.
 func (s *Service) JobOptions(ctx context.Context, instanceID, job string) (dto.AppJobOptions, error) {
+	return s.JobOptionsWith(ctx, instanceID, job, nil)
+}
+
+// JobOptionsForModels is JobOptionsWith for the models a query chose
+// (model=PARAM:ID, repeated or comma-separated; ChosenModels).
+func (s *Service) JobOptionsForModels(ctx context.Context, instanceID, job string, models []string) (dto.AppJobOptions, error) {
+	chosen, err := ChosenModels(models)
+	if err != nil {
+		return dto.AppJobOptions{}, err
+	}
+	return s.JobOptionsWith(ctx, instanceID, job, chosen)
+}
+
+// JobOptionsWith is JobOptions with the models chosen for the job's model
+// parameters (by parameter; ChosenModels reads them from a query): a node
+// that cannot read one is ineligible ("model") and lists the parameter in
+// missing_models.
+func (s *Service) JobOptionsWith(ctx context.Context, instanceID, job string, chosen map[string]uint) (dto.AppJobOptions, error) {
 	js, err := s.jobStore()
 	if err != nil {
 		return dto.AppJobOptions{}, err
@@ -199,11 +230,28 @@ func (s *Service) JobOptions(ctx context.Context, instanceID, job string) (dto.A
 		return dto.AppJobOptions{}, err
 	}
 	out := dto.AppJobOptions{Job: jobDTO(svc), GPUsMin: svc.Job.GPUs.Min, GPUsOptional: svc.Job.GPUs.Min == 0,
-		NodesMin: svc.Job.Nodes.Min, NodesMax: svc.Job.Nodes.Max,
+		NodesMin: svc.Job.Nodes.Min, NodesMax: svc.Job.Nodes.Max, CancelGraceSeconds: svc.Job.CancelGraceSeconds,
 		NetworkGroups: []dto.AppJobNetworkGroup{}, Nodes: make([]dto.AppJobNodeOption, 0, len(nodes))}
+	if out.ModelParams, err = modelOptions(js, svc); err != nil {
+		return dto.AppJobOptions{}, err
+	}
+	if out.Wait, err = waitLimits(js, inst.ID); err != nil {
+		return dto.AppJobOptions{}, err
+	}
 	for _, node := range nodes {
-		opt := dto.AppJobNodeOption{NodeUUID: node.UUID, NodeName: node.Name, Cards: []dto.AppJobCard{}, NetworkGroups: []string{}}
+		opt := dto.AppJobNodeOption{NodeUUID: node.UUID, NodeName: node.Name, Cards: []dto.AppJobCard{}, NetworkGroups: []string{}, MissingModels: []string{}}
 		opt.Reason = s.jobNodeReason(inst, spec, storage, node, nodes)
+		if opt.Reason == "" {
+			opt.Reason = s.jobAgentReason(svc, node)
+		}
+		if opt.Reason == "" && len(chosen) > 0 {
+			if opt.MissingModels, err = missingModels(js, svc, chosen, node); err != nil {
+				return dto.AppJobOptions{}, err
+			}
+			if len(opt.MissingModels) > 0 {
+				opt.Reason = jobNodeModel
+			}
+		}
 		if opt.Reason == "" {
 			cards, err := js.AppJobNodeCards(node.ID)
 			if err != nil {
@@ -303,6 +351,9 @@ func (s *Service) jobRuns(instanceID string, q dto.AppJobRunQuery) ([]dto.AppJob
 		limit = DefaultJobRunPage
 	}
 	limit = min(limit, MaxJobRunPage)
+	if q.FullResults {
+		limit = min(limit, MaxJobRunPageWithResults)
+	}
 	if q.Before != "" && !proto.ValidAppJobRunID(q.Before) {
 		return nil, jobRunNotFound(q.Before)
 	}
@@ -310,7 +361,7 @@ func (s *Service) jobRuns(instanceID string, q dto.AppJobRunQuery) ([]dto.AppJob
 		return nil, jobGroupInvalid(q.Group)
 	}
 	before := q.Before
-	runs, err := js.AppJobRunsForInstance(instanceID, approw.JobRunFilter{Group: q.Group, States: q.States}, limit, before)
+	runs, err := js.AppJobRunsForInstance(instanceID, approw.JobRunFilter{Group: q.Group, States: q.States, FullResults: q.FullResults}, limit, before)
 	if errors.Is(err, approw.ErrNotFound) {
 		return nil, jobRunNotFound(before)
 	}
@@ -320,7 +371,7 @@ func (s *Service) jobRuns(instanceID string, q dto.AppJobRunQuery) ([]dto.AppJob
 	n := &names{store: s.store}
 	out := make([]dto.AppJobRun, 0, len(runs))
 	for _, run := range runs {
-		out = append(out, s.jobRunDTO(run, n, false))
+		out = append(out, s.jobRunDTO(run, n, q.FullResults))
 	}
 	return out, nil
 }
@@ -366,6 +417,8 @@ func (s *Service) CancelJobRun(ctx context.Context, id string) (dto.AppJobRun, e
 		for _, rank := range run.Ranks {
 			immediate = immediate && rank.State == proto.AppJobPending && s.rankUnreachable(rank)
 		}
+		// A waiting run is no node's: it ends at once.
+		immediate = immediate || run.Waiting()
 		if run, _, err = js.CancelAppJobRun(id, immediate); err != nil {
 			return dto.AppJobRun{}, err
 		}

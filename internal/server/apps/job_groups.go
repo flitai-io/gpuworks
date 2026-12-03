@@ -2,7 +2,13 @@ package apps
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -107,4 +113,63 @@ func (s *Service) cancelJobRunGroup(instanceID, group string) (dto.AppJobRunGrou
 		return dto.AppJobRunGroupCancel{}, err
 	}
 	return dto.AppJobRunGroupCancel{Canceled: canceled, Group: summary}, nil
+}
+
+// groupMarker is an opaque string that changes whenever the summary does:
+// its counts and its first, last and last finished times.
+func groupMarker(g dto.AppJobRunGroup) string {
+	states := make([]string, 0, len(g.Counts))
+	for state, n := range g.Counts {
+		states = append(states, fmt.Sprintf("%s=%d", state, n))
+	}
+	sort.Strings(states)
+	finished := ""
+	if g.LastFinishedAt != nil {
+		finished = g.LastFinishedAt.UTC().Format(time.RFC3339Nano)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(states, ",") + "|" + g.FirstCreatedAt.UTC().Format(time.RFC3339Nano) + "|" +
+		g.LastCreatedAt.UTC().Format(time.RFC3339Nano) + "|" + finished))
+	return hex.EncodeToString(sum[:8])
+}
+
+// Bounds of a run group's long poll.
+const MaxGroupWaitSeconds = 60
+
+// WaitJobRunGroup is JobRunGroup that, while the summary's marker is still
+// since, waits up to wait for it to change: it listens to the job run
+// changes on the bus (no polling) and reads the group again only after one,
+// answering once the marker differs or the wait ends.
+func (s *Service) WaitJobRunGroup(ctx context.Context, instanceID, group, since string, wait time.Duration) (dto.AppJobRunGroup, error) {
+	if _, err := s.instance(instanceID); err != nil {
+		return dto.AppJobRunGroup{}, err
+	}
+	wait = min(wait, MaxGroupWaitSeconds*time.Second)
+	if since == "" || wait <= 0 || s.bus == nil {
+		return s.jobRunGroup(instanceID, group)
+	}
+	sub := s.bus.Subscribe(64, approw.Topic)
+	defer sub.Close()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		g, err := s.jobRunGroup(instanceID, group)
+		if err != nil || g.Marker != since {
+			return g, err
+		}
+		select {
+		case <-ctx.Done():
+			return g, nil
+		case <-timer.C:
+			return g, nil
+		case <-sub.C():
+			// Coalesce what arrived meanwhile: one read for a burst.
+			for drained := false; !drained; {
+				select {
+				case <-sub.C():
+				default:
+					drained = true
+				}
+			}
+		}
+	}
 }

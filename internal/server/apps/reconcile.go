@@ -31,7 +31,7 @@ func (s *Service) Run(ctx context.Context) {
 
 // subscribe is Run's subscription: app changes and node changes.
 func (s *Service) subscribe() *bus.Subscription {
-	return s.bus.Subscribe(1024, approw.Topic, "node")
+	return s.bus.Subscribe(1024, approw.Topic, "node", instanceTopic)
 }
 
 // serve is Run on a subscription already made.
@@ -47,12 +47,25 @@ func (s *Service) serve(ctx context.Context, sub *bus.Subscription) {
 	watching := time.Now()
 	sweep := time.NewTicker(jobSweepEvery)
 	defer sweep.Stop()
+	// Waiting runs are claimed for on a coalesced pass after a change that
+	// may have freed cards, and every waitPassEvery (passWaiting).
+	waitTick := time.NewTicker(waitPassMin)
+	defer waitTick.Stop()
+	lastPass, freed := time.Time{}, true
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case ev := <-sub.C():
-			s.event(ev, failed)
+			freed = freed || mayFreeCards(ev)
+			if ev.Topic != instanceTopic {
+				s.event(ev, failed)
+			}
+		case now := <-waitTick.C:
+			if freed || now.Sub(lastPass) >= waitPassEvery {
+				freed, lastPass = false, now
+				s.passWaiting(now)
+			}
 		case now := <-sweep.C:
 			s.sweepJobRuns(now, watching)
 		case <-retry.C:
@@ -71,6 +84,22 @@ func (s *Service) serve(ctx context.Context, sub *bus.Subscription) {
 			armed = true
 		}
 	}
+}
+
+// instanceTopic is the bus topic of inference instances: one that ends or
+// moves may free cards a waiting job run wants.
+const instanceTopic = "instance"
+
+// mayFreeCards reports whether a change may have freed cards: a job run's
+// status, cancel or deletion, any inference instance change.
+func mayFreeCards(ev bus.Event) bool {
+	if ev.Topic == instanceTopic {
+		return true
+	}
+	if ev.Topic != approw.Topic || !strings.HasPrefix(ev.Key, "jobrun:") {
+		return false
+	}
+	return ev.Reason == approw.ChangeJobRunStatus || ev.Reason == approw.ChangeJobRunCanceled || ev.Reason == approw.ChangeJobRunDeleted
 }
 
 // event acts on one change. An instance created, started, stopped,

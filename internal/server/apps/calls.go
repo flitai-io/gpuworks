@@ -47,6 +47,17 @@ type CallParty struct {
 	Ungranted []string
 	// APIs are the APIs it offers; empty for none.
 	APIs []appspec.API
+	// PlatformModels says it may register models through the platform API
+	// (declared on the service and granted). RunID is set when the party
+	// is a job run's endpoint (RunParty): the run's tokens admit it, and
+	// what it may do is what the job declares (Declares*: the job's own
+	// declarations, so a refusal can tell a missing declaration from a
+	// missing grant).
+	PlatformModels   bool
+	RunID            string
+	DeclaresGateway  bool
+	DeclaresCalls    bool
+	DeclaresPlatform []string
 }
 
 // BasePath is the path the instance's web interface is served below:
@@ -160,9 +171,15 @@ func (s *Service) readParty(read func() (approw.Instance, error)) (CallParty, er
 		App: inst.App, State: inst.State,
 	}
 	party.Ungranted = ungranted(app, spec)
-	party.Calls, party.Gateway = allowed(app, spec, appspec.CapCalls), allowed(app, spec, appspec.CapGateway)
-	party.Platform = allowed(app, spec, appspec.CapPlatformJobs)
+	party.Gateway = allowed(app, spec, appspec.CapGateway)
 	if res := spec.Resident(); res != nil {
+		// What the resident service declares: a job's declarations are its
+		// runs' (RunParty).
+		party.Calls = res.Calls && app.Granted(appspec.CapCalls)
+		party.Platform = res.PlatformJobs() && app.Granted(appspec.CapPlatformJobs)
+		party.PlatformModels = res.PlatformModels() && app.Granted(appspec.CapPlatformModels)
+		party.DeclaresGateway, party.DeclaresCalls = res.Gateway, res.Calls
+		party.DeclaresPlatform = append([]string(nil), res.Platform...)
 		if res.Web != nil {
 			party.APIs = append([]appspec.API(nil), res.APIs...)
 		}

@@ -155,7 +155,7 @@ func (s *Service) PlatformJobRunNodeUUID(ctx context.Context, instanceID, id str
 }
 
 // platformStates are the run states a listing may filter on.
-var platformStates = []string{proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
+var platformStates = []string{proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling,
 	proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled}
 
 // ValidJobRunState reports whether state is a run state a listing filters

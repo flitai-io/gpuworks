@@ -52,6 +52,38 @@ func (s *Service) jobRunDTO(run approw.JobRun, n *names, full bool) dto.AppJobRu
 		}
 	}
 	resultsDTO(run, &out, full)
+	out.CancelGraceSeconds, out.WaitDeadline, out.Models = run.CancelGraceSeconds, run.WaitDeadline, runModelsDTO(run)
+	if out.CancelGraceSeconds <= 0 {
+		out.CancelGraceSeconds = proto.DefaultAppJobCancelGrace
+	}
+	if run.Waiting() {
+		since := run.CreatedAt
+		out.WaitingSince, out.Cancelable = &since, true
+		if js, err := s.jobStore(); err == nil {
+			out.WaitReason = s.waitReason(js, run)
+		}
+	}
+	for i := range out.Ranks {
+		if i < len(run.Ranks) {
+			out.Ranks[i].ProgressDetail = progressDTO(run.Ranks[i].Progress)
+		}
+	}
+	if len(run.Ranks) > 0 {
+		out.ProgressDetail = progressDTO(run.Ranks[0].Progress)
+	}
+	return out
+}
+
+// progressDTO is a rank's latest progress on the wire, nil for none.
+func progressDTO(p *approw.JobProgress) *dto.AppJobProgress {
+	if p == nil {
+		return nil
+	}
+	out := &dto.AppJobProgress{Step: p.Step, Total: p.Total, ETASeconds: p.ETASeconds, Message: text(p.Message),
+		Metrics: []dto.AppJobResultMetric{}, UpdatedAt: p.UpdatedAt}
+	for _, m := range p.Metrics {
+		out.Metrics = append(out.Metrics, dto.AppJobResultMetric{Name: m.Name, Value: m.Value, Unit: m.Unit})
+	}
 	return out
 }
 

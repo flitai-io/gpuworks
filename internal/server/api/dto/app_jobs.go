@@ -22,14 +22,23 @@ import "time"
 // form offers a node's idle cards to pick, none required, and the run is
 // given the cards picked. A node with no idle card, or no card at all, can
 // take such a run.
+//
+// ModelParams are the job's model parameters with the models a run may
+// pick ([] for a job without any); a node option lists in MissingModels
+// the parameters whose chosen model (the query's model=PARAM:ID) it cannot
+// read. Wait says how long a run may wait for its cards and how many wait.
+// CancelGraceSeconds is the job's grace between SIGTERM and SIGKILL.
 type AppJobOptions struct {
-	Job           AppJob               `json:"job"`
-	GPUsMin       int                  `json:"gpus_min"`
-	GPUsOptional  bool                 `json:"gpus_optional"`
-	NodesMin      int                  `json:"nodes_min"`
-	NodesMax      int                  `json:"nodes_max"`
-	NetworkGroups []AppJobNetworkGroup `json:"network_groups"`
-	Nodes         []AppJobNodeOption   `json:"nodes"`
+	Job                AppJob               `json:"job"`
+	GPUsMin            int                  `json:"gpus_min"`
+	GPUsOptional       bool                 `json:"gpus_optional"`
+	NodesMin           int                  `json:"nodes_min"`
+	NodesMax           int                  `json:"nodes_max"`
+	NetworkGroups      []AppJobNetworkGroup `json:"network_groups"`
+	Nodes              []AppJobNodeOption   `json:"nodes"`
+	ModelParams        []AppJobModelParam   `json:"model_params"`
+	Wait               AppJobWaitLimits     `json:"wait"`
+	CancelGraceSeconds int                  `json:"cancel_grace_seconds"`
 }
 
 // AppJobNetworkGroup is one set of nodes that can run a multi-node job
@@ -63,6 +72,10 @@ type AppJobNodeOption struct {
 	Cards           []AppJobCard `json:"cards"`
 	MultiNodeReason string       `json:"multi_node_reason"`
 	NetworkGroups   []string     `json:"network_groups"`
+	// MissingModels are the model parameters whose chosen model this node
+	// cannot read ([] when none, or none was chosen); with any, Eligible is
+	// false and Reason "model".
+	MissingModels []string `json:"missing_models"`
 }
 
 // AppJobCard is one idle card: its device index on the node, its model and
@@ -92,6 +105,10 @@ type AppJobCard struct {
 // rule when the run is claimed (AppJobGPURule); giving both is refused.
 // Group puts the run in a run group of the instance
 // ([a-z0-9][a-z0-9_-]{0,62}; "" for none).
+//
+// Wait, when set, lets a run whose cards are not available now wait for
+// them up to TimeoutSeconds (1-86400) in state waiting, holding nothing,
+// instead of being refused; without it a busy card is 409 as before.
 type AppJobRunCreateRequest struct {
 	Job        string                `json:"job"`
 	Params     map[string]string     `json:"params"`
@@ -100,16 +117,75 @@ type AppJobRunCreateRequest struct {
 	GPUs       *AppJobGPURule        `json:"gpus,omitempty"`
 	Ranks      []AppJobRankPlacement `json:"ranks,omitempty"`
 	Group      string                `json:"group,omitempty"`
+	Wait       *AppJobRunWait        `json:"wait,omitempty"`
+}
+
+// AppJobRunWait is how long a run may wait for its cards.
+type AppJobRunWait struct {
+	TimeoutSeconds int `json:"timeout_seconds"`
 }
 
 // AppJobRunQuery narrows a listing of an instance's runs: Limit (0: the
 // default page), Before (the run after which the page starts), Group (one
 // run group; "" any) and States (any of these states; empty: any).
+// FullResults (include=result) returns every run's result files whole, as
+// a run's own read does; a page is then at most MaxJobRunPageWithResults.
 type AppJobRunQuery struct {
-	Limit  int      `json:"limit"`
-	Before string   `json:"before"`
-	Group  string   `json:"group"`
-	States []string `json:"states"`
+	Limit       int      `json:"limit"`
+	Before      string   `json:"before"`
+	Group       string   `json:"group"`
+	States      []string `json:"states"`
+	FullResults bool     `json:"full_results"`
+}
+
+// AppJobProgress is a run's (a rank's) latest progress as its job wrote it
+// (docs/reference/app-format.md "Progress file"): Step, Total and
+// ETASeconds null when it did not say; Message the job's text (empty
+// strings when none); Metrics its latest values; UpdatedAt when the server
+// took it.
+type AppJobProgress struct {
+	Step       *int64               `json:"step"`
+	Total      *int64               `json:"total"`
+	ETASeconds *int64               `json:"eta_seconds"`
+	Message    AppText              `json:"message"`
+	Metrics    []AppJobResultMetric `json:"metrics"`
+	UpdatedAt  time.Time            `json:"updated_at"`
+}
+
+// AppJobRunModel is a model a run's model parameter named: the parameter,
+// the model's ID and its name when the run was created.
+type AppJobRunModel struct {
+	Param string `json:"param"`
+	ID    uint   `json:"id"`
+	Name  string `json:"name"`
+}
+
+// AppJobModelParam is one model parameter of a job, for the form: its
+// name, whether it is required, its title, and the models with files ready
+// somewhere (at most MaxJobModelOptions, by name). A node that cannot read
+// the model chosen for it is ineligible (reason "model").
+type AppJobModelParam struct {
+	Param    string           `json:"param"`
+	Required bool             `json:"required"`
+	Title    AppText          `json:"title"`
+	Models   []AppJobModelRef `json:"models"`
+}
+
+// AppJobModelRef is a platform model a form offers: its ID and name.
+type AppJobModelRef struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
+// AppJobWaitLimits are the bounds of a run's wait: the longest wait, how
+// many runs may wait per instance and on the platform, and how many wait
+// now on each.
+type AppJobWaitLimits struct {
+	MaxTimeoutSeconds int `json:"max_timeout_seconds"`
+	MaxPerInstance    int `json:"max_per_instance"`
+	MaxPlatform       int `json:"max_platform"`
+	WaitingInstance   int `json:"waiting_instance"`
+	WaitingPlatform   int `json:"waiting_platform"`
 }
 
 // AppJobRankPlacement is where one rank of a run goes: its node and the
@@ -204,6 +280,25 @@ type AppJobRun struct {
 	// (APP_JOB_RESULT_INVALID, with rank, reason and path).
 	Result         *AppJobResult      `json:"result"`
 	ResultWarnings []AppJobRunFailure `json:"result_warnings"`
+	// WaitingSince is when a waiting run began to wait (its creation),
+	// null unless its state is waiting; WaitDeadline when a run created
+	// with a wait gives up (null for one created without); WaitReason why
+	// a waiting run cannot claim its cards now (APP_JOB_CARD_BUSY with
+	// node, gpu_index, reason - queued: an earlier waiting run wants it -
+	// and rank; APP_JOB_CARDS_SHORT with node, want, idle; null when its
+	// turn comes with the next pass, and for a run not waiting).
+	WaitingSince *time.Time        `json:"waiting_since"`
+	WaitDeadline *time.Time        `json:"wait_deadline"`
+	WaitReason   *AppJobRunFailure `json:"wait_reason"`
+	// ProgressDetail is rank 0's latest progress (each rank's is under
+	// ranks[]), null while its job wrote none; Progress stays the image
+	// pull's.
+	ProgressDetail *AppJobProgress `json:"progress_detail"`
+	// CancelGraceSeconds is the time between SIGTERM and SIGKILL when the
+	// run is canceled.
+	CancelGraceSeconds int `json:"cancel_grace_seconds"`
+	// Models are the models its model parameters named ([] for none).
+	Models []AppJobRunModel `json:"models"`
 }
 
 // AppJobRunUser is the account a run was created for.
@@ -273,6 +368,10 @@ type AppJobRunGroup struct {
 	FirstCreatedAt time.Time      `json:"first_created_at"`
 	LastCreatedAt  time.Time      `json:"last_created_at"`
 	LastFinishedAt *time.Time     `json:"last_finished_at"`
+	// Marker changes whenever the summary does (an opaque string): the
+	// platform API's long poll (?since=<marker>&wait_seconds=N) answers
+	// once it differs.
+	Marker string `json:"marker"`
 }
 
 // AppJobRunGroupCancel is a group cancel's outcome: the runs it asked to
@@ -306,16 +405,48 @@ type AppNodeGPUJobResult struct {
 // AppJobRunListRequest is GET /api/v1/app-job-runs's query, decoded: each
 // list (repeatable or comma-separated) left empty keeps every value; Node
 // is a node UUID (runs with a rank there); Group a run group; Limit 1-200
-// (default 50); Cursor a page's Next.
+// (default 50); Cursor a page's Next. FullResults (include=result) returns
+// every run's result files whole; the page is then at most 50.
 type AppJobRunListRequest struct {
-	Apps      []string `json:"app"`
-	Instances []string `json:"instance"`
-	Jobs      []string `json:"job"`
-	States    []string `json:"state"`
-	Node      string   `json:"node"`
-	Group     string   `json:"group"`
-	Limit     int      `json:"limit"`
-	Cursor    string   `json:"cursor"`
+	Apps        []string `json:"app"`
+	Instances   []string `json:"instance"`
+	Jobs        []string `json:"job"`
+	States      []string `json:"state"`
+	Node        string   `json:"node"`
+	Group       string   `json:"group"`
+	Limit       int      `json:"limit"`
+	Cursor      string   `json:"cursor"`
+	FullResults bool     `json:"full_results"`
+}
+
+// AppPlatformModel is a model an app instance registered through the
+// platform API (POST ${GPUWORKS_PLATFORM_URL}/v1/models): its ID, name and
+// source ID, the run that made it ("" for none), when it was registered,
+// and the console addresses that show it (ConsolePath) and open the deploy
+// form with it chosen (DeployPath).
+type AppPlatformModel struct {
+	ID          uint      `json:"id"`
+	Name        string    `json:"name"`
+	SourceID    string    `json:"source_id"`
+	JobRunID    string    `json:"job_run_id"`
+	CreatedAt   time.Time `json:"created_at"`
+	ConsolePath string    `json:"console_path"`
+	DeployPath  string    `json:"deploy_path"`
+}
+
+// AppPlatformModelRequest registers a directory of the calling instance's
+// data as a platform model: Name the model's name; SourcePath the
+// directory, relative to the instance's data directory (Base "instance",
+// the default) or to the app's (Base "app"), staying inside it; JobRunID
+// the instance's run that made it (optional); Description a note
+// (optional, at most 512 bytes, shown as the model's README when it has
+// none).
+type AppPlatformModelRequest struct {
+	Name        string `json:"name"`
+	SourcePath  string `json:"source_path"`
+	Base        string `json:"base,omitempty"`
+	JobRunID    string `json:"job_run_id,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // AppJobRunPage is one page of the cluster's job runs, newest first; Next
@@ -340,6 +471,8 @@ type AppJobRunRank struct {
 	// Result is the rank's result file (null when it wrote none that was
 	// taken, and in a listing).
 	Result *AppJobResult `json:"result"`
+	// ProgressDetail is the rank's latest progress, null while none.
+	ProgressDetail *AppJobProgress `json:"progress_detail"`
 }
 
 // AppPlatformNode is a node an instance's jobs can run on at all, as the

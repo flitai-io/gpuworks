@@ -161,6 +161,11 @@ func (a *apiHandlers) listAllAppJobRuns(w http.ResponseWriter, r *http.Request) 
 		}
 		req.Limit = n
 	}
+	full, ok := includeResult(w, q.Get("include"))
+	if !ok {
+		return
+	}
+	req.FullResults = full
 	page, err := lister.ListJobRuns(r.Context(), req)
 	if err != nil {
 		var filter interface{ ListFilter() (string, string) }

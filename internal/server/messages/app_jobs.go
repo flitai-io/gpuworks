@@ -19,9 +19,19 @@ const (
 	// ErrorAppJobCardBusy: card {gpu_index} of node {node} is not idle
 	// ({reason}: missing, unusable, foreign, instance, job).
 	ErrorAppJobCardBusy = "APP_JOB_CARD_BUSY"
-	// ErrorAppJobGatewayUnsupported: job {job} asks for gateway access,
-	// which runs of a job do not get yet.
-	ErrorAppJobGatewayUnsupported = "APP_JOB_GATEWAY_UNSUPPORTED"
+	// ErrorAppJobWaitInvalid: wait.timeout_seconds {given} is not from
+	// {min} to {max}.
+	ErrorAppJobWaitInvalid = "APP_JOB_WAIT_INVALID"
+	// ErrorAppJobWaitLimit: {limit} runs already wait for cards ({scope}:
+	// instance or platform); this one would wait and is refused.
+	ErrorAppJobWaitLimit = "APP_JOB_WAIT_LIMIT"
+	// ErrorAppJobModelNotFound: model parameter {param} names model
+	// {model}, which does not exist.
+	ErrorAppJobModelNotFound = "APP_JOB_MODEL_NOT_FOUND"
+	// ErrorAppJobModelNotPresent: node {node} cannot read model {model} of
+	// parameter {param} ({reason}: the model store's location reason; the
+	// administrator downloads or copies the model there first).
+	ErrorAppJobModelNotPresent = "APP_JOB_MODEL_NOT_PRESENT"
 	// ErrorAppJobRunNotFound: no job run {id}.
 	ErrorAppJobRunNotFound = "APP_JOB_RUN_NOT_FOUND"
 	// ErrorAppJobRunActive: job run {id} has not ended; cancel it before

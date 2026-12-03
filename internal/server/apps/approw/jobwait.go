@@ -90,3 +90,10 @@ type Model struct {
 	AppJobRunID   string
 	CreatedAt     time.Time
 }
+
+// ModelInUseError refuses deleting a model deployments name.
+type ModelInUseError struct {
+	Deployments int
+}
+
+func (e *ModelInUseError) Error() string { return "the model is named by deployments" }
