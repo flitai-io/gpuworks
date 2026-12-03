@@ -533,6 +533,8 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 
 **The sub-path.** An instance in entry mode `path` (its resident service declaring `web.base_path: true` and the app granted `console_origin`) is opened at `/app/<instance name>/` on the console's own origin, and `GPUWORKS_BASE_PATH` is `/app/<instance name>`; the platform forwards the path as it is, without stripping the prefix, so every page, asset and API of the app must be below it, and the platform redirects `/app/<instance name>` to `/app/<instance name>/`. Requests carry none of the console's cookies and no `Authorization` header, and the cookies the app sets hold only within its prefix (see [Install Apps and Run Instances](../how-to/run-apps.md#打开实例的网页)). In entry mode `port` the app is at the root of an origin of its own and `GPUWORKS_BASE_PATH` is `/`.
 
+**A form cannot lead to another origin.** In entry mode `path`, `'self'` in the app's CSP is the console's origin, and browsers check `form-action` on the redirects that follow a form submission as well; so when the app's own CSP says `form-action 'self'` (or stricter), a form posted to its path that redirects to another origin (its own entry port, an external sign-in page and the like) is blocked by the browser. In practice: post forms only to the app's own path and answer there; to go to another origin, open it with a link in a new window (`<a target="_blank" rel="noopener">`) instead of a redirect after a form submission.
+
 ## The Four Rules a Job Follows
 
 1. **Mark a job with both `profiles` and `x-gpuworks.job`.** `profiles` alone is `APP_PROFILES_WITHOUT_JOB`, `x-gpuworks.job` alone is `APP_JOB_WITHOUT_PROFILES`. `profiles` keeps `docker compose up` from starting it; `x-gpuworks.job` tells the platform what it needs.
@@ -795,7 +797,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
 <!-- translation-source-sha256: 7d4ccb7a661e5f2988ad7f7aca2729a2bee7664e5a742c9400d5668c468efced ## Variables -->
-<!-- translation-source-sha256: a50c441ebd917ed725fe053f0aacb8047e48809c9354db70122326c8bc462f9b ## Identity Header -->
+<!-- translation-source-sha256: a4ff5315a9859e659970ccdf8bfe49ae21d325fa6aa51a2ebfc03da883ce9b4a ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
 <!-- translation-source-sha256: cb06ca76fac821b15d9d889aa986d6a5c01f345c44a790d51c089793023d7166 ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: ff9293f5d1840fc44048e688b71fcda7a6e5a7ef1f65b270436979c03f453e23 ## Progress File -->

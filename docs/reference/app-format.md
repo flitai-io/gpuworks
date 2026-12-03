@@ -533,6 +533,8 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 
 **子路径。** 入口方式为 `path` 的实例（常驻服务声明 `web.base_path: true` 且应用被授予 `console_origin`）在控制台同源的 `/app/<实例名>/` 下打开，`GPUWORKS_BASE_PATH` 是 `/app/<实例名>`；平台原样转发路径，不去掉前缀，应用的每个页面、资源与接口都要在这个前缀下，`/app/<实例名>` 由平台跳到 `/app/<实例名>/`。请求里不会有控制台的 cookie 与 `Authorization` 头，应用设置的 cookie 只在它的前缀内有效（见[安装应用并运行实例](../how-to/run-apps.md#打开实例的网页)）。入口方式为 `port` 时应用在自己的源的根路径下，`GPUWORKS_BASE_PATH` 是 `/`。
 
+**表单不能跳到别的源。** 入口方式为 `path` 时，应用 CSP 里的 `'self'` 是控制台的源；浏览器对表单提交后的重定向也检查 `form-action`，所以应用自己的 CSP 写了 `form-action 'self'`（或更严）时，提交到它路径下、再重定向到另一个源（它自己的入口端口、外部登录页等）的表单会被浏览器拦下。实际做法：表单只提交到应用自己的路径并在那里给出结果；要去另一个源，用链接在新窗口打开（`<a target="_blank" rel="noopener">`），不要靠表单提交后的重定向。
+
 ## 任务必须遵守的四条规则
 
 1. **用 `profiles` 和 `x-gpuworks.job` 一起标出任务。** 只有 `profiles` 报 `APP_PROFILES_WITHOUT_JOB`，只有 `x-gpuworks.job` 报 `APP_JOB_WITHOUT_PROFILES`。`profiles` 让 `docker compose up` 不启动它，`x-gpuworks.job` 告诉平台它要什么。
