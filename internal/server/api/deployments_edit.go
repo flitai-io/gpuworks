@@ -20,6 +20,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
 )
 
+// Older edits could store this key, but launch only reads extra_mounts.
+const ignoredContainerMountsKey = "mounts"
+
 // editDeployment answers PUT /deployments/{id}: the deploy form's draft
 // (GET /deployments/{id}/draft) sent back with an edit. What the deployment
 // is cannot change (dto.DeploymentDraft.Locked); everything else is judged
@@ -33,6 +36,10 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 	var body dto.DeploymentEditRequest
 	if !decodeJSONBody(w, r, &body) {
+		return
+	}
+	if _, present := body.Deployment.ContainerOverrides[ignoredContainerMountsKey]; present {
+		writeJSONFieldError(w, jsonFieldError{Field: "deployment.container_overrides." + ignoredContainerMountsKey, Unknown: true})
 		return
 	}
 	if dep.State == store.DeployDeleting {
