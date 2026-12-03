@@ -95,17 +95,32 @@ type progress struct {
 	sent    []byte
 }
 
-// pollProgress reads the run's progress file when its modification time
-// moved, no more often than progressEvery, and returns its content when it
-// differs from what was sent (nil otherwise). Like the result file it must
-// be a regular file of the run's own directory, read without following a
-// link.
+// pollProgress reads the run's progress file while the run runs, no more
+// often than progressEvery (readProgress).
 func (w *jobWorker) pollProgress(now time.Time) []byte {
-	dir := w.m.jobResultDir(w.id)
-	if dir == "" || now.Sub(w.prog.checked) < progressEvery {
+	if now.Sub(w.prog.checked) < progressEvery {
 		return nil
 	}
 	w.prog.checked = now
+	return w.readProgress()
+}
+
+// lastProgress reads the run's progress file once more after its container
+// exited, whatever the rate: what a job writes in its last seconds goes
+// with its final status instead of being lost (readProgress).
+func (w *jobWorker) lastProgress() []byte {
+	return w.readProgress()
+}
+
+// readProgress reads the run's progress file when its modification time
+// moved and returns its content when it differs from what was sent (nil
+// otherwise). Like the result file it must be a regular file of the run's
+// own directory, read without following a link.
+func (w *jobWorker) readProgress() []byte {
+	dir := w.m.jobResultDir(w.id)
+	if dir == "" {
+		return nil
+	}
 	path := filepath.Join(dir, proto.AppJobProgressName)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.ModTime().Equal(w.prog.modTime) || info.Size() > proto.AppJobProgressMax {

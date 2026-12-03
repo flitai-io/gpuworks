@@ -64,6 +64,49 @@ func TestStatusAppJobIsPersistedWithItsExitCode(t *testing.T) {
 	sess.handle(proto.Envelope{T: proto.TStatusAppJob, D: json.RawMessage(`not json`)})
 }
 
+// A job's last progress, sent with a running report, is not lost when its
+// final report (which carries no progress: the file did not change since)
+// supersedes it before the queue applied it; a report of another node
+// takes no progress from it.
+func TestFinalReportKeepsTheProgressItSupersedes(t *testing.T) {
+	h, sess, _, inst := appsHub(t, proto.CapApps, proto.CapAppJobs)
+	const id = "jobrun-0123456789ac"
+	if _, err := h.store.CreateAppJobRun(approw.NewJobRun{ID: id, InstanceID: inst.ID, App: "web", Job: "burn", NodeID: sess.nodeID}); err != nil {
+		t.Fatal(err)
+	}
+	last := `{"schema":1,"step":147,"total":147,"message":{"en":"Finished 147/147 steps"}}`
+	code := 0
+	sess.handle(proto.Envelope{T: proto.TStatusAppJob, D: jobStatus(t, proto.AppJobRunStatus{ID: id, State: proto.AppJobRunning, ProgressFile: []byte(last)})})
+	sess.handle(proto.Envelope{T: proto.TStatusAppJob, D: jobStatus(t, proto.AppJobRunStatus{ID: id, State: proto.AppJobSucceeded, ExitCode: &code})})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); h.RunNodeQueues(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		run, err := h.store.AppJobRunByID(id)
+		if err == nil && run.State == proto.AppJobSucceeded {
+			if p := run.Ranks[0].Progress; p == nil || p.Step == nil || *p.Step != 147 || p.Message.EN != "Finished 147/147 steps" {
+				t.Fatalf("progress = %+v", p)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("run = %+v, %v", run, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	older := approw.JobRunReport{NodeID: 1, Status: proto.AppJobRunStatus{ID: id, State: proto.AppJobRunning, ProgressFile: []byte(last)}}
+	if got := supersedeJobRunReport(older, approw.JobRunReport{NodeID: 2, Status: proto.AppJobRunStatus{ID: id, State: proto.AppJobRunning}}); got.Status.ProgressFile != nil || got.NodeID != 2 {
+		t.Fatalf("another node's report = %+v", got)
+	}
+	own := []byte(`{"schema":1,"step":1}`)
+	if got := supersedeJobRunReport(older, approw.JobRunReport{NodeID: 1, Status: proto.AppJobRunStatus{ID: id, State: proto.AppJobFailed, ProgressFile: own}}); string(got.Status.ProgressFile) != string(own) {
+		t.Fatalf("a newer progress was replaced: %q", got.Status.ProgressFile)
+	}
+}
+
 // A node's full desired state carries its job runs only for an agent that
 // runs them; a failure to render them fails the replay rather than send a
 // state without them (the agent would remove their containers).

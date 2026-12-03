@@ -548,7 +548,7 @@ While it runs a job may write its progress to `$GPUWORKS_PROGRESS_FILE` (`progre
 | `message` | Optional, `{en, zh}`, `en` required |
 | `metrics` | Optional, at most 8 of `{name, value, unit}` (`name` and `value` required) |
 
-The file is at most 4 KiB, each string at most 128 bytes, and any key it does not know is refused; the JSON Schema is [app-progress.schema.json](app-progress.schema.json). The node reads the file when its modification time changes, at most once every 5 seconds, and reports it only when the content changed; after checking it the platform keeps only each rank's **latest** one (no history: the app saves its own curves), given in the run's `progress_detail` (rank 0's) and in `ranks[].progress_detail`, with an `updated_at`. A file that does not pass is ignored and the previous one kept; after the run ends it is no longer updated. The run's `progress` field is still only the image pull progress.
+The file is at most 4 KiB, each string at most 128 bytes, and any key it does not know is refused; the JSON Schema is [app-progress.schema.json](app-progress.schema.json). The node reads the file when its modification time changes, at most once every 5 seconds, and reports it only when the content changed; when the container exits it reads the file a last time and, if it changed, reports it with the final status, so progress written in the last seconds before the exit is not lost; after checking it the platform keeps only each rank's **latest** one (no history: the app saves its own curves), given in the run's `progress_detail` (rank 0's) and in `ranks[].progress_detail`, with an `updated_at`. A file that does not pass is ignored and the previous one kept; after the run ends it is no longer updated. The run's `progress` field is still only the image pull progress.
 
 ## Result File
 
@@ -765,7 +765,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: a50c441ebd917ed725fe053f0aacb8047e48809c9354db70122326c8bc462f9b ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
 <!-- translation-source-sha256: cb06ca76fac821b15d9d889aa986d6a5c01f345c44a790d51c089793023d7166 ## How a Job Runs on the Platform -->
-<!-- translation-source-sha256: 2652d54a0e0fec1e370395512d63aed163efcd0ef5deb47bb2c54ca1cd7f658f ## Progress File -->
+<!-- translation-source-sha256: ff9293f5d1840fc44048e688b71fcda7a6e5a7ef1f65b270436979c03f453e23 ## Progress File -->
 <!-- translation-source-sha256: 39cd41d65c9fdf44f5a6cca2703f6a1941241391070baffa126b445338e76a99 ## Result File -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->

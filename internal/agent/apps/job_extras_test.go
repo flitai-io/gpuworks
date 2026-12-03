@@ -176,6 +176,84 @@ func TestJobProgressIsSentOncePerChange(t *testing.T) {
 	eventually(t, "the second progress", func() bool { return len(sent()) == 2 && strings.Contains(sent()[1], `"step":2`) })
 }
 
+// What a job writes to its progress file in its last seconds, within the
+// read interval, goes with its final status; a file unchanged since it was
+// sent is not sent again, and one past the cap is not sent at all (the
+// server checks the content of what is: an invalid file leaves the last
+// snapshot there, as while it runs).
+func TestJobLastProgressGoesWithTheFinalStatus(t *testing.T) {
+	progressFile := func(j *jobHarness) string {
+		return filepath.Join(j.m.jobResultDir(jobID), proto.AppJobProgressName)
+	}
+	write := func(t *testing.T, path, content string, at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runningProgress := func(j *jobHarness) int {
+		n := 0
+		for _, st := range j.jobs.snapshot() {
+			if st.State == proto.AppJobRunning && st.ProgressFile != nil {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("written within the interval, then exit", func(t *testing.T) {
+		j := newJobHarness(t)
+		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{j.run()}, false)
+		// The first running report read the (absent) file: the next read
+		// is progressEvery (5 s) away.
+		j.jobs.wait(t, proto.AppJobRunning)
+		final := `{"schema":1,"step":147,"total":147,"message":{"en":"Finished 147/147 steps"}}`
+		write(t, progressFile(j), final, time.Now().Add(-time.Minute))
+		j.driver.exit(JobContainerName(jobID, 0, 0), 0)
+		done := j.jobs.wait(t, proto.AppJobSucceeded)
+		if string(done.ProgressFile) != final {
+			t.Fatalf("final progress = %q", done.ProgressFile)
+		}
+		if n := runningProgress(j); n != 0 {
+			t.Fatalf("the progress went with %d running reports, not only the final one", n)
+		}
+		// The final status is recorded with it, for an agent that restarts
+		// before the server took the report.
+		if rec, ok := j.m.readFinal(jobID); !ok || string(rec.ProgressFile) != final {
+			t.Fatalf("recorded final = %+v %v", rec, ok)
+		}
+	})
+
+	t.Run("unchanged since sent", func(t *testing.T) {
+		old := progressEvery
+		progressEvery = 0
+		t.Cleanup(func() { progressEvery = old })
+		j := newJobHarness(t)
+		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{j.run()}, false)
+		j.jobs.wait(t, proto.AppJobRunning)
+		write(t, progressFile(j), `{"schema":1,"step":5,"total":5}`, time.Now().Add(-time.Minute))
+		eventually(t, "the running progress", func() bool { return runningProgress(j) == 1 })
+		j.driver.exit(JobContainerName(jobID, 0, 0), 0)
+		if done := j.jobs.wait(t, proto.AppJobSucceeded); done.ProgressFile != nil {
+			t.Fatalf("an unchanged file was sent again: %q", done.ProgressFile)
+		}
+	})
+
+	t.Run("past the cap", func(t *testing.T) {
+		j := newJobHarness(t)
+		j.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{j.run()}, false)
+		j.jobs.wait(t, proto.AppJobRunning)
+		write(t, progressFile(j), `{"schema":1,"message":{"en":"`+strings.Repeat("x", proto.AppJobProgressMax)+`"}}`, time.Now().Add(-time.Minute))
+		j.driver.exit(JobContainerName(jobID, 0, 0), 3)
+		if done := j.jobs.wait(t, proto.AppJobFailed); done.ProgressFile != nil || done.Code != proto.ErrorAppJobExited {
+			t.Fatalf("failed = %+v", done)
+		}
+	})
+}
+
 // recordingOpener records the refs gateway streams are opened for and
 // answers each connection with "ok".
 type recordingOpener struct {

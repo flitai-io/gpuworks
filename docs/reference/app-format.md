@@ -548,7 +548,7 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 | `message` | 可选，`{en, zh}`，`en` 必填 |
 | `metrics` | 可选，至多 8 个 `{name, value, unit}`（`name`、`value` 必填） |
 
-文件至多 4 KiB，每个字符串至多 128 字节，不认识的键一律拒绝；JSON Schema 见 [app-progress.schema.json](app-progress.schema.json)。节点在文件的修改时间变化时读它，至多每 5 秒一次，内容变了才上报；平台校验后只保留每个 rank **最近的一份**（不留历史：曲线请应用自己保存），在执行的 `progress_detail`（rank 0 的）与 `ranks[].progress_detail` 里给出，带 `updated_at`。不合格的文件被忽略，上一份保留；执行结束后不再更新。执行的 `progress` 字段仍然只是拉镜像的进度。
+文件至多 4 KiB，每个字符串至多 128 字节，不认识的键一律拒绝；JSON Schema 见 [app-progress.schema.json](app-progress.schema.json)。节点在文件的修改时间变化时读它，至多每 5 秒一次，内容变了才上报；容器退出时再读最后一次，变了就随结束状态一起上报，所以退出前最后几秒写下的进度也不会丢；平台校验后只保留每个 rank **最近的一份**（不留历史：曲线请应用自己保存），在执行的 `progress_detail`（rank 0 的）与 `ranks[].progress_detail` 里给出，带 `updated_at`。不合格的文件被忽略，上一份保留；执行结束后不再更新。执行的 `progress` 字段仍然只是拉镜像的进度。
 
 ## 结果文件
 

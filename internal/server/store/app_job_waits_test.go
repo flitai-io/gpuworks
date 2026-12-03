@@ -295,6 +295,41 @@ func TestProgressReplacesTheSnapshot(t *testing.T) {
 	}
 }
 
+// A final report may carry the job's last progress: it is checked and kept
+// with the end; an invalid one leaves the last snapshot and the end lands
+// all the same.
+func TestFinalReportCarriesTheLastProgress(t *testing.T) {
+	st, a, _, inst := jobsStore(t)
+	code := 0
+	for _, tc := range []struct {
+		id, final string
+		step      int64
+	}{
+		{"jobrun-0000000e0011", `{"schema":1,"step":147,"total":147,"message":{"en":"Finished 147/147 steps"}}`, 147},
+		{"jobrun-0000000e0012", `{"schema":1,"bogus":true}`, 120},
+	} {
+		if _, err := st.CreateAppJobRun(newRun(tc.id, inst, a.ID, 0)); err != nil {
+			t.Fatal(err)
+		}
+		reports := []proto.AppJobRunStatus{
+			{ID: tc.id, State: proto.AppJobRunning, ProgressFile: []byte(`{"schema":1,"step":120,"total":147,"message":{"en":"Merging the adapter"}}`)},
+			{ID: tc.id, State: proto.AppJobSucceeded, ExitCode: &code, ProgressFile: []byte(tc.final)},
+		}
+		for _, r := range reports {
+			if err := st.ApplyAppJobRunStatuses([]approw.JobRunReport{{NodeID: a.ID, Status: r}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run, err := st.AppJobRunByID(tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := run.Ranks[0].Progress; run.State != proto.AppJobSucceeded || p == nil || *p.Step != tc.step {
+			t.Fatalf("%s: run %s, progress = %+v", tc.id, run.State, p)
+		}
+	}
+}
+
 // A run's endpoint ports and models are stored with its ranks; a port held
 // by a run that has not ended is refused to another, and free once the
 // rank ended.

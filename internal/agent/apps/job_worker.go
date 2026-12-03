@@ -381,11 +381,12 @@ func (w *jobWorker) waitExit(ctx context.Context, driver runtime.Driver, name st
 // kill or another code fails; a run whose cancel was asked for ends
 // canceled.
 //
-// The job's result file, if it wrote one, goes with the final status; its
-// log is captured and the container removed (retireContainer).
+// The job's result file, if it wrote one, goes with the final status, and
+// so does its progress file when it changed since it was last sent; its log
+// is captured and the container removed (retireContainer).
 func (w *jobWorker) verdict(ctx context.Context, driver runtime.Driver, name string, st runtime.Status, canceled bool) {
 	code := st.ExitCode
-	final := proto.AppJobRunStatus{ID: w.id, ExitCode: &code}
+	final := proto.AppJobRunStatus{ID: w.id, ExitCode: &code, ProgressFile: w.lastProgress()}
 	final.ResultFile, final.ResultError = w.m.readJobResult(w.id)
 	switch {
 	case canceled:

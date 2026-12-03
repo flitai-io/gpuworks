@@ -38,6 +38,11 @@ type nodeQueue[P any] struct {
 	// batchMax pending reports at once, so a fleet's reports share one
 	// store transaction instead of each queuing for the writer alone.
 	applyBatch func(map[string]P) error
+	// supersede, when set, makes the payload that replaces a pending one:
+	// for a payload that is a snapshot but for a part it carries only when
+	// that part changed (a job run's progress file), the newer one keeps
+	// the older one's part instead of dropping it.
+	supersede func(older, newer P) P
 
 	mu      sync.Mutex
 	pending map[string]P
@@ -62,7 +67,9 @@ func newNodeQueue[P any](log *slog.Logger, apply func(nodeUUID string, payload P
 // node, capacity-bounded across nodes.
 func (q *nodeQueue[P]) submit(nodeUUID string, payload P) {
 	q.mu.Lock()
-	if _, ok := q.pending[nodeUUID]; !ok {
+	if older, ok := q.pending[nodeUUID]; ok && q.supersede != nil {
+		payload = q.supersede(older, payload)
+	} else if !ok {
 		if len(q.order) >= q.capacity {
 			oldest := q.order[0]
 			q.order = q.order[1:]

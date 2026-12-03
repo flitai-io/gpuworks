@@ -28,7 +28,20 @@ func newJobRunQueue(log *slog.Logger, st *store.Store) *nodeQueue[approw.JobRunR
 		}
 		return st.ApplyAppJobRunStatuses(reports)
 	}
+	q.supersede = supersedeJobRunReport
 	return q
+}
+
+// supersedeJobRunReport is the report that waits once newer arrives while
+// older still waits: newer, carrying older's progress file when it carries
+// none of its own and comes from the same node. The agent sends a progress
+// file only when it changed, so a running report with the job's last
+// progress followed at once by its final report would otherwise lose it.
+func supersedeJobRunReport(older, newer approw.JobRunReport) approw.JobRunReport {
+	if newer.Status.ProgressFile == nil && older.NodeID == newer.NodeID {
+		newer.Status.ProgressFile = older.Status.ProgressFile
+	}
+	return newer
 }
 
 // SetAppJobRuns wires how a node's job runs are rendered for its full

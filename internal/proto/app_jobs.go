@@ -188,7 +188,8 @@ type AppJobModelMount struct {
 // the run's result directory; while the container runs it reads the file
 // when its modification time changes, no more often than
 // AppJobProgressEvery, at most AppJobProgressMax bytes, and sends it when
-// its content changed. The server checks it.
+// its content changed; once the container exited it reads it a last time
+// and sends it, if changed, with the final state. The server checks it.
 const (
 	AppJobProgressName  = "progress.json"
 	AppJobProgressMax   = 4 << 10
@@ -269,9 +270,10 @@ type AppJobRunStatus struct {
 	ResultError string `json:"result_error,omitempty"`
 	// ProgressFile is the job's progress file as it last wrote it (at most
 	// AppJobProgressMax bytes), sent with a running state when its content
-	// changed; nil when it did not. The server checks it and keeps the
-	// latest snapshot; a status carrying only progress is announced to no
-	// one.
+	// changed, and once more with the final state when it changed after the
+	// last running report; nil when it did not. The server checks it and
+	// keeps the latest snapshot; a status carrying only progress is
+	// announced to no one.
 	ProgressFile []byte `json:"progress_file,omitempty"`
 }
 
