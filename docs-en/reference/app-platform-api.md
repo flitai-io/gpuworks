@@ -163,6 +163,29 @@ Lists and strings past their bounds or malformed answer 400 `WORKSPACE_REQUEST_I
 
 Once created it starts at once (`desired: running`); when the cards cannot be claimed, a request without `wait` answers 409 `WORKSPACE_CARDS_BUSY` and creates nothing. An instance has at most 16 workspaces (`WORKSPACE_LIMIT`) and its workspaces hold at most 16 cards at once (`WORKSPACE_CARD_LIMIT`), parameters `name`, `limit`.
 
+### Options for the create form
+
+`GET workspaces/options?model=<model ID>` (`model` optional, repeated or comma-separated, at most 8) answers what a create form needs; the app needs no `jobs` member for it:
+
+```json
+{
+  "nodes": [
+    {"node_uuid": "2f6c1a9e-6d0b-4c3e-9a51-0c7d2e8b4f10", "node_name": "gpu-a", "reason": "", "instance_data": true, "missing_models": [],
+     "accelerator_vendor": "nvidia", "gpus": [{"index": 0, "name": "NVIDIA A100-SXM4-80GB", "memory_bytes": 85899345920, "idle": true}]}
+  ],
+  "models": [{"id": 12, "name": "Qwen3-8B", "source_id": "Qwen/Qwen3-8B"}],
+  "storage_mounts": [{"storage_id": 3, "storage_name": "team-nfs", "path_prefix": "datasets", "read_only": true}],
+  "limits": {"workspaces": 16, "cards": 16, "snapshot_max_bytes": 53687091200}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `nodes` | Every connected node: `reason` is why it cannot hold a workspace (`agent`: its agent runs no workspaces; empty when it can), `instance_data` whether the instance's data directory is readable there (a `data` mount needs it), `missing_models` the models of the query whose files it cannot read, `gpus` every card with whether it is idle now (`[]` for a node that cannot hold one) |
+| `models` | The platform models a workspace may mount (at most 200), the same list as the job form's |
+| `storage_mounts` | The [storage mount grants](app-format.md#存储挂载授权) an administrator gave the app, with the storage's name; `[]` when none |
+| `limits` | How many workspaces an instance may have, how many cards they may hold at once, the largest snapshot image |
+
 ### Mounts
 
 | `kind` | Fields | Rules |
@@ -268,6 +291,7 @@ The variables are written when the container is created; a start on other cards 
 |---|---|---|
 | `GET workspaces` | The instance's workspaces, oldest first | `{"items": [...], "total": N}` |
 | `GET workspaces/{id}` | One workspace | The workspace |
+| `GET workspaces/options` | The options of the create form, see [above](#创建表单的选项) | The options |
 | `PATCH workspaces/{id}` | Changes what needs no new container: `{"description": "...", "labels": {...}}` (`labels`, when given, replaces them whole) | The workspace |
 
 ### Stopping and Starting
@@ -458,11 +482,12 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: 80bc150f1644168ac8b3b5e4ac2ae8c046a000dcce811ac0f0d712bac1545410 ### States -->
 <!-- translation-source-sha256: 07192a1988a4e107b8f768dbd6d16aedcadbcb0cee37319f466bf8d500d69422 ### Stop, Start, Recreate and Delete: What Each Loses -->
 <!-- translation-source-sha256: 4aceecf0e7918d8621bf14e3d90332e1b271b61872bbdcf2bd4f354b8cd94f9f ### Creating -->
+<!-- translation-source-sha256: bfaa07841ec22ad6d1dcace9111dc42df09942f15dd310ad67bad8f346a503a1 ### Options for the create form -->
 <!-- translation-source-sha256: fea9d89f2b87ed38cb424b25a966ab172f375a2e2fd104ab8d5b3fe90b668a2d ### Mounts -->
 <!-- translation-source-sha256: df800df75d13fe04d0b9f31570dfd2516d6575d4122945f02bc026c5425c2061 ### Ports -->
 <!-- translation-source-sha256: 1ae8aee2e1a1a8d44cec284d90f4f1843f7c81ab4b898114a3d0f2dce8b20459 ### Variables in the Container -->
 <!-- translation-source-sha256: f732029e45418f55fe1180d0040e0af1849fd287820acfa0b22cdb5dd628d65f ### The Workspace Object -->
-<!-- translation-source-sha256: 40cf39df0b9ade497a06a92a11fbd28d47f2aceaf1cdb4f0d164e337c225279d ### Listing, Reading and Changing -->
+<!-- translation-source-sha256: fc393b1d0dfca687c7e17ca0ff1b001ecf5f2631f92e51fbd8f97a4d5885ab99 ### Listing, Reading and Changing -->
 <!-- translation-source-sha256: 44e04d8ae9a0b02804cb4428e97816a4056a125bb798847c5727b0eea1ad8e57 ### Stopping and Starting -->
 <!-- translation-source-sha256: f880a792b897590d53889b722e09152119dec852087b1135146f69aca94ed9e3 ### Waiting for Cards -->
 <!-- translation-source-sha256: 74b80cf7d323e80aa87109a97350f97aa342b0e338d5be5fcb67ab338ef6c662 ### Recreating -->

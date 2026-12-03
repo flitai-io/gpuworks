@@ -282,3 +282,47 @@ type AppStorageMountGrant struct {
 	PathPrefix string `json:"path_prefix"`
 	ReadOnly   bool   `json:"read_only"`
 }
+
+// AppWorkspaceOptions is what an app's form that creates a workspace needs
+// (GET ${GPUWORKS_PLATFORM_URL}/v1/workspaces/options): the connected
+// nodes, each with whether it can hold a workspace and its cards; the
+// platform models a workspace may mount; the storage paths the app was
+// granted; and the bounds a workspace is held to.
+type AppWorkspaceOptions struct {
+	Nodes         []AppWorkspaceNodeOption  `json:"nodes"`
+	Models        []AppJobModelRef          `json:"models"`
+	StorageMounts []AppWorkspaceStorageOpt  `json:"storage_mounts"`
+	Limits        AppWorkspaceOptionsLimits `json:"limits"`
+}
+
+// AppWorkspaceNodeOption is one connected node: why it cannot hold a
+// workspace ("" when it can; agent: its agent runs none), whether the
+// instance's data directory is readable there (a data mount needs it), the
+// models of the query (?model=) whose files it cannot read, and every card
+// with whether it is idle now.
+type AppWorkspaceNodeOption struct {
+	NodeUUID          string           `json:"node_uuid"`
+	NodeName          string           `json:"node_name"`
+	Reason            string           `json:"reason"`
+	InstanceData      bool             `json:"instance_data"`
+	MissingModels     []uint           `json:"missing_models"`
+	AcceleratorVendor string           `json:"accelerator_vendor"`
+	GPUs              []AppPlatformGPU `json:"gpus"`
+}
+
+// AppWorkspaceStorageOpt is a storage mount grant with its storage's name.
+type AppWorkspaceStorageOpt struct {
+	StorageID   uint   `json:"storage_id"`
+	StorageName string `json:"storage_name"`
+	PathPrefix  string `json:"path_prefix"`
+	ReadOnly    bool   `json:"read_only"`
+}
+
+// AppWorkspaceOptionsLimits are the bounds of an instance's workspaces:
+// how many it may have, how many cards they may hold at once, and the
+// largest snapshot image.
+type AppWorkspaceOptionsLimits struct {
+	Workspaces       int   `json:"workspaces"`
+	Cards            int   `json:"cards"`
+	SnapshotMaxBytes int64 `json:"snapshot_max_bytes"`
+}

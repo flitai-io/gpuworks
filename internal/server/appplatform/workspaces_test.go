@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -94,6 +95,15 @@ func (f *fakeWorkspaces) WorkspaceOrigin(scope, id string) (string, error) {
 	return f.origin, f.record("origin " + scope + " " + id)
 }
 
+func (f *fakeWorkspaces) WorkspaceOptions(_ context.Context, inst string, models []uint) (dto.AppWorkspaceOptions, error) {
+	ids := []string{}
+	for _, m := range models {
+		ids = append(ids, strconv.FormatUint(uint64(m), 10))
+	}
+	return dto.AppWorkspaceOptions{Nodes: []dto.AppWorkspaceNodeOption{}, Models: []dto.AppJobModelRef{},
+		StorageMounts: []dto.AppWorkspaceStorageOpt{}}, f.record("options " + inst + " " + strings.Join(ids, ","))
+}
+
 type fakeEntry struct{ user uint }
 
 func (f *fakeEntry) PlatformWorkspaceTicket(_ context.Context, inst, id, name, origin string, user uint) (dto.AppWorkspacePortOpen, error) {
@@ -131,6 +141,8 @@ func TestWorkspaceRoutesAreScopedToTheCaller(t *testing.T) {
 	}{
 		{http.MethodPost, p, `{"name":"lab","image":"busybox:1"}`, 201, "create " + instID + " lab"},
 		{http.MethodGet, p, "", 200, "list " + instID},
+		{http.MethodGet, p + "/options", "", 200, "options " + instID + " "},
+		{http.MethodGet, p + "/options?model=12,13&model=12", "", 200, "options " + instID + " 12,13"},
 		{http.MethodGet, p + "/" + id, "", 200, "get " + instID + " " + id},
 		{http.MethodPatch, p + "/" + id, `{"labels":{"a":"b"}}`, 200, "patch " + instID + " " + id},
 		{http.MethodPost, p + "/" + id + "/stop", "", 200, "stop " + instID + " " + id},
@@ -180,6 +192,25 @@ func TestWorkspaceActionsOmitTheConsolesTerminal(t *testing.T) {
 		if rec.Code >= 300 || !strings.Contains(rec.Body.String(), want) || strings.Contains(rec.Body.String(), `"terminal"`) {
 			t.Fatalf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body)
 		}
+	}
+}
+
+// A model in the options query must be a model ID; at most a few are
+// checked.
+func TestWorkspaceOptionsQuery(t *testing.T) {
+	r, f, _ := workspaceRig(t)
+	for _, q := range []string{"model=x", "model=0", "model=1,2,3,4,5,6,7,8,9"} {
+		if rec := r.do(t, http.MethodGet, "/platform/v1/workspaces/options?"+q, r.token, "", nil); rec.Code != http.StatusBadRequest ||
+			code(t, rec) != messages.ErrorFieldInvalid {
+			t.Fatalf("%s: %d %s", q, rec.Code, rec.Body)
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	rec := r.do(t, http.MethodGet, "/platform/v1/workspaces/options", r.token, "", nil)
+	if rec.Body.String() != `{"nodes":[],"models":[],"storage_mounts":[],"limits":{"workspaces":0,"cards":0,"snapshot_max_bytes":0}}` {
+		t.Fatalf("wire = %s", rec.Body)
 	}
 }
 

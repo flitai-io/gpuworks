@@ -163,6 +163,29 @@
 
 创建后它立即开始启动（`desired: running`）；卡占不到时不带 `wait` 回 409 `WORKSPACE_CARDS_BUSY`，什么都不创建。每个实例至多 16 个工作空间（`WORKSPACE_LIMIT`），一个实例的工作空间同时至多占 16 张卡（`WORKSPACE_CARD_LIMIT`），参数 `name`、`limit`。
 
+### 创建表单的选项
+
+`GET workspaces/options?model=<模型 ID>`（`model` 可选，可重复或逗号分隔，至多 8 个）回答创建表单要的东西，应用不需要 `jobs` 成员：
+
+```json
+{
+  "nodes": [
+    {"node_uuid": "2f6c1a9e-6d0b-4c3e-9a51-0c7d2e8b4f10", "node_name": "gpu-a", "reason": "", "instance_data": true, "missing_models": [],
+     "accelerator_vendor": "nvidia", "gpus": [{"index": 0, "name": "NVIDIA A100-SXM4-80GB", "memory_bytes": 85899345920, "idle": true}]}
+  ],
+  "models": [{"id": 12, "name": "Qwen3-8B", "source_id": "Qwen/Qwen3-8B"}],
+  "storage_mounts": [{"storage_id": 3, "storage_name": "team-nfs", "path_prefix": "datasets", "read_only": true}],
+  "limits": {"workspaces": 16, "cards": 16, "snapshot_max_bytes": 53687091200}
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `nodes` | 每个已连接的节点：`reason` 是它为什么放不了工作空间（`agent`：agent 不支持工作空间；空串表示可以），`instance_data` 表示实例的数据目录在那里可读（`data` 挂载需要），`missing_models` 是查询里给出的模型中它读不到的，`gpus` 是每张卡与它现在是否空闲（不可放置的节点为 `[]`） |
+| `models` | 可以挂载的平台模型（至多 200 个），与任务发起表单的模型列表相同 |
+| `storage_mounts` | 管理员给这个应用的[存储挂载授权](app-format.md#存储挂载授权)，带存储名；没有授权时为 `[]` |
+| `limits` | 每个实例至多几个工作空间、同时至多占几张卡、快照镜像的大小上限 |
+
 ### 挂载
 
 | `kind` | 字段 | 规则 |
@@ -268,6 +291,7 @@
 |---|---|---|
 | `GET workspaces` | 这个实例的工作空间，旧的在前 | `{"items": [...], "total": N}` |
 | `GET workspaces/{id}` | 一个工作空间 | 工作空间 |
+| `GET workspaces/options` | 创建表单的选项，见[上文](#创建表单的选项) | 选项 |
 | `PATCH workspaces/{id}` | 改不需要新容器的：`{"description": "...", "labels": {...}}`（`labels` 给出时整体替换） | 工作空间 |
 
 ### 停止与启动

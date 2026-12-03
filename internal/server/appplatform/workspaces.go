@@ -41,6 +41,7 @@ type Workspaces interface {
 	WorkspaceStats(ctx context.Context, scope, id string) (dto.AppWorkspaceStats, error)
 	WorkspaceNode(ctx context.Context, scope, id string) (string, error)
 	WorkspaceOrigin(scope, id string) (string, error)
+	WorkspaceOptions(ctx context.Context, instanceID string, models []uint) (dto.AppWorkspaceOptions, error)
 }
 
 // WorkspaceEntry opens a workspace's ports (appentry.Service).
@@ -53,6 +54,7 @@ func (h *Handler) workspaceRoutes(mux *http.ServeMux) {
 	p := prefix + "workspaces"
 	mux.HandleFunc("POST "+p, h.createWorkspace)
 	mux.HandleFunc("GET "+p, h.listWorkspaces)
+	mux.HandleFunc("GET "+p+"/options", h.workspaceOptions)
 	mux.HandleFunc("GET "+p+"/{id}", h.workspaceCall(func(ctx context.Context, scope, id string, _ *http.Request) (any, error) {
 		return h.ws.Workspace(ctx, scope, id)
 	}))
@@ -229,6 +231,38 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 	}
 	h.answer(w, http.StatusOK, dto.NewList(out), err)
 }
+
+// workspaceOptions answers what a form creating a workspace needs: nodes
+// and their cards, models (?model=<ID>, repeated or comma-separated, marks
+// the nodes that cannot read them), the storage mount grants and the
+// bounds.
+func (h *Handler) workspaceOptions(w http.ResponseWriter, r *http.Request) {
+	if !h.workspacesReady(w) {
+		return
+	}
+	var models []uint
+	for _, raw := range r.URL.Query()["model"] {
+		for _, v := range strings.Split(raw, ",") {
+			n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 32)
+			if err != nil || n == 0 {
+				writeFieldInvalid(w, "model", "must be a model ID")
+				return
+			}
+			if !slices.Contains(models, uint(n)) {
+				models = append(models, uint(n))
+			}
+		}
+	}
+	if len(models) > maxOptionModels {
+		writeFieldInvalid(w, "model", "names more than "+strconv.Itoa(maxOptionModels)+" models")
+		return
+	}
+	out, err := h.ws.WorkspaceOptions(r.Context(), callerOf(r).ID, models)
+	h.answer(w, http.StatusOK, out, err)
+}
+
+// maxOptionModels bounds the models one options query checks on every node.
+const maxOptionModels = 8
 
 func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !h.workspacesReady(w) {
