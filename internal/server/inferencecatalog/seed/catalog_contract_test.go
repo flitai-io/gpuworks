@@ -423,6 +423,15 @@ func TestNonNVIDIAChatSpecsInheritModelFunctionalArgs(t *testing.T) {
 					}
 					continue
 				}
+				// A launch selects one chat template. NVIDIA profiles for the
+				// same model can offer different templates (vision or text-only).
+				if flag == "--chat-template" {
+					path, ok := deploy.LaunchFlag(spec.Args, flag)
+					if !ok || !slices.Contains(values, path) {
+						t.Errorf("%s/%s %s spec %s uses chat template %q, want one of %v", key.model, key.engine, spec.GPUs.Vendor, spec.Name, path, values)
+					}
+					continue
+				}
 				for _, value := range values {
 					if !containsArgumentPair(spec.Args, flag, value) {
 						t.Errorf("%s/%s %s spec %s misses %s %s", key.model, key.engine, spec.GPUs.Vendor, spec.Name, flag, value)

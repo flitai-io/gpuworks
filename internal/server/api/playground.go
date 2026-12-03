@@ -2,10 +2,12 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -29,40 +31,47 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 		instances  []store.Instance
 		score      int
 	}
-	candidates := make([]deploymentCandidate, 0, len(deps))
+	groups := make([][]deploymentCandidate, 0, len(deps))
 	byServedName := make(map[string]int, len(deps))
 	for i := range deps {
 		dep := &deps[i]
 		if dep.State != store.DeployActive || strings.TrimSpace(dep.ServedName) == "" {
 			continue
 		}
-		instances, _ := a.d.Store.InstancesForDeployment(dep.ID)
-		candidate := deploymentCandidate{deployment: dep, instances: instances, score: playgroundDeploymentScore(instances)}
-		if index, exists := byServedName[dep.ServedName]; exists {
-			// ListDeployments is newest-first. Keep that deterministic fallback,
-			// but never let a replacement that is still starting hide the
-			// rollout which is already serving (or sleeping and can be woken).
-			if candidate.score > candidates[index].score {
-				candidates[index] = candidate
-			}
-			continue
+		instances, err := a.d.Store.InstancesForDeployment(dep.ID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
 		}
-		byServedName[dep.ServedName] = len(candidates)
-		candidates = append(candidates, candidate)
-	}
-	for _, candidate := range candidates {
-		// The page treats catalog length as the number of available models.
-		// Score 0 cannot serve and cannot be woken, so a failed deployment
-		// or one that is still starting must not be counted.
+		if a.d.Gateway.UndrainedInstances != nil {
+			instances = a.d.Gateway.UndrainedInstances(dep, instances)
+		}
+		candidate := deploymentCandidate{deployment: dep, instances: instances, score: playgroundDeploymentScore(instances)}
 		if candidate.score == 0 {
 			continue
 		}
+		if index, exists := byServedName[dep.ServedName]; exists {
+			group := groups[index]
+			switch {
+			case candidate.score > group[0].score:
+				groups[index] = []deploymentCandidate{candidate}
+			case candidate.score == group[0].score:
+				groups[index] = append(group, candidate)
+			}
+			continue
+		}
+		byServedName[dep.ServedName] = len(groups)
+		groups = append(groups, []deploymentCandidate{candidate})
+	}
+	for _, group := range groups {
+		// Keep the newest serving rollout for display. A request addresses the
+		// name, so every equally available rollout must support its attachments.
+		candidate := group[0]
 		dep := candidate.deployment
 		model, err := a.d.Store.GetModel(dep.ModelID)
 		if err != nil {
 			continue
 		}
-		modelView := a.modelDTO(model, false)
 		// The page offers a wake exactly when the gateway refuses every request
 		// of the deployment for sleep, which is what score 1 means: at least one
 		// instance fills a replica, and every one of them is asleep. A
@@ -83,9 +92,23 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+		inputs := deployment.PlaygroundInputModalities(dep, model.InputModalities, candidate.instances, sleeping)
+		for _, other := range group[1:] {
+			otherModel, err := a.d.Store.GetModel(other.deployment.ModelID)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			otherInputs := deployment.PlaygroundInputModalities(other.deployment, otherModel.InputModalities, other.instances, sleeping)
+			if inputs == nil {
+				inputs = otherInputs
+			} else if otherInputs != nil {
+				inputs = slices.DeleteFunc(inputs, func(value string) bool { return !slices.Contains(otherInputs, value) })
+			}
+		}
 		catalog.Models = append(catalog.Models, dto.PlaygroundModel{
 			ID: dep.ServedName, Label: dep.ServedName, Operations: playgroundOperations(contract, dep.ServedName),
-			InputModalities: modelView.InputModalities, ContextLength: model.ContextLength,
+			InputModalities: inputs, ContextLength: model.ContextLength,
 			Sleeping: sleeping, WakesOnRequest: sleeping && planning.RequestWakes(dep, candidate.instances), DeploymentID: dep.ID, TemplateID: dep.TemplateID, TemplateSpecSource: dep.TemplateSpecSource, TemplateSpecName: dep.TemplateSpecName, PublicDataPlane: true,
 			RequestPriority: true, PriorityScheduling: dep.PriorityScheduling,
 			ExtraParameterPresets: playgroundPresets(playgroundThinkingSwitchFor(dep.Engine, dep.ServedName, model, hasChat)),

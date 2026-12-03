@@ -25,9 +25,7 @@ type staleCopy struct {
 	gone  string
 }
 
-// newStaleCopy records the copy once the node is online, so nothing has
-// handed the row to the agent yet; record false leaves the row to the caller.
-func newStaleCopy(t *testing.T, endpoint, repo, revision string, record bool) *staleCopy {
+func newStaleCopy(t *testing.T, endpoint, repo, revision string) *staleCopy {
 	t.Helper()
 	env := testenv.NewWithModelEndpoint(t, endpoint)
 	env.AddNode("stale-copy-node", testenv.WithGPUs(1, testenv.GPUSpec{Model: "A100", VRAMMB: 81920}), testenv.WithDriverName("docker"))
@@ -52,11 +50,7 @@ func newStaleCopy(t *testing.T, endpoint, repo, revision string, record bool) *s
 	if err := os.MkdirAll(filepath.Join(root, "modelscope", "another-model"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	c := &staleCopy{env: env, node: nodes[0], model: model, gone: filepath.Join(root, "modelscope", "never-written")}
-	if record {
-		c.record(t)
-	}
-	return c
+	return &staleCopy{env: env, node: nodes[0], model: model, gone: filepath.Join(root, "modelscope", "peer-copy")}
 }
 
 func (c *staleCopy) record(t *testing.T) {
@@ -65,6 +59,30 @@ func (c *staleCopy) record(t *testing.T) {
 		ModelID: c.model.ID, NodeID: c.node.ID, State: proto.MFPresent, Path: c.gone, SizeBytes: 1 << 28,
 		Acquisition: proto.ModelAcquirePeer, TransferID: "transfer-of-the-lost-copy",
 	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Let the agent confirm a real copy on reconnect before it disappears. An
+// online status can arrive while the initial full replay is still being built;
+// a directory missing at that point is already retracted before any launch.
+func (c *staleCopy) loseAfterReplay(t *testing.T) {
+	t.Helper()
+	c.env.StopNode(t, "stale-copy-node")
+	if err := os.MkdirAll(c.gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const config = `{"model_type":"qwen3"}`
+	if err := os.WriteFile(filepath.Join(c.gone, "config.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.record(t)
+	c.env.RestartNode(t, "stale-copy-node")
+	c.env.Eventually(t, 30*time.Second, func() bool {
+		file, err := c.env.Store().ModelFileByModelNode(c.model.ID, c.node.ID)
+		return err == nil && file.State == proto.MFPresent && file.SizeBytes == int64(len(config))
+	})
+	if err := os.RemoveAll(c.gone); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -97,7 +115,8 @@ func (c *staleCopy) instances(t *testing.T) []store.Instance {
 // on record.
 func TestALaunchThatFindsNoModelDirectoryFetchesTheModelAgain(t *testing.T) {
 	hub := testenv.FakeModelHub(t)
-	c := newStaleCopy(t, hub.Endpoint, hub.Repo, hub.Revision, true)
+	c := newStaleCopy(t, hub.Endpoint, hub.Repo, hub.Revision)
+	c.loseAfterReplay(t)
 	c.deploy(t)
 
 	var running *store.Instance
@@ -140,7 +159,8 @@ func TestALaunchThatFindsNoModelDirectoryStopsAtAFailedDownload(t *testing.T) {
 	source := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(source.Close)
 	endpoint := source.URL
-	c := newStaleCopy(t, endpoint, "zstackai/qwen3-4b-fake", "main", true)
+	c := newStaleCopy(t, endpoint, "zstackai/qwen3-4b-fake", "main")
+	c.loseAfterReplay(t)
 	c.deploy(t)
 
 	var file *store.ModelFile
@@ -180,7 +200,7 @@ func TestALaunchThatFindsNoModelDirectoryStopsAtAFailedDownload(t *testing.T) {
 // disk. A peer-synced copy that is not there is reported, and the server
 // takes the record back without any deployment having to fail on it.
 func TestAReconnectingAgentReportsASyncedCopyThatIsGone(t *testing.T) {
-	c := newStaleCopy(t, "", "peer/model", "main", false)
+	c := newStaleCopy(t, "", "peer/model", "main")
 	c.env.StopNode(t, "stale-copy-node")
 	c.record(t)
 	c.env.RestartNode(t, "stale-copy-node")

@@ -19,15 +19,14 @@ import (
 // holder that keeps a capacity must not hand a held node's share elsewhere
 // only because its work read 0 (docs/dev/extensions.md, the holders and
 // the node fleet).
-// The retry backoff is long enough for the watch to read the node idle
-// between the crash and the recovery. On a real server with a fake agent.
+// On a real server with a fake agent.
 //
 //	go test ./internal/testenv/extmodule -run TestAHeldNodeGetsItsWorkBackByRecoveryInPlace -v
 func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
 	holder := &fakeHolder{}
 	mod := &fakeModule{name: "fake", holder: holder}
 	e := testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{mod}}, nil)
-	e.SetControllerRetryPolicy(20*time.Second, 3)
+	e.SetControllerRetryPolicy(100*time.Millisecond, 3)
 	agent := e.AddNode("recover-work", testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"))
 	e.WaitNodeOnline(t, "recover-work")
 	e.WaitNodeGPUs(t, "recover-work", 2)
@@ -41,7 +40,8 @@ func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: home.ID, State: proto.MFPresent, Path: testenv.ModelDir(t, "recover-work")}); err != nil {
+	file, err := e.Store().UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: home.ID, State: proto.MFPresent, Path: testenv.ModelDir(t, "recover-work")})
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,13 +98,24 @@ func TestAHeldNodeGetsItsWorkBackByRecoveryInPlace(t *testing.T) {
 		t.Fatalf("work of the held node running its replica = %d, want 1", got)
 	}
 
+	// The running engine has loaded the weights. Keep its replacement
+	// from starting until the holder has observed the empty node.
+	if err := e.Store().SetModelFileState(file.ID, proto.MFFailed, "weights unavailable"); err != nil {
+		t.Fatal(err)
+	}
 	agent.Driver.Exit("gpuworks-"+first.UUID[:12], 1)
+	// The agent detects the exit on its next liveness poll. Start the
+	// fleet notification deadline once the control plane has recorded it.
+	e.WaitInstanceState(t, first.UUID, proto.InstFailed)
 	announced("the crash")
 	if got := workOf(); got != 0 {
 		t.Fatalf("work of the held node after the crash = %d, want 0", got)
 	}
 	held("after the crash")
 
+	if err := e.Store().SetModelFileState(file.ID, proto.MFPresent, ""); err != nil {
+		t.Fatal(err)
+	}
 	again := runningOf(t, e, pinned, first.UUID)
 	if again.NodeID != home.ID {
 		t.Fatalf("the replica was recovered on node %d, want its own %d", again.NodeID, home.ID)
