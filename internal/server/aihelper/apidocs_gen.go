@@ -65,6 +65,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/app-instances/{}/logs": "实例容器的日志（SSE）：最后 200 行，然后继续跟随到容器退出；走任务执行日志的同一条节点日志流，节点不在线回 503。失败的容器留在节点上，直到下一次尝试、重启、停止或删除替换或删除它；容器在节点上不存在时（还在拉镜像、没拉下来、实例已停止）回 404 `APP_INSTANCE_LOGS_NONE`（`params`：`id`），节点读不到日志时回 503 `APP_INSTANCE_LOGS_UNAVAILABLE`；没有这个实例 404 `APP_INSTANCE_NOT_FOUND`",
 
+	"/api/v1/app-instances/{}/workspaces": "实例的工作空间，旧的在前：`{items:[工作空间], total}`",
+
 	"/api/v1/app-job-runs": "全部任务执行，新的在前：`?app=&instance=&job=&state=`（可重复或逗号分隔）`&node=<节点 UUID，有 rank 在其上的>&group=<执行分组名>&limit=1..200&cursor=<上一页的 next>`；`group` 只列这个名字的执行分组（分组属于实例，不带 `instance` 时列出各实例同名的分组）；`include=result` 让每项带完整的结果文件（这时一页至多 50 个）；`{items:[同上], next}`，`next` 为空串表示最后一页；不认识的状态、节点、游标与不是分组名的 `group` 回 400 `LIST_FILTER_INVALID`",
 
 	"/api/v1/app-job-runs/{}": "一个任务执行，同列表里的一项，另带每个 rank 的结果文件与全部检查",
@@ -72,6 +74,16 @@ var routeDocs = map[string]string{
 	"/api/v1/app-job-runs/{}/logs": "一个 rank 的容器日志（SSE），`?rank=N` 默认 0（不是非负整数回 400 `FIELD_INVALID`，执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：最后 200 行，运行中继续跟随到容器退出；走实例日志的同一条节点日志流，节点不在线回 503。容器退出后节点把它日志的最后 10 MiB 存进自己的状态目录再删掉容器（不让退出的容器钉住镜像），之后这个路由读存下的日志（最后 200 行），日志随任务执行删除；这个 rank 的容器在节点上不存在且没有存下的日志（从未创建，例如镜像没拉下来）时回 404 `APP_JOB_LOGS_NONE`（`params`：`id`、`rank`），而不是把容器运行时的报错当日志行；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE`",
 
 	"/api/v1/app-repositories": "应用仓库：`{items:[{name,kind,url,serial,refreshed_at,apps,cached,error}], total}`；`kind` 为 `builtin`（server 内嵌的索引）、`official`（官方仓库，经发布渠道或上传）或 `extra`（管理员按 URL 添加）；`serial` 是索引的序号，`refreshed_at` 是上次读取（从未读为 null），`apps` 是索引里的应用数，`cached` 表示本 server 存有它的索引，`error` 是上次读取失败的原因 `{code,params,message}`，没有为 null",
+
+	"/api/v1/app-workspaces/{}": "一个工作空间",
+
+	"/api/v1/app-workspaces/{}/logs": "容器日志（SSE）：最后 200 行，运行中继续跟随",
+
+	"/api/v1/app-workspaces/{}/stats": "占着的卡的最新遥测、容器的 CPU 与内存、最近使用时间",
+
+	"/api/v1/app-workspaces/{}/terminal": "工作空间容器里的终端（WebSocket，协议同节点终端的容器终端；平台按工作空间找到节点与容器）",
+
+	"/api/v1/app-workspaces/{}/tunnel/{}": "一个 tcp 端口的隧道（WebSocket，二进制消息为原始字节）；每个工作空间至多 8 条，30 分钟无数据关闭，`gpuworks workspace proxy|forward` 用它",
 
 	"/api/v1/apps": "应用可以调用的实例：`{items:[{name,app,state,running,apis:[{name,path,methods}],pages:[{key,title,params,open_url}],open_url}], total}`，只列应用声明了 API 或页面的实例，按名称排序，至多 1000 个；`params` 是页面参数的名字，`open_url` 是控制台打开它的地址（`/apps/open/<实例名>[/<页面>]`，页面参数接在查询串里）。与应用在节点上读到的目录相同，见[应用调用应用](../how-to/run-apps.md#调用另一个应用)",
 

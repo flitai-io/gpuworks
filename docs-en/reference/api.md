@@ -1925,6 +1925,26 @@ The installed apps, their instances and job runs; for how to use them see [Insta
 | DELETE | `/api/v1/app-job-runs/{id}` | Delete an ended job run; its node removes the container and its logs, 204; one that has not ended answers 409 `APP_JOB_RUN_ACTIVE` | JWT(admin) |
 | GET | `/api/v1/app-job-runs/{id}/logs` | One rank's container logs (SSE), `?rank=N` defaulting to 0 (not a whole number from 0: 400 `FIELD_INVALID`; a rank the run does not have: 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs until the container exits; the same node log stream instance logs take, 503 when the node is not connected. Once the container has exited the node stores the last 10 MiB of its logs in its own state directory and removes the container (so that an exited container does not pin the image); after that this route reads the stored logs (the last 200 lines), which are deleted with the run; when the rank's container does not exist on the node and no logs are stored (never created, for instance because its image did not pull) the answer is 404 `APP_JOB_LOGS_NONE` (`params`: `id`, `rank`) instead of the container runtime's error as a log line; a node that cannot read the logs answers 503 `APP_JOB_LOGS_UNAVAILABLE` | JWT(admin) |
 
+### Workspaces
+
+The workspaces apps create for their instances through the platform API ([ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md)), which administrators read and act on here; usage is in [Install apps and run instances: workspaces](../how-to/run-apps.md#工作空间). The object, states, `actions` and codes are the platform API's, see [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces); a workspace's `{id}` is `ws-` and 12 hex digits, and a malformed one answers 404 `WORKSPACE_NOT_FOUND` like a missing one. Storage mount grants are given with `storage_mounts` in `POST /api/v1/app-catalog` and `PUT /api/v1/app-catalog/{name}/grants` (omitted keeps them, `[]` clears them), and each app catalog entry carries `storage_mounts`, see [App format: storage mount grants](app-format.md#存储挂载授权).
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/app-instances/{id}/workspaces` | The instance's workspaces, oldest first: `{items:[workspace], total}` | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}` | One workspace | JWT(admin) |
+| PATCH | `/api/v1/app-workspaces/{id}` | Changes the description and labels: `{description?, labels?}` | JWT(admin) |
+| DELETE | `/api/v1/app-workspaces/{id}` | Deletes it: the node removes the container and its writable layer, data on mounts stays; answers 204 | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/stop` | Stops it, keeping the container and its writable layer, releasing its cards; answers the workspace | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/start` | Starts it: `{gpus?, wait?, without_gpus?}` (the body may be omitted); cards that cannot be claimed answer 409 `WORKSPACE_CARDS_BUSY`; answers the workspace | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/restart` | Restarts a running container on the same cards; answers the workspace | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/snapshot` | Saves it as an image: `{name, description?, exclude?}`; answers 202 and the workspace | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}/logs` | The container's logs (SSE): the last 200 lines, followed while it runs | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}/stats` | The held cards' latest telemetry, the container's CPU and memory, the last use | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/ports/{name}/open` | An http port's one-time entry address `{url, entry_port}` (login sessions only, like an instance's ticket) | JWT(admin, session) |
+| GET | `/api/v1/app-workspaces/{id}/terminal` | A terminal in the workspace's container (WebSocket, the node terminal's container protocol; the platform finds the node and container from the workspace) | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}/tunnel/{name}` | A tcp port's tunnel (WebSocket whose binary messages are the raw bytes); at most 8 per workspace, closed after 30 minutes without data; `gpuworks workspace proxy\|forward` use it | JWT(admin), an administrator's platform API token included |
+
 ## Tasks
 
 One list of every task, and what runs on a node; how to use them is in [See every task in the task center](../how-to/task-center.md), the design in [ADR 0116](../adr/0116-task-center-reads-each-owner.md). Read only; cancel and delete go through each kind's own routes.
@@ -2741,6 +2761,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 76e34784e2bc78ac53f7cfec6138ae0da78f55035ac27592c8a6ab471b8e30e7 ## Priority Classes (Request Priority) -->
 <!-- translation-source-sha256: df002fa7f5282fe8c271ae6d7bcdf6698cf6b9d9cb5844c03c0807d98649ef7f ## Platform Tokens (Platform API Tokens) -->
 <!-- translation-source-sha256: 30d36f63a3844eddfdbd2813dd4c8937314e5cc0d46ac269f18a2a84fead4411 ## Apps -->
+<!-- translation-source-sha256: 104698b605eafc3c825bb32ae4ba98117e1181293eb650bf709a86e177bc58dd ### Workspaces -->
 <!-- translation-source-sha256: 94b6e589c1c08caef3f63c5b3a2b577af2c50ff744ca47846d24bd4d2fd29a56 ## Tasks -->
 <!-- translation-source-sha256: b5db8cf5bc957f862713388e0b3b5a447a3a6ef992dfd4526f4ac73e2176f851 ## Plugins -->
 <!-- translation-source-sha256: 27e7237d7d4898fe1d91b63f5541e270fcfe0753ea4b49747532acd75d0c5729 ## Providers (Cloud Instance Rental) -->

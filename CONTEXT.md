@@ -1128,7 +1128,27 @@ _Avoid_: 镜像仓库（registry）、代码仓库（第一方应用的源码仓
 _Avoid_: 批次、套件（套件是应用自己的概念，平台只给名字）
 
 **等卡 — Waiting for Cards**:
-带 `wait` 发起的[[任务执行]]在卡拿不到时的状态（`waiting`）：什么都不占，平台按创建顺序、每张卡先到先得地为它占卡，到期以 `APP_JOB_WAIT_TIMEOUT` 失败。不是预留，没有优先级与抢占，推理部署不为它等。见 `docs/reference/app-format.md` 与 ADR 0120。
+带 `wait` 发起的[[任务执行]]在卡拿不到时的状态（`waiting`）：什么都不占，平台按创建顺序、每张卡先到先得地为它占卡，到期以 `APP_JOB_WAIT_TIMEOUT` 失败。不是预留，没有优先级与抢占，推理部署不为它等。[[工作空间]]带 `wait` 的启动按同一条规则排在同一个队列里（到期以 `WORKSPACE_WAIT_TIMEOUT` 回到停止）。见 `docs/reference/app-format.md`、ADR 0120 与 ADR 0121。
+
+**工作空间 — Workspace**:
+应用实例经平台 API 的 `workspaces` 成员为自己创建的长期运行的容器（`ws-` 加 12 位十六进制，容器名 `gwws-<ID>`）：固定在一个节点上，运行时独占 0 到多张整卡，每一代只建一次、之后只启停；停止保留容器与它的可写层并释放卡，删除与[[重建]]丢弃可写层，挂载上的数据始终保留。http 端口只经入口端口打开（从不在控制台的源上），tcp 端口经平台的隧道。面向用户的产品（「算力容器」）是第一方应用，平台只提供机制。见 `docs/reference/app-platform-api.md` 与 ADR 0121。
+_Avoid_: 算力容器（应用对它的叫法，不是平台对象）、实例（推理实例与应用实例是别的东西）、开发机、沙箱（`sandbox` 是应用经受限 Docker API 起的容器）
+
+**持卡者 — Card Holder**:
+占卡表（`app_job_run_cards`）里一行的持有者类型：[[任务执行]]（`job_run`）或[[工作空间]]（`workspace`）。两种持卡者共用一个按卡的部分唯一索引与一条先到先得的[[等卡]]规则，账本、放置与总览把它们都算作整卡占用，只有需要说出「是谁」的地方区分类型。推理实例的占卡另由实例行推导，不是持卡者。见 ADR 0113、ADR 0121。
+_Avoid_: 占用者（节点占用页的 occupant 还包括推理实例与应用实例）、预留
+
+**重新绑定 — Rebind**:
+[[工作空间]]启动时占到的卡与容器创建时的不同（换卡、不带卡、原来没卡）时，节点把停止的容器的可写层提交成本地镜像 `gpuworks.local/workspace-binding:<ID>-b<序号>`，用它和新的卡重新创建容器：文件保留、进程从头开始。由期望状态里的绑定序号（`binding`）触发，与换代（重建）不同。见 ADR 0121。
+_Avoid_: 重建（重建丢弃可写层）、迁移
+
+**重建 — Recreate**:
+应用对[[工作空间]]显式发起的换代（请求必须写 `discard_changes: true`）：丢弃容器与可写层，按新的镜像、变量、挂载或端口创建新容器。见 `docs/reference/app-platform-api.md`。
+_Avoid_: 重启（重启保留文件）、[[重新绑定]]
+
+**工作空间快照 — Workspace Snapshot**:
+把[[工作空间]]的容器提交成它所在节点上的镜像 `gpuworks.local/workspace-snapshot:<ID>-<序号>`：不含挂载路径，有大小上限（默认 50 GiB），登记进镜像目录（来源 `snapshot`），从不推送到镜像仓库。是工作空间的子状态 `snapshotting`，列在任务中心的平台操作里。见 ADR 0121。
+_Avoid_: 备份（挂载上的数据不在里面）、升级快照
 
 **进度文件 — Progress File**:
 [[任务]]运行时写进 `$GPUWORKS_PROGRESS_FILE` 的进度（schema 1：步数、总步数、剩余秒数、一句话、至多 8 个指标）。agent 在它变了时读取，平台只保留每个 rank 最近的一份（不留历史），显示为执行的 `progress_detail`。见 `docs/reference/app-format.md` 与 ADR 0120。

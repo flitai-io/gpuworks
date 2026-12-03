@@ -172,6 +172,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 | `privileged` | 是 | 有服务写了 `privileged: true`，见[特权容器](#特权容器) |
 | `platform.models` | 是 | 有服务声明 `x-gpuworks.platform` 含 `models`：把自己数据里的目录登记为平台模型，之后任何人都能部署它，见[登记模型](#登记模型) |
 | `rdma` | 是 | 有任务写了 `x-gpuworks.job.rdma: true`：容器拿到节点的 RDMA 设备、不受限的锁定内存和 `IPC_LOCK`，见[RDMA](#rdma) |
+| `platform.workspaces` | 是 | 有服务声明 `x-gpuworks.platform` 含 `workspaces`：在空闲卡上长期运行任意镜像的容器，端口经平台可达，见[工作空间](#工作空间)；授予时可以另外给出[存储挂载授权](#存储挂载授权) |
 | `data` | 否 | 顶层有 `x-gpuworks.data` |
 | `gpus` | 否 | 有任务（任务执行独占它拿到的卡） |
 | `multi_node` | 否 | 有任务的 `nodes.max` 大于 1 |
@@ -187,10 +188,11 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 |---|---|---|
 | `jobs` | `platform.jobs` | 发起、查看和取消自己实例的任务执行：套件、预设、阈值、「全部运行」和报告都在应用自己里，平台只给它运行任务的接口 |
 | `models` | `platform.models` | 把自己实例（或应用）数据目录里的目录登记为平台模型，列出与删除自己登记的，见[登记模型](#登记模型) |
+| `workspaces` | `platform.workspaces` | 创建并管理自己实例的工作空间：长期运行的容器，停止时保留文件、释放卡，见[工作空间](#工作空间) |
 
 别的值报 `APP_PLATFORM_MEMBER_UNKNOWN`（参数 `member`、`allowed`），重复报 `APP_PLATFORM_MEMBER_DUPLICATE`，空列表报 `APP_PLATFORM_EMPTY`。常驻服务与任务都可以写；任务的每次执行得到自己的端点与 token，见[任务的节点本地端点](#任务的节点本地端点)。每个成员需要管理员授予对应的权限。
 
-服务得到平台变量 `GPUWORKS_PLATFORM_URL`（节点本地端点下的 `http://127.0.0.1:<端口>/platform`，与 `GPUWORKS_APPS_URL` 同一个端点）和 `GPUWORKS_PLATFORM_TOKEN`（`gwplat_` 加 64 位十六进制；常驻服务的每个实例每一代一个，派生方式同 apps token、换一个标签；任务的每次执行一个，执行结束即失效），不经平台时都为空。请求只能用到服务声明并被授予的成员：没声明回 403 `APP_PLATFORM_NOT_PERMITTED`（`jobs`）或 `APP_PLATFORM_MODELS_NOT_PERMITTED`（`models`），声明了没授予回 403 `APP_GRANT_MISSING`。请求带 `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`；这个 token 只在 `/platform` 下有效，`/v1` 与 `/apps` 不认它，apps token 与网关 key 在 `/platform` 下也无效。错误体与管理 API 相同（`{error, code, params}`）。
+服务得到平台变量 `GPUWORKS_PLATFORM_URL`（节点本地端点下的 `http://127.0.0.1:<端口>/platform`，与 `GPUWORKS_APPS_URL` 同一个端点）和 `GPUWORKS_PLATFORM_TOKEN`（`gwplat_` 加 64 位十六进制；常驻服务的每个实例每一代一个，派生方式同 apps token、换一个标签；任务的每次执行一个，执行结束即失效），不经平台时都为空。请求只能用到服务声明并被授予的成员：没声明回 403 `APP_PLATFORM_NOT_PERMITTED`（`jobs`）、`APP_PLATFORM_MODELS_NOT_PERMITTED`（`models`）或 `APP_PLATFORM_WORKSPACES_NOT_PERMITTED`（`workspaces`），声明了没授予回 403 `APP_GRANT_MISSING`。全部接口的完整参考见[应用的平台 API](app-platform-api.md)。请求带 `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`；这个 token 只在 `/platform` 下有效，`/v1` 与 `/apps` 不认它，apps token 与网关 key 在 `/platform` 下也无效。错误体与管理 API 相同（`{error, code, params}`）。
 
 接口都在 `$GPUWORKS_PLATFORM_URL/v1/` 下，只作用于调用方自己的实例和它的任务执行：别的实例的执行一律当作不存在（`APP_JOB_RUN_NOT_FOUND`）。
 
@@ -241,6 +243,29 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 - **没有优先级、没有抢占、没有预留。** 推理部署的放置不受影响、也从不为任务等待：部署可以拿走等待中的执行想要的空闲卡。
 - **有限。** 每个实例至多 32 个、全平台至多 1000 个等待中的执行（再多回 409 `APP_JOB_WAIT_LIMIT`）；到期还没拿到卡的执行以 `APP_JOB_WAIT_TIMEOUT` 失败；等待中的执行可以随时取消（立即结束）。卡不存在、任务用不了的卡、节点不能执行仍然直接拒绝。
 - 执行的 `waiting_since`、`wait_deadline`、`wait_reason` 说明它从什么时候等、等到什么时候、现在为什么拿不到（码与卡、节点），发起表单的 `wait` 给出界限与现在等待的个数。
+
+### 工作空间
+
+`workspaces` 成员让应用为自己的实例创建**工作空间**：在一个节点上长期运行的容器，镜像任意，运行时独占 0 到多张整卡，停止时保留容器与它的可写层、释放卡，可以再启动（卡可能被别人占了，这时可以不带卡启动或等卡），http 端口经平台的入口端口打开、tcp 端口（SSH 等）经平台的隧道连接，可以把容器保存为镜像（快照）。接口在 `$GPUWORKS_PLATFORM_URL/v1/workspaces` 下，请求与回答的每个字段、状态、码见[应用的平台 API：工作空间](app-platform-api.md#工作空间workspaces)。工作空间的卡与任务执行的卡是同一张占卡表里的行，等卡规则相同。平台只提供机制：模板、界面、闲置策略都是应用自己的事。
+
+```yaml
+services:
+  console:
+    image: example.com/compute-console:1.0
+    x-gpuworks:
+      web: {port: 8080}
+      platform: [workspaces]
+```
+
+### 存储挂载授权
+
+工作空间总能挂载实例与应用自己的数据目录和平台模型（只读）。要挂载平台存储上的其他路径，管理员要在授予 `platform.workspaces` 时（导入、或「修改权限」）为这个应用给出**存储挂载授权**：导入请求 `POST /api/v1/app-catalog` 与修改权限请求 `PUT /api/v1/app-catalog/{name}/grants` 的请求体可以带
+
+```json
+{"storage_mounts": [{"storage_id": 3, "path_prefix": "datasets", "read_only": true}, {"storage_id": 5, "path_prefix": "", "read_only": false}]}
+```
+
+每项是一个存储（`storage_id`）、其中一个相对于存储根的干净前缀（`path_prefix`，`""` 表示整个存储）以及是否只读（`read_only`；不写即 `false`，允许读写）。给出时整体替换这个应用的授权，省略时保留原来的，`[]` 清空。工作空间的 `storage` 挂载必须落在某条授权之内，授权是只读的挂载就必须只读。不存在的存储、不干净的前缀、应用没有声明 `platform.workspaces` 都回 400 `APP_STORAGE_GRANT_INVALID`（`storage_id`、`reason`：`storage`、`path`、`capability`）。应用目录的每个应用带 `storage_mounts` 列出当前的授权。授权存在带类型的表里，按应用记录。
 
 ## 特权容器
 

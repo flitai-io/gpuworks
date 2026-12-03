@@ -20,11 +20,12 @@
 
 **我的应用**：全部实例的表格：名称、应用、节点、存储和状态，可以搜索、按应用筛选（条件写在地址里）。名称打开实例的页面；每行的「⋮」只列平台允许的操作（实例的 `actions`）：详情（一个小抽屉，状态与入口，链接到实例页面）、打开、运行任务、启动或停止、重启和删除，删除在最后，停止、重启和删除都要确认。窄屏上每个实例显示为一张卡片。
 
-**实例的页面**（`/apps/instances/<实例 ID>`）：顶部是应用图标、实例名和状态，有界面切换（应用有多个界面时）、「运行任务」（应用的任务）、「新标签页」、「全屏」和「⋮」（重启、停止、删除），窄屏上这些都收进「⋮」。下面五个页签，页签写在地址里（`?tab=`）：
+**实例的页面**（`/apps/instances/<实例 ID>`）：顶部是应用图标、实例名和状态，有界面切换（应用有多个界面时）、「运行任务」（应用的任务）、「新标签页」、「全屏」和「⋮」（重启、停止、删除），窄屏上这些都收进「⋮」。下面几个页签，页签写在地址里（`?tab=`）：
 
 - **应用**：嵌入的网页，占满页面剩下的高度。入口方式为 `path` 的实例直接在控制台同源的 `/app/<实例名>/` 下打开；`port` 的实例每次打开先取一张一次性 ticket。还没有入口端口时提示请管理员在 server 上开启应用入口端口；入口方式为 `none` 的应用没有这个页签。控制台给网页的地址加上 `lang`、`theme` 和 `tz` 三个提示参数（见[应用格式](../reference/app-format.md#控制台给页面的提示参数)）。
 - **任务**：应用的任务，每个旁边有「运行」。
 - **执行记录**：这个实例的任务执行：状态、任务、GPU（节点与卡）、结果（应用给出结论时的结论与要点）、创建者、创建时间和时长，点任务名打开它的页面。同一个[执行分组](#执行分组)的执行收在一行里，显示分组名和各状态的个数，展开列出组里的执行；组里还有没结束的执行时可以「停止整组」。
+- **工作空间**（应用声明了平台 API 的 `workspaces` 时才有）：应用为这个实例创建的工作空间，见[工作空间](#工作空间)。
 - **日志**：实例容器的日志。
 - **设置**：网关地址与 key（可以显示和重置）、数据目录（可以到存储页浏览）、代码沙箱，「高级」里是节点上的端口和代数。
 
@@ -102,6 +103,7 @@ server 预装第一方应用 `acceptance`（验收测试：DCGM 诊断、GPU 烤
 | `sandbox` | 经受限的 Docker API 在节点上启动沙箱容器 | 在节点上运行任意镜像（有资源上限） |
 | `platform.jobs` | 自己发起、取消本实例的任务执行 | 能在空闲卡上自动跑任务，占用 GPU |
 | `privileged` | 以特权容器运行 | 容器能看到宿主机的全部设备、能改动宿主机：等于把这台主机交给应用 |
+| `platform.workspaces` | 自己创建、启停本实例的工作空间 | 在空闲卡上长期运行任意镜像的容器、占用 GPU，端口经平台可达；能挂载你另外授予的存储路径 |
 | `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages` | 仅供了解：存数据、任务占卡、跨节点、主机网络、提供 API、提供页面 | 不需要批准 |
 
 导入前先预览：`POST /api/v1/app-catalog/preview`，请求体 `{"compose": "<文件全文>"}`，什么都不改，返回文件的问题（同导入的）、应用的名称与标题、每个权限 `{name, risky, granted}`（`granted` 是同名已安装应用现在的授权），以及导入会带来的变化：是不是新应用、文件是否没变、`capabilities_added`（需要授权而现在没有授予的）、每个实例的结果 `effect`（`restart` 重建容器、`none`、`blocked` 缺 `lacks` 里的东西、导入会被拒绝）。控制台的导入对话框据此让你逐项勾选。
@@ -404,3 +406,57 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 - 节点离线时任务执行不迁移。节点 10 分钟内回来，任务照常结束并上报；超过 10 分钟没回来（或节点被删除），任务执行以 `APP_JOB_NODE_LOST` 失败并释放卡；跨节点执行中是那个 rank 以 `APP_JOB_NODE_LOST` 失败，其余 rank 被取消，执行随后失败并释放所有 rank 的卡。server 自己重启时，这 10 分钟从它重新开始观察算起。
 - agent 重启后按容器名（`gwjob-<任务执行 ID>`，跨节点执行的 rank 为 `gwjob-<任务执行 ID>-r<rank>`，所以一台主机上的两个逻辑节点能各跑同一个执行的一个 rank）认回它的任务：还在运行的接着等它结束，已经退出的上报退出码；容器已经在存下日志后删掉的，上报存下的结局；一个已经建过容器的任务执行找不到容器、也没有存下的结局时以 `APP_JOB_CONTAINER_LOST` 失败。同一个任务执行在节点上只建一次容器，绝不悄悄重跑。
 - 重新导入应用或换版本不影响已经在运行的任务执行；还没启动的（包括在等卡的）按它创建时的版本启动，那个版本已不再保留时以 `APP_JOB_CONTENT_CHANGED` 失败，请重新发起。
+
+## 工作空间
+
+声明了平台 API `workspaces` 并被授予 `platform.workspaces` 的应用（例如「算力容器」这类应用）可以为它的实例创建**工作空间**：在一个节点上长期运行的容器，镜像由应用（或它的用户）选，运行时独占整卡，停止时保留文件。平台只提供机制，界面、模板和策略在应用里；没有安装这样的应用的站点看不到任何工作空间。接口的完整参考见[应用的平台 API：工作空间](../reference/app-platform-api.md#工作空间workspaces)，设计见 [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md)。这一版只有管理员能使用；每个工作空间记下了为谁创建，以后按用户划分时用得上。
+
+### 授权与存储挂载
+
+导入或「修改授权」时勾选 `platform.workspaces`。工作空间总能挂载实例与应用自己的数据目录和平台模型；要让它挂载存储上的其他目录（共享数据集、用户主目录），在同一个请求里给出存储挂载授权 `storage_mounts`：存储、前缀和是否只读，见[应用格式：存储挂载授权](../reference/app-format.md#存储挂载授权)。应用请求的挂载不在授权之内时被拒绝（`WORKSPACE_MOUNT_INVALID`，`reason` `not_granted`）；节点挂载前解析符号链接，指到授权之外的路径同样失败。
+
+### 管理员查看与操作
+
+不用打开应用，管理员在实例页面的「工作空间」页签就能看到这个实例的全部工作空间：状态（失败或等卡时写着码的说明，最近一次快照的结果）、名称、节点（节点断开时标「不可达」）、占着的卡（停止时是上次的卡）、镜像、端口、为谁创建（经应用创建的另有标注）和创建时间。每行的「⋮」只列平台允许的操作（工作空间的 `actions`）：
+
+- **打开 \<端口\>**：每个 http 端口一项，在新标签页里经入口端口打开（需要 server.yaml 配置 `apps_listen`，见[打开实例的网页](#打开实例的网页)）。
+- **终端**：在新标签页里打开工作空间容器里的终端（平台按工作空间自己找到节点与容器）。
+- **连接命令**：平台算好的 SSH 与端口转发命令，以及容器里的平台变量。
+- **启动**、**不带 GPU 启动**、**重启**、**保存为镜像**、**停止**、**删除**：停止和删除先说明会保留与丢掉什么，保存为镜像要填镜像名。
+
+工作空间也出现在节点的「占用」页签与调度中心的 GPU 热力图里：它占着的卡标为「应用工作空间占用」，提示里写着工作空间、应用与实例。管理 API：`GET /api/v1/app-instances/{id}/workspaces`，以及 `/api/v1/app-workspaces/{id}` 下的查看、修改、`stop`、`start`、`restart`、`snapshot`、`logs`、`stats`、`ports/{name}/open`、`terminal`、`tunnel/{name}` 和删除，见[管理 API](../reference/api.md#工作空间)。
+
+### 停止、删除与重建
+
+| 操作 | 丢什么 | 保留什么 |
+|---|---|---|
+| 停止 | 进程 | 容器与挂载之外写入的文件、挂载上的数据；卡释放 |
+| 删除 | 容器与挂载之外写入的所有文件 | 挂载上的数据 |
+| 重建（只有应用能发起，要明确写 `discard_changes`） | 容器与挂载之外写入的所有文件 | 挂载上的数据 |
+
+停止就释放卡，再次启动时卡可能已经被部署、任务或别的工作空间占了：这时可以不带 GPU 启动，或让应用带等待重试。启动时拿到的卡与上次不同，节点会先把停止的容器提交成本地镜像、用新卡重新创建（「重新绑定」），文件都在，时间与写入的数据量成正比。已经创建过的容器在节点上被人删掉时，工作空间以 `WORKSPACE_CONTAINER_LOST` 失败，平台不会再建一个。有工作空间的实例不能删除（`APP_INSTANCE_HAS_WORKSPACES`），有工作空间的节点不能删除（`NODE_HAS_WORKSPACES`），除非强制删除节点，这时那些工作空间的记录随之删除，它们的容器留在那台机器上。
+
+### 用 SSH 连接
+
+tcp 端口不在节点上对外开放，而是经平台的隧道：`gpuworks workspace proxy` 把标准输入输出接到 `wss://<server>/api/v1/app-workspaces/<ID>/tunnel/<端口名>`，可以直接作为 SSH 的 `ProxyCommand`（见 [CLI 参考](../reference/cli.md#gpuworks-workspace)）。需要管理员的一个[平台 API 令牌](../reference/api.md#platform-tokens平台-api-令牌)（`gwp_` 开头），放在环境变量 `GPUWORKS_TOKEN` 里；镜像里要有 sshd 并监听工作空间声明的 tcp 端口（例如名为 `ssh` 的 22 端口）。工作空间的「连接命令」给出现成的命令：
+
+```bash
+export GPUWORKS_TOKEN=gwp_xxxxxxxxxxxxxxxxxxxxxxxx
+ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 --token $GPUWORKS_TOKEN ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b
+```
+
+写进 `~/.ssh/config` 后用 `ssh alice-dev` 即可（`scp`、`rsync`、VS Code Remote-SSH 同样可用）：
+
+```text
+Host alice-dev
+    HostName ws-3f2a9c0d1e4b
+    User root
+    ProxyCommand gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh
+    ServerAliveInterval 60
+```
+
+不写 `--token` 时命令读 `GPUWORKS_TOKEN`，不写 `--server` 时读 `GPUWORKS_SERVER`。`HostName` 只是给 known_hosts 用的名字，连接走隧道。其他 tcp 端口用 `gpuworks workspace forward <ID> <端口名> [本地端口]` 转发到本机的 `127.0.0.1`。每个工作空间同时至多 8 条隧道，30 分钟没有数据的连接会被关闭，每条连接记一行审计日志。
+
+### 快照
+
+「保存为镜像」（或应用的 `snapshot` 请求）把工作空间的容器提交成它所在节点上的镜像 `gpuworks.local/workspace-snapshot:<ID>-<序号>`：挂载的路径不在镜像里，运行中的容器在提交时短暂暂停。镜像大小默认不能超过 50 GiB，超过时不保存（`WORKSPACE_SNAPSHOT_TOO_LARGE`）：把大文件放在挂载上，镜像就不会越存越大。快照登记在镜像目录里（来源 `snapshot`，「被谁使用」把用它的工作空间算进去），可以用镜像同步传到别的节点，不用时删除；它从不推送到任何镜像仓库。快照正在进行时列在任务中心的平台操作里。

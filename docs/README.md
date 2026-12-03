@@ -106,6 +106,7 @@
 - [可执行推理目录包](reference/inference-catalog-package.md)
 - [推理目录 model.yaml 语法参考](reference/inference-catalog-spec.md)
 - [应用格式（compose 文件与 x-gpuworks 扩展）](reference/app-format.md)
+- [应用的平台 API（任务执行、模型与工作空间）](reference/app-platform-api.md)
 - [插件协议与线上格式（gwx/1）](reference/plugin-protocol.md)
 - [安全默认值清单](reference/security.md)
 - [用户术语表](reference/glossary.md)
