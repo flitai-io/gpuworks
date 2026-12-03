@@ -345,6 +345,9 @@ type JobRunGroup struct {
 	// Verdicts counts the group's ended runs by their result's verdict
 	// (appspec.Verdict*); a run that reported no result is not counted.
 	Verdicts map[string]int
+	// RunIDs are the IDs of the group's runs, oldest first: a waiter on the
+	// group tells its runs' changes on the bus from other runs' by them.
+	RunIDs []string
 }
 
 // Errors of the job run store methods; errors.Is tells them apart.

@@ -99,7 +99,9 @@ func (s *Store) AppJobRunGroup(instanceID, group string) (approw.JobRunGroup, er
 		return approw.JobRunGroup{}, errAppRowNotFound
 	}
 	out := approw.JobRunGroup{Name: group, Counts: map[string]int{}, FirstCreated: rows[0].CreatedAt.UTC(), LastCreated: rows[len(rows)-1].CreatedAt.UTC()}
+	out.RunIDs = make([]string, 0, len(rows))
 	for _, r := range rows {
+		out.RunIDs = append(out.RunIDs, r.ID)
 		out.Counts[r.State]++
 		if r.FinishedAt != nil && (out.LastFinished == nil || r.FinishedAt.After(*out.LastFinished)) {
 			at := r.FinishedAt.UTC()

@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -35,19 +36,25 @@ func (s *Service) JobRunGroup(ctx context.Context, instanceID, group string) (dt
 }
 
 func (s *Service) jobRunGroup(instanceID, group string) (dto.AppJobRunGroup, error) {
+	out, _, err := s.readJobRunGroup(instanceID, group)
+	return out, err
+}
+
+// readJobRunGroup is jobRunGroup with the IDs of the group's runs.
+func (s *Service) readJobRunGroup(instanceID, group string) (dto.AppJobRunGroup, []string, error) {
 	js, err := s.jobStore()
 	if err != nil {
-		return dto.AppJobRunGroup{}, err
+		return dto.AppJobRunGroup{}, nil, err
 	}
 	if !ValidJobGroup(group) {
-		return dto.AppJobRunGroup{}, jobGroupInvalid(group)
+		return dto.AppJobRunGroup{}, nil, jobGroupInvalid(group)
 	}
 	g, err := js.AppJobRunGroup(instanceID, group)
 	if errors.Is(err, approw.ErrNotFound) {
-		return dto.AppJobRunGroup{}, jobGroupNotFound(instanceID, group)
+		return dto.AppJobRunGroup{}, nil, jobGroupNotFound(instanceID, group)
 	}
 	if err != nil {
-		return dto.AppJobRunGroup{}, err
+		return dto.AppJobRunGroup{}, nil, err
 	}
 	out := dto.AppJobRunGroup{Group: g.Name, InstanceID: instanceID, Counts: g.Counts,
 		FirstCreatedAt: g.FirstCreated, LastCreatedAt: g.LastCreated, LastFinishedAt: g.LastFinished, Verdicts: map[string]int{}}
@@ -63,7 +70,8 @@ func (s *Service) jobRunGroup(instanceID, group string) (dto.AppJobRunGroup, err
 			out.Active += n
 		}
 	}
-	return out, nil
+	out.Marker = groupMarker(out)
+	return out, g.RunIDs, nil
 }
 
 // CancelJobRunGroup asks every run of a group that has not ended to end,
@@ -148,8 +156,10 @@ const MaxGroupWaitSeconds = 60
 
 // WaitJobRunGroup is JobRunGroup that, while the summary's marker is still
 // since, waits up to wait for it to change: it listens to the job run
-// changes on the bus (no polling) and reads the group again only after one,
-// answering once the marker differs or the wait ends.
+// changes on the bus (no polling) and reads the group again only after a
+// change that may be the group's (one of its runs, or a run created, which
+// may have joined it); other runs' changes cost a map lookup, not a read.
+// It answers once the marker differs or the wait ends.
 func (s *Service) WaitJobRunGroup(ctx context.Context, instanceID, group, since string, wait time.Duration) (dto.AppJobRunGroup, error) {
 	if _, err := s.instance(instanceID); err != nil {
 		return dto.AppJobRunGroup{}, err
@@ -163,24 +173,42 @@ func (s *Service) WaitJobRunGroup(ctx context.Context, instanceID, group, since 
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		g, err := s.jobRunGroup(instanceID, group)
+		g, ids, err := s.readJobRunGroup(instanceID, group)
 		if err != nil || g.Marker != since {
 			return g, err
 		}
-		select {
-		case <-ctx.Done():
-			return g, nil
-		case <-timer.C:
-			return g, nil
-		case <-sub.C():
-			// Coalesce what arrived meanwhile: one read for a burst.
-			for drained := false; !drained; {
-				select {
-				case <-sub.C():
-				default:
-					drained = true
-				}
+		runs := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			runs[approw.JobRunKey(id)] = true
+		}
+		for relevant := false; !relevant; {
+			select {
+			case <-ctx.Done():
+				return g, nil
+			case <-timer.C:
+				return g, nil
+			case ev := <-sub.C():
+				relevant = groupMayChange(ev, runs)
+			}
+		}
+		// Coalesce what arrived meanwhile: one read for a burst.
+		for drained := false; !drained; {
+			select {
+			case <-sub.C():
+			default:
+				drained = true
 			}
 		}
 	}
+}
+
+// groupMayChange reports whether a change on approw.Topic may change the
+// summary of the group whose runs' bus keys are runs: a change of one of
+// them, or a run created (its ID is new, so whether it joined the group
+// takes a read).
+func groupMayChange(ev bus.Event, runs map[string]bool) bool {
+	if runs[ev.Key] {
+		return true
+	}
+	return ev.Reason == approw.ChangeJobRunCreated && strings.HasPrefix(ev.Key, approw.JobRunKey(""))
 }
