@@ -43,7 +43,9 @@ listens on the platform-assigned API port. Both workers enable multimodal input.
 P uses 32,768-token chunks with up to 8 running requests and 8 prefill requests per batch.
 D allows 256 running requests. Router admits 8 active requests, including at most one image request,
 and up to 128 waiting requests with a 1,800-second timeout. The body limit is 8 MiB.
-The 1M launcher was tested with the locally built r1 runner on eight H20-3e GPUs on 2026-12-03.
+Waiting images release their execution slots. The router retains up to 64 MiB of queued image JSON
+and returns HTTP 429 when another image would exceed that budget.
+The previous launcher was tested with the locally built r1 runner on eight H20-3e GPUs on 2026-12-03.
 Streaming chat, image input and a 995,008-token input succeeded. The engine returned HTTP 400
 for a 1,001,028-token chat input and then served a short request. For 140K input and 220 output
 tokens, mean TTFT at C32/C64 was 67.29/130.84 s and mean TPOT was 8.07/7.97 ms.
@@ -65,8 +67,9 @@ workers' separate compiler caches. Model weights are mounted read-only.
 
 The router becomes ready when both workers are healthy. If a child exits, the
 supervisor shuts down the process groups and the platform can recreate the instance.
-The KV-cache occupancy gauge (`sglang:token_usage`) comes from P. Other native
-metric families come from D. Per-request prefix-cache hits come from P usage.
+The router gives both workers a shared three-second deadline for each health or metrics probe.
+KV-cache occupancy (`sglang:token_usage`) and prefix-cache hit rate (`sglang:cache_hit_rate`)
+come from P. Other native metric families come from D. Per-request prefix-cache hits come from P usage.
 
 On 2026-11-15, the single-container profile passed hardware acceptance on
 8×H20-3e with 2 TiB host RAM and NVSwitch. Requests went through GPUWorks with

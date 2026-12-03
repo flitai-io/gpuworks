@@ -16,13 +16,14 @@ import uvicorn
 from admission import RequestAdmission
 
 
-KV_USAGE_LINE = re.compile(r'^(?:# (?:HELP|TYPE|UNIT) )?sglang:token_usage(?=[{\s]|$)')
+PREFILL_CACHE_LINE = re.compile(r'^(?:# (?:HELP|TYPE|UNIT) )?sglang:(?:token_usage|cache_hit_rate)(?=[{\s]|$)')
+PROBE_TIMEOUT = 3.0
 
 
 def role_metrics(prefill, decode):
-    """Report native decode metrics with KV occupancy sourced exclusively from prefill."""
-    lines = [line for line in decode.splitlines() if not KV_USAGE_LINE.match(line) and line != '# EOF']
-    lines.extend(line for line in prefill.splitlines() if KV_USAGE_LINE.match(line))
+    """Report prefill KV occupancy and prefix hits alongside the decode metrics."""
+    lines = [line for line in decode.splitlines() if not PREFILL_CACHE_LINE.match(line) and line != '# EOF']
+    lines.extend(line for line in prefill.splitlines() if PREFILL_CACHE_LINE.match(line))
     return '\n'.join(lines) + '\n'
 
 
@@ -117,24 +118,29 @@ def create_app(prefill_url, decode_url, bootstrap_port=31003, bootstrap_host='12
     policy = json.loads(Path(__file__).with_name('h20-4p4d.json').read_text())['router']
     app.add_middleware(RequestAdmission, **policy)
 
+    async def probe_workers(path):
+        try:
+            results = await asyncio.wait_for(asyncio.gather(
+                *(app.state.client.get(url + path, timeout=PROBE_TIMEOUT) for url in (prefill_url, decode_url)),
+                return_exceptions=True), timeout=PROBE_TIMEOUT)
+        except asyncio.TimeoutError:
+            return ()
+        if all(isinstance(result, httpx.Response) and result.status_code == 200 for result in results):
+            return results
+        return ()
+
     @app.get('/health')
     async def health():
-        try:
-            results = await asyncio.gather(*(app.state.client.get(url + '/health')
-                                            for url in (prefill_url, decode_url)))
-            return Response('OK', status_code=200 if all(x.status_code == 200 for x in results) else 503)
-        except httpx.HTTPError:
-            return Response('Workers unavailable', status_code=503)
+        if await probe_workers('/health'):
+            return Response('OK')
+        return Response('Workers unavailable', status_code=503)
 
     @app.get('/metrics')
     async def metrics():
-        try:
-            p, d = await asyncio.gather(*(app.state.client.get(url + '/metrics')
-                                         for url in (prefill_url, decode_url)))
-            p.raise_for_status()
-            d.raise_for_status()
-        except httpx.HTTPError:
+        results = await probe_workers('/metrics')
+        if not results:
             return Response('Worker metrics unavailable', status_code=503)
+        p, d = results
         return Response(role_metrics(p.text, d.text), media_type='text/plain; version=0.0.4')
 
     @app.get('/{path:path}')

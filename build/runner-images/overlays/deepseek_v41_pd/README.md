@@ -35,7 +35,8 @@ The catalog mounts its launcher archive read-only at `/opt/gpuworks/h20-pd-launc
 It supplies the role profile, supervisor and HTTP router to the existing H20 r1 engine image.
 The prefill kernels and installed SGLang packages come from the image.
 After a launcher change, run `python3 pack_launcher.py` from this directory and update
-the asset SHA-256 in the model YAML. The 1M launcher was tested on eight H20-3e GPUs
+the asset SHA-256 in the model YAML. The 1M launcher with archive SHA-256
+`bdd0de3bfb248370be712f84c1d4578b1a8d6a5d6025bf9aa71d49bbda5e1fce` was tested on eight H20-3e GPUs
 with the locally built r1 image (config digest
 `sha256:0c2428e6dda8c4f65d0834c7b0229e7e391e595255e9888186c7828511635042`).
 
@@ -59,9 +60,10 @@ with the locally built r1 image (config digest
 ## Health, logs and lifecycle
 
 The router starts only after both engines become healthy. Its `/health` checks
-both roles. Logs carry `[prefill]`, `[decode]` and `[router]` prefixes. The
-router serves `sglang:token_usage` from the prefill worker for the platform's
-KV-cache utilization gauge. Other native metric families come from the decoder.
+both roles. Each health or metrics probe has a three-second deadline for the pair.
+Logs carry `[prefill]`, `[decode]` and `[router]` prefixes. The router serves
+`sglang:token_usage` (KV occupancy) and `sglang:cache_hit_rate` (prefix hits)
+from the prefill worker. Other native metric families come from the decoder.
 Both upstream metric endpoints must respond. Request-level prefix-cache hits
 come from prefill usage and are independent of KV-pool occupancy.
 
@@ -96,5 +98,5 @@ the next short request. At 140K input and 220 output tokens, mean TTFT was
 67.29 s at C32 and 130.84 s at C64. This was 13.65% and 12.48% slower than the
 earlier 262K-chunk profile on the same node. TPOT was 8.07 and 7.97 ms/token.
 One hundred shared-prefix requests through the gateway reported 99.93% token
-hits excluding warm-up. The deployment monitor reads the decoder's native
-`cache_hit_rate` and showed 0% during that workload.
+hits excluding warm-up. The launcher used in that run read the decoder's native
+`cache_hit_rate`, so the deployment monitor showed 0% during that workload.

@@ -1,7 +1,7 @@
 """Bound inference work and request bytes for the lifetime of each HTTP response."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import json
 
 from starlette.requests import ClientDisconnect, Request
@@ -44,18 +44,31 @@ class RequestAdmission:
         self.wait_timeout = wait_timeout
         self.slots = asyncio.Semaphore(max_inflight)
         self.image_slot = asyncio.Semaphore(1)
+        self.image_queue_byte_limit = max_inflight * max_body_bytes
+        self.queued_image_bytes = 0
         self.accepted = 0
 
     @asynccontextmanager
-    async def reserve(self, slots):
+    async def reserve(self, slots, deadline):
         try:
-            await asyncio.wait_for(slots.acquire(), timeout=self.wait_timeout)
+            if slots.locked():
+                await asyncio.wait_for(slots.acquire(), timeout=deadline - asyncio.get_running_loop().time())
+            else:
+                await slots.acquire()
         except asyncio.TimeoutError:
             raise AdmissionError(429, 'Inference admission timed out') from None
         try:
             yield
         finally:
             slots.release()
+
+    async def read_body(self, request):
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > self.max_body_bytes:
+                raise AdmissionError(413, 'Request body exceeds the configured byte limit')
+            raw.extend(chunk)
+        return raw
 
     async def __call__(self, scope, receive, send):
         if (scope['type'] != 'http' or scope['method'] != 'POST'
@@ -75,22 +88,34 @@ class RequestAdmission:
                 raise AdmissionError(429, 'Inference queue is full')
             self.accepted += 1
             try:
-                async with self.reserve(self.slots):
-                    raw = bytearray()
-                    async for chunk in request.stream():
-                        if len(raw) + len(chunk) > self.max_body_bytes:
-                            raise AdmissionError(413, 'Request body exceeds the configured byte limit')
-                        raw.extend(chunk)
+                deadline = asyncio.get_running_loop().time() + self.wait_timeout
+                async with AsyncExitStack() as execution:
+                    await execution.enter_async_context(self.reserve(self.slots, deadline))
+                    raw = await self.read_body(request)
                     try:
                         body = json.loads(raw)
                     except (ValueError, RecursionError):
                         raise AdmissionError(400, 'Invalid JSON') from None
-                    del raw
                     image = validate_body(body)
+                    if image and self.image_slot.locked():
+                        # Keep only the wire bytes while waiting. An image waiting
+                        # for another image must not hold a text execution slot.
+                        size = len(raw)
+                        if self.queued_image_bytes + size > self.image_queue_byte_limit:
+                            raise AdmissionError(429, 'Queued image bodies exceed the byte limit')
+                        del body
+                        self.queued_image_bytes += size
+                        try:
+                            await execution.aclose()
+                            await execution.enter_async_context(self.reserve(self.image_slot, deadline))
+                            await execution.enter_async_context(self.reserve(self.slots, deadline))
+                            body = json.loads(raw)
+                        finally:
+                            self.queued_image_bytes -= size
+                    elif image:
+                        await execution.enter_async_context(self.reserve(self.image_slot, deadline))
+                    del raw
                     request.state.inference_body = body
-                    if image:
-                        async with self.reserve(self.image_slot):
-                            return await self.app(scope, receive, send)
                     return await self.app(scope, receive, send)
             finally:
                 self.accepted -= 1

@@ -51,7 +51,7 @@ specs:
   start_timeout_sec: 10800
   assets:
   - file: assets/h20-pd-launcher.tar.gz
-    sha256: bdd0de3bfb248370be712f84c1d4578b1a8d6a5d6025bf9aa71d49bbda5e1fce
+    sha256: 7b145beb3af76b9caa70e6e373fb880143ff36c00c1da68af3310cae7f646d4a
     unpack_to: /opt/gpuworks/h20-pd-launcher
   dirs:
   - name: engine-cache
