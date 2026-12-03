@@ -89,6 +89,8 @@ var notLaunchColumns = map[string]string{
 	"PlacementStrategy":       "orders the candidate pool; a named unit names its nodes",
 	"NodeReplaceAfterSec":     "when a lost node's ranks move, not how a unit starts",
 	"RestartRequestedAt":      "a rolling restart's progress",
+	"AppInstanceID":           "ownership: the app instance that created it through the platform API, never read by a launch",
+	"AppCreatedBy":            "ownership: the account that app acted for, never read by a launch",
 	"CreatedAt":               "bookkeeping",
 	"UpdatedAt":               "bookkeeping: every write moves it",
 }
