@@ -1,0 +1,41 @@
+name: trainer
+x-gpuworks:
+  schema: 2
+  title: {en: Trainer, zh: 训练}
+  description: {en: Trains from a model and registers the result, zh: 从模型训练并登记结果}
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  train:
+    image: example/train:1
+    profiles: [job]
+    command: ["train", "--base", "${BASE_PATH:-./base}", "--steps", "${STEPS:-100}"]
+    environment:
+      BASE_ID: ${BASE:-}
+      BASE_LABEL: ${BASE_NAME:-local}
+      CONSOLE: ${GPUWORKS_CONSOLE_URL:-}
+      GATEWAY: ${GPUWORKS_GATEWAY_URL:-}
+      GATEWAY_KEY: ${GPUWORKS_GATEWAY_KEY:-}
+      APPS: ${GPUWORKS_APPS_URL:-}
+      APPS_TOKEN: ${GPUWORKS_APPS_TOKEN:-}
+      PLATFORM: ${GPUWORKS_PLATFORM_URL:-}
+      PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./instance}:/out
+    x-gpuworks:
+      gateway: true
+      calls: true
+      platform: [jobs, models]
+      job:
+        title: {en: Train, zh: 训练}
+        gpus: {min: 1}
+        rdma: true
+        cancel_grace_seconds: 120
+        params:
+          - name: BASE
+            type: model
+            required: true
+          - name: STEPS
+            type: int
+            default: 100

@@ -303,7 +303,11 @@ func checkGPUs(job *appspec.Service, indexes []int) error {
 // required, unknown names) and returns what the run is given, defaults
 // included, in name order.
 func resolveRun(app approw.App, spec *appspec.Spec, svc *appspec.Service, inst approw.Instance, given map[string]string) (appspec.Resolved, []approw.JobParam, error) {
-	resolved, problems := spec.Resolve(svc.Name, jobValues(app.Name, spec, inst), given)
+	values := jobValues(app.Name, spec, inst)
+	// The endpoint's port and tokens are the run's, given when it is
+	// rendered for its node: stand-ins check the file here.
+	endpointValues(svc, 1, RunTokens{Gateway: "-", Apps: "-", Platform: "-"}, &values)
+	resolved, problems := spec.Resolve(svc.Name, values, given)
 	for name, value := range given {
 		if len(value) > jobParamValueMax || !utf8.ValidString(value) {
 			problems = append(problems, appspec.Problem{Path: "params." + name, Code: appspec.CodeParamValue,
