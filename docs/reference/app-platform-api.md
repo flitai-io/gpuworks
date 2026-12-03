@@ -87,9 +87,9 @@
 | 动作 | 何时给出 |
 |---|---|
 | `stop` | 要求运行中（含等卡、拉镜像、启动中） |
-| `start` | 已停止或失败 |
+| `start` | 要求停止（含仍在停止中）或失败，没有快照在进行；容器丢失（`WORKSPACE_CONTAINER_LOST`）时不给 |
 | `restart` | 运行中 |
-| `recreate` | 已停止或失败 |
+| `recreate` | 要求停止（含仍在停止中）或失败，没有快照在进行 |
 | `snapshot` | 容器已创建、状态是 `running` 或 `stopped`、没有快照在进行、节点在线 |
 | `open_port` | 运行中、节点在线、有 http 端口 |
 | `terminal` | 运行中、节点在线 |
@@ -291,7 +291,7 @@
 | `without_gpus` | 不带卡启动（不能与 `gpus` 同时给，`reason` `without_gpus`） |
 | `wait` | 卡忙时等待 |
 
-只有 `stopped` 或 `failed` 的工作空间能启动（否则 409 `WORKSPACE_STATE_CONFLICT`，`id`、`state`、`action`）。卡占不到且不等：409 `WORKSPACE_CARDS_BUSY`（`node`、`reason`；指名的卡有 `gpu_index`，按规则选卡有 `want`、`idle`），工作空间保持停止；应用可以提示用户「不带 GPU 启动」或「等待」。卡与容器创建时的不同时，启动先经过[重新绑定](#停止启动重建与删除各丢什么)。
+要求停止的（`desired` 为 `stopped`，包括节点还在停止它、`state` 仍是 `stopping` 的）或 `failed` 的工作空间能启动，否则 409 `WORKSPACE_STATE_CONFLICT`（`id`、`state`、`action`）；快照进行中回 409 `WORKSPACE_SNAPSHOT_RUNNING`。**以最后一次要求为准**：停止后立即启动不必等节点报告 `stopped`，平台记下新的要求，节点停完再启动。每次启动都会送到节点（失败后的启动、合并在一起的停止与启动也一样），容器还在运行时节点先停止它再启动，相当于重启。容器丢失（`WORKSPACE_CONTAINER_LOST`）的不能启动，只能重建。卡占不到且不等：409 `WORKSPACE_CARDS_BUSY`（`node`、`reason`；指名的卡有 `gpu_index`，按规则选卡有 `want`、`idle`），工作空间保持停止；应用可以提示用户「不带 GPU 启动」或「等待」。卡与容器创建时的不同时，启动先经过[重新绑定](#停止启动重建与删除各丢什么)。
 
 `POST workspaces/{id}/restart`（无请求体）：运行中的工作空间用同样的卡重启容器，文件保留。
 
@@ -301,7 +301,7 @@
 
 ### 重建
 
-`POST workspaces/{id}/recreate`：替换需要新容器的设置。**容器和它的可写层被丢弃**，请求必须写 `"discard_changes": true`，否则 400 `WORKSPACE_DISCARD_REQUIRED`。只对 `stopped` 或 `failed` 的工作空间；重建后仍是停止的，再 `start`。省略的字段保留原值，给出的字段整体替换：
+`POST workspaces/{id}/recreate`：替换需要新容器的设置。**容器和它的可写层被丢弃**，请求必须写 `"discard_changes": true`，否则 400 `WORKSPACE_DISCARD_REQUIRED`。只对要求停止的（包括仍在停止中的）或 `failed` 的工作空间，快照进行中回 409 `WORKSPACE_SNAPSHOT_RUNNING`：停止后立即重建会被接受，节点停完旧容器再丢弃它，期间 `state` 仍是 `stopping`。重建后仍是停止的，再 `start`。省略的字段保留原值，给出的字段整体替换：
 
 ```json
 {
@@ -316,7 +316,7 @@
 
 ### 删除
 
-`DELETE workspaces/{id}`，回 204：节点删除容器与它的可写层（以及换卡留下的绑定镜像），挂载上的数据不动；卡与端口释放，节点确认后记录消失（期间 `state` 为 `deleting`）。节点已被删除时立即删除记录。删除工作空间之前不能删除它的实例（`APP_INSTANCE_HAS_WORKSPACES`）；节点上有工作空间时删除节点被拒（`NODE_HAS_WORKSPACES`），管理员强制删除节点时这些工作空间的记录随之删除。
+`DELETE workspaces/{id}`，任何状态（包括启动中、停止中）都可以，回 204：节点删除容器与它的可写层（以及换卡留下的绑定镜像），挂载上的数据不动；卡与端口释放，节点确认后记录消失（期间 `state` 为 `deleting`）。节点已被删除时立即删除记录。删除工作空间之前不能删除它的实例（`APP_INSTANCE_HAS_WORKSPACES`）；节点上有工作空间时删除节点被拒（`NODE_HAS_WORKSPACES`），管理员强制删除节点时这些工作空间的记录随之删除。
 
 ### 快照
 

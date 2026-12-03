@@ -229,19 +229,22 @@ func (s *Service) StopWorkspace(ctx context.Context, scope, id string) (dto.AppW
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
 }
 
-// StartWorkspace starts a stopped or failed workspace with the cards req
-// asks for: the ones it asked for last when req names none (preferring the
-// very cards it held last), none with without_gpus. Busy cards refuse it
-// (WORKSPACE_CARDS_BUSY) unless it may wait.
+// StartWorkspace starts a workspace asked to stop (stopped, or still
+// stopping: the start takes over and its node gets there) or failed, with
+// the cards req asks for: the ones it asked for last when req names none
+// (preferring the very cards it held last), none with without_gpus. Busy
+// cards refuse it (WORKSPACE_CARDS_BUSY) unless it may wait. Every start
+// reaches the node, even one the bus merges with the stop before it
+// (proto.AppWorkspace.Start).
 func (s *Service) StartWorkspace(ctx context.Context, scope, id string, req dto.AppWorkspaceStartRequest) (dto.AppWorkspace, error) {
 	wst, ws, err := s.workspace(scope, id)
 	if err != nil {
 		return dto.AppWorkspace{}, err
 	}
-	if ws.Desired == proto.WorkspaceDesiredRunning && ws.State != proto.WorkspaceFailed {
-		return dto.AppWorkspace{}, workspaceStateConflict(ws, "start")
+	if ws.Snapshot.State == approw.SnapshotRunning {
+		return dto.AppWorkspace{}, snapshotRunning(id)
 	}
-	if ws.Desired == proto.WorkspaceDesiredDeleted {
+	if (ws.Desired == proto.WorkspaceDesiredRunning && ws.State != proto.WorkspaceFailed) || ws.Desired == proto.WorkspaceDesiredDeleted {
 		return dto.AppWorkspace{}, workspaceStateConflict(ws, "start")
 	}
 	cards := ws.Cards
@@ -266,14 +269,6 @@ func (s *Service) StartWorkspace(ctx context.Context, scope, id string, req dto.
 	}
 	if reason := s.workspaceNodeReason(node); reason != "" {
 		return dto.AppWorkspace{}, workspaceNodeIneligible(node.Name, reason)
-	}
-	if ws.Desired == proto.WorkspaceDesiredRunning {
-		// A failed workspace still asked to run: its node waits for a body
-		// that differs from the one it failed on, so the start goes through
-		// a stop (which also releases whatever it holds).
-		if _, err := wst.StopAppWorkspace(id, ws.Code, ws.Message); err != nil {
-			return dto.AppWorkspace{}, s.workspaceError(err, errCtx{node: node, ws: ws, action: "start"})
-		}
 	}
 	ws, err = wst.StartAppWorkspace(approw.WorkspaceStart{ID: id, Cards: cards, WaitDeadline: deadline,
 		MaxCardsPerInstance: s.workspaceLimits().CardsPerInstance})
@@ -352,9 +347,11 @@ func (s *Service) PatchWorkspace(ctx context.Context, scope, id string, req dto.
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
 }
 
-// RecreateWorkspace replaces what needs a new container of a stopped or
-// failed workspace; the old container and its writable layer are
-// discarded, which the request must acknowledge (discard_changes).
+// RecreateWorkspace replaces what needs a new container of a workspace
+// asked to stop (stopped, or still stopping: its node discards the old
+// container once it has stopped it) or failed; the old container and its
+// writable layer are discarded, which the request must acknowledge
+// (discard_changes).
 func (s *Service) RecreateWorkspace(ctx context.Context, scope, id string, req dto.AppWorkspaceRecreateRequest) (dto.AppWorkspace, error) {
 	wst, ws, err := s.workspace(scope, id)
 	if err != nil {
@@ -364,7 +361,10 @@ func (s *Service) RecreateWorkspace(ctx context.Context, scope, id string, req d
 		return dto.AppWorkspace{}, messages.NewProductError(messages.ErrorWorkspaceDiscardRequired,
 			"a recreate discards every file written outside the mounts; say discard_changes: true", map[string]any{"id": id})
 	}
-	if ws.Desired != proto.WorkspaceDesiredStopped && ws.State != proto.WorkspaceFailed {
+	if ws.Snapshot.State == approw.SnapshotRunning {
+		return dto.AppWorkspace{}, snapshotRunning(id)
+	}
+	if (ws.Desired != proto.WorkspaceDesiredStopped && ws.State != proto.WorkspaceFailed) || ws.Desired == proto.WorkspaceDesiredDeleted {
 		return dto.AppWorkspace{}, workspaceStateConflict(ws, "recreate")
 	}
 	inst, err := s.instance(ws.InstanceID)
@@ -455,8 +455,7 @@ func (s *Service) SnapshotWorkspace(ctx context.Context, scope, id string, req d
 		exclude = append(exclude, clean)
 	}
 	if ws.Snapshot.State == approw.SnapshotRunning {
-		return dto.AppWorkspace{}, messages.NewProductError(messages.ErrorWorkspaceSnapshotRunning,
-			"a snapshot of workspace "+id+" is still being taken", map[string]any{"id": id})
+		return dto.AppWorkspace{}, snapshotRunning(id)
 	}
 	if ws.Desired == proto.WorkspaceDesiredDeleted || !ws.Created ||
 		(ws.State != proto.WorkspaceRunning && ws.State != proto.WorkspaceStopped) {
@@ -499,6 +498,11 @@ func (s *Service) WorkspaceNode(ctx context.Context, scope, id string) (string, 
 		return "", err
 	}
 	return node.UUID, nil
+}
+
+func snapshotRunning(id string) error {
+	return messages.NewProductError(messages.ErrorWorkspaceSnapshotRunning,
+		"a snapshot of workspace "+id+" is still being taken", map[string]any{"id": id})
 }
 
 func workspaceNodeOffline(id, node string) error {

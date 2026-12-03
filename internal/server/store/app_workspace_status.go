@@ -96,11 +96,16 @@ func applyWorkspaceReport(tx *gorm.DB, r approw.WorkspaceReport) (workspaceChang
 	if r.Binding != 0 && r.Binding != row.Binding && r.State != proto.WorkspaceFailed {
 		return finishWorkspaceReport(tx, row.ID, updates, change)
 	}
+	if r.Start != 0 && r.Start < row.StartSeq {
+		// A report of an earlier start (a failure the start since asked
+		// past): it says nothing of this one.
+		return finishWorkspaceReport(tx, row.ID, updates, change)
+	}
 	state := workspaceStateFor(row, r.State)
 	if state == "" {
 		return finishWorkspaceReport(tx, row.ID, updates, change)
 	}
-	if r.Generation == row.Generation && !row.Created && workspaceContainerExists(r.State) {
+	if r.Generation == row.Generation && !row.Created && r.Container {
 		updates["created"] = true
 	}
 	if state != row.State {
@@ -132,16 +137,6 @@ func finishWorkspaceReport(tx *gorm.DB, id string, updates map[string]any, chang
 	}
 	updates["updated_at"] = time.Now().UTC()
 	return change, tx.Model(&AppWorkspace{}).Where("id = ?", id).Updates(updates).Error
-}
-
-// workspaceContainerExists reports whether a reported state says the
-// container of the reported generation exists.
-func workspaceContainerExists(state string) bool {
-	switch state {
-	case proto.WorkspaceStarting, proto.WorkspaceRunning, proto.WorkspaceStopping, proto.WorkspaceStopped, proto.WorkspaceSnapshotting:
-		return true
-	}
-	return false
 }
 
 // workspaceStateFor is the state a report gives a workspace, "" to keep

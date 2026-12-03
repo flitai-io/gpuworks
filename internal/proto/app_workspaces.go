@@ -104,6 +104,13 @@ type AppWorkspace struct {
 	// agent that finds no container for a created generation reports
 	// ErrorWorkspaceContainerLost and never creates one.
 	Created bool `json:"created,omitempty"`
+	// Start counts the starts the server asked for (0: an older server). A
+	// body whose Start differs from the one the agent last held is a new
+	// start even when nothing else changed (a stop and a start the bus
+	// merged into one body): the agent lets go of a failure it held to and,
+	// when the container still runs, restarts it. The agent reports the
+	// Start it acted on, so the server can tell a report of an earlier start.
+	Start int64 `json:"start,omitempty"`
 
 	Image               string               `json:"image"`
 	ImagePullCandidates []ImagePullCandidate `json:"image_pull_candidates,omitempty"`
@@ -183,6 +190,13 @@ type AppWorkspaceStatus struct {
 	// Generation and Binding are the container's (0 while none exists).
 	Generation int64 `json:"generation,omitempty"`
 	Binding    int64 `json:"binding,omitempty"`
+	// Start is the body's Start the agent acted on (AppWorkspace.Start).
+	Start int64 `json:"start,omitempty"`
+	// Container: the agent saw the container of Generation on the node
+	// when it reported (the server then knows the generation was created:
+	// AppWorkspace.Created). A stopped workspace whose container was never
+	// made, or was just discarded by a recreate, reports without it.
+	Container bool `json:"container,omitempty"`
 	// Code is a stable failure code when State is failed
 	// (ErrorWorkspace*, ErrorAppImagePull, ErrorAppMount,
 	// ErrorAppRuntimeUnsupported); Message the English detail, a fallback.

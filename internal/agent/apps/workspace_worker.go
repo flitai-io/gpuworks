@@ -29,6 +29,7 @@ type workspaceWorker struct {
 	resend        bool // report the last status again (a new connection)
 	dropped       bool // no longer listed: the worker ends
 	failed        bool // failed and holding to it until the body changes
+	restart       bool // a new start came while the container may still run: stop it first
 	cancelAttempt context.CancelFunc
 
 	// Owned by the worker goroutine.
@@ -53,6 +54,7 @@ type workspaceAttempt struct {
 	resend  bool
 	dropped bool
 	failed  bool
+	restart bool
 }
 
 func (w *workspaceWorker) take() workspaceAttempt {
@@ -62,7 +64,8 @@ func (w *workspaceWorker) take() workspaceAttempt {
 	if w.fresh {
 		w.failed = false
 	}
-	a := workspaceAttempt{ctx: ctx, cancel: cancel, spec: w.spec, fresh: w.fresh, resend: w.resend, dropped: w.dropped, failed: w.failed}
+	a := workspaceAttempt{ctx: ctx, cancel: cancel, spec: w.spec, fresh: w.fresh, resend: w.resend, dropped: w.dropped, failed: w.failed,
+		restart: w.restart}
 	w.fresh, w.resend = false, false
 	w.cancelAttempt = cancel
 	return a
@@ -83,7 +86,7 @@ func (w *workspaceWorker) run() {
 		}
 		wait := time.Duration(-1)
 		if !a.failed {
-			wait = w.step(a.ctx, a.spec)
+			wait = w.step(a.ctx, a.spec, a.restart)
 		}
 		a.cancel()
 		if !w.sleep(wait) {
@@ -115,9 +118,21 @@ type workspaceFailure struct {
 
 func (f *workspaceFailure) Error() string { return f.code + ": " + f.message }
 
+// restarted clears a pending restart once the container was stopped or
+// started for the body's start.
+func (w *workspaceWorker) restarted(spec proto.AppWorkspace) {
+	w.m.workspaces.mu.Lock()
+	if w.spec.Start == spec.Start {
+		w.restart = false
+	}
+	w.m.workspaces.mu.Unlock()
+}
+
 // step brings the container one step toward the body and returns how long
-// to wait before the next (negative: until something changes).
-func (w *workspaceWorker) step(ctx context.Context, spec proto.AppWorkspace) time.Duration {
+// to wait before the next (negative: until something changes). restart:
+// the body is a new start while the container may still run from the one
+// before, which is stopped first.
+func (w *workspaceWorker) step(ctx context.Context, spec proto.AppWorkspace, restart bool) time.Duration {
 	driver := w.m.driver()
 	if spec.Desired == proto.WorkspaceDesiredDeleted {
 		return w.remove(ctx, driver, spec)
@@ -155,6 +170,9 @@ func (w *workspaceWorker) step(ctx context.Context, spec proto.AppWorkspace) tim
 	if done, wait := w.snapshotIfAsked(ctx, driver, name, spec, st, mk, gen, binding); done {
 		return wait
 	}
+	if restart && (spec.Desired != proto.WorkspaceDesiredRunning || !st.Running) {
+		w.restarted(spec)
+	}
 	switch spec.Desired {
 	case proto.WorkspaceDesiredStopped:
 		if st.Running {
@@ -178,6 +196,20 @@ func (w *workspaceWorker) step(ctx context.Context, spec proto.AppWorkspace) tim
 			}
 		}
 		return w.after(spec, w.rebind(ctx, driver, name, spec, mk))
+	}
+	if st.Running && restart {
+		// A stop and a start merged into one body: the start is honoured
+		// as a restart, files kept.
+		w.report(spec, proto.AppWorkspaceStatus{State: proto.WorkspaceStarting, Message: "restarting the workspace's container"}, gen, binding)
+		if err := driver.Stop(ctx, name); err != nil {
+			if ctx.Err() == nil {
+				w.m.log.Warn("workspace restart: stop failed", "workspace", w.id, "err", err)
+			}
+			return w.m.cfg.BackoffBase
+		}
+		w.restarted(spec)
+		w.ran = false
+		return 0
 	}
 	if st.Running {
 		w.ran = true
@@ -403,21 +435,24 @@ func (w *workspaceWorker) fail(spec proto.AppWorkspace, code, message string) ti
 }
 
 // report sends st for the workspace with the container's generation and
-// binding (the body's when 0) and the last snapshot outcome, unless it
+// binding (the body's when 0: no container was seen) and the last snapshot outcome, unless it
 // repeats the last report (a running container is looked at every
 // JobPoll).
 func (w *workspaceWorker) report(spec proto.AppWorkspace, st proto.AppWorkspaceStatus, gen, binding int64) {
 	st.ID = w.id
+	// A report with the container's own generation is one of a container
+	// the step saw.
+	st.Container = gen != 0
 	if gen == 0 {
 		gen, binding = spec.Generation, spec.Binding
 	}
-	st.Generation, st.Binding = gen, binding
+	st.Generation, st.Binding, st.Start = gen, binding, spec.Start
 	if st.Snapshot == nil && w.snapshots != nil {
 		copied := *w.snapshots
 		st.Snapshot = &copied
 	}
 	if l := w.last; l != nil && st.State != proto.WorkspacePulling && st.CPUPercent == nil && l.State == st.State &&
-		l.Code == st.Code && l.Generation == st.Generation && l.Binding == st.Binding && l.Removed == st.Removed &&
+		l.Code == st.Code && l.Generation == st.Generation && l.Binding == st.Binding && l.Start == st.Start && l.Container == st.Container && l.Removed == st.Removed &&
 		sameSnapshot(l.Snapshot, st.Snapshot) {
 		return
 	}

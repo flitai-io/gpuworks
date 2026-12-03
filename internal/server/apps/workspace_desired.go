@@ -52,7 +52,7 @@ func (s *Service) desiredWorkspace(wst WorkspaceStore, ws approw.Workspace) (pro
 	}
 	out := proto.AppWorkspace{
 		ID: ws.ID, Instance: ws.InstanceID, App: ws.App, Name: ws.Name, Desired: ws.Desired,
-		Generation: ws.Generation, Binding: ws.Binding, Created: ws.Created,
+		Generation: ws.Generation, Binding: ws.Binding, Created: ws.Created, Start: ws.StartSeq,
 		Image: ws.Image, Entrypoint: ws.Command, Command: ws.Args, ShmBytes: ws.ShmBytes, User: ws.User, WorkingDir: ws.WorkingDir,
 	}
 	if ws.State == proto.WorkspaceWaiting {

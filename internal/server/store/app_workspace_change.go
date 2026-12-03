@@ -75,15 +75,17 @@ func (s *Store) StopAppWorkspace(id, code, message string) (approw.Workspace, er
 	})
 }
 
-// RecreateAppWorkspace replaces what needs a new container of a stopped or
-// failed workspace and bumps its generation (apps.WorkspaceStore). A port
-// that keeps its name keeps its host port; a new one is given one, a port
-// that is gone frees its own. The workspace stays stopped; its container
-// is bound to no card until it starts.
+// RecreateAppWorkspace replaces what needs a new container of a workspace
+// asked to stop (its node may still be stopping it) or failed, and bumps its
+// generation (apps.WorkspaceStore). A port that keeps its name keeps its
+// host port; a new one is given one, a port that is gone frees its own. The
+// workspace stays stopped (stopping until its node reports, when it was);
+// its container is bound to no card until it starts. A workspace whose
+// snapshot is being taken is refused.
 func (s *Store) RecreateAppWorkspace(in approw.WorkspaceRecreate) (approw.Workspace, error) {
 	now := time.Now().UTC()
 	return s.changeWorkspace(in.ID, approw.ChangeWorkspace, func(tx *gorm.DB, row AppWorkspace) error {
-		if row.Desired == proto.WorkspaceDesiredDeleted || (row.State != proto.WorkspaceStopped && row.State != proto.WorkspaceFailed) {
+		if !recreatable(row) {
 			return approw.ErrWorkspaceState
 		}
 		var old []AppWorkspacePort
@@ -117,10 +119,29 @@ func (s *Store) RecreateAppWorkspace(in approw.WorkspaceRecreate) (approw.Worksp
 		}
 		return tx.Model(&AppWorkspace{}).Where("id = ?", row.ID).Updates(map[string]any{
 			"image": truncate(in.Image, 512), "shm_bytes": in.ShmBytes, "run_as_user": in.User, "working_dir": in.WorkingDir,
-			"generation": row.Generation + 1, "created": false, "state": proto.WorkspaceStopped, "desired": proto.WorkspaceDesiredStopped,
+			"generation": row.Generation + 1, "created": false, "state": recreatedState(row), "desired": proto.WorkspaceDesiredStopped,
 			"code": "", "message": "", "updated_at": now,
 		}).Error
 	})
+}
+
+// recreatable reports whether a workspace may be recreated: the last thing
+// asked of it was a stop, or it failed; never while a snapshot is taken.
+func recreatable(row AppWorkspace) bool {
+	switch {
+	case row.Desired == proto.WorkspaceDesiredDeleted, row.SnapshotState == approw.SnapshotRunning:
+		return false
+	}
+	return row.State == proto.WorkspaceFailed || (row.Desired == proto.WorkspaceDesiredStopped && row.State != proto.WorkspaceWaiting)
+}
+
+// recreatedState is a recreated workspace's state: stopping while its node
+// has not yet reported the old container stopped, stopped otherwise.
+func recreatedState(row AppWorkspace) string {
+	if row.State == proto.WorkspaceStopping {
+		return proto.WorkspaceStopping
+	}
+	return proto.WorkspaceStopped
 }
 
 // UpdateAppWorkspaceMeta changes a workspace's description (when non-nil)

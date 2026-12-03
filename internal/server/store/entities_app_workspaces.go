@@ -33,6 +33,10 @@ type AppWorkspace struct {
 	Generation int64 `gorm:"not null;default:1"`
 	Binding    int64 `gorm:"not null;default:1"`
 	Created    bool  `gorm:"not null;default:false"`
+	// StartSeq counts the starts asked for: it changes the node's body on
+	// every start (proto.AppWorkspace.Start), and a report of an earlier
+	// start is told apart by it.
+	StartSeq int64 `gorm:"not null;default:0"`
 	// Image with the index: the image catalog's "used by" counts.
 	Image      string `gorm:"size:512;not null;index:idx_app_workspaces_image"`
 	ShmBytes   int64  `gorm:"not null;default:0"`

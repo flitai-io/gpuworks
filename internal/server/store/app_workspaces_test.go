@@ -96,7 +96,8 @@ func TestWorkspaceHoldsReleasesAndReclaimsCards(t *testing.T) {
 // report applies one node report.
 func report(t *testing.T, st *Store, node uint, id, state string, generation, binding int64) {
 	t.Helper()
-	if err := st.ApplyAppWorkspaceStatuses([]approw.WorkspaceReport{{NodeID: node, ID: id, State: state, Generation: generation, Binding: binding}}); err != nil {
+	if err := st.ApplyAppWorkspaceStatuses([]approw.WorkspaceReport{{NodeID: node, ID: id, State: state, Generation: generation, Binding: binding,
+		Container: state != proto.WorkspaceFailed}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -412,7 +413,7 @@ func TestWorkspaceSnapshotsAndImages(t *testing.T) {
 	if _, err := st.RequestAppWorkspaceSnapshot(w.ID, approw.WorkspaceSnapshot{Name: "again"}); !errors.Is(err, approw.ErrWorkspaceState) {
 		t.Fatalf("a second snapshot at once: %v", err)
 	}
-	if err := st.ApplyAppWorkspaceStatuses([]approw.WorkspaceReport{{NodeID: a.ID, ID: w.ID, State: proto.WorkspaceRunning, Generation: 1, Binding: 1,
+	if err := st.ApplyAppWorkspaceStatuses([]approw.WorkspaceReport{{NodeID: a.ID, ID: w.ID, State: proto.WorkspaceRunning, Generation: 1, Binding: 1, Container: true,
 		Snapshot: &approw.WorkspaceSnapshotReport{Seq: 1, State: approw.SnapshotSucceeded, ImageID: "sha256:abc", SizeBytes: 123 << 20}}}); err != nil {
 		t.Fatal(err)
 	}

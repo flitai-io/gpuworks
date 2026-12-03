@@ -61,7 +61,7 @@ func wsRequest(name string, cards ...int) dto.AppWorkspaceCreateRequest {
 func (r *rig) reportWS(t *testing.T, node *store.Node, ws dto.AppWorkspace, state string, generation, binding int64) {
 	t.Helper()
 	if err := r.st.ApplyAppWorkspaceStatuses([]approw.WorkspaceReport{{NodeID: node.ID, ID: ws.ID, State: state,
-		Generation: generation, Binding: binding}}); err != nil {
+		Generation: generation, Binding: binding, Container: state != proto.WorkspaceFailed}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -424,7 +424,7 @@ func TestWorkspaceSnapshotRegistersItsImage(t *testing.T) {
 	if _, err := r.svc.SnapshotWorkspace(t.Context(), "", ws.ID, dto.AppWorkspaceSnapshotRequest{Name: "again"}); productCode(err) != messages.ErrorWorkspaceSnapshotRunning {
 		t.Fatalf("a second snapshot: %v", err)
 	}
-	if err := r.st.ApplyAppWorkspaceStatuses([]approw.WorkspaceReport{{NodeID: r.a.ID, ID: ws.ID, State: proto.WorkspaceRunning,
+	if err := r.st.ApplyAppWorkspaceStatuses([]approw.WorkspaceReport{{NodeID: r.a.ID, ID: ws.ID, State: proto.WorkspaceRunning, Container: true,
 		Generation: b.Generation, Binding: b.Binding, Snapshot: &approw.WorkspaceSnapshotReport{Seq: 1, State: approw.SnapshotSucceeded,
 			ImageID: "sha256:abc", SizeBytes: 3 << 30}}}); err != nil {
 		t.Fatal(err)

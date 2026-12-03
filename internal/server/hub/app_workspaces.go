@@ -149,7 +149,7 @@ func (s *Session) handleStatusAppWorkspace(raw json.RawMessage) {
 	}
 	s.hub.apps.ws.record(st, s.hub.now())
 	r := approw.WorkspaceReport{NodeID: s.nodeID, ID: st.ID, State: st.State, Generation: st.Generation, Binding: st.Binding,
-		Code: st.Code, Message: st.Message, Removed: st.Removed}
+		Start: st.Start, Container: st.Container, Code: st.Code, Message: st.Message, Removed: st.Removed}
 	if sn := st.Snapshot; sn != nil {
 		r.Snapshot = &approw.WorkspaceSnapshotReport{Seq: sn.Seq, State: sn.State, ImageID: sn.ImageID, SizeBytes: sn.SizeBytes,
 			Code: sn.Code, Message: sn.Message}

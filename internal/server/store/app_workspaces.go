@@ -28,7 +28,7 @@ func workspaceFromRow(r AppWorkspace) approw.Workspace {
 	return approw.Workspace{
 		ID: r.ID, InstanceID: r.InstanceID, App: r.App, Name: r.Name, Description: r.Description, NodeID: r.NodeID,
 		Desired: r.Desired, State: r.State, Code: r.Code, Message: r.Message,
-		Generation: r.Generation, Binding: r.Binding, Created: r.Created,
+		Generation: r.Generation, Binding: r.Binding, Created: r.Created, StartSeq: r.StartSeq,
 		Image: r.Image, ShmBytes: r.ShmBytes, User: r.User, WorkingDir: r.WorkingDir,
 		Cards:        approw.WorkspaceCards{Rule: r.GPURule, RuleCount: r.GPURuleCount},
 		WaitDeadline: utcTime(r.WaitDeadline), WaitSince: utcTime(r.WaitSince),

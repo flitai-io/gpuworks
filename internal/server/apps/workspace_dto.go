@@ -122,18 +122,23 @@ func workspaceActions(ws approw.Workspace, online bool) []string {
 	}
 	running := ws.Desired == proto.WorkspaceDesiredRunning && ws.State == proto.WorkspaceRunning
 	stoppable := ws.Desired == proto.WorkspaceDesiredRunning && ws.State != proto.WorkspaceFailed
-	startable := ws.Desired == proto.WorkspaceDesiredStopped || ws.State == proto.WorkspaceFailed
+	// What the user asked last decides: a start or a recreate of a
+	// workspace asked to stop is taken while its node is still stopping it.
+	snapshotting := ws.Snapshot.State == approw.SnapshotRunning
+	recreatable := !snapshotting && ws.State != proto.WorkspaceWaiting &&
+		(ws.Desired == proto.WorkspaceDesiredStopped || ws.State == proto.WorkspaceFailed)
+	startable := recreatable && !(ws.State == proto.WorkspaceFailed && ws.Code == proto.ErrorWorkspaceContainerLost)
 	if stoppable {
 		out = append(out, WorkspaceActionStop)
 	}
-	if startable && ws.State != proto.WorkspaceWaiting {
+	if startable {
 		out = append(out, WorkspaceActionStart)
 	}
 	if running {
 		out = append(out, WorkspaceActionRestart)
 	}
 	out = append(out, WorkspaceActionDelete)
-	if startable && ws.State != proto.WorkspaceWaiting {
+	if recreatable {
 		out = append(out, WorkspaceActionRecreate)
 	}
 	if online && ws.Created && ws.Snapshot.State != approw.SnapshotRunning &&

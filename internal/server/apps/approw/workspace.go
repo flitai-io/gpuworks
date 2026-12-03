@@ -135,6 +135,8 @@ type Workspace struct {
 	Generation int64
 	Binding    int64
 	Created    bool
+	// StartSeq counts the starts asked for (proto.AppWorkspace.Start).
+	StartSeq int64
 
 	Image      string
 	Command    []string
@@ -249,6 +251,8 @@ type WorkspaceReport struct {
 	State      string
 	Generation int64
 	Binding    int64
+	Start      int64
+	Container  bool // the node saw this generation's container
 	Code       string
 	Message    string
 	Removed    bool

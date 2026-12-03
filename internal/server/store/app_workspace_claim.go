@@ -318,14 +318,19 @@ func (s *Store) CreateAppWorkspace(in approw.NewWorkspace) (approw.Workspace, er
 	return s.AppWorkspaceByID(w.ID)
 }
 
-// startable reports whether a workspace in this state may be started: it is
-// stopped, or failed for a reason a start can mend (a lost container
-// cannot be started again; a recreate makes a new one).
+// startable reports whether a workspace may be started: the last thing
+// asked of it was a stop (its node may still be stopping it: the start
+// takes over and the node gets there), or it failed for a reason a start
+// can mend (a lost container cannot be started again; a recreate makes a
+// new one). A snapshot being taken is not interrupted.
 func startable(row AppWorkspace) bool {
-	if row.Desired == proto.WorkspaceDesiredDeleted {
+	switch {
+	case row.Desired == proto.WorkspaceDesiredDeleted, row.SnapshotState == approw.SnapshotRunning:
 		return false
+	case row.State == proto.WorkspaceFailed:
+		return row.Code != proto.ErrorWorkspaceContainerLost
 	}
-	return row.State == proto.WorkspaceStopped || (row.State == proto.WorkspaceFailed && row.Code != proto.ErrorWorkspaceContainerLost)
+	return row.Desired == proto.WorkspaceDesiredStopped && row.State != proto.WorkspaceWaiting
 }
 
 // StartAppWorkspace claims in.Cards for a stopped or failed workspace and
@@ -368,6 +373,11 @@ func (s *Store) claimWorkspace(in approw.WorkspaceStart, queued bool) (approw.Wo
 		}
 		updates := map[string]any{"desired": proto.WorkspaceDesiredRunning, "code": "", "message": "", "updated_at": now,
 			"gpu_rule": in.Cards.Rule, "gpu_rule_count": in.Cards.RuleCount}
+		if !queued {
+			// A new start: its node's body changes even when nothing else
+			// does (proto.AppWorkspace.Start).
+			updates["start_seq"] = row.StartSeq + 1
+		}
 		picked, err := claimWorkspaceCards(tx, row.NodeID, in.Cards, bound, in.Vendors, in.MinMemoryBytes, order)
 		if err != nil {
 			if queued || in.WaitDeadline == nil || !waitable(err) {

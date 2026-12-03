@@ -87,9 +87,9 @@ A workspace is a **long-lived container** an app creates for its instance: on on
 | Action | Offered when |
 |---|---|
 | `stop` | It is asked to run (waiting, pulling and starting included) |
-| `start` | Stopped or failed |
+| `start` | Asked to stop (also while still stopping) or failed, with no snapshot being taken; not when the container is lost (`WORKSPACE_CONTAINER_LOST`) |
 | `restart` | Running |
-| `recreate` | Stopped or failed |
+| `recreate` | Asked to stop (also while still stopping) or failed, with no snapshot being taken |
 | `snapshot` | Its container was created, `state` is `running` or `stopped`, no snapshot is in progress, the node is online |
 | `open_port` | Running, the node online, with an http port |
 | `terminal` | Running, the node online |
@@ -291,7 +291,7 @@ The variables are written when the container is created; a start on other cards 
 | `without_gpus` | Start with no card (not together with `gpus`, `reason` `without_gpus`) |
 | `wait` | Wait when the cards are busy |
 
-Only a `stopped` or `failed` workspace starts (else 409 `WORKSPACE_STATE_CONFLICT`, `id`, `state`, `action`). When the cards cannot be claimed and it does not wait: 409 `WORKSPACE_CARDS_BUSY` (`node`, `reason`; `gpu_index` for a named card, `want` and `idle` for a rule), and the workspace stays stopped; an app can offer "start without GPUs" or "wait". When the cards differ from the ones the container was created with, the start first goes through a [rebind](#停止启动重建与删除各丢什么).
+A workspace asked to stop (`desired` `stopped`, including one its node is still stopping, `state` `stopping`) or `failed` starts; otherwise 409 `WORKSPACE_STATE_CONFLICT` (`id`, `state`, `action`); while a snapshot is being taken, 409 `WORKSPACE_SNAPSHOT_RUNNING`. **The last request wins**: a start right after a stop need not wait for the node to report `stopped`; the platform records the new request and the node starts the workspace once it has stopped it. Every start reaches the node (a start after a failure, and a stop and a start merged together, too); when the container still runs, the node stops it and starts it again, a restart. A workspace whose container is lost (`WORKSPACE_CONTAINER_LOST`) cannot start; only a recreate helps. When the cards cannot be claimed and it does not wait: 409 `WORKSPACE_CARDS_BUSY` (`node`, `reason`; `gpu_index` for a named card, `want` and `idle` for a rule), and the workspace stays stopped; an app can offer "start without GPUs" or "wait". When the cards differ from the ones the container was created with, the start first goes through a [rebind](#停止启动重建与删除各丢什么).
 
 `POST workspaces/{id}/restart` (no body) restarts a running workspace's container on the same cards; its files stay.
 
@@ -301,7 +301,7 @@ A create or start with `wait` whose cards are busy becomes `waiting`: it holds n
 
 ### Recreating
 
-`POST workspaces/{id}/recreate` replaces the settings that need a new container. **The container and its writable layer are discarded**, which the request must state with `"discard_changes": true`, else 400 `WORKSPACE_DISCARD_REQUIRED`. Only for a `stopped` or `failed` workspace; it is still stopped afterwards, `start` it. An omitted field keeps its value, a given one replaces it whole:
+`POST workspaces/{id}/recreate` replaces the settings that need a new container. **The container and its writable layer are discarded**, which the request must state with `"discard_changes": true`, else 400 `WORKSPACE_DISCARD_REQUIRED`. Only for a workspace asked to stop (including one still stopping) or `failed`; while a snapshot is being taken, 409 `WORKSPACE_SNAPSHOT_RUNNING`. A recreate right after a stop is accepted: the node discards the old container once it has stopped it, and `state` stays `stopping` meanwhile. It is still stopped afterwards, `start` it. An omitted field keeps its value, a given one replaces it whole:
 
 ```json
 {
@@ -316,7 +316,7 @@ The fields it replaces: `image`, `command`, `args`, `env`, `mounts`, `ports`, `s
 
 ### Deleting
 
-`DELETE workspaces/{id}` answers 204: the node removes the container and its writable layer (and the binding images a change of cards left), the data on mounts stays; the cards and ports are released, and the record goes once the node confirms (meanwhile `state` is `deleting`). When the node itself was deleted the record goes at once. An instance cannot be deleted before its workspaces (`APP_INSTANCE_HAS_WORKSPACES`); deleting a node with workspaces is refused (`NODE_HAS_WORKSPACES`), and an administrator's forced node delete deletes their records with it.
+`DELETE workspaces/{id}` is taken in any state (also while starting or stopping) and answers 204: the node removes the container and its writable layer (and the binding images a change of cards left), the data on mounts stays; the cards and ports are released, and the record goes once the node confirms (meanwhile `state` is `deleting`). When the node itself was deleted the record goes at once. An instance cannot be deleted before its workspaces (`APP_INSTANCE_HAS_WORKSPACES`); deleting a node with workspaces is refused (`NODE_HAS_WORKSPACES`), and an administrator's forced node delete deletes their records with it.
 
 ### Snapshots
 

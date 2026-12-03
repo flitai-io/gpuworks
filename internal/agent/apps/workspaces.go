@@ -88,8 +88,12 @@ func (m *Manager) ApplyWorkspacesUpdate(specs []proto.AppWorkspace) {
 }
 
 // upsertWorkspaceLocked hands a body to its worker. A change of what the
-// workspace is to be (desired state, generation, binding, a new snapshot)
-// interrupts what the worker is doing and clears a failure it holds to.
+// workspace is to be (desired state, generation, binding, a new start, a
+// new snapshot) interrupts what the worker is doing and clears a failure it
+// holds to. A new start of a body the worker already held restarts a
+// container that still runs (a stop and a start merged into one body); the
+// first body a worker gets (an agent that restarted) adopts the container
+// as it is.
 func (m *Manager) upsertWorkspaceLocked(spec proto.AppWorkspace) {
 	if m.ctx.Err() != nil {
 		return // closed
@@ -105,7 +109,10 @@ func (m *Manager) upsertWorkspaceLocked(spec proto.AppWorkspace) {
 		}()
 	}
 	changed := !w.known || w.spec.Desired != spec.Desired || w.spec.Generation != spec.Generation ||
-		w.spec.Binding != spec.Binding || snapshotSeq(w.spec.Snapshot) != snapshotSeq(spec.Snapshot)
+		w.spec.Binding != spec.Binding || w.spec.Start != spec.Start || snapshotSeq(w.spec.Snapshot) != snapshotSeq(spec.Snapshot)
+	if w.known && spec.Start != w.spec.Start && spec.Desired == proto.WorkspaceDesiredRunning {
+		w.restart = true
+	}
 	w.spec, w.known = spec, true
 	if changed {
 		w.fresh = true
