@@ -21,7 +21,10 @@ import "time"
 // GPUsOptional says a run may hold none (a job whose minimum is 0): the
 // form offers a node's idle cards to pick, none required, and the run is
 // given the cards picked. A node with no idle card, or no card at all, can
-// take such a run.
+// take such a run. GPUsDefault is the cards the form starts with:
+// AppJobGPUsDefaultAllIdle (every idle card of the node, the all_idle rule)
+// for a job that needs cards, AppJobGPUsDefaultNone (no card picked) for
+// one whose cards are optional.
 //
 // ModelParams are the job's model parameters with the models a run may
 // pick ([] for a job without any); a node option lists in MissingModels
@@ -32,6 +35,7 @@ type AppJobOptions struct {
 	Job                AppJob               `json:"job"`
 	GPUsMin            int                  `json:"gpus_min"`
 	GPUsOptional       bool                 `json:"gpus_optional"`
+	GPUsDefault        string               `json:"gpus_default"`
 	NodesMin           int                  `json:"nodes_min"`
 	NodesMax           int                  `json:"nodes_max"`
 	NetworkGroups      []AppJobNetworkGroup `json:"network_groups"`
@@ -40,6 +44,12 @@ type AppJobOptions struct {
 	Wait               AppJobWaitLimits     `json:"wait"`
 	CancelGraceSeconds int                  `json:"cancel_grace_seconds"`
 }
+
+// The cards a run form starts with (AppJobOptions.GPUsDefault).
+const (
+	AppJobGPUsDefaultAllIdle = "all_idle"
+	AppJobGPUsDefaultNone    = "none"
+)
 
 // AppJobNetworkGroup is one set of nodes that can run a multi-node job
 // together: Key names it in each node's NetworkGroups ("network-<id>", or

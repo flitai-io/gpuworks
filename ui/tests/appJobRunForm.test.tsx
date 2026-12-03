@@ -232,11 +232,15 @@ test("a node the server holds back for its vendor, memory or too few cards is sh
   }
 });
 
-test("a cleared parameter is left out (it takes its default); a job needing no GPU is ready with none picked", async () => {
+test("a cleared parameter is left out (it takes its default); a job needing no GPU starts with none picked, as the server says", async () => {
   serve(() => jobOptions({ job: job({ gpus: 0 }) }));
   const { user, dialog } = await openForm("Burn the GPUs");
-  await user.click(rule(dialog, "pick"));
+  // The server's gpus_default is none: the cards are listed to pick, none ticked.
+  assert.equal((rule(dialog, "pick") as HTMLInputElement).checked, true);
   assert.ok(within(dialog).getByText(j.runForm.cardsOptional));
+  const cards = within(within(dialog).getByRole("list", { name: j.runForm.cardList })).getAllByRole("checkbox");
+  assert.equal(cards.length, 3);
+  assert.ok(cards.every((card) => card.getAttribute("aria-checked") !== "true" && !(card as HTMLInputElement).checked), "no card is ticked");
   await user.clear(within(field(dialog, "SECONDS")).getByRole("spinbutton"));
   await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
@@ -260,7 +264,8 @@ test("a node without an idle card can still run a job that needs none", async ()
   await user.click(submit);
   await waitFor(() => assert.equal(sent.length, 1));
   assert.equal(sent[0].node_uuid, "node-3");
-  assert.deepEqual(sent[0].gpus, { rule: "all_idle" });
+  assert.deepEqual(sent[0].gpu_indexes, [], "no card, as the form started");
+  assert.equal(sent[0].gpus, undefined);
 });
 
 test("a job that needs a card and finds a node with none cannot be started there", async () => {

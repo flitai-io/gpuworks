@@ -68,10 +68,10 @@ function initialValues(options: AppJobOptions, prefill?: RunPrefill): Record<str
 }
 
 /** The cards of the earlier run when all of them are idle on the node again (named cards); else the default choice. */
-function choiceFor(node: AppJobNodeOption | undefined, earlier: number[], min: number): GpuChoice {
+function choiceFor(node: AppJobNodeOption | undefined, earlier: number[], options: Pick<AppJobOptions, "gpus_min" | "gpus_default">): GpuChoice {
   const free = new Set(usableCards(node).map((card) => card.index));
-  if (earlier.length > 0 && earlier.every((index) => free.has(index))) return { ...defaultGpuChoice(min), mode: "pick", cards: [...earlier] };
-  return defaultGpuChoice(min);
+  if (earlier.length > 0 && earlier.every((index) => free.has(index))) return { ...defaultGpuChoice(options.gpus_min), mode: "pick", cards: [...earlier] };
+  return defaultGpuChoice(options.gpus_min, options.gpus_default);
 }
 
 /**
@@ -139,11 +139,11 @@ export default function AppJobRunDialog({ instance, job, prefill, onClose, onSta
         setValues(initial);
         const start = prefill && byUuid(prefill.node_uuid)?.eligible ? prefill.node_uuid : firstNode(next, instance);
         setNode(start);
-        setGpu(choiceFor(byUuid(start), prefill?.node_uuid === start ? prefill.gpu_indexes : [], next.gpus_min));
+        setGpu(choiceFor(byUuid(start), prefill?.node_uuid === start ? prefill.gpu_indexes : [], next));
         if (spansNodes(next)) {
           const earlier = prefill?.ranks ?? [];
           setRanks(earlier.length > 1
-            ? settleRanks(next, earlier.map((r) => ({ node: r.node_uuid, gpu: choiceFor(byUuid(r.node_uuid), r.gpu_indexes, next.gpus_min) })))
+            ? settleRanks(next, earlier.map((r) => ({ node: r.node_uuid, gpu: choiceFor(byUuid(r.node_uuid), r.gpu_indexes, next) })))
             : initialRanks(next, prefill?.node_uuid || instance.node_uuid));
         } else setRanks([]);
       } else {
@@ -249,7 +249,7 @@ export default function AppJobRunDialog({ instance, job, prefill, onClose, onSta
       const view = optionsUnderWait(options, true);
       const start = firstNode(view, instance);
       setNode(start);
-      setGpu(choiceFor(view.nodes.find((n) => n.node_uuid === start), [], view.gpus_min));
+      setGpu(choiceFor(view.nodes.find((n) => n.node_uuid === start), [], view));
     }
   };
 

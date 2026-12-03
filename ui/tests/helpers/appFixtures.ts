@@ -102,6 +102,7 @@ export function jobOptions(overrides: Partial<AppJobOptions> = {}): AppJobOption
     job: job(),
     gpus_min: gpus,
     gpus_optional: gpus === 0,
+    gpus_default: gpus === 0 ? "none" : "all_idle",
     nodes_min: 1,
     nodes_max: 1,
     network_groups: [],

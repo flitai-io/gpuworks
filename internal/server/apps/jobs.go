@@ -229,9 +229,13 @@ func (s *Service) JobOptionsWith(ctx context.Context, instanceID, job string, ch
 	if err != nil {
 		return dto.AppJobOptions{}, err
 	}
-	out := dto.AppJobOptions{Job: jobDTO(svc), GPUsMin: svc.Job.GPUs.Min, GPUsOptional: svc.Job.GPUs.Min == 0,
+	out := dto.AppJobOptions{Job: jobDTO(svc), GPUsMin: svc.Job.GPUs.Min, GPUsOptional: svc.Job.GPUs.Min == 0, GPUsDefault: dto.AppJobGPUsDefaultAllIdle,
 		NodesMin: svc.Job.Nodes.Min, NodesMax: svc.Job.Nodes.Max, CancelGraceSeconds: svc.Job.CancelGraceSeconds,
 		NetworkGroups: []dto.AppJobNetworkGroup{}, Nodes: make([]dto.AppJobNodeOption, 0, len(nodes))}
+	if out.GPUsOptional {
+		// Cards optional: a run holds none unless some are picked.
+		out.GPUsDefault = dto.AppJobGPUsDefaultNone
+	}
 	if out.ModelParams, err = modelOptions(js, svc); err != nil {
 		return dto.AppJobOptions{}, err
 	}

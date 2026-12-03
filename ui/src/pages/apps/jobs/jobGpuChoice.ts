@@ -1,8 +1,9 @@
-import type { AppJobCard, AppJobGPURule, AppJobNodeOption } from "../../../appJobsApi";
+import type { AppJobCard, AppJobGPURule, AppJobNodeOption, AppJobOptions } from "../../../appJobsApi";
 
 // Which cards of a node a run gets, as the run form holds the choice. The
-// default is a rule the server applies when the run starts (every idle card of
-// the node); a number of cards is a rule too; naming the cards is the way to
+// choice the form starts with is the server's (gpus_default): a rule the
+// server applies when the run starts (every idle card of the node), or no
+// card for a job whose cards are optional; a number of cards is a rule too; naming the cards is the way to
 // pin a run to particular ones. Which cards a job may use at all is the
 // server's: each card of the options says whether the job can use it and, when
 // it cannot, why (vendor, memory).
@@ -18,8 +19,9 @@ export interface GpuChoice {
   cards: number[];
 }
 
-/** The choice a form starts with: every idle card of the node. */
-export function defaultGpuChoice(min = 1): GpuChoice {
+/** The choice a form starts with, as the server says: every idle card of the node (all_idle), or no card picked (none). */
+export function defaultGpuChoice(min = 1, start: AppJobOptions["gpus_default"] = "all_idle"): GpuChoice {
+  if (start === "none") return { mode: "pick", count: Math.max(1, min), cards: [] };
   return { mode: "all_idle", count: Math.max(1, min), cards: [] };
 }
 

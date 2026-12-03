@@ -24,8 +24,8 @@ func TestZeroGPUJobRunsOnANodeWithoutCards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.GPUsMin != 0 || !opts.GPUsOptional || opts.Job.GPUs != 0 {
-		t.Fatalf("options gpus: min %d optional %v job %d", opts.GPUsMin, opts.GPUsOptional, opts.Job.GPUs)
+	if opts.GPUsMin != 0 || !opts.GPUsOptional || opts.GPUsDefault != dto.AppJobGPUsDefaultNone || opts.Job.GPUs != 0 {
+		t.Fatalf("options gpus: min %d optional %v default %q job %d", opts.GPUsMin, opts.GPUsOptional, opts.GPUsDefault, opts.Job.GPUs)
 	}
 	byNode := map[string]dto.AppJobNodeOption{}
 	for _, n := range opts.Nodes {

@@ -305,7 +305,7 @@ A job is an app's run-to-completion service (see [the app format](../reference/a
 `GET /api/v1/app-instances/{id}/job-options?job=<job name>` returns everything the form needs, computed by the platform:
 
 - `job`: the job and its parameters (as in the app catalog);
-- `gpus_min`, `gpus_optional`: how many cards a run (each rank) holds at least, and whether it may hold none. The cards of a job whose `gpus.min` is 0 are optional: the form lists the idle cards to pick, a run starts with none picked, and a node without a GPU can take it;
+- `gpus_min`, `gpus_optional`, `gpus_default`: how many cards a run (each rank) holds at least, whether it may hold none, and which cards the form starts with (`all_idle`, every idle card; `none`, no card, for a job whose cards are optional). The cards of a job whose `gpus.min` is 0 are optional: the form lists the idle cards to pick, a run starts with none picked, and a node without a GPU can take it;
 - `nodes`: every node that can reach the instance's data: every online node for an app that keeps no data, the instance's own node when its data is on a local storage, and the nodes where the shared storage is ready and writable otherwise. Each lists its idle cards (`index`, model `name`, `memory_bytes`); a node that cannot take the run has `eligible` false and a `reason`: `offline` (the node is offline), `agent` (its agent runs no jobs; upgrade it), `storage` (the instance's storage is not ready there), `local` (the instance's data is on another node's local storage) or `cards` (fewer idle cards than the job's `gpus.min`).
 
 **Idle cards** are the only cards a job may use: the node's own, able to take work (healthy, not stopped by an operator), used by no process outside the platform, claimed by no instance (awake or asleep) and held by no other job run. A job holds its cards exclusively; it preempts no deployment and shares no card with inference.
@@ -430,7 +430,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: df3b1d48e49342db9c1a0990bee0ef7378f50745adfca0fe69d463e2edf082a5 ### Administrators and tools -->
 <!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
 <!-- translation-source-sha256: dd6c1114326fad5c31cfa3d1f9706a0dc3e4e0935975b8952b5a99245206bad4 ## Run a job -->
-<!-- translation-source-sha256: ba30208df786a766aa90f573f650636e43d4ce5d7f1e3865ec4f453ea15a1a9e ### Choose the node and the cards -->
+<!-- translation-source-sha256: ae996e6c7c4a6de78de60d2502e1a0b57d19d047c5389650a44431745d6df786 ### Choose the node and the cards -->
 <!-- translation-source-sha256: 73cbfea86ca6de9b26b22320bb568accf00d324ec32c98c71e5080b47ec6ef29 ### Start it -->
 <!-- translation-source-sha256: 7e7d78b3f89955fb5cf646028f6c2bb8a46f6fc9571f57c0a19baa6eaf442896 ### Cards by rule, vendors and memory -->
 <!-- translation-source-sha256: 73efda05ff52bbec97ec1834da387b18b275bae45c356be452e7d6fcff0b2124 ### Waiting for cards -->

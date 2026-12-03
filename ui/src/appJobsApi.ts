@@ -103,6 +103,8 @@ export interface AppJobOptions {
   gpus_min: number;
   /** A run may hold no card (minimum 0): the form offers cards to pick, none required. */
   gpus_optional: boolean;
+  /** The cards the form starts with: every idle card of the node (all_idle), or none picked (none: cards optional). */
+  gpus_default: "all_idle" | "none";
   /** How many nodes a run may span (1 and 1 for a single-node job). */
   nodes_min: number;
   nodes_max: number;

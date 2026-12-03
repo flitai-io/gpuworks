@@ -109,7 +109,7 @@ func TestAppJobOptionsWire(t *testing.T) {
 		`{"name":"MODE","type":"enum","default":"fast","required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":["fast","slow"]},` +
 		`{"name":"TAG","type":"string","default":null,"required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}],` +
 		`"cancel_grace_seconds":30,"rdma":false,"gateway":false,"calls":false,"platform":[]},` +
-		`"gpus_min":2,"gpus_optional":false,"nodes_min":1,"nodes_max":1,"network_groups":[],` +
+		`"gpus_min":2,"gpus_optional":false,"gpus_default":"all_idle","nodes_min":1,"nodes_max":1,"network_groups":[],` +
 		`"nodes":[{"node_uuid":"` + r.node.UUID + `","node_name":"apps-host","eligible":true,"reason":"","cards":[` +
 		`{"index":0,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""},{"index":1,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""},` +
 		`{"index":2,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""}],` +
@@ -407,13 +407,13 @@ func TestAppJobRunDTOWire(t *testing.T) {
 	if raw, _ := json.Marshal(dto.AppJobRunCreateRequest{Job: "soak"}); strings.Contains(string(raw), "ranks") || strings.Contains(string(raw), "wait") {
 		t.Fatalf("a request without ranks says ranks: %s", raw)
 	}
-	opts, _ := json.Marshal(dto.AppJobOptions{Job: dto.AppJob{Params: []dto.AppJobParam{}}, NodesMin: 1, NodesMax: 8,
+	opts, _ := json.Marshal(dto.AppJobOptions{Job: dto.AppJob{Params: []dto.AppJobParam{}}, GPUsOptional: true, GPUsDefault: dto.AppJobGPUsDefaultNone, NodesMin: 1, NodesMax: 8,
 		NetworkGroups: []dto.AppJobNetworkGroup{{Key: "network-7", NetworkName: "roce", NetworkType: "host_rdma"}},
 		Nodes: []dto.AppJobNodeOption{{NodeUUID: "n1", NodeName: "gpu-1", Reason: "model", Eligible: false, Cards: []dto.AppJobCard{}, MultiNodeReason: "vendor",
 			NetworkGroups: []string{"network-7"}, MissingModels: []string{"BASE"}}},
 		ModelParams: []dto.AppJobModelParam{{Param: "BASE", Required: true, Models: []dto.AppJobModelRef{{ID: 7, Name: "qwen"}}}},
 		Wait:        dto.AppJobWaitLimits{MaxTimeoutSeconds: 86400, DefaultTimeoutSeconds: 3600, MaxPerInstance: 32, MaxPlatform: 1000, WaitingInstance: 1, WaitingPlatform: 4, Full: []string{}}, CancelGraceSeconds: 120})
-	if !strings.Contains(string(opts), `"gpus_min":0,"gpus_optional":false,"nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
+	if !strings.Contains(string(opts), `"gpus_min":0,"gpus_optional":true,"gpus_default":"none","nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
 		`"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":false,"reason":"model","cards":[],"multi_node_reason":"vendor","network_groups":["network-7"],"missing_models":["BASE"],"wait_eligible":false}],`+
 		`"model_params":[{"param":"BASE","required":true,"title":{"en":"","zh":""},"models":[{"id":7,"name":"qwen"}]}],`+
 		`"wait":{"max_timeout_seconds":86400,"default_timeout_seconds":3600,"max_per_instance":32,"max_platform":1000,"waiting_instance":1,"waiting_platform":4,"full":[]},"cancel_grace_seconds":120}`) {

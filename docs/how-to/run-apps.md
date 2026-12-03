@@ -305,7 +305,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 `GET /api/v1/app-instances/{id}/job-options?job=<任务名>` 返回表单要的一切，都由平台算好：
 
 - `job`：任务与它的参数（与应用列表里的一样）；
-- `gpus_min`、`gpus_optional`：一次执行（每个 rank）至少拿几张卡，以及能不能一张都不拿。`gpus.min` 为 0 的任务卡是可选的：表单列出空闲卡供选择，不选也能发起，没有 GPU 的节点同样能执行；
+- `gpus_min`、`gpus_optional`、`gpus_default`：一次执行（每个 rank）至少拿几张卡，能不能一张都不拿，以及表单开始时选哪些卡（`all_idle` 全部空闲卡，卡可选的任务为 `none` 一张不选）。`gpus.min` 为 0 的任务卡是可选的：表单列出空闲卡供选择，不选也能发起，没有 GPU 的节点同样能执行；
 - `nodes`：能拿到实例数据的每个节点——应用不存数据时是所有在线节点，实例数据在本地存储上时只有实例所在的节点，在共享存储上时是存储在其上就绪且可写的节点。每个节点给出它的空闲卡（`index`、型号 `name`、`memory_bytes`）；不能执行时 `eligible` 为 `false`，`reason` 说明原因：`offline`（节点离线）、`agent`（节点的 agent 不能运行任务，升级它）、`storage`（实例的存储在该节点上没有就绪）、`local`（实例数据在另一个节点的本地存储上）、`cards`（空闲卡少于任务的 `gpus.min`）。
 
 **空闲卡**是任务唯一能用的卡：属于这个节点、能接受工作（健康、没有被运维停用）、没有平台之外的进程在用，也没有任何实例占着它（醒着或休眠的都算）、没有别的任务执行占着它。任务独占它的卡，不抢占任何部署，也不和推理共享。

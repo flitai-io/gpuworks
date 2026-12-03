@@ -54,7 +54,7 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
   // Nodes that cannot take the job at all, with the server's reason.
   const blocked = options.nodes.filter((n) => !n.eligible);
   const set = (next: RankDraft[]) => onChange(settleRanks(options, next));
-  const add = () => set([...ranks, { node: firstCandidate(options, [...ranks, emptyRank()], ranks.length), gpu: defaultGpuChoice(gpus) }]);
+  const add = () => set([...ranks, { node: firstCandidate(options, [...ranks, emptyRank()], ranks.length), gpu: defaultGpuChoice(gpus, options.gpus_default) }]);
   const remove = (at: number) => set(ranks.filter((_, i) => i !== at));
 
   return (
@@ -83,7 +83,7 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
                 <OptionSelect aria-label={t("runForm.rankNode", { rank: at })} value={rank.node} disabled={disabled}
                   placeholder={t("runForm.choose")}
                   options={candidates.map((n) => ({ value: n.node_uuid, label: `${n.node_name || n.node_uuid} · ${t("runForm.nodeCards", { count: n.cards.length })}` }))}
-                  onChange={(value) => set(ranks.map((r, i) => (i === at ? { node: value, gpu: defaultGpuChoice(gpus) } : r)))} />
+                  onChange={(value) => set(ranks.map((r, i) => (i === at ? { node: value, gpu: defaultGpuChoice(gpus, options.gpus_default) } : r)))} />
               )}
               {(gpus > 0 || optional) && node && (
                 <JobGpuField node={node} choice={rank.gpu} min={gpus} optional={optional} disabled={disabled} legend={t("runForm.rankCards", { rank: at })}
@@ -127,5 +127,5 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
 
 /** The ranks a form starts with: one, on the instance's node when it can take the run. */
 export function initialRanks(options: AppJobOptions, preferNode: string): RankDraft[] {
-  return [{ node: firstCandidate(options, [emptyRank()], 0, preferNode), gpu: defaultGpuChoice(options.gpus_min) }];
+  return [{ node: firstCandidate(options, [emptyRank()], 0, preferNode), gpu: defaultGpuChoice(options.gpus_min, options.gpus_default) }];
 }
