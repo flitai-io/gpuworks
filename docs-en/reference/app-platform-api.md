@@ -169,7 +169,7 @@ Once created it starts at once (`desired: running`); when the cards cannot be cl
 | `kind` | Fields | Rules |
 |---|---|---|
 | `data` | `source_path`, `target`, `read_only` | A clean relative path in the instance's data directory (the one `${GPUWORKS_INSTANCE_DATA}` names), `""` for all of it; refused when the app has no data directory |
-| `model` | `model_id`, `target` | A platform model, read-only (`read_only` is forced to `true`); its files must be readable on the workspace's node (the job model parameters' rule), the platform starts no download |
+| `model` | `model_id`, `target` | A platform model, read-only (`read_only` is forced to `true`); its files must be readable on the workspace's node (the job model parameters' rule), the platform starts no download; a start that finds them unreadable (also when the model went after the create) fails with `WORKSPACE_MODEL_UNAVAILABLE` |
 | `storage` | `storage_id`, `source_path`, `target`, `read_only` | A clean path relative to a platform storage's root, within one of the [storage mount grants](app-format.md#存储挂载授权) an administrator gave the app; a read-only grant requires `read_only: true` (else `reason` `read_only`) |
 
 `target` is an absolute container path: clean, not `/`, not below `/proc`, `/sys`, `/dev` or `/run/gpuworks-result`, not repeated. The node resolves symbolic links before mounting; a path that resolves outside the data directory or the storage fails the workspace with `APP_MOUNT_FAILED`. Broken rules answer 400 `WORKSPACE_MOUNT_INVALID` (`target`, `reason`: `kind`, `target`, `duplicate`, `path`, `storage`, `model`, `not_granted`, `read_only`, `limit`).
@@ -334,7 +334,7 @@ The fields it replaces: `image`, `command`, `args`, `env`, `mounts`, `ports`, `s
 
 The node commits the container to an image on that node, `gpuworks.local/workspace-snapshot:<workspace ID>-<seq>` (`snapshot.ref`; `<seq>` is the workspace's snapshot number `snapshot.seq`, from 1), never pushed to any registry. A running container is paused briefly while it is committed; mounted paths never enter the image. `exclude` is honoured only for a **stopped** workspace on a runtime that exposes the writable layer's directory (docker's overlay2): the node moves the paths aside inside the writable layer, commits and moves them back (also on failure); a running workspace or such a runtime fails it with `WORKSPACE_SNAPSHOT_EXCLUDE_UNSUPPORTED` (`reason`: `running`, `runtime`).
 
-**Size cap.** The image may be at most 50 GiB by default (`snapshot.max_bytes`): when the writable layer and the image already exceed it, nothing is committed; when the result exceeds it, the result is removed; both fail with `WORKSPACE_SNAPSHOT_TOO_LARGE` (`size_bytes`, `max_bytes`). A runtime that cannot commit containers fails it with `WORKSPACE_SNAPSHOT_UNSUPPORTED`, any other failure is `WORKSPACE_SNAPSHOT_FAILED`. A request while a snapshot is in progress answers 409 `WORKSPACE_SNAPSHOT_RUNNING`.
+**Size cap.** The image may be at most 50 GiB by default (`snapshot.max_bytes`): when the writable layer and the image already exceed it, nothing is committed; when the result exceeds it, the result is removed; both fail with `WORKSPACE_SNAPSHOT_TOO_LARGE` (`size_bytes`, `max_bytes`). A runtime that reports no image size (nerdctl) is checked against the size found before the commit (nerdctl does not report the base image's size either, so that is the writable layer alone), and `size_bytes` is that value; when no size can be found at all, the result is removed and the snapshot fails with `WORKSPACE_SNAPSHOT_FAILED`. A runtime that cannot commit containers fails it with `WORKSPACE_SNAPSHOT_UNSUPPORTED`, any other failure is `WORKSPACE_SNAPSHOT_FAILED`. A request while a snapshot is in progress answers 409 `WORKSPACE_SNAPSHOT_RUNNING`.
 
 Once it succeeded, `snapshot` is:
 
@@ -409,7 +409,8 @@ Failures the node reports (`failure.code`, `snapshot.failure.code`):
 | `WORKSPACE_CONTAINER_LOST` | — | A container that was created is gone; the platform does not create it again |
 | `WORKSPACE_START_FAILED` | — | The container could not be created or started |
 | `WORKSPACE_DEVICES_FAILED` | — | The cards could not be granted |
-| `WORKSPACE_EXITED` | `exit_code` | The container exited by itself while it was to run; its files are kept, start it again (the platform does not restart it) |
+| `WORKSPACE_EXITED` | — | The container exited by itself while it was to run (`message` names the exit code); its files are kept, start it again (the platform does not restart it) |
+| `WORKSPACE_MODEL_UNAVAILABLE` | — | A platform model it mounts is not readable on the node (not there, not ready, or its directory gone): the start fails rather than bind a missing path; start again once the model is ready |
 | `WORKSPACE_REBIND_FAILED` | — | Committing the stopped container to change its cards failed; the container stays as it was |
 | `WORKSPACE_PORTS_UNSUPPORTED` | — | The runtime cannot publish ports |
 | `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_RUNTIME_UNSUPPORTED` | — | The image pull, a mount (a symbolic link escaping included), an unsupported runtime |
@@ -455,21 +456,21 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: de38f86ed4da69440e2d329b1331f44146ec54e47cd337471c50d9ce494b1893 ## Job Runs (jobs) -->
 <!-- translation-source-sha256: 9b0d5da11a24fb8d18aefb5eb4c921eb5aaaf31b5acafe9c49f9dddd91e719e6 ## Models (models) -->
 <!-- translation-source-sha256: 4c0a03b10947c265fa7110e5a75c89026f3678ed7c9c2f0cf950d441f4a9c953 ## Workspaces (workspaces) -->
-<!-- translation-source-sha256: 759627bc68591fc2f601b85d215c8dd941942c1f75bbc892dbcb94c25065cec1 ### States -->
+<!-- translation-source-sha256: e6b40b6488a334f20ac764c3d17f1c4034e20fc968f0d450c2cd9efe61e82901 ### States -->
 <!-- translation-source-sha256: 07192a1988a4e107b8f768dbd6d16aedcadbcb0cee37319f466bf8d500d69422 ### Stop, Start, Recreate and Delete: What Each Loses -->
 <!-- translation-source-sha256: 4aceecf0e7918d8621bf14e3d90332e1b271b61872bbdcf2bd4f354b8cd94f9f ### Creating -->
-<!-- translation-source-sha256: bf8f3f1d6089a84780f457ba549bb70188984ead619df58e950d84654945edc5 ### Mounts -->
+<!-- translation-source-sha256: fea9d89f2b87ed38cb424b25a966ab172f375a2e2fd104ab8d5b3fe90b668a2d ### Mounts -->
 <!-- translation-source-sha256: df800df75d13fe04d0b9f31570dfd2516d6575d4122945f02bc026c5425c2061 ### Ports -->
 <!-- translation-source-sha256: 1ae8aee2e1a1a8d44cec284d90f4f1843f7c81ab4b898114a3d0f2dce8b20459 ### Variables in the Container -->
-<!-- translation-source-sha256: 08f4d61a671f55b49ee3cb822bd9c77c2120c5b996c719c25f94c63c2fe7f318 ### The Workspace Object -->
+<!-- translation-source-sha256: c89b19bef8d4fd703c85b6ac217fea3b4a097e39957760236570ce8e32418ba0 ### The Workspace Object -->
 <!-- translation-source-sha256: 40cf39df0b9ade497a06a92a11fbd28d47f2aceaf1cdb4f0d164e337c225279d ### Listing, Reading and Changing -->
-<!-- translation-source-sha256: d75f405c3684427e6ca39f314de4cbc206c2993ff1ce8500c64e10bd58ea6f98 ### Stopping and Starting -->
+<!-- translation-source-sha256: 44e04d8ae9a0b02804cb4428e97816a4056a125bb798847c5727b0eea1ad8e57 ### Stopping and Starting -->
 <!-- translation-source-sha256: f880a792b897590d53889b722e09152119dec852087b1135146f69aca94ed9e3 ### Waiting for Cards -->
-<!-- translation-source-sha256: 767317986ad3f2dc3724ae5130adf212958e7bfed35e06ad5f91374e43622af6 ### Recreating -->
-<!-- translation-source-sha256: 51bc1c483b4877147b4d222c40dc4354a953e75be2645b4c9e8be04fa9676bdd ### Deleting -->
-<!-- translation-source-sha256: 4cca10a38637ff458078ad899560b876f105f47cd004cf7a9d3f9abeacf31f5b ### Snapshots -->
+<!-- translation-source-sha256: 74b80cf7d323e80aa87109a97350f97aa342b0e338d5be5fcb67ab338ef6c662 ### Recreating -->
+<!-- translation-source-sha256: 4aa75d42ca577a4de410d8b790c020781f224aab02a1e7eaf6b71ba8c711b962 ### Deleting -->
+<!-- translation-source-sha256: c9808fe2a6697c22e4fb961e71c77420b512ba17b426427bd326d520b33977f3 ### Snapshots -->
 <!-- translation-source-sha256: c644855d2ee2673e2c72c6b97b89e67b6f0874815941a1aff48e0e1c6af29a61 ### Opening an HTTP Port -->
 <!-- translation-source-sha256: c09a09cc43191caa9d4d60895457c8280d7406ed41b0f29044f9c3bb4be1d933 ### TCP Tunnel -->
 <!-- translation-source-sha256: e3d68f18f370f531a2c13979f00fb26d09b8a491a5002fbeb90feeae47c4c343 ### Logs and Statistics -->
-<!-- translation-source-sha256: 5c98077100a7b86db4f93d34801c26da136cc1706b8383d5864d9df470872f93 ### Codes -->
+<!-- translation-source-sha256: a7ab69b1b3e16290db58505e2ebea89428b56f6e891bcb912dbec5df6fcff38a ### Codes -->
 <!-- translation-source-sha256: 085b79421d2792ed3272c379a78a884fedf72af052ca2b612c25f0a88fbf9d93 ### Not in This Version -->

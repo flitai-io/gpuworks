@@ -10,7 +10,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
-	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // What a node is told about its workspaces (proto.AppWorkspace), how a
@@ -93,8 +92,11 @@ func (s *Service) desiredWorkspace(wst WorkspaceStore, ws approw.Workspace) (pro
 			out.Mounts = append(out.Mounts, proto.AppMount{StorageID: m.StorageID, Rel: m.SourcePath, Target: m.Target, ReadOnly: m.ReadOnly})
 		case approw.MountModel:
 			host := s.modelHostPath(m.ModelID, ws.NodeID)
-			if host == "" && out.Desired == proto.WorkspaceDesiredRunning && !ws.Created {
-				s.failWorkspace(wst, ws.ID, messages.ErrorWorkspaceMountInvalid,
+			if host == "" && out.Desired == proto.WorkspaceDesiredRunning && ws.State == proto.WorkspacePending {
+				// A start (the first one, or one of a container created
+				// with the model bound) of a model that is not readable
+				// there now; a running workspace is left as it is.
+				s.failWorkspace(wst, ws.ID, proto.ErrorWorkspaceModelUnavailable,
 					fmt.Sprintf("model %d is not readable on the workspace's node", m.ModelID))
 				out.Desired = proto.WorkspaceDesiredStopped
 			}

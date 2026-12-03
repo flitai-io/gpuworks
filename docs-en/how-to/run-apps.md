@@ -501,6 +501,6 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 <!-- translation-source-sha256: 6cfd0ccb74bd49e194b71e0b1f3c922691b88552a5e2e341d44326de6da8aafa ## Workspaces -->
 <!-- translation-source-sha256: 5c4cd46d541b41a0d8c967ebba69cf2b1df599c872c640bfdcfe325eba9bbaf7 ### Grants and storage mounts -->
 <!-- translation-source-sha256: a155128e9d31aac7b25f924621c5ca632d526eab4793d9e46f8a9ed7ef8a637a ### What administrators see and do -->
-<!-- translation-source-sha256: dc349d32631f54f207e43f8dc1257ba99c532dda5e923ef2f429a0c3282ebe0c ### Stop, delete and recreate -->
-<!-- translation-source-sha256: dd8869687af81cb69d56c3b787e5a1edf96cb51bbce521c2d40ffd2546bda46d ### Connecting with SSH -->
+<!-- translation-source-sha256: 693c05fc0df19946320626bd7fc351a6ac1111cf69eaff73579c29612b645c77 ### Stop, delete and recreate -->
+<!-- translation-source-sha256: 3ed13b103faa2590c6e806dedf784a1a48199a75f83be78b1510fe5d60e46975 ### Connecting with SSH -->
 <!-- translation-source-sha256: 7c22a22116fc6f77308ce39f37156edc3be12ae0d2ec4607a04ddbc626454cbc ### Snapshots -->

@@ -37,6 +37,7 @@ type wsDriver struct {
 	sizeErr     error
 	onCommit    func(name, ref string)
 	noDir       bool
+	noImageSize bool // InspectImage reports no size, as nerdctl's does
 }
 
 func newWSDriver(f *fakeDriver) *wsDriver {
@@ -143,6 +144,9 @@ func (d *wsDriver) InspectImage(_ context.Context, ref string) (runtime.ImageIns
 		return runtime.ImageInspection{}, runtime.ErrImageNotFound
 	}
 	size := d.imageSize[ref]
+	if d.noImageSize {
+		return runtime.ImageInspection{ID: "sha256:" + strings.ReplaceAll(ref, ":", "-")}, nil
+	}
 	return runtime.ImageInspection{ID: "sha256:" + strings.ReplaceAll(ref, ":", "-"), RuntimeSizeBytes: &size}, nil
 }
 

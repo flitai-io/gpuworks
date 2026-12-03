@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -116,5 +117,42 @@ func TestWorkspaceReportsWhetherItsContainerExists(t *testing.T) {
 		return st.State == proto.WorkspaceStopped && st.Generation == spec.Generation
 	}); st.Container {
 		t.Fatalf("a discarded container is reported: %+v", st)
+	}
+}
+
+// A platform model the workspace mounts must be a directory on the node:
+// at the create, and at every start of a container created with it bound
+// (the model may have gone since), else the workspace fails with
+// WORKSPACE_MODEL_UNAVAILABLE instead of a runtime's mount error.
+func TestWorkspaceModelMountMustBeReadable(t *testing.T) {
+	w := newWSHarness(t)
+	dir := t.TempDir() + "/qwen"
+	spec := w.spec()
+	spec.ModelMounts = []proto.AppJobModelMount{{Param: "model-0", HostPath: dir, Target: "/models/qwen"}}
+	w.apply(spec)
+	w.rec.waitState(t, proto.WorkspaceFailed, proto.ErrorWorkspaceModelUnavailable)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.rec.reset()
+	spec.Start++
+	w.apply(spec)
+	w.rec.waitState(t, proto.WorkspaceRunning, "")
+	spec.Desired = proto.WorkspaceDesiredStopped
+	w.apply(spec)
+	w.rec.waitState(t, proto.WorkspaceStopped, "")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	w.rec.reset()
+	starts := w.startsOf()
+	if starts != 0 {
+		t.Fatalf("a container created for a start was restarted: %d starts", starts)
+	}
+	spec.Desired, spec.Start = proto.WorkspaceDesiredRunning, spec.Start+1
+	w.apply(spec)
+	w.rec.waitState(t, proto.WorkspaceFailed, proto.ErrorWorkspaceModelUnavailable)
+	if n := w.startsOf(); n != starts {
+		t.Fatalf("a container started without its model: %d starts (was %d)", n, starts)
 	}
 }

@@ -248,7 +248,8 @@ const (
 	// ErrorWorkspaceDevices: the cards could not be granted.
 	ErrorWorkspaceDevices = "WORKSPACE_DEVICES_FAILED"
 	// ErrorWorkspaceExited: the container exited by itself while it was
-	// to run ({exit_code}); its files are kept, start it again.
+	// to run (the message names its exit code); its files are kept, start
+	// it again.
 	ErrorWorkspaceExited = "WORKSPACE_EXITED"
 	// ErrorWorkspaceRebind: committing the stopped container to change its
 	// cards failed; the container is kept as it was.
@@ -269,6 +270,10 @@ const (
 	ErrorWorkspaceSnapshotExcludeUnsupported = "WORKSPACE_SNAPSHOT_EXCLUDE_UNSUPPORTED"
 	// ErrorWorkspaceSnapshotFailed: the commit failed.
 	ErrorWorkspaceSnapshotFailed = "WORKSPACE_SNAPSHOT_FAILED"
+	// ErrorWorkspaceModelUnavailable: a platform model the workspace
+	// mounts is not readable on its node (not there, not ready, or its
+	// directory gone): the start fails instead of binding a missing path.
+	ErrorWorkspaceModelUnavailable = "WORKSPACE_MODEL_UNAVAILABLE"
 	// ErrorWorkspaceNodeLost: the node was deleted with the workspace on
 	// it (a forced node delete).
 	ErrorWorkspaceNodeLost = "WORKSPACE_NODE_LOST"

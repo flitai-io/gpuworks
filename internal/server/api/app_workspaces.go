@@ -211,6 +211,9 @@ func (a *apiHandlers) appWorkspaceTerminal(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	if refuseReadToken(w, r) {
+		return
+	}
 	nodeUUID, container, err := s.WorkspaceTerminalTarget("", chi.URLParam(r, "id"))
 	if err != nil {
 		writeWorkspaceErr(w, err)
@@ -220,8 +223,8 @@ func (a *apiHandlers) appWorkspaceTerminal(w http.ResponseWriter, r *http.Reques
 }
 
 // appWorkspaceTunnel carries a tcp port of a workspace over a WebSocket,
-// for an administrator (a session, or an administrator's API key: the
-// `gpuworks workspace proxy` command).
+// for an administrator (a session, or an administrator's read-write
+// platform API token: the `gpuworks workspace proxy` command).
 func (a *apiHandlers) appWorkspaceTunnel(w http.ResponseWriter, r *http.Request) {
 	s, ok := a.workspaces(w)
 	if !ok {
@@ -232,9 +235,25 @@ func (a *apiHandlers) appWorkspaceTunnel(w http.ResponseWriter, r *http.Request)
 		a.writeManagementAuthError(w, err)
 		return
 	}
+	if !tokenAllowsWrite(id.token) {
+		writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token cannot open a workspace's tunnel", map[string]any{"scope": id.token.Scope})
+		return
+	}
 	if err := s.ServeWorkspaceTunnel(w, r, id.claims, chi.URLParam(r, "id"), chi.URLParam(r, "name")); err != nil {
 		writeWorkspaceErr(w, err)
 	}
+}
+
+// refuseReadToken refuses a read-only platform token on a GET that acts
+// inside a workspace (a terminal): it answers 403 PLATFORM_TOKEN_READ_ONLY
+// and reports true.
+func refuseReadToken(w http.ResponseWriter, r *http.Request) bool {
+	t := requestToken(r)
+	if tokenAllowsWrite(t) {
+		return false
+	}
+	writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token cannot open a workspace's terminal", map[string]any{"scope": t.Scope})
+	return true
 }
 
 // appWorkspaceLogs streams a workspace container's logs over SSE, as an

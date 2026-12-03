@@ -222,6 +222,9 @@ func (w *workspaceWorker) step(ctx context.Context, spec proto.AppWorkspace, res
 		w.ran = false
 		return w.fail(spec, proto.ErrorWorkspaceExited, "the workspace's container exited with code "+strconv.Itoa(st.ExitCode))
 	}
+	if err := modelsReadable(spec); err != nil {
+		return w.after(spec, err)
+	}
 	w.report(spec, proto.AppWorkspaceStatus{State: proto.WorkspaceStarting}, gen, binding)
 	if err := driver.(runtime.ContainerStarter).StartContainer(ctx, name); err != nil {
 		if ctx.Err() != nil {
@@ -337,6 +340,7 @@ func (w *workspaceWorker) createFrom(ctx context.Context, driver runtime.Driver,
 	if err := w.m.writeWorkspaceMarker(w.id, mk); err != nil {
 		w.m.log.Warn("workspace marker not updated", "workspace", w.id, "err", err)
 	}
+	w.restarted(spec) // a container just created is the start's own
 	w.ran = true
 	if spec.Desired == proto.WorkspaceDesiredStopped {
 		if err := driver.Stop(ctx, ws.Name); err != nil && ctx.Err() == nil {

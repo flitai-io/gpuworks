@@ -138,11 +138,14 @@ type AppWorkspaceMount struct {
 type AppWorkspacePort struct {
 	WorkspaceID string `gorm:"primaryKey;size:24"`
 	Name        string `gorm:"primaryKey;size:63"`
-	Port        int    `gorm:"not null"`
-	Protocol    string `gorm:"size:8;not null"`
-	NodeID      uint   `gorm:"not null"`
-	HostPort    int    `gorm:"not null;default:0"`
-	EntryPort   int    `gorm:"not null;default:0"`
+	// Pos is the port's place in the request: the workspace lists its
+	// ports in that order.
+	Pos       int    `gorm:"not null;default:0"`
+	Port      int    `gorm:"not null"`
+	Protocol  string `gorm:"size:8;not null"`
+	NodeID    uint   `gorm:"not null"`
+	HostPort  int    `gorm:"not null;default:0"`
+	EntryPort int    `gorm:"not null;default:0"`
 }
 
 // AppStorageMountGrant is one storage path an administrator allowed an

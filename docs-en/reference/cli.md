@@ -731,7 +731,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 <!-- translation-source-sha256: 9c5bc0b24f5fd337a92c9c3ea2e7b385991c834c1ecdc6738f53957787d1e47c ## gpuworks app -->
-<!-- translation-source-sha256: 363e2327ea02c140deef89de995931f598148b30f0791923cc79ced9ecae9790 ## gpuworks workspace -->
+<!-- translation-source-sha256: b7ec4d65f91d1f30093f1cb5d6412d92ce57d73e161dd0bbeaf1faf8861c8f5b ## gpuworks workspace -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
 <!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->

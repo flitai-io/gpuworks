@@ -92,6 +92,32 @@ func TestWorkspaceSnapshotSizeCap(t *testing.T) {
 			t.Fatalf("snapshot = %+v, removed %v", st.Snapshot, w.ws.removedImgs)
 		}
 	})
+	// A runtime that reports no image size (nerdctl): the cap holds to the
+	// size found before the commit; with no size known at all the image goes.
+	t.Run("image size unknown", func(t *testing.T) {
+		w := newWSHarness(t)
+		spec := stoppedWorkspace(t, w)
+		ref := proto.WorkspaceSnapshotRef(wsID, 1)
+		w.ws.with(func(d *wsDriver) { d.noImageSize = true; d.layerSize[wsName] = 600 })
+		spec.Snapshot = &proto.AppWorkspaceSnapshot{Seq: 1, Ref: ref, MaxBytes: 1000}
+		w.apply(spec)
+		st := w.rec.wait(t, "snapshot", snapshotDone(1))
+		if st.Snapshot.State != proto.WorkspaceSnapshotSucceeded || st.Snapshot.SizeBytes != 600 {
+			t.Fatalf("snapshot = %+v", st.Snapshot)
+		}
+	})
+	t.Run("no size known", func(t *testing.T) {
+		w := newWSHarness(t)
+		spec := stoppedWorkspace(t, w)
+		ref := proto.WorkspaceSnapshotRef(wsID, 1)
+		w.ws.with(func(d *wsDriver) { d.noImageSize = true; d.sizeErr = errors.New("no size") })
+		spec.Snapshot = &proto.AppWorkspaceSnapshot{Seq: 1, Ref: ref, MaxBytes: 1000}
+		w.apply(spec)
+		st := w.rec.wait(t, "snapshot", snapshotDone(1))
+		if st.Snapshot.Code != proto.ErrorWorkspaceSnapshotFailed || !slices.Contains(w.ws.removedImgs, ref) {
+			t.Fatalf("snapshot = %+v, removed %v", st.Snapshot, w.ws.removedImgs)
+		}
+	})
 }
 
 func TestWorkspaceSnapshotFailures(t *testing.T) {

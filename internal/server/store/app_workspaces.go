@@ -98,7 +98,7 @@ func fillWorkspaces(db *gorm.DB, rows []AppWorkspace) ([]approw.Workspace, error
 			ModelID: m.ModelID, Target: m.Target, ReadOnly: m.ReadOnly})
 	}
 	var ports []AppWorkspacePort
-	if err := db.Where("workspace_id IN ?", ids).Order("workspace_id, name").Find(&ports).Error; err != nil {
+	if err := db.Where("workspace_id IN ?", ids).Order("workspace_id, pos, name").Find(&ports).Error; err != nil {
 		return nil, err
 	}
 	for _, p := range ports {

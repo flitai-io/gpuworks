@@ -146,6 +146,10 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		productParams(err)["gpu_index"] != 0 {
 		t.Fatalf("start on a taken card: %v %v", err, productParams(err))
 	}
+	if got := r.workspace(t, ws.ID); got.State != proto.WorkspaceStopped || got.Desired != proto.WorkspaceDesiredStopped ||
+		len(got.GPUIndexes) != 0 || !slices.Contains(got.Actions, WorkspaceActionStart) {
+		t.Fatalf("a refused start left = %+v", got)
+	}
 	ws, err = r.svc.StartWorkspace(t.Context(), "", ws.ID, dto.AppWorkspaceStartRequest{WithoutGPUs: true})
 	if err != nil || ws.Desired != proto.WorkspaceDesiredRunning || len(ws.GPUIndexes) != 0 {
 		t.Fatalf("start without cards = %+v %v", ws, err)

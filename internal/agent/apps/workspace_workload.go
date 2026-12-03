@@ -23,6 +23,10 @@ import (
 // does not set are blanked, since an image a rebind committed carries them.
 func (w *workspaceWorker) workload(spec proto.AppWorkspace, image string, driver runtime.Driver, staleGrant []string) (runtime.WorkloadSpec, error) {
 	mounts, err := w.m.workspaceMounts(spec, driver)
+	var failure *workspaceFailure
+	if errors.As(err, &failure) {
+		return runtime.WorkloadSpec{}, failure
+	}
 	if err != nil {
 		return runtime.WorkloadSpec{}, &workspaceFailure{proto.ErrorAppMount, err.Error()}
 	}
@@ -133,17 +137,34 @@ func (m *Manager) workspaceMounts(spec proto.AppWorkspace, driver runtime.Driver
 		}
 		out = append(out, runtime.Mount{Source: source, Target: mount.Target, ReadOnly: mount.ReadOnly})
 	}
+	if err := modelsReadable(spec); err != nil {
+		return nil, err
+	}
 	for _, model := range spec.ModelMounts {
-		if !filepath.IsAbs(model.HostPath) || !path.IsAbs(model.Target) {
-			return nil, fmt.Errorf("model %s: not an absolute path", model.Param)
-		}
-		info, err := os.Stat(model.HostPath)
-		if err != nil || !info.IsDir() {
-			return nil, fmt.Errorf("model %s: %s is not a directory on this node", model.Param, model.HostPath)
-		}
 		out = append(out, runtime.Mount{Source: model.HostPath, Target: model.Target, ReadOnly: true})
 	}
 	return out, nil
+}
+
+// modelsReadable checks that every model the workspace mounts is a
+// directory on this node, before a container binds it (a create, a rebind)
+// or starts with it bound: a missing one fails with
+// proto.ErrorWorkspaceModelUnavailable rather than a runtime's mount error.
+func modelsReadable(spec proto.AppWorkspace) error {
+	for _, model := range spec.ModelMounts {
+		if model.HostPath == "" {
+			return &workspaceFailure{proto.ErrorWorkspaceModelUnavailable, fmt.Sprintf("model %s is not readable on this node", model.Param)}
+		}
+		if !filepath.IsAbs(model.HostPath) || !path.IsAbs(model.Target) {
+			return &workspaceFailure{proto.ErrorWorkspaceModelUnavailable, fmt.Sprintf("model %s: not an absolute path", model.Param)}
+		}
+		info, err := os.Stat(model.HostPath)
+		if err != nil || !info.IsDir() {
+			return &workspaceFailure{proto.ErrorWorkspaceModelUnavailable,
+				fmt.Sprintf("model %s: %s is not a directory on this node", model.Param, model.HostPath)}
+		}
+	}
+	return nil
 }
 
 // grantedDir resolves a granted storage directory (workspaceMounts).

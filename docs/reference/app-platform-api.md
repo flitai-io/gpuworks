@@ -169,7 +169,7 @@
 | `kind` | 字段 | 规则 |
 |---|---|---|
 | `data` | `source_path`、`target`、`read_only` | 实例数据目录（`${GPUWORKS_INSTANCE_DATA}` 那个目录）里的干净相对路径，`""` 表示整个目录；应用没有数据目录时拒绝 |
-| `model` | `model_id`、`target` | 平台模型，只读（`read_only` 被强制为 `true`）；模型的文件必须在工作空间的节点上可读（与任务的模型参数同一条规则），平台不触发下载 |
+| `model` | `model_id`、`target` | 平台模型，只读（`read_only` 被强制为 `true`）；模型的文件必须在工作空间的节点上可读（与任务的模型参数同一条规则），平台不触发下载；启动时不可读（包括创建后模型被删）的以 `WORKSPACE_MODEL_UNAVAILABLE` 失败 |
 | `storage` | `storage_id`、`source_path`、`target`、`read_only` | 平台存储里相对于存储根的干净相对路径，必须落在管理员为这个应用授予的某条[存储挂载授权](app-format.md#存储挂载授权)之内；那条授权是只读的，挂载就必须 `read_only: true`（否则 `reason` `read_only`） |
 
 `target` 是容器内的绝对路径，干净、不是 `/`、不在 `/proc`、`/sys`、`/dev`、`/run/gpuworks-result` 之下、不重复。节点在挂载前解析符号链接，路径解析后必须仍在数据目录或存储之内，否则工作空间以 `APP_MOUNT_FAILED` 失败。不合规则回 400 `WORKSPACE_MOUNT_INVALID`（`target`、`reason`：`kind`、`target`、`duplicate`、`path`、`storage`、`model`、`not_granted`、`read_only`、`limit`）。
@@ -334,7 +334,7 @@
 
 节点把容器提交成本节点上的镜像 `gpuworks.local/workspace-snapshot:<工作空间 ID>-<序号>`（`snapshot.ref`；`<序号>` 是这个工作空间的快照序号 `snapshot.seq`，从 1 起），从不推送到任何仓库。运行中的容器在提交期间短暂暂停；挂载的路径从不进入镜像。`exclude` 只对**停止的**工作空间、并且运行时能给出可写层目录（docker 的 overlay2）时生效：节点把这些路径在可写层里暂时移开、提交、再移回（失败也会移回）；运行中或运行时不支持时以 `WORKSPACE_SNAPSHOT_EXCLUDE_UNSUPPORTED`（`reason`：`running`、`runtime`）失败。
 
-**大小上限。** 镜像大小上限默认 50 GiB（`snapshot.max_bytes`）：提交前可写层加镜像已超过上限就不提交，提交后超过就删掉结果，都以 `WORKSPACE_SNAPSHOT_TOO_LARGE`（`size_bytes`、`max_bytes`）失败。运行时不能提交容器时以 `WORKSPACE_SNAPSHOT_UNSUPPORTED` 失败，其他失败为 `WORKSPACE_SNAPSHOT_FAILED`。快照进行中再请求回 409 `WORKSPACE_SNAPSHOT_RUNNING`。
+**大小上限。** 镜像大小上限默认 50 GiB（`snapshot.max_bytes`）：提交前可写层加镜像已超过上限就不提交，提交后超过就删掉结果，都以 `WORKSPACE_SNAPSHOT_TOO_LARGE`（`size_bytes`、`max_bytes`）失败。运行时报不出镜像大小的（nerdctl）按提交前得到的大小检查（nerdctl 也报不出基础镜像的大小，只算可写层），`size_bytes` 是那个值；什么大小都得不到时删掉结果，以 `WORKSPACE_SNAPSHOT_FAILED` 失败。运行时不能提交容器时以 `WORKSPACE_SNAPSHOT_UNSUPPORTED` 失败，其他失败为 `WORKSPACE_SNAPSHOT_FAILED`。快照进行中再请求回 409 `WORKSPACE_SNAPSHOT_RUNNING`。
 
 成功后 `snapshot` 为：
 
@@ -409,7 +409,8 @@
 | `WORKSPACE_CONTAINER_LOST` | — | 创建过的容器不见了，平台不会再建 |
 | `WORKSPACE_START_FAILED` | — | 容器无法创建或启动 |
 | `WORKSPACE_DEVICES_FAILED` | — | 卡无法授予 |
-| `WORKSPACE_EXITED` | `exit_code` | 容器在要求运行时自己退出；文件保留，可以再启动（平台不自动重启） |
+| `WORKSPACE_EXITED` | — | 容器在要求运行时自己退出（`message` 里有退出码）；文件保留，可以再启动（平台不自动重启） |
+| `WORKSPACE_MODEL_UNAVAILABLE` | — | 挂载的平台模型在节点上不可读（不在、未就绪或目录不见了）：启动失败，不绑定不存在的路径；模型就绪后再启动 |
 | `WORKSPACE_REBIND_FAILED` | — | 换卡时提交停止的容器失败，容器保持原样 |
 | `WORKSPACE_PORTS_UNSUPPORTED` | — | 运行时不能发布端口 |
 | `APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_RUNTIME_UNSUPPORTED` | — | 拉镜像、挂载（含符号链接越界）、运行时不支持 |

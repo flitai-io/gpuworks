@@ -71,7 +71,8 @@ func (w *workspaceWorker) snapshot(ctx context.Context, driver runtime.Driver, n
 		}
 		layerDir = dir
 	}
-	if size, known := w.m.snapshotSizeBefore(ctx, driver, name, mk.Image); known && snap.MaxBytes > 0 && size > snap.MaxBytes {
+	before, knownBefore := w.m.snapshotSizeBefore(ctx, driver, name, mk.Image)
+	if size := before; knownBefore && snap.MaxBytes > 0 && size > snap.MaxBytes {
 		return proto.AppWorkspaceSnapshotStatus{State: proto.WorkspaceSnapshotFailed, Code: proto.ErrorWorkspaceSnapshotTooLarge,
 			SizeBytes: size, Message: fmt.Sprintf("the snapshot would be %d bytes, more than %d", size, snap.MaxBytes)}
 	}
@@ -90,7 +91,17 @@ func (w *workspaceWorker) snapshot(ctx context.Context, driver runtime.Driver, n
 	if err != nil {
 		return failed(proto.ErrorWorkspaceSnapshotFailed, err.Error())
 	}
-	id, size := imageIDSize(ctx, driver, snap.Ref)
+	id, size, known := imageIDSize(ctx, driver, snap.Ref)
+	if !known {
+		// The runtime reports no size for the image (nerdctl): the cap is
+		// held to the size found before the commit; with none known it
+		// cannot be held at all, and the image goes.
+		if !knownBefore {
+			w.m.removeImage(context.WithoutCancel(ctx), driver, snap.Ref)
+			return failed(proto.ErrorWorkspaceSnapshotFailed, "the runtime reports no size for the container or the image; the size cap cannot be checked, and the image was removed")
+		}
+		size = before
+	}
 	if snap.MaxBytes > 0 && size > snap.MaxBytes {
 		w.m.removeImage(context.WithoutCancel(ctx), driver, snap.Ref)
 		return proto.AppWorkspaceSnapshotStatus{State: proto.WorkspaceSnapshotFailed, Code: proto.ErrorWorkspaceSnapshotTooLarge,
@@ -114,26 +125,25 @@ func (m *Manager) snapshotSizeBefore(ctx context.Context, driver runtime.Driver,
 	if image == "" {
 		return layer, true
 	}
-	_, base := imageIDSize(ctx, driver, image)
+	_, base, _ := imageIDSize(ctx, driver, image)
 	return layer + base, true
 }
 
-// imageIDSize is an image's ID and size as the runtime reports them (zero
-// values when it does not).
-func imageIDSize(ctx context.Context, driver runtime.Driver, ref string) (string, int64) {
+// imageIDSize is an image's ID and size as the runtime reports them, and
+// whether it reported the size (nerdctl's inspection has none).
+func imageIDSize(ctx context.Context, driver runtime.Driver, ref string) (string, int64, bool) {
 	inspector, ok := driver.(runtime.ImageInspector)
 	if !ok {
-		return "", 0
+		return "", 0, false
 	}
 	in, err := inspector.InspectImage(ctx, ref)
 	if err != nil {
-		return "", 0
+		return "", 0, false
 	}
-	var size int64
-	if in.RuntimeSizeBytes != nil {
-		size = *in.RuntimeSizeBytes
+	if in.RuntimeSizeBytes == nil {
+		return in.ID, 0, false
 	}
-	return in.ID, size
+	return in.ID, *in.RuntimeSizeBytes, true
 }
 
 // moveAside renames each exclude path that exists in the writable layer

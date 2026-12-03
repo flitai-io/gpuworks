@@ -216,8 +216,8 @@ func writeWorkspaceRows(tx *gorm.DB, w approw.Workspace, nodeID uint, labels boo
 		rows = append(rows, &AppWorkspaceMount{WorkspaceID: w.ID, Pos: pos, Kind: m.Kind, SourcePath: m.SourcePath, StorageID: m.StorageID,
 			ModelID: m.ModelID, Target: m.Target, ReadOnly: m.ReadOnly})
 	}
-	for _, p := range w.Ports {
-		rows = append(rows, &AppWorkspacePort{WorkspaceID: w.ID, Name: p.Name, Port: p.Port, Protocol: p.Protocol, NodeID: nodeID,
+	for pos, p := range w.Ports {
+		rows = append(rows, &AppWorkspacePort{WorkspaceID: w.ID, Name: p.Name, Pos: pos, Port: p.Port, Protocol: p.Protocol, NodeID: nodeID,
 			HostPort: p.HostPort, EntryPort: p.EntryPort})
 	}
 	if labels {

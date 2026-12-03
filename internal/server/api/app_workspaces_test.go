@@ -132,6 +132,18 @@ func TestAppWorkspaceRoutes(t *testing.T) {
 		!strings.Contains(rec.Body.String(), messages.ErrorWorkspaceNotRunning) {
 		t.Fatalf("tunnel into a stopped workspace: %d %s", rec.Code, rec.Body)
 	}
+	// A read-only platform token reads the workspace but opens neither its
+	// tunnel nor its terminal: both act inside the container.
+	read := r.mint("read")
+	if rec := r.do(read, http.MethodGet, "/api/v1/app-workspaces/"+ws.ID, ""); rec.Code != http.StatusOK {
+		t.Fatalf("read token GET: %d %s", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"/tunnel/ssh", "/terminal"} {
+		if rec := r.do(read, http.MethodGet, "/api/v1/app-workspaces/"+ws.ID+path, ""); rec.Code != http.StatusForbidden ||
+			!strings.Contains(rec.Body.String(), ErrorPlatformTokenReadOnly) {
+			t.Fatalf("read token %s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
 	if rec := r.do(r.session, http.MethodDelete, "/api/v1/nodes/"+r.node.UUID, ""); rec.Code != http.StatusConflict ||
 		!strings.Contains(rec.Body.String(), messages.ErrorNodeHasWorkspaces) {
 		t.Fatalf("node delete: %d %s", rec.Code, rec.Body)
