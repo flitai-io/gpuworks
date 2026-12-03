@@ -82,7 +82,7 @@ A workspace is a **long-lived container** an app creates for its instance: on on
 
 `desired` is what the app asked it to be: `running`, `stopped` or `deleted`. While the node is disconnected `node.online` is `false`: `state` is the last one known; the platform does not change it and never moves the workspace elsewhere.
 
-`actions` are what may be done now, computed by the server (do not derive them from the state yourself):
+`actions` are what may be done now, computed by the server (do not derive them from the state yourself). The platform API lists only the actions it has a route for: the console's web terminal (`terminal` on the management API) is not among them; an app that wants to give its users a terminal links to the instance's page in the console.
 
 | Action | Offered when |
 |---|---|
@@ -92,7 +92,6 @@ A workspace is a **long-lived container** an app creates for its instance: on on
 | `recreate` | Asked to stop (also while still stopping) or failed, with no snapshot being taken |
 | `snapshot` | Its container was created, `state` is `running` or `stopped`, no snapshot is in progress, the node is online |
 | `open_port` | Running, the node online, with an http port |
-| `terminal` | Running, the node online |
 | `delete` | Always, except while deleting |
 
 ### Stop, Start, Recreate and Delete: What Each Loses
@@ -246,7 +245,7 @@ The variables are written when the container is created; a start on other cards 
       {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh 28306"}
     ]
   },
-  "actions": ["stop", "restart", "delete", "snapshot", "open_port", "terminal"]
+  "actions": ["stop", "restart", "delete", "snapshot", "open_port"]
 }
 ```
 
@@ -456,13 +455,13 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: de38f86ed4da69440e2d329b1331f44146ec54e47cd337471c50d9ce494b1893 ## Job Runs (jobs) -->
 <!-- translation-source-sha256: 9b0d5da11a24fb8d18aefb5eb4c921eb5aaaf31b5acafe9c49f9dddd91e719e6 ## Models (models) -->
 <!-- translation-source-sha256: 4c0a03b10947c265fa7110e5a75c89026f3678ed7c9c2f0cf950d441f4a9c953 ## Workspaces (workspaces) -->
-<!-- translation-source-sha256: e6b40b6488a334f20ac764c3d17f1c4034e20fc968f0d450c2cd9efe61e82901 ### States -->
+<!-- translation-source-sha256: 80bc150f1644168ac8b3b5e4ac2ae8c046a000dcce811ac0f0d712bac1545410 ### States -->
 <!-- translation-source-sha256: 07192a1988a4e107b8f768dbd6d16aedcadbcb0cee37319f466bf8d500d69422 ### Stop, Start, Recreate and Delete: What Each Loses -->
 <!-- translation-source-sha256: 4aceecf0e7918d8621bf14e3d90332e1b271b61872bbdcf2bd4f354b8cd94f9f ### Creating -->
 <!-- translation-source-sha256: fea9d89f2b87ed38cb424b25a966ab172f375a2e2fd104ab8d5b3fe90b668a2d ### Mounts -->
 <!-- translation-source-sha256: df800df75d13fe04d0b9f31570dfd2516d6575d4122945f02bc026c5425c2061 ### Ports -->
 <!-- translation-source-sha256: 1ae8aee2e1a1a8d44cec284d90f4f1843f7c81ab4b898114a3d0f2dce8b20459 ### Variables in the Container -->
-<!-- translation-source-sha256: c89b19bef8d4fd703c85b6ac217fea3b4a097e39957760236570ce8e32418ba0 ### The Workspace Object -->
+<!-- translation-source-sha256: f732029e45418f55fe1180d0040e0af1849fd287820acfa0b22cdb5dd628d65f ### The Workspace Object -->
 <!-- translation-source-sha256: 40cf39df0b9ade497a06a92a11fbd28d47f2aceaf1cdb4f0d164e337c225279d ### Listing, Reading and Changing -->
 <!-- translation-source-sha256: 44e04d8ae9a0b02804cb4428e97816a4056a125bb798847c5727b0eea1ad8e57 ### Stopping and Starting -->
 <!-- translation-source-sha256: f880a792b897590d53889b722e09152119dec852087b1135146f69aca94ed9e3 ### Waiting for Cards -->

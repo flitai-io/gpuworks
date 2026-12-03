@@ -82,7 +82,7 @@
 
 `desired` 是应用要求它处于的状态：`running`、`stopped` 或 `deleted`。节点断开时 `node.online` 为 `false`：`state` 是最后知道的状态，平台不改它，也不把工作空间迁到别处。
 
-`actions` 是现在可以做的操作，由服务端算出（不要自己按状态推）：
+`actions` 是现在可以做的操作，由服务端算出（不要自己按状态推）。平台 API 只列出它有路由的操作：控制台的网页终端（管理 API 的 `terminal`）不在其中，应用要给用户终端就链接到控制台的实例页面。
 
 | 动作 | 何时给出 |
 |---|---|
@@ -92,7 +92,6 @@
 | `recreate` | 要求停止（含仍在停止中）或失败，没有快照在进行 |
 | `snapshot` | 容器已创建、状态是 `running` 或 `stopped`、没有快照在进行、节点在线 |
 | `open_port` | 运行中、节点在线、有 http 端口 |
-| `terminal` | 运行中、节点在线 |
 | `delete` | 除删除中以外总有 |
 
 ### 停止、启动、重建与删除：各丢什么
@@ -246,7 +245,7 @@
       {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh 28306"}
     ]
   },
-  "actions": ["stop", "restart", "delete", "snapshot", "open_port", "terminal"]
+  "actions": ["stop", "restart", "delete", "snapshot", "open_port"]
 }
 ```
 

@@ -24,6 +24,10 @@ type fakeWorkspaces struct {
 	err    error
 	user   uint
 	origin string
+	// actions are the actions every answered workspace lists (none when
+	// nil); list is what the list answers.
+	actions []string
+	list    []dto.AppWorkspace
 }
 
 func (f *fakeWorkspaces) record(s string) error {
@@ -35,20 +39,28 @@ func (f *fakeWorkspaces) record(s string) error {
 
 func ws(id string) dto.AppWorkspace { return dto.AppWorkspace{ID: id, Actions: []string{}} }
 
+func (f *fakeWorkspaces) ws(id string) dto.AppWorkspace {
+	out := ws(id)
+	if f.actions != nil {
+		out.Actions = append([]string(nil), f.actions...)
+	}
+	return out
+}
+
 func (f *fakeWorkspaces) CreateWorkspace(_ context.Context, inst string, req dto.AppWorkspaceCreateRequest, user uint) (dto.AppWorkspace, error) {
 	f.mu.Lock()
 	f.user = user
 	f.mu.Unlock()
-	return ws("ws-000000000001"), f.record("create " + inst + " " + req.Name)
+	return f.ws("ws-000000000001"), f.record("create " + inst + " " + req.Name)
 }
 func (f *fakeWorkspaces) Workspaces(_ context.Context, inst string) ([]dto.AppWorkspace, error) {
-	return nil, f.record("list " + inst)
+	return f.list, f.record("list " + inst)
 }
 func (f *fakeWorkspaces) Workspace(_ context.Context, scope, id string) (dto.AppWorkspace, error) {
-	return ws(id), f.record("get " + scope + " " + id)
+	return f.ws(id), f.record("get " + scope + " " + id)
 }
 func (f *fakeWorkspaces) StopWorkspace(_ context.Context, scope, id string) (dto.AppWorkspace, error) {
-	return ws(id), f.record("stop " + scope + " " + id)
+	return f.ws(id), f.record("stop " + scope + " " + id)
 }
 func (f *fakeWorkspaces) StartWorkspace(_ context.Context, scope, id string, req dto.AppWorkspaceStartRequest) (dto.AppWorkspace, error) {
 	extra := ""
@@ -147,6 +159,27 @@ func TestWorkspaceRoutesAreScopedToTheCaller(t *testing.T) {
 	}
 	if rec := r.do(t, http.MethodGet, p+"/"+id+"/logs?tail=0", r.token, "", nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("tail 0: %d", rec.Code)
+	}
+}
+
+// The platform API offers an app no terminal route, so no answer lists
+// the console's terminal action; the other actions pass through in order.
+func TestWorkspaceActionsOmitTheConsolesTerminal(t *testing.T) {
+	r, f, _ := workspaceRig(t)
+	f.actions = []string{"stop", "restart", "delete", "snapshot", "open_port", "terminal"}
+	f.list = []dto.AppWorkspace{f.ws("ws-0123456789ab")}
+	p := "/platform/v1/workspaces"
+	const want = `"actions":["stop","restart","delete","snapshot","open_port"]`
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, p, `{"name":"lab","image":"busybox:1"}`},
+		{http.MethodGet, p, ""},
+		{http.MethodGet, p + "/ws-0123456789ab", ""},
+		{http.MethodPost, p + "/ws-0123456789ab/stop", ""},
+	} {
+		rec := r.do(t, tc.method, tc.path, r.token, tc.body, map[string]string{"Content-Type": "application/json"})
+		if rec.Code >= 300 || !strings.Contains(rec.Body.String(), want) || strings.Contains(rec.Body.String(), `"terminal"`) {
+			t.Fatalf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body)
+		}
 	}
 }
 

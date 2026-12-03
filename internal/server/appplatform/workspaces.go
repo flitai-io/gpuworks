@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -142,6 +143,9 @@ func (h *Handler) workspaceBody(fn workspaceFn, status int) http.HandlerFunc {
 			return
 		}
 		out, err := fn(r.Context(), callerOf(r).ID, r.PathValue("id"), r)
+		if ws, ok := out.(dto.AppWorkspace); ok {
+			out = forApp(ws)
+		}
 		h.answerWorkspace(w, status, out, err)
 	}
 }
@@ -178,7 +182,17 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.ws.CreateWorkspace(r.Context(), party.ID, req, userID)
-	h.answerWorkspace(w, http.StatusCreated, out, err)
+	h.answerWorkspace(w, http.StatusCreated, forApp(out), err)
+}
+
+// forApp is a workspace as an app sees it: without the actions the
+// platform API offers no route for (the web terminal is the console's,
+// GET /api/v1/app-workspaces/{id}/terminal).
+func forApp(ws dto.AppWorkspace) dto.AppWorkspace {
+	if slices.Contains(ws.Actions, apps.WorkspaceActionTerminal) {
+		ws.Actions = slices.DeleteFunc(slices.Clone(ws.Actions), func(a string) bool { return a == apps.WorkspaceActionTerminal })
+	}
+	return ws
 }
 
 // forwardedAccount is the account the request forwards the identity of
@@ -209,6 +223,9 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 	out, err := h.ws.Workspaces(r.Context(), callerOf(r).ID)
 	if out == nil {
 		out = []dto.AppWorkspace{}
+	}
+	for i := range out {
+		out[i] = forApp(out[i])
 	}
 	h.answer(w, http.StatusOK, dto.NewList(out), err)
 }
