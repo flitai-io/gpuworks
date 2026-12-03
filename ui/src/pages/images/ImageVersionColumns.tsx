@@ -45,8 +45,11 @@ export function buildVersionColumns({
               </a>
               {rollingTag(t, row)}
               {upstreamGoneTag(t, row)}
+              {row.source === "snapshot" && <Tag color="purple">{t("versionTable.snapshot")}</Tag>}
+              {!row.deprecated && row.reference_count > 0 && <Tag>{t("versionTable.inUse", { count: row.reference_count })}</Tag>}
             </Space>
             {repository && <Text type="secondary">{repository}</Text>}
+            {row.source === "snapshot" && row.name && row.name !== value && <Text type="secondary">{row.name}</Text>}
           </div>
         );
       },

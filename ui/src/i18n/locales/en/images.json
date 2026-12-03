@@ -122,6 +122,8 @@
     "details": "Details"
   },
   "versionTable": {
+    "snapshot": "Snapshot",
+    "inUse": "Used by {{count}}",
     "enabledLabel": "Enable image version {{ref}}",
     "column": {
       "tag": "Image Tag",
