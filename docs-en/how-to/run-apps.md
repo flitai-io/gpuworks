@@ -438,11 +438,11 @@ A stop releases the cards, and a later start may find them taken by a deployment
 
 ### Connecting with SSH
 
-tcp ports are not opened on the node toward the outside; they go through the platform's tunnel: `gpuworks workspace proxy` connects standard input and output to `wss://<server>/api/v1/app-workspaces/<ID>/tunnel/<port name>` and works as SSH's `ProxyCommand` (see the [CLI reference](../reference/cli.md#gpuworks-workspace)). It needs one of an administrator's [platform API tokens](../reference/api.md#platform-tokens平台-api-令牌) (starting `gwp_`) in the `GPUWORKS_TOKEN` environment variable; the image needs an sshd listening on a tcp port the workspace declares (port 22 named `ssh`, say). The workspace's "Connection commands" give ready commands:
+tcp ports are not opened on the node toward the outside; they go through the platform's tunnel: `gpuworks workspace proxy` connects standard input and output to `wss://<server>/api/v1/app-workspaces/<ID>/tunnel/<port name>` and works as SSH's `ProxyCommand` (see the [CLI reference](../reference/cli.md#gpuworks-workspace)). It needs one of an administrator's read-write [platform API tokens](../reference/api.md#platform-tokens平台-api-令牌) (starting `gwp_`, created on the "API tokens" page; a read-only token is refused, and the app instance's platform token does not work either) in the `GPUWORKS_TOKEN` environment variable, never on the command line; the image needs an sshd listening on a tcp port the workspace declares (port 22 named `ssh`, say). The workspace's "Connection commands" give ready commands:
 
 ```bash
 export GPUWORKS_TOKEN=gwp_xxxxxxxxxxxxxxxxxxxxxxxx
-ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 --token $GPUWORKS_TOKEN ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b
+ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b
 ```
 
 With it in `~/.ssh/config`, `ssh alice-dev` is enough (`scp`, `rsync` and VS Code Remote-SSH work the same):

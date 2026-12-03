@@ -241,9 +241,9 @@
   "activity": {"last_terminal_at": null, "last_tunnel_at": "2026-12-02T10:02:00Z", "last_http_at": "2026-12-02T10:05:00Z"},
   "snapshot": null,
   "connect": {
-    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 --token $GPUWORKS_TOKEN ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b",
+    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b",
     "forward_commands": [
-      {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 --token $GPUWORKS_TOKEN ws-3f2a9c0d1e4b ssh 28306"}
+      {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh 28306"}
     ]
   },
   "actions": ["stop", "restart", "delete", "snapshot", "open_port", "terminal"]
@@ -261,7 +261,7 @@
 | `created_by` | 代表的账号（见[代表谁](#共同规则)）；没有时 `null` |
 | `activity` | 经平台的最近使用：终端、tcp 隧道、http 入口，各至多 1 分钟的误差，从未用过为 `null`。应用据此实现自己的闲置策略 |
 | `snapshot` | 最近一次快照，见[快照](#快照)；从未拍过为 `null` |
-| `connect` | 由服务端按服务器地址（节点安装时记下的地址）算好的命令：有名为 `ssh` 的 tcp 端口（或只有一个 tcp 端口）时给 `ssh_command`，每个 tcp 端口一条 `forward_commands`。命令里 token 写成 `$GPUWORKS_TOKEN`，从不含它的值 |
+| `connect` | 由服务端按服务器地址（节点安装时记下的地址）算好的命令：有名为 `ssh` 的 tcp 端口（或只有一个 tcp 端口）时给 `ssh_command`，每个 tcp 端口一条 `forward_commands`。命令里不带令牌：`gpuworks workspace` 从环境变量 `GPUWORKS_TOKEN` 读管理员的读写[平台 API 令牌](api.md#platform-tokens平台-api-令牌)（`gwp_` 开头，在控制台的「API 令牌」页创建；不是应用实例的平台令牌），这样令牌不会留在 shell 历史和进程列表里 |
 
 ### 列表、查看与修改
 

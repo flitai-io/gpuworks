@@ -64,7 +64,7 @@ func workspaceFlags(name string, args []string, stderr io.Writer, listen *string
 	fs := flag.NewFlagSet("workspace "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	server := fs.String("server", os.Getenv("GPUWORKS_SERVER"), "the server's address (https://host:8800)")
-	token := fs.String("token", os.Getenv("GPUWORKS_TOKEN"), "an administrator's API key")
+	token := fs.String("token", os.Getenv("GPUWORKS_TOKEN"), "an administrator's read-write platform API token (gwp_...); prefer $GPUWORKS_TOKEN")
 	insecure := fs.Bool("insecure", false, "accept a server certificate that does not verify")
 	if listen != nil {
 		fs.StringVar(listen, "listen", "127.0.0.1", "the local address to listen on")
@@ -86,7 +86,7 @@ func workspaceFlags(name string, args []string, stderr io.Writer, listen *string
 		return tunnelTarget{}, nil, 2
 	}
 	if strings.TrimSpace(*token) == "" {
-		fmt.Fprintln(stderr, "a token is required: --token or $GPUWORKS_TOKEN (an administrator's API key)")
+		fmt.Fprintln(stderr, "a token is required: --token or $GPUWORKS_TOKEN (an administrator's read-write platform API token, gwp_...)")
 		return tunnelTarget{}, nil, 2
 	}
 	return tunnelTarget{url: u, token: strings.TrimSpace(*token), insecure: *insecure}, rest, -1

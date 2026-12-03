@@ -241,9 +241,9 @@ The variables are written when the container is created; a start on other cards 
   "activity": {"last_terminal_at": null, "last_tunnel_at": "2026-12-02T10:02:00Z", "last_http_at": "2026-12-02T10:05:00Z"},
   "snapshot": null,
   "connect": {
-    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 --token $GPUWORKS_TOKEN ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b",
+    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b",
     "forward_commands": [
-      {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 --token $GPUWORKS_TOKEN ws-3f2a9c0d1e4b ssh 28306"}
+      {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh 28306"}
     ]
   },
   "actions": ["stop", "restart", "delete", "snapshot", "open_port", "terminal"]
@@ -261,7 +261,7 @@ The variables are written when the container is created; a start on other cards 
 | `created_by` | The account it was created for (see [on behalf of whom](#共同规则)); `null` for none |
 | `activity` | The last use through the platform: the terminal, tcp tunnels, the http entry, each up to a minute stale, `null` when never. An app implements its own idle policy from these |
 | `snapshot` | The last snapshot, see [Snapshots](#快照); `null` when none was ever taken |
-| `connect` | Commands the server computed from the server address (the one the node recorded when it was installed): `ssh_command` when a tcp port is named `ssh` (or there is a single tcp port), one `forward_commands` entry per tcp port. The commands name the token `$GPUWORKS_TOKEN`, never its value |
+| `connect` | Commands the server computed from the server address (the one the node recorded when it was installed): `ssh_command` when a tcp port is named `ssh` (or there is a single tcp port), one `forward_commands` entry per tcp port. The commands carry no token: `gpuworks workspace` reads an administrator's read-write [platform API token](api.md#platform-tokens平台-api-令牌) (starting `gwp_`, created on the console's "API tokens" page; not the app instance's platform token) from the `GPUWORKS_TOKEN` environment variable, so the token stays out of the shell history and the process list |
 
 ### Listing, Reading and Changing
 

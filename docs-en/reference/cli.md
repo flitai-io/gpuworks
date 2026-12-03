@@ -362,7 +362,7 @@ gpuworks workspace forward [--server URL] [--token TOKEN] [--insecure] [--listen
 | Argument | Meaning |
 |---|---|
 | `--server` | The console's address (such as `https://gpuworks.example.com:8800`); omitted reads the `GPUWORKS_SERVER` environment variable |
-| `--token` | An administrator's platform API token (starting `gwp_`), sent as `Authorization: Bearer`; omitted reads `GPUWORKS_TOKEN`. Keep the token out of command lines that land in the shell history: use the variable |
+| `--token` | An administrator's read-write platform API token (starting `gwp_`; a read-only token is refused), sent as `Authorization: Bearer`; omitted reads `GPUWORKS_TOKEN`. Keep the token out of command lines that land in the shell history: use the variable |
 | `<workspace-id>` | The workspace's ID: `ws-` and 12 hex digits, the workspace's `id` |
 | `<port-name>` | The name of a tcp port the workspace declares |
 | `--insecure` | Accept a server certificate that does not verify (a test site with a self-signed certificate) |

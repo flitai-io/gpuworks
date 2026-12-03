@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { usePolling } from "../../../api";
 import { Badge, type BadgeStatus } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -36,7 +36,7 @@ function showConnect(t: TFunction, ws: AppWorkspace) {
     title: t("connectTitle", { name: ws.name }),
     content: (
       <div className="flex min-w-0 flex-col gap-2">
-        <p>{t("connectToken")}</p>
+        <p><Trans t={t} i18nKey="connectToken" components={{ link: <a href="/apikeys" target="_blank" rel="noreferrer" className="underline" /> }} /></p>
         {ws.connect.ssh_command && (
           <>
             <strong>{t("sshLabel")}</strong>

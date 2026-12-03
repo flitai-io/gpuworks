@@ -233,7 +233,7 @@ type AppWorkspaceSnapshot struct {
 // AppWorkspaceConnect holds ready-to-copy command lines, computed by the
 // server from its external URL: SSHCommand for a tcp port named "ssh" (or
 // the only tcp port when there is one), ForwardCommands one per tcp port.
-// The commands name the token as $GPUWORKS_TOKEN, never its value.
+// The commands never carry a token: the CLI reads it from $GPUWORKS_TOKEN.
 type AppWorkspaceConnect struct {
 	SSHCommand      string                       `json:"ssh_command,omitempty"`
 	ForwardCommands []AppWorkspaceForwardCommand `json:"forward_commands"`

@@ -42,8 +42,8 @@ function workspace(overrides: Partial<AppWorkspace> = {}): AppWorkspace {
     created_at: "2026-12-01T08:00:00Z", updated_at: "2026-12-01T08:00:00Z", started_at: "2026-12-01T08:00:00Z", stopped_at: null,
     activity: { last_terminal_at: null, last_tunnel_at: null, last_http_at: null }, snapshot: null,
     connect: {
-      ssh_command: "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gw:8800 --token $GPUWORKS_TOKEN ws-000000000001 ssh' root@ws-000000000001",
-      forward_commands: [{ port: "ssh", command: "gpuworks workspace forward --server https://gw:8800 --token $GPUWORKS_TOKEN ws-000000000001 ssh 28301" }],
+      ssh_command: "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gw:8800 ws-000000000001 ssh' root@ws-000000000001",
+      forward_commands: [{ port: "ssh", command: "gpuworks workspace forward --server https://gw:8800 ws-000000000001 ssh 28301" }],
     },
     actions: ["stop", "restart", "delete", "snapshot", "open_port", "terminal"],
     ...overrides,
@@ -211,6 +211,9 @@ test("the connection commands are the server's, with the platform variables", as
   assert.ok(within(dialog).getByText(workspace().connect.forward_commands[0].command));
   assert.ok(within(dialog).getByText("GPUWORKS_GPU_INDEXES"));
   assert.ok(within(dialog).getByText(w.env.GPUWORKS_GPU_INDEXES));
+  // The token: an administrator's platform API token, from the API tokens page, never on the command line.
+  assert.equal(within(dialog).getByRole("link", { name: /API/ }).getAttribute("href"), "/apikeys");
+  assert.ok(!workspace().connect.ssh_command!.includes("--token"));
   // Confirmations are queued for the whole page: close it before the next test.
   await user.click(within(dialog).getByRole("button", { name: c.actions.confirm }));
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));

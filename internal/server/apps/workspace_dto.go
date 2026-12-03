@@ -164,7 +164,9 @@ const serverPlaceholder = "$GPUWORKS_SERVER"
 // workspaceConnect is the command lines that reach a workspace's tcp
 // ports through the platform's tunnel: ssh for the port named ssh (or the
 // only tcp port), a forward for each. server is the server's address as the
-// workspace's node knows it.
+// workspace's node knows it. The token is never on the command line (where
+// the shell history and the process list would keep it): the CLI reads it
+// from $GPUWORKS_TOKEN, an administrator's read-write platform API token.
 func workspaceConnect(ws approw.Workspace, server string) dto.AppWorkspaceConnect {
 	out := dto.AppWorkspaceConnect{ForwardCommands: []dto.AppWorkspaceForwardCommand{}}
 	server = strings.TrimRight(strings.TrimSpace(server), "/")
@@ -177,7 +179,7 @@ func workspaceConnect(ws approw.Workspace, server string) dto.AppWorkspaceConnec
 			tcp = append(tcp, p)
 		}
 	}
-	base := "gpuworks workspace %s --server " + server + " --token $GPUWORKS_TOKEN " + ws.ID + " %s"
+	base := "gpuworks workspace %s --server " + server + " " + ws.ID + " %s"
 	for _, p := range tcp {
 		local := p.Port
 		if local < 1024 {

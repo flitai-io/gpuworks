@@ -45,8 +45,8 @@ func TestAppWorkspaceWire(t *testing.T) {
 		`"last_http_at":null},"snapshot":{"seq":1,"name":"base","description":"","ref":"gpuworks.local/workspace-snapshot:ws-0123456789ab-1",`+
 		`"exclude":[],"state":"succeeded","failure":null,"max_bytes":53687091200,"size_bytes":3221225472,"image_id":42,`+
 		`"started_at":"2026-12-02T00:02:00Z","finished_at":"2026-12-02T00:04:00Z"},`+
-		`"connect":{"ssh_command":"ssh -o ProxyCommand='gpuworks workspace proxy --server https://h:8800 --token $GPUWORKS_TOKEN ws-0123456789ab ssh' root@ws-0123456789ab",`+
-		`"forward_commands":[{"port":"ssh","command":"gpuworks workspace forward --server https://h:8800 --token $GPUWORKS_TOKEN ws-0123456789ab ssh 28203"}]},`+
+		`"connect":{"ssh_command":"ssh -o ProxyCommand='gpuworks workspace proxy --server https://h:8800 ws-0123456789ab ssh' root@ws-0123456789ab",`+
+		`"forward_commands":[{"port":"ssh","command":"gpuworks workspace forward --server https://h:8800 ws-0123456789ab ssh 28203"}]},`+
 		`"actions":["stop","restart","delete","snapshot","open_port","terminal"]}`)
 	appWire[AppWorkspaceStats](t, `{"id":"ws-0123456789ab","state":"running","gpus":[{"index":0,"utilization_percent":87.5,`+
 		`"memory_used_bytes":1073741824,"memory_total_bytes":85899345920,"sampled_at":"2026-12-02T00:05:00Z"}],"cpu_percent":null,`+

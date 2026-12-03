@@ -362,7 +362,7 @@ gpuworks workspace forward [--server URL] [--token TOKEN] [--insecure] [--listen
 | 参数 | 说明 |
 |---|---|
 | `--server` | 控制台地址（如 `https://gpuworks.example.com:8800`）；不写时读环境变量 `GPUWORKS_SERVER` |
-| `--token` | 管理员的平台 API 令牌（`gwp_` 开头），以 `Authorization: Bearer` 发送；不写时读 `GPUWORKS_TOKEN`。不要把令牌直接写在会进 shell 历史的命令行里，用环境变量 |
+| `--token` | 管理员的读写平台 API 令牌（`gwp_` 开头；只读令牌被拒绝），以 `Authorization: Bearer` 发送；不写时读 `GPUWORKS_TOKEN`。不要把令牌直接写在会进 shell 历史的命令行里，用环境变量 |
 | `<workspace-id>` | 工作空间 ID：`ws-` 加 12 位十六进制，见工作空间的 `id` |
 | `<port-name>` | 工作空间声明的 tcp 端口的名字 |
 | `--insecure` | 不校验服务器证书（自签证书的测试环境） |

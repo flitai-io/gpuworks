@@ -438,11 +438,11 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 ### 用 SSH 连接
 
-tcp 端口不在节点上对外开放，而是经平台的隧道：`gpuworks workspace proxy` 把标准输入输出接到 `wss://<server>/api/v1/app-workspaces/<ID>/tunnel/<端口名>`，可以直接作为 SSH 的 `ProxyCommand`（见 [CLI 参考](../reference/cli.md#gpuworks-workspace)）。需要管理员的一个[平台 API 令牌](../reference/api.md#platform-tokens平台-api-令牌)（`gwp_` 开头），放在环境变量 `GPUWORKS_TOKEN` 里；镜像里要有 sshd 并监听工作空间声明的 tcp 端口（例如名为 `ssh` 的 22 端口）。工作空间的「连接命令」给出现成的命令：
+tcp 端口不在节点上对外开放，而是经平台的隧道：`gpuworks workspace proxy` 把标准输入输出接到 `wss://<server>/api/v1/app-workspaces/<ID>/tunnel/<端口名>`，可以直接作为 SSH 的 `ProxyCommand`（见 [CLI 参考](../reference/cli.md#gpuworks-workspace)）。需要管理员的一个读写[平台 API 令牌](../reference/api.md#platform-tokens平台-api-令牌)（`gwp_` 开头，在「API 令牌」页创建；只读令牌被拒绝，应用实例的平台令牌也不行），放在环境变量 `GPUWORKS_TOKEN` 里，命令里不写它；镜像里要有 sshd 并监听工作空间声明的 tcp 端口（例如名为 `ssh` 的 22 端口）。工作空间的「连接命令」给出现成的命令：
 
 ```bash
 export GPUWORKS_TOKEN=gwp_xxxxxxxxxxxxxxxxxxxxxxxx
-ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 --token $GPUWORKS_TOKEN ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b
+ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b
 ```
 
 写进 `~/.ssh/config` 后用 `ssh alice-dev` 即可（`scp`、`rsync`、VS Code Remote-SSH 同样可用）：
