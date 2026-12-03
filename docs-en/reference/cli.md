@@ -368,10 +368,10 @@ gpuworks workspace forward [--server URL] [--token TOKEN] [--insecure] [--listen
 | `--insecure` | Accept a server certificate that does not verify (a test site with a self-signed certificate) |
 | `--listen` | The local address `forward` listens on, `127.0.0.1` by default |
 
-- `proxy` connects standard input and output to the tunnel until either side closes: SSH's `ProxyCommand`, see [Connecting with SSH](../how-to/run-apps.md#用-ssh-连接).
+- `proxy` connects standard input and output to the tunnel: SSH's `ProxyCommand`, see [Connecting with SSH](../how-to/run-apps.md#用-ssh-连接). When the far end closes the tunnel it exits 0; when standard input ends (a WebSocket has no half-close to pass that on) it keeps passing on what the far end still sends, closes the tunnel once the far end has been quiet for a second and exits 0; when the tunnel breaks, or reading standard input or writing standard output fails, it says why and exits 1.
 - `forward` listens on `127.0.0.1:<local-port>` on your machine (without a port the system picks a free one and the command prints the address) and opens a tunnel for each connection; Ctrl-C ends it. The workspace's `connect.forward_commands` already name a local port (the container port, or the workspace's host port when that is below 1024).
 
-The workspace object's `connect` field and the console's "Connection commands" give ready command lines. A refusal (not an administrator, the workspace not running, the port not tcp, the tunnels full) prints the platform's code and text and exits 1; a usage error exits 2.
+The workspace object's `connect` field and the console's "Connection commands" give ready command lines. A refusal (not an administrator, the workspace not running, the port not tcp, the tunnels full) prints the platform's code and text and exits 1; a usage error exits 2; `proxy` ending normally (the far end closed, or standard input ended) exits 0.
 
 ## gpuworks support-bundle
 
@@ -731,7 +731,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 <!-- translation-source-sha256: 7d30be76ebfcc0b2f3eb451fde1298280afb55f2a53d9f615756dc745278943d ## gpuworks app -->
-<!-- translation-source-sha256: b7ec4d65f91d1f30093f1cb5d6412d92ce57d73e161dd0bbeaf1faf8861c8f5b ## gpuworks workspace -->
+<!-- translation-source-sha256: 1374849fdcefc280d74049fc19afbcf834fd2965f8a9a6deef38d5a947d9582e ## gpuworks workspace -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
 <!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->

@@ -368,10 +368,10 @@ gpuworks workspace forward [--server URL] [--token TOKEN] [--insecure] [--listen
 | `--insecure` | 不校验服务器证书（自签证书的测试环境） |
 | `--listen` | `forward` 监听的本机地址，默认 `127.0.0.1` |
 
-- `proxy` 把标准输入输出接到隧道上，直到任一方关闭：用作 SSH 的 `ProxyCommand`，见[用 SSH 连接](../how-to/run-apps.md#用-ssh-连接)。
+- `proxy` 把标准输入输出接到隧道上：用作 SSH 的 `ProxyCommand`，见[用 SSH 连接](../how-to/run-apps.md#用-ssh-连接)。隧道被对端关闭时它以 0 退出；标准输入结束时（WebSocket 没有半关闭，传不过去）它再把对端还在发的数据转出来，对端安静 1 秒后关闭隧道并以 0 退出；隧道异常断开、读标准输入或写标准输出失败时打印原因并以 1 退出。
 - `forward` 在本机 `127.0.0.1:<local-port>` 上监听（不写端口时由系统挑一个空闲端口，命令打印实际地址），每个连进来的连接开一条隧道；Ctrl-C 结束。工作空间的 `connect.forward_commands` 已写好本地端口（容器端口，小于 1024 时为工作空间的主机端口）。
 
-工作空间对象的 `connect` 字段与控制台的「连接命令」给出现成的命令行。被拒时（不是管理员、工作空间不在运行、端口不是 tcp、隧道已满）命令打印平台的码与说明并以 1 退出；用法错误以 2 退出。
+工作空间对象的 `connect` 字段与控制台的「连接命令」给出现成的命令行。被拒时（不是管理员、工作空间不在运行、端口不是 tcp、隧道已满）命令打印平台的码与说明并以 1 退出；用法错误以 2 退出；`proxy` 正常结束（对端关闭或标准输入结束）以 0 退出。
 
 ## gpuworks support-bundle
 

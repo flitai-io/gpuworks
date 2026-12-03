@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -155,3 +156,126 @@ func TestWorkspaceForwardCarriesConnections(t *testing.T) {
 		t.Fatal("forward did not end")
 	}
 }
+
+// tunnelServer answers the tunnel route with handle on the accepted
+// WebSocket.
+func tunnelServer(t *testing.T, handle func(c *websocket.Conn, r *http.Request)) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		handle(c, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// runProxy runs proxy against srv with stdin and answers its exit code,
+// stdout and stderr, failing when it does not end within 5 seconds.
+func runProxy(t *testing.T, srv *httptest.Server, stdin io.Reader, stdout io.Writer) (int, string) {
+	t.Helper()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- workspaceCommand(context.Background(), []string{"proxy", "--server", srv.URL, "--token", "t", "ws-0123456789ab", "ssh"},
+			stdin, stdout, &stderr)
+	}()
+	select {
+	case code := <-done:
+		return code, stderr.String()
+	case <-time.After(5 * time.Second):
+		t.Fatal("proxy did not end")
+		return 0, ""
+	}
+}
+
+// When stdin ends, proxy passes on what the far end still answers, then
+// exits 0 although the far end keeps the tunnel open.
+func TestWorkspaceProxyEndsWithStdin(t *testing.T) {
+	old := proxyDrain
+	proxyDrain = 200 * time.Millisecond
+	t.Cleanup(func() { proxyDrain = old })
+	srv := tunnelServer(t, func(c *websocket.Conn, r *http.Request) {
+		conn := websocket.NetConn(r.Context(), c, websocket.MessageBinary)
+		_, _ = io.Copy(conn, conn) // echo, never closing first
+	})
+	var stdout bytes.Buffer
+	var mu sync.Mutex
+	out := writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return stdout.Write(p) })
+	started := time.Now()
+	code, stderr := runProxy(t, srv, strings.NewReader("SSH-2.0-OpenSSH_9.6\r\n"), out)
+	mu.Lock()
+	got := stdout.String()
+	mu.Unlock()
+	if code != 0 || got != "SSH-2.0-OpenSSH_9.6\r\n" {
+		t.Fatalf("code %d stdout %q stderr %s", code, got, stderr)
+	}
+	if took := time.Since(started); took > 3*time.Second {
+		t.Fatalf("proxy took %s to end after stdin", took)
+	}
+}
+
+// When the far end closes the tunnel, proxy exits 0 with stdin still
+// open; when the tunnel breaks it says so and exits 1.
+func TestWorkspaceProxyEndsWithTheFarEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status websocket.StatusCode
+		code   int
+	}{
+		{"closed", websocket.StatusNormalClosure, 0},
+		{"going away", websocket.StatusGoingAway, 0},
+		{"broken", websocket.StatusInternalError, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := tunnelServer(t, func(c *websocket.Conn, r *http.Request) {
+				_ = c.Write(r.Context(), websocket.MessageBinary, []byte("bye\n"))
+				_ = c.Close(tc.status, "end")
+			})
+			stdinR, stdinW := io.Pipe()
+			defer stdinW.Close()
+			var stdout bytes.Buffer
+			var mu sync.Mutex
+			out := writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return stdout.Write(p) })
+			code, stderr := runProxy(t, srv, stdinR, out)
+			mu.Lock()
+			got := stdout.String()
+			mu.Unlock()
+			if code != tc.code || got != "bye\n" {
+				t.Fatalf("code %d (want %d) stdout %q stderr %s", code, tc.code, got, stderr)
+			}
+			if tc.code == 1 && !strings.Contains(stderr, "the tunnel ended") {
+				t.Fatalf("stderr = %q", stderr)
+			}
+		})
+	}
+}
+
+// A failing stdout or stdin ends proxy with 1.
+func TestWorkspaceProxyFailsOnItsOwnEnds(t *testing.T) {
+	srv := tunnelServer(t, func(c *websocket.Conn, r *http.Request) {
+		_ = c.Write(r.Context(), websocket.MessageBinary, []byte("hello"))
+		for { // read (and answer the close) as the server does
+			if _, _, err := c.Read(r.Context()); err != nil {
+				return
+			}
+		}
+	})
+	stdinR, stdinW := io.Pipe()
+	defer stdinW.Close()
+	broken := writerFunc(func([]byte) (int, error) { return 0, io.ErrClosedPipe })
+	if code, stderr := runProxy(t, srv, stdinR, broken); code != 1 || !strings.Contains(stderr, "writing stdout") {
+		t.Fatalf("stdout: %d %s", code, stderr)
+	}
+	failing := io.MultiReader(strings.NewReader("x"), errReader{})
+	if code, stderr := runProxy(t, srv, failing, io.Discard); code != 1 || !strings.Contains(stderr, "reading stdin") {
+		t.Fatalf("stdin: %d %s", code, stderr)
+	}
+}
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errors.New("input/output error") }

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -141,17 +143,79 @@ func workspaceProxy(ctx context.Context, args []string, stdin io.Reader, stdout,
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	pipe(conn, stdin, stdout)
-	return 0
+	return pipe(ctx, conn, stdin, stdout, stderr)
 }
 
-// pipe copies stdin to conn and conn to stdout until conn ends. The far end
-// may still answer after stdin ends (ssh closes its side first), so only
-// the end of conn ends the pipe.
-func pipe(conn net.Conn, in io.Reader, out io.Writer) {
-	go func() { _, _ = io.Copy(conn, in) }()
-	_, _ = io.Copy(out, conn)
-	_ = conn.Close()
+// proxyDrain is how long proxy keeps passing on what the far end still
+// sends after stdin has ended. A WebSocket has no half-close, so the end of
+// stdin cannot be passed on: the proxy ends once the far end has been quiet
+// that long, or closes.
+var proxyDrain = time.Second
+
+// pipe copies stdin to conn and conn to stdout, and answers the exit code:
+// 0 when the far end closed the tunnel, when stdin ended (after the far end
+// has had proxyDrain of quiet to finish answering) or when ctx ended; 1
+// when the tunnel broke, or stdin or stdout failed.
+func pipe(ctx context.Context, conn net.Conn, in io.Reader, out io.Writer, stderr io.Writer) int {
+	defer conn.Close()
+	var draining atomic.Bool
+	inDone := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(conn, in)
+		inDone <- err
+	}()
+	type outcome struct{ readErr, writeErr error }
+	outDone := make(chan outcome, 1)
+	go func() {
+		buf := make([]byte, 32*1024)
+		for {
+			n, err := conn.Read(buf)
+			if n > 0 {
+				if draining.Load() {
+					_ = conn.SetReadDeadline(time.Now().Add(proxyDrain))
+				}
+				if _, werr := out.Write(buf[:n]); werr != nil {
+					outDone <- outcome{writeErr: werr}
+					return
+				}
+			}
+			if err != nil {
+				outDone <- outcome{readErr: err}
+				return
+			}
+		}
+	}()
+	for {
+		select {
+		case err := <-inDone:
+			inDone = nil
+			if err != nil && ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
+				fmt.Fprintln(stderr, "reading stdin:", err)
+				return 1
+			}
+			// stdin ended: let the far end finish its answer, then end.
+			draining.Store(true)
+			_ = conn.SetReadDeadline(time.Now().Add(proxyDrain))
+		case o := <-outDone:
+			switch {
+			case ctx.Err() != nil:
+				return 0
+			case o.writeErr != nil:
+				fmt.Fprintln(stderr, "writing stdout:", o.writeErr)
+				return 1
+			case errors.Is(o.readErr, io.EOF):
+				return 0
+			case draining.Load():
+				// stdin has ended and the far end went quiet: the read
+				// deadline closed the connection under the read.
+				return 0
+			}
+			fmt.Fprintln(stderr, "the tunnel ended:", o.readErr)
+			return 1
+		case <-ctx.Done():
+			return 0
+		}
+	}
 }
 
 func workspaceForward(ctx context.Context, args []string, stdout, stderr io.Writer) int {
