@@ -148,6 +148,8 @@ type Workspace struct {
 	ShmBytes   int64
 	User       string
 	WorkingDir string
+	// SSHUser is the user the ssh command logs in as.
+	SSHUser string
 
 	// Cards is how it asks for cards (the last request's); Held the cards
 	// it holds now (empty while stopped), LastCards the cards it held last

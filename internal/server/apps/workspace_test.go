@@ -250,6 +250,7 @@ func TestWorkspaceRequestsAreChecked(t *testing.T) {
 		{"user", func(q *dto.AppWorkspaceCreateRequest) { q.User = "root" }, messages.ErrorWorkspaceRequestInvalid, "uid"},
 		{"node without workspaces", func(q *dto.AppWorkspaceCreateRequest) { q.NodeUUID = r.b.UUID }, messages.ErrorWorkspaceNodeIneligible, "agent"},
 		{"lifetime", func(q *dto.AppWorkspaceCreateRequest) { q.MaxLifetimeSeconds = -1 }, messages.ErrorWorkspaceRequestInvalid, "range"},
+		{"ssh user", func(q *dto.AppWorkspaceCreateRequest) { q.SSHUser = "-oProxyCommand=x" }, messages.ErrorWorkspaceSSHUserInvalid, ""},
 	} {
 		req := wsRequest("lab")
 		tc.edit(&req)
@@ -539,5 +540,28 @@ func TestWorkspaceHTTPPortsUseThePool(t *testing.T) {
 	}
 	if got := r.workspace(t, ws.ID); portOf(got, "web").EntryPort != 0 {
 		t.Fatalf("a stopped workspace keeps its entry port: %+v", got.Ports)
+	}
+}
+
+// The ssh user a create request names is kept with the workspace and read
+// back into its ssh command; a request without one logs in as root.
+func TestWorkspaceSSHUserIsKept(t *testing.T) {
+	r, inst, _ := benchRig(t)
+	req := wsRequest("lab")
+	req.SSHUser = "jovyan"
+	ws, err := r.svc.CreateWorkspace(t.Context(), inst.ID, req, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := r.workspace(t, ws.ID)
+	if ws.SSHUser != "jovyan" || read.SSHUser != "jovyan" || !strings.HasSuffix(read.Connect.SSHCommand, "' jovyan@"+ws.ID) {
+		t.Fatalf("created %q, read %q: %q", ws.SSHUser, read.SSHUser, read.Connect.SSHCommand)
+	}
+	plain, err := r.svc.CreateWorkspace(t.Context(), inst.ID, wsRequest("plain"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read := r.workspace(t, plain.ID); read.SSHUser != "root" || !strings.HasSuffix(read.Connect.SSHCommand, "' root@"+plain.ID) {
+		t.Fatalf("default: %q %q", read.SSHUser, read.Connect.SSHCommand)
 	}
 }

@@ -78,6 +78,8 @@ export interface AppWorkspace {
   shm_bytes: number;
   user: string;
   working_dir: string;
+  /** The user connect.ssh_command logs in as; absent from an older server. */
+  ssh_user?: string;
   wait: { since: string; deadline: string; reason: AppJobRunFailure | null } | null;
   max_lifetime_seconds: number;
   stops_at: string | null;

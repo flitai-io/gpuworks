@@ -1226,6 +1226,7 @@
     "WORKSPACE_SNAPSHOT_RUNNING": "工作空间 {{id}} 的快照仍在保存。",
     "WORKSPACE_IMAGE_INVALID": "{{image}} 不是镜像地址。",
     "WORKSPACE_REQUEST_INVALID": "{{field}} 无效（{{reason}}）。",
+    "WORKSPACE_SSH_USER_INVALID": "{{ssh_user}} 不是可用于 SSH 登录的用户名：只能用字母、数字、.、_ 和 -，不能以 - 开头、不能全是数字，至多 32 个字符。",
     "APP_PLATFORM_WORKSPACES_NOT_PERMITTED": "实例 {{name}} 没有声明 x-gpuworks.platform: [workspaces]。",
     "APP_STORAGE_GRANT_INVALID": "存储挂载授权 {{storage_id}} 不能授予（{{reason}}）。",
     "APP_INSTANCE_HAS_WORKSPACES": "实例 {{id}} 有 {{count}} 个工作空间。请先删除它们再删除实例。",

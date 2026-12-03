@@ -29,6 +29,8 @@ type fakeWorkspaces struct {
 	// nil); list is what the list answers.
 	actions []string
 	list    []dto.AppWorkspace
+	// created is the last create request.
+	created dto.AppWorkspaceCreateRequest
 }
 
 func (f *fakeWorkspaces) record(s string) error {
@@ -51,6 +53,7 @@ func (f *fakeWorkspaces) ws(id string) dto.AppWorkspace {
 func (f *fakeWorkspaces) CreateWorkspace(_ context.Context, inst string, req dto.AppWorkspaceCreateRequest, user uint) (dto.AppWorkspace, error) {
 	f.mu.Lock()
 	f.user = user
+	f.created = req
 	f.mu.Unlock()
 	return f.ws("ws-000000000001"), f.record("create " + inst + " " + req.Name)
 }
@@ -247,6 +250,21 @@ func TestWorkspaceCodesAndMemberRefusals(t *testing.T) {
 	// The jobs member does not open workspaces, nor the other way round.
 	if rec := r.do(t, http.MethodGet, "/platform/v1/nodes", r.token, "", nil); rec.Code != http.StatusOK {
 		t.Fatalf("jobs still open: %d", rec.Code)
+	}
+}
+
+// A create request's ssh_user reaches the service as written, and its
+// refusal is a 400 with its code and the name.
+func TestWorkspaceCreateTakesTheSSHUser(t *testing.T) {
+	r, f, _ := workspaceRig(t)
+	body := `{"name":"lab","image":"busybox:1.36","ssh_user":"jovyan"}`
+	if rec := r.do(t, http.MethodPost, "/platform/v1/workspaces", r.token, body, nil); rec.Code != http.StatusCreated || f.created.SSHUser != "jovyan" {
+		t.Fatalf("create: %d %s %+v", rec.Code, rec.Body, f.created)
+	}
+	f.err = messages.NewProductError(messages.ErrorWorkspaceSSHUserInvalid, "refused", map[string]any{"ssh_user": "-x"})
+	rec := r.do(t, http.MethodPost, "/platform/v1/workspaces", r.token, `{"name":"lab","image":"busybox:1.36","ssh_user":"-x"}`, nil)
+	if rec.Code != http.StatusBadRequest || code(t, rec) != messages.ErrorWorkspaceSSHUserInvalid || !strings.Contains(rec.Body.String(), `"ssh_user":"-x"`) {
+		t.Fatalf("refused: %d %s", rec.Code, rec.Body)
 	}
 }
 

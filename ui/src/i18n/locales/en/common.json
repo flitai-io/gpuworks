@@ -1226,6 +1226,7 @@
     "WORKSPACE_SNAPSHOT_RUNNING": "A snapshot of workspace {{id}} is still being taken.",
     "WORKSPACE_IMAGE_INVALID": "{{image}} is not an image reference.",
     "WORKSPACE_REQUEST_INVALID": "{{field}} is not valid ({{reason}}).",
+    "WORKSPACE_SSH_USER_INVALID": "{{ssh_user}} is not a user name to log in with over SSH: use letters, digits, '.', '_' and '-', not starting with '-', not only digits, at most 32.",
     "APP_PLATFORM_WORKSPACES_NOT_PERMITTED": "Instance {{name}} does not declare x-gpuworks.platform: [workspaces].",
     "APP_STORAGE_GRANT_INVALID": "Storage mount grant {{storage_id}} cannot be given ({{reason}}).",
     "APP_INSTANCE_HAS_WORKSPACES": "Instance {{id}} has {{count}} workspaces. Delete them before the instance.",

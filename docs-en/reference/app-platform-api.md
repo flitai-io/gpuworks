@@ -295,7 +295,8 @@ A workspace is a **long-lived container** an app creates for its instance: on on
   "user": "1000:100",
   "working_dir": "/home/jovyan",
   "labels": {"owner": "alice", "template": "pytorch"},
-  "max_lifetime_seconds": 86400
+  "max_lifetime_seconds": 86400,
+  "ssh_user": "jovyan"
 }
 ```
 
@@ -315,6 +316,7 @@ A workspace is a **long-lived container** an app creates for its instance: on on
 | `ports` | No | At most 16, see [Ports](#端口) |
 | `user` | No | `uid` or `uid:gid` (numbers); omitted keeps the image's |
 | `working_dir` | No | An absolute container path; omitted keeps the image's |
+| `ssh_user` | No | The user `connect.ssh_command` logs in as; omitted is `root`. A POSIX user name: letters, digits, `.`, `_` and `-`, not starting with `-`, not only digits, 1–32 characters (otherwise 400 `WORKSPACE_SSH_USER_INVALID`, parameter `ssh_user`). The platform only writes it into the command; whether the image's SSH server takes that user is up to the image. It cannot be changed after creation |
 | `labels` | No | The app's own metadata: keys of lower-case `[a-z0-9._/-]` (at most 63 characters), values at most 255 bytes, at most 32; the platform does not read them, `PATCH` changes them |
 | `max_lifetime_seconds` | No | Once it has run this long since its last start the platform stops it (stop reason `WORKSPACE_LIFETIME_EXCEEDED`); 0 or omitted is no limit, at most 30 days |
 
@@ -410,6 +412,7 @@ The variables are written when the container is created; a start on other cards 
   "shm_bytes": 8589934592,
   "user": "1000:100",
   "working_dir": "/home/jovyan",
+  "ssh_user": "jovyan",
   "wait": null,
   "max_lifetime_seconds": 86400,
   "stops_at": "2026-12-03T09:14:05Z",
@@ -422,7 +425,7 @@ The variables are written when the container is created; a start on other cards 
   "activity": {"last_terminal_at": null, "last_tunnel_at": "2026-12-02T10:02:00Z", "last_http_at": "2026-12-02T10:05:00Z"},
   "snapshot": null,
   "connect": {
-    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b",
+    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' jovyan@ws-3f2a9c0d1e4b",
     "forward_commands": [
       {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh 28306"}
     ]
@@ -439,6 +442,7 @@ The variables are written when the container is created; a start on other cards 
 | `last_gpu_indexes` | The cards it held last: a start by rule prefers them, and when nothing changes no rebind is needed |
 | `wait` | While waiting, `{since, deadline, reason}`, `reason` being why it cannot claim now (read now, `code` `WORKSPACE_CARDS_BUSY`); `null` otherwise |
 | `stops_at` | When it has `max_lifetime_seconds` and runs, when the platform will stop it |
+| `ssh_user` | The user `connect.ssh_command` logs in as (the one given at creation, `root` when omitted; workspaces created before it are `root`) |
 | `created_by` | The account it was created for (see [on behalf of whom](#共同规则)); `null` for none |
 | `activity` | The last use through the platform: the terminal, tcp tunnels, the http entry, each up to a minute stale, `null` when never. An app implements its own idle policy from these |
 | `snapshot` | The last snapshot, see [Snapshots](#快照); `null` when none was ever taken |
@@ -607,6 +611,7 @@ Refused requests:
 | `WORKSPACE_NOT_FOUND` | 404 | `id` |
 | `WORKSPACE_NAME_INVALID` | 400 | `name` |
 | `WORKSPACE_NAME_TAKEN` | 409 | `name` |
+| `WORKSPACE_SSH_USER_INVALID` | 400 | `ssh_user` |
 | `WORKSPACE_REQUEST_INVALID` | 400 | `field`, `reason` |
 | `WORKSPACE_IMAGE_INVALID` | 400 | `image` |
 | `WORKSPACE_MOUNT_INVALID` | 400 | `target`, `reason` |
@@ -647,12 +652,12 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: 4c0a03b10947c265fa7110e5a75c89026f3678ed7c9c2f0cf950d441f4a9c953 ## Workspaces (workspaces) -->
 <!-- translation-source-sha256: 80bc150f1644168ac8b3b5e4ac2ae8c046a000dcce811ac0f0d712bac1545410 ### States -->
 <!-- translation-source-sha256: 07192a1988a4e107b8f768dbd6d16aedcadbcb0cee37319f466bf8d500d69422 ### Stop, Start, Recreate and Delete: What Each Loses -->
-<!-- translation-source-sha256: 4aceecf0e7918d8621bf14e3d90332e1b271b61872bbdcf2bd4f354b8cd94f9f ### Creating -->
+<!-- translation-source-sha256: 6ee463a14c8f68c41675f539a7dfee15b9abad9430e4f4adaeee2579f0b7c3c6 ### Creating -->
 <!-- translation-source-sha256: bfaa07841ec22ad6d1dcace9111dc42df09942f15dd310ad67bad8f346a503a1 ### Options for the create form -->
 <!-- translation-source-sha256: fea9d89f2b87ed38cb424b25a966ab172f375a2e2fd104ab8d5b3fe90b668a2d ### Mounts -->
 <!-- translation-source-sha256: df800df75d13fe04d0b9f31570dfd2516d6575d4122945f02bc026c5425c2061 ### Ports -->
 <!-- translation-source-sha256: 1ae8aee2e1a1a8d44cec284d90f4f1843f7c81ab4b898114a3d0f2dce8b20459 ### Variables in the Container -->
-<!-- translation-source-sha256: f732029e45418f55fe1180d0040e0af1849fd287820acfa0b22cdb5dd628d65f ### The Workspace Object -->
+<!-- translation-source-sha256: 12cbb0bc62ed9d13f4d5225ad105d151476c39cb62f608b440b1979f9f2ad4c6 ### The Workspace Object -->
 <!-- translation-source-sha256: fc393b1d0dfca687c7e17ca0ff1b001ecf5f2631f92e51fbd8f97a4d5885ab99 ### Listing, Reading and Changing -->
 <!-- translation-source-sha256: 44e04d8ae9a0b02804cb4428e97816a4056a125bb798847c5727b0eea1ad8e57 ### Stopping and Starting -->
 <!-- translation-source-sha256: f880a792b897590d53889b722e09152119dec852087b1135146f69aca94ed9e3 ### Waiting for Cards -->
@@ -662,5 +667,5 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: 6b747b9ce8d46a78837c1d77c040697d8d45bb0bd1fb4babb1bb489fec7f4f9d ### Opening an HTTP Port -->
 <!-- translation-source-sha256: c09a09cc43191caa9d4d60895457c8280d7406ed41b0f29044f9c3bb4be1d933 ### TCP Tunnel -->
 <!-- translation-source-sha256: e3d68f18f370f531a2c13979f00fb26d09b8a491a5002fbeb90feeae47c4c343 ### Logs and Statistics -->
-<!-- translation-source-sha256: a7ab69b1b3e16290db58505e2ebea89428b56f6e891bcb912dbec5df6fcff38a ### Codes -->
+<!-- translation-source-sha256: e3ad6085ff71f11f500dbc7fd62519a6d6846245b3a5145b41d23831e34a75c6 ### Codes -->
 <!-- translation-source-sha256: 085b79421d2792ed3272c379a78a884fedf72af052ca2b612c25f0a88fbf9d93 ### Not in This Version -->

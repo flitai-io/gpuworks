@@ -30,6 +30,12 @@ var (
 	workspaceUserRE = regexp.MustCompile(`^[0-9]{1,10}(:[0-9]{1,10})?$`)
 	// workspaceImageRE is an image reference without a digest.
 	workspaceImageRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:-]{0,510}$`)
+	// workspaceSSHUserRE is a user name to log in with: the POSIX portable
+	// user name (letters, digits, '.', '_', '-', not starting with '-'),
+	// 1-32 long as useradd takes it.
+	workspaceSSHUserRE = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]{0,31}$`)
+	// workspaceUIDRE is a name of digits only, which reads as a uid.
+	workspaceUIDRE = regexp.MustCompile(`^[0-9]+$`)
 	// workspaceLabelRE is a label's key.
 	workspaceLabelRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9._/-]{0,61}[a-z0-9])?$`)
 )
@@ -47,6 +53,24 @@ const (
 
 // forbiddenTargets are container paths a mount may not cover.
 var forbiddenTargets = []string{"/proc", "/sys", "/dev", "/run/gpuworks-result"}
+
+// DefaultWorkspaceSSHUser is the user a workspace's ssh command logs in as
+// when its create request names none.
+const DefaultWorkspaceSSHUser = "root"
+
+// workspaceSSHUser is the user a create request's ssh command logs in as:
+// DefaultWorkspaceSSHUser when it names none, the name when it is a POSIX
+// user name that does not read as a uid (and is not "." or "..").
+func workspaceSSHUser(name string) (string, error) {
+	if name == "" {
+		return DefaultWorkspaceSSHUser, nil
+	}
+	if !workspaceSSHUserRE.MatchString(name) || workspaceUIDRE.MatchString(name) || name == "." || name == ".." {
+		return "", messages.NewProductError(messages.ErrorWorkspaceSSHUserInvalid,
+			strconv.Quote(name)+" is not a user name to log in with over SSH", map[string]any{"ssh_user": name})
+	}
+	return name, nil
+}
 
 func requestInvalid(field, reason string) error {
 	return messages.NewProductError(messages.ErrorWorkspaceRequestInvalid, field+" is not valid ("+reason+")",

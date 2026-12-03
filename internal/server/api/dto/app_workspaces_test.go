@@ -15,7 +15,7 @@ func TestAppWorkspaceRequestsWire(t *testing.T) {
 		`{"kind":"storage","source_path":"datasets/imagenet","storage_id":3,"target":"/datasets","read_only":true},`+
 		`{"kind":"model","model_id":12,"target":"/models/qwen","read_only":true}],`+
 		`"ports":[{"name":"web","port":8888,"protocol":"http"},{"name":"ssh","port":22,"protocol":"tcp"}],`+
-		`"user":"1000:100","working_dir":"/home/jovyan","labels":{"owner":"alice"},"max_lifetime_seconds":86400}`)
+		`"user":"1000:100","working_dir":"/home/jovyan","labels":{"owner":"alice"},"max_lifetime_seconds":86400,"ssh_user":"jovyan"}`)
 	// Everything but the name and the image is optional.
 	appWire[AppWorkspaceCreateRequest](t, `{"name":"lab","image":"busybox:1.36"}`)
 	appWire[AppWorkspaceStartRequest](t, `{"gpus":{"rule":"count","count":2},"wait":{"timeout_seconds":60}}`)
@@ -39,13 +39,13 @@ func TestAppWorkspaceWire(t *testing.T) {
 		`"env":{"JUPYTER_TOKEN":"t"},"labels":{},"mounts":[{"kind":"data","source_path":"home","target":"/home/jovyan/work","read_only":false}],`+
 		`"ports":[{"name":"web","port":8888,"protocol":"http","host_port":28202,"entry_port":9001},`+
 		`{"name":"ssh","port":22,"protocol":"tcp","host_port":28203,"entry_port":0}],"gpus":{"indexes":[0]},"gpu_indexes":[0],`+
-		`"last_gpu_indexes":[0],"shm_bytes":8589934592,"user":"","working_dir":"","wait":null,"max_lifetime_seconds":0,"stops_at":null,`+
+		`"last_gpu_indexes":[0],"shm_bytes":8589934592,"user":"","working_dir":"","ssh_user":"jovyan","wait":null,"max_lifetime_seconds":0,"stops_at":null,`+
 		`"created_via":"app","created_by":{"id":7,"username":"alice"},"created_at":"2026-12-02T00:00:00Z","updated_at":"2026-12-02T00:01:00Z",`+
 		`"started_at":"2026-12-02T00:00:30Z","stopped_at":null,"activity":{"last_terminal_at":null,"last_tunnel_at":"2026-12-02T00:05:00Z",`+
 		`"last_http_at":null},"snapshot":{"seq":1,"name":"base","description":"","ref":"gpuworks.local/workspace-snapshot:ws-0123456789ab-1",`+
 		`"exclude":[],"state":"succeeded","failure":null,"max_bytes":53687091200,"size_bytes":3221225472,"image_id":42,`+
 		`"started_at":"2026-12-02T00:02:00Z","finished_at":"2026-12-02T00:04:00Z"},`+
-		`"connect":{"ssh_command":"ssh -o ProxyCommand='gpuworks workspace proxy --server https://h:8800 ws-0123456789ab ssh' root@ws-0123456789ab",`+
+		`"connect":{"ssh_command":"ssh -o ProxyCommand='gpuworks workspace proxy --server https://h:8800 ws-0123456789ab ssh' jovyan@ws-0123456789ab",`+
 		`"forward_commands":[{"port":"ssh","command":"gpuworks workspace forward --server https://h:8800 ws-0123456789ab ssh 28203"}]},`+
 		`"actions":["stop","restart","delete","snapshot","open_port","terminal"]}`)
 	appWire[AppWorkspaceStats](t, `{"id":"ws-0123456789ab","state":"running","gpus":[{"index":0,"utilization_percent":87.5,`+

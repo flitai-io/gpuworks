@@ -118,6 +118,10 @@ func (s *Service) CreateWorkspace(ctx context.Context, instanceID string, req dt
 	if req.MaxLifetimeSeconds < 0 || req.MaxLifetimeSeconds > MaxWorkspaceLifetimeSeconds {
 		return dto.AppWorkspace{}, requestInvalid("max_lifetime_seconds", "range")
 	}
+	sshUser, err := workspaceSSHUser(req.SSHUser)
+	if err != nil {
+		return dto.AppWorkspace{}, err
+	}
 	grants, err := wst.AppStorageMountGrants(app.Name)
 	if err != nil {
 		return dto.AppWorkspace{}, err
@@ -155,7 +159,7 @@ func (s *Service) CreateWorkspace(ctx context.Context, instanceID string, req dt
 			ID: id, InstanceID: inst.ID, App: app.Name, Name: req.Name, Description: req.Description, NodeID: node.ID,
 			Desired: proto.WorkspaceDesiredRunning, State: proto.WorkspacePending,
 			Image: body.Image, Command: body.Command, Args: body.Args, Env: body.Env, Labels: labels, Mounts: body.Mounts,
-			Ports: body.Ports, ShmBytes: body.ShmBytes, User: body.User, WorkingDir: body.WorkingDir,
+			Ports: body.Ports, ShmBytes: body.ShmBytes, User: body.User, WorkingDir: body.WorkingDir, SSHUser: sshUser,
 			Cards: cards, WaitDeadline: deadline, MaxLifetimeSeconds: req.MaxLifetimeSeconds,
 			CreatedVia: via, CreatedBy: userID, CreatedAt: now, UpdatedAt: now,
 		},

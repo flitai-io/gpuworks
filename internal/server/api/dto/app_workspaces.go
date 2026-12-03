@@ -20,7 +20,9 @@ import "time"
 // them (the job runs' wait rule). ShmSize is /dev/shm's size in compose
 // form ("8g", "512m"; omitted: the runtime's default). Ports are published
 // on the node's loopback; MaxLifetimeSeconds stops it once it has run that
-// long since its last start (0: never).
+// long since its last start (0: never). SSHUser is the user the
+// ready-to-copy ssh command logs in as (Connect.SSHCommand; omitted:
+// root); the image's SSH server decides whether that user exists.
 type AppWorkspaceCreateRequest struct {
 	Name               string                    `json:"name"`
 	Description        string                    `json:"description,omitempty"`
@@ -38,6 +40,7 @@ type AppWorkspaceCreateRequest struct {
 	WorkingDir         string                    `json:"working_dir,omitempty"`
 	Labels             map[string]string         `json:"labels,omitempty"`
 	MaxLifetimeSeconds int                       `json:"max_lifetime_seconds,omitempty"`
+	SSHUser            string                    `json:"ssh_user,omitempty"`
 }
 
 // AppWorkspaceGPUs asks for whole cards: Indexes names them, or Rule picks
@@ -156,6 +159,7 @@ type AppWorkspace struct {
 	ShmBytes           int64                 `json:"shm_bytes"`
 	User               string                `json:"user"`
 	WorkingDir         string                `json:"working_dir"`
+	SSHUser            string                `json:"ssh_user"`
 	Wait               *AppWorkspaceWait     `json:"wait"`
 	MaxLifetimeSeconds int                   `json:"max_lifetime_seconds"`
 	StopsAt            *time.Time            `json:"stops_at"`

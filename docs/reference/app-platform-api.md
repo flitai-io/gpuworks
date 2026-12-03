@@ -295,7 +295,8 @@
   "user": "1000:100",
   "working_dir": "/home/jovyan",
   "labels": {"owner": "alice", "template": "pytorch"},
-  "max_lifetime_seconds": 86400
+  "max_lifetime_seconds": 86400,
+  "ssh_user": "jovyan"
 }
 ```
 
@@ -315,6 +316,7 @@
 | `ports` | 否 | 至多 16 个，见[端口](#端口) |
 | `user` | 否 | `uid` 或 `uid:gid`（数字）；省略用镜像的 |
 | `working_dir` | 否 | 容器内的绝对路径；省略用镜像的 |
+| `ssh_user` | 否 | `connect.ssh_command` 登录用的用户名；省略为 `root`。POSIX 用户名：字母、数字、`.`、`_`、`-`，不以 `-` 开头、不全是数字、1–32 个字符（否则 400 `WORKSPACE_SSH_USER_INVALID`，参数 `ssh_user`）。平台只把它写进命令，镜像里的 SSH 服务是否接受这个用户由镜像决定；创建后不能改 |
 | `labels` | 否 | 应用自己的元数据，键是小写的 `[a-z0-9._/-]`（至多 63 字符），值至多 255 字节，至多 32 个；平台不读它们，`PATCH` 可改 |
 | `max_lifetime_seconds` | 否 | 从最近一次启动算起运行满这么久就由平台停止（停止原因 `WORKSPACE_LIFETIME_EXCEEDED`）；0 或省略表示不限，上限 30 天 |
 
@@ -410,6 +412,7 @@
   "shm_bytes": 8589934592,
   "user": "1000:100",
   "working_dir": "/home/jovyan",
+  "ssh_user": "jovyan",
   "wait": null,
   "max_lifetime_seconds": 86400,
   "stops_at": "2026-12-03T09:14:05Z",
@@ -422,7 +425,7 @@
   "activity": {"last_terminal_at": null, "last_tunnel_at": "2026-12-02T10:02:00Z", "last_http_at": "2026-12-02T10:05:00Z"},
   "snapshot": null,
   "connect": {
-    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b",
+    "ssh_command": "ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' jovyan@ws-3f2a9c0d1e4b",
     "forward_commands": [
       {"port": "ssh", "command": "gpuworks workspace forward --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh 28306"}
     ]
@@ -439,6 +442,7 @@
 | `last_gpu_indexes` | 上次占的卡：再次启动时按规则选卡会优先选它们，没有变化就不用重新绑定 |
 | `wait` | 等卡时 `{since, deadline, reason}`，`reason` 是现在为什么占不到（读时算出，`code` 为 `WORKSPACE_CARDS_BUSY`）；否则 `null` |
 | `stops_at` | 有 `max_lifetime_seconds` 且在运行时，平台将停止它的时刻 |
+| `ssh_user` | `connect.ssh_command` 登录用的用户名（创建时给出的，省略为 `root`；之前创建的工作空间都是 `root`） |
 | `created_by` | 代表的账号（见[代表谁](#共同规则)）；没有时 `null` |
 | `activity` | 经平台的最近使用：终端、tcp 隧道、http 入口，各至多 1 分钟的误差，从未用过为 `null`。应用据此实现自己的闲置策略 |
 | `snapshot` | 最近一次快照，见[快照](#快照)；从未拍过为 `null` |
@@ -607,6 +611,7 @@
 | `WORKSPACE_NOT_FOUND` | 404 | `id` |
 | `WORKSPACE_NAME_INVALID` | 400 | `name` |
 | `WORKSPACE_NAME_TAKEN` | 409 | `name` |
+| `WORKSPACE_SSH_USER_INVALID` | 400 | `ssh_user` |
 | `WORKSPACE_REQUEST_INVALID` | 400 | `field`、`reason` |
 | `WORKSPACE_IMAGE_INVALID` | 400 | `image` |
 | `WORKSPACE_MOUNT_INVALID` | 400 | `target`、`reason` |

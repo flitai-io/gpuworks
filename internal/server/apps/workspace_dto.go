@@ -36,7 +36,7 @@ func (s *Service) workspaceDTO(ws approw.Workspace, n *names) dto.AppWorkspace {
 		Image: ws.Image, Command: nonNil(ws.Command), Args: nonNil(ws.Args), Env: map[string]string{}, Labels: map[string]string{},
 		Mounts: mountsDTO(ws.Mounts), Ports: []dto.AppWorkspacePort{}, GPUIndexes: []int{}, LastGPUIndexes: nonNilInts(ws.LastCards),
 		GPUs:     dto.AppWorkspaceGPUs{Indexes: ws.Cards.Indexes, Rule: ws.Cards.Rule, Count: ws.Cards.RuleCount},
-		ShmBytes: ws.ShmBytes, User: ws.User, WorkingDir: ws.WorkingDir, MaxLifetimeSeconds: ws.MaxLifetimeSeconds,
+		ShmBytes: ws.ShmBytes, User: ws.User, WorkingDir: ws.WorkingDir, SSHUser: sshUserOf(ws), MaxLifetimeSeconds: ws.MaxLifetimeSeconds,
 		CreatedVia: ws.CreatedVia, CreatedAt: ws.CreatedAt, UpdatedAt: ws.UpdatedAt, StartedAt: ws.StartedAt, StoppedAt: ws.StoppedAt,
 		Activity: dto.AppWorkspaceActivity{LastTerminalAt: ws.LastTerminalAt, LastTunnelAt: ws.LastTunnelAt, LastHTTPAt: ws.LastHTTPAt},
 		Connect:  dto.AppWorkspaceConnect{ForwardCommands: []dto.AppWorkspaceForwardCommand{}},
@@ -206,9 +206,18 @@ func workspaceConnect(ws approw.Workspace, server string) dto.AppWorkspaceConnec
 		ssh = &tcp[0]
 	}
 	if ssh != nil {
-		out.SSHCommand = "ssh -o ProxyCommand='" + sprintf(base, "proxy", ssh.Name) + "' root@" + ws.ID
+		out.SSHCommand = "ssh -o ProxyCommand='" + sprintf(base, "proxy", ssh.Name) + "' " + sshUserOf(ws) + "@" + ws.ID
 	}
 	return out
+}
+
+// sshUserOf is the user a workspace's ssh command logs in as: the one it
+// was created with, root when it names none.
+func sshUserOf(ws approw.Workspace) string {
+	if ws.SSHUser == "" {
+		return DefaultWorkspaceSSHUser
+	}
+	return ws.SSHUser
 }
 
 func sprintf(format, a, b string) string {

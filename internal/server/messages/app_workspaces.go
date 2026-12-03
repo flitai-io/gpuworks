@@ -30,6 +30,7 @@ var WorkspaceHTTPStatus = map[string]int{
 	ErrorWorkspaceSnapshotRunning:           http.StatusConflict,
 	ErrorWorkspaceImageInvalid:              http.StatusBadRequest,
 	ErrorWorkspaceRequestInvalid:            http.StatusBadRequest,
+	ErrorWorkspaceSSHUserInvalid:            http.StatusBadRequest,
 	ErrorAppPlatformWorkspacesNotPermitted:  http.StatusForbidden,
 	ErrorAppStorageGrantInvalid:             http.StatusBadRequest,
 	ErrorAppInstanceHasWorkspaces:           http.StatusConflict,
@@ -108,6 +109,10 @@ const (
 	ErrorWorkspaceImageInvalid = "WORKSPACE_IMAGE_INVALID"
 	// ErrorWorkspaceRequestInvalid: {field} is not valid ({reason}).
 	ErrorWorkspaceRequestInvalid = "WORKSPACE_REQUEST_INVALID"
+	// ErrorWorkspaceSSHUserInvalid: {ssh_user} is not a user name to log
+	// in with over SSH (POSIX: letters, digits, '.', '_' and '-', not
+	// starting with '-', not all digits, 1-32 long).
+	ErrorWorkspaceSSHUserInvalid = "WORKSPACE_SSH_USER_INVALID"
 	// ErrorAppPlatformWorkspacesNotPermitted: instance {name} does not
 	// declare x-gpuworks.platform: [workspaces].
 	ErrorAppPlatformWorkspacesNotPermitted = "APP_PLATFORM_WORKSPACES_NOT_PERMITTED"

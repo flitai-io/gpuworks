@@ -295,7 +295,7 @@ func (s *Store) CreateAppWorkspace(in approw.NewWorkspace) (approw.Workspace, er
 		row := AppWorkspace{
 			ID: w.ID, InstanceID: w.InstanceID, App: w.App, Name: w.Name, Description: truncate(w.Description, 512), NodeID: w.NodeID,
 			Desired: proto.WorkspaceDesiredRunning, State: state, Generation: 1, Binding: 1,
-			Image: truncate(w.Image, 512), ShmBytes: w.ShmBytes, User: w.User, WorkingDir: w.WorkingDir,
+			Image: truncate(w.Image, 512), ShmBytes: w.ShmBytes, User: w.User, WorkingDir: w.WorkingDir, SSHUser: w.SSHUser,
 			GPURule: w.Cards.Rule, GPURuleCount: w.Cards.RuleCount, MaxLifetimeSeconds: w.MaxLifetimeSeconds,
 			CreatedVia: via, CreatedBy: w.CreatedBy, CreatedAt: now, UpdatedAt: now,
 		}
