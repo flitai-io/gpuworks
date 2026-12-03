@@ -161,6 +161,7 @@ kubectl -n <namespace> logs ds/gpuworks-agent
 | agent Pod 在运行，但节点不出现，agent 日志反复连接失败 | `kubectl -n <namespace> logs ds/gpuworks-agent` 里的连接错误；节点上能否访问「管理节点接入地址」 | 地址必须是集群节点能解析、能访问的（agent 用节点自己的 DNS，不能写集群内的 Service 名；agent 主动外连，不需要节点入站端口）。地址在条目创建后不能改，要改就删掉条目重建，见[接入](connect-kubernetes.md#接入)；连通性的通用检查见上一节 |
 | agent Pod 在运行、已连上 server，但节点不出现，或出现后又消失 | `describe pod <agent-pod>` 的 Events 里有 Warning `GpuworksEnrollRefused`：注册被拒绝，事件里写明原因（`node_taken`、`unknown_token`、`other_cluster`）和处理办法；没有这条事件、日志里也没有拒绝时，多半是节点没有受支持的加速卡，agent 待命不注册 | `node_taken`：同集群的另一个条目占着这个节点，等它在该节点离线超过 15 分钟，或调整两个条目的节点选择器；`unknown_token`：接入令牌被吊销，重新创建条目；`other_cluster`：令牌属于另一个集群。详见[加速卡厂商：自动识别](connect-kubernetes.md#加速卡厂商自动识别)。事件需要 manifest 的 Role 里有 `events` 的 `create`，旧 manifest 重新应用后才有，没有时只是看不到事件 |
 | 节点在线，GPU 设备上有「GPU 设备为软隔离」标签 | 节点详情「基础信息」里的标签和下面的原因、命令 | 不是故障：集群用 HAMi 等 device plugin 取代了 NVIDIA 的，NVIDIA 容器工具包又处在 CDI 模式，实例能跑，但 Pod 看得到节点的全部 GPU 设备、只有 CUDA 被 `CUDA_VISIBLE_DEVICES` 限制。需要严格隔离时按标签里的命令改，见[加速卡厂商：自动识别](connect-kubernetes.md#加速卡厂商自动识别) |
+| 节点在线，但被平台停止调度，悬停「已停止调度」说 agent 连不上容器运行时（`runtime_unreachable`）或运行时没能准备好（`runtime_setup_failed`）；新部署评估为 `node_cordoned`，节点上的实例提示无法启动、检查或删除，删除一直停在「删除中」 | agent 日志里的 `kube runtime unavailable` 及其错误：`runtime_unreachable` 是连不上 API server 或它返回 5xx / 429（在节点上试 `kubectl get --raw /readyz`，或 `curl -k https://<API server>/readyz`）；`runtime_setup_failed` 是 API server 拒绝（如 403，ServiceAccount 的 RBAC 不全）、API server 的证书 Pod 不信任、Pod 缺 `GPUWORKS_KUBE_*` 环境变量、kubelet 用的不是 containerd，或准备主机工具失败 | 两种情况 agent 都一直在重试（间隔从 5 秒翻倍到 1 分钟，带随机抖动），探测通过后自动重启并装上运行时，下一次上报平台自动恢复调度，等待中的删除随之完成，不用手动重启。`runtime_unreachable`：恢复集群的 API server。`runtime_setup_failed`：按日志里的错误修好（RBAC 随 manifest 下发，重新应用即可）；缺环境变量时要重新应用 manifest，Pod 重建后才生效。运行时恢复之前删除不会被确认，因为 Pod 可能还在不通的 API 后面运行；确定节点上已没有该实例的 Pod 时，可以强制删除部署 |
 | 实例起来了，但经网关访问不通、端口像被「吃掉」，或集群里有 NodePort 服务 | 条目的引擎端口段（默认 `40000-42767`）是否与集群的 NodePort 范围（默认 `30000-32767`，由 API server 的 `--service-node-port-range` 决定）重叠 | kube-proxy 会把发往本机地址的 NodePort 流量转走。编辑条目改引擎端口段，保存后立即生效，已在跑的实例保持原端口、之后分配的端口用新范围，保存响应会列出落在新范围之外的运行中实例（`KUBE_ENGINE_PORTS_OUTSIDE`），见[接入](connect-kubernetes.md#接入)与[修改集群条目](connect-kubernetes.md#修改集群条目) |
 
 修好后确认节点出现在「计算节点」页且在线。以上都对不上时，保留 `describe pod` 的 Events 与 agent 日志，见本页末尾「仍未解决？」。
@@ -545,6 +546,8 @@ socket 属于本机自己的组（如 gid 999），目录服务里的同名组�
 指定了运行时（或昇腾节点）而运行时给不了容器加速卡时（`gpu_plugin_missing` / `gpu_runtime_unconfigured`），
 平台会自动停止该节点的调度：节点列表里「已停止调度」标记悬停可看原因，节点详情的「运行时插件」一行标出缺失的插件并可复制安装命令；
 原因没解决就手动恢复调度时，界面会先警告该原因，下一次上报时平台还会再次停止调度；
+
+指定的运行时根本没起来时（如 Kubernetes 节点连不上 API server），agent 上报 `runtime_unreachable` 或 `runtime_setup_failed`，平台同样停止调度，处理见 [Kubernetes 节点不加入或不上线](#kubernetes-节点不加入或不上线)。
 
 原因消失（插件装好，或 agent 换到不需要插件的运行时）后的第一次上报，平台自动恢复调度。
 平台记录停止调度是谁设的，只解除自己设的：运维手动停止的节点（包括在平台停止之后又手动停止的）不会被自动恢复。
@@ -1081,6 +1084,8 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 |---|---|---|
 | `AUTOMATIC_PLACEMENT_STALE` | 409 | 评估之后资源被占走或节点不再满足节点条件；重新评估 |
 | `NODE_REQUIREMENTS_UNMET` | 400 | 所选节点不满足部署的节点条件；`params.detail` 写明哪个键、要求哪些值 |
+| `PLACEMENT_GPU_DUPLICATE` | 400 | `placement.gpus`（或多机、PD 单元的 `gpus`）里同一张卡写了两次（`params.field` 为第二次出现的路径，`params.gpu` 为卡号）。每张卡只写一次 |
+| `PLACEMENT_PARALLEL_CARDS_MISMATCH` | 400 | 写了 TP 又用 `placement.gpus` 钉了卡，并行度与钉的卡对不上（`params.field` 为 `placement.tp`，另有 `tp`、`pp`、`dp`、`gpus`、`nnodes`、`required`、`pinned`）：多机时 TP×PP×DP 必须等于每节点钉的卡数 × 节点数；单机时一个副本的 TP×PP×DP 不能超过钉的卡数（多钉的卡可以备用）。改并行度或钉的卡，或不写 TP 由钉的卡推出 |
 | `PLACEMENT_GPU_NOT_ON_NODE` | 400 | 创建、编辑或评估写的 GPU 序号在所选节点上没有（`params.node`、`params.gpu_index`、`params.node_gpus`）；序号只对一台节点有意义，换节点后重新选卡或不指定卡 |
 | `UNIT_PLACEMENT_NONE` | 409 | 自动放置的多机或 PD 请求（创建、评估、扩容）现在没有一组节点放得下；`params` 给出节点总数 `nodes`，以及各项检查排除的台数：`unmet`（不满足节点条件）、`cordoned`（已停止调度）、`offline`、`busy`（空闲卡不够）、`no_network`（没有可用的计算网络），`largest` 是最大的一组有几台。按最大的一项补齐条件，或改手动指定节点 |
 | `AUTO_PLACEMENT_TP_REQUIRED` | 400 | 自动放置的多机请求没写 `placement.tp`，平台不知道每台节点要几张空闲卡；填 TP（和 PP） |
@@ -1093,6 +1098,9 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `ACQUISITION_CANDIDATE_STALE` | 400 / 409 | 请求指定的保存存储已不存在或不再存有模型，或所选权重来源已不在模板里；重新评估，服务端不会替换 |
 | `MODEL_SOURCE_UNAVAILABLE` | 409 | 本地模型在目标节点没有可用来源，或来源校验失败；查看错误详情，不将它等同于公网下载超时 |
 | `TEMPLATE_MODEL_MISMATCH` | 400 | 模板部署指定的模型（`params.model_id`）的仓库 ID 与模板任何一个权重来源都对不上（`params.repo_id`、`params.revision` 是模板解析出的来源）；平台不会改用别的模型。选该仓库的模型；本地模型可在模型详情里把来源 ID 改成模板的仓库 ID |
+| `IMAGE_DRIVER_TOO_OLD` | 400 | 平台自家的 CUDA 镜像（`params.image`，`params.framework_version`）要求 NVIDIA 驱动不低于 `params.minimum_driver`，节点 `params.node` 上报的是 `params.driver`，镜像在那里起不来，评估、创建或编辑在拉镜像之前拒绝。升级节点驱动，或换满足要求的节点；确需在旧驱动上运行（例如自行启用了前向兼容库）时，把镜像推到自己的仓库、以自己的引用登记，或填写目录之外的地址，回到告警；同一个引用不能改登记 |
+| `IMAGE_DRIVER_COMPATIBILITY` | 警告 | 节点驱动 `params.driver` 不满足镜像 framework 版本的要求 `params.driver_requirement`；平台只提示，不阻止 |
+| `IMAGE_DRIVER_UNVERIFIED` | 警告 | 自动选出的镜像（`params.framework` `params.framework_version`）无法与节点驱动对照：驱动或版本没有上报，或没有覆盖这一组合的兼容规则。平台只提示；在节点上确认驱动版本后再部署 |
 | `TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH` | 警告 | 该模板的档位会在容器内修补引擎，补丁按它自己镜像（`params.image`）的源码编写；所选镜像（`params.requested`）可能被补丁拒绝而启动失败。平台只警告不阻止；除非确认补丁适用于该镜像，否则请用模板自带的镜像 |
 | `MANUAL_COMMAND_RANK_BLIND` | 400 | 多机或 PD 部署的手工命令由所有 rank 共用，却没有引用能区分 rank 的变量（`params.missing` 列出缺少的变量名）。多机要引用 `${GPUWORKS_NODE_RANK}` 或 `${GPUWORKS_HEADLESS}`，PD 要引用 `${GPUWORKS_PD_ROLE}`；从部署页「编辑命令文本」得到的脚本初稿已经引用。已存下的部署不受影响 |
 | `COMMAND_OVERRIDE_RANK_BLIND` | 400 | 多机或 PD 部署在 `engine` 或 `image-entry` 模式下覆盖了 Cmd：这段参数会原样交给每个 rank，没有变量能区分它们。清空 Cmd 覆盖，或改用手工命令。 |
@@ -1125,6 +1133,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `insufficient_disk` / `insufficient_runtime_disk` | 权重盘 / 运行时盘不足 |
 | `insufficient_managed_dir_disk` | 节点存放托管目录的磁盘放不下模板 `dirs` 声明的上限加磁盘保留空间（同盘时含权重与镜像）；参数给出需要、可用、目录、保留与路径，见[托管的可写目录](../reference/inference-catalog-spec.md#dirs托管的可写目录) |
 | `RUNTIME_UNAVAILABLE` / `serving_unavailable` | 节点没有容器运行时 / 没有可承担服务流量的网络 |
+| `image_driver_too_old` | 节点的 NVIDIA 驱动（`driver`）低于部署所用 CUDA 镜像的下限（`minimum_driver`，参数另有 `image`、`framework_version`、`node`）。平台自家镜像不会放到这样的节点上，固定在它上面的副本（单机副本、多机与 PD 已指定节点的 rank、原地恢复）带这个原因等待，不再拉镜像后反复失败；升级驱动后自动继续。用户登记的镜像只在没有任何满足下限的节点时才放上去（满足下限的节点忙时等它） |
 | `image_source_forbidden` | 节点适用的拉取来源规则让镜像无处可拉（参数 `node`、`image`），见[镜像拉取失败](#镜像拉取失败) |
 | `partition_unavailable` | 需要 dGPU 后端但节点没有就绪的，见 dGPU 一节 |
 
@@ -1276,7 +1285,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 平台通过 controller 重建实例，容器使用 `--restart no`，不依赖 Docker 重启策略。
 每个 unit 最多尝试 3 次，新尝试距上次尝试创建至少 15 秒；每次使用新 UUID，并保留旧失败记录。
 启动前因主机端口被别的进程占用而被拒绝（`ENGINE_PORT_REFUSED`，此时什么都没有启动）的尝试例外：立即换端口重试，最早的 10 次不计入这 3 次。
-预算用尽时产生 `UNIT_RETRY_EXHAUSTED`（`params` 含 `attempts`、`reason`），不再自动重建。
+预算用尽时产生 `UNIT_RETRY_EXHAUSTED`（`params` 含 `attempts`、`reason`，以及最新一次失败的结构化原因 `failure`），不再自动重建。部署详情顶部的放弃重试提示按这个失败码以界面语言写出原因，与实例面板一致。
 
 处理原因后，调用 `POST /api/v1/deployments/{id}/units/retry`，body 为 `{"role":"","index":0}`（普通部署 `role` 为空）。
 
@@ -1440,6 +1449,28 @@ server 停机错过的计划只补 12 小时内最新的一次。计划的 `next
    **不会**悄悄退回 TCP。
 4. HCA 选错或链路有错误计数：看 `gpuworks_node_rdma_events_per_sec` 的 `link_downed`、`symbol_error` 等。
 5. 节点列表不合法或有节点离线：`DISTRIBUTED_NODE_COUNT`（`node_uuids` 数量须等于 `nnodes`）、`DISTRIBUTED_DUPLICATE_NODE`、`DISTRIBUTED_NODE_OFFLINE`。
+6. 一个副本的节点跨了 GPU 厂商：创建、评估和修改节点列表返回 `DISTRIBUTED_VENDOR_MISMATCH`，修改副本列表返回 `REPLICA_UNIT_VENDOR_MISMATCH`。
+   参数写明哪个 rank、哪台节点、两边各是什么厂商。各厂商的集合通信库不同，这样的组起不来，换成同一厂商的节点。
+7. 同一厂商、不同 GPU 架构（例如 H20 与 RTX 3090）：评估给出 `DISTRIBUTED_ARCH_MIXED` 提醒，不拦截。
+   跨架构的张量并行已知会卡在引擎初始化：vLLM 0.34 上 sm_86 的 rank 打印 `SymmMemCommunicator: Device capability 8.6 not supported`，
+   sm_90 的 rank 一直等它，leader 停在 `waiting for engine health … result=connection_refused`，直到启动超时才失败。
+   换成同一架构的节点，或只用流水线并行切分模型。
+
+### 多机启动时 leader 一直等待健康检查
+
+**现象**：follower 已显示「容器已启动」，leader 停在 `waiting for engine health … result=connection_refused` 很久；
+leader 日志每 60 秒打印一行 `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds`。
+
+**说明**：follower 的「容器已启动」只表示它的容器在运行，不表示整组就绪；整组就绪看 rank 0 的健康检查。
+`shm_broadcast` 这一行是 vLLM 的 INFO 日志：rank 0 要广播下一步，而某个 rank 还在编译或捕获 CUDA graph，没读走上一块。
+它不是共享内存不够，调大 `/dev/shm` 或改 `--ipc=host` 不会改变它。
+
+**确认与处理**
+
+- 打开各 rank 的日志，找最慢的那个：它通常还在 `torch.compile` 或 `Capturing CUDA graphs`。多机时 CUDA graph 的每个尺寸都要跨节点通信，比单机慢得多。
+- 对比同一模型在该节点上单机启动的耗时。单机也慢时是节点本身的问题（GPU 状态异常、驱动不响应），先修节点。
+- 需要缩短启动时间时，打开 `enforce_eager` 跳过 CUDA graph 捕获。
+- 在启动超时之内仍在推进就继续等；超时后整代失败，失败原因会附上其他 rank 最后的输出，按其中的报错处理。
 
 ## 反代后流式输出被攒批，或长请求被截断
 

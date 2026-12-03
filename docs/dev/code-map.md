@@ -82,7 +82,7 @@
 - `prepobs`：叶子包，模型准备的内存观测（有界、过期、不落库）：hub 持有 agent 复制进度帧（`Copies`，按会话作废、按节点反向索引），controller 持有缓存淘汰阶段（`Phases`）。controller 另记实际选中的准备节点（`controller/preparation_view.go`）；`planning.PrepareModelView` 把这些与持久化的模型文件状态归约成部署的准备视图，API 经 `Deps.Preparation`（`deployment.ModelPreparation`） 读取。失败缓存复制的重试由 `controller.RetryCacheCopy` 编排。
 - `acquisition`：部署页展示用的纯函数 resolver，只列出已持有模型的存储（`present`）、节点取模型时可保存到的存储（`targets`）与模板的权重来源（`providers`），不做选择、不做 I/O；镜像和模型怎么到达节点由节点启动时按拉取设置决定，不在这里（ADR 0048）。逐节点预估（`nodes`）在 evaluate 里由 `planning` 算出。
 - `inferencecatalog`：ADR 0009 扁平目录（原始模型 + 可执行 spec 列表）、`inferencecatalog/seed`（内置包）、`inferencecatalog/packages`（内容寻址包仓库，DB 只存 digest/投影）。
-- `chipmatch` / `hardwarecatalog` / `placement` / `partitioncap`：spec GPU 谓词与上报硬件事实匹配、假想规划用静态加速卡目录、spec 内嵌 Starlark 拓扑 resolver（确定性、无 I/O、硬限额）、dGPU 能力推导（status/reason 文本唯一产地）。
+- `chipmatch` / `hardwarecatalog` / `placement` / `partitioncap`：spec GPU 谓词与上报硬件事实匹配、假想规划用静态加速卡目录、spec 内嵌 Starlark 拓扑 resolver（确定性、无 I/O、硬限额），以及部署请求与存储列共用的放置文档 `placement.Document`（钉卡、并行度、PD 与多机副本形状，请求严格解码、存量行宽松读；规则在 `planning`）、dGPU 能力推导（status/reason 文本唯一产地）。
 - `messages`：语言中立 ProductError（稳定 code + 插值参数 + 英文 fallback），人类可读文本归客户端 locale。
 - `webterm`：web 终端会话策略（kill switch、并发上限、空闲超时、审计）。
 - `agentbin`：构建时将所选平台的原始 agent 保存在 `bin/dl/`，首个平台作为 zstd 基准，其余平台存为差分。Server 启动时按发布清单校验并准备完整文件，缓存按清单隔离。节点下载和升级继续读取完整 agent。同一构建的完整 Agent 可放入 `<data>/dl/` 恢复损坏的平台；自定义覆盖包的升级仍需随附清单。
@@ -99,7 +99,7 @@
 - `enrollment`：成员加入用的注册协议客户端与目录、成员关系的线上类型。成员生命周期（关闭态成员、业务代际、材料复制与证明、业务门）在 `app` 的 `dqlite` 标签文件里；成员侧命令与三成员安装器在 `cli`。
 - `distribution`：发布通道客户端（ADR 0040）：签名信封与索引 schema、同时请求所有发布源取第一个验签通过的索引、文件按 sha256 校验并换源续传；发布方通知 `notices.json` 的 schema、校验、本地匹配与拉取（`notices.go`，ADR 0054）；默认源与信任公钥是包内常量。只依赖标准库（`check-architecture` 守护），selfinstall 与 api 共用。
 - `diagnostics`：远程排查。调试采集（server 与所选节点的 debug 会话、所选部署请求原文的记录，一次一个、按时长与大小自动结束）与诊断信息收集（时间范围内的日志、调试采集文件、节点诊断与脱敏的数据库快照打包下载）；数据源由 `app/diagnostics_sources.go` 提供，`gpuworks support-bundle` 走同一套收集。控制面集群上一次收集覆盖每个成员（`bundle_members.go`、`member_part.go`）：成员各自从本机目录交出日志、角色记录与卡顿报告，经 enrollment 监听上的成员认证路由 `/_cluster/diagnostics` 取回（`app/cluster_diagnostics.go`），不依赖数据库与 leader。
-- `hostidentity`：管理 server 所在机器的身份事实（系统 UUID、主板序列号、machine-id、根文件系统 UUID）：直接读取，root 才能读的两项由 systemd 以 root 运行的 `gpuworks host-identity` 写进 `/run/gpuworks/host-identity.json` 补齐（安全写入也在这里）；`app.Host.HostIdentity`、插件的 `POST /host/v1/host-identity` 与诊断信息收集读它，原始值不出 server。
+- `hostidentity`：管理 server 所在机器的身份事实（系统 UUID、主板序列号、machine-id、根文件系统 UUID）：直接读取，root 才能读的两项由 systemd 在启动前以 root 用 `install` 复制进单元自己的 `/run/gpuworks/host-identity.<单元>/` 的副本补齐（源路径与副本文件名的表、副本目录的规则也在这里，核心安装钩子按它渲染 drop-in）；`app.Host.HostIdentity`、插件的 `POST /host/v1/host-identity` 与诊断信息收集读它，原始值不出 server。
 - `usagereport`：用户体验改进计划（ADR 0054，字段见 `docs/reference/usage-report.md`）：叶子包，日报结构与裁剪、进程内计数器（API 路由/错误码/panic、登录、agent 连接问题，由 `api.countUsage` 中间件与 hub 写入）、SLS WebTracking 与 Cloudflare 收集端的发送、每日发送时刻，以及检查更新附带的装机规模 `FleetReport`；库侧日汇总是 `store/usage_report.go`，调度与组装在 `app/usage_report.go`，通知铃铛服务在 `app/notices.go`。
 - `kubemanifest`：叶子包，Kubernetes 集群接入 manifest（Namespace、RBAC、Secret、PriorityClass、agent DaemonSet）的纯函数渲染；集群接入与 enroll 接口在 `api/kube.go`，离开集群的节点回收在 `app/kube_nodes.go`（ADR 0052）。
 - `slurmcluster`：Slurm 集群条目的用例，从 HTTP handler 里搬出：条目视图（节点数、GPU 节点数、缺失节点及原因、状态与卡住判断、等待原因、删除阻断，每类查询对所有条目只读一次）、agent 上报节点名单的处理（按摘要判断，每条目最多一分钟写一次，同一条目的上报逐个处理）、平台代执行接入用的一次性地址码、平台看到的接入过程。这些都只在内存里，`Memory.Forget` 一次清掉一个条目的全部；api 只做解码、调用与转成 DTO，云账号来源与可执行的操作仍在 api。

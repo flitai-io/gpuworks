@@ -257,20 +257,6 @@ func (h *Hub) SessionCount() int {
 	return len(h.sessions)
 }
 
-// DropSessions closes every live agent session. Their agents dial again; a
-// control-plane member that stopped leading uses it so they reach the leader.
-func (h *Hub) DropSessions() {
-	h.mu.RLock()
-	sessions := make([]*Session, 0, len(h.sessions))
-	for _, session := range h.sessions {
-		sessions = append(sessions, session)
-	}
-	h.mu.RUnlock()
-	for _, session := range sessions {
-		session.Close()
-	}
-}
-
 // DialAgentWithSecret connects to an agent running in server_dial listen mode,
 // proving knowledge of the install token that the agent was started with.
 func (h *Hub) DialAgentWithSecret(ctx context.Context, addr, secret string) error {
@@ -338,7 +324,7 @@ func (h *Hub) dialAgentWithSecret(ctx context.Context, addr, secret string, tcpT
 		return ctx.Err()
 	}
 	if sess.NodeUUID != "" {
-		if err := h.store.SetNodeServerDialAddress(sess.NodeUUID, addr); err != nil {
+		if err := h.store.FillNodeServerDialAddress(sess.NodeUUID, addr); err != nil {
 			h.log.Warn("persist server_dial address failed", "node", sess.NodeUUID, "addr", addr, "err", err)
 		}
 	}
@@ -471,11 +457,15 @@ func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remo
 		// go-yamux does not flush queued frames on Close; give the agent a
 		// chance to read the reject/smoke reply written during handshake.
 		sess.flushCtrlBeforeClose()
+		sess.markClosed() // a lane already attached ends with it (watchData)
 		h.deregister(sess)
 		_ = ysess.Close()
 		return nil, nil, err
 	}
+	// Every ctrl teardown passes here or through the read loop; both mark
+	// the session closed, which ends its data lane (watchData).
 	cleanup := func() {
+		sess.markClosed()
 		h.deregister(sess)
 		_ = ysess.Close()
 		_ = netConn.Close()
@@ -513,7 +503,7 @@ func (h *Hub) register(s *Session) {
 	h.mu.Lock()
 	old := h.sessions[s.NodeUUID]
 	if old != nil {
-		old.Close()
+		old.closeRetiringData(retireSessionReplaced) // lane_retire.go
 	}
 	h.sessions[s.NodeUUID] = s
 	h.noteReplacedLocked(s, old)

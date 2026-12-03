@@ -28,7 +28,8 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.errs.add("target_vendor", productError(messages.ErrorTargetVendorInvalid, "target_vendor is not supported", map[string]any{"vendor": r.statedVendor}))
 	}
 	if r.targetVendor == "" {
-		r.targetVendor = planning.RequirementVendor(r.reqs)
+		// As on create: a named node's vendor is the target's.
+		r.targetVendor = planning.RequirementVendor(planning.WithNodeVendor(r.reqs, r.profileNode))
 	}
 	hardware := nodeTemplateHardware(r.profileNode)
 	// An explicitly named spec is a complete execution contract and resolves
@@ -46,7 +47,7 @@ func (r *evaluateState) resolveTemplate() bool {
 		return false
 	}
 	r.errs.add(fieldPDPlacement, checkPDSpec(r.selection, placementPD(r.req)))
-	preserveEngineModelName(r.req)
+	trimServedName(r.req)
 	// The mounts the request states are judged against the assembled launch's
 	// own rules here, so the form learns about a duplicate or nested target at
 	// the same moment it learns everything else about the draft.

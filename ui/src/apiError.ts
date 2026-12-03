@@ -111,6 +111,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
   if (error.code === "PINNED_GPUS_TOO_FEW" && Array.isArray(params.gpus)) params.gpus = params.gpus.join(", ");
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
+  if (error.code === "BENCHMARK_DATASET_TOO_LARGE") {
+    // Sizes for a reader: the same formatter every byte count on the page uses.
+    if (typeof params.bytes === "number") params.bytes = formatBytes(params.bytes, { maxUnit: "MiB" });
+    if (typeof params.limit === "number") params.limit = formatBytes(params.limit, { maxUnit: "MiB" });
+  }
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }
@@ -126,11 +131,18 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   return text;
 }
 
-const placementChecks = ["unmet", "cordoned", "offline", "busy", "no_network", "ucx_netlink_hang"] as const;
+const placementChecks = ["unmet", "cordoned", "offline", "busy", "no_network", "ucx_netlink_hang", "image_driver_too_old"] as const;
 
-// The first few nodes left out for a kernel that hangs UCX, as the server names them.
-function ucxNetlinkNames(params: Record<string, unknown>): string {
-  const names = params.ucx_netlink_nodes;
+// The first few nodes a check left out, as the server names them: those whose
+// kernel hangs UCX, or whose driver is below the image's floor.
+const placementCheckNames: Partial<Record<(typeof placementChecks)[number], string>> = {
+  ucx_netlink_hang: "ucx_netlink_nodes",
+  image_driver_too_old: "image_driver_too_old_nodes",
+};
+
+function placementNames(params: Record<string, unknown>, check: (typeof placementChecks)[number]): string {
+  const key = placementCheckNames[check];
+  const names = key ? params[key] : undefined;
   return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string").join(", ") : "";
 }
 
@@ -141,7 +153,7 @@ function ucxNetlinkNames(params: Record<string, unknown>): string {
 export function placementShortfall(t: APIErrorTranslator, params: Record<string, unknown>): string {
   const parts = placementChecks
     .filter((check) => Number(params[check]) > 0)
-    .map((check) => t(`placementShortfall.${check === "busy" && params.per_rank != null ? "busyPerRank" : check}`, { n: params[check], per_rank: params.per_rank, names: ucxNetlinkNames(params) }));
+    .map((check) => t(`placementShortfall.${check === "busy" && params.per_rank != null ? "busyPerRank" : check}`, { n: params[check], per_rank: params.per_rank, names: placementNames(params, check), minimum_driver: params.minimum_driver }));
   if (params.largest != null) parts.push(t("placementShortfall.largest", { n: params.largest }));
   return parts.join(" · ");
 }

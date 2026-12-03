@@ -75,7 +75,7 @@ const (
 func LaneFor(kind string) string {
 	switch kind {
 	case StreamPeerRelaySend, StreamPeerRelayReceive, StreamLogtail, StreamTunnel, StreamModelRead, StreamModelWrite, StreamImageRead, StreamImageWrite, StreamLargeFileRead, StreamAgentUpgrade,
-		StreamStorageUpload, StreamStorageDownload, StreamDiagnosticsRead, StreamTelemetry:
+		StreamStorageUpload, StreamStorageDownload, StreamDiagnosticsRead, StreamTelemetry, StreamLaneRetire:
 		return LaneData
 	default:
 		return LaneCtrl
@@ -263,6 +263,9 @@ type Hello struct {
 	// HostSystemUUID is the host's firmware system UUID, normalized with
 	// NormalizeHostSystemUUID (see host_system_uuid.go for when it is empty).
 	HostSystemUUID string `json:"host_system_uuid,omitempty"`
+	// ServerURL is the control-plane address this connection dialed,
+	// normalized with NormalizeServerURL (see server_url.go).
+	ServerURL string `json:"server_url,omitempty"`
 	// ManagedDirGroups are the managed directory groups on the node
 	// (ManagedDirGroupKey), so the server can name the ones whose deployment
 	// is gone in its replay (DesiredState.ReleasedDirGroups).
@@ -412,13 +415,17 @@ type SysInfo struct {
 	ModelsRoot       string `json:"models_root,omitempty"`
 	RuntimeDriver    string `json:"runtime_driver,omitempty"`
 	RuntimePlugin    string `json:"runtime_plugin,omitempty"`
-	// RuntimeGPUBlocked is the code for why the selected container runtime
-	// cannot give a container this node's accelerators, or is empty when
-	// it can (accelerator.RuntimeGPUBlocked*). The agent decides it,
-	// because only the agent can see whether the vendor's container plugin
-	// is installed; the server cannot tell from RuntimePlugin, which is a
-	// display string. A code rather than a sentence, so the operator reads
-	// it in their own language.
+	// RuntimeGPUBlocked is the code for why this node's container runtime
+	// cannot run instances, or is empty when it can: the selected runtime
+	// cannot give a container the node's accelerators
+	// (accelerator.RuntimeGPUBlocked*), or the runtime the agent was told
+	// to use never came up and RuntimeDriver is empty
+	// (RuntimeUnavailable*, ADR 0097). The agent decides it, because only
+	// the agent can see whether the vendor's container plugin is installed
+	// or its runtime answers; the server cannot tell from RuntimePlugin,
+	// which is a display string, nor from an empty RuntimeDriver, which an
+	// older agent also sends while it starts. A code rather than a
+	// sentence, so the operator reads it in their own language.
 	RuntimeGPUBlocked string `json:"runtime_gpu_blocked,omitempty"`
 	// PeerMemory is whether the host's RDMA NICs can register this node's
 	// cards' memory: PeerMemoryLoaded or PeerMemoryMissing for the vendor's

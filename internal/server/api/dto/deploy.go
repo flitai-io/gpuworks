@@ -5,6 +5,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/pkg/localization"
 )
 
@@ -245,10 +246,15 @@ type DeploymentPlacementStatus struct {
 // DeploymentRetryExhausted names the replica of an ordinary deployment that
 // spent its retry budget: POST /deployments/{id}/units/retry with
 // {"role":"","index":Index} gives it back.
+//
+// LastFailure is the newest failed attempt's message, the English fallback
+// of LastRuntimeFailure: its coded reason in the shape of
+// Instance.RuntimeFailure, absent for a row without one.
 type DeploymentRetryExhausted struct {
-	Index          int    `json:"index"`
-	FailedAttempts int    `json:"failed_attempts"`
-	LastFailure    string `json:"last_failure,omitempty"`
+	Index              int             `json:"index"`
+	FailedAttempts     int             `json:"failed_attempts"`
+	LastFailure        string          `json:"last_failure,omitempty"`
+	LastRuntimeFailure *ProductMessage `json:"last_runtime_failure,omitempty"`
 }
 
 // InstanceReplica names the replica an instance fills: its PD role (empty
@@ -297,9 +303,12 @@ type DeploymentPDUnit struct {
 	GPUs      []int              `json:"gpus,omitempty"`
 	Followers []DeploymentPDRank `json:"followers,omitempty"`
 	// FailedAttempts is how many launches of the unit failed (its spent
-	// retry budget); LastFailure is the newest one's message.
-	FailedAttempts int    `json:"failed_attempts,omitempty"`
-	LastFailure    string `json:"last_failure,omitempty"`
+	// retry budget); LastFailure is the newest one's message, the English
+	// fallback of LastRuntimeFailure, its coded reason (the shape of
+	// Instance.RuntimeFailure; absent for a row without one).
+	FailedAttempts     int             `json:"failed_attempts,omitempty"`
+	LastFailure        string          `json:"last_failure,omitempty"`
+	LastRuntimeFailure *ProductMessage `json:"last_runtime_failure,omitempty"`
 	// RetryExhausted: the unit has no instance and the controller gave up
 	// rebuilding it; POST /deployments/{id}/units/retry gives the budget back.
 	RetryExhausted bool `json:"retry_exhausted,omitempty"`
@@ -474,8 +483,11 @@ type DeployRequest struct {
 	YieldPolicy   *YieldPolicyRequest `json:"yield_policy,omitempty"`
 	Replicas      int                 `json:"replicas,omitempty"`
 	RoutingPolicy string              `json:"routing_policy,omitempty"`
-	Placement     map[string]any      `json:"placement"`
-	VRAMLimitGiB  float64             `json:"vram_limit_gib"` // >0 = dGPU memory limit (shareable GPU)
+	// Placement is the cards, degrees and replica shape the request states
+	// (placement.Document), read strictly: a key it does not declare or a
+	// degree below one is refused with its path.
+	Placement    *placement.Document `json:"placement"`
+	VRAMLimitGiB float64             `json:"vram_limit_gib"` // >0 = dGPU memory limit (shareable GPU)
 	// StartTimeoutSec is how long a started instance may take to answer its
 	// health check before the start counts as failed. Zero (or absent) states
 	// none: each launch resolves an automatic budget, with the cluster default

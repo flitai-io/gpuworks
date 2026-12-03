@@ -160,6 +160,7 @@ kubectl -n <namespace> logs ds/gpuworks-agent
 | The agent Pod runs but no node appears, and the agent log shows repeated connection failures | The connection errors in `kubectl -n <namespace> logs ds/gpuworks-agent`; whether the node can reach the “management node address” | The address must be one the cluster's nodes can resolve and reach (the agent uses the node's own DNS, so a Service name inside the cluster does not work; the agent dials out and needs no inbound port on the node). The address cannot be changed after the entry is created: delete the entry and create it again; see [Connect](connect-kubernetes.md#接入); for general connectivity checks see the previous section |
 | The agent Pod runs and has connected to the server, but no node appears, or it appears and then disappears | The Events of `describe pod <agent-pod>` hold a Warning `GpuworksEnrollRefused`: enrollment was refused, and the event states the reason (`node_taken`, `unknown_token`, `other_cluster`) and what to do; with neither that event nor a refusal in the log, the node most likely has no supported accelerator, and the agent stands by without enrolling | `node_taken`: another entry of the same cluster holds this node; wait until its agent on the node has been offline for more than 15 minutes, or adjust the two entries' node selectors. `unknown_token`: the connect token was revoked; create the entry again. `other_cluster`: the token belongs to another cluster. Details in [Accelerator Vendor: Detected Automatically](connect-kubernetes.md#加速卡厂商自动识别). The event needs `create` on `events` in the manifest's Role; an older manifest has it only after it is applied again, and without it the event is simply not visible |
 | The node is online and shows the tag “GPU devices are soft-isolated” | The tag on the node details' Overview tab, with the reason and commands below it | Not a fault: the cluster uses a device plugin such as HAMi in place of NVIDIA's, and NVIDIA's container toolkit runs in CDI mode, so instances run, but a Pod can see every GPU device of the node and only CUDA is restricted, by `CUDA_VISIBLE_DEVICES`. When strict isolation is needed, follow the commands in the tag; see [Accelerator Vendor: Detected Automatically](connect-kubernetes.md#加速卡厂商自动识别) |
+| The node is online but the platform stopped scheduling on it; hovering over “Scheduling stopped” says the agent cannot reach its container runtime (`runtime_unreachable`) or the runtime could not be set up (`runtime_setup_failed`); evaluating a new deployment gives `node_cordoned`, the node's instances say they can be neither started, checked nor removed, and a deletion stays in “Removing” | `kube runtime unavailable` and its error in the agent log: `runtime_unreachable` means the API server could not be reached or returned 5xx / 429 (try `kubectl get --raw /readyz` on the node, or `curl -k https://<API server>/readyz`); `runtime_setup_failed` means the API server refused (such as a 403: the ServiceAccount's RBAC is incomplete), the Pod does not trust the API server's certificate, the Pod lacks the `GPUWORKS_KUBE_*` environment variables, the kubelet does not run containerd, or preparing the host tools failed | In both cases the agent keeps asking (the interval doubles from 5 seconds to 1 minute, with random jitter) and, once detection passes, restarts itself and installs the runtime; the platform resumes scheduling on the next report and the pending deletions complete. No manual restart is needed. `runtime_unreachable`: restore the cluster's API server. `runtime_setup_failed`: fix the error in the log (RBAC comes with the manifest, so reapplying it is enough); missing environment variables need the manifest reapplied and take effect once the Pod is recreated. Until the runtime is back no deletion is confirmed, because the Pod may still be running behind the unreachable API; when you are sure no Pod of the instance is left on the node, you can force-delete the deployment |
 | Instances run, but requests through the gateway fail, ports seem to be “swallowed”, or the cluster has NodePort Services | Whether the entry's engine port range (default `40000-42767`) overlaps the cluster's NodePort range (default `30000-32767`, set by the API server's `--service-node-port-range`) | kube-proxy diverts NodePort traffic sent to the local address. Edit the entry and change the engine port range; it takes effect at once, instances already running keep their ports, ports allocated afterwards come from the new range, and the save response lists the running instances outside the new range (`KUBE_ENGINE_PORTS_OUTSIDE`); see [Connect](connect-kubernetes.md#接入) and [Edit a Cluster Entry](connect-kubernetes.md#修改集群条目) |
 
 After the fix, confirm the node appears on the Nodes page and is online. When none of this matches, keep the Events of `describe pod` and the agent log, and see “Still Unresolved?” at the end of this page.
@@ -543,6 +544,8 @@ the socket belongs to the host's own group (for example gid 999), the directory 
 When an explicitly selected runtime (or the runtime on an Ascend node) cannot provide accelerators to containers (`gpu_plugin_missing` / `gpu_runtime_unconfigured`),
 the platform automatically stops scheduling on the node: hover over “Scheduling stopped” in the node list to see the reason, and use the “Runtime plugin” row in node details to identify the missing plugin and copy its installation command.
 If you manually resume scheduling before resolving the cause, the UI warns you about it, and the platform stops scheduling again on the next report;
+
+When the selected runtime did not come up at all (such as a Kubernetes node that cannot reach its API server), the agent reports `runtime_unreachable` or `runtime_setup_failed` and the platform likewise stops scheduling; see [Kubernetes Node Does Not Join or Does Not Come Online](#kubernetes-节点不加入或不上线).
 
 on the first report after the cause is resolved (the plugin is installed, or the agent switches to a runtime that does not need a plugin), the platform automatically resumes scheduling.
 The platform records who stopped scheduling and lifts only its own stops: a node an operator stopped by hand (including after the platform stopped it) is never resumed automatically.
@@ -1079,6 +1082,8 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 |---|---|---|
 | `AUTOMATIC_PLACEMENT_STALE` | 409 | Resources have been occupied since evaluation, or nodes no longer meet the node requirements; evaluate again |
 | `NODE_REQUIREMENTS_UNMET` | 400 | The selected node does not meet the deployment's node requirements; `params.detail` identifies the key and required values |
+| `PLACEMENT_GPU_DUPLICATE` | 400 | `placement.gpus` (or a multi-node or PD unit's `gpus`) states the same card twice (`params.field` the path of the second statement, `params.gpu` the card). State each card once |
+| `PLACEMENT_PARALLEL_CARDS_MISMATCH` | 400 | A stated TP does not fit the cards `placement.gpus` pins (`params.field` is `placement.tp`, with `tp`, `pp`, `dp`, `gpus`, `nnodes`, `required` and `pinned`): across nodes TP×PP×DP must equal the cards pinned per node × the node count; on one node one replica's TP×PP×DP must not exceed the pinned cards (spare pinned cards are allowed). Change the degrees or the pinned cards, or leave TP out to derive it from the pins |
 | `PLACEMENT_GPU_NOT_ON_NODE` | 400 | A create, edit, or evaluation names a GPU index the selected node does not have (`params.node`, `params.gpu_index`, `params.node_gpus`); an index means a card on one node only, so after a node change choose cards again or name none |
 | `UNIT_PLACEMENT_NONE` | 409 | No group of nodes can take an automatically placed multi-node or PD request (create, evaluate, or scale) now. `params` gives the node total `nodes` and how many each check left out: `unmet` (node requirements not met), `cordoned`, `offline`, `busy` (not enough free cards), `no_network` (no usable compute network); `largest` is how many nodes the largest group has. Satisfy the item with the largest count, or place manually |
 | `AUTO_PLACEMENT_TP_REQUIRED` | 400 | An automatic multi-node request has no `placement.tp`, so the platform does not know how many free cards each node needs; fill in TP (and PP) |
@@ -1091,6 +1096,9 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 | `ACQUISITION_CANDIDATE_STALE` | 400 / 409 | The storage specified in the request no longer exists or no longer contains the model, or the selected weight source is no longer in the template; evaluate again. The server does not substitute another option |
 | `MODEL_SOURCE_UNAVAILABLE` | 409 | The local model has no available source on the target node, or source validation failed; check the error details rather than treating it as a public download timeout |
 | `TEMPLATE_MODEL_MISMATCH` | 400 | The model a template deployment selects (`params.model_id`) has a repository id that matches none of the template's weight sources (`params.repo_id` and `params.revision` are the source the template resolved); the platform does not switch to another model. Select a model of that repository; for a local model, change its source id to the template's repository id in the model details |
+| `IMAGE_DRIVER_TOO_OLD` | 400 | The platform's own CUDA image (`params.image`, `params.framework_version`) needs an NVIDIA driver of at least `params.minimum_driver`, and node `params.node` reports `params.driver`; the image cannot start there, so evaluation, creation or an edit refuses it before any image is pulled. Upgrade the node's driver or choose a node that meets the requirement; when you really need to run on the older driver (for example with forward-compatibility libraries enabled yourself), push the image to your own registry and register it under your own reference, or enter an address outside the catalog, which returns to a warning; the same reference cannot be re-registered |
+| `IMAGE_DRIVER_COMPATIBILITY` | warning | The node driver `params.driver` does not meet what the image's framework version asks for, `params.driver_requirement`; the platform only advises and does not block |
+| `IMAGE_DRIVER_UNVERIFIED` | warning | The automatically chosen image (`params.framework` `params.framework_version`) cannot be checked against the node driver: the driver or the version is not reported, or no compatibility rule covers the combination. The platform only advises; confirm the driver version on the node before deploying |
 | `TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH` | warning | The template spec patches the engine inside its container, and the patch is written for its own image (`params.image`); the chosen image (`params.requested`) may be refused by the patch and fail the start. The platform warns rather than blocks; use the template's image unless you know the patch applies to the other image |
 | `MANUAL_COMMAND_RANK_BLIND` | 400 | The manual command of a multi-node or PD deployment is shared by every rank but references no variable that tells ranks apart (`params.missing` lists the missing variable names). A multi-node command must reference `${GPUWORKS_NODE_RANK}` or `${GPUWORKS_HEADLESS}`, and a PD command `${GPUWORKS_PD_ROLE}`; the script draft from **Edit Command Text** on the deployment page already does. Deployments already stored are not affected |
 | `COMMAND_OVERRIDE_RANK_BLIND` | 400 | A multi-node or PD deployment overrides Cmd in `engine` or `image-entry` mode: every rank would get these arguments as written, with no variable to tell them apart. Clear the Cmd override, or use a manual command. |
@@ -1123,6 +1131,7 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 | `insufficient_disk` / `insufficient_runtime_disk` | Insufficient space on the weights disk / runtime disk |
 | `insufficient_managed_dir_disk` | The disk the node keeps managed directories on cannot hold the ceilings the template's `dirs` declare plus the disk reserve (and the weights and image when they share it); the parameters give the needed, available, declared and reserved bytes and the path; see [Managed Writable Directories](../reference/inference-catalog-spec.md#dirs托管的可写目录) |
 | `RUNTIME_UNAVAILABLE` / `serving_unavailable` | The node has no container runtime / no network capable of carrying serving traffic |
+| `image_driver_too_old` | The node's NVIDIA driver (`driver`) is below the floor of the CUDA image the deployment runs (`minimum_driver`; parameters also give `image`, `framework_version` and `node`). The platform's own images are not placed on such a node, and a replica pinned to it (a single-node replica, a multi-node or PD rank that names its node, a recovery in place) waits with this reason instead of pulling the image and failing again and again; it continues on its own once the driver is upgraded. A user-registered image is placed there only when no node at all meets its floor (it waits for a busy node that does) |
 | `image_source_forbidden` | The pull source rules applicable to the node leave no source from which to pull the image (parameters `node` and `image`); see [Image Pull Failures](#镜像拉取失败) |
 | `partition_unavailable` | A dGPU backend is required, but none is ready on the node; see the dGPU section |
 
@@ -1274,7 +1283,7 @@ SGLang's default `/health` submits a request that generates a single token to th
 The platform recreates instances through the controller. Containers use `--restart no` and do not rely on Docker restart policies.
 Each unit allows up to 3 attempts, with each new attempt created at least 15 seconds after the previous one. Each attempt uses a new UUID and retains the previous failure record.
 An attempt refused before starting because another process holds one of its host ports (`ENGINE_PORT_REFUSED`; nothing has started) is the exception: it is retried at once on other ports, and a unit's first 10 such refusals do not count toward the 3.
-When the budget is exhausted, `UNIT_RETRY_EXHAUSTED` is emitted (`params` contains `attempts` and `reason`), and automatic recreation stops.
+When the budget is exhausted, `UNIT_RETRY_EXHAUSTED` is emitted (`params` contains `attempts`, `reason`, and `failure`, the newest failure's structured reason), and automatic recreation stops. The give-up notice at the top of the deployment details words the reason from that failure code in the console's language, as the instance panel does.
 
 After resolving the cause, call `POST /api/v1/deployments/{id}/units/retry` with body `{"role":"","index":0}` (`role` is empty for a regular deployment).
 
@@ -1438,6 +1447,28 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
    it does **not** silently fall back to TCP.
 4. The wrong HCA is selected, or the link has error counts. Check `link_downed`, `symbol_error`, and other values in `gpuworks_node_rdma_events_per_sec`.
 5. The node list is invalid or a node is offline: `DISTRIBUTED_NODE_COUNT` (the number of `node_uuids` must equal `nnodes`), `DISTRIBUTED_DUPLICATE_NODE`, or `DISTRIBUTED_NODE_OFFLINE`.
+6. A replica's nodes span GPU vendors: create, evaluate and editing the node list return `DISTRIBUTED_VENDOR_MISMATCH`, and editing the replica list returns `REPLICA_UNIT_VENDOR_MISMATCH`.
+   The params name the rank, the node, and the vendor on each side. Vendors use different collective libraries, so such a group cannot start; use nodes of one vendor.
+7. One vendor, different GPU architectures (for example H20 and RTX 3090): evaluate returns the `DISTRIBUTED_ARCH_MIXED` warning and does not refuse.
+   Tensor parallelism across architectures is known to hang during engine initialization: on vLLM 0.34 the sm_86 rank prints `SymmMemCommunicator: Device capability 8.6 not supported`,
+   the sm_90 rank keeps waiting for it, and the leader stays at `waiting for engine health … result=connection_refused` until the start timeout fails it.
+   Use nodes of one architecture, or split the model by pipeline parallelism only.
+
+### Multi-Node Leader Keeps Waiting for Its Health Check During Startup
+
+**Symptoms**: The follower shows "Container up", while the leader stays at `waiting for engine health … result=connection_refused` for a long time;
+the leader's log prints `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds` every 60 seconds.
+
+**What it means**: A follower's "Container up" says only that its container is running, not that the group is ready; the group is ready when rank 0's health check passes.
+The `shm_broadcast` line is a vLLM INFO log: rank 0 wants to broadcast the next step while some rank is still compiling or capturing CUDA graphs and has not read the previous block.
+It is not a shortage of shared memory; a larger `/dev/shm` or `--ipc=host` does not change it.
+
+**Confirm and resolve**
+
+- Open each rank's log and find the slowest one: it is usually still in `torch.compile` or `Capturing CUDA graphs`. Across nodes, every CUDA graph size communicates between nodes, which is much slower than on one node.
+- Compare with a single-node start of the same model on that node. If it is slow there too, the node itself is the problem (a GPU in a bad state, an unresponsive driver); fix the node first.
+- To shorten startup, turn on `enforce_eager` to skip CUDA graph capture.
+- While it keeps progressing within the start timeout, keep waiting. When the timeout ends the generation, its failure carries the other ranks' last output; act on the error shown there.
 
 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests
 
@@ -1611,7 +1642,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 9114e24eb31580f67f9cf94305e5bbe6ac5d71322a090b3819a9e9ad46ebbc7e ### Node Address and Session -->
 <!-- translation-source-sha256: 184fb2451dd13860d1b0ea1e0cee5a962890feac02f6b68f290dde06f1d8f8d9 ### Streaming Requests and File Transfers -->
 <!-- translation-source-sha256: 3bc7c7048ed30ac57def9759bfcf0451f1fe02b8303d0cee71be65c485381d42 ## Node Stays Connecting or Does Not Come Online -->
-<!-- translation-source-sha256: 9bbfc75c9e814806ed623222d9fe20491062362cc3754a3a6db0bf2016ccde0e ## Kubernetes Node Does Not Join or Does Not Come Online -->
+<!-- translation-source-sha256: 1dded79df2d71dff55191d9e41fb145adb36659c89c27895775e2ac8e797bb1d ## Kubernetes Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 49f0802da7bae01f3448aafcccf2d7cc4d2018f96830c7d4325f87af5dbc577e ## A Control-Plane Cluster Member Refuses Requests -->
 <!-- translation-source-sha256: fc8263c67b6c2225a36d30fbd133f1a560cc7ba87dbb0da987cb34f48aef0e05 ## Automatic Recovery After a Node Disconnects -->
@@ -1623,7 +1654,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 7c0cbae4bad413115d729d80091059b5efd0bbc0e0312f0dc914d6dcfc084bc2 ### GPU Count Is 0: Check Tools and Drivers First -->
 <!-- translation-source-sha256: a53303c45629885919cc151f74fd4bb036c0e159c65ca4ef4d3aadff3c10def4 ### Vendor Tool Did Not Answer or Readings Are Stale -->
 <!-- translation-source-sha256: da7a6e8eb97d9f08321f8f288b0ec7a45565fdf3f78935fef17ca97deb3abfd5 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
-<!-- translation-source-sha256: 7ebf5c9174ef8583f382fdc9479446b523c3851af93fa26195569e89ad2a8a6c ### Host Sees the Card but Container Does Not -->
+<!-- translation-source-sha256: 7ed424a7dc0e75e182ae301342d5f0624b2fd22eefbbb31f4fd7f98887631df7 ### Host Sees the Card but Container Does Not -->
 <!-- translation-source-sha256: c82ecdd35a71817d12d7d211f000826eb7579542a79020dc17542ddaf09e7e33 ### Card Is Passed Through, Has an Unavailable Vendor Driver, or Is Held by Another Driver -->
 <!-- translation-source-sha256: 59d4fd18ab6c3df62708bd59d220007ee7f82d925d5629e989bbb6fd9ae28ec8 ### Card Health Checks -->
 <!-- translation-source-sha256: f21b0e1066763e69c4b7a21b31d457963df4ad672a72d602f692c25d3260ec54 ### Enabling or Disabling Scheduling on a Card by Hand -->
@@ -1649,20 +1680,21 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 2e761edaeef85606c46762d1dc9680a3b996f61c30b4ae0b42ecf5b838256459 ### Why Candidates Switch and When Pulls Are Considered Stalled -->
 <!-- translation-source-sha256: 1032ac3a3086dc0bdfab0834acfa339935693f6e5b97faef8234bf02748ec5f1 ### Registry Rate Limits or Refused Connections -->
 <!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
-<!-- translation-source-sha256: a81e30790f6209416f72c00f829d043a592ef0a9e434283537ea02c33325fb79 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+<!-- translation-source-sha256: 0ba3838302439696b5f7d3350e5c8db66713a0681dc082e3a39c93fc5ced6849 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 <!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
 <!-- translation-source-sha256: 2767b9a17fd44ed4e114c17cf95320e87486bc057a517077bf2be5a2b2a58bfc ### Insufficient GPU Memory or an Incorrect Startup Command -->
 <!-- translation-source-sha256: 29b39160ec92c3f3d14b7054f3017365c1182710bc4442cffb190b1b6c5da517 ### Distinguish the Two Startup Timeouts -->
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 <!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
-<!-- translation-source-sha256: add832ec4ab268d576c36b2fc99eba23a41a9ba25040cceb7b68ff0583f0f8ab ### Retry After Fixing the Cause -->
+<!-- translation-source-sha256: 1cfd1818dcb0d63cfe78faed02a20b69636a8989edf6fc03afe4006a8fe78d5d ### Retry After Fixing the Cause -->
 <!-- translation-source-sha256: be5e4b2aeb95d3afa4a18ee996c9a1e467f7775bf9b72800a738204d215d37b8 ## Gateway Returns 401, 404, or 503 -->
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
 <!-- translation-source-sha256: e6b55791476f8ab1165d856921d599f01181f2bd499f127b2a26e330931423c1 ## Sleep / Wake Failure -->
 <!-- translation-source-sha256: 6bed70deff3f0668d6c10fbbf64777d85d384d8c080f53cef873e0f3e0a97a34 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
-<!-- translation-source-sha256: b644afbe4321ae8504f06b77eb0b2273d535abb9bbc789682d32390b91efa3bb ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: 96ed37d6947f20add6ccdbc4b3bc793162ca81cf119771342c205b9cb01db5e4 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: 81701fc8d27605089f58b9aaad7a4f413fdd4918b551235f82604ad3f9fe0dc1 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 <!-- translation-source-sha256: 81e18958b5bcfae45dda667e516faaf018d2cb221db969636794a3ff6ac384e8 ## An Operation Reports "The Server Host's Disk Is Full" -->
 <!-- translation-source-sha256: b0834e1bb1b00d344ab133dd87553f7399555d48589d4f1005833f1b338f7d74 ## Forgotten Admin Password -->

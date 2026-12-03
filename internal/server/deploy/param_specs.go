@@ -193,6 +193,23 @@ func technicalOptions(values ...string) []ParamOption {
 	return out
 }
 
+// fieldOwnedParams are launch settings a deploy request states in a field
+// of its own rather than in quick_params, keyed by the quick_params name a
+// client reaches for and valued by that field's path. They have no
+// dictionary row: the engine adapter writes their flags from the field.
+//   - The degrees are the placement's (--tensor-parallel-size from
+//     placement.tp). Data parallel is a dictionary row of its own
+//     (data_parallel_size) and is not here.
+//   - The name the engine answers under is the deployment's served_name
+//     (--served-model-name). The stored configuration keeps only that the
+//     alias was left empty (LaunchConfig.ServedModelName), which the server
+//     writes and no request states.
+var fieldOwnedParams = map[string]string{
+	"tensor_parallel_size":   "placement.tp",
+	"pipeline_parallel_size": "placement.pp",
+	"served_model_name":      "served_name",
+}
+
 var parameterDefinitions = []paramDefinition{
 	{ParamDefinition: ParamDefinition{Key: "log_level", Type: "enum", Control: "select", Group: "performance", Default: "info", Options: technicalOptions("debug", "info", "warning", "error", "critical", "notset"), Layout: "quick", Order: 36}, Flags: map[string]flagPair{EngineSGLang: {On: "--log-level"}}, Aliases: map[string]string{"warn": "warning", "fatal": "critical"}},
 	// Defaults on where the server takes it: SGLang's diffusion server only

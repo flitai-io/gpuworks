@@ -141,9 +141,11 @@ type Node struct {
 	// absent when they need none. It is what gpu_plugin_missing is missing.
 	RuntimeGPUPlugin string `json:"runtime_gpu_plugin,omitempty"`
 	// RuntimeGPUBlocked is the code for why this node's container runtime
-	// cannot give a container its accelerators: the vendor plugin is not
-	// installed (gpu_plugin_missing), or the daemon that has it was never
-	// configured to use it (gpu_runtime_unconfigured). While it is set the
+	// cannot run instances: the vendor plugin is not installed
+	// (gpu_plugin_missing), the daemon that has it was never configured to
+	// use it (gpu_runtime_unconfigured), or the runtime the agent was told
+	// to use never came up: it does not answer (runtime_unreachable) or
+	// could not be set up (runtime_setup_failed). While it is set the
 	// platform keeps the node cordoned, and turning scheduling back on is
 	// shown as going against it. A client renders the code in its own
 	// language, naming the plugin from RuntimeGPUPlugin.
@@ -201,29 +203,41 @@ type Node struct {
 	// ComputeNetwork / ComputeAddress name the network the node would use
 	// for compute traffic on its own (its compute network, else the
 	// management network) and its address there.
-	ComputeNetwork     string        `json:"compute_network,omitempty"`
-	ComputeAddress     string        `json:"compute_address,omitempty"`
-	ServerURL          string        `json:"server_url,omitempty"`
-	ConnectMode        string        `json:"connect_mode,omitempty"`
-	ServerDialAddress  string        `json:"server_dial_address,omitempty"`
-	ServerDialListen   string        `json:"server_dial_listen,omitempty"`
-	AgentVersionChange string        `json:"agent_version_change,omitempty"`
-	AgentEligibility   string        `json:"agent_eligibility,omitempty"`
-	AgentVersion       string        `json:"agent_version,omitempty"`
-	Caps               []string      `json:"caps,omitempty"`
-	LastRemoteAddr     string        `json:"last_remote_addr,omitempty"`
-	LastRejectReason   string        `json:"last_reject_reason,omitempty"`
-	LastRejectAt       *time.Time    `json:"last_reject_at,omitempty"`
-	LastSeenAt         *time.Time    `json:"last_seen_at,omitempty"`
-	RecoveryPhase      string        `json:"recovery_phase,omitempty"`
-	RecoveryAttempts   int           `json:"recovery_attempts,omitempty"`
-	LastProbeAt        *time.Time    `json:"last_probe_at,omitempty"`
-	LastRecoveryError  string        `json:"last_recovery_error,omitempty"`
-	LastRecoveryCode   string        `json:"last_recovery_code,omitempty"` // names LastRecoveryError; absent on errors recorded before codes
-	HasSSHCredential   bool          `json:"has_ssh_credential"`
-	CreatedAt          time.Time     `json:"created_at"`
-	GPUs               []GPU         `json:"gpus"`
-	Topology           *NodeTopology `json:"topology,omitempty"`
+	ComputeNetwork string `json:"compute_network,omitempty"`
+	ComputeAddress string `json:"compute_address,omitempty"`
+	ServerURL      string `json:"server_url,omitempty"`
+	// ServerURLEditable says an administrator can change ServerURL (PUT
+	// /nodes/{uuid}/server-url): the node was enrolled with one for an
+	// agent that dials the server.
+	ServerURLEditable bool `json:"server_url_editable,omitempty"`
+	// AgentServerURL is the server address the node's agent reports dialing
+	// right now, given in the node detail only when it differs from ServerURL
+	// so an administrator can adopt it. It is never adopted on its own.
+	AgentServerURL    string `json:"agent_server_url,omitempty"`
+	ConnectMode       string `json:"connect_mode,omitempty"`
+	ServerDialAddress string `json:"server_dial_address,omitempty"`
+	// ServerDialAddressEditable says the operator can change
+	// ServerDialAddress (PUT /nodes/{uuid}/server-dial-address): the server
+	// dials this node.
+	ServerDialAddressEditable bool          `json:"server_dial_address_editable,omitempty"`
+	ServerDialListen          string        `json:"server_dial_listen,omitempty"`
+	AgentVersionChange        string        `json:"agent_version_change,omitempty"`
+	AgentEligibility          string        `json:"agent_eligibility,omitempty"`
+	AgentVersion              string        `json:"agent_version,omitempty"`
+	Caps                      []string      `json:"caps,omitempty"`
+	LastRemoteAddr            string        `json:"last_remote_addr,omitempty"`
+	LastRejectReason          string        `json:"last_reject_reason,omitempty"`
+	LastRejectAt              *time.Time    `json:"last_reject_at,omitempty"`
+	LastSeenAt                *time.Time    `json:"last_seen_at,omitempty"`
+	RecoveryPhase             string        `json:"recovery_phase,omitempty"`
+	RecoveryAttempts          int           `json:"recovery_attempts,omitempty"`
+	LastProbeAt               *time.Time    `json:"last_probe_at,omitempty"`
+	LastRecoveryError         string        `json:"last_recovery_error,omitempty"`
+	LastRecoveryCode          string        `json:"last_recovery_code,omitempty"` // names LastRecoveryError; absent on errors recorded before codes
+	HasSSHCredential          bool          `json:"has_ssh_credential"`
+	CreatedAt                 time.Time     `json:"created_at"`
+	GPUs                      []GPU         `json:"gpus"`
+	Topology                  *NodeTopology `json:"topology,omitempty"`
 	// GPUIsolation is set while the node's NVIDIA instance pods are kept to
 	// their own card by CUDA alone (soft isolation); absent when strict, and
 	// while the node is offline.
@@ -249,14 +263,45 @@ type SystemLabel struct {
 	DisplayCode string `json:"display_code,omitempty"`
 }
 
-// Health is the /healthz payload. Edition is the build's edition
-// (version.Edition), shown for support; it never changes what the server does.
+// Liveness is the part of the /healthz payload a live server process gives
+// from its build alone. It is the whole answer of a control-plane member
+// whose business is closed, which has no business service to count with.
+// Edition is the build's edition (version.Edition), shown for support; it
+// never changes what the server does.
+type Liveness struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	Edition string `json:"edition"`
+}
+
+// Health is the /healthz payload of a server whose business is open: its
+// liveness and what the business service counts.
 type Health struct {
-	Status   string `json:"status"`
-	Version  string `json:"version"`
-	Edition  string `json:"edition"`
-	Nodes    int    `json:"nodes"`
-	Sessions int    `json:"sessions"`
+	Liveness
+	Nodes    int `json:"nodes"`
+	Sessions int `json:"sessions"`
+}
+
+// MemberAnswers is what a control-plane cluster member says of itself: live,
+// business-ready, the scheduling leader, a candidate for the cluster entry,
+// and, once it refused business, the refusals per code since it started.
+type MemberAnswers struct {
+	Live             bool              `json:"live"`
+	BusinessReady    bool              `json:"business_ready"`
+	Schedulable      bool              `json:"schedulable"`
+	EntryCandidate   bool              `json:"entry_candidate"`
+	BusinessRefusals map[string]uint64 `json:"business_refusals,omitempty"`
+}
+
+// MemberHealth is the authenticated /api/v1/healthz payload of a
+// control-plane cluster member: the server's health and the member's
+// answers. The counts are absent when they could not be read, as in the
+// public liveness answer.
+type MemberHealth struct {
+	Liveness
+	Nodes    *int `json:"nodes,omitempty"`
+	Sessions *int `json:"sessions,omitempty"`
+	MemberAnswers
 }
 
 // CardSchedulingRequest sets whether one card of a node takes new work: the

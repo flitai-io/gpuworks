@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -17,10 +16,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
-
-func readAll(r *http.Request) ([]byte, error) {
-	return io.ReadAll(io.LimitReader(r.Body, 1<<20))
-}
 
 // providerKindsDTO lists the kinds an account can be added for, and the
 // platform types to offer them under, in order, each naming its kinds.
@@ -296,8 +291,7 @@ func (a *apiHandlers) powerProviderInstance(w http.ResponseWriter, r *http.Reque
 	var req struct {
 		Action string `json:"action"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	var on bool
@@ -324,8 +318,7 @@ func (a *apiHandlers) resizeProviderInstance(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req provider.ResizeInstanceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeJSONBody(w, r, &req) {
 		return
 	}
 	err := a.d.Providers.ResizeInstance(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "externalID"), req)
@@ -446,15 +439,18 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "security is set through PATCH /api/v1/security/settings", map[string]any{"setting": key, "route": "/api/v1/security/settings"})
 		return
 	}
-	body, err := readAll(r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	// A setting's value is JSON whose shape the key decides, so it is read
+	// as bytes and decoded per key below; an empty body stores an empty value.
+	body, ok := readJSONBody(w, r, rawRequestBody)
+	if !ok {
 		return
 	}
+	var err error
 	if key == "image_community_catalog" {
 		var cfg community.Catalog
-		if err := json.Unmarshal(body, &cfg); err != nil {
+		if !decodeJSONBytes(w, body, &cfg, jsonBody{Invalid: func(w http.ResponseWriter, _ error) {
 			writeProductError(w, http.StatusBadRequest, ErrorCommunityCatalogJSONInvalid, "image_community_catalog must be valid JSON", nil)
+		}}) {
 			return
 		}
 		if err := community.ValidateRepos(cfg.Repos); err != nil {
@@ -492,8 +488,7 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		// Start from the defaults so a partial body keeps documented values
 		// instead of silently zeroing a limit.
 		cfg := store.DefaultTerminalSettings()
-		if err := json.Unmarshal(body, &cfg); err != nil {
-			writeErr(w, http.StatusBadRequest, err)
+		if !decodeJSONBytes(w, body, &cfg, jsonBody{}) {
 			return
 		}
 		if err := store.ValidateTerminalSettings(cfg); err != nil {

@@ -16,9 +16,11 @@
 - **失去一个成员**：其余两个继续服务。入口应当依据 `GET /api/v1/readyz` 把请求转给返回 200 的成员。
 - **失去多数成员**：剩下的成员拒绝管理写入，返回 503；不会缩小成员集合来继续写。
 - **调度跟随数据库 leader**：只有持有数据库 leader 的成员运行调度和控制循环；leader 变化后由新的 leader 接手。没有单独的调度租约。
-- **业务由数据库 leader 所在的成员提供**：其他成员收到业务请求（管理接口、控制台、`/v1` 推理、agent 接入）后，经成员之间的双向 TLS 通道原样转给它，所以经入口访问时落在哪个成员上结果都一样。`/healthz` 和 `/api/v1/readyz` 由收到请求的成员自己回答。暂时观察不到 leader 的成员对业务请求回 503，入口可以重试。
-- **向不能提交写入的成员发写请求**：返回 503，没有任何内容被提交，入口可以改发给别的成员。
+- **业务由数据库 leader 所在的成员提供**：其他成员收到业务请求（管理接口、控制台、`/v1` 推理、agent 接入）后，经成员之间的双向 TLS 通道原样转给它，所以经入口访问时落在哪个成员上结果都一样。`/healthz` 和 `/api/v1/readyz` 由收到请求的成员自己回答；`/healthz` 在成员业务关闭时也回 200，只是不带节点数和连接数（见 [API 参考](../reference/api.md)）。暂时观察不到 leader 的成员对业务请求回 503，没有任何内容被提交，客户端可以重发；入口不重放已经发出的请求，只在连接建立失败时改连别的成员。观察不到 leader 的成员 readyz 不因此改变，因为选举期间每个成员都观察不到 leader。
+- **到 leader 的成员通道不通的成员不就绪**：不是 leader 的成员每 2 秒（随存储档位放大）经成员通道探测一次观察到的 leader，连续 2 次失败（连不上、超时、leader 在这条通道上不接纳本成员）后，`/api/v1/readyz` 和业务请求都立即回 503，拒绝代码 `leader_unreachable`，不再把业务转过去挂住；通道对同一个 leader 一直不通超过一次选举的时长后，它中转的 agent 会话被结束一次，agent 经入口重连到能到达 leader 的成员（leader 被杀死后的选举期间看到新 leader 时不结束，中转自己把会话接过去）；通道不通期间新的 agent 连接同样回 503。探测成功 1 次即恢复。leader 和能到达它的其他成员不受影响，所以入口只摘掉这一个成员。日志里记一行 `route to the database leader is down`，恢复时记 `route to the database leader carries again`。依据见 [ADR 0106](../adr/0106-follower-readiness-follows-the-forward-path.md)。
+- **向不能提交写入的成员发写请求**：返回 503，没有任何内容被提交，客户端可以重发。
 - **成员尚未开放业务**（刚启动、与多数失联，或材料尚未校验完成）：业务请求和 `/api/v1/readyz` 都返回 503，正文是 `member business service is not ready`。
+- **成员启动时数据库暂时答不上来**：另一个成员正在恢复，或全部停机后错峰启动时，数据库对成员启动时的读取（身份与表结构、扩展模块的表结构、维护阶段、对加入时收到的目录包的数据库引用；读这些包本身的文件不在此列）可能回答忙（`SQLITE_BUSY` 及其恢复中的变体）或中断（`SQLITE_INTERRUPT`）。成员不退出，业务保持关闭（`/api/v1/readyz` 回 503），间隔逐步拉长到 5 秒重新读取，读到后照常开放业务；日志里先记一行 `cluster database cannot answer this member's startup read yet`，仍在等待时每 30 秒再记一行，带读取的步骤（`step`）、已尝试次数、已等待时长和原因，读到之后记一行 `cluster database answered this member's startup read after waiting`。失去多数时同样等待，不缩小成员集合。数据库损坏、表结构或集群身份不符仍让 server 拒绝启动。
 - **成员为什么拒绝了请求**：上面这种 503，以及 leader 对未被接纳的成员转来的请求所回的 403，都带响应头 `X-Gpuworks-Refusal`，值是下表中的一个代码。它在鉴权之前给出，只含代码，不含地址和身份。带令牌的 `GET /api/v1/healthz` 在出现过拒绝之后多一个 `business_refusals` 字段，按代码给出进程启动以来的次数。两者是给运维和采集工具看的诊断信息，代码可能随版本变化，不要让客户端依赖它们。
 
   | 代码 | 含义 |
@@ -29,7 +31,7 @@
   | `member_revoked` | 数据库拒绝了这个成员的接纳：它已被撤销 |
   | `cluster_identity_conflict` | 数据库属于另一个集群，或它的协议版本与这个程序的不同 |
   | `sessions_not_routable`、`target_not_current` | 成员不能接收会话调用，或它的目标版本不是当前版本 |
-  | `no_known_leader`、`not_the_leader`、`leader_unreachable` | 最近几秒没有观察到 leader；转来的请求到了不是 leader 的成员；转给 leader 失败 |
+  | `no_known_leader`、`not_the_leader`、`leader_unreachable` | 最近几秒没有观察到 leader；转来的请求到了不是 leader 的成员；转给 leader 失败，或到 leader 的成员通道被判定不通（这时也出现在 `/api/v1/readyz`） |
   | `forward_peer_unidentified`、`forward_not_ready`、`forward_peer_undecided`、`forward_peer_not_admitted` | leader 一侧：转发方没有成员证书；成员通道未就绪；对转发方的资格得不到答复；转发方未被接纳（403） |
   | `proof_headroom`、`proof_epoch_changed`、`proof_owner_changed`、`renewal_unavailable`、`request_canceled`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认即将到期或在探测途中变化，探测被取消或超时 |
   | `other` | 表中没有的原因 |
@@ -46,7 +48,7 @@
   | `material_probe_rejected`、`material_startup_rejected`、`material_check_rejected`、`material_pass_rejected` | 关键文件的检查得到了否定结论：对已发布清单的探测、启动后的第一轮同步、对已安装文件的定期检查、一轮同步 |
   | `material_received`、`material_installed` | 接收到其他成员送来的关键文件变化；同步改动了本成员已安装的关键文件 |
   | `other` | 表中没有的原因 |
-- **存储短暂卡顿**：成员凭自己最近一次确认过的成员资格接纳请求。确认由后台每隔几秒续期，单个请求不等待它，所以几秒的存储卡顿不会因为授权拒绝或拖慢请求。续期得不到答复（存储卡顿、超时、找不到数据库 leader）时成员继续接纳请求，距上一次成功确认开始满 60 秒仍未续上才关闭业务。向其他成员同步关键文件的一轮如果超时、找不到数据库 leader，或者一时得不到多数成员的应答（例如一个成员停机、另一个暂时拒绝），同样不关闭成员；文件与已校验的内容不一致、缺失或读不出才关闭。
+- **存储短暂卡顿**：成员凭自己最近一次确认过的成员资格接纳请求。确认由后台每隔几秒续期，单个请求不等待它，所以几秒的存储卡顿不会因为授权拒绝或拖慢请求。续期得不到答复（存储卡顿、超时、找不到数据库 leader）时成员继续接纳请求，距上一次成功确认开始满 60 秒仍未续上才关闭业务。向其他成员同步关键文件的一轮如果超时、找不到数据库 leader，或者一时得不到多数成员的应答（例如一个成员停机、另一个暂时拒绝），同样不关闭成员；文件与已校验的内容不一致、缺失或读不出才关闭。数据库刚引用、还没有成员发布过的模型图标不算缺失：登记模型的成员先写下图标，其余成员要等它下一轮同步才收到，这段时间成员照常服务（[ADR 0095](../adr/0095-material-references-bind-through-publication.md)）。
 - **成员被撤销或失联之后**：
   - 写入：已被撤销的成员即使仍能连到数据库 leader，写入也在提交前被拒绝，随后它关闭自己的业务；与多数失联的成员本来就提交不了。检查本身失败（写入权被占用、找不到 leader、连接中断、超时）不算拒绝，原样返回给调用方。决定成员资格本身的写入、向空数据库载入备份或导入数据、以及 server 启动时自己的工作不经过这项检查。
   - 读请求和推理请求：数据库答复该成员已被撤销时，成员立即关闭；后台的资格确认被拒绝之后，它上面的请求得到 503，拒绝代码是 `member_revoked`（先由被拒绝的写入关闭、或进程刚重启时，在下一次确认被拒绝之前的几秒里代码是 `proof_missing`）；后台的资格确认在上一次成功后最多 4 秒开始下一次，所以没有写入的成员通常也在撤销后几秒内关闭。只有针对本成员自己的拒绝才立即关闭它：别的成员被撤销、集群处于不提供服务的维护阶段，都不会让它立即关闭。这一版没有撤销或移除单个成员的命令：撤销只发生在从备份恢复时，恢复出来的是只有一个成员的集群，其余成员重新加入，所以不会出现“已被撤销、却仍在数据库成员集合里”的成员。续期一直得不到答复时，最长到上一次成功确认开始后的 60 秒；这段时间里它按最后看到的数据应答。日志里怎么看，见[排障指南](../how-to/troubleshooting.md#控制面集群的成员拒绝请求)。
@@ -57,7 +59,7 @@
 下面这些是这一版的限制。
 
 - **进行中的流不续传**。故障切换时，已经打开的流式回答、镜像或模型传输随持有它的成员断开；客户端需要重新发起。请求被转发之后发生的失败不会被重试。
-- **leader 变化时 agent 保持连接，进行中的推理请求中断**。agent 的连接留在接受它的成员上，由该成员把它接到 leader；leader 换到另一个成员后，这个成员改接到新的 leader，agent 只会再收到一次完整的期望状态。这段时间（实测约一秒到数秒）节点可能短暂显示为连接中，经过该节点的推理请求返回 503，等待回答的调用和已打开的流（日志跟随、终端、传输）中断。接受 agent 连接的那个成员本身停止时，agent 重新连接。运行中的实例不受影响。全部业务流量经过一个成员，集群提供的是可用性，不增加容量。
+- **leader 变化时 agent 保持连接，进行中的推理请求跑完为止，其余的流中断**。agent 的连接留在接受它的成员上，由该成员把它接到 leader；leader 换到另一个成员后，这个成员改接到新的 leader，agent 只会再收到一次完整的期望状态。已经在转发的推理请求（`/v1`）留在原来的数据通道上照常跑到结束：原来的 leader 不再在这条通道上开新的流，等上面的推理流全部结束才关闭它，agent 同时向新的 leader 重新建立数据通道（[ADR 0096](../adr/0096-inference-streams-survive-a-session-move.md)）。这要求 agent 开着数据通道（默认如此）且不是 `server_dial` 接入；更早版本的 agent、`--data-lane=false` 与 `server_dial` 的节点上，进行中的推理请求仍然中断。切换的这段时间（实测约一秒到数秒）节点可能短暂显示为连接中，新到的推理请求可能返回 503，等待回答的调用和其余已打开的流（日志跟随、终端、传输）中断。接受 agent 连接的那个成员本身停止时，agent 重新连接，经过它的流随之中断。运行中的实例不受影响。全部业务流量经过一个成员，集群提供的是可用性，不增加容量。
 - **成员密钥只在从备份恢复时被吊销**。这一版没有在运行中吊销单个成员的命令。恢复要求所有成员停机，恢复出来的那个成员从启动起就拒绝被吊销密钥的数据库连接；运行中的成员不会在运行期把吊销加进自己的数据库连接策略。被吊销的成员自己，写入立即被拒绝，业务在它下一次资格确认时关闭（几秒）。
 - **没有恢复时间保证**。故障后恢复写入需要一次 leader 选举和成员重新开放业务，耗时取决于存储的同步写延迟和网络。慢盘上会明显变长；这里不给出任何保证的秒数。安装时确定的[存储档位](#存储档位)决定选举等待时间，它列出的是恢复目标，不是保证。
 - **成员不能用单机的命令升级、重启或停止**。`gpuworks upgrade`、`gpuworks restart`、`gpuworks stop` 和控制台里的升级只作用于一台 server，不认识成员自己的服务单元、它的数据库辅助程序和其他成员；在集群成员的安装目录上它们会直接拒绝，不做任何改动。集群用提供集群的发行版的 `gpuworks cluster upgrade` 升级；成员的启停通过它自己的服务单元进行。
@@ -86,7 +88,7 @@
 - `cluster database role event`：数据库进程的一条角色记录。`observed_at` 是事情发生的时间（数据库进程的时钟，纳秒），日志行自己的时间晚不到一秒。
 - `cluster database leader changed`：本成员认到了新的 leader。写明原来的 leader（`old_leader`）、新的 leader（`new_leader`，成员 id）、任期（`term`）、本成员是不是新的 leader（`leads`）、本成员看到的原因（`reason`）和本成员没有 leader 的时长（`without_leader_ms`，按数据库进程的单调时钟量，不受校时影响）。
 - `cluster database leader kept after a campaign`：本成员发起过选举，但随后跟随的还是原来的 leader（`leader`），任期没有变。它不是 leader 变化，查 leader 变化时只看上一条。同一个成员丢掉 leader 又重新当选是一次变化：上一条里 `old_leader` 与 `new_leader` 相同，`old_term` 与 `term` 不同。
-- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。
+- `business follows a new database leader`：本成员的业务层开始把请求发给另一个 leader。`agent_sessions_closed` 是它为了让 agent 会话向新的 leader 登记而关掉的会话数。声明了 `datalane.retire` 的 agent 的数据通道不随会话关闭，而是退役：上面的推理流跑完后才关闭，开始与结束各记一行 `data lane retiring`、`data lane retired`（`reason=leader_changed`，带退役时的 `tunnel_streams` 与结束时的 `duration`）。中继有时先于这次观察把 agent 会话移到新的 leader，会话已自行结束，`agent_sessions_closed` 为 0；这时数据通道随会话结束退役或关闭，退役日志的原因是 `reason=session_closed`。
 
 `event` 的取值：
 
@@ -106,6 +108,7 @@
 | `slow_step` | 每个成员 | 数据库进程主循环里的一步用了 `took_ms` 毫秒（达到 100 毫秒才写）：`step` 是 `recv`（处理一条消息）、`tick`、`apply`（应用已提交的日志，`entries` 条）、`fsm_apply`（其中一条）、`snapshot_begin`、`snapshot_restore`。这一步进行时本成员既不发心跳也不应答 leader |
 | `loop_late` | 每个成员 | 数据库进程的主循环晚了 `late_ms` 才轮到（进程没被调度，或循环里有一步太久）；达到 250 毫秒才写 |
 | `slow_log_write` | 每个成员 | 一次 Raft 日志落盘用了 `ms` 毫秒；达到 500 毫秒才写 |
+| `local_append_failed`、`failstop` | 写本地日志失败的成员 | 从 `index` 起的一次 Raft 日志落盘失败（`code` 是 Raft 的错误码，磁盘满是 22，其他 I/O 错误是 18），而其他投票成员已经提交了其中的条目（`commit`，本成员已落盘到 `last_stored`）。这些条目本成员既不能丢，也存不下，于是停止参与集群（`failstop`），数据库进程以状态 75 退出，server 随之退出并写一条 `dqlite helper stopped code=CLUSTER_DATABASE_LOCAL_WRITE_FAILED`，带数据目录 `path` 和它所在文件系统的 `available_bytes`、`total_bytes`。服务单元重新拉起这个成员后，它从磁盘上已有的日志接着向 leader 追。两条都按错误记录，不占每分钟 240 条的上限（见下文）；一次停止可能有几条 `local_append_failed`（每个待完成的写一条），`failstop` 只有一条 |
 | `peer_connect_failed`、`peer_send_failed` | 每个成员 | 到另一个成员（`peer`、`peer_address`）的连接失败（第 `attempts` 次）、发送失败 |
 | `peer_connected`、`peer_accepted`、`peer_disconnected` | 每个成员 | 到另一个成员的连接建立（试了 `attempts` 次，用时 `took_ms`）、接受了它连过来的连接、连接断开（`dir=out` 是本成员连出去的，`dir=in` 是对方连进来的） |
 | `peer_io` | 原 leader；发起选举的成员 | 每条记录最多两个成员，成员多时连写几条；数据库进程记住最先见到的八个成员。紧跟 `step_down reason=no_majority_contact`（`trigger=step_down`）和 `election_start reason=election_timeout`（`trigger=election_start`）：每个其他成员 `id:send=…:sent=…:recv=…:out=<状态>/<毫秒>:in=<条数>/<毫秒>`。`send` 是上一条给它的消息交给连接距今多少毫秒，`sent` 是上一次写完成距今，`recv` 是上一次从它读到消息距今（`-1` 为从未）；`out` 是连出去的连接的状态（`up`、`trying`、`down`）和进入该状态多久，`in` 是它连进来的连接数和上次变化多久 |
@@ -115,7 +118,7 @@
 | `proxy_closed` | 每个成员 | 一条经本成员到它自己数据库节点的连接没有道别就断了；健康的集群每秒有好几条，所以每 10 分钟只写一条并带略去的条数 |
 | `dropped` | 每个成员 | 有记录没写出来：`reason=reader_behind` 是 server 没来得及读，`library_queue_full` 是数据库进程内的队列满了 |
 
-重复出现的情况（`loop_late`、`slow_log_write`、`slow_step`、同一个成员的连接失败、同一条 `app` 告警）每 10 秒只写一条，`suppressed` 是其间略去的条数。一个与其他成员失联的成员每个选举超时发起一次选举：`election_start`、`election_retry`、`pre_vote_won`、对同一个候选成员的 `vote_reply`、候选与跟随之间的 `state`、角色变化后的 `health`，每一种先照常写 6 条，之后同样每 10 秒一条；安静满一分钟后重新计。server 另有自己的上限：一个数据库进程一分钟最多记 240 条，超出的只计数，下一分钟写一行 `cluster database role events suppressed suppressed=…`。`step_down`、`election_won`、`following`、`dropped`、进入或离开 `LEADER` 的 `state`、紧跟让位、选举和角色变化的 `peer_io` 与 `tcp`，以及 leader 变化的汇总不占这个上限，另有自己的上限：每分钟 1200 条，每一种的第一条必写，超出的同样只计数，下一分钟写一行带 `kind=leadership` 的 `cluster database role events suppressed`。连接的建立与断开（`peer_connected`、`peer_accepted`、`peer_disconnected`，按成员和方向分别计）先照常写 6 条，之后每 10 秒一条。数据库进程每 0.2 秒把攒下的记录交出一次，所以相邻几行在日志里的先后可能与发生的先后差零点几秒，要排先后时按 `observed_at`。数据库进程把记录放进内存里的定长队列，另一个线程写出；写不出去时丢记录并计数，Raft 的主循环不等它。
+重复出现的情况（`loop_late`、`slow_log_write`、`slow_step`、同一个成员的连接失败、同一条 `app` 告警）每 10 秒只写一条，`suppressed` 是其间略去的条数。一个与其他成员失联的成员每个选举超时发起一次选举：`election_start`、`election_retry`、`pre_vote_won`、对同一个候选成员的 `vote_reply`、候选与跟随之间的 `state`、角色变化后的 `health`，每一种先照常写 6 条，之后同样每 10 秒一条；安静满一分钟后重新计。server 另有自己的上限：一个数据库进程一分钟最多记 240 条，超出的只计数，下一分钟写一行 `cluster database role events suppressed suppressed=…`。`step_down`、`election_won`、`following`、`dropped`、`local_append_failed`、`failstop`、进入或离开 `LEADER` 的 `state`、紧跟让位、选举和角色变化的 `peer_io` 与 `tcp`，以及 leader 变化的汇总不占这个上限，另有自己的上限：每分钟 1200 条，每一种的第一条必写，超出的同样只计数，下一分钟写一行带 `kind=leadership` 的 `cluster database role events suppressed`。连接的建立与断开（`peer_connected`、`peer_accepted`、`peer_disconnected`，按成员和方向分别计）先照常写 6 条，之后每 10 秒一条。数据库进程每 0.2 秒把攒下的记录交出一次，所以相邻几行在日志里的先后可能与发生的先后差零点几秒，要排先后时按 `observed_at`。数据库进程把记录放进内存里的定长队列，另一个线程写出；写不出去时丢记录并计数，Raft 的主循环不等它。
 
 **怎么读一次 leader 变化**：先在三个成员的日志里找同一时刻的 `cluster database leader changed`，`reason` 说的是这个成员自己看到的；说 `not seen by this member` 时到另外两个成员的日志里看。然后按下面对照：
 
@@ -129,6 +132,7 @@
 | 原 leader：`transfer_start`，目标成员：`election_start reason=transfer_requested` | 有人要求交接（升级命令，或成员正常停止） |
 | 某个成员的数据库进程刚启动：`following` 之后不到一秒出现 `slow_step step=apply entries=<N> took_ms=<几千>`，随后 `loop_late` | 重启的成员在第一次听到 leader 时，把上一次快照之后的全部日志（最多约 1024 条）在主循环里一次应用完，这几秒里它不应答。用时随条数增长，与数据库总大小无关。此时若另一个成员也不在，leader 会因为收不到多数应答而让位 |
 | 原 leader 的日志在那一刻中断，重新开始于 `state old=UNAVAILABLE` | 原 leader 的进程退出或被重启 |
+| 原 leader 中断前最后是 `local_append_failed` 与 `failstop`，随后 `dqlite helper stopped code=CLUSTER_DATABASE_LOCAL_WRITE_FAILED` | 原 leader 写不进自己的日志（`code=22` 是磁盘满），停下并退出。看 `available_bytes`；清出空间后服务单元拉起的成员自己追上，不需要别的操作。另外两个成员照常选出新 leader，已确认的写入都在 |
 
 例子（三个成员，原 leader 的数据库进程被冻结 2 秒）。跟随成员的 `health` 里自己的循环正常（`loop_late_max_ms=23`），原 leader 恢复后的第一条记录是 `loop_late late_ms=1990`：问题在原 leader 自己这一侧。
 
@@ -152,6 +156,8 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 
 server 启动辅助程序时读它的一行就绪声明，其中 `protocol` 是辅助程序实现的协议版本。server 只接受自己支持的版本；版本不同或声明里没有版本时拒绝启动数据库，错误信息写出两边的版本。辅助程序与 server 要成对安装。
 
+辅助程序运行中退出时 server 跟着退出，由服务单元把两者一起拉起。辅助程序因写本地日志失败而停下时以状态 75 退出（见上面的 `failstop`）；认得这个状态的 server 退出时写明失败码 `CLUSTER_DATABASE_LOCAL_WRITE_FAILED` 和数据目录，不认得的 server 把它当作一次普通的意外退出。这个状态不属于协议版本：两边版本不同不影响启动。
+
 ## 升级集群的表结构
 
 带新迁移的版本不能逐台滚动上线：三个成员共用一个数据库，迁移一执行，表结构对三台同时生效。集群用一个短的维护窗口完成这一步。
@@ -161,7 +167,7 @@ server 启动辅助程序时读它的一行就绪声明，其中 `protocol` 是�
   1. 开始：维护阶段从 `serving` 进到 `upgrading`。从这一刻起任何成员都不再接受业务写入，包括还在运行旧程序的成员。
   2. 迁移：核心的迁移和各扩展模块自己的迁移中未执行的部分依次执行一次，每个迁移与它的标记在同一个事务里提交。新版本多出一个模块时，它的表也在这一步建立。中途换主或失败后，在新的主成员上重做这一步，已提交的迁移会被跳过。
   3. 完成：维护阶段回到 `serving`，成员不需要重启，各自重新打开业务。
-- **窗口内的回答**：每个成员对业务请求（包括 `/api/v1/readyz`）回 503，产品码 `CLUSTER_UPGRADE_IN_PROGRESS`，带 `Retry-After`。`/healthz` 不变。
+- **窗口内的回答**：每个成员对业务请求（包括 `/api/v1/readyz`）回 503，产品码 `CLUSTER_UPGRADE_IN_PROGRESS`，带 `Retry-After`。`/healthz` 照常回 200，正文是业务关闭时的那一份。
 - **窗口内看进度**：每个成员在业务监听上回答 `GET /api/v1/cluster/upgrade-progress`，业务打开或关闭时都答，不需要登录（窗口内无法校验登录会话，会话记在业务库里）。内容只有状态码（`idle`、`waiting`、`window`、`migrating`、`unobserved`）、本成员业务是否已打开、迁移的已应用数与目标数、成员总数与已就位数，不含地址、版本和错误原文；同一秒内的请求共用一次读取。控制台收到带上述产品码的 503 后切到「控制面正在升级」页并轮询这份进度，成员恢复服务后自动重新加载。窗口内用浏览器新打开控制台，成员回一张自带全部内容的进度页，状态码仍是 503。
 - **中止**只在还没有迁移被执行时可用，维护阶段回到 `serving`；这时成员要换回原来的程序。迁移执行之后没有退路，只能从升级前的备份恢复，所以升级前必须有备份。
 - **替换主成员之前先交出主成员身份**。同一个监听器上还有 `lead` 步骤：它发给哪个成员，哪个成员就向当前的数据库主成员要来主成员身份，并在自己成为主成员之后才回答。原来的主成员随后可以停止，其余成员不必等一次选举。只有维护阶段是 `serving`、并且该成员的程序与数据库表结构一致时才接受，因为主成员就是提供业务的成员；交接没有在 10 秒内完成时回答里带原因，主成员仍是原来那个。交接期间正在取的集群备份不受损：备份在读取前后各确认一次主成员；主成员变了、读取中断或一时没有主成员，就稍等后重读，三次都不成才报错，不会留下半份归档。`status` 的回答另带该成员自己持有的 agent 连接数（`agent_connections`），成员说不准时不带这个字段：agent 的连接留在接受它的成员上，停止该成员会让这些 agent 重连一次，升级命令据此决定替换顺序。

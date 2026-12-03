@@ -82,6 +82,12 @@ type Session struct {
 	// instanceID and hostname are the agent process's, from its hello;
 	// written before register publishes the session (duplicate_agents.go).
 	instanceID, hostname string
+	// dialedServerURL is the server address the agent reported dialing for
+	// this connection (proto.Hello.ServerURL, normalized), written with
+	// instanceID. It is shown to an operator who may adopt it as the node's
+	// server_url; it is never stored on its own, since anyone holding the
+	// node's token could report any address.
+	dialedServerURL string
 	// runtimeProxy is the container runtime daemon's proxy as the agent last
 	// reported it (proto.NodeStatus.RuntimeProxy). It is not stored: the next
 	// report after a server restart brings it back.
@@ -143,6 +149,7 @@ type Session struct {
 	data         *yamux.Session
 	dataEver     bool
 	dataChangeCh chan struct{}
+	lanes        laneRecords // each data lane's open streams and retirement (lane_retire.go)
 
 	// ctrlDataPlaneStreams is a diagnostics-only counter: it counts every
 	// data-plane-kind stream opened on s.ysess (the ctrl session), which only
@@ -272,6 +279,9 @@ func (s *Session) handshake() error {
 		s.instanceID = id
 	}
 	s.hostname = hello.Hostname
+	if hello.ConnectMode != "server_dial" {
+		s.dialedServerURL = proto.NormalizeServerURL(hello.ServerURL)
+	}
 	s.hub.register(s)
 	if err := s.send(proto.TRegistered, 0, proto.Registered{NodeUUID: n.UUID, NodeToken: registeredToken, Proto: negotiated, SessionID: s.sessionID}); err != nil {
 		return err
@@ -383,7 +393,7 @@ func (s *Session) openStream(ctx context.Context, hdr proto.StreamHeader) (net.C
 	conn, dead, err := writeStreamHeaderFn(ctx, ysess, hdr)
 	if err == nil {
 		if usedData {
-			return &laneStream{Conn: conn, sess: s, ysess: ysess}, nil
+			return s.newLaneStream(conn, ysess, hdr.Kind)
 		}
 		return conn, nil
 	}
@@ -415,7 +425,7 @@ func (s *Session) openStream(ctx context.Context, hdr proto.StreamHeader) (net.C
 	}
 	conn, dead, err = writeStreamHeaderFn(ctx, retry, hdr)
 	if err == nil {
-		return &laneStream{Conn: conn, sess: s, ysess: retry}, nil
+		return s.newLaneStream(conn, retry, hdr.Kind)
 	}
 	if !dead {
 		// Same reasoning as above: a failure that leaves the lane healthy
@@ -505,13 +515,13 @@ func (s *Session) flushCtrlBeforeClose() {
 }
 
 // Close tears down the session's yamux connection. The data lane is a child of
-// the ctrl session, so it is closed here too.
+// the ctrl session, so it is closed here too, and taken off first.
 func (s *Session) Close() {
-	s.markClosed()
 	s.dataMu.Lock()
 	data := s.data
 	s.data = nil
 	s.dataMu.Unlock()
+	s.markClosed()
 	if data != nil {
 		_ = data.Close()
 	}

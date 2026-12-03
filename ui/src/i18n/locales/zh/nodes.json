@@ -212,6 +212,32 @@
     "filtered": "没有匹配搜索或所选标签的计算节点",
     "inBatch": "升级批次正在执行，批次内的节点暂不在此筛选下显示"
   },
+  "serverURLEdit": {
+    "edit": "编辑",
+    "title": "编辑管理节点接入地址",
+    "label": "管理节点接入地址",
+    "hint": "SSH 带外恢复和重装命令用这个地址。",
+    "required": "请填写管理节点接入地址",
+    "save": "保存",
+    "cancel": "取消",
+    "saved": "管理节点接入地址已改为 {{address}}",
+    "saveFailed": "修改管理节点接入地址失败：{{detail}}",
+    "agentDials": "Agent 当前连接 {{address}}",
+    "adopt": "采用",
+    "adoptConfirm": "采用 {{address}}？SSH 恢复会让 agent 连接它。"
+  },
+  "serverDialAddressEdit": {
+    "edit": "编辑",
+    "title": "编辑计算节点接入地址",
+    "label": "计算节点接入地址",
+    "hint": "只填主机时使用 agent 的监听端口 {{port}}；有端口映射时填「主机:端口」。",
+    "hintNoPort": "只填主机时使用 agent 的监听端口；有端口映射时填「主机:端口」。",
+    "required": "请填写计算节点接入地址",
+    "save": "保存",
+    "cancel": "取消",
+    "saved": "计算节点接入地址已改为 {{address}}",
+    "saveFailed": "修改计算节点接入地址失败：{{detail}}"
+  },
   "connection": {
     "serverDial": "Server 发起连接",
     "serverDialAddress": "Server 发起连接 · {{address}}",
@@ -574,11 +600,13 @@
     "title": "{{node}} 的调度",
     "current": "调度状态：",
     "blocked": {
-      "title": "该节点的运行时无法使用加速卡",
-      "description": "{{reason}}\n\n放到这里的部署都会在容器启动时失败。平台因此停止了该节点的调度，如果原因未解决，下一次上报时还会再次停止。",
+      "title": "该节点的容器运行时无法运行实例",
+      "description": "{{reason}}\n\n放到这里的部署都无法启动。平台因此停止了该节点的调度，如果原因未解决，下一次上报时还会再次停止。",
       "reason": {
         "gpu_plugin_missing": "容器运行时 {{runtime}} 需要厂商 GPU 插件 {{plugin}}，而它没有安装，因此容器拿不到这台节点的加速卡。",
-        "gpu_runtime_unconfigured": "{{runtime}} 没有配置 GPU 支持，容器拿不到加速卡。请让 {{runtime}} 用上厂商插件（NVIDIA：nvidia-ctk runtime configure --runtime=docker，再重启 Docker）。"
+        "gpu_runtime_unconfigured": "{{runtime}} 没有配置 GPU 支持，容器拿不到加速卡。请让 {{runtime}} 用上厂商插件（NVIDIA：nvidia-ctk runtime configure --runtime=docker，再重启 Docker）。",
+        "runtime_unreachable": "agent 连不上指定的容器运行时（Kubernetes 节点上是 API server 不应答）。agent 会持续重试，应答后自动恢复。",
+        "runtime_setup_failed": "指定的容器运行时没能准备好，原因见 agent 日志。修好后 agent 自动恢复；缺 Pod 环境变量时需重新应用 manifest。"
       }
     },
     "recordon": {
@@ -949,7 +977,6 @@
       "active": "执行中 {{value}}"
     },
     "processingNotSuccess": "处理进度包含失败和跳过的节点；100% 不表示全部升级成功。",
-    "blocked": "{{name}} 没有在时限内确认升级结果，重新连接后平台会自动判定。这几分钟内暂不升级其他节点。",
     "stop": "停止后续升级",
     "stopConfirm": "停止尚未开始的节点升级？",
     "stopHelp": "正在传输、替换或等待重连的 Agent 仍会继续观察；此操作不会将其回滚。",
@@ -1035,8 +1062,17 @@
       "target_registered": "新的 Agent 会话已确认目标版本。"
     },
     "activeBlock": "{{name}} 所在升级批次尚未结束，请等待完成或查看进度。",
+    "slots": "全平台升级名额已用 {{inUse}} / {{limit}}。",
+    "wait": {
+      "own_attempt_held": "等待本节点在批次 {{run}} 中的升级结果确定。",
+      "first_node_pending": "等待 {{name}}：批次先升级一台，成功后再同时升级多台。",
+      "first_node_pending_none": "等待批次先升级的那台开始。",
+      "conflicts_with": "等待 {{name}}：两者承载同一部署，不同时升级。",
+      "slots_full": "等待空闲的升级名额。",
+      "unknown": "等待开始。"
+    },
     "verifiedAt": "判定时间：{{at}}",
-    "pausedRepeatedUnknown": "连续 2 台节点没有确认升级结果，批次已暂停。检查节点或目标版本后再继续。",
+    "pausedRepeatedUnknown": "最近结束的 2 台节点都未确认升级结果，批次已暂停。检查节点或目标版本后继续。",
     "pausedArtifact": "Agent 安装包不可用，批次已暂停。恢复安装包后再继续。",
     "settled": {
       "target_registered": "已升级",
@@ -1058,7 +1094,7 @@
     "summary": "将升级 {{eligible}} 个节点，跳过 {{skipped}} 个。",
     "summaryAll": "将升级 {{eligible}} 个节点。",
     "warning": {
-      "interrupt": "升级时 Agent 会重启：在其他节点上有副本的部署先排空请求，其余部署进行中的推理请求会中断。多机推理和 PD 分离节点建议逐台升级。"
+      "interrupt": "多台节点同时升级，但承载同一部署的节点不会同时升级。升级时 Agent 会重启：在其他节点上有副本的部署先排空请求，其余部署进行中的推理请求会中断。"
     }
   },
   "cardScheduling": {
@@ -1482,5 +1518,9 @@
     "copy": "复制命令",
     "copied": "命令已复制",
     "manualCopyTitle": "复制命令"
+  },
+  "terminalPage": {
+    "title": "终端 · {{label}} — {{product}}",
+    "loading": "正在加载终端…"
   }
 }

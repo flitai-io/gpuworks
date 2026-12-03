@@ -11,7 +11,6 @@
 //	reset-password  change an admin password
 //	support-bundle  collect diagnostics without the server running
 //	migrate         apply database migrations and exit
-//	host-identity   write the host facts only root may read (run by systemd)
 //	plugin          install, verify, enable and uninstall plugin packages; import trust
 //	expose          publish this server through a Cloudflare quick tunnel
 //	version         print version
@@ -41,7 +40,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/experiencelaunch"
-	"gpuworks.ai/gpuworks/internal/server/expose"
+	"gpuworks.ai/gpuworks/internal/server/hostidentity"
 	"gpuworks.ai/gpuworks/internal/server/installcred"
 	"gpuworks.ai/gpuworks/internal/server/pluginexec"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
@@ -63,7 +62,7 @@ func Main(args []string, opt Options) int {
 var builtinCommands = []string{
 	"serve", "version", "-v", "--version", "database-migration", selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
-	"reset-password", "migrate", "plugin", "expose", hostIdentityCommand, experiencelaunch.Command, pluginexec.Command,
+	"reset-password", "migrate", "plugin", "expose", experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
 }
 
@@ -152,13 +151,6 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 			log.Error("expose failed", "err", err)
 			return 1
 		}
-	case hostIdentityCommand:
-		// systemd runs this as root before every start (the host identity
-		// drop-in), never a person.
-		if err := runHostIdentity(rest, stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("host identity failed", "err", err)
-			return 1
-		}
 	case pluginexec.Command:
 		// The server starts every plugin through this, never a person; on
 		// success the process becomes the plugin and this does not return.
@@ -222,6 +214,11 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	if *supervise {
 		return superviseServe(log, *configPath, args)
 	}
+	// Read the host identity now, just after the unit's root steps made the
+	// copies, and keep it for the life of the process: whatever later
+	// happens to the copies cannot take the facts away from a running
+	// server (docs/adr/0092-host-identity-root-steps-run-system-tools.md).
+	hostidentity.Local()
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	legacy := readLegacyEnv()
@@ -368,7 +365,7 @@ func (o Options) migrate(log *slog.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
-	st, err := o.openMaintenanceStore(cfg.DBPath, policy)
+	st, err := o.openMaintenanceStore(cfg.DBPath, policy, false)
 	if err != nil {
 		return fmt.Errorf("open migration database %s: %w; use the installed gpuworks binary or run it with the service owner's privileges (sudo when required)", cfg.DBPath, err)
 	}
@@ -417,7 +414,7 @@ func (o Options) resetPassword(log *slog.Logger, args []string) error {
 	if err := auth.ValidatePassword(password); err != nil {
 		return err
 	}
-	dbPath, err := resetPasswordDB(dataDir, cfg.DBPath)
+	dbPath, err := resetPasswordDatabase(dataDir, cfg.DBPath, o.servingBackend().Replicated())
 	if err != nil {
 		return err
 	}
@@ -427,7 +424,7 @@ func (o Options) resetPassword(log *slog.Logger, args []string) error {
 	}
 	// Opening the existing database requires its owner's privileges. Policy
 	// validation above happens before touching any database or its permissions.
-	st, err := o.openMaintenanceStore(dbPath, policy)
+	st, err := o.openMaintenanceStore(dbPath, policy, false)
 	if err != nil {
 		return fmt.Errorf("open password database %s: %w; use the installed gpuworks binary or run it with the service owner's privileges (sudo when required)", dbPath, err)
 	}
@@ -444,40 +441,6 @@ func (o Options) resetPassword(log *slog.Logger, args []string) error {
 		}
 	}
 	return nil
-}
-
-// resetPasswordDB is the database reset-password changes: --db when given,
-// otherwise gpuworks.db in the data dir resolved the way expose resolves it,
-// so `/opt/gpuworks/server/gpuworks reset-password` run from any directory
-// finds the installation's database. The database must already exist: SQLite
-// would otherwise create an empty one, or fail on a missing directory with a
-// misleading "out of memory (14)", and neither is what the operator meant.
-func resetPasswordDB(dataDir, dbPath string) (string, error) {
-	source := "--db"
-	if dbPath == "" {
-		var dir string
-		dir, source = expose.ResolveDataDir(dataDir)
-		dbPath = filepath.Join(dir, "gpuworks.db")
-	}
-	path, err := store.DatabaseFilePath(dbPath)
-	if err != nil {
-		return "", fmt.Errorf("identify password database: %w", err)
-	}
-	if path == "" {
-		return "", fmt.Errorf("reset-password requires an existing persistent database; pass --data with the server's data directory or --db with its gpuworks.db")
-	}
-	if path == dbPath {
-		if abs, err := filepath.Abs(path); err == nil {
-			dbPath, path = abs, abs
-		}
-	}
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("database %s (from %s) does not exist; pass --data with the server's data directory or --db with its gpuworks.db", path, source)
-		}
-		return "", err
-	}
-	return dbPath, nil
 }
 
 // defaultLogFile keeps the server log next to the data dir it belongs to, so

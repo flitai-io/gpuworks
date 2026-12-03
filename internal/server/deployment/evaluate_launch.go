@@ -113,9 +113,20 @@ func (r *evaluateState) materializeLaunch() bool {
 	r.resp.TemplateParams = r.launch.TemplateParams
 	r.resp.TemplateResidualArgs = r.launch.TemplateResidual
 	// The form values are already answered, so the deployer sees the share
-	// the refusal is about and can lower it. An edit is not asked: the
-	// deployment's own engine already holds the host memory in question.
-	if r.base == nil && r.errs.add("sleepable", r.s.sleepHostBacking(r.eng.Name(), r.req, r.quick, r.profileNode)) {
+	// the refusal is about and can lower it. An edit preview is asked as the
+	// edit is (CheckEditSleepHostBacking): a deployment that already sleeps
+	// is not asked again while it stays on its nodes at a share that does
+	// not grow.
+	if r.errs.add("sleepable", r.s.CheckEditSleepHostBacking(r.eng.Name(), r.req, r.quick, r.base.stored(), r.profileNode)) {
+		r.writeFieldErrors()
+		return false
+	}
+	// The create's rule on the pinned cards, on the degree field it names;
+	// an edit preview judges it as the edit does (CheckEditPinnedParallelism).
+	// When the launch's data-parallel degree cannot be read, the rule is
+	// skipped here: the distributed and plan steps report that degree on
+	// data_parallel_size.
+	if fitErr, _ := checkEditPinnedParallelism(r.eng.Name(), r.req, r.launch, r.base.stored()); r.errs.add("placement.tp", fitErr) {
 		r.writeFieldErrors()
 		return false
 	}

@@ -442,6 +442,7 @@
       "container_launch": "启动容器",
       "health_check": "等待引擎就绪",
       "optimizing": "优化中",
+      "headless_up": "容器已启动，整组是否就绪看 rank 0",
       "sleep": "休眠/唤醒失败",
       "image_pull_retry": "镜像来源失败",
       "default": "准备中"
@@ -462,6 +463,7 @@
       "DEPLOYMENT_DGPU_QUOTA_CHANGED": "dGPU 显存上限 {{from}} → {{to}}：{{live}} 个实例立即生效，{{pending}} 个重启后生效",
       "DEPLOYMENT_COMPONENT_DOWNLOAD": "组件 {{component}}（{{model}}，{{bytes}}）开始下载到共享存储「{{storage}}」，由 {{node}} 写入一次，各节点共用这一份",
       "DEPLOYMENT_EDITED": "配置已修改（{{count}} 项：{{fields}}）；生效方式：{{apply}}",
+      "DEPLOYMENT_PRIORITY_SCHEDULING_OFF": "请求优先级调度已记为关闭：这个部署的启动从未开启它。{{priorityReason}}",
       "REPLICA_RESTARTED": "已请求重启实例 {{instance}} 所在的副本",
       "UNIT_RETRY_EXHAUSTED": "已放弃重试：连续失败 {{attempts}} 次（{{reason}}）",
       "UNIT_RETRIED": "已请求重试：清除了 {{attempts}} 次失败记录",
@@ -484,7 +486,8 @@
       "NODE_REPLACE_REVERTED": "{{what}} 在 {{from}} 上跑起来前节点 {{to}} 已恢复，重调度已撤回",
       "NODE_REPLACE_NO_CANDIDATE": "节点 {{nodes}} 持续离线，但没有别的节点能接收它们的副本",
       "NODE_DRAIN_MOVED": "{{what}} 已从排空中的节点迁走",
-      "UNIT_PLACED": "自动放置：{{what}} 已放到 {{to}}{{from}}{{cause}}"
+      "UNIT_PLACED": "自动放置：{{what}} 已放到 {{to}}{{from}}{{cause}}",
+      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "镜像 {{image}} 要求驱动 ≥ {{minimum_driver}}，没有节点满足，副本已放到驱动 {{driver}} 的节点 {{node}}"
     },
     "actorNote": "（操作人：{{actor}}）",
     "reasonNote": "；上次失败：{{reason}}",
@@ -1145,7 +1148,9 @@
   },
   "instanceNote": {
     "INSTANCE_CARD_SHARED_OUTSIDE": "与平台外进程共用 GPU {{gpu_indexes}}（外部占用 {{foreign_gib}} GiB），推理可能变慢。",
-    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "与平台外进程共用 GPU {{gpu_indexes}}（外部显存用量未知），推理可能变慢。"
+    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "与平台外进程共用 GPU {{gpu_indexes}}（外部显存用量未知），推理可能变慢。",
+    "INSTANCE_NODE_RUNTIME_UNREACHABLE": "{{node}} 的容器运行时无应答，恢复前无法启动、检查或删除该实例。",
+    "INSTANCE_NODE_RUNTIME_SETUP_FAILED": "{{node}} 的容器运行时没能准备好，无法启动、检查或删除该实例。"
   },
   "imagePreparation": {
     "label": "镜像准备进度",

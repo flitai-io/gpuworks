@@ -181,6 +181,12 @@ func (a *Agent) Run(ctx context.Context) error {
 		// gets its own short-lived context instead of reusing it.
 		defer releaseUnselectedKubeCards(kd)
 	}
+	if a.cfg.Driver == nil {
+		// A kube node whose API server did not answer keeps asking and
+		// restarts once it does (runtime_missing.go). An injected driver
+		// means a test.
+		node.runtimeChoice.watchForced(ctx, a.log, strings.ToLower(strings.TrimSpace(a.cfg.ForceDriver)), node.stateDir, prober)
+	}
 	// What the server of the current connection accepts, for the Slurm
 	// rebinding of an instance to the cards Slurm gave.
 	var serverAccepts atomic.Pointer[func(string) bool]
@@ -241,6 +247,10 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	backoff := newBackoff(1*time.Second, 30*time.Second)
 	connectionLog := connectionDiagnosticLogger(a.log)
+	// The data lanes a connection retires outlive it until their streams
+	// end (ADR 0096); they belong to the process, and end with it.
+	retiring := conn.NewRetiringLanes(connectionLog)
+	defer retiring.Close()
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -266,6 +276,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 
 		c := conn.New(creds, onReg, a.handlers(node), prober, connectionLog)
+		c.SetRetiringLanes(retiring)
 		accepts := c.ServerAccepts
 		serverAccepts.Store(&accepts)
 		start := time.Now()

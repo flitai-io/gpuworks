@@ -644,9 +644,21 @@ func (s *Store) UpdateInstanceStatusFromNode(nodeID uint, st proto.InstanceStatu
 }
 
 func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) error {
+	if st.RuntimeFailure != nil && st.RuntimeFailure.Peers != nil {
+		// Only the server puts the other ranks' output on a failure
+		// (AddFailurePeers, the controller's generation failure): an
+		// agent's report of them is dropped.
+		reported := *st.RuntimeFailure
+		reported.Peers = nil
+		st.RuntimeFailure = &reported
+	}
 	updates := map[string]any{}
 	if st.State != "" {
 		updates["state"] = st.State
+		if st.State == proto.InstFailed {
+			// The update leaves a row that already failed alone (blockedStates).
+			updates["failed_at"] = time.Now().UTC()
+		}
 		updates["container_id"] = st.ContainerID
 		updates["message"] = st.Message
 		updates["runtime_failure"] = storedRuntimeFailure(st.RuntimeFailure)
@@ -812,7 +824,7 @@ func (s *Store) updateInstanceStatus(inst *Instance, st proto.InstanceStatus) er
 	// of the phase it ends, so the timeline says more with twenty rows than the
 	// old one said with seventy thousand.
 	if st.State != "" && (prev != st.State || prevPhase != st.Phase) {
-		params := withEventFailure(map[string]any{
+		params := WithEventFailure(map[string]any{
 			"state": st.State, "phase": st.Phase, "detail": st.Message,
 			"progress": st.Progress, "bytes_done": st.BytesDone, "bytes_total": st.BytesTotal, "rate_bps": st.RateBPS,
 		}, st.RuntimeFailure)

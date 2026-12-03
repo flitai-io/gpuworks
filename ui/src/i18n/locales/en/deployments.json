@@ -442,6 +442,7 @@
       "container_launch": "Starting Container",
       "health_check": "Waiting for Engine Readiness",
       "optimizing": "Optimizing",
+      "headless_up": "Container up; rank 0 decides when the group is ready",
       "sleep": "Sleep / wake failed",
       "image_pull_retry": "Image Source Failed",
       "default": "Preparing"
@@ -462,6 +463,7 @@
       "DEPLOYMENT_DGPU_QUOTA_CHANGED": "dGPU memory limit {{from}} → {{to}}: {{live}} instances took it at once, {{pending}} take it at restart",
       "DEPLOYMENT_COMPONENT_DOWNLOAD": "Started downloading component {{component}} ({{model}}, {{bytes}}) into the shared storage \"{{storage}}\", written once by {{node}} and shared by the nodes",
       "DEPLOYMENT_EDITED": "Configuration edited ({{count}}: {{fields}}); applied: {{apply}}",
+      "DEPLOYMENT_PRIORITY_SCHEDULING_OFF": "Priority scheduling stored off: this deployment's launch never ran with it. {{priorityReason}}",
       "REPLICA_RESTARTED": "Restart requested for the replica of instance {{instance}}",
       "UNIT_RETRY_EXHAUSTED": "Gave up after {{attempts}} failed attempts ({{reason}})",
       "UNIT_RETRIED": "Retry requested: {{attempts}} failed attempts cleared",
@@ -484,7 +486,8 @@
       "NODE_REPLACE_REVERTED": "Node {{to}} came back before {{what}} ran on {{from}}: the rescheduling is undone",
       "NODE_REPLACE_NO_CANDIDATE": "Nodes {{nodes}} stayed offline, but no other node can take their replicas",
       "NODE_DRAIN_MOVED": "{{what}} moved off a draining node",
-      "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}"
+      "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}",
+      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "No node meets the driver image {{image}} needs (≥ {{minimum_driver}}); a replica was placed on {{node}}, driver {{driver}}"
     },
     "actorNote": " (by {{actor}})",
     "reasonNote": "; it failed with: {{reason}}",
@@ -1145,7 +1148,9 @@
   },
   "instanceNote": {
     "INSTANCE_CARD_SHARED_OUTSIDE": "Shares GPU {{gpu_indexes}} with processes outside the platform ({{foreign_gib}} GiB), which can slow inference.",
-    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "Shares GPU {{gpu_indexes}} with processes outside the platform (memory unknown), which can slow inference."
+    "INSTANCE_CARD_SHARED_OUTSIDE_UNKNOWN": "Shares GPU {{gpu_indexes}} with processes outside the platform (memory unknown), which can slow inference.",
+    "INSTANCE_NODE_RUNTIME_UNREACHABLE": "The container runtime on {{node}} does not answer; until it does, this instance can be neither started, checked nor removed.",
+    "INSTANCE_NODE_RUNTIME_SETUP_FAILED": "The container runtime on {{node}} could not be set up, so this instance can be neither started, checked nor removed."
   },
   "imagePreparation": {
     "label": "Image preparation progress",
