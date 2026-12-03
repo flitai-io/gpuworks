@@ -289,15 +289,38 @@ A job is an app's run-to-completion service (see [the app format](../reference/a
 - `params` gives parameters by name, every value a string; one left out takes its declared default. Each value is checked against the job's declaration (type, `min`/`max`, `enum` options, required), and a name the job does not declare is refused; problems answer 422 `APP_JOB_PARAMS_INVALID`, with each under `problems` as its `path` (`params.<name>`) and code (`APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION`, `APP_PARAM_REQUIRED`, `APP_PARAM_UNKNOWN`).
 - Without `node_uuid` the instance's node is used; a node that cannot take the run answers 409 `APP_JOB_NODE_INELIGIBLE` with the `reason` above.
 - `gpu_indexes` are the node's cards to use, at least `gpus.min` of them and none twice (otherwise 400 `APP_JOB_GPUS_INVALID`); a job whose cards are optional may give `[]` (CPU only: no card held, no device injected) or the cards it wants. The cards are checked again when the run is committed, in the transaction that claims them: one no longer idle answers 409 `APP_JOB_CARD_BUSY`, with the card and why (`instance`, `job`, `foreign`, `unusable`, `missing`). Of two requests for one card at once exactly one succeeds.
-- A job that asks for access to deployed models (`x-gpuworks.gateway: true`) cannot run yet: 409 `APP_JOB_GATEWAY_UNSUPPORTED`.
+- `wait: {"timeout_seconds": N}` (1–86400) makes a run whose cards cannot be had now wait for them instead of answering 409, see [Waiting for cards](#等卡) below.
+- When the job has a model parameter its value is a model ID, see [Models as input](#模型作为输入).
+- A job that declares `gateway`, `calls` or `platform` gets, for each run, an endpoint of its own on the node (model gateway, calling apps, platform API); the node's agent must support it (otherwise 409 `APP_JOB_NODE_INELIGIBLE` with `reason` `agent`).
 
 Inference placement does not see the cards a job run holds; the moment the run ends (succeeded, failed or canceled) they are free again.
 
 ### Cards by rule, vendors and memory
 
-A run may name no cards and give a rule in `gpus` instead, applied in the same transaction that claims the cards, to the cards idle then (no read-then-claim race): `{"rule": "all_idle"}` takes every idle card of the node the job can use (at least `gpus.min`), `{"rule": "count", "count": N}` the N lowest-index ones. `gpus` beside `gpu_indexes` answers 400 `APP_JOB_GPUS_INVALID`; too few idle cards 409 `APP_JOB_CARDS_SHORT`. Over several nodes each rank picks on its own node, and the ranks must then hold as many cards as usual (`APP_JOB_RANK_GPUS_MISMATCH` names the rank); `{"rule": "all_idle", "equalize": true}` trims every rank to the smallest count (the lowest indexes kept). A busy card is not queued for: it is still 409, and the caller retries. The run shows the cards it got.
+A run may name no cards and give a rule in `gpus` instead, applied in the same transaction that claims the cards, to the cards idle then (no read-then-claim race): `{"rule": "all_idle"}` takes every idle card of the node the job can use (at least `gpus.min`), `{"rule": "count", "count": N}` the N lowest-index ones. `gpus` beside `gpu_indexes` answers 400 `APP_JOB_GPUS_INVALID`; too few idle cards 409 `APP_JOB_CARDS_SHORT`. Over several nodes each rank picks on its own node, and the ranks must then hold as many cards as usual (`APP_JOB_RANK_GPUS_MISMATCH` names the rank); `{"rule": "all_idle", "equalize": true}` trims every rank to the smallest count (the lowest indexes kept). A busy card is still 409 for a request without `wait`; one with `wait` waits for cards. The run shows the cards it got.
 
 A job may write `vendors` (only these vendors' cards) and `min_memory_gib` (the least memory of each card) in `x-gpuworks.job.gpus`. The start form marks the cards that do not fit as unusable (`reason` `vendor` or `memory`), and a node without a usable card names the same reasons; a run that names such a card answers 409 `APP_JOB_CARD_INELIGIBLE`, and rules skip them.
+
+### Waiting for cards
+
+A start request with `"wait": {"timeout_seconds": 3600}` stores a run whose cards cannot be had now (busy, not enough idle cards) in the state `waiting`: it holds nothing and is sent to no node. When cards may have been released (a job run ends, an inference instance changes) and every 15 seconds, the platform claims cards for the waiting runs in creation order, and once it has them the run becomes `pending` and runs as usual.
+
+- **First come, first served, card by card.** The cards an earlier waiting run wants cannot be had by later requests (with or without `wait`, alike): `APP_JOB_CARD_BUSY` with `reason` `queued`; a run that wants other cards is not affected. A run that names cards wants those cards, a run whose cards are picked by a rule wants every card of its node; `all_idle` does not wait for every card to be idle, it claims all the idle ones once the job's `gpus.min` of them are.
+- **Inference does not wait for jobs.** Waiting is not a reservation: a deployment may take the idle cards a waiting run wants; there is no priority and nothing is preempted.
+- **Deadline and limits.** A run that still has no cards at its deadline fails with `APP_JOB_WAIT_TIMEOUT`; at most 32 waiting runs per instance and 1000 on the whole platform (beyond that 409 `APP_JOB_WAIT_LIMIT`). A waiting run may be canceled at any time and ends at once.
+- **Visible.** The run's `waiting_since`, `wait_deadline` and `wait_reason` (a code, with the cards and the node, such as held by another job run, or behind an earlier run) say what it waits for; the start form's `wait` gives the bounds and how many are waiting now.
+
+### Progress
+
+While it runs a job may write its progress to `$GPUWORKS_PROGRESS_FILE` (the [progress file](../reference/app-format.md#进度文件): which step it is on, how many steps there are, the estimated time left, a line of text and at most 8 metrics). The node reads the file when it changed (at most once every 5 seconds), and the platform keeps only each rank's latest one, given in the run's `progress_detail` and in `ranks[].progress_detail`; the app saves any full curve itself. The `progress` field is still only the image pull progress.
+
+### Models as input
+
+A job's `type: model` parameter lets the form pick a platform model (`model_params` in `job-options` lists the models to pick from). The platform mounts the model's directory read-only into the container at `/gpuworks/models/<parameter name>` and sets `<parameter name>`, `<parameter name>_PATH` and `<parameter name>_NAME`. The node of every rank must already be able to read the model's files (the node's local storage, or a shared storage it mounts), judged as for a deployment; when it cannot, the answer is 409 `APP_JOB_MODEL_NOT_PRESENT`. **A job run does not download a model**: download or copy the model to the node it will run on first, on the Models page. With `?model=<param>:<ID>` the start form marks the nodes that cannot read the model as unable to run it (`reason` `model`). The run's `models` records which model it used.
+
+### Models as output
+
+An app (a resident service or a job) that declares `x-gpuworks.platform: [models]` and was granted `platform.models` can register a directory of its own data as a platform model through the platform API (see [Registering a model](../reference/app-format.md#登记模型)), a training job registering its output directory before it ends, for instance. The model appears in the console's model list and can be deployed like any other; it records the instance and the job run that registered it. The app may list and delete the models it registered (the files in the directory stay, and a model a deployment uses cannot be deleted), and cannot delete another's.
 
 ### Run groups
 
@@ -305,7 +328,7 @@ A run may carry `group` (`[a-z0-9][a-z0-9_-]{0,62}`), putting it in a run group 
 
 ### Runs an app starts
 
-An app that declares `x-gpuworks.platform: [jobs]` and was granted `platform.jobs` starts, lists and cancels its own instance's runs through the platform API (see [App Format](../reference/app-format.md#平台-api)). Its runs appear in the list as the console's do, with `created_via` `app`; `created_by` is the user the app forwarded the identity of, null when it forwarded none; a run the console starts is `console`, for the signed-in user. An instance has at most 64 runs it started through the platform API that have not ended.
+An app that declares `x-gpuworks.platform: [jobs]` and was granted `platform.jobs` starts, lists and cancels its own instance's runs through the platform API (see [App Format](../reference/app-format.md#平台-api)). Its runs appear in the list as the console's do, with `created_via` `app`; `created_by` is the user the app forwarded the identity of, null when it forwarded none, unless the first run of the run's group (within 7 days, started by the same instance through the platform API) carried a user, in which case it is that user; a run the console starts is `console`, for the signed-in user. An instance has at most 64 runs it started through the platform API that have not ended.
 
 ### Run over several nodes
 
@@ -324,6 +347,7 @@ A job that declares `x-gpuworks.job.nodes` (`max` above 1, see [the app format](
 
 | State | Meaning |
 |---|---|
+| `waiting` | started with a wait and waiting for cards, holding nothing (see [Waiting for cards](#等卡)) |
 | `pending` | its node has not taken it up yet (it stays here while the node is offline) |
 | `pulling` | the node is pulling the image, `progress` from 0 to 1 |
 | `running` | the container runs; `started_at` is when it was first seen running |
@@ -332,7 +356,7 @@ A job that declares `x-gpuworks.job.nodes` (`max` above 1, see [the app format](
 | `failed` | failed; `failure` has the code, its parameters and the English detail |
 | `canceled` | canceled; `exit_code` is the container's (usually 143 when SIGTERM ended it, 137 when it was killed) |
 
-`exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started), and for a run over several nodes `APP_JOB_START_TIMEOUT` (see above). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
+`exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started), `APP_JOB_WAIT_TIMEOUT` (the wait for cards ran out), `APP_JOB_MODEL_MOUNT_FAILED` (the model directory is gone from the node), `APP_JOB_ENDPOINT_FAILED` (the node could not open the run's endpoint), and for a run over several nodes `APP_JOB_START_TIMEOUT` (see above). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
 
 Detailed results stay in the app's data directory and are shown by the app's own page; the platform keeps the exit code, the logs and the structured result below. For a job that declares `x-gpuworks.job.result_page`, every run carries `result_url` — the console page that shows that run, `/apps/open/<instance name>/<page>?<param>=<job run ID>` — which the console's Open results opens; it is an empty string otherwise, and Open results opens the instance.
 
@@ -340,19 +364,19 @@ Detailed results stay in the app's data directory and are shown by the app's own
 
 ### Logs
 
-`GET /api/v1/app-job-runs/{id}/logs` streams the container's logs over SSE (`?rank=N` picks the rank of a run over several nodes, rank 0 by default; a rank the run does not have answers 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs, until the container exits. It is the same node log stream an instance's logs take. The container stays on the node after the job ended, so the logs can be read until the job run is deleted or the retention below drops it. When the container does not exist on the node (never created, for instance because its image failed to pull, or removed) the answer is 404 `APP_JOB_LOGS_NONE` and the console shows that there are no logs; a node that cannot read the logs answers 503 `APP_JOB_LOGS_UNAVAILABLE`.
+`GET /api/v1/app-job-runs/{id}/logs` streams the container's logs over SSE (`?rank=N` picks the rank of a run over several nodes, rank 0 by default; a rank the run does not have answers 404 `APP_JOB_RANK_NOT_FOUND`): the last 200 lines, then what follows while it runs, until the container exits. It is the same node log stream an instance's logs take. Once the container has exited, the node stores the last 10 MiB of its logs in the agent's state directory and then removes the container (an exited container pins its old image, so the node's images could not be cleaned); after that the same route reads the stored logs (the last 200 lines) and answers as before, until the job run is deleted or the retention below drops it, which deletes the stored logs too. When the container does not exist on the node and no logs are stored (never created, for instance because its image failed to pull) the answer is 404 `APP_JOB_LOGS_NONE` and the console shows that there are no logs; a node that cannot read the logs answers 503 `APP_JOB_LOGS_UNAVAILABLE`.
 
 ### Cancel and delete
 
-- `POST /api/v1/app-job-runs/{id}/cancel` asks for a cancel. The node sends the container SIGTERM, waits the grace (30 seconds), then SIGKILL, and the job run ends `canceled`; a run over several nodes cancels every rank and ends once all have. A repeated cancel changes nothing, and an ended job run is returned as it is. A job run its node has not taken up (offline, or an agent that runs no jobs) is canceled at once; in a run over several nodes, a rank whose node never took it up and cannot now ends at once.
-- `DELETE /api/v1/app-job-runs/{id}` deletes an ended job run, and its node removes the container and its logs. One that has not ended answers 409 `APP_JOB_RUN_ACTIVE`: cancel it first.
+- `POST /api/v1/app-job-runs/{id}/cancel` asks for a cancel. The node sends the container SIGTERM, waits the grace the job declares (`cancel_grace_seconds`, 30 seconds by default, shown on the run), then SIGKILL, and the job run ends `canceled`; a waiting run is canceled at once; a run over several nodes cancels every rank and ends once all have. A repeated cancel changes nothing, and an ended job run is returned as it is. A job run its node has not taken up (offline, or an agent that runs no jobs) is canceled at once; in a run over several nodes, a rank whose node never took it up and cannot now ends at once.
+- `DELETE /api/v1/app-job-runs/{id}` deletes an ended job run, and its node removes its container (if it is still there) and its stored logs. One that has not ended answers 409 `APP_JOB_RUN_ACTIVE`: cancel it first.
 
 Each instance keeps its newest 200 ended job runs; starting a new one deletes the older ones, with their containers.
 
 ### Offline nodes, restarts and re-imports
 
 - A job run does not move when its node goes offline. A node back within 10 minutes reports how the job ended as usual; one that stays away longer (or is deleted) fails the run with `APP_JOB_NODE_LOST` and its cards are freed; in a run over several nodes that rank fails with `APP_JOB_NODE_LOST`, the other ranks are canceled, and the run then fails and frees every rank's cards. When the server itself restarts, the 10 minutes count from when it started watching again.
-- A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`; a rank of a run over several nodes `gwjob-<job run ID>-r<rank>`, so two logical nodes on one host can each run a rank of the same run): one still running is waited for, one that exited has its exit code reported; a job run whose container was created and can no longer be found fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
+- A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`; a rank of a run over several nodes `gwjob-<job run ID>-r<rank>`, so two logical nodes on one host can each run a rank of the same run): one still running is waited for, one that exited has its exit code reported; one whose container was removed after its logs were stored has the stored outcome reported; a job run whose container was created and can be found no more, with no stored outcome, fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
 - Importing the app again does not disturb a job run that is running; one that has not started yet fails with `APP_JOB_CONTENT_CHANGED`: start it again.
 
 <!-- translation-source-sha256: 580b136a5c335d1480b10052c14d27f071854e15b64a7da9bdb3cef1ef1f95c9 # Install Apps and Run Instances -->
@@ -377,12 +401,16 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
 <!-- translation-source-sha256: dd6c1114326fad5c31cfa3d1f9706a0dc3e4e0935975b8952b5a99245206bad4 ## Run a job -->
 <!-- translation-source-sha256: ba30208df786a766aa90f573f650636e43d4ce5d7f1e3865ec4f453ea15a1a9e ### Choose the node and the cards -->
-<!-- translation-source-sha256: b27fcd743b017b4051ad70e2446819ffd16c3d103e9558e1a60870d6674c8bec ### Start it -->
-<!-- translation-source-sha256: 97756b58a6e7264855ffe2303f4d2d03e79e7eb069b195e1556b7af5073ea05d ### Cards by rule, vendors and memory -->
+<!-- translation-source-sha256: 459382698e97c82e1e95270d463ec0760bc95bd450a264d8087b98ee472c6297 ### Start it -->
+<!-- translation-source-sha256: 7e7d78b3f89955fb5cf646028f6c2bb8a46f6fc9571f57c0a19baa6eaf442896 ### Cards by rule, vendors and memory -->
+<!-- translation-source-sha256: 73efda05ff52bbec97ec1834da387b18b275bae45c356be452e7d6fcff0b2124 ### Waiting for cards -->
+<!-- translation-source-sha256: 67423dd896424d964b9c1689362801ce5c4d093b5437bb7185cddd500dcf154b ### Progress -->
+<!-- translation-source-sha256: 3dd25574dffd42c11e98179045a8a81ea5cfc169498d552882ff0b5b0c2f8d18 ### Models as input -->
+<!-- translation-source-sha256: 72e85a91f9195976ab4062da8b16d6842e06dc7e5f8b1675ad8695e8dd2e5a5f ### Models as output -->
 <!-- translation-source-sha256: e89da91d683994d00907fd709a7a887370c6beeaa4539f0b95a25e2b9341ce8d ### Run groups -->
-<!-- translation-source-sha256: c990b2b58ce3cc6ab8845621aa2a262ca41d0944118595d3298146e92fa2f145 ### Runs an app starts -->
+<!-- translation-source-sha256: e6a090712a440ce22951b19a3e33e7b6235b75391a7ef37b7ea6bd67b978ed2a ### Runs an app starts -->
 <!-- translation-source-sha256: 1600182fd49a3d4637cf67ab13848a565cb9a3a42cdba7a65d7f0b02ed7b04ab ### Run over several nodes -->
-<!-- translation-source-sha256: 4e34564631818e97d16eb7213659fad358cb49458c7a184d58829d69086ff536 ### State and results -->
-<!-- translation-source-sha256: 2ebf8b35a2a6756385c3409280d50832931f60532c01919582a8e419ce02b1c1 ### Logs -->
-<!-- translation-source-sha256: 12f628736223f22cf403c294613db791ab2b2cde5f839fc8d93ab133c82d42ef ### Cancel and delete -->
-<!-- translation-source-sha256: b1b494fc89a91725ccdd21d9a6bec8259ea6a90db66bc60428c01cb0169b2044 ### Offline nodes, restarts and re-imports -->
+<!-- translation-source-sha256: 835f663e577960ec3a87b5db93fe3b12a33310763bfd6f16739f57cd6d55fe65 ### State and results -->
+<!-- translation-source-sha256: 1f6843f507292cd5f3634ba7ef40883017836ec65a563644d7858ebeae15c379 ### Logs -->
+<!-- translation-source-sha256: b00d81d37a9821f55c82a18d04f70b5fa37d2b20fdcaafa83593b2b5114a02d1 ### Cancel and delete -->
+<!-- translation-source-sha256: af17a085afed178761573e597a5d3ba6ccbd8bff9b624ed4199df03818931857 ### Offline nodes, restarts and re-imports -->

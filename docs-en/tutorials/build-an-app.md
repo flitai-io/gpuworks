@@ -438,7 +438,7 @@ A job is a service that runs to completion, and its result is its exit code. Add
 - **`profiles` and `x-gpuworks.job` together mark a job.** `profiles` keeps `docker compose up` from starting it; `x-gpuworks.job` tells the platform what it needs.
 - **Parameters are typed environment variables.** The platform builds its form from the declarations, checks the values (type, range, options) and hands them to the container as environment variables of the same name; reference each parameter in `environment` with the same default it declares, so a run without the platform and a run on the platform with the defaults behave the same.
 - **The exit code is the verdict.** The example uses 0 passed, 1 failed (`FAIL=true`), 2 bad parameters, 143 canceled; the platform only tells 0 from non-zero (`APP_JOB_EXITED`, with `exit_code`).
-- **SIGTERM is cancel.** To cancel a job run, the platform sends SIGTERM to the container's process 1, then SIGKILL 30 seconds later. The example records the run as `canceled` and exits; a process 1 that does not handle SIGTERM can only wait for SIGKILL.
+- **SIGTERM is cancel.** To cancel a job run, the platform sends SIGTERM to the container's process 1, then SIGKILL after the grace period (`x-gpuworks.job.cancel_grace_seconds`, 1–3600, 30 seconds by default). The example records the run as `canceled` and exits; a long job (training) should save a checkpoint within the grace period, and if it needs longer, write a longer grace period. A process 1 that does not handle SIGTERM can only wait for SIGKILL.
 - **Results go to the data directory, and the page shows them.** The platform keeps only the exit code and the log. The example writes `runs/<job run ID>.json` (the ID comes from `GPUWORKS_JOB_RUN_ID`, which the platform injects; without the platform a timestamp is used), writing a temporary file and renaming it so the page never reads half a file.
 
 Lint catches a parameter that does not match its references. For example, with `DURATION`'s default written as 5 and `FAIL` as a literal:
@@ -628,6 +628,24 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 {"verdict":"pass","consistent":true,"headline":{"label":{"en":"Greetings","zh":"问候次数"},"value":3,"unit":""},"checks":[{"id":"greet","status":"pass","entity":{"kind":"node","gpu_index":null},"code":"","params":{},"metrics":[{"name":"steps","value":3,"unit":""}],"title":{"en":"","zh":""}}]}
 ```
 
+### Reporting Progress
+
+A job that runs for a long time can tell the platform how far it has got: write `{"schema":1,"step":120,"total":1000,"eta_seconds":340,"message":{"en":"Epoch 2 of 8"},"metrics":[{"name":"loss","value":1.23}]}` whole into `$GPUWORKS_PROGRESS_FILE` (a temporary file renamed over it again, at most 4 KiB). The node reads the file when it changed, and the platform keeps only the latest one, shown in the run's `progress_detail` (the full format is in [Progress File](../reference/app-format.md#进度文件)). Without the platform the variable is empty and there is nothing to do:
+
+```go
+func writeProgress(getenv func(string) string, step, total int) {
+	path := getenv("GPUWORKS_PROGRESS_FILE")
+	if path == "" {
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"schema": 1, "step": step, "total": total})
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, raw, 0o644) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+```
+
 ## Step 8: Start Your Own Job Runs from the Resident Service
 
 One user action is often more than one job: a suite of acceptance tests, a few parameter sets run together. That orchestration stays in the app, and the platform gives the resident service an interface to start job runs of **its own instance**. The resident service's `environment` references two platform variables, and the end of its `x-gpuworks` declares that it uses the platform API:
@@ -671,7 +689,24 @@ With `gateway: true` on the resident service, the platform gives it a model gate
       gateway: true
 ```
 
-The gateway is OpenAI-compatible (`$GPUWORKS_GATEWAY_URL` ends in `/v1`), and the platform also injects `OPENAI_BASE_URL` and `OPENAI_API_KEY`, so OpenAI SDKs work without code changes; usage is attributed to `app:<instance name>`. Without the platform both variables are empty, and the app should turn off its model features or let the user enter an address of their own. Today only the resident service can use the gateway: starting a job that declares `gateway: true` returns 409 `APP_JOB_GATEWAY_UNSUPPORTED`.
+The gateway is OpenAI-compatible (`$GPUWORKS_GATEWAY_URL` ends in `/v1`), and the platform also injects `OPENAI_BASE_URL` and `OPENAI_API_KEY`, so OpenAI SDKs work without code changes; usage is attributed to `app:<instance name>`. Without the platform both variables are empty, and the app should turn off its model features or let the user enter an address of their own. A job may write `gateway: true` too (and `calls`, `platform`): each of its runs gets an endpoint and a key of its own, which stop working when the run ends, and usage is recorded under the instance's name as well (see [A job's node-local endpoint](../reference/app-format.md#任务的节点本地端点)).
+
+### Models as Input
+
+A job such as training or evaluation that needs a model declares a parameter with `type: model`, and the form can pick a model on the platform; the platform mounts its directory read-only at `/gpuworks/models/<parameter name>`, and the path is in `<parameter name>_PATH`:
+
+```yaml
+    command: ["train", "--base", "${BASE_PATH:-./models/base}"]
+    x-gpuworks:
+      job:
+        params:
+          - name: BASE
+            type: model
+            required: true
+            title: {en: "Base model", zh: "基础模型"}
+```
+
+Without the platform `${BASE_PATH:-./models/base}` takes its default, a directory on your machine. The platform does not download models for a job: the files of the model must already be on the node it runs on. To hand the output of the training back to the platform, declare `platform: [models]` and register the output directory as a model through the platform API (see [Registering a model](../reference/app-format.md#登记模型)).
 
 ### Multi-Node Jobs and shm_size
 
@@ -798,7 +833,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 - [ ] The health path answers 2xx at the port's root without an identity
 - [ ] With `GPUWORKS_BASE_PATH=/app/<name>`, pages, assets and APIs are all below the prefix, and links are relative
 - [ ] With a secret set, requests without a valid identity header are refused; with an empty secret no identity header is trusted
-- [ ] Jobs handle SIGTERM and exit within 30 seconds
+- [ ] Jobs handle SIGTERM, save a checkpoint and exit within the grace period (30 seconds by default)
 - [ ] Results are written to the data directory (as whole files) and the page shows them
 - [ ] The image is pushed to a registry the nodes can pull from, under a new tag
 - [ ] Features that call other apps or models degrade when the other side is absent or the variables are empty
@@ -828,10 +863,10 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 | Job run fails with `APP_JOB_EXITED` | The job exited non-zero | Read the job run's log; this is the app's own verdict |
 | Starting a job returns 422 `APP_JOB_PARAMS_INVALID` | Parameters do not match their declarations | Fix each `params.<name>` listed in `problems` |
 | Starting a job returns 409 `APP_JOB_CARD_BUSY`, `APP_JOB_NODE_INELIGIBLE` | The card is taken, or the node cannot run it (`reason`: `offline`, `agent`, `storage`, `local`, `cards`) | Read `job-options` again and choose other cards or another node |
-| Starting a job returns 409 `APP_JOB_GATEWAY_UNSUPPORTED` | The job declares `gateway: true` | Do model work in the resident service |
+| Starting a job returns 409 `APP_JOB_MODEL_NOT_PRESENT` | The node cannot read the model a model parameter picked | Download or copy the model to that node on the Models page first, or pick another node |
 | Job run `APP_JOB_OOM_KILLED` | Out of memory | Use less memory |
 | Job run `APP_JOB_CONTENT_CHANGED` | The app was re-imported with different content before the run started | Start it again |
-| Cancel takes 30 seconds, `exit_code` 137 | Process 1 does not handle SIGTERM | Handle SIGTERM and exit promptly |
+| Cancel takes the whole grace period, `exit_code` 137 | Process 1 does not handle SIGTERM | Handle SIGTERM and exit within the grace period |
 | Locally `could not select device driver "nvidia"` | The job has a device stanza and the machine has no NVIDIA Container Toolkit | Move the device stanza into an override file only compose uses |
 | Cannot delete `./data` locally | Files written by the container as root | `docker run --rm -v "$PWD:/app" busybox rm -rf /app/data` |
 
@@ -868,18 +903,20 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 3969d85317ac93fadfac88434e214ceed14bd258bf39b217272ad9634648aa6f ### The Identity Header -->
 <!-- translation-source-sha256: 6df5ad6abf54a0cddb9e65533574ca2d80e19af5a23d04e9f7af80c89a8be3c2 ### When the Secret Is Empty -->
 <!-- translation-source-sha256: 4897fb9ab1e6ae056edc2f91d01fdc33c0d40542e2ead55fc55888b7917340d9 ## Step 5: Keep Data -->
-<!-- translation-source-sha256: aef1e2bf7eb28544834ccc1ecf4fd05a7924a2020ec3d3db6d1137196a3c10ab ## Step 6: Add a Job -->
+<!-- translation-source-sha256: e9ef21ffb4ac86b92546547cd8a988bb9b76e2ffc8f303ace82a35968a6f3d32 ## Step 6: Add a Job -->
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
 <!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0121e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
 <!-- translation-source-sha256: 1ba4601077a748aacf3bf942ae26af0968ca035372bcbc64fcfa06dd70d09600 ### Run It on the Platform -->
 <!-- translation-source-sha256: 085e369346b35a1a5c4f7e7a77438d196eba80f62609752cbff5c955cc148433 ## Step 7: Write a Result File -->
+<!-- translation-source-sha256: 678e0101e7d7d9244b904455975dcd91b24a993983339e5ad622b25609934722 ### Reporting Progress -->
 <!-- translation-source-sha256: ed64cf9658bb01978988033deadc24f099dea0c5707ce75ef6b8db268445ffac ## Step 8: Start Your Own Job Runs from the Resident Service -->
 <!-- translation-source-sha256: 4ab12ae884aef91d99d43084deeb77c972ac045fcc562850b24ae1c3feec26e5 ## Step 9: Optional Capabilities -->
-<!-- translation-source-sha256: 9af0fd24244af3f397b8481947cea2763d31e324b474cc521e365c802dbb04d5 ### Calling Deployed Models -->
+<!-- translation-source-sha256: f67ce91e7c5f085bb733533bf5ea2d2da353625758de5d12f7dba9a17bb2c16d ### Calling Deployed Models -->
+<!-- translation-source-sha256: def64453cbd13f5ca3dc8281926fe182ac27895d5773840efb02485774424d20 ### Models as Input -->
 <!-- translation-source-sha256: 6ddc2d4851aceae4293b11c9c0758aa101a03ead889838b7e62dbf847d48d87a ### Multi-Node Jobs and shm_size -->
 <!-- translation-source-sha256: 51a3963e7869d196a03b0a3a5d4a7798911a1f93263e8ac24964d4c46ac5b71e ### Offering an API and Pages to Other Apps -->
 <!-- translation-source-sha256: 2ff242718fc9fe11206c8bbf68684d8749ab9f29dd31c0a80dd72ce3e3f9d0ed ### Calling Another App -->
-<!-- translation-source-sha256: a7aa588d43cfc039c2f01571cb41e8752563c1b7c4f35325c130fab161a2cd7b ## Packaging and Shipping -->
-<!-- translation-source-sha256: 282af9624e4d586ff9a3ba7d374832c4e0196036660a15978ebbfb6f2142dade ## Troubleshooting -->
+<!-- translation-source-sha256: 1c533546cc84ba86c40d6241b5abe7341c5de1b86ec17029c2c64eab1a8f31b5 ## Packaging and Shipping -->
+<!-- translation-source-sha256: 0ed19fd8c8ff293dd793148e1dcacb005bdd6db72a94570b9f07cbc01ad68e0f ## Troubleshooting -->
 <!-- translation-source-sha256: 80f82ee86a51fb828949b9f3c55609d941be12cbe85ba999b902dfdceac4f6ba ## What the Platform Will Not Do for You -->
 <!-- translation-source-sha256: d15068516981b8568e8473e926a3e30a2cf55b35c9cc7eb3507d8655dbdde0b7 ## Next Steps -->
