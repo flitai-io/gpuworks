@@ -28,7 +28,7 @@ const appOwnedKeys = "id IN (SELECT gateway_key_id FROM app_instances WHERE gate
 
 func instanceFromRow(r AppInstance) approw.Instance {
 	return approw.Instance{
-		ID: r.ID, Name: r.Name, App: r.App, NodeID: r.NodeID, StorageID: r.StorageID,
+		ID: r.ID, Name: r.Name, App: r.App, NodeID: r.NodeID, StorageID: r.StorageID, VersionID: r.VersionID,
 		Desired: r.Desired, Generation: r.Generation, State: r.State, Code: r.Code, Message: r.Message,
 		Step: r.Step, Probe: proto.AppProbe{Status: r.ProbeStatus, Error: r.ProbeError},
 		EntryPort: r.EntryPort, WebPort: r.WebPort, GatewayPort: r.GatewayPort, GatewayKeyID: r.GatewayKeyID,
@@ -87,13 +87,15 @@ func (s *Store) CreateAppInstance(in approw.NewInstance) (approw.Instance, error
 		CreatedAt: now, UpdatedAt: now,
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		var n int64
-		if err := tx.Model(&InstalledApp{}).Where("name = ?", in.App).Count(&n).Error; err != nil {
+		var app InstalledApp
+		if err := tx.Select("current_version_id").Where("name = ?", in.App).First(&app).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAppNotInstalled
+			}
 			return err
 		}
-		if n == 0 {
-			return ErrAppNotInstalled
-		}
+		row.VersionID = app.CurrentVersionID
+		var n int64
 		if err := tx.Model(&AppInstance{}).Where("name = ?", in.Name).Count(&n).Error; err != nil {
 			return err
 		}

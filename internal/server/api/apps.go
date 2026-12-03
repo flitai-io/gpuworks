@@ -26,8 +26,9 @@ type AppsService interface {
 	// Import installs or replaces an app; a file with problems installs
 	// nothing and returns them.
 	Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error)
-	// Preview says what importing compose would do, changing nothing.
-	Preview(ctx context.Context, compose string) (dto.AppImportPreview, error)
+	// Preview says what importing a file, or installing a version a
+	// repository offers, would do, changing nothing.
+	Preview(ctx context.Context, req dto.AppImportPreviewRequest) (dto.AppImportPreview, error)
 	// SetGrants changes an installed imported app's grants: the import of
 	// its stored file with these grants, through the import's checks.
 	SetGrants(ctx context.Context, name string, grants []string) (dto.AppImportResult, []dto.AppProblem, error)
@@ -58,6 +59,8 @@ type AppsService interface {
 	// default view) of the instance named name with params; parameters
 	// that do not fit are returned as problems beside the error.
 	OpenPage(ctx context.Context, name, key string, params map[string]string) (dto.AppPageOpen, []dto.AppProblem, error)
+
+	AppVersionsService
 }
 
 // appErrorStatus is the HTTP status of each app product error; any other
@@ -75,6 +78,16 @@ var appErrorStatus = map[string]int{
 	messages.ErrorAppGrantInvalid:        http.StatusBadRequest,
 	messages.ErrorAppGrantMissing:        http.StatusForbidden,
 	messages.ErrorNotFound:               http.StatusNotFound,
+	// Versions, indexes and repositories (app_versions.go); an index that
+	// does not verify (APP_INDEX_*) is a conflict unless listed.
+	messages.ErrorAppVersionNotKept:        http.StatusNotFound,
+	messages.ErrorAppRepositoryNotFound:    http.StatusNotFound,
+	messages.ErrorAppIndexVersionNotFound:  http.StatusNotFound,
+	messages.ErrorAppRepositoryInvalid:     http.StatusBadRequest,
+	messages.ErrorAppRepositoryUnreachable: http.StatusBadGateway,
+	messages.ErrorAppIndexBundle:           http.StatusBadRequest,
+	messages.ErrorAppIndexPath:             http.StatusBadRequest,
+	messages.ErrorAppIndexLimit:            http.StatusRequestEntityTooLarge,
 }
 
 // appsReady answers 503 when no apps service is wired.
@@ -216,11 +229,15 @@ func (a *apiHandlers) previewAppImport(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: appImportLimit}) {
 		return
 	}
-	if strings.TrimSpace(req.Compose) == "" {
-		writeFieldInvalid(w, "compose", "is required")
+	if strings.TrimSpace(req.Compose) == "" && strings.TrimSpace(req.Repository) == "" {
+		writeFieldInvalid(w, "compose", "is required (or repository and app)")
 		return
 	}
-	preview, err := a.d.Apps.Preview(r.Context(), req.Compose)
+	if strings.TrimSpace(req.Repository) != "" && strings.TrimSpace(req.App) == "" {
+		writeFieldInvalid(w, "app", "is required with repository")
+		return
+	}
+	preview, err := a.d.Apps.Preview(r.Context(), req)
 	if err != nil {
 		writeAppErr(w, err)
 		return
@@ -382,6 +399,7 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Delete("/app-catalog/{name}", a.deleteApp)
 	r.Put("/app-catalog/{name}/grants", a.setAppGrants)
 	r.Get("/app-catalog/{name}/placement", a.appPlacement)
+	a.appVersionRoutes(r)
 	r.Get("/app-instances", a.listAppInstances)
 	r.Post("/app-instances", a.createAppInstance)
 	r.Get("/app-instances/{id}", a.getAppInstance)

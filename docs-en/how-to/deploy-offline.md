@@ -195,6 +195,10 @@ To use system image and inference template catalogs newer than those embedded in
 and the `catalog/templates/<sha256>.tar.gz` listed in `<channel>/index.json` from any release source (such as `https://dl.gpuworks.ai`) on the online machine. Under “Version and updates” on the Settings page, click “Upload manifest” and “Upload catalog package.”
 For the rules, see [Image Catalog](../reference/image-families.md#更新目录). In an offline environment, “Check for updates” returns 502 `UPDATE_SOURCES_UNAVAILABLE` because release sources cannot be reached; the database is unchanged.
 
+### Apps
+
+The built-in apps are embedded in the server and install offline; put their images (`gpuworks/app-acceptance:<version>`, `gpuworks/app-evalscope:<version>`) on the nodes as described above for importing images, or configure a pull source that can reach them in the pull settings. To use app versions newer than the embedded ones: on a machine with internet access, get the official repository's index bundle (a tar.gz of `index.json` and the compose files it lists, see [App Index](../reference/app-index.md#索引包)), choose "Upload index bundle" under "App repositories" in the app center, and then install or upgrade under "Available apps"; the images likewise have to be on the nodes first. In an offline environment, "Check for updates" on the official repository fails because the release source cannot be reached; this is recorded in the repository's error and the index already held stays as it was.
+
 ## Offline Boundaries
 
 The server does not store image tar archives or accept direct uploads of them. Control plane relay in the console reads an archive from an HTTP source and streams it to the node.
@@ -223,6 +227,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 <!-- translation-source-sha256: 0cd309cbfe4a33a2dd395170ea964de04c682be0f2a9567d291f3c7cbc706569 ### Nodes Cannot Access the Public Internet -->
 <!-- translation-source-sha256: 2b52ee21896a93065c94e0d039ec0f784fb9abc4ba4a9d37c828086bfd5e0aa9 ### Immediately Report Why an Image or Model Is Missing -->
 <!-- translation-source-sha256: 14fba6322497a38b7f961098a920ccb1ab204f10ce57699e87020b16ec225d7d ### Update the Image Catalog and Inference Templates -->
+<!-- translation-source-sha256: 9e4eaa5a724f53f05d43ee93696f932e48d0dcff9938048960936932f853ee19 ### Apps -->
 <!-- translation-source-sha256: a3a925dcbbad8133b709314d36a4cc3ba4a8464bfa8cd5a3e7664bc959ffb4d4 ## Offline Boundaries -->
 <!-- translation-source-sha256: 98465786e340902f4386309b8d140a002538e2be6f7cd40ac285d8992d70a38d ## Related Guides -->
 <!-- translation-localized-code-block: c717c0459f55443287bf882bfa1df2c29a02f63e677ed105a6b9f0cfa648769b fb1f692b5059c1a518bf7610bc04b414fbac8c14c412eb611037ff1567010f7c Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->

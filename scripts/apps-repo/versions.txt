@@ -1,0 +1,11 @@
+# The x-gpuworks.version the extraction injects into an app's compose.yaml that
+# has none: "<app directory name> <version>". The app's version is its own
+# Semantic Versioning number and is independent of its image tag (acceptance
+# keeps the two equal; evalscope's image tag follows upstream EvalScope plus an
+# image revision; hello's follows the example's own version).
+# Published versions are immutable: a changed compose.yaml needs a new version.
+# An app whose compose.yaml in the platform tree already declares a version
+# does not need a line here (the file's own version wins).
+acceptance 0.4.0
+evalscope 1.0.0
+hello 0.2.0

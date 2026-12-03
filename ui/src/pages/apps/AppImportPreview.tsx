@@ -32,6 +32,7 @@ export default function AppImportPreview({ preview, grants, onToggle, missing, d
   const current = preview.capabilities.filter((capability) => capability.risky && capability.granted).map((capability) => capability.name);
   const blocked = preview.changes.instances.filter((instance) => instance.effect === "blocked");
   const change = preview.changes.new ? "new" : preview.changes.unchanged ? "unchanged" : "replace";
+  const version = preview.changes.version;
   return (
     <div className="flex flex-col gap-4">
       {preview.app && (
@@ -41,7 +42,19 @@ export default function AppImportPreview({ preview, grants, onToggle, missing, d
             <code className="text-label text-fg-muted">{preview.app.name}</code>
           </span>
           <span className="text-fg-muted">{text(preview.app.description)}</span>
+          {preview.app.version && <span className="text-label">{t("versions.fileVersion", { version: preview.app.version })}</span>}
+          {preview.app.changelog && text(preview.app.changelog) && (
+            <p aria-label={t("versions.changelog")} className="whitespace-pre-line text-label text-fg-muted">{text(preview.app.changelog)}</p>
+          )}
         </div>
+      )}
+      {version && (
+        <section aria-label={t("versions.change")} className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{t("versions.change")}</span>
+          <span>{t("versions.fromTo", { from: version.from || t("versions.none"), to: version.to || t("versions.none") })}</span>
+          <Badge status={version.kind === "downgrade" ? "warning" : "neutral"}>{t(`versions.kind.${version.kind}`, { defaultValue: version.kind })}</Badge>
+          {version.refused && <Notice tone="warning" title={t("versions.refusedTitle")}>{t("versions.refused", { from: version.from })}</Notice>}
+        </section>
       )}
       <section aria-label={t("import.changes")} className="flex flex-col gap-2">
         <h3 className="font-semibold">{t("import.changes")}</h3>

@@ -3,7 +3,6 @@ package apps
 import (
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -98,18 +97,17 @@ func TestReimportBumpsTheAppsInstances(t *testing.T) {
 	}
 }
 
-func TestBuiltinAppCannotBeReplacedOrDeleted(t *testing.T) {
+func TestBuiltinAppCannotBeReplacedByAFile(t *testing.T) {
 	r := newRig(t)
-	fsys := fstest.MapFS{"notes/compose.yaml": {Data: []byte(fixture(t, "notes"))}}
-	if err := r.svc.SeedBuiltin(t.Context(), fsys); err != nil {
+	if err := r.seed(t, map[string]string{"notes": versioned(fixture(t, "notes"), "1.0.0")}); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: fixture(t, "notes"), Grants: grantsFor(t, fixture(t, "notes"), true)})
 	if productCode(err) != messages.ErrorAppBuiltin {
 		t.Fatalf("import over a builtin: %v", err)
 	}
-	if err := r.svc.DeleteApp(t.Context(), "notes"); productCode(err) != messages.ErrorAppBuiltin {
-		t.Fatalf("delete a builtin: %v", err)
+	if _, err := r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Compose: fixture(t, "notes")}); productCode(err) != messages.ErrorAppBuiltin {
+		t.Fatalf("preview over a builtin: %v", err)
 	}
 	if err := r.svc.DeleteApp(t.Context(), "nothing"); productCode(err) != messages.ErrorAppNotInstalled {
 		t.Fatalf("delete an unknown app: %v", err)
@@ -132,67 +130,6 @@ func TestDeleteAppRefusedWithInstances(t *testing.T) {
 	}
 	if err := r.svc.DeleteApp(t.Context(), "notes"); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The seed installs every shipped app as builtin and trusted, replaces one
-// whose file changed (recreating its instances), uninstalls one no longer
-// shipped unless it has instances, skips a broken file, and leaves an
-// administrator's app of the same name alone.
-func TestSeedBuiltin(t *testing.T) {
-	r := newRig(t)
-	r.connect(t, r.a, proto.CapApps)
-	web := "name: %s\nx-gpuworks:\n  schema: 2\n  title: {en: A, zh: 甲}\n  description: {en: A, zh: 甲}\nservices:\n  web:\n    image: example/%s:%s\n    x-gpuworks:\n      web: {}\n"
-	app := func(name, tag string) *fstest.MapFile {
-		return &fstest.MapFile{Data: []byte(strings.ReplaceAll(strings.Replace(strings.Replace(web, "%s", name, 1), "%s", name, 1), "%s", tag))}
-	}
-	first := fstest.MapFS{"keep/compose.yaml": app("keep", "1"), "drop/compose.yaml": app("drop", "1"), "used/compose.yaml": app("used", "1")}
-	if err := r.svc.SeedBuiltin(t.Context(), first); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"keep", "drop", "used"} {
-		got, err := r.st.AppByName(name)
-		if err != nil || got.Source != approw.SourceBuiltin || len(got.Grants) != 0 {
-			t.Fatalf("%s = %+v, %v", name, got, err)
-		}
-	}
-	keep, err := r.svc.Create(t.Context(), dto.AppInstanceCreateRequest{App: "keep"}, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.svc.Create(t.Context(), dto.AppInstanceCreateRequest{App: "used"}, 1); err != nil {
-		t.Fatal(err)
-	}
-	// An administrator imported an app under a name a later release ships.
-	if _, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: string(app("mine", "1").Data), Grants: grantsFor(t, string(app("mine", "1").Data), true)}); err != nil {
-		t.Fatal(err)
-	}
-	second := fstest.MapFS{
-		"keep/compose.yaml":   app("keep", "2"),
-		"mine/compose.yaml":   app("mine", "9"),
-		"broken/compose.yaml": {Data: []byte("name: broken\n")},
-	}
-	err = r.svc.SeedBuiltin(t.Context(), second)
-	if err == nil || !strings.Contains(err.Error(), "broken") || !strings.Contains(err.Error(), "mine") {
-		t.Fatalf("seed error = %v, want the broken file and the imported name", err)
-	}
-	if got, _ := r.st.AppInstanceByID(keep.ID); got.Generation != 2 {
-		t.Fatalf("changed builtin did not recreate its instance: %+v", got)
-	}
-	if got, _ := r.st.AppByName("keep"); !strings.Contains(got.Compose, "example/keep:2") {
-		t.Fatalf("keep = %q", got.Compose)
-	}
-	if _, err := r.st.AppByName("drop"); err == nil {
-		t.Fatal("an unshipped builtin without instances was kept")
-	}
-	if got, err := r.st.AppByName("used"); err != nil || got.Source != approw.SourceBuiltin {
-		t.Fatalf("an unshipped builtin with instances was dropped: %v", err)
-	}
-	if got, _ := r.st.AppByName("mine"); got.Source != approw.SourceImported || !strings.Contains(got.Compose, "mine:1") {
-		t.Fatalf("the administrator's app was replaced: %+v", got)
-	}
-	if _, err := r.st.AppByName("broken"); err == nil {
-		t.Fatal("a broken file was installed")
 	}
 }
 

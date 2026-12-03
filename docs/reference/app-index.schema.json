@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gpuworks.ai/schemas/app-index-1.json",
+  "title": "gpuworks app index, format 1",
+  "description": "index.json of an app repository (docs/reference/app-index.md). Every file it lists sits beside it and is checked by sha256.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "serial", "generated_at", "apps"],
+  "properties": {
+    "format": {"const": 1},
+    "serial": {"type": "integer", "minimum": 0},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "apps": {"type": "array", "maxItems": 512, "items": {"$ref": "#/$defs/app"}}
+  },
+  "$defs": {
+    "text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["en", "zh"],
+      "properties": {
+        "en": {"type": "string", "maxLength": 4096},
+        "zh": {"type": "string", "maxLength": 4096}
+      }
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "path": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^/\\\\]"},
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "title", "description", "versions"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$"},
+        "title": {"$ref": "#/$defs/text"},
+        "description": {"$ref": "#/$defs/text"},
+        "icon": {"$ref": "#/$defs/file"},
+        "versions": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"$ref": "#/$defs/version"}}
+      }
+    },
+    "version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "schema", "requires", "compose", "images", "capabilities", "changelog", "released_at"],
+      "properties": {
+        "version": {"type": "string", "maxLength": 64, "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"},
+        "schema": {"type": "integer", "minimum": 1},
+        "requires": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"platform": {"type": "string", "maxLength": 64}}
+        },
+        "compose": {"$ref": "#/$defs/file"},
+        "images": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/image"}},
+        "capabilities": {"type": "array", "items": {"type": "string"}},
+        "changelog": {"$ref": "#/$defs/text"},
+        "released_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "sources"],
+      "properties": {
+        "ref": {"type": "string", "minLength": 1, "maxLength": 512},
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "sources": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 1, "maxLength": 512}},
+        "size_bytes": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

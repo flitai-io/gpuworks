@@ -12,7 +12,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/appspec"
 )
 
-const appUsage = `  gpuworks app lint DIR   check the app in DIR (its compose.yaml) against the app format`
+const appUsage = `  gpuworks app lint DIR   check the app in DIR (its compose.yaml) against the app format
+` + appIndexUsage
 
 // appCommand runs `gpuworks app ...` and returns the exit code: 0 for a valid
 // app, 1 when the file has problems, 2 for a usage error or a directory
@@ -25,6 +26,8 @@ func appCommand(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "lint":
 		return appLint(args[1:], stdout, stderr)
+	case "index":
+		return appIndex(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprintln(stderr, "usage:\n"+appUsage)
 		return 0
@@ -90,6 +93,9 @@ has problems, 2 when DIR cannot be read.`)
 		resident = r.Name
 	}
 	fmt.Fprintf(stdout, "%s: app %s is valid (resident service: %s; jobs: %s)\n", file, spec.Name, resident, listOrNone(jobs))
+	if spec.Version != "" || spec.Requires.Platform != "" {
+		fmt.Fprintf(stdout, "version: %s; requires platform: %s\n", orNone(spec.Version), orNone(spec.Requires.Platform))
+	}
 	for _, s := range spec.Services {
 		for _, path := range s.IgnoredOnPlatform {
 			fmt.Fprintf(stdout, "note: %s: accepted, ignored on the platform: %s\n", path, appspec.IgnoredReason(path))
@@ -103,6 +109,13 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }
 
 func listOrNone(items []string) string {

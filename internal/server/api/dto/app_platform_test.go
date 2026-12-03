@@ -11,14 +11,14 @@ import (
 
 func TestAppImportPreviewWire(t *testing.T) {
 	appWire[AppImportPreview](t, `{"valid":true,"problems":[],"app":{"name":"suite","title":{"en":"Suite","zh":"套件"},`+
-		`"description":{"en":"D","zh":"描"}},"capabilities":[{"name":"console_origin","risky":true,"granted":true},`+
+		`"description":{"en":"D","zh":"描"},"version":"1.1.0","requires":"\u003e=26.12","changelog":null},"capabilities":[{"name":"console_origin","risky":true,"granted":true},`+
 		`{"name":"platform.jobs","risky":true,"granted":false},{"name":"gpus","risky":false,"granted":true}],`+
-		`"changes":{"new":false,"unchanged":false,"capabilities_added":["platform.jobs"],`+
+		`"changes":{"new":false,"unchanged":false,"version":{"from":"1.0.0","to":"1.1.0","kind":"upgrade","refused":false},"capabilities_added":["platform.jobs"],`+
 		`"instances":[{"id":"app-0123456789ab","name":"suite","effect":"restart","lacks":[]},`+
 		`{"id":"app-0123456789ac","name":"suite-2","effect":"blocked","lacks":["storage"]}]}}`)
 	appWire[AppImportPreview](t, `{"valid":false,"problems":[{"path":"name","line":1,"column":7,"code":"APP_NAME_INVALID",`+
-		`"params":{"name":"X"},"message":"bad"}],"app":{"name":"","title":{"en":"","zh":""},"description":{"en":"","zh":""}},`+
-		`"capabilities":[],"changes":{"new":false,"unchanged":false,"capabilities_added":[],"instances":[]}}`)
+		`"params":{"name":"X"},"message":"bad"}],"app":{"name":"","title":{"en":"","zh":""},"description":{"en":"","zh":""},"version":"","requires":"","changelog":null},`+
+		`"capabilities":[],"changes":{"new":false,"unchanged":false,"version":null,"capabilities_added":[],"instances":[]}}`)
 }
 
 func TestAppJobRunCreateRequestWire(t *testing.T) {

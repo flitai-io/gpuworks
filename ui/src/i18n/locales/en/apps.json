@@ -10,13 +10,34 @@
   "terms": {
     "label": "What is {{term}}",
     "docs": "Read the apps guide",
-    "app": { "title": "App", "meaningHelp": "A tool installed from a compose file. Create an instance to run it." },
-    "instance": { "title": "Instance", "meaningHelp": "One copy of an app running on a node, with its own data directories and web entry." },
-    "job": { "title": "Job", "meaningHelp": "A program an app declares that runs to its end, such as an acceptance check or an evaluation." },
-    "jobRun": { "title": "Job run", "meaningHelp": "One run of a job: it holds the chosen GPUs until it ends, and its result is its exit code." },
-    "entryMode": { "title": "Entry mode", "meaningHelp": "How the instance's web page opens: under the console's own address, or on a port of its own." },
-    "permission": { "title": "Permission", "meaningHelp": "A capability an app asks the platform for, such as calling the inference gateway or running jobs." },
-    "task": { "title": "Task", "meaningHelp": "Any work the task center lists: job runs, batches and evaluation runs users submit, and platform operations." }
+    "app": {
+      "title": "App",
+      "meaningHelp": "A tool installed from a compose file. Create an instance to run it."
+    },
+    "instance": {
+      "title": "Instance",
+      "meaningHelp": "One copy of an app running on a node, with its own data directories and web entry."
+    },
+    "job": {
+      "title": "Job",
+      "meaningHelp": "A program an app declares that runs to its end, such as an acceptance check or an evaluation."
+    },
+    "jobRun": {
+      "title": "Job run",
+      "meaningHelp": "One run of a job: it holds the chosen GPUs until it ends, and its result is its exit code."
+    },
+    "entryMode": {
+      "title": "Entry mode",
+      "meaningHelp": "How the instance's web page opens: under the console's own address, or on a port of its own."
+    },
+    "permission": {
+      "title": "Permission",
+      "meaningHelp": "A capability an app asks the platform for, such as calling the inference gateway or running jobs."
+    },
+    "task": {
+      "title": "Task",
+      "meaningHelp": "Any work the task center lists: job runs, batches and evaluation runs users submit, and platform operations."
+    }
   },
   "page": {
     "title": "Apps",
@@ -523,7 +544,10 @@
     "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} is not a platform API; only {{allowed}} is.",
     "APP_PLATFORM_MEMBER_DUPLICATE": "{{member}} is listed twice.",
     "APP_GPUS_VENDOR": "{{vendor}} is not a usable vendor here ({{reason}}).",
-    "APP_GPUS_MEMORY": "min_memory_gib must be 0 or more, not {{value}}."
+    "APP_GPUS_MEMORY": "min_memory_gib must be 0 or more, not {{value}}.",
+    "APP_VERSION_INVALID": "version {{version}} is not a semantic version ({{reason}}).",
+    "APP_REQUIRES_PLATFORM": "Platform requirement {{requires}} does not read ({{reason}}).",
+    "APP_DATA_DOWNGRADE": "downgrade {{downgrade}} must be allowed or refused."
   },
   "grants": {
     "title": "Change the permissions of {{app}}",
@@ -583,5 +607,102 @@
       "name": "Pages others open",
       "risk": "The console and other apps can open its pages with parameters."
     }
+  },
+  "versions": {
+    "label": "Version",
+    "none": "none",
+    "short": "v{{version}}",
+    "fileVersion": "Version {{version}}",
+    "changelog": "Changelog",
+    "change": "Version change",
+    "fromTo": "{{from}} → {{to}}",
+    "kind": {
+      "upgrade": "Upgrade",
+      "downgrade": "Downgrade",
+      "same": "Same version",
+      "unversioned": "Unversioned"
+    },
+    "refusedTitle": "Downgrade refused by the app",
+    "refused": "{{from}} keeps data a lower version may not read.",
+    "force": "Install anyway (the data is not converted)",
+    "updateAvailable": "Update {{version}}",
+    "open_one": "Versions ({{count}})",
+    "open_other": "Versions ({{count}})",
+    "dialogTitle": "Versions of {{app}}",
+    "title": "Kept versions",
+    "description": "The current version and the ones kept to switch back to.",
+    "loading": "Loading versions…",
+    "loadFailed": "Could not load the versions",
+    "current": "Current",
+    "downgradeRefused": "Downgrade refused",
+    "unversioned": "Unversioned #{{id}}",
+    "origin": {
+      "builtin": "Built in",
+      "index": "From {{repository}}",
+      "import": "Imported"
+    },
+    "instances_one": "{{count}} instance",
+    "instances_other": "{{count}} instances",
+    "rollback": "Roll back",
+    "switch": "Switch",
+    "switchForced": "Switch anyway",
+    "confirmTitle": "Switch {{app}} to {{version}}?",
+    "confirmText": "Every instance restarts with this version. Data is left as it is.",
+    "confirmForced": "The current version refuses going back to {{version}}. Its data is not converted.",
+    "switched": "{{app}} now runs {{version}}"
+  },
+  "available": {
+    "open": "Available apps",
+    "title": "Available apps",
+    "description": "Apps the repositories offer. Nothing is installed until you confirm.",
+    "loading": "Loading available apps…",
+    "loadFailed": "Could not load the available apps",
+    "empty": "The repositories offer no app.",
+    "repositoryUnreadable": "Repository {{repository}} cannot be read",
+    "from": "{{repository}}",
+    "newest": "Newest {{version}}",
+    "noneInstallable": "No version installs here",
+    "installed": "Installed {{version}}",
+    "install": "Install",
+    "upgrade": "Upgrade to {{version}}",
+    "confirm": "Install",
+    "installTitle": "Install {{app}}",
+    "installDescription": "From repository {{repository}}.",
+    "loadingPreview": "Checking the version…",
+    "previewFailed": "Could not check this version"
+  },
+  "repositories": {
+    "open": "Repositories",
+    "title": "App repositories",
+    "description": "Where available apps come from. Checking only reads an index.",
+    "loading": "Loading repositories…",
+    "failed": "The repositories could not be changed",
+    "kind": {
+      "builtin": "Built in",
+      "official": "Official",
+      "extra": "Added"
+    },
+    "notCached": "Not read on this server",
+    "refresh": "Check for updates",
+    "refreshed": "{{name}} checked",
+    "apps_one": "{{count}} app",
+    "apps_other": "{{count}} apps",
+    "serial": "serial {{serial}}",
+    "refreshedAt": "read {{at}}",
+    "lastFailure": "Last check failed",
+    "upload": "Upload an index bundle",
+    "uploadHint": "For a site offline: the official repository's bundle (.tar.gz).",
+    "bundle": "Index bundle",
+    "uploadButton": "Upload",
+    "uploaded": "The official index is updated",
+    "add": "Add a repository",
+    "name": "Name",
+    "url": "Index URL",
+    "addButton": "Add",
+    "addHint": "Apps from added repositories are never granted anything automatically.",
+    "added": "{{name}} added",
+    "deleted": "{{name}} removed",
+    "deleteTitle": "Remove repository {{name}}?",
+    "deleteText": "Apps installed from it stay installed."
   }
 }

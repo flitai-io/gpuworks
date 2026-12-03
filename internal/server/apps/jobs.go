@@ -106,7 +106,7 @@ func jobRunNotFound(id string) error {
 
 // job is the instance's app, its spec and the job named name, or why not.
 func (s *Service) job(inst approw.Instance, name string) (approw.App, *appspec.Spec, *appspec.Service, error) {
-	app, spec, err := s.installed(inst.App)
+	app, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return approw.App{}, nil, nil, err
 	}

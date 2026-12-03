@@ -27,6 +27,9 @@ const (
 	CodeDataPrefer        = "APP_DATA_PREFER"        // prefer
 	CodeDataMissing       = "APP_DATA_MISSING"       // volumes bind data but x-gpuworks.data is absent
 	CodeDataUnused        = "APP_DATA_UNUSED"        // x-gpuworks.data without a volume
+	CodeDataDowngrade     = "APP_DATA_DOWNGRADE"     // downgrade: neither allowed nor refused
+	CodeVersionInvalid    = "APP_VERSION_INVALID"    // version, reason: not a semantic version
+	CodeRequiresPlatform  = "APP_REQUIRES_PLATFORM"  // requires, reason: not a platform requirement
 
 	// Services.
 	CodeServicesMissing    = "APP_SERVICES_MISSING"     //

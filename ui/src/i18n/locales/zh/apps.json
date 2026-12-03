@@ -10,13 +10,34 @@
   "terms": {
     "label": "什么是{{term}}",
     "docs": "查看应用指南",
-    "app": { "title": "应用", "meaningHelp": "从一个 compose 文件安装的工具。安装后可以创建实例来运行它。" },
-    "instance": { "title": "实例", "meaningHelp": "应用在某个节点上运行的一份，有自己的数据目录和网页入口。" },
-    "job": { "title": "任务", "meaningHelp": "应用声明的、运行到结束的程序，例如一次验收或一次评测。" },
-    "jobRun": { "title": "任务执行", "meaningHelp": "任务的一次运行：占用选定的 GPU，结束后释放，结果是退出码。" },
-    "entryMode": { "title": "入口方式", "meaningHelp": "实例网页的打开方式：控制台同源路径，或独立端口。" },
-    "permission": { "title": "权限", "meaningHelp": "应用要求平台授予的能力，例如调用推理网关或运行任务。" },
-    "task": { "title": "任务", "meaningHelp": "任务中心列出的所有工作：用户提交的任务执行、批处理任务、评测运行，以及平台操作。" }
+    "app": {
+      "title": "应用",
+      "meaningHelp": "从一个 compose 文件安装的工具。安装后可以创建实例来运行它。"
+    },
+    "instance": {
+      "title": "实例",
+      "meaningHelp": "应用在某个节点上运行的一份，有自己的数据目录和网页入口。"
+    },
+    "job": {
+      "title": "任务",
+      "meaningHelp": "应用声明的、运行到结束的程序，例如一次验收或一次评测。"
+    },
+    "jobRun": {
+      "title": "任务执行",
+      "meaningHelp": "任务的一次运行：占用选定的 GPU，结束后释放，结果是退出码。"
+    },
+    "entryMode": {
+      "title": "入口方式",
+      "meaningHelp": "实例网页的打开方式：控制台同源路径，或独立端口。"
+    },
+    "permission": {
+      "title": "权限",
+      "meaningHelp": "应用要求平台授予的能力，例如调用推理网关或运行任务。"
+    },
+    "task": {
+      "title": "任务",
+      "meaningHelp": "任务中心列出的所有工作：用户提交的任务执行、批处理任务、评测运行，以及平台操作。"
+    }
   },
   "page": {
     "title": "应用",
@@ -523,7 +544,10 @@
     "APP_PLATFORM_MEMBER_UNKNOWN": "{{member}} 不是平台 API，只有 {{allowed}}。",
     "APP_PLATFORM_MEMBER_DUPLICATE": "{{member}} 列了两次。",
     "APP_GPUS_VENDOR": "这里不能用厂商 {{vendor}}（{{reason}}）。",
-    "APP_GPUS_MEMORY": "min_memory_gib 必须是 0 或更大，而不是 {{value}}。"
+    "APP_GPUS_MEMORY": "min_memory_gib 必须是 0 或更大，而不是 {{value}}。",
+    "APP_VERSION_INVALID": "版本 {{version}} 不是语义化版本（{{reason}}）。",
+    "APP_REQUIRES_PLATFORM": "平台版本要求 {{requires}} 读不了（{{reason}}）。",
+    "APP_DATA_DOWNGRADE": "downgrade {{downgrade}} 只能是 allowed 或 refused。"
   },
   "grants": {
     "title": "修改 {{app}} 的授权",
@@ -583,5 +607,102 @@
       "name": "供打开的页面",
       "risk": "控制台与其他应用可以带参数打开它的页面。"
     }
+  },
+  "versions": {
+    "label": "版本",
+    "none": "无",
+    "short": "v{{version}}",
+    "fileVersion": "版本 {{version}}",
+    "changelog": "更新说明",
+    "change": "版本变化",
+    "fromTo": "{{from}} → {{to}}",
+    "kind": {
+      "upgrade": "升级",
+      "downgrade": "降级",
+      "same": "同一版本",
+      "unversioned": "未标版本"
+    },
+    "refusedTitle": "应用拒绝这次降级",
+    "refused": "{{from}} 的数据较低的版本可能读不了。",
+    "force": "仍然安装（数据不做转换）",
+    "updateAvailable": "可更新到 {{version}}",
+    "open_one": "版本（{{count}}）",
+    "open_other": "版本（{{count}}）",
+    "dialogTitle": "{{app}} 的版本",
+    "title": "保留的版本",
+    "description": "当前版本，以及可以切回去的保留版本。",
+    "loading": "正在读取版本…",
+    "loadFailed": "读不到版本",
+    "current": "当前",
+    "downgradeRefused": "拒绝降级",
+    "unversioned": "未标版本 #{{id}}",
+    "origin": {
+      "builtin": "内置",
+      "index": "来自 {{repository}}",
+      "import": "导入"
+    },
+    "instances_one": "{{count}} 个实例",
+    "instances_other": "{{count}} 个实例",
+    "rollback": "回滚",
+    "switch": "切换",
+    "switchForced": "仍然切换",
+    "confirmTitle": "把 {{app}} 切到 {{version}}？",
+    "confirmText": "每个实例按这个版本重启。数据保持原样。",
+    "confirmForced": "当前版本拒绝回到 {{version}}，数据不做转换。",
+    "switched": "{{app}} 已运行 {{version}}"
+  },
+  "available": {
+    "open": "可安装的应用",
+    "title": "可安装的应用",
+    "description": "各仓库提供的应用。确认之前不安装任何东西。",
+    "loading": "正在读取可安装的应用…",
+    "loadFailed": "读不到可安装的应用",
+    "empty": "仓库没有提供应用。",
+    "repositoryUnreadable": "读不了仓库 {{repository}}",
+    "from": "{{repository}}",
+    "newest": "最新 {{version}}",
+    "noneInstallable": "没有能在这里安装的版本",
+    "installed": "已安装 {{version}}",
+    "install": "安装",
+    "upgrade": "升级到 {{version}}",
+    "confirm": "安装",
+    "installTitle": "安装 {{app}}",
+    "installDescription": "来自仓库 {{repository}}。",
+    "loadingPreview": "正在检查这个版本…",
+    "previewFailed": "检查不了这个版本"
+  },
+  "repositories": {
+    "open": "应用仓库",
+    "title": "应用仓库",
+    "description": "可安装的应用从哪里来。检查更新只读取索引。",
+    "loading": "正在读取仓库…",
+    "failed": "仓库没能修改",
+    "kind": {
+      "builtin": "内置",
+      "official": "官方",
+      "extra": "添加的"
+    },
+    "notCached": "本 server 没读过",
+    "refresh": "检查更新",
+    "refreshed": "已检查 {{name}}",
+    "apps_one": "{{count}} 个应用",
+    "apps_other": "{{count}} 个应用",
+    "serial": "序号 {{serial}}",
+    "refreshedAt": "{{at}} 读取",
+    "lastFailure": "上次检查失败",
+    "upload": "上传索引包",
+    "uploadHint": "离线环境用：官方仓库的索引包（.tar.gz）。",
+    "bundle": "索引包",
+    "uploadButton": "上传",
+    "uploaded": "官方索引已更新",
+    "add": "添加仓库",
+    "name": "名称",
+    "url": "索引地址",
+    "addButton": "添加",
+    "addHint": "添加的仓库里的应用不会被自动授予任何权限。",
+    "added": "已添加 {{name}}",
+    "deleted": "已移除 {{name}}",
+    "deleteTitle": "移除仓库 {{name}}？",
+    "deleteText": "从它安装的应用照旧保留。"
   }
 }

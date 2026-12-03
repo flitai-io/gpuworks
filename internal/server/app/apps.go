@@ -5,24 +5,28 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 
-	firstparty "gpuworks.ai/gpuworks/apps"
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/appentry"
 	"gpuworks.ai/gpuworks/internal/server/appplatform"
+	"gpuworks.ai/gpuworks/internal/server/apprepo"
 	"gpuworks.ai/gpuworks/internal/server/apps"
+	"gpuworks.ai/gpuworks/internal/server/appsnapshot"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/network"
+	"gpuworks.ai/gpuworks/internal/server/outbound"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/version"
 )
 
-// builtinApps is the directory of apps shipped with the server, one
-// <name>/compose.yaml each (the first-party apps of the top-level apps/
-// tree), seeded as builtin at start.
-var builtinApps fs.FS = firstparty.Builtin()
+// builtinApps is the app index embedded in the server (apps.lock pins it),
+// whose apps are preinstalled as built-in apps at start.
+var builtinApps fs.FS = appsnapshot.FS()
 
 // appsRuntime is apps as the app holds them: the service behind the API and
 // the hub, the gateway serving the apps' connections to deployed models, and
@@ -37,18 +41,26 @@ type appsRuntime struct {
 // newApps assembles apps on the store, the hub and the /v1 handler v1, and
 // seeds the builtin apps when this server owns its store (seed). master is
 // the server's master secret, the root of the identity secrets and the entry
-// cookies' key.
-func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub, networks *network.Service, v1 http.Handler, seed bool, log *slog.Logger) (appsRuntime, error) {
+// cookies' key. Added app repositories are read through the outbound
+// client the catalogs use (its proxy and private-host settings), and
+// their verified indexes are kept below the data directory.
+func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub, networks *network.Service, v1 http.Handler, seed bool,
+	readPrivateHosts func() []string, log *slog.Logger) (appsRuntime, error) {
 	entryAddrs, err := serverconfig.AppsAddrs(cfg.AppsListen)
 	if err != nil {
 		return appsRuntime{}, err
 	}
 	entryPorts, _ := serverconfig.AppsPorts(cfg.AppsListen)
 	identity, callKeys, platformKeys := appentry.NewIdentityKeys(master), appentry.NewCallKeys(master), appplatform.NewKeys(master)
+	indexes, err := apprepo.NewCache(filepath.Join(cfg.DataDir, "app-indexes"), accelerator.KnownVendors())
+	if err != nil {
+		return appsRuntime{}, err
+	}
+	repoClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}
 	svc := apps.New(apps.Options{
 		Store: st, Nodes: h, Bus: b, Log: log, EntryPorts: entryPorts, IdentitySecret: identity.Secret, CallToken: callKeys.Token,
-		PlatformToken: platformKeys.Token,
-		Ranks:         jobRankPlanner{st: st, networks: networks},
+		PlatformToken: platformKeys.Token, Platform: version.Version, Indexes: indexes, HTTP: repoClient, Images: st,
+		Ranks: jobRankPlanner{st: st, networks: networks},
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			node, err := st.NodeByID(nodeID)
 			if err != nil {
@@ -86,13 +98,16 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs}, nil
 }
 
-// seedBuiltinApps installs the built-in apps when this server owns its
-// store (seed); any other server only learns which ones it ships.
+// seedBuiltinApps reads the embedded index and preinstalls its apps when
+// this server owns its store (seed); any other server only lists it.
 func seedBuiltinApps(svc *apps.Service, fsys fs.FS, seed bool) error {
-	if seed {
-		return svc.SeedBuiltin(context.Background(), fsys)
+	if err := svc.SetEmbedded(fsys); err != nil {
+		return err
 	}
-	return svc.ShipBuiltin(fsys)
+	if seed {
+		return svc.SeedBuiltin(context.Background())
+	}
+	return nil
 }
 
 // reconcile runs the controller and, beside it, apps sending instances to

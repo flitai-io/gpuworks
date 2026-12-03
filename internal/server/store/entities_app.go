@@ -2,20 +2,19 @@ package store
 
 import "time"
 
-// InstalledApp is one installed app (docs/reference/app-format.md): an app's
-// compose file, kept whole. Nothing else about the app is stored; its title,
-// services, capabilities and entry mode are read from the file.
+// InstalledApp is one installed app (docs/reference/app-format.md): which of
+// its kept versions (AppVersion, the compose file kept whole) is current.
+// Nothing else about the app is stored; its title, services, capabilities
+// and entry mode are read from that file.
 //
 // Ownership: platform.
 type InstalledApp struct {
 	Name   string `gorm:"primaryKey;size:40"` // the compose file's name
 	Source string `gorm:"size:16;not null"`   // approw.SourceBuiltin | approw.SourceImported
-	// Compose is free text: the compose file verbatim, read and written
-	// whole and never queried into. Its only Go type is what appspec.Parse
-	// returns for it (*appspec.Spec).
-	Compose   string `gorm:"type:text;not null"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// CurrentVersionID is the app_versions row new instances run.
+	CurrentVersionID uint `gorm:"not null;default:0"`
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // TableName keeps the table named after what it holds.
@@ -46,9 +45,12 @@ type AppInstance struct {
 	App string `gorm:"size:40;not null;index"`
 	// NodeID with ID: the node's instances in ID order without a sort (its
 	// desired state, its port allocation, its offline handling).
-	NodeID    uint   `gorm:"not null;index:idx_app_instances_node,priority:1"`
-	StorageID uint   `gorm:"not null;default:0"` // 0: the app keeps no data
-	Desired   string `gorm:"size:16;not null"`   // approw.DesiredRunning | approw.DesiredStopped
+	NodeID    uint `gorm:"not null;index:idx_app_instances_node,priority:1"`
+	StorageID uint `gorm:"not null;default:0"` // 0: the app keeps no data
+	// VersionID is the app_versions row the instance runs: its app's
+	// current one unless it was moved to another version alone.
+	VersionID uint   `gorm:"not null;default:0"`
+	Desired   string `gorm:"size:16;not null"` // approw.DesiredRunning | approw.DesiredStopped
 	// Generation increases whenever the container must be recreated.
 	Generation int64 `gorm:"not null;default:1"`
 	// State, Code and Message are the latest observation (proto.AppStatus),

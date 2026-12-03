@@ -318,7 +318,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.recovery = recoverer
 
 	v1 := dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px)), px.Handler())
-	if a.apps, err = newApps(cfg, master, st, b, h, networks, v1, !generation, log); err != nil {
+	if a.apps, err = newApps(cfg, master, st, b, h, networks, v1, !generation, readPrivateHosts, log); err != nil {
 		return nil, err
 	}
 	metadataClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}

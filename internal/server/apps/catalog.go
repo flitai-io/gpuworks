@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"sort"
 	"strconv"
 	"sync"
@@ -42,46 +41,41 @@ func EntryMode(app approw.App, spec *appspec.Spec) string {
 	}
 }
 
-// specCache keeps each installed app's parsed file, keyed by name and
-// checked against the file it was parsed from.
+// specCache keeps the parsed compose files of installed app versions by
+// their digest: a file never changes under its digest.
 type specCache struct {
 	mu    sync.Mutex
-	specs map[string]cachedSpec
+	specs map[string]*appspec.Spec
 }
 
-type cachedSpec struct {
-	compose string
-	spec    *appspec.Spec
-}
+// maxCachedSpecs bounds the cache: the installed apps' kept versions, which
+// a few dozen apps keep at most a few each.
+const maxCachedSpecs = 1024
 
-// parse returns app's spec, parsing its file once per content. A stored
-// file that no longer parses (a server that reads the format more strictly)
-// is an error carrying its problems.
-func (c *specCache) parse(app approw.App) (*appspec.Spec, error) {
-	c.mu.Lock()
-	cached, ok := c.specs[app.Name]
-	c.mu.Unlock()
-	if ok && cached.compose == app.Compose {
-		return cached.spec, nil
+// parse returns the spec of a version's file, parsing it once per digest.
+// A stored file that no longer parses (a server that reads the format more
+// strictly) is an error carrying its problems.
+func (c *specCache) parse(digest, compose string) (*appspec.Spec, error) {
+	if digest == "" {
+		digest = contentDigest(compose)
 	}
-	spec, problems := appspec.Parse([]byte(app.Compose))
+	c.mu.Lock()
+	spec, ok := c.specs[digest]
+	c.mu.Unlock()
+	if ok {
+		return spec, nil
+	}
+	spec, problems := appspec.Parse([]byte(compose))
 	if len(problems) > 0 {
 		return nil, unresolved(problems)
 	}
 	c.mu.Lock()
-	if c.specs == nil {
-		c.specs = map[string]cachedSpec{}
+	if c.specs == nil || len(c.specs) >= maxCachedSpecs {
+		c.specs = map[string]*appspec.Spec{}
 	}
-	c.specs[app.Name] = cachedSpec{compose: app.Compose, spec: spec}
+	c.specs[digest] = spec
 	c.mu.Unlock()
 	return spec, nil
-}
-
-// forget drops an uninstalled app's spec.
-func (c *specCache) forget(name string) {
-	c.mu.Lock()
-	delete(c.specs, name)
-	c.mu.Unlock()
 }
 
 // lintApp checks a file as gpuworks app lint does, with the vendors the
@@ -107,7 +101,7 @@ func problemCount(n int) string {
 	return strconv.Itoa(n) + " problems"
 }
 
-// installed reads an installed app and its spec.
+// installed reads an installed app at its current version and its spec.
 func (s *Service) installed(name string) (approw.App, *appspec.Spec, error) {
 	app, err := s.store.AppByName(name)
 	if errors.Is(err, approw.ErrNotFound) {
@@ -116,16 +110,56 @@ func (s *Service) installed(name string) (approw.App, *appspec.Spec, error) {
 	if err != nil {
 		return approw.App{}, nil, err
 	}
-	spec, err := s.specs.parse(app)
+	spec, err := s.specs.parse(app.Digest, app.Compose)
 	return app, spec, err
 }
 
-// Catalog lists the installed apps by name.
+// ofInstance reads the app an instance runs: its app at the version the
+// instance runs (the current one unless the instance was moved alone), with
+// the app's grants.
+func (s *Service) ofInstance(inst approw.Instance) (approw.App, *appspec.Spec, error) {
+	app, spec, err := s.installed(inst.App)
+	if err != nil || inst.VersionID == 0 || inst.VersionID == app.VersionID {
+		return app, spec, err
+	}
+	v, err := s.store.AppVersionByID(inst.VersionID)
+	if err != nil {
+		if errors.Is(err, approw.ErrNotFound) {
+			return app, spec, nil
+		}
+		return approw.App{}, nil, err
+	}
+	return s.atVersion(app, v)
+}
+
+// ofDigest reads app at its kept version whose file has digest:
+// approw.ErrVersionNotKept when it keeps none.
+func (s *Service) ofDigest(app approw.App, digest string) (approw.App, *appspec.Spec, error) {
+	v, err := s.store.AppVersionByDigest(app.Name, digest)
+	if errors.Is(err, approw.ErrNotFound) {
+		return approw.App{}, nil, approw.ErrVersionNotKept
+	}
+	if err != nil {
+		return approw.App{}, nil, err
+	}
+	return s.atVersion(app, v)
+}
+
+// atVersion is app with v's content in place of its current version's.
+func (s *Service) atVersion(app approw.App, v approw.Version) (approw.App, *appspec.Spec, error) {
+	app.Compose, app.VersionID, app.Version, app.Digest, app.Origin, app.Repository = v.Compose, v.ID, v.Version, v.Digest, v.Origin, v.Repository
+	spec, err := s.specs.parse(v.Digest, v.Compose)
+	return app, spec, err
+}
+
+// Catalog lists the installed apps by name, each with whether a newer
+// version is available from where it came from.
 func (s *Service) Catalog(ctx context.Context) ([]dto.AppCatalogEntry, error) {
 	apps, err := s.store.ListApps()
 	if err != nil {
 		return nil, err
 	}
+	available := s.availableIndexes(ctx)
 	out := make([]dto.AppCatalogEntry, 0, len(apps))
 	for _, app := range apps {
 		entry, err := s.catalogEntry(app)
@@ -133,13 +167,14 @@ func (s *Service) Catalog(ctx context.Context) ([]dto.AppCatalogEntry, error) {
 			s.log.Warn("installed app does not parse", "app", app.Name, "err", err)
 			continue
 		}
+		entry.UpdateAvailable = s.updateAvailable(app, available)
 		out = append(out, entry)
 	}
 	return out, nil
 }
 
 func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
-	spec, err := s.specs.parse(app)
+	spec, err := s.specs.parse(app.Digest, app.Compose)
 	if err != nil {
 		return dto.AppCatalogEntry{}, err
 	}
@@ -147,54 +182,33 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 	if err != nil {
 		return dto.AppCatalogEntry{}, err
 	}
+	versions, err := s.store.AppVersions(app.Name)
+	if err != nil {
+		return dto.AppCatalogEntry{}, err
+	}
 	entry := catalogDTO(app, spec, count)
-	entry.Removable = s.removable(app)
+	entry.VersionsKept = len(versions)
+	entry.Removable = true
 	return entry, nil
 }
 
 // Import installs an app from its compose file, or replaces the imported
-// app of the same name: every instance of a replaced app gets a new
-// generation, so its container is recreated from the new content, with the
-// ports the new content needs and the instance lacked (reimport.go). The
-// request grants the app its risky capabilities (grants.go): one the file
-// declares and the request does not grant, console_origin aside, refuses
-// the import (APP_GRANTS_MISSING), and the app's grants become exactly the
-// granted ones the file declares; different grants for the same file are a
-// change too. New content that keeps data while some instances have no
-// storage is refused (APP_INSTANCES_LACK_STORAGE) and installs nothing. A
-// file with problems installs nothing; they are returned, each with its
-// path and code. A builtin app cannot be replaced (APP_BUILTIN).
+// app of the same name (install): every instance of a replaced app gets a
+// new generation, so its container is recreated from the new content, with
+// the ports the new content needs and the instance lacked (reimport.go).
+// The request grants the app its risky capabilities (grants.go): one the
+// file declares and the request does not grant, console_origin aside,
+// refuses the import (APP_GRANTS_MISSING), and the app's grants become
+// exactly the granted ones the file declares; different grants for the
+// same file are a change too. New content that keeps data while some
+// instances have no storage is refused (APP_INSTANCES_LACK_STORAGE) and
+// installs nothing. A file with problems installs nothing; they are
+// returned, each with its path and code. A built-in app is not replaced by
+// a file (APP_BUILTIN): it moves between the versions its repositories
+// offer. Instance moves that one instance alone (versions.go).
 func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error) {
-	spec, problems := lintApp([]byte(req.Compose))
-	if len(problems) > 0 {
-		return dto.AppImportResult{}, problemsDTO(problems), nil
-	}
-	grants, err := importGrants(spec, req.Grants)
-	if err != nil {
-		return dto.AppImportResult{}, nil, err
-	}
-	app := approw.App{Name: spec.Name, Source: approw.SourceImported, Grants: grants, Compose: req.Compose}
-	put, before, err := s.putApp(app, spec)
-	if errors.Is(err, approw.ErrSourceConflict) {
-		return dto.AppImportResult{}, nil, builtinApp(spec.Name)
-	}
-	if err != nil {
-		return dto.AppImportResult{}, nil, err
-	}
-	stored, err := s.store.AppByName(spec.Name)
-	if err != nil {
-		return dto.AppImportResult{}, nil, err
-	}
-	entry, err := s.catalogEntry(stored)
-	if err != nil {
-		return dto.AppImportResult{}, nil, err
-	}
-	out := dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped),
-		RecreatedInstances: recreatedDTO(put, before, spec), RestartInstances: []dto.AppImportInstance{}}
-	if !put.Created && !put.Replaced && len(put.Bumped) == 0 {
-		out.Notice, out.RestartInstances = unchangedNotice(spec, before)
-	}
-	return out, nil, nil
+	return s.install(ctx, installRequest{compose: req.Compose, grants: req.Grants, origin: approw.OriginImport,
+		force: req.Force, instance: req.Instance, actor: req.Actor})
 }
 
 // unchangedNotice is what an import of the file already installed says:
@@ -220,12 +234,13 @@ func unchangedNotice(spec *appspec.Spec, before map[string]approw.Instance) (*dt
 
 func builtinApp(name string) error {
 	return messages.NewProductError(messages.ErrorAppBuiltin,
-		"app "+name+" ships with the server; it cannot be replaced or deleted", map[string]any{"app": name})
+		"app "+name+" ships with the server; a file cannot replace it: install a version from a repository, or uninstall it first",
+		map[string]any{"app": name})
 }
 
-// DeleteApp uninstalls an app that has no instances: an imported one, or a
-// builtin this binary no longer ships (kept for instances that are gone
-// now). A shipped builtin is refused (APP_BUILTIN).
+// DeleteApp uninstalls an app that has no instances, with its kept
+// versions and grants. A built-in app is remembered as uninstalled, so the
+// next start does not install it again.
 func (s *Service) DeleteApp(ctx context.Context, name string) error {
 	app, err := s.store.AppByName(name)
 	if errors.Is(err, approw.ErrNotFound) {
@@ -234,15 +249,10 @@ func (s *Service) DeleteApp(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if !s.removable(app) {
-		return builtinApp(name)
-	}
 	err = s.store.DeleteApp(name, app.Source)
 	switch {
 	case errors.Is(err, approw.ErrNotFound):
 		return notInstalled(name)
-	case errors.Is(err, approw.ErrSourceConflict):
-		return builtinApp(name)
 	case errors.Is(err, approw.ErrInUse):
 		count, _ := s.store.AppInstanceCount(name)
 		return messages.NewProductError(messages.ErrorAppInUse,
@@ -250,52 +260,8 @@ func (s *Service) DeleteApp(ctx context.Context, name string) error {
 	case err != nil:
 		return err
 	}
-	s.specs.forget(name)
+	if app.Source == approw.SourceBuiltin {
+		return s.store.SetAppBuiltinRemoved(name, true)
+	}
 	return nil
-}
-
-// SeedBuiltin installs the apps shipped with the server: every
-// <dir>/compose.yaml of fsys, as builtin and granted every capability it
-// declares (they ship with the platform, so a version that asks for more is
-// granted it too), and records them as shipped. A builtin whose file changed is replaced (its instances get a new
-// generation, so their containers are recreated from it). One no longer
-// shipped is uninstalled unless it still has instances: it is kept for them,
-// can no longer be replaced by a later seed, and can be deleted like an
-// imported app once they are gone. A file with problems, or an app of the
-// same name imported by an administrator (which is left alone), is skipped;
-// the error lists what was skipped.
-func (s *Service) SeedBuiltin(ctx context.Context, fsys fs.FS) error {
-	files, skipped, err := readBuiltin(fsys)
-	if err != nil {
-		return err
-	}
-	shipped := map[string]bool{}
-	for _, f := range files {
-		shipped[f.spec.Name] = true
-		// A new version gives the instances the ports it needs, as an
-		// import does; one its instances cannot run is skipped.
-		_, _, err = s.putApp(approw.App{Name: f.spec.Name, Source: approw.SourceBuiltin, Grants: f.spec.RiskyCapabilities(), Compose: string(f.raw)}, f.spec)
-		if err != nil {
-			skipped = append(skipped, fmt.Errorf("%s (app %s): %w", f.file, f.spec.Name, err))
-		}
-	}
-	s.shipped.set(shipped)
-	installed, err := s.store.ListApps()
-	if err != nil {
-		return errors.Join(append(skipped, err)...)
-	}
-	for _, app := range installed {
-		if app.Source != approw.SourceBuiltin || shipped[app.Name] {
-			continue
-		}
-		switch err := s.store.DeleteApp(app.Name, approw.SourceBuiltin); {
-		case errors.Is(err, approw.ErrInUse):
-			s.log.Info("builtin app no longer shipped is kept for its instances", "app", app.Name)
-		case err != nil:
-			skipped = append(skipped, fmt.Errorf("uninstall builtin app %s: %w", app.Name, err))
-		default:
-			s.specs.forget(app.Name)
-		}
-	}
-	return errors.Join(skipped...)
 }

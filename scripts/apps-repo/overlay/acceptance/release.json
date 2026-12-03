@@ -1,0 +1,6 @@
+{
+  "changelog": {
+    "en": "Eight acceptance tests run as suites over many nodes through the platform API: DCGM diagnostics, GPU burn-in, NCCL within a node, through the network adapters and across nodes, memcpy bandwidth, storage throughput and CPU/memory stress, each with pass thresholds and a result file.",
+    "zh": "八项验收测试经平台 API 以套件的方式对多个节点运行：DCGM 诊断、GPU 烤机、节点内/经网卡/跨节点 NCCL、显存拷贝带宽、存储吞吐与 CPU/内存压力，各带通过阈值与结果文件。"
+  }
+}

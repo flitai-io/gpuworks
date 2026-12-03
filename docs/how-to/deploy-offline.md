@@ -195,6 +195,10 @@ agent 程序本身由 server 下发和升级，平时升级 server 不用再导�
 与 `<channel>/index.json` 里列出的 `catalog/templates/<sha256>.tar.gz`，在设置页「版本与更新」点「上传 manifest」「上传目录包」，
 规则见[镜像目录](../reference/image-families.md#更新目录)。离线环境里「检查更新」会因为发布源不可达返回 502 `UPDATE_SOURCES_UNAVAILABLE`，不改库。
 
+### 应用
+
+内置应用随 server 内嵌，离线也能装；它们的镜像（`gpuworks/app-acceptance:<版本>`、`gpuworks/app-evalscope:<版本>`）按上面导入镜像的办法放到节点上，或在拉取设置里配置能拿到它们的来源。要用比内嵌更新的应用版本时：在外网机上取得官方仓库的索引包（`index.json` 与它列出的 compose 文件的 tar.gz，见[应用索引](../reference/app-index.md#索引包)），在应用中心的「应用仓库」里「上传索引包」，再到「可安装的应用」里安装或升级；镜像同样要先放到节点上。离线环境里官方仓库的「检查更新」会因为发布源不可达失败，记在仓库的错误上，已有的索引不变。
+
 ## 离线边界
 
 server 不保存、也不接受镜像 tar 包直接上传；控制台中的管理节点中转从 HTTP 来源读取归档，再流式推给节点。

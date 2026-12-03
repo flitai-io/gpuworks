@@ -74,13 +74,15 @@ export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode 
  * changed from here), its interfaces and jobs. Deleting the app is here, at
  * the bottom, so it is not one click from a card.
  */
-export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onChangeGrants, onDelete }: {
+export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onChangeGrants, onVersions, onDelete }: {
   entry: AppCatalogEntry | undefined;
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
   /** Opens the dialog that changes an imported app's grants. */
   onChangeGrants: (entry: AppCatalogEntry) => void;
+  /** Opens the app's kept versions; absent where versions are not offered. */
+  onVersions?: (entry: AppCatalogEntry) => void;
   /** Deletes the app; a refusal is thrown and shows in the confirmation. */
   onDelete: (entry: AppCatalogEntry) => Promise<unknown>;
 }) {
@@ -116,6 +118,16 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onCha
             <DetailListItem><DetailListLabel>{t("catalog.dataLabel")}</DetailListLabel><DetailListValue>{t(`dataPrefer.${entry.data.prefer}`, { defaultValue: entry.data.prefer })}{entry.data.allow_local ? ` · ${t("catalog.localAllowed")}` : ""}</DetailListValue></DetailListItem>
           )}
           <DetailListItem><DetailListLabel>{t("catalog.instancesLabel")}</DetailListLabel><DetailListValue>{entry.instances}</DetailListValue></DetailListItem>
+          {entry.version !== undefined && (
+            <DetailListItem><DetailListLabel>{t("versions.label")}</DetailListLabel><DetailListValue>
+              <span className="flex flex-wrap items-center gap-2">
+                <span>{entry.version || t("versions.none")}</span>
+                {entry.origin && <span className="text-fg-muted">{t(`versions.origin.${entry.origin}`, { defaultValue: entry.origin, repository: entry.repository ?? "" })}</span>}
+                {entry.update_available && <Badge status="info">{t("versions.updateAvailable", { version: entry.update_available.version })}</Badge>}
+                {onVersions && <Button variant="secondary" size="sm" onClick={() => onVersions(entry)}>{t("versions.open", { count: entry.versions_kept ?? 1 })}</Button>}
+              </span>
+            </DetailListValue></DetailListItem>
+          )}
         </DetailList>
         {capabilities.length > 0 && (
           <DetailSection title={t("catalog.permissions")} extra={<TermHelp term="permission" />}>

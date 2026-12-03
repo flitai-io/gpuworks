@@ -78,6 +78,7 @@ DELETE /api/v1/apikeys/{prefix}
 DELETE /api/v1/app-catalog/{name}
 DELETE /api/v1/app-instances/{id}
 DELETE /api/v1/app-job-runs/{id}
+DELETE /api/v1/app-repositories/{name}
 DELETE /api/v1/apps/*
 DELETE /api/v1/benchmarks/{id}
 DELETE /api/v1/deployments/{id}
@@ -134,7 +135,9 @@ GET /api/v1/analytics/quality
 GET /api/v1/analytics/usage
 GET /api/v1/apikeys
 GET /api/v1/app-catalog
+GET /api/v1/app-catalog/available
 GET /api/v1/app-catalog/{name}/placement
+GET /api/v1/app-catalog/{name}/versions
 GET /api/v1/app-instances
 GET /api/v1/app-instances/open/{name}
 GET /api/v1/app-instances/open/{name}/{page}
@@ -146,6 +149,7 @@ GET /api/v1/app-instances/{id}/logs
 GET /api/v1/app-job-runs
 GET /api/v1/app-job-runs/{id}
 GET /api/v1/app-job-runs/{id}/logs
+GET /api/v1/app-repositories
 GET /api/v1/apps
 GET /api/v1/apps/*
 GET /api/v1/auth/complete
@@ -348,7 +352,9 @@ POST /api/v1/ai/configs
 POST /api/v1/ai/configs/test
 POST /api/v1/apikeys
 POST /api/v1/app-catalog
+POST /api/v1/app-catalog/install
 POST /api/v1/app-catalog/preview
+POST /api/v1/app-catalog/{name}/rollback
 POST /api/v1/app-instances
 POST /api/v1/app-instances/{id}/gateway-key/reset
 POST /api/v1/app-instances/{id}/gateway-key/reveal
@@ -359,6 +365,9 @@ POST /api/v1/app-instances/{id}/start
 POST /api/v1/app-instances/{id}/stop
 POST /api/v1/app-instances/{id}/ticket
 POST /api/v1/app-job-runs/{id}/cancel
+POST /api/v1/app-repositories
+POST /api/v1/app-repositories/official/upload
+POST /api/v1/app-repositories/{name}/refresh
 POST /api/v1/apps/*
 POST /api/v1/auth/activity
 POST /api/v1/auth/login

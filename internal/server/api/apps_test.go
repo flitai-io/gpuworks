@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/appentry"
+	"gpuworks.ai/gpuworks/internal/server/apprepo"
 	"gpuworks.ai/gpuworks/internal/server/apps"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -95,8 +97,13 @@ func newAppsRigWith(t *testing.T, pool []int, tunnel appentry.Tunneler) *appsRig
 		t.Fatal(err)
 	}
 	identity, callKeys := appentry.NewIdentityKeys(appsTestMaster), appentry.NewCallKeys(appsTestMaster)
+	indexes, err := apprepo.NewCache(t.TempDir(), accelerator.KnownVendors())
+	if err != nil {
+		t.Fatal(err)
+	}
 	svc := apps.New(apps.Options{Store: st, Nodes: appsNodes{uuid: node.UUID}, Bus: st.Bus, EntryPorts: pool,
-		IdentitySecret: identity.Secret, CallToken: callKeys.Token, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		IdentitySecret: identity.Secret, CallToken: callKeys.Token, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Platform: "v26.12.0", Indexes: indexes, Images: st})
 	if tunnel == nil {
 		tunnel = unreachableTunnel{}
 	}

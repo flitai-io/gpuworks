@@ -6,7 +6,7 @@
 
 **Goal**: build the example app `hello` from scratch, run it locally with `docker compose`, then lint, import and open it and run its job on the platform, and know which parts are plain compose and which the platform adds.
 
-The finished app is in the repository at [`apps/examples/hello`](../../apps/examples/hello/README.md): a `main.go` that uses only the Go standard library, a `Dockerfile` and a `compose.yaml`. Each step below builds part of it in your own directory; at the end, compare with the one in the repository.
+The finished app is in the first-party apps repository (gpuworks-apps) at `examples/hello`: a `main.go` that uses only the Go standard library, a `Dockerfile` and a `compose.yaml`. Each step below builds part of it in your own directory; at the end, compare with the one there. The example's tests run in the apps repository and check that the snippets this tutorial quotes are its files.
 
 ## Before You Begin
 
@@ -37,11 +37,11 @@ An app is a directory: a standard compose file plus the images it uses. Without 
 
 ## Step 1: A Minimal Web App
 
-Make a directory and copy the example's program and Dockerfile into it (from a checkout of the GPUWorks repository, or download these four files from the repository's web page):
+Make a directory and copy the example's program and Dockerfile into it (clone the first-party apps repository gpuworks-apps, or download these four files from its web page; you can also write them yourself by following the steps below):
 
 ```bash
 mkdir hello && cd hello
-cp <gpuworks checkout>/apps/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
+cp <gpuworks-apps checkout>/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
 ```
 
 `main.go` and `platform.go` (the part that calls the platform API, see below) build one binary with two roles: `hello serve` is the web page, `hello job` is the job. It reads its settings only from environment variables, each with a default, so it runs with none set. The `Dockerfile` compiles it in the Go image and puts the static binary in an empty image:
@@ -308,7 +308,7 @@ func verify(header, secret string, now time.Time) (identity, error) {
 }
 ```
 
-Any language can do the same: HMAC-SHA256, unpadded base64url, JSON. The repository's `apps/internal/runkit/testdata/identity_golden.json` holds a fixed secret, payloads and header values; the platform's signer and the first-party apps' verifiers are tested against it, and yours should be too — the example's `main_test.go` does so.
+Any language can do the same: HMAC-SHA256, unpadded base64url, JSON. The platform repository's `internal/server/appentry/testdata/identity_golden.json` holds a fixed secret, payloads and header values (a copy with a checked checksum is in the apps repository's `sdk/go/runkit/testdata/`); the platform's signer and the first-party apps' verifiers are tested against it, and yours should be too — the example's `main_test.go` does so.
 
 ### When the Secret Is Empty
 
@@ -789,11 +789,13 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 - Use immutable version tags (`0.1.0`, `0.1.1`), a new one for every build, not `latest`, and never overwrite a tag you have shipped: a node that already has a tag uses its local copy and does not pull again, so other nodes keep running the old image.
 - The resident service and the jobs can share one image (the example does) and tell their roles apart by `command`.
 
-**Versions.** An app is installed by its `name`, and importing a file of the same name replaces it: when the content changed, instances get a new generation and their containers are recreated; job runs not yet started fail with `APP_JOB_CONTENT_CHANGED`, while those already running are not affected. Shipping a new version = push the image under a new tag + change `image` + import again.
+**Versions.** Write `version: "0.2.0"` (a quoted semantic version) in the top-level `x-gpuworks`, and `requires: {platform: ">=26.12"}` when you use a newer platform capability; write `data.downgrade: refused` when the app's data cannot be read back after a version change. An app is installed by its `name`, and importing a file of the same name moves it to another version: when the content changed, instances get a new generation and their containers are recreated; the platform keeps the earlier versions, so you can roll back; job runs not yet started start with the version they were created with, while those already running are not affected. Shipping a new version = push the image under a new tag + change `image` + change `version` + import again. See [Version Upgrades and Rollbacks](../how-to/run-apps.md#版本升级与回滚).
+
+**Publishing to an app index.** For other platforms to install and upgrade your app from a repository, build an [app index](../reference/app-index.md) with `gpuworks app index build <directory> --out index --base <the previously published index>` (every version must have `version`, and a published version never changes its content), put the `index` directory on any static HTTP server, and a platform administrator adds the address of its `index.json` under "App repositories"; an offline site uploads the bundle `--bundle` writes. An optional `release.json` in the app directory holds the release notes of this version.
 
 **Pre-flight checklist.**
 
-- [ ] `gpuworks app lint .` reports no problem, and `docker compose config` parses the file
+- [ ] `gpuworks app lint .` reports no problem, `docker compose config` parses the file, and `x-gpuworks.version` has changed
 - [ ] Without the platform: the page opens with `docker compose up`, and `docker compose run --rm <job>` finishes with the default parameters and the expected exit code
 - [ ] The health path answers 2xx at the port's root without an identity
 - [ ] With `GPUWORKS_BASE_PATH=/app/<name>`, pages, assets and APIs are all below the prefix, and links are relative
@@ -849,12 +851,12 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 - Every detail of the format and the problem codes: [App Format](../reference/app-format.md)
 - How the platform installs, runs and calls apps: [Install Apps and Run Instances](../how-to/run-apps.md)
 - Exit statuses of `gpuworks app lint`: [CLI reference](../reference/cli.md#gpuworks-app)
-- Fuller examples: the built-in apps `evalscope` (a resident service with two interfaces, the model gateway, a code sandbox and data directories) and `acceptance` (a resident service that runs its eight acceptance jobs as suites through the platform API, with result files, pages with parameters and an API for other apps), both with their sources in the repository's `apps/` directory
+- Fuller examples: the built-in apps `evalscope` (a resident service with two interfaces, the model gateway, a code sandbox and data directories) and `acceptance` (a resident service that runs its eight acceptance jobs as suites through the platform API, with result files, pages with parameters and an API for other apps), both with their sources in the first-party apps repository, gpuworks-apps
 
-<!-- translation-source-sha256: 53dad03b192ee6b929e5c59f275d35ccb72361cd559981cb9a23ecee9c2852aa # Build and Package Your First App -->
+<!-- translation-source-sha256: 763bc6562f76b53dd7aa64f4c421e7b60cebefe6eeb8c2e9b2ee5eb9a01af3cb # Build and Package Your First App -->
 <!-- translation-source-sha256: 8f224ca9a2bed4f5832b22278f8c8d0ddc20c3da1f99fbfde1b1d5c7ddaedbee ## Before You Begin -->
 <!-- translation-source-sha256: 1ec12eb8586c954d1544a84f4105b351c7a28f68cacc0cf310132bf9faeeaa8e ## What an App Is -->
-<!-- translation-source-sha256: 82174799fd65778fec9b6fe7dfd85405fbd3edb94c196832fe277a8e3fb248ef ## Step 1: A Minimal Web App -->
+<!-- translation-source-sha256: b31c3c2ae9038ae54fb359104cb05229645bf1fed40c8e49a8a3e7560788fd49 ## Step 1: A Minimal Web App -->
 <!-- translation-source-sha256: d4622c2ec2e3153abb901f188f13247609972d51ba63bb262424d4fb7f3e2a4c ## Step 2: Make It Platform-Ready -->
 <!-- translation-source-sha256: f48da774055e4f98bd18ed6b5c7065b4a6c61b9b28af3ae9f74067aebbbdb309 ## Step 3: Install and Iterate -->
 <!-- translation-source-sha256: 38ad8e760976a3a7de6acf2e7a7b8d20065d4196fd6fb065c867438a792778b4 ### Import -->
@@ -865,7 +867,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: e23fe2a1ee1def402d9ecacd8e9c6603db475b1ea2b2da9890c80b7d68c52bb3 ### Where States, Logs and Failure Codes Show -->
 <!-- translation-source-sha256: 3d9d514d792b451046203aa46cc0653c1847c59d0f64a6be561e90ae68ab143b ## Step 4: Serve Below a Base Path and Know the User -->
 <!-- translation-source-sha256: 01b8a425eef25bac4325c2cf451266a7b1b066d3aceca09fc4169292b7d0dc03 ### The Base Path -->
-<!-- translation-source-sha256: 3969d85317ac93fadfac88434e214ceed14bd258bf39b217272ad9634648aa6f ### The Identity Header -->
+<!-- translation-source-sha256: 018676e8a6c8b1482fb60105334fa815b94526f9f6eeccb2528ee7c90d4f3d79 ### The Identity Header -->
 <!-- translation-source-sha256: 6df5ad6abf54a0cddb9e65533574ca2d80e19af5a23d04e9f7af80c89a8be3c2 ### When the Secret Is Empty -->
 <!-- translation-source-sha256: 4897fb9ab1e6ae056edc2f91d01fdc33c0d40542e2ead55fc55888b7917340d9 ## Step 5: Keep Data -->
 <!-- translation-source-sha256: aef1e2bf7eb28544834ccc1ecf4fd05a7924a2020ec3d3db6d1137196a3c10ab ## Step 6: Add a Job -->
@@ -879,7 +881,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 6ddc2d4851aceae4293b11c9c0758aa101a03ead889838b7e62dbf847d48d87a ### Multi-Node Jobs and shm_size -->
 <!-- translation-source-sha256: 51a3963e7869d196a03b0a3a5d4a7798911a1f93263e8ac24964d4c46ac5b71e ### Offering an API and Pages to Other Apps -->
 <!-- translation-source-sha256: 2ff242718fc9fe11206c8bbf68684d8749ab9f29dd31c0a80dd72ce3e3f9d0ed ### Calling Another App -->
-<!-- translation-source-sha256: a7aa588d43cfc039c2f01571cb41e8752563c1b7c4f35325c130fab161a2cd7b ## Packaging and Shipping -->
+<!-- translation-source-sha256: 9600e24bc1ebbf31fd16efde1d197e1f4076fc35566a8a21987211660741925c ## Packaging and Shipping -->
 <!-- translation-source-sha256: 282af9624e4d586ff9a3ba7d374832c4e0196036660a15978ebbfb6f2142dade ## Troubleshooting -->
 <!-- translation-source-sha256: 80f82ee86a51fb828949b9f3c55609d941be12cbe85ba999b902dfdceac4f6ba ## What the Platform Will Not Do for You -->
-<!-- translation-source-sha256: d15068516981b8568e8473e926a3e30a2cf55b35c9cc7eb3507d8655dbdde0b7 ## Next Steps -->
+<!-- translation-source-sha256: 24dc79b355e6bc9f8bb0225cbce3dd5207a922df9763a518958972de6c9f4192 ## Next Steps -->

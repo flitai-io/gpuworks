@@ -45,6 +45,11 @@ type Spec struct {
 	Schema      int
 	Title       Text
 	Description Text
+	// Version is the app's semantic version (x-gpuworks.version), "" when
+	// the file names none.
+	Version string
+	// Requires is what the app needs of the platform (x-gpuworks.requires).
+	Requires Requires
 	// ImageSources are further references to the same images (ADR 0038).
 	ImageSources []string
 	// Data is where the app keeps its data; nil when it binds no data
@@ -92,6 +97,26 @@ func (s *Spec) Service(name string) (*Service, bool) {
 type Data struct {
 	Prefer     string
 	AllowLocal bool
+	// Downgrade is DowngradeAllowed (the default) or DowngradeRefused: a
+	// version that refuses it cannot be replaced by a lower version unless
+	// an administrator forces it, since its data may not read backwards.
+	Downgrade string
+	// SharedAcrossVersions says instances of different versions of the app
+	// may share the app's data directory (GPUWORKS_APP_DATA), so one
+	// instance can be moved to another version alone.
+	SharedAcrossVersions bool
+}
+
+// RefusesDowngrade reports whether the app's data refuses a lower version.
+func (s *Spec) RefusesDowngrade() bool {
+	return s.Data != nil && s.Data.Downgrade == DowngradeRefused
+}
+
+// VersionsShareData reports whether instances of different versions of
+// this app may run side by side: it keeps no data, or declares that the
+// data is shared across versions.
+func (s *Spec) VersionsShareData() bool {
+	return s.Data == nil || s.Data.SharedAcrossVersions
 }
 
 // Service is one compose service of the app.

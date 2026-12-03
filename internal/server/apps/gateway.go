@@ -277,7 +277,7 @@ func (g *Gateway) owns(from *appConn, keyID uint) (bool, gatewayOwner) {
 		return false, gatewayOwner{}
 	}
 	owner = gatewayOwner{nodeUUID: node.UUID, keyID: row.GatewayKeyID, read: g.now()}
-	if app, spec, err := g.svc.installed(row.App); err == nil {
+	if app, spec, err := g.svc.ofInstance(row); err == nil {
 		res := spec.Resident()
 		owner.declared = res != nil && res.Gateway
 		owner.gateway = owner.declared && app.Granted(appspec.CapGateway)

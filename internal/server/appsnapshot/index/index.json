@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "serial": 1,
+  "generated_at": "2026-12-02T23:45:39Z",
+  "apps": [
+    {
+      "name": "acceptance",
+      "title": {
+        "en": "Acceptance tests",
+        "zh": "验收测试"
+      },
+      "description": {
+        "en": "Hardware acceptance tests for GPU nodes, one job per check. Burn in: load every assigned GPU with gpu-burn for a set time and fail if any GPU computes a wrong result, dies or is reported faulty. Collective test: measure collective communication (all-reduce, all-gather, ...) across the assigned GPUs with nccl-tests, on one node or several, and check every result. The app's page lists the runs of every check with their results and logs.",
+        "zh": "GPU 节点的硬件验收测试，每项检查一个任务。烤机：用 gpu-burn 让分配到的每张 GPU 满载一段时间，任何一张 GPU 算错、掉卡或被判为 FAULTY 即失败。集合通信测试：用 nccl-tests 测量分配到的 GPU 之间的集合通信（all-reduce、all-gather 等），单节点或多节点均可，并校验每个结果。应用页面列出各项检查的历次运行、结果和日志。"
+      },
+      "versions": [
+        {
+          "version": "0.3.0",
+          "schema": 2,
+          "requires": {
+            "platform": "\u003e=26.12"
+          },
+          "compose": {
+            "path": "acceptance/0.3.0/compose.yaml",
+            "sha256": "09f5f8f0833bbf740ddc4ea3d5f04b2c86ae2a06c60d739aedf19f808a90e630"
+          },
+          "images": [
+            {
+              "ref": "gpuworks/app-acceptance:0.3.0",
+              "sources": []
+            }
+          ],
+          "capabilities": [
+            "console_origin",
+            "data",
+            "gpus",
+            "multi_node",
+            "host_network",
+            "api",
+            "pages"
+          ],
+          "changelog": {
+            "en": "First release from the apps repository.",
+            "zh": "应用仓库中的第一个版本。"
+          },
+          "released_at": "2026-12-02T23:45:39Z"
+        }
+      ]
+    },
+    {
+      "name": "evalscope",
+      "title": {
+        "en": "EvalScope model evaluation",
+        "zh": "EvalScope 模型评测"
+      },
+      "description": {
+        "en": "Evaluate deployed or external models on benchmarks, your own datasets and LLM judges, with a guided web interface (Eval Studio) and EvalScope's classic one.",
+        "zh": "用内置基准、自己的数据集与 LLM 裁判评测已部署或外部的模型：新手向导式的 Eval Studio 界面，也保留 EvalScope 原版界面。"
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "schema": 2,
+          "requires": {
+            "platform": "\u003e=26.12"
+          },
+          "compose": {
+            "path": "evalscope/1.0.0/compose.yaml",
+            "sha256": "2f7e5ab3fa2c01347c98b85c9f261fac357c6127dadbf5013ecd3ac3ca05f212"
+          },
+          "images": [
+            {
+              "ref": "gpuworks/app-evalscope:1.14.0-r7",
+              "sources": []
+            }
+          ],
+          "capabilities": [
+            "console_origin",
+            "gateway",
+            "sandbox",
+            "data"
+          ],
+          "changelog": {
+            "en": "First release from the apps repository.",
+            "zh": "应用仓库中的第一个版本。"
+          },
+          "released_at": "2026-12-02T23:45:39Z"
+        }
+      ]
+    }
+  ]
+}

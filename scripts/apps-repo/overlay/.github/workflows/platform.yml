@@ -1,0 +1,74 @@
+# Draft: not run anywhere yet.
+#
+# Builds the platform's `gpuworks` binary (app lint, app index) that the other
+# workflows call, and holds sdk/go/CONTRACTS to the platform source. The binary
+# is the one platform.pin names:
+#
+#   - `release=` set: downloaded from PLATFORM_RELEASE_URL (a repository
+#     variable; the release channel is an open decision, see the README);
+#   - otherwise: built from the platform repository at the pinned `commit=`.
+#     That is the mode until a platform release that contains `gpuworks app
+#     lint` and `gpuworks app index` exists.
+#
+# To move the pin: re-run the extraction script in the platform repository
+# (it writes the commit it extracted from into platform.pin and refreshes
+# sdk/go/CONTRACTS), or edit platform.pin by hand and run `make
+# vendor-contracts`; commit the result. The `contracts` job fails when the
+# vendored files do not match the platform at the pinned commit.
+name: platform
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  platform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the pin
+        id: pin
+        run: |
+          echo "commit=$(sed -n 's/^commit=//p' platform.pin)" >> "$GITHUB_OUTPUT"
+          echo "release=$(sed -n 's/^release=//p' platform.pin)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sdk/go/go.mod
+
+      - name: Cache the binary
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .platform/bin
+          key: gpuworks-platform-${{ hashFiles('platform.pin') }}
+
+      # The platform repository: a repository variable, because the name of the
+      # public repository is not settled. The pinned commit must be reachable
+      # in it.
+      - name: Check out the platform at the pinned commit
+        if: steps.pin.outputs.release == ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PLATFORM_REPOSITORY || 'PLATFORM_REPOSITORY-is-not-set/gpuworks' }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: platform-src
+          token: ${{ secrets.PLATFORM_CHECKOUT_TOKEN || github.token }}
+
+      - name: Build or download the platform binary
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: make platform PLATFORM_SRC=platform-src PLATFORM_RELEASE_URL="${{ vars.PLATFORM_RELEASE_URL }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpuworks-platform
+          path: .platform/bin/gpuworks
+          if-no-files-found: error
+
+      # The vendored platform files must be the pinned commit's.
+      - name: Hold sdk/go/CONTRACTS to the platform source
+        if: steps.pin.outputs.release == ''
+        run: make check-contracts PLATFORM_SRC=platform-src

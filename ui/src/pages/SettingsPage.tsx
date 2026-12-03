@@ -22,6 +22,7 @@ import DeploymentPolicyCard from "./settings/DeploymentPolicyCard";
 import SecurityCard from "./settings/SecurityCard";
 import OutboundPolicyCard, { OUTBOUND_POLICY_ANCHOR } from "./settings/OutboundPolicyCard";
 import UpdatesCard from "./settings/UpdatesCard";
+import AppRepositoriesCard from "./settings/AppRepositoriesCard";
 import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
 import DebugSessionCard, { DIAGNOSTICS_ANCHOR } from "./settings/DebugSessionCard";
@@ -52,7 +53,7 @@ const SETTINGS_TABS: SettingsTab[] = [
   {
     key: "general",
     anchors: [BRANDING_ANCHOR, "updates", EXPERIENCE_ANCHOR],
-    cards: (active) => <><BrandingCard />{active && <UpdatesCard />}<ServerListenCard /><ExperienceCard /></>,
+    cards: (active) => <><BrandingCard />{active && <UpdatesCard />}<AppRepositoriesCard /><ServerListenCard /><ExperienceCard /></>,
   },
   { key: "pull", anchors: ["pull-settings"], cards: () => <PullSettingsCard /> },
   {

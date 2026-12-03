@@ -1,0 +1,59 @@
+# Draft: not run anywhere yet.
+#
+# Builds the app index of every app in the repository with the pinned
+# platform's `gpuworks app index build` and checks it with `app index verify`
+# (every file it lists, its checksums, its serial). The index is only an
+# artifact of the run here; publishing it is release.yml's business and is
+# disabled.
+#
+# A new index keeps the versions of the last published one (--base). Where the
+# last published index is fetched from is an open decision: set the repository
+# variable INDEX_BASE_URL to the URL of its bundle (.tar.gz) and this workflow
+# passes it as the base; without it the index holds only the versions in the
+# tree, which is right for a pull request check and wrong for a release.
+name: index
+
+on:
+  pull_request:
+    paths:
+      - '**/compose.yaml'
+      - '**/release.json'
+      - '**/icon.svg'
+      - '**/icon.png'
+      - 'Makefile'
+      - 'platform.pin'
+      - '.github/workflows/index.yml'
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  platform:
+    uses: ./.github/workflows/platform.yml
+
+  index:
+    needs: platform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpuworks-platform
+          path: .platform/bin
+      - run: chmod +x .platform/bin/gpuworks
+
+      - name: Fetch the last published index
+        if: vars.INDEX_BASE_URL != ''
+        run: curl -fL --retry 3 -o index-base.tar.gz "${{ vars.INDEX_BASE_URL }}"
+
+      - name: Build and verify the index
+        run: make bundle INDEX_BASE="$([ -f index-base.tar.gz ] && echo index-base.tar.gz)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-index
+          path: |
+            index/
+            index.tar.gz

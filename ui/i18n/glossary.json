@@ -2375,6 +2375,34 @@
       ]
     },
     {
+      "term_en": "App Version",
+      "translations": {
+        "zh": "应用版本"
+      },
+      "namespaces": [
+        "apps"
+      ]
+    },
+    {
+      "term_en": "App Index",
+      "translations": {
+        "zh": "应用索引"
+      },
+      "namespaces": [
+        "apps"
+      ]
+    },
+    {
+      "term_en": "App Repository",
+      "translations": {
+        "zh": "应用仓库"
+      },
+      "namespaces": [
+        "apps",
+        "settings"
+      ]
+    },
+    {
       "term_en": "Run Group",
       "translations": {
         "zh": "执行分组"

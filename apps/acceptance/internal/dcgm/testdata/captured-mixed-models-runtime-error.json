@@ -1,7 +1,0 @@
-{
-	"DCGM Diagnostic" :
-	{
-		"runtime_error" : "Error: Diagnostic can only be performed on a homogeneous group of GPUs.",
-		"version" : "4.8.0"
-	}
-}

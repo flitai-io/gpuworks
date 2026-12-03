@@ -343,6 +343,10 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 | `1` | 文件有问题 |
 | `2` | 用法错误，或目录不存在、里面没有 compose 文件、读不了 |
 
+文件写了版本或平台要求时多打一行 `version: <版本>; requires platform: <要求>`。
+
+`gpuworks app index build DIR --out OUT [--base INDEX] [--only APP,...] [--serial N] [--bundle FILE]` 从 `DIR` 下的应用目录生成[应用索引](app-index.md)：每个应用按 `app lint` 检查，必须写 `x-gpuworks.version`，写出 `OUT/index.json` 与 `OUT/<应用>/<版本>/compose.yaml`；`--base` 是上一次发布的索引（目录或索引包），新索引保留它的版本；`--bundle` 另写一个可以上传的索引包。`gpuworks app index verify INDEX` 校验一个索引目录或索引包及它列出的每个文件。两者的退出码：`0` 成功，`1` 索引或应用有问题（打印码与说明），`2` 用法错误或读写失败。
+
 这个命令只检查格式，不安装应用；检查通过的文件可以在控制台导入或经 API 安装，见[安装应用并运行实例](../how-to/run-apps.md)。
 
 ## gpuworks support-bundle

@@ -143,7 +143,7 @@ func (s *Service) readParty(read func() (approw.Instance, error)) (CallParty, er
 	if err != nil {
 		return CallParty{}, err
 	}
-	app, spec, err := s.installed(inst.App)
+	app, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return CallParty{}, err
 	}
@@ -232,7 +232,7 @@ func (s *Service) Directory(ctx context.Context) ([]dto.AppDirectoryEntry, error
 		if len(entries) == directoryMax {
 			break
 		}
-		_, spec, err := s.installed(row.App)
+		_, spec, err := s.ofInstance(row)
 		if err != nil {
 			continue
 		}
@@ -296,7 +296,7 @@ func (s *Service) OpenPage(ctx context.Context, name, key string, params map[str
 	}
 	title, mode, labelSpec := s.appLabel(row.App)
 	out := dto.AppPageOpen{Instance: s.instanceDTO(row, title, mode, labelSpec, &names{store: s.store}), Page: key, Title: title, Path: "/"}
-	_, spec, err := s.installed(row.App)
+	_, spec, err := s.ofInstance(row)
 	var web *appspec.Web
 	if err == nil && spec.Resident() != nil {
 		web = spec.Resident().Web
