@@ -1,7 +1,7 @@
 name: finetune
 x-gpuworks:
   schema: 2
-  version: "0.2.0"
+  version: "0.2.1"
   requires: {platform: ">=26.12"}
   title:
     en: "Fine-tuning"
@@ -14,7 +14,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-finetune:0.2.0
+    image: gpuworks/app-finetune:0.2.1
     build:
       context: .
       target: resident
@@ -106,8 +106,8 @@ services:
             en: "Fine-tuning jobs"
             zh: "微调任务"
           description:
-            en: "GET /api/jobs lists the jobs, newest first (state, progress, last loss); GET /api/jobs/<id> is one job with its manifest, checkpoints, result, timeline and the runs that continue one another; GET /api/jobs/<id>/history is its loss and learning-rate history; GET /api/jobs/<id>/wait?since=<marker>&wait_seconds=<1-60> answers {state, final, marker} once the job changed. POST /api/jobs starts one: {template, dataset, base_model_ref or platform_model (a platform model ID), hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count, wait_seconds (wait for busy GPUs up to that long)}. POST /api/jobs/<id>/cancel cancels it (a checkpoint is saved); POST /api/jobs/<id>/register {name, description} registers its merged weights as a platform model ({id, console_path, deploy_path}), DELETE /api/jobs/<id>/register removes that model; DELETE /api/jobs/<id> deletes a finished job with its files."
-            zh: "GET /api/jobs 按时间倒序列出任务（状态、进度、最新损失）；GET /api/jobs/<id> 是一个任务及其清单、检查点、结果、时间线与彼此接续的运行；GET /api/jobs/<id>/history 是它的损失与学习率历史；GET /api/jobs/<id>/wait?since=<标记>&wait_seconds=<1-60> 在任务变化后回答 {state, final, marker}。POST /api/jobs 启动任务：{template, dataset, base_model_ref 或 platform_model（平台模型 ID）, hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count, wait_seconds（显卡忙时最多等待的秒数）}。POST /api/jobs/<id>/cancel 取消（会先保存检查点）；POST /api/jobs/<id>/register {name, description} 把合并后的权重注册为平台模型（返回 {id, console_path, deploy_path}），DELETE /api/jobs/<id>/register 移除该模型；DELETE /api/jobs/<id> 删除已结束的任务及其文件。"
+            en: "GET /api/jobs lists the jobs, newest first (state, progress, last loss); GET /api/jobs/<id> is one job with its manifest, checkpoints, result, timeline and the runs that continue one another; GET /api/jobs/<id>/history is its loss and learning-rate history; GET /api/jobs/<id>/wait?since=<marker>&wait_seconds=<1-60> answers {state, final, marker} once the job changed. POST /api/jobs starts one: {template, dataset, base_model_ref or platform_model (a platform model ID), hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count or gpu_indexes (chosen GPUs), wait_seconds (wait for busy GPUs up to that long)}. POST /api/jobs/<id>/cancel cancels it (a checkpoint is saved); POST /api/jobs/<id>/register {name, description} registers its merged weights as a platform model ({id, console_path, deploy_path}), DELETE /api/jobs/<id>/register removes that model; DELETE /api/jobs/<id> deletes a finished job with its files."
+            zh: "GET /api/jobs 按时间倒序列出任务（状态、进度、最新损失）；GET /api/jobs/<id> 是一个任务及其清单、检查点、结果、时间线与彼此接续的运行；GET /api/jobs/<id>/history 是它的损失与学习率历史；GET /api/jobs/<id>/wait?since=<标记>&wait_seconds=<1-60> 在任务变化后回答 {state, final, marker}。POST /api/jobs 启动任务：{template, dataset, base_model_ref 或 platform_model（平台模型 ID）, hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count 或 gpu_indexes（指定的显卡）, wait_seconds（显卡忙时最多等待的秒数）}。POST /api/jobs/<id>/cancel 取消（会先保存检查点）；POST /api/jobs/<id>/register {name, description} 把合并后的权重注册为平台模型（返回 {id, console_path, deploy_path}），DELETE /api/jobs/<id>/register 移除该模型；DELETE /api/jobs/<id> 删除已结束的任务及其文件。"
         - name: templates
           path: /api/templates
           methods: [GET, HEAD]
@@ -135,7 +135,7 @@ services:
           zh: "可编辑的模板与从 ModelScope 下载的基础模型"
       platform: [jobs, models]
   validate:
-    image: gpuworks/app-finetune-trainer:0.2.0
+    image: gpuworks/app-finetune-trainer:0.2.1
     build:
       context: .
       target: trainer
@@ -201,7 +201,7 @@ services:
               en: "Rows to render"
               zh: "渲染的样例行数"
   train:
-    image: gpuworks/app-finetune-trainer:0.2.0
+    image: gpuworks/app-finetune-trainer:0.2.1
     build:
       context: .
       target: trainer

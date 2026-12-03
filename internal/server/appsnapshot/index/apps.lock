@@ -1,6 +1,6 @@
 {
   "index": "gpuworks-apps",
-  "source": "855a928b12ab30bc53f34e63bf93ea90d74e0ad9",
+  "source": "c0bed2e1cac2fab5369954a0a0f3d19ac3ebff85",
   "serial": 1,
   "apps": [
     {
@@ -17,8 +17,8 @@
     },
     {
       "name": "finetune",
-      "version": "0.2.0",
-      "compose_sha256": "a836bbf41fe9ae9de7b25ab967df46ee79a74df681468074feec1938ae8d5cac",
+      "version": "0.2.1",
+      "compose_sha256": "6f46d851383954a88a32d1b1fdb1f4bb5228638afd638040ea02b776c0fcf97a",
       "preinstall": false
     }
   ]
