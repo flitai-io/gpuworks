@@ -398,6 +398,7 @@ func (d *Driver) buildRunArgs(spec runtime.WorkloadSpec) []string {
 		}
 	}
 
+	args = append(args, workspaceRunArgs(spec)...)
 	args = append(args, expandDeviceDirs(spec.DockerRunArgs())...)
 	args = append(args, runtime.LabelArgs(spec.Labels)...)
 

@@ -167,3 +167,31 @@ func TestFillAppJobRunsFitsTheAgent(t *testing.T) {
 		t.Fatal("a failed render did not fail the replay")
 	}
 }
+
+// A workspace's reports wait one per workspace and node, as a run's: a
+// node that no longer holds it never replaces the holder's pending report.
+func TestWorkspaceReportsFromTwoNodesBothWait(t *testing.T) {
+	_, sess, _, _ := appsHub(t, proto.CapApps, proto.CapAppWorkspaces)
+	const id = "ws-0123456789ab"
+	q := sess.hub.apps.ws.queue
+	first := sess.NodeUUID
+	status := func(state string) json.RawMessage {
+		raw, err := json.Marshal(proto.AppWorkspaceStatus{ID: id, State: state, Generation: 1, Binding: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	sess.handle(proto.Envelope{T: proto.TStatusAppWorkspace, D: status(proto.WorkspaceFailed)})
+	sess.NodeUUID = "another-node"
+	t.Cleanup(func() { sess.NodeUUID = first })
+	sess.handle(proto.Envelope{T: proto.TStatusAppWorkspace, D: status(proto.WorkspaceRunning)})
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.pending) != 2 {
+		t.Fatalf("pending = %d reports, want one per node", len(q.pending))
+	}
+	if r, ok := q.pending[jobRunQueueKey(id, first)]; !ok || r.State != proto.WorkspaceFailed {
+		t.Fatalf("the first node's report = %+v, %v", r, ok)
+	}
+}

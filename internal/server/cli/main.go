@@ -63,7 +63,7 @@ func Main(args []string, opt Options) int {
 var builtinCommands = []string{
 	"serve", "version", "-v", "--version", "database-migration", selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
-	"reset-password", "migrate", "plugin", "expose", "app", experiencelaunch.Command, pluginexec.Command,
+	"reset-password", "migrate", "plugin", "expose", "app", "workspace", experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
 }
 
@@ -154,6 +154,8 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 		}
 	case "app":
 		return appCommand(rest, os.Stdout, stderr)
+	case "workspace":
+		return workspaceCommand(cmdContext(), rest, os.Stdin, os.Stdout, stderr)
 	case pluginexec.Command:
 		// The server starts every plugin through this, never a person; on
 		// success the process becomes the plugin and this does not return.
@@ -524,6 +526,9 @@ plugins:
 
 apps:
 `+appUsage+`
+
+workspaces:
+`+workspaceUsage+`
 
 serve reads server.yaml (written by install) when --config names it; a flag
 given on the command line overrides the file. Without --config it serves every

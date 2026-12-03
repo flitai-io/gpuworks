@@ -155,8 +155,9 @@ type AppJobRunModel struct {
 	Revision  string `gorm:"size:64;not null;default:''"`
 }
 
-// AppJobRunCard is one card a rank of a run was given. Held while the run
-// has not ended: a held card is one no other run and no instance may take,
+// AppJobRunCard is one card a rank of a run was given, or a workspace holds
+// (Holder; ADR 0121). Held while the run has not ended (or the workspace
+// runs): a held card is one no other holder and no instance may take,
 // which the partial unique index on (node_id, gpu_index) WHERE held
 // enforces in the database, so two runs racing for a card cannot both
 // commit. An ended run keeps its rows, not held, as the record of where it
@@ -173,4 +174,9 @@ type AppJobRunCard struct {
 	// the node reports none.
 	Ident string `gorm:"size:128;not null;default:''"`
 	Held  bool   `gorm:"not null;default:false"`
+	// Holder is who holds the card (approw.Holder*): a job run, whose
+	// rank NodeRank it is, or a workspace (RunID is then the workspace's
+	// ID and NodeRank 0). One claim table for both, so the partial unique
+	// index on held cards refuses a second holder of either kind.
+	Holder string `gorm:"size:16;not null;default:'job_run'"`
 }

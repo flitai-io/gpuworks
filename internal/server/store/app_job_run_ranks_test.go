@@ -98,14 +98,14 @@ func TestAppJobRunRanksMigrationMakesEveryOldRunRankZero(t *testing.T) {
 		t.Fatalf("cards = %+v", cards)
 	}
 	// The held index still holds: a card one run holds is no other's.
-	if err := db.Create(&AppJobRunCard{RunID: "jobrun-000000000003", GPUIndex: 1, NodeID: 4, Held: true}).Error; err == nil {
+	if err := db.Table("app_job_run_cards").Create(&appJobRunCardV261{RunID: "jobrun-000000000003", GPUIndex: 1, NodeID: 4, Held: true}).Error; err == nil {
 		t.Fatal("a second run held a held card after the rebuild")
 	}
 	// Two ranks of one run hold cards of the same index on their nodes.
-	if err := db.Create(&AppJobRunCard{RunID: "jobrun-000000000003", NodeRank: 1, GPUIndex: 0, NodeID: 5, Held: true}).Error; err != nil {
+	if err := db.Table("app_job_run_cards").Create(&appJobRunCardV261{RunID: "jobrun-000000000003", NodeRank: 1, GPUIndex: 0, NodeID: 5, Held: true}).Error; err != nil {
 		t.Fatalf("rank 1's card 0: %v", err)
 	}
-	if err := db.Create(&AppJobRunCard{RunID: "jobrun-000000000003", NodeRank: 0, GPUIndex: 0, NodeID: 6, Held: true}).Error; err != nil {
+	if err := db.Table("app_job_run_cards").Create(&appJobRunCardV261{RunID: "jobrun-000000000003", NodeRank: 0, GPUIndex: 0, NodeID: 6, Held: true}).Error; err != nil {
 		t.Fatalf("rank 0's card 0: %v", err)
 	}
 	var run AppJobRun

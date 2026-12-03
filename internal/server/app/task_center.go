@@ -42,11 +42,12 @@ func newTaskCenter(st *store.Store, appSvc *apps.Service, batches *batch.Service
 		tasks.ModelFileProvider{Store: st},
 		tasks.ImageTransferProvider{Store: st},
 		tasks.NetworkTestProvider{Store: st},
+		appSvc.WorkspaceSnapshotTasks(),
 	}
 	if upgrades != nil {
 		providers = append(providers, upgrades.Tasks())
 	}
-	occupants := []tasks.OccupantSource{tasks.InferenceOccupants{Store: st}, appSvc.InstanceOccupants(), appSvc.JobRunOccupants()}
+	occupants := []tasks.OccupantSource{tasks.InferenceOccupants{Store: st}, appSvc.InstanceOccupants(), appSvc.JobRunOccupants(), appSvc.WorkspaceOccupants()}
 	lookup := taskLookup{Store: st, accounts: st.InTenant(store.DefaultTenantID)}
 	return tasks.New(lookup, providers, occupants, log)
 }

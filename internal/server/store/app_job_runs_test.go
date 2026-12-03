@@ -454,7 +454,7 @@ func TestAppJobRunReadsForNodesAndTheFleet(t *testing.T) {
 		t.Fatalf("active = %+v %v", active, err)
 	}
 	fleet, err := st.JobRunCardsByNode()
-	if err != nil || len(fleet) != 1 || fleet[a.ID][0] != "jobrun-000000000001" || len(fleet[a.ID]) != 1 {
+	if err != nil || len(fleet) != 1 || fleet[a.ID][0] != (CardHolder{Kind: CardHolderJobRun, ID: "jobrun-000000000001"}) || len(fleet[a.ID]) != 1 {
 		t.Fatalf("fleet held cards = %v %v", fleet, err)
 	}
 	cards, err := st.AppJobNodeCards(a.ID)

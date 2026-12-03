@@ -30,7 +30,7 @@ type appsNodes struct{ uuid string }
 func (n appsNodes) Online(uuid string) bool { return uuid == n.uuid }
 func (n appsNodes) NodeCaps(uuid string) []string {
 	if uuid == n.uuid {
-		return []string{proto.CapApps, proto.CapAppJobs}
+		return []string{proto.CapApps, proto.CapAppJobs, proto.CapAppWorkspaces}
 	}
 	return nil
 }
@@ -109,7 +109,7 @@ func newAppsRigWith(t *testing.T, pool []int, tunnel appentry.Tunneler) *appsRig
 	}
 	entry, err := appentry.New(appentry.Options{Instances: svc, Tunneler: tunnel, Sessions: appsSessions{st: st},
 		Ports: pool, Key: []byte(strings.Repeat("k", 32)), Identity: identity, CookieTTL: time.Hour,
-		Calls: svc, CallKeys: callKeys})
+		Calls: svc, CallKeys: callKeys, Workspaces: svc})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,31 @@
+name: workbench
+x-gpuworks:
+  schema: 2
+  title: {en: Workbench, zh: 工作台}
+  description: {en: Compute containers on the platform's workspaces, zh: 基于平台工作空间的算力容器}
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: example/workbench:1
+    command: ["workbench", "--port", "${GPUWORKS_WEB_PORT:-8080}"]
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    environment:
+      PLATFORM: ${GPUWORKS_PLATFORM_URL:-}
+      PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data}:/data
+    x-gpuworks:
+      platform: [workspaces, jobs]
+      web:
+        health_path: /healthz
+  probe:
+    image: example/probe:1
+    profiles: [job]
+    command: ["probe"]
+    x-gpuworks:
+      job:
+        title: {en: Probe, zh: 探测}
+        gpus: {min: 1}

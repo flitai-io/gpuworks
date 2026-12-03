@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -184,6 +185,16 @@ func (s *Service) Restart(ctx context.Context, id string) error {
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if _, err := s.instance(id); err != nil {
 		return err
+	}
+	if wst, err := s.workspaceStore(); err == nil {
+		rows, err := wst.AppWorkspacesForInstance(id)
+		if err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			return messages.NewProductError(messages.ErrorAppInstanceHasWorkspaces,
+				fmt.Sprintf("app instance %s has %d workspaces; delete them first", id, len(rows)), map[string]any{"id": id, "count": len(rows)})
+		}
 	}
 	s.placeMu.Lock()
 	row, runs, err := s.deleteInstance(id)

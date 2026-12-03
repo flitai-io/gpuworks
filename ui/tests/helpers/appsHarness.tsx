@@ -9,7 +9,7 @@ Object.defineProperty(dom.window.document, "hidden", { value: false, configurabl
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 
 export async function appsHarness(lng: "en" | "zh" = "en") {
-  const { i18n, locale } = await createI18n(["apps", "appJobs", "deployments"], lng);
+  const { i18n, locale } = await createI18n(["apps", "appJobs", "deployments", "appWorkspaces"], lng);
   const rtl = await import("@testing-library/react");
   const userEvent = (await import("@testing-library/user-event")).default;
   const { FeedbackHost, message } = await import("../../src/ui-kit/feedback/index.tsx");
@@ -50,5 +50,5 @@ export async function appsHarness(lng: "en" | "zh" = "en") {
   }
 
   const location = () => rtl.screen.getByTestId("loc").textContent ?? "";
-  return { i18n, locale, a: locale.apps, j: locale.appJobs, c: locale.common, rtl, mount, location, message };
+  return { i18n, locale, a: locale.apps, j: locale.appJobs, w: locale.appWorkspaces, c: locale.common, rtl, mount, location, message };
 }

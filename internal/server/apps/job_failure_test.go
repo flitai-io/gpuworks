@@ -19,11 +19,22 @@ import (
 )
 
 // storedFailure is how a code is stored as a failure: on a job run or rank
-// (job), on an instance (instance), and the parameters failureDTO gives a
-// job run's failure of that code. An instance's failure has none.
+// (job), on an instance (instance), on a workspace or its snapshot
+// (workspace), and the parameters failureDTO gives a job run's failure of
+// that code. An instance's failure has none; a workspace's those
+// workspaceDTO gives (workspaceFailureParams).
 type storedFailure struct {
-	job, instance bool
-	params        []string
+	job, instance, workspace bool
+	params                   []string
+}
+
+// workspaceFailureParams are the parameters workspaceDTO gives a
+// workspace's stored failure (or stop reason) of a code; any other code
+// has none.
+var workspaceFailureParams = map[string][]string{
+	proto.ErrorWorkspaceLifetime:         {"seconds"},
+	proto.ErrorWorkspaceWaitTimeout:      {"seconds"},
+	proto.ErrorWorkspaceSnapshotTooLarge: {"size_bytes", "max_bytes"},
 }
 
 // storedFailures is every code a job run, a rank or an instance is stored
@@ -41,10 +52,10 @@ var storedFailures = map[string]storedFailure{
 	proto.ErrorAppJobContainerLost:      {job: true},
 	proto.ErrorAppJobModelMount:         {job: true},
 	proto.ErrorAppJobEndpoint:           {job: true},
-	proto.ErrorAppImagePull:             {job: true, instance: true},
-	proto.ErrorAppMount:                 {job: true, instance: true},
+	proto.ErrorAppImagePull:             {job: true, instance: true, workspace: true},
+	proto.ErrorAppMount:                 {job: true, instance: true, workspace: true},
 	proto.ErrorAppPrivilegedUnsupported: {job: true, instance: true},
-	proto.ErrorAppRuntimeUnsupported:    {job: true, instance: true},
+	proto.ErrorAppRuntimeUnsupported:    {job: true, instance: true, workspace: true},
 	proto.ErrorAppStart:                 {instance: true},
 	proto.ErrorAppPortInUse:             {instance: true},
 	proto.ErrorAppUnhealthy:             {instance: true},
@@ -70,6 +81,25 @@ var storedFailures = map[string]storedFailure{
 	messages.ErrorAppJobNodeIneligible:  {job: true},
 	messages.ErrorAppJobModelNotFound:   {job: true},
 	messages.ErrorAppJobModelNotPresent: {job: true},
+
+	// A workspace's failures (and stop reasons) and its snapshot's: the
+	// agent's (internal/agent/apps), the server's (failWorkspace,
+	// StopAppWorkspace, SetAppWorkspaceState) and a forced node delete's
+	// (store.LoseNodeAppWorkspaces).
+	proto.ErrorWorkspaceContainerLost:              {workspace: true},
+	proto.ErrorWorkspaceStart:                      {workspace: true},
+	proto.ErrorWorkspaceDevices:                    {workspace: true},
+	proto.ErrorWorkspaceExited:                     {workspace: true},
+	proto.ErrorWorkspaceRebind:                     {workspace: true},
+	proto.ErrorWorkspacePortsUnsupported:           {workspace: true},
+	proto.ErrorWorkspaceModelUnavailable:           {workspace: true},
+	proto.ErrorWorkspaceSnapshotUnsupported:        {workspace: true},
+	proto.ErrorWorkspaceSnapshotTooLarge:           {workspace: true},
+	proto.ErrorWorkspaceSnapshotExcludeUnsupported: {workspace: true},
+	proto.ErrorWorkspaceSnapshotFailed:             {workspace: true},
+	proto.ErrorWorkspaceNodeLost:                   {workspace: true},
+	proto.ErrorWorkspaceWaitTimeout:                {workspace: true},
+	proto.ErrorWorkspaceLifetime:                   {workspace: true},
 }
 
 // notFailures are codes the agent's apps code names that are never stored
@@ -135,7 +165,8 @@ func TestEveryStoredFailureCodeIsListed(t *testing.T) {
 			return "", false
 		}
 		pkg, ok := sel.X.(*ast.Ident)
-		if !ok || (pkg.Name != "proto" && pkg.Name != "messages") || !strings.HasPrefix(sel.Sel.Name, "ErrorApp") {
+		if !ok || (pkg.Name != "proto" && pkg.Name != "messages") ||
+			(!strings.HasPrefix(sel.Sel.Name, "ErrorApp") && !strings.HasPrefix(sel.Sel.Name, "ErrorWorkspace")) {
 			return "", false
 		}
 		v, ok := values[sel.Sel.Name]
@@ -156,7 +187,8 @@ func TestEveryStoredFailureCodeIsListed(t *testing.T) {
 		})
 	}
 	// The argument that is the code, by the called function's name.
-	codeArg := map[string]int{"EndAppJobRun": 2, "EndAppJobRunRank": 3, "SetAppServerState": 2, "end": 0, "codeOf": 1}
+	codeArg := map[string]int{"EndAppJobRun": 2, "EndAppJobRunRank": 3, "SetAppServerState": 2, "end": 0, "codeOf": 1,
+		"failWorkspace": 2, "StopAppWorkspace": 1, "SetAppWorkspaceState": 2}
 	var arg func(e ast.Expr) []string
 	arg = func(e ast.Expr) []string {
 		if c, ok := code(e); ok {
@@ -241,6 +273,14 @@ func TestStoredFailureTextsUseOnlyTheParamsTheyAreGiven(t *testing.T) {
 				for _, m := range placeholderRE.FindAllStringSubmatch(jobText, -1) {
 					if !slices.Contains(sf.params, m[1]) {
 						t.Errorf("%s: a job run's %s interpolates %s, which its stored failure does not carry (it has %v): %q", lang, code, m[1], sf.params, jobText)
+					}
+				}
+			}
+			if sf.workspace {
+				for _, m := range placeholderRE.FindAllStringSubmatch(jobText, -1) {
+					if !slices.Contains(workspaceFailureParams[code], m[1]) {
+						t.Errorf("%s: a workspace's %s interpolates %s, which its stored failure does not carry (it has %v): %q",
+							lang, code, m[1], workspaceFailureParams[code], jobText)
 					}
 				}
 			}

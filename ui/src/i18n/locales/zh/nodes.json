@@ -1528,7 +1528,8 @@
     "kind": {
       "inference_instance": "推理实例",
       "app_instance": "应用实例",
-      "app_job_run": "任务执行"
+      "app_job_run": "任务执行",
+      "workspace": "工作空间"
     },
     "columns": {
       "name": "名称",

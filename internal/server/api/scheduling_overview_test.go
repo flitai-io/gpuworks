@@ -139,15 +139,15 @@ func TestSchedulingOverviewWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, rec := rig.overview(t)
-	want := fmt.Sprintf(`{"summary":{"nodes":3,"online_nodes":2,"cards":6,"awake":2,"asleep":1,"free":1,"held_outside":1,"job_run":0,"unhealthy":0,"offline":1,`+
+	want := fmt.Sprintf(`{"summary":{"nodes":3,"online_nodes":2,"cards":6,"awake":2,"asleep":1,"free":1,"held_outside":1,"job_run":0,"workspace":0,"unhealthy":0,"offline":1,`+
 		`"contention":{"waiting_wakes":1,"held_requests":3,"yields_last_hour":1}},`+
-		`"states":["offline","unhealthy","job_run","held_outside","awake","asleep","free"],`+
+		`"states":["offline","unhealthy","job_run","workspace","held_outside","awake","asleep","free"],`+
 		`"models":["L20","H100"],`+
-		`"deployments":[{"id":%d,"name":"qwen","yield_policy":"never"},{"id":%d,"name":"batch","yield_policy":"timeslice"},{"id":%d,"name":"night","yield_policy":"idle"}],"job_runs":[],`+
+		`"deployments":[{"id":%d,"name":"qwen","yield_policy":"never"},{"id":%d,"name":"batch","yield_policy":"timeslice"},{"id":%d,"name":"night","yield_policy":"idle"}],"job_runs":[],"workspaces":[],`+
 		`"nodes":[`+
-		`{"uuid":"gpu-a","name":"gpu-a","online":true,"labels":{"zone":"a"},"contention":%d,"cards":[[0,0,49152,100,0,4,0,[0]],[1,0,49152,25,4,4,0,[2,5]]]},`+
+		`{"uuid":"gpu-a","name":"gpu-a","online":true,"labels":{"zone":"a"},"contention":%d,"cards":[[0,0,49152,100,0,5,0,[0]],[1,0,49152,25,4,5,0,[2,5]]]},`+
 		`{"uuid":"gpu-b","name":"gpu-b","online":false,"cards":[[0,0,49152,100,0,0,0,[0]]]},`+
-		`{"uuid":"gpu-c","name":"gpu-c","online":true,"contention":3,"cards":[[0,1,81920,0,0,3,0],[1,1,81920,0,5,5,0,[5]],[2,1,81920,0,0,6,0]]}]}`,
+		`{"uuid":"gpu-c","name":"gpu-c","online":true,"contention":3,"cards":[[0,1,81920,0,0,4,0],[1,1,81920,0,5,6,0,[5]],[2,1,81920,0,0,7,0]]}]}`,
 		rig.qwen.ID, rig.batch.ID, rig.night.ID, 1+3+1)
 	// gpu-a's contention: 1 sleeper waiting to wake, 3 held requests for night
 	// (asleep there) and 1 yield of batch (on it); gpu-c's: the 3 held
@@ -196,7 +196,7 @@ func assertCardStatesMatchSummary(t *testing.T, out dto.SchedulingOverview) {
 		}
 	}
 	s := out.Summary
-	want := map[string]int{"offline": s.Offline, "unhealthy": s.Unhealthy, "held_outside": s.HeldOutside, "job_run": s.JobRun, "awake": s.Awake, "asleep": s.Asleep, "free": s.Free}
+	want := map[string]int{"offline": s.Offline, "unhealthy": s.Unhealthy, "held_outside": s.HeldOutside, "job_run": s.JobRun, "workspace": s.Workspace, "awake": s.Awake, "asleep": s.Asleep, "free": s.Free}
 	for state, n := range want {
 		if tally[state] != n {
 			t.Errorf("%d cards carry %s, the summary counts %d (cards %v, summary %+v)", tally[state], state, n, tally, s)
@@ -240,7 +240,7 @@ func TestSchedulingOverviewEndpointContract(t *testing.T) {
 func TestSchedulingOverviewOfAnEmptyFleet(t *testing.T) {
 	rig := newScheduleRig(t)
 	rec := rig.do(rig.session, http.MethodGet, "/api/v1/scheduling/overview", "")
-	want := `{"summary":{"nodes":0,"online_nodes":0,"cards":0,"awake":0,"asleep":0,"free":0,"held_outside":0,"job_run":0,"unhealthy":0,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0}},"states":["offline","unhealthy","job_run","held_outside","awake","asleep","free"],"models":[],"deployments":[],"job_runs":[],"nodes":[]}`
+	want := `{"summary":{"nodes":0,"online_nodes":0,"cards":0,"awake":0,"asleep":0,"free":0,"held_outside":0,"job_run":0,"workspace":0,"unhealthy":0,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0}},"states":["offline","unhealthy","job_run","workspace","held_outside","awake","asleep","free"],"models":[],"deployments":[],"job_runs":[],"workspaces":[],"nodes":[]}`
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("empty fleet = %d %s", rec.Code, rec.Body)
 	}

@@ -219,8 +219,10 @@ export interface BoardNode {
 // it); switching is 1 while an instance on the card changes state; occupants,
 // when present, are position*2 + 1 when asleep (position in `deployments`)
 // for the deployments on the card; job_run, when present, is the position in
-// `job_runs` of the app job run holding the whole card.
-export type OverviewCardWire = [number, number, number, number, number, number, 0 | 1, number[]?, number?];
+// `job_runs` of the app job run holding the whole card, and workspace, when
+// present, the position in `workspaces` of the app workspace holding it (the
+// job_run slot is then null or negative).
+export type OverviewCardWire = [number, number, number, number, number, number, 0 | 1, number[]?, (number | null)?, number?];
 
 export interface OverviewCounts {
   cards: number;
@@ -230,6 +232,8 @@ export interface OverviewCounts {
   held_outside: number;
   /** Cards an app job run holds whole. */
   job_run: number;
+  /** Cards an app workspace holds whole; absent from servers without workspaces. */
+  workspace?: number;
   unhealthy: number;
   offline: number;
 }
@@ -265,6 +269,16 @@ export interface OverviewJobRun {
   instance_name: string;
 }
 
+/** An app workspace holding cards: its name, app and the instance that created it. */
+export interface OverviewWorkspace {
+  id: string;
+  name: string;
+  app: string;
+  instance_id: string;
+  /** "" when the instance is gone. */
+  instance_name: string;
+}
+
 export interface SchedulingOverview {
   summary: OverviewCounts & { nodes: number; online_nodes: number; contention: OverviewContention };
   /** The card states the cards refer to by position. */
@@ -273,6 +287,8 @@ export interface SchedulingOverview {
   deployments: OverviewDeployment[];
   /** The app job runs the cards refer to by position; absent from servers that do not send them. */
   job_runs?: OverviewJobRun[];
+  /** The app workspaces the cards refer to by position; absent from servers that do not send them. */
+  workspaces?: OverviewWorkspace[];
   nodes: OverviewNode[];
 }
 

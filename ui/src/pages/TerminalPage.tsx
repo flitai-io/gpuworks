@@ -20,6 +20,7 @@ export default function TerminalPage() {
   const [params] = useSearchParams();
   const target = (params.get("target") as TerminalTarget) || "host";
   const ref_ = params.get("ref") || undefined;
+  const workspace = params.get("workspace") || undefined;
   const [node, setNode] = useState<Node | null>(null);
 
   useEffect(() => {
@@ -55,7 +56,7 @@ export default function TerminalPage() {
           </div>
         }
       >
-        <NodeTerminal nodeUUID={uuid} hostname={node?.hostname} target={target} ref_={ref_} />
+        <NodeTerminal nodeUUID={uuid} hostname={node?.hostname} target={target} ref_={ref_} workspace={workspace} />
       </Suspense>
     </div>
   );

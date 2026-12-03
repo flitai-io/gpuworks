@@ -5,7 +5,7 @@
 import { getJSON } from "./api";
 import type { LocalizedLabel } from "./tasksApi";
 
-export type OccupantKind = "inference_instance" | "app_instance" | "app_job_run";
+export type OccupantKind = "inference_instance" | "app_instance" | "app_job_run" | "workspace";
 
 export interface Occupant {
   kind: OccupantKind | string;

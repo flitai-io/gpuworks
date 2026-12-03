@@ -28,7 +28,21 @@ type SchedulingOverview struct {
 	// JobRuns are the app job runs that hold a card, which the cards refer
 	// to by position.
 	JobRuns []OverviewJobRun `json:"job_runs"`
-	Nodes   []OverviewNode   `json:"nodes"`
+	// Workspaces are the app workspaces that hold a card, which the cards
+	// refer to by position.
+	Workspaces []OverviewWorkspace `json:"workspaces"`
+	Nodes      []OverviewNode      `json:"nodes"`
+}
+
+// OverviewWorkspace names an app workspace that holds cards: its ID and
+// name, its app and the instance that created it (InstanceName "" when the
+// instance is gone).
+type OverviewWorkspace struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	App          string `json:"app"`
+	InstanceID   string `json:"instance_id"`
+	InstanceName string `json:"instance_name"`
 }
 
 // OverviewJobRun names an app job run that holds cards: its ID, its app
@@ -45,7 +59,8 @@ type OverviewJobRun struct {
 // OverviewSummary counts the cards of the fleet. A card is counted once, in
 // the first of these that holds, in this order: Offline (its node is not
 // online), Unhealthy (the vendor tool or the platform finds it faulty), JobRun
-// (an app job run holds the whole card), HeldOutside (a process
+// (an app job run holds the whole card), Workspace (an app workspace holds
+// the whole card), HeldOutside (a process
 // outside the platform uses it), Awake (an instance claims memory on it),
 // Asleep (only sleepers' residue is on it), Free. They add up to Cards.
 type OverviewSummary struct {
@@ -57,6 +72,7 @@ type OverviewSummary struct {
 	Free        int                `json:"free"`
 	HeldOutside int                `json:"held_outside"`
 	JobRun      int                `json:"job_run"`
+	Workspace   int                `json:"workspace"`
 	Unhealthy   int                `json:"unhealthy"`
 	Offline     int                `json:"offline"`
 	Contention  OverviewContention `json:"contention"`
@@ -95,7 +111,7 @@ type OverviewNode struct {
 
 // OverviewCard is one card, on the wire the array
 //
-//	[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants, job_run]
+//	[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants, job_run, workspace]
 //
 // index is the card's device index on its node; model a position in
 // SchedulingOverview.Models; awake_pct and sleeping_pct the share of the
@@ -106,7 +122,9 @@ type OverviewNode struct {
 // out when empty, the deployments on the card as position*2 + 1 when asleep
 // (position in SchedulingOverview.Deployments); job_run, left out when no
 // job run holds the card, its position in SchedulingOverview.JobRuns
-// (occupants is then written, [] when empty).
+// (occupants is then written, [] when empty); workspace, left out when no
+// workspace holds the card, its position in SchedulingOverview.Workspaces
+// (occupants and job_run are then written, job_run null).
 type OverviewCard struct {
 	Index       int
 	Model       int
@@ -118,6 +136,9 @@ type OverviewCard struct {
 	Occupants   []int
 	// JobRun is the position of the job run holding the card; nil for none.
 	JobRun *int
+	// Workspace is the position of the workspace holding the card; nil for
+	// none.
+	Workspace *int
 }
 
 // MarshalJSON writes the card as its array.
@@ -128,7 +149,7 @@ func (c OverviewCard) MarshalJSON() ([]byte, error) {
 		switching = 1
 	}
 	fmt.Fprintf(&b, "[%d,%d,%d,%d,%d,%d,%d", c.Index, c.Model, c.MemoryMiB, c.AwakePct, c.SleepingPct, c.State, switching)
-	if len(c.Occupants) > 0 || c.JobRun != nil {
+	if len(c.Occupants) > 0 || c.JobRun != nil || c.Workspace != nil {
 		b.WriteString(",[")
 		for i, occupant := range c.Occupants {
 			if i > 0 {
@@ -138,8 +159,14 @@ func (c OverviewCard) MarshalJSON() ([]byte, error) {
 		}
 		b.WriteByte(']')
 	}
-	if c.JobRun != nil {
+	switch {
+	case c.JobRun != nil:
 		fmt.Fprintf(&b, ",%d", *c.JobRun)
+	case c.Workspace != nil:
+		b.WriteString(",null")
+	}
+	if c.Workspace != nil {
+		fmt.Fprintf(&b, ",%d", *c.Workspace)
 	}
 	b.WriteByte(']')
 	return b.Bytes(), nil
@@ -151,8 +178,8 @@ func (c *OverviewCard) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	if len(fields) < 7 || len(fields) > 9 {
-		return fmt.Errorf("a card has 7 to 9 elements, not %d", len(fields))
+	if len(fields) < 7 || len(fields) > 10 {
+		return fmt.Errorf("a card has 7 to 10 elements, not %d", len(fields))
 	}
 	var numbers [7]int64
 	for i := range numbers {
@@ -172,12 +199,19 @@ func (c *OverviewCard) UnmarshalJSON(data []byte) error {
 			c.Occupants = nil
 		}
 	}
-	if len(fields) == 9 {
+	if len(fields) >= 9 && !bytes.Equal(bytes.TrimSpace(fields[8]), []byte("null")) {
 		var run int
 		if err := json.Unmarshal(fields[8], &run); err != nil {
 			return fmt.Errorf("card job run: %w", err)
 		}
 		c.JobRun = &run
+	}
+	if len(fields) == 10 {
+		var workspace int
+		if err := json.Unmarshal(fields[9], &workspace); err != nil {
+			return fmt.Errorf("card workspace: %w", err)
+		}
+		c.Workspace = &workspace
 	}
 	return nil
 }

@@ -71,4 +71,44 @@ func TestSchedulingOverviewNamesTheJobRunHoldingACard(t *testing.T) {
 		t.Fatalf("summary = %+v, want one card held by a job run", out.Summary)
 	}
 	assertCardStatesMatchSummary(t, out)
+
+	// A workspace of the same instance takes card 0: the card is in state
+	// workspace and names it, the run's card is unchanged.
+	if _, err := rig.st.CreateAppWorkspace(approw.NewWorkspace{
+		Workspace: approw.Workspace{ID: "ws-0123456789ab", InstanceID: "app-0123456789ab", App: "acceptance", Name: "dev", NodeID: n.ID,
+			Image: "example/dev:1", Cards: approw.WorkspaceCards{Indexes: []int{0}}},
+		PortStart: 28200, PortEnd: 28999,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rig.h = Router(rig.deps)
+	out, _ = rig.overview(t)
+	if len(out.Workspaces) != 1 || out.Workspaces[0].ID != "ws-0123456789ab" || out.Workspaces[0].Name != "dev" || out.Workspaces[0].App != "acceptance" ||
+		out.Workspaces[0].InstanceID != "app-0123456789ab" || out.Workspaces[0].InstanceName != "burn-lab" {
+		t.Fatalf("workspaces = %+v", out.Workspaces)
+	}
+	cards = nil
+	for _, node := range out.Nodes {
+		if node.UUID != "gpu-j" {
+			continue
+		}
+		for _, card := range node.Cards {
+			held := "none"
+			switch {
+			case card.JobRun != nil:
+				held = "run " + fmt.Sprint(*card.JobRun)
+			case card.Workspace != nil:
+				held = "workspace " + fmt.Sprint(*card.Workspace)
+			}
+			cards = append(cards, fmt.Sprintf("%d state=%s %s", card.Index, out.States[card.State], held))
+		}
+	}
+	want = []string{"0 state=workspace workspace 0", "1 state=job_run run 0"}
+	if !slices.Equal(cards, want) {
+		t.Fatalf("gpu-j cards = %v\nwant %v", cards, want)
+	}
+	if out.Summary.Workspace != 1 || out.Summary.JobRun != 1 {
+		t.Fatalf("summary = %+v", out.Summary)
+	}
+	assertCardStatesMatchSummary(t, out)
 }

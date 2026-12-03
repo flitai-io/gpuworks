@@ -163,12 +163,13 @@ func (s *Store) AssignAppEntryPort(id string, pool []int) (int, error) {
 			port = row.EntryPort
 			return nil
 		}
-		var used []int
-		if err := tx.Model(&AppInstance{}).Where("entry_port > 0").Pluck("entry_port", &used).Error; err != nil {
+		// Workspace ports share the pool (ADR 0121).
+		used, err := entryPortsInUse(tx)
+		if err != nil {
 			return err
 		}
 		for _, p := range pool {
-			if p > 0 && !slices.Contains(used, p) {
+			if p > 0 && !used[p] {
 				port = p
 				break
 			}

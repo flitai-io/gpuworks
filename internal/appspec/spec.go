@@ -146,7 +146,8 @@ type Service struct {
 	// Sandbox is SandboxDocker or empty (resident only).
 	Sandbox string
 	// Platform are the platform APIs the service uses
-	// (x-gpuworks.platform): PlatformJobs and PlatformModels. It is given
+	// (x-gpuworks.platform): PlatformJobs, PlatformModels and
+	// PlatformWorkspaces. It is given
 	// ${GPUWORKS_PLATFORM_URL} and ${GPUWORKS_PLATFORM_TOKEN}; a job's run
 	// gets them scoped to the run.
 	Platform []string
@@ -284,10 +285,17 @@ func (g GPURequest) MinMemoryBytes() int64 { return int64(g.MinMemoryGiB) << 30 
 const (
 	PlatformJobs   = "jobs"
 	PlatformModels = "models"
+	// PlatformWorkspaces lets it create and manage its own instance's
+	// workspaces (long-lived containers, ADR 0121).
+	PlatformWorkspaces = "workspaces"
 )
 
 // PlatformMembers lists the platform APIs in their order.
-var PlatformMembers = []string{PlatformJobs, PlatformModels}
+var PlatformMembers = []string{PlatformJobs, PlatformModels, PlatformWorkspaces}
+
+// PlatformWorkspaces reports whether the service uses the platform's
+// workspace API.
+func (svc *Service) PlatformWorkspaces() bool { return svc.UsesPlatform(PlatformWorkspaces) }
 
 // PlatformJobs reports whether the service uses the platform's job API.
 func (svc *Service) PlatformJobs() bool { return svc.UsesPlatform(PlatformJobs) }

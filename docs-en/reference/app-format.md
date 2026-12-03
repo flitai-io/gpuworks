@@ -172,6 +172,7 @@ What an app file asks of the platform is read from the file as a closed list of 
 | `privileged` | Yes | A service writes `privileged: true`, see [Privileged containers](#特权容器) |
 | `platform.models` | Yes | A service declares `x-gpuworks.platform` containing `models`: it registers a directory of its own data as a platform model that anyone can then deploy, see [Registering a model](#登记模型) |
 | `rdma` | Yes | A job writes `x-gpuworks.job.rdma: true`: the container gets the node's RDMA devices, unlimited locked memory and `IPC_LOCK`, see [RDMA](#rdma) |
+| `platform.workspaces` | Yes | A service declares `x-gpuworks.platform` with `workspaces`: long-lived containers of any image on idle cards, their ports reachable through the platform, see [Workspaces](#工作空间); the grant may come with [storage mount grants](#存储挂载授权) |
 | `data` | No | The top level has `x-gpuworks.data` |
 | `gpus` | No | The app has jobs (a job run holds its cards exclusively) |
 | `multi_node` | No | A job's `nodes.max` is above 1 |
@@ -187,10 +188,11 @@ A service that writes `x-gpuworks.platform` may use the platform API to act for 
 |---|---|---|
 | `jobs` | `platform.jobs` | Start, read and cancel job runs of its own instance: suites, presets, thresholds, "run all" and reports live in the app, and the platform gives it the interface to run jobs |
 | `models` | `platform.models` | Register a directory of its own instance's (or app's) data as a platform model, list and delete the ones it registered, see [Registering a model](#登记模型) |
+| `workspaces` | `platform.workspaces` | Create and manage its own instance's workspaces: long-lived containers that keep their files and release their cards when stopped, see [Workspaces](#工作空间) |
 
 Any other value is `APP_PLATFORM_MEMBER_UNKNOWN` (parameters `member`, `allowed`), one listed twice `APP_PLATFORM_MEMBER_DUPLICATE`, an empty list `APP_PLATFORM_EMPTY`. Resident services and jobs may both write it; each run of a job gets its own endpoint and token, see [A job's node-local endpoint](#任务的节点本地端点). Each member needs the administrator to grant its permission.
 
-The service gets the platform variables `GPUWORKS_PLATFORM_URL` (`http://127.0.0.1:<port>/platform` on the node-local endpoint, the same endpoint as `GPUWORKS_APPS_URL`) and `GPUWORKS_PLATFORM_TOKEN` (`gwplat_` and 64 hex digits; a resident service has one per instance and generation, derived as the apps token is under a label of its own; a job has one per run, valid until the run ends); both are empty without the platform. A request may use only the members the service declared and was granted: one not declared answers 403 `APP_PLATFORM_NOT_PERMITTED` (`jobs`) or `APP_PLATFORM_MODELS_NOT_PERMITTED` (`models`), one declared but not granted answers 403 `APP_GRANT_MISSING`. A request carries `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`; the token is valid below `/platform` only, `/v1` and `/apps` refuse it, and neither the apps token nor a gateway key is valid below `/platform`. Errors have the management API's body (`{error, code, params}`).
+The service gets the platform variables `GPUWORKS_PLATFORM_URL` (`http://127.0.0.1:<port>/platform` on the node-local endpoint, the same endpoint as `GPUWORKS_APPS_URL`) and `GPUWORKS_PLATFORM_TOKEN` (`gwplat_` and 64 hex digits; a resident service has one per instance and generation, derived as the apps token is under a label of its own; a job has one per run, valid until the run ends); both are empty without the platform. A request may use only the members the service declared and was granted: one not declared answers 403 `APP_PLATFORM_NOT_PERMITTED` (`jobs`), `APP_PLATFORM_MODELS_NOT_PERMITTED` (`models`) or `APP_PLATFORM_WORKSPACES_NOT_PERMITTED` (`workspaces`), one declared but not granted answers 403 `APP_GRANT_MISSING`. The complete reference of every route is [The platform API for apps](app-platform-api.md). A request carries `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`; the token is valid below `/platform` only, `/v1` and `/apps` refuse it, and neither the apps token nor a gateway key is valid below `/platform`. Errors have the management API's body (`{error, code, params}`).
 
 The routes are below `$GPUWORKS_PLATFORM_URL/v1/` and act on the caller's own instance and its runs only: another instance's run reads as one that does not exist (`APP_JOB_RUN_NOT_FOUND`).
 
@@ -241,6 +243,29 @@ When a start request carries `wait: {"timeout_seconds": N}` (1–86400), a run w
 - **No priority, no preemption, no reservation.** The placement of inference deployments is not affected and never waits for a job: a deployment may take the idle cards a waiting run wants.
 - **Bounded.** At most 32 waiting runs per instance and 1000 on the whole platform (beyond that 409 `APP_JOB_WAIT_LIMIT`); a run that has no cards by its deadline fails with `APP_JOB_WAIT_TIMEOUT`; a waiting run may be canceled at any time (it ends at once). Cards that do not exist, cards the job cannot use, and a node that cannot run it are still refused outright.
 - The run's `waiting_since`, `wait_deadline` and `wait_reason` say since when it has waited, until when, and why it cannot have cards now (a code, with the cards and the node); the start form's `wait` gives the bounds and how many are waiting now.
+
+### Workspaces
+
+The `workspaces` member lets an app create **workspaces** for its own instance: long-lived containers on one node, of any image, holding zero or more whole cards while they run, keeping the container and its writable layer when stopped and releasing the cards, startable again (the cards may have been taken meanwhile: start without cards, or wait for them), with http ports opened through the platform's entry ports, tcp ports (SSH and the like) connected through the platform's tunnel, and the container savable as an image (a snapshot). The routes are below `$GPUWORKS_PLATFORM_URL/v1/workspaces`; every field of requests and answers, the states and the codes are in [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces). A workspace's cards are rows of the same card claim table as a job run's, under the same wait rule. The platform provides the mechanism only: templates, screens and idle policies are the app's.
+
+```yaml
+services:
+  console:
+    image: example.com/compute-console:1.0
+    x-gpuworks:
+      web: {port: 8080}
+      platform: [workspaces]
+```
+
+### Storage Mount Grants
+
+A workspace can always mount the instance's and the app's own data directories and platform models (read-only). To mount other paths of platform storages, an administrator gives the app **storage mount grants** when granting `platform.workspaces` (at import, or with "change permissions"): the body of the import request `POST /api/v1/app-catalog` and of the grants request `PUT /api/v1/app-catalog/{name}/grants` may carry
+
+```json
+{"storage_mounts": [{"storage_id": 3, "path_prefix": "datasets", "read_only": true}, {"storage_id": 5, "path_prefix": "", "read_only": false}]}
+```
+
+Each entry is a storage (`storage_id`), a clean prefix relative to its root (`path_prefix`, `""` for the whole storage) and whether it is read-only (`read_only`; omitted is `false`, read-write). When given it replaces the app's grants whole, omitted keeps them, `[]` clears them. A workspace's `storage` mount must lie within a grant, and a read-only grant's mounts must be read-only. A storage that does not exist, a prefix that is not clean, or an app that does not declare `platform.workspaces` answers 400 `APP_STORAGE_GRANT_INVALID` (`storage_id`, `reason`: `storage`, `path`, `capability`). Each app in the app catalog lists its current grants under `storage_mounts`. The grants are kept in a typed table, per app.
 
 ## Privileged Containers
 
@@ -745,11 +770,13 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: dabc09a292f5d000c6b015857e09c5dfc4bb414a1ba099d6ab5b525cd1456bf0 ## Service x-gpuworks -->
-<!-- translation-source-sha256: 14a006ec119506030ad54eb58303915d4a99a842a867aa36ac6281d2260aa85c ## Permissions -->
-<!-- translation-source-sha256: 46e59cf8ed44f998227d49eaaa9543901a0c87d6784e068f32b77904458c379a ## Platform API -->
+<!-- translation-source-sha256: 436746134d1b3778a85c1ca6f9f73196a8511a1768abf8d27d10c3c60af50070 ## Permissions -->
+<!-- translation-source-sha256: 58dbdfdf1990f13b86c1ce39ea820effdc240de4ddc6ef584aa83c2967319ae7 ## Platform API -->
 <!-- translation-source-sha256: bd6cf378481bc2f52db26ce18159060a91c8c7623e7d2094b18349b7c6f5a357 ### Registering a Model -->
 <!-- translation-source-sha256: 1e1221792adbbfcdd609707405e530b568f1784743794c91d6b7b73948bb1b3b ### A Job's Node-Local Endpoint -->
 <!-- translation-source-sha256: 5d208ce64afa54c8ed4163d2463a6d9f29183ca21fb412549a2914bf2c48e8d1 ### Waiting for Cards -->
+<!-- translation-source-sha256: 623dc8a62c28b8f83b4d7f8597fb0fc1dcad630dbdd9a2cae031bdcba1168e9c ### Workspaces -->
+<!-- translation-source-sha256: c654f6781e335b52ece352a44b5bfc24e5b91c78dd6d754e12f218540284f974 ### Storage Mount Grants -->
 <!-- translation-source-sha256: 8e3ba58cc5a5dcfd111fcd5e0a837c9eeffd7ef57a5776747aacf0065b463e3f ## Privileged Containers -->
 <!-- translation-source-sha256: a0eb82dfd994f918c7f0c8747d74ad8bd8ee538710ab1d8706bbecca56603e8b ## APIs, Pages and Calls for Other Apps -->
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -55,6 +56,16 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	if refused := (&store.NodeReferenceError{Deployments: refs}); len(refs) > 0 && (!withIdle || !refused.AllIdle()) {
 		writeNodeInUse(w, refused, false)
 		return
+	}
+	// Workspaces keep their files on the node: deleting it is refused while
+	// it holds any, unless forced; a forced delete records their loss once
+	// the node is gone (below).
+	workspaces, _ := a.d.Apps.(AppWorkspacesService)
+	if workspaces != nil && !force {
+		if err := workspaces.RefuseNodeWithWorkspaces(r.Context(), node.UUID); err != nil {
+			writeWorkspaceErr(w, err)
+			return
+		}
 	}
 	if apps, err := a.d.Store.AppInstancesForNode(node.ID); err != nil || len(apps) > 0 {
 		if err == nil {
@@ -137,6 +148,14 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.releaseDeletedDeploymentDirs(deleted)
+	if workspaces != nil {
+		// Only now that the node is gone: a refusal above leaves its
+		// workspaces as they were. Their app learns the loss from each
+		// one's state (WORKSPACE_NODE_LOST).
+		if err := workspaces.NodeWorkspacesLost(r.Context(), node.ID, node.Name); err != nil {
+			slog.Warn("record workspaces lost with their node", "node", node.Name, "err", err)
+		}
+	}
 	if a.d.CardHealth != nil {
 		a.d.CardHealth.ForgetNode(uuid, node.ID)
 	}

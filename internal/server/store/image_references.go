@@ -19,8 +19,9 @@ import (
 const imageReferenceBatch = 500
 
 // ImageReferenceCounts counts, per image ref, the deployments that name it,
-// the instances not yet finished with it, and the models bound to its catalog
-// row. Refs with no reference are absent from the map.
+// the instances not yet finished with it, the models bound to its catalog
+// row, and the workspaces that run it (apps' job runs and instances too,
+// appImageReferenceCounts). Refs with no reference are absent from the map.
 func (s *Store) ImageReferenceCounts(refs []string) (map[string]int, error) {
 	return imageReferenceCounts(s.db, refs)
 }
@@ -40,6 +41,10 @@ func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
 			db.Table("models").Select("image_versions.image_ref AS ref, COUNT(*) AS n").
 				Joins("JOIN image_versions ON image_versions.id = models.image_id").
 				Where("image_versions.image_ref IN ?", batch).Group("image_versions.image_ref"),
+			// Every workspace uses its image while it exists, stopped
+			// ones too: its container was created from it (ADR 0121); one
+			// whose node was deleted (node_id 0) has no container left.
+			db.Table("app_workspaces").Select("image AS ref, COUNT(*) AS n").Where("image IN ? AND node_id <> 0", batch).Group("image"),
 		} {
 			var rows []refCount
 			if err := query.Scan(&rows).Error; err != nil {

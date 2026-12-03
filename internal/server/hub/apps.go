@@ -38,6 +38,8 @@ type hubApps struct {
 	// reports, the newest per run.
 	runs     AppJobRunStates
 	jobQueue *nodeQueue[approw.JobRunReport]
+	// ws are the workspaces (app_workspaces.go).
+	ws *hubWorkspaces
 }
 
 func newHubApps(log *slog.Logger, st *store.Store) *hubApps {
@@ -51,6 +53,7 @@ func newHubApps(log *slog.Logger, st *store.Store) *hubApps {
 		return st.ApplyAppStatuses(reports)
 	}
 	a.jobQueue = newJobRunQueue(log, st)
+	a.ws = newHubWorkspaces(log, st)
 	return a
 }
 

@@ -9,8 +9,8 @@ import { CELL_STATES } from "./overviewModel";
 export default function SummaryStrip({ summary, searching }: { summary: SchedulingOverview["summary"]; searching: boolean }) {
   const { t, i18n } = useTranslation("scheduling");
   const percent = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 1 });
-  const segments = CELL_STATES.filter((state) => summary[state] > 0 && summary.cards > 0).map((state) => {
-    const count = summary[state];
+  const segments = CELL_STATES.filter((state) => (summary[state] ?? 0) > 0 && summary.cards > 0).map((state) => {
+    const count = summary[state] ?? 0;
     const share = count / summary.cards;
     return { state, share, detail: `${t(`states.${state}`)} ${count} / ${summary.cards} · ${percent.format(share)}` };
   });

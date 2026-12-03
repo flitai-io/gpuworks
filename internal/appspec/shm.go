@@ -21,6 +21,25 @@ var shmUnits = map[string]int64{
 	"g": 1 << 30, "gb": 1 << 30,
 }
 
+// ParseShmSize reads a size in shm_size's grammar outside a compose file
+// (a workspace's shm_size): the bytes, or false when it is not a size or
+// is not above 0 and at most MaxShmBytes.
+func ParseShmSize(raw string) (int64, bool) {
+	m := shmRE.FindStringSubmatch(strings.TrimSpace(raw))
+	if m == nil {
+		return 0, false
+	}
+	mult, ok := shmUnits[strings.ToLower(m[2])]
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil || n == 0 || n > MaxShmBytes/mult {
+		return 0, false
+	}
+	return n * mult, true
+}
+
 // parseShmSize reads shm_size in compose's grammar: a whole number of bytes,
 // or digits with one of the units b, k, m, g, kb, mb, gb (any case, binary
 // multiples). The value is not interpolated.

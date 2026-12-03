@@ -232,6 +232,7 @@
     "awake": "提供服务",
     "asleep": "休眠",
     "job_run": "应用任务占用",
+    "workspace": "应用工作空间占用",
     "free": "空闲",
     "held_outside": "被平台外进程占用",
     "unhealthy": "故障",

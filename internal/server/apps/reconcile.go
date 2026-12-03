@@ -65,6 +65,7 @@ func (s *Service) serve(ctx context.Context, sub *bus.Subscription) {
 			if freed || now.Sub(lastPass) >= waitPassEvery {
 				freed, lastPass = false, now
 				s.passWaiting(now)
+				s.passWorkspaces(now)
 			}
 		case now := <-sweep.C:
 			s.sweepJobRuns(now, watching)
@@ -96,6 +97,9 @@ func mayFreeCards(ev bus.Event) bool {
 	if ev.Topic == instanceTopic {
 		return true
 	}
+	if ev.Topic == approw.Topic && workspaceFreesCards(ev.Key, ev.Reason) {
+		return true
+	}
 	if ev.Topic != approw.Topic || !strings.HasPrefix(ev.Key, "jobrun:") {
 		return false
 	}
@@ -112,6 +116,10 @@ func (s *Service) event(ev bus.Event, failed map[string]bool) {
 	case approw.Topic:
 		if strings.HasPrefix(ev.Key, "catalog:") {
 			s.entries.Forget()
+			return
+		}
+		if strings.HasPrefix(ev.Key, workspaceKeyPrefix) {
+			s.workspaceEvent(ev.Key, ev.Reason, failed)
 			return
 		}
 		if strings.HasPrefix(ev.Key, "jobrun:") {

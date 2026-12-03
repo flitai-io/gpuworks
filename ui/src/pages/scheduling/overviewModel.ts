@@ -1,4 +1,4 @@
-import type { OverviewDeployment, OverviewJobRun, SchedulingOverview } from "../../schedulingApi";
+import type { OverviewDeployment, OverviewJobRun, OverviewWorkspace, SchedulingOverview } from "../../schedulingApi";
 
 // The scheduling overview as the heatmap works with it: the response's compact
 // arrays decoded into cards, and the filtering, grouping and sorting of the
@@ -9,10 +9,10 @@ import type { OverviewDeployment, OverviewJobRun, SchedulingOverview } from "../
  * What a card is. The server derives it (the overview's `states`, which each
  * card refers to by position); the page only names and colours it.
  */
-export type CellState = "offline" | "unhealthy" | "job_run" | "held_outside" | "awake" | "asleep" | "free";
+export type CellState = "offline" | "unhealthy" | "job_run" | "workspace" | "held_outside" | "awake" | "asleep" | "free";
 
 /** The order the legend and the summary show the states in. */
-export const CELL_STATES: CellState[] = ["awake", "asleep", "job_run", "free", "held_outside", "unhealthy", "offline"];
+export const CELL_STATES: CellState[] = ["awake", "asleep", "job_run", "workspace", "free", "held_outside", "unhealthy", "offline"];
 
 export interface Occupant {
   /** Position in OverviewModel.deployments. */
@@ -31,6 +31,8 @@ export interface CardView {
   occupants: Occupant[];
   /** The app job run holding the whole card, if one does. */
   jobRun?: OverviewJobRun;
+  /** The app workspace holding the whole card, if one does. */
+  workspace?: OverviewWorkspace;
   state: CellState;
 }
 
@@ -51,14 +53,15 @@ export interface OverviewModel {
   labels: Array<{ key: string; values: string[] }>;
 }
 
-function nodeViewOf(node: SchedulingOverview["nodes"][number], models: string[], states: string[], jobRuns: OverviewJobRun[]): NodeView {
+function nodeViewOf(node: SchedulingOverview["nodes"][number], models: string[], states: string[], jobRuns: OverviewJobRun[], workspaces: OverviewWorkspace[]): NodeView {
   const view: NodeView = { uuid: node.uuid, name: node.name, online: node.online, labels: node.labels ?? {}, contention: node.contention ?? 0, cards: [] };
-  for (const [index, model, memoryMiB, awakePct, sleepingPct, state, switching, occupants, jobRun] of node.cards) {
+  for (const [index, model, memoryMiB, awakePct, sleepingPct, state, switching, occupants, jobRun, workspace] of node.cards) {
     view.cards.push({
       node: view, index, model: models[model] ?? "", memoryMiB, awakePct, sleepingPct,
       switching: switching === 1,
       occupants: (occupants ?? []).map((code) => ({ deployment: code >> 1, asleep: (code & 1) === 1 })),
-      ...(jobRun !== undefined && jobRuns[jobRun] ? { jobRun: jobRuns[jobRun] } : {}),
+      ...(typeof jobRun === "number" && jobRun >= 0 && jobRuns[jobRun] ? { jobRun: jobRuns[jobRun] } : {}),
+      ...(typeof workspace === "number" && workspace >= 0 && workspaces[workspace] ? { workspace: workspaces[workspace] } : {}),
       state: states[state] as CellState,
     });
   }
@@ -74,10 +77,11 @@ export function buildModel(overview: SchedulingOverview, previous?: Map<string, 
   const seen = new Map<string, { signature: string; view: NodeView }>();
   const nodes = overview.nodes.map((node) => {
     const jobRuns = overview.job_runs ?? [];
-    const held = node.cards.map((card) => (card[8] === undefined ? null : jobRuns[card[8]] ?? null));
+    const workspaces = overview.workspaces ?? [];
+    const held = node.cards.map((card) => [typeof card[8] === "number" ? jobRuns[card[8]] ?? null : null, card[9] === undefined ? null : workspaces[card[9]] ?? null]);
     const signature = JSON.stringify([node.name, node.online, node.contention, node.labels, node.cards, held, overview.models, overview.states]);
     const known = previous?.get(node.uuid);
-    const entry = known && known.signature === signature ? known : { signature, view: nodeViewOf(node, overview.models, overview.states, jobRuns) };
+    const entry = known && known.signature === signature ? known : { signature, view: nodeViewOf(node, overview.models, overview.states, jobRuns, workspaces) };
     seen.set(node.uuid, entry);
     return entry.view;
   });
@@ -237,7 +241,7 @@ export function arrange(model: OverviewModel, filters: Filters, groupBy: GroupBy
 
 /** How many cards of the arrangement are in each state. */
 export function countStates(arrangement: Arrangement): Record<CellState, number> {
-  const counts: Record<CellState, number> = { awake: 0, asleep: 0, job_run: 0, free: 0, held_outside: 0, unhealthy: 0, offline: 0 };
+  const counts: Record<CellState, number> = { awake: 0, asleep: 0, job_run: 0, workspace: 0, free: 0, held_outside: 0, unhealthy: 0, offline: 0 };
   for (const section of arrangement.sections) for (const item of section.nodes) for (const card of item.cards) counts[card.state] += 1;
   return counts;
 }

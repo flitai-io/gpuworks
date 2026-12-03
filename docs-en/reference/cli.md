@@ -40,6 +40,7 @@ To specify another installation directory, append `--dir /path/to/installation` 
 | | [`reset-password`](#gpuworks-reset-password) | Reset the administrator account password | Operators, when the password is forgotten |
 | | [`plugin`](#gpuworks-plugin) | Verify, install, list, enable, disable and uninstall plugin packages, show pushed state, import trust and package indexes, check compatibility before a downgrade, correct the plugin clock and release restriction tables offline | Operators; works with the server stopped; enable, disable, uninstall, clock reset and pstate clear require it |
 | | [`app`](#gpuworks-app) | Check an app directory against the [app format](app-format.md) | App authors, after writing or changing the compose file |
+| | [`workspace`](#gpuworks-workspace) | Reach a workspace's tcp ports through the platform's tunnel (SSH's `ProxyCommand`, local port forwarding) | Administrators on their own computers, connecting to workspaces apps created |
 | | `version` | Print the version | Anyone |
 | | `edition` | Print the build edition (`community` for the community build); the `version` output does not include it | Anyone; to confirm which build is installed when troubleshooting |
 | | `console-upgrade-protocol` | Print the console upgrade protocol number supported by this version (currently `2`: the first start completes the snapshot of a single-member replicated database); versions predating console upgrades do not have this subcommand | Before a console upgrade, the server invokes it on the new binary to be installed |
@@ -348,6 +349,29 @@ When the file names a version or a platform requirement, one more line is printe
 `gpuworks app index build DIR --out OUT [--base INDEX] [--only APP,...] [--serial N] [--bundle FILE]` builds an [app index](app-index.md) from the app directories under `DIR`: each app is checked as `app lint` does and must have `x-gpuworks.version`, and `OUT/index.json` and `OUT/<app>/<version>/compose.yaml` are written; `--base` is the previously published index (a directory or a bundle), whose versions the new index keeps; `--bundle` also writes a bundle that can be uploaded. `gpuworks app index verify INDEX` checks an index directory or bundle and every file it lists. Exit codes of both: `0` success, `1` the index or an app has problems (the codes and descriptions are printed), `2` a usage error or a read or write failure.
 
 This command checks the format only and installs nothing; a file that passes can be imported in the console or installed through the API, see [Install Apps and Run Instances](../how-to/run-apps.md).
+
+## gpuworks workspace
+
+Reaches a [workspace](../how-to/run-apps.md#工作空间)'s tcp ports through the platform's tunnel `GET /api/v1/app-workspaces/{id}/tunnel/{port name}` (a WebSocket whose binary messages are the raw bytes); nothing is opened on the node toward the outside. It needs no server installed on your machine, only this binary and one of an administrator's [platform API tokens](api.md#platform-tokens平台-api-令牌).
+
+```text
+gpuworks workspace proxy   [--server URL] [--token TOKEN] [--insecure] <workspace-id> <port-name>
+gpuworks workspace forward [--server URL] [--token TOKEN] [--insecure] [--listen ADDR] <workspace-id> <port-name> [local-port]
+```
+
+| Argument | Meaning |
+|---|---|
+| `--server` | The console's address (such as `https://gpuworks.example.com:8800`); omitted reads the `GPUWORKS_SERVER` environment variable |
+| `--token` | An administrator's read-write platform API token (starting `gwp_`; a read-only token is refused), sent as `Authorization: Bearer`; omitted reads `GPUWORKS_TOKEN`. Keep the token out of command lines that land in the shell history: use the variable |
+| `<workspace-id>` | The workspace's ID: `ws-` and 12 hex digits, the workspace's `id` |
+| `<port-name>` | The name of a tcp port the workspace declares |
+| `--insecure` | Accept a server certificate that does not verify (a test site with a self-signed certificate) |
+| `--listen` | The local address `forward` listens on, `127.0.0.1` by default |
+
+- `proxy` connects standard input and output to the tunnel until either side closes: SSH's `ProxyCommand`, see [Connecting with SSH](../how-to/run-apps.md#用-ssh-连接).
+- `forward` listens on `127.0.0.1:<local-port>` on your machine (without a port the system picks a free one and the command prints the address) and opens a tunnel for each connection; Ctrl-C ends it. The workspace's `connect.forward_commands` already name a local port (the container port, or the workspace's host port when that is below 1024).
+
+The workspace object's `connect` field and the console's "Connection commands" give ready command lines. A refusal (not an administrator, the workspace not running, the port not tcp, the tunnels full) prints the platform's code and text and exits 1; a usage error exits 2.
 
 ## gpuworks support-bundle
 
@@ -692,7 +716,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 201e0a433d652e54297fff0d12494ee8e9e067fc4a58c576efa1babb109cc7a2 # CLI Reference -->
 <!-- translation-source-sha256: e48f15361d91f7b2f52f08c0c47cc942c26fcef3931465b0068745f4003f3da5 ## Example: Restart the Control Plane -->
-<!-- translation-source-sha256: fbd13f310c15f1feab85a9b601fe3d1b93fc3f3740983299ccf6e5a9e2f7a67f ## Command Overview -->
+<!-- translation-source-sha256: f70f311d4efdf8c1cd94c2876e4ebddb9dea54a38e35116be26fca4649bcc4cf ## Command Overview -->
 <!-- translation-source-sha256: 6efa0dc39ed623596311374b02d588ba30012b6035e4c6a84eaf19beed2bf6e5 ## gpuworks serve -->
 <!-- translation-source-sha256: 9354558496572bea467e9a0059214f586dfbea9ed5f2044628f2c64796e28c63 ### Process Behavior of `--supervise` -->
 <!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
@@ -707,6 +731,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 <!-- translation-source-sha256: 7d30be76ebfcc0b2f3eb451fde1298280afb55f2a53d9f615756dc745278943d ## gpuworks app -->
+<!-- translation-source-sha256: b7ec4d65f91d1f30093f1cb5d6412d92ce57d73e161dd0bbeaf1faf8861c8f5b ## gpuworks workspace -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
 <!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->

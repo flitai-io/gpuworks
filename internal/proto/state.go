@@ -69,6 +69,11 @@ type DesiredState struct {
 	// advertising CapAppJobs. The agent removes the job containers of any
 	// other.
 	AppJobRuns []AppJobRun `json:"app_job_runs,omitempty"`
+	// AppWorkspaces is every workspace placed on the node (stopped ones
+	// too); sent only to agents advertising CapAppWorkspaces. A workspace
+	// container no body names is left alone, never removed: its writable
+	// layer is a user's files.
+	AppWorkspaces []AppWorkspace `json:"app_workspaces,omitempty"`
 }
 
 // StateUpdate is the payload of a state.update (incremental) message. Each list
@@ -106,6 +111,9 @@ type StateUpdate struct {
 	// of job runs whose containers go (deleted runs).
 	AppJobRuns        []AppJobRun `json:"app_job_runs,omitempty"`
 	RemovedAppJobRuns []string    `json:"removed_app_job_runs,omitempty"`
+	// AppWorkspaces carries complete workspace bodies. A workspace leaves
+	// a node by a body with Desired deleted, never by a removal list.
+	AppWorkspaces []AppWorkspace `json:"app_workspaces,omitempty"`
 }
 
 // ObservationUpdate is one instance's new observation together with the

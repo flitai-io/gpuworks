@@ -507,6 +507,7 @@ func (c *Conn) handleInbound(env proto.Envelope) {
 			return
 		}
 		c.syncAppJobRuns(ctx, ds)
+		c.syncAppWorkspaces(ctx, ds)
 		c.handlers.OnStateSync(ctx, ds)
 		c.syncApps(ctx, ds)
 		c.setEnginePorts(ctx, ds.Network.EnginePorts)

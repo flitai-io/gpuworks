@@ -1,0 +1,85 @@
+{
+  "title": "Workspaces",
+  "loading": "Loading workspaces…",
+  "loadFailed": "Could not load the workspaces",
+  "refreshFailed": "The list could not be refreshed",
+  "retry": "Retry",
+  "empty": "This instance has no workspaces. Its app creates them.",
+  "tableAria": "Workspaces of the instance",
+  "columns": {
+    "state": "State",
+    "name": "Name",
+    "node": "Node",
+    "gpus": "GPUs",
+    "image": "Image",
+    "ports": "Ports",
+    "owner": "Created for",
+    "created": "Created",
+    "actions": "Actions"
+  },
+  "state": {
+    "waiting": "Waiting for GPUs",
+    "pending": "Pending",
+    "pulling": "Pulling image",
+    "starting": "Starting",
+    "running": "Running",
+    "stopping": "Stopping",
+    "stopped": "Stopped",
+    "failed": "Failed",
+    "snapshotting": "Saving snapshot",
+    "deleting": "Deleting"
+  },
+  "nodeOffline": "Unreachable",
+  "noGpus": "None",
+  "lastGpus": "Last: {{gpus}}",
+  "viaApp": "by the app",
+  "snapshot": {
+    "running": "Saving snapshot {{name}}",
+    "succeeded": "Snapshot {{name}} saved",
+    "failed": "Snapshot {{name}} failed"
+  },
+  "actionsAria": "Actions of workspace {{name}}",
+  "action": {
+    "openPort": "Open {{port}}",
+    "terminal": "Terminal",
+    "start": "Start",
+    "startWithoutGpus": "Start without GPUs",
+    "restart": "Restart",
+    "stop": "Stop",
+    "snapshot": "Save as image",
+    "connect": "Connection commands",
+    "delete": "Delete"
+  },
+  "done": {
+    "start": "Starting {{name}}",
+    "startWithoutGpus": "Starting {{name}} without GPUs",
+    "restart": "Restarting {{name}}",
+    "stop": "Stopping {{name}}",
+    "snapshot": "Saving {{name}} as an image",
+    "delete": "Deleting {{name}}"
+  },
+  "stopTitle": "Stop {{name}}?",
+  "stopContent": "Its files are kept and its GPUs are released. Starting again may find no free GPU.",
+  "stopConfirm": "Stop",
+  "deleteTitle": "Delete {{name}}?",
+  "deleteContent": "The container and every file written outside its mounts are removed. Data on mounts stays.",
+  "deleteConfirm": "Delete",
+  "snapshotTitle": "Save {{name}} as an image",
+  "snapshotContent": "The image stays on the workspace's node. Mounted paths are not included.",
+  "snapshotName": "Image name",
+  "snapshotNameRequired": "Enter a name for the image.",
+  "snapshotConfirm": "Save",
+  "connectTitle": "Connect to {{name}}",
+  "connectToken": "First set the environment variable GPUWORKS_TOKEN to a read-write platform API token (starting with gwp_) of an administrator, created on the <link>API tokens</link> page. It is not the app instance's platform token, and the commands never carry it, so it stays out of the shell history and the process list.",
+  "sshLabel": "SSH",
+  "forwardLabel": "Forward {{port}}",
+  "variables": "Platform variables in the container",
+  "env": {
+    "GPUWORKS_WORKSPACE_ID": "The workspace's ID",
+    "GPUWORKS_WORKSPACE_NAME": "The workspace's name",
+    "GPUWORKS_GPU_INDEXES": "The GPUs it holds, comma-separated"
+  },
+  "occupant": {
+    "holder": "Workspace {{name}} ({{app}}, instance {{instance}})"
+  }
+}

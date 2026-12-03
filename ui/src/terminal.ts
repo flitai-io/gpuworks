@@ -50,6 +50,8 @@ export interface TerminalSocketOptions {
   nodeUUID: string;
   target?: TerminalTarget;
   ref?: string;
+  /** An app workspace: the server resolves its node and container itself (the container target). */
+  workspace?: string;
   rows: number;
   cols: number;
   onData: (bytes: Uint8Array) => void;
@@ -74,6 +76,10 @@ function socketURL(o: TerminalSocketOptions): string {
     cols: String(o.cols),
   });
   if (o.ref) params.set("ref", o.ref);
+  if (o.workspace) {
+    const size = new URLSearchParams({ rows: String(o.rows), cols: String(o.cols) });
+    return `${scheme}//${window.location.host}/api/v1/app-workspaces/${encodeURIComponent(o.workspace)}/terminal?${size}`;
+  }
   return `${scheme}//${window.location.host}/api/v1/nodes/${encodeURIComponent(o.nodeUUID)}/terminal?${params}`;
 }
 

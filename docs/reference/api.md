@@ -1939,6 +1939,26 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | DELETE | `/api/v1/app-job-runs/{id}` | 删除已结束的任务执行，节点删掉它的容器与日志，返回 204；没结束的回 409 `APP_JOB_RUN_ACTIVE` | JWT(admin) |
 | GET | `/api/v1/app-job-runs/{id}/logs` | 一个 rank 的容器日志（SSE），`?rank=N` 默认 0（不是非负整数回 400 `FIELD_INVALID`，执行没有这个 rank 回 404 `APP_JOB_RANK_NOT_FOUND`）：最后 200 行，运行中继续跟随到容器退出；走实例日志的同一条节点日志流，节点不在线回 503。容器退出后节点把它日志的最后 10 MiB 存进自己的状态目录再删掉容器（不让退出的容器钉住镜像），之后这个路由读存下的日志（最后 200 行），日志随任务执行删除；这个 rank 的容器在节点上不存在且没有存下的日志（从未创建，例如镜像没拉下来）时回 404 `APP_JOB_LOGS_NONE`（`params`：`id`、`rank`），而不是把容器运行时的报错当日志行；节点读不到日志时回 503 `APP_JOB_LOGS_UNAVAILABLE` | JWT(admin) |
 
+### 工作空间
+
+应用经平台 API 为实例创建的工作空间（[ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md)），管理员在这里查看与操作，用法见[安装应用并运行实例：工作空间](../how-to/run-apps.md#工作空间)。对象、状态、`actions` 与码与平台 API 的相同，见[应用的平台 API：工作空间](app-platform-api.md#工作空间workspaces)；工作空间的 `{id}` 形如 `ws-` 加 12 位十六进制，格式不对的与不存在的一样回 404 `WORKSPACE_NOT_FOUND`。存储挂载授权随 `POST /api/v1/app-catalog` 与 `PUT /api/v1/app-catalog/{name}/grants` 的 `storage_mounts` 给出（省略保留、`[]` 清空），应用目录的每项带 `storage_mounts`，见[应用格式：存储挂载授权](app-format.md#存储挂载授权)。
+
+| Method | Path | 说明 | 鉴权 |
+|---|---|---|---|
+| GET | `/api/v1/app-instances/{id}/workspaces` | 实例的工作空间，旧的在前：`{items:[工作空间], total}` | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}` | 一个工作空间 | JWT(admin) |
+| PATCH | `/api/v1/app-workspaces/{id}` | 改说明与标签：`{description?, labels?}` | JWT(admin) |
+| DELETE | `/api/v1/app-workspaces/{id}` | 删除：节点删掉容器与可写层，挂载上的数据不动，返回 204 | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/stop` | 停止，保留容器与可写层，释放卡；返回工作空间 | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/start` | 启动：`{gpus?, wait?, without_gpus?}`（请求体可省略）；卡占不到回 409 `WORKSPACE_CARDS_BUSY`；返回工作空间 | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/restart` | 用同样的卡重启运行中的容器；返回工作空间 | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/snapshot` | 保存为镜像：`{name, description?, exclude?}`；返回 202 与工作空间 | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}/logs` | 容器日志（SSE）：最后 200 行，运行中继续跟随 | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}/stats` | 占着的卡的最新遥测、容器的 CPU 与内存、最近使用时间 | JWT(admin) |
+| POST | `/api/v1/app-workspaces/{id}/ports/{name}/open` | 一个 http 端口的一次性入口地址 `{url, entry_port}`（只接受登录会话，与实例的 ticket 相同） | JWT(admin，会话) |
+| GET | `/api/v1/app-workspaces/{id}/terminal` | 工作空间容器里的终端（WebSocket，协议同节点终端的容器终端；平台按工作空间找到节点与容器） | JWT(admin) |
+| GET | `/api/v1/app-workspaces/{id}/tunnel/{name}` | 一个 tcp 端口的隧道（WebSocket，二进制消息为原始字节）；每个工作空间至多 8 条，30 分钟无数据关闭，`gpuworks workspace proxy\|forward` 用它 | JWT(admin)，含管理员的平台 API 令牌 |
+
 ## Tasks（任务中心）
 
 所有任务的一个列表与节点上在跑的东西，用法见[在任务中心查看所有任务](../how-to/task-center.md)，设计见 [ADR 0116](../adr/0116-task-center-reads-each-owner.md)。只读；取消、删除走各种类自己的接口。

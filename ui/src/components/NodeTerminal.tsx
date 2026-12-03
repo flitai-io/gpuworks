@@ -29,6 +29,7 @@ interface Props {
   hostname?: string;
   target?: TerminalTarget;
   ref_?: string; // container id for the container target
+  workspace?: string; // an app workspace's ID: its container, resolved by the server
 }
 
 type Status =
@@ -37,7 +38,7 @@ type Status =
   | { kind: "exited"; code: number; reason: string }
   | { kind: "error"; message: string };
 
-export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_ }: Props) {
+export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_, workspace }: Props) {
   const { t } = useTranslation("nodes");
   const { t: tCommon } = useTranslation("common");
   const holder = useRef<HTMLDivElement | null>(null);
@@ -91,6 +92,7 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
           nodeUUID,
           target,
           ref: ref_,
+          workspace,
           rows: term.rows,
           cols: term.cols,
           onData: (bytes) => {
@@ -147,7 +149,7 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
       term.dispose();
       termRef.current = null;
     };
-  }, [nodeUUID, target, ref_, attempt, t, tCommon]);
+  }, [nodeUUID, target, ref_, workspace, attempt, t, tCommon]);
 
   const label = hostname || nodeUUID;
   const closed = status.kind === "exited" || status.kind === "error";

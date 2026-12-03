@@ -66,8 +66,14 @@ func queuedCards(tx *gorm.DB, nodeID uint, order *runOrder) (bool, map[int]bool,
 	if err := tx.Table(waitingRanks).Select("run_id", "node_rank", "rule").Where("node_id = ? AND "+waitingState, nodeID).Find(&ranks).Error; err != nil {
 		return false, nil, err
 	}
+	// The waiting workspaces of the node queue with the runs, by when they
+	// began to wait (ADR 0121): one queue per card for both.
+	all, named, err := queuedWorkspaceCards(tx, nodeID, order)
+	if err != nil || all {
+		return all, nil, err
+	}
 	if len(ranks) == 0 {
-		return false, nil, nil
+		return false, named, nil
 	}
 	ids := make([]string, 0, len(ranks))
 	for _, k := range ranks {
@@ -83,7 +89,6 @@ func queuedCards(tx *gorm.DB, nodeID uint, order *runOrder) (bool, map[int]bool,
 			earlier[r.ID] = true
 		}
 	}
-	named := map[int]bool{}
 	var namedRuns []string
 	for _, k := range ranks {
 		if !earlier[k.RunID] {
@@ -151,7 +156,7 @@ func waitingCards(runID string, ranks []approw.NewJobRank) []AppJobRunCard {
 	var out []AppJobRunCard
 	for rank, want := range ranks {
 		for _, c := range want.Cards {
-			out = append(out, AppJobRunCard{RunID: runID, NodeRank: rank, GPUIndex: c.Index, NodeID: want.NodeID})
+			out = append(out, AppJobRunCard{RunID: runID, NodeRank: rank, GPUIndex: c.Index, NodeID: want.NodeID, Holder: approw.HolderJobRun})
 		}
 	}
 	return out

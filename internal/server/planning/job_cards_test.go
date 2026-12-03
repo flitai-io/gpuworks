@@ -72,6 +72,40 @@ func TestAJobRunsCardsAreNotOfferedToPlacement(t *testing.T) {
 	}
 }
 
+// A card a workspace holds (a row of the same claim table, holder
+// workspace) is charged as a whole card like a job run's, named as the
+// workspace's: placement never offers it, the ranking counts it held, the
+// node and fleet views show it in state workspace.
+func TestAWorkspacesCardsAreNotOfferedToPlacement(t *testing.T) {
+	c := newYieldCards(t, 2)
+	req := scheduler.Request{WeightBytes: 4 << 30, HeadCount: 8, GPUMemUtil: 0.6, AllowedTPs: []int{1}}
+	row := store.AppJobRunCard{RunID: "ws-000000000001", GPUIndex: 0, NodeID: c.node.ID, Held: true, Holder: store.CardHolderWorkspace}
+	if err := c.st.DB().Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	alloc := GPUAllocations(c.st, c.node)
+	if a := alloc[0]; !a.WholeGPUAllocated || a.AllocatedBytes != 16<<30 || a.Workspace != "ws-000000000001" || a.JobRun != "" {
+		t.Fatalf("card 0 = %+v, want wholly held by the workspace", a)
+	}
+	res := scheduler.Schedule(req, NodeSnapshot(c.st, c.node, true, ""))
+	if !res.OK || !reflect.DeepEqual(res.Plan.GPUIndexes, []int{1}) {
+		t.Fatalf("placement = %+v, want card 1 only", res)
+	}
+	held, err := HeldGPUs(c.st, "")
+	if err != nil || !held[c.node.ID][0] || held[c.node.ID][1] {
+		t.Fatalf("held = %v %v", held, err)
+	}
+	cards, err := NodeCards(c.st, c.node)
+	if err != nil || cards[0].Workspace != "ws-000000000001" || cards[0].JobRun != "" || cards[0].State(true) != CardWorkspace ||
+		cards[1].State(true) != CardFree {
+		t.Fatalf("node cards = %+v %v", cards, err)
+	}
+	fleet, err := FleetCards(c.st, []store.Node{*c.node})
+	if err != nil || !reflect.DeepEqual(fleet.Cards[c.node.ID], cards) {
+		t.Fatalf("fleet cards = %+v %v, want the node's own %+v", fleet, err, cards)
+	}
+}
+
 // The ledger and a job run's claim ask one rule of an instance: whether it
 // holds a claim on its cards.
 func TestTheLedgerAndAJobRunShareTheClaimRule(t *testing.T) {

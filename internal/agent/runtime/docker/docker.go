@@ -377,6 +377,7 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 		}
 	}
 
+	args = append(args, workspaceRunArgs(spec)...)
 	args = append(args, spec.DockerRunArgs()...)
 	args = append(args, runtime.LabelArgs(spec.Labels)...)
 

@@ -108,12 +108,14 @@ func (s *Session) fillAppJobRuns(nodeID uint, ds *proto.DesiredState) error {
 	return nil
 }
 
-// runQueues drains the app instances' and the job runs' report queues until
+// runQueues drains the app instances', the job runs' and the workspaces' report queues until
 // ctx ends, and returns once both have stopped.
 func (a *hubApps) runQueues(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { defer wg.Done(); a.jobQueue.run(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); a.ws.queue.run(ctx) }()
 	a.queue.run(ctx)
 	wg.Wait()
 }

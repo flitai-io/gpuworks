@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import type { OverviewJobRun } from "../../schedulingApi";
+import type { OverviewJobRun, OverviewWorkspace } from "../../schedulingApi";
 import { formatBytes } from "../../format";
 import type { CardView, OverviewModel } from "./overviewModel";
 
@@ -12,6 +12,11 @@ export interface ActiveCard {
 /** Who holds a card for an app job run: the run, its app's job and the instance (appJobs namespace). */
 export function jobRunHolderText(t: TFunction, run: OverviewJobRun): string {
   return t("occupant.holder", { ns: "appJobs", job: run.job, app: run.app, instance: run.instance_name || run.instance_id, run: run.id });
+}
+
+/** Who holds a card for an app workspace: the workspace, its app and the instance (appWorkspaces namespace). */
+export function workspaceHolderText(t: TFunction, workspace: OverviewWorkspace): string {
+  return t("occupant.holder", { ns: "appWorkspaces", name: workspace.name, app: workspace.app, instance: workspace.instance_name || workspace.instance_id });
 }
 
 const WIDTH = 280;
@@ -34,7 +39,7 @@ export default function CardTooltip({ active, deployments }: { active: ActiveCar
       <strong>{t("heatmap.tipTitle", { node: card.node.name, index: card.index })}</strong>
       <div>{t("heatmap.tipModel", { model: card.model, memory: formatBytes(card.memoryMiB * 1024 * 1024) })}</div>
       <div>{t(`states.${card.state}`)}{card.switching ? ` · ${t("heatmap.detail.switching")}` : ""}</div>
-      {card.state !== "offline" && !card.jobRun && (
+      {card.state !== "offline" && !card.jobRun && !card.workspace && (
         <div className="scheduling-num">{t("heatmap.tipShares", { awake: card.awakePct, sleeping: card.sleepingPct, free: freePct })}</div>
       )}
       {card.occupants.length > 0 && (
@@ -56,6 +61,11 @@ export default function CardTooltip({ active, deployments }: { active: ActiveCar
       {card.jobRun && (
         <ul className="hm-tip-holders">
           <li>{jobRunHolderText(t, card.jobRun)}</li>
+        </ul>
+      )}
+      {card.workspace && (
+        <ul className="hm-tip-holders">
+          <li>{workspaceHolderText(t, card.workspace)}</li>
         </ul>
       )}
     </div>

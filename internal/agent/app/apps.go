@@ -35,6 +35,8 @@ type appWiring struct {
 	// report sends one app status to the server, reportJob one job run's.
 	report    func(proto.AppStatus)
 	reportJob func(proto.AppJobRunStatus)
+	// reportWorkspace sends one workspace status to the server.
+	reportWorkspace func(proto.AppWorkspaceStatus)
 	// grantDevices gives a job run's container its cards (the engine's
 	// device injection); nil runs no job runs.
 	grantDevices func(ws *runtime.WorkloadSpec, indexes []int) error
@@ -59,6 +61,7 @@ func newAppManager(w appWiring) *apps.Manager {
 		SandboxSupported: func() (bool, string) { return appSandboxSupported(w.runtimeName()) },
 		GrantDevices:     w.grantDevices,
 		ReportJob:        w.reportJob,
+		ReportWorkspace:  w.reportWorkspace,
 	}
 	if w.puller != nil {
 		// A nil *imagepull.Puller must not become a non-nil interface: the
@@ -120,6 +123,18 @@ func appJobStatusReporter(gate *progressGate, emit func(t string, d any)) func(p
 	return func(st proto.AppJobRunStatus) {
 		gate.report("job\x00"+st.ID, st.State+"\x00"+st.Code, proto.AppJobRunFinal(st.State), func() {
 			emit(proto.TStatusAppJob, st)
+		})
+	}
+}
+
+// appWorkspaceStatusReporter is the one path a workspace's status takes to
+// the server: anything but pull progress at once (the worker reports a
+// state only when it changes, and CPU and memory once a minute), pull
+// progress at most once a second.
+func appWorkspaceStatusReporter(gate *progressGate, emit func(t string, d any)) func(proto.AppWorkspaceStatus) {
+	return func(st proto.AppWorkspaceStatus) {
+		gate.report("workspace\x00"+st.ID, st.State+"\x00"+st.Code, st.State != proto.WorkspacePulling, func() {
+			emit(proto.TStatusAppWorkspace, st)
 		})
 	}
 }

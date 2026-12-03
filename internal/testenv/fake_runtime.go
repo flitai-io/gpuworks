@@ -206,7 +206,7 @@ func (d *FakeDriver) Run(ctx context.Context, s runtime.WorkloadSpec) (string, e
 	// PD follower's), and it listens on an ephemeral one like a follower
 	// that holds none.
 	headless := slices.Contains(s.Cmd, "--headless")
-	port := 0
+	port := d.noteWorkspace(s) // a workspace's first published host port (fake_workspace.go), else 0
 	if len(s.Ports) > 0 && !headless {
 		port = s.Ports[0]
 	}
@@ -240,8 +240,6 @@ func (d *FakeDriver) Run(ctx context.Context, s runtime.WorkloadSpec) (string, e
 	d.ln[id] = ln
 	d.names[s.Name] = id
 	d.stopped[id] = false
-	d.mu.Unlock()
-	d.mu.Lock()
 	engineHandler := d.engineHandler
 	d.mu.Unlock()
 	// A PD instance plays its connector role, read from the launch the way the

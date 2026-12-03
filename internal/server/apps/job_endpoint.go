@@ -90,6 +90,7 @@ func (s *Service) RunParty(runID, nodeUUID string) (CallParty, bool) {
 	party.Calls = granted(svc.Calls, appspec.CapCalls)
 	party.Platform = granted(svc.PlatformJobs(), appspec.CapPlatformJobs)
 	party.PlatformModels = granted(svc.PlatformModels(), appspec.CapPlatformModels)
+	party.PlatformWorkspaces = granted(svc.PlatformWorkspaces(), appspec.CapPlatformWorkspaces)
 	party.DeclaresGateway, party.DeclaresCalls = svc.Gateway, svc.Calls
 	party.DeclaresPlatform = slices.Clone(svc.Platform)
 	return party, true

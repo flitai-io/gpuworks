@@ -255,6 +255,12 @@ type WorkloadSpec struct {
 	// runs one (SupportsPrivileged), and a caller refuses it elsewhere.
 	Privileged bool
 	Ports      []int // published ports (ignored under host network)
+	// PortBindings publish container ports under other loopback host
+	// ports (a workspace's); only a PortPublisher renders them. User and
+	// WorkingDir override the image's (empty: the image's).
+	PortBindings []PortBinding
+	User         string
+	WorkingDir   string
 	// PreparationNotes are factual host/runtime changes or checks performed
 	// while constructing the workload. The engine reports them before launch so
 	// persistent mutations such as Ascend device-share remain in the instance

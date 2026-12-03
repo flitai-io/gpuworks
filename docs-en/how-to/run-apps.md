@@ -20,11 +20,12 @@ The side menu's "Apps" group has two entries: "App center" (`/apps/catalog`) and
 
 **My apps**: a table of every instance: name, app, node, storage and state, with search and an app filter (kept in the address). The name opens the instance's page; each row's "⋮" lists only what the platform allows (the instance's `actions`): details (a small drawer with the state and entry, linking to the instance's page), open, run a job, start or stop, restart and delete, delete last; stop, restart and delete ask for confirmation. On a narrow screen each instance is a card.
 
-**The instance's page** (`/apps/instances/<instance ID>`): at the top, the app's icon, the instance's name and state, a view switch (when the app has several views), "Run job" (the app's jobs), "New tab", "Full screen" and "⋮" (restart, stop, delete); on a narrow screen all of them fold into "⋮". Below are five tabs, kept in the address (`?tab=`):
+**The instance's page** (`/apps/instances/<instance ID>`): at the top, the app's icon, the instance's name and state, a view switch (when the app has several views), "Run job" (the app's jobs), "New tab", "Full screen" and "⋮" (restart, stop, delete); on a narrow screen all of them fold into "⋮". Below are its tabs, kept in the address (`?tab=`):
 
 - **App**: the embedded web page, filling the rest of the page's height. An instance in entry mode `path` opens below `/app/<instance name>/` on the console's own origin; one in `port` fetches a one-time ticket each time it opens. Without an entry port yet, it says to ask an administrator to open app entry ports on the server; an app in entry mode `none` has no such tab. The console adds three hint parameters to the page's address, `lang`, `theme` and `tz` (see [App Format](../reference/app-format.md#控制台给页面的提示参数)).
 - **Jobs**: the app's jobs, each with "Run".
 - **Runs**: this instance's job runs: state, job, GPU (node and cards), result (the verdict and headline, when the app gives one), creator, creation time and duration; the job's name opens the run's page. The runs of one [run group](#执行分组) fold into one row with the group's name and its runs per state, expanding to the group's runs; while some have not ended, "Stop group" cancels them.
+- **Workspaces** (only when the app declares the platform API's `workspaces`): the workspaces the app created for this instance, see [Workspaces](#工作空间).
 - **Logs**: the instance container's logs.
 - **Settings**: the gateway address and key (reveal and reset), data directories (browsable on the storage page), the code sandbox, and under "Advanced" the ports on the node and the generation.
 
@@ -104,6 +105,7 @@ Importing an app (or a new version of it) approves what it asks for. The platfor
 | `sandbox` | It starts sandbox containers on the node through a restricted Docker API | It runs any image on the node (within limits) |
 | `platform.jobs` | It starts and cancels its own instance's job runs | It can run jobs on idle cards by itself, holding GPUs |
 | `privileged` | Its containers run privileged | They see every device of the host and can change the host: the app is trusted with the machine |
+| `platform.workspaces` | It creates, starts and stops its own instance's workspaces | Long-lived containers of any image on idle cards hold GPUs, their ports reachable through the platform; they can mount the storage paths you grant besides |
 | `data`, `gpus`, `multi_node`, `host_network`, `api`, `pages` | Informational: keeps data, jobs hold cards, spans nodes, host network, offers APIs, offers pages | No approval needed |
 
 Preview before importing: `POST /api/v1/app-catalog/preview` with `{"compose": "<the whole file>"}` changes nothing and returns the file's problems (as the import's), the app's name and title, each permission as `{name, risky, granted}` (`granted`: the installed app of that name holds it now), and what the import would change: whether the app is new, whether the file is unchanged, `capabilities_added` (risky ones not granted now), and each instance's `effect` (`restart`: its container is recreated, `none`, `blocked`: it lacks what `lacks` names and the import would be refused). The console's import dialog lets you tick them one by one from this.
@@ -407,14 +409,68 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 - A restarted agent finds its jobs again by container name (`gwjob-<job run ID>`; a rank of a run over several nodes `gwjob-<job run ID>-r<rank>`, so two logical nodes on one host can each run a rank of the same run): one still running is waited for, one that exited has its exit code reported; one whose container was removed after its logs were stored has the stored outcome reported; a job run whose container was created and can be found no more, with no stored outcome, fails with `APP_JOB_CONTAINER_LOST`. A job run gets one container on its node, ever: it is never run again silently.
 - Importing the app again or changing its version does not disturb a job run that is running; one that has not started yet (waiting for cards included) starts with the version it was created with, and one whose version is no longer kept fails with `APP_JOB_CONTENT_CHANGED`: start it again.
 
+## Workspaces
+
+An app that declares the platform API's `workspaces` and was granted `platform.workspaces` (a "compute container" app, for one) can create **workspaces** for its instance: long-lived containers on one node, of an image the app (or its user) chooses, holding whole cards while they run and keeping their files when stopped. The platform provides the mechanism only; screens, templates and policies are the app's, and a site that installs no such app sees no workspace. The complete reference of the routes is [The platform API for apps: workspaces](../reference/app-platform-api.md#工作空间workspaces), the design [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md). Only administrators use them in this version; each workspace records whom it was created for, which a division by user will build on later.
+
+### Grants and storage mounts
+
+Tick `platform.workspaces` when importing or with "change permissions". A workspace can always mount the instance's and the app's own data directories and platform models; to let it mount other directories of a storage (a shared dataset, users' home directories), give storage mount grants `storage_mounts` in the same request: the storage, a prefix and whether it is read-only, see [App format: storage mount grants](../reference/app-format.md#存储挂载授权). A mount the app asks for outside the grants is refused (`WORKSPACE_MOUNT_INVALID`, `reason` `not_granted`); the node resolves symbolic links before mounting, and a path leading outside the grant fails as well.
+
+### What administrators see and do
+
+Without opening the app, an administrator sees all of an instance's workspaces on the instance page's "Workspaces" tab: the state (a failure or a wait as its code's text, the last snapshot's outcome), the name, the node ("Unreachable" when it is disconnected), the cards it holds (the last ones while stopped), the image, the ports, whom it was created for (marked when created through the app) and when. Each row's "⋮" lists only what the platform allows (the workspace's `actions`):
+
+- **Open \<port\>**: one per http port, opened through an entry port in a new tab (needs `apps_listen` in server.yaml, see [Open an instance's web interface](#打开实例的网页)).
+- **Terminal**: a terminal in the workspace's container, in a new tab (the platform finds the node and the container from the workspace).
+- **Connection commands**: the SSH and port forwarding commands the platform computed, and the platform variables in the container.
+- **Start**, **Start without GPUs**, **Restart**, **Save as image**, **Stop**, **Delete**: stop and delete first say what they keep and lose; saving as an image asks for the image's name.
+
+Workspaces also appear on a node's "Occupants" tab and in the scheduling center's GPU heatmap: the cards they hold are marked "Held by an app workspace", with the workspace, app and instance in the hint. Management API: `GET /api/v1/app-instances/{id}/workspaces`, and below `/api/v1/app-workspaces/{id}` reading, changing, `stop`, `start`, `restart`, `snapshot`, `logs`, `stats`, `ports/{name}/open`, `terminal`, `tunnel/{name}` and deleting, see the [management API](../reference/api.md#工作空间).
+
+### Stop, delete and recreate
+
+| Operation | Loses | Keeps |
+|---|---|---|
+| Stop | The processes | The container and the files written outside the mounts, the data on mounts; the cards are released |
+| Delete | The container and every file written outside the mounts | The data on mounts |
+| Recreate (only an app asks for it, stating `discard_changes`) | The container and every file written outside the mounts | The data on mounts |
+
+A stop releases the cards, and a later start may find them taken by a deployment, a job or another workspace: start without GPUs then, or let the app retry with a wait. When a start gets other cards than last time, the node first commits the stopped container to a local image and creates it again on the new cards (a "rebind"): every file is there, in a time in proportion to the data written. A container that was created and then removed by hand from the node fails its workspace with `WORKSPACE_CONTAINER_LOST`; the platform does not create another one. An instance with workspaces cannot be deleted (`APP_INSTANCE_HAS_WORKSPACES`), nor a node with workspaces (`NODE_HAS_WORKSPACES`) unless the node is deleted with force: those workspaces then fail with `WORKSPACE_NODE_LOST`, hold no card or port, and stay listed for 7 days so their app learns it (they can only be deleted); their containers stay on that machine.
+
+### Connecting with SSH
+
+tcp ports are not opened on the node toward the outside; they go through the platform's tunnel: `gpuworks workspace proxy` connects standard input and output to `wss://<server>/api/v1/app-workspaces/<ID>/tunnel/<port name>` and works as SSH's `ProxyCommand` (see the [CLI reference](../reference/cli.md#gpuworks-workspace)). It needs one of an administrator's read-write [platform API tokens](../reference/api.md#platform-tokens平台-api-令牌) (starting `gwp_`, created on the "API tokens" page; a read-only token is refused, and the app instance's platform token does not work either) in the `GPUWORKS_TOKEN` environment variable, never on the command line; the image needs an sshd listening on a tcp port the workspace declares (port 22 named `ssh`, say). The workspace's "Connection commands" give ready commands:
+
+```bash
+export GPUWORKS_TOKEN=gwp_xxxxxxxxxxxxxxxxxxxxxxxx
+ssh -o ProxyCommand='gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh' root@ws-3f2a9c0d1e4b
+```
+
+With it in `~/.ssh/config`, `ssh alice-dev` is enough (`scp`, `rsync` and VS Code Remote-SSH work the same):
+
+```text
+Host alice-dev
+    HostName ws-3f2a9c0d1e4b
+    User root
+    ProxyCommand gpuworks workspace proxy --server https://gpuworks.example.com:8800 ws-3f2a9c0d1e4b ssh
+    ServerAliveInterval 60
+```
+
+Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it reads `GPUWORKS_SERVER`. `HostName` is only the name known_hosts records; the connection goes through the tunnel. Other tcp ports are forwarded to `127.0.0.1` on your machine with `gpuworks workspace forward <ID> <port name> [local port]`. A workspace carries at most 8 tunnels at once, a connection without data for 30 minutes is closed, and each connection writes one audit log line.
+
+### Snapshots
+
+"Save as image" (or the app's `snapshot` request) commits the workspace's container to an image on its node, `gpuworks.local/workspace-snapshot:<ID>-<seq>`: mounted paths are not in the image, and a running container is paused briefly while it is committed. The image may be at most 50 GiB by default; beyond that nothing is saved (`WORKSPACE_SNAPSHOT_TOO_LARGE`): keep large files on mounts and images do not keep growing. A snapshot is registered in the image catalog (source `snapshot`; "used by" counts the workspaces using it), can be carried to other nodes with the image sync and deleted when unused; it is never pushed to any registry. A snapshot in progress is listed among the platform operations in the task center.
+
 <!-- translation-source-sha256: 580b136a5c335d1480b10052c14d27f071854e15b64a7da9bdb3cef1ef1f95c9 # Install Apps and Run Instances -->
-<!-- translation-source-sha256: b80c185f6d936e61f952c40f6a54b3b1b594055126bd5d250d82a198338f7186 ## In the console -->
+<!-- translation-source-sha256: ff021dffe3f64e06f58dc6eba27686cce101fd3216a21fbafdca746ef0fb6946 ## In the console -->
 <!-- translation-source-sha256: f70943c345083eb4ebd8a7c1965aa25a9ace05e0fd2aac58e2a2fb565ff416d4 ## Install an app -->
 <!-- translation-source-sha256: 1a55c551e052e61dae23a88ca3870ea7e2369616d13ea0ee9f73103d1a30c2cf ## Version Upgrades and Rollbacks -->
 <!-- translation-source-sha256: ca237527ca281a32fd9d04e223aff6d2972530d19b8a0cdf70c8d3243472613d ## Installable Apps and App Repositories -->
 <!-- translation-source-sha256: 4cc3a7656fdd2b04321410b69326cc4ab33f3101f0ab965879dde332efe8060d ### Built-in apps -->
 <!-- translation-source-sha256: 6c26b8d170fe65dc05cd247627874ef9809d035d293fea1633165e1abf5ccb8a ### Acceptance suites -->
-<!-- translation-source-sha256: 2e8dafe55a7a19903204241d65ce544b27058c8f5ab1b0bfa6146047d271a0c0 ## Approving an app's permissions -->
+<!-- translation-source-sha256: 7ce12ae2fbffd1f5c248bb5c2ade5cae1708ab0a8c00482e30599be1b54bd6ea ## Approving an app's permissions -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: 8f34d44a39d0832b0b742471c45907378c1d8862d42ecf3d99a1b628ce97809a ## Open an instance's web interface -->
 <!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->
@@ -443,4 +499,10 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: 835f663e577960ec3a87b5db93fe3b12a33310763bfd6f16739f57cd6d55fe65 ### State and results -->
 <!-- translation-source-sha256: 1f6843f507292cd5f3634ba7ef40883017836ec65a563644d7858ebeae15c379 ### Logs -->
 <!-- translation-source-sha256: b00d81d37a9821f55c82a18d04f70b5fa37d2b20fdcaafa83593b2b5114a02d1 ### Cancel and delete -->
-<!-- translation-source-sha256: d91091f4da447153f17666736551e65e513d979a422834667740dea306f48b14 ### Offline nodes, restarts and re-imports -->
+<!-- translation-source-sha256: f9fc9a51d8a7c933a1b5e8736d1292209565e7cd0e0e8469063a6eea213c8e33 ### Offline nodes, restarts and re-imports -->
+<!-- translation-source-sha256: 6cfd0ccb74bd49e194b71e0b1f3c922691b88552a5e2e341d44326de6da8aafa ## Workspaces -->
+<!-- translation-source-sha256: 5c4cd46d541b41a0d8c967ebba69cf2b1df599c872c640bfdcfe325eba9bbaf7 ### Grants and storage mounts -->
+<!-- translation-source-sha256: a155128e9d31aac7b25f924621c5ca632d526eab4793d9e46f8a9ed7ef8a637a ### What administrators see and do -->
+<!-- translation-source-sha256: 693c05fc0df19946320626bd7fc351a6ac1111cf69eaff73579c29612b645c77 ### Stop, delete and recreate -->
+<!-- translation-source-sha256: 3ed13b103faa2590c6e806dedf784a1a48199a75f83be78b1510fe5d60e46975 ### Connecting with SSH -->
+<!-- translation-source-sha256: 7c22a22116fc6f77308ce39f37156edc3be12ae0d2ec4607a04ddbc626454cbc ### Snapshots -->

@@ -20,6 +20,23 @@ type EntryTarget struct {
 	Generation int64
 	Mode       string
 	Running    bool
+	// Workspace is set when the entry port serves an http port of a
+	// workspace (ADR 0121): ID is then the workspace's ID (the entry
+	// cookie's), Name the owning instance's name, Owner the owning
+	// instance's ID (whose identity secret signs the identity header),
+	// PortName the port's name and WebPort its host port on the node.
+	Workspace bool
+	Owner     string
+	PortName  string
+}
+
+// IdentityOwner is the instance whose identity secret signs the identity
+// header of a request through this entry.
+func (t EntryTarget) IdentityOwner() string {
+	if t.Workspace {
+		return t.Owner
+	}
+	return t.ID
 }
 
 // entryCacheMax bounds the entries kept; past it the cache starts over.
@@ -77,7 +94,9 @@ func (c *entryCache) Forget() {
 // enough to call on every request: the answer is cached until any app or
 // instance changes.
 func (s *Service) EntryByName(name string) (EntryTarget, bool) {
-	return s.entry(name, 0, func() (approw.Instance, error) { return s.store.AppInstanceByName(name) })
+	return s.entry(name, 0, func() (EntryTarget, error) {
+		return s.readEntry(func() (approw.Instance, error) { return s.store.AppInstanceByName(name) })
+	})
 }
 
 // EntryByPort resolves the instance an entry port is assigned to, as
@@ -86,10 +105,17 @@ func (s *Service) EntryByPort(port int) (EntryTarget, bool) {
 	if port <= 0 {
 		return EntryTarget{}, false
 	}
-	return s.entry("", port, func() (approw.Instance, error) { return s.store.AppInstanceByEntryPort(port) })
+	return s.entry("", port, func() (EntryTarget, error) {
+		target, err := s.readEntry(func() (approw.Instance, error) { return s.store.AppInstanceByEntryPort(port) })
+		if errors.Is(err, approw.ErrNotFound) {
+			// Not an instance's: perhaps a workspace port's (ADR 0121).
+			return s.workspaceEntry(port)
+		}
+		return target, err
+	})
 }
 
-func (s *Service) entry(name string, port int, read func() (approw.Instance, error)) (EntryTarget, bool) {
+func (s *Service) entry(name string, port int, read func() (EntryTarget, error)) (EntryTarget, bool) {
 	var generation uint64
 	if s.bus != nil {
 		generation = s.bus.Generation(approw.Topic)
@@ -97,7 +123,7 @@ func (s *Service) entry(name string, port int, read func() (approw.Instance, err
 	if target, ok := s.entries.get(name, port, generation); ok {
 		return target, target.ID != ""
 	}
-	target, err := s.readEntry(read)
+	target, err := read()
 	if err != nil && !errors.Is(err, approw.ErrNotFound) {
 		// A failed read is not cached: the next request reads again.
 		s.log.Warn("app entry lookup failed", "name", name, "port", port, "err", err)

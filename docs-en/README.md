@@ -106,6 +106,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Executable Inference Catalog Package](reference/inference-catalog-package.md)
 - [Inference Catalog model.yaml Syntax Reference](reference/inference-catalog-spec.md)
 - [App Format (the compose file and its x-gpuworks extensions)](reference/app-format.md)
+- [The Platform API for Apps (job runs, models and workspaces)](reference/app-platform-api.md)
 - [Plugin Protocol and Wire Formats (gwx/1)](reference/plugin-protocol.md)
 - [Security Defaults Checklist](reference/security.md)
 - [User Glossary](reference/glossary.md)
@@ -174,7 +175,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 <!-- translation-source-sha256: fbb4720098fe41b07f37882216b88b1e497f6b2a1b3e86137534767d9f4bf0b1 ### Tutorials -->
 <!-- translation-source-sha256: da2d085a2728ab666caf0de017d8c4c62938c547aa001736f403cccb9b69d9ab ### How-To Guides -->
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
-<!-- translation-source-sha256: 8aba050bda978d8516aec7f4ab506dad19d378f4732f703da522d84cbadc6aa8 ### Reference -->
+<!-- translation-source-sha256: 2dd5b5c646ec5762c7cc19b19a47eef0bc3c9f4f7db38b7e09dd5f130ebadd4c ### Reference -->
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
 <!-- translation-source-sha256: 4a713cb77f470b64214e7ddd7fc4ff509a92f05f24b6c0c96f056b71e6b5fc99 ## App Developer Documentation -->
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->

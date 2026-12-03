@@ -40,6 +40,7 @@ gpuworks restarted (systemd)
 | | [`reset-password`](#gpuworks-reset-password) | 重置管理员账户密码 | 运维，忘记密码时 |
 | | [`plugin`](#gpuworks-plugin) | 校验、安装、列出、启停、卸载插件包，查看推送状态，导入信任与包索引，降级前检查兼容性，离线校正插件时钟与释放限制表 | 运维，server 停止时也能用；启停、卸载、时钟校正与清除表要求 server 已停止 |
 | | [`app`](#gpuworks-app) | 按[应用格式](app-format.md)检查一个应用目录 | 应用作者，写好或改了 compose 文件之后 |
+| | [`workspace`](#gpuworks-workspace) | 经平台的隧道连接工作空间的 tcp 端口（SSH 的 `ProxyCommand`、本地端口转发） | 管理员在自己的电脑上，连接应用创建的工作空间 |
 | | `version` | 打印版本 | 任何人 |
 | | `edition` | 打印构建版本类别（社区版为 `community`）；`version` 的输出不含它 | 任何人；排查时确认装的是哪种构建 |
 | | `console-upgrade-protocol` | 打印本版本支持的控制台升级协议号（当前 `2`：第一次启动时会补全单成员副本库的快照）；控制台升级之前的版本没有这个子命令 | 控制台升级前，服务端对待装的新二进制调用 |
@@ -348,6 +349,29 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 `gpuworks app index build DIR --out OUT [--base INDEX] [--only APP,...] [--serial N] [--bundle FILE]` 从 `DIR` 下的应用目录生成[应用索引](app-index.md)：每个应用按 `app lint` 检查，必须写 `x-gpuworks.version`，写出 `OUT/index.json` 与 `OUT/<应用>/<版本>/compose.yaml`；`--base` 是上一次发布的索引（目录或索引包），新索引保留它的版本；`--bundle` 另写一个可以上传的索引包。`gpuworks app index verify INDEX` 校验一个索引目录或索引包及它列出的每个文件。两者的退出码：`0` 成功，`1` 索引或应用有问题（打印码与说明），`2` 用法错误或读写失败。
 
 这个命令只检查格式，不安装应用；检查通过的文件可以在控制台导入或经 API 安装，见[安装应用并运行实例](../how-to/run-apps.md)。
+
+## gpuworks workspace
+
+连接[工作空间](../how-to/run-apps.md#工作空间)的 tcp 端口：经平台的隧道 `GET /api/v1/app-workspaces/{id}/tunnel/{端口名}`（WebSocket，二进制消息是原始字节），节点上不对外开任何端口。不需要在本机安装 server，只要这个二进制和管理员的一个[平台 API 令牌](api.md#platform-tokens平台-api-令牌)。
+
+```text
+gpuworks workspace proxy   [--server URL] [--token TOKEN] [--insecure] <workspace-id> <port-name>
+gpuworks workspace forward [--server URL] [--token TOKEN] [--insecure] [--listen ADDR] <workspace-id> <port-name> [local-port]
+```
+
+| 参数 | 说明 |
+|---|---|
+| `--server` | 控制台地址（如 `https://gpuworks.example.com:8800`）；不写时读环境变量 `GPUWORKS_SERVER` |
+| `--token` | 管理员的读写平台 API 令牌（`gwp_` 开头；只读令牌被拒绝），以 `Authorization: Bearer` 发送；不写时读 `GPUWORKS_TOKEN`。不要把令牌直接写在会进 shell 历史的命令行里，用环境变量 |
+| `<workspace-id>` | 工作空间 ID：`ws-` 加 12 位十六进制，见工作空间的 `id` |
+| `<port-name>` | 工作空间声明的 tcp 端口的名字 |
+| `--insecure` | 不校验服务器证书（自签证书的测试环境） |
+| `--listen` | `forward` 监听的本机地址，默认 `127.0.0.1` |
+
+- `proxy` 把标准输入输出接到隧道上，直到任一方关闭：用作 SSH 的 `ProxyCommand`，见[用 SSH 连接](../how-to/run-apps.md#用-ssh-连接)。
+- `forward` 在本机 `127.0.0.1:<local-port>` 上监听（不写端口时由系统挑一个空闲端口，命令打印实际地址），每个连进来的连接开一条隧道；Ctrl-C 结束。工作空间的 `connect.forward_commands` 已写好本地端口（容器端口，小于 1024 时为工作空间的主机端口）。
+
+工作空间对象的 `connect` 字段与控制台的「连接命令」给出现成的命令行。被拒时（不是管理员、工作空间不在运行、端口不是 tcp、隧道已满）命令打印平台的码与说明并以 1 退出；用法错误以 2 退出。
 
 ## gpuworks support-bundle
 

@@ -53,11 +53,14 @@ type CallParty struct {
 	// what it may do is what the job declares (Declares*: the job's own
 	// declarations, so a refusal can tell a missing declaration from a
 	// missing grant).
-	PlatformModels   bool
-	RunID            string
-	DeclaresGateway  bool
-	DeclaresCalls    bool
-	DeclaresPlatform []string
+	PlatformModels bool
+	// PlatformWorkspaces says it may manage its own workspaces through
+	// the platform API (declared and granted).
+	PlatformWorkspaces bool
+	RunID              string
+	DeclaresGateway    bool
+	DeclaresCalls      bool
+	DeclaresPlatform   []string
 }
 
 // BasePath is the path the instance's web interface is served below:
@@ -178,6 +181,7 @@ func (s *Service) readParty(read func() (approw.Instance, error)) (CallParty, er
 		party.Calls = res.Calls && app.Granted(appspec.CapCalls)
 		party.Platform = res.PlatformJobs() && app.Granted(appspec.CapPlatformJobs)
 		party.PlatformModels = res.PlatformModels() && app.Granted(appspec.CapPlatformModels)
+		party.PlatformWorkspaces = res.PlatformWorkspaces() && app.Granted(appspec.CapPlatformWorkspaces)
 		party.DeclaresGateway, party.DeclaresCalls = res.Gateway, res.Calls
 		party.DeclaresPlatform = append([]string(nil), res.Platform...)
 		if res.Web != nil {

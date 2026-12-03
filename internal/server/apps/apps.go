@@ -155,7 +155,13 @@ type Options struct {
 	// node's RDMA devices (the ones a multi-node rank gets on a host RDMA
 	// network), for a job that declares rdma: true.
 	RDMADockerArgs []string
-	Log            *slog.Logger
+	// WorkspaceLimits are the caps on workspaces (settings); nil or a
+	// zero field keeps DefaultWorkspaceLimits.
+	WorkspaceLimits func() WorkspaceLimits
+	// GPUSamples is a card's latest telemetry (node UUID, device index);
+	// nil reports none.
+	GPUSamples func(nodeUUID string, index int) approw.GPUSample
+	Log        *slog.Logger
 }
 
 // Service is apps behind the management API, the hub and the gateway.
@@ -201,6 +207,11 @@ type Service struct {
 	// placeMu serializes creating and deleting instances, so two creations
 	// are never given the same name or the same node ports.
 	placeMu sync.Mutex
+	// wsLimits and gpuSamples are Options'; touches throttles the
+	// writes of workspaces' last use.
+	wsLimits   func() WorkspaceLimits
+	gpuSamples func(nodeUUID string, index int) approw.GPUSample
+	touches    workspaceTouches
 }
 
 // New builds the service.
@@ -215,7 +226,7 @@ func New(o Options) *Service {
 	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ranks: o.Ranks, ports: ports, log: o.Log,
 		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken, platformTokens: o.PlatformToken,
 		platform: o.Platform, indexes: o.Indexes, httpClient: o.HTTP, images: o.Images,
-		runTokenFn: o.RunTokens, rdmaArgs: slices.Clone(o.RDMADockerArgs)}
+		runTokenFn: o.RunTokens, rdmaArgs: slices.Clone(o.RDMADockerArgs), wsLimits: o.WorkspaceLimits, gpuSamples: o.GPUSamples}
 }
 
 // SetPorts sets the node ports new instances are given (a harness's own

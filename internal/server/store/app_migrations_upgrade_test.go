@@ -16,7 +16,7 @@ import (
 var appMigrations = []struct {
 	version int
 	name    string
-}{{259, "apps"}, {260, "app_job_runs"}, {261, "app_job_run_ranks"}, {262, "app_instance_probe"}, {267, "app_versions"}}
+}{{259, "apps"}, {260, "app_job_runs"}, {261, "app_job_run_ranks"}, {262, "app_instance_probe"}, {267, "app_versions"}, {270, "app_workspaces"}}
 
 // The app migrations follow every migration master shipped before them
 // (the highest is image_kv_offload, 258), in their own order, so the
@@ -47,7 +47,7 @@ func appSchema(t *testing.T, db *gorm.DB) map[string]string {
 		Name string
 		SQL  string
 	}
-	if err := db.Raw(`SELECT name, sql FROM sqlite_schema WHERE tbl_name IN ('apps', 'app_instances', 'app_versions', 'app_builtins', 'app_repositories', 'app_job_runs', 'app_job_run_params', 'app_job_run_ranks', 'app_job_run_cards') AND sql IS NOT NULL ORDER BY name`).Scan(&rows).Error; err != nil {
+	if err := db.Raw(`SELECT name, sql FROM sqlite_schema WHERE tbl_name IN ('apps', 'app_instances', 'app_versions', 'app_builtins', 'app_repositories', 'app_job_runs', 'app_job_run_params', 'app_job_run_ranks', 'app_job_run_cards', 'app_workspaces', 'app_workspace_ports', 'app_storage_mount_grants') AND sql IS NOT NULL ORDER BY name`).Scan(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]string{}
