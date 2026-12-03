@@ -131,11 +131,11 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 | 字段 | 常驻服务 | 任务 | 说明 |
 |---|---|---|---|
 | `web` | 可选 | 拒绝 | 服务提供 Web 界面，平台在它前面开入口。`health_path`：用 HTTP GET 探测的路径（以 `/` 开头；不写则 TCP 连得上就算健康），节点在网页端口的根上探测它，不加 `GPUWORKS_BASE_PATH`、不带身份头，状态码小于 400 算健康，等待期间实例的状态是 `starting`，步骤是「等待应用回答健康检查」并带上探测最近一次看到的结果（HTTP 状态码或连接错误的类别），新容器 10 分钟内不健康以 `APP_UNHEALTHY` 失败，失败里带着最后一次的探测结果；`views`：2–8 个界面 `{key, path, label}`，第一个为默认；`base_path`：布尔，`true` 表示界面能挂在入口的子路径下工作，需要知道子路径时从 `${GPUWORKS_BASE_PATH:-/}` 读；`pages`：可带参数打开的页面，见 [web.pages](#webpages) |
-| `gateway` | 可选 | 可选 | `true` 时平台给服务一个模型网关地址和 key（`GPUWORKS_GATEWAY_*` 变量） |
+| `gateway` | 可选 | 可选 | `true` 时平台给服务一个模型网关地址和 key（`GPUWORKS_GATEWAY_*` 变量）；任务的每次执行得到自己的，见[任务的节点本地端点](#任务的节点本地端点) |
 | `api` | 可选 | 拒绝 | 服务给其他应用调用的 HTTP API，需要 `web`，见 [api](#api) |
-| `calls` | 可选 | 拒绝 | `true` 时服务可以经平台调用其他应用的 API（`GPUWORKS_APPS_*` 变量），见 [calls](#calls) |
+| `calls` | 可选 | 可选 | `true` 时服务可以经平台调用其他应用的 API（`GPUWORKS_APPS_*` 变量），见 [calls](#calls) |
 | `sandbox` | 可选 | 拒绝 | 只认 `docker`：服务可以经受限的 Docker API 启动沙箱容器 |
-| `platform` | 可选 | 拒绝 | 服务使用的平台 API 列表，目前只有 `jobs`（`GPUWORKS_PLATFORM_*` 变量），见[平台 API](#平台-api) |
+| `platform` | 可选 | 可选 | 服务使用的平台 API 列表：`jobs`、`models`（`GPUWORKS_PLATFORM_*` 变量），见[平台 API](#平台-api) |
 | `volume_labels` | 可选 | 可选 | `{容器路径: {en, zh}}`，说明每个数据目录的用途；键必须是本服务某个 volume 的容器路径 |
 | `job` | 不能有 | 必填 | 见下一节 |
 
@@ -148,11 +148,13 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 | 权限 | 需要授权 | 从文件里怎么读出来 |
 |---|---|---|
 | `console_origin` | 是 | 常驻服务声明 `web.base_path: true`。授予时页面在控制台同源的 `/app/<实例名>/` 下（入口方式 `path`）；不授予时用独立的入口端口（`port`），导入不失败 |
-| `gateway` | 是 | 有服务声明 `x-gpuworks.gateway: true` |
-| `calls` | 是 | 常驻服务声明 `x-gpuworks.calls: true` |
+| `gateway` | 是 | 有服务（常驻服务或任务）声明 `x-gpuworks.gateway: true` |
+| `calls` | 是 | 有服务声明 `x-gpuworks.calls: true` |
 | `sandbox` | 是 | 常驻服务声明 `x-gpuworks.sandbox: docker` |
-| `platform.jobs` | 是 | 常驻服务声明 `x-gpuworks.platform: [jobs]`，见[平台 API](#平台-api) |
+| `platform.jobs` | 是 | 有服务声明 `x-gpuworks.platform` 含 `jobs`，见[平台 API](#平台-api) |
 | `privileged` | 是 | 有服务写了 `privileged: true`，见[特权容器](#特权容器) |
+| `platform.models` | 是 | 有服务声明 `x-gpuworks.platform` 含 `models`：把自己数据里的目录登记为平台模型，之后任何人都能部署它，见[登记模型](#登记模型) |
+| `rdma` | 是 | 有任务写了 `x-gpuworks.job.rdma: true`：容器拿到节点的 RDMA 设备、不受限的锁定内存和 `IPC_LOCK`，见[RDMA](#rdma) |
 | `data` | 否 | 顶层有 `x-gpuworks.data` |
 | `gpus` | 否 | 有任务（任务执行独占它拿到的卡） |
 | `multi_node` | 否 | 有任务的 `nodes.max` 大于 1 |
@@ -162,29 +164,70 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 ## 平台 API
 
-常驻服务写 `x-gpuworks.platform: [jobs]`，就能经平台 API 为**自己的实例**发起、查看和取消任务执行：套件、预设、阈值、「全部运行」和报告都在应用自己里，平台只给它运行任务的接口。列表里目前只有 `jobs`；别的值报 `APP_PLATFORM_MEMBER_UNKNOWN`，重复报 `APP_PLATFORM_MEMBER_DUPLICATE`，空列表报 `APP_PLATFORM_EMPTY`，写在任务上报 `APP_RESIDENT_ONLY`。它需要管理员授予 `platform.jobs`。
+服务写 `x-gpuworks.platform`，就能经平台 API 为**自己的实例**做事。列表的成员：
 
-服务得到平台变量 `GPUWORKS_PLATFORM_URL`（节点本地端点下的 `http://127.0.0.1:<端口>/platform`，与 `GPUWORKS_APPS_URL` 同一个端点）和 `GPUWORKS_PLATFORM_TOKEN`（`gwplat_` 加 64 位十六进制，每个实例每一代一个，派生方式同 apps token、换一个标签），不经平台时都为空。请求带 `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`；这个 token 只在 `/platform` 下有效，`/v1` 与 `/apps` 不认它，apps token 与网关 key 在 `/platform` 下也无效。错误体与管理 API 相同（`{error, code, params}`）。
+| 成员 | 权限 | 能做什么 |
+|---|---|---|
+| `jobs` | `platform.jobs` | 发起、查看和取消自己实例的任务执行：套件、预设、阈值、「全部运行」和报告都在应用自己里，平台只给它运行任务的接口 |
+| `models` | `platform.models` | 把自己实例（或应用）数据目录里的目录登记为平台模型，列出与删除自己登记的，见[登记模型](#登记模型) |
+
+别的值报 `APP_PLATFORM_MEMBER_UNKNOWN`（参数 `member`、`allowed`），重复报 `APP_PLATFORM_MEMBER_DUPLICATE`，空列表报 `APP_PLATFORM_EMPTY`。常驻服务与任务都可以写；任务的每次执行得到自己的端点与 token，见[任务的节点本地端点](#任务的节点本地端点)。每个成员需要管理员授予对应的权限。
+
+服务得到平台变量 `GPUWORKS_PLATFORM_URL`（节点本地端点下的 `http://127.0.0.1:<端口>/platform`，与 `GPUWORKS_APPS_URL` 同一个端点）和 `GPUWORKS_PLATFORM_TOKEN`（`gwplat_` 加 64 位十六进制；常驻服务的每个实例每一代一个，派生方式同 apps token、换一个标签；任务的每次执行一个，执行结束即失效），不经平台时都为空。请求只能用到服务声明并被授予的成员：没声明回 403 `APP_PLATFORM_NOT_PERMITTED`（`jobs`）或 `APP_PLATFORM_MODELS_NOT_PERMITTED`（`models`），声明了没授予回 403 `APP_GRANT_MISSING`。请求带 `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`；这个 token 只在 `/platform` 下有效，`/v1` 与 `/apps` 不认它，apps token 与网关 key 在 `/platform` 下也无效。错误体与管理 API 相同（`{error, code, params}`）。
 
 接口都在 `$GPUWORKS_PLATFORM_URL/v1/` 下，只作用于调用方自己的实例和它的任务执行：别的实例的执行一律当作不存在（`APP_JOB_RUN_NOT_FOUND`）。
 
 | 方法与路径 | 说明 |
 |---|---|
 | `GET nodes` | 这个实例的任务能跑的节点：`{items:[{node_uuid,node_name,online,accelerator_vendor,gpus:[{index,name,memory_bytes,idle}],network_groups}]}` |
-| `GET job-options?job=<任务>` | 与控制台的发起表单同一份字典 |
-| `POST job-runs` | 发起，请求体与控制台的相同，包括 `gpus` 规则与 `group`；返回任务执行 |
-| `GET job-runs?group=&state=&limit=&before=` | 自己实例的任务执行，新的在前 |
+| `GET job-options?job=<任务>&model=<参数>:<模型 ID>` | 与控制台的发起表单同一份字典（`model` 可选，选了模型时标出读不到它的节点） |
+| `POST job-runs` | 发起，请求体与控制台的相同，包括 `gpus` 规则、`group` 与 `wait`（等卡，见[等卡](#等卡)）；返回任务执行 |
+| `GET job-runs?group=&state=&limit=&before=&include=result` | 自己实例的任务执行，新的在前；`include=result` 时每项带完整的结果文件（含检查），一页至多 50 个 |
 | `GET job-runs/{id}`、`POST job-runs/{id}/cancel`、`DELETE job-runs/{id}` | 查看、取消、删除一个执行 |
-| `GET job-run-groups/{group}`、`POST job-run-groups/{group}/cancel` | 一个执行分组的概况、整组取消 |
-| `GET job-runs/{id}/logs?rank=&tail=` | 一个 rank 容器日志的最后几行（纯文本，`tail` 1–200，默认 200），不跟随；实时日志请链接到控制台 |
+| `GET job-run-groups/{group}?wait_seconds=&since=`、`POST job-run-groups/{group}/cancel` | 一个执行分组的概况（带 `marker`）、整组取消；带 `since=<上次的 marker>` 与 `wait_seconds`（1–60）时是长轮询：概况的 `marker` 与 `since` 不同时立即回答，否则等到它变了或等满 `wait_seconds` 再回答（服务端按执行的变化事件醒来，不轮询） |
+| `GET job-runs/{id}/logs?rank=&tail=` | 一个 rank 容器日志的最后几行（纯文本，`tail` 1–200，默认 200），不跟随；已结束的执行读节点存下的日志；实时日志请链接到控制台 |
+| `GET models?mine=true` | 这个实例登记的模型 `{items:[{id,name,source_id,job_run_id,created_at,console_path,deploy_path}]}`，新的在前（`models` 成员） |
+| `POST models` | 登记一个目录为模型，见[登记模型](#登记模型)（`models` 成员） |
+| `DELETE models/{id}` | 删除自己登记的模型（目录里的文件不动）；别人的或不存在的回 404 `APP_MODEL_NOT_FOUND`，有部署在用回 409 `APP_MODEL_IN_USE`（`id`、`count`）（`models` 成员） |
 
-**代表谁。** 应用发起的执行记为 `created_via: "app"`。应用在为某个登录用户办事时，可以把它收到的 `X-GPUWorks-Identity` 原样放进请求头 `X-GPUWorks-On-Behalf-Of`：平台用这个实例的身份密钥校验它（签发后 10 分钟内有效，比身份头自己的 60 秒长，应用可以稍作停留再发起），校验通过就把那个用户记为 `created_by`；不合格回 400 `APP_ON_BEHALF_OF_INVALID`（`reason`：`signature`、`expired`、`instance`、`subject`）。不带这个头时执行不记用户。
+**代表谁。** 应用发起的执行记为 `created_via: "app"`。应用在为某个登录用户办事时，可以把它收到的 `X-GPUWorks-Identity` 原样放进请求头 `X-GPUWorks-On-Behalf-Of`：平台用这个实例的身份密钥校验它（签发后 10 分钟内有效，比身份头自己的 60 秒长，应用可以稍作停留再发起），校验通过就把那个用户记为 `created_by`；不合格回 400 `APP_ON_BEHALF_OF_INVALID`（`reason`：`signature`、`expired`、`instance`、`subject`）。不带这个头时执行不记用户，只有一个例外：执行在一个执行分组里，而这个分组的第一个执行是同一个实例经平台 API、带着合格的代表身份发起的，并且是 7 天之内，执行就记为那个用户。这样一套跑上几个小时的测试，后面的执行不会因为身份头过期而丢掉用户；分组的第一个执行就是记录（没有另存的分组行）。任务执行经自己的端点调用平台 API 时，同样以它的实例的身份发起。
 
-**限制。** 每个实例每秒至多 20 个请求（突发 40，超过回 429 `APP_PLATFORM_BUSY`，带 `Retry-After`）；经平台 API 发起、还没结束的执行至多 64 个（`APP_PLATFORM_RUNS_LIMIT`）；请求体至多 256 KiB。每个请求记一行访问日志（实例、路由、状态、耗时），不记 token、查询和请求体。没有排队：卡忙时照样 409，由应用自己重试。
+**限制。** 每个实例每秒至多 20 个请求（突发 40，超过回 429 `APP_PLATFORM_BUSY`，带 `Retry-After`）；经平台 API 发起、还没结束的执行至多 64 个（`APP_PLATFORM_RUNS_LIMIT`）；请求体至多 256 KiB。每个请求记一行访问日志（实例、路由、状态、耗时），不记 token、查询和请求体。卡忙时不带 `wait` 的请求照样 409，带 `wait` 的进入等待，见[等卡](#等卡)。
+
+### 登记模型
+
+`POST $GPUWORKS_PLATFORM_URL/v1/models`，请求体：
+
+| 字段 | 说明 |
+|---|---|
+| `name` | 必填，模型名，1–255 字节 |
+| `source_path` | 必填，要登记的目录，相对于数据目录的干净相对路径（不能是绝对路径、不能用 `..` 走出去） |
+| `base` | 可选，`instance`（默认：相对于实例自己的数据目录 `${GPUWORKS_INSTANCE_DATA}`）或 `app`（相对于应用共用的数据目录 `${GPUWORKS_APP_DATA}`） |
+| `job_run_id` | 可选，产出这个目录的任务执行（必须是这个实例的） |
+| `description` | 可选，至多 512 字节，目录里没有 README 时作为模型的说明 |
+
+平台在持有这份数据的节点上（本地存储是实例所在节点；共享存储优先用 `job_run_id` 那个执行 rank 0 的节点，再是实例的节点，再是任何挂着这个存储的在线节点）读这个目录：与控制台「登记节点已有路径」是同一条路径，目录必须恰好是一个完整的模型（有 `.part` 未完成文件、没有模型文件、父目录等都会被拒绝），解析符号链接后必须仍在数据目录之内。数据目录在存储的 `.gpuworks/apps/...` 下，存储扫描会跳过以点开头的目录，但按路径登记不受影响。成功时回 201 `{id,name,source_id,job_run_id,created_at,console_path,deploy_path}`：模型的来源是 `local`、来源 ID 为 `app:<实例 ID>/<name>`（同一实例再登记同名会更新同一个模型），落在应用数据所在的存储上，并记下登记它的实例与执行；`console_path` 是控制台里这个模型的地址（`/models?detail=<id>`），`deploy_path` 是选好这个模型的部署表单（`/deploy?model=<id>`），应用可以拿它们拼上 `GPUWORKS_CONSOLE_URL` 做链接。之后它出现在控制台的模型列表里，可以像别的模型一样部署。
+
+错误：`source_path` 不合规则 400 `APP_MODEL_SOURCE_INVALID`（`reason`：`empty`、`absolute`、`outside`、`base`、`no_data`：应用没有数据目录、`no_node`：没有在线的节点持有这份数据）；节点不接受这个目录 409 `APP_MODEL_REJECTED`（`reason`：`invalid`、`unavailable`，`path`）；`job_run_id` 不是这个实例的执行 404 `APP_JOB_RUN_NOT_FOUND`。
+
+### 任务的节点本地端点
+
+声明了 `gateway`、`calls` 或 `platform` 的任务，每次执行在它的每个 rank 的节点上得到一个自己的节点本地端点：端口从应用端口范围里为这次执行分配，执行（那个 rank）结束即释放。执行得到的变量与常驻服务的同名同义：`GPUWORKS_GATEWAY_URL`、`GPUWORKS_GATEWAY_KEY`、`GPUWORKS_GATEWAY_PORT`（以及 `OPENAI_BASE_URL`、`OPENAI_API_KEY`）、`GPUWORKS_APPS_URL`、`GPUWORKS_APPS_TOKEN`、`GPUWORKS_PLATFORM_URL`、`GPUWORKS_PLATFORM_TOKEN`，各在声明了对应能力时才有值。token 与网关 key 都从服务器的主密钥按执行 ID 派生（网关 key 以 `sk-gwjob-` 开头），只在这次执行没结束、请求来自它某个 rank 所在的节点时有效，执行结束后立即失效。执行以它的实例的身份行事：调用模型用实例的网关 key 记用量（与常驻服务一样记为 `app:<实例名>`），调用平台 API 只作用于实例自己。节点的 agent 不支持（没有 `apps.jobs.endpoint` 能力）时，这样的任务不能放在那个节点上（`APP_JOB_NODE_INELIGIBLE`，`reason` `agent`）。
+
+### 等卡
+
+发起请求带 `wait: {"timeout_seconds": N}`（1–86400）时，卡现在拿不到（被占、空闲卡不够、各 rank 规则选出的卡数不同）的执行不会被拒，而是以状态 `waiting` 存下来：它什么都不占（没有卡、端口、模型），不发给任何节点。平台在可能有卡被释放时（任务执行结束、推理实例变化，合并成至多每秒一轮）以及每 15 秒，按创建顺序为等待中的执行占卡，每一轮至多尝试 64 个；占卡走与发起同一个事务，成功后执行变成 `pending` 并发给它的节点。规则：
+
+- **每张卡先到先得。** 一张卡如果有更早的等待中的执行要它，对之后的每个占卡请求（不论带不带 `wait`）都算忙（`reason` `queued`），所以后来的、小一点的执行不会抢在更早等待的执行前面拿走它要的卡；要别的卡的执行不受影响。指名卡的 rank 要的就是这些卡；按规则选卡的 rank（`all_idle`、`count`）要的是它节点上的**每一张**卡。
+- **`all_idle` 不等全部卡空闲。** 它在至少有任务的 `gpus.min` 张卡空闲时就占下当时全部空闲的卡。
+- **多节点执行一起占。** 所有 rank 都能在同一个事务里占到卡时才占，否则继续等。
+- **没有优先级、没有抢占、没有预留。** 推理部署的放置不受影响、也从不为任务等待：部署可以拿走等待中的执行想要的空闲卡。
+- **有限。** 每个实例至多 32 个、全平台至多 1000 个等待中的执行（再多回 409 `APP_JOB_WAIT_LIMIT`）；到期还没拿到卡的执行以 `APP_JOB_WAIT_TIMEOUT` 失败；等待中的执行可以随时取消（立即结束）。卡不存在、任务用不了的卡、节点不能执行仍然直接拒绝。
+- 执行的 `waiting_since`、`wait_deadline`、`wait_reason` 说明它从什么时候等、等到什么时候、现在为什么拿不到（码与卡、节点），发起表单的 `wait` 给出界限与现在等待的个数。
 
 ## 特权容器
 
-服务（常驻服务或任务）写 `privileged: true`，平台在管理员授予 `privileged` 时以特权模式运行它的容器（docker、nerdctl 的 `--privileged`）；其他运行时以 `APP_PRIVILEGED_UNSUPPORTED` 失败。特权容器能看到宿主机的全部设备、能改动宿主机：授予它等于把这台主机交给这个应用。任务的卡照常按平台的分配占用（特权任务也只**占**分给它的卡），但容器技术上看得到别的卡。`pid: host`、`cap_add` 仍然拒绝。
+服务（常驻服务或任务）写 `privileged: true`，平台在管理员授予 `privileged` 时以特权模式运行它的容器（docker、nerdctl 的 `--privileged`）；其他运行时以 `APP_PRIVILEGED_UNSUPPORTED` 失败。特权容器能看到宿主机的全部设备、能改动宿主机：授予它等于把这台主机交给这个应用。任务的卡照常按平台的分配占用（特权任务也只**占**分给它的卡），但容器技术上看得到别的卡。所以特权任务的卡可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_RT_VISIBLE_DEVICES`）给的是分给它的卡**在宿主机上的**编号或标识，而不是从 0 重新编号：容器里的库数的是宿主机的全部卡，从 0 编号会让工具用错卡。这经过与其他设备注入相同的厂商无关路径（容器看得到宿主机设备时各厂商的写法）；某个厂商算不出宿主机的写法时保留普通的写法。只需要 RDMA 的任务不必特权，见[RDMA](#rdma)。`pid: host`、`cap_add` 仍然拒绝。
 
 ## 给其他应用用的 API、页面与调用
 
@@ -263,7 +306,7 @@ services:
 
 ### calls
 
-`x-gpuworks.calls: true` 让常驻服务可以经平台调用其他应用：它得到平台变量 `GPUWORKS_APPS_URL` 与 `GPUWORKS_APPS_TOKEN`，引用它们需要 `calls`（否则 `APP_VARIABLE_NEEDS_CAPABILITY`）。`calls` 与 `gateway` 互相独立：只有 `calls` 的服务调不了 `/v1` 的模型，只有 `gateway` 的服务调不了其他应用。任务上写 `calls` 报 `APP_RESIDENT_ONLY`：任务执行目前没有节点本地端点。这一版只能是布尔值，不列出要调用的应用：谁能被调用由目标声明的 `api` 决定，调用方能调用任何声明了 API 的实例。
+`x-gpuworks.calls: true` 让服务可以经平台调用其他应用：它得到平台变量 `GPUWORKS_APPS_URL` 与 `GPUWORKS_APPS_TOKEN`，引用它们需要 `calls`（否则 `APP_VARIABLE_NEEDS_CAPABILITY`）。`calls` 与 `gateway` 互相独立：只有 `calls` 的服务调不了 `/v1` 的模型，只有 `gateway` 的服务调不了其他应用。任务也可以写 `calls`，它的每次执行经自己的端点调用，见[任务的节点本地端点](#任务的节点本地端点)。这一版只能是布尔值，不列出要调用的应用：谁能被调用由目标声明的 `api` 决定，调用方能调用任何声明了 API 的实例。
 
 ## 任务的 x-gpuworks.job
 
@@ -275,6 +318,8 @@ services:
 | `network` | 可选，只能是 `host`；`nodes.max` 大于 1 时必填 |
 | `nodes` | 可选，`{min, max}`：一次运行可以跨多少个节点，见[多节点任务](#多节点任务)。不写等于 `{min: 1, max: 1}` |
 | `params` | 可选，参数列表，见下表 |
+| `cancel_grace_seconds` | 可选，整数 1–3600，默认 30：取消时 SIGTERM 到 SIGKILL 之间的秒数，超出范围报 `APP_JOB_CANCEL_GRACE_RANGE`（参数 `value`、`min`、`max`）。任务应当在这段时间里保存检查点并退出 |
+| `rdma` | 可选，布尔，`true` 时容器拿到节点的 RDMA 设备，见[RDMA](#rdma)，需要管理员授予 `rdma` |
 | `result_page` | 可选，常驻服务 [`web.pages`](#webpages) 里展示一次执行结果的页面的 `key`。这个页面必须恰好有一个参数，而且是必填的 `string`：平台把执行 ID（任务里的 `GPUWORKS_JOB_RUN_ID`）填进去，控制台的「查看结果」直接打开 `/apps/open/<实例名>/<key>?<参数>=<执行 ID>`。名字不是已声明的页面报 `APP_JOB_RESULT_PAGE_UNKNOWN`，页面参数不合要求报 `APP_JOB_RESULT_PAGE_PARAMS`。所以应用要按 `GPUWORKS_JOB_RUN_ID` 保存每次执行的结果 |
 
 参数经同名的环境变量传给任务：
@@ -282,12 +327,37 @@ services:
 | 字段 | 说明 |
 |---|---|
 | `name` | 必填，环境变量名 `[A-Z][A-Z0-9_]*`，不能以 `GPUWORKS_` 开头，不能与[多节点任务的 rank 变量](#rank-变量)同名（`APP_PARAM_NAME_RANK_VARIABLE`，任何任务都一样），同一个任务里不能重复 |
-| `type` | 必填，`string`、`int`、`number`、`bool`（`true`/`false`）或 `enum` |
+| `type` | 必填，`string`、`int`、`number`、`bool`（`true`/`false`）、`enum` 或 `model`（平台模型，见[模型参数](#模型参数)；只用于任务的参数，页面参数写它报 `APP_PARAM_MODEL_PAGE`） |
 | `default` | 可选，必须能按 `type` 解析，在 `min`/`max` 范围内，`enum` 时必须是 `options` 之一 |
 | `required` | 可选，布尔。`true` 且没有默认值时，平台的表单必须填写 |
 | `title`、`description` | 可选，`{en, zh}` |
 | `min`、`max` | 可选，只用于 `int` 与 `number`，`min` 不能大于 `max` |
 | `options` | `enum` 必填且只用于 `enum`：非空、不重复的字符串列表 |
+
+### 模型参数
+
+`type: model` 的参数让发起表单选一个平台模型，值是模型 ID（正整数）：
+
+```yaml
+environment:
+  BASE_MODEL: ${BASE_MODEL_PATH:-./models/base}
+x-gpuworks:
+  job:
+    params:
+      - name: BASE
+        type: model
+        required: true
+        title: {en: "Base model", zh: "基础模型"}
+```
+
+- 平台把模型的目录**只读**挂进容器的 `/gpuworks/models/<参数名>`（上例为 `/gpuworks/models/BASE`），并设置三个变量：`<参数名>`（模型 ID）、`<参数名>_PATH`（挂载路径）、`<参数名>_NAME`（模型名）。文件里可以引用其中任意一个（`${BASE_PATH:-./models/base}`），引用哪一个都算用到了这个参数，默认值随意写（只给不经平台的 `docker compose run` 用）；三个变量不论文件写没写都在容器的环境里。不选模型（非必填）时三个都为空，不挂载。
+- 模型参数不能写 `default`（`APP_PARAM_MODEL_FIELD`）、`min`/`max`、`options`；另一个参数不能取 `<参数名>_PATH`、`<参数名>_NAME` 这两个名字（`APP_PARAM_MODEL_VARIABLE`）；字符串形式的命令里不能引用这些变量（`APP_COMMAND_PARAM`）。
+- 执行的每个 rank 的节点都必须**已经**能读到模型的文件：在节点的本地存储里，或在节点挂着的共享存储上（nfs_cache 存储要已经在节点缓存里），判断规则与部署读模型的相同。读不到时回 409 `APP_JOB_MODEL_NOT_PRESENT`（`reason` 是模型库的位置原因），模型不存在 404 `APP_JOB_MODEL_NOT_FOUND`。**任务执行从不下载或复制模型**：请管理员先把模型放到那里。发起表单的 `model_params` 列出可选的模型，带上 `?model=<参数>:<ID>` 时标出读不到它的节点（`reason` `model`）。
+- 执行记录它用的模型（每个 rank：模型 ID、当时的名字、节点上的路径、文件的修订），在执行的 `models` 里给出；模型之后被删除也不影响这条记录。节点上目录不在了时执行以 `APP_JOB_MODEL_MOUNT_FAILED` 失败。需要节点的 agent 有 `apps.jobs.models` 能力。
+
+### RDMA
+
+单节点任务要用 RDMA（例如测 IB 带宽）而不想要整个特权容器时，写 `x-gpuworks.job.rdma: true`：容器得到 `/dev/infiniband`、不受限的 memlock 和 `IPC_LOCK` 权限，与主机 RDMA 网络上多节点执行的 rank 得到的一样（同一份选项），不需要 `privileged`。它需要管理员授予 `rdma`。只有 docker 与 nerdctl 这样带这些选项的运行时生效。
 
 ## 多节点任务
 
@@ -359,8 +429,9 @@ compose 文件里的变量只接受两种写法：`${NAME}` 和 `${NAME:-默认�
 | `GPUWORKS_GATEWAY_PORT` | 模型网关在节点上的端口 | `gateway: true` |
 | `GPUWORKS_APPS_URL` | 调用其他应用的地址：节点本地端点下的 `http://127.0.0.1:<端口>/apps`，没有结尾的 `/`；不经平台时为空（写 `${GPUWORKS_APPS_URL:-}`），表示没有平台、不调用 | `calls: true` |
 | `GPUWORKS_APPS_TOKEN` | 调用其他应用用的 token（`gwapps_` 加 64 位十六进制），每个实例每一代一个；不经平台时为空 | `calls: true` |
-| `GPUWORKS_PLATFORM_URL` | 管理自己实例任务执行的平台 API：节点本地端点下的 `http://127.0.0.1:<端口>/platform`；不经平台时为空 | `platform: [jobs]` |
-| `GPUWORKS_PLATFORM_TOKEN` | 平台 API 用的 token（`gwplat_` 加 64 位十六进制），每个实例每一代一个；不经平台时为空 | `platform: [jobs]` |
+| `GPUWORKS_PLATFORM_URL` | 平台 API：节点本地端点下的 `http://127.0.0.1:<端口>/platform`；不经平台时为空 | `platform` |
+| `GPUWORKS_PLATFORM_TOKEN` | 平台 API 用的 token（`gwplat_` 加 64 位十六进制），常驻服务每个实例每一代一个，任务每次执行一个；不经平台时为空 | `platform` |
+| `GPUWORKS_CONSOLE_URL` | 控制台的外部地址，以服务器所知为准：运行它的节点安装时记下的服务器地址（如 `https://gpu.example.com`，没有结尾的 `/`）；服务器不知道时（例如服务器拨入的节点）为空，不经平台时也为空。端口模式的应用可以用它链接到控制台的页面（如登记模型返回的 `deploy_path`）。值在容器创建时代入 | 无 |
 | `GPUWORKS_APP_DATA` | 应用共用的数据目录 | 只能作 `volumes` 的源 |
 | `GPUWORKS_INSTANCE_DATA` | 实例自己的数据目录 | 只能作 `volumes` 的源 |
 
@@ -427,16 +498,40 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 
 - **数据目录**：`${GPUWORKS_APP_DATA}` 与 `${GPUWORKS_INSTANCE_DATA}` 取这个实例的值，与它的常驻服务绑定的是同一个目录，所以常驻服务能看到任务写下的结果。实例数据在本地存储上时，任务只能在实例所在的节点上运行。
 - **参数**：表单给的值（没给的取声明的默认值）代入文件里的 `${参数名}`，并且每个参数都以同名环境变量出现在容器里，不论文件的 `environment` 有没有写它。
-- **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；`GPUWORKS_GPU_INDEXES` 是分给它的卡在宿主机上的编号（逗号分隔，顺序就是容器里看到的顺序，所以应用能报出与控制台一致的卡号），`GPUWORKS_NODE_NAME` 是节点名，`GPUWORKS_RESULT_FILE` 是[结果文件](#结果文件)的路径；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
+- **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；`GPUWORKS_GPU_INDEXES` 是分给它的卡在宿主机上的编号（逗号分隔，顺序就是容器里看到的顺序，所以应用能报出与控制台一致的卡号），`GPUWORKS_NODE_NAME` 是节点名，`GPUWORKS_RESULT_FILE` 是[结果文件](#结果文件)的路径，`GPUWORKS_PROGRESS_FILE` 是[进度文件](#进度文件)的路径（与结果文件在同一个每次执行、每个 rank 各自的目录 `/run/gpuworks-result` 里），模型参数各有 `<参数名>`、`<参数名>_PATH`、`<参数名>_NAME`；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
 - **GPU**：平台把选定的空闲卡独占分给它，按节点厂商的方式注入设备。文件里的设备声明（`deploy.resources.reservations.devices`、`gpus`、`devices`、`runtime`）被忽略。任务只能使用分给它的卡。`gpus.min: 0` 的任务可以不选卡：这样的执行不占卡、不注入任何设备，也能在没有 GPU 的节点上运行；选了卡就照常独占。
 - **网络**：`x-gpuworks.job.network: host` 时使用节点的主机网络，否则使用容器运行时的默认网络。
 - **共享内存**：服务写了 `shm_size` 就按它设置容器的 `/dev/shm`。
 - **多节点**：`nodes.max` 大于 1 的任务可以跨节点运行，见[多节点任务](#多节点任务)；每个节点上各运行一个容器，代入各自的 rank 值。
 - **退出码**：退出码就是结果，0 为成功，其他为失败（`APP_JOB_EXITED`，带 `exit_code`）；因内存超限被杀是 `APP_JOB_OOM_KILLED`。没有健康检查，平台也不重启它。
-- **取消**：平台向容器的主进程发 SIGTERM，等 30 秒后发 SIGKILL。要在取消时保存进度，处理 SIGTERM 并在 30 秒内退出；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。
+- **取消**：平台向容器的主进程发 SIGTERM，等任务的 `cancel_grace_seconds`（默认 30 秒）后发 SIGKILL。要在取消时保存检查点，处理 SIGTERM 并在宽限期内退出（退出后执行为 `canceled`）；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。执行的 `cancel_grace_seconds` 给出它的宽限期（创建时的值）。
+- **等卡**：带 `wait` 发起的执行在卡拿不到时等待，见[等卡](#等卡)。
+- **进度**：任务可以把进度写进 `$GPUWORKS_PROGRESS_FILE`，见[进度文件](#进度文件)。
+- **模型**：`type: model` 的参数把选的模型只读挂进容器，见[模型参数](#模型参数)。
+- **端点**：声明了 `gateway`、`calls`、`platform` 的任务每次执行有自己的节点本地端点，见[任务的节点本地端点](#任务的节点本地端点)。
+- **日志**：容器退出后节点把它日志的最后 10 MiB 存进 agent 的状态目录、再删掉容器（退出的容器会钉住旧镜像），之后控制台与平台 API 的日志接口读存下的日志；存下的日志随执行删除。存日志失败时容器保留到执行删除。
 - **结果**：详细结果写进数据目录，按 `GPUWORKS_JOB_RUN_ID` 命名，由应用自己的页面展示；任务声明了 `result_page` 时，控制台的「查看结果」直接打开展示这一次执行的页面。平台记录退出码、容器日志（日志在任务执行被删除之前一直可读），以及任务写的[结果文件](#结果文件)。
 - **特权**：服务写了 `privileged: true` 且被授权时容器以特权模式运行，见[特权容器](#特权容器)。
-- 要访问已部署模型的任务（`x-gpuworks.gateway: true`）暂时还不能在平台上运行。
+- **控制台地址**：`${GPUWORKS_CONSOLE_URL}` 是控制台的外部地址（未知时为空），见[变量](#变量)。
+
+## 进度文件
+
+任务运行时可以把进度写进 `$GPUWORKS_PROGRESS_FILE`（与结果文件同一个目录里的 `progress.json`；不经平台时这个变量为空），每次**整个**重写（先写临时文件再改名）：
+
+```json
+{"schema": 1, "step": 120, "total": 1000, "eta_seconds": 340,
+ "message": {"en": "Epoch 2 of 8", "zh": "第 2 轮，共 8 轮"},
+ "metrics": [{"name": "loss", "value": 1.23, "unit": ""}]}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `schema` | 必填，`1` |
+| `step`、`total`、`eta_seconds` | 可选，非负整数：做到第几步、一共几步、估计还要几秒 |
+| `message` | 可选，`{en, zh}`，`en` 必填 |
+| `metrics` | 可选，至多 8 个 `{name, value, unit}`（`name`、`value` 必填） |
+
+文件至多 4 KiB，每个字符串至多 128 字节，不认识的键一律拒绝；JSON Schema 见 [app-progress.schema.json](app-progress.schema.json)。节点在文件的修改时间变化时读它，至多每 5 秒一次，内容变了才上报；平台校验后只保留每个 rank **最近的一份**（不留历史：曲线请应用自己保存），在执行的 `progress_detail`（rank 0 的）与 `ranks[].progress_detail` 里给出，带 `updated_at`。不合格的文件被忽略，上一份保留；执行结束后不再更新。执行的 `progress` 字段仍然只是拉镜像的进度。
 
 ## 结果文件
 
@@ -588,7 +683,7 @@ gpuworks app lint DIR
 | `APP_PROFILES_WITHOUT_JOB`、`APP_JOB_WITHOUT_PROFILES`、`APP_PROFILES_INVALID` | 任务的两个标记只有一个、`profiles` 为空 |
 | `APP_PORTS_NOT_RESIDENT`、`APP_PORTS_WITHOUT_WEB`、`APP_PORTS_SHAPE` | `ports` 写在任务上、常驻服务没有 `web`、不是唯一接受的写法 |
 | `APP_DEVICES_ON_RESIDENT`、`APP_DEPLOY_UNSUPPORTED` | 常驻服务带设备声明、`deploy` 里有设备预留以外的内容 |
-| `APP_RESIDENT_ONLY` | 任务上写了 `web`、`sandbox`、`api`、`calls` 或 `platform` |
+| `APP_RESIDENT_ONLY` | 任务上写了 `web`、`sandbox` 或 `api` |
 | `APP_PLATFORM_EMPTY`、`APP_PLATFORM_MEMBER_UNKNOWN`、`APP_PLATFORM_MEMBER_DUPLICATE` | `platform` 为空列表、列了不认识的平台 API（参数 `member`、`allowed`）、列了两次 |
 | `APP_COMMAND_EMPTY`、`APP_COMMAND_QUOTE`、`APP_COMMAND_BACKSLASH`、`APP_COMMAND_SHELL_OPERATOR` | 命令为空、引号未闭合、末尾是反斜杠、未加引号的 shell 运算符 |
 | `APP_COMMAND_PARAM`、`APP_COMMAND_DEFAULT` | 字符串命令里引用了任务参数、变量默认值会被分词 |
@@ -605,6 +700,8 @@ gpuworks app lint DIR
 | `APP_NODES_NEED_HOST_NETWORK` | `nodes.max` 大于 1 却没有写 `network: host` |
 | `APP_RANK_VARIABLE_SINGLE_NODE`、`APP_RANK_DEFAULT` | 常驻服务或单节点任务引用了 rank 变量；`NNODES` 的默认值不是 `1` 或 `NODE_RANK` 的不是 `0` |
 | `APP_PARAM_NAME_RANK_VARIABLE` | 参数取了 rank 变量的名字 |
+| `APP_JOB_CANCEL_GRACE_RANGE` | `cancel_grace_seconds` 不在 1–3600 之内（参数 `value`、`min`、`max`） |
+| `APP_PARAM_MODEL_FIELD`、`APP_PARAM_MODEL_VARIABLE`、`APP_PARAM_MODEL_PAGE` | 模型参数写了 `default`（参数 `param`、`field`）、另一个参数取了模型参数派生的变量名（参数 `param`、`variable`）、页面参数写了 `type: model` |
 | `APP_JOB_RESULT_PAGE_UNKNOWN`、`APP_JOB_RESULT_PAGE_PARAMS` | `result_page` 不是常驻服务 `web.pages` 里的页面、那个页面不是恰好一个必填的 `string` 参数（参数 `job`、`page`） |
 | `APP_SHM_SIZE_INVALID`、`APP_SHM_SIZE_RANGE` | `shm_size` 不是 compose 的大小写法、为 0 或超过 64 GiB |
 | `APP_PARAM_NAME`、`APP_PARAM_NAME_RESERVED`、`APP_PARAM_DUPLICATE`、`APP_PARAM_TYPE` | 参数名不合规则、以 `GPUWORKS_` 开头、重复，类型不对 |
@@ -616,4 +713,4 @@ gpuworks app lint DIR
 | `APP_VARIABLE_NEEDS_CAPABILITY`、`APP_DATA_VARIABLE_PLACEMENT` | 平台变量缺它需要的能力、数据目录变量用在 `volumes` 的源以外 |
 | `APP_VARIABLE_UNDECLARED`、`APP_VARIABLE_IN_RESIDENT` | 任务用了没声明的变量、常驻服务用了平台变量以外的变量 |
 
-平台代入取值时（`Resolve`）另有：`APP_SERVICE_UNKNOWN`（没有这个服务）、`APP_PARAM_UNKNOWN`（没有这个参数；常驻服务不收参数）、`APP_PARAM_REQUIRED`（必填参数没给值）、`APP_PARAM_VALUE`、`APP_PARAM_VALUE_RANGE`、`APP_PARAM_VALUE_OPTION`（参数值不能按类型解析、超出范围、不在选项里），以及 `APP_PLATFORM_VALUE_MISSING`（服务用到的平台变量没有值）。
+平台代入取值时（`Resolve`）另有：`APP_SERVICE_UNKNOWN`（没有这个服务）、`APP_PARAM_UNKNOWN`（没有这个参数；常驻服务不收参数）、`APP_PARAM_REQUIRED`（必填参数没给值）、`APP_PARAM_VALUE`、`APP_PARAM_VALUE_RANGE`、`APP_PARAM_VALUE_OPTION`（参数值不能按类型解析、超出范围、不在选项里；模型参数的值不是正整数 ID 也是 `APP_PARAM_VALUE`），以及 `APP_PLATFORM_VALUE_MISSING`（服务用到的平台变量没有值）。
