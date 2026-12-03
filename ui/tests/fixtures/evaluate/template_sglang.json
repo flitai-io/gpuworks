@@ -379,6 +379,13 @@
           "compatible": true,
           "engine": "sglang",
           "engine_version": "0.5.19"
+        },
+        {
+          "image": "gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "sglang",
+          "engine_version": "0.5.23"
         }
       ]
     },
