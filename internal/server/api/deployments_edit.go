@@ -234,6 +234,9 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err := deployment.ValidateHealthCheckThreshold(req); err != nil {
 		return bad(err)
 	}
+	if err := deployment.ValidateRequestedMountFields(req.ContainerOverrides, dep, "deployment."); err != nil {
+		return bad(err)
+	}
 	if err := a.deployments().ValidateMountModels(req); err != nil {
 		return bad(err)
 	}
