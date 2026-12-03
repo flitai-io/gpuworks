@@ -43,8 +43,9 @@ const (
 	CapGPUs = "gpus"
 	// CapMultiNode: a job may span several nodes (x-gpuworks.job.nodes).
 	CapMultiNode = "multi_node"
-	// CapHostNetwork: a job asks for the node's network
-	// (x-gpuworks.job.network: host).
+	// CapHostNetwork: a job runs on the node's network: it asks for it
+	// (x-gpuworks.job.network: host) or declares gateway, calls or platform,
+	// whose node-local endpoint only the node's network reaches.
 	CapHostNetwork = "host_network"
 	// CapAPI: the resident service offers APIs to other apps
 	// (x-gpuworks.api).
@@ -158,7 +159,7 @@ func (s *Spec) declared() map[string]bool {
 			if job.MultiNode() {
 				out[CapMultiNode] = true
 			}
-			if job.Network == NetworkHost {
+			if svc.JobHostNetwork() {
 				out[CapHostNetwork] = true
 			}
 			if job.RDMA {

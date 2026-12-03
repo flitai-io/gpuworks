@@ -317,7 +317,7 @@ A job is an app's run-to-completion service (see [the app format](../reference/a
 - `gpu_indexes` are the node's cards to use, at least `gpus.min` of them and none twice (otherwise 400 `APP_JOB_GPUS_INVALID`); a job whose cards are optional may give `[]` (CPU only: no card held, no device injected) or the cards it wants. The cards are checked again when the run is committed, in the transaction that claims them: one no longer idle answers 409 `APP_JOB_CARD_BUSY`, with the card and why (`instance`, `job`, `foreign`, `unusable`, `missing`). Of two requests for one card at once exactly one succeeds.
 - `wait: {"timeout_seconds": N}` (1–86400) makes a run whose cards cannot be had now wait for them instead of answering 409, see [Waiting for cards](#等卡) below.
 - When the job has a model parameter its value is a model ID, see [Models as input](#模型作为输入).
-- A job that declares `gateway`, `calls` or `platform` gets, for each run, an endpoint of its own on the node (model gateway, calling apps, platform API); the node's agent must support it (otherwise 409 `APP_JOB_NODE_INELIGIBLE` with `reason` `agent`).
+- A job that declares `gateway`, `calls` or `platform` gets, for each run, an endpoint of its own on the node (model gateway, calling apps, platform API); the node's agent must support it (otherwise 409 `APP_JOB_NODE_INELIGIBLE` with `reason` `agent`). The endpoint is on the node's loopback, so such a job always runs in the host network, whether or not the file writes `network: host`; its capability list shows `host_network` for that reason.
 
 Inference placement does not see the cards a job run holds; the moment the run ends (succeeded, failed or canceled) they are free again.
 
@@ -429,7 +429,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
 <!-- translation-source-sha256: dd6c1114326fad5c31cfa3d1f9706a0dc3e4e0935975b8952b5a99245206bad4 ## Run a job -->
 <!-- translation-source-sha256: ba30208df786a766aa90f573f650636e43d4ce5d7f1e3865ec4f453ea15a1a9e ### Choose the node and the cards -->
-<!-- translation-source-sha256: 459382698e97c82e1e95270d463ec0760bc95bd450a264d8087b98ee472c6297 ### Start it -->
+<!-- translation-source-sha256: 73cbfea86ca6de9b26b22320bb568accf00d324ec32c98c71e5080b47ec6ef29 ### Start it -->
 <!-- translation-source-sha256: 7e7d78b3f89955fb5cf646028f6c2bb8a46f6fc9571f57c0a19baa6eaf442896 ### Cards by rule, vendors and memory -->
 <!-- translation-source-sha256: 73efda05ff52bbec97ec1834da387b18b275bae45c356be452e7d6fcff0b2124 ### Waiting for cards -->
 <!-- translation-source-sha256: 67423dd896424d964b9c1689362801ce5c4d093b5437bb7185cddd500dcf154b ### Progress -->

@@ -175,7 +175,7 @@ What an app file asks of the platform is read from the file as a closed list of 
 | `data` | No | The top level has `x-gpuworks.data` |
 | `gpus` | No | The app has jobs (a job run holds its cards exclusively) |
 | `multi_node` | No | A job's `nodes.max` is above 1 |
-| `host_network` | No | A job writes `network: host` (the resident service always runs in the host network) |
+| `host_network` | No | A job runs in the host network: it writes `network: host`, or declares `gateway`, `calls` or `platform` (see [A job's node-local endpoint](#任务的节点本地端点); the resident service always runs in the host network) |
 | `api` | No | The resident service declares `x-gpuworks.api` |
 | `pages` | No | The resident service declares `x-gpuworks.web.pages` |
 
@@ -229,7 +229,7 @@ Errors: a `source_path` that breaks the rules is 400 `APP_MODEL_SOURCE_INVALID` 
 
 ### A Job's Node-Local Endpoint
 
-A job that declares `gateway`, `calls` or `platform` gets, for each run, an endpoint of its own on the node of each of its ranks: its port is allocated from the apps' port range for the run and released when the run (that rank) ends. The run gets the variables the resident service gets, with the same names and meanings: `GPUWORKS_GATEWAY_URL`, `GPUWORKS_GATEWAY_KEY`, `GPUWORKS_GATEWAY_PORT` (and `OPENAI_BASE_URL`, `OPENAI_API_KEY`), `GPUWORKS_APPS_URL`, `GPUWORKS_APPS_TOKEN`, `GPUWORKS_PLATFORM_URL`, `GPUWORKS_PLATFORM_TOKEN`, each with a value only when the matching capability is declared. The tokens and the gateway key are derived from the server's master secret by run ID (the gateway key starts with `sk-gwjob-`) and are valid only while the run has not ended and the request comes from the node of one of its ranks; they stop working the moment the run ends. The run acts as its instance: calling a model uses the instance's gateway key for usage (recorded as `app:<instance name>`, as for a resident service), and calling the platform API acts on the instance only. A job like this cannot be placed on a node whose agent does not support it (no `apps.jobs.endpoint` capability): `APP_JOB_NODE_INELIGIBLE` with `reason` `agent`.
+A job that declares `gateway`, `calls` or `platform` gets, for each run, an endpoint of its own on the node of each of its ranks: its port is allocated from the apps' port range for the run and released when the run (that rank) ends. The run gets the variables the resident service gets, with the same names and meanings: `GPUWORKS_GATEWAY_URL`, `GPUWORKS_GATEWAY_KEY`, `GPUWORKS_GATEWAY_PORT` (and `OPENAI_BASE_URL`, `OPENAI_API_KEY`), `GPUWORKS_APPS_URL`, `GPUWORKS_APPS_TOKEN`, `GPUWORKS_PLATFORM_URL`, `GPUWORKS_PLATFORM_TOKEN`, each with a value only when the matching capability is declared. The tokens and the gateway key are derived from the server's master secret by run ID (the gateway key starts with `sk-gwjob-`) and are valid only while the run has not ended and the request comes from the node of one of its ranks; they stop working the moment the run ends. The endpoint listens on the node's loopback (`http://127.0.0.1:<port>`), which only a container in the host network reaches, so the platform always runs such a job in the host network, whether or not the file writes `network: host`; `gpuworks app lint` prints a note (`note:`) for a job that does not, which is not a problem. The run acts as its instance: calling a model uses the instance's gateway key for usage (recorded as `app:<instance name>`, as for a resident service), and calling the platform API acts on the instance only. A job like this cannot be placed on a node whose agent does not support it (no `apps.jobs.endpoint` capability): `APP_JOB_NODE_INELIGIBLE` with `reason` `agent`.
 
 ### Waiting for Cards
 
@@ -517,7 +517,7 @@ Each time the platform runs a job (a **job run**) it does so for an app instance
 - **Parameters**: the form's values (a parameter left out takes its declared default) are substituted for `${NAME}` in the file, and every parameter is also an environment variable of its own name in the container, whether or not the file's `environment` names it.
 - **Environment the platform adds**: `GPUWORKS_JOB_RUN_ID` is the job run's ID, for naming what the job writes into the data directory; `GPUWORKS_GPU_INDEXES` are the host indexes of its cards (comma-separated, in the order the container sees them, so the app reports the card numbers the console shows), `GPUWORKS_NODE_NAME` is the node's name, `GPUWORKS_RESULT_FILE` is the path of the [result file](#结果文件) and `GPUWORKS_PROGRESS_FILE` the path of the [progress file](#进度文件) (in the same per-run, per-rank directory `/run/gpuworks-result` as the result file), and each model parameter has `<parameter name>`, `<parameter name>_PATH` and `<parameter name>_NAME`; the node's proxy (`HTTP_PROXY` and the others, `NO_PROXY` always holding the loopback) and `TZ` are set as well. The card visibility variables (`CUDA_VISIBLE_DEVICES`, `ASCEND_VISIBLE_DEVICES` and the like) are set by the platform for the node's vendor; the container sees only the cards it was given.
 - **GPUs**: the platform gives the job the chosen idle cards exclusively and injects the devices as the node's vendor needs. The file's device declarations (`deploy.resources.reservations.devices`, `gpus`, `devices`, `runtime`) are ignored. A job uses only the cards it was given. A job with `gpus.min: 0` may be run with no card: such a run holds none, gets no device, and can run on a node without a GPU; cards picked are held exclusively as usual.
-- **Network**: with `x-gpuworks.job.network: host` the job uses the node's host network, otherwise the container runtime's default network.
+- **Network**: with `x-gpuworks.job.network: host` the job uses the node's host network, otherwise the container runtime's default network; a job that declares `gateway`, `calls` or `platform` uses the host network whether or not it writes `network: host`, because its [node-local endpoint](#任务的节点本地端点) is on the node's loopback.
 - **Shared memory**: when the service writes `shm_size`, the container's `/dev/shm` is set to it.
 - **Several nodes**: a job whose `nodes.max` is above 1 may run across nodes, see [Multi-Node Jobs](#多节点任务); one container runs on each node, with its own rank values substituted.
 - **Exit code**: the exit code is the result: 0 succeeds, anything else fails (`APP_JOB_EXITED`, with `exit_code`); a job killed for running out of memory is `APP_JOB_OOM_KILLED`. There is no health probe, and the platform does not restart it.
@@ -675,7 +675,7 @@ Every platform variable takes the default written in the file, and the data dire
 gpuworks app lint DIR
 ```
 
-Reads `DIR/compose.yaml` (or `compose.yml`) and lists every problem at once, one per line as `file:line:column: YAML path: code: message`, in the order they appear in the file; for a valid app it prints a summary and a note for each key the platform ignores. It exits 0 for a valid app, 1 when the file has problems, and 2 when the directory does not exist or holds no compose file. See the [CLI Reference](cli.md#gpuworks-app).
+Reads `DIR/compose.yaml` (or `compose.yml`) and lists every problem at once, one per line as `file:line:column: YAML path: code: message`, in the order they appear in the file; for a valid app it prints a summary and a note (`note:`) for each key the platform ignores and for each job the platform runs in the host network without `network: host`. It exits 0 for a valid app, 1 when the file has problems, and 2 when the directory does not exist or holds no compose file. See the [CLI Reference](cli.md#gpuworks-app).
 
 ## Problem Codes
 
@@ -745,10 +745,10 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
 <!-- translation-source-sha256: dabc09a292f5d000c6b015857e09c5dfc4bb414a1ba099d6ab5b525cd1456bf0 ## Service x-gpuworks -->
-<!-- translation-source-sha256: edcf930de1658d4a6da8393a0a4cae0fb903025b40d826b374716323b0f943da ## Permissions -->
+<!-- translation-source-sha256: 14a006ec119506030ad54eb58303915d4a99a842a867aa36ac6281d2260aa85c ## Permissions -->
 <!-- translation-source-sha256: 46e59cf8ed44f998227d49eaaa9543901a0c87d6784e068f32b77904458c379a ## Platform API -->
 <!-- translation-source-sha256: bd6cf378481bc2f52db26ce18159060a91c8c7623e7d2094b18349b7c6f5a357 ### Registering a Model -->
-<!-- translation-source-sha256: bc033d5fd8d4cc30444a32667fd1c2d647beacb974926c06d20c405a7dfec0ff ### A Job's Node-Local Endpoint -->
+<!-- translation-source-sha256: 1e1221792adbbfcdd609707405e530b568f1784743794c91d6b7b73948bb1b3b ### A Job's Node-Local Endpoint -->
 <!-- translation-source-sha256: 5d208ce64afa54c8ed4163d2463a6d9f29183ca21fb412549a2914bf2c48e8d1 ### Waiting for Cards -->
 <!-- translation-source-sha256: 8e3ba58cc5a5dcfd111fcd5e0a837c9eeffd7ef57a5776747aacf0065b463e3f ## Privileged Containers -->
 <!-- translation-source-sha256: a0eb82dfd994f918c7f0c8747d74ad8bd8ee538710ab1d8706bbecca56603e8b ## APIs, Pages and Calls for Other Apps -->
@@ -764,10 +764,10 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 7d4ccb7a661e5f2988ad7f7aca2729a2bee7664e5a742c9400d5668c468efced ## Variables -->
 <!-- translation-source-sha256: a50c441ebd917ed725fe053f0aacb8047e48809c9354db70122326c8bc462f9b ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
-<!-- translation-source-sha256: 6ee94323f93a5d39e689bdf2e4dc0869ee1120dba34b5d3f40a3e9925662aa46 ## How a Job Runs on the Platform -->
+<!-- translation-source-sha256: d6ffd19f0e6874901342db2c6fd6a41d5a0ad3e57091cdf9a7a04c773899f3a2 ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: 2652d54a0e0fec1e370395512d63aed163efcd0ef5deb47bb2c54ca1cd7f658f ## Progress File -->
 <!-- translation-source-sha256: 39cd41d65c9fdf44f5a6cca2703f6a1941241391070baffa126b445338e76a99 ## Result File -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
-<!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
+<!-- translation-source-sha256: d8e4027533bf87c87830490ecfe78d5496d83a7436dc663fd4b7df6ea3494019 ## Checking: gpuworks app lint -->
 <!-- translation-source-sha256: 093c6f3e86f271ae1f4156f23a10bbea4a374909c4e090b4e3f87df7e142ecbf ## Problem Codes -->

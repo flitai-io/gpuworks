@@ -233,6 +233,12 @@ func TestATrainingRunEndToEnd(t *testing.T) {
 	container := proto.AppJobContainerPrefix + run.ID
 	r.env.Eventually(t, 30*time.Second, func() bool { return r.get(t, run.ID).State == proto.AppJobRunning })
 	ws, _ := r.started(container)
+	// The test reaches the endpoint from the host, where the fake runtime
+	// puts every container; a real container reaches the node's loopback
+	// only on the host network, which the file does not ask for.
+	if !ws.HostNetwork {
+		t.Fatalf("a job with an endpoint is not on the host network: %+v", ws)
+	}
 	if !slices.Contains(ws.Mounts, runtime.Mount{Source: base, Target: "/gpuworks/models/BASE", ReadOnly: true}) ||
 		ws.Env["BASE_PATH"] != "/gpuworks/models/BASE" || ws.Env["BASE_NAME"] != "base" || !slices.Contains(ws.Cmd, "/gpuworks/models/BASE") {
 		t.Fatalf("workload = %+v", ws)

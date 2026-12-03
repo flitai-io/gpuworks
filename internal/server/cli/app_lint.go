@@ -44,8 +44,9 @@ func appLint(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage:\n"+appUsage+`
 
 Reads DIR/compose.yaml (or compose.yml) and prints every problem with its
-place in the file, its code and an explanation, then the keys that are
-accepted but ignored on the platform. Exits 0 when the app is valid, 1 when it
+place in the file, its code and an explanation, then notes: the keys that
+are accepted but ignored on the platform, and the jobs the platform runs on
+the host network without network: host. Exits 0 when the app is valid, 1 when it
 has problems, 2 when DIR cannot be read.`)
 	}
 	if err := fs.Parse(args); err != nil {
@@ -96,12 +97,33 @@ has problems, 2 when DIR cannot be read.`)
 	if spec.Version != "" || spec.Requires.Platform != "" {
 		fmt.Fprintf(stdout, "version: %s; requires platform: %s\n", orNone(spec.Version), orNone(spec.Requires.Platform))
 	}
-	for _, s := range spec.Services {
+	for i := range spec.Services {
+		s := &spec.Services[i]
 		for _, path := range s.IgnoredOnPlatform {
 			fmt.Fprintf(stdout, "note: %s: accepted, ignored on the platform: %s\n", path, appspec.IgnoredReason(path))
 		}
+		if s.JobHostNetwork() && s.Job.Network != appspec.NetworkHost {
+			fmt.Fprintf(stdout, "note: services.%s.x-gpuworks.job: runs on the host network on the platform: the job declares %s, "+
+				"whose node-local endpoint (http://127.0.0.1:<port>) only the node's network reaches\n", s.Name, endpointUses(s))
+		}
 	}
 	return 0
+}
+
+// endpointUses names what service s declares that the node-local endpoint
+// serves: gateway, calls, platform.
+func endpointUses(s *appspec.Service) string {
+	var uses []string
+	if s.Gateway {
+		uses = append(uses, "gateway")
+	}
+	if s.Calls {
+		uses = append(uses, "calls")
+	}
+	if len(s.Platform) > 0 {
+		uses = append(uses, "platform")
+	}
+	return strings.Join(uses, ", ")
 }
 
 func plural(n int, one, many string) string {

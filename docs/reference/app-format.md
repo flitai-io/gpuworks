@@ -175,7 +175,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 | `data` | 否 | 顶层有 `x-gpuworks.data` |
 | `gpus` | 否 | 有任务（任务执行独占它拿到的卡） |
 | `multi_node` | 否 | 有任务的 `nodes.max` 大于 1 |
-| `host_network` | 否 | 有任务写了 `network: host`（常驻服务总在主机网络里） |
+| `host_network` | 否 | 有任务在主机网络里运行：写了 `network: host`，或声明了 `gateway`、`calls`、`platform`（见[任务的节点本地端点](#任务的节点本地端点)；常驻服务总在主机网络里） |
 | `api` | 否 | 常驻服务声明 `x-gpuworks.api` |
 | `pages` | 否 | 常驻服务声明 `x-gpuworks.web.pages` |
 
@@ -229,7 +229,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 ### 任务的节点本地端点
 
-声明了 `gateway`、`calls` 或 `platform` 的任务，每次执行在它的每个 rank 的节点上得到一个自己的节点本地端点：端口从应用端口范围里为这次执行分配，执行（那个 rank）结束即释放。执行得到的变量与常驻服务的同名同义：`GPUWORKS_GATEWAY_URL`、`GPUWORKS_GATEWAY_KEY`、`GPUWORKS_GATEWAY_PORT`（以及 `OPENAI_BASE_URL`、`OPENAI_API_KEY`）、`GPUWORKS_APPS_URL`、`GPUWORKS_APPS_TOKEN`、`GPUWORKS_PLATFORM_URL`、`GPUWORKS_PLATFORM_TOKEN`，各在声明了对应能力时才有值。token 与网关 key 都从服务器的主密钥按执行 ID 派生（网关 key 以 `sk-gwjob-` 开头），只在这次执行没结束、请求来自它某个 rank 所在的节点时有效，执行结束后立即失效。执行以它的实例的身份行事：调用模型用实例的网关 key 记用量（与常驻服务一样记为 `app:<实例名>`），调用平台 API 只作用于实例自己。节点的 agent 不支持（没有 `apps.jobs.endpoint` 能力）时，这样的任务不能放在那个节点上（`APP_JOB_NODE_INELIGIBLE`，`reason` `agent`）。
+声明了 `gateway`、`calls` 或 `platform` 的任务，每次执行在它的每个 rank 的节点上得到一个自己的节点本地端点：端口从应用端口范围里为这次执行分配，执行（那个 rank）结束即释放。执行得到的变量与常驻服务的同名同义：`GPUWORKS_GATEWAY_URL`、`GPUWORKS_GATEWAY_KEY`、`GPUWORKS_GATEWAY_PORT`（以及 `OPENAI_BASE_URL`、`OPENAI_API_KEY`）、`GPUWORKS_APPS_URL`、`GPUWORKS_APPS_TOKEN`、`GPUWORKS_PLATFORM_URL`、`GPUWORKS_PLATFORM_TOKEN`，各在声明了对应能力时才有值。token 与网关 key 都从服务器的主密钥按执行 ID 派生（网关 key 以 `sk-gwjob-` 开头），只在这次执行没结束、请求来自它某个 rank 所在的节点时有效，执行结束后立即失效。端点监听在节点的回环地址上（`http://127.0.0.1:<端口>`），只有主机网络里的容器连得到，所以平台总在主机网络里运行这样的任务，不论文件写没写 `network: host`；`gpuworks app lint` 对没写的任务打印一条说明（`note:`），不算问题。执行以它的实例的身份行事：调用模型用实例的网关 key 记用量（与常驻服务一样记为 `app:<实例名>`），调用平台 API 只作用于实例自己。节点的 agent 不支持（没有 `apps.jobs.endpoint` 能力）时，这样的任务不能放在那个节点上（`APP_JOB_NODE_INELIGIBLE`，`reason` `agent`）。
 
 ### 等卡
 
@@ -517,7 +517,7 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 - **参数**：表单给的值（没给的取声明的默认值）代入文件里的 `${参数名}`，并且每个参数都以同名环境变量出现在容器里，不论文件的 `environment` 有没有写它。
 - **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；`GPUWORKS_GPU_INDEXES` 是分给它的卡在宿主机上的编号（逗号分隔，顺序就是容器里看到的顺序，所以应用能报出与控制台一致的卡号），`GPUWORKS_NODE_NAME` 是节点名，`GPUWORKS_RESULT_FILE` 是[结果文件](#结果文件)的路径，`GPUWORKS_PROGRESS_FILE` 是[进度文件](#进度文件)的路径（与结果文件在同一个每次执行、每个 rank 各自的目录 `/run/gpuworks-result` 里），模型参数各有 `<参数名>`、`<参数名>_PATH`、`<参数名>_NAME`；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
 - **GPU**：平台把选定的空闲卡独占分给它，按节点厂商的方式注入设备。文件里的设备声明（`deploy.resources.reservations.devices`、`gpus`、`devices`、`runtime`）被忽略。任务只能使用分给它的卡。`gpus.min: 0` 的任务可以不选卡：这样的执行不占卡、不注入任何设备，也能在没有 GPU 的节点上运行；选了卡就照常独占。
-- **网络**：`x-gpuworks.job.network: host` 时使用节点的主机网络，否则使用容器运行时的默认网络。
+- **网络**：`x-gpuworks.job.network: host` 时使用节点的主机网络，否则使用容器运行时的默认网络；声明了 `gateway`、`calls` 或 `platform` 的任务不论写没写 `network: host` 都使用主机网络，因为它的[节点本地端点](#任务的节点本地端点)在节点的回环地址上。
 - **共享内存**：服务写了 `shm_size` 就按它设置容器的 `/dev/shm`。
 - **多节点**：`nodes.max` 大于 1 的任务可以跨节点运行，见[多节点任务](#多节点任务)；每个节点上各运行一个容器，代入各自的 rank 值。
 - **退出码**：退出码就是结果，0 为成功，其他为失败（`APP_JOB_EXITED`，带 `exit_code`）；因内存超限被杀是 `APP_JOB_OOM_KILLED`。没有健康检查，平台也不重启它。
@@ -675,7 +675,7 @@ docker compose down
 gpuworks app lint DIR
 ```
 
-读 `DIR/compose.yaml`（或 `compose.yml`），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列；文件有效时打印概要，并逐条说明被平台忽略的键。有效时以 0 退出，有问题时以 1 退出，目录不存在或里面没有 compose 文件时以 2 退出。见 [CLI 参考](cli.md#gpuworks-app)。
+读 `DIR/compose.yaml`（或 `compose.yml`），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列；文件有效时打印概要，并逐条说明（`note:`）被平台忽略的键，以及没写 `network: host` 而平台在主机网络里运行的任务。有效时以 0 退出，有问题时以 1 退出，目录不存在或里面没有 compose 文件时以 2 退出。见 [CLI 参考](cli.md#gpuworks-app)。
 
 ## 问题码
 

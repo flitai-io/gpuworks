@@ -34,6 +34,45 @@ func TestAppLintAcceptsAValidAppAndPrintsTheNotes(t *testing.T) {
 	}
 }
 
+func TestAppLintNotesAJobThatRunsOnTheHostNetworkWithoutAskingForIt(t *testing.T) {
+	compose := func(extra string) string {
+		return "name: eval\n" +
+			"x-gpuworks: {schema: 2, title: {en: E, zh: E}, description: {en: E, zh: E}}\n" +
+			"services:\n" +
+			"  score:\n" +
+			"    image: example/score:1\n" +
+			"    profiles: [job]\n" +
+			"    environment:\n" +
+			"      - BASE=${GPUWORKS_GATEWAY_URL:-http://localhost:8000/v1}\n" +
+			"    x-gpuworks:\n" +
+			"      gateway: true\n" +
+			"      job:\n" +
+			"        title: {en: Score, zh: Score}\n" +
+			"        gpus: {min: 0}\n" + extra
+	}
+	note := "note: services.score.x-gpuworks.job: runs on the host network on the platform: the job declares gateway, " +
+		"whose node-local endpoint (http://127.0.0.1:<port>) only the node's network reaches\n"
+	for _, tc := range []struct {
+		name, extra string
+		noted       bool
+	}{
+		{"bridged in the file", "", true},
+		{"host in the file", "        network: host\n", false},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose(tc.extra)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errOut := runApp(t, "lint", dir)
+		if code != 0 || errOut != "" {
+			t.Fatalf("%s: exit %d, stderr %q\n%s", tc.name, code, errOut, out)
+		}
+		if strings.Contains(out, note) != tc.noted {
+			t.Fatalf("%s: noted = %v, want %v\n%s", tc.name, !tc.noted, tc.noted, out)
+		}
+	}
+}
+
 func TestAppLintPrintsEveryProblem(t *testing.T) {
 	dir := t.TempDir()
 	compose := "name: Demo\n" +

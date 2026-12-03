@@ -309,6 +309,14 @@ func (svc *Service) UsesPlatform(member string) bool {
 // gateway, calls and the platform API are reached through it.
 func (svc *Service) Endpoint() bool { return svc.Gateway || svc.Calls || len(svc.Platform) > 0 }
 
+// JobHostNetwork reports whether the service is a job whose runs the
+// platform runs on the node's network: one that asks for it (network: host)
+// and one that needs the node-local endpoint, which listens on the node's
+// loopback (http://127.0.0.1:<port>), out of a bridged container's reach.
+func (svc *Service) JobHostNetwork() bool {
+	return svc.Job != nil && (svc.Job.Network == NetworkHost || svc.Endpoint())
+}
+
 // ParamType is the type of a job parameter's value.
 type ParamType string
 

@@ -75,7 +75,7 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 	}
 	out := jobRunHeader(run, rank)
 	out.Image, out.Entrypoint, out.Command = resolved.Image, resolved.Entrypoint, resolved.Command
-	out.HostNetwork = svc.Job.Network == appspec.NetworkHost
+	out.HostNetwork = svc.JobHostNetwork()
 	out.ShmBytes = resolved.ShmBytes
 	out.Privileged = svc.Privileged
 	out.EndpointPort, out.ModelMounts = rank.EndpointPort, modelBinds

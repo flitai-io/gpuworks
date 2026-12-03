@@ -335,7 +335,7 @@ This build compiles in no project root, so for now only packages certified by an
 
 ## gpuworks app
 
-`gpuworks app lint DIR` checks the app directory `DIR` against the [app format](app-format.md): it reads `DIR/compose.yaml` (or `compose.yml`; having both is an error), lists every problem at once, one per line as `file:line:column: YAML path: code: message` in the order they appear in the file, and ends with the number of problems. For a valid app it prints the app name, its resident service and jobs, and one `note:` line with the reason for each key the platform ignores (`ports`, `build`, a job's device stanzas). It needs no server and contacts no node.
+`gpuworks app lint DIR` checks the app directory `DIR` against the [app format](app-format.md): it reads `DIR/compose.yaml` (or `compose.yml`; having both is an error), lists every problem at once, one per line as `file:line:column: YAML path: code: message` in the order they appear in the file, and ends with the number of problems. For a valid app it prints the app name, its resident service and jobs, one `note:` line with the reason for each key the platform ignores (`ports`, `build`, a job's device stanzas), and one `note:` line for each job that declares `gateway`, `calls` or `platform` without `network: host`, saying the platform runs it in the host network. A `note:` is not a problem and does not change the exit code. It needs no server and contacts no node.
 
 | Exit code | Meaning |
 |---|---|
@@ -706,7 +706,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 8ab3f76bb3608709747109c3fb952e6731feca704604241b677e3f0880f4862a ## gpuworks plugin -->
 <!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
-<!-- translation-source-sha256: 9c5bc0b24f5fd337a92c9c3ea2e7b385991c834c1ecdc6738f53957787d1e47c ## gpuworks app -->
+<!-- translation-source-sha256: 7d30be76ebfcc0b2f3eb451fde1298280afb55f2a53d9f615756dc745278943d ## gpuworks app -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
 <!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->

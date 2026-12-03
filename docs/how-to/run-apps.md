@@ -317,7 +317,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 - `gpu_indexes` 是该节点上要用的卡，至少 `gpus.min` 张、不能重复（否则 400 `APP_JOB_GPUS_INVALID`）；卡可选的任务可以给 `[]`（只用 CPU，不占卡、不注入设备），也可以给要用的卡。卡在提交的那一刻、在占用它们的同一个事务里再检查一次：已不空闲时返回 409 `APP_JOB_CARD_BUSY`，参数里有卡号和原因（`instance`、`job`、`foreign`、`unusable`、`missing`）。同时对同一张卡的两个请求只有一个成功。
 - `wait: {"timeout_seconds": N}`（1–86400）让卡现在拿不到的执行等卡，而不是返回 409，见下面的[等卡](#等卡)。
 - 任务有模型参数时，值是模型 ID，见[模型作为输入](#模型作为输入)。
-- 声明了 `gateway`、`calls` 或 `platform` 的任务，每次执行在节点上得到自己的节点本地端点（模型网关、调用应用、平台 API），节点的 agent 要支持（否则 409 `APP_JOB_NODE_INELIGIBLE`，`reason` `agent`）。
+- 声明了 `gateway`、`calls` 或 `platform` 的任务，每次执行在节点上得到自己的节点本地端点（模型网关、调用应用、平台 API），节点的 agent 要支持（否则 409 `APP_JOB_NODE_INELIGIBLE`，`reason` `agent`）。端点在节点的回环地址上，所以这样的任务总在主机网络里运行，不论文件写没写 `network: host`；它的权限清单里因此有 `host_network`。
 
 任务执行占着的卡，推理放置看不到；任务执行一结束（成功、失败、取消），卡立即释放。
 
