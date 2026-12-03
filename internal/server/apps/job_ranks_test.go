@@ -107,7 +107,7 @@ func TestARunOverTwoNodesSucceedsWhenEveryRankDoes(t *testing.T) {
 		return map[string]string{
 			"NNODES": "2", "NODE_RANK": strconv.Itoa(rank), "NODE_ADDR": addr, "MASTER_ADDR": addrA, "MASTER_PORT": strconv.Itoa(port),
 			"SIZE": "8", "NCCL_SOCKET_IFNAME": "eth1", "GLOO_SOCKET_IFNAME": "eth1", "NCCL_IB_DISABLE": "1", EnvJobRunID: run.ID,
-			EnvJobGPUIndexes: "0,1", EnvJobNodeName: map[int]string{0: r.a.DisplayName(), 1: r.b.DisplayName()}[rank],
+			EnvJobGPUIndexes: "0,1", EnvJobNodeName: map[int]string{0: r.a.DisplayName(), 1: r.b.DisplayName()}[rank], EnvJobCancelGrace: "30",
 		}
 	}
 	if a.Rank != 0 || a.Ranks != 2 || !a.WaitForRanks || !a.HostNetwork || a.ShmBytes != 1<<30 ||

@@ -201,7 +201,8 @@ func TestARunTakesItsModelEndpointAndGrace(t *testing.T) {
 	url := "http://127.0.0.1:" + itoa(uint(port))
 	for k, want := range map[string]string{
 		"BASE": id(modelID), "BASE_PATH": "/gpuworks/models/BASE", "BASE_NAME": "Qwen", "BASE_ID": id(modelID), "BASE_LABEL": "Qwen",
-		"CONSOLE": "https://console.example", "GATEWAY": url + "/v1", "GATEWAY_KEY": "sk-gwjob-" + run.ID,
+		EnvJobCancelGrace: "120",
+		"CONSOLE":         "https://console.example", "GATEWAY": url + "/v1", "GATEWAY_KEY": "sk-gwjob-" + run.ID,
 		"OPENAI_BASE_URL": url + "/v1", "OPENAI_API_KEY": "sk-gwjob-" + run.ID,
 		"APPS": url + "/apps", "APPS_TOKEN": "gwapps_" + run.ID, "PLATFORM": url + "/platform", "PLATFORM_TOKEN": "gwplat_" + run.ID,
 	} {

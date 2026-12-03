@@ -24,11 +24,14 @@ import (
 // a job can name what it writes into the data directory after the run; the
 // host device indexes of its cards, comma-separated in the order its
 // container sees them (so it reports the GPU numbers the console shows);
-// and the name of the node it runs on.
+// the name of the node it runs on; and the seconds between the SIGTERM of
+// a cancel and the SIGKILL (the run's cancel_grace_seconds), so a job sizes
+// its checkpoint to the grace rather than copying the number into code.
 const (
-	EnvJobRunID      = "GPUWORKS_JOB_RUN_ID"
-	EnvJobGPUIndexes = "GPUWORKS_GPU_INDEXES"
-	EnvJobNodeName   = "GPUWORKS_NODE_NAME"
+	EnvJobRunID       = "GPUWORKS_JOB_RUN_ID"
+	EnvJobGPUIndexes  = "GPUWORKS_GPU_INDEXES"
+	EnvJobNodeName    = "GPUWORKS_NODE_NAME"
+	EnvJobCancelGrace = "GPUWORKS_CANCEL_GRACE_SECONDS"
 )
 
 // jobNodeLostAfter is how long a rank's node may stay unseen before the
@@ -123,6 +126,7 @@ func renderJobRun(app approw.App, spec *appspec.Spec, inst approw.Instance, run 
 		indexes = append(indexes, strconv.Itoa(c.Index))
 	}
 	env[EnvJobGPUIndexes], env[EnvJobNodeName] = strings.Join(indexes, ","), node.name
+	env[EnvJobCancelGrace] = strconv.Itoa(out.CancelGraceSeconds)
 	out.Env = env
 	for _, b := range resolved.Binds {
 		out.Mounts = append(out.Mounts, proto.AppMount{StorageID: inst.StorageID, Rel: b.Source, Target: b.Target, ReadOnly: b.ReadOnly})

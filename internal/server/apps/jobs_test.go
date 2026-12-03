@@ -262,7 +262,7 @@ func TestJobRunIsSentToItsNodeRendered(t *testing.T) {
 		ImagePullCandidates: []proto.ImagePullCandidate{{Ref: "example/burn:1"}, {Ref: "mirror.example/burn:1"}},
 		Command:             []string{"burn", "--seconds", "60", "--data", "/data"},
 		Env: map[string]string{"MODE": "single", "VERBOSE": "false", "NOTE": "hi", "DURATION": "60", EnvJobRunID: run.ID,
-			EnvJobGPUIndexes: "0,2", EnvJobNodeName: r.a.DisplayName()},
+			EnvJobGPUIndexes: "0,2", EnvJobNodeName: r.a.DisplayName(), EnvJobCancelGrace: "30"},
 		Mounts: []proto.AppMount{
 			{StorageID: storage, Rel: ".gpuworks/apps/burn", Target: "/data"},
 			{StorageID: storage, Rel: ".gpuworks/apps/burn/" + inst.ID + "/scratch", Target: "/scratch"},

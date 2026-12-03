@@ -515,13 +515,13 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 
 - **数据目录**：`${GPUWORKS_APP_DATA}` 与 `${GPUWORKS_INSTANCE_DATA}` 取这个实例的值，与它的常驻服务绑定的是同一个目录，所以常驻服务能看到任务写下的结果。实例数据在本地存储上时，任务只能在实例所在的节点上运行。
 - **参数**：表单给的值（没给的取声明的默认值）代入文件里的 `${参数名}`，并且每个参数都以同名环境变量出现在容器里，不论文件的 `environment` 有没有写它。
-- **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；`GPUWORKS_GPU_INDEXES` 是分给它的卡在宿主机上的编号（逗号分隔，顺序就是容器里看到的顺序，所以应用能报出与控制台一致的卡号），`GPUWORKS_NODE_NAME` 是节点名，`GPUWORKS_RESULT_FILE` 是[结果文件](#结果文件)的路径，`GPUWORKS_PROGRESS_FILE` 是[进度文件](#进度文件)的路径（与结果文件在同一个每次执行、每个 rank 各自的目录 `/run/gpuworks-result` 里），模型参数各有 `<参数名>`、`<参数名>_PATH`、`<参数名>_NAME`；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
+- **平台注入的环境变量**：`GPUWORKS_JOB_RUN_ID` 是这次任务执行的 ID，可用来给写进数据目录的结果命名；`GPUWORKS_GPU_INDEXES` 是分给它的卡在宿主机上的编号（逗号分隔，顺序就是容器里看到的顺序，所以应用能报出与控制台一致的卡号），`GPUWORKS_NODE_NAME` 是节点名，`GPUWORKS_CANCEL_GRACE_SECONDS` 是取消时从 SIGTERM 到 SIGKILL 的秒数（这次执行的 `cancel_grace_seconds`，见下面的「取消」），`GPUWORKS_RESULT_FILE` 是[结果文件](#结果文件)的路径，`GPUWORKS_PROGRESS_FILE` 是[进度文件](#进度文件)的路径（与结果文件在同一个每次执行、每个 rank 各自的目录 `/run/gpuworks-result` 里），模型参数各有 `<参数名>`、`<参数名>_PATH`、`<参数名>_NAME`；另有节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环地址）与 `TZ`。卡的可见性变量（如 `CUDA_VISIBLE_DEVICES`、`ASCEND_VISIBLE_DEVICES`）由平台按厂商设置，容器里只看得到分给它的卡。
 - **GPU**：平台把选定的空闲卡独占分给它，按节点厂商的方式注入设备。文件里的设备声明（`deploy.resources.reservations.devices`、`gpus`、`devices`、`runtime`）被忽略。任务只能使用分给它的卡。`gpus.min: 0` 的任务可以不选卡：这样的执行不占卡、不注入任何设备，也能在没有 GPU 的节点上运行；选了卡就照常独占。
 - **网络**：`x-gpuworks.job.network: host` 时使用节点的主机网络，否则使用容器运行时的默认网络；声明了 `gateway`、`calls` 或 `platform` 的任务不论写没写 `network: host` 都使用主机网络，因为它的[节点本地端点](#任务的节点本地端点)在节点的回环地址上。
 - **共享内存**：服务写了 `shm_size` 就按它设置容器的 `/dev/shm`。
 - **多节点**：`nodes.max` 大于 1 的任务可以跨节点运行，见[多节点任务](#多节点任务)；每个节点上各运行一个容器，代入各自的 rank 值。
 - **退出码**：退出码就是结果，0 为成功，其他为失败（`APP_JOB_EXITED`，带 `exit_code`）；因内存超限被杀是 `APP_JOB_OOM_KILLED`。没有健康检查，平台也不重启它。
-- **取消**：平台向容器的主进程发 SIGTERM，等任务的 `cancel_grace_seconds`（默认 30 秒）后发 SIGKILL。要在取消时保存检查点，处理 SIGTERM 并在宽限期内退出（退出后执行为 `canceled`）；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。执行的 `cancel_grace_seconds` 给出它的宽限期（创建时的值）。
+- **取消**：平台向容器的主进程发 SIGTERM，等任务的 `cancel_grace_seconds`（默认 30 秒）后发 SIGKILL。要在取消时保存检查点，处理 SIGTERM 并在宽限期内退出（退出后执行为 `canceled`）；作为容器的 1 号进程，没有处理 SIGTERM 的程序不会因它退出，只能等到 SIGKILL。执行的 `cancel_grace_seconds` 给出它的宽限期（创建时的值），容器里的 `GPUWORKS_CANCEL_GRACE_SECONDS` 是同一个数，任务按它安排检查点，不必把数字抄进代码（不经平台时这个变量为空）。
 - **等卡**：带 `wait` 发起的执行在卡拿不到时等待，见[等卡](#等卡)。
 - **进度**：任务可以把进度写进 `$GPUWORKS_PROGRESS_FILE`，见[进度文件](#进度文件)。
 - **模型**：`type: model` 的参数把选的模型只读挂进容器，见[模型参数](#模型参数)。
