@@ -1165,5 +1165,9 @@
     "unavailable": "暂时无法获取进度",
     "transferred": "已传输 {{size}}",
     "reload": "重新获取"
+  },
+  "routingPolicy": {
+    "helpLabel": "解释路由策略",
+    "loading": "正在加载路由策略"
   }
 }

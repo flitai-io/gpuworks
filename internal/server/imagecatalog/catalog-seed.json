@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
-  "catalog_version": "2026-12-02.59f474b8",
-  "sha256": "4b4216e2c1483432e870764a3895a4af29477d7bbe80382c1a1b2728a16937fe",
+  "catalog_version": "2026-12-03.59f474b8",
+  "sha256": "b2c22533b2b7f4113f0e627ffe886b0b48d849d8bcd0f9ec57abaee0afbd5dbf",
   "series": [
     {
       "name": "MLX Audio · Metal",

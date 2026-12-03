@@ -15,6 +15,9 @@ const META: Record<string, { label?: string; labelKey?: string; color: string; m
   hygon: { labelKey: "vendor.hygon", color: "#6b4fbb", mark: "H" },
   kunlunxin: { labelKey: "vendor.kunlunxin", color: "var(--brand)", mark: "K" },
   apple: { labelKey: "vendor.apple", color: "#555555", mark: "M" },
+  // The vendor's own mark ships under public/vendor-logos, so the letter is
+  // only the fallback: Apple already holds "M", hence T for 摩尔线程's Threads.
+  mthreads: { labelKey: "vendor.mthreads", color: "#d6002a", mark: "T" },
   unknown: { labelKey: "vendor.unknown", color: "#8c8c8c", mark: "?" },
 };
 export { vendorForFramework };

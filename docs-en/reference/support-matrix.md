@@ -39,6 +39,7 @@ The table below is generated from each vendor's definition (`internal/accelerato
 | Hygon | `dtk` | `hy-smi` | any | `docker`, `nerdctl`, `udocker`, `kube` | none | `hygon-dgpu` (`docker`, `udocker`) |
 | Apple | `metal` | none | any | `host` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache` | none |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`, `nerdctl`, `kube` | `engine_sleep`, `prefill_decode_disaggregation` | none |
+| Moore Threads | `musa` | `mthreads-gmi -q --json` | `linux/amd64` | `docker`, `nerdctl`, `udocker` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache` | none |
 <!-- declared-support:end -->
 
 After changing a definition, regenerate it with `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/`, then record this page's new source hash with `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md`; otherwise the translation check reports the section as changed.
@@ -140,7 +141,7 @@ Single-node device injection does not require XDR or RDMA. Multi-node TP require
 Container options follow the common administrator template contract. Scheduled device injection is not a security sandbox for arbitrary privileged options, images or host mounts. The agent injects container-logical `XPU_VISIBLE_DEVICES`, and `CUDA_VISIBLE_DEVICES` in the image entrypoint also uses container-logical indexes. Import suitable image and model specs explicitly; see [Kunlun P800 deployment](../how-to/kunlun-p800.md).
 
 <!-- translation-source-sha256: b6ebe9e363e0f1609ea0915d693c15ff949920c96d683677a8d6a29a1853ab7f # Vendor Support Matrix -->
-<!-- translation-source-sha256: 4903c310769a9a9544cdd3d6399e09d5f3db25f86dff1f295e0da22e08c1d2ce ## Support Declared in the Definitions -->
+<!-- translation-source-sha256: b7dcf0108e3bc49610d1436d54282524d6c646e30ec8274f4247787d4708f6fc ## Support Declared in the Definitions -->
 <!-- translation-source-sha256: 6964ffed4400f853715fb4b3e5eb090ca10e86f445836ae7702b695ba55c78c2 ## dGPU Capability Comparison -->
 <!-- translation-source-sha256: 023a3c02b785d1f4534b826467e0c48cf8f2bfc5a943023918bbc6bb9ed420f7 ## AMD full-GPU implementation boundary and validation status -->
 <!-- translation-source-sha256: 1387c582596b2644621140db2548f8aab41b1f81f7eaf5329052ee731ef1b261 ## AMD dGPU memory quota -->
