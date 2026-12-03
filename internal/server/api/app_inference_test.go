@@ -216,7 +216,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 	if err != nil || len(storages) == 0 {
 		t.Fatalf("storages = %v %v", storages, err)
 	}
-	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: local.ID, NodeID: node.ID, StorageID: storages[0].ID, State: proto.MFPresent, Path: "/data/runs/j1/merged"}); err != nil {
+	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: local.ID, NodeID: node.ID, StorageID: storages[0].ID, State: proto.MFRegistered, Path: "/data/runs/j1/merged"}); err != nil {
 		t.Fatal(err)
 	}
 	ftDep, err := st.CreateDeployment(&store.Deployment{Name: "ft", ModelID: local.ID, ServedName: "ft", State: store.DeployActive})

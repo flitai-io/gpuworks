@@ -345,7 +345,7 @@ func (x *AppInference) localTokenizer(id uint, nodeUUID string) string {
 		return ""
 	}
 	mf, err := x.a.d.Store.ModelFileByModelNode(model.ID, node.ID)
-	if err != nil || mf.State != proto.MFPresent || strings.TrimSpace(mf.Path) == "" {
+	if err != nil || !proto.ModelFileStateReady(mf.State) || strings.TrimSpace(mf.Path) == "" {
 		return ""
 	}
 	return path.Join(mf.Path, "tokenizer.json")
@@ -436,7 +436,7 @@ func (x *AppInference) DirectoryModels(ctx context.Context, q string, limit int)
 		}
 		item := dto.AppPlatformDirectoryModel{ID: m.ID, Name: m.Name, SourceID: m.SourceID, Nodes: []dto.AppPlatformNodeName{}}
 		for _, n := range m.Nodes {
-			if n.State == proto.MFPresent {
+			if proto.ModelFileStateReady(n.State) {
 				item.Nodes = append(item.Nodes, dto.AppPlatformNodeName{UUID: n.NodeUUID, Name: n.NodeName})
 			}
 		}
