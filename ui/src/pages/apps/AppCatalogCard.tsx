@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../../components/ui/card";
 import { DropdownContent, DropdownMenu, DropdownTrigger } from "../../components/ui/dropdown";
@@ -38,11 +39,13 @@ function OpenButton({ instances }: { instances: AppInstance[] }) {
  * its jobs need, where it came from) and the actions on it. Open is the main
  * step while an instance can be opened, else creating one is.
  */
-export default function AppCatalogCard({ entry, instances, onCreate, onDetails }: {
+export default function AppCatalogCard({ entry, instances, onCreate, onUpgrade, onDetails }: {
   entry: AppCatalogEntry;
   /** The app's instances as the server lists them. */
   instances: AppInstance[];
   onCreate: () => void;
+  /** Opens the install of the newer version the server says is available; absent when none is. */
+  onUpgrade?: () => void;
   onDetails: () => void;
 }) {
   const { t } = useTranslation("apps");
@@ -73,11 +76,14 @@ export default function AppCatalogCard({ entry, instances, onCreate, onDetails }
             {needsGPU && <><span aria-hidden="true">·</span><span>{t("catalog.needsGpu")}</span></>}
             <span aria-hidden="true">·</span>
             <span>{t(`source.${entry.source}`, { defaultValue: entry.source })}</span>
+            {entry.version && <><span aria-hidden="true">·</span><span>{t("versions.short", { version: entry.version })}</span></>}
+            {entry.update_available && <Badge status="info">{t("versions.updateAvailable", { version: entry.update_available.version })}</Badge>}
           </div>
         </CardContent>
         <CardFooter className="mt-auto flex-wrap gap-2 px-4 pb-4 pt-3">
           {openable.length > 0 && <OpenButton instances={openable} />}
           <Button variant={openable.length > 0 ? "secondary" : "primary"} onClick={onCreate}>{t("catalog.create")}</Button>
+          {onUpgrade && entry.update_available && <Button variant="secondary" onClick={onUpgrade}>{t("available.upgrade", { version: entry.update_available.version })}</Button>}
           <Button variant="ghost" onClick={onDetails}>{t("catalog.details")}</Button>
         </CardFooter>
       </Card>

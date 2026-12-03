@@ -118,10 +118,19 @@ export interface AppCatalogEntry {
   /** How many instances it has. */
   instances: number;
   /**
-   * Whether the app can be deleted at all (false for a built-in app the
-   * server ships); the console offers no delete when the server says false.
+   * Whether the app can be deleted at all; the console offers no delete
+   * when the server says false.
    */
   removable: boolean;
+  /** Its current version ("" when its file names none); absent from an older server. */
+  version?: string;
+  /** Where that version came from: builtin, index or import, and the repository of an index version. */
+  origin?: string;
+  repository?: string;
+  /** How many versions it keeps, the current one among them. */
+  versions_kept?: number;
+  /** The newest installable version above it its repositories offer; null when none. */
+  update_available?: AppUpdate | null;
   created_at: string;
   updated_at: string;
 }
@@ -143,7 +152,114 @@ export interface AppImportRequest {
   compose: string;
   /** The risky permissions the administrator grants, by name. */
   grants: string[];
+  /** Install a version below one whose data refuses a downgrade. */
+  force?: boolean;
+  /** Move this instance alone. */
+  instance?: string;
 }
+
+/** A newer version a repository offers. */
+export interface AppUpdate {
+  version: string;
+  repository: string;
+}
+
+/** What installing a file changes in the installed app's version. */
+export interface AppVersionChange {
+  from: string;
+  to: string;
+  /** upgrade, downgrade, same, or unversioned (a side names no version). */
+  kind: string;
+  /** The installed version's data refuses this downgrade: the install needs force. */
+  refused: boolean;
+}
+
+/** One kept version of an installed app: GET /api/v1/app-catalog/{name}/versions. */
+export interface AppVersionEntry {
+  id: number;
+  version: string;
+  digest: string;
+  origin: string;
+  repository: string;
+  installed_at: string;
+  current: boolean;
+  instances: number;
+  kind: string;
+  downgrade_refused: boolean;
+}
+
+/** A stable code with its parameters and the English fallback. */
+export interface AppReason {
+  code: string;
+  params: Record<string, string> | null;
+  message: string;
+}
+
+/** One version a repository offers. */
+export interface AppAvailableVersion {
+  version: string;
+  requires: string;
+  installable: boolean;
+  reason: AppReason | null;
+  capabilities: string[];
+  changelog: AppText;
+  released_at: string;
+  images: { ref: string; digest: string; sources: string[]; size_bytes: number }[];
+}
+
+/** One app a repository offers: GET /api/v1/app-catalog/available. */
+export interface AppAvailable {
+  repository: string;
+  name: string;
+  title: AppText;
+  description: AppText;
+  installed: { version: string; source: string; origin: string; repository: string } | null;
+  versions: AppAvailableVersion[];
+  /** What the console offers, as the server decides: install, upgrade or none. */
+  action: "install" | "upgrade" | "none" | string;
+  /** The version that action installs; "" with none. */
+  target: string;
+}
+
+export interface AppAvailableList {
+  items: AppAvailable[];
+  errors: (AppReason & { repository: string })[];
+}
+
+/** An app repository: GET /api/v1/app-repositories. */
+export interface AppRepository {
+  name: string;
+  /** builtin (embedded in the server), official, or extra (added by URL). */
+  kind: string;
+  url: string;
+  serial: number;
+  refreshed_at: string | null;
+  apps: number;
+  cached: boolean;
+  error: AppReason | null;
+}
+
+/** Installs a version a repository offers: POST /api/v1/app-catalog/install. */
+export interface AppInstallRequest {
+  repository: string;
+  app: string;
+  version: string;
+  grants: string[];
+  force?: boolean;
+  instance?: string;
+}
+
+/** Installs a kept version again: POST /api/v1/app-catalog/{name}/rollback; grants absent keeps the app's. */
+export interface AppRollbackRequest {
+  id?: number;
+  version?: string;
+  force?: boolean;
+  instance?: string;
+  grants?: string[];
+}
+
+/** A preview of a file, or of a version a repository offers. */
+export type AppPreviewRequest = { compose: string; instance?: string } | { repository: string; app: string; version: string; instance?: string };
 
 /** What importing a file would do to one existing instance of the app. */
 export interface AppPreviewInstance {
@@ -159,13 +275,15 @@ export interface AppPreviewInstance {
 export interface AppPreview {
   valid: boolean;
   problems: AppProblem[];
-  app: { name: string; title: AppText; description: AppText } | null;
+  app: { name: string; title: AppText; description: AppText; version?: string; requires?: string; changelog?: AppText | null } | null;
   capabilities: AppCapability[];
   changes: {
     /** No app of this name is installed. */
     new: boolean;
     /** The file is the one installed. */
     unchanged: boolean;
+    /** The change of the installed app's version; null for a new app. */
+    version?: AppVersionChange | null;
     /** Risky permissions the file asks for that the installed app did not have. */
     capabilities_added: string[];
     instances: AppPreviewInstance[];
@@ -392,6 +510,16 @@ export function isAppBuiltin(error: unknown): error is APIError {
   return error instanceof APIError && error.code === "APP_BUILTIN";
 }
 
+/** The base64 of a file's bytes, as a JSON byte field carries them. */
+export async function blobBase64(file: Blob): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 const appPath = (name: string, rest = "") => `/api/v1/app-catalog/${encodeURIComponent(name)}${rest}`;
 
 export const appsApi = {
@@ -399,6 +527,23 @@ export const appsApi = {
   importApp: (body: AppImportRequest) => sendAppFile<AppImportResult>("POST", "/api/v1/app-catalog", body),
   /** What importing compose would do, changing nothing; a built-in app's file is refused (APP_BUILTIN). */
   previewApp: (compose: string) => sendAppFile<AppPreview>("POST", "/api/v1/app-catalog/preview", { compose }),
+  /** What installing a file or a repository's version would do, changing nothing. */
+  preview: (body: AppPreviewRequest) => sendAppFile<AppPreview>("POST", "/api/v1/app-catalog/preview", body),
+  /** Installs a version a repository offers; answers like importApp. */
+  install: (body: AppInstallRequest) => sendAppFile<AppImportResult>("POST", "/api/v1/app-catalog/install", body),
+  /** What the repositories offer. */
+  available: () => getJSON<AppAvailableList>("/api/v1/app-catalog/available"),
+  /** The kept versions of an app, newest first. */
+  versions: (name: string) => getJSON<List<AppVersionEntry>>(appPath(name, "/versions")),
+  /** Installs a kept version again; answers like importApp. */
+  rollback: (name: string, body: AppRollbackRequest) => sendAppFile<AppImportResult>("POST", appPath(name, "/rollback"), body),
+  repositories: () => getJSON<List<AppRepository>>("/api/v1/app-repositories"),
+  addRepository: (body: { name: string; url: string }) => sendJSON<AppRepository>("POST", "/api/v1/app-repositories", body),
+  deleteRepository: (name: string) => sendJSON<void>("DELETE", `/api/v1/app-repositories/${encodeURIComponent(name)}`),
+  /** "Check for updates": reads the repository's index again; nothing is installed. */
+  refreshRepository: (name: string) => sendJSON<AppRepository>("POST", `/api/v1/app-repositories/${encodeURIComponent(name)}/refresh`),
+  /** Takes a bundle (tar or tar.gz) as the official repository's index, for a site offline. */
+  uploadBundle: async (file: Blob) => sendJSON<AppRepository>("POST", "/api/v1/app-repositories/official/upload", { bundle: await blobBase64(file) }),
   /** Changes the grants of an installed imported app without a new file; answers like importApp. */
   setGrants: (name: string, grants: string[]) => sendAppFile<AppImportResult>("PUT", appPath(name, "/grants"), { grants }),
   deleteApp: (name: string) => sendJSON<void>("DELETE", appPath(name)),

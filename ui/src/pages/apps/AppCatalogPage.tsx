@@ -15,6 +15,10 @@ import AppCatalogDrawer from "./AppCatalogDrawer";
 import AppGrantsDialog from "./AppGrantsDialog";
 import AppImportDialog, { importOutcomeShown } from "./AppImportDialog";
 import AppInstanceDialog from "./AppInstanceDialog";
+import AppAvailableDialog from "./AppAvailableDialog";
+import AppIndexInstallDialog, { type AppIndexTarget } from "./AppIndexInstallDialog";
+import AppRepositoriesDialog from "./AppRepositoriesDialog";
+import AppVersionsDialog from "./AppVersionsDialog";
 import { appErrorText, useAppText } from "./appDisplay";
 import { appInstancePath } from "./appEntry";
 import { TermHelp } from "./TermHelp";
@@ -39,9 +43,13 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const openApp = params.get("detail");
+  const repositories = params.get("repositories") === "1";
   const [importing, setImporting] = useState(false);
   const [creating, setCreating] = useState<AppCatalogEntry>();
   const [granting, setGranting] = useState<AppCatalogEntry>();
+  const [browsing, setBrowsing] = useState(false);
+  const [installing, setInstalling] = useState<AppIndexTarget>();
+  const [versioning, setVersioning] = useState<AppCatalogEntry>();
 
   const catalog = usePolling<List<AppCatalogEntry>>(() => appsApi.catalog(), 0);
   const instances = usePolling<List<AppInstance>>(() => appsApi.instances(), 0);
@@ -50,7 +58,7 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
   const refresh = () => { void catalog.refetch(); void instances.refetch(); };
 
   const inProgress = rows.some((row) => IN_PROGRESS.has(row.state));
-  const paused = importing || !!creating || !!granting || !!openApp;
+  const paused = importing || !!creating || !!granting || !!openApp || browsing || !!installing || !!versioning || repositories;
   useEffect(() => {
     if (!inProgress || paused || pollMs <= 0) return;
     const id = setInterval(() => {
@@ -92,7 +100,25 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
     refresh();
   };
 
+  const showRepositories = (open: boolean) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (open) next.set("repositories", "1"); else next.delete("repositories");
+    return next;
+  }, { replace: !open });
+  const installed = (result: AppImportResult) => {
+    refresh();
+    if (importOutcomeShown(result)) return;
+    message.success(t("available.installed", { version: result.app.version || t("versions.none") }));
+  };
+
   const importButton = <Button variant="primary" onClick={() => setImporting(true)}>{t("import.open")}</Button>;
+  const headerActions = (
+    <span className="flex flex-wrap gap-2">
+      <Button variant="secondary" onClick={() => setBrowsing(true)}>{t("available.open")}</Button>
+      <Button variant="ghost" onClick={() => showRepositories(true)}>{t("repositories.open")}</Button>
+      {importButton}
+    </span>
+  );
 
   let body;
   if (!catalog.data && catalog.loading) {
@@ -115,6 +141,7 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
             <AppCatalogCard key={entry.name} entry={entry}
               instances={rows.filter((row) => row.app === entry.name)}
               onCreate={() => setCreating(entry)}
+              onUpgrade={entry.update_available ? () => setInstalling({ repository: entry.update_available!.repository, app: entry.name, version: entry.update_available!.version }) : undefined}
               onDetails={() => showApp(entry.name)} />
           ))}
         </div>
@@ -126,14 +153,19 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
   return (
     <PageLayout gutter="none" className="h-auto gap-0">
       <PageHeader title={<span className="inline-flex items-center gap-2">{t("catalogPage.title")}<TermHelp term="app" /></span>}
-        breadcrumbTitle={t("catalogPage.title")} description={t("catalogPage.description")} extra={importButton} />
+        breadcrumbTitle={t("catalogPage.title")} description={t("catalogPage.description")} extra={headerActions} />
       <PageContent><PageBody>{body}</PageBody></PageContent>
       <AppCatalogDrawer entry={detailEntry} open={!!detailEntry} onClose={() => showApp()}
         onCreate={() => { if (!detailEntry) return; setCreating(detailEntry); showApp(); }}
         onChangeGrants={(entry) => { setGranting(entry); showApp(); }}
+        onVersions={(entry) => { setVersioning(entry); showApp(); }}
         onDelete={deleteApp} />
       <AppImportDialog open={importing} onClose={() => setImporting(false)} onImported={imported} />
       {granting && <AppGrantsDialog entry={granting} onClose={() => setGranting(undefined)} onChanged={refresh} />}
+      {browsing && <AppAvailableDialog onClose={() => setBrowsing(false)} onPick={(target) => { setBrowsing(false); setInstalling(target); }} />}
+      {installing && <AppIndexInstallDialog target={installing} onClose={() => setInstalling(undefined)} onInstalled={installed} />}
+      {versioning && <AppVersionsDialog entry={versioning} onClose={() => setVersioning(undefined)} onChanged={refresh} />}
+      {repositories && <AppRepositoriesDialog onClose={() => showRepositories(false)} />}
       {creating && <AppInstanceDialog entry={creating} onClose={() => setCreating(undefined)} onCreated={created} />}
     </PageLayout>
   );
