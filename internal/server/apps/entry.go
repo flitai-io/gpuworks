@@ -23,20 +23,11 @@ type EntryTarget struct {
 	// Workspace is set when the entry port serves an http port of a
 	// workspace (ADR 0121): ID is then the workspace's ID (the entry
 	// cookie's), Name the owning instance's name, Owner the owning
-	// instance's ID (whose identity secret signs the identity header),
-	// PortName the port's name and WebPort its host port on the node.
+	// instance's ID, PortName the port's name and WebPort its host port on
+	// the node. Requests to a workspace carry no identity header.
 	Workspace bool
 	Owner     string
 	PortName  string
-}
-
-// IdentityOwner is the instance whose identity secret signs the identity
-// header of a request through this entry.
-func (t EntryTarget) IdentityOwner() string {
-	if t.Workspace {
-		return t.Owner
-	}
-	return t.ID
 }
 
 // entryCacheMax bounds the entries kept; past it the cache starts over.

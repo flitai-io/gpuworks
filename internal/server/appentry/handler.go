@@ -39,9 +39,18 @@ func (s *Service) servePort(w http.ResponseWriter, r *http.Request) {
 	if inst.Workspace && s.workspaces != nil {
 		s.workspaces.TouchWorkspace(inst.ID, apps.ActivityHTTP)
 	}
+	// A workspace's port serves arbitrary user content: an identity header
+	// signed with the owning instance's secret would let that content act
+	// as the browsing administrator toward the owning app (replaying it to
+	// the app's own pages and API, or forwarding it as on-behalf-of). A
+	// workspace receives no platform identity (ADR 0121).
+	identity := ""
+	if !inst.Workspace {
+		identity = s.identityFor(user, inst.ID, inst.Name)
+	}
 	s.proxy.serve(w, r, target{
 		inst: inst, consoleOrigin: g.ConsoleOrigin,
-		identity: s.identityFor(user, inst.IdentityOwner(), inst.Name), platformCookie: s.isPlatformCookie,
+		identity: identity, platformCookie: s.isPlatformCookie,
 	})
 }
 

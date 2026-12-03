@@ -526,7 +526,7 @@ func TestWorkspaceHTTPPortsUseThePool(t *testing.T) {
 	if err != nil || port != 39001 || !target.Workspace || target.WebPort != portOf(ws, "web").HostPort || target.Owner != inst.ID || !target.Running {
 		t.Fatalf("entry = %+v %d %v", target, port, err)
 	}
-	if got, ok := r.svc.EntryByPort(39001); !ok || got.ID != ws.ID || got.PortName != "web" || got.IdentityOwner() != inst.ID {
+	if got, ok := r.svc.EntryByPort(39001); !ok || got.ID != ws.ID || got.PortName != "web" || got.Owner != inst.ID {
 		t.Fatalf("entry by port = %+v %v", got, ok)
 	}
 	node, host, err := r.svc.WorkspaceTunnelTarget("", ws.ID, "ssh")

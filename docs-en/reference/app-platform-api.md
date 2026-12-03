@@ -367,7 +367,7 @@ The image is registered in the image catalog (`image_id`) with the source mark `
 
 `url` is a one-time address (valid for 60 seconds, spent on first use); the browser that opens it trades it for a cookie of that entry port alone, and every later request checks that the account still exists and is still an administrator (cached for 10 seconds). The address's host is the server address the workspace's node recorded when it was installed; without one the answer is 409 `APP_ENTRY_NOT_CONFIGURED`. The workspace must run (409 `WORKSPACE_NOT_RUNNING`) and the port must be http (400 `WORKSPACE_PORT_PROTOCOL`, `name`, `protocol`, `want`); no such port is 404 `WORKSPACE_PORT_NOT_FOUND`; a server without an entry port pool answers 409 `APP_ENTRY_NOT_CONFIGURED`, a full pool 503 `APP_ENTRY_PORTS_EXHAUSTED`; an offline node 503 `WORKSPACE_NODE_OFFLINE`.
 
-Pages are served at the entry port's root (no path prefix): Jupyter takes `--ServerApp.base_url=/`, code-server needs nothing. Forwarded requests carry no platform cookie and no `Authorization`, and carry `X-GPUWorks-Identity` (signed with the instance's identity secret).
+Pages are served at the entry port's root (no path prefix): Jupyter takes `--ServerApp.base_url=/`, code-server needs nothing. Forwarded requests carry no platform cookie and **no identity header at all**: a workspace holds arbitrary user content, and an `X-GPUWorks-Identity` signed with the instance's identity secret could be replayed by it to the instance's own pages or API as the browsing administrator; an `X-GPUWorks-Identity` the client sends is removed as well. `Authorization` and the other request headers pass through unchanged (they belong to the service in the workspace, Jupyter's token for one). When a template needs to know the user, the app passes it in `env` at create (a user name, for one).
 
 ### TCP Tunnel
 
@@ -469,7 +469,7 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: 74b80cf7d323e80aa87109a97350f97aa342b0e338d5be5fcb67ab338ef6c662 ### Recreating -->
 <!-- translation-source-sha256: 4aa75d42ca577a4de410d8b790c020781f224aab02a1e7eaf6b71ba8c711b962 ### Deleting -->
 <!-- translation-source-sha256: 917a2fe87951b281bb96228970bd15d936937e7ea27446bf9d63b8f7f3830c41 ### Snapshots -->
-<!-- translation-source-sha256: c644855d2ee2673e2c72c6b97b89e67b6f0874815941a1aff48e0e1c6af29a61 ### Opening an HTTP Port -->
+<!-- translation-source-sha256: 6b747b9ce8d46a78837c1d77c040697d8d45bb0bd1fb4babb1bb489fec7f4f9d ### Opening an HTTP Port -->
 <!-- translation-source-sha256: c09a09cc43191caa9d4d60895457c8280d7406ed41b0f29044f9c3bb4be1d933 ### TCP Tunnel -->
 <!-- translation-source-sha256: e3d68f18f370f531a2c13979f00fb26d09b8a491a5002fbeb90feeae47c4c343 ### Logs and Statistics -->
 <!-- translation-source-sha256: a7ab69b1b3e16290db58505e2ebea89428b56f6e891bcb912dbec5df6fcff38a ### Codes -->

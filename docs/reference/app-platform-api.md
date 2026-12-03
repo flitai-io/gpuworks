@@ -367,7 +367,7 @@
 
 `url` 是一次性地址（60 秒内有效、用后即失效），浏览器打开后换成只属于这个入口端口的 cookie，之后每个请求都核对那个账号仍然存在并且仍是管理员（缓存 10 秒）。地址的主机是工作空间所在节点安装时记下的服务器地址，节点没有记下时回 409 `APP_ENTRY_NOT_CONFIGURED`。工作空间必须在运行（409 `WORKSPACE_NOT_RUNNING`），端口必须是 http（400 `WORKSPACE_PORT_PROTOCOL`，`name`、`protocol`、`want`）；没有这个端口 404 `WORKSPACE_PORT_NOT_FOUND`；服务器没有配置入口端口池 409 `APP_ENTRY_NOT_CONFIGURED`，池满 503 `APP_ENTRY_PORTS_EXHAUSTED`；节点不在线 503 `WORKSPACE_NODE_OFFLINE`。
 
-页面在入口端口的根路径下提供（不加路径前缀）：Jupyter 用 `--ServerApp.base_url=/`，code-server 不需要额外设置。转发的请求不带平台的 cookie 与 `Authorization`，并带 `X-GPUWorks-Identity`（用实例的身份密钥签名）。
+页面在入口端口的根路径下提供（不加路径前缀）：Jupyter 用 `--ServerApp.base_url=/`，code-server 不需要额外设置。转发的请求不带平台的 cookie，也**不带任何身份头**：工作空间里是任意用户内容，一个用实例的身份密钥签名的 `X-GPUWorks-Identity` 会被它原样转给实例自己的页面或接口，冒充正在浏览的管理员；客户端自己带的 `X-GPUWorks-Identity` 同样被去掉。`Authorization` 等其余请求头原样转发（它们属于工作空间里的服务，例如 Jupyter 的 token）。模板需要知道用户是谁时，应用在创建时经 `env` 传进去（例如用户名）。
 
 ### TCP 隧道
 

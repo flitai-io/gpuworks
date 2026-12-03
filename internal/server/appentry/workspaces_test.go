@@ -113,13 +113,16 @@ func ticketOfURL(t *testing.T, raw string) string {
 
 // An app opens a workspace's http port for the account it serves: the
 // ticket is bound to the account alone, its cookie is good while the
-// account is an administrator, the request reaches the port's host port,
-// carries an identity signed with the owning instance's secret, and is
-// recorded as a use.
+// account is an administrator, the request reaches the port's host port
+// and is recorded as a use. It carries no identity header: the workspace's
+// content is untrusted and could replay one to the owning app as the
+// administrator; a client's own header is stripped as well.
 func TestPlatformTicketOpensAWorkspacePortForTheAccount(t *testing.T) {
-	var gotIdentity string
+	var gotIdentity []string
+	var gotCookie string
 	h, ws, accounts := workspaceHarness(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotIdentity = r.Header.Get(IdentityHeader)
+		gotIdentity = r.Header.Values(IdentityHeader)
+		gotCookie = r.Header.Get("Cookie")
 		_, _ = io.WriteString(w, "jupyter:"+r.URL.Path)
 	}))
 	open, err := h.svc.PlatformWorkspaceTicket(context.Background(), testInst, testWorkspace, "web", testConsole, testAdmin.ID)
@@ -137,15 +140,18 @@ func TestPlatformTicketOpensAWorkspacePortForTheAccount(t *testing.T) {
 	if resp.StatusCode != http.StatusFound || cookie == nil {
 		t.Fatalf("redeem = %d %v", resp.StatusCode, resp.Cookies())
 	}
-	if got := body(t, h.get("/lab", cookie)); got != "jupyter:/lab" {
+	forged := http.Header{IdentityHeader: {"forged.value"}}
+	if got := body(t, getWith(t, h.base()+"/lab", forged, cookie, &http.Cookie{Name: "_xsrf", Value: "x"})); got != "jupyter:/lab" {
 		t.Fatalf("page = %q", got)
+	}
+	if len(gotIdentity) != 0 {
+		t.Fatalf("a workspace received an identity header: %q", gotIdentity)
+	}
+	if gotCookie != "_xsrf=x" {
+		t.Fatalf("cookies reaching the workspace = %q, want only its own", gotCookie)
 	}
 	if calls := h.tunnel.calls(); len(calls) == 0 || !strings.HasSuffix(calls[len(calls)-1], "127.0.0.1:42001") {
 		t.Fatalf("tunnel = %v", calls)
-	}
-	id, err := VerifyIdentity(gotIdentity, h.svc.identity.Secret(testInst), h.clock.now())
-	if err != nil || id.UserID != testAdmin.ID {
-		t.Fatalf("identity = %+v %v", id, err)
 	}
 	if !ws.touched(apps.ActivityHTTP) {
 		t.Fatal("the use was not recorded")

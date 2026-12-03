@@ -20,7 +20,8 @@ type targetKey struct{}
 // requires of it.
 type target struct {
 	inst apps.EntryTarget
-	// identity is the signed X-GPUWorks-Identity value.
+	// identity is the signed X-GPUWorks-Identity value; "" (a workspace's
+	// port) forwards none, and a client's own is stripped either way.
 	identity string
 	// platformCookie reports a cookie name the app must neither receive nor
 	// set.
@@ -78,7 +79,9 @@ func newReverseProxy(tun Tunneler, log *slog.Logger) *reverseProxy {
 					delete(pr.Out.Header, name)
 				}
 			}
-			pr.Out.Header.Set(IdentityHeader, t.identity)
+			if t.identity != "" {
+				pr.Out.Header.Set(IdentityHeader, t.identity)
+			}
 		},
 		Transport:     transport,
 		FlushInterval: -1,
