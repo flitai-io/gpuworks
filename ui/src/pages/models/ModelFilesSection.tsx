@@ -43,12 +43,17 @@ function SourceText({ row }: { row: Parameters<typeof transferOrigin>[0] }) {
 
 const FILE_PAGE_SIZE = 10;
 
-/** A transfer's progress, bytes and, while it moves, its rate and the time it still needs. */
+/**
+ * A transfer's progress, bytes and, while it moves, its rate and the time it
+ * still needs. Files registered in place were never transferred: like a
+ * storage's files that are not being moved, they show no bar.
+ */
 function TransferProgress({ row }: { row: ModelFile }) {
   const { t } = useTranslation("models");
   const moving = row.state === "downloading" || row.state === "syncing";
   const complete = row.state === "present" && ["download", "auto", "peer", "copy"].includes(row.acquisition);
-  if (!("node_uuid" in row) && !moving && !complete) return <>—</>;
+  const transferred = "node_uuid" in row && row.acquisition !== "registered";
+  if (!transferred && !moving && !complete) return <>—</>;
   const rate = moving ? rateLabel(row.rate_bps) : "";
   const eta = transferEtaSeconds(row);
   // While the download waits to try its address again nothing moves: the

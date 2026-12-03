@@ -386,6 +386,24 @@ test("only a finished transfer shows Completed, including shared downloads and n
   assert.equal(file("registered").queryByText(models.files.completed), null);
 });
 
+test("files registered in place on a node show no transfer bar, as registered shared files do", () => {
+  stubMe("viewer");
+  renderSection(modelWith({
+    nodes: [
+      row({ node_uuid: "n3", node_name: "app-node", state: "registered", acquisition: "registered", path: "/data/apps/tune/out" }),
+      row({ node_uuid: "n4", node_name: "local-node", state: "present", acquisition: "registered", path: "/data/models/qwen" }),
+    ],
+    storages: [shared({ storage_id: 5, storage_name: "registered" })],
+  }));
+  const file = (name: string) => within(screen.getByText(name, { exact: true }).closest("tr")!);
+  for (const name of ["app-node", "local-node", "registered"]) {
+    assert.equal(file(name).queryByRole("progressbar"), null, `${name}: nothing was transferred`);
+    assert.equal(file(name).queryByText("99.9%"), null);
+    assert.ok(file(name).getByText("—"));
+  }
+  assert.ok(file("app-node").getByText(models.presence.registered), "the state says the files are registered");
+});
+
 test("the model ID and its three specs stay together without repeating the fields in the detail grid", () => {
   stubMe("viewer");
   const props = { onClose() {}, onDownload() {}, onCopy() {}, onRegisterPath() {}, onChanged() {} };
