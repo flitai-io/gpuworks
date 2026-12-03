@@ -347,7 +347,7 @@ func TestLockPinsAndChecksTheSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lock.Serial != 2 || len(lock.Apps) != 1 || lock.Apps[0].Version != "0.2.0" || len(snap) != 2 {
+	if lock.Serial != 2 || len(lock.Apps) != 1 || lock.Apps[0].Version != "0.2.0" || len(snap) != 3 {
 		t.Fatalf("lock %+v files %d", lock, len(snap))
 	}
 	if _, err := CheckSnapshot(snap, lock, known); err != nil {

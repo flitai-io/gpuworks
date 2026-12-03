@@ -5,8 +5,13 @@
 // directory, a bundle, or the http(s) URL of an index.json). Each app the
 // lock lists is taken at the version the lock pins, checked against the
 // digest the lock records; -update takes each at the newest version the
-// source offers instead and records it. Nothing else reads the network:
-// the build embeds the committed files.
+// source offers instead and records it. Each app's "preinstall" (absent
+// reads as true) is written out for every app and the lock is copied into
+// the snapshot, where the server reads which apps it preinstalls. An app
+// added to the lock by hand with only its name (and "preinstall": false
+// when the server should only offer it) is pinned at the source's newest
+// version. Nothing else reads the network: the build embeds the committed
+// files.
 //
 //	go run ./scripts/appsnapshot -repo ../gpuworks-apps -update
 //	go run ./scripts/appsnapshot -index https://apps.example/index.json

@@ -2,8 +2,10 @@
 // one version of each built-in app, generated from the apps repository by
 // `make apps-snapshot` and pinned by apps.lock at the repository root. The
 // files below index/ are generated and committed, so a build never fetches
-// anything; a test holds them to the lock. The server preinstalls these
-// apps at start and lists the index as the repository builtin.
+// anything; a test holds them to the lock. index/apps.lock is the lock's
+// copy, which says which apps are preinstalled: the server preinstalls
+// those at start, offers the others ("preinstall": false) only, and lists
+// the index as the repository builtin.
 package appsnapshot
 
 import (

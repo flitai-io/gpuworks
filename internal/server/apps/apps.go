@@ -192,7 +192,7 @@ type Service struct {
 	indexes    *apprepo.Cache
 	httpClient *http.Client
 	images     ImageRegistrar
-	// embedded is the index embedded in the server (*apprepo.Loaded).
+	// embedded is the index embedded in the server (*embeddedIndex).
 	embedded atomic.Value
 	// calls answer the call lookups by name and by ID.
 	calls callCache

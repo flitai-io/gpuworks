@@ -37,9 +37,18 @@ type indexSource struct {
 	err    error
 }
 
+// embeddedIndex is the index embedded in the server with the apps of it
+// the server only offers: the ones its copy of apps.lock marks
+// "preinstall": false (SeedBuiltin).
+type embeddedIndex struct {
+	loaded          *apprepo.Loaded
+	notPreinstalled map[string]bool
+}
+
 // SetEmbedded parses the index embedded in the server binary (index.json
-// with one version of each built-in app). A server that does not seed still
-// lists it as the repository builtin.
+// with one version of each built-in app, and the copy of apps.lock that
+// says which of them are preinstalled; without one, all are). A server
+// that does not seed still lists it as the repository builtin.
 func (s *Service) SetEmbedded(files fs.FS) error {
 	mem, err := memFiles(files)
 	if err != nil {
@@ -49,7 +58,15 @@ func (s *Service) SetEmbedded(files fs.FS) error {
 	if err != nil {
 		return err
 	}
-	s.embedded.Store(loaded)
+	e := &embeddedIndex{loaded: loaded, notPreinstalled: map[string]bool{}}
+	lock, err := appindex.SnapshotLock(mem)
+	if err != nil {
+		return err
+	}
+	if lock != nil {
+		e.notPreinstalled = lock.NotPreinstalled()
+	}
+	s.embedded.Store(e)
 	return nil
 }
 
@@ -74,8 +91,16 @@ func memFiles(fsys fs.FS) (appindex.MemFS, error) {
 }
 
 func (s *Service) embeddedIndex() *apprepo.Loaded {
-	l, _ := s.embedded.Load().(*apprepo.Loaded)
-	return l
+	if e, _ := s.embedded.Load().(*embeddedIndex); e != nil {
+		return e.loaded
+	}
+	return nil
+}
+
+// embeddedPreinstalled is whether the embedded index's app is preinstalled.
+func (s *Service) embeddedPreinstalled(app string) bool {
+	e, _ := s.embedded.Load().(*embeddedIndex)
+	return e == nil || !e.notPreinstalled[app]
 }
 
 // availableIndexes reads every repository's index: the embedded one first,

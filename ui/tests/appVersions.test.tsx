@@ -123,6 +123,36 @@ test("the available apps list the server's action per app and name an unreadable
   assert.ok(within(dialog).getByText(fill(a.available.repositoryUnreadable, { repository: "broken" })));
 });
 
+test("an embedded app the server does not preinstall is offered from builtin; Install previews and installs it from there", async () => {
+  const finetune = { repository: "builtin", name: "finetune", title: { en: "Fine-tuning", zh: "微调" }, description: { en: "", zh: "" }, installed: null,
+    versions: [{ version: "0.1.0", requires: ">=26.12", installable: true, reason: null, capabilities: [], changelog: { en: "", zh: "" }, released_at: "2026-12-02T00:00:00Z", images: [] }],
+    action: "install", target: "0.1.0" };
+  const server = serve({
+    "GET /api/v1/app-catalog/available": () => ok({ items: [finetune], errors: [] }),
+    "POST /api/v1/app-catalog/preview": () => ok(preview({
+      app: { name: "finetune", title: { en: "Fine-tuning", zh: "微调" }, description: { en: "", zh: "" }, version: "0.1.0", requires: ">=26.12", changelog: { en: "", zh: "" } },
+      capabilities: [],
+      changes: { new: true, unchanged: false, version: null, capabilities_added: [], instances: [] },
+    })),
+    "POST /api/v1/app-catalog/install": () => ok(result({ app: catalogEntry({ name: "finetune", version: "0.1.0", source: "builtin", origin: "builtin" }), created: true })),
+  }, []);
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: a.available.open }));
+  const dialog = await screen.findByRole("dialog", { name: a.available.title });
+  const row = await within(dialog).findByRole("listitem", { name: "Fine-tuning" });
+  assert.ok(within(row).getByText(fill(a.available.from, { repository: "builtin" })));
+  assert.equal(within(row).queryByText(fill(a.available.installed, { version: "0.1.0" }), { exact: false }), null);
+  await user.click(within(row).getByRole("button", { name: a.available.install }));
+  const install = await screen.findByRole("dialog", { name: fill(a.available.installTitle, { app: "finetune" }) });
+  await user.click(await within(install).findByRole("button", { name: a.available.confirm }));
+  await waitFor(() => assert.ok(server.seen.some((entry) => entry.method === "POST" && entry.path === "/api/v1/app-catalog/install")));
+  const previewSent = server.seen.find((entry) => entry.method === "POST" && entry.path === "/api/v1/app-catalog/preview");
+  assert.deepEqual(previewSent?.body, { repository: "builtin", app: "finetune", version: "0.1.0" });
+  const sent = server.seen.find((entry) => entry.method === "POST" && entry.path === "/api/v1/app-catalog/install");
+  assert.deepEqual(sent?.body, { repository: "builtin", app: "finetune", version: "0.1.0", grants: [], force: false });
+  assert.deepEqual(server.unexpected, []);
+});
+
 test("a failed load of the available apps is shown", async () => {
   serve({ "GET /api/v1/app-catalog/available": () => ({ status: 502, body: { code: "INTERNAL_ERROR", error: "down" } }) });
   const user = mount();
