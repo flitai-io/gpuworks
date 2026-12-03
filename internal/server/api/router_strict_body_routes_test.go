@@ -56,7 +56,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/inference-templates/evaluate":                 {200, "", "not a JSON body: a YAML catalog, answered with its own validation errors"},
 	"POST /api/v1/inference-templates/import":                   {400, "CATALOG_INVALID", "not a JSON body: a YAML catalog, refused by the catalog reader"},
 	"POST /api/v1/inference-templates/official":                 {400, "OFFICIAL_CATALOG_PACKAGE_REQUIRED", "not a JSON body: a .tar.gz catalog package"},
-	"POST /api/v1/inference-templates/sync":                     {400, "OFFICIAL_CATALOG_NEEDS_NEWER_SERVER", reasonRefusedFirst},
+	"POST /api/v1/inference-templates/sync":                     {404, "UPDATE_NOT_PUBLISHED", reasonRefusedFirst},
 	"POST /api/v1/instances/{uuid}/restart":                     {404, "NOT_FOUND", reasonRefusedFirst},
 	"POST /api/v1/instances/{uuid}/sleep":                       {404, "NOT_FOUND", reasonRefusedFirst},
 	"POST /api/v1/instances/{uuid}/wake":                        {404, "NOT_FOUND", reasonRefusedFirst},

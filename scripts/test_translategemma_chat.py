@@ -12,12 +12,15 @@ from jinja2 import StrictUndefined
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 
-MODEL = (Path(__file__).resolve().parents[1] / "internal/server/inferencecatalog/seed"
-         / "catalog/models/google/translategemma-27b-it/model.yaml")
+GOOGLE_MODELS = (Path(__file__).resolve().parents[1] / "internal/server/inferencecatalog/seed"
+         / "catalog/models/google")
 LANGUAGES = '{%- set languages = {"en":"English","zh":"Chinese","fr":"French","de":"German",} -%}'
 # The source templates differ after their language tables. Only the table
 # belongs to the checkpoint when serving the optimized profile.
-GOOGLE = LANGUAGES + "{{ languages[messages[0].content[0].source_lang_code] }}"
+# Exercise the native lookup on the first user content part with the fields
+# that the OpenAI parser actually forwards to the checkpoint.
+GOOGLE = LANGUAGES + """{%- set part = messages[0].content[0] -%}
+{{ languages[part.source_lang_code] }}>{{ languages[part.target_lang_code] }}:{{ part.text }}"""
 INFOMANIAK = LANGUAGES + """{% set text = messages[0].content %}
 {% if '<<<custom>>>' in text %}{{ text.split('<<<custom>>>') | last }}{% endif %}"""
 
@@ -26,9 +29,44 @@ def raise_template_error(message):
     raise ValueError(message)
 
 
+def generate_template(spec, source, original, model):
+    if source == "huggingface":
+        (model / "chat_template.jinja").write_text(original, encoding="utf-8")
+    else:
+        metadata = json.dumps({"chat_template": original})
+        (model / "tokenizer_config.json").write_text(metadata, encoding="utf-8")
+    generated = model / "chat.jinja"
+    path = spec["args"][spec["args"].index("--chat-template") + 1]
+    script = spec["pre_start_script"].replace(path, str(generated))
+    subprocess.run(["sh", "-eu"], input=script, text=True, check=True,
+                   env=dict(os.environ, TRANSLATEGEMMA_MODEL_PATH=str(model)), timeout=10)
+    return generated.read_text(encoding="utf-8")
+
+
 class TranslateGemmaChatTest(unittest.TestCase):
+    def test_google_profiles_render_standard_user_text(self):
+        env = ImmutableSandboxedEnvironment(undefined=StrictUndefined)
+        text = "Hello! Please reply with one short sentence."
+        profiles = {
+            "4b": ["bf16-small-4b-vllm-nvidia-general", "bf16-vllm-ppu-10042cb0"],
+            "27b": ["bf16-default-vllm-nvidia-general", "bf16-vllm-ppu-7d10f0b7"],
+        }
+        for size, names in profiles.items():
+            catalog = GOOGLE_MODELS / f"translategemma-{size}-it" / "model.yaml"
+            specs = {spec["name"]: spec for spec in yaml.safe_load(catalog.read_text(encoding="utf-8"))["specs"]}
+            for name in names:
+                with self.subTest(profile=name), tempfile.TemporaryDirectory() as tmp:
+                    spec = specs[name]
+                    template = env.from_string(generate_template(spec, "huggingface", GOOGLE, Path(tmp)))
+                    for content in (text, [{"type": "text", "text": text}]):
+                        messages = [{"role": "user", "content": content}]
+                        self.assertEqual(template.render(messages=messages), f"English>Chinese:{text}")
+                        self.assertEqual(template.render(messages=messages, target_lang_code="de"),
+                                         f"English>German:{text}")
+
     def test_optimized_profile_has_one_request_contract(self):
-        specs = yaml.safe_load(MODEL.read_text(encoding="utf-8"))["specs"]
+        catalog = GOOGLE_MODELS / "translategemma-27b-it" / "model.yaml"
+        specs = yaml.safe_load(catalog.read_text(encoding="utf-8"))["specs"]
         spec = next(spec for spec in specs if spec["name"] == "bf16-vllm-optimized-vllm-nvidia-general")
         env = ImmutableSandboxedEnvironment(undefined=StrictUndefined)
         env.globals["raise_exception"] = raise_template_error
@@ -44,17 +82,7 @@ class TranslateGemmaChatTest(unittest.TestCase):
         ).encode("utf-8")
         for source, original in (("huggingface", INFOMANIAK), ("modelscope", GOOGLE)):
             with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
-                model = Path(tmp)
-                if source == "huggingface":
-                    (model / "chat_template.jinja").write_text(original, encoding="utf-8")
-                else:
-                    metadata = json.dumps({"chat_template": original})
-                    (model / "tokenizer_config.json").write_text(metadata, encoding="utf-8")
-                generated = model / "chat.jinja"
-                wrapper = spec["pre_start_script"].replace(spec["args"][spec["args"].index("--chat-template") + 1], str(generated))
-                subprocess.run(["sh", "-eu"], input=wrapper, text=True, check=True,
-                               env=dict(os.environ, TRANSLATEGEMMA_MODEL_PATH=tmp), timeout=10)
-                template = env.from_string(generated.read_text(encoding="utf-8"))
+                template = env.from_string(generate_template(spec, source, original, Path(tmp)))
 
                 def render(content, **kwargs):
                     parts = [{"type": "text", "text": content}] if isinstance(content, str) else content

@@ -178,6 +178,11 @@ jobs:
       - run: CGO_ENABLED=0 go run ./scripts/changerecord
       - run: make seed-manifest
       - run: SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build
+      - name: Verify TranslateGemma prompt rendering
+        run: |
+          python3 -m venv "$RUNNER_TEMP/translategemma-venv"
+          "$RUNNER_TEMP/translategemma-venv/bin/python" -m pip install Jinja2==3.1.6 PyYAML==6.0.3
+          "$RUNNER_TEMP/translategemma-venv/bin/python" -B -m unittest discover -s scripts -p test_translategemma_chat.py
       - uses: actions/upload-artifact@v5
         if: inputs.release_gates
         with:
@@ -262,10 +267,10 @@ jobs:
           docker logs "$DIND"
           echo "isolated Docker test daemon did not become ready" >&2
           exit 1
-      # The fixtures expect their base images already present (the GitLab
-      # lanes seed them from a host cache): `docker run -d` output is read as
-      # the container ID, so an in-test pull's progress lines corrupt it.
-      - name: Seed the fixture base images
+      # L2 builds its fake engine FROM scratch. Only L3 uses these images
+      # and needs them present before it reads a container ID from docker run.
+      - name: Seed the L3 fixture base images
+        if: matrix.suite == 'l3'
         run: |
           for image in busybox:1.36 python:3.12 alpine:3.20 quay.io/libpod/registry:2.8.2; do
             docker exec "$DIND" docker pull -q "$image"
