@@ -57,6 +57,14 @@ export interface AppJob {
   /** Its containers run privileged. */
   privileged: boolean;
   params: AppJobParam[];
+  /** The time between SIGTERM and SIGKILL when a run is canceled (the job's, else the default). */
+  cancel_grace_seconds: number;
+  /** Its containers get the node's RDMA devices. */
+  rdma: boolean;
+  /** What its runs reach through their node endpoint: the inference gateway, other apps' APIs, these platform APIs. */
+  gateway: boolean;
+  calls: boolean;
+  platform: string[];
 }
 
 /** One HTTP API the app offers other apps through the platform. */

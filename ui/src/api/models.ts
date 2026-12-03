@@ -69,6 +69,17 @@ export interface Model {
   storages?: ModelStoragePresence[];
   /** On a registration's answer only: why the management node read no metadata. */
   metadata_notice?: ProductMessage;
+  /** The app instance that registered it from its data, and the job run that made it ("" for none); absent when no app did. */
+  app?: ModelAppOrigin;
+}
+
+/** GET /models?registered_by=…: who registered the models kept; only "app" (an app instance, through the platform API). */
+export type ModelRegisteredBy = "app";
+
+/** The app instance (and job run) that registered a model through the platform API. */
+export interface ModelAppOrigin {
+  instance_id: string;
+  job_run_id: string;
 }
 
 export interface LocalModelPreview {

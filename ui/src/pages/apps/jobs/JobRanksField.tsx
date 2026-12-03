@@ -1,9 +1,13 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../../components/ui/button";
+import { Checkbox } from "../../../components/ui/checkbox";
 import { OptionSelect } from "../../../ui-kit/OptionSelect";
 import type { AppJobOptions } from "../../../appJobsApi";
+import { useAppText } from "../appDisplay";
 import JobGpuField from "./JobGpuField";
 import { defaultGpuChoice } from "./jobGpuChoice";
+import { nodeReasonText } from "./jobNodeReason";
 import { canAddRank, commonGroups, emptyRank, firstCandidate, rankCandidates, settleRanks, type RankDraft } from "./rankChoice";
 
 /** Refusals of the server placed on the ranks: by rank, and about the ranks as a whole. */
@@ -17,9 +21,11 @@ export interface RankErrors {
  * ordered list of ranks, rank 0 the master, each a node and its cards. A
  * rank is offered only the nodes the server says can take it and that
  * share a network group with the other chosen ranks (rankChoice). The
- * server's refusals are shown at the rank they name.
+ * server's refusals are shown at the rank they name. With several ranks and
+ * one taking every idle card, equalize trims each such rank to the smallest
+ * idle-card count instead of the server refusing different counts.
  */
-export default function JobRanksField({ options, ranks, onChange, gpus, optional = false, disabled, errors }: {
+export default function JobRanksField({ options, ranks, onChange, gpus, optional = false, disabled, errors, equalize = false, onEqualize, waiting = false }: {
   options: AppJobOptions;
   ranks: RankDraft[];
   onChange: (ranks: RankDraft[]) => void;
@@ -29,8 +35,16 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
   optional?: boolean;
   disabled: boolean;
   errors: RankErrors;
+  /** Every all_idle rank is trimmed to the smallest count (sent as equalize). */
+  equalize?: boolean;
+  onEqualize?: (equalize: boolean) => void;
+  /** The run waits for busy cards (JobGpuField waiting). */
+  waiting?: boolean;
 }) {
   const { t } = useTranslation("appJobs");
+  const text = useAppText();
+  const equalizeID = useId();
+  const offerEqualize = ranks.length > 1 && ranks.some((r) => r.gpu.mode === "all_idle") && !!onEqualize;
   const groups = ranks.length > 1 ? commonGroups(options, ranks.map((r) => r.node).filter(Boolean)) ?? [] : [];
   const groupNames = groups.map((key) => options.network_groups.find((g) => g.key === key)?.network_name || key);
 
@@ -73,7 +87,7 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
               )}
               {(gpus > 0 || optional) && node && (
                 <JobGpuField node={node} choice={rank.gpu} min={gpus} optional={optional} disabled={disabled} legend={t("runForm.rankCards", { rank: at })}
-                  cardLabel={(card) => t("runForm.rankCard", { rank: at, card })}
+                  cardLabel={(card) => t("runForm.rankCard", { rank: at, card })} waiting={waiting}
                   onChange={(gpu) => set(ranks.map((r, i) => (i === at ? { ...r, gpu } : r)))} />
               )}
               {error && <span role="alert" className="text-label text-fg-danger">{error}</span>}
@@ -86,11 +100,17 @@ export default function JobRanksField({ options, ranks, onChange, gpus, optional
           {t("runForm.addRank")}
         </Button>
       )}
+      {offerEqualize && (
+        <div className="flex items-center gap-2">
+          <Checkbox id={equalizeID} checked={equalize} disabled={disabled} onCheckedChange={(on) => onEqualize?.(on === true)} />
+          <label htmlFor={equalizeID}>{t("form.equalize")}</label>
+        </div>
+      )}
       {errors.general && <span role="alert" className="text-label text-fg-danger">{errors.general}</span>}
       {blocked.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-label text-fg-muted" aria-label={t("runForm.blockedNodes")}>
           {blocked.map((n) => (
-            <li key={n.node_uuid}>{t("runForm.blockedNode", { node: n.node_name || n.node_uuid, reason: t(`nodeReason.${n.reason}`, { defaultValue: n.reason }) })}</li>
+            <li key={n.node_uuid}>{t("runForm.blockedNode", { node: n.node_name || n.node_uuid, reason: nodeReasonText(t, text, options, n) })}</li>
           ))}
         </ul>
       )}

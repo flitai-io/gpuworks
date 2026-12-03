@@ -48,14 +48,22 @@ export function choiceRule(choice: GpuChoice): AppJobGPURule | undefined {
 /**
  * Whether the choice can be sent: a rule needs a node with cards to apply it
  * to (a count no larger than the usable ones), named cards need at least one;
- * a job that may run without a card (optional) needs none.
+ * a job that may run without a card (optional) needs none. A run that waits
+ * (waiting) takes its cards when they come free, so a rule does not need them
+ * idle now: the server judges the rule when the run claims its cards.
  */
-export function choiceReady(choice: GpuChoice, node: AppJobNodeOption | undefined, optional: boolean): boolean {
+export function choiceReady(choice: GpuChoice, node: AppJobNodeOption | undefined, optional: boolean, waiting = false): boolean {
   if (!node) return false;
   const free = usableCards(node).length;
-  if (choice.mode === "all_idle") return optional || free > 0;
-  if (choice.mode === "count") return choice.count <= free && (optional || choice.count > 0);
+  if (choice.mode === "all_idle") return optional || waiting || free > 0;
+  if (choice.mode === "count") return (waiting || choice.count <= free) && (optional || choice.count > 0);
   return optional || choice.cards.length > 0;
+}
+
+/** The rule the choice sends with equalize: every rank's all_idle trimmed to the smallest. */
+export function equalizedRule(choice: GpuChoice, equalize: boolean): AppJobGPURule | undefined {
+  const rule = choiceRule(choice);
+  return equalize && rule?.rule === "all_idle" ? { rule: "all_idle", equalize: true } : rule;
 }
 
 /** The cards still idle on the node stay named; the rest drop out of the choice. */

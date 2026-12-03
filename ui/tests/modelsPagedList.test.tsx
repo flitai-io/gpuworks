@@ -77,7 +77,7 @@ function renderPage(view: "grid" | "list", path = "/models") {
 test("the card view asks the server for one page and pages through the rest", async () => {
   renderPage("grid");
   await screen.findByText("model-45");
-  assert.deepEqual(queries[0], { q: "", extra: { source: [], operation: [] }, page: 1, page_size: 20 });
+  assert.deepEqual(queries[0], { q: "", extra: { source: [], operation: [], registered_by: [] }, page: 1, page_size: 20 });
   assert.equal(document.querySelectorAll(".repository-model-card").length, 20);
   assert.ok(screen.getByText("45"), "the summary counts every model, from the server");
   fireEvent.click(screen.getByTitle("3"));

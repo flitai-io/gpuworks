@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { confirm, message } from "../../../ui-kit/feedback";
 import { appJobsApi, type AppJobRun } from "../../../appJobsApi";
+import { durationText } from "../../durationText";
 import { appErrorText } from "../appDisplay";
 
 export type JobRunAction = "cancel" | "delete" | "cancelGroup";
@@ -33,10 +34,18 @@ export function useJobRunActions(onChanged: (action: JobRunAction, run?: AppJobR
     }
   };
 
+  // What stopping does: a waiting run holds nothing and ends at once; any
+  // other gets the job's grace period between SIGTERM and SIGKILL.
+  const cancelContent = (run: AppJobRun) => {
+    if (run.state === "waiting") return t("runs.cancelContentWaiting");
+    if (!run.cancel_grace_seconds) return t("runs.cancelContent");
+    return t("runs.cancelContentGrace", { duration: durationText((key, options) => t(key, options), run.cancel_grace_seconds, "exact") });
+  };
+
   const ask = (action: "cancel" | "delete", run: AppJobRun) => {
     confirm({
       title: t(`runs.${action}Title`, { id: run.id }),
-      content: <p>{t(`runs.${action}Content`)}</p>,
+      content: <p>{action === "cancel" ? cancelContent(run) : t("runs.deleteContent")}</p>,
       okText: t(action === "cancel" ? "runs.cancelConfirm" : "runs.delete"),
       // Both end something for good; the dismiss button is the common "Cancel".
       okButtonProps: { danger: true },

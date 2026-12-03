@@ -82,6 +82,43 @@
     "blockedNodes": "Nodes that cannot take the job",
     "blockedNode": "{{node}} cannot take the job: {{reason}}"
   },
+  "form": {
+    "notes": "What the run gets",
+    "reaches": "The run can use: {{names}}",
+    "cancelGrace_one": "Canceling sends SIGTERM, then SIGKILL after {{count}} second.",
+    "cancelGrace_other": "Canceling sends SIGTERM, then SIGKILL after {{count}} seconds.",
+    "equalize": "Give every node the smallest idle-GPU count among them",
+    "model": {
+      "choose": "Choose a model",
+      "empty": "No model has its files on a node yet. Download or register one first:",
+      "openModels": "Models",
+      "nodeMissing": "Cannot read the model chosen for {{params}}"
+    },
+    "wait": {
+      "legend": "Waiting for GPUs",
+      "label": "Wait for busy GPUs",
+      "hint": "A waiting run holds nothing; each GPU goes to the run that waited first. No priority.",
+      "counts": "Waiting now: {{instance}} of {{maxInstance}} for this instance, {{platform}} of {{maxPlatform}} on the platform",
+      "full": {
+        "instance": "This instance has as many waiting runs as allowed; a run cannot wait now.",
+        "platform": "The platform has as many waiting runs as allowed; a run cannot wait now."
+      },
+      "scope": {
+        "instance": "this instance",
+        "platform": "the whole platform"
+      },
+      "timeout": "Give up after",
+      "unit": "Unit of the wait",
+      "units": {
+        "minutes": "minutes",
+        "seconds": "seconds"
+      },
+      "bounds": {
+        "minutes": "From 1 to {{max}} minutes",
+        "seconds": "From 1 to {{max}} seconds"
+      }
+    }
+  },
   "nodeReason": {
     "offline": "Offline",
     "agent": "Its agent does not run jobs",
@@ -138,9 +175,11 @@
     "delete": "Delete",
     "cancelTitle": "Stop job run {{id}}?",
     "cancelContent": "The job is told to end first, and killed if it has not exited after the grace period.",
+    "cancelContentGrace": "The job is told to end first, and killed if it has not exited after {{duration}}.",
+    "cancelContentWaiting": "It holds no GPU yet and ends at once.",
     "cancelConfirm": "Stop job run",
     "deleteTitle": "Delete job run {{id}}?",
-    "deleteContent": "Its container and its logs are removed. Files it wrote to the instance's data stay.",
+    "deleteContent": "Its logs are removed. Files it wrote to the instance's data stay.",
     "cancelDone": "Stopping {{id}}",
     "deleteDone": "Deleted {{id}}",
     "started": "Started {{id}}",
@@ -165,7 +204,9 @@
       "cancelDone_one": "Stopping {{count}} job run of group {{group}}",
       "cancelDone_other": "Stopping {{count}} job runs of group {{group}}",
       "summaryFailed": "Could not read the group",
-      "runsFailed": "Could not read the job runs of the group."
+      "runsFailed": "Could not read the job runs of the group.",
+      "verdicts": "Results of group {{group}}",
+      "verdictCount": "{{verdict}} {{count}}"
     }
   },
   "runDetails": {
@@ -243,7 +284,43 @@
     "copied": "Logs copied",
     "copyFailed": "Could not copy the logs",
     "truncated": "Showing the last {{count}} lines.",
-    "rank": "Rank whose logs are shown"
+    "rank": "Rank whose logs are shown",
+    "kept": "The job ended. These are the last lines of its log, kept by the node after it removed the container.",
+    "none": "No logs: the job never started a container, or wrote nothing."
+  },
+  "run": {
+    "models": "Models",
+    "modelID": "Model {{id}}",
+    "cancelGrace": "Time to stop"
+  },
+  "progress": {
+    "title": "Progress",
+    "bar": "Job progress",
+    "ofRank": "Progress of rank {{rank}}",
+    "step": "Step {{step}} of {{total}}",
+    "stepOnly": "Step {{step}}",
+    "percent": "{{percent}}%",
+    "eta": "about {{duration}} left",
+    "metrics": "Latest metrics",
+    "metric": "{{name}} {{value}} {{unit}}",
+    "updated": "Updated {{time}}"
+  },
+  "waiting": {
+    "since": "Waiting since",
+    "deadline": "Stops waiting at",
+    "nextPass": "The GPUs it needs look free; it takes them on the next pass.",
+    "ofRank": "Rank {{rank}}: {{reason}}",
+    "reason": {
+      "busy": "GPU {{gpu_index}} on {{node}} is held by {{holder}}.",
+      "queued": "GPU {{gpu_index}} on {{node}} goes first to a job run that began waiting earlier.",
+      "short": "{{node}} has {{idle}} idle GPUs the job can use; it needs {{want}}.",
+      "unusable": "GPU {{gpu_index}} on {{node}} cannot take work now."
+    },
+    "holder": {
+      "job": "another job run",
+      "instance": "an app instance or deployment",
+      "foreign": "a process outside the platform"
+    }
   },
   "pickInstance": {
     "title": "Run {{job}} against which instance?",

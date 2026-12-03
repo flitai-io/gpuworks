@@ -241,13 +241,13 @@ test("the logs viewer: no container, not started, a failure, pausing the scroll,
   let stream = logStream();
   view({ started_at: "2026-11-30T10:00:05Z", finished_at: "2026-11-30T10:01:05Z" });
   stream.end();
-  assert.ok(await screen.findByText(j.logs.gone));
+  assert.ok(await screen.findByText(j.logs.none));
   cleanup();
   // A run that ended without its container ever existing (its image did
   // not pull): the server says there are no logs, which is not a failure.
   stream = logStream(404, "APP_JOB_LOGS_NONE");
   view({ finished_at: "2026-11-30T10:01:05Z" });
-  assert.ok(await screen.findByText(j.logs.gone));
+  assert.ok(await screen.findByText(j.logs.none));
   assert.equal(screen.queryByRole("alert"), null);
   assert.deepEqual(stream.seen, ["/api/v1/app-job-runs/jobrun-000000000001/logs text/event-stream"]);
   assert.equal(screen.getByLabelText(j.logs.lines).textContent, "");

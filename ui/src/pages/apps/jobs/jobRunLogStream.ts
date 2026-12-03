@@ -1,6 +1,7 @@
 // Reading a job run's container logs (GET /app-job-runs/{id}/logs): an SSE
 // answer of one "data:" line per log line, which ends when the container
-// exits, or at once when there is no container. It is read with fetch and
+// exits, at once with the log the node kept once the job ended (it removes
+// the container), or at once when there is neither. It is read with fetch and
 // not EventSource, which would reconnect on its own after every end and
 // replay the last lines each time; here an end is an end, and reconnecting
 // is the reader's choice.
@@ -9,13 +10,14 @@ import { APIError } from "../../../apiError";
 import { decodeLogEvent } from "../../logStream";
 
 /**
- * How a stream finished: it ended (the container exited), the server said
- * there are no logs (APP_JOB_LOGS_NONE: the container does not exist on the
- * node - never created, or gone), or it failed.
+ * How a stream finished: it ended (the container exited, or the kept log
+ * was read to its end), the server said there are no logs (APP_JOB_LOGS_NONE:
+ * no container on the node and no kept log - one was never created), or it
+ * failed.
  */
 export type LogStreamEnd = { kind: "ended"; lines: number } | { kind: "none" } | { kind: "failed"; error: Error } | { kind: "aborted" };
 
-/** The server's answers for a container that does not exist (a job run's rank, an app instance). */
+/** The server's answers for logs that do not exist (a job run's rank without container or kept log, an app instance without container). */
 export const LOGS_NONE: readonly string[] = ["APP_JOB_LOGS_NONE", "APP_INSTANCE_LOGS_NONE"];
 
 /**

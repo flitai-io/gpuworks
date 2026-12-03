@@ -11,6 +11,7 @@ import { appText } from "../appDisplay";
 // server's fields; nothing here decides them.
 
 const STATE_TONES: Record<string, BadgeStatus> = {
+  waiting: "neutral",
   pending: "neutral",
   pulling: "info",
   ready: "info",

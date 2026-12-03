@@ -12,6 +12,11 @@ export function job(overrides: Partial<AppJob> = {}): AppJob {
     gpu_vendors: [],
     gpu_min_memory_gib: 0,
     privileged: false,
+    cancel_grace_seconds: 30,
+    rdma: false,
+    gateway: false,
+    calls: false,
+    platform: [],
     params: [
       { name: "SECONDS", type: "int", default: "60", required: false, title: { en: "Duration", zh: "时长" }, description: { en: "How long to burn.", zh: "持续多久。" }, min: 1, max: 3600, options: [] },
       { name: "MODE", type: "enum", default: null, required: true, title: { en: "Mode", zh: "模式" }, description: { en: "", zh: "" }, min: null, max: null, options: ["fp32", "tensor"] },
@@ -105,9 +110,12 @@ export function jobOptions(overrides: Partial<AppJobOptions> = {}): AppJobOption
         { index: 0, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" },
         { index: 1, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" },
         { index: 3, name: "H100", memory_bytes: 80 * 1024 ** 3, eligible: true, reason: "" },
-      ], multi_node_reason: "", network_groups: [] },
-      { node_uuid: "node-2", node_name: "gpu-b", eligible: false, reason: "agent", cards: [], multi_node_reason: "", network_groups: [] },
+      ], multi_node_reason: "", network_groups: [], missing_models: [], wait_eligible: true },
+      { node_uuid: "node-2", node_name: "gpu-b", eligible: false, reason: "agent", cards: [], multi_node_reason: "", network_groups: [], missing_models: [], wait_eligible: false },
     ],
+    model_params: [],
+    wait: { max_timeout_seconds: 86400, default_timeout_seconds: 3600, max_per_instance: 32, max_platform: 1000, waiting_instance: 0, waiting_platform: 0, full: [] },
+    cancel_grace_seconds: 30,
     ...overrides,
   };
 }
@@ -142,13 +150,19 @@ export function jobRun(overrides: Partial<AppJobRun> = {}): AppJobRun {
     created_by: null,
     result: null,
     result_warnings: [],
+    waiting_since: null,
+    wait_deadline: null,
+    wait_reason: null,
+    progress_detail: null,
+    cancel_grace_seconds: 30,
+    models: [],
     ...overrides,
   };
   // A single-node run has one rank, rank 0, which is the run itself.
   return {
     ...run,
     ranks: run.ranks ?? [{ rank: 0, node_uuid: run.node_uuid, node_name: run.node_name, gpu_indexes: run.gpu_indexes,
-      state: run.state, exit_code: run.exit_code, failure: run.failure, result: null }],
+      state: run.state, exit_code: run.exit_code, failure: run.failure, result: null, progress_detail: run.progress_detail }],
   };
 }
 
@@ -168,6 +182,9 @@ export function jobGroup(overrides: Partial<AppJobRunGroup> = {}): AppJobRunGrou
     first_created_at: "2026-11-30T09:00:00Z",
     last_created_at: "2026-11-30T10:00:00Z",
     last_finished_at: "2026-11-30T09:30:00Z",
+    verdict: "",
+    verdicts: {},
+    marker: "m",
     ...overrides,
   };
 }

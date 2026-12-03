@@ -9,11 +9,13 @@ import PageHeader from "../../components/PageHeader";
 import ResourceTable from "../../components/resourceTable/ResourceTable";
 import NodePicker from "../../nodes/NodePicker";
 import { listParamValues } from "../../listParams";
+import { apiErrorText } from "../../apiError";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { Spinner } from "../../ui-kit/Spinner";
 import { localizedLabel, type TaskCategory, type TaskKind } from "../../tasksApi";
 import { TASK_TABLE_ID, taskColumns } from "./taskColumns";
+import TaskGroupVerdict from "./TaskGroupVerdict";
 import { useTaskList, type Schedule } from "./useTaskList";
 
 /**
@@ -21,7 +23,10 @@ import { useTaskList, type Schedule } from "./useTaskList";
  * what they submitted, and for an administrator the platform's own operations.
  * Its filters live in the address under the list API's own parameter names, so
  * a link opens it already narrowed (/tasks?kind=app_job_run&phase=running), and a job run's
- * group tag narrows it to that run group (?group=). A
+ * group tag, or a group name typed into the group box, narrows it to that run
+ * group (?group=; the server refuses a name that cannot be one). Narrowed to
+ * a group whose listed runs are all of one instance, the group's verdict is
+ * shown beside the box. A
  * running list refreshes itself, ever more slowly, and stops once every task
  * shown has ended. pollBaseMs, pollMaxMs and schedule are the cadence; only
  * tests change them.
@@ -56,6 +61,9 @@ export default function TaskCenterPage({ pollBaseMs, pollMaxMs, schedule, now = 
   const [draft, setDraft] = useState(q);
   useEffect(() => { setDraft(q); }, [q]);
   const commitSearch = (value: string) => { list.touch(); write({ q: value.trim() }); };
+  const [groupDraft, setGroupDraft] = useState(group);
+  useEffect(() => { setGroupDraft(group); }, [group]);
+  const commitGroup = (value: string) => { list.touch(); write({ group: value.trim() }); };
 
   const filtering = filters.kind.length > 0 || filters.phase.length > 0 || node !== "" || q !== "" || group !== "";
   const kindName = (kind: string) => localizedLabel(kinds.find((item) => item.kind === kind)?.label, i18n.language) || kind;
@@ -98,7 +106,7 @@ export default function TaskCenterPage({ pollBaseMs, pollMaxMs, schedule, now = 
         loadingRows={6}
         error={list.error}
         errorContent={list.error && (
-          <Notice tone="danger" role="alert" title={t("list.loadFailed")} action={<Button variant="secondary" onClick={list.reload}>{t("list.retry")}</Button>}>{list.error.message}</Notice>
+          <Notice tone="danger" role="alert" title={t("list.loadFailed")} action={<Button variant="secondary" onClick={list.reload}>{t("list.retry")}</Button>}>{apiErrorText((key, options) => i18n.t(key, { ns: "common", ...options }), list.error)}</Notice>
         )}
         pagination={false}
         extraFilters={extraFilters}
@@ -109,8 +117,12 @@ export default function TaskCenterPage({ pollBaseMs, pollMaxMs, schedule, now = 
           <Input type="search" size="sm" className="w-56" value={draft} placeholder={t("filter.search")} aria-label={t("filter.search")}
             onChange={(event) => { setDraft(event.target.value); if (!event.target.value && q) commitSearch(""); }}
             onKeyDown={(event) => { if (event.key === "Enter") commitSearch(draft); }} />
+          <Input type="search" size="sm" className="w-44" value={groupDraft} placeholder={t("filter.group")} aria-label={t("filter.group")}
+            onChange={(event) => { setGroupDraft(event.target.value); if (!event.target.value && group) commitGroup(""); }}
+            onKeyDown={(event) => { if (event.key === "Enter") commitGroup(groupDraft); }} />
           <NodePicker allowClear size="small" style={{ width: 200 }} placeholder={t("filter.node")} aria-label={t("filter.node")} value={node || undefined}
             onChange={(next) => { list.touch(); write({ node: typeof next === "string" ? next : undefined }); }} />
+          {group && <TaskGroupVerdict tasks={list.items} group={group} />}
         </div>}
         toolbarExtra={list.loading || list.loadingMore ? <Spinner label={t("list.loading")} /> : list.staleError ? (
           <span className="inline-flex items-center gap-2" role="status"><span className="text-fg-warning">{t("list.updateFailed")}</span><Button variant="ghost" size="sm" onClick={list.reload}>{t("list.retry")}</Button></span>

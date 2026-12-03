@@ -82,6 +82,43 @@
     "blockedNodes": "不能运行该任务的节点",
     "blockedNode": "{{node}} 不能运行该任务：{{reason}}"
   },
+  "form": {
+    "notes": "本次执行能用什么",
+    "reaches": "执行可以使用：{{names}}",
+    "cancelGrace_one": "取消时先发 SIGTERM，{{count}} 秒后发 SIGKILL。",
+    "cancelGrace_other": "取消时先发 SIGTERM，{{count}} 秒后发 SIGKILL。",
+    "equalize": "各节点都取其中最少的空闲 GPU 数",
+    "model": {
+      "choose": "选择模型",
+      "empty": "还没有模型的文件在节点上。请先下载或登记模型：",
+      "openModels": "模型",
+      "nodeMissing": "读不到为 {{params}} 选的模型"
+    },
+    "wait": {
+      "legend": "等待 GPU",
+      "label": "GPU 忙时等待",
+      "hint": "等待中的执行什么都不占；每张 GPU 先到先得，没有优先级。",
+      "counts": "现在等待中：本实例 {{instance}} / {{maxInstance}}，全平台 {{platform}} / {{maxPlatform}}",
+      "full": {
+        "instance": "本实例等待中的执行已达上限，现在不能再等待。",
+        "platform": "全平台等待中的执行已达上限，现在不能再等待。"
+      },
+      "scope": {
+        "instance": "本实例",
+        "platform": "全平台"
+      },
+      "timeout": "最长等待",
+      "unit": "等待时间单位",
+      "units": {
+        "minutes": "分钟",
+        "seconds": "秒"
+      },
+      "bounds": {
+        "minutes": "1 到 {{max}} 分钟",
+        "seconds": "1 到 {{max}} 秒"
+      }
+    }
+  },
   "nodeReason": {
     "offline": "离线",
     "agent": "该节点的 agent 不运行任务",
@@ -138,9 +175,11 @@
     "delete": "删除",
     "cancelTitle": "停止任务执行 {{id}}？",
     "cancelContent": "任务先收到结束信号，宽限期后仍未退出则被强制结束。",
+    "cancelContentGrace": "任务先收到结束信号，{{duration}}后仍未退出则被强制结束。",
+    "cancelContentWaiting": "它还没占用 GPU，会立即结束。",
     "cancelConfirm": "停止执行",
     "deleteTitle": "删除任务执行 {{id}}？",
-    "deleteContent": "会删除它的容器和日志，写入实例数据的文件保留。",
+    "deleteContent": "会删除它的日志，写入实例数据的文件保留。",
     "cancelDone": "正在停止 {{id}}",
     "deleteDone": "已删除 {{id}}",
     "started": "已开始 {{id}}",
@@ -165,7 +204,9 @@
       "cancelDone_one": "正在停止执行分组 {{group}} 的 {{count}} 个任务执行",
       "cancelDone_other": "正在停止执行分组 {{group}} 的 {{count}} 个任务执行",
       "summaryFailed": "无法读取这个分组",
-      "runsFailed": "无法读取分组里的任务执行。"
+      "runsFailed": "无法读取分组里的任务执行。",
+      "verdicts": "执行分组 {{group}} 的结果",
+      "verdictCount": "{{verdict}} {{count}}"
     }
   },
   "runDetails": {
@@ -243,7 +284,43 @@
     "copied": "已复制日志",
     "copyFailed": "无法复制日志",
     "truncated": "只显示最后 {{count}} 行。",
-    "rank": "显示哪个 rank 的日志"
+    "rank": "显示哪个 rank 的日志",
+    "kept": "任务已结束。以下是节点删除容器后保留的日志最后几行。",
+    "none": "没有日志：任务从未创建容器，或没有输出。"
+  },
+  "run": {
+    "models": "模型",
+    "modelID": "模型 {{id}}",
+    "cancelGrace": "停止宽限期"
+  },
+  "progress": {
+    "title": "进度",
+    "bar": "任务进度",
+    "ofRank": "rank {{rank}} 的进度",
+    "step": "第 {{step}} / {{total}} 步",
+    "stepOnly": "第 {{step}} 步",
+    "percent": "{{percent}}%",
+    "eta": "预计还需 {{duration}}",
+    "metrics": "最新指标",
+    "metric": "{{name}} {{value}} {{unit}}",
+    "updated": "更新于 {{time}}"
+  },
+  "waiting": {
+    "since": "开始等待",
+    "deadline": "放弃等待",
+    "nextPass": "所需 GPU 看起来已空闲，下一轮就会占用。",
+    "ofRank": "rank {{rank}}：{{reason}}",
+    "reason": {
+      "busy": "{{node}} 上的 GPU {{gpu_index}} 被{{holder}}占用。",
+      "queued": "{{node}} 上的 GPU {{gpu_index}} 先给更早开始等待的任务执行。",
+      "short": "{{node}} 上任务可用的空闲 GPU 有 {{idle}} 张，需要 {{want}} 张。",
+      "unusable": "{{node}} 上的 GPU {{gpu_index}} 现在不能接收任务。"
+    },
+    "holder": {
+      "job": "另一个任务执行",
+      "instance": "应用实例或部署",
+      "foreign": "平台外的进程"
+    }
   },
   "pickInstance": {
     "title": "对哪个实例执行 {{job}}？",

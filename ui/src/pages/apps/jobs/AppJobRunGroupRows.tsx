@@ -6,12 +6,13 @@ import { TableCell, TableRow } from "../../../components/ui/table";
 import { formatTime } from "../../../i18n/datetime";
 import { appErrorText } from "../appDisplay";
 import AppJobRunRow from "./AppJobRunRow";
+import JobGroupVerdict from "./JobGroupVerdict";
 import { JobRunStateCount } from "./jobRunDisplay";
 import { useJobRunGroup } from "./useJobRunGroup";
 import type { useJobRunActions } from "./useJobRunActions";
 
 /** The states in the order a run goes through them; a state the console does not know follows. */
-const STATE_ORDER = ["pending", "pulling", "running", "canceling", "succeeded", "failed", "canceled"];
+const STATE_ORDER = ["waiting", "pending", "pulling", "running", "canceling", "succeeded", "failed", "canceled"];
 
 function countedStates(counts: Record<string, number>): [string, number][] {
   const known = STATE_ORDER.filter((state) => (counts[state] ?? 0) > 0);
@@ -25,7 +26,8 @@ export const RUN_COLUMNS = 8;
 /**
  * AppJobRunGroupRows is a run group in the instance's list: one row with the
  * group's name, how many runs it has in each state (the server's counts from
- * the group's summary) and, while any has not ended, "Stop group"; opened, the
+ * the group's summary), the worst verdict of its ended runs with how many
+ * reported each, and, while any has not ended, "Stop group"; opened, the
  * group's runs follow it, newest first, read a page at a time. token changes
  * when the list was read again, to read the group again with it.
  */
@@ -57,7 +59,7 @@ export default function AppJobRunGroupRows({ instanceID, group, token, pollMs, j
             <span className="text-label text-fg-danger">{t("runs.group.summaryFailed")}</span>
           ) : <span className="text-fg-muted">—</span>}
         </TableCell>
-        <TableCell colSpan={4}>
+        <TableCell colSpan={2}>
           <div className="flex min-w-0 flex-col items-start">
             <Button variant="link" className="h-auto gap-1 p-0" aria-expanded={open}
               aria-label={t(open ? "runs.group.collapse" : "runs.group.expand", { group })} onClick={() => setOpen((current) => !current)}>
@@ -75,6 +77,8 @@ export default function AppJobRunGroupRows({ instanceID, group, token, pollMs, j
             )}
           </div>
         </TableCell>
+        <TableCell>{summary && <JobGroupVerdict summary={summary} />}</TableCell>
+        <TableCell />
         <TableCell>{summary ? formatTime(summary.last_created_at) : "—"}</TableCell>
         <TableCell />
         <TableCell>

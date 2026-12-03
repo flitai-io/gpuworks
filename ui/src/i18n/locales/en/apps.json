@@ -145,7 +145,18 @@
     "noParams": "No parameters",
     "required": "Required",
     "range": "{{min}} to {{max}}",
-    "default": "default {{value}}"
+    "default": "default {{value}}",
+    "cancelGrace": "Cancel grace {{seconds}} s",
+    "rdma": "RDMA",
+    "modelParam": "Model input",
+    "endpointUses": "What its runs use",
+    "usesGateway": "Deployed models",
+    "usesCalls": "Other apps' APIs",
+    "usesPlatform": "Platform API: {{apis}}",
+    "platformApi": {
+      "jobs": "job runs",
+      "models": "models"
+    }
   },
   "import": {
     "open": "Import app",

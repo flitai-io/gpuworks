@@ -22,9 +22,12 @@ type Phase = "waiting" | "connecting" | "streaming" | "ended" | "failed";
  * line until scrolling is paused (the stream goes on); reconnect reads it
  * again from the last lines; copy takes what is shown. At most LOG_BUFFER_LINES lines are
  * kept. Until the run starts there is no container: the stream is opened
- * once the server says the run started (or ended), not before. When the
- * server says the container does not exist (it never started: an image
- * that did not pull; or it is gone) there are no logs.
+ * once the server says the run started (or ended), not before. After the
+ * job exits the node keeps the end of its log and removes the container; the
+ * same route then serves that kept log, so an ended run reads it again and
+ * says the lines are the kept ones. When the server has neither a container
+ * nor a kept log (APP_JOB_LOGS_NONE: the run never started one) there are
+ * no logs, which is not an error.
  */
 export default function AppJobRunLogs({ run, rank, tall, bufferLines = LOG_BUFFER_LINES }: {
   run: Pick<AppJobRun, "id" | "started_at" | "finished_at">;
@@ -34,25 +37,31 @@ export default function AppJobRunLogs({ run, rank, tall, bufferLines = LOG_BUFFE
   tall?: boolean;
   bufferLines?: number;
 }) {
+  const { t } = useTranslation("appJobs");
   // No container before the run starts: nothing to read yet.
   const waiting = run.started_at === null && run.finished_at === null;
-  return <ContainerLogs path={appJobsApi.logsPath(run.id, rank)} waiting={waiting} tall={tall} bufferLines={bufferLines} />;
+  // Once the run ended its log is read again: the node now serves what it kept.
+  const ended = run.finished_at !== null;
+  return <ContainerLogs path={appJobsApi.logsPath(run.id, rank)} waiting={waiting} streamKey={ended ? "kept" : "live"} tall={tall} bufferLines={bufferLines}
+    gone={t("logs.none")} ended={ended ? t("logs.kept") : undefined} />;
 }
 
 /**
  * ContainerLogs is the log viewer of a container the server streams over
  * SSE at path (a job run's rank, an app instance): see AppJobRunLogs. While
  * waiting nothing is read; a change of streamKey reads the stream again (the
- * container it names may have been replaced). notStarted and gone override
- * the words for "no container yet" and "no logs".
+ * container it names may have been replaced). notStarted, gone and ended
+ * override the words for "no container yet", "no logs" and a log that ended
+ * with lines.
  */
-export function ContainerLogs({ path, waiting = false, tall = false, streamKey = "", notStarted, gone, bufferLines = LOG_BUFFER_LINES }: {
+export function ContainerLogs({ path, waiting = false, tall = false, streamKey = "", notStarted, gone, ended, bufferLines = LOG_BUFFER_LINES }: {
   path: string;
   waiting?: boolean;
   tall?: boolean;
   streamKey?: string;
   notStarted?: string;
   gone?: string;
+  ended?: string;
   bufferLines?: number;
 }) {
   const { t } = useTranslation("appJobs");
@@ -141,7 +150,7 @@ export function ContainerLogs({ path, waiting = false, tall = false, streamKey =
   else if (phase === "connecting") state = t("logs.connecting");
   else if (phase === "streaming") state = t("logs.streaming");
   else if (phase === "failed") state = t("logs.failed");
-  else if (received > 0) state = t("logs.ended");
+  else if (received > 0) state = ended ?? t("logs.ended");
   else state = gone ?? t("logs.gone");
 
   const live = phase === "connecting" || phase === "streaming";

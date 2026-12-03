@@ -25,9 +25,29 @@ function ParamFacts({ param }: { param: AppJobParam }) {
 }
 
 /**
- * One job of the app: what it does, the cards a run holds and its
- * parameters, with its actions (running it) beside the title. A parameter
- * with a default is not marked required: the run starts without it.
+ * What a job's runs reach through their node endpoint, as the server lists
+ * it: the inference gateway, other apps' APIs, the platform APIs it names.
+ */
+function JobEndpointUses({ job }: { job: AppJob }) {
+  const { t } = useTranslation("apps");
+  const platform = job.platform ?? [];
+  if (!job.gateway && !job.calls && platform.length === 0) return null;
+  return (
+    <div aria-label={t("jobs.endpointUses")} role="group" className="flex flex-wrap items-center gap-2">
+      {job.gateway && <Badge status="neutral">{t("jobs.usesGateway")}</Badge>}
+      {job.calls && <Badge status="neutral">{t("jobs.usesCalls")}</Badge>}
+      {platform.length > 0 && (
+        <Badge status="neutral">{t("jobs.usesPlatform", { apis: platform.map((api) => t(`jobs.platformApi.${api}`, { defaultValue: api })).join(", ") })}</Badge>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One job of the app: what it does, the cards a run holds, how long a
+ * canceled run has to stop, what its runs reach through the node endpoint
+ * and its parameters, with its actions (running it) beside the title. A
+ * parameter with a default is not marked required: the run starts without it.
  */
 export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode }) {
   const { t } = useTranslation("apps");
@@ -44,9 +64,12 @@ export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode 
         {vendors.length > 0 && <Badge status="neutral">{t("jobs.vendors", { vendors: vendors.join(" / ") })}</Badge>}
         {job.gpu_min_memory_gib > 0 && <Badge status="neutral">{t("jobs.minMemory", { gib: job.gpu_min_memory_gib })}</Badge>}
         {job.privileged && <Badge status="warning">{t("jobs.privileged")}</Badge>}
+        {job.rdma && <Badge status="neutral">{t("jobs.rdma")}</Badge>}
+        {typeof job.cancel_grace_seconds === "number" && <Badge status="neutral">{t("jobs.cancelGrace", { seconds: job.cancel_grace_seconds })}</Badge>}
         {actions && <span className="ml-auto">{actions}</span>}
       </div>
       {text(job.description) && <p className="text-fg-muted">{text(job.description)}</p>}
+      <JobEndpointUses job={job} />
       {job.params.length === 0 ? (
         <span className="text-label text-fg-muted">{t("jobs.noParams")}</span>
       ) : (
@@ -56,6 +79,7 @@ export function AppJobCard({ job, actions }: { job: AppJob; actions?: ReactNode 
               <span>
                 <code>{param.name}</code>
                 {text(param.title) && <span className="ml-2">{text(param.title)}</span>}
+                {param.type === "model" && <Badge status="info" className="ml-2">{t("jobs.modelParam")}</Badge>}
                 {param.required && param.default === null && <Badge status="warning" className="ml-2">{t("jobs.required")}</Badge>}
               </span>
               <ParamFacts param={param} />

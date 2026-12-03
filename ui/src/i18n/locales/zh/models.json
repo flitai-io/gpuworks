@@ -82,6 +82,7 @@
     "unknown": "未知"
   },
   "column": {
+    "registeredBy": "登记方",
     "name": "名称",
     "source": "来源",
     "sourceID": "来源 ID",
@@ -128,7 +129,16 @@
     "grid": "卡片视图",
     "list": "列表视图"
   },
+  "appOrigin": {
+    "instance": "由应用实例 <instance>{{name}}</instance> 登记",
+    "instanceRun": "由应用实例 <instance>{{name}}</instance> 的任务执行 <run>{{run}}</run> 登记",
+    "short": "应用实例 <instance>{{name}}</instance>",
+    "shortRun": "应用实例 <instance>{{name}}</instance> · 任务执行 <run>{{run}}</run>"
+  },
   "filter": {
+    "registeredByAria": "按登记方筛选",
+    "anyRegistrant": "全部登记方",
+    "registeredByApps": "应用登记",
     "typeAria": "按模型类型筛选",
     "operationAria": "按能力筛选",
     "aria": "筛选模型",

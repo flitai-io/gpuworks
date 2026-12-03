@@ -19,6 +19,8 @@ import AppJobRunFacts from "./AppJobRunFacts";
 import AppJobRunLogs from "./AppJobRunLogs";
 import AppJobRunRanks from "./AppJobRunRanks";
 import AppJobRunResult from "./AppJobRunResult";
+import { JobProgressDetail } from "./JobRunProgress";
+import JobRunWaiting from "./JobRunWaiting";
 import { JobRunStateBadge, jobRunPath, runFailureText, runPullPercent } from "./jobRunDisplay";
 import { RUN_POLL_MS, useJobRun } from "./useJobRun";
 import { useJobRunActions } from "./useJobRunActions";
@@ -27,7 +29,8 @@ const TASKS_PATH = "/tasks";
 
 /**
  * AppJobRunPage is one run of an app's job at /tasks/job-runs/<id>: its
- * state and failure, its summary, what the job reported (the verdict, its
+ * state and failure, why it waits while it waits for GPUs, the progress its
+ * job last wrote (per rank in the ranks of a run over several nodes), its summary, what the job reported (the verdict, its
  * headline, the result files not taken and the checks, per rank for a run
  * over several nodes), the ranks of a run over several nodes, the
  * parameters it was given, and its logs. While it has not ended it is read
@@ -132,12 +135,19 @@ function RunPage({ id, pollMs }: { id: string; pollMs: number }) {
       <PageContent><PageBody>
         <div className="flex flex-col gap-6">
           {percent !== undefined && <Progress value={percent} label={t("runDetails.pullProgress")} />}
+          {run.state === "waiting" && <JobRunWaiting run={run} />}
           {run.failure && (
             <Notice tone="danger" title={runFailureText(t, run.failure)}>
               <code>{run.failure.code}</code>
             </Notice>
           )}
           {error && <Notice tone="warning" title={t("runDetails.refreshFailed")}>{appErrorText(tCommon, error)}</Notice>}
+          {!several && run.progress_detail && (
+            <section aria-label={t("progress.title")} className="flex flex-col gap-2">
+              <h3 className="font-semibold">{t("progress.title")}</h3>
+              <JobProgressDetail progress={run.progress_detail} label={t("progress.bar")} />
+            </section>
+          )}
           <section className="flex flex-col gap-2">
             <h3 className="flex items-center gap-1 font-semibold">{t("runPage.summary")}<TermHelp term="jobRun" /></h3>
             <AppJobRunFacts run={run} jobTitle={jobTitle} instanceName={instance?.name} />

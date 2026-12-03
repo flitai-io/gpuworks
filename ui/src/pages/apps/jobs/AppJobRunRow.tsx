@@ -5,12 +5,14 @@ import { TableCell, TableRow } from "../../../components/ui/table";
 import { formatTime } from "../../../i18n/datetime";
 import type { AppJobRun } from "../../../appJobsApi";
 import ActionMenu, { type MenuEntry } from "../AppViewMenu";
-import { JobRunStateBadge, RunPlacement, RunResultCell, jobRunPath, runCreatorText, runDuration, runFailureText, runViaText } from "./jobRunDisplay";
+import { JobRunStateBadge, RunPlacement, RunResultCell, jobRunPath, runCreatorText, runDuration, runEnded, runFailureText, runViaText } from "./jobRunDisplay";
+import { JobProgressCompact } from "./JobRunProgress";
 import type { useJobRunActions } from "./useJobRunActions";
 
 /**
  * AppJobRunRow is one run in the instance's list: its state (a failure as its
- * code's text, and for a run over several nodes the rank that failed it), the
+ * code's text, and for a run over several nodes the rank that failed it; while
+ * it has not ended, the progress its job last wrote), the
  * job (its title links to the run's page, the ID below it), where it ran, what
  * it reported (the verdict and its headline figure), who it was created for,
  * when it was created and how long it ran. The row's menu opens the run,
@@ -37,6 +39,7 @@ export default function AppJobRunRow({ run, jobTitle, actions, canRun, inGroup =
       <TableCell className={inGroup ? "pl-8" : undefined}>
         <div className="flex min-w-0 flex-col gap-1">
           <span><JobRunStateBadge run={run} /></span>
+          {run.progress_detail && !runEnded(run) && <JobProgressCompact progress={run.progress_detail} />}
           {run.failure && <span className="text-label text-fg-danger">{runFailureText(t, run.failure)}</span>}
           {run.failure?.params?.rank !== undefined && run.ranks.length > 1 && (
             <span className="text-label text-fg-danger">{t("runs.failedRank", { rank: run.failure.params.rank })}</span>

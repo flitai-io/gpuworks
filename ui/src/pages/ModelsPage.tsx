@@ -43,6 +43,8 @@ import ModelInUseDialog, { modelReferences, type ModelReference } from "./models
 import { APIError } from "../apiError";
 import { ModelPresenceSummary } from "./models/ModelPresenceSummary";
 import { RegisterModal } from "./models/RegisterModelModal";
+import { ModelAppOrigin, useAppInstanceNames } from "./models/ModelAppOrigin";
+import type { ModelRegisteredBy } from "../api/models";
 import { allOperationsLabelKey, operationLabelKey, operationTypes, operationTypesOf } from "../modelInference";
 import type { OperationType } from "../inferenceApi";
 
@@ -65,6 +67,7 @@ export default function ModelsPage() {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [source, setSource] = useState("all");
+  const [registeredBy, setRegisteredBy] = useState<"all" | ModelRegisteredBy>("all");
   const [modelOperation, setModelOperation] = useState<"all" | OperationType>("all");
   const [sort, setSort] = useState<ServerSort | null>(null);
   // The search follows typing, settled for a moment before the server is asked.
@@ -77,7 +80,7 @@ export default function ModelsPage() {
   const { data, refetch, refresh, loading, error, pagination } = usePagedList(api.modelsPage, {
     filters: {
       q: search,
-      extra: { source: source === "all" ? [] : [source], operation: modelOperation === "all" ? [] : [modelOperation] },
+      extra: { source: source === "all" ? [] : [source], operation: modelOperation === "all" ? [] : [modelOperation], registered_by: registeredBy === "all" ? [] : [registeredBy] },
       ...(sort ? { sort: `${sort.order === "desc" ? "-" : ""}${sort.key}` } : {}),
     },
     pageSize: storedPageSize(MODEL_TABLE_ID, 20),
@@ -199,7 +202,9 @@ export default function ModelsPage() {
   const rows = useMemo(() => (data?.items ?? []).map((m) => livePresence.page === data && livePresence.values[m.id]
     ? { ...m, presence: livePresence.values[m.id] } : m), [data, livePresence]);
   const summary = data?.summary;
-  const filtering = search !== "" || source !== "all" || modelOperation !== "all";
+  const filtering = search !== "" || source !== "all" || modelOperation !== "all" || registeredBy !== "all";
+  // Instance names for the rows an app registered: one read of the instances, not one per row.
+  const instanceNames = useAppInstanceNames(rows.some((m) => m.app) || !!(openID && detail.data?.app));
   const openDetail = (model: ModelCore) => {
     const next = new URLSearchParams(searchParams);
     next.set("detail", String(model.id));
@@ -232,6 +237,12 @@ export default function ModelsPage() {
       render: (_: unknown, model: ModelListItem) => <span className="model-name-cell"><ModelLogo model={model} size="small" /><Button type="link" className="model-name-link" onClick={() => openDetail(model)}>{model.name || model.source_id || "—"}</Button></span>,
     },
     { key: "source", title: t("column.source"), width: 130, serverSort: true, render: (_: unknown, model: ModelListItem) => <ModelSourceTag source={model.source} badge /> },
+    {
+      key: "registered_by",
+      title: t("column.registeredBy"),
+      width: 200,
+      render: (_: unknown, m: ModelListItem) => m.app ? <ModelAppOrigin origin={m.app} names={instanceNames} compact /> : "—",
+    },
     {
       key: "presence",
       title: t("column.nodePresence"),
@@ -348,6 +359,15 @@ export default function ModelsPage() {
             { value: "local", label: t("source.local") },
           ]}
         />
+        <Select
+          value={registeredBy}
+          onChange={setRegisteredBy}
+          aria-label={t("filter.registeredByAria")}
+          options={[
+            { value: "all", label: t("filter.anyRegistrant") },
+            { value: "app", label: t("filter.registeredByApps") },
+          ]}
+        />
       </div>
       {filtering && data && (
         <Typography.Text type="secondary" className="model-filter-result">{t("summary.filteredCount", { count: data.total })}</Typography.Text>
@@ -403,6 +423,7 @@ export default function ModelsPage() {
                     <ModelTile
                       key={model.id}
                       model={model}
+                      origin={model.app ? <ModelAppOrigin origin={model.app} names={instanceNames} /> : undefined}
                       onOpen={() => openDetail(model)}
                       onDownload={() => withModel(model, setDownloadFor)}
                       onCopy={() => withModel(model, setCopyFor)}
@@ -453,6 +474,7 @@ export default function ModelsPage() {
       </section>
         <ModelDetailModal
           model={openID ? detail.data : null}
+          origin={<ModelAppOrigin origin={detail.data?.app} names={instanceNames} />}
           onClose={closeDetail}
           focusFiles={focusFiles}
           onDownload={(model) => { closeDetail(); setDownloadFor(model); }}

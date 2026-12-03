@@ -120,6 +120,7 @@ export function ModelLogo({ model, size = "default" }: { model: ModelCore; size?
 
 export function ModelTile({
   model,
+  origin,
   onOpen,
   onDownload,
   onCopy,
@@ -127,6 +128,8 @@ export function ModelTile({
 	onDelete,
 }: {
   model: ModelCore;
+  /** Which app instance registered it (ModelAppOrigin); renders nothing for other models. */
+  origin?: ReactNode;
   onOpen: () => void;
   onDownload: () => void;
   onCopy: () => void;
@@ -134,7 +137,7 @@ export function ModelTile({
 	onDelete: () => void;
 }) {
   const { t } = useTranslation("models");
-  return <ModelTileFrame onOpen={onOpen} name={model.name || model.source_id} logo={<ModelLogo model={model} />}
+  return <ModelTileFrame onOpen={onOpen} name={model.name || model.source_id} logo={<ModelLogo model={model} />} note={origin}
     tags={<>{operationTypesOf(model.operations).slice(0, 2).map((value) => <Badge size="sm" color="blue" key={value}>{t(operationLabelKey[value])}</Badge>)}
             {inputModalitiesOf(model.input_modalities).slice(0, 2).map((value) => <Badge size="sm" key={value}>{modalityLabel[value] ? t(modalityLabel[value].labelKey) : value}</Badge>)}</>}
     actions={<><Tooltip title={t("action.deployInferenceTemplate")}><Button type="text" icon={<RocketOutlined />} onClick={() => location.assign(`/deploy?model=${model.id}`)} aria-label={t("action.deployInferenceTemplate")} /></Tooltip>
@@ -150,8 +153,8 @@ export function ModelTile({
         <span>{modelDate(model.created_at)}</span></>} />;
 }
 
-export function ModelTileFrame({name, logo, tags, actions, footer, onOpen}: {
-  name: string; logo: ReactNode; tags: ReactNode; actions: ReactNode; footer: ReactNode; onOpen?: () => void;
+export function ModelTileFrame({name, logo, tags, actions, footer, note, onOpen}: {
+  name: string; logo: ReactNode; tags: ReactNode; actions: ReactNode; footer: ReactNode; note?: ReactNode; onOpen?: () => void;
 }) {
   return (
     <ZeronCard className="repository-model-card h-full min-w-0 border border-border-subtle" label={name} onClick={onOpen}>
@@ -161,6 +164,7 @@ export function ModelTileFrame({name, logo, tags, actions, footer, onOpen}: {
           <div className="min-w-0">
             <CardTitle title={name} className="max-w-full break-all">{name}</CardTitle>
             <div className="flex flex-wrap gap-1 text-label text-fg-muted">{tags}</div>
+            {note && <div className="text-label text-fg-muted">{note}</div>}
           </div>
         </div>
         <CardAction className="flex flex-wrap items-center justify-end">{actions}</CardAction>
@@ -172,6 +176,7 @@ export function ModelTileFrame({name, logo, tags, actions, footer, onOpen}: {
 
 export function ModelDetailModal({
   model,
+  origin,
   onClose,
   focusFiles,
   onDownload,
@@ -180,6 +185,8 @@ export function ModelDetailModal({
   onChanged,
 }: {
   model: Model | null;
+  /** Which app instance registered it (ModelAppOrigin); renders nothing for other models. */
+  origin?: ReactNode;
   onClose: () => void;
   /** Scrolls to the files section once the dialog shows (opened from the list's presence cell). */
   focusFiles?: boolean;
@@ -257,6 +264,7 @@ export function ModelDetailModal({
                 <Typography.Paragraph type="secondary" title={t("column.sourceID")} style={{ marginBottom: 0 }}>
                   <ModelSourceIDField key={model.id} model={model} onChanged={onChanged} />
                 </Typography.Paragraph>
+                {model.app && <Typography.Text type="secondary">{origin}</Typography.Text>}
               </div>
             </Flex>
             <Flex gap={8} wrap style={{ alignItems: "last baseline" }}>

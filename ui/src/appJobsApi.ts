@@ -41,6 +41,48 @@ export interface AppJobNodeOption {
   multi_node_reason: string;
   /** The keys of the network groups it is in (AppJobOptions.network_groups). */
   network_groups: string[];
+  /**
+   * The model parameters whose chosen model (options asked with model=PARAM:ID)
+   * this node cannot read; [] when none, or none was chosen. With any, eligible
+   * is false and reason "model".
+   */
+  missing_models: string[];
+  /** A run started with a wait may be placed here (it can take a run now, or lacks only idle cards). */
+  wait_eligible: boolean;
+}
+
+/** A platform model a form offers for a model parameter. */
+export interface AppJobModelRef {
+  id: number;
+  name: string;
+}
+
+/**
+ * One model parameter of a job: its name, whether it is required, its title,
+ * and the models with files ready somewhere (by name, at most 200).
+ */
+export interface AppJobModelParam {
+  param: string;
+  required: boolean;
+  title: AppText;
+  models: AppJobModelRef[];
+}
+
+/**
+ * The bounds of a run's wait: the longest wait in seconds, the wait a form
+ * starts with, how many runs may
+ * wait per instance and on the platform, and how many wait now on each.
+ */
+export interface AppJobWaitLimits {
+  max_timeout_seconds: number;
+  /** The wait a form starts with when the user ticks it. */
+  default_timeout_seconds: number;
+  max_per_instance: number;
+  max_platform: number;
+  waiting_instance: number;
+  waiting_platform: number;
+  /** The caps reached now (instance, platform); [] when a run may wait. */
+  full: string[];
 }
 
 /**
@@ -67,6 +109,17 @@ export interface AppJobOptions {
   /** The groups a run over several nodes takes all its nodes from ([] for a single-node job). */
   network_groups: AppJobNetworkGroup[];
   nodes: AppJobNodeOption[];
+  /** The job's model parameters with the models a run may pick ([] for none). */
+  model_params: AppJobModelParam[];
+  /** How long a run may wait for its cards and how many wait now. */
+  wait: AppJobWaitLimits;
+  /** The job's time between SIGTERM and SIGKILL when a run is canceled. */
+  cancel_grace_seconds: number;
+}
+
+/** How long a run may wait for its cards (1..wait.max_timeout_seconds). */
+export interface AppJobRunWait {
+  timeout_seconds: number;
 }
 
 /**
@@ -104,6 +157,11 @@ export interface AppJobRunCreateRequest {
   ranks?: AppJobRankPlacement[];
   /** The run group the run belongs to ([a-z0-9][a-z0-9_-]{0,62}); optional. */
   group?: string;
+  /**
+   * Wait for busy cards up to timeout_seconds (state waiting, holding
+   * nothing) instead of being refused; optional.
+   */
+  wait?: AppJobRunWait;
 }
 
 /** How a run failed: a stable code, the values its text is built from, the English detail. */
@@ -128,6 +186,29 @@ export interface AppJobRunRank {
   failure: AppJobRunFailure | null;
   /** What the rank's result file reported; null when it wrote none that was taken, and in a listing. */
   result: AppJobResult | null;
+  /** The rank's latest progress; null while its job wrote none. */
+  progress_detail: AppJobProgress | null;
+}
+
+/**
+ * A run's (a rank's) latest progress as its job wrote it: step, total and
+ * eta_seconds null when it did not say; message the job's text (empty strings
+ * when none); metrics its latest values; updated_at when the server took it.
+ */
+export interface AppJobProgress {
+  step: number | null;
+  total: number | null;
+  eta_seconds: number | null;
+  message: AppText;
+  metrics: AppJobResultMetric[];
+  updated_at: string;
+}
+
+/** A model a run's model parameter named: the parameter, the model's ID and its name when the run was created. */
+export interface AppJobRunModel {
+  param: string;
+  id: number;
+  name: string;
 }
 
 /** The verdict of a run's result, and of each of its checks (the check statuses). */
@@ -190,7 +271,7 @@ export interface AppJobRunUser {
 }
 
 /** The states of a run; succeeded, failed and canceled are final. */
-export type AppJobRunState = "pending" | "pulling" | "running" | "canceling" | "succeeded" | "failed" | "canceled";
+export type AppJobRunState = "waiting" | "pending" | "pulling" | "running" | "canceling" | "succeeded" | "failed" | "canceled";
 
 /** One run of a job against an instance. */
 export interface AppJobRun {
@@ -236,6 +317,23 @@ export interface AppJobRun {
   result: AppJobResult | null;
   /** The ranks whose result file the platform did not take (APP_JOB_RESULT_INVALID: rank, reason, path). */
   result_warnings: AppJobRunFailure[];
+  /** When a waiting run began to wait (its creation); null unless it waits. */
+  waiting_since: string | null;
+  /** When a run created with a wait gives up waiting; null for one created without. */
+  wait_deadline: string | null;
+  /**
+   * Why a waiting run cannot claim its cards now (APP_JOB_CARD_BUSY with node,
+   * gpu_index, reason - queued: an earlier waiting run wants it; APP_JOB_CARDS_SHORT
+   * with node, want, idle); null when its turn comes with the next pass, and for
+   * a run that does not wait. The server knows no position in the queue.
+   */
+  wait_reason: AppJobRunFailure | null;
+  /** Rank 0's latest progress (each rank's under ranks[]); null while its job wrote none. */
+  progress_detail: AppJobProgress | null;
+  /** The time between SIGTERM and SIGKILL when the run is canceled. */
+  cancel_grace_seconds: number;
+  /** The models its model parameters named ([] for none). */
+  models: AppJobRunModel[];
 }
 
 /**
@@ -252,6 +350,12 @@ export interface AppJobRunGroup {
   last_created_at: string;
   /** null while no run of the group has ended. */
   last_finished_at: string | null;
+  /** The worst result verdict of the group's ended runs; "" while none reported a result. */
+  verdict: AppJobVerdict | "";
+  /** How many ended runs reported each verdict ({} for none). */
+  verdicts: Record<string, number>;
+  /** Changes whenever the summary does. */
+  marker: string;
 }
 
 /** A group cancel's outcome: the runs it asked to end, by ID ([] when every run had ended), and the group after. */
@@ -350,8 +454,16 @@ export function runFilterQuery(filter: AppJobRunFilter): string {
 }
 
 export const appJobsApi = {
-  options: (instanceID: string, job: string) =>
-    getJSON<AppJobOptions>(`${instancePath(instanceID, "/job-options")}?${new URLSearchParams({ job })}`),
+  /**
+   * The run form's dictionary; models are the models chosen for the job's model
+   * parameters (param -> model ID), so each node says whether it can read them.
+   */
+  options: (instanceID: string, job: string, models: Record<string, number> = {}) => {
+    const query = new URLSearchParams({ job });
+    const chosen = Object.entries(models).filter(([, id]) => id > 0).map(([param, id]) => `${param}:${id}`);
+    if (chosen.length > 0) query.set("model", chosen.join(","));
+    return getJSON<AppJobOptions>(`${instancePath(instanceID, "/job-options")}?${query}`);
+  },
   createRun: createJobRun,
   /**
    * An instance's runs newest first; before is the last run of the previous

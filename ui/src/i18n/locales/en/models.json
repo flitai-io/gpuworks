@@ -82,6 +82,7 @@
     "unknown": "Unknown"
   },
   "column": {
+    "registeredBy": "Registered by",
     "name": "Name",
     "source": "Source",
     "sourceID": "Source ID",
@@ -128,7 +129,16 @@
     "grid": "Card view",
     "list": "List view"
   },
+  "appOrigin": {
+    "instance": "Registered by app instance <instance>{{name}}</instance>",
+    "instanceRun": "Registered by app instance <instance>{{name}}</instance> by run <run>{{run}}</run>",
+    "short": "App instance <instance>{{name}}</instance>",
+    "shortRun": "App instance <instance>{{name}}</instance> · run <run>{{run}}</run>"
+  },
   "filter": {
+    "registeredByAria": "Filter by who registered",
+    "anyRegistrant": "Anyone registered",
+    "registeredByApps": "Registered by apps",
     "typeAria": "Filter by model type",
     "operationAria": "Filter by capability",
     "aria": "Filter models",

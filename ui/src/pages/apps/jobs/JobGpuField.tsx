@@ -23,7 +23,7 @@ function cardState(t: (key: string, options?: Record<string, unknown>) => string
  * applies a rule when the run starts, so the choice does not go stale while
  * the form is open.
  */
-export default function JobGpuField({ node, choice, onChange, min, optional, disabled, error, legend, cardLabel }: {
+export default function JobGpuField({ node, choice, onChange, min, optional, disabled, error, legend, cardLabel, waiting = false }: {
   node: AppJobNodeOption | undefined;
   choice: GpuChoice;
   onChange: (choice: GpuChoice) => void;
@@ -36,22 +36,31 @@ export default function JobGpuField({ node, choice, onChange, min, optional, dis
   legend: string;
   /** The accessible name of a card's checkbox, from the card's label; the card's own label by default. */
   cardLabel?: (label: string) => string;
+  /**
+   * The run waits for busy cards: a rule needs no idle card now, so the rules
+   * are offered on a node without one and a count is not capped by them.
+   */
+  waiting?: boolean;
 }) {
   const { t } = useTranslation("appJobs");
   const name = useId();
   if (!node) return null;
   const free = usableCards(node);
   const label = (card: AppJobCard) => t("runForm.card", { index: card.index, name: card.name, memory: formatBytes(card.memory_bytes) });
+  // Named cards are idle ones; a waiting run on a node without one has only the rules.
+  const modes = node.cards.length === 0 ? MODES.filter((mode) => mode !== "pick") : MODES;
+  const rules = node.cards.length > 0 || (waiting && !optional);
 
   return (
     <fieldset className="flex flex-col gap-2" aria-describedby={error ? `${name}-error` : undefined}>
       <legend className="mb-2 font-semibold">{legend}</legend>
-      {node.cards.length === 0 ? (
+      {node.cards.length === 0 && (
         <span className="text-fg-muted">{t(optional ? "runForm.noCardsOptional" : "runForm.noCards")}</span>
-      ) : (
+      )}
+      {rules && (
         <>
           <div role="radiogroup" aria-label={legend} className="flex flex-wrap gap-x-4 gap-y-1.5">
-            {MODES.map((mode) => (
+            {modes.map((mode) => (
               <label key={mode} className="flex items-center gap-2">
                 <input type="radio" name={`${name}-mode`} checked={choice.mode === mode} disabled={disabled}
                   onChange={() => onChange({ ...choice, mode })} />
@@ -63,14 +72,14 @@ export default function JobGpuField({ node, choice, onChange, min, optional, dis
             <label className="flex items-center gap-2">
               <span>{t("runForm.gpuCount")}</span>
               <Input type="number" inputMode="numeric" className="w-24" value={String(choice.count)} disabled={disabled}
-                min={optional ? 0 : Math.max(1, min)} max={free.length} step={1}
+                min={optional ? 0 : Math.max(1, min)} max={waiting ? undefined : free.length} step={1}
                 onChange={(event) => onChange({ ...choice, count: Math.max(0, Math.floor(Number(event.target.value) || 0)) })} />
             </label>
           )}
           {choice.mode === "pick" && (
             <span className="text-label text-fg-muted">{optional ? t("runForm.cardsOptional") : t("runForm.cardsHint", { count: min })}</span>
           )}
-          <ul aria-label={t("runForm.cardList")} className="flex flex-col gap-1.5">
+          {node.cards.length > 0 && <ul aria-label={t("runForm.cardList")} className="flex flex-col gap-1.5">
             {node.cards.map((card) => {
               const text = label(card);
               return (
@@ -86,7 +95,7 @@ export default function JobGpuField({ node, choice, onChange, min, optional, dis
                 </li>
               );
             })}
-          </ul>
+          </ul>}
         </>
       )}
       {error && <span id={`${name}-error`} role="alert" className="text-label text-fg-danger">{error}</span>}

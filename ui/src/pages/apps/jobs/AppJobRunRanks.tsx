@@ -1,12 +1,14 @@
 import { useTranslation } from "react-i18next";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
 import type { AppJobRun } from "../../../appJobsApi";
+import { JobProgressDetail } from "./JobRunProgress";
 import { JobRunStateBadge, runCards, runFailureText } from "./jobRunDisplay";
 
 /**
  * AppJobRunRanks lists the ranks of a run over several nodes, rank 0 (the
  * master) first: each one's node, cards, state (ready: pulled and waiting
- * for the others), exit code and failure. The rank whose failure failed the
+ * for the others), exit code and failure, and the progress its job last
+ * wrote. The rank whose failure failed the
  * run (the server's failure.params.rank) is marked.
  */
 export default function AppJobRunRanks({ run }: { run: Pick<AppJobRun, "ranks" | "failure"> }) {
@@ -21,6 +23,7 @@ export default function AppJobRunRanks({ run }: { run: Pick<AppJobRun, "ranks" |
           <TableHead>{t("runs.columns.gpus")}</TableHead>
           <TableHead>{t("runs.columns.state")}</TableHead>
           <TableHead>{t("runs.columns.exitCode")}</TableHead>
+          <TableHead>{t("progress.title")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -43,6 +46,9 @@ export default function AppJobRunRanks({ run }: { run: Pick<AppJobRun, "ranks" |
                 </div>
               </TableCell>
               <TableCell>{rank.exit_code ?? "—"}</TableCell>
+              <TableCell className="min-w-48">
+                {rank.progress_detail ? <JobProgressDetail progress={rank.progress_detail} label={t("progress.ofRank", { rank: rank.rank })} /> : <span className="text-fg-muted">—</span>}
+              </TableCell>
             </TableRow>
           );
         })}

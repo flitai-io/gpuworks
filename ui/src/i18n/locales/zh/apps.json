@@ -145,7 +145,18 @@
     "noParams": "没有参数",
     "required": "必填",
     "range": "{{min}} 到 {{max}}",
-    "default": "默认 {{value}}"
+    "default": "默认 {{value}}",
+    "cancelGrace": "取消宽限 {{seconds}} 秒",
+    "rdma": "RDMA",
+    "modelParam": "模型输入",
+    "endpointUses": "执行用到的接口",
+    "usesGateway": "已部署的模型",
+    "usesCalls": "其他应用的 API",
+    "usesPlatform": "平台 API：{{apis}}",
+    "platformApi": {
+      "jobs": "任务执行",
+      "models": "模型"
+    }
   },
   "import": {
     "open": "导入应用",
