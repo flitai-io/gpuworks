@@ -386,7 +386,8 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: f70943c345083eb4ebd8a7c1965aa25a9ace05e0fd2aac58e2a2fb565ff416d4 ## Install an app -->
 <!-- translation-source-sha256: 1a55c551e052e61dae23a88ca3870ea7e2369616d13ea0ee9f73103d1a30c2cf ## Version Upgrades and Rollbacks -->
 <!-- translation-source-sha256: 5c0fbe11905faa9989b1e5640a94475b37f30af6955c2438221cd493ea206d50 ## Installable Apps and App Repositories -->
-<!-- translation-source-sha256: e96a8c5e7d63f93e6eedd0670589fcce823593f730f618274119394d1fb062e7 ### Built-in apps -->
+<!-- translation-source-sha256: a73385506ada67685b4c7149e38da4b46e3dfb34425180331508382552decc87 ### Built-in apps -->
+<!-- translation-source-sha256: ccef7130f991b5cf4be0912b2212a975d7e6a506c4275a6794b2f42f4356feae ### Acceptance suites -->
 <!-- translation-source-sha256: 2e8dafe55a7a19903204241d65ce544b27058c8f5ab1b0bfa6146047d271a0c0 ## Approving an app's permissions -->
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 <!-- translation-source-sha256: 8f34d44a39d0832b0b742471c45907378c1d8862d42ecf3d99a1b628ce97809a ## Open an instance's web interface -->

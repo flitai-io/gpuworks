@@ -109,7 +109,7 @@ The server embeds an index (`internal/server/appsnapshot/index`) holding one ver
 <!-- translation-source-sha256: cc23797768dd98002e178210fd05c849ce23b08991aa3c7f8dd4c8b85ae155df ## index.json -->
 <!-- translation-source-sha256: cd628890cc374e7805bb61a0fb0f91074e4717afa2a430199e6d0c00b87e592c ## Index Bundle -->
 <!-- translation-source-sha256: 19f0fd9c29a64ca9bdfa52a985fc9011586135e28841986bc7bd61b75d3ec860 ## Building and Verifying -->
-<!-- translation-source-sha256: 513f0c535bd62cbedfc94edd4b02e46ff1f421bd592fc238b1a9a3cd65e929d7 ## The Embedded Snapshot and apps.lock -->
+<!-- translation-source-sha256: 0c3e66cb185f8a3e1d73167bc4c560075d18e6339974e795068533536cbcade4 ## The Embedded Snapshot and apps.lock -->
 <!-- translation-localized-code-block: 4a5f85fd65df4aceabbf405fef52f63cc1bdf47d28fe7499658d06052c32ba6c d89e2d7bd68fc09973bea00fa022ca8bed9f1178537e5c100a74fc2ddb8eab5c -->
 <!-- translation-localized-code-block: 845d8638c82546ccadd4c6d97c2da800ac264e16e5b635667f11a2463f8e436b d277ae5ff2a836043acab30468088cc4d87ece73636df4039d1bcee40805bff6 -->
-<!-- translation-localized-code-block: eddf26c52202ceb347ef05840ac237888d7be4a950bb5d2b7ac666a3298d1379 5e733196fe28a681447ee79b2243cfc778a56c4d8913d3fb6e78949a147ef596 -->
+<!-- translation-localized-code-block: 78c1cbf878e0d484c0f3f663264b55b9eed957958d8c6d903914c3bef007ef60 99ee705b8e356d727bdc17b0195dfb5c28389846352c15a8e3d693269a211d07 -->
