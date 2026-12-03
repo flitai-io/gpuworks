@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-03T17:03:11Z",
+  "generated_at": "2026-12-03T17:35:48Z",
   "apps": [
     {
       "name": "acceptance",
@@ -45,7 +45,7 @@
             "en": "No job runs privileged any more: nccl-nic asks for the node's RDMA devices (rdma: true) and, with TRANSPORT=ib, is not applicable when the container has no verbs device. Suites wait on their run group's long poll and list its runs with their results instead of polling and reading each ended run; a suite's runs are all recorded for the account that started it, however long it runs. In port mode the suite pages link to the console's run pages at GPUWORKS_CONSOLE_URL.",
             "zh": "不再有以特权方式运行的任务：nccl-nic 改为申请节点的 RDMA 设备（rdma: true），TRANSPORT=ib 时容器里没有 verbs 设备即判为不适用。套件改为长轮询运行分组、列出运行时一并取回结果，不再定时轮询并逐个读取已结束的运行；无论套件运行多久，它的每次运行都记在发起它的账号名下。端口模式下套件页面经 GPUWORKS_CONSOLE_URL 链接到控制台的运行页面。"
           },
-          "released_at": "2026-12-03T17:03:11Z"
+          "released_at": "2026-12-03T17:35:48Z"
         }
       ]
     },
@@ -86,7 +86,7 @@
             "en": "First release from the apps repository.",
             "zh": "应用仓库中的第一个版本。"
           },
-          "released_at": "2026-12-03T17:03:11Z"
+          "released_at": "2026-12-03T17:35:48Z"
         }
       ]
     },
@@ -136,7 +136,7 @@
             "en": "Follows the platform's released contract (0.2.0: platform models as the base model, the platform's queue for busy GPUs, the platform's progress file and models API, run groups, fp16 exports, readable output files, canceled results, template revisions). 0.2.1: a job can be started on chosen GPUs; the form suggests the platform model registered under the template's base model (its source ID); the cancel grace comes from the platform (GPUWORKS_CANCEL_GRACE_SECONDS); the timeline, run details and upload errors are translated; a dataset name may be typed without .jsonl.",
             "zh": "按平台正式发布的契约实现（0.2.0：基础模型可选平台模型，显卡忙时在平台队列中等待，使用平台的进度文件与模型接口，执行分组，fp16 导出，输出文件可读，取消的结果注明取消，模板修订版本）。0.2.1：可以指定任务使用的显卡；表单默认选中以模板基础模型（来源 ID）登记的平台模型；取消宽限期取自平台（GPUWORKS_CANCEL_GRACE_SECONDS）；时间线、运行详情与上传错误均已本地化；数据集名称可以不带 .jsonl。"
           },
-          "released_at": "2026-12-03T17:03:11Z"
+          "released_at": "2026-12-03T17:35:48Z"
         }
       ]
     },
@@ -149,10 +149,6 @@
       "description": {
         "en": "GPU dev containers for your team: pick a template (SSH, JupyterLab with PyTorch, VS Code in the browser, or any image), choose idle GPUs, and connect with SSH or open the web interface. Files in the persistent directory survive stop, recreate and delete; stop releases the GPUs and keeps every file, start finds new GPUs or runs without one. Save a container as an image and start new ones from it; mount platform models and granted storage; stop idle containers automatically. Containers are platform workspaces on the nodes.",
         "zh": "给团队用的 GPU 开发容器：选模板（SSH、带 PyTorch 的 JupyterLab、浏览器里的 VS Code，或任意镜像），选空闲 GPU，用 SSH 连接或在浏览器里打开。持久目录里的文件在停止、重建和删除后都保留；停止会释放 GPU 并保留所有文件，再启动时重新占卡或不带 GPU 运行。可以把容器保存为镜像再用它新建容器；可以挂载平台模型与授权的存储；可以自动停止闲置的容器。容器是平台在节点上运行的工作空间。"
-      },
-      "icon": {
-        "path": "workspaces/icon.svg",
-        "sha256": "fc69ab75eed014c4e1aac4e3b8413edb85ca30759dcfe399064fd05be4a108a5"
       },
       "versions": [
         {
@@ -179,10 +175,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "First version: GPU dev containers from templates (SSH, JupyterLab with PyTorch, code-server, any image) as platform workspaces, with a persistent directory, stop/start that keeps files, save as image, an idle policy and an API for other apps.",
-            "zh": "第一个版本：用模板（SSH、带 PyTorch 的 JupyterLab、code-server、任意镜像）创建 GPU 开发容器（平台工作空间），带持久目录、停止与启动保留文件、保存为镜像、闲置策略，以及给其他应用调用的 API。"
+            "en": "",
+            "zh": ""
           },
-          "released_at": "2026-12-03T17:03:11Z"
+          "released_at": "2026-12-03T17:35:48Z"
         }
       ]
     }
