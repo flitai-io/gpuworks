@@ -6,7 +6,7 @@
 
 **目标**：从零做出示例应用 `hello`，先用 `docker compose` 在本机运行，再检查、导入、打开，并在平台上运行它的任务；分清哪些是普通的 compose、哪些是平台加上的东西。
 
-做完的应用在仓库的 [`apps/examples/hello`](../../apps/examples/hello/README.md)：一个只用 Go 标准库的 `main.go`、一个 `Dockerfile`、一个 `compose.yaml`。下文每一步都在你自己的目录里改出它的一部分，最后和仓库里的对照。
+做完的应用在第一方应用仓库（gpuworks-apps）的 `examples/hello`：一个只用 Go 标准库的 `main.go`、一个 `Dockerfile`、一个 `compose.yaml`。下文每一步都在你自己的目录里改出它的一部分，最后和那里的对照。示例的测试在应用仓库里跑，并核对本教程引用的片段就是它的文件。
 
 ## 开始之前
 
@@ -37,11 +37,11 @@
 
 ## 第 1 步：一个最小的网页应用
 
-新建一个目录，把示例的程序和 Dockerfile 拷进来（在 GPUWorks 仓库的检出里执行，或从仓库网页下载这四个文件）：
+新建一个目录，把示例的程序和 Dockerfile 拷进来（先克隆第一方应用仓库 gpuworks-apps，或从它的网页下载这四个文件；也可以照下文各步自己写出来）：
 
 ```bash
 mkdir hello && cd hello
-cp <gpuworks checkout>/apps/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
+cp <gpuworks-apps checkout>/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
 ```
 
 `main.go` 与 `platform.go`（调用平台 API 的部分，见后文）编译成一个二进制、两个角色：`hello serve` 是网页，`hello job` 是任务。它只从环境变量读配置，每个变量都有默认值，所以不设任何变量也能运行。`Dockerfile` 在 Go 镜像里编译，再把静态二进制放进空镜像：
@@ -308,7 +308,7 @@ func verify(header, secret string, now time.Time) (identity, error) {
 }
 ```
 
-任何语言都能照这个写：HMAC-SHA256、无填充的 base64url、JSON。仓库的 `apps/internal/runkit/testdata/identity_golden.json` 有一组固定的密钥、载荷与头的值，平台的签名与第一方应用的校验都用它测试，你的实现也应该用它测；示例的 `main_test.go` 就是这样做的。
+任何语言都能照这个写：HMAC-SHA256、无填充的 base64url、JSON。平台仓库的 `internal/server/appentry/testdata/identity_golden.json` 有一组固定的密钥、载荷与头的值（应用仓库的 `sdk/go/runkit/testdata/` 里有一份核对过校验和的副本），平台的签名与第一方应用的校验都用它测试，你的实现也应该用它测；示例的 `main_test.go` 就是这样做的。
 
 ### 密钥为空时
 
@@ -789,11 +789,13 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 - 用不可变的版本 tag（`0.1.0`、`0.1.1`），每次构建都换一个，不要用 `latest`，也不要覆盖已经发出去的 tag：节点上已有某个 tag 时直接用本地的那份，不会重新拉取，所以别的节点会一直运行旧镜像。
 - 常驻服务和任务可以用同一个镜像（示例就是），分别靠 `command` 区分角色。
 
-**版本。** 应用按 `name` 安装，再导入同名文件就是替换：内容有变化时实例换代、重建容器；还没启动的任务执行以 `APP_JOB_CONTENT_CHANGED` 失败，已经在运行的不受影响。发新版本 = 推新 tag 的镜像 + 改 `image` + 再导入。
+**版本。** 在顶层 `x-gpuworks` 里写 `version: "0.2.0"`（语义化版本，加引号），用到了较新的平台能力时再写 `requires: {platform: ">=26.12"}`；应用的数据换版本后不能往回读时写 `data.downgrade: refused`。应用按 `name` 安装，再导入同名文件就是换一个版本：内容有变化时实例换代、重建容器；平台保留之前的版本，可以回滚；还没启动的任务执行按它创建时的版本启动，已经在运行的不受影响。发新版本 = 推新 tag 的镜像 + 改 `image` + 改 `version` + 再导入。见[版本升级与回滚](../how-to/run-apps.md#版本升级与回滚)。
+
+**发布到应用索引。** 要让别的平台从仓库安装和升级你的应用，用 `gpuworks app index build <目录> --out index --base <上一次发布的索引>` 生成[应用索引](../reference/app-index.md)（每个版本必须写 `version`，已发布的版本不能换内容），把 `index` 目录放到任何静态 HTTP 服务上，平台管理员在「应用仓库」里添加它的 `index.json` 地址；离线站点上传 `--bundle` 写出的索引包。应用目录里可选的 `release.json` 写这个版本的更新说明。
 
 **发布前检查。**
 
-- [ ] `gpuworks app lint .` 没有问题，`docker compose config` 能解析
+- [ ] `gpuworks app lint .` 没有问题，`docker compose config` 能解析，`x-gpuworks.version` 换了
 - [ ] 不经平台：`docker compose up` 页面能打开，`docker compose run --rm <任务>` 用默认参数能跑完，退出码符合预期
 - [ ] 健康检查路径在端口根上、不需要身份就回答 2xx
 - [ ] 设了 `GPUWORKS_BASE_PATH=/app/<名字>` 后页面、资源、接口都在前缀下，链接是相对的
@@ -849,4 +851,4 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 - 格式的全部细节与问题码：[应用格式](../reference/app-format.md)
 - 平台怎样安装、运行、调用应用：[安装应用并运行实例](../how-to/run-apps.md)
 - `gpuworks app lint` 的退出码：[CLI 参考](../reference/cli.md#gpuworks-app)
-- 更完整的例子：内置应用 `evalscope`（常驻服务带两个界面、模型网关、代码沙箱和数据目录）与 `acceptance`（一个常驻的查看页面，加上 GPU 烤机和多节点 all-reduce 两个任务），源码都在仓库的 `apps/` 目录
+- 更完整的例子：内置应用 `evalscope`（常驻服务带两个界面、模型网关、代码沙箱和数据目录）与 `acceptance`（一个常驻的查看页面，加上 GPU 烤机和多节点 all-reduce 两个任务），源码都在第一方应用仓库 gpuworks-apps 里

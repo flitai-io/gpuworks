@@ -1,6 +1,6 @@
 # ADR 0071: Installable Extensions: A General Core Plus Signed Plugin Packages
 
-Date: 2026-11-17 · Status: Accepted; supersedes [ADR 0070](0070-extension-tiers-and-edition-boundary.md) in part (decisions 1 and 10 are superseded; the rest are kept and extended here). Part of what this page decides is implemented; see "Implementation status". Decision 5 (publisher certificate grants) and decision 11 ("administrator" on plugin administration routes means platform administrator) are revised by the proposed [ADR 0101](0101-action-authorization.md) and [ADR 0103](0103-metering-facts.md).
+Date: 2026-11-17 · Status: Accepted; supersedes [ADR 0070](0070-extension-tiers-and-edition-boundary.md) in part (decisions 1 and 10 are superseded; the rest are kept and extended here). Part of what this page decides is implemented; see "Implementation status". Decision 5 (publisher certificate grants) and decision 11 ("administrator" on plugin administration routes means platform administrator) are revised by the proposed [ADR 0101](0101-action-authorization.md) and [ADR 0103](0103-metering-facts.md). Decision 4, as far as third-party apps go, is amended by [ADR 0119](0119-app-versions-indexes-and-the-apps-repository.md): apps and plugins are different formats, and an app is a compose file.
 
 Terminology follows `CONTEXT.md`: **plugin package**, **publisher certificate**, **pushed table**, **authority**, **down grace**, **restriction override**, **extclock**, **extension module**, **feature key**, **availability**.
 
@@ -28,7 +28,7 @@ Several constraints shape the answer together. Server and agent are static `CGO_
 
 3. **Every hot-path decision point is in the core.** Decisions taken per request, insert, status report, claim or placement are core evaluators answering from tables plugins push: one atomic load plus O(1) lookups, zero allocations on the allow path. A feature that needs a new kind of decision point gets a new kind of core table, and that table must also be useful to the community server; the table catalogue is the core's public extension API and grows only with core releases. There are only two synchronous plugin calls: password verification at login (LDAP), and the first credential decrypt after boot (KMS unwrapping the data key). Neither is on a request, insert, report, claim or placement path.
 
-4. **One package format.** A plugin package `.gwpkg` is a signed tar with up to four optional parts: a server process (one static executable per os/arch), node components (services and GPU job templates run as core workloads), a UI bundle, and the plugin's own storage migrations. The manifest is decoded strictly at a schema the core knows, lists the size and SHA-256 of every member file, and lists every code the package can emit, each with en/zh text (ADR 0067). Cloud provider drivers and third-party apps use the same format.
+4. **One package format.** A plugin package `.gwpkg` is a signed tar with up to four optional parts: a server process (one static executable per os/arch), node components (services and GPU job templates run as core workloads), a UI bundle, and the plugin's own storage migrations. The manifest is decoded strictly at a schema the core knows, lists the size and SHA-256 of every member file, and lists every code the package can emit, each with en/zh text (ADR 0067). Cloud provider drivers use the same format. ([ADR 0119](0119-app-versions-indexes-and-the-apps-repository.md) amends this: third-party apps do not use plugin packages; an app is a compose file with `x-gpuworks` extensions, installed from an app index.)
 
 5. **Trust chain.** Two offline project root keys are compiled into the core and sign **publisher certificates**. A certificate states what it grants: the package id prefixes it may sign, the feature namespaces it may declare, the one authority package for that namespace (`authority_id`), the privileged roles it may claim, the privileged tables it may push, whether it may ship same-origin UI modules, and the minimum isolation level.
    - A certificate's `not_after` limits only the signing window: packages signed inside the window stay valid forever, and installed packages never expire.
@@ -140,9 +140,9 @@ Decided but not implemented yet: dynamic route mounting, on-demand starts of on-
 - The existing way of building a separate server (`cli.Options`, extension migrations, the build-time console overlay) stays valid for forks and tests, but it is not a distribution path for official or third-party extensions.
 - Contract and operating details are in [Extension Points](../dev/extensions.md); the wire formats are in [Plugin Protocol and Wire Formats](../reference/plugin-protocol.md).
 
-<!-- translation-source-sha256: 472a13fd8cc03e7eeed999a425b3bc88293d90909cc996436f8d340ea7077f76 # ADR 0071: Installable Extensions: A General Core Plus Signed Plugin Packages -->
+<!-- translation-source-sha256: 4665165638bee4a5726b9907dbcb8f553c5a0c11d8d244e9b345f3d9f2c418ad # ADR 0071: Installable Extensions: A General Core Plus Signed Plugin Packages -->
 <!-- translation-source-sha256: 905493fb4b58077f2c6a5434f6667c7d2aeab3edc690ff709131e7234332df02 ## Context -->
-<!-- translation-source-sha256: c325bcf20bc84e03489d471879acde804ae154d085da7b219db31f5c6af867f3 ## Decision -->
+<!-- translation-source-sha256: eb6673af6e58c22ecd6456120961a58629d9ef6f0a8ce9a513c1e3da068bf435 ## Decision -->
 <!-- translation-source-sha256: 2d8dba33fa5f08caaa79f42d4155f3429e2c87f62e6b5717dc30c3211187a71e ## Where each ADR 0070 decision goes -->
 <!-- translation-source-sha256: 152cebf774672df202ca660e08a60a78f527906e1f68090654e72a771430a649 ## Implementation status -->
 <!-- translation-source-sha256: 0e5930e6fe9a66ea6d976b621ceb579d3f70bc2fae31720564c3bd9b5696c6af ## Trade-offs -->

@@ -41,14 +41,31 @@ Top-level `x-gpuworks`:
 |---|---|
 | `schema` | Required, the integer `2`. Any other value is `APP_SCHEMA_UNSUPPORTED`; another version is never guessed at |
 | `title`, `description` | Required, `{en: ..., zh: ...}`, both languages present and not blank |
+| `version` | Optional, the app's [version](#版本), a quoted semantic version (`"1.2.0"`); a file that goes into an [app index](app-index.md) must have it |
+| `requires` | Optional, `{platform: ">=26.12"}`: what the app requires of the platform version, see [Version](#版本) |
 | `image_sources` | Optional, further pull addresses of the same images (a list of strings, see [ADR 0038](../adr/0038-template-image-sources.md)) |
-| `data` | `{prefer: shared \| local, allow_local: bool}`: which kind of storage holds the app's data. Required when a service binds a data directory, not allowed otherwise |
+| `data` | `{prefer: shared \| local, allow_local: bool, downgrade: allowed \| refused, shared_across_versions: bool}`: which kind of storage holds the app's data, and how the data relates to [versions](#版本). Required when a service binds a data directory, not allowed otherwise |
+
+### Version
+
+`x-gpuworks.version` is the app's own version number, unrelated to the image tags; versions are ordered by [Semantic Versioning 2.0.0](https://semver.org/) (`1.0.0-rc.1` is lower than `1.0.0`, and build metadata `+...` does not take part in the comparison). Write it as a quoted string, or the file is reported as `APP_VERSION_INVALID`. A hand-imported file may leave it out, and the platform then only knows it as "no version" and does not tell an upgrade from a downgrade; a file that goes into an app index must have it, and a published version never changes its content: change the file and you change the version number.
+
+`x-gpuworks.requires.platform` is what the app requires of the platform version: one or more comparisons joined by commas, each being `>=`, `>`, `<=`, `<` or `=` followed by `year.month` or `year.month.patch` (`>=26.12`, `>=26.12.1, <27.1`); all of them must hold, and a malformed one is `APP_REQUIRES_PLATFORM`. The platform's version is the number at the start of the server's version string (`v26.12.0`, `v26.12.0-5-gabc1234` and `v26.12.0-rc.1` all read as 26.12.0); a development build with no release number satisfies every requirement. When it is not met, import, preview and install are refused (`APP_NEEDS_NEWER_PLATFORM`) and nothing is installed. It is not the service-level `x-gpuworks.platform: [jobs]` (use of the platform API).
+
+The two fields of `data` that concern versions:
+
+| Field | Description |
+|---|---|
+| `downgrade` | `allowed` (the default) or `refused`. While a version that says `refused` is installed, moving to a lower version (import, install from a repository, rollback) is refused (`APP_DOWNGRADE_REFUSED`) unless an administrator forces it; the platform does not convert data. Any other value is `APP_DATA_DOWNGRADE` |
+| `shared_across_versions` | False by default. True says instances of different versions may share the app's data directory (`GPUWORKS_APP_DATA`), so one instance alone can be moved to another version; without it the whole app can only move together |
+
+For upgrades, rollbacks and which versions are kept, see [Running Apps](../how-to/run-apps.md#版本升级与回滚).
 
 Refused top-level keys:
 
 | Key | Reason |
 |---|---|
-| `version` | Obsolete in compose; remove it |
+| `version` | Obsolete in compose; remove it (an app's version goes in `x-gpuworks.version`) |
 | `volumes` | The platform provides the data directories; bind `${GPUWORKS_APP_DATA:-...}` or `${GPUWORKS_INSTANCE_DATA:-...}` in a service's `volumes` |
 | `networks` | On the platform apps run in the host network; the platform decides the network |
 | `configs` | Not supported; put files in the app's data directory |
@@ -400,13 +417,13 @@ Requests from the web entry and from `/api/v1/apps/...` are an account's; reques
 
 **Compatibility rule.** The payload only grows: an existing key never changes its meaning; a verifier ignores keys it does not know; a new kind of caller is a new `sub` value, and a verifier must refuse a `sub` it does not know; a later field narrowing who may call (a tenant or a project) is a new key, which an app that needs it requires to be present. The header's format (two base64url parts) stays. So a verifier written before `sub` existed either refuses an app call for lack of the account's keys (an implementation that requires `uid`, `usr` and `role`) or sees a request with no account and no role, never an administrator; an app that authorizes by `role` stays safe.
 
-To verify: compare the signature in constant time, then decode the JSON, and refuse it once the current time is at or past `exp`. Each instance has its own secret, derived from the platform's master secret, the same for the same instance across server restarts; it verifies only the headers meant for its instance and cannot sign one for another. With `GPUWORKS_IDENTITY_SECRET` empty (running without the platform) there is no trusted identity, and an app should trust no identity header. The repository's `apps/internal/runkit` has a standard-library-only Go implementation (`VerifyIdentity`), and the platform's signer is checked against the same test vector: secret `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`, identity `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`, header value
+To verify: compare the signature in constant time, then decode the JSON, and refuse it once the current time is at or past `exp`. Each instance has its own secret, derived from the platform's master secret, the same for the same instance across server restarts; it verifies only the headers meant for its instance and cannot sign one for another. With `GPUWORKS_IDENTITY_SECRET` empty (running without the platform) there is no trusted identity, and an app should trust no identity header. The first-party apps repository's `sdk/go/runkit` has a standard-library-only Go implementation (`VerifyIdentity`). The platform's signer is checked against a fixed set of test vectors, in `internal/server/appentry/testdata/identity_golden.json` in the platform repository, and an implementation in any language should test against it: secret `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`, identity `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`, header value
 
 ```
 eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3OTYxMjY0MDAsImV4cCI6MTc5NjEyNjQ2MH0.9K4BAaXcG96E0F5TKy4RuDD_hmvZGMqgJ9Lf7FuWpGU
 ```
 
-With the same secret, the app-call vector is the `sub: app` identity above, and the header value is (also under `app_call` in `apps/internal/runkit/testdata/identity_golden.json`):
+With the same secret, the app-call vector is the `sub: app` identity above, and the header value is (also under `app_call` in `identity_golden.json`):
 
 ```
 eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg
@@ -583,6 +600,8 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_VARIABLE_FORBIDDEN` | A variable where nothing is interpolated |
 | `APP_IMAGE_INVALID` | An image reference is empty or holds whitespace |
 | `APP_DATA_PREFER`, `APP_DATA_MISSING`, `APP_DATA_UNUSED` | A wrong `data.prefer`, a data directory bound without `data`, `data` without a binding |
+| `APP_DATA_DOWNGRADE` | `data.downgrade` is neither `allowed` nor `refused` |
+| `APP_VERSION_INVALID`, `APP_REQUIRES_PLATFORM` | `version` is not a quoted semantic version; `requires.platform` cannot be read (parameter `reason`) |
 | `APP_SERVICES_MISSING` | No service |
 | `APP_RESIDENT_EXTRA` | A second resident service |
 | `APP_PROFILES_WITHOUT_JOB`, `APP_JOB_WITHOUT_PROFILES`, `APP_PROFILES_INVALID` | Only one of a job's two marks, empty `profiles` |
@@ -621,7 +640,8 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 42eacce5c5c93bb7406d5a6289188ec56152ae3191436f4f0847da00fb70924e # App Format -->
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
-<!-- translation-source-sha256: 10ca781f39e75216181404d0ef79f1c7deb6e3ae08a18057551a5639c814c232 ## Top Level -->
+<!-- translation-source-sha256: 37b89a331478e663c7e26a99e5fe1867b2b4cad929db170a2e94d8ae7c7c5313 ## Top Level -->
+<!-- translation-source-sha256: e432b72224cb10234cfe1da46cc7e81a43c09b226d7ccdc2a1841e5f153e4a75 ### Version -->
 <!-- translation-source-sha256: 376a70eeb239ed56d92fa087fc1dd56e5483bc75186bc10c86ea990705da5d96 ## Service Fields -->
 <!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
@@ -640,11 +660,11 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
 <!-- translation-source-sha256: 3981f0670c4b3537b76b1f8c2ab1a6efeb3223dd6d20add67fb209a17525917a ## Variables -->
-<!-- translation-source-sha256: 1e788f3745612c47749e3e0bdb814fb019c2bc9e223f7c6a05a24bd18409267c ## Identity Header -->
+<!-- translation-source-sha256: a50c441ebd917ed725fe053f0aacb8047e48809c9354db70122326c8bc462f9b ## Identity Header -->
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
 <!-- translation-source-sha256: 48f693f5daa894063f51a2a575949c6627cd1b9715e79f5d71b7d04b606b8924 ## How a Job Runs on the Platform -->
 <!-- translation-source-sha256: 39cd41d65c9fdf44f5a6cca2703f6a1941241391070baffa126b445338e76a99 ## Result File -->
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 <!-- translation-source-sha256: 9a3d8c5e6ad7a31ab08f97d2071c618cf4773e0b6f3f50db3256201e2c5e3de4 ## Checking: gpuworks app lint -->
-<!-- translation-source-sha256: 1fa4006463b4846b2f7d44eadbd6ac649a63c8d403f1f09e882367996d5258e8 ## Problem Codes -->
+<!-- translation-source-sha256: 77a3b5f90f319eead3edb71321d09b5a3b82544d47e8e2c3d98d8f8cb5fa3b6d ## Problem Codes -->

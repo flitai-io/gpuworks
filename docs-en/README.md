@@ -133,7 +133,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 1. Tutorial: [Build and Package Your First App](tutorials/build-an-app.md) builds the example app from scratch and runs its job on the platform
 2. Format reference: [App Format (the compose file and its x-gpuworks extensions)](reference/app-format.md), and [`gpuworks app lint`](reference/cli.md#gpuworks-app)
 3. How-to: [Install Apps and Run Instances](how-to/run-apps.md), how the platform installs, runs, opens and calls apps
-4. Example apps: the tutorial's [`apps/examples/hello`](../apps/examples/hello/README.md); fuller ones are the built-in apps `evalscope` and `acceptance` in the repository's `apps/` directory
+4. Example apps: the tutorial's `examples/hello`, and the fuller built-in apps `evalscope` and `acceptance`, are all in the first-party apps repository gpuworks-apps; for app versions and repositories see the [app index](reference/app-index.md)
 5. Design decisions: [ADR 0111](adr/0111-apps-as-installed-compose-files.md)–[ADR 0115](adr/0115-apps-call-apps-through-the-platform.md)
 
 ## Release Notes
@@ -176,7 +176,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 <!-- translation-source-sha256: 8aba050bda978d8516aec7f4ab506dad19d378f4732f703da522d84cbadc6aa8 ### Reference -->
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
-<!-- translation-source-sha256: d6201d4361828be03a26243ddf7c6c8bd950e22124f7855472e0c180dbc72f10 ## App Developer Documentation -->
+<!-- translation-source-sha256: 4a713cb77f470b64214e7ddd7fc4ff509a92f05f24b6c0c96f056b71e6b5fc99 ## App Developer Documentation -->
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 <!-- translation-source-sha256: 685f98c9a390cb15c42062493952623da68b4d4aeaf2cf5ad9bfd652494eea27 ## Developer Documentation -->
 <!-- translation-source-sha256: 69e1dc41f912694773f9570f06e6e98f87d7af73495f7851d6cbd62a14e97720 ## Document Placement Rules -->

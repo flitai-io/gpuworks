@@ -343,6 +343,10 @@ This build compiles in no project root, so for now only packages certified by an
 | `1` | The file has problems |
 | `2` | A usage error, or the directory does not exist, holds no compose file, or cannot be read |
 
+When the file names a version or a platform requirement, one more line is printed: `version: <version>; requires platform: <requirement>`.
+
+`gpuworks app index build DIR --out OUT [--base INDEX] [--only APP,...] [--serial N] [--bundle FILE]` builds an [app index](app-index.md) from the app directories under `DIR`: each app is checked as `app lint` does and must have `x-gpuworks.version`, and `OUT/index.json` and `OUT/<app>/<version>/compose.yaml` are written; `--base` is the previously published index (a directory or a bundle), whose versions the new index keeps; `--bundle` also writes a bundle that can be uploaded. `gpuworks app index verify INDEX` checks an index directory or bundle and every file it lists. Exit codes of both: `0` success, `1` the index or an app has problems (the codes and descriptions are printed), `2` a usage error or a read or write failure.
+
 This command checks the format only and installs nothing; a file that passes can be imported in the console or installed through the API, see [Install Apps and Run Instances](../how-to/run-apps.md).
 
 ## gpuworks support-bundle
@@ -702,7 +706,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 8ab3f76bb3608709747109c3fb952e6731feca704604241b677e3f0880f4862a ## gpuworks plugin -->
 <!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
-<!-- translation-source-sha256: 74925dc50ac01ea2a4ffa3f7b456aa844163c29a492931793b9f04a144565f1c ## gpuworks app -->
+<!-- translation-source-sha256: 9c5bc0b24f5fd337a92c9c3ea2e7b385991c834c1ecdc6738f53957787d1e47c ## gpuworks app -->
 <!-- translation-source-sha256: ff08fffb84d7ac34e6702296b4f31aa2791a12bad5ff36a3c0695e640c73c677 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
 <!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->

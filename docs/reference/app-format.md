@@ -41,14 +41,31 @@
 |---|---|
 | `schema` | 必填，整数 `2`。其他值报 `APP_SCHEMA_UNSUPPORTED`，不会按别的版本猜着读 |
 | `title`、`description` | 必填，`{en: ..., zh: ...}`，两种语言都要写且不能为空 |
+| `version` | 可选，应用的[版本](#版本)，加引号的语义化版本（`"1.2.0"`）；进[应用索引](app-index.md)的文件必须写 |
+| `requires` | 可选，`{platform: ">=26.12"}`：对平台版本的要求，见[版本](#版本) |
 | `image_sources` | 可选，同一组镜像的其他拉取地址（字符串列表，见 [ADR 0038](../adr/0038-template-image-sources.md)） |
-| `data` | `{prefer: shared \| local, allow_local: bool}`：应用的数据放在哪类存储上。有服务绑定数据目录时必填，没有时不得出现 |
+| `data` | `{prefer: shared \| local, allow_local: bool, downgrade: allowed \| refused, shared_across_versions: bool}`：应用的数据放在哪类存储上，以及数据与[版本](#版本)的关系。有服务绑定数据目录时必填，没有时不得出现 |
+
+### 版本
+
+`x-gpuworks.version` 是应用自己的版本号，与镜像的 tag 无关，按[语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 比较先后（`1.0.0-rc.1` 低于 `1.0.0`，构建元数据 `+…` 不参与比较）；写成加引号的字符串，否则报 `APP_VERSION_INVALID`。手工导入的文件可以不写，这时平台只知道「未标版本」，不判断升级还是降级；进应用索引的文件必须写，已发布的版本不能换内容，改了文件就换版本号。
+
+`x-gpuworks.requires.platform` 是对平台版本的要求：一个或几个用逗号连接的比较，每个是 `>=`、`>`、`<=`、`<` 或 `=` 加 `年.月` 或 `年.月.补丁`（`>=26.12`、`>=26.12.1, <27.1`），都成立才算满足，写错报 `APP_REQUIRES_PLATFORM`。平台的版本取 server 版本串开头的数字（`v26.12.0`、`v26.12.0-5-gabc1234`、`v26.12.0-rc.1` 都读作 26.12.0）；读不出发行号的开发构建满足一切要求。不满足时导入、预览与安装都被拒绝（`APP_NEEDS_NEWER_PLATFORM`），什么都不装。它和服务上的 `x-gpuworks.platform: [jobs]`（使用平台 API）是两回事。
+
+`data` 的两个与版本有关的字段：
+
+| 字段 | 说明 |
+|---|---|
+| `downgrade` | `allowed`（默认）或 `refused`。写 `refused` 的版本装着时，换到比它低的版本（导入、从仓库安装、回滚）被拒绝（`APP_DOWNGRADE_REFUSED`），除非管理员强制；平台不转换数据。其他值报 `APP_DATA_DOWNGRADE` |
+| `shared_across_versions` | 默认 false。为 true 表示不同版本的实例可以共用应用的数据目录（`GPUWORKS_APP_DATA`），于是可以只把一个实例换到另一个版本；不写时只能整个应用一起换 |
+
+升级、回滚与保留哪些版本见[运行应用](../how-to/run-apps.md#版本升级与回滚)。
 
 被拒绝的顶层键：
 
 | 键 | 原因 |
 |---|---|
-| `version` | compose 已废弃这个键，删掉即可 |
+| `version` | compose 已废弃这个键，删掉即可（应用的版本写在 `x-gpuworks.version`） |
 | `volumes` | 数据目录由平台提供；在服务的 `volumes` 里绑定 `${GPUWORKS_APP_DATA:-...}` 或 `${GPUWORKS_INSTANCE_DATA:-...}` |
 | `networks` | 在平台上应用运行在主机网络里，网络由平台决定 |
 | `configs` | 不支持；把文件放进应用的数据目录 |
@@ -400,13 +417,13 @@ JSON 的字段：
 
 **兼容规则。** 载荷只增不改：已有键的含义不变；校验方忽略不认识的键；新的调用方种类是新的 `sub` 值，校验方遇到不认识的 `sub` 必须拒绝；以后限定调用方范围的字段（如租户或项目）是新增的键，需要它的应用自己要求它出现。头的格式（两段 base64url）不变。所以在 `sub` 出现之前写的校验方看一次应用调用，要么因为缺账号的键而拒绝（如要求 `uid`、`usr`、`role` 的实现），要么看到一个没有账号、没有角色的请求，不会把它当成管理员；按 `role` 放行的应用照旧安全。
 
-校验：用常量时间比较核对签名，再解码 JSON，当前时间不小于 `exp` 即拒绝。密钥每个实例一个，由平台的主密钥派生，同一实例在 server 重启后不变；它只能校验发给本实例的头，签不出发给其他实例的头。`GPUWORKS_IDENTITY_SECRET` 为空（不经平台运行）时没有可信的身份，应用不应相信任何身份头。仓库里的 `apps/internal/runkit` 有一个只用标准库的 Go 实现（`VerifyIdentity`），平台的签名与它用同一组测试向量核对：密钥 `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`，身份 `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`，头的值是
+校验：用常量时间比较核对签名，再解码 JSON，当前时间不小于 `exp` 即拒绝。密钥每个实例一个，由平台的主密钥派生，同一实例在 server 重启后不变；它只能校验发给本实例的头，签不出发给其他实例的头。`GPUWORKS_IDENTITY_SECRET` 为空（不经平台运行）时没有可信的身份，应用不应相信任何身份头。第一方应用仓库的 `sdk/go/runkit` 有一个只用标准库的 Go 实现（`VerifyIdentity`）。平台的签名用一组固定的测试向量核对，它们在平台仓库的 `internal/server/appentry/testdata/identity_golden.json`，任何语言的实现都应该用它测：密钥 `6b1d4c9e0a7f3d2b8c5e1f4a9d7b3c6e2f8a1d5c9b4e7f0a3d6c2b8e5f1a4d7c`，身份 `{"uid":7,"usr":"alice","role":"admin","ins":"notes","iat":1796126400,"exp":1796126460}`，头的值是
 
 ```
 eyJ1aWQiOjcsInVzciI6ImFsaWNlIiwicm9sZSI6ImFkbWluIiwiaW5zIjoibm90ZXMiLCJpYXQiOjE3OTYxMjY0MDAsImV4cCI6MTc5NjEyNjQ2MH0.9K4BAaXcG96E0F5TKy4RuDD_hmvZGMqgJ9Lf7FuWpGU
 ```
 
-同一密钥下，应用调用的向量是上面那个 `sub: app` 的身份，头的值是（也在 `apps/internal/runkit/testdata/identity_golden.json` 的 `app_call` 里）：
+同一密钥下，应用调用的向量是上面那个 `sub: app` 的身份，头的值是（也在 `identity_golden.json` 的 `app_call` 里）：
 
 ```
 eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAiLCJhcHAiOiJmbG93cyIsImluc19mcm9tIjoicGlwZWxpbmUifQ.yVCRV57KRKjqX-pDEuVV4whmKDI3WVe1m9ed_r9HVBg
@@ -583,6 +600,8 @@ gpuworks app lint DIR
 | `APP_VARIABLE_FORBIDDEN` | 在不做插值的位置用了变量 |
 | `APP_IMAGE_INVALID` | 镜像引用为空或含空白 |
 | `APP_DATA_PREFER`、`APP_DATA_MISSING`、`APP_DATA_UNUSED` | `data.prefer` 取值不对、绑定了数据目录却没有 `data`、有 `data` 却没有绑定 |
+| `APP_DATA_DOWNGRADE` | `data.downgrade` 不是 `allowed` 或 `refused` |
+| `APP_VERSION_INVALID`、`APP_REQUIRES_PLATFORM` | `version` 不是加引号的语义化版本、`requires.platform` 读不了（参数 `reason`） |
 | `APP_SERVICES_MISSING` | 没有服务 |
 | `APP_RESIDENT_EXTRA` | 第二个常驻服务 |
 | `APP_PROFILES_WITHOUT_JOB`、`APP_JOB_WITHOUT_PROFILES`、`APP_PROFILES_INVALID` | 任务的两个标记只有一个、`profiles` 为空 |
