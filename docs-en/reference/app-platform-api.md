@@ -316,7 +316,7 @@ The fields it replaces: `image`, `command`, `args`, `env`, `mounts`, `ports`, `s
 
 ### Deleting
 
-`DELETE workspaces/{id}` is taken in any state (also while starting or stopping) and answers 204: the node removes the container and its writable layer (and the binding images a change of cards left), the data on mounts stays; the cards and ports are released, and the record goes once the node confirms (meanwhile `state` is `deleting`). When the node itself was deleted the record goes at once. An instance cannot be deleted before its workspaces (`APP_INSTANCE_HAS_WORKSPACES`); deleting a node with workspaces is refused (`NODE_HAS_WORKSPACES`), and an administrator's forced node delete deletes their records with it.
+`DELETE workspaces/{id}` is taken in any state (also while starting or stopping) and answers 204: the node removes the container and its writable layer (and the binding images a change of cards left), the data on mounts stays; the cards and ports are released, and the record goes once the node confirms (meanwhile `state` is `deleting`). When the node itself was deleted the record goes at once. An instance cannot be deleted before its workspaces (`APP_INSTANCE_HAS_WORKSPACES`); deleting a node with workspaces is refused (`NODE_HAS_WORKSPACES`), and after an administrator's forced node delete those workspaces fail with `WORKSPACE_NODE_LOST`: `node` is empty, their cards and ports are released and `actions` is only `delete`; the records stay for 7 days for the app to learn the outcome (the app may delete them sooner), after which the platform deletes them.
 
 ### Snapshots
 
@@ -414,7 +414,7 @@ Failures the node reports (`failure.code`, `snapshot.failure.code`):
 | `WORKSPACE_PORTS_UNSUPPORTED` | — | The runtime cannot publish ports |
 | `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_RUNTIME_UNSUPPORTED` | — | The image pull, a mount (a symbolic link escaping included), an unsupported runtime |
 | `WORKSPACE_SNAPSHOT_UNSUPPORTED`, `WORKSPACE_SNAPSHOT_TOO_LARGE`, `WORKSPACE_SNAPSHOT_EXCLUDE_UNSUPPORTED`, `WORKSPACE_SNAPSHOT_FAILED` | See [Snapshots](#快照) | A snapshot failed |
-| `WORKSPACE_NODE_LOST` | — | The node was deleted with force |
+| `WORKSPACE_NODE_LOST` | — | The node was deleted with force, and the container and its writable layer with it; the record stays for 7 days and can only be deleted |
 | `WORKSPACE_WAIT_TIMEOUT`, `WORKSPACE_LIFETIME_EXCEEDED` | `seconds` (the former) | Why it stopped (the state is `stopped`) |
 
 Refused requests:

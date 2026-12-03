@@ -136,6 +136,16 @@ func TestAppWorkspaceRoutes(t *testing.T) {
 		!strings.Contains(rec.Body.String(), messages.ErrorNodeHasWorkspaces) {
 		t.Fatalf("node delete: %d %s", rec.Code, rec.Body)
 	}
+	// A forced delete refused for another reason (the app instance on the
+	// node) leaves the workspace as it was: its loss is recorded only once
+	// the node is gone.
+	if rec := r.do(r.session, http.MethodDelete, "/api/v1/nodes/"+r.node.UUID+"?force=true", ""); rec.Code == http.StatusOK {
+		t.Fatalf("forced node delete with an app instance: %d %s", rec.Code, rec.Body)
+	}
+	if got := r.do(r.session, http.MethodGet, "/api/v1/app-workspaces/"+ws.ID, ""); strings.Contains(got.Body.String(), proto.ErrorWorkspaceNodeLost) ||
+		!strings.Contains(got.Body.String(), `"uuid":"`+r.node.UUID+`"`) {
+		t.Fatalf("after a refused forced node delete: %s", got.Body)
+	}
 	if rec := r.do(r.session, http.MethodDelete, "/api/v1/app-instances/"+inst, ""); rec.Code != http.StatusConflict ||
 		!strings.Contains(rec.Body.String(), messages.ErrorAppInstanceHasWorkspaces) {
 		t.Fatalf("instance delete: %d %s", rec.Code, rec.Body)

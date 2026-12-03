@@ -35,15 +35,16 @@ func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
 	for start := 0; start < len(refs); start += imageReferenceBatch {
 		batch := refs[start:min(start+imageReferenceBatch, len(refs))]
 		for _, query := range []*gorm.DB{
-			db.Table("deployments").Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
+			db.Table("deployments").Select("image AS ref, COUNT(*) AS n").Where("image IN ? AND node_id <> 0", batch).Group("image"),
 			db.Table("instances").Select("image AS ref, COUNT(*) AS n").
 				Where("image IN ? AND state NOT IN ?", batch, proto.InstanceFinishedStates()).Group("image"),
 			db.Table("models").Select("image_versions.image_ref AS ref, COUNT(*) AS n").
 				Joins("JOIN image_versions ON image_versions.id = models.image_id").
 				Where("image_versions.image_ref IN ?", batch).Group("image_versions.image_ref"),
 			// Every workspace uses its image while it exists, stopped
-			// ones too: its container was created from it (ADR 0121).
-			db.Table("app_workspaces").Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
+			// ones too: its container was created from it (ADR 0121); one
+			// whose node was deleted (node_id 0) has no container left.
+			db.Table("app_workspaces").Select("image AS ref, COUNT(*) AS n").Where("image IN ? AND node_id <> 0", batch).Group("image"),
 		} {
 			var rows []refCount
 			if err := query.Scan(&rows).Error; err != nil {

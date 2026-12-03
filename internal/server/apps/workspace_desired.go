@@ -197,8 +197,9 @@ func workspaceFreesCards(key, reason string) bool {
 }
 
 // passWorkspaces claims for the waiting workspaces, oldest wait first (a
-// wait past its deadline stops again with WORKSPACE_WAIT_TIMEOUT), and
-// stops the running workspaces past their max lifetime
+// wait past its deadline stops again with WORKSPACE_WAIT_TIMEOUT), deletes
+// the records of workspaces lost with their node past NodeLostRetention,
+// and stops the running workspaces past their max lifetime
 // (WORKSPACE_LIFETIME_EXCEEDED). It runs in the job runs' wait pass, after
 // the runs: the order among waiting runs and workspaces is the store's.
 func (s *Service) passWorkspaces(now time.Time) {
@@ -233,6 +234,13 @@ func (s *Service) passWorkspaces(now time.Time) {
 		case err == nil, errors.Is(err, approw.ErrNotWaiting), waitableClaim(err):
 		default:
 			s.log.Warn("claim for a waiting workspace", "workspace", ws.ID, "err", err)
+		}
+	}
+	if ids, err := wst.DeleteLostAppWorkspaces(now.Add(-NodeLostRetention), lifetimePerPass); err != nil {
+		s.log.Warn("delete the records of workspaces lost with their node", "err", err)
+	} else {
+		for _, id := range ids {
+			s.forgetWorkspace(id)
 		}
 	}
 	expired, err := wst.AppWorkspacesPastLifetime(now, lifetimePerPass)

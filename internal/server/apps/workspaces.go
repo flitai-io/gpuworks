@@ -244,7 +244,8 @@ func (s *Service) StartWorkspace(ctx context.Context, scope, id string, req dto.
 	if ws.Snapshot.State == approw.SnapshotRunning {
 		return dto.AppWorkspace{}, snapshotRunning(id)
 	}
-	if (ws.Desired == proto.WorkspaceDesiredRunning && ws.State != proto.WorkspaceFailed) || ws.Desired == proto.WorkspaceDesiredDeleted {
+	if (ws.Desired == proto.WorkspaceDesiredRunning && ws.State != proto.WorkspaceFailed) || ws.Desired == proto.WorkspaceDesiredDeleted ||
+		workspaceLost(ws) {
 		return dto.AppWorkspace{}, workspaceStateConflict(ws, "start")
 	}
 	cards := ws.Cards
@@ -364,7 +365,8 @@ func (s *Service) RecreateWorkspace(ctx context.Context, scope, id string, req d
 	if ws.Snapshot.State == approw.SnapshotRunning {
 		return dto.AppWorkspace{}, snapshotRunning(id)
 	}
-	if (ws.Desired != proto.WorkspaceDesiredStopped && ws.State != proto.WorkspaceFailed) || ws.Desired == proto.WorkspaceDesiredDeleted {
+	if (ws.Desired != proto.WorkspaceDesiredStopped && ws.State != proto.WorkspaceFailed) || ws.Desired == proto.WorkspaceDesiredDeleted ||
+		workspaceLost(ws) {
 		return dto.AppWorkspace{}, workspaceStateConflict(ws, "recreate")
 	}
 	inst, err := s.instance(ws.InstanceID)

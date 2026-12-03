@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -12,10 +13,15 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// ReleaseNodeWorkspaces is what deleting node nodeUUID does to its
-// workspaces: refused while it holds any (NODE_HAS_WORKSPACES), unless
-// force, which deletes them at once (their files go with the node).
-func (s *Service) ReleaseNodeWorkspaces(ctx context.Context, nodeUUID string, force bool) error {
+// NodeLostRetention is how long a workspace whose node was deleted with
+// force stays listed (failed, WORKSPACE_NODE_LOST) for its app to learn the
+// outcome, unless the app deletes it first.
+const NodeLostRetention = 7 * 24 * time.Hour
+
+// RefuseNodeWithWorkspaces refuses deleting node nodeUUID while it holds
+// workspaces (NODE_HAS_WORKSPACES): their files are on it. A forced delete
+// skips it and reports the loss afterwards (NodeWorkspacesLost).
+func (s *Service) RefuseNodeWithWorkspaces(ctx context.Context, nodeUUID string) error {
 	wst, err := s.workspaceStore()
 	if err != nil {
 		return nil
@@ -31,19 +37,31 @@ func (s *Service) ReleaseNodeWorkspaces(ctx context.Context, nodeUUID string, fo
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	if !force {
-		return messages.NewProductError(messages.ErrorNodeHasWorkspaces,
-			"node "+node.Name+" holds "+strconv.Itoa(len(rows))+" workspaces; delete them first, or delete the node with force",
-			map[string]any{"node": node.Name, "count": len(rows)})
+	return messages.NewProductError(messages.ErrorNodeHasWorkspaces,
+		"node "+node.Name+" holds "+strconv.Itoa(len(rows))+" workspaces; delete them first, or delete the node with force",
+		map[string]any{"node": node.Name, "count": len(rows)})
+}
+
+// NodeWorkspacesLost records what a forced delete of node nodeID (named
+// node) did to its workspaces, once the node is gone: each one fails with
+// WORKSPACE_NODE_LOST, holding nothing, and stays listed for its app to
+// learn the outcome for NodeLostRetention (or until the app deletes it).
+func (s *Service) NodeWorkspacesLost(ctx context.Context, nodeID uint, node string) error {
+	wst, err := s.workspaceStore()
+	if err != nil {
+		return nil
 	}
-	for _, ws := range rows {
-		if _, err := wst.DeleteAppWorkspace(ws.ID, true); err != nil && !errors.Is(err, approw.ErrNotFound) {
-			return err
-		}
-		s.log.Warn("workspace deleted with its node", "workspace", ws.ID, "node", node.Name, "code", proto.ErrorWorkspaceNodeLost)
-		s.forgetWorkspace(ws.ID)
+	ids, err := wst.LoseNodeAppWorkspaces(nodeID, "node "+node+" was deleted with force; the workspace's container and its files went with it")
+	for _, id := range ids {
+		s.log.Warn("workspace lost with its node", "workspace", id, "node", node, "code", proto.ErrorWorkspaceNodeLost)
+		s.forgetWorkspace(id)
 	}
-	return nil
+	return err
+}
+
+// workspaceLost reports whether a workspace's node was deleted under it.
+func workspaceLost(ws approw.Workspace) bool {
+	return ws.NodeID == 0 && ws.Code == proto.ErrorWorkspaceNodeLost
 }
 
 // What a workspace runs, checked, and where it may run.

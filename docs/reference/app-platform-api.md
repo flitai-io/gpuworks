@@ -316,7 +316,7 @@
 
 ### 删除
 
-`DELETE workspaces/{id}`，任何状态（包括启动中、停止中）都可以，回 204：节点删除容器与它的可写层（以及换卡留下的绑定镜像），挂载上的数据不动；卡与端口释放，节点确认后记录消失（期间 `state` 为 `deleting`）。节点已被删除时立即删除记录。删除工作空间之前不能删除它的实例（`APP_INSTANCE_HAS_WORKSPACES`）；节点上有工作空间时删除节点被拒（`NODE_HAS_WORKSPACES`），管理员强制删除节点时这些工作空间的记录随之删除。
+`DELETE workspaces/{id}`，任何状态（包括启动中、停止中）都可以，回 204：节点删除容器与它的可写层（以及换卡留下的绑定镜像），挂载上的数据不动；卡与端口释放，节点确认后记录消失（期间 `state` 为 `deleting`）。节点已被删除时立即删除记录。删除工作空间之前不能删除它的实例（`APP_INSTANCE_HAS_WORKSPACES`）；节点上有工作空间时删除节点被拒（`NODE_HAS_WORKSPACES`），管理员强制删除节点后，这些工作空间以 `WORKSPACE_NODE_LOST` 失败：`node` 为空、卡与端口都已释放、`actions` 只有 `delete`；记录保留 7 天让应用得知结果（应用可以先删），之后由平台删除。
 
 ### 快照
 
@@ -414,7 +414,7 @@
 | `WORKSPACE_PORTS_UNSUPPORTED` | — | 运行时不能发布端口 |
 | `APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_RUNTIME_UNSUPPORTED` | — | 拉镜像、挂载（含符号链接越界）、运行时不支持 |
 | `WORKSPACE_SNAPSHOT_UNSUPPORTED`、`WORKSPACE_SNAPSHOT_TOO_LARGE`、`WORKSPACE_SNAPSHOT_EXCLUDE_UNSUPPORTED`、`WORKSPACE_SNAPSHOT_FAILED` | 见[快照](#快照) | 快照失败 |
-| `WORKSPACE_NODE_LOST` | — | 节点被强制删除 |
+| `WORKSPACE_NODE_LOST` | — | 节点被强制删除，容器与可写层随节点而去；记录保留 7 天，只能删除 |
 | `WORKSPACE_WAIT_TIMEOUT`、`WORKSPACE_LIFETIME_EXCEEDED` | `seconds`（前者） | 停止的原因（状态是 `stopped`） |
 
 请求的拒绝：

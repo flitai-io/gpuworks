@@ -443,8 +443,11 @@ func TestWorkspaceSnapshotRegistersItsImage(t *testing.T) {
 	}
 }
 
-// A node that holds workspaces is not deleted unless forced, which deletes
-// them; an offline node shows on the workspace, which keeps its state.
+// A node that holds workspaces is not deleted unless forced; once a forced
+// delete removed it, each workspace is failed with WORKSPACE_NODE_LOST on no
+// node, holding no card, with delete its only action, for its app to read
+// until it deletes it or the retention runs out; an offline node shows on
+// the workspace, which keeps its state.
 func TestNodeDeleteAndOfflineNodes(t *testing.T) {
 	r, inst, _ := benchRig(t)
 	ws, err := r.svc.CreateWorkspace(t.Context(), inst.ID, wsRequest("lab", 0), 0)
@@ -457,14 +460,31 @@ func TestNodeDeleteAndOfflineNodes(t *testing.T) {
 	if got := r.workspace(t, ws.ID); got.Node.Online || got.State != proto.WorkspacePending || slices.Contains(got.Actions, WorkspaceActionTerminal) {
 		t.Fatalf("offline = %+v", got)
 	}
-	if err := r.svc.ReleaseNodeWorkspaces(t.Context(), r.a.UUID, false); productCode(err) != messages.ErrorNodeHasWorkspaces || productParams(err)["count"] != 1 {
+	if err := r.svc.RefuseNodeWithWorkspaces(t.Context(), r.a.UUID); productCode(err) != messages.ErrorNodeHasWorkspaces || productParams(err)["count"] != 1 {
 		t.Fatalf("node delete: %v", err)
 	}
-	if err := r.svc.ReleaseNodeWorkspaces(t.Context(), r.a.UUID, true); err != nil {
+	if err := r.svc.NodeWorkspacesLost(t.Context(), r.a.ID, r.a.Name); err != nil {
 		t.Fatal(err)
 	}
+	lost, err := r.svc.Workspace(t.Context(), inst.ID, ws.ID)
+	if err != nil || lost.State != proto.WorkspaceFailed || lost.Failure == nil || lost.Failure.Code != proto.ErrorWorkspaceNodeLost ||
+		lost.Node.UUID != "" || len(lost.GPUIndexes) != 0 || len(lost.Ports) != 0 || !slices.Equal(lost.Actions, []string{WorkspaceActionDelete}) {
+		t.Fatalf("a workspace after its forced node delete = %+v %v", lost, err)
+	}
+	if _, err := r.svc.StartWorkspace(t.Context(), inst.ID, ws.ID, dto.AppWorkspaceStartRequest{}); productCode(err) != messages.ErrorWorkspaceStateConflict {
+		t.Fatalf("start of a lost workspace: %v", err)
+	}
+	if _, err := r.svc.RecreateWorkspace(t.Context(), inst.ID, ws.ID, dto.AppWorkspaceRecreateRequest{DiscardChanges: true}); productCode(err) != messages.ErrorWorkspaceStateConflict {
+		t.Fatalf("recreate of a lost workspace: %v", err)
+	}
+	// A pass within the retention keeps it; one past it deletes it.
+	r.svc.passWorkspaces(time.Now())
+	if _, err := r.svc.Workspace(t.Context(), "", ws.ID); err != nil {
+		t.Fatalf("a lost workspace went before its retention: %v", err)
+	}
+	r.svc.passWorkspaces(time.Now().Add(NodeLostRetention + time.Minute))
 	if _, err := r.svc.Workspace(t.Context(), "", ws.ID); productCode(err) != messages.ErrorWorkspaceNotFound {
-		t.Fatalf("a workspace outlived its forced node delete: %v", err)
+		t.Fatalf("a lost workspace outlived its retention: %v", err)
 	}
 	// Its card is free again.
 	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, dto.AppJobRunCreateRequest{Job: "probe", NodeUUID: r.a.UUID, GPUIndexes: []int{0}}, 0); err == nil {

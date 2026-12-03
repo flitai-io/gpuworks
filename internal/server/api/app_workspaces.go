@@ -35,9 +35,12 @@ type AppWorkspacesService interface {
 	// SetStorageMountGrants replaces the storage paths an app's workspaces
 	// may mount.
 	SetStorageMountGrants(ctx context.Context, app string, grants []dto.AppStorageMountGrant) ([]dto.AppStorageMountGrant, error)
-	// ReleaseNodeWorkspaces is what deleting a node does to its workspaces:
-	// refused while it holds any unless force.
-	ReleaseNodeWorkspaces(ctx context.Context, nodeUUID string, force bool) error
+	// RefuseNodeWithWorkspaces refuses deleting a node that holds
+	// workspaces (NODE_HAS_WORKSPACES); a forced delete skips it.
+	RefuseNodeWithWorkspaces(ctx context.Context, nodeUUID string) error
+	// NodeWorkspacesLost records, once a forced delete removed the node,
+	// that its workspaces were lost with it (WORKSPACE_NODE_LOST).
+	NodeWorkspacesLost(ctx context.Context, nodeID uint, node string) error
 	// WorkspacePortTicket signs the one-time URL opening an http port, for
 	// the session sessionHash of user userID at consoleOrigin.
 	WorkspacePortTicket(ctx context.Context, id, port, consoleOrigin, sessionHash string, userID uint) (dto.AppWorkspacePortOpen, error)

@@ -81,6 +81,14 @@ type WorkspaceStore interface {
 	// now, read only (nil: it could).
 	AppWorkspaceWaitBlocker(in approw.WorkspaceStart, since time.Time) error
 
+	// LoseNodeAppWorkspaces fails node nodeID's workspaces with
+	// WORKSPACE_NODE_LOST once the node was deleted, releasing what they
+	// hold and moving them to no node; their IDs.
+	LoseNodeAppWorkspaces(nodeID uint, message string) ([]string, error)
+	// DeleteLostAppWorkspaces deletes at most limit records of workspaces
+	// whose node was deleted that last changed before before; their IDs.
+	DeleteLostAppWorkspaces(before time.Time, limit int) ([]string, error)
+
 	// AppWorkspacesPastLifetime are running workspaces whose last start is
 	// more than their max lifetime ago, at most limit.
 	AppWorkspacesPastLifetime(now time.Time, limit int) ([]approw.Workspace, error)

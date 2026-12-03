@@ -120,6 +120,10 @@ func workspaceActions(ws approw.Workspace, online bool) []string {
 	if ws.Desired == proto.WorkspaceDesiredDeleted {
 		return out
 	}
+	if workspaceLost(ws) {
+		// Its node was deleted under it: nothing is left but the record.
+		return append(out, WorkspaceActionDelete)
+	}
 	running := ws.Desired == proto.WorkspaceDesiredRunning && ws.State == proto.WorkspaceRunning
 	stoppable := ws.Desired == proto.WorkspaceDesiredRunning && ws.State != proto.WorkspaceFailed
 	// What the user asked last decides: a start or a recreate of a
