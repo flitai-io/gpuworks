@@ -2438,6 +2438,46 @@
       ]
     },
     {
+      "term_en": "Workspace",
+      "translations": {
+        "zh": "工作空间"
+      },
+      "namespaces": [
+        "apps",
+        "appWorkspaces"
+      ]
+    },
+    {
+      "term_en": "Card Holder",
+      "translations": {
+        "zh": "持卡者"
+      }
+    },
+    {
+      "term_en": "Rebind",
+      "translations": {
+        "zh": "重新绑定"
+      }
+    },
+    {
+      "term_en": "Recreate",
+      "translations": {
+        "zh": "重建"
+      },
+      "namespaces": [
+        "appWorkspaces"
+      ]
+    },
+    {
+      "term_en": "Workspace Snapshot",
+      "translations": {
+        "zh": "工作空间快照"
+      },
+      "namespaces": [
+        "appWorkspaces"
+      ]
+    },
+    {
       "term_en": "Progress File",
       "translations": {
         "zh": "进度文件"
