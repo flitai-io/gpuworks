@@ -332,9 +332,9 @@ func TestWorkspaceTunnelCarriesBytesWithinItsCap(t *testing.T) {
 
 // A tunnel that carries nothing either way for the idle timeout is closed.
 func TestWorkspaceTunnelIdlesOut(t *testing.T) {
-	old := tunnelIdle
-	tunnelIdle = 200 * time.Millisecond
-	t.Cleanup(func() { tunnelIdle = old })
+	old := tunnelIdle.Load()
+	tunnelIdle.Store(int64(200 * time.Millisecond))
+	t.Cleanup(func() { tunnelIdle.Store(old) })
 	h, _, _ := workspaceHarness(t, nil)
 	h.tunnel.upstream = tcpEcho(t)
 	srv := tunnelServer(t, h)
