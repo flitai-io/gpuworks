@@ -301,6 +301,14 @@ func TestATrainingRunEndToEnd(t *testing.T) {
 	if status, raw := call(http.MethodPost, platform+"/v1/models", token, `{"name":"escape","source_path":"../../.."}`); status != http.StatusBadRequest {
 		t.Fatalf("a path out of the data: %d %s", status, raw)
 	}
+	// A description over 512 bytes is the description's problem, not the
+	// name's.
+	long := `{"name":"lab-long","source_path":"out/tuned","description":"` + strings.Repeat("d", 513) + `"}`
+	if status, raw := call(http.MethodPost, platform+"/v1/models", token, long); status != http.StatusBadRequest ||
+		!strings.Contains(string(raw), `"code":"FIELD_INVALID"`) ||
+		!strings.Contains(string(raw), `"params":{"detail":"must be at most 512 bytes","field":"description"}`) {
+		t.Fatalf("a long description: %d %s", status, raw)
+	}
 
 	// The run ends: its container goes, its log stays, its tokens die.
 	r.node.Driver.Exit(container, 0)

@@ -84,9 +84,13 @@ func (s *Service) PlatformRegisterModel(ctx context.Context, instanceID string, 
 		return dto.AppPlatformModel{}, err
 	}
 	name := strings.TrimSpace(req.Name)
-	if name == "" || len(name) > appModelNameMax || !utf8.ValidString(name) || len(req.Description) > appModelDescriptionMax {
-		return dto.AppPlatformModel{}, messages.NewProductError(messages.ErrorFieldInvalid, "name must be 1 to 255 bytes of text, description at most 512",
+	if name == "" || len(name) > appModelNameMax || !utf8.ValidString(name) {
+		return dto.AppPlatformModel{}, messages.NewProductError(messages.ErrorFieldInvalid, "name must be 1 to 255 bytes of text",
 			map[string]any{"field": "name", "detail": "must be 1 to 255 bytes of text"})
+	}
+	if len(req.Description) > appModelDescriptionMax {
+		return dto.AppPlatformModel{}, messages.NewProductError(messages.ErrorFieldInvalid, "description must be at most 512 bytes",
+			map[string]any{"field": "description", "detail": "must be at most 512 bytes"})
 	}
 	src := strings.TrimSpace(req.SourcePath)
 	clean := path.Clean(src)
