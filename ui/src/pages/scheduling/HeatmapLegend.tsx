@@ -20,7 +20,7 @@ export default function HeatmapLegend({ searching, summary }: { searching: boole
       {CELL_STATES.map((state) => (
         <li key={state}>
           <HeatmapSwatch state={state}/>
-          <span>{t(`states.${state}`)}</span> <strong>{summary[state]}</strong>
+          <span>{t(`states.${state}`)}</span> <strong>{summary[state] ?? 0}</strong>
         </li>
       ))}
       <li>

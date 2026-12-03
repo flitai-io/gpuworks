@@ -1,0 +1,85 @@
+{
+  "title": "工作空间",
+  "loading": "正在加载工作空间…",
+  "loadFailed": "无法加载工作空间",
+  "refreshFailed": "列表未能刷新",
+  "retry": "重试",
+  "empty": "该实例还没有工作空间，由它的应用创建。",
+  "tableAria": "实例的工作空间",
+  "columns": {
+    "state": "状态",
+    "name": "名称",
+    "node": "节点",
+    "gpus": "GPU",
+    "image": "镜像",
+    "ports": "端口",
+    "owner": "创建者",
+    "created": "创建时间",
+    "actions": "操作"
+  },
+  "state": {
+    "waiting": "等待 GPU",
+    "pending": "排队中",
+    "pulling": "拉取镜像",
+    "starting": "启动中",
+    "running": "运行中",
+    "stopping": "停止中",
+    "stopped": "已停止",
+    "failed": "失败",
+    "snapshotting": "保存快照中",
+    "deleting": "删除中"
+  },
+  "nodeOffline": "不可达",
+  "noGpus": "无",
+  "lastGpus": "上次：{{gpus}}",
+  "viaApp": "由应用创建",
+  "snapshot": {
+    "running": "正在保存快照 {{name}}",
+    "succeeded": "快照 {{name}} 已保存",
+    "failed": "快照 {{name}} 失败"
+  },
+  "actionsAria": "工作空间 {{name}} 的操作",
+  "action": {
+    "openPort": "打开 {{port}}",
+    "terminal": "终端",
+    "start": "启动",
+    "startWithoutGpus": "不带 GPU 启动",
+    "restart": "重启",
+    "stop": "停止",
+    "snapshot": "保存为镜像",
+    "connect": "连接命令",
+    "delete": "删除"
+  },
+  "done": {
+    "start": "正在启动 {{name}}",
+    "startWithoutGpus": "正在不带 GPU 启动 {{name}}",
+    "restart": "正在重启 {{name}}",
+    "stop": "正在停止 {{name}}",
+    "snapshot": "正在把 {{name}} 保存为镜像",
+    "delete": "正在删除 {{name}}"
+  },
+  "stopTitle": "停止 {{name}}？",
+  "stopContent": "文件保留，GPU 释放。再次启动时可能没有空闲 GPU。",
+  "stopConfirm": "停止",
+  "deleteTitle": "删除 {{name}}？",
+  "deleteContent": "删除容器及挂载之外写入的所有文件，挂载上的数据保留。",
+  "deleteConfirm": "删除",
+  "snapshotTitle": "把 {{name}} 保存为镜像",
+  "snapshotContent": "镜像保存在工作空间所在的节点上，不含挂载路径。",
+  "snapshotName": "镜像名称",
+  "snapshotNameRequired": "请输入镜像名称。",
+  "snapshotConfirm": "保存",
+  "connectTitle": "连接 {{name}}",
+  "connectToken": "先把 GPUWORKS_TOKEN 设为管理员 API key。",
+  "sshLabel": "SSH",
+  "forwardLabel": "转发 {{port}}",
+  "variables": "容器内的平台变量",
+  "env": {
+    "GPUWORKS_WORKSPACE_ID": "工作空间 ID",
+    "GPUWORKS_WORKSPACE_NAME": "工作空间名称",
+    "GPUWORKS_GPU_INDEXES": "占用的 GPU，逗号分隔"
+  },
+  "occupant": {
+    "holder": "工作空间 {{name}}（{{app}}，实例 {{instance}}）"
+  }
+}

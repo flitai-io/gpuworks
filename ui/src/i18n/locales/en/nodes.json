@@ -1528,7 +1528,8 @@
     "kind": {
       "inference_instance": "Inference instance",
       "app_instance": "App instance",
-      "app_job_run": "Job run"
+      "app_job_run": "Job run",
+      "app_workspace": "Workspace"
     },
     "columns": {
       "name": "Name",

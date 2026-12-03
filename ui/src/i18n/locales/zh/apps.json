@@ -357,6 +357,7 @@
       "app": "应用",
       "jobs": "任务",
       "runs": "执行记录",
+      "workspaces": "工作空间",
       "logs": "日志",
       "settings": "设置"
     },
@@ -602,6 +603,10 @@
     "platform.models": {
       "name": "登记模型",
       "risk": "把自己数据目录里的目录登记为平台模型，之后任何人都能部署。"
+    },
+    "platform.workspaces": {
+      "name": "工作空间",
+      "risk": "在空闲 GPU 上长期运行任意镜像的容器，端口可经平台访问。"
     },
     "rdma": {
       "name": "任务使用 RDMA 设备",

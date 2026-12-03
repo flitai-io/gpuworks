@@ -29,15 +29,17 @@ import { jobRunPath } from "./jobs/jobRunDisplay";
 import { useJobRunActions } from "./jobs/useJobRunActions";
 import { RUNS_POLL_MS, useJobRuns } from "./jobs/useJobRuns";
 import { useInstanceActions } from "./useInstanceActions";
+import AppWorkspacesTab from "./workspaces/AppWorkspacesTab";
 
 // How often the page refreshes the instance (state, pull progress, sandbox).
 export const INSTANCE_POLL_MS = 5000;
 
 const LIST_PATH = "/apps/instances";
-const NO_APP: Pick<AppCatalogEntry, "title" | "views" | "jobs" | "icon"> = { title: { en: "", zh: "" }, views: [], jobs: [] };
+type AppFacts = Pick<AppCatalogEntry, "title" | "views" | "jobs" | "icon" | "capabilities">;
+const NO_APP: AppFacts = { title: { en: "", zh: "" }, views: [], jobs: [] };
 
 /** The page's tabs. The app is the default and is not written into the address. */
-export const INSTANCE_TABS = ["app", "jobs", "runs", "logs", "settings"] as const;
+export const INSTANCE_TABS = ["app", "jobs", "runs", "workspaces", "logs", "settings"] as const;
 export type InstanceTab = (typeof INSTANCE_TABS)[number];
 
 /** The browser's full-screen mode for one element, when the browser has it. */
@@ -83,7 +85,7 @@ export default function AppInstancePage({ pollMs = INSTANCE_POLL_MS, frameTimeou
   const { data: instance, error, loading, refetch } = usePolling<AppInstanceDetail>(() => appsApi.instance(id), pollMs, [id, refreshKey]);
   // The app's views, jobs and icon are the app's; read once per app.
   const appName = instance?.app;
-  const { data: app } = usePolling<Pick<AppCatalogEntry, "title" | "views" | "jobs" | "icon"> | null>(
+  const { data: app } = usePolling<AppFacts | null>(
     async () => (appName ? (await appsApi.catalog()).items.find((entry) => entry.name === appName) ?? NO_APP : null), 0, [appName]);
   const actions = useInstanceActions((action) => {
     if (action === "delete") navigate(LIST_PATH);
@@ -108,9 +110,12 @@ export default function AppInstancePage({ pollMs = INSTANCE_POLL_MS, frameTimeou
   const container = ["open", "start", "stop", "restart"].some(can);
   const openable = canOpenEntry(entry) && running && can("open");
   const hasApp = entry.kind !== "none";
+  // An app that declares the platform's workspace API creates workspaces; the server lists the capability.
+  const hasWorkspaces = (app?.capabilities ?? []).some((capability) => capability.name === "platform.workspaces");
   const tabs: InstanceTab[] = [
     ...(hasApp ? ["app" as const] : []),
     ...(jobs.length > 0 ? ["jobs" as const, "runs" as const] : []),
+    ...(hasWorkspaces ? ["workspaces" as const] : []),
     ...(container ? ["logs" as const] : []),
     "settings",
   ];
@@ -208,6 +213,12 @@ export default function AppInstancePage({ pollMs = INSTANCE_POLL_MS, frameTimeou
                 <RunsTab instance={instance} jobs={jobs} pollMs={runsPollMs} />
               </TabPanel>
             </>
+          )}
+          {hasWorkspaces && (
+            <TabPanel value="workspaces" className="isolate flex flex-col gap-3 pt-4">
+              <h3 className="font-semibold">{label("workspaces")}</h3>
+              <AppWorkspacesTab instanceID={instance.id} pollMs={runsPollMs} />
+            </TabPanel>
           )}
           {container && (
             <TabPanel value="logs" className="isolate pt-4">

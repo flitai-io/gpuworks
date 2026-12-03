@@ -357,6 +357,7 @@
       "app": "App",
       "jobs": "Jobs",
       "runs": "Job runs",
+      "workspaces": "Workspaces",
       "logs": "Logs",
       "settings": "Settings"
     },
@@ -602,6 +603,10 @@
     "platform.models": {
       "name": "Register models",
       "risk": "It registers directories of its data as platform models, which anyone can then deploy."
+    },
+    "platform.workspaces": {
+      "name": "Workspaces",
+      "risk": "It runs long-lived containers of any image on idle GPUs, with their ports reachable through the platform."
     },
     "rdma": {
       "name": "RDMA devices for jobs",

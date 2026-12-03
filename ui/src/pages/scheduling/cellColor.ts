@@ -11,6 +11,7 @@ export const stateFill: Record<CellState, string> = {
   awake: schedulingColors.serving,
   asleep: schedulingColors.sleeping,
   job_run: schedulingColors.jobRun,
+  workspace: schedulingColors.workspace,
   free: schedulingColors.free,
   held_outside: schedulingColors.external,
   unhealthy: schedulingColors.failed,

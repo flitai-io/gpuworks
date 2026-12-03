@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { formatBytes } from "../../format";
 import { fillOf, tokenVars } from "./cellColor";
-import CardTooltip, { jobRunHolderText, type ActiveCard } from "./CardTooltip";
+import CardTooltip, { jobRunHolderText, workspaceHolderText, type ActiveCard } from "./CardTooltip";
 import type { Arrangement, CardView, GridNode, GroupBy, OverviewModel, Section } from "./overviewModel";
 
 // The keys that jump a page of nodes.
@@ -20,7 +20,7 @@ export function cellText(t: TFunction<"scheduling">, tDeploy: TFunction<"deploym
     node: card.node.name, index: card.index, model: card.model, memory: formatBytes(card.memoryMiB * 1024 * 1024), state: t(`states.${card.state}`),
   })];
   // A job run's card is held whole by the run, not claimed by deployments.
-  if (card.awakePct > 0 && !card.jobRun) parts.push(t("heatmap.detail.claimed", { pct: card.awakePct }));
+  if (card.awakePct > 0 && !card.jobRun && !card.workspace) parts.push(t("heatmap.detail.claimed", { pct: card.awakePct }));
   if (card.sleepingPct > 0) parts.push(t("heatmap.detail.residue", { pct: card.sleepingPct }));
   if (card.switching) parts.push(t("heatmap.detail.switching"));
   if (card.occupants.length > 0) {
@@ -31,6 +31,7 @@ export function cellText(t: TFunction<"scheduling">, tDeploy: TFunction<"deploym
     parts.push(t("heatmap.detail.holders", { list: holders.join(", ") }));
   }
   if (card.jobRun) parts.push(jobRunHolderText(t, card.jobRun));
+  if (card.workspace) parts.push(workspaceHolderText(t, card.workspace));
   return parts.join(". ");
 }
 
