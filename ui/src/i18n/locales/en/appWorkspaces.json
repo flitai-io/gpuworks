@@ -70,7 +70,7 @@
   "snapshotNameRequired": "Enter a name for the image.",
   "snapshotConfirm": "Save",
   "connectTitle": "Connect to {{name}}",
-  "connectToken": "Set GPUWORKS_TOKEN to an administrator API key first.",
+  "connectToken": "Set GPUWORKS_TOKEN to an administrator's platform API token first.",
   "sshLabel": "SSH",
   "forwardLabel": "Forward {{port}}",
   "variables": "Platform variables in the container",

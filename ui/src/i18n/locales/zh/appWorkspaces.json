@@ -70,7 +70,7 @@
   "snapshotNameRequired": "请输入镜像名称。",
   "snapshotConfirm": "保存",
   "connectTitle": "连接 {{name}}",
-  "connectToken": "先把 GPUWORKS_TOKEN 设为管理员 API key。",
+  "connectToken": "先把 GPUWORKS_TOKEN 设为管理员的平台 API 令牌。",
   "sshLabel": "SSH",
   "forwardLabel": "转发 {{port}}",
   "variables": "容器内的平台变量",
