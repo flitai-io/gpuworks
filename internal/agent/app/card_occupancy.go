@@ -76,7 +76,7 @@ type cardOccupancy struct {
 	bootTime func() time.Time
 	// slurm reports the cards other Slurm jobs hold, in place of the
 	// runtime, on a node whose cards Slurm allocates (slurm_node.go).
-	slurm atomic.Pointer[slurm.Leaser]
+	slurm    atomic.Pointer[slurm.Leaser]
 	jobCards atomic.Pointer[jobCardsReader] // app job runs' cards, owned by package apps (app_job_cards.go)
 }
 
