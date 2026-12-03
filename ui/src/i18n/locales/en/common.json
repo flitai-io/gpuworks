@@ -1253,7 +1253,7 @@
     "APP_JOB_GROUP_NOT_FOUND": "Instance {{id}} has no job execution in group {{group}}.",
     "APP_PRIVILEGED_UNSUPPORTED": "The node's container runtime cannot run privileged containers.",
     "APP_JOB_WAIT_INVALID": "The wait {{given}} must be from {{min}} to {{max}} seconds.",
-    "APP_JOB_WAIT_LIMIT": "{{limit}} job executions already wait for GPUs ({{scope}}); no more can wait. Try again later or run it without a wait.",
+    "APP_JOB_WAIT_LIMIT": "{{limit}} job executions already wait for GPUs ({{scope}}); no more can wait. Try again later or start it without a wait.",
     "APP_JOB_MODEL_NOT_FOUND": "Parameter {{param}} names model {{model}}, which does not exist.",
     "APP_JOB_MODEL_NOT_PRESENT": "{{node}} cannot read model {{model}} of parameter {{param}} ({{reason}}). Download or copy the model there first.",
     "APP_JOB_WAIT_TIMEOUT": "The job execution waited {{seconds}} seconds for its GPUs and never got them.",
