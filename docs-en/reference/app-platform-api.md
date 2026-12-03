@@ -166,7 +166,8 @@ The body is the part of the console's benchmark request ([API reference: benchma
 | Field | Meaning |
 |---|---|
 | `name`, `deployment_id` | Required |
-| `dataset`, `mode`, `search`, `keep_detail`, `detail_cap_mb`, `tokenizer_ref`, `tokenizer_source`, `allow_conflict`, `instance_uuid` | As in the console; omitted, the console's defaults apply |
+| `dataset`, `mode`, `search`, `keep_detail`, `detail_cap_mb`, `tokenizer_source`, `allow_conflict`, `instance_uuid` | As in the console; omitted, the console's defaults apply |
+| `tokenizer_ref` | Omitted, as in the console (the model repository's tokenizer); for a model without a repository (one registered from a directory on a node, such as an app's merged weights) the `tokenizer.json` in the model's own directory on the load node |
 | `load_origin` | Omitted, the platform measures the deployment's leader instance **directly** from the node it runs on; a node's UUID may be given instead. `server` (measuring through the gateway) answers 400 `FIELD_INVALID`: measuring through the gateway needs to call the gateway as a signed-in account, which an app does not have |
 
 An external address, an external key and a request priority class are not part of the request (one written answers 400 `BAD_REQUEST`). A deployment without a running leader instance answers 409 `BENCHMARK_LEADER_NOT_RUNNING`; any other refusal answers the console's code and status. Each instance may have at most 4 benchmarks it started that have not ended (409 `APP_PLATFORM_BENCHMARKS_LIMIT`, `name`, `limit`).
@@ -616,7 +617,7 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 <!-- translation-source-sha256: 7f1f82e4c24d5f0bbbf63a74165bb279823d09e22dd7777f5f09721c7378ad2b ## Deployments (deployments) -->
 <!-- translation-source-sha256: b1298ad2d10d38d716d7752aab5d8d3528f10ebdc6c3d4e149b1dcc9212a8ba9 ### Creating -->
 <!-- translation-source-sha256: f9356cef1814a7fd52b83477d6e8bc25e35e4baf6b56bfd2a65cbbbd4322a057 ### The Deployment Object -->
-<!-- translation-source-sha256: 8c3efc83b26fda3e6e16519a5e6c5b0c78f9c3b5a6f04bbf6a78d9adc9a27213 ## Benchmarks (benchmarks) -->
+<!-- translation-source-sha256: 4a76139254e1eaff69841fa5472478f50146bfa5b21d2d3b548e70b369d9b1f7 ## Benchmarks (benchmarks) -->
 <!-- translation-source-sha256: 61a7f6ecf2f1dbeec9efbffab8e9001309155744b59368e0f4e1b20b73c367ff ### The Benchmark Object -->
 <!-- translation-source-sha256: 7e14f07d57bb5d1558836fe90fa303cda72fcd84f74224bf29c8207102c1a78d ## Directory (read) -->
 <!-- translation-source-sha256: 1d56e7969ca36d5ac64574b06313416e00869bf07d88ff00103bc20dae246343 ## Audit -->

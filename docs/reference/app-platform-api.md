@@ -166,7 +166,8 @@
 | 字段 | 说明 |
 |---|---|
 | `name`、`deployment_id` | 必填 |
-| `dataset`、`mode`、`search`、`keep_detail`、`detail_cap_mb`、`tokenizer_ref`、`tokenizer_source`、`allow_conflict`、`instance_uuid` | 与控制台相同；省略时用控制台的默认值 |
+| `dataset`、`mode`、`search`、`keep_detail`、`detail_cap_mb`、`tokenizer_source`、`allow_conflict`、`instance_uuid` | 与控制台相同；省略时用控制台的默认值 |
+| `tokenizer_ref` | 省略时与控制台相同（模型仓库的分词器）；模型没有仓库时（从节点上的目录登记的模型，例如应用登记的合并权重）用模型在发压节点上的目录里的 `tokenizer.json` |
 | `load_origin` | 省略时平台从部署领头实例所在的节点**直接**测这个实例；也可以写一个节点的 UUID。`server`（经网关测）回 400 `FIELD_INVALID`：经网关要以一个登录账号调用网关，应用没有 |
 
 外部地址、外部 key 和请求优先级类不在请求里（写了回 400 `BAD_REQUEST`）。部署没有在运行的领头实例时回 409 `BENCHMARK_LEADER_NOT_RUNNING`；其余拒绝回答控制台的码与状态。每个实例发起且未结束的压测至多 4 个（409 `APP_PLATFORM_BENCHMARKS_LIMIT`，`name`、`limit`）。

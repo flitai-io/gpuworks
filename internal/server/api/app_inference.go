@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 
@@ -280,6 +281,9 @@ func (x *AppInference) CreateBenchmark(ctx context.Context, c dto.AppPlatformCal
 		}
 		req.LoadOrigin = node
 	}
+	if strings.TrimSpace(req.TokenizerRef) == "" && strings.TrimSpace(req.TokenizerSource) == "" {
+		req.TokenizerRef = x.localTokenizer(req.DeploymentID, req.LoadOrigin)
+	}
 	body, err := json.Marshal(struct {
 		dto.AppPlatformBenchmarkRequest
 		TargetKind string `json:"target_kind"`
@@ -320,6 +324,31 @@ func (x *AppInference) leaderNode(id uint) (string, error) {
 	}
 	return "", &AppInferenceError{Status: http.StatusConflict, Product: messages.NewProductError(ErrorBenchmarkLeaderNotRunning,
 		"target deployment leader is not awake and running", nil)}
+}
+
+// localTokenizer is the tokenizer of deployment id's model on node
+// nodeUUID when the model has no repository the console would name (a
+// directory registered on a node, as an app's merged weights are): the
+// tokenizer.json in the model's own directory there. Empty otherwise, and
+// the console's create decides as it always does.
+func (x *AppInference) localTokenizer(id uint, nodeUUID string) string {
+	dep, err := x.a.d.Store.GetDeployment(id)
+	if err != nil {
+		return ""
+	}
+	model, err := x.a.d.Store.GetModel(dep.ModelID)
+	if err != nil || tokenizerRefForModel(model) != "" {
+		return ""
+	}
+	node, err := x.a.d.Store.NodeByUUID(nodeUUID)
+	if err != nil {
+		return ""
+	}
+	mf, err := x.a.d.Store.ModelFileByModelNode(model.ID, node.ID)
+	if err != nil || mf.State != proto.MFPresent || strings.TrimSpace(mf.Path) == "" {
+		return ""
+	}
+	return path.Join(mf.Path, "tokenizer.json")
 }
 
 // Benchmark is benchmark run id of c with its best point.

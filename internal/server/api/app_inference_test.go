@@ -206,6 +206,33 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 	} else if row, _ := st.GetBenchmarkRun(run.ID); row.LoadOrigin != node.UUID || row.InstanceUUID != "chat-0" {
 		t.Fatalf("defaulted origin = %+v", row)
 	}
+	// A model registered from a node's directory has no repository: the
+	// run reads the tokenizer in the model's own directory on its node.
+	local, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "app:" + labCaller.InstanceID + "/ft", Name: "ft", Operations: `[{"type":"openai.chat"}]`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storages, err := st.ListStorages()
+	if err != nil || len(storages) == 0 {
+		t.Fatalf("storages = %v %v", storages, err)
+	}
+	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: local.ID, NodeID: node.ID, StorageID: storages[0].ID, State: proto.MFPresent, Path: "/data/runs/j1/merged"}); err != nil {
+		t.Fatal(err)
+	}
+	ftDep, err := st.CreateDeployment(&store.Deployment{Name: "ft", ModelID: local.ID, ServedName: "ft", State: store.DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&store.Instance{UUID: "ft-0", DeploymentID: ftDep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 31002, GPUIndexes: `[1]`}); err != nil {
+		t.Fatal(err)
+	}
+	ftReq := defaulted
+	ftReq.DeploymentID = ftDep.ID
+	if run, err := x.CreateBenchmark(ctx, labCaller, ftReq); err != nil {
+		t.Fatal(err)
+	} else if row, _ := st.GetBenchmarkRun(run.ID); row.TokenizerRef != "/data/runs/j1/merged/tokenizer.json" {
+		t.Fatalf("local model tokenizer = %q", row.TokenizerRef)
+	}
 	viaServer := req
 	viaServer.LoadOrigin = "server"
 	if _, err := x.CreateBenchmark(ctx, labCaller, viaServer); productCode(t, err) != messages.ErrorFieldInvalid {
