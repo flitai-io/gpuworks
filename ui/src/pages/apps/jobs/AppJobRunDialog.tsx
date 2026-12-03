@@ -244,6 +244,13 @@ export default function AppJobRunDialog({ instance, job, prefill, onClose, onSta
       setNode((current) => (options.nodes.some((n) => n.node_uuid === current && n.eligible) ? current : firstNode(options, instance)));
       setRanks((current) => settleRanks(options, current));
     }
+    // With a wait, a node it opens is chosen when none was (as when the form opens).
+    if (next.on && options && node === "") {
+      const view = optionsUnderWait(options, true);
+      const start = firstNode(view, instance);
+      setNode(start);
+      setGpu(choiceFor(view.nodes.find((n) => n.node_uuid === start), [], view.gpus_min));
+    }
   };
 
   let body: ReactNode;

@@ -2,6 +2,7 @@ package apps
 
 import (
 	"strconv"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -45,6 +46,10 @@ func (s *Service) jobRunDTO(run approw.JobRun, n *names, full bool) dto.AppJobRu
 			failedNode, rank = n.node(run.Ranks[*run.FailedRank].NodeID), run.FailedRank
 		}
 		out.Failure = failureDTO(run.Code, run.Message, run.ExitCode, failedNode.Name, rank)
+		if run.Code == proto.ErrorAppJobWaitTimeout && run.WaitDeadline != nil {
+			// How long it waited: from its creation to its deadline, both kept.
+			out.Failure.Params["seconds"] = strconv.Itoa(int(run.WaitDeadline.Sub(run.CreatedAt).Round(time.Second).Seconds()))
+		}
 	}
 	if run.State == proto.AppJobPulling && s.nodes != nil {
 		if progress, ok := s.nodes.AppProgress(run.ID); ok {
@@ -70,6 +75,17 @@ func (s *Service) jobRunDTO(run approw.JobRun, n *names, full bool) dto.AppJobRu
 	}
 	if len(run.Ranks) > 0 {
 		out.ProgressDetail = progressDTO(run.Ranks[0].Progress)
+	}
+	if proto.AppJobRunFinal(run.State) {
+		// An ended run expects nothing more: its last estimate is not shown.
+		for i := range out.Ranks {
+			if p := out.Ranks[i].ProgressDetail; p != nil {
+				p.ETASeconds = nil
+			}
+		}
+		if out.ProgressDetail != nil {
+			out.ProgressDetail.ETASeconds = nil
+		}
 	}
 	return out
 }

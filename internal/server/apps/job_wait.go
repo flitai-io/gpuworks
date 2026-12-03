@@ -208,7 +208,7 @@ func (s *Service) passWaiting(now time.Time) {
 	attempts := 0
 	for _, run := range runs {
 		if run.WaitDeadline != nil && !now.Before(*run.WaitDeadline) {
-			waited := int(run.WaitDeadline.Sub(run.CreatedAt).Seconds())
+			waited := int(run.WaitDeadline.Sub(run.CreatedAt).Round(time.Second).Seconds())
 			if _, err := js.EndAppJobRun(run.ID, proto.AppJobFailed, proto.ErrorAppJobWaitTimeout,
 				fmt.Sprintf("the run waited %d seconds for its cards and never got them", waited)); err != nil {
 				s.log.Warn("end a job run whose wait ran out", "run", run.ID, "err", err)

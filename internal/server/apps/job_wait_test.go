@@ -92,7 +92,8 @@ func TestAWaitThatRunsOutFails(t *testing.T) {
 	}
 	r.svc.passWaiting(time.Now().Add(2 * time.Minute))
 	got, _ := r.svc.JobRun(t.Context(), w.ID)
-	if got.State != proto.AppJobFailed || got.Failure == nil || got.Failure.Code != proto.ErrorAppJobWaitTimeout || got.FinishedAt == nil {
+	if got.State != proto.AppJobFailed || got.Failure == nil || got.Failure.Code != proto.ErrorAppJobWaitTimeout || got.FinishedAt == nil ||
+		got.Failure.Params["seconds"] != "60" {
 		t.Fatalf("timed out = %+v", got)
 	}
 }
@@ -400,5 +401,28 @@ func TestJobOptionsSayWhereARunMayWait(t *testing.T) {
 	}
 	if opts.Wait.Full == nil || len(opts.Wait.Full) != 0 {
 		t.Fatalf("full = %#v", opts.Wait.Full)
+	}
+}
+
+// A running run carries its job's estimate; once it ended, its last
+// progress stays but without the estimate.
+func TestAnEndedRunKeepsItsProgressWithoutTheEstimate(t *testing.T) {
+	r, inst, _ := burnRig(t)
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(map[string]string{"NOTE": "x"}, r.a.UUID, 0), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := proto.AppJobRunStatus{ID: run.ID, State: proto.AppJobRunning, ProgressFile: []byte(`{"schema":1,"step":3,"total":10,"eta_seconds":70}`)}
+	if err := r.st.ApplyAppJobRunStatuses([]approw.JobRunReport{{NodeID: r.a.ID, Status: st}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.svc.JobRun(t.Context(), run.ID); got.ProgressDetail == nil || got.ProgressDetail.ETASeconds == nil || *got.ProgressDetail.ETASeconds != 70 {
+		t.Fatalf("running = %+v", got.ProgressDetail)
+	}
+	r.report(t, r.a, run.ID, proto.AppJobSucceeded, exit(0))
+	got, _ := r.svc.JobRun(t.Context(), run.ID)
+	if got.ProgressDetail == nil || got.ProgressDetail.Step == nil || *got.ProgressDetail.Step != 3 || got.ProgressDetail.ETASeconds != nil ||
+		got.Ranks[0].ProgressDetail == nil || got.Ranks[0].ProgressDetail.ETASeconds != nil {
+		t.Fatalf("ended = %+v", got.ProgressDetail)
 	}
 }

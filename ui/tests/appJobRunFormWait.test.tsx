@@ -122,6 +122,7 @@ test("only with a wait can a node short of idle cards be chosen, and a rule then
   await user.clear(timeout(dialog));
   await user.type(timeout(dialog), "10");
   assert.equal(nodeRadio().disabled, false, "a waiting run may take a node short of idle cards");
+  assert.equal(nodeRadio().checked, true, "ticking the wait chooses the node it opens, as opening the form does");
   assert.equal((within(dialog).getByRole("radio", { name: /gpu-b/ }) as HTMLInputElement).disabled, true, "the agent reason still holds");
   await user.click(nodeRadio());
   assert.ok(within(dialog).getByText(j.runForm.noCards));
