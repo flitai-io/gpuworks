@@ -214,6 +214,20 @@ func (a *apiHandlers) setAppGrants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, problems, err := a.d.Apps.SetGrants(r.Context(), chi.URLParam(r, "name"), req.Grants)
+	if err == nil && len(problems) == 0 && req.StorageMounts != nil {
+		// Storage mount grants change with the other permissions (ADR 0121).
+		ws, ok := a.d.Apps.(AppWorkspacesService)
+		if !ok {
+			writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "workspaces are not available on this server", nil)
+			return
+		}
+		mounts, mountsErr := ws.SetStorageMountGrants(r.Context(), chi.URLParam(r, "name"), *req.StorageMounts)
+		if mountsErr != nil {
+			writeWorkspaceErr(w, mountsErr)
+			return
+		}
+		result.App.StorageMounts = mounts
+	}
 	writeImportOutcome(w, result, problems, err)
 }
 
@@ -414,4 +428,5 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Get("/app-instances/open/{name}", a.openAppPage)
 	r.Get("/app-instances/open/{name}/{page}", a.openAppPage)
 	a.appJobRoutes(r)
+	a.workspaceRoutes(r)
 }

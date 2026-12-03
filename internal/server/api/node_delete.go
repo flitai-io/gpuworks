@@ -63,6 +63,14 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		a.writeNodeDeleteError(w, err)
 		return
 	}
+	// Workspaces keep their files on the node: deleting it is refused while
+	// it holds any, unless forced, which deletes them with it.
+	if ws, ok := a.d.Apps.(AppWorkspacesService); ok && a.d.Apps != nil {
+		if err := ws.ReleaseNodeWorkspaces(r.Context(), node.UUID, force); err != nil {
+			writeWorkspaceErr(w, err)
+			return
+		}
+	}
 	instances, err := a.d.Store.InstancesForNode(node.ID)
 	if err != nil {
 		a.writeNodeDeleteError(w, err)

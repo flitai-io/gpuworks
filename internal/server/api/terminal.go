@@ -69,6 +69,17 @@ var (
 // otherwise have to be reported as a WebSocket close code that browsers surface
 // poorly. Everything that can say "no" says it while this is still plain HTTP.
 func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
+	target := r.URL.Query().Get("target")
+	if target == "" {
+		target = proto.TermTargetHost
+	}
+	a.serveTerminal(w, r, chi.URLParam(r, "uuid"), target, r.URL.Query().Get("ref"))
+}
+
+// serveTerminal is a terminal on node uuid: a host pty (target host) or a
+// shell in container ref (target container). The node terminal route and
+// the workspace terminal route (app_workspaces.go) both end here.
+func (a *apiHandlers) serveTerminal(w http.ResponseWriter, r *http.Request, uuid, target, ref string) {
 	id, authErr := a.authenticateIdentity(r)
 	if authErr != nil {
 		// The route also carries managementAdmin; this is belt and braces for a
@@ -90,7 +101,6 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uuid := chi.URLParam(r, "uuid")
 	node, err := a.d.Store.NodeByUUID(uuid)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
@@ -108,11 +118,6 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := r.URL.Query().Get("target")
-	if target == "" {
-		target = proto.TermTargetHost
-	}
-	ref := r.URL.Query().Get("ref")
 	switch target {
 	case proto.TermTargetHost:
 		ref = "" // a host pty has nothing to reference
