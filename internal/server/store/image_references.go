@@ -35,7 +35,7 @@ func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
 	for start := 0; start < len(refs); start += imageReferenceBatch {
 		batch := refs[start:min(start+imageReferenceBatch, len(refs))]
 		for _, query := range []*gorm.DB{
-			db.Table("deployments").Select("image AS ref, COUNT(*) AS n").Where("image IN ? AND node_id <> 0", batch).Group("image"),
+			db.Table("deployments").Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
 			db.Table("instances").Select("image AS ref, COUNT(*) AS n").
 				Where("image IN ? AND state NOT IN ?", batch, proto.InstanceFinishedStates()).Group("image"),
 			db.Table("models").Select("image_versions.image_ref AS ref, COUNT(*) AS n").
