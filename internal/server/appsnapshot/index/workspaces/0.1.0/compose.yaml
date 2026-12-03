@@ -1,0 +1,97 @@
+name: workspaces
+x-gpuworks:
+  schema: 2
+  version: "0.1.0"
+  requires: {platform: ">=26.12"}
+  title:
+    en: "Compute containers"
+    zh: "算力容器"
+  description:
+    en: "GPU dev containers for your team: pick a template (SSH, JupyterLab with PyTorch, VS Code in the browser, or any image), choose idle GPUs, and connect with SSH or open the web interface. Files in the persistent directory survive stop, recreate and delete; stop releases the GPUs and keeps every file, start finds new GPUs or runs without one. Save a container as an image and start new ones from it; mount platform models and granted storage; stop idle containers automatically. Containers are platform workspaces on the nodes."
+    zh: "给团队用的 GPU 开发容器：选模板（SSH、带 PyTorch 的 JupyterLab、浏览器里的 VS Code，或任意镜像），选空闲 GPU，用 SSH 连接或在浏览器里打开。持久目录里的文件在停止、重建和删除后都保留；停止会释放 GPU 并保留所有文件，再启动时重新占卡或不带 GPU 运行。可以把容器保存为镜像再用它新建容器；可以挂载平台模型与授权的存储；可以自动停止闲置的容器。容器是平台在节点上运行的工作空间。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: gpuworks/app-workspaces:0.1.0
+    build:
+      context: ..
+      dockerfile: workspaces/Dockerfile
+    command: ["workspaces-app", "serve", "--data", "/data", "--appdata", "/appdata"]
+    environment:
+      GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+      GPUWORKS_CONSOLE_URL: ${GPUWORKS_CONSOLE_URL:-}
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./data/instance}:/data
+      - ${GPUWORKS_APP_DATA:-./data/app}:/appdata
+    x-gpuworks:
+      web:
+        health_path: /healthz
+        base_path: true
+        views:
+          - {key: containers, path: /, label: {en: "Containers", zh: "容器"}}
+          - {key: new, path: /new, label: {en: "New container", zh: "新建容器"}}
+          - {key: images, path: /images, label: {en: "Saved images", zh: "保存的镜像"}}
+          - {key: idle, path: /idle, label: {en: "Idle policy", zh: "闲置策略"}}
+          - {key: templates, path: /templates, label: {en: "Templates", zh: "模板"}}
+          - {key: keys, path: /keys, label: {en: "My SSH keys", zh: "我的 SSH 公钥"}}
+        pages:
+          - key: container
+            path: /container
+            title:
+              en: "Compute container"
+              zh: "算力容器"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Container ID (ws-…)"
+                  zh: "容器 ID（ws-…）"
+          - key: new
+            path: /new
+            title:
+              en: "New compute container"
+              zh: "新建算力容器"
+            params:
+              - name: template
+                type: string
+                title:
+                  en: "Template ID"
+                  zh: "模板 ID"
+              - name: image
+                type: string
+                title:
+                  en: "Image (instead of the template's)"
+                  zh: "镜像（代替模板的镜像）"
+              - name: node
+                type: string
+                title:
+                  en: "Node UUID"
+                  zh: "节点 UUID"
+      api:
+        - name: containers
+          path: /api/containers
+          methods: [GET, HEAD, POST]
+          title:
+            en: "Compute containers"
+            zh: "算力容器"
+          description:
+            en: "GET /api/containers lists the containers ({items: [the platform's workspace object plus template, page, idle]}); GET /api/containers/<id> is one; GET /api/containers/<id>/stats its latest usage; GET /api/containers/<id>/logs the last lines of its log. POST /api/containers creates one from a template: {template, name, description, image (instead of the template's), node_uuid, gpu_count (0: none) or gpu_indexes, wait_seconds (wait for busy GPUs), home (the persistent directory's name; default the container's name), model_ids, ssh_authorized_keys, env, max_lifetime_hours}; it answers 201 {container, password (the generated login password, only in this answer, for templates that have one)}. POST /api/containers/<id>/stop stops it (files kept, GPUs released); POST /api/containers/<id>/start starts it: {without_gpus, gpu_indexes, wait_seconds}, all optional (the same GPUs as before). Errors are {error, code, params} with the platform's codes (WORKSPACE_CARDS_BUSY when the GPUs are taken)."
+            zh: "GET /api/containers 列出容器（{items: [平台的工作空间对象，加上 template、page、idle]}）；GET /api/containers/<id> 是一个容器；GET /api/containers/<id>/stats 是最新的使用情况；GET /api/containers/<id>/logs 是日志的最后几行。POST /api/containers 用模板创建容器：{template, name, description, image（代替模板的镜像）, node_uuid, gpu_count（0 表示不要）或 gpu_indexes, wait_seconds（GPU 忙时等待）, home（持久目录名，默认为容器名）, model_ids, ssh_authorized_keys, env, max_lifetime_hours}；回答 201 {container, password（生成的登录密码，只出现在这次回答里，只有带密码的模板才有）}。POST /api/containers/<id>/stop 停止（文件保留，GPU 释放）；POST /api/containers/<id>/start 启动：{without_gpus, gpu_indexes, wait_seconds}，都可省略（用上次的 GPU）。错误为 {error, code, params}，码与平台的相同（GPU 被占用时为 WORKSPACE_CARDS_BUSY）。"
+      volume_labels:
+        /data:
+          en: "The containers' persistent directories (homes/<name>), each user's SSH public keys, the idle policy and its log, the saved images"
+          zh: "容器的持久目录（homes/<名称>）、每个用户的 SSH 公钥、闲置策略及其记录、保存的镜像"
+        /appdata:
+          en: "The editable container templates (templates/*.yaml)"
+          zh: "可编辑的容器模板（templates/*.yaml）"
+      platform: [workspaces]

@@ -1,6 +1,6 @@
 {
   "index": "gpuworks-apps",
-  "source": "c0bed2e1cac2fab5369954a0a0f3d19ac3ebff85",
+  "source": "fcd5a7dfcaf77af2c8a268442321d4bbf9e32c59",
   "serial": 1,
   "apps": [
     {
@@ -19,6 +19,12 @@
       "name": "finetune",
       "version": "0.2.1",
       "compose_sha256": "6f46d851383954a88a32d1b1fdb1f4bb5228638afd638040ea02b776c0fcf97a",
+      "preinstall": false
+    },
+    {
+      "name": "workspaces",
+      "version": "0.1.0",
+      "compose_sha256": "1c949561d8893bb4688cf59ff96eb90e8cf8db72dad2a0a2cee4751c8aa46bc9",
       "preinstall": false
     }
   ]
