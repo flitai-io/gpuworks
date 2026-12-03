@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -21,6 +22,18 @@ var (
 	labCaller   = dto.AppPlatformCaller{InstanceID: "app-0123456789ab", Name: "lab", UserID: 4}
 	otherCaller = dto.AppPlatformCaller{InstanceID: "app-ba9876543210", Name: "other"}
 )
+
+// inferenceFixture is automaticPlacementFixture, restoring the process-wide
+// default image it changes so later tests' image warnings stay as shipped.
+func inferenceFixture(t *testing.T) (*apiHandlers, *store.Store) {
+	t.Helper()
+	profile, err := deploy.ProfileForEngine("vllm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { deploy.SetDefaultImage("vllm", profile.DefaultImage) })
+	return automaticPlacementFixture(t)
+}
 
 func productCode(t *testing.T, err error) string {
 	t.Helper()
@@ -37,7 +50,7 @@ func productCode(t *testing.T, err error) string {
 // account in the same insert. Another instance never sees it; the
 // console's refusals keep their status and code.
 func TestAppInferenceCreatesDeploymentsThroughTheConsolesEntry(t *testing.T) {
-	h, st := automaticPlacementFixture(t)
+	h, st := inferenceFixture(t)
 	x := &AppInference{a: h}
 	modelID := automaticPlacementModel(t, st)
 	ctx := context.Background()
@@ -83,7 +96,7 @@ func TestAppInferenceCreatesDeploymentsThroughTheConsolesEntry(t *testing.T) {
 // Stop, start and delete reach only the instance's own deployments, through
 // the console's routes.
 func TestAppInferenceManagesOnlyItsOwnDeployments(t *testing.T) {
-	h, st := automaticPlacementFixture(t)
+	h, st := inferenceFixture(t)
 	x := &AppInference{a: h}
 	ctx := context.Background()
 	created, err := x.CreateDeployment(ctx, labCaller, dto.DeployRequest{ModelID: automaticPlacementModel(t, st), Name: "mine", Engine: "vllm", Image: "example/vllm:test", QuickParams: map[string]any{}})
@@ -120,7 +133,7 @@ func TestAppInferenceManagesOnlyItsOwnDeployments(t *testing.T) {
 // An instance holds at most AppDeploymentsMax deployments; the limit is
 // checked before the console's create runs.
 func TestAppInferenceBoundsTheDeploymentsOfAnInstance(t *testing.T) {
-	h, st := automaticPlacementFixture(t)
+	h, st := inferenceFixture(t)
 	x := &AppInference{a: h}
 	modelID := automaticPlacementModel(t, st)
 	for i := 0; i < AppDeploymentsMax; i++ {
@@ -245,7 +258,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 // The directory lists every model and deployment the console lists, with
 // the console's filter, bounded.
 func TestAppInferenceDirectory(t *testing.T) {
-	h, st := automaticPlacementFixture(t)
+	h, st := inferenceFixture(t)
 	x := &AppInference{a: h}
 	modelID := automaticPlacementModel(t, st)
 	if _, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/other", Revision: "main", Name: "other"}); err != nil {
