@@ -36,8 +36,13 @@ func (a *apiHandlers) buildOverview(now time.Time) (*dto.SchedulingOverview, err
 	}
 	online := a.onlineOf(nodes)
 
-	out := &dto.SchedulingOverview{States: overviewStates, Models: []string{}, Deployments: []dto.OverviewDeployment{}, JobRuns: []dto.OverviewJobRun{}, Nodes: make([]dto.OverviewNode, 0, len(nodes))}
+	out := &dto.SchedulingOverview{States: overviewStates, Models: []string{}, Deployments: []dto.OverviewDeployment{}, JobRuns: []dto.OverviewJobRun{},
+		Workspaces: []dto.OverviewWorkspace{}, Nodes: make([]dto.OverviewNode, 0, len(nodes))}
 	jobRunAt, err := a.overviewJobRuns(ledger, out)
+	if err != nil {
+		return nil, err
+	}
+	workspaceAt, err := a.overviewWorkspaces(ledger, out)
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +79,9 @@ func (a *apiHandlers) buildOverview(now time.Time) (*dto.SchedulingOverview, err
 			wire.SleepingPct = min(percent(card.SleepingBytes, card.MemoryBytes), 100-wire.AwakePct)
 			if at, ok := jobRunAt[card.JobRun]; ok && card.JobRun != "" {
 				wire.JobRun = &at
+			}
+			if at, ok := workspaceAt[card.Workspace]; ok && card.Workspace != "" {
+				wire.Workspace = &at
 			}
 			for _, occupant := range card.Occupants {
 				at, ok := deploymentAt[occupant.DeploymentID]
@@ -143,6 +151,8 @@ func count(summary *dto.OverviewSummary, state planning.CardState) {
 		summary.Unhealthy++
 	case planning.CardJobRun:
 		summary.JobRun++
+	case planning.CardWorkspace:
+		summary.Workspace++
 	case planning.CardHeldOutside:
 		summary.HeldOutside++
 	case planning.CardAwake:
