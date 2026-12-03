@@ -1529,7 +1529,7 @@
       "inference_instance": "Inference instance",
       "app_instance": "App instance",
       "app_job_run": "Job run",
-      "app_workspace": "Workspace"
+      "workspace": "Workspace"
     },
     "columns": {
       "name": "Name",
