@@ -1401,6 +1401,7 @@ var migrations = []migration{
 	{Version: 256, Name: "data_steps", Apply: addDataSteps},
 	{Version: 257, Name: "tenants", Apply: addTenants},
 	{Version: 258, Name: "image_kv_offload", Apply: migrateImageKVOffload},
+	{Version: 260, Name: "image_dgpu_memory_quota", Apply: migrateImageDGPUMemoryQuota},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

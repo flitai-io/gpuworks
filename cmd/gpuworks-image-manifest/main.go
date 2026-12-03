@@ -147,7 +147,8 @@ type matrixItem struct {
 	// real hardware the item's note names.
 	KVOffload *matrixKVOffload `yaml:"kv_offload"`
 
-	VLLMOmni *bool `yaml:"vllm_omni"`
+	VLLMOmni                   *bool `yaml:"vllm_omni"`
+	DGPUMemoryQuotaUnsupported bool  `yaml:"dgpu_memory_quota_unsupported"`
 }
 
 type matrixKVOffload struct {
@@ -213,6 +214,7 @@ func generate(data []byte, opt options) ([]byte, error) {
 		if requiresOmni && item.VLLMOmni != nil && !*item.VLLMOmni {
 			return nil, fmt.Errorf("%s declares vllm_omni false but requires omni", item.ID)
 		}
+		version.DGPUMemoryQuotaUnsupported = item.DGPUMemoryQuotaUnsupported
 		version.VLLMOmni = item.VLLMOmni
 		if requiresOmni {
 			version.VLLMOmni = new(true)
