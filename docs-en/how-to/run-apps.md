@@ -63,7 +63,7 @@ An app writes its own version in `x-gpuworks.version` of its compose file (a sem
 
 The platform reads the apps that can be installed from [app indexes](../reference/app-index.md), which come from three kinds of repository (`GET /api/v1/app-repositories`):
 
-- `builtin`: the index embedded in the server, holding the built-in app versions pinned when the platform was released.
+- `builtin`: the index embedded in the server, holding the built-in app versions pinned when the platform was released. Acceptance tests (`acceptance`) and model evaluation (`evalscope`) are preinstalled; fine-tuning (`finetune`) is only offered for installation, for the sites that want it (see `preinstall` in the [embedded index](../reference/app-index.md)).
 - `official`: the official repository. "Check for updates" (`POST /api/v1/app-repositories/official/refresh`) reads the index bundle the release channel publishes, following the proxy and offline settings as the image catalog and the template catalog do; an offline site uploads a bundle with `POST /api/v1/app-repositories/official/upload` (see [Offline Deployment](deploy-offline.md#应用)).
 - Repositories an administrator adds: `POST /api/v1/app-repositories` with `{"name": "lab", "url": "https://apps.example.com/index.json"}`, read through the platform's outbound proxy (an internal address has to be allowed in `server.yaml`'s outbound private addresses); `POST /api/v1/app-repositories/{name}/refresh` reads it again, and `DELETE` deletes the repository (apps installed from it stay as they are).
 
@@ -411,7 +411,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 <!-- translation-source-sha256: b80c185f6d936e61f952c40f6a54b3b1b594055126bd5d250d82a198338f7186 ## In the console -->
 <!-- translation-source-sha256: f70943c345083eb4ebd8a7c1965aa25a9ace05e0fd2aac58e2a2fb565ff416d4 ## Install an app -->
 <!-- translation-source-sha256: 1a55c551e052e61dae23a88ca3870ea7e2369616d13ea0ee9f73103d1a30c2cf ## Version Upgrades and Rollbacks -->
-<!-- translation-source-sha256: 5c0fbe11905faa9989b1e5640a94475b37f30af6955c2438221cd493ea206d50 ## Installable Apps and App Repositories -->
+<!-- translation-source-sha256: ca237527ca281a32fd9d04e223aff6d2972530d19b8a0cdf70c8d3243472613d ## Installable Apps and App Repositories -->
 <!-- translation-source-sha256: 4cc3a7656fdd2b04321410b69326cc4ab33f3101f0ab965879dde332efe8060d ### Built-in apps -->
 <!-- translation-source-sha256: 6c26b8d170fe65dc05cd247627874ef9809d035d293fea1633165e1abf5ccb8a ### Acceptance suites -->
 <!-- translation-source-sha256: 2e8dafe55a7a19903204241d65ce544b27058c8f5ab1b0bfa6146047d271a0c0 ## Approving an app's permissions -->

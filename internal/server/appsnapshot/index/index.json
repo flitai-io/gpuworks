@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-03T00:39:51Z",
+  "generated_at": "2026-12-03T06:24:28Z",
   "apps": [
     {
       "name": "acceptance",
@@ -15,25 +15,25 @@
       },
       "versions": [
         {
-          "version": "0.4.0",
+          "version": "0.5.0",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "acceptance/0.4.0/compose.yaml",
-            "sha256": "2d492931ca2c28d1d36121007bf65f3fb7980bf72a8366bed68be84e4ffb441c"
+            "path": "acceptance/0.5.0/compose.yaml",
+            "sha256": "b578ad82d49c9be576ae1e72bf999dcdf075ee052e2cb4d03939ae940410762e"
           },
           "images": [
             {
-              "ref": "gpuworks/app-acceptance:0.4.0",
+              "ref": "gpuworks/app-acceptance:0.5.0",
               "sources": []
             }
           ],
           "capabilities": [
             "console_origin",
             "platform.jobs",
-            "privileged",
+            "rdma",
             "data",
             "gpus",
             "multi_node",
@@ -42,10 +42,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "Eight acceptance tests run as suites over many nodes through the platform API: DCGM diagnostics, GPU burn-in, NCCL within a node, through the network adapters and across nodes, memcpy bandwidth, storage throughput and CPU/memory stress, each with pass thresholds and a result file.",
-            "zh": "八项验收测试经平台 API 以套件的方式对多个节点运行：DCGM 诊断、GPU 烤机、节点内/经网卡/跨节点 NCCL、显存拷贝带宽、存储吞吐与 CPU/内存压力，各带通过阈值与结果文件。"
+            "en": "No job runs privileged any more: nccl-nic asks for the node's RDMA devices (rdma: true) and, with TRANSPORT=ib, is not applicable when the container has no verbs device. Suites wait on their run group's long poll and list its runs with their results instead of polling and reading each ended run; a suite's runs are all recorded for the account that started it, however long it runs. In port mode the suite pages link to the console's run pages at GPUWORKS_CONSOLE_URL.",
+            "zh": "不再有以特权方式运行的任务：nccl-nic 改为申请节点的 RDMA 设备（rdma: true），TRANSPORT=ib 时容器里没有 verbs 设备即判为不适用。套件改为长轮询运行分组、列出运行时一并取回结果，不再定时轮询并逐个读取已结束的运行；无论套件运行多久，它的每次运行都记在发起它的账号名下。端口模式下套件页面经 GPUWORKS_CONSOLE_URL 链接到控制台的运行页面。"
           },
-          "released_at": "2026-12-03T00:39:51Z"
+          "released_at": "2026-12-03T06:24:28Z"
         }
       ]
     },
@@ -86,7 +86,57 @@
             "en": "First release from the apps repository.",
             "zh": "应用仓库中的第一个版本。"
           },
-          "released_at": "2026-12-03T00:39:51Z"
+          "released_at": "2026-12-03T06:24:28Z"
+        }
+      ]
+    },
+    {
+      "name": "finetune",
+      "title": {
+        "en": "Fine-tuning",
+        "zh": "模型微调"
+      },
+      "description": {
+        "en": "Fine-tune open models on your own data: upload and check a dataset (format, token counts, which tokens are trained on), pick a template (LoRA, QLoRA, full fine-tune, DPO, embedding; ms-swift 4.6.1), start a job on idle GPUs, watch its progress and loss curves, keep checkpoints, cancel safely and continue later, then register the merged weights as a platform model and deploy it. NVIDIA GPUs; one node (several cards), several nodes experimental.",
+        "zh": "用自己的数据微调开源模型：上传并检查数据集（格式、token 数、哪些 token 参与训练），选择模板（LoRA、QLoRA、全参数、DPO、向量模型；ms-swift 4.6.1），在空闲 GPU 上启动任务，查看进度与损失曲线，保留检查点，安全取消并稍后继续，再把合并后的权重注册为平台模型并部署。支持 NVIDIA GPU；单节点（多卡），多节点为实验性。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "schema": 2,
+          "requires": {
+            "platform": "\u003e=26.12"
+          },
+          "compose": {
+            "path": "finetune/0.2.0/compose.yaml",
+            "sha256": "a836bbf41fe9ae9de7b25ab967df46ee79a74df681468074feec1938ae8d5cac"
+          },
+          "images": [
+            {
+              "ref": "gpuworks/app-finetune:0.2.0",
+              "sources": []
+            },
+            {
+              "ref": "gpuworks/app-finetune-trainer:0.2.0",
+              "sources": []
+            }
+          ],
+          "capabilities": [
+            "console_origin",
+            "platform.jobs",
+            "platform.models",
+            "data",
+            "gpus",
+            "multi_node",
+            "host_network",
+            "api",
+            "pages"
+          ],
+          "changelog": {
+            "en": "Built on the platform's contract as released: a base model can be a platform model (BASE_MODEL, mounted read-only, the run goes to a node that holds it); runs wait for busy GPUs in the platform's queue instead of the app's own; cancel has 10 minutes to save a checkpoint (cancel_grace_seconds); progress goes to the platform's progress file; merged weights are registered with the platform's models API, with links to the model and its deploy form, can be removed again, and are removed with their job. Runs continued from a checkpoint share a run group (listed on the job page, attributed to the first run's user); GET /api/jobs/\u003cid\u003e/wait follows a job without polling. Merged and exported weights are in the training precision (fp16 on GPUs without bf16; a full fine-tune no longer ships fp32 weights) and every file a run writes is readable (0644). A canceled run's result says so (check CANCELED, headline: the step it stopped at). Templates have revisions: a newer shipped revision is offered on the Templates page with its differences, to replace your copy (kept as a backup) or keep it. One compose file, no compose.next.yaml.",
+            "zh": "按平台正式发布的契约实现：基础模型可以是平台模型（BASE_MODEL，只读挂载，运行放在持有它的节点上）；显卡忙时在平台的队列里等待，不再由应用自己重试；取消时有 10 分钟保存检查点（cancel_grace_seconds）；进度写入平台的进度文件；合并后的权重通过平台的模型接口注册，带模型与部署表单的链接，可以再次移除，删除任务时一并移除。从检查点继续的运行同属一个执行分组（在任务页列出，记在第一次运行的用户名下）；GET /api/jobs/\u003cid\u003e/wait 无需轮询即可跟踪任务。合并与导出的权重采用训练精度（没有 bf16 的显卡上为 fp16；全参数微调不再输出 fp32 权重），运行写出的每个文件都可读（0644）。取消的运行在结果中注明（检查项 CANCELED，标题数值为停止时的步数）。模板带修订版本：随应用提供更新的修订版本时，“模板”页给出差异，可替换你的副本（旧副本另存为备份）或保留。只有一份 compose 文件，不再有 compose.next.yaml。"
+          },
+          "released_at": "2026-12-03T06:24:28Z"
         }
       ]
     }

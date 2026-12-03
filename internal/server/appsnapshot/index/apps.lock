@@ -1,12 +1,12 @@
 {
   "index": "gpuworks-apps",
-  "source": "21d24924d97b360716b0792524e320271d298f19",
+  "source": "855a928b12ab30bc53f34e63bf93ea90d74e0ad9",
   "serial": 1,
   "apps": [
     {
       "name": "acceptance",
-      "version": "0.4.0",
-      "compose_sha256": "2d492931ca2c28d1d36121007bf65f3fb7980bf72a8366bed68be84e4ffb441c",
+      "version": "0.5.0",
+      "compose_sha256": "b578ad82d49c9be576ae1e72bf999dcdf075ee052e2cb4d03939ae940410762e",
       "preinstall": true
     },
     {
@@ -14,6 +14,12 @@
       "version": "1.0.0",
       "compose_sha256": "2f7e5ab3fa2c01347c98b85c9f261fac357c6127dadbf5013ecd3ac3ca05f212",
       "preinstall": true
+    },
+    {
+      "name": "finetune",
+      "version": "0.2.0",
+      "compose_sha256": "a836bbf41fe9ae9de7b25ab967df46ee79a74df681468074feec1938ae8d5cac",
+      "preinstall": false
     }
   ]
 }

@@ -1,0 +1,373 @@
+name: finetune
+x-gpuworks:
+  schema: 2
+  version: "0.2.0"
+  requires: {platform: ">=26.12"}
+  title:
+    en: "Fine-tuning"
+    zh: "模型微调"
+  description:
+    en: "Fine-tune open models on your own data: upload and check a dataset (format, token counts, which tokens are trained on), pick a template (LoRA, QLoRA, full fine-tune, DPO, embedding; ms-swift 4.6.1), start a job on idle GPUs, watch its progress and loss curves, keep checkpoints, cancel safely and continue later, then register the merged weights as a platform model and deploy it. NVIDIA GPUs; one node (several cards), several nodes experimental."
+    zh: "用自己的数据微调开源模型：上传并检查数据集（格式、token 数、哪些 token 参与训练），选择模板（LoRA、QLoRA、全参数、DPO、向量模型；ms-swift 4.6.1），在空闲 GPU 上启动任务，查看进度与损失曲线，保留检查点，安全取消并稍后继续，再把合并后的权重注册为平台模型并部署。支持 NVIDIA GPU；单节点（多卡），多节点为实验性。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: gpuworks/app-finetune:0.2.0
+    build:
+      context: .
+      target: resident
+    command: ["python3", "-m", "ftapp", "serve"]
+    environment:
+      GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+      GPUWORKS_CONSOLE_URL: ${GPUWORKS_CONSOLE_URL:-}
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./data/instance}:/data
+      - ${GPUWORKS_APP_DATA:-./data/app}:/appdata
+    x-gpuworks:
+      web:
+        health_path: /healthz
+        base_path: true
+        views:
+          - {key: jobs, path: /, label: {en: "Jobs", zh: "任务"}}
+          - {key: new, path: /new, label: {en: "New job", zh: "新建任务"}}
+          - {key: datasets, path: /datasets, label: {en: "Datasets", zh: "数据集"}}
+          - {key: templates, path: /templates, label: {en: "Templates", zh: "模板"}}
+        pages:
+          - key: job
+            path: /job
+            title:
+              en: "Fine-tuning job"
+              zh: "微调任务"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Job run ID"
+                  zh: "任务执行 ID"
+          - key: validation
+            path: /validation
+            title:
+              en: "Dataset check"
+              zh: "数据集检查"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Job run ID"
+                  zh: "任务执行 ID"
+          - key: new
+            path: /new
+            title:
+              en: "New fine-tuning job"
+              zh: "新建微调任务"
+            params:
+              - name: template
+                type: string
+                title:
+                  en: "Template"
+                  zh: "模板"
+              - name: dataset
+                type: string
+                title:
+                  en: "Dataset (path under the instance's data)"
+                  zh: "数据集（实例数据目录下的路径）"
+              - name: base_model_ref
+                type: string
+                title:
+                  en: "Base model (ModelScope id or path)"
+                  zh: "基础模型（ModelScope ID 或路径）"
+              - name: platform_model
+                type: int
+                min: 1
+                title:
+                  en: "Base model (a platform model ID; wins over the id or path)"
+                  zh: "基础模型（平台模型 ID；优先于 ID 或路径）"
+              - name: resume_from
+                type: string
+                title:
+                  en: "Continue from (run ID or checkpoint path)"
+                  zh: "继续自（运行 ID 或检查点路径）"
+      api:
+        - name: jobs
+          path: /api/jobs
+          methods: [GET, HEAD, POST, DELETE]
+          title:
+            en: "Fine-tuning jobs"
+            zh: "微调任务"
+          description:
+            en: "GET /api/jobs lists the jobs, newest first (state, progress, last loss); GET /api/jobs/<id> is one job with its manifest, checkpoints, result, timeline and the runs that continue one another; GET /api/jobs/<id>/history is its loss and learning-rate history; GET /api/jobs/<id>/wait?since=<marker>&wait_seconds=<1-60> answers {state, final, marker} once the job changed. POST /api/jobs starts one: {template, dataset, base_model_ref or platform_model (a platform model ID), hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count, wait_seconds (wait for busy GPUs up to that long)}. POST /api/jobs/<id>/cancel cancels it (a checkpoint is saved); POST /api/jobs/<id>/register {name, description} registers its merged weights as a platform model ({id, console_path, deploy_path}), DELETE /api/jobs/<id>/register removes that model; DELETE /api/jobs/<id> deletes a finished job with its files."
+            zh: "GET /api/jobs 按时间倒序列出任务（状态、进度、最新损失）；GET /api/jobs/<id> 是一个任务及其清单、检查点、结果、时间线与彼此接续的运行；GET /api/jobs/<id>/history 是它的损失与学习率历史；GET /api/jobs/<id>/wait?since=<标记>&wait_seconds=<1-60> 在任务变化后回答 {state, final, marker}。POST /api/jobs 启动任务：{template, dataset, base_model_ref 或 platform_model（平台模型 ID）, hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count, wait_seconds（显卡忙时最多等待的秒数）}。POST /api/jobs/<id>/cancel 取消（会先保存检查点）；POST /api/jobs/<id>/register {name, description} 把合并后的权重注册为平台模型（返回 {id, console_path, deploy_path}），DELETE /api/jobs/<id>/register 移除该模型；DELETE /api/jobs/<id> 删除已结束的任务及其文件。"
+        - name: templates
+          path: /api/templates
+          methods: [GET, HEAD]
+          title:
+            en: "Fine-tuning templates"
+            zh: "微调模板"
+          description:
+            en: "GET /api/templates lists the templates with their form (hyperparameters with defaults and bounds), resource needs, revision and, when the image ships a newer revision than the site's copy, the update; GET /api/templates/<id> is one."
+            zh: "GET /api/templates 列出模板及其表单（超参数的默认值与范围）、资源需求、修订版本，以及镜像提供的修订版本比站点副本新时的更新信息；GET /api/templates/<id> 是其中一个。"
+        - name: datasets
+          path: /api/datasets
+          methods: [GET, HEAD, PUT, POST, DELETE]
+          title:
+            en: "Datasets"
+            zh: "数据集"
+          description:
+            en: "GET /api/datasets lists the datasets with their latest check; PUT /api/datasets/<name>.jsonl uploads one (the raw file as the body, at most 2 GiB); DELETE /api/datasets/<name>.jsonl deletes one; POST /api/datasets/<name>/validate {template, base_model_ref or platform_model} starts a check."
+            zh: "GET /api/datasets 列出数据集及其最近一次检查；PUT /api/datasets/<名称>.jsonl 上传（请求体即文件，最大 2 GiB）；DELETE /api/datasets/<名称>.jsonl 删除；POST /api/datasets/<名称>/validate {template, base_model_ref 或 platform_model} 启动检查。"
+      volume_labels:
+        /data:
+          en: "This instance's datasets, runs (checkpoints, merged weights, records) and dataset checks"
+          zh: "本实例的数据集、运行记录（检查点、合并权重、记录）与数据集检查"
+        /appdata:
+          en: "The editable templates and the base models downloaded from ModelScope"
+          zh: "可编辑的模板与从 ModelScope 下载的基础模型"
+      platform: [jobs, models]
+  validate:
+    image: gpuworks/app-finetune-trainer:0.2.0
+    build:
+      context: .
+      target: trainer
+    profiles: [job]
+    command: ["python3", "-m", "ftapp", "validate"]
+    environment:
+      DATASET: ${DATASET}
+      TEMPLATE: ${TEMPLATE:-qwen3-0.6b-lora-quickstart}
+      BASE_MODEL_REF: ${BASE_MODEL_REF:-}
+      BASE_MODEL_PATH: ${BASE_MODEL_PATH:-}
+      SAMPLES: ${SAMPLES:-3}
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./data/instance}:/data
+      - ${GPUWORKS_APP_DATA:-./data/app}:/appdata
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "The dataset checked, and the report (validations/<run id>/report.json)"
+          zh: "被检查的数据集与报告（validations/<运行 ID>/report.json）"
+        /appdata:
+          en: "Templates, and the base model's tokenizer files"
+          zh: "模板与基础模型的分词器文件"
+      job:
+        title:
+          en: "Check a dataset"
+          zh: "检查数据集"
+        description:
+          en: "Check DATASET (a JSONL file under the instance's data) against the format TEMPLATE reads: every problem with its line number, field and reason; counts rows and tokens with the base model's tokenizer (a platform model's, or only the tokenizer files of BASE_MODEL_REF) and renders SAMPLES rows with the chat template, marking the tokens that are trained on. Fails when the dataset has errors. Takes no GPU."
+          zh: "按 TEMPLATE 要求的格式检查 DATASET（实例数据目录下的 JSONL 文件）：每个问题都给出行号、字段与原因；用基础模型的分词器统计行数与 token 数（平台模型的分词器，或只下载 BASE_MODEL_REF 的分词器文件），并用对话模板渲染 SAMPLES 行，标出参与训练的 token。数据集有错误时失败。不占用 GPU。"
+        gpus:
+          min: 0
+        result_page: validation
+        params:
+          - name: DATASET
+            type: string
+            required: true
+            title:
+              en: "Dataset (path under the instance's data)"
+              zh: "数据集（实例数据目录下的路径）"
+          - name: TEMPLATE
+            type: string
+            default: qwen3-0.6b-lora-quickstart
+            title:
+              en: "Template"
+              zh: "模板"
+          - name: BASE_MODEL_REF
+            type: string
+            default: ""
+            title:
+              en: "Base model for the tokenizer (empty: the template's)"
+              zh: "提供分词器的基础模型（空：模板的默认模型）"
+          - name: BASE_MODEL
+            type: model
+            title:
+              en: "Base model for the tokenizer (a platform model; wins over the id or path)"
+              zh: "提供分词器的基础模型（平台模型；优先于 ID 或路径）"
+          - name: SAMPLES
+            type: int
+            default: 3
+            min: 0
+            max: 10
+            title:
+              en: "Rows to render"
+              zh: "渲染的样例行数"
+  train:
+    image: gpuworks/app-finetune-trainer:0.2.0
+    build:
+      context: .
+      target: trainer
+    profiles: [job]
+    command: ["python3", "-m", "ftapp", "train"]
+    environment:
+      TEMPLATE: ${TEMPLATE:-qwen3-0.6b-lora-quickstart}
+      BASE_MODEL_REF: ${BASE_MODEL_REF:-}
+      BASE_MODEL_PATH: ${BASE_MODEL_PATH:-}
+      DATASET: ${DATASET}
+      RUN_NAME: ${RUN_NAME:-}
+      EPOCHS: ${EPOCHS:-0}
+      LEARNING_RATE: ${LEARNING_RATE:-0}
+      LORA_RANK: ${LORA_RANK:-0}
+      MAX_LENGTH: ${MAX_LENGTH:-0}
+      BATCH_SIZE: ${BATCH_SIZE:-0}
+      GRAD_ACCUM: ${GRAD_ACCUM:-0}
+      SAVE_STEPS: ${SAVE_STEPS:-0}
+      RESUME_FROM: ${RESUME_FROM:-}
+      MERGE: ${MERGE:-auto}
+      TRUST_REMOTE_CODE: ${TRUST_REMOTE_CODE:-false}
+      NNODES: ${NNODES:-1}
+      NODE_RANK: ${NODE_RANK:-0}
+      MASTER_ADDR: ${MASTER_ADDR:-127.0.0.1}
+      MASTER_PORT: ${MASTER_PORT:-29500}
+    shm_size: 8g
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./data/instance}:/data
+      - ${GPUWORKS_APP_DATA:-./data/app}:/appdata
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    x-gpuworks:
+      volume_labels:
+        /data:
+          en: "The dataset, and the run: runs/<run id>/ (run.json, progress, checkpoints in output/, merged weights in merged/)"
+          zh: "数据集与运行记录：runs/<运行 ID>/（run.json、进度、output/ 下的检查点、merged/ 下的合并权重）"
+        /appdata:
+          en: "Templates, and base models downloaded from ModelScope (models/<id>/)"
+          zh: "模板与从 ModelScope 下载的基础模型（models/<ID>/）"
+      job:
+        title:
+          en: "Fine-tune"
+          zh: "微调"
+        description:
+          en: "Fine-tune a base model (BASE_MODEL, a platform model the node already holds, or BASE_MODEL_REF) on DATASET with TEMPLATE (ms-swift 4.6.1): one process per assigned GPU (torchrun), bf16 on Ampere and newer, fp16 before. Hyperparameters left at 0 take the template's defaults. Writes progress, checkpoints every SAVE_STEPS, and after training merges a LoRA adapter (or exports a full fine-tune) as safetensors in the training precision under runs/<run id>/merged/, readable for registering as a platform model. Cancel saves a checkpoint first (up to 10 minutes); RESUME_FROM (a run ID or checkpoint path) continues from it. Several nodes: experimental, not verified."
+          zh: "用 TEMPLATE（ms-swift 4.6.1）在 DATASET 上微调基础模型（BASE_MODEL：节点上已有的平台模型，或 BASE_MODEL_REF）：每张分配到的 GPU 一个进程（torchrun），Ampere 及更新的显卡用 bf16，更早的用 fp16。超参数留 0 即用模板默认值。写出进度，每 SAVE_STEPS 步保存检查点，训练后把 LoRA 适配器合并（或把全参数微调导出）为训练精度的 safetensors，放在 runs/<运行 ID>/merged/，可注册为平台模型。取消时先保存检查点（至多 10 分钟）；RESUME_FROM（运行 ID 或检查点路径）从它继续。多节点为实验性，未经验证。"
+        gpus:
+          min: 1
+          vendors: [nvidia]
+          min_memory_gib: 6
+        network: host
+        nodes:
+          min: 1
+          max: 4
+        cancel_grace_seconds: 600
+        result_page: job
+        params:
+          - name: TEMPLATE
+            type: string
+            default: qwen3-0.6b-lora-quickstart
+            title:
+              en: "Template"
+              zh: "模板"
+            description:
+              en: "A template id (the app's Templates page lists them); its own GPU memory floor is checked when the job starts."
+              zh: "模板 ID（应用的“模板”页列出全部模板）；任务启动时检查该模板自己的显存下限。"
+          - name: BASE_MODEL_REF
+            type: string
+            default: ""
+            title:
+              en: "Base model (ModelScope id or path; empty: the template's)"
+              zh: "基础模型（ModelScope ID 或路径；空：模板的默认模型）"
+          - name: BASE_MODEL
+            type: model
+            title:
+              en: "Base model (a platform model; wins over the id or path)"
+              zh: "基础模型（平台模型；优先于 ID 或路径）"
+          - name: DATASET
+            type: string
+            required: true
+            title:
+              en: "Dataset (path under the instance's data)"
+              zh: "数据集（实例数据目录下的路径）"
+          - name: RUN_NAME
+            type: string
+            default: ""
+            title:
+              en: "Run name"
+              zh: "运行名称"
+          - name: EPOCHS
+            type: int
+            default: 0
+            min: 0
+            max: 100
+            title:
+              en: "Epochs (0: template default)"
+              zh: "训练轮数（0：模板默认值）"
+          - name: LEARNING_RATE
+            type: number
+            default: 0
+            min: 0
+            max: 0.1
+            title:
+              en: "Learning rate (0: template default)"
+              zh: "学习率（0：模板默认值）"
+          - name: LORA_RANK
+            type: int
+            default: 0
+            min: 0
+            max: 1024
+            title:
+              en: "LoRA rank (0: template default)"
+              zh: "LoRA 秩（0：模板默认值）"
+          - name: MAX_LENGTH
+            type: int
+            default: 0
+            min: 0
+            max: 131072
+            title:
+              en: "Max sequence length (0: template default)"
+              zh: "最大序列长度（0：模板默认值）"
+          - name: BATCH_SIZE
+            type: int
+            default: 0
+            min: 0
+            max: 1024
+            title:
+              en: "Batch size per GPU (0: template default)"
+              zh: "每卡批大小（0：模板默认值）"
+          - name: GRAD_ACCUM
+            type: int
+            default: 0
+            min: 0
+            max: 1024
+            title:
+              en: "Gradient accumulation steps (0: template default)"
+              zh: "梯度累积步数（0：模板默认值）"
+          - name: SAVE_STEPS
+            type: int
+            default: 0
+            min: 0
+            max: 1000000
+            title:
+              en: "Checkpoint every N steps (0: template default)"
+              zh: "每 N 步保存检查点（0：模板默认值）"
+          - name: RESUME_FROM
+            type: string
+            default: ""
+            title:
+              en: "Continue from (run ID or checkpoint path)"
+              zh: "继续自（运行 ID 或检查点路径）"
+          - name: MERGE
+            type: enum
+            default: auto
+            options: [auto, "true", "false"]
+            title:
+              en: "Merge the adapter into full weights"
+              zh: "将适配器合并为完整权重"
+          - name: TRUST_REMOTE_CODE
+            type: bool
+            default: false
+            title:
+              en: "Allow a base model that ships its own code"
+              zh: "允许自带代码的基础模型"

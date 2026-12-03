@@ -51,24 +51,27 @@ func TestTheServerPreinstallsTheEmbeddedApps(t *testing.T) {
 		t.Fatalf("built-in apps = %v", names)
 	}
 	acc := catalogEntryOf(t, r, "acceptance")
-	// One resident service and one job per acceptance test; nccl-nic alone
-	// runs privileged.
-	var jobs, privileged []string
+	// One resident service and one job per acceptance test; none runs
+	// privileged, and nccl-nic alone takes the node's RDMA devices.
+	var jobs, privileged, rdma []string
 	for _, j := range acc.Jobs {
 		jobs = append(jobs, j.Name)
 		if j.Privileged {
 			privileged = append(privileged, j.Name)
 		}
+		if j.RDMA {
+			rdma = append(rdma, j.Name)
+		}
 	}
-	if acc.EntryMode != EntryPath || !acc.Resident || acc.Version != "0.4.0" ||
+	if acc.EntryMode != EntryPath || !acc.Resident || acc.Version != "0.5.0" ||
 		!slices.Equal(jobs, []string{"dcgm-diag", "burn", "nvbandwidth", "nccl-single", "nccl-multi", "nccl-nic", "storage-fio", "cpu-mem"}) ||
-		!slices.Equal(privileged, []string{"nccl-nic"}) || acc.Jobs[1].GPUs != 1 || acc.Jobs[7].GPUs != 0 {
+		len(privileged) != 0 || !slices.Equal(rdma, []string{"nccl-nic"}) || acc.Jobs[1].GPUs != 1 || acc.Jobs[7].GPUs != 0 {
 		t.Fatalf("acceptance = %+v", acc)
 	}
 	// Built-ins are granted every risky capability they declare: the suite
-	// starts job runs through the platform API, and nccl-nic is privileged.
+	// starts job runs through the platform API, and nccl-nic takes RDMA.
 	before, _ := r.st.AppByName("acceptance")
-	for _, want := range []string{"platform.jobs", "privileged"} {
+	for _, want := range []string{"platform.jobs", "rdma"} {
 		if !slices.Contains(before.Grants, want) {
 			t.Fatalf("acceptance grants = %v, want %s", before.Grants, want)
 		}
@@ -80,7 +83,7 @@ func TestTheServerPreinstallsTheEmbeddedApps(t *testing.T) {
 		t.Fatalf("an unchanged index was installed again: %v -> %v", before.UpdatedAt, after.UpdatedAt)
 	}
 	repos, err := r.svc.Repositories(t.Context())
-	if err != nil || len(repos) != 2 || repos[0].Name != approw.RepositoryEmbedded || repos[0].Apps != 2 || !repos[0].Cached ||
+	if err != nil || len(repos) != 2 || repos[0].Name != approw.RepositoryEmbedded || repos[0].Apps != 3 || !repos[0].Cached ||
 		repos[1].Name != approw.RepositoryOfficial || repos[1].Cached {
 		t.Fatalf("repositories = %+v %v", repos, err)
 	}

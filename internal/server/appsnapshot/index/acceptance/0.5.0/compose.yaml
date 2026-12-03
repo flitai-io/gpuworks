@@ -1,7 +1,7 @@
 name: acceptance
 x-gpuworks:
   schema: 2
-  version: "0.4.0"
+  version: "0.5.0"
   requires: {platform: ">=26.12"}
   title:
     en: "Acceptance tests"
@@ -14,7 +14,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -26,6 +26,7 @@ services:
       GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
       GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
       GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+      GPUWORKS_CONSOLE_URL: ${GPUWORKS_CONSOLE_URL:-}
     ports:
       - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
     volumes:
@@ -91,7 +92,7 @@ services:
           zh: "本实例的套件"
       platform: [jobs]
   dcgm-diag:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -144,7 +145,7 @@ services:
               en: "A URL of a directory with the DCGM 4.8.0-2 .deb files (NVIDIA's CUDA repository for Ubuntu 24.04, or a mirror of it). Each file is checked against its pinned SHA-256."
               zh: "存放 DCGM 4.8.0-2 .deb 文件的目录地址（NVIDIA 的 Ubuntu 24.04 CUDA 软件源或其镜像）。每个文件都按固定的 SHA-256 校验。"
   burn:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -227,7 +228,7 @@ services:
               en: "A GPU whose peak temperature goes above this fails; 0 only reports it."
               zh: "最高温度超过此值的 GPU 判为失败；0 只报告温度。"
   nvbandwidth:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -307,7 +308,7 @@ services:
               en: "Buffer size (MiB)"
               zh: "缓冲区大小（MiB）"
   nccl-single:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -402,7 +403,7 @@ services:
               en: "The run fails below it; 0 only reports the bandwidth."
               zh: "低于此值即失败；0 只报告带宽。"
   nccl-multi:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -505,7 +506,7 @@ services:
               en: "The run fails below it; 0 only reports the bandwidth."
               zh: "低于此值即失败；0 只报告带宽。"
   nccl-nic:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -520,7 +521,6 @@ services:
       MIN_BUSBW_GBS: ${MIN_BUSBW_GBS:-0}
       TRANSPORT: ${TRANSPORT:-ib}
     shm_size: 1g
-    privileged: true
     volumes:
       - ${GPUWORKS_APP_DATA:-./data}:/data
     deploy:
@@ -540,14 +540,15 @@ services:
           en: "NCCL through the NICs"
           zh: "NCCL（经网卡）"
         description:
-          en: "The single-node check of the network path: one nccl-tests collective over two or more assigned GPUs of one node with NCCL's peer-to-peer and shared-memory transports off (NCCL_P2P_DISABLE=1, NCCL_SHM_DISABLE=1), so every channel goes through NCCL's network transport, over the InfiniBand/RoCE adapters (TRANSPORT=ib) or TCP sockets (TRANSPORT=socket). Not applicable (exit 0) with one GPU, or with ib on a node without an RDMA adapter. Runs privileged on the host network: the platform gives RDMA devices only to multi-node ranks. Fails like nccl-single, or when NCCL still used another transport."
-          zh: "网络路径的单节点检查：在一个节点的两张及以上 GPU 之间运行一种 nccl-tests 集合通信，关闭 NCCL 的点对点与共享内存传输（NCCL_P2P_DISABLE=1、NCCL_SHM_DISABLE=1），使每个通道都走 NCCL 的网络传输：InfiniBand/RoCE 网卡（TRANSPORT=ib）或 TCP socket（TRANSPORT=socket）。只有一张 GPU，或 ib 方式下节点没有 RDMA 网卡时不适用（退出码 0）。以特权方式在主机网络上运行：平台只给多节点任务的 rank 分配 RDMA 设备。失败条件同 nccl-single，另外 NCCL 仍使用了其他传输方式时也失败。"
+          en: "The single-node check of the network path: one nccl-tests collective over two or more assigned GPUs of one node with NCCL's peer-to-peer and shared-memory transports off (NCCL_P2P_DISABLE=1, NCCL_SHM_DISABLE=1), so every channel goes through NCCL's network transport, over the InfiniBand/RoCE adapters (TRANSPORT=ib) or TCP sockets (TRANSPORT=socket). Not applicable (exit 0) with one GPU, or with ib on a node without an RDMA adapter. Runs on the host network with the node's RDMA devices (the rdma grant, not a privileged container). Fails like nccl-single, or when NCCL still used another transport."
+          zh: "网络路径的单节点检查：在一个节点的两张及以上 GPU 之间运行一种 nccl-tests 集合通信，关闭 NCCL 的点对点与共享内存传输（NCCL_P2P_DISABLE=1、NCCL_SHM_DISABLE=1），使每个通道都走 NCCL 的网络传输：InfiniBand/RoCE 网卡（TRANSPORT=ib）或 TCP socket（TRANSPORT=socket）。只有一张 GPU，或 ib 方式下节点没有 RDMA 网卡时不适用（退出码 0）。在主机网络上运行并拿到节点的 RDMA 设备（rdma 授权，不是特权容器）。失败条件同 nccl-single，另外 NCCL 仍使用了其他传输方式时也失败。"
         gpus:
           min: 1
           exclusive: true
           vendors: [nvidia]
         result_page: run
         network: host
+        rdma: true
         params:
           - name: TEST
             type: enum
@@ -613,7 +614,7 @@ services:
               en: "ib: through the node's InfiniBand/RoCE adapters (not applicable without one); socket: through TCP sockets on the node's network interfaces."
               zh: "ib：经节点的 InfiniBand/RoCE 网卡（没有时不适用）；socket：经节点网络接口上的 TCP socket。"
   storage-fio:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -694,7 +695,7 @@ services:
               en: "Least write throughput (MB/s)"
               zh: "写吞吐下限（MB/s）"
   cpu-mem:
-    image: gpuworks/app-acceptance:0.4.0
+    image: gpuworks/app-acceptance:0.5.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile

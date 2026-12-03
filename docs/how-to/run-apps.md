@@ -63,7 +63,7 @@
 
 平台从[应用索引](../reference/app-index.md)读可安装的应用，索引来自三类仓库（`GET /api/v1/app-repositories`）：
 
-- `builtin`：server 内嵌的索引，含平台发布时钉住的内置应用版本。
+- `builtin`：server 内嵌的索引，含平台发布时钉住的内置应用版本。验收测试（`acceptance`）与模型评测（`evalscope`）预装；模型微调（`finetune`）只列为可安装，需要的站点自己装（见[内嵌索引](../reference/app-index.md)的 `preinstall`）。
 - `official`：官方仓库。「检查更新」（`POST /api/v1/app-repositories/official/refresh`）经发布渠道读它发布的索引包，与镜像目录、模板目录一样遵循代理与离线设置；离线站点用 `POST /api/v1/app-repositories/official/upload` 上传索引包（见[离线部署](deploy-offline.md#应用)）。
 - 管理员添加的仓库：`POST /api/v1/app-repositories`，`{"name": "lab", "url": "https://apps.example.com/index.json"}`，经平台的出站代理读取（内网地址要在 `server.yaml` 的出站私有地址里放行）；`POST /api/v1/app-repositories/{name}/refresh` 再读一次，`DELETE` 删除仓库（从它装的应用照旧）。
 
