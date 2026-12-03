@@ -42,10 +42,11 @@ export function ModelAppOrigin({ origin, names, compact = false }: { origin?: Or
     instance: <Link to={appInstancePath(origin.instance_id)} title={origin.instance_id} onClick={stop} />,
     run: run ? <Link to={jobRunPath(run)} title={run} onClick={stop} /> : <span />,
   };
-  const key = compact ? (run ? "appOrigin.shortRun" : "appOrigin.short") : (run ? "appOrigin.instanceRun" : "appOrigin.instance");
+  const key = compact ? "appOrigin.short" : "appOrigin.instance";
   return (
     <span className="model-app-origin">
-      <Trans t={t} i18nKey={key} values={{ name, run: run ? shortOriginID(run) : "" }} components={components} />
+      <Trans t={t} i18nKey={key} values={{ name }} components={components} />
+      {run && <>{" "}<Trans t={t} i18nKey="appOrigin.run" values={{ run: shortOriginID(run) }} components={components} /></>}
     </span>
   );
 }

@@ -264,7 +264,7 @@ export function ModelDetailModal({
                 <Typography.Paragraph type="secondary" title={t("column.sourceID")} style={{ marginBottom: 0 }}>
                   <ModelSourceIDField key={model.id} model={model} onChanged={onChanged} />
                 </Typography.Paragraph>
-                {model.app && <Typography.Text type="secondary">{origin}</Typography.Text>}
+                {model.app && <span className="text-label text-fg-muted">{origin}</span>}
               </div>
             </Flex>
             <Flex gap={8} wrap style={{ alignItems: "last baseline" }}>

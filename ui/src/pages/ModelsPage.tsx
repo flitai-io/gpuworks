@@ -1,5 +1,6 @@
 import { Button as ZeronButton } from "../components/ui/button";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { OptionSelect } from "../ui-kit/OptionSelect";
 import { createHugeIcon } from "../lib/huge-icon";
 import GridViewIcon from "@hugeicons/core-free-icons/GridViewIcon";
 import ListViewIcon from "@hugeicons/core-free-icons/ListViewIcon";
@@ -359,9 +360,10 @@ export default function ModelsPage() {
             { value: "local", label: t("source.local") },
           ]}
         />
-        <Select
+        <OptionSelect
+          className="w-40"
           value={registeredBy}
-          onChange={setRegisteredBy}
+          onChange={(next) => setRegisteredBy(next === "app" ? "app" : "all")}
           aria-label={t("filter.registeredByAria")}
           options={[
             { value: "all", label: t("filter.anyRegistrant") },

@@ -131,9 +131,8 @@
   },
   "appOrigin": {
     "instance": "Registered by app instance <instance>{{name}}</instance>",
-    "instanceRun": "Registered by app instance <instance>{{name}}</instance> by run <run>{{run}}</run>",
     "short": "App instance <instance>{{name}}</instance>",
-    "shortRun": "App instance <instance>{{name}}</instance> · run <run>{{run}}</run>"
+    "run": "· run <run>{{run}}</run>"
   },
   "filter": {
     "registeredByAria": "Filter by who registered",
@@ -165,7 +164,6 @@
   "unrecognized": "Unrecognized",
   "presenceMessage": {
     "downloadCanceled": "Download canceled",
-
     "downloadStarted": "Internet download started",
     "syncStarted": "Node sync started",
     "syncCanceled": "Node sync canceled"
@@ -173,7 +171,6 @@
   "presenceAction": {
     "cancelDownload": "Cancel download",
     "cancelDownloadConfirm": "Cancel this download? Downloaded data is kept for a retry.",
-
     "cancelConfirm": "Cancel the current node sync?",
     "cancelSync": "Cancel sync",
     "continueSync": "Continue sync",
@@ -334,7 +331,6 @@
   },
   "presence": {
     "canceled": "Canceled",
-
     "deleting": "Deletion awaiting confirmation",
     "pending": "Pending",
     "downloading": "Internet download",

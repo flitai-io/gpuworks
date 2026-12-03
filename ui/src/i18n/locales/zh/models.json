@@ -131,9 +131,8 @@
   },
   "appOrigin": {
     "instance": "由应用实例 <instance>{{name}}</instance> 登记",
-    "instanceRun": "由应用实例 <instance>{{name}}</instance> 的任务执行 <run>{{run}}</run> 登记",
     "short": "应用实例 <instance>{{name}}</instance>",
-    "shortRun": "应用实例 <instance>{{name}}</instance> · 任务执行 <run>{{run}}</run>"
+    "run": "· 任务执行 <run>{{run}}</run>"
   },
   "filter": {
     "registeredByAria": "按登记方筛选",
@@ -165,7 +164,6 @@
   "unrecognized": "未识别",
   "presenceMessage": {
     "downloadCanceled": "下载已取消",
-
     "downloadStarted": "已开始公网下载",
     "syncStarted": "已开始计算节点同步",
     "syncCanceled": "已取消计算节点同步"
@@ -173,7 +171,6 @@
   "presenceAction": {
     "cancelDownload": "取消下载",
     "cancelDownloadConfirm": "取消本次下载？已下载的数据会保留，供重试时使用。",
-
     "cancelConfirm": "取消当前计算节点同步？",
     "cancelSync": "取消同步",
     "continueSync": "继续同步",
@@ -334,7 +331,6 @@
   },
   "presence": {
     "canceled": "已取消",
-
     "deleting": "删除待确认",
     "pending": "等待处理",
     "downloading": "公网下载",

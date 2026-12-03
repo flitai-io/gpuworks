@@ -36,6 +36,7 @@ const { appsApi } = await import("../src/appsApi.ts");
 const { default: ModelsPage } = await import("../src/pages/ModelsPage.tsx");
 import type { ListQuery, Model, ModelListItem, ModelPage } from "../src/api";
 import { installFleet } from "./helpers/fakeFleet.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 const presence = { ready_nodes: 1, cached_nodes: 0, ready_storages: 0, in_flight: 0, in_flight_percent: 0, failed: 0 };
 const base = { source: "local", revision: "", arch: "", quant_label: "", weight_gib: 1, operations: [], input_modalities: ["text"], created_at: "2026-11-01T00:00:00Z", presence };
@@ -110,7 +111,7 @@ test("a card shows the full sentence; without the instances list the short id li
   const card = screen.getByText("finetuned-a").closest(".repository-model-card") as HTMLElement;
   const instance = within(card).getByRole("link", { name: "8f3a1c2e" });
   assert.equal(instance.getAttribute("href"), `/apps/instances/${instanceID}`);
-  assert.match(card.textContent ?? "", /Registered by app instance 8f3a1c2e by run run-7d41/);
+  assert.match(card.textContent ?? "", /Registered by app instance 8f3a1c2e · run run-7d41/);
   const qwen = screen.getByText("qwen3-8b").closest(".repository-model-card") as HTMLElement;
   assert.doesNotMatch(qwen.textContent ?? "", /Registered by/);
 });
@@ -142,8 +143,7 @@ test("the Registered by apps filter asks the server for registered_by=app", asyn
   renderPage("list");
   await screen.findByText("qwen3-8b");
   const select = screen.getByRole("combobox", { name: models.filter.registeredByAria });
-  fireEvent.mouseDown(select);
-  fireEvent.click(await screen.findByTitle(models.filter.registeredByApps));
+  await chooseOption(select, models.filter.registeredByApps);
   await waitFor(() => assert.deepEqual(queries.at(-1)?.extra?.registered_by, ["app"]));
   assert.equal(queries.at(-1)?.page, 1);
   await waitFor(() => assert.equal(screen.queryByText("qwen3-8b"), null));
