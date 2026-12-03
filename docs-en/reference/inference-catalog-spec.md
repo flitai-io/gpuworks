@@ -614,6 +614,16 @@ It only affects examples and initial values and never rewrites actual requests. 
 
 Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground-request-composition.md)): form pages merge it into the request as fixed values; the chat page uses it to initialize the parameter panel, checking and filling the fields the panel has and putting the rest into "Extra parameters", where the user can change them. It does not rewrite requests that call the API directly; server-side default sampling belongs in the engine arguments (`--override-generation-config` for vLLM).
 
+On `openai.chat`, `user_turn_kwargs` declares which `chat_template_kwargs` to preserve per user turn. The `fields` have string defaults, and `list` names the request parameter that carries the history. Playground snapshots the selected operation defaults with the current overrides and sends one record per user message on the wire. A turn saved before snapshots uses the operation defaults.
+
+The TranslateGemma 4B and 27B PPU specs accept `chat_template_kwargs.source_lang_code` and `target_lang_code`, defaulting to English to Spanish (`en`, `es`). Edit these values in the Playground extra parameters JSON to change languages for the current turn. Direct chat clients can preserve each turn’s languages with `chat_template_kwargs.translation_languages`. For example, use the following parameters for English to Spanish followed by English to French.
+
+```json
+{"chat_template_kwargs":{"translation_languages":[{"source_lang_code":"en","target_lang_code":"es"},{"source_lang_code":"en","target_lang_code":"fr"}]}}
+```
+
+The array follows the order of the `user` messages in the request. Each entry must contain both strings, and its length must match the user message count. When the array is omitted, request-level languages apply across turns. Redeploy existing services with the updated spec to load the template generated at startup. Models with existing nonempty custom operations also need the declaration and defaults in their model operation configuration.
+
 `max_reference_images` is valid only on `openai.image.edit` and declares how many reference images one edit accepts (a positive count, default 1; the platform sets no upper bound, so state what the engine actually accepts). Each reference image is one `image` part of the multipart request, in upload order; Playground uses it to allow selecting several images, show their order, and cap the count.
 
 When a template creates a deployment, if the deployment's model does not yet have its own operations, the operations declared by the template (along with model-level
@@ -848,7 +858,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
-<!-- translation-source-sha256: 337fd141dfd2b52db1656e6c86d6e8edf190f60f84c7666315f6e06f907847a7 ## api: External HTTP Contract -->
+<!-- translation-source-sha256: f5aed45687eecf07b24fba4c672442f257e1345399f6b3d8c0a47b90b3f0a128 ## api: External HTTP Contract -->
 <!-- translation-source-sha256: 4070ee0770711185358f42c24fdc671a935929a1849ef47543173cae553e89a3 ### api.tokenizer_ref: Independent Tokenizer Source -->
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
 <!-- translation-source-sha256: c43a7f1c915e00849d832b88aa1423056a03dc492634a4d24793ca3c94807e8d ### api.request_stats: Per-Request Statistics in Responses -->
