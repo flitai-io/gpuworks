@@ -112,6 +112,10 @@ const (
 	CodeParamNameRank       = "APP_PARAM_NAME_RANK_VARIABLE"   // param: a name the platform's rank variables use
 	CodeResultPageUnknown   = "APP_JOB_RESULT_PAGE_UNKNOWN"    // job, page: not a page of the resident service's web.pages
 	CodeResultPageParams    = "APP_JOB_RESULT_PAGE_PARAMS"     // job, page: the page does not take exactly one required string parameter
+	CodeCancelGraceRange    = "APP_JOB_CANCEL_GRACE_RANGE"     // value, min, max: cancel_grace_seconds outside 1..3600
+	CodeParamModelField     = "APP_PARAM_MODEL_FIELD"          // param, field: a model parameter takes no default, min, max or options
+	CodeParamModelVariable  = "APP_PARAM_MODEL_VARIABLE"       // param, variable: another parameter takes a name a model parameter derives
+	CodeParamModelPage      = "APP_PARAM_MODEL_PAGE"           // param: a page's parameter cannot be of type model
 
 	// Multi-node jobs.
 	CodeNodesMin               = "APP_NODES_MIN"                 // min: below 1

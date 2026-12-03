@@ -30,13 +30,13 @@ func TestCapabilitiesAreReadFromTheFile(t *testing.T) {
 			"  gateway: true",
 			"  calls: true",
 			"  sandbox: docker",
-			"  platform: [jobs]",
+			"  platform: [jobs, models]",
 			"  web:",
 			"    base_path: true",
 			"    pages: [{key: run, path: /run, title: {en: Run, zh: 运行}}]",
 			"  api: [{name: runs, path: /api/runs, title: {en: Runs, zh: 运行}}]",
 		),
-		jobService(nil, []string{"network: host", "nodes: {min: 1, max: 2}"}),
+		jobService(nil, []string{"network: host", "nodes: {min: 1, max: 2}", "rdma: true"}),
 	))
 	var names []string
 	var risky []bool
@@ -47,10 +47,10 @@ func TestCapabilitiesAreReadFromTheFile(t *testing.T) {
 	if !reflect.DeepEqual(names, CapabilityNames()) {
 		t.Fatalf("capabilities = %v, want every one: %v", names, CapabilityNames())
 	}
-	if !reflect.DeepEqual(risky, []bool{true, true, true, true, true, true, false, false, false, false, false, false}) {
+	if !reflect.DeepEqual(risky, []bool{true, true, true, true, true, true, true, true, false, false, false, false, false, false}) {
 		t.Fatalf("risky = %v", risky)
 	}
-	if !reflect.DeepEqual(everything.RiskyCapabilities(), []string{CapConsoleOrigin, CapGateway, CapCalls, CapSandbox, CapPlatformJobs, CapPrivileged}) {
+	if !reflect.DeepEqual(everything.RiskyCapabilities(), []string{CapConsoleOrigin, CapGateway, CapCalls, CapSandbox, CapPlatformJobs, CapPrivileged, CapPlatformModels, CapRDMA}) {
 		t.Fatalf("risky capabilities = %v", everything.RiskyCapabilities())
 	}
 	// A privileged job is privileged too; a job's gateway is the gateway.
@@ -84,10 +84,42 @@ func TestPlatformDeclaration(t *testing.T) {
 			[]string{"services.web.x-gpuworks.platform " + CodePlatformEmpty}},
 		{"not a list", doc("", webService("x-gpuworks: {platform: jobs}")),
 			[]string{"services.web.x-gpuworks.platform " + CodeWrongType}},
-		{"on a job", doc("", jobService(nil, nil)+"      platform: [jobs]\n"),
-			[]string{"services.burn.x-gpuworks.platform " + CodeResidentOnly}},
 		{"variables need it", doc("", webService(`environment: {U: "${GPUWORKS_PLATFORM_URL:-}"}`)),
 			[]string{"services.web.environment.U " + CodeVariableNeedsCapability}},
+	})
+	// A job may use the platform API (jobs and models) and call apps; its
+	// declarations count as the app's capabilities.
+	job := mustParseText(t, doc("", jobService(nil, nil)+"      platform: [jobs, models]\n      calls: true\n      gateway: true\n"))
+	burn, _ := job.Service("burn")
+	if !burn.PlatformJobs() || !burn.PlatformModels() || !burn.Calls || !burn.Gateway || !burn.Endpoint() {
+		t.Fatalf("job = %+v", burn)
+	}
+	for _, c := range []string{CapPlatformJobs, CapPlatformModels, CapCalls, CapGateway} {
+		if !job.Declares(c) {
+			t.Fatalf("a job's %s is not declared: %v", c, job.Capabilities())
+		}
+	}
+	if spec := mustParseText(t, doc("", webService(`environment: {U: "${GPUWORKS_PLATFORM_URL:-}"}`, "x-gpuworks: {platform: [models]}"))); !spec.Declares(CapPlatformModels) || spec.Declares(CapPlatformJobs) {
+		t.Fatalf("models alone = %v", spec.Capabilities())
+	}
+}
+
+func TestJobRDMAAndCancelGrace(t *testing.T) {
+	spec := mustParseText(t, doc("", jobService(nil, []string{"rdma: true", "cancel_grace_seconds: 120"})))
+	burn, _ := spec.Service("burn")
+	if !burn.Job.RDMA || burn.Job.CancelGraceSeconds != 120 || !spec.Declares(CapRDMA) || !RiskyCapability(CapRDMA) {
+		t.Fatalf("job = %+v, capabilities %v", burn.Job, spec.Capabilities())
+	}
+	plain := mustParseText(t, doc("", jobService(nil, nil)))
+	if burn, _ := plain.Service("burn"); burn.Job.CancelGraceSeconds != DefaultCancelGrace || burn.Job.RDMA || plain.Declares(CapRDMA) {
+		t.Fatalf("defaults = %+v", burn.Job)
+	}
+	at := "services.burn.x-gpuworks.job"
+	runProblemCases(t, []problemCase{
+		{"grace zero", doc("", jobService(nil, []string{"cancel_grace_seconds: 0"})), []string{at + ".cancel_grace_seconds " + CodeCancelGraceRange}},
+		{"grace too long", doc("", jobService(nil, []string{"cancel_grace_seconds: 3601"})), []string{at + ".cancel_grace_seconds " + CodeCancelGraceRange}},
+		{"grace not a number", doc("", jobService(nil, []string{"cancel_grace_seconds: soon"})), []string{at + ".cancel_grace_seconds " + CodeWrongType}},
+		{"rdma not a boolean", doc("", jobService(nil, []string{"rdma: yes"})), []string{at + ".rdma " + CodeWrongType}},
 	})
 }
 

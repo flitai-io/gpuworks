@@ -16,7 +16,7 @@ func (p *parser) parseJob(d *serviceDraft, f keyValue) *Job {
 	if !ok {
 		return nil
 	}
-	j := &Job{GPUs: GPURequest{Min: 1, Exclusive: true}, Nodes: NodeRange{Min: 1, Max: 1}}
+	j := &Job{GPUs: GPURequest{Min: 1, Exclusive: true}, Nodes: NodeRange{Min: 1, Max: 1}, CancelGraceSeconds: DefaultCancelGrace}
 	hasTitle := false
 	var nodes *keyValue
 	for _, kv := range kvs {
@@ -46,10 +46,22 @@ func (p *parser) parseJob(d *serviceDraft, f keyValue) *Job {
 				j.ResultPage = v
 				p.resultPages = append(p.resultPages, resultPageRef{node: kv.value, path: kv.path, job: d.svc.Name, page: v})
 			}
+		case "cancel_grace_seconds":
+			if v, ok := p.integer(kv.value, kv.path); ok {
+				if v < 1 || v > MaxCancelGrace {
+					p.add(kv.value, kv.path, CodeCancelGraceRange,
+						"cancel_grace_seconds must be from 1 to "+strconv.Itoa(MaxCancelGrace)+", not "+strconv.Itoa(v),
+						"value", strconv.Itoa(v), "min", "1", "max", strconv.Itoa(MaxCancelGrace))
+				}
+				j.CancelGraceSeconds = v
+			}
+		case "rdma":
+			j.RDMA, _ = p.boolean(kv.value, kv.path)
 		default:
-			p.unknownKey(kv, "title, description, gpus, network, nodes, params, result_page")
+			p.unknownKey(kv, "title, description, gpus, network, nodes, params, result_page, cancel_grace_seconds, rdma")
 		}
 	}
+	p.checkModelParams(d, j)
 	if nodes != nil && !d.nodesBad && j.MultiNode() && j.Network == "" {
 		p.add(nodes.knode, nodes.path, CodeNodesNeedHostNetwork,
 			"a job that may span several nodes needs network: host, so that its ranks reach each other")
@@ -151,6 +163,23 @@ func (p *parser) parseParams(d *serviceDraft, f keyValue) []Param {
 	return out
 }
 
+// checkModelParams refuses a parameter named like a variable a model
+// parameter derives (NAME_PATH, NAME_NAME): the job would see two values
+// under one name.
+func (p *parser) checkModelParams(d *serviceDraft, j *Job) {
+	for _, mp := range j.ModelParams() {
+		for _, derived := range []string{ModelPathVariable(mp.Name), ModelNameVariable(mp.Name)} {
+			if _, taken := j.Param(derived); !taken {
+				continue
+			}
+			at := d.paramAt[derived]
+			p.add(at.node, at.path, CodeParamModelVariable,
+				"parameter "+derived+" takes the name model parameter "+mp.Name+" derives; rename it",
+				"param", mp.Name, "variable", derived)
+		}
+	}
+}
+
 // paramNameCheck checks a parameter's name where it is declared (a job's
 // environment variable, a page's query parameter), reporting what is wrong.
 type paramNameCheck func(p *parser, n *yaml.Node, path, name string) bool
@@ -204,11 +233,17 @@ func (p *parser) parseParam(n *yaml.Node, path string, checkName paramNameCheck)
 	} else if v, ok := p.scalar(kv.value, kv.path); ok {
 		prm.Type = ParamType(v)
 		switch prm.Type {
-		case ParamString, ParamInt, ParamNumber, ParamBool, ParamEnum:
+		case ParamString, ParamInt, ParamNumber, ParamBool, ParamEnum, ParamModel:
 			typeOK = true
 		default:
-			p.add(kv.value, kv.path, CodeParamType, "type "+strconv.Quote(v)+" must be string, int, number, bool or enum", "param", prm.Name, "type", v)
+			p.add(kv.value, kv.path, CodeParamType, "type "+strconv.Quote(v)+" must be string, int, number, bool, enum or model", "param", prm.Name, "type", v)
 		}
+	}
+	if kv, ok := fields["default"]; ok && prm.Type == ParamModel {
+		// A model's ID is this platform's own: no file can name one.
+		p.add(kv.knode, kv.path, CodeParamModelField, "a model parameter takes no default; the run form picks a model",
+			"param", prm.Name, "field", "default")
+		delete(fields, "default")
 	}
 	if kv, ok := fields["title"]; ok {
 		prm.Title, _ = p.text(kv.value, kv.path)
@@ -321,6 +356,12 @@ func checkValue(prm Param, v string) (string, float64) {
 		return checkRange(prm, f)
 	case ParamBool:
 		if v != "true" && v != "false" {
+			return CodeParamValue, 0
+		}
+	case ParamModel:
+		// A platform model's ID; whether such a model exists, and where its
+		// files are, is the server's to check.
+		if id, err := strconv.ParseUint(v, 10, 32); err != nil || id == 0 || strconv.FormatUint(id, 10) != v {
 			return CodeParamValue, 0
 		}
 	case ParamEnum:

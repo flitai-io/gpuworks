@@ -387,6 +387,11 @@ func (p *parser) parsePageParams(f keyValue) ([]Param, bool) {
 			good = false
 			continue
 		}
+		if prm.Type == ParamModel {
+			p.add(nameNode, child(path, "type"), CodeParamModelPage, "a page's parameter cannot take a model; only a job's can", "param", prm.Name)
+			good = false
+			continue
+		}
 		if seen[prm.Name] {
 			p.add(nameNode, child(path, "name"), CodeParamDuplicate, "parameter "+prm.Name+" is declared twice", "param", prm.Name)
 			good = false

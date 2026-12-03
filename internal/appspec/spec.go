@@ -115,14 +115,15 @@ type Service struct {
 	// order. Only requests below one of their paths are forwarded.
 	APIs []API
 	// Calls says the service calls other apps' APIs through the platform
-	// (x-gpuworks.calls; resident only): it is given ${GPUWORKS_APPS_URL}
-	// and ${GPUWORKS_APPS_TOKEN}.
+	// (x-gpuworks.calls): it is given ${GPUWORKS_APPS_URL} and
+	// ${GPUWORKS_APPS_TOKEN} (a job's run, scoped to the run).
 	Calls bool
 	// Sandbox is SandboxDocker or empty (resident only).
 	Sandbox string
 	// Platform are the platform APIs the service uses
-	// (x-gpuworks.platform; resident only): PlatformJobs is the only one.
-	// It is given ${GPUWORKS_PLATFORM_URL} and ${GPUWORKS_PLATFORM_TOKEN}.
+	// (x-gpuworks.platform): PlatformJobs and PlatformModels. It is given
+	// ${GPUWORKS_PLATFORM_URL} and ${GPUWORKS_PLATFORM_TOKEN}; a job's run
+	// gets them scoped to the run.
 	Platform []string
 	// Privileged: the service runs as a privileged container (privileged:
 	// true), which the administrator must grant (CapPrivileged).
@@ -197,6 +198,30 @@ type Job struct {
 	// exactly one required string parameter, which the platform fills with
 	// the run's ID (GPUWORKS_JOB_RUN_ID inside the job).
 	ResultPage string
+	// CancelGraceSeconds is how long a canceled run has between SIGTERM and
+	// SIGKILL (DefaultCancelGrace when the job does not say).
+	CancelGraceSeconds int
+	// RDMA asks for the node's RDMA devices without full privilege: the
+	// verbs devices, an unlimited locked-memory limit and IPC_LOCK, as a
+	// rank of a multi-node run gets on a host RDMA network.
+	RDMA bool
+}
+
+// Bounds of x-gpuworks.job.cancel_grace_seconds.
+const (
+	DefaultCancelGrace = 30
+	MaxCancelGrace     = 3600
+)
+
+// ModelParams are the job's parameters of type model, in declaration order.
+func (j *Job) ModelParams() []Param {
+	var out []Param
+	for _, p := range j.Params {
+		if p.Type == ParamModel {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // GPURequest is how many GPUs a job needs. Min 0 is a CPU-only job. GPUs
@@ -228,19 +253,36 @@ func (g GPURequest) AcceptsVendor(vendor string) bool {
 // MinMemoryBytes is MinMemoryGiB in bytes (0: no minimum).
 func (g GPURequest) MinMemoryBytes() int64 { return int64(g.MinMemoryGiB) << 30 }
 
-// PlatformJobs is the platform API that lets a resident service start and
-// manage its own instance's job runs (x-gpuworks.platform: [jobs]).
-const PlatformJobs = "jobs"
+// Platform APIs a service may use (x-gpuworks.platform): PlatformJobs lets
+// it start and manage its own instance's job runs, PlatformModels register
+// directories of its data as platform models.
+const (
+	PlatformJobs   = "jobs"
+	PlatformModels = "models"
+)
+
+// PlatformMembers lists the platform APIs in their order.
+var PlatformMembers = []string{PlatformJobs, PlatformModels}
 
 // PlatformJobs reports whether the service uses the platform's job API.
-func (svc *Service) PlatformJobs() bool {
+func (svc *Service) PlatformJobs() bool { return svc.UsesPlatform(PlatformJobs) }
+
+// PlatformModels reports whether the service uses the platform's model API.
+func (svc *Service) PlatformModels() bool { return svc.UsesPlatform(PlatformModels) }
+
+// UsesPlatform reports whether the service lists platform API member.
+func (svc *Service) UsesPlatform(member string) bool {
 	for _, p := range svc.Platform {
-		if p == PlatformJobs {
+		if p == member {
 			return true
 		}
 	}
 	return false
 }
+
+// Endpoint reports whether the service needs the node-local endpoint: the
+// gateway, calls and the platform API are reached through it.
+func (svc *Service) Endpoint() bool { return svc.Gateway || svc.Calls || len(svc.Platform) > 0 }
 
 // ParamType is the type of a job parameter's value.
 type ParamType string
@@ -252,7 +294,26 @@ const (
 	ParamNumber ParamType = "number"
 	ParamBool   ParamType = "bool"
 	ParamEnum   ParamType = "enum"
+	// ParamModel takes a platform model's ID (jobs only): the run mounts
+	// the model's directory read-only at ModelMountPath and is given the
+	// parameter's derived variables (ModelPathVariable, ModelNameVariable).
+	ParamModel ParamType = "model"
 )
+
+// ModelMountRoot is where a job's model parameters are mounted: one
+// directory per parameter, named after it.
+const ModelMountRoot = "/gpuworks/models"
+
+// ModelMountPath is where the model of parameter name is mounted.
+func ModelMountPath(name string) string { return ModelMountRoot + "/" + name }
+
+// ModelPathVariable is the variable of a model parameter name that holds
+// the path its model is mounted at.
+func ModelPathVariable(name string) string { return name + "_PATH" }
+
+// ModelNameVariable is the variable of a model parameter name that holds
+// its model's name.
+func ModelNameVariable(name string) string { return name + "_NAME" }
 
 // Param is one parameter of a job, passed to it through the variable of
 // the same name.

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gpuworks.ai/schemas/app-progress-1.json",
+  "title": "GPUWorks job progress file, schema 1",
+  "description": "What a running job may write, atomically, to ${GPUWORKS_PROGRESS_FILE} (docs/reference/app-format.md). The file is at most 4096 bytes; strings are at most 128 bytes. The platform keeps the latest snapshot only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema"],
+  "properties": {
+    "schema": {"const": 1},
+    "step": {"type": "integer", "minimum": 0},
+    "total": {"type": "integer", "minimum": 0},
+    "eta_seconds": {"type": "integer", "minimum": 0},
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["en"],
+      "properties": {
+        "en": {"type": "string", "minLength": 1, "maxLength": 128},
+        "zh": {"type": "string", "maxLength": 128}
+      }
+    },
+    "metrics": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "value"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 128},
+          "value": {"type": "number"},
+          "unit": {"type": "string", "maxLength": 128}
+        }
+      }
+    }
+  }
+}
