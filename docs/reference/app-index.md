@@ -105,6 +105,8 @@ server 内嵌一份索引（`internal/server/appsnapshot/index`），只含每�
 
 `make apps-snapshot APPS_REPO=../gpuworks-apps` 从应用仓库的检出按锁里的应用名重新生成快照与锁（取检出里的版本），`go run ./scripts/appsnapshot -index <URL、目录或索引包>` 改从已发布的索引按锁取版本、核对摘要。生成的文件提交进仓库，构建不联网；`internal/server/appsnapshot` 的测试核对快照与锁一致。
 
+重新生成是可复现的：同一份检出与锁生成逐字节相同的文件。锁已记着索引名时沿用它（检出所在的目录叫什么都不影响，例如名字不同的 worktree），锁里没有时才取检出目录的名字；索引与检出新增的版本盖检出最后一次提交的时间，而当前快照里已有、compose 摘要相同的版本（同一应用、同一版本、同一 sha256）保留原来的 `released_at`。
+
 `preinstall` 决定拥有 store 的 server 是否自己装这个应用（ADR 0119 修订）：
 
 - `true`：内置应用，新装的 server 启动时预装，平台升级时提升到内嵌的版本（规则见 [运行应用](../how-to/run-apps.md)）。

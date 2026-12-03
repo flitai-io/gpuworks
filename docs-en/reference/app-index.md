@@ -105,6 +105,8 @@ The server embeds an index (`internal/server/appsnapshot/index`) holding one ver
 
 `make apps-snapshot APPS_REPO=../gpuworks-apps` regenerates the snapshot and the lock from a checkout of the apps repository, for the app names in the lock (taking the versions in the checkout); `go run ./scripts/appsnapshot -index <URL, directory or index bundle>` instead takes the versions the lock names from a published index and checks the digests. The generated files are committed, the build needs no network, and the tests in `internal/server/appsnapshot` check that the snapshot agrees with the lock.
 
+Regeneration is reproducible: the same checkout and lock give byte-identical files. When the lock already records an index name it is kept (whatever the checkout's directory is called, for example a worktree named otherwise); only a lock without one takes the checkout directory's name. The index and the versions the checkout adds are stamped with the checkout's last commit time, while a version the current snapshot already holds with the same compose digest (same app, version and sha256) keeps its `released_at`.
+
 `preinstall` decides whether the server that owns the store installs the app by itself (ADR 0119 amendment):
 
 - `true`: a built-in app, preinstalled when a fresh server starts and raised to the embedded version on a platform upgrade (the rules are in [Run Apps](../how-to/run-apps.md)).
@@ -122,7 +124,7 @@ To embed a new app, add an entry to `apps` in `apps.lock` by hand, in name order
 <!-- translation-source-sha256: cc23797768dd98002e178210fd05c849ce23b08991aa3c7f8dd4c8b85ae155df ## index.json -->
 <!-- translation-source-sha256: cd628890cc374e7805bb61a0fb0f91074e4717afa2a430199e6d0c00b87e592c ## Index Bundle -->
 <!-- translation-source-sha256: 19f0fd9c29a64ca9bdfa52a985fc9011586135e28841986bc7bd61b75d3ec860 ## Building and Verifying -->
-<!-- translation-source-sha256: f4974db715d4ff2cd6cb735a463875e6f90946e2c3c5c7268ad85523d774fed6 ## The Embedded Snapshot and apps.lock -->
+<!-- translation-source-sha256: cfb8fe0fa9e15874f3bf49fd19bb0d784e94a7529fbc767d9bc17e593a76247e ## The Embedded Snapshot and apps.lock -->
 <!-- translation-localized-code-block: 4a5f85fd65df4aceabbf405fef52f63cc1bdf47d28fe7499658d06052c32ba6c d89e2d7bd68fc09973bea00fa022ca8bed9f1178537e5c100a74fc2ddb8eab5c -->
 <!-- translation-localized-code-block: 845d8638c82546ccadd4c6d97c2da800ac264e16e5b635667f11a2463f8e436b d277ae5ff2a836043acab30468088cc4d87ece73636df4039d1bcee40805bff6 -->
 <!-- translation-localized-code-block: 1ad53623d2404bc476b3a9ff4d402c6f6ef76cc81b91cf30f29c32ffa121f487 490c1282b5b3181ff9ee9ce6931c55d3ae589494e4a0435b90c4467b1e0e142f -->

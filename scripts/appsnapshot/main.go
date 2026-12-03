@@ -13,6 +13,16 @@
 // version. Nothing else reads the network: the build embeds the committed
 // files.
 //
+// Regenerating is reproducible: the same checkout (or index) and lock give
+// byte-identical files. Built from a checkout, the lock keeps the index name
+// it already records (the name of the apps repository, not of the directory
+// it is checked out in, so a worktree named otherwise changes nothing); only
+// a lock without one takes the directory's name. The index is stamped with
+// the checkout's last commit time, and so is a version the checkout adds,
+// but a version the current snapshot already holds with the same compose
+// file (same app, version and sha256) keeps the released_at it was first
+// published with.
+//
 //	go run ./scripts/appsnapshot -repo ../gpuworks-apps -update
 //	go run ./scripts/appsnapshot -index https://apps.example/index.json
 //	go run ./scripts/appsnapshot -check
@@ -79,10 +89,13 @@ func run(repo, index, lockPath, out string, update, check bool) error {
 			return err
 		}
 		files = built
-		// The checkout is recorded by its directory's name, which does not
-		// depend on where it is checked out, with its commit.
-		abs, _ := filepath.Abs(repo)
-		lock.Index = filepath.Base(abs)
+		// The checkout is recorded by the name the lock already gives the
+		// index (the directory's name only when it has none), with its
+		// commit.
+		if lock.Index == "" {
+			abs, _ := filepath.Abs(repo)
+			lock.Index = filepath.Base(abs)
+		}
 		lock.Source = commitOf(repo)
 	case index != "" && repo == "":
 		if files, err = openIndex(index); err != nil {
@@ -101,6 +114,9 @@ func run(repo, index, lockPath, out string, update, check bool) error {
 	if err != nil {
 		return err
 	}
+	if err := keepReleaseDates(snap, out); err != nil {
+		return err
+	}
 	if err := os.RemoveAll(out); err != nil {
 		return err
 	}
@@ -117,6 +133,50 @@ func run(repo, index, lockPath, out string, update, check bool) error {
 	for _, a := range pinned.Apps {
 		fmt.Printf("%s %s %s\n", a.Name, a.Version, a.ComposeSHA256)
 	}
+	return nil
+}
+
+// keepReleaseDates gives each version of snap that the snapshot in out
+// already holds with the same compose file the released_at it has there, so
+// regenerating does not move the release date of a version that did not
+// change. A missing or unreadable previous snapshot keeps nothing.
+func keepReleaseDates(snap appindex.MemFS, out string) error {
+	prevData, err := os.ReadFile(filepath.Join(out, appindex.FileName))
+	if err != nil {
+		return nil
+	}
+	prev, err := appindex.Parse(prevData)
+	if err != nil {
+		return nil
+	}
+	x, err := appindex.Parse(snap[appindex.FileName])
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range x.Apps {
+		old, ok := prev.Find(x.Apps[i].Name)
+		if !ok {
+			continue
+		}
+		for j := range x.Apps[i].Versions {
+			v := &x.Apps[i].Versions[j]
+			was, ok := old.Find(v.Version)
+			if !ok || was.Compose.SHA256 != v.Compose.SHA256 || was.ReleasedAt.Equal(v.ReleasedAt) {
+				continue
+			}
+			v.ReleasedAt = was.ReleasedAt
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	data, err := appindex.Marshal(x)
+	if err != nil {
+		return err
+	}
+	snap[appindex.FileName] = data
 	return nil
 }
 
