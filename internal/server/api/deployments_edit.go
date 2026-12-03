@@ -151,7 +151,6 @@ func lockedChange(draft dto.DeploymentDraft, req *dto.DeployRequest) string {
 		"scenario":             req.Scenario != "" && req.Scenario != was.Scenario,
 		"engine":               req.Engine != "" && engineName(req.Engine) != engineName(was.Engine),
 		"target_vendor":        req.TargetVendor != "" && accelerator.NormalizeVendor(req.TargetVendor) != was.TargetVendor,
-		"name":                 strings.TrimSpace(req.Name) != "" && strings.TrimSpace(req.Name) != was.Name,
 		"served_name":          strings.TrimSpace(req.ServedName) != "" && strings.TrimSpace(req.ServedName) != was.ServedName,
 		"model_source":         modelSourceChanged(req.ModelSource, was.ModelSource),
 		"nnodes":               req.NNodes != 0 && req.NNodes != was.NNodes,
@@ -209,7 +208,12 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	internal := func(err error) (*store.Deployment, map[string][]string, int, error) {
 		return nil, nil, http.StatusInternalServerError, err
 	}
+	name, err := deployment.EditedName(dep.Name, req.Name)
+	if err != nil {
+		return bad(err)
+	}
 	next := *dep
+	next.Name = name
 	// The deployment's shape and vendor are not the edit's: an unstated
 	// field reads as the deployment's own.
 	req.NNodes, req.TargetVendor = max(dep.NNodes, 1), planning.RequirementVendor(reqs)

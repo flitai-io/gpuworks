@@ -14,7 +14,7 @@ import { compareVendors } from "../../vendors";
 import ModelPicker from "./ModelPicker";
 import DeployServedNameField from "./DeployServedNameField";
 import TemplateRecommendations from "./TemplateRecommendations";
-import { LockedGroup } from "./DeployEditContext";
+import { LockedGroup, useControlLocked } from "./DeployEditContext";
 
 // The order the target picker offers vendors in, which is its own and not
 // the dictionary's; a vendor not named here follows by name.
@@ -36,6 +36,7 @@ export default function DeployBasicStep({
 }) {
   const { t } = useTranslation("deploy");
   const form = Form.useFormInstance();
+  const nameLocked = useControlLocked("name");
   const scenario = Form.useWatch("scenario", { form, preserve: true });
   const templateID = Form.useWatch("template_id", {
     form,
@@ -80,7 +81,7 @@ export default function DeployBasicStep({
   return (
     <div>
       <Typography.Title level={4}>{t("basic.title")}</Typography.Title>
-      <LockedGroup controls={["model_id", "template", "target_vendor", "name", "served_name"]}>
+      <LockedGroup controls={["model_id", "template", "target_vendor"]} hint={false}>
       <Row gutter={16}>
         <Col xs={24} md={12}>
           <Form.Item
@@ -143,20 +144,24 @@ export default function DeployBasicStep({
             />
           </Form.Item>
         </Col>
-        <Col xs={24} md={12}>
+      </Row>
+      </LockedGroup>
+      <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+        <div className="min-w-0">
           <Form.Item
             label={t("basic.name")}
             name="name"
             rules={[{ required: true, whitespace: true, message: t("basic.nameRequired") }]}
           >
-            <Input placeholder="my-qwen" />
+            <Input placeholder="my-qwen" disabled={nameLocked} />
           </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <DeployServedNameField model={selectedModel} />
-        </Col>
-      </Row>
-      </LockedGroup>
+        </div>
+        <div className="min-w-0">
+          <LockedGroup controls={["served_name"]}>
+            <DeployServedNameField model={selectedModel} />
+          </LockedGroup>
+        </div>
+      </div>
     </div>
   );
 }
