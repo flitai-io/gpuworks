@@ -226,6 +226,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		network: node.network, storageRoot: node.storageFilesRoot, storageDo: node.storageDo,
 		stateDir: node.stateDir, report: appStatusReporter(node.progress, node.emit),
 		reportJob: appJobStatusReporter(node.progress, node.emit), grantDevices: engineDeviceGrants(node.engine),
+		reportWorkspace: appWorkspaceStatusReporter(node.progress, node.emit),
 	})
 	defer closeAppManager(appManager)
 	// The cards the node's job runs hold are this agent's own to the card

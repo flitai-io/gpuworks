@@ -53,6 +53,13 @@ func validatedAppCaps(runtimeDriver string, caps []string) []string {
 			if runtimeDriver == runtime.DriverDocker {
 				out = append(out, cap)
 			}
+		case proto.CapAppWorkspaces, proto.CapAppWorkspaceSnapshots:
+			// The manager offers them only for a runtime that starts a
+			// stopped container again and publishes ports (commits, for
+			// snapshots); docker and nerdctl do.
+			if runtimeDriver == runtime.DriverDocker || runtimeDriver == runtime.DriverNerdctl {
+				out = append(out, cap)
+			}
 		}
 	}
 	return out

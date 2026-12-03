@@ -223,8 +223,11 @@ func (m *Manager) JobRunIDs() []string {
 // canceled, or removed). By hardware identity where the server sent one for
 // every card of the run, by device index otherwise. The card occupancy
 // reads them as this agent's own, so a job's process is never taken for
-// somebody else's and no runtime check is run on a card a job uses.
+// somebody else's and no runtime check is run on a card a job uses. The
+// cards of the workspaces that are to run are included (workspaceCards):
+// they too are the platform's.
 func (m *Manager) JobCards() (idents []string, indexes []int) {
+	idents, indexes = m.workspaceCards(nil, nil)
 	m.jobs.mu.Lock()
 	defer m.jobs.mu.Unlock()
 	for _, w := range m.jobs.workers {

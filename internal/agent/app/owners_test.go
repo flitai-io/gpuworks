@@ -172,6 +172,7 @@ var stateOwners = map[string]owner{
 	"ModelFiles": ownModels, "RemovedModelFiles": ownModels,
 	"Benchmarks": ownBench, "RemovedBenchmarks": ownBench,
 	"Apps": ownApps, "RemovedApps": ownApps, "AppJobRuns": ownApps, "RemovedAppJobRuns": ownApps,
+	"AppWorkspaces":         ownApps,
 	"ImageRefs":             ownImages,
 	"Storages":              ownStorage,
 	"RuntimePreference":     ownRuntime,

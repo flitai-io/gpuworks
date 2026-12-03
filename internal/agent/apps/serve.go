@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -25,6 +26,12 @@ func (m *Manager) Capabilities() []string {
 	}
 	if m.cfg.GrantDevices != nil {
 		caps = append(caps, proto.CapAppJobs, proto.CapAppJobRanks, proto.CapAppJobLogsAnswer, proto.CapAppJobEndpoint, proto.CapAppJobModels)
+	}
+	if driver := m.driver(); m.cfg.GrantDevices != nil && m.cfg.ReportWorkspace != nil && runtime.RunsWorkspaces(driver) {
+		caps = append(caps, proto.CapAppWorkspaces)
+		if runtime.CommitsContainers(driver) {
+			caps = append(caps, proto.CapAppWorkspaceSnapshots)
+		}
 	}
 	return caps
 }
@@ -123,8 +130,10 @@ func (m *Manager) openLogs(ctx context.Context, id string, follow bool) (io.Read
 		name = ContainerName(id)
 	case proto.ValidAppJobRunID(id):
 		name = m.jobContainer(id)
+	case proto.ValidAppWorkspaceID(id):
+		name = WorkspaceContainerName(id)
 	default:
-		return nil, errors.New("not an app instance or job run id")
+		return nil, errors.New("not an app instance, job run or workspace id")
 	}
 	driver := m.driver()
 	if driver == nil {

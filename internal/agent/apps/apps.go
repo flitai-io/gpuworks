@@ -112,6 +112,10 @@ type Config struct {
 	GrantDevices func(ws *runtime.WorkloadSpec, indexes []int) error
 	// ReportJob sends one job run status to the server.
 	ReportJob func(proto.AppJobRunStatus)
+	// ReportWorkspace sends one workspace status to the server; nil: this
+	// agent runs no workspaces (it does not advertise
+	// proto.CapAppWorkspaces).
+	ReportWorkspace func(proto.AppWorkspaceStatus)
 
 	// Timings; zero selects the defaults below.
 	LivenessInterval time.Duration // how often a running container is checked
@@ -157,6 +161,10 @@ type Manager struct {
 
 	// jobs are the node's job runs, with their own lock (jobs.go).
 	jobs jobSet
+
+	// workspaces are the node's workspaces, with their own lock
+	// (workspaces.go).
+	workspaces workspaceSet
 }
 
 // New returns a Manager; Close stops its workers.
@@ -194,7 +202,8 @@ func New(cfg Config) *Manager {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{cfg: cfg, log: cfg.Log, ctx: ctx, cancel: cancel, workers: map[string]*worker{}, jobs: jobSet{workers: map[string]*jobWorker{}}}
+	return &Manager{cfg: cfg, log: cfg.Log, ctx: ctx, cancel: cancel, workers: map[string]*worker{}, jobs: jobSet{workers: map[string]*jobWorker{}},
+		workspaces: workspaceSet{workers: map[string]*workspaceWorker{}}}
 }
 
 // Close stops every worker and gateway endpoint. Containers keep running: a

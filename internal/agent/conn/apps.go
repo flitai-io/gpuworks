@@ -78,9 +78,27 @@ func (c *Conn) syncAppJobRuns(ctx context.Context, ds proto.DesiredState) {
 	}
 }
 
+// AppWorkspaces is the node's workspaces as the connection serves them
+// (*apps.Manager): the workspace part of every desired state, applied
+// before the engine's instances like the job runs, so the cards a running
+// workspace holds are this agent's own by the time the engine's are known.
+type AppWorkspaces interface {
+	ApplyWorkspacesSync(ctx context.Context, specs []proto.AppWorkspace)
+	ApplyWorkspacesUpdate(specs []proto.AppWorkspace)
+}
+
+func (c *Conn) syncAppWorkspaces(ctx context.Context, ds proto.DesiredState) {
+	if ws, ok := c.apps.(AppWorkspaces); ok && c.apps != nil {
+		ws.ApplyWorkspacesSync(ctx, ds.AppWorkspaces)
+	}
+}
+
 func (c *Conn) updateApps(su proto.StateUpdate) {
 	if c.apps == nil {
 		return
+	}
+	if ws, ok := c.apps.(AppWorkspaces); ok && len(su.AppWorkspaces) > 0 {
+		ws.ApplyWorkspacesUpdate(su.AppWorkspaces)
 	}
 	if len(su.Apps) > 0 || len(su.RemovedApps) > 0 {
 		c.apps.ApplyUpdate(su.Apps, su.RemovedApps)
@@ -101,7 +119,7 @@ type AppLogsAnswerer interface {
 // stream whose header asks for an answer (LogAnswer) gets one first.
 func (c *Conn) appLogs(ctx context.Context, hdr proto.StreamHeader, w io.Writer) bool {
 	ref := hdr.Ref
-	if c.apps == nil || (!proto.ValidAppID(ref) && !proto.ValidAppJobRunID(ref)) {
+	if c.apps == nil || (!proto.ValidAppID(ref) && !proto.ValidAppJobRunID(ref) && !proto.ValidAppWorkspaceID(ref)) {
 		return false
 	}
 	if answerer, ok := c.apps.(AppLogsAnswerer); ok && hdr.LogAnswer {
