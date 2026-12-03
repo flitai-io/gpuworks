@@ -177,19 +177,19 @@ func TestDockerJobModelIsReadOnly(t *testing.T) {
 
 // A job that declares rdma: true gets the RDMA options on its container
 // (the verbs devices when the host has them, an unlimited locked-memory
-// limit and IPC_LOCK), without being privileged.
+// limit and IPC_LOCK), without being privileged. The server sends the
+// device whether or not the node has it; on a host without
+// /dev/infiniband the agent leaves it out and the job still starts.
 //
 //	go test -tags=docker ./test/l3/ -run TestDockerJobRDMAOptions -v
 func TestDockerJobRDMAOptions(t *testing.T) {
 	r := newJobRig(t)
 	run := r.run(t, `sleep 30`)
-	run.DockerArgs = []string{"--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK"}
+	run.DockerArgs = []string{"--device", "/dev/infiniband", "--ulimit", "memlock=-1", "--cap-add", "IPC_LOCK"}
 	_, err := os.Stat("/dev/infiniband")
 	hasIB := err == nil
-	if hasIB {
-		run.DockerArgs = append([]string{"--device", "/dev/infiniband"}, run.DockerArgs...)
-	} else {
-		t.Log("this host has no /dev/infiniband: the device option is not exercised")
+	if !hasIB {
+		t.Log("this host has no /dev/infiniband: the job must start without the device")
 	}
 	r.m.ApplyJobRunsSync(context.Background(), []proto.AppJobRun{run}, false)
 	r.wait(t, run.ID, running, 60*time.Second)
@@ -200,7 +200,8 @@ func TestDockerJobRDMAOptions(t *testing.T) {
 		t.Fatalf("inspect: %v %s", err, out)
 	}
 	got := string(out)
-	if !strings.HasPrefix(got, "false ") || !strings.Contains(got, "IPC_LOCK") || !strings.Contains(got, "memlock=-1:-1") || (hasIB && !strings.Contains(got, "/dev/infiniband")) {
+	if !strings.HasPrefix(got, "false ") || !strings.Contains(got, "IPC_LOCK") || !strings.Contains(got, "memlock=-1:-1") ||
+		hasIB != strings.Contains(got, "/dev/infiniband") {
 		t.Fatalf("container options = %q", got)
 	}
 }

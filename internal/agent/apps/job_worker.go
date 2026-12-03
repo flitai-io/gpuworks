@@ -281,6 +281,10 @@ func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, name strin
 	ws := buildJobWorkload(spec, launch, mounts, w.m.cfg.Network(), w.m.cfg.Timezone())
 	ws.Name = name
 	w.m.ownerLabel(ws.Labels)
+	var missing []string
+	if ws.DockerArgs, missing = dropMissingDevices(ws.DockerArgs, w.m.cfg.DevicePathExists); len(missing) > 0 {
+		w.m.log.Info("job run started without devices this node does not have", "job_run", w.id, "devices", missing)
+	}
 	if spec.Privileged && !runtime.SupportsPrivileged(driver) {
 		return &jobFailure{proto.ErrorAppPrivilegedUnsupported, "this node's runtime cannot run a privileged container"}
 	}

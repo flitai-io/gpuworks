@@ -439,6 +439,8 @@ func newHarness(t *testing.T, tweak ...func(*Config)) *harness {
 		// Not the host's: the containers' environment stays the same on
 		// every machine the tests run on.
 		Timezone: func() string { return "Asia/Shanghai" },
+		// Not the host's either: every device a run names is there.
+		DevicePathExists: func(string) bool { return true },
 	}
 	for _, f := range tweak {
 		f(&h.cfg)

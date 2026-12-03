@@ -112,6 +112,10 @@ type Config struct {
 	GrantDevices func(ws *runtime.WorkloadSpec, indexes []int) error
 	// ReportJob sends one job run status to the server.
 	ReportJob func(proto.AppJobRunStatus)
+	// DevicePathExists reports whether a device path exists on this host;
+	// a job's --device option whose path does not is left out
+	// (dropMissingDevices). Nil checks the host's filesystem.
+	DevicePathExists func(path string) bool
 
 	// Timings; zero selects the defaults below.
 	LivenessInterval time.Duration // how often a running container is checked
@@ -175,6 +179,9 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.Timezone == nil {
 		cfg.Timezone = HostTimezone
+	}
+	if cfg.DevicePathExists == nil {
+		cfg.DevicePathExists = hostPathExists
 	}
 	if cfg.Puller == nil {
 		cfg.Puller = imagepull.New(imagepull.Config{Log: cfg.Log, Network: cfg.Network})

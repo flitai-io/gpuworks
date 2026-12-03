@@ -374,7 +374,7 @@ x-gpuworks:
 
 ### RDMA
 
-单节点任务要用 RDMA（例如测 IB 带宽）而不想要整个特权容器时，写 `x-gpuworks.job.rdma: true`：容器得到 `/dev/infiniband`、不受限的 memlock 和 `IPC_LOCK` 权限，与主机 RDMA 网络上多节点执行的 rank 得到的一样（同一份选项），不需要 `privileged`。它需要管理员授予 `rdma`。只有 docker 与 nerdctl 这样带这些选项的运行时生效。
+单节点任务要用 RDMA（例如测 IB 带宽）而不想要整个特权容器时，写 `x-gpuworks.job.rdma: true`：容器得到 `/dev/infiniband`、不受限的 memlock 和 `IPC_LOCK` 权限，与主机 RDMA 网络上多节点执行的 rank 得到的一样（同一份选项），不需要 `privileged`。它需要管理员授予 `rdma`。只有 docker 与 nerdctl 这样带这些选项的运行时生效。节点上没有 `/dev/infiniband`（没装 RDMA 内核模块）时，节点不把这个设备交给容器、其余选项照旧，任务照常启动：没有 RDMA 设备由应用自己发现并报告，而不是容器起不来。
 
 ## 多节点任务
 

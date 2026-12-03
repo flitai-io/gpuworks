@@ -374,7 +374,7 @@ x-gpuworks:
 
 ### RDMA
 
-A single-node job that needs RDMA (to measure IB bandwidth, say) without a whole privileged container writes `x-gpuworks.job.rdma: true`: the container gets `/dev/infiniband`, unlimited memlock and the `IPC_LOCK` capability, the same (one set of options) as the ranks of a multi-node run on the host's RDMA network get, with no need for `privileged`. It needs the administrator to grant `rdma`. It takes effect only on runtimes that have these options, which are docker and nerdctl.
+A single-node job that needs RDMA (to measure IB bandwidth, say) without a whole privileged container writes `x-gpuworks.job.rdma: true`: the container gets `/dev/infiniband`, unlimited memlock and the `IPC_LOCK` capability, the same (one set of options) as the ranks of a multi-node run on the host's RDMA network get, with no need for `privileged`. It needs the administrator to grant `rdma`. It takes effect only on runtimes that have these options, which are docker and nerdctl. On a node without `/dev/infiniband` (no RDMA kernel modules loaded) the node leaves that device out and keeps the other options, so the job still starts: the app finds and reports that there is no RDMA device rather than its container failing to start.
 
 ## Multi-Node Jobs
 
@@ -758,7 +758,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: 8d8891f7a283a29299d5e3f0aa1149f8e2da8c73b768bcc62418c303c6ad6c24 ### calls -->
 <!-- translation-source-sha256: e545e0332fdaa04a62a91ffb21a7fd4665eeaf8e6fd687d7ec80284fade31281 ## Job x-gpuworks.job -->
 <!-- translation-source-sha256: 5739558eca3627864768bc99180b37a0c846b2277b2d1c297f67b152167dbad9 ### Model Parameters -->
-<!-- translation-source-sha256: 3a2ef88d69ad1d9106a494eb6708808b8e4d69cc47b675c7bbf29d94ad661ea1 ### RDMA -->
+<!-- translation-source-sha256: 4c540b49a4da0625b1c044094c6276a12d6b245239136bf05e6cf522182e891e ### RDMA -->
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
 <!-- translation-source-sha256: 7d4ccb7a661e5f2988ad7f7aca2729a2bee7664e5a742c9400d5668c468efced ## Variables -->
