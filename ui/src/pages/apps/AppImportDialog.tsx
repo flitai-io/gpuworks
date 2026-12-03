@@ -11,6 +11,7 @@ import AppImportPreview from "./AppImportPreview";
 import AppProblems from "./AppProblems";
 import { riskyNames } from "./AppCatalogCapabilities";
 import { toggledGrants } from "./AppGrantBoxes";
+import AppStorageMountGrants, { hasWorkspaces, type StorageMountRow } from "./AppStorageMountGrants";
 import { appErrorText, appFormatDocsURL } from "./appDisplay";
 
 export { importOutcomeShown };
@@ -28,6 +29,10 @@ export const APP_FILE_ACCEPT = ".yaml,.yml";
  * The file of a built-in app is refused at the preview (APP_BUILTIN): the
  * dialog says so in the editor step and offers no import. A permission the server still finds
  * ungranted (APP_GRANTS_MISSING) is named in the preview.
+ *
+ * A file that asks for workspaces also lists the storage paths they may mount
+ * (the installed app's grants when it replaces one); they are sent only when
+ * edited, so an import left alone keeps what the app was granted.
  */
 export default function AppImportDialog({ open, onClose, onImported }: {
   open: boolean;
@@ -47,6 +52,8 @@ export default function AppImportDialog({ open, onClose, onImported }: {
   const [preview, setPreview] = useState<AppPreview | null>(null);
   const [grants, setGrants] = useState<string[]>([]);
   const [missing, setMissing] = useState<string[]>([]);
+  const [mounts, setMounts] = useState<StorageMountRow[]>([]);
+  const [mountsEdited, setMountsEdited] = useState(false);
   // Why the file cannot be imported at all (a built-in app's), as the server's refusal reads.
   const [builtin, setBuiltin] = useState<string | null>(null);
 
@@ -60,13 +67,15 @@ export default function AppImportDialog({ open, onClose, onImported }: {
     setPreview(null);
     setGrants([]);
     setMissing([]);
+    setMounts([]);
+    setMountsEdited(false);
   };
   const close = () => {
     if (busy) return;
     reset();
     onClose();
   };
-  const edited = () => { setProblems(null); setError(null); setBuiltin(null); setPreview(null); setGrants([]); setMissing([]); };
+  const edited = () => { setProblems(null); setError(null); setBuiltin(null); setPreview(null); setGrants([]); setMissing([]); setMounts([]); setMountsEdited(false); };
   const pick = async (picked: File | null) => {
     setFile(picked);
     edited();
@@ -101,6 +110,15 @@ export default function AppImportDialog({ open, onClose, onImported }: {
         // starts unticked and is granted only when ticked.
         setGrants(result.capabilities.filter((capability) => capability.risky && capability.granted).map((capability) => capability.name));
         setMissing([]);
+        setMounts([]);
+        setMountsEdited(false);
+        if (!result.changes.new && result.app && hasWorkspaces(result.capabilities)) {
+          // A replaced app's storage grants start as they are; unread, none is sent and they stay.
+          const name = result.app.name;
+          appsApi.catalog().then((list) => {
+            setMounts((list.items ?? []).find((entry) => entry.name === name)?.storage_mounts ?? []);
+          }).catch(() => {});
+        }
       }
     } catch (cause) {
       if (isAppBuiltin(cause)) setBuiltin(appErrorText(t, cause));
@@ -117,7 +135,7 @@ export default function AppImportDialog({ open, onClose, onImported }: {
     setProblems(null);
     setError(null);
     try {
-      const result = await appsApi.importApp({ compose: text, grants });
+      const result = await appsApi.importApp(mountsEdited ? { compose: text, grants, storage_mounts: mounts } : { compose: text, grants });
       reset();
       // What the import did to existing instances stays on screen.
       if (importOutcomeShown(result)) setDone(result);
@@ -142,6 +160,9 @@ export default function AppImportDialog({ open, onClose, onImported }: {
       <form noValidate onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-col gap-4">
         <div className="flex min-h-0 flex-col gap-4 overflow-auto">
           <AppImportPreview preview={preview} grants={grants} onToggle={toggle} missing={missing} disabled={busy} />
+          {hasWorkspaces(preview.capabilities) && (
+            <AppStorageMountGrants rows={mounts} disabled={busy} onChange={(rows) => { setMounts(rows); setMountsEdited(true); setError(null); }} />
+          )}
           {error && <Notice tone="danger" role="alert" title={t("import.failed")}>{error}</Notice>}
         </div>
         <DialogFooter>

@@ -7,6 +7,7 @@ import { message } from "../../ui-kit/feedback";
 import { AppGrantsMissing, appsApi, type AppCatalogEntry, type AppImportResult } from "../../appsApi";
 import { riskyNames } from "./AppCatalogCapabilities";
 import AppGrantBoxes, { toggledGrants } from "./AppGrantBoxes";
+import AppStorageMountGrants, { hasWorkspaces, type StorageMountRow } from "./AppStorageMountGrants";
 import ImportOutcome, { importOutcomeShown } from "./AppImportOutcome";
 import { appErrorText, appText } from "./appDisplay";
 
@@ -18,6 +19,10 @@ import { appErrorText, appText } from "./appDisplay";
  * a permission the app cannot do without is refused (APP_GRANTS_MISSING) and
  * named here; the console does not know which those are. The result reads like
  * an import's: instances recreated, or that nothing changed.
+ *
+ * An app with workspaces also lists the storage paths they may mount, starting
+ * as the server says they are granted; they are sent (replacing them) only
+ * when edited, and the server checks each (APP_STORAGE_GRANT_INVALID).
  */
 export default function AppGrantsDialog({ entry, onClose, onChanged }: {
   entry: AppCatalogEntry;
@@ -29,6 +34,9 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
   const capabilities = entry.capabilities ?? [];
   const names = riskyNames(capabilities);
   const [grants, setGrants] = useState(() => capabilities.filter((capability) => capability.risky && capability.granted).map((capability) => capability.name));
+  const workspaces = hasWorkspaces(capabilities);
+  const [mounts, setMounts] = useState<StorageMountRow[]>(() => entry.storage_mounts ?? []);
+  const [mountsEdited, setMountsEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +56,7 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
     setError(null);
     setMissing([]);
     try {
-      const result = await appsApi.setGrants(entry.name, grants);
+      const result = await appsApi.setGrants(entry.name, grants, mountsEdited ? mounts : undefined);
       onChanged(result);
       if (importOutcomeShown(result)) {
         setDone(result);
@@ -81,6 +89,10 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
                 <p className="text-fg-muted">{t("grants.none")}</p>
               ) : (
                 <AppGrantBoxes names={names} grants={grants} onToggle={toggle} missing={missing} disabled={busy} />
+              )}
+              {workspaces && (
+                <AppStorageMountGrants rows={mounts} disabled={busy}
+                  onChange={(rows) => { setMounts(rows); setMountsEdited(true); setError(null); }} />
               )}
               {error && <Notice tone="danger" role="alert" title={t("grants.failed")}>{error}</Notice>}
             </div>

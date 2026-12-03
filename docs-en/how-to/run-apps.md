@@ -426,6 +426,8 @@ An app that declares the platform API's `workspaces` and was granted `platform.w
 
 Tick `platform.workspaces` when importing or with "change permissions". A workspace can always mount the instance's and the app's own data directories and platform models; to let it mount other directories of a storage (a shared dataset, users' home directories), give storage mount grants `storage_mounts` in the same request: the storage, a prefix and whether it is read-only, see [App format: storage mount grants](../reference/app-format.md#存储挂载授权). A mount the app asks for outside the grants is refused (`WORKSPACE_MOUNT_INVALID`, `reason` `not_granted`); the node resolves symbolic links before mounting, and a path leading outside the grant fails as well.
 
+In the console, the import dialog (below the preview's permissions, when the file declares `platform.workspaces`) and the "change permissions" dialog of an app's details both have a "Storage paths workspaces may mount" group: each row picks a storage from the storage list, a path prefix within it (empty for the whole storage) and a read-only switch, and rows can be added and removed. "Change permissions" opens with the current grants, and so does importing a new file of an installed app. `storage_mounts` is sent (replacing the grants) only when the group was edited; left alone, the grants are kept, and removing every row and saving clears them. The console checks nothing itself: a storage that does not exist, a path that is not clean and the like are refused by the server (`APP_STORAGE_GRANT_INVALID`), and the error is shown in the dialog.
+
 ### What administrators see and do
 
 Without opening the app, an administrator sees all of an instance's workspaces on the instance page's "Workspaces" tab: the state (a failure or a wait as its code's text, the last snapshot's outcome), the name, the node ("Unreachable" when it is disconnected), the cards it holds (the last ones while stopped), the image, the ports, whom it was created for (marked when created through the app) and when. Each row's "⋮" lists only what the platform allows (the workspace's `actions`):
@@ -511,7 +513,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 <!-- translation-source-sha256: b00d81d37a9821f55c82a18d04f70b5fa37d2b20fdcaafa83593b2b5114a02d1 ### Cancel and delete -->
 <!-- translation-source-sha256: f9fc9a51d8a7c933a1b5e8736d1292209565e7cd0e0e8469063a6eea213c8e33 ### Offline nodes, restarts and re-imports -->
 <!-- translation-source-sha256: 6cfd0ccb74bd49e194b71e0b1f3c922691b88552a5e2e341d44326de6da8aafa ## Workspaces -->
-<!-- translation-source-sha256: 5c4cd46d541b41a0d8c967ebba69cf2b1df599c872c640bfdcfe325eba9bbaf7 ### Grants and storage mounts -->
+<!-- translation-source-sha256: 3addecf072f7e6ba2f1fc4fe9cfa303b4259c03e9ac1f2e11420d28f103c0c53 ### Grants and storage mounts -->
 <!-- translation-source-sha256: a155128e9d31aac7b25f924621c5ca632d526eab4793d9e46f8a9ed7ef8a637a ### What administrators see and do -->
 <!-- translation-source-sha256: 693c05fc0df19946320626bd7fc351a6ac1111cf69eaff73579c29612b645c77 ### Stop, delete and recreate -->
 <!-- translation-source-sha256: 3ed13b103faa2590c6e806dedf784a1a48199a75f83be78b1510fe5d60e46975 ### Connecting with SSH -->

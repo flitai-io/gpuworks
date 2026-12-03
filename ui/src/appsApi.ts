@@ -121,6 +121,8 @@ export interface AppCatalogEntry {
   calls?: boolean;
   /** Its permissions; absent from a server that does not derive them, and then none is shown. */
   capabilities?: AppCapability[];
+  /** The storage paths an administrator lets its workspaces mount; [] or absent when none. */
+  storage_mounts?: AppStorageMountGrant[];
   /** The address of its icon; absent when it has none and the console draws a letter. */
   icon?: string;
   /** How many instances it has. */
@@ -155,11 +157,23 @@ export interface AppProblem {
   message: string;
 }
 
+/**
+ * A storage path an app's workspaces may mount: a storage, a path within it
+ * ("" for the whole storage) and whether the mount is read-only (ADR 0121).
+ */
+export interface AppStorageMountGrant {
+  storage_id: number;
+  path_prefix: string;
+  read_only: boolean;
+}
+
 export interface AppImportRequest {
   /** The compose file's text. */
   compose: string;
   /** The risky permissions the administrator grants, by name. */
   grants: string[];
+  /** Replaces the storage paths the app's workspaces may mount; absent keeps them, [] none. */
+  storage_mounts?: AppStorageMountGrant[];
   /** Install a version below one whose data refuses a downgrade. */
   force?: boolean;
   /** Move this instance alone. */
@@ -552,8 +566,12 @@ export const appsApi = {
   refreshRepository: (name: string) => sendJSON<AppRepository>("POST", `/api/v1/app-repositories/${encodeURIComponent(name)}/refresh`),
   /** Takes a bundle (tar or tar.gz) as the official repository's index, for a site offline. */
   uploadBundle: async (file: Blob) => sendJSON<AppRepository>("POST", "/api/v1/app-repositories/official/upload", { bundle: await blobBase64(file) }),
-  /** Changes the grants of an installed imported app without a new file; answers like importApp. */
-  setGrants: (name: string, grants: string[]) => sendAppFile<AppImportResult>("PUT", appPath(name, "/grants"), { grants }),
+  /**
+   * Changes the grants of an installed imported app without a new file, and,
+   * when given, replaces its storage mount grants; answers like importApp.
+   */
+  setGrants: (name: string, grants: string[], storageMounts?: AppStorageMountGrant[]) =>
+    sendAppFile<AppImportResult>("PUT", appPath(name, "/grants"), storageMounts ? { grants, storage_mounts: storageMounts } : { grants }),
   deleteApp: (name: string) => sendJSON<void>("DELETE", appPath(name)),
   /** Where an instance of app can go; the nodes are weighed with storage storageID (0: none chosen). */
   placement: (name: string, storageID = 0) => {

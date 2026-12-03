@@ -574,6 +574,21 @@
     "saved": "Permissions of {{app}} saved",
     "failed": "Could not change the permissions"
   },
+  "storageMounts": {
+    "title": "Storage paths workspaces may mount",
+    "hint": "Besides its own data and platform models, the app's workspaces mount only within these paths. An empty path is the whole storage.",
+    "none": "No storage path is granted.",
+    "loading": "Loading storages",
+    "loadFailed": "Could not read the storages",
+    "storage": "Storage of grant {{n}}",
+    "storagePlaceholder": "Choose a storage",
+    "unknownStorage": "Storage {{id}} (not listed)",
+    "pathPrefix": "Path within the storage of grant {{n}}",
+    "pathPlaceholder": "Path within the storage, e.g. datasets/shared",
+    "readOnly": "Read-only",
+    "remove": "Remove grant {{n}}",
+    "add": "Add a storage path"
+  },
   "capability": {
     "console_origin": {
       "name": "Pages on the console's address",

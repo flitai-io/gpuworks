@@ -574,6 +574,21 @@
     "saved": "已保存 {{app}} 的授权",
     "failed": "无法修改授权"
   },
+  "storageMounts": {
+    "title": "工作区可挂载的存储路径",
+    "hint": "工作区除自己的数据与平台模型外，只能挂载这些路径。路径留空即整个存储。",
+    "none": "未授予任何存储路径。",
+    "loading": "正在读取存储",
+    "loadFailed": "无法读取存储列表",
+    "storage": "第 {{n}} 项授权的存储",
+    "storagePlaceholder": "选择存储",
+    "unknownStorage": "存储 {{id}}（不在列表中）",
+    "pathPrefix": "第 {{n}} 项授权在存储内的路径",
+    "pathPlaceholder": "存储内的路径，例如 datasets/shared",
+    "readOnly": "只读",
+    "remove": "移除第 {{n}} 项授权",
+    "add": "添加存储路径"
+  },
   "capability": {
     "console_origin": {
       "name": "页面在控制台地址下",
