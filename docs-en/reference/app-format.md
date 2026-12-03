@@ -50,7 +50,7 @@ Top-level `x-gpuworks`:
 
 `x-gpuworks.version` is the app's own version number, unrelated to the image tags; versions are ordered by [Semantic Versioning 2.0.0](https://semver.org/) (`1.0.0-rc.1` is lower than `1.0.0`, and build metadata `+...` does not take part in the comparison). Write it as a quoted string, or the file is reported as `APP_VERSION_INVALID`. A hand-imported file may leave it out, and the platform then only knows it as "no version" and does not tell an upgrade from a downgrade; a file that goes into an app index must have it, and a published version never changes its content: change the file and you change the version number.
 
-`x-gpuworks.requires.platform` is what the app requires of the platform version: one or more comparisons joined by commas, each being `>=`, `>`, `<=`, `<` or `=` followed by `year.month` or `year.month.patch` (`>=26.12`, `>=26.12.1, <27.1`); all of them must hold, and a malformed one is `APP_REQUIRES_PLATFORM`. The platform's version is the number at the start of the server's version string (`v26.12.0`, `v26.12.0-5-gabc1234` and `v26.12.0-rc.1` all read as 26.12.0); a development build with no release number satisfies every requirement. When it is not met, import, preview and install are refused (`APP_NEEDS_NEWER_PLATFORM`) and nothing is installed. It is not the service-level `x-gpuworks.platform: [jobs]` (use of the platform API).
+`x-gpuworks.requires.platform` is what the app requires of the platform version: one or more comparisons joined by commas, each being `>=`, `>`, `<=`, `<` or `=` followed by `year.month` or `year.month.patch` (`>=26.12`, `>=26.12.1, <27.1`); all of them must hold, and a malformed one is `APP_REQUIRES_PLATFORM`. The platform's version is the number at the start of the server's version string (`v26.12.0`, `v26.12.0-rc.1` and `v26.12.0+ee` all read as 26.12.0). A development build satisfies every requirement, with a line in the server's log: one with no release number, and one built from a commit after its tag or from a dirty tree (the `-5-gabc1234` and `-dirty` that `git describe` adds). When it is not met, import, preview and install are refused (`APP_NEEDS_NEWER_PLATFORM`) and nothing is installed. It is not the service-level `x-gpuworks.platform: [jobs]` (use of the platform API).
 
 The two fields of `data` that concern versions:
 
@@ -763,7 +763,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 <!-- translation-source-sha256: 37b89a331478e663c7e26a99e5fe1867b2b4cad929db170a2e94d8ae7c7c5313 ## Top Level -->
-<!-- translation-source-sha256: e432b72224cb10234cfe1da46cc7e81a43c09b226d7ccdc2a1841e5f153e4a75 ### Version -->
+<!-- translation-source-sha256: d5660d65183d17aeb337a317758ac545af929f9d236990870a84143ff5cb19c0 ### Version -->
 <!-- translation-source-sha256: 376a70eeb239ed56d92fa087fc1dd56e5483bc75186bc10c86ea990705da5d96 ## Service Fields -->
 <!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->

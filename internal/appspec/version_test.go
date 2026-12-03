@@ -62,6 +62,14 @@ func TestPlatformReleaseAndRequirements(t *testing.T) {
 			t.Errorf("%q has a release number", dev)
 		}
 	}
+	for in, want := range map[string]bool{
+		"dev": true, "": true, "v26.11.0-3304-g6c159980d": true, "v26.12.0-dirty": true, "v26.12.0-1-g9a1f95b-dirty": true,
+		"v26.12.0": false, "v27.1.0-rc.1": false, "v26.11.4+ee": false, "v26.12.0-dev.1": false, " v26.12.1 ": false,
+	} {
+		if got := DevelopmentBuild(in); got != want {
+			t.Errorf("DevelopmentBuild(%q) = %v, want %v", in, got, want)
+		}
+	}
 	cases := []struct {
 		req     string
 		release string
@@ -79,6 +87,17 @@ func TestPlatformReleaseAndRequirements(t *testing.T) {
 		{"=26.12.2", "v26.12.2", true},
 		{"=26.12.2", "v26.12.3", false},
 		{">=99.1", "dev", true},
+		// A build after a tag, or from a dirty tree, is a development build:
+		// it satisfies every requirement, whatever tag it follows.
+		{">=26.12", "v26.11.0-3304-g6c159980d", true},
+		{">=26.12", "v26.11.0-3304-g6c159980d-dirty", true},
+		{">=26.12", "v26.11.0-dirty", true},
+		{">=27.1", "v26.12.3-5-gabc1234", true},
+		// A release tag with a prerelease or build suffix is its release.
+		{">=26.12", "v26.11.0-rc.1", false},
+		{">=26.12", "v26.11.4+ee", false},
+		{">=26.12", "v26.12.0-dev.1", true},
+		{">=26.12.1", "v26.12.0-dev.1", false},
 	}
 	for _, c := range cases {
 		r, err := ParseRequirement(c.req)

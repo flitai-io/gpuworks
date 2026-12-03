@@ -1,6 +1,8 @@
 package apps
 
 import (
+	"bytes"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -178,7 +180,8 @@ func TestMovingOneInstanceAlone(t *testing.T) {
 
 // A file whose platform requirement this platform does not meet is refused
 // before anything is installed, by import and preview alike; a development
-// build meets every requirement.
+// build (no release number, or built after its tag) meets every
+// requirement, and says so in the log.
 func TestPlatformRequirementIsChecked(t *testing.T) {
 	r := newRig(t)
 	needs := strings.Replace(webApp("hello", "1.0.0", "1"), "  version: \"1.0.0\"\n", "  version: \"1.0.0\"\n  requires: {platform: \">=26.12\"}\n", 1)
@@ -191,6 +194,18 @@ func TestPlatformRequirementIsChecked(t *testing.T) {
 	}
 	if _, err := r.st.AppByName("hello"); err == nil {
 		t.Fatal("installed on a platform too old")
+	}
+	var logged bytes.Buffer
+	log := r.svc.log
+	r.svc.log = slog.New(slog.NewTextHandler(&logged, nil))
+	r.svc.platform = "v26.11.0-3304-g6c159980d"
+	if _, err := r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Compose: needs}); err != nil {
+		t.Fatalf("preview on a build after 26.11: %v", err)
+	}
+	r.svc.log = log
+	if !strings.Contains(logged.String(), "a development build satisfies every platform requirement") ||
+		!strings.Contains(logged.String(), "platform=v26.11.0-3304-g6c159980d") {
+		t.Fatalf("log = %q", logged.String())
 	}
 	r.svc.platform = "dev"
 	r.importOK(t, dto.AppImportRequest{Compose: needs, Grants: []string{}})

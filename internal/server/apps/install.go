@@ -130,6 +130,10 @@ func (s *Service) importResult(spec *appspec.Spec, put approw.PutResult, before 
 // platformAllows refuses a file whose x-gpuworks.requires.platform does not
 // allow this platform (APP_NEEDS_NEWER_PLATFORM).
 func (s *Service) platformAllows(spec *appspec.Spec) error {
+	if spec.Requires.Platform != "" && appspec.DevelopmentBuild(s.platform) {
+		s.log.Info("a development build satisfies every platform requirement", "app", spec.Name, "version", spec.Version,
+			"requires", spec.Requires.Platform, "platform", s.platform)
+	}
 	return productOf(appindex.PlatformAllows(spec.Name, spec.Version, spec.Requires.Platform, s.platform))
 }
 

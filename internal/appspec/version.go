@@ -265,14 +265,33 @@ func (r Requirement) Allows(release Release) bool {
 	return true
 }
 
-// AllowsPlatform reports whether the platform whose version string is
-// version satisfies r. A development build, which has no release number,
-// satisfies every requirement: it is built from the newest source.
-func (r Requirement) AllowsPlatform(version string) bool {
-	release, ok := PlatformRelease(version)
-	if !ok {
+// devBuildRE matches what git describe adds to a version built from a commit
+// that is not the tag itself ("-5-gabc1234"), or from a dirty tree
+// ("-dirty").
+var devBuildRE = regexp.MustCompile(`-[0-9]+-g[0-9a-f]{4,40}(?:-dirty)?$|-dirty$`)
+
+// DevelopmentBuild reports whether the platform's version string is a
+// development build rather than a release: it has no release number
+// ("dev", a bare commit), or it was built after the tag or from a dirty
+// tree (git describe's "v26.11.0-3304-g6c159980d", "v26.12.0-dirty"). A
+// release tag with a prerelease or build suffix ("v26.12.0-rc.1",
+// "v26.11.4+ee") is its release.
+func DevelopmentBuild(version string) bool {
+	if _, ok := PlatformRelease(version); !ok {
 		return true
 	}
+	return devBuildRE.MatchString(strings.TrimSpace(version))
+}
+
+// AllowsPlatform reports whether the platform whose version string is
+// version satisfies r. A development build (DevelopmentBuild) satisfies
+// every requirement: it is built from source at least as new as its last
+// tag, which may predate what an app was written for.
+func (r Requirement) AllowsPlatform(version string) bool {
+	if DevelopmentBuild(version) {
+		return true
+	}
+	release, _ := PlatformRelease(version)
 	return r.Allows(release)
 }
 
