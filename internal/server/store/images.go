@@ -67,6 +67,10 @@ const (
 	// ImagePurposeApp: an image an installed app's services run, registered
 	// when the app is installed or upgraded (RegisterAppImages).
 	ImagePurposeApp = "app"
+	// ImagePurposeWorkspace: an image apps' workspaces run, or a snapshot
+	// one was committed to (ADR 0121; RegisterWorkspaceImage,
+	// ImageSourceSnapshot).
+	ImagePurposeWorkspace = "workspace"
 )
 
 // UpsertImageSeries upserts a series by its stable display name.
@@ -78,8 +82,9 @@ func (s *Store) UpsertImageSeries(series *ImageSeries) (*ImageSeries, error) {
 	if series.Purpose == "" {
 		series.Purpose = ImagePurposeInference
 	}
-	if series.Purpose != ImagePurposeInference && series.Purpose != ImagePurposeEvaluation && series.Purpose != ImagePurposeApp {
-		return nil, errors.New("purpose must be inference, evaluation or app")
+	if series.Purpose != ImagePurposeInference && series.Purpose != ImagePurposeEvaluation && series.Purpose != ImagePurposeApp &&
+		series.Purpose != ImagePurposeWorkspace {
+		return nil, errors.New("purpose must be inference, evaluation, app or workspace")
 	}
 	if series.Source == "" {
 		series.Source = "community"
@@ -341,7 +346,7 @@ func (s *Store) GetImage(id uint) (*Image, error) {
 
 func deletableImageSource(source string) bool {
 	source = strings.ToLower(strings.TrimSpace(source))
-	return source == "custom" || source == "community"
+	return source == "custom" || source == "community" || source == ImageSourceSnapshot
 }
 
 // DeleteImage deletes one custom/community version, its node distribution

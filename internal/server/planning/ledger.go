@@ -475,6 +475,7 @@ func runtimeDiskAvailable(node *store.Node) int64 {
 // sleeping instances keep. Both kinds are listed in Instances. JobRun names
 // the job run that holds the whole card ("" for none): a run holds its cards
 // exclusively, so such a card has no instance and takes none (ADR 0113).
+// Workspace names the workspace that holds it the same way (ADR 0121).
 type GPUAllocation struct {
 	WholeGPUAllocated bool
 
@@ -482,6 +483,7 @@ type GPUAllocation struct {
 	SleepingBytes  int64
 	Instances      []store.Instance
 	JobRun         string
+	Workspace      string
 }
 
 // GPUAllocations derives per-GPU claims from non-terminal instances. It is the
@@ -500,17 +502,18 @@ func gpuAllocations(st *store.Store, node *store.Node, view ledgerView) map[int]
 	return chargeJobRuns(node, result, jobs)
 }
 
-// chargeJobRuns charges each card a job run holds as a whole card, on top
-// of what the instances are charged: the run's claim is exclusive, so no
-// instance shares it, and placement reads the card as wholly allocated
-// (scheduler.GPU.WholeGPUAllocated). jobs is the node's held cards by index
-// (store.JobRunCardsForNode), nil for none.
-func chargeJobRuns(node *store.Node, result map[int]GPUAllocation, jobs map[int]string) map[int]GPUAllocation {
+// chargeJobRuns charges each card a job run or a workspace holds as a whole
+// card, on top of what the instances are charged: the claim is exclusive,
+// so no instance shares it, and placement reads the card as wholly
+// allocated (scheduler.GPU.WholeGPUAllocated). jobs is the node's held
+// cards by index with their holders (store.JobRunCardsForNode), nil for
+// none.
+func chargeJobRuns(node *store.Node, result map[int]GPUAllocation, jobs map[int]store.CardHolder) map[int]GPUAllocation {
 	if len(jobs) == 0 || node == nil {
 		return result
 	}
 	for _, gpu := range node.OwnedGPUs() {
-		run, held := jobs[gpu.Index]
+		holder, held := jobs[gpu.Index]
 		if !held {
 			continue
 		}
@@ -518,7 +521,11 @@ func chargeJobRuns(node *store.Node, result map[int]GPUAllocation, jobs map[int]
 		allocation.WholeGPUAllocated = true
 		allocation.AllocatedBytes = gpu.MemoryTotal
 		allocation.SleepingBytes = 0
-		allocation.JobRun = run
+		if holder.Kind == store.CardHolderWorkspace {
+			allocation.Workspace = holder.ID
+		} else {
+			allocation.JobRun = holder.ID
+		}
 		result[gpu.Index] = allocation
 	}
 	return result

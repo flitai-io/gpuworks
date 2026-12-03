@@ -121,7 +121,8 @@ func claimRanks(tx *gorm.DB, runID string, ranks []approw.NewJobRank, order *run
 			return nil, 0, &approw.RankCardsMismatchError{Rank: rank, Given: len(cards), Want: len(picked[0])}
 		}
 		for _, c := range cards {
-			out = append(out, AppJobRunCard{RunID: runID, NodeRank: rank, GPUIndex: c.Index, NodeID: ranks[rank].NodeID, Ident: c.Ident, Held: true})
+			out = append(out, AppJobRunCard{RunID: runID, NodeRank: rank, GPUIndex: c.Index, NodeID: ranks[rank].NodeID, Ident: c.Ident, Held: true,
+				Holder: approw.HolderJobRun})
 		}
 	}
 	if equalize {
@@ -247,9 +248,11 @@ func (s *Store) CreateAppJobRun(in approw.NewJobRun) (approw.JobRunCreated, erro
 // jobMasterPorts are the ports runs that have not ended hold on a node:
 // their master ports (one read of the partial index
 // idx_app_job_runs_master_port) and their ranks' endpoint ports (one read
-// of idx_app_job_run_ranks_endpoint).
+// of idx_app_job_run_ranks_endpoint); and the host ports its workspaces'
+// published ports hold while they exist (one read of
+// idx_app_workspace_ports_host), so no instance or run is given one.
 func jobMasterPorts(db *gorm.DB, nodeID uint) (map[int]bool, error) {
-	var ports, endpoints []int
+	var ports, endpoints, published []int
 	err := db.Model(&AppJobRun{}).Where("node_id = ? AND master_port > 0 AND finished_at IS NULL", nodeID).Pluck("master_port", &ports).Error
 	if err != nil {
 		return nil, err
@@ -258,8 +261,11 @@ func jobMasterPorts(db *gorm.DB, nodeID uint) (map[int]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[int]bool, len(ports)+len(endpoints))
-	for _, p := range append(ports, endpoints...) {
+	if published, err = workspaceHostPorts(db, nodeID); err != nil {
+		return nil, err
+	}
+	out := make(map[int]bool, len(ports)+len(endpoints)+len(published))
+	for _, p := range append(append(ports, endpoints...), published...) {
 		out[p] = true
 	}
 	return out, nil

@@ -79,6 +79,9 @@ func TestFleetCardStatePrecedence(t *testing.T) {
 		{FleetCard{JobRun: "jobrun-1", AwakeBytes: 1}, false, CardOffline},
 		{FleetCard{JobRun: "jobrun-1", HeldOutside: true, AwakeBytes: 1}, true, CardJobRun},
 		{FleetCard{JobRun: "jobrun-1", AwakeBytes: 1}, true, CardJobRun},
+		{FleetCard{Workspace: "ws-1", AwakeBytes: 1}, false, CardOffline},
+		{FleetCard{Unhealthy: true, Workspace: "ws-1", AwakeBytes: 1}, true, CardUnhealthy},
+		{FleetCard{Workspace: "ws-1", HeldOutside: true, AwakeBytes: 1}, true, CardWorkspace},
 		{FleetCard{HeldOutside: true, SleepingBytes: 1}, true, CardHeldOutside},
 		{FleetCard{HeldOutside: true, AwakeBytes: 1, SleepingBytes: 1}, true, CardAwake},
 		{FleetCard{AwakeBytes: 1, SleepingBytes: 1}, true, CardAwake},
@@ -89,7 +92,7 @@ func TestFleetCardStatePrecedence(t *testing.T) {
 			t.Errorf("%+v online=%v = %s, want %s", tc.card, tc.online, got, tc.want)
 		}
 	}
-	if !slices.Equal(CardStates, []CardState{CardOffline, CardUnhealthy, CardJobRun, CardHeldOutside, CardAwake, CardAsleep, CardFree}) {
+	if !slices.Equal(CardStates, []CardState{CardOffline, CardUnhealthy, CardJobRun, CardWorkspace, CardHeldOutside, CardAwake, CardAsleep, CardFree}) {
 		t.Fatalf("CardStates = %v", CardStates)
 	}
 }

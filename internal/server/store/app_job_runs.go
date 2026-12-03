@@ -168,8 +168,8 @@ func nodeJobCards(db *gorm.DB, nodeID uint) ([]approw.NodeCard, error) {
 	if err := db.Select("GPUIndexes", "State", "Phase").Where("node_id = ?", nodeID).Find(&insts).Error; err != nil {
 		return nil, err
 	}
-	var held []int
-	if err := db.Model(&AppJobRunCard{}).Where("node_id = ? AND held", nodeID).Pluck("gpu_index", &held).Error; err != nil {
+	var held []AppJobRunCard
+	if err := db.Select("GPUIndex", "Holder").Where("node_id = ? AND held", nodeID).Find(&held).Error; err != nil {
 		return nil, err
 	}
 	claimed := map[int]bool{}
@@ -181,9 +181,13 @@ func nodeJobCards(db *gorm.DB, nodeID uint) ([]approw.NodeCard, error) {
 			claimed[index] = true
 		}
 	}
-	byJob := map[int]bool{}
-	for _, index := range held {
-		byJob[index] = true
+	// A held card's reason names its holder: a job run or a workspace.
+	byHolder := map[int]string{}
+	for _, c := range held {
+		byHolder[c.GPUIndex] = approw.CardBusyJob
+		if c.Holder == approw.HolderWorkspace {
+			byHolder[c.GPUIndex] = approw.CardBusyWorkspace
+		}
 	}
 	out := make([]approw.NodeCard, 0, len(gpus))
 	for _, g := range gpus {
@@ -198,8 +202,8 @@ func nodeJobCards(db *gorm.DB, nodeID uint) ([]approw.NodeCard, error) {
 			card.Busy = approw.CardBusyUnusable
 		case claimed[g.Index]:
 			card.Busy = approw.CardBusyInstance
-		case byJob[g.Index]:
-			card.Busy = approw.CardBusyJob
+		case byHolder[g.Index] != "":
+			card.Busy = byHolder[g.Index]
 		}
 		out = append(out, card)
 	}
@@ -346,35 +350,55 @@ func (s *Store) ActiveAppJobRuns() ([]approw.JobRun, error) {
 	return out, nil
 }
 
-// JobRunCardsForNode is the cards job runs hold on one node, by device
-// index, with the run that holds each: one read of the partial index of
-// held cards. The ledger charges each as a whole card.
-func (s *Store) JobRunCardsForNode(nodeID uint) (map[int]string, error) {
+// CardHolder is who holds a card through the claim table: a job run or a
+// workspace (approw.CardHolder).
+type CardHolder = approw.CardHolder
+
+// Holder kinds of a CardHolder (approw.Holder*), for the readers of the
+// ledger.
+const (
+	CardHolderJobRun    = approw.HolderJobRun
+	CardHolderWorkspace = approw.HolderWorkspace
+)
+
+// holderOf is a claim row's holder.
+func holderOf(r AppJobRunCard) CardHolder {
+	kind := r.Holder
+	if kind == "" {
+		kind = approw.HolderJobRun
+	}
+	return CardHolder{Kind: kind, ID: r.RunID}
+}
+
+// JobRunCardsForNode is the cards job runs and workspaces hold on one node,
+// by device index, with the holder of each: one read of the partial index
+// of held cards. The ledger charges each as a whole card.
+func (s *Store) JobRunCardsForNode(nodeID uint) (map[int]CardHolder, error) {
 	var rows []AppJobRunCard
-	if err := s.reader().Select("RunID", "GPUIndex").Where("node_id = ? AND held", nodeID).Find(&rows).Error; err != nil {
+	if err := s.reader().Select("RunID", "GPUIndex", "Holder").Where("node_id = ? AND held", nodeID).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make(map[int]string, len(rows))
+	out := make(map[int]CardHolder, len(rows))
 	for _, r := range rows {
-		out[r.GPUIndex] = r.RunID
+		out[r.GPUIndex] = holderOf(r)
 	}
 	return out, nil
 }
 
 // JobRunCardsByNode is JobRunCardsForNode for every node at once, for the
 // fleet's single pass: one read of the held cards, which only runs that
-// have not ended have.
-func (s *Store) JobRunCardsByNode() (map[uint]map[int]string, error) {
+// have not ended and running workspaces have.
+func (s *Store) JobRunCardsByNode() (map[uint]map[int]CardHolder, error) {
 	var rows []AppJobRunCard
-	if err := s.reader().Select("RunID", "NodeID", "GPUIndex").Where("held").Find(&rows).Error; err != nil {
+	if err := s.reader().Select("RunID", "NodeID", "GPUIndex", "Holder").Where("held").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := map[uint]map[int]string{}
+	out := map[uint]map[int]CardHolder{}
 	for _, r := range rows {
 		if out[r.NodeID] == nil {
-			out[r.NodeID] = map[int]string{}
+			out[r.NodeID] = map[int]CardHolder{}
 		}
-		out[r.NodeID][r.GPUIndex] = r.RunID
+		out[r.NodeID][r.GPUIndex] = holderOf(r)
 	}
 	return out, nil
 }

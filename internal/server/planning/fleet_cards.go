@@ -28,6 +28,7 @@ const (
 	CardOffline     CardState = "offline"      // its node is not online
 	CardUnhealthy   CardState = "unhealthy"    // faulty or unusable for a reason other than being held
 	CardJobRun      CardState = "job_run"      // an app job run holds the whole card (ADR 0113)
+	CardWorkspace   CardState = "workspace"    // an app workspace holds the whole card (ADR 0121)
 	CardHeldOutside CardState = "held_outside" // a process outside the platform uses it, and nothing of ours serves there
 	CardAwake       CardState = "awake"        // an instance claims memory on it
 	CardAsleep      CardState = "asleep"       // only sleepers' residue is on it
@@ -35,7 +36,7 @@ const (
 )
 
 // CardStates are the states in their precedence.
-var CardStates = []CardState{CardOffline, CardUnhealthy, CardJobRun, CardHeldOutside, CardAwake, CardAsleep, CardFree}
+var CardStates = []CardState{CardOffline, CardUnhealthy, CardJobRun, CardWorkspace, CardHeldOutside, CardAwake, CardAsleep, CardFree}
 
 // State is the card's state on a node that is online or not.
 func (c FleetCard) State(online bool) CardState {
@@ -48,6 +49,9 @@ func (c FleetCard) State(online bool) CardState {
 		// The run's own processes are on the card; it is the run's, not
 		// a deployment's and not someone else's outside the platform.
 		return CardJobRun
+	case c.Workspace != "":
+		// Likewise the workspace's own processes.
+		return CardWorkspace
 	case c.HeldOutside && c.AwakeBytes <= 0:
 		// A held card our instances serve on - partitions beside the
 		// holders (ADR 0068), or work an operator allowed - is serving.
@@ -77,8 +81,10 @@ type FleetCard struct {
 	Unhealthy bool
 	Switching bool
 	Occupants []FleetOccupant
-	// JobRun is the job run holding the whole card, "" for none.
-	JobRun string
+	// JobRun is the job run holding the whole card, "" for none; Workspace
+	// the workspace holding it (ADR 0121), "" for none.
+	JobRun    string
+	Workspace string
 }
 
 // FleetDeployment is what the overview names a deployment by.
@@ -174,7 +180,7 @@ type fleetCharge struct {
 	byNode map[uint][]store.Instance
 	// jobs are the cards job runs hold, by node and index
 	// (store.JobRunCardsByNode); the caller reads them once for the fleet.
-	jobs     map[uint]map[int]string
+	jobs     map[uint]map[int]store.CardHolder
 	residue  *residues
 	sleeper  func(*store.Instance) bool
 	reported func(*store.Instance) int
@@ -253,7 +259,7 @@ func NodeCards(st *store.Store, node *store.Node) ([]FleetCard, error) {
 // nodeCards charges a node's instances (rows) to its cards - the arithmetic
 // of the ledger, allocateInstances and occupantsOf - with what a card shows
 // besides.
-func nodeCards(st *store.Store, node *store.Node, rows []store.Instance, jobs map[int]string, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) int) []FleetCard {
+func nodeCards(st *store.Store, node *store.Node, rows []store.Instance, jobs map[int]store.CardHolder, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) int) []FleetCard {
 	allocations := chargeJobRuns(node, allocateInstances(st, node, rows, ledgerView{}, residue, sleeper), jobs)
 	occupants := occupantsOf(st, node, rows, residue, sleeper)
 	cards := make([]FleetCard, 0, len(node.GPUs))
@@ -266,7 +272,7 @@ func nodeCards(st *store.Store, node *store.Node, rows []store.Instance, jobs ma
 			Index: gpu.Index, Name: gpu.Name, MemoryBytes: gpu.MemoryTotal,
 			AwakeBytes: alloc.AllocatedBytes, SleepingBytes: alloc.SleepingBytes, HeldOutside: gpu.HeldOutsidePlatform(),
 			Unhealthy: !gpu.CanTakeWork() && !gpu.HeldOutsidePlatform(),
-			JobRun:    alloc.JobRun,
+			JobRun:    alloc.JobRun, Workspace: alloc.Workspace,
 		}
 		for _, o := range occupants[gpu.Index] {
 			card.Occupants = append(card.Occupants, FleetOccupant{

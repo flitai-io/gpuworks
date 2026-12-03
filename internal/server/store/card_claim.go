@@ -7,15 +7,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrCardHeldByJobRun: an instance was to be created on a card a job run
-// holds. The placement that chose the card read the ledger before the run
-// claimed it; the next placement sees the claim.
-var ErrCardHeldByJobRun = errors.New("a job run holds one of the instance's cards")
+// ErrCardHeldByJobRun: an instance was to be created on a card a job run or
+// a workspace holds (the claim table holds both, ADR 0121). The placement
+// that chose the card read the ledger before the claim; the next placement
+// sees it.
+var ErrCardHeldByJobRun = errors.New("a job run or workspace holds one of the instance's cards")
 
 // refuseJobRunCards fails the creation of an instance on a card a job run
-// holds, inside the transaction that creates it: a job run's claim checks
-// the instances in its own transaction, so the two never both commit on
-// one card. One indexed read of the node's held cards
+// or a workspace holds, inside the transaction that creates it: their
+// claims check the instances in their own transactions, so the two never
+// both commit on one card. One indexed read of the node's held cards
 // (idx_app_job_run_cards_held), none for an instance without cards.
 func refuseJobRunCards(tx *gorm.DB, nodeID uint, gpuIndexes string) error {
 	if gpuIndexes == "" || nodeID == 0 {
