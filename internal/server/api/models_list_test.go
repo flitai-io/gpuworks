@@ -50,7 +50,7 @@ func newModelListFixture(t *testing.T) modelListFixture {
 		WeightBytes: 2 << 30, OriginUpdatedAt: &updated,
 		Operations: `[{"type":"openai.embeddings","endpoint":"/v1/embeddings"}]`})
 	must(err)
-	_, err = st.UpsertModel(&store.Model{Source: "local", SourceID: "/models/tiny", Name: "tiny"})
+	_, err = st.UpsertModel(&store.Model{Source: "local", SourceID: "/models/tiny", Name: "tiny", AppInstanceID: "app-0123456789ab", AppJobRunID: "jobrun-0123456789ab"})
 	must(err)
 	for _, mf := range []store.ModelFile{
 		{ModelID: qwen.ID, NodeID: a.ID, State: proto.MFPresent, Path: "/m/q", SizeBytes: 100, Downloaded: 100},
@@ -163,7 +163,7 @@ func TestModelListWithoutPageKeepsThePresenceList(t *testing.T) {
 
 func TestModelPageRejectsUnknownFilters(t *testing.T) {
 	f := newModelListFixture(t)
-	for _, query := range []string{"page=1&source_id=a,", "page=1&source=github", "page=1&operation=openai.chatt", "page=1&sort=arch", "page=1&page_size=500"} {
+	for _, query := range []string{"page=1&source_id=a,", "page=1&source=github", "page=1&registered_by=user", "page=1&operation=openai.chatt", "page=1&sort=arch", "page=1&page_size=500"} {
 		rec := httptest.NewRecorder()
 		f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models?"+query, nil))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"LIST_`) {
@@ -200,6 +200,24 @@ func TestModelOperationFilterMatchesCaseWithoutPaging(t *testing.T) {
 		var rows []dto.Model
 		if err := unmarshalList(rec.Body.Bytes(), &rows); rec.Code != http.StatusOK || err != nil || len(rows) != 1 || rows[0].SourceID != "Qwen/Qwen3-8B" {
 			t.Fatalf("%s status=%d body=%s err=%v", query, rec.Code, rec.Body.String(), err)
+		}
+	}
+}
+
+// registered_by=app keeps the models an app instance registered, with their
+// provenance; paged or not.
+func TestModelListFiltersTheModelsAppsRegistered(t *testing.T) {
+	f := newModelListFixture(t)
+	for _, query := range []string{"registered_by=app", "page=1&registered_by=app"} {
+		rec := httptest.NewRecorder()
+		f.handler.listModels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models?"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", query, rec.Code, rec.Body.String())
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `"name":"tiny"`) || strings.Contains(body, `"name":"bge-m3"`) || strings.Contains(body, `"name":"Qwen3-8B"`) ||
+			!strings.Contains(body, `"app":{"instance_id":"app-0123456789ab","job_run_id":"jobrun-0123456789ab"}`) {
+			t.Fatalf("%s = %s", query, body)
 		}
 	}
 }

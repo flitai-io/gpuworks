@@ -56,9 +56,14 @@ func catalogDTO(app approw.App, spec *appspec.Spec, instances int) dto.AppCatalo
 
 func jobDTO(svc *appspec.Service) dto.AppJob {
 	j := svc.Job
-	return dto.AppJob{Name: svc.Name, Title: text(j.Title), Description: text(j.Description), GPUs: j.GPUs.Min,
+	out := dto.AppJob{Name: svc.Name, Title: text(j.Title), Description: text(j.Description), GPUs: j.GPUs.Min,
 		GPUVendors: append([]string{}, j.GPUs.Vendors...), GPUMinMemoryGiB: j.GPUs.MinMemoryGiB, Privileged: svc.Privileged,
-		Params: paramsDTO(j.Params)}
+		Params: paramsDTO(j.Params), CancelGraceSeconds: j.CancelGraceSeconds, RDMA: j.RDMA, Gateway: svc.Gateway, Calls: svc.Calls,
+		Platform: append([]string{}, svc.Platform...)}
+	if out.CancelGraceSeconds <= 0 {
+		out.CancelGraceSeconds = proto.DefaultAppJobCancelGrace
+	}
+	return out
 }
 
 // paramsDTO are declared parameters (a job's, a page's) on the wire.

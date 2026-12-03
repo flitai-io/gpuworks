@@ -421,9 +421,14 @@ func TestJobRunReadsUseIndexes(t *testing.T) {
 		{"SELECT count(*) FROM app_job_runs WHERE instance_id = ? AND created_via = ? AND state IN (?, ?)", []any{"app-1", "app", "pending", "running"}, "app_job_runs"},
 		{"SELECT * FROM app_job_run_checks WHERE node_id = ? AND gpu_index IS NOT NULL ORDER BY created_at DESC, run_id DESC, node_rank, seq LIMIT 500", []any{1}, "idx_app_job_run_checks_node"},
 		{"SELECT * FROM app_grants WHERE app IN (?) ORDER BY app, capability", []any{"notes"}, "sqlite_autoindex_app_grants_1"},
+		// A group's verdicts: its runs by the group index, their results by primary key.
+		{"SELECT r.run_id, r.verdict FROM app_job_run_results AS r JOIN app_job_runs AS j ON j.id = r.run_id " +
+			"WHERE j.instance_id = ? AND j.group_name = ? AND j.state IN (?, ?, ?) AND r.verdict <> ''",
+			[]any{"app-1", "g", "succeeded", "failed", "canceled"}, "idx_app_job_runs_group"},
 	} {
 		got := plan(tc.query, tc.args...)
-		if !strings.Contains(got, tc.want) || strings.Contains(got, "SCAN app_job_runs") || strings.Contains(got, "SCAN app_job_run_checks") {
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "SCAN app_job_runs") || strings.Contains(got, "SCAN app_job_run_checks") ||
+			strings.Contains(got, "SCAN r") {
 			t.Fatalf("%s: plan %q, want %s", tc.query, got, tc.want)
 		}
 	}

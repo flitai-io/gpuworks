@@ -112,17 +112,22 @@ func modelHasOperation(m dto.Model, types map[string]bool) bool {
 // serve a template's weight source.
 type modelListFilter struct {
 	sources, operations, sourceIDs map[string]bool
+	// byApp keeps only the models an app instance registered
+	// (registered_by=app).
+	byApp bool
 }
 
 func (f modelListFilter) matches(m dto.Model) bool {
 	return (len(f.sources) == 0 || f.sources[m.Source]) &&
 		modelHasOperation(m, f.operations) &&
-		(len(f.sourceIDs) == 0 || f.sourceIDs[strings.ToLower(m.SourceID)])
+		(len(f.sourceIDs) == 0 || f.sourceIDs[strings.ToLower(m.SourceID)]) &&
+		(!f.byApp || m.App != nil)
 }
 
 // modelPage answers a paged GET /models: q (a substring of the name, source
 // id or revision), source, operation and source_id (comma separated
-// alternatives) and
+// alternatives), registered_by (app: the models app instances registered)
+// and
 // sort cut every model before the page is taken. A row carries the presence
 // summary instead of the per-location list and no README; GET /models/{id}
 // has both. The summary always covers every model.
@@ -191,6 +196,11 @@ func parseModelListQuery(r *http.Request) (listQuery, modelListFilter, listSort,
 		operations[string(definition.Type)] = true
 	}
 	filter.operations = operations
+	by, err := listValues(r, "registered_by", []string{"app"})
+	if err != nil {
+		return query, filter, listSort{}, err
+	}
+	filter.byApp = by["app"]
 	ids, err := listValues(r, "source_id", nil)
 	if err != nil {
 		return query, filter, listSort{}, err

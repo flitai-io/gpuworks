@@ -107,13 +107,14 @@ func TestAppJobOptionsWire(t *testing.T) {
 	want := `{"job":{"name":"soak","title":{"en":"Soak","zh":"浸泡"},"description":{"en":"","zh":""},"gpus":2,"gpu_vendors":[],"gpu_min_memory_gib":0,"privileged":false,"params":[` +
 		`{"name":"SECONDS","type":"int","default":"60","required":true,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":10,"max":null,"options":[]},` +
 		`{"name":"MODE","type":"enum","default":"fast","required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":["fast","slow"]},` +
-		`{"name":"TAG","type":"string","default":null,"required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}]},` +
+		`{"name":"TAG","type":"string","default":null,"required":false,"title":{"en":"","zh":""},"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}],` +
+		`"cancel_grace_seconds":30,"rdma":false,"gateway":false,"calls":false,"platform":[]},` +
 		`"gpus_min":2,"gpus_optional":false,"nodes_min":1,"nodes_max":1,"network_groups":[],` +
 		`"nodes":[{"node_uuid":"` + r.node.UUID + `","node_name":"apps-host","eligible":true,"reason":"","cards":[` +
 		`{"index":0,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""},{"index":1,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""},` +
 		`{"index":2,"name":"L40S","memory_bytes":51539607552,"eligible":true,"reason":""}],` +
-		`"multi_node_reason":"","network_groups":[],"missing_models":[]}],"model_params":[],` +
-		`"wait":{"max_timeout_seconds":86400,"max_per_instance":32,"max_platform":1000,"waiting_instance":0,"waiting_platform":0},` +
+		`"multi_node_reason":"","network_groups":[],"missing_models":[],"wait_eligible":true}],"model_params":[],` +
+		`"wait":{"max_timeout_seconds":86400,"default_timeout_seconds":3600,"max_per_instance":32,"max_platform":1000,"waiting_instance":0,"waiting_platform":0,"full":[]},` +
 		`"cancel_grace_seconds":30}` + "\n"
 	if rec.Body.String() != want {
 		t.Fatalf("options =\n%s\nwant\n%s", rec.Body, want)
@@ -411,11 +412,11 @@ func TestAppJobRunDTOWire(t *testing.T) {
 		Nodes: []dto.AppJobNodeOption{{NodeUUID: "n1", NodeName: "gpu-1", Reason: "model", Eligible: false, Cards: []dto.AppJobCard{}, MultiNodeReason: "vendor",
 			NetworkGroups: []string{"network-7"}, MissingModels: []string{"BASE"}}},
 		ModelParams: []dto.AppJobModelParam{{Param: "BASE", Required: true, Models: []dto.AppJobModelRef{{ID: 7, Name: "qwen"}}}},
-		Wait:        dto.AppJobWaitLimits{MaxTimeoutSeconds: 86400, MaxPerInstance: 32, MaxPlatform: 1000, WaitingInstance: 1, WaitingPlatform: 4}, CancelGraceSeconds: 120})
+		Wait:        dto.AppJobWaitLimits{MaxTimeoutSeconds: 86400, DefaultTimeoutSeconds: 3600, MaxPerInstance: 32, MaxPlatform: 1000, WaitingInstance: 1, WaitingPlatform: 4, Full: []string{}}, CancelGraceSeconds: 120})
 	if !strings.Contains(string(opts), `"gpus_min":0,"gpus_optional":false,"nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
-		`"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":false,"reason":"model","cards":[],"multi_node_reason":"vendor","network_groups":["network-7"],"missing_models":["BASE"]}],`+
+		`"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":false,"reason":"model","cards":[],"multi_node_reason":"vendor","network_groups":["network-7"],"missing_models":["BASE"],"wait_eligible":false}],`+
 		`"model_params":[{"param":"BASE","required":true,"title":{"en":"","zh":""},"models":[{"id":7,"name":"qwen"}]}],`+
-		`"wait":{"max_timeout_seconds":86400,"max_per_instance":32,"max_platform":1000,"waiting_instance":1,"waiting_platform":4},"cancel_grace_seconds":120}`) {
+		`"wait":{"max_timeout_seconds":86400,"default_timeout_seconds":3600,"max_per_instance":32,"max_platform":1000,"waiting_instance":1,"waiting_platform":4,"full":[]},"cancel_grace_seconds":120}`) {
 		t.Fatalf("options wire = %s", opts)
 	}
 }

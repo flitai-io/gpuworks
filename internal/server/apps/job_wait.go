@@ -309,7 +309,7 @@ func failureOf(err error) *dto.AppJobRunFailure {
 
 // waitLimits are a job options' wait bounds and how many runs wait now.
 func waitLimits(js JobStore, instanceID string) (dto.AppJobWaitLimits, error) {
-	out := dto.AppJobWaitLimits{MaxTimeoutSeconds: approw.MaxWaitSeconds, MaxPerInstance: approw.MaxWaitingRunsPerInstance, MaxPlatform: approw.MaxWaitingRuns}
+	out := dto.AppJobWaitLimits{MaxTimeoutSeconds: approw.MaxWaitSeconds, DefaultTimeoutSeconds: approw.DefaultWaitSeconds, MaxPerInstance: approw.MaxWaitingRunsPerInstance, MaxPlatform: approw.MaxWaitingRuns}
 	runs, err := js.WaitingAppJobRuns(approw.MaxWaitingRuns)
 	if err != nil {
 		return out, err
@@ -319,6 +319,13 @@ func waitLimits(js JobStore, instanceID string) (dto.AppJobWaitLimits, error) {
 		if r.InstanceID == instanceID {
 			out.WaitingInstance++
 		}
+	}
+	out.Full = []string{}
+	if out.WaitingInstance >= out.MaxPerInstance {
+		out.Full = append(out.Full, approw.WaitScopeInstance)
+	}
+	if out.WaitingPlatform >= out.MaxPlatform {
+		out.Full = append(out.Full, approw.WaitScopePlatform)
 	}
 	return out, nil
 }

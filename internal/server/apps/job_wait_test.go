@@ -308,7 +308,7 @@ func TestJobRunWireCarriesWaitProgressGraceModels(t *testing.T) {
 	}
 	opts, _ := r.svc.JobOptions(t.Context(), inst.ID, "burn")
 	raw, _ = json.Marshal(opts)
-	for _, want := range []string{`"model_params":[]`, `"wait":{"max_timeout_seconds":86400,"max_per_instance":32,"max_platform":1000,`, `"cancel_grace_seconds":30`, `"missing_models":[]`} {
+	for _, want := range []string{`"model_params":[]`, `"wait":{"max_timeout_seconds":86400,"default_timeout_seconds":3600,"max_per_instance":32,"max_platform":1000,`, `"cancel_grace_seconds":30`, `"missing_models":[]`} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("options lack %s: %s", want, raw)
 		}
@@ -371,5 +371,34 @@ func TestAWaitingRunSurvivesAnUpgradeWithItsVersion(t *testing.T) {
 	r.svc.passWaiting(time.Now())
 	if got, _ := r.svc.JobRun(t.Context(), doomed.ID); got.State != proto.AppJobFailed || got.Failure == nil || got.Failure.Code != proto.ErrorAppJobContentChanged {
 		t.Fatalf("a waiting run whose version is gone = %+v", got)
+	}
+}
+
+// The form's dictionary says where a waiting run may go: a node short of
+// idle cards takes one (wait_eligible) though it cannot take a run now; a
+// node whose agent runs no jobs takes neither. No cap is reached here.
+func TestJobOptionsSayWhereARunMayWait(t *testing.T) {
+	r, inst, _ := burnRig(t)
+	if _, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(map[string]string{"NOTE": "x"}, r.a.UUID, 0, 1, 2), 0); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := r.svc.JobOptions(t.Context(), inst.ID, "burn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range opts.Nodes {
+		switch node.NodeUUID {
+		case r.a.UUID:
+			if node.Eligible || node.Reason != jobNodeCards || !node.WaitEligible {
+				t.Fatalf("a node short of idle cards = %+v", node)
+			}
+		case r.b.UUID:
+			if node.Eligible || node.WaitEligible {
+				t.Fatalf("a node that runs no jobs = %+v", node)
+			}
+		}
+	}
+	if opts.Wait.Full == nil || len(opts.Wait.Full) != 0 {
+		t.Fatalf("full = %#v", opts.Wait.Full)
 	}
 }

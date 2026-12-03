@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
@@ -49,7 +50,13 @@ func (s *Service) jobRunGroup(instanceID, group string) (dto.AppJobRunGroup, err
 		return dto.AppJobRunGroup{}, err
 	}
 	out := dto.AppJobRunGroup{Group: g.Name, InstanceID: instanceID, Counts: g.Counts,
-		FirstCreatedAt: g.FirstCreated, LastCreatedAt: g.LastCreated, LastFinishedAt: g.LastFinished}
+		FirstCreatedAt: g.FirstCreated, LastCreatedAt: g.LastCreated, LastFinishedAt: g.LastFinished, Verdicts: map[string]int{}}
+	verdicts := make([]string, 0, len(g.Verdicts))
+	for verdict, n := range g.Verdicts {
+		out.Verdicts[verdict] = n
+		verdicts = append(verdicts, verdict)
+	}
+	out.Verdict = appspec.WorstVerdict(verdicts...)
 	for state, n := range g.Counts {
 		out.Total += n
 		if !proto.AppJobRunFinal(state) {
@@ -116,11 +123,15 @@ func (s *Service) cancelJobRunGroup(instanceID, group string) (dto.AppJobRunGrou
 }
 
 // groupMarker is an opaque string that changes whenever the summary does:
-// its counts and its first, last and last finished times.
+// its counts, its verdict counts and its first, last and last finished
+// times.
 func groupMarker(g dto.AppJobRunGroup) string {
 	states := make([]string, 0, len(g.Counts))
 	for state, n := range g.Counts {
 		states = append(states, fmt.Sprintf("%s=%d", state, n))
+	}
+	for verdict, n := range g.Verdicts {
+		states = append(states, fmt.Sprintf("verdict:%s=%d", verdict, n))
 	}
 	sort.Strings(states)
 	finished := ""

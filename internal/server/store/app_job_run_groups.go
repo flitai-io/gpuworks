@@ -5,6 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
@@ -104,6 +105,39 @@ func (s *Store) AppJobRunGroup(instanceID, group string) (approw.JobRunGroup, er
 			at := r.FinishedAt.UTC()
 			out.LastFinished = &at
 		}
+	}
+	verdicts, err := groupVerdicts(s.reader(), instanceID, group)
+	if err != nil {
+		return approw.JobRunGroup{}, err
+	}
+	out.Verdicts = verdicts
+	return out, nil
+}
+
+// groupVerdicts counts the ended runs of a group by their result's verdict
+// (a run's is the worst of its ranks' taken files; a run that reported none
+// is not counted): one walk of idx_app_job_runs_group joined to the results
+// by their primary key.
+func groupVerdicts(db *gorm.DB, instanceID, group string) (map[string]int, error) {
+	var rows []struct {
+		RunID   string
+		Verdict string
+	}
+	err := db.Table("app_job_run_results AS r").Select("r.run_id, r.verdict").
+		Joins("JOIN app_job_runs AS j ON j.id = r.run_id").
+		Where("j.instance_id = ? AND j.group_name = ? AND j.state IN ? AND r.verdict <> ''", instanceID, group,
+			[]string{proto.AppJobSucceeded, proto.AppJobFailed, proto.AppJobCanceled}).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	byRun := map[string]string{}
+	for _, r := range rows {
+		byRun[r.RunID] = appspec.WorstVerdict(byRun[r.RunID], r.Verdict)
+	}
+	out := map[string]int{}
+	for _, v := range byRun {
+		out[v]++
 	}
 	return out, nil
 }

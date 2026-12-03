@@ -76,6 +76,10 @@ type AppJobNodeOption struct {
 	// cannot read ([] when none, or none was chosen); with any, Eligible is
 	// false and Reason "model".
 	MissingModels []string `json:"missing_models"`
+	// WaitEligible says a run that waits for its cards may be placed here:
+	// the node can take a run now, or lacks only idle cards (reason
+	// "cards"), which a wait waits for.
+	WaitEligible bool `json:"wait_eligible"`
 }
 
 // AppJobCard is one idle card: its device index on the node, its model and
@@ -177,15 +181,19 @@ type AppJobModelRef struct {
 	Name string `json:"name"`
 }
 
-// AppJobWaitLimits are the bounds of a run's wait: the longest wait, how
-// many runs may wait per instance and on the platform, and how many wait
-// now on each.
+// AppJobWaitLimits are the bounds of a run's wait: the longest wait, the
+// wait a form starts with, how many runs may wait per instance and on the
+// platform, and how many wait now on each.
 type AppJobWaitLimits struct {
-	MaxTimeoutSeconds int `json:"max_timeout_seconds"`
-	MaxPerInstance    int `json:"max_per_instance"`
-	MaxPlatform       int `json:"max_platform"`
-	WaitingInstance   int `json:"waiting_instance"`
-	WaitingPlatform   int `json:"waiting_platform"`
+	MaxTimeoutSeconds     int `json:"max_timeout_seconds"`
+	DefaultTimeoutSeconds int `json:"default_timeout_seconds"`
+	MaxPerInstance        int `json:"max_per_instance"`
+	MaxPlatform           int `json:"max_platform"`
+	WaitingInstance       int `json:"waiting_instance"`
+	WaitingPlatform       int `json:"waiting_platform"`
+	// Full are the caps reached now (instance, platform; [] when a run may
+	// wait): a run started with a wait would be refused APP_JOB_WAIT_LIMIT.
+	Full []string `json:"full"`
 }
 
 // AppJobRankPlacement is where one rank of a run goes: its node and the
@@ -368,6 +376,11 @@ type AppJobRunGroup struct {
 	FirstCreatedAt time.Time      `json:"first_created_at"`
 	LastCreatedAt  time.Time      `json:"last_created_at"`
 	LastFinishedAt *time.Time     `json:"last_finished_at"`
+	// Verdict is the worst result verdict of the group's ended runs (pass,
+	// warn, fail; "" when none reported a result), Verdicts how many ended
+	// runs reported each ({} for none).
+	Verdict  string         `json:"verdict"`
+	Verdicts map[string]int `json:"verdicts"`
 	// Marker changes whenever the summary does (an opaque string): the
 	// platform API's long poll (?since=<marker>&wait_seconds=N) answers
 	// once it differs.

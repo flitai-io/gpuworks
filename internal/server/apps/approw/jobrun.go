@@ -342,6 +342,9 @@ type JobRunGroup struct {
 	FirstCreated time.Time
 	LastCreated  time.Time
 	LastFinished *time.Time
+	// Verdicts counts the group's ended runs by their result's verdict
+	// (appspec.Verdict*); a run that reported no result is not counted.
+	Verdicts map[string]int
 }
 
 // Errors of the job run store methods; errors.Is tells them apart.

@@ -64,10 +64,13 @@ func TestAppJobRunWithResultWire(t *testing.T) {
 func TestAppJobRunGroupWire(t *testing.T) {
 	appWire[AppJobRunGroup](t, `{"group":"suite-1","instance_id":"app-0123456789ab","total":3,"active":1,`+
 		`"counts":{"pending":1,"succeeded":2},"first_created_at":"2026-12-01T00:00:00Z","last_created_at":"2026-12-01T00:01:00Z",`+
-		`"last_finished_at":null,"marker":"0a1b2c3d4e5f6071"}`)
+		`"last_finished_at":null,"verdict":"","verdicts":{},"marker":"0a1b2c3d4e5f6071"}`)
+	appWire[AppJobRunGroup](t, `{"group":"suite-2","instance_id":"app-0123456789ab","total":3,"active":0,`+
+		`"counts":{"failed":1,"succeeded":2},"first_created_at":"2026-12-01T00:00:00Z","last_created_at":"2026-12-01T00:01:00Z",`+
+		`"last_finished_at":"2026-12-01T00:02:00Z","verdict":"fail","verdicts":{"fail":1,"pass":1},"marker":"0a1b2c3d4e5f6072"}`)
 	appWire[AppJobRunGroupCancel](t, `{"canceled":["jobrun-0123456789ab"],"group":{"group":"g","instance_id":"app-0123456789ab",`+
 		`"total":1,"active":1,"counts":{"canceling":1},"first_created_at":"2026-12-01T00:00:00Z","last_created_at":"2026-12-01T00:00:00Z",`+
-		`"last_finished_at":"2026-12-01T00:02:00Z","marker":"ffeeddccbbaa9988"}}`)
+		`"last_finished_at":"2026-12-01T00:02:00Z","verdict":"","verdicts":{},"marker":"ffeeddccbbaa9988"}}`)
 }
 
 func TestAppNodeJobResultsWire(t *testing.T) {

@@ -50,7 +50,8 @@ func TestAppCatalogEntryWire(t *testing.T) {
 		`"jobs":[{"name":"convert","title":{"en":"Convert","zh":"转换"},"description":{"en":"","zh":""},"gpus":0,`+
 		`"gpu_vendors":["nvidia"],"gpu_min_memory_gib":40,"privileged":true,`+
 		`"params":[{"name":"FORMAT","type":"enum","default":"jsonl","required":true,"title":{"en":"Format","zh":"格式"},`+
-		`"description":{"en":"","zh":""},"min":null,"max":null,"options":["jsonl","csv"]}]}],`+
+		`"description":{"en":"","zh":""},"min":null,"max":null,"options":["jsonl","csv"]}],`+
+		`"cancel_grace_seconds":120,"rdma":true,"gateway":true,"calls":false,"platform":["jobs","models"]}],`+
 		`"apis":[{"name":"notes","path":"/api/notes","methods":["GET","HEAD"],"title":{"en":"Notes","zh":"笔记"},"description":{"en":"","zh":""}}],`+
 		`"pages":[{"key":"note","path":"/note","title":{"en":"Note","zh":"笔记"},"description":{"en":"","zh":""},`+
 		`"params":[{"name":"id","type":"string","default":"","required":true,"title":{"en":"ID","zh":"编号"},`+

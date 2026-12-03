@@ -27,6 +27,8 @@ const (
 const (
 	MinWaitSeconds = 1
 	MaxWaitSeconds = 86400
+	// DefaultWaitSeconds is the wait a run form starts with.
+	DefaultWaitSeconds = 3600
 )
 
 // CardBusyQueued: an earlier waiting run wants the card.

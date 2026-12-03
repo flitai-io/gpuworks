@@ -181,10 +181,32 @@ func TestRunGroups(t *testing.T) {
 	if pending, _ := r.svc.JobRuns(t.Context(), inst.ID, dto.AppJobRunQuery{States: []string{proto.AppJobPending}}); len(pending) != 3 {
 		t.Fatalf("pending = %d", len(pending))
 	}
+	if g, err := r.svc.JobRunGroup(t.Context(), inst.ID, "suite-1"); err != nil || g.Verdict != "" || len(g.Verdicts) != 0 || g.Verdicts == nil {
+		t.Fatalf("a group no run of which ended = %+v %v", g, err)
+	}
 	r.report(t, r.a, ids[0], proto.AppJobSucceeded, exit(0))
 	g, err := r.svc.JobRunGroup(t.Context(), inst.ID, "suite-1")
-	if err != nil || g.Total != 2 || g.Active != 1 || g.Counts[proto.AppJobSucceeded] != 1 || g.Counts[proto.AppJobPending] != 1 || g.LastFinishedAt == nil {
+	if err != nil || g.Total != 2 || g.Active != 1 || g.Counts[proto.AppJobSucceeded] != 1 || g.Counts[proto.AppJobPending] != 1 || g.LastFinishedAt == nil ||
+		g.Verdict != "" || len(g.Verdicts) != 0 {
 		t.Fatalf("group = %+v %v", g, err)
+	}
+	// The group's verdict is the worst of its ended runs' results, with
+	// how many reported each; a run without a result is not counted.
+	for _, verdict := range []string{"warn", "pass"} {
+		req := runRequest(nil, r.a.UUID, 0)
+		req.Group = "suite-2"
+		run, err := r.svc.CreateJobRun(t.Context(), inst.ID, req, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := proto.AppJobRunStatus{ID: run.ID, State: proto.AppJobSucceeded, ExitCode: exit(0), ResultFile: []byte(`{"schema":1,"verdict":"` + verdict + `"}`)}
+		if err := r.st.ApplyAppJobRunStatuses([]approw.JobRunReport{{NodeID: r.a.ID, Status: st}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _ := r.svc.JobRunGroup(t.Context(), inst.ID, "suite-2")
+	if before.Verdict != "warn" || !reflect.DeepEqual(before.Verdicts, map[string]int{"warn": 1, "pass": 1}) {
+		t.Fatalf("suite-2 = %+v", before)
 	}
 	canceled, err := r.svc.CancelJobRunGroup(t.Context(), inst.ID, "suite-1")
 	if err != nil || !reflect.DeepEqual(canceled.Canceled, []string{ids[1]}) || canceled.Group.Active != 1 {

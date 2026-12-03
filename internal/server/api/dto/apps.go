@@ -322,6 +322,17 @@ type AppJob struct {
 	GPUMinMemoryGiB int           `json:"gpu_min_memory_gib"`
 	Privileged      bool          `json:"privileged"`
 	Params          []AppJobParam `json:"params"`
+	// CancelGraceSeconds is the job's time between SIGTERM and SIGKILL
+	// when a run is canceled (its declared cancel_grace_seconds, else the
+	// default). RDMA says its containers get the node's RDMA devices.
+	// Gateway, Calls and Platform are what its runs reach through their
+	// node endpoint: the inference gateway, other apps' APIs, and these
+	// platform APIs (jobs, models; [] for none).
+	CancelGraceSeconds int      `json:"cancel_grace_seconds"`
+	RDMA               bool     `json:"rdma"`
+	Gateway            bool     `json:"gateway"`
+	Calls              bool     `json:"calls"`
+	Platform           []string `json:"platform"`
 }
 
 // AppJobParam is one parameter of a job. Type is string, int, number, bool

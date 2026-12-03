@@ -260,6 +260,7 @@ func (s *Service) JobOptionsWith(ctx context.Context, instanceID, job string, ch
 			opt.Cards, opt.Reason = jobCardOptions(svc.Job.GPUs, cards)
 		}
 		opt.Eligible = opt.Reason == ""
+		opt.WaitEligible = opt.Eligible || opt.Reason == jobNodeCards
 		out.Nodes = append(out.Nodes, opt)
 	}
 	if err := s.rankOptions(svc, &out, nodes); err != nil {

@@ -94,6 +94,7 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 		if res := runResult(run); res != nil {
 			t.Result = res
 		}
+		t.Progress = runProgress(run)
 		t.Actions = []string{dto.TaskActionOpen}
 		switch {
 		case proto.AppJobRunFinal(run.State):
@@ -110,6 +111,20 @@ func (p jobRunTasks) List(_ context.Context, q tasks.Query) ([]tasks.Row, error)
 		rows = append(rows, row)
 	}
 	return tasks.SortRows(rows, q.Limit, false), nil
+}
+
+// runProgress is the progress a running run's rank 0 last wrote, as the
+// task center shows it (steps of a total), nil when the run is not running
+// or its job wrote no step with a total. The rank rows carry it: no read.
+func runProgress(run approw.JobRun) *dto.TaskProgress {
+	if (run.State != proto.AppJobRunning && run.State != proto.AppJobCanceling) || len(run.Ranks) == 0 {
+		return nil
+	}
+	p := run.Ranks[0].Progress
+	if p == nil || p.Step == nil || p.Total == nil || *p.Total <= 0 {
+		return nil
+	}
+	return &dto.TaskProgress{Done: *p.Step, Total: *p.Total, Unit: "steps"}
 }
 
 // runResult is a run's result as the task center shows it: the verdict and

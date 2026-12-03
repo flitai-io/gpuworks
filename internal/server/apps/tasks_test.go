@@ -231,3 +231,47 @@ func TestJobRunTasksCarryGroupCreatorAndResult(t *testing.T) {
 		t.Fatal("job runs are a grouped kind that checks group names")
 	}
 }
+
+// A running run's task row carries the steps its job's progress file last
+// reported; a run that ended, or whose file gives no total, carries none.
+func TestJobRunTasksCarryTheProgressOfARunningRun(t *testing.T) {
+	r, inst, _ := burnRig(t)
+	run, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 0), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := r.svc.CreateJobRun(t.Context(), inst.ID, runRequest(nil, r.a.UUID, 1), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports := []approw.JobRunReport{
+		{NodeID: r.a.ID, Status: proto.AppJobRunStatus{ID: run.ID, State: proto.AppJobRunning, ProgressFile: []byte(`{"schema":1,"step":30,"total":120}`)}},
+		{NodeID: r.a.ID, Status: proto.AppJobRunStatus{ID: other.ID, State: proto.AppJobRunning, ProgressFile: []byte(`{"schema":1,"step":30}`)}},
+	}
+	if err := r.st.ApplyAppJobRunStatuses(reports); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := r.svc.JobRunTasks().List(t.Context(), tasks.Query{Caller: tasks.Caller{Admin: true}, Since: time.Now().Add(-time.Hour), Limit: 10})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows = %+v %v", rows, err)
+	}
+	for _, row := range rows {
+		switch row.Task.ID {
+		case run.ID:
+			if p := row.Task.Progress; p == nil || p.Done != 30 || p.Total != 120 || p.Unit != "steps" {
+				t.Fatalf("progress = %+v", p)
+			}
+		case other.ID:
+			if row.Task.Progress != nil {
+				t.Fatalf("progress without a total = %+v", row.Task.Progress)
+			}
+		}
+	}
+	r.report(t, r.a, run.ID, proto.AppJobSucceeded, exit(0))
+	rows, _ = r.svc.JobRunTasks().List(t.Context(), tasks.Query{Caller: tasks.Caller{Admin: true}, Since: time.Now().Add(-time.Hour), Limit: 10})
+	for _, row := range rows {
+		if row.Task.ID == run.ID && row.Task.Progress != nil {
+			t.Fatalf("an ended run's progress = %+v", row.Task.Progress)
+		}
+	}
+}
