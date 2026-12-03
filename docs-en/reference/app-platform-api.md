@@ -1,6 +1,6 @@
 # The Platform API for Apps
 
-An app's service (a resident service or a job) that declares `x-gpuworks.platform`, and that an administrator granted the matching permission, can act for **its own instance** through the platform API: start job runs (`jobs`), register models (`models`), and create and manage workspaces (`workspaces`). This page is the complete reference of the platform API; declaring and granting it is described in [App format: platform API](app-format.md#平台-api), what administrators see and do in [Install apps and run instances](../how-to/run-apps.md#工作空间), and the design in [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md) and [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md).
+An app's service (a resident service or a job) that declares `x-gpuworks.platform`, and that an administrator granted the matching permission, can act for **its own instance** through the platform API: start job runs (`jobs`), register models (`models`), create and manage workspaces (`workspaces`), deploy models (`deployments`), benchmark deployments (`benchmarks`), and read the directory of models and deployments (`read`). This page is the complete reference of the platform API; declaring and granting it is described in [App format: platform API](app-format.md#平台-api), what administrators see and do in [Install apps and run instances](../how-to/run-apps.md#工作空间), and the design in [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md), [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md) and [ADR 0122](../adr/0122-orchestration-is-an-app-over-the-platform-api.md).
 
 ## Address, Token and Members
 
@@ -18,12 +18,15 @@ Every route is below `$GPUWORKS_PLATFORM_URL/v1/` and every request carries `Aut
 | `jobs` | `platform.jobs` | `nodes`, `job-options`, `job-runs…`, `job-run-groups…` | 403 `APP_PLATFORM_NOT_PERMITTED` |
 | `models` | `platform.models` | `models…` | 403 `APP_PLATFORM_MODELS_NOT_PERMITTED` |
 | `workspaces` | `platform.workspaces` | `workspaces…` | 403 `APP_PLATFORM_WORKSPACES_NOT_PERMITTED` |
+| `deployments` | `platform.deployments` | `deployments…` | 403 `APP_PLATFORM_MEMBER_NOT_PERMITTED` (`name`, `member`) |
+| `benchmarks` | `platform.benchmarks` | `benchmarks…` | The same |
+| `read` | `platform.read` | `directory/…` | The same |
 
 A member that is declared but was not granted by an administrator answers 403 `APP_GRANT_MISSING` (`app`, `capability`).
 
 ## Common Rules
 
-**Only your own instance.** Every request is scoped to the calling instance: other instances' job runs, models and workspaces do not exist for it (`APP_JOB_RUN_NOT_FOUND`, `APP_MODEL_NOT_FOUND`, `WORKSPACE_NOT_FOUND`).
+**Only your own instance.** Every request is scoped to the calling instance: other instances' job runs, models, workspaces, deployments and benchmarks do not exist for it (`APP_JOB_RUN_NOT_FOUND`, `APP_MODEL_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `APP_DEPLOYMENT_NOT_FOUND`, `APP_BENCHMARK_NOT_FOUND`). Only the directory (`read`) lists the whole platform's models and deployments.
 
 **On behalf of whom.** When the app acts for a signed-in user, it puts the `X-GPUWorks-Identity` it received, unchanged, into the request header `X-GPUWorks-On-Behalf-Of`. The platform verifies it with the instance's identity secret (valid for 10 minutes after it was issued) and records that account as the object's `created_by`; an invalid one answers 400 `APP_ON_BEHALF_OF_INVALID` (`reason`: `signature`, `expired`, `instance`, `subject`, `missing`; `minutes`). Without the header the object records `created_via: "app"` and no user. Opening a workspace's http port **requires** the header (the entry admits the browser as that account). The header's format is in [App format: identity header](app-format.md#身份头).
 
@@ -56,10 +59,165 @@ The fields of requests and answers, the wait rule and the cap on runs started th
 | Method and path | What it does |
 |---|---|
 | `GET models?mine=true` | The models the instance registered |
+| `GET models/{id}` | One model the instance registered |
 | `POST models` | Registers a directory of its data as a model, answers 201 |
 | `DELETE models/{id}` | Deletes a model it registered that no deployment uses (the files stay), answers 204 |
 
 Fields and errors are in [App format: registering models](app-format.md#登记模型).
+
+## Deployments (deployments)
+
+An app deploys platform models as inference services and manages **the deployments it created**: they are exactly the deployments an administrator creates in the console (the same create entry, the same rules, the same scheduling and placement), except that they record the instance that created them.
+
+| Method and path | What it does | Answer |
+|---|---|---|
+| `POST deployments` | Creates one; the body is the console's create request | 201 and the deployment |
+| `GET deployments` | The deployments the instance created, newest first, at most 64 | `{"items": [...]}` |
+| `GET deployments/{id}` | A deployment's state | The deployment |
+| `POST deployments/{id}/stop`, `POST deployments/{id}/start` | Stops, starts (no body) | The deployment |
+| `DELETE deployments/{id}` | Deletes: the node stops it first, then the record goes (its `state` is `deleting` meanwhile) | 204 |
+
+### Creating
+
+The body is what the console's "Deploy" form submits ([API reference: deployments and instances](api.md#deployments--instances部署与实例)); an unknown key answers 400 `BAD_REQUEST`. With only the model it is the console's "Deploy this model", and the server fills in the defaults:
+
+```json
+{"model_id": 12}
+```
+
+```json
+{
+  "model_id": 12,
+  "name": "qwen3-ft-0412",
+  "served_name": "qwen3-ft-0412",
+  "engine": "vllm",
+  "replicas": 1,
+  "quick_params": {"max_model_len": 8192},
+  "node_requirements": {"pool": ["inference"]}
+}
+```
+
+| Field | When omitted |
+|---|---|
+| `model_id` | Required (400 `FIELD_INVALID`) |
+| `placement_mode` | `auto` when no node is named (`node_uuid`, `node_uuids`): the platform picks nodes and cards by the console's automatic placement |
+| `name` | `<instance name>-m<model ID>-<6 hex digits>` |
+| `served_name` | Equal to `name`; it is the model name callers use through the gateway |
+| `engine`, `image`, `template_id`… | Filled in by the console's create entry from the model and template (the default engine, an automatically chosen image) |
+
+A refused create answers the console's code and status (for example 400 `REPLICAS_NEGATIVE`, 409 `SERVED_NAME_IN_USE`, a placement failure's code). Each instance may have at most 32 deployments it created that are not being deleted (409 `APP_PLATFORM_DEPLOYMENTS_LIMIT`, `name`, `limit`). With `X-GPUWorks-On-Behalf-Of` the deployment records that account (see [On behalf of whom](#共同规则)).
+
+### The Deployment Object
+
+```json
+{
+  "id": 7,
+  "name": "qwen3-ft-0412",
+  "served_name": "qwen3-ft-0412",
+  "gateway_model": "qwen3-ft-0412",
+  "model_id": 12,
+  "model_name": "qwen3-ft",
+  "state": "running",
+  "desired_state": "active",
+  "ready": true,
+  "replicas": 1,
+  "ready_replicas": 1,
+  "console_path": "/deployments?deployment=7",
+  "created_via": "app",
+  "created_by": {"id": 1, "username": "admin"},
+  "created_at": "2026-12-03T08:00:00Z"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | The state of the console's deployment list: `pending`, `pulling`, `starting`, `running`, `offline`, `failed`, `stopped`, `deleting`, `sleeping`, `asleep` |
+| `desired_state` | The requested state: `active`, `stopped`, `deleting` |
+| `ready` | `state` is `running` and at least one replica is ready: it can be called through the gateway now |
+| `gateway_model` | The `model` of a request that calls it through the gateway (`/v1`) |
+| `console_path` | The deployment's page in the console; prefix it with `GPUWORKS_CONSOLE_URL` to make a link |
+| `created_by` | The account acted for; `null` when none |
+
+An app waiting for a deployment to become ready polls `GET deployments/{id}` (for example backing off from 2 seconds, multiplying up to 30 seconds): the platform offers no long poll or events for deployments. When `state` is `failed`, the console's deployment page has the reason.
+
+## Benchmarks (benchmarks)
+
+An app starts performance benchmarks against deployments, and reads and cancels **the ones it started**. They are the benchmarks an administrator starts in the console (the same create handler, the same execution), except that they record the instance that started them. Any deployment can be benchmarked (not only the ones it created): the directory shows them.
+
+| Method and path | What it does | Answer |
+|---|---|---|
+| `POST benchmarks` | Starts one | 202 and the benchmark |
+| `GET benchmarks` | The benchmarks the instance started, newest first, at most 64 | `{"items": [...]}` |
+| `GET benchmarks/{id}` | The state and the best measured point | The benchmark |
+| `POST benchmarks/{id}/cancel` | Cancels (one that has ended is returned as it is) | The benchmark |
+
+The body is the part of the console's benchmark request ([API reference: benchmarks](api.md#benchmarks评测)) that applies to a platform deployment:
+
+```json
+{
+  "name": "qwen3-ft-0412-perf",
+  "deployment_id": 7,
+  "dataset": {"kind": "random", "input_tokens": 512, "output_tokens": 128},
+  "mode": "grid",
+  "search": {"concurrency": [1, 4, 16]}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `name`, `deployment_id` | Required |
+| `dataset`, `mode`, `search`, `keep_detail`, `detail_cap_mb`, `tokenizer_ref`, `tokenizer_source`, `allow_conflict`, `instance_uuid` | As in the console; omitted, the console's defaults apply |
+| `load_origin` | Omitted, the platform measures the deployment's leader instance **directly** from the node it runs on; a node's UUID may be given instead. `server` (measuring through the gateway) answers 400 `FIELD_INVALID`: measuring through the gateway needs to call the gateway as a signed-in account, which an app does not have |
+
+An external address, an external key and a request priority class are not part of the request (one written answers 400 `BAD_REQUEST`). A deployment without a running leader instance answers 409 `BENCHMARK_LEADER_NOT_RUNNING`; any other refusal answers the console's code and status. Each instance may have at most 4 benchmarks it started that have not ended (409 `APP_PLATFORM_BENCHMARKS_LIMIT`, `name`, `limit`).
+
+### The Benchmark Object
+
+```json
+{
+  "id": 3,
+  "name": "qwen3-ft-0412-perf",
+  "deployment_id": 7,
+  "state": "done",
+  "failure": null,
+  "error": "",
+  "mode": "grid",
+  "points": 3,
+  "best_point": {
+    "seq": 3, "concurrency": 16, "request_rate": 0, "success": 160, "errors": 0,
+    "request_tput": 5.2, "output_tput": 665.4, "total_tput": 3327.1,
+    "p50_ttft": 210.5, "p99_ttft": 480.2, "p50_tpot": 21.3, "p99_tpot": 30.8,
+    "p50_latency": 2930.0, "p99_latency": 4120.7
+  },
+  "console_path": "/benchmarks/3",
+  "created_via": "app",
+  "created_by": null,
+  "created_at": "2026-12-03T08:05:00Z",
+  "started_at": "2026-12-03T08:05:01Z",
+  "ended_at": "2026-12-03T08:07:40Z"
+}
+```
+
+A benchmark has ended when `state` is `done`, `failed` or `canceled`. `failure` is the failure's code and parameters (`{code, params, message}`, `null` when none), `error` the English fallback. `best_point` is the measured point the benchmark's conclusion picked (`null` while there is none yet): the numbers of successful and failed requests, the throughput (requests a second, output and total tokens a second), and the latencies in milliseconds (p50 and p99 of the first token, of each output token and end to end). Every measured point and the report are on the `console_path` page.
+
+## Directory (read)
+
+Reads the platform's models and deployments, for an app to let its users choose or refer to them (an orchestration app's forms, for example). The directory lists everything an administrator sees, not only this instance's.
+
+| Method and path | What it does |
+|---|---|
+| `GET directory/models?q=&limit=` | Models: `{"items": [{"id", "name", "source_id", "nodes": [{"uuid", "name"}]}], "total", "truncated"}`; `nodes` are the nodes holding its files |
+| `GET directory/deployments?q=&limit=` | Deployments, newest first: `{"items": [{"id", "name", "served_name", "model_id", "state", "ready"}], "total", "truncated"}` |
+
+`q` is the console list's search (a substring of the name, the served name or the model name, at most 128 bytes); `limit` is 1–200, 100 by default. `total` is the number of matches, `truncated` says some matches are not listed.
+
+```json
+{"items": [{"id": 12, "name": "qwen3-ft", "source_id": "app:app-5c1d0e9a7b23/qwen3-ft", "nodes": [{"uuid": "2f6c1a9e-6d0b-4c3e-9a51-0c7d2e8b4f10", "name": "gpu-a"}]}], "total": 1, "truncated": false}
+```
+
+## Audit
+
+Creating, stopping, starting and deleting a deployment, and creating and canceling a benchmark, each write one server log line marked `audit`: the instance, the account acted for, the action (such as `deployments.create`), the object's ID, the result (`ok`, `refused`, `failed`) and the code, never the request body.
 
 ## Workspaces (workspaces)
 
@@ -450,11 +608,18 @@ Refused requests:
 
 Multi-tenancy and quotas (every object records who created it, so it can be divided by that later), fractional cards and dGPU, stopping when idle, clusters of workspaces, moving between nodes, pushing snapshots to a registry. The reasons are in [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md).
 
-<!-- translation-source-sha256: 77b3a826ed6b548b53ac1af4964816fb77f839938bea58bdd27c47aa6fd081f3 # The Platform API for Apps -->
-<!-- translation-source-sha256: f985f863604d024448814df2a1164f305e0a4735894b9ba3358a2783100ff360 ## Address, Token and Members -->
-<!-- translation-source-sha256: 4aa89107eba5a2b2054262b562160af68708845a99aa1f116b228708a8b7d0b2 ## Common Rules -->
+<!-- translation-source-sha256: bb917271415929d84712f2bc3c4b6d25ff137c04af4d5f754176fbc4815e8953 # The Platform API for Apps -->
+<!-- translation-source-sha256: 2d4c9be11196dbe285440e19834dcf7514049184f446c1831e8dab7fb0326d2a ## Address, Token and Members -->
+<!-- translation-source-sha256: bd5e7bfc966f21034a540c74a0b5307f0556fd09841513f9c7e01b77368adff7 ## Common Rules -->
 <!-- translation-source-sha256: de38f86ed4da69440e2d329b1331f44146ec54e47cd337471c50d9ce494b1893 ## Job Runs (jobs) -->
-<!-- translation-source-sha256: 9b0d5da11a24fb8d18aefb5eb4c921eb5aaaf31b5acafe9c49f9dddd91e719e6 ## Models (models) -->
+<!-- translation-source-sha256: 98e9236cc6d37420e73b63f3df4d2514eb65740fa00443c9672c7f9e909eaa3d ## Models (models) -->
+<!-- translation-source-sha256: 7f1f82e4c24d5f0bbbf63a74165bb279823d09e22dd7777f5f09721c7378ad2b ## Deployments (deployments) -->
+<!-- translation-source-sha256: b1298ad2d10d38d716d7752aab5d8d3528f10ebdc6c3d4e149b1dcc9212a8ba9 ### Creating -->
+<!-- translation-source-sha256: f9356cef1814a7fd52b83477d6e8bc25e35e4baf6b56bfd2a65cbbbd4322a057 ### The Deployment Object -->
+<!-- translation-source-sha256: 8c3efc83b26fda3e6e16519a5e6c5b0c78f9c3b5a6f04bbf6a78d9adc9a27213 ## Benchmarks (benchmarks) -->
+<!-- translation-source-sha256: 61a7f6ecf2f1dbeec9efbffab8e9001309155744b59368e0f4e1b20b73c367ff ### The Benchmark Object -->
+<!-- translation-source-sha256: 7e14f07d57bb5d1558836fe90fa303cda72fcd84f74224bf29c8207102c1a78d ## Directory (read) -->
+<!-- translation-source-sha256: 1d56e7969ca36d5ac64574b06313416e00869bf07d88ff00103bc20dae246343 ## Audit -->
 <!-- translation-source-sha256: 4c0a03b10947c265fa7110e5a75c89026f3678ed7c9c2f0cf950d441f4a9c953 ## Workspaces (workspaces) -->
 <!-- translation-source-sha256: e6b40b6488a334f20ac764c3d17f1c4034e20fc968f0d450c2cd9efe61e82901 ### States -->
 <!-- translation-source-sha256: 07192a1988a4e107b8f768dbd6d16aedcadbcb0cee37319f466bf8d500d69422 ### Stop, Start, Recreate and Delete: What Each Loses -->

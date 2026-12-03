@@ -173,6 +173,9 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 | `platform.models` | 是 | 有服务声明 `x-gpuworks.platform` 含 `models`：把自己数据里的目录登记为平台模型，之后任何人都能部署它，见[登记模型](#登记模型) |
 | `rdma` | 是 | 有任务写了 `x-gpuworks.job.rdma: true`：容器拿到节点的 RDMA 设备、不受限的锁定内存和 `IPC_LOCK`，见[RDMA](#rdma) |
 | `platform.workspaces` | 是 | 有服务声明 `x-gpuworks.platform` 含 `workspaces`：在空闲卡上长期运行任意镜像的容器，端口经平台可达，见[工作空间](#工作空间)；授予时可以另外给出[存储挂载授权](#存储挂载授权) |
+| `platform.deployments` | 是 | 有服务声明 `x-gpuworks.platform` 含 `deployments`：在空闲卡上部署平台模型，并停止、启动、删除自己创建的部署 |
+| `platform.benchmarks` | 是 | 有服务声明 `x-gpuworks.platform` 含 `benchmarks`：对任何部署发起性能压测（向它发送负载），查看、取消自己发起的 |
+| `platform.read` | 是 | 有服务声明 `x-gpuworks.platform` 含 `read`：读取整个平台的模型与部署的 ID、名称与状态 |
 | `data` | 否 | 顶层有 `x-gpuworks.data` |
 | `gpus` | 否 | 有任务（任务执行独占它拿到的卡） |
 | `multi_node` | 否 | 有任务的 `nodes.max` 大于 1 |
@@ -189,10 +192,13 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 | `jobs` | `platform.jobs` | 发起、查看和取消自己实例的任务执行：套件、预设、阈值、「全部运行」和报告都在应用自己里，平台只给它运行任务的接口 |
 | `models` | `platform.models` | 把自己实例（或应用）数据目录里的目录登记为平台模型，列出与删除自己登记的，见[登记模型](#登记模型) |
 | `workspaces` | `platform.workspaces` | 创建并管理自己实例的工作空间：长期运行的容器，停止时保留文件、释放卡，见[工作空间](#工作空间) |
+| `deployments` | `platform.deployments` | 把平台模型部署成推理服务（请求与控制台的创建相同），查看、停止、启动、删除自己创建的部署，见[应用的平台 API：部署](app-platform-api.md#部署deployments) |
+| `benchmarks` | `platform.benchmarks` | 对部署发起性能压测，查看、取消自己发起的，见[应用的平台 API：压测](app-platform-api.md#压测benchmarks) |
+| `read` | `platform.read` | 读取平台上模型与部署的目录（有界），见[应用的平台 API：目录](app-platform-api.md#目录read) |
 
 别的值报 `APP_PLATFORM_MEMBER_UNKNOWN`（参数 `member`、`allowed`），重复报 `APP_PLATFORM_MEMBER_DUPLICATE`，空列表报 `APP_PLATFORM_EMPTY`。常驻服务与任务都可以写；任务的每次执行得到自己的端点与 token，见[任务的节点本地端点](#任务的节点本地端点)。每个成员需要管理员授予对应的权限。
 
-服务得到平台变量 `GPUWORKS_PLATFORM_URL`（节点本地端点下的 `http://127.0.0.1:<端口>/platform`，与 `GPUWORKS_APPS_URL` 同一个端点）和 `GPUWORKS_PLATFORM_TOKEN`（`gwplat_` 加 64 位十六进制；常驻服务的每个实例每一代一个，派生方式同 apps token、换一个标签；任务的每次执行一个，执行结束即失效），不经平台时都为空。请求只能用到服务声明并被授予的成员：没声明回 403 `APP_PLATFORM_NOT_PERMITTED`（`jobs`）、`APP_PLATFORM_MODELS_NOT_PERMITTED`（`models`）或 `APP_PLATFORM_WORKSPACES_NOT_PERMITTED`（`workspaces`），声明了没授予回 403 `APP_GRANT_MISSING`。全部接口的完整参考见[应用的平台 API](app-platform-api.md)。请求带 `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`；这个 token 只在 `/platform` 下有效，`/v1` 与 `/apps` 不认它，apps token 与网关 key 在 `/platform` 下也无效。错误体与管理 API 相同（`{error, code, params}`）。
+服务得到平台变量 `GPUWORKS_PLATFORM_URL`（节点本地端点下的 `http://127.0.0.1:<端口>/platform`，与 `GPUWORKS_APPS_URL` 同一个端点）和 `GPUWORKS_PLATFORM_TOKEN`（`gwplat_` 加 64 位十六进制；常驻服务的每个实例每一代一个，派生方式同 apps token、换一个标签；任务的每次执行一个，执行结束即失效），不经平台时都为空。请求只能用到服务声明并被授予的成员：没声明回 403 `APP_PLATFORM_NOT_PERMITTED`（`jobs`）、`APP_PLATFORM_MODELS_NOT_PERMITTED`（`models`）、`APP_PLATFORM_WORKSPACES_NOT_PERMITTED`（`workspaces`）或 `APP_PLATFORM_MEMBER_NOT_PERMITTED`（`deployments`、`benchmarks`、`read`，参数 `name`、`member`），声明了没授予回 403 `APP_GRANT_MISSING`。全部接口的完整参考见[应用的平台 API](app-platform-api.md)。请求带 `Authorization: Bearer $GPUWORKS_PLATFORM_TOKEN`；这个 token 只在 `/platform` 下有效，`/v1` 与 `/apps` 不认它，apps token 与网关 key 在 `/platform` 下也无效。错误体与管理 API 相同（`{error, code, params}`）。
 
 接口都在 `$GPUWORKS_PLATFORM_URL/v1/` 下，只作用于调用方自己的实例和它的任务执行：别的实例的执行一律当作不存在（`APP_JOB_RUN_NOT_FOUND`）。
 

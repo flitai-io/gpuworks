@@ -1,6 +1,6 @@
 # 应用的平台 API
 
-应用的服务（常驻服务或任务）声明 `x-gpuworks.platform` 并被管理员授予对应权限后，就能经平台 API 为**自己的实例**做事：发起任务执行（`jobs`）、登记模型（`models`）、创建并管理工作空间（`workspaces`）。本页是平台 API 的完整参考；声明与授权见[应用格式：平台 API](app-format.md#平台-api)，管理员怎样查看与操作见[安装应用并运行实例](../how-to/run-apps.md#工作空间)，设计见 [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md) 与 [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md)。
+应用的服务（常驻服务或任务）声明 `x-gpuworks.platform` 并被管理员授予对应权限后，就能经平台 API 为**自己的实例**做事：发起任务执行（`jobs`）、登记模型（`models`）、创建并管理工作空间（`workspaces`）、部署模型（`deployments`）、压测部署（`benchmarks`），以及读取模型与部署的目录（`read`）。本页是平台 API 的完整参考；声明与授权见[应用格式：平台 API](app-format.md#平台-api)，管理员怎样查看与操作见[安装应用并运行实例](../how-to/run-apps.md#工作空间)，设计见 [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md)、[ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md) 与 [ADR 0122](../adr/0122-orchestration-is-an-app-over-the-platform-api.md)。
 
 ## 地址、token 与成员
 
@@ -18,12 +18,15 @@
 | `jobs` | `platform.jobs` | `nodes`、`job-options`、`job-runs…`、`job-run-groups…` | 403 `APP_PLATFORM_NOT_PERMITTED` |
 | `models` | `platform.models` | `models…` | 403 `APP_PLATFORM_MODELS_NOT_PERMITTED` |
 | `workspaces` | `platform.workspaces` | `workspaces…` | 403 `APP_PLATFORM_WORKSPACES_NOT_PERMITTED` |
+| `deployments` | `platform.deployments` | `deployments…` | 403 `APP_PLATFORM_MEMBER_NOT_PERMITTED`（`name`、`member`） |
+| `benchmarks` | `platform.benchmarks` | `benchmarks…` | 同上 |
+| `read` | `platform.read` | `directory/…` | 同上 |
 
 声明了而管理员没有授予的成员回 403 `APP_GRANT_MISSING`（`app`、`capability`）。
 
 ## 共同规则
 
-**只作用于自己的实例。** 每个请求都限定在调用方的实例上：别的实例的任务执行、模型和工作空间一律当作不存在（`APP_JOB_RUN_NOT_FOUND`、`APP_MODEL_NOT_FOUND`、`WORKSPACE_NOT_FOUND`）。
+**只作用于自己的实例。** 每个请求都限定在调用方的实例上：别的实例的任务执行、模型、工作空间、部署和压测一律当作不存在（`APP_JOB_RUN_NOT_FOUND`、`APP_MODEL_NOT_FOUND`、`WORKSPACE_NOT_FOUND`、`APP_DEPLOYMENT_NOT_FOUND`、`APP_BENCHMARK_NOT_FOUND`）。只有目录（`read`）列出整个平台的模型和部署。
 
 **代表谁。** 应用为某个登录用户办事时，把它收到的 `X-GPUWorks-Identity` 原样放进请求头 `X-GPUWorks-On-Behalf-Of`。平台用这个实例的身份密钥校验它（签发后 10 分钟内有效），通过就把那个账号记为对象的 `created_by`；不合格回 400 `APP_ON_BEHALF_OF_INVALID`（`reason`：`signature`、`expired`、`instance`、`subject`、`missing`，`minutes`）。不带这个头时对象记 `created_via: "app"`、不记用户。打开工作空间的 http 端口**必须**带这个头（入口按这个账号放行浏览器）。身份头的格式见[应用格式：身份头](app-format.md#身份头)。
 
@@ -56,10 +59,165 @@
 | 方法与路径 | 说明 |
 |---|---|
 | `GET models?mine=true` | 这个实例登记的模型 |
+| `GET models/{id}` | 这个实例登记的一个模型 |
 | `POST models` | 把数据目录里的一个目录登记为模型，回 201 |
 | `DELETE models/{id}` | 删除自己登记、没有部署在用的模型（文件不动），回 204 |
 
 字段与错误见[应用格式：登记模型](app-format.md#登记模型)。
+
+## 部署（deployments）
+
+应用把平台模型部署成推理服务，并管理**自己创建的**部署：部署与管理员在控制台创建的完全一样（同一个创建入口、同一套规则、同一个调度与放置），只是记下了创建它的实例。
+
+| 方法与路径 | 说明 | 回答 |
+|---|---|---|
+| `POST deployments` | 创建，请求体是控制台的创建请求 | 201 与部署 |
+| `GET deployments` | 这个实例创建的部署，新的在前，至多 64 个 | `{"items": [...]}` |
+| `GET deployments/{id}` | 一个部署的状态 | 部署 |
+| `POST deployments/{id}/stop`、`POST deployments/{id}/start` | 停止、启动（无请求体） | 部署 |
+| `DELETE deployments/{id}` | 删除：节点先停掉它，之后记录消失（期间 `state` 为 `deleting`） | 204 |
+
+### 创建
+
+请求体与控制台「部署」表单提交的相同（[API 参考：部署与实例](api.md#deployments--instances部署与实例)），不认识的键回 400 `BAD_REQUEST`。只给模型时与控制台的「部署这个模型」一样，其余由服务端补默认值：
+
+```json
+{"model_id": 12}
+```
+
+```json
+{
+  "model_id": 12,
+  "name": "qwen3-ft-0412",
+  "served_name": "qwen3-ft-0412",
+  "engine": "vllm",
+  "replicas": 1,
+  "quick_params": {"max_model_len": 8192},
+  "node_requirements": {"pool": ["inference"]}
+}
+```
+
+| 字段 | 省略时 |
+|---|---|
+| `model_id` | 必填（400 `FIELD_INVALID`） |
+| `placement_mode` | 不指名节点（`node_uuid`、`node_uuids`）时为 `auto`：平台按控制台的自动放置选节点与卡 |
+| `name` | `<实例名>-m<模型 ID>-<6 位十六进制>` |
+| `served_name` | 等于 `name`；它就是经网关调用时的模型名 |
+| `engine`、`image`、`template_id`… | 由控制台的创建入口按模型与模板补（默认引擎、自动选镜像） |
+
+创建被拒绝时回答控制台的码与状态（例如 400 `REPLICAS_NEGATIVE`、409 `SERVED_NAME_IN_USE`、放置失败的码）。每个实例创建且未在删除中的部署至多 32 个（409 `APP_PLATFORM_DEPLOYMENTS_LIMIT`，`name`、`limit`）。带 `X-GPUWorks-On-Behalf-Of` 时部署记下那个账号（见[代表谁](#共同规则)）。
+
+### 部署对象
+
+```json
+{
+  "id": 7,
+  "name": "qwen3-ft-0412",
+  "served_name": "qwen3-ft-0412",
+  "gateway_model": "qwen3-ft-0412",
+  "model_id": 12,
+  "model_name": "qwen3-ft",
+  "state": "running",
+  "desired_state": "active",
+  "ready": true,
+  "replicas": 1,
+  "ready_replicas": 1,
+  "console_path": "/deployments?deployment=7",
+  "created_via": "app",
+  "created_by": {"id": 1, "username": "admin"},
+  "created_at": "2026-12-03T08:00:00Z"
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `state` | 控制台部署列表的状态：`pending`、`pulling`、`starting`、`running`、`offline`、`failed`、`stopped`、`deleting`、`sleeping`、`asleep` |
+| `desired_state` | 要求的状态：`active`、`stopped`、`deleting` |
+| `ready` | `state` 为 `running` 并且至少一个副本就绪：此时可以经网关调用它 |
+| `gateway_model` | 经网关（`/v1`）调用它时请求里的 `model` |
+| `console_path` | 控制台里这个部署的页面；拼上 `GPUWORKS_CONSOLE_URL` 做链接 |
+| `created_by` | 代表的账号；没有时 `null` |
+
+应用等待部署就绪时轮询 `GET deployments/{id}`（例如从 2 秒起按倍数退避到 30 秒）：平台不为部署提供长轮询或事件。`state` 为 `failed` 时控制台的部署页有原因。
+
+## 压测（benchmarks）
+
+应用对部署发起性能压测，并查看、取消**自己发起的**压测。压测与管理员在控制台发起的一样（同一个创建处理、同一个执行），只是记下了发起它的实例。可以压测任何部署（不只自己创建的）：目录里看得到它们。
+
+| 方法与路径 | 说明 | 回答 |
+|---|---|---|
+| `POST benchmarks` | 发起 | 202 与压测 |
+| `GET benchmarks` | 这个实例发起的压测，新的在前，至多 64 个 | `{"items": [...]}` |
+| `GET benchmarks/{id}` | 状态与最好的测量点 | 压测 |
+| `POST benchmarks/{id}/cancel` | 取消（已结束的原样返回） | 压测 |
+
+请求体是控制台发起压测（[API 参考：评测](api.md#benchmarks评测)）对平台部署的那一部分：
+
+```json
+{
+  "name": "qwen3-ft-0412-perf",
+  "deployment_id": 7,
+  "dataset": {"kind": "random", "input_tokens": 512, "output_tokens": 128},
+  "mode": "grid",
+  "search": {"concurrency": [1, 4, 16]}
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `name`、`deployment_id` | 必填 |
+| `dataset`、`mode`、`search`、`keep_detail`、`detail_cap_mb`、`tokenizer_ref`、`tokenizer_source`、`allow_conflict`、`instance_uuid` | 与控制台相同；省略时用控制台的默认值 |
+| `load_origin` | 省略时平台从部署领头实例所在的节点**直接**测这个实例；也可以写一个节点的 UUID。`server`（经网关测）回 400 `FIELD_INVALID`：经网关要以一个登录账号调用网关，应用没有 |
+
+外部地址、外部 key 和请求优先级类不在请求里（写了回 400 `BAD_REQUEST`）。部署没有在运行的领头实例时回 409 `BENCHMARK_LEADER_NOT_RUNNING`；其余拒绝回答控制台的码与状态。每个实例发起且未结束的压测至多 4 个（409 `APP_PLATFORM_BENCHMARKS_LIMIT`，`name`、`limit`）。
+
+### 压测对象
+
+```json
+{
+  "id": 3,
+  "name": "qwen3-ft-0412-perf",
+  "deployment_id": 7,
+  "state": "done",
+  "failure": null,
+  "error": "",
+  "mode": "grid",
+  "points": 3,
+  "best_point": {
+    "seq": 3, "concurrency": 16, "request_rate": 0, "success": 160, "errors": 0,
+    "request_tput": 5.2, "output_tput": 665.4, "total_tput": 3327.1,
+    "p50_ttft": 210.5, "p99_ttft": 480.2, "p50_tpot": 21.3, "p99_tpot": 30.8,
+    "p50_latency": 2930.0, "p99_latency": 4120.7
+  },
+  "console_path": "/benchmarks/3",
+  "created_via": "app",
+  "created_by": null,
+  "created_at": "2026-12-03T08:05:00Z",
+  "started_at": "2026-12-03T08:05:01Z",
+  "ended_at": "2026-12-03T08:07:40Z"
+}
+```
+
+`state` 为 `done`、`failed`、`canceled` 时已结束。`failure` 是失败的码与参数（`{code, params, message}`，没有时 `null`），`error` 是英文兜底。`best_point` 是压测结论选出的测量点（还没有测量点时 `null`）：成功与失败的请求数，吞吐（请求/秒、输出与总 token/秒），时延以毫秒计（首 token、每个输出 token、端到端的 p50 与 p99）。每个测量点与报告在 `console_path` 那一页。
+
+## 目录（read）
+
+读取平台上的模型与部署，供应用给用户选择或引用（例如编排应用的表单）。目录列出管理员看得到的全部，不限于这个实例的。
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET directory/models?q=&limit=` | 模型：`{"items": [{"id", "name", "source_id", "nodes": [{"uuid", "name"}]}], "total", "truncated"}`，`nodes` 是存有它文件的节点 |
+| `GET directory/deployments?q=&limit=` | 部署，新的在前：`{"items": [{"id", "name", "served_name", "model_id", "state", "ready"}], "total", "truncated"}` |
+
+`q` 与控制台列表的搜索相同（名称、服务名、模型名的子串，至多 128 字节）；`limit` 1–200，默认 100。`total` 是匹配的总数，`truncated` 表示有匹配的没列出来。
+
+```json
+{"items": [{"id": 12, "name": "qwen3-ft", "source_id": "app:app-5c1d0e9a7b23/qwen3-ft", "nodes": [{"uuid": "2f6c1a9e-6d0b-4c3e-9a51-0c7d2e8b4f10", "name": "gpu-a"}]}], "total": 1, "truncated": false}
+```
+
+## 审计
+
+部署的创建、停止、启动、删除与压测的创建、取消，每次记一行带 `audit` 的 server 日志：实例、代表的账号、动作（如 `deployments.create`）、对象 ID、结果（`ok`、`refused`、`failed`）与码，不记请求体。
 
 ## 工作空间（workspaces）
 

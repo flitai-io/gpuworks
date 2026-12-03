@@ -1104,7 +1104,7 @@ _Avoid_: 运行（压测的一次提交，见[[运行]]）、批处理任务（�
 _Avoid_: 运行/Run（压测的一次提交，见[[运行]]）、作业、任务实例（应用实例是另一回事）
 
 **权限 — App Permission**:
-应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`、`platform.models`（经平台 API 把自己数据里的目录登记为模型）、`rdma`（任务容器拿到节点的 RDMA 设备），以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md` 与 ADR 0117。
+应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`、`platform.models`（经平台 API 把自己数据里的目录登记为模型）、`rdma`（任务容器拿到节点的 RDMA 设备）、`platform.workspaces`、`platform.deployments`（经平台 API 部署模型并管理自己创建的部署）、`platform.benchmarks`（经平台 API 压测部署）、`platform.read`（读取模型与部署的目录），以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md`、ADR 0117 与 ADR 0122。
 _Avoid_: 信任/trusted（旧的单一开关，已由逐项授权取代）、能力（代码里的 capability 即权限，文档与界面说权限）
 
 **授权 — Permission Grant**:
