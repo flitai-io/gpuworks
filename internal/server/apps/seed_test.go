@@ -83,7 +83,7 @@ func TestTheServerPreinstallsTheEmbeddedApps(t *testing.T) {
 		t.Fatalf("an unchanged index was installed again: %v -> %v", before.UpdatedAt, after.UpdatedAt)
 	}
 	repos, err := r.svc.Repositories(t.Context())
-	if err != nil || len(repos) != 2 || repos[0].Name != approw.RepositoryEmbedded || repos[0].Apps != 3 || !repos[0].Cached ||
+	if err != nil || len(repos) != 2 || repos[0].Name != approw.RepositoryEmbedded || repos[0].Apps != 4 || !repos[0].Cached ||
 		repos[1].Name != approw.RepositoryOfficial || repos[1].Cached {
 		t.Fatalf("repositories = %+v %v", repos, err)
 	}
