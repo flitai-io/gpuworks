@@ -142,7 +142,11 @@ type Options struct {
 	Jobs    Jobs
 	Models  Models
 	Logs    Logs
-	Keys    Keys
+	// Workspaces are the workspace methods (x-gpuworks.platform:
+	// [workspaces]); Entry opens their ports. Nil answers 404.
+	Workspaces Workspaces
+	Entry      WorkspaceEntry
+	Keys       Keys
 	// Identity is an instance's identity secret: what a forwarded
 	// X-GPUWorks-On-Behalf-Of is verified with.
 	Identity func(instanceID string) string
@@ -155,6 +159,8 @@ type Handler struct {
 	jobs     Jobs
 	models   Models
 	logs     Logs
+	ws       Workspaces
+	entry    WorkspaceEntry
 	keys     Keys
 	identity func(instanceID string) string
 	log      *slog.Logger
@@ -176,7 +182,7 @@ func New(o Options) *Handler {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	h := &Handler{parties: o.Parties, jobs: o.Jobs, models: o.Models, logs: o.Logs, keys: o.Keys, identity: o.Identity, log: o.Log, now: time.Now,
+	h := &Handler{parties: o.Parties, jobs: o.Jobs, models: o.Models, logs: o.Logs, ws: o.Workspaces, entry: o.Entry, keys: o.Keys, identity: o.Identity, log: o.Log, now: time.Now,
 		rates: map[string]*bucket{}}
 	h.mux = h.routes()
 	return h
@@ -266,8 +272,11 @@ const modelsPrefix = apps.PlatformPathPrefix + "/v1/models"
 // modelsPrefix, jobs everywhere else.
 func memberRefusal(party apps.CallParty, path string) *refusal {
 	member, capability, allowed := appspec.PlatformJobs, appspec.CapPlatformJobs, party.Platform
-	if path == modelsPrefix || strings.HasPrefix(path, modelsPrefix+"/") {
+	switch {
+	case path == modelsPrefix || strings.HasPrefix(path, modelsPrefix+"/"):
 		member, capability, allowed = appspec.PlatformModels, appspec.CapPlatformModels, party.PlatformModels
+	case path == workspacesPrefix || strings.HasPrefix(path, workspacesPrefix+"/"):
+		member, capability, allowed = appspec.PlatformWorkspaces, appspec.CapPlatformWorkspaces, party.PlatformWorkspaces
 	}
 	if allowed {
 		return nil
@@ -280,6 +289,9 @@ func memberRefusal(party apps.CallParty, path string) *refusal {
 	code := messages.ErrorAppPlatformNotPermitted
 	if member == appspec.PlatformModels {
 		code = messages.ErrorAppPlatformModelsNotPermitted
+	}
+	if member == appspec.PlatformWorkspaces {
+		code = messages.ErrorAppPlatformWorkspacesNotPermitted
 	}
 	return &refusal{http.StatusForbidden, code, "instance " + party.Name + " does not declare x-gpuworks.platform: [" + member + "]",
 		map[string]any{"name": party.Name}}

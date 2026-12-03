@@ -42,6 +42,7 @@ func newTaskCenter(st *store.Store, appSvc *apps.Service, batches *batch.Service
 		tasks.ModelFileProvider{Store: st},
 		tasks.ImageTransferProvider{Store: st},
 		tasks.NetworkTestProvider{Store: st},
+		appSvc.WorkspaceSnapshotTasks(),
 	}
 	if upgrades != nil {
 		providers = append(providers, upgrades.Tasks())

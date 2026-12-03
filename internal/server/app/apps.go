@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/appentry"
 	"gpuworks.ai/gpuworks/internal/server/appplatform"
 	"gpuworks.ai/gpuworks/internal/server/apprepo"
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/apps"
 	"gpuworks.ai/gpuworks/internal/server/appsnapshot"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -46,7 +47,7 @@ type appsRuntime struct {
 // client the catalogs use (its proxy and private-host settings), and
 // their verified indexes are kept below the data directory.
 func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub, networks *network.Service, v1 http.Handler, seed bool,
-	readPrivateHosts func() []string, log *slog.Logger) (appsRuntime, error) {
+	readPrivateHosts func() []string, gpuSamples func(nodeUUID string, index int) approw.GPUSample, log *slog.Logger) (appsRuntime, error) {
 	entryAddrs, err := serverconfig.AppsAddrs(cfg.AppsListen)
 	if err != nil {
 		return appsRuntime{}, err
@@ -64,7 +65,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		RunTokens: func(runID string) apps.RunTokens {
 			return apps.RunTokens{Gateway: platformKeys.RunGatewayKey(runID), Apps: callKeys.RunToken(runID), Platform: platformKeys.RunToken(runID)}
 		},
-		RDMADockerArgs: deploy.RDMADockerArgs(),
+		RDMADockerArgs: deploy.RDMADockerArgs(), GPUSamples: gpuSamples,
 		Ranks:          jobRankPlanner{st: st, networks: networks},
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			node, err := st.NodeByID(nodeID)
@@ -81,6 +82,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 	svc.SetModels(appModelRegistrar{st: st, call: h.CallNode})
 	h.SetApps(svc.NodeAppStates, gateway.ServeConn)
 	h.SetAppJobRuns(svc.NodeJobRuns)
+	h.SetAppWorkspaces(svc.NodeWorkspaces)
 	if builtinApps != nil {
 		if err := seedBuiltinApps(svc, builtinApps, seed); err != nil {
 			log.Warn("seed builtin apps", "err", err)
@@ -90,7 +92,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		Instances: svc, Tunneler: h, Sessions: storeSessions{st: st},
 		Ports: entryPorts, Key: entryCookieKey(master), Identity: identity,
 		CookieTTL: cfg.SessionMaxLifetime, SessionCookie: cfg.sessionCookie(),
-		Calls: svc, CallKeys: callKeys,
+		Calls: svc, CallKeys: callKeys, Workspaces: svc, Accounts: storeSessions{st: st},
 		Log: log.With("component", "app-entry"),
 	})
 	if err != nil {
@@ -98,7 +100,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 	}
 	gateway.SetCalls(entry.ServeCall)
 	gateway.SetPlatform(appplatform.New(appplatform.Options{
-		Parties: svc, Jobs: svc, Models: svc, Logs: h, Keys: platformKeys, Identity: identity.Secret,
+		Parties: svc, Jobs: svc, Models: svc, Logs: h, Keys: platformKeys, Identity: identity.Secret, Workspaces: svc, Entry: entry,
 		Log: log.With("component", "app-platform"),
 	}).Serve)
 	return appsRuntime{svc: svc, gateway: gateway, entry: entry, entryAddrs: entryAddrs}, nil

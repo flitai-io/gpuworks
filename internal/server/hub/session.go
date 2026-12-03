@@ -338,6 +338,8 @@ func (s *Session) handle(env proto.Envelope) {
 		s.handleStatusApp(env.D)
 	case proto.TStatusAppJob:
 		s.handleStatusAppJob(env.D)
+	case proto.TStatusAppWorkspace:
+		s.handleStatusAppWorkspace(env.D)
 	case proto.TStatusBenchmark:
 		s.handleBenchmarkStatus(env.D)
 	case proto.TMetrics:

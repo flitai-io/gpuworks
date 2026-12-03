@@ -48,6 +48,7 @@ func (h *Handler) routes() *http.ServeMux {
 	mux.HandleFunc("GET "+prefix+"models", h.listModels)
 	mux.HandleFunc("POST "+prefix+"models", h.registerModel)
 	mux.HandleFunc("DELETE "+prefix+"models/{id}", h.deleteModel)
+	h.workspaceRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, messages.ErrorNotFound, "no platform API route "+r.Method+" "+r.URL.Path, nil)
 	})
@@ -377,6 +378,9 @@ func (h *Handler) answer(w http.ResponseWriter, status int, v any, err error) {
 		writeProblems(w, product, problems.FieldProblems())
 	case errors.As(err, &product):
 		code, ok := statusOf[product.Code()]
+		if !ok {
+			code, ok = messages.WorkspaceHTTPStatus[product.Code()]
+		}
 		if !ok {
 			code = http.StatusConflict
 		}

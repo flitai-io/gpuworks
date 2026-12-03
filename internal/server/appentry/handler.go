@@ -36,9 +36,12 @@ func (s *Service) servePort(w http.ResponseWriter, r *http.Request) {
 		writePage(w, http.StatusUnauthorized, pageReopen)
 		return
 	}
+	if inst.Workspace && s.workspaces != nil {
+		s.workspaces.TouchWorkspace(inst.ID, apps.ActivityHTTP)
+	}
 	s.proxy.serve(w, r, target{
 		inst: inst, consoleOrigin: g.ConsoleOrigin,
-		identity: s.identityFor(user, inst.ID, inst.Name), platformCookie: s.isPlatformCookie,
+		identity: s.identityFor(user, inst.IdentityOwner(), inst.Name), platformCookie: s.isPlatformCookie,
 	})
 }
 
@@ -49,7 +52,7 @@ func (s *Service) servePort(w http.ResponseWriter, r *http.Request) {
 func (s *Service) redeem(w http.ResponseWriter, r *http.Request, inst apps.EntryTarget, port int, now time.Time) {
 	req, ok := s.tickets.redeem(ticketOf(r.URL.RawQuery), now)
 	if ok = ok && req.InstanceID == inst.ID && req.EntryPort == port; ok {
-		user, valid := s.sessionUser(req.SessionHash)
+		user, valid := s.grantUser(req.SessionHash, req.UserID)
 		ok = valid && user.ID == req.UserID && user.admin()
 	}
 	switch {
@@ -89,7 +92,7 @@ func (s *Service) admit(r *http.Request, inst apps.EntryTarget, now time.Time) (
 		if !ok || g.InstanceID != inst.ID || g.Generation != inst.Generation {
 			continue
 		}
-		if user, valid := s.sessionUser(g.SessionHash); valid && user.ID == g.UserID && user.admin() {
+		if user, valid := s.grantUser(g.SessionHash, g.UserID); valid && user.ID == g.UserID && user.admin() {
 			return g, user, true
 		}
 	}

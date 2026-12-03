@@ -72,6 +72,11 @@ type TicketRequest struct {
 	ConsoleOrigin string // the management request origin that passed the Origin check, e.g. https://host:8800
 	SessionHash   string
 	UserID        uint
+	// AccountOnly binds the ticket to the account alone (no session): a
+	// ticket the platform API issues for a workspace port, for the account
+	// an app forwarded the identity of. Its cookie is then good while the
+	// account exists and is an administrator (Options.Accounts).
+	AccountOnly bool
 }
 
 // Errors IssueTicket returns.
@@ -123,7 +128,12 @@ type Options struct {
 	// the callers' tokens; nil Calls answers every call 404 (calls.go).
 	Calls    CallParties
 	CallKeys CallKeys
-	Log      *slog.Logger
+	// Workspaces resolves workspace ports for their tickets and tunnels
+	// (ADR 0121); Accounts answers for an account by ID, for tickets bound
+	// to an account alone. Nil serves no workspace.
+	Workspaces Workspaces
+	Accounts   Accounts
+	Log        *slog.Logger
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -146,6 +156,9 @@ type Service struct {
 	callKeys      CallKeys
 	callProxy     *callProxy
 	callSlots     callSlots
+	workspaces    Workspaces
+	accounts      Accounts
+	tunnels       tunnelSlots
 
 	sessMu    sync.Mutex
 	sessCache map[string]sessionAnswer
@@ -181,7 +194,7 @@ func New(o Options) (*Service, error) {
 		instances: o.Instances, tunneler: o.Tunneler, sessions: o.Sessions,
 		ports: slices.Clone(o.Ports), key: slices.Clone(o.Key), identity: o.Identity, cookieTTL: o.CookieTTL,
 		sessionCookie: o.SessionCookie, log: o.Log, now: o.Now, sessCache: map[string]sessionAnswer{},
-		calls: o.Calls, callKeys: o.CallKeys,
+		calls: o.Calls, callKeys: o.CallKeys, workspaces: o.Workspaces, accounts: o.Accounts,
 	}
 	s.proxy = newReverseProxy(s.tunneler, s.log)
 	s.callProxy = newCallProxy(s.tunneler, s.log)
@@ -204,7 +217,7 @@ func (s *Service) IssueTicket(req TicketRequest) (string, error) {
 	if !slices.Contains(s.ports, req.EntryPort) {
 		return "", fmt.Errorf("entry port %d is not in apps_listen", req.EntryPort)
 	}
-	if strings.TrimSpace(req.InstanceID) == "" || req.SessionHash == "" || req.UserID == 0 {
+	if strings.TrimSpace(req.InstanceID) == "" || (req.SessionHash == "" && (!req.AccountOnly || s.accounts == nil)) || req.UserID == 0 {
 		return "", errors.New("a ticket needs an instance, a session and its user")
 	}
 	origin, err := parseOrigin(req.ConsoleOrigin)
