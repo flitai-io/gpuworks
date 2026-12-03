@@ -246,7 +246,8 @@ func TestARunTakesItsModelEndpointAndGrace(t *testing.T) {
 		t.Fatalf("no such model: %v", err)
 	}
 	opts, err := r.svc.JobOptionsForModels(t.Context(), inst.ID, "train", []string{"BASE:" + id(modelID)})
-	if err != nil || len(opts.ModelParams) != 1 || opts.ModelParams[0].Param != "BASE" || len(opts.ModelParams[0].Models) != 1 || opts.CancelGraceSeconds != 120 {
+	if err != nil || len(opts.ModelParams) != 1 || opts.ModelParams[0].Param != "BASE" || len(opts.ModelParams[0].Models) != 1 || opts.CancelGraceSeconds != 120 ||
+		opts.ModelParams[0].Models[0] != (dto.AppJobModelRef{ID: modelID, Name: "Qwen", SourceID: "qwen"}) {
 		t.Fatalf("options = %+v %v", opts, err)
 	}
 	for _, n := range opts.Nodes {

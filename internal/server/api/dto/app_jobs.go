@@ -185,10 +185,13 @@ type AppJobModelParam struct {
 	Models   []AppJobModelRef `json:"models"`
 }
 
-// AppJobModelRef is a platform model a form offers: its ID and name.
+// AppJobModelRef is a platform model a form offers: its ID, name and the
+// source ID it was registered with (e.g. Qwen/Qwen3-0.6B; "" when none), by
+// which an app finds the model its template is based on.
 type AppJobModelRef struct {
-	ID   uint   `json:"id"`
-	Name string `json:"name"`
+	ID       uint   `json:"id"`
+	Name     string `json:"name"`
+	SourceID string `json:"source_id"`
 }
 
 // AppJobWaitLimits are the bounds of a run's wait: the longest wait, the

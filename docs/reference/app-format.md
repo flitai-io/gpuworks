@@ -369,7 +369,7 @@ x-gpuworks:
 
 - 平台把模型的目录**只读**挂进容器的 `/gpuworks/models/<参数名>`（上例为 `/gpuworks/models/BASE`），并设置三个变量：`<参数名>`（模型 ID）、`<参数名>_PATH`（挂载路径）、`<参数名>_NAME`（模型名）。文件里可以引用其中任意一个（`${BASE_PATH:-./models/base}`），引用哪一个都算用到了这个参数，默认值随意写（只给不经平台的 `docker compose run` 用）；三个变量不论文件写没写都在容器的环境里。不选模型（非必填）时三个都为空，不挂载。
 - 模型参数不能写 `default`（`APP_PARAM_MODEL_FIELD`）、`min`/`max`、`options`；另一个参数不能取 `<参数名>_PATH`、`<参数名>_NAME` 这两个名字（`APP_PARAM_MODEL_VARIABLE`）；字符串形式的命令里不能引用这些变量（`APP_COMMAND_PARAM`）。
-- 执行的每个 rank 的节点都必须**已经**能读到模型的文件：在节点的本地存储里，或在节点挂着的共享存储上（nfs_cache 存储要已经在节点缓存里），判断规则与部署读模型的相同。读不到时回 409 `APP_JOB_MODEL_NOT_PRESENT`（`reason` 是模型库的位置原因），模型不存在 404 `APP_JOB_MODEL_NOT_FOUND`。**任务执行从不下载或复制模型**：请管理员先把模型放到那里。发起表单的 `model_params` 列出可选的模型，带上 `?model=<参数>:<ID>` 时标出读不到它的节点（`reason` `model`）。
+- 执行的每个 rank 的节点都必须**已经**能读到模型的文件：在节点的本地存储里，或在节点挂着的共享存储上（nfs_cache 存储要已经在节点缓存里），判断规则与部署读模型的相同。读不到时回 409 `APP_JOB_MODEL_NOT_PRESENT`（`reason` 是模型库的位置原因），模型不存在 404 `APP_JOB_MODEL_NOT_FOUND`。**任务执行从不下载或复制模型**：请管理员先把模型放到那里。发起表单的 `model_params` 列出可选的模型（每个带 `id`、`name` 与 `source_id`：模型登记时的来源 ID，如 `Qwen/Qwen3-0.6B`，没有时为空串，应用凭它找到模板所基于的模型，不必从显示名猜），带上 `?model=<参数>:<ID>` 时标出读不到它的节点（`reason` `model`）。
 - 执行记录它用的模型（每个 rank：模型 ID、当时的名字、节点上的路径、文件的修订），在执行的 `models` 里给出；模型之后被删除也不影响这条记录。节点上目录不在了时执行以 `APP_JOB_MODEL_MOUNT_FAILED` 失败。需要节点的 agent 有 `apps.jobs.models` 能力。
 
 ### RDMA

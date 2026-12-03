@@ -84,7 +84,7 @@ func modelOptions(js JobStore, svc *appspec.Service) ([]dto.AppJobModelParam, er
 	}
 	refs := make([]dto.AppJobModelRef, 0, len(models))
 	for _, m := range models {
-		refs = append(refs, dto.AppJobModelRef{ID: m.ID, Name: m.Name})
+		refs = append(refs, dto.AppJobModelRef{ID: m.ID, Name: m.Name, SourceID: m.SourceID})
 	}
 	for _, p := range params {
 		out = append(out, dto.AppJobModelParam{Param: p.Name, Required: p.Required, Title: text(p.Title), Models: refs})

@@ -55,6 +55,8 @@ export interface AppJobNodeOption {
 export interface AppJobModelRef {
   id: number;
   name: string;
+  /** The source ID the model was registered with (e.g. Qwen/Qwen3-0.6B); "" when none. */
+  source_id?: string;
 }
 
 /**

@@ -411,11 +411,11 @@ func TestAppJobRunDTOWire(t *testing.T) {
 		NetworkGroups: []dto.AppJobNetworkGroup{{Key: "network-7", NetworkName: "roce", NetworkType: "host_rdma"}},
 		Nodes: []dto.AppJobNodeOption{{NodeUUID: "n1", NodeName: "gpu-1", Reason: "model", Eligible: false, Cards: []dto.AppJobCard{}, MultiNodeReason: "vendor",
 			NetworkGroups: []string{"network-7"}, MissingModels: []string{"BASE"}}},
-		ModelParams: []dto.AppJobModelParam{{Param: "BASE", Required: true, Models: []dto.AppJobModelRef{{ID: 7, Name: "qwen"}}}},
+		ModelParams: []dto.AppJobModelParam{{Param: "BASE", Required: true, Models: []dto.AppJobModelRef{{ID: 7, Name: "qwen", SourceID: "Qwen/Qwen3-0.6B"}, {ID: 8, Name: "mine"}}}},
 		Wait:        dto.AppJobWaitLimits{MaxTimeoutSeconds: 86400, DefaultTimeoutSeconds: 3600, MaxPerInstance: 32, MaxPlatform: 1000, WaitingInstance: 1, WaitingPlatform: 4, Full: []string{}}, CancelGraceSeconds: 120})
 	if !strings.Contains(string(opts), `"gpus_min":0,"gpus_optional":true,"gpus_default":"none","nodes_min":1,"nodes_max":8,"network_groups":[{"key":"network-7","network_name":"roce","network_type":"host_rdma"}],`+
 		`"nodes":[{"node_uuid":"n1","node_name":"gpu-1","eligible":false,"reason":"model","cards":[],"multi_node_reason":"vendor","network_groups":["network-7"],"missing_models":["BASE"],"wait_eligible":false}],`+
-		`"model_params":[{"param":"BASE","required":true,"title":{"en":"","zh":""},"models":[{"id":7,"name":"qwen"}]}],`+
+		`"model_params":[{"param":"BASE","required":true,"title":{"en":"","zh":""},"models":[{"id":7,"name":"qwen","source_id":"Qwen/Qwen3-0.6B"},{"id":8,"name":"mine","source_id":""}]}],`+
 		`"wait":{"max_timeout_seconds":86400,"default_timeout_seconds":3600,"max_per_instance":32,"max_platform":1000,"waiting_instance":1,"waiting_platform":4,"full":[]},"cancel_grace_seconds":120}`) {
 		t.Fatalf("options wire = %s", opts)
 	}
