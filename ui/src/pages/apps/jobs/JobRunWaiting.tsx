@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Notice } from "../../../ui-kit/Notice";
 import type { AppJobRun, AppJobRunFailure } from "../../../appJobsApi";
+import { reasonInWords } from "./jobRunErrors";
 
 // A waiting run (created with a wait, holding nothing until its cards are
 // free): why it cannot claim them now, as the server says it. The server
@@ -27,7 +28,7 @@ export function waitReasonText(t: TFunction, reason: AppJobRunFailure | null, se
   } else if (reason.code === "APP_JOB_CARDS_SHORT") {
     text = t("waiting.reason.short", { ns: "appJobs", ...params });
   } else {
-    text = t(`apiError.${reason.code}`, { ns: "common", ...params, defaultValue: reason.message || reason.code });
+    text = t(`apiError.${reason.code}`, { ns: "common", ...reasonInWords(t, reason.code, params), defaultValue: reason.message || reason.code });
   }
   return several && params.rank !== undefined ? t("waiting.ofRank", { ns: "appJobs", rank: params.rank, reason: text }) : text;
 }

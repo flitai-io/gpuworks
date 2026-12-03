@@ -179,20 +179,22 @@ test("the server's refusals are shown at the rank they name; one about the ranks
   ]) {
     appJobsApi.createRun = async () => { throw refusal; };
     await user.click(submit);
-    const text = fill(c.apiError[refusal.code as keyof typeof c.apiError] as string, refusal.params ?? {});
+    // A card's busy reason is put into words.
+    const params = refusal.code === "APP_JOB_CARD_BUSY" ? { ...refusal.params, reason: j.cardBusyReason.job } : refusal.params ?? {};
+    const text = fill(c.apiError[refusal.code as keyof typeof c.apiError] as string, params);
     const shown = await within(rankItem(dialog, 1)).findByText(text);
     assert.equal(shown.getAttribute("role"), "alert");
     assert.equal(within(rankItem(dialog, 0)).queryByRole("alert"), null, `${refusal.code} is not at rank 0`);
   }
   appJobsApi.createRun = async () => { throw new APIError("APP_JOB_COMPUTE_GROUP", { reason: "none" }, "no shared network", 409); };
   await user.click(submit);
-  const group = await within(dialog).findByText(fill(c.apiError.APP_JOB_COMPUTE_GROUP, { reason: "none" }));
+  const group = await within(dialog).findByText(fill(c.apiError.APP_JOB_COMPUTE_GROUP, { reason: j.computeGroupReason.none }));
   assert.equal(group.getAttribute("role"), "alert");
   assert.equal(group.closest("li"), null, "not at a rank");
   assert.equal(within(rankItem(dialog, 1)).queryByRole("alert"), null, "the earlier refusal is gone");
   // Changing a rank clears the refusals.
   await pickCards(user, dialog, 1);
-  assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_COMPUTE_GROUP, { reason: "none" })), null);
+  assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_COMPUTE_GROUP, { reason: j.computeGroupReason.none })), null);
 });
 
 test("each rank is sent its own card rule: every idle card, or a count", async () => {

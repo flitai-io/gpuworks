@@ -309,13 +309,13 @@ test("a card that turned busy is shown at the cards and the options are read aga
   appJobsApi.createRun = async (_id, body) => {
     sent.push(body);
     busy = true;
-    throw new APIError("APP_JOB_CARD_BUSY", { node: "gpu-a", gpu_index: 0, reason: "deployment" }, "card 0 of node gpu-a is not idle", 409);
+    throw new APIError("APP_JOB_CARD_BUSY", { node: "gpu-a", gpu_index: 0, reason: "instance" }, "card 0 of node gpu-a is not idle", 409);
   };
   await chooseOption(within(field(dialog, "MODE")).getByRole("combobox"), "fp32");
   await user.click(rule(dialog, "pick"));
   await user.click(within(dialog).getByRole("checkbox", { name: cardLabel(0) }));
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
-  const refusal = await within(dialog).findByText(fill(c.apiError.APP_JOB_CARD_BUSY, { node: "gpu-a", gpu_index: 0, reason: "deployment" }));
+  const refusal = await within(dialog).findByText(fill(c.apiError.APP_JOB_CARD_BUSY, { node: "gpu-a", gpu_index: 0, reason: j.cardBusyReason.instance }));
   assert.equal(refusal.getAttribute("role"), "alert");
   assert.equal(optionReads, 2, "the options were read again");
   assert.ok(within(dialog).getByText(j.runForm.cardsRefreshed));
@@ -332,7 +332,7 @@ test("a node and a card count the server refuses are shown at the node and at th
   await user.click(within(dialog).getByRole("checkbox", { name: cardLabel(0) }));
   appJobsApi.createRun = async () => { throw new APIError("APP_JOB_NODE_INELIGIBLE", { node: "gpu-a", reason: "offline" }, "node gpu-a cannot run the job", 409); };
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
-  const nodeError = await within(dialog).findByText(fill(c.apiError.APP_JOB_NODE_INELIGIBLE, { node: "gpu-a", reason: "offline" }));
+  const nodeError = await within(dialog).findByText(fill(c.apiError.APP_JOB_NODE_INELIGIBLE, { node: "gpu-a", reason: j.nodeReason.offline }));
   assert.ok(nodeError.closest("fieldset")?.querySelector("legend")?.textContent === j.runForm.node);
   assert.equal(optionReads, 2);
   appJobsApi.createRun = async () => { throw new APIError("APP_JOB_GPUS_INVALID", { min: 2, given: 1 }, "needs 2", 400); };
@@ -340,7 +340,7 @@ test("a node and a card count the server refuses are shown at the node and at th
   await user.click(within(dialog).getByRole("button", { name: j.runForm.submit }));
   const cardError = await within(dialog).findByText(fill(c.apiError.APP_JOB_GPUS_INVALID, { min: 2, given: 1 }));
   assert.ok(cardError.closest("fieldset")?.querySelector("legend")?.textContent === j.runForm.cards);
-  assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_NODE_INELIGIBLE, { node: "gpu-a", reason: "offline" })), null);
+  assert.equal(within(dialog).queryByText(fill(c.apiError.APP_JOB_NODE_INELIGIBLE, { node: "gpu-a", reason: j.nodeReason.offline })), null);
 });
 
 test("CARDS_SHORT and CARD_INELIGIBLE are shown at the cards, the latter with its reason in words, and the options are read again", async () => {

@@ -89,11 +89,13 @@ test("a waiting run says why it waits, since when and until when, offers its sto
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
 });
 
-test("every reason a run waits reads in words: a card an earlier run waits for, too few idle cards, an unusable card, a rank, and its turn on the next pass", async () => {
+test("every reason a run waits reads in words: a card an earlier run waits for, too few idle cards, an unusable card, a node that cannot take it, a rank, and its turn on the next pass", async () => {
   const cases: [AppJobRun["wait_reason"], string, Partial<AppJobRun>?][] = [
     [{ code: "APP_JOB_CARD_BUSY", params: { node: "gpu-a", gpu_index: "1", reason: "queued" }, message: "" }, fill(j.waiting.reason.queued, { node: "gpu-a", gpu_index: 1 })],
     [{ code: "APP_JOB_CARDS_SHORT", params: { node: "gpu-b", want: "4", idle: "2" }, message: "" }, fill(j.waiting.reason.short, { node: "gpu-b", want: 4, idle: 2 })],
     [{ code: "APP_JOB_CARD_BUSY", params: { node: "gpu-a", gpu_index: "2", reason: "unusable" }, message: "" }, fill(j.waiting.reason.unusable, { node: "gpu-a", gpu_index: 2 })],
+    // Another refusal reads as its API text, its reason word put into words.
+    [{ code: "APP_JOB_NODE_INELIGIBLE", params: { node: "gpu-c", reason: "agent" }, message: "" }, fill(c.apiError.APP_JOB_NODE_INELIGIBLE, { node: "gpu-c", reason: j.nodeReason.agent })],
     [null, j.waiting.nextPass],
   ];
   for (const [reason, text] of cases) {

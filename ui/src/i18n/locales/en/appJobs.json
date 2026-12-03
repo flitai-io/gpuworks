@@ -341,5 +341,27 @@
   },
   "resultWarning": {
     "APP_JOB_RESULT_INVALID": "Rank {{rank}} wrote a result file the platform did not take ({{detail}}); the exit code still decides."
+  },
+  "cardBusyReason": {
+    "job": "another job run holds it",
+    "instance": "an app instance or deployment holds it",
+    "foreign": "a process outside the platform uses it",
+    "unusable": "it cannot take work now",
+    "missing": "the node has no such GPU",
+    "queued": "a job run that began waiting earlier goes first"
+  },
+  "modelReason": {
+    "not_on_node": "this node has no complete copy",
+    "storage_not_on_node": "its storage does not apply to this node",
+    "storage_unavailable": "its storage is not ready on this node",
+    "model_missing_in_storage": "its storage has no complete copy",
+    "not_cached": "not cached on this node yet",
+    "storage_not_found": "its storage no longer exists",
+    "storage_disabled": "its storage is read-only here"
+  },
+  "computeGroupReason": {
+    "none": "a node has no network that may carry compute traffic",
+    "mixed": "the nodes are on different compute networks",
+    "mismatch": "the nodes do not share the compute network they need"
   }
 }

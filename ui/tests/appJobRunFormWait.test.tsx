@@ -232,13 +232,13 @@ test("the server's refusal of a model is shown at its parameter", async () => {
   serve(tune, () => jobOptions({ job: tune, model_params: [{ param: "BASE", required: true, title: { en: "Base model", zh: "基座模型" }, models: tuneModels }] }));
   appJobsApi.createRun = async (_id, body) => {
     sent.push(body);
-    throw new APIError("APP_JOB_MODEL_NOT_PRESENT", { param: "BASE", model: "qwen3-0.6b", node: "gpu-a", reason: "not_ready" }, "not present", 409);
+    throw new APIError("APP_JOB_MODEL_NOT_PRESENT", { param: "BASE", model: "qwen3-0.6b", node: "gpu-a", reason: "not_cached" }, "not present", 409);
   };
   const { user, dialog } = await openForm("Tune");
   await chooseOption(within(dialog).getByRole("combobox", { name: /Base model/ }), "qwen3-0.6b");
   await user.click(submitButton(dialog));
   const field = dialog.querySelector('[data-param="BASE"]') as HTMLElement;
-  await waitFor(() => assert.ok(within(field).getByText(fill(c.apiError.APP_JOB_MODEL_NOT_PRESENT, { param: "BASE", model: "qwen3-0.6b", node: "gpu-a", reason: "not_ready" }))));
+  await waitFor(() => assert.ok(within(field).getByText(fill(c.apiError.APP_JOB_MODEL_NOT_PRESENT, { param: "BASE", model: "qwen3-0.6b", node: "gpu-a", reason: j.modelReason.not_cached }))));
 });
 
 test("a run over several nodes taking every idle card may be equalized to the smallest count", async () => {

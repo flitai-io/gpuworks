@@ -341,5 +341,27 @@
   },
   "resultWarning": {
     "APP_JOB_RESULT_INVALID": "rank {{rank}} 写的结果文件未被平台采用（{{detail}}），成败仍以退出码为准。"
+  },
+  "cardBusyReason": {
+    "job": "被另一个任务执行占用",
+    "instance": "被应用实例或部署占用",
+    "foreign": "被平台外的进程占用",
+    "unusable": "现在不能接收任务",
+    "missing": "节点上没有这张 GPU",
+    "queued": "先给更早开始等待的任务执行"
+  },
+  "modelReason": {
+    "not_on_node": "这台节点上没有完整的模型文件",
+    "storage_not_on_node": "模型所在的存储不用在这台节点上",
+    "storage_unavailable": "模型所在的存储在这台节点上未就绪",
+    "model_missing_in_storage": "模型所在的存储里没有完整的模型文件",
+    "not_cached": "这台节点还没缓存",
+    "storage_not_found": "模型所在的存储已不存在",
+    "storage_disabled": "模型所在的存储在这里只读"
+  },
+  "computeGroupReason": {
+    "none": "有节点没有可承载计算流量的网络",
+    "mixed": "节点在不同的计算网络上",
+    "mismatch": "节点之间没有需要的共同计算网络"
   }
 }
