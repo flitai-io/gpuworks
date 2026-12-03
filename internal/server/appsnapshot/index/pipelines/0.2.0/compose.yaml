@@ -1,0 +1,93 @@
+name: pipelines
+x-gpuworks:
+  schema: 2
+  version: "0.2.0"
+  requires: {platform: ">=26.12"}
+  title:
+    en: "Orchestration"
+    zh: "编排中心"
+  description:
+    en: "Chain acceptance tests, fine-tuning, model registration, deployment, evaluation, benchmarking and other apps' APIs into pipelines: acceptance gates, parameters, conditions, retries of transient errors, timeouts, human approvals, timed waits, and cron schedules in a time zone with an overlap policy. Steps call other apps through the platform and the platform's deployments and benchmarks; runs survive restarts without starting anything twice. Edit pipelines in a form or as YAML, start from shipped templates, follow runs on a live graph. Administrators only."
+    zh: "把验收测试、微调、模型登记、部署、评测、压测以及其他应用的 API 串成流水线：验收门禁、参数、条件、暂时性错误的重试、超时、人工审批、定时等待，以及按时区的 cron 定时与重叠策略。步骤经平台调用其他应用，并使用平台的部署与压测；运行在重启后继续，不会重复启动任何东西。可以在表单或 YAML 中编辑流水线、从内置模板开始，并在实时的依赖图上跟踪运行。仅限管理员。"
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  web:
+    image: gpuworks/app-pipelines:0.2.0
+    build:
+      context: ..
+      dockerfile: pipelines/Dockerfile
+    command: ["pipelines", "serve", "--data", "/data"]
+    environment:
+      GPUWORKS_WEB_HOST: ${GPUWORKS_WEB_HOST:-0.0.0.0}
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+      GPUWORKS_APPS_URL: ${GPUWORKS_APPS_URL:-}
+      GPUWORKS_APPS_TOKEN: ${GPUWORKS_APPS_TOKEN:-}
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
+      GPUWORKS_CONSOLE_URL: ${GPUWORKS_CONSOLE_URL:-}
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-8080}:${GPUWORKS_WEB_PORT:-8080}"
+    volumes:
+      - ${GPUWORKS_INSTANCE_DATA:-./data}:/data
+    x-gpuworks:
+      web:
+        health_path: /healthz
+        base_path: true
+        views:
+          - {key: pipelines, path: /, label: {en: "Pipelines", zh: "流水线"}}
+          - {key: runs, path: /runs, label: {en: "Runs", zh: "运行记录"}}
+          - {key: templates, path: /templates, label: {en: "Templates", zh: "模板"}}
+        pages:
+          - key: pipeline
+            path: /pipeline
+            title:
+              en: "Pipeline"
+              zh: "流水线"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Pipeline ID"
+                  zh: "流水线 ID"
+          - key: run
+            path: /run
+            title:
+              en: "Pipeline run"
+              zh: "流水线运行"
+            params:
+              - name: id
+                type: string
+                required: true
+                title:
+                  en: "Run ID"
+                  zh: "运行 ID"
+      api:
+        - name: pipelines
+          path: /api/pipelines
+          methods: [GET, HEAD, POST]
+          title:
+            en: "Pipelines"
+            zh: "流水线"
+          description:
+            en: "GET /api/pipelines lists the pipelines {items: [{id, name, description, params: [{name, type, default, required, options, title}], schedule: {cron, timezone, on_overlap} or null, schedule_enabled, next_run, last_run: {id, state, created_at} or null}]}; GET /api/pipelines/<id> is one, with its definition and YAML. POST /api/pipelines/<id>/runs {params: {name: value}} starts a run and answers 201 with the run (as GET /api/runs/<id>); 400 PARAMS_INVALID lists the problems by parameter (params.<name>), 409 NEEDS_PLATFORM when the app runs without the platform, 404 PIPELINE_NOT_FOUND."
+            zh: "GET /api/pipelines 列出流水线 {items: [{id, name, description, params: [{name, type, default, required, options, title}], schedule: {cron, timezone, on_overlap} 或 null, schedule_enabled, next_run, last_run: {id, state, created_at} 或 null}]}；GET /api/pipelines/<id> 是其中一条及其定义与 YAML。POST /api/pipelines/<id>/runs {params: {名称: 值}} 启动一次运行，回答 201 与运行（同 GET /api/runs/<id>）；400 PARAMS_INVALID 按参数（params.<名称>）列出问题，应用未在平台上运行时 409 NEEDS_PLATFORM，404 PIPELINE_NOT_FOUND。"
+        - name: runs
+          path: /api/runs
+          methods: [GET, HEAD]
+          title:
+            en: "Pipeline runs"
+            zh: "流水线运行"
+          description:
+            en: "GET /api/runs?pipeline=<id>&limit=<1-500> lists runs, newest first {items: [{id, pipeline, pipeline_name, state, trigger, started_by, retry_of, created_at, ended_at, page_url}]}. GET /api/runs/<id> is one run: state (pending, running, waiting, paused, succeeded, failed, canceled), params, steps [{id, kind, state (pending, ready, running, waiting, retrying, succeeded, failed, skipped, canceled), attempt, inputs, outputs, external {id, name}, error {code, message, params}, started_at, ended_at}], log, links (console pages of the jobs, models, deployments and benchmarks the steps made) and page_url. Errors are {error, code, params}."
+            zh: "GET /api/runs?pipeline=<id>&limit=<1-500> 按时间倒序列出运行 {items: [{id, pipeline, pipeline_name, state, trigger, started_by, retry_of, created_at, ended_at, page_url}]}。GET /api/runs/<id> 是一次运行：state（pending、running、waiting、paused、succeeded、failed、canceled）、params、steps [{id, kind, state（pending、ready、running、waiting、retrying、succeeded、failed、skipped、canceled）, attempt, inputs, outputs, external {id, name}, error {code, message, params}, started_at, ended_at}]、log、links（步骤创建的任务、模型、部署与压测在控制台中的页面）和 page_url。错误为 {error, code, params}。"
+      volume_labels:
+        /data:
+          en: "This instance's pipelines (pipelines/<id>.json) and runs (runs/<id>.json)"
+          zh: "本实例的流水线（pipelines/<id>.json）与运行记录（runs/<id>.json）"
+      calls: true
+      platform: [deployments, benchmarks, read]

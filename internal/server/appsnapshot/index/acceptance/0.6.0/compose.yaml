@@ -1,7 +1,7 @@
 name: acceptance
 x-gpuworks:
   schema: 2
-  version: "0.5.0"
+  version: "0.6.0"
   requires: {platform: ">=26.12"}
   title:
     en: "Acceptance tests"
@@ -14,7 +14,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -76,13 +76,13 @@ services:
             zh: "GET /api/runs 按时间倒序列出各项测试的运行记录，每条带 kind（写它的任务）和 result.json（运行中为 null）；?kind=<任务名> 只列一种。GET /api/runs/<id> 是一次运行及其日志末尾。"
         - name: suites
           path: /api/suites
-          methods: [GET, HEAD]
+          methods: [GET, HEAD, POST]
           title:
             en: "Acceptance suites"
             zh: "验收套件"
           description:
-            en: "GET /api/suites lists the suites, newest first, each with its status and its count of cells by outcome. GET /api/suites/<id> is one suite in full: its definition, every node by test cell with the run and its checks, the failures and the summary (the JSON export)."
-            zh: "GET /api/suites 按时间倒序列出套件，每个带状态和各结果的单元格数。GET /api/suites/<id> 是一个套件的全部内容：定义、每个节点 × 测试单元格及其运行与检查、失败清单和汇总（即 JSON 导出）。"
+            en: "GET /api/suites lists the suites, newest first, each with its status and its count of cells by outcome. GET /api/suites/<id> is one suite in full: its definition, every node by test cell with the run and its checks, the failures and the summary (the JSON export); its status is running, cancelling, finished or cancelled, and finished and cancelled are final. POST /api/suites starts a suite from a JSON body with exactly one of preset (a preset name: quick, standard, full or one the administrator added to presets.json) and tests (test names: dcgm-diag, burn, nvbandwidth, nccl-single, nccl-nic, storage-fio, cpu-mem, nccl-multi; run in that order with their defaults, burn stopping its node when it fails, waiting up to 30 minutes for busy cards), optional nodes (node UUIDs; absent or empty: every node the platform lists as online, as the form ticks) and optional client_ref (up to 128 characters; the Idempotency-Key header is the same, and the two must agree when both are given). It answers 201 with the suite's document (as GET /api/suites/<id>: suite.definition.id is its ID, status its state) and Location /api/suites/<id> under the app's base path; when a suite with the same client_ref exists it answers 200 with that suite and starts nothing. An unknown preset, test or node, both or neither of preset and tests, or a request the suite would refuse is 400 with {error}. POST /api/suites/<id>/cancel asks the suite to stop and answers 200 with its document (cancelling, then cancelled once its runs end; a suite that has ended is answered unchanged); an unknown suite is 404. A suite started by another app is recorded as created by app:<calling instance>."
+            zh: "GET /api/suites 按时间倒序列出套件，每个带状态和各结果的单元格数。GET /api/suites/<id> 是一个套件的全部内容：定义、每个节点 × 测试单元格及其运行与检查、失败清单和汇总（即 JSON 导出）；其 status 为 running、cancelling、finished 或 cancelled，其中 finished 与 cancelled 是终态。POST /api/suites 以 JSON 请求体发起套件，preset 与 tests 必须恰好给一个：preset 是预设名（quick、standard、full 或管理员在 presets.json 里加的），tests 是测试名列表（dcgm-diag、burn、nvbandwidth、nccl-single、nccl-nic、storage-fio、cpu-mem、nccl-multi；按这个顺序以默认参数运行，burn 失败时停止该节点后续测试，卡忙时最多等 30 分钟）；可选 nodes（节点 UUID 列表；不给或为空时取平台列出的全部在线节点，与表单默认勾选相同）和可选 client_ref（至多 128 个字符；请求头 Idempotency-Key 与它等价，两者都给时必须相同）。成功回 201，内容是套件文档（同 GET /api/suites/<id>：suite.definition.id 是套件 ID，status 是状态），并带 Location /api/suites/<id>（在应用的基础路径下）；已有同一 client_ref 的套件时回 200 和那个套件，不再发起新的。预设、测试或节点不存在，preset 与 tests 同时给或都不给，或套件不接受的请求回 400 和 {error}。POST /api/suites/<id>/cancel 请求停止套件，回 200 和套件文档（先是 cancelling，运行全部结束后为 cancelled；已结束的套件原样返回）；套件不存在回 404。由其他应用发起的套件，创建者记为 app:<调用方实例名>。"
       volume_labels:
         /data:
           en: "Run records of every test, the editable presets.json and the DCGM package cache"
@@ -92,7 +92,7 @@ services:
           zh: "本实例的套件"
       platform: [jobs]
   dcgm-diag:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -145,7 +145,7 @@ services:
               en: "A URL of a directory with the DCGM 4.8.0-2 .deb files (NVIDIA's CUDA repository for Ubuntu 24.04, or a mirror of it). Each file is checked against its pinned SHA-256."
               zh: "存放 DCGM 4.8.0-2 .deb 文件的目录地址（NVIDIA 的 Ubuntu 24.04 CUDA 软件源或其镜像）。每个文件都按固定的 SHA-256 校验。"
   burn:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -228,7 +228,7 @@ services:
               en: "A GPU whose peak temperature goes above this fails; 0 only reports it."
               zh: "最高温度超过此值的 GPU 判为失败；0 只报告温度。"
   nvbandwidth:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -308,7 +308,7 @@ services:
               en: "Buffer size (MiB)"
               zh: "缓冲区大小（MiB）"
   nccl-single:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -403,7 +403,7 @@ services:
               en: "The run fails below it; 0 only reports the bandwidth."
               zh: "低于此值即失败；0 只报告带宽。"
   nccl-multi:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -506,7 +506,7 @@ services:
               en: "The run fails below it; 0 only reports the bandwidth."
               zh: "低于此值即失败；0 只报告带宽。"
   nccl-nic:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -614,7 +614,7 @@ services:
               en: "ib: through the node's InfiniBand/RoCE adapters (not applicable without one); socket: through TCP sockets on the node's network interfaces."
               zh: "ib：经节点的 InfiniBand/RoCE 网卡（没有时不适用）；socket：经节点网络接口上的 TCP socket。"
   storage-fio:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile
@@ -695,7 +695,7 @@ services:
               en: "Least write throughput (MB/s)"
               zh: "写吞吐下限（MB/s）"
   cpu-mem:
-    image: gpuworks/app-acceptance:0.5.0
+    image: gpuworks/app-acceptance:0.6.0
     build:
       context: ..
       dockerfile: acceptance/Dockerfile

@@ -1,24 +1,30 @@
 {
   "index": "gpuworks-apps",
-  "source": "0000d4273f59895727a4e633a4ef79b12bd4e785",
+  "source": "458b7d9554dd84258f1cea08baca569b7d80b4db",
   "serial": 1,
   "apps": [
     {
       "name": "acceptance",
-      "version": "0.5.0",
-      "compose_sha256": "b578ad82d49c9be576ae1e72bf999dcdf075ee052e2cb4d03939ae940410762e",
+      "version": "0.6.0",
+      "compose_sha256": "6e53a39bc653dcf2557c0cc3e9dcc2e11cd19a4addd26d4ddbc5ab9ef76887d0",
       "preinstall": true
     },
     {
       "name": "evalscope",
-      "version": "1.0.0",
-      "compose_sha256": "2f7e5ab3fa2c01347c98b85c9f261fac357c6127dadbf5013ecd3ac3ca05f212",
+      "version": "1.1.0",
+      "compose_sha256": "6e03d5c9d868b7bf3d7e4f838d41174845dff3b33d03108dd0bd5b4fa9a98497",
       "preinstall": true
     },
     {
       "name": "finetune",
-      "version": "0.2.1",
-      "compose_sha256": "6f46d851383954a88a32d1b1fdb1f4bb5228638afd638040ea02b776c0fcf97a",
+      "version": "0.3.0",
+      "compose_sha256": "993d5bf80d9f135f7ac426426985af83ac81c99bed7bd0b12bc8477d8cf9ee62",
+      "preinstall": false
+    },
+    {
+      "name": "pipelines",
+      "version": "0.2.0",
+      "compose_sha256": "4fdcdf64211a95fec1642dd011cd4ca222d13686f3c884728244490a4a035202",
       "preinstall": false
     },
     {

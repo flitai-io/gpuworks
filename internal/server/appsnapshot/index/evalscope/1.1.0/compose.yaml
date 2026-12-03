@@ -1,0 +1,118 @@
+# EvalScope model evaluation: upstream EvalScope with our patches and Eval
+# Studio (evalscope/README.md). The image is built by build.sh in this
+# directory; image_sources stays empty until the image is published to the
+# mainland mirrors.
+#
+# Off the platform `docker compose up` runs the same container with the
+# defaults below: http://127.0.0.1:9000/, data in ./data, no gateway (enter an
+# endpoint in the UI), no identity check. Set GPUWORKS_BASE_PATH=/app/evalscope
+# to serve it below that path, as the platform does for a trusted instance.
+name: evalscope
+x-gpuworks:
+  schema: 2
+  version: "1.1.0"
+  requires: {platform: ">=26.12"}
+  title:
+    en: "EvalScope model evaluation"
+    zh: "EvalScope 模型评测"
+  description:
+    en: "Evaluate deployed or external models on benchmarks, your own datasets and LLM judges, with a guided web interface (Eval Studio) and EvalScope's classic one."
+    zh: "用内置基准、自己的数据集与 LLM 裁判评测已部署或外部的模型：新手向导式的 Eval Studio 界面，也保留 EvalScope 原版界面。"
+  image_sources: []
+  data:
+    prefer: shared
+    allow_local: true
+services:
+  evalscope:
+    image: gpuworks/app-evalscope:1.14.0-r8
+    # The image sets EVALSCOPE_SERVICE_RUNNER, so `evalscope service` serves
+    # the classic UI plus Eval Studio under /studio/.
+    command: ["evalscope", "service", "--host", "${GPUWORKS_WEB_HOST:-0.0.0.0}", "--port", "${GPUWORKS_WEB_PORT:-9000}", "--outputs", "/data/instance/outputs"]
+    ports:
+      - "127.0.0.1:${GPUWORKS_WEB_PORT:-9000}:${GPUWORKS_WEB_PORT:-9000}"
+    environment:
+      # Every page, asset and API is served below this path ("/" = the root);
+      # the health check also answers at /health.
+      GPUWORKS_BASE_PATH: ${GPUWORKS_BASE_PATH:-/}
+      # With a secret, every request but the health check must carry the
+      # platform's signed X-GPUWorks-Identity header; empty off the platform.
+      GPUWORKS_IDENTITY_SECRET: ${GPUWORKS_IDENTITY_SECRET:-}
+      EVALSCOPE_DEFAULT_API_URL: ${GPUWORKS_GATEWAY_URL:-}
+      EVALSCOPE_DEFAULT_API_KEY: ${GPUWORKS_GATEWAY_KEY:-}
+      MODELSCOPE_CACHE: /data/app/datasets
+      HF_HOME: /data/app/datasets/hf
+      EVALSCOPE_OUTPUT_DIR: /data/instance/outputs
+      # Form defaults for long generations (thinking models): a 30 min request
+      # timeout and an 8192-token output cap; users can change both per run.
+      EVALSCOPE_DEFAULT_TIMEOUT: "1800"
+      EVALSCOPE_DEFAULT_MAX_TOKENS: "8192"
+      # Custom datasets are uploaded and chosen in EvalScope's own interface.
+      EVALSCOPE_CUSTOM_DATASET_DIR: /data/app/custom
+      # List the built-in dataset cache and accept cache packs; when ModelScope
+      # is unreachable, refuse an evaluation with an uncached dataset at once.
+      EVALSCOPE_DATASET_CACHE_IMPORT: "1"
+      EVALSCOPE_DATASETS_OFFLINE: auto
+      # Eval Studio is the root page (the classic UI stays at /dashboard, with
+      # links both ways); its library is shared by every instance; each
+      # instance runs at most two evaluations at once and queues the rest.
+      EVALSCOPE_UI_DEFAULT: studio
+      EVALSCOPE_STUDIO_DIR: /data/app/studio
+      EVALSCOPE_STUDIO_MAX_PARALLEL: "2"
+    # Each source exists before EvalScope starts (it refuses an --outputs
+    # directory that does not): the platform creates it, plain compose creates
+    # a missing bind source.
+    volumes:
+      - ${GPUWORKS_APP_DATA:-./data/app}:/data/app
+      - ${GPUWORKS_INSTANCE_DATA:-./data/instance}:/data/instance
+      - ${GPUWORKS_INSTANCE_DATA:-./data/instance}/outputs:/data/instance/outputs
+      - ${GPUWORKS_APP_DATA:-./data/app}/datasets:/data/app/datasets
+      - ${GPUWORKS_APP_DATA:-./data/app}/custom:/data/app/custom
+    x-gpuworks:
+      # The console's embed page offers a switch between the two interfaces;
+      # the first is the default.
+      web:
+        health_path: /health
+        base_path: true
+        views:
+          - {key: studio, path: /studio/, label: {en: "Eval Studio", zh: "Eval Studio"}}
+          - {key: classic, path: /dashboard, label: {en: "Classic", zh: "经典"}}
+      # What other apps may call through the platform (only these paths and
+      # methods are forwarded). Every call is checked like the app's own
+      # requests: the platform's signed identity header, and on writes
+      # X-Studio-Client: 1 with a JSON body.
+      api:
+        - name: evaluations
+          path: /api/v1/studio/evaluations
+          methods: [GET, HEAD, POST]
+          title:
+            en: "Evaluations"
+            zh: "评测"
+          description:
+            en: "POST /api/v1/studio/evaluations (headers X-Studio-Client: 1 and Content-Type: application/json) starts an evaluation of an OpenAI-compatible model: {model: {source: platform, model: <model name on the platform gateway>} or {source: endpoint, endpoint_id, model}, suite_id (a suite from GET /api/v1/studio/suites, e.g. builtin:quick-checkup) or benchmarks (refs such as builtin:gsm8k, or {ref, args}), params: {limit, eval_batch_size, max_tokens, temperature, timeout, repeats, ...} (optional; with a suite they override its params), name, client_ref, api_keys: {<endpoint_id>: <key>} (only for endpoints whose key is given per run)}. It answers 201 with the evaluation; a client_ref (or the same value in the Idempotency-Key header) makes a retry from the same caller answer 200 with the evaluation it already started (409 evaluation.client_ref_conflict if the retry asks for something else; deleting the evaluation frees the reference). GET /api/v1/studio/evaluations/<id> reads one. An evaluation is {id, client_ref, name, status (queued, starting, running, stopping, completed, failed, stopped, or interrupted: the service restarted and it waits for a resume in Eval Studio), final (true once completed, failed or stopped), model, suite_id, benchmarks, progress: {percent, processed, total}, created_at, started_at, ended_at, error: {code, message, params} or null, result: null until a benchmark has a report, then {score (mean of the primary scores), display, benchmarks_scored, benchmarks_total, benchmarks: [{ref, dataset, metric, score, display, num_samples}]}}. Errors are {error: {code, message, params, details}}."
+            zh: "POST /api/v1/studio/evaluations（请求头 X-Studio-Client: 1 与 Content-Type: application/json）启动对一个 OpenAI 兼容模型的评测：{model: {source: platform, model: <平台网关上的模型名>} 或 {source: endpoint, endpoint_id, model}, suite_id（GET /api/v1/studio/suites 里的套件，如 builtin:quick-checkup）或 benchmarks（builtin:gsm8k 这样的引用，或 {ref, args}）, params: {limit, eval_batch_size, max_tokens, temperature, timeout, repeats, ...}（可选；与套件一起时覆盖套件的参数）, name, client_ref, api_keys: {<endpoint_id>: <key>}（只用于每次运行时给密钥的端点）}。返回 201 与评测；带 client_ref（或在 Idempotency-Key 请求头里给同一个值）时，同一调用方的重试返回 200 与已经启动的那个评测（重试的请求内容不同时返回 409 evaluation.client_ref_conflict；删除评测后该引用可再用）。GET /api/v1/studio/evaluations/<id> 读取一个评测。评测是 {id, client_ref, name, status（queued、starting、running、stopping、completed、failed、stopped，或 interrupted：服务重启过，等在 Eval Studio 里继续）, final（completed、failed、stopped 时为 true）, model, suite_id, benchmarks, progress: {percent, processed, total}, created_at, started_at, ended_at, error: {code, message, params} 或 null, result: 在有基准出报告前为 null，之后为 {score（各主指标的平均）, display, benchmarks_scored, benchmarks_total, benchmarks: [{ref, dataset, metric, score, display, num_samples}]}}。错误为 {error: {code, message, params, details}}。"
+        - name: suites
+          path: /api/v1/studio/suites
+          methods: [GET, HEAD]
+          title:
+            en: "Evaluation suites"
+            zh: "评测套件"
+          description:
+            en: "GET /api/v1/studio/suites lists the suites an evaluation can name in suite_id: {items: [{id, builtin, name: {zh, en}, description: {zh, en}, benchmarks: [{ref, args}], params, requires, estimate: {samples}, available, unavailable_reason, revision}]}; the built-ins (builtin:quick-checkup, builtin:chinese, builtin:math, builtin:knowledge, builtin:instruction, builtin:code, builtin:tool-calling, builtin:my-datasets) come first. GET /api/v1/studio/suites/<id> is one."
+            zh: "GET /api/v1/studio/suites 列出评测可在 suite_id 中引用的套件：{items: [{id, builtin, name: {zh, en}, description: {zh, en}, benchmarks: [{ref, args}], params, requires, estimate: {samples}, available, unavailable_reason, revision}]}；内置套件（builtin:quick-checkup、builtin:chinese、builtin:math、builtin:knowledge、builtin:instruction、builtin:code、builtin:tool-calling、builtin:my-datasets）在前。GET /api/v1/studio/suites/<id> 是其中一个。"
+        - name: benchmarks
+          path: /api/v1/studio/catalog/benchmarks
+          methods: [GET, HEAD]
+          title:
+            en: "Benchmarks"
+            zh: "评测基准"
+          description:
+            en: "GET /api/v1/studio/catalog/benchmarks lists the benchmarks an evaluation can name in benchmarks: {items: [{ref (builtin:<name> or custom:<name>), name, pretty_name, kind, category, tags, subsets, total_samples, few_shot_num, metrics, dataset_id, cached, requires, judge_customizable, description: {zh, en}}]} (include_all=1 lists every built-in, not only the curated ones). GET /api/v1/studio/catalog/benchmarks/<ref> is one with its metadata."
+            zh: "GET /api/v1/studio/catalog/benchmarks 列出评测可在 benchmarks 中引用的基准：{items: [{ref（builtin:<名称> 或 custom:<名称>）, name, pretty_name, kind, category, tags, subsets, total_samples, few_shot_num, metrics, dataset_id, cached, requires, judge_customizable, description: {zh, en}}]}（include_all=1 列出全部内置基准，而不只是精选的）。GET /api/v1/studio/catalog/benchmarks/<ref> 是其中一个及其元数据。"
+      gateway: true
+      sandbox: docker
+      volume_labels:
+        /data/app: {en: "Data shared by every EvalScope instance", zh: "所有 EvalScope 实例共用的数据"}
+        /data/instance: {en: "This instance's own data", zh: "本实例自己的数据"}
+        /data/instance/outputs: {en: "Evaluation outputs and reports", zh: "评测输出与报告"}
+        /data/app/datasets: {en: "Dataset cache (offline: put cached datasets here)", zh: "数据集缓存（离线时把缓存放这里）"}
+        /data/app/custom: {en: "Your own datasets", zh: "自定义数据集"}

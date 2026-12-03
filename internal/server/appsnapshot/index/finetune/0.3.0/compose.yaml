@@ -1,7 +1,7 @@
 name: finetune
 x-gpuworks:
   schema: 2
-  version: "0.2.1"
+  version: "0.3.0"
   requires: {platform: ">=26.12"}
   title:
     en: "Fine-tuning"
@@ -14,7 +14,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-finetune:0.2.1
+    image: gpuworks/app-finetune:0.3.0
     build:
       context: .
       target: resident
@@ -106,8 +106,8 @@ services:
             en: "Fine-tuning jobs"
             zh: "微调任务"
           description:
-            en: "GET /api/jobs lists the jobs, newest first (state, progress, last loss); GET /api/jobs/<id> is one job with its manifest, checkpoints, result, timeline and the runs that continue one another; GET /api/jobs/<id>/history is its loss and learning-rate history; GET /api/jobs/<id>/wait?since=<marker>&wait_seconds=<1-60> answers {state, final, marker} once the job changed. POST /api/jobs starts one: {template, dataset, base_model_ref or platform_model (a platform model ID), hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count or gpu_indexes (chosen GPUs), wait_seconds (wait for busy GPUs up to that long)}. POST /api/jobs/<id>/cancel cancels it (a checkpoint is saved); POST /api/jobs/<id>/register {name, description} registers its merged weights as a platform model ({id, console_path, deploy_path}), DELETE /api/jobs/<id>/register removes that model; DELETE /api/jobs/<id> deletes a finished job with its files."
-            zh: "GET /api/jobs 按时间倒序列出任务（状态、进度、最新损失）；GET /api/jobs/<id> 是一个任务及其清单、检查点、结果、时间线与彼此接续的运行；GET /api/jobs/<id>/history 是它的损失与学习率历史；GET /api/jobs/<id>/wait?since=<标记>&wait_seconds=<1-60> 在任务变化后回答 {state, final, marker}。POST /api/jobs 启动任务：{template, dataset, base_model_ref 或 platform_model（平台模型 ID）, hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count 或 gpu_indexes（指定的显卡）, wait_seconds（显卡忙时最多等待的秒数）}。POST /api/jobs/<id>/cancel 取消（会先保存检查点）；POST /api/jobs/<id>/register {name, description} 把合并后的权重注册为平台模型（返回 {id, console_path, deploy_path}），DELETE /api/jobs/<id>/register 移除该模型；DELETE /api/jobs/<id> 删除已结束的任务及其文件。"
+            en: "GET /api/jobs lists the jobs, newest first (state, progress, last loss); GET /api/jobs/<id> is one job with its manifest, checkpoints, result, timeline and the runs that continue one another; GET /api/jobs/<id>/history is its loss and learning-rate history; GET /api/jobs/<id>/wait?since=<marker>&wait_seconds=<1-60> answers {state, final, marker} once the job changed. POST /api/jobs starts one and answers 201 with the platform's run: {template, dataset, base_model_ref or platform_model (a platform model ID), hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count or gpu_indexes (chosen GPUs; these need node_uuid), wait_seconds (wait for busy GPUs up to that long), client_ref}. Without node_uuid the platform runs the job on the instance's node and picks the GPUs when the run is claimed (gpu_count of them, or all idle ones); the template's GPU memory floor is then checked by the job when it starts. An Idempotency-Key header, or the same value as client_ref (1-255 visible ASCII characters; both given and different is 400 IDEMPOTENCY_KEY_CONFLICT), makes a repeat safe: a key that already started a job answers 200 with that job's run (the same JSON) and starts nothing; the key is kept with the job, survives a restart, two identical requests at once start one job, and deleting the job frees the key. POST /api/jobs/<id>/cancel cancels it (a checkpoint is saved); POST /api/jobs/<id>/register {name, description} registers its merged weights as a platform model ({id, console_path, deploy_path}), DELETE /api/jobs/<id>/register removes that model; DELETE /api/jobs/<id> deletes a finished job with its files."
+            zh: "GET /api/jobs 按时间倒序列出任务（状态、进度、最新损失）；GET /api/jobs/<id> 是一个任务及其清单、检查点、结果、时间线与彼此接续的运行；GET /api/jobs/<id>/history 是它的损失与学习率历史；GET /api/jobs/<id>/wait?since=<标记>&wait_seconds=<1-60> 在任务变化后回答 {state, final, marker}。POST /api/jobs 启动任务，以 201 返回平台的任务执行：{template, dataset, base_model_ref 或 platform_model（平台模型 ID）, hyperparameters: {EPOCHS, LEARNING_RATE, ...}, run_name, resume_from, node_uuid, gpu_count 或 gpu_indexes（指定的显卡，需同时给出 node_uuid）, wait_seconds（显卡忙时最多等待的秒数）, client_ref}。不给 node_uuid 时由平台在实例所在的节点上运行任务，并在执行被认领时选卡（gpu_count 张，或全部空闲的卡）；模板自己的显存下限由任务启动时检查。请求头 Idempotency-Key 或取值相同的 client_ref（1–255 个可见 ASCII 字符；两者都给且不同时返回 400 IDEMPOTENCY_KEY_CONFLICT）让重复请求安全：已经启动过任务的键以 200 返回那个任务的执行（JSON 相同），不再启动任何东西；键随任务保存，服务重启后仍然有效，两个同时到达的相同请求只启动一个任务，删除任务后键即释放。POST /api/jobs/<id>/cancel 取消（会先保存检查点）；POST /api/jobs/<id>/register {name, description} 把合并后的权重注册为平台模型（返回 {id, console_path, deploy_path}），DELETE /api/jobs/<id>/register 移除该模型；DELETE /api/jobs/<id> 删除已结束的任务及其文件。"
         - name: templates
           path: /api/templates
           methods: [GET, HEAD]
@@ -135,7 +135,7 @@ services:
           zh: "可编辑的模板与从 ModelScope 下载的基础模型"
       platform: [jobs, models]
   validate:
-    image: gpuworks/app-finetune-trainer:0.2.1
+    image: gpuworks/app-finetune-trainer:0.3.0
     build:
       context: .
       target: trainer
@@ -201,7 +201,7 @@ services:
               en: "Rows to render"
               zh: "渲染的样例行数"
   train:
-    image: gpuworks/app-finetune-trainer:0.2.1
+    image: gpuworks/app-finetune-trainer:0.3.0
     build:
       context: .
       target: trainer

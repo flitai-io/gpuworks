@@ -63,7 +63,7 @@ func TestTheServerPreinstallsTheEmbeddedApps(t *testing.T) {
 			rdma = append(rdma, j.Name)
 		}
 	}
-	if acc.EntryMode != EntryPath || !acc.Resident || acc.Version != "0.5.0" ||
+	if acc.EntryMode != EntryPath || !acc.Resident || acc.Version != "0.6.0" ||
 		!slices.Equal(jobs, []string{"dcgm-diag", "burn", "nvbandwidth", "nccl-single", "nccl-multi", "nccl-nic", "storage-fio", "cpu-mem"}) ||
 		len(privileged) != 0 || !slices.Equal(rdma, []string{"nccl-nic"}) || acc.Jobs[1].GPUs != 1 || acc.Jobs[7].GPUs != 0 {
 		t.Fatalf("acceptance = %+v", acc)
@@ -83,7 +83,7 @@ func TestTheServerPreinstallsTheEmbeddedApps(t *testing.T) {
 		t.Fatalf("an unchanged index was installed again: %v -> %v", before.UpdatedAt, after.UpdatedAt)
 	}
 	repos, err := r.svc.Repositories(t.Context())
-	if err != nil || len(repos) != 2 || repos[0].Name != approw.RepositoryEmbedded || repos[0].Apps != 4 || !repos[0].Cached ||
+	if err != nil || len(repos) != 2 || repos[0].Name != approw.RepositoryEmbedded || repos[0].Apps != 5 || !repos[0].Cached ||
 		repos[1].Name != approw.RepositoryOfficial || repos[1].Cached {
 		t.Fatalf("repositories = %+v %v", repos, err)
 	}

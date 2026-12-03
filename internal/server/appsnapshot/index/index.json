@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-03T17:35:48Z",
+  "generated_at": "2026-12-03T18:34:40Z",
   "apps": [
     {
       "name": "acceptance",
@@ -15,18 +15,18 @@
       },
       "versions": [
         {
-          "version": "0.5.0",
+          "version": "0.6.0",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "acceptance/0.5.0/compose.yaml",
-            "sha256": "b578ad82d49c9be576ae1e72bf999dcdf075ee052e2cb4d03939ae940410762e"
+            "path": "acceptance/0.6.0/compose.yaml",
+            "sha256": "6e53a39bc653dcf2557c0cc3e9dcc2e11cd19a4addd26d4ddbc5ab9ef76887d0"
           },
           "images": [
             {
-              "ref": "gpuworks/app-acceptance:0.5.0",
+              "ref": "gpuworks/app-acceptance:0.6.0",
               "sources": []
             }
           ],
@@ -42,10 +42,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "No job runs privileged any more: nccl-nic asks for the node's RDMA devices (rdma: true) and, with TRANSPORT=ib, is not applicable when the container has no verbs device. Suites wait on their run group's long poll and list its runs with their results instead of polling and reading each ended run; a suite's runs are all recorded for the account that started it, however long it runs. In port mode the suite pages link to the console's run pages at GPUWORKS_CONSOLE_URL.",
-            "zh": "不再有以特权方式运行的任务：nccl-nic 改为申请节点的 RDMA 设备（rdma: true），TRANSPORT=ib 时容器里没有 verbs 设备即判为不适用。套件改为长轮询运行分组、列出运行时一并取回结果，不再定时轮询并逐个读取已结束的运行；无论套件运行多久，它的每次运行都记在发起它的账号名下。端口模式下套件页面经 GPUWORKS_CONSOLE_URL 链接到控制台的运行页面。"
+            "en": "Other apps can start and cancel suites through the platform: POST /api/suites takes a preset or a list of tests, optional nodes and a client reference (client_ref or the Idempotency-Key header) that makes a repeat answer the suite it started, kept across restarts; POST /api/suites/\u003cid\u003e/cancel stops one. Both answer with the suite's document, as GET /api/suites/\u003cid\u003e does.",
+            "zh": "其他应用可以经平台发起和取消套件：POST /api/suites 接受预设或测试列表、可选的节点和客户端引用（client_ref 或请求头 Idempotency-Key），重复请求返回已发起的那个套件，重启后依然有效；POST /api/suites/\u003cid\u003e/cancel 停止套件。两者都返回套件文档，与 GET /api/suites/\u003cid\u003e 相同。"
           },
-          "released_at": "2026-12-03T17:35:48Z"
+          "released_at": "2026-12-03T18:34:40Z"
         }
       ]
     },
@@ -61,18 +61,18 @@
       },
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "evalscope/1.0.0/compose.yaml",
-            "sha256": "2f7e5ab3fa2c01347c98b85c9f261fac357c6127dadbf5013ecd3ac3ca05f212"
+            "path": "evalscope/1.1.0/compose.yaml",
+            "sha256": "6e03d5c9d868b7bf3d7e4f838d41174845dff3b33d03108dd0bd5b4fa9a98497"
           },
           "images": [
             {
-              "ref": "gpuworks/app-evalscope:1.14.0-r7",
+              "ref": "gpuworks/app-evalscope:1.14.0-r8",
               "sources": []
             }
           ],
@@ -80,13 +80,14 @@
             "console_origin",
             "gateway",
             "sandbox",
-            "data"
+            "data",
+            "api"
           ],
           "changelog": {
-            "en": "First release from the apps repository.",
-            "zh": "应用仓库中的第一个版本。"
+            "en": "Other apps can start and read evaluations through the platform: POST /api/v1/studio/evaluations starts one from a model and a suite or benchmarks (a retry with the same client_ref or Idempotency-Key returns the evaluation already started), GET /api/v1/studio/evaluations/\u003cid\u003e gives its status and scores; the suites and benchmark catalog are readable too. Image 1.14.0-r8.",
+            "zh": "其他应用可以经平台启动并读取评测：POST /api/v1/studio/evaluations 用一个模型加一个套件或若干基准启动评测（带相同 client_ref 或 Idempotency-Key 的重试返回已启动的那个评测），GET /api/v1/studio/evaluations/\u003cid\u003e 给出状态与分数；套件与基准目录也可读取。镜像 1.14.0-r8。"
           },
-          "released_at": "2026-12-03T17:35:48Z"
+          "released_at": "2026-12-03T18:34:40Z"
         }
       ]
     },
@@ -102,22 +103,22 @@
       },
       "versions": [
         {
-          "version": "0.2.1",
+          "version": "0.3.0",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "finetune/0.2.1/compose.yaml",
-            "sha256": "6f46d851383954a88a32d1b1fdb1f4bb5228638afd638040ea02b776c0fcf97a"
+            "path": "finetune/0.3.0/compose.yaml",
+            "sha256": "993d5bf80d9f135f7ac426426985af83ac81c99bed7bd0b12bc8477d8cf9ee62"
           },
           "images": [
             {
-              "ref": "gpuworks/app-finetune:0.2.1",
+              "ref": "gpuworks/app-finetune:0.3.0",
               "sources": []
             },
             {
-              "ref": "gpuworks/app-finetune-trainer:0.2.1",
+              "ref": "gpuworks/app-finetune-trainer:0.3.0",
               "sources": []
             }
           ],
@@ -133,10 +134,55 @@
             "pages"
           ],
           "changelog": {
-            "en": "Follows the platform's released contract (0.2.0: platform models as the base model, the platform's queue for busy GPUs, the platform's progress file and models API, run groups, fp16 exports, readable output files, canceled results, template revisions). 0.2.1: a job can be started on chosen GPUs; the form suggests the platform model registered under the template's base model (its source ID); the cancel grace comes from the platform (GPUWORKS_CANCEL_GRACE_SECONDS); the timeline, run details and upload errors are translated; a dataset name may be typed without .jsonl.",
-            "zh": "按平台正式发布的契约实现（0.2.0：基础模型可选平台模型，显卡忙时在平台队列中等待，使用平台的进度文件与模型接口，执行分组，fp16 导出，输出文件可读，取消的结果注明取消，模板修订版本）。0.2.1：可以指定任务使用的显卡；表单默认选中以模板基础模型（来源 ID）登记的平台模型；取消宽限期取自平台（GPUWORKS_CANCEL_GRACE_SECONDS）；时间线、运行详情与上传错误均已本地化；数据集名称可以不带 .jsonl。"
+            "en": "Follows the platform's released contract (0.2.0: platform models as the base model, the platform's queue for busy GPUs, the platform's progress file and models API, run groups, fp16 exports, readable output files, canceled results, template revisions). 0.2.1: a job can be started on chosen GPUs; the form suggests the platform model registered under the template's base model (its source ID); the cancel grace comes from the platform (GPUWORKS_CANCEL_GRACE_SECONDS); the timeline, run details and upload errors are translated; a dataset name may be typed without .jsonl. 0.3.0: POST /api/jobs no longer needs node_uuid (without it the platform runs the job on the instance's node and picks the GPUs by the rule); an Idempotency-Key header or client_ref field makes a start safe to repeat: a key that already started a job answers 200 with that job and starts nothing, the key is kept with the job across restarts, and submitting the new-job form twice starts one job.",
+            "zh": "按平台正式发布的契约实现（0.2.0：基础模型可选平台模型，显卡忙时在平台队列中等待，使用平台的进度文件与模型接口，执行分组，fp16 导出，输出文件可读，取消的结果注明取消，模板修订版本）。0.2.1：可以指定任务使用的显卡；表单默认选中以模板基础模型（来源 ID）登记的平台模型；取消宽限期取自平台（GPUWORKS_CANCEL_GRACE_SECONDS）；时间线、运行详情与上传错误均已本地化；数据集名称可以不带 .jsonl。0.3.0：POST /api/jobs 不再必须给出 node_uuid（不给时由平台在实例所在的节点上运行任务并按规则选卡）；请求头 Idempotency-Key 或字段 client_ref 让启动请求可以安全重复：已经启动过任务的键以 200 返回那个任务，不再启动任何东西，键随任务保存、重启后仍有效；新建任务表单提交两次也只启动一个任务。"
           },
-          "released_at": "2026-12-03T17:35:48Z"
+          "released_at": "2026-12-03T18:34:40Z"
+        }
+      ]
+    },
+    {
+      "name": "pipelines",
+      "title": {
+        "en": "Orchestration",
+        "zh": "编排中心"
+      },
+      "description": {
+        "en": "Chain acceptance tests, fine-tuning, model registration, deployment, evaluation, benchmarking and other apps' APIs into pipelines: acceptance gates, parameters, conditions, retries of transient errors, timeouts, human approvals, timed waits, and cron schedules in a time zone with an overlap policy. Steps call other apps through the platform and the platform's deployments and benchmarks; runs survive restarts without starting anything twice. Edit pipelines in a form or as YAML, start from shipped templates, follow runs on a live graph. Administrators only.",
+        "zh": "把验收测试、微调、模型登记、部署、评测、压测以及其他应用的 API 串成流水线：验收门禁、参数、条件、暂时性错误的重试、超时、人工审批、定时等待，以及按时区的 cron 定时与重叠策略。步骤经平台调用其他应用，并使用平台的部署与压测；运行在重启后继续，不会重复启动任何东西。可以在表单或 YAML 中编辑流水线、从内置模板开始，并在实时的依赖图上跟踪运行。仅限管理员。"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "schema": 2,
+          "requires": {
+            "platform": "\u003e=26.12"
+          },
+          "compose": {
+            "path": "pipelines/0.2.0/compose.yaml",
+            "sha256": "4fdcdf64211a95fec1642dd011cd4ca222d13686f3c884728244490a4a035202"
+          },
+          "images": [
+            {
+              "ref": "gpuworks/app-pipelines:0.2.0",
+              "sources": []
+            }
+          ],
+          "capabilities": [
+            "console_origin",
+            "calls",
+            "platform.deployments",
+            "platform.benchmarks",
+            "platform.read",
+            "data",
+            "api",
+            "pages"
+          ],
+          "changelog": {
+            "en": "",
+            "zh": ""
+          },
+          "released_at": "2026-12-03T18:34:40Z"
         }
       ]
     },
