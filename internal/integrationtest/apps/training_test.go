@@ -289,7 +289,7 @@ func TestATrainingRunEndToEnd(t *testing.T) {
 		Items []dto.Model `json:"items"`
 	}](t, resp, http.StatusOK).Items
 	idx := slices.IndexFunc(models, func(m dto.Model) bool { return m.ID == registered.ID })
-	if idx < 0 || models[idx].AppInstanceID != r.inst.ID || models[idx].AppJobRunID != run.ID || models[idx].Name != "lab-tuned" {
+	if idx < 0 || models[idx].App == nil || models[idx].App.InstanceID != r.inst.ID || models[idx].App.JobRunID != run.ID || models[idx].Name != "lab-tuned" {
 		t.Fatalf("models = %+v", models)
 	}
 	if status, raw := call(http.MethodPost, platform+"/v1/models", token, `{"name":"escape","source_path":"../../.."}`); status != http.StatusBadRequest {

@@ -25,7 +25,10 @@ func (a *apiHandlers) modelDTO(m *store.Model, withNodes bool) dto.Model {
 		README:    m.README, LogoPath: m.LogoPath,
 		OriginCreatedAt: utcTimePtr(m.OriginCreatedAt), OriginUpdatedAt: utcTimePtr(m.OriginUpdatedAt),
 		ContextLength: m.ContextLength, Precision: m.Precision,
-		SourceIDEditable: store.ModelSourceIDEditable(m), AppInstanceID: m.AppInstanceID, AppJobRunID: m.AppJobRunID,
+		SourceIDEditable: store.ModelSourceIDEditable(m),
+	}
+	if m.AppInstanceID != "" {
+		d.App = &dto.ModelAppOrigin{InstanceID: m.AppInstanceID, JobRunID: m.AppJobRunID}
 	}
 	_ = json.Unmarshal([]byte(m.Operations), &d.Operations)
 	_ = json.Unmarshal([]byte(m.InputModalities), &d.InputModalities)

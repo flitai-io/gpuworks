@@ -497,3 +497,11 @@ type AppPlatformGPU struct {
 	MemoryBytes int64  `json:"memory_bytes"`
 	Idle        bool   `json:"idle"`
 }
+
+// ModelAppOrigin is the app instance that registered a model from its data
+// through the platform API, and the job run that made it ("" for none). A
+// model no app registered has none (Model.App is absent).
+type ModelAppOrigin struct {
+	InstanceID string `json:"instance_id"`
+	JobRunID   string `json:"job_run_id"`
+}
