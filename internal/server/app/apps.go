@@ -12,8 +12,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/appentry"
 	"gpuworks.ai/gpuworks/internal/server/appplatform"
 	"gpuworks.ai/gpuworks/internal/server/apprepo"
-	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/apps"
+	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/appsnapshot"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -66,7 +66,7 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 			return apps.RunTokens{Gateway: platformKeys.RunGatewayKey(runID), Apps: callKeys.RunToken(runID), Platform: platformKeys.RunToken(runID)}
 		},
 		RDMADockerArgs: deploy.RDMADockerArgs(), GPUSamples: gpuSamples,
-		Ranks:          jobRankPlanner{st: st, networks: networks},
+		Ranks: jobRankPlanner{st: st, networks: networks},
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 			node, err := st.NodeByID(nodeID)
 			if err != nil {

@@ -228,7 +228,9 @@ func TestWorkspaceRequestsAreChecked(t *testing.T) {
 		{"target /proc", func(q *dto.AppWorkspaceCreateRequest) {
 			q.Mounts = []dto.AppWorkspaceMount{{Kind: "data", Target: "/proc/self"}}
 		}, messages.ErrorWorkspaceMountInvalid, "target"},
-		{"target root", func(q *dto.AppWorkspaceCreateRequest) { q.Mounts = []dto.AppWorkspaceMount{{Kind: "data", Target: "/"}} },
+		{"target root", func(q *dto.AppWorkspaceCreateRequest) {
+			q.Mounts = []dto.AppWorkspaceMount{{Kind: "data", Target: "/"}}
+		},
 			messages.ErrorWorkspaceMountInvalid, "target"},
 		{"host kind", func(q *dto.AppWorkspaceCreateRequest) {
 			q.Mounts = []dto.AppWorkspaceMount{{Kind: "host", SourcePath: "x", Target: "/x"}}
@@ -236,7 +238,9 @@ func TestWorkspaceRequestsAreChecked(t *testing.T) {
 		{"storage not granted", func(q *dto.AppWorkspaceCreateRequest) {
 			q.Mounts = []dto.AppWorkspaceMount{{Kind: "storage", StorageID: storage, SourcePath: "datasets", Target: "/datasets", ReadOnly: true}}
 		}, messages.ErrorWorkspaceMountInvalid, "not_granted"},
-		{"both card forms", func(q *dto.AppWorkspaceCreateRequest) { q.GPUs = &dto.AppWorkspaceGPUs{Indexes: []int{0}, Rule: "count", Count: 1} },
+		{"both card forms", func(q *dto.AppWorkspaceCreateRequest) {
+			q.GPUs = &dto.AppWorkspaceGPUs{Indexes: []int{0}, Rule: "count", Count: 1}
+		},
 			messages.ErrorWorkspaceRequestInvalid, "both_forms"},
 		{"shm", func(q *dto.AppWorkspaceCreateRequest) { q.ShmSize = "lots" }, messages.ErrorWorkspaceRequestInvalid, "size"},
 		{"user", func(q *dto.AppWorkspaceCreateRequest) { q.User = "root" }, messages.ErrorWorkspaceRequestInvalid, "uid"},

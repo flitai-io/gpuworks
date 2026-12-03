@@ -186,7 +186,6 @@ func TestWorkspaceCodesAndMemberRefusals(t *testing.T) {
 	}
 }
 
-
 // Opening an http port needs the account the app serves (a forwarded
 // identity); the URL points at the workspace node's server address; a tcp
 // port's refusal before the upgrade is answered in the API's shape.

@@ -354,4 +354,3 @@ func TestWorkspaceTunnelIdlesOut(t *testing.T) {
 		t.Fatalf("audit = %s", h.logs.String())
 	}
 }
-

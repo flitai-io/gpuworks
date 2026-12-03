@@ -110,7 +110,7 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, sec render
 		// resolve (APP_SPEC_UNRESOLVED) until the instance is created again.
 		values.AppsURL, values.AppsToken = AppsURL(inst.GatewayPort), sec.callToken
 	}
-	if res.PlatformJobs() && inst.GatewayPort > 0 {
+	if len(res.Platform) > 0 && inst.GatewayPort > 0 {
 		values.PlatformURL, values.PlatformToken = PlatformURL(inst.GatewayPort), sec.platformToken
 	}
 	if spec.Data != nil {
@@ -132,7 +132,7 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, sec render
 	if res.Gateway {
 		env["OPENAI_BASE_URL"], env["OPENAI_API_KEY"] = values.GatewayURL, key
 	}
-	if res.Gateway || res.Calls || res.PlatformJobs() {
+	if res.Endpoint() {
 		// One node-local endpoint serves them all; each request is admitted
 		// by what it presents (the gateway key on /v1, the apps token on
 		// /apps, the platform token on /platform).
