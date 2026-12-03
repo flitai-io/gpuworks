@@ -79,7 +79,7 @@ func TestRevokingConsoleOriginMovesInstancesToPortEntry(t *testing.T) {
 	if after.Generation != before.Generation+1 {
 		t.Fatalf("generation %d -> %d", before.Generation, after.Generation)
 	}
-	p, err := r.svc.desired(after)
+	p, err := r.svc.desired(after, "")
 	if err != nil || p.spec.Env == nil || strings.Contains(strings.Join(p.spec.Command, " "), "/app/") {
 		t.Fatalf("desired after revoke = %+v %v", p.spec, err)
 	}
@@ -106,7 +106,7 @@ func TestUngrantedCapabilitiesAreRefusedEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _ := r.st.AppInstanceByID(inst.ID)
-	if _, err := r.svc.desired(row); productCode(err) != messages.ErrorAppGrantMissing || productParams(err)["capability"] != appspec.CapGateway {
+	if _, err := r.svc.desired(row, ""); productCode(err) != messages.ErrorAppGrantMissing || productParams(err)["capability"] != appspec.CapGateway {
 		t.Fatalf("desired = %v", err)
 	}
 	party, ok := r.svc.CallPartyByID(inst.ID)
@@ -164,7 +164,7 @@ func sandboxFollowsTheGrant(t *testing.T) {
 	s.install(t, "notes", true)
 	notes := s.create(t, dto.AppInstanceCreateRequest{App: "notes", StorageID: storage, NodeUUID: s.a.UUID})
 	row, _ := s.st.AppInstanceByID(notes.ID)
-	if p, err := s.svc.desired(row); err != nil || !p.spec.Sandbox {
+	if p, err := s.svc.desired(row, ""); err != nil || !p.spec.Sandbox {
 		t.Fatalf("granted sandbox: %+v %v", p.spec, err)
 	}
 	app, _ := s.st.AppByName("notes")
@@ -173,7 +173,7 @@ func sandboxFollowsTheGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _ = s.st.AppInstanceByID(notes.ID)
-	if _, err := s.svc.desired(row); productCode(err) != messages.ErrorAppGrantMissing || productParams(err)["capability"] != appspec.CapSandbox {
+	if _, err := s.svc.desired(row, ""); productCode(err) != messages.ErrorAppGrantMissing || productParams(err)["capability"] != appspec.CapSandbox {
 		t.Fatalf("revoked sandbox: %v", err)
 	}
 }

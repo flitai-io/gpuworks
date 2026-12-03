@@ -18,10 +18,11 @@ type planned struct {
 
 // desired assembles inst's complete desired state: rendered from its app's
 // file, the gateway key opened, and the image's pull planned for its node
-// when it runs. A file that does not resolve is an APP_SPEC_UNRESOLVED
-// error; a pull no source rule allows leaves the candidates empty beside a
-// usable spec.
-func (s *Service) desired(inst approw.Instance) (planned, error) {
+// when it runs; consoleURL is ${GPUWORKS_CONSOLE_URL} as its node knows it
+// (approw.Node.ServerURL). A file that does not resolve is an
+// APP_SPEC_UNRESOLVED error; a pull no source rule allows leaves the
+// candidates empty beside a usable spec.
+func (s *Service) desired(inst approw.Instance, consoleURL string) (planned, error) {
 	app, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return planned{}, err
@@ -32,7 +33,7 @@ func (s *Service) desired(inst approw.Instance) (planned, error) {
 			return planned{}, err
 		}
 	}
-	out, err := render(app, spec, inst, renderSecrets{key: key, identity: s.identitySecret(inst.ID), callToken: s.callToken(inst), platformToken: s.platformToken(inst)})
+	out, err := render(app, spec, inst, renderSecrets{key: key, identity: s.identitySecret(inst.ID), callToken: s.callToken(inst), platformToken: s.platformToken(inst), consoleURL: consoleURL})
 	if err != nil {
 		return planned{}, err
 	}
@@ -54,12 +55,20 @@ func (s *Service) NodeAppStates(nodeID uint) ([]proto.AppDesiredState, error) {
 	if err != nil {
 		return nil, err
 	}
+	var consoleURL string
+	if len(rows) > 0 {
+		node, err := s.store.AppNodeByID(nodeID)
+		if err != nil && !errors.Is(err, approw.ErrNotFound) {
+			return nil, err
+		}
+		consoleURL = node.ServerURL
+	}
 	out := make([]proto.AppDesiredState, 0, len(rows))
 	for _, row := range rows {
 		if row.State == approw.StateJobsOnly {
 			continue // no container: an app with only jobs
 		}
-		p, err := s.desired(row)
+		p, err := s.desired(row, consoleURL)
 		if err != nil {
 			s.log.Warn("app instance left out of its node's desired state", "app", row.ID, "err", err)
 			// As push records it: the instance reads failed with the code
@@ -106,7 +115,7 @@ func (s *Service) push(id string) error {
 	if !hasCap(caps, proto.CapApps) {
 		return nil
 	}
-	p, err := s.desired(inst)
+	p, err := s.desired(inst, node.ServerURL)
 	if err != nil {
 		_, setErr := s.store.SetAppServerState(inst.ID, proto.AppFailed, renderFailureCode(err), err.Error())
 		return setErr

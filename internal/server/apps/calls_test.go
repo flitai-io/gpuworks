@@ -114,7 +114,7 @@ func TestCallsInTheCatalogAndTheDesiredState(t *testing.T) {
 		t.Fatalf("caller instance = %+v", inst)
 	}
 	row, _ := r.st.AppInstanceByID(inst.ID)
-	got, err := r.svc.desired(row)
+	got, err := r.svc.desired(row, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestCallsInTheCatalogAndTheDesiredState(t *testing.T) {
 	// An instance without an endpoint port (created before its app asked
 	// for calls) does not resolve rather than call nowhere.
 	row.GatewayPort = 0
-	if _, err := r.svc.desired(row); productCode(err) != "APP_SPEC_UNRESOLVED" {
+	if _, err := r.svc.desired(row, ""); productCode(err) != "APP_SPEC_UNRESOLVED" {
 		t.Fatalf("without a port: %v", err)
 	}
 	// A restart is a new generation, with a new token.
@@ -134,7 +134,7 @@ func TestCallsInTheCatalogAndTheDesiredState(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _ = r.st.AppInstanceByID(inst.ID)
-	if got, _ := r.svc.desired(row); got.spec.Env["APPS_TOKEN"] != "tok-"+inst.ID+"-2" {
+	if got, _ := r.svc.desired(row, ""); got.spec.Env["APPS_TOKEN"] != "tok-"+inst.ID+"-2" {
 		t.Fatalf("after restart: %v", got.spec.Env)
 	}
 }

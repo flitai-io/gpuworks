@@ -76,9 +76,11 @@ var errNoResident = errors.New("the app has no resident service")
 // secret it verifies the entry's identity header with
 // (${GPUWORKS_IDENTITY_SECRET}), and the tokens it calls other apps
 // (${GPUWORKS_APPS_TOKEN}) and the platform API (${GPUWORKS_PLATFORM_TOKEN})
-// with, each used only when the service asks for it.
+// with, each used only when the service asks for it; and the console's
+// address as the instance's node knows it (${GPUWORKS_CONSOLE_URL}).
 type renderSecrets struct {
 	key, identity, callToken, platformToken string
+	consoleURL                              string
 }
 
 // render is what inst's node runs for it: its app's resident service with
@@ -97,7 +99,7 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, sec render
 	}
 	key := sec.key
 	mode := EntryMode(app, spec)
-	values := appspec.Values{BasePath: BasePath(mode, inst.Name)}
+	values := appspec.Values{BasePath: BasePath(mode, inst.Name), ConsoleURL: sec.consoleURL}
 	if res.Web != nil {
 		values.WebPort, values.IdentitySecret = inst.WebPort, sec.identity
 	}

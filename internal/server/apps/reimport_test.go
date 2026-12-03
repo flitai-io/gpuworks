@@ -43,7 +43,7 @@ func (r *rig) renders(t *testing.T, id string) proto.AppDesiredState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.svc.desired(inst)
+	p, err := r.svc.desired(inst, "")
 	if err != nil {
 		t.Fatalf("instance %s does not render: %v", id, err)
 	}

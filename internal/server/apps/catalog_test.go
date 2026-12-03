@@ -91,7 +91,7 @@ func TestReimportBumpsTheAppsInstances(t *testing.T) {
 	if got.Generation != 2 {
 		t.Fatalf("generation = %d, want 2", got.Generation)
 	}
-	spec, err := r.svc.desired(got)
+	spec, err := r.svc.desired(got, "")
 	if err != nil || spec.spec.Env["MODE"] != "fancy" {
 		t.Fatalf("rendered from the new file: %+v %v", spec.spec.Env, err)
 	}
