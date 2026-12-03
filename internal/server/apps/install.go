@@ -118,6 +118,7 @@ func (s *Service) importResult(spec *appspec.Spec, put approw.PutResult, before 
 	if err != nil {
 		return dto.AppImportResult{}, nil, err
 	}
+	entry.UpdateAvailable = s.updateAvailable(stored, s.availableIndexes(context.Background()))
 	out := dto.AppImportResult{App: entry, Created: put.Created, Recreated: len(put.Bumped),
 		RecreatedInstances: recreatedDTO(put, before, spec), RestartInstances: []dto.AppImportInstance{}}
 	if !put.Created && !put.Replaced && len(put.Bumped) == 0 {

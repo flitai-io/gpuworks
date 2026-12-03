@@ -123,3 +123,25 @@ const (
 	// removed); refresh it here.
 	ErrorAppRepositoryNotCached = "APP_REPOSITORY_NOT_CACHED"
 )
+
+// An app index that does not verify (package appindex, a leaf that cannot
+// import this one, raises them with the same codes and parameters; a test in
+// package apps holds the two lists together).
+const (
+	ErrorAppIndexInvalid           = "APP_INDEX_INVALID"            // detail
+	ErrorAppIndexFormat            = "APP_INDEX_FORMAT"             // format, want
+	ErrorAppIndexAppName           = "APP_INDEX_APP_NAME"           // app
+	ErrorAppIndexAppDuplicate      = "APP_INDEX_APP_DUPLICATE"      // app
+	ErrorAppIndexAppOrder          = "APP_INDEX_APP_ORDER"          // app
+	ErrorAppIndexVersionInvalid    = "APP_INDEX_VERSION_INVALID"    // app, version
+	ErrorAppIndexVersionDuplicate  = "APP_INDEX_VERSION_DUPLICATE"  // app, version
+	ErrorAppIndexVersionOrder      = "APP_INDEX_VERSION_ORDER"      // app, version
+	ErrorAppIndexPath              = "APP_INDEX_PATH"               // path, reason
+	ErrorAppIndexChecksum          = "APP_INDEX_CHECKSUM"           // path, want, got
+	ErrorAppIndexFileMissing       = "APP_INDEX_FILE_MISSING"       // path
+	ErrorAppIndexComposeInvalid    = "APP_INDEX_COMPOSE_INVALID"    // app, version, first, count
+	ErrorAppIndexComposeMismatch   = "APP_INDEX_COMPOSE_MISMATCH"   // app, version, field
+	ErrorAppIndexSchemaUnsupported = "APP_INDEX_SCHEMA_UNSUPPORTED" // app, version, schema, want
+	ErrorAppIndexLimit             = "APP_INDEX_LIMIT"              // what, max
+	ErrorAppIndexBundle            = "APP_INDEX_BUNDLE"             // reason, path
+)

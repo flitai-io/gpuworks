@@ -176,10 +176,30 @@ func (s *Service) Available(ctx context.Context) (dto.AppAvailableList, error) {
 			for _, v := range a.Versions {
 				item.Versions = append(item.Versions, s.availableVersion(a.Name, v))
 			}
+			item.Action, item.Target = availableAction(item)
 			out.Items = append(out.Items, item)
 		}
 	}
 	return out, nil
+}
+
+// availableAction is what can be done with an available app: install its
+// newest installable version when nothing of its name is installed, upgrade
+// to it when it is above the installed version.
+func availableAction(item dto.AppAvailable) (string, string) {
+	for _, v := range item.Versions {
+		if !v.Installable {
+			continue
+		}
+		switch {
+		case item.Installed == nil:
+			return "install", v.Version
+		case versionKind(item.Installed.Version, v.Version) == versionUpgrade:
+			return "upgrade", v.Version
+		}
+		break
+	}
+	return "none", ""
 }
 
 func (s *Service) availableVersion(app string, v appindex.Version) dto.AppAvailableVersion {

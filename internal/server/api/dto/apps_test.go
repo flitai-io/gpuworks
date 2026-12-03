@@ -151,7 +151,7 @@ func TestAppVersionsWire(t *testing.T) {
 		`"installed":{"version":"0.2.0","source":"imported","origin":"index","repository":"official"},`+
 		`"versions":[{"version":"0.3.0","requires":"\u003e=27.1","installable":false,"reason":{"code":"APP_NEEDS_NEWER_PLATFORM",`+
 		`"params":{"platform":"v26.12.0","requires":"\u003e=27.1"},"message":"m"},"capabilities":["gateway"],"changelog":{"en":"New","zh":"新"},`+
-		`"released_at":"2026-12-01T00:00:00Z","images":[{"ref":"example/hello:0.3.0","digest":"","sources":[],"size_bytes":0}]}]}],`+
+		`"released_at":"2026-12-01T00:00:00Z","images":[{"ref":"example/hello:0.3.0","digest":"","sources":[],"size_bytes":0}]}],"action":"none","target":""}],`+
 		`"errors":[{"repository":"lab","code":"APP_REPOSITORY_NOT_CACHED","params":{"repository":"lab"},"message":"m"}]}`)
 	appWire[AppImportPreview](t, `{"valid":true,"problems":[],"app":{"name":"hello","title":{"en":"","zh":""},"description":{"en":"","zh":""},`+
 		`"version":"0.3.0","requires":"","changelog":{"en":"New","zh":"新"}},"capabilities":[],`+

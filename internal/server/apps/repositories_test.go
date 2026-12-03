@@ -84,7 +84,8 @@ func TestARepositoryOffersInstallsAndUpdates(t *testing.T) {
 	}
 	available, err := r.svc.Available(t.Context())
 	if err != nil || len(available.Items) != 1 || available.Items[0].Repository != "lab" || available.Items[0].Installed != nil ||
-		!available.Items[0].Versions[0].Installable || available.Items[0].Versions[0].Images[0].Ref != "example/hello:0.2.0" {
+		!available.Items[0].Versions[0].Installable || available.Items[0].Versions[0].Images[0].Ref != "example/hello:0.2.0" ||
+		available.Items[0].Action != "install" || available.Items[0].Target != "0.2.0" {
 		t.Fatalf("available = %+v %v", available, err)
 	}
 	preview, err := r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Repository: "lab", App: "hello"})
@@ -108,6 +109,9 @@ func TestARepositoryOffersInstallsAndUpdates(t *testing.T) {
 	}
 	if entry := catalogEntryOf(t, r, "hello"); entry.UpdateAvailable == nil || entry.UpdateAvailable.Version != "0.3.0" || entry.UpdateAvailable.Repository != "lab" {
 		t.Fatalf("update available = %+v", entry.UpdateAvailable)
+	}
+	if available, _ := r.svc.Available(t.Context()); available.Items[0].Action != "upgrade" || available.Items[0].Target != "0.3.0" {
+		t.Fatalf("available after the release = %+v", available.Items[0])
 	}
 	preview, err = r.svc.Preview(t.Context(), dto.AppImportPreviewRequest{Repository: "lab", App: "hello", Version: "0.3.0"})
 	if err != nil || preview.Changes.Version.Kind != versionUpgrade || strings.Join(preview.Changes.CapabilitiesAdded, ",") != appspec.CapGateway {

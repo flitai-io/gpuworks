@@ -125,6 +125,10 @@ type AppRepositoryProblem struct {
 
 // AppAvailable is one app a repository offers, with every version it keeps
 // newest first and what is installed under that name (null when nothing).
+// Action is what the console offers for it: "install" (nothing of that name
+// is installed and a version installs here), "upgrade" (the newest version
+// that installs here is above the installed one), or "none"; Target is that
+// version ("" with none).
 type AppAvailable struct {
 	Repository  string                 `json:"repository"`
 	Name        string                 `json:"name"`
@@ -132,6 +136,8 @@ type AppAvailable struct {
 	Description AppText                `json:"description"`
 	Installed   *AppAvailableInstalled `json:"installed"`
 	Versions    []AppAvailableVersion  `json:"versions"`
+	Action      string                 `json:"action"`
+	Target      string                 `json:"target"`
 }
 
 // AppAvailableInstalled is the installed app of an available app's name:

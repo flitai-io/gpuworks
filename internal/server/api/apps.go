@@ -85,9 +85,9 @@ var appErrorStatus = map[string]int{
 	messages.ErrorAppIndexVersionNotFound:  http.StatusNotFound,
 	messages.ErrorAppRepositoryInvalid:     http.StatusBadRequest,
 	messages.ErrorAppRepositoryUnreachable: http.StatusBadGateway,
-	"APP_INDEX_BUNDLE":                     http.StatusBadRequest,
-	"APP_INDEX_PATH":                       http.StatusBadRequest,
-	"APP_INDEX_LIMIT":                      http.StatusRequestEntityTooLarge,
+	messages.ErrorAppIndexBundle:           http.StatusBadRequest,
+	messages.ErrorAppIndexPath:             http.StatusBadRequest,
+	messages.ErrorAppIndexLimit:            http.StatusRequestEntityTooLarge,
 }
 
 // appsReady answers 503 when no apps service is wired.
