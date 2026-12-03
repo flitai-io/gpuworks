@@ -1,0 +1,190 @@
+import asyncio
+import json
+import unittest
+from contextlib import AsyncExitStack
+
+import httpx
+
+from router import create_app
+from admission import RequestAdmission
+
+
+class RouterTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.stack = AsyncExitStack()
+        self.addAsyncCleanup(self.stack.aclose)
+        self.app = create_app('http://p', 'http://d')
+        self.requests = []
+
+        async def upstream(request):
+            self.requests.append(request)
+            return await self.reply(request)
+
+        self.app.state.client = await self.stack.enter_async_context(
+            httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
+        self.router = await self.stack.enter_async_context(
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url='http://router'))
+
+    async def test_metrics_use_only_prefill_kv_usage_and_decode_other_series(self):
+        async def reply(request):
+            role = request.url.host
+            kv = '0.31' if role == 'p' else '0.87'
+            return httpx.Response(200, text=(
+                '# HELP sglang:token_usage Used KV fraction\n'
+                '# TYPE sglang:token_usage gauge\n'
+                f'sglang:token_usage{{worker="{role}"}} {kv}\n'
+                f'sglang:num_running_reqs{{worker="{role}"}} 2\n'))
+        self.reply = reply
+        result = await self.router.get('/metrics')
+        self.assertEqual(result.status_code, 200)
+        self.assertIn('sglang:token_usage{worker="p"} 0.31', result.text)
+        self.assertNotIn('sglang:token_usage{worker="d"}', result.text)
+        self.assertEqual(result.text.count('# TYPE sglang:token_usage'), 1)
+        self.assertIn('sglang:num_running_reqs{worker="d"}', result.text)
+        self.assertNotIn('sglang:num_running_reqs{worker="p"}', result.text)
+
+    async def test_missing_prefill_series_never_falls_back_to_decode(self):
+        async def reply(request):
+            return httpx.Response(200, text=('sglang:token_usage 0.99\n'
+                                              if request.url.host == 'd' else ''))
+        self.reply = reply
+        response = await self.router.get('/metrics')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('sglang:token_usage', response.text)
+
+    async def test_admission_checks_bytes_and_does_not_cap_output_at_120k(self):
+        async def reply(request):
+            self.assertEqual(json.loads(request.content)['max_tokens'], 300000)
+            return httpx.Response(200, json={'usage': {'prompt_tokens': 10}})
+        self.reply = reply
+        path = '/v1/completions'
+        result = await self.router.post(path, content=b'{}', headers={'content-length': '8388609'})
+        self.assertEqual(result.status_code, 413)
+        async def oversized():
+            yield b'x' * (8 * 1024 * 1024)
+            yield b'x'
+        self.assertEqual((await self.router.post(path, content=oversized())).status_code, 413)
+        for body in ({'n': 2}, {'prompt': ['a', 'b']}, {'max_tokens': False}):
+            self.assertEqual((await self.router.post(path, json=body)).status_code, 400)
+        self.assertEqual(self.requests, [])
+        result = await self.router.post(path, json={'prompt': 'hi', 'max_tokens': 300000})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(self.requests), 2)
+
+    async def test_image_slot_and_queue_cover_the_response_lifetime(self):
+        entered = asyncio.Queue()
+        release = asyncio.Event()
+
+        async def held_response(scope, receive, send):
+            marker = scope['state']['inference_body']['id']
+            await send({'type': 'http.response.start', 'status': 200, 'headers': []})
+            await entered.put(marker)
+            if marker == 1:
+                await release.wait()
+            await send({'type': 'http.response.body', 'body': b'done'})
+
+        app = RequestAdmission(held_response, max_body_bytes=1024, max_inflight=3,
+                               max_queue=0, wait_timeout=2)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://r') as client:
+            async def post(marker, image):
+                content = [{'type': 'image_url'}] if image else 'text'
+                return await client.post('/v1/chat/completions',
+                                         json={'id': marker, 'messages': [{'content': content}]})
+            first = asyncio.create_task(post(1, True))
+            self.assertEqual(await asyncio.wait_for(entered.get(), 1), 1)
+            second = asyncio.create_task(post(2, True))
+            try:
+                self.assertEqual((await asyncio.wait_for(post(3, False), 1)).status_code, 200)
+                self.assertEqual(await entered.get(), 3)
+                self.assertFalse(second.done())
+                app_with_one_slot = RequestAdmission(held_response, max_body_bytes=1024, max_inflight=1,
+                                                     max_queue=0, wait_timeout=2)
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_with_one_slot),
+                                             base_url='http://r') as single:
+                    busy = asyncio.create_task(single.post('/v1/completions', json={'id': 1}))
+                    try:
+                        await asyncio.wait_for(entered.get(), 1)
+                        self.assertEqual((await single.post('/v1/completions', json={'id': 4})).status_code, 429)
+                    finally:
+                        release.set()
+                        await busy
+            finally:
+                release.set()
+                self.assertEqual([reply.status_code for reply in await asyncio.gather(first, second)], [200, 200])
+            self.assertEqual((await post(5, True)).status_code, 200)
+
+    async def test_plain_stream_keeps_client_protocol_and_waits_for_prefill(self):
+        async def reply(request):
+            body = json.loads(request.content)
+            self.assertNotIn('stream_options', body)
+            if request.url.host == 'p':
+                self.assertFalse(body['stream'])
+                await asyncio.sleep(0.01)
+                return httpx.Response(200, json={'usage': {'prompt_tokens': 4}})
+            self.assertTrue(body['stream'])
+            return httpx.Response(200, headers={'content-type': 'text/event-stream'},
+                                  text='data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n')
+        self.reply = reply
+        result = await self.router.post('/v1/chat/completions', json={'stream': True})
+        self.assertEqual(result.status_code, 200)
+        self.assertIn('"hello"', result.text)
+        self.assertEqual(result.text.rstrip().splitlines()[-1], 'data: [DONE]')
+        self.assertNotIn('"error"', result.text)
+        self.assertEqual(len(self.requests), 2)
+
+    async def test_zero_cache_from_prefill_and_native_get_query(self):
+        async def reply(request):
+            if request.method == 'GET':
+                self.assertEqual(request.url.query, b'a=1&a=2')
+                return httpx.Response(200, json={'ok': True})
+            return httpx.Response(200, json={'usage': {'prompt_tokens': 4}})
+        self.reply = reply
+        result = await self.router.post('/v1/completions', json={'stream': False})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()['usage']['prompt_tokens_details']['cached_tokens'], 0)
+        self.assertEqual((await self.router.get('/get_model_info?a=1&a=2')).status_code, 200)
+
+    async def test_upstream_errors_keep_request_errors_and_map_worker_failure(self):
+        for role, status, expected in [('p', 400, 400), ('p', 503, 502), ('d', 422, 422)]:
+            with self.subTest(role=role, status=status):
+                async def reply(request):
+                    if request.url.host == role:
+                        return httpx.Response(status, json={'error': 'worker rejected request'})
+                    return httpx.Response(200, json={'usage': {'prompt_tokens': 4}})
+                self.reply = reply
+                response = await self.router.post('/v1/chat/completions', json={})
+                self.assertEqual(response.status_code, expected)
+
+    async def test_nonstream_disconnect_cancels_both_upstreams(self):
+        pending = set()
+        cancelled = set()
+        both_started = asyncio.Event()
+        receive_queue = asyncio.Queue()
+        receive_queue.put_nowait({'type': 'http.request', 'body': b'{"stream": false}'})
+
+        async def reply(request):
+            role = request.url.host
+            pending.add(role)
+            if pending == {'p', 'd'}:
+                both_started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.add(role)
+
+        async def send(message):
+            pass
+
+        self.reply = reply
+        scope = {'type': 'http', 'method': 'POST', 'path': '/v1/chat/completions',
+                 'scheme': 'http', 'headers': [], 'query_string': b'',
+                 'server': ('router', 80), 'http_version': '1.1'}
+        task = asyncio.create_task(self.app(scope, receive_queue.get, send))
+        try:
+            await asyncio.wait_for(both_started.wait(), 2)
+            receive_queue.put_nowait({'type': 'http.disconnect'})
+            await asyncio.wait_for(task, 2)
+            self.assertEqual(cancelled, {'p', 'd'})
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

@@ -1,0 +1,25 @@
+--- a/kernels/jit/csrc/sparse_mla_q8kv8_prefill_sm90/kernel.cuh
++++ b/kernels/jit/csrc/sparse_mla_q8kv8_prefill_sm90/kernel.cuh
+@@ -390,6 +390,10 @@
+         // Reinterpret layout: C -> A-operand
+         Tensor rP_acc = make_tensor(rP.data(), flash::convert_layout_acc_Aregs<TiledMMA_PV_LocalP>(rP.layout()));
+         // f32 -> fp8
++        CUTE_UNROLL
++        for (int i = 0; i < size(rP_acc); ++i) {
++          rP_acc(i) *= 256.0f;
++        }
+         flash::convert_type_out(rP_acc, rP_fp8_local);
+       };
+ 
+@@ -412,9 +416,9 @@
+           if constexpr (HAVE_ATTN_SINK) {
+             int attn_sink_idx = q_h_idx * B_H + get_AorC_row_idx(i, idx_in_warpgroup);
+             float attn_sink = __ldg(params.attn_sink + attn_sink_idx) * CUDART_L2E_F;
+-            scale_factors[i] = kv_scale / (rL[i] + exp2f(attn_sink - rM[i]));
++            scale_factors[i] = (kv_scale / 256.0f) / (rL[i] + exp2f(attn_sink - rM[i]));
+           } else {
+-            scale_factors[i] = kv_scale / rL[i];
++            scale_factors[i] = (kv_scale / 256.0f) / rL[i];
+           }
+           if (rL[i] == 0.0f) scale_factors[i] = 0.0f;
+         }

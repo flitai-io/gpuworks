@@ -380,6 +380,17 @@ items:
     note: >-
       CUDA 13 的 sglang 0.5.23 档，含 diffusion 依赖，amd64 与 arm64。
 
+  - id: cuda13.0-h20-sglang0.5.23
+    revision: r1
+    backend: cuda
+    engine: sglang-deepseek-pd
+    platforms: [linux/amd64]
+    manual_only: true
+    base: lmsysorg/sglang@sha256:f7876bef696ccf9cf75a2bf7ccb82970f5fac577f082fb8ca95c9a59d2160eb5
+    args: {ENGINE_VERSION: "0.5.23", FRAMEWORK_VERSION: "13.0"}
+    requires: [engine]
+    note: DeepSeek V4.1 Flash 1017 单节点 8 卡 H20-3e P/D 专用，P、D 各使用 4 张卡。
+
   # cuda12.9 的 vllm 档需要替换 base 里的 torchcodec，原因与做法：
   #   上游 v0.31.0-cu129 的 torch 栈自洽（torch 2.13.0+cu129、torchvision 0.28.0+cu129、
   #   torchaudio 2.11.0+cu129），但镜像里的 torchcodec 0.17.0 是 CUDA 13 构建——

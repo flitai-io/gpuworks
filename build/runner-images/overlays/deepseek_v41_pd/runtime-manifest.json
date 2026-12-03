@@ -1,0 +1,64 @@
+{
+  "patches": [
+    {
+      "file": "patches/deepseek_v4.py.patch",
+      "target": "srt/models/deepseek_v4.py",
+      "original_sha256": "6213db4b9e7614135345f727e60733d7d22c8d1c4f16ad76452e1d70c694b85b",
+      "patched_sha256": "315078f2469234a5ac13dc1e6733e22116ed9affa544e8f3e153e3098290841e",
+      "patched_newline": "lf",
+      "patch_sha256": "bf05806cc01b2147d222d8ea1b7f4515b053612d775de52c43c581e650542a8c"
+    },
+    {
+      "file": "patches/humming_utils.py.patch",
+      "target": "srt/layers/quantization/humming_utils.py",
+      "original_sha256": "73750cbdb0bd7ec2babce25552c957bc159df870411fe9126cb7300de9fb3036",
+      "patched_sha256": "2bb86e34ce541b007c59268590bd2f9f2e32ddfa0651c0795fc963fca0363f84",
+      "patched_newline": "crlf",
+      "patch_sha256": "83388721840dacc8d59f5dd4b05f62b4d30058c21a2ef79fb59c6275d0107653"
+    },
+    {
+      "file": "patches/deepseek_v4_backend.py.patch",
+      "target": "srt/layers/attention/deepseek_v4_backend.py",
+      "original_sha256": "5aeda3adce519e97622a8893768d647f4099235d3ff598a37153bc23e7d366ed",
+      "patched_sha256": "c3bde93477e03277e0f781237d3df60b37a95be3d564620ab2e0cf1e771d3c58",
+      "patched_newline": "lf",
+      "patch_sha256": "82eaa60570b36a18426e1ca2d1d3c45c11b4e9695455a7926cb1f4e0713c2adb"
+    },
+    {
+      "file": "patches/engram.py.patch",
+      "target": "srt/layers/engram.py",
+      "original_sha256": "c60cc6094e9f18887ca6d2ce6246be352776dd2d6438ddc8ff2c9dfc8278dabd",
+      "patched_sha256": "bdd9270084bd44f825617538bed9cff20e1bd0d1825f4086c461188ce468893d",
+      "patched_newline": "crlf",
+      "patch_sha256": "09fa2c03850937686084801754fbdefe9d5471cb088bd6b12ff20f944bea4f77"
+    },
+    {
+      "file": "patches/candidate_blocks.py.patch",
+      "target": "kernels/ops/attention/dsv4/candidate_blocks.py",
+      "original_sha256": "e4625166a5110ff8a3740b2aed88b5fd14664645c9a846dfca504d88088e3aa2",
+      "patched_sha256": "ac4446d52d8df0c5724ed0db656ace2eb19aaedf8e97ea96de9ca2841472a6c3",
+      "patched_newline": "lf",
+      "patch_sha256": "9a52688f14b7c3f5a736d0bce97af4d250caeba6dfbd23302d572495b2bf536f"
+    },
+    {
+      "file": "patches/sparse_mla_q8kv8_kernel.cuh.patch",
+      "target": "kernels/jit/csrc/sparse_mla_q8kv8_prefill_sm90/kernel.cuh",
+      "original_sha256": "a5894c569493eef70582cb18b7920bb69285fdcee6919c6946b9836872fa2032",
+      "patched_sha256": "76bee65ba64c15c5b03217dbc506e43eafe0132a17e7a6f3f2d76844b5de7051",
+      "patched_newline": "lf",
+      "patch_sha256": "cf2aa416acd2272bd21f14bd95f5ae702769044511f95c52a56609fd2339ffb1"
+    }
+  ],
+  "runtime": {
+    "fp8_block32_gemm.py": "241852360c65c3e8b1372d86f09d88ddff1ce2adc8d3ba06367cc1b243e2c800",
+    "gpuworks_cp_router.py": "f8695fe20ce3c08859b535d03618f2e8ea6a6ce5b14cb861e60cdc4f1d3ae741",
+    "gpuworks_cp_sparse_prefill.py": "6e1edd26bbb3edad3c4208b3eab62124768100fe978fbc98871bac6248199bdc",
+    "gpuworks_engram_packed.py": "89a3677dc8855a43a199548bfd101a8f7b17f95922e8281303beeca739113dc5",
+    "gpuworks_fp8_block32_device.py": "1468034dc805fd7ec5e901c6bab91b80f2de0298161182872ebd2f98e8bea3fe",
+    "gpuworks_fp8_block32_kernel.py": "1b6fa3830a4dad62f0b24f9f6c84700a0506d3ac2686f788a5b55bcef1a3114b",
+    "gpuworks_woa_fp8.py": "59d3057e92b04e9812767915fdb47013f29e4a1db1009c74254467274b539c2f",
+    "gpuworks_woa_quant.py": "227942123039b43a6f92c0a38cc2f027fc5a3423eb4486c58f2fff766f154ea6"
+  },
+  "kernel_source_sha256": "3ad75c87d92ec4a0e3062232e4f0ca62fcf7c7f84264e3fedd11857b3d8499d8",
+  "kernel_functions_ast_identical": true
+}

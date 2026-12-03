@@ -11,6 +11,7 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 
 | Profile | Hardware | Notes |
 | --- | --- | --- |
+| `fp4-callable-nvidia-h20-pdr8-dspark5` | 8× H20-3e with at least 140 GiB per GPU | One instance runs P, D and Router. P uses TP4/CP4, D uses TP4/attention DP4. DSPARK block size 5, 1,000,000-token context. |
 | `fp4-sglang-nvidia-h200-tp8` | 8× H200/H20 | Upstream H200 low-latency command, 1M context, no speculation |
 | `fp4-sglang-nvidia-h200-tp8-throughput` | 8× H200/H20 | Upstream H200 high-throughput command: up to 256 running requests |
 | `fp4-sglang-nvidia-h200-tp4-engram-host` | 4× H200/H20 (141 GB) | `SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE=1` moves the ~196 GB Engram tables to host memory, leaving ~73 GB of backbone per GPU; needs ~250 GB of host RAM; 1M context |
@@ -30,7 +31,63 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 
 The two 4× H200 SGLang profiles are platform additions; every switch they use comes from the upstream documentation.
 
-H20 reuses these profiles without changing their spec names. Under the default parameters, the 96 GB variant uses either SGLang 8-GPU profile; the three 4-GPU profiles still fail memory admission, while the 141 GB variant can be evaluated with them. Matching the model name does not bypass GPU-count or reported-memory checks. The H200 measurements below do not validate H20; H20 inference has not been tested on hardware.
+H20 reuses these profiles without changing their spec names. Under the default parameters, the 96 GB variant uses either SGLang 8-GPU profile; the three 4-GPU profiles still fail memory admission, while the 141 GB variant can be evaluated with them. Matching the model name does not bypass GPU-count or reported-memory checks. The H200 measurements below do not validate these shared profiles on H20; the new H20 P/D profile has separate hardware acceptance.
+
+## H20 single-instance P/D prerequisites
+
+`fp4-callable-nvidia-h20-pdr8-dspark5` uses the dedicated
+H20 runner and digest-checked launcher asset in [model.yaml](model.yaml). The `callable` engine
+runs one foreground supervisor. Select one node, one replica and eight full GPUs.
+The first four visible devices run P, the remaining four run D, and the CPU Router
+listens on the platform-assigned API port. Both workers enable multimodal input.
+P uses 32,768-token chunks with up to 8 running requests and 8 prefill requests per batch.
+D allows 256 running requests. Router admits 8 active requests, including at most one image request,
+and up to 128 waiting requests with a 1,800-second timeout. The body limit is 8 MiB.
+The 1M launcher was tested with the locally built r1 runner on eight H20-3e GPUs on 2026-12-03.
+Streaming chat, image input and a 995,008-token input succeeded. The engine returned HTTP 400
+for a 1,001,028-token chat input and then served a short request. For 140K input and 220 output
+tokens, mean TTFT at C32/C64 was 67.29/130.84 s and mean TPOT was 8.07/7.97 ms.
+The November results below cover the earlier profile.
+
+The host profile targets eight H20-3e GPUs, NVSwitch, two NUMA nodes and 2 TiB of
+RAM; it does not admit 96 GB H20 GPUs. P and D each load the model and keep their
+own Engram tables in host memory. Admission reserves 124 GiB per GPU. Original
+weights are mounted read-only, with separate P overrides and the original D
+SGLang package. P uses numerically checked centered-FP8 `wo_a`, CP4 routing,
+packed Engram communication and Q8 sparse prefill. A rejected `wo_a` check
+falls back to BF16. Other optimizations retain their own checks; a failed check
+can stop startup rather than silently selecting a fallback.
+
+The variant declares host IPC, `SYS_NICE`, `IPC_LOCK`, unlimited memlock and a
+10800-second startup timeout for both the platform and the supervisor, allowing time for weight loading from shared storage and warm-up. Each worker binds to its GPU NUMA nodes.
+The platform provisions a per-instance writable cache directory for the two
+workers' separate compiler caches. Model weights are mounted read-only.
+
+The router becomes ready when both workers are healthy. If a child exits, the
+supervisor shuts down the process groups and the platform can recreate the instance.
+The KV-cache occupancy gauge (`sglang:token_usage`) comes from P. Other native
+metric families come from D. Per-request prefix-cache hits come from P usage.
+
+On 2026-11-15, the single-container profile passed hardware acceptance on
+8×H20-3e with 2 TiB host RAM and NVSwitch. Requests went through GPUWorks with
+exactly 140000 input and 220 output tokens, one warm-up batch and two measured
+batches per concurrency. All 192 measured and 96 warm-up requests were valid;
+all 288 random prompt hashes were unique and native `cached_tokens` was zero.
+Radix cache remained enabled.
+
+| Concurrency | Measured requests | Mean TTFT (s) | Mean TPOT (ms/token) | TTFT / TPOT change from manual P/D |
+| --- | --- | --- | --- | --- |
+| 32 | 64 | 59.0847 | 8.0292 | +0.49% / +1.69% |
+| 64 | 128 | 115.7796 | 8.1573 | +0.13% / +3.16% |
+
+TPOT is computed per request as `(last output time - first output time)/219`
+and then averaged. The largest regression across the four metrics was about
+3.2%, within the 10% reproduction tolerance. Killing the Router cleared the
+old GPU processes in about 14.7 seconds; GPUWorks recreated the workload and
+it became ready in about 600 seconds. A Chinese streaming request and a
+140000/220 single-request calibration passed after recovery. This evidence
+covers this profile only.
+Validated image ID: `sha256:257f5c28493fac98dc275230e43fbcbf5d629e49fc64b8b136fefc363fc2c391`.
 
 ## Ascend A3 prerequisites and measurements
 

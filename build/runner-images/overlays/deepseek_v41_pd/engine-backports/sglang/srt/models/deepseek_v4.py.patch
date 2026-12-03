@@ -1,0 +1,341 @@
+--- a/python/sglang/srt/models/deepseek_v4.py
++++ b/python/sglang/srt/models/deepseek_v4.py
+@@ -68,7 +68,10 @@
+ )
+ from sglang.srt.layers.attention.dsv4.indexer import C4Indexer
+ from sglang.srt.layers.cp.cp_decode_attn_tp import get_cp_decode_attn_tp_ctx
+-from sglang.srt.layers.cp.interleave import attn_cp_interleave_gather
++from sglang.srt.layers.cp.interleave import (
++    attn_cp_interleave_gather,
++    interleave_rows_per_request,
++)
+ from sglang.srt.layers.cp.utils import (
+     cp_gather_full_sequence_states,
+     cp_materialize_global_token_order,
+@@ -727,9 +730,25 @@
+     forward_batch = context.forward_batch
+     attention_layers = context.attention_layers
+     attention_layer = attention_layers[layer_id]
+-    real_num_tokens = forward_batch.global_num_token_non_padded_cpu
+-
+-    if real_num_tokens == 0:
++    attn_backend = get_attn_backend()
++    if is_cp_active(forward_batch):
++        tail = attn_backend.forward_metadata.late_layer_tail
++        if tail is not None:
++            real_num_tokens = sum(tail.local_lens_cpu)
++        else:
++            parallel = get_parallel()
++            real_num_tokens = sum(
++                interleave_rows_per_request(
++                    forward_batch.extend_seq_lens_cpu,
++                    parallel.attn_cp_rank,
++                    parallel.attn_cp_size,
++                )
++            )
++    else:
++        real_num_tokens = forward_batch.global_num_token_non_padded_cpu
++    assert 0 <= real_num_tokens <= query.shape[0]
++
++    if real_num_tokens == 0 and not is_cp_active(forward_batch):
+         output.zero_()
+         return
+ 
+@@ -737,9 +756,9 @@
+     key_value = key_value[:real_num_tokens]
+ 
+     original_out_cache_loc = forward_batch.out_cache_loc
+-    forward_batch.out_cache_loc = original_out_cache_loc[:real_num_tokens]
+-
+-    attn_backend = get_attn_backend()
++    if not is_cp_active(forward_batch):
++        forward_batch.out_cache_loc = original_out_cache_loc[:real_num_tokens]
++
+     try:
+         ret = attn_backend.forward(
+             q=query,
+@@ -771,7 +790,11 @@
+ def deepseek_v4_low_ratio_sources(layer, x, q_lora, positions) -> None:
+     # The compressor and prefill indexer sync with the host, like the attention.
+     forward_batch = get_tc_piecewise_forward_context().forward_batch
+-    real_num_tokens = forward_batch.global_num_token_non_padded_cpu
++    real_num_tokens = (
++        x.shape[0]
++        if is_cp_active(forward_batch)
++        else forward_batch.global_num_token_non_padded_cpu
++    )
+     if real_num_tokens == 0:
+         return
+     get_attn_backend().forward_low_ratio_sources(
+@@ -1080,6 +1103,11 @@
+ 
+     @contextmanager
+     def maybe_use_decode_attn_tp(self, forward_batch: ForwardBatch):
++        from sglang.srt.layers.cp.cp_decode_attn_dp import use_cp_decode_attn_dp
++
++        if isinstance(self, MQALayer) and use_cp_decode_attn_dp(forward_batch):
++            yield
++            return
+         ctx = get_cp_decode_attn_tp_ctx()
+         attn = self.attn_mqa if isinstance(self, MQALayer) else self.attn
+         with ctx.maybe_use_decode_attn_tp(
+@@ -2192,6 +2220,30 @@
+ 
+         return q, kv
+ 
++    def _forward_prepare_decode_dp(
++        self, x, positions, forward_batch, attn_backend, layout, q_out, x_quant
++    ):
++        """Replicate KV updates; project only this rank's full-head queries."""
++        x_linear = x_quant if x_quant is not None else x
++        qkv_a = self.wqkv_a(x_linear)[0] if self.fuse_wqa_wkv else None
++        q_lora, q_for_wqb = self._compute_q_a(x_linear, qkv_a=qkv_a)
++        self._compute_kv_to_cache(
++            x_linear, positions, forward_batch, attn_backend, qkv_a=qkv_a
++        )
++        if self.compress_ratio in (1, 2):
++            attn_backend.forward_low_ratio_sources(
++                layer=self,
++                x=x,
++                q_lora=q_lora,
++                positions=positions,
++                forward_batch=forward_batch,
++            )
++        elif self.compressor is not None or self.indexer is not None:
++            raise NotImplementedError("CP decode DP requires V4.1 low-ratio sources")
++        assert isinstance(q_for_wqb, torch.Tensor)
++        q = self._compute_q_b(layout.select(q_for_wqb), layout.select(positions), q_out)
++        return q, None
++
+     def forward(
+         self,
+         x: torch.Tensor,
+@@ -2204,6 +2256,10 @@
+             return x
+ 
+         attn_backend = get_attn_backend()
++        from sglang.srt.layers.cp.cp_decode_attn_dp import cp_decode_query_layout
++
++        decode_dp = cp_decode_query_layout(forward_batch, x.shape[0])
++        query_rows = decode_dp.local_rows if decode_dp is not None else x.shape[0]
+         if TYPE_CHECKING:
+             assert isinstance(
+                 attn_backend,
+@@ -2252,6 +2308,8 @@
+         )
+ 
+         unified = is_unified_kv_triton()
++        if decode_dp is not None and unified:
++            raise NotImplementedError("CP decode DP requires the FlashMLA cache path")
+         unified_fp8_verify = (
+             unified
+             and is_unified_kv_fp8()
+@@ -2299,7 +2357,7 @@
+         ):
+             kernel_num_heads = self.n_local_heads
+             q_out = torch.empty(
+-                (x.shape[0], self.n_local_heads, self.head_dim),
++                (query_rows, self.n_local_heads, self.head_dim),
+                 dtype=torch.float8_e4m3fn,
+                 device=x.device,
+             )
+@@ -2356,7 +2414,12 @@
+                 q_out = q_padded[:, tp_slice, :]
+         attn_sink = self._local_attn_sink(kernel_num_heads)
+ 
+-        if enable_multi_stream:
++        if decode_dp is not None:
++            q, kv = self._forward_prepare_decode_dp(
++                x, positions, forward_batch, attn_backend, decode_dp, q_out, x_quant
++            )
++            positions = decode_dp.select(positions)
++        elif enable_multi_stream:
+             # Multi-stream path always fuses cache write into the K kernel,
+             # so the bf16 KV intermediate is gone.
+             if _is_hip:
+@@ -2488,6 +2551,7 @@
+                     compress_ratio=self.compress_ratio,
+                     attn_sink=attn_sink,
+                     save_kv_cache=save_kv_cache,
++                    query_layout=decode_dp,
+                     # HIP only, for the same reason as rope_kwargs above
+                     **({} if inv_rope is None else {"inv_rope": inv_rope}),
+                 )
+@@ -2648,7 +2712,8 @@
+                         self.o_lora_rank,
+                     )
+ 
+-        return self._project_wo_b(o, defer_all_reduce)
++        projected = self._project_wo_b(o, defer_all_reduce)
++        return decode_dp.gather(projected) if decode_dp is not None else projected
+ 
+     def _project_wo_b(self, o, defer_all_reduce: bool = False):
+         from sglang.srt.layers.moe.utils import should_skip_mlp_all_reduce
+@@ -4129,9 +4194,13 @@
+             if cp_extend:
+                 # n-gram hashing needs each token's predecessors: hash the whole prompt
+                 total = int(forward_batch.attn_cp_metadata.total_seq_lens)
+-                hash_ids = self.engram_hasher(
+-                    forward_batch.input_ids[:total], forward_batch
+-                )
++                global_input_ids = forward_batch.input_ids[:total]
++                if is_in_breakable_cuda_graph():
++                    hash_ids = bcg_deepseek_v4_engram_hash_ids(
++                        self.engram_hasher, global_input_ids
++                    )
++                else:
++                    hash_ids = self.engram_hasher(global_input_ids, forward_batch)
+                 parallel = get_parallel()
+                 hash_ids = hash_ids[parallel.attn_cp_rank :: parallel.attn_cp_size]
+                 pad_rows = hidden_states.shape[0] - hash_ids.shape[0]
+@@ -4196,7 +4265,15 @@
+                     saved_full = attn_backend.enter_late_layer_tail(forward_batch)
+                 state = state.take_rows(tail.rows)
+                 input_ids = tail.rows(input_ids)
+-                if not (
++                if cp_extend:
++                    # MoE consumes rank-major IDs, so rebuild them from the
++                    # compact local tail rather than indexing the full gather.
++                    input_ids_global = (
++                        attn_cp_interleave_gather(input_ids[:, None]).squeeze(-1)
++                        if get_moe_a2a_backend().is_none()
++                        else input_ids
++                    )
++                elif not (
+                     get_parallel().attn_dp_size > 1 and get_moe_a2a_backend().is_none()
+                 ):
+                     input_ids_global = tail.rows(input_ids_global)
+@@ -4292,6 +4369,9 @@
+             or not get_moe_a2a_backend().is_none()
+             or get_parallel().attn_dp_size > 1
+         )
++        # The split MoE ops do not carry the remapped image token IDs.
++        if self.late_layer_vl_routing and get_moe_a2a_backend().is_deepep():
++            return False
+         return (
+             is_tbo_enabled()
+             and forward_batch.can_run_tbo
+@@ -4608,17 +4688,23 @@
+             and config.vision_n_layers > 0
+             and not getattr(config, "language_model_only", False)
+         ):
+-            if (
+-                get_parallel().attn_cp_size != 1
+-                or get_parallel().pp_group.world_size != 1
+-                or not (
+-                    get_moe_a2a_backend().is_none()
+-                    or (_is_cuda and get_moe_a2a_backend().is_megamoe())
++            moe_a2a_backend = get_moe_a2a_backend()
++            if get_parallel().pp_group.world_size != 1 or not (
++                moe_a2a_backend.is_none()
++                or (
++                    _is_cuda
++                    and (
++                        moe_a2a_backend.is_megamoe()
++                        or (
++                            moe_a2a_backend.is_deepep()
++                            and get_parallel().attn_cp_size > 1
++                        )
++                    )
+                 )
+             ):
+                 raise ValueError(
+-                    "V4.1 vision supports TP/EP/DP without CP or PP; "
+-                    "MoE A2A requires CUDA MegaMoE"
++                    "V4.1 vision supports TP/EP/DP/CP without PP; "
++                    "MoE A2A requires CUDA MegaMoE or CUDA DeepEP with prefill CP"
+                 )
+ 
+             args = SimpleNamespace(**vars(config), dim=config.hidden_size)
+@@ -4838,7 +4924,7 @@
+         """
+         if (
+             getattr(self, "vision", None) is not None
+-            and not forward_batch.forward_mode.is_decode()
++            and not forward_batch.forward_mode.is_decode_or_idle()
+             and not forward_batch.forward_mode.is_target_verify()
+             and forward_batch.mm_inputs is not None
+             and any(x is not None for x in forward_batch.mm_inputs)
+@@ -4919,6 +5005,82 @@
+                 if tail.real_rows_count is not None
+                 else tail.token_indices
+             )
++        return output
++
++    def logits_from_cp_hidden_states(
++        self, hidden_states, aux_hidden_states, forward_batch
++    ):
++        """Gather a full CP prefill or its compact DSpark tail before logits."""
++        from sglang.srt.layers.cp.utils import cp_gather_after_forward
++
++        tail = None
++        if (
++            self.capture_aux_hidden_states
++            and self.model.late_layer_start is not None
++            and forward_batch.forward_mode.is_extend_without_speculative()
++        ):
++            tail = get_attn_backend().tail_forward_metadata.late_layer_tail
++        saved_cp = forward_batch.attn_cp_metadata
++        token_indices = None
++        try:
++            if tail is not None:
++                forward_batch.attn_cp_metadata = tail.cp_metadata
++            stream = torch.cuda.current_stream()
++            hidden_states, pre_hc_head = cp_gather_after_forward(
++                hidden_states, forward_batch, stream
++            )
++            if aux_hidden_states is not None:
++                if isinstance(aux_hidden_states, torch.Tensor):
++                    aux_hidden_states = cp_gather_after_forward(
++                        aux_hidden_states, forward_batch, stream
++                    )
++                else:
++                    aux_hidden_states = [
++                        cp_gather_after_forward(aux, forward_batch, stream)
++                        for aux in aux_hidden_states
++                    ]
++            if tail is not None:
++                # Tail indices address the original rank-local interleave shard.
++                parallel = get_parallel()
++                local_indices = (
++                    tail.token_indices * parallel.attn_cp_size + parallel.attn_cp_rank
++                )
++                token_indices = cp_gather_after_forward(
++                    local_indices, forward_batch, stream
++                )
++                if tail.real_rows_count is not None:
++                    # The graph keeps equal physical shards; logits consume only
++                    # the live request-major tail prefix, including DSpark aux.
++                    n = sum(tail.extend_seq_lens_cpu)
++                    hidden_states, pre_hc_head = hidden_states[:n], pre_hc_head[:n]
++                    token_indices = token_indices[:n]
++                    if torch.is_tensor(aux_hidden_states):
++                        aux_hidden_states = aux_hidden_states[:n]
++                    elif aux_hidden_states is not None:
++                        aux_hidden_states = [aux[:n] for aux in aux_hidden_states]
++        finally:
++            forward_batch.attn_cp_metadata = saved_cp
++
++        input_ids = forward_batch.input_ids
++        logits_metadata = forward_batch
++        if tail is not None:
++            input_ids = input_ids[token_indices]
++            logits_metadata = LogitsMetadata.from_forward_batch(forward_batch)
++            logits_metadata.extend_seq_lens = tail.extend_seq_lens
++            logits_metadata.extend_seq_lens_cpu = tail.extend_seq_lens_cpu
++            logits_metadata.extend_logprob_start_lens_cpu = tail.extend_seq_lens_cpu
++        output = self.logits_processor(
++            input_ids,
++            hidden_states,
++            self.lm_head,
++            logits_metadata,
++            aux_hidden_states,
++            hidden_states_before_norm=(
++                pre_hc_head if aux_hidden_states is None else None
++            ),
++        )
++        if token_indices is not None:
++            output.hidden_states_token_indices = token_indices
+         return output
+ 
+     def _setup_fp8_wo_a_scales(self, is_nextn: bool) -> None:

@@ -1,0 +1,10 @@
+--- a/python/sglang/srt/arg_groups/field_order.py
++++ b/python/sglang/srt/arg_groups/field_order.py
+@@ -90,6 +90,7 @@
+     "cp_strategy",
+     "enable_dsa_cache_layer_split",
+     "enable_cp_decode_attn_tp",
++    "cp_decode_attn_mode",
+     "enable_kv_cache_sharding",
+     "enable_dp_attention",
+     "enable_dp_attention_local_control_broadcast",

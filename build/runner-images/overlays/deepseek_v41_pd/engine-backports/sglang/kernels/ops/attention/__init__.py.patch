@@ -1,0 +1,85 @@
+--- a/python/sglang/kernels/ops/attention/__init__.py
++++ b/python/sglang/kernels/ops/attention/__init__.py
+@@ -408,3 +408,82 @@
+         )
+     )
+ del _fn
++
++for _fn in (
++    "unpack_fp4_index_keys_to_fp8",
++    "quantize_bf16_index_queries_fp8",
++):
++    register_kernel(
++        KernelSpec(
++            op=f"attention.{_fn}",
++            backend=KernelBackend.TRITON,
++            target=f"sglang.kernels.ops.attention.dsv4.sm90_fp8_prefill:{_fn}",
++            capabilities=frozenset(
++                {CapabilityRequirement.cuda(min_sm=(9, 0), max_sm=(9, 9))}
++            ),
++        )
++    )
++del _fn
++
++for _fn in (
++    "candidate_block_state",
++    "candidate_position_counts",
++    "finalize_candidate_topk",
++):
++    register_kernel(
++        KernelSpec(
++            op=f"attention.{_fn}",
++            backend=KernelBackend.TRITON,
++            target=f"sglang.kernels.ops.attention.dsv4.sm90_candidate:{_fn}",
++            capabilities=frozenset({CapabilityRequirement.CUDA}),
++        )
++    )
++del _fn
++
++register_kernel(
++    KernelSpec(
++        op="attention.c2_epilogue_sm90",
++        backend=KernelBackend.TRITON,
++        target="sglang.kernels.ops.attention.dsv4.c2_epilogue_sm90:c2_epilogue_sm90",
++        capabilities=frozenset(
++            {CapabilityRequirement.cuda(min_sm=(9, 0), max_sm=(9, 9))}
++        ),
++    )
++)
++
++register_kernel(
++    KernelSpec(
++        op="attention.deepgemm_fp8_index_logits_prefill",
++        backend=KernelBackend.DEEPGEMM,
++        target="sglang.kernels.ops.attention.dsv4.sm90_deepgemm_prefill:deepgemm_fp8_index_logits_prefill",
++        capabilities=frozenset(
++            {CapabilityRequirement.cuda(min_sm=(9, 0), max_sm=(9, 9))}
++        ),
++    )
++)
++
++register_kernel(
++    KernelSpec(
++        op="attention.reduce_head_scores",
++        backend=KernelBackend.TRITON,
++        target="sglang.kernels.ops.attention.dsv4.index_score_reduce:reduce_head_scores",
++        capabilities=frozenset({CapabilityRequirement.CUDA}),
++        format_signature=FormatSignature(
++            supported_dtypes=("bfloat16",),
++            description="BF16 indexer head-score epilogue with Torch rounding.",
++        ),
++    )
++)
++
++register_kernel(
++    KernelSpec(
++        op="attention.candidate_scores",
++        backend=KernelBackend.TRITON,
++        target="sglang.kernels.ops.attention.dsv4.candidate_scores:candidate_scores",
++        capabilities=frozenset({CapabilityRequirement.CUDA}),
++        format_signature=FormatSignature(
++            supported_dtypes=("bfloat16",),
++            description="Per-query candidate-block BF16 indexer scores.",
++        ),
++    )
++)

@@ -8,3 +8,8 @@ internal/server/proxy/testdata/*.sse whitespace=-blank-at-eof
 internal/server/inferencecatalog/seed/testdata/ascend-sleep-pool/vllm_ascend/** -text whitespace=-trailing-space,-blank-at-eol,-blank-at-eof,-space-before-tab
 # Zeron's installed Card hash covers the upstream trailing blanks.
 ui/src/components/ui/card.tsx -text whitespace=-blank-at-eol
+
+# Digest-checked P/D sources retain their exact bytes on Windows and Linux.
+build/runner-images/overlays/deepseek_v41_pd/** -text
+build/runner-images/overlays/deepseek_v41_pd/runtime/** whitespace=-trailing-space,-blank-at-eol,-blank-at-eof,-space-before-tab
+build/runner-images/cuda/Dockerfile.sglang-deepseek-pd text eol=lf
