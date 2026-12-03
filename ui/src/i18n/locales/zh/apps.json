@@ -610,7 +610,7 @@
     },
     "platform.deployments": {
       "name": "部署模型",
-      "risk": "在空闲 GPU 上部署平台模型（经网关提供服务的推理部署），并停止、启动、删除自己创建的部署。"
+      "risk": "在空闲 GPU 上部署平台模型，并停止、启动、删除自己创建的部署。"
     },
     "platform.benchmarks": {
       "name": "压测部署",

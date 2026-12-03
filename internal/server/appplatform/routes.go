@@ -48,7 +48,9 @@ func (h *Handler) routes() *http.ServeMux {
 	mux.HandleFunc("GET "+prefix+"models", h.listModels)
 	mux.HandleFunc("POST "+prefix+"models", h.registerModel)
 	mux.HandleFunc("DELETE "+prefix+"models/{id}", h.deleteModel)
+	mux.HandleFunc("GET "+prefix+"models/{id}", h.getModel)
 	h.workspaceRoutes(mux)
+	h.inferenceRoutes(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, messages.ErrorNotFound, "no platform API route "+r.Method+" "+r.URL.Path, nil)
 	})
@@ -74,7 +76,6 @@ func (h *Handler) jobOptions(w http.ResponseWriter, r *http.Request) {
 // created by the app and, when the request forwards a valid identity of
 // the account the app serves (appentry.OnBehalfOfHeader), for that account.
 func (h *Handler) createRun(w http.ResponseWriter, r *http.Request) {
-	party := callerOf(r)
 	var req dto.AppJobRunCreateRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -92,18 +93,11 @@ func (h *Handler) createRun(w http.ResponseWriter, r *http.Request) {
 		writeFieldInvalid(w, "job", "is required")
 		return
 	}
-	userID := uint(0)
-	if forwarded := strings.TrimSpace(r.Header.Get(appentry.OnBehalfOfHeader)); forwarded != "" {
-		id, reason := h.onBehalfOf(party, forwarded)
-		if reason != "" {
-			writeError(w, http.StatusBadRequest, messages.ErrorAppOnBehalfOfInvalid,
-				"the forwarded identity is not valid for this instance ("+reason+")",
-				map[string]any{"reason": reason, "minutes": int(appentry.OnBehalfOfValidity / time.Minute)})
-			return
-		}
-		userID = id
+	userID, ok := h.forwardedAccount(w, r, callerOf(r), false)
+	if !ok {
+		return
 	}
-	out, err := h.jobs.PlatformCreateJobRun(r.Context(), party.ID, req, userID)
+	out, err := h.jobs.PlatformCreateJobRun(r.Context(), callerOf(r).ID, req, userID)
 	h.answer(w, http.StatusCreated, out, err)
 }
 
@@ -234,6 +228,17 @@ func (h *Handler) registerModel(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.models.PlatformRegisterModel(r.Context(), callerOf(r).ID, req)
 	h.answer(w, http.StatusCreated, out, err)
+}
+
+// getModel answers a model the caller registered.
+func (h *Handler) getModel(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || id == 0 {
+		writeFieldInvalid(w, "id", "must be a model ID")
+		return
+	}
+	out, err := h.models.PlatformModel(r.Context(), callerOf(r).ID, uint(id))
+	h.answer(w, http.StatusOK, out, err)
 }
 
 func (h *Handler) deleteModel(w http.ResponseWriter, r *http.Request) {
@@ -380,6 +385,13 @@ func (h *Handler) answer(w http.ResponseWriter, status int, v any, err error) {
 		code, ok := statusOf[product.Code()]
 		if !ok {
 			code, ok = messages.WorkspaceHTTPStatus[product.Code()]
+		}
+		if !ok {
+			code, ok = messages.AppInferenceHTTPStatus[product.Code()]
+		}
+		var console interface{ StatusCode() int }
+		if errors.As(err, &console) {
+			code, ok = console.StatusCode(), true
 		}
 		if !ok {
 			code = http.StatusConflict

@@ -70,13 +70,27 @@ type CreatedDeployment struct {
 // AUTOMATIC_PLACEMENT_STALE: there is no client choice to report as stale. A
 // create that names its node keeps the conflict.
 func (s *Service) Create(ctx context.Context, req dto.DeployRequest) (*CreatedDeployment, error) {
+	return s.CreateFor(ctx, req, Origin{})
+}
+
+// Origin is who a deployment is created for: the app instance that asked
+// through the platform API and the account it acted for (ADR 0122); zero
+// for the console and the management API.
+type Origin struct {
+	AppInstanceID string
+	CreatedBy     uint
+}
+
+// CreateFor is Create recording origin on the row it writes, in the same
+// insert.
+func (s *Service) CreateFor(ctx context.Context, req dto.DeployRequest, origin Origin) (*CreatedDeployment, error) {
 	if !leavesNodeToServer(&req) {
-		return s.createOnce(ctx, req)
+		return s.createOnce(ctx, req, origin)
 	}
 	for attempt := 1; ; attempt++ {
 		// Each attempt starts from the request as it was sent: an attempt
 		// normalizes and fills in the request it works on.
-		created, err := s.createOnce(ctx, cloneRequest(req))
+		created, err := s.createOnce(ctx, cloneRequest(req), origin)
 		if attempt >= AutomaticPickAttempts || !pickWentStale(err) {
 			return created, err
 		}
@@ -111,8 +125,8 @@ func CreateRowError(err error) error {
 
 // createOnce is one attempt at Create: its steps in order, the first error
 // ending it. No deployment row is written before persist.
-func (s *Service) createOnce(ctx context.Context, req dto.DeployRequest) (*CreatedDeployment, error) {
-	c := &createState{s: s, ctx: ctx, req: &req}
+func (s *Service) createOnce(ctx context.Context, req dto.DeployRequest, origin Origin) (*CreatedDeployment, error) {
+	c := &createState{s: s, ctx: ctx, req: &req, origin: origin}
 	for _, step := range []func() error{
 		c.checkRequest,
 		c.resolveTemplate,
@@ -136,9 +150,10 @@ func (s *Service) createOnce(ctx context.Context, req dto.DeployRequest) (*Creat
 // so far have settled about the request. The request itself is rewritten as
 // it is normalized (its units, node, ranks, image and partition backend).
 type createState struct {
-	s   *Service
-	ctx context.Context
-	req *dto.DeployRequest
+	s      *Service
+	ctx    context.Context
+	req    *dto.DeployRequest
+	origin Origin
 
 	unitsAuto    bool
 	pdReq        *pdRequest
@@ -236,6 +251,8 @@ func (c *createState) persist() error {
 		Replicas:                c.req.Replicas,
 		RoutingPolicy:           c.req.RoutingPolicy,
 		State:                   store.DeployActive,
+		AppInstanceID:           c.origin.AppInstanceID,
+		AppCreatedBy:            c.origin.CreatedBy,
 	}
 	dep.SetPolicy(c.yieldPolicy)
 	if c.selection.Model == nil {

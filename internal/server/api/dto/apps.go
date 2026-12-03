@@ -272,11 +272,14 @@ type AppDirectoryEntry struct {
 }
 
 // AppDirectoryAPI is an API as a caller addresses it: below Path, with
-// one of Methods.
+// one of Methods; Title and Description are what its app says it is and
+// how it is called (empty texts when the app wrote no description).
 type AppDirectoryAPI struct {
-	Name    string   `json:"name"`
-	Path    string   `json:"path"`
-	Methods []string `json:"methods"`
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	Methods     []string `json:"methods"`
+	Title       AppText  `json:"title"`
+	Description AppText  `json:"description"`
 }
 
 // AppDirectoryPage is a page as a caller links to it: OpenURL with the

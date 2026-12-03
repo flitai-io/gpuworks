@@ -14,7 +14,11 @@ import (
 
 // apiRouter builds the API router and keeps it for RouteInventory.
 func (a *App) apiRouter(deps api.Deps, policy auth.SessionPolicy) http.Handler {
-	a.routes = api.Router(deps, policy)
+	routes, inference := api.RouterWithAppInference(deps, policy)
+	if a.apps.platform != nil {
+		a.apps.platform.SetInference(inference)
+	}
+	a.routes = routes
 	return a.routes
 }
 

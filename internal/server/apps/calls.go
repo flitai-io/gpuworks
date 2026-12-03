@@ -57,10 +57,14 @@ type CallParty struct {
 	// PlatformWorkspaces says it may manage its own workspaces through
 	// the platform API (declared and granted).
 	PlatformWorkspaces bool
-	RunID              string
-	DeclaresGateway    bool
-	DeclaresCalls      bool
-	DeclaresPlatform   []string
+	// PlatformInference are the members of the built-in inference side
+	// (appspec.PlatformDeployments, PlatformBenchmarks, PlatformRead) it
+	// declares and was granted (ADR 0122).
+	PlatformInference []string
+	RunID             string
+	DeclaresGateway   bool
+	DeclaresCalls     bool
+	DeclaresPlatform  []string
 }
 
 // BasePath is the path the instance's web interface is served below:
@@ -182,6 +186,7 @@ func (s *Service) readParty(read func() (approw.Instance, error)) (CallParty, er
 		party.Platform = res.PlatformJobs() && app.Granted(appspec.CapPlatformJobs)
 		party.PlatformModels = res.PlatformModels() && app.Granted(appspec.CapPlatformModels)
 		party.PlatformWorkspaces = res.PlatformWorkspaces() && app.Granted(appspec.CapPlatformWorkspaces)
+		party.PlatformInference = inferenceMembers(res, app.Granted)
 		party.DeclaresGateway, party.DeclaresCalls = res.Gateway, res.Calls
 		party.DeclaresPlatform = append([]string(nil), res.Platform...)
 		if res.Web != nil {
@@ -266,7 +271,8 @@ func (s *Service) Directory(ctx context.Context) ([]dto.AppDirectoryEntry, error
 			APIs: []dto.AppDirectoryAPI{}, Pages: []dto.AppDirectoryPage{}, OpenURL: OpenPath(row.Name, ""),
 		}
 		for _, a := range res.APIs {
-			entry.APIs = append(entry.APIs, dto.AppDirectoryAPI{Name: a.Name, Path: a.Path, Methods: a.AllowedMethods()})
+			entry.APIs = append(entry.APIs, dto.AppDirectoryAPI{Name: a.Name, Path: a.Path, Methods: a.AllowedMethods(),
+				Title: text(a.Title), Description: text(a.Description)})
 		}
 		for _, p := range res.Web.Pages {
 			params := make([]string, 0, len(p.Params))
@@ -352,4 +358,16 @@ func (s *Service) OpenPage(ctx context.Context, name, key string, params map[str
 
 func pageParamsInvalid(count int) error {
 	return messages.NewProductError(messages.ErrorAppPageParamsInvalid, "the page's parameters have problems", map[string]any{"count": count})
+}
+
+// inferenceMembers are the members of the built-in inference side svc
+// declares and granted says were granted.
+func inferenceMembers(svc *appspec.Service, granted func(string) bool) []string {
+	var out []string
+	for _, member := range []string{appspec.PlatformDeployments, appspec.PlatformBenchmarks, appspec.PlatformRead} {
+		if svc.UsesPlatform(member) && granted(appspec.PlatformCapability(member)) {
+			out = append(out, member)
+		}
+	}
+	return out
 }

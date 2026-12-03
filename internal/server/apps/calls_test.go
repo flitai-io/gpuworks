@@ -197,7 +197,7 @@ func TestDirectoryListsWhatMayBeAddressed(t *testing.T) {
 	}
 	want := []dto.AppDirectoryEntry{{
 		Name: "nightly", App: "runs", State: approw.StatePending,
-		APIs:    []dto.AppDirectoryAPI{{Name: "runs", Path: "/api/runs", Methods: []string{"GET"}}},
+		APIs:    []dto.AppDirectoryAPI{{Name: "runs", Path: "/api/runs", Methods: []string{"GET"}, Title: dto.AppText{EN: "Runs", ZH: "运行"}}},
 		Pages:   []dto.AppDirectoryPage{{Key: "run", Title: dto.AppText{EN: "Run", ZH: "运行"}, Params: []string{"id", "tail"}, OpenURL: "/apps/open/nightly/run"}},
 		OpenURL: "/apps/open/nightly",
 	}}
@@ -205,7 +205,7 @@ func TestDirectoryListsWhatMayBeAddressed(t *testing.T) {
 		t.Fatalf("directory = %+v", entries)
 	}
 	raw, _ := json.Marshal(entries[0])
-	if string(raw) != `{"name":"nightly","app":"runs","state":"pending","running":false,"apis":[{"name":"runs","path":"/api/runs","methods":["GET"]}],`+
+	if string(raw) != `{"name":"nightly","app":"runs","state":"pending","running":false,"apis":[{"name":"runs","path":"/api/runs","methods":["GET"],"title":{"en":"Runs","zh":"运行"},"description":{"en":"","zh":""}}],`+
 		`"pages":[{"key":"run","title":{"en":"Run","zh":"运行"},"params":["id","tail"],"open_url":"/apps/open/nightly/run"}],"open_url":"/apps/open/nightly"}` {
 		t.Fatalf("wire = %s", raw)
 	}

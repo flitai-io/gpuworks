@@ -1413,6 +1413,7 @@ var migrations = []migration{
 	{Version: 268, Name: "app_job_run_waits", Apply: addAppJobRunWaits},
 	{Version: 269, Name: "model_app_provenance", Apply: addModelAppProvenance},
 	{Version: 270, Name: "app_workspaces", Apply: addAppWorkspaces},
+	{Version: 271, Name: "app_platform_inference", Apply: addAppPlatformInference},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

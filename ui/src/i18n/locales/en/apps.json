@@ -610,7 +610,7 @@
     },
     "platform.deployments": {
       "name": "Deploy models",
-      "risk": "It deploys platform models on idle GPUs (an inference deployment served through the gateway), and stops, starts and deletes the deployments it created."
+      "risk": "It deploys platform models on idle GPUs, and stops, starts and deletes the deployments it created."
     },
     "platform.benchmarks": {
       "name": "Benchmark deployments",

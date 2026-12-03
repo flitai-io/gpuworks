@@ -224,6 +224,27 @@ func (s *Service) PlatformModels(ctx context.Context, instanceID string) ([]dto.
 	return out, nil
 }
 
+// PlatformModel is model id when instanceID registered it.
+func (s *Service) PlatformModel(ctx context.Context, instanceID string, id uint) (dto.AppPlatformModel, error) {
+	js, err := s.jobStore()
+	if err != nil {
+		return dto.AppPlatformModel{}, err
+	}
+	inst, err := s.instance(instanceID)
+	if err != nil {
+		return dto.AppPlatformModel{}, err
+	}
+	m, err := js.AppModelByID(id)
+	if errors.Is(err, approw.ErrNotFound) || (err == nil && m.AppInstanceID != inst.ID) {
+		return dto.AppPlatformModel{}, messages.NewProductError(messages.ErrorAppModelNotFound,
+			"instance "+inst.Name+" registered no model "+strconv.FormatUint(uint64(id), 10), map[string]any{"name": inst.Name, "id": id})
+	}
+	if err != nil {
+		return dto.AppPlatformModel{}, err
+	}
+	return platformModelDTO(m), nil
+}
+
 // PlatformDeleteModel deletes model id when instanceID registered it and
 // no deployment names it.
 func (s *Service) PlatformDeleteModel(ctx context.Context, instanceID string, id uint) error {

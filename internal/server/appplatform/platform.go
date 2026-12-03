@@ -59,6 +59,7 @@ type Jobs interface {
 type Models interface {
 	PlatformRegisterModel(ctx context.Context, instanceID string, req dto.AppPlatformModelRequest) (dto.AppPlatformModel, error)
 	PlatformModels(ctx context.Context, instanceID string) ([]dto.AppPlatformModel, error)
+	PlatformModel(ctx context.Context, instanceID string, id uint) (dto.AppPlatformModel, error)
 	PlatformDeleteModel(ctx context.Context, instanceID string, id uint) error
 }
 
@@ -169,6 +170,10 @@ type Handler struct {
 
 	rateMu sync.Mutex
 	rates  map[string]*bucket
+
+	// inference is the built-in inference side (SetInference).
+	inferenceMu sync.RWMutex
+	inference   Inference
 }
 
 // bucket is one instance's token bucket.
@@ -271,6 +276,9 @@ const modelsPrefix = apps.PlatformPathPrefix + "/v1/models"
 // not declare on its service, or was not granted: models below
 // modelsPrefix, jobs everywhere else.
 func memberRefusal(party apps.CallParty, path string) *refusal {
+	if member, capability := inferenceMember(path); member != "" {
+		return inferenceRefusal(party, member, capability)
+	}
 	member, capability, allowed := appspec.PlatformJobs, appspec.CapPlatformJobs, party.Platform
 	switch {
 	case path == modelsPrefix || strings.HasPrefix(path, modelsPrefix+"/"):
@@ -295,6 +303,22 @@ func memberRefusal(party apps.CallParty, path string) *refusal {
 	}
 	return &refusal{http.StatusForbidden, code, "instance " + party.Name + " does not declare x-gpuworks.platform: [" + member + "]",
 		map[string]any{"name": party.Name}}
+}
+
+// inferenceRefusal refuses a request to a member of the inference side the
+// caller does not declare (APP_PLATFORM_MEMBER_NOT_PERMITTED), or was not
+// granted (APP_GRANT_MISSING).
+func inferenceRefusal(party apps.CallParty, member, capability string) *refusal {
+	if slices.Contains(party.PlatformInference, member) {
+		return nil
+	}
+	if slices.Contains(party.DeclaresPlatform, member) || (party.RunID == "" && slices.Contains(party.Ungranted, capability)) {
+		return &refusal{http.StatusForbidden, messages.ErrorAppGrantMissing, "app " + party.App + " was not granted " + capability,
+			map[string]any{"app": party.App, "capability": capability}}
+	}
+	return &refusal{http.StatusForbidden, messages.ErrorAppPlatformMemberNotPermitted,
+		"instance " + party.Name + " does not declare x-gpuworks.platform: [" + member + "]",
+		map[string]any{"name": party.Name, "member": member}}
 }
 
 // admit takes a token from the instance's bucket.

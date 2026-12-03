@@ -105,8 +105,14 @@ type Deployment struct {
 	// is in progress. A replica still running a generation created before it
 	// has yet to be replaced; nothing else records which replicas are done.
 	RestartRequestedAt *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// AppInstanceID is the app instance that created the deployment through
+	// the platform API (empty for one created in the console or by API),
+	// and AppCreatedBy the account it acted for (0 for none): the instance
+	// may read, stop, start and delete only its own (ADR 0122).
+	AppInstanceID string `gorm:"size:16;not null;default:'';index"`
+	AppCreatedBy  uint   `gorm:"not null;default:0"`
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // StoredNodeIDs decodes the NodeIDs column as written: (nil, nil) when it is
