@@ -40,8 +40,8 @@ import { chooseOption } from "./helpers/zeronSelect.ts";
 
 const presence = { ready_nodes: 1, cached_nodes: 0, ready_storages: 0, in_flight: 0, in_flight_percent: 0, failed: 0 };
 const base = { source: "local", revision: "", arch: "", quant_label: "", weight_gib: 1, operations: [], input_modalities: ["text"], created_at: "2026-11-01T00:00:00Z", presence };
-const instanceID = "8f3a1c2e-0000-4000-8000-000000000001";
-const runID = "run-7d41a9b0c2";
+const instanceID = "app-8f3a1c2e0000";
+const runID = "jobrun-7d41a9b0c2e1";
 // The server's answer: an app's model carries `app`, any other model has no such key.
 const fleet: ModelListItem[] = [
   { ...base, id: 3, source_id: "/data/ft-a", name: "finetuned-a", app: { instance_id: instanceID, job_run_id: runID } },
@@ -90,7 +90,7 @@ test("a list row names the app instance and the run that registered the model, a
   const rowA = screen.getByRole("button", { name: "finetuned-a" }).closest("tr")!;
   const instance = await within(rowA).findByRole("link", { name: "trainer-1" });
   assert.equal(instance.getAttribute("href"), `/apps/instances/${instanceID}`);
-  const run = within(rowA).getByRole("link", { name: "run-7d41" });
+  const run = within(rowA).getByRole("link", { name: runID });
   assert.equal(run.getAttribute("href"), `/tasks/job-runs/${runID}`);
   assert.equal(run.getAttribute("title"), runID);
 
@@ -109,9 +109,9 @@ test("a card shows the full sentence; without the instances list the short id li
   await screen.findByText("finetuned-a");
   await waitFor(() => assert.equal(instanceReads, 1));
   const card = screen.getByText("finetuned-a").closest(".repository-model-card") as HTMLElement;
-  const instance = within(card).getByRole("link", { name: "8f3a1c2e" });
+  const instance = within(card).getByRole("link", { name: instanceID });
   assert.equal(instance.getAttribute("href"), `/apps/instances/${instanceID}`);
-  assert.match(card.textContent ?? "", /Registered by app instance 8f3a1c2e · run run-7d41/);
+  assert.match(card.textContent ?? "", /Registered by app instance app-8f3a1c2e0000 · run jobrun-7d41a9b0c2e1/);
   const qwen = screen.getByText("qwen3-8b").closest(".repository-model-card") as HTMLElement;
   assert.doesNotMatch(qwen.textContent ?? "", /Registered by/);
 });
@@ -123,7 +123,7 @@ test("the detail names the registering instance and run", async () => {
   const dialog = await screen.findByRole("dialog");
   const instance = await within(dialog).findByRole("link", { name: "trainer-1" });
   assert.equal(instance.getAttribute("href"), `/apps/instances/${instanceID}`);
-  assert.equal(within(dialog).getByRole("link", { name: "run-7d41" }).getAttribute("href"), `/tasks/job-runs/${runID}`);
+  assert.equal(within(dialog).getByRole("link", { name: runID }).getAttribute("href"), `/tasks/job-runs/${runID}`);
 });
 
 test("a model no app registered: no instance read and no provenance in the detail", async () => {

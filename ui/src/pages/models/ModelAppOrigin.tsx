@@ -8,13 +8,8 @@ import { jobRunPath } from "../apps/jobs/jobRunDisplay";
 
 // Which app instance (and which of its job runs) registered a model through
 // the platform API. The server says so on the model (`app`); the instance's
-// name comes from one read of the instances list, the short id when that
+// name comes from one read of the instances list, its id when that
 // read is not allowed or the instance is gone.
-
-/** The first characters of an id, as a link's text when no name is known. */
-export function shortOriginID(id: string): string {
-  return id.length > 8 ? id.slice(0, 8) : id;
-}
 
 /** Instance names by id, read once when needed is true; empty until then and on failure. */
 export function useAppInstanceNames(needed: boolean): Record<string, string> {
@@ -36,7 +31,7 @@ const stop = (event: MouseEvent) => event.stopPropagation();
 export function ModelAppOrigin({ origin, names, compact = false }: { origin?: Origin; names: Record<string, string>; compact?: boolean }) {
   const { t } = useTranslation("models");
   if (!origin?.instance_id) return null;
-  const name = names[origin.instance_id] || shortOriginID(origin.instance_id);
+  const name = names[origin.instance_id] || origin.instance_id;
   const run = origin.job_run_id;
   const components = {
     instance: <Link to={appInstancePath(origin.instance_id)} title={origin.instance_id} onClick={stop} />,
@@ -46,7 +41,7 @@ export function ModelAppOrigin({ origin, names, compact = false }: { origin?: Or
   return (
     <span className="model-app-origin">
       <Trans t={t} i18nKey={key} values={{ name }} components={components} />
-      {run && <>{" "}<Trans t={t} i18nKey="appOrigin.run" values={{ run: shortOriginID(run) }} components={components} /></>}
+      {run && <>{" "}<Trans t={t} i18nKey="appOrigin.run" values={{ run }} components={components} /></>}
     </span>
   );
 }
