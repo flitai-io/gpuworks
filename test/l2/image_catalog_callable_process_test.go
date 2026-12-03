@@ -110,7 +110,23 @@ func testCustomCallableImageDeploys(t *testing.T, loaderFails bool) {
 	if err := apiwire.UnmarshalList(listData, &series); err != nil {
 		t.Fatalf("decode series: %v (%s)", err, listData)
 	}
-	if len(series) != 1 || series[0].Engine != "callable" || series[0].Purpose != "inference" {
+	// The preinstalled apps' images are custom series too, with purpose app:
+	// the deploy page leaves them out, and so does this check.
+	var inference []struct {
+		Name    string `json:"name"`
+		Engine  string `json:"engine"`
+		Purpose string `json:"purpose"`
+	}
+	for _, s := range series {
+		switch s.Purpose {
+		case "inference":
+			inference = append(inference, s)
+		case "app":
+		default:
+			t.Fatalf("custom series %+v has purpose %q, want inference or app", s, s.Purpose)
+		}
+	}
+	if len(inference) != 1 || inference[0].Engine != "callable" {
 		t.Fatalf("custom series = %+v, want one callable inference series", series)
 	}
 
