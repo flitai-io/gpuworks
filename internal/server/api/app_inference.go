@@ -82,21 +82,15 @@ func consoleRefusal(status int, body []byte) error {
 
 // call runs a console handler in process on a request to target with body,
 // the route's {id} set to id when it is not empty, and returns what it
-// wrote. Origin, when set, travels in the context to the handler that
-// records it (createBenchmark).
+// wrote. The context carries what the handler reads besides the request
+// (appBenchmarkOriginKey).
 func (x *AppInference) call(ctx context.Context, h http.HandlerFunc, method, target, id string, body []byte) (int, []byte) {
 	rctx := chi.NewRouteContext()
 	if id != "" {
 		rctx.URLParams.Add("id", id)
 	}
 	ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-	var reader *bytes.Reader
-	if body == nil {
-		reader = bytes.NewReader(nil)
-	} else {
-		reader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, target, reader)
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return http.StatusInternalServerError, nil
 	}
