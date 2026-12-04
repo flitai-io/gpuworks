@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/network"
@@ -16,6 +17,9 @@ import (
 // Deps is what the deployment use cases read and call. Every function may be
 // nil: the use case then reads what the store recorded instead.
 type Deps struct {
+	// ImageVersion reads a declaration only when an engine evaluates a selected image.
+	ImageVersion deploy.ImageVersionLookup
+
 	Store *store.Store
 	Log   *slog.Logger
 	// Online reports whether a node's agent is connected.
