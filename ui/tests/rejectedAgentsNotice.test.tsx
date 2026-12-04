@@ -98,12 +98,26 @@ test("a refusal that is not about the credential, or is no longer recent, is not
   assert.equal(view.container.textContent, "");
 });
 
+test("a single recent refusal is connection history and offers no re-add or uninstall", async () => {
+  api.agentRejects = (async () => list([
+    reject("127.0.0.1:40001", "9713f8ab", 7),
+    reject("127.0.0.1:40000", "9713f8ab", 40),
+    reject("127.0.0.1:39999", "bbbbbbbb", 8),
+  ])) as never;
+  mount(() => {});
+  assert.ok(await screen.findByText(/9713f8ab… · 1 attempts/));
+  assert.equal(screen.getByRole("status").getAttribute("data-status"), "info");
+  assert.equal(screen.queryByRole("button", { name: locale("en", "nodes").action.add }) === null, true);
+  assert.equal(document.body.textContent?.includes("gpuworks-agent uninstall"), false);
+});
+
 test("refused Agents are named with host, credential prefix, attempts and times, and the next step", async () => {
   const events = [reject("192.0.2.230:41374", "891e71d7", 1), reject("192.0.2.230:41001", "891e71d7", 6), reject("192.0.2.231:5000", "", 3)];
   api.agentRejects = (async () => list(events)) as never;
   let opened = 0;
   mount(() => { opened += 1; });
   assert.ok(await screen.findByText(en.summary.replace("{{count}}", "2")));
+  assert.equal(screen.getByRole("status").getAttribute("data-status"), "warning");
   const rows = [...document.querySelectorAll('[data-part="sources"] li')].map((li) => li.textContent);
   assert.deepEqual(rows, [
     `192.0.2.230 · credential 891e71d7… · 2 attempts · first ${formatTime(events[1].at)} · last ${formatTime(events[0].at)}`,
@@ -184,7 +198,8 @@ test("the title states the problem, the help holds only the causes, and the fix 
     const rejects = locale(lang, "nodes").rejects as Record<string, string> & { fix: Record<string, string> };
     // The title states the observation; it does not tell the operator to
     // uninstall an Agent that may be the node's own.
-    assert.ok(!/uninstall|卸载/i.test(rejects.summary), rejects.summary);
+    assert.ok(!/uninstall|卸载|cannot connect|无法接入/i.test(rejects.summary), rejects.summary);
+    assert.match(rejects.summary, /30 (minutes|分钟)/);
     // What to do is read on the notice. A fix inside the help is one the
     // operator finds only by hovering, and a command there cannot be copied.
     assert.ok(!/uninstall|卸载|gpuworks-agent/i.test(rejects.causeHelp), rejects.causeHelp);

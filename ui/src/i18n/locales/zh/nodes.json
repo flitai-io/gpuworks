@@ -195,14 +195,14 @@
     }
   },
   "rejects": {
-    "summary": "{{count}} 个 Agent 的节点凭据与本服务端不一致，无法接入",
-    "causeHelp": "常见原因：节点移除或重新添加后，旧 Agent 仍在运行；主机上另一个状态目录里还有 Agent；服务端恢复过备份。只列最近 30 分钟内的连接。",
+    "summary": "最近 30 分钟有 {{count}} 个连接来源因节点凭据被拒",
+    "causeHelp": "节点重新接入前可能使用过旧凭据，同一主机也可能运行多个 Agent。节点当前是否在线请查看下方列表。",
     "source": "{{host}} · 凭据 {{prefix}}… · {{count}} 次 · 首次 {{first}} · 最近 {{last}}",
     "more": "另有 {{count}} 个未显示",
-    "fixesTitle": "按主机的实际情况处理",
+    "fixesTitle": "排查重复被拒的连接来源",
     "fix": {
-      "readd": "主机需要接入本服务端：重新添加节点。",
-      "uninstall": "主机上是残留的 Agent：在该主机上执行下面的命令卸载。"
+      "readd": "若待接入节点仍离线，请核对其 Agent 凭据后重新添加节点。",
+      "uninstall": "若确认是残留的 Agent，请使用其状态目录卸载。"
     },
     "stateDir": "<状态目录>",
     "emptyToken": "（空）",
