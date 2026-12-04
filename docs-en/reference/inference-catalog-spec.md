@@ -166,11 +166,10 @@ implicit default fallback.
 Hard requirements of vendor engine builds must also be specified in `args` for each spec; the platform does not inject them based on vendor. For example, the SGLang
 build for Hygon DTK has a flash-attention kernel that accepts only 64-token paged KV blocks. With SGLang's default `--page-size 1`,
 loading and graph capture complete and `/health` passes, but the first `forward_extend` reports
-`Paged KV cache block size must be 64` and triggers a VMFault, while the container process does not exit. Hygon profiles using fa3 must set
-`--page-size 64`, including when the image selects fa3 automatically. The K100 image for DeepSeek V4 Flash
-selects the `dsv4` backend, which uses 256-token KV pages. Its profile sets `--attention-backend dsv4 --page-size 256`.
-`internal/server/inferencecatalog/seed/hygon_sglang_test.go` checks that each Hygon profile specifies its backend's page size exactly once.
-An explicit `--page-size` in the deployment form takes precedence over the template.
+`Paged KV cache block size must be 64` and triggers a VMFault, while the container process does not exit. On DCUs,
+fa3 is also selected automatically when `--attention-backend` is omitted, so every hygon (or DTK image) sglang spec must contain exactly
+one `--page-size 64`; `internal/server/inferencecatalog/seed/hygon_sglang_test.go` validates every spec
+in the built-in catalog. An explicit `--page-size` in the deployment form takes precedence over the template, and the flag still appears only once in the launch command.
 
 ### weights.sources: Compact Single-Key Form
 
@@ -399,7 +398,7 @@ Rules:
 - **One variable spelling**: documentation and examples always write the prefixed `${GPUWORKS_X}`; the older unprefixed spelling still expands as an alias in template fields, while a hand-written manual command recognizes only the prefixed one.
 - **One set of units**: sizes in a spec are always bytes (`*_bytes`), durations always seconds (`*_sec`), and container paths always absolute, clean paths (`mount_path`, `unpack_to`).
 - **One container path space**: no two mounts in the table (primary weights, components, assets, dirs, KV disk tier, deployment mounts, compute network files) and the platform directory `/gpuworks` may target the same path or nest inside each other, by one rule (`proto.ContainerPathsOverlap`). The template's own paths (the model mount, component `mount_path`s, asset `unpack_to`s, dir `mount_path`s) are checked against each other on import and a conflict is `CATALOG_MOUNT_PATH_CONFLICT` (its parameters name both fields and paths; several assets may unpack into one directory); together with the deployment's own mounts and the platform's they are checked again on evaluation, creation and every launch, where one target is `MOUNT_TARGET_DUPLICATE`, nesting is `MOUNT_TARGET_NESTED` and a mount on `/gpuworks` is `MOUNT_TARGET_RESERVED` (a deployment restarted as stored keeps a mount it was created with, unless it would cover this launch's peers file).
-- **Agent capability**: each facility only the node's agent can provide has one capability name; a launch that uses it goes only to nodes that announce the capability, and an older agent's node is refused with the scheduling reason `agent_capability_missing` (parameters `capability`, `node`), so the deployment waits for an upgrade or another node instead of starting a container that lacks what the template declared. Declaring `dirs` needs `mount.managed_dirs`; referencing `${GPUWORKS_PEERS_FILE}` in a launch field needs `launch.peers_file`, while a multi-node launch that does not reference it starts on an older agent as before, only without the peers file and its environment variable. A launch with a container CPU or memory limit needs `launch.resource_limits`: the docker, nerdctl and Kubernetes runtimes can enforce limits, and docker and nerdctl also need cgroups with a memory limit and a CPU quota (a rootless runtime needs the cpu and memory controllers delegated). A current agent that cannot enforce them does not announce the capability but gives a reason code in the hello's `resource_limits_unavailable`: `RESOURCE_LIMITS_RUNTIME_UNSUPPORTED` (the runtime has no container limits at all, such as runveil or host processes) or `RESOURCE_LIMITS_CGROUP_UNAVAILABLE` (cgroup controllers are missing, or the check got no answer). The capability and the reason are reported only at connect; a change in the runtime is picked up when the agent reconnects. The agent itself also refuses a limit it cannot enforce before pulling the image, failing the start with the same reason code, and never starts the container without the limit.
+- **Agent capability**: each facility only the node's agent can provide has one capability name; a launch that uses it goes only to nodes that announce the capability, and an older agent's node is refused with the scheduling reason `agent_capability_missing` (parameters `capability`, `node`), so the deployment waits for an upgrade or another node instead of starting a container that lacks what the template declared. Declaring `dirs` needs `mount.managed_dirs`; referencing `${GPUWORKS_PEERS_FILE}` in a launch field needs `launch.peers_file`, while a multi-node launch that does not reference it starts on an older agent as before, only without the peers file and its environment variable.
 
 ## entrypoint: The Sole Declaration Point for Entrypoint Overrides
 
@@ -452,12 +451,7 @@ placement:
 ```
 
 - You must define `resolve(gpu)`. `gpu` is a struct with `count`, `vendor`, `names`,
-  `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, and `nnodes`.
-- `gpu` describes the cards **one node** gives the instance. A multi-node instance calls the resolver
-  once per rank, node by node, and each call sees only that node's cards: with two nodes contributing one card
-  each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
-  single node). A profile whose constraint covers the whole instance must check it too; a single-GPU profile writes
-  `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`, because `gpu.count != 1` alone lets a multi-GPU group across nodes through.
+  `memories_gib`, `min_memory_gib`, `indexes`, and `automatic`.
 - There are only two predeclared built-ins: `accept(gpu_memory_mib_per_device, variables?, prefer?)` and
   `reject(reason)`. `gpu_memory_mib_per_device` is an **admission requirement** (1..16777216 MiB;
   the upper limit only prevents int64 overflow), not an allocation request.
@@ -469,7 +463,7 @@ placement:
   `accept(..., prefer=gpu.count)` to select 8 GPUs on a node with 8 idle GPUs, while still selecting 4 when only 4 are idle.
   `prefer` affects only automatic GPU count selection: when the user specifies parallelism or GPU indexes, the candidate count is already fixed, and `prefer`
   does not change it. A nonzero `prefer` appears in the scheduling explanation as a `placement_preference` reason.
-  `prefer=gpu.count` is permitted bounded arithmetic (`gpu.count`, `gpu.nnodes`, `gpu.min_memory_gib`, and literals).
+  `prefer=gpu.count` is permitted bounded arithmetic (`gpu.count`, `gpu.min_memory_gib`, and literals).
 - Evaluation is deterministic and performs no I/O: `load`/import is prohibited, and `print` is a no-op. Limits: source
   ≤ 32 KiB, ≤ 100k steps, ≤ 30s wall-clock time (only a fallback; the deterministic limit is the step count), ≤ 64 result variables /
   ≤ 4096 bytes of total string content.
@@ -594,7 +588,7 @@ api:
     - {name: seconds, kind: number}
     - {name: size, kind: select, options: [640x360, 1280x720]}
     - {name: input_reference, kind: image, encoding: data_url}
-    example_input:                # Optional working example for the primary text input (prompt / input / query; message for chat)
+    example_input:                # Optional working example for the primary text input (prompt / input / query)
       prompt: "A sunrise over mountains"
 ```
 
@@ -610,10 +604,8 @@ Special cases:
 `/v1/audio/speech` does not recognize clip duration). The `name` in `inputs` must not use the reserved word `model`.
 
 `example_input` provides a ready-to-run value for models that require a specific format (such as the tagged prompt for `pfnet/plamo-2-translate`):
-the curl / Python examples under "Usage" on the template page and the initial input of every Playground page use it instead of a generic example, preserving it exactly (including multiple lines and trailing newlines).
-It only affects examples and initial values and never rewrites actual requests. Keys must be the operation's primary text input, and values must be nonempty. The primary input of `openai.chat`, `messages`, is a list, so it accepts only the key `message`: the text of the first user message (such as `<image> SVG:` for `baidu/unlimited-svg`), which Playground prefills in an empty conversation. Examples also include `request_defaults`.
-
-Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground-request-composition.md)): form pages merge it into the request as fixed values; the chat page uses it to initialize the parameter panel, checking and filling the fields the panel has and putting the rest into "Extra parameters", where the user can change them. It does not rewrite requests that call the API directly; server-side default sampling belongs in the engine arguments (`--override-generation-config` for vLLM).
+the curl / Python examples under "Usage" on the template page and the initial input in Playground use it instead of a generic example, preserving it exactly (including multiple lines and trailing newlines).
+It only affects examples and initial values and never rewrites actual requests. Keys must be the operation's primary text input, and values must be nonempty. Examples also include `request_defaults`.
 
 `max_reference_images` is valid only on `openai.image.edit` and declares how many reference images one edit accepts (a positive count, default 1; the platform sets no upper bound, so state what the engine actually accepts). Each reference image is one `image` part of the multipart request, in upload order; Playground uses it to allow selecting several images, show their order, and cap the count.
 
@@ -636,7 +628,7 @@ api:
 Only `hf://org/repo@<40-hex-commit>` or `ms://org/repo@<40-hex-commit>` is accepted; arbitrary URLs, file paths, and mutable branches are not allowed.
 Automatic resolution still tries the inference service's tokenize endpoints and the node's existing vocabulary first. Without a node vocabulary, it uses this declaration, or the weight repository if none is declared. Manually selected sources are unaffected.
 
-New deployments save the declaration in their snapshot, and an existing snapshot's declaration takes precedence. The tokenizer follows the weights: as long as the weights a deployment actually mounts are still the provider, repository, revision and subfolder declared by the spec it was created from, the declaration applies, even after its arguments, image or other settings were changed (the deployment deviates from the template). If an old snapshot lacks one, a declaration added to the current template applies under the same condition: the model, spec and source, and the actual weights' provider, repository, revision, and subfolder all match. Managed evaluations from legacy clients that omit the source and leave the reference empty also use this declaration; tokenizer repositories are never guessed from model names or READMEs.
+New deployments save the declaration in their snapshot, and an existing snapshot's declaration takes precedence. Deployments that have deviated from the template do not automatically use template declarations, including those in the snapshot. If an old snapshot lacks one, a declaration added to the current template applies only when the model, spec and source, engine, image, and the actual weights' provider, repository, revision, and subfolder all match. Managed evaluations from legacy clients that omit the source and leave the reference empty also use this declaration; tokenizer repositories are never guessed from model names or READMEs.
 
 ### api.metrics: Engine Metric Mapping
 
@@ -759,7 +751,7 @@ Some settings let an engine run on a given piece of hardware or a given model at
 | `overlap_schedule_disabled` | — | `--disable-overlap-schedule` | Must be explained |
 | `prefill_batch_small` | `--max-num-batched-tokens` < 2048 | `--chunked-prefill-size` < 2048 | Shown only |
 | `kv_memory_reduced` | `--gpu-memory-utilization` < 0.8 | `--mem-fraction-static` < 0.7 | Shown only |
-| `graph_capture_narrow` | `cudagraph_mode: FULL_DECODE_ONLY`, largest `cudagraph_capture_sizes` entry < 16 | `--cuda-graph-max-bs` or `--cuda-graph-max-bs-decode` < 16, `--cuda-graph-backend-prefill disabled` | Shown only |
+| `graph_capture_narrow` | `cudagraph_mode: FULL_DECODE_ONLY`, largest `cudagraph_capture_sizes` entry < 16 | `--cuda-graph-max-bs` < 16 | Shown only |
 | `kernel_fallback` | `--attention-backend TRITON_ATTN`, environment switches that turn a fast kernel off such as `VLLM_USE_DEEP_GEMM=0` | — | Shown only |
 
 The registry reads `args`, `env`, and the flags in `entrypoint`, `pre_start_argv` and `manual_command` split by shell quoting rules: a quoted JSON value with spaces is one value, and the command inside `sh -c '…'` is read word by word. Each input is read on its own, so a `--compilation-config` written across two inputs is not merged. vLLM's underscore spelling (`--max_num_seqs`) counts as the dashed one, and the reported `param` is the dashed form. `backend: eager` in `--compilation-config` is only the torch.compile backend; it does not stop graph replay and is not `graph_disabled`.
@@ -865,7 +857,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-localized-code-block: 06db934de28e923689ee3d7a5291cfb9c5c39413ce9a4c3a87dfc3b0d6dc051d 213afdd99d9dc95fee88560f64a09e012578484b424f46c160ffd92f44b8bd72 Translate YAML comments and illustrative user-facing reason text. -->
 <!-- translation-localized-code-block: 0db7a21f5d58dc3f0536ef0b3909ce67ba6415f6c0e158dbee9122f79b1f2209 8da5a4455c5d0ab53369e8e0b4455543b9acd70a2615f7faf4b34b620d9cd204 Translate the inline shell comment. -->
 <!-- translation-localized-code-block: a611f2e8254725bdcf88ae19eb23c532ef8c679903131a8881bbd61f09aafdb2 33859cded67f664966175739bc36d429175e7fe4c8f3d71422f40719d24be6e6 Translate YAML comments and illustrative user-facing reason text. -->
-<!-- translation-localized-code-block: 49b861268e6b9c9ccb863d78dd7aab9dae01f87dc9a6bab2c37131f412b69825 6df90a3c5c4fbf20357e7d73f5b1b95e852634245bb8460663dd8d9a07d046c9 -->
+<!-- translation-localized-code-block: bee5e6aa5c268b0bca3195996e1394ed7ca27c6938ea75731026b323c425c162 50a7b72308d2093f9b328d73f1c889122beed6408c02fe79a803f0bd63b3246f Translate YAML comments and illustrative user-facing reason text. -->
 <!-- translation-localized-code-block: ed93aa7d8dc7ab4de4eb6a57ba14a8d08385ab5c6f68ce1d01d09b1520808e6c 6eea2db5a786a386d47baff90f8f621ce18884b6a8f127c011e81e77c4de00ed -->
 <!-- translation-localized-code-block: a7d524edd753182838ebcc0b5d00da0acb23a4e6ceb9481fd31f031c520b6138 7454b07423d39cda5d3f4e571f923044557c02bd167ecf53284bb63e4e601388 Translate YAML comments and illustrative user-facing reason text. -->
 <!-- translation-localized-code-block: cb01e807364a6fa35f11fd6e177ffbbcbfe444a9860c0043a088d4693962c102 7c96acf3d55e07b7b1526005845a7f4eaae06818f9de255105ab3e2d2216985f Translate YAML comments and illustrative user-facing reason text. -->
