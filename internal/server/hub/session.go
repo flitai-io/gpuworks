@@ -205,7 +205,7 @@ func (s *Session) handshake() error {
 				_ = s.hub.store.SetNodeReject(n.UUID, "proto_mismatch")
 			}
 		}
-		s.hub.recordReject(hello.NodeToken, "proto_mismatch", s.remote)
+		s.hub.recordReject(hello.NodeToken, "proto_mismatch", s.remote, rejectSource{})
 		_ = s.send(proto.TReject, 0, proto.Reject{Reason: "proto_mismatch", Detail: fmt.Sprintf("server supports %d-%d", proto.ProtoMin, proto.ProtoMax)})
 		return &handshakeRejectError{reason: "proto_mismatch", err: errors.New("no compatible protocol version")}
 	}
@@ -215,7 +215,7 @@ func (s *Session) handshake() error {
 	s.rememberAssetDigests(hello.RuntimeAssetDigests)
 
 	if strings.TrimSpace(hello.NodeToken) == "" {
-		s.hub.recordReject(hello.NodeToken, "bad_token", s.remote)
+		s.hub.recordReject(hello.NodeToken, proto.RejectBadToken, s.remote, controlRejectSource(hello))
 		_ = s.send(proto.TReject, 0, proto.Reject{Reason: "bad_token", Detail: "node token is required"})
 		return &handshakeRejectError{reason: "bad_token", err: errBadToken}
 	}
@@ -226,7 +226,7 @@ func (s *Session) handshake() error {
 		if !errors.Is(err, errBadToken) {
 			return err
 		}
-		s.hub.recordReject(hello.NodeToken, "bad_token", s.remote)
+		s.hub.recordReject(hello.NodeToken, proto.RejectBadToken, s.remote, controlRejectSource(hello))
 		_ = s.send(proto.TReject, 0, proto.Reject{Reason: "bad_token", Detail: "node token was not recognized"})
 		prefix := strings.TrimSpace(hello.NodeToken)
 		if len(prefix) > 8 {
@@ -295,6 +295,7 @@ func (s *Session) handshake() error {
 		return err
 	}
 	s.lastSeen.Store(time.Now().UnixMilli())
+	s.hub.resolveCredentialRejects(controlRejectSource(hello))
 	s.upgradeHandshakeComplete.Store(true)
 	return nil
 }

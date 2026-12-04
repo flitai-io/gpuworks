@@ -270,6 +270,7 @@ export interface Node {
 }
 
 export interface AgentRejectEvent {
+  resolved?: boolean;
   token_prefix: string;
   reason: string;
   remote: string;

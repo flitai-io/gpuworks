@@ -205,6 +205,12 @@ func TestHandshakeReportsTwoAgentsSharingOneToken(t *testing.T) {
 // dialCtrlLaneWithHello is dialCtrlLane with the agent's hello given.
 func dialCtrlLaneWithHello(t *testing.T, srv *httptest.Server, hello proto.Hello) {
 	t.Helper()
+	dec := sendCtrlHello(t, srv, hello)
+	readEnvelopeInto(t, dec, proto.TRegistered, nil)
+}
+
+func sendCtrlHello(t *testing.T, srv *httptest.Server, hello proto.Hello) *json.Decoder {
+	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/v1/agent/connect?lane=ctrl"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -225,9 +231,7 @@ func dialCtrlLaneWithHello(t *testing.T, srv *httptest.Server, hello proto.Hello
 	hdr, _ := json.Marshal(proto.StreamHeader{Kind: proto.StreamCtrl})
 	_, _ = ctrl.Write(append(hdr, '\n'))
 	_ = json.NewEncoder(ctrl).Encode(proto.Envelope{T: proto.THello, D: mustJSON(t, hello)})
-	dec := json.NewDecoder(ctrl)
-	var reg proto.Registered
-	readEnvelopeInto(t, dec, proto.TRegistered, &reg)
+	return json.NewDecoder(ctrl)
 }
 
 // When the evicted process comes back to a node the other one has just left,

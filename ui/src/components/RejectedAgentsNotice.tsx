@@ -8,8 +8,7 @@ import { Button } from "./ui/button";
 import CopyButton from "./CopyButton";
 import { useSessionUser } from "./sessionUser";
 
-// An Agent refused for its credential retries every five minutes, so a source
-// that has been quiet this long has been dealt with (or its Agent stopped).
+// This notice summarizes recent handshakes. A refusal has no authenticated node ID.
 const RECENT_MS = 30 * 60 * 1000;
 const SHOWN = 5;
 
@@ -42,14 +41,14 @@ function hostOf(remote: string): string {
 /**
  * Groups the server's recent handshake refusals for an unknown credential by
  * the host they came from and the credential prefix they presented, newest
- * first. Sources whose last attempt is older than RECENT_MS are left out.
+ * first. Only attempts inside the reporting window contribute to a group.
  */
 export function rejectedAgents(events: AgentRejectEvent[], now: number): RejectedAgent[] {
   const groups = new Map<string, RejectedAgent>();
   for (const event of events) {
-    if (event.reason !== "bad_token") continue;
+    if (event.resolved || event.reason !== "bad_token") continue;
     const at = Date.parse(event.at);
-    if (Number.isNaN(at)) continue;
+    if (Number.isNaN(at) || now - at > RECENT_MS) continue;
     const host = hostOf(event.remote);
     const key = sourceKey({ host, tokenPrefix: event.token_prefix });
     const group = groups.get(key);
@@ -61,16 +60,12 @@ export function rejectedAgents(events: AgentRejectEvent[], now: number): Rejecte
     if (at < Date.parse(group.first)) group.first = event.at;
     if (at > Date.parse(group.last)) group.last = event.at;
   }
-  return [...groups.values()]
-    .filter((group) => now - Date.parse(group.last) <= RECENT_MS)
-    .sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
+  return [...groups.values()].sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
 }
 
 /**
- * Says which hosts run an Agent this server refuses for its credential, and
- * what to do about each: the ways out are on the notice, one line each, the
- * command as a block to copy. Why it happens is the title's HelpTip. Nothing
- * is shown while there is none, or while the list cannot be read.
+ * Reports rejected connections. A single attempt may already have recovered.
+ * Show troubleshooting actions only for sources with repeated refusals.
  *
  * Closing it hides the sources it lists, for this user in this browser; a
  * host or credential refused after that brings it back with the new sources.
@@ -88,6 +83,7 @@ export default function RejectedAgentsNotice({ onAddNode }: { onAddNode?: () => 
   const hidden = new Set(closed);
   const agents = rejectedAgents(data?.items ?? [], Date.now()).filter((agent) => !hidden.has(sourceKey(agent)));
   if (agents.length === 0) return null;
+  const repeated = agents.some((agent) => agent.count > 1);
   const close = () => {
     // Remember only the sources still refused, so the list does not grow.
     const keys = rejectedAgents(data?.items ?? [], Date.now()).map(sourceKey);
@@ -96,10 +92,10 @@ export default function RejectedAgentsNotice({ onAddNode }: { onAddNode?: () => 
     catch { /* The notice is still closed for this visit. */ }
   };
   const uninstall = `gpuworks-agent uninstall --state ${t("rejects.stateDir")}`;
-  return <Notice tone="warning"
+  return <Notice tone={repeated ? "warning" : "info"}
     title={<>{t("rejects.summary", { count: agents.length })} <HelpTip content={t("rejects.causeHelp")} /></>}
     action={<>
-      {onAddNode && <Button size="sm" variant="ghost" onClick={onAddNode}>{t("action.add")}</Button>}
+      {repeated && onAddNode && <Button size="sm" variant="ghost" onClick={onAddNode}>{t("action.add")}</Button>}
       <Button size="sm" variant="ghost" onClick={close}>{common("actions.close")}</Button>
     </>}>
     <ul className="m-0 list-none p-0" data-part="sources">
@@ -114,7 +110,7 @@ export default function RejectedAgentsNotice({ onAddNode }: { onAddNode?: () => 
       </li>)}
       {agents.length > SHOWN && <li>{t("rejects.more", { count: agents.length - SHOWN })}</li>}
     </ul>
-    <div className="mt-2 flex flex-col gap-1" data-part="fixes">
+    {repeated && <div className="mt-2 flex flex-col gap-1" data-part="fixes">
       <strong>{t("rejects.fixesTitle")}</strong>
       <p className="m-0">{t("rejects.fix.readd")}</p>
       <p className="m-0">{t("rejects.fix.uninstall")}</p>
@@ -122,6 +118,6 @@ export default function RejectedAgentsNotice({ onAddNode }: { onAddNode?: () => 
         <pre tabIndex={0} aria-label={t("rejects.fix.uninstall")} className="m-0 flex-1 overflow-x-auto px-3 py-2">{uninstall}</pre>
         <CopyButton text={uninstall} label={t("gpuIsolation.copy")} success={t("gpuIsolation.copied")} manualTitle={t("gpuIsolation.manualCopyTitle")} size="small" />
       </div>
-    </div>
+    </div>}
   </Notice>;
 }

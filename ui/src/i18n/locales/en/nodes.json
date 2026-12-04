@@ -195,14 +195,14 @@
     }
   },
   "rejects": {
-    "summary": "{{count}} Agents cannot connect: their node credential does not match this server",
-    "causeHelp": "Usual causes: the node was removed or re-added while its old Agent kept running; a second Agent runs from another state directory on the host; the server was restored from a backup. Lists connections from the last 30 minutes.",
+    "summary": "Agent credentials rejected in the last 30 minutes (connection sources: {{count}})",
+    "causeHelp": "An Agent may have used an old credential before reconnecting, or several Agents may run on one host. The node list shows which nodes are online now.",
     "source": "{{host}} · credential {{prefix}}… · {{count}} attempts · first {{first}} · last {{last}}",
     "more": "{{count}} more not shown",
-    "fixesTitle": "What to do, host by host",
+    "fixesTitle": "Troubleshoot sources with repeated rejections",
     "fix": {
-      "readd": "The host should be a node of this server: add the node again.",
-      "uninstall": "The Agent on the host is a leftover: run the command below on that host to uninstall it."
+      "readd": "If the intended node is still offline, check its Agent credential before adding the node again.",
+      "uninstall": "If you confirm that the Agent is a leftover, uninstall it using its state directory."
     },
     "stateDir": "<state directory>",
     "emptyToken": "(empty)",
