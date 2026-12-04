@@ -101,6 +101,18 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:19216f47d43e59068266bb4d6d0150f3dea74f202a97e2e3142eeca8240bde9d
     platforms: [linux/amd64]
     manual_only: true
+  # Hyperflare (NVIDIA/hyperflare-inference, Apache-2.0): the official v0.5.3
+  # release binary `flare` on ubuntu:24.04 (build/flare-runner), published with
+  # crane. Flare serves prepared runtime cores (SM120/SM121) through the host
+  # driver's libcuda; the image carries no CUDA libraries.
+  - id: cuda13.2-flare0.5.3
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.2-flare0.5.3-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:89be3f3037625f2fc1490fec65a1d1fe2e64749463f9720a80db6c76cb35f722
+    platforms: [linux/amd64]
+    manual_only: true
   - id: cann8.5-vllm0.18.0
     revision: r1
     backend: cann

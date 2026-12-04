@@ -1,8 +1,28 @@
 {
   "schema_version": 4,
-  "catalog_version": "2026-11-26.fc2b25f9",
-  "sha256": "08d6fce9921b6700c9633b9d19e3e92801cdb52ffba63f7306a6ffacae3938e3",
+  "catalog_version": "2026-12-04.b2b9bb30",
+  "sha256": "fc8f04fdd566f51ff4eebd14c8fe4bfd328333f697ac0d634ff254a6ecd26a4d",
   "series": [
+    {
+      "name": "Hyperflare · CUDA",
+      "engine": "callable",
+      "purpose": "inference",
+      "framework": "cuda",
+      "versions": [
+        {
+          "name": "cuda13.2-flare0.5.3-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-flare0.5.3-r1",
+          "engine_version": "0.5.3",
+          "framework_version": "13.2",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cuda13.2-flare0.5.3-r1"
+          ],
+          "registry_digest": "sha256:89be3f3037625f2fc1490fec65a1d1fe2e64749463f9720a80db6c76cb35f722",
+          "auto_select": "manual"
+        }
+      ]
+    },
     {
       "name": "MLX Audio · Metal",
       "engine": "callable",
