@@ -98,6 +98,24 @@ test("a refusal that is not about the credential, or is no longer recent, is not
   assert.equal(view.container.textContent, "");
 });
 
+test("a recovered Agent disappears on refresh while other refusals remain visible", async (t) => {
+  t.mock.getter(document, "hidden", () => false);
+  const failed = reject("127.0.0.1:45123", "9713f8ab", 7);
+  const other = reject("127.0.0.1:45234", "aaaaaaaa", 2);
+  let events = [failed, other].map((event) => ({ ...event, resolved: false }));
+  api.agentRejects = (async () => list(events)) as never;
+  const view = mount();
+  assert.ok(await screen.findByText(/9713f8ab…/));
+  const refresh = () => act(async () => { document.dispatchEvent(new dom.window.Event("visibilitychange")); });
+  events = [{ ...failed, resolved: true }, { ...other, resolved: false }];
+  await refresh();
+  assert.equal(view.container.textContent?.includes("9713f8ab"), false);
+  assert.ok(screen.getByText(/aaaaaaaa…/));
+  events = events.map((event) => ({ ...event, resolved: true }));
+  await refresh();
+  assert.equal(view.container.textContent, "");
+});
+
 test("a single recent refusal is connection history and offers no re-add or uninstall", async () => {
   api.agentRejects = (async () => list([
     reject("127.0.0.1:40001", "9713f8ab", 7),

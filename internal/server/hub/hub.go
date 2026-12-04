@@ -113,16 +113,6 @@ type reconnectState struct {
 	next     time.Time
 }
 
-// RejectEvent is a bounded, process-local record of a failed agent handshake.
-// It deliberately contains only a token prefix so the diagnostic endpoint can
-// help operators find a typo without turning the server into a credential log.
-type RejectEvent struct {
-	TokenPrefix string    `json:"token_prefix"`
-	Reason      string    `json:"reason"`
-	Remote      string    `json:"remote"`
-	At          time.Time `json:"at"`
-}
-
 // SetRuntimeAssetLoader wires the catalog package boundary. Persisted desired
 // state contains only immutable references; the hub loads bytes just before an
 // authenticated push and only for agents that did not acknowledge the SHA.
@@ -193,33 +183,6 @@ func (h *Hub) UpgradeErrors() map[string]string {
 	out := make(map[string]string, len(h.upgradeErrors))
 	for k, v := range h.upgradeErrors {
 		out[k] = v
-	}
-	return out
-}
-
-func (h *Hub) recordReject(token, reason, remote string) {
-	token = strings.TrimSpace(token)
-	if len(token) > 8 {
-		token = token[:8]
-	}
-	e := RejectEvent{TokenPrefix: token, Reason: strings.TrimSpace(reason), Remote: strings.TrimSpace(remote), At: time.Now().UTC()}
-	h.usage.Inc(usagereport.KindProtocol, e.Reason)
-	h.rejectMu.Lock()
-	defer h.rejectMu.Unlock()
-	if len(h.rejects) >= 64 {
-		copy(h.rejects, h.rejects[1:])
-		h.rejects = h.rejects[:63]
-	}
-	h.rejects = append(h.rejects, e)
-}
-
-// RecentRejects returns newest-first handshake rejection diagnostics.
-func (h *Hub) RecentRejects() []RejectEvent {
-	h.rejectMu.Lock()
-	defer h.rejectMu.Unlock()
-	out := make([]RejectEvent, len(h.rejects))
-	for i := range h.rejects {
-		out[len(h.rejects)-1-i] = h.rejects[i]
 	}
 	return out
 }

@@ -178,6 +178,7 @@ func (s *Session) attachData(data *yamux.Session) {
 	if old != nil && old != data {
 		s.endReplacedLane(old) // retired or closed (lane_retire.go)
 	}
+	s.hub.resolveCredentialRejects(dataRejectSource(s.sessionID))
 	s.hub.log.Info("data lane attached", "node", s.NodeUUID)
 	s.hub.trackSessionWork(func() { s.watchData(data) })
 	s.hub.trackSessionWork(func() { s.acceptDataStreams(data) })
@@ -287,7 +288,7 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 			_ = c.Close(websocket.StatusInternalError, "authentication unavailable")
 			return
 		}
-		h.recordReject(hello.NodeToken, proto.RejectBadToken, remote)
+		h.recordReject(hello.NodeToken, proto.RejectBadToken, remote, dataRejectSource(hello.SessionID))
 		h.writeDataReject(netConn, c, proto.RejectBadToken)
 		return
 	}
@@ -308,7 +309,7 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 	if sess == nil || sess.sessionID == "" || sess.sessionID != hello.SessionID {
 		// The ctrl session is gone or the presented id is stale: a data lane must
 		// never attach to a session other than the one that issued its id.
-		h.recordReject(hello.NodeToken, proto.RejectStaleSession, remote)
+		h.recordReject(hello.NodeToken, proto.RejectStaleSession, remote, rejectSource{})
 		h.writeDataReject(netConn, c, proto.RejectStaleSession)
 		return
 	}

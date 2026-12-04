@@ -30,3 +30,26 @@ func TestDiagnosticCheckWireShape(t *testing.T) {
 		t.Fatalf("optional fields not omitted: %s", check)
 	}
 }
+
+func TestAgentRejectRecoveryWireShape(t *testing.T) {
+	const fields = `"token_prefix":"old","reason":"bad_token","remote":"127.0.0.1:1234","at":"2026-12-04T07:30:00Z"`
+	for _, tc := range []struct {
+		wire     string
+		resolved bool
+	}{
+		{"{" + fields + "}", false},
+		{`{"resolved":true,` + fields + "}", true},
+	} {
+		var event AgentReject
+		if err := json.Unmarshal([]byte(tc.wire), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Resolved != tc.resolved {
+			t.Fatalf("resolved = %v for %s", event.Resolved, tc.wire)
+		}
+		wire, err := json.Marshal(event)
+		if err != nil || string(wire) != tc.wire {
+			t.Fatalf("round trip = %s, %v; want %s", wire, err, tc.wire)
+		}
+	}
+}
