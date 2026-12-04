@@ -23,7 +23,7 @@ In the vLLM recipes below, only 10 layers are full attention, with 2 KV heads ea
 | `fp8-vllm-nvidia-tp1` | One card with at least 80 GB (H100/H200, B200/B300, RTX PRO 6000, …) | The vLLM recipe as published: FP8 weights, NVFP4 KV cache, FP8 indexer cache, MTP with 3 draft tokens, the `qwen4` reasoning and tool-call parsers, prefix caching; the native 1M context |
 | `fp8-vllm-nvidia-24g-tp2` | Two 24 GB cards (RTX 4090, …) on one node | The same FP8 weights, tensor parallel 2, no MTP. Each card holds 18.15 GiB of weights; at the deployment default memory utilization of 0.9 only 0.13 GiB of KV cache is left and the engine exits, so the recipe raises utilization to 0.95, drops the vision encoder (text only), caps the context at 32K and allows 16 sequences: 207,842 KV tokens, 6.3 concurrent 32K requests |
 | `nvfp4-sglang-nvidia-rtx5090` | One RTX 5090 32 GB (consumer / workstation Blackwell, sm120) | The SGLang cookbook's RTX 5090 setting: RadixArk's NVFP4 weights, the n-gram table offloaded to host RAM (`--ple-offload-embedding`), a 32K token pool and context, no MTP; the Mamba state cache caps it at 6 running requests. The first start compiles FlashInfer and TileLang kernels (about 19 minutes on a udocker node), so the start timeout is one hour |
-| `fp8-sglang-h20-3e-tp1-mtp` | One H20-3e (141 GB) | Official FP8 checkpoint, BF16 KV and native MTP with a 262,144-token context. Long-input measurements are below. |
+| `fp8-vllm-h20-3e-tp1-1m-mtp` | One H20-3e (140.4 GiB) | 1M context, FP8 weights and KV, three-token MTP. See the long-input comparison below. |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -60,24 +60,36 @@ Long inputs (256 output tokens, one stream): TTFT 1.07 s at 33.6K input and 4.47
 | 1 | 160 tok/s | 824 tok/s | 160 tok/s | 130 ms | 5.5 ms |
 | 6 | 689 tok/s | 3,548 tok/s | 115 tok/s | 662 ms | 7.4 ms |
 
-## H20-3e single-GPU measurements with FP8 and SGLang MTP
+## Single H20-3e with a 1M-token window
 
-`fp8-sglang-h20-3e-tp1-mtp` uses one 140.4 GiB H20-3e with TP1 and DP1. The main KV cache uses BF16 and the QSA indexer uses FP8 E4M3. The server allows 262,144 tokens per request, eight running requests and 8,192-token prefill chunks at a static memory fraction of 0.88. `NEXTN` uses the checkpoint’s MTP head with three steps, top-k one and four draft tokens. SGLang reports the algorithm as `EAGLE`. The load log identified the MTP model class and all measured requests returned speculative decoding counters. Sampled device memory use reached 130.6 GiB. Select an idle H20-3e for this recipe.
+`fp8-vllm-h20-3e-tp1-1m-mtp` serves the official FP8 checkpoint with vLLM and an FP8 KV cache. It uses TP1, a 1,048,576-token context, up to eight running requests, an 8,192-token batch budget, and 0.88 GPU memory utilization. The in-checkpoint MTP head drafts three tokens with index sharing. Across six long-input workloads, the geometric mean output throughput was **25.04 tokens/s** for vLLM, 24.53 for SGLang DFlash2, and 23.54 for SGLang MTP. DFlash2 had the highest output throughput at 100K input and concurrency 4 and 8.
 
-Measured on 2026-12-04 through the streaming chat endpoint from the compute node. Each workload had one warmup and two measured rounds. Each round submitted the indicated number of requests together. Every request used independent random input and generated exactly 220 tokens. The server reported the requested lengths and zero cached prompt tokens for all 52 measured requests.
+Measured on December 4, 2026, using node-local streaming chat and one dedicated H20-3e per engine (140.4 GiB, driver 580.126.09). All engines received identical random prompts. Each point had one warm-up and two measured rounds. Server usage confirmed the input lengths and 220 output tokens for all 52 measured requests per engine. TTFT includes reasoning and starts when the client sends the request. TPOT is averaged per request. Output throughput includes prefill. SGLang reported zero cached tokens per request, and vLLM's instance-wide prefix-hit counter stayed at zero.
 
-| Input tokens | Output tokens | Concurrency | Measured requests | Mean TTFT (s) | Mean TPOT (ms/token) | Output throughput (tokens/s) | Mean MTP acceptance length |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 100,000 | 220 | 1 | 2 | 6.184 | 3.781 | 31.37 | 2.46 |
-| 100,000 | 220 | 4 | 8 | 15.960 | 44.812 | 34.09 | 2.40 |
-| 100,000 | 220 | 8 | 16 | 28.276 | 101.293 | 34.83 | 2.37 |
-| 200,000 | 220 | 1 | 2 | 12.830 | 4.056 | 16.04 | 2.34 |
-| 200,000 | 220 | 4 | 8 | 32.517 | 90.201 | 16.82 | 2.41 |
-| 200,000 | 220 | 8 | 16 | 58.119 | 207.867 | 16.96 | 2.37 |
+| Input tokens | Output tokens | Concurrency | Engine / draft | Mean TTFT (s) | Mean TPOT (ms/token) | Output throughput (tokens/s) |
+|---:|---:|---:|---|---:|---:|---:|
+| 100,000 | 220 | 1 | SGLang MTP | 6.219 | 3.949 | 31.05 |
+| 100,000 | 220 | 1 | SGLang DFlash2 | 6.012 | 2.688 | 33.32 |
+| 100,000 | 220 | 1 | vLLM MTP | 5.585 | 2.808 | 35.48 |
+| 100,000 | 220 | 4 | SGLang MTP | 15.917 | 44.494 | 34.25 |
+| 100,000 | 220 | 4 | SGLang DFlash2 | 15.381 | 42.553 | 35.36 |
+| 100,000 | 220 | 4 | vLLM MTP | 16.974 | 41.620 | 33.55 |
+| 100,000 | 220 | 8 | SGLang MTP | 28.385 | 101.316 | 34.75 |
+| 100,000 | 220 | 8 | SGLang DFlash2 | 27.392 | 97.893 | 35.88 |
+| 100,000 | 220 | 8 | vLLM MTP | 30.392 | 90.434 | 34.27 |
+| 200,000 | 220 | 1 | SGLang MTP | 12.835 | 3.995 | 16.05 |
+| 200,000 | 220 | 1 | SGLang DFlash2 | 12.368 | 3.149 | 16.85 |
+| 200,000 | 220 | 1 | vLLM MTP | 11.546 | 2.739 | 18.11 |
+| 200,000 | 220 | 4 | SGLang MTP | 32.421 | 89.921 | 16.88 |
+| 200,000 | 220 | 4 | SGLang DFlash2 | 31.449 | 86.706 | 17.42 |
+| 200,000 | 220 | 4 | vLLM MTP | 29.732 | 82.711 | 18.26 |
+| 200,000 | 220 | 8 | SGLang MTP | 58.020 | 206.851 | 17.02 |
+| 200,000 | 220 | 8 | SGLang DFlash2 | 55.946 | 200.366 | 17.56 |
+| 200,000 | 220 | 8 | vLLM MTP | 53.752 | 121.088 | 18.30 |
 
-TTFT runs from client dispatch to the first nonempty output, including reasoning. TPOT is the mean of the per-request time between first and last nonempty output divided by the output token count minus one. Output throughput divides all measured output tokens by the sum of the two batch durations, including prefill. Mean MTP acceptance length is one plus the number of accepted draft tokens divided by the number of verification steps.
+All three engines completed **1,048,000 input + 16 output tokens** in a single request and passed a post-benchmark health check. TTFT for that request was **70.99 s** with vLLM MTP, **87.44 s** with SGLang DFlash2, and **91.77 s** with SGLang MTP. The earlier SGLang MTP baseline with a 262,144-token window and BF16 KV reached a geometric mean of 23.55 output tokens/s on the six workloads. vLLM improved on that baseline by 6.37%.
 
-The run used `lmsysorg/sglang:qwen4`, SGLang `0.5.24.dev1+gcd1dc28`, CUDA 13.0 and driver `580.126.09`. The linux/amd64 image digest was `sha256:1a2931d9cb1e2815cc08b05b9c92a83a0e319ccf9519514dc31ccb2affc8165f`. The ModelScope checkpoint was `Qwen/Qwen4-35B-A3B-FP8` at `f44e3a280472df559d027095c04e95f03bdd8657`.
+Weights came from ModelScope `Qwen/Qwen4-35B-A3B-FP8@f44e3a280472df559d027095c04e95f03bdd8657`. vLLM used `vllm/vllm-openai:qwen4` (`0.1.dev26393+gf247de72b`, linux/amd64 manifest `sha256:5db74326d369be645e368454e81e0fd46e5bc0b383996254838bd776ebcd88ae`). Both SGLang runs used `lmsysorg/sglang:qwen4` (`0.5.24.dev1+gcd1dc28`) with FP8 E4M3 main KV and QSA index. MTP used NEXTN with three steps, top-k one, and four draft tokens. DFlash2 used `RadixArk/Qwen4-35B-A3B-Dflash2`, block size eight, and a BF16 draft KV cache.
 
 ## Domestic accelerators
 
