@@ -335,3 +335,59 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+- name: fp8-vllm-h20-3e-tp1-1m-mtp
+  display_name_zh_cn: H20-3e · 单卡 · 1M · FP8 KV · vLLM MTP
+  display_name_en: H20-3e · Single GPU · 1M · FP8 KV · vLLM MTP
+  scenario: balanced
+  engine: vllm
+  image: vllm/vllm-openai:qwen4
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: f44e3a280472df559d027095c04e95f03bdd8657
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 4d35041fcd017a5608bd83bb65388757919d029c
+  weight_bytes: 60165780266
+  gpus:
+    vendor: nvidia
+    name: '(^|[^A-Za-z0-9])H20[- ]3e([^A-Za-z0-9]|$)'
+  args:
+  - --max-model-len
+  - '1048576'
+  - --max-num-seqs
+  - '8'
+  - --gpu-memory-utilization
+  - '0.88'
+  - --max-num-batched-tokens
+  - '8192'
+  - --enable-prefix-caching
+  - --kv-cache-dtype
+  - fp8
+  - --attention-config.indexer_kv_dtype
+  - fp8
+  - --trust-remote-code
+  - --reasoning-parser
+  - qwen4
+  - --tool-call-parser
+  - qwen4
+  - --enable-auto-tool-choice
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+  env:
+    VLLM_USE_RUST_FRONTEND: '1'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1:
+              return reject("this recipe uses one H20-3e on one node")
+          return {"TP_SIZE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
