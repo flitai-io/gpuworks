@@ -5,14 +5,13 @@ import (
 	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // ValidateRequestedMountFields rejects misspelled mount fields before a
-// launch can ignore them. An unchanged edit draft can carry an old row back.
-func ValidateRequestedMountFields(overrides map[string]any, previous *store.Deployment, prefix string) error {
+// launch can ignore them.
+func ValidateRequestedMountFields(overrides map[string]any, prefix string) error {
 	field, use := misplacedMountField(overrides)
-	if field == "" || (previous != nil && SameJSON(overrides, previous.ContainerOverrides)) {
+	if field == "" {
 		return nil
 	}
 	field, use = prefix+field, prefix+use

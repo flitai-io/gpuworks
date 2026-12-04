@@ -52,14 +52,20 @@ func TestDeploymentMountRequestsNameMisplacedFields(t *testing.T) {
 	}
 }
 
-func TestLegacyMountDraftRoundTripsUnchanged(t *testing.T) {
+func TestLegacyMountDraftCanBeEdited(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	dep := editableDeployment(t, h, automaticPlacementModel(t, st))
-	const legacy = `{"mounts":[{"storage":"models-nfs","container_path":"/data","read_only":true}]}`
+	const legacy = `{"mounts":[{"storage":"models-nfs","container_path":"/ignored"}],"extra_mounts":[{"storage":"legacy","host_path":"/srv/data","container_path":"/data"}]}`
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("container_overrides", legacy).Error; err != nil {
 		t.Fatal(err)
 	}
 	draft, _ := getDraft(t, h, dep.ID)
+	const effective = `{"extra_mounts":[{"host_path":"/srv/data","container_path":"/data"}]}`
+	if !sameJSON(draft.Deployment.ContainerOverrides, effective) {
+		t.Fatalf("draft overrides = %+v, want %s", draft.Deployment.ContainerOverrides, effective)
+	}
+	// The console sends writable mount rows with read_only explicitly false.
+	draft.Deployment.ContainerOverrides["extra_mounts"].([]any)[0].(map[string]any)["read_only"] = false
 	previewBody, err := json.Marshal(dto.EvaluateRequest{DeployRequest: draft.Deployment, DeploymentID: dep.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +79,22 @@ func TestLegacyMountDraftRoundTripsUnchanged(t *testing.T) {
 		t.Fatalf("unchanged legacy edit = %d %s", status, body)
 	}
 	row, err := st.GetDeployment(dep.ID)
-	if err != nil || row.ContainerOverrides != legacy || row.RestartRequestedAt != nil {
+	if err != nil || row.ContainerOverrides != legacy || row.RestartRequestedAt != nil || row.TemplateDeviated {
 		t.Fatalf("legacy draft round trip: row=%+v err=%v", row, err)
+	}
+
+	draft.Deployment.ContainerOverrides["env"] = map[string]string{"NEW_FLAG": "1"}
+	status, body = putEdit(t, h, dep.ID, dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision}, false)
+	if status != http.StatusOK {
+		t.Fatalf("legacy edit with env = %d %s", status, body)
+	}
+	changes := decodeEditResult(t, body).Plan.Changes
+	if len(changes) != 1 || changes[0].Field != "container_overrides.env.NEW_FLAG" || !changes[0].Masked {
+		t.Fatalf("legacy edit with env changes = %+v, want only the masked env change", changes)
+	}
+	row, err = st.GetDeployment(dep.ID)
+	const edited = `{"env":{"NEW_FLAG":"1"},"extra_mounts":[{"host_path":"/srv/data","container_path":"/data","read_only":false}]}`
+	if err != nil || !sameJSON(row.ContainerOverrides, edited) {
+		t.Fatalf("legacy edit with env: row=%+v err=%v, want overrides %s", row, err, edited)
 	}
 }

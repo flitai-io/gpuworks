@@ -220,7 +220,7 @@ evaluation warns with `MANUAL_COMMAND_PORT_UNSTATED` or `MANUAL_COMMAND_PORT_TAK
 | `entrypoint_display`, `cmd_display`, `command_mode`, `command_includes_preparation` | See command modes | — |
 
 Declare extra mounts in `container_overrides.extra_mounts`. If NFS is already mounted on the compute node, set `host_path` to its absolute path on that node and `container_path` to the path inside the container.
-Preview, create and edit reject `container_overrides.mounts` or a mount row's `storage` with `REQUEST_FIELD_MISPLACED`. The `params.field` and `params.use` values give the rejected and supported paths. An existing deployment may submit its saved container overrides unchanged.
+Preview, create and edit reject `container_overrides.mounts` or a mount row's `storage` with `REQUEST_FIELD_MISPLACED`. The `params.field` and `params.use` values give the rejected and supported paths. Edit drafts for existing deployments omit these ignored fields and keep the effective mount settings.
 
 ### `/dev/shm` Size
 
@@ -406,7 +406,7 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 <!-- translation-source-sha256: 0fedf9b59e4bb3f5a97769e0acbb6cb1bdbf3c687a8935194dce04dd76b173e1 ## User Input and Container Overrides -->
 <!-- translation-source-sha256: a7595de5ab55ab4dc0ed406f98c2889ac44ca9472ae285c6f9b3049e14c949b4 ### Parameters -->
 <!-- translation-source-sha256: 536d15fca7a4b3981b4ac3936010f9e38fa801004d9afd0a2fdae6d800db4cbe ### Command Modes -->
-<!-- translation-source-sha256: cffa1952270b364f3aa12679597219b528c4a36f63ee8987119f61580a335bbb ### Container Override Fields -->
+<!-- translation-source-sha256: e7056bfc4f2b4f66d5e8c41174645a67b3f9f8d61193ada27798afc0469cf1e1 ### Container Override Fields -->
 <!-- translation-source-sha256: 7cc2b6f33347b0d9b66ba63c9c4a0fb6af8b5a417fdc665815d0d36051f8a48f ### `/dev/shm` Size -->
 <!-- translation-source-sha256: 48a7b71d1828df37d9707175d380a78ceddfc7234253976351bd0422b9d84871 ### Locked Memory (memlock) -->
 <!-- translation-source-sha256: eff371b0fb65c4ff21140a51c92e187284d66a31bf159ce7c23c8b83f580eed6 ### The three-layer order of docker run arguments -->

@@ -220,7 +220,7 @@ sleep、LoRA、投机解码、KV 卸载等特性只在对应字典字段被声�
 | `entrypoint_display`、`cmd_display`、`command_mode`、`command_includes_preparation` | 见命令模式 | — |
 
 额外挂载写在 `container_overrides.extra_mounts`。若 NFS 已挂载到计算节点，用 `host_path` 填节点上的绝对路径，用 `container_path` 填容器内的路径。
-预检、创建和编辑会以 `REQUEST_FIELD_MISPLACED` 拒绝 `container_overrides.mounts` 或挂载行的 `storage`，`params.field` 和 `params.use` 分别指明原字段和正确位置。旧部署仍可原样提交保存的容器覆盖。
+预检、创建和编辑会以 `REQUEST_FIELD_MISPLACED` 拒绝 `container_overrides.mounts` 或挂载行的 `storage`，`params.field` 和 `params.use` 分别指明原字段和正确位置。编辑旧部署时，草稿会去掉这些无效字段，保留实际生效的挂载配置。
 
 ### `/dev/shm` 大小
 
