@@ -1,0 +1,16 @@
+--- a/python/sglang/kernels/ops/attention/deep_select.py
++++ b/python/sglang/kernels/ops/attention/deep_select.py
+@@ -130,6 +130,13 @@
+     if cluster_size == 1:
+         configs = _NORMAL_CONFIGS[(value_dtype, max_topk)]
+         host_dispatch = "TopkNormal"
++        # The smaller reconstruction buffer cannot hold the index-sort delta table.
++        if (
++            page_transform
++            and not sorted_index
++            and (value_dtype, max_topk) == (torch.bfloat16, 512)
++        ):
++            configs = (*configs, _Config(512, 256, 3, 4096, 2048, 2))
+     else:
+         # Upstream tunes the cluster kernel for bf16 at max_topk 1024 alone, so
+         # the 512 and 1024 buckets share this module.

@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
-  "catalog_version": "2026-12-02.59f474b8",
-  "sha256": "4b4216e2c1483432e870764a3895a4af29477d7bbe80382c1a1b2728a16937fe",
+  "catalog_version": "2026-12-03.c1f6d89f",
+  "sha256": "e045fb93bbc42af96079df60a3d0080fa7e671217abf1324d08f3ae55b7d1e5d",
   "series": [
     {
       "name": "MLX Audio · Metal",
@@ -151,6 +151,19 @@
           ],
           "auto_select": "manual",
           "notes": "CUDA 12.x 的 sglang 档，含 diffusion 依赖。\nrequires: engine, engine_import, diffusion, overlays"
+        },
+        {
+          "name": "cuda13.0-h20-sglang0.5.23-r1",
+          "image_ref": "gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r1",
+          "engine_version": "0.5.23",
+          "framework_version": "13.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r1",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r1"
+          ],
+          "auto_select": "manual",
+          "notes": "DeepSeek V4.1 Flash 1017 单节点 8 卡 H20-3e P/D 专用，P、D 各使用 4 张卡。\nrequires: engine\nmodel: h20"
         },
         {
           "name": "cuda13.0-sglang0.5.21-r2",

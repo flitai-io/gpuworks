@@ -58,7 +58,8 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 			vectors:
 				// 128 covers the Ascend 950PR class, whose profiles ask for
 				// more than any 64 or 96 GiB card can offer.
-				for _, memory := range []float64{64, 96, 128} {
+				// 141 also covers the H20-3e bundle's 140 GiB minimum.
+				for _, memory := range []float64{64, 96, 128, 141} {
 					for _, count := range []int{1, 2, 4, 8, 16, 32} {
 						memories := make([]float64, count)
 						names := make([]string, count)
@@ -91,6 +92,7 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 			}
 			params := deploy.Params{
 				ModelPath: "/model", APIPort: 30000, TensorParallel: 1,
+				ServedName: "catalog-release-test", NNodes: 1,
 				TemplateArgs: spec.Args, TemplateEnv: spec.Env,
 			}
 			if acceptedCount > 0 {

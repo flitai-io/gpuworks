@@ -1,0 +1,584 @@
+--- a/srt/layers/attention/deepseek_v4_backend.py
++++ b/srt/layers/attention/deepseek_v4_backend.py
+@@ -2761,18 +2761,26 @@
+                 self.forward_metadata.core_attn_metadata.request_window_layout
+             )
+ 
+-    def _use_sparse_prefill(
+-        self, forward_batch: ForwardBatch, *, num_qo_tokens: int
+-    ) -> bool:
+-        return (
+-            forward_batch.forward_mode.is_extend_without_speculative()
+-            and not is_cp_active(forward_batch)
+-            and not get_platform().is_sm120
+-            and (
+-                num_qo_tokens > _LARGE_INDEXER_QUERY_THRESHOLD
+-                or envs.SGLANG_OPT_FLASHMLA_SPARSE_PREFILL.get()
+-            )
+-        )
++    def _gpuworks_native_use_sparse_prefill(
++            self, forward_batch: ForwardBatch, *, num_qo_tokens: int
++        ) -> bool:
++            return (
++                forward_batch.forward_mode.is_extend_without_speculative()
++                and not is_cp_active(forward_batch)
++                and not get_platform().is_sm120
++                and (
++                    num_qo_tokens > _LARGE_INDEXER_QUERY_THRESHOLD
++                    or envs.SGLANG_OPT_FLASHMLA_SPARSE_PREFILL.get()
++                )
++            )
++
++    def _use_sparse_prefill(self, forward_batch, *, num_qo_tokens):
++        if getattr(self, '_gpuworks_cp_sparse_force_paged', False):
++            return False
++        if is_cp_active(forward_batch):
++            from gpuworks_cp_sparse_prefill import eligible
++            return eligible(self, forward_batch, num_qo_tokens, get_parallel(), True)
++        return self._gpuworks_native_use_sparse_prefill(forward_batch, num_qo_tokens=num_qo_tokens)
+ 
+     def prepare_prefill_shared_read_snapshot(
+         self, forward_batch: ForwardBatch, *, num_qo_tokens: int
+@@ -2823,11 +2831,17 @@
+             extend_seq_lens = tail.extend_seq_lens
+             extend_seq_lens_cpu = tail.extend_seq_lens_cpu
+         assert extend_seq_lens_cpu is not None
+-        num_global_queries = sum(extend_seq_lens_cpu)
+-        assert num_qo_tokens >= num_global_queries, (
+-            "DSV4 sparse prefill requires global query rows: "
+-            f"allocated {num_qo_tokens}, but request offsets cover {num_global_queries}. "
+-            "CP-local queries must use paged attention."
++        num_required_queries = sum(extend_seq_lens_cpu)
++        if is_cp_active(forward_batch):
++            num_required_queries = sum(interleave_rows_per_request(
++                _as_int_list(extend_seq_lens_cpu),
++                get_parallel().attn_cp_rank,
++                get_parallel().attn_cp_size,
++            ))
++        assert num_qo_tokens >= num_required_queries, (
++            "DSV4 sparse prefill requires this attention rank's query rows: "
++            f"allocated {num_qo_tokens}, but request offsets cover {num_required_queries}. "
++            "The allocated query buffer is too short for this rank."
+         )
+         # Reject undersized query buffers before accessing attention metadata.
+         request_layout = core_attn_metadata.request_window_layout
+@@ -3995,142 +4009,151 @@
+             window.commit(self.token_to_kv_pool._swa_local_layer_id(layer.layer_id))
+         return result
+ 
+-    def _forward_attention(
+-        self,
+-        q: torch.Tensor,
+-        k: torch.Tensor,
+-        v: torch.Tensor,
+-        layer: RadixAttention,
+-        forward_batch: ForwardBatch,
+-        compress_ratio: Literal[0, 1, 2, 4, 128],
+-        save_kv_cache: bool = True,
+-        attn_sink: Optional[torch.Tensor] = None,
+-        query_layout=None,
+-        **_,
+-    ) -> torch.Tensor:
+-        if self.mtp_enabled and forward_batch.forward_mode.is_idle():
+-            return q.new_empty(
+-                (q.shape[0], q.shape[1], layer.v_head_dim),
+-                dtype=torch.bfloat16 if self.trtllm_attn else q.dtype,
+-            )
+-
+-        assert k is v, "DeepseekV4 shares k and v"
+-        swa_k = k
+-
+-        layer_id = layer.layer_id
+-        metadata = self.forward_metadata
+-        core_attn_metadata = metadata.core_attn_metadata
+-        token_to_kv_pool = self.token_to_kv_pool
+-        assert isinstance(token_to_kv_pool, DeepSeekV4TokenToKVPool)
+-
+-        if isinstance(core_attn_metadata, DSV4AttnMetadata):
+-            if save_kv_cache:
+-                self.store_cache(layer_id, swa_k, forward_batch)
+-            swa_k_cache = token_to_kv_pool.get_swa_key_buffer_radix(layer_id)
+-
+-            extra_k_cache, extra_indices, extra_topk_lengths = None, None, None
+-            if compress_ratio != 0:
+-                extra_k_cache = token_to_kv_pool.get_extra_key_buffer(layer_id)
+-                extra_indices = core_attn_metadata.sparse_page_indices(compress_ratio)
+-                extra_topk_lengths = core_attn_metadata.sparse_topk_lengths(
+-                    compress_ratio
++    def _gpuworks_native_forward_attention(
++            self,
++            q: torch.Tensor,
++            k: torch.Tensor,
++            v: torch.Tensor,
++            layer: RadixAttention,
++            forward_batch: ForwardBatch,
++            compress_ratio: Literal[0, 1, 2, 4, 128],
++            save_kv_cache: bool = True,
++            attn_sink: Optional[torch.Tensor] = None,
++            query_layout=None,
++            **_,
++        ) -> torch.Tensor:
++            if self.mtp_enabled and forward_batch.forward_mode.is_idle():
++                return q.new_empty(
++                    (q.shape[0], q.shape[1], layer.v_head_dim),
++                    dtype=torch.bfloat16 if self.trtllm_attn else q.dtype,
+                 )
+ 
+-            swa_kv_page_size = token_to_kv_pool.get_swa_key_page_size()
+-            assert swa_k_cache.ndim == 2
+-            # The kernel detects each cache's format from the last dim of this
+-            # view: 584 (V4), 528 (V4.1 fp8) or 288 (V4.1 fp4, extra cache only).
+-            k_cache_total_dim = token_to_kv_pool.get_swa_key_bytes_per_token()
+-            swa_k_cache = swa_k_cache[:, : swa_kv_page_size * k_cache_total_dim].view(
+-                swa_k_cache.shape[0], swa_kv_page_size, 1, k_cache_total_dim
+-            )
+-
+-            if extra_k_cache is not None:
+-                extra_page_size = token_to_kv_pool.get_extra_key_page_size(layer_id)
+-                extra_total_dim = token_to_kv_pool.get_extra_key_bytes_per_token(
+-                    layer_id
++            assert k is v, "DeepseekV4 shares k and v"
++            swa_k = k
++
++            layer_id = layer.layer_id
++            metadata = self.forward_metadata
++            core_attn_metadata = metadata.core_attn_metadata
++            token_to_kv_pool = self.token_to_kv_pool
++            assert isinstance(token_to_kv_pool, DeepSeekV4TokenToKVPool)
++
++            if isinstance(core_attn_metadata, DSV4AttnMetadata):
++                if save_kv_cache:
++                    self.store_cache(layer_id, swa_k, forward_batch)
++                swa_k_cache = token_to_kv_pool.get_swa_key_buffer_radix(layer_id)
++
++                extra_k_cache, extra_indices, extra_topk_lengths = None, None, None
++                if compress_ratio != 0:
++                    extra_k_cache = token_to_kv_pool.get_extra_key_buffer(layer_id)
++                    extra_indices = core_attn_metadata.sparse_page_indices(compress_ratio)
++                    extra_topk_lengths = core_attn_metadata.sparse_topk_lengths(
++                        compress_ratio
++                    )
++
++                swa_kv_page_size = token_to_kv_pool.get_swa_key_page_size()
++                assert swa_k_cache.ndim == 2
++                # The kernel detects each cache's format from the last dim of this
++                # view: 584 (V4), 528 (V4.1 fp8) or 288 (V4.1 fp4, extra cache only).
++                k_cache_total_dim = token_to_kv_pool.get_swa_key_bytes_per_token()
++                swa_k_cache = swa_k_cache[:, : swa_kv_page_size * k_cache_total_dim].view(
++                    swa_k_cache.shape[0], swa_kv_page_size, 1, k_cache_total_dim
+                 )
+-                extra_k_cache = extra_k_cache[
+-                    :, : extra_page_size * extra_total_dim
+-                ].view(
+-                    extra_k_cache.shape[0],
+-                    extra_page_size,
+-                    1,
+-                    extra_total_dim,
++
++                if extra_k_cache is not None:
++                    extra_page_size = token_to_kv_pool.get_extra_key_page_size(layer_id)
++                    extra_total_dim = token_to_kv_pool.get_extra_key_bytes_per_token(
++                        layer_id
++                    )
++                    extra_k_cache = extra_k_cache[
++                        :, : extra_page_size * extra_total_dim
++                    ].view(
++                        extra_k_cache.shape[0],
++                        extra_page_size,
++                        1,
++                        extra_total_dim,
++                    )
++                swa_page_indices = core_attn_metadata.swa_page_indices
++                swa_topk_lengths = core_attn_metadata.swa_topk_lengths
++
++                def match_num_queries(x, value):
++                    rows = query_layout.rows if query_layout is not None else q.shape[0]
++                    if x is None or x.shape[0] == rows:
++                        return x
++                    if x.shape[0] > rows:
++                        return x[:rows]
++                    return _pad_tensor_to_size(x, rows, value=value)
++
++                swa_page_indices = match_num_queries(swa_page_indices, value=0)
++                swa_topk_lengths = match_num_queries(swa_topk_lengths, value=1)
++                extra_indices = match_num_queries(extra_indices, value=-1)
++                extra_topk_lengths = match_num_queries(extra_topk_lengths, value=1)
++                if query_layout is not None:
++                    # Metadata may omit model padding rows. Normalize its global
++                    # shape first, then apply this rank's actual row offset.
++                    swa_page_indices = query_layout.select(swa_page_indices)
++                    swa_topk_lengths = query_layout.select(swa_topk_lengths, value=1)
++                    if extra_indices is not None:
++                        extra_indices = query_layout.select(extra_indices, value=-1)
++                        extra_topk_lengths = query_layout.select(
++                            extra_topk_lengths, value=1
++                        )
++
++                if self.trtllm_attn:
++                    # The uniform-FP8 pool is readable only by trtllm-gen.
++                    return self._forward_trtllm(
++                        q=q,
++                        layer=layer,
++                        compress_ratio=compress_ratio,
++                        core_attn_metadata=core_attn_metadata,
++                        forward_batch=forward_batch,
++                        attn_sink=attn_sink,
++                        swa_page_indices=swa_page_indices,
++                        extra_indices=extra_indices,
++                        extra_topk_lengths=extra_topk_lengths,
++                    )
++
++                if q.ndim == 3:
++                    q = q.unsqueeze(1)
++                if swa_page_indices.ndim == 2:
++                    swa_page_indices = swa_page_indices.unsqueeze(1)
++                if extra_indices is not None and extra_indices.ndim == 2:
++                    extra_indices = extra_indices.unsqueeze(1)
++
++                assert attn_sink is not None
++
++                flashmla_metadata = core_attn_metadata.get_flashmla_metadata(compress_ratio)
++                if query_layout is not None:
++                    schedules = metadata.decode_dp_flashmla_metadata
++                    if compress_ratio not in schedules:
++                        schedules[compress_ratio] = _create_flashmla_metadata()
++                    flashmla_metadata = schedules[compress_ratio]
++
++                assert swa_page_indices.shape[-1] % 64 == 0, (
++                    f"{swa_page_indices.shape=}'s last dimension is not aligned to 64"
+                 )
+-            swa_page_indices = core_attn_metadata.swa_page_indices
+-            swa_topk_lengths = core_attn_metadata.swa_topk_lengths
+-
+-            def match_num_queries(x, value):
+-                rows = query_layout.rows if query_layout is not None else q.shape[0]
+-                if x is None or x.shape[0] == rows:
+-                    return x
+-                if x.shape[0] > rows:
+-                    return x[:rows]
+-                return _pad_tensor_to_size(x, rows, value=value)
+-
+-            swa_page_indices = match_num_queries(swa_page_indices, value=0)
+-            swa_topk_lengths = match_num_queries(swa_topk_lengths, value=1)
+-            extra_indices = match_num_queries(extra_indices, value=-1)
+-            extra_topk_lengths = match_num_queries(extra_topk_lengths, value=1)
+-            if query_layout is not None:
+-                # Metadata may omit model padding rows. Normalize its global
+-                # shape first, then apply this rank's actual row offset.
+-                swa_page_indices = query_layout.select(swa_page_indices)
+-                swa_topk_lengths = query_layout.select(swa_topk_lengths, value=1)
+                 if extra_indices is not None:
+-                    extra_indices = query_layout.select(extra_indices, value=-1)
+-                    extra_topk_lengths = query_layout.select(
+-                        extra_topk_lengths, value=1
++                    assert extra_indices.shape[-1] % 64 == 0, (
++                        f"{extra_indices.shape=}'s last dimension is not aligned to 64"
+                     )
+ 
+-            if self.trtllm_attn:
+-                # The uniform-FP8 pool is readable only by trtllm-gen.
+-                return self._forward_trtllm(
+-                    q=q,
+-                    layer=layer,
+-                    compress_ratio=compress_ratio,
+-                    core_attn_metadata=core_attn_metadata,
+-                    forward_batch=forward_batch,
+-                    attn_sink=attn_sink,
+-                    swa_page_indices=swa_page_indices,
+-                    extra_indices=extra_indices,
+-                    extra_topk_lengths=extra_topk_lengths,
+-                )
+-
+-            if q.ndim == 3:
+-                q = q.unsqueeze(1)
+-            if swa_page_indices.ndim == 2:
+-                swa_page_indices = swa_page_indices.unsqueeze(1)
+-            if extra_indices is not None and extra_indices.ndim == 2:
+-                extra_indices = extra_indices.unsqueeze(1)
+-
+-            assert attn_sink is not None
+-
+-            flashmla_metadata = core_attn_metadata.get_flashmla_metadata(compress_ratio)
+-            if query_layout is not None:
+-                schedules = metadata.decode_dp_flashmla_metadata
+-                if compress_ratio not in schedules:
+-                    schedules[compress_ratio] = _create_flashmla_metadata()
+-                flashmla_metadata = schedules[compress_ratio]
+-
+-            assert swa_page_indices.shape[-1] % 64 == 0, (
+-                f"{swa_page_indices.shape=}'s last dimension is not aligned to 64"
+-            )
+-            if extra_indices is not None:
+-                assert extra_indices.shape[-1] % 64 == 0, (
+-                    f"{extra_indices.shape=}'s last dimension is not aligned to 64"
+-                )
+-
+-            # The tail stays dense: its window floor lives in swa_page_indices,
+-            # which the sparse chunk cache ignores.
+-            if (
+-                self._use_sparse_prefill(forward_batch, num_qo_tokens=q.shape[0])
+-                and self.forward_metadata.late_layer_tail is None
+-                and token_to_kv_pool.request_window is None
+-            ):
+-                if use_dsv4_q8kv8_sparse_prefill(self.dsv4_prefill_backend):
+-                    return self._forward_prefill_sparse_q8kv8(
++                # The tail stays dense: its window floor lives in swa_page_indices,
++                # which the sparse chunk cache ignores.
++                if (
++                    self._use_sparse_prefill(forward_batch, num_qo_tokens=q.shape[0])
++                    and self.forward_metadata.late_layer_tail is None
++                    and token_to_kv_pool.request_window is None
++                ):
++                    if use_dsv4_q8kv8_sparse_prefill(self.dsv4_prefill_backend):
++                        return self._forward_prefill_sparse_q8kv8(
++                            q=q,
++                            layer_id=layer_id,
++                            compress_ratio=compress_ratio,
++                            forward_batch=forward_batch,
++                            token_to_kv_pool=token_to_kv_pool,
++                            core_attn_metadata=core_attn_metadata,
++                            attn_sink=attn_sink,
++                        )
++                    return self._forward_prefill_sparse(
+                         q=q,
+                         layer_id=layer_id,
+                         compress_ratio=compress_ratio,
+@@ -4139,111 +4162,110 @@
+                         core_attn_metadata=core_attn_metadata,
+                         attn_sink=attn_sink,
+                     )
+-                return self._forward_prefill_sparse(
+-                    q=q,
+-                    layer_id=layer_id,
+-                    compress_ratio=compress_ratio,
+-                    forward_batch=forward_batch,
+-                    token_to_kv_pool=token_to_kv_pool,
+-                    core_attn_metadata=core_attn_metadata,
+-                    attn_sink=attn_sink,
+-                )
+-
+-            if (
+-                self.is_dsv41
+-                and get_platform().is_sm100
+-                and can_use_swapab_attention(
+-                    q,
+-                    swa_k_cache,
+-                    extra_k_cache,
+-                    layer.tp_q_head_num,
+-                    self.head_dim_v,
+-                    self.softmax_scale,
+-                )
+-                and (
+-                    forward_batch.forward_mode.is_decode()
+-                    or forward_batch.forward_mode.is_target_verify()
+-                    or forward_batch.forward_mode.is_draft_extend_v2()
+-                )
+-            ):
+-                from sglang.kernels.ops.attention.dsv4.decode_attention_sm100 import (
+-                    swapab_attention,
+-                )
+-
+-                return swapab_attention(
+-                    q[..., :16, :],
+-                    swa_k_cache,
+-                    swa_page_indices,
+-                    swa_topk_lengths,
+-                    attn_sink,
+-                    extra_k_cache,
+-                    extra_indices,
+-                    extra_topk_lengths,
+-                )
+-
+-            if get_platform().is_sm120:
+-                from sglang.kernels.ops.attention.flash_mla_sm120 import (
+-                    SM120_DECODE_MAX_TOKENS,
+-                    flash_mla_with_kvcache_sm120,
+-                )
+-
+-                # The 64-head pad only serves the decode kernel's h_q
+-                # specialization; the prefill kernel takes any h_q, so drop it.
+-                real_heads = layer.tp_q_head_num
+-                if q.shape[0] > SM120_DECODE_MAX_TOKENS:
+-                    if q.shape[-2] > real_heads:
+-                        q = q[..., :real_heads, :].contiguous()
+-                    if attn_sink is not None and attn_sink.shape[0] > real_heads:
+-                        attn_sink = attn_sink[:real_heads]
+-
+-                o = flash_mla_with_kvcache_sm120(
+-                    q=q,
+-                    k_cache=swa_k_cache,
+-                    head_dim_v=self.head_dim_v,
+-                    softmax_scale=self.softmax_scale,
+-                    indices=swa_page_indices,
+-                    topk_length=swa_topk_lengths,
+-                    attn_sink=attn_sink,
+-                    extra_k_cache=extra_k_cache,
+-                    extra_indices_in_kvcache=extra_indices,
+-                    extra_topk_length=extra_topk_lengths,
+-                )[0]
+-            else:
+-                if _is_xpu:
+-                    from sgl_kernel import flash_mla_with_kvcache
+-                else:
+-                    from sgl_kernel.flash_mla import flash_mla_with_kvcache
+-
+-                if self.is_dsv41:
+-                    _maybe_precompute_flashmla_sched_meta(
+-                        flashmla_metadata,
++
++                if (
++                    self.is_dsv41
++                    and get_platform().is_sm100
++                    and can_use_swapab_attention(
++                        q,
++                        swa_k_cache,
++                        extra_k_cache,
++                        layer.tp_q_head_num,
++                        self.head_dim_v,
++                        self.softmax_scale,
++                    )
++                    and (
++                        forward_batch.forward_mode.is_decode()
++                        or forward_batch.forward_mode.is_target_verify()
++                        or forward_batch.forward_mode.is_draft_extend_v2()
++                    )
++                ):
++                    from sglang.kernels.ops.attention.dsv4.decode_attention_sm100 import (
++                        swapab_attention,
++                    )
++
++                    return swapab_attention(
++                        q[..., :16, :],
++                        swa_k_cache,
++                        swa_page_indices,
++                        swa_topk_lengths,
++                        attn_sink,
++                        extra_k_cache,
++                        extra_indices,
++                        extra_topk_lengths,
++                    )
++
++                if get_platform().is_sm120:
++                    from sglang.kernels.ops.attention.flash_mla_sm120 import (
++                        SM120_DECODE_MAX_TOKENS,
++                        flash_mla_with_kvcache_sm120,
++                    )
++
++                    # The 64-head pad only serves the decode kernel's h_q
++                    # specialization; the prefill kernel takes any h_q, so drop it.
++                    real_heads = layer.tp_q_head_num
++                    if q.shape[0] > SM120_DECODE_MAX_TOKENS:
++                        if q.shape[-2] > real_heads:
++                            q = q[..., :real_heads, :].contiguous()
++                        if attn_sink is not None and attn_sink.shape[0] > real_heads:
++                            attn_sink = attn_sink[:real_heads]
++
++                    o = flash_mla_with_kvcache_sm120(
+                         q=q,
++                        k_cache=swa_k_cache,
++                        head_dim_v=self.head_dim_v,
++                        softmax_scale=self.softmax_scale,
+                         indices=swa_page_indices,
+                         topk_length=swa_topk_lengths,
+-                        extra_indices=extra_indices,
++                        attn_sink=attn_sink,
++                        extra_k_cache=extra_k_cache,
++                        extra_indices_in_kvcache=extra_indices,
+                         extra_topk_length=extra_topk_lengths,
+-                    )
+-                o = flash_mla_with_kvcache(
+-                    q=q,
+-                    k_cache=swa_k_cache,
+-                    head_dim_v=self.head_dim_v,
+-                    block_table=None,
+-                    cache_seqlens=None,
+-                    tile_scheduler_metadata=flashmla_metadata,
+-                    softmax_scale=self.softmax_scale,
+-                    is_fp8_kvcache=True,
+-                    indices=swa_page_indices,
+-                    topk_length=swa_topk_lengths,
+-                    attn_sink=attn_sink,
+-                    extra_k_cache=extra_k_cache,
+-                    extra_indices_in_kvcache=extra_indices,
+-                    extra_topk_length=extra_topk_lengths,
+-                )[0]
+-
+-            o = o.squeeze(1)
+-            return o
+-
+-        raise NotImplementedError("ragged attention")
++                    )[0]
++                else:
++                    if _is_xpu:
++                        from sgl_kernel import flash_mla_with_kvcache
++                    else:
++                        from sgl_kernel.flash_mla import flash_mla_with_kvcache
++
++                    if self.is_dsv41:
++                        _maybe_precompute_flashmla_sched_meta(
++                            flashmla_metadata,
++                            q=q,
++                            indices=swa_page_indices,
++                            topk_length=swa_topk_lengths,
++                            extra_indices=extra_indices,
++                            extra_topk_length=extra_topk_lengths,
++                        )
++                    o = flash_mla_with_kvcache(
++                        q=q,
++                        k_cache=swa_k_cache,
++                        head_dim_v=self.head_dim_v,
++                        block_table=None,
++                        cache_seqlens=None,
++                        tile_scheduler_metadata=flashmla_metadata,
++                        softmax_scale=self.softmax_scale,
++                        is_fp8_kvcache=True,
++                        indices=swa_page_indices,
++                        topk_length=swa_topk_lengths,
++                        attn_sink=attn_sink,
++                        extra_k_cache=extra_k_cache,
++                        extra_indices_in_kvcache=extra_indices,
++                        extra_topk_length=extra_topk_lengths,
++                    )[0]
++
++                o = o.squeeze(1)
++                return o
++
++            raise NotImplementedError("ragged attention")
++
++    def _forward_attention(self, q, k, v, layer, forward_batch, compress_ratio,
++                           save_kv_cache=True, attn_sink=None, query_layout=None, **kwargs):
++        from gpuworks_cp_sparse_prefill import forward_attention
++        return forward_attention(self, q, k, v, layer, forward_batch, compress_ratio,
++                                 save_kv_cache=save_kv_cache, attn_sink=attn_sink,
++                                 query_layout=query_layout, parallel=get_parallel(),
++                                 cp_active=is_cp_active(forward_batch), **kwargs)
+ 
+     def _forward_prefill_sparse(
+         self,
+@@ -4376,7 +4398,7 @@
+ 
+         return q_fp8, sink_pad, scale, num_heads
+ 
+-    def _forward_prefill_sparse_q8kv8(
++    def _gpuworks_native_forward_prefill_sparse_q8kv8(
+         self,
+         q: torch.Tensor,
+         layer_id: int,
+@@ -4494,6 +4516,17 @@
+         )
+ 
+         return o[:, :active_heads]
++
++    def _forward_prefill_sparse_q8kv8(self, q, layer_id, compress_ratio,
++                                      forward_batch, token_to_kv_pool, core_attn_metadata, attn_sink):
++        from gpuworks_cp_sparse_prefill import eligible
++        arguments = dict(q=q, layer_id=layer_id, compress_ratio=compress_ratio,
++                         forward_batch=forward_batch, token_to_kv_pool=token_to_kv_pool,
++                         core_attn_metadata=core_attn_metadata, attn_sink=attn_sink)
++        if (eligible(self, forward_batch, q.shape[0], get_parallel(), is_cp_active(forward_batch))
++                and getattr(self, '_gpuworks_cp_sparse_selected', 'q8') == 'q8'):
++            return self._gpuworks_native_forward_prefill_sparse_q8kv8(**arguments)
++        return self._forward_prefill_sparse(**arguments)
+ 
+     def expand_prefill_casually(
+         self,

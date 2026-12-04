@@ -94,6 +94,12 @@ jobs:
         if: matrix.shard == 1
       - run: make test-runner-image-scripts
         if: matrix.shard == 1
+      - name: Exercise the H20 P/D router
+        if: matrix.shard == 1
+        run: |
+          python3 -m venv "$RUNNER_TEMP/h20-router"
+          "$RUNNER_TEMP/h20-router/bin/pip" install -r build/runner-images/overlays/deepseek_v41_pd/requirements-test.txt
+          PATH="$RUNNER_TEMP/h20-router/bin:$PATH" make test-h20-pd-router
       - run: npm ci --no-audit --no-fund
         working-directory: ui
       - run: npm test

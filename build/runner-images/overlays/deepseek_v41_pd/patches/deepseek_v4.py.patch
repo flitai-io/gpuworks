@@ -1,0 +1,67 @@
+--- a/srt/models/deepseek_v4.py
++++ b/srt/models/deepseek_v4.py
+@@ -21,6 +21,8 @@
+ )
+ 
+ import torch
++from gpuworks_woa_fp8 import enabled as _gpuworks_woa_fp8_enabled, apply_fp8_woa as _gpuworks_apply_fp8_woa
++from gpuworks_cp_router import cp_router_scope as _gpuworks_cp_router_scope
+ import torch.nn as nn
+ import torch.nn.functional as F
+ 
+@@ -2679,6 +2681,14 @@
+                 wo_a_weight = getattr(self.wo_a, "weight", None)
+                 if wo_a_weight is not None:
+                     if (
++                        _gpuworks_woa_fp8_enabled
++                        and _is_cuda
++                        and forward_batch.forward_mode.is_extend_without_speculative()
++                        and o.shape[0] >= 512
++                        and wo_a_weight.dtype == torch.bfloat16
++                    ):
++                        o = _gpuworks_apply_fp8_woa(o.contiguous(), self.wo_a, self.n_local_groups, self.o_lora_rank, layer_id=self.layer_id)
++                    elif (
+                         _NPU_BF16_WO_A_GEMM
+                         and forward_batch.forward_mode.is_decode()
+                         and self.n_local_groups == 1
+@@ -3609,6 +3619,10 @@
+         with (
+             get_forward().scoped(mlp_reduce_scatter=mlp_reduce_scatter),
+             gathered_rows,
++            _gpuworks_cp_router_scope(
++                self.mlp.gate, get_parallel(), self.layer_id,
++                enabled=_use_cp and get_moe_a2a_backend().is_none(),
++            ),
+         ):
+             return_moe_output = (
+                 return_moe_output
+@@ -3628,10 +3642,25 @@
+         if _use_cp and get_moe_a2a_backend().is_none():
+             if self.config.model_type == "deepseek_v41":
+                 parallel = get_parallel()
+-                hidden_states = parallel.tp_group.all_reduce(hidden_states)
+-                hidden_states = hidden_states.tensor_split(parallel.attn_cp_size)[
+-                    parallel.attn_cp_rank
+-                ].contiguous()
++                if (
++                    parallel.tp_group.world_size == parallel.attn_cp_size
++                    and parallel.attn_tp_size == 1
++                    and parallel.attn_dp_size == 1
++                    and hidden_states.shape[0] % parallel.attn_cp_size == 0
++                ):
++                    assert parallel.tp_group.rank_in_group == parallel.attn_cp_rank
++                    if not getattr(self, "_gpuworks_cp_rs_logged", False):
++                        logger.info("GPUWORKS_CP_MOE_RS requested: layer=%s rank=%s rows=%s cp_size=%s", self.layer_id, parallel.attn_cp_rank, hidden_states.shape[0], parallel.attn_cp_size)
++                        self._gpuworks_cp_rs_logged = True
++                    local_shape = (hidden_states.shape[0] // parallel.attn_cp_size, *hidden_states.shape[1:])
++                    local_output = hidden_states.new_empty(local_shape)
++                    parallel.tp_group.reduce_scatter_tensor(local_output, hidden_states.contiguous())
++                    hidden_states = local_output
++                else:
++                    hidden_states = parallel.tp_group.all_reduce(hidden_states)
++                    hidden_states = hidden_states.tensor_split(parallel.attn_cp_size)[
++                        parallel.attn_cp_rank
++                    ].contiguous()
+             else:
+                 hidden_states = attn_cp_interleave_reduce_scatter(hidden_states)
+         elif _use_tp_moe_gather:

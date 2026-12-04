@@ -10,6 +10,7 @@
 #
 # 环境变量：
 #   REGISTRY       推送目标前缀（默认 registry.zstack.ai/gpuworks/gpuworks-runner）
+#   BUILD_NETWORK  可选的 buildx RUN 网络模式，例如构建机网桥无 DNS 时使用 host。
 #   BASE_MIRROR    把 base 的 registry 主机换成这个 mirror（厂商 registry 不可达时用；
 #                  matrix.yaml 里的 base 必须始终记录可复现的上游来源，不写 mirror）
 #   BUILDER        buildx builder 名（默认 gpuworks-builder）
@@ -135,6 +136,7 @@ for line in "${ITEMS[@]}"; do
               --build-arg "IMAGE_REVISION=$rev"
               --build-arg "REQUIRES=$req"
               --provenance=false --sbom=false)
+  [[ -n "${BUILD_NETWORK:-}" ]] && build_args+=(--network "$BUILD_NETWORK")
   # 构建期 pip 源（Dockerfile 的 PIP_INDEX_URL 默认阿里云）。镜像站同步不全时
   # （2026-10-10 阿里云缺 transformers 5.14.1 的元数据）用环境变量临时换源；不写进镜像。
   [[ -n "${PIP_INDEX_URL:-}" ]] && build_args+=(--build-arg "PIP_INDEX_URL=$PIP_INDEX_URL")

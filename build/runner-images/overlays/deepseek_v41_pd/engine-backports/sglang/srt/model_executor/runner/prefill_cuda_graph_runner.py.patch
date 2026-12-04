@@ -1,0 +1,250 @@
+--- a/python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py
++++ b/python/sglang/srt/model_executor/runner/prefill_cuda_graph_runner.py
+@@ -494,6 +494,7 @@
+         self._capture_lora = False
+         self.enable_cp_bcg_capture = False
+         self.prefill_cp_bcg_input: Optional[PrefillCPBCGInput] = None
++        self._capture_tail_buckets_per_rank: Dict[int, tuple[int, ...]] = {}
+         # TcPiecewise does its compile pass during backend construction.
+         # Wrap only that path with the prefill CUDA graph failure hint.
+         try:
+@@ -595,9 +596,17 @@
+         ) and should_enable_cp_bcg_capture(server_args)
+         if self.enable_cp_bcg_capture:
+             if self.max_context_size is not None:
+-                # TODO(SYChen123): Preserve max_seq_len_override through CP's padded
+-                # metadata preparation before enabling the fixed context limit.
+-                self._ignore_max_context_size("CP breakable prefill CUDA graph")
++                # CP builds padded metadata itself. Keep max_seq_len admission,
++                # but do not force the generic fixed-context metadata override.
++                if self.max_seq_len is not None:
++                    self.max_seq_len = min(self.max_seq_len, self.max_context_size)
++                    logger.info(
++                        "CP breakable prefill graph uses max_seq_len=%d for admission",
++                        self.max_seq_len,
++                    )
++                    self.max_context_size = None
++                else:
++                    self._ignore_max_context_size("CP breakable prefill CUDA graph")
+             self.capture_num_tokens = filter_prefill_cp_bcg_capture_num_tokens(
+                 self.capture_num_tokens, server_args
+             )
+@@ -764,6 +773,9 @@
+ 
+     def _get_layer_model_positions(self, forward_batch: ForwardBatch) -> torch.Tensor:
+         """Mirror outer multimodal wrappers when BCG captures layer_model directly."""
++        cp_positions = getattr(forward_batch, "_cp_positions", None)
++        if cp_positions is not None:
++            return cp_positions
+         if forward_batch.mrope_positions is None:
+             return forward_batch.positions
+ 
+@@ -846,7 +858,9 @@
+             if self._uses_eager_prefill_tail():
+                 # BCG / Full: capture the transformer body only.
+                 positions = self._get_layer_model_positions(forward_batch)
+-                input_ids = forward_batch.input_ids
++                input_ids = getattr(
++                    forward_batch, "_cp_input_ids", forward_batch.input_ids
++                )
+                 kwargs = _build_layer_model_forward_kwargs(
+                     self.layer_model, forward_batch, pp_proxy_tensors
+                 )
+@@ -1067,7 +1081,49 @@
+                     "prefix batch has no captured FullCG variant"
+                 )
+                 variant = _chunked_prefix_variant(captured_n)
+-        return ShapeKey(size=num_tokens, variant_label=variant)
++        return ShapeKey(
++            size=num_tokens,
++            variant_label=variant,
++            tail_bucket_rows_per_rank=getattr(
++                forward_batch, "tail_bucket_rows_per_rank", None
++            ),
++        )
++
++    def _select_cp_replay_shape(
++        self, forward_batch: ForwardBatch
++    ) -> Optional[ShapeKey]:
++        """Pick a captured encoder and tail pair before touching replay buffers."""
++        cp_input = self.prefill_cp_bcg_input
++        assert cp_input is not None
++        required_encoder_rows = cp_input.required_local_tokens(
++            forward_batch.extend_seq_lens_cpu
++        )
++        if required_encoder_rows is None:
++            return None
++        encoder_buckets = cp_input.iter_replay_buckets(
++            num_tokens=len(forward_batch.input_ids),
++            required_local_tokens=required_encoder_rows,
++            capture_num_tokens=self.capture_num_tokens,
++            max_padding_factor=_MAX_PREFILL_CUDA_GRAPH_PADDING_FACTOR,
++        )
++        if not self._capture_tail_buckets_per_rank:
++            size = next(encoder_buckets, None)
++            return ShapeKey(size=size) if size is not None else None
++
++        attn_backend = self.model_runner.attn_backend
++        required_tail_rows = attn_backend.required_prefill_tail_rows_per_rank(
++            forward_batch
++        )
++        for size in encoder_buckets:
++            tail_rows = attn_backend.select_prefill_tail_bucket(
++                self._capture_tail_buckets_per_rank.get(size, ()), required_tail_rows
++            )
++            if tail_rows is None:
++                continue
++            shape_key = ShapeKey(size=size, tail_bucket_rows_per_rank=tail_rows)
++            if self.backend.can_run(forward_batch, shape_key):
++                return shape_key
++        return None
+ 
+     def _create_chunked_prefix_buffers(self) -> _ChunkedPrefixCaptureBuffers:
+         """Allocate the stable chunk-metadata tensors shared by all variants."""
+@@ -1428,20 +1484,11 @@
+             batch_max_context_len=batch_max_context_len,
+         ):
+             return False
+-        if getattr(self, "enable_cp_bcg_capture", False):
+-            if not is_cp_active(forward_batch):
+-                return False
+-            assert self.prefill_cp_bcg_input is not None
+-            if (
+-                self.prefill_cp_bcg_input.select_replay_bucket_for_batch(
+-                    num_tokens=len(forward_batch.input_ids),
+-                    extend_seq_lens=forward_batch.extend_seq_lens_cpu,
+-                    capture_num_tokens=self.capture_num_tokens,
+-                    max_padding_factor=_MAX_PREFILL_CUDA_GRAPH_PADDING_FACTOR,
+-                )
+-                is None
+-            ):
+-                return False
++        if (
++            getattr(self, "enable_cp_bcg_capture", False)
++            and self._select_cp_replay_shape(forward_batch) is None
++        ):
++            return False
+         backend_can_run = self._backend_can_run_prefill_cuda_graph
+         if backend_can_run is not None and not backend_can_run(forward_batch):
+             return False
+@@ -1690,7 +1737,13 @@
+                         prefix_num_chunks=captured_n,
+                     )
+ 
+-    def capture_one_shape(self, size: int, *, prefix_num_chunks: int = 0) -> None:
++    def capture_one_shape(
++        self,
++        size: int,
++        *,
++        prefix_num_chunks: int = 0,
++        tail_bucket_rows_per_rank: Optional[int] = None,
++    ) -> None:
+         """Per-shape capture: build dummy ForwardBatch + run_once,
+         delegate to backend. size is the prefill token count.
+         """
+@@ -1704,6 +1757,23 @@
+                 static_num_tokens=num_tokens,
+                 capture=True,
+             )
++            if tail_bucket_rows_per_rank is None:
++                variants = attn_backend.capture_prefill_tail_buckets_per_rank(
++                    forward_batch
++                )
++                if variants is not None:
++                    assert variants, "Capture batch exceeds the CP tail capacity"
++                    self._capture_tail_buckets_per_rank[num_tokens] = variants
++                    # Largest first: output/workspace capacity is established
++                    # before capturing smaller decoder shapes of the same body.
++                    for local_rows in reversed(variants):
++                        self.capture_one_shape(
++                            size,
++                            prefix_num_chunks=prefix_num_chunks,
++                            tail_bucket_rows_per_rank=local_rows,
++                        )
++                    return
++        forward_batch.tail_bucket_rows_per_rank = tail_bucket_rows_per_rank
+         if forward_batch.lora_ids is not None:
+             # Fill the static prefill LoRA batch info the captured kernels
+             # will read (all-None ids: ranks stay 0, kernels no-op).
+@@ -1716,6 +1786,7 @@
+             lora_manager.prepare_lora_batch(forward_batch)
+         shape_key = ShapeKey(
+             size=num_tokens,
++            tail_bucket_rows_per_rank=tail_bucket_rows_per_rank,
+             variant_label=(
+                 _chunked_prefix_variant(prefix_num_chunks)
+                 if prefix_num_chunks
+@@ -1790,23 +1861,18 @@
+         the model code reads during replay.
+         """
+         num_tokens = len(forward_batch.input_ids)
+-        static_num_tokens = self._pad_to_bucket(num_tokens, self.capture_num_tokens)
++        cp_shape = None
+         if getattr(self, "enable_cp_bcg_capture", False) and is_cp_active(
+             forward_batch
+         ):
+-            assert self.prefill_cp_bcg_input is not None
+-            static_num_tokens = (
+-                self.prefill_cp_bcg_input.select_replay_bucket_for_batch(
+-                    num_tokens=num_tokens,
+-                    extend_seq_lens=forward_batch.extend_seq_lens_cpu,
+-                    capture_num_tokens=self.capture_num_tokens,
+-                    max_padding_factor=_MAX_PREFILL_CUDA_GRAPH_PADDING_FACTOR,
+-                )
+-            )
+-            if static_num_tokens is None:
++            cp_shape = self._select_cp_replay_shape(forward_batch)
++            if cp_shape is None:
+                 raise RuntimeError(
+                     "Prefill CUDA graph replay was admitted without a fitting bucket"
+                 )
++            static_num_tokens = cp_shape.size
++        else:
++            static_num_tokens = self._pad_to_bucket(num_tokens, self.capture_num_tokens)
+         self.raw_num_tokens = num_tokens
+ 
+         if self.max_context_size is not None:
+@@ -2051,8 +2117,11 @@
+             )
+ 
+         metadata_forward_batch = forward_batch
+-        if self.enable_cp_bcg_capture:
++        if cp_shape is not None:
+             assert self.prefill_cp_bcg_input is not None
++            static_forward_batch.tail_bucket_rows_per_rank = (
++                cp_shape.tail_bucket_rows_per_rank
++            )
+             self.prefill_cp_bcg_input.prepare(
+                 self,
+                 static_forward_batch,
+@@ -2061,7 +2130,9 @@
+             )
+             metadata_forward_batch = static_forward_batch
+ 
+-        shape_key = self._shape_key(static_num_tokens, forward_batch)
++        shape_key = cp_shape or self._shape_key(
++            static_num_tokens, metadata_forward_batch
++        )
+         self._prepare_forward_metadata_for_replay(
+             metadata_forward_batch, static_forward_batch, shape_key
+         )
+@@ -2262,7 +2333,10 @@
+             static_forward_batch = self.load_batch(forward_batch, **kwargs)
+             static_num_tokens = len(static_forward_batch.input_ids)
+             raw_num_tokens = self.raw_num_tokens
+-            shape_key = self._shape_key(static_num_tokens, forward_batch)
++            shape_key = self._shape_key(
++                static_num_tokens,
++                static_forward_batch if self.enable_cp_bcg_capture else forward_batch,
++            )
+             # The only variants this runner records are chunked-prefix ones.
+             if shape_key.variant_label is not None:
+                 self._prepare_chunked_prefix_replay(shape_key, forward_batch)
+@@ -2282,6 +2356,7 @@
+                     static_forward_batch,
+                     static_num_tokens,
+                     raw_num_tokens,
++                    shape_key,
+                     **kwargs,
+                 )
+             elif self._uses_eager_prefill_tail():

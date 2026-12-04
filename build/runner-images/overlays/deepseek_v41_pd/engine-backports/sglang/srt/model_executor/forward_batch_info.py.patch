@@ -1,0 +1,11 @@
+--- a/python/sglang/srt/model_executor/forward_batch_info.py
++++ b/python/sglang/srt/model_executor/forward_batch_info.py
+@@ -759,6 +759,8 @@
+     tbo_children: Optional[List[ForwardBatch]] = None
+ 
+     attn_cp_metadata: Optional[BaseContextParallelMetadata] = None
++    # Padded rows per CP rank in the selected decoder-tail BCG variant.
++    tail_bucket_rows_per_rank: Optional[int] = None
+ 
+     # For decode context parallel.
+     # NOTE: DecodeContextParallelMetadata is imported under TYPE_CHECKING only (see the

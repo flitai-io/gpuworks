@@ -1,0 +1,882 @@
+--- a/python/sglang/srt/layers/attention/deepseek_v4_backend.py
++++ b/python/sglang/srt/layers/attention/deepseek_v4_backend.py
+@@ -3,6 +3,7 @@
+ import enum
+ import functools
+ import logging
++from copy import copy
+ from dataclasses import dataclass, field
+ from typing import (
+     TYPE_CHECKING,
+@@ -110,6 +111,7 @@
+     get_exec,
+     get_parallel,
+     get_platform,
++    get_schedule,
+     get_spec,
+ )
+ from sglang.srt.speculative.eagle_utils import per_step_draft_out_cache_loc
+@@ -650,8 +652,13 @@
+         assert self.present_ratios == other.present_ratios
+         assert self.low_ratios == other.low_ratios
+ 
++        if self.request_window_layout is not None:
++            assert other.request_window_layout is not None
++            self.request_window_layout.copy_(other.request_window_layout)
++
+         tensor_copy_fields = [
+             "raw_out_loc",
++            "swa_out_cache_loc",
+             "seq_lens_casual",
+             "positions_casual",
+             "c4_out_loc",
+@@ -956,7 +963,9 @@
+ def _prefill_graph_max_seq_len() -> Optional[int]:
+     from sglang.srt.runtime_context import get_exec
+ 
+-    return get_exec().graph.cuda_graph_config.prefill.max_seq_len
++    config = get_exec().graph.cuda_graph_config.prefill
++    limits = [n for n in (config.max_seq_len, config.max_context_size) if n is not None]
++    return min(limits) if limits else None
+ 
+ 
+ @dataclass
+@@ -978,6 +987,8 @@
+     # Per-step scratch for TP-padded query heads, zeroed by the first user.
+     # Later layers overwrite real heads and preserve the zero padding.
+     q_pad_buffer: Optional[torch.Tensor] = None
++    # Full-query and query-DP shapes must never share FlashMLA schedules.
++    decode_dp_flashmla_metadata: dict = field(default_factory=dict, repr=False)
+ 
+     # What the candidate-source layer published for the index-source layers after
+     # it, in the implementation's own type; never copied from the host.
+@@ -990,11 +1001,7 @@
+ 
+     # Set only on the metadata built for the late layers under bounded SWA replay.
+     late_layer_tail: Optional[LateLayerTail] = None
+-    # Captured with the late layers on a tail block (decoder SWA bounded replay
+-    # inside the prefill CUDA graph); replay rebuilds the tail metadata iff set.
+-    prefill_graph_tail: bool = False
+-    # Captured with the late layers on a tail block (decoder SWA bounded replay
+-    # inside the prefill CUDA graph); replay rebuilds the tail metadata iff set.
++    # Replay rebuilds the fixed-capacity late-layer metadata when set.
+     prefill_graph_tail: bool = False
+ 
+     @property
+@@ -1002,6 +1009,7 @@
+         return self.core_attn_metadata
+ 
+     def copy_(self, other: DSV4Metadata):
++        self.decode_dp_flashmla_metadata.clear()
+         self.core_attn_metadata.copy_(other.core_attn_metadata)
+         maybe_copy_inplace(self.indexer_metadata, src=other.indexer_metadata)
+         maybe_copy_inplace(self.c1_indexer_metadata, src=other.c1_indexer_metadata)
+@@ -1014,6 +1022,7 @@
+         self.prefill_shared_reads_snapshotted = False
+ 
+     def refresh_for_breakable_cuda_graph_replay_(self, static_metadata: DSV4Metadata):
++        self.decode_dp_flashmla_metadata.clear()
+         self.core_attn_metadata.refresh_for_breakable_cuda_graph_replay_(
+             static_metadata.core_attn_metadata
+         )
+@@ -1198,9 +1207,10 @@
+         self.tail_forward_metadata: Optional[DSV4Metadata] = None
+         # Prefill CUDA graph tail block (bounded replay inside the graph): row
+         # capacity, persistent index/location buffers, held metadata per block size.
+-        self._bcg_tail_capacity: Optional[int] = None
++        self._bcg_tail_global_capacity: Optional[int] = None
+         self._bcg_tail_buffers: Optional[tuple] = None
+         self._bcg_tail_metadata: Dict[int, DSV4Metadata] = {}
++        self._bcg_cp_encoder_metadata: Dict[int, DSV4Metadata] = {}
+         self._bcg_tail_num_token_non_padded: Optional[torch.Tensor] = None
+         self.dsa_topk_backend: DSATopKBackend = DSATopKBackend.resolve(model_runner)
+         self.dsv4_prefill_backend = getattr(kernel, "dsv4_prefill_backend", "auto")
+@@ -1446,7 +1456,12 @@
+             dspark_swa_buffers=dspark_swa_buffers,
+             num_tokens=num_write_tokens if cp_active else None,
+             swa_replay_start=swa_replay_start,
+-            num_groups=len(extend_seq_lens_cpu),
++            num_groups=(
++                self._prefill_graph_tail_global_capacity() // SWA_WINDOW
++                if use_prefill_cuda_graph
++                else len(extend_seq_lens_cpu)
++            ),
++            window_num_tokens=num_tokens,
+         )
+         if cp_active:
+             core_attn_metadata.apply_cp_reindex(
+@@ -1567,33 +1582,96 @@
+     def can_run_prefill_cuda_graph(self, forward_batch: ForwardBatch) -> bool:
+         max_seq_len = _prefill_graph_max_seq_len()
+         seq_lens_cpu = forward_batch.seq_lens_cpu
+-        if max_seq_len is None or seq_lens_cpu is None or seq_lens_cpu.numel() == 0:
+-            return True
+-        if int(seq_lens_cpu.max().item()) > max_seq_len:
++        if (
++            max_seq_len is not None
++            and seq_lens_cpu is not None
++            and seq_lens_cpu.numel() > 0
++            and int(seq_lens_cpu.max().item()) > max_seq_len
++        ):
+             return False
+         if self.enable_decoder_swa_bounded_replay:
+             extend_lens_cpu = forward_batch.extend_seq_lens_cpu
+             if extend_lens_cpu is not None:
+                 tail_rows = sum(min(SWA_WINDOW, int(n)) for n in extend_lens_cpu)
+-                if tail_rows > self._prefill_graph_tail_capacity():
++                if tail_rows > self._prefill_graph_tail_global_capacity():
+                     return False
+         return True
+ 
+-    def _prefill_graph_tail_capacity(self) -> int:
+-        """Rows the late layers run over inside the prefill CUDA graph: every
+-        request's SWA_WINDOW tail at the request cap, so one capture fits any batch."""
+-        if self._bcg_tail_capacity is None:
+-            max_reqs = self.model_runner.server_args.max_running_requests
++    def _prefill_graph_tail_global_capacity(self) -> int:
++        """Maximum number of real tail rows across all requests and CP ranks."""
++        if self._bcg_tail_global_capacity is None:
++            max_reqs = get_schedule().max_running_requests
+             if not max_reqs:
+                 max_reqs = int(self.model_runner.req_to_token_pool.size)
+-            self._bcg_tail_capacity = int(max_reqs) * SWA_WINDOW
+-        return self._bcg_tail_capacity
+-
+-    def _prefill_graph_tail_block_rows(self, forward_batch: ForwardBatch) -> int:
+-        """Tail block rows for the captured shape this batch is padded to: the
+-        shape's token count, capped at the request-cap capacity."""
++            self._bcg_tail_global_capacity = int(max_reqs) * SWA_WINDOW
++        return self._bcg_tail_global_capacity
++
++    def required_prefill_tail_rows_per_rank(self, forward_batch: ForwardBatch) -> int:
++        from sglang.srt.layers.attention.dsv4.cp_bcg import required_tail_rows_per_rank
++
++        return required_tail_rows_per_rank(
++            forward_batch.extend_seq_lens_cpu,
++            window=SWA_WINDOW,
++            cp_size=get_parallel().attn_cp_size,
++        )
++
++    def capture_prefill_tail_buckets_per_rank(
++        self, forward_batch: ForwardBatch
++    ) -> Optional[tuple[int, ...]]:
++        if not self.enable_decoder_swa_bounded_replay or not is_cp_active(
++            forward_batch
++        ):
++            return None
++        from sglang.srt.layers.attention.dsv4.cp_bcg import (
++            capture_tail_buckets_per_rank,
++        )
++
++        cp_size = get_parallel().attn_cp_size
++        capacity = self._prefill_graph_tail_capture_capacity_per_rank(forward_batch)
++        needed = self.required_prefill_tail_rows_per_rank(forward_batch)
++        return tuple(
++            rows
++            for rows in capture_tail_buckets_per_rank(
++                capacity, window=SWA_WINDOW, cp_size=cp_size
++            )
++            if rows >= needed
++        )
++
++    def select_prefill_tail_bucket(
++        self, buckets: tuple[int, ...], required_rows_per_rank: int
++    ) -> Optional[int]:
++        from sglang.srt.layers.attention.dsv4.cp_bcg import select_tail_bucket
++
++        return select_tail_bucket(
++            buckets,
++            required_rows_per_rank,
++            window=SWA_WINDOW,
++            cp_size=get_parallel().attn_cp_size,
++        )
++
++    def _prefill_graph_tail_capture_capacity_per_rank(
++        self, forward_batch: ForwardBatch
++    ) -> int:
++        cp_size = get_parallel().attn_cp_size
++        # Each request contributes at most ceil(window / CP) rows to any rank.
++        max_requests = self._prefill_graph_tail_global_capacity() // SWA_WINDOW
++        request_capacity = max_requests * ((SWA_WINDOW + cp_size - 1) // cp_size)
++        encoder_capacity = max(forward_batch.attn_cp_metadata.per_rank_actual_token)
++        return min(request_capacity, encoder_capacity)
++
++    def _prefill_graph_tail_bucket_global_rows(
++        self, forward_batch: ForwardBatch
++    ) -> int:
++        """Physical rows in the selected tail graph's global buffers."""
++        if is_cp_active(forward_batch):
++            capacity = self._prefill_graph_tail_capture_capacity_per_rank(forward_batch)
++            selected = getattr(forward_batch, "tail_bucket_rows_per_rank", None)
++            if selected is None:
++                selected = capacity
++            assert 0 < selected <= capacity
++            return selected * get_parallel().attn_cp_size
+         return min(
+-            self._prefill_graph_tail_capacity(),
++            self._prefill_graph_tail_global_capacity(),
+             int(forward_batch.out_cache_loc.shape[0]),
+         )
+ 
+@@ -1608,7 +1686,7 @@
+         # the same capacity: padding rows hold slot 0, the dummy slot that also
+         # marks them as padding for the compressors (raw_out_loc == 0).
+         if self._bcg_tail_buffers is None:
+-            cap = self._prefill_graph_tail_capacity()
++            cap = self._prefill_graph_tail_global_capacity()
+             self._bcg_tail_buffers = (
+                 torch.zeros((cap,), dtype=torch.int64, device=device),
+                 torch.zeros((cap,), dtype=pos_dtype, device=device),
+@@ -1646,20 +1724,24 @@
+         contiguous_start = (
+             extend_lens_cpu[0] - tail_lens_cpu[0] if len(extend_lens_cpu) == 1 else None
+         )
++        if for_prefill_graph and is_cp_active(forward_batch):
++            return self._build_cp_prefill_graph_tail_metadata(
++                forward_batch,
++                token_indices,
++                tail_lens_cpu,
++                swa_replay_start,
++                max_seq_len_override=max_seq_len_override,
++            )
+         graph_tail = None
+         if for_prefill_graph:
+             # Captured segments gather/scatter through persistent buffers of a
+             # fixed capacity: real rows first, padding rows gather row 0 and
+             # scatter to a dummy row past the extend.
+-            assert not is_cp_active(forward_batch), (
+-                "decoder SWA bounded replay inside the prefill CUDA graph does not "
+-                "support prefill CP"
+-            )
+             real_rows = int(sum(tail_lens_cpu))
+             # The block is sized per captured shape: a shape of N tokens can
+             # never hold more than N tail rows, so small shapes get small
+             # blocks and only the shapes past the request cap use the full one.
+-            cap = self._prefill_graph_tail_block_rows(forward_batch)
++            cap = self._prefill_graph_tail_bucket_global_rows(forward_batch)
+             assert real_rows <= cap, (real_rows, cap)
+             idx_buf, pos_buf, scatter_buf, swa_buf, loc_buf = (
+                 buf[:cap]
+@@ -1700,9 +1782,9 @@
+                 token_indices=token_indices,
+                 contiguous_start=contiguous_start,
+             )
+-        tail_lens = torch.tensor(tail_lens_cpu, dtype=torch.int32, device=device)
++        tail_lens = async_h2d(tail_lens_cpu, dtype=torch.int32, device=device)
+         cp_tail = (
+-            self._late_layer_tail_cp_layout(forward_batch, token_indices, tail_lens)
++            self._late_layer_tail_cp_layout(forward_batch, token_indices, tail_lens_cpu)
+             if is_cp_active(forward_batch)
+             else None
+         )
+@@ -1799,49 +1881,139 @@
+             )
+         return metadata
+ 
++    def _build_cp_prefill_graph_tail_metadata(
++        self,
++        forward_batch,
++        token_indices,
++        tail_lens_cpu,
++        swa_replay_start,
++        *,
++        max_seq_len_override,
++    ) -> DSV4Metadata:
++        from sglang.srt.layers.attention.dsv4.cp_bcg import CPTailGraphBuffers
++
++        cp_size = get_parallel().attn_cp_size
++        rows = self._prefill_graph_tail_bucket_global_rows(forward_batch)
++        local_rows = rows // cp_size
++        tail_lens = async_h2d(
++            tail_lens_cpu, dtype=torch.int32, device=token_indices.device
++        )
++        layout = self._late_layer_tail_cp_layout(
++            forward_batch, token_indices, tail_lens_cpu, local_capacity=local_rows
++        )
++        buffers_by_rows = getattr(self, "_bcg_cp_tail_buffers", None)
++        if buffers_by_rows is None:
++            self._bcg_cp_tail_buffers = buffers_by_rows = {}
++        buffers = buffers_by_rows.get(rows)
++        if buffers is None:
++            buffers_by_rows[rows] = buffers = CPTailGraphBuffers.create(
++                forward_batch, local_rows=local_rows, cp_size=cp_size
++            )
++        cp_metadata = buffers.update(
++            forward_batch,
++            token_indices,
++            tail_lens,
++            layout,
++            cp_rank=get_parallel().attn_cp_rank,
++        )
++        metadata = self.init_forward_metadata_prefill(
++            max_seq_len=max_seq_len_override or int(forward_batch.seq_lens_cpu.max()),
++            req_pool_indices=forward_batch.req_pool_indices,
++            seq_lens=forward_batch.seq_lens.to(torch.int32),
++            seq_lens_cpu=forward_batch.seq_lens_cpu.tolist(),
++            out_cache_loc=buffers.out_cache_loc,
++            num_tokens=sum(tail_lens_cpu),
++            extend_seq_lens=tail_lens,
++            extend_seq_lens_cpu=tail_lens_cpu,
++            extend_start_loc=torch.cumsum(tail_lens, dim=0) - tail_lens,
++            swa_replay_start=swa_replay_start,
++            use_prefill_cuda_graph=True,
++            forward_batch=forward_batch,
++            cp_metadata=cp_metadata,
++        )
++        core = metadata.core_attn_metadata
++        swa_loc = (
++            core.request_window_layout.write_loc
++            if self.token_to_kv_pool.request_window is not None
++            else self.token_to_kv_pool.translate_loc_from_full_to_swa(
++                buffers.out_cache_loc
++            ).to(torch.int32)
++        )
++        buffers.swa_out_cache_loc.copy_(swa_loc)
++        core.swa_out_cache_loc = buffers.swa_out_cache_loc
++        metadata.low_ratio_req_indices = buffers.req_global
++        metadata.low_ratio_pos_i64 = buffers.pos_global
++        metadata.late_layer_tail = LateLayerTail(
++            token_indices=buffers.token_indices,
++            positions=buffers.positions,
++            extend_seq_lens=tail_lens,
++            extend_seq_lens_cpu=tail_lens_cpu,
++            swa_out_cache_loc=buffers.swa_out_cache_loc,
++            cp_metadata=cp_metadata,
++            local_lens_cpu=layout["local_lens_cpu"],
++            req_global=buffers.req_global,
++            pos_global=buffers.pos_global,
++            scatter_indices=buffers.scatter_indices,
++            real_rows_count=sum(layout["local_lens_cpu"]),
++        )
++        return metadata
++
+     def _late_layer_tail_cp_layout(
+         self,
+         forward_batch: ForwardBatch,
+         token_indices: torch.Tensor,
+-        tail_lens: torch.Tensor,
++        tail_lens_cpu: list[int],
++        *,
++        local_capacity: Optional[int] = None,
+     ) -> dict:
+         cp_rank = get_parallel().attn_cp_rank
+         cp_size = get_parallel().attn_cp_size
+         device = token_indices.device
+         total = token_indices.shape[0]
+-        owner_rank = token_indices % cp_size
+-        counts = torch.bincount(owner_rank, minlength=cp_size).tolist()
+-        max_local = max(counts)
+-        order = torch.argsort(owner_rank, stable=True)
+-        rank_starts = torch.tensor(
+-            [sum(counts[:r]) for r in range(cp_size)],
+-            dtype=torch.int64,
+-            device=device,
+-        )
+-        slot = torch.empty_like(owner_rank)
+-        slot[order] = (
+-            torch.arange(total, device=device) - rank_starts[owner_rank[order]]
+-        )
+-        gather_index = owner_rank * max_local + slot
+-
+-        local_tail_rows = (owner_rank == cp_rank).nonzero().squeeze(1)
++        # Interleave ownership depends only on the CPU-side extend spans.
++        # Deriving it from device indices would synchronize the stream during replay.
++        rows_by_rank: list[list[int]] = [[] for _ in range(cp_size)]
++        local_lens_cpu = []
++        extend_end = tail_end = 0
++        for extend_len, tail_len in zip(
++            forward_batch.extend_seq_lens_cpu, tail_lens_cpu, strict=True
++        ):
++            extend_end += extend_len
++            tail_start = tail_end
++            tail_end += tail_len
++            first_owner = (extend_end - tail_len) % cp_size
++            for rank, rows in enumerate(rows_by_rank):
++                start = tail_start + (rank - first_owner) % cp_size
++                owned = range(start, tail_end, cp_size)
++                rows.extend(owned)
++                if rank == cp_rank:
++                    local_lens_cpu.append(len(owned))
++        counts = [len(rows) for rows in rows_by_rank]
++        assert tail_end == total
++        max_local = max(counts) if local_capacity is None else local_capacity
++        assert max(counts) <= max_local, (counts, max_local)
++        gather_index_cpu = [0] * total
++        for rank, rows in enumerate(rows_by_rank):
++            for slot, row in enumerate(rows, start=rank * max_local):
++                gather_index_cpu[row] = slot
++
+         pad_rows = max_local - counts[cp_rank]
+         # Give each rank distinct padding rows in the compact tail metadata.
+         pad_start = total + sum(max_local - c for c in counts[:cp_rank])
+-        local_metadata_rows = torch.cat(
+-            [
+-                local_tail_rows,
+-                torch.arange(pad_start, pad_start + pad_rows, device=device),
+-            ]
+-        )
+-        tail_request_ids = torch.repeat_interleave(
+-            torch.arange(forward_batch.batch_size, device=device),
+-            tail_lens.to(torch.int64),
+-            output_size=total,
+-        )
++        local_rows = rows_by_rank[cp_rank] + list(
++            range(pad_start, pad_start + pad_rows)
++        )
++        indices = async_h2d(
++            gather_index_cpu + local_rows,
++            dtype=torch.int64,
++            device=device,
++        )
++        gather_index, local_metadata_rows = indices[:total], indices[total:]
++        local_tail_rows = local_metadata_rows[: counts[cp_rank]]
++        local_token_indices = token_indices[local_tail_rows]
+         local_positions = torch.cat(
+             [
+-                forward_batch.positions[token_indices[local_tail_rows]],
++                forward_batch.positions[local_token_indices],
+                 forward_batch.positions.new_zeros(pad_rows),
+             ]
+         )
+@@ -1856,11 +2028,9 @@
+         )
+         return dict(
+             cp_metadata=cp_metadata,
+-            local_token_indices=(token_indices[local_tail_rows] - cp_rank) // cp_size,
++            local_token_indices=(local_token_indices - cp_rank) // cp_size,
+             local_positions=local_positions,
+-            local_lens_cpu=torch.bincount(
+-                tail_request_ids[local_tail_rows], minlength=forward_batch.batch_size
+-            ).tolist(),
++            local_lens_cpu=local_lens_cpu,
+             pad_rows=pad_rows,
+         )
+ 
+@@ -1881,18 +2051,27 @@
+             forward_batch.num_token_non_padded,
+         )
+         if tail.real_rows_count is not None:
+-            forward_batch.global_num_token_non_padded_cpu = tail.real_rows_count
++            global_rows = (
++                sum(tail.extend_seq_lens_cpu)
++                if tail.cp_metadata is not None
++                else tail.real_rows_count
++            )
++            forward_batch.global_num_token_non_padded_cpu = global_rows
+             non_padded = forward_batch.global_num_token_non_padded
+             if non_padded is not None:
+                 if self._bcg_tail_num_token_non_padded is None:
+                     self._bcg_tail_num_token_non_padded = torch.empty_like(non_padded)
+                 bound = torch.clamp(
+                     non_padded,
+-                    max=tail.real_rows_count,
++                    max=global_rows,
+                     out=self._bcg_tail_num_token_non_padded,
+                 )
+                 forward_batch.global_num_token_non_padded = bound
+                 forward_batch.num_token_non_padded = bound
++            if tail.cp_metadata is not None:
++                forward_batch.num_token_non_padded = (
++                    tail.cp_metadata.moe_local_token_count
++                )
+         # The layers before the switch published top-k into the full metadata's
+         # buffers; carry the tail rows into the tail metadata's (padding stays -1).
+         full_core = saved[0].core_attn_metadata
+@@ -2813,12 +2992,26 @@
+     def init_forward_metadata_for_breakable_cuda_graph_capture(
+         self, forward_batch: ForwardBatch
+     ):
+-        max_seq_len = forward_batch.max_seq_len_override or self.MAX_SEQ_LEN_FOR_CAPTURE
++        max_seq_len = (
++            forward_batch.max_seq_len_override
++            or (_prefill_graph_max_seq_len() if is_cp_active(forward_batch) else None)
++            or self.MAX_SEQ_LEN_FOR_CAPTURE
++        )
+         self.forward_metadata = self._build_forward_metadata(
+             forward_batch,
+             max_seq_len_override=max_seq_len,
+             use_prefill_cuda_graph=True,
+         )
++        if getattr(forward_batch, "tail_bucket_rows_per_rank", None) is not None:
++            # Tail variants share full-encoder metadata addresses and its large
++            # context tables. Only the compact tail has independent geometry.
++            encoder_rows = forward_batch.input_ids.shape[0]
++            held = self._bcg_cp_encoder_metadata.get(encoder_rows)
++            if held is None:
++                self._bcg_cp_encoder_metadata[encoder_rows] = self.forward_metadata
++            else:
++                held.refresh_for_breakable_cuda_graph_replay_(self.forward_metadata)
++                self.forward_metadata = held
+         with_tail = (
+             self.enable_decoder_swa_bounded_replay
+             and forward_batch.forward_mode.is_extend_without_speculative()
+@@ -2875,8 +3068,12 @@
+         metadata_batch = (
+             static_forward_batch if static_forward_batch is not None else forward_batch
+         )
++        self.encoder_replay = metadata_batch.encoder_swa_replay
++        self.encoder_row_floor = metadata_batch.encoder_swa_row_floor
+         max_seq_len = (
+-            metadata_batch.max_seq_len_override or self.MAX_SEQ_LEN_FOR_CAPTURE
++            metadata_batch.max_seq_len_override
++            or (_prefill_graph_max_seq_len() if is_cp_active(metadata_batch) else None)
++            or self.MAX_SEQ_LEN_FOR_CAPTURE
+         )
+         static_metadata = self._build_forward_metadata(
+             metadata_batch,
+@@ -2902,7 +3099,7 @@
+         fresh = self._build_late_layer_tail_metadata(
+             forward_batch, for_prefill_graph=True, max_seq_len_override=max_seq_len
+         )
+-        rows = self._prefill_graph_tail_block_rows(forward_batch)
++        rows = self._prefill_graph_tail_bucket_global_rows(forward_batch)
+         held = self._bcg_tail_metadata.get(rows)
+         if held is None:
+             self._bcg_tail_metadata[rows] = fresh
+@@ -2977,6 +3174,7 @@
+         if isinstance(metadata, DSV4Metadata) and isinstance(
+             metadata.core_attn_metadata, DSV4AttnMetadata
+         ):
++            metadata.decode_dp_flashmla_metadata.clear()
+             core = metadata.core_attn_metadata
+             core.c0_flashmla_metadata = _create_flashmla_metadata()
+             if core.has_c4:
+@@ -3053,18 +3251,38 @@
+         if run_compressor and layer.compressor is not None:
+             self._low_ratio_compress(layer, x, req, pos, forward_batch)
+         if run_indexer and layer.indexer is not None:
+-            self._low_ratio_index_topk(layer, x, q_lora, req, pos, forward_batch)
++            from sglang.srt.layers.cp.cp_decode_attn_dp import cp_decode_query_layout
++
++            layout = cp_decode_query_layout(forward_batch, x.shape[0])
++            if layout is None:
++                self._low_ratio_index_topk(layer, x, q_lora, req, pos, forward_batch)
++            elif layout.actual_rows:
++                self._low_ratio_index_topk(
++                    layer,
++                    layout.select(x, pad=False),
++                    layout.select(q_lora, pad=False),
++                    layout.select(req, pad=False),
++                    layout.select(pos, pad=False),
++                    forward_batch,
++                    query_rows=layout.query_rows,
++                )
+ 
+     def _forward_low_ratio_sources_cp(
+         self, *, layer, x, q_lora, positions, forward_batch, run_compressor, run_indexer
+     ) -> None:
+         # Every rank writes the whole prompt's compressed state, scoring its own rows.
+         cp_meta = forward_batch.attn_cp_metadata
+-        total = int(cp_meta.total_seq_lens)
+         tail = self.forward_metadata.late_layer_tail
++        # Graph collectives keep bucket-sized tensors; the eager compressor and
++        # scorer process only live rows and never hash CP padding as a request.
++        total = sum(
++            tail.extend_seq_lens_cpu
++            if tail is not None
++            else forward_batch.extend_seq_lens_cpu
++        )
+         if tail is not None:
+             q_lens_cpu = tail.local_lens_cpu
+-            req_global, pos_global = tail.req_global, tail.pos_global
++            req_global, pos_global = tail.req_global[:total], tail.pos_global[:total]
+         else:
+             q_lens_cpu = interleave_rows_per_request(
+                 _as_int_list(forward_batch.extend_seq_lens_cpu),
+@@ -3092,7 +3310,9 @@
+             )
+ 
+     def _low_ratio_compress(self, layer, x, req, pos, forward_batch) -> None:
+-        if forward_batch.forward_mode.is_decode():
++        if forward_batch.forward_mode.is_decode() or self._use_c2_verify_epilogue(
++            layer, x, forward_batch
++        ):
+             self._low_ratio_compress_decode(layer, x, req, pos)
+         elif (
+             forward_batch.forward_mode.is_target_verify()
+@@ -3146,6 +3366,29 @@
+                 ),
+             )
+ 
++    def _use_c2_verify_epilogue(self, layer, x, forward_batch) -> bool:
++        """Static, consecutive verify rows can share the Hopper C2 decode chain."""
++        if not (
++            envs.SGLANG_OPT_DSV41_C2_EPILOGUE.get()
++            and get_platform().is_sm90
++            and forward_batch.forward_mode.is_target_verify()
++            and not self.is_dspark_draft
++            and layer.compress_ratio == 2
++            and not layer.compressor.use_fused_compress
++            and read_ragged_verify_mode() is not RaggedVerifyMode.COMPACT
++        ):
++            return False
++        width = self.speculative_num_draft_tokens
++        if (
++            width is None
++            or width <= 1
++            or x.shape[0] != forward_batch.batch_size * width
++        ):
++            return False
++        state = self.token_to_kv_pool.get_attention_compress_states(layer.layer_id)
++        # The first row may need carried state; do not wrap over its predecessor.
++        return width < state.ring_size
++
+     def _low_ratio_in_prefill_graph(self) -> bool:
+         from sglang.srt.model_executor.runner_backend_utils.breakable_cuda_graph.context import (
+             is_in_breakable_cuda_graph,
+@@ -3201,6 +3444,9 @@
+             slots,
+             group_pos,
+             fuse_index_store=is_sm100_or_newer(),
++            fuse_main_store=(
++                envs.SGLANG_OPT_DSV41_C2_EPILOGUE.get() and get_platform().is_sm90
++            ),
+         )
+ 
+     def _low_ratio_compress_fused(
+@@ -3385,10 +3631,47 @@
+         group_pos,
+         *,
+         fuse_index_store=False,
++        fuse_main_store=False,
+     ) -> None:
+         pool = self.token_to_kv_pool
+-        latent = layer.compressor.finish(pooled)
+-        freqs = layer.freqs_cis[group_pos]
++        main_stored = False
++        if (
++            fuse_main_store
++            and layer.compress_ratio == 2
++            and layer.rope_head_dim == 64
++            and not pool.uniform_fp8
++            and pool.get_extra_key_layout(layer.layer_id) is KVLayout.V4
++        ):
++            from sglang.kernels.ops.attention.dsv4.c2_epilogue_sm90 import (
++                c2_epilogue_sm90,
++                can_use_c2_epilogue,
++            )
++
++            cache = pool.get_extra_key_buffer(layer.layer_id)
++            page_size = pool.get_extra_key_page_size(layer.layer_id)
++            if can_use_c2_epilogue(
++                pooled,
++                layer.compressor.norm.weight,
++                layer.freqs_cis,
++                slots,
++                group_pos,
++                cache,
++                page_size,
++            ):
++                latent, freqs = c2_epilogue_sm90(
++                    pooled,
++                    layer.compressor.norm.weight,
++                    layer.compressor.norm.eps,
++                    layer.freqs_cis,
++                    slots,
++                    group_pos,
++                    cache,
++                    page_size,
++                )
++                main_stored = True
++        if not main_stored:
++            latent = layer.compressor.finish(pooled)
++            freqs = layer.freqs_cis[group_pos]
+         # Index keys come from the pre-RoPE latent, so publish them first. Stored
+         # as fp4 (per-32 ue8m0, no hadamard), matching the reference indexer.
+         if layer.indexer is not None and layer.indexer.owns_k:
+@@ -3418,6 +3701,8 @@
+                     loc=slots,
+                     cache_k=layer.indexer.index_keys(latent, freqs),
+                 )
++        if main_stored:
++            return
+         if pool.get_extra_key_layout(layer.layer_id) is KVLayout.V41_FP4:
+             # The fp4 cache stores e2m1 codes: the kernel rotates the tail and
+             # rounds once, with no fake quantization in between.
+@@ -3441,6 +3726,7 @@
+         forward_batch,
+         *,
+         rows_per_request=None,  # NOTE: only used in CP
++        query_rows=None,
+     ) -> None:
+         is_source = layer.indexer.is_candidate_source
+         is_consumer = layer.indexer.uses_candidates
+@@ -3459,7 +3745,18 @@
+                 is_source = is_consumer = False
+ 
+             inputs = self._make_low_ratio_decode_indexer_inputs(
+-                layer, x, q_lora, req, pos, mode
++                layer,
++                x,
++                q_lora,
++                req,
++                pos,
++                mode,
++                query_rows=query_rows,
++                verify_tokens_per_request=(
++                    forward_batch.spec_info.draft_token_num
++                    if mode.is_target_verify()
++                    else None
++                ),
+             )
+             if is_source:
+                 published = self.decode_candidates.publish_decode(inputs)
+@@ -3507,7 +3804,18 @@
+         )
+         self.full_topk_indexer.topk_prefill_captured(inputs)
+ 
+-    def _make_low_ratio_decode_indexer_inputs(self, layer, x, q_lora, req, pos, mode):
++    def _make_low_ratio_decode_indexer_inputs(
++        self,
++        layer,
++        x,
++        q_lora,
++        req,
++        pos,
++        mode,
++        *,
++        query_rows=None,
++        verify_tokens_per_request=None,
++    ):
+         ratio = layer.compress_ratio
+         metadata = (
+             self.forward_metadata.c1_indexer_metadata
+@@ -3515,6 +3823,29 @@
+             else self.forward_metadata.c2_indexer_metadata
+         )
+         assert metadata is not None, f"no decode indexer metadata for {ratio = }"
++        # Verify rows are request-major. A CP query slice can start in the
++        # middle of a request, so only even starts preserve the original pairs.
++        is_verify = mode.is_target_verify()
++        row_start = query_rows.start if query_rows is not None else 0
++        verify_width = (verify_tokens_per_request or 0) if is_verify else 0
++        k_reuse_group_size = 1
++        reuse_k = envs.SGLANG_OPT_DSV41_VERIFY_INDEXER_K_REUSE.get() and (
++            envs.SGLANG_OPT_DSV41_DECODE_INDEXER_FP8.get()
++            or envs.SGLANG_OPT_DSV41_VERIFY_INDEXER_BF16_K_REUSE.get()
++        )
++        if verify_width > 1 and reuse_k:
++            if row_start % verify_width == 0 and req.shape[0] % verify_width == 0:
++                k_reuse_group_size = -1
++            elif verify_width % 2 == 0 and row_start % 2 == 0:
++                k_reuse_group_size = 2
++        output = self.forward_metadata.core_metadata.sparse_page_indices(ratio)
++        if query_rows is not None:
++            # Do not run PagedIndexerMetadata.__post_init__: SM90's DeepSelect
++            # needs just the corresponding page rows and the same static width.
++            metadata = copy(metadata)
++            metadata.page_table = metadata.page_table[query_rows]
++            metadata.compressed_seq_lens = metadata.compressed_seq_lens[query_rows]
++            output = output[query_rows]
+         return DecodeInputs(
+             indexer=layer.indexer,
+             layer_id=layer.layer_id,
+@@ -3525,10 +3856,10 @@
+             positions=pos,
+             req_rows=req,
+             paged_metadata=metadata,
+-            is_verify=mode.is_target_verify(),
+-            out_page_indices=self.forward_metadata.core_metadata.sparse_page_indices(
+-                ratio
+-            ),
++            is_verify=is_verify,
++            out_page_indices=output,
++            k_reuse_group_size=k_reuse_group_size,
++            verify_tokens_per_request=verify_width,
+         )
+ 
+     def _make_low_ratio_prefill_indexer_inputs(
+@@ -3637,7 +3968,24 @@
+         )
+ 
+     def forward(self, q, k, v, layer, forward_batch, *args, **kwargs):
+-        result = self._forward_attention(q, k, v, layer, forward_batch, *args, **kwargs)
++        if (
++            q.shape[0] == 0
++            and forward_batch.forward_mode.is_extend()
++            and is_cp_active(forward_batch)
++        ):
++            # This rank can own no query rows while every rank still writes
++            # and commits the globally gathered window KV. Skip the attention
++            # kernel, but retain the commit below (including on empty ranks).
++            if kwargs.get("save_kv_cache", True):
++                self.store_cache(layer.layer_id, k, forward_batch)
++            result = q.new_empty(
++                (*q.shape[:-1], self.head_dim_v),
++                dtype=torch.bfloat16 if self.trtllm_attn else q.dtype,
++            )
++        else:
++            result = self._forward_attention(
++                q, k, v, layer, forward_batch, *args, **kwargs
++            )
+         window = self.token_to_kv_pool.request_window
+         if (
+             window is not None
+@@ -3657,6 +4005,7 @@
+         compress_ratio: Literal[0, 1, 2, 4, 128],
+         save_kv_cache: bool = True,
+         attn_sink: Optional[torch.Tensor] = None,
++        query_layout=None,
+         **_,
+     ) -> torch.Tensor:
+         if self.mtp_enabled and forward_batch.forward_mode.is_idle():
+@@ -3713,16 +4062,27 @@
+             swa_topk_lengths = core_attn_metadata.swa_topk_lengths
+ 
+             def match_num_queries(x, value):
+-                if x is None or x.shape[0] == q.shape[0]:
++                rows = query_layout.rows if query_layout is not None else q.shape[0]
++                if x is None or x.shape[0] == rows:
+                     return x
+-                if x.shape[0] > q.shape[0]:
+-                    return x[: q.shape[0]]
+-                return _pad_tensor_to_size(x, q.shape[0], value=value)
++                if x.shape[0] > rows:
++                    return x[:rows]
++                return _pad_tensor_to_size(x, rows, value=value)
+ 
+             swa_page_indices = match_num_queries(swa_page_indices, value=0)
+             swa_topk_lengths = match_num_queries(swa_topk_lengths, value=1)
+             extra_indices = match_num_queries(extra_indices, value=-1)
+             extra_topk_lengths = match_num_queries(extra_topk_lengths, value=1)
++            if query_layout is not None:
++                # Metadata may omit model padding rows. Normalize its global
++                # shape first, then apply this rank's actual row offset.
++                swa_page_indices = query_layout.select(swa_page_indices)
++                swa_topk_lengths = query_layout.select(swa_topk_lengths, value=1)
++                if extra_indices is not None:
++                    extra_indices = query_layout.select(extra_indices, value=-1)
++                    extra_topk_lengths = query_layout.select(
++                        extra_topk_lengths, value=1
++                    )
+ 
+             if self.trtllm_attn:
+                 # The uniform-FP8 pool is readable only by trtllm-gen.
+@@ -3748,6 +4108,11 @@
+             assert attn_sink is not None
+ 
+             flashmla_metadata = core_attn_metadata.get_flashmla_metadata(compress_ratio)
++            if query_layout is not None:
++                schedules = metadata.decode_dp_flashmla_metadata
++                if compress_ratio not in schedules:
++                    schedules[compress_ratio] = _create_flashmla_metadata()
++                flashmla_metadata = schedules[compress_ratio]
+ 
+             assert swa_page_indices.shape[-1] % 64 == 0, (
+                 f"{swa_page_indices.shape=}'s last dimension is not aligned to 64"
+@@ -4206,6 +4571,7 @@
+         num_tokens: Optional[int] = None,
+         swa_replay_start: Optional[torch.Tensor] = None,
+         num_groups: Optional[int] = None,
++        window_num_tokens: Optional[int] = None,
+         dspark_swa_buffers: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
+     ) -> DSV4AttnMetadata:
+         small_metadata = (
+@@ -4265,6 +4631,7 @@
+                 capacity=self.token_to_kv_pool.request_window.capacity,
+                 floor=swa_replay_start,
+                 num_groups=num_groups,
++                num_tokens=window_num_tokens,
+             )
+             swa_page_indices = _pad_last_dim(request_layout.indices)
+             swa_topk_lengths = request_layout.lengths

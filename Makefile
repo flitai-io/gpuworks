@@ -281,6 +281,12 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_prebuilt.py
 	python3 -B build/runner-images/test_tag_check.py
 	python3 -B build/runner-images/test_ascend_reload_patch.py
+	cd build/runner-images/overlays/deepseek_v41_pd && python3 -B -m unittest test_configuration test_supervisor
+
+.PHONY: test-h20-pd-router
+test-h20-pd-router:
+	python3 -B build/runner-images/overlays/deepseek_v41_pd/pack_launcher.py --check
+	cd build/runner-images/overlays/deepseek_v41_pd && python3 -B -m unittest -v test_router
 
 .PHONY: test-inference-template-assets
 test-inference-template-assets:

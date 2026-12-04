@@ -1,0 +1,22 @@
+--- a/srt/layers/engram.py
++++ b/srt/layers/engram.py
+@@ -757,6 +757,7 @@
+ 
+     def __init__(self, num_embeddings: int, dim: int, layer_id: int):
+         super().__init__()
++        self._gpuworks_engram_layer_id = layer_id
+         self.dim = dim
+         self.tp_size = get_parallel().tp_size
+         tp_rank = get_parallel().tp_rank
+@@ -851,6 +852,11 @@
+             )
+             attn_cp_all_gather_into_tensor(all_indices, indices.contiguous())
+             start = parallel.attn_cp_rank * local_rows
++            if (os.environ.get('GPUWORKS_ENGRAM_PACKED_CP4') == 'sorted'
++                    and self.tp_size == parallel.attn_cp_size == 4
++                    and self.dim == 256 and local_rows >= 4096):
++                from gpuworks_engram_packed import lookup
++                return lookup(self, all_indices, start, local_rows, parallel)
+             return self._lookup(all_indices)[start : start + local_rows]
+         if self.tp_size > 1 and get_parallel().attn_dp_size > 1:
+             return self._dp_sharded_lookup(indices, forward_batch)

@@ -1,0 +1,11 @@
+--- a/kernels/ops/attention/dsv4/candidate_blocks.py
++++ b/kernels/ops/attention/dsv4/candidate_blocks.py
+@@ -305,7 +305,7 @@
+         and logits.stride(1) == 1
+         and logits.dtype in (torch.float32, torch.bfloat16)
+         and block_size == 8
+-        and 0 < width <= 131072
++        and 0 < width <= 262144
+         and (width <= 32768 or topk_blocks == 2048)
+         and envs.SGLANG_OPT_DSV41_TRITON_PREFILL_SELECTION.get()
+         and (
