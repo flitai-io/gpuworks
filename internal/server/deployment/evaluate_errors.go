@@ -16,6 +16,8 @@ import (
 
 const fieldExtraArgs = deploy.ParamFieldExtraArgs
 
+const fieldVRAMLimit = "vram_limit_gib"
+
 const FieldContainerMounts = "container_mount_rows"
 
 const FieldContainerDocker = "container_docker_args"
@@ -91,6 +93,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerDocker
 	case deploy.ErrorShmSizeWithHostIPC, messages.ErrorShmBelowKVCPUTier:
 		return FieldContainerShm
+	case messages.ErrorDGPUQuotaImageUnsupported:
+		return fieldVRAMLimit
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
 	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorPlacementGPUCountRejected, messages.ErrorPlacementGPUCountExceedsNode, messages.ErrorRequestFieldMisplaced:

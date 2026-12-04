@@ -249,6 +249,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 				}
 				draftInputs = append(draftInputs, plan.LaunchInput)
 				resp.Warnings = append(resp.Warnings, plan.Warnings...)
+				resp.Warnings = append(resp.Warnings, deploy.PreviewImageWarnings(env.engine, plan.Resolved, plan.LaunchInput.Image, s.d.ImageVersion)...)
 				resp.Warnings = append(resp.Warnings, plan.Output.Warnings...)
 				if !preview.Fits {
 					resp.OK = false
@@ -305,7 +306,7 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides),
 		ModelMount: modelMount, ComponentMounts: componentMounts,
 		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
-		VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: req.PartitionBackend,
+		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		APIContract: rankSelection.APIContract,
 		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, target)},
 	}

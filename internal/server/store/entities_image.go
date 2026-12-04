@@ -60,6 +60,9 @@ type Image struct {
 	// such rows; a node can re-pull them.
 	RollingTag   bool `gorm:"index"`
 	UpstreamGone bool `gorm:"index"`
+	// DGPUMemoryQuotaUnsupported marks an image with a confirmed quota failure.
+	DGPUMemoryQuotaUnsupported bool `gorm:"column:dgpu_memory_quota_unsupported;not null;default:false"`
+
 	// KVMemoryTier, KVDiskTier, KVNeedsHMAOff and KVDiskMinKernel are what the
 	// image's engine build declares about the engine's native KV offload
 	// (ADR 0098): the tiers are engines.KVTierSupport values and the floor

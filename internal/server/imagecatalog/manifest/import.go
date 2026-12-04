@@ -52,6 +52,8 @@ type ImageInput struct {
 	DeprecatedSince  string
 	Notes            string
 	KVOffload        *KVOffload
+
+	DGPUMemoryQuotaUnsupported bool
 }
 
 // Sink is the small persistence adapter shared by every manifest source.
@@ -179,7 +181,7 @@ func ImportOfficial(m Manifest, sink Sink, opt ImportOptions) (Result, error) {
 				RegistrySources: version.RegistrySources, BlobSHA256: version.BlobSHA256, AutoSelect: version.AutoSelect, RollingTag: version.RollingTag,
 				SizeBytes:  version.SizeBytes,
 				Deprecated: version.Deprecated, DeprecatedSince: deprecatedSince,
-				Notes: version.Notes, KVOffload: version.KVOffload,
+				Notes: version.Notes, KVOffload: version.KVOffload, DGPUMemoryQuotaUnsupported: version.DGPUMemoryQuotaUnsupported,
 			}); err != nil {
 				return result, err
 			}
