@@ -196,3 +196,71 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+- name: fp8-sglang-h20-3e-tp1-mtp
+  display_name_zh_cn: H20-3e · FP8 · 单卡 · MTP
+  display_name_en: H20-3e · FP8 · Single GPU · MTP
+  scenario: balanced
+  engine: sglang
+  image: lmsysorg/sglang:qwen4
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: f44e3a280472df559d027095c04e95f03bdd8657
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 4d35041fcd017a5608bd83bb65388757919d029c
+  weight_bytes: 60165780266
+  gpus:
+    vendor: nvidia
+    name: '(^|[^A-Za-z0-9])H20[- ]3e([^A-Za-z0-9]|$)'
+  args:
+  - --trust-remote-code
+  - --context-length
+  - '262144'
+  - --mem-fraction-static
+  - '0.88'
+  - --max-running-requests
+  - '8'
+  - --chunked-prefill-size
+  - '8192'
+  - --kv-cache-dtype
+  - bfloat16
+  - --qsa-indexer-dtype
+  - fp8_e4m3
+  - --linear-attn-prefill-backend
+  - flashinfer
+  - --linear-attn-decode-backend
+  - flashinfer
+  - --linear-attn-verify-backend
+  - triton
+  - --mamba-ssm-dtype
+  - bfloat16
+  - --speculative-algorithm
+  - NEXTN
+  - --speculative-num-steps
+  - '3'
+  - --speculative-eagle-topk
+  - '1'
+  - --speculative-num-draft-tokens
+  - '4'
+  - --reasoning-parser
+  - qwen4
+  - --tool-call-parser
+  - qwen4
+  - --enable-cache-report
+  - --enable-metrics
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1:
+              return reject("this recipe uses one H20-3e on one node")
+          return {"TP_SIZE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
