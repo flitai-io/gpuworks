@@ -1401,6 +1401,7 @@ var migrations = []migration{
 	{Version: 256, Name: "data_steps", Apply: addDataSteps},
 	{Version: 257, Name: "tenants", Apply: addTenants},
 	{Version: 258, Name: "image_kv_offload", Apply: migrateImageKVOffload},
+	{Version: 259, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1667,7 +1668,7 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 		err := db.Where("version = ?", m.Version).First(&row).Error
 		if err == nil {
 			if row.Name != m.Name {
-				if repairableLegacyMigration(m) {
+				if repairableLegacyMigration(m, row.Name) {
 					if err := repairLegacyMigration(db, m); err != nil {
 						return fmt.Errorf("repair migration %d (%s): %w", m.Version, m.Name, err)
 					}

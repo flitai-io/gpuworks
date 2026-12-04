@@ -11,13 +11,16 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 )
 
 // PDLaunch is one PD instance's role-specific launch input.
 type PDLaunch struct {
-	Mode string
-	Role string
+	// NVLinkCards is the entire deployment's IPC grant, bound by hardware identity.
+	NVLinkCards []string
+	Mode        string
+	Role        string
 	// KVLoadFailure is the engine policy when a pull fails (pdmode.KVLoad*).
 	KVLoadFailure string
 	// SideChannelHost is the address the KV side channel listens on: the
@@ -248,4 +251,33 @@ func nonNil(list []string) []string {
 		return []string{}
 	}
 	return append([]string(nil), list...)
+}
+
+// nvlinkNamespaceArgs adds the two namespaces SGLang's CUDA IPC transport
+// needs. A conflicting user or template setting cannot silently win.
+func nvlinkNamespaceArgs(template, own []string) ([]string, error) {
+	args := splitDockerArgRows(append(append([]string{}, template...), own...))
+	result := append([]string{}, template...)
+	host := map[string]bool{}
+	for i, arg := range args {
+		flag := dockerOptionName(arg)
+		switch flag {
+		case "--ipc", "--pid":
+			if dockerOptionValue(args, i) != "host" {
+				return nil, messages.NewProductError(messages.ErrorPDNVLinkNamespace, flag+" must be host for NVLink IPC", map[string]any{"flag": flag})
+			}
+			host[flag] = true
+		case "--privileged", "--device", "--device-cgroup-rule", "--gpus", "--runtime":
+			if value, stated := inlineDockerOptionValue(arg); flag == "--privileged" && stated && value == "false" {
+				continue
+			}
+			return nil, messages.NewProductError(messages.ErrorPDNVLinkDeviceOverride, flag+" overrides the exclusive NVLink device grant", map[string]any{"flag": flag})
+		}
+	}
+	for _, flag := range []string{"--ipc", "--pid"} {
+		if !host[flag] {
+			result = append(result, flag+"=host")
+		}
+	}
+	return result, nil
 }

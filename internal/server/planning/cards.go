@@ -12,10 +12,11 @@ type Card struct {
 	Index  int
 }
 
-// holdsClaim says the instance holds a claim on its cards, awake or asleep
-// (proto.InstanceClaimsCards). The ledger, the board, the cards and the
-// quota room all charge the same instances.
-func holdsClaim(in *store.Instance) bool { return proto.InstanceClaimsCards(in.State, in.Phase) }
+// A persisted NVLink grant holds the group until the agent confirms cleanup,
+// including when the worker has already reported a terminal state.
+func holdsClaim(in *store.Instance) bool {
+	return in.NVLinkGrantActive || proto.InstanceClaimsCards(in.State, in.Phase)
+}
 
 // InstanceCards are the cards the instances hold a claim on, awake or asleep:
 // the same instances the ledger charges (gpuAllocations).

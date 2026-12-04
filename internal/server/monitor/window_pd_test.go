@@ -37,7 +37,7 @@ func TestPDWindowReadsDecodersPrefillAndGateway(t *testing.T) {
 		PrefillSum:   []tsdb.Series{counter(map[string]string{"deployment": "7"}, 0, 2000, 4)},
 		PrefillCount: []tsdb.Series{counter(map[string]string{"deployment": "7"}, 0, 4, 4)},
 	}
-	narrowed := DecodeWindowSeries(series, instances, &pd)
+	narrowed := DecodeWindowSeries(series, instances, &pd, "")
 	if len(narrowed.Running) != 1 || narrowed.Running[0].Labels["instance"] != "d1" || len(narrowed.PromptTokens) != 1 {
 		t.Fatalf("engine series not narrowed to decoders: %+v", narrowed.Running)
 	}
@@ -118,7 +118,7 @@ func TestPDWindowReadsTheKVTransfer(t *testing.T) {
 		}
 	}
 	pd := build()
-	DecodeWindowSeries(WindowSeries{}, instances, &pd)
+	DecodeWindowSeries(WindowSeries{}, instances, &pd, "")
 	var w Window
 	ComputePDWindow(&w, pd, true)
 	got := w.PD
@@ -128,9 +128,29 @@ func TestPDWindowReadsTheKVTransfer(t *testing.T) {
 		t.Fatalf("transfer = %+v", got)
 	}
 	pd = build()
-	DecodeWindowSeries(WindowSeries{}, instances, &pd)
+	DecodeWindowSeries(WindowSeries{}, instances, &pd, "")
 	ComputePDWindow(&w, pd, false)
 	if w.PD.TransferExposed || w.PD.HasTransfer || w.PD.TransferAvgSec != 0 {
 		t.Fatalf("a mode without transfer metrics = %+v", w.PD)
+	}
+}
+
+func TestPDKVUsageFollowsSelectedRole(t *testing.T) {
+	instances := []InstanceRef{{UUID: "p", Role: rolePrefill}, {UUID: "d", Role: roleDecode}}
+	both := []tsdb.Series{counter(map[string]string{"instance": "d"}, 0.9, 0, 3), counter(map[string]string{"instance": "p"}, 0.3, 0, 3)}
+	for _, tc := range []struct {
+		role   string
+		usages []tsdb.Series
+		want   string
+	}{
+		{"", both, "d"}, {rolePrefill, both, "p"}, {rolePrefill, both[:1], ""},
+	} {
+		out := DecodeWindowSeries(WindowSeries{KVUsage: tc.usages, KVHits: both}, instances, nil, tc.role)
+		if tc.want == "" && len(out.KVUsage) != 0 || tc.want != "" && (len(out.KVUsage) != 1 || out.KVUsage[0].Labels["instance"] != tc.want) {
+			t.Errorf("role %q: occupancy %v", tc.role, out.KVUsage)
+		}
+		if len(out.KVHits) != 1 || out.KVHits[0].Labels["instance"] != "d" {
+			t.Errorf("role %q: hit counters %v", tc.role, out.KVHits)
+		}
 	}
 }

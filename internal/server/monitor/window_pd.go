@@ -164,9 +164,10 @@ func roleUUIDs(instances []InstanceRef, role string) map[string]bool {
 
 // DecodeWindowSeries narrows a PD deployment's engine series to its decode
 // instances, which see each user request exactly once, and returns the
-// prefill instances' waiting gauge for the PD fields. Proxy, GPU and node
+// prefill instances' waiting gauge for the PD fields. KV pool occupancy
+// follows the configured role. Proxy, GPU and node
 // series stay as they are: they describe the deployment as a whole.
-func DecodeWindowSeries(series WindowSeries, instances []InstanceRef, pd *PDSeries) WindowSeries {
+func DecodeWindowSeries(series WindowSeries, instances []InstanceRef, pd *PDSeries, kvUsageRole string) WindowSeries {
 	decode, prefill := roleUUIDs(instances, roleDecode), roleUUIDs(instances, rolePrefill)
 	if pd != nil {
 		pd.PrefillWaiting = splitByRole(series.Waiting, prefill)
@@ -181,7 +182,12 @@ func DecodeWindowSeries(series WindowSeries, instances []InstanceRef, pd *PDSeri
 	}
 	only := func(ss []tsdb.Series) []tsdb.Series { return splitByRole(ss, decode) }
 	series.Running, series.Waiting = only(series.Running), only(series.Waiting)
-	series.KVUsage, series.KVQueries, series.KVHits, series.KVInstant = only(series.KVUsage), only(series.KVQueries), only(series.KVHits), only(series.KVInstant)
+	if kvUsageRole == rolePrefill {
+		series.KVUsage = splitByRole(series.KVUsage, prefill)
+	} else {
+		series.KVUsage = only(series.KVUsage)
+	}
+	series.KVQueries, series.KVHits, series.KVInstant = only(series.KVQueries), only(series.KVHits), only(series.KVInstant)
 	series.PromptTokens, series.GenTokens = only(series.PromptTokens), only(series.GenTokens)
 	series.TTFT, series.TPOT, series.E2E = only(series.TTFT), only(series.TPOT), only(series.E2E)
 	series.QueueTime, series.PrefillTime, series.DecodeTime = only(series.QueueTime), only(series.PrefillTime), only(series.DecodeTime)
@@ -233,7 +239,7 @@ func pdSeriesFor(store tsdb.Store, dep DeploymentRef, instances []InstanceRef, s
 	if err != nil {
 		return nil, err
 	}
-	*series = DecodeWindowSeries(*series, instances, &pd)
+	*series = DecodeWindowSeries(*series, instances, &pd, dep.PDKVUsageRole)
 	return &pd, nil
 }
 

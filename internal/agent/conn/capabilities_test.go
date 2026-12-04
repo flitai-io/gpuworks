@@ -2,6 +2,7 @@ package conn
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
@@ -78,6 +79,21 @@ func TestHelloCapabilitiesNeverInfersUdockerContainerAttach(t *testing.T) {
 	for _, cap := range got {
 		if cap == proto.CapWebtermContainer || cap == proto.CapWebtermContainerUdocker {
 			t.Fatalf("udocker container capability advertised without acceptance probe: %v", got)
+		}
+	}
+}
+
+func TestNVLinkGrantCapabilityRequiresToolkitRuntime(t *testing.T) {
+	for _, c := range []struct {
+		vendor, runtime string
+		want            bool
+	}{
+		{"nvidia", "docker", true}, {"nvidia", "nerdctl", true},
+		{"nvidia", "udocker", false}, {"nvidia", "kube", false}, {"amd", "docker", false},
+	} {
+		caps := helloCapabilitiesForRuntime(capabilityProber{vendor: c.vendor}, c.runtime)
+		if got := slices.Contains(caps, proto.CapNVLinkGroup); got != c.want {
+			t.Errorf("%s/%s: NVLink grant = %t, want %t", c.vendor, c.runtime, got, c.want)
 		}
 	}
 }

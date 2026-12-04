@@ -8,6 +8,9 @@
 
 - 已熟悉普通部署流程，见[部署模型、选卡与解释调度结果](deploy-models.md)。
 - 硬件与引擎符合所选 PD 模式：`vllm-nixl` 面向 NVIDIA 与 AMD，`vllm-ascend-mooncake` 面向昇腾，`vllm-mooncake` 面向海光 DCU（要求 vLLM 0.21 的海光镜像，见[海光 DCU](#海光-dcu)），`sglang-ppu-ipc` 面向 PPU（P、D 必须在同一节点），`sglang-ppu-mooncake`、`vllm-ppu-mooncake` 面向经 RoCE 网卡传 KV 的 PPU（可跨机），`sglang-mooncake` 面向海光 DCU 上的 SGLang（经 RDMA 网卡传 KV，见[海光 SGLang 经 Mooncake RDMA](#海光-sglang-经-mooncake-rdma)，未验证），`sglang-nixl` 面向 NVIDIA 上的 SGLang（经 UCX 传 KV）。
+- NVIDIA SGLang 使用 Mooncake RDMA 时，选择 `sglang-nvidia-mooncake-rdma`。参加部署的节点需要报告已加载的 NVIDIA peer-memory 模块，在同一个 `host_rdma` 计算网络上解析到可路由地址和 HCA。Qwen3-0.6B 的实验模板为 P 和 D 各分配一张卡。确认传输时，一并核对两端的 Mooncake 日志与所选 HCA 的收发字节。
+- NVIDIA 单机模式 `sglang-nvidia-mooncake-nvlink` 使用同一 NVLink 全连接组中的整卡。首个角色预留整个部署的卡，每个 P/D 容器可访问整组设备，并使用 `CUDA_VISIBLE_DEVICES` 选择本角色的计算卡。平台等待最后一个持有者的 Agent 确认容器清理后释放卡组。该模式需要支持整组授权的 Agent、宿主 IPC 和 PID 命名空间；Qwen3-0.6B 模板默认每个角色一张卡。
+  同一管理面调度的其他部署在这组卡上会被拒绝，即使它只申请其中一张。节点离线时预留继续生效，等待 Agent 重连并确认清理。准入检查会等待此前失败实例的清理回执。独立管理面的调度器和宿主机管理员直接启动的进程有各自的资源管理边界。
 - PPU Mooncake 模式：节点在主机 RDMA 参数网络上，并已加载 `alixpu_peermem`（见[PPU 经 RDMA 传 KV](#ppu-经-rdma-传-kv)）。
 - `sglang-mooncake`：P、D 的节点共用一个主机 RDMA 参数网络（单机也一样）。
 - NVIDIA 与海光模式的 P、D 跨机时 KV 走参数网络，可选 RDMA 或以太网；昇腾模式跨机时必须共用加速器 RDMA 或加速器 HCCS 网络，且 prefill 与 decode 所在 NPU 在对应加速器网络上互通。配置与验证见[配置节点网络](configure-networks.md)。
