@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
-  "catalog_version": "2026-12-08.40c5be84",
-  "sha256": "349df69cb0311ee6794420884b3ec452d32b0ec66166963fa376edaf03f565cf",
+  "catalog_version": "2026-12-08.2f5be8f2",
+  "sha256": "5a0cdd2986efde5231a69d14682256aaec66366fdab77c3e5160b6d3b7e5e8fd",
   "series": [
     {
       "name": "Hyperflare · CUDA",
@@ -286,15 +286,15 @@
           "auto_select": "manual"
         },
         {
-          "name": "cuda13.0-strata0.2.24-r2",
-          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2",
+          "name": "cuda13.0-strata0.2.24-r3",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3",
           "engine_version": "0.2.24",
           "framework_version": "13.0",
           "arch": "amd64",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r2"
+            "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3"
           ],
-          "registry_digest": "sha256:5a26bb8f567360f19e6aaa292996e9f8a4c2520f9a54dd8ad814864dd86c87f6",
+          "registry_digest": "sha256:3022f2797c648c7c861a17f1457c13168850967749ca061f43b120ce5a0c778d",
           "auto_select": "manual"
         }
       ]
