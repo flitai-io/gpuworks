@@ -93,6 +93,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.setManagementCookie(w, r, credential, session.AbsoluteExpiresAt)
+	noteCredential(w, auth.SessionRef(session.TokenHash), true)
 	a.usageCounters().Inc(usagereport.KindLogin, "ok")
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": map[string]any{
@@ -117,6 +118,9 @@ func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	if hash, err := a.managementSessionHash(r); err == nil && (len(hashes) == 0 || hashes[0] != hash) {
 		hashes = append(hashes, hash)
+	}
+	if len(hashes) > 0 {
+		noteCredential(w, auth.SessionRef(hashes[0]), false)
 	}
 	for _, hash := range hashes {
 		if a.d.Store == nil {
@@ -192,7 +196,7 @@ func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *sto
 			return auth.Claims{}, nil, auth.ErrInvalidToken
 		}
 	}
-	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin()}, session, nil
+	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin(), TenantID: uint(u.TenantID)}, session, nil
 }
 
 func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
@@ -203,9 +207,19 @@ func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
 	return id.claims, err == nil
 }
 
-func (a *apiHandlers) managementStreamAllowed(r *http.Request, admin bool) bool {
+// managementStreamAllowed authenticates a long-lived stream's request
+// again, as its route's checks did when it opened, and asks the role
+// ceiling for act again with the identity read now; auth.NoAction for a
+// stream that takes none.
+func (a *apiHandlers) managementStreamAllowed(r *http.Request, act auth.Action) bool {
 	id, err := a.authenticateIdentity(r)
-	return err == nil && (!admin || id.claims.Role == "admin")
+	return err == nil && streamMay(id.claims, act)
+}
+
+// streamMay reports whether a stream's caller, re-read, may still take act:
+// always for auth.NoAction, else what the role ceiling says.
+func streamMay(claims auth.Claims, act auth.Action) bool {
+	return act == auth.NoAction || claims.May(act)
 }
 
 // errPlatformTokenOwnerDisabled is authenticateIdentity's answer for a whole
@@ -242,6 +256,7 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 			a.writeManagementAuthError(w, err)
 			return
 		}
+		noteCredential(w, id.credentialRef(), false)
 		if id.token == nil && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if !a.managementOriginAllowed(r) {
 				writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
@@ -259,27 +274,6 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
-}
-
-func (a *apiHandlers) managementAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if a.requireManagementAdmin(w, r) {
-			next.ServeHTTP(w, r)
-		}
-	})
-}
-
-func (a *apiHandlers) requireManagementAdmin(w http.ResponseWriter, r *http.Request) bool {
-	id, err := a.authenticateIdentity(r)
-	if err != nil {
-		a.writeManagementAuthError(w, err)
-		return false
-	}
-	if id.claims.Role != "admin" {
-		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
-		return false
-	}
-	return true
 }
 
 func (a *apiHandlers) managementOriginAllowed(r *http.Request) bool {
@@ -317,6 +311,18 @@ type identity struct {
 	token  *store.PlatformToken
 }
 
+// credentialRef names the credential of id in the logs: a platform token by
+// its prefix, a session by auth.SessionRef; "" for neither.
+func (id identity) credentialRef() string {
+	if id.token != nil {
+		return id.token.Prefix
+	}
+	if id.claims.SessionID != "" {
+		return auth.SessionRef(id.claims.SessionID)
+	}
+	return ""
+}
+
 type identityKey struct{}
 
 // requestToken is the platform token a request authenticated with, or nil
@@ -345,7 +351,7 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			// well be valid. Never an identity either.
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
-		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role}, token: token}, nil
+		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: uint(user.TenantID)}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)
 	return identity{claims: claims}, err
@@ -362,13 +368,6 @@ func sessionOnly(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// canRequestAdminWrite projects the current management identity onto resource
-// action DTOs. Mutation routes still revalidate the identity at execution.
-func canRequestAdminWrite(r *http.Request) bool {
-	id, ok := r.Context().Value(identityKey{}).(identity)
-	return ok && id.claims.Role == "admin" && tokenAllowsWrite(id.token) && !isAssistantRead(r)
 }
 
 func tokenAllowsWrite(t *store.PlatformToken) bool {

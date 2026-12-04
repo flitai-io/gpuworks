@@ -36,6 +36,8 @@ Missing or invalid credentials, or an expired or revoked session, return `401 AU
 
 `JWT` is a historical abbreviation in these tables. It does not mean that only Bearer JWTs are accepted. Routes that use dedicated credentials, such as node connections, are labeled separately.
 
+Every management route also declares an action (`<resource>.<verb>`, such as `nodes.read`); see [Route Actions](#路由的动作) for the full list.
+
 ### Additional Restrictions on Platform API Tokens
 
 Platform tokens operate with the owner's **current role**, further restricted by their own `read` or `write` scope.
@@ -289,7 +291,7 @@ The only account is the administrator created at installation by default. Admini
 | GET | `/api/v1/agent/connect` | WS upgrade entry point for persistent agent connections | Node token (not a management JWT) |
 | GET | `/install.sh` | curl\|sh installation script | None |
 | GET | `/api/v1/healthz` | Health check (control plane): the body of `/healthz`. A control-plane cluster member adds its own answers `live`, `business_ready`, `schedulable` and `entry_candidate` (booleans), and once it has refused business `business_refusals` (the count per refusal code since the process started), with `Cache-Control: no-store`; whether the client accepts gzip does not change these fields | JWT |
-| GET | `/api/v1/readyz` | Business readiness check (no login required, for load balancers and the cluster entry): 200 with the fixed body `{"status":"ready"}` when ready; 503 while the business database cannot be read or the member has not opened business, and in a control-plane cluster also while a member that does not lead has its route to the leader judged down (refusal code `leader_unreachable`); the response carries no settings, identities or counts | None |
+| GET | `/api/v1/readyz` | Business readiness check (no login required, for load balancers and the cluster entry): 200 with the fixed body `{"status":"ready"}` when ready; 503 while the business database cannot be read or the member has not opened business (a setting whose stored value cannot be read does not count: it is reported only by `GET /api/v1/settings` and by the readers of that setting), and in a control-plane cluster also while a member that does not lead has its route to the leader judged down (refusal code `leader_unreachable`); the response carries no settings, identities or counts | None |
 | GET | `/api/v1/peer-transfers` | Peer transfer observations for this management-server process. Optional single `transfer_id`; returns effective relay policy, active relay count, bandwidth waiting count, cumulative results, and bounded runtime observations. Missing observations return an empty list; unavailable capability returns 503, invalid filters 400. Counters measure inner TLS stream bytes, not verified file progress. | JWT |
 | GET | `/healthz` | Health check (no login required, for liveness/load balancing): 200 while the process runs, with the JSON body `{"status":"ok","version":…,"edition":…,"nodes":…,"sessions":…}`, where `nodes` and `sessions` are the number of nodes and of agent connections. The node count is waited for at most 1 second; when it cannot be read (a database error or stall) the answer does not wait and is still 200, with `status`, `version` and `edition` only, never a count of 0. A control-plane cluster member whose business is closed (not open yet, its material eligibility proof lapsed, inside a cluster upgrade window, its business withdrawn, or closed after the request came in) gives the same answer: the two counts are read by the business service, and the member does not give them. Whether business is ready is `/api/v1/readyz` | None |
 | GET | `/api/v1/engines?target_vendor=amd` | Engine parameter dictionary for a target vendor (uses the general profile when `target_vendor` is omitted); the AMD profile describes implementation admission scope, not validation on a specific GPU/ROCm version | JWT |
@@ -592,7 +594,7 @@ A Kubernetes cluster joins as one DaemonSet: an administrator creates the cluste
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/kube/clusters` | List clusters, filterable by `state` (the four values below, comma-separated; other values return 400 `LIST_FILTER_INVALID`; `valid` and `invalid` are an account's states and hold for no entry, so a list asking for them is empty, which lets one filter go to both the accounts and the entries): `{items:[{id,uuid,name,namespace,server_url,agent_image,agent_image_source,effective_agent_image,vendors,node_selector,runtime_class,image_pull_secret,containerd_socket,state_dir,api_server,engine_ports,idle_return_seconds,priority,allow_preemption,cluster_uid,stalled,revoked,state,category,resources,node_count,created_at,pool_ids,namespace_shared_with,can_apply,can_remove,operation_blocked?,apply_command?,verify_command?,remove_commands?,source?:{provider_id,provider_name,provider_kind,cluster_id}}], total}`; `apply_command` contains the connect token and is returned only to administrators, and **never when the AI assistant reads this endpoint**; `verify_command` is the command that checks the agent pods node by node after an apply (`curl -fsSL '<server>/kube/check.sh?token=…' | bash`), likewise carries the connect token, is returned only to administrators and never to the AI assistant, and is no longer given once the token is revoked; an entry has no vendor: `vendors` counts the joined nodes by vendor, `[{vendor,nodes}]` (most nodes first; an empty `vendor` means nodes that reported no cards), each agent detecting its own node's vendor; `remove_commands` (administrators only, also for revoked entries) are the kubectl commands that remove the entry's agents from the cluster, to run in order: delete the DaemonSet (`kubectl -n <namespace> delete daemonset gpuworks-agent --ignore-not-found --wait`), the ClusterRoleBinding `gpuworks-agent-<namespace>`, the ClusterRole `gpuworks-agent-<namespace>`, the PriorityClass `gpuworks-inference-<namespace>`, and the namespace, all with `--ignore-not-found`, and none needs the connect token; `source` appears only for clusters connected from a cloud account's cluster; `namespace_shared_with` names the other entries that use the same namespace and may be of the same cluster (sorted; an entry no node has joined yet counts, entries known to be of different clusters do not); in one cluster the one applied later takes over the other's agents, and the console warns about it; `pool_ids` are the cloud node pool IDs a cloud entry uses (ascending, an empty array for a manual entry, kept after the cloud account is deleted); `cluster_uid` is empty until the first node joins; `idle_return_seconds` of -1 means borrowed cards are never returned; `agent_image_source` is the registry the entry pulls the published agent image from (`dockerhub`, `swr`, `quay`), and `effective_agent_image` is the image the manifest actually names (`agent_image` when that is set); `stalled` is computed by the server: no node has joined, the cluster is not revoked and it is older than `stalled_after_seconds` of `GET /kube/defaults`, so a client suggests troubleshooting; `state` is where the entry stands, the one value a client shows and filters by, decided in this order: `revoked` (the token is revoked), `stalled` (as above), `pending` (no node has joined yet), `active` (a node has joined); `category` is `kubernetes` and `resources` is `[{type:"kubernetes"}]`, the Kubernetes item of `categories` in `GET /providers/kinds`, which an entry connected on its own is listed under among the external platforms; `can_apply` and `can_remove` say whether the server can apply the manifest to the source cluster or delete it from there, and `operation_blocked` says why not: `no_source` (an entry made by hand, so the server has no way into the cluster), `private_api` (the cloud says the cluster's API server has no public address, so `kubectl apply` must run from inside the cluster's network; not decided while the cloud account cannot be asked, the operation itself then reports the failure), `revoked` (the token is revoked: only applying is refused, removing still works). The server keeps the cloud's cluster listing for 1 minute, so polling the list does not call the cloud API each time | JWT |
+| GET | `/api/v1/kube/clusters` | List clusters, filterable by `state` (the four values below, comma-separated; other values return 400 `LIST_FILTER_INVALID`; `valid` and `invalid` are an account's states and hold for no entry, so a list asking for them is empty, which lets one filter go to both the accounts and the entries): `{items:[{id,uuid,name,namespace,server_url,agent_image,agent_image_source,effective_agent_image,vendors,node_selector,runtime_class,image_pull_secret,containerd_socket,state_dir,api_server,engine_ports,idle_return_seconds,priority,allow_preemption,cluster_uid,stalled,revoked,state,category,resources,node_count,created_at,pool_ids,namespace_shared_with,can_apply,can_remove,operation_blocked?,apply_command?,verify_command?,remove_commands?,source?:{provider_id,provider_name,provider_kind,cluster_id}}], total}`; `apply_command` contains the connect token and is returned only to administrators, and **never when the AI assistant reads this endpoint**; `verify_command` is the command that checks the agent pods node by node after an apply (`curl -fsSL '<server>/kube/check.sh?token=…' \| bash`), likewise carries the connect token, is returned only to administrators and never to the AI assistant, and is no longer given once the token is revoked; an entry has no vendor: `vendors` counts the joined nodes by vendor, `[{vendor,nodes}]` (most nodes first; an empty `vendor` means nodes that reported no cards), each agent detecting its own node's vendor; `remove_commands` (administrators only, also for revoked entries) are the kubectl commands that remove the entry's agents from the cluster, to run in order: delete the DaemonSet (`kubectl -n <namespace> delete daemonset gpuworks-agent --ignore-not-found --wait`), the ClusterRoleBinding `gpuworks-agent-<namespace>`, the ClusterRole `gpuworks-agent-<namespace>`, the PriorityClass `gpuworks-inference-<namespace>`, and the namespace, all with `--ignore-not-found`, and none needs the connect token; `source` appears only for clusters connected from a cloud account's cluster; `namespace_shared_with` names the other entries that use the same namespace and may be of the same cluster (sorted; an entry no node has joined yet counts, entries known to be of different clusters do not); in one cluster the one applied later takes over the other's agents, and the console warns about it; `pool_ids` are the cloud node pool IDs a cloud entry uses (ascending, an empty array for a manual entry, kept after the cloud account is deleted); `cluster_uid` is empty until the first node joins; `idle_return_seconds` of -1 means borrowed cards are never returned; `agent_image_source` is the registry the entry pulls the published agent image from (`dockerhub`, `swr`, `quay`), and `effective_agent_image` is the image the manifest actually names (`agent_image` when that is set); `stalled` is computed by the server: no node has joined, the cluster is not revoked and it is older than `stalled_after_seconds` of `GET /kube/defaults`, so a client suggests troubleshooting; `state` is where the entry stands, the one value a client shows and filters by, decided in this order: `revoked` (the token is revoked), `stalled` (as above), `pending` (no node has joined yet), `active` (a node has joined); `category` is `kubernetes` and `resources` is `[{type:"kubernetes"}]`, the Kubernetes item of `categories` in `GET /providers/kinds`, which an entry connected on its own is listed under among the external platforms; `can_apply` and `can_remove` say whether the server can apply the manifest to the source cluster or delete it from there, and `operation_blocked` says why not: `no_source` (an entry made by hand, so the server has no way into the cluster), `private_api` (the cloud says the cluster's API server has no public address, so `kubectl apply` must run from inside the cluster's network; not decided while the cloud account cannot be asked, the operation itself then reports the failure), `revoked` (the token is revoked: only applying is refused, removing still works). The server keeps the cloud's cluster listing for 1 minute, so polling the list does not call the cloud API each time | JWT |
 | GET | `/api/v1/kube/defaults` | The dictionary the cluster form needs: `{namespace, state_dir, engine_ports, idle_return_seconds, idle_return_keep (-1, the idle_return_seconds value that means never return), agent_image, stalled_after_seconds, agent_image_source, agent_image_sources:[{id, image}], priority, priority_max, allow_preemption, check_codes:{precheck:[], verify:[]}}`; `check_codes` are the codes the two check scripts (the pre-check and the check after an apply) print, in the order a client explains them: `OK`, `IMAGE_PULL_FAILED`, `SERVER_UNREACHABLE` (pre-check only), `PULL_SECRET_MISSING` (pre-check only), `NO_NODE_SELECTED`, `NOT_SCHEDULED`, `POD_CREATE_FAILED`, `CONTAINER_FAILED`, `STILL_STARTING`, `DAEMONSET_MISSING` (check after an apply only), `APPLY_FAILED` (pre-check only), `KUBECTL_MISSING`, `KUBECTL_FAILED`; `priority` is the priority a create request that omits it takes (10000), from 0 to `priority_max`, and `allow_preemption` defaults to false; `agent_image` is the image in the default registry (`agent_image_source`, Huawei Cloud SWR) at the current runtime revision, and `agent_image_sources` lists every registry the agent image is published to (the default first) with its image; `namespace`, `state_dir`, `engine_ports`, `idle_return_seconds` and `agent_image` are the values the server takes when a create request omits the field; a client shows them only as hints and leaves the field empty; the dictionary has no vendor (an entry has none; a RuntimeClass affects only NVIDIA instance Pods, and other vendors' devices come through the agent's own device plugin and ignore it) | JWT |
 | POST | `/api/v1/kube/clusters` | Create a cluster: `{name, server_url, namespace?(gpuworks-system), agent_image?(your own image; left empty, nothing is stored and the manifest is rendered with the image at the current runtime revision in the `agent_image_source` registry), agent_image_source?(dockerhub\|swr\|quay; when omitted, Huawei Cloud SWR for a new manual entry (persisted as swr; historical blank sources retain Docker Hub semantics), and for a cloud entry by the cluster's region: swr in Alibaba Cloud's mainland China regions, dockerhub elsewhere; other values return 400), node_selector?("k=v,k2=v2"), runtime_class?(affects only NVIDIA instance Pods; empty means each node decides: use the nvidia RuntimeClass if it exists, otherwise the default runtime), image_pull_secret?(name of a docker-registry Secret in the namespace used to pull the agent image; empty means none), containerd_socket?(empty means the agent finds it itself), state_dir?(/opt/gpuworks), api_server?("https://host:port"; empty means the cluster's kubernetes Service), engine_ports?(40000-42767), idle_return_seconds?(60), priority?(10000, 0 to 1000000000: the PriorityClass value of the hold and instance Pods), allow_preemption?(false: the PriorityClass says preemptionPolicy: Never), provider_id?, provider_cluster_id?, provider_pool_ids?(give provider_id and provider_cluster_id together to connect from this cluster of a cloud account; see GET /providers/{id}/clusters; `provider_pool_ids` is then required and names the cluster's GPU node pools the entry uses, one or several, of any vendor, and `node_selector` may no longer be given; a manual entry gives none of the three and keeps the free-form `node_selector`)}`; returns 201. Unusable parameters return 400 `KUBE_CLUSTER_INVALID` (`field`, `reason`; also for a node pool that does not exist or none chosen; an entry has no vendor, so node pools may be of any vendor), a duplicate name returns 409 `KUBE_CLUSTER_NAME_TAKEN`, and a source cluster that already has an entry returns 409 `KUBE_CLUSTER_SOURCE_TAKEN` (`cluster`; a cluster has one entry, so edit its node pools to use more of them). On creation the server checks the node pools against the cloud provider, and a cloud error returns 424 | JWT(admin) |
 | POST | `/api/v1/kube/precheck` | The pre-check script before connecting: `{server_url, namespace?, agent_image?, agent_image_source?, node_selector?, image_pull_secret?}`; omitted fields take the defaults of a new entry made by hand (as for `POST /kube/clusters`). Returns `{script, file_name("gpuworks-precheck.sh"), image, server}`: `image` is the agent image every selected node pulls, `server` the `host:port` they dial (80 for http and 443 for https when the URL names no port). The script runs with bash on a machine where kubectl reaches the cluster: it starts a temporary DaemonSet `gpuworks-precheck` on the nodes that would join (the agents' node selection, tolerations, pull secret, host network and DNS, no privilege) and prints one line per node, “node code detail” (the codes are `check_codes.precheck` of `GET /kube/defaults`); it exits 0 when every node passed and deletes what it created when it ends. Nothing is stored and the script carries no connect token; cloud entries that select nodes by node pool are not supported. Unusable parameters return 400 `KUBE_CLUSTER_INVALID` (`field`: `server_url`, `node_selector`, `image_pull_secret`, `agent_image_source`, otherwise `manifest`) | JWT(admin) |
@@ -626,7 +628,7 @@ A Slurm cluster joins through one health check: an administrator creates the clu
 | POST | `/api/v1/slurm/clusters/{uuid}/remove` | The platform runs one of the two uninstall steps on the Slurm manager node, under the same conditions as apply (a revoked entry may be removed): `{"step":"uninstall_agents"}` makes every node's check script uninstall its agent on its next run and returns `wait_seconds` (one health-check interval) and `next_step: "remove_check"`; after that wait `{"step":"remove_check"}` restores slurm.conf and runs `scontrol reconfigure` (`status: "noop"` when there was nothing to restore). Returns `{step, status, manager_instance, wait_seconds, next_step?, cluster}`; an unknown `step` is 400 `SLURM_CLUSTER_INVALID`; failures as for apply | JWT(admin) |
 | GET | `/slurm/setup.sh?token=` | The setup script the Slurm manager node runs, by enrollment token (`text/x-shellscript`; options `--remove`, `--uninstall-agents`, `--interval N`, `--check` (only checks and changes nothing, prints the same `GWKS_SLURM` markers with `status=plan` in place of `status=ok`, plus `install_mode`, `distribute_plan` and `conf_comment`, ending `step=done mode=check`; not combinable with `--remove` or `--uninstall-agents`); every step prints one `GWKS_SLURM key=value` marker line). An unknown token is 404; a revoked token still serves it (uninstalling needs it). The platform's own run on a cloud cluster's Slurm manager node uses `?once=<code>` instead (one-time, see apply); an unknown, spent or expired code is 404 | enrollment token / one-time code |
 | GET | `/slurm/check.sh?token=` | The check script, by enrollment token (setup also writes it to the script directory); it carries no token: setup writes the token to a `token` file in the script directory (readable by root only) and the check script reads it; as above | enrollment token |
-| GET | `/slurm/token-status?token=` | The one question the check script asks before it installs an agent: `{"status":"active"|"revoked"|"unknown"}`, nothing else; a revoked token installs no new agent (agents already enrolled keep running) | enrollment token |
+| GET | `/slurm/token-status?token=` | The one question the check script asks before it installs an agent: `{"status":"active"\|"revoked"\|"unknown"}`, nothing else; a revoked token installs no new agent (agents already enrolled keep running) | enrollment token |
 | POST | `/api/v1/slurm/enroll` | The agent trades `{token, slurm_cluster_name, node_name}` for a node token: returns `{node_uuid, node_token, settings:{sbatch_args,idle_return_seconds,pending_timeout_seconds,account_user}}`. The same Slurm node of the same entry always gets the same node; the token binds `slurm_cluster_name` on first use and any other Slurm cluster is 403 `SLURM_ENROLL_REFUSED` (`params.reason: other_cluster`); an unknown or revoked token is 403 (`unknown_token`); a node another entry of the same Slurm cluster holds (seen within 15 minutes) is 403 (`node_taken`, `params.entry` names the holder); a new node an enrollment guard refuses is 403 (`enrollment_refused`, `params.refusal_code` is the guard's code; the agent does not fall back to a saved identity, asks again at most once a minute and joins once there is room; a node that already joined does not pass the guard when it enrolls again) | enrollment token |
 | POST | `/api/v1/slurm/gpu-nodes` | An enrolled agent reports its Slurm cluster's nodes (`sinfo -a`, hidden partitions included): `{digest, state_digest, nodes?:[{name,listed_only?,state,reason?,gpus}]}`, with the node's own token (`Authorization: Bearer`). `digest` is a digest of the membership (node names, whether each is a GPU node, GPU counts), `state_digest` of the GPU nodes' states and reasons; a `listed_only` node has no `gpu` GRES and is kept by name alone (so that "no longer listed" means "left the cluster"; it is not counted as a GPU node). The server remembers the two digests it last stored per entry and answers with the settings alone when both repeat, without reading the database; when one differs (and the entry's list was not written within the last minute) it answers `need_nodes: true` and the agent reports again with `nodes` (an empty array means the cluster has no nodes). Only a changed membership replaces the table; when just states or reasons changed, only the changed rows are updated, and nothing is written when none did. Returns `{need_nodes, settings}`; a token that is not a Slurm node's is 401 | node token |
 
@@ -634,7 +636,7 @@ A Slurm cluster joins through one health check: an administrator creates the clu
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/models` | List models; supports `page`/`page_size`, `q`, `source` (`huggingface/modelscope/url/local`), `operation`, and `source_id`. The last three accept comma-separated values; `source_id` uses case-insensitive whole-value matching. `sort` accepts `name/source/source_id/published_at/created_at/weight/presence`. Paginated responses return a `presence{ready_nodes,cached_nodes,ready_storages,in_flight,in_flight_percent,failed}` presence summary and a `summary` for all models; query model details for per-location information. See [List Filtering and Presence Summary](#列表筛选与就位汇总) | JWT |
+| GET | `/api/v1/models` | List models; supports `page`/`page_size`, `q`, `source` (`huggingface/modelscope/url/local`), `operation`, and `source_id`. The last three accept comma-separated values; `source_id` uses case-insensitive whole-value matching. `sort` accepts `name/source/source_id/published_at/created_at/weight/presence`. Paginated responses return a `presence{ready_nodes,cached_nodes,ready_storages,in_flight,in_flight_percent,failed}` presence summary and a `summary` for all models; query model details for per-location information; `batch_delete_limit` is the most models one batch deletion deletes, and `batch_delete_filter_selectable` says whether the current filter results (`total` of them) can be deleted in one batch (more than 0 and no more than the limit), which the console reads to offer "select all filter results". See [List Filtering and Presence Summary](#列表筛选与就位汇总) | JWT |
 | GET | `/api/v1/models/presence?ids=1,2` | Read only the requested models' presence summaries for download progress. `ids` is required: comma-separated positive integers, at most 200 entries, deduplicated. Returns an object keyed by model ID, with the same fields as list `presence`. Known models with no copies have zero counters; unknown/deleted IDs are omitted. Invalid, empty or excessive input returns 400; storage read failure returns 500. Progress events refresh current-page summaries; state/model changes still refresh the list | JWT |
 | POST | `/api/v1/models` | Register a model from a public repository (HF/ModelScope). When the source site answers that it has no such repository or revision, returns 422 `MODEL_REPO_NOT_FOUND` / `MODEL_REVISION_NOT_FOUND` and registers nothing; with `force: true` in the body it registers anyway. A site that is unreachable, refuses access (401/403), or whose 404 comes only from a mirror does not block registration (201); `metadata_notice` says why. When a model with the same source, source ID (case-insensitive), revision and subfolder is already registered, returns 409 `MODEL_ALREADY_REGISTERED` with the existing model in `params.id` and `params.name`, and leaves it unchanged; without a revision, the commit the site pins decides | JWT |
 | POST | `/api/v1/models/preview-url` | Preview an HTTP model directory (`url`); requires an http/https URL with a hostname and no embedded credentials. Invalid URLs return 400 `MODEL_SOURCE_URL_INVALID`; valid but unreadable directories return 502 `HTTP_DIRECTORY_UNREACHABLE` | JWT |
@@ -645,6 +647,7 @@ A Slurm cluster joins through one health check: an administrator creates the clu
 | GET | `/api/v1/models/{id}` | Get model details | JWT |
 | PATCH | `/api/v1/models/{id}` | Change the source ID of a local / HTTP-directory model (`{"source_id"}`; `source_id_editable` in the details says whether it can be changed). A public-repository model returns 400 `MODEL_SOURCE_ID_FIXED`, a name another model already has returns 409 `MODEL_SOURCE_ID_TAKEN`, and an in-progress copy, download, or removal returns 409 `MODEL_TRANSFER_ACTIVE`. Existing copies keep their paths | JWT |
 | DELETE | `/api/v1/models/{id}` | Delete a model. When deployments reference it the answer is 409 `MODEL_IN_USE`, with `params.deployments` listing each `{id, name, state, instances}` and `deletable_with_deployments` saying whether all of them are stopped with no instance row left (a stopped or failed row still there means teardown or a resource release is not done); then `?delete_stopped_deployments=true` deletes those deployments together with the model in one transaction, and a running one still refuses the whole deletion | JWT(admin) |
+| POST | `/api/v1/models/batch-delete` | Delete models in a batch (rules in [Rules for Batch Operations](../dev/batch-operations.md)). The body gives either `ids` (the selection or the current page) or `filter` (the current filter results: `{q, source[], operation[], source_id[]}`, meaning what the query parameters of `GET /api/v1/models` mean); `filter` must come with `expected_total`, the count the user confirmed, and when the server evaluates it again to another count the answer is 409 `BATCH_SELECTION_CHANGED` (`params.expected`, `params.matched`) and no model is deleted. Optional `delete_stopped_deployments` means what it does for a single delete. An empty scope is 400 `BATCH_SELECTION_EMPTY`; more than `batch_delete_limit` (200) is 400 `BATCH_SELECTION_TOO_LARGE` (`params.limit`, `params.count`); a malformed scope is 400 `FIELD_INVALID`. Each model follows the single delete's semantics; all are deleted in one transaction, each under its own savepoint, so a refused model does not affect the others. Returns 200 `{total, deleted, not_found, failed, items[]}`, `items` in ascending id order, each `{id, name?, status, code?, params?, message?, deleted_deployments?}`: `status` is `deleted`, `not_found` (already gone, not a failure) or `failed`; a failed item's `code` and `params` are the ones the single `DELETE` answers for the same cause (such as `MODEL_IN_USE` with its `deployments` and `deletable_with_deployments`; a cause the single delete answers with 409 `CONFLICT`, such as an unconfirmed cache deletion, is `CONFLICT` on the item too, with the same English `message`). A failed database write answers the whole batch 500, with nothing deleted | JWT(admin) |
 | POST | `/api/v1/models/{id}/metadata/refresh` | Fetch model metadata again (config/README/logo). When nothing was read, the error is what the source site answered: 404 `MODEL_REPO_NOT_FOUND` / `MODEL_REVISION_NOT_FOUND`, 403 `MODEL_REPO_ACCESS_DENIED` (`params.host`, `params.repo`, and `params.status` are the site and its HTTP status); when the site gave no answer about the repository, 502 `MODEL_METADATA_UNREACHABLE` or `MODEL_METADATA_FORBIDDEN` | JWT |
 | POST | `/api/v1/models/{id}/download` | Start a public repository download: `storage_id` selects the storage (defaults to the default storage when omitted). For local storage, also provide `node_uuid` or `node_uuids`; for shared storage, one writer node downloads the model once | JWT |
 | POST | `/api/v1/models/{id}/download/cancel` | Cancel a model download in a specified storage (`storage_id`; local storage also requires `node_uuid`); retain downloaded data for retry | JWT |
@@ -858,7 +861,7 @@ This endpoint does not check whether a user spec with the same name already exis
 | GET | `/api/v1/deployments` | List deployments; with `page`/`page_size`, returns paginated list columns, without them every matching deployment object; either way it filters by `q`/`state`, and an unknown `state` is 400 `LIST_FILTER_INVALID` (see “Error and Response Conventions”). `state` includes `sleeping`/`asleep`, and rows also carry `asleep_replicas` and `sleep_level`; see [Deployment Sleep State](#部署的睡眠状态stateasleep_replicassleep_level) | JWT |
 | GET | `/api/v1/routing-policies` | Get server-provided multi-replica routing policies and localized descriptions | JWT |
 | POST | `/api/v1/deployments/preflight` | Run preflight checks for multi-node inference deployment (rank assignment and network probing). Request `{node_uuids, port?, master_addr?, bandwidth?, seconds?}`; returns `{ok, pairs}`, where each directed node pair is a check result: `id` is `node_pair`, `status` is `pass` or `fail`, `code` is `PREFLIGHT_PAIR_REACHABLE`, `PREFLIGHT_PAIR_UNREACHABLE`, `PREFLIGHT_LISTENER_FAILED`, `PREFLIGHT_PROBE_FAILED`, or `PREFLIGHT_BANDWIDTH_NOT_MEASURED`, `params` holds `source`, `target`, and `address` (plus `port` for a listener failure), and `message` is the English fallback; also `source_uuid`, `target_uuid`, `target`, `reachable`, `rtt_ms_p50`, `rtt_ms_p99`, `gbps`, `bandwidth_tested`, `bytes_sent`, `bytes_received`, and `duration_seconds`. `evidence` and `bandwidth_evidence` are the agent's or RPC's own words, kept only as evidence. `ok` is false when any pair is `fail` | JWT |
-| POST | `/api/v1/deployments` | Create a deployment (`model_source` contains only `{storage_id, provider}`: where to store the model and which provider's weights to run; it does not accept an image acquisition method. `placement.pd` specifies a PD disaggregated deployment; see below). Returns 409 `SERVED_NAME_IN_USE` if the served model name is occupied by a deployment that is not being deleted; `params` includes `served_name`, `deployment`, and `deployment_id`. When omitted, the name defaults to the model name and undergoes the same validation | JWT |
+| POST | `/api/v1/deployments` | Create a deployment (`model_source` contains only `{storage_id, provider}`: where to store the model and which provider's weights to run; it does not accept an image acquisition method. `placement.pd` specifies a PD disaggregated deployment; see below). Returns 409 `SERVED_NAME_IN_USE` if the served model name is occupied by a deployment that is not being deleted; `params` includes `served_name`, `deployment`, and `deployment_id`. When omitted, the name defaults to the model name and undergoes the same validation. The response may carry `warnings` (code plus params; they do not block the create): the same image advisories evaluate gives for the same nodes, such as `IMAGE_DRIVER_COMPATIBILITY` when a node's driver is below what the image asks for, and the dGPU startup memory advisory `DGPU_STARTUP_MEMORY`, so a caller that creates without evaluating first sees them too | JWT |
 | GET | `/api/v1/deployments/{id}/candidates` | Query the candidate pool for the next replica; `status` is `room/busy/unmet/cordoned/offline`. Supports `offset` and `limit` (1–200, default 50). Returns overall `counts`, `unmet_by_key`, and one page of `items`; `room` does not guarantee that the model fits. Check the deployment's `placement_status` as well. See [Query the Candidate Pool](#候选池查询) | JWT |
 | GET | `/api/v1/deployments/{id}/draft` | Read the deployment back as the request that creates it (`deployment`), with `revision` and the non-editable fields `locked`. The deploy page fills its edit and "Clone and modify" forms from it. See [Edit a Deployment](#编辑部署) | JWT |
 | PUT | `/api/v1/deployments/{id}` | Edit a deployment: submit the modified draft with `base_revision`; `?dry_run=1` returns only the change plan. Launch configuration changes replace instances according to `apply` (`rolling`/`all`/`none`). See [Edit a Deployment](#编辑部署) | JWT |
@@ -1111,7 +1114,7 @@ This endpoint does not simulate placement. Whether nodes that "appear to have fr
 {"deployment": {...}, "base_revision": "...", "apply": "rolling", "start": false, "wake": false}
 ```
 
-`deployment` is the modified draft. A `locked` field, when stated, must match the draft (omitted means unchanged); otherwise the response is 400 `DEPLOYMENT_FIELD_NOT_EDITABLE` (`params.field`). Other fields are validated by the create rules (parameter dictionary, node requirements, health checks, the "never fits" check `DEPLOYMENT_NEVER_FITS`, and so on). A single-node deployment whose edited replica count exceeds what its pinned whole cards hold at once is refused with 400 `PINNED_GPUS_TOO_FEW`; an edit that changes none of the cards, the parallelism, the node or the dGPU quota and does not raise the replica count (only lowering replicas, for example) is not subject to it. While the yield policy is not `never`, `sleepable` cannot be turned off (yielding is sleeping): 400 `YIELD_POLICY_NEEDS_SLEEP` (`params.policy`); set the policy back to `never` with `PUT /deployments/{id}/yield-policy` first. A sleepable edit is checked for host memory as a create is, on every node the edited deployment runs on (for a single-node deployment, the node it is pinned to or runs on, plus the nodes its replicas run on): on a Hygon node that cannot back the sleep pool it returns 409 `SLEEP_HOST_BACKING_INSUFFICIENT`. A deployment that is already sleep-capable, stays on its nodes and does not grow its share per card (`gpu_memory_utilization`, `vram_limit_gib`, the cards it may take) is not checked again, since its own engine already holds that memory; moving it to another node or growing its share is checked. A stopped deployment has no engine holding that memory, so an edit with `start` is checked as `POST /deployments/{id}/start` is.
+`deployment` is the modified draft. A `locked` field, when stated, must match the draft (omitted means unchanged); otherwise the response is 400 `DEPLOYMENT_FIELD_NOT_EDITABLE` (`params.field`). Other fields are validated by the create rules (parameter dictionary, node requirements, health checks, the "never fits" check `DEPLOYMENT_NEVER_FITS`, and so on). A new multi-node deployment has exactly one replica (`DISTRIBUTED_REPLICA_COUNT`), and more are added with [Replica Adjustment for Regular Deployments](#普通部署的副本调整); an edit of such a deployment keeps the replica count it has and is not refused for having more than one, and neither is the edit preview (`POST /evaluate` with `deployment_id`). A single-node deployment whose edited replica count exceeds what its pinned whole cards hold at once is refused with 400 `PINNED_GPUS_TOO_FEW`; an edit that changes none of the cards, the parallelism, the node or the dGPU quota and does not raise the replica count (only lowering replicas, for example) is not subject to it. While the yield policy is not `never`, `sleepable` cannot be turned off (yielding is sleeping): 400 `YIELD_POLICY_NEEDS_SLEEP` (`params.policy`); set the policy back to `never` with `PUT /deployments/{id}/yield-policy` first. A sleepable edit is checked for host memory as a create is, on every node the edited deployment runs on (for a single-node deployment, the node it is pinned to or runs on, plus the nodes its replicas run on): on a Hygon node that cannot back the sleep pool it returns 409 `SLEEP_HOST_BACKING_INSUFFICIENT`. A deployment that is already sleep-capable, stays on its nodes and does not grow its share per card (`gpu_memory_utilization`, `vram_limit_gib`, the cards it may take) is not checked again, since its own engine already holds that memory; moving it to another node or growing its share is checked. A stopped deployment has no engine holding that memory, so an edit with `start` is checked as `POST /deployments/{id}/start` is.
 
 The launch configuration starts from the configuration the deployment stores and does not reapply the template: values sent back unchanged from the draft stay as they are, and only changed values are checked against the parameter dictionary's ranges. Template changes made after the deployment are not brought in by an edit, and dictionary defaults the deployment never had are not added.
 
@@ -1577,7 +1580,7 @@ For **single-node deployments**, submit the replica count: `{"replicas":N,"remov
 | `node_requirements` | Node requirements: `{"<key>": ["<value>", …]}`. Multiple values for one key mean "any of these"; different keys must "all match." Keys can be node labels or system labels (see "Node Labels" above). Any key in the reserved domain other than the eight system keys is rejected (a misspelled key does not silently match 0 nodes). `gpuworks.ai/vendor` can have only one value; network key values are network IDs or `management`. Multi-node and PD deployments list nodes per rank and do not accept `gpuworks.ai/node`. Errors: `NODE_REQUIREMENTS_INVALID`; selected nodes do not meet requirements: `NODE_REQUIREMENTS_UNMET` (`params.detail` identifies the key) |
 | `yield_policy` | The yield policy, an object shaped like the body of `PUT /deployments/{id}/yield-policy` (`policy` plus parameters); when omitted it is `never`. A policy other than `never` requires `sleepable`, and a policy other than `never` also a single-node deployment, otherwise 400 `YIELD_POLICY_INVALID` / `SLEEP_NOT_ENABLED` / `YIELD_POLICY_SHAPE`. Evaluation computes placement from it: while a deployment that shares cards by yield policy is asleep, deployments it does not share with still count it at full usage |
 | `placement_strategy` | `spread` or `binpack`, saved with the deployment; other values return `PLACEMENT_STRATEGY_INVALID`. When omitted it is `spread` for single-node and `binpack` for multi-node and PD (automatic or manual) |
-| `placement.gpus`, `placement.tp`, `placement.pp` | Explicit physical GPU indexes; TP and PP are parallelism for the entire deployment (TP × PP ÷ `nnodes` GPUs per node, which must divide evenly). `placement` takes only `gpus`, `gpu_indexes` (the spelling an older client echoes a plan back in, which is not the operator's card choice), `tp`, `pp`, `pd` and `units`; any other key (such as `placement.nnodes`) is answered 400 `REQUEST_FIELD_UNKNOWN`. `tp` and `pp` are integers (a fraction or a string is answered 400 `REQUEST_FIELD_TYPE`, `params.expected` `integer` or `number`), at least 1 when stated, and a GPU index is at least 0; otherwise 400 `PLACEMENT_NUMBER_INVALID` (`params.field`, `value`, `minimum`; the evaluation puts it on that field), never read as omitted. A card stated twice in one list (`placement.gpus`, `gpu_indexes`, or one rank's `gpus` in a multi-node or PD unit) is answered 400 `PLACEMENT_GPU_DUPLICATE` (`params.field` the path of the second statement, `params.gpu` the card); a stored row that repeats a card reads it once. With a stated TP and cards pinned by a manual placement (an automatic placement's cards are the scheduler's pick and pin nothing; PD roles follow the PD rules), the degrees must fit the pinned cards, otherwise 400 `PLACEMENT_PARALLEL_CARDS_MISMATCH` (`params.field` is `placement.tp`, with `tp`, `pp`, `dp` (the launch configuration's data parallel degree, 1 when unstated), `gpus` (cards pinned per node), `nnodes`, `required` (TP×PP×DP) and `pinned` (pinned cards in all)): across nodes TP×PP×DP must equal the cards pinned per node × `nnodes`, every pinned card running one rank; on one node the pinned cards are a pool the replicas take their cards from, not a reservation: one replica's TP×PP×DP must not exceed them, a spare pinned card is allowed, and how many replicas the pool holds is judged by `PINNED_GPUS_TOO_FEW`. The evaluation, the create and an edit that changes the placement or the launch configuration judge the same rule. TP and PP are stated in `placement`: `quick_params.tensor_parallel_size` and `quick_params.pipeline_parallel_size` are answered 400 `REQUEST_FIELD_MISPLACED` (`params.field` the key's path, `params.use` `placement.tp` / `placement.pp`). If TP or PP is omitted for a manually placed multi-node deployment that pins cards, it is derived from them (the cards pinned per node × `nnodes`); if it pins none, the platform tries layouts against the model and the cards currently free on each node and recommends the fewest cards that fit, trying 1, 2, 4, 8 cards per node and then every card a node has, or every count per node that gives a stated TP: at equal size one pipeline stage per node is preferred, a template placement preference comes first when present, and layouts whose KV estimate cannot hold the context rank last. When no layout fits, both evaluation and creation return `DISTRIBUTED_PARALLELISM_UNAVAILABLE` (`params.node` names the refusing node; `params.reason` is a scheduler reason code or `no_layout`, with that reason's own params in `params.reason_params`; evaluation attaches it to the blank TP or PP) instead of waiting for cards. When the model weight size is unknown, the default applies: one pipeline stage per node, with TP set to the smallest GPU count among the selected nodes. When both TP and PP are given, the fixed layout is validated and may wait for cards. Effective values are written back to placement. If TP is omitted for single-node deployment, the scheduler selects a GPU count that is an integer multiple of PP (TP = GPU count ÷ PP). Automatic placement also selects nodes according to the supplied TP and PP. Evaluation returns the effective values in `parallelism` (`tp`, `pp`, `nodes`, `gpus_per_node`); `form_values.tp/pp` does not echo the degrees a manual multi-node recommendation left blank; `acquisition.nodes` in multi-node evaluation and manual placement provides acquisition estimates for each node |
+| `placement.gpus`, `placement.tp`, `placement.pp` | Explicit physical GPU indexes; TP and PP are parallelism for the entire deployment (TP × PP ÷ `nnodes` GPUs per node, which must divide evenly). `placement` takes only `gpus`, `gpu_indexes` (the spelling an older client echoes a plan back in, which is not the operator's card choice), `tp`, `pp`, `pd` and `units`; any other key (such as `placement.nnodes`) is answered 400 `REQUEST_FIELD_UNKNOWN`. `tp` and `pp` are integers (a fraction or a string is answered 400 `REQUEST_FIELD_TYPE`, `params.expected` `integer` or `number`), at least 1 when stated, and a GPU index is at least 0; otherwise 400 `PLACEMENT_NUMBER_INVALID` (`params.field`, `value`, `minimum`; the evaluation puts it on that field), never read as omitted. A card stated twice in one list (`placement.gpus`, `gpu_indexes`, or one rank's `gpus` in a multi-node or PD unit) is answered 400 `PLACEMENT_GPU_DUPLICATE` (`params.field` the path of the second statement, `params.gpu` the card); a stored row that repeats a card reads it once. With a stated TP and cards pinned by a manual placement (an automatic placement's cards are the scheduler's pick and pin nothing; PD roles follow the PD rules), the degrees must fit the pinned cards, otherwise 400 `PLACEMENT_PARALLEL_CARDS_MISMATCH` (`params.field` is `placement.tp`, with `tp`, `pp`, `dp` (the launch configuration's data parallel degree, 1 when unstated), `gpus` (cards pinned per node), `nnodes`, `required` (TP×PP×DP) and `pinned` (pinned cards in all)): across nodes TP×PP×DP must equal the cards pinned per node × `nnodes`, every pinned card running one rank; on one node the pinned cards are a pool the replicas take their cards from, not a reservation: one replica's TP×PP×DP must not exceed them, a spare pinned card is allowed, and how many replicas the pool holds is judged by `PINNED_GPUS_TOO_FEW`. The evaluation, the create and an edit that changes the placement or the launch configuration judge the same rule. When the template's placement rule takes only fixed card counts per node and the stated count (TP×PP×DP ÷ `nnodes`, or the pinned cards when TP is not stated) is not one of them, the create is answered 400 `PLACEMENT_GPU_COUNT_REJECTED` (`params.field` is `placement.tp` or `placement.gpus`, `requested` the cards per node, `accepted` the counts the rule takes on that node's kind of card that are no more than `node_gpus`, `node_gpus` the node's cards that meet the template's GPU requirement and have the same memory as the one judged, `node` and `detail` the node judged and the rule's own words; when the rule refuses several nodes, the node reported is one that can take some count, of those the one with the most cards usable together, whatever order the nodes are in); when every count the rule takes is more than `node_gpus` it is 400 `PLACEMENT_GPU_COUNT_EXCEEDS_NODE` instead (the same params, `accepted` all the counts the rule takes). The evaluation puts the same code on that field; a rule that takes no count at all is still `DEPLOYMENT_NEVER_FITS`. TP and PP are stated in `placement`: `quick_params.tensor_parallel_size` and `quick_params.pipeline_parallel_size` are answered 400 `REQUEST_FIELD_MISPLACED` (`params.field` the key's path, `params.use` `placement.tp` / `placement.pp`). If TP or PP is omitted for a manually placed multi-node deployment that pins cards, it is derived from them (the cards pinned per node × `nnodes`); if it pins none, the platform tries layouts against the model and the cards currently free on each node and recommends the fewest cards that fit, trying 1, 2, 4, 8 cards per node and then every card a node has, or every count per node that gives a stated TP: at equal size one pipeline stage per node is preferred, a template placement preference comes first when present, and layouts whose KV estimate cannot hold the context rank last. When no layout fits, both evaluation and creation return `DISTRIBUTED_PARALLELISM_UNAVAILABLE` (`params.node` names the refusing node; `params.reason` is a scheduler reason code or `no_layout`, with that reason's own params in `params.reason_params`; evaluation attaches it to the blank TP or PP) instead of waiting for cards. When the model weight size is unknown, the default applies: one pipeline stage per node, with TP set to the smallest GPU count among the selected nodes. When both TP and PP are given, the fixed layout is validated and may wait for cards. Effective values are written back to placement. If TP is omitted for single-node deployment, the scheduler selects a GPU count that is an integer multiple of PP (TP = GPU count ÷ PP). Automatic placement also selects nodes according to the supplied TP and PP. Evaluation returns the effective values in `parallelism` (`tp`, `pp`, `nodes`, `gpus_per_node`); `form_values.tp/pp` does not echo the degrees a manual multi-node recommendation left blank; `acquisition.nodes` in multi-node evaluation and manual placement provides acquisition estimates for each node |
 | `routing_policy` | Multi-replica gateway policy: `least_request` (default), `prefix_affinity`, or `failover`; not an engine launch parameter |
 | `tokenize_enabled` | Whether the gateway forwards `/v1/tokenize` and `/v1/detokenize` to this deployment (see [OpenAI-Compatible Gateway](openai-gateway.md#分词tokenize)). Enabled if omitted; `false` disables it. Independent of the engine; if the engine does not provide these endpoints, the engine itself returns an error |
 | `priority_scheduling` | Whether the engine schedules by request priority (see [Request Priority](../explanation/request-priority.md)): if omitted, it is on when the effective LLM entrypoint and arguments allow it, otherwise off; an explicit `true` where they do not is refused by create and edit with 400, the code being the reason (`PRIORITY_SCHEDULING_ENGINE_UNSUPPORTED`, `PRIORITY_SCHEDULING_LAUNCH_UNSUPPORTED`, `PRIORITY_SCHEDULING_TARGET_UNVERIFIED`, `PRIORITY_SCHEDULING_PD_UNSUPPORTED` or `PRIORITY_SCHEDULING_POLICY_CONFLICT`, with `params.field` `priority_scheduling`). An edit that omits it keeps the stored value (turned off when the arguments no longer allow it); changing it rebuilds replicas |
@@ -1602,7 +1605,7 @@ The `health` field in deployment details, deployment lists, and the monitoring s
 
 | Field | Meaning |
 |---|---|
-| `status` | `ok` (responded within the threshold), `timeout` (no response within the threshold), `failed` (returned an error, or the gateway could not connect to the replica), `off` (not enabled), `no_replica` (no replica available to check; no request sent. Also shown when the latest check succeeded but no replica is ready now; that check stays in `last`), `pending` (enabled but not yet checked) |
+| `status` | `ok` (responded within the threshold), `timeout` (no response within the threshold), `failed` (returned an error, or the gateway could not connect to the replica), `off` (not enabled), `no_replica` (no replica available to check; no request sent. Also shown when the latest check succeeded but no replica is ready now; that check stays in `last`), `pending` (enabled but not yet checked; also shown when the latest check returned `no_replica` or `failed` while no replica was ready and a replica is ready now: the checker checks again within about 10 seconds, and until then the status is `pending`; that check stays in `last`) |
 | `threshold_sec` | Threshold |
 | `last` | Most recent check, `{at_ms, status, latency_ms, http_status?, instance_uuid?, message?}`: `instance_uuid` identifies the replica that responded; `message` is the beginning of the error response or the reason for no response. For timeouts, `latency_ms` is recorded as the threshold. `null` if no check exists |
 | `recent` | Up to 10 most recent checks, oldest first |
@@ -1806,8 +1809,8 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 | GET | `/api/v1/benchmarks/{id}/curve` | Benchmark load curve data | JWT |
 | GET | `/api/v1/benchmarks/{id}/report` | Download the benchmark report | JWT |
 | DELETE | `/api/v1/benchmarks/{id}` | Delete a benchmark task | JWT |
-| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | Download detailed data for a load point | JWT |
-| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | Read a point request timeline (bounded, redacted timings and request identities) | JWT |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | Download detailed data for a load point (a whole gzip JSONL stream); 404 when the point has no detail or its detail is not a whole gzip stream | JWT |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | Read a point request timeline (bounded, redacted timings and request identities); `status` is `complete`, `disabled`, `unavailable`, `truncated` or `incomplete` (the evaluation ended without whole detail) | JWT |
 | POST | `/api/v1/benchmarks/{id}/cancel` | Cancel a running benchmark | JWT |
 
 ## Profiles / GPUs (Estimation Calibration and GPU Inventory)
@@ -2065,8 +2068,8 @@ The latest internal test reports failed node pairs in `latest_test.failed_count`
 | POST | `/api/v1/updates/server` | Download a release package, back up and replace the server, and restart. On acceptance, returns 202 `{from,to,backup}`; confirms or rolls back on the next startup. See [Server Upgrade Restrictions](#服务端升级限制) | JWT(admin) |
 | GET | `/api/v1/updates/server/versions` | Pass the saved `channel` to receive verified server versions, the host platform, Git commits when available, package digests and reasons a version cannot be installed. Records retain publication order; both same-channel and cross-channel lists keep only the current version and newer builds, and list every channel version when the running build is not one the channel published (`server.unpublished_build`). `latest` marks the channel head. A version reports `downgrades_schema: true` when the database migration number the index carries is below this server's schema; see [Server Upgrade Restrictions](#服务端升级限制). | JWT(admin) |
 | POST | `/api/v1/updates/server/upload` | Same as above, but the request body is an uploaded release archive (512 MiB limit). Returns 400 `SERVER_UPGRADE_ARCHIVE_INVALID` if it is not a usable release package; returns 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD` (`release`, `required`) if the release in it does not speak the console upgrade protocol required (versions predating console upgrades cannot confirm or roll back their own startup, so 1 is required; on a single-member replicated database 2 is required, because the new version completes the replica snapshot at its first start), advising `gpuworks upgrade --archive` instead | JWT(admin) |
-| GET | `/api/v1/settings` | Current values of all settings (excluding `telemetry_export` and `branding`, which are read and written only through their dedicated endpoints, and the three internal scheduling fencing keys) | JWT |
-| PUT | `/api/v1/settings/{key}` | Modify a single setting; the three internal keys used for scheduling fencing, `scheduling.generation`, `scheduling.owner`, and `scheduling.confirmation`, cannot be written through this route and return 403 (other `scheduling.*` keys are unaffected); `telemetry_export`, `branding`, and `security` return 400 `SETTING_HAS_OWN_ROUTE` (`security` goes through `PATCH /api/v1/security/settings`, since a whole-object replace would silently clear switches the body does not name). Only administrators can modify `deployment` (pending scheduling timeout, instance startup timeout, and event retention; otherwise, 403 `ADMINISTRATOR_REQUIRED`). The request body overlays the current values and changes only the keys it contains. If the merged values are out of range, returns 400 `FIELD_INVALID` without writing | JWT(admin) |
+| GET | `/api/v1/settings` | Current values of all settings (excluding `telemetry_export` and `branding`, which are read and written only through their dedicated endpoints, and the three internal scheduling fencing keys). When a stored value cannot be read (not JSON, or not of the key's type or outside the key's bounds; left by an older build, a restored backup or a direct database edit), that key's value is replaced by `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"<key>"},"message":"…"}}` and the other settings are listed as usual; writing a valid value through `PUT` repairs it (`security` through `PATCH /api/v1/security/settings`) | JWT |
+| PUT | `/api/v1/settings/{key}` | Modify a single setting; the three internal keys used for scheduling fencing, `scheduling.generation`, `scheduling.owner`, and `scheduling.confirmation`, cannot be written through this route and return 403 (other `scheduling.*` keys are unaffected); `telemetry_export`, `branding`, and `security` return 400 `SETTING_HAS_OWN_ROUTE` (`security` goes through `PATCH /api/v1/security/settings`, since a whole-object replace would silently clear switches the body does not name). Only administrators can modify `deployment` (pending scheduling timeout, instance startup timeout, and event retention; otherwise, 403 `ADMINISTRATOR_REQUIRED`). The request body overlays the current values and changes only the keys it contains. If the merged values are out of range, returns 400 `FIELD_INVALID` without writing. The body must be one JSON value (an empty body is refused too); a key the server reads must also be of that key's type: `orphan_cleanup` and `mcp.enabled` are JSON booleans, `storage_policy` is an object whose `reserve_free_bytes` is not negative, `control_plane` is an object with an `id`, `usage_report_last_day` is a string, and `official_catalogs` is an object. Otherwise it returns 400 `SETTING_JSON_INVALID` (`params.setting` is the key) without writing; a valid value is stored without its whitespace | JWT(admin) |
 | GET | `/api/v1/security/settings` | Security switches: `playground_preview_network` (whether the playground HTML preview can make network requests; defaults to `false`) and `inference_open_access` (whether `/v1` accepts requests without an API key; defaults to `false`. When on, a request without a key is served anonymously while a request that presents one is still verified; the gateway treats an unreadable setting as off), see [Gateway Authentication](openai-gateway.md#认证); storage read failure returns 500 `SECURITY_SETTINGS_UNAVAILABLE` rather than fabricated defaults | JWT |
 | PATCH | `/api/v1/security/settings` | Modify the switches above, changing only fields present in the body; failure to read the current policy returns 500 `SECURITY_SETTINGS_UNAVAILABLE` without writing; success returns the committed policy | admin |
 | GET | `/api/v1/branding` | Branding: `product_name`, `console_title`, `login_description`, and `logo` (a base64 `data:` URL, PNG/JPEG/WebP/SVG). All four fields are always present; an empty string uses the built-in default (the client renders default text in the UI language). No login is required because the login page must display these before login | None |
@@ -2212,6 +2215,7 @@ Custom time ranges for monitoring charts: `overview`, `deployments/{id}`, `deplo
 `range` supports `15m`, `1h` (default), `6h`, `24h`, and `168h`; alternatively, use paired `from`+`to` values. Unknown deployments return 404; deleted deployments return 404 `MONITOR_DEPLOYMENT_DELETED` (`params`: `deployment_id`, `name`, `served_name`).
 
 - `deployment.placement` (same shape as `placement` on each row of the monitoring center's service table): where the deployment runs, as facts only with no display text; the UI formats them per language. `nodes` are node names in node-rank order (replicas listed one by one, each replica's leader first, every node once); `nnodes` is the node count of the widest replica, 1 for single-node; `gpus_per_node` is the most GPUs any one instance holds; `tensor_parallel` appears only when the engine's launch command states a tensor-parallel degree (`--tensor-parallel-size`, `--tp`, … for vLLM and SGLang). The platform does not know a callable recipe's parallel scheme, and omits the degree when instances state different ones (for example PD roles) rather than deriving it from GPU or node counts. With no instances yet, `nodes` is `[]` and both counts are 0.
+- `deployment.no_ready_replica`: `true` when the deployment should be serving (more than 0 replicas desired, and its list state is neither asleep nor stopped) but no replica is ready; the service monitor page shows its "No replica is ready to serve requests" warning from it.
 - `log_instances`: UUIDs of live replicas and replicas recently stopped within the window, up to 64; usable with `/logs/search?instances=...`.
 - `sources`: indicates whether `ttft`, `e2e`, `prompt_tokens`, `generation_tokens`, `running`, `tpot`, `queue_time`, `prefill_time`, `decode_time`, and `kv_hit_rate` (prefix cache hit rate; the gateway value counts only requests that stated a cache hit count, see [Gateway Cache Hit Rate](inference-metrics.md#网关缓存命中率)) come from `engine` or `gateway`; signals without data are omitted. See [Inference Metrics](inference-metrics.md#网关指标) for definitions.
 - `health`: same as the [health check](#健康检查) in deployment details.
@@ -2543,6 +2547,434 @@ Errors of the upload request itself, all 400: `invalid_content_type`, `invalid_m
 
 **Execution and limits**: a batch's requests take the same gateway path as a client's request (routing by `body.model`, on-demand wake of sleeping deployments, usage counting, and request records attributed to the API key and user that created the batch). Each batch runs 8 requests at a time and all batches together have at most 64 requests in flight; progress is saved about every 5 seconds, and after a server restart unfinished batches resume from the latest checkpoint without sending again the requests that already have a result.
 
+## Route Actions
+
+Every core management route declares the action it performs ([ADR 0101](../adr/0101-action-authorization.md)). An action's scope is the data it acts on: `tenant` (a tenant's data), `catalog` (the platform catalog every tenant shares, used only for reads of models, images and templates) or `platform` (platform data or the installation as a whole). Its level is whether the caller must be an administrator: an administrator's action answers a member with `403 ADMINISTRATOR_REQUIRED`, which is `JWT(admin)` in the authentication column of the tables. Every route of one action has the same level.
+
+The role ceiling decides which actions a caller may perform: an administrator in the default tenant may perform every action, and a member of the default tenant every member-level action (platform-scope ones included); an administrator of another tenant may perform only tenant- and catalog-scope actions, and a member only the member-level ones among them. When only the level is missing, the answer is `403 ADMINISTRATOR_REQUIRED`; when the action's scope is outside the caller's tenant, it is `403 ACTION_NOT_ALLOWED` with the action name in `params.action`. While there is only the default tenant, only the former occurs.
+
+The routes without an action are a closed list: routes outside management authentication (sign-in and its options, `readyz`, `GET /api/v1/branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the `/v1/*` inference endpoints and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, reading notices and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`). A route with method `*` is mounted for every method. The `/v1` batch routes apply the same actions to the account that owns the API key. A few actions have no route of their own; a handler checks them on part of a request: `batches.read_all` (seeing everyone's batches), `apikeys.manage_all` (seeing and managing everyone's keys), `priority_classes.assign` for binding a priority class when creating a key or choosing one for a benchmark, and `images.manage` for a local image import.
+
+<!-- route-actions:begin (make api-docs) -->
+
+| Method | Path | Action | Scope | Level |
+|---|---|---|---|---|
+| GET | `/api/v1/agent-upgrades` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/agent-upgrades` | `agent_upgrades.manage` | platform | administrator |
+| POST | `/api/v1/agent-upgrades/preview` | `agent_upgrades.manage` | platform | administrator |
+| GET | `/api/v1/agent-upgrades/summary` | `agent_upgrades.read` | platform | member |
+| GET | `/api/v1/agent-upgrades/{id}` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/agent-upgrades/{id}/continue-preview` | `agent_upgrades.manage` | platform | administrator |
+| GET | `/api/v1/agent-upgrades/{id}/items` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/agent-upgrades/{id}/items/{uuid}/release` | `agent_upgrades.manage` | platform | administrator |
+| POST | `/api/v1/agent-upgrades/{id}/stop` | `agent_upgrades.manage` | platform | administrator |
+| GET | `/api/v1/agent/rejects` | `nodes.read` | platform | member |
+| GET | `/api/v1/agent/upgrade-errors` | `agent_upgrades.read` | platform | member |
+| POST | `/api/v1/ai/ask` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/available` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/configs` | `ai.configure` | platform | member |
+| POST | `/api/v1/ai/configs` | `ai.configure` | platform | member |
+| POST | `/api/v1/ai/configs/test` | `ai.configure` | platform | member |
+| DELETE | `/api/v1/ai/configs/{id}` | `ai.configure` | platform | member |
+| PATCH | `/api/v1/ai/configs/{id}` | `ai.configure` | platform | member |
+| GET | `/api/v1/ai/instances/{uuid}/findings` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/models/{id}/fit` | `ai.ask` | tenant | member |
+| GET | `/api/v1/ai/presets` | `ai.configure` | platform | member |
+| GET | `/api/v1/analytics/gpu-time` | `usage.read` | tenant | member |
+| GET | `/api/v1/analytics/gpus` | `fleet.read` | platform | member |
+| GET | `/api/v1/analytics/key-usage` | `usage.read_keys` | tenant | member |
+| GET | `/api/v1/analytics/quality` | `usage.read` | tenant | member |
+| GET | `/api/v1/analytics/usage` | `usage.read` | tenant | member |
+| GET | `/api/v1/apikeys` | `apikeys.read` | tenant | member |
+| POST | `/api/v1/apikeys` | `apikeys.manage` | tenant | member |
+| DELETE | `/api/v1/apikeys/{prefix}` | `apikeys.manage` | tenant | member |
+| PUT | `/api/v1/apikeys/{prefix}/priority` | `priority_classes.assign` | platform | administrator |
+| PUT | `/api/v1/apikeys/{prefix}/scope` | `apikeys.manage` | tenant | member |
+| GET | `/api/v1/batches` | `batches.read` | tenant | member |
+| POST | `/api/v1/batches` | `batches.create` | tenant | administrator |
+| GET | `/api/v1/batches/dictionary` | `batches.read` | tenant | member |
+| GET | `/api/v1/batches/{id}` | `batches.read` | tenant | member |
+| POST | `/api/v1/batches/{id}/cancel` | `batches.cancel` | tenant | administrator |
+| GET | `/api/v1/batches/{id}/files/{kind}` | `batches.read` | tenant | member |
+| GET | `/api/v1/benchmarks` | `benchmarks.read` | tenant | member |
+| POST | `/api/v1/benchmarks` | `benchmarks.run` | tenant | member |
+| POST | `/api/v1/benchmarks/datasets/import` | `benchmarks.run` | tenant | member |
+| GET | `/api/v1/benchmarks/meta` | `benchmarks.read` | tenant | member |
+| POST | `/api/v1/benchmarks/models` | `benchmarks.run` | tenant | member |
+| POST | `/api/v1/benchmarks/probe` | `benchmarks.run` | tenant | member |
+| POST | `/api/v1/benchmarks/tokenizers/import` | `benchmarks.run` | tenant | member |
+| DELETE | `/api/v1/benchmarks/{id}` | `benchmarks.delete` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}` | `benchmarks.read` | tenant | member |
+| POST | `/api/v1/benchmarks/{id}/cancel` | `benchmarks.run` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/curve` | `benchmarks.read` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | `benchmarks.read` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | `benchmarks.read` | tenant | member |
+| GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | tenant | member |
+| PATCH | `/api/v1/branding` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/dashboard/attention` | `fleet.read` | platform | member |
+| GET | `/api/v1/dashboard/summary` | `fleet.read` | platform | member |
+| GET | `/api/v1/data-retention` | `settings.read` | platform | member |
+| PUT | `/api/v1/data-retention` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/data-retention/status` | `settings.read` | platform | member |
+| GET | `/api/v1/deployments` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments` | `deployments.create` | tenant | member |
+| POST | `/api/v1/deployments/preflight` | `deployments.create` | tenant | member |
+| DELETE | `/api/v1/deployments/{id}` | `deployments.delete` | tenant | member |
+| GET | `/api/v1/deployments/{id}` | `deployments.read` | tenant | member |
+| PUT | `/api/v1/deployments/{id}` | `deployments.update` | tenant | member |
+| GET | `/api/v1/deployments/{id}/candidates` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/catalog-template` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/clone` | `deployments.create` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/dgpu` | `deployments.update` | tenant | member |
+| GET | `/api/v1/deployments/{id}/draft` | `deployments.read` | tenant | member |
+| GET | `/api/v1/deployments/{id}/events` | `deployments.read` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/health-check` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/node-replacement` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/pd` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/placement-mode` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/replicas` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/requirements` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/restart` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/routing` | `deployments.update` | tenant | member |
+| GET | `/api/v1/deployments/{id}/schedule` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/schedule` | `deployments.update` | tenant | member |
+| DELETE | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/sleep` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/start` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/stop` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/tokenize` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/units/retry` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/units/suggest` | `deployments.read` | tenant | member |
+| POST | `/api/v1/deployments/{id}/wake` | `deployments.operate` | tenant | member |
+| POST | `/api/v1/deployments/{id}/wake-on-request` | `deployments.operate` | tenant | member |
+| DELETE | `/api/v1/deployments/{id}/wake-waiting` | `deployments.operate` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/yield-policy` | `deployments.update` | tenant | member |
+| GET | `/api/v1/dgpus` | `fleet.read` | platform | member |
+| GET | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | platform | administrator |
+| POST | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | platform | administrator |
+| GET | `/api/v1/diagnostics/bundles/{id}` | `diagnostics.manage` | platform | administrator |
+| GET | `/api/v1/diagnostics/bundles/{id}/download` | `diagnostics.manage` | platform | administrator |
+| DELETE | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | platform | administrator |
+| GET | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | platform | administrator |
+| POST | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | platform | administrator |
+| POST | `/api/v1/evaluate` | `deployments.create` | tenant | member |
+| GET | `/api/v1/experience` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/experience/enabled` | `server.configure` | platform | administrator |
+| POST | `/api/v1/experience/password` | `server.configure` | platform | administrator |
+| POST | `/api/v1/experience/reset` | `server.configure` | platform | administrator |
+| GET | `/api/v1/gpus` | `fleet.read` | platform | member |
+| DELETE | `/api/v1/image-series/{id}` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images` | `images.read` | catalog | member |
+| GET | `/api/v1/images/community/browse` | `images.read` | catalog | member |
+| GET | `/api/v1/images/community/repos` | `images.read` | catalog | member |
+| GET | `/api/v1/images/engines` | `images.read` | catalog | member |
+| POST | `/api/v1/images/import` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/nodes/{uuid}/preview-archive-path` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images/nodes/{uuid}/runtime-images` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/nodes/{uuid}/runtime-images/inspect` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/preview-archive-url` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/sync` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images/versions` | `images.read` | catalog | member |
+| PATCH | `/api/v1/images/versions/{id}` | `images.manage` | platform | administrator |
+| DELETE | `/api/v1/images/{id}` | `images.manage` | platform | administrator |
+| GET | `/api/v1/images/{id}` | `images.read` | catalog | member |
+| PATCH | `/api/v1/images/{id}` | `images.manage` | platform | administrator |
+| DELETE | `/api/v1/images/{id}/nodes/{uuid}` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/cancel` | `images.distribute` | platform | member |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/inspect` | `images.manage` | platform | administrator |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync` | `images.distribute` | platform | member |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/probe` | `images.distribute` | platform | member |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | `images.distribute` | platform | member |
+| DELETE | `/api/v1/inference-templates` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/chips` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/clone` | `templates.manage` | platform | administrator |
+| POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | platform | administrator |
+| POST | `/api/v1/inference-templates/import` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/index` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/model/*` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/my-chips` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/official` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/organizations` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/schema` | `templates.read` | catalog | member |
+| DELETE | `/api/v1/inference-templates/spec` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/summary` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/sync` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/weight-models` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/weight-source-probe` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/yaml` | `templates.read` | catalog | member |
+| GET | `/api/v1/instances` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}/events` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}/launch-facts` | `instances.read` | tenant | member |
+| GET | `/api/v1/instances/{uuid}/logs` | `logs.read` | tenant | member |
+| POST | `/api/v1/instances/{uuid}/restart` | `instances.operate` | tenant | member |
+| POST | `/api/v1/instances/{uuid}/sleep` | `instances.operate` | tenant | member |
+| POST | `/api/v1/instances/{uuid}/wake` | `instances.operate` | tenant | member |
+| GET | `/api/v1/kube/clusters` | `clusters.read` | platform | member |
+| POST | `/api/v1/kube/clusters` | `clusters.manage` | platform | administrator |
+| DELETE | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| PUT | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/kube/clusters/{uuid}/apply` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/kube/clusters/{uuid}/manifest` | `clusters.manage` | platform | administrator |
+| PUT | `/api/v1/kube/clusters/{uuid}/pools` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/kube/clusters/{uuid}/remove` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/kube/clusters/{uuid}/revoke` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/kube/clusters/{uuid}/rollout` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/kube/defaults` | `clusters.read` | platform | member |
+| POST | `/api/v1/kube/precheck` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/logs/context` | `logs.read` | tenant | member |
+| GET | `/api/v1/logs/histogram` | `logs.read` | tenant | member |
+| GET | `/api/v1/logs/search` | `logs.read` | tenant | member |
+| POST | `/api/v1/mcp` | `mcp.call` | tenant | member |
+| PUT | `/api/v1/mcp/settings` | `mcp.configure` | platform | administrator |
+| GET | `/api/v1/mcp/status` | `mcp.call` | tenant | member |
+| GET | `/api/v1/metrics/plugins` | `plugins.read` | platform | administrator |
+| GET | `/api/v1/metrics/query` | `fleet.read` | platform | member |
+| GET | `/api/v1/models` | `models.read` | catalog | member |
+| POST | `/api/v1/models` | `models.create` | platform | member |
+| POST | `/api/v1/models/batch-delete` | `models.delete` | platform | administrator |
+| GET | `/api/v1/models/catalog` | `models.read` | catalog | member |
+| POST | `/api/v1/models/local` | `models.create` | platform | member |
+| POST | `/api/v1/models/local/preview` | `models.create` | platform | member |
+| GET | `/api/v1/models/presence` | `models.read` | catalog | member |
+| POST | `/api/v1/models/preview-url` | `models.create` | platform | member |
+| POST | `/api/v1/models/quick-register` | `models.create` | platform | member |
+| POST | `/api/v1/models/register-url` | `models.create` | platform | member |
+| DELETE | `/api/v1/models/{id}` | `models.delete` | platform | administrator |
+| GET | `/api/v1/models/{id}` | `models.read` | catalog | member |
+| PATCH | `/api/v1/models/{id}` | `models.update` | platform | member |
+| POST | `/api/v1/models/{id}/copy` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/download` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/download/cancel` | `models.distribute` | platform | member |
+| PATCH | `/api/v1/models/{id}/inference-config` | `models.update` | platform | member |
+| GET | `/api/v1/models/{id}/logo` | `models.read` | catalog | member |
+| POST | `/api/v1/models/{id}/metadata/refresh` | `models.update` | platform | member |
+| DELETE | `/api/v1/models/{id}/nodes/{uuid}` | `models.delete` | platform | administrator |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/cache/retry` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/cancel` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/probe` | `models.distribute` | platform | member |
+| POST | `/api/v1/models/{id}/register-path` | `models.distribute` | platform | member |
+| DELETE | `/api/v1/models/{id}/storages/{storage_id}` | `models.delete` | platform | administrator |
+| GET | `/api/v1/monitor/deployments/{id}` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/deployments/{id}/latency` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/deployments/{id}/requests` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/deployments/{id}/signals` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/distributions` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/metrics` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/overview` | `fleet.read` | platform | member |
+| GET | `/api/v1/monitor/requests/lookup` | `monitor.read` | tenant | member |
+| GET | `/api/v1/monitor/series` | `monitor.read` | tenant | member |
+| GET | `/api/v1/networks` | `networks.read` | platform | member |
+| POST | `/api/v1/networks` | `networks.manage` | platform | administrator |
+| DELETE | `/api/v1/networks/{id}` | `networks.manage` | platform | administrator |
+| GET | `/api/v1/networks/{id}` | `networks.read` | platform | member |
+| PUT | `/api/v1/networks/{id}` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/networks/{id}/attachments` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/networks/{id}/attachments/batch` | `networks.manage` | platform | administrator |
+| DELETE | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | platform | administrator |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | platform | administrator |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}/label` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/networks/{id}/hcas` | `networks.manage` | platform | administrator |
+| GET | `/api/v1/networks/{id}/search` | `networks.read` | platform | member |
+| POST | `/api/v1/networks/{id}/tests` | `networks.test` | platform | administrator |
+| POST | `/api/v1/networks/{id}/tests/estimate` | `networks.test` | platform | administrator |
+| GET | `/api/v1/nodes` | `nodes.read` | platform | member |
+| POST | `/api/v1/nodes` | `nodes.enroll` | platform | administrator |
+| GET | `/api/v1/nodes/facets` | `nodes.read` | platform | member |
+| POST | `/api/v1/nodes/install` | `nodes.enroll` | platform | administrator |
+| PATCH | `/api/v1/nodes/management-roles` | `networks.manage` | platform | administrator |
+| POST | `/api/v1/nodes/precheck` | `nodes.enroll` | platform | administrator |
+| DELETE | `/api/v1/nodes/{uuid}` | `nodes.delete` | platform | member |
+| GET | `/api/v1/nodes/{uuid}` | `nodes.read` | platform | member |
+| PATCH | `/api/v1/nodes/{uuid}/accelerator` | `nodes.update` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/connection-diagnostics` | `nodes.access` | platform | administrator |
+| POST | `/api/v1/nodes/{uuid}/doctor` | `nodes.operate` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/evict` | `nodes.operate` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/fs` | `nodes.read` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/gpus/recheck` | `nodes.operate` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/gpus/scheduling` | `nodes.operate` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/health-checks` | `nodes.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/health-checks/detail` | `nodes.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/health-records` | `nodes.read` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/labels` | `nodes.update` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/management-roles` | `networks.manage` | platform | administrator |
+| PATCH | `/api/v1/nodes/{uuid}/name` | `nodes.update` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/network` | `nodes.read` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/network` | `networks.manage` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/networks` | `networks.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/pull-proxy` | `pull.read` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/recovery/probe` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/replicas` | `nodes.read` | platform | member |
+| PATCH | `/api/v1/nodes/{uuid}/runtime` | `nodes.update` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/runtime/restart` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/nodes/{uuid}/scheduling` | `nodes.operate` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/server-dial-address` | `nodes.access` | platform | administrator |
+| PUT | `/api/v1/nodes/{uuid}/server-url` | `nodes.access` | platform | administrator |
+| DELETE | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/ssh` | `nodes.read` | platform | member |
+| PUT | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/terminal` | `nodes.terminal` | platform | administrator |
+| GET | `/api/v1/nodes/{uuid}/terminal/settings` | `nodes.terminal` | platform | administrator |
+| POST | `/api/v1/nodes/{uuid}/token/regenerate` | `nodes.access` | platform | administrator |
+| POST | `/api/v1/nodes/{uuid}/upgrade` | `nodes.operate` | platform | member |
+| GET | `/api/v1/peer-transfers` | `fleet.read` | platform | member |
+| GET | `/api/v1/platform-tokens` | `platform_tokens.manage` | tenant | member |
+| POST | `/api/v1/platform-tokens` | `platform_tokens.manage` | tenant | member |
+| DELETE | `/api/v1/platform-tokens/{id}` | `platform_tokens.manage` | tenant | member |
+| GET | `/api/v1/playground/models` | `playground.use` | tenant | member |
+| GET | `/api/v1/playground/openapi.json` | `playground.use` | tenant | member |
+| * | `/api/v1/playground/v1/*` | `playground.use` | tenant | member |
+| GET | `/api/v1/plugins` | `plugins.read` | platform | administrator |
+| GET | `/api/v1/plugins/catalog` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/install` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/plugins/overrides` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/overrides` | `plugins.manage` | platform | administrator |
+| DELETE | `/api/v1/plugins/overrides/{oid}` | `plugins.manage` | platform | administrator |
+| DELETE | `/api/v1/plugins/{id}` | `plugins.manage` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/disable` | `plugins.manage` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/enable` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/plugins/{id}/impact` | `plugins.read` | platform | administrator |
+| GET | `/api/v1/plugins/{id}/logs` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/restart` | `plugins.manage` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/rollback` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/plugins/{id}/state` | `plugins.read` | platform | administrator |
+| POST | `/api/v1/plugins/{id}/upgrade` | `plugins.manage` | platform | administrator |
+| GET | `/api/v1/priority-classes` | `priority_classes.read` | platform | member |
+| POST | `/api/v1/priority-classes` | `priority_classes.manage` | platform | administrator |
+| DELETE | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | platform | administrator |
+| PUT | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | platform | administrator |
+| PUT | `/api/v1/priority-classes/{name}/default` | `priority_classes.manage` | platform | administrator |
+| GET | `/api/v1/providers` | `providers.read` | platform | member |
+| POST | `/api/v1/providers` | `providers.manage` | platform | member |
+| GET | `/api/v1/providers/kinds` | `providers.read` | platform | member |
+| POST | `/api/v1/providers/test` | `providers.manage` | platform | member |
+| DELETE | `/api/v1/providers/{id}` | `providers.manage` | platform | member |
+| GET | `/api/v1/providers/{id}` | `providers.read` | platform | member |
+| PUT | `/api/v1/providers/{id}` | `providers.manage` | platform | member |
+| GET | `/api/v1/providers/{id}/clusters` | `providers.read` | platform | member |
+| GET | `/api/v1/providers/{id}/hpc-clusters` | `providers.read` | platform | member |
+| POST | `/api/v1/providers/{id}/install` | `providers.instances` | platform | member |
+| GET | `/api/v1/providers/{id}/instances` | `providers.read` | platform | member |
+| POST | `/api/v1/providers/{id}/instances` | `providers.instances` | platform | member |
+| DELETE | `/api/v1/providers/{id}/instances/{externalID}` | `providers.instances` | platform | member |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/power` | `providers.instances` | platform | member |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/resize` | `providers.instances` | platform | member |
+| POST | `/api/v1/providers/{id}/sync` | `providers.manage` | platform | member |
+| POST | `/api/v1/providers/{id}/test` | `providers.manage` | platform | member |
+| GET | `/api/v1/pull/credentials` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/credentials` | `pull_credentials.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| PUT | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/credentials/{id}/test` | `pull_credentials.manage` | platform | administrator |
+| GET | `/api/v1/pull/metadata-sources` | `pull.read` | platform | member |
+| GET | `/api/v1/pull/proxies` | `pull.read` | platform | member |
+| POST | `/api/v1/pull/proxies` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/proxies/order` | `pull.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/proxies/{id}` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/proxies/{id}` | `pull.manage` | platform | administrator |
+| GET | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| PUT | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | platform | administrator |
+| POST | `/api/v1/pull/registry-credentials/{id}/test` | `pull_credentials.manage` | platform | administrator |
+| GET | `/api/v1/pull/source-rules` | `pull.read` | platform | member |
+| POST | `/api/v1/pull/source-rules` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/source-rules/order` | `pull.manage` | platform | administrator |
+| POST | `/api/v1/pull/source-rules/test` | `pull.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/source-rules/{id}` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/source-rules/{id}` | `pull.manage` | platform | administrator |
+| GET | `/api/v1/pull/sync-groups` | `pull.read` | platform | member |
+| POST | `/api/v1/pull/sync-groups` | `pull.manage` | platform | administrator |
+| DELETE | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | platform | administrator |
+| PUT | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | platform | administrator |
+| GET | `/api/v1/routing-policies` | `deployments.read` | tenant | member |
+| GET | `/api/v1/scheduling/activity` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/board` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/history` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/overview` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/timeline` | `fleet.read` | platform | member |
+| GET | `/api/v1/scheduling/yield-policies` | `deployments.read` | tenant | member |
+| GET | `/api/v1/security/settings` | `settings.read` | platform | member |
+| PATCH | `/api/v1/security/settings` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/server/listen` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/server/listen` | `server.configure` | platform | administrator |
+| GET | `/api/v1/server/outbound-policy` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/server/outbound-policy` | `server.configure` | platform | administrator |
+| POST | `/api/v1/server/outbound-policy/check` | `server.configure` | platform | administrator |
+| POST | `/api/v1/server/restart` | `server.configure` | platform | administrator |
+| GET | `/api/v1/settings` | `settings.read` | platform | member |
+| PUT | `/api/v1/settings/{key}` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/slurm/clusters` | `clusters.read` | platform | member |
+| POST | `/api/v1/slurm/clusters` | `clusters.manage` | platform | administrator |
+| DELETE | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| PUT | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/slurm/clusters/{uuid}/apply` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/slurm/clusters/{uuid}/remove` | `clusters.manage` | platform | administrator |
+| POST | `/api/v1/slurm/clusters/{uuid}/revoke` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/slurm/clusters/{uuid}/script` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/slurm/clusters/{uuid}/setup` | `clusters.manage` | platform | administrator |
+| GET | `/api/v1/slurm/defaults` | `clusters.read` | platform | member |
+| GET | `/api/v1/ssh-key` | `nodes.read` | platform | member |
+| PUT | `/api/v1/ssh-key` | `nodes.access` | platform | administrator |
+| POST | `/api/v1/ssh-key/rotate` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/storages` | `storages.read` | platform | member |
+| POST | `/api/v1/storages` | `storages.manage` | platform | administrator |
+| POST | `/api/v1/storages/probe` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/settings` | `storages.read` | platform | member |
+| PATCH | `/api/v1/storages/settings` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/usage` | `storages.read` | platform | member |
+| DELETE | `/api/v1/storages/{id}` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/{id}` | `storages.read` | platform | member |
+| PATCH | `/api/v1/storages/{id}` | `storages.manage` | platform | administrator |
+| DELETE | `/api/v1/storages/{id}/cache` | `storages.manage` | platform | administrator |
+| POST | `/api/v1/storages/{id}/cache/reconcile` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/{id}/control-planes` | `storages.read` | platform | member |
+| DELETE | `/api/v1/storages/{id}/files` | `storages.files` | platform | administrator |
+| GET | `/api/v1/storages/{id}/files` | `storages.files` | platform | administrator |
+| GET | `/api/v1/storages/{id}/files/download` | `storages.files` | platform | administrator |
+| POST | `/api/v1/storages/{id}/files/mkdir` | `storages.files` | platform | administrator |
+| POST | `/api/v1/storages/{id}/files/rename` | `storages.files` | platform | administrator |
+| PUT | `/api/v1/storages/{id}/files/upload` | `storages.files` | platform | administrator |
+| POST | `/api/v1/storages/{id}/import` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/storages/{id}/model-files` | `storages.read` | platform | member |
+| PATCH | `/api/v1/storages/{id}/node-overrides` | `storages.manage` | platform | administrator |
+| POST | `/api/v1/storages/{id}/scan` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/telemetry/export` | `settings.read` | platform | member |
+| PUT | `/api/v1/telemetry/export` | `settings.manage` | platform | administrator |
+| POST | `/api/v1/telemetry/export/test` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/terminal/sessions` | `nodes.terminal` | platform | administrator |
+| GET | `/api/v1/updates` | `server.upgrade` | platform | administrator |
+| PUT | `/api/v1/updates/auto-check` | `server.upgrade` | platform | administrator |
+| PUT | `/api/v1/updates/channel` | `server.upgrade` | platform | administrator |
+| POST | `/api/v1/updates/server` | `server.upgrade` | platform | administrator |
+| GET | `/api/v1/updates/server/result` | `server.upgrade` | platform | administrator |
+| POST | `/api/v1/updates/server/upload` | `server.upgrade` | platform | administrator |
+| GET | `/api/v1/updates/server/versions` | `server.upgrade` | platform | administrator |
+| GET | `/api/v1/usage-report` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/usage-report/enabled` | `server.configure` | platform | administrator |
+| GET | `/api/v1/usage-report/preview` | `server.configure` | platform | administrator |
+| GET | `/api/v1/users` | `users.read` | tenant | administrator |
+| POST | `/api/v1/users/{id}/disable` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/enable` | `users.manage` | tenant | administrator |
+| GET | `/api/v1/users/{id}/identities` | `users.read` | tenant | administrator |
+| POST | `/api/v1/users/{id}/identities` | `users.manage` | tenant | administrator |
+| DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | tenant | administrator |
+| GET | `/v1/batches` | `batches.read` | tenant | member |
+| POST | `/v1/batches` | `batches.submit` | tenant | member |
+| GET | `/v1/batches/{id}` | `batches.read` | tenant | member |
+| POST | `/v1/batches/{id}/cancel` | `batches.submit` | tenant | member |
+| GET | `/v1/files` | `batches.read` | tenant | member |
+| POST | `/v1/files` | `batches.submit` | tenant | member |
+| DELETE | `/v1/files/{id}` | `batches.submit` | tenant | member |
+| GET | `/v1/files/{id}` | `batches.read` | tenant | member |
+| GET | `/v1/files/{id}/content` | `batches.read` | tenant | member |
+
+<!-- route-actions:end -->
+
 ## Out of Scope
 
 - For data plane `/v1/*` endpoints (OpenAI-compatible chat/embeddings/rerank/audio/image/video/realtime endpoints, etc.), see
@@ -2557,12 +2989,16 @@ The following conventions maintain the endpoint inventory; they are not prerequi
 - Management routes are registered by `internal/server/api.Router` using the chi router.
   `TestRouterInventoryMatchesCompleteContract` in `internal/server/api/router_inventory_test.go` asserts each entry in the actual route tree;
   update this test whenever you add or remove a route.
-- Management authentication is checked by `managementAuth` in `internal/server/api/auth.go`; administrator operations also pass through `managementAdmin`.
+- Management authentication is checked by `managementAuth` in `internal/server/api/auth.go`; after it, each route passes the check of its action (`action_check.go`),
+  answered by `RoleCeiling` in `internal/server/auth`.
+  Each core route's action is in `internal/server/api/route_actions_table.go`, and the routes without an action are in the closed list in `route_actions.go`;
+  registering a route binds the check to it from the table, and a core route in neither fails when the router is built. The [Route Actions](#路由的动作) section is generated from that table by `make api-docs`; do not edit it by hand.
+  `testdata/route_answers.golden` records each route's status and code for an administrator and a member of the default tenant, and must not change when role checks change.
   Product errors use `messages.ProductError`; 130+ stable error codes are defined in `internal/server/api/errors*.go` and are not listed individually here.
 - `make check-api-conventions` checks field naming and list structures at the type level; see [API Conventions](api-conventions.md).
 - During production assembly, `internal/server/app` always injects non-nil
-  `ProxyV1`, `ProxyModels`, and `PlaygroundV1` handlers for `/v1/*`, `/v1/models`, and `/api/v1/playground/v1/*`. Route inventory tests use zero-value `Deps{}`, so these three gateway routes
-  and the SPA fallback `/*` are excluded from their assertions, but are always mounted in production.
+  `ProxyV1`, `ProxyModels`, and `PlaygroundV1` handlers for `/v1/*`, `/v1/models`, and `/api/v1/playground/v1/*`. The route inventory test supplies every conditionally mounted handler (the agent connection, the install script,
+  these gateway routes and the SPA fallback `/*`), so all of them are in its assertions.
 
 ### Console manifest and extension routes
 
@@ -2573,7 +3009,7 @@ A separately built server can mount its own management routes under `/api/v1/x/<
 - **Feature availability**: every extension route either belongs to one feature or is explicitly marked as a community route, never both. A feature's availability is `full`, `read_only`, `locked`, or `hidden`, enforced on the server: under `read_only` only reads pass (plus routes declared writable while read-only) and writes get `403 FEATURE_READ_ONLY`; under `locked` the route returns `403 FEATURE_UNAVAILABLE`; under `hidden` it returns `404 FEATURE_UNAVAILABLE`. When nothing answers for availability, the feature counts as unavailable and returns `FEATURE_PROVIDER_ABSENT`. The error's `params.feature` is the feature name.
 - **Availability of the whole server**: a separately built server can set the whole server to `read_only` or `locked`. While `read_only`, reads, `/v1/*` and `/api/v1/playground/v1/*` work as usual and changes get `403 PLATFORM_READ_ONLY`; while `locked`, reads work as usual, as do signing in, health checks, the console manifest, the connection of machines that already joined, plugin package management, the server's upgrade, diagnostics bundles, the account operations that only take access away (disabling an account and removing one of its external identity links; enabling an account and adding a link are still refused as changes) and the routes of the extension that set the limit, and changes and `/v1/*` get `403 PLATFORM_LOCKED`. Writes that only reduce usage work while read-only and while locked: stopping a deployment, deleting a deployment, fewer replicas for a single-node deployment, deleting a node, setting a node `cordoned` or `draining`, setting a card `stopped`; where the effect depends on the body it is judged from the body, and one that cannot be read or is not a reduction is refused as a change; creating, starting, scaling up, adding a node and making schedulable again stay refused ([ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)). An extension route that needs no sign-in follows its method: a read works as usual, and a change gets 403 with the limit's code at once while read-only or locked, without authentication first; only a route the extension declares part of signing in works under any limit. A request under `/api/v1` is authenticated before it is refused, so one that is not signed in still gets 401; a refusal on `/v1/*` has the gateway's error shape with the same code. Installing or upgrading a plugin package is refused like a change. While limited, `GET /api/v1/console/manifest` carries `platform` (`access`, `message`, and `link` for an administrator only); the community server is never limited and its manifest has no such field.
 - **AI assistant and MCP**: extension GET routes are closed to the AI assistant and MCP by default; only explicitly marked routes appear in the readable route list and can be read.
-- **Route inventory**: `api.RouteInventory` lists one route per line; an extension route adds `[access=…] [action=…] [feature=…]` (`[community]` for a community route), and a sign-in route adds `[sign-in]` last; an extension route that neither belongs to a feature nor is marked community fails the inventory.
+- **Route inventory**: `api.RouteInventory` lists one route per line; a core route adds `[action=…]` (a route without an action adds nothing); an extension route adds `[access=…] [action=…] [feature=…]` (`[community]` for a community route), and a sign-in route adds `[sign-in]` last; an extension route that neither belongs to a feature nor is marked community fails the inventory.
 
 Fields of `GET /api/v1/console/manifest`:
 
@@ -2593,7 +3029,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 6afe2639959adce6d0cd8a2ac72970e0be68444f550c7aed620d08806b5021cd # Complete REST API Routes -->
 <!-- translation-source-sha256: e051ec0ecf8fc5027d13fd4f167a593d9a49317c02dccee13f4f188d483ff72e ## Authentication Model -->
 <!-- translation-source-sha256: 27715e542090e35f7a58c1ac958b5f745de687a01d3406ed5c1d61e4b48f8e3d ### Distinguish Credential Purposes First -->
-<!-- translation-source-sha256: 7eb19ad3323f85d0523f1507c21a8ca570766dab14058e8641d141e78dec6779 ### The Authentication Column in Route Tables -->
+<!-- translation-source-sha256: 9b66bd3077814c3e6833d753b4069e12eff90a27ee4080980ac40d4fea1a91d3 ### The Authentication Column in Route Tables -->
 <!-- translation-source-sha256: ab0e3d37fd808f2e35dc8a845b7a652b8a0bc414ebb7edb8e3a470e0edc9ef3a ### Additional Restrictions on Platform API Tokens -->
 <!-- translation-source-sha256: 4de591bd514d5217e84278a38396f09c4b265fa40e4dafc8ee48c380d4294284 ### Public Installation and Health Check Endpoints -->
 <!-- translation-source-sha256: 941e8b0121ee9545d578500b430d51dede7c87a5c885722a1d588102d1d5a8bb ## Error and Response Conventions -->
@@ -2609,7 +3045,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 0567ae0b4b828c1e3b362f672b58365c8847feb841dd46ff763a72b9cd395ffe ### When Sessions Expire -->
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 <!-- translation-source-sha256: 9d82cb1593ceb3f1d28993edc8749294c8ec9623b512c0cda75f4397b94a919a ## Accounts (Accounts and External Identities) -->
-<!-- translation-source-sha256: 60f305deecb8f5d18fe9ef25fadc672d8153c6b5425b3a3cd4878c9ef6b609b7 ## Nodes (Node Connection) -->
+<!-- translation-source-sha256: 701ec995577208821546f1441e366f6a124be6dbc40353cd45242d06315e577c ## Nodes (Node Connection) -->
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
 <!-- translation-source-sha256: 0a68e7fac638afa42ac575a6cebd0ec317977c52eaca8dcbebf9022482a36c64 ### Dashboard Summary Response Fields -->
@@ -2621,9 +3057,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: fce169a4cb7bee2f56727bb980cfdae24b94c38dfa145e356f59cd220e7c594a ### SSH Checks and Installation -->
 <!-- translation-source-sha256: aa00b08b5098c0358cf7fc4a1837bfeddfd38e55bc7e046680c50493b0c03f66 ### Node Scheduling and Accelerator Switching -->
 <!-- translation-source-sha256: b4e11dbe33d4099c767c7382b562dcb10ba534decc2f13323aff9b76eaaa6000 ### Node Labels: Written and Generated -->
-<!-- translation-source-sha256: e18b10bb22640524f3c0d005be7553b3059bcbf1eb794308169a929b894da6cc ## Kubernetes (Cluster Connection) -->
-<!-- translation-source-sha256: fdedf9baea950d56384eca4dd505395ad0a97d935259fc5e12190210d282b4bd ## Slurm (Cluster Connection) -->
-<!-- translation-source-sha256: 7091a3d5e371ddf0e7fc402db0494fb661219923ed601498f78bca529d37355d ## Models -->
+<!-- translation-source-sha256: 7cdac56e049a71eb8aaeca29ff709ced9e40da396c1e16f04f9f260f98721572 ## Kubernetes (Cluster Connection) -->
+<!-- translation-source-sha256: 146f9e0fd42298bc13935db9fcbba8b68e20b2b467b335eef6ffad44fcc40eca ## Slurm (Cluster Connection) -->
+<!-- translation-source-sha256: 6fae687fcafb36babf0634e688dcb114a0ecf24945dd04b47a6e37c58e86f11b ## Models -->
 <!-- translation-source-sha256: 03d6ca2dfb163e761628ea87dd54aa33c6095320907a8c4474ba399c25c63fee ### List Filtering and Presence Summary -->
 <!-- translation-source-sha256: 536c79e56bf4d787dec94eef14773f9e978accf7d42427e195db79e5fa0ac045 ### Register an Existing Node Path -->
 <!-- translation-source-sha256: 502bf0bff5f492eec03d954bde5fd6d9bcf5febac3441deef8da3cf03ee9b3cf ## Images / Storages (Image Catalog and Storage Policies) -->
@@ -2633,13 +3069,13 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 171069bdf7c1bc18869549dc38b58968e4d214711d1630c2bc41c74839c9c080 ### Catalog Import Results -->
 <!-- translation-source-sha256: e58f4ad106b9c4720a82c1f652f311458ff9535f00df7c8653f9b9c873b3399c ## Inference Templates (Inference Catalog/Templates) -->
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
-<!-- translation-source-sha256: e621cfec31fb0fd4878bfee1a2548a8fee99a7bfe050dabc099701d728d486fe ## Deployments / Instances (Deployments and Instances) -->
+<!-- translation-source-sha256: 56bcb25c88171371b4f2fbc73c230b7955b30ed01970910ac5251e0f32173be0 ## Deployments / Instances (Deployments and Instances) -->
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
 <!-- translation-source-sha256: 3338bc9ecd8619b8b4794888aa8b6581e080e20b0aa4ed8e06bfddf20796d893 ### Deployment List Filters and Response Fields -->
 <!-- translation-source-sha256: 2c51c27615111c694bd73ca778bbdb5fcfdb217c1c047334fbff2cbf8f8e93f5 ### Query Deployment Details -->
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
-<!-- translation-source-sha256: 65f24a551fe176b46551b62be2c8ed697837724f6962fb24181dd7b3a2a26ba0 ### Edit a Deployment -->
+<!-- translation-source-sha256: 85272f0f351933394f804e1e23a0d094c70ac30b94374cf0417f5cb8fa3fa5cd ### Edit a Deployment -->
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 <!-- translation-source-sha256: 4d84620768f7334d6cfd9a5bdc9ed1360dff841208da5342b4162bdd5424339e ### Adjust the GPU Memory Limit -->
 <!-- translation-source-sha256: 7b3f7296ca76c39ca77a286b7fcaa02b91d889acf33dd181f7a0d3b6d664487b ### Suggest Nodes for a Multi-Node Replica -->
@@ -2653,13 +3089,13 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 <!-- translation-source-sha256: 9707e2a4bb4efa973a746d329b7a39a18a953dab01b9bd9f598acb7f8adefd38 ### 调度记录 -->
 <!-- translation-source-sha256: 1b8a1d11bf3a8befff73eb9bf32b7fc1f55acd1831414e05383716569f1f4bac ### Adjust Replicas for Regular Deployments -->
-<!-- translation-source-sha256: d1f8dded6b31a735946fb29c9780525ca316bd841a4771ff2cb4bb5602c4edc8 ### Configuration Fields for Evaluation and Creation -->
-<!-- translation-source-sha256: 99cec27f97b0cba35ae587c6f8f1d0e4db3140bf5d2c66f33b077d36ccae5d92 ### Health Checks -->
+<!-- translation-source-sha256: c8cff49aeda8a82cbcfdfc9fc7d5621821ac1195f9805ccf13f1bfeb8b4674be ### Configuration Fields for Evaluation and Creation -->
+<!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
 <!-- translation-source-sha256: a321b90fb0571cfec3d43634121542236c6f1fd8320ca4d1fb0afcebdb9ba80a ### Automatically Placed Multi-Node and PD Deployments -->
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 <!-- translation-source-sha256: 72b1042346cc8f5f005b55a7e13011fbccf1eaf1f45e2e957101628d865880f3 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 <!-- translation-source-sha256: 9f8a3516a280d1a3e2a18af49c40a46805afee81b24826d73adb33ecc7a1fac3 ### PD Disaggregation Deployments (`placement.pd`) -->
-<!-- translation-source-sha256: 78b6c4a0d5861daf7f7b77e193ce728917a367ba1ad375da7aac3df59db5d1ae ## Benchmarks -->
+<!-- translation-source-sha256: 207e974e231bc099c4935730a8cf84453b18c7f953b59209c3f53c4cc2ec28ac ## Benchmarks -->
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
 <!-- translation-source-sha256: 8b6ffd2276631c3b7fd5394a404f9e78f11a9def77a00e19cf643435700e77c5 ### GPU Filters and Allocation States -->
 <!-- translation-source-sha256: b4dc52b015553f925e0f7f1675b1373ebdad131f022a17361e56f2bc72978e9b ## API Keys (Gateway Keys) -->
@@ -2671,7 +3107,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 4a41e54a2a7691fc464f2c3bff6c62ff401cee25b2e8ede1d1511164ab86791e ### Cloud Instance Installation and Restart Confirmation -->
 <!-- translation-source-sha256: dff84f5e2e143ca7701c66cd40683e1ca6428f5d803325e20c3a4e6b759a19ae ## Web Terminal -->
 <!-- translation-source-sha256: 7858bdfd14670c6316f95db08d7f9198accf3451a7e655c9513ff13cf428941c ## Networks -->
-<!-- translation-source-sha256: 4b129b59a3dc1e5b1b59f48814205ff96ce46a8ad0c63ae6f7c634774f746221 ## Settings / Network Presets -->
+<!-- translation-source-sha256: c5668dd14c7b02da7a3024f6d0613df1de9dea23de38dc9c6c98113b4fe7001b ## Settings / Network Presets -->
 <!-- translation-source-sha256: 7fc45037d44ddd8a6302af90e46748cc927b369a8419d1f1d640741c89191390 ### Update Check Results -->
 <!-- translation-source-sha256: 2afc0dd032818b669461a57f1fcda5a0935178695be34fff064f7a330b166e64 ### Server Upgrade Restrictions -->
 <!-- translation-source-sha256: 407e22173bef80c6affe537b15efce4491e1e75938bc45fc92a2c73d4679d528 ### Trace Export Settings and Status -->
@@ -2679,7 +3115,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 56f04dff8dd311893b721ecd43218c92e9c3c7678bd8f1200d8507f7a051c5ec ### Removed Settings Endpoints -->
 <!-- translation-source-sha256: d8f9488df6a35ad975dcfc452f0f163de4cc794f6dc8a9c618024a5cb892edcc ## Metrics / Logs -->
 <!-- translation-source-sha256: 158a9ddb434b6aa850af1555591056753a2f3638de60fcb17287a63972096f40 ### Logs, Metrics, and Event Timelines -->
-<!-- translation-source-sha256: 6619b8e2688e4b0d50d64dfbbb54b3ebf0dc95800adc2ed316f59f1d5146e0ad ### Service Monitoring Response -->
+<!-- translation-source-sha256: 3db40817f5b25190b8140b96a63ea27ff044ebcca0183f06a5fafce1322069af ### Service Monitoring Response -->
 <!-- translation-source-sha256: d53f3fa5bcd7abaf2ac6df9efa27cf061e9e5d9f49abf349ed222cd7baa035fa ### Find Requests Across Deployments -->
 <!-- translation-source-sha256: 909217ceee4a6d4598149501677e551fbd3af0eb6decb1dec4de54d97aabda4e ### Per-Request Queries -->
 <!-- translation-source-sha256: 9f324281249cb8d28d339dc165940ef0bcf0f1c535ce67068975be3f128d50b4 ### Latency Aggregation Rules -->
@@ -2692,7 +3128,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
 <!-- translation-source-sha256: fab893a3efb3fa86d45b0a6e875f1cebad71738dc6424310e5af4b801fa794f4 ### Console Endpoints `/api/v1/batches` -->
 <!-- translation-source-sha256: 1df04b0cf26edb8f34b0b624c7a42d468fa17cd4504ee34efcbc2ff3310e7a83 ### OpenAI-Compatible Files and Batches Endpoints -->
+<!-- translation-source-sha256: ef342b3cf147d325bdfb9d05987f6f703f970cb703148d799d4fd51e54546956 ## Route Actions -->
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
-<!-- translation-source-sha256: c4754e1c0339b7b8667346967d3065633f65a4f92b8e5c978e7d78101e64be0e ## Route and Contract Maintenance -->
-<!-- translation-source-sha256: 983be739b633e3dde90862981c6ce9c84652b7eb38f9430febf234ba9abdb07e ### Console manifest and extension routes -->
+<!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
+<!-- translation-source-sha256: 47243be42281dda2157b27ce84e401753e014cb5d8609ee7803b7e6852997f0d ### Console manifest and extension routes -->
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->

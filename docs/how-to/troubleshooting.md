@@ -110,7 +110,7 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 - `GET /api/v1/agent/rejects` 返回最近被拒的连接：`token_prefix`（token 前 8 位）、`reason`、`remote`、`at`；
   只在内存里保留最近 64 条，重启即丢。`bad_token` 对应不到节点，所以只在这里和 server 日志
   （`agent session failed`）里可见；节点详情「最近拒绝」只记录 `proto_mismatch`。
-- 收到 reject 后 agent 固定等 5 分钟才重连（普通断线从 1 秒翻倍退避到 30 秒）；systemd 安装的节点修好后可执行 `sudo systemctl restart gpuworks-agent` 立即重连，其他安装方式按对应方式重启 agent。接入方式见[接入节点](connect-nodes.md)。
+- 收到 reject 后 agent 固定等 5 分钟才重连（普通断线从 1 秒翻倍退避到 30 秒；server 回带 `Retry-After` 的 503 时按它等，见[控制面集群](../explanation/control-plane-cluster.md#故障时的行为)）；systemd 安装的节点修好后可执行 `sudo systemctl restart gpuworks-agent` 立即重连，其他安装方式按对应方式重启 agent。接入方式见[接入节点](connect-nodes.md)。
 
 **可能原因**
 
@@ -1085,6 +1085,8 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `AUTOMATIC_PLACEMENT_STALE` | 409 | 评估之后资源被占走或节点不再满足节点条件；重新评估 |
 | `NODE_REQUIREMENTS_UNMET` | 400 | 所选节点不满足部署的节点条件；`params.detail` 写明哪个键、要求哪些值 |
 | `PLACEMENT_GPU_DUPLICATE` | 400 | `placement.gpus`（或多机、PD 单元的 `gpus`）里同一张卡写了两次（`params.field` 为第二次出现的路径，`params.gpu` 为卡号）。每张卡只写一次 |
+| `PLACEMENT_GPU_COUNT_REJECTED` | 400 | 推理模板的放置规则只接受固定的每节点卡数（例如「this recipe requires exactly 8 GPUs per node」），请求写的卡数不在其中（`params.field` 为写卡数的字段：写了 TP 时是 `placement.tp`，否则是 `placement.gpus`；`params.requested` 为每节点的卡数，`params.accepted` 为该规则在这种卡上接受、且该节点上可一起用的卡（`params.node_gpus`：符合模板 GPU 要求、与所判定的卡显存相同）放得下的卡数，`params.node` 为判定的节点，`params.detail` 为规则自己的原因）。评估把同一个码挂在该字段上。把卡数改成 `accepted` 中的一个，或换一个规格；规则因单卡显存等原因不论几张卡都不接受时，仍是 `DEPLOYMENT_NEVER_FITS` |
+| `PLACEMENT_GPU_COUNT_EXCEEDS_NODE` | 400 | 同 `PLACEMENT_GPU_COUNT_REJECTED`，但规则接受的卡数（`params.accepted`）都超过该节点上可一起用的卡数（`params.node_gpus`），这台节点上改卡数也放不下。换一台卡数足够的节点，或换一个规格 |
 | `PLACEMENT_PARALLEL_CARDS_MISMATCH` | 400 | 写了 TP 又用 `placement.gpus` 钉了卡，并行度与钉的卡对不上（`params.field` 为 `placement.tp`，另有 `tp`、`pp`、`dp`、`gpus`、`nnodes`、`required`、`pinned`）：多机时 TP×PP×DP 必须等于每节点钉的卡数 × 节点数；单机时一个副本的 TP×PP×DP 不能超过钉的卡数（多钉的卡可以备用）。改并行度或钉的卡，或不写 TP 由钉的卡推出 |
 | `PLACEMENT_GPU_NOT_ON_NODE` | 400 | 创建、编辑或评估写的 GPU 序号在所选节点上没有（`params.node`、`params.gpu_index`、`params.node_gpus`）；序号只对一台节点有意义，换节点后重新选卡或不指定卡 |
 | `UNIT_PLACEMENT_NONE` | 409 | 自动放置的多机或 PD 请求（创建、评估、扩容）现在没有一组节点放得下；`params` 给出节点总数 `nodes`，以及各项检查排除的台数：`unmet`（不满足节点条件）、`cordoned`（已停止调度）、`offline`、`busy`（空闲卡不够）、`no_network`（没有可用的计算网络），`largest` 是最大的一组有几台。按最大的一项补齐条件，或改手动指定节点 |
@@ -1092,7 +1094,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `AUTO_PLACEMENT_PD_MULTI_NODE` | 400 | 自动放置的 PD 实例必须一台节点放得下；带 `followers` 的实例要自己写节点（`params.role` 是哪个角色） |
 | `PLACEMENT_MODE_SHAPE` | 400 | `PUT /deployments/{id}/placement-mode` 用在了单机部署上；它的放置写在节点条件里，改节点条件即可 |
 | `NODE_SCHEDULABLE` | 409 | 强制驱逐只用于已停止调度或驱逐中的节点；先停止调度或驱逐，否则撤下的副本会被放回原处 |
-| `DEPLOYMENT_NEVER_FITS` | 400 | 创建或编辑节点条件时，候选池里没有一台节点在空载时放得下一个副本（卡太少、单卡显存不够、精度不支持、不能承担服务流量）；`params` 给出候选节点数、硬件规格数与第一台的原因。按具体原因调整并行度、量化或节点条件；不要统一调小 TP，`no_fit` 的处理见下文 |
+| `DEPLOYMENT_NEVER_FITS` | 400 | 创建或编辑节点条件时，候选池里没有一台节点在空载时放得下一个副本（卡太少、单卡显存不够、精度不支持、不能承担服务流量）；`params` 给出候选节点数、硬件规格数与一台节点的原因（`node`、`reason`、`reason_params`）：优先取卡符合模板 GPU 要求的节点，没有这样的节点时取第一台，原因是卡不符合模板。按具体原因调整并行度、量化或节点条件；不要统一调小 TP，`no_fit` 的处理见下文 |
 | `NODE_REQUIREMENTS_INVALID` | 400 | 节点条件本身无效（拼错的系统标签键、两个厂商、与 `target_vendor` 冲突、多机/PD 部署写了 `gpuworks.ai/node`） |
 | `LAUNCH_CONFIG_CONFLICT` | 400 | 表单字段与自定义参数里同一个键取值不同；只保留一处（参数为 `key`、`field_value`、`flag`、`extra_value`） |
 | `ACQUISITION_CANDIDATE_STALE` | 400 / 409 | 请求指定的保存存储已不存在或不再存有模型，或所选权重来源已不在模板里；重新评估，服务端不会替换 |
@@ -1112,7 +1114,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 |---|---|
 | `no_fit` | 每卡启动固定需求 > 可用显存；参数含 `required_gib`、`available_gib`、`tp`、`gpu_memory_utilization`，卡与平台外进程共用时另带 `foreign_gib`（外部进程占用）与 `foreign_headroom_gib`（留出的余量；部署策略不留余量时不带，大小在「设置 › 节点与部署 › 部署」调整） |
 | `insufficient_empty_gpus` / `insufficient_shared_gpus` | 空闲整卡 / 可共享的卡不够 |
-| `external_resource_unavailable` | 节点所在的平台（例如 ZStack Cloud 的 GPU 租约）没有为副本要用的卡预留底层资源，副本没有启动；参数给出 `node` 和 `gpus`（多机部署另有 `rank`）。平台返回的原文写在 server 日志 `external resource reservation refused` 里。控制器会退避后再试（这台节点排到候选末尾约 2 分钟，节点状态上报约 20 秒内不再触发这个部署），同样的拒绝在等待窗口内只记一次。一直失败时到该平台上检查这台节点的 GPU 分配 |
+| `external_resource_unavailable` | 节点所在的平台（例如 ZStack Cloud 的 GPU 租约）没有为副本要用的卡预留底层资源，副本没有启动；参数给出 `node` 和 `gpus`（多机部署另有 `rank`）。平台返回的原文写在 server 日志 `external resource reservation refused` 里。控制器会退避后再试（这台节点排到候选末尾约 2 分钟，节点状态上报约 20 秒内不再触发这个部署），同样的拒绝在等待窗口内只记一次。一直失败时到该平台上检查这台节点的 GPU 分配。只有平台的拒绝记这一条（平台拒绝了写入或没有应答、卡已分配、卡被另一台主机或未完成的操作占着）；本地数据库或租约账本出错不算平台拒绝，不记这条，这一轮调和失败并重试，原因写在 server 日志里 |
 | `pinned_gpus_too_few` | 手动放置的单机部署钉住的整卡同时放不下它的副本数（例如在扩容功能加上这项检查之前扩的容）：能放下的副本已在运行，其余的永远启动不了。参数同 `PINNED_GPUS_TOO_FEW`，另有 `node`。减少副本数、多钉几张卡，或改成自动放置 |
 | `pinned_gpus_unavailable` | 手动放置的部署（单机副本或 PD 实例）钉住的卡被其他部署占着；参数给出 `node`、`gpus`（钉住的卡号列表）和 `holders`（占卡的部署，每项是部署名 `deployment` 和它在这些卡上的实例状态 `state`，如 `starting`、`running`、`sleeping`、`removing`；较早的记录里 `gpus` 与 `holders` 都是逗号分隔的文本）。副本不会改用同节点的其他空卡，而是等钉住的卡空出来：停掉或迁走占卡的部署、改钉其他卡，或把这个部署改成自动放置（PD 用 `PUT /deployments/{id}/placement-mode`），由平台改用空闲的卡。钉住的卡被平台外进程占着、不健康或空着仍放不下时，仍是对应的原因码 |
 | `waiting_for_yield` | 副本在共卡的部署按出让策略让出卡后放得下，正在等它们让卡；参数给出 `node`、`holders`（占卡的部署，各带 `at_once`，或 `idle_sec` 与按时自动出让的 `max_serve_sec`：它按什么条件把卡让给这个部署）和 `instances`。占卡者睡下后自行解决，见[新部署怎样放到共用的卡上](scheduling-center.md#新部署怎样放到共用的卡上)；不自动出让的占卡者从不被要求让卡 |
@@ -1372,7 +1374,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | `ASCEND_SLEEP_EXPANDABLE_SEGMENTS` | 400 | 昇腾可休眠部署的环境变量开启了 `expandable_segments:True`（`params`：`variable`、`value`）：删掉或改为 `False` |
 | `ASCEND_SLEEP_ADDITIONAL_CONFIG_INVALID` | 400 | 模板的 `--additional-config` 不是 JSON 对象，平台无法合并 `weight_nz_mode`（`params`：`flag`、`value`）：修正模板 |
 | `SLEEP_INVALID_LEVEL` / `SLEEP_INVALID_MODE` | 400 | `level` 只能 `1` 或 `2`，`mode` 只能 `wait` 或 `abort` |
-| `WAKE_INSUFFICIENT_GPU_MEMORY` | 409 | 卡已被占用，放不回休眠实例；`params` 含 `gpu_indexes`、`shortfall_gib`、`occupants`，先停止或休眠占用者，或用 `?wait=true` 等位、`?yield=true` 让占用者休眠后唤醒 |
+| `WAKE_INSUFFICIENT_GPU_MEMORY` | 409 | 卡已被占用，放不回休眠实例；`params` 含 `gpu_indexes`、`shortfall_gib`、`occupants`（醒着的占用者）、`sleepers`（在卡上留着驻留显存的其他休眠部署）、`held_by`（`occupants`、`sleepers` 或 `unknown`，说明缺口由谁占着）和 `can_yield`（是否提供让位：缺口卡上有醒着的占用者，即 `held_by` 为 `occupants` 时为 true；占用者能否休眠在让位时才判断，不能时返回 `WAKE_YIELD_BLOCKED`）。`held_by` 为 `occupants` 时先停止或休眠占用者，或用 `?wait=true` 等位、`?yield=true` 让占用者休眠后唤醒；为 `sleepers` 时休眠已经让不出更多，停止这些部署才能释放，或用 `?wait=true` 等位；为 `unknown` 时卡上没有可点名的占用方（例如同一次请求里先唤醒的副本用掉了空间），可以等位 |
 | `WAKE_GPU_HELD_OUTSIDE` | 409 | 卡被平台外的进程占着，平台看不到占用量，不允许唤醒（等位和让位也不行）；`params` 同上，`refused[].held_outside` 为 true。在节点上释放该进程后重试，见[卡被平台外进程占用](#卡被平台外进程占用) |
 | `WAKE_YIELD_BLOCKED` | 409 | 让位唤醒做不到，什么都没改：`params.occupants` 里有不可休眠的部署、PD 最后一个醒着的角色或平台外进程；改为等位，或手动处理占用者 |
 | `SLEEP_HOST_MEMORY_INSUFFICIENT` | 409 | L1 休眠需要把权重搬进主机内存，可用内存减去余量（总量的 5% 与 4 GiB 中较大者）放不下；`params` 含 `node`、`need_gib`、`available_gib`，改用 L2 |

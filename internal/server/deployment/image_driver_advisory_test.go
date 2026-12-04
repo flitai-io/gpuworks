@@ -2,7 +2,9 @@ package deployment
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -11,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 const cuda13Runner = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
@@ -25,7 +28,7 @@ func driverNode(uuid, driver, cuda string) proto.NodeStatus {
 // template pinned to it, and one node per status; the request names no node.
 func driverRig(t *testing.T, name, source string, nodes ...proto.NodeStatus) (*Service, *store.Store, dto.DeployRequest) {
 	t.Helper()
-	st, err := store.Open("file:driver_floor_"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "driver_floor_"+name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +124,39 @@ func TestUserImageBelowTheDriverFloorStaysAdvisory(t *testing.T) {
 	if !resp.OK || !hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) || hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) {
 		t.Fatalf("evaluate ok=%t warnings=%+v errors=%+v, want a deployable preview with the advisory", resp.OK, resp.Warnings, resp.Errors)
 	}
-	if _, err := s.Create(ctx, req); err != nil {
+	// A caller that creates without evaluating first gets the same advisory,
+	// code and params, on the create's result (GWKS-625).
+	created, err := s.Create(ctx, req)
+	if err != nil {
 		t.Fatalf("create = %v, want it created", err)
+	}
+	wantSameAdvisory(t, resp.Warnings, created.Warnings)
+}
+
+// wantSameAdvisory fails unless created carries exactly the
+// IMAGE_DRIVER_COMPATIBILITY warnings evaluated carried, with their params:
+// the node's driver and what the image asks for.
+func wantSameAdvisory(t *testing.T, evaluated, created []messages.Warning) {
+	t.Helper()
+	pick := func(warnings []messages.Warning) string {
+		var out []messages.Warning
+		for _, w := range warnings {
+			if w.Code == messages.WarningImageDriverCompatibility {
+				out = append(out, w)
+			}
+		}
+		raw, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	want := pick(evaluated)
+	if want == "null" || !strings.Contains(want, `"driver":"550.144.03"`) || !strings.Contains(want, `"driver_requirement":"CUDA driver \u003e= 580"`) {
+		t.Fatalf("evaluate advisory = %s, want the node's driver and the requirement", want)
+	}
+	if got := pick(created); got != want {
+		t.Fatalf("create warnings = %s, want the evaluate's %s", got, want)
 	}
 }
 
@@ -213,4 +247,10 @@ func TestEvaluateAutomaticPlacementFallsBackBelowAUserImageFloor(t *testing.T) {
 	if resp.SelectedNode == nil || resp.SelectedNode.UUID != "old-node" || !hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) {
 		t.Fatalf("no compatible node: selected %+v warnings %+v, want old-node with the advisory", resp.SelectedNode, resp.Warnings)
 	}
+	// A create that leaves the node to the server says so too.
+	created, err := s.Create(ctx, req)
+	if err != nil {
+		t.Fatalf("create = %v", err)
+	}
+	wantSameAdvisory(t, resp.Warnings, created.Warnings)
 }

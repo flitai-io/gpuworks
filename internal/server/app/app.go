@@ -247,7 +247,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		px.ObserveEngineMetrics(samples)
 	}, obs.IngestLogs)
 	h.SetLogIngestWait(obs.IngestLogsWait)
-	h.SetBenchmarkDetailSink(newAgentBenchmarkDetailSink(filepath.Join(cfg.DataDir, "benchmark-artifacts"), st).Handle)
+	h.SetBenchmarkDetailSink(newAgentBenchmarkDetailSink(filepath.Join(cfg.DataDir, "benchmark-artifacts"), st, log))
 
 	// Proxy request accounting (plan-9-18-monitor-center.md §4.3): counts
 	// completed /v1 requests per deployment+class and flushes to tsdb every
@@ -262,7 +262,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	ai := newAIService(st, obs, box, h.Online)
 	ai.log = log
 	ai.readPrivateHosts = readPrivateHosts
-	health := healthcheck.New(healthSource{store: st}, healthSender{proxy: px})
+	health := healthcheck.New(healthSource{store: st}, healthSender{proxy: px}, healthSender{proxy: px})
 	// The deployment and instance lists, the dashboard, the monitor and the
 	// batches' model list share one snapshot of every deployment and instance.
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)

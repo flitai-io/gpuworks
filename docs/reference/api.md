@@ -36,6 +36,8 @@ Playground 内部代理。它们的调用规则见 [OpenAI 兼容网关](openai-
 
 `JWT` 是表中的历史简写，不表示只能通过 Bearer JWT 调用。节点接入等采用专用凭证的路由，会在表中单独标明。
 
+每条管理路由还声明一个动作（`<资源>.<动词>`，如 `nodes.read`），完整对照见[路由的动作](#路由的动作)。
+
 ### 平台 API 令牌的额外限制
 
 平台令牌按所属用户的**当前角色**执行，再受自身 `read` 或 `write` 范围限制。
@@ -291,7 +293,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | GET | `/api/v1/agent/connect` | agent 长连接 WS upgrade 入口 | 节点 token（非管理 JWT） |
 | GET | `/install.sh` | curl\|sh 安装脚本 | 无 |
 | GET | `/api/v1/healthz` | 健康检查（管理面）：正文同 `/healthz`。控制面集群的成员另带本成员的回答 `live`、`business_ready`、`schedulable`、`entry_candidate`（布尔值），出现过拒绝后还有 `business_refusals`（按拒绝代码给出进程启动以来的次数），并带 `Cache-Control: no-store`；客户端是否接受 gzip 不影响这些字段 | JWT |
-| GET | `/api/v1/readyz` | 业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{"status":"ready"}`；业务库不可读或成员尚未开放业务时 503；控制面集群中不是 leader 的成员到 leader 的成员通道被判定不通时也是 503（拒绝代码 `leader_unreachable`）；响应不含任何配置、身份或计数 | 无 |
+| GET | `/api/v1/readyz` | 业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{"status":"ready"}`；业务库不可读或成员尚未开放业务时 503（某个设置项存的值读不出不算：它只在 `GET /api/v1/settings` 与该项的读取处报出）；控制面集群中不是 leader 的成员到 leader 的成员通道被判定不通时也是 503（拒绝代码 `leader_unreachable`）；响应不含任何配置、身份或计数 | 无 |
 | GET | `/api/v1/peer-transfers` | 当前管理节点进程的 peer 传输观测；可选单个 `transfer_id`，返回有效中继预算、活动中继数、带宽额度等待数、累计结果及有界运行观测。无对应观测返回空列表，未接入观测能力返回 503；非法筛选返回 400。计数为内层 TLS 流字节，不代表文件校验进度。 | JWT |
 | GET | `/healthz` | 健康检查（无需登录，供探活/负载均衡）：进程在运行就回 200，正文为 JSON `{"status":"ok","version":…,"edition":…,"nodes":…,"sessions":…}`，`nodes`、`sessions` 是节点数与 agent 连接数。节点数最多等 1 秒，读不出（库出错或停顿）时不等，同样回 200，正文只有 `status`、`version`、`edition`，不报 0。控制面集群的成员业务关闭时（尚未开放、材料资格证明失效、集群升级窗口内、业务被撤下，或请求进入后业务才关闭）回的也是这一份：两个计数要由业务服务读取，成员不给出。业务是否就绪看 `/api/v1/readyz` | 无 |
 | GET | `/api/v1/engines?target_vendor=amd` | 面向指定厂商的引擎参数字典（省略 `target_vendor` 时使用通用 profile，未知厂商返回 400）；AMD profile 只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收 | JWT |
@@ -593,7 +595,7 @@ macOS 忽略 `no_systemd`。
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/kube/clusters` | 集群列表，可按 `state` 筛选（下述四个值，逗号分隔，其他值回 400 `LIST_FILTER_INVALID`；`valid`、`invalid` 是云账号的状态，对条目都不成立，带它们的列表为空，以便把同一个筛选同时交给账号和条目）：`{items:[{id,uuid,name,namespace,server_url,agent_image,agent_image_source,effective_agent_image,vendors,node_selector,runtime_class,image_pull_secret,containerd_socket,state_dir,api_server,engine_ports,idle_return_seconds,priority,allow_preemption,cluster_uid,stalled,revoked,state,category,resources,node_count,created_at,pool_ids,namespace_shared_with,can_apply,can_remove,operation_blocked?,apply_command?,verify_command?,remove_commands?,source?:{provider_id,provider_name,provider_kind,cluster_id}}], total}`；`apply_command` 含接入令牌，只给管理员，**AI 助手读这个接口时一律不含它**；`verify_command` 是 apply 之后逐个节点检查 agent Pod 的命令（`curl -fsSL '<server>/kube/check.sh?token=…' | bash`），同样含接入令牌，只给管理员、AI 助手读时不含，令牌吊销后不再给出；条目没有厂商：`vendors` 是已接入节点按厂商的计数 `[{vendor,nodes}]`（节点最多的在前，`vendor` 为空表示没有上报加速卡的节点），每个 agent 自己识别所在节点的厂商；`remove_commands`（只给管理员，吊销过的条目也有）是把条目的 agent 从集群里移走的 kubectl 命令，按顺序执行：删 DaemonSet（`kubectl -n <命名空间> delete daemonset gpuworks-agent --ignore-not-found --wait`）、删 ClusterRoleBinding `gpuworks-agent-<命名空间>`、删 ClusterRole `gpuworks-agent-<命名空间>`、删 PriorityClass `gpuworks-inference-<命名空间>`、删命名空间，都带 `--ignore-not-found`，不需要接入令牌；`source` 只在从云账号的集群接入时出现；`namespace_shared_with` 是用同一命名空间、又可能属于同一集群的其他条目名（升序；还没有节点接入的条目算在内，已知属于不同集群的不算），同一集群里后应用的会接管前一个的 agent，控制台据此提示；`pool_ids` 是云条目选用的节点池 ID（升序，手动条目为空数组，云账号删除后仍保留）；`cluster_uid` 在首个节点接入前为空；`idle_return_seconds` 为 -1 表示借到的卡不归还；`agent_image_source` 是条目从哪个仓库拉发布的 agent 镜像（`dockerhub`、`swr`、`quay`），`effective_agent_image` 是 manifest 实际写的镜像（`agent_image` 非空时就是它）；`stalled` 由 server 算：没有节点接入、未吊销且创建超过 `GET /kube/defaults` 的 `stalled_after_seconds`，客户端据此提示排查；`state` 是条目所处的状态，客户端显示和筛选都用它，按顺序判断：`revoked`（令牌已吊销）、`stalled`（同上）、`pending`（还没有节点接入）、`active`（已有节点接入）；`category` 为 `kubernetes`，`resources` 为 `[{type:"kubernetes"}]`，即 `GET /providers/kinds` 的 `categories` 里 Kubernetes 那一项，独立接入的条目在外部平台列表里按它归类；`can_apply`、`can_remove` 说明 server 能否把 manifest 应用到来源集群、从中删除，不能时 `operation_blocked` 给原因：`no_source`（手动建的条目，server 没有进入集群的途径）、`private_api`（云厂商说该集群的 API Server 没有公网地址，只能在集群内网里用 `kubectl apply`；云账号暂时问不到时不判定，操作本身会报告失败）、`revoked`（令牌已吊销，只拒绝应用，仍可删除）。云厂商的集群列表在 server 里缓存 1 分钟，列表轮询不会每次访问云 API | JWT |
+| GET | `/api/v1/kube/clusters` | 集群列表，可按 `state` 筛选（下述四个值，逗号分隔，其他值回 400 `LIST_FILTER_INVALID`；`valid`、`invalid` 是云账号的状态，对条目都不成立，带它们的列表为空，以便把同一个筛选同时交给账号和条目）：`{items:[{id,uuid,name,namespace,server_url,agent_image,agent_image_source,effective_agent_image,vendors,node_selector,runtime_class,image_pull_secret,containerd_socket,state_dir,api_server,engine_ports,idle_return_seconds,priority,allow_preemption,cluster_uid,stalled,revoked,state,category,resources,node_count,created_at,pool_ids,namespace_shared_with,can_apply,can_remove,operation_blocked?,apply_command?,verify_command?,remove_commands?,source?:{provider_id,provider_name,provider_kind,cluster_id}}], total}`；`apply_command` 含接入令牌，只给管理员，**AI 助手读这个接口时一律不含它**；`verify_command` 是 apply 之后逐个节点检查 agent Pod 的命令（`curl -fsSL '<server>/kube/check.sh?token=…' \| bash`），同样含接入令牌，只给管理员、AI 助手读时不含，令牌吊销后不再给出；条目没有厂商：`vendors` 是已接入节点按厂商的计数 `[{vendor,nodes}]`（节点最多的在前，`vendor` 为空表示没有上报加速卡的节点），每个 agent 自己识别所在节点的厂商；`remove_commands`（只给管理员，吊销过的条目也有）是把条目的 agent 从集群里移走的 kubectl 命令，按顺序执行：删 DaemonSet（`kubectl -n <命名空间> delete daemonset gpuworks-agent --ignore-not-found --wait`）、删 ClusterRoleBinding `gpuworks-agent-<命名空间>`、删 ClusterRole `gpuworks-agent-<命名空间>`、删 PriorityClass `gpuworks-inference-<命名空间>`、删命名空间，都带 `--ignore-not-found`，不需要接入令牌；`source` 只在从云账号的集群接入时出现；`namespace_shared_with` 是用同一命名空间、又可能属于同一集群的其他条目名（升序；还没有节点接入的条目算在内，已知属于不同集群的不算），同一集群里后应用的会接管前一个的 agent，控制台据此提示；`pool_ids` 是云条目选用的节点池 ID（升序，手动条目为空数组，云账号删除后仍保留）；`cluster_uid` 在首个节点接入前为空；`idle_return_seconds` 为 -1 表示借到的卡不归还；`agent_image_source` 是条目从哪个仓库拉发布的 agent 镜像（`dockerhub`、`swr`、`quay`），`effective_agent_image` 是 manifest 实际写的镜像（`agent_image` 非空时就是它）；`stalled` 由 server 算：没有节点接入、未吊销且创建超过 `GET /kube/defaults` 的 `stalled_after_seconds`，客户端据此提示排查；`state` 是条目所处的状态，客户端显示和筛选都用它，按顺序判断：`revoked`（令牌已吊销）、`stalled`（同上）、`pending`（还没有节点接入）、`active`（已有节点接入）；`category` 为 `kubernetes`，`resources` 为 `[{type:"kubernetes"}]`，即 `GET /providers/kinds` 的 `categories` 里 Kubernetes 那一项，独立接入的条目在外部平台列表里按它归类；`can_apply`、`can_remove` 说明 server 能否把 manifest 应用到来源集群、从中删除，不能时 `operation_blocked` 给原因：`no_source`（手动建的条目，server 没有进入集群的途径）、`private_api`（云厂商说该集群的 API Server 没有公网地址，只能在集群内网里用 `kubectl apply`；云账号暂时问不到时不判定，操作本身会报告失败）、`revoked`（令牌已吊销，只拒绝应用，仍可删除）。云厂商的集群列表在 server 里缓存 1 分钟，列表轮询不会每次访问云 API | JWT |
 | GET | `/api/v1/kube/defaults` | 集群表单要用的字典：`{namespace, state_dir, engine_ports, idle_return_seconds, idle_return_keep(-1，即 idle_return_seconds 里表示不归还的值), agent_image, stalled_after_seconds, agent_image_source, agent_image_sources:[{id, image}], priority, priority_max, allow_preemption, check_codes:{precheck:[], verify:[]}}`；`check_codes` 是两个检查脚本（预检查、apply 之后的检查）会输出的状态码，按客户端解释它们的顺序排列：`OK`、`IMAGE_PULL_FAILED`、`SERVER_UNREACHABLE`（只有预检查）、`PULL_SECRET_MISSING`（只有预检查）、`NO_NODE_SELECTED`、`NOT_SCHEDULED`、`POD_CREATE_FAILED`、`CONTAINER_FAILED`、`STILL_STARTING`、`DAEMONSET_MISSING`（只有 apply 之后的检查）、`APPLY_FAILED`（只有预检查）、`KUBECTL_MISSING`、`KUBECTL_FAILED`；`priority` 是创建请求省略时的优先级（10000），取值 0 到 `priority_max`，`allow_preemption` 默认 false；`agent_image` 是默认仓库（`agent_image_source`，华为云 SWR）在当前运行环境版本的镜像，`agent_image_sources` 列出发布 agent 镜像的全部仓库（默认的在前）及各自的镜像；`namespace`、`state_dir`、`engine_ports`、`idle_return_seconds`、`agent_image` 是创建请求省略对应字段时 server 采用的值，客户端只当提示展示，留空即可；字典里没有厂商（条目没有厂商，RuntimeClass 只影响 NVIDIA 的实例 Pod，其他厂商的设备经 agent 自带的 device plugin 交给实例，不受它影响） | JWT |
 | POST | `/api/v1/kube/clusters` | 创建集群：`{name, server_url, namespace?(gpuworks-system), agent_image?(自己的镜像；留空则不写入条目，manifest 渲染时用 `agent_image_source` 仓库里当前运行环境版本的镜像), agent_image_source?(dockerhub\|swr\|quay；省略时新建手动条目为华为云 SWR（持久化为 swr）；已有历史空来源仍按 Docker Hub 解释，云条目按集群地域选：阿里云中国内地地域为 swr，其余 dockerhub；其他值回 400), node_selector?("k=v,k2=v2"), runtime_class?(只影响 NVIDIA 的实例 Pod；空表示各节点自己判断：有 nvidia RuntimeClass 就用，没有用默认运行时), image_pull_secret?(命名空间里 docker-registry Secret 的名称，agent 镜像用它拉取；空表示不用), containerd_socket?(空表示 agent 自己找), state_dir?(/opt/gpuworks), api_server?("https://host:port"，空表示用集群的 kubernetes Service), engine_ports?(40000-42767), idle_return_seconds?(60), priority?(10000，0 到 1000000000：占位与实例 Pod 的 PriorityClass 数值), allow_preemption?(false：PriorityClass 写 preemptionPolicy: Never), provider_id?, provider_cluster_id?, provider_pool_ids?(provider_id 与 provider_cluster_id 同给：从云账号的这个集群接入，见 GET /providers/{id}/clusters；此时 `provider_pool_ids` 必填，是条目要用的该集群的 GPU 节点池，可以多个、任意厂商，`node_selector` 不能再给；手动条目不带这三项，仍用自由格式的 `node_selector`)}`，返回 201；参数不可用回 400 `KUBE_CLUSTER_INVALID`（`field`、`reason`；节点池不存在或没有选也是它；条目没有厂商，节点池可以是任意厂商），重名回 409 `KUBE_CLUSTER_NAME_TAKEN`；同一来源集群已有条目回 409 `KUBE_CLUSTER_SOURCE_TAKEN`（`cluster`，一个集群只有一个条目，要用更多节点池改它的节点池）；创建时 server 向云厂商核对节点池，云厂商报错回 424 | JWT(admin) |
 | POST | `/api/v1/kube/precheck` | 接入前的预检查脚本：`{server_url, namespace?, agent_image?, agent_image_source?, node_selector?, image_pull_secret?}`，省略的字段取新建手动条目的默认值（同 `POST /kube/clusters`），返回 `{script, file_name("gpuworks-precheck.sh"), image, server}`：`image` 是每个选中节点要拉的 agent 镜像，`server` 是它们要连的 `host:port`（URL 没写端口时 http 为 80、https 为 443）。脚本用 bash 在能用 kubectl 访问集群的机器上执行：在要接入的节点上起一个临时 DaemonSet `gpuworks-precheck`（节点选择、容忍、拉取凭据、主机网络与 DNS 同正式 agent，不要特权），每个节点输出一行“节点 状态码 详情”（状态码见 `GET /kube/defaults` 的 `check_codes.precheck`），全部通过时退出码为 0，结束时删掉它建的对象。什么都不保存，脚本里没有接入令牌；不支持按节点池选节点的云条目。参数不可用回 400 `KUBE_CLUSTER_INVALID`（`field`：`server_url`、`node_selector`、`image_pull_secret`、`agent_image_source`，其余为 `manifest`） | JWT(admin) |
@@ -627,7 +629,7 @@ macOS 忽略 `no_systemd`。
 | POST | `/api/v1/slurm/clusters/{uuid}/remove` | 卸载的两步由平台在 Slurm 管控节点上执行，条件同 apply（吊销过的条目也可以）：`{"step":"uninstall_agents"}` 让各节点的检查脚本在下一次运行时卸载 agent，返回 `wait_seconds`（一个健康检查周期）与 `next_step: "remove_check"`；等够之后 `{"step":"remove_check"}` 还原 slurm.conf 并 `scontrol reconfigure`（没有可还原的返回 `status: "noop"`）。返回 `{step, status, manager_instance, wait_seconds, next_step?, cluster}`；`step` 不认识回 400 `SLURM_CLUSTER_INVALID`；失败码同 apply | JWT(admin) |
 | GET | `/slurm/setup.sh?token=` | 凭接入令牌取 Slurm 管控节点上执行的 setup 脚本（`text/x-shellscript`；命令行选项 `--remove`、`--uninstall-agents`、`--interval N`、`--check`（只检查，什么都不改，打印同样的 `GWKS_SLURM` 标记，`status=plan` 代替 `status=ok`，再加 `install_mode`、`distribute_plan`、`conf_comment`，最后 `step=done mode=check`；不能和 `--remove`、`--uninstall-agents` 同用）；每步输出一行 `GWKS_SLURM key=value` 标记）；令牌未知回 404，吊销过的令牌仍可取（卸载要用）；平台自己在云集群 Slurm 管控节点上执行时改用 `?once=<码>`（一次性，见 apply），码未知、已用或过期回 404 | 接入令牌 / 一次性码 |
 | GET | `/slurm/check.sh?token=` | 凭接入令牌取检查脚本（setup 也会把它写到脚本目录）；脚本里没有令牌，令牌由 setup 写到脚本目录的 `token` 文件（仅 root 可读），检查脚本读它；同上 | 接入令牌 |
-| GET | `/slurm/token-status?token=` | 检查脚本在安装 agent 前问的一句话：`{"status":"active"|"revoked"|"unknown"}`，只此而已；吊销过的令牌不再装新 agent（已接入的 agent 照常运行） | 接入令牌 |
+| GET | `/slurm/token-status?token=` | 检查脚本在安装 agent 前问的一句话：`{"status":"active"\|"revoked"\|"unknown"}`，只此而已；吊销过的令牌不再装新 agent（已接入的 agent 照常运行） | 接入令牌 |
 | POST | `/api/v1/slurm/enroll` | agent 用 `{token, slurm_cluster_name, node_name}` 换节点 token：返回 `{node_uuid, node_token, settings:{sbatch_args,idle_return_seconds,pending_timeout_seconds,account_user}}`；同一条目的同一 Slurm 节点总是得到同一个节点；令牌首次使用时绑定 `slurm_cluster_name`，之后其他 Slurm 集群回 403 `SLURM_ENROLL_REFUSED`（`params.reason: other_cluster`），未知或已吊销回 403（`unknown_token`），同一 Slurm 集群的另一个条目在 15 分钟内持有该节点回 403（`node_taken`，`params.entry` 是持有者），接入守卫拒绝新节点回 403（`enrollment_refused`，`params.refusal_code` 是守卫的码；agent 不退回已存身份，最多每分钟重试一次，有余量后接入；已接入的节点重新接入不经过守卫） | 接入令牌 |
 | POST | `/api/v1/slurm/gpu-nodes` | 已登记的 agent 上报本 Slurm 集群的节点（`sinfo -a`，含隐藏分区）：`{digest, state_digest, nodes?:[{name,listed_only?,state,reason?,gpus}]}`，凭节点自己的 token（`Authorization: Bearer`）。`digest` 是成员（节点名、是否 GPU 节点、GPU 数）的摘要，`state_digest` 是 GPU 节点状态与原因的摘要；`listed_only` 的节点没有 `gpu` GRES，只记名字（让「不在名单里」等于「离开了集群」，也不计入 GPU 节点数）。server 记着每个条目最近存下的两个摘要，都相同则只回设置，不读库；不同时（且该条目一分钟内没写过库）回 `need_nodes: true`，agent 再带 `nodes` 上报（空数组表示集群没有节点）；成员变了才整表替换，只有状态或原因变了只改变了的那几行，没变则不写库；返回 `{need_nodes, settings}`；token 不是 Slurm 节点的回 401 | 节点 token |
 
@@ -635,7 +637,7 @@ macOS 忽略 `no_systemd`。
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/models` | 模型列表；支持 `page`/`page_size`、`q`、`source`（`huggingface/modelscope/url/local`）、`operation`、`source_id`；后三项可用逗号分隔，`source_id` 整体匹配、不区分大小写。`sort` 为 `name/source/source_id/published_at/created_at/weight/presence`。分页返回 `presence{ready_nodes,cached_nodes,ready_storages,in_flight,in_flight_percent,failed}` 就位汇总及全量 `summary`；逐位置明细查模型详情。见[列表筛选与就位汇总](#列表筛选与就位汇总) | JWT |
+| GET | `/api/v1/models` | 模型列表；支持 `page`/`page_size`、`q`、`source`（`huggingface/modelscope/url/local`）、`operation`、`source_id`；后三项可用逗号分隔，`source_id` 整体匹配、不区分大小写。`sort` 为 `name/source/source_id/published_at/created_at/weight/presence`。分页返回 `presence{ready_nodes,cached_nodes,ready_storages,in_flight,in_flight_percent,failed}` 就位汇总及全量 `summary`；逐位置明细查模型详情；`batch_delete_limit` 是批量删除一次最多删除的模型数，`batch_delete_filter_selectable` 表示当前筛选结果（`total` 条）能否一次批量删除（大于 0 且不超过上限），控制台据此决定是否提供「选择全部筛选结果」。见[列表筛选与就位汇总](#列表筛选与就位汇总) | JWT |
 | GET | `/api/v1/models/presence?ids=1,2` | 只读取指定模型的就位摘要，用于下载进度更新。`ids` 必填，逗号分隔的正整数，最多 200 项，重复编号去重；返回以模型编号为键的对象，每项形状同列表的 `presence`。已知但无副本的模型各项为 0；不存在或已删除的编号省略。非法、空或超量参数返回 400，存储读取失败返回 500。普通进度事件只刷新当前页摘要，状态或模型变更继续刷新完整列表 | JWT |
 | GET | `/api/v1/models/catalog` | 在线模型目录。通过 `source`（`modelscope` 或 `huggingface`）和 `path` 请求公开模型列表、README 或 ModelScope 默认分支提交。管理节点按来源规则访问，返回源站正文；Hugging Face 续页信息在 `X-Catalog-Link`。 | JWT |
 | POST | `/api/v1/models` | 注册公共仓库模型（HF/ModelScope）。来源站点明确回答没有该仓库或该版本时返回 422 `MODEL_REPO_NOT_FOUND` / `MODEL_REVISION_NOT_FOUND`，不登记；请求体带 `force: true` 时仍登记。站点不可达、拒绝访问（401/403）或只有镜像站回答 404 时照常登记（201），原因写在 `metadata_notice`。同一来源、来源 ID（不区分大小写）、版本与子目录已登记过时返回 409 `MODEL_ALREADY_REGISTERED`，`params.id`、`params.name` 是已有模型，不改动它；未指定版本时按站点钉住的提交判断 | JWT |
@@ -647,6 +649,7 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/models/{id}` | 模型详情 | JWT |
 | PATCH | `/api/v1/models/{id}` | 修改本地 / HTTP 目录模型的来源 ID（`{"source_id"}`，详情的 `source_id_editable` 表示可改）；公共仓库模型 400 `MODEL_SOURCE_ID_FIXED`，与已有模型重名 409 `MODEL_SOURCE_ID_TAKEN`，有进行中的复制、下载或删除 409 `MODEL_TRANSFER_ACTIVE`；已有副本路径不变 | JWT |
 | DELETE | `/api/v1/models/{id}` | 删除模型。有部署引用时返回 409 `MODEL_IN_USE`，`params.deployments` 列出各部署 `{id, name, state, instances}`，`deletable_with_deployments` 表示它们是否全部已停止且已没有任何实例记录（还留着停止或失败的实例记录，说明容器清理或资源释放尚未完成）；此时带 `?delete_stopped_deployments=true` 会把这些部署与模型在同一事务里一起删除，仍有运行中的则整体拒绝 | JWT(admin) |
+| POST | `/api/v1/models/batch-delete` | 批量删除模型（规则见[批量操作的实现规则](../dev/batch-operations.md)）。请求体给 `ids`（所选或当前页）或 `filter`（当前筛选结果：`{q, source[], operation[], source_id[]}`，含义同 `GET /api/v1/models` 的查询参数）二者之一；`filter` 必须同时带用户确认时看到的数量 `expected_total`，server 重新求值后数量不同返回 409 `BATCH_SELECTION_CHANGED`（`params.expected`、`params.matched`），不删除任何模型。可选 `delete_stopped_deployments`，含义同单条删除。范围为空返回 400 `BATCH_SELECTION_EMPTY`；超过 `batch_delete_limit`（200）返回 400 `BATCH_SELECTION_TOO_LARGE`（`params.limit`、`params.count`）；范围写法不对返回 400 `FIELD_INVALID`。每个模型按单条删除的语义处理，所有模型在同一个事务里删除，但每个模型各用一个 savepoint，一个被拒绝不影响其他模型。返回 200 `{total, deleted, not_found, failed, items[]}`，`items` 按 id 升序，每条 `{id, name?, status, code?, params?, message?, deleted_deployments?}`：`status` 为 `deleted`、`not_found`（已不存在，不算失败）或 `failed`；失败条目的 `code`、`params` 与单条 `DELETE` 对同一原因返回的一致（如 `MODEL_IN_USE` 及其 `deployments`、`deletable_with_deployments`；缓存删除未确认等单条以 409 `CONFLICT` 回答的原因，条目上同样是 `CONFLICT`，`message` 为同一段英文）。数据库写失败时整批返回 500，什么都没删除 | JWT(admin) |
 | POST | `/api/v1/models/{id}/metadata/refresh` | 重新拉取模型元数据（config/README/logo）。什么都没读到时按来源站点的回答报错：404 `MODEL_REPO_NOT_FOUND` / `MODEL_REVISION_NOT_FOUND`、403 `MODEL_REPO_ACCESS_DENIED`（`params.host`、`params.repo`、`params.status` 为站点与它的 HTTP 状态码）；站点没有给出关于仓库的回答时 502 `MODEL_METADATA_UNREACHABLE` 或 `MODEL_METADATA_FORBIDDEN` | JWT |
 | POST | `/api/v1/models/{id}/download` | 发起公共仓库下载：`storage_id` 选存储（省略为默认存储），本地存储再给 `node_uuid` 或 `node_uuids`，共享存储由一台写入节点下载一次 | JWT |
 | POST | `/api/v1/models/{id}/download/cancel` | 取消指定存储的模型下载（`storage_id`，本地存储另带 `node_uuid`）；保留已下载数据以供重试 | JWT |
@@ -860,7 +863,7 @@ const importBody = {
 | GET | `/api/v1/deployments` | 部署列表；带 `page`/`page_size` 时分页返回列表列，不带时返回全部命中的部署对象；分页与否都按 `q`/`state` 筛选，未知 `state` 400 `LIST_FILTER_INVALID`（见“错误与响应约定”）。`state` 取值含 `sleeping`/`asleep`，行上另有 `asleep_replicas`、`sleep_level`，见[部署的睡眠状态](#部署的睡眠状态stateasleep_replicassleep_level) | JWT |
 | GET | `/api/v1/routing-policies` | 服务端下发的多副本路由策略及本地化说明 | JWT |
 | POST | `/api/v1/deployments/preflight` | 多机推理部署前置检查（rank 分配、网络探测）。请求 `{node_uuids, port?, master_addr?, bandwidth?, seconds?}`；返回 `{ok, pairs}`，每个有向节点对是一项检查结果：`id` 为 `node_pair`，`status` 为 `pass` 或 `fail`，`code` 为 `PREFLIGHT_PAIR_REACHABLE`、`PREFLIGHT_PAIR_UNREACHABLE`、`PREFLIGHT_LISTENER_FAILED`、`PREFLIGHT_PROBE_FAILED` 或 `PREFLIGHT_BANDWIDTH_NOT_MEASURED`，`params` 含 `source`、`target`、`address`（监听失败另有 `port`），`message` 为英文 fallback；另有 `source_uuid`、`target_uuid`、`target`、`reachable`、`rtt_ms_p50`、`rtt_ms_p99`、`gbps`、`bandwidth_tested`、`bytes_sent`、`bytes_received`、`duration_seconds`。`evidence`、`bandwidth_evidence` 是 agent 或 RPC 的原话，只作证据。任一节点对 `fail` 时 `ok` 为 false | JWT |
-| POST | `/api/v1/deployments` | 创建部署（`model_source` 只有 `{storage_id, provider}`：保存模型的存储与运行哪家权重来源，不接受镜像获取方式；`placement.pd` 为 PD 分离部署，见下）。对外模型名被未在删除的部署占用时返回 409 `SERVED_NAME_IN_USE`，`params` 包含 `served_name`、`deployment`、`deployment_id`；不填写时取模型名，同样校验 | JWT |
+| POST | `/api/v1/deployments` | 创建部署（`model_source` 只有 `{storage_id, provider}`：保存模型的存储与运行哪家权重来源，不接受镜像获取方式；`placement.pd` 为 PD 分离部署，见下）。对外模型名被未在删除的部署占用时返回 409 `SERVED_NAME_IN_USE`，`params` 包含 `served_name`、`deployment`、`deployment_id`；不填写时取模型名，同样校验。响应可带 `warnings`（码加参数，不阻止创建）：与评估对相同节点给出的镜像提示一致，如节点驱动低于镜像要求的 `IMAGE_DRIVER_COMPATIBILITY`，以及 dGPU 启动显存提示 `DGPU_STARTUP_MEMORY`，不经评估直接创建的调用方也能看到 | JWT |
 | GET | `/api/v1/deployments/{id}/candidates` | 查询下一个副本的候选池；`status` 为 `room/busy/unmet/cordoned/offline`，支持 `offset`、`limit`（1–200，默认 50）。返回全量 `counts`、`unmet_by_key` 与一页 `items`；`room` 不保证能放下模型，需结合部署的 `placement_status` 判断。见[候选池查询](#候选池查询) | JWT |
 | GET | `/api/v1/deployments/{id}/draft` | 把部署读回成创建它的请求（`deployment`），附 `revision` 与不可编辑字段 `locked`；部署页的编辑与「克隆并修改」由此回填。见[编辑部署](#编辑部署) | JWT |
 | PUT | `/api/v1/deployments/{id}` | 编辑部署：提交改过的 draft 与 `base_revision`，`?dry_run=1` 只返回变更计划。启动配置的变化按 `apply`（`rolling`/`all`/`none`）替换实例。见[编辑部署](#编辑部署) | JWT |
@@ -1124,7 +1127,7 @@ const importBody = {
 {"deployment": {...}, "base_revision": "...", "apply": "rolling", "start": false, "wake": false}
 ```
 
-`deployment` 是改过的 draft。`locked` 字段写了就必须与 draft 一致（不写则保持），否则 400 `DEPLOYMENT_FIELD_NOT_EDITABLE`（`params.field`）。其余字段按创建的规则校验（参数字典、节点条件、健康检查、「永远放不下」检查 `DEPLOYMENT_NEVER_FITS` 等）。单机部署编辑后的副本数超过钉住的整卡同时放得下的数量时 400 `PINNED_GPUS_TOO_FEW`；卡、并行度、节点和 dGPU 配额都没改、副本数也没有增加的编辑（例如只减少副本数）不受这条限制。出让策略不是 `never` 时不能关掉 `sleepable`（出让就是休眠），400 `YIELD_POLICY_NEEDS_SLEEP`（`params.policy`）；先用 `PUT /deployments/{id}/yield-policy` 改回 `never`。可休眠的编辑按创建同样检查宿主内存，检查编辑后部署所在的每个节点（单机部署为钉住或运行的节点，以及各副本实例所在的节点），海光节点放不下休眠显存池时 409 `SLEEP_HOST_BACKING_INSUFFICIENT`。已开启可休眠的部署留在原节点、每张卡的份额（`gpu_memory_utilization`、`vram_limit_gib`、可用的卡）不变大时不再检查，因为它自己的引擎已占着这部分内存；换节点或份额变大照常检查。已停止的部署没有引擎占着内存，带 `start` 的编辑按 `POST /deployments/{id}/start` 同样检查。
+`deployment` 是改过的 draft。`locked` 字段写了就必须与 draft 一致（不写则保持），否则 400 `DEPLOYMENT_FIELD_NOT_EDITABLE`（`params.field`）。其余字段按创建的规则校验（参数字典、节点条件、健康检查、「永远放不下」检查 `DEPLOYMENT_NEVER_FITS` 等）。新建的多机部署只能有一个副本（`DISTRIBUTED_REPLICA_COUNT`），之后用[普通部署的副本调整](#普通部署的副本调整)增加；编辑这类部署时沿用它现有的副本数，不因副本数大于 1 被拒，编辑预览（`POST /evaluate` 带 `deployment_id`）同样如此。单机部署编辑后的副本数超过钉住的整卡同时放得下的数量时 400 `PINNED_GPUS_TOO_FEW`；卡、并行度、节点和 dGPU 配额都没改、副本数也没有增加的编辑（例如只减少副本数）不受这条限制。出让策略不是 `never` 时不能关掉 `sleepable`（出让就是休眠），400 `YIELD_POLICY_NEEDS_SLEEP`（`params.policy`）；先用 `PUT /deployments/{id}/yield-policy` 改回 `never`。可休眠的编辑按创建同样检查宿主内存，检查编辑后部署所在的每个节点（单机部署为钉住或运行的节点，以及各副本实例所在的节点），海光节点放不下休眠显存池时 409 `SLEEP_HOST_BACKING_INSUFFICIENT`。已开启可休眠的部署留在原节点、每张卡的份额（`gpu_memory_utilization`、`vram_limit_gib`、可用的卡）不变大时不再检查，因为它自己的引擎已占着这部分内存；换节点或份额变大照常检查。已停止的部署没有引擎占着内存，带 `start` 的编辑按 `POST /deployments/{id}/start` 同样检查。
 
 启动配置从部署保存的配置出发，不重新套用模板：draft 里原样送回的值保持不变，只有改过的值才按参数字典的取值范围检查；模板在部署之后的修改不会经编辑带进部署，也不会补上部署原本没有的字典默认值。
 
@@ -1590,7 +1593,7 @@ curl --fail-with-body -sS \
 | `node_requirements` | 节点条件：`{"<key>": ["<value>", …]}`，同一键的多个值是「其中之一」，不同键「同时满足」。键可以是节点标签，也可以是系统标签（见上「节点标签」）；保留域里不是这八个系统键的一律拒绝（拼错的键不会悄悄匹配 0 台），`gpuworks.ai/vendor` 只能有一个值，网络键的值是网络 ID 或 `management`。多机与 PD 部署逐 rank 列节点，不接受 `gpuworks.ai/node`。错误 `NODE_REQUIREMENTS_INVALID`；所选节点不满足 `NODE_REQUIREMENTS_UNMET`（`params.detail` 写明哪个键） |
 | `yield_policy` | 出让策略，对象，形状同 `PUT /deployments/{id}/yield-policy` 的请求体（`policy` 加参数）；省略按 `never`。`never` 以外的策略要求 `sleepable`，策略不是 `never` 还要求单机部署，否则 400 `YIELD_POLICY_INVALID` / `SLEEP_NOT_ENABLED` / `YIELD_POLICY_SHAPE`。评估按它计算放置：按出让策略共卡的部署睡着时，对不与它共卡的部署仍按全量占用 |
 | `placement_strategy` | `spread` 或 `binpack`，随部署保存；其它值 `PLACEMENT_STRATEGY_INVALID`。没写时单机是 `spread`，多机与 PD（不论自动还是手动）是 `binpack` |
-| `placement.gpus`、`placement.tp`、`placement.pp` | 明确的物理 GPU 索引；TP、PP 是整个部署的并行度（每节点 TP × PP ÷ `nnodes` 张卡，必须整除）。`placement` 只接受 `gpus`、`gpu_indexes`（旧客户端回显计划用的写法，不算运维选卡）、`tp`、`pp`、`pd`、`units`，其他键（如 `placement.nnodes`）回 400 `REQUEST_FIELD_UNKNOWN`；`tp`、`pp` 必须是整数（小数或字符串回 400 `REQUEST_FIELD_TYPE`，`params.expected` 为 `integer` 或 `number`），写了就至少为 1，GPU 索引至少为 0，否则回 400 `PLACEMENT_NUMBER_INVALID`（`params.field`、`value`、`minimum`；评估挂在该字段上），不会按未给处理。同一张卡在一个列表里（`placement.gpus`、`gpu_indexes`，或多机、PD 某个单元某个 rank 的 `gpus`）写了两次，回 400 `PLACEMENT_GPU_DUPLICATE`（`params.field` 为第二次出现的路径，`params.gpu` 为卡号）；存量行里重复的卡号按一张读。手动放置写了 TP 又钉了卡时（自动放置的卡由调度器挑，不算钉卡；PD 各角色按 PD 的规则），并行度必须与钉的卡相符，否则回 400 `PLACEMENT_PARALLEL_CARDS_MISMATCH`（`params.field` 为 `placement.tp`，另有 `tp`、`pp`、`dp`（启动配置的数据并行度，未写为 1）、`gpus`（每节点钉的卡数）、`nnodes`、`required`（TP×PP×DP）、`pinned`（钉的卡总数））：多机时 TP×PP×DP 必须等于每节点钉的卡数 × `nnodes`，每张钉的卡都跑一个 rank；单机时钉的卡是各副本取卡的池，不是预留：一个副本所需的 TP×PP×DP 张不超过钉的卡数即可，可以多钉备用的卡，能放几个副本由 `PINNED_GPUS_TOO_FEW` 判断。评估、创建与改动放置或启动配置的编辑按同一条规则判断。TP、PP 写在 `placement` 里，`quick_params.tensor_parallel_size`、`quick_params.pipeline_parallel_size` 回 400 `REQUEST_FIELD_MISPLACED`（`params.field` 为该键的路径，`params.use` 为 `placement.tp` / `placement.pp`）。多机手动放置钉了卡而未给 TP 或 PP 时，按钉的卡推出（每节点钉的卡数 × `nnodes` 张卡）；未钉卡且未给 TP 或 PP 时，按模型和各节点当前空闲的卡试算，每节点按 1、2、4、8 张翻倍试算，再试节点的全部卡，给了 TP 时试每一个能得出该 TP 的卡数，推荐放得下的最少卡数：同样卡数优先每节点一个流水线阶段，模板有放置偏好时偏好优先，KV 估算装不下上下文的组合排在最后；没有可行组合时评估与创建都返回 `DISTRIBUTED_PARALLELISM_UNAVAILABLE`（`params.node` 为拒绝的节点，`params.reason` 为调度器原因码或 `no_layout`，`params.reason_params` 为该原因自带的参数；评估把它挂在留空的 TP 或 PP 上），不会排队等卡；模型权重大小未知时取默认值：每节点一个流水线阶段、TP 取所选节点中最少的 GPU 数。TP、PP 都给时按固定配置校验，卡暂时不够可以排队。生效值写回 placement；单机未给 TP 时由调度器按 PP 的整数倍挑卡（TP = 卡数 ÷ PP），自动放置同样按所填 TP、PP 选节点；评估在 `parallelism`（`tp`、`pp`、`nodes`、`gpus_per_node`）中返回生效值，`form_values.tp/pp` 不回显手动多机推荐的留空项；多机评估与手动放置的 `acquisition.nodes` 逐节点给出获取预估 |
+| `placement.gpus`、`placement.tp`、`placement.pp` | 明确的物理 GPU 索引；TP、PP 是整个部署的并行度（每节点 TP × PP ÷ `nnodes` 张卡，必须整除）。`placement` 只接受 `gpus`、`gpu_indexes`（旧客户端回显计划用的写法，不算运维选卡）、`tp`、`pp`、`pd`、`units`，其他键（如 `placement.nnodes`）回 400 `REQUEST_FIELD_UNKNOWN`；`tp`、`pp` 必须是整数（小数或字符串回 400 `REQUEST_FIELD_TYPE`，`params.expected` 为 `integer` 或 `number`），写了就至少为 1，GPU 索引至少为 0，否则回 400 `PLACEMENT_NUMBER_INVALID`（`params.field`、`value`、`minimum`；评估挂在该字段上），不会按未给处理。同一张卡在一个列表里（`placement.gpus`、`gpu_indexes`，或多机、PD 某个单元某个 rank 的 `gpus`）写了两次，回 400 `PLACEMENT_GPU_DUPLICATE`（`params.field` 为第二次出现的路径，`params.gpu` 为卡号）；存量行里重复的卡号按一张读。手动放置写了 TP 又钉了卡时（自动放置的卡由调度器挑，不算钉卡；PD 各角色按 PD 的规则），并行度必须与钉的卡相符，否则回 400 `PLACEMENT_PARALLEL_CARDS_MISMATCH`（`params.field` 为 `placement.tp`，另有 `tp`、`pp`、`dp`（启动配置的数据并行度，未写为 1）、`gpus`（每节点钉的卡数）、`nnodes`、`required`（TP×PP×DP）、`pinned`（钉的卡总数））：多机时 TP×PP×DP 必须等于每节点钉的卡数 × `nnodes`，每张钉的卡都跑一个 rank；单机时钉的卡是各副本取卡的池，不是预留：一个副本所需的 TP×PP×DP 张不超过钉的卡数即可，可以多钉备用的卡，能放几个副本由 `PINNED_GPUS_TOO_FEW` 判断。评估、创建与改动放置或启动配置的编辑按同一条规则判断。推理模板的放置规则只接受固定的每节点卡数、而所写的卡数（TP×PP×DP ÷ `nnodes`，未写 TP 时为钉的卡数）不在其中时，创建回 400 `PLACEMENT_GPU_COUNT_REJECTED`（`params.field` 为 `placement.tp` 或 `placement.gpus`，`requested` 为每节点卡数，`accepted` 为规则在该节点这种卡上接受、且不超过 `node_gpus` 的卡数，`node_gpus` 为该节点上符合模板 GPU 要求、且与所判定的卡显存相同的卡数，`node`、`detail` 为判定的节点与规则原文；多台节点都被规则拒绝时，优先报有可接受卡数的节点，其中可一起用的卡最多的那台，与节点顺序无关）；规则接受的卡数都超过 `node_gpus` 时改回 400 `PLACEMENT_GPU_COUNT_EXCEEDS_NODE`（参数相同，`accepted` 为规则接受的全部卡数）。评估把同一个码挂在该字段上；规则不论几张卡都不接受时仍是 `DEPLOYMENT_NEVER_FITS`。TP、PP 写在 `placement` 里，`quick_params.tensor_parallel_size`、`quick_params.pipeline_parallel_size` 回 400 `REQUEST_FIELD_MISPLACED`（`params.field` 为该键的路径，`params.use` 为 `placement.tp` / `placement.pp`）。多机手动放置钉了卡而未给 TP 或 PP 时，按钉的卡推出（每节点钉的卡数 × `nnodes` 张卡）；未钉卡且未给 TP 或 PP 时，按模型和各节点当前空闲的卡试算，每节点按 1、2、4、8 张翻倍试算，再试节点的全部卡，给了 TP 时试每一个能得出该 TP 的卡数，推荐放得下的最少卡数：同样卡数优先每节点一个流水线阶段，模板有放置偏好时偏好优先，KV 估算装不下上下文的组合排在最后；没有可行组合时评估与创建都返回 `DISTRIBUTED_PARALLELISM_UNAVAILABLE`（`params.node` 为拒绝的节点，`params.reason` 为调度器原因码或 `no_layout`，`params.reason_params` 为该原因自带的参数；评估把它挂在留空的 TP 或 PP 上），不会排队等卡；模型权重大小未知时取默认值：每节点一个流水线阶段、TP 取所选节点中最少的 GPU 数。TP、PP 都给时按固定配置校验，卡暂时不够可以排队。生效值写回 placement；单机未给 TP 时由调度器按 PP 的整数倍挑卡（TP = 卡数 ÷ PP），自动放置同样按所填 TP、PP 选节点；评估在 `parallelism`（`tp`、`pp`、`nodes`、`gpus_per_node`）中返回生效值，`form_values.tp/pp` 不回显手动多机推荐的留空项；多机评估与手动放置的 `acquisition.nodes` 逐节点给出获取预估 |
 | `routing_policy` | 多副本网关策略：`least_request`（默认）、`prefix_affinity` 或 `failover`；不属于引擎启动参数 |
 | `tokenize_enabled` | 网关是否把 `/v1/tokenize`、`/v1/detokenize` 转给该部署（见 [OpenAI 兼容网关](openai-gateway.md#分词tokenize)）：省略为开启，`false` 关闭；与引擎无关，引擎不提供时由引擎自己回错 |
 | `priority_scheduling` | 引擎是否按请求优先级调度（见[请求优先级](../explanation/request-priority.md)）：省略时，最终有效的 LLM 入口及参数允许就开启，否则关闭；显式 `true` 而不允许时创建与编辑回 400，码为拒绝原因（`PRIORITY_SCHEDULING_ENGINE_UNSUPPORTED`、`PRIORITY_SCHEDULING_LAUNCH_UNSUPPORTED`、`PRIORITY_SCHEDULING_TARGET_UNVERIFIED`、`PRIORITY_SCHEDULING_PD_UNSUPPORTED` 或 `PRIORITY_SCHEDULING_POLICY_CONFLICT`，`params.field` 为 `priority_scheduling`）。编辑省略时保持原值（参数不再允许时关闭）；修改需要重建副本 |
@@ -1615,7 +1618,7 @@ chat 发送内容为 `1` 的消息、`max_tokens:1`；仅有 embedding 时发送
 
 | 字段 | 语义 |
 |---|---|
-| `status` | `ok`（阈值内回复）、`timeout`（阈值内没回复）、`failed`（回复了错误，或网关连不上副本）、`off`（未开启）、`no_replica`（没有可检查的副本，未发送；最近一次检查回复正常、但现在已没有就绪副本时也是它，那次检查仍在 `last`）、`pending`（已开启、还没检查过） |
+| `status` | `ok`（阈值内回复）、`timeout`（阈值内没回复）、`failed`（回复了错误，或网关连不上副本）、`off`（未开启）、`no_replica`（没有可检查的副本，未发送；最近一次检查回复正常、但现在已没有就绪副本时也是它，那次检查仍在 `last`）、`pending`（已开启、还没检查过；或上次检查在没有就绪副本时得到 `no_replica` 或 `failed`、现在已有就绪副本：检查器约 10 秒内会再检查一次，结果出来前是它，那次检查仍在 `last`） |
 | `threshold_sec` | 阈值 |
 | `last` | 最近一次检查 `{at_ms, status, latency_ms, http_status?, instance_uuid?, message?}`：`instance_uuid` 是回复它的副本，`message` 是错误回复的开头或没有回复的原因；超时的 `latency_ms` 记为阈值；没有时为 `null` |
 | `recent` | 最近至多 10 次检查，旧的在前 |
@@ -1820,8 +1823,8 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | GET | `/api/v1/benchmarks/{id}/curve` | 评测负载曲线数据 | JWT |
 | GET | `/api/v1/benchmarks/{id}/report` | 下载评测报告 | JWT |
 | DELETE | `/api/v1/benchmarks/{id}` | 删除评测任务 | JWT |
-| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | 下载某负载点的明细数据 | JWT |
-| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | 读取点位请求时间线（有界、脱敏的计时与请求身份） | JWT |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | 下载某负载点的明细数据（完整的 gzip JSONL）；没有明细或明细不是完整的 gzip 流时 404 | JWT |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | 读取点位请求时间线（有界、脱敏的计时与请求身份）；`status` 为 `complete`、`disabled`、`unavailable`、`truncated` 或 `incomplete`（评测已结束而没有完整明细） | JWT |
 | POST | `/api/v1/benchmarks/{id}/cancel` | 取消运行中的评测 | JWT |
 
 ## Profiles / GPUs（估算校准与 GPU 清单）
@@ -2080,8 +2083,8 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | GET | `/api/v1/updates/server/result` | 传入本次升级的 `attempt` 或已接受响应的 `backup`，核对下载、等待重启、失败或已确认回滚。无匹配证据时返回 `unknown`。 | JWT(admin) |
 | POST | `/api/v1/updates/server` | 可传入 `{channel,version,sha256,attempt}` 精确选择包。无选择时沿用渠道最新版本。下载发布包，备份并替换服务端后重启；接受返回 202 `{from,to,backup}`，下一次启动确认或回滚；见[服务端升级限制](#服务端升级限制) | JWT(admin) |
 | POST | `/api/v1/updates/server/upload` | 同上，但请求体是上传的发布压缩包（上限 512 MiB）；不是可用的发布包时 400 `SERVER_UPGRADE_ARCHIVE_INVALID`；包里的版本不支持所需的控制台升级协议时 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`（`release`、`required`：控制台升级之前的版本不会确认或回滚自己的启动，要求 1；主库是单成员副本库时要求 2，因为新版本要在第一次启动时补全副本库快照），提示改用 `gpuworks upgrade --archive` | JWT(admin) |
-| GET | `/api/v1/settings` | 全部设置项当前值（不含 `telemetry_export` 与 `branding`，它们只经各自的专用接口读写；也不含调度围栏的三个内部键） | JWT |
-| PUT | `/api/v1/settings/{key}` | 修改单个设置项；调度围栏使用的三个内部键 `scheduling.generation`、`scheduling.owner`、`scheduling.confirmation` 不能经此接口写入，回 403（其他 `scheduling.*` 键不受影响）；`telemetry_export`、`branding`、`security` 回 400 `SETTING_HAS_OWN_ROUTE`（`security` 走 `PATCH /api/v1/security/settings`，整体替换会静默清掉请求体没提到的开关）。`deployment`（待调度超时、实例启动超时、事件保留）只有管理员可改（否则 403 `ADMINISTRATOR_REQUIRED`）：请求体叠加在当前值上，只改其中出现的键，叠加后越界回 400 `FIELD_INVALID` 且不写入 | JWT(admin) |
+| GET | `/api/v1/settings` | 全部设置项当前值（不含 `telemetry_export` 与 `branding`，它们只经各自的专用接口读写；也不含调度围栏的三个内部键）。某项存的值读不出（不是 JSON，或不是该键的类型、超出该键的取值范围；来自旧版本、恢复的备份或直接改库）时，该键的值换成 `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"<键>"},"message":"…"}}`，其余设置照常列出；经 `PUT` 写入合法值即修复（`security` 经 `PATCH /api/v1/security/settings`） | JWT |
+| PUT | `/api/v1/settings/{key}` | 修改单个设置项；调度围栏使用的三个内部键 `scheduling.generation`、`scheduling.owner`、`scheduling.confirmation` 不能经此接口写入，回 403（其他 `scheduling.*` 键不受影响）；`telemetry_export`、`branding`、`security` 回 400 `SETTING_HAS_OWN_ROUTE`（`security` 走 `PATCH /api/v1/security/settings`，整体替换会静默清掉请求体没提到的开关）。`deployment`（待调度超时、实例启动超时、事件保留）只有管理员可改（否则 403 `ADMINISTRATOR_REQUIRED`）：请求体叠加在当前值上，只改其中出现的键，叠加后越界回 400 `FIELD_INVALID` 且不写入。请求体必须是一个 JSON 值（空请求体也拒绝）；服务器自己读取的键还要是该键的类型：`orphan_cleanup`、`mcp.enabled` 为 JSON 布尔值，`storage_policy` 为对象且 `reserve_free_bytes` 不为负，`control_plane` 为带 `id` 的对象，`usage_report_last_day` 为字符串，`official_catalogs` 为对象。不满足时回 400 `SETTING_JSON_INVALID`（`params.setting` 是该键）且不写入；合法值去掉空白后存储 | JWT(admin) |
 | GET | `/api/v1/security/settings` | 安全开关：`playground_preview_network`（试验场 HTML 预览是否允许发起网络请求，默认 `false`）与 `inference_open_access`（是否接受不带 API key 的 `/v1` 请求，默认 `false`；打开后不带 key 的请求被匿名放行，带了 key 的仍照常校验，网关读不到设置按关闭处理），见[OpenAI 兼容网关的认证](openai-gateway.md#认证)；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值 | JWT |
 | PATCH | `/api/v1/security/settings` | 修改上述开关，只改 body 里出现的字段；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略 | admin |
 | GET | `/api/v1/branding` | 品牌外观：`product_name`、`console_title`、`login_description`、`logo`（base64 `data:` URL，PNG/JPEG/WebP/SVG），四个字段总是出现，空串表示用内置默认值（默认文案由客户端按界面语言渲染）。登录页在登录前就要显示，所以不需登录 | 无 |
@@ -2226,6 +2229,7 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 `range` 支持 `15m`、`1h`（默认）、`6h`、`24h`、`168h`，也可使用成对的 `from`+`to`；未知部署返回 404，已删除的部署返回 404 `MONITOR_DEPLOYMENT_DELETED`（`params`：`deployment_id`、`name`、`served_name`）。
 
 - `deployment.placement`（监控中枢服务表每行的 `placement` 同形）：部署放在哪里，只报事实、不带显示文案，由界面按语言格式化。`nodes` 是节点名，按节点 rank 排序（副本逐个列出，各副本 leader 在前，每个节点只出现一次）；`nnodes` 是最宽那个副本占的节点数，单机为 1；`gpus_per_node` 是单个实例占的最多卡数；`tensor_parallel` 仅当引擎的启动命令写明张量并行度时出现（vLLM、SGLang 的 `--tensor-parallel-size`、`--tp` 等），callable 配方的并行方式平台不知道，各实例写的度数不一致（例如 PD 各角色）时同样省略，不用卡数或节点数推算。尚无实例时 `nodes` 为 `[]`，两个计数为 0。
+- `deployment.no_ready_replica`：部署应在服务（期望副本数大于 0，且列表状态既不是休眠也不是停止）却没有就绪副本时为 `true`；服务监控页据此显示「当前没有可接收请求的就绪副本」提示。
 - `log_instances`：存活及窗口内近期停止的副本 UUID，最多 64 个，可用于 `/logs/search?instances=...`。
 - `sources`：`ttft`、`e2e`、`prompt_tokens`、`generation_tokens`、`running`、`tpot`、`queue_time`、`prefill_time`、`decode_time`、`kv_hit_rate`（前缀缓存命中率，网关值只统计报了缓存命中数的请求，见[网关缓存命中率](inference-metrics.md#网关缓存命中率)）各取自 `engine` 还是 `gateway`，没有数据的信号省略。口径见[推理指标](inference-metrics.md#网关指标)。
 - `health`：同部署详情的[健康检查](#健康检查)。
@@ -2555,6 +2559,434 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 
 **执行方式与限制**：任务的请求走与客户端请求相同的网关路径（按 `body.model` 路由、休眠部署的按需唤醒、用量计数、请求记录归到创建任务的 API key 和用户）。每个任务同时 8 个请求，所有任务合计 64 个在途请求；进度约每 5 秒保存一次，server 重启后未结束的任务从最近的检查点继续，不重发已有结果的请求。
 
+## 路由的动作
+
+每条核心管理路由声明它做的动作（[ADR 0101](../adr/0101-action-authorization.md)）。动作的范围是它作用的数据：`租户`（租户的数据）、`目录`（所有租户共用的平台目录，只用于模型、镜像与模板的读）或`平台`（平台数据或整台安装）；级别是调用方要不要管理员：管理员级的动作对成员回 `403 ADMINISTRATOR_REQUIRED`，即表里「鉴权」列的 `JWT(admin)`。同一个动作的所有路由级别相同。
+
+调用方能做哪些动作由角色上限决定：默认租户里的管理员能做全部动作，默认租户的成员能做全部成员级的动作（含平台范围的）；非默认租户的管理员只能做租户与目录范围的动作，成员只能做其中成员级的。缺的只是级别时回 `403 ADMINISTRATOR_REQUIRED`；动作的范围不在调用方的租户之内时回 `403 ACTION_NOT_ALLOWED`，`params.action` 是动作名。只有默认租户时只会出现前一种。
+
+不带动作的路由是一份封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /api/v1/branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。方法为 `*` 的路由对每个方法挂载。`/v1` 批处理路由按 API key 所属的账号执行同样的动作。另有几个动作不对应路由，由处理器在请求的一部分上检查：`batches.read_all`（看所有人的批处理）、`apikeys.manage_all`（看与管理所有人的 key），建 key 时绑优先级与基准测试选优先级要 `priority_classes.assign`，本地导入镜像要 `images.manage`。
+
+<!-- route-actions:begin (make api-docs) -->
+
+| Method | Path | 动作 | 范围 | 级别 |
+|---|---|---|---|---|
+| GET | `/api/v1/agent-upgrades` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/agent-upgrades` | `agent_upgrades.manage` | 平台 | 管理员 |
+| POST | `/api/v1/agent-upgrades/preview` | `agent_upgrades.manage` | 平台 | 管理员 |
+| GET | `/api/v1/agent-upgrades/summary` | `agent_upgrades.read` | 平台 | 成员 |
+| GET | `/api/v1/agent-upgrades/{id}` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/agent-upgrades/{id}/continue-preview` | `agent_upgrades.manage` | 平台 | 管理员 |
+| GET | `/api/v1/agent-upgrades/{id}/items` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/agent-upgrades/{id}/items/{uuid}/release` | `agent_upgrades.manage` | 平台 | 管理员 |
+| POST | `/api/v1/agent-upgrades/{id}/stop` | `agent_upgrades.manage` | 平台 | 管理员 |
+| GET | `/api/v1/agent/rejects` | `nodes.read` | 平台 | 成员 |
+| GET | `/api/v1/agent/upgrade-errors` | `agent_upgrades.read` | 平台 | 成员 |
+| POST | `/api/v1/ai/ask` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/available` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/configs` | `ai.configure` | 平台 | 成员 |
+| POST | `/api/v1/ai/configs` | `ai.configure` | 平台 | 成员 |
+| POST | `/api/v1/ai/configs/test` | `ai.configure` | 平台 | 成员 |
+| DELETE | `/api/v1/ai/configs/{id}` | `ai.configure` | 平台 | 成员 |
+| PATCH | `/api/v1/ai/configs/{id}` | `ai.configure` | 平台 | 成员 |
+| GET | `/api/v1/ai/instances/{uuid}/findings` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/models/{id}/fit` | `ai.ask` | 租户 | 成员 |
+| GET | `/api/v1/ai/presets` | `ai.configure` | 平台 | 成员 |
+| GET | `/api/v1/analytics/gpu-time` | `usage.read` | 租户 | 成员 |
+| GET | `/api/v1/analytics/gpus` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/analytics/key-usage` | `usage.read_keys` | 租户 | 成员 |
+| GET | `/api/v1/analytics/quality` | `usage.read` | 租户 | 成员 |
+| GET | `/api/v1/analytics/usage` | `usage.read` | 租户 | 成员 |
+| GET | `/api/v1/apikeys` | `apikeys.read` | 租户 | 成员 |
+| POST | `/api/v1/apikeys` | `apikeys.manage` | 租户 | 成员 |
+| DELETE | `/api/v1/apikeys/{prefix}` | `apikeys.manage` | 租户 | 成员 |
+| PUT | `/api/v1/apikeys/{prefix}/priority` | `priority_classes.assign` | 平台 | 管理员 |
+| PUT | `/api/v1/apikeys/{prefix}/scope` | `apikeys.manage` | 租户 | 成员 |
+| GET | `/api/v1/batches` | `batches.read` | 租户 | 成员 |
+| POST | `/api/v1/batches` | `batches.create` | 租户 | 管理员 |
+| GET | `/api/v1/batches/dictionary` | `batches.read` | 租户 | 成员 |
+| GET | `/api/v1/batches/{id}` | `batches.read` | 租户 | 成员 |
+| POST | `/api/v1/batches/{id}/cancel` | `batches.cancel` | 租户 | 管理员 |
+| GET | `/api/v1/batches/{id}/files/{kind}` | `batches.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks` | `benchmarks.read` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks` | `benchmarks.run` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/datasets/import` | `benchmarks.run` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/meta` | `benchmarks.read` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/models` | `benchmarks.run` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/probe` | `benchmarks.run` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/tokenizers/import` | `benchmarks.run` | 租户 | 成员 |
+| DELETE | `/api/v1/benchmarks/{id}` | `benchmarks.delete` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}` | `benchmarks.read` | 租户 | 成员 |
+| POST | `/api/v1/benchmarks/{id}/cancel` | `benchmarks.run` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/curve` | `benchmarks.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | `benchmarks.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | `benchmarks.read` | 租户 | 成员 |
+| GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | 租户 | 成员 |
+| PATCH | `/api/v1/branding` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/dashboard/attention` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/dashboard/summary` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/data-retention` | `settings.read` | 平台 | 成员 |
+| PUT | `/api/v1/data-retention` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/data-retention/status` | `settings.read` | 平台 | 成员 |
+| GET | `/api/v1/deployments` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments` | `deployments.create` | 租户 | 成员 |
+| POST | `/api/v1/deployments/preflight` | `deployments.create` | 租户 | 成员 |
+| DELETE | `/api/v1/deployments/{id}` | `deployments.delete` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}` | `deployments.read` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/candidates` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/catalog-template` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/clone` | `deployments.create` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/dgpu` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/draft` | `deployments.read` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/events` | `deployments.read` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/health-check` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/node-replacement` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/pd` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/placement-mode` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/replicas` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/requirements` | `deployments.update` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/restart` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/routing` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/schedule` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/schedule` | `deployments.update` | 租户 | 成员 |
+| DELETE | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/sleep` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/start` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/stop` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/tokenize` | `deployments.update` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/units/retry` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/units/suggest` | `deployments.read` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/wake` | `deployments.operate` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/wake-on-request` | `deployments.operate` | 租户 | 成员 |
+| DELETE | `/api/v1/deployments/{id}/wake-waiting` | `deployments.operate` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/yield-policy` | `deployments.update` | 租户 | 成员 |
+| GET | `/api/v1/dgpus` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | 平台 | 管理员 |
+| POST | `/api/v1/diagnostics/bundles` | `diagnostics.manage` | 平台 | 管理员 |
+| GET | `/api/v1/diagnostics/bundles/{id}` | `diagnostics.manage` | 平台 | 管理员 |
+| GET | `/api/v1/diagnostics/bundles/{id}/download` | `diagnostics.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | 平台 | 管理员 |
+| GET | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | 平台 | 管理员 |
+| POST | `/api/v1/diagnostics/debug-session` | `diagnostics.manage` | 平台 | 管理员 |
+| POST | `/api/v1/evaluate` | `deployments.create` | 租户 | 成员 |
+| GET | `/api/v1/experience` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/experience/enabled` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/experience/password` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/experience/reset` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/gpus` | `fleet.read` | 平台 | 成员 |
+| DELETE | `/api/v1/image-series/{id}` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images` | `images.read` | 目录 | 成员 |
+| GET | `/api/v1/images/community/browse` | `images.read` | 目录 | 成员 |
+| GET | `/api/v1/images/community/repos` | `images.read` | 目录 | 成员 |
+| GET | `/api/v1/images/engines` | `images.read` | 目录 | 成员 |
+| POST | `/api/v1/images/import` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/nodes/{uuid}/preview-archive-path` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images/nodes/{uuid}/runtime-images` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/nodes/{uuid}/runtime-images/inspect` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/preview-archive-url` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/sync` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images/versions` | `images.read` | 目录 | 成员 |
+| PATCH | `/api/v1/images/versions/{id}` | `images.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/images/{id}` | `images.manage` | 平台 | 管理员 |
+| GET | `/api/v1/images/{id}` | `images.read` | 目录 | 成员 |
+| PATCH | `/api/v1/images/{id}` | `images.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/images/{id}/nodes/{uuid}` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/cancel` | `images.distribute` | 平台 | 成员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/inspect` | `images.manage` | 平台 | 管理员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync` | `images.distribute` | 平台 | 成员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/probe` | `images.distribute` | 平台 | 成员 |
+| POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | `images.distribute` | 平台 | 成员 |
+| DELETE | `/api/v1/inference-templates` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/chips` | `templates.read` | 目录 | 成员 |
+| POST | `/api/v1/inference-templates/clone` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/inference-templates/import` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/index` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/model/*` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/my-chips` | `templates.read` | 目录 | 成员 |
+| POST | `/api/v1/inference-templates/official` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/organizations` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/schema` | `templates.read` | 目录 | 成员 |
+| DELETE | `/api/v1/inference-templates/spec` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/summary` | `templates.read` | 目录 | 成员 |
+| POST | `/api/v1/inference-templates/sync` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/weight-models` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/weight-source-probe` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/yaml` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/instances` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}/events` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}/launch-facts` | `instances.read` | 租户 | 成员 |
+| GET | `/api/v1/instances/{uuid}/logs` | `logs.read` | 租户 | 成员 |
+| POST | `/api/v1/instances/{uuid}/restart` | `instances.operate` | 租户 | 成员 |
+| POST | `/api/v1/instances/{uuid}/sleep` | `instances.operate` | 租户 | 成员 |
+| POST | `/api/v1/instances/{uuid}/wake` | `instances.operate` | 租户 | 成员 |
+| GET | `/api/v1/kube/clusters` | `clusters.read` | 平台 | 成员 |
+| POST | `/api/v1/kube/clusters` | `clusters.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/kube/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/kube/clusters/{uuid}/apply` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/kube/clusters/{uuid}/manifest` | `clusters.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/kube/clusters/{uuid}/pools` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/kube/clusters/{uuid}/remove` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/kube/clusters/{uuid}/revoke` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/kube/clusters/{uuid}/rollout` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/kube/defaults` | `clusters.read` | 平台 | 成员 |
+| POST | `/api/v1/kube/precheck` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/logs/context` | `logs.read` | 租户 | 成员 |
+| GET | `/api/v1/logs/histogram` | `logs.read` | 租户 | 成员 |
+| GET | `/api/v1/logs/search` | `logs.read` | 租户 | 成员 |
+| POST | `/api/v1/mcp` | `mcp.call` | 租户 | 成员 |
+| PUT | `/api/v1/mcp/settings` | `mcp.configure` | 平台 | 管理员 |
+| GET | `/api/v1/mcp/status` | `mcp.call` | 租户 | 成员 |
+| GET | `/api/v1/metrics/plugins` | `plugins.read` | 平台 | 管理员 |
+| GET | `/api/v1/metrics/query` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/models` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/batch-delete` | `models.delete` | 平台 | 管理员 |
+| GET | `/api/v1/models/catalog` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models/local` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/local/preview` | `models.create` | 平台 | 成员 |
+| GET | `/api/v1/models/presence` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models/preview-url` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/quick-register` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/register-url` | `models.create` | 平台 | 成员 |
+| DELETE | `/api/v1/models/{id}` | `models.delete` | 平台 | 管理员 |
+| GET | `/api/v1/models/{id}` | `models.read` | 目录 | 成员 |
+| PATCH | `/api/v1/models/{id}` | `models.update` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/copy` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/download` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/download/cancel` | `models.distribute` | 平台 | 成员 |
+| PATCH | `/api/v1/models/{id}/inference-config` | `models.update` | 平台 | 成员 |
+| GET | `/api/v1/models/{id}/logo` | `models.read` | 目录 | 成员 |
+| POST | `/api/v1/models/{id}/metadata/refresh` | `models.update` | 平台 | 成员 |
+| DELETE | `/api/v1/models/{id}/nodes/{uuid}` | `models.delete` | 平台 | 管理员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/cache/retry` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/cancel` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/nodes/{uuid}/sync/probe` | `models.distribute` | 平台 | 成员 |
+| POST | `/api/v1/models/{id}/register-path` | `models.distribute` | 平台 | 成员 |
+| DELETE | `/api/v1/models/{id}/storages/{storage_id}` | `models.delete` | 平台 | 管理员 |
+| GET | `/api/v1/monitor/deployments/{id}` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/deployments/{id}/latency` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/deployments/{id}/requests` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/deployments/{id}/signals` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/distributions` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/metrics` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/overview` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/monitor/requests/lookup` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/monitor/series` | `monitor.read` | 租户 | 成员 |
+| GET | `/api/v1/networks` | `networks.read` | 平台 | 成员 |
+| POST | `/api/v1/networks` | `networks.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/networks/{id}` | `networks.manage` | 平台 | 管理员 |
+| GET | `/api/v1/networks/{id}` | `networks.read` | 平台 | 成员 |
+| PUT | `/api/v1/networks/{id}` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/attachments` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/attachments/batch` | `networks.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}` | `networks.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/networks/{id}/attachments/{attachmentID}/label` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/hcas` | `networks.manage` | 平台 | 管理员 |
+| GET | `/api/v1/networks/{id}/search` | `networks.read` | 平台 | 成员 |
+| POST | `/api/v1/networks/{id}/tests` | `networks.test` | 平台 | 管理员 |
+| POST | `/api/v1/networks/{id}/tests/estimate` | `networks.test` | 平台 | 管理员 |
+| GET | `/api/v1/nodes` | `nodes.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes` | `nodes.enroll` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/facets` | `nodes.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes/install` | `nodes.enroll` | 平台 | 管理员 |
+| PATCH | `/api/v1/nodes/management-roles` | `networks.manage` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/precheck` | `nodes.enroll` | 平台 | 管理员 |
+| DELETE | `/api/v1/nodes/{uuid}` | `nodes.delete` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}` | `nodes.read` | 平台 | 成员 |
+| PATCH | `/api/v1/nodes/{uuid}/accelerator` | `nodes.update` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/connection-diagnostics` | `nodes.access` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/{uuid}/doctor` | `nodes.operate` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/evict` | `nodes.operate` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/fs` | `nodes.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/gpus/recheck` | `nodes.operate` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/gpus/scheduling` | `nodes.operate` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/health-checks` | `nodes.read` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/health-checks/detail` | `nodes.read` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/health-records` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/labels` | `nodes.update` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/management-roles` | `networks.manage` | 平台 | 管理员 |
+| PATCH | `/api/v1/nodes/{uuid}/name` | `nodes.update` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/network` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/network` | `networks.manage` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/networks` | `networks.read` | 平台 | 成员 |
+| GET | `/api/v1/nodes/{uuid}/pull-proxy` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/recovery/probe` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/replicas` | `nodes.read` | 平台 | 成员 |
+| PATCH | `/api/v1/nodes/{uuid}/runtime` | `nodes.update` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/runtime/restart` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/nodes/{uuid}/scheduling` | `nodes.operate` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/server-dial-address` | `nodes.access` | 平台 | 管理员 |
+| PUT | `/api/v1/nodes/{uuid}/server-url` | `nodes.access` | 平台 | 管理员 |
+| DELETE | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/ssh` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/nodes/{uuid}/ssh` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/terminal` | `nodes.terminal` | 平台 | 管理员 |
+| GET | `/api/v1/nodes/{uuid}/terminal/settings` | `nodes.terminal` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/{uuid}/token/regenerate` | `nodes.access` | 平台 | 管理员 |
+| POST | `/api/v1/nodes/{uuid}/upgrade` | `nodes.operate` | 平台 | 成员 |
+| GET | `/api/v1/peer-transfers` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/platform-tokens` | `platform_tokens.manage` | 租户 | 成员 |
+| POST | `/api/v1/platform-tokens` | `platform_tokens.manage` | 租户 | 成员 |
+| DELETE | `/api/v1/platform-tokens/{id}` | `platform_tokens.manage` | 租户 | 成员 |
+| GET | `/api/v1/playground/models` | `playground.use` | 租户 | 成员 |
+| GET | `/api/v1/playground/openapi.json` | `playground.use` | 租户 | 成员 |
+| * | `/api/v1/playground/v1/*` | `playground.use` | 租户 | 成员 |
+| GET | `/api/v1/plugins` | `plugins.read` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/catalog` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/install` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/overrides` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/overrides` | `plugins.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/plugins/overrides/{oid}` | `plugins.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/plugins/{id}` | `plugins.manage` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/disable` | `plugins.manage` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/enable` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/{id}/impact` | `plugins.read` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/{id}/logs` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/restart` | `plugins.manage` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/rollback` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/plugins/{id}/state` | `plugins.read` | 平台 | 管理员 |
+| POST | `/api/v1/plugins/{id}/upgrade` | `plugins.manage` | 平台 | 管理员 |
+| GET | `/api/v1/priority-classes` | `priority_classes.read` | 平台 | 成员 |
+| POST | `/api/v1/priority-classes` | `priority_classes.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/priority-classes/{name}` | `priority_classes.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/priority-classes/{name}/default` | `priority_classes.manage` | 平台 | 管理员 |
+| GET | `/api/v1/providers` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/providers/kinds` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers/test` | `providers.manage` | 平台 | 成员 |
+| DELETE | `/api/v1/providers/{id}` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}` | `providers.read` | 平台 | 成员 |
+| PUT | `/api/v1/providers/{id}` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}/clusters` | `providers.read` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}/hpc-clusters` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/install` | `providers.instances` | 平台 | 成员 |
+| GET | `/api/v1/providers/{id}/instances` | `providers.read` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/instances` | `providers.instances` | 平台 | 成员 |
+| DELETE | `/api/v1/providers/{id}/instances/{externalID}` | `providers.instances` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/power` | `providers.instances` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/instances/{externalID}/resize` | `providers.instances` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/sync` | `providers.manage` | 平台 | 成员 |
+| POST | `/api/v1/providers/{id}/test` | `providers.manage` | 平台 | 成员 |
+| GET | `/api/v1/pull/credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/credentials/{id}/test` | `pull_credentials.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/metadata-sources` | `pull.read` | 平台 | 成员 |
+| GET | `/api/v1/pull/proxies` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/pull/proxies` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/proxies/order` | `pull.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/proxies/{id}` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/proxies/{id}` | `pull.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/registry-credentials` | `pull_credentials.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/registry-credentials/{id}` | `pull_credentials.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/registry-credentials/{id}/test` | `pull_credentials.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/source-rules` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/pull/source-rules` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/source-rules/order` | `pull.manage` | 平台 | 管理员 |
+| POST | `/api/v1/pull/source-rules/test` | `pull.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/source-rules/{id}` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/source-rules/{id}` | `pull.manage` | 平台 | 管理员 |
+| GET | `/api/v1/pull/sync-groups` | `pull.read` | 平台 | 成员 |
+| POST | `/api/v1/pull/sync-groups` | `pull.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/pull/sync-groups/{id}` | `pull.manage` | 平台 | 管理员 |
+| GET | `/api/v1/routing-policies` | `deployments.read` | 租户 | 成员 |
+| GET | `/api/v1/scheduling/activity` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/board` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/history` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/overview` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/timeline` | `fleet.read` | 平台 | 成员 |
+| GET | `/api/v1/scheduling/yield-policies` | `deployments.read` | 租户 | 成员 |
+| GET | `/api/v1/security/settings` | `settings.read` | 平台 | 成员 |
+| PATCH | `/api/v1/security/settings` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/server/listen` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/server/listen` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/server/outbound-policy` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/server/outbound-policy` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/server/outbound-policy/check` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/server/restart` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/settings` | `settings.read` | 平台 | 成员 |
+| PUT | `/api/v1/settings/{key}` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/clusters` | `clusters.read` | 平台 | 成员 |
+| POST | `/api/v1/slurm/clusters` | `clusters.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/slurm/clusters/{uuid}` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/slurm/clusters/{uuid}/apply` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/slurm/clusters/{uuid}/remove` | `clusters.manage` | 平台 | 管理员 |
+| POST | `/api/v1/slurm/clusters/{uuid}/revoke` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/clusters/{uuid}/script` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/clusters/{uuid}/setup` | `clusters.manage` | 平台 | 管理员 |
+| GET | `/api/v1/slurm/defaults` | `clusters.read` | 平台 | 成员 |
+| GET | `/api/v1/ssh-key` | `nodes.read` | 平台 | 成员 |
+| PUT | `/api/v1/ssh-key` | `nodes.access` | 平台 | 管理员 |
+| POST | `/api/v1/ssh-key/rotate` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/storages` | `storages.read` | 平台 | 成员 |
+| POST | `/api/v1/storages` | `storages.manage` | 平台 | 管理员 |
+| POST | `/api/v1/storages/probe` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/settings` | `storages.read` | 平台 | 成员 |
+| PATCH | `/api/v1/storages/settings` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/usage` | `storages.read` | 平台 | 成员 |
+| DELETE | `/api/v1/storages/{id}` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}` | `storages.read` | 平台 | 成员 |
+| PATCH | `/api/v1/storages/{id}` | `storages.manage` | 平台 | 管理员 |
+| DELETE | `/api/v1/storages/{id}/cache` | `storages.manage` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/cache/reconcile` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/control-planes` | `storages.read` | 平台 | 成员 |
+| DELETE | `/api/v1/storages/{id}/files` | `storages.files` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/files` | `storages.files` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/files/download` | `storages.files` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/files/mkdir` | `storages.files` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/files/rename` | `storages.files` | 平台 | 管理员 |
+| PUT | `/api/v1/storages/{id}/files/upload` | `storages.files` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/import` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/storages/{id}/model-files` | `storages.read` | 平台 | 成员 |
+| PATCH | `/api/v1/storages/{id}/node-overrides` | `storages.manage` | 平台 | 管理员 |
+| POST | `/api/v1/storages/{id}/scan` | `storages.manage` | 平台 | 管理员 |
+| GET | `/api/v1/telemetry/export` | `settings.read` | 平台 | 成员 |
+| PUT | `/api/v1/telemetry/export` | `settings.manage` | 平台 | 管理员 |
+| POST | `/api/v1/telemetry/export/test` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/terminal/sessions` | `nodes.terminal` | 平台 | 管理员 |
+| GET | `/api/v1/updates` | `server.upgrade` | 平台 | 管理员 |
+| PUT | `/api/v1/updates/auto-check` | `server.upgrade` | 平台 | 管理员 |
+| PUT | `/api/v1/updates/channel` | `server.upgrade` | 平台 | 管理员 |
+| POST | `/api/v1/updates/server` | `server.upgrade` | 平台 | 管理员 |
+| GET | `/api/v1/updates/server/result` | `server.upgrade` | 平台 | 管理员 |
+| POST | `/api/v1/updates/server/upload` | `server.upgrade` | 平台 | 管理员 |
+| GET | `/api/v1/updates/server/versions` | `server.upgrade` | 平台 | 管理员 |
+| GET | `/api/v1/usage-report` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/usage-report/enabled` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/usage-report/preview` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/users` | `users.read` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/disable` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/enable` | `users.manage` | 租户 | 管理员 |
+| GET | `/api/v1/users/{id}/identities` | `users.read` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/identities` | `users.manage` | 租户 | 管理员 |
+| DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | 租户 | 管理员 |
+| GET | `/v1/batches` | `batches.read` | 租户 | 成员 |
+| POST | `/v1/batches` | `batches.submit` | 租户 | 成员 |
+| GET | `/v1/batches/{id}` | `batches.read` | 租户 | 成员 |
+| POST | `/v1/batches/{id}/cancel` | `batches.submit` | 租户 | 成员 |
+| GET | `/v1/files` | `batches.read` | 租户 | 成员 |
+| POST | `/v1/files` | `batches.submit` | 租户 | 成员 |
+| DELETE | `/v1/files/{id}` | `batches.submit` | 租户 | 成员 |
+| GET | `/v1/files/{id}` | `batches.read` | 租户 | 成员 |
+| GET | `/v1/files/{id}/content` | `batches.read` | 租户 | 成员 |
+
+<!-- route-actions:end -->
+
 ## 未覆盖内容
 
 - 数据面 `/v1/*`（chat/embeddings/rerank/audio/image/video/realtime 等 OpenAI 兼容 endpoint）见
@@ -2569,12 +3001,16 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 - 管理路由由 `internal/server/api.Router` 注册，使用 chi router。
   `internal/server/api/router_inventory_test.go` 中的 `TestRouterInventoryMatchesCompleteContract` 逐条断言实际路由树，
   新增或删除路由时必须同步更新该测试。
-- 管理鉴权由 `internal/server/api/auth.go` 的 `managementAuth` 校验，管理员操作再经过 `managementAdmin`。
+- 管理鉴权由 `internal/server/api/auth.go` 的 `managementAuth` 校验；之后每条路由经过它的动作的检查（`action_check.go`），
+  由 `internal/server/auth` 的 `RoleCeiling` 回答。
+  每条核心路由的动作写在 `internal/server/api/route_actions_table.go`，不带动作的路由在 `route_actions.go` 的封闭清单里；
+  注册路由时按表把检查绑在路由上，两处都没有的核心路由在构建路由器时失败。[路由的动作](#路由的动作)一节由 `make api-docs` 从这张表生成，不手改。
+  `testdata/route_answers.golden` 记着每条路由对默认租户管理员与成员的状态与码，改动角色检查时它必须不变。
   产品错误使用 `messages.ProductError`；130+ 个稳定错误码定义在 `internal/server/api/errors*.go`，本文不逐一罗列。
 - `make check-api-conventions` 从类型上检查字段命名和列表结构，详见 [API 规范](api-conventions.md)。
 - `internal/server/app` 在生产装配时始终为 `/v1/*`、`/v1/models`、`/api/v1/playground/v1/*` 注入非空
-  `ProxyV1`、`ProxyModels`、`PlaygroundV1` handler。路由清单测试使用零值 `Deps{}`，因此这三个网关路由
-  和 SPA fallback `/*` 不在其断言列表内，但生产环境始终挂载。
+  `ProxyV1`、`ProxyModels`、`PlaygroundV1` handler。路由清单测试给出每一个按条件挂载的 handler（agent 连接、安装脚本、
+  这几个网关路由与 SPA fallback `/*`），所以它们都在断言列表内。
 
 ### 控制台清单与扩展路由
 
@@ -2585,7 +3021,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 - **功能可用性**：每条扩展路由要么属于一个功能（feature），要么明确标为社区路由，二者必居其一。功能的可用性为 `full`、`read_only`、`locked` 或 `hidden`，在 server 端执行：`read_only` 时只放行读请求（以及声明为只读时可写的路由），写请求返回 `403 FEATURE_READ_ONLY`；`locked` 时返回 `403 FEATURE_UNAVAILABLE`；`hidden` 时返回 `404 FEATURE_UNAVAILABLE`；没有组件回答可用性时按不可用处理，返回 `FEATURE_PROVIDER_ABSENT`。错误的 `params.feature` 是功能名。
 - **整台服务端的可用性**：另行构建的服务端可以把整台服务端设为 `read_only` 或 `locked`。`read_only` 时读请求、`/v1/*` 和 `/api/v1/playground/v1/*` 照常，改动返回 `403 PLATFORM_READ_ONLY`；`locked` 时读请求照常，登录、健康检查、控制台清单、已接入机器的连接、插件包管理、服务端升级、诊断包、只收回权限的账号操作（停用账号、删除账号的外部身份链接；启用账号与新增链接仍按改动拒绝）以及设置该限制的扩展自己的路由也可用，改动和 `/v1/*` 返回 `403 PLATFORM_LOCKED`。只缩减占用的写入在只读和锁定时都可用：停止部署、删除部署、单机部署减少副本、删除节点、节点设为 `cordoned` 或 `draining`、卡设为 `stopped`；取决于请求体的按请求体判断，读不出或不是缩减就按改动拒绝；创建、启动、扩容、添加节点与恢复调度仍拒绝（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)）。扩展里不需要登录的路由按方法分类：读照常，改动在只读和锁定时直接返回 403 与限制的码，不先鉴权；只有扩展声明为登录流程的路由在任何限制下可用。`/api/v1` 下的请求先鉴权再拒绝，未登录的请求得到的仍是 401；`/v1/*` 的拒绝是网关的错误形状，码相同。安装和升级插件包按改动拒绝。受限时 `GET /api/v1/console/manifest` 带 `platform`（`access`、`message`，以及只给管理员的 `link`）；社区版从不受限，清单里没有这个字段。
 - **AI 助手与 MCP**：扩展的 GET 路由默认不对 AI 助手和 MCP 开放，只有显式标记的才会出现在可读路由列表里并能被读取。
-- **路由清单**：`api.RouteInventory` 每行一条路由；扩展路由附带 `[access=…] [action=…] [feature=…]`（社区路由为 `[community]`），登录路由在行末再加 `[sign-in]`；既不属于功能也未标为社区路由的扩展路由会使清单失败。
+- **路由清单**：`api.RouteInventory` 每行一条路由；核心路由附带 `[action=…]`（不带动作的路由没有）；扩展路由附带 `[access=…] [action=…] [feature=…]`（社区路由为 `[community]`），登录路由在行末再加 `[sign-in]`；既不属于功能也未标为社区路由的扩展路由会使清单失败。
 
 `GET /api/v1/console/manifest` 的字段：
 
