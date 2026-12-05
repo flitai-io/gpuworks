@@ -10,6 +10,7 @@
     "ascend": "Ascend",
     "ppu": "T-Head",
     "hygon": "Hygon",
+    "metax": "MetaX",
     "kunlunxin": "Kunlunxin",
     "apple": "Apple",
     "unknown": "Unknown Vendor",
@@ -1569,7 +1570,7 @@
       },
       "VENDOR_HEALTH_FAULT": {
         "label": "Fault",
-        "summary": "The vendor tool reports this card at Alarm or Critical; the error code and information state the cause.",
+        "summary": "The vendor reports a card fault; see the recorded evidence.",
         "action": "Look up the error code in the vendor documentation."
       },
       "MEMORY_ERROR_HISTORY": {
