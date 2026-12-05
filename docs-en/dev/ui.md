@@ -28,9 +28,9 @@ Zeron; other pages still render antd inside them. New code uses Zeron and
 
 ## Pinned source and synchronization
 
-Zeron source: https://github.com/Carlosfengv/zeron-ui at
-`1e036c58957a752bbd3ed61866f4616118a7dc28` (CLI 0.2.0-beta.18). The pin lives
-only in `ui/src/theme/zeron/source.json` (`commit`, `repository`).
+The component Registry revision and repository are pinned in
+[`source.json`](../../ui/src/theme/zeron/source.json) (`commit`, `repository`).
+`tokenSnapshotCommit` records the upstream snapshot used by the TypeScript theme generator.
 Do not modify managed sources. Product adaptations belong in `ui-kit/` or pages.
 
 Install a component (git, Node >= 20.18.1 and npm needed; first run fetches):
@@ -415,7 +415,7 @@ Resource names that open a drawer use the native link button variant (`variant="
 
 <!-- translation-source-sha256: 2f7226da7b426ecd3d1ea5fc1e020126bc9b0c877c2822777495277663eb857b # UI development -->
 <!-- translation-source-sha256: 13c5c07cffc3a9231089d41ecf45a179558c616141e1c57672f4acf10a11c2c6 ## Directories and public APIs -->
-<!-- translation-source-sha256: e1a59e9f1ae0e2db365d11425279f53bad0d4520718a02e31139ee920be91443 ## Pinned source and synchronization -->
+<!-- translation-source-sha256: 3691df1ee720c98e3239817f17f0abab882d2cd6671cb5bca3eeeb44aee0dd78 ## Pinned source and synchronization -->
 <!-- translation-source-sha256: 4e6ecdfae8ebd5c05e8c7ff1dd34de61dc226b9b89faa8094a0d4a2c60f0c359 ## Verification -->
 <!-- translation-source-sha256: c7b61b2ede38b04e51393df4490c765efbc0d8ea7a17d80b16538e355c3e829e ## Migration close-out checklist -->
 <!-- translation-source-sha256: 1318afa013ade9be7b3751ffcdccc06b442a512cef5b728790ea7adc728bd6d9 ## Page look -->
