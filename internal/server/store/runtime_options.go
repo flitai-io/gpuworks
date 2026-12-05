@@ -82,6 +82,10 @@ func checkNamespacesApplied(db *gorm.DB, sets []MigrationSet) error {
 		if err := db.Where("namespace = ?", set.Namespace).Order("version").Find(&rows).Error; err != nil {
 			return err
 		}
+		rows, err := set.renumber(rows)
+		if err != nil {
+			return fmt.Errorf("namespace %s: %w", set.Namespace, err)
+		}
 		recorded := make(map[int]string, len(rows))
 		for _, row := range rows {
 			recorded[row.Version] = row.Name

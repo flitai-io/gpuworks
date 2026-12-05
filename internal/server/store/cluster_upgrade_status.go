@@ -204,7 +204,10 @@ func appliedNamespacePositions(tx *gorm.DB, sets []MigrationSet) (map[string]sch
 	}
 	var positions map[string]schemaPosition
 	for _, set := range sets {
-		applied := recorded[set.Namespace]
+		applied, err := set.renumber(recorded[set.Namespace])
+		if err != nil {
+			return nil, fmt.Errorf("%w: namespace %s: %w", ErrSchemaIncompatible, set.Namespace, err)
+		}
 		delete(recorded, set.Namespace)
 		if len(applied) > len(set.Migrations) {
 			return nil, fmt.Errorf("%w: namespace %s has %d markers, this executable knows %d", ErrSchemaIncompatible, set.Namespace, len(applied), len(set.Migrations))

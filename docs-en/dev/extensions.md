@@ -216,6 +216,7 @@ Migration sets (`store.MigrationSet`) run after the core migrations, in the same
 - Each step and its marker are written to `namespace_migrations` in one transaction. The table is created only when sets are passed; a community open never creates it and writes no schema.
 - Every table, index, view and trigger a step creates, changes or drops must carry the set's prefix in its name and in the table it belongs to. Core tables never use the reserved prefix `ee_`.
 - A namespace in the database that this build does not know only logs a warning and does not stop startup. A known namespace newer than the binary stops it, and so does a recorded step that is missing from the binary or renamed.
+- A released step keeps its number and name. When a step has to be renumbered (two released builds recorded it under different numbers), it names its old number in `Migration.Formerly`: a marker whose number and name are exactly a step's former number and name counts as that step, and the migration (at start, and in the cluster upgrade's migrate step), once the namespace's checks have passed, rewrites such markers to the current numbers in one transaction, which changes none of them when it fails; the cluster upgrade's position-by-position comparison and the check when a member adopts the extension tables renumber in memory only and write nothing. A former number may not be a current number of the set and may not repeat; a database holding both numbers of a step stops startup (a revision of [ADR 0070](../adr/0070-extension-tiers-and-edition-boundary.md) decision 6).
 - Core sweeps over every table may reach extension tables, so extension tables store times in UTC and their migrations only add.
 
 `ExtensionTables.Write` runs one transaction on the single writer connection; `Read` runs one read transaction on the read pool (an in-memory database has no read pool and reads on the writer). An extension reads and writes only its own prefixed tables, and reaches core data only through Store methods, the API and the hooks below.
@@ -596,7 +597,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: 2fa56610d60efcfb1f6f33422224ed44b4f0ea298aeaaa65bd19d25222d285e7 ## Card holders -->
 <!-- translation-source-sha256: 2943f81690cda9ea5bf5f35a0039d7d1e8340998af623c72f252ab2b4f93de83 ## Node identity and node inventory -->
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
-<!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->
+<!-- translation-source-sha256: 61b68bcc57f54905abb3abfe7f2a199ff7fdaa5d09650db39141382b37435470 ## Tables and migrations -->
 <!-- translation-source-sha256: e46333109041ef5eb7bee34d55acb77209371690523415ebf47bc99b200504a6 ## Hooks and call threads -->
 <!-- translation-source-sha256: be530f73e0c666ae072bec0b9e53f42c2dbf56c02ee693e60fe50bfe16d85a0f ## Purity rules -->
 <!-- translation-source-sha256: 4618dce3be58d3f7e61c7af168ab924406d537b428f5ccaaaaab5c37400e81bc ## Availability -->

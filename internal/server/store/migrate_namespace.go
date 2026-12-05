@@ -19,6 +19,12 @@ type Migration struct {
 	Version int
 	Name    string
 	Apply   func(tx *gorm.DB) error
+	// Formerly is the number a released build recorded this step under
+	// before it was renumbered (0: never). A marker with this number and
+	// this step's Name counts as this step: a start rewrites it to Version,
+	// and the read-only checks renumber it in memory (ADR 0070 decision 6,
+	// revised 2026-12-05). It stays as long as a database may carry it.
+	Formerly int
 }
 
 // MigrationSet is the schema of one extension a separately built server
@@ -41,7 +47,9 @@ type MigrationSet struct {
 	// with it cannot meet a core table, now or later.
 	TablePrefix string
 	// Migrations run in ascending Version order; versions start at 1 and
-	// never repeat, and a step's Name never changes once released.
+	// never repeat, and a step's Name never changes once released. A
+	// released step that had to be renumbered names its old number in
+	// Formerly.
 	Migrations []Migration
 }
 
@@ -84,7 +92,23 @@ func (set MigrationSet) validate() error {
 		return fmt.Errorf("namespace %s: table prefix %q must match %s and not start with sqlite_", set.Namespace, set.TablePrefix, tablePrefixPattern)
 	}
 	last := 0
+	current := make(map[int]bool, len(set.Migrations))
 	for _, m := range set.Migrations {
+		current[m.Version] = true
+	}
+	former := map[int]bool{}
+	for _, m := range set.Migrations {
+		switch {
+		case m.Formerly < 0:
+			return fmt.Errorf("namespace %s: migration %d (%s) has former number %d", set.Namespace, m.Version, m.Name, m.Formerly)
+		case m.Formerly > 0 && current[m.Formerly]:
+			return fmt.Errorf("namespace %s: migration %d (%s) was formerly %d, which is another step's number now", set.Namespace, m.Version, m.Name, m.Formerly)
+		case m.Formerly > 0 && former[m.Formerly]:
+			return fmt.Errorf("namespace %s: former number %d is given twice", set.Namespace, m.Formerly)
+		}
+		if m.Formerly > 0 {
+			former[m.Formerly] = true
+		}
 		switch {
 		case m.Version <= last:
 			return fmt.Errorf("namespace %s: migration %d follows %d; versions start at 1 and ascend", set.Namespace, m.Version, last)
@@ -156,6 +180,15 @@ func migrateNamespace(db *gorm.DB, set MigrationSet) error {
 	if err := db.Where("namespace = ?", set.Namespace).Order("version").Find(&rows).Error; err != nil {
 		return err
 	}
+	// Renumbered steps are checked at their numbers now; their markers are
+	// rewritten only once this namespace has passed the checks below.
+	moves, err := set.renumbering(rows)
+	if err != nil {
+		return err
+	}
+	if rows, err = set.renumber(rows); err != nil {
+		return err
+	}
 	known := make(map[int]string, len(set.Migrations))
 	highest := 0
 	for _, m := range set.Migrations {
@@ -174,6 +207,11 @@ func migrateNamespace(db *gorm.DB, set MigrationSet) error {
 			return fmt.Errorf("migration %d is recorded as %q, this binary names it %q", row.Version, row.Name, name)
 		}
 		applied[row.Version] = true
+	}
+	if len(moves) > 0 {
+		if err := rewriteFormerMarkers(db, set, moves); err != nil {
+			return err
+		}
 	}
 	if len(rows) == 0 {
 		// The first step of a namespace must find its prefix unused, or the
@@ -195,6 +233,84 @@ func migrateNamespace(db *gorm.DB, set MigrationSet) error {
 		}
 	}
 	return nil
+}
+
+// renumbering lists the recorded markers that carry a step's former number
+// and name, keyed by that number, with the step's number now. A database
+// holding a step under both numbers cannot say which is right and is
+// refused.
+func (set MigrationSet) renumbering(rows []NamespaceMigration) (map[int]int, error) {
+	formerly := map[int]Migration{}
+	for _, m := range set.Migrations {
+		if m.Formerly > 0 {
+			formerly[m.Formerly] = m
+		}
+	}
+	if len(formerly) == 0 {
+		return nil, nil
+	}
+	recorded := make(map[int]bool, len(rows))
+	for _, row := range rows {
+		recorded[row.Version] = true
+	}
+	var moves map[int]int
+	for _, row := range rows {
+		m, ok := formerly[row.Version]
+		if !ok || m.Name != row.Name {
+			continue
+		}
+		if recorded[m.Version] {
+			return nil, fmt.Errorf("migration %d (%s) is recorded both as %d and as its former number %d", m.Version, m.Name, m.Version, row.Version)
+		}
+		if moves == nil {
+			moves = map[int]int{}
+		}
+		moves[row.Version] = m.Version
+	}
+	return moves, nil
+}
+
+// renumber returns rows with every former number replaced by the step's
+// number now, in version order. It writes nothing.
+func (set MigrationSet) renumber(rows []NamespaceMigration) ([]NamespaceMigration, error) {
+	moves, err := set.renumbering(rows)
+	if err != nil || len(moves) == 0 {
+		return rows, err
+	}
+	out := make([]NamespaceMigration, len(rows))
+	for i, row := range rows {
+		if to, ok := moves[row.Version]; ok {
+			row.Version = to
+		}
+		out[i] = row
+	}
+	slices.SortFunc(out, func(a, b NamespaceMigration) int { return a.Version - b.Version })
+	return out, nil
+}
+
+// rewriteFormerMarkers moves the markers of renumbered steps to the steps'
+// numbers now, in ascending order and all in one transaction: a failure
+// leaves every marker where it was.
+func rewriteFormerMarkers(db *gorm.DB, set MigrationSet, moves map[int]int) error {
+	from := make([]int, 0, len(moves))
+	for v := range moves {
+		from = append(from, v)
+	}
+	slices.Sort(from)
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, from := range from {
+			to := moves[from]
+			res := tx.Model(&NamespaceMigration{}).Where("namespace = ? AND version = ?", set.Namespace, from).Update("version", to)
+			if res.Error != nil {
+				return fmt.Errorf("renumber migration %d to %d: %w", from, to, res.Error)
+			}
+			if res.RowsAffected != 1 {
+				return fmt.Errorf("renumber migration %d to %d: %d markers changed", from, to, res.RowsAffected)
+			}
+			slog.Info("extension migration marker renumbered", "namespace", set.Namespace, "from", from, "to", to)
+		}
+		return nil
+	})
 }
 
 // applyNamespaceMigration runs one step, checks what it did to the schema
