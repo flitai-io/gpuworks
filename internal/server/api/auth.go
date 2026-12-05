@@ -3,10 +3,8 @@ package api
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -56,10 +54,9 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusUnauthorized, ErrorInvalidCredentials, "invalid username or password", nil)
 		return
 	}
-	if errors.Is(err, store.ErrUserDisabled) {
+	if writeAccountRefusal(w, err) {
 		// Only someone who proved the account's password learns this.
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
-		writeProductError(w, http.StatusForbidden, ErrorUserDisabled, "this account is disabled; ask an administrator to enable it", nil)
 		return
 	}
 	if err != nil {
@@ -78,6 +75,11 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	policy := a.sessionPolicy.Normalized()
 	credential, session, err := a.d.Store.CreateManagementSession(u, policy.IdleTimeout, policy.MaxLifetime)
 	if err != nil {
+		// Disabled or locked between the password check and the session.
+		if writeAccountRefusal(w, err) {
+			a.usageCounters().Inc(usagereport.KindLogin, "failed")
+			return
+		}
 		a.writeManagementAuthError(w, err)
 		return
 	}
@@ -228,9 +230,22 @@ func streamMay(claims auth.Claims, act auth.Action) bool {
 // kept and is refused with the reason (ADR 0085 decision 7).
 var errPlatformTokenOwnerDisabled = errors.New("the platform token's account is disabled")
 
+// platformTokenOwnerLocked is authenticateIdentity's answer for a whole
+// platform token whose account is locked: refused with ACCOUNT_LOCKED and the
+// lock, like a disabled owner's (ADR 0100 decision 1). err is the store's
+// refusal, carrying the lock.
+type platformTokenOwnerLocked struct{ err error }
+
+func (e *platformTokenOwnerLocked) Error() string { return "the platform token's account is locked" }
+
 func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errPlatformTokenOwnerDisabled) {
 		writeProductError(w, http.StatusForbidden, ErrorUserDisabled, "this account is disabled; ask an administrator to enable it", nil)
+		return
+	}
+	var locked *platformTokenOwnerLocked
+	if errors.As(err, &locked) {
+		writeAccountRefusal(w, locked.err)
 		return
 	}
 	// A platform token the store could not check is answered 503 with
@@ -238,10 +253,10 @@ func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error)
 	if a.writePlatformTokenUnchecked(w, err) {
 		return
 	}
-	// A disabled account's session is answered like a gone one: it was
-	// deleted when the account was disabled, and 401 is what the console's
-	// session handling already means.
-	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) ||
+	// A disabled or locked account's session is answered like a gone one:
+	// it was deleted when the account was disabled or locked, and 401 is
+	// what the console's session handling already means.
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrUserDisabled) || errors.Is(err, store.ErrAccountLocked) ||
 		errors.Is(err, auth.ErrInvalidToken) || errors.Is(err, auth.ErrExpiredToken) {
 		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 		return
@@ -343,6 +358,9 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 		if errors.Is(err, store.ErrUserDisabled) {
 			return identity{}, errPlatformTokenOwnerDisabled
 		}
+		if errors.Is(err, store.ErrAccountLocked) {
+			return identity{}, &platformTokenOwnerLocked{err: err}
+		}
 		if errors.Is(err, store.ErrInvalidPlatformToken) {
 			return identity{}, auth.ErrInvalidToken
 		}
@@ -401,38 +419,8 @@ func (a *apiHandlers) withClaims(next http.Handler) http.Handler {
 }
 
 // managementRequestOrigin trusts forwarded origin headers only from a
-// trusted proxy peer, keeping cookie security and Origin checks aligned.
+// trusted proxy peer, keeping cookie security and Origin checks aligned
+// (auth.ProxyTrust.Origin).
 func (a *apiHandlers) managementRequestOrigin(r *http.Request) string {
-	scheme, host := "http", r.Host
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	if a.sessionPolicy.Proxies.Peer(r) {
-		if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-			scheme = "https"
-		}
-		if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
-			host = forwarded
-		}
-		host = withForwardedPort(host, scheme, r.Header.Get("X-Forwarded-Port"))
-	}
-	return scheme + "://" + host
-}
-
-// withForwardedPort restores the port a proxy dropped from the host: nginx's
-// $host carries no port, so behind "listen 8808" the browser's Origin has
-// :8808 while the forwarded host does not. A host that names a port keeps it,
-// and the scheme's default port is left implicit, as browsers write Origin.
-func withForwardedPort(host, scheme, forwardedPort string) string {
-	port, err := strconv.Atoi(strings.TrimSpace(forwardedPort))
-	if err != nil || port < 1 || port > 65535 || host == "" {
-		return host
-	}
-	if _, _, err := net.SplitHostPort(host); err == nil {
-		return host
-	}
-	if (scheme == "https" && port == 443) || (scheme == "http" && port == 80) {
-		return host
-	}
-	return net.JoinHostPort(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"), strconv.Itoa(port))
+	return a.sessionPolicy.Proxies.Origin(r)
 }

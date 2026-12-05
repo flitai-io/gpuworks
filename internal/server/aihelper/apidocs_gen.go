@@ -57,9 +57,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/batches/{}/files/{}": "下载任务的文件，`kind` 为 `input`、`output`、`error`，响应是 JSON Lines（`application/x-ndjson`，带附件文件名）；`kind` 非法返回 400 `BATCH_REQUEST_INVALID`，文件不存在或已删除返回 404 `BATCH_NOT_FOUND`",
 
-	"/api/v1/benchmarks": "评测任务列表",
+	"/api/v1/benchmarks": "评测任务列表；排队、准入与可执行的操作见[评测冲突与排队](#评测冲突与排队)",
 
-	"/api/v1/benchmarks/meta": "评测字典（数据集/指标元信息）",
+	"/api/v1/benchmarks/meta": "评测字典（数据集/指标元信息）；另含 `queue_max_wait_s`（站点允许的最长排队秒数）与 `conflict_kinds`（冲突种类及各语言的名称与说明），`statuses` 含 `queued`",
 
 	"/api/v1/benchmarks/{}": "评测任务详情",
 
@@ -71,7 +71,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/benchmarks/{}/report": "下载评测报告",
 
-	"/api/v1/branding": "品牌外观：`product_name`、`console_title`、`login_description`、`logo`（base64 `data:` URL，PNG/JPEG/WebP/SVG），四个字段总是出现，空串表示用内置默认值（默认文案由客户端按界面语言渲染）。登录页在登录前就要显示，所以不需登录",
+	"/api/v1/branding": "品牌外观：`product_name`、`console_title`、`login_description`、`logo`（base64 `data:` URL，PNG/JPEG/WebP/SVG），四个字段总是出现，空串表示用内置默认值（默认文案由客户端按界面语言渲染）。读不出已存的品牌外观时回 503 `BRANDING_UNAVAILABLE`（不带原因），不回空值，登录页这时用默认外观。登录页在登录前就要显示，所以不需登录",
 
 	"/api/v1/console/manifest": "控制台外壳在自身页面之外显示的内容 `{edition, features, nav, banners}`，全部由 server 决定，控制台只负责渲染，见[控制台清单与扩展路由](#控制台清单与扩展路由)。社区版服务端固定返回 `{\"edition\":\"community\",\"features\":[],\"nav\":[],\"banners\":[]}`",
 
@@ -113,7 +113,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/gpus": "集群 GPU 清单及最新指标，至多 20 秒的快照；实例、部署或节点（卡健康、停用卡、上下线）变化后，过 2 秒刷新下限即重建。支持 `page`/`page_size`、`q`、`node`、`vendor`、`model`；`allocation_state` 为 `available/partial/allocated/unusable/unknown`，与健康等级不同。`q` 匹配节点名/UUID、卡型号、GPU UUID、PCIe 地址子串，其余筛选可用逗号分隔。`unusable` 原因见 `schedulable/health_status/ownership/foreign_processes`。`sort` 为 `node/model/vendor/allocation_state/occupants/utilization/memory/temperature/power/fan/bdf/numa`；分页含全量 `overview`、`facets`。见[GPU 筛选与分配状态](#gpu-筛选与分配状态)",
 
-	"/api/v1/healthz": "健康检查（管理面）：正文同 `/healthz`。控制面集群的成员另带本成员的回答 `live`、`business_ready`、`schedulable`、`entry_candidate`（布尔值），出现过拒绝后还有 `business_refusals`（按拒绝代码给出进程启动以来的次数），并带 `Cache-Control: no-store`；客户端是否接受 gzip 不影响这些字段",
+	"/api/v1/healthz": "健康检查（管理面）：正文同 `/healthz`。控制面集群的成员另带本成员的回答 `live`、`business_ready`、`schedulable`、`entry_candidate`（布尔值），出现过拒绝后还有 `business_refusals`（按拒绝代码给出进程启动以来的次数），有成员证书时还有 `certificate_expires_at`（本成员出示的证书中最早的到期时间，RFC 3339，见 [ADR 0119](../adr/0119-member-certificate-renewal.md)），不是 leader 的成员量过时钟后还有 `clock_offset`（本成员时钟减 leader 时钟的中位数 `offset_ms`、误差界 `uncertainty_ms`、参照的 `leader`、状态 `state` 为 `ok`/`warn`/`closed`、测量时间 `measured_at`，见 [ADR 0109](../adr/0109-member-serving-state.md) 决定 12），并带 `Cache-Control: no-store`；客户端是否接受 gzip 不影响这些字段",
 
 	"/api/v1/images": "镜像系列列表",
 
@@ -293,7 +293,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/pull/sync-groups": "同步组列表：`{id, name, node_requirements, rate_limit_kib_s, matched_nodes}`",
 
-	"/api/v1/readyz": "业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{\"status\":\"ready\"}`；业务库不可读或成员尚未开放业务时 503（某个设置项存的值读不出不算：它只在 `GET /api/v1/settings` 与该项的读取处报出）；控制面集群中不是 leader 的成员到 leader 的成员通道被判定不通时也是 503（拒绝代码 `leader_unreachable`）；响应不含任何配置、身份或计数",
+	"/api/v1/readyz": "业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{\"status\":\"ready\"}`；业务库不可读或成员尚未开放业务时 503（某个设置项存的值读不出不算：它只在 `GET /api/v1/settings` 与该项的读取处报出）；控制面集群中不是 leader 的成员到 leader 的成员通道被判定不通时也是 503（拒绝代码 `leader_unreachable`），它的时钟与 leader 相差超过 30 秒时同样是 503（拒绝代码 `clock_skew`，产品码 `CLUSTER_CLOCK_SKEW`，回到 5 秒以内后恢复）；响应不含任何配置、身份或计数",
 
 	"/api/v1/routing-policies": "服务端下发的多副本路由策略及本地化说明",
 
@@ -331,9 +331,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/storages/usage": "各节点模型盘用量统计",
 
-	"/api/v1/storages/{}": "单个存储；`?all_nodes=1` 返回每个节点的状态",
+	"/api/v1/storages/{}": "单个存储；`?all_nodes=1` 返回每个节点的状态。节点状态带 `checks`（每项 `id`、`status`、可选 `message`）；检查 `mount_options` 比较节点挂载时用的选项与存储现在的有效选项：`pass` 一致，`warn` 码 `STORAGE_MOUNT_OPTIONS_OUTDATED`（`params`：`mounted`、`wanted`），无法比较时 `skip`，码为 `STORAGE_MOUNT_OPTIONS_UNKNOWN`（不知道节点用的选项）、`STORAGE_MOUNT_OPTIONS_NOT_MOUNTED`（尚未挂好）或 `STORAGE_MOUNT_OPTIONS_NODE_OFFLINE`（节点离线），不由 agent 挂载的（本地、已挂好的共享目录、使用已有挂载）为 `na`；过期不影响节点可用。节点状态还带 `can_remount` 与不能时的 `remount_blocked`（码加参数：`STORAGE_REMOUNT_NOT_NEEDED`、`STORAGE_REMOUNT_NODE_OFFLINE`、`STORAGE_REMOUNT_AGENT_TOO_OLD`，或 `STORAGE_REMOUNT_IN_USE`，`params.instances` 为读取它的运行中实例数），列表接口不带",
 
-	"/api/v1/storages/{}/control-planes": "共享存储上还有哪些 gpuworks 在用（心跳）",
+	"/api/v1/storages/{}/control-planes": "共享存储上还有哪些 gpuworks 在用（心跳），同时刷新本安装的心跳。本安装的控制面身份读不出或存不进时不写心跳、不问节点：与数据库的连接断开回 503（可重试），其他数据库错误回 500；没有在线可写节点等其余失败回 409",
 
 	"/api/v1/storages/{}/files": "浏览存储里的文件（[ADR 0053](../adr/0053-storage-files.md)）：`?path=`（相对存储根，空为根）`&cursor=&limit=`（每页至多 500，按名字字节序，`next_cursor` 为空即最后一页）；返回 `{path, node_uuid, writable, items[{name, path, dir, symlink, size, mtime, writable}], next_cursor}`。顶层 `writable` 表示当前目录能否新建子项，条目 `writable` 表示能否改名/删除；符号链接只列出、不跟随。共享存储可省略 `node_uuid`（自动选在线、ready、agent 支持且数据通道已连接的节点，优先可写节点），本地存储必填，否则 400 `STORAGE_FILE_NODE_REQUIRED`；`nfs_cache` 浏览的是 NFS 本身，不是节点缓存",
 
@@ -355,7 +355,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/usage-report/preview": "下一份报告的原文（`application/json`，与实际发送的字节相同，不取走进程内计数）；未接入改进计划的服务端 404 `USAGE_REPORT_UNAVAILABLE`",
 
-	"/api/v1/users": "全部账号，含已停用的：`{items:[{id,username,role,local_admin,disabled,disabled_at,created_at,updated_at}], total}`",
+	"/api/v1/users": "本租户的全部账号，含已停用、已锁定的：`{items:[{id,username,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段)",
 
 	"/api/v1/users/{}/identities": "该账号的外部身份链接：`{items:[{id,source,subject,created_at,last_sign_in_at}], total}`",
 }

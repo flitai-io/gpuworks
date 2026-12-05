@@ -85,8 +85,12 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 		http: &http.Server{Handler: listenerEntry(notServedAnswer(proxies, log, member.cfg.DataDir), gate)}}
 	a.joinedClosed, a.legacyClosed = true, true
 	a.joinedRaft, a.businessHTTP = session, gate
+	gate.grace = &a.proofGrace
 	if source, ok := session.(clusterUpgradeProgressSource); ok {
 		gate.upgradeProgress = newClusterUpgradeProgress(source)
+		if runtime.route != nil {
+			gate.upgradeProgress.builds = runtime.route.builds
+		}
 	}
 	return a
 }
@@ -122,10 +126,10 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 	if err := verifyEnrollmentState(ctx, st, bundle); err != nil {
 		return err
 	}
-	if len(bundle.tls.Certificates) != 1 || bundle.tls.Certificates[0].Leaf == nil {
+	if !bundle.hasCertificate() {
 		return errors.New("closed cluster runtime requires a local member certificate")
 	}
-	memberKey, err := bundle.trust.VerifyMember(bundle.tls.Certificates[0].Leaf, time.Now().UTC())
+	memberKey, err := bundle.trust.VerifyMember(bundle.leaf(), time.Now().UTC())
 	if err != nil {
 		return err
 	}
@@ -187,6 +191,9 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 	}
 	registerEnrollmentMaterialReceiver(router, bundle, st, receiver, requests)
 	registerEnrollmentOriginWithChange(router, bundle, st, func() { a.invalidateCandidateMaterialEligibility(closeOriginRegistered) })
+	// A closed member still renews the others' certificates: a leader whose
+	// business is closed must not let theirs run out.
+	registerCertificateRenewal(router, bundle, st, log)
 	enrollment, err := newEnrollmentServer(bundle.info.ListenAddress, router, bundle.tls, log)
 	if err != nil {
 		return err

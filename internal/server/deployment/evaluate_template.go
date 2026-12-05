@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"errors"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -8,11 +9,22 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // resolveTemplate reads the request, applies the template selection and
 // starts the response every later exit carries.
 func (r *evaluateState) resolveTemplate() bool {
+	// An automatic request runs the vendor of the image it names; an edit
+	// is judged so only when it changes the image (SettleEditedImageVendor).
+	switch err := r.settleImageVendor(); {
+	case err == nil:
+	case KindOf(err) == KindInternal:
+		r.out.err = err
+		return false
+	default:
+		r.errs.add("node_requirements", err)
+	}
 	// An automatic multi-node or PD request is previewed on the nodes the
 	// server would pick now; the create picks again.
 	autoPlaced, autoErr := r.s.autoPlaceRequest(r.req)
@@ -60,10 +72,11 @@ func (r *evaluateState) resolveTemplate() bool {
 	} else if err := r.s.ValidateMountModels(r.req); err != nil {
 		r.errs.add(FieldContainerMounts, err)
 	}
-	// Every refused docker arg, at once, beside the docker args field.
-	// Materialization would refuse only the first, and its errors start on
-	// the extra args field.
-	ownOverrides, _ := RequestContainerOverrides(r.req.ContainerOverrides)
+	// Report every environment conflict and refused Docker arg in one preview.
+	ownOverrides, _ := decodeRequestContainerOverrides(r.req.ContainerOverrides)
+	for _, err := range containerEnvErrors(ownOverrides) {
+		r.errs.add(FieldContainerEnv, err)
+	}
 	for _, err := range deploy.DockerArgErrors(ownOverrides.DockerArgs, ownOverrides.ShmBytes) {
 		r.errs.add(FieldContainerDocker, err)
 	}
@@ -89,4 +102,23 @@ func (r *evaluateState) resolveTemplate() bool {
 	r.pool, r.poolErr = requestPool(r.req)
 	r.placement = evaluationPlacement(r.req)
 	return true
+}
+
+// settleImageVendor applies the image's vendor to the draft as a create or
+// the edit it previews would (settleImageVendor, SettleEditedImageVendor).
+// Previewing an edit reads the deployment once; a deployment gone is
+// previewed as a new one.
+func (r *evaluateState) settleImageVendor() error {
+	if r.excludeDeployment == 0 {
+		return r.s.settleImageVendor(r.req)
+	}
+	dep, err := r.s.d.Store.GetDeployment(r.excludeDeployment)
+	if errors.Is(err, store.ErrNotFound) {
+		return r.s.settleImageVendor(r.req)
+	}
+	if err != nil {
+		return internal(err)
+	}
+	_, err = r.s.SettleEditedImageVendor(r.req, dep, nil)
+	return err
 }

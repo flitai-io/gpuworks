@@ -104,6 +104,9 @@ type Hub struct {
 	// waits wakes whoever waits for one node's session when that node's
 	// entry in sessions changes (session_waits.go).
 	waits sessionWaits
+	// livenessTimer, set only by tests, times the liveness checks
+	// (relay_liveness.go).
+	livenessTimer livenessTimer
 	// recent keeps Reconnecting's answers briefly (session_wait.go).
 	recent reconnectingAnswers
 }
@@ -228,20 +231,16 @@ func (h *Hub) RecentRejects() []RejectEvent {
 // Without one XFF is ignored, so a direct client cannot spoof LastRemoteAddr.
 func (h *Hub) SetProxyTrust(p *auth.ProxyTrust) { h.proxies = p }
 
-// agentRemote is where an agent connected from: the peer, or behind a trusted
-// proxy the last X-Forwarded-For hop that is not itself a listed proxy.
+// agentRemote is where an agent connected from: the client as every other
+// part of the server names it (auth.ProxyTrust.ClientAddr), with the peer's
+// port while that client is the peer itself.
 func (h *Hub) agentRemote(r *http.Request) string {
-	if !h.proxies.Peer(r) {
+	client := h.proxies.ClientAddr(r)
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(host); client == "unknown" || (err == nil && ip != nil && ip.String() == client) {
 		return r.RemoteAddr
 	}
-	parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		forwarded := strings.TrimSpace(parts[i])
-		if net.ParseIP(forwarded) != nil && !h.proxies.Listed(forwarded) {
-			return forwarded
-		}
-	}
-	return r.RemoteAddr
+	return client
 }
 
 // SessionCount returns the number of live agent sessions (for /healthz, tests).
@@ -341,11 +340,16 @@ func (h *Hub) dialAgentWithSecret(ctx context.Context, addr, secret string, tcpT
 
 // RunServerDialReconnect redials registered reverse-connect nodes after server
 // restarts and transient disconnects. Registered nodes authenticate with their
-// stored per-node token.
+// stored per-node token. It runs for one leadership term and starts each with
+// no backoff: what an earlier term, or this member's dials while another
+// led, built up is not this term's, so a new leader dials every node at once.
 func (h *Hub) RunServerDialReconnect(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
+	h.reconnectMu.Lock()
+	h.reconnect = map[string]reconnectState{}
+	h.reconnectMu.Unlock()
 	h.reconnectServerDial(ctx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -402,13 +406,14 @@ func (h *Hub) ServerDialRecoveryReady(uuid string) bool {
 // an empty lane keeps the single adaptive data profile (legacy/single-lane and
 // older server_dial agents), which never issues a SessionID or opens a data lane.
 func (h *Hub) acceptYamuxServer(netConn net.Conn, lane string, remoteOpt ...string) (*Session, func(), error) {
-	return h.acceptYamuxServerAs(netConn, lane, "", remoteOpt...)
+	return h.acceptYamuxServerAs(netConn, lane, "", sessionPath{}, remoteOpt...)
 }
 
 // acceptYamuxServerAs is acceptYamuxServer for a connection another cluster
 // member relays: sessionID, when set, is the identity that member already
 // gave the agent, so the agent's data lane keeps matching this session.
-func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remoteOpt ...string) (*Session, func(), error) {
+// path is how the connection reached the hub (session_path.go).
+func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, path sessionPath, remoteOpt ...string) (*Session, func(), error) {
 	profile := proto.LaneData
 	if lane == proto.LaneCtrl {
 		profile = proto.LaneCtrl
@@ -435,6 +440,7 @@ func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remo
 	}
 
 	sess := newSession(h, ysess, ctrl, remoteOpt...)
+	sess.path = path
 	if lane == proto.LaneCtrl {
 		id, genErr := sessionID, error(nil)
 		if id == "" {
@@ -480,7 +486,7 @@ func (h *Hub) serveSession(sess *Session, cleanup func(), remote string) {
 		}
 	})
 	sess.ctrlLoop() // blocks until the stream closes
-	h.log.Info("agent disconnected", "node", sess.NodeUUID, "reason", sess.endedFor())
+	h.log.Info("agent disconnected", "node", sess.NodeUUID, "reason", sess.endedFor(), "relayed", sess.path.memberRoute)
 }
 
 // register places the session in the table, replacing any prior one.
@@ -547,7 +553,7 @@ func (h *Hub) deregister(s *Session) {
 		h.copies.ForgetNode(s.nodeID)
 		h.retries.ForgetNode(s.nodeID)
 		reason := s.endedFor()
-		if !endPolicies[reason].keepNode {
+		if !s.keepsNode(reason) {
 			_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
 		}
 		if reason == retireLeaderChanged && h.onBenchmarkDetail != nil {

@@ -37,13 +37,14 @@ udocker_vendor_inference_funcs	6	max
 store_list_nodes_callers	9	max
 store_list_deployments_callers	6	max
 store_list_instances_callers	1	max
-store_concrete_importers	26	max
+store_concrete_importers	27	max
 store_db_accessor_callers	0	max
 store_global_unique_account_keys	0	max
 store_entities_without_ownership	0	max
 store_tenant_tables_outside_handles	0	max
 store_default_tenant_uses	22	max
 store_credential_owner_reads	6	max
+account_state_reads_outside_refusal	0	max
 controller_struct_fields	34	max
 controller_struct_mutexes	0	max
 controller_struct_maps	0	max
@@ -64,7 +65,7 @@ app_new_lines	301	max
 app_run_lines	191	max
 app_run_goroutines	20	max
 app_prod_lines	8973	warn
-api_fanout	52	max
+api_fanout	53	max
 api_opaque_response_fields	44	max
 api_deps_fields	64	max
 api_goroutines	5	max

@@ -142,8 +142,9 @@ The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by on
   `placement.nnodes` is answered `REQUEST_FIELD_UNKNOWN`, and `placement.pd.roles.decode.replicas` carries its full path too.
 - Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `quick_params` and
   `container_overrides`): the endpoint judges the keys inside them by its own rules. A key in the wrong place is answered
-  400 `REQUEST_FIELD_MISPLACED`, with `params.field` its path in the request and `params.use` the field that states it:
+  400 `REQUEST_FIELD_MISPLACED`. The `params.field` value names its path in the request, and `params.use` names the supported field:
   `quick_params.tensor_parallel_size`, for example, is written `placement.tp`, and `quick_params.served_model_name` is written `served_name`.
+  If the operation has a dedicated endpoint, `params.use` can give its HTTP method and path, such as `PUT /api/v1/deployments/{id}/yield-policy`.
 - **Read-only fields are not written back**: not every response field may appear in a request. `id`, `created_at` and derived state (such as a deployment's `sleep_wakes_on_request` and
   `sleep_held`) belong to no write request, and sending them back is refused as an unknown field. Endpoints designed for "read, modify, write back"
   return the write request's shape from their read endpoint, which can be sent back unchanged: a deployment edit, for example, uses the `deployment` of `GET /deployments/{id}/draft` as the
@@ -214,7 +215,7 @@ Clients first check the HTTP status, then read `code` and `params`. For a generi
 These conventions apply to the management API. For the inference gateway's error format, see [OpenAI-Compatible Gateway](openai-gateway.md). Error codes are defined in
 `internal/server/api/errors.go`, the per-area `errors_<area>.go` files (such as `errors_images.go` for the image catalog and update sources), and `internal/server/messages` (generic codes in `messages/http.go`). Individual endpoints may also return business-specific error codes.
 
-The cluster enrollment listener also uses `CLUSTER_TLS_REQUIRED` (426, enrollment requires a completed HTTPS handshake), `CLUSTER_REQUEST_INVALID` (400), `CLUSTER_INVITATION_REQUIRED` (401, enrollment needs the invitation bearer), `CLUSTER_IDENTITY_MISMATCH` (409), `CLUSTER_ADMISSION_REJECTED` (403), and `CLUSTER_UNAVAILABLE` (503). Issuing an invitation uses the existing management session; a non-administrator still receives `ADMINISTRATOR_REQUIRED`. While a control-plane cluster upgrades its schema, every member answers business requests (including `/api/v1/readyz`) with 503 `CLUSTER_UPGRADE_IN_PROGRESS` and `Retry-After`; the request was not processed, and the members recover on their own when the upgrade ends.
+The cluster enrollment listener also uses `CLUSTER_TLS_REQUIRED` (426, enrollment requires a completed HTTPS handshake), `CLUSTER_REQUEST_INVALID` (400), `CLUSTER_INVITATION_REQUIRED` (401, enrollment needs the invitation bearer), `CLUSTER_IDENTITY_MISMATCH` (409), `CLUSTER_ADMISSION_REJECTED` (403), and `CLUSTER_UNAVAILABLE` (503). The member route on which a member renews its certificate answers `CLUSTER_CERTIFICATE_RENEWAL_REFUSED` (403: the member is revoked, or its admission does not match the certificate it presented; retrying does not help, see [ADR 0119](../adr/0119-member-certificate-renewal.md)) when it refuses. Issuing an invitation uses the existing management session; a non-administrator still receives `ADMINISTRATOR_REQUIRED`. While a control-plane cluster upgrades its schema, every member answers business requests (including `/api/v1/readyz`) with 503 `CLUSTER_UPGRADE_IN_PROGRESS` and `Retry-After`; the request was not processed, and the members recover on their own when the upgrade ends. A member that does not lead and whose clock differs from the leader's by more than 30 seconds answers business requests, agent connections and `/api/v1/readyz` with 503 `CLUSTER_CLOCK_SKEW`, with `Retry-After` and the parameters `offset_ms` and `limit_ms`; the request was not processed, and the member recovers on its own once the offset is back within 5 seconds (see [ADR 0109](../adr/0109-member-serving-state.md) decision 12).
 
 A member of a control-plane cluster answers 503 (code `SERVICE_UNAVAILABLE`) when it cannot commit a write: only the member holding the database leader can commit it and this member is not that one, or this member's business writes are closed. Nothing is committed, and the cluster entry can send the request to another member. A member that has not opened business answers business paths with 503 and the plain-text body `member business service is not ready`, not JSON.
 
@@ -236,8 +237,8 @@ This check is included in `make test-unit`.
 <!-- translation-source-sha256: b2b28f9336d8fdf644052737b8bc8b5ee59c2c607cfd8436b6e796987801f4fa ## Field Naming -->
 <!-- translation-source-sha256: 91f772294d3153eda1852c479296e5d88259cadd4a779ade09b249f546cda4f2 ## Collections -->
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
-<!-- translation-source-sha256: 3349fd62483780deb5d56acd96a57951c6eee5ce062c9a11e9ab3296df428a9a ## Request Bodies -->
+<!-- translation-source-sha256: 3530de470ab2b909349ddb7d3d0fa30bbe3fc266b7a3dfb2b594d0b12c272573 ## Request Bodies -->
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
-<!-- translation-source-sha256: ab6545adafea412059db8011d33f4a74f2432a91e6665dcc560b0b8c62f24d1a ### Common HTTP Statuses and Error Codes -->
+<!-- translation-source-sha256: 03ba8725df4205a2c31be60fafcf6388f729d5c053092c16e8ca4b6ea7e87c25 ### Common HTTP Statuses and Error Codes -->
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->
 <!-- translation-localized-code-block: bae0e4c7d262a34ee3ef790d5e20acb056000102304e33d31fffd72989b4b11c 575be17f25555cdcb9a913a995f63b3814eab0f2391908631ca49f5fa2d37787 Translate password input prompt -->

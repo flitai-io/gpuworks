@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/enrollment"
 )
 
 // A member that does not lead is ready only while it can hand business to
@@ -32,14 +33,17 @@ const (
 	memberReachFailuresDown = 2
 )
 
-// memberReachDropAfter is how long the route to the same leader must stay
-// down before the agent sessions this member relays are ended: longer than
-// an election can keep a dead leader looking fresh (memberLeaderFresh,
-// stretched by the tier), plus one probe. Until then the relay may yet move
-// the sessions to a new leader by itself.
+// memberReachDropAfter is how long after the first failed probe of a run the
+// agent sessions this member relays may be ended, once the route is judged
+// down: as long as an election can keep a dead leader looking fresh
+// (memberLeaderFresh, stretched by the tier). A route whose packets are
+// dropped is judged down later than that (two probes that each wait out
+// their timeout), so its relayed sessions end on the verdict itself, as the
+// leader ends them on its side (ADR 0110 decision 10). A killed leader's
+// route fails at once; until this has passed the relay may yet move the
+// sessions to the new leader by itself.
 func memberReachDropAfter() time.Duration {
-	tier := cluster.ProcessStorageTier()
-	return tier.Stretch(memberLeaderFresh) + tier.Stretch(memberReachInterval)
+	return cluster.ProcessStorageTier().Stretch(memberLeaderFresh)
 }
 
 // memberReach is the verdict on the route to one leader. A leader with no
@@ -49,10 +53,10 @@ type memberReach struct {
 	leader   uint64
 	failures int
 	down     bool
-	// downSince is when the route went down; dropped says the relayed
-	// sessions were ended for this outage.
-	downSince time.Time
-	dropped   bool
+	// failingSince is when the first failed probe of this run started;
+	// dropped says the relayed sessions were ended for this outage.
+	failingSince time.Time
+	dropped      bool
 }
 
 // leaderUnreachable reports that the route to leader is judged down.
@@ -90,6 +94,9 @@ func (f *memberForward) serveReach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	// Both answers carry this member's clock: the prober measures its
+	// offset from it (member_clock_skew.go).
+	f.stampMemberClock(w)
 	if leader, known := f.observedLeader(); known && leader == f.memberID() {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -118,6 +125,10 @@ func (f *memberForward) probeLeaderRoute(ctx context.Context) {
 			// Nothing to forward to, or this member serves business itself.
 			f.reach.Store(nil)
 			probed = 0
+			if known {
+				// This member is the clocks' reference now.
+				f.forgetMemberClock()
+			}
 			continue
 		}
 		// A new leader is probed at once, the same one on the interval.
@@ -130,16 +141,17 @@ func (f *memberForward) probeLeaderRoute(ctx context.Context) {
 }
 
 // dropRelayedSessionsAfterOutage ends the agent sessions this member relays
-// once the route to leader, still the leader observed, has stayed down for
-// memberReachDropAfter. The agents cannot reach the leader through this
-// member, and an entry layer that marks the member down leaves their
-// sessions open; ended, they dial the entry again, and new ones are refused
-// here while the route stays down. A leader observed in between starts a
-// new verdict, which cancels the drop: the relay moves the sessions itself.
+// once the route to leader, still the leader observed, is judged down and has
+// been failing for memberReachDropAfter. The agents cannot reach the leader
+// through this member, and an entry layer that marks the member down leaves
+// their sessions open; ended, they dial the entry again, and new ones are
+// refused here while the route stays down. A leader observed in between
+// starts a new verdict, which cancels the drop: the relay moves the sessions
+// itself.
 func (f *memberForward) dropRelayedSessionsAfterOutage(leader uint64) {
 	reach := f.reach.Load()
 	if f.agents == nil || reach == nil || reach.leader != leader || !reach.down || reach.dropped ||
-		time.Since(reach.downSince) < memberReachDropAfter() {
+		time.Since(reach.failingSince) < memberReachDropAfter() {
 		return
 	}
 	next := *reach
@@ -149,46 +161,75 @@ func (f *memberForward) dropRelayedSessionsAfterOutage(leader uint64) {
 	if f.log != nil {
 		f.log.Warn("ended the agent sessions relayed to a database leader this member cannot reach",
 			"leader", leader, "this_member", f.memberID(), "agent_sessions_closed", dropped,
-			"down_for_ms", time.Since(reach.downSince).Milliseconds())
+			"failing_for_ms", time.Since(reach.failingSince).Milliseconds())
 	}
 }
 
 // probeLeaderOnce asks leader's route once and records the verdict.
 func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
+	started := time.Now()
+	closed, judged := 0, false
 	proxy := f.proxyTo(leader)
 	f.mu.Lock()
 	address := f.routes[leader]
 	f.mu.Unlock()
 	reached, answered := false, true
+	var clock memberClockSample
 	if proxy != nil {
-		reached, answered = f.askReach(ctx, proxy, address)
+		reached, answered, clock = f.askReach(ctx, proxy, address)
 	}
-	if ctx.Err() != nil || !answered {
+	if ctx.Err() != nil {
 		return
 	}
+	if !answered {
+		// The member asked does not lead: neither the route verdict nor
+		// the clock verdict learns anything about the leader from it.
+		return
+	}
+	// Every other probe counts for the clock, a probe without a sample too.
+	f.noteMemberClock(leader, clock)
 	previous := f.reach.Load()
 	next := &memberReach{leader: leader}
 	if previous != nil && previous.leader == leader {
 		*next = *previous
 	}
 	if reached {
-		next.failures, next.down, next.downSince, next.dropped = 0, false, time.Time{}, false
+		next.failures, next.down, next.failingSince, next.dropped = 0, false, time.Time{}, false
 	} else {
+		if next.failures == 0 {
+			next.failingSince = started
+		}
 		next.failures++
-		if !next.down && next.failures >= memberReachFailuresDown {
-			next.down, next.downSince = true, time.Now()
+		judged = !next.down && next.failures >= memberReachFailuresDown
+		if judged {
+			next.down = true
 		}
 		if proxy != nil {
 			// Business must not land on a connection the route no longer
 			// carries, and a member the leader did not admit on this
 			// connection asks again on a new one (admission is decided once
-			// per connection). Requests in flight keep theirs.
+			// per connection).
 			if transport, ok := proxy.Transport.(*http.Transport); ok {
 				transport.CloseIdleConnections()
 			}
 		}
 	}
 	f.reach.Store(next)
+	if judged {
+		// Nor may a request in flight wait on one: the verdict, stored
+		// first so that no forward dials again into the cut, closes every
+		// connection to the leader. Each forward on them is answered 503
+		// leader_unreachable before its answer started, and a relay's
+		// session attaches again (ADR 0110 decision 10). The socket bound
+		// (member_route_conns.go) usually closes them first; this covers
+		// a path the kernel still takes for live.
+		f.mu.Lock()
+		dialed := f.dialed[leader]
+		f.mu.Unlock()
+		if dialed != nil {
+			closed = dialed.closeAll()
+		}
+	}
 	wasDown := previous != nil && previous.leader == leader && previous.down
 	if f.log == nil {
 		return
@@ -196,7 +237,7 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 	switch {
 	case next.down && !wasDown:
 		f.log.Warn("route to the database leader is down; this member is not ready and refuses business until it carries again",
-			"leader", leader, "this_member", f.memberID(), "failed_probes", next.failures)
+			"leader", leader, "this_member", f.memberID(), "failed_probes", next.failures, "connections_closed", closed)
 	case !next.down && wasDown:
 		f.log.Info("route to the database leader carries again; this member is ready", "leader", leader, "this_member", f.memberID())
 	}
@@ -216,27 +257,34 @@ func (f *memberForward) probeLeaderOnce(ctx context.Context, leader uint64) {
 //     leader's yes, and a leader whose executable predates the probe
 //     answers its unknown path 400 or 404 (a rolling upgrade that reaches
 //     the followers first).
-func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool) {
+//
+// sample is this member's clock offset from the answering member's; it is
+// measured only when the answer carried that member's clock and came back
+// within memberClockMaxRoundTrip.
+func (f *memberForward) askReach(ctx context.Context, proxy *httputil.ReverseProxy, address string) (reached, answered bool, sample memberClockSample) {
 	if address == "" {
-		return false, true
+		return false, true, sample
 	}
-	attempt, cancel := context.WithTimeout(ctx, cluster.ProcessStorageTier().Stretch(memberReachTimeout))
+	attempt, cancel := context.WithTimeout(withMemberReachProbe(ctx), cluster.ProcessStorageTier().Stretch(memberReachTimeout))
 	defer cancel()
 	request, err := http.NewRequestWithContext(attempt, http.MethodGet, "https://"+address+memberReachPath, nil)
 	if err != nil {
-		return false, true
+		return false, true, sample
 	}
+	sent := f.wallNow()
 	response, err := proxy.Transport.RoundTrip(request)
+	received := f.wallNow()
 	if err != nil {
-		return false, true
+		return false, true, sample
 	}
 	response.Body.Close()
+	sample, _ = memberClockSampleOf(sent, received, response.Header.Get(enrollment.ClusterDiagnosticsClockHeader))
 	switch {
 	case response.StatusCode == http.StatusForbidden:
-		return false, true
+		return false, true, sample
 	case response.StatusCode == http.StatusServiceUnavailable && response.Header.Get(businessRefusalHeader) != "":
-		return false, false
+		return false, false, sample
 	default:
-		return true, true
+		return true, true, sample
 	}
 }

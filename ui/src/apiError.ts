@@ -104,6 +104,10 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // the server's English detail when the console does not know the reason.
     params.detail = t(`deploy:argvTextReason.${params.reason}`, { defaultValue: String(params.detail ?? params.reason) });
   }
+  if ((error.code === "STORAGE_REMOUNT_PROBE_FAILED" || error.code === "STORAGE_REMOUNT_MOUNT_FAILED") && typeof params.reason === "string" && params.reason) {
+    // The mount's reason in the words the storage pages use for it.
+    params.reason = t(`storageReason.${params.reason}`, { ns: ["common", "storage"], defaultValue: params.reason });
+  }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");
     params.field = t(`pullSettingField.${field}`, { defaultValue: field });
@@ -133,6 +137,9 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
   if (error.code === "PINNED_GPUS_TOO_FEW" && Array.isArray(params.gpus)) params.gpus = params.gpus.join(", ");
+  // The server names the resource by its code (cpu, memory); the reader gets
+  // its word.
+  if (error.code === "CONTAINER_LIMIT_INVALID") params.resource = t(`deploy:containerLimitName.${String(params.resource)}`, { defaultValue: String(params.resource) });
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
   if (error.code === "BENCHMARK_DATASET_TOO_LARGE") {
     // Sizes for a reader: the same formatter every byte count on the page uses.

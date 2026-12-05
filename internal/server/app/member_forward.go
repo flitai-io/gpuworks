@@ -17,8 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
-	"gpuworks.ai/gpuworks/internal/server/hub"
 
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -44,9 +44,8 @@ const (
 	memberLeaderObserveTimeout  = 2 * time.Second
 	memberLeaderFresh           = 3 * time.Second
 	// A forwarded request carries the client's address and whether it
-	// arrived over TLS, so the leader sees the request as the member did.
-	// Both headers exist only on the member route: a member strips them from
-	// what a client sends before it serves or forwards the request.
+	// arrived over TLS, so the leader sees the request as the member did,
+	// with the client the member resolved (member_forward_client.go).
 	memberForwardRemoteHeader = "X-Gpuworks-Member-Remote-Addr"
 	memberForwardTLSHeader    = "X-Gpuworks-Member-Client-Tls"
 	// A relayed agent session names the session identity its agent already
@@ -71,9 +70,24 @@ type memberForward struct {
 	// answers is the module that answers a peer's question by name
 	// (member_ask.go); nil answers none.
 	answers func(name string) MemberAnswerer
+	// files is where a module keeps the files a peer streams to it, by
+	// name (member_files.go); fileLocks keeps one piece of a file written
+	// at a time.
+	files     func(name string) (MemberFileReceiver, bool)
+	fileLocks memberFileLocks
+	// build is the build this member tells its peers it runs; empty is
+	// this executable's (memberBuild).
+	build string
 	// agents keeps agent connections this member accepted attached to the
 	// member that leads; nil serves them like any other request.
 	agents *memberAgentRelay
+	// trust resolves the client of a request this member forwards, as its
+	// public listener's business chain would; nil names the socket peer.
+	trust *auth.ProxyTrust
+	// members is the membership this member last confirmed, when that is
+	// recent enough to route by; the routes to the other members follow it
+	// (member_forward_membership.go). nil keeps the routes as they are set.
+	members func() ([]store.ClusterTransportMember, bool)
 
 	mu        sync.Mutex
 	id        uint64
@@ -82,9 +96,12 @@ type memberForward struct {
 	peerTLS   func(context.Context, uint64, string) (*tls.Config, error)
 	authorize func(context.Context, *x509.Certificate) error
 	proxies   map[uint64]*httputil.ReverseProxy
-	server    *http.Server
-	stop      context.CancelFunc
-	done      chan struct{}
+	// dialed are the connections each member's proxy dialed
+	// (member_route_conns.go).
+	dialed map[uint64]*memberRouteConns
+	server *http.Server
+	stop   context.CancelFunc
+	done   chan struct{}
 
 	observed atomic.Pointer[memberLeaderObservation]
 	// reach is the verdict on the route to the observed leader
@@ -93,6 +110,11 @@ type memberForward struct {
 	// withoutReach leaves the route unprobed, for a test that counts the
 	// leader's answers to business connections alone.
 	withoutReach bool
+	// clock is the verdict on this member's clock against the leader's
+	// (member_clock_skew.go); nil while there is none. now is this member's
+	// wall clock, time.Now when nil; a test sets it before the route serves.
+	clock atomic.Pointer[memberClock]
+	now   func() time.Time
 }
 
 type memberLeaderObservation struct {
@@ -101,7 +123,7 @@ type memberLeaderObservation struct {
 }
 
 func newMemberForward(log *slog.Logger, refusals *businessRefusals, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
-	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}}
+	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}, dialed: map[uint64]*memberRouteConns{}}
 }
 
 // SetMemberIdentity is the route of a store that is not a native cluster. It
@@ -132,6 +154,7 @@ func (f *memberForward) SetMemberRoute(memberID uint64, addr string) {
 	f.mu.Lock()
 	f.routes[memberID] = addr
 	delete(f.proxies, memberID)
+	delete(f.dialed, memberID)
 	f.mu.Unlock()
 }
 
@@ -158,6 +181,7 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	f.mu.Unlock()
 	var loops sync.WaitGroup
 	loops.Go(func() { f.observeLeader(ctx) })
+	loops.Go(func() { f.followMembership(ctx) })
 	if !f.withoutReach {
 		loops.Go(func() { f.probeLeaderRoute(ctx) })
 	}
@@ -165,7 +189,12 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 		defer close(done)
 		loops.Wait()
 	}()
-	err := server.Serve(tls.NewListener(ln, config))
+	routeLn := memberRouteListener{Listener: ln, log: func(err error) {
+		if f.log != nil {
+			f.log.Warn("member route connection refused: its socket could not take the route's keepalive", "err", err)
+		}
+	}}
+	err := server.Serve(tls.NewListener(routeLn, config))
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -180,6 +209,7 @@ func (f *memberForward) CloseMemberSessions(ctx context.Context) error {
 	f.server, f.stop, f.done = nil, nil, nil
 	proxies := f.proxies
 	f.proxies = map[uint64]*httputil.ReverseProxy{}
+	f.dialed = map[uint64]*memberRouteConns{}
 	f.mu.Unlock()
 	if f.agents != nil {
 		f.agents.relay.Close()
@@ -269,9 +299,21 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 			f.serveAsk(w, r)
 			return
 		}
+		// A file a peer streams is kept by the member it reaches
+		// (member_files_route.go).
+		if strings.HasPrefix(r.URL.Path, memberFilePrefix) {
+			f.serveFile(w, r)
+			return
+		}
 		// The probe of the route is answered by the member it reaches.
 		if r.URL.Path == memberReachPath {
 			f.serveReach(w, r)
+			return
+		}
+		// Which build this member runs, for the progress document of a
+		// rolling upgrade (cluster_upgrade_rolling.go).
+		if r.URL.Path == memberBuildPath {
+			f.serveBuild(w, r)
 			return
 		}
 		http.NotFound(w, r)
@@ -287,26 +329,11 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		f.refusals.refuse(w, r, refusalNotTheLeader)
 		return
 	}
-	remote := r.Header.Get(memberForwardRemoteHeader)
-	if _, _, err := net.SplitHostPort(remote); err != nil {
-		http.Error(w, "forwarded request names no client address", http.StatusBadRequest)
+	served, err := forwardedRequest(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	served := r.Clone(r.Context())
-	served.RemoteAddr = remote
-	if r.Header.Get(memberForwardTLSHeader) == "" {
-		served.TLS = nil
-	} else {
-		// The client's own TLS state stays with the member that accepted it;
-		// the leader only needs to know the request arrived over TLS.
-		served.TLS = &tls.ConnectionState{HandshakeComplete: true}
-	}
-	if id := r.Header.Get(memberForwardSessionHeader); id != "" {
-		served = served.WithContext(hub.WithRelayedSessionID(served.Context(), id))
-	}
-	served.Header.Del(memberForwardRemoteHeader)
-	served.Header.Del(memberForwardTLSHeader)
-	served.Header.Del(memberForwardSessionHeader)
 	local.ServeHTTP(w, served)
 }
 
@@ -315,9 +342,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 func (f *memberForward) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only a member may say who the client is.
-		r.Header.Del(memberForwardRemoteHeader)
-		r.Header.Del(memberForwardTLSHeader)
-		r.Header.Del(memberForwardSessionHeader)
+		stripMemberForwardHeaders(r.Header)
 		if memberRoutePath(r) {
 			// Only the member route answers these; forwarding one would let
 			// a client reach the leader's route as this member.
@@ -327,15 +352,16 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		if memberProbe(r) {
 			// Readiness also says whether business sent here can reach the
 			// leader; liveness does not.
-			if r.URL.Path == "/api/v1/readyz" && f.refuseUnreachableLeader(w, r) {
+			if r.URL.Path == "/api/v1/readyz" && (f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r)) {
 				return
 			}
 			next.ServeHTTP(w, r)
 			return
 		}
 		if f.agents != nil && f.routed() && agentControlConnect(r) {
-			if f.refuseUnreachableLeader(w, r) {
-				// Not held here while the route cannot carry its session.
+			if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
+				// Not held here while the route cannot carry its session,
+				// nor while this member's clock is off.
 				return
 			}
 			// The agent's connection stays with this member whoever leads.
@@ -351,9 +377,9 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			f.refusals.refuse(w, r, refusalNoKnownLeader)
 			return
 		}
-		if f.refuseUnreachableLeader(w, r) {
+		if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
 			// Refused at once rather than left to hang on a route that
-			// carries nothing.
+			// carries nothing, or served by a member whose clock is off.
 			return
 		}
 		proxy.ServeHTTP(w, r)
@@ -494,15 +520,29 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 		return nil
 	}
 	target := &url.URL{Scheme: "https", Host: address}
+	dialed := &memberRouteConns{}
+	f.dialed[member] = dialed
 	transport := &http.Transport{
-		DialTLSContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if f.leaderUnreachable(member) && !memberReachProbe(ctx) {
+				// Not dialed while judged down: a request the transport
+				// would try again on a new connection (an idempotent one
+				// whose connection the verdict closed) is answered now
+				// instead of after a dial into the cut. The probes still
+				// dial, to see the route carry again.
+				return nil, errMemberRouteDown
+			}
 			config, err := peerTLS(ctx, member, address)
 			if err != nil {
 				return nil, err
 			}
 			config = config.Clone()
 			config.NextProtos = []string{"http/1.1"}
-			return (&tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: config}).DialContext(ctx, network, address)
+			conn, err := dialMemberRoute(ctx, config, address)
+			if err != nil {
+				return nil, err
+			}
+			return dialed.track(conn), nil
 		},
 		MaxIdleConnsPerHost:   64,
 		IdleConnTimeout:       30 * time.Second,
@@ -515,16 +555,21 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			// The leader must see the request the client sent: its Host
-			// decides the origin check and the links the server writes.
+			// decides the links the server writes.
 			pr.Out.Host = pr.In.Host
-			pr.Out.Header.Set(memberForwardRemoteHeader, pr.In.RemoteAddr)
-			if pr.In.TLS != nil {
-				pr.Out.Header.Set(memberForwardTLSHeader, "1")
-			}
+			setForwardedClient(pr.Out.Header, pr.In, f.trust)
 		},
+		// Called only before the leader's answer started: a failure after
+		// it ends the response the client is reading instead.
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if f.log != nil && r.Context().Err() == nil {
-				f.log.Debug("request not forwarded to the leader", "member", member, "err", err)
+			if f.log != nil {
+				// A client that gave up says nothing about the route.
+				level := slog.LevelWarn
+				if r.Context().Err() != nil && errors.Is(err, context.Canceled) {
+					level = slog.LevelInfo
+				}
+				f.log.Log(r.Context(), level, "request not forwarded to the leader", "member", member, "method", r.Method,
+					"path", r.URL.Path, "client_gone", r.Context().Err() != nil, "err", err)
 			}
 			if r.Context().Err() != nil {
 				// The client went away; that says nothing about the leader.

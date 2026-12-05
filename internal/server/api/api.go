@@ -23,7 +23,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
 	}
-	a := &apiHandlers{d: d, sessionPolicy: policy, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	a := &apiHandlers{d: d, sessionPolicy: policy}
 	// One limiter for every route anyone may call (the core's sign-in
 	// routes and the extensions' AccessPublic routes), made before any
 	// request: a handler never creates it.
@@ -101,6 +101,9 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/users", a.listUsers)
 			r.Post("/users/{id}/disable", a.disableUser)
 			r.Post("/users/{id}/enable", a.enableUser)
+			r.Post("/users/{id}/lock", a.lockUser)
+			r.Post("/users/{id}/unlock", a.unlockUser)
+			r.Post("/users/{id}/revoke-api-keys", a.revokeUserAPIKeys)
 			r.Get("/users/{id}/identities", a.listUserIdentities)
 			r.Post("/users/{id}/identities", a.linkUserIdentity)
 			r.Delete("/users/{id}/identities/{identityID}", a.unlinkUserIdentity)
@@ -260,6 +263,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Patch("/storages/{id}", a.patchStorage)
 			r.Patch("/storages/{id}/node-overrides", a.patchStorageNodeOverrides)
 			r.Post("/storages/{id}/cache/reconcile", a.reconcileStorageCache)
+			r.Post("/storages/{id}/remount", a.remountStorage)
 			r.Delete("/storages/{id}", a.deleteStorage)
 			r.Get("/storages/{id}/control-planes", a.storageControlPlanes)
 			r.Get("/storages/{id}/model-files", a.storageModelFiles)

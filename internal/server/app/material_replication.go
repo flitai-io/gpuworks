@@ -31,12 +31,15 @@ func replicateRequiredMaterials(ctx context.Context, dataDir string, st *store.S
 }
 
 func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error) error {
-	return replicateRequiredMaterialsObserving(ctx, dataDir, st, bundle, installedDigest, forceInstall, onChange, log, beforeWarmBatch, nil)
+	return replicateRequiredMaterialsObserving(ctx, dataDir, st, bundle, installedDigest, forceInstall, onChange, log, beforeWarmBatch, nil, nil)
 }
 
 // replicateRequiredMaterialsObserving is a full pass that also hands the
-// references this member has not received to onPending, once its scan is done.
-func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error, onPending func([]string)) error {
+// references this member has not received to onPending, once its scan is done,
+// and calls onPublished once a new manifest of this member is committed as
+// its publication, before anything is installed on the peers. A pass whose
+// manifest is the one already published does not call it.
+func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, onChange func(), log *slog.Logger, beforeWarmBatch func(context.Context) error, onPending func([]string), onPublished func()) error {
 	changed := false
 	markChanged := func() {
 		if !changed {
@@ -102,13 +105,17 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 				}
 				return publicationErr
 			}
-			if publicationErr != nil || published.SourceMemberID != int64(routeID) || published.ClusterID != expected.ClusterID || published.SourceKey != localKey || published.Digest != manifestDigest || published.Bytes != int64(len(manifestBytes)) {
+			newPublication := publicationErr != nil || published.SourceMemberID != int64(routeID) || published.ClusterID != expected.ClusterID || published.SourceKey != localKey || published.Digest != manifestDigest || published.Bytes != int64(len(manifestBytes))
+			if newPublication {
 				markChanged()
 			}
 			if err := st.PublishMaterialManifest(ctx, expected, routeID, localKey, manifestDigest, int64(len(manifestBytes)), verifiedPeers); err != nil {
 				return err
 			}
 			publishedMajority = true
+			if newPublication && onPublished != nil {
+				onPublished()
+			}
 		}
 
 		if !shouldMaterializeManifest(forceInstall, installedDigest, manifestDigest, transferredAny) {
@@ -216,14 +223,14 @@ func materialInstallationDue(now, lastInstall time.Time, interval time.Duration,
 
 func materialSenderMembers(ctx context.Context, st *store.Store, bundle *enrollmentBundle) (uint64, string, store.ClusterIdentity, []store.ClusterTransportMember, error) {
 	var expected store.ClusterIdentity
-	if st == nil || bundle == nil || bundle.tls == nil || len(bundle.tls.Certificates) != 1 || bundle.trust == nil {
+	if st == nil || bundle == nil || !bundle.hasCertificate() || bundle.trust == nil {
 		return 0, "", expected, nil, errors.New("material replication requires a local member identity")
 	}
 	route, ok := st.ClusterSessionRoute()
 	if !ok {
 		return 0, "", expected, nil, errors.New("material replication requires the local live member")
 	}
-	leaf := bundle.tls.Certificates[0].Leaf
+	leaf := bundle.leaf()
 	if leaf == nil {
 		return 0, "", expected, nil, errors.New("material replication requires a parsed local certificate")
 	}
@@ -512,7 +519,11 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 				lastObservedMembers = slices.Clone(members)
 				fullRun := func() error {
 					installDue := materialInstallationDue(time.Now(), lastInstall, interval, sameMembers)
-					if err := a.replicateMaterialCycle(workCtx, bundle, sourceID, sourceKey, expected, members, lastInstalledDigest, sameMembers, installDue); err != nil {
+					// The cycle enforces the startup veto: at its publication, or
+					// in its result when it publishes nothing.
+					carried := materialVeto{err: startupRejected, cause: closeMaterialStartup}
+					startupRejected = nil
+					if err := a.replicateMaterialCycle(workCtx, bundle, sourceID, sourceKey, expected, members, lastInstalledDigest, sameMembers, installDue, carried); err != nil {
 						lastFull = time.Time{}
 						lastInstall = time.Time{}
 						return err

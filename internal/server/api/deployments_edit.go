@@ -218,10 +218,20 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	internal := func(err error) (*store.Deployment, map[string][]string, int, error) {
 		return nil, nil, http.StatusInternalServerError, err
 	}
+	if err := deployment.ValidateEditYieldPolicy(req.YieldPolicy, "deployment.yield_policy"); err != nil {
+		return bad(err)
+	}
 	next := *dep
 	// The deployment's shape and vendor are not the edit's: an unstated
 	// field reads as the deployment's own.
 	req.NNodes, req.TargetVendor = max(dep.NNodes, 1), planning.RequirementVendor(reqs)
+	// A new image under automatic placement is its vendor's (ADR 0019,
+	// 2026-12-04 amendment): another vendor's is refused, and a deployment
+	// that stored no vendor takes the image's.
+	settledReqs, err := a.deployments().SettleEditedImageVendor(req, dep, reqs)
+	if err != nil {
+		return nil, nil, useCaseStatus(err), err
+	}
 	if shape != deploymentShapeSingle {
 		req.Replicas = max(dep.Replicas, 1)
 	}
@@ -229,6 +239,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		return bad(err)
 	}
 	if err := deployment.ValidateStartTimeout(req); err != nil {
+		return bad(err)
+	}
+	deployment.KeepStoredContainerResources(req, dep)
+	if err := deployment.ValidateContainerResources(req); err != nil {
 		return bad(err)
 	}
 	if err := deployment.ValidateHealthCheckThreshold(req); err != nil {
@@ -248,7 +262,10 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return internal(err)
 	}
-	nextReqs := reqs
+	// A single-node deployment's requirements are read from the request
+	// below; a multi-node or PD one keeps its own, with the vendor a new
+	// image settled.
+	nextReqs := settledReqs
 	node, _ := a.d.Store.NodeWithGPUs(nodeUUIDOf(a.d.Store, dep.NodeID))
 	if shape == deploymentShapeSingle {
 		if deployment.IsAutomaticPlacement(req) {
@@ -308,13 +325,6 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err := deploy.ValidateExtraArgsJSON(extra); err != nil {
 		return bad(err)
 	}
-	edited, removed, err := deploy.EditedParams(engine.Name(), base, req.QuickParams, req.QuickParamsUnset)
-	if err != nil {
-		return bad(err)
-	}
-	if err := deployment.ValidateRequestedLaunchConfig(engine.Name(), &dto.DeployRequest{QuickParams: edited, QuickParamsUnset: removed}, extra); err != nil {
-		return bad(err)
-	}
 	snapshot, err := planning.DeploymentTemplate(dep)
 	if err != nil {
 		return internal(err)
@@ -335,6 +345,9 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		TemplateArgs: snapshot.ExtraArgs, ExtraArgs: extra, Cards: deployment.DeployTargetCards(node, req.Placement), Base: &base,
 	})
 	if err != nil {
+		return bad(err)
+	}
+	if err := deployment.ValidateEditedLaunchConfig(engine.Name(), req, extra, base, launch.Quick); err != nil {
 		return bad(err)
 	}
 	if shape == deploymentShapeMulti {
@@ -358,7 +371,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 			return bad(err)
 		}
 	}
-	next.QuickParams = keepEquivalentJSON(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick))
+	quickParams, err := deploy.KeepLegacyQuickParams(dep.QuickParams, deployment.LaunchConfigJSON(launch.Quick), req.QuickParamsUnset)
+	if err != nil {
+		return internal(err)
+	}
+	next.QuickParams = keepEquivalentJSON(dep.QuickParams, quickParams)
 	next.ExtraArgs = deploy.FormatArgsText(launch.UserResidual)
 	// The create's rule on the pinned cards, judged as the edit preview
 	// judges it: only when the edit changes what the rule reads.
@@ -423,9 +440,12 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		return bad(err)
 	}
 	next.StartTimeoutSec = req.StartTimeoutSec
+	resources := deployment.RequestResourceLayer(req)
+	next.CPULimitMillis, next.MemoryLimitBytes = resources.CPUMillis, resources.MemoryBytes
 	next.RoutingPolicy = req.RoutingPolicy
 	launchChanged := next.QuickParams != dep.QuickParams || next.ExtraArgs != dep.ExtraArgs ||
-		next.ContainerOverrides != dep.ContainerOverrides || next.Image != dep.Image
+		next.ContainerOverrides != dep.ContainerOverrides || next.Image != dep.Image ||
+		next.CPULimitMillis != dep.CPULimitMillis || next.MemoryLimitBytes != dep.MemoryLimitBytes
 	next.TemplateDeviated = dep.TemplateDeviated || launchChanged
 	// A single-node deployment no node could ever run is refused, as on
 	// create; a multi-node or PD one names its nodes and is judged there.
