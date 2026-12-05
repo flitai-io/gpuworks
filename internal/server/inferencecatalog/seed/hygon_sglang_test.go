@@ -81,7 +81,13 @@ func TestDeepSeekV4FlashK100TP8(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for flag, want := range map[string]string{"--attention-backend": "dsv4", "--page-size": "256", "--tp-size": "8"} {
+	for flag, want := range map[string]string{
+		"--attention-backend":    "dsv4",
+		"--page-size":            "256",
+		"--tp-size":              "8",
+		"--context-length":       "524288",
+		"--chunked-prefill-size": "8192",
+	} {
 		if got := commandFlagValue(spec.Args, flag); got != want {
 			t.Errorf("%s = %q, want %q", flag, got, want)
 		}
