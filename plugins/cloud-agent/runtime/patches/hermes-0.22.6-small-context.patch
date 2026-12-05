@@ -1,0 +1,184 @@
+From: Chen Zhang <chen.zhang@zstack.io>
+Subject: [PATCH] agent: opt in to verified same-route small context windows
+
+Base-commit: f0d94882e89ab8d4098b5bb2f166adfb9ee0a0ab (Hermes v0.22.6)
+
+Keep the official 64000-token default. HERMES_ALLOW_SMALL_CONTEXT=1 permits
+matching integer model.context_length and resolved windows of at least 16384.
+Unknown, coerced or contradictory facts fail closed. The runtime must verify
+that value against the bound deployment; this policy never probes or inflates it.
+
+Compression can share the window only on the same provider, model, endpoint
+and credential. Separate auxiliary routes retain the official 64k floor.
+Carry window facts in the existing context-local runtime snapshot so fallback
+checks cannot borrow another session's window. Preserve upstream copyright.
+
+Signed-off-by: Chen Zhang <chen.zhang@zstack.io>
+
+---
+--- a/agent/agent_init.py
++++ b/agent/agent_init.py
+@@ -1731,6 +1731,8 @@
+     except Exception:
+         _aux_cfg = {}
+     _aux_ctx = _aux_cfg.get("context_length") if isinstance(_aux_cfg, dict) else None
++    from agent.small_context_compat import validate_raw_context_config
++    validate_raw_context_config(_aux_ctx, required=False)
+     try:
+         agent._aux_compression_context_length_config = int(_aux_ctx) if _aux_ctx is not None else None
+     except (TypeError, ValueError):
+@@ -1740,6 +1742,7 @@
+     _model_section = _model_cfg if isinstance(_model_cfg, dict) else {}
+ 
+     _config_context_length = _model_section.get("context_length")
++    validate_raw_context_config(_config_context_length, required=True)
+     if _config_context_length is not None:
+         try:
+             _config_context_length = int(_config_context_length)
+@@ -1968,7 +1971,10 @@
+         and not isinstance(agent._config_context_length, bool)
+         and agent._config_context_length > 0
+     )
+-    if _ctx and _ctx < MINIMUM_CONTEXT_LENGTH and not _allow_lmstudio_explicit_below_floor:
++    from agent.small_context_compat import allow_small_primary_context
++    _allow_small_context = allow_small_primary_context(_ctx, getattr(agent, "_config_context_length", None))
++    if (_ctx and _ctx < MINIMUM_CONTEXT_LENGTH
++            and not _allow_lmstudio_explicit_below_floor and not _allow_small_context):
+         floor_k = MINIMUM_CONTEXT_LENGTH // 1000
+         if agent.base_url and is_local_endpoint(agent.base_url):
+             # Any OpenAI-compatible local server (llama.cpp, vLLM, Ollama, ...) — the window is the
+--- a/agent/auxiliary_client.py
++++ b/agent/auxiliary_client.py
+@@ -3070,6 +3070,10 @@
+             normalized[field] = value
+         elif isinstance(value, str) and value.strip():
+             normalized[field] = value.strip()
++    # Carry actual integer window facts in the existing per-call snapshot.
++    for field in ("context_length", "config_context_length"):
++        if type(main_runtime.get(field)) is int:
++            normalized[field] = main_runtime[field]
+     for identity_field in ("provider", "requested_provider"):
+         identity = normalized.get(identity_field)
+         if isinstance(identity, str):
+@@ -4278,6 +4282,16 @@
+         return None
+     fb_ctx = _candidate_context_window(
+         provider, model, base_url=str(entry.get("base_url") or ""), api_key=_fallback_entry_api_key(entry) or "")
++    if task == "compression" and os.environ.get("HERMES_ALLOW_SMALL_CONTEXT") == "1":
++        from agent.small_context_compat import allow_small_compression_context, same_route
++        primary = _normalize_main_runtime(None)
++        candidate = {"provider": provider, "model": model,
++                     "base_url": str(entry.get("base_url") or ""),
++                     "api_key": _fallback_entry_api_key(entry) or ""}
++        if same_route(primary, candidate) and allow_small_compression_context(
++                primary.get("context_length"), primary.get("context_length"),
++                primary.get("config_context_length"), primary, candidate):
++            fb_ctx = min_ctx = primary["context_length"]
+     if fb_ctx is None or fb_ctx >= min_ctx:
+         return None
+     if name_model:
+--- a/agent/context_compressor.py
++++ b/agent/context_compressor.py
+@@ -3806,6 +3806,8 @@
+             "main_runtime": {
+                 "model": self.model, "provider": self.provider, "base_url": self.base_url, "api_key": self.api_key,
+                 "api_mode": self.api_mode,
++                "context_length": getattr(self, "context_length", None),
++                "config_context_length": getattr(self, "_config_context_length", None),
+             },
+             "messages": [{"role": "user", "content": prompt}], "route_info": _aux_route,
+             # NO max_tokens: Anthropic/NIM wires forward it and a hard cap truncates summaries
+--- a/agent/conversation_compression.py
++++ b/agent/conversation_compression.py
+@@ -2055,7 +2055,14 @@
+                 provider=_aux_provider, custom_providers=agent._custom_providers,
+             )
+         # Aux model must meet MINIMUM_CONTEXT_LENGTH like the main model, else it cannot summarise a full window.
+-        if aux_context and aux_context < MINIMUM_CONTEXT_LENGTH:
++        from agent.small_context_compat import allow_small_compression_context
++        _allow_small_aux_context = allow_small_compression_context(
++            aux_context, agent.context_compressor.context_length, getattr(agent, "_config_context_length", None),
++            {"provider": getattr(agent, "provider", ""), "model": getattr(agent, "model", ""), "base_url": getattr(agent, "base_url", ""),
++             "api_key": getattr(agent, "api_key", "")},
++            {"provider": _aux_provider, "model": aux_model, "base_url": aux_base_url,
++             "api_key": aux_api_key})
++        if aux_context and aux_context < MINIMUM_CONTEXT_LENGTH and not _allow_small_aux_context:
+             raise ValueError(
+                 f"Auxiliary compression model {aux_model} has a context "
+                 f"window of {aux_context:,} tokens, which is below the "
+--- /dev/null
++++ b/agent/small_context_compat.py
+@@ -0,0 +1,73 @@
++"""Opt-in policy for already verified small windows; never probes or inflates them."""
++import hmac
++import os
++from urllib.parse import urlsplit
++
++OPT_IN_ENV = "HERMES_ALLOW_SMALL_CONTEXT"
++SMALL_CONTEXT_MINIMUM = 16_384
++OFFICIAL_CONTEXT_MINIMUM = 64_000
++
++
++def allow_small_primary_context(observed, configured):
++    if os.environ.get(OPT_IN_ENV) != "1":
++        return False
++    if type(configured) is not int or type(observed) is not int:
++        raise ValueError("Small-context opt-in requires explicit integer model.context_length and resolved window")
++    if configured < SMALL_CONTEXT_MINIMUM or observed != configured:
++        raise ValueError("Small-context opt-in requires a verified matching window of at least 16384 tokens")
++    return configured < OFFICIAL_CONTEXT_MINIMUM
++
++
++def _endpoint(value):
++    if not isinstance(value, str) or not value:
++        return None
++    try:
++        parsed = urlsplit(value)
++        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
++                or parsed.username or parsed.password or parsed.query or parsed.fragment):
++            return None
++        return (parsed.scheme, parsed.hostname.lower(),
++                parsed.port or (443 if parsed.scheme == "https" else 80), parsed.path.rstrip("/"))
++    except ValueError:
++        return None
++
++
++def same_route(primary, auxiliary):
++    if not isinstance(primary, dict) or not isinstance(auxiliary, dict):
++        return False
++    for field in ("provider", "model"):
++        left, right = primary.get(field), auxiliary.get(field)
++        if not isinstance(left, str) or not left or not isinstance(right, str):
++            return False
++        if (left.lower() if field == "provider" else left) != (right.lower() if field == "provider" else right):
++            return False
++    left, right = _endpoint(primary.get("base_url")), _endpoint(auxiliary.get("base_url"))
++    if left is None or right is None or left != right:
++        return False
++    left, right = primary.get("api_key"), auxiliary.get("api_key")
++    return (isinstance(left, str) and isinstance(right, str) and bool(left)
++            and hmac.compare_digest(left.encode(), right.encode()))
++
++
++def allow_small_compression_context(auxiliary, primary, configured, primary_route, auxiliary_route):
++    if os.environ.get(OPT_IN_ENV) != "1":
++        return False
++    if type(auxiliary) is not int or auxiliary <= 0:
++        raise ValueError("Small-context auxiliary window is unknown or not an integer")
++    if not same_route(primary_route, auxiliary_route):
++        return False
++    if not allow_small_primary_context(primary, configured):
++        return False
++    if auxiliary != primary:
++        raise ValueError("Same-route auxiliary window contradicts the verified primary window")
++    return True
++
++
++def validate_raw_context_config(value, *, required):
++    """Validate before upstream int() coercion; default behavior is untouched."""
++    if os.environ.get(OPT_IN_ENV) != "1":
++        return
++    if value is None and not required:
++        return
++    if type(value) is not int or value < SMALL_CONTEXT_MINIMUM:
++        raise ValueError("Small-context compatibility requires an explicit integer context_length >= 16384")

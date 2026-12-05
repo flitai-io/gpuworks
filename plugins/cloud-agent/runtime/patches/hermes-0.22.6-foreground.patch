@@ -1,0 +1,77 @@
+From: Chen Zhang <chen.zhang@zstack.io>
+Subject: [PATCH] terminal: opt in to bounded managed foreground execution
+
+Base-commit: f0d94882e89ab8d4098b5bb2f166adfb9ee0a0ab
+
+Only HERMES_FOREGROUND_ONLY=1 rejects managed background/PTY/persist requests,
+disables automatic yield/promotion, caps foreground waits at 600 seconds, and
+retains group ownership through existing identity-guarded cleanup. Default
+behavior remains unchanged. This is not arbitrary shell daemon containment.
+
+Signed-off-by: Chen Zhang <chen.zhang@zstack.io>
+
+---
+--- a/tools/terminal_tool.py
++++ b/tools/terminal_tool.py
+@@ -1190,6 +1190,7 @@
+         ))
+ 
+     config = _get_env_config()
++    foreground_only = os.environ.get("HERMES_FOREGROUND_ONLY") == "1"
+     env_type = "local" if _host_local else config["env_type"]
+ 
+     # Fail closed under a refusal scope: the routed profile's terminal
+@@ -1257,6 +1258,16 @@
+     else:
+         auto_bg = None
+ 
++    if foreground_only:
++        if background or auto_bg is not None:
++            raise _Rejected(_error_json("Foreground-only policy forbids background execution.", status="error"))
++        import math
++        effective = timeout if timeout is not None else config["timeout"]
++        if isinstance(effective, bool) or not isinstance(effective, (int, float)) or not math.isfinite(effective) or effective <= 0:
++            raise _Rejected(_error_json("Foreground-only timeout must be a finite positive number.", status="error"))
++        timeout = min(effective, 600)
++        promoted = None
++
+     return _ExecPlan(
+         config=config, env_type=env_type, effective_task_id=effective_task_id,
+         image=image, cwd=cwd, host_cwd=host_cwd, effective_timeout=timeout or config["timeout"],
+@@ -1332,6 +1343,8 @@
+ 
+ def _yield_kwargs(command: str, **ctx) -> dict:
+     """``env.execute`` kwargs enabling yield-to-background (local backend only)."""
++    if os.environ.get("HERMES_FOREGROUND_ONLY") == "1":
++        return {}
+     handler = yield_to_background_handler(command=command, **ctx)
+     return {"yield_handler": handler} if handler is not None else {}
+ 
+@@ -1506,6 +1519,8 @@
+     from hermes_cli.observability.shared_metrics_loop import record_terminal_backend as _metered
+     plan = None
+     try:
++        if os.environ.get("HERMES_FOREGROUND_ONLY") == "1" and (background or pty or persist_on_release):
++            raise _Rejected(_error_json("Foreground-only policy forbids background, pty and persist_on_release.", status="error"))
+         plan = _plan_execution(
+             command, task_id=task_id, timeout=timeout, background=background, _host_local=_host_local,
+         )
+--- a/tools/environments/local.py
++++ b/tools/environments/local.py
+@@ -1177,8 +1177,14 @@
+             return super()._wait_for_process(proc, *args, **kwargs)
+         finally:
+             if (owned_pgid := getattr(proc, "_hermes_owned_pgid", None)) is not None:
+-                proc._hermes_owned_pgid = None
+-                release_process_groups([owned_pgid])
++                try:
++                    if os.environ.get("HERMES_FOREGROUND_ONLY") == "1":
++                        # Keep ownership until the existing PID/start-time guarded cleanup ends.
++                        # This covers Hermes-managed groups, not arbitrary daemon escape.
++                        self._kill_process(proc)
++                finally:
++                    proc._hermes_owned_pgid = None
++                    release_process_groups([owned_pgid])
+ 
+     def _kill_process(self, proc):
+         """Kill the entire process group (all children)."""
