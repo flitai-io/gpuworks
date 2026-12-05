@@ -248,6 +248,9 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err := deployment.ValidateHealthCheckThreshold(req); err != nil {
 		return bad(err)
 	}
+	if err := deployment.ValidateRequestedMountFields(req.ContainerOverrides, "deployment."); err != nil {
+		return bad(err)
+	}
 	if err := a.deployments().ValidateMountModels(req); err != nil {
 		return bad(err)
 	}
@@ -379,7 +382,13 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err := deployment.CheckEditPinnedParallelism(engine.Name(), req, launch, dep); err != nil {
 		return bad(err)
 	}
-	next.ContainerOverrides = keepEquivalentJSON(dep.ContainerOverrides, jsonStr(req.ContainerOverrides))
+	storedOverrides, err := storedObject(dep.ContainerOverrides)
+	if err != nil {
+		return internal(err)
+	}
+	if !sameJSON(deploy.RequestContainerOverrides(storedOverrides), deploy.RequestContainerOverrides(req.ContainerOverrides)) {
+		next.ContainerOverrides = jsonStr(req.ContainerOverrides)
+	}
 	if image := strings.TrimSpace(req.Image); image != "" {
 		// The snapshot keeps the template's image: its pull sources apply
 		// only while the deployment runs that image (ImageSourcesFor).

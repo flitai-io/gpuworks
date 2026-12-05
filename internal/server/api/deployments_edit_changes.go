@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -53,6 +54,10 @@ func deploymentChanges(st *store.Store, dep *store.Deployment, reqs map[string][
 	objectChanges := func(prefix, before, after string) {
 		was, _ := storedObject(before)
 		now, _ := storedObject(after)
+		if prefix == "container_overrides" {
+			was = deploy.RequestContainerOverrides(was)
+			now = deploy.RequestContainerOverrides(now)
+		}
 		for _, key := range unionKeys(was, now) {
 			if prefix == "container_overrides" && key == "env" {
 				wasEnv, _ := was[key].(map[string]any)
