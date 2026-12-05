@@ -26,6 +26,10 @@ var upstreamAscendImages = map[string]string{
 	"quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188": "910B",
 	// The A2 build the GLM-5.3-Flash 910B source overlay is pinned to.
 	"quay.io/ascend/vllm-ascend@sha256:28351d337b7f9367073344240fa4e28d99794d549d577eaf317689950064150a": "910B",
+	// Our own DeepInfer build for 950DT, from upstream 7008148 on public CANN 9.2.2. The rc1 tag
+	// records that it has never run on 950DT hardware and that one operator it links against is a
+	// stub; the spec's comment in the model catalog says what that means.
+	"quay.io/gpuworks/deepinfer:7008148-950-rc1": "950DT",
 }
 
 func TestBuiltinAscendSpecsRunReviewedImages(t *testing.T) {
