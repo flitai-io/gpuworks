@@ -1409,6 +1409,7 @@ var migrations = []migration{
 	{Version: 264, Name: "pushed_state_action_restrictions", Apply: createActionRestrictionTable},
 	{Version: 265, Name: "deployment_tenants", Apply: addDeploymentTenants},
 	{Version: 266, Name: "deployment_launch_config_changed_at", Apply: addDeploymentLaunchConfigChangedAt},
+	{Version: 267, Name: "node_agent_installation_id", Apply: addNodeAgentInstallationID},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1675,7 +1676,7 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 		err := db.Where("version = ?", m.Version).First(&row).Error
 		if err == nil {
 			if row.Name != m.Name {
-				if repairableLegacyMigration(m) {
+				if repairableLegacyMigration(m, row.Name) {
 					if err := repairLegacyMigration(db, m); err != nil {
 						return fmt.Errorf("repair migration %d (%s): %w", m.Version, m.Name, err)
 					}

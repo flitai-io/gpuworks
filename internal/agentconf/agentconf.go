@@ -15,14 +15,20 @@ package agentconf
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // FileName is the configuration file inside the agent's state directory.
@@ -289,14 +295,24 @@ func Write(stateDir string, c Config) error {
 	if err != nil {
 		return err
 	}
+	return writeStateFile(stateDir, FileName, data, -1)
+}
+
+func writeStateFile(stateDir, name string, data []byte, gid int) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(stateDir, "."+FileName+".*")
+	tmp, err := os.CreateTemp(stateDir, "."+name+".*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
+	if gid != -1 {
+		if err := tmp.Chown(-1, gid); err != nil {
+			tmp.Close()
+			return err
+		}
+	}
 	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
 		return err
@@ -308,7 +324,7 @@ func Write(stateDir string, c Config) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), Path(stateDir))
+	return os.Rename(tmp.Name(), filepath.Join(stateDir, name))
 }
 
 func hasControl(s string) bool {
@@ -318,4 +334,103 @@ func hasControl(s string) bool {
 		}
 	}
 	return false
+}
+
+const identityFile = "identity.json"
+
+// ReadInstallationID returns an existing marker without modifying the installation.
+func ReadInstallationID(stateDir string) string {
+	if stateDir == "" {
+		return ""
+	}
+	id, _, _ := readInstallationIdentity(filepath.Join(stateDir, identityFile))
+	return id
+}
+
+// InstallationID is optional handshake metadata, shared by starts using this
+// state directory. Uninstall already removes identity.json on every platform.
+func InstallationID(stateDir string) string {
+	if stateDir == "" {
+		return ""
+	}
+	path := filepath.Join(stateDir, identityFile)
+	if id, fields, _ := readInstallationIdentity(path); id != "" || fields == nil {
+		return id
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return ""
+	}
+	dir, err := os.Open(stateDir)
+	if err != nil {
+		return ""
+	}
+	defer dir.Close()
+	// Only initialization takes the lock. Readers see the entire file because
+	// the writer publishes it by rename.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for {
+		err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if id, fields, _ := readInstallationIdentity(path); id != "" || fields == nil {
+			return id
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) || !time.Now().Before(deadline) {
+			return ""
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	id, fields, gid := readInstallationIdentity(path)
+	if id != "" || fields == nil {
+		return id
+	}
+	// Retain all fields from earlier agents, including their registration.
+	var nonce [16]byte
+	_, _ = rand.Read(nonce[:])
+	id = hex.EncodeToString(nonce[:])
+	fields["installation_id"], _ = json.Marshal(id)
+	raw, err := json.Marshal(fields)
+	if err != nil || writeStateFile(stateDir, identityFile, raw, gid) != nil {
+		return ""
+	}
+	return id
+}
+
+// A non-nil map with an empty ID permits initialization. Invalid or
+// unreadable files are left alone.
+func readInstallationIdentity(path string) (string, map[string]json.RawMessage, int) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", map[string]json.RawMessage{}, -1
+	}
+	if err != nil {
+		return "", nil, -1
+	}
+	defer f.Close()
+	const maxSize = 16 << 10
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSize {
+		return "", nil, -1
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	var fields map[string]json.RawMessage
+	if err != nil || len(raw) > maxSize || json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return "", nil, -1
+	}
+	value, exists := fields["installation_id"]
+	if !exists {
+		if info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+			return "", nil, -1 // Replacing a legacy file would change its owner.
+		}
+		return "", fields, int(info.Sys().(*syscall.Stat_t).Gid)
+	}
+	var id string
+	if json.Unmarshal(value, &id) != nil || len(id) != 32 {
+		return "", nil, -1
+	}
+	if _, err := hex.DecodeString(id); err != nil {
+		return "", nil, -1
+	}
+	return id, nil, -1
 }

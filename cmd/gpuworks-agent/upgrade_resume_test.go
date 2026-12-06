@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -29,6 +30,10 @@ const upgradeCLIHelperEnv = "GPUWORKS_TEST_UPGRADE_CLI"
 // Each copied executable runs the real CLI, including the downloaded smoke
 // process and syscall.Exec into run. Normal tests never enter this branch.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "internal-installation-id" {
+		main()
+		return
+	}
 	if trace := os.Getenv(upgradeCLIHelperEnv); trace != "" {
 		f, err := os.OpenFile(trace, os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -122,7 +127,11 @@ func TestManualUpgradePreservesEffectiveLaunchConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 			args := []string{"upgrade", "--state", state}
-			env := []string{upgradeCLIHelperEnv + "=" + trace, "GPUWORKS_STATE_DIR=" + state, "GPUWORKS_FAKE_GPU=A10x1", "GPUWORKS_FAKE_RUNTIME_RECORD=" + filepath.Join(dir, "runtime.jsonl")}
+			defaultState := state
+			if mode == "flags-over-environment" {
+				defaultState = filepath.Join(dir, "other-installation")
+			}
+			env := []string{upgradeCLIHelperEnv + "=" + trace, "GPUWORKS_STATE_DIR=" + defaultState, "GPUWORKS_FAKE_GPU=A10x1", "GPUWORKS_FAKE_RUNTIME_RECORD=" + filepath.Join(dir, "runtime.jsonl")}
 			if mode == "environment" {
 				env = append(env, "GPUWORKS_SERVER="+selected.server.URL, "GPUWORKS_TOKEN="+selected.token)
 			}
@@ -193,7 +202,7 @@ func TestManualUpgradePreservesEffectiveLaunchConfiguration(t *testing.T) {
 			if err != nil || !bytes.Equal(original, unchanged) {
 				t.Fatal("upgrade changed the on-disk credential configuration")
 			}
-			assertUpgradeTrace(t, trace, mode == "flags" || mode == "flags-over-environment")
+			assertUpgradeTrace(t, trace, state, mode == "flags" || mode == "flags-over-environment")
 		})
 	}
 }
@@ -216,7 +225,7 @@ func copyUpgradeExecutable(t *testing.T, source, destination string) {
 	}
 }
 
-func assertUpgradeTrace(t *testing.T, path string, explicitCredentials bool) {
+func assertUpgradeTrace(t *testing.T, path, state string, explicitCredentials bool) {
 	t.Helper()
 	f, err := os.Open(path)
 	if err != nil {
@@ -228,6 +237,12 @@ func assertUpgradeTrace(t *testing.T, path string, explicitCredentials bool) {
 		var args []string
 		if err := decoder.Decode(&args); err != nil || len(args) == 0 || args[0] != command {
 			t.Fatalf("upgrade lifecycle trace did not reach %s: %v", command, err)
+		}
+		if command == "smoke" {
+			i := slices.Index(args, "--state")
+			if i < 0 || i+1 == len(args) || args[i+1] != state {
+				t.Error("upgrade smoke did not receive the selected state directory")
+			}
 		}
 		if command == "run" && !explicitCredentials {
 			for _, arg := range args {

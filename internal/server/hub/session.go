@@ -83,6 +83,7 @@ type Session struct {
 	// instanceID and hostname are the agent process's, from its hello;
 	// written before register publishes the session (duplicate_agents.go).
 	instanceID, hostname string
+	noticeSource         string
 	// dialedServerURL is the server address the agent reported dialing for
 	// this connection (proto.Hello.ServerURL, normalized), written with
 	// instanceID. It is shown to an operator who may adopt it as the node's
@@ -210,7 +211,7 @@ func (s *Session) handshake() error {
 				_ = s.hub.store.SetNodeReject(n.UUID, "proto_mismatch")
 			}
 		}
-		s.hub.recordReject(hello.NodeToken, "proto_mismatch", s.remote)
+		s.hub.recordReject(hello.NodeToken, "proto_mismatch", s.remote, "", "")
 		_ = s.send(proto.TReject, 0, proto.Reject{Reason: "proto_mismatch", Detail: fmt.Sprintf("server supports %d-%d", proto.ProtoMin, proto.ProtoMax)})
 		return &handshakeRejectError{reason: "proto_mismatch", err: errors.New("no compatible protocol version")}
 	}
@@ -220,8 +221,9 @@ func (s *Session) handshake() error {
 	s.resourceLimitsUnavailable = hello.ResourceLimitsUnavailable
 	s.rememberAssetDigests(hello.RuntimeAssetDigests)
 
+	s.noticeSource = noticeSource(hello)
 	if strings.TrimSpace(hello.NodeToken) == "" {
-		s.hub.recordReject(hello.NodeToken, "bad_token", s.remote)
+		s.recordControlReject(hello)
 		_ = s.send(proto.TReject, 0, proto.Reject{Reason: "bad_token", Detail: "node token is required"})
 		return &handshakeRejectError{reason: "bad_token", err: errBadToken}
 	}
@@ -232,7 +234,7 @@ func (s *Session) handshake() error {
 		if !errors.Is(err, errBadToken) {
 			return err
 		}
-		s.hub.recordReject(hello.NodeToken, "bad_token", s.remote)
+		s.recordControlReject(hello)
 		_ = s.send(proto.TReject, 0, proto.Reject{Reason: "bad_token", Detail: "node token was not recognized"})
 		prefix := strings.TrimSpace(hello.NodeToken)
 		if len(prefix) > 8 {
@@ -284,6 +286,7 @@ func (s *Session) handshake() error {
 	// Persist the handshake facts first so that the instant the node reads as
 	// online (register below) they are already on record.
 	s.recordHandshakeFacts(n, hello)
+	s.rememberInstallation(n)
 	if id := strings.TrimSpace(hello.InstanceID); len(id) <= maxInstanceIDLen {
 		s.instanceID = id
 	}
@@ -301,6 +304,7 @@ func (s *Session) handshake() error {
 		return err
 	}
 	s.lastSeen.Store(time.Now().UnixMilli())
+	s.resolveRejects(s.noticeSource)
 	s.upgradeHandshakeComplete.Store(true)
 	return nil
 }

@@ -110,6 +110,7 @@ After a storage download sends HTTP 200, an interruption can only abort the conn
 - `GET /api/v1/agent/rejects` returns recently rejected connections: `token_prefix` (the first 8 characters of the token), `reason`, `remote`, and `at`;
   only the latest 64 records are kept in memory and are lost on restart. `bad_token` cannot be associated with a node, so it appears only here and in the server logs
   (`agent session failed`); “Latest rejection” in node details records only `proto_mismatch`.
+- The Nodes page clears a credential notice when the same installation restores its control connection. The diagnostic history keeps the refusal with `resolved: true`. The agent keeps its random installation ID in the state directory’s `identity.json` across restarts. Give each installation its own state directory. Older agents can only be matched within the same process. Refusals with uncertain ownership stay visible.
 - After a rejection, the agent waits a fixed 5 minutes before reconnecting (ordinary disconnections use exponential backoff from 1 second to 30 seconds; a 503 from the server with `Retry-After` is waited out as it says, see [Control-Plane Cluster](../explanation/control-plane-cluster.md#故障时的行为)). After fixing a node installed with systemd, run `sudo systemctl restart gpuworks-agent` to reconnect immediately; for other installation methods, restart the agent using the corresponding method. See [Connect Nodes](connect-nodes.md) for connection methods.
 
 **Possible causes**
@@ -1650,7 +1651,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 <!-- translation-source-sha256: 347b155035030c722ba005d39115f2ff028b24180aa06ebfa0b27f17976dcf65 ## Scope and Evidence of Connectivity Checks -->
 <!-- translation-source-sha256: 9114e24eb31580f67f9cf94305e5bbe6ac5d71322a090b3819a9e9ad46ebbc7e ### Node Address and Session -->
 <!-- translation-source-sha256: 184fb2451dd13860d1b0ea1e0cee5a962890feac02f6b68f290dde06f1d8f8d9 ### Streaming Requests and File Transfers -->
-<!-- translation-source-sha256: f23ee5e62dd504028e025eea2612f577193aacc5df3f3b43d0d000f33760fc8c ## Node Stays Connecting or Does Not Come Online -->
+<!-- translation-source-sha256: 7689c04844bd3d41b986ee8e2e932a66208e05aae7898a9ddfa732c3f9168866 ## Node Stays Connecting or Does Not Come Online -->
 <!-- translation-source-sha256: 1dded79df2d71dff55191d9e41fb145adb36659c89c27895775e2ac8e797bb1d ## Kubernetes Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
 <!-- translation-source-sha256: 824f18757e22f14fa2eae4718604b9d9ff8a45756845fd5e5085f8c7d21dcf19 ## A Control-Plane Cluster Member Refuses Requests -->

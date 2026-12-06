@@ -83,7 +83,7 @@ type Hub struct {
 	replaced         map[string]string               // node UUID to the session identity last replaced (relay_replaced.go)
 	retiring         retiringLanes                   // data lanes retiring, by node (lane_retiring.go)
 	imageWatches     map[[2]uint]map[string]struct{} // active image/node watchers, owned by transfer id
-	rejectMu         sync.Mutex
+	retiredOwners    []sessionOwner                  // recent data-lane diagnostic identities, under mu
 	rejects          []RejectEvent
 	upgradeMu        sync.RWMutex
 	upgradeErrors    map[string]string
@@ -125,6 +125,9 @@ type reconnectState struct {
 // It deliberately contains only a token prefix so the diagnostic endpoint can
 // help operators find a typo without turning the server into a credential log.
 type RejectEvent struct {
+	source      string    // Control installation/process ID or authenticated data-session owner.
+	nodeHint    string    // Restricts recovery to this node. A hello hint never authenticates one.
+	Resolved    bool      `json:"resolved,omitempty"`
 	TokenPrefix string    `json:"token_prefix"`
 	Reason      string    `json:"reason"`
 	Remote      string    `json:"remote"`
@@ -214,26 +217,33 @@ func (h *Hub) UpgradeErrors() map[string]string {
 	return out
 }
 
-func (h *Hub) recordReject(token, reason, remote string) {
+func (h *Hub) recordReject(token, reason, remote, source, nodeHint string) {
 	token = strings.TrimSpace(token)
 	if len(token) > 8 {
 		token = token[:8]
 	}
-	e := RejectEvent{TokenPrefix: token, Reason: strings.TrimSpace(reason), Remote: strings.TrimSpace(remote), At: time.Now().UTC()}
-	h.usage.Inc(usagereport.KindProtocol, e.Reason)
-	h.rejectMu.Lock()
-	defer h.rejectMu.Unlock()
-	if len(h.rejects) >= 64 {
-		copy(h.rejects, h.rejects[1:])
-		h.rejects = h.rejects[:63]
+	if len(nodeHint) > 64 {
+		source, nodeHint = "", "" // An invalid claim cannot establish recovery.
 	}
-	h.rejects = append(h.rejects, e)
+	e := RejectEvent{source: source, nodeHint: nodeHint, TokenPrefix: token, Reason: strings.TrimSpace(reason), Remote: strings.TrimSpace(remote), At: h.now().UTC()}
+	h.usage.Inc(usagereport.KindProtocol, e.Reason)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if source != "" {
+		for _, owner := range h.retiredOwners {
+			e.observeControlOwner(owner.noticeSource, owner.nodeUUID)
+		}
+		for _, live := range h.sessions {
+			e.observeControlOwner(live.noticeSource, live.NodeUUID)
+		}
+	}
+	h.rejects = appendRecent(h.rejects, e)
 }
 
 // RecentRejects returns newest-first handshake rejection diagnostics.
 func (h *Hub) RecentRejects() []RejectEvent {
-	h.rejectMu.Lock()
-	defer h.rejectMu.Unlock()
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	out := make([]RejectEvent, len(h.rejects))
 	for i := range h.rejects {
 		out[len(h.rejects)-1-i] = h.rejects[i]
@@ -514,6 +524,10 @@ func (h *Hub) register(s *Session) {
 	}
 	h.mu.Lock()
 	old := h.sessions[s.NodeUUID]
+	h.rememberOwnerLocked(old)
+	for i := range h.rejects {
+		h.rejects[i].observeControlOwner(s.noticeSource, s.NodeUUID)
+	}
 	h.sessions[s.NodeUUID] = s
 	h.noteReplacedLocked(s, old)
 	duplicate, flagged := h.duplicates.observe(s, old, h.now()) // under h.mu: in replacement order
@@ -555,6 +569,7 @@ func (h *Hub) waitSessionWork() { h.sessionWork.Wait() }
 func (h *Hub) deregister(s *Session) {
 	h.mu.Lock()
 	if cur, ok := h.sessions[s.NodeUUID]; ok && cur == s {
+		h.rememberOwnerLocked(s)
 		delete(h.sessions, s.NodeUUID)
 		h.waits.notify(s.NodeUUID)
 		h.recent.forget(s.NodeUUID)

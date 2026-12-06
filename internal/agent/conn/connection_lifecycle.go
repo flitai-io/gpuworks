@@ -251,6 +251,7 @@ func (c *Conn) handshake() error {
 	hello.ConnectMode = c.creds.ConnectMode
 	hello.ServerURL = helloServerURL(c.creds)
 	hello.InstanceID = processInstanceID()
+	hello.InstallationID = c.creds.InstallationID
 	hello.HostSystemUUID = hostSystemUUID()
 	if c.creds.HostSystemUUID != nil {
 		hello.HostSystemUUID = c.creds.HostSystemUUID()

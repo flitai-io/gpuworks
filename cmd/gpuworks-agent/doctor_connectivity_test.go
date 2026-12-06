@@ -14,8 +14,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -220,6 +225,7 @@ func TestDoctorConnectivityValidatesServerDialListen(t *testing.T) {
 }
 
 func TestDoctorConnectivityTransportBudgetAndCLIRejectExit(t *testing.T) {
+	hellos := make(chan proto.Hello, 2)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if err != nil {
@@ -240,21 +246,59 @@ func TestDoctorConnectivityTransportBudgetAndCLIRejectExit(t *testing.T) {
 		reader := bufio.NewReader(stream)
 		_, _ = reader.ReadString('\n')
 		var hello proto.Envelope
-		_ = json.NewDecoder(reader).Decode(&hello)
+		var payload proto.Hello
+		if json.NewDecoder(reader).Decode(&hello) != nil || hello.T != proto.THello || json.Unmarshal(hello.D, &payload) != nil {
+			return
+		}
+		hellos <- payload
 		body, _ := json.Marshal(proto.Reject{Reason: "bad_token", Detail: "node-doctor-secret proxy-password query-secret"})
 		_ = json.NewEncoder(stream).Encode(proto.Envelope{T: proto.TReject, D: body})
 		_, _ = io.Copy(io.Discard, stream)
 	}))
 	defer server.Close()
-	state := t.TempDir()
-	if err := agentconf.Write(state, agentconf.Config{Server: server.URL, Token: "node-doctor-secret"}); err != nil {
-		t.Fatal(err)
-	}
-	data, err := doctorCLI(t, state, "--connectivity", "--state", state, "--json")
-	var exit *exec.ExitError
-	var report proto.DoctorReport
-	if !errors.As(err, &exit) || exit.ExitCode() != 4 || json.Unmarshal(data, &report) != nil || proto.ConnectionValue(report, "connection.reason") != "bad_token" {
-		t.Fatalf("actual CLI reject exit/report: %s %v", data, err)
+
+	for _, probe := range []string{"doctor", "smoke"} {
+		for _, locked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/existing_locked=%t", probe, locked), func(t *testing.T) {
+				state := filepath.Join(t.TempDir(), "state")
+				if locked {
+					if agentconf.InstallationID(state) == "" {
+						t.Fatal("could not initialize the fixture installation")
+					}
+					dir, err := os.Open(state)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer dir.Close()
+					if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+						t.Fatal(err)
+					}
+				}
+				args := []string{"--state", state, "--server", server.URL, "--token", "node-doctor-secret"}
+				if probe == "doctor" {
+					args = append(args, "--connectivity", "--json")
+				}
+				data, err := agentDiagnosticCLI(t, state, probe, args...)
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 4 {
+					t.Fatalf("actual %s reject exit: %v", probe, err)
+				}
+				if probe == "doctor" {
+					var report proto.DoctorReport
+					if json.Unmarshal(data, &report) != nil || proto.ConnectionValue(report, "connection.reason") != "bad_token" {
+						t.Fatalf("unexpected doctor report: %s", data)
+					}
+				}
+				select {
+				case hello := <-hellos:
+					if id := agentconf.InstallationID(state); id == "" || !hello.Smoke || hello.InstallationID != id {
+						t.Fatalf("%s did not send this installation's diagnostic identity", probe)
+					}
+				default:
+					t.Fatalf("%s did not send a hello", probe)
+				}
+			})
+		}
 	}
 }
 
@@ -289,5 +333,104 @@ func TestDoctorConnectivityTimeoutExitCodes(t *testing.T) {
 				t.Fatal("timed out process left HTTP request alive")
 			}
 		})
+	}
+}
+
+// Run under root in the isolated Linux guest so both launches use real UIDs.
+func TestRootDiagnosticBeforeServiceStart(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		t.Skip("requires Linux root and a second UID")
+	}
+	// Minimal distro images often have only root and nobody.
+	uid := 1000
+	account, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		uid = 65534
+		account, err = user.LookupId(strconv.Itoa(uid))
+	}
+	if err != nil {
+		t.Skip("requires a registered non-root account")
+	}
+	gid, err := strconv.Atoi(account.Gid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, probe := range []string{"smoke", "doctor"} {
+		for _, legacy := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/legacy=%t", probe, legacy), func(t *testing.T) {
+				home, err := os.MkdirTemp("/tmp", "gpuworks-service-")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.RemoveAll(home) })
+				if err := os.Chown(home, uid, gid); err != nil {
+					t.Fatal(err)
+				}
+				state := filepath.Join(home, "state")
+				path := filepath.Join(state, "identity.json")
+				if legacy {
+					if err := os.Mkdir(state, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(`{"legacy":true}`), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					for _, name := range []string{state, path} {
+						if err := os.Chown(name, uid, gid); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				e := newUpgradeEndpoint(t, "")
+				args := []string{"--state", state, "--server", e.server.URL, "--token", "wrong"}
+				if probe == "doctor" {
+					args = append(args, "--connectivity")
+				}
+				_, err = agentDiagnosticCLI(t, state, probe, args...)
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 4 {
+					t.Fatalf("privileged diagnostic: %v", err)
+				}
+				for name, mode := range map[string]os.FileMode{state: 0o700, path: 0o600} {
+					info, err := os.Stat(name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					owner := info.Sys().(*syscall.Stat_t)
+					if owner.Uid != uint32(uid) || owner.Gid != uint32(gid) || info.Mode().Perm() != mode {
+						t.Fatalf("%s: uid=%d gid=%d mode=%v", name, owner.Uid, owner.Gid, info.Mode())
+					}
+				}
+				id := agentconf.ReadInstallationID(state)
+				data, err := os.ReadFile(path)
+				var fields map[string]json.RawMessage
+				if err != nil || json.Unmarshal(data, &fields) != nil || id == "" || (legacy && string(fields["legacy"]) != "true") {
+					t.Fatal("missing installation ID or legacy field")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestDoctorConnectivityProcess$", "--", "run", "--state", state, "--server", e.server.URL, "--token", e.token)
+				cmd.Dir = home
+				cmd.Env = []string{"GPUWORKS_TEST_DOCTOR_CLI=1", "HOME=" + home, "PATH=/usr/bin:/bin"}
+				cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				defer func() { cancel(); _ = cmd.Wait() }()
+				for {
+					if events := e.hub.RecentRejects(); len(events) == 1 && events[0].Resolved && e.hub.Online(e.node.UUID) {
+						break
+					}
+					select {
+					case <-ctx.Done():
+						t.Fatal("service did not connect and clear the diagnostic refusal")
+					case <-time.After(25 * time.Millisecond):
+					}
+				}
+				if got := agentconf.ReadInstallationID(state); got != id {
+					t.Fatalf("installation ID changed after service startup")
+				}
+			})
+		}
 	}
 }

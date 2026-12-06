@@ -35,6 +35,9 @@ type Credentials struct {
 	NodeToken   string
 	ConnectMode string
 	Smoke       bool
+	// InstallationID correlates diagnostics across restarts. It is optional.
+	InstallationID string
+	StateDir       string // State directory for the upgrade smoke subprocess.
 	// DataLane enables the dedicated high-throughput data lane on agent_dial
 	// connections (default true). server_dial and smoke never open one; against
 	// an old server that issues no SessionID the agent silently stays single-lane.

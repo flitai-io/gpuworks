@@ -475,8 +475,7 @@ _Avoid_: bootstrap token（已退役的全局共享凭证）、api key（网关�
 _Avoid_: 未注册节点、临时节点
 
 **注册确认消息 — Registered**:
-每次连接建立时 server 下发给 agent 的身份告知消息（含节点 uuid）。agent 仅在内存持有 uuid，磁盘上不存任何身份状态。
-_Avoid_: identity.json（已删除的旧机制）
+每次连接建立时 server 下发给 agent 的身份告知消息（含节点 uuid）。agent 仅在内存持有注册 UUID。state 目录的 `identity.json` 保存随机生成的 `installation_id`，供正式 Agent、smoke 和 doctor 跨进程关联连接诊断。节点 Token 仍负责鉴权。
 
 **拒绝消息 — Reject**:
 server 在关闭连接之前主动发出的拒绝消息，带原因码（如 bad_token）。agent 收到后打 ERROR 并转入 5 分钟长退避重试，不退出进程。

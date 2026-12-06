@@ -9,7 +9,13 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
@@ -90,6 +96,7 @@ func doctor(ctx context.Context, log *slog.Logger, args []string, out, stderr io
 			putConnectionFact(&report, "control", "not_connected")
 			err = errors.New("invalid connection configuration")
 		} else {
+			creds.InstallationID = diagnosticInstallationID(state)
 			report, err = agentconn.DiagnoseConnectivity(ctx, creds, log)
 		}
 		putConnectionFact(&report, "server_source", connectionServerSource(launch, conf.Server, fromFile, os.Getenv))
@@ -190,7 +197,7 @@ func smoke(log *slog.Logger, args []string) error {
 	if conf.Server == "" || conf.Token == "" {
 		return errors.New("--server and --token are required")
 	}
-	c := agentconn.New(agentconn.Credentials{ServerURL: conf.Server, NodeToken: conf.Token, Smoke: true}, nil, nil, nil, log)
+	c := agentconn.New(agentconn.Credentials{ServerURL: conf.Server, NodeToken: conf.Token, Smoke: true, InstallationID: diagnosticInstallationID(stateDir)}, nil, nil, nil, log)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = c.Run(ctx)
@@ -207,4 +214,95 @@ func safeAgentConfigurationError(err error) error {
 		}
 	}
 	return errors.New("cannot read agent configuration")
+}
+
+// A root probe may precede the first service start. Initialize its optional
+// marker as the owner of the installation, including any missing directories.
+func diagnosticInstallationID(state string) string {
+	if os.Geteuid() != 0 {
+		return agentconf.InstallationID(state)
+	}
+	if id := agentconf.ReadInstallationID(state); id != "" {
+		return id
+	}
+	path, err := filepath.Abs(state)
+	if err != nil || state == "" {
+		return ""
+	}
+	uid, ok := diagnosticStateOwner(path, 0)
+	if !ok {
+		return ""
+	}
+	if uid == 0 {
+		return agentconf.InstallationID(path)
+	}
+	account, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
+	if err != nil {
+		return ""
+	}
+	gid, err := strconv.ParseUint(account.Gid, 10, 32)
+	if err != nil {
+		return ""
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if runtime.GOOS == "linux" {
+		// The downloaded executable may be below a root-only directory.
+		binary = "/proc/self/exe"
+	}
+	cmd := exec.Command(binary, "internal-installation-id", path)
+	cmd.Env = []string{}
+	cmd.Dir = "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uid, Gid: uint32(gid)}}
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+// Walk only the root-controlled prefix. Below a user's directory the kernel
+// checks all subsequent traversal and writes as that user.
+func diagnosticStateOwner(path string, links int) (uint32, bool) {
+	dir := "/"
+	shared := false
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	for i, part := range parts {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return 0, false
+		}
+		uid := info.Sys().(*syscall.Stat_t).Uid
+		if info.Mode()&os.ModeSymlink != 0 {
+			if uid != 0 || links >= 40 {
+				return 0, false
+			}
+			dest, err := os.Readlink(dir)
+			if err != nil || strings.Contains("/"+dest+"/", "/../") {
+				return 0, false
+			}
+			if !filepath.IsAbs(dest) {
+				dest = filepath.Join(filepath.Dir(dir), dest)
+			}
+			return diagnosticStateOwner(filepath.Join(dest, filepath.Join(parts[i+1:]...)), links+1)
+		}
+		if !info.IsDir() {
+			return 0, false
+		}
+		if uid != 0 {
+			return uid, true
+		}
+		shared = info.Mode().Perm()&0o022 != 0
+		if shared && info.Mode()&os.ModeSticky == 0 {
+			return 0, false
+		}
+	}
+	// A missing installation directly under e.g. /tmp has no known owner.
+	return 0, !shared
 }

@@ -1,6 +1,7 @@
 package agentconf
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -206,5 +207,30 @@ func TestValidateSlurmEnrollment(t *testing.T) {
 		if err := tc.conf.Validate(); !errors.Is(err, tc.want) && !(err == nil && tc.want == nil) {
 			t.Errorf("%s: Validate = %v, want %v", tc.name, err, tc.want)
 		}
+	}
+}
+
+func TestInstallationIdentity(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "identity.json")
+	if err := os.WriteFile(path, []byte(`{"node_uuid":"legacy","node_token":"preserved"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	id := InstallationID(dir)
+	freshDir := t.TempDir()
+	fresh := InstallationID(freshDir)
+	if len(id) != 32 || len(fresh) != 32 || fresh == id || InstallationID(dir) != id || InstallationID(freshDir) != fresh {
+		t.Fatal("expected one stable ID per installation")
+	}
+	raw, err := os.ReadFile(path)
+	var fields map[string]string
+	if err != nil || json.Unmarshal(raw, &fields) != nil || fields["node_token"] != "preserved" || fields["node_uuid"] != "legacy" {
+		t.Fatal("lost legacy registration")
+	}
+	if err := os.WriteFile(path, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if InstallationID(dir) != "" {
+		t.Fatal("damaged identity must leave attribution unknown")
 	}
 }

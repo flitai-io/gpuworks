@@ -249,10 +249,11 @@ func (a *Agent) Run(ctx context.Context) error {
 			bgOnce.Do(func() { node.StartBackground(ctx, uuid) })
 		}
 	}
+	installationID := agentconf.InstallationID(a.cfg.StateDir)
 	var nodeUUID string
 
 	if connectMode(a.cfg.ConnectMode) == "server_dial" {
-		return a.runServerDial(ctx, serverURL, nodeToken, &nodeUUID, node, prober, startBG)
+		return a.runServerDial(ctx, serverURL, nodeToken, installationID, &nodeUUID, node, prober, startBG)
 	}
 
 	policy := newReconnectPolicy()
@@ -267,6 +268,8 @@ func (a *Agent) Run(ctx context.Context) error {
 			return nil
 		}
 		creds := conn.Credentials{
+			InstallationID: installationID,
+			StateDir:       a.cfg.StateDir,
 			ServerURL:      serverURL,
 			NodeUUID:       nodeUUID,
 			NodeToken:      nodeToken,
@@ -384,7 +387,7 @@ func (a *Agent) reenrollAfterReject(ctx context.Context, reject *conn.RejectErro
 	return token, true
 }
 
-func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken string, nodeUUID *string, node *NodeRuntime, prober gpu.Prober, startBG func(string)) error {
+func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken, installationID string, nodeUUID *string, node *NodeRuntime, prober gpu.Prober, startBG func(string)) error {
 	listenAddr := a.cfg.ListenAddr
 	if listenAddr == "" {
 		listenAddr = agentconf.DefaultListen
@@ -400,6 +403,8 @@ func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken string, 
 	factory := func() *conn.Conn {
 		identityMu.Lock()
 		creds := conn.Credentials{
+			InstallationID: installationID,
+			StateDir:       a.cfg.StateDir,
 			ServerURL:      serverURL,
 			NodeUUID:       *nodeUUID,
 			NodeToken:      nodeToken,

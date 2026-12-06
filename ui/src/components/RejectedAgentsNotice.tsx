@@ -50,7 +50,7 @@ function hostOf(remote: string): string {
 export function rejectedAgents(events: AgentRejectEvent[], now: number): RejectedAgent[] {
   const groups = new Map<string, RejectedAgent>();
   for (const event of events) {
-    if (event.reason !== "bad_token") continue;
+    if (event.resolved || event.reason !== "bad_token") continue;
     const at = Date.parse(event.at);
     if (Number.isNaN(at)) continue;
     const host = hostOf(event.remote);

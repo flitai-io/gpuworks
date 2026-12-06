@@ -132,7 +132,7 @@ func (c *Conn) selfUpgrade(ctx context.Context) error {
 	}
 	tmp := bin + ".new"
 	defer os.Remove(tmp)
-	if err := downloadAndSmoke(ctx, tmp, c.creds.ServerURL, c.creds.NodeToken); err != nil {
+	if err := downloadAndSmoke(ctx, tmp, c.creds.ServerURL, c.creds.NodeToken, c.creds.StateDir); err != nil {
 		return err
 	}
 	// A manual `upgrade` invocation must resume the long-lived agent loop after
@@ -396,7 +396,7 @@ func (c *Conn) confirmUpgrade() {
 // Keeping it separate from the final rename/exec makes the failure boundary
 // explicit and allows hermetic tests to prove that a bad artifact never
 // replaces the currently running binary.
-func downloadAndSmoke(ctx context.Context, tmp, serverURL, token string) error {
+func downloadAndSmoke(ctx context.Context, tmp, serverURL, token, stateDir string) error {
 	name := proto.AgentBinaryName(runtime.GOOS, runtime.GOARCH)
 	dlURL := strings.TrimRight(serverURL, "/") + "/dl/" + url.PathEscape(name)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
@@ -429,7 +429,11 @@ func downloadAndSmoke(ctx context.Context, tmp, serverURL, token string) error {
 	}
 	smokeCtx, cancel := context.WithTimeout(ctx, upgradeSmokeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(smokeCtx, tmp, "smoke", "--server", serverURL, "--token", token)
+	args := []string{"smoke", "--server", serverURL, "--token", token}
+	if stateDir != "" {
+		args = append(args, "--state", stateDir)
+	}
+	cmd := exec.CommandContext(smokeCtx, tmp, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("smoke test failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -473,12 +477,12 @@ func Upgrade(ctx context.Context, serverURL, token string, log *slog.Logger) err
 // configuration is in its state directory — so an in-place upgrade does not
 // switch a server_dial agent back to agent_dial or lose its state directory
 // or driver.
-func UpgradeWithResumeArgs(ctx context.Context, serverURL, token string, resumeArgs []string, log *slog.Logger) error {
+func UpgradeWithResumeArgs(ctx context.Context, serverURL, token, stateDir string, resumeArgs []string, log *slog.Logger) error {
 	if !upgradeMu.TryLock() {
 		return errors.New("agent upgrade already in progress")
 	}
 	defer upgradeMu.Unlock()
-	c := New(Credentials{ServerURL: serverURL, NodeToken: token, ResumeArgs: append([]string(nil), resumeArgs...)}, nil, nil, nil, log)
+	c := New(Credentials{ServerURL: serverURL, NodeToken: token, StateDir: stateDir, ResumeArgs: append([]string(nil), resumeArgs...)}, nil, nil, nil, log)
 	return c.selfUpgrade(ctx)
 }
 
@@ -489,7 +493,7 @@ func UpgradeWithResumeArgs(ctx context.Context, serverURL, token string, resumeA
 // once before it registers (internal/agent/kubeboot). The replacement is
 // an ordinary unconfirmed upgrade: if it never registers, the guard puts
 // the image's binary back.
-func AlignWithServer(ctx context.Context, serverURL, token string) error {
+func AlignWithServer(ctx context.Context, serverURL, token, stateDir string) error {
 	if !upgradeMu.TryLock() {
 		return errors.New("agent upgrade already in progress")
 	}
@@ -503,13 +507,13 @@ func AlignWithServer(ctx context.Context, serverURL, token string) error {
 	if err != nil {
 		return err
 	}
-	return alignWithServer(ctx, bin, serverURL, token)
+	return alignWithServer(ctx, bin, serverURL, token, stateDir)
 }
 
-func alignWithServer(ctx context.Context, bin, serverURL, token string) error {
+func alignWithServer(ctx context.Context, bin, serverURL, token, stateDir string) error {
 	tmp := bin + ".new"
 	defer os.Remove(tmp)
-	if err := downloadAndSmoke(ctx, tmp, serverURL, token); err != nil {
+	if err := downloadAndSmoke(ctx, tmp, serverURL, token, stateDir); err != nil {
 		return err
 	}
 	same, err := sameFile(bin, tmp)

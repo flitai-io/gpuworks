@@ -100,10 +100,11 @@ test("nothing is shown while the answer is loading or when no Agent is refused",
   assert.equal(view.container.textContent, "", "an empty list shows nothing");
 });
 
-test("a refusal that is not about the credential, or is no longer recent, is not reported", async () => {
+test("only recent, unresolved credential refusals are reported", async () => {
   api.agentRejects = (async () => list([
     reject("192.0.2.9:4000", "aaaaaaaa", 2, "stale_session"),
     reject("192.0.2.10:4000", "bbbbbbbb", 45),
+    { ...reject("192.0.2.11:4000", "cccccccc", 1), resolved: true },
   ])) as never;
   const view = mount();
   await act(async () => { await Promise.resolve(); });

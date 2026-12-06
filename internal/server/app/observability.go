@@ -145,7 +145,7 @@ func (o *observability) histogramLogs(f api.LogsFilter, bucketMS int64) ([]api.L
 func agentRejectDTOs(events []hub.RejectEvent) []dto.AgentReject {
 	out := make([]dto.AgentReject, 0, len(events))
 	for _, e := range events {
-		out = append(out, dto.AgentReject{TokenPrefix: e.TokenPrefix, Reason: e.Reason, Remote: e.Remote, At: e.At})
+		out = append(out, dto.AgentReject{Resolved: e.Resolved, TokenPrefix: e.TokenPrefix, Reason: e.Reason, Remote: e.Remote, At: e.At})
 	}
 	return out
 }

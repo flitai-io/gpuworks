@@ -79,7 +79,7 @@ func TestDownloadAndSmokeValidatesArtifactBeforeInstall(t *testing.T) {
 	}))
 	defer server.Close()
 	tmp := filepath.Join(t.TempDir(), "gpuworks-agent.new")
-	if err := downloadAndSmoke(context.Background(), tmp, server.URL, "node-token"); err != nil {
+	if err := downloadAndSmoke(context.Background(), tmp, server.URL, "node-token", ""); err != nil {
 		t.Fatalf("downloadAndSmoke: %v", err)
 	}
 	if requested == "" || !strings.HasPrefix(requested, "/dl/gpuworks-agent-linux-") {
@@ -100,7 +100,7 @@ func TestDownloadAndSmokeRejectsBadArtifact(t *testing.T) {
 	}))
 	defer server.Close()
 	tmp := filepath.Join(t.TempDir(), "gpuworks-agent.new")
-	if err := downloadAndSmoke(context.Background(), tmp, server.URL, "node-token"); err == nil || !strings.Contains(err.Error(), "smoke test failed") {
+	if err := downloadAndSmoke(context.Background(), tmp, server.URL, "node-token", ""); err == nil || !strings.Contains(err.Error(), "smoke test failed") {
 		t.Fatalf("downloadAndSmoke error = %v, want smoke failure", err)
 	}
 }
@@ -188,7 +188,7 @@ func TestConnectionErrorsAndUpgradeValidation(t *testing.T) {
 	if err := Upgrade(context.Background(), "", "", slog.Default()); err == nil || !strings.Contains(err.Error(), "server URL and node token") {
 		t.Fatalf("Upgrade validation = %v", err)
 	}
-	if err := UpgradeWithResumeArgs(context.Background(), "", "", []string{"--driver", "none"}, slog.Default()); err == nil || !strings.Contains(err.Error(), "server URL and node token") {
+	if err := UpgradeWithResumeArgs(context.Background(), "", "", "", []string{"--driver", "none"}, slog.Default()); err == nil || !strings.Contains(err.Error(), "server URL and node token") {
 		t.Fatalf("UpgradeWithResumeArgs validation = %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

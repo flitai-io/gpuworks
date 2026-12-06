@@ -373,7 +373,7 @@ func TestAlignWithServerInstallsTheServersBinaryOnlyWhenItDiffers(t *testing.T) 
 		calls := stubExec(t, nil)
 		bin := filepath.Join(t.TempDir(), "gpuworks-agent")
 		writeFile(t, bin, "#!/bin/sh\n# the image's agent\n")
-		if err := alignWithServer(context.Background(), bin, server.URL, "node-token"); err != nil {
+		if err := alignWithServer(context.Background(), bin, server.URL, "node-token", ""); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := os.ReadFile(bin); string(got) != serverBinary {
@@ -393,7 +393,7 @@ func TestAlignWithServerInstallsTheServersBinaryOnlyWhenItDiffers(t *testing.T) 
 		calls := stubExec(t, nil)
 		bin := filepath.Join(t.TempDir(), "gpuworks-agent")
 		writeFile(t, bin, serverBinary)
-		if err := alignWithServer(context.Background(), bin, server.URL, "node-token"); err != nil {
+		if err := alignWithServer(context.Background(), bin, server.URL, "node-token", ""); err != nil {
 			t.Fatal(err)
 		}
 		if len(calls.snapshot()) != 0 {
@@ -409,7 +409,7 @@ func TestAlignWithServerInstallsTheServersBinaryOnlyWhenItDiffers(t *testing.T) 
 		calls := stubExec(t, nil)
 		bin := filepath.Join(t.TempDir(), "gpuworks-agent")
 		writeFile(t, bin, "#!/bin/sh\n")
-		if err := alignWithServer(context.Background(), bin, "http://127.0.0.1:1", "node-token"); err == nil {
+		if err := alignWithServer(context.Background(), bin, "http://127.0.0.1:1", "node-token", ""); err == nil {
 			t.Fatal("no error from an unreachable server")
 		}
 		if got, _ := os.ReadFile(bin); string(got) != "#!/bin/sh\n" || len(calls.snapshot()) != 0 {

@@ -75,6 +75,12 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		<-ctx.Done()
 		stop()
+	case "internal-installation-id":
+		// Only a privilege-dropped diagnostic child initializes another user's state.
+		if len(os.Args) != 3 || os.Geteuid() == 0 {
+			os.Exit(1)
+		}
+		fmt.Print(agentconf.InstallationID(os.Args[2]))
 	case "smoke":
 		if err := smoke(log, os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 			log.Error("agent smoke failed", "err", err)
@@ -209,7 +215,7 @@ func run(log *slog.Logger, args []string) error {
 	}
 	cfg.ServerURL, cfg.Token, cfg.StateDir = conf.Server, conf.Token, stateDir
 	if strings.EqualFold(conf.RuntimeDriver, kube.DriverName) {
-		alignKubeAgent(log, conf.Server, conf.Token)
+		alignKubeAgent(log, conf.Server, conf.Token, stateDir)
 	}
 	cfg.ConnectMode, cfg.ListenAddr, cfg.ForceDriver = conf.Mode(), conf.Listen, conf.RuntimeDriver
 	// The runtime reads these two where it uses them; the file is one more
@@ -300,7 +306,7 @@ func upgrade(log *slog.Logger, args []string) error {
 	// The binary may be downloaded through a slow public tunnel; selfUpgrade
 	// applies the shared ten-minute operation budget.
 	ctx := context.Background()
-	return agentconn.UpgradeWithResumeArgs(ctx, conf.Server, conf.Token, launch.resumeArgs(conf, stateDir, fromFile), log)
+	return agentconn.UpgradeWithResumeArgs(ctx, conf.Server, conf.Token, stateDir, launch.resumeArgs(conf, stateDir, fromFile), log)
 }
 
 func envOr(key, fallback string) string {

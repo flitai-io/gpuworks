@@ -47,7 +47,10 @@ type Node struct {
 	// node: logical nodes on one host share it. It is never shown or handed
 	// to an extension raw; NodeIdentity hands out salted digests of it.
 	HostSystemUUID string `gorm:"size:64;not null;default:''"`
-	Labels         string `gorm:"type:text"` // JSON map[string]string, user-defined (decoded by NodeLabels)
+	// AgentInstallationID is the last installation reported by a formal,
+	// authenticated control connection. It is used only for refusal diagnostics.
+	AgentInstallationID string `gorm:"size:32;not null;default:'';index" json:"-"`
+	Labels              string `gorm:"type:text"` // JSON map[string]string, user-defined (decoded by NodeLabels)
 	// Scheduling is an operator's say over new replicas on the node
 	// (NodeScheduling): empty while it takes them, cordoned or draining
 	// while it does not. Nothing else records it.

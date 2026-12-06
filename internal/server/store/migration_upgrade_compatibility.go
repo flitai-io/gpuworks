@@ -20,7 +20,7 @@ import (
 // checks each column first. Both must run in place, before 39 inserts split
 // series rows with every current ImageSeries column; the benchmark schema
 // itself is reconciled by 41 and 42.
-func repairableLegacyMigration(m migration) bool {
+func repairableLegacyMigration(m migration, recorded string) bool {
 	switch m.Version {
 	case 27:
 		return m.Name == "terminal_sessions"
@@ -32,6 +32,9 @@ func repairableLegacyMigration(m migration) bool {
 		return m.Name == "remove_image_id_verification_state"
 	case 40:
 		return m.Name == "instance_image_digest_snapshot"
+	case 265:
+		// The agent-notice branch used 265 before deployment tenancy landed.
+		return m.Name == "deployment_tenants" && recorded == "node_agent_installation_id"
 	}
 	return false
 }

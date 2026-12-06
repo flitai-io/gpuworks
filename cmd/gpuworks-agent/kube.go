@@ -134,7 +134,7 @@ const alignKubeAgentTimeout = 3 * time.Minute
 // once after the state directory was seeded, so a new node runs the
 // server's version as an installed agent does. One that kept running the
 // image's binary says why: its upgrades then change the DaemonSet's image.
-func alignKubeAgent(log *slog.Logger, serverURL, token string) {
+func alignKubeAgent(log *slog.Logger, serverURL, token, stateDir string) {
 	if reason := os.Getenv(kubeboot.UnavailableEnv); reason != "" {
 		log.Warn("running the agent image's own binary; upgrading this node changes the DaemonSet image", "reason", reason)
 		return
@@ -145,7 +145,7 @@ func alignKubeAgent(log *slog.Logger, serverURL, token string) {
 	ctx, cancel := context.WithTimeout(context.Background(), alignKubeAgentTimeout)
 	defer cancel()
 	// Returns only when the binaries are the same or the replacement failed.
-	if err := agentconn.AlignWithServer(ctx, serverURL, token); err != nil {
+	if err := agentconn.AlignWithServer(ctx, serverURL, token, stateDir); err != nil {
 		log.Warn("could not take the server's agent binary; running the image's", "err", err)
 	}
 }

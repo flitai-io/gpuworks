@@ -85,6 +85,7 @@ type BenchmarkSpeculative struct {
 // AgentReject is one refused agent handshake, newest first in
 // GET /api/v1/agent/rejects.
 type AgentReject struct {
+	Resolved    bool      `json:"resolved,omitempty"`
 	TokenPrefix string    `json:"token_prefix"`
 	Reason      string    `json:"reason"`
 	Remote      string    `json:"remote"`
