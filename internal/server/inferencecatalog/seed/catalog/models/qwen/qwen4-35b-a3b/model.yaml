@@ -1783,7 +1783,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.nnodes != 1 or gpu.count != 2:
+          if gpu.count != 2:
               return reject("this recipe runs on exactly 2 NPUs of one node")
           if gpu.min_memory_gib < 60:
               return reject("each NPU requires at least 64 GiB")
@@ -1918,7 +1918,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.nnodes != 1 or gpu.count != 2:
+          if gpu.count != 2:
               return reject("this recipe runs on exactly 2 NPUs of one node")
           if gpu.min_memory_gib < 60:
               return reject("each NPU requires at least 64 GiB")
@@ -2028,7 +2028,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.nnodes != 1 or gpu.count != 2:
+          if gpu.count != 2:
               return reject("this recipe runs on the 2 dies of one 910C package")
           if gpu.min_memory_gib < 60:
               return reject("each die requires at least 64 GiB")
@@ -2126,7 +2126,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.nnodes != 1 or gpu.count != 2:
+          if gpu.count != 2:
               return reject("this recipe runs on the 2 dies of one 910C package")
           if gpu.min_memory_gib < 60:
               return reject("each die requires at least 64 GiB")
@@ -2397,7 +2397,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.count != 2 or gpu.nnodes != 1:
+          if gpu.count != 2:
               return reject("this recipe runs on exactly 2 cards of one node")
           if gpu.min_memory_gib < 63:
               return reject("needs two cards with at least 64 GB each")
@@ -2643,7 +2643,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.count != 2 or gpu.nnodes != 1:
+          if gpu.count != 2:
               return reject("this recipe runs on exactly 2 cards of one node")
           if gpu.min_memory_gib < 63:
               return reject("needs two cards with at least 64 GB each")
@@ -2954,7 +2954,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.count != 2 or gpu.nnodes != 1:
+          if gpu.count != 2:
               return reject("this recipe runs on exactly 2 cards of one node")
           if gpu.min_memory_gib < 63:
               return reject("needs two cards with at least 64 GB each")
@@ -3363,7 +3363,7 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.count != 2 or gpu.nnodes != 1:
+          if gpu.count != 2:
               return reject("this recipe runs on exactly 2 cards of one node")
           if gpu.min_memory_gib < 63:
               return reject("needs two cards with at least 64 GB each")
