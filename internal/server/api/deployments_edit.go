@@ -386,7 +386,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err != nil {
 		return internal(err)
 	}
-	if !sameJSON(deploy.RequestContainerOverrides(storedOverrides), deploy.RequestContainerOverrides(req.ContainerOverrides)) {
+	if !sameJSON(deployment.DraftContainerOverrides(storedOverrides), deployment.DraftContainerOverrides(req.ContainerOverrides)) {
 		next.ContainerOverrides = jsonStr(req.ContainerOverrides)
 	}
 	if image := strings.TrimSpace(req.Image); image != "" {

@@ -138,7 +138,7 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
-	req.ContainerOverrides = deploy.RequestContainerOverrides(storedOverrides)
+	req.ContainerOverrides = deployment.DraftContainerOverrides(storedOverrides)
 	// The placement as it is read, not the column's text: a key or value no
 	// reader uses is not echoed into a draft the edit then sends back.
 	if req.Placement, err = planning.StoredPlacementDocument(dep.Placement); err != nil {

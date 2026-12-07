@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -63,28 +62,6 @@ type ContainerMount struct {
 	SizeHint      string `json:"size_hint,omitempty"`
 	ReadOnly      bool   `json:"read_only,omitempty"`
 	Purpose       string `json:"purpose,omitempty"`
-}
-
-// RequestContainerOverrides projects a decoded container_overrides object onto
-// the mount fields that affect the launch, for draft responses and edit comparisons.
-func RequestContainerOverrides(stored map[string]any) map[string]any {
-	request := maps.Clone(stored)
-	delete(request, "mounts")
-	if rows, ok := request["extra_mounts"].([]any); ok {
-		rows = slices.Clone(rows)
-		for i, value := range rows {
-			if row, ok := value.(map[string]any); ok {
-				row = maps.Clone(row)
-				delete(row, "storage")
-				if readOnly, ok := row["read_only"].(bool); ok && !readOnly {
-					delete(row, "read_only")
-				}
-				rows[i] = row
-			}
-		}
-		request["extra_mounts"] = rows
-	}
-	return request
 }
 
 // DecodeContainerOverrides reads the container_overrides object of a request

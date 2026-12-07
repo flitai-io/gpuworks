@@ -3,6 +3,8 @@ package deployment
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -46,4 +48,26 @@ func misplacedMountField(overrides map[string]any) (field, use string) {
 		}
 	}
 	return "", ""
+}
+
+// DraftContainerOverrides removes ignored mount fields and the default
+// read_only: false from a copy for draft responses and edit comparisons.
+func DraftContainerOverrides(stored map[string]any) map[string]any {
+	request := maps.Clone(stored)
+	delete(request, "mounts")
+	if rows, ok := request["extra_mounts"].([]any); ok {
+		rows = slices.Clone(rows)
+		for i, value := range rows {
+			if row, ok := value.(map[string]any); ok {
+				row = maps.Clone(row)
+				delete(row, "storage")
+				if readOnly, ok := row["read_only"].(bool); ok && !readOnly {
+					delete(row, "read_only")
+				}
+				rows[i] = row
+			}
+		}
+		request["extra_mounts"] = rows
+	}
+	return request
 }
