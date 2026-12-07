@@ -167,7 +167,7 @@ func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string
 	}
 	var candidates []manifest.ManifestVersion
 	for _, item := range matrix.Items {
-		if item.ManualOnly || (item.Catalog != nil && !*item.Catalog) {
+		if item.ManualOnly || item.TemplateOnly != "" || (item.Catalog != nil && !*item.Catalog) {
 			continue
 		}
 		version, _, err := versionFromItem(item, matrix.Defaults.Platforms, DefaultRegistry)
@@ -184,7 +184,7 @@ func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string
 	for _, winner := range winners {
 		automatic[winner.Name] = winner.AutoSelect
 	}
-	pins, err := templateRunnerTags()
+	pins, err := catalogTemplatePins(matrix.Items)
 	if err != nil {
 		t.Fatal(err)
 	}

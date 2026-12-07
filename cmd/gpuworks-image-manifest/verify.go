@@ -32,9 +32,14 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json," +
 	"application/vnd.oci.image.manifest.v1+json," +
 	"application/vnd.docker.distribution.manifest.v2+json"
 
-type verifier struct {
+type publicationPlan struct {
 	pinnedSources map[string]string
-	client        *http.Client
+	templateOnly  []manifest.ManifestVersion
+}
+
+type verifier struct {
+	publicationPlan
+	client *http.Client
 	// endpoint maps a registry host to the base URL its v2 API is served at.
 	endpoint func(host string) string
 	attempts int
@@ -89,15 +94,28 @@ type refResult struct {
 	problems  []string
 }
 
+// Verify template-scoped releases alongside the catalog without exposing them
+// as selectable images for other models.
+func (v *verifier) publicationSeries(body []byte) ([]manifest.ManifestSeries, error) {
+	m, err := manifest.Parse(body)
+	if err != nil {
+		return nil, err
+	}
+	if len(v.templateOnly) > 0 {
+		m.Series = append(m.Series, manifest.ManifestSeries{Versions: v.templateOnly})
+	}
+	return m.Series, nil
+}
+
 // Release publication only needs registry metadata to validate the immutable
 // source pins. The full verifier also checks platform manifests and layers.
 func verifyPublicationPins(ctx context.Context, body []byte, v *verifier) (int, error) {
-	m, err := manifest.Parse(body)
+	series, err := v.publicationSeries(body)
 	if err != nil {
 		return 0, err
 	}
 	checked := 0
-	for _, s := range m.Series {
+	for _, s := range series {
 		for _, r := range s.Versions {
 			if r.RegistryDigest == "" {
 				continue
@@ -121,14 +139,14 @@ func verifyPublicationPins(ctx context.Context, body []byte, v *verifier) (int, 
 }
 
 func verifyManifest(ctx context.Context, data []byte, v *verifier) (verifyReport, error) {
-	m, err := manifest.Parse(data)
+	series, err := v.publicationSeries(data)
 	if err != nil {
 		return verifyReport{}, err
 	}
 	type entry struct{ canonical, ref, digest, pinRef string }
 	var entries []entry
-	for _, series := range m.Series {
-		for _, version := range series.Versions {
+	for _, entrySeries := range series {
+		for _, version := range entrySeries.Versions {
 			pinRef := version.ImageRef
 			if origin := v.pinnedSources[version.Name]; origin != "" {
 				pinRef = origin

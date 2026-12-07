@@ -127,6 +127,7 @@ type matrixItem struct {
 	RegistrySources []string          `yaml:"registry_sources"`
 	Builder         string            `yaml:"builder"`
 	Artifact        string            `yaml:"artifact"`
+	TemplateOnly    string            `yaml:"template_only"`
 	ManualOnly      bool              `yaml:"manual_only"`
 	ID              string            `yaml:"id"`
 	Revision        string            `yaml:"revision"`
@@ -204,7 +205,7 @@ func generate(data []byte, opt options) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if item.Catalog != nil && !*item.Catalog {
+		if item.TemplateOnly != "" || (item.Catalog != nil && !*item.Catalog) {
 			continue
 		}
 		if item.ManualOnly {
@@ -221,7 +222,7 @@ func generate(data []byte, opt options) ([]byte, error) {
 		}
 		series.Versions = append(series.Versions, version)
 	}
-	pins, err := templateRunnerTags()
+	pins, err := catalogTemplatePins(matrix.Items)
 	if err != nil {
 		return nil, err
 	}
@@ -424,32 +425,39 @@ func writePath(path string, b []byte) error {
 // Bind the exact catalog that will be published to the matrix. A mirror may
 // wrap the same platform manifests in a different index, so check the pin
 // at the source registry that supplied the artifact.
-func publicationPins(matrix, body []byte) (map[string]string, error) {
+func publicationPins(matrix, body []byte) (publicationPlan, error) {
 	catalog, err := manifest.Parse(body)
 	if err != nil {
-		return nil, err
+		return publicationPlan{}, err
 	}
 	date, _, _ := strings.Cut(catalog.CatalogVersion, ".")
 	generated, err := generate(matrix, options{Date: date})
 	if err != nil {
-		return nil, err
+		return publicationPlan{}, err
 	}
 	if !bytes.Equal(generated, body) {
-		return nil, fmt.Errorf("image catalog differs from the runner matrix; run make image-manifest")
+		return publicationPlan{}, fmt.Errorf("image catalog differs from the runner matrix; run make image-manifest")
 	}
 	var m matrixFile
 	if err := yaml.Unmarshal(matrix, &m); err != nil {
-		return nil, err
+		return publicationPlan{}, err
 	}
-	pins := map[string]string{}
+	plan := publicationPlan{pinnedSources: map[string]string{}}
 	for _, item := range m.Items {
 		if item.Builder == "prebuilt" {
 			repo, _, _ := strings.Cut(item.Artifact, "@")
 			tag := item.ID + "-" + item.Revision
-			pins[tag] = repo + ":" + tag
+			plan.pinnedSources[tag] = repo + ":" + tag
+			if item.TemplateOnly != "" {
+				version, _, err := versionFromItem(item, m.Defaults.Platforms, DefaultRegistry)
+				if err != nil {
+					return publicationPlan{}, err
+				}
+				plan.templateOnly = append(plan.templateOnly, version)
+			}
 		}
 	}
-	return pins, nil
+	return plan, nil
 }
 
 // runVerify prints every problem the pre-publish check finds and returns the
@@ -467,7 +475,7 @@ func runVerify(path, matrixPath string, pinsOnly bool) int {
 		if err != nil {
 			fatal(err)
 		}
-		v.pinnedSources, err = publicationPins(matrix, data)
+		v.publicationPlan, err = publicationPins(matrix, data)
 		if err != nil {
 			fatal(err)
 		}
