@@ -286,6 +286,11 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_ascend_reload_patch.py
 	python3 -B build/runner-images/test_assert_requires.py
 
+.PHONY: test-h20-1p1d
+test-h20-1p1d:
+	python3 -B build/inference-templates/deepseek-v41-h20-1p1d/pack_launcher.py --check
+	cd build/inference-templates/deepseek-v41-h20-1p1d && python3 -B -m unittest discover -p 'test_*.py'
+
 .PHONY: test-inference-template-assets
 test-inference-template-assets:
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910c -p 'test_*.py'
