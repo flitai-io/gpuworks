@@ -34,9 +34,11 @@ func uncataloguedRunnerImages(t *testing.T) map[string]bool {
 	}
 	var matrix struct {
 		Items []struct {
-			ID       string `yaml:"id"`
-			Revision string `yaml:"revision"`
-			Catalog  *bool  `yaml:"catalog"`
+			ID           string `yaml:"id"`
+			Revision     string `yaml:"revision"`
+			Catalog      *bool  `yaml:"catalog"`
+			TemplateOnly string `yaml:"template_only"`
+			Artifact     string `yaml:"artifact"`
 		} `yaml:"items"`
 	}
 	if err := yaml.Unmarshal(raw, &matrix); err != nil {
@@ -44,9 +46,18 @@ func uncataloguedRunnerImages(t *testing.T) map[string]bool {
 	}
 	images := map[string]bool{}
 	for _, item := range matrix.Items {
-		if item.Catalog != nil && !*item.Catalog {
-			images[systemImageRepository+item.ID+"-"+item.Revision] = true
+		if item.Catalog == nil || *item.Catalog {
+			continue
 		}
+		ref := systemImageRepository + item.ID + "-" + item.Revision
+		if item.TemplateOnly != "" {
+			_, pin, ok := strings.Cut(item.Artifact, "@")
+			if !ok || pin == "" {
+				t.Fatalf("template-only runner %s has no artifact digest", ref)
+			}
+			ref += "@" + pin
+		}
+		images[ref] = true
 	}
 	return images
 }

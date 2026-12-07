@@ -62,8 +62,8 @@ func runnerPins(items []matrixItem, refs []templateRunnerRef) (map[string]bool, 
 		if item.TemplateOnly == "" {
 			continue
 		}
-		if item.Builder != "prebuilt" || item.Catalog != nil || item.ManualOnly {
-			return nil, fmt.Errorf("%s: template_only requires a prebuilt with no other catalog policy", tag)
+		if item.Builder != "prebuilt" || item.Catalog == nil || *item.Catalog || item.ManualOnly {
+			return nil, fmt.Errorf("%s: template_only requires builder: prebuilt and catalog: false, and is incompatible with manual_only", tag)
 		}
 		if other, exists := byOwner[item.TemplateOnly]; exists {
 			return nil, fmt.Errorf("%s: both %s and %s claim this template", item.TemplateOnly, other, tag)

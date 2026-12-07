@@ -179,7 +179,7 @@ func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string
 	}
 	var candidates []manifest.ManifestVersion
 	for _, item := range matrix.Items {
-		if item.ManualOnly || item.TemplateOnly != "" || (item.Catalog != nil && !*item.Catalog) {
+		if item.ManualOnly || (item.Catalog != nil && !*item.Catalog) {
 			continue
 		}
 		version, _, err := versionFromItem(item, matrix.Defaults.Platforms, DefaultRegistry)

@@ -43,7 +43,7 @@ Some vLLM patches under patches/ carry third-party attribution; see [NOTICE](NOT
    the source tag against the pin. The full manifest verifier also compares the copies' platform manifests.
    A release marked `manual_only: true` remains selectable without competing for automatic selection.
    For a prebuilt whose engine only serves a specific model recipe, set
-   `template_only: <model_id>/<spec_name>`. The generator requires that template's
+   `catalog: false` and `template_only: <model_id>/<spec_name>`. The generator requires that template's
    primary image and each mirror to pin the release's artifact digest and
    rejects references from other templates. The registry verifier checks the
    published release alongside catalog entries. Deployments obtain it through

@@ -205,7 +205,7 @@ func generate(data []byte, opt options) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if item.TemplateOnly != "" || (item.Catalog != nil && !*item.Catalog) {
+		if item.Catalog != nil && !*item.Catalog {
 			continue
 		}
 		if item.ManualOnly {

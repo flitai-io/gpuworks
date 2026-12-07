@@ -7,7 +7,8 @@ import (
 
 func TestTemplateOnlyReleaseRequiresAnOwnerAndMatchingDigests(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("1", 64)
-	item := matrixItem{ID: "cuda13.0-h20-sglang0.5.23", Revision: "r2", Builder: "prebuilt", Artifact: "registry.example/runner@" + digest, TemplateOnly: "model/profile"}
+	listed := false
+	item := matrixItem{ID: "cuda13.0-h20-sglang0.5.23", Revision: "r2", Builder: "prebuilt", Artifact: "registry.example/runner@" + digest, TemplateOnly: "model/profile", Catalog: &listed}
 	tag := item.ID + "-" + item.Revision
 	owner := templateRunnerRef{item.TemplateOnly, tag, digest, true}
 	mirror := templateRunnerRef{item.TemplateOnly, tag, digest, false}
@@ -30,9 +31,10 @@ func TestTemplateOnlyReleaseRequiresAnOwnerAndMatchingDigests(t *testing.T) {
 		})
 	}
 	for name, alter := range map[string]func(*matrixItem){
-		"recipe":  func(i *matrixItem) { i.Builder = "buildx" },
-		"manual":  func(i *matrixItem) { i.ManualOnly = true },
-		"catalog": func(i *matrixItem) { listed := true; i.Catalog = &listed },
+		"recipe":          func(i *matrixItem) { i.Builder = "buildx" },
+		"manual":          func(i *matrixItem) { i.ManualOnly = true },
+		"catalog":         func(i *matrixItem) { listed := true; i.Catalog = &listed },
+		"default catalog": func(i *matrixItem) { i.Catalog = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid := item
