@@ -26,7 +26,7 @@ The recipe sets `--max-num-batched-tokens` to 256. Long inputs require multiple 
 
 For new deployments, the Qwen3.8-27B r1 profile defaults to `enforce_eager` Off and uses the PIECEWISE configuration below, including 18 `splitting_ops`. This default targets one 96 GiB P800 PCIe, an 8192-token context, at most one sequence, and capture size `[1]`. The compilation backend named `eager` does not mean that `enforce_eager` is On.
 
-Qwen3-0.6B retains its existing eager default; this is not a global default for Kunlun deployments. Updating the catalog does not change existing deployments automatically. To revert to eager mode, restore the complete previous eager configuration and evaluate it again. Setting `enforce_eager` to On alone does not establish validation of its combination with the Graph configuration below.
+The Qwen3-0.6B P800 single-card profile defaults to PIECEWISE [1] and retains its 2048-token context and single-sequence test budget. Updating the catalog does not change existing deployments automatically. To revert to eager mode, restore the complete previous eager configuration and evaluate it again. Setting `enforce_eager` to On alone does not establish validation of its combination with the Graph configuration below.
 
 ```json
 {
@@ -89,7 +89,7 @@ After changing the image, verify that all ranks initialize and produce correct t
 
 ### OAM field trials and log collection
 
-Upload `qwen27-oam.tgz` from the trial kit under **Inference templates → Import** and select the 27B OAM multi-GPU trial profile. Public r1 uses automatic context and scheduler budgets, prefix caching and PIECEWISE [1]. Start with one replica and engine DP1. Use TP2, TP4 or TP8 on one node. Across two nodes, choose TP2 or PP2 for one card per node, TP4 or TP2 with PP2 for two cards per node, and TP8 for four cards per node. Before the first distributed run verify XDR, host RDMA, `BKCL_RDMA_NICS` and the image digest on each node. The kit includes the Flash-Next binding script alongside an offline packer. Supply the site's Qwen4Exp image digest to build the importable package on Linux amd64 with Python 3.
+Upload `qwen27-oam.tgz` from the trial kit under **Inference templates → Import** and select the 27B OAM multi-GPU trial profile. The public r1 trial profile uses automatic context and batch token budgets, up to 32 active sequences, prefix caching and PIECEWISE [1]. Start with one replica and engine DP1. Use TP2, TP4 or TP8 on one node. Across two nodes, choose TP2 or PP2 for one card per node, TP4 or TP2 with PP2 for two cards per node, TP8 or TP4 with PP2 for four cards per node, and TP8 with PP2 for eight cards per node. Before the first distributed run verify XDR, host RDMA, `BKCL_RDMA_NICS` and the image digest on each node. The kit includes the Flash-Next binding script alongside an offline packer. Supply the site's Qwen4Exp image digest to build the importable package on Linux amd64 with Python 3.
 
 If a trial stops, note the deployment ID, each rank's instance UUID and the failure time. In Settings, create a diagnostics bundle scoped to the deployment, nodes and time window. On each Docker node run the supplied `collect.py` with the actual socket, deployment ID, local instance UUID and a new output file. It records devices, network interfaces, engine events and the instance's communication parameters. Add `--include-engine-log` to include original log lines and review them before sharing. After container removal the collector still reports host facts; use the control-plane bundle for startup failures.
 
@@ -124,9 +124,9 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 7086d2fdebb1ac9fdf605e47cfe21bfc1899c159a23d00276789151f152be7ba # Kunlun P800 Deployment -->
 <!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
-<!-- translation-source-sha256: b5c09f60b83c2804ad6ff5714e35df407b9d03bc70ff6666e17562dc2dc768e2 ## Images and Model Profiles -->
+<!-- translation-source-sha256: 9aecbe82bf54c8cf2cd2d09e25543c29081fb783c8cae30a618968851b225b26 ## Images and Model Profiles -->
 <!-- translation-source-sha256: d6d31bd2fa43eedf17fa9fb9bb569a92f607edfe86a5399147855deeb1f8c677 ## Qwen3.8-Flash-Next on eight OAM devices -->
-<!-- translation-source-sha256: 07061fb294117d48a944ed530dbf82f4c7a92c7c64fd5fbb30a78276981696ba ### OAM field trials and log collection -->
+<!-- translation-source-sha256: d0d99c64a129119ff30698c04ff0c07a6c41585697a0abf64ea064087b6aebfb ### OAM field trials and log collection -->
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 <!-- translation-source-sha256: bb1b3f9713e9fb1d3fee645c09bec311cf341cfa17ea3cac8bb24908956a6cc7 ## Two-Node Communication Prerequisites -->
 <!-- translation-source-sha256: 58c06848876e16d18401eba50c0dd39f5e152d6182a920f94403a06f2e97f392 ## Validation and Boundaries -->

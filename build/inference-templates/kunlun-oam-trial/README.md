@@ -4,7 +4,8 @@
 
 | 网页导入文件 | 模型和精度 | 一台节点 | 两台节点 |
 | --- | --- | --- | --- |
-| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算，公开 XRE r1 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 卡 |
+| qwen06-oam.tgz | Qwen3-0.6B，原版 BF16，FP16 计算，公开 XRE r1 | 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
+| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算，公开 XRE r1 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
 | 现场生成的 flash-oam.tgz | Qwen3.8-Flash-Next，原版 BF16，FP16 计算，现场 Qwen4Exp 镜像 | 8 卡 | 每机 4 卡 |
 
 27B 试用档默认最大活跃序列为 32，上下文为 auto，每批 token 由引擎决定。开启前缀缓存和分块预填充，显存利用率为 0.70，使用 PIECEWISE [1]，GDN 和 KV 更新等有状态算子留在图外。27B 未启用 MTP。其原版权重 revision 为 `1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0`。Flash-Next revision 为 `de4b8e4d43b917e7706784d8bb445c9af86a3540`。后者沿用现场 Dense/MTP3 配方，跨机配置、重启恢复、长文本质量与性能均须现场测量。
@@ -15,9 +16,10 @@ PCIe 现场专用镜像的 eager、FULL_DECODE_ONLY 与固定卡对 131072 上�
 
 ## 从源码生成模板包
 
-在 GPUWorks 仓库根目录执行以下命令。将现场的 Qwen4Exp 仓库名和 SHA-256 manifest 摘要作为第二条命令的输入。
+在 GPUWorks 仓库根目录执行以下命令。生成 Flash-Next 包时，输入现场的 Qwen4Exp 仓库名和 SHA-256 manifest 摘要。
 
 ```sh
+go run ./cmd/gpuworks-pack-catalog --catalog build/inference-templates/kunlun-oam-qwen06/catalog --output qwen06-oam.tgz
 go run ./cmd/gpuworks-pack-catalog --catalog build/inference-templates/kunlun-oam-trial/catalog --output qwen27-oam.tgz
 read -r FLASH_NEXT_IMAGE
 python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH_NEXT_IMAGE" --output flash-oam.tgz
@@ -34,7 +36,7 @@ python3 flash-next/build.py --image "$FLASH_NEXT_IMAGE" --output flash-oam.tgz
 
 ## 在 Web 试用
 
-1. 在“推理模板 → 导入模板”上传表中的包。到“部署”选择模型、OAM 试用档、节点和 GPU。先用一个副本、引擎 DP1。27B 单机 2 / 4 / 8 卡可选 TP2 / TP4 / TP8；双机各 1 卡选 TP2 或 PP2，各 2 卡选 TP4 或 TP2×PP2，各 4 卡选 TP8。Flash-Next 使用总 TP8、PP1。27B 首次试用可在同一 32 序列档手选一张空闲卡，使用 TP1、PP1，直接部署，无需配置计算网络。收到完整回复后再扩展。内置 32 序列档支持自动选一张卡。旧用户导入档保留自动多卡行为；只用一张时请手选该卡或指定 TP1。单机多卡可以使用已识别的管理接口，未识别时请选计算网络。双机还需下述 RDMA 条件。
+1. 在“推理模板 → 导入模板”上传表中的包。到“部署”选择模型、OAM 试用档、节点和 GPU。先用一个副本、引擎 DP1。27B 单机 2 / 4 / 8 卡可选 TP2 / TP4 / TP8；双机各 1 卡选 TP2 或 PP2，各 2 卡选 TP4 或 TP2×PP2，各 4 卡选 TP8 或 TP4×PP2，各 8 卡选 TP8×PP2（共 16 卡）。0.6B 使用相同的单机多卡与双机布局，单卡使用内置档。Flash-Next 使用总 TP8、PP1。27B 首次试用可在同一 32 序列档手选一张空闲卡，使用 TP1、PP1，直接部署，无需配置计算网络。收到完整回复后再扩展。内置 32 序列档支持自动选一张卡。旧用户导入档保留自动多卡行为；只用一张时请手选该卡或指定 TP1。单机多卡可以使用已识别的管理接口，未识别时请选计算网络。双机还需下述 RDMA 条件。
 2. 双机要在两端确认 XDR 字符设备、可用的 host-RDMA 网络、RDMA 端口和实际的 BKCL 网卡列表。控制端按各节点所选的活动 RDMA 端口生成该 rank 的 `BKCL_RDMA_NICS`，预览里应能分别看到两端自己的网口。使用现场的多轨道或逐卡映射时，请核对覆盖值与两端选卡的对应关系。一端缺少可用网口时，创建会指出该节点。公开 r1 的 27B 成功路径不能证明定制 Flash-Next 镜像含有正确的跨机通信实现。
 3. 在配置评估中核对两个 rank 的节点、`--node-rank`、主节点地址、全局 TP，以及 follower 的 `--headless`。创建后等实例就绪，在试验场发送一道答案确定的文本题，再基于上轮答案追问。记录响应和流式结束时间。
 4. 如果选档或预览就被拒绝，记录页面错误码、GPU 选择和请求时间。若实例已创建但引擎尚未就绪，记录部署 ID 和每个 rank 的实例 UUID，趁实例和日志仍在执行下面的采集。

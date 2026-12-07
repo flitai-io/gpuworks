@@ -628,7 +628,15 @@ specs:
   - '256'
   - --gpu-memory-utilization
   - '0.7'
-  - --enforce-eager
+  - --compilation-config
+  - |-
+    {
+      "mode": 3,
+      "cudagraph_mode": "PIECEWISE",
+      "backend": "eager",
+      "cudagraph_capture_sizes": [1],
+      "pass_config": {"fuse_norm_quant": false, "fuse_act_quant": false}
+    }
   - --enable-chunked-prefill
   - --no-enable-prefix-caching
   env:

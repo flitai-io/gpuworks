@@ -855,8 +855,8 @@ specs:
           if gpu.nnodes == 1 and cards in [1, 2, 4, 8] and gpu.pipeline_parallel == 1 and gpu.tensor_parallel in [0, cards]: return {}
           if gpu.nnodes == 2:
               if cards in [1, 2, 4] and shape == (2 * gpu.count, 1): return {}
-              if cards in [1, 2] and shape == (cards, 2): return {}
-          return reject("select single-node TP1/2/4/8, two-node TP2/4/8, PP2 or TP2 x PP2")
+              if cards in [1, 2, 4, 8] and shape == (cards, 2): return {}
+          return reject("select single-node TP1/2/4/8, two-node TP2/4/8, or TP1/2/4/8 with PP2")
   api:
     health_endpoint: /health
     operations:

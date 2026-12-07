@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,6 +169,9 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 			}
 			if !reflect.DeepEqual(spec.Entrypoint, []string{"/opt/vllm025-venv/bin/vllm", "serve"}) || !strings.Contains(strings.Join(spec.Args, " "), "--dtype float16") {
 				t.Fatalf("%s: wrong interpreter or compute precision", model.ModelID)
+			}
+			if slices.Contains(spec.Args, "--enforce-eager") {
+				t.Fatalf("%s/%s forces eager execution", model.ModelID, spec.Name)
 			}
 			providers := map[string]bool{}
 			for _, source := range spec.Weights.Sources {

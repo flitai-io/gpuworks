@@ -27,6 +27,13 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 		model, spec   string
 		nodes, tp, pp int
 	}{
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 2, 1},
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 4, 1},
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 8, 1},
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-two-host", 2, 2, 1},
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-two-host", 2, 4, 1},
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-two-host", 2, 8, 1},
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-two-host", 2, 8, 2},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 1, 1},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 2, 1},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 1, 4, 1},
@@ -36,6 +43,7 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 8, 1},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 1, 2},
 		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 2},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 8, 2},
 		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 1, 8, 1},
 		{"qwen3.8-flash-next", "bf16-vllm-kunlun-oam-tp8-mtp3", 2, 8, 1},
 	} {
@@ -54,6 +62,9 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 				val, _ := deploy.LaunchFlag(cmd.Command, "--tensor-parallel-size")
 				if val != strconv.Itoa(tc.tp) || cmd.Headless != (rank != 0) {
 					t.Fatalf("rank %d: %+v", rank, cmd)
+				}
+				if slices.Contains(cmd.Command, "--enforce-eager") {
+					t.Fatalf("rank %d unexpectedly forces eager execution", rank)
 				}
 				if tc.model == "qwen3.8-27b" {
 					checkOAMParallelDefaults(t, cmd.Command)
@@ -78,7 +89,7 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 					}
 				}
 			}
-			if (tc.nodes == 2 && tc.tp == 8) || (tc.nodes == 1 && tc.tp == 2) {
+			if (tc.nodes == 2 && tc.tp == 8 && tc.pp == 1) || (tc.nodes == 1 && tc.tp == 2) {
 				req["extra_args"] = "--tensor-parallel-size 4 --pipeline-parallel-size 2"
 				if tc.nodes == 1 {
 					req["extra_args"] = "--tensor_parallel_size=4 --pipeline_parallel_size=2"
@@ -103,12 +114,44 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 	}
 }
 
+func TestOAMTrialRejectsUnsupportedCardCounts(t *testing.T) {
+	for _, model := range []struct{ id, single, dual string }{
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", "bf16-vllm-kunlun-oam-qwen06-two-host"},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", "bf16-vllm-kunlun-oam-parallel-trial"},
+	} {
+		for _, tc := range []struct{ nodes, cards, tp, pp int }{{1, 3, 1, 3}, {2, 3, 2, 3}, {2, 8, 16, 1}} {
+			t.Run(fmt.Sprintf("%s/n%d-tp%d-pp%d", model.id, tc.nodes, tc.tp, tc.pp), func(t *testing.T) {
+				spec := model.single
+				if tc.nodes == 2 {
+					spec = model.dual
+				}
+				r, req := oamTrial(t, model.id, spec, tc.nodes, tc.cards, tc.tp, tc.pp, nil)
+				body, err := json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec := r.do("POST", "/api/v1/evaluate", body)
+				var result dto.EvaluateResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != 200 || result.OK {
+					t.Fatalf("preview %d %.900s", rec.Code, rec.Body.String())
+				}
+				if rec := r.do("POST", "/api/v1/deployments", body); rec.Code != 400 {
+					t.Fatalf("create %d %.900s", rec.Code, rec.Body.String())
+				}
+				if deps, err := r.store.ListDeployments(); err != nil || len(deps) != 0 {
+					t.Fatalf("refused request saved %d deployments, err=%v", len(deps), err)
+				}
+			})
+		}
+	}
+}
+
 // A previous user import may coexist with the built-in field trial. Selecting the
 // built-in by source and ID must yield the safe limit on every participating rank.
 func TestOAMBuiltInDebugProfile(t *testing.T) {
-	for _, nodes := range []int{1, 2} {
-		t.Run(strconv.Itoa(nodes), func(t *testing.T) {
-			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", nodes, 2, 2*nodes, 1, nil)
+	for _, tc := range []struct{ nodes, cards, tp, pp int }{{1, 2, 2, 1}, {2, 2, 4, 1}, {2, 8, 8, 2}} {
+		t.Run(fmt.Sprintf("n%d-tp%d-pp%d", tc.nodes, tc.tp, tc.pp), func(t *testing.T) {
+			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", tc.nodes, tc.cards, tc.tp, tc.pp, nil)
 			req["template_spec_source"] = "upstream"
 			req["template_spec_name"] = "bf16-vllm-kunlun-oam-parallel-debug32"
 			body, err := json.Marshal(req)
@@ -117,7 +160,7 @@ func TestOAMBuiltInDebugProfile(t *testing.T) {
 			}
 			rec := r.do("POST", "/api/v1/evaluate", body)
 			var result dto.EvaluateResponse
-			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != 200 || !result.OK || len(result.RankCommands) != nodes {
+			if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != 200 || !result.OK || len(result.RankCommands) != tc.nodes {
 				t.Fatalf("evaluate %d %.900s", rec.Code, rec.Body.String())
 			}
 			for _, rank := range result.RankCommands {
@@ -201,6 +244,9 @@ func oamTrial(t *testing.T, modelID, spec string, hosts, cardsPerNode, tp, pp in
 		t.Fatal(err)
 	}
 	root := base + "kunlun-oam-trial/catalog/"
+	if modelID == "qwen3-0.6b" {
+		root = base + "kunlun-oam-qwen06/catalog/"
+	}
 	modelPath := "models/qwen/" + modelID + "/model.yaml"
 	source := root + modelPath
 	if modelID == "qwen3.8-flash-next" {
