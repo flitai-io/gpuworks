@@ -165,3 +165,46 @@ DSpark 也可以在 1M 上下文下启动，但要把 `--max-running-requests` �
 - vLLM 首次启动会做算子调优，可能超过 10 分钟；配方已把 `VLLM_ENGINE_READY_TIMEOUT_S` 设为 3600。
 
 未声明的 AMD、海光、PPU、Apple 组合不在本模板覆盖范围内；昇腾仅覆盖上述 910C Docker 档。
+
+### H20-3e 1P1D
+
+**H20 r2** 配方在单节点八张 H20-3e 上启动一个 P 服务和一个 D 服务，每卡至少 140 GiB。两端各用 TP4，P 端使用交错 CP4 和 32768 token 分块，D 端使用 Attention DP4。两端均启用 DSPARK block 5，上下文为 100 万 token。Router 放行最多 8 个在途请求，KV 利用率和命中率取自 P 端。模板按清单摘要拉取 GPUWorks 发布的镜像。
+
+公网可从 [Docker Hub 标签页](https://hub.docker.com/r/gpuworks/gpuworks-runner/tags?name=cuda13.0-h20-sglang0.5.23-r2)、[Quay 仓库](https://quay.io/repository/gpuworks/gpuworks-runner?tab=tags) 或 [model.yaml 中的华为 SWR 地址](model.yaml) 获取同一镜像。在联网 Docker 主机上按摘要拉取，导出标准标签，再把归档和校验文件传到离线节点。
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+docker pull "$image@$digest"
+docker tag "$image@$digest" "$image"
+docker save -o h20-r2.tar "$image"
+gzip h20-r2.tar
+sha256sum h20-r2.tar.gz > h20-r2.tar.gz.sha256
+```
+
+在离线节点校验归档和加载后的镜像 ID，再设置标准标签。
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+config='sha256:257f5c28493fac98dc275230e43fbcbf5d629e49fc64b8b136fefc363fc2c391'
+sha256sum -c h20-r2.tar.gz.sha256
+docker load -i h20-r2.tar.gz
+test "$(docker image inspect --format '{{.Id}}' "$config")" = "$config"
+docker tag "$config" "$image"
+```
+
+模板默认按清单摘要启动。可用 `docker image inspect "$image@$digest"` 检查 Docker 能否在本地解析该引用。经典 Docker 的 save/load 有时只恢复标签和镜像 ID，这时在此模板的部署表单中将镜像指定为刚核验过的本地标准标签。此前分发的 16.24 GiB amd64 归档 SHA256 为 `7ba13d0444c5ebe505e6a5a9671594d0ba401d0484dad5df9f3147961398a9ec`。
+
+使用 `benchmark-a-fixed.py` 通过该模板的 Router 发送随机文本请求。每组预热 1 轮、正式测量 2 轮，每请求生成 220 token，正式请求的前缀缓存命中均为 0。并发指客户端同时提交的请求数，TTFT 包含排队等待。端到端输出吞吐量按整组有效输出 token 数除以计时窗口计算，包含预填充和解码。
+
+| 输入 token | 输出 token | 并发请求数 | 平均 TTFT（秒） | 平均 TPOT（毫秒/token） | 端到端输出吞吐量（token/秒） |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 140,000 | 220 | 1 | 4.438 | 7.985 | 35.548 |
+| 140,000 | 220 | 4 | 11.902 | 5.223 | 48.303 |
+| 140,000 | 220 | 8 | 20.202 | 4.310 | 51.614 |
+| 200,000 | 220 | 1 | 6.186 | 9.247 | 26.789 |
+| 200,000 | 220 | 4 | 16.852 | 5.005 | 34.379 |
+| 200,000 | 220 | 8 | 28.660 | 4.794 | 35.895 |

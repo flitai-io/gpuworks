@@ -170,3 +170,55 @@ Every request succeeded. On this mixed prefill/decode load the cross-node prefil
 - vLLM tunes kernels on its first start, which can take more than 10 minutes; the recipes set `VLLM_ENGINE_READY_TIMEOUT_S` to 3600.
 
 Undeclared AMD, Hygon, PPU and Apple combinations are outside this template's coverage; Ascend is limited to the 910C Docker profile above.
+
+### H20-3e 1P1D
+
+The **H20 r2** recipe runs one prefill server and one decode server on eight H20-3e GPUs (at least 140 GiB per GPU). Each server uses TP4. Prefill uses interleaved CP4 and 32,768-token chunks, decode uses attention DP4. Both use DSPARK block 5 and a 1,000,000-token context. The router allows eight active requests and exports prefill KV metrics. The template pulls the GPUWorks image by manifest digest.
+
+The [Docker Hub tag](https://hub.docker.com/r/gpuworks/gpuworks-runner/tags?name=cuda13.0-h20-sglang0.5.23-r2),
+[Quay repository](https://quay.io/repository/gpuworks/gpuworks-runner?tab=tags)
+and the SWR source in [model.yaml](model.yaml) publish the same image.
+To stage it on a connected Docker host, pull the immutable manifest and
+export the standard tag. Transfer the archive and its checksum to the node.
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+docker pull "$image@$digest"
+docker tag "$image@$digest" "$image"
+docker save -o h20-r2.tar "$image"
+gzip h20-r2.tar
+sha256sum h20-r2.tar.gz > h20-r2.tar.gz.sha256
+```
+
+On the offline node, verify the archive and the loaded image ID before assigning the standard tag.
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+config='sha256:257f5c28493fac98dc275230e43fbcbf5d629e49fc64b8b136fefc363fc2c391'
+sha256sum -c h20-r2.tar.gz.sha256
+docker load -i h20-r2.tar.gz
+test "$(docker image inspect --format '{{.Id}}' "$config")" = "$config"
+docker tag "$config" "$image"
+```
+
+The template uses the manifest digest by default. Check whether Docker can
+resolve `docker image inspect "$image@$digest"` locally. A classic Docker
+save/load can restore only a tag and an image ID. In that case, select the
+verified local tag as the image override when deploying this template.
+The checksum of the previously distributed 16.24 GiB amd64 archive is
+`7ba13d0444c5ebe505e6a5a9671594d0ba401d0484dad5df9f3147961398a9ec`.
+
+The `benchmark-a-fixed.py` script submitted randomized text requests through the template router. Each workload used one warm-up round and two measured rounds. Each request generated 220 tokens, and all measured requests reported zero cached prefix tokens. Concurrency counts simultaneous client submissions. TTFT includes queueing. End-to-end output throughput divides valid output tokens by the measured batch time, including prefill and decode.
+
+| Input tokens | Output tokens | Concurrency | Mean TTFT (s) | Mean TPOT (ms/token) | End-to-end output throughput (tokens/s) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 140,000 | 220 | 1 | 4.438 | 7.985 | 35.548 |
+| 140,000 | 220 | 4 | 11.902 | 5.223 | 48.303 |
+| 140,000 | 220 | 8 | 20.202 | 4.310 | 51.614 |
+| 200,000 | 220 | 1 | 6.186 | 9.247 | 26.789 |
+| 200,000 | 220 | 4 | 16.852 | 5.005 | 34.379 |
+| 200,000 | 220 | 8 | 28.660 | 4.794 | 35.895 |
