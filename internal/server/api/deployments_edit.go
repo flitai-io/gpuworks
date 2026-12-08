@@ -474,6 +474,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 		next.ContainerOverrides != dep.ContainerOverrides || next.Image != dep.Image ||
 		next.CPULimitMillis != dep.CPULimitMillis || next.MemoryLimitBytes != dep.MemoryLimitBytes
 	next.TemplateDeviated = dep.TemplateDeviated || launchChanged
+	if shape == deploymentShapeMulti && (launchChanged || next.Placement != dep.Placement) {
+		if err := a.deployments().CheckEditedRanks(ctx, &next, nextReqs, model, req.NodeUUIDs); err != nil {
+			return nil, nil, useCaseStatus(err), err
+		}
+	}
 	// A single-node deployment no node could ever run is refused, as on
 	// create; a multi-node or PD one names its nodes and is judged there.
 	if shape == deploymentShapeSingle && (launchChanged || !sameRequirementSets(reqs, nextReqs) || next.Placement != dep.Placement ||
