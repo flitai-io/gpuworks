@@ -422,7 +422,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}
 	if params.PD != nil && params.PD.mode().NVLink && !hasDockerArgValue(splitDockerArgRows(append(append([]string{}, originalTemplateArgs...), overrides.DockerArgs...)), "--pid", "host") {
-		warnings = append(warnings, DockerArgHostAccessWarnings([]string{"--pid=host"})...)
+		warnings = append(warnings, HostAccessWarnings(DockerArgHostAccess([]string{"--pid=host"}))...)
 	}
 	return launch, warnings, nil
 }

@@ -38,7 +38,7 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, err := s.CreateDeployment(&Deployment{ModelID: 1, NodeID: node.ID, State: "active"})
+	two, err := s.CreateDeployment(&Deployment{TenantID: 2, ModelID: 1, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 		}
 	}
 	// A rolled-back generation must not leave even its first rank reserved.
-	err = s.CreateInstances([]*Instance{instance("r", one.ID, 0, group), instance("r", one.ID, 1, group)}, nil)
+	err = s.CreateInstances(t.Context(), []*Instance{instance("r", one.ID, 0, group), instance("r", one.ID, 1, group)}, nil)
 	if err == nil {
 		t.Fatal("duplicate generation committed")
 	}
@@ -183,11 +183,12 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 }
 
 func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
-	t.Run("original grant column", func(t *testing.T) { testNVLinkPreviewUpgrade(t, false) })
-	t.Run("previous snapshot at 259", func(t *testing.T) { testNVLinkPreviewUpgrade(t, true) })
+	t.Run("original grant column", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 0) })
+	t.Run("previous snapshot at 259", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 259) })
+	t.Run("previous snapshot at 265", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 265) })
 }
 
-func testNVLinkPreviewUpgrade(t *testing.T, snapshotAt259 bool) {
+func testNVLinkPreviewUpgrade(t *testing.T, snapshotVersion int) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "preview.db")), &gorm.Config{})
 	if err != nil {
@@ -212,12 +213,12 @@ func testNVLinkPreviewUpgrade(t *testing.T, snapshotAt259 bool) {
 	if err := db.Create(&SchemaMigration{Version: 258, Name: "instance_nvlink_grants"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if snapshotAt259 {
-		if err := migrateDB(db, []migration{{Version: 259, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants}}); err != nil {
+	if snapshotVersion != 0 {
+		if err := migrateDB(db, []migration{{Version: snapshotVersion, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	upgrade := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259), migrationByVersion(t, 265)}
+	upgrade := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259), migrationByVersion(t, 265), migrationByVersion(t, 266), migrationByVersion(t, 267)}
 	for range 2 {
 		if err := migrateDB(db, upgrade); err != nil {
 			t.Fatal(err)
@@ -240,7 +241,7 @@ func testNVLinkPreviewUpgrade(t *testing.T, snapshotAt259 bool) {
 	if err := db.Order("id").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 2 || !rows[0].NVLinkGrantActive || rows[1].NVLinkGrantActive || !rows[1].GPUCleanupConfirmed {
+	if len(rows) != 2 || rows[0].TenantID != DefaultTenantID || rows[1].TenantID != DefaultTenantID || !rows[0].NVLinkGrantActive || rows[1].NVLinkGrantActive || !rows[1].GPUCleanupConfirmed {
 		t.Fatalf("unexpected grant state after migration: %+v", rows)
 	}
 	spec, err := rows[0].DesiredState()

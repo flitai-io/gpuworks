@@ -268,7 +268,7 @@ func nvlinkNamespaceArgs(template, own []string) ([]string, error) {
 			}
 			host[flag] = true
 		case "--privileged", "--device", "--device-cgroup-rule", "--gpus", "--runtime":
-			if value, stated := inlineDockerOptionValue(arg); flag == "--privileged" && stated && value == "false" {
+			if value, stated := writtenOptionValue(arg); flag == "--privileged" && stated && value == "false" {
 				continue
 			}
 			return nil, messages.NewProductError(messages.ErrorPDNVLinkDeviceOverride, flag+" overrides the exclusive NVLink device grant", map[string]any{"flag": flag})

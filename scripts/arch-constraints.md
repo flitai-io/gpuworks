@@ -706,6 +706,7 @@ ADR 0099 第 3 步的第一组（部署、`DeletedDeployment`、实例与它们�
 - `instance_model_files.go` `InstanceModelFiles`（c）：列表快照与诊断读实例的模型读取。
 - `instance_model_files.go` `liveReads`（c）：模型文件与存储是否在用：读所有活的实例的模型读取。
 - `instance_model_files.go` `touchInstanceModelFiles`（c）：agent 上报后刷新实例读取的模型文件的使用时间。
+- `instance_nvlink.go` `checkNVLinkGrant`（c）：调度时检查同一物理节点上所有租户的显卡预留，避免重复分配。
 - `instance_progress.go` `ApplyInstanceProgress`（c）：agent 上报的下载进度。
 - `instance_runtime_failure.go` `AddFailurePeers`（c）：controller 写多机实例失败时的同组输出。
 - `instance_runtime_failure.go` `setInstanceState`（c）：controller 按 uuid 改实例状态。

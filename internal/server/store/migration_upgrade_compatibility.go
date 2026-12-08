@@ -37,6 +37,8 @@ func repairableLegacyMigration(m migration, recordedName string) bool {
 		return m.Name == "image_kv_offload" && recordedName == "instance_nvlink_grants"
 	case 259:
 		return m.Name == "container_resource_limits" && recordedName == "instance_nvlink_grant_snapshot"
+	case 265:
+		return m.Name == "deployment_tenants" && recordedName == "instance_nvlink_grant_snapshot"
 	}
 	return false
 }
