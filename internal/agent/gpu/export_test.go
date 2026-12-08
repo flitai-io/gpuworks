@@ -15,6 +15,14 @@ import (
 // public Engine with a real prober without adding test setters to production.
 func CapturedKunlunForTest(t *testing.T, missingXDR bool, cancelAtXDR func()) *KunlunProber {
 	t.Helper()
+	return capturedKunlun(t, missingXDR, cancelAtXDR, false)
+}
+func SimulatedKunlunOAMForTest(t *testing.T) *KunlunProber {
+	t.Helper()
+	return capturedKunlun(t, false, nil, true)
+}
+func capturedKunlun(t *testing.T, missingXDR bool, cancelAtXDR func(), oam bool) *KunlunProber {
+	t.Helper()
 	read := func(name string) []byte {
 		t.Helper()
 		b, err := os.ReadFile("testdata/" + name)
@@ -23,7 +31,10 @@ func CapturedKunlunForTest(t *testing.T, missingXDR bool, cancelAtXDR func()) *K
 		}
 		return b
 	}
-	xml := read("kunlun-p800-node12-idle-20261028.xml")
+	xml := string(read("kunlun-p800-node12-idle-20261028.xml"))
+	if oam {
+		xml = strings.ReplaceAll(xml, "<product_name>P800 PCIe</product_name>", "<product_name>P800 OAM</product_name>")
+	}
 	var fs struct {
 		PCI map[string]string `json:"pci"`
 	}
@@ -39,7 +50,7 @@ func CapturedKunlunForTest(t *testing.T, missingXDR bool, cancelAtXDR func()) *K
 	if err := json.Unmarshal(read("kunlun-p800-node12-device-lstat-followup.json"), &dev); err != nil {
 		t.Fatal(err)
 	}
-	p := &KunlunProber{hostRoot: t.TempDir(), platform: func() accelerator.HostRuntime { return accelerator.HostRuntime{OS: "linux", Arch: "amd64"} }, lookPath: func(string) (string, error) { return "/fixture/xpu-smi", nil }, command: func(context.Context, ...string) (string, error) { return string(xml), nil }, readFile: func(path string) ([]byte, error) {
+	p := &KunlunProber{hostRoot: t.TempDir(), platform: func() accelerator.HostRuntime { return accelerator.HostRuntime{OS: "linux", Arch: "amd64"} }, lookPath: func(string) (string, error) { return "/fixture/xpu-smi", nil }, command: func(context.Context, ...string) (string, error) { return xml, nil }, readFile: func(path string) ([]byte, error) {
 		if value, ok := fs.PCI[path]; ok {
 			return []byte(value), nil
 		}

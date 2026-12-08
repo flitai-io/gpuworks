@@ -70,3 +70,10 @@ func PortRailIndex(vendor, name string) (int, bool) {
 	}
 	return index, true
 }
+
+// HostRDMANetDevsEnv names the collective library's per-rank list of required
+// host RDMA netdevs. An empty name means the vendor does not require this list.
+func HostRDMANetDevsEnv(vendor string) string {
+	spec, _ := vendorSpecOf(vendor)
+	return spec.hostRDMANetDevsEnv
+}
