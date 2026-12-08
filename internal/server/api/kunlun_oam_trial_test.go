@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -423,6 +424,23 @@ func TestOAMEditChecksEveryRankBeforeSave(t *testing.T) {
 	if code, msg := putEdit(t, h, before.ID, edit, true); code != 200 {
 		t.Fatalf("valid edit: %d %s", code, msg)
 	}
+}
+
+func TestOAMWrongCardCountOffersDockerLayouts(t *testing.T) {
+	r, req := oamTrial(t, "qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 8, 3, 1, nil)
+	req["placement"] = map[string]any{"gpus": []int{0, 1, 2}}
+	body := []byte(jsonOf(t, req))
+	reply := r.do("POST", "/api/v1/evaluate", body)
+	var result dto.EvaluateResponse
+	if err := json.Unmarshal(reply.Body.Bytes(), &result); err != nil || reply.Code != 200 || result.OK {
+		t.Fatalf("evaluate %d %s", reply.Code, reply.Body)
+	}
+	for _, e := range result.Errors {
+		if e.Field == "placement.gpus" && e.Code == messages.ErrorPlacementGPUCountRejected && fmt.Sprint(e.Params["accepted"]) == "[2 4 8]" {
+			return
+		}
+	}
+	t.Fatalf("missing card-count choices: plan=%+v errors=%+v", result.Plan, result.Errors)
 }
 
 func TestOAMTrialRejectsGlobalRailMissingOnFollower(t *testing.T) {
