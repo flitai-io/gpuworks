@@ -418,6 +418,38 @@ func TestOAMTrialSingleHostAutomaticTP(t *testing.T) {
 	}
 }
 
+func TestOAMEditChecksEveryRankBeforeSave(t *testing.T) {
+	r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 4, 1, nil)
+	body := []byte(jsonOf(t, req))
+	reply := r.do("POST", "/api/v1/deployments", body)
+	if reply.Code != 201 {
+		t.Fatal(reply.Body.String())
+	}
+	rows, err := r.store.ListDeployments()
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("deployments %d: %v", len(rows), err)
+	}
+	before := rows[0]
+	h := &apiHandlers{d: r.deps}
+	draft, _ := getDraft(t, h, before.ID)
+	edit := dto.DeploymentEditRequest{BaseRevision: draft.Revision, Deployment: draft.Deployment}
+	edit.Deployment.ExtraArgs += " --headless"
+	for _, dry := range []bool{true, false} {
+		code, msg := putEdit(t, h, before.ID, edit, dry)
+		if code != 400 || !strings.Contains(msg, "--headless") {
+			t.Fatalf("dry=%v: %d %s", dry, code, msg)
+		}
+	}
+	after, err := r.store.GetDeployment(before.ID)
+	if err != nil || after.ExtraArgs != before.ExtraArgs || after.Placement != before.Placement {
+		t.Fatalf("rejected edit changed deployment: %v", err)
+	}
+	edit.Deployment.ExtraArgs = draft.Deployment.ExtraArgs + " --disable-log-requests"
+	if code, msg := putEdit(t, h, before.ID, edit, true); code != 200 {
+		t.Fatalf("valid edit: %d %s", code, msg)
+	}
+}
+
 func TestOAMWrongCardCountOffersDockerLayouts(t *testing.T) {
 	r, req := oamTrial(t, "qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 8, 3, 1, nil)
 	req["placement"] = map[string]any{"gpus": []int{0, 1, 2}}
