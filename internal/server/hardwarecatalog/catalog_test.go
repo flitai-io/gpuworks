@@ -104,15 +104,18 @@ func TestCatalogIncludesAMDWithoutNVIDIAComputeCapability(t *testing.T) {
 }
 
 func TestKunlunCatalogArchitecture(t *testing.T) {
-	for _, gpu := range List() {
-		if gpu.Name == "Kunlunxin P800 PCIe" {
-			if gpu.Architecture != "KL3" {
-				t.Fatalf("architecture = %q", gpu.Architecture)
-			}
-			return
-		}
+	vendor := accelerator.VendorKunlunxin
+	pcie, ok := LookupByNameOrAliasForVendor(vendor, "P800")
+	if !ok || pcie.Vendor != vendor || pcie.Name != "Kunlunxin P800 PCIe" || pcie.Category != CategoryDomestic || pcie.Architecture != "KL3" || pcie.ArchID != "" {
+		t.Fatalf("generic P800 resolved to %+v, found=%v", pcie, ok)
 	}
-	t.Fatal("Kunlunxin P800 PCIe missing")
+	oam, ok := LookupByNameOrAliasForVendor(vendor, "P800 OAM")
+	if !ok || oam.Vendor != vendor || oam.Name != "Kunlunxin P800 OAM" || oam.Category != CategoryDomestic || oam.Architecture != "KL3" || oam.ArchID != "kl3" {
+		t.Fatalf("P800 OAM resolved to %+v, found=%v", oam, ok)
+	}
+	if detectedKey := ChipKey(vendor, "P800 OAM", "", "kl3"); oam.Key != detectedKey || oam.Key == pcie.Key {
+		t.Fatalf("P800 OAM key = %q, detected = %q, PCIe = %q", oam.Key, detectedKey, pcie.Key)
+	}
 }
 
 func TestCatalogEntriesHaveValidKeysAndMatchFieldInvariants(t *testing.T) {
