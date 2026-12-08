@@ -58,6 +58,17 @@ func newTestChannel(t *testing.T) *testChannel {
 	return c
 }
 
+// The route contracts inspect authorization and body handling. Give them a
+// signed, reachable catalog regardless of which release is live that day.
+func routeContractSources(t *testing.T) OutsideSources {
+	t.Helper()
+	channel := newTestChannel(t)
+	channel.publishImageCatalog([]byte(upstreamManifest))
+	archive, digest := republishedCatalog(t)
+	channel.publishTemplateCatalog(archive, digest, inferencecatalog.PackageSchemaVersion)
+	return channel.sources()
+}
+
 func (c *testChannel) serve(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/")
 	c.mu.Lock()
