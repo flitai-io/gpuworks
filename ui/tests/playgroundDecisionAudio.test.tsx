@@ -484,7 +484,8 @@ test("Legacy undeclared audio model (R4), verbatim State Text/JSON toggle (#7), 
   assert.equal("audio_roles" in bodies[0], false);
 
   // RequestDrawer shows compact <audio_0: ...> placeholder (R7), expands it back to dataURL on Send Request, and uses requestDrawer.presetSaveFailed (#9).
-  await user.click(screen.getByRole("button", { name: "Request JSON" }));
+  const requestButton = screen.getByRole("button", { name: "Request JSON" });
+  await user.click(requestButton);
   assert.ok(await screen.findByText("Full Request JSON"));
   const rawBody = screen.getByRole("textbox", { name: "Raw request body" }) as HTMLTextAreaElement;
   const parsedDrawer = JSON.parse(rawBody.value);
@@ -508,12 +509,12 @@ test("Legacy undeclared audio model (R4), verbatim State Text/JSON toggle (#7), 
   await user.paste(JSON.stringify({ ...parsedDrawer, model: "stale-other-model" }));
   await user.click(screen.getByRole("button", { name: "Send Request" }));
   await waitFor(() => assert.equal(bodies.length, 2));
+  await waitFor(() => assert.ok(document.activeElement === requestButton, "the request drawer has returned focus"));
   assert.equal(bodies[1].model, "legacy-jev");
   assert.deepEqual(bodies[1].audios, ["data:audio/wav;base64,UklGRg=="], "unmodified placeholder expands back to original data URL");
 
   // Switching to text+image model preserves state verbatim across Text <-> JSON without wrapping into {"text": ...} (#7).
-  await user.click(screen.getByRole("combobox", { name: "System One model" }));
-  await user.click(await screen.findByRole("option", { name: "intern-decision-4b" }));
+  await chooseOption(screen.getByRole("combobox", { name: "System One model" }), "intern-decision-4b");
   const textStateBox = await screen.findByRole("textbox", { name: "State" }) as HTMLTextAreaElement;
   assert.equal(textStateBox.value, "42");
   await user.click(screen.getByRole("tab", { name: "JSON" }));
