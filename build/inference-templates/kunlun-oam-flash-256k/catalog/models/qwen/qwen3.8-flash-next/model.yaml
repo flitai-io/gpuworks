@@ -1,0 +1,79 @@
+model_id: qwen/qwen3.8-flash-next
+source: user
+display_title: Qwen3.8-Flash-Next
+input_modalities: [text, image, video]
+specs:
+- name: kunlun-oam-tp8-dense-mtp3-256k
+  display_name_zh_cn: P800 OAM · 单机八卡 · dense-mtp3 · 256K
+  display_name_en: P800 OAM · single-node TP8 · dense-mtp3 · 256K
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-q38flash-256k
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next
+        revision: de4b8e4d43b917e7706784d8bb445c9af86a3540
+  weight_bytes: 360000192888
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.runtime_driver != "docker":
+              return reject("requires Docker on the OAM node")
+          if gpu.nnodes != 1 or gpu.count != 8 or gpu.min_memory_gib < 95:
+              return reject("requires one node with eight 96 GiB P800 OAM cards")
+          if gpu.tensor_parallel not in [0, 8] or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires TP8, PP1 and DP1")
+          return {"TP_SIZE": 8}
+  shm_bytes: 17179869184
+  start_timeout_sec: 900
+  entrypoint: [/opt/vllm025-venv/bin/vllm, serve]
+  args:
+  - "--tensor-parallel-size"
+  - "8"
+  - "--dtype"
+  - "float16"
+  - "--max-model-len"
+  - "262144"
+  - "--gpu-memory-utilization"
+  - "0.9"
+  - "--max-num-seqs"
+  - "128"
+  - "--max-num-batched-tokens"
+  - "16384"
+  - "--kv-cache-dtype"
+  - "auto"
+  - "--limit-mm-per-prompt"
+  - "{\"image\":16,\"video\":4}"
+  - "--enable-prefix-caching"
+  - "--enable-prompt-tokens-details"
+  - "--enable-per-request-metrics"
+  - "--enable-auto-tool-choice"
+  - "--reasoning-parser"
+  - "qwen3"
+  - "--tool-call-parser"
+  - "qwen3_coder"
+  - "--trust-remote-code"
+  - "--speculative-config"
+  - "{\"method\":\"mtp\",\"num_speculative_tokens\":3}"
+  - "--distributed-executor-backend"
+  - "mp"
+  env:
+    Q38_DISABLE_QSA: '1'
+    Q38_NATIVE_NORM: '0'
+    Q38_GDN_FUSED: '1'
+    Q38_RS_RENORM: '1'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
