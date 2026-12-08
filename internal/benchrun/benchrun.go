@@ -174,7 +174,7 @@ func (e *execution) pointDataset(index int, point *search.Point) dataset.Config 
 	return e.dc
 }
 
-func (e *execution) requests(dc dataset.Config, n int) ([]loadgen.Request, error) {
+func (e *execution) requests(ctx context.Context, dc dataset.Config, n int) ([]loadgen.Request, error) {
 	if err := ValidateAllocation(dc, n); err != nil {
 		return nil, err
 	}
@@ -188,6 +188,13 @@ func (e *execution) requests(dc dataset.Config, n int) ([]loadgen.Request, error
 		messages := make([]loadgen.Message, len(sample.Messages))
 		for j, m := range sample.Messages {
 			messages[j] = loadgen.Message{Role: m.Role, Content: m.Content}
+		}
+		if dc.Kind == "random" && len(messages) == 1 {
+			text, err := e.tok.FitChat(ctx, messages[0].Content, dc.InputTokens)
+			if err != nil {
+				return nil, err
+			}
+			messages[0].Content = text
 		}
 		followUps := make([]loadgen.Message, len(sample.FollowUps))
 		for j, m := range sample.FollowUps {
@@ -230,7 +237,7 @@ func (e *execution) point(ctx context.Context, index int, point *search.Point, p
 	if err != nil {
 		return search.Observation{}, err
 	}
-	reqs, err := e.requests(dc, n)
+	reqs, err := e.requests(ctx, dc, n)
 	if err != nil {
 		return search.Observation{}, err
 	}
