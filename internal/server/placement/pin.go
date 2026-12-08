@@ -22,11 +22,14 @@ func PinCount(source string, count int, reason string) (string, error) {
 	if strings.TrimSpace(source) == "" {
 		return "def resolve(gpu):\n" + guard("    ") + "    return {}\n", nil
 	}
-	if err := validateProgram(source); err != nil {
+	if len(source) > MaxSourceBytes {
+		return "", fmt.Errorf("placement resolver source exceeds %d bytes", MaxSourceBytes)
+	}
+	file, err := new(syntax.FileOptions).Parse("placement.star", source, 0)
+	if err != nil {
 		return "", err
 	}
-	file, err := syntax.LegacyFileOptions().Parse("placement.star", source, 0)
-	if err != nil {
+	if err := validateFile(file, &LaunchFields{}); err != nil {
 		return "", err
 	}
 	definition := file.Stmts[0].(*syntax.DefStmt)

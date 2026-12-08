@@ -25,7 +25,10 @@
       "--enable-prompt-tokens-details",
       "--enable-per-request-metrics",
       "--gpu-memory-utilization",
-      "0.9"
+      "0.9",
+      "--max-num-seqs",
+      "256",
+      "--enforce-eager"
     ],
     "env": {
       "GLOO_SOCKET_IFNAME": "lo",
@@ -41,7 +44,9 @@
     "reverse_params": {
       "enable_cache_report": true,
       "enable_request_metrics": true,
-      "gpu_memory_utilization": 0.9
+      "enforce_eager": true,
+      "gpu_memory_utilization": 0.9,
+      "max_num_seqs": 256
     },
     "reverse_residual": [
       "--served-model-name",

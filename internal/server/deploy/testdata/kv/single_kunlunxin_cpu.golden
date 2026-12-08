@@ -30,7 +30,10 @@
       "--kv-offloading-size",
       "8",
       "--kv-offloading-backend",
-      "native"
+      "native",
+      "--max-num-seqs",
+      "256",
+      "--enforce-eager"
     ],
     "env": {
       "GLOO_SOCKET_IFNAME": "lo",
@@ -46,8 +49,10 @@
     "reverse_params": {
       "enable_cache_report": true,
       "enable_request_metrics": true,
+      "enforce_eager": true,
       "gpu_memory_utilization": 0.9,
-      "kv_offloading_size": 8
+      "kv_offloading_size": 8,
+      "max_num_seqs": 256
     },
     "reverse_residual": [
       "--served-model-name",

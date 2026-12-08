@@ -613,7 +613,7 @@ specs:
   weight_bytes: 1519209243
   gpus:
     vendor: kunlunxin
-    name: ^(Kunlunxin )?P800 PCIe$
+    name: ^(Kunlunxin )?P800 (PCIe|OAM)$
   entrypoint:
   - /opt/vllm025-venv/bin/vllm
   - serve
@@ -628,10 +628,19 @@ specs:
   - '256'
   - --gpu-memory-utilization
   - '0.7'
-  - --enforce-eager
+  - --compilation-config
+  - |-
+    {
+      "mode": 3,
+      "cudagraph_mode": "PIECEWISE",
+      "backend": "eager",
+      "cudagraph_capture_sizes": [1],
+      "pass_config": {"fuse_norm_quant": false, "fuse_act_quant": false}
+    }
   - --enable-chunked-prefill
   - --no-enable-prefix-caching
   env:
+    VLLM_USE_V2_MODEL_RUNNER: '0'
     BKCL_CHECK_AW: '0'
     CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
   placement:
@@ -639,7 +648,7 @@ specs:
     resolver: |
       def resolve(gpu):
           if gpu.min_memory_gib < 90: return reject("requires 96 GiB P800 cards")
-          if gpu.count != 1: return reject("this profile requires one whole P800 GPU")
+          if gpu.nnodes != 1 or gpu.count != 1: return reject("this profile requires one whole P800 GPU on a single node")
           return {"LOCAL_VISIBLE_DEVICES": "0"}
   api:
     health_endpoint: /health

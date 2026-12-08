@@ -4399,3 +4399,108 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+- name: fp8-vllm-kunlun-oam-qwen4-single-card
+  display_name_zh_cn: P800 OAM · 单卡 · MTP3 · 自动上下文（试验）
+  display_name_en: P800 OAM · 1 GPU · MTP3 · auto context (trial)
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2
+  performance_tradeoffs:
+  - param: --max-num-seqs
+    reason: hardware_plugin_requires
+    detail_en: The r2 request graph supports a single active sequence. Concurrent requests queue.
+    detail_zh: r2 的请求图只支持一个活跃序列，其余并发请求需要排队。
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 7e689cc8aa1658cac9c3186dacd502852f312385
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 4b9b611fcf2de6533970ecb8f950b719648b5053
+  weight_bytes: 60183664954
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  entrypoint:
+  - /opt/vllm025-venv/bin/vllm
+  - serve
+  args:
+  - --dtype
+  - float16
+  - --language-model-only
+  - --max-model-len
+  - auto
+  - --tokenizer
+  - ${MODEL_PATH}/tokenizer-compat
+  - --max-num-seqs
+  - '1'
+  - --gpu-memory-utilization
+  - '0.9'
+  # Keep request-dependent PLE lookups and state updates outside graph replay.
+  - --compilation-config
+  - >-
+    {
+      "mode": 3,
+      "cudagraph_mode": "PIECEWISE",
+      "backend": "eager",
+      "cudagraph_capture_sizes": [1, 4],
+      "pass_config": {
+        "fuse_norm_quant": false,
+        "fuse_act_quant": false
+      },
+      "splitting_ops": [
+        "vllm::unified_attention_with_output",
+        "vllm::unified_mla_attention_with_output",
+        "vllm::mamba_mixer2",
+        "vllm::mamba_mixer",
+        "vllm::short_conv",
+        "vllm::linear_attention",
+        "vllm::plamo2_mamba_mixer",
+        "vllm::qwen_gdn_attention_core",
+        "vllm::gdn_attention_core_xpu",
+        "vllm::olmo_hybrid_gdn_full_forward",
+        "vllm::kda_attention",
+        "vllm::sparse_attn_indexer",
+        "vllm::rocm_aiter_sparse_attn_indexer",
+        "vllm::deepseek_v4_attention",
+        "vllm::hpc_rope_norm_forward",
+        "vllm::unified_kv_cache_update",
+        "vllm::unified_mla_kv_cache_update",
+        "vllm::gdn_attention_core",
+        "vllm::qwen4_exp_ple_short_conv",
+        "gpuworks_q4::ple_host_lookup",
+        "gpuworks_q4::ple_request"
+      ]
+    }
+  - --no-async-scheduling
+  - --block-size
+  - '32'
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3}'
+  env:
+    GPUWORKS_QWEN4_MTP_FP16: '1'
+    BKCL_CHECK_AW: '0'
+    VLLM_USE_V2_MODEL_RUNNER: '0'
+    Q38_DISABLE_QSA: '1'
+    GPUWORKS_QWEN4_BLOCK_FP16: '1'
+    GPUWORKS_QWEN4_KL_LINEAR_FP16: '1'
+    GPUWORKS_QWEN4_GRAPH_ONE_REQUEST: '1'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.runtime_driver != "docker": return reject("requires Docker")
+          if gpu.min_memory_gib < 95: return reject("requires 96 GiB P800 OAM cards")
+          if gpu.data_parallel != 1: return reject("requires engine DP1")
+          cards = gpu.count
+          if gpu.nnodes != 1: return reject("select one node")
+          if cards != 1 or gpu.pipeline_parallel != 1 or gpu.tensor_parallel not in [0, 1]: return reject("select one GPU with TP1 and PP1")
+          return {}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

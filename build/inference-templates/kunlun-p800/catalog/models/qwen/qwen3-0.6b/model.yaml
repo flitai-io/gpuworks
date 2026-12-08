@@ -30,7 +30,7 @@ specs:
   weight_bytes: 1519209243
   gpus:
     vendor: kunlunxin
-    name: ^P800 PCIe$
+    name: ^P800 (PCIe|OAM)$
   entrypoint:
   - /opt/vllm025-venv/bin/vllm
   - serve

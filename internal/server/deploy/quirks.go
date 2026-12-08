@@ -97,6 +97,41 @@ var quirks = []quirk{
 			b.injectKV("--dtype", "float16")
 		},
 	},
+	{
+		name:  "kunlun-vllm-safe-defaults",
+		match: func(p Params) bool { return vendorIs(p, accelerator.VendorKunlunxin) },
+		apply: kunlunVLLMDefaults,
+	},
+}
+
+// In the P800 XRE 5.0.21.46 r1 runner, the default 1024-sequence
+// warmup can fail even in eager mode. Separately, the default graph can
+// replay incorrect tokens. Leave an operator's graph or eager choice intact.
+func kunlunVLLMDefaults(b *builder, p Params, _ map[string]string) {
+	if !b.blocked["--max-num-seqs"] && !b.blocked["--max_num_seqs"] {
+		limit := 256
+		// vLLM requires at least one token per sequence in a batch.
+		for _, layer := range [][]string{p.ExtraArgs, p.TemplateArgs, b.args()} {
+			if raw, ok := LaunchFlag(normalizedFlags(layer), "--max-num-batched-tokens"); ok {
+				if budget, err := strconv.Atoi(raw); err == nil && budget > 0 {
+					limit = min(limit, budget)
+				}
+				break
+			}
+		}
+		b.injectDictionary("max_num_seqs", limit)
+	}
+	if p.Quick.EnforceEager != nil {
+		return
+	}
+	for name := range b.blocked {
+		root, _, _ := strings.Cut(strings.ReplaceAll(name, "_", "-"), ".")
+		switch root {
+		case "--compilation-config", "-cc", "--enforce-eager", "--no-enforce-eager":
+			return
+		}
+	}
+	b.injectDictionary("enforce_eager", true)
 }
 
 func applyQuirks(b *builder, p Params, env map[string]string) {

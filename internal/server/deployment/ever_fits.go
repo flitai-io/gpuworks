@@ -209,6 +209,10 @@ func (s *Service) CheckStoredCanEverFit(ctx context.Context, dep *store.Deployme
 // takes is more than the node has.
 func cardCountError(count *planning.CardCountRefusal, node string, reason scheduler.Reason) error {
 	params := map[string]any{"field": count.Field, "requested": count.Requested, "node": node, "node_gpus": count.NodeGPUs, "detail": reason.Params["detail"]}
+	if reason.Code == scheduler.ReasonTPHeadCountNotDivisible {
+		params["detail"] = count.RuleReason
+		params["reason"], params["reason_params"] = reason.Code, reason.Params
+	}
 	if onNode := count.OnNode(); len(onNode) > 0 {
 		params["accepted"] = onNode
 		return productError(messages.ErrorPlacementGPUCountRejected,
