@@ -158,3 +158,19 @@ func TestServerLoggerPreservesRedirectedStderr(t *testing.T) {
 		}
 	}
 }
+
+func TestServerRollingLogKeepsDebugByDefaultAndHonorsExplicitInfo(t *testing.T) {
+	for _, level := range []string{"", "info"} {
+		t.Run("level="+level, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "gpuworks-server.log")
+			log, closeLog := serverLogger(path, selfinstall.DefaultLogMaxSize, selfinstall.DefaultLogKeep, parseLogLevel(level))
+			log.Info("control")
+			log.Debug("debug detail")
+			closeLog()
+			data, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(data), "msg=control") || strings.Contains(string(data), `level=DEBUG msg="debug detail"`) != (level == "") {
+				t.Fatalf("log with level %q = %q, err = %v", level, data, err)
+			}
+		})
+	}
+}

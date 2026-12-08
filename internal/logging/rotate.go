@@ -255,10 +255,10 @@ func rotatedName(path string, generation int) string {
 
 // FileOptions configures NewLogger.
 type FileOptions struct {
-	Path     string // empty = stderr only
-	MaxBytes int64  // rotation size, DefaultRotation when zero
-	Keep     int    // retained generations
-	Level    slog.Level
+	Path     string       // empty = stderr only
+	MaxBytes int64        // rotation size, DefaultRotation when zero
+	Keep     int          // retained generations
+	Level    slog.Leveler // nil keeps DEBUG in the file and INFO on stderr
 	// FileOnly writes records to the file alone, not also to stderr: for a
 	// stderr that is itself a file nothing rotates (a launchd job's
 	// StandardErrorPath), where a copy of every record only fills the disk.
@@ -295,11 +295,10 @@ const (
 	StderrStallSite = "log output to stderr"
 )
 
-// NewLogger returns a logger that writes every record to stderr (so
-// systemd/journald and console runs keep working) and, when Path is set, to
-// that rotating file (FileOnly drops the stderr copy). A file that cannot be
-// opened degrades to base with a warning rather than failing startup — losing
-// logs must not stop the process.
+// NewLogger writes to the rotating file and, unless FileOnly is set, to stderr.
+// By default the file includes debug records and stderr starts at info.
+// An explicit Level applies to both. If the file cannot open, it warns and
+// falls back to base so startup can proceed.
 //
 // Neither output is written by the goroutine that logs: each has a bounded
 // queue and its own writing goroutine (queuedWriter), so storage that stops
@@ -357,7 +356,7 @@ func newLogger(base *slog.Logger, opts FileOptions) (*slog.Logger, func(), []*qu
 	}
 	// Once the closer has run, a record goes straight to stderr.
 	sink := &queuedOutput{queues: out, fallback: os.Stderr}
-	h := urgentHandler{Handler: slog.NewTextHandler(sink, &slog.HandlerOptions{Level: opts.Level}), queues: queues}
+	h := urgentHandler{Handler: newFileHandler(sink, file, opts.Level), queues: queues}
 	return slog.New(h), func() {
 		sink.close()
 		for _, q := range queues {

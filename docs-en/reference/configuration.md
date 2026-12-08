@@ -36,7 +36,7 @@ log:
   file: /opt/gpuworks/server/logs/gpuworks-server.log
   max_size: 10MB
   keep: 20
-  level: info              # debug / info / warn / error
+  # level: info            # debug / info / warn / error
 trusted_proxies: [127.0.0.1/32, "::1/128"]
 metrics_retention: 72h
 session_idle_timeout: 24h  # Management session idle timeout
@@ -58,8 +58,8 @@ auth:
 | `listen.agent` | Same as console | Persistent agent connections, installation script, and agent downloads; installation commands point here | Same as above |
 | `listen.gateway` | Same as console | OpenAI-compatible `/v1` | Same as above |
 | `data_dir` | `./data` | Database, master.key, metrics and log stores, inference catalog packages, and more | `--data` (the database path can also use `--db`) |
-| `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`, 10MB, 20 | File and rotation settings for the service's own logs (`max_size` uses KB/MB/GB in powers of 1024); empty entries use their defaults | `--log-file`, `--log-max-size`, `--log-keep` |
-| `log.level` | info | Log level: `debug` / `info` / `warn` / `error`; other values use info | `--log-level` |
+| `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`, 10MB, 20 | File and rotation settings for the service's own logs (`max_size` uses KB/MB/GB in powers of 1024); empty entries use their defaults. The default keeps the current file and 20 archives. The available history depends on how quickly the log grows | `--log-file`, `--log-max-size`, `--log-keep` |
+| `log.level` | File: debug, stderr: info | An explicit `debug`, `info`, `warn`, or `error` sets the threshold on both outputs. Other values use info. | `--log-level` |
 | `log.stall_report_after` | 3s | When a log write or a store operation waits longer than this, every goroutine's stack is recorded as a stall report (`<data>/diagnostics/stalls/`); `0` turns the reports off. See [Troubleshooting](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈) | `--stall-report-after` |
 | `trusted_proxies` | Empty (install writes `127.0.0.1/32, ::1/128`) | Proxies allowed to supply `X-Forwarded-For` / `-Host` / `-Proto` / `-Port`; while exposure (`gpuworks expose`) is enabled, connections from the local host are also trusted and need not be listed ([ADR 0049](../adr/0049-expose-trusts-same-host-connector.md)) | `--trusted-proxies` |
 | `proxy_protocol_from` | Empty | Source addresses that layer-4 entries (HAProxy `mode tcp` with `send-proxy-v2`, cloud network load balancers) connect to the server from, a list of IPs or CIDRs. A connection from these addresses must begin with a PROXY protocol v1/v2 header, and the server records the client as the header's source (login throttle, access log, node source address); a connection without the header is closed. A header from any other address is also closed, with a warning. Loopback, the unspecified address and the all-addresses range cannot be listed; this host's own commands reach the server over loopback and need no header. Independent of `trusted_proxies`; an unusable list keeps the server from starting, and changes take effect after a restart. See [Deploy in Production](../how-to/deploy-production.md#四层入口haproxy-tcp-模式) and [ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md) | `--proxy-protocol-from` |
@@ -379,7 +379,7 @@ and udocker-bundle are only needed to temporarily override values in the file.
 | `GPUWORKS_CONNECT_MODE` | `agent_dial` | `agent_dial` (the agent connects outbound) or `server_dial` (the server connects directly to the agent's `--listen` port) | `agent run`, `upgrade`; `install.sh` |
 | `GPUWORKS_SERVER_DIAL_LISTEN` | `0.0.0.0:18800` | Agent listen address in `server_dial` mode (`host:port` or `:port`); only relevant in `server_dial` mode. Existing nodes retain their recorded listen addresses when the default changes | Same as above |
 | `GPUWORKS_DCGM` | `off` | Optional DCGM SM utilization probe: when set to `auto` (case-insensitive), adds one `dcgmi dmon` call per collection cycle if `dcgmi` is on PATH; other values (including `off`) leave it disabled | `agent run` (`--dcgm`) |
-| `GPUWORKS_LOG_LEVEL` | `info` | Agent log level; only the exact values `debug` and `warn` are recognized; all other values (including `info` and `error`) use info. Logs are written to stderr and `<state>/agent.log` | All `gpuworks-agent` subcommands |
+| `GPUWORKS_LOG_LEVEL` | File: debug, stderr: info | In `run`, the local log retains debug records by default. An explicit value filters both outputs: `debug` and `warn` select those levels, other nonempty values select info. | All `gpuworks-agent` subcommands |
 | `GPUWORKS_RUNTIME_MOUNT_ROOT` | `<state>` for the docker driver; `<state>/runtime-mounts` for other drivers | Root directory of runtime assets that the agent exposes as container bind-mount sources (assets, pre-start, dgpu, overlays, kv-disk); can also be supplied by `MOUNT_ROOT` in the configuration file | `agent run`; `install.sh` (`--mount-root`) writes it to the configuration file |
 | `GPUWORKS_UDOCKER_LAUNCHER` | `runveil` | Container launcher for runveil nodes: by default, the agent directly invokes the embedded patched PRoot, and the node does not need Python; `udocker` (case-insensitive) restores the udocker CLI launcher (requires python3 ≥ 3.6). Both launchers use the native implementation for image pulls, imports, and creation | runveil driver |
 | `GPUWORKS_UDOCKER_DISABLE_NATIVE` (boolean) | Off | When enabled, uses the udocker CLI for image pulls, imports, and creation (requires python3), solely as an explicit fallback for images unsupported by the native implementation (such as schema1 manifests); native failures do not trigger automatic fallback | runveil driver |
@@ -428,7 +428,7 @@ The following names appear in the code but are not user-configurable settings. D
 - `__GPUWORKS_AGENT_PROCESS_OK__`, `__GPUWORKS_AGENT_PROCESS_WARN__`: Marker strings in the output of verification commands after SSH installation on a cloud provider; they are not environment variables.
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
-<!-- translation-source-sha256: bb06340d8e5e9030b82bce2423fa94deda1d555b7897bd1ba02028796a256692 ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: 87e0887adae84301dc89b08841387fa15ac59ba5945b441f236e1a7ff197aaf5 ## Server Configuration File server.yaml -->
 <!-- translation-source-sha256: 64cd34d2a99b76606a52f12c1fa8fa9543c3df04c71c15c1253e4254941bdd6a ### Management Sessions -->
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
 <!-- translation-source-sha256: 0f9cebe5ca9c73fa634534ea356eeaa3ac27791558b3b42a9065ce31a744e7bc ### Listen Rules -->
@@ -442,9 +442,9 @@ The following names appear in the code but are not user-configurable settings. D
 <!-- translation-source-sha256: 4700eefb151c9a99fec158543dee215422bdfcc3888626c4bf4ddf25b9b1fbdc ## Deployment Policy -->
 <!-- translation-source-sha256: dd1c8bdea1a1f23efe84c9a19f0895de256ca1f7e281acec08d9a61a2360d2f5 ## Environment Variables -->
 <!-- translation-source-sha256: dc0e19553fae3ed8665f11f3ad1c9e8cc98f2fcfd27d721f9e64741dcc36b834 ### Variables Read by the Server -->
-<!-- translation-source-sha256: 4f2f126bbf1cb3b480ad22f8383f9c389cb71bd49839b4d77d338b2ae1208a76 ### Agent Environment Variables -->
+<!-- translation-source-sha256: c3abc2f65f9b201bb505d3db4b8d92cbadf92aa424c44a16bdddc8577aafa749 ### Agent Environment Variables -->
 <!-- translation-source-sha256: e83b889545bc781db014647c1a2ef31619ef878e35a88640148bcdad938b8807 ### Other General-Purpose Variables Read -->
 <!-- translation-source-sha256: eb148b0c641c2132abcda95d460feb5369ebeaf448231429ca82ef7abf4cfef1 ### Variables for Testing and Development Only -->
 <!-- translation-source-sha256: 2ffcca8478f313bc1166e7cc2552185fd88d3151cdff23b5c107d5e570d4a9df ### Internal Implementation Details -->
-<!-- translation-localized-code-block: 16f32ca36dcdf43dabc0be776f4af0a738b9625b46aa9375c7d4458d2e71c879 7d285066e7bde1e16973225f5a188341cb62b1b1e9224d6a380efb934e67dd0c Reviewed the auth example comments (local_password, external.provision); keys and values unchanged. -->
+<!-- translation-localized-code-block: e20a43c36df0f3f8a9a778076cf16b4ed41e64ff22a29a2fb28bd107fdaa4bf1 9db7581b7aa30a8feae63725bf1f077b949bb4b1c8b3c79d026440c650e5c3ca -->
 <!-- translation-localized-code-block: 2a636013886e3274f9549d011376c48f05c387773ed46b7bf2ba8e5018147ee9 dcf0c95e55438a724e2ae70bef18a40f8ba32a257bab9f5a81a715cb374fc0e3 Reviewed the comments of the plugins example, including max_down_grace; keys and values unchanged. -->

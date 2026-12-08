@@ -196,7 +196,8 @@ While a node is disconnected from the server (a server restart or upgrade, a net
 
 ### The server's and agent's own logs
 
-- **What reaches the Logs page**: the server and the agent send only records at warn and above to the log center; info and below go only to their log files (the server's `logs/gpuworks-server.log`, the agent's `<state>/agent.log`).
+- **Diagnose an earlier failure.** In **Settings → Diagnostics → Collect diagnostics**, choose the time range and affected deployment or nodes. The bundle includes matching retained lines from the server and reachable agents, including debug records, without starting a capture session. Instance logs include the levels the engine emitted. Raw gateway request and response bodies require an explicit capture for that deployment.
+- The server and each agent rotate local logs by size, with no fixed retention period. The default rotation threshold is 10 MiB. The server keeps the current file and 20 archives (about 210 MiB at capacity). Each agent keeps the current file and one archive (about 20 MiB per node at capacity). An individual record larger than the threshold is written in full. All levels in each local log share its capacity. When the files fill up, rotation removes the oldest records. Faster writes leave a shorter history. File writes are queued and repeated records are throttled. By default stderr starts at info and the log center at warn. An explicit log level applies to the file and stderr.
 - **Repeated records are compressed**: at most 10 records of one kind are written per 30 seconds (debug records are suppressed only when identical, at most 50 per 30 seconds); the rest are counted. When the window ends, one
   `suppressed similar log messages` record follows, carrying the suppressed message (`message`), the count (`suppressed`) and the window (`since`, `window`).
   Records are of one kind when their level, message and the logger's own fields match; the server also tells them apart by error code, reason, request method, path and status, the agent by error code and reason. With more than 4096 kinds active at once, a new kind counts by its message alone.
@@ -252,6 +253,6 @@ For startup methods without automatic injection, reasons multi-GPU logs may stil
 <!-- translation-source-sha256: 7d5e2242c0ef91ec54ea427f20d7ba12e20e07cfaa81e7b560b10e8211a2476e ### Missing Requests or Data -->
 <!-- translation-source-sha256: 20f57df85784d9abef676e890be3828bbb9ee6110699342e44023e5a6e88dcca ## 3. View Instance Events and Live Logs -->
 <!-- translation-source-sha256: d2ffb34ff581b92d76de436caf9b1a862e414904a40536cf5996749228dfaf92 ## 4. Search on the Logs Page -->
-<!-- translation-source-sha256: db212308b5b95188dc2d3ec72c2905f359d657cf24e11aa6b31ebdd04d01d37f ### The server's and agent's own logs -->
+<!-- translation-source-sha256: ec7f86090d4c7da44ca9067aa01b863abb9c76fffc74226761db6ae7dcff99fa ### The server's and agent's own logs -->
 <!-- translation-source-sha256: c211db93161389e5f2f71e582de41220fa702701cfc1b261a6da9b8dcf80c238 ### Temporarily Capture Debug Logs and Raw Requests -->
 <!-- translation-source-sha256: df7a1348374cbacf29af3e4695ef25df770b7074163d166ea8a5c53d5cdc65db ## Set the Engine Log Level -->

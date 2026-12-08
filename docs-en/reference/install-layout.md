@@ -9,7 +9,7 @@ Use this page to look up the defaults, directory and file permissions, credentia
 | Installation directory | `/opt/gpuworks/server`; on macOS, `~/gpuworks/server` (the home directory of the user who performs the installation, or of `SUDO_USER` under `sudo`) |
 | Listen address | `<default-route-interface-IP>:8800` |
 | Data directory | `<dir>/data` |
-| Logs | `<dir>/logs/gpuworks-server.log`, 10 MB × 20 rotations |
+| Logs | `<dir>/logs/gpuworks-server.log`, 10 MiB rotation threshold, current file and 20 archives |
 | Backups | `<dir>/backups`, retaining the latest 3 sets |
 | Service | systemd unit `gpuworks.service`, running as system user `gpuworks`; on macOS, no service is registered by default and the server runs as a nohup background process (`serve --supervise`); only `--autostart` writes the launch daemon `/Library/LaunchDaemons/ai.gpuworks.server.plist`, running as the user who performs the installation |
 | Trusted proxies | `127.0.0.1/32,::1/128` |
@@ -196,7 +196,7 @@ On macOS, the systemd unit's equivalent is the launch daemon `/Library/LaunchDae
 
 ## Logs and Rotation
 
-The server writes to both stderr and `<dir>/logs/gpuworks-server.log`. Logs rotate at 10 MB and retain 20 rotations (adjustable through install's `--log-max-size` / `--log-keep`; when running `serve` directly, use `--log-file`, with an empty string to write only to stderr). Rotation is implemented natively and does not depend on logrotate. In systemd deployments, `journalctl -u gpuworks` shows the same output.
+By default the server writes debug and above to `<dir>/logs/gpuworks-server.log` and info and above to stderr (the systemd journal for a systemd service). Logs rotate by size. The default rotation threshold is 10 MiB, with the current file and 20 archives retained. Both `install` and `serve` accept `--log-max-size` and `--log-keep` to control capacity. Upgrades preserve existing capacity settings in `server.yaml`. Rotation is built in.
 
 In launchd deployments, the file receiving stderr has no rotation mechanism. When the server detects that stderr is a regular file, it writes normal logs only to the rotating log file (see the previous section). If the log directory is not writable, it falls back to stderr without preventing startup.
 
@@ -237,7 +237,7 @@ UDOCKER_BUNDLE=
 - When the installation script, SSH wizard preflight checks, or out-of-band recovery need to identify the server or token associated with an agent on a host, they read this file (and read the older agent's command line only if the file is missing). For the design rationale, see [ADR 0051](../adr/0051-agent-launch-configuration-file.md).
 
 <!-- translation-source-sha256: 79c5127eb69f9f1057bb34d2ed7802355cab37fbe8b5d7b1bc5cd02aa4bce0d4 # Control Plane Installation Layout -->
-<!-- translation-source-sha256: 81aa1d8e680d1990ee0b0ac22653cff0d49bf6d712aa6ed313dd2025b4e5755b ## Defaults -->
+<!-- translation-source-sha256: 8368ec5cf8e60969eb1ad1dda8d217200339f5bd8a92776f9b5654bba8a99b77 ## Defaults -->
 <!-- translation-source-sha256: 6c15e754e6324c24d4ef29895e47c2a969ee462b8c645ca90c5d6f6a5e9ad6d7 ## Directory Layout -->
 <!-- translation-source-sha256: e76b4ecd2d7749abab3b9cc29338ba4de71d0fcc6c06c0da1bf9b083129a2328 ### Control Plane Installed in the Agent's Shared Root -->
 <!-- translation-source-sha256: ac9d8e4cdb7a8e91c0afd9328ddbdacacd2efc87baa439b47f7b203237e3508c ## Permission Model -->
@@ -246,7 +246,7 @@ UDOCKER_BUNDLE=
 <!-- translation-source-sha256: 201b726c4415c916f0c23b4d2852ba5a9043c0b11b973564e85eaf2917911a0b ## systemd Unit -->
 <!-- translation-source-sha256: 9e299898626f679ce3525b0c8b233af42dc19771fbd9992fa6e108fa99ed92e2 ## launchd plist (macOS) -->
 <!-- translation-source-sha256: a9dc8d33098e5989232445929304f1d9ed017c08453cbcb18e2d971a43b0be12 ## Health Checks and Backups -->
-<!-- translation-source-sha256: c669e1bc87948b3799b28d392546a6c210eb15272e40220e1eed4fa4613c1bf8 ## Logs and Rotation -->
+<!-- translation-source-sha256: 18790b57b973bccec730aee3a10ee8341a0ea3a0850d701aa04ee3c159771f14 ## Logs and Rotation -->
 <!-- translation-source-sha256: d8bd9f7b2259ad221d5a309b17db9227de9804409a8f53e4acbe5f514aa5c258 ## Agent Configuration File -->
 <!-- translation-localized-code-block: cf0228b7f6dd01a33d1c0533f369be665aca051a5cd6897ffbf9ee07afc42ce0 63316e0dc2128d8d692b7aa4ea5e28a81d5c9405afd4799c5c37297248c76b5a Reviewed localization of the directory annotations, including the plugins/ and server.lock lines; paths unchanged. -->
 <!-- translation-localized-code-block: 0a0c78856b3bcc2f70519eaf27daec112ac8a20c1388e0ac5809fef7c3958d06 5126a8bc98f3780a7a6b25daeaa58a61a8cacb4075ece9e6bf89f05f91ec4fd7 Translate explanatory node-token placeholder -->

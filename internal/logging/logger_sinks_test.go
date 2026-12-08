@@ -112,3 +112,58 @@ func TestLoggerUnwritableStderrPreservesHealthyFile(t *testing.T) {
 		t.Fatal("failed stderr write prevented the healthy log file from receiving the record")
 	}
 }
+
+func TestFileDiagnosticsHonorConfiguredVerbosity(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		level    slog.Leveler
+		fileOnly bool
+		wantFile string
+		wantErr  string
+	}{
+		{"default", nil, false, "debug info warn", "info warn"},
+		{"file only", nil, true, "debug info warn", ""},
+		{"explicit info", slog.LevelInfo, false, "info warn", "info warn"},
+		{"explicit warn", slog.LevelWarn, false, "warn", "warn"},
+		{"explicit debug", slog.LevelDebug, false, "debug info warn", "debug info warn"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			stderr, err := os.Create(filepath.Join(dir, "stderr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := os.Stderr
+			os.Stderr = stderr
+			t.Cleanup(func() { os.Stderr = saved; stderr.Close() })
+			path := filepath.Join(dir, "server.log")
+			log, closeLog := NewLogger(slog.New(slog.NewTextHandler(stderr, nil)), FileOptions{
+				Path: path, Keep: 1, Level: tt.level, FileOnly: tt.fileOnly,
+			})
+			log = log.WithGroup("component").With("name", "probe")
+			log.Debug("debug")
+			log.Info("info")
+			log.Warn("warn")
+			closeLog()
+			for _, out := range []struct{ path, want string }{{path, tt.wantFile}, {stderr.Name(), tt.wantErr}} {
+				got := read(t, out.path)
+				for _, msg := range []string{"debug", "info", "warn"} {
+					record := "msg=" + msg + " component.name=probe"
+					want := 0
+					if strings.Contains(out.want, msg) {
+						want = 1
+					}
+					if strings.Count(got, record) != want {
+						t.Errorf("%s: want %d copies of %q, got %q", filepath.Base(out.path), want, record, got)
+					}
+				}
+			}
+			if tt.level == nil {
+				log.Debug("debug-after-close")
+				if got := read(t, stderr.Name()); strings.Contains(got, "debug-after-close") {
+					t.Fatalf("file-only diagnostics escaped to stderr after close: %s", got)
+				}
+			}
+		})
+	}
+}

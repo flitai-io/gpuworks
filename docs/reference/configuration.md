@@ -36,7 +36,7 @@ log:
   file: /opt/gpuworks/server/logs/gpuworks-server.log
   max_size: 10MB
   keep: 20
-  level: info              # debug / info / warn / error
+  # level: info            # debug / info / warn / error
 trusted_proxies: [127.0.0.1/32, "::1/128"]
 metrics_retention: 72h
 session_idle_timeout: 24h  # 管理会话空闲期限
@@ -58,8 +58,8 @@ auth:
 | `listen.agent` | 同 console | agent 长连接、安装脚本、agent 下载；安装命令指向这里 | 同上 |
 | `listen.gateway` | 同 console | OpenAI 兼容 `/v1` | 同上 |
 | `data_dir` | `./data` | 数据库、master.key、指标与日志库、推理目录包等 | `--data`（数据库路径另可 `--db`） |
-| `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`、10MB、20 | 服务自身日志的文件与轮转（`max_size` 用 KB/MB/GB，1024 进制）；留空的项取默认值 | `--log-file`、`--log-max-size`、`--log-keep` |
-| `log.level` | info | 日志级别：`debug` / `info` / `warn` / `error`，其他值按 info | `--log-level` |
+| `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`、10MB、20 | 服务自身日志的文件与轮转（`max_size` 用 KB/MB/GB，1024 进制）；留空的项取默认值。默认保留当前文件和 20 份归档。实际可回看的时长取决于日志写入速度 | `--log-file`、`--log-max-size`、`--log-keep` |
+| `log.level` | 文件 debug，stderr info | 显式配置 `debug`、`info`、`warn` 或 `error` 时，同时设置两处的最低级别；其他值按 info | `--log-level` |
 | `log.stall_report_after` | 3s | 一次日志写入或存储操作等待超过这个时长时，把全部 goroutine 的堆栈记为卡顿报告（`<data>/diagnostics/stalls/`）；`0` 关闭，见[排障](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈) | `--stall-report-after` |
 | `trusted_proxies` | 空（install 写入 `127.0.0.1/32, ::1/128`） | 允许提供 `X-Forwarded-For` / `-Host` / `-Proto` / `-Port` 的代理；公网入口（`gpuworks expose`）启用期间另外信任来自本机的连接，不必列出（[ADR 0049](../adr/0049-expose-trusts-same-host-connector.md)） | `--trusted-proxies` |
 | `proxy_protocol_from` | 空 | 四层入口（HAProxy `mode tcp` 加 `send-proxy-v2`、云厂商的网络型负载均衡）连接 server 时用的源地址，IP 或 CIDR 列表。来自这些地址的连接必须以 PROXY protocol v1/v2 头开始，server 按头里的源地址记客户端（登录限流、访问日志、节点来源地址），没有头的连接直接关闭；其他地址发来头同样关闭并记告警。不能列入回环、未指定地址或全网段，本机命令经回环连 server，不需要头。与 `trusted_proxies` 互相独立；不合格时 server 拒绝启动，修改后重启生效，见[生产环境部署](../how-to/deploy-production.md#四层入口haproxy-tcp-模式)与 [ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md) | `--proxy-protocol-from` |
@@ -377,7 +377,7 @@ udocker-bundle 对应的变量，只在需要临时覆盖文件中的值时使�
 | `GPUWORKS_CONNECT_MODE` | `agent_dial` | `agent_dial`（agent 外连）或 `server_dial`（server 直连 agent 的 `--listen` 端口） | `agent run`、`upgrade`；`install.sh` |
 | `GPUWORKS_SERVER_DIAL_LISTEN` | `0.0.0.0:18800` | `server_dial` 模式 agent 的监听地址（`host:port` 或 `:port`）；只在 `server_dial` 时有意义。已有节点保留各自记录的监听地址，不随默认值改变 | 同上 |
 | `GPUWORKS_DCGM` | `off` | 可选 DCGM SM 占用探针：`auto`（不区分大小写）时，只要 `dcgmi` 在 PATH 上就每个采集周期多调用一次 `dcgmi dmon`；其他值（含 `off`）不启用 | `agent run`（`--dcgm`） |
-| `GPUWORKS_LOG_LEVEL` | `info` | agent 日志级别，只认精确的 `debug`、`warn`；其他值（含 `info`、`error`）都按 info。日志写 stderr 和 `<state>/agent.log` | 所有 `gpuworks-agent` 子命令 |
+| `GPUWORKS_LOG_LEVEL` | 文件 debug，stderr info | `run` 默认在本地文件保留 debug。显式设置时同时过滤两处输出，`debug` 和 `warn` 取对应级别，其他非空值按 info | 所有 `gpuworks-agent` 子命令 |
 | `GPUWORKS_RUNTIME_MOUNT_ROOT` | docker 驱动沿用 `<state>`；其他驱动 `<state>/runtime-mounts` | agent 暴露为容器 bind-mount 源目录的运行时资产根目录（assets、pre-start、dgpu、overlays、kv-disk）；也可由配置文件的 `MOUNT_ROOT` 提供 | `agent run`；`install.sh`（`--mount-root`）写入配置文件 |
 | `GPUWORKS_UDOCKER_LAUNCHER` | `runveil` | runveil 节点的容器启动器：默认由 agent 直接调用内嵌的 patched PRoot，节点无需 Python；`udocker`（不区分大小写）恢复 udocker CLI 启动器（需要 python3 ≥ 3.6）。镜像拉取、导入、创建两种启动器都走 native 实现 | runveil 驱动 |
 | `GPUWORKS_UDOCKER_DISABLE_NATIVE`（布尔） | 关 | 开启后镜像拉取/导入/创建改走 udocker CLI（需要 python3），只作为 native 不支持的镜像（如 schema1 清单）的显式逃生口；native 失败不会自动回退 | runveil 驱动 |

@@ -9,7 +9,7 @@
 | 安装目录 | `/opt/gpuworks/server`；macOS 上是 `~/gpuworks/server`（执行安装的用户的主目录，`sudo` 下取 `SUDO_USER` 的） |
 | 监听地址 | `<本机默认路由出口 IP>:8800` |
 | 数据目录 | `<dir>/data` |
-| 日志 | `<dir>/logs/gpuworks-server.log`，10 MB × 20 代 |
+| 日志 | `<dir>/logs/gpuworks-server.log`，轮转阈值 10 MiB，保留当前文件和 20 份归档 |
 | 备份 | `<dir>/backups`，保留最近 3 组 |
 | 服务 | systemd 单元 `gpuworks.service`，以系统用户 `gpuworks` 运行；macOS 上默认不注册服务，以 nohup 后台进程运行（`serve --supervise`），加 `--autostart` 才写 launch daemon `/Library/LaunchDaemons/ai.gpuworks.server.plist`，以执行安装的用户运行 |
 | 受信代理 | `127.0.0.1/32,::1/128` |
@@ -196,7 +196,7 @@ macOS 上 systemd 单元的对应物是 system 域的 launch daemon `/Library/La
 
 ## 日志与轮转
 
-server 同时写 stderr 和文件：`<dir>/logs/gpuworks-server.log`，按 10 MB 轮转、保留 20 代（install 的 `--log-max-size` / `--log-keep` 可调；直接跑 `serve` 时对应 `--log-file`，传空串则只写 stderr）。轮转是原生实现，不依赖 logrotate；systemd 部署下 `journalctl -u gpuworks` 也能看到同一份输出。
+server 默认将 debug 及以上写入 `<dir>/logs/gpuworks-server.log`，info 及以上也写入 stderr（systemd 服务可用 `journalctl -u gpuworks` 查看）。文件按大小轮转。默认每 10 MiB 轮转，保留当前文件和 20 份归档。`install` 和 `serve` 的 `--log-max-size`、`--log-keep` 控制容量，升级沿用现有 `server.yaml` 中的容量配置。轮转由 server 自身完成。
 
 launchd 部署下，stderr 指向的文件没有轮转机制。server 发现 stderr 是普通文件时，正常日志只写入可轮转的日志文件（见上节）。日志目录不可写时退回 stderr，不影响启动。
 

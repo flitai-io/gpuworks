@@ -100,3 +100,23 @@ func TestAgentLoggerPreservesRedirectedStderr(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentRollingLogKeepsDebugByDefaultAndHonorsExplicitInfo(t *testing.T) {
+	for _, level := range []string{"", "info"} {
+		t.Run("level="+level, func(t *testing.T) {
+			t.Setenv("GPUWORKS_LOG_LEVEL", level)
+			dir := t.TempDir()
+			log, closeLog, err := agentLogger(slog.New(slog.DiscardHandler), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			log.Info("control")
+			log.Debug("debug detail")
+			closeLog()
+			data, err := os.ReadFile(filepath.Join(dir, "agent.log"))
+			if err != nil || !strings.Contains(string(data), "msg=control") || strings.Contains(string(data), `level=DEBUG msg="debug detail"`) != (level == "") {
+				t.Fatalf("log with level %q = %q, err = %v", level, data, err)
+			}
+		})
+	}
+}

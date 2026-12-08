@@ -75,7 +75,7 @@ gpuworks restarted (systemd)
 | `--log-file PATH` | `<data>/logs/gpuworks-server.log` | 日志文件；空串等同未给，仍写默认路径 |
 | `--log-max-size SIZE` | `10MB` | 日志轮转阈值（KB/MB/GB，1024 进制） |
 | `--log-keep N` | `20` | 保留的轮转文件代数 |
-| `--log-level LEVEL` | `info` | `debug` / `info` / `warn` / `error`，其他值按 `info` |
+| `--log-level LEVEL` | 文件 `debug`，stderr `info` | 显式设置时同时控制两处输出：`debug` / `info` / `warn` / `error`，其他值按 `info` |
 | `--stall-report-after DURATION` | `3s` | 一次日志写入或存储操作等待超过这个时长时记录卡顿报告；`0` 关闭 |
 | `--proxy-max-body-bytes BYTES` | `268435456`（256 MiB） | `/v1` 请求体上限，超出返回 413 |
 | `--recovery-enabled BOOL` | `true` | 启用 SSH 旁路恢复离线 agent |
@@ -404,7 +404,7 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 - `--driver udocker` 选择 runveil：`udocker` 是保留的 driver 名（节点记录与 API 沿用），实现是 native 镜像处理加直接调用内嵌 PRoot 的启动器，界面显示为 runveil。
 - `--driver host` 把引擎作为宿主机进程运行，用于 macOS（Apple silicon）节点：Linux 容器在 macOS 上跑在虚拟机里，拿不到 Metal GPU。镜像是 darwin/arm64 的环境包，解包后由 agent 直接启动。
 - 不指定 driver 时，macOS 上直接选 host（即使 Docker Desktop 可用）；其他系统按 docker（daemon 可用）> nerdctl > runveil 的顺序探测；都不可用则该节点禁用部署。`--driver` 给了未知值，或给了当前系统用不了的运行时（Linux 上的 `host`、macOS 上的 `udocker`），会记录错误并且不启用任何运行时。
-- 日志同时写 stderr 和 `<state>/agent.log`（10 MiB 轮转，保留上一代 `agent.log.1`）；告警及以上的记录会上送 server 的日志中心。日志级别只由环境变量 `GPUWORKS_LOG_LEVEL` 控制，文件与 stderr 都按它过滤；重复的记录会被压缩，见[server 与 agent 自身的日志](../how-to/monitor-and-logs.md#server-与-agent-自身的日志)。
+- `run` 默认将 debug 及以上写入 `<state>/agent.log`，stderr 从 info 起。设置 `GPUWORKS_LOG_LEVEL` 后两处均使用指定级别。日志按大小轮转。轮转阈值为 10 MiB，每个节点保留当前文件和上一代 `agent.log.1`。告警及以上的记录会上送日志中心。见[server 与 agent 自身的日志](../how-to/monitor-and-logs.md#server-与-agent-自身的日志)。
 - 同一个 state 目录同时只运行一个 agent：`run` 启动时对 `<state>/agent.lock` 加独占锁并写入自己的 PID。锁已被占用时最多等 15 秒（覆盖服务重启时旧进程尚未退出的交接），仍被占用就报错退出，错误里给出占用者的 PID。两个进程共用 state 目录就共用节点身份，会互相顶掉对方的连接。原地升级、回滚经 exec 换映像时锁自动释放，由新映像重新获取。Kubernetes DaemonSet 中的 agent 不等待，由 kubelet 重启。因锁竞争以外的原因加不上锁时（如部分 NFS 不支持加锁、锁文件属于其他用户），只记一条告警、照常运行。拒绝启动的原因同时写入 `<state>/agent.log`。
 - 合并后的配置按同一条规则校验，不通过时立即报错退出，并提示配置文件的路径：缺 token；`agent_dial` 缺 server；server URL 缺少协议头、带账号、查询串或片段；`server_dial` 的监听地址不是有效端口。`server_dial` 的 agent 只需要 token 和监听地址，从不连接 server，不需要也不使用 server 地址。
 

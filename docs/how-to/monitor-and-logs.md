@@ -196,7 +196,8 @@ API 方式可使用 `GET /api/v1/monitor/deployments/{id}/requests`、`GET /api/
 
 ### server 与 agent 自身的日志
 
-- **哪些进日志页**：server 与 agent 只把 warn 及以上的记录送进日志中心；info 及以下只写各自的日志文件（server 的 `logs/gpuworks-server.log`、agent 的 `<state>/agent.log`）。
+- **事后排查请求失败**。在**设置 → 诊断 → 收集诊断信息**选择故障时间和受影响的部署或节点，即可下载时间窗内仍保留的 server 和在线 agent 日志，包括 debug 记录，无需提前开启调试会话。实例日志包含引擎实际输出的级别。需要网关请求和响应原文时，须为对应部署手动开启调试采集。
+- Server 和各 Agent 的本地日志按大小轮转，没有固定保留时长。默认每 10 MiB 轮转一次。Server 保留当前文件和 20 份归档，通常合计约 210 MiB。每个 Agent 保留当前文件和 1 份归档，通常合计约 20 MiB。单条日志超过轮转阈值时会完整写入。本地文件内所有日志级别共同占用上述容量。写满后先淘汰旧记录，写入越快，能回看的时间越短。文件异步写入，重复记录限频。stderr 默认从 info 起，日志中心从 warn 起。显式指定日志级别后，文件和 stderr 同时采用该级别。
 - **重复日志会被压缩**：同一类记录在 30 秒内最多写 10 条（debug 记录只压完全相同的行，30 秒最多 50 条），其余只计数；窗口结束后补一条
   `suppressed similar log messages`，带被压的原消息（`message`）、条数（`suppressed`）与时间窗（`since`、`window`）。
   「同一类」指级别、消息与记录者自带的字段都相同，server 另按错误码、原因、请求方法、路径与状态码区分，agent 另按错误码与原因区分；同时活跃的类别超过 4096 个时，新类别只按消息计数。

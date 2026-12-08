@@ -75,7 +75,7 @@ Run the control plane. Without `--config`, all functionality is served on `--add
 | `--log-file PATH` | `<data>/logs/gpuworks-server.log` | Log file; an empty string is treated as unspecified and still writes to the default path |
 | `--log-max-size SIZE` | `10MB` | Log rotation threshold (KB/MB/GB, base 1024) |
 | `--log-keep N` | `20` | Number of rotated log files to retain |
-| `--log-level LEVEL` | `info` | `debug` / `info` / `warn` / `error`; other values are treated as `info` |
+| `--log-level LEVEL` | File: `debug`, stderr: `info` | An explicit value applies to both outputs: `debug` / `info` / `warn` / `error`. Other values use `info`. |
 | `--stall-report-after DURATION` | `3s` | Record a stall report when a log write or a store operation waits longer than this; `0` turns the reports off |
 | `--proxy-max-body-bytes BYTES` | `268435456` (256 MiB) | `/v1` request body limit; exceeding it returns 413 |
 | `--recovery-enabled BOOL` | `true` | Enable out-of-band SSH recovery for offline agents |
@@ -404,7 +404,7 @@ Each configuration item is resolved in this order: **command-line flag > environ
 - `--driver udocker` selects runveil: `udocker` is the retained driver name (still used in node records and APIs). Its implementation uses native image handling and a launcher that directly invokes the embedded PRoot; the UI displays runveil.
 - `--driver host` runs the engine as a host process for macOS (Apple silicon) nodes: Linux containers on macOS run in a virtual machine and cannot access the Metal GPU. The image is a darwin/arm64 environment bundle, which the agent starts directly after extraction.
 - If no driver is specified, macOS selects host directly (even if Docker Desktop is available). Other systems detect runtimes in this order: docker (daemon available) > nerdctl > runveil. If none is available, deployments are disabled on the node. An unknown `--driver` value or a runtime unavailable on the current system (`host` on Linux or `udocker` on macOS) logs an error and leaves all runtimes disabled.
-- Logs are written to both stderr and `<state>/agent.log` (rotated at 10 MiB, retaining the previous generation as `agent.log.1`). Records at warning level or above are sent to the server's log center. Only the `GPUWORKS_LOG_LEVEL` environment variable controls the log level, which filters both the file and stderr; repeated records are compressed, see [The server's and agent's own logs](../how-to/monitor-and-logs.md#server-与-agent-自身的日志).
+- During `run`, `<state>/agent.log` retains debug records by default and stderr starts at info. Set `GPUWORKS_LOG_LEVEL` to use the same threshold for both. Logs rotate by size. Each node keeps the current file and the previous generation, `agent.log.1`, with a rotation threshold of 10 MiB. Warnings and errors also reach the log center. See [The server’s and agent’s own logs](../how-to/monitor-and-logs.md#server-与-agent-自身的日志).
 - Only one agent runs per state directory at a time: on startup, `run` takes an exclusive lock on `<state>/agent.lock` and writes its PID into it. If the lock is held, it waits up to 15 seconds (covering a service restart where the old process has not exited yet), then reports an error naming the holder's PID and exits. Two processes sharing a state directory share the node's identity and keep replacing each other's connection. An in-place upgrade or rollback that replaces the image with exec releases the lock automatically, and the new image retakes it. An agent in a Kubernetes DaemonSet does not wait; the kubelet restarts it. If the lock cannot be taken for any reason other than another holder (some NFS mounts cannot lock, or the lock file belongs to another user), the agent logs a warning and runs anyway. A refusal to start is also written to `<state>/agent.log`.
 - The merged configuration is validated with the same set of rules. A failure immediately reports an error and exits, indicating the configuration file path: a missing token; a missing server for `agent_dial`; a server URL without a scheme or containing credentials, a query string, or a fragment; or an invalid port in the listen address for `server_dial`. A `server_dial` agent only needs a token and listen address. It never connects to the server and neither requires nor uses a server address.
 
@@ -686,7 +686,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 201e0a433d652e54297fff0d12494ee8e9e067fc4a58c576efa1babb109cc7a2 # CLI Reference -->
 <!-- translation-source-sha256: e48f15361d91f7b2f52f08c0c47cc942c26fcef3931465b0068745f4003f3da5 ## Example: Restart the Control Plane -->
 <!-- translation-source-sha256: 52f4088701931c0fafdc50062ea00e131b36e8c37a88e70512e2b001437bc2f4 ## Command Overview -->
-<!-- translation-source-sha256: 5ae0dfec1e1a6493031a0dc7fd01d470aaafd20f86319603523a9a54eb406593 ## gpuworks serve -->
+<!-- translation-source-sha256: ea881942a1c456cc7bae8388432c8c4b788e2a8dbb3901b29f7da6396598d461 ## gpuworks serve -->
 <!-- translation-source-sha256: 9354558496572bea467e9a0059214f586dfbea9ed5f2044628f2c64796e28c63 ### Process Behavior of `--supervise` -->
 <!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
 <!-- translation-source-sha256: 6b6f196ec27aa1166c2370d1e780a6af008a515e60530a45e0f50975c6b8c504 ## gpuworks upgrade -->
@@ -701,7 +701,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 <!-- translation-source-sha256: d4f68796006b655c9857cc4e05b8c33c2b527107c2b193c351d44d8ef3ca2e54 ## gpuworks support-bundle -->
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
-<!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->
+<!-- translation-source-sha256: 37d97cdfd070655d5725ec5d81d1b09ae37e95b4bb1c2e61367bbcc5336f0ab2 ## gpuworks-agent run -->
 <!-- translation-source-sha256: 1bd943974d27c67cd4e548d103ddbac5430ee786325d1a8e0027dfe15bcb3ae9 ## gpuworks-agent smoke -->
 <!-- translation-source-sha256: 5731cc34927db6de988ad28f03ac7dbd4db006e51ac679d9b86172a80f079840 ## gpuworks-agent upgrade -->
 <!-- translation-source-sha256: aca0959be080b318b5542440d6379ee7084de5f9d4773c1ff29aa09af5cca0cf ## gpuworks-agent doctor -->

@@ -540,8 +540,10 @@ func parseCSVInts(raw string, fallback int) ([]int, error) {
 	return out, nil
 }
 
-func logLevel() slog.Level {
+func logLevel() slog.Leveler {
 	switch os.Getenv("GPUWORKS_LOG_LEVEL") {
+	case "":
+		return nil
 	case "debug":
 		return slog.LevelDebug
 	case "warn":
