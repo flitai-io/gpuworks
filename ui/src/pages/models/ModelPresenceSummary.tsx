@@ -8,7 +8,7 @@ import type { ModelPresenceSummary as PresenceCounts } from "../../api";
  * storages hold it, how many transfers run and how many need attention. A
  * fleet of a hundred nodes reads the same as one. The server sums it.
  */
-export function ModelPresenceSummary({ presence: counts, onOpen }: { onOpen: () => void; presence: PresenceCounts }) {
+export function ModelPresenceSummary({ presence: counts, onOpen }: { onOpen?: () => void; presence: PresenceCounts }) {
   const { t } = useTranslation("models");
   if (Object.values(counts).every((value) => value === 0)) return <Typography.Text type="secondary">{t("presence.notDownloaded")}</Typography.Text>;
   // A model only in a shared storage reads as that storage, not "0 nodes".
@@ -19,9 +19,9 @@ export function ModelPresenceSummary({ presence: counts, onOpen }: { onOpen: () 
   ].filter(Boolean).join(" · ");
   return (
     <Space size={4} className="model-presence-summary">
-      <Tooltip title={t("presenceSummary.open")}>
+      {onOpen ? <Tooltip title={t("presenceSummary.open")}>
         <Button type="link" size="small" onClick={onOpen}>{ready}</Button>
-      </Tooltip>
+      </Tooltip> : <span>{ready}</span>}
       {counts.in_flight > 0 && <Badge size="sm" status="info">{t("presenceSummary.inFlight", { count: counts.in_flight, percent: counts.in_flight_percent })}</Badge>}
       {counts.failed > 0 && <Badge size="sm" status="danger">{t("presenceSummary.failed", { count: counts.failed })}</Badge>}
     </Space>

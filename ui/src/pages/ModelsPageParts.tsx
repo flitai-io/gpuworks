@@ -27,12 +27,14 @@ import {
 } from "@ant-design/icons";
 import { formatDate } from "../i18n/datetime";
 import { useTranslation } from "react-i18next";
+import { ModelPresenceSummary } from "./models/ModelPresenceSummary";
 import ModelSourceIDField from "./models/ModelSourceIDField";
 import {
   api,
   type FSEntry,
   type Model,
   type ModelCore,
+  type ModelListItem,
 } from "../api";
 import { isModelFileReady } from "../storageTypes";
 import { HelpTip } from "../ui-kit/HelpTip";
@@ -131,7 +133,7 @@ export function ModelTile({
   onRegisterPath,
 	onDelete,
 }: {
-  model: ModelCore;
+  model: ModelListItem;
   onOpen: () => void;
   onDownload: () => void;
   onCopy: () => void;
@@ -152,6 +154,7 @@ export function ModelTile({
         <span className="model-tile-divider" />
         <span>{model.weight_gib ? `${model.weight_gib.toFixed(1)} GiB` : t("unknownSize")}</span>
         <span className="model-tile-divider" />
+        {model.presence && <ModelPresenceSummary presence={model.presence} />}
         <span>{modelDate(model.created_at)}</span></>} />;
 }
 

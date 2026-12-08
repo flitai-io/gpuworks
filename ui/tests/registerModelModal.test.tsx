@@ -192,7 +192,8 @@ test("a directory model is tagged and labeled as one", () => {
 });
 
 test("a directory model keeps the actions a node-local model cannot offer", () => {
-  const base = { id: 1, source_id: "Qwen/Qwen3-0.6B", revision: "", name: "Qwen3-0.6B", arch: "", quant_label: "", weight_gib: 1.4, created_at: "2026-09-01T00:00:00Z" };
+  const presence = { ready_nodes: 0, ready_storages: 0, cached_nodes: 0, in_flight: 0, in_flight_percent: 0, failed: 0 };
+  const base = { id: 1, presence, source_id: "Qwen/Qwen3-0.6B", revision: "", name: "Qwen3-0.6B", arch: "", quant_label: "", weight_gib: 1.4, created_at: "2026-09-01T00:00:00Z" };
   const { rerender } = render(<I18nextProvider i18n={i18n}><ModelTile
     model={{ ...base, source: "url", source_url: "https://hf-mirror.example.com/Qwen/Qwen3-0.6B" } as never}
     onOpen={() => {}} onDownload={() => {}} onRegisterPath={() => {}} onDelete={() => {}}
@@ -200,12 +201,14 @@ test("a directory model keeps the actions a node-local model cannot offer", () =
   // The weights live on a server the platform can reach, so a node can be told
   // to fetch them — exactly as for a repository model.
   assert.ok(screen.getByRole("button", { name: models.action.downloadToNode }));
+  assert.ok(screen.getByText(models.presence.notDownloaded));
 
   rerender(<I18nextProvider i18n={i18n}><ModelTile
-    model={{ ...base, source: "local" } as never}
+    model={{ ...base, id: 2, source: "local", presence: { ...presence, ready_nodes: 2 } } as never}
     onOpen={() => {}} onDownload={() => {}} onRegisterPath={() => {}} onDelete={() => {}}
   /></I18nextProvider>);
-  assert.equal(screen.queryByRole("button", { name: models.action.downloadToNode }), null, "a node-local model has nowhere to download from");
+  assert.ok(screen.getByText("Ready on 2 nodes"));
+  assert.equal(screen.queryByRole("button", { name: models.action.downloadToNode }) === null, true, "a node-local model has nowhere to download from");
 });
 
 async function registerHuggingFace(bases: string[], fetcher: typeof fetch) {

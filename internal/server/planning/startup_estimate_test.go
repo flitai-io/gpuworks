@@ -106,3 +106,18 @@ func TestStartupReferenceInitializationFollowsEffectiveEngineMode(t *testing.T) 
 		})
 	}
 }
+
+func TestQwen4R2ConversionHasNoGenericLoadingETA(t *testing.T) {
+	req := LaunchRequest{Engine: deploy.EngineVLLM, Model: &store.Model{WeightBytes: 60183664954}}
+	req.Selection.ModelID = "qwen/qwen4-35b-a3b"
+	req.Selection.Quantization = "fp8"
+	req.Source.Image = "registry.example/site/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2"
+	launch := deploy.ResolvedLaunch{CommandMode: string(deploy.CommandEngine)}
+	if got := launchStartupEstimate(req, launch); got.Method != "unsupported" || got.EstimatedSeconds != nil {
+		t.Fatalf("FP8 conversion estimate: %+v", got)
+	}
+	req.Selection.ModelID = "qwen/qwen3.8-27b"
+	if got := launchStartupEstimate(req, launch); got.Method != "weight_reference" {
+		t.Fatalf("normal loader estimate: %+v", got)
+	}
+}

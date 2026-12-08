@@ -215,14 +215,14 @@ test("sequential preparation keeps the completed model and introduces the image 
   assert.ok(screen.getByText("Downloading model"));
   assert.equal(screen.queryByLabelText("Image preparation progress"), null);
   update(view, { ...initial, model_progress: [modelRow(true)] } as Deployment);
-  assert.ok(screen.getByText("Model ready"));
+  assert.ok(screen.getByText("Model files available"));
   assert.ok(screen.getByText("2.0 KiB"));
   assert.equal(screen.queryByRole("progressbar"), null);
   assert.equal(screen.queryByText(/B\/s/), null);
   assert.equal(screen.queryByLabelText("Image preparation progress"), null);
   update(view, { ...initial, ...imageDeployment(), model_progress: [modelRow(true)] } as Deployment);
   await screen.findByText("Syncing image");
-  assert.ok(screen.getByText("Model ready"));
+  assert.ok(screen.getByText("Model files available"));
   assert.equal(screen.getAllByRole("progressbar").length, 1);
   assert.equal(document.querySelectorAll('[data-status="done"]').length, 1);
 });
@@ -234,7 +234,7 @@ test("parallel preparation removes only the completed model's progress and speed
   await screen.findByText("Syncing image");
   assert.equal(screen.getAllByRole("progressbar").length, 2);
   update(view, { ...dep, model_progress: [{ ...modelRow(true), preparation: modelRow().preparation, message: "old download output" }] } as Deployment);
-  assert.ok(screen.getByText("Model ready"));
+  assert.ok(screen.getByText("Model files available"));
   assert.equal(screen.getAllByRole("progressbar").length, 1);
   assert.equal(screen.queryByText("old download output"), null);
   assert.equal(screen.queryByText("Downloading model"), null);
@@ -253,7 +253,7 @@ test("an observed image remains ready while the model finishes, then both disapp
   assert.equal(screen.getAllByRole("progressbar").length, 1);
   update(view, { ...modelOnlyWait, model_progress: [modelRow(true)] } as Deployment);
   assert.ok(screen.getByText("Image ready"));
-  assert.ok(screen.getByText("Model ready"));
+  assert.ok(screen.getByText("Model files available"));
   assert.equal(screen.queryByRole("progressbar"), null);
   assert.equal(screen.queryByText(/B\/s/), null);
   update(view, { ...modelOnlyWait, state: "starting", model_progress: [modelRow(true)], instances: [{ uuid: "new-instance", state: "starting" }] } as Deployment);
@@ -277,5 +277,5 @@ test("completed shared model rows remain deduplicated while an image is being pr
   const ready = { ...modelRow(true), storage_type: "nfs", transfer_id: "same-transfer" };
   show({ ...imageDeployment(), model_progress: [ready, { ...ready, node_uuid: "second-node", node_name: "second-node" }] } as Deployment);
   await screen.findByText("Syncing image");
-  assert.equal(screen.getAllByText("Model ready").length, 1);
+  assert.equal(screen.getAllByText("Model files available").length, 1);
 });
