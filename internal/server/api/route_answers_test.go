@@ -121,7 +121,7 @@ func routeAnswerAs(t *testing.T, rig *tokenRig, bearer, method, pattern string, 
 // in inventory order.
 func routeAnswers(t *testing.T) []string {
 	t.Helper()
-	rig := newTokenRig(t, withEveryCoreMount)
+	rig := newTokenRig(t, withEveryCoreMount, func(d *Deps) { d.Outside = routeContractSources(t) })
 	t.Cleanup(func() { _ = rig.st.Close() })
 	read, recoverable, write := rig.mint("read"), rig.mint("recoverable"), rig.mint("write")
 	memberRead := mintAs(t, rig, sessionFor(t, rig, "user"), "read")
