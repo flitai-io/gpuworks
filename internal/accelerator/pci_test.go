@@ -1,6 +1,9 @@
 package accelerator
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // A card exposes more than its compute function. Measured on gpu3, one
 // RTX 2080 Ti presents four: the card at class 0x0300, HD Audio at
@@ -265,6 +268,45 @@ func TestSysfsVendorIsReadsTheIDFromThisPackage(t *testing.T) {
 	} {
 		if SysfsVendorIs(tc.vendor, tc.raw) {
 			t.Errorf("SysfsVendorIs(%q, %q) = true, want no claim", tc.vendor, tc.raw)
+		}
+	}
+}
+
+func TestKunlunP800DocumentedPCIIdentities(t *testing.T) {
+	// The alias alone does not identify an accelerator. Inventory and device
+	// injection must agree on the complete identity before granting the card.
+	if VendorForPCI(0x1d22, 0x3688, 0x078000, "kunlun") != VendorKunlunxin ||
+		!SysfsPCIDeviceIs(VendorKunlunxin, "0x1d22", "0x3688") {
+		t.Fatal("known P800 OAM identity was not admitted")
+	}
+	for _, device := range []uint32{0x3685, 0x368a, 0x3690} {
+		if VendorForPCI(0x1d22, device, 0x078000, "kunlun") != "" ||
+			SysfsPCIDeviceIs(VendorKunlunxin, "0x1d22", fmt.Sprintf("0x%04x", device)) {
+			t.Errorf("claimed undocumented Baidu device %04x", device)
+		}
+	}
+	if !IsVendorAcceleratorDriver(0x1d22, "kunlun") || SysfsVendorIs(VendorKunlunxin, "0x1d22") ||
+		SysfsPCIDeviceIs(VendorKunlunxin, "0x1d22", "bad ID") {
+		t.Fatal("Baidu identification requires a known device ID")
+	}
+}
+
+func TestSysfsPCIDeviceIsRejectsFixedFunctionHardware(t *testing.T) {
+	// The Huawei HSM shares the accelerator vendor ID.
+	if SysfsPCIDeviceIs(VendorAscend, "0x19e5", "0xa250") {
+		t.Fatal("fixed-function hardware must not pass a full PCI identity check")
+	}
+}
+
+func TestUnboundKunlunBoardMatchesModuleAlias(t *testing.T) {
+	for _, tc := range []struct {
+		board PCISubsystem
+		want  string
+	}{
+		{PCISubsystem{1, 1}, VendorKunlunxin}, {PCISubsystem{3, 1}, ""}, {PCISubsystem{1, 2}, ""}, {PCISubsystem{}, ""},
+	} {
+		if got := VendorForPCIBoard(0x1d22, 0x3688, 0x078000, "", tc.board); got != tc.want {
+			t.Errorf("unbound 3688 board %+v: got %q want %q", tc.board, got, tc.want)
 		}
 	}
 }

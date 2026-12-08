@@ -8,7 +8,7 @@
 | PPU / HGGC | ppu-smi | provider/runtime 依赖 | ppu-slicing-shim 显存配额与加权 QoS（Docker、Kubernetes） | 20/80 长负载已证明繁忙时吞吐权重，不是硬 SM 分区 |
 | 海光 / DTK | hy-smi | 由目录 spec 和 runtime 决定 | Z100 / K100_AI / BW 原生 vdev（实验性，x86_64，Docker 或 runveil/udocker） | 需可选原生 helper、宿主库和逐卡行为探针；其他型号仍只支持整卡 |
 | Apple / Metal | sysctl、ioreg（macOS 15+，Apple silicon） | host（引擎为宿主机进程，镜像是 darwin 环境包） | 无；一台 Mac 按统一内存同时跑多个实例 | 1 张统一内存卡，显存为 Metal 工作集；不支持引擎休眠、多机、KV 磁盘层等平台功能（完整列表见下文「定义里声明的支持范围」）；见 [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
-| 昆仑芯 / XRE | xpu-smi XML、PCI/sysfs 设备身份 | Linux amd64、Docker/nerdctl/Kubernetes、P800 PCIe / KL3、整卡 TP / PP / DP | 不支持 | TP、PP、引擎 DP；跨节点须满足通信前提；不开放 PD、sleep、runveil；镜像和模型使用显式目录 spec |
+| 昆仑芯 / XRE | xpu-smi XML、PCI/sysfs 设备身份 | Linux amd64、Docker/nerdctl/Kubernetes、P800 PCIe / KL3、整卡 TP / PP / DP；P800 OAM / KL3 已接入设备识别与准入 | 不支持 | TP、PP、引擎 DP；跨节点须满足通信前提；不开放 PD、sleep、runveil；镜像和模型使用显式目录 spec |
 
 上表的 dGPU 能力状态由 server 的 partition capability（分区能力判定）推导：
 
@@ -145,7 +145,9 @@ server 收到节点上报时把型号名规范化后再存（`accelerator.Normal
 agent 探测不到任何加速卡（各厂商 CLI 都不应答、都没装、也没有厂商设备文件）时节点厂商为空，不再按 NVIDIA 上报。
 
 昆仑芯使用 `kunlunxin` 厂商与 `xre` framework；CUDA 兼容版本不作为 CUDA 身份或 XRE 版本。
-能力由 `internal/accelerator` 统一声明，按候选卡及所选卡判断。P800 支持整卡 TP、PP 和引擎 DP，不开放 PD、分区、sleep 或 CPU 权重卸载（`cpu_offload_gb`，请求时返回 `ACCELERATOR_FEATURE_UNSUPPORTED`）；所需宿主为 Linux amd64 和 Docker/nerdctl，或 Kubernetes 节点（整卡，经 agent 的 device plugin 取得设备节点），runveil 尚未开放。不兼容的卡返回结构化放置拒绝，不阻止继续尝试其他候选。2026-11-10 已实测单卡生产启动、网关 chat、设备覆盖清理与 agent 重启并通过；单机多卡越过 loopback 接口问题后仍受测试环境 XRE OAM/XLink 初始化错误阻断，跨机未测，不能据此声明多卡或跨机已验收。2026-11-14 在 P800 真机上用临时 k3s 实测 Kubernetes 节点：自动识别、agent 的 device plugin 只把所选卡（`/dev/xpuN` 与 `/dev/xpuctrl`）交给实例 Pod、单卡 vLLM 经网关 chat、删除后清理均通过；vLLM 须带模板的 `--enforce-eager` 等参数，否则 CUDA graph 捕获时 `speculative_attention` 失败（与运行时无关）。
+能力由 `internal/accelerator` 统一声明，按候选卡及所选卡判断。P800 支持整卡 TP、PP 和引擎 DP，不开放 PD、分区、sleep 或 CPU 权重卸载（`cpu_offload_gb`，请求时返回 `ACCELERATOR_FEATURE_UNSUPPORTED`）；所需宿主为 Linux amd64 和 Docker/nerdctl，或 Kubernetes 节点（整卡，经 agent 的 device plugin 取得设备节点），runveil 尚未开放。不兼容的卡返回结构化放置拒绝，不阻止继续尝试其他候选。2026-11-10 已实测单卡生产启动、网关 chat、设备覆盖清理与 agent 重启并通过；单机多卡越过 loopback 接口问题后仍受测试环境 XRE OAM/XLink 初始化错误阻断，跨机未测，不能据此声明多卡或跨机已验收。2026-11-14 在 P800 真机上用临时 k3s 实测 Kubernetes 节点：自动识别、agent 的 device plugin 只把所选卡（`/dev/xpuN` 与 `/dev/xpuctrl`）交给实例 Pod、单卡 vLLM 经网关 chat、删除后清理均通过。
+
+在一张 96 GiB P800 OAM 上，使用 XRE 5.0.21.46、vLLM 0.25.1 r1 和 Qwen3-0.6B 原版 BF16 权重时，默认 1024 个序列使 V2 的第 16 次 `speculative_attention` 预热调用失败，开启 eager 也会失败。64 个序列配默认图可启动但输出乱码；64 或 256 个序列配 eager 均可正确回复。GPUWorks 生成通用昆仑 vLLM 命令时，未指定序列数则取 256（每批 token 预算更小时随之降低）；未指定图配置或 eager 选项则启用 `--enforce-eager`。已有模板及用户明确选择的参数优先。这组验证覆盖单卡 40960 上下文，未测多卡性能。
 
 昆仑必须显式选择非空卡组；手写未知命令按 `LAUNCH_FEATURES_UNKNOWN` / `launch_features_unknown` fail closed。启动时先清理模板或用户参数中由后端接管的 XPU/XDR 设备映射与冲突 runtime 选项，再注入本次选卡，保留无关设备映射。单机多卡还需非 loopback 集合通信接口，启动装配使用节点管理网络上报的真实接口，agent 派生 `BKCL_SOCKET_IFNAME`；缺失时在容器创建前拒绝，单卡不受此限制。
 

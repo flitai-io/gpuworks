@@ -204,7 +204,9 @@ func (s Scanner) read(dir, name string) (Card, Unknown, bool) {
 	bdf := accelerator.NormalizeBDF(name)
 	driver := s.driver(device)
 	deviceID, _ := s.hex(device, "device")
-	vendor := accelerator.VendorForPCI(vendorID, deviceID, class, driver)
+	subVendor, _ := s.hex(device, "subsystem_vendor")
+	subDevice, _ := s.hex(device, "subsystem_device")
+	vendor := accelerator.VendorForPCIBoard(vendorID, deviceID, class, driver, accelerator.PCISubsystem{Vendor: subVendor, Device: subDevice})
 	if vendor == "" {
 		if accelerator.UnknownAcceleratorFunction(vendorID, deviceID, class, driver) {
 			return Card{}, Unknown{BDF: bdf, VendorID: vendorID, DeviceID: deviceID, Class: class, Driver: driver}, false

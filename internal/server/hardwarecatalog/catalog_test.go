@@ -103,13 +103,19 @@ func TestCatalogIncludesAMDWithoutNVIDIAComputeCapability(t *testing.T) {
 }
 
 func TestKunlunCatalogArchitecture(t *testing.T) {
+	// The Web picker includes arch_id in persisted chip keys.
+	want := map[string]string{"Kunlunxin P800 PCIe": "", "Kunlunxin P800 OAM": "kl3"}
 	for _, gpu := range List() {
-		if gpu.Name == "Kunlunxin P800 PCIe" {
-			if gpu.Architecture != "KL3" {
-				t.Fatalf("architecture = %q", gpu.Architecture)
-			}
-			return
+		archID, ok := want[gpu.Name]
+		if !ok {
+			continue
 		}
+		if gpu.Vendor != accelerator.VendorKunlunxin || gpu.Architecture != "KL3" || gpu.ArchID != archID || gpu.Category != CategoryDomestic {
+			t.Fatalf("unexpected P800 identity: %+v", gpu)
+		}
+		delete(want, gpu.Name)
 	}
-	t.Fatal("Kunlunxin P800 PCIe missing")
+	if len(want) > 0 {
+		t.Fatalf("missing P800 choices: %v", want)
+	}
 }

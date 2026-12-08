@@ -31,8 +31,13 @@ var kunlunVendor = vendorSpec{
 	tool:           "xpu-smi -q -x",
 	controlDevices: []string{kunlunControlDevice},
 	pciID:          0x2057,
-	pci:            &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
-	arch:           kunlunArch,
+	// The kunlun module (srcversion 1DB8DA7FA267CFE834457B8) lists these
+	// device aliases. Other Baidu devices share 1d22; see testdata/kunlun-p800.modinfo.
+	pciAliases: map[uint32]map[uint32][]PCISubsystem{0x1d22: {
+		0x3686: {{1, 1}, {3, 1}}, 0x3687: {{1, 1}}, 0x3688: {{1, 1}}, 0x3689: {{1, 1}},
+	}},
+	pci:  &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
+	arch: kunlunArch,
 
 	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeKube},
 	hostOS:          "linux",

@@ -51,7 +51,9 @@ type vendorSpec struct {
 	// pciID and pci say how its cards are recognized on a PCI bus; pci is
 	// nil for a vendor whose cards are not on one.
 	pciID uint32
-	pci   *pciVendor
+	// pciAliases lists device IDs recognized under shared PCI vendor IDs.
+	pciAliases map[uint32]map[uint32][]PCISubsystem
+	pci        *pciVendor
 	// pciModels names the cards upstream pci.ids has never listed, so that
 	// one whose tool cannot answer is still shown by its model (PCIModels).
 	// An entry is added only when it was read off real hardware and says
