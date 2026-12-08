@@ -189,21 +189,31 @@ func splitTopologyArgument(argument string, accepted map[string]struct{}) (strin
 // PlacementDataParallel returns the GPU-multiplying data-parallel degree for
 // scheduling. The launch validator remains responsible for engine topology.
 func PlacementDataParallel(engine string, quickDP int, templateArgs, userArgs []string) (int, error) {
+	_, multiplier, err := DataParallelDegrees(engine, quickDP, templateArgs, userArgs)
+	return multiplier, err
+}
+
+// DataParallelDegrees returns the engine degree and the multiplier used for
+// GPU allocation. SGLang attention replicas share their tensor-parallel GPUs.
+func DataParallelDegrees(engine string, quickDP int, templateArgs, userArgs []string) (int, int, error) {
 	dp := quickDP
 	if dp < 1 {
 		dp = 1
 	}
 	args := append(append([]string(nil), templateArgs...), userArgs...)
+	if engine == EngineVLLM {
+		args = vllmTopologyArgs(args)
+	}
 	flags := vllmDataParallelFlags
 	if engine == EngineSGLang {
 		flags = sglangDataParallelFlags
 	}
 	value, set, symbolic, err := topologyInteger(args, flags...)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if symbolic {
-		return 0, fmt.Errorf("data parallel degree must be concrete for placement")
+		return 0, 0, fmt.Errorf("data parallel degree must be concrete for placement")
 	}
 	if set {
 		dp = value
@@ -211,16 +221,16 @@ func PlacementDataParallel(engine string, quickDP int, templateArgs, userArgs []
 	if engine == EngineSGLang {
 		attention, symbolic, err := topologySwitch(args, "--enable-dp-attention")
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		if symbolic {
-			return 0, fmt.Errorf("DP attention mode must be concrete for placement")
+			return 0, 0, fmt.Errorf("DP attention mode must be concrete for placement")
 		}
 		if attention {
-			return 1, nil
+			return dp, 1, nil
 		}
 	}
-	return dp, nil
+	return dp, dp, nil
 }
 
 // ExpertParallelAcrossReplicas reports whether the launch spreads a MoE
