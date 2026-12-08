@@ -181,6 +181,8 @@ const (
 	// their collectives across hosts on the cards' own ports, and the group
 	// shares a network of another type.
 	ErrorComputeNetworkAcceleratorRequired = "COMPUTE_NETWORK_ACCELERATOR_REQUIRED"
+	// ErrorComputeNetworkResource names the missing collective resource on one rank.
+	ErrorComputeNetworkResource = "COMPUTE_NETWORK_RESOURCE"
 	// ErrorComputeNetworkNoCards: a node is on an accelerator network
 	// without a usable card on it.
 	ErrorComputeNetworkNoCards = "COMPUTE_NETWORK_NO_CARDS"

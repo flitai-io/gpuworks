@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 )
@@ -19,7 +22,8 @@ type ComputeNetwork struct {
 	// HCAs are the rails: RDMA ports as "device:port", handed to NCCL (all
 	// rails) and UCX, or accelerator cards, which no environment names (HCCL
 	// uses the cards the container was given).
-	HCAs []string
+	HCAs        []string
+	RailNetDevs []string
 	// LinkLayer is "infiniband" or "roce" as detected on this node's ports.
 	LinkLayer string
 }
@@ -114,6 +118,9 @@ func computeNetworkEnv(p Params) map[string]string {
 		env["NCCL_IB_DISABLE"] = "1"
 		return env
 	}
+	if key := accelerator.HostRDMANetDevsEnv(p.Vendor); key != "" && len(n.RailNetDevs) > 0 {
+		env[key] = strings.Join(n.RailNetDevs, ",")
+	}
 	env["NCCL_IB_DISABLE"] = "0"
 	env["NCCL_NET"] = "IB"
 	if len(n.HCAs) > 0 {
@@ -123,6 +130,27 @@ func computeNetworkEnv(p Params) map[string]string {
 		env["UCX_NET_DEVICES"] = n.HCAs[0]
 	}
 	return env
+}
+
+// Check the merged environment: a deployment override applies to every rank,
+// even when the selected network uses different device names on each host.
+func checkRankRailEnv(p Params, env map[string]string) error {
+	key := accelerator.HostRDMANetDevsEnv(p.Vendor)
+	if key == "" || p.NNodes <= 1 || !p.ComputeNetwork.HostRDMA() || p.Symbolic {
+		return nil
+	}
+	// A rank with no mapping still goes through the agent host-RDMA preflight.
+	if _, provided := env[key]; !provided && len(p.ComputeNetwork.RailNetDevs) == 0 {
+		return nil
+	}
+	for _, nic := range strings.Split(env[key], ",") {
+		if nic == "" || !slices.Contains(p.ComputeNetwork.RailNetDevs, nic) {
+			return messages.NewProductError(messages.ErrorComputeNetworkResource,
+				fmt.Sprintf("rank %d on %s: %s names %q outside selected rails %v", p.NodeRank, p.NodeAddress, key, nic, p.ComputeNetwork.RailNetDevs),
+				map[string]any{"node": p.NodeAddress, "resource": key, "netdev": nic, "available": p.ComputeNetwork.RailNetDevs})
+		}
+	}
+	return nil
 }
 
 // onComputeNetwork reports whether the instance's traffic rides its

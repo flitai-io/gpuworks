@@ -210,3 +210,14 @@ func TestResolveLaunchOnAcceleratorNetwork(t *testing.T) {
 		t.Fatalf("host Ethernet env = %v", launch.Env)
 	}
 }
+
+func TestKunlunRankRailOverrideKeepsCardOrder(t *testing.T) {
+	p := Params{NNodes: 2, Vendor: "kunlunxin", ComputeNetwork: ComputeNetwork{
+		Type: netplan.TypeHostRDMA, RailNetDevs: []string{"rdma0", "rdma1"},
+	}}
+	const mapping = "rdma1,rdma0,rdma1"
+	env := map[string]string{"BKCL_RDMA_NICS": mapping}
+	if err := checkRankRailEnv(p, env); err != nil || env["BKCL_RDMA_NICS"] != mapping {
+		t.Fatalf("ordered rail map %v: %v", env, err)
+	}
+}
