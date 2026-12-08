@@ -123,7 +123,7 @@ func TestRecordedSeedReproducesSamplesAndKeepsExistingCumulativeRule(t *testing.
 	expected := []int64{42, 42 + 10000019, 42 + 30000057}
 	for i, want := range expected {
 		dc := e.pointDataset(i, &point)
-		reqs, err := e.requests(dc, 2)
+		reqs, err := e.requests(t.Context(), dc, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +135,7 @@ func TestRecordedSeedReproducesSamplesAndKeepsExistingCumulativeRule(t *testing.
 		if arrival.Seed != want {
 			t.Fatalf("point%d arrival seed=%d, want %d", i, arrival.Seed, want)
 		}
-		generated, err := e.requests(dc, 2)
+		generated, err := e.requests(t.Context(), dc, 2)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,6 +10,7 @@ import (
 )
 
 type Tokenizer struct {
+	engine        *Engine
 	vocab         map[string]int
 	tokens        []string
 	charsPerToken float64

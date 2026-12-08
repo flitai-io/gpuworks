@@ -107,8 +107,8 @@ test("open-loop points are named by arrival rate and in-flight cap", () => {
 	assert.equal(pointLoadLabel({ ...point, concurrency: 16 }), "R=2.5 req/s · C≤16");
 	assert.equal(pointParameterLabel(point), "R=2.5 req/s · ISL=128 · OSL=32");
 	assert.equal(pointLoadLabel({ concurrency: 4 }), "C=4");
-	const grid = { mode: "grid", state: "done", verdict: { kind: "grid_done", best_point_seq: 2 }, points: [{ seq: 1, success: 1, concurrency: 0, request_rate: 1, target_isl: 8, output_tput: 10, p99_ttft: 50 }, { seq: 2, success: 1, concurrency: 0, request_rate: 4, target_isl: 8, output_tput: 30, p99_ttft: 90 }] } as BenchmarkRun;
-	assert.equal(verdictPresentation(grid).description, "Best measured point in this run: R=4 req/s × ISL 8, output 30 tok/s; best measured TTFT P99 at R=1 req/s: 50 ms.");
+	const grid = { mode: "grid", state: "done", verdict: { kind: "grid_done", best_point_seq: 2 }, points: [{ seq: 1, success: 1, concurrency: 0, request_rate: 1, target_isl: 8, output_tput: 10, p99_ttft: 50 }, { seq: 2, success: 1, concurrency: 0, request_rate: 4, target_isl: 8, actual_isl: 54.2, output_tput: 30, p99_ttft: 90 }] } as BenchmarkRun;
+	assert.equal(verdictPresentation(grid).description, "Best measured point in this run: R=4 req/s, target input 8 tokens, mean input 54.2 tokens, output 30 tok/s; best measured TTFT P99 at R=1 req/s: 50 ms.");
 });
 
 test("parseRates accepts fractional rates and drops invalid entries", () => {

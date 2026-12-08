@@ -110,6 +110,7 @@ func LoadEngine(ctx context.Context, e Engine, seed int64) (*Tokenizer, error) {
 	if err != nil || len(tok.tokens) < engineMinTokens {
 		return nil, fmt.Errorf("the endpoint's detokenizer gave too few usable tokens to sample from")
 	}
+	tok.engine = &e
 	return tok, nil
 }
 

@@ -44,7 +44,7 @@ func (e *execution) warmupRecovery(ctx context.Context, first search.Point, wind
 		dc.InputTokens, dc.OutputTokens = first.ISL, first.OSL
 	}
 	dc.Seed += 7919 // Warmup must not prime the first point's own prompt prefixes.
-	reqs, err := e.requests(dc, n)
+	reqs, err := e.requests(ctx, dc, n)
 	if err != nil {
 		return err
 	}

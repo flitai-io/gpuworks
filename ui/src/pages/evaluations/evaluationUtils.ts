@@ -338,8 +338,10 @@ export function verdictPresentation(run: BenchmarkRun, t?: TFunction): VerdictPr
 		}
 		case "grid_done": {
 			if (!verdict.best_point_seq) return { tone: "warning", title: tr(t, "utility.verdict.slaNoneTitle", "No Point Meets All Constraints"), description: tr(t, "evidence.noEligible", "No measured point has sufficient evidence and meets the configured constraints.") };
+			const measured = run.points?.find(p => p.seq === verdict.best_point_seq);
+			const meanInput = measured?.long_tail?.evidence?.version === 1 ? pointTokenLength(measured, "input") : measured?.actual_isl || undefined;
 			const latencyBest = [...(run.points ?? [])].filter((p) => p.success > 0 && completedPointTTFT(p) != null).sort((a, b) => completedPointTTFT(a)! - completedPointTTFT(b)!)[0];
-			return { tone: "success", title: tr(t, "utility.verdict.gridDoneTitle", "Parameter scan complete with {{count}} points", { count: run.points?.length ?? 0 }), description: tr(t, "utility.verdict.gridDoneDescription", "Best measured point in this run: {{throughputLoad}} × ISL {{isl}}, output {{throughput}} tok/s; best measured TTFT P99 at {{latencyLoad}}: {{ttft}} ms.", { throughputLoad: point ? pointLoadLabel(point) : "-", isl: point?.target_isl ?? "-", throughput: format(point?.output_tput), latencyLoad: latencyBest ? pointLoadLabel(latencyBest) : "-", ttft: format(completedPointTTFT(latencyBest)) }) };
+			return { tone: "success", title: tr(t, "utility.verdict.gridDoneTitle", "Parameter scan complete with {{count}} points", { count: run.points?.length ?? 0 }), description: tr(t, "utility.verdict.gridDoneDescription", "Best measured point in this run: {{throughputLoad}}, target input {{isl}} tokens, mean input {{actualISL}} tokens, output {{throughput}} tok/s; best measured TTFT P99 at {{latencyLoad}}: {{ttft}} ms.", { throughputLoad: point ? pointLoadLabel(point) : "-", isl: point?.target_isl ?? "-", actualISL: format(meanInput), throughput: format(point?.output_tput), latencyLoad: latencyBest ? pointLoadLabel(latencyBest) : "-", ttft: format(completedPointTTFT(latencyBest)) }) };
 		}
 	}
 	return { tone: "info", title: tr(t, "utility.verdict.doneTitle", "Evaluation Complete"), description: tr(t, "utility.verdict.legacyDescription", "This legacy Run has no verdict; point data remains available.") };
