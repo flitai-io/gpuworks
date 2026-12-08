@@ -1,0 +1,105 @@
+# Import in Inference Templates. The r2 image supplies the Kunlun model implementation.
+models:
+- model_id: qwen/qwen4-35b-a3b
+  source: user
+  display_title: Qwen4-35B-A3B
+  specs:
+  - name: fp8-vllm-kunlun-p800-pcie-mtp3
+    display_name_en: P800 PCIe · FP8/FP16 · 1 GPU · 192 tokens · text (experimental)
+    display_name_zh_cn: P800 PCIe · FP8 权重 / FP16 计算 · 单卡 · 192 tokens · 纯文本（实验）
+    scenario: latency
+    engine: vllm
+    image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0
+    weights:
+      quantization: fp8
+      sources:
+      - modelscope:
+          repo_id: Qwen/Qwen4-35B-A3B-FP8
+          revision: 4b9b611fcf2de6533970ecb8f950b719648b5053
+      - huggingface:
+          repo_id: Qwen/Qwen4-35B-A3B-FP8
+          revision: 7e689cc8aa1658cac9c3186dacd502852f312385
+    weight_bytes: 60183664954
+    gpus:
+      vendor: kunlunxin
+      name: ^(Kunlunxin )?P800 PCIe$
+    placement:
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 1 or gpu.min_memory_gib < 90:
+                return reject("requires one 96 GiB P800 PCIe on one node")
+            return {"LOCAL_VISIBLE_DEVICES": "0"}
+    entrypoint: [/opt/vllm025-venv/bin/vllm, serve]
+    args:
+    - --dtype
+    - float16
+    - --language-model-only
+    - --max-model-len
+    - '192'
+    - --tokenizer
+    - ${MODEL_PATH}/tokenizer-compat
+    - --max-num-seqs
+    - '1'
+    - --gpu-memory-utilization
+    - '0.9'
+    # Keep request-dependent PLE lookups and state updates outside graph replay.
+    - --compilation-config
+    - >-
+      {
+        "mode": 3,
+        "cudagraph_mode": "PIECEWISE",
+        "backend": "eager",
+        "cudagraph_capture_sizes": [
+          1,
+          4
+        ],
+        "pass_config": {
+          "fuse_norm_quant": false,
+          "fuse_act_quant": false
+        },
+        "splitting_ops": [
+          "vllm::unified_attention_with_output",
+          "vllm::unified_mla_attention_with_output",
+          "vllm::mamba_mixer2",
+          "vllm::mamba_mixer",
+          "vllm::short_conv",
+          "vllm::linear_attention",
+          "vllm::plamo2_mamba_mixer",
+          "vllm::qwen_gdn_attention_core",
+          "vllm::gdn_attention_core_xpu",
+          "vllm::olmo_hybrid_gdn_full_forward",
+          "vllm::kda_attention",
+          "vllm::sparse_attn_indexer",
+          "vllm::rocm_aiter_sparse_attn_indexer",
+          "vllm::deepseek_v4_attention",
+          "vllm::hpc_rope_norm_forward",
+          "vllm::unified_kv_cache_update",
+          "vllm::unified_mla_kv_cache_update",
+          "vllm::gdn_attention_core",
+          "vllm::qwen4_exp_ple_short_conv",
+          "gpuworks_q4::ple_host_lookup",
+          "gpuworks_q4::ple_request"
+        ]
+      }
+    - --no-async-scheduling
+    - --block-size
+    - '32'
+    - --speculative-config
+    - '{"method":"mtp","num_speculative_tokens":3}'
+    env:
+      GPUWORKS_QWEN4_BLOCK_FP16: '1'
+      GPUWORKS_QWEN4_KL_LINEAR_FP16: '1'
+      GPUWORKS_QWEN4_GRAPH_ONE_REQUEST: '1'
+      GPUWORKS_QWEN4_MTP_FP16: '1'
+      Q38_DISABLE_QSA: '1'
+      BKCL_CHECK_AW: '0'
+      CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
