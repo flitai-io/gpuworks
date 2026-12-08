@@ -186,6 +186,7 @@ func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
 	t.Run("original grant column", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 0) })
 	t.Run("previous snapshot at 259", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 259) })
 	t.Run("previous snapshot at 265", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 265) })
+	t.Run("previous snapshot at 267", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 267) })
 }
 
 func testNVLinkPreviewUpgrade(t *testing.T, snapshotVersion int) {
@@ -218,7 +219,7 @@ func testNVLinkPreviewUpgrade(t *testing.T, snapshotVersion int) {
 			t.Fatal(err)
 		}
 	}
-	upgrade := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259), migrationByVersion(t, 265), migrationByVersion(t, 266), migrationByVersion(t, 267)}
+	upgrade := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259), migrationByVersion(t, 265), migrationByVersion(t, 266), migrationByVersion(t, 291)}
 	for range 2 {
 		if err := migrateDB(db, upgrade); err != nil {
 			t.Fatal(err)
@@ -236,6 +237,10 @@ func testNVLinkPreviewUpgrade(t *testing.T, snapshotVersion int) {
 		if !db.Migrator().HasColumn(model, "CPULimitMillis") || !db.Migrator().HasColumn(model, "MemoryLimitBytes") {
 			t.Fatalf("missing container resource limits for %T", model)
 		}
+	}
+	var grantMarker SchemaMigration
+	if err := db.First(&grantMarker, 291).Error; err != nil || grantMarker.Name != "instance_nvlink_grant_snapshot" {
+		t.Fatalf("NVLink migration was skipped: marker=%+v err=%v", grantMarker, err)
 	}
 	var rows []Instance
 	if err := db.Order("id").Find(&rows).Error; err != nil {
