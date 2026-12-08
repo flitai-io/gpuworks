@@ -37,6 +37,7 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | Two Ascend 910B (A2) 64 GB cards on one node | The same weights and image with the community DFlash2 draft (`RadixArk/Qwen4-35B-A3B-Dflash2`, BF16, 790 MB) instead of MTP, 7 draft tokens per step. The 0-day image knows the `dflash` method but refuses it for this model and gives the drafter no KV bank of its own, so the recipe ships one archive asset with four overlay files (the upstream patches ported to that image) and an installer, and installs them over the image's sources before start: each target must still carry the digest that image ships (or already carry the overlay's), otherwise the start fails instead of running a half-patched engine. The draft is mounted as a `speculative_draft` component on `/draft` |
 | `w4a8-vllm-ascend-910c-tp2` | One Ascend 910C (A3) package (two 64 GB dies) | The vendor A3 recipe with its A3 image (vLLM-Ascend, `qwen4-35b-a3b-a3`): W4A8 weights, the n-gram table offloaded to host memory, tensor parallel 2 plus expert parallel over the two dies, MTP with three draft tokens, up to 8 requests, 1M context; the multi-node NIC and IP bindings are left out. The A3 image needs no extra chat template for this checkpoint |
 | `w4a8-vllm-ascend-910c-tp2-nospec` | Same | The same without speculative decoding and with up to 32 requests: the throughput tier |
+| `w8a8-sglang-hygon-bw-tp2-dflash2` | 2 x Hygon BW 64 GB, one node | Runs on the publicly pullable `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1` image with W8A8 INT8 target weights plus `RadixArk/Qwen4-35B-A3B-Dflash2` block-diffusion draft (block size 8), native HSW custom all-reduce (`--custom-all-reduce-backend native`), baked-in BW1000 W8A8 MoE tuning configs, single-CTA MoE alignment, fused `hc_mix`, 1D/2D M-RoPE, wide-vector BF16 `lm_head`, LightOp fused `silu_mul_quant`, GDN fp32 casts, and `--reasoning-parser qwen3` / `--tool-call-parser qwen3_coder` fixes; one-line `pre_start_script` (`. /opt/hyhal/env.sh`) |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -161,3 +162,10 @@ On 2026-12-05, after Ascend published 0-day support, we measured again: `w4a8-vl
 - GSM8K (0-shot, thinking, temperature 0): both tiers 38/40 on the first 40; the no-speculation tier scores 96.29% on all 1,319 at 472 tok/s (concurrency 32).
 - Weights per die: 14.16 GiB with MTP, 13.18 GiB without. About 14 minutes from deploy to ready on a udocker node (170 s model load, the rest compile and graph capture).
 - This A3 image refuses DFlash for Qwen4 (it admits only the native MTP and n-gram proposers), so no DFlash2 tier is listed.
+
+## Measured (2 x Hygon BW 64 GB, W8A8 + DFlash2, SGLang TP2)
+
+2026-12-08, 2 x Hygon BW1000 (64 GB/card, 448 GB/s HSW interconnect, driver 6.3.31, DTK 26.04), image `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1`, with `--reasoning-parser qwen3` and `--tool-call-parser qwen3_coder` enabled:
+
+- **Single-stream & concurrency**: single-stream **332.6 tok/s** (code), **290.8 tok/s** (math), **214.5 tok/s** (chat); on 240 mixed real-text prompts (`realtext-mix`), single-stream p50 is **298.2 tok/s** and 61-way zero-cache concurrency reaches **1,397.9 tok/s**; sustained 61-64 concurrent math output reaches **3,834.4-4,050.7 tok/s** (per-user p50 69.4 tok/s).
+- **Accuracy & features**: GSM8K (0-shot, thinking on, first 100) **98%-99%**; zero-cache NIAH across 4K/8K/16K/24K/30K achieves 100% exact recall (11.0K-13.3K tok/s prefill), and 30K warm multi-turn prefix cache hits 99.85% with **268.8 ms** TTFT; streaming/non-streaming reasoning separation and single/parallel/thinking tool calls all pass.

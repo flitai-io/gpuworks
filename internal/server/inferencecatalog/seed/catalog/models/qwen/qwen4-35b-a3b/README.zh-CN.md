@@ -37,6 +37,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | 昇腾 910B（A2）64 GB × 2，单机 | 同一份权重与镜像，把 MTP 换成社区 DFlash2 草稿（`RadixArk/Qwen4-35B-A3B-Dflash2`，BF16，790 MB），每步 7 个草稿 token。0-day 镜像认 `dflash` 方法但对这个模型拒绝、也不给草稿自己的 KV bank，所以模板用一个归档 asset 下发 4 个覆盖文件（上游补丁移植到该镜像）与安装脚本，启动前把 4 个文件覆盖到镜像源码里：逐个核对目标文件仍是该镜像原始摘要（或已是覆盖后的摘要），对不上就让启动失败，不会带着半打补丁的引擎跑起来。草稿作为 `speculative_draft` 组件挂在 `/draft` |
 | `w4a8-vllm-ascend-910c-tp2` | 昇腾 910C（A3）1 颗（2 个 64 GB die） | 官方 A3 配方与 A3 镜像（vLLM-Ascend，`qwen4-35b-a3b-a3`）：W4A8 权重、N-gram 表卸载到主机内存、两个 die 张量并行 2 + 专家并行、MTP 3 个草稿 token、最多 8 路并发、上下文 1M；去掉了多机网卡与 IP 绑定。A3 镜像对这份权重无需额外 chat template |
 | `w4a8-vllm-ascend-910c-tp2-nospec` | 同上 | 同上，不开投机解码、最多 32 路并发，偏吞吐 |
+| `w8a8-sglang-hygon-bw-tp2-dflash2` | 海光 BW 64 GB × 2，单机 | 基于公网可匿名拉取的专用优化镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1`，W8A8 INT8 主模型搭配 `RadixArk/Qwen4-35B-A3B-Dflash2` 块扩散草稿（块大小 8），启用原生 HSW 自定义 AllReduce（`--custom-all-reduce-backend native`），内置 BW1000 W8A8 MoE 调优配置、13 合 1 single-CTA MoE align、融合 `hc_mix`、1D/2D M-RoPE、宽向量 BF16 `lm_head`、LightOp 融合 `silu_mul_quant`、GDN fp32 去 cast 算子以及 `--reasoning-parser qwen3` / `--tool-call-parser qwen3_coder` 双解析修复；启动前只需 `. /opt/hyhal/env.sh` |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -162,3 +163,10 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - GSM8K（0-shot、开思考、temperature 0）：前 40 题两档都是 38/40；不开投机全部 1,319 题 96.29%，并发 32 整机 472 tok/s。
 - 每 die 权重：MTP 14.16 GiB，不开投机 13.18 GiB。udocker 节点上从部署到就绪约 14 分钟（模型加载 170 s，其余为编译与图捕获）。
 - 这个 A3 镜像对 Qwen4 拒绝 DFlash（只放行自带 MTP 与 n-gram），未收录 DFlash2 档。
+
+## 实测（海光 BW 64 GB × 2，W8A8 + DFlash2，SGLang TP2）
+
+2026-12-08，2 × 海光 BW1000（64 GB/卡，HSW 448 GB/s 互联，驱动 6.3.31，DTK 26.04），镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1`，同时开启 `--reasoning-parser qwen3` 与 `--tool-call-parser qwen3_coder`：
+
+- **单流与高并发**：单流代码 **332.6 tok/s**、数学 **290.8 tok/s**、对话 **214.5 tok/s**；240 条真实混合文本（`realtext-mix`）单路 p50 **298.2 tok/s**，61 路零缓存并发聚合 **1,397.9 tok/s**；61–64 路长数学持续输出 **3,834.4–4,050.7 tok/s**（单用户 p50 69.4 tok/s）。
+- **精度与功能**：GSM8K（0-shot，思考开启，前 100 题）**98%–99%**；大海捞针（NIAH）4K/8K/16K/24K/30K 零缓存冷启 100% 精确召回（11.0K–13.3K tok/s），30K 多轮热启前缀缓存命中 99.85%、TTFT **268.8 ms**；流式/非流式思考分离、单/并行工具调用与思考+工具联动全部通过。
