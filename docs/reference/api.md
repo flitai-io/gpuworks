@@ -739,6 +739,7 @@ macOS 忽略 `no_systemd`。
 | POST | `/api/v1/models/preview-url` | 预览 HTTP 模型目录（`url`）；必须为带主机名的 http/https URL，不允许内嵌凭据。非法地址返回 400 `MODEL_SOURCE_URL_INVALID`，合法但不可读取的目录返回 502 `HTTP_DIRECTORY_UNREACHABLE` | JWT |
 | POST | `/api/v1/models/register-url` | 注册 HTTP 模型目录（`source_url`，可选 `source_id`、`name`）；地址校验与 preview-url 相同，注册成功返回 201。来源 ID 已登记在另一个地址时：新目录的权重字节数与已登记的相同，视为同一模型换了地址，记录的 `source_url` 改为新地址，各节点已有的文件保留；不同或无法比较则返回 409 `MODEL_SOURCE_ID_TAKEN`，不改已有记录 | JWT |
 | POST | `/api/v1/models/local/preview` | 预览节点本地目录是否可注册为模型 | JWT |
+| POST | `/api/v1/models/local/unpack` | 将选定节点本地存储中的 .tar 解包到 files/ 下新目录，返回用于预览的绝对路径。保留原归档，目标已存在时拒绝覆盖。 | admin |
 | POST | `/api/v1/models/local` | 注册节点本地模型 | JWT |
 | GET | `/api/v1/models/{id}/logo` | 模型 logo 图片 | JWT |
 | GET | `/api/v1/models/{id}` | 模型详情 | JWT |
@@ -2946,6 +2947,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/models/catalog` | `models.read` | 目录 | 成员 |
 | POST | `/api/v1/models/local` | `models.create` | 平台 | 成员 |
 | POST | `/api/v1/models/local/preview` | `models.create` | 平台 | 成员 |
+| POST | `/api/v1/models/local/unpack` | `storages.files` | 平台 | 管理员 |
 | GET | `/api/v1/models/presence` | `models.read` | 目录 | 成员 |
 | POST | `/api/v1/models/preview-url` | `models.create` | 平台 | 成员 |
 | POST | `/api/v1/models/quick-register` | `models.create` | 平台 | 成员 |

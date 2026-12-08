@@ -138,3 +138,18 @@ func (s *storageRuntime) sweepIncomingOnce() {
 		go s.sweepIncoming(item.id, item.root)
 	}
 }
+
+func (s *storageRuntime) rpcModelUnpackTar(ctx context.Context, raw json.RawMessage) (any, error) {
+	if s == nil {
+		return nil, errStoragesUnavailable
+	}
+	p, err := decodeStorageFiles[proto.ModelUnpackTarParams](raw)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := s.files().UnpackModelTar(ctx, p.StorageID, p.Path, p.Staging)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"path": dir}, nil
+}

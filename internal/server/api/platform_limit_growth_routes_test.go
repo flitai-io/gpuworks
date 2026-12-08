@@ -172,6 +172,7 @@ served POST /api/v1/models
 served POST /api/v1/models/batch-delete
 served POST /api/v1/models/local
 served POST /api/v1/models/local/preview
+served POST /api/v1/models/local/unpack
 served POST /api/v1/models/preview-url
 served POST /api/v1/models/quick-register
 served POST /api/v1/models/register-url

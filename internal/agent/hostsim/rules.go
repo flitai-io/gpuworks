@@ -22,6 +22,7 @@ var rpcRules = map[string]rule{
 	proto.RPCFSList:                    allowInDir,
 	proto.RPCFSReadFile:                allowInDir,
 	proto.RPCFSStat:                    allowInDir,
+	proto.RPCModelUnpackTar:            refuse,
 	proto.RPCModelInspectDir:           allowInDir,
 	proto.RPCPartitionReprobe:          allow,
 	proto.RPCModelCopyStop:             allow,

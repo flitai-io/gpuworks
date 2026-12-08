@@ -90,6 +90,14 @@ func stagingValid(clean string) bool {
 }
 
 func (s *Service) receive(ctx context.Context, hdr proto.StreamHeader, b *body) (int, error) {
+	root, err := s.root(hdr.StorageID, true)
+	if err != nil {
+		return 0, err
+	}
+	return s.receiveAtRoot(ctx, hdr, b, root)
+}
+
+func (s *Service) receiveAtRoot(ctx context.Context, hdr proto.StreamHeader, b *body, root string) (int, error) {
 	if hdr.Size < -1 {
 		return 0, refuse(proto.StorageFilesErrFailed, "invalid upload size %d", hdr.Size)
 	}
@@ -106,10 +114,6 @@ func (s *Service) receive(ctx context.Context, hdr proto.StreamHeader, b *body) 
 	staging, err := proto.CleanStorageRel(hdr.Staging)
 	if err != nil || !stagingValid(staging) {
 		return 0, refuse(proto.StorageFilesErrPathInvalid, "invalid staging path %q", hdr.Staging)
-	}
-	root, err := s.root(hdr.StorageID, true)
-	if err != nil {
-		return 0, err
 	}
 	var stage string
 	err = s.do(hdr.StorageID, "upload", func() error {
@@ -273,6 +277,14 @@ func (s *Service) extractBound(stage string) int64 {
 func (s *Service) commit(hdr proto.StreamHeader, root, rel, result string) error {
 	var old string
 	err := s.do(hdr.StorageID, "upload.commit", func() error {
+		current, err := s.root(hdr.StorageID, true)
+		if err != nil {
+			return err
+		}
+		if current != root {
+			return refuse(proto.StorageFilesErrNotWritable, "storage %d root changed during upload", hdr.StorageID)
+		}
+
 		t, err := writeTarget(root, rel, false)
 		if err != nil {
 			return err

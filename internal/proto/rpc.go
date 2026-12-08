@@ -22,6 +22,7 @@ const (
 	RPCRDMABenchServe      = "rdma.bench.serve"
 	RPCRDMABenchRun        = "rdma.bench.run"
 	RPCAcceleratorPing     = "accelerator.ping"
+	RPCModelUnpackTar      = "model.unpack_tar"
 	RPCModelInspectDir     = "model.inspect_dir"
 	RPCModelEvict          = "model.evict"
 	RPCCacheEvict          = "model.cache.evict"
@@ -324,4 +325,10 @@ type ImageSyncCopyResult struct {
 	InProgress bool   `json:"in_progress,omitempty"`
 	Bytes      int64  `json:"bytes,omitempty"`
 	SHA256     string `json:"sha256,omitempty"`
+}
+
+type ModelUnpackTarParams struct {
+	StorageID uint   `json:"storage_id"`
+	Path      string `json:"path"`
+	Staging   string `json:"staging"`
 }

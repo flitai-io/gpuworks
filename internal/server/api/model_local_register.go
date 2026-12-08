@@ -26,6 +26,7 @@ import (
 // platform can deploy without downloading anything.
 
 type localModelPreview struct {
+	Revision        string                   `json:"revision,omitempty"`
 	NodeUUID        string                   `json:"node_uuid"`
 	Path            string                   `json:"path"`
 	SourceID        string                   `json:"source_id"`
@@ -85,11 +86,11 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 		return localModelPreview{}, nil, err
 	}
 	dir := modelDirFromReport(inspection.Report)
-	sourceID, name, hint, err := a.localModelIdentity(node.ID, inspection.Path)
+	sourceID, name, revision, hint, err := a.localModelIdentity(node.ID, inspection.Path, inspection.OfflineSource)
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Revision: revision, Name: name, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
 }
 
 // localModelIdentity is the model ID and name a node's directory registers
@@ -97,19 +98,22 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 // to refresh its metadata, so it keeps that model's ID and name, whatever the
 // rules would derive now (a directory registered before them has its
 // directory name); otherwise the rules decide (localDirectoryIdentity).
-func (a *apiHandlers) localModelIdentity(nodeID uint, path string) (sourceID, name string, hint *dto.ProductMessage, err error) {
+func (a *apiHandlers) localModelIdentity(nodeID uint, path string, source *modelmetadata.OfflineSource) (sourceID, name, revision string, hint *dto.ProductMessage, err error) {
 	existing, err := a.d.Store.LocalModelAtNodePath(nodeID, path)
 	switch {
 	case err == nil:
-		return existing.SourceID, existing.Name, nil, nil
+		return existing.SourceID, existing.Name, existing.Revision, nil, nil
 	case !errors.Is(err, store.ErrNotFound):
-		return "", "", nil, err
+		return "", "", "", nil, err
+	}
+	if source != nil && source.Repo != "" && source.Revision != "" {
+		return source.Repo, source.Repo, source.Revision, nil, nil
 	}
 	identity, hint, err := a.localDirectoryIdentity(path)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", "", nil, err
 	}
-	return identity.SourceID, identity.SourceID, hint, nil
+	return identity.SourceID, identity.SourceID, "local", hint, nil
 }
 
 // localDirectoryIdentity is the model ID a directory registers under, checked
@@ -207,6 +211,9 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if strings.TrimSpace(req.SourceID) != "" {
+		if strings.TrimSpace(req.SourceID) != preview.SourceID {
+			preview.Revision = "local"
+		}
 		preview.SourceID = strings.TrimSpace(req.SourceID)
 	}
 	if strings.TrimSpace(req.Name) != "" {
@@ -219,7 +226,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	modalitiesJSON, _ := json.Marshal(preview.InputModalities)
 	// The preview is what the person confirmed, so the row is built from it
 	// rather than read again.
-	entity := &store.Model{Source: "local", SourceID: preview.SourceID, Revision: "local", Name: preview.Name, Arch: preview.Arch, WeightBytes: preview.WeightBytes, Dtype: preview.Precision, Meta: preview.ConfigRaw, Operations: string(operationsJSON), InputModalities: string(modalitiesJSON), README: preview.README, ContextLength: preview.ContextLength, Precision: preview.Precision}
+	entity := &store.Model{Source: "local", SourceID: preview.SourceID, Revision: preview.Revision, Name: preview.Name, Arch: preview.Arch, WeightBytes: preview.WeightBytes, Dtype: preview.Precision, Meta: preview.ConfigRaw, Operations: string(operationsJSON), InputModalities: string(modalitiesJSON), README: preview.README, ContextLength: preview.ContextLength, Precision: preview.Precision}
 	node, err := a.d.Store.NodeByUUID(req.NodeUUID)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

@@ -82,3 +82,35 @@ func TestInspectDirRefusesWhatItCannotInspect(t *testing.T) {
 		t.Fatal("a directory outside the storage root was inspected")
 	}
 }
+
+func TestInspectOfflineSource(t *testing.T) {
+	const revision = "4b9b611fcf2de6533970ecb8f950b719648b5053"
+	for _, tc := range []struct {
+		name, receipt string
+		known         bool
+	}{
+		{"receipt", `{"repo":"ModelScope Qwen/Qwen4-35B-A3B-FP8","revision":"` + revision + `","checked_files":54,"repaired_shards":[31]}`, true},
+		{"unprefixed repository", `{"repo":"Qwen/Qwen4-35B-A3B-FP8","revision":"` + revision + `","checked_files":54}`, true},
+		{"missing organization", `{"repo":"Qwen4-35B-A3B-FP8","revision":"` + revision + `","checked_files":54}`, false},
+		{"unknown prefix", `{"repo":"Other Qwen/Qwen4-35B-A3B-FP8","revision":"` + revision + `","checked_files":54}`, false},
+		{"invalid revision", `{"repo":"ModelScope Qwen/Qwen4","revision":"main","checked_files":54}`, false},
+		{"missing", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"config.json": `{"model_type":"qwen3"}`, "model.safetensors.index.json": `{"weight_map":{"w":"missing.safetensors"}}`}
+			if tc.receipt != "" {
+				files[".gpuworks-offline-source.json"] = tc.receipt
+			}
+			in, err := InspectDir(t.Context(), "", writeModelFiles(t, files))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.known != (in.OfflineSource != nil) || tc.known && (in.OfflineSource.Repo != "Qwen/Qwen4-35B-A3B-FP8" || in.OfflineSource.Revision != revision) {
+				t.Fatalf("source %+v", in.OfflineSource)
+			}
+			if !hasFinding(in, modelmetadata.CheckDeclaredFileMissing) {
+				t.Fatalf("missing shard went unreported: %+v", in.Findings)
+			}
+		})
+	}
+}

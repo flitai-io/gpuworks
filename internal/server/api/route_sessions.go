@@ -367,6 +367,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/models/batch-delete":                           routeSession,
 	"POST /api/v1/models/local":                                  routeSession,
 	"POST /api/v1/models/local/preview":                          routeSession,
+	"POST /api/v1/models/local/unpack":                           routeSession,
 	"POST /api/v1/models/preview-url":                            routeControlPlane,
 	"POST /api/v1/models/quick-register":                         routeSessionDisplay,
 	"POST /api/v1/models/register-url":                           routeSessionDisplay,

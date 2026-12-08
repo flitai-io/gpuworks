@@ -16,7 +16,7 @@ const apiModule = await import("../src/api.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
 
 const api = apiModule.api;
-const original = { storages: api.storages, registerLocalModel: api.registerLocalModel, previewLocalModel: api.previewLocalModel, imageVersions: api.imageVersions, nodesPage: api.nodesPage, nodes: api.nodes };
+const original = { unpackLocalModel: api.unpackLocalModel, storages: api.storages, registerLocalModel: api.registerLocalModel, previewLocalModel: api.previewLocalModel, imageVersions: api.imageVersions, nodesPage: api.nodesPage, nodes: api.nodes };
 afterEach(() => { cleanup(); Object.assign(api, original) });
 beforeEach(() => { installFleet(api as never, [{ uuid: "n1", hostname: "gpu3", gpu_count: 8, state: "online" }] as never); });
 
@@ -25,7 +25,7 @@ const storage = { id: 1, name: "default", type: "local", enabled: true, is_defau
 const hint = { code: "LOCAL_MODEL_ID_FROM_DIRECTORY_NAME", params: { directory: "Qwen3-0.6B", repo: "Qwen/Qwen3-0.6B" }, message: "The model ID is the directory name Qwen3-0.6B, which no template recognizes." };
 const hintText = "The model ID is the directory name Qwen3-0.6B, which no template recognizes. The template library has Qwen/Qwen3-0.6B; if this directory holds that model, change the model ID to it so deployments can recommend its templates.";
 
-async function preview(answer: Record<string, unknown>) {
+async function preview(answer: Record<string, unknown>, path = "/opt/models/Qwen3-0.6B") {
   api.storages = (async () => list([storage])) as never;
   api.imageVersions = (async () => list([])) as never;
   api.previewLocalModel = (async () => ({ node_uuid: "n1", path: "/opt/models/Qwen3-0.6B", source_id: "Qwen3-0.6B", name: "Qwen3-0.6B", weight_bytes: 1024, input_modalities: ["text"], ...answer })) as never;
@@ -36,8 +36,8 @@ async function preview(answer: Record<string, unknown>) {
   fireEvent.click(await screen.findByText(models.register.localPath));
   fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
   fireEvent.click(await screen.findByText("gpu3"));
-  fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/opt/models/Qwen3-0.6B" } });
-  fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview }));
+  fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: path } });
+  fireEvent.click(screen.getByRole("button", { name: path.endsWith(".tar") ? models.register.unpackPreview : models.register.parsePreview }));
   await screen.findByRole("button", { name: models.register.confirm });
   return bodies;
 }
@@ -86,4 +86,46 @@ test("the notice reads in Chinese from the same code", async () => {
   fireEvent.click(screen.getByRole("button", { name: zh.locale.models.register.parsePreview }));
   assert.ok(await screen.findByText("模型 ID 取自目录名 Qwen3-0.6B，模板认不出它。模板库中有 Qwen/Qwen3-0.6B；如果这个目录就是该模型，请把模型 ID 改为它，部署时才会推荐对应模板。"));
   assert.ok(screen.getByRole("button", { name: "改为 Qwen/Qwen3-0.6B" }));
+});
+
+test("registering a tar unpacks the selected archive once and registers the extracted directory", async () => {
+  const unpacked: unknown[] = [];
+  api.unpackLocalModel = async (node, path, storageID) => {
+    unpacked.push(node, path, storageID);
+    return { path: "/data/files/model/Qwen3-0.6B" };
+  };
+  const bodies = await preview({}, "/data/model.tar");
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+  await waitFor(() => assert.equal(bodies.length, 1));
+  assert.deepEqual(unpacked, ["n1", "/data/model.tar", 1]);
+  assert.deepEqual(bodies[0], { node_uuid: "n1", path: "/data/files/model/Qwen3-0.6B", storage_id: 1, source_id: "Qwen3-0.6B", name: "Qwen3-0.6B" });
+});
+
+test("an archive outside the sole storage can be registered after adding its directory", async () => {
+  let options = [storage];
+  api.storages = (async () => list(options)) as never;
+  const calls: unknown[] = [];
+  api.unpackLocalModel = async (node, path, storageID) => {
+    calls.push([node, path, storageID]);
+    if (storageID !== 2) throw new Error("select the local storage containing the .tar file");
+    return { path: "/media/offline/files/checkpoint" };
+  };
+  api.previewLocalModel = (async () => ({ node_uuid: "n1", path: "/media/offline/files/checkpoint", source_id: "org/model", name: "model" })) as never;
+  render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
+  fireEvent.click(await screen.findByText(models.register.localPath));
+  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
+  fireEvent.click(await screen.findByText("gpu3"));
+  fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/media/offline/checkpoint.tar" } });
+  assert.equal(screen.getByRole("link", { name: models.register.manageStorage }).getAttribute("href"), "/storage");
+  const unpack = screen.getByRole("button", { name: models.register.unpackPreview });
+  fireEvent.click(unpack);
+  await waitFor(() => assert.equal(calls.length, 1));
+  options = [storage, { ...storage, id: 2, name: "offline", path: "/media/offline", is_default: false }];
+  fireEvent.click(screen.getByRole("button", { name: models.register.refreshStorages }));
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.register.storage }));
+  fireEvent.click(await screen.findByText("offline · /media/offline"));
+  fireEvent.click(unpack);
+  await screen.findByRole("button", { name: models.register.confirm });
+  assert.deepEqual(calls, [["n1", "/media/offline/checkpoint.tar", 1], ["n1", "/media/offline/checkpoint.tar", 2]]);
 });

@@ -21,6 +21,7 @@ var errStoragesUnavailable = errors.New("storages are not available on this agen
 
 // storageHandlers are the RPCs the storage owner answers (ADR 0066).
 var storageHandlers = map[string]func(*storageRuntime, context.Context, json.RawMessage) (any, error){
+	proto.RPCModelUnpackTar:     (*storageRuntime).rpcModelUnpackTar,
 	proto.RPCStorageProbe:       (*storageRuntime).rpcProbe,
 	proto.RPCStorageScan:        (*storageRuntime).rpcScan,
 	proto.RPCStoragePeers:       (*storageRuntime).rpcPeers,

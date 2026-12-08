@@ -37,7 +37,7 @@ func InspectDir(ctx context.Context, root, dir string) (modelmetadata.DirInspect
 	if err != nil {
 		return modelmetadata.DirInspection{}, err
 	}
-	out := modelmetadata.DirInspection{Path: dir, Report: report, Revision: HuggingFaceCommit(dir)}
+	out := modelmetadata.DirInspection{Path: dir, Report: report, Revision: HuggingFaceCommit(dir), OfflineSource: offlineSource(ctx, dir)}
 	switch {
 	case contents.unfinished != "":
 		out.Findings = append(out.Findings, modelmetadata.Finding{Check: modelmetadata.CheckUnfinishedDownload, Path: contents.unfinished})

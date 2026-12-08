@@ -37,6 +37,8 @@ export function preferredWritable(storages: Storage[]): Storage | undefined {
 }
 
 export interface LocalStorageChoice {
+  reload: () => void;
+  loading: boolean;
   /** True when there is more than one enabled local storage, so the person has to say which. */
   choose: boolean;
   options: Storage[];
@@ -49,8 +51,8 @@ export interface LocalStorageChoice {
  * were before storages existed.
  */
 export function useLocalStorageChoice(active: boolean): LocalStorageChoice {
-  const { storages } = useStorages(active);
+  const { storages, reload, loading } = useStorages(active);
   const options = storages.filter((s) => s.type === "local" && s.enabled);
   const preferred = options.find((s) => s.is_default) ?? options[0];
-  return { choose: options.length >= 2, options, defaultId: preferred?.id };
+  return { reload, loading, choose: options.length >= 2, options, defaultId: preferred?.id };
 }

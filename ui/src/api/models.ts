@@ -78,6 +78,7 @@ export interface RegisteredModel extends Model {
 }
 
 export interface LocalModelPreview {
+  revision?: string;
   node_uuid: string;
   path: string;
   source_id: string;

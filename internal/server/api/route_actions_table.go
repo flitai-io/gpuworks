@@ -151,6 +151,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/models/catalog":                        auth.ActionModelsRead,
 	"POST /api/v1/models":                               auth.ActionModelsCreate,
 	"POST /api/v1/models/quick-register":                auth.ActionModelsCreate,
+	"POST /api/v1/models/local/unpack":                  auth.ActionStoragesFiles,
 	"POST /api/v1/models/local/preview":                 auth.ActionModelsCreate,
 	"POST /api/v1/models/local":                         auth.ActionModelsCreate,
 	"POST /api/v1/models/preview-url":                   auth.ActionModelsCreate,

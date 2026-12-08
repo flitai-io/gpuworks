@@ -56,6 +56,8 @@ export const modelsApi = {
       operations,
       input_modalities: inputModalities,
     }),
+  unpackLocalModel: (node_uuid: string, path: string, storage_id?: number) =>
+    sendJSON<{ path: string }>("POST", "/api/v1/models/local/unpack", { node_uuid, path, storage_id }),
   previewLocalModel: (nodeUuid: string, path: string) =>
     sendJSON<LocalModelPreview>("POST", "/api/v1/models/local/preview", {
       node_uuid: nodeUuid,

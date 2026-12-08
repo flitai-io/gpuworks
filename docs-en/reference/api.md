@@ -737,6 +737,7 @@ A Slurm cluster joins through one health check: an administrator creates the clu
 | POST | `/api/v1/models/preview-url` | Preview an HTTP model directory (`url`); requires an http/https URL with a hostname and no embedded credentials. Invalid URLs return 400 `MODEL_SOURCE_URL_INVALID`; valid but unreadable directories return 502 `HTTP_DIRECTORY_UNREACHABLE` | JWT |
 | POST | `/api/v1/models/register-url` | Register an HTTP model directory (`source_url`, optional `source_id` and `name`); URL validation is the same as preview-url. Returns 201 on successful registration. When the source ID is already registered from another address: if the new directory has the same weight byte count as the registered model, it is the same model at a new address, so the record's `source_url` changes to the new address and the files nodes already hold are kept; if the byte counts differ or cannot be compared, it returns 409 `MODEL_SOURCE_ID_TAKEN` and leaves the existing record unchanged | JWT |
 | POST | `/api/v1/models/local/preview` | Preview whether a local directory on a node can be registered as a model | JWT |
+| POST | `/api/v1/models/local/unpack` | Unpack a .tar in the node’s selected local storage into a new directory under files/ and return its absolute path for model preview. An existing destination is refused. | admin |
 | POST | `/api/v1/models/local` | Register a local model on a node | JWT |
 | GET | `/api/v1/models/{id}/logo` | Get the model logo image | JWT |
 | GET | `/api/v1/models/{id}` | Get model details | JWT |
@@ -2934,6 +2935,7 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/models/catalog` | `models.read` | catalog | member |
 | POST | `/api/v1/models/local` | `models.create` | platform | member |
 | POST | `/api/v1/models/local/preview` | `models.create` | platform | member |
+| POST | `/api/v1/models/local/unpack` | `storages.files` | platform | administrator |
 | GET | `/api/v1/models/presence` | `models.read` | catalog | member |
 | POST | `/api/v1/models/preview-url` | `models.create` | platform | member |
 | POST | `/api/v1/models/quick-register` | `models.create` | platform | member |
@@ -3307,7 +3309,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 60ffa83cb6cffd7ec3fb3a92a2bd49c80b526e58e40a6ac6f623c4ac447a08f2 ## Slurm (Cluster Connection) -->
 
-<!-- translation-source-sha256: c5bc1b9f0e59a92f2a04d88b44cddaa353e8d984ef2c5cbea18b9ee423ce20ab ## Models -->
+<!-- translation-source-sha256: c473d4ee871dce55670cad66a1c47bc44190739500083cba6916746e283dbeff ## Models -->
 
 <!-- translation-source-sha256: 305b973b2c3b2c83a490d52931cabe0c5335777fae3e244d75a7a7b1f2441af1 ### List Filtering and Presence Summary -->
 
@@ -3451,7 +3453,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
+<!-- translation-source-sha256: 4ebea54b67241529d49a8dae900bd29d3dc20f1949bb64f5105998384cbb0819 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

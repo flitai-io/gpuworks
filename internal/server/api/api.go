@@ -227,6 +227,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/models/catalog", a.modelCatalog)
 			r.Post("/models", a.createModel)
 			r.Post("/models/quick-register", a.quickRegisterModel)
+			r.Post("/models/local/unpack", a.unpackLocalModel)
 			r.Post("/models/local/preview", a.previewLocalModel)
 			r.Post("/models/local", a.registerLocalModel)
 			r.Post("/models/preview-url", a.previewURLModel)
