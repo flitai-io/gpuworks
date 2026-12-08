@@ -100,6 +100,9 @@ type vendorSpec struct {
 	// collectiveInterface: its collective runtime needs a real host
 	// interface once more than one device or node takes part.
 	collectiveInterface bool
+	// hostRDMANetDevsEnv names the required list of rail netdevs for a
+	// collective spanning hosts. Empty when the library takes no such list.
+	hostRDMANetDevsEnv string
 	// assetBundles: its partition backend ships runtime asset bundles
 	// (HasRuntimeAssetBundles).
 	assetBundles bool

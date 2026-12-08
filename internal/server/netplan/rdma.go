@@ -221,6 +221,15 @@ func selectRDMA(r *Resolved, node Node, c candidate) {
 	} else if inv != nil {
 		r.HCAs = inferRails(inv, c.network.Type)
 	}
+	if c.network.Type == TypeHostRDMA && inv != nil {
+		for _, rail := range Rails(inv, c.network.Type, r.HCAs) {
+			if rail.Gap() != "" || rail.NetDev == "" || rail.NetDev == "lo" {
+				r.RailNetDevs = nil
+				break
+			}
+			r.RailNetDevs = append(r.RailNetDevs, rail.NetDev)
+		}
+	}
 	r.LinkLayer = portsLinkLayer(inv, r.HCAs, c.network.Type)
 
 	overrideIface, overrideIP := strings.TrimSpace(a.Interface), strings.TrimSpace(a.IP)
