@@ -69,22 +69,25 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 	// selected cards without holding its publication lock during filesystem I/O.
 	previous := p.seen.all()
 	var devices []agentruntime.Device
-	logical := make([]string, 0, len(indexes))
 	seen := map[int]bool{}
 	for _, n := range indexes {
 		c, ok := cards[n]
 		if !ok || seen[n] {
 			return fail("invalid or duplicate Kunlun device selection")
 		}
-		if !strings.EqualFold(strings.TrimSpace(c.Name), "P800 PCIe") || !strings.EqualFold(strings.TrimSpace(c.Arch), "KL3") {
-			return fail("Kunlun device is not a supported P800 PCIe/KL3")
+		// PCIe and OAM are P800 form factors with the same KL3 device
+		// injection contract. Keep the explicit model and architecture gate;
+		// the PCI identity and character-device checks below still apply.
+		name := strings.TrimSpace(c.Name)
+		p800 := strings.EqualFold(name, "P800 PCIe") || strings.EqualFold(name, "P800 OAM")
+		if !p800 || !strings.EqualFold(strings.TrimSpace(c.Arch), "KL3") {
+			return fail("Kunlun device is not a supported P800 PCIe or OAM/KL3")
 		}
 		ecc, eccErr := strconv.ParseUint(strings.TrimSpace(c.ECC), 10, 64)
 		if eccErr == nil && ecc > 0 {
 			return fail("selected Kunlun card health is not ready")
 		}
 		seen[n] = true
-		logical = append(logical, strconv.Itoa(len(logical)))
 		old, had := previous[n]
 		if !had {
 			return fail("Kunlun injection requires a successful probe baseline")
@@ -105,9 +108,10 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		return fail(err.Error())
 	}
 	devices = append(devices, agentruntime.Device{Path: "/dev/xpuctrl", Access: agentruntime.DeviceAccessAll})
+	visible := compactVisibleDevices(len(indexes))
 	return RuntimeInjection{
-		ClearEnv: []string{"XPU_VISIBLE_DEVICES"},
-		Env:      map[string]string{"XPU_VISIBLE_DEVICES": strings.Join(logical, ",")},
+		ClearEnv: []string{"XPU_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"},
+		Env:      map[string]string{"XPU_VISIBLE_DEVICES": visible, "CUDA_VISIBLE_DEVICES": visible},
 		Grant: agentruntime.DeviceGrant{
 			// The plain runtime, so that a node whose default runtime
 			// injects another vendor's devices cannot add them.
@@ -123,9 +127,22 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 func (p *KunlunProber) verifyKunlunDevice(bdf string, n int) (string, error) {
 	// Confirm the XML minor is bound to this PCI device in the native driver.
 	base := "/sys/bus/pci/devices/" + bdf
-	vendor, e := p.read(base + "/vendor")
-	if e != nil || !accelerator.SysfsVendorIs(p.Vendor(), string(vendor)) {
-		return "", errors.New("Kunlun PCI vendor cannot be verified")
+	vendorPath := base + "/vendor"
+	vendor, e := p.read(vendorPath)
+	if e != nil {
+		return "", fmt.Errorf("cannot read Kunlun PCI vendor at %s: %w", vendorPath, e)
+	}
+	// A dedicated vendor ID suffices on PCIe. For a shared PCI vendor
+	// such as Baidu, require the device ID from the very same BDF.
+	if !accelerator.SysfsVendorIs(p.Vendor(), string(vendor)) {
+		devicePath := base + "/device"
+		device, err := p.read(devicePath)
+		if err != nil {
+			return "", fmt.Errorf("cannot read Kunlun PCI device ID at %s: %w", devicePath, err)
+		}
+		if !accelerator.SysfsPCIDeviceIs(p.Vendor(), string(vendor), string(device)) {
+			return "", fmt.Errorf("unrecognized Kunlun PCI identity at %s: vendor %q, device %q", bdf, strings.TrimSpace(string(vendor)), strings.TrimSpace(string(device)))
+		}
 	}
 	node := "/dev/xpu" + strconv.Itoa(n)
 	dev, e := p.read(filepath.Join(base, "kunlun", filepath.Base(node), "dev"))
