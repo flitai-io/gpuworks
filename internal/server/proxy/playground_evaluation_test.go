@@ -18,7 +18,12 @@ import (
 )
 
 // engineRequest is a request the engine saw: its path and the model it named.
-type engineRequest struct{ path, model string }
+type engineRequest struct {
+	path, model string
+	prompt      string
+	chatTokens  int
+	generation  bool
+}
 
 // vocabularyEngine is the fake engine as a vLLM instance answers, with a
 // vocabulary of 4000 ids and serving under the engine's own model name:
@@ -27,15 +32,22 @@ type engineRequest struct{ path, model string }
 // that is not the engine's refused, and streamed chat completions under /v1.
 // It keeps the path and model of each request.
 func vocabularyEngine(mu *sync.Mutex, seen *[]engineRequest) http.Handler {
-	engine := fakehandler.New(fakehandler.Options{Model: "/runtime/model", Vocabulary: 4000, ResponseText: "a b c", PromptTokens: 8, CompletionTokens: 3})
+	engine := fakehandler.New(fakehandler.Options{Model: "/runtime/model", Vocabulary: 4000, ResponseText: "a b c", PromptTokens: 64, CompletionTokens: 3})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body struct {
-			Model string `json:"model"`
+			Model      string            `json:"model"`
+			Prompt     string            `json:"prompt"`
+			Messages   []loadgen.Message `json:"messages"`
+			Generation bool              `json:"add_generation_prompt"`
 		}
 		_ = json.Unmarshal(raw, &body)
+		chatTokens := 0
+		if len(body.Messages) == 1 && body.Messages[0].Role == "user" {
+			chatTokens = 50 + len(body.Messages[0].Content) // byte tokenizer with chat framing
+		}
 		mu.Lock()
-		*seen = append(*seen, engineRequest{r.URL.Path, body.Model})
+		*seen = append(*seen, engineRequest{path: r.URL.Path, model: body.Model, prompt: body.Prompt, chatTokens: chatTokens, generation: body.Generation})
 		mu.Unlock()
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		engine.ServeHTTP(w, r)
@@ -83,7 +95,7 @@ func TestServerOriginEvaluationLoadsTheEngineTokenizerThroughThePlayground(t *te
 			Header:  http.Header{loadgen.BenchmarkRunHeader: []string{"12"}},
 		},
 		Dataset: json.RawMessage(`{"kind":"random"}`),
-		Search:  json.RawMessage(`{"concurrency":1,"isl":[8],"osl":[3],"requests_per_point_multiplier":1}`),
+		Search:  json.RawMessage(`{"concurrency":1,"isl":[64],"osl":[3],"requests_per_point_multiplier":1}`),
 	}, benchrun.Hooks{
 		Report: func(st proto.BenchmarkStatus) { reported.Lock(); statuses = append(statuses, st); reported.Unlock() },
 		Warn:   func(code string) { t.Errorf("warning %s", code) },
@@ -100,13 +112,26 @@ func TestServerOriginEvaluationLoadsTheEngineTokenizerThroughThePlayground(t *te
 	mu.Lock()
 	defer mu.Unlock()
 	counts := map[string]int{}
+	probes, chatCounts := 0, 0
 	for _, s := range seen {
 		if s.model != "/runtime/model" {
 			t.Errorf("%s reached the engine for model %q, want the engine's name", s.path, s.model)
 		}
 		counts[s.path]++
+		switch s.path {
+		case "/tokenize":
+			if s.prompt == "\n" {
+				probes++
+			} else if s.generation && s.chatTokens > 0 {
+				chatCounts++
+			}
+		case "/v1/chat/completions":
+			if s.chatTokens != 64 {
+				t.Errorf("actual chat has %d tokens, want 64", s.chatTokens)
+			}
+		}
 	}
-	if counts["/tokenize"] != 1 || counts["/detokenize"] == 0 || counts["/v1/chat/completions"] == 0 || len(counts) != 3 {
+	if probes != 1 || chatCounts == 0 || counts["/tokenize"] != probes+chatCounts || counts["/detokenize"] == 0 || counts["/v1/chat/completions"] == 0 || len(counts) != 3 {
 		t.Fatalf("the engine saw %v", counts)
 	}
 }
