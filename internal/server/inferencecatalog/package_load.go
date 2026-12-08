@@ -7,6 +7,8 @@ import (
 	"os"
 	"path"
 	"sort"
+
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 // LoadPackage reads a catalog rooted at fsys. It rejects files outside the
@@ -112,6 +114,12 @@ func loadPackageContents(fsys fs.FS, tolerant bool, manifest PackageManifest) (P
 		} else {
 			statedSpecs += stated
 		}
+		if manifest.SchemaVersion < launchTopologySchemaVersion {
+			if name, field := modelLaunchField(model); field != "" {
+				return Package{}, nil, fmt.Errorf("model %s spec %s: placement field gpu.%s requires schema_version %d (package declares %d)",
+					model.ModelID, name, field, launchTopologySchemaVersion, manifest.SchemaVersion)
+			}
+		}
 		modelDirectory := path.Dir(name)
 		if _, err := fs.Stat(fsys, modelDirectory+"/README.zh-CN.md"); err == nil {
 			model.ReadmeZHCN = "README.zh-CN.md"
@@ -166,4 +174,16 @@ func loadPackageContents(fsys fs.FS, tolerant bool, manifest PackageManifest) (P
 
 func LoadPackageDirectory(root string) (Package, error) {
 	return LoadPackage(os.DirFS(root))
+}
+
+// modelLaunchField identifies the first specification that requires a schema 4 reader.
+func modelLaunchField(model InferenceModel) (name, field string) {
+	for _, spec := range model.Specs {
+		if spec.Placement != nil {
+			if field := placement.InspectLaunchFields(spec.Placement.Resolver).Schema4Field(); field != "" {
+				return spec.Name, field
+			}
+		}
+	}
+	return "", ""
 }

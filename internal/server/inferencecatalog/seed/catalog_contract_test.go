@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
@@ -53,6 +54,7 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 			// degree it pins, as a deployment would: a command stating its own
 			// data-parallel degree is only coherent on the count it was written for.
 			acceptedCount, acceptedTP := 0, 0
+			qwen4Single := where == "qwen/qwen4-35b-a3b/fp8-vllm-kunlun-oam-qwen4-single-card"
 			if spec.Placement != nil {
 				accepted := false
 			vectors:
@@ -67,7 +69,11 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 						for index := range memories {
 							memories[index], names[index] = memory, spec.GPUs.Name
 						}
-						result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memory})
+						card := placement.GPU{Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memory, RuntimeDriver: proto.RuntimePreferenceDocker}
+						if qwen4Single {
+							card.NNodes, card.TensorParallel, card.PipelineParallel, card.DataParallel = 1, count, 1, 1
+						}
+						result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, card)
 						if resolveErr != nil {
 							t.Errorf("%s placement test vector count=%d memory=%v: %v", where, count, memory, resolveErr)
 							break vectors
@@ -334,7 +340,11 @@ func TestNVIDIASourceRemediationAPIsAndH3Recipes(t *testing.T) {
 // from the vLLM recipe. Each entry is a divergence to reconcile once the
 // profile can be re-run on its hardware; none of them is a decision that the
 // arguments should differ.
+const qwen4OAMChat = "The XRE r2 field recipe serves text chat with the checkpoint template. Separate reasoning and tool-call parsing have not been qualified on this runner."
+
 var functionalArgsExempt = map[string]string{
+	"qwen/qwen4-35b-a3b/fp8-vllm-kunlun-oam-qwen4-single-card": qwen4OAMChat,
+
 	"qwen/qwen3.8-flash-next/int8-vllm-ascend-a3-tp8":        "vLLM-Ascend's W8A8-MTP recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
 	"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-d8ff96c2":    "both Ascend profiles use the checkpoint's own chat template; the NVIDIA recipe references an example template",
 	"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-a3-d8ff96c2": "the A3 run uses the checkpoint's own chat template and eager mode; the NVIDIA recipe references an example template",

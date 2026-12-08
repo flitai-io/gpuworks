@@ -32,7 +32,10 @@
       "--gpu-memory-utilization",
       "0.9",
       "--kv-transfer-config",
-      "{\"kv_connector\":\"OffloadingConnector\",\"kv_connector_extra_config\":{\"cpu_bytes_to_use\":17179869184,\"secondary_tiers\":[{\"n_read_threads\":16,\"n_write_threads\":16,\"root_dir\":\"/kv-cache\",\"type\":\"fs\"}],\"spec_name\":\"TieringOffloadingSpec\"},\"kv_role\":\"kv_both\"}"
+      "{\"kv_connector\":\"OffloadingConnector\",\"kv_connector_extra_config\":{\"cpu_bytes_to_use\":17179869184,\"secondary_tiers\":[{\"n_read_threads\":16,\"n_write_threads\":16,\"root_dir\":\"/kv-cache\",\"type\":\"fs\"}],\"spec_name\":\"TieringOffloadingSpec\"},\"kv_role\":\"kv_both\"}",
+      "--max-num-seqs",
+      "256",
+      "--enforce-eager"
     ],
     "env": {
       "GLOO_SOCKET_IFNAME": "lo",
@@ -56,7 +59,9 @@
     "reverse_params": {
       "enable_cache_report": true,
       "enable_request_metrics": true,
-      "gpu_memory_utilization": 0.9
+      "enforce_eager": true,
+      "gpu_memory_utilization": 0.9,
+      "max_num_seqs": 256
     },
     "reverse_residual": [
       "--served-model-name",
