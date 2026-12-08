@@ -244,6 +244,17 @@ items:
       with FP16 computation. Single-node inference does not require XDR;
       cross-node inference requires the validated host XDR/RDMA stack.
 
+  - id: xre5.0.21.46-vllm0.25.1
+    revision: r2
+    backend: xre
+    builder: prebuilt
+    engine: vllm
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2]
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0
+    args: {ENGINE_VERSION: "0.25.1", FRAMEWORK_VERSION: "5.0.21.46"}
+    note: P800 field runner with Qwen4 FP8 embedding and single-request graph support.
+
   # =======================================================================
   # AMD ROCm
   # =======================================================================

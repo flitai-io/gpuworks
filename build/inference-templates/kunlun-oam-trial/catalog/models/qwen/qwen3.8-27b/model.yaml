@@ -1,0 +1,104 @@
+model_id: qwen/qwen3.8-27b
+source: user
+specs:
+- name: bf16-vllm-kunlun-oam-parallel-trial
+  display_name_zh_cn: P800 OAM · 单卡起步 · 单机或双机 TP/PP · 纯文本
+  display_name_en: P800 OAM · Single-card or TP/PP trial · Text
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+    - modelscope:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: e823e888ae179eb3be02c1a48899c4f828371376
+  weight_bytes: 55586114863
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  entrypoint:
+  - /opt/vllm025-venv/bin/vllm
+  - serve
+  args:
+  # Preserve the model-level parsers; this runner profile disables the vision tower.
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --dtype
+  - float16
+  - --gpu-memory-utilization
+  - '0.7'
+  # Each active decode needs a Mamba state block during graph setup.
+  - --max-num-seqs
+  - '32'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --language-model-only
+  # Keep this runner's stateful Gated DeltaNet and KV updates outside graphs.
+  # backend=eager is the torch.compile backend; it does not disable graph replay.
+  # Capture single-stream decode independently of the scheduler limit.
+  - --compilation-config
+  - |-
+    {
+      "mode": 3,
+      "cudagraph_mode": "PIECEWISE",
+      "backend": "eager",
+      "cudagraph_capture_sizes": [
+        1
+      ],
+      "pass_config": {
+        "fuse_norm_quant": false,
+        "fuse_act_quant": false
+      },
+      "splitting_ops": [
+        "vllm::unified_attention_with_output",
+        "vllm::unified_mla_attention_with_output",
+        "vllm::mamba_mixer2",
+        "vllm::mamba_mixer",
+        "vllm::short_conv",
+        "vllm::linear_attention",
+        "vllm::plamo2_mamba_mixer",
+        "vllm::qwen_gdn_attention_core",
+        "vllm::gdn_attention_core_xpu",
+        "vllm::olmo_hybrid_gdn_full_forward",
+        "vllm::kda_attention",
+        "vllm::sparse_attn_indexer",
+        "vllm::rocm_aiter_sparse_attn_indexer",
+        "vllm::deepseek_v4_attention",
+        "vllm::hpc_rope_norm_forward",
+        "vllm::unified_kv_cache_update",
+        "vllm::unified_mla_kv_cache_update",
+        "vllm::gdn_attention_core"
+      ]
+    }
+  env:
+    BKCL_CHECK_AW: '0'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.runtime_driver != "docker": return reject("requires Docker")
+          if gpu.min_memory_gib < 95: return reject("requires 96 GiB P800 OAM cards")
+          if gpu.data_parallel != 1: return reject("requires engine DP1")
+          cards = gpu.count
+          shape = (gpu.tensor_parallel, gpu.pipeline_parallel)
+          # Keep automatic multi-card selection for clients of this existing spec.
+          if gpu.nnodes == 1 and cards == 1 and gpu.automatic and gpu.tensor_parallel == 0:
+              return reject("select one card or TP1 to run the single-card trial")
+          if gpu.nnodes == 1 and cards in [1, 2, 4, 8] and gpu.pipeline_parallel == 1 and gpu.tensor_parallel in [0, cards]: return {}
+          if gpu.nnodes == 2:
+              if cards in [1, 2, 4] and shape == (2 * gpu.count, 1): return {}
+              if cards in [1, 2, 4, 8] and shape == (cards, 2): return {}
+          return reject("select single-node TP1/2/4/8, two-node TP2/4/8, or TP1/2/4/8 with PP2")
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
