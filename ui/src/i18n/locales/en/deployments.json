@@ -887,7 +887,7 @@
       "copying": "Copying to local cache",
       "verifying": "Verifying cached files",
       "installing": "Installing cached model",
-      "ready": "Model ready",
+      "ready": "Model files available",
       "evicting": "Making room in cache"
     },
     "reason": {

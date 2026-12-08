@@ -339,7 +339,7 @@
     "localMissing": "This template references registered local weights; it does not include the model files. Register the existing model directory in Models, then select the template again.",
     "confirmTitle": "Use a registered model?",
     "confirmDescription": "A registered model is the same repository as one the template declares. Choose the model to deploy, or register from a template source instead.",
-    "useModel": "Use this model and deploy",
+    "useModel": "Use this model and continue",
     "registerFromTemplate": "Do not use a registered model; register from a template source",
     "onNodes": "{{count}} node(s)",
     "onStorages": "{{count}} shared storage(s)",

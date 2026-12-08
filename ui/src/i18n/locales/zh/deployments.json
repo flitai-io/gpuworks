@@ -887,7 +887,7 @@
       "copying": "复制到本地缓存",
       "verifying": "校验缓存文件",
       "installing": "安装缓存模型",
-      "ready": "模型已就绪",
+      "ready": "权重文件已就位",
       "evicting": "清理缓存空间"
     },
     "reason": {

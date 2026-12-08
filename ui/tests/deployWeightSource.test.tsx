@@ -136,7 +136,7 @@ const twoSources = spec([
 ]);
 const oneSource = spec([{ provider: "modelscope", repo_id: "Org/Model" }]);
 
-function Host({ selection, engine = "vllm", initialSource, initialEnv }: { selection: unknown; engine?: string; initialSource?: Record<string, unknown>; initialEnv?: { key: string; value: string }[] }) {
+function Host({ selection, engine = "vllm", initialSource, initialEnv, selectedID }: { selection: unknown; engine?: string; selectedID?: number; initialSource?: Record<string, unknown>; initialEnv?: { key: string; value: string }[] }) {
   const [form] = Form.useForm();
   if (selection) declared = (selection as { spec: typeof declared }).spec;
   const state = useTemplateWeightSource({
@@ -147,7 +147,7 @@ function Host({ selection, engine = "vllm", initialSource, initialEnv }: { selec
   });
   const values = Form.useWatch([], { form, preserve: true }) as Record<string, unknown> | undefined;
   return (
-    <Form form={form} initialValues={{ model_source: initialSource, container_env_rows: initialEnv }}>
+    <Form form={form} initialValues={{ model_id: selectedID, model_source: initialSource, container_env_rows: initialEnv }}>
       <span data-testid="modal-state">
         {state.modalOpen ? "open" : "closed"}
       </span>
@@ -339,6 +339,15 @@ test("one registered model matches: it is listed with where its files are and pr
   await waitFor(() => assert.equal(text("template-id"), "3"));
   assert.equal(text("modal-state"), "closed");
   assert.equal(text("applied-source"), "huggingface:org/model");
+  assert.equal(registered.length, 0);
+});
+
+test("selecting a template keeps the ready local model already in the form", async () => {
+  const { registered } = serve([{ id: 19, source: "local", source_id: "org/model", presence: { ready_nodes: 1, ready_storages: 0 } }]);
+  render(<I18nextProvider i18n={i18n}><Host selection={twoSources} selectedID={19} /></I18nextProvider>);
+  await waitFor(() => assert.equal(text("template-id"), "3"));
+  assert.equal(text("modal-state"), "closed");
+  assert.equal(text("applied-source"), "local:org/model");
   assert.equal(registered.length, 0);
 });
 

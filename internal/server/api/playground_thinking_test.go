@@ -52,6 +52,7 @@ func TestPlaygroundDisableThinkingPresetCarriesTheFamilyKey(t *testing.T) {
 		wire   string
 	}{
 		{"qwen3", &store.Model{Name: "Qwen3 0.6B", SourceID: "Qwen/Qwen3-0.6B", Meta: `{"model_type":"qwen3"}`}, `{"chat_template_kwargs":{"enable_thinking":false}}`},
+		{"qwen4-35b-a3b-fp8", &store.Model{Source: "local", SourceID: "Qwen/Qwen4-35B-A3B-FP8"}, `{"chat_template_kwargs":{"enable_thinking":false}}`},
 		{"deepseek-v4", &store.Model{Name: "DeepSeek-V4.1-Flash", SourceID: "deepseek-ai/DeepSeek-V4.1-Flash", Meta: `{"model_type":"deepseek_v41_text"}`}, `{"chat_template_kwargs":{"thinking":false}}`},
 	}
 	for _, tc := range cases {
@@ -217,7 +218,7 @@ func TestPlaygroundThinkingSwitchDecision(t *testing.T) {
 // a precedence list: one row per family, and a family declared once.
 func TestPlaygroundThinkingFamilyTableIsOrderedAndUnique(t *testing.T) {
 	seenNames := map[string]bool{}
-	seenKeys := map[string]string{}
+	seenMarkers := map[string]string{}
 	for _, family := range playgroundThinkingFamilies {
 		if family.Name == "" || family.ChatTemplateKey == "" || len(family.Markers) == 0 {
 			t.Fatalf("incomplete row %+v", family)
@@ -226,16 +227,18 @@ func TestPlaygroundThinkingFamilyTableIsOrderedAndUnique(t *testing.T) {
 			t.Fatalf("duplicate family %q", family.Name)
 		}
 		seenNames[family.Name] = true
-		if owner, ok := seenKeys[family.ChatTemplateKey]; ok {
-			t.Fatalf("families %q and %q share the chat-template key %q", owner, family.Name, family.ChatTemplateKey)
+		for _, marker := range family.Markers {
+			if owner, ok := seenMarkers[marker]; ok {
+				t.Fatalf("families %q and %q share the identity marker %q", owner, family.Name, marker)
+			}
+			seenMarkers[marker] = family.Name
 		}
-		seenKeys[family.ChatTemplateKey] = family.Name
 	}
 	// The unavailable text is generated from this table, so every declared
 	// family is offered as a hand-written example.
 	examples := playgroundDisableThinkingExamples()
 	for _, family := range playgroundThinkingFamilies {
-		if !strings.Contains(examples, `"`+family.ChatTemplateKey+`":false`) {
+		if strings.Count(examples, `"`+family.ChatTemplateKey+`":false`) != 1 {
 			t.Fatalf("examples %q do not name family %q", examples, family.Name)
 		}
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -50,6 +51,8 @@ var playgroundThinkingFamilies = []playgroundThinkingFamily{
 	// Qwen3 reads chat_template_kwargs.enable_thinking (GWKS-18: a top-level
 	// enable_thinking field is accepted and ignored).
 	{Name: "qwen3", ChatTemplateKey: "enable_thinking", Markers: []string{"qwen3"}},
+	// Verified on the Qwen4-35B-A3B FP8 chat template. Other Qwen4 templates may differ.
+	{Name: "qwen4-35b-a3b-fp8", ChatTemplateKey: "enable_thinking", Markers: []string{"qwen4-35b-a3b-fp8"}},
 	// DeepSeek-V4.x reads chat_template_kwargs.thinking. Measured on
 	// deepseek-ai/DeepSeek-V4.1-Flash: reasoning_tokens 96 -> 0 and a simple
 	// question falls from 29 tokens to 2, so thinking really stops instead of
@@ -193,7 +196,9 @@ func playgroundDisableThinkingExamples() string {
 		if err != nil {
 			continue
 		}
-		examples = append(examples, string(encoded))
+		if !slices.Contains(examples, string(encoded)) {
+			examples = append(examples, string(encoded))
+		}
 	}
 	return strings.Join(examples, ", ")
 }

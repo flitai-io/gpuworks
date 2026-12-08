@@ -224,7 +224,12 @@ export default function useTemplateWeightSource({
     const link = new URLSearchParams(search);
     const linkedSource = link.get("template") === String(template.id) && link.get("spec") === selection.spec.name && link.get("spec_source") === selection.spec.source
       ? sources.find(item => item.provider === link.get("provider") && item.repo_id === link.get("repo") && (item.revision || "") === (link.get("revision") || "") && (item.subfolder || "") === (link.get("subfolder") || "")) : undefined;
-    if (!picked && !linkedSource) {
+    const selectedID = form.getFieldValue("model_id");
+    const localModel = picked || linkedSource ? undefined : lookup.models.find((item) =>
+      item.source === "local" && item.id === selectedID &&
+      ((item.presence?.ready_nodes ?? 0) > 0 || (item.presence?.ready_storages ?? 0) > 0),
+    );
+    if (!picked && !linkedSource && !localModel) {
       // A registered model serving a declared source is never taken
       // silently: the user confirms it, or picks a source.
       const found = lookup.models;
@@ -243,7 +248,7 @@ export default function useTemplateWeightSource({
     }
     // A chosen source is served only by its own provider's model.
     const model =
-      picked?.model ??
+      picked?.model ?? localModel ??
       (picked?.source ? reusedModel(lookup, picked.source) : linkedSource ? reusedModel(lookup, linkedSource) : undefined);
     if (model) {
       if (!engineProfile || engineProfile.name !== selection.spec.engine)
