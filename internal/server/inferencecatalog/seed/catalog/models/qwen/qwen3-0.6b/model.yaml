@@ -640,6 +640,7 @@ specs:
   - --enable-chunked-prefill
   - --no-enable-prefix-caching
   env:
+    VLLM_USE_V2_MODEL_RUNNER: '0'
     BKCL_CHECK_AW: '0'
     CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
   placement:

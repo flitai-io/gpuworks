@@ -170,6 +170,9 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 			if !reflect.DeepEqual(spec.Entrypoint, []string{"/opt/vllm025-venv/bin/vllm", "serve"}) || !strings.Contains(strings.Join(spec.Args, " "), "--dtype float16") {
 				t.Fatalf("%s: wrong interpreter or compute precision", model.ModelID)
 			}
+			if model.ModelID == "qwen/qwen3-0.6b" && spec.Env["VLLM_USE_V2_MODEL_RUNNER"] != "0" {
+				t.Fatal("the single-card graph profile requires the V1 runner")
+			}
 			if slices.Contains(spec.Args, "--enforce-eager") {
 				t.Fatalf("%s/%s forces eager execution", model.ModelID, spec.Name)
 			}
