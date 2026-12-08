@@ -1,7 +1,7 @@
 {
   "schema_version": 8,
-  "catalog_version": "2026-12-17.d9f3c75c",
-  "sha256": "6fa3727873657c5a88bfba7940b326ad7aef8c511e163fe4fcd650a624463d34",
+  "catalog_version": "2026-12-17.679e2b99",
+  "sha256": "63087c2d2ca8711ab4aa3f6af8e5f80eaef264e60768be4231c7a07036d49f40",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -1026,7 +1026,20 @@
             "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
           ],
           "registry_digest": "sha256:33d94768ff9a895bdc8874cae09940aede1b0e88218e52ed52231b8f86a91beb",
+          "auto_select": "manual",
           "notes": "Kunlunxin P800 PCIe / KL3, Linux amd64; native XRE inference with RDMA userspace libraries. The runtime entrypoint is /opt/vllm025-venv/bin/vllm. Qwen profiles load original BF16 weights with FP16 computation. Single-node inference does not require XDR; cross-node inference requires the validated host XDR/RDMA stack."
+        },
+        {
+          "name": "xre5.0.21.46-vllm0.25.1-r2",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2",
+          "engine_version": "0.25.1",
+          "framework_version": "5.0.21.46",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2"
+          ],
+          "registry_digest": "sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0",
+          "notes": "P800 field runner with Qwen4 FP8 embedding and single-request graph support."
         }
       ]
     }

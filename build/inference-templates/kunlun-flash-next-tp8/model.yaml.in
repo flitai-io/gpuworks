@@ -1,0 +1,77 @@
+model_id: qwen/qwen3.8-flash-next
+source: user
+display_title: Qwen3.8-Flash-Next
+input_modalities: [text, image, video]
+specs:
+- name: bf16-vllm-kunlun-oam-tp8-mtp3
+  display_name_zh_cn: 昆仑 P800 OAM · 试用 · 1×8 / 2×4 · TP8 · Dense / MTP3
+  display_name_en: P800 OAM · Trial · 1×8 or 2×4 · TP8 · Dense / MTP3
+  scenario: balanced
+  engine: vllm
+  image: @RUNNER@
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next
+        revision: de4b8e4d43b917e7706784d8bb445c9af86a3540
+  weight_bytes: 360000192888
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.runtime_driver == "":
+              return reject("waiting for the node to report its container runtime")
+          if gpu.runtime_driver != "docker":
+              return reject("requires Docker for direct access to /dev/infiniband")
+          if gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires pipeline and engine data parallelism set to 1")
+          if gpu.tensor_parallel != 0 and gpu.tensor_parallel != 8:
+              return reject("requires tensor parallelism of 8")
+          if (gpu.nnodes, gpu.count) not in [(1, 8), (2, 4)] or gpu.min_memory_gib < 95:
+              return reject("requires eight 96 GiB P800 OAM cards on one node or four on each of two nodes")
+          return {"TP_SIZE": 8}
+  entrypoint: [/opt/vllm025-venv/bin/vllm, serve]
+  args:
+  - --tensor-parallel-size
+  - '8'
+  - --dtype
+  - float16
+  - --max-model-len
+  - '262144'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --max-num-seqs
+  - '64'
+  - --distributed-executor-backend
+  - mp
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_AND_PIECEWISE"}'
+  - --enable-prefix-caching
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3}'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --limit-mm-per-prompt
+  - '{"image":16,"video":4}'
+  - --trust-remote-code
+  env:
+    Q38_DISABLE_QSA: '1'
+    Q38_NATIVE_NORM: '0'
+    Q38_GDN_FUSED: '1'
+    Q38_RS_RENORM: '1'
+  docker_args:
+  - --ipc=host
+  - --device=/dev/infiniband
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

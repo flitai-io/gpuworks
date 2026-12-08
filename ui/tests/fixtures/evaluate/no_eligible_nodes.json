@@ -383,6 +383,13 @@
           "compatible": true,
           "engine": "vllm",
           "engine_version": "0.25.1"
+        },
+        {
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "vllm",
+          "engine_version": "0.25.1"
         }
       ]
     }

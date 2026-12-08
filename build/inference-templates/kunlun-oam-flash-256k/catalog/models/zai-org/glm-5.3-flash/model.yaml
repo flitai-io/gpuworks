@@ -1,0 +1,82 @@
+model_id: zai-org/glm-5.3-flash
+source: user
+display_title: GLM-5.3-Flash
+input_modalities: [text, image, video]
+specs:
+- name: kunlun-oam-tp8-moe-w8a8-mtp4-256k
+  display_name_zh_cn: P800 OAM · 单机八卡 · moe-w8a8-mtp4 · 256K
+  display_name_en: P800 OAM · single-node TP8 · moe-w8a8-mtp4 · 256K
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-glm53-w8a8-v2
+  weights:
+    quantization: bf16
+    sources:
+    - local: GLM-5.3-Flash-BF16
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.runtime_driver != "docker":
+              return reject("requires Docker on the OAM node")
+          if gpu.nnodes != 1 or gpu.count != 8 or gpu.min_memory_gib < 95:
+              return reject("requires one node with eight 96 GiB P800 OAM cards")
+          if gpu.tensor_parallel not in [0, 8] or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires TP8, PP1 and DP1")
+          return {"TP_SIZE": 8}
+  shm_bytes: 17179869184
+  start_timeout_sec: 900
+  entrypoint: [/opt/vllm025-venv/bin/vllm, serve]
+  args:
+  - "--tensor-parallel-size"
+  - "8"
+  - "--dtype"
+  - "bfloat16"
+  - "--max-model-len"
+  - "262144"
+  - "--gpu-memory-utilization"
+  - "0.92"
+  - "--max-num-seqs"
+  - "64"
+  - "--max-num-batched-tokens"
+  - "8960"
+  - "--long-prefill-token-threshold"
+  - "7680"
+  - "--kv-cache-dtype"
+  - "auto"
+  - "--limit-mm-per-prompt"
+  - "{\"image\":16,\"video\":4}"
+  - "--enable-prefix-caching"
+  - "--enable-prompt-tokens-details"
+  - "--enable-per-request-metrics"
+  - "--enable-auto-tool-choice"
+  - "--reasoning-parser"
+  - "glm45"
+  - "--tool-call-parser"
+  - "glm47"
+  - "--trust-remote-code"
+  - "--distributed-executor-backend"
+  - "mp"
+  - "--chat-template"
+  - "/opt/glm53_chat_template.jinja"
+  - "--default-chat-template-kwargs"
+  - "{\"reasoning_effort\":\"low\",\"clear_thinking\":false}"
+  - "--enable-force-include-usage"
+  - "--compilation-config"
+  - "{\"cudagraph_mode\":\"FULL_AND_PIECEWISE\",\"cudagraph_capture_sizes\":[1,2,4,5,8,10,15,16,20,25,30,32,35,40,60,64,80,120,128,160,240,256,320]}"
+  - "--speculative-config"
+  - "{\"method\":\"mtp\",\"num_speculative_tokens\":4,\"use_local_argmax_reduction\":true}"
+  env:
+    GLM53_W8A8_MOE: '1'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
