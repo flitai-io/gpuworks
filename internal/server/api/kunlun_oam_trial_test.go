@@ -424,3 +424,23 @@ func TestOAMEditChecksEveryRankBeforeSave(t *testing.T) {
 		t.Fatalf("valid edit: %d %s", code, msg)
 	}
 }
+
+func TestOAMTrialRejectsGlobalRailMissingOnFollower(t *testing.T) {
+	r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", 2, 2, 4, 1, nil)
+	req["container_overrides"] = map[string]any{"env": map[string]string{"BKCL_RDMA_NICS": "rdma0,rdma0"}}
+	body := []byte(jsonOf(t, req))
+	for _, path := range []string{"/api/v1/evaluate", "/api/v1/deployments"} {
+		reply := r.do("POST", path, body)
+		if !strings.Contains(reply.Body.String(), "BKCL_RDMA_NICS") || !strings.Contains(reply.Body.String(), "rdma1") {
+			t.Fatalf("%s %d %.2000s", path, reply.Code, reply.Body)
+		}
+		if path == "/api/v1/evaluate" {
+			var ev dto.EvaluateResponse
+			if json.Unmarshal(reply.Body.Bytes(), &ev) != nil || reply.Code != 200 || ev.OK {
+				t.Fatal(reply.Body)
+			}
+		} else if reply.Code != 400 {
+			t.Fatal(reply.Body)
+		}
+	}
+}

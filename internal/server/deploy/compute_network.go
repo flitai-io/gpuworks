@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 )
@@ -127,6 +130,23 @@ func computeNetworkEnv(p Params) map[string]string {
 		env["UCX_NET_DEVICES"] = n.HCAs[0]
 	}
 	return env
+}
+
+// Check the merged environment: a deployment override applies to every rank,
+// even when the selected network uses different device names on each host.
+func checkRankRailEnv(p Params, env map[string]string) error {
+	key := accelerator.HostRDMANetDevsEnv(p.Vendor)
+	if key == "" || p.NNodes <= 1 || !p.ComputeNetwork.HostRDMA() || p.Symbolic {
+		return nil
+	}
+	for _, nic := range strings.Split(env[key], ",") {
+		if nic == "" || !slices.Contains(p.ComputeNetwork.RailNetDevs, nic) {
+			return messages.NewProductError(messages.ErrorComputeNetworkResource,
+				fmt.Sprintf("rank %d on %s: %s names %q outside selected rails %v", p.NodeRank, p.NodeAddress, key, nic, p.ComputeNetwork.RailNetDevs),
+				map[string]any{"node": p.NodeAddress, "resource": key, "netdev": nic, "available": p.ComputeNetwork.RailNetDevs})
+		}
+	}
+	return nil
 }
 
 // onComputeNetwork reports whether the instance's traffic rides its
