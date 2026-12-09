@@ -148,7 +148,7 @@ func DeploymentLaunch(dep *store.Deployment, reqs map[string][]string, node *sto
 		return LaunchRequest{}, templateLayer, "", fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
 	// A fleet admission scan supplies its node later, after reading this shared launch once.
-	if node != nil && placement.hasCardSelection() {
+	if node != nil {
 		pinned, _ := PinnedNode(reqs)
 		placement = placement.onLaunchNode(node, pinned, dep.NNodes, dep.NodeIDList())
 	}
