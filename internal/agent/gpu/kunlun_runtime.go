@@ -67,7 +67,7 @@ func (p *KunlunProber) RuntimeInjectionForLaunch(ctx context.Context, req Inject
 	if len(req.Indexes) == 0 {
 		return RuntimeInjection{}
 	}
-	inj := p.runtimeInjectionForDriver(ctx, req.Indexes, req.Runtime.Name)
+	inj := p.runtimeInjectionForDriver(ctx, req.Indexes, req.Runtime.Name, req.NNodes)
 	if inj.UnsupportedReason != "" {
 		return inj
 	}
