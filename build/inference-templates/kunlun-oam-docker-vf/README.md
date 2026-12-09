@@ -28,7 +28,7 @@ PF 应报告 P800 OAM，子设备应报告 P800 VF、唯一 UUID 和 minor、各
 
 ## 2. 从 GPUWorks Web 创建两个实例
 
-在隔离的测试 Agent 上替换同基线的 linux/amd64 Agent，沿用原测试服务参数及原 Docker 端点，保留旧二进制供恢复；控制端用上述 v3。通过 Web 的推理模板导入生成的 qwen06-p800-oam-vf.tar.gz。先确认节点显示各个 P800 OAM VF 的容量，已切分的父卡不可调度。用同一份已就位 Qwen3-0.6B 权重，分别创建 A、B 两个部署。选与计划相符的 Docker 单切片档，每个部署一张卡，手选同一父卡下两个不同 VF 的 index。已有分配和释放均走 GPUWorks 的整设备分配记录，不能同时启用其他分配器管理这组 VF。
+在测试环境同时升级本包的控制端和 linux/amd64 Agent，保留两端旧版本供恢复，沿用原测试服务参数及 Docker 端点。混合节点的手选 VF 匹配在控制端执行，VF 的 PCI 身份和字符设备在 Agent 启动容器前核验。通过 Web 的推理模板导入生成的 qwen06-p800-oam-vf.tar.gz。先确认节点显示各个 P800 OAM VF 的容量，已切分的父卡不可调度。用同一份已就位 Qwen3-0.6B 权重，分别创建 A、B 两个部署。选与计划相符的 Docker 单切片档，每个部署一张卡，手选同一父卡下两个不同 VF 的 index。已有分配和释放均走 GPUWorks 的整设备分配记录，不能同时启用其他分配器管理这组 VF。
 
 检查每个部署日志里的 GPUWorks verified VF 行。启动前会读取容器中的字符设备、XRE 的逻辑设备数和 PCI 地址、Torch 的实际总显存。BDF 和容量都须与本实例的授权吻合。若库缺少符号或运行时报告整卡则启动失败。两个部署应分别流式回答 2 + 3，检查实际内容与结束帧，保存镜像 ID、模型 revision、PF、两个 VF 和容器 ID。这组短问答沿用整卡 0.6B 基线的 2048 上下文和 1 个活跃序列，仅用于隔离验收。
 
@@ -41,6 +41,6 @@ docker --host "$DOCKER_HOST" cp ./native-quota "$A":/tmp/gw-native-quota
 docker --host "$DOCKER_HOST" exec "$A" /tmp/gw-native-quota 24
 ```
 
-分配期间持续请求 B，采样宿主 xpu-smi。通过条件为 A 的模型和探针合计逼近 24 GiB、物理卡仍有超过下一次申请的余量、A 返回原生 OOM、B 在压力期间仍完整出字。探针退出码 0 只说明观察到原生 OOM 和释放成功，仍需核对上述另外三项。释放后再请求 A。停止并删除 A，在 Web 让 C 复用原 VF，期间持续请求 B。补测对调启动顺序和 Agent 重启后的分配回读；保存各项现场结果。最后仅删除本轮创建的实例；持久 VF 池应保持原样直到管理员排空并恢复。试用结束后恢复旧 Agent 和本轮改过的 PF 模式，核对原业务、设备、网络状态。
+分配期间持续请求 B，采样宿主 xpu-smi。通过条件为 A 的模型和探针合计逼近 24 GiB、物理卡仍有超过下一次申请的余量、A 返回原生 OOM、B 在压力期间仍完整出字。探针退出码 0 只说明观察到原生 OOM 和释放成功，仍需核对上述另外三项。释放后再请求 A。停止并删除 A，在 Web 让 C 复用原 VF，期间持续请求 B。补测对调启动顺序和 Agent 重启后的分配回读；保存各项现场结果。最后仅删除本轮创建的实例；持久 VF 池应保持原样直到管理员排空并恢复。试用结束后按现场计划恢复控制端、Agent 和本轮改过的 PF 模式，核对原业务、设备、网络状态。
 
 [HAMi 昆仑源代码](https://github.com/Project-HAMi/HAMi/blob/de6be6a042a2fd1f4e46ad71cdf87270db3c382a/pkg/device/kunlun/vdevice.go) · [官方粒度和句柄预算](https://project-hami.io/docs/v2.10.0/userguide/kunlunxin-device/enable-kunlunxin-vxpu) · [公开 OAM PF / VF 容量记录](https://github.com/Project-HAMi/HAMi/issues/1548)

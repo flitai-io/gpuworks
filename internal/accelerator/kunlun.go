@@ -55,3 +55,13 @@ var kunlunVendor = vendorSpec{
 	cardChecks:  true,
 	healthGuide: kunlunHealthGuide,
 }
+
+// KunlunOAMVFPCIIdentity matches the VF and PF IDs observed together on a
+// 96 GiB P800 OAM. The child ID alone must not identify a whole accelerator.
+func KunlunOAMVFPCIIdentity(vendor, device, parentVendor, parentDevice string) bool {
+	v, _ := parseSysfsPCIID(vendor)
+	d, _ := parseSysfsPCIID(device)
+	pv, _ := parseSysfsPCIID(parentVendor)
+	pd, _ := parseSysfsPCIID(parentDevice)
+	return v == 0x1d22 && d == 0x3690 && pv == 0x1d22 && pd == 0x3688
+}

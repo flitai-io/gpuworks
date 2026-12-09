@@ -30,6 +30,15 @@ func TestKunlunDockerVFPool(t *testing.T) {
 					files[pf+"/virtfn"+strconv.Itoa(i-1)+"/uevent"] = "PCI_SLOT_NAME=" + slot + "\n"
 				}
 				files[slot+"/vendor"] = "0x2057"
+				if count == 4 {
+					files[slot+"/vendor"] = "0x1d22"
+					files[slot+"/device"] = "0x3688"
+					if i != 0 {
+						files[slot+"/device"] = "0x3690"
+						files[slot+"/physfn/vendor"] = "0x1d22"
+						files[slot+"/physfn/device"] = "0x3688"
+					}
+				}
 				files[fmt.Sprintf("%s/kunlun/xpu%d/dev", slot, i)] = fmt.Sprintf("195:%d", i)
 				fmt.Fprintf(&xml, "<xpu><product_name>%s</product_name><product_brand>KUNLUNXIN</product_brand><product_architecture>KL3</product_architecture><uuid>GPU-%d</uuid><minor_number>%d</minor_number><pci><pci_bus_id>%s</pci_bus_id></pci><fb_memory_usage><total>%d MiB</total></fb_memory_usage><ecc_errors><volatile><dram_uncorrectable>%s</dram_uncorrectable></volatile></ecc_errors></xpu>", name, i, i, slot, mem, ecc)
 			}
@@ -75,6 +84,15 @@ func TestKunlunDockerVFPool(t *testing.T) {
 			reject(grant("docker", 1, 1, 2))
 			reject(grant("docker", 2, 1))
 			reject(grant("nerdctl", 1, 1))
+			if count == 4 {
+				slot := cards[1].PCIeBDF
+				for _, key := range []string{"/device", "/physfn/vendor", "/physfn/device", "/kunlun/xpu1/dev"} {
+					prior := files[slot+key]
+					files[slot+key] = "0xffff"
+					reject(grant("docker", 1, 1))
+					files[slot+key] = prior
+				}
+			}
 			saved := *raw
 			*raw = strings.Replace(saved, "P800 OAM", "P800 PCIe", 1)
 			reject(grant("docker", 1, 1))
