@@ -151,6 +151,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/models/batch-delete":                           effectIrreversible,
 	"POST /api/v1/models/local":                                  effectRecoverable,
 	"POST /api/v1/models/local/preview":                          effectRead,
+	"POST /api/v1/models/local/unpack":                           effectIrreversible,
 	"POST /api/v1/models/preview-url":                            effectRead,
 	"POST /api/v1/models/quick-register":                         effectRecoverable,
 	"POST /api/v1/models/register-url":                           effectRecoverable,
