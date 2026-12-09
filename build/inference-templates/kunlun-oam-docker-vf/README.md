@@ -1,0 +1,46 @@
+# P800 OAM · HAMi 显存份额 · 原生 Docker 试用
+
+适用基线为 p800-oam-enable-v3 的 ba97be108，Linux amd64，Docker，96 GiB P800 OAM，Qwen3-0.6B 原版 BF16，XRE 5.0.21.46 / vLLM 0.25.1 r1。此版使用 HAMi v2.11.0 昆仑后端的 trimMemory 和 FitVXPU 两段上游代码。它们以 MiB 为单位决定取整和同卡可容纳的请求。GPUWorks 在普通 Docker 节点分配驱动已建立的 SR-IOV VF。显存边界由昆仑驱动实施。控制端、Agent、容器均可在没有 Kubernetes、kubelet 或 HAMi webhook 的环境运行。VF 池在维护窗口中创建，生命周期长于推理容器。
+
+## 1. 选择卡和档位
+
+在专用测试节点运行以下只读检查。记录驱动版本、PF 的稳定 PCI 地址、设备号、原有模式和作业，保存一份测试前的 xpu-smi 清单。HAMi 给出的前置版本为驱动 5.0.21.16 及以上、xpu-container-toolkit 1.0.2-1 及以上。该要求不能单独证明某个组合支持原生 Docker。
+
+```sh
+xpu-smi
+xpu-smi --help
+./gpuworks-hami-xpu-plan 16384 24576
+./gpuworks-hami-xpu-plan 32768 49152
+```
+
+前一组输出 vf_count=4、per_vf_mib=24576，后一组为 2、49152。同一张物理卡的实例需取整到同一档，24 GiB 与 48 GiB 混用会被拒绝。驱动总句柄预算也需核对，官方示例为每节点 32 个，PF 本身也占用句柄。
+
+若已有匹配的空闲池，直接进入第 2 步。若需建池，先在 GPUWorks 排空对应节点并取得目标卡独占窗口，排除其他控制端、业务容器、VM 或其他调度器持卡。使用该版本厂商工具支持的 SR-IOV 创建及恢复命令；在支持 `-i <index> -V <count> -eow` 的版本，24 GiB 档用 4，48 GiB 档用 2。执行前按 PCI 地址回查当前 index，并从本机帮助核实回退方式。执行后逐项读回以下内容（BDF 换成现场值）。只有 sriov_totalvfs 而没有实际 VF 时不能部署切片。不要在服务中重分区。
+
+```sh
+PF=0000:03:00.0
+cat "/sys/bus/pci/devices/$PF/sriov_numvfs"
+ls -l "/sys/bus/pci/devices/$PF"/virtfn*
+xpu-smi -q -x
+```
+
+PF 应报告 P800 OAM，子设备应报告 P800 VF、唯一 UUID 和 minor、各 24576 或 49152 MiB。检查每个 VF 的 physfn 指回同一个 PF。Agent 还会核对 PCI 身份、驱动映射和字符设备号。驱动缺数据时保留日志，此版不会把整卡作为后备设备。
+
+## 2. 从 GPUWorks Web 创建两个实例
+
+在隔离的测试 Agent 上替换同基线的 linux/amd64 Agent，沿用原测试服务参数及原 Docker 端点，保留旧二进制供恢复；控制端用上述 v3。通过 Web 的推理模板导入生成的 qwen06-p800-oam-vf.tar.gz。先确认节点显示各个 P800 OAM VF 的容量，已切分的父卡不可调度。用同一份已就位 Qwen3-0.6B 权重，分别创建 A、B 两个部署。选与计划相符的 Docker 单切片档，每个部署一张卡，手选同一父卡下两个不同 VF 的 index。已有分配和释放均走 GPUWorks 的整设备分配记录，不能同时启用其他分配器管理这组 VF。
+
+检查每个部署日志里的 GPUWorks verified VF 行。启动前会读取容器中的字符设备、XRE 的逻辑设备数和 PCI 地址、Torch 的实际总显存。BDF 和容量都须与本实例的授权吻合。若库缺少符号或运行时报告整卡则启动失败。两个部署应分别流式回答 2 + 3，检查实际内容与结束帧，保存镜像 ID、模型 revision、PF、两个 VF 和容器 ID。这组短问答沿用整卡 0.6B 基线的 2048 上下文和 1 个活跃序列，仅用于隔离验收。
+
+## 3. 确认可执行硬上限和独立回收
+
+首选四等分布局，只部署 A、B，给物理卡保留足够余量。下列探针限在本轮的 A 中执行；DOCKER_HOST 指向现场已核对的测试 socket，A 为刚验证过的精确容器 ID。预编译程序需要匹配的 XRE 运行库。程序核对 GPUWorks 的 VF 身份后，每次用原生 xpu_malloc 申请 256 MiB，出现原生 OOM 时持有 10 秒，然后释放。
+
+```sh
+docker --host "$DOCKER_HOST" cp ./native-quota "$A":/tmp/gw-native-quota
+docker --host "$DOCKER_HOST" exec "$A" /tmp/gw-native-quota 24
+```
+
+分配期间持续请求 B，采样宿主 xpu-smi。通过条件为 A 的模型和探针合计逼近 24 GiB、物理卡仍有超过下一次申请的余量、A 返回原生 OOM、B 在压力期间仍完整出字。探针退出码 0 只说明观察到原生 OOM 和释放成功，仍需核对上述另外三项。释放后再请求 A。停止并删除 A，在 Web 让 C 复用原 VF，期间持续请求 B。补测对调启动顺序和 Agent 重启后的分配回读；保存各项现场结果。最后仅删除本轮创建的实例；持久 VF 池应保持原样直到管理员排空并恢复。试用结束后恢复旧 Agent 和本轮改过的 PF 模式，核对原业务、设备、网络状态。
+
+[HAMi 昆仑源代码](https://github.com/Project-HAMi/HAMi/blob/de6be6a042a2fd1f4e46ad71cdf87270db3c382a/pkg/device/kunlun/vdevice.go) · [官方粒度和句柄预算](https://project-hami.io/docs/v2.10.0/userguide/kunlunxin-device/enable-kunlunxin-vxpu) · [公开 OAM PF / VF 容量记录](https://github.com/Project-HAMi/HAMi/issues/1548)
