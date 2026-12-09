@@ -2,12 +2,12 @@ model_id: qwen/qwen3-0.6b
 source: user
 specs:
 - &vf24
-  name: bf16-vllm-kunlun-oam-docker-vf24
-  display_name_zh_cn: P800 OAM · Docker 单切片试用（24 GiB）
-  display_name_en: P800 OAM · Docker single VF trial (24 GiB)
+  name: bf16-vllm-kunlun-oam-docker-vf24-r2
+  display_name_zh_cn: P800 OAM · dGPU · 24 GiB VF（Docker）
+  display_name_en: P800 OAM · dGPU · 24 GiB VF (Docker)
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
+  image: gpuworks-local/p800-oam-vf24:xre5.0.21.46-vllm0.25.1-r2-host-filter-e
   weights:
     quantization: bf16
     sources:
@@ -95,6 +95,7 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - <<: *vf24
+  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
   name: bf16-vllm-kunlun-oam-docker-vf48
   display_name_zh_cn: P800 OAM · Docker 单切片试用（48 GiB）
   display_name_en: P800 OAM · Docker single VF trial (48 GiB)

@@ -18,7 +18,7 @@ func SyncFieldInferenceCatalog(st *store.Store, cache *packages.Store) error {
 	if err := SyncInferenceCatalog(st); err != nil {
 		return err
 	}
-	for _, dir := range []string{"kunlun-dsv41/catalog", "kunlun-oam-qwen06/catalog", "kunlun-oam-flash-256k/catalog"} {
+	for _, dir := range []string{"kunlun-dsv41/catalog", "kunlun-oam-qwen06/catalog", "kunlun-oam-flash-256k/catalog", "kunlun-oam-docker-vf/catalog"} {
 		root, err := fs.Sub(fieldtemplates.OAM, "inference-templates/"+dir)
 		if err != nil {
 			return err
