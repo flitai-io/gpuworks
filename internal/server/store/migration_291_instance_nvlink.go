@@ -3,9 +3,13 @@ package store
 import "gorm.io/gorm"
 
 func migrateNVLinkGrants(db *gorm.DB) error {
+	m := db.Migrator()
+	if !m.HasTable(&Instance{}) {
+		return nil
+	}
 	for _, field := range []string{"NVLinkGrantActive", "GPUCleanupConfirmed"} {
-		if !db.Migrator().HasColumn(&Instance{}, field) {
-			if err := db.Migrator().AddColumn(&Instance{}, field); err != nil {
+		if !m.HasColumn(&Instance{}, field) {
+			if err := m.AddColumn(&Instance{}, field); err != nil {
 				return err
 			}
 		}
