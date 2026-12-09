@@ -414,7 +414,7 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					occupant, err := r.store.CreateDeployment(&store.Deployment{Name: "busy-" + uuid, NodeID: node.ID, Engine: "vllm"})
+					occupant, err := createDeployment(r.store, &store.Deployment{Name: "busy-" + uuid, NodeID: node.ID, Engine: "vllm"})
 					if err != nil {
 						t.Fatal(err)
 					}

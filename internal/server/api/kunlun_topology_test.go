@@ -130,7 +130,11 @@ func kunlunRankStore(t *testing.T, name string, nodes []struct{ uuid, vendor, ca
 			t.Fatal(err)
 		}
 	}
-	attachKunlunTestNetwork(t, st, "nvidia-a", "p800-b")
+	var uuids []string
+	for _, node := range nodes {
+		uuids = append(uuids, node.uuid)
+	}
+	attachKunlunTestNetwork(t, st, uuids...)
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-0.6B", Name: "Qwen3-0.6B", WeightBytes: 1519182438,
 		Meta: `{"model_type":"qwen3","num_hidden_layers":28,"hidden_size":1024,"num_attention_heads":16,"num_key_value_heads":8,"max_position_embeddings":40960}`})
 	if err != nil {
@@ -178,7 +182,9 @@ func TestKunlunRanksReportTheirOwnSleepRefusal(t *testing.T) {
 		{uuid: "p800-a", vendor: "kunlunxin", card: "P800 PCIe", archID: "kl3"},
 		{uuid: "p800-b", vendor: "kunlunxin", card: "P800 PCIe", archID: "kl3"},
 	})
-	code, result, raw := evaluateKunlunRanks(t, st, fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"example/generic:test","nnodes":2,"node_uuids":["p800-a","p800-b"],"placement":{"tp":2,"pp":1},"sleepable":true}`, model.ID))
+	body := fmt.Sprintf(`{"name":"test-kunlun-ranks","model_id":%d,"engine":"vllm","image":"example/generic:test","nnodes":2,"node_uuids":["p800-a","p800-b"],"placement":{"tp":2,"pp":1},"sleepable":true}`, model.ID)
+	withNIC := strings.Replace(body, `"sleepable":true`, `"sleepable":true,"container_overrides":{"env":{"BKCL_RDMA_NICS":"rdma0"}}`, 1)
+	code, result, raw := evaluateKunlunRanks(t, st, withNIC)
 	if code != http.StatusOK || result.OK || len(result.Errors) != 1 || result.Errors[0].Code != messages.ErrorAcceleratorFeatureUnsupported ||
 		result.Errors[0].Params["feature"] != "engine_sleep" || result.Errors[0].Params["vendor"] != "Kunlunxin" {
 		t.Fatalf("rank preview=%d %s", code, raw)
@@ -200,8 +206,9 @@ func TestKunlunRanksReportTheirOwnSleepRefusal(t *testing.T) {
 		t.Fatalf("eligible nodes = %+v, want both ranks refused", result.EligibleNodes)
 	}
 
-	// With sleep disabled the leader can launch. The first rank requiring a
-	// BKCL interface is the follower, so both entry points must identify it.
+	// For a homogeneous Kunlun group the first rank with a missing NIC is
+	// now the leader. Exercise both endpoints with the same launch.
+	h := &apiHandlers{d: Deps{Store: st}}
 	body = strings.Replace(body, `"sleepable":true`, `"sleepable":false`, 1)
 	for _, endpoint := range []string{"/api/v1/evaluate", "/api/v1/deployments"} {
 		rec := httptest.NewRecorder()
@@ -213,13 +220,13 @@ func TestKunlunRanksReportTheirOwnSleepRefusal(t *testing.T) {
 				t.Fatalf("follower evaluate: %d %.500s", rec.Code, rec.Body)
 			}
 		} else {
-			h.createDeployment(rec, req)
+			h.createDeployment(rec, asDeploymentCaller(req))
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("follower create: %d %.500s", rec.Code, rec.Body)
 			}
 		}
-		if !strings.Contains(rec.Body.String(), `"node":"p800-b"`) || !strings.Contains(rec.Body.String(), `"env":"BKCL_RDMA_NICS"`) {
-			t.Fatalf("%s missing follower refusal: %.800s", endpoint, rec.Body)
+		if !strings.Contains(rec.Body.String(), `"node":"p800-a"`) || !strings.Contains(rec.Body.String(), `"env":"BKCL_RDMA_NICS"`) {
+			t.Fatalf("%s missing leader refusal: %.800s", endpoint, rec.Body)
 		}
 	}
 
