@@ -372,7 +372,7 @@ function SliceSummary({ gpu }: { gpu: PhysicalGPU }) {
       </Tooltip>
     );
   }
-  if (gpu.physical_function_bdf) return <Tag>SR-IOV · {formatGPUCapacity(gpu, fmtGiB)}</Tag>;
+  if (gpu.physical_function_bdf) return <span>SR-IOV · {formatGPUCapacity(gpu, fmtGiB)}</span>;
   if (!gpu.schedulable || !gpu.partition_capabilities?.length) return <>-</>;
   return <Space direction="vertical" size={2}>{gpu.partition_capabilities.map((capability) => <PartitionCapability key={capability.backend} capability={capability} compact />)}</Space>;
 }
