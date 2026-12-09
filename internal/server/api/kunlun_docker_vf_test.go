@@ -30,6 +30,9 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 				t.Fatal(rec.Body.String())
 			}
 			spec := fmt.Sprintf("bf16-vllm-kunlun-oam-docker-vf%d", gib)
+			if gib == 24 {
+				spec += "-r2"
+			}
 			req := oamRankRequest(t, r, "qwen/qwen3-0.6b", spec, "user", 1, 1, 1, 1)
 			node := req["node_uuid"].(string)
 			sys := proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}
@@ -43,6 +46,49 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 			}
 			if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: sys, GPUs: cards}); err != nil {
 				t.Fatal(err)
+			}
+			req["placement"] = map[string]any{"tp": 1}
+			unpinned, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview := r.do("POST", "/api/v1/evaluate", unpinned)
+			var choices dto.EvaluateResponse
+			if err := json.Unmarshal(preview.Body.Bytes(), &choices); err != nil || preview.Code != 200 || !choices.OK {
+				t.Fatalf("mixed node before pinning a VF: %d %.2400s", preview.Code, preview.Body.String())
+			}
+			// The browser echoes the automatic preview's GPU list on create.
+			// Card zero is a PF even when a VF was picked by the scheduler.
+			if gib == 24 {
+				req["placement_mode"] = "auto"
+				delete(req, "node_uuid")
+				delete(req, "node_uuids")
+				body, err := json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				preview := r.do("POST", "/api/v1/evaluate", body)
+				var selection struct {
+					SelectedNode *dto.PlacementNode `json:"selected_node"`
+					Plan         struct {
+						Plan struct {
+							GPUs []int `json:"gpus"`
+						} `json:"plan"`
+					} `json:"plan"`
+				}
+				if err := json.Unmarshal(preview.Body.Bytes(), &selection); err != nil || preview.Code != 200 || selection.SelectedNode == nil || selection.SelectedNode.UUID != node || len(selection.Plan.Plan.GPUs) != 1 || selection.Plan.Plan.GPUs[0] < 8 {
+					t.Fatalf("automatic preview: %d %.1800s", preview.Code, preview.Body.String())
+				}
+				req["node_uuid"] = node
+				req["placement"] = map[string]any{"tp": 1, "gpus": selection.Plan.Plan.GPUs}
+				body, err = json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result := r.do("POST", "/api/v1/deployments", body); result.Code != 201 {
+					t.Fatalf("automatic create: %d %.1000s", result.Code, result.Body.String())
+				}
+				req["placement_mode"] = "manual"
 			}
 			for _, i := range []int{8, 9, 6} {
 				req["placement"] = map[string]any{"gpus": []int{i}, "tp": 1}
