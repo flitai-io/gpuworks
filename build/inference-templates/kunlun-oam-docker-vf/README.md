@@ -1,6 +1,6 @@
 # P800 OAM · HAMi 显存份额 · 原生 Docker 试用
 
-适用基线为 p800-oam-enable-v3 的 ba97be108，Linux amd64，Docker，96 GiB P800 OAM，Qwen3-0.6B 原版 BF16，XRE 5.0.21.46 / vLLM 0.25.1 r1。此版使用 HAMi v2.11.0 昆仑后端的 trimMemory 和 FitVXPU 两段上游代码。它们以 MiB 为单位决定取整和同卡可容纳的请求。GPUWorks 在普通 Docker 节点分配驱动已建立的 SR-IOV VF。显存边界由昆仑驱动实施。控制端、Agent、容器均可在没有 Kubernetes、kubelet 或 HAMi webhook 的环境运行。VF 池在维护窗口中创建，生命周期长于推理容器。
+适用基线为 p800-oam-enable-v3 的 ba97be108，Linux amd64，Docker，96 GiB P800 OAM，Qwen3-0.6B 原版 BF16，XRE 5.0.21.46 / vLLM 0.25.1。24 GiB 服务档使用 r2 派生镜像，48 GiB 诊断档保留原 r1。此版使用 HAMi v2.11.0 昆仑后端的 trimMemory 和 FitVXPU 两段上游代码。它们以 MiB 为单位决定取整和同卡可容纳的请求。GPUWorks 在普通 Docker 节点分配驱动已建立的 SR-IOV VF。显存边界由昆仑驱动实施。控制端、Agent、容器均可在没有 Kubernetes、kubelet 或 HAMi webhook 的环境运行。VF 池在维护窗口中创建，生命周期长于推理容器。
 
 ## 1. 选择卡和档位
 
@@ -28,11 +28,21 @@ PF 应报告 P800 OAM，子设备应报告 P800 VF、唯一 UUID 和 minor、各
 
 ## 2. 从 GPUWorks Web 创建两个实例
 
-在测试环境同时升级本包的控制端和 linux/amd64 Agent，保留两端旧版本供恢复，沿用原测试服务参数及 Docker 端点。混合节点的手选 VF 匹配在控制端执行，VF 的 PCI 身份和字符设备在 Agent 启动容器前核验。通过 Web 的推理模板导入生成的 qwen06-p800-oam-vf.tar.gz。先确认节点显示各个 P800 OAM VF 的容量，已切分的父卡不可调度。用同一份已就位 Qwen3-0.6B 权重，分别创建 A、B 两个部署。选与计划相符的 Docker 单切片档，每个部署一张卡，手选同一父卡下两个不同 VF 的 index。已有分配和释放均走 GPUWorks 的整设备分配记录，不能同时启用其他分配器管理这组 VF。
+在测试环境同时升级本包的控制端和 linux/amd64 Agent，保留两端旧版本供恢复，沿用原测试服务参数及 Docker 端点。混合节点的手选 VF 匹配在控制端执行，VF 的 PCI 身份和字符设备在 Agent 启动容器前核验。新版测试控制端首次启动或升级会安装 24 GiB 服务档。旧测试控制端可从 Web 手动导入。先确认节点显示各个 P800 OAM VF 的容量，已切分的父卡不可调度。用同一份已就位 Qwen3-0.6B 权重，分别创建 A、B 两个部署。选与计划相符的 Docker 单切片档，每个部署一张卡，手选同一父卡下两个不同 VF 的 index。已有分配和释放均走 GPUWorks 的整设备分配记录，不能同时启用其他分配器管理这组 VF。
 
 检查每个部署日志里的 GPUWorks verified VF 行。启动前会读取容器中的字符设备、XRE 的逻辑设备数和 PCI 地址、Torch 的实际总显存。BDF 和容量都须与本实例的授权吻合。若库缺少符号或运行时报告整卡则启动失败。两个部署应分别流式回答 2 + 3，检查实际内容与结束帧，保存镜像 ID、模型 revision、PF、两个 VF 和容器 ID。这组短问答沿用整卡 0.6B 基线的 2048 上下文和 1 个活跃序列，仅用于隔离验收。
 
-24 GiB 档使用 `XPU_FORCE_SHARED_DEVICE_CONTEXT=0`。在同一 VF、r1 镜像和权重上，仅改此项后，独立 Transformers 能生成完整回答。GPUWorks 启动 vLLM 时也越过了原先报错的初次预热，随后仍在 180 秒内未通过健康检查。该档用于复测启动过程，双实例流式推理和压力下的显存上限尚待验证。48 GiB 档沿用镜像默认值。
+24 GiB 档使用 `XPU_FORCE_SHARED_DEVICE_CONTEXT=0` 和独立的 r2 采样修复镜像。在同一 VF 上，原 r2 能加载权重，但采样预热后同步等待 180 秒仍未就绪。仅替换采样插件后，101.8 秒就绪，贪心、随机和带 seed 的随机采样均完成流式回复。VF24 的带种子 top-k/top-p 过滤在 CPU 上执行，每个输出 token 会搬运词表分数。48 GiB 诊断档只通过额外导入提供，沿用 r1 默认上下文设置。
+
+在每个参与部署的节点准备模板引用的镜像。构建上下文为 `build/runner-images/xre/vf24`，Dockerfile 默认固定公开 r2 manifest。使用该节点已授权的运行时和独立候选标签：
+
+```sh
+docker --host "$DOCKER_HOST" build --network=none \
+  -t gpuworks-local/p800-oam-vf24:xre5.0.21.46-vllm0.25.1-r2-host-filter-e \
+  build/runner-images/xre/vf24
+```
+
+在 Web 的节点卡片和部署选卡器按父卡 PCI 地址确认兄弟 VF。每个实例按整设备独占一个 VF，无需再给它设置软件显存配额。实例持有 VF 后在 GPU → dGPU 页查看固定上限。若要改变份额，先释放同一父卡的全部 VF，由现场管理员在维护窗口重建池。
 
 复测若再次超时，请在停止前分别保留 API server 与 EngineCore 的带时间戳日志、进程状态和容器内对实际监听端口的 `/health` 响应，并与 Agent 的探测时间对齐。在最后一条日志处区分模型加载、内存分析、KV cache 建池、图捕获和端口监听。单次 180 秒超时只能确认服务未按时就绪。
 

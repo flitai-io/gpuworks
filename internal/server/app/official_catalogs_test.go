@@ -193,7 +193,7 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 	}
 
 	profiles := map[string][]string{
-		"qwen/qwen3-0.6b":         {"bf16-vllm-kunlun-oam-qwen06-single-card", "bf16-vllm-kunlun-oam-qwen06-single-host", "bf16-vllm-kunlun-oam-qwen06-two-host"},
+		"qwen/qwen3-0.6b":         {"bf16-vllm-kunlun-oam-qwen06-single-card", "bf16-vllm-kunlun-oam-qwen06-single-host", "bf16-vllm-kunlun-oam-qwen06-two-host", "bf16-vllm-kunlun-oam-docker-vf24-r2"},
 		"qwen/qwen3.8-flash-next": {"bf16-vllm-kunlun-oam-tp8-piecewise-r2"},
 		"zai-org/glm-5.3-flash":   {"kunlun-oam-tp8-moe-w8a8-mtp4-256k", "kunlun-oam-tp8-moe-w8a8-mtp4-256k-two-host"},
 	}
@@ -220,7 +220,21 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 		}
 	}
 	const id = "qwen/qwen3-0.6b"
-	one, two := profiles[id][0], profiles[id][1]
+	const one = "bf16-vllm-kunlun-oam-qwen06-single-card"
+	const vf24 = "bf16-vllm-kunlun-oam-docker-vf24-r2"
+	checkVF48IsManual := func() {
+		t.Helper()
+		model, err := st.InferenceModelByModelID(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range model.Specs {
+			if spec.Name == "bf16-vllm-kunlun-oam-docker-vf48" {
+				t.Fatal("the diagnostic VF48 profile requires an explicit import")
+			}
+		}
+	}
+	checkVF48IsManual()
 
 	const flash = "qwen/qwen3.8-flash-next"
 	const publicFlash = "bf16-vllm-kunlun-oam-tp8-piecewise-r2"
@@ -253,7 +267,7 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: id, Specs: []store.InferenceSpecRow{tuned}}}, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DeleteUserInferenceSpec(id, two); err != nil {
+	if _, err := st.DeleteUserInferenceSpec(id, vf24); err != nil {
 		t.Fatal(err)
 	}
 	if err := SyncFieldInferenceCatalog(st, cache); err != nil {
@@ -262,7 +276,8 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 	if got := read(id, one); got.ID != tuned.ID || got.Image != tuned.Image {
 		t.Fatalf("site profile changed: id=%d image=%q", got.ID, got.Image)
 	}
-	read(id, two)
+	read(id, vf24)
+	checkVF48IsManual()
 	for name, want := range siteFlash {
 		if got := read(flash, name); got.ID != want.ID || got.Image != want.Image || got.PackageDigest != want.PackageDigest {
 			t.Fatalf("site Flash-Next profile %s changed: id=%d image=%q digest=%q", name, got.ID, got.Image, got.PackageDigest)
