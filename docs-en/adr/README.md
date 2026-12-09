@@ -200,7 +200,7 @@ The server does not manage its own external address; the party obtaining it supp
 
 [Decision record](0025-server-holds-no-external-address.md) · 2026-09-27
 
-**Status** Accepted; supersedes 0012
+**Status** Accepted; supersedes 0012; decisions 1 and 2 and the second consequence amended by 0139 (proposed)
 
 ## ADR 0026
 
@@ -408,7 +408,7 @@ Store agent launch configuration in `<state>/gpuworks-agent.conf`; every launch 
 
 [Decision record](0051-agent-launch-configuration-file.md) · 2026-10-19
 
-**Status** Accepted
+**Status** Accepted; decision 2 amended by 0139 (proposed)
 
 ## ADR 0052
 
@@ -856,7 +856,7 @@ Member serving state: one owner per member process publishes an immutable snapsh
 
 [Decision record](0109-member-serving-state.md) · 2026-12-02
 
-**Status** Accepted, not yet implemented; revises 0064 and 0096; 2026-12-03 amendment (publish on own step-down, grace window on proof expiry) accepted 2026-12-03, the grace window implemented by step 2b, publishing on own step-down not yet implemented; 2026-12-04 amendment (end of decision 2: background workers run only within a leadership term, each term on fresh state, GWKS-705) merged by the product owner on 2026-12-04 (accepted), implemented by step 2c; 2026-12-04 amendment (decision 10: proof timing derived from the storage tier, readyz does not wait for a renewal, its business read bounded by the check timeout) implemented with the fix; 2026-12-04 amendment (decision 11: an unanswered renewal carries admission over only while the peers answer, an expiry reopens only through a successful renewal) merged by the product owner on 2026-12-04 (accepted), implemented; 2026-12-04 amendment (decision 12, member clocks measured against the leader, readiness closed beyond 30 s) accepted 2026-12-04, implemented by step 2d (GWKS-735); 2026-12-05 amendment (decision 13, in a cluster upgrade with a migration business answers only the upgrade refusal from the moment it really stops until it really reopens: `CLUSTER_UPGRADE_IN_PROGRESS` while renewals are blocked only by peers waiting for the migration, and from the phase returning to `serving` until business really opens, GWKS-763) merged by the product owner on 2026-12-05 (accepted), implemented (#552); the same day's revision of its rule 3 (a member that forwards also waits for its route to the leader to be judged up, judged as a state) accepted by the product owner on 2026-12-06, implemented (#552); 2026-12-05 amendment decision 14 (a member that has lost the majority: when this member's database node steps down for lack of majority contact, or has had no leader for longer than max(election timeout, 2 s), readyz answers 503 `no_known_leader` at once; the business read moves to a background reader and answering readyz does no I/O; the `slow-storage` reference entry check timeout becomes 2 s; revises 0106 decision 2, GWKS-781) merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 4, the authenticated `/api/v1/healthz` on a member whose business is closed answers with that state's closed refusal, the same code as readyz) accepted by the product owner on 2026-12-06, implemented; 2026-12-05 amendment decision 15 (a closed member's 503 body changes from plain text to the product error `CLUSTER_MEMBER_NOT_READY`, status and headers unchanged, GWKS-769) accepted by the product owner on 2026-12-06, not yet implemented; 2026-12-06 amendment (decision 9, admitted requests drain for at most 5 s on a withdraw, then get a coded 503, GWKS-801) accepted by the product owner on 2026-12-07, implemented; 2026-12-06 amendment (a decision 9 item, a proof that fails only on a peer-quorum timeout still refuses after expiry and admits nothing in the grace window) accepted by the product owner on 2026-12-06; 2026-12-07 amendment (end of decision 2: leader-only workers reach the database through the store's term view, a term's calls run on for one final-write limit after it ends, the drain limit on `slow-storage` becomes 7 s, GWKS-784) accepted by the product owner on 2026-12-08, implemented; 2026-12-08 revision (end of decision 2: the leadership term ends at once when this member's own database node has lost its leader, GWKS-947) decided by the product owner on 2026-12-08, implemented with the fix; the `benchmarks` row of the placement table added by 0124, implemented; 2026-12-07 amendment decision 16 (each member's own Raft progress is answered by its own database node and `cluster-status` lists it member by member, GWKS-802) accepted, implemented; 2026-12-07 amendment (decision 17, for key files only a negative verdict closes business admission, and publishing, installing and receiving new files close nothing, GWKS-800, GWKS-867) accepted, implemented; 2026-12-08 amendment (decision 18, a member's SQL connections to a database keep a fixed 3 s liveness limit, told apart by the ALPN name `gpuworks-dqlite-sql`, only Raft connections grow with the tier, GWKS-907) proposed, implemented with the fix (#662); 2026-12-08 correction (decision 12's inventory gains deployment event retention) implemented; 2026-12-09 revision of decision 12 (the clock verdict outlives a rebuild of the business stack, GWKS-958) proposed, implemented with the fix; 2026-12-09 revision of decision 13 rule 3 (a route verdict carried over a rebuild does not count before the business generation's own first counted probe, GWKS-969) proposed, implemented with the fix
+**Status** Accepted, not yet implemented; revises 0064 and 0096; 2026-12-03 amendment (publish on own step-down, grace window on proof expiry) accepted 2026-12-03, the grace window implemented by step 2b, publishing on own step-down not yet implemented; 2026-12-04 amendment (end of decision 2: background workers run only within a leadership term, each term on fresh state, GWKS-705) merged by the product owner on 2026-12-04 (accepted), implemented by step 2c; 2026-12-04 amendment (decision 10: proof timing derived from the storage tier, readyz does not wait for a renewal, its business read bounded by the check timeout) implemented with the fix; 2026-12-04 amendment (decision 11: an unanswered renewal carries admission over only while the peers answer, an expiry reopens only through a successful renewal) merged by the product owner on 2026-12-04 (accepted), implemented; 2026-12-04 amendment (decision 12, member clocks measured against the leader, readiness closed beyond 30 s) accepted 2026-12-04, implemented by step 2d (GWKS-735); 2026-12-05 amendment (decision 13, in a cluster upgrade with a migration business answers only the upgrade refusal from the moment it really stops until it really reopens: `CLUSTER_UPGRADE_IN_PROGRESS` while renewals are blocked only by peers waiting for the migration, and from the phase returning to `serving` until business really opens, GWKS-763) merged by the product owner on 2026-12-05 (accepted), implemented (#552); the same day's revision of its rule 3 (a member that forwards also waits for its route to the leader to be judged up, judged as a state) accepted by the product owner on 2026-12-06, implemented (#552); 2026-12-05 amendment decision 14 (a member that has lost the majority: when this member's database node steps down for lack of majority contact, or has had no leader for longer than max(election timeout, 2 s), readyz answers 503 `no_known_leader` at once; the business read moves to a background reader and answering readyz does no I/O; the `slow-storage` reference entry check timeout becomes 2 s; revises 0106 decision 2, GWKS-781) merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 4, the authenticated `/api/v1/healthz` on a member whose business is closed answers with that state's closed refusal, the same code as readyz) accepted by the product owner on 2026-12-06, implemented; 2026-12-05 amendment decision 15 (a closed member's 503 body changes from plain text to the product error `CLUSTER_MEMBER_NOT_READY`, status and headers unchanged, GWKS-769) accepted by the product owner on 2026-12-06, not yet implemented; 2026-12-06 amendment (decision 9, admitted requests drain for at most 5 s on a withdraw, then get a coded 503, GWKS-801) accepted by the product owner on 2026-12-07, implemented; 2026-12-06 amendment (a decision 9 item, a proof that fails only on a peer-quorum timeout still refuses after expiry and admits nothing in the grace window) accepted by the product owner on 2026-12-06; 2026-12-07 amendment (end of decision 2: leader-only workers reach the database through the store's term view, a term's calls run on for one final-write limit after it ends, the drain limit on `slow-storage` becomes 7 s, GWKS-784) accepted by the product owner on 2026-12-08, implemented; 2026-12-08 revision (end of decision 2: the leadership term ends at once when this member's own database node has lost its leader, GWKS-947) decided by the product owner on 2026-12-08, implemented with the fix; the `benchmarks` row of the placement table added by 0124, implemented; 2026-12-07 amendment decision 16 (each member's own Raft progress is answered by its own database node and `cluster-status` lists it member by member, GWKS-802) accepted, implemented; 2026-12-07 amendment (decision 17, for key files only a negative verdict closes business admission, and publishing, installing and receiving new files close nothing, GWKS-800, GWKS-867) accepted, implemented; 2026-12-08 amendment (decision 18, a member's SQL connections to a database keep a fixed 3 s liveness limit, told apart by the ALPN name `gpuworks-dqlite-sql`, only Raft connections grow with the tier, GWKS-907) proposed, implemented with the fix (#662); 2026-12-08 correction (decision 12's inventory gains deployment event retention) implemented; 2026-12-09 revision of decision 12 (the clock verdict outlives a rebuild of the business stack, GWKS-958) proposed, implemented with the fix; 2026-12-09 revision of decision 13 rule 3 (a route verdict carried over a rebuild does not count before the business generation's own first counted probe, GWKS-969) proposed, implemented with the fix; decision 4's path table, decision 10's reference entry and decision 14's 503 while business reads are unavailable amended by 0139 (proposed)
 
 ## ADR 0110
 
@@ -1058,6 +1058,14 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 **Status** Proposed
 
+## ADR 0139
+
+The access address is a replicated platform setting (`access_address`, URL only, changed by administrators), checked before saving: it resolves, is not a member's own listener, the members run one version, three times it yields an entry proof signed by a ready member of this cluster (`GET /api/v1/entry-proof`, the member's public key and a signature, no certificate), and an address on the members has exactly one holder; a failure answers 409 with per-item codes; a plain `http` address migrates only agents already on plain HTTP, and `https` never drops to `http`; the console prefills per function (agent, console, gateway); agents get the desired address and a pin set through `Registered` and `access.address`, pin TLS and have the server verify the proof over the current session before probing with their token, rewriting their configuration and reconnecting, keep the migration record in `access-address.json`, fall back only if they cannot register within the 10-minute confirmation period and the old address works within the 10 minutes that follow, with a cap and backoff on fallbacks, at most 20 online nodes per second; Kubernetes and Slurm entries are rewritten with it, and product-managed Kubernetes entries apply their manifest again once the probes pass and Slurm entries from a cloud account run setup again; entry health checks read readyz as ready, answering (a 503 with `X-Gpuworks-Refusal` that is not a persistent refusal, business reads being unavailable now carrying `business_reads_unavailable`) or not answering, the reference HAProxy (2.2 or later) using backup servers (GWKS-987); 9001, 9002 and 9443 between members never use the access address; amends 0025 decisions 1 and 2, 0051 decision 2, and 0109 decisions 4, 10 and 14
+
+[Decision record](0139-access-address-is-a-replicated-setting.md) · 2026-12-09
+
+**Status** Proposed (product decisions made 2026-12-09)
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1112,7 +1120,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 640260761f86dc468ae5de6d731f73e1abc7aaff4bcfc3259e6ab240132a4bc4 ## ADR 0024 -->
 
-<!-- translation-source-sha256: e205aee59720ba8fd6774c1e0741b75438e4461353b7f9a7941721fd993d7ac5 ## ADR 0025 -->
+<!-- translation-source-sha256: 4697f672040760e00aa65e942246ac7ae401e8d5e194af957f1b5c294dfec74c ## ADR 0025 -->
 
 <!-- translation-source-sha256: 57fdb291555580b46b4545effde873df0c2a1bc9da583636722ff58bc9f4f1e0 ## ADR 0026 -->
 
@@ -1164,7 +1172,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f54d2bed265f906a5ceb8fa52ab19016e3738468bd40b47e91396969fe5d4881 ## ADR 0050 -->
 
-<!-- translation-source-sha256: 014677027678b40aeff8e347e49f31f4b744a9916660c3f8dd185267ed653455 ## ADR 0051 -->
+<!-- translation-source-sha256: 0cf1d1484a89990526c37e3baa9b6f0501001ecba776e615568a652e5abe6669 ## ADR 0051 -->
 
 <!-- translation-source-sha256: b8c91c4d0dccbcd73d6d5d73bd047d5923d5419b4342884eb32086b72be00c97 ## ADR 0052 -->
 
@@ -1276,7 +1284,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: c423341357b94a6a24ea48a31fa45daa0f176912f97a91cb5177ef445964723b ## ADR 0108 -->
 
-<!-- translation-source-sha256: 90f2eed790c603d9eee53c3f2e426b95ccd36de674997ab0acefb3f5a61634f9 ## ADR 0109 -->
+<!-- translation-source-sha256: 0d5e36ae3887e2918d55e2209af16fd575070a75ec855535a171c38f056a9f24 ## ADR 0109 -->
 
 <!-- translation-source-sha256: de2b88962d5b8e91b5ea3a448bed7d5d7636bffaed0b158475564c03cfcb781f ## ADR 0110 -->
 
@@ -1327,5 +1335,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
+
+<!-- translation-source-sha256: 119a31bdea18fadb35a5f5456a2d14b8a27d39414fa47928b8c8fb266f8ed774 ## ADR 0139 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
