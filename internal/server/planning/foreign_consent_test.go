@@ -284,3 +284,39 @@ func TestMovingDistributedReplicaKeepsCardsOnSurvivingHost(t *testing.T) {
 		}
 	}
 }
+
+func TestNewReplicaSharingFollowerDoesNotInheritItsCards(t *testing.T) {
+	nodes := map[string]*store.Node{}
+	for i, uuid := range []string{"a", "b", "c"} {
+		n := &store.Node{UUID: uuid, State: store.NodeStateOnline, GPUCount: 8}
+		n.ID = uint(i + 1)
+		nodes[uuid] = n
+	}
+	first := PDUnit{NodeUUID: "a", Followers: []PDRank{{NodeUUID: "b"}}}
+	newcomer := PDUnit{NodeUUID: "c", Followers: []PDRank{{NodeUUID: "b"}}}
+	for _, stored := range []string{
+		`{"gpus":[4,5],"tp":4}`,
+		`{"units":[{"node_uuid":"a","followers":[{"node_uuid":"b","gpus":[4,5]}]}],"tp":4}`,
+	} {
+		for _, units := range [][]PDUnit{{newcomer, first}, {first, newcomer}, {newcomer}} {
+			dep := &store.Deployment{Engine: "vllm", Placement: stored, NNodes: 2, NodeIDs: "[1,2]"}
+			patch, err := PlanReplicaUnits(dep, nil, NodeFacts{}, units, nodes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParsePlacement(patch.Placement)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, u := range got.Units {
+				// A replacement of the original leader keeps the same
+				// follower; adding a replica grants it no cards on B.
+				want := len(units) == 1 || u.NodeUUID == "a"
+				rank := got.OnReplicaRank(i, 1, "b")
+				if rank.OperatorPinned() != want || (want && !slices.Equal(rank.GPUIndexes, []int{4, 5})) || (!want && len(rank.GPUIndexes) != 0) {
+					t.Fatalf("old %s, new %s: %s follower choice %v (pinned %t)", stored, patch.Placement, u.NodeUUID, rank.GPUIndexes, rank.OperatorPinned())
+				}
+			}
+		}
+	}
+}

@@ -210,10 +210,23 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 	}
 	// Project the old placement onto the new units before retiring the
 	// top-level list. A physical card number is local to its host.
-	originalNodes := dep.NodeIDList()
+	previousUnits := placement.Units
+	if len(previousUnits) == 0 {
+		// Before replica lists were persisted, the stored node order was
+		// the single replica. A removed node may be absent from this request.
+		byID := make(map[uint]string, len(nodes))
+		for uuid, node := range nodes {
+			byID[node.ID] = uuid
+		}
+		var order []string
+		for _, id := range dep.NodeIDList() {
+			order = append(order, byID[id])
+		}
+		previousUnits = ReplicaUnitsOf(dep, order)
+	}
 	next := (&placementdoc.Document{Units: units}).Clone()
-	byLeader := make(map[string][]PDRank, len(placement.Units))
-	for _, unit := range placement.Units {
+	byLeader := make(map[string][]PDRank, len(previousUnits))
+	for _, unit := range previousUnits {
 		byLeader[unit.NodeUUID] = unit.Ranks()
 	}
 	for i := range next.Units {
@@ -221,18 +234,21 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 		old := byLeader[unit.NodeUUID]
 		// Reordering keeps the leader. A failover replacing the leader
 		// keeps the replica's position.
-		if old == nil && i < len(placement.Units) {
-			old = placement.Units[i].Ranks()
+		if old == nil && i < len(previousUnits) {
+			previous := previousUnits[i]
+			if _, keptElsewhere := leaders[previous.NodeUUID]; !keptElsewhere {
+				old = previous.Ranks()
+			}
 		}
 		for j, rank := range unit.Ranks() {
 			var chosen, echoed []int
-			if slices.Contains(originalNodes, nodes[rank.NodeUUID].ID) {
-				chosen, echoed = doc.GPUs, doc.GPUIndexes
-				for _, previous := range old {
-					if previous.NodeUUID == rank.NodeUUID && (len(previous.GPUIndexes) > 0 || len(previous.EchoedGPUIndexes) > 0) {
+			for _, previous := range old {
+				if previous.NodeUUID == rank.NodeUUID {
+					chosen, echoed = doc.GPUs, doc.GPUIndexes
+					if len(previous.GPUIndexes) > 0 || len(previous.EchoedGPUIndexes) > 0 {
 						chosen, echoed = previous.GPUIndexes, previous.EchoedGPUIndexes
-						break
 					}
+					break
 				}
 			}
 			if (len(rank.GPUIndexes) > 0 && !slices.Equal(rank.GPUIndexes, chosen)) || (len(rank.EchoedGPUIndexes) > 0 && !slices.Equal(rank.EchoedGPUIndexes, echoed)) {
