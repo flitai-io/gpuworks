@@ -41,6 +41,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/experiencelaunch"
 	"gpuworks.ai/gpuworks/internal/server/hostidentity"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/installcred"
 	"gpuworks.ai/gpuworks/internal/server/pluginexec"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
@@ -422,7 +423,11 @@ func (o Options) migrate(log *slog.Logger, args []string) error {
 		return err
 	}
 	if applyEmbedded {
-		if err := app.SyncInferenceCatalog(st); err != nil {
+		cache, err := packages.New(filepath.Join(cfg.DataDir, "catalog-packages"))
+		if err != nil {
+			return err
+		}
+		if err := app.SyncFieldInferenceCatalog(st, cache); err != nil {
 			return err
 		}
 		if err := app.SyncImageCatalog(st, log); err != nil {

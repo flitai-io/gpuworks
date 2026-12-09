@@ -20,7 +20,7 @@ The **Images → System** catalog provides **vLLM · XRE**, with XRE `5.0.21.46`
 
 The built-in catalog includes P800 profiles for Qwen3-0.6B and Qwen3.8-27B. Search for the model and select Qwen to see **Kunlun P800 single GPU · BF16 weights / FP16 compute**. These profiles retain original BF16 weights and load them for FP16 computation. This is not weight quantization and does not claim that every operator supports BF16. Validate the model/image combination before changing precision. The 27B profile is marked **Text** and uses `--language-model-only`; it does not claim a verified vision path.
 
-Both built-in profiles accept one 96 GiB-class P800 PCIe or P800 OAM. Before creating the container, the agent checks the KL3 architecture, PCI identity and device nodes. Single-card inference has been verified on PCIe. OAM model matching and device admission have regression coverage. End-to-end acceptance of these two single-card profiles on OAM is pending. Separately imported multi-GPU profiles retain their own card predicates.
+Both built-in profiles accept one 96 GiB-class P800 PCIe or P800 OAM. Before creating the container, the agent checks the KL3 architecture, PCI identity and device nodes. Single-card inference has been verified on PCIe. OAM model matching and device admission have regression coverage. End-to-end acceptance of these two single-card profiles on OAM is pending. The field edition’s multi-GPU profiles require OAM.
 
 If an older deployment repeatedly reports `Kunlun device is not a supported P800 PCIe/KL3`, upgrade the control plane and then upgrade the agent on its compute node. Retry after the node reconnects. An `unknown` XRE driver advisory means no compatibility rule is available for that combination and allows deployment to proceed.
 
@@ -93,7 +93,18 @@ After changing the image, verify that all ranks initialize and produce correct t
 
 ### OAM field trials and log collection
 
-Upload `qwen27-oam.tgz` from the trial kit under **Inference templates → Import** and select the 27B OAM multi-GPU trial profile. The public r1 trial profile uses automatic context and batch token budgets, up to 32 active sequences, prefix caching and PIECEWISE [1]. Start with one replica and engine DP1. Use TP2, TP4 or TP8 on one node. Across two nodes, choose TP2 or PP2 for one card per node, TP4 or TP2 with PP2 for two cards per node, TP8 or TP4 with PP2 for four cards per node, and TP8 with PP2 for eight cards per node. Before the first distributed run verify XDR, host RDMA, `BKCL_RDMA_NICS` and the image digest on each node. The kit includes the Flash-Next binding script alongside an offline packer. Supply the site's Qwen4Exp image digest to build the importable package on Linux amd64 with Python 3.
+The field edition supplies the following profiles on installation and upgrade. Previously imported user profiles with the same names retain their settings.
+
+| Model | One node | Two nodes |
+|---|---|---|
+| Qwen3-0.6B | One GPU, or the multi-GPU profile at TP2/4/8 | Select the multi-node profile |
+| Qwen3.8-27B | The 32-sequence OAM profile accepts TP1/2/4/8 | The same profile accepts two nodes |
+| Qwen4-35B-A3B-FP8 | r2, one GPU, TP1/PP1, automatic context | The r2 PLE loader cannot shard across GPUs |
+| GLM-5.3-Flash and Qwen3.8-Flash-Next | Eight GPUs at TP8 | Trial profile with four GPUs per node at total TP8/PP1 |
+
+Across two nodes, 0.6B and 27B accept one, two or four GPUs per node at total TP2/4/8, or one, two, four or eight per node at TP1/2/4/8 with PP2. Before a distributed run, verify the same weights and image on both nodes, select a host-RDMA network with XDR, and check each rank's `BKCL_RDMA_NICS`.
+
+Both Flash layouts require the model-specific field 256K image and eight 96 GiB OAM GPUs. Register the original GLM weights under `GLM-5.3-Flash-BF16`. Two-node inference awaits hardware verification, including the image initialization barrier with four local workers per host.
 
 If a trial stops, note the deployment ID, each rank's instance UUID and the failure time. In Settings, create a diagnostics bundle scoped to the deployment, nodes and time window. On each Docker node run the supplied `collect.py` with the actual socket, deployment ID, local instance UUID and a new output file. It records devices, network interfaces, engine events and the instance's communication parameters. Add `--include-engine-log` to include original log lines and review them before sharing. After container removal the collector still reports host facts; use the control-plane bundle for startup failures.
 
@@ -130,11 +141,11 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
 
-<!-- translation-source-sha256: c8a9a98c833b175a3aa259b23dbd86a53ab20a759c84eb82aad239af17aa41e2 ## Images and Model Profiles -->
+<!-- translation-source-sha256: ad6dc3df5217a0409b0ac9ca259fdd3c48c3a73315a483b2e2b3fd447383917c ## Images and Model Profiles -->
 
 <!-- translation-source-sha256: d6d31bd2fa43eedf17fa9fb9bb569a92f607edfe86a5399147855deeb1f8c677 ## Qwen3.8-Flash-Next on eight OAM devices -->
 
-<!-- translation-source-sha256: d0d99c64a129119ff30698c04ff0c07a6c41585697a0abf64ea064087b6aebfb ### OAM field trials and log collection -->
+<!-- translation-source-sha256: 1c5f853e012e5a4f6cadb54eba8737608f7e5583373d58c8c329fdda33c60509 ### OAM field trials and log collection -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 

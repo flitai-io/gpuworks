@@ -6,7 +6,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
-func TestFlashTrialRequiresEightCardsOnOneNode(t *testing.T) {
+func TestFlashTrialsRequireEightCardsAcrossTheSelectedHosts(t *testing.T) {
 	pkg, err := LoadPackageDirectory("../../../build/inference-templates/kunlun-oam-flash-256k/catalog")
 	if err != nil {
 		t.Fatal(err)
@@ -16,17 +16,23 @@ func TestFlashTrialRequiresEightCardsOnOneNode(t *testing.T) {
 	}
 	for _, model := range pkg.Catalog.Models {
 		t.Run(model.ModelID, func(t *testing.T) {
-			if len(model.Specs) != 1 || model.Specs[0].Placement == nil {
-				t.Fatal("expected one placement-guarded trial")
+			if len(model.Specs) != 2 {
+				t.Fatal("expected single-host and two-host profiles")
 			}
-			for _, tc := range []struct {
-				cards, nodes, tp int
-				allowed          bool
-			}{{8, 1, 0, true}, {8, 1, 8, true}, {4, 2, 8, false}, {8, 1, 4, false}} {
-				gpu := placement.GPU{Count: tc.cards, NNodes: tc.nodes, MinMemoryGiB: 96, RuntimeDriver: "docker", TensorParallel: tc.tp, PipelineParallel: 1, DataParallel: 1}
-				got, err := placement.Resolve(t.Context(), model.Specs[0].Placement.Resolver, gpu)
-				if err != nil || (got.Reason == "") != tc.allowed {
-					t.Errorf("cards=%d nodes=%d tp=%d: reason=%q err=%v", tc.cards, tc.nodes, tc.tp, got.Reason, err)
+			for index, spec := range model.Specs {
+				if spec.Placement == nil {
+					t.Fatal("profile missing placement", spec.Name)
+				}
+				hosts := index + 1
+				for _, shape := range []struct{ cards, nodes, tp int }{
+					{8, 1, 8}, {8, 1, 0}, {4, 2, 8}, {4, 2, 0}, {8, 2, 8}, {4, 1, 8}, {4, 2, 4},
+				} {
+					gpu := placement.GPU{Count: shape.cards, NNodes: shape.nodes, MinMemoryGiB: 96, RuntimeDriver: "docker", TensorParallel: shape.tp, PipelineParallel: 1, DataParallel: 1}
+					got, err := placement.Resolve(t.Context(), spec.Placement.Resolver, gpu)
+					want := shape.nodes == hosts && hosts*shape.cards == 8 && (shape.tp == 0 || shape.tp == 8)
+					if err != nil || (got.Reason == "") != want {
+						t.Errorf("%s %+v: reason=%q err=%v", spec.Name, shape, got.Reason, err)
+					}
 				}
 			}
 		})
