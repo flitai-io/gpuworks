@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
+	placementdoc "gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -54,74 +55,58 @@ func ReplicaUnitsOf(dep *store.Deployment, nodes []string) []PDUnit {
 	return []PDUnit{unit}
 }
 
-// Keep the same distinction as the top-level gpus and gpu_indexes keys.
-type storedCardChoice struct {
-	GPUs    []int `json:"gpus,omitempty"`
-	Indexes []int `json:"gpu_indexes,omitempty"`
-}
-
-func (p Placement) hasCardSelection() bool {
-	return p.PD == nil && (len(p.GPUIndexes) > 0 || len(p.nodeCards) > 0)
-}
-
+// onLaunchNode projects card indexes onto their owning host. Fleet previews
+// can share a node between replicas; only choices on which they agree apply.
 func (p Placement) onLaunchNode(node *store.Node, pinned string, nnodes int, original []uint) Placement {
-	if !p.hasCardSelection() {
+	if p.PD != nil || node == nil {
 		return p
 	}
-	if nnodes > 1 {
-		return p.cardsOnHost(node, original)
+	if nnodes <= 1 {
+		if pinned != "" && pinned == node.UUID {
+			return p
+		}
+	} else if slices.Contains(original, node.ID) {
+		if len(p.GPUIndexes) > 0 {
+			return p
+		}
+		var first *PDRank
+		for _, unit := range p.Units {
+			for _, rank := range unit.Ranks() {
+				if rank.NodeUUID != node.UUID {
+					continue
+				}
+				if first != nil && (!slices.Equal(first.GPUIndexes, rank.GPUIndexes) || !slices.Equal(first.EchoedGPUIndexes, rank.EchoedGPUIndexes)) {
+					return p
+				}
+				first = &rank
+			}
+		}
+		if first != nil {
+			return p.withRankCards(*first)
+		}
 	}
-	if pinned == "" || pinned != node.UUID {
-		p.GPUIndexes = nil
-		return p.WithoutOperatorChoice()
+	p.GPUIndexes = nil
+	return p.WithoutOperatorChoice()
+}
+
+func (p Placement) withRankCards(rank PDRank) Placement {
+	p.GPUIndexes, p.operatorChose = rank.GPUIndexes, len(rank.GPUIndexes) > 0
+	if !p.operatorChose {
+		p.GPUIndexes = rank.EchoedGPUIndexes
 	}
 	return p
 }
 
-func (p Placement) cardsOnHost(node *store.Node, original []uint) Placement {
-	if len(p.GPUIndexes) == 0 && len(p.nodeCards) == 0 {
-		return p
-	}
-	if node == nil || !slices.Contains(original, node.ID) {
-		p.GPUIndexes = nil
-		return p.WithoutOperatorChoice()
-	}
-	if p.nodeCards != nil {
-		choice := p.nodeCards[node.UUID]
-		p.GPUIndexes, p.operatorChose = choice.Indexes, len(choice.GPUs) > 0
-		if p.operatorChose {
-			p.GPUIndexes = choice.GPUs
+// OnReplicaRank selects this replica's physical cards when two replicas
+// share a host. A replacement host has no choice from the rank it replaces.
+func (p Placement) OnReplicaRank(replica, index int, uuid string) Placement {
+	if replica >= 0 && replica < len(p.Units) {
+		ranks := p.Units[replica].Ranks()
+		if index >= 0 && index < len(ranks) && ranks[index].NodeUUID == uuid && (len(ranks[index].GPUIndexes) > 0 || len(ranks[index].EchoedGPUIndexes) > 0) {
+			return p.withRankCards(ranks[index])
 		}
 	}
 	return p
-}
-
-// withReplicaUnits writes an ordinary multi-node deployment's replicas into
-// its stored placement, keeping everything else the placement says.
-func withReplicaUnits(stored string, units []PDUnit, choices map[string]storedCardChoice) (string, error) {
-	document := map[string]any{}
-	if stored != "" && stored != "null" {
-		if err := json.Unmarshal([]byte(stored), &document); err != nil {
-			return "", fmt.Errorf("decode placement: %w", err)
-		}
-	}
-	if document == nil {
-		document = map[string]any{}
-	}
-	if choices != nil {
-		delete(document, "node_cards")
-		if len(choices) > 0 {
-			document["node_cards"] = choices
-		}
-		delete(document, "gpus")
-		delete(document, "gpu_indexes")
-	}
-	document["units"] = units
-	encoded, err := json.Marshal(document)
-	if err != nil {
-		return "", err
-	}
-	return string(encoded), nil
 }
 
 // ReplicaUnitNodes are the nodes a list of multi-node replicas runs on, each
@@ -149,8 +134,7 @@ func replicaError(code, fallback string, index int, params map[string]any) error
 
 // PlanReplicaUnits checks the replicas a multi-node deployment is to list and
 // returns every column the list decides. Each replica spans exactly the
-// deployment's rank count on distinct known nodes, pins no GPUs (the
-// scheduler picks them on each node), and has its own leader node (a leader
+// deployment's rank count on distinct known nodes, keeps any previously chosen cards on their hosts, and has its own leader node (a leader
 // listens on the deployment's master port); the ranks listed on a node,
 // whichever replicas they belong to, fit its GPUs. A replica the list adds or
 // moves must also be on online nodes the deployment's node requirements
@@ -185,9 +169,6 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 		}
 		seen := map[string]bool{}
 		for _, rank := range ranks {
-			if len(rank.GPUIndexes) > 0 {
-				return store.ReplicaUnitsPatch{}, replicaError(messages.ErrorReplicaUnitGPUs, "a multi-node replica does not pin GPUs", index, map[string]any{})
-			}
 			node := nodes[rank.NodeUUID]
 			if node == nil || seen[rank.NodeUUID] {
 				return store.ReplicaUnitsPatch{}, replicaError(messages.ErrorReplicaUnitNode, "a replica's ranks run on distinct known nodes", index, map[string]any{"node": rank.NodeUUID})
@@ -220,21 +201,52 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 			return store.ReplicaUnitsPatch{}, messages.NewProductError(messages.ErrorReplicaUnitGPUsInsufficient, fmt.Sprintf("node %s has %d GPUs, the ranks listed on it need %d", node.DisplayName(), node.GPUCount, demand[uuid]), map[string]any{"node": node.DisplayName(), "available": node.GPUCount, "required": demand[uuid]})
 		}
 	}
-	// Physical card indexes apply only to hosts the operator selected.
+	doc, err := StoredPlacementDocument(dep.Placement)
+	if err != nil {
+		return store.ReplicaUnitsPatch{}, err
+	}
+	if doc == nil {
+		doc = &placementdoc.Document{}
+	}
+	// Project the old placement onto the new units before retiring the
+	// top-level list. A physical card number is local to its host.
 	originalNodes := dep.NodeIDList()
-	var choices map[string]storedCardChoice
-	if placement.nodeCards != nil || (len(placement.GPUIndexes) > 0 && slices.ContainsFunc(order, func(uuid string) bool { return !slices.Contains(originalNodes, nodes[uuid].ID) })) {
-		choices = make(map[string]storedCardChoice)
-		for _, uuid := range order {
-			p := placement.cardsOnHost(nodes[uuid], originalNodes)
-			if p.OperatorPinned() {
-				choices[uuid] = storedCardChoice{GPUs: p.GPUIndexes}
-			} else if len(p.GPUIndexes) > 0 {
-				choices[uuid] = storedCardChoice{Indexes: p.GPUIndexes}
+	next := (&placementdoc.Document{Units: units}).Clone()
+	byLeader := make(map[string][]PDRank, len(placement.Units))
+	for _, unit := range placement.Units {
+		byLeader[unit.NodeUUID] = unit.Ranks()
+	}
+	for i := range next.Units {
+		unit := &next.Units[i]
+		old := byLeader[unit.NodeUUID]
+		// Reordering keeps the leader. A failover replacing the leader
+		// keeps the replica's position.
+		if old == nil && i < len(placement.Units) {
+			old = placement.Units[i].Ranks()
+		}
+		for j, rank := range unit.Ranks() {
+			var chosen, echoed []int
+			if slices.Contains(originalNodes, nodes[rank.NodeUUID].ID) {
+				chosen, echoed = doc.GPUs, doc.GPUIndexes
+				for _, previous := range old {
+					if previous.NodeUUID == rank.NodeUUID && (len(previous.GPUIndexes) > 0 || len(previous.EchoedGPUIndexes) > 0) {
+						chosen, echoed = previous.GPUIndexes, previous.EchoedGPUIndexes
+						break
+					}
+				}
+			}
+			if (len(rank.GPUIndexes) > 0 && !slices.Equal(rank.GPUIndexes, chosen)) || (len(rank.EchoedGPUIndexes) > 0 && !slices.Equal(rank.EchoedGPUIndexes, echoed)) {
+				return store.ReplicaUnitsPatch{}, replicaError(messages.ErrorReplicaUnitGPUs, "a replica list cannot choose new cards", i, map[string]any{})
+			}
+			if j == 0 {
+				unit.GPUIndexes, unit.EchoedGPUIndexes = chosen, echoed
+			} else {
+				unit.Followers[j-1].GPUIndexes, unit.Followers[j-1].EchoedGPUIndexes = chosen, echoed
 			}
 		}
 	}
-	encoded, err := withReplicaUnits(dep.Placement, units, choices)
+	doc.Units, doc.GPUs, doc.GPUIndexes = next.Units, nil, nil
+	encoded, err := json.Marshal(doc)
 	if err != nil {
 		return store.ReplicaUnitsPatch{}, err
 	}
@@ -246,7 +258,7 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 	if err != nil {
 		return store.ReplicaUnitsPatch{}, err
 	}
-	return store.ReplicaUnitsPatch{Placement: encoded, NodeIDs: string(nodeIDs), NodeID: ids[0], Replicas: len(units)}, nil
+	return store.ReplicaUnitsPatch{Placement: string(encoded), NodeIDs: string(nodeIDs), NodeID: ids[0], Replicas: len(units)}, nil
 }
 
 // listedReplicas are the replicas the deployment lists now, each by the
