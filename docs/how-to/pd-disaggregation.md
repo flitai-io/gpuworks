@@ -8,8 +8,8 @@
 
 - 已熟悉普通部署流程，见[部署模型、选卡与解释调度结果](deploy-models.md)。
 - 硬件与引擎符合所选 PD 模式：`vllm-nixl` 面向 NVIDIA 与 AMD，`vllm-ascend-mooncake` 面向昇腾，`vllm-mooncake` 面向海光 DCU（要求 vLLM 0.21 的海光镜像，见[海光 DCU](#海光-dcu)），`sglang-ppu-ipc` 面向 PPU（P、D 必须在同一节点），`sglang-ppu-mooncake`、`vllm-ppu-mooncake` 面向经 RoCE 网卡传 KV 的 PPU（可跨机），`sglang-mooncake` 面向海光 DCU 上的 SGLang（经 RDMA 网卡传 KV，见[海光 SGLang 经 Mooncake RDMA](#海光-sglang-经-mooncake-rdma)，未验证），`sglang-nixl` 面向 NVIDIA 上的 SGLang（经 UCX 传 KV）。
-- NVIDIA SGLang 使用 Mooncake RDMA 时，选择 `sglang-nvidia-mooncake-rdma`。参加部署的节点需要报告已加载的 NVIDIA peer-memory 模块，在同一个 `host_rdma` 计算网络上解析到可路由地址和 HCA。Qwen3-0.6B 的实验模板为 P 和 D 各分配一张卡。确认传输时，一并核对两端的 Mooncake 日志与所选 HCA 的收发字节。
-- NVIDIA 单机模式 `sglang-nvidia-mooncake-nvlink` 使用同一 NVLink 全连接组中的整卡。首个角色预留整个部署的卡，每个 P/D 容器可访问整组设备，并使用 `CUDA_VISIBLE_DEVICES` 选择本角色的计算卡。平台等待最后一个持有者的 Agent 确认容器清理后释放卡组。该模式需要支持整组授权的 Agent、宿主 IPC 和 PID 命名空间；Qwen3-0.6B 模板默认每个角色一张卡。
+- NVIDIA Mooncake RDMA 选用 `sglang-nvidia-mooncake-rdma`。节点须加载 NVIDIA peer memory，在共用的 `host_rdma` 参数网络上有可路由地址和 HCA。该模式尚待跨机实测，可手动配置。验证时检查 Mooncake 日志和对应 HCA 的收发计数。
+- NVIDIA 单机模式 `sglang-nvidia-mooncake-nvlink` 使用同一 NVLink 全连接组中的整卡。首个角色预留整个部署的卡，每个 P/D 容器可访问整组设备，并使用 `CUDA_VISIBLE_DEVICES` 选择本角色的计算卡。平台等待最后一个持有者的 Agent 确认容器清理后释放卡组。该模式需要支持整组授权的 Agent、宿主 IPC 和 PID 命名空间；Qwen3-0.6B 模板默认每个角色一张卡。 创建或克隆前，平台管理员必须在「设置 → 安全」开启容器宿主访问。评估会分别提示 IPC 和 PID。
   同一管理面调度的其他部署在这组卡上会被拒绝，即使它只申请其中一张。节点离线时预留继续生效，等待 Agent 重连并确认清理。准入检查会等待此前失败实例的清理回执。独立管理面的调度器和宿主机管理员直接启动的进程有各自的资源管理边界。
 - PPU Mooncake 模式：节点在主机 RDMA 参数网络上，并已加载 `alixpu_peermem`（见[PPU 经 RDMA 传 KV](#ppu-经-rdma-传-kv)）。
 - `sglang-mooncake`：P、D 的节点共用一个主机 RDMA 参数网络（单机也一样）。
@@ -163,7 +163,7 @@ P 与 D 要交换 KV，所以整个 PD 部署的实例都在同一张计算网�
 
 ### 手动放置钉住的卡被占
 
-手动放置钉住的卡被其他部署占着时，实例不会去用同一节点上的其他空卡，而是等到钉住的卡空出来。此时 `DEPLOYMENT_UNSCHEDULABLE` 的调度原因是 `pinned_gpus_unavailable`：它给出节点、钉住的卡号，以及占着这些卡的部署和它们在这些卡上的实例状态（启动中、运行中、休眠中、移除中等），而不再只写「空闲整卡不够」。单机部署钉住的卡被占时也是这个原因。处理方法：停掉或迁走占卡的部署，或把这个部署切成自动放置，由平台改用空闲的卡。钉住的卡被平台外的进程占着、不健康，或者卡空着却仍放不下（显存、共享）时，沿用调度器原来的原因。
+手动放置钉住的卡被其他部署占着时，实例不会去用同一节点上的其他空卡，而是等到钉住的卡空出来。此时 `DEPLOYMENT_UNSCHEDULABLE` 的调度原因是 `pinned_gpus_unavailable`：它给出节点、钉住的卡号，以及占着这些卡的部署和它们在这些卡上的实例状态（启动中、运行中、休眠中、移除中等；只点名本部署所在租户的部署，别的租户的只给出个数），而不再只写「空闲整卡不够」。单机部署钉住的卡被占时也是这个原因。处理方法：停掉或迁走占卡的部署，或把这个部署切成自动放置，由平台改用空闲的卡。钉住的卡被平台外的进程占着、不健康，或者卡空着却仍放不下（显存、共享）时，沿用调度器原来的原因。
 
 ## 海光 DCU
 

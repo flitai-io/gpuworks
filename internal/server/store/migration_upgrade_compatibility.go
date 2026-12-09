@@ -20,7 +20,7 @@ import (
 // checks each column first. Both must run in place, before 39 inserts split
 // series rows with every current ImageSeries column; the benchmark schema
 // itself is reconciled by 41 and 42.
-func repairableLegacyMigration(m migration, recordedName string) bool {
+func repairableLegacyMigration(m migration) bool {
 	switch m.Version {
 	case 27:
 		return m.Name == "terminal_sessions"
@@ -32,13 +32,6 @@ func repairableLegacyMigration(m migration, recordedName string) bool {
 		return m.Name == "remove_image_id_verification_state"
 	case 40:
 		return m.Name == "instance_image_digest_snapshot"
-	case 258:
-		// The NVLink preview used this number before image KV offload landed.
-		return m.Name == "image_kv_offload" && recordedName == "instance_nvlink_grants"
-	case 259:
-		return m.Name == "container_resource_limits" && recordedName == "instance_nvlink_grant_snapshot"
-	case 265:
-		return m.Name == "deployment_tenants" && recordedName == "instance_nvlink_grant_snapshot"
 	}
 	return false
 }

@@ -5,27 +5,29 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // ContainerHostAccess judges the host access a deployment's own container
 // overrides state (ADR 0129): each item the platform security setting
-// container_host_access does not allow is refused, and each accepted one is
-// warned about. stored is the deployment an edit changes, nil for a new one:
+// container_host_access does not allow is refused, as is each environment
+// key the platform owns whatever the setting says (decision 8), and each
+// accepted one is warned about. stored is the deployment an edit changes, nil for a new one:
 // an edit may keep the items the stored row already states (decision 6),
 // read as the controller launches them (planning.LaunchSourceFromDeployment).
 //
 // The setting is read only when an item needs it; when it cannot be read the
 // answer is an internal error, neither a refusal nor an allowance.
-func (s *Service) ContainerHostAccess(overrides deploy.ContainerOverrides, stored *store.Deployment) ([]error, []messages.Warning, error) {
-	items := overrides.HostAccess()
+func (s *Service) containerHostAccess(overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) ([]error, []messages.Warning, error) {
+	items := containerHostAccessItems(overrides, pd)
 	if len(items) == 0 {
 		return nil, nil, nil
 	}
 	kept := map[string]bool{}
 	if stored != nil {
-		for _, item := range planning.LaunchSourceFromDeployment(stored).Overrides.HostAccess() {
+		for _, item := range containerHostAccessItems(planning.LaunchSourceFromDeployment(stored).Overrides, storedPD(stored)) {
 			kept[item.Key()] = true
 		}
 	}
@@ -37,6 +39,11 @@ func (s *Service) ContainerHostAccess(overrides deploy.ContainerOverrides, store
 	for _, item := range items {
 		if kept[item.Key()] {
 			warnings = append(warnings, item.Warning())
+			continue
+		}
+		if item.Owned {
+			// The platform's own key: no setting allows it (decision 8).
+			refused = append(refused, invalid(item.Refusal()))
 			continue
 		}
 		if policy == nil {
@@ -55,11 +62,49 @@ func (s *Service) ContainerHostAccess(overrides deploy.ContainerOverrides, store
 	return refused, warnings, nil
 }
 
-// CheckContainerHostAccess is ContainerHostAccess for a write: the first
+// Selecting the mode is deployment-authored even though the launcher adds
+// the flags later. Judge those flags alongside the explicit overrides.
+func containerHostAccessItems(overrides deploy.ContainerOverrides, pd *planning.PDPlacement) []deploy.HostAccess {
+	items := overrides.HostAccess()
+	if pd == nil {
+		return items
+	}
+	mode, _ := pdmode.Lookup(pd.Mode)
+	if !mode.NVLink {
+		return items
+	}
+	for _, item := range deploy.NVLinkHostAccess() {
+		found := false
+		for _, present := range items {
+			if present.Key() == item.Key() {
+				found = true
+				break
+			}
+		}
+		if !found {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+func storedPD(dep *store.Deployment) *planning.PDPlacement {
+	if dep == nil {
+		return nil
+	}
+	pd, _ := planning.PDOf(dep.Placement)
+	return pd
+}
+
+// CheckContainerHostAccess applies the policy to a write: the first
 // refusal, or the error that kept the setting from being read. Create and
 // edit call it with the request's own overrides, clone with the original's.
 func (s *Service) CheckContainerHostAccess(overrides deploy.ContainerOverrides, stored *store.Deployment) error {
-	refused, _, err := s.ContainerHostAccess(overrides, stored)
+	return s.checkContainerHostAccess(overrides, storedPD(stored), stored)
+}
+
+func (s *Service) checkContainerHostAccess(overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) error {
+	refused, _, err := s.containerHostAccess(overrides, pd, stored)
 	if err != nil {
 		return err
 	}
@@ -72,7 +117,7 @@ func (s *Service) CheckContainerHostAccess(overrides deploy.ContainerOverrides, 
 // CheckClonedHostAccess judges a clone: a new deployment carrying the
 // original's container overrides as they are stored, so nothing is kept.
 func (s *Service) CheckClonedHostAccess(original *store.Deployment) error {
-	return s.CheckContainerHostAccess(planning.LaunchSourceFromDeployment(original).Overrides, nil)
+	return s.checkContainerHostAccess(planning.LaunchSourceFromDeployment(original).Overrides, storedPD(original), nil)
 }
 
 // judgeContainerHostAccess reports the request's own host access items on
@@ -82,7 +127,8 @@ func (s *Service) CheckClonedHostAccess(original *store.Deployment) error {
 // would; a deployment gone is previewed as a new one. It answers false when
 // the evaluation ended.
 func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverrides) ([]messages.Warning, bool) {
-	if len(overrides.HostAccess()) == 0 {
+	pd := placementPD(r.req)
+	if len(containerHostAccessItems(overrides, pd)) == 0 {
 		return nil, true
 	}
 	var stored *store.Deployment
@@ -96,15 +142,18 @@ func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverr
 			return nil, false
 		}
 	}
-	refused, warnings, err := r.s.ContainerHostAccess(overrides, stored)
+	refused, warnings, err := r.s.containerHostAccess(overrides, pd, stored)
 	if err != nil {
 		r.out.err = err
 		return nil, false
 	}
 	for _, err := range refused {
 		field := FieldContainerDocker
-		if containsProductCode(err, messages.ErrorMountHostPathHostAccessRefused) {
+		switch {
+		case containsProductCode(err, messages.ErrorMountHostPathHostAccessRefused):
 			field = FieldContainerMounts
+		case containsProductCode(err, messages.ErrorEnvHostAccessRefused), containsProductCode(err, messages.ErrorEnvPlatformOwnedRefused):
+			field = FieldContainerEnv
 		}
 		r.errs.add(field, err)
 	}

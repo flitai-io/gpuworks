@@ -28,8 +28,8 @@ func checkNVLinkGrant(tx *gorm.DB, inst *Instance) error {
 	if !inst.NVLinkGrantActive {
 		query = query.Where("nvlink_grant_active = 1")
 	} else {
-		query = query.Where("nvlink_grant_active = 1 OR state NOT IN ? OR (state = ? AND gpu_cleanup_confirmed = ?)",
-			[]string{proto.InstStopped, proto.InstFailed}, proto.InstFailed, false)
+		query = query.Where("nvlink_grant_active = 1 OR (state <> ? AND (state <> ? OR phase = ?))",
+			proto.InstStopped, proto.InstFailed, proto.PhaseSleep)
 	}
 	if err := query.Find(&members).Error; err != nil {
 		return err
@@ -69,13 +69,13 @@ func checkNVLinkGrant(tx *gorm.DB, inst *Instance) error {
 		}
 		if len(incoming) < 2 || len(compute) == 0 || !uniqueGrantCards(incoming) || !uniqueGrantCards(compute) ||
 			slices.ContainsFunc(compute, func(id string) bool { return !slices.Contains(incoming, id) }) {
-			return fmt.Errorf("invalid NVLink grant for worker %s", inst.UUID)
+			return messages.NewProductError(messages.ErrorPDNVLinkGrantInvalid, "invalid GPU grant for NVLink worker", map[string]any{"worker": inst.UUID})
 		}
 		for _, id := range incoming {
 			if !slices.ContainsFunc(gpus, func(g GPU) bool {
 				return byIndex[g.Index] == id && g.UUID != "" && g.CanTakeWork() && !g.HeldOutsidePlatform()
 			}) {
-				return fmt.Errorf("NVLink GPU %s is unavailable for an exclusive grant", id)
+				return messages.NewProductError(messages.ErrorPDNVLinkGPUUnavailable, "GPU cannot be granted exclusively for NVLink", map[string]any{"gpu": id})
 			}
 		}
 	}
@@ -135,7 +135,7 @@ func instanceGrantCards(inst *Instance, byIndex map[int]string) ([]string, error
 		for _, idx := range indexes {
 			id := byIndex[idx]
 			if id == "" {
-				return nil, fmt.Errorf("cannot identify GPU %d on node %d", idx, inst.NodeID)
+				return nil, messages.NewProductError(messages.ErrorPDNVLinkGPUUnavailable, "GPU identity cannot be resolved for NVLink", map[string]any{"gpu": idx})
 			}
 			ids = append(ids, id)
 		}
@@ -150,7 +150,7 @@ func (i *Instance) nvlinkGrantCards() ([]string, error) {
 		return nil, err
 	}
 	if len(spec.NVLinkCards) < 2 {
-		return nil, fmt.Errorf("instance %s has an active NVLink grant without a GPU group", i.UUID)
+		return nil, messages.NewProductError(messages.ErrorPDNVLinkGrantInvalid, "active NVLink grant has no GPU group", map[string]any{"worker": i.UUID})
 	}
 	return spec.NVLinkCards, nil
 }
@@ -175,4 +175,25 @@ func (i *Instance) ClaimedGPUIndexes(node *Node) []int {
 	}
 	slices.Sort(own)
 	return slices.Compact(own)
+}
+
+// confirmRetiredNVLinkCleanup releases a grant on a row whose terminal state
+// the status update keeps. Call only after the stopped attempt has been checked.
+func confirmRetiredNVLinkCleanup(tx *gorm.DB, inst *Instance, status proto.InstanceStatus) (bool, error) {
+	if status.State != proto.InstStopped || !inst.NVLinkGrantActive {
+		return false, nil
+	}
+	res := acrossTenants(tx).db.Model(&Instance{}).Where("id = ? AND nvlink_grant_active = ?", inst.ID, true).
+		Updates(map[string]any{"nvlink_grant_active": false, "gpu_cleanup_confirmed": true, "container_id": "", "phase": ""})
+	return res.RowsAffected != 0, res.Error
+}
+
+func checkNVLinkGPURebind(tx *gorm.DB, inst *Instance, rebound, indexes string) error {
+	if inst.NVLinkGrantActive {
+		return messages.NewProductError(messages.ErrorPDNVLinkRebindRefused, "cannot rebind GPUs while an NVLink grant is active", map[string]any{"worker": inst.UUID})
+	}
+	next := *inst
+	next.GPUIdents = rebound
+	next.GPUIndexes = indexes
+	return checkNVLinkGrant(tx, &next)
 }

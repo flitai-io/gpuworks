@@ -32,11 +32,5 @@ func addDeploymentTenants(db *gorm.DB) error {
 	if err := rebuildTable(db, "deleted_deployments", &DeletedDeployment{}, keep); err != nil {
 		return err
 	}
-	// Preserve preview grants before the rebuild drops the legacy nvlink_cards column.
-	if db.Migrator().HasColumn("instances", "nvlink_cards") {
-		if err := migrateNVLinkGrants(db); err != nil {
-			return err
-		}
-	}
 	return rebuildTable(db, "instances", &Instance{}, keep)
 }

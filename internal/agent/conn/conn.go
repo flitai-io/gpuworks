@@ -24,6 +24,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/hostsim"
 	"gpuworks.ai/gpuworks/internal/agent/kubeboot"
 	"gpuworks.ai/gpuworks/internal/agent/netinfo"
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/agent/sysinfo"
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -269,7 +270,8 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 	}
 	caps = append(caps, proto.CapNetworkUpdate, proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates,
 		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount)
-	if prober != nil && accelerator.RuntimeGPUPlugin(prober.Vendor(), runtimeDriver) == accelerator.PluginNVIDIAContainerToolkit {
+	target := runtime.TargetNamed(runtimeDriver)
+	if prober != nil && target.View == runtime.ViewGranted && accelerator.SupportsRuntimeFeature(prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncake) {
 		caps = append(caps, proto.CapNVLinkGroup)
 	}
 	if upgradeSupported() {

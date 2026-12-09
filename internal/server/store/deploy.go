@@ -175,13 +175,15 @@ func (s *Store) ListDeployments() ([]Deployment, error) {
 	return ds, err
 }
 
-// DeploymentsByServedName returns active rollout candidates newest-first. A
-// served name is intentionally not a database unique key: a replacement may
-// be starting while the previous deployment is still serving traffic.
-func (s *Store) DeploymentsByServedName(name string) ([]Deployment, error) {
-	var deployments []Deployment
-	err := acrossTenants(s.db).db.Where("served_name = ? AND desired_state = ?", name, "active").Order("id desc").Find(&deployments).Error
-	return deployments, err
+// DeploymentsByServedName returns tenant's active rollout candidates for
+// served name, newest-first: the gateway's fallback when its route table
+// does not have the name, read through the tenant's handle by the
+// per-tenant served-name index (ADR 0099 decision 4). A served name of
+// another tenant has none. A served name is intentionally not a database
+// unique key: a replacement may be starting while the previous deployment
+// is still serving traffic.
+func (s *Store) DeploymentsByServedName(tenant TenantID, name string) ([]Deployment, error) {
+	return s.InTenant(tenant).DeploymentsByServedName(name)
 }
 
 func (s *Store) SetDeploymentRoutingPolicy(id uint, policy string) error {
@@ -464,7 +466,7 @@ func (s *Store) createInstance(tx *gorm.DB, i *Instance) (InstanceEvent, error) 
 	if err := markTenant(tx, tenant).Create(i).Error; err != nil {
 		return InstanceEvent{}, err
 	}
-	ev := InstanceEvent{InstanceID: i.ID, InstanceUUID: i.UUID, DeploymentID: i.DeploymentID}
+	ev := instanceEventOf(tx, i)
 	if err := addEventTo(tx, tenant, &ev, "state", instanceEventCreated, map[string]any{"state": i.State}); err != nil {
 		return InstanceEvent{}, err
 	}
@@ -549,11 +551,8 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	updates := map[string]any{}
 	if st.State != "" {
 		updates["state"] = st.State
-		if st.State == proto.InstStopped {
-			updates["gpu_cleanup_confirmed"] = true
-			if inst.NVLinkGrantActive {
-				updates["nvlink_grant_active"] = false
-			}
+		if st.State == proto.InstStopped && inst.NVLinkGrantActive {
+			updates["gpu_cleanup_confirmed"], updates["nvlink_grant_active"] = true, false
 		}
 		if st.State == proto.InstFailed {
 			// The update leaves a row that already failed alone (blockedStates).
@@ -634,7 +633,7 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	// so the confirmation is recorded by ending its sleep phase, which is what
 	// releases the claim.
 	if inst.State == proto.InstFailed && inst.Phase == proto.PhaseSleep && st.State == proto.InstStopped && !inst.NVLinkGrantActive {
-		res := acrossTenants(s.db).db.Model(&Instance{}).Where("id = ? AND state = ? AND phase = ?", inst.ID, proto.InstFailed, proto.PhaseSleep).Updates(map[string]any{"phase": "", "gpu_cleanup_confirmed": true})
+		res := acrossTenants(s.db).db.Model(&Instance{}).Where("id = ? AND state = ? AND phase = ?", inst.ID, proto.InstFailed, proto.PhaseSleep).Update("phase", "")
 		if res.Error != nil {
 			return res.Error
 		}
@@ -684,13 +683,7 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	rolledBack, grantReleased := false, false
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if rebound, ok := updates["GPUIdents"].(string); ok && st.State != proto.InstStopped {
-			if inst.NVLinkGrantActive {
-				return errors.New("cannot rebind the compute GPUs of an active NVLink worker")
-			}
-			next := *inst
-			next.GPUIdents = rebound
-			next.GPUIndexes = updates["GPUIndexes"].(string)
-			if err := checkNVLinkGrant(tx, &next); err != nil {
+			if err := checkNVLinkGPURebind(tx, inst, rebound, updates["GPUIndexes"].(string)); err != nil {
 				return err
 			}
 		}
@@ -713,17 +706,9 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 			if guarded {
 				return errInstanceAttemptMoved
 			}
-			// A retired row keeps its state but still needs the agent's teardown confirmation.
-			if st.State == proto.InstStopped {
-				cleanup := map[string]any{"gpu_cleanup_confirmed": true}
-				if inst.NVLinkGrantActive {
-					cleanup["nvlink_grant_active"], cleanup["container_id"], cleanup["phase"] = false, "", ""
-				}
-				res := acrossTenants(tx).db.Model(&Instance{}).Where("id = ? AND gpu_cleanup_confirmed = ?", inst.ID, false).Updates(cleanup)
-				grantReleased = res.RowsAffected != 0 && inst.NVLinkGrantActive
-				return res.Error
-			}
-			return nil
+			var err error
+			grantReleased, err = confirmRetiredNVLinkCleanup(tx, inst, st)
+			return err
 		}
 		var err error
 		rolledBack, err = rollbackSleepIntent(tx, inst, st)
@@ -731,7 +716,8 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 			return err
 		}
 		if rolledBack {
-			return addEventTo(tx, inst.TenantID, &InstanceEvent{InstanceID: inst.ID, InstanceUUID: inst.UUID, DeploymentID: inst.DeploymentID}, "sleep", instanceEventSleepResult, map[string]any{"result": "failed_rollback", "target": *st.SleepTarget, "actual": st.SleepLevel, "detail": st.Message})
+			ev := instanceEventOf(tx, inst)
+			return addEventTo(tx, inst.TenantID, &ev, "sleep", instanceEventSleepResult, map[string]any{"result": "failed_rollback", "target": *st.SleepTarget, "actual": st.SleepLevel, "detail": st.Message})
 		}
 		return nil
 	}); err != nil {
@@ -863,16 +849,15 @@ func deleteInstanceRecords(tx *gorm.DB, inst *Instance) ([]InstanceEvent, error)
 // stored as JSON in Data so old rows and old clients retain their Message/Data
 // contract without a bulk migration.
 //
-// The instance's UUID and deployment are copied onto the row. The row outlives
-// the instance, so it has to be readable without joining back to a table that
-// may no longer have the answer.
+// The instance's UUID, deployment and node are copied onto the row. The row
+// outlives the instance, so it has to be readable without joining back to a
+// table that may no longer have the answer.
 func (s *Store) AddInstanceEventCode(inst *Instance, kind, code string, params map[string]any) {
 	if inst == nil {
 		return
 	}
-	s.addEvent(inst.TenantID, &InstanceEvent{
-		InstanceID: inst.ID, InstanceUUID: inst.UUID, DeploymentID: inst.DeploymentID,
-	}, kind, code, params)
+	ev := instanceEventOf(s.db, inst)
+	s.addEvent(inst.TenantID, &ev, kind, code, params)
 }
 
 // AddDeploymentEventCode appends a timeline entry for a deployment that has no
@@ -1048,7 +1033,9 @@ func (s *Store) DesiredStateForNode(nodeID uint) (proto.DesiredState, error) {
 		nodeUUID = n.UUID
 	}
 	if nodeUUID != "" {
-		_ = s.db.Where("load_origin = ? AND state IN ?", nodeUUID, []string{"pending", "running"}).Find(&runs).Error
+		// The node runs the agent-origin runs of every tenant (ADR 0099
+		// decision 6).
+		_ = acrossTenants(s.db).db.Model(&BenchmarkRun{}).Where("load_origin = ? AND state IN ?", nodeUUID, []string{"pending", "running"}).Find(&runs).Error
 		for _, run := range runs {
 			apiKey, _ := DecryptAIKey(s.secretbox, run.APIKey)
 			ds.Benchmarks = append(ds.Benchmarks, proto.BenchmarkSpec{ID: run.ID, DesiredState: "running", TargetURL: run.BaseURL, APIKey: apiKey, Model: run.Model, Mode: run.Mode, Dataset: json.RawMessage(run.Dataset), Search: json.RawMessage(run.Search), TokenizerRef: run.TokenizerRef, KeepDetail: run.KeepDetail, DetailCapMB: run.DetailCapMB})

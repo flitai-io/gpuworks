@@ -206,6 +206,8 @@ the two groups in sequence. The greatest benefit appears with long prompts (thou
 | `vllm-mooncake` | vLLM 0.21 / Hygon | Mooncake transfer engine (over the compute network, RDMA or TCP) | Verified: Hygon K100, two cards in one node, TP 1, including GDN hybrid models (r4 image required); cross-node and RDMA not verified |
 | `sglang-mooncake` | SGLang / Hygon | Mooncake RDMA (over a host RDMA compute network) | **Unverified** |
 | `sglang-nixl` | SGLang / NVIDIA | UCX (over the compute network) | Verified: SGLang 0.5.21 on two L20 hosts over cross-node Ethernet, prefill TP 2 spanning both hosts (multiple nodes within a role), decode TP 1 |
+| `sglang-nvidia-mooncake-nvlink` | SGLang / NVIDIA | Single-host NVLink CUDA IPC | Verified with 1P+1D on an H20 preview build. Requires administrator approval for host IPC and PID |
+| `sglang-nvidia-mooncake-rdma` | SGLang / NVIDIA | Host RDMA | Cross-host verification pending. Configure manually |
 | `sglang-ppu-ipc` | SGLang / PPU | Card-to-card IPC within one host (Mooncake NVLink transport) | Validated: two PPU ZW810E cards on one host, TP 1; P and D must be on the same node |
 | `sglang-ppu-mooncake` | SGLang / PPU | Mooncake RDMA (over a host RDMA compute network) | Validated: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
 | `vllm-ppu-mooncake` | vLLM / PPU | Mooncake RDMA (over a host RDMA compute network) | Validated: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
@@ -325,7 +327,7 @@ For combinations not listed here, use the errors and warnings returned by evalua
 <!-- translation-source-sha256: 492f1ac6846d7ff2de71ae3f9d23daf2b9246c5e66adf6253cf9f712e095dcfd ## Sleep/Wake: Models Take Turns on One GPU -->
 <!-- translation-source-sha256: 82e13d39f3a385d6ee7f4c53a3a605f173be68eb8aafa1f00c6e330791a12ff4 ## Single-Node Multi-GPU TP and Multi-Node Inference -->
 <!-- translation-source-sha256: 3f861ab1188d62b3a50b2220399276029f6ec59ab2a42b87eae51b68db17a42c ## Replica Count and Gateway Routing Policies -->
-<!-- translation-source-sha256: 885bdb9b938f713a2c331c37674711a5199e34972fcfd5101698bf830dd967c8 ## PD Disaggregation -->
+<!-- translation-source-sha256: bfaa884b76df822643ea2879813aceb88ad1546f9d27d88bcc98d6da373e04ad ## PD Disaggregation -->
 <!-- translation-source-sha256: 38a7f2d3b09c81fee8d19fa6424ce9e9885382888e8e98aa1075a333a74e5d95 ## Rented Cloud Machines and Your Own Nodes -->
 <!-- translation-source-sha256: 9f314b1d026600aa87f9254b43e1ec5870719260e7bb2197b6b793a3dca4de4e ## Offline Environments -->
 <!-- translation-source-sha256: fbb2f79dea2c6969ef1f85d5381aa2857ea2bb5ba7d1262f989967fa7000cb89 ## Combination Quick Reference -->

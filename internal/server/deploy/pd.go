@@ -253,6 +253,11 @@ func nonNil(list []string) []string {
 	return append([]string(nil), list...)
 }
 
+// NVLinkHostAccess is the host access implied by selecting NVLink IPC.
+func NVLinkHostAccess() []HostAccess { return DockerArgHostAccess(nvlinkHostArgs[:]) }
+
+var nvlinkHostArgs = [...]string{"--ipc=host", "--pid=host"}
+
 // nvlinkNamespaceArgs adds the two namespaces SGLang's CUDA IPC transport
 // needs. A conflicting user or template setting cannot silently win.
 func nvlinkNamespaceArgs(template, own []string) ([]string, error) {
@@ -274,9 +279,9 @@ func nvlinkNamespaceArgs(template, own []string) ([]string, error) {
 			return nil, messages.NewProductError(messages.ErrorPDNVLinkDeviceOverride, flag+" overrides the exclusive NVLink device grant", map[string]any{"flag": flag})
 		}
 	}
-	for _, flag := range []string{"--ipc", "--pid"} {
-		if !host[flag] {
-			result = append(result, flag+"=host")
+	for _, arg := range nvlinkHostArgs {
+		if !host[dockerOptionName(arg)] {
+			result = append(result, arg)
 		}
 	}
 	return result, nil

@@ -136,7 +136,6 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if input.Engine == nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: engine is required")
 	}
-	originalTemplateArgs := input.TemplateDockerArgs
 	overrides := input.ContainerOverrides
 	command, err := ResolveEffectiveCommand(overrides, input.Entrypoint)
 	if err != nil {
@@ -420,9 +419,6 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	}
 	if err := resolveStartupBudget(input, &launch); err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
-	}
-	if params.PD != nil && params.PD.mode().NVLink && !hasDockerArgValue(splitDockerArgRows(append(append([]string{}, originalTemplateArgs...), overrides.DockerArgs...)), "--pid", "host") {
-		warnings = append(warnings, HostAccessWarnings(DockerArgHostAccess([]string{"--pid=host"}))...)
 	}
 	return launch, warnings, nil
 }

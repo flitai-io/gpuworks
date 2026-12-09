@@ -28,6 +28,9 @@ func (e *Engine) applyDeviceInjectionForLaunch(ctx context.Context, ws *runtime.
 		if accelerator.RequiresDeviceSelection(e.prober.Vendor()) {
 			return gpu.DeviceSelectionError(e.prober.Vendor())
 		}
+		if inj, ok := gpu.UngrantedLaunch(e.prober, target); ok {
+			applyRuntimeInjection(ws, inj, nil, target)
+		}
 		return nil
 	}
 	inj := gpu.ResolveInjection(ctx, e.prober, gpu.InjectionRequest{Indexes: indexes, Runtime: target, NNodes: nNodes, DockerArgs: ws.DockerArgs, Env: ws.Env})
@@ -95,7 +98,7 @@ func (e *Engine) injectInstanceDevices(ctx context.Context, ws *runtime.Workload
 	if len(spec.NVLinkCards) == 0 {
 		return e.applyDeviceInjectionForLaunch(ctx, ws, spec.GPUIndexes, target, spec.NNodes)
 	}
-	if e.prober == nil || accelerator.RuntimeGPUPlugin(e.prober.Vendor(), target.Name) != accelerator.PluginNVIDIAContainerToolkit || target.View != runtime.ViewGranted || spec.VRAMLimitBytes != 0 || len(spec.GPUIdents) == 0 {
+	if e.prober == nil || !accelerator.SupportsRuntimeFeature(e.prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncake) || target.View != runtime.ViewGranted || spec.VRAMLimitBytes != 0 || len(spec.GPUIdents) == 0 {
 		return fmt.Errorf("NVLink IPC requires a confined NVIDIA runtime and identified whole GPUs")
 	}
 	cards, err := e.prober.Probe(ctx)

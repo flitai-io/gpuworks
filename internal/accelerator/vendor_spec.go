@@ -93,8 +93,9 @@ type vendorSpec struct {
 	// gpuPlugins names, per runtime driver, the plugin that driver needs to
 	// give a container this vendor's cards (RuntimeGPUPlugin). gpuFallback:
 	// a node may fall back to a runtime that needs none (RuntimeGPUFallback).
-	gpuPlugins  map[string]string
-	gpuFallback bool
+	gpuPlugins      map[string]string
+	gpuFallback     bool
+	runtimeFeatures map[RuntimeFeature][]string
 	// collectiveInterface: its collective runtime needs a real host
 	// interface once more than one device or node takes part.
 	collectiveInterface bool
@@ -108,6 +109,10 @@ type vendorSpec struct {
 	// same names.
 	sleepPoolOnHostMemory bool
 	sharedByMemory        bool
+	// runtimeEnv are the environment keys its container runtime or runtime
+	// library reads to pick devices or change what it mounts (RuntimeEnvOf,
+	// VendorRuntimeEnv; ADR 0129 decision 8).
+	runtimeEnv []RuntimeEnv
 
 	// Checking its cards.
 

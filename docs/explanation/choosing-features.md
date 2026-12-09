@@ -206,6 +206,8 @@
 | `vllm-mooncake` | vLLM 0.21 / 海光 | Mooncake 传输引擎（走参数网络，RDMA 或 TCP） | 已验证：海光 K100 同机两卡、TP 1，含 GDN 混合模型（需 r4 镜像）；跨机与 RDMA 未验证 |
 | `sglang-mooncake` | SGLang / 海光 | Mooncake RDMA（走主机 RDMA 参数网络） | **未验证** |
 | `sglang-nixl` | SGLang / NVIDIA | UCX（走参数网络） | 已验证：SGLang 0.5.21，两台 L20 跨机以太，prefill TP 2 跨两台（角色内跨机）、decode TP 1 |
+| `sglang-nvidia-mooncake-nvlink` | SGLang / NVIDIA | 单机 NVLink CUDA IPC | H20 预览构建 1P+1D 已验证。需要管理员放行宿主 IPC 和 PID |
+| `sglang-nvidia-mooncake-rdma` | SGLang / NVIDIA | 主机 RDMA | 待跨机实测，手动配置 |
 | `sglang-ppu-ipc` | SGLang / PPU | 同机卡间 IPC（Mooncake NVLink 传输） | 已验证：PPU ZW810E 同机两卡、TP 1；P、D 必须在同一节点 |
 | `sglang-ppu-mooncake` | SGLang / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | 已验证：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |
 | `vllm-ppu-mooncake` | vLLM / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | 已验证：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |

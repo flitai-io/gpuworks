@@ -57,7 +57,7 @@ func (c *createState) checkRequest() error {
 	// override the type cannot read is refused with its own code when the
 	// launch is materialized.
 	if overrides, err := RequestContainerOverrides(c.req.ContainerOverrides); err == nil {
-		if err := c.s.CheckContainerHostAccess(overrides, nil); err != nil {
+		if err := c.s.checkContainerHostAccess(overrides, placementPD(c.req), nil); err != nil {
 			return err
 		}
 	}
@@ -68,7 +68,7 @@ func (c *createState) checkRequest() error {
 	if err != nil {
 		return invalid(err)
 	}
-	if err := c.s.pickAutomaticNode(c.ctx, c.req); err != nil {
+	if err := c.s.pickAutomaticNode(c.ctx, c.caller.Tenant, c.req); err != nil {
 		return err
 	}
 	return nil

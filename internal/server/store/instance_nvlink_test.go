@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"testing"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -101,8 +99,7 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 	if err := s.SetInstanceFailed("preexisting", proto.RuntimeFailure{Code: proto.ErrorContainerExited}, "failed before first container report"); err != nil {
 		t.Fatal(err)
 	}
-	create("unsafe-group", one.ID, 0, group, false)
-	stop("preexisting")
+	// A failed ordinary row without a sleep claim is free in both the ledger and admission.
 	create("p", one.ID, 0, group, true)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -182,75 +179,99 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 	create("new-owner", two.ID, 1, nil, true)
 }
 
-func TestNVLinkPreviewMigrationPreservesOnlyOutstandingGrants(t *testing.T) {
-	t.Run("original grant column", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 0) })
-	t.Run("previous snapshot at 259", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 259) })
-	t.Run("previous snapshot at 265", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 265) })
-	t.Run("previous snapshot at 267", func(t *testing.T) { testNVLinkPreviewUpgrade(t, 267) })
-}
-
-func testNVLinkPreviewUpgrade(t *testing.T, snapshotVersion int) {
-	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "preview.db")), &gorm.Config{})
+// Start with the last mainline schema from before NVLink was developed.
+func TestNVLinkMigrationFromMainline(t *testing.T) {
+	path, db := nvlinkDatabaseThrough266(t)
+	for _, stmt := range []string{
+		"INSERT INTO deployments (id, tenant_id, owner_account_id, name, served_name) VALUES (7, 1, 0, 'chat', 'chat')",
+		"INSERT INTO instances (id, tenant_id, uuid, deployment_id, state, gp_uindexes) VALUES (11, 1, 'old-failure', 7, 'failed', '[0]')",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatalf("seed mainline database: %v", err)
+		}
+	}
+	m := migrationByVersion(t, 291)
+	for range 2 {
+		if err := migrateDB(db, []migration{m}); err != nil {
+			t.Fatal(err)
+		}
+		assertNVLinkMigration(t, db, m, true)
+	}
+	closeGorm(t, db)
+	s, err := Open(path, bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range []string{
-		"CREATE TABLE image_versions (id INTEGER PRIMARY KEY)",
-		"CREATE TABLE deployments (id INTEGER PRIMARY KEY)",
-		"CREATE TABLE inference_specs (id INTEGER PRIMARY KEY)",
-		"CREATE TABLE instances (id INTEGER PRIMARY KEY, node_id INTEGER, spec TEXT, nvlink_cards TEXT, gpu_cleanup_confirmed BOOLEAN NOT NULL DEFAULT false)",
-		"CREATE INDEX idx_instance_nvlink_grant ON instances(node_id) WHERE nvlink_cards <> ''",
-		`INSERT INTO instances VALUES (1, 1, '{"launch":{"templated":true},"uuid":"kept"}', '["card-a","card-b"]', 0)`,
-		`INSERT INTO instances VALUES (2, 1, '{"launch":{"nvlink_cards":["card-a","card-b"]}}', '', 1)`,
-	} {
-		if err := db.Exec(stmt).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
+	t.Cleanup(func() { _ = s.Close() })
+	node, err := s.RegisterNode("legacy-nvlink", HashToken("token"), "host")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&SchemaMigration{Version: 258, Name: "instance_nvlink_grants"}).Error; err != nil {
+	ok := true
+	cards := []proto.GPUInfo{card(0, "0000:01:00.0"), card(1, "0000:02:00.0")}
+	if err := s.UpdateNodeStatus(node.UUID, proto.NodeStatus{GPUProbeOK: &ok, GPUs: cards}); err != nil {
 		t.Fatal(err)
 	}
-	if snapshotVersion != 0 {
-		if err := migrateDB(db, []migration{{Version: snapshotVersion, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants}}); err != nil {
-			t.Fatal(err)
+	if err := acrossTenants(s.DB()).db.Model(&Instance{}).Where("id = ?", 11).Update("node_id", node.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	ids := reportedCardIdents(cards)
+	spec := proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{NVLinkCards: []string{ids[0], ids[1]}}}
+	if _, err := s.CreateInstance(&Instance{UUID: "after-upgrade", NodeID: node.ID, DeploymentID: 7, GPUIndexes: "[0]", NVLinkGrantActive: true, DesiredStateJSON: jsonOf(t, spec)}); err != nil {
+		t.Fatalf("legacy ordinary failed instance held the group: %v", err)
+	}
+}
+
+func TestNVLinkMigrationRollsBackSchemaAndMarker(t *testing.T) {
+	_, db := nvlinkDatabaseThrough266(t)
+	t.Cleanup(func() { closeGorm(t, db) })
+	m := migrationByVersion(t, 291)
+	injected := errors.New("injected migration failure")
+	failing := m
+	failing.Apply = func(tx *gorm.DB) error {
+		if err := m.Apply(tx); err != nil {
+			return err
+		}
+		return injected
+	}
+	if err := migrateDB(db, []migration{failing}); !errors.Is(err, injected) {
+		t.Fatalf("migration error = %v, want %v", err, injected)
+	}
+	assertNVLinkMigration(t, db, m, false)
+	if err := migrateDB(db, []migration{m}); err != nil {
+		t.Fatal(err)
+	}
+	assertNVLinkMigration(t, db, m, true)
+}
+
+// Migration 265 rebuilds instances from today's entity. Remove the two
+// additive columns to match a real 266 database built before NVLink existed.
+func nvlinkDatabaseThrough266(t *testing.T) (string, *gorm.DB) {
+	t.Helper()
+	path, db := databaseThrough(t, 266)
+	for _, column := range []string{"nvlink_grant_active", "gpu_cleanup_confirmed"} {
+		if db.Migrator().HasColumn(&Instance{}, column) {
+			if err := dropColumn(db, "instances", column); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	upgrade := []migration{migrationByVersion(t, 258), migrationByVersion(t, 259), migrationByVersion(t, 265), migrationByVersion(t, 266), migrationByVersion(t, 291)}
-	for range 2 {
-		if err := migrateDB(db, upgrade); err != nil {
-			t.Fatal(err)
+	return path, db
+}
+
+func assertNVLinkMigration(t *testing.T, db *gorm.DB, m migration, applied bool) {
+	t.Helper()
+	for _, column := range []string{"NVLinkGrantActive", "GPUCleanupConfirmed"} {
+		if got := db.Migrator().HasColumn(&Instance{}, column); got != applied {
+			t.Fatalf("column %s exists = %t, want %t", column, got, applied)
 		}
+	}
+	if got := db.Migrator().HasIndex(&Instance{}, "idx_instance_nvlink_active"); got != applied {
+		t.Fatalf("index exists = %t, want %t", got, applied)
 	}
 	var marker SchemaMigration
-	if err := db.First(&marker, 258).Error; err != nil || marker.Name != "image_kv_offload" || !db.Migrator().HasColumn(&Image{}, "KVMemoryTier") {
-		t.Fatalf("image migration was skipped: marker=%+v err=%v", marker, err)
-	}
-	var limitsMarker SchemaMigration
-	if err := db.First(&limitsMarker, 259).Error; err != nil || limitsMarker.Name != "container_resource_limits" {
-		t.Fatalf("container limits migration was skipped: marker=%+v err=%v", limitsMarker, err)
-	}
-	for _, model := range []any{&Deployment{}, &InferenceSpecRow{}} {
-		if !db.Migrator().HasColumn(model, "CPULimitMillis") || !db.Migrator().HasColumn(model, "MemoryLimitBytes") {
-			t.Fatalf("missing container resource limits for %T", model)
-		}
-	}
-	var grantMarker SchemaMigration
-	if err := db.First(&grantMarker, 291).Error; err != nil || grantMarker.Name != "instance_nvlink_grant_snapshot" {
-		t.Fatalf("NVLink migration was skipped: marker=%+v err=%v", grantMarker, err)
-	}
-	var rows []Instance
-	if err := db.Order("id").Find(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 2 || rows[0].TenantID != DefaultTenantID || rows[1].TenantID != DefaultTenantID || !rows[0].NVLinkGrantActive || rows[1].NVLinkGrantActive || !rows[1].GPUCleanupConfirmed {
-		t.Fatalf("unexpected grant state after migration: %+v", rows)
-	}
-	spec, err := rows[0].DesiredState()
-	if err != nil || spec.UUID != "kept" || !slices.Equal(spec.NVLinkCards, []string{"card-a", "card-b"}) {
-		t.Fatalf("lost launch or GPU identities: %+v, %v", spec, err)
+	err := db.First(&marker, m.Version).Error
+	if (applied && (err != nil || marker.Name != m.Name)) || (!applied && !errors.Is(err, gorm.ErrRecordNotFound)) {
+		t.Fatalf("marker = %+v, err = %v, want applied = %t", marker, err, applied)
 	}
 }

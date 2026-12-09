@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -30,8 +32,7 @@ type loginRequest struct {
 }
 
 func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
-	if !a.managementOriginAllowed(r) {
-		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+	if !a.requireManagementOrigin(w, r) {
 		return
 	}
 	if a.d.AuthSigner == nil || a.d.Store == nil {
@@ -104,8 +105,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
-	if !a.managementOriginAllowed(r) {
-		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+	if !a.requireManagementOrigin(w, r) {
 		return
 	}
 	if a.d.Store == nil {
@@ -316,8 +316,7 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 		}
 		noteCredential(w, id.credentialRef(), false)
 		if id.token == nil && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-			if !a.managementOriginAllowed(r) {
-				writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+			if !a.requireManagementOrigin(w, r) {
 				return
 			}
 			session, err := a.d.Store.RenewManagementSession(id.claims.SessionID, a.sessionPolicy.Normalized().IdleTimeout)
@@ -334,23 +333,19 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 	})
 }
 
-func (a *apiHandlers) managementOriginAllowed(r *http.Request) bool {
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		return false
+func (a *apiHandlers) requireManagementOrigin(w http.ResponseWriter, r *http.Request) bool {
+	decision := a.sessionPolicy.CheckManagementOrigin(r)
+	if !decision.Allowed {
+		if a.d.Log != nil {
+			a.d.Log.Warn("management request origin rejected", "browser_origin", decision.Browser, "observed_origin", decision.Observed)
+		}
+		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
 	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	} // Non-browser clients do not send Origin.
-	u, err := url.Parse(origin)
-	base, baseErr := url.Parse(a.managementRequestOrigin(r))
-	return err == nil && baseErr == nil && u.Scheme == base.Scheme && strings.EqualFold(u.Host, base.Host) &&
-		u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Path == "" || u.Path == "/")
+	return decision.Allowed
 }
 
 func (a *apiHandlers) managementCookieSecure(r *http.Request) bool {
-	base, err := url.Parse(a.managementRequestOrigin(r))
-	return r.TLS != nil || (err == nil && base.Scheme == "https")
+	return a.sessionPolicy.CheckManagementOrigin(r).Secure
 }
 
 func (a *apiHandlers) setManagementCookie(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {
@@ -445,23 +440,57 @@ func sessionOnly(next http.Handler) http.Handler {
 	})
 }
 
-func tokenAllowsWrite(t *store.PlatformToken) bool {
-	return t == nil || t.Scope == store.PlatformTokenWrite
+// tokenAllows reports whether t may make a request of effect: a read token
+// reads and previews, a recoverable token also makes recoverable changes, a
+// write token - and a request with no token - anything its user may.
+func tokenAllows(t *store.PlatformToken, effect aihelper.Effect) bool {
+	if t == nil {
+		return true
+	}
+	switch t.Scope {
+	case store.PlatformTokenWrite:
+		return true
+	case store.PlatformTokenRecoverable:
+		return effect != aihelper.EffectIrreversible
+	default:
+		return effect == aihelper.EffectRead
+	}
 }
 
-// readTokensRead lets a read token only read: GET, HEAD and OPTIONS.
-func readTokensRead(next http.Handler) http.Handler {
+// tokenMayTake reports whether t may take act, judged by the most a route
+// of act does (actionEffect): the projection DTO action fields need.
+func tokenMayTake(t *store.PlatformToken, act auth.Action) bool {
+	return tokenAllows(t, actionEffect(act))
+}
+
+// tokensWithinScope lets a platform token make only requests its scope
+// reaches, judged by the effect of the route matched (route_effects.go).
+func tokensWithinScope(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if t := requestToken(r); !tokenAllowsWrite(t) {
-			switch r.Method {
-			case http.MethodGet, http.MethodHead, http.MethodOptions:
-			default:
-				writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token can only read", map[string]any{"scope": t.Scope})
+		if t := requestToken(r); t != nil && t.Scope != store.PlatformTokenWrite {
+			effect := routeEffect(r.Method, matchedPattern(r), r.URL.Query())
+			if !tokenAllows(t, effect) {
+				if t.Scope == store.PlatformTokenRecoverable {
+					writeProductError(w, http.StatusForbidden, ErrorPlatformTokenRecoverableOnly, "a recoverable token cannot make irreversible changes", map[string]any{"scope": t.Scope, "effect": effect})
+				} else {
+					writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token can only read", map[string]any{"scope": t.Scope})
+				}
 				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// matchedPattern is the route pattern the request matched, or its path when
+// routing has not named one.
+func matchedPattern(r *http.Request) string {
+	if rc := chi.RouteContext(r.Context()); rc != nil {
+		if p := rc.RoutePattern(); p != "" {
+			return p
+		}
+	}
+	return r.URL.Path
 }
 
 // withClaims hands the signed-in user's claims to next through the request

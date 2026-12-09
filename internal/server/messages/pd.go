@@ -41,16 +41,28 @@ const (
 	ErrorPDNodeGPUsInsufficient = "PD_NODE_GPUS_INSUFFICIENT"
 	ErrorPDVendorUnsupported    = "PD_VENDOR_UNSUPPORTED"
 	ErrorPDVendorMixed          = "PD_VENDOR_MIXED"
-	// ErrorPDSameNodeRequired: the mode's KV transport stays inside one host
-	// and the placement spreads the instances over several nodes.
+	// ErrorPDNVLinkDeviceOverride rejects an argument that can override the GPU grant.
 	ErrorPDNVLinkDeviceOverride = "PD_NVLINK_DEVICE_OVERRIDE"
-	ErrorPDNVLinkNamespace      = "PD_NVLINK_NAMESPACE"
-	ErrorPDNVLinkExclusive      = "PD_NVLINK_EXCLUSIVE"
-	ErrorPDNVLinkBusy           = "PD_NVLINK_BUSY"
-	ErrorPDNVLinkRequired       = "PD_NVLINK_REQUIRED"
-	ErrorPDMooncakeRuntime      = "PD_MOONCAKE_RUNTIME"
-	ErrorPDRDMAEndpoint         = "PD_RDMA_ENDPOINT"
-	ErrorPDSameNodeRequired     = "PD_SAME_NODE_REQUIRED"
+	// ErrorPDNVLinkNamespace rejects a namespace that cannot carry CUDA IPC.
+	ErrorPDNVLinkNamespace = "PD_NVLINK_NAMESPACE"
+	// ErrorPDNVLinkExclusive requires platform-managed whole GPUs and awake workers.
+	ErrorPDNVLinkExclusive = "PD_NVLINK_EXCLUSIVE"
+	// ErrorPDNVLinkBusy means another claim overlaps the requested group.
+	ErrorPDNVLinkBusy = "PD_NVLINK_BUSY"
+	// ErrorPDNVLinkRequired means the P/D cards must fit in one reported clique.
+	ErrorPDNVLinkRequired = "PD_NVLINK_REQUIRED"
+	// ErrorPDNVLinkGrantInvalid names a worker whose snapshot cannot describe its grant.
+	ErrorPDNVLinkGrantInvalid = "PD_NVLINK_GRANT_INVALID"
+	// ErrorPDNVLinkGPUUnavailable names a GPU that cannot be identified or granted.
+	ErrorPDNVLinkGPUUnavailable = "PD_NVLINK_GPU_UNAVAILABLE"
+	// ErrorPDNVLinkRebindRefused guards the compute identity of an active grant.
+	ErrorPDNVLinkRebindRefused = "PD_NVLINK_REBIND_REFUSED"
+	// ErrorPDMooncakeRuntime rejects a runtime without the vendor's capability.
+	ErrorPDMooncakeRuntime = "PD_MOONCAKE_RUNTIME"
+	// ErrorPDRDMAEndpoint means a node lacks a routable address or HCA.
+	ErrorPDRDMAEndpoint = "PD_RDMA_ENDPOINT"
+	// ErrorPDSameNodeRequired means the mode's transport cannot cross hosts.
+	ErrorPDSameNodeRequired = "PD_SAME_NODE_REQUIRED"
 	// ErrorPDPeerMemoryMissing: a node the placement names cannot register its
 	// cards' memory with the RDMA NIC (the vendor's peer-memory module is not
 	// loaded), and the mode moves the KV over RDMA. ErrorPDPeerMemoryNone is
