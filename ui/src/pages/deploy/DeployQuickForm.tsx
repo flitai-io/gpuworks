@@ -32,6 +32,7 @@ import {
   kvTierSpecs,
   quickParamSpecs,
 } from "./deployHelpers";
+import { nativeSliceLabel } from "./gpuOptions";
 import { capabilityAllowsPartition } from "../../components/partitionCapabilities";
 import { LockedGroup, LockedHint, useControlLocked } from "./DeployEditContext";
 import { defaultPdMode, defaultPdRoles, pdModeOf, pdPolicyValue } from "./deployPd";
@@ -89,6 +90,8 @@ export default function DeployQuickForm({
   const nodeMode = String(
     Form.useWatch("node_selection_mode", { form, preserve: true }) || "auto",
   );
+  const indexes = Form.useWatch("gpu_indexes", { form, preserve: true });
+  const nativeSlice = nodeMode === "manual" ? nativeSliceLabel(selectedNode?.gpus, indexes, t) : undefined;
   const pdMode = nodeMode === "pd";
   const unitsPlacement = Form.useWatch("units_placement", { form, preserve: true });
   const replicasLocked = useControlLocked("replicas");
@@ -377,23 +380,23 @@ export default function DeployQuickForm({
               onClick={() => form.setFieldValue("sleepable", !sleepable)}
             />
             <ChoiceCard
-              active={Boolean(partition)}
+              active={Boolean(partition || nativeSlice)}
               title={t("workbench.resource.partition")}
               description={
-                capabilityAllowsPartition(partitionCapability)
+                nativeSlice ?? (capabilityAllowsPartition(partitionCapability)
                   ? partition
                     ? `${partition} GiB`
                     : t("workbench.resource.fullGpu")
                   : nodeMode === "auto"
                     ? t("workbench.resource.dgpuUnavailablePool")
-                    : t("workbench.resource.dgpuUnavailable")
+                    : t("workbench.resource.dgpuUnavailable"))
               }
-              disabled={!capabilityAllowsPartition(partitionCapability) || vramLocked}
+              disabled={Boolean(nativeSlice) || !capabilityAllowsPartition(partitionCapability) || vramLocked}
               onClick={() =>
                 form.setFieldValue("vram_limit_gib", partition ? undefined : 16)
               }
             />
-            {partition && (
+            {partition && !nativeSlice && (
               <Form.Item name="vram_limit_gib" noStyle>
                 <InputNumber min={1} addonAfter="GiB" disabled={vramLocked} />
               </Form.Item>

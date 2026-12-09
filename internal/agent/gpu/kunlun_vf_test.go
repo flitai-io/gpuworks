@@ -68,7 +68,8 @@ func TestKunlunDockerVFPool(t *testing.T) {
 				card := cards[i]
 				r := grant("docker", 1, i)
 				path := fmt.Sprintf("/dev/xpu%d", i)
-				if !card.Healthy || card.Name != kunlunOAMVF || card.MemoryTotalBytes != (96<<30)/int64(count) || r.UnsupportedReason != "" ||
+				if !card.Healthy || card.HealthCode != "" || !strings.Contains(card.HealthMessage, "pf.dram_uncorrectable=0") ||
+					card.Name != kunlunOAMVF || card.PhysicalFunctionBDF != pf || card.MemoryTotalBytes != (96<<30)/int64(count) || r.UnsupportedReason != "" ||
 					len(r.Grant.Devices) != 2 || r.Grant.Devices[0].Path != path || r.Grant.Devices[1].Path != "/dev/xpuctrl" ||
 					!slices.Contains(r.Grant.Replaces.Devices, "/dev/xpu0") || r.Env["GPUWORKS_XPU_VF_BDF"] != card.PCIeBDF || r.Env["GPUWORKS_XPU_VF_BYTES"] != strconv.FormatInt(card.MemoryTotalBytes, 10) {
 					t.Fatalf("VF %d: %+v grant %+v", i, card, r)
@@ -94,6 +95,25 @@ func TestKunlunDockerVFPool(t *testing.T) {
 				}
 			}
 			saved := *raw
+			for _, tc := range []struct {
+				from, to, want string
+			}{
+				{"0", "N/A", accelerator.HealthTelemetryUnavailable},
+				{"0", "1", accelerator.HealthInventoryInvalid},
+				{"N/A", "unknown", accelerator.HealthTelemetryUnavailable},
+				{"N/A", "3", accelerator.HealthMemoryUncorrectable},
+			} {
+				const tag = "<dram_uncorrectable>"
+				*raw = strings.Replace(saved, tag+tc.from, tag+tc.to, 1)
+				got, err := p.Probe(t.Context())
+				if err != nil || len(got) != count+1 || got[1].HealthCode != tc.want {
+					t.Fatalf("ECC %s -> %s: want %s, got %+v, err=%v", tc.from, tc.to, tc.want, got, err)
+				}
+			}
+			*raw = saved
+			if _, err := p.Probe(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 			*raw = strings.Replace(saved, "P800 OAM", "P800 PCIe", 1)
 			reject(grant("docker", 1, 1))
 			*raw = saved

@@ -1448,6 +1448,17 @@ var migrations = []migration{
 	{Version: 322, Name: "inference_spec_catalog_origin", Apply: addInferenceSpecCatalogOrigin},
 	{Version: 323, Name: "image_mooncake", Apply: migrateImageMooncake},
 	{Version: 324, Name: "metering_facts", Apply: addMeteringFacts},
+	{Version: 325, Name: "gpu_physical_function_bdf", Apply: func(db *gorm.DB) error {
+		// OAM trial builds used migration 302 for the parent PCI address.
+		// On those databases the upstream image migration can be skipped.
+		if err := migrateImageDGPUMemoryQuota(db); err != nil {
+			return err
+		}
+		if !db.Migrator().HasTable(&GPU{}) || db.Migrator().HasColumn(&GPU{}, "PhysicalFunctionBDF") {
+			return nil
+		}
+		return db.Migrator().AddColumn(&GPU{}, "PhysicalFunctionBDF")
+	}},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

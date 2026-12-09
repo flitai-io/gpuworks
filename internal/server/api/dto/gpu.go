@@ -96,6 +96,7 @@ type PhysicalGPU struct {
 	MemoryCapacityKnown   bool                        `json:"memory_capacity_known"`
 	PowerLimitWatts       float64                     `json:"power_limit_watts,omitempty"`
 	PCIeBDF               string                      `json:"pcie_bdf,omitempty"`
+	PhysicalFunctionBDF   string                      `json:"physical_function_bdf,omitempty"`
 	NUMANode              int                         `json:"numa_node"`
 	PartitionCapabilities []proto.PartitionCapability `json:"partition_capabilities,omitempty"`
 	// Schedulable is whether work may be placed on this card, as the
@@ -195,17 +196,18 @@ type GPUFacetNode struct {
 }
 
 type DGPU struct {
-	InstanceUUID   string `json:"instance_uuid"`
-	DeploymentID   uint   `json:"deployment_id"`
-	DeploymentName string `json:"deployment_name,omitempty"`
-	State          string `json:"state"`
-	SleepLevel     int    `json:"sleep_level,omitempty"` // 0 awake; a sleeper holds only its residue
-	NodeUUID       string `json:"node_uuid"`
-	NodeName       string `json:"node_name"`
-	GPUIndex       int    `json:"gpu_index"`
-	GPUUUID        string `json:"gpu_uuid,omitempty"`
-	GPUName        string `json:"gpu_name,omitempty"`
-	MemoryLimit    int64  `json:"memory_limit_bytes"`
+	PhysicalFunctionBDF string `json:"physical_function_bdf,omitempty"`
+	InstanceUUID        string `json:"instance_uuid"`
+	DeploymentID        uint   `json:"deployment_id"`
+	DeploymentName      string `json:"deployment_name,omitempty"`
+	State               string `json:"state"`
+	SleepLevel          int    `json:"sleep_level,omitempty"` // 0 awake; a sleeper holds only its residue
+	NodeUUID            string `json:"node_uuid"`
+	NodeName            string `json:"node_name"`
+	GPUIndex            int    `json:"gpu_index"`
+	GPUUUID             string `json:"gpu_uuid,omitempty"`
+	GPUName             string `json:"gpu_name,omitempty"`
+	MemoryLimit         int64  `json:"memory_limit_bytes"`
 	// PendingLimit is the deployment's memory limit when the slice runs
 	// under another one: a change it could not take in place (its backend,
 	// or a lower limit than it holds) reaches it at its next restart.

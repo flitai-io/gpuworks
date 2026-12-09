@@ -14,6 +14,12 @@ P800 PCIe / KL3 使用 `kunlunxin` 厂商和 `xre` 框架，已验证的运行�
 
 GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要求 XDR、RDMA 设备、IPC_LOCK 或 memlock 放宽。单机多卡的镜像与卡间通信组合仍须单独验证；这不等于承诺任意镜像都能运行。单机多卡 BKCL 集合通信不能使用 `lo`：启动装配使用节点管理网络上报的真实非 loopback 接口，agent 派生 `BKCL_SOCKET_IFNAME`；缺少可用接口时在容器创建前明确失败，单卡不受此限制。
 
+## Docker 上的 P800 OAM 硬件切片
+
+在测试版使用已由管理员切成 4 × 24 GiB 的 96 GiB P800 OAM。节点页显示每个 VF 的容量和所属物理卡的 PCI 地址。选择 Qwen3-0.6B 的 24 GiB VF 档，分别将两个部署固定到同一父卡的不同 VF。每个实例独占自己的 VF，XRE 实施固定显存上限，算力与带宽共享。停止或删除实例后可重新分配同一个 VF；恢复整卡须先排空该父卡上的全部实例。
+
+此档使用从 XRE r2 构建的 VF24 专用采样镜像。原 r2 在这组配置的预热中超时。构建方法与归档导入说明见 [Docker VF 模板](../../build/inference-templates/kunlun-oam-docker-vf/README.md)。部署持有 VF 后，GPU 页的 dGPU 列表展示实例和硬件上限。管理员在维护窗口变更 VF 池规格；现有实例运行期间使用原来的硬件上限。
+
 ## 镜像与模型档位
 
 “镜像 → 系统”提供 `vLLM · XRE`，框架版本 `5.0.21.46`、vLLM `0.25.1`、Linux amd64。内置档位使用不可变引用 `gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1`，通过镜像目录的公共副本获取；模板不依赖私有仓库登录。发布该档位前须完成[镜像发布条件](../../build/runner-images/xre/README.md)。
