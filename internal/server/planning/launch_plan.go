@@ -107,7 +107,9 @@ type LaunchRequest struct {
 	// ExplainHolders asks a refusal to name the awake holders yield policy
 	// keeps the launch from (Input.ExplainHolders): the deploy form's
 	// evaluation sets it, the controller does not.
-	ExplainHolders     bool
+	ExplainHolders bool
+	// Tenant is the tenant the launch is for (Input.Tenant).
+	Tenant             store.TenantID
 	MasterAddr         string
 	MasterPort         int
 	VRAMLimitBytes     int64
@@ -404,6 +406,15 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 	if features != nil && features.KVDiskTier {
 		kvDiskMinKernel = req.ImageKV.DiskMinKernel
 	}
+	customCommand := false
+	if req.VRAMLimitBytes > 0 {
+		overrides := req.Source.Overrides
+		command, err := deploy.ResolveEffectiveCommand(overrides, req.Selection.Entrypoint)
+		if err != nil {
+			return Input{}, err
+		}
+		customCommand = command.Mode != deploy.CommandEngine || overrides.CmdDisplay != "" || overrides.EntrypointDisplay != ""
+	}
 	return Input{
 		KVDiskMinKernel: kvDiskMinKernel,
 		Model:           req.Model, Node: req.Node, Engine: req.Engine, Quick: req.Quick,
@@ -422,11 +433,13 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		DeploymentID:         req.Source.DeploymentID,
 		YieldPolicy:          req.YieldPolicy,
 		ExplainHolders:       req.ExplainHolders,
+		Tenant:               req.Tenant,
 		Parallel:             parallel,
 		ExpertParallel:       deploy.ExpertParallelAcrossReplicas(req.Engine, req.Selection.ExtraArgs, req.ExtraArgs),
 		GPUIndexes:           req.Placement.GPUIndexes,
 		Consent:              scheduler.Consent{CardsChosen: req.Placement.OperatorPinned()},
 		VRAMLimitBytes:       req.VRAMLimitBytes,
+		CustomCommand:        customCommand,
 		PartitionBackend:     req.PartitionBackend,
 		Sleepable:            req.Sleepable,
 		PD:                   req.PD != nil,

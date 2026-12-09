@@ -28,7 +28,7 @@ func TestNativeReadyzAnswersWhileRealRenewalRuns(t *testing.T) {
 	defer cancel()
 	f, _, _ := newAliasBootstrapMaterialFixture(t, ctx, []string{"127.0.0.1", "127.0.0.2", "127.0.0.3"})
 	for i, bundle := range f.bundles {
-		if err := replicateRequiredMaterials(ctx, bundle.dataDir, f.stores[i], bundle, "", true, func() {}, enrollmentNativeLog()); err != nil {
+		if err := replicateRequiredMaterials(ctx, bundle.dataDir, f.stores[i], bundle, "", true, enrollmentNativeLog()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -71,9 +71,11 @@ func TestNativeReadyzAnswersWhileRealRenewalRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// readyz's business read runs on the readiness pool, not the business
+	// pool (ADR 0109 decision 14), so its reads are counted there.
 	var reads atomic.Int32
 	const hook = "test:private-native-readiness-SQL"
-	if err := st.DB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
+	if err := st.ReadinessDB().Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
 		if tx.Statement.Table == "settings" {
 			reads.Add(1)
 		}
@@ -104,7 +106,7 @@ func TestNativeReadyzAnswersWhileRealRenewalRuns(t *testing.T) {
 		releaseOnce.Do(func() { close(release) })
 		stopWork()
 		<-runDone
-		_ = st.DB().Callback().Query().Remove(hook)
+		_ = st.ReadinessDB().Callback().Query().Remove(hook)
 	})
 	select {
 	case <-entered:

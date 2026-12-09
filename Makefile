@@ -284,6 +284,7 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_prebuilt.py
 	python3 -B build/runner-images/test_tag_check.py
 	python3 -B build/runner-images/test_ascend_reload_patch.py
+	python3 -B build/runner-images/test_assert_requires.py
 
 .PHONY: test-inference-template-assets
 test-inference-template-assets:
@@ -351,6 +352,7 @@ test-dqlite-client:
 check-tagged-build:
 	CGO_ENABLED=0 $(GO) test -tags='multiproc' ./test/l2 -run '^$$'
 	CGO_ENABLED=0 $(GO) vet -tags='dqlite,nosqlite3' ./internal/server/... ./internal/testenv/...
+	CGO_ENABLED=0 $(GO) vet -tags='dqlite,nosqlite3,hamatrix' ./internal/server/cli
 	CGO_ENABLED=0 $(GO) test -tags='docker' ./test/l3 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='kind' ./test/l3kind -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,runpod' ./test/l4 -run '^$$'
@@ -571,12 +573,14 @@ check-api-conventions:
 ## shell comments and truncate the assembled command, and needs that name a
 ## job of the same or a later stage (GitLab 14.0 refuses the pipeline).
 ## Every build/test job must also wait for the mandatory change-record gate.
-## Also unit-tests the CI helper scripts (shard split, DinD image seeding).
+## Also unit-tests the CI helper scripts (shard split, DinD image seeding,
+## change scope and its guard).
 check-ci-yaml:
 	./scripts/check_ci_yaml.sh
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
+	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
 
 .PHONY: check-artifacts
 ## check-artifacts: verify plan-doc frontmatter (status/dates/summary) across
@@ -615,18 +619,21 @@ check-translations:
 ## api-docs: rebuild what is derived from docs/reference/api.md and its English
 ## page: the route action table of both pages (from the core route table),
 ## the source hashes at the end of docs-en/reference/api.md and the AI
-## assistant's route catalog internal/server/aihelper/apidocs_gen.go. None is
+## assistant's route catalogs internal/server/aihelper/apidocs_gen.go (GET
+## routes) and apidocs_writes_gen.go (the other methods). None is
 ## merged by hand: when a merge or rebase conflicts in them, settle the text of
 ## the two pages, run this, and `git add` the results. It refuses while either
 ## page's text still has conflict lines, and starts the catalog from empty when
 ## the merge left it uncompilable.
 API_ROUTE_DOCS := internal/server/aihelper/apidocs_gen.go
+API_WRITE_ROUTE_DOCS := internal/server/aihelper/apidocs_writes_gen.go
 .PHONY: api-docs
 api-docs:
 	CGO_ENABLED=0 $(GO) test ./internal/server/api -count=1 -run '^TestAPIReferenceListsEveryRouteAction$$' -update
 	python3 -B docs-site/check_translations.py --write docs/reference/api.md >/dev/null
 	@CGO_ENABLED=0 $(GO) build ./internal/server/aihelper 2>/dev/null \
-	  || printf 'package aihelper\n\nvar routeDocs = map[string]string{}\n' > $(API_ROUTE_DOCS)
+	  || { printf 'package aihelper\n\nvar routeDocs = map[string]string{}\n' > $(API_ROUTE_DOCS); \
+	       printf 'package aihelper\n\nvar writeRouteDocs = map[string]string{}\n' > $(API_WRITE_ROUTE_DOCS); }
 	CGO_ENABLED=0 $(GO) test ./internal/server/aihelper -count=1 -run '^TestRouteDocsMatchAPIReference$$' -update
 	CGO_ENABLED=0 $(GO) test ./internal/server/aihelper -count=1 -run '^TestRouteDoc'
 
@@ -682,6 +689,14 @@ fake-engine:
 fake-engine-image: fake-engine
 	docker build -t gpuworks/fake-engine:test test/fake-engine
 	docker save -o test/fake-engine/fake-engine.tar gpuworks/fake-engine:test
+
+## fake-engine-shell-image: the fake engine on busybox (gpuworks/fake-engine:test-sh),
+## for tests that need a shell in the engine container. The default image
+## (fake-engine-image) has none. GPUWORKS_L3_SHELL_BASE_IMAGE overrides the base.
+.PHONY: fake-engine-shell-image
+fake-engine-shell-image: fake-engine
+	docker build -f test/fake-engine/Dockerfile.shell $(if $(GPUWORKS_L3_SHELL_BASE_IMAGE),--build-arg GPUWORKS_L3_SHELL_BASE_IMAGE=$(GPUWORKS_L3_SHELL_BASE_IMAGE)) -t gpuworks/fake-engine:test-sh test/fake-engine
+	docker save -o test/fake-engine/fake-engine-sh.tar gpuworks/fake-engine:test-sh
 
 .PHONY: fake-model
 fake-model:

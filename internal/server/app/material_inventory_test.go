@@ -99,8 +99,8 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 		&store.Image{ImageRef: "inventory:offline", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: offlineSHA, OfflineBlobBytes: int64(len("offline image bytes"))},
 		&store.Image{ImageRef: "inventory:offline-alias", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: offlineSHA, OfflineBlobBytes: int64(len("offline image bytes"))},
 		&store.Model{Source: "local", SourceID: "inventory-logo", LogoPath: "logo.png"},
-		&store.BenchmarkRun{Name: "inventory", TokenizerRef: tokenizer},
-		&store.BenchmarkRun{Name: "remote-tokenizer", TokenizerRef: "https://example.invalid/tokenizer.json"},
+		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "inventory", TokenizerRef: tokenizer},
+		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "remote-tokenizer", TokenizerRef: "https://example.invalid/tokenizer.json"},
 		&store.BenchmarkPoint{RunID: 1, Seq: 1, DetailPath: detail},
 	} {
 		if err := st.DB().Create(row).Error; err != nil {
@@ -346,8 +346,10 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	if err := os.Remove(detail); err != nil {
 		t.Fatal(err)
 	}
-	if partial, err := InspectRequiredMaterials(t.Context(), root, st); err == nil || len(partial.Files) != 0 {
-		t.Fatalf("missing committed detail returned a usable partial inventory: %+v %v", partial, err)
+	// A committed detail with nothing at its path has not been replicated
+	// here yet: it is pending, not missing (ADR 0095 decision 13).
+	if partial, err := InspectRequiredMaterials(t.Context(), root, st); err != nil || !slices.Equal(partial.Pending, []string{"benchmark-artifacts/detail.jsonl.gz"}) || slices.ContainsFunc(partial.Files, func(file MaterialFile) bool { return file.Class == MaterialBenchmarkDetail }) {
+		t.Fatalf("absent committed detail = %+v %v, want it pending", partial, err)
 	}
 	// Every absent file is named, not only the first: whoever repairs the
 	// member (or refuses its backup) sees the whole list at once.
@@ -362,7 +364,7 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	if !errors.As(err, &missing) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("absent referenced files = %v, want them named as missing", err)
 	}
-	want := []string{"benchmark-artifacts/detail.jsonl.gz", "benchmark-artifacts/tokenizer-inventory.json", "images/offline.tar"}
+	want := []string{"benchmark-artifacts/tokenizer-inventory.json", "images/offline.tar"}
 	if got := missing.paths(); !slices.Equal(got, want) {
 		t.Fatalf("missing material paths = %v, want %v", got, want)
 	}
@@ -421,5 +423,67 @@ func TestRequiredMaterialInventoryRejectsEscapingReferencesAndMissingIdentity(t 
 	}
 	if _, err := InspectRequiredMaterials(t.Context(), root, st); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing master secret accepted: %v", err)
+	}
+}
+
+// GWKS-782: the scope of benchmark-input material narrowed to references of
+// the managed shape, and only the scope. A managed reference whose file is
+// missing, or that names another member's artifact directory, is still a
+// negative verdict; a reference of any other shape is no verdict, and a
+// server-origin one is reported.
+func TestRequiredMaterialInventoryKeepsVerdictsOnManagedTokenizersOnly(t *testing.T) {
+	root := t.TempDir()
+	st, err := store.Open(filepath.Join(root, "gpuworks.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := os.WriteFile(filepath.Join(root, "master.key"), []byte("master"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "tokenizer.json")
+	if err := os.WriteFile(outside, []byte(`{"model":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	harmless := []store.BenchmarkRun{
+		{Name: "typed path", LoadOrigin: "server", TokenizerRef: outside},
+		{Name: "bad artifact name", LoadOrigin: "server", TokenizerRef: "artifact://../tokenizer-x.json"},
+		{Name: "engine", LoadOrigin: "server", TokenizerRef: "engine:"},
+		{Name: "node path", LoadOrigin: "node-a", TokenizerRef: "engine:/models/m/tokenizer.json"},
+		{Name: "node path shaped like an upload", LoadOrigin: "node-a", TokenizerRef: "/srv/benchmark-artifacts/tokenizer-1.json"},
+		{Name: "unclean upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(root, "benchmark-artifacts") + "//tokenizer-1.json"},
+	}
+	for i := range harmless {
+		harmless[i].TenantID = store.DefaultTenantID
+		if err := st.DB().Create(&harmless[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	inventory, err := InspectRequiredMaterials(t.Context(), root, st)
+	if err != nil {
+		t.Fatalf("references that are not server tokenizers failed the inventory: %v", err)
+	}
+	if want := []uint{harmless[0].ID, harmless[1].ID, harmless[5].ID}; !slices.Equal(inventory.UnmanagedTokenizerRuns, want) {
+		t.Fatalf("unmanaged server tokenizer runs = %v, want %v", inventory.UnmanagedTokenizerRuns, want)
+	}
+	for _, tc := range []struct {
+		name, ref string
+		verdict   func(error) bool
+	}{
+		{"missing in this member's directory", filepath.Join(root, "benchmark-artifacts", "tokenizer-gone.json"), func(err error) bool { return errors.Is(err, os.ErrNotExist) }},
+		{"missing behind the engine", "engine:" + filepath.Join(root, "benchmark-artifacts", "tokenizer-gone.json"), func(err error) bool { return errors.Is(err, os.ErrNotExist) }},
+		{"another member's directory", "/elsewhere/benchmark-artifacts/tokenizer-1.json", func(err error) bool { return err != nil && strings.Contains(err.Error(), "escapes") }},
+		{"missing artifact name", "artifact://tokenizer-gone.json", func(err error) bool { return errors.Is(err, os.ErrNotExist) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: tc.name, LoadOrigin: "server", TokenizerRef: tc.ref}
+			if err := st.DB().Create(&run).Error; err != nil {
+				t.Fatal(err)
+			}
+			defer st.DB().Delete(&store.BenchmarkRun{}, run.ID)
+			if _, err := InspectRequiredMaterials(t.Context(), root, st); !tc.verdict(err) {
+				t.Fatalf("managed reference %q lost its verdict: %v", tc.ref, err)
+			}
+		})
 	}
 }

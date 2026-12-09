@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -26,6 +27,20 @@ func createPushedStateTables(db *gorm.DB) error {
 // table keeps first, on a database whose pushed state tables predate it.
 func createCapacityKeepTable(db *gorm.DB) error {
 	return db.AutoMigrate(&pstate.CapacityKeep{})
+}
+
+// createActionRestrictionTable creates the table of the action
+// restrictions compiled modules push (ADR 0101 decision 5), on a database
+// whose pushed state tables predate it.
+func createActionRestrictionTable(db *gorm.DB) error {
+	return db.AutoMigrate(&pstate.ActionRestriction{})
+}
+
+// createCountLimitTable creates the table of the count limits compiled
+// modules push (ADR 0102 decision 1), on a database whose pushed state
+// tables predate it.
+func createCountLimitTable(db *gorm.DB) error {
+	return db.AutoMigrate(&pstate.CountLimit{})
 }
 
 // pushedBatchSize bounds the rows of one INSERT.
@@ -54,6 +69,8 @@ func (s *Store) LoadPushedState(ctx context.Context) (pstate.Snapshot, error) {
 			{&r.Banners, "owner, banner_id"},
 			{&r.BannerSteps, "owner, banner_id, step"},
 			{&r.Attestations, "owner, name"},
+			{&r.ActionRestrictions, "owner, tenant_id, user_id, extension"},
+			{&r.CountLimits, "owner, tenant_id, dimension, gpu_model"},
 			{&r.Params, "owner, kind, entry, slot, key"},
 			{&snap.Down, "owner"},
 			{&snap.Overrides, "id"},
@@ -180,7 +197,15 @@ var kindTables = map[string][]struct {
 	extapi.KindNodeHolds:     {{&pstate.NodeHold{}, "node_id"}},
 	extapi.KindBanners:       {{&pstate.Banner{}, "banner_id"}, {&pstate.BannerStep{}, "banner_id"}},
 	extapi.KindAttestations:  {{&pstate.Attestation{}, "name"}},
+	// Written whole on every push, so never deleted by entry.
+	extapi.KindActionRestrictions: {{&pstate.ActionRestriction{}, ""}},
+	// Replaced per row: an entry is the row's key (extapi.CountLimitKey).
+	extapi.KindCountLimits: {{&pstate.CountLimit{}, countLimitEntry}},
 }
+
+// countLimitEntry stands for the three key columns of a count limit, which
+// an entry names together.
+const countLimitEntry = "tenant_id, dimension, gpu_model"
 
 // deleteKindRows deletes an owner's rows of kind: all of them, or those of
 // entries. A table without an entry column (a kind's header row) is
@@ -198,6 +223,11 @@ func deleteKindRows(tx *gorm.DB, owner, kind string, all bool, entries []string)
 		switch {
 		case all:
 		case t.column == "":
+			continue
+		case t.column == countLimitEntry:
+			if err := deleteCountLimitEntries(tx, owner, entries); err != nil {
+				return err
+			}
 			continue
 		case t.column == "node_id":
 			ids, err := nodeIDEntries(entries)
@@ -217,6 +247,25 @@ func deleteKindRows(tx *gorm.DB, owner, kind string, all bool, entries []string)
 		q = q.Where("entry IN ?", entries)
 	}
 	return q.Delete(&pstate.NoticeParam{}).Error
+}
+
+// deleteCountLimitEntries deletes owner's count limits of entries, each by
+// its primary key. A push changes few of them; a first push or a clear
+// deletes the whole kind instead.
+func deleteCountLimitEntries(tx *gorm.DB, owner string, entries []string) error {
+	for _, e := range entries {
+		tenant, rest, ok := strings.Cut(e, "/")
+		dimension, model, ok2 := strings.Cut(rest, "/")
+		id, err := strconv.ParseInt(tenant, 10, 64)
+		if !ok || !ok2 || err != nil {
+			return fmt.Errorf("pushed state: count limit entry %q is not a limit's key", e)
+		}
+		if err := tx.Where("owner = ? AND tenant_id = ? AND dimension = ? AND gpu_model = ?", owner, id, dimension, model).
+			Delete(&pstate.CountLimit{}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func nodeIDEntries(entries []string) ([]int64, error) {
@@ -250,6 +299,8 @@ func insertPushedRows(tx *gorm.DB, r *pstate.Rows) error {
 		{len(r.Banners), &r.Banners},
 		{len(r.BannerSteps), &r.BannerSteps},
 		{len(r.Attestations), &r.Attestations},
+		{len(r.ActionRestrictions), &r.ActionRestrictions},
+		{len(r.CountLimits), &r.CountLimits},
 		{len(r.Params), &r.Params},
 	} {
 		if rows.n == 0 {

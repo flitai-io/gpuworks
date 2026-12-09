@@ -37,7 +37,7 @@ const instanceFailureCodes = [
 async function translations(language: string) {
   const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
   const i18n = createInstance();
-  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments"), acceleratorFeature: read("acceleratorFeature") } }, defaultNS: "common", interpolation: { escapeValue: false } });
   return i18n;
 }
 
@@ -62,6 +62,21 @@ for (const language of ["en", "zh"]) {
       assert.notEqual(text, "old English diagnostic", code);
       assert.doesNotMatch(text, /\{\{|[A-Z]{3,}_[A-Z_]+/, `${code}: ${text}`);
     }
+  });
+
+  // A kill for memory under a limit names the limit the server read from the
+  // launch snapshot and the setting to raise; without one it reads as before.
+  test(`a kill for memory names its memory limit in ${language}`, async () => {
+    const t = await translator(language);
+    const killed = { code: "CONTAINER_OOM_KILLED", params: { exit_code: 137, oom_killed: true, memory_limit_bytes: 512 * 1024 * 1024 }, message: "The container was killed for memory." };
+    const atLimit = runtimeFailureText(t, killed);
+    assert.match(atLimit, /512 MiB/, atLimit);
+    assert.match(atLimit, /137/, atLimit);
+    assert.doesNotMatch(atLimit, /\{\{/, atLimit);
+    const { memory_limit_bytes: _, ...unlimited } = killed.params;
+    const plain = runtimeFailureText(t, { ...killed, params: unlimited });
+    assert.doesNotMatch(plain, /512 MiB/, plain);
+    assert.equal(plain, productMessageText(t, { ...killed, params: unlimited }));
   });
 
   test(`a sleep prewarm shows the requested pinned memory and native code in ${language}`, async () => {
@@ -102,6 +117,25 @@ for (const language of ["en", "zh"]) {
     // A cause this console does not know yet keeps the server's fallback.
     assert.match(text, /future cause/);
     assert.doesNotMatch(text, /\{\{/);
+  });
+
+  test(`a refused argument names the template's image when the server sent it, in ${language}`, async () => {
+    const t = await translator(language);
+    const failure = (params: Record<string, unknown>) => runtimeFailureText(t, {
+      code: "CONTAINER_EXITED",
+      params: { exit_code: 2, evidence: ["vllm: error: unrecognized arguments: --long-prefill-token-threshold-adaptive"], causes: [{ code: "ENGINE_ARGS_UNRECOGNIZED", params, message: "engine args unrecognized" }] },
+      message: "container exited (code 2): vllm: error: unrecognized arguments: --long-prefill-token-threshold-adaptive",
+    });
+    const named = failure({ evidence: ["x"], template_image: "vllm-ascend:v0.32.0rc1" });
+    assert.match(named, language === "en"
+      ? /Output shows: Engine does not accept a launch argument \(the template's arguments were validated on vllm-ascend:v0\.32\.0rc1; another image may not accept them and fail to start\)\./
+      : /输出显示：引擎不接受启动参数（模板参数是在 vllm-ascend:v0\.32\.0rc1 上验证的，换用其他镜像可能因参数不被支持而无法启动）。/);
+    assert.match(named, /--long-prefill-token-threshold-adaptive/);
+    // Without the template's image (the deployment runs it, or the server
+    // cannot tell) the cause is its title alone.
+    const plain = failure({ evidence: ["x"] });
+    assert.match(plain, language === "en" ? /Output shows: Engine does not accept a launch argument\./ : /输出显示：引擎不接受启动参数。/);
+    assert.doesNotMatch(plain + named, /template_image|\{\{/);
   });
 
   test(`a startup timeout shows the newest line it printed as its last output, not as an error, in ${language}`, async () => {
@@ -153,7 +187,7 @@ for (const language of ["en", "zh"]) {
   test(`a multi-node failure shows the other ranks' last output in ${language}`, async () => {
     const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
     const i18n = createInstance();
-    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments"), acceleratorFeature: read("acceleratorFeature") } }, defaultNS: "common", interpolation: { escapeValue: false } });
     const t = i18n.getFixedT(language, "common");
     const params = { ...wireParams, rank: undefined, evidence: ["vLLM is using nccl==2.31.2"],
       peers: [{ rank: 1, node: "gpu-b", evidence: ["world_size=2 rank=1", "SymmMemCommunicator: Device capability 8.6 not supported"] }] };

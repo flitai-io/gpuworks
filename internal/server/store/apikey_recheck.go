@@ -13,12 +13,13 @@ import (
 // refused owner is ErrInvalidAPIKey (errAPIKeyOwnerDisabled for a disabled
 // one); a read that fails is returned wrapped.
 func (s *Store) apiKeyIdentity(k APIKey) (APIKeyIdentity, error) {
-	if err := apiKeyOwnerRefused(s.db, k.UserID); err != nil {
+	owner, err := apiKeyOwnerRefused(s.db, k.TenantID, k.UserID)
+	if err != nil {
 		return APIKeyIdentity{}, err
 	}
-	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Restricted: k.Restricted, Priority: k.priorityBinding()}
+	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Role: owner.role, TenantID: uint(k.TenantID), Restricted: k.Restricted, Priority: k.priorityBinding()}
 	if k.Restricted {
-		set, err := apiKeyDeploymentSet(s.db, k.ID)
+		set, err := apiKeyDeploymentSet(s.db, k.TenantID, k.ID)
 		if err != nil {
 			return APIKeyIdentity{}, fmt.Errorf("read API key scope: %w", err)
 		}
@@ -37,7 +38,7 @@ func (s *Store) apiKeyIdentity(k APIKey) (APIKeyIdentity, error) {
 func (s *Store) recheckAPIKey(digest [sha256.Size]byte, cached verifiedAPIKey) (APIKeyIdentity, error) {
 	generation := s.apiKeys.snapshot()
 	var k APIKey
-	err := s.db.Where("prefix = ? AND revoked_at IS NULL", cached.prefix).First(&k).Error
+	err := apiKeyByPrefix(s.db, cached.prefix).First(&k).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && k.ID != cached.identity.KeyID) {
 		s.apiKeys.forget(cached.prefix)
 		return APIKeyIdentity{}, ErrInvalidAPIKey

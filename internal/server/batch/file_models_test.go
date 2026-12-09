@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // countedModels answers like the platform's lookup (a name it does not list is
@@ -24,11 +26,11 @@ func newCountedModels(states map[string]ModelState) *countedModels {
 	return &countedModels{fakeModels: fakeModels{states: states, failing: map[string]bool{"broken": true}}, calls: map[string]int{}}
 }
 
-func (c *countedModels) Lookup(name string) (ModelEntry, error) {
+func (c *countedModels) Lookup(tenant uint, name string) (ModelEntry, error) {
 	c.mu.Lock()
 	c.calls[name]++
 	c.mu.Unlock()
-	return c.fakeModels.Lookup(name)
+	return c.fakeModels.Lookup(tenant, name)
 }
 
 func (c *countedModels) total() int {
@@ -97,7 +99,7 @@ func TestCreateBatchRefusesAFileOfUnservedModels(t *testing.T) {
 	if len(r.repo.batches) != 0 || r.repo.created != 0 {
 		t.Fatalf("a refused file left %d batches", len(r.repo.batches))
 	}
-	if _, err := r.repo.GetFile(f.ID); err != nil {
+	if _, err := r.repo.GetFile(0, f.ID); err != nil {
 		t.Fatalf("the file is gone from the repo: %v", err)
 	}
 	if path, _ := r.svc.filePath(f.ID); path == "" {
@@ -169,7 +171,7 @@ func TestCreateBatchWarnsAboutHeldModelsOfTheFile(t *testing.T) {
 	if w.Code != WarningModelSleepHeld || w.Param != "input_file_id" || strings.Join(w.Models, "|") != "held|held-2" || !strings.Contains(w.Message, "held, held-2") {
 		t.Fatalf("warning = %+v", w)
 	}
-	if stored, _ := r.repo.GetBatch(b.ID); len(stored.Warnings) != 0 {
+	if stored, _ := r.repo.GetBatch(0, b.ID); len(stored.Warnings) != 0 {
 		t.Fatalf("a warning was stored: %+v", stored.Warnings)
 	}
 	// One held model is worded in the singular.
@@ -262,7 +264,7 @@ func TestV1BatchRefusesAFileOfUnservedModels(t *testing.T) {
 	r := newRig(t, Config{Models: newCountedModels(servedModels)}, echo)
 	r.start()
 	v.rig = r
-	v.h = r.svc.V1Handler(func(*http.Request) (Owner, error) { return testOwner, nil })
+	v.h = r.svc.V1Handler(func(*http.Request) (Owner, auth.Claims, error) { return testOwner, auth.Claims{}, nil })
 	create := func(content string) *httptest.ResponseRecorder {
 		file := v.uploadBatchFile("k", content)["id"].(string)
 		return v.do("k", "POST", "/v1/batches", "application/json", strings.NewReader(fmt.Sprintf(`{"input_file_id":%q,"endpoint":"/v1/chat/completions","completion_window":"24h"}`, file)))

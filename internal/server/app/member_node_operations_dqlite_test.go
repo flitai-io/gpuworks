@@ -220,6 +220,9 @@ type opsMember struct {
 	runtime *memberRuntime
 	public  *httptest.Server
 	route   net.Listener
+	// databaseCut makes the member's leader lookups go unanswered, as when
+	// its packets to the other members' database ports are dropped.
+	databaseCut atomic.Bool
 }
 
 func (c *opsCluster) role(id, follower uint64) string {
@@ -266,6 +269,10 @@ func newOpsCluster(t *testing.T, ctx context.Context, databases []*cluster.Datab
 			t.Fatal("the member handler built no member forward or agent relay")
 		}
 		forward.leader = func(ctx context.Context) (uint64, error) {
+			if m.databaseCut.Load() {
+				<-ctx.Done()
+				return 0, ctx.Err()
+			}
 			leader, err := db.Leader(ctx)
 			return leader.ID, err
 		}
@@ -319,7 +326,7 @@ func opsDeployment(t *testing.T, st *store.Store, nodeID uint, enginePort int) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: nodeID, ServedName: "gwks-460", Engine: "vllm", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: nodeID, ServedName: "gwks-460", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +335,7 @@ func opsDeployment(t *testing.T, st *store.Store, nodeID uint, enginePort int) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.CreateAPIKey("gwks-460", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("gwks-460", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

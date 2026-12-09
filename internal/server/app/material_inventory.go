@@ -10,13 +10,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -27,6 +28,11 @@ type MaterialFile struct {
 	Class  MaterialClass
 	Path   string
 	SHA256 string
+	// ScanSize and ScanModTime are what the scan saw when it hashed the
+	// file. They are diagnostics only: when the bytes copied later no
+	// longer match SHA256, they show whether the file changed in between.
+	ScanSize    int64
+	ScanModTime time.Time
 }
 
 type MaterialInventory struct {
@@ -37,6 +43,11 @@ type MaterialInventory struct {
 	// covers them; whether another member's publication does is the
 	// readiness proof's question, not the scan's (ADR 0095).
 	Pending []string
+	// UnmanagedTokenizerRuns lists the server-origin benchmark runs whose
+	// tokenizer names a file that is not shaped like one a server keeps: bad
+	// data the create endpoint now refuses. They are not material and not a
+	// verdict, only reported (ADR 0095, addendum of 2026-12-05).
+	UnmanagedTokenizerRuns []uint
 }
 
 // CheckCoverage rejects a transfer or archive plan that omitted a required
@@ -199,7 +210,7 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		if err != nil {
 			return fmt.Errorf("read %s material: %w", class, err)
 		}
-		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest})
+		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest, ScanSize: info.Size(), ScanModTime: info.ModTime()})
 		return nil
 	}
 	addTree := func(class MaterialClass, path string) error {
@@ -358,30 +369,27 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	}
 	artifactRoot := filepath.Join(root, "benchmark-artifacts")
 	for _, run := range runs {
-		if strings.HasPrefix(run.TokenizerRef, "artifact://") {
-			name := strings.TrimPrefix(run.TokenizerRef, "artifact://")
-			if filepath.Base(name) != name || strings.ContainsAny(name, "/\\\x00") || !strings.HasPrefix(name, "tokenizer-") || !strings.HasSuffix(name, ".json") {
-				return MaterialInventory{}, errors.New("invalid uploaded tokenizer reference")
-			}
-			path, err := contained(MaterialBenchmarkInput, artifactRoot, name)
-			if err != nil {
-				return MaterialInventory{}, err
-			}
-			if path == "" {
-				continue
-			}
-			if err := add(MaterialBenchmarkInput, path); err != nil {
-				return MaterialInventory{}, err
+		// Only a server-origin reference shaped like a tokenizer a server
+		// keeps is material. The engine, a repository, whatever a node reads
+		// and a path no server wrote are not: what follows from the replicated
+		// row alone is the same on every member, so it is no verdict on one
+		// (ADR 0095, addendum of 2026-12-05). A managed reference keeps every
+		// check.
+		file, named := benchrun.TokenizerFileRef(run.TokenizerRef)
+		if !named {
+			continue
+		}
+		if !benchrun.ManagedTokenizerRef(file, run.LoadOrigin) {
+			if benchrun.ServerReadsTokenizer(run.LoadOrigin) {
+				result.UnmanagedTokenizerRuns = append(result.UnmanagedTokenizerRuns, run.ID)
 			}
 			continue
 		}
-		if strings.HasPrefix(run.TokenizerRef, "hf://") || strings.HasPrefix(run.TokenizerRef, "ms://") {
-			continue
+		ref := reference(file)
+		if name, ok := benchrun.ArtifactTokenizerName(file); ok {
+			ref = name
 		}
-		if reference, err := url.Parse(run.TokenizerRef); err == nil && (reference.Scheme == "http" || reference.Scheme == "https") {
-			continue
-		}
-		path, err := contained(MaterialBenchmarkInput, artifactRoot, reference(run.TokenizerRef))
+		path, err := contained(MaterialBenchmarkInput, artifactRoot, ref)
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkInput, err)
 		}
@@ -410,12 +418,21 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		return MaterialInventory{}, err
 	}
 	for _, point := range points {
-		path, err := contained(MaterialBenchmarkDetail, artifactRoot, reference(point.DetailPath))
+		// A detail file reaches the other members after its reference does,
+		// like a logo: absent here, it is pending replication (ADR 0095
+		// decision 13).
+		detail := reference(point.DetailPath)
+		pending, err := pendingMaterialReference(root, artifactRoot, detail)
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)
 		}
-		if path == "" {
+		if pending != "" {
+			result.Pending = append(result.Pending, pending)
 			continue
+		}
+		path, err := containedMaterialPath(artifactRoot, detail)
+		if err != nil {
+			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)
 		}
 		if err := add(MaterialBenchmarkDetail, path); err != nil {
 			return MaterialInventory{}, err

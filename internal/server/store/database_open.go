@@ -53,7 +53,7 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	}
 	policies := o.Policies
 	inMemory := isInMemoryDSN(dsn)
-	s := &Store{Bus: b}
+	s := &Store{Bus: b, storeState: &storeState{}}
 	defer func() {
 		if result == nil {
 			err = errors.Join(err, s.Close())
@@ -158,6 +158,14 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 // statements a test file issues on it.
 func (s *Store) DB() *gorm.DB { return s.db }
 
+// ReadinessDB exposes to tests the handle CheckBusinessReads reads through:
+// the replicated database's readiness pool (ADR 0109 decision 14), or the
+// store's own handle where there is none. Like DB, it is for tests only:
+// production code outside the store goes through Store's methods and never
+// calls it; the architecture check holds its non-test callers at zero with
+// DB's (store_db_accessor_callers).
+func (s *Store) ReadinessDB() *gorm.DB { return s.readinessHandle() }
+
 // Close releases the underlying SQLite connection pool. Applications usually
 // keep a Store for their entire process lifetime, while tests may create
 // several in-memory stores with the same named shared-cache DSN (for example
@@ -168,8 +176,13 @@ func (s *Store) Close() error {
 		return nil
 	}
 	defer s.releaseDatabase()
+	// A zero Store has no shared state, so no stop report and no backend:
+	// only the pools it was handed are closed.
+	state := s.storeState != nil
 	// A stopping member's summary of what its stop gave up.
-	s.writerGuard.reportStop()
+	if state {
+		s.writerGuard.reportStop()
+	}
 	// A replicated store has a third pool; the pools may also be shared.
 	pools, closeErr := rawPools(s.schedulingDB, s.readDB, s.db)
 	for _, pool := range pools {
@@ -177,7 +190,7 @@ func (s *Store) Close() error {
 	}
 	// The runtime lease and a replicated backend outlive the pools: nothing
 	// else may own the database until its connections are gone.
-	if s.closeBackend != nil {
+	if state && s.closeBackend != nil {
 		closeErr = errors.Join(closeErr, s.closeBackend())
 		s.closeBackend = nil
 	}

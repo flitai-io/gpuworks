@@ -19,7 +19,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
-
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -67,6 +67,7 @@ type memberForward struct {
 	local    http.Handler
 	sessions func() int
 	drop     func()
+	admitted func() *requestdrain.Set // the request set of local's generation (requestdrain.ServeIn)
 	// answers is the module that answers a peer's question by name
 	// (member_ask.go); nil answers none.
 	answers func(name string) MemberAnswerer
@@ -76,8 +77,11 @@ type memberForward struct {
 	files     func(name string) (MemberFileReceiver, bool)
 	fileLocks memberFileLocks
 	// build is the build this member tells its peers it runs; empty is
-	// this executable's (memberBuild).
-	build string
+	// this executable's (memberBuild). sinceStall is how this member
+	// answers the stall question; nil is this process's window
+	// (member_stalls_route.go).
+	build      string
+	sinceStall func() (time.Duration, bool)
 	// agents keeps agent connections this member accepted attached to the
 	// member that leads; nil serves them like any other request.
 	agents *memberAgentRelay
@@ -88,6 +92,9 @@ type memberForward struct {
 	// recent enough to route by; the routes to the other members follow it
 	// (member_forward_membership.go). nil keeps the routes as they are set.
 	members func() ([]store.ClusterTransportMember, bool)
+	// hold answers a refusal on the public path as a cluster upgrade while
+	// the member reopens after one (cluster_upgrade_hold.go); nil never.
+	hold *clusterUpgradeHold
 
 	mu        sync.Mutex
 	id        uint64
@@ -104,26 +111,46 @@ type memberForward struct {
 	done   chan struct{}
 
 	observed atomic.Pointer[memberLeaderObservation]
-	// reach is the verdict on the route to the observed leader
-	// (member_forward_reach.go); nil while there is none.
-	reach atomic.Pointer[memberReach]
+	// attempts numbers each leader observation as it starts, failed ones
+	// included (memberLeaderObservations).
+	attempts atomic.Uint64
+	// reach holds the verdict on the route to the observed leader
+	// (member_forward_reach.go). Like clock, the member process owns it and
+	// every business generation's forwarder borrows it, so a rebuilt
+	// business stack keeps a route it judged down.
+	reach *memberReachVerdict
+	// counted is the leader this generation's own probe last got a counted
+	// answer from (0 while none). It is the generation's, not lent with
+	// reach: a verdict carried over a rebuild serves readiness and
+	// forwarding, but the reopening after a cluster upgrade waits for the
+	// rebuilt stack's own counted answer (ADR 0109 decision 13 rule 3;
+	// GWKS-969).
+	counted atomic.Uint64
 	// withoutReach leaves the route unprobed, for a test that counts the
 	// leader's answers to business connections alone.
 	withoutReach bool
-	// clock is the verdict on this member's clock against the leader's
-	// (member_clock_skew.go); nil while there is none. now is this member's
-	// wall clock, time.Now when nil; a test sets it before the route serves.
-	clock atomic.Pointer[memberClock]
+	// clock holds the verdict on this member's clock against the leader's
+	// (member_clock_skew.go). The member process owns it and every business
+	// generation's forwarder borrows it, so a rebuilt business stack keeps
+	// the verdict; newMemberForward gives a forwarder its own until the
+	// runtime hands it the member's. now is this member's wall clock,
+	// time.Now when nil; a test sets it before the route serves.
+	clock *memberClockVerdict
 	now   func() time.Time
+	// readiness is what readyz answers from beyond the proof (ADR 0109
+	// decision 14); nil leaves readyz to the business handler.
+	readiness *memberReadiness
 }
 
 type memberLeaderObservation struct {
 	leader uint64
 	at     time.Time
+	// seq is the attempt number the observation started with.
+	seq uint64
 }
 
 func newMemberForward(log *slog.Logger, refusals *businessRefusals, leader func(context.Context) (uint64, error), sessions func() int, drop func()) *memberForward {
-	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}, dialed: map[uint64]*memberRouteConns{}}
+	return &memberForward{log: log, refusals: refusals, leader: leader, sessions: sessions, drop: drop, routes: map[uint64]string{}, proxies: map[uint64]*httputil.ReverseProxy{}, dialed: map[uint64]*memberRouteConns{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict)}
 }
 
 // SetMemberIdentity is the route of a store that is not a native cluster. It
@@ -170,9 +197,7 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	server := &http.Server{
 		Handler:           http.HandlerFunc(f.serveForwarded),
 		ReadHeaderTimeout: 15 * time.Second,
-		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
-			return context.WithValue(ctx, memberPeerKey{}, &memberPeer{})
-		},
+		ConnContext:       memberRouteConnContext,
 		// HTTP/2 cannot hand a connection over to an upgrade.
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 	}
@@ -185,6 +210,9 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 	if !f.withoutReach {
 		loops.Go(func() { f.probeLeaderRoute(ctx) })
 	}
+	if f.readiness.begin() {
+		loops.Go(func() { f.readiness.run(ctx) })
+	}
 	go func() {
 		defer close(done)
 		loops.Wait()
@@ -195,6 +223,11 @@ func (f *memberForward) ServeMemberSessions(ln net.Listener) error {
 		}
 	}}
 	err := server.Serve(tls.NewListener(routeLn, config))
+	// The loops end with the route, also when it stops without
+	// CloseMemberSessions (a listener closed before this call took the
+	// server): they write the member's shared verdicts, and a loop left
+	// running would probe beside the next generation's.
+	stop()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -227,30 +260,6 @@ func (f *memberForward) CloseMemberSessions(ctx context.Context) error {
 	return server.Close()
 }
 
-type memberPeerKey struct{}
-
-// memberPeer is one member connection's authorization: decided once, by the
-// first answer. An attempt that brought no answer decides nothing.
-type memberPeer struct {
-	mu      sync.Mutex
-	decided bool
-	err     error
-}
-
-func (p *memberPeer) authorize(decide func() error) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.decided {
-		return p.err
-	}
-	err := decide()
-	if err != nil && store.GrantUndecided.Unanswered(err) {
-		return err
-	}
-	p.decided, p.err = true, err
-	return err
-}
-
 // serveForwarded is the leader's end: an admitted member's request is served
 // as if the client had connected here.
 func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +269,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, _ := r.Context().Value(memberPeerKey{}).(*memberPeer)
 	f.mu.Lock()
-	authorize, local := f.authorize, f.local
+	authorize, local, admitted := f.authorize, f.local, f.admitted
 	f.mu.Unlock()
 	if peer == nil || authorize == nil || local == nil {
 		f.refusals.refuse(w, r, refusalForwardNotReady)
@@ -293,30 +302,9 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(withMemberCall(r.Context(), kind))
 	if kind == memberCallOwn {
-		// A question to a module is answered here, by whichever member it
-		// reaches (member_ask.go).
-		if strings.HasPrefix(r.URL.Path, memberAskPrefix) {
-			f.serveAsk(w, r)
-			return
-		}
-		// A file a peer streams is kept by the member it reaches
-		// (member_files_route.go).
-		if strings.HasPrefix(r.URL.Path, memberFilePrefix) {
-			f.serveFile(w, r)
-			return
-		}
-		// The probe of the route is answered by the member it reaches.
-		if r.URL.Path == memberReachPath {
-			f.serveReach(w, r)
-			return
-		}
-		// Which build this member runs, for the progress document of a
-		// rolling upgrade (cluster_upgrade_rolling.go).
-		if r.URL.Path == memberBuildPath {
-			f.serveBuild(w, r)
-			return
-		}
-		http.NotFound(w, r)
+		// The member it reaches answers a member's own call
+		// (member_own_calls.go).
+		f.serveOwn(w, r)
 		return
 	}
 	// A member forwards to the leader it observed. One that is no longer the
@@ -334,7 +322,7 @@ func (f *memberForward) serveForwarded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	local.ServeHTTP(w, served)
+	requestdrain.ServeIn(admitted, w, served, local)
 }
 
 // wrap is the public end. next is the generation's business handler: the
@@ -352,20 +340,14 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		if memberProbe(r) {
 			// Readiness also says whether business sent here can reach the
 			// leader; liveness does not.
-			if r.URL.Path == "/api/v1/readyz" && (f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r)) {
+			if r.URL.Path == "/api/v1/readyz" {
+				f.serveReadiness(w, r, next)
 				return
 			}
 			next.ServeHTTP(w, r)
 			return
 		}
-		if f.agents != nil && f.routed() && agentControlConnect(r) {
-			if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
-				// Not held here while the route cannot carry its session,
-				// nor while this member's clock is off.
-				return
-			}
-			// The agent's connection stays with this member whoever leads.
-			f.agents.serve(w, r)
+		if f.serveAgentConnect(w, r) {
 			return
 		}
 		proxy, forward := f.forwardTarget()
@@ -374,7 +356,7 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if proxy == nil {
-			f.refusals.refuse(w, r, refusalNoKnownLeader)
+			f.refusePublic(w, r, refusalNoKnownLeader)
 			return
 		}
 		if f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
@@ -474,6 +456,7 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 	if f.leader == nil {
 		return
 	}
+	seq := f.attempts.Add(1)
 	attempt, cancel := context.WithTimeout(ctx, memberLeaderObserveTimeout)
 	leader, err := f.leader(attempt)
 	cancel()
@@ -483,7 +466,8 @@ func (f *memberForward) observeLeaderOnce(ctx context.Context) {
 		return
 	}
 	now := time.Now()
-	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now})
+	previous := f.observed.Swap(&memberLeaderObservation{leader: leader, at: now, seq: seq})
+	f.hold.reconsider("leader_observed")
 	id := f.memberID()
 	closed := 0
 	if leader != id && f.sessions != nil && f.drop != nil {
@@ -534,7 +518,7 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 			}
 			config, err := peerTLS(ctx, member, address)
 			if err != nil {
-				return nil, err
+				return nil, memberRouteLocalError{err}
 			}
 			config = config.Clone()
 			config.NextProtos = []string{"http/1.1"}
@@ -562,6 +546,9 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 		// Called only before the leader's answer started: a failure after
 		// it ends the response the client is reading instead.
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if f.answerRelayedReopening(w, r, err) {
+				return
+			}
 			if f.log != nil {
 				// A client that gave up says nothing about the route.
 				level := slog.LevelWarn
@@ -576,16 +563,11 @@ func (f *memberForward) proxyTo(member uint64) *httputil.ReverseProxy {
 				answerNotReady(w)
 				return
 			}
-			f.refusals.refuse(w, r, refusalLeaderUnreachable)
+			f.refusePublic(w, r, refusalLeaderUnreachable)
 		},
 		// The leader's answer, unless it is itself a refusal, ends a run of
-		// refusals on this member.
-		ModifyResponse: func(resp *http.Response) error {
-			if resp.Header.Get(businessRefusalHeader) == "" {
-				f.refusals.served()
-			}
-			return nil
-		},
+		// refusals on this member, and a reopening (relayedAnswer).
+		ModifyResponse: f.relayedAnswer,
 	}
 	f.proxies[member] = proxy
 	return proxy

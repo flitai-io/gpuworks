@@ -13,8 +13,8 @@ await i18n.init({
   lng: "en",
   fallbackLng: "en",
   resources: {
-    en: { deploy: locale("en"), deployments: locale("en", "deployments"), common: locale("en", "common") },
-    zh: { deploy: locale("zh"), deployments: locale("zh", "deployments"), common: locale("zh", "common") },
+    en: { deploy: locale("en"), deployments: locale("en", "deployments"), common: locale("en", "common"), acceleratorFeature: locale("en", "acceleratorFeature") },
+    zh: { deploy: locale("zh"), deployments: locale("zh", "deployments"), common: locale("zh", "common"), acceleratorFeature: locale("zh", "acceleratorFeature") },
   },
   defaultNS: "deploy",
   interpolation: { escapeValue: false },
@@ -40,6 +40,18 @@ test("structured scheduler messages translate with interpolation params", () => 
 test("historical scheduler strings remain unchanged", () => {
   const t = (() => "unexpected") as never;
   assert.equal(scheduleText(t, "历史调度说明"), "历史调度说明");
+});
+
+test("dGPU startup refusals distinguish the quota from the startup budget", () => {
+  for (const language of ["en", "zh"]) {
+    const text = scheduleText(i18n.getFixedT(language, "deploy"), {
+      code: "dgpu_startup_budget_exceeded",
+      params: { required_gib: "8.8", budget_gib: "7.2", quota_gib: "8.0" },
+    });
+    for (const value of ["8.8", "7.2", "8.0"]) {
+      assert.ok(text.includes(`${value} GiB`), text);
+    }
+  }
 });
 
 test("persisted dGPU startup refusals still translate in Chinese", () => {
@@ -287,7 +299,7 @@ for (const { name, reason, zh, en } of heldCases) {
 test("hardware refusals share feature translations across API and placement", () => {
  for (const lng of ["en", "zh"]) {
   for (const feature of ["pipeline_parallelism", "data_parallelism", "partition", "future_feature"]) {
-   const name = i18n.getFixedT(lng, "common")(`acceleratorFeature.names.${feature}`, { defaultValue: feature });
+   const name = i18n.getFixedT(lng, "acceleratorFeature")(`names.${feature}`, { defaultValue: feature });
    const params = { vendor: "AMD", feature };
    const placement = scheduleText(i18n.getFixedT(lng, "deploy"), { code: "accelerator_feature_unsupported", params });
    const api = apiErrorText(i18n.getFixedT(lng, "common"), new APIError("ACCELERATOR_FEATURE_UNSUPPORTED", params, "fallback", 400));

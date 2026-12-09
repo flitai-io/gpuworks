@@ -203,7 +203,7 @@ func flatTemplateRequestDiff(requestedEngine, requestedScenario, requestedImage,
 	if requestedScenario != "" && !strings.EqualFold(requestedScenario, selection.Spec.Scenario) {
 		diff = append(diff, "scenario")
 	}
-	if requestedImage != "" && requestedImage != selection.Spec.Image {
+	if requestedImage != "" && !templateOwnsImage(selection, requestedImage) {
 		diff = append(diff, "image")
 	}
 	if requestedSpec != "" && requestedSpec != selection.Spec.Name {
