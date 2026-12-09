@@ -27,11 +27,38 @@ var ErrLegacyProjection = errors.New("image catalog is the schema 3 projection f
 // a catalog series name or image ref.
 var ErrConflict = manifest.ErrConflict
 
-// Seed returns the embedded system catalog.
-func Seed() (manifest.Manifest, error) { return manifest.Parse(seedJSON) }
+// Seed returns the embedded system catalog. A release build embeds the seed
+// stamped by scripts/seed_catalog.sh; a binary built without it (go build, go
+// test) embeds the checked-in, unstamped seed, which Seed names with a
+// development version (manifest.DevelopmentCatalogVersion) so it is never
+// taken for a published catalog. Such a server records that version as its
+// image catalog, so "check for updates" offers it the channel's catalog,
+// whose version always differs (ADR 0040, amendment 2026-12-09).
+func Seed() (manifest.Manifest, error) {
+	m, err := manifest.Parse(seedJSON)
+	if err != nil {
+		return m, err
+	}
+	return named(m)
+}
+
+// named gives an unstamped catalog its development version, wherever it comes
+// from: the embedded seed of a build outside the script, or the checked-in
+// file uploaded by hand. Two different unstamped catalogs so get different
+// versions, and "unstamped" is never recorded or written to deprecated_since.
+func named(m manifest.Manifest) (manifest.Manifest, error) {
+	if !m.IsUnstamped() {
+		return m, nil
+	}
+	var err error
+	m.CatalogVersion, err = manifest.DevelopmentCatalogVersion(m)
+	return m, err
+}
 
 // SeedJSON returns the embedded catalog file byte for byte, which is what the
-// distribution channel publishes (ADR 0040).
+// distribution channel publishes (ADR 0040). It is unstamped in a binary
+// built without scripts/seed_catalog.sh, which gpuworks-dist refuses to
+// publish.
 func SeedJSON() []byte { return append([]byte(nil), seedJSON...) }
 
 // SyncSeed imports the embedded system catalog. It runs on every server start
@@ -59,6 +86,9 @@ func ImportManifest(st *store.Store, body []byte) (manifest.Result, error) {
 	}
 	if m.IsLegacyProjection() {
 		return manifest.Result{}, ErrLegacyProjection
+	}
+	if m, err = named(m); err != nil {
+		return manifest.Result{}, fmt.Errorf("%w: %v", ErrManifestInvalid, err)
 	}
 	return manifest.ImportOfficial(m, manifestSink{store: st}, manifest.ImportOptions{})
 }

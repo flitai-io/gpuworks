@@ -81,6 +81,12 @@ type assembleInput struct {
 	TemplateInfo    inferencecatalog.PackageManifest
 }
 
+// embeddedImageCatalog is the image catalog the command publishes: the seed
+// embedded in this binary, which `make dist-tool` stamps (scripts/seed_catalog.sh).
+// Tests of the command replace it with the seed stamped the same way, since a
+// plain go test embeds the unstamped one.
+var embeddedImageCatalog = imagecatalog.SeedJSON
+
 func assembleCommand(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("assemble", flag.ContinueOnError)
 	in := assembleInput{}
@@ -109,7 +115,7 @@ func assembleCommand(args []string, stdout io.Writer) error {
 	}
 	in.Key = key
 	in.PublishedAt = time.Now().UTC()
-	in.ImageCatalog = imagecatalog.SeedJSON()
+	in.ImageCatalog = embeddedImageCatalog()
 	in.TemplateArchive, in.TemplateDigest, in.TemplateInfo, err = seed.Published()
 	if err != nil {
 		return err
@@ -184,6 +190,12 @@ func assemble(in assembleInput) (distribution.Index, error) {
 	images, err := manifest.Parse(in.ImageCatalog)
 	if err != nil {
 		return distribution.Index{}, fmt.Errorf("image catalog: %w", err)
+	}
+	if images.IsUnstamped() {
+		// Every server built for this release embeds the stamped seed; an
+		// unstamped one here means this tool was built without
+		// scripts/seed_catalog.sh, and its catalog would not be theirs.
+		return distribution.Index{}, errors.New("image catalog is the unstamped checked-in seed; build gpuworks-dist with `make dist-tool` (scripts/seed_catalog.sh stamps it)")
 	}
 	if images.SchemaVersion >= manifest.OmniSchema {
 		index.ImageCatalogV6, err = writeImageCatalog(in.OutDir, in.ImageCatalog)
