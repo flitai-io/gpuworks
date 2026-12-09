@@ -2,8 +2,10 @@ package deployment
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -15,11 +17,16 @@ type templateHardware struct {
 	CardCount int
 }
 
-func nodeTemplateHardware(node *store.Node) templateHardware {
+func nodeTemplateHardware(node *store.Node, req *dto.DeployRequest) templateHardware {
 	if node == nil {
 		return templateHardware{}
 	}
 	owned := node.OwnedGPUs()
+	// A manual pin can select a different chip or VF profile from card zero.
+	// OwnedGPUs returns a private slice; keep the node inventory intact.
+	if pins := req.Placement.Pinned(); len(pins) > 0 && req.Placement.PD == nil && !IsAutomaticPlacement(req) {
+		owned = slices.DeleteFunc(owned, func(gpu store.GPU) bool { return !slices.Contains(pins, gpu.Index) })
+	}
 	if len(owned) == 0 {
 		return templateHardware{}
 	}

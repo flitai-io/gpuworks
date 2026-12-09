@@ -48,7 +48,7 @@ func (r *evaluateState) resolveTemplate() bool {
 		// As on create: a named node's vendor is the target's.
 		r.targetVendor = planning.RequirementVendor(planning.WithNodeVendor(r.reqs, r.profileNode))
 	}
-	hardware := nodeTemplateHardware(r.profileNode)
+	hardware := nodeTemplateHardware(r.profileNode, r.req)
 	// An explicitly named spec is a complete execution contract and resolves
 	// without hardware facts; injecting the vendor hint here would turn the
 	// cc-less GPU into a chipmatch rejection and make automatic placement with

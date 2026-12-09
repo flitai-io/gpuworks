@@ -33,14 +33,18 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 			req := oamRankRequest(t, r, "qwen/qwen3-0.6b", spec, "user", 1, 1, 1, 1)
 			node := req["node_uuid"].(string)
 			sys := proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}
-			cards := []proto.GPUInfo{{Index: 0, UUID: "pf", Name: "P800 OAM", Ownership: accelerator.CardHeldElsewhere, Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30}}
-			for i := 1; i <= 96/gib; i++ {
+			var cards []proto.GPUInfo
+			for i := range 8 {
+				cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("pf-%d", i), Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: i < 7})
+			}
+			cards[7].Ownership = accelerator.CardHeldElsewhere
+			for i := 8; i < 8+96/gib; i++ {
 				cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("vf-%d", i), Name: "P800 OAM VF", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: int64(gib) << 30, Healthy: true})
 			}
 			if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: sys, GPUs: cards}); err != nil {
 				t.Fatal(err)
 			}
-			for i := 1; i <= 2; i++ {
+			for _, i := range []int{8, 9, 6} {
 				req["placement"] = map[string]any{"gpus": []int{i}, "tp": 1}
 				req["name"] = fmt.Sprintf("vf-%d", i)
 				req["served_name"] = req["name"]
@@ -49,6 +53,16 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 					t.Fatal(err)
 				}
 				result := r.do("POST", "/api/v1/evaluate", body)
+				if i == 6 {
+					if result.Code != 400 || !bytes.Contains(result.Body.Bytes(), []byte("no matching spec")) {
+						t.Fatalf("whole-card preview: %d %s", result.Code, result.Body.String())
+					}
+					created := r.do("POST", "/api/v1/deployments", body)
+					if created.Code != 400 || !bytes.Contains(created.Body.Bytes(), []byte("no matching spec")) {
+						t.Fatalf("whole-card create: %d %s", created.Code, created.Body.String())
+					}
+					continue
+				}
 				var ev dto.EvaluateResponse
 				if err := json.Unmarshal(result.Body.Bytes(), &ev); err != nil || result.Code != 200 || !ev.OK || len(ev.RankCommands) != 1 || len(ev.RankCommands[0].PreStartArgv) != 3 {
 					t.Fatalf("preview: %d %.2200s", result.Code, result.Body.String())
