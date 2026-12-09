@@ -14,6 +14,12 @@ Launch admission fails closed for unknown handwritten commands: when it cannot d
 
 GPUWorks single-node device injection verifies and exposes only the selected XPUs and control device. It does not require XDR, RDMA devices, IPC_LOCK or relaxed memlock. The image and local multi-card communication combination still require validation; this does not promise arbitrary image compatibility. Single-node multi-GPU BKCL collectives cannot use `lo`: launch assembly uses the real non-loopback interface reported on the node's management network, and the agent derives `BKCL_SOCKET_IFNAME`. A multi-GPU launch without a usable interface fails before container creation; single-GPU launches are unaffected.
 
+## P800 OAM hardware slices on Docker
+
+Use the field build with a 96 GiB P800 OAM that an administrator has provisioned as four 24 GiB VFs. The node page shows each VF's capacity and its parent PCI address. Select the Qwen3-0.6B 24 GiB VF profile and pin each deployment to a different VF on the same parent. Each instance owns its VF exclusively. XRE enforces its fixed memory limit. Compute and bandwidth are shared. A stopped or deleted instance releases its VF for reuse. Drain every instance on the parent before returning it to whole-card service.
+
+This profile uses a VF24 sampler image derived from XRE r2. The original r2 timed out during warmup with this configuration. See the [Docker VF template](../../build/inference-templates/kunlun-oam-docker-vf/README.md) for the build and catalog import procedure. Once a deployment holds a VF, the dGPU inventory shows the instance and its hardware limit. Administrators change pool sizes during maintenance. Running instances keep their original hardware limits.
+
 ## Images and Model Profiles
 
 The **Images → System** catalog provides **vLLM · XRE**, with XRE `5.0.21.46`, vLLM `0.25.1`, and Linux amd64. Its immutable reference is `gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1`; the catalog lists public copies, so these profiles do not require private-registry credentials. Complete the [image release requirements](../../build/runner-images/xre/README.md) before publishing this tier.
@@ -140,6 +146,8 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 <!-- translation-source-sha256: 95bb7d33738da26e5493868639b091eacbd89654bc08fc5512c448a2fffef090 # Kunlun P800 Deployment -->
 
 <!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
+
+<!-- translation-source-sha256: 1f50a9991e064276343fc879394807d80b7a506705b00609d018430de75b2937 ## P800 OAM hardware slices on Docker -->
 
 <!-- translation-source-sha256: ad6dc3df5217a0409b0ac9ca259fdd3c48c3a73315a483b2e2b3fd447383917c ## Images and Model Profiles -->
 

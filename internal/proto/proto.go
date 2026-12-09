@@ -339,18 +339,19 @@ type GPUInfo struct {
 	// passed through to a virtual machine, one with no driver. Such a card
 	// has no index to be addressed by, which is why anything lasting (an
 	// instance's placement, this card's stored row) keys on PCIeBDF.
-	Index             int     `json:"index"`
-	UUID              string  `json:"uuid"`
-	Name              string  `json:"name"`
-	MemoryTotalBytes  int64   `json:"memory_total_bytes"`
-	ComputeCapability string  `json:"compute_capability"` // e.g. "8.9"
-	Vendor            string  `json:"vendor,omitempty"`   // nvidia | ascend | ppu | amd | hygon | apple
-	ArchID            string  `json:"arch_id,omitempty"`  // e.g. sm_90, 910B4, 910C, K100AI, ZW810E, an Apple SoC name
-	PCIeBDF           string  `json:"pcie_bdf,omitempty"`
-	NUMANode          int     `json:"numa_node"`
-	DriverVersion     string  `json:"driver_version,omitempty"`
-	PowerLimitWatts   float64 `json:"power_limit_watts,omitempty"`
-	MIGEnabled        bool    `json:"mig_enabled,omitempty"` // legacy compatibility
+	Index               int     `json:"index"`
+	UUID                string  `json:"uuid"`
+	Name                string  `json:"name"`
+	MemoryTotalBytes    int64   `json:"memory_total_bytes"`
+	ComputeCapability   string  `json:"compute_capability"` // e.g. "8.9"
+	Vendor              string  `json:"vendor,omitempty"`   // nvidia | ascend | ppu | amd | hygon | apple
+	ArchID              string  `json:"arch_id,omitempty"`  // e.g. sm_90, 910B4, 910C, K100AI, ZW810E, an Apple SoC name
+	PCIeBDF             string  `json:"pcie_bdf,omitempty"`
+	PhysicalFunctionBDF string  `json:"physical_function_bdf,omitempty"`
+	NUMANode            int     `json:"numa_node"`
+	DriverVersion       string  `json:"driver_version,omitempty"`
+	PowerLimitWatts     float64 `json:"power_limit_watts,omitempty"`
+	MIGEnabled          bool    `json:"mig_enabled,omitempty"` // legacy compatibility
 	// Healthy is whether the card is in a state to serve. A current agent
 	// fills it from the level and the ownership beside it
 	// (accelerator.CardHealthy), so it adds nothing to them; it stays on

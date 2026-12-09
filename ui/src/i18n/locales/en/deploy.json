@@ -428,6 +428,7 @@
     "partition": "dGPU Memory (GiB)",
     "partitionHelp": "Leave blank to use the full GPU",
     "fullGpu": "Full GPU",
+    "nativeVF": "SR-IOV · {{capacity}} fixed · PF {{parent}}",
     "dgpuUnavailable": "The selected node has no ready dGPU capability; the deployment will use the full GPU",
     "dgpuUnavailablePool": "No candidate node has a ready dGPU capability; the deployment will use the full GPU",
     "experimentalBackendTitle": "Using an experimental dGPU backend",

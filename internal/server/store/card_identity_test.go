@@ -376,7 +376,7 @@ func TestAnUpdateWritesEveryFieldAReportFills(t *testing.T) {
 	filled := reflect.ValueOf(newCardRow(7, "pci:0000:3f:00.0", proto.GPUInfo{
 		Index: 3, UUID: "GPU-a", Name: "NVIDIA A100-SXM4-80GB", ComputeCapability: "8.0",
 		Vendor: "nvidia", ArchID: "ga100", MemoryTotalBytes: 80 << 30, PowerLimitWatts: 400,
-		PCIeBDF: "0000:3f:00.0", NUMANode: 1, MIGEnabled: true,
+		PCIeBDF: "0000:3f:00.0", PhysicalFunctionBDF: "0000:3e:00.0", NUMANode: 1, MIGEnabled: true,
 		Ownership: accelerator.CardPassedThrough, HealthStatus: accelerator.HealthWarning,
 		Healthy: true, HealthCode: accelerator.HealthMemoryRepairPending, HealthMessage: "x: y",
 		ForeignProcesses: []proto.CardProcess{{PID: 1, Name: "vllm"}},

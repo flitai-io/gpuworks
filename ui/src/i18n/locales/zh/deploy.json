@@ -428,6 +428,7 @@
     "partition": "dGPU 显存（GiB）",
     "partitionHelp": "留空使用整卡",
     "fullGpu": "整卡",
+    "nativeVF": "SR-IOV · 固定 {{capacity}} · 物理卡 {{parent}}",
     "dgpuUnavailable": "当前节点没有可用的 dGPU 能力，部署将使用整卡",
     "dgpuUnavailablePool": "候选节点都没有可用的 dGPU 能力，部署将使用整卡",
     "experimentalBackendTitle": "正在使用实验性 dGPU 后端",

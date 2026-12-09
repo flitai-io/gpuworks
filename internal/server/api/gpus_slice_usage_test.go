@@ -135,3 +135,52 @@ func TestDGPUListSaysWhichReadingsABackendKeeps(t *testing.T) {
 		}
 	}
 }
+
+func TestDGPUListIncludesAllocatedNativeVFOnly(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "native-vf-list"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	node, err := st.RegisterNode("native-vf", store.HashToken("t"), "native-vf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pf = "0000:03:00.0"
+	const vf = "0000:04:00.1"
+	cards := []proto.GPUInfo{
+		{Index: 0, UUID: "pf", PCIeBDF: pf, MemoryTotalBytes: 96 << 30, Healthy: true},
+		{Index: 1, UUID: "vf", PCIeBDF: vf, PhysicalFunctionBDF: pf, MemoryTotalBytes: 24 << 30, Healthy: true},
+	}
+	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{GPUs: cards}); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := createDeployment(st, &store.Deployment{Name: "native-vf", NodeID: node.ID, State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, card := range cards {
+		indices := []int{card.Index}
+		spec, err := json.Marshal(proto.InstanceDesiredState{GPUIndexes: indices, GPUIdents: []string{accelerator.CardIdent(card.UUID, card.PCIeBDF)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pins, _ := json.Marshal(indices)
+		if _, err := st.CreateInstance(&store.Instance{UUID: card.UUID, DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, GPUIndexes: string(pins), DesiredStateJSON: string(spec)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := apiHandlers{d: Deps{Store: st}}
+	rec := httptest.NewRecorder()
+	h.listDGPUs(rec, httptest.NewRequest(http.MethodGet, "/api/v1/dgpus", nil))
+	var result struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != 200 || len(result.Items) != 1 {
+		t.Fatalf("native slice inventory: %d %s", rec.Code, rec.Body.String())
+	}
+	row := result.Items[0]
+	if row["instance_uuid"] != "vf" || row["physical_function_bdf"] != pf || row["memory_limit_bytes"] != float64(24<<30) || row["memory_used_bytes"] != nil {
+		t.Fatalf("native slice: %v", row)
+	}
+}

@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { formatGPUCapacity } from "../../gpuMemory";
 import type { GPU } from "../../api";
 import { gpuStateReason } from "../../components/GPUHealth";
 import { cardKey, cardOrdinal } from "../../nodes/cardIdentity";
@@ -16,11 +17,25 @@ export function gpuSelectOptions(gpus: GPU[] | undefined, tc: TFunction, context
   return (gpus ?? []).map((gpu) => {
     const pickable = gpuPickable(gpu, context);
     const reason = pickable ? gpuResourceHint(gpu, context)?.text : gpuStateReason(tc, gpu);
-    const base = `GPU ${cardOrdinal(gpu)} · ${gpu.name}`;
+    const label = `GPU ${cardOrdinal(gpu)} · ${gpu.name}`;
+    const base = gpu.physical_function_bdf ? `${label} · PF ${gpu.physical_function_bdf}` : label;
     return {
       value: pickable || (context && gpu.index >= 0) ? gpu.index : cardKey(gpu),
       label: reason ? `${base} · ${reason}` : base,
       disabled: !pickable && !context?.selected?.includes(gpu.index),
     };
+  });
+}
+
+
+// An SR-IOV VF already has a fixed hardware limit. The software quota
+// editor only applies to devices that can be subdivided by the runtime.
+export function nativeSliceLabel(cards: GPU[] | undefined, selected: number[] | undefined, t: TFunction): string | undefined {
+  if (selected?.length !== 1) return undefined;
+  const card = cards?.find((gpu) => gpu.index === selected[0]);
+  if (!card?.physical_function_bdf) return undefined;
+  return t("resource.nativeVF", {
+    capacity: formatGPUCapacity(card, (bytes) => `${bytes / 1024 ** 3} GiB`),
+    parent: card.physical_function_bdf,
   });
 }

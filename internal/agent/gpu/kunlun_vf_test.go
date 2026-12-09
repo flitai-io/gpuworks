@@ -68,7 +68,7 @@ func TestKunlunDockerVFPool(t *testing.T) {
 				card := cards[i]
 				r := grant("docker", 1, i)
 				path := fmt.Sprintf("/dev/xpu%d", i)
-				if !card.Healthy || card.Name != kunlunOAMVF || card.MemoryTotalBytes != (96<<30)/int64(count) || r.UnsupportedReason != "" ||
+				if !card.Healthy || card.Name != kunlunOAMVF || card.PhysicalFunctionBDF != pf || card.MemoryTotalBytes != (96<<30)/int64(count) || r.UnsupportedReason != "" ||
 					len(r.Grant.Devices) != 2 || r.Grant.Devices[0].Path != path || r.Grant.Devices[1].Path != "/dev/xpuctrl" ||
 					!slices.Contains(r.Grant.Replaces.Devices, "/dev/xpu0") || r.Env["GPUWORKS_XPU_VF_BDF"] != card.PCIeBDF || r.Env["GPUWORKS_XPU_VF_BYTES"] != strconv.FormatInt(card.MemoryTotalBytes, 10) {
 					t.Fatalf("VF %d: %+v grant %+v", i, card, r)

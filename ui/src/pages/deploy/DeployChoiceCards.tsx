@@ -68,6 +68,7 @@ export function GPUGrid({
                     // Which card the number is: a mixed node's cards differ
                     // in model and memory, and the button shows only its index.
                     t("workbench.gpu.cardFacts", { name: gpu.name.replace(/^NVIDIA\s+/i, ""), memory: formatGPUCapacity(gpu, (bytes) => (bytes / 1024 ** 3).toFixed(0)) }),
+                    gpu.physical_function_bdf && `PF ${gpu.physical_function_bdf}`,
                     health && t("workbench.gpu.degradedHealth", { health }),
                     hint?.text,
                   ].filter(Boolean).join(" · ")

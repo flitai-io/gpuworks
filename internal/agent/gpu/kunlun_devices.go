@@ -81,10 +81,11 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		// the PCI identity and character-device checks below still apply.
 		name := strings.TrimSpace(c.Name)
 		p800 := strings.EqualFold(name, "P800 PCIe") || strings.EqualFold(name, "P800 OAM")
-		vf, err := p.kunlunVF(c, inv)
+		parent, err := p.kunlunVFParent(c, inv)
 		if err != nil {
 			return fail(err.Error())
 		}
+		vf := parent != ""
 		if vf {
 			if driver != "docker" || len(indexes) != 1 || nodes > 1 {
 				return fail("P800 OAM VF requires one locally allocated VF on Docker")
@@ -103,7 +104,7 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		if !had {
 			return fail("Kunlun injection requires a successful probe baseline")
 		}
-		if old.Ownership == accelerator.CardHeldElsewhere || old.UUID != c.UUID || old.PCIeBDF != c.BDF || (old.Name == kunlunOAMVF) != vf ||
+		if old.Ownership == accelerator.CardHeldElsewhere || old.UUID != c.UUID || old.PCIeBDF != c.BDF || old.PhysicalFunctionBDF != parent || (old.Name == kunlunOAMVF) != vf ||
 			(vf && (!old.Healthy || old.MemoryTotalBytes != kunlunMemoryBytes(c.Total))) {
 			return fail("Kunlun device identity changed since probe")
 		}

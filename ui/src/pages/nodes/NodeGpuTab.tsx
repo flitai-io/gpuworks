@@ -36,6 +36,7 @@ export default function NodeGpuTab({
 }) {
   const { t } = useTranslation("nodes");
   const gpus = node.gpus;
+  const hasNativeSlices = gpus.some((gpu) => gpu.physical_function_bdf);
   const telemetry = useGpuTelemetry(node.uuid, gpus);
   const numbered = gpus.some((gpu) => gpu.index >= 0);
 
@@ -58,7 +59,8 @@ export default function NodeGpuTab({
                   {count > 1 && <Typography.Text type="secondary">{t("accelerators.capabilityCards", { count })}</Typography.Text>}
                 </Space>
               ))}
-              {!node.partition_capabilities?.length && (
+              {hasNativeSlices && <Typography.Text>{t("accelerators.field.nativeVF")}</Typography.Text>}
+              {!hasNativeSlices && !node.partition_capabilities?.length && (
                 <Typography.Text type="secondary">{t("detail.partitioningCapabilityEmpty")}</Typography.Text>
               )}
             </Space>
@@ -238,15 +240,14 @@ function GpuExtra({ node, gpu, snapshot, onUpdated }: { node: Node; gpu: GPU; sn
       <div>
         <dt>{t("accelerators.column.partitioning")}</dt>
         <dd>
+          {gpu.physical_function_bdf && t("accelerators.field.nativeVFParent", { parent: gpu.physical_function_bdf })}
           {gpu.partition_capabilities?.length ? (
             <Space direction="vertical" size={2}>
               {gpu.partition_capabilities.map((capability) => (
                 <PartitionCapability key={capability.backend} capability={capability} compact />
               ))}
             </Space>
-          ) : (
-            "—"
-          )}
+          ) : (gpu.physical_function_bdf ? null : "—")}
         </dd>
       </div>
       <div>

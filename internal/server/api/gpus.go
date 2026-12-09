@@ -197,7 +197,14 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 			for instanceIndex := range allocations[gpuIndex].Instances {
 				instance := &allocations[gpuIndex].Instances[instanceIndex]
 				var spec proto.InstanceDesiredState
-				if json.Unmarshal([]byte(instance.DesiredStateJSON), &spec) != nil || spec.VRAMLimitBytes <= 0 {
+				if json.Unmarshal([]byte(instance.DesiredStateJSON), &spec) != nil {
+					continue
+				}
+				// A preconfigured VF is reserved as a whole device. Bind its
+				// hardware limit to the allocated identity, not a recycled index.
+				native := gpu.PhysicalFunctionBDF != "" && len(spec.GPUIdents) == 1 &&
+					spec.GPUIdents[0] == accelerator.CardIdent(gpu.UUID, gpu.PCIeBDF)
+				if !native && spec.VRAMLimitBytes <= 0 {
 					continue
 				}
 				row := dto.DGPU{
@@ -207,9 +214,16 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 				}
 				if dep := deployment(instance.DeploymentID); dep != nil {
 					row.DeploymentName = dep.Name
-					if dep.VRAMLimitBytes > 0 && dep.VRAMLimitBytes != spec.VRAMLimitBytes {
+					if !native && dep.VRAMLimitBytes > 0 && dep.VRAMLimitBytes != spec.VRAMLimitBytes {
 						row.PendingLimit = dep.VRAMLimitBytes
 					}
+				}
+				if native {
+					row.PhysicalFunctionBDF = gpu.PhysicalFunctionBDF
+					row.MemoryLimit = gpu.MemoryTotal
+					row.MemoryUsedUnsupported, row.SMUtilUnsupported = true, true
+					out.dgpu.Items = append(out.dgpu.Items, row)
+					continue
 				}
 				memory, compute := sliceUsage(&spec)
 				row.MemoryUsedUnsupported, row.SMUtilUnsupported = !memory, !compute
@@ -249,7 +263,8 @@ func physicalGPU(node *store.Node, partitionReports partitioncap.Reports, gpu *s
 		ArchFamily: arch.Family, ArchID: arch.ID, ComputeCapability: gpu.ComputeCapability,
 		MemoryCapacityKnown: gpuMemoryCapacityKnown(gpu.MemoryTotal),
 		MemoryTotalBytes:    gpu.MemoryTotal, PowerLimitWatts: gpu.PowerLimitWatts, PCIeBDF: gpu.PCIeBDF,
-		NUMANode: gpu.NUMANode, PartitionCapabilities: partitionReports.ForGPU(gpu),
+		PhysicalFunctionBDF: gpu.PhysicalFunctionBDF,
+		NUMANode:            gpu.NUMANode, PartitionCapabilities: partitionReports.ForGPU(gpu),
 		Ownership: gpu.Ownership, ForeignProcesses: gpu.ForeignUse(),
 		SchedulingStopped: gpu.SchedulingStopped, SchedulingAllowed: gpu.SchedulingAllowedAt != nil,
 		SchedulingActions: gpu.SchedulingActions(),

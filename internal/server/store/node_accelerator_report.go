@@ -164,21 +164,22 @@ func newCardRow(nodeID uint, ident string, g proto.GPUInfo) GPU {
 	// The model name is stored normalized and the architecture as raw
 	// facts only (GPU's doc); an old agent's arch_family is not read.
 	row := GPU{
-		NodeID:            nodeID,
-		Ident:             ident,
-		Index:             g.Index,
-		UUID:              g.UUID,
-		Name:              accelerator.NormalizeGPUName(g.Name),
-		ComputeCapability: g.ComputeCapability,
-		Vendor:            g.Vendor,
-		ArchID:            accelerator.StoredArchID(g.Vendor, g.ArchID, g.ComputeCapability),
-		MemoryTotal:       g.MemoryTotalBytes,
-		PowerLimitWatts:   g.PowerLimitWatts,
-		PCIeBDF:           g.PCIeBDF,
-		NUMANode:          g.NUMANode,
-		MIGEnabled:        g.MIGEnabled,
-		Ownership:         g.Ownership,
-		ForeignProcesses:  encodeCardProcesses(g.ForeignProcesses),
+		NodeID:              nodeID,
+		Ident:               ident,
+		Index:               g.Index,
+		UUID:                g.UUID,
+		Name:                accelerator.NormalizeGPUName(g.Name),
+		ComputeCapability:   g.ComputeCapability,
+		Vendor:              g.Vendor,
+		ArchID:              accelerator.StoredArchID(g.Vendor, g.ArchID, g.ComputeCapability),
+		MemoryTotal:         g.MemoryTotalBytes,
+		PowerLimitWatts:     g.PowerLimitWatts,
+		PCIeBDF:             g.PCIeBDF,
+		PhysicalFunctionBDF: g.PhysicalFunctionBDF,
+		NUMANode:            g.NUMANode,
+		MIGEnabled:          g.MIGEnabled,
+		Ownership:           g.Ownership,
+		ForeignProcesses:    encodeCardProcesses(g.ForeignProcesses),
 		// The report's Healthy boolean is read here and nowhere else: an
 		// agent predating health levels states only that, and this is
 		// where it becomes the level every reader uses.
@@ -195,7 +196,7 @@ func newCardRow(nodeID uint, ident string, g proto.GPUInfo) GPU {
 // again — TestAnUpdateWritesEveryFieldAReportFills is the guard.
 var cardRowColumns = []string{
 	"NodeID", "Ident", "Index", "UUID", "Name", "ComputeCapability",
-	"Vendor", "ArchID", "MemoryTotal", "PowerLimitWatts", "PCIeBDF", "NUMANode",
+	"Vendor", "ArchID", "MemoryTotal", "PowerLimitWatts", "PCIeBDF", "PhysicalFunctionBDF", "NUMANode",
 	"MIGEnabled", "Ownership", "ForeignProcesses",
 	"HealthStatus", "HealthCode", "HealthMessage",
 }

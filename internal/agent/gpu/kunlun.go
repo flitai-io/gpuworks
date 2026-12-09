@@ -253,14 +253,15 @@ func (p *KunlunProber) list(ctx context.Context) ([]proto.GPUInfo, error) {
 			evidence = append(evidence, accelerator.HealthField{Name: "attached_xpus", Value: strconv.Itoa(inv.Attached)}, accelerator.HealthField{Name: "inventory_rows", Value: strconv.Itoa(len(inv.Cards))})
 		}
 		if c.invalid == "" {
-			vf, err := p.kunlunVF(c, inv)
+			parent, err := p.kunlunVFParent(c, inv)
 			switch {
 			case err == errKunlunSplitPF:
 				g.Ownership = accelerator.CardHeldElsewhere
 			case err != nil:
 				code = accelerator.HealthInventoryInvalid
 				evidence = append(evidence, accelerator.HealthField{Name: "sriov", Value: err.Error()})
-			case vf:
+			case parent != "":
+				g.PhysicalFunctionBDF = parent
 				g.Name = kunlunOAMVF
 				g.ArchID = "kl3"
 			}

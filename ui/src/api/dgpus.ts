@@ -1,6 +1,7 @@
 import type { Deployment } from "./deployments";
 
 export interface DGPU {
+  physical_function_bdf?: string;
   instance_uuid: string;
   deployment_id: number;
   deployment_name?: string;

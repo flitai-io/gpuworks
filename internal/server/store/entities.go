@@ -383,17 +383,18 @@ type GPU struct {
 	// Ownership is empty for a card this node may use, otherwise why not
 	// (accelerator.Card*). A card owned elsewhere is stored so an operator
 	// sees the hardware that is there, and is never scheduled.
-	Ownership         string `gorm:"size:16"`
-	UUID              string `gorm:"size:64;index"`
-	Name              string `gorm:"size:128"`
-	ComputeCapability string `gorm:"size:16"`
-	Vendor            string `gorm:"size:32;index"`
-	ArchID            string `gorm:"size:32"`
-	MemoryTotal       int64
-	PowerLimitWatts   float64
-	PCIeBDF           string `gorm:"size:32"`
-	NUMANode          int
-	MIGEnabled        bool
+	Ownership           string `gorm:"size:16"`
+	UUID                string `gorm:"size:64;index"`
+	Name                string `gorm:"size:128"`
+	ComputeCapability   string `gorm:"size:16"`
+	Vendor              string `gorm:"size:32;index"`
+	ArchID              string `gorm:"size:32"`
+	MemoryTotal         int64
+	PowerLimitWatts     float64
+	PCIeBDF             string `gorm:"size:32"`
+	PhysicalFunctionBDF string `gorm:"size:32"`
+	NUMANode            int
+	MIGEnabled          bool
 	// ForeignProcesses is the JSON []proto.CardProcess of the compute
 	// processes outside the platform that hold this card, for showing who
 	// holds it; "" when nobody does (encodeCardProcesses), which is all
