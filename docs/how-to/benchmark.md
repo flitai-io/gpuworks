@@ -29,7 +29,7 @@
    纯文本行和 `prompt` 行转换后会变大很多，转换后超过评测能接受的大小时，导入就会提示 `BENCHMARK_DATASET_TOO_LARGE`（给出样本数和字节数），请减少样本数后重新导入。
    使用随机定长或 Agentic 数据集必须提供可加载的 tokenizer。**自动**依次尝试：推理服务自己的分词接口
    （经网关是 `/v1/tokenize`、`/v1/detokenize`，由 server 发压的托管部署评测经控制台试验场的同名路由，规则相同；直连实例或外部端点时先找 `/v1` 下、再找根路径，vLLM 只在根路径提供；vLLM、SGLang 提供，部署默认开启；用引擎的分词器采样，长度与引擎计数一致，任何 tokenizer 格式都适用），
-   目标机上已有的 `tokenizer.json` 或 `tiktoken.model`，随后使用模板明确声明的 Tokenizer 仓库；未声明时使用权重仓库。
+   目标机上的词表，依次尝试根目录的 `tokenizer.json`、`tiktoken.model` 和子目录中的 `tokenizer/tokenizer.json`。随后使用模板明确声明的 Tokenizer 仓库；未声明时使用权重仓库及其 revision。仓库内也按同一文件顺序查找。
    GGUF 权重仓库可能不含独立 Tokenizer 文件；例如 Strata 模板通过固定版本的 `api.tokenizer_ref` 指向基础模型的 Tokenizer。
    评测保存解析后的引用；手动指定的来源不会被模板覆盖。外部端点的**自动**只用端点自己的分词接口。
    也可以只用**推理服务 (de)tokenize 接口**（不可用时在推理前终止，不改用其他来源）、指定模型仓库（填 `org/repo`），
