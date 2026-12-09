@@ -15,5 +15,7 @@ NVIDIA SGLang Mooncake CUDA IPC needs each P/D container to open the other role'
 5. NVLink mode requires the host IPC and PID namespaces. The [ADR 0129](0129-container-host-access-refused-by-default.md) security setting governs both, and evaluation reports them separately. Cross-host RDMA uses the host RDMA compute network without sharing GPU groups.
 
 <!-- translation-source-sha256: d0da6e14d1a6c5bada7ea25b1950f9a3e72ab0bfd415a871af96b68b1e7648df # ADR 0136: Single-host Mooncake NVLink uses a GPU group exclusive to the deployment -->
+
 <!-- translation-source-sha256: 0c0b6788a464bb0bdc5ff9b8b7162c52c3975b85ac6055827351b987b030dfc8 ## Context -->
+
 <!-- translation-source-sha256: 227a14b5fe40bf93ebd9a8779dd0dbb99527da5a744c7701da7d390d549f2d56 ## Decision -->
