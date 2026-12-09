@@ -11,10 +11,11 @@ import (
 )
 
 type templateHardware struct {
-	NodeID    uint
-	GPU       chipmatch.GPU
-	HBMBytes  int64
-	CardCount int
+	NodeID       uint
+	GPU          chipmatch.GPU
+	HBMBytes     int64
+	CardCount    int
+	Alternatives []chipmatch.GPU
 }
 
 func nodeTemplateHardware(node *store.Node, req *dto.DeployRequest) templateHardware {
@@ -33,6 +34,14 @@ func nodeTemplateHardware(node *store.Node, req *dto.DeployRequest) templateHard
 	first := owned[0]
 	hardware := templateHardware{NodeID: node.ID, GPU: chipmatch.ReportedGPU(first.Name, first.Vendor, first.ArchID, first.ComputeCapability), HBMBytes: first.MemoryTotal}
 	for _, gpu := range owned {
+		// With an explicitly named spec and no pin, matching can use any
+		// eligible chip. Placement still validates each allocated device.
+		if req.TemplateSpecName != "" && len(req.Placement.Pinned()) == 0 && gpu.CanTakeWork() {
+			chip := chipmatch.ReportedGPU(gpu.Name, gpu.Vendor, gpu.ArchID, gpu.ComputeCapability)
+			if chip != hardware.GPU && !slices.Contains(hardware.Alternatives, chip) {
+				hardware.Alternatives = append(hardware.Alternatives, chip)
+			}
+		}
 		if !gpu.CanTakeWork() || !strings.EqualFold(gpu.Name, first.Name) {
 			continue
 		}
