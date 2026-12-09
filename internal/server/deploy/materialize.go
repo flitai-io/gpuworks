@@ -38,6 +38,7 @@ const (
 
 // MaterializeInput is everything a launch configuration can be stated in.
 type MaterializeInput struct {
+	Image  string // effective runner reference, when known at creation
 	Engine string
 	// Command is the final command context for a new request. Nil keeps legacy
 	// callers that have no entrypoint information from making a dialect claim.
@@ -299,6 +300,10 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 	}
 	if !legacy && in.Base == nil {
 		applyDictionaryDefaults(params, unset, engineDecides, values)
+		if engine.Name() == EngineVLLM && in.Command != nil && in.Command.InterpretEngineDialect &&
+			kunlunRunner(in.Image, "xre5.0.21.46-vllm0.25.1-r1", "sha256:33d94768ff9a895bdc8874cae09940aede1b0e88218e52ed52231b8f86a91beb") {
+			applyKunlunR1Defaults(in, unset, values)
+		}
 	}
 
 	encoded, err := json.Marshal(values)

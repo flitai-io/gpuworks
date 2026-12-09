@@ -2,11 +2,9 @@ package planning
 
 import (
 	"context"
-	"fmt"
-	"path"
-	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
@@ -25,6 +23,11 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 	vendor := gpu.Vendor
 	if vendor == "" {
 		vendor = req.Node.GPUVendor
+	}
+	// This check depends only on the selected loader and degrees. A symbolic
+	// preview can know both before it knows the checkpoint size.
+	if err := req.Selection.CheckPLEParallelism(req.Engine, req.Source.Image, parallel.TP, parallel.PP); err != nil {
+		return plan, err
 	}
 	plan.Profile, err = deploy.ProfileForTarget(req.Engine, vendor)
 	if err != nil {
@@ -50,11 +53,6 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 	plan.Resolved, plan.Warnings, err = deploy.ResolveLaunchWithWarnings(plan.LaunchInput)
 	if err != nil || unresolved {
 		return plan, err
-	}
-	// A site can still have the previous PP trial imported, or an existing
-	// deployment can carry its snapshot after the catalog no longer offers it.
-	if req.usesKunlunQwen4FP8R2() && (parallel.Normalized().PP > 1 || parallel.Normalized().TP > 1) {
-		return plan, fmt.Errorf("Qwen4 FP8 on XRE r2 requires TP1 and PP1: the N-gram PLE embedding cannot be sharded; select one GPU")
 	}
 	resolver := req.Selection.PlacementResolver()
 	if resolver == "" {
@@ -85,7 +83,7 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 		return plan, err
 	}
 	if result.Reason != "" {
-		return plan, fmt.Errorf("effective launch topology rejected by template: %s", result.Reason)
+		return plan, messages.NewProductError(messages.ErrorLaunchTopologyRejected, "effective launch topology rejected by template: "+result.Reason, map[string]any{"reason": result.Reason})
 	}
 	// The engine topology validator already checked the allocated world size.
 	// Compare the logical degrees here: DP-attention replicas share TP cards,
@@ -96,16 +94,7 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 		return plan, err
 	}
 	if effective != expected {
-		return plan, fmt.Errorf("effective launch topology does not match placement: set parallelism in the placement fields")
+		return plan, messages.NewProductError(messages.ErrorLaunchTopologyMismatch, "effective launch topology does not match placement", map[string]any{"tp": expected.TP, "pp": expected.PP, "dp": expected.DP, "nnodes": expected.NNodes})
 	}
 	return plan, nil
-}
-
-// This runner's FP8 PLE loader and N-gram worker require TP1 and PP1.
-// Match the selected runtime image so a future runner can qualify independently.
-func (req LaunchRequest) usesKunlunQwen4FP8R2() bool {
-	ref, _, _ := strings.Cut(req.Source.Image, "@")
-	return req.Engine == deploy.EngineVLLM &&
-		path.Base(ref) == "gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2" &&
-		req.Selection.ModelID == "qwen/qwen4-35b-a3b" && req.Selection.Quantization == "fp8"
 }

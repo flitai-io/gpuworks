@@ -35,7 +35,7 @@ func launchStartupEstimate(req LaunchRequest, launch deploy.ResolvedLaunch) *pro
 	}
 	// The r2 FP8 PLE loader converts weights during startup. The generic
 	// sequential-read reference substantially understates that phase.
-	if req.usesKunlunQwen4FP8R2() {
+	if req.Selection.UsesKunlunFP8PLE(req.Engine, req.Source.Image) {
 		out.Method = "unsupported"
 		return out
 	}

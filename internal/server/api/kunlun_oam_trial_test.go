@@ -490,25 +490,39 @@ func TestOAMTrialRejectsGlobalRailMissingOnFollower(t *testing.T) {
 // A site may re-import its old pipeline profile even after an upgrade.
 func TestOAMQwen4R2RefusesImportedPipeline(t *testing.T) {
 	const name = "site-qwen4-old-pipeline"
-	r, req := oamTrial(t, "qwen4-35b-a3b", name, 1, 2, 1, 2, func(src []byte) []byte {
-		src = bytes.Replace(src, []byte("fp8-vllm-kunlun-oam-qwen4-single-card"), []byte(name), 1)
-		return bytes.Replace(src, []byte("cards != 1 or gpu.pipeline_parallel != 1"), []byte("cards != 2 or gpu.pipeline_parallel != 2"), 1)
-	})
-	req["template_spec_source"] = "user"
-	body, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := r.do("POST", "/api/v1/evaluate", body)
-	var result dto.EvaluateResponse
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.OK || !strings.Contains(rec.Body.String(), "PLE") {
-		t.Fatalf("preview %d: %s", rec.Code, rec.Body.String())
-	}
-	rec = r.do("POST", "/api/v1/deployments", body)
-	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "PLE") {
-		t.Fatalf("create %d: %s", rec.Code, rec.Body.String())
-	}
-	if deps, err := r.store.ListDeployments(); err != nil || len(deps) != 0 {
-		t.Fatalf("saved %d deployments: %v", len(deps), err)
+	for _, tc := range []struct{ image, weight string }{
+		{"mirror.example/engine@sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0", "0"},
+		{"mirror.example/renamed:field", "60183664954"},
+	} {
+		t.Run(tc.image, func(t *testing.T) {
+			r, req := oamTrial(t, "qwen4-35b-a3b", name, 1, 2, 1, 2, func(src []byte) []byte {
+				src = bytes.ReplaceAll(src, []byte("swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2"), []byte(tc.image))
+				if tc.weight == "0" {
+					// This site only retained the manifest digest.
+					src = bytes.ReplaceAll(src, []byte("GPUWORKS_QWEN4_BLOCK_FP16: '1'"), []byte("UNRELATED_ENV: '1'"))
+				}
+				src = bytes.ReplaceAll(src, []byte("weight_bytes: 60183664954"), []byte("weight_bytes: "+tc.weight))
+				src = bytes.Replace(src, []byte("fp8-vllm-kunlun-oam-qwen4-single-card"), []byte(name), 1)
+				return bytes.Replace(src, []byte("cards != 1 or gpu.pipeline_parallel != 1"), []byte("cards != 2 or gpu.pipeline_parallel != 2"), 1)
+			})
+			req["template_spec_source"] = "user"
+			body, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := r.do("POST", "/api/v1/evaluate", body)
+			var result dto.EvaluateResponse
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.OK || len(result.Errors) != 1 || result.Errors[0].Code != messages.ErrorKunlunPLEParallelism || result.Errors[0].Params["pp"] != float64(2) || result.Errors[0].Params["tp"] != float64(1) {
+				t.Fatalf("preview %d: %s", rec.Code, rec.Body.String())
+			}
+			rec = r.do("POST", "/api/v1/deployments", body)
+			code, params := errorBody(t, rec.Body.String())
+			if rec.Code != 400 || code != messages.ErrorKunlunPLEParallelism || params["tp"] != float64(1) || params["pp"] != float64(2) {
+				t.Fatalf("create %d: %s", rec.Code, rec.Body.String())
+			}
+			if deps, err := r.store.ListDeployments(); err != nil || len(deps) != 0 {
+				t.Fatalf("saved %d deployments: %v", len(deps), err)
+			}
+		})
 	}
 }
