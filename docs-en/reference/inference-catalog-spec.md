@@ -454,7 +454,7 @@ placement:
 ```
 
 - You must define `resolve(gpu)`. `gpu` is a struct with `count`, `vendor`, `names`,
-  `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, and `nnodes`.
+  `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, `nnodes`, `tensor_parallel`, `pipeline_parallel`, and `data_parallel`.
 - `gpu` describes the cards **one node** gives the instance. A multi-node instance calls the resolver
   once per rank, node by node, and each call sees only that node's cards: with two nodes contributing one card
   each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
@@ -900,7 +900,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
 
-<!-- translation-source-sha256: 154c18d69571b90055fd4055d7a9e700b5b05cbb94bcabd052dbf04df3e591c0 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: 3157a06053b4e7dde0574864d96aa3851dd7975edae80c0fa93428a4ceb5fffe ## placement: Starlark Topology Derivation -->
 
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 

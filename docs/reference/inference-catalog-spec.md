@@ -456,7 +456,7 @@ placement:
 ```
 
 - 必须定义 `resolve(gpu)`。`gpu` 是结构体：`count`、`vendor`、`names`、
-  `memories_gib`、`min_memory_gib`、`indexes`、`automatic`、`nnodes`。
+  `memories_gib`、`min_memory_gib`、`indexes`、`automatic`、`nnodes`、`tensor_parallel`、`pipeline_parallel`、`data_parallel`。
 - `gpu` 描述的是**一个节点**分给本实例的卡。多机实例按 rank 逐节点调用 resolver，每次只看到
   该节点的卡：两个节点各出一张卡时，每个 rank 的 `gpu.count` 都是 1。`gpu.nnodes` 是整个实例
   跨的节点数（单机为 1）。约束针对整个实例的档位要一并判断它，例如只能单卡运行的档位写
