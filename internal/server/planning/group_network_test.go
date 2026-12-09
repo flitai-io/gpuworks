@@ -175,7 +175,7 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 	}
 }
 
-func TestGroupNetworkUsesLegacyDeviceFailure(t *testing.T) {
+func TestGroupNetworkUsesObservedDeviceFailure(t *testing.T) {
 	nodes := []store.Node{{ID: 1, UUID: "a", GPUVendor: "kunlunxin"}, {ID: 2, UUID: "b", GPUVendor: "kunlunxin"}}
 	group := networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"rdma0:1"}, 2: {"rdma0:1"}})
 	for id, rank := range group.Ranks {
@@ -183,7 +183,7 @@ func TestGroupNetworkUsesLegacyDeviceFailure(t *testing.T) {
 		group.Ranks[id] = rank
 	}
 	for _, tc := range []struct{ inventory, code string }{
-		{`{}`, ""}, {`{"kunlun_xdr_ready":false}`, messages.ErrorRankTransportDevice},
+		{`{}`, ""}, {`{"cross_host_devices":{"/dev/xdrdrv":true}}`, ""},
 		{`{"cross_host_devices":{"/dev/xdrdrv":false}}`, messages.ErrorRankTransportDevice},
 	} {
 		nodes[1].NetworkInventory = tc.inventory
