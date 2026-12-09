@@ -18,7 +18,7 @@ func SyncFieldInferenceCatalog(st *store.Store, cache *packages.Store) error {
 	if err := SyncInferenceCatalog(st); err != nil {
 		return err
 	}
-	for _, dir := range []string{"kunlun-oam-qwen06/catalog", "kunlun-oam-flash-256k/catalog"} {
+	for _, dir := range []string{"kunlun-oam-qwen06/catalog", "kunlun-oam-flash-256k/catalog", "kunlun-oam-docker-vf/catalog"} {
 		root, err := fs.Sub(fieldtemplates.OAM, dir)
 		if err != nil {
 			return err
@@ -41,6 +41,10 @@ func SyncFieldInferenceCatalog(st *store.Store, cache *packages.Store) error {
 		for _, model := range models {
 			model.PackageDigest = digest
 			for _, spec := range model.Specs {
+				// The 48 GiB diagnostic profile remains available by explicit import.
+				if dir == "kunlun-oam-docker-vf/catalog" && spec.Name != "bf16-vllm-kunlun-oam-docker-vf24-r2" {
+					continue
+				}
 				candidate := model
 				candidate.Specs = []store.InferenceSpecRow{spec}
 				err := st.ImportUserInferenceCatalog([]store.InferenceModel{candidate}, false)

@@ -192,7 +192,7 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 	}
 
 	profiles := map[string][]string{
-		"qwen/qwen3-0.6b":         {"bf16-vllm-kunlun-oam-qwen06-single-host", "bf16-vllm-kunlun-oam-qwen06-two-host"},
+		"qwen/qwen3-0.6b":         {"bf16-vllm-kunlun-oam-qwen06-single-host", "bf16-vllm-kunlun-oam-qwen06-two-host", "bf16-vllm-kunlun-oam-docker-vf24-r2"},
 		"qwen/qwen3.8-flash-next": {"bf16-vllm-kunlun-oam-tp8-piecewise-r2", "kunlun-oam-tp8-dense-mtp3-256k", "kunlun-oam-tp8-dense-mtp3-256k-two-host"},
 		"zai-org/glm-5.3-flash":   {"kunlun-oam-tp8-moe-w8a8-mtp4-256k", "kunlun-oam-tp8-moe-w8a8-mtp4-256k-two-host"},
 	}

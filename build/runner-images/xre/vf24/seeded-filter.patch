@@ -1,0 +1,18 @@
+--- a/vllm_kunlun/v1/sample/ops/topk_topp_sampler.py
++++ b/vllm_kunlun/v1/sample/ops/topk_topp_sampler.py
+@@ -45,7 +45,14 @@
+ 
+         The logits tensor may be updated in-place.
+         """
+-        logits = self.apply_top_k_top_p(logits, k, p)
++        if (generators and k is not None and p is not None
++                and os.environ.get("GPUWORKS_XPU_PROFILE_GIB") == "24"
++                and os.environ.get("GPUWORKS_XPU_VF_BDF")):
++            logger.info_once("VF24 experiment: applying seeded top-k/top-p filter on CPU")
++            device = logits.device
++            logits = self.apply_top_k_top_p(logits.cpu(), k.cpu(), p.cpu()).to(device)
++        else:
++            logits = self.apply_top_k_top_p(logits, k, p)
+         logits_to_return = None
+         if self.logprobs_mode == "processed_logits":
+             logits_to_return = logits
