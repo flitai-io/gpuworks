@@ -19,7 +19,9 @@ When the key itself is valid but the account it belongs to is disabled, the answ
 
 When a request presents a key but the server cannot read the key's record right now (for example, while the control-plane database changes leader), the key's validity cannot be decided, so the answer is not 401 but 503 with `Retry-After: 2`: code `SERVICE_UNAVAILABLE` on gateway routes and `service_unavailable` on Files and Batches. Keep the key and send the request again later; the cause is in the server log (`proxy could not check the API key`, one line per about 10 seconds of the same failure).
 
-`GET /v1/models` lists the served names the gateway can route right now (read from the gateway's event-driven route table, not the database): active deployments only, each served name once, in name order; only the deployments of the key's tenant (the default tenant for anonymous access without a key), and a scoped key sees only the served names of deployments it may call. Requests are routed only to deployments of the key's tenant as well: another tenant's served name does not exist for the key. A deployment just created or stopped appears or disappears once the route table rebuilds: at most about 0.5 s after the deployment's event, and every 2 s regardless.
+`GET /v1/models` lists the served names the gateway can route right now (the served names come from the gateway's event-driven route table, not the deployment rows): active deployments only, each served name once, in name order; only the deployments of the key's tenant (the default tenant for anonymous access without a key), and a scoped key sees only the served names of deployments it may call. Requests are routed only to deployments of the key's tenant as well: another tenant's served name does not exist for the key. A deployment just created or stopped appears or disappears once the route table rebuilds: at most about 0.5 s after the deployment's event, and every 2 s regardless.
+
+Besides `id`, `object` and `owned_by`, every entry carries the two capabilities that model itself declares: `context_length` (its context length, in tokens) and `input_modalities` (the inputs it declares it takes, for example `["text","image"]`), so an upstream gateway routing through this one can state them to its own clients. Both are read from the models table and cached per model id for 30 s, invalidated by the model topic's generation when a declaration changes; no deployment row is read, so polling this list still reads no deployment. A fact the model does not declare leaves its field out instead of standing in a zero — a model registered from a repository without a config.json has no `context_length`.
 
 ## Supported Operations
 
@@ -329,7 +331,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
 
-<!-- translation-source-sha256: 1e59f18e5fa0e5ae8dff2072373e5d48532847280bb82cd5ef277a8e3bc7f40d ## Authentication -->
+<!-- translation-source-sha256: de41814be15353eb0a0de48941d9da341a2ad3672d616433b8438614b778def0 ## Authentication -->
 
 <!-- translation-source-sha256: b59a2230b66f0d92b0ed852698b861d987f0dc947a92f06be43e5b89863fc1c7 ## Supported Operations -->
 
