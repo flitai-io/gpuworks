@@ -127,7 +127,7 @@ func TestPinnedAndEchoedCardPreviewAgreesWithCreateAcrossVendors(t *testing.T) {
 					t.Fatalf("preview: %d %+v", rec.Code, preview.Errors)
 				}
 				rec = httptest.NewRecorder()
-				h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+				h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 				if rec.Code != 201 {
 					t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
 				}
