@@ -27,7 +27,6 @@ export function gpuSelectOptions(gpus: GPU[] | undefined, tc: TFunction, context
   });
 }
 
-
 // An SR-IOV VF already has a fixed hardware limit. The software quota
 // editor only applies to devices that can be subdivided by the runtime.
 export function nativeSliceLabel(cards: GPU[] | undefined, selected: number[] | undefined, t: TFunction): string | undefined {

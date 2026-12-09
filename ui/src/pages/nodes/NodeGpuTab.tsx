@@ -59,7 +59,7 @@ export default function NodeGpuTab({
                   {count > 1 && <Typography.Text type="secondary">{t("accelerators.capabilityCards", { count })}</Typography.Text>}
                 </Space>
               ))}
-              {hasNativeSlices && <Typography.Text>{t("accelerators.field.nativeVF")}</Typography.Text>}
+              {hasNativeSlices && <span>{t("accelerators.field.nativeVF")}</span>}
               {!hasNativeSlices && !node.partition_capabilities?.length && (
                 <Typography.Text type="secondary">{t("detail.partitioningCapabilityEmpty")}</Typography.Text>
               )}
