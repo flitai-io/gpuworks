@@ -67,6 +67,10 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 				if err := json.Unmarshal(result.Body.Bytes(), &ev); err != nil || result.Code != 200 || !ev.OK || len(ev.RankCommands) != 1 || len(ev.RankCommands[0].PreStartArgv) != 3 {
 					t.Fatalf("preview: %d %.2200s", result.Code, result.Body.String())
 				}
+				contextMode, set := ev.RankCommands[0].Env["XPU_FORCE_SHARED_DEVICE_CONTEXT"]
+				if (gib == 24 && contextMode != "0") || (gib == 48 && set) {
+					t.Fatalf("%d GiB VF preview shared device context: %q (set=%t)", gib, contextMode, set)
+				}
 				if result := r.do("POST", "/api/v1/deployments", body); result.Code != 201 {
 					t.Fatalf("create: %d %.1000s", result.Code, result.Body.String())
 				}
