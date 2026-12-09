@@ -3,6 +3,9 @@ package messages
 // Node requirement product error codes: where a deployment may run, decided in
 // package planning and passed on by the api layer.
 const (
+	ErrorKunlunPLEParallelism   = "KUNLUN_PLE_PARALLELISM_UNSUPPORTED"
+	ErrorLaunchTopologyMismatch = "LAUNCH_TOPOLOGY_MISMATCH"
+	ErrorLaunchTopologyRejected = "LAUNCH_TOPOLOGY_REJECTED"
 	// ErrorNodeRequirementsInvalid: the requirements a request states cannot
 	// be stored ({detail}).
 	ErrorNodeRequirementsInvalid = "NODE_REQUIREMENTS_INVALID"

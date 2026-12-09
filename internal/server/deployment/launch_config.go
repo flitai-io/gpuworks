@@ -54,6 +54,12 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 	if err := ValidateChangedExtraArgs(engine, extra, command, stored); err != nil {
 		return deploy.Materialized{}, err
 	}
+	placement := evaluationPlacement(req)
+	if placement.TP > 1 || placement.PP > 1 {
+		if err := snapshotTemplateSelection(selection, req.Image).CheckPLEParallelism(engine, req.Image, placement.TP, placement.PP); err != nil {
+			return deploy.Materialized{}, err
+		}
+	}
 	templateArgs := selection.ExtraArgs
 	// Task intent comes from the current explicit API contract, never a model
 	// name or an architecture guess. A full command/entrypoint remains owned
@@ -71,7 +77,7 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 	}
 	out, err := deploy.Materialize(deploy.MaterializeInput{
 		Engine: engine, Command: &command, Raw: req.QuickParams, Unset: req.QuickParamsUnset, TemplateArgs: templateArgs, ExtraArgs: extra, Cards: cards,
-		EngineVersion: engineVersion, Base: quickBase,
+		EngineVersion: engineVersion, Base: quickBase, Image: req.Image,
 	})
 	if err != nil {
 		return deploy.Materialized{}, err
