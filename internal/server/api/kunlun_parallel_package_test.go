@@ -190,10 +190,16 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 					if len(eval.RankCommands) != 2 {
 						t.Fatalf("ranks=%d", len(eval.RankCommands))
 					}
-					if !strings.Contains(rec.Body.String(), `"rdma_rails":["mlx5_0:1"]`) {
-						t.Fatal("missing rdma_rails in rank command JSON")
+					var wire struct {
+						Commands []map[string]json.RawMessage `json:"rank_commands"`
+					}
+					if err := json.Unmarshal(rec.Body.Bytes(), &wire); err != nil || len(wire.Commands) != 2 {
+						t.Fatalf("rank_commands wire: %v, %v", wire, err)
 					}
 					for rank, cmd := range eval.RankCommands {
+						if string(wire.Commands[rank]["rdma_rails"]) != `["mlx5_0:1"]` {
+							t.Fatalf("rank %d rdma_rails = %s", rank, wire.Commands[rank]["rdma_rails"])
+						}
 						if !slices.Equal(cmd.GPUIndexes, tc.cards) || cmd.Env["BKCL_RDMA_NICS"] != "rdma0" || cmd.NetworkInterface != "rdma0" || !slices.Contains(cmd.RDMARails, "mlx5_0:1") {
 							t.Fatalf("rank %d: indexes=%v interface=%s rails=%v", rank, cmd.GPUIndexes, cmd.NetworkInterface, cmd.RDMARails)
 						}
