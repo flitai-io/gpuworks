@@ -44,10 +44,9 @@ specs:
   env:
     BKCL_CHECK_AW: '0'
     CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+  cpu_limit_millis: 16000
+  memory_limit_bytes: 137438953472
   docker_args:
-  - --cpus=16
-  - --memory=128g
-  - --memory-swap=128g
   - --pids-limit=1024
   placement:
     language: starlark
@@ -118,10 +117,9 @@ specs:
     MKL_NUM_THREADS: '8'
     OPENBLAS_NUM_THREADS: '8'
     TOKENIZERS_PARALLELISM: 'false'
+  cpu_limit_millis: 16000
+  memory_limit_bytes: 137438953472
   docker_args:
-  - --cpus=16
-  - --memory=128g
-  - --memory-swap=128g
   - --pids-limit=1024
   - --no-healthcheck
   assets:
