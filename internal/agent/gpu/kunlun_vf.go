@@ -43,14 +43,14 @@ func (p *KunlunProber) kunlunLinkedSlot(bdf, link string) (string, error) {
 
 // Classify the driver row for both inventory and the fresh launch grant.
 // The operator owns the pool lifetime. Starting a workload never changes a PF.
-func (p *KunlunProber) kunlunVF(c kunlunCard, inv kunlunInventory) (bool, error) {
+func (p *KunlunProber) kunlunVFParent(c kunlunCard, inv kunlunInventory) (string, error) {
 	parent, err := p.kunlunLinkedSlot(c.BDF, "physfn")
 	if !strings.EqualFold(strings.TrimSpace(c.Name), "P800 VF") {
 		if err == nil {
-			return false, fmt.Errorf("unexpected VF model %q on %s", c.Name, c.BDF)
+			return "", fmt.Errorf("unexpected VF model %q on %s", c.Name, c.BDF)
 		}
 		if !errors.Is(err, os.ErrNotExist) {
-			return false, err
+			return "", err
 		}
 		count, err := p.kunlunVFCount(c.BDF)
 		if errors.Is(err, os.ErrNotExist) {
@@ -58,18 +58,18 @@ func (p *KunlunProber) kunlunVF(c kunlunCard, inv kunlunInventory) (bool, error)
 			// counter cannot establish that this PF is available.
 			for _, row := range inv.Cards {
 				if strings.EqualFold(row.Name, "P800 VF") {
-					return false, fmt.Errorf("cannot verify SR-IOV state of %s with VFs present", c.BDF)
+					return "", fmt.Errorf("cannot verify SR-IOV state of %s with VFs present", c.BDF)
 				}
 			}
-			return false, nil // legacy whole-card host without SR-IOV controls
+			return "", nil // legacy whole-card host without SR-IOV controls
 		}
 		if count > 0 {
-			return false, errKunlunSplitPF
+			return "", errKunlunSplitPF
 		}
-		return false, err
+		return "", err
 	}
 	if err != nil {
-		return false, fmt.Errorf("cannot verify parent of %s: %w", c.BDF, err)
+		return "", fmt.Errorf("cannot verify parent of %s: %w", c.BDF, err)
 	}
 	for _, pf := range inv.Cards {
 		if pf.BDF != parent || pf.invalid != "" || !strings.EqualFold(pf.Name, "P800 OAM") ||
@@ -77,20 +77,20 @@ func (p *KunlunProber) kunlunVF(c kunlunCard, inv kunlunInventory) (bool, error)
 			continue
 		}
 		if ecc, _ := strconv.ParseUint(strings.TrimSpace(pf.ECC), 10, 64); ecc != 0 {
-			return false, fmt.Errorf("parent %s has uncorrectable ECC errors", parent)
+			return "", fmt.Errorf("parent %s has uncorrectable ECC errors", parent)
 		}
 		count, err := p.kunlunVFCount(parent)
 		if err != nil || (count != 2 && count != 4) {
-			return false, fmt.Errorf("cannot verify supported VF count on %s (count %d, error %v)", parent, count, err)
+			return "", fmt.Errorf("cannot verify supported VF count on %s (count %d, error %v)", parent, count, err)
 		}
 		return p.kunlunVFPoolMember(c, parent, count, inv)
 	}
-	return false, fmt.Errorf("cannot verify 96 GiB P800 OAM/KL3 parent %s for VF %s", parent, c.BDF)
+	return "", fmt.Errorf("cannot verify 96 GiB P800 OAM/KL3 parent %s for VF %s", parent, c.BDF)
 }
 
 // Check the requested function and any other provisioned sibling visible in
 // the inventory. A missing link is never used to identify a member by index.
-func (p *KunlunProber) kunlunVFPoolMember(c kunlunCard, parent string, count int, inv kunlunInventory) (bool, error) {
+func (p *KunlunProber) kunlunVFPoolMember(c kunlunCard, parent string, count int, inv kunlunInventory) (string, error) {
 	var requests []int64
 	found := false
 	for i := range count {
@@ -104,7 +104,7 @@ func (p *KunlunProber) kunlunVFPoolMember(c kunlunCard, parent string, count int
 			}
 			capacity := kunlunMemoryBytes(row.Total)
 			if row.invalid != "" || !strings.EqualFold(row.Name, "P800 VF") || capacity != (96<<30)/int64(count) {
-				return false, fmt.Errorf("invalid VF identity or capacity at %s on %s", slot, parent)
+				return "", fmt.Errorf("invalid VF identity or capacity at %s on %s", slot, parent)
 			}
 			requests = append(requests, capacity>>20)
 			if slot == c.BDF {
@@ -113,13 +113,13 @@ func (p *KunlunProber) kunlunVFPoolMember(c kunlunCard, parent string, count int
 		}
 	}
 	if !found {
-		return false, fmt.Errorf("VF %s missing from parent %s virtfn links", c.BDF, parent)
+		return "", fmt.Errorf("VF %s missing from parent %s virtfn links", c.BDF, parent)
 	}
 	_, slots, err := kunlunvxpu.Pool(requests)
 	if err != nil || slots != count {
-		return false, fmt.Errorf("HAMi pool layout on %s disagrees with the %d configured VFs", parent, count)
+		return "", fmt.Errorf("HAMi pool layout on %s disagrees with the %d configured VFs", parent, count)
 	}
-	return true, nil
+	return parent, nil
 }
 
 // The field-observed Baidu VF identity applies only after kunlunVF verified

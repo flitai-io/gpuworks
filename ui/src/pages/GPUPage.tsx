@@ -337,7 +337,7 @@ function DGPUView({ rows, loading, error, onOpen, onEditQuota, onRefresh }: { ro
       key: "actions", role: "actions", width: 120,
       render: (_, row) => <Space size={2} onClick={(event) => event.stopPropagation()}>
         <Tooltip title={t("action.details")}><Button type="text" size="small" icon={<ProfileOutlined />} aria-label={t("action.details")} onClick={() => onOpen(row)} /></Tooltip>
-        <Tooltip title={t("action.editQuota")}><Button type="text" size="small" icon={<EditOutlined />} aria-label={t("action.editQuota")} onClick={() => onEditQuota(row)} /></Tooltip>
+        {!row.physical_function_bdf && <Tooltip title={t("action.editQuota")}><Button type="text" size="small" icon={<EditOutlined />} aria-label={t("action.editQuota")} onClick={() => onEditQuota(row)} /></Tooltip>}
         <Tooltip title={t("action.openDeployment")}><Link to={`/deployments?deployment=${row.deployment_id}`} aria-label={t("action.openDeployment")}><Button type="text" size="small" icon={<DeploymentUnitOutlined />} /></Link></Tooltip>
       </Space>,
     },
@@ -372,6 +372,7 @@ function SliceSummary({ gpu }: { gpu: PhysicalGPU }) {
       </Tooltip>
     );
   }
+  if (gpu.physical_function_bdf) return <Tag>SR-IOV · {formatGPUCapacity(gpu, fmtGiB)}</Tag>;
   if (!gpu.schedulable || !gpu.partition_capabilities?.length) return <>-</>;
   return <Space direction="vertical" size={2}>{gpu.partition_capabilities.map((capability) => <PartitionCapability key={capability.backend} capability={capability} compact />)}</Space>;
 }

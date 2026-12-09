@@ -9,7 +9,7 @@ const { render, screen, cleanup, waitFor, fireEvent } = await import("@testing-l
 const userEvent = (await import("@testing-library/user-event")).default;
 const { Form } = await import("antd");
 const { GPUGrid } = await import("../src/pages/deploy/DeployChoiceCards.tsx");
-const { gpuSelectOptions } = await import("../src/pages/deploy/gpuOptions.ts");
+const { gpuSelectOptions, nativeSliceLabel } = await import("../src/pages/deploy/gpuOptions.ts");
 const { gpuResourceHint } = await import("../src/pages/deploy/gpuResourceHint.ts");
 const ResourceStep = (await import("../src/pages/deploy/DeployResourceStep.tsx")).default;
 const { api } = await import("../src/api.ts");
@@ -185,4 +185,13 @@ test("multi-node selection keeps its inventory behavior without manual single-no
   fireEvent.mouseDown(screen.getByRole("combobox", { name: t("resource.gpuSelection") }));
   const free = await screen.findByText("GPU 0 · Test GPU");
   assert.ok(!free.closest(".ant-select-item-option")?.classList.contains("ant-select-item-option-disabled"));
+});
+
+test("the picker identifies a VF's parent even when the two devices have unrelated PCI addresses", () => {
+  const vf = { ...gpus[1], name: "P800 OAM VF", pcie_bdf: "0000:04:00.1", physical_function_bdf: "0000:03:00.0" };
+  const options = gpuSelectOptions([gpus[0], vf], tc);
+  assert.equal(nativeSliceLabel([vf], [vf.index], t), "SR-IOV · 64 GiB fixed · PF 0000:03:00.0");
+  assert.equal(nativeSliceLabel([gpus[0]], [0], t), undefined);
+  assert.match(options[1].label, /PF 0000:03:00\.0/);
+  assert.doesNotMatch(options[0].label, /PF /);
 });

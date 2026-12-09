@@ -71,7 +71,8 @@ export function PhysicalGPUDetail({ gpu, onClose }: { gpu: PhysicalGPU | null; o
                         <Descriptions.Item label={t("detail.partitionCapability")}>
                           <Space direction="vertical" size={6}>
                             {(gpu.partition_capabilities ?? []).map((capability) => <PartitionCapability key={capability.backend} capability={capability} />)}
-                            {!gpu.partition_capabilities?.length && t("detail.partitionCapabilityEmpty")}
+                            {gpu.physical_function_bdf && tNodes("accelerators.field.nativeVFParent", { parent: gpu.physical_function_bdf })}
+                            {!gpu.physical_function_bdf && !gpu.partition_capabilities?.length && t("detail.partitionCapabilityEmpty")}
                           </Space>
                         </Descriptions.Item>
                       </Descriptions>
@@ -134,7 +135,7 @@ export function DGPUDetail({ gpu, onClose }: { gpu: DGPU | null; onClose: () => 
             <Descriptions bordered size="small" column={1}>
               <Descriptions.Item label={t("column.deployment")}><Link to={`/deployments?deployment=${gpu.deployment_id}`}>{gpu.deployment_name || t("unnamedDeployment")}</Link></Descriptions.Item>
               <Descriptions.Item label={t("column.node")}><Link to="/nodes" state={{ nodeUUID: gpu.node_uuid }}>{gpu.node_name}</Link></Descriptions.Item>
-              <Descriptions.Item label={t("column.physicalGPU")}>{gpu.gpu_name || "GPU"} #{gpu.gpu_index}</Descriptions.Item>
+              <Descriptions.Item label={t("column.physicalGPU")}>{gpu.gpu_name || "GPU"} #{gpu.gpu_index}{gpu.physical_function_bdf && ` · PF ${gpu.physical_function_bdf}`}</Descriptions.Item>
               <Descriptions.Item label={t("column.vramLimit")}>{fmtGiB(gpu.memory_limit_bytes)}</Descriptions.Item>
               <Descriptions.Item label={t("column.smLimit")}>{gpu.sm_limit_pct ? `${gpu.sm_limit_pct}%` : "-"}</Descriptions.Item>
               <Descriptions.Item label={t("column.instance")}><Typography.Text code>{shortID(gpu.instance_uuid)}</Typography.Text></Descriptions.Item>

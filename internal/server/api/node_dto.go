@@ -159,6 +159,7 @@ func nodeDTO(n *store.Node, includeToken bool, hold store.NodeHold) dto.Node {
 			MemoryCapacityKnown:   gpuMemoryCapacityKnown(g.MemoryTotal),
 			PowerLimitWatts:       g.PowerLimitWatts,
 			PCIeBDF:               g.PCIeBDF,
+			PhysicalFunctionBDF:   g.PhysicalFunctionBDF,
 			NUMANode:              g.NUMANode,
 			PartitionCapabilities: partitionReports.ForGPU(g),
 			MIGEnabled:            g.MIGEnabled,

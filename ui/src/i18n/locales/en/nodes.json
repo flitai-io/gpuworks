@@ -383,6 +383,8 @@
     "expand": "Show details",
     "collapse": "Hide details",
     "field": {
+      "nativeVF": "SR-IOV hardware slices",
+      "nativeVFParent": "SR-IOV slice · physical function {{parent}}",
       "pcie": "PCIe address",
       "uuid": "UUID",
       "updatedAt": "Reported at",

@@ -38,6 +38,7 @@ type GPU struct {
 	MemoryCapacityKnown   bool                        `json:"memory_capacity_known"`
 	PowerLimitWatts       float64                     `json:"power_limit_watts,omitempty"`
 	PCIeBDF               string                      `json:"pcie_bdf,omitempty"`
+	PhysicalFunctionBDF   string                      `json:"physical_function_bdf,omitempty"`
 	NUMANode              int                         `json:"numa_node"`
 	PartitionCapabilities []proto.PartitionCapability `json:"partition_capabilities,omitempty"`
 	MIGEnabled            bool                        `json:"mig_enabled,omitempty"`
