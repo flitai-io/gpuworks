@@ -1,4 +1,3 @@
-import { composeRequest, declaredValues } from "./compose";
 import { playgroundErrorText, readErrorBody, safeErrorText } from "./errors";
 export { playgroundErrorText } from "./errors";
 import { notifySessionExpired } from "../../session";
@@ -110,21 +109,14 @@ export function buildChatBody(
   messages: CompletionMessage[],
   parameters: ParameterState,
   streamOptions: StreamOptionDefinition[],
-  operation?: PlaygroundOperation,
 ): Record<string, unknown> {
   const options = streamOptionsBody(parameters, streamOptions);
   const overrides = parameterBody(parameters);
-  const primary = { messages, stream: true };
-  // The panel already applied request_defaults when this model was selected.
-  // Reapplying them here would restore parameters the user switched off.
-  const inputs = operation?.inputs?.length
-    ? composeRequest({ ...operation, request_defaults: undefined }, model, primary, declaredValues(operation, overrides))
-    : undefined;
   return {
-    ...inputs,
     ...overrides,
     model,
-    ...primary,
+    messages,
+    stream: true,
     ...(options ? { stream_options: options } : {}),
   };
 }

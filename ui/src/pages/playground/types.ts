@@ -111,11 +111,6 @@ export interface PerformanceMetrics {
   approximate?: boolean;
 }
 
-export interface TranslationLanguages {
-  source_lang_code: string;
-  target_lang_code: string;
-}
-
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -123,8 +118,6 @@ export interface ChatMessage {
   reasoning?: string;
   attachments?: Attachment[];
   turnKwargs?: Record<string, string>;
-  // Read snapshots written before operations declared their per-turn fields.
-  translationLanguages?: TranslationLanguages;
   usage?: Usage;
   metrics?: PerformanceMetrics;
   error?: string;

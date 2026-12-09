@@ -552,7 +552,7 @@ func TestVectorExamplesCarryRequestDefaults(t *testing.T) {
 
 func TestPythonChatExampleSendsTheJSONBody(t *testing.T) {
 	op := Operation{Type: OperationChat, Mode: "stream", RequestDefaults: map[string]any{
-		"chat_template_kwargs": map[string]any{"optional": nil, "enable_thinking": false, "label": "true, null, 'quoted'"},
+		"chat_template_kwargs": map[string]any{"optional": nil, "enable_thinking": false, "label": "true, null, '''quoted'''\n\\尾"},
 	}}
 	example, err := BuildExample(op, "example")
 	if err != nil {

@@ -30,7 +30,7 @@ export function prepareColumnChat(
 ) {
   const turns = completedMessages(column);
   if (user) turns.push(user);
-  const body = buildChatBody(column.model, historyMessages(column, turns), column.parameters, streamOptions, operation);
+  const body = buildChatBody(column.model, historyMessages(column, turns), column.parameters, streamOptions);
   const declaration = operation?.user_turn_kwargs;
   if (!declaration) return { body };
   const defaults = objectFields(operation.request_defaults?.chat_template_kwargs);
@@ -40,7 +40,7 @@ export function prepareColumnChat(
     [field, typeof values[field] === "string" ? values[field] : defaults[field] as string]));
   const turnKwargs = snapshot(kwargs);
   const history = turns.filter((message) => message.role === "user").map((message) => message === user
-    ? turnKwargs : snapshot(objectFields(message.turnKwargs ?? message.translationLanguages)));
+    ? turnKwargs : snapshot(objectFields(message.turnKwargs)));
   body.chat_template_kwargs = { ...kwargs, ...turnKwargs, ...(history.length ? { [declaration.list]: history } : {}) };
   return { body, turnKwargs };
 }
