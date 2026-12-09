@@ -1,0 +1,26 @@
+{
+  "manifest": {
+    "agent": "hermes",
+    "version": "0.22.6",
+    "upstream_commit": "f0d94882e89ab8d4098b5bb2f166adfb9ee0a0ab",
+    "patches": {
+      "small_context": "621270f7a2227bc843978146aa57ef3b2dafad01712df713d776d2759928aa37",
+      "foreground": "307d2dc368abd8203454b1e1a32a38f7eb0261a46e510a34a9f332e76ea50863"
+    },
+    "files": {
+      "agent/context_compressor.py": "7edda2f08d838109bb7f70abeecbbedd12dff92c27caed7488cfc5a59362a66d",
+      "agent/agent_init.py": "f5a1846a755f878a5ecbe73d977edf12c1053a1b409c56587bc03006f23833b8",
+      "agent/small_context_compat.py": "abd3bceb92806b077af1087a018263a6c58718f9551628af1949e5295f7f6c20",
+      "agent/auxiliary_client.py": "a44923280328fea9413bf99ea3a4a381c06fa1bb952a3970a16cebbc02c0bc4c",
+      "agent/conversation_compression.py": "8b6b5f5fc1540127044922b29a79a27e5524142d48ab7717518bbd703f9b1dda",
+      "tools/terminal_tool.py": "25d98e420a5f3e9019a3b2e16e3083d0b3b9c3b6bfb62b850ac9425307e0e76c",
+      "tools/environments/local.py": "337595edfa6f8efc2c0de84f7771571676ca5225a37f83f460a4eaff1dd3adde"
+    },
+    "minimum_context_length": 16384,
+    "opt_in_env": {
+      "small_context": "HERMES_ALLOW_SMALL_CONTEXT=1",
+      "foreground": "HERMES_FOREGROUND_ONLY=1"
+    }
+  },
+  "bundle_sha256": "a17a75e2d2b43145ce9a1a1d3b96c4f586ea1bc6a56e6449046981a24b6bb83d"
+}

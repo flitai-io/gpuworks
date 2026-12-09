@@ -1,0 +1,72 @@
+{
+  "hermes_compatibility_sha256": "a17a75e2d2b43145ce9a1a1d3b96c4f586ea1bc6a56e6449046981a24b6bb83d",
+  "hermes_manifest": "sha256:cfd533fae324ce0fe269edadc0e62997fb6f87d63126a6e2bc75d5628e036246",
+  "platform": "linux-amd64",
+  "prepared_files": {
+    "CUBE-LICENSE": "ec4e72bcae6fbd76307517767f046f9c724fbf8aaee735b60310b21e46cd959a",
+    "HERMES-LICENSE": "821556e6336796450ab852d375117b48a4887e71d255794fd6318d99982a5ab6",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "NOTICE": "5808d4deb50567dc8c2a30b19fd1f12daede4eaf42f545d77a8f6ba87d141c85",
+    "PROVENANCE.json": "d88294c62b96fe0d1969ef5075c96e789ab2d1a3b644af3f171df1afc414df18",
+    "assets/cube-coredns-image.tar": "58b5370beb2182d21ede1f18baada27985e830f9f3367675f8765fdec9c1efc9",
+    "assets/cube-cube-egress-image.tar": "545af27b5a115b19a1684661b6073abb63a585059f549ab54755e399db7ce3bc",
+    "assets/cube-cube-lcm-image.tar": "7ad825a035fb1aa12c8300f39e5b3558e0749dcadedadae639046e7f35967fb3",
+    "assets/cube-cube-proxy-image.tar": "48299b87fd1ee4c6c54c83d0f1bfc4cac9f24ef8322d71c92d8f97226faecdfb",
+    "assets/cube-images.json": "34fdeff0309fee6fe1fca9f7ab5146e5f767aea1de7cd919f6321513b61efbc1",
+    "assets/cube-minio-image.tar": "59935cebb5e6a89778881c933319093a37a35048f1d61cb5b0daff4f85b2f568",
+    "assets/cube-mysql-image.tar": "01b1414f12521a3a1c867f29074586d681d5fc8e857c53ebad879b9c4b519aae",
+    "assets/cube-offline-bootstrap.json": "777b4b90c881757242ec06912e987599ea3e1a32c856a9a3d42da9ebbf04cb68",
+    "assets/cube-offline.tar.gz": "1d0f0b0412592d03d3bcc16d9601e60d99ead934f9a227c60ee2972ad3d76dbb",
+    "assets/cube-redis-image.tar": "2b2708039256e570a2a7a61b220e303c32c023656a62d2ae6aa97df8e295bc0b",
+    "assets/guest-extra-prereqs.tar.gz": "bf9d9ac09f0e4e4e94096f14f463afd93fe889ce0441426783fd0cf4d1c89e0d",
+    "assets/guest-prereqs-noble-amd64.tar.gz": "770758798d587da199711fec138277a2b38199d485759c76dac0c932833dc63c",
+    "assets/guest-s3-prereqs.tar.gz": "2d38fd53388745344149e3a8f5f5acf242b2baab80b5629dccc8c6dbff0d905b",
+    "assets/hermes-oci.tar.gz": "d0a00808ccdffffeba4dec93c35f6556349787cf3292b42dcea7dd21f470eab4",
+    "assets/qemu-runtime.tar.gz": "ae53e5a34ab48cc0f2158e108182b714189b8ed04fb620e45741c07638a7b22d",
+    "assets/ubuntu-noble-amd64.qcow2": "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94"
+  },
+  "provenance": {
+    "cube": {
+      "commit": "4411c96ba8658a959de34693f54f4918db2a432f",
+      "offline_changes": "assets/cube-offline-bootstrap.json",
+      "upstream": "https://github.com/tencentcloud/CubeSandbox",
+      "version": "0.7.3"
+    },
+    "hermes": {
+      "commit": "f0d94882e89ab8d4098b5bb2f166adfb9ee0a0ab",
+      "compatibility_manifest": "patches/hermes-0.22.6-compat-bundle.json",
+      "upstream": "https://github.com/NousResearch/hermes-agent",
+      "version": "0.22.6"
+    },
+    "model_weights": "not included; existing GPUWorks deployment required",
+    "ubuntu_base": {
+      "filename": "noble-20261017-amd64.img",
+      "source": "https://cloud-images.ubuntu.com/noble/20261017/noble-server-cloudimg-amd64.img"
+    }
+  },
+  "schema": 1,
+  "source_files": {
+    "README.md": "offline/README.md",
+    "attach.py": "offline/attach.py",
+    "broker_relay.py": "runtime/broker_relay.py",
+    "build_bundle.py": "offline/build_bundle.py",
+    "common.py": "offline/common.py",
+    "compare_network.py": "offline/compare_network.py",
+    "guarded_install.py": "runtime/guarded_install.py",
+    "guest_configure.py": "offline/guest_configure.py",
+    "guest_install.py": "offline/guest_install.py",
+    "guest_template.py": "offline/guest_template.py",
+    "install.py": "offline/install.py",
+    "network_baseline.py": "runtime/network_baseline.py",
+    "oci_registry.py": "runtime/oci_registry.py",
+    "patches/README.md": "runtime/patches/README.md",
+    "patches/foreground-patched-sha256.json": "runtime/patches/foreground-patched-sha256.json",
+    "patches/foreground-source-sha256.json": "runtime/patches/foreground-source-sha256.json",
+    "patches/hermes-0.22.6-compat-bundle.json": "runtime/patches/hermes-0.22.6-compat-bundle.json",
+    "patches/hermes-0.22.6-foreground.patch": "runtime/patches/hermes-0.22.6-foreground.patch",
+    "patches/hermes-0.22.6-small-context.patch": "runtime/patches/hermes-0.22.6-small-context.patch",
+    "patches/small-context-patched-sha256.json": "runtime/patches/small-context-patched-sha256.json",
+    "patches/small-context-source-sha256.json": "runtime/patches/small-context-source-sha256.json",
+    "portable_vm.py": "runtime/portable_vm.py"
+  }
+}

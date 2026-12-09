@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>云端 Agent · 运行监控</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#19222f;--line:#2d3b4c;--muted:#9dafc3;--text:#e5edf7;--accent:#8ab4ff;--green:#77d9b4}
+*{box-sizing:border-box}
+body{margin:0;padding:28px;background:var(--bg);color:var(--text);font:14px/1.6 system-ui,sans-serif}
+h1,h2,h3,p{margin:0}
+h1{font-size:26px}
+h2{font-size:17px}
+h3{font-size:15px}
+header,.section-head{display:flex;justify-content:space-between;align-items:center;gap:20px}
+header{margin-bottom:22px}
+.muted,small,label{color:var(--muted)}
+.badge{display:inline-block;padding:4px 10px;border-radius:20px;background:#243447;color:var(--green);font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}
+.card,section,details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card strong{display:block;font-size:30px;line-height:1.5;font-weight:600}
+.card small{font-size:12px}
+section,details{margin-top:16px}
+.section-head{margin-bottom:16px}
+.status{font-size:12px;color:var(--muted);margin-top:4px}
+#status.error{color:#ffaca6}
+.chart-grid{display:grid;grid-template-columns:2fr 1fr;gap:20px}
+.chart{width:100%;height:158px;display:block}
+.legend{display:flex;gap:18px;color:var(--muted);font-size:12px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px}
+.dot.mem{background:var(--green)}
+.empty{color:var(--muted);padding:22px 0}
+.table-wrap{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:400}
+td,th{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child,th:first-child{padding-left:0}
+td small{display:block;white-space:normal;max-width:320px}
+.state{font-size:12px;border:1px solid var(--line);padding:3px 8px;border-radius:6px}
+.state.running{color:var(--green)}
+.state.unknown,.state.failed{color:#ffc988}
+.meter{width:130px;height:5px;background:#2a3746;border-radius:4px;overflow:hidden;margin-top:6px}
+.fill{height:100%;background:var(--accent)}
+.fill.mem{background:var(--green)}
+.models{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.model{padding:16px;border:1px solid var(--line);border-radius:10px}
+.model p{color:var(--muted);font-size:12px;overflow-wrap:anywhere;margin-top:8px}
+.pill{font-size:12px;color:var(--muted);margin-top:10px}
+.grid-two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+summary{cursor:pointer;font-weight:600}
+details[open] summary{margin-bottom:18px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
+label{display:block;font-size:12px}
+input{display:block;width:100%;padding:10px 12px;margin-top:6px;background:#101923;color:var(--text);border:1px solid #40516a;border-radius:7px;font:inherit}
+input[type=checkbox]{display:inline-block;width:auto;margin:0 8px 0 0;vertical-align:middle}
+button{padding:9px 16px;border:1px solid #6b9ce9;background:#335d99;color:#fff;border-radius:7px;cursor:pointer;font:inherit}
+button:disabled{opacity:.5;cursor:wait}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.form-footer{display:flex;gap:16px;align-items:center;margin-top:20px}
+#config-message{font-size:12px;overflow-wrap:anywhere}
+svg text{fill:var(--muted);font:11px system-ui}
+#resource-note{font-size:12px;line-height:1.8;color:var(--muted)}
+@media(max-width:900px){
+body{padding:16px}
+.cards{grid-template-columns:repeat(2,1fr)}
+.chart-grid,.grid-two{grid-template-columns:1fr}}
+@media(max-width:550px){
+header{display:block}
+.form-grid{grid-template-columns:1fr}
+.card{padding:14px}}
+
+</style>
+<header>
+<div>
+<h1>云端 Agent</h1>
+<p class="muted">用户工作空间、模型连接与实时资源</p>
+<p id="status" class="status" role="status" aria-live="polite">连接管理通道…</p>
+</div>
+<span id="default-agent-label" class="badge">Agent 配置待确认 · CubeSandbox</span>
+</header>
+<div class="cards">
+<div class="card">运行中的 Agent<strong id="running">—</strong>
+<small id="instances">等待采集</small>
+</div>
+<div class="card">用户账户<strong id="users">—</strong>
+<small id="runs">任务计数等待采集</small>
+</div>
+<div class="card">沙箱内存<strong id="memory">—</strong>
+<small id="cpu">CPU 等待采集</small>
+</div>
+<div class="card">空闲回收<strong id="idle">—</strong>
+<small>再次访问自动恢复</small>
+</div>
+</div>
+<section>
+<div class="section-head">
+<h2>资源趋势</h2>
+<span class="muted">每 5 秒采样 · 最近 5 分钟</span>
+</div>
+<div class="chart-grid">
+<div>
+<div id="chart">
+</div>
+<div class="legend">
+<span>
+<i class="dot">
+</i>CPU / 节点配额</span>
+<span>
+<i class="dot mem">
+</i>内存 / 节点配额</span>
+</div>
+</div>
+<div>
+<h3 id="node-title">执行节点待配置</h3>
+<p id="resource-note">尚无资源采样。运行中的沙箱会在此显示实际 CPU 和内存用量。</p>
+</div>
+</div>
+</section>
+<section>
+<div class="section-head">
+<h2>工作空间</h2>
+<span class="muted">运行位置与模型绑定</span>
+</div>
+<div id="resources" class="table-wrap">
+</div>
+</section>
+<section>
+<div class="section-head">
+<h2>GPUWorks 模型</h2>
+<span class="muted">本地 GPU 提供推理</span>
+</div>
+<div id="models" class="models">
+</div>
+</section>
+<section>
+<div class="section-head">
+<h2>账户</h2>
+<span class="muted">独立登录与历史</span>
+</div>
+<form id="create-account">
+<label>客户邮箱<input id="customer-email" type="email" autocomplete="off" required></label>
+<label>初始密码<input id="customer-password" type="password" autocomplete="new-password" minlength="8" required></label>
+<button type="button" id="add-account">开通使用者账户</button>
+<span role="status" id="account-result"></span>
+</form>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>账户</th>
+<th>状态</th>
+<th>工作空间</th>
+</tr>
+</thead>
+<tbody id="accounts">
+</tbody>
+</table>
+</div>
+</section>
+<details id="configuration">
+<summary>默认方案与执行节点配置</summary>
+<p class="muted">默认 Agent 按已保存的配置创建新工作空间；已有工作空间保留自己的 Agent、模型和执行节点。浏览历史与上传附件不启动沙箱，发送任务后按需准备环境。</p>
+<form id="configure">
+<div class="form-grid">
+<label>节点标识<input id="node-id" required>
+</label>
+<label>节点名称<input id="node-name" required>
+</label>
+<label>Cube API URL<input id="cube-url" type="url" required>
+</label>
+<label>Cube API Key<input id="cube-key" type="password" autocomplete="off" placeholder="保留已配置凭据">
+</label>
+<label>新工作空间默认 Agent<select id="default-agent" required><option value="">请选择默认 Agent</option><option value="hermes">Hermes Agent</option><option value="openclaw">OpenClaw</option></select></label>
+<label>Hermes Agent 模板 ID<input id="hermes-template-id"></label>
+<label>模板兼容清单 SHA-256<input id="hermes-compatibility-sha256" pattern="[0-9a-f]{64}" placeholder="Hermes 必填，64 位小写摘要"><small>选择 Hermes 时必填，与模板 ID 对应；包含前台执行和小上下文策略。</small></label>
+<label>OpenClaw 模板 ID（保留旧工作空间）<input id="template-id">
+</label>
+<label>沙箱域名<input id="domain" required>
+</label>
+<label>CubeProxy 节点 IP<input id="proxy-ip">
+</label>
+<label>CubeProxy HTTP 端口<input id="proxy-port" type="number">
+</label>
+<label>用户门户地址<input id="portal-origin" type="url" placeholder="https://portal.example.com"></label>
+<label>沙箱可达的模型服务 URL<input id="broker-url" type="url" required>
+</label>
+<label>空闲回收秒数<input id="idle-seconds" type="number" required>
+</label>
+<label>节点 CPU 配额（核）<input id="capacity-cpu" type="number" required>
+</label>
+<label>节点内存配额（MiB）<input id="capacity-mem" type="number" required>
+</label>
+<label style="grid-column:1/-1"><input id="buffer-tool-responses" type="checkbox">完整响应兼容模式
+<small>工具调用异常时可启用；每次生成完成后显示内容，任务进度仍然可见。</small>
+</label>
+</div>
+<div class="form-footer">
+<button id="save-config" type="button">验证服务并保存配置</button>
+<span id="config-message" role="status">
+</span>
+</div>
+</form>
+</details>
+<script>
+let port,
+  currentConfig = {
+    cube: {}
+  },
+  serial = 0,
+  timer,
+  closed = false;
+const pending = new Map(),
+  samples = [],
+  $ = id => document.getElementById(id);
+function agentName(kind) { return ({hermes:'Hermes Agent',openclaw:'OpenClaw'})[kind] || 'Agent 类型待确认'; }
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function rpc(path, method = 'GET', body) {
+  return new Promise((resolve, reject) => {
+    const id = String(++serial),
+      timeout = setTimeout(() => {
+        pending.delete(id);
+        reject(Error('管理服务响应超时'));
+      }, 45000);
+    pending.set(id, {
+      resolve,
+      reject,
+      timeout
+    });
+    port.postMessage({
+      id,
+      path,
+      method,
+      body
+    });
+  });
+}
+window.addEventListener('message', event => {
+  if (event.source !== parent || event.data?.type !== 'gpuworks:plugin-connect' || event.data.protocol !== 'gwx/1' || !event.ports[0] || port) return;
+  port = event.ports[0];
+  port.onmessage = event => {
+    const p = pending.get(event.data.id);
+    if (!p) return;
+    clearTimeout(p.timeout);
+    pending.delete(event.data.id);
+    try {
+      if (event.data.error) throw Error(event.data.error);
+      const body = event.data.body ? JSON.parse(event.data.body) : {};
+      if (event.data.status >= 400) throw Error(body.error || body.message || '请求失败');
+      p.resolve(body);
+    } catch (error) {
+      p.reject(error);
+    }
+  };
+  loadConfig().then(poll).catch(showError);
+});
+window.addEventListener('pagehide', () => {
+  closed = true;
+  clearTimeout(timer);
+  for (const p of pending.values()) {
+    clearTimeout(p.timeout);
+    p.reject(Error('页面已关闭'));
+  }
+  pending.clear();
+  port?.close();
+});
+function showError(error) {
+  $('status').textContent = '暂时无法更新 · ' + error.message;
+  $('status').className = 'status error';
+}
+async function loadConfig() {
+  const setup = await rpc('/config'),
+    c = setup.config;
+  currentConfig = c;
+  $('default-agent').value = c.default_agent || '';
+  $('hermes-template-id').value = c.hermes_template_id || '';
+  $('hermes-compatibility-sha256').value = c.hermes_compatibility_sha256 || '';
+  $('default-agent-label').textContent = agentName(c.default_agent) + ' · CubeSandbox';
+  $('capacity-cpu').min = setup.limits.min_cpu;
+  $('capacity-mem').min = setup.limits.min_memory_mib;
+  $('idle-seconds').min = setup.limits.min_idle_seconds;
+  $('buffer-tool-responses').checked = Boolean(c.buffer_tool_responses);
+  for (const [id, value] of [['node-id', c.node_id], ['node-name', c.node_name], ['cube-url', c.cube.APIURL], ['template-id', c.cube.TemplateID], ['proxy-ip', c.cube.ProxyNodeIP], ['proxy-port', c.cube.ProxyPortHTTP || setup.defaults.cube.ProxyPortHTTP], ['broker-url', c.broker_base_url], ['portal-origin', c.origin], ['domain', c.cube.SandboxDomain || setup.defaults.cube.SandboxDomain], ['capacity-cpu', c.capacity_cpu || setup.defaults.capacity_cpu], ['capacity-mem', c.capacity_memory_mib || setup.defaults.capacity_memory_mib], ['idle-seconds', c.idle_seconds || setup.defaults.idle_seconds]]) $(id).value = value || '';
+  currentConfig.setup_required = setup.setup_required;
+  $('add-account').disabled = setup.setup_required;
+  if (setup.setup_required) {
+    $('configuration').open = true;
+    $('status').textContent = '待配置 · ' + (setup.error || '请接入执行节点');
+  } else {
+    $('node-title').textContent = c.node_name;
+    $('configuration').open = false;
+  }
+  drawChart();
+}
+async function poll() {
+  if (closed) return;
+  clearTimeout(timer);
+  try {
+    if (!currentConfig.setup_required) render(await rpc('/overview'));
+  } catch (error) {
+    showError(error);
+  } finally {
+    if (!closed) timer = setTimeout(poll, 5000);
+  }
+}
+const stateNames = {
+  running: '运行中',
+  stopped: '已保存 · 资源已回收',
+  starting: '正在启动',
+  configuring: '正在恢复',
+  saving: '正在保存',
+  unknown: '状态待确认',
+  failed: '需要处理'
+};
+function bytes(value) {
+  return value >= 1073741824 ? (value / 1073741824).toFixed(2) + ' GiB' : (value / 1048576).toFixed(0) + ' MiB';
+}
+function meter(value, max, memory = false) {
+  const box = el('div', undefined, 'meter'),
+    fill = el('div', undefined, 'fill' + (memory ? ' mem' : ''));
+  fill.style.width = Math.max(0, Math.min(100, value / Math.max(1, max) * 100)) + '%';
+  box.append(fill);
+  return box;
+}
+function render(d) {
+  $('status').className = 'status';
+  $('status').textContent = '已连接 · ' + new Date(d.observed_at * 1000).toLocaleTimeString();
+  const active = d.instances.filter(i => i.lease.state === 'running'),
+    unknown = d.instances.some(i => !['running', 'stopped'].includes(i.lease.state));
+  const observed = active.filter(i => i.metrics?.Available),
+    complete = observed.length === active.length && !unknown;
+  const cpu = observed.reduce((sum, i) => sum + i.metrics.CPUUsagePercent, 0),
+    memory = observed.reduce((sum, i) => sum + i.metrics.MemoryUsageBytes, 0);
+  $('running').textContent = active.length;
+  $('instances').textContent = d.instances.length + ' 个工作空间 · ' + d.instances.filter(i => i.lease.state === 'stopped').length + ' 个已回收';
+  $('users').textContent = d.users.length;
+  const runs = d.runs;
+  $('runs').textContent = runs ? '任务：排队 ' + runs.queued + ' · 执行 ' + runs.running + ' · 待确认 ' + runs.unknown + ' · 完成 ' + runs.completed + ' · 失败 ' + runs.failed : '任务计数尚未采集';
+  $('idle').textContent = d.idle_seconds + ' 秒';
+  $('memory').textContent = complete ? bytes(memory) : '待采集';
+  $('cpu').textContent = complete ? 'CPU ' + (cpu / 100).toFixed(2) + ' 核' : '指标不完整，未按零用量处理';
+  $('resource-note').textContent = '节点配额 ' + currentConfig.capacity_cpu + ' CPU / ' + currentConfig.capacity_memory_mib + ' MiB。指标来自沙箱内部实际采样；暂停后不占沙箱 CPU 和内存。' + (complete ? '' : '部分状态或指标待确认。');
+  samples.push({
+    at: d.observed_at,
+    cpu: complete ? cpu / (currentConfig.capacity_cpu || 1) : null,
+    mem: complete ? 100 * memory / ((currentConfig.capacity_memory_mib || 1) * 1048576) : null
+  });
+  while (samples.length > 60) samples.shift();
+  drawChart();
+  renderInstances(d);
+  renderModels(d);
+  const accounts = $('accounts');
+  accounts.replaceChildren();
+  for (const u of d.users) {
+    const tr = el('tr');
+    tr.append(el('td', u.email), el('td', u.disabled ? '已停用' : '正常'), el('td', d.instances.filter(i => i.workspace?.user_id === u.id).length));
+    accounts.append(tr);
+  }
+  if (!d.users.length) {
+    const tr = el('tr');
+    const td = el('td', '尚无用户账户', 'muted');
+    td.colSpan = 3;
+    tr.append(td);
+    accounts.append(tr);
+  }
+}
+function renderInstances(d) {
+  const root = $('resources');
+  root.replaceChildren();
+  if (!d.instances.length) {
+    root.append(el('p', '暂无工作空间。用户首次登录时自动创建。', 'empty'));
+    return;
+  }
+  const table = el('table'),
+    head = el('tr');
+  for (const title of ['账户 / 工作空间', '状态', 'Agent / 执行节点', '模型 / GPU', 'CPU', '内存']) head.append(el('th', title));
+  const thead = el('thead');
+  thead.append(head);
+  table.append(thead);
+  const body = el('tbody');
+  for (const i of d.instances) {
+    const tr = el('tr'),
+      w = i.workspace,
+      u = d.users.find(u => u.id === w?.user_id),
+      owner = el('td', u?.email || '账户信息待采集');
+    owner.append(el('small', i.lease.workspace_id.slice(0, 12)));
+    const state = el('td');
+    state.append(el('span', stateNames[i.lease.state] || i.lease.state, 'state ' + i.lease.state));
+    if (i.lease.error) state.append(el('small', i.lease.error));
+    const node = el('td', agentName(w?.agent_kind));
+    node.append(el('small', currentConfig.node_name + ' · CubeSandbox'));
+    const model = el('td', w?.model?.label || w?.model?.model || '绑定信息待采集');
+    model.append(el('small', (w?.model?.placements || []).map(p => p.node_name + ' / ' + p.gpu_name).join(' · ')));
+    const cpu = el('td'),
+      mem = el('td'),
+      m = i.metrics;
+    if (m?.Available) {
+      cpu.append(el('span', (m.CPUUsagePercent / 100).toFixed(2) + ' 核'), meter(m.CPUUsagePercent, Math.max(1, m.CPUCount || 2) * 100));
+      mem.append(el('span', bytes(m.MemoryUsageBytes)), meter(m.MemoryUsageBytes, m.MemoryLimitBytes, true));
+    } else {
+      cpu.textContent = mem.textContent = i.lease.state === 'stopped' ? '已回收' : '待采集';
+      if (i.metrics_error) mem.append(el('small', i.metrics_error));
+    }
+    tr.append(owner, state, node, model, cpu, mem);
+    body.append(tr);
+  }
+  table.append(body);
+  root.append(table);
+}
+function renderModels(d) {
+  const root = $('models');
+  root.replaceChildren();
+  for (const m of d.models || []) {
+    const card = el('div', undefined, 'model');
+    card.append(el('h3', m.label || m.model), el('p', (m.ready ? '可用' : '不可用 · ' + m.unavailable_reason) + ' · 上下文 ' + (m.context_window || '未知')));
+    for (const p of m.placements || []) card.append(el('p', p.node_name + ' / ' + p.gpu_name));
+    card.append(el('p', m.source + ' · ' + (m.storage_dtype || '存储类型未知') + ' · ' + (m.quantization === 'none' ? '原版非量化' : m.quantization || '量化状态未知')), el('p', 'Revision ' + (m.revision || '未知')));
+    root.append(card);
+  }
+  if (!(d.models || []).length) root.append(el('p', d.model_error || '当前没有可接入的运行模型。请先在 GPUWorks 中启动模型。', 'empty'));else if (d.model_error) root.append(el('p', d.model_error, 'empty'));
+}
+function drawChart() {
+  const ns = 'http://www.w3.org/2000/svg',
+    svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 650 158');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', '沙箱 CPU 和内存占执行节点配额的实时比例');
+  svg.setAttribute('class', 'chart');
+  const shape = (name, attrs) => {
+    const e = document.createElementNS(ns, name);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    svg.append(e);
+    return e;
+  };
+  for (const value of [0, 50, 100]) {
+    const y = 132 - value * 1.08;
+    shape('line', {
+      x1: 36,
+      x2: 640,
+      y1: y,
+      y2: y,
+      stroke: '#2d3b4c',
+      'stroke-dasharray': '3 5'
+    });
+    shape('text', {
+      x: 0,
+      y: y + 4
+    }).textContent = value + '%';
+  }
+  for (const [key, color] of [['cpu', '#8ab4ff'], ['mem', '#77d9b4']]) {
+    let segment = [];
+    const flush = () => {
+      if (segment.length) shape('polyline', {
+        points: segment.join(' '),
+        fill: 'none',
+        stroke: color,
+        'stroke-width': 2.5
+      });
+      segment = [];
+    };
+    samples.forEach((sample, index) => {
+      if (sample[key] === null) {
+        flush();
+        return;
+      }
+      segment.push((36 + index / 59 * 604).toFixed(1) + ',' + (132 - Math.max(0, Math.min(100, sample[key])) * 1.08).toFixed(1));
+    });
+    flush();
+  }
+  if (!samples.length) shape('text', {
+    x: 240,
+    y: 78
+  }).textContent = '等待实际资源采样';
+  $('chart').replaceChildren(svg);
+}
+$('configure').onsubmit = async event => {
+  event.preventDefault();
+  if (!$('configure').reportValidity()) return;
+  const v = id => $(id).value,
+    button = $('save-config');
+  button.disabled = true;
+  $('config-message').textContent = '正在验证服务…';
+  try {
+    const {
+      setup_required,
+      ...config
+    } = currentConfig;
+    await rpc('/config', 'PUT', {
+      ...config,
+      default_agent: v('default-agent'),
+      hermes_template_id: v('hermes-template-id'),
+      hermes_compatibility_sha256: v('hermes-compatibility-sha256'),
+      node_id: v('node-id'),
+      node_name: v('node-name'),
+      broker_base_url: v('broker-url'),
+      origin: v('portal-origin'),
+      secure_cookie: v('portal-origin').startsWith('https://'),
+      idle_seconds: Number(v('idle-seconds')),
+      capacity_cpu: Number(v('capacity-cpu')),
+      capacity_memory_mib: Number(v('capacity-mem')),
+      buffer_tool_responses: $('buffer-tool-responses').checked,
+      cube: {
+        ...config.cube,
+        APIURL: v('cube-url'),
+        APIKey: v('cube-key'),
+        TemplateID: v('template-id'),
+        ProxyNodeIP: v('proxy-ip'),
+        ProxyPortHTTP: Number(v('proxy-port')),
+        SandboxDomain: v('domain')
+      }
+    });
+    $('cube-key').value = '';
+    $('config-message').textContent = '配置已保存';
+    await loadConfig();
+    await poll();
+  } catch (error) {
+    $('config-message').textContent = error.message;
+    showError(error);
+  } finally {
+    button.disabled = false;
+  }
+};
+async function createAccount(event) {
+  event.preventDefault();
+  const form = $('create-account'), button = $('add-account');
+  if (button.disabled || !form.reportValidity()) return;
+  button.disabled = true;
+  try {
+    await rpc('/accounts', 'POST', {email: $('customer-email').value, password: $('customer-password').value});
+    form.reset();
+    $('account-result').textContent = '账户已开通，可使用邮箱和密码登录门户';
+    await poll();
+  } catch (error) {
+    $('account-result').textContent = error.message;
+  } finally {
+    button.disabled = currentConfig.setup_required;
+  }
+}
+$('create-account').onsubmit = createAccount;
+$('add-account').onclick = createAccount;
+drawChart();
+$('save-config').onclick = $('configure').onsubmit;
+$('configure').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target.tagName === 'INPUT') {
+    event.preventDefault();
+    if (!$('save-config').disabled) $('save-config').click();
+  }
+});
+</script>
+</html>
