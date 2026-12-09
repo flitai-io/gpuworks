@@ -96,6 +96,49 @@ deployment has not been measured yet.
 - **Sampling**: the core fixes temperature 1.0 and top-p 1.0 (DeepSeek's recommendation); a request's `temperature` and the like are ignored, only `repetition_penalty` (1.0–1.1) and `seed` apply. Thinking is on (high) by default; `chat_template_kwargs: {"enable_thinking": false}` turns it off, and `reasoning_effort` takes 1–100.
 - **Monitoring**: the template maps Helios' Prometheus metrics onto the platform vocabulary: running and waiting requests, computed input and output tokens, completed requests, KV pool capacity and free tokens, and the speculative draft and accepted tokens.
 
+## H20-3e 1P1D prerequisites
+
+The **H20 r2** recipe runs one prefill server and one decode server on eight H20-3e GPUs (at least 140 GiB per GPU). Each server uses TP4. Prefill uses interleaved CP4 and 32,768-token chunks, decode uses attention DP4. Both use DSPARK block 5 and a 1,000,000-token context. The router allows eight active requests and exports prefill KV metrics. The template pulls the GPUWorks image by manifest digest.
+
+This callable template starts prefill, decode, and a local router inside one container to retain the validated H20 configuration with SGLang and Mooncake. GPUWorks native PD uses SGLang NIXL on NVIDIA. The launcher checks both workers and the router exports prefill KV metrics. GPUWorks sees one instance, so the UI has no separate P/D health or per-request P/D phase timing, and native PD fallback policies do not apply.
+
+The [Docker Hub tag](https://hub.docker.com/r/gpuworks/gpuworks-runner/tags?name=cuda13.0-h20-sglang0.5.23-r2),
+[Quay repository](https://quay.io/repository/gpuworks/gpuworks-runner?tab=tags)
+and the SWR source in [model.yaml](model.yaml) publish the same image.
+To stage it on a connected Docker host, pull the immutable manifest and
+export the standard tag. Transfer the archive and its checksum to the node.
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+docker pull "$image@$digest"
+docker tag "$image@$digest" "$image"
+docker save -o h20-r2.tar "$image"
+gzip h20-r2.tar
+sha256sum h20-r2.tar.gz > h20-r2.tar.gz.sha256
+```
+
+On the offline node, verify the archive and the loaded image ID before assigning the standard tag.
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+config='sha256:257f5c28493fac98dc275230e43fbcbf5d629e49fc64b8b136fefc363fc2c391'
+sha256sum -c h20-r2.tar.gz.sha256
+docker load -i h20-r2.tar.gz
+test "$(docker image inspect --format '{{.Id}}' "$config")" = "$config"
+docker tag "$config" "$image"
+```
+
+The template uses the manifest digest by default. Check whether Docker can
+resolve `docker image inspect "$image@$digest"` locally. A classic Docker
+save/load can restore only a tag and an image ID. In that case, select the
+verified local tag as the image override when deploying this template.
+The checksum of the previously distributed 16.24 GiB amd64 archive is
+`7ba13d0444c5ebe505e6a5a9671594d0ba401d0484dad5df9f3147961398a9ec`.
+
 ## Measured
 
 ### Hyperflare (2026-12-04, Vast 4 × RTX PRO 6000 Blackwell Server Edition container node, runveil)
@@ -163,6 +206,25 @@ Random data, ~4.2k input tokens (chat template included) and exactly 1024 output
 
 Every request succeeded. On this mixed prefill/decode load the cross-node prefill of the multi-node profile has a much lower per-GPU throughput than a single node, so the single-node profile is the better fit; the multi-node profile raises the concurrency ceiling (1024 per node).
 
+### H20-3e 1P1D (2026-12-06, one node with 8 × NVIDIA H20-3e, Docker)
+
+The run used the four-GPU prefill and four-GPU decode configuration above, DeepSeek-V4.1-Flash-1017, and SGLang 0.5.23 H20 r2. The image manifest digest was `sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6` and the launcher asset SHA256 was `9a04cdb8ae9a03da8c6b67e59351511931a3cb1858eda9f7bcf550812ad56cc5`. The table reports measurements for that launcher version.
+
+The [benchmark script](../../../../../../../../build/inference-templates/deepseek-v41-h20-1p1d/benchmark/benchmark-a-fixed.py) sent streaming requests with randomized text to the same-node router at `/v1/chat/completions`. It uses the native prefill tokenizer to generate and validate fixed-length inputs. To repeat the run, set `--base-url` to the router and `--prefill-base-url` and `--decode-base-url` to the worker HTTP endpoints inside the container. Each point used one warm-up round and two measured rounds, with `ignore_eos` enabled. Each measured request produced 220 tokens and reported zero cached prefix tokens. Concurrency counts simultaneous client submissions per round.
+
+TTFT runs from request send to the first nonempty SSE output, whether reasoning or text, and includes queueing after send. Per-request TPOT is `(last output chunk time − first output chunk time) / (output tokens from server usage − 1)`. TPOT requires a successful streaming request with at least two observed output chunks and more than one output token. Failed, non-streaming, and untimed requests are excluded. The TTFT sample count equals the valid request count at every point. End-to-end output throughput divides valid output tokens by the sum of the two measured round durations, including prefill and decode.
+
+| Input tokens | Output tokens | Concurrency | Valid requests | Failures | TPOT samples | TPOT exclusions | Mean TTFT (s) | Mean TPOT (ms/token) | End-to-end output throughput (tokens/s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 140,000 | 220 | 1 | 2 | 0 | 2 | 0 | 4.438 | 7.985 | 35.548 |
+| 140,000 | 220 | 4 | 8 | 0 | 8 | 0 | 11.902 | 5.223 | 48.303 |
+| 140,000 | 220 | 8 | 16 | 0 | 16 | 0 | 20.202 | 4.310 | 51.614 |
+| 200,000 | 220 | 1 | 2 | 0 | 2 | 0 | 6.186 | 9.247 | 26.789 |
+| 200,000 | 220 | 4 | 8 | 0 | 8 | 0 | 16.852 | 5.005 | 34.379 |
+| 200,000 | 220 | 8 | 16 | 0 | 16 | 0 | 28.660 | 4.794 | 35.895 |
+
+The input generator seeds in table order were `10483301079515111411`, `8419794837435448011`, `16476040811539452517`, `8592445610252282368`, `9087471084356544699`, `5189527874117034462`. The sampling seed was `20261021`.
+
 ## Notes
 
 - With a host driver older than 580 the SGLang engine reports `No accelerator`: put the image's `/usr/local/cuda-13.0/compat` first in the container's `LD_LIBRARY_PATH` and set `TRITON_LIBCUDA_PATH` to it (`/usr/local/cuda/compat` is too old).
@@ -170,55 +232,3 @@ Every request succeeded. On this mixed prefill/decode load the cross-node prefil
 - vLLM tunes kernels on its first start, which can take more than 10 minutes; the recipes set `VLLM_ENGINE_READY_TIMEOUT_S` to 3600.
 
 Undeclared AMD, Hygon, PPU and Apple combinations are outside this template's coverage; Ascend is limited to the 910C Docker profile above.
-
-### H20-3e 1P1D
-
-The **H20 r2** recipe runs one prefill server and one decode server on eight H20-3e GPUs (at least 140 GiB per GPU). Each server uses TP4. Prefill uses interleaved CP4 and 32,768-token chunks, decode uses attention DP4. Both use DSPARK block 5 and a 1,000,000-token context. The router allows eight active requests and exports prefill KV metrics. The template pulls the GPUWorks image by manifest digest.
-
-The [Docker Hub tag](https://hub.docker.com/r/gpuworks/gpuworks-runner/tags?name=cuda13.0-h20-sglang0.5.23-r2),
-[Quay repository](https://quay.io/repository/gpuworks/gpuworks-runner?tab=tags)
-and the SWR source in [model.yaml](model.yaml) publish the same image.
-To stage it on a connected Docker host, pull the immutable manifest and
-export the standard tag. Transfer the archive and its checksum to the node.
-
-```sh
-set -eu
-image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
-digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
-docker pull "$image@$digest"
-docker tag "$image@$digest" "$image"
-docker save -o h20-r2.tar "$image"
-gzip h20-r2.tar
-sha256sum h20-r2.tar.gz > h20-r2.tar.gz.sha256
-```
-
-On the offline node, verify the archive and the loaded image ID before assigning the standard tag.
-
-```sh
-set -eu
-image='gpuworks/gpuworks-runner:cuda13.0-h20-sglang0.5.23-r2'
-digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
-config='sha256:257f5c28493fac98dc275230e43fbcbf5d629e49fc64b8b136fefc363fc2c391'
-sha256sum -c h20-r2.tar.gz.sha256
-docker load -i h20-r2.tar.gz
-test "$(docker image inspect --format '{{.Id}}' "$config")" = "$config"
-docker tag "$config" "$image"
-```
-
-The template uses the manifest digest by default. Check whether Docker can
-resolve `docker image inspect "$image@$digest"` locally. A classic Docker
-save/load can restore only a tag and an image ID. In that case, select the
-verified local tag as the image override when deploying this template.
-The checksum of the previously distributed 16.24 GiB amd64 archive is
-`7ba13d0444c5ebe505e6a5a9671594d0ba401d0484dad5df9f3147961398a9ec`.
-
-The `benchmark-a-fixed.py` script submitted randomized text requests through the template router. Each workload used one warm-up round and two measured rounds. Each request generated 220 tokens, and all measured requests reported zero cached prefix tokens. Concurrency counts simultaneous client submissions. TTFT includes queueing. End-to-end output throughput divides valid output tokens by the measured batch time, including prefill and decode.
-
-| Input tokens | Output tokens | Concurrency | Mean TTFT (s) | Mean TPOT (ms/token) | End-to-end output throughput (tokens/s) |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 140,000 | 220 | 1 | 4.438 | 7.985 | 35.548 |
-| 140,000 | 220 | 4 | 11.902 | 5.223 | 48.303 |
-| 140,000 | 220 | 8 | 20.202 | 4.310 | 51.614 |
-| 200,000 | 220 | 1 | 6.186 | 9.247 | 26.789 |
-| 200,000 | 220 | 4 | 16.852 | 5.005 | 34.379 |
-| 200,000 | 220 | 8 | 28.660 | 4.794 | 35.895 |
