@@ -1050,6 +1050,11 @@ A database's schema is the set of migration markers (version and name): a databa
 
 **Status** Proposed
 
+## ADR 0135
+
+Accounts have an optional display name `users.display_name`: not unique and never part of any judgement of identity; administrators, identity connectors (`accounts.Profile.DisplayName`, written on creation and by `Upsert`, administrators protected) and an account linked to no external identity itself can write it, and `dto.User` and `/auth/me` carry it; a connector can complete a sign-in only for a linked identity with `Accounts().OutcomeWithoutProvisioning` and `Host.FinishSignIn`, which refuses an unlinked one with `IDENTITY_NOT_PROVISIONED` and creates no account, for use while its availability is read-only
+
+[Decision record](0135-account-display-name-and-sign-in-without-provisioning.md) · 2026-12-07
 ## ADR 0136
 
 The P/D containers share a deployment-exclusive GPU group until agent-confirmed cleanup. The platform security setting gates host IPC and PID access.
@@ -1194,5 +1199,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
 <!-- translation-source-sha256: 6642ee8a28fca34ff1c9369cec6cd2f7973e722f0f987261d018a295976f8b14 ## ADR 0133 -->
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
+<!-- translation-source-sha256: f6352a4b8b1f17622f274dadd5de9054a9b7fb657b29645000d27be8235bc67d ## ADR 0135 -->
 <!-- translation-source-sha256: 76a725a3a8ee0cee174c6a912ed8cbee2f1eca2696f10233e25e8d55b5290a01 ## ADR 0136 -->
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

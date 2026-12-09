@@ -1418,6 +1418,7 @@ var migrations = []migration{
 	{Version: 274, Name: "deleted_deployment_tenant_index", Apply: addDeletedDeploymentTenantIndex},
 	{Version: 290, Name: "image_vllm_omni", Apply: migrateImageVLLMOmni},
 	{Version: 291, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants},
+	{Version: 295, Name: "user_display_name", Apply: addUserDisplayName},
 	{Version: 300, Name: "pushed_state_count_limits", Apply: createCountLimitTable},
 	{Version: 301, Name: "instance_replaces", Apply: addInstanceReplaces},
 }
