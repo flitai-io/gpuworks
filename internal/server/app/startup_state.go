@@ -51,7 +51,7 @@ func applyStartupState(cfg Config, st *store.Store, catalogPackages *packages.St
 	if _, err := catalogPackages.PutLoaded(embeddedCatalog, embeddedDigest); err != nil {
 		return err
 	}
-	if err := embedded.finish(st); err != nil {
+	if err := embedded.finish(st, catalogPackages); err != nil {
 		return err
 	}
 	// Express the configured model endpoint as site rules, the one place a

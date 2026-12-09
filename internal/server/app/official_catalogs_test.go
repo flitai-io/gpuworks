@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -27,6 +28,10 @@ func TestEmbeddedCatalogsApplyOncePerBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	cache, err := packages.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	saved := version.Version
 	t.Cleanup(func() { version.Version = saved })
@@ -47,7 +52,7 @@ func TestEmbeddedCatalogsApplyOncePerBuild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := embedded.finish(st); err != nil {
+		if err := embedded.finish(st, cache); err != nil {
 			t.Fatal(err)
 		}
 		return embedded.due
@@ -131,6 +136,10 @@ func TestEmbeddedCatalogsReplaceAnUnreadableRecord(t *testing.T) {
 	if err := st.SetSetting(store.SettingOfficialCatalogs, unreadable); err != nil {
 		t.Fatal(err)
 	}
+	cache, err := packages.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var logged bytes.Buffer
 	embedded, err := startEmbeddedCatalogs(st, slog.New(slog.NewTextHandler(&logged, nil)))
 	if err != nil {
@@ -153,7 +162,7 @@ func TestEmbeddedCatalogsReplaceAnUnreadableRecord(t *testing.T) {
 	if strings.Contains(logged.String(), unreadable) {
 		t.Fatalf("the unreadable value was logged:\n%s", logged.String())
 	}
-	if err := embedded.finish(st); err != nil {
+	if err := embedded.finish(st, cache); err != nil {
 		t.Fatal(err)
 	}
 	seedCatalog, err := imagecatalog.Seed()
@@ -164,4 +173,66 @@ func TestEmbeddedCatalogsReplaceAnUnreadableRecord(t *testing.T) {
 	if err != nil || got.SeededBuild != version.String() || got.ImageCatalogVersion != seedCatalog.CatalogVersion {
 		t.Fatalf("state after the start = %+v %v", got, err)
 	}
+}
+
+// A site may have imported and tuned a single-host profile before upgrading.
+// Install its missing peer and keep the existing row and its image intact.
+func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cache, err := packages.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncFieldInferenceCatalog(st, cache); err != nil {
+		t.Fatal(err)
+	}
+
+	profiles := map[string][]string{
+		"qwen/qwen3-0.6b":         {"bf16-vllm-kunlun-oam-qwen06-single-host", "bf16-vllm-kunlun-oam-qwen06-two-host"},
+		"qwen/qwen3.8-flash-next": {"kunlun-oam-tp8-dense-mtp3-256k", "kunlun-oam-tp8-dense-mtp3-256k-two-host"},
+		"zai-org/glm-5.3-flash":   {"kunlun-oam-tp8-moe-w8a8-mtp4-256k", "kunlun-oam-tp8-moe-w8a8-mtp4-256k-two-host"},
+	}
+	read := func(modelID, name string) store.InferenceSpecRow {
+		t.Helper()
+		model, err := st.InferenceModelByModelID(modelID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range model.Specs {
+			if spec.Source == "user" && spec.Name == name {
+				if _, err := cache.Load(spec.PackageDigest); err != nil {
+					t.Fatal(err)
+				}
+				return spec
+			}
+		}
+		t.Fatalf("missing field profile %s/%s", modelID, name)
+		return store.InferenceSpecRow{}
+	}
+	for id, names := range profiles {
+		for _, name := range names {
+			read(id, name)
+		}
+	}
+	const id = "qwen/qwen3-0.6b"
+	one, two := profiles[id][0], profiles[id][1]
+	tuned := read(id, one)
+	tuned.Image = "example.test/site:tuned"
+	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: id, Specs: []store.InferenceSpecRow{tuned}}}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DeleteUserInferenceSpec(id, two); err != nil {
+		t.Fatal(err)
+	}
+	if err := SyncFieldInferenceCatalog(st, cache); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(id, one); got.ID != tuned.ID || got.Image != tuned.Image {
+		t.Fatalf("site profile changed: id=%d image=%q", got.ID, got.Image)
+	}
+	read(id, two)
 }

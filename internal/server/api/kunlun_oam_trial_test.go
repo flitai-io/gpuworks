@@ -294,7 +294,16 @@ func oamTrial(t *testing.T, modelID, spec string, hosts, cardsPerNode, tp, pp in
 	if rec := r.do("POST", "/api/v1/inference-templates/import", archive.Bytes()); rec.Code != 200 {
 		t.Fatalf("import %d %.900s", rec.Code, rec.Body.String())
 	}
-	tpl, err := r.store.InferenceModelByModelID("qwen/" + modelID)
+	sourceName := "user"
+	if modelID == "qwen4-35b-a3b" {
+		sourceName = "upstream"
+	}
+	return r, oamRankRequest(t, r, "qwen/"+modelID, spec, sourceName, hosts, cardsPerNode, tp, pp)
+}
+
+func oamRankRequest(t *testing.T, r *officialCatalogRun, modelID, spec, sourceName string, hosts, cardsPerNode, tp, pp int) map[string]any {
+	t.Helper()
+	tpl, err := r.store.InferenceModelByModelID(modelID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,12 +323,8 @@ func oamTrial(t *testing.T, modelID, spec string, hosts, cardsPerNode, tp, pp in
 	if hosts == 2 {
 		attachKunlunNetwork(t, r.store, nodes...)
 	}
-	sourceName := "user"
-	if modelID == "qwen4-35b-a3b" {
-		sourceName = "upstream"
-	}
 	req := map[string]any{"name": "oam-trial", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": sourceName, "template_spec_name": spec, "nnodes": hosts, "node_uuid": nodes[0], "node_uuids": nodes, "placement": map[string]int{"tp": tp, "pp": pp}}
-	return r, req
+	return req
 }
 
 func TestOAMSingleHostGuardWithUnknownWeights(t *testing.T) {

@@ -3,7 +3,8 @@ source: user
 display_title: Qwen3.8-Flash-Next
 input_modalities: [text, image, video]
 specs:
-- name: kunlun-oam-tp8-dense-mtp3-256k
+- &single_host
+  name: kunlun-oam-tp8-dense-mtp3-256k
   display_name_zh_cn: P800 OAM · 单机八卡 · dense-mtp3 · 256K
   display_name_en: P800 OAM · single-node TP8 · dense-mtp3 · 256K
   scenario: balanced
@@ -77,3 +78,18 @@ specs:
     metrics:
       endpoint: /metrics
       inherit: vllm
+- <<: *single_host
+  name: kunlun-oam-tp8-dense-mtp3-256k-two-host
+  display_name_zh_cn: P800 OAM · 双机各四卡 · TP8 · 256K（试验）
+  display_name_en: P800 OAM · two nodes with four GPUs each · TP8 · 256K (trial)
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.runtime_driver != "docker":
+              return reject("requires Docker on the OAM node")
+          if gpu.nnodes != 2 or gpu.count != 4 or gpu.min_memory_gib < 95:
+              return reject("requires two host-RDMA nodes with four 96 GiB P800 OAM cards each")
+          if gpu.tensor_parallel not in [0, 8] or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires TP8, PP1 and DP1")
+          return {"TP_SIZE": 8}
