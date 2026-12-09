@@ -147,12 +147,23 @@ def create_app(prefill_url, decode_url, bootstrap_port=31003, bootstrap_host='12
         p, d = results
         return Response(role_metrics(p.text, d.text), media_type='text/plain; version=0.0.4')
 
-    @app.get('/{path:path}')
-    async def get_native(path: str, request: Request):
-        url = httpx.URL(decode_url + '/' + path).copy_with(query=request.scope['query_string'])
+    @app.get('/v1/models')
+    @app.get('/model_info')
+    @app.get('/get_model_info')
+    async def get_native(request: Request):
+        path = request.url.path
+        url = httpx.URL(decode_url + path).copy_with(query=request.scope['query_string'])
         try:
             response = await app.state.client.get(url)
-        except httpx.RequestError:
+        except httpx.RequestError as error:
+            print(json.dumps({
+                'event': 'worker_error',
+                'worker': 'decode',
+                'stage': 'model_info',
+                'path': path,
+                'request_id': request.headers.get('x-request-id', '')[:128],
+                'error_type': type(error).__name__,
+            }), flush=True)
             return Response('Decode worker unavailable', status_code=502)
         return Response(response.content, status_code=response.status_code,
                         media_type=response.headers.get('content-type'))

@@ -221,6 +221,41 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.json()['usage']['prompt_tokens_details']['cached_tokens'], 0)
         self.assertEqual((await self.router.get('/get_model_info?a=1&a=2')).status_code, 200)
 
+    async def test_native_get_allowlist(self):
+        async def reply(request):
+            self.assertEqual(request.url.host, 'd')
+            return httpx.Response(200, json={'path': request.url.path})
+
+        self.reply = reply
+        for path in ('/v1/models', '/model_info', '/get_model_info'):
+            with self.subTest(path=path):
+                result = await self.router.get(path)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json()['path'], path)
+        for path in ('/server_info', '/get_server_info', '/debug/private'):
+            with self.subTest(path=path):
+                self.assertEqual((await self.router.get(path)).status_code, 404)
+        self.assertEqual(len(self.requests), 3)
+
+    async def test_native_get_unavailable_logs_worker_without_query_or_error_detail(self):
+        async def reply(request):
+            raise httpx.ConnectError('private upstream detail', request=request)
+
+        self.reply = reply
+        with patch('builtins.print') as printed:
+            result = await self.router.get('/v1/models?private=query', headers={'X-Request-ID': 'models-42'})
+        self.assertEqual(result.status_code, 502)
+        printed.assert_called_once()
+        event = json.loads(printed.call_args.args[0])
+        self.assertEqual(event, {
+            'event': 'worker_error',
+            'worker': 'decode',
+            'stage': 'model_info',
+            'path': '/v1/models',
+            'request_id': 'models-42',
+            'error_type': 'ConnectError',
+        })
+
     async def test_upstream_errors_keep_request_errors_and_map_worker_failure(self):
         for role, status, expected in [('p', 400, 400), ('p', 503, 502), ('d', 422, 422)]:
             with self.subTest(role=role, status=status):
