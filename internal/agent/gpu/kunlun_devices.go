@@ -107,7 +107,7 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 			(vf && (!old.Healthy || old.MemoryTotalBytes != kunlunMemoryBytes(c.Total))) {
 			return fail("Kunlun device identity changed since probe")
 		}
-		node, err := p.verifyKunlunDevice(c.BDF, n)
+		node, err := p.verifyKunlunDevice(c.BDF, n, vf)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -137,7 +137,7 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 
 // verifyKunlunDevice binds the inventory identity to the driver mapping and
 // the actual character device. No container resources are published here.
-func (p *KunlunProber) verifyKunlunDevice(bdf string, n int) (string, error) {
+func (p *KunlunProber) verifyKunlunDevice(bdf string, n int, vf bool) (string, error) {
 	// Confirm the XML minor is bound to this PCI device in the native driver.
 	base := "/sys/bus/pci/devices/" + bdf
 	vendorPath := base + "/vendor"
@@ -153,7 +153,11 @@ func (p *KunlunProber) verifyKunlunDevice(bdf string, n int) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("cannot read Kunlun PCI device ID at %s: %w", devicePath, err)
 		}
-		if !accelerator.SysfsPCIDeviceIs(p.Vendor(), string(vendor), string(device)) {
+		valid := accelerator.SysfsPCIDeviceIs(p.Vendor(), string(vendor), string(device))
+		if vf {
+			valid = p.kunlunOAMVFIdentity(base, string(vendor), string(device))
+		}
+		if !valid {
 			return "", fmt.Errorf("unrecognized Kunlun PCI identity at %s: vendor %q, device %q", bdf, strings.TrimSpace(string(vendor)), strings.TrimSpace(string(device)))
 		}
 	}
