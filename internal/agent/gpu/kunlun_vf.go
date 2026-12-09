@@ -106,7 +106,7 @@ func (p *KunlunProber) kunlunVFPoolMember(c kunlunCard, parent string, count int
 			if row.invalid != "" || !strings.EqualFold(row.Name, "P800 VF") || capacity != (96<<30)/int64(count) {
 				return false, fmt.Errorf("invalid VF identity or capacity at %s on %s", slot, parent)
 			}
-			requests = append(requests, capacity >> 20)
+			requests = append(requests, capacity>>20)
 			if slot == c.BDF {
 				found = true
 			}
@@ -120,4 +120,15 @@ func (p *KunlunProber) kunlunVFPoolMember(c kunlunCard, parent string, count int
 		return false, fmt.Errorf("HAMi pool layout on %s disagrees with the %d configured VFs", parent, count)
 	}
 	return true, nil
+}
+
+// The field-observed Baidu VF identity applies only after kunlunVF verified
+// the inventory and reciprocal PF links. Read the PF IDs through that VF.
+func (p *KunlunProber) kunlunOAMVFIdentity(base, vendor, device string) bool {
+	parentVendor, err := p.read(base + "/physfn/vendor")
+	if err != nil {
+		return false
+	}
+	parentDevice, err := p.read(base + "/physfn/device")
+	return err == nil && accelerator.KunlunOAMVFPCIIdentity(vendor, device, string(parentVendor), string(parentDevice))
 }
