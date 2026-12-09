@@ -125,6 +125,15 @@ test("an archive outside the sole storage can be registered after adding its dir
   fireEvent.click(screen.getByRole("button", { name: models.register.refreshStorages }));
   fireEvent.mouseDown(screen.getByRole("combobox", { name: models.register.storage }));
   fireEvent.click(await screen.findByText("offline · /media/offline"));
+  const beforeRemoval = options;
+  options = [storage];
+  fireEvent.click(screen.getByRole("button", { name: models.register.refreshStorages }));
+  await waitFor(() => assert.equal((unpack as HTMLButtonElement).disabled, true));
+  fireEvent.click(unpack);
+  assert.equal(calls.length, 1);
+  options = beforeRemoval;
+  fireEvent.click(screen.getByRole("button", { name: models.register.refreshStorages }));
+  await waitFor(() => assert.equal((unpack as HTMLButtonElement).disabled, false));
   fireEvent.click(unpack);
   await screen.findByRole("button", { name: models.register.confirm });
   assert.deepEqual(calls, [["n1", "/media/offline/checkpoint.tar", 1], ["n1", "/media/offline/checkpoint.tar", 2]]);

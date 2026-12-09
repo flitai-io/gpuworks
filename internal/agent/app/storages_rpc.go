@@ -21,22 +21,23 @@ var errStoragesUnavailable = errors.New("storages are not available on this agen
 
 // storageHandlers are the RPCs the storage owner answers (ADR 0066).
 var storageHandlers = map[string]func(*storageRuntime, context.Context, json.RawMessage) (any, error){
-	proto.RPCModelUnpackTar:     (*storageRuntime).rpcModelUnpackTar,
-	proto.RPCStorageProbe:       (*storageRuntime).rpcProbe,
-	proto.RPCStorageScan:        (*storageRuntime).rpcScan,
-	proto.RPCStoragePeers:       (*storageRuntime).rpcPeers,
-	proto.RPCStorageRemove:      (*storageRuntime).rpcRemove,
-	proto.RPCStorageFilesList:   (*storageRuntime).rpcFilesList,
-	proto.RPCStorageFilesMkdir:  (*storageRuntime).rpcFilesMkdir,
-	proto.RPCStorageFilesRename: (*storageRuntime).rpcFilesRename,
-	proto.RPCStorageFilesDelete: (*storageRuntime).rpcFilesDelete,
-	proto.RPCStorageRemount:     (*storageRuntime).rpcRemount,
+	proto.RPCStorageModelUnpackTar: (*storageRuntime).rpcModelUnpackTar,
+	proto.RPCStorageModelUnpackJob: (*storageRuntime).rpcModelUnpackJob,
+	proto.RPCStorageProbe:          (*storageRuntime).rpcProbe,
+	proto.RPCStorageScan:           (*storageRuntime).rpcScan,
+	proto.RPCStoragePeers:          (*storageRuntime).rpcPeers,
+	proto.RPCStorageRemove:         (*storageRuntime).rpcRemove,
+	proto.RPCStorageFilesList:      (*storageRuntime).rpcFilesList,
+	proto.RPCStorageFilesMkdir:     (*storageRuntime).rpcFilesMkdir,
+	proto.RPCStorageFilesRename:    (*storageRuntime).rpcFilesRename,
+	proto.RPCStorageFilesDelete:    (*storageRuntime).rpcFilesDelete,
+	proto.RPCStorageRemount:        (*storageRuntime).rpcRemount,
 }
 
 // handler is the storage owner's answer to method, nil when it does not
 // answer it. s may be nil: each handler then says storages are not available.
 func (s *storageRuntime) handler(method string) func(context.Context, json.RawMessage) (any, error) {
-	handle := storageHandlers[method]
+	handle := storageHandlers[proto.StorageRPCMethod(method)]
 	if handle == nil {
 		return nil
 	}

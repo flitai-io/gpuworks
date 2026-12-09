@@ -339,3 +339,33 @@ func TestStorageFilesFailureDetailParam(t *testing.T) {
 		}
 	}
 }
+
+func TestUnpackModelReturnsProgressConflictAndUnavailable(t *testing.T) {
+	r := newStorageFilesRig(t)
+	const route = "/api/v1/models/local/unpack"
+	post := func() *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"node_uuid":%q,"storage_id":%d,"path":"/models/test.tar","async":true}`, r.n1.UUID, r.local.ID)
+		return r.do(r.admin, "POST", route, strings.NewReader(body))
+	}
+	r.setAnswer(func(method string, _ json.RawMessage) (json.RawMessage, error) {
+		if method != proto.RPCStorageModelUnpackJob {
+			t.Errorf("method %s", method)
+		}
+		return json.RawMessage(`{"job_id":"upload-1","read_bytes":3,"total_bytes":9}`), nil
+	})
+	rec := post()
+	if rec.Code != 202 || !strings.Contains(rec.Body.String(), `"read_bytes":3`) {
+		t.Fatalf("progress %d %s", rec.Code, rec.Body)
+	}
+	r.setAnswer(func(string, json.RawMessage) (json.RawMessage, error) {
+		return nil, &proto.RPCError{Code: proto.ErrorModelArchiveDestinationExists, Params: map[string]any{"path": "/models/files/test"}}
+	})
+	rec = post()
+	expectError(t, rec, 409, proto.ErrorModelArchiveDestinationExists)
+	_, params := errorBody(t, rec.Body.String())
+	if params["path"] != "/models/files/test" {
+		t.Fatal(params)
+	}
+	r.setOnline(r.n1.UUID, false)
+	expectError(t, post(), 503, ErrorNodeOffline)
+}

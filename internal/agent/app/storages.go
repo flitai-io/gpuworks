@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/modelscan"
+	"gpuworks.ai/gpuworks/internal/agent/storagefiles"
 	"gpuworks.ai/gpuworks/internal/agent/storagemount"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -32,6 +33,7 @@ var errStorageReadOnly = errors.New("storage is read-only on this node")
 // their last state. A storage is made usable in the background, so a slow or
 // hanging NFS mount never holds up the control connection.
 type storageRuntime struct {
+	unpacks storagefiles.ModelUnpacks
 	log     *slog.Logger
 	manager *storagemount.Manager
 	// timeouts bound the calls into a share (storageDo); a test shortens its
@@ -194,6 +196,7 @@ func (n *NodeRuntime) runStorages(ctx context.Context) {
 	if s == nil {
 		return
 	}
+	defer s.unpacks.Close()
 	ticker := time.NewTicker(storageHealthInterval)
 	defer ticker.Stop()
 	for {

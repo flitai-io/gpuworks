@@ -154,7 +154,7 @@ export function ModelTile({
         <span className="model-tile-divider" />
         <span>{model.weight_gib ? `${model.weight_gib.toFixed(1)} GiB` : t("unknownSize")}</span>
         <span className="model-tile-divider" />
-        {model.presence && <ModelPresenceSummary presence={model.presence} />}
+        {model.presence && <><ModelPresenceSummary presence={model.presence} /><span className="model-tile-divider" /></>}
         <span>{modelDate(model.created_at)}</span></>} />;
 }
 

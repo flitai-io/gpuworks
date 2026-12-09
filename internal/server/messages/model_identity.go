@@ -5,6 +5,7 @@ package messages
 // it as source_id_hint, and the Error prefix is what every product code the
 // console translates is declared under.
 const (
+	ErrorLocalModelSourceChanged = "LOCAL_MODEL_SOURCE_CHANGED"
 	// ErrorLocalModelIDFromDirectoryName: the model ID was taken from the
 	// directory name {directory}, and the catalog has one repository by that
 	// name, {repo}. It is suggested, not filled in.

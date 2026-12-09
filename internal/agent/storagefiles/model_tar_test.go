@@ -1,10 +1,13 @@
 package storagefiles
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -23,6 +26,11 @@ func TestLocalModelTarPublication(t *testing.T) {
 	}
 	if _, err = e.svc.UnpackModelTar(t.Context(), 1, src, stage); err == nil {
 		t.Fatal("replaced existing directory")
+	} else {
+		var conflict *proto.RPCError
+		if !errors.As(err, &conflict) || conflict.Code != proto.ErrorModelArchiveDestinationExists || conflict.Params["path"] != want {
+			t.Fatalf("retry did not identify the existing model directory: %v", err)
+		}
 	}
 	if _, err = os.Stat(src); err != nil {
 		t.Fatal(err)
@@ -59,4 +67,61 @@ func TestLocalModelTarRefusesChangedRoot(t *testing.T) {
 			t.Fatalf("destination under %s: %v", root, err)
 		}
 	}
+}
+
+func TestArchivePollingOutlivesStartAndSharesOneReader(t *testing.T) {
+	e := newEnv(t)
+	src := e.path("qwen.tar")
+	data := tarArchive(t, tarEntry{name: "qwen/config.json", body: "{}"})
+	if err := os.WriteFile(src, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	block, entered := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	e.availFn = func(string) (int64, error) {
+		once.Do(func() { close(entered); <-block })
+		return e.avail, nil
+	}
+	var jobs ModelUnpacks
+	defer jobs.Close()
+	var release sync.Once
+	unblock := func() { release.Do(func() { close(block) }) }
+	defer unblock()
+	start := proto.ModelUnpackTarParams{StorageID: 1, Path: src, Staging: proto.StorageUploadStagingRel("plane", "one")}
+	first, err := jobs.Request(start, e.svc)
+	if err != nil || first.JobID == "" || first.Path != "" {
+		t.Fatalf("start %+v %v", first, err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not reach extraction")
+	}
+	start.Staging = proto.StorageUploadStagingRel("plane", "two")
+	second, err := jobs.Request(start, e.svc)
+	if err != nil || first.JobID != second.JobID || second.TotalBytes != int64(len(data)) {
+		t.Fatalf("join %+v %v", second, err)
+	}
+	start.JobID = first.JobID
+	other := start
+	other.Staging = proto.StorageUploadStagingRel("other", "three")
+	if _, err = jobs.Request(other, e.svc); !errors.Is(err, &proto.RPCError{Code: proto.ErrorModelUnpackJobGone}) {
+		t.Fatalf("other owner: %v", err)
+	}
+	unblock()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		res, err := jobs.Request(start, e.svc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Path != "" {
+			if res.Path != e.path("files/qwen/qwen") || res.ReadBytes != int64(len(data)) {
+				t.Fatalf("completed %+v", res)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("archive did not finish")
 }

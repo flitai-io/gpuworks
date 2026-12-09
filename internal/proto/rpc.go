@@ -12,38 +12,40 @@ const (
 	// RPCNodeSetAccelerator chooses which vendor's cards the node manages
 	// ({"accelerator": "auto" | vendor}). The agent refuses while anything
 	// runs on the node, and otherwise restarts itself to manage them.
-	RPCNodeSetAccelerator  = "node.set_accelerator"
-	RPCFSList              = "fs.list"
-	RPCFSReadFile          = "fs.read_file"
-	RPCFSStat              = "fs.stat"
-	RPCNetProbe            = "net.probe"
-	RPCNetBenchStart       = "net.bench.start"
-	RPCNetBenchStop        = "net.bench.stop"
-	RPCRDMABenchServe      = "rdma.bench.serve"
-	RPCRDMABenchRun        = "rdma.bench.run"
-	RPCAcceleratorPing     = "accelerator.ping"
-	RPCModelUnpackTar      = "model.unpack_tar"
-	RPCModelInspectDir     = "model.inspect_dir"
-	RPCModelEvict          = "model.evict"
-	RPCCacheEvict          = "model.cache.evict"
-	RPCModelCopyStop       = "model.copy.stop"
-	RPCModelDownloadStop   = "model.download.stop"
-	RPCModelSyncListen     = "model.sync.listen"
-	RPCModelSyncSend       = "model.sync.send"
-	RPCModelSyncStop       = "model.sync.stop"
-	RPCModelSyncProbe      = "model.sync.probe"
-	RPCPeerRelayWaitClosed = "peer.relay.wait_closed"
-	RPCImageSyncListen     = "image.sync.listen"
-	RPCImageSyncSend       = "image.sync.send"
-	RPCImageSyncStop       = "image.sync.stop"
-	RPCImageSyncProbe      = "image.sync.probe"
-	RPCImagePull           = "image.pull"
-	RPCImageLoadURL        = "image.load_url"
-	RPCImageLoadPath       = "image.load_path"
-	RPCImagePreviewPath    = "image.preview_path"
-	RPCImageCancel         = "image.cancel"
-	RPCImageRemove         = "image.remove"
-	RPCImageInspect        = "image.inspect"
+	RPCNodeSetAccelerator    = "node.set_accelerator"
+	RPCFSList                = "fs.list"
+	RPCFSReadFile            = "fs.read_file"
+	RPCFSStat                = "fs.stat"
+	RPCNetProbe              = "net.probe"
+	RPCNetBenchStart         = "net.bench.start"
+	RPCNetBenchStop          = "net.bench.stop"
+	RPCRDMABenchServe        = "rdma.bench.serve"
+	RPCRDMABenchRun          = "rdma.bench.run"
+	RPCAcceleratorPing       = "accelerator.ping"
+	RPCStorageModelUnpackJob = "storage.model.unpack_job"
+	RPCModelUnpackTar        = "model.unpack_tar" // legacy name sent by released controllers
+	RPCStorageModelUnpackTar = "storage.model.unpack_tar"
+	RPCModelInspectDir       = "model.inspect_dir"
+	RPCModelEvict            = "model.evict"
+	RPCCacheEvict            = "model.cache.evict"
+	RPCModelCopyStop         = "model.copy.stop"
+	RPCModelDownloadStop     = "model.download.stop"
+	RPCModelSyncListen       = "model.sync.listen"
+	RPCModelSyncSend         = "model.sync.send"
+	RPCModelSyncStop         = "model.sync.stop"
+	RPCModelSyncProbe        = "model.sync.probe"
+	RPCPeerRelayWaitClosed   = "peer.relay.wait_closed"
+	RPCImageSyncListen       = "image.sync.listen"
+	RPCImageSyncSend         = "image.sync.send"
+	RPCImageSyncStop         = "image.sync.stop"
+	RPCImageSyncProbe        = "image.sync.probe"
+	RPCImagePull             = "image.pull"
+	RPCImageLoadURL          = "image.load_url"
+	RPCImageLoadPath         = "image.load_path"
+	RPCImagePreviewPath      = "image.preview_path"
+	RPCImageCancel           = "image.cancel"
+	RPCImageRemove           = "image.remove"
+	RPCImageInspect          = "image.inspect"
 	// RPCRuntimeRestart restarts the node's container runtime daemon so a
 	// changed proxy takes effect. Only dockerd under systemd supports it.
 	RPCRuntimeRestart   = "runtime.restart"
@@ -327,8 +329,25 @@ type ImageSyncCopyResult struct {
 	SHA256     string `json:"sha256,omitempty"`
 }
 
+type ModelUnpackResult struct {
+	JobID      string `json:"job_id,omitempty"`
+	Path       string `json:"path,omitempty"`
+	ReadBytes  int64  `json:"read_bytes,omitempty"`
+	TotalBytes int64  `json:"total_bytes,omitempty"`
+}
+
 type ModelUnpackTarParams struct {
+	JobID     string `json:"job_id,omitempty"`
 	StorageID uint   `json:"storage_id"`
 	Path      string `json:"path"`
 	Staging   string `json:"staging"`
+}
+
+// StorageRPCMethod normalizes the name sent to the storage owner. Field releases used a model-prefixed wire name for synchronous extraction.
+// Normalize it at dispatch so the storage owner serves both controller versions.
+func StorageRPCMethod(method string) string {
+	if method == RPCModelUnpackTar {
+		return RPCStorageModelUnpackTar
+	}
+	return method
 }

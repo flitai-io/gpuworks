@@ -205,6 +205,8 @@
     }
   },
   "register": {
+    "unpackProgress": "节点正在解包，已读取 {{read}} / {{total}}。",
+    "inspectExisting": "检查已有目录",
     "forceDirectory": "强制登记（检查发现只作警告）",
     "forceHelp": "用于 GPUWorks 识别规则或识别代码误判时登记目录。检查发现会在登记后作为警告列出。",
     "findingBlocking": "阻止登记",
@@ -227,7 +229,7 @@
     "relativePath": "模型目录（相对于存储根目录）",
     "chooseSource": "请选择仓库",
     "sourceRequired": "请选择要从哪个仓库下载",
-    "archiveLocation": "请选择包含归档的节点本地存储。若归档在存储目录以外，可把归档所在目录添加为该节点的本地存储，再刷新列表。",
+    "archiveLocation": "选择归档所在的本地存储。若未列出，添加归档所在目录后刷新。",
     "manageStorage": "管理存储",
     "refreshStorages": "刷新存储列表",
     "unpackPreview": "解包并预览",

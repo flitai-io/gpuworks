@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 )
@@ -205,5 +207,49 @@ func TestRegisteringADirectoryAgainKeepsItsModel(t *testing.T) {
 	h.previewLocalModel(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/models/local/preview", strings.NewReader(`{"node_uuid":"node-b","path":"`+path+`"}`)))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"source_id":"Qwen/Qwen3-0.6B"`) {
 		t.Fatalf("preview on another node = %d %s, want the derived ID", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestOfflineReceiptMustMatchConfirmedPreview(t *testing.T) {
+	h, st := localIdentityHandlers(t)
+	inspect := h.d.CallNode
+	receipt := modelmetadata.OfflineSource{Repo: "org/qwen", Revision: "first"}
+	h.d.CallNode = func(ctx context.Context, node, method string, p any) (json.RawMessage, error) {
+		raw, err := inspect(ctx, node, method, p)
+		if err != nil {
+			return nil, err
+		}
+		var dir modelmetadata.DirInspection
+		if err := json.Unmarshal(raw, &dir); err != nil {
+			t.Fatal(err)
+		}
+		dir.OfflineSource = &receipt
+		return json.Marshal(dir)
+	}
+	body := map[string]string{"node_uuid": "node", "path": "/opt/models/qwen"}
+	post := func() *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		r := httptest.NewRecorder()
+		h.registerLocalModel(r, httptest.NewRequest("POST", "/api/v1/models/local", bytes.NewReader(raw)))
+		return r
+	}
+	expectError(t, post(), 409, messages.ErrorLocalModelSourceChanged)
+	prev := previewLocalJSON(t, h, body["path"])
+	for field, key := range map[string]string{"source_id": "source_id", "preview_source_id": "source_id", "revision": "revision"} {
+		var s string
+		if err := json.Unmarshal(prev[key], &s); err != nil {
+			t.Fatal(err)
+		}
+		body[field] = s
+	}
+	receipt.Repo = "other/qwen"
+	expectError(t, post(), 409, messages.ErrorLocalModelSourceChanged)
+	receipt.Repo = body["source_id"]
+	if r := post(); r.Code != 201 {
+		t.Fatalf("confirmed %d %s", r.Code, r.Body)
+	}
+	var count int64
+	if err := st.DB().Model(&store.Model{}).Where("source = ? AND revision = ?", "local", "first").Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("registered=%d %v", count, err)
 	}
 }

@@ -272,6 +272,7 @@ func protoConstants(t *testing.T, prefix string) map[string]string {
 // table serves only RPCs whose wire name starts with its owner's prefix.
 func TestEveryRPCHasOneOwner(t *testing.T) {
 	for name, method := range protoConstants(t, "RPC") {
+		method = proto.StorageRPCMethod(method) // a historical alias belongs to its canonical owner
 		var serving []string
 		for o, x := range extracted {
 			if !x.serves(method) {
@@ -297,6 +298,17 @@ func TestEveryRPCHasOneOwner(t *testing.T) {
 		checkOwner(t, "rpcOwners", method, o, ownShared, ownWiring)
 		if _, ok := extracted[o]; ok {
 			t.Errorf("rpcOwners[%s] = %s, which has a handler table: add the handler there", method, o)
+		}
+	}
+}
+
+// Exercise the old controller wire spelling through the full dispatch, even on
+// an agent without storage. It must reach the same concrete handler.
+func TestLegacyModelUnpackRPC(t *testing.T) {
+	for _, method := range []string{"model.unpack_tar", proto.RPCStorageModelUnpackTar} {
+		_, err := (&NodeRuntime{}).OnRPC(t.Context(), method, nil)
+		if err != errStoragesUnavailable {
+			t.Fatalf("%s: got %v", method, err)
 		}
 	}
 }

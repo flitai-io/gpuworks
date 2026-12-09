@@ -4,6 +4,10 @@ package proto
 // that the server acts on. The server decides by the code, never by the
 // error text.
 const (
+	ErrorModelUnpackBusy               = "MODEL_UNPACK_BUSY"
+	ErrorModelUnpackResponseInvalid    = "MODEL_UNPACK_RESPONSE_INVALID"
+	ErrorModelUnpackJobGone            = "MODEL_UNPACK_JOB_GONE"
+	ErrorModelArchiveDestinationExists = "MODEL_ARCHIVE_DESTINATION_EXISTS"
 	// ErrorRPCUnknownMethod: this agent does not implement the method; it
 	// predates it.
 	ErrorRPCUnknownMethod = "RPC_UNKNOWN_METHOD"

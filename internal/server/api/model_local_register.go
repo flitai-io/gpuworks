@@ -26,20 +26,21 @@ import (
 // platform can deploy without downloading anything.
 
 type localModelPreview struct {
-	Revision        string                   `json:"revision,omitempty"`
-	NodeUUID        string                   `json:"node_uuid"`
-	Path            string                   `json:"path"`
-	SourceID        string                   `json:"source_id"`
-	Name            string                   `json:"name"`
-	Arch            string                   `json:"arch,omitempty"`
-	Precision       string                   `json:"precision,omitempty"`
-	ContextLength   int64                    `json:"context_length,omitempty"`
-	WeightBytes     int64                    `json:"weight_bytes"`
-	Operations      []inferenceapi.Operation `json:"operations"`
-	InputModalities []string                 `json:"input_modalities,omitempty"`
-	ConfigRaw       string                   `json:"config_raw,omitempty"`
-	README          string                   `json:"readme,omitempty"`
-	READMETruncated bool                     `json:"readme_truncated,omitempty"`
+	confirmOfflineSource bool
+	Revision             string                   `json:"revision,omitempty"`
+	NodeUUID             string                   `json:"node_uuid"`
+	Path                 string                   `json:"path"`
+	SourceID             string                   `json:"source_id"`
+	Name                 string                   `json:"name"`
+	Arch                 string                   `json:"arch,omitempty"`
+	Precision            string                   `json:"precision,omitempty"`
+	ContextLength        int64                    `json:"context_length,omitempty"`
+	WeightBytes          int64                    `json:"weight_bytes"`
+	Operations           []inferenceapi.Operation `json:"operations"`
+	InputModalities      []string                 `json:"input_modalities,omitempty"`
+	ConfigRaw            string                   `json:"config_raw,omitempty"`
+	README               string                   `json:"readme,omitempty"`
+	READMETruncated      bool                     `json:"readme_truncated,omitempty"`
 	// SourceIDHint is set when SourceID fell back to the directory name and
 	// one catalog repository has that name (LOCAL_MODEL_ID_FROM_DIRECTORY_NAME).
 	SourceIDHint *dto.ProductMessage `json:"source_id_hint,omitempty"`
@@ -90,7 +91,7 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Revision: revision, Name: name, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+	return localModelPreview{confirmOfflineSource: inspection.OfflineSource != nil && revision != "local", NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Revision: revision, Name: name, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
 }
 
 // localModelIdentity is the model ID and name a node's directory registers
@@ -191,11 +192,13 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		NodeUUID  string `json:"node_uuid"`
-		Path      string `json:"path"`
-		SourceID  string `json:"source_id"`
-		Name      string `json:"name"`
-		StorageID uint   `json:"storage_id"`
+		NodeUUID        string `json:"node_uuid"`
+		Path            string `json:"path"`
+		SourceID        string `json:"source_id"`
+		Revision        string `json:"revision"`
+		PreviewSourceID string `json:"preview_source_id"`
+		Name            string `json:"name"`
+		StorageID       uint   `json:"storage_id"`
 
 		Force bool `json:"force,omitempty"`
 	}
@@ -209,6 +212,15 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	// Only record an offline revision that the operator saw in the preview.
+	// Reinspect on submit so a changed receipt cannot silently change identity.
+	if preview.confirmOfflineSource || req.Revision != "" && req.Revision != "local" {
+		if req.SourceID == "" || req.PreviewSourceID != preview.SourceID || req.Revision != preview.Revision {
+			writeProductError(w, http.StatusConflict, messages.ErrorLocalModelSourceChanged,
+				"preview the current model repository and revision before registering", nil)
+			return
+		}
 	}
 	if strings.TrimSpace(req.SourceID) != "" {
 		if strings.TrimSpace(req.SourceID) != preview.SourceID {

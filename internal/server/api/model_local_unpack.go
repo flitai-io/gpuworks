@@ -2,11 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
 )
 
@@ -14,6 +16,8 @@ import (
 // endpoints continue to inspect the resulting directory read-only.
 func (a *apiHandlers) unpackLocalModel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Async     bool   `json:"async"`
+		JobID     string `json:"job_id"`
 		NodeUUID  string `json:"node_uuid"`
 		Path      string `json:"path"`
 		StorageID uint   `json:"storage_id"`
@@ -28,6 +32,11 @@ func (a *apiHandlers) unpackLocalModel(w http.ResponseWriter, r *http.Request) {
 	node, err := a.d.Store.NodeByUUID(req.NodeUUID)
 	if err != nil {
 		writeStoreErr(w, err)
+		return
+	}
+	offline := func() bool { return a.d.Online != nil && !a.d.Online(node.UUID) }
+	if offline() {
+		writeProductError(w, 503, ErrorNodeOffline, "node is offline", map[string]any{"node": nodeDisplayName(node)})
 		return
 	}
 	st, err := a.localStorageForNode(0, node, req.StorageID)
@@ -52,18 +61,38 @@ func (a *apiHandlers) unpackLocalModel(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err)
 		return
 	}
-	ctx, cancel := rpccontext.WithTimeout(r.Context(), 2*time.Hour)
+	method, timeout := proto.RPCModelUnpackTar, 2*time.Hour
+	if req.Async || req.JobID != "" {
+		method, timeout = proto.RPCStorageModelUnpackJob, storageFilesRPCTimeout
+	}
+	ctx, cancel := rpccontext.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	raw, err := a.d.CallNode(ctx, node.UUID, proto.RPCModelUnpackTar, proto.ModelUnpackTarParams{StorageID: st.ID, Path: req.Path, Staging: proto.StorageUploadStagingRel(identity.ID, auth.NewUUID())})
+	raw, err := a.d.CallNode(ctx, node.UUID, method, proto.ModelUnpackTarParams{JobID: req.JobID, StorageID: st.ID, Path: req.Path, Staging: proto.StorageUploadStagingRel(identity.ID, auth.NewUUID())})
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		var rpc *proto.RPCError
+		switch {
+		case errors.Is(err, proto.ErrRPCUnknownMethod):
+			writeProductError(w, 409, messages.ErrorAgentUpgradeRequired, "upgrade the agent to unpack this model", nil)
+		case errors.As(err, &rpc) && rpc.Code == proto.ErrorModelUnpackBusy:
+			writeProductError(w, 503, rpc.Code, rpc.Message, nil)
+		case errors.As(err, &rpc) && rpc.Code == proto.ErrorModelUnpackJobGone:
+			writeProductError(w, 410, rpc.Code, rpc.Message, nil)
+		case errors.As(err, &rpc) && rpc.Code == proto.ErrorModelArchiveDestinationExists:
+			writeProductError(w, 409, rpc.Code, rpc.Message, rpc.Params)
+		case offline():
+			writeProductError(w, 503, ErrorNodeOffline, "node is offline", map[string]any{"node": nodeDisplayName(node)})
+		default:
+			writeStorageFilesErr(w, storageFilesAgentErr(&storageFilesTarget{storage: st, node: node}, err))
+		}
 		return
 	}
-	var result struct {
-		Path string `json:"path"`
+	var result proto.ModelUnpackResult
+	if err = json.Unmarshal(raw, &result); err != nil || (result.Path == "" && (method != proto.RPCStorageModelUnpackJob || result.JobID == "")) {
+		writeProductError(w, 502, proto.ErrorModelUnpackResponseInvalid, "node returned no unpacked model path", nil)
+		return
 	}
-	if err = json.Unmarshal(raw, &result); err != nil || result.Path == "" {
-		writeProductError(w, 502, ErrorNodeRPCUnavailable, "node returned no unpacked model path", nil)
+	if result.Path == "" {
+		writeJSON(w, http.StatusAccepted, result)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)

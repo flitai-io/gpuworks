@@ -205,6 +205,8 @@
     }
   },
   "register": {
+    "unpackProgress": "Unpacking on the node: {{read}} of {{total}} read.",
+    "inspectExisting": "Inspect existing directory",
     "forceDirectory": "Force registration (findings become warnings)",
     "forceHelp": "Registers a directory that GPUWorks' recognition rejects, for when the recognition is wrong. The findings are listed as warnings after registration.",
     "findingBlocking": "refuses registration",
@@ -227,7 +229,7 @@
     "relativePath": "Model directory (relative to storage root)",
     "chooseSource": "Select a repository",
     "sourceRequired": "Select the repository to download from",
-    "archiveLocation": "Choose the local storage containing this archive. If the archive is outside its directory, add its parent as a local storage for this node, then refresh this list.",
+    "archiveLocation": "Select the storage that contains the archive. If needed, add its parent directory as local storage and refresh.",
     "manageStorage": "Manage storages",
     "refreshStorages": "Refresh storages",
     "unpackPreview": "Unpack and preview",

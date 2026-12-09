@@ -1,7 +1,24 @@
+import { APIError } from "../../apiError";
 import type { ModelDirFinding, ModelFilesDeleted, ModelLocationRef } from "../../storageTypes";
 import type { InferenceAPIOperation } from "../../inferenceApi";
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
 import type { LocalModelPreview, Model, ModelBatchDeleteRequest, ModelBatchDeleteResult, ModelPage, ModelPresenceSummary, RegisteredModel, URLModelPreview } from "../models";
+
+type UnpackStatus = { job_id?: string; path?: string; read_bytes?: number; total_bytes?: number };
+
+async function unpackLocalModel(node_uuid: string, path: string, storage_id?: number, onProgress?: (bytes: number, total: number) => void, signal?: AbortSignal): Promise<{ path: string }> {
+  const endpoint = "/api/v1/models/local/unpack";
+  const request = { node_uuid, path, storage_id, async: true };
+  let status = await sendJSON<UnpackStatus>("POST", endpoint, request, signal);
+  while (!status.path && status.job_id) {
+    onProgress?.(status.read_bytes ?? 0, status.total_bytes ?? 0);
+    await new Promise<void>((resolve) => setTimeout(resolve, 1500));
+    signal?.throwIfAborted();
+    status = await sendJSON<UnpackStatus>("POST", endpoint, { ...request, job_id: status.job_id }, signal);
+  }
+  if (!status.path) throw new APIError("MODEL_UNPACK_RESPONSE_INVALID", undefined, "Missing archive destination", 502);
+  return { path: status.path };
+}
 
 export const modelsApi = {
   models: () => getJSON<List<Model>>("/api/v1/models"),
@@ -56,8 +73,7 @@ export const modelsApi = {
       operations,
       input_modalities: inputModalities,
     }),
-  unpackLocalModel: (node_uuid: string, path: string, storage_id?: number) =>
-    sendJSON<{ path: string }>("POST", "/api/v1/models/local/unpack", { node_uuid, path, storage_id }),
+  unpackLocalModel,
   previewLocalModel: (nodeUuid: string, path: string) =>
     sendJSON<LocalModelPreview>("POST", "/api/v1/models/local/preview", {
       node_uuid: nodeUuid,
@@ -65,6 +81,8 @@ export const modelsApi = {
     }),
   registerLocalModel: (body: {
     force?: boolean;
+    revision?: string;
+    preview_source_id?: string;
     node_uuid: string;
     path: string;
     source_id?: string;
