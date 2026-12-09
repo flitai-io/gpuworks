@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/community"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -70,11 +71,11 @@ func startEmbeddedCatalogs(st *store.Store, log *slog.Logger) (embeddedCatalogs,
 
 // finish applies the embedded inference template catalog and records the
 // build, when this start is applying the embedded catalogs.
-func (e embeddedCatalogs) finish(st *store.Store) error {
+func (e embeddedCatalogs) finish(st *store.Store, cache *packages.Store) error {
 	if !e.due {
 		return nil
 	}
-	if err := SyncInferenceCatalog(st); err != nil {
+	if err := SyncFieldInferenceCatalog(st, cache); err != nil {
 		return err
 	}
 	return st.RecordEmbeddedCatalogsApplied(e.build)
