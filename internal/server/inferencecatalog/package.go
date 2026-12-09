@@ -23,22 +23,38 @@ import (
 	"gpuworks.ai/gpuworks/pkg/catalogasset"
 )
 
-// PackageSchemaVersion is the package format this server writes and the
-// newest it reads. A server that sees a newer version on its channel treats
+// PackageSchemaVersion is the newest catalog format supported by this server. A server that sees a newer version on its channel treats
 // the catalog as incompatible rather than download it.
 //
 //   - 2 added spec display names (display_name_zh_cn / display_name_en).
 //     Packages of 1 still read here; their retired display_profile keys are
 //     ignored with a warning.
+//
 //   - 3 marks the catalogs that state gpus.arch_id and api tokenizer_ref.
 //     The servers that know only 2 parse model.yaml strictly and fail on
 //     them, so they must be told the catalog is not for them.
 //
-// A server that knows 3 reads an official package tolerantly
-// (LoadPackageTolerant), so a field or rule added to model.yaml no longer
-// needs a new version. The version moves when the package layout or the
-// manifest changes in a way an older server cannot skip.
-const PackageSchemaVersion = 3
+//   - 4 lets placement programs inspect the runtime and requested topology.
+//     Version 3 servers can parse these programs but cannot evaluate them.
+//
+// Tolerant readers can skip unknown model fields. Executable rules whose
+// behavior depends on a new interpreter contract still need a version gate.
+const PackageSchemaVersion = 4
+
+const launchTopologySchemaVersion = 4
+
+// Keep exported legacy profiles readable by schema 3 servers. A schema 4
+// interpreter is required only when a resolver reads one of its new fields.
+func catalogManifest(publishedAt string, catalog FlatCatalog) PackageManifest {
+	version := 3
+	for _, model := range catalog.Models {
+		if _, field := modelLaunchField(model); field != "" {
+			version = launchTopologySchemaVersion
+			break
+		}
+	}
+	return PackageManifest{SchemaVersion: version, PublishedAt: publishedAt, Models: len(catalog.Models), Specs: countSpecs(catalog)}
+}
 
 // oldestPackageSchemaVersion is the oldest package format this server reads.
 const oldestPackageSchemaVersion = 1
@@ -207,7 +223,7 @@ func WritePackageDirectoryWithFiles(root, publishedAt string, catalog FlatCatalo
 		return fmt.Errorf("inference catalog package published_at must be RFC3339: %w", err)
 	}
 	sort.Slice(catalog.Models, func(i, j int) bool { return catalog.Models[i].ModelID < catalog.Models[j].ModelID })
-	manifest := PackageManifest{SchemaVersion: PackageSchemaVersion, PublishedAt: publishedAt, Models: len(catalog.Models), Specs: countSpecs(catalog)}
+	manifest := catalogManifest(publishedAt, catalog)
 
 	parent := filepath.Dir(root)
 	if err := os.MkdirAll(parent, 0o755); err != nil {

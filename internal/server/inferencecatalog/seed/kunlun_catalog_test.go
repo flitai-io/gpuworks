@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -152,6 +153,7 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"qwen/qwen3-0.6b": "Qwen/Qwen3-0.6B", "qwen/qwen3.8-27b": "Qwen/Qwen3.8-27B"}
+	trialSeen := false
 	seen := map[string]bool{}
 	for _, model := range catalog.Models {
 		for _, spec := range model.Specs {
@@ -159,36 +161,20 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 				continue
 			}
 			repo, ok := want[model.ModelID]
-			if !ok || seen[model.ModelID] {
-				t.Fatalf("unexpected or duplicate built-in Kunlun model %s", model.ModelID)
+			if !ok {
+				t.Fatalf("unexpected built-in Kunlun model %s", model.ModelID)
 			}
-			seen[model.ModelID] = true
 			if spec.Image != "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1" || spec.Weights.Quantization != "bf16" || len(spec.Weights.Sources) == 0 || spec.Weights.Sources[0].RepoID != repo {
 				t.Fatalf("%s: inconsistent image/weight identity", model.ModelID)
 			}
 			if !reflect.DeepEqual(spec.Entrypoint, []string{"/opt/vllm025-venv/bin/vllm", "serve"}) || !strings.Contains(strings.Join(spec.Args, " "), "--dtype float16") {
 				t.Fatalf("%s: wrong interpreter or compute precision", model.ModelID)
 			}
-			// The agent reports the normalized name, while Add Chip uses the
-			// branded hardware-catalog label. Both identify the same PCIe card.
-			for _, card := range []struct {
-				name string
-				want bool
-			}{{"P800 PCIe", true}, {"Kunlunxin P800 PCIe", true}, {"P800 OAM", false}, {"Kunlunxin P800 OAM", false}, {"P800 PCIe-compatible", false}} {
-				match := chipmatch.Evaluate(chipmatch.GPU{Vendor: accelerator.VendorKunlunxin, Name: card.name}, chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name})
-				if match.Matched != card.want {
-					t.Fatalf("%s match %q = %v, want %v", model.ModelID, card.name, match.Matched, card.want)
-				}
+			if model.ModelID == "qwen/qwen3-0.6b" && spec.Env["VLLM_USE_V2_MODEL_RUNNER"] != "0" {
+				t.Fatal("the single-card graph profile requires the V1 runner")
 			}
-			resolved, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: 1, MinMemoryGiB: 96})
-			if err != nil || resolved.Reason != "" {
-				t.Fatalf("%s: %v %+v", model.ModelID, err, resolved)
-			}
-			for _, count := range []int{0, 2, 4, 8} {
-				rejected, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, MinMemoryGiB: 96})
-				if err != nil || rejected.Reason == "" {
-					t.Fatalf("%s accepted unverified %d-GPU topology: %+v %v", model.ModelID, count, rejected, err)
-				}
+			if slices.Contains(spec.Args, "--enforce-eager") {
+				t.Fatalf("%s/%s forces eager execution", model.ModelID, spec.Name)
 			}
 			providers := map[string]bool{}
 			for _, source := range spec.Weights.Sources {
@@ -200,8 +186,56 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 			if !providers["huggingface"] || !providers["modelscope"] {
 				t.Fatalf("%s missing provider: %v", model.ModelID, providers)
 			}
-
+			if spec.Name == "bf16-vllm-kunlun-oam-parallel-debug32" {
+				if trialSeen || model.ModelID != "qwen/qwen3.8-27b" {
+					t.Fatalf("unexpected OAM trial on %s", model.ModelID)
+				}
+				trialSeen = true
+				for _, card := range []string{"P800 PCIe", "P800 OAM", "Kunlunxin P800 OAM", "P800 OAM-compatible"} {
+					match := chipmatch.Evaluate(chipmatch.GPU{Vendor: accelerator.VendorKunlunxin, Name: card}, chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name})
+					if match.Matched != (card == "P800 OAM" || card == "Kunlunxin P800 OAM") {
+						t.Errorf("OAM trial match %q = %v", card, match.Matched)
+					}
+				}
+				continue
+			}
+			if seen[model.ModelID] || spec.Name != "bf16-vllm-kunlun-p800-xre502146" {
+				t.Fatalf("unexpected or duplicate Kunlun spec %s/%s", model.ModelID, spec.Name)
+			}
+			seen[model.ModelID] = true
+			// The agent reports the normalized name, while Add Chip uses the
+			// branded hardware-catalog label. Accept both reported P800 form factors.
+			for _, card := range []struct {
+				name string
+				want bool
+			}{{"P800 PCIe", true}, {"Kunlunxin P800 PCIe", true}, {"P800 OAM", true}, {"Kunlunxin P800 OAM", true}, {"P800 OAM-compatible", false}, {"P800 PCIe-compatible", false}} {
+				match := chipmatch.Evaluate(chipmatch.GPU{Vendor: accelerator.VendorKunlunxin, Name: card.name}, chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name})
+				if match.Matched != card.want {
+					t.Fatalf("%s match %q = %v, want %v", model.ModelID, card.name, match.Matched, card.want)
+				}
+			}
+			resolved, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: 1, MinMemoryGiB: 96})
+			if err != nil || resolved.Reason != "" {
+				t.Fatalf("%s: %v %+v", model.ModelID, err, resolved)
+			}
+			tooSmall, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: 1, MinMemoryGiB: 64})
+			if err != nil || tooSmall.Reason == "" {
+				t.Fatalf("%s: low-memory placement = %+v, err = %v", model.ModelID, tooSmall, err)
+			}
+			twoRanks, err := placement.Resolve(t.Context(), spec.Placement.Resolver, placement.GPU{NNodes: 2, Count: 1, MinMemoryGiB: 96})
+			if err != nil || twoRanks.Reason == "" {
+				t.Fatalf("%s allowed one card on each of two nodes: %+v, %v", model.ModelID, twoRanks, err)
+			}
+			for _, count := range []int{0, 2, 4, 8} {
+				rejected, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, MinMemoryGiB: 96})
+				if err != nil || rejected.Reason == "" {
+					t.Fatalf("%s accepted unverified %d-GPU topology: %+v %v", model.ModelID, count, rejected, err)
+				}
+			}
 		}
+	}
+	if !trialSeen {
+		t.Error("missing built-in OAM field trial")
 	}
 	if len(seen) != len(want) {
 		t.Fatalf("built-in Kunlun profiles = %v", seen)

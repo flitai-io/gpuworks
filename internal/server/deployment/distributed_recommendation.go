@@ -51,8 +51,8 @@ func (r *rankRefusal) productError() error {
 	return productError(messages.ErrorDistributedParallelismUnavailable, "cannot recommend parallelism: "+r.Error(), params)
 }
 
-// Only drafts with an unstated degree come here. Fixed placements and edits
-// keep their existing admission and may wait for cards at launch time.
+// An unstated degree requests a recommendation. For a topology-guarded
+// template with explicit degrees, validate exactly that layout before saving.
 func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployRequest, dp int, eng deploy.Engine, launch deploy.Materialized, selection templateSelection, model *store.Model) ([]*store.Node, error) {
 	// The trials judge the placement as planning does (requestPlacement below),
 	// not as parsed here.
@@ -64,6 +64,12 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 	if err != nil {
 		return nil, err
 	}
+	fixed := p.TP > 0 && p.PP > 0
+	if fixed {
+		if err := setNodeParallelism(req, nodes, p, dp); err != nil {
+			return nil, err
+		}
+	}
 	group, err := s.prepareRankNetwork(req, nodes)
 	if err != nil {
 		// A fixed layout reports its parallelism before the rank network.
@@ -74,10 +80,11 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 	}
 	// A draft the trials cannot plan for a reason another check owns keeps
 	// the node-derived default, and that check reports the input as it does
-	// for a fixed layout: weights of unknown size, a container override, an
+	// for a fixed layout: unknown weights on an unconstrained template, a container override, an
 	// image a node cannot run, or a partition backend a node cannot use.
 	overrides, overrideErr := RequestContainerOverrides(req.ContainerOverrides)
-	if overrideErr != nil || model.WeightBytes <= 0 && (selection.Spec == nil || max(selection.Spec.WeightBytes, selection.Spec.RuntimeWeightBytes) <= 0) {
+	unknownWeight := model.WeightBytes <= 0 && (selection.Spec == nil || max(selection.Spec.WeightBytes, selection.Spec.RuntimeWeightBytes) <= 0)
+	if overrideErr != nil || unknownWeight && !selection.guardsLaunch() {
 		return nodes, setNodeParallelism(req, nodes, p, dp)
 	}
 	ranks := make([]planning.LaunchRequest, 0, len(nodes))
@@ -109,7 +116,22 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		rank.ImplicitServedName = s.implicitServedName(node)
 		// Holder explanations only word a refusal; a trial needs the verdict.
 		rank.ExplainHolders = false
+		if fixed {
+			// Busy cards may become available. Their model, runtime and the
+			// final engine topology are static properties of this request.
+			rank = rank.UnloadedPreview()
+		}
 		ranks = append(ranks, rank)
+	}
+	if fixed {
+		layout := p.Parallelism(req.NNodes)
+		layout.DP = dp
+		_, err := s.trialDistributedRanks(ctx, ranks, layout)
+		var refusal *rankRefusal
+		if errors.As(err, &refusal) {
+			return nodes, refusal.productError()
+		}
+		return nodes, err
 	}
 	layers := 0
 	if cfg := planning.LoadConfig(model); cfg != nil {
@@ -149,6 +171,11 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 			return nodes, cause
 		}
 		return nodes, (&rankRefusal{node: nodeNames(nodes), reason: messages.RecommendationReasonNoLayout}).productError()
+	}
+	// A guarded template has no runnable layout when every candidate failed
+	// its final command check. Report the same failure shown by preview.
+	if selection.guardsLaunch() {
+		return nodes, err
 	}
 	// Every candidate failed a launch check the platform runs for any layout
 	// - a hand-written command whose degrees match none of them, say. The

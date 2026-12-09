@@ -23,7 +23,7 @@ func BuildPackageFS(publishedAt string, catalog FlatCatalog, files map[string][]
 	if _, err := time.Parse(time.RFC3339, publishedAt); err != nil {
 		return nil, fmt.Errorf("inference catalog package published_at must be RFC3339: %w", err)
 	}
-	manifest := PackageManifest{SchemaVersion: PackageSchemaVersion, PublishedAt: publishedAt, Models: len(catalog.Models), Specs: countSpecs(catalog)}
+	manifest := catalogManifest(publishedAt, catalog)
 	manifestData, err := yaml.Marshal(manifest)
 	if err != nil {
 		return nil, fmt.Errorf("marshal inference catalog package manifest: %w", err)

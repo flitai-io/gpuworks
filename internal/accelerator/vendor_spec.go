@@ -51,7 +51,9 @@ type vendorSpec struct {
 	// pciID and pci say how its cards are recognized on a PCI bus; pci is
 	// nil for a vendor whose cards are not on one.
 	pciID uint32
-	pci   *pciVendor
+	// pciAliases lists device IDs recognized under shared PCI vendor IDs.
+	pciAliases map[uint32][]uint32
+	pci        *pciVendor
 	// pciModels names the cards upstream pci.ids has never listed, so that
 	// one whose tool cannot answer is still shown by its model (PCIModels).
 	// An entry is added only when it was read off real hardware and says
@@ -98,6 +100,9 @@ type vendorSpec struct {
 	// collectiveInterface: its collective runtime needs a real host
 	// interface once more than one device or node takes part.
 	collectiveInterface bool
+	// hostRDMANetDevsEnv names the required list of rail netdevs for a
+	// collective spanning hosts. Empty when the library takes no such list.
+	hostRDMANetDevsEnv string
 	// assetBundles: its partition backend ships runtime asset bundles
 	// (HasRuntimeAssetBundles).
 	assetBundles bool

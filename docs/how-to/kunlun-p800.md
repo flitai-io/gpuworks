@@ -2,7 +2,7 @@
 
 ## 当前能力
 
-P800 PCIe / KL3 使用 `kunlunxin` 厂商和 `xre` 框架，已验证的运行时为 Linux amd64 上的 Docker 和 nerdctl；runveil 尚未开放。该组合支持整卡 TP（Tensor Parallelism，张量并行）、PP（Pipeline Parallelism，流水线并行）和引擎 DP（Data Parallelism，数据并行）。镜像与模型须支持所选组合；跨节点部署另须满足下文通信前提。PD、分区、sleep 和 CPU 权重卸载（`cpu_offload_gb`）尚未开放。多个平台副本、引擎 DP 和跨机 TP 是不同拓扑。
+P800 PCIe / KL3 使用 `kunlunxin` 厂商和 `xre` 框架，已验证的运行时为 Linux amd64 上的 Docker 和 nerdctl；runveil 尚未开放。该组合支持整卡 TP（Tensor Parallelism，张量并行）、PP（Pipeline Parallelism，流水线并行）和引擎 DP（Data Parallelism，数据并行）。镜像与模型须支持所选组合；跨节点部署另须满足下文通信前提。PD、分区、sleep 和 CPU 权重卸载（`cpu_offload_gb`）尚未开放。多个平台副本、引擎 DP 和跨机 TP 是不同拓扑。 P800 OAM 的设备准入及模型验证范围见下文单卡档说明。
 
 复用宿主已有 Docker daemon。独立 socket/data-root 不隔离宿主网络；不要在同一网络命名空间另起使用 `--bridge=none` 的 dockerd，这可能删除已有 `docker0`。镜像或推理测试不需要重启现有 Docker，离线探针使用容器级 `--network none`。
 
@@ -18,7 +18,9 @@ GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要
 
 “推理模板”内置 Qwen3-0.6B 和 Qwen3.8-27B 的 P800 档位。搜索模型并选择 Qwen 组织，即可查看“昆仑 P800 · BF16 权重 / FP16 计算”。这两个档位保留官方 BF16 权重，加载时使用 FP16 计算，不是量化权重，也不表示镜像中的所有算子支持 BF16。选择其他计算精度前须验证对应模型和镜像。27B 档位标注“纯文本”，使用 `--language-model-only`，不表示视觉路径已验证。
 
-这两个内置档位仅接受一张 96 GiB `P800 PCIe`，不将通用 TP/PP/DP 能力当作这两条模型配置的多卡验收；P800 OAM 尚未验证，不能通过修改卡名或放宽谓词视为兼容。
+这两个内置档位可选择一张 96 GiB 级的 P800 PCIe 或 P800 OAM。Agent 在创建容器前核对 KL3、PCI 身份和设备节点。PCIe 已完成单卡推理验证；OAM 已覆盖型号匹配和设备准入测试，这两个单卡档位在 OAM 上的端到端推理仍待验收。另行导入的多卡模板保留各自的卡型限制。
+
+若旧部署连续失败并提示 `Kunlun device is not a supported P800 PCIe/KL3`，升级控制端后还须在“计算节点”升级实际运行该部署的 Agent，待重新上线后重试。XRE 驱动兼容性显示 `unknown` 只表示缺少对应兼容性规则，允许继续部署。
 
 27B 的默认上下文为 8192 token（输入与输出合计），最多并发一个序列；更长上下文需重新评估显存并验证。权重来源可选固定 revision 的 Hugging Face 或 ModelScope 原版。
 
@@ -26,7 +28,7 @@ GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要
 
 新部署的 Qwen3.8-27B r1 档位默认关闭 `enforce_eager`，使用下面的 PIECEWISE 配置，包含 18 个 `splitting_ops`。该默认配置面向单张 96 GiB P800 PCIe、8192 token 上下文、最多 1 个序列，capture size 固定为 `[1]`。`backend: eager` 是编译配置中的后端名称，不表示 `enforce_eager` 已打开。
 
-Qwen3-0.6B 的 eager 默认不变；这不是所有昆仑部署的全局默认。模板更新不自动修改已有部署。若需回退 eager 模式，须恢复完整旧 eager 配置并重新评估；仅将 `enforce_eager` 设为 On，不代表它与下面的 Graph 配置组合已验证。
+Qwen3-0.6B 的 P800 单卡模板默认使用 PIECEWISE [1]，保留 2048 token 上下文及单序列测试预算。模板更新不自动修改已有部署。若需回退 eager 模式，须恢复完整旧 eager 配置并重新评估；仅将 `enforce_eager` 设为 On，不代表它与下面的 Graph 配置组合已验证。
 
 ```json
 {
@@ -69,9 +71,29 @@ Qwen3-0.6B 的 eager 默认不变；这不是所有昆仑部署的全局默认�
 
 1. 在两节点准备相同的已验证镜像。记录不可变摘要、引擎版本及镜像中的实际 Python/入口路径，不以同名 CUDA 兼容字段判断原生运行能力。
 2. 登记本地权重时填写完整仓库标识，例如 `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B`。目录短名不是仓库标识；已有相同文件可以登记规范身份，无需复制或下载。
-3. 导入 spec 时，`weights.sources[].repo_id` 必须与模型 `source_id` 对应，`gpus.vendor` 为 `kunlunxin`，卡名谓词匹配 `P800 PCIe`。缺少 spec 或身份不对应会导致 Web 无兼容档位。
-4. spec 使用镜像中已验证的直接入口 `/opt/vllm025-venv/bin/vllm serve`，明确 dtype、上下文和显存参数。agent 统一注入容器逻辑编号的 `XPU_VISIBLE_DEVICES`，模板中的 `CUDA_VISIBLE_DEVICES=${LOCAL_VISIBLE_DEVICES}` 也使用容器逻辑编号，不能把宿主编号当作容器逻辑编号。
+3. 导入 spec 时，`weights.sources[].repo_id` 必须与模型 `source_id` 对应，`gpus.vendor` 为 `kunlunxin`，卡名谓词匹配该 spec 适用的板卡型号。缺少 spec 或身份不对应会导致 Web 无兼容档位。
+4. spec 使用镜像中已验证的直接入口 `/opt/vllm025-venv/bin/vllm serve`，明确 dtype、上下文和显存参数。agent 按每个节点实际分配的卡设置 `XPU_VISIBLE_DEVICES` 和 `CUDA_VISIBLE_DEVICES`。例如，每节点两张卡时两个值都是 `0,1`，每节点一张卡时都是 `0`。
 5. 单卡 spec 可明确固定 TP=1；跨机 spec 的 placement resolver 应核对每节点卡数，并把全局 TP 留给部署。两节点各两卡的请求使用 TP=4、PP=1、nnodes=2，而不是在 resolver 返回 TP=2。
+
+## Qwen3.8-Flash-Next 的 OAM TP8 部署
+
+在一台节点上分配八张 96 GiB P800 OAM，设置 TP=8、PP=1、引擎 DP=1 和一个副本。用部署节点的非回环接口建立本地通信。在实例启动配置中核对八个设备映射，以及两个可见性变量的值 `0,1,2,3,4,5,6,7`。如果第一个 worker 能初始化、后续 rank 报设备越界，先检查实际分配和 agent 版本。
+
+Flash-Next 需要实现 Qwen4Exp 的 XRE 镜像。使用与原版 BF16 权重一起验证过的镜像摘要和启动参数，单独核对实际计算精度。客户报告在驱动 `5.0.21.46` 和定制 vLLM 0.25.1 镜像上，以 262144 token 上下文、`FULL_AND_PIECEWISE` 图捕获、MTP=3 及前缀缓存运行。该镜像还修正了 worker 建立 XPU context 的顺序和图内算子。系统目录中的通用 r1 镜像没有这套配方的验收记录。
+
+先升级到支持推理模板目录格式 4 的 GPUWorks 服务端，再更新内置目录或导入本节的 TP8 模板包。格式 4 的放置规则需要服务端提供运行时和并行拓扑。在 GPUWorks 源码根目录执行下面的命令。将环境变量 `FLASH_NEXT_IMAGE` 设置为客户已验证镜像的完整仓库名和 manifest 摘要，确认权重与模板固定的原版 revision 一致。在 **推理模板 → 导入模板** 上传生成的包，选择单机八卡或双机各四卡，总 TP=8，PP=1、引擎 DP=1。双机选择 host-RDMA 网络及实际接口，按下文准备每个节点的 XDR 和 BKCL 网口。该档位为 dense 注意力实验配置。超过模型的稀疏预算后，dense 回退会改变注意力计算，需单独验证长文质量。放置规则读取请求的节点数和并行度，要求全局 TP8 和对称分卡。该档位要求 Docker，通过设备映射访问宿主 verbs 设备，并使用宿主 IPC。主机须提供足够的共享内存。模板以 FP16 计算，显式选择 `FULL_AND_PIECEWISE` 图模式，保留 64 个序列、MTP=3、前缀缓存和多模态入口。验收时核对 worker 日志中生效的图模式及回放状态。全图回放减少整步解码的主机派发开销，分段图可在部分算子需要拆图时复用其余计算。推测解码会额外占用状态与工作区，比较吞吐时同时记录接受率和可用 KV 容量。
+
+```bash
+python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH_NEXT_IMAGE" --output /tmp/flash-next-oam-tp8.tgz
+```
+
+更换镜像后，先验证全部 rank 完成初始化并返回正确文本，再分别验证长上下文、缓存复用、工具调用和图像/视频输入。若 worker 卡在 XCCL 建连，保留各 rank 的首个错误和设备日志。优先优雅停止本部署，只清理可确认归本实例所有的资源。
+
+### OAM 客户试用与日志
+
+在 **推理模板 → 导入模板** 上传试用包中的 `qwen27-oam.tgz`，再选择 27B 的 OAM 多卡试用档。公开 r1 试用档使用自动上下文及每批 token 预算，最多 32 个活跃序列，启用前缀缓存和 PIECEWISE [1]。先设一个副本、引擎 DP1。单机支持 TP2、TP4、TP8。双机每台 1 卡可选 TP2 或 PP2，每台 2 卡可选 TP4 或 TP2×PP2，每台 4 卡可选 TP8 或 TP4×PP2，每台 8 卡可选 TP8×PP2。双机首次运行前逐节点核对 XDR、host-RDMA、`BKCL_RDMA_NICS` 和镜像摘要。试用包中的 Flash-Next 绑定工具与离线打包器放在同一目录，客户填入自己的 Qwen4Exp 镜像摘要后即可在 Linux amd64 上用 Python 3 生成可导入包。
+
+试用中断时先记下部署 ID、每个 rank 的实例 UUID 和失败时间。在设置中创建覆盖该部署、两台节点及失败时间的诊断包。在每个 Docker 节点运行随包的 `collect.py`，指定实际 socket、部署 ID、该节点实例 UUID 及一个新输出文件。它记录设备、网卡、引擎事件和该实例的通信参数。加 `--include-engine-log` 可附带原始引擎日志，交付前应审阅内容。容器已回收时仍可获得主机信息，结合控制端诊断包里的启动失败记录排查。
 
 ## 单机 PP 与 DP
 
@@ -85,7 +107,7 @@ DP 镜像必须正确处理每个 rank 已分片的设备映射：当 `assigned_
 
 - 两节点须具备与内核匹配且可工作的 XDR，这是多机的硬性前置：`/dev/xdrdrv` 必须是真实字符设备，缺失或类型不对时该 rank 在设备注入阶段直接失败，报 `accelerator runtime unavailable: Kunlun multi-node runtime requires XDR`，整个多机单元随之失败。节点本身仍会上线、被探测、被调度，单机也照常可用，所以这个前置不满足时只有多机会坏，排查前先在每个节点上确认 `modinfo xdr` 有输出且 `/dev/xdrdrv` 存在。agent 只验证和接入设备，不安装、编译或加载驱动，不改变 KASLR 或启动项。
 - 已配置可达的计算网络，并确认网络清单中的 RDMA 端口、接口和 IP 对应。网络清单不改变主机网络，也不代表链路带宽已测定。
-- 主机 RDMA 计算网络由通用网络层提供 `/dev/infiniband`、无限 memlock、`IPC_LOCK` 和 `GLOO_SOCKET_IFNAME`；昆仑 prober 注入所选 XPU、控制设备和 XDR，并派生 BKCL 所需的 XDR/verbs 开关及 `BKCL_SOCKET_IFNAME`，不枚举全部 HCA 或重复添加网络参数。部署环境另须提供所选卡的 RDMA netdev 列表 `BKCL_RDMA_NICS`。XDR 必须为真实字符设备；多机启动缺少这些已解析资源或 netdev、或设置有限 memlock 时明确拒绝。
+- 主机 RDMA 计算网络由通用网络层提供 `/dev/infiniband`、无限 memlock、`IPC_LOCK` 和 `GLOO_SOCKET_IFNAME`；昆仑 prober 注入所选 XPU、控制设备和 XDR，并派生 BKCL 所需的 XDR/verbs 开关及 `BKCL_SOCKET_IFNAME`，不枚举全部 HCA 或重复添加网络参数。控制端按各 rank 所选活动 RDMA 端口的顺序生成 `BKCL_RDMA_NICS`。创建前核对每端的预览。现场有逐卡或多轨道映射时，可在部署环境覆盖该列表，并核对每个 rank 的实际网口和所选卡。XDR 必须为真实字符设备；多机启动缺少这些已解析资源或 netdev、或设置有限 memlock 时明确拒绝。
 - `IPC_LOCK` 与 memlock 放宽仅用于通信内存注册。模板和宿主挂载遵循通用管理员信任模型，不应额外声明其他 GPU 或设备目录。
 
 镜像须提供对应 RDMA 用户态库及已验证的通信参数。平台不设置绕过驱动检查的全局默认项，不修改内核启动参数。使用前须核对供应商支持的内核、驱动和镜像组合。
@@ -98,6 +120,6 @@ DP 镜像必须正确处理每个 rank 已分片的设备映射：当 `assigned_
 
 相关支持边界见 [厂商支持矩阵](../reference/support-matrix.md)。
 
-硬件目录显示 `Kunlunxin P800 PCIe`，厂商存为 `kunlunxin`；spec 匹配前 `NormalizeGPUName` 去掉品牌前缀，因此已审核的 `^P800 PCIe$` 谓词仍可匹配。硬件身份随运行时与模型组合的验证进入能力选择。Partition 可用性由动态分区能力检查给出，不设静态 Partition 功能轴。引擎 PD 模式仍由引擎 Profile 定义；厂商限制只定义在 accelerator 能力表，`ProfileForTarget` 根据它派生该目标可用的 PD 模式。
+硬件目录显示 `Kunlunxin P800 PCIe` 和 `Kunlunxin P800 OAM`，厂商存为 `kunlunxin`。内置单卡模板同时匹配带品牌前缀的目录名称和节点上报的名称。硬件身份随运行时与模型组合的验证进入能力选择。Partition 可用性由动态分区能力检查给出，不设静态 Partition 功能轴。引擎 PD 模式仍由引擎 Profile 定义；厂商限制只定义在 accelerator 能力表，`ProfileForTarget` 根据它派生该目标可用的 PD 模式。
 
 模型目录保留 Qwen3.8-27B 的多模态元数据；试验场根据正在服务的实例启动参数识别 `--language-model-only`，该部署只显示文本输入，同一权重的其他视觉部署不受影响。

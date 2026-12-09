@@ -20,10 +20,11 @@ import (
 type CardCountRefusal struct {
 	// Field is the request field that states the count: placement.tp when
 	// the degrees are stated, otherwise placement.gpus, the pinned cards.
-	Field     string
-	Requested int
-	Accepted  []int
-	NodeGPUs  int
+	Field      string
+	Requested  int
+	Accepted   []int
+	NodeGPUs   int
+	RuleReason string // the resolver's refusal when the scheduler stopped first on attention heads
 }
 
 // OnNode is the accepted counts the node has the cards for, ascending; empty
@@ -52,7 +53,7 @@ const cardCountProbeLimit = 16
 // first when it pins none, and only the node's cards like that one (the
 // template's cards of its memory) count as its own. The refusal is about the count when the rule takes some of those
 // counts but not the requested one. It is nil when the refusal is not the
-// rule's (placement_rejected), the request states no count (the scheduler
+// rule's (or head divisibility masking the same refusal), the request states no count (the scheduler
 // chose among several), the node has no cards, the rule fails, or the rule
 // takes no count at all or the requested one: then what it refuses is the
 // cards themselves, not how many there are.
@@ -62,7 +63,14 @@ const cardCountProbeLimit = 16
 // cannot run, not on every plan.
 func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 	resolver := strings.TrimSpace(in.PlacementResolver)
-	if refusal == nil || refusal.Code != scheduler.ReasonPlacementRejected || resolver == "" {
+	if refusal == nil || resolver == "" {
+		return nil
+	}
+	heads := 0
+	if refusal.Code == scheduler.ReasonTPHeadCountNotDivisible {
+		heads, _ = refusal.Params["head_count"].(int)
+	}
+	if refusal.Code != scheduler.ReasonPlacementRejected && heads <= 0 {
 		return nil
 	}
 	field, requested := "placement.gpus", len(in.GPUIndexes)
@@ -96,20 +104,40 @@ func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 	if len(same) == 0 {
 		return nil
 	}
+	parallel := in.Parallel.Normalized()
 	accepted := []int{}
+	var ruleReason string
 	for count := 1; count <= max(cardCountProbeLimit, len(same)); count++ {
-		resolved, err := placement.Resolve(context.Background(), resolver, cardsLike(same, like, count, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
+		// Hold PP and DP fixed while varying TP to use count cards per node.
+		world := count * parallel.NNodes
+		if world%parallel.PP != 0 || world/parallel.PP%parallel.DP != 0 {
+			continue
+		}
+		probe := cardsLike(same, like, count, len(in.GPUIndexes) == 0, parallel.NNodes)
+		probe.TensorParallel = world / parallel.PP / parallel.DP
+		probe.PipelineParallel, probe.DataParallel = parallel.PP, parallel.DP
+		if in.EngineDP > 0 {
+			probe.DataParallel = in.EngineDP
+		}
+		probe.RuntimeDriver = strings.ToLower(strings.TrimSpace(in.Node.RuntimeDriver))
+		resolved, err := placement.Resolve(context.Background(), resolver, probe)
 		if err != nil {
 			return nil
 		}
-		if resolved.Reason == "" {
+		if count == requested {
+			if resolved.Reason == "" {
+				return nil
+			}
+			ruleReason = resolved.Reason
+		}
+		if resolved.Reason == "" && (heads == 0 || heads%probe.TensorParallel == 0) {
 			accepted = append(accepted, count)
 		}
 	}
-	if len(accepted) == 0 || slices.Contains(accepted, requested) {
+	if len(accepted) == 0 || (heads > 0 && ruleReason == "") {
 		return nil
 	}
-	return &CardCountRefusal{Field: field, Requested: requested, Accepted: accepted, NodeGPUs: len(same)}
+	return &CardCountRefusal{Field: field, Requested: requested, Accepted: accepted, NodeGPUs: len(same), RuleReason: ruleReason}
 }
 
 // cardsLike is what a rule is shown for count cards like card, one of

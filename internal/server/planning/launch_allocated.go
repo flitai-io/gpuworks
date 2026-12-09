@@ -1,8 +1,12 @@
 package planning
 
 import (
+	"context"
+	"fmt"
+
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 // ResolveAllocatedLaunch resolves executable fields for an existing allocation.
@@ -42,5 +46,43 @@ func ResolveAllocatedLaunch(req LaunchRequest, indexes []int, assigned int, para
 		Resources: req.ResourceLayers(),
 	}
 	plan.Resolved, plan.Warnings, err = deploy.ResolveLaunchWithWarnings(plan.LaunchInput)
-	return plan, err
+	if err != nil || unresolved {
+		return plan, err
+	}
+	resolver := req.Selection.PlacementResolver()
+	fields := placement.InspectLaunchFields(resolver)
+	if fields.ParallelField == "" {
+		if fields.NodeCount {
+			return plan, deploy.ValidateLaunchNodeCount(req.Engine, plan.Resolved, parallel.Normalized().NNodes)
+		}
+		return plan, nil
+	}
+	if req.Engine == deploy.EngineVLLM && !plan.Params.Symbolic {
+		if err := deploy.ValidateVLLMRank(plan.Resolved, plan.Params.NodeRank, plan.Params.Headless); err != nil {
+			return plan, err
+		}
+	}
+	effective, err := deploy.LaunchPlacementTopology(req.Engine, plan.Resolved)
+	if err != nil {
+		return plan, err
+	}
+	result, err := placement.Resolve(context.Background(), resolver, placementGPU(req.Node, indexes, len(req.Placement.GPUIndexes) == 0, effective))
+	if err != nil {
+		return plan, err
+	}
+	if result.Reason != "" {
+		return plan, fmt.Errorf("effective launch topology rejected by template: %s", result.Reason)
+	}
+	// The engine topology validator already checked the allocated world size.
+	// Compare the logical degrees here: DP-attention replicas share TP cards,
+	// so the scheduler multiplier (one) is not the requested engine DP.
+	expected := parallel.Normalized()
+	expected.DP, _, err = deploy.DataParallelDegrees(req.Engine, req.Quick.DP, req.Selection.ExtraArgs, req.ExtraArgs)
+	if err != nil {
+		return plan, err
+	}
+	if effective != expected {
+		return plan, fmt.Errorf("effective launch topology does not match placement: set parallelism in the placement fields")
+	}
+	return plan, nil
 }

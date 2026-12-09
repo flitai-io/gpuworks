@@ -460,6 +460,7 @@ placement:
   each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
   single node). A profile whose constraint covers the whole instance must check it too; a single-GPU profile writes
   `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`, because `gpu.count != 1` alone lets a multi-GPU group across nodes through.
+  Schema 4 adds `gpu.runtime_driver`, `gpu.tensor_parallel`, `gpu.pipeline_parallel`, and `gpu.data_parallel`. Catalogs using any of these fields must declare schema 4. The node reports its runtime driver. Rules that read parallel degrees also require an inspectable engine command. GPUWorks checks the effective degrees after merging advanced arguments.
 - There are only two predeclared built-ins: `accept(gpu_memory_mib_per_device, variables?, prefer?)` and
   `reject(reason)`. `gpu_memory_mib_per_device` is an **admission requirement** (1..16777216 MiB;
   the upper limit only prevents int64 overflow), not an allocation request.
@@ -847,7 +848,7 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 83b305081ab8f015fcc842b0f7d0a0d03a0c7e75846702aff54692db07c1894d ### PD Layout and Manual Command -->
 <!-- translation-source-sha256: 176db8f4df2199f8502e798a84e1bb3533e61144f0f1fb94e41a3f8367d0e7dd ## What the Template Declares and What the Platform Provides -->
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
-<!-- translation-source-sha256: 8aa019b6e8ab20f918555f11275840ef6da3032607bd6140c43350c2e156f044 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: bb0a023b974ec0a9ea264170076466f048047a97b1de0876c8c7bed6805baafa ## placement: Starlark Topology Derivation -->
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->

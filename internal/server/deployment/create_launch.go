@@ -7,9 +7,15 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
+
+func (s templateSelection) guardsLaunch() bool {
+	fields := placement.InspectLaunchFields(templatePlacementResolver(s.Placement))
+	return fields.NodeCount || fields.Schema4Field() != ""
+}
 
 // materializeLaunch decides the launch configuration and, for a multi-node
 // group, its nodes and parallelism.
@@ -48,7 +54,8 @@ func (c *createState) materializeLaunch() error {
 		return invalid(err)
 	}
 	if c.req.NNodes > 1 {
-		if needsDistributedRecommendation(c.req, c.unitsAuto) {
+		guarded := c.pdReq == nil && c.selection.guardsLaunch()
+		if guarded || needsDistributedRecommendation(c.req, c.unitsAuto) {
 			preview := c.selection
 			preview.previewWeights = true
 			preview.Components = slices.Clone(c.selection.Components)

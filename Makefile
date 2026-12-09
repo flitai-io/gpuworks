@@ -290,6 +290,8 @@ test-runner-image-scripts:
 test-inference-template-assets:
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910c -p 'test_*.py'
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910b -p 'test_*.py'
+	python3 -B -m unittest discover -s build/inference-templates/kunlun-flash-next-tp8 -p 'test_*.py'
+	python3 -B -m unittest discover -s build/inference-templates/kunlun-oam-trial -p 'test_*.py'
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
 
 .PHONY: test-strata-queue-assets

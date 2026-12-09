@@ -3,6 +3,9 @@ package accelerator
 // KunlunSDKBinDir is the XRE SDK's CLI directory on the host.
 const KunlunSDKBinDir = "/usr/local/xpu/bin"
 
+// KunlunRDMANICsEnv lists the verified network devices for this BKCL rank.
+const KunlunRDMANICsEnv = "BKCL_RDMA_NICS"
+
 const kunlunControlDevice = "/dev/xpuctrl"
 
 // KunlunPrecheckCommand lists cards on an SSH target before agent installation.
@@ -31,8 +34,10 @@ var kunlunVendor = vendorSpec{
 	tool:           "xpu-smi -q -x",
 	controlDevices: []string{kunlunControlDevice},
 	pciID:          0x2057,
-	pci:            &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
-	arch:           kunlunArch,
+	// Baidu shares 1d22 with non-accelerators; admit only the P800 IDs.
+	pciAliases: map[uint32][]uint32{0x1d22: {0x3686, 0x3687, 0x3688, 0x3689}},
+	pci:        &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
+	arch:       kunlunArch,
 
 	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeKube},
 	hostOS:          "linux",
@@ -41,6 +46,7 @@ var kunlunVendor = vendorSpec{
 	// Engine sleep, PD and CPU weight offload are not offered on the P800.
 	supports:            []Feature{FeatureMultiNode, FeatureKVDiskTier, FeaturePipelineParallel, FeatureDataParallel, FeatureExternalKVCache},
 	collectiveInterface: true,
+	hostRDMANetDevsEnv:  KunlunRDMANICsEnv,
 	ownCatalogImage:     true,
 
 	cardChecks:  true,

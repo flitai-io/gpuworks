@@ -110,7 +110,16 @@ func TestBuiltinSpecsLaunchUnderEverySupportedOption(t *testing.T) {
 			for _, option := range options {
 				combinations++
 				perOption[option.String()]++
-				if err := resolveOnSomePlacement(engine, vendor, spec, option); err != nil {
+				err := resolveOnSomePlacement(engine, vendor, spec, option)
+				// The OAM trial offers Docker only. Even a launchable nerdctl command
+				// must be refused at placement until that runtime is qualified.
+				if where == "qwen/qwen3.8-27b/bf16-vllm-kunlun-oam-parallel-debug32" && option.runtimeDriver == proto.RuntimePreferenceNerdctl {
+					if !errors.Is(err, errNoPlacement) {
+						t.Errorf("%s: expected nerdctl placement refusal, got %v", where, err)
+					}
+					continue
+				}
+				if err != nil {
 					key := option.String() + ": " + refusalKey(err)
 					refusals[key] = append(refusals[key], where)
 				}
@@ -195,7 +204,7 @@ func resolveOnSomePlacement(engine deploy.Engine, vendor string, spec inferencec
 		if spec.Placement != nil && strings.TrimSpace(spec.Placement.Resolver) != "" {
 			accepted := false
 			for _, memory := range sweepCardMemoriesGiB {
-				card := placement.GPU{Count: gpus, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
+				card := placement.GPU{Count: gpus, Vendor: vendor, Automatic: true, MinMemoryGiB: memory, RuntimeDriver: option.runtimeDriver, TensorParallel: tp, DataParallel: dp}
 				for index := 0; index < gpus; index++ {
 					card.Indexes = append(card.Indexes, index)
 					card.Names = append(card.Names, spec.GPUs.Name)
