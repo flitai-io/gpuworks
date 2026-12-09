@@ -89,3 +89,42 @@ test("manual preview values do not become structured quick-param overrides", asy
     assert.equal((screen.getByLabelText("dtype") as HTMLInputElement).value, "bfloat16");
   });
 });
+
+// A refused template launch leaves the deployer a manual command to write.
+// Each edit is evaluated again (the create waits while evaluating), and the
+// answer does not replace the text the deployer typed.
+test("a manual command typed after a refused evaluation is evaluated and kept", async () => {
+  const command = "python serve.py --port ${GPUWORKS_API_PORT}";
+  const requests = installEvaluate((request) => {
+    const overrides = request.container_overrides as
+      | { command_mode?: string; cmd_display?: string }
+      | undefined;
+    if (overrides?.command_mode === "manual") {
+      return { ok: true, form_values: { dtype: "auto" } };
+    }
+    return {
+      ok: false,
+      errors: [{ field: "", code: "LAUNCH_TEMPLATE_VARIABLE_MISSING", params: { engine: "callable", missing: ["${GPUWORKS_API_PORT}"] } }],
+    };
+  });
+  mountEvaluationHarness({
+    initialValues: { model_id: 17, engine: "vllm", command_mode: "engine" },
+  });
+  await waitFor(() => {
+    assert.equal(getHarnessContext().evaluation.evaluating, false);
+    assert.ok(getHarnessContext().evaluation.error?.includes("LAUNCH_TEMPLATE_VARIABLE_MISSING"));
+  });
+
+  act(() => {
+    getHarnessContext().form.setFieldsValue({ command_mode: "manual", container_cmd: command });
+  });
+  assert.equal(getHarnessContext().evaluation.evaluating, true, "the edited draft is being evaluated");
+  await waitFor(() => {
+    const manual = requests.find((request) =>
+      (request.container_overrides as { command_mode?: string } | undefined)?.command_mode === "manual");
+    assert.equal((manual?.container_overrides as { cmd_display?: string } | undefined)?.cmd_display, command);
+    assert.equal(getHarnessContext().evaluation.evaluating, false);
+    assert.equal(getHarnessContext().evaluation.error, null);
+  });
+  assert.equal(getHarnessContext().form.getFieldValue("container_cmd"), command);
+});
