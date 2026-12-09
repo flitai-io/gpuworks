@@ -28,9 +28,9 @@ Zeron; other pages still render antd inside them. New code uses Zeron and
 
 ## Pinned source and synchronization
 
-Zeron source: https://github.com/Carlosfengv/zeron-ui at
-`1e036c58957a752bbd3ed61866f4616118a7dc28` (CLI 0.2.0-beta.18). The pin lives
-only in `ui/src/theme/zeron/source.json` (`commit`, `repository`).
+The component Registry revision and repository are pinned in
+[`source.json`](../../ui/src/theme/zeron/source.json) (`commit`, `repository`).
+`tokenSnapshotCommit` records the upstream snapshot used by the TypeScript theme generator.
 Do not modify managed sources. Product adaptations belong in `ui-kit/` or pages.
 
 Install a component (git, Node >= 20.18.1 and npm needed; first run fetches):

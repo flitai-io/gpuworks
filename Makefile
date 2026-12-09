@@ -391,6 +391,11 @@ UI_BROWSER_PYTHON ?= python3
 test-ui-template-catalog-layout:
 	$(UI_BROWSER_PYTHON) -B ui/tests/browser/template_catalog_layout.py $(UI_TEMPLATE_CATALOG_TESTS)
 
+.PHONY: test-ui-table-hover-layout
+## Check last-row highlights with classic Chromium scrollbars. Build the UI first.
+test-ui-table-hover-layout:
+	$(UI_BROWSER_PYTHON) -B ui/tests/browser/table_hover_layout.py
+
 .PHONY: test-ui-storage-image-layout
 ## Real Chromium storage/image drawer geometry with production CSS, both themes.
 test-ui-storage-image-layout:

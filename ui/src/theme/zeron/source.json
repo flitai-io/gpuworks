@@ -1,8 +1,9 @@
 {
-  "commit": "1e036c58957a752bbd3ed61866f4616118a7dc28",
+  "commit": "20e36277605b2e6c653d47d142df02268626ed1d",
   "repository": "https://github.com/Carlosfengv/zeron-ui",
+  "tokenSnapshotCommit": "1e036c58957a752bbd3ed61866f4616118a7dc28",
   "indexSha256": "c4de4ed145cf073b1968faf801da289c90a320ae56036068f720374bdb6c2931",
   "supportSha256": "e9a1669c0d9458cc806e316acec0d13588ec3a3ba2b6094f45bda9ce30d8696c",
   "supportSource": "public/r/surfaces.json cssVars.light; shadow support constants are referenced but not exported by packages/tokens/index.mjs",
-  "registrySha256": "8e678460564a5dea4a995831e952b75a40650536648ac65d2300f24e72e00272"
+  "registrySha256": "a58e1e17a44ed2fb10fceb4ef4c0caf6aea512b4a2887a7a976c5d260b58399d"
 }
