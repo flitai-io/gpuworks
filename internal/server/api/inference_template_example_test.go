@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -38,7 +37,7 @@ func TestTemplateUsageExampleCarriesTheSpecDeclaration(t *testing.T) {
 	}
 	// The snippets show the tags as written, not HTML-escaped.
 	if !strings.Contains(op.Example.Curl, `"prompt":"<|plamo:op|>dataset\ntranslation\n<|plamo:op|>input lang=English\nHello`) ||
-		!strings.Contains(op.Example.Python, "payload = json.loads("+strconv.Quote(string(op.Example.Request.Body))+")") ||
+		!strings.Contains(op.Example.Python, "payload = json.loads(r'''\n"+string(op.Example.Request.Body)+"\n''')") ||
 		strings.Contains(op.Example.Curl+op.Example.Python, `\u003c`) {
 		t.Fatalf("snippets:\n%s\n%s", op.Example.Curl, op.Example.Python)
 	}
