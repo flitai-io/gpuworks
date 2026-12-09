@@ -1,8 +1,10 @@
 package deployment
 
 import (
+	"encoding/json"
 	"errors"
 
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -28,7 +30,7 @@ func RequestExample(dep *store.Deployment, model *store.Model, baseURL string) (
 		}
 		at = &parsed
 	}
-	contract := inferenceapi.ModelContract(model)
+	contract := RequestCompositionContract(dep, model)
 	if len(contract.Operations) == 0 {
 		name := ""
 		if model != nil {
@@ -51,4 +53,21 @@ func RequestExample(dep *store.Deployment, model *store.Model, baseURL string) (
 		return inferenceapi.Example{}, internal(errors.Join(errors.New("build the deployment's request example"), err))
 	}
 	return example, nil
+}
+
+// RequestCompositionContract combines the current model operations with the
+// per-turn arguments accepted by the runner chosen when the deployment was
+// created. This snapshot carries the startup template serving those arguments.
+func RequestCompositionContract(dep *store.Deployment, model *store.Model) inferenceapi.Contract {
+	contract := inferenceapi.ModelContract(model)
+	if dep == nil || dep.TemplateID == 0 {
+		return contract
+	}
+	var template inferenceapi.Contract
+	if selected, err := deploy.DecodeCatalogSelection([]byte(dep.CatalogSelectionSnapshot)); err == nil {
+		if err := json.Unmarshal(selected.APIContract, &template); err != nil {
+			return inferenceapi.WithoutUserTurnKwargs(contract)
+		}
+	}
+	return inferenceapi.WithTemplateUserTurnKwargs(contract, template)
 }

@@ -625,7 +625,7 @@ The TranslateGemma 4B and 27B PPU specs accept `chat_template_kwargs.source_lang
 {"chat_template_kwargs":{"translation_languages":[{"source_lang_code":"en","target_lang_code":"es"},{"source_lang_code":"en","target_lang_code":"fr"}]}}
 ```
 
-The array follows the order of the `user` messages in the request. Each entry must contain both strings, and its length must match the user message count. When the array is omitted, request-level languages apply across turns. Redeploy existing services with the updated spec to load the template generated at startup. Models with existing nonempty custom operations also need the declaration and defaults in their model operation configuration.
+The array follows the order of the `user` messages in the request. Each entry must contain both strings, and its length must match the user message count. When the array is omitted, request-level languages apply across turns. Redeploy existing services with the updated spec to load the template generated at startup. Playground and deployment request examples use the per-turn declaration and its defaults from the selected spec at deployment time. Deployments can share weights across specs while retaining the model’s custom operations and other defaults.
 
 `max_reference_images` is valid only on `openai.image.edit` and declares how many reference images one edit accepts (a positive count, default 1; the platform sets no upper bound, so state what the engine actually accepts). Each reference image is one `image` part of the multipart request, in upload order; Playground uses it to allow selecting several images, show their order, and cap the count.
 
@@ -878,7 +878,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 
-<!-- translation-source-sha256: 7b6d7e8f6818d384f99152bc0b1d1cc6eecf7c513a88eb4876b169399913d816 ## api: External HTTP Contract -->
+<!-- translation-source-sha256: a77eefef38fb36f5dca26b6f8abc3b6996be39a2c13177f67da5a7be2056e87e ## api: External HTTP Contract -->
 
 <!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
 

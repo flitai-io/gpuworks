@@ -178,7 +178,7 @@ func (s *Service) initTemplateModelInferenceConfig(selection *templateSelection,
 	operations := ""
 	var contract inferenceapi.Contract
 	if len(selection.APIContract) > 0 && json.Unmarshal(selection.APIContract, &contract) == nil && len(contract.Operations) > 0 {
-		encoded, err := json.Marshal(contract.Operations)
+		encoded, err := json.Marshal(inferenceapi.WithoutUserTurnKwargs(contract).Operations)
 		if err != nil {
 			return nil, config, err
 		}
@@ -216,6 +216,9 @@ func applyCurrentModelAPIContract(selection *templateSelection, model *store.Mod
 	contract := inferenceapi.ModelContract(model)
 	var templateContract inferenceapi.Contract
 	if json.Unmarshal(selection.APIContract, &templateContract) == nil {
+		if selection.Spec != nil {
+			contract = inferenceapi.WithTemplateUserTurnKwargs(contract, templateContract)
+		}
 		contract.TokenizerRef = templateContract.TokenizerRef
 		// The template's metrics port is a launch fact (the instance reserves
 		// it and the launch states it), so it stays in the snapshot. The rest
