@@ -83,7 +83,7 @@ func (c *createState) resolveTemplate() error {
 		return err
 	}
 	c.profileNode, _ = c.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(c.req.NodeUUID, c.req.NodeUUIDs))
-	c.selection, err = c.s.applyTemplateDefaults(c.req, nodeTemplateHardware(c.profileNode))
+	c.selection, err = c.s.applyTemplateDefaults(c.req, nodeTemplateHardware(c.profileNode, c.req))
 	if err == nil {
 		err = checkPDSpec(c.selection, c.req.Placement)
 	}
