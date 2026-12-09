@@ -27,6 +27,8 @@ func (p *KunlunProber) verifyKunlunXDR() error {
 	return nil
 }
 
+var _ CrossHostDeviceProber = (*KunlunProber)(nil)
+
 // CrossHostDevices reports the device check used again at launch.
 func (p *KunlunProber) CrossHostDevices() map[string]bool {
 	return map[string]bool{accelerator.KunlunXDRDevice: p.verifyKunlunXDR() == nil}

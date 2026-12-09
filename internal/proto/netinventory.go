@@ -1,7 +1,5 @@
 package proto
 
-import "encoding/json"
-
 // NetInterface is one host network interface as the agent sees it. Addrs are
 // CIDR strings ("10.20.1.15/16") so a selector can match either the address or
 // the subnet it belongs to.
@@ -83,30 +81,6 @@ type NetInventory struct {
 	// Management is the address this node reaches the server from: the
 	// management network's address on this node. Nil from an older agent.
 	Management *ManagementAddress `json:"management,omitempty"`
-}
-
-// UnmarshalJSON also accepts device readiness from agents that predate the
-// device map. A current observation wins if both formats are present.
-func (n *NetInventory) UnmarshalJSON(data []byte) error {
-	type inventory NetInventory
-	var wire struct {
-		inventory
-		XDRReady *bool `json:"kunlun_xdr_ready"`
-	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		return err
-	}
-	*n = NetInventory(wire.inventory)
-	if wire.XDRReady != nil {
-		const device = "/dev/xdrdrv"
-		if n.CrossHostDevices == nil {
-			n.CrossHostDevices = make(map[string]bool)
-		}
-		if _, current := n.CrossHostDevices[device]; !current {
-			n.CrossHostDevices[device] = *wire.XDRReady
-		}
-	}
-	return nil
 }
 
 // ManagementAddress is a node's address on the management network and the
