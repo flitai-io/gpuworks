@@ -235,6 +235,8 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/models/local/preview": "预览节点本地目录是否可注册为模型",
 
+	"POST /api/v1/models/local/unpack": "将选定节点本地存储中的 .tar 解包到 files/ 下新目录，返回用于预览的绝对路径。保留原归档，目标已存在时拒绝覆盖。",
+
 	"POST /api/v1/models/preview-url": "预览 HTTP 模型目录（`url`）；必须为带主机名的 http/https URL，不允许内嵌凭据。非法地址返回 400 `MODEL_SOURCE_URL_INVALID`，合法但不可读取的目录返回 502 `HTTP_DIRECTORY_UNREACHABLE`",
 
 	"POST /api/v1/models/register-url": "注册 HTTP 模型目录（`source_url`，可选 `source_id`、`name`）；地址校验与 preview-url 相同，注册成功返回 201。来源 ID 已登记在另一个地址时：新目录的权重字节数与已登记的相同，视为同一模型换了地址，记录的 `source_url` 改为新地址，各节点已有的文件保留；不同或无法比较则返回 409 `MODEL_SOURCE_ID_TAKEN`，不改已有记录",
