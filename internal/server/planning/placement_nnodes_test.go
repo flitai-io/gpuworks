@@ -2,6 +2,7 @@ package planning
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -115,5 +116,34 @@ func TestPlanLaunchAssemblesNoRankOfAGroupTheResolverRefuses(t *testing.T) {
 				t.Fatalf("%s rank %d refusal = %+v", name, rank, plan.Output.Result.Message)
 			}
 		}
+	}
+}
+
+// A schema-3 snapshot keeps its node-count-only rule on a restart. Every
+// follower must be able to reconstruct its own saved engine command.
+func TestRestartNodeCountOnlySnapshotOnEachRank(t *testing.T) {
+	for _, engine := range []string{"vllm", "sglang"} {
+		t.Run(engine, func(t *testing.T) {
+			dep := &store.Deployment{Engine: engine, Image: "example/runner:v1", NNodes: 2, Placement: `{"tp":2}`, CatalogSelectionSnapshot: `{"placement":{"language":"starlark","resolver":"def resolve(gpu):\n    if gpu.nnodes != 2: return reject('requires two nodes')\n    return {}"}}`}
+			node := &store.Node{UUID: "worker", GPUs: []store.GPU{{Index: 0, Vendor: "nvidia", Name: "A100", MemoryTotal: 80 << 30}}}
+			req, _, _, err := DeploymentLaunch(dep, nil, node, &store.Model{Name: "qwen", WeightBytes: 1 << 30}, nil)
+			if err != nil || !req.AsStored {
+				t.Fatalf("read deployment: %v", err)
+			}
+			for rank := range 2 {
+				req.Topology = DistTopology{NNodes: 2, NodeRank: rank, Headless: rank != 0, NodeAddress: "192.0.2.2"}
+				req.MasterAddr = "192.0.2.1"
+				req.MasterPort = 29500
+				plan, err := ResolveAllocatedLaunch(req, []int{0}, 1, parallelism.Spec{TP: 2, NNodes: 2}, 30000, nil, 1<<30, false)
+				if err != nil {
+					t.Fatalf("rank %d: %v", rank, err)
+				}
+				args := deploy.LaunchEngineArgs(engine, plan.Resolved)
+				value, set := deploy.LaunchFlag(args, "--node-rank")
+				if (rank > 0 || set) && (!set || value != strconv.Itoa(rank)) {
+					t.Fatalf("rank %d command %q", rank, args)
+				}
+			}
+		})
 	}
 }
