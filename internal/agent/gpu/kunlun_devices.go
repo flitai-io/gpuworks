@@ -27,9 +27,9 @@ func (p *KunlunProber) RuntimeInjection(indexes []int) RuntimeInjection {
 	return p.RuntimeInjectionForDriver(indexes, agentruntime.Target{})
 }
 func (p *KunlunProber) RuntimeInjectionForDriver(indexes []int, target agentruntime.Target) RuntimeInjection {
-	return p.runtimeInjectionForDriver(context.Background(), indexes, target.Name)
+	return p.runtimeInjectionForDriver(context.Background(), indexes, target.Name, 1)
 }
-func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []int, driver string) RuntimeInjection {
+func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []int, driver string, nodes int) RuntimeInjection {
 	if len(indexes) == 0 {
 		return RuntimeInjection{}
 	}
@@ -68,6 +68,7 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 	// Probe publishes a new immutable map. Retain one generation for all
 	// selected cards without holding its publication lock during filesystem I/O.
 	previous := p.seen.all()
+	env := map[string]string{}
 	var devices []agentruntime.Device
 	seen := map[int]bool{}
 	for _, n := range indexes {
@@ -80,7 +81,17 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		// the PCI identity and character-device checks below still apply.
 		name := strings.TrimSpace(c.Name)
 		p800 := strings.EqualFold(name, "P800 PCIe") || strings.EqualFold(name, "P800 OAM")
-		if !p800 || !strings.EqualFold(strings.TrimSpace(c.Arch), "KL3") {
+		vf, err := p.kunlunVF(c, inv)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if vf {
+			if driver != "docker" || len(indexes) != 1 || nodes > 1 {
+				return fail("P800 OAM VF requires one locally allocated VF on Docker")
+			}
+			env["GPUWORKS_XPU_VF_BDF"] = c.BDF
+			env["GPUWORKS_XPU_VF_BYTES"] = strconv.FormatInt(kunlunMemoryBytes(c.Total), 10)
+		} else if !p800 || !strings.EqualFold(strings.TrimSpace(c.Arch), "KL3") {
 			return fail("Kunlun device is not a supported P800 PCIe or OAM/KL3")
 		}
 		ecc, eccErr := strconv.ParseUint(strings.TrimSpace(c.ECC), 10, 64)
@@ -92,7 +103,8 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		if !had {
 			return fail("Kunlun injection requires a successful probe baseline")
 		}
-		if old.UUID != c.UUID || old.PCIeBDF != c.BDF {
+		if old.Ownership == accelerator.CardHeldElsewhere || old.UUID != c.UUID || old.PCIeBDF != c.BDF || (old.Name == kunlunOAMVF) != vf ||
+			(vf && (!old.Healthy || old.MemoryTotalBytes != kunlunMemoryBytes(c.Total))) {
 			return fail("Kunlun device identity changed since probe")
 		}
 		node, err := p.verifyKunlunDevice(c.BDF, n)
@@ -109,9 +121,10 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 	}
 	devices = append(devices, agentruntime.Device{Path: "/dev/xpuctrl", Access: agentruntime.DeviceAccessAll})
 	visible := compactVisibleDevices(len(indexes))
+	env["XPU_VISIBLE_DEVICES"], env["CUDA_VISIBLE_DEVICES"] = visible, visible
 	return RuntimeInjection{
 		ClearEnv: []string{"XPU_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"},
-		Env:      map[string]string{"XPU_VISIBLE_DEVICES": visible, "CUDA_VISIBLE_DEVICES": visible},
+		Env:      env,
 		Grant: agentruntime.DeviceGrant{
 			// The plain runtime, so that a node whose default runtime
 			// injects another vendor's devices cannot add them.
