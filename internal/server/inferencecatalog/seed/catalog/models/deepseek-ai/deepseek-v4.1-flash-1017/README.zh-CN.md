@@ -196,7 +196,9 @@ DSpark 也可以在 1M 上下文下启动，但要把 `--max-running-requests` �
 
 测试使用前文所述的 4 卡 Prefill + 4 卡 Decode 配置、DeepSeek-V4.1-Flash-1017 和 SGLang 0.5.23 H20 r2。镜像清单摘要为 `sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6`，当时的启动器资产 SHA256 为 `9a04cdb8ae9a03da8c6b67e59351511931a3cb1858eda9f7bcf550812ad56cc5`。表格记录的是该启动器版本的实测性能。
 
-[压测脚本](../../../../../../../../build/inference-templates/deepseek-v41-h20-1p1d/benchmark/benchmark-a-fixed.py) 通过同节点 Router 的 `/v1/chat/completions` 发送流式随机文本请求，使用 Prefill 的原生 tokenizer 生成并验证定长输入。复测时用 `--base-url` 指向 Router，`--prefill-base-url` 和 `--decode-base-url` 指向容器内的 P/D HTTP 端口。每组预热 1 轮、正式测量 2 轮，开启 `ignore_eos`。每次实际输出 220 token，正式请求的前缀命中 token 数均为 0。并发为每轮同时提交的请求数。
+历史压测通过同节点 Router 的 `/v1/chat/completions` 发送流式随机文本请求，由 Prefill 的 tokenizer 校准输入长度。每组预热 1 轮、正式测量 2 轮，开启 `ignore_eos`。正式请求实际输出均为 220 token，前缀命中 token 数均为 0。并发为每轮同时提交的请求数。
+
+用 [GPUWorks 评测](../../../../../../../../docs/how-to/benchmark.md) 复测时选择随机定长数据集和与模型一致的 tokenizer。设输入 140,000 或 200,000 token、输出 220 token、并发 1／4／8、每点正式请求数为并发的两倍，启用预热和固定输出长度。用服务端 usage 核对输入、输出及缓存命中，再与这份历史压测比较。
 
 TTFT 从发送请求算到首个非空 SSE 输出，包含 reasoning 或正文，以及发送后的排队时间。每个请求的 TPOT 为 `(最后一个输出块时间 − 首个输出块时间) / (服务端 usage 的输出 token 数 − 1)`。成功的流式请求须观察到至少两个输出块且生成超过一个 token 才计入 TPOT。失败、非流式或缺少时间戳的请求也排除。各点的 TTFT 样本数与有效请求数相同。端到端输出吞吐量是有效输出 token 数除以两轮正式测量时长之和，包含 Prefill 和 Decode。
 
