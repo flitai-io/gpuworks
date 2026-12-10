@@ -62,12 +62,3 @@ func (s *Store) SetInstanceRouteControl(uuid string, paused bool, limit int, cod
 	s.Bus.PublishChange("instance", inst.UUID, "route_control")
 	return &inst, nil
 }
-
-// DeploymentsWithRoutingRulesAcrossTenants is every deployment that sets
-// routing rules of its own, by id: the platform settings list them beside
-// the defaults they override.
-func (s *Store) DeploymentsWithRoutingRulesAcrossTenants() ([]Deployment, error) {
-	var rows []Deployment
-	err := acrossTenants(s.reader()).db.Where("routing_slow_start_set OR routing_slow_replica_set").Order("id").Find(&rows).Error
-	return rows, err
-}

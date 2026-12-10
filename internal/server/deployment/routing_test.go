@@ -11,15 +11,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
-// fakeRoutingGateway answers RoutingReplicas from a fixed table, as the serving
-// gateway does from its route table: a deployment it does not route is
-// not ok.
-type fakeRoutingGateway map[uint][]routingrules.ReplicaView
+// fakeRoutingGateway answers RoutingMeasures from a fixed table, as the
+// serving gateway does from its route table: a deployment it does not route
+// has none.
+type fakeRoutingGateway map[uint][]ReplicaMeasure
 
-func (g fakeRoutingGateway) RoutingReplicas(id uint) ([]routingrules.ReplicaView, bool) {
-	views, ok := g[id]
-	return views, ok
-}
+func (g fakeRoutingGateway) RoutingMeasures(id uint) []ReplicaMeasure { return g[id] }
 
 func openRoutingStore(t *testing.T) *store.Store {
 	t.Helper()
@@ -107,7 +104,8 @@ func TestDeploymentRulesApplyOnlyToMultiReplicaDeployments(t *testing.T) {
 	if after, _ := st.GetDeployment(multi.ID); !after.RoutingOverride().IsZero() {
 		t.Fatalf("stored %+v after following the platform", after.Routing)
 	}
-	if overrides, _ := svc.Overrides(); len(overrides) != 0 {
+	own, _ := st.InTenant(store.DefaultTenantID).DeploymentsWithRoutingRules()
+	if overrides := Overrides(own); len(overrides) != 0 {
 		t.Fatalf("overrides %+v", overrides)
 	}
 }
@@ -117,7 +115,7 @@ func TestControlRefusesToPauseTheLastReplicaUnlessForced(t *testing.T) {
 	gw := fakeRoutingGateway{}
 	svc := NewRouting(st, gw)
 	dep := routingDeployment(t, st, "ctl", 2, "a", "b")
-	gw[dep.ID] = []routingrules.ReplicaView{{InstanceUUID: "a", RunSlots: 24}, {InstanceUUID: "b", RunSlots: 24}}
+	gw[dep.ID] = []ReplicaMeasure{{InstanceUUID: "a", RunSlots: 24}, {InstanceUUID: "b", RunSlots: 24}}
 	pause := routingrules.Control{Mode: routingrules.ModePause}
 	if _, err := svc.SetControl(dep, routingInstance(t, st, "a"), pause, false, "admin"); err != nil {
 		t.Fatal(err)
@@ -159,7 +157,7 @@ func TestPreviewsJudgeTheGatewaysMeasurements(t *testing.T) {
 	gw := fakeRoutingGateway{}
 	svc := NewRouting(st, gw)
 	measured := routingDeployment(t, st, "measured", 4)
-	gw[measured.ID] = []routingrules.ReplicaView{
+	gw[measured.ID] = []ReplicaMeasure{
 		{InstanceUUID: "a", TTFTMs: 380, TTFTSamples: 30}, {InstanceUUID: "b", TTFTMs: 410, TTFTSamples: 30},
 		{InstanceUUID: "c", TTFTMs: 450, TTFTSamples: 30}, {InstanceUUID: "slow", TTFTMs: 960, TTFTSamples: 30},
 	}
@@ -167,12 +165,20 @@ func TestPreviewsJudgeTheGatewaysMeasurements(t *testing.T) {
 	if _, err := svc.SetDeployment(own, routingrules.Override{SlowReplica: &routingrules.SlowReplica{Preset: routingrules.PresetStrict}}); err != nil {
 		t.Fatal(err)
 	}
-	gw[own.ID] = []routingrules.ReplicaView{{InstanceUUID: "x", TTFTMs: 100, TTFTSamples: 30}, {InstanceUUID: "y", TTFTMs: 900, TTFTSamples: 30}}
+	gw[own.ID] = []ReplicaMeasure{{InstanceUUID: "x", TTFTMs: 100, TTFTSamples: 30}, {InstanceUUID: "y", TTFTMs: 900, TTFTSamples: 30}}
 	single := routingDeployment(t, st, "single", 1)
 
 	rules := routingrules.Default()
 	rules.SlowReplica = routingrules.SlowReplica{Enabled: true, Preset: routingrules.PresetStandard}
-	impact, err := svc.PreviewPlatform(rules)
+	mine, err := st.InTenant(store.DefaultTenantID).MultiReplicaDeployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	withRules, _ := st.InTenant(store.DefaultTenantID).DeploymentsWithRoutingRules()
+	if rows := Overrides(withRules); len(rows) != 1 || rows[0].Name != "own-rule" || rows[0].Override.SlowReplica == nil {
+		t.Fatalf("overrides %+v", rows)
+	}
+	impact, err := svc.PreviewPlatform(rules, mine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,11 +186,11 @@ func TestPreviewsJudgeTheGatewaysMeasurements(t *testing.T) {
 		t.Fatalf("impact %+v", impact)
 	}
 	rules.SlowReplica.Preset = routingrules.PresetLoose
-	if impact, _ := svc.PreviewPlatform(rules); len(impact.Slow) != 0 {
+	if impact, _ := svc.PreviewPlatform(rules, mine); len(impact.Slow) != 0 {
 		t.Fatalf("loose: %+v, want none slow at 2.3x", impact)
 	}
 	rules.SlowReplica.Enabled = false
-	if impact, _ := svc.PreviewPlatform(rules); len(impact.Slow) != 0 {
+	if impact, _ := svc.PreviewPlatform(rules, mine); len(impact.Slow) != 0 {
 		t.Fatal("a rule that is off found slow replicas")
 	}
 
@@ -194,5 +200,15 @@ func TestPreviewsJudgeTheGatewaysMeasurements(t *testing.T) {
 	}
 	if _, err := svc.PreviewDeployment(single, routingrules.Override{}); !errors.Is(err, ErrRoutingNotApplicable) {
 		t.Fatalf("single replica preview: %v", err)
+	}
+}
+
+func TestRoutingBoundsAreTheRulesOwn(t *testing.T) {
+	b := RoutingBounds()
+	if b.WindowSeconds != (RoutingRange{10, 600, 60}) || b.InitialConcurrency.Max != 64 || b.Threshold.Min != 1.3 || b.KeepPercent.Max != 90 {
+		t.Fatalf("bounds %+v", b)
+	}
+	if len(b.Presets) != 3 || b.Presets[1] != (RoutingPresetValues{routingrules.PresetStandard, 2, 25}) || b.RecoverySeconds != 60 || b.MinSamples != 20 || b.LimitMax != 4096 {
+		t.Fatalf("presets %+v", b)
 	}
 }

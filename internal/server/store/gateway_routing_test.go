@@ -150,9 +150,6 @@ func TestSetDeploymentRoutingRulesSavesAndAnnounces(t *testing.T) {
 	if back := got.RoutingOverride(); back.SlowStart != nil || back.SlowReplica == nil || back.SlowReplica.Threshold != 3 || back.SlowReplica.KeepPercent != 50 || !back.SlowReplica.Enabled {
 		t.Fatalf("stored %+v", got.Routing)
 	}
-	if listed, err := st.DeploymentsWithRoutingRulesAcrossTenants(); err != nil || len(listed) != 1 || listed[0].ID != dep.ID {
-		t.Fatalf("listed %+v err=%v", listed, err)
-	}
 	select {
 	case e := <-sub.C():
 		if e.Reason != "routing" {
@@ -164,16 +161,12 @@ func TestSetDeploymentRoutingRulesSavesAndAnnounces(t *testing.T) {
 	if err := st.SetDeploymentRoutingRules(dep.ID+100, rules); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing deployment: %v", err)
 	}
-	// Following the platform again writes every column back to zero, and
-	// the deployment is no longer listed.
+	// Following the platform again writes every column back to zero.
 	if err := st.SetDeploymentRoutingRules(dep.ID, routingrules.Override{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetDeployment(dep.ID); got.Routing != (deploymentRoutingRules{}) {
 		t.Fatalf("after clearing: %+v", got.Routing)
-	}
-	if listed, _ := st.DeploymentsWithRoutingRulesAcrossTenants(); len(listed) != 0 {
-		t.Fatalf("still listed: %+v", listed)
 	}
 }
 
@@ -240,5 +233,47 @@ func TestSetInstanceRouteControlWritesRecordsAndAnnounces(t *testing.T) {
 	}
 	if _, err := st.SetInstanceRouteControl("nope", true, 0, routingrules.EventControlChanged, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing instance: %v", err)
+	}
+}
+
+// The tenant's routing reads name only its own deployments, filtered in the
+// query: those that set rules, and the active multi-replica ones.
+func TestTenantRoutingReadsAreFilteredAndScoped(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.DB().Create(&Tenant{ID: 2, Slug: "other", Name: "Other"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	mk := func(tenant TenantID, name string, replicas int, state DeploymentState) *Deployment {
+		d, err := st.InTenant(tenant).CreateDeploymentWithRequirements(&Deployment{Name: name, Replicas: replicas, State: state, OwnerAccountID: 1}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	own := mk(DefaultTenantID, "own", 3, DeployActive)
+	mk(DefaultTenantID, "single", 1, DeployActive)
+	mk(DefaultTenantID, "stopped", 3, DeployStopped)
+	foreign := mk(TenantID(2), "foreign", 3, DeployActive)
+	for _, d := range []*Deployment{own, foreign} {
+		if err := st.SetDeploymentRoutingRules(d.ID, routingrules.Override{SlowStart: &routingrules.SlowStart{Enabled: true, WindowSeconds: 30, InitialConcurrency: 1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(ds []Deployment, err error) []string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, d := range ds {
+			out = append(out, d.Name)
+		}
+		return out
+	}
+	if got := names(st.InTenant(DefaultTenantID).DeploymentsWithRoutingRules()); len(got) != 1 || got[0] != "own" {
+		t.Fatalf("with rules %v, want own alone", got)
+	}
+	if got := names(st.InTenant(DefaultTenantID).MultiReplicaDeployments()); len(got) != 1 || got[0] != "own" {
+		t.Fatalf("multi-replica %v, want own alone", got)
 	}
 }

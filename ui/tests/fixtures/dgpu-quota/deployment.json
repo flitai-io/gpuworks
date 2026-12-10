@@ -68,6 +68,7 @@
   "replicas": 1,
   "max_replicas": 1024,
   "routing_policy": "least_request",
+  "routing_applicable": false,
   "ready_replicas": 1,
   "health": {
     "status": "off",

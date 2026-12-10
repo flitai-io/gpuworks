@@ -26,13 +26,75 @@ type RoutingStore interface {
 	SetDeploymentRoutingRules(id uint, o routingrules.Override) error
 	SetInstanceRouteControl(uuid string, paused bool, limit int, code string, params map[string]any) (*store.Instance, error)
 	InstancesForDeployment(deploymentID uint) ([]store.Instance, error)
-	RoutingDeployments() ([]store.Deployment, error)
-	DeploymentsWithRoutingRulesAcrossTenants() ([]store.Deployment, error)
 }
 
-// RoutingGateway is the serving gateway's word on a deployment's replicas.
+// The routing use cases' vocabulary is routingrules': these names let
+// their callers speak it through this package.
+type (
+	RoutingPlatformRules = routingrules.Rules
+	RoutingOverride      = routingrules.Override
+	RoutingSlowStart     = routingrules.SlowStart
+	RoutingSlowReplica   = routingrules.SlowReplica
+	RoutingPreset        = routingrules.Preset
+	RoutingControl       = routingrules.Control
+	RoutingControlMode   = routingrules.ControlMode
+	RoutingEffective     = routingrules.Effective
+	RoutingFieldError    = routingrules.FieldError
+)
+
+// ReplicaMeasure is what the serving gateway measures of one replica that
+// the routing use cases read: its run slots (0 when unknown) and its mean
+// time to first token over the comparison window, from how many requests.
+type ReplicaMeasure struct {
+	InstanceUUID string
+	RunSlots     int
+	TTFTMs       float64
+	TTFTSamples  int
+}
+
+// RoutingGateway is the serving gateway's measures of a deployment's
+// replicas; none for a deployment it does not route.
 type RoutingGateway interface {
-	RoutingReplicas(deploymentID uint) ([]routingrules.ReplicaView, bool)
+	RoutingMeasures(deploymentID uint) []ReplicaMeasure
+}
+
+// RoutingRange bounds a numeric rule value.
+type RoutingRange struct{ Min, Max, Default float64 }
+
+// RoutingPresetValues is a preset's threshold and kept share.
+type RoutingPresetValues struct {
+	Preset      RoutingPreset
+	Threshold   float64
+	KeepPercent int
+}
+
+// RoutingDictionary is the bounds and presets the console's inputs take.
+type RoutingDictionary struct {
+	WindowSeconds, InitialConcurrency, Threshold, KeepPercent RoutingRange
+	Presets                                                   []RoutingPresetValues
+	RecoverySeconds, MinSamples                               int
+	// LimitMax bounds a replica's concurrency limit when its run slots are
+	// unknown (its run slots bound it otherwise).
+	LimitMax int
+}
+
+// RoutingBounds is the rules' bounds, defaults and presets.
+func RoutingBounds() RoutingDictionary {
+	d := routingrules.Default()
+	out := RoutingDictionary{
+		WindowSeconds:      RoutingRange{routingrules.WindowSecondsMin, routingrules.WindowSecondsMax, float64(d.SlowStart.WindowSeconds)},
+		InitialConcurrency: RoutingRange{routingrules.InitialConcurrencyMin, routingrules.InitialConcurrencyMax, float64(d.SlowStart.InitialConcurrency)},
+		Threshold:          RoutingRange{routingrules.ThresholdMin, routingrules.ThresholdMax, d.SlowReplica.Threshold},
+		KeepPercent:        RoutingRange{routingrules.KeepPercentMin, routingrules.KeepPercentMax, float64(d.SlowReplica.KeepPercent)},
+		RecoverySeconds:    int(routingrules.SlowReplicaRecovery.Seconds()),
+		MinSamples:         routingrules.SlowReplicaMinSamples,
+		LimitMax:           routingrules.LimitMax,
+	}
+	for _, p := range []routingrules.Preset{routingrules.PresetLoose, routingrules.PresetStandard, routingrules.PresetStrict} {
+		threshold, keep := routingrules.SlowReplica{Preset: p}.Resolved()
+		out.Presets = append(out.Presets, RoutingPresetValues{Preset: p, Threshold: threshold, KeepPercent: keep})
+	}
+	return out
 }
 
 // ErrRoutingNotApplicable refuses rules or a control for a deployment they do not
@@ -89,6 +151,7 @@ func (s *Routing) SetPlatform(ctx context.Context, r routingrules.Rules) (routin
 // it sets itself and what is in force.
 type RoutingRules struct {
 	Applicable bool
+	Platform   routingrules.Rules
 	Override   routingrules.Override
 	Effective  routingrules.Effective
 }
@@ -100,7 +163,7 @@ func (s *Routing) Deployment(dep *store.Deployment) (RoutingRules, error) {
 		return RoutingRules{}, err
 	}
 	override := dep.RoutingOverride()
-	return RoutingRules{Applicable: RoutingApplicable(dep), Override: override, Effective: routingrules.Resolve(platform, override)}, nil
+	return RoutingRules{Applicable: RoutingApplicable(dep), Platform: platform.Normalized(), Override: override, Effective: routingrules.Resolve(platform, override)}, nil
 }
 
 // SetDeployment validates and saves the rules dep sets itself; a rule left
@@ -151,16 +214,21 @@ func (s *Routing) SetControl(dep *store.Deployment, inst *store.Instance, c rout
 // runSlots is the replica's run slots as the gateway knows them, 0 when it
 // does not.
 func (s *Routing) runSlots(deploymentID uint, instanceUUID string) int {
-	if s.gateway == nil {
-		return 0
-	}
-	views, _ := s.gateway.RoutingReplicas(deploymentID)
-	for _, v := range views {
-		if v.InstanceUUID == instanceUUID {
-			return v.RunSlots
+	for _, m := range s.measures(deploymentID) {
+		if m.InstanceUUID == instanceUUID {
+			return m.RunSlots
 		}
 	}
 	return 0
+}
+
+// measures is the gateway's measures of a deployment's replicas, none
+// without a gateway.
+func (s *Routing) measures(deploymentID uint) []ReplicaMeasure {
+	if s.gateway == nil {
+		return nil
+	}
+	return s.gateway.RoutingMeasures(deploymentID)
 }
 
 // takingRequests counts the replicas of a deployment, other than except,
@@ -179,26 +247,23 @@ func (s *Routing) takingRequests(deploymentID uint, except string) (int, error) 
 	return n, nil
 }
 
-// RoutingOverride is a deployment that sets routing rules of its own.
-type RoutingOverride struct {
+// RoutingOverrideRow is a deployment that sets routing rules of its own.
+type RoutingOverrideRow struct {
 	DeploymentID uint
 	Name         string
 	Override     routingrules.Override
 }
 
-// Overrides is every deployment that sets routing rules of its own.
-func (s *Routing) Overrides() ([]RoutingOverride, error) {
-	deps, err := s.store.DeploymentsWithRoutingRulesAcrossTenants()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]RoutingOverride, 0, len(deps))
+// Overrides is the deployments of deps, the caller's, that set routing rules
+// of their own.
+func Overrides(deps []store.Deployment) []RoutingOverrideRow {
+	out := make([]RoutingOverrideRow, 0)
 	for _, d := range deps {
 		if o := d.RoutingOverride(); !o.IsZero() {
-			out = append(out, RoutingOverride{DeploymentID: d.ID, Name: d.Name, Override: o})
+			out = append(out, RoutingOverrideRow{DeploymentID: d.ID, Name: d.Name, Override: o})
 		}
 	}
-	return out, nil
+	return out
 }
 
 // RoutingJudgement is what a slow replica rule would do with one replica as the
@@ -217,7 +282,7 @@ type RoutingJudgement struct {
 
 // judge applies rule to a deployment's replicas as the gateway measures
 // them.
-func judge(dep *store.Deployment, views []routingrules.ReplicaView, rule routingrules.SlowReplica) []RoutingJudgement {
+func judge(dep *store.Deployment, views []ReplicaMeasure, rule routingrules.SlowReplica) []RoutingJudgement {
 	samples := make([]routingrules.TTFTSample, len(views))
 	for i, v := range views {
 		samples[i] = routingrules.TTFTSample{MeanMs: v.TTFTMs, N: v.TTFTSamples}
@@ -249,34 +314,27 @@ func (s *Routing) PreviewDeployment(dep *store.Deployment, o routingrules.Overri
 	if err != nil {
 		return nil, err
 	}
-	if s.gateway == nil {
-		return nil, nil
-	}
-	views, _ := s.gateway.RoutingReplicas(dep.ID)
-	return judge(dep, views, routingrules.Resolve(platform, o).SlowReplica), nil
+	return judge(dep, s.measures(dep.ID), routingrules.Resolve(platform, o).SlowReplica), nil
 }
 
-// RoutingImpact is what platform rules would do across the platform now: how many
-// deployments their slow replica rule applies to (those that do not set
-// their own), and the replicas it would find slow.
+// RoutingImpact is what platform rules would do now: how many deployments
+// their slow replica rule applies to (those that do not set their own), and
+// the replicas it would find slow.
 type RoutingImpact struct {
 	Deployments int
 	Slow        []RoutingJudgement
 }
 
-// PreviewPlatform is the RoutingImpact of the platform rules r.
-func (s *Routing) PreviewPlatform(r routingrules.Rules) (RoutingImpact, error) {
+// PreviewPlatform is the RoutingImpact of the platform rules r on deps, the
+// caller's deployments: a caller sees what the rules do to its own.
+func (s *Routing) PreviewPlatform(r routingrules.Rules, deps []store.Deployment) (RoutingImpact, error) {
 	if err := r.Validate(); err != nil {
-		return RoutingImpact{}, err
-	}
-	deps, err := s.store.RoutingDeployments()
-	if err != nil {
 		return RoutingImpact{}, err
 	}
 	var out RoutingImpact
 	for i := range deps {
 		dep := &deps[i]
-		if !RoutingApplicable(dep) {
+		if dep.State != store.DeployActive || !RoutingApplicable(dep) {
 			continue
 		}
 		o := dep.RoutingOverride()
@@ -284,15 +342,17 @@ func (s *Routing) PreviewPlatform(r routingrules.Rules) (RoutingImpact, error) {
 			continue
 		}
 		out.Deployments++
-		if s.gateway == nil {
-			continue
-		}
-		views, _ := s.gateway.RoutingReplicas(dep.ID)
-		for _, j := range judge(dep, views, routingrules.Resolve(r, o).SlowReplica) {
+		for _, j := range judge(dep, s.measures(dep.ID), routingrules.Resolve(r, o).SlowReplica) {
 			if j.Slow {
 				out.Slow = append(out.Slow, j)
 			}
 		}
 	}
 	return out, nil
+}
+
+// RoutingControlOf is the control stored as an instance's paused and limit
+// columns.
+func RoutingControlOf(paused bool, limit int) RoutingControl {
+	return routingrules.ControlOf(paused, limit)
 }

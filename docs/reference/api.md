@@ -970,6 +970,9 @@ const importBody = {
 | PUT | `/api/v1/deployments/{id}/requirements` | 替换普通单机部署的节点条件与放置策略，返回详情；只影响之后启动的副本，运行中副本不迁移；见[修改节点条件](#修改节点条件) | JWT |
 | GET | `/api/v1/deployments/{id}` | 部署详情，无查询参数；直接返回部署对象，未找到 404。含 `state`（唯一该显示的状态，睡眠时为 `asleep`/`sleeping`）、`asleep_replicas`（因睡眠不被派发的副本数）、`sleep_level`（引擎上报的级别）、`instances`、`node_requirements`、`node_requirement_labels`、`placement_strategy`、`ready_replicas`（与 `asleep_replicas` 是同一组副本的两种计数，PD 按各角色汇总）、`health`、`tokenize_enabled`、`max_replicas`；`placement_status` 给出调度失败原因，`retry_exhausted` 标识耗尽重试次数的副本，`restart_requested_at` 标识滚动重启，多机副本见 `units`。见[查询部署详情](#查询部署详情)与[部署的睡眠状态](#部署的睡眠状态stateasleep_replicassleep_level) | JWT |
 | PUT | `/api/v1/deployments/{id}/routing` | 修改路由策略（`least_request`、`prefix_affinity` 或 `failover`） | JWT + 管理员 |
+| GET | `/api/v1/deployments/{id}/routing` | 部署的网关路由视图：`applicable`（规则、副本控制与视图是否适用于它）、`policy`；适用时另有生效规则 `rules`（各条的来源 `slow_start_source` / `slow_replica_source`：`platform` 或 `deployment`）、本部署自己设的 `override`、网关的观测 `observation`（逐副本状态与近 5 分钟流量占比、最近一小时每分钟的占比、最近的路由事件）；见[网关路由规则与副本控制](#网关路由规则与副本控制) | JWT |
+| PUT | `/api/v1/deployments/{id}/routing/rules` | 本部署自己的路由规则：`{"slow_start":{...},"slow_replica":{...}}`，省略的一条跟随平台默认，`{}` 全部跟随。越界 400 `ROUTING_VALUE_OUT_OF_RANGE`（`field`、`min`、`max`），取值不在集合里 400 `ROUTING_VALUE_INVALID`（`field`、`values`）；规则不适用于该部署 409 `ROUTING_NOT_APPLICABLE`（`deployment`）。返回同 GET 的 `applicable`、`policy`、`rules`、`override` | JWT |
+| POST | `/api/v1/deployments/{id}/routing/rules/preview` | 按请求体（同 PUT）的规则，以网关现在的测量判断本部署各副本：`{"replicas":[{instance_uuid, ttft_ms, median_ms, ratio, compared, slow, keep_percent}]}`；不写入。错误同 PUT | JWT |
 | PUT | `/api/v1/deployments/{id}/dgpu` | 调整单机 dGPU 部署的 `vram_limit_gib`，返回立即生效的 `live` 与待重启的 `pending` 实例；见[调整显存上限](#调整显存上限) | JWT |
 | PUT | `/api/v1/deployments/{id}/health-check` | 开关部署的健康检查并设阈值：`{"enabled": true, "threshold_sec": 60}`（`threshold_sec` 1–600，省略或 0 保持当前）。开启要求模型提供 chat、completions、embedding 或 System One 决策，否则 400 `FIELD_INVALID`（`params.field` 为 `health_check`）；阈值越界 400 `FIELD_INVALID`；不重启实例，下一轮检查即按新设置。返回部署详情 | JWT |
 | PUT | `/api/v1/deployments/{id}/tokenize` | 开关网关对该部署的分词转发（`/v1/tokenize`、`/v1/detokenize`）：`{"enabled": false}`。`enabled` 必填，缺省 400 `FIELD_INVALID`（`params.field` 为 `enabled`），不是布尔 400；部署不存在 404。不重启实例，网关路由表随变更事件重建后生效。返回部署详情（带 `tokenize_enabled`） | JWT |
@@ -1009,6 +1012,7 @@ const importBody = {
 | GET | `/api/v1/instances/{uuid}/launch-facts` | 实例启动事实三层投影（intent/resolved/runtime observation，unknown 不降级，敏感文本脱敏） | JWT |
 | GET | `/api/v1/instances/{uuid}/logs` | 实例容器日志（SSE，经 agent logtail 隧道） | JWT |
 | POST | `/api/v1/instances/{uuid}/sleep` | 只睡该实例所在的副本（`?level=`、`?mode=`、`?wake_on_request=` 同部署级）；多机副本的任一 rank 都代表整个副本，意图写在它的全部实例上，由 leader 的引擎带着 follower 一起睡，响应的 `instances` 列出全部 rank。部署其余副本照常服务，部署不算整体睡眠（该副本被重建时新实例醒着）。部署不可睡 400（同部署级的码）；实例没有在承担副本 409 `INSTANCE_NOT_SERVING`；PD 模式不允许为空的角色的最后一个醒着的副本 409 `SLEEP_ROLE_CANNOT_EMPTY`；副本的唤醒还没落地（期限之内）409 `SLEEP_WAKE_IN_FLIGHT`（参数同部署级），一个副本整体睡或不睡 | JWT |
+| PUT | `/api/v1/instances/{uuid}/routing` | 一个副本的路由控制：`{"mode":"normal"}`、`{"mode":"limit","limit":8}`（网关最多同时给它这么多请求，1 到它的运行位；运行位未知时上限 4096）或 `{"mode":"pause"}`（不再给它新请求，在途的跑完）。暂停会使部署没有可接收请求的副本时 409 `ROUTING_LAST_REPLICA`（`instance`），请求体加 `"force":true` 仍然暂停（之后的请求按部署休眠一样等待）。规则不适用于该部署 409 `ROUTING_NOT_APPLICABLE`；越界或模式不认识 400（码同上）。返回存下的 `{mode, limit}`，并在部署时间线写一条 `ROUTING_CONTROL_CHANGED`。控制随实例存在：副本被替换或换节点后是新实例，从 `normal` 开始 | JWT |
 | POST | `/api/v1/instances/{uuid}/wake` | 唤醒该实例所在的副本（多机副本同上，按整个副本），只检查这个副本放不放得回原卡（409 `WAKE_INSUFFICIENT_GPU_MEMORY`）；部署整体的睡眠命令随之撤销，其余睡着的副本保持睡眠。同样接受 `?wait=true`、`?yield=true`、`yield_level`，并可能返回 409 `WAKE_GPU_HELD_OUTSIDE` | JWT |
 | POST | `/api/v1/instances/{uuid}/restart` | 重启该实例所在的副本（follower 代表它所在的整代）：默认让副本的 leader 进入 `draining`（网关不再派发新请求，处理完手上的请求后退役），同时启动替换实例；`?drain=false` 立即移除整代；不占用副本的重试次数；记部署事件 `REPLICA_RESTARTED{instance,drain}`；部署非 active 409 `DEPLOYMENT_NOT_ACTIVE`，实例没有在承担副本（失败、排空中、移除中）409 `INSTANCE_NOT_SERVING` | JWT |
 
@@ -1346,6 +1350,18 @@ const importBody = {
 - 不带 `yield` 时放不下的 409 `WAKE_INSUFFICIENT_GPU_MEMORY` 与 `WAKE_GPU_HELD_OUTSIDE` 同样只点名被唤醒部署所在租户的部署：`occupants`、`sleepers` 与 `shortfalls[]`、`refused[]` 里的名字都是本租户的；别的租户在这些卡上醒着或睡着的部署只给个数，答案与每个 `shortfalls[]` 条目上的 `other_tenants`、`refused[]` 条目上的 `other_tenants`（醒着的），没有时不出现。它们照样占着显存，所以 `held_by` 与 `can_yield` 把它们算在内。
 
 不带这两个参数的唤醒行为不变。用法见[操作 sleep / wake](../how-to/sleep-wake.md#放不下时等位与让位)。
+
+### 网关路由规则与副本控制
+
+多副本部署的选路见 [OpenAI 兼容网关](openai-gateway.md#副本选择与重试)。以下规则、副本控制与路由视图只适用于期望副本数大于 1、每个副本在一台节点上、且不是 PD 分离的部署（`applicable`）；其他部署的 `GET /deployments/{id}/routing` 只返回 `applicable: false` 与 `policy`，写入回 409 `ROUTING_NOT_APPLICABLE`。
+
+- **慢启动**：副本进入网关的路由表（就绪、重启后、从休眠唤醒）后的 `window_seconds`（10–600）秒内，网关给它的并发上限从 `initial_concurrency` 线性升到运行位（运行位未知时取同部署其他副本的中位数，都未知时升到同部署在途最多的副本的数）。网关进程启动（含控制面集群换 leader）时已在服务的副本算作已预热。其他副本都满时它可以临时超出，不因慢启动婉拒请求。
+- **慢副本处理**：网关每次重建路由表（至少每 2 秒）比较各副本最近一分钟流式回复的首 token 时间均值（`min_samples` 个以上才比较）与同部署其他副本的中位数，达到 `threshold` 倍时它只分到正常份额的 `keep_percent`%；回落到阈值以下持续 `recovery_seconds` 秒，或这么久都不够请求比较时，恢复全额。不会降到 0。
+- **副本控制**：`PUT /instances/{uuid}/routing` 的暂停与并发上限。并发上限也作为繁忙婉拒的运行位。
+- 慢启动、慢副本与并发上限都只是偏好：所有副本都满时请求照常发往负载最轻的副本（或按[繁忙婉拒](openai-gateway.md#繁忙婉拒)拒绝），不因它们被拒。
+- 路由事件写在部署时间线上：`ROUTING_SLOW_START_BEGAN`（`window_seconds`、`initial_concurrency`）、`ROUTING_SLOW_REPLICA_DETECTED`（`ttft_ms`、`median_ms`、`ratio`、`keep_percent`）、`ROUTING_SLOW_REPLICA_RECOVERED`（`reason`：`recovered`、`no_samples`、`rule_off`）、`ROUTING_CONTROL_CHANGED`（`mode`、`limit`、`user`）。
+
+路由视图里副本的 `state` 取以下第一个成立的：`paused`、`cooling`（连接失败后的冷却）、`slow_start`、`slow`、`limited`、`serving`。`share_pct` 是近 5 分钟它占部署路由请求的百分比（没有样本时为 `null`），`cap` 是它现在的软上限（0 表示无），`load` 是在途代价除以容量。
 
 ### 出让策略
 
@@ -2482,6 +2498,9 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
 | GET | `/api/v1/data-retention` | 数据保留设置：`{value, limits, server_time_zone}`。`value` 的字段：`metrics_hours`、`logs_hours`（指标原始样本、容器日志）、`request_log_days`、`request_log_max_mb`（逐请求记录 ux.db，天数与容量哪个先到按哪个清理，当天不清）、`usage_hourly_days`、`usage_daily_days`（Token 用量，主库）、`stats_hourly_days`、`stats_daily_days`（服务质量、GPU 利用、卡时与调度活动，stats.db）、开关 `quality`、`gpu`、`gpu_time`（调度活动始终统计，没有开关）、统计时区 `time_zone`（IANA 名）。`limits` 是每个数值字段的 `{min, max}` | JWT |
+| GET | `/api/v1/gateway-routing` | 平台的网关路由规则：`rules`（`slow_start`：`enabled`、`window_seconds`、`initial_concurrency`；`slow_replica`：`enabled`、`preset` ∈ `loose`/`standard`/`strict`/`custom`、`threshold`、`keep_percent`，预设的取值已写出）、`dictionary`（各数值的 `{min, max, default}`、预设与其取值、`recovery_seconds`、`min_samples`）、`overrides`（调用方租户里自己设了规则的部署：`deployment_id`、`name`、`override`） | JWT |
+| PUT | `/api/v1/gateway-routing` | 整体替换平台的网关路由规则，立即生效、不重启实例。body 同 GET 的 `rules`；`preset` 不是 `custom` 时 `threshold`、`keep_percent` 按预设，不必给。越界 400 `ROUTING_VALUE_OUT_OF_RANGE`，取值不在集合里 400 `ROUTING_VALUE_INVALID`，不写入。返回同 GET | admin |
+| POST | `/api/v1/gateway-routing/preview` | 按请求体（同 PUT）的规则，以网关现在的测量判断调用方租户里跟随平台慢副本规则的部署：`{"deployments": 适用的部署数, "slow":[{deployment_id, deployment, instance_uuid, ttft_ms, median_ms, ratio, keep_percent, ...}]}`；不写入 | JWT |
 | PUT | `/api/v1/data-retention` | 整体替换设置并立即生效（ux.db 的上限立即改，清理与按天汇总立即跑一轮）。body 必须给全 `value` 的每个字段，缺字段 400 `FIELD_INVALID`，多余字段 400 `REQUEST_FIELD_UNKNOWN`（`field`）；超出 `limits`、按天保留短于按小时、时区不存在时 400 `FIELD_INVALID`（`field`、`detail`）且不写入。改短的部分在后台分批删除。返回同 GET。`PUT /settings/data_retention` 回 400 `SETTING_HAS_OWN_ROUTE`，`GET /settings` 不含它 | admin |
 | GET | `/api/v1/data-retention/status` | 各类数据现在的情况：`stores[]`（`kind` ∈ `metrics`/`logs`/`requests`/`usage`/`quality`/`gpu`/`gpu_time`/`scheduling`，`file` 所在文件（`main` 是主库），`file_bytes` 文件大小（主库为 `null`；`quality`/`gpu`/`gpu_time`/`scheduling` 同在 stats.db，报同一个数），`hourly_rows`/`daily_rows`（长期统计的行数，原始数据为 `null`），`earliest_ms` 最早还能查到的时间）、`live_since_ms`（开始实时累加的时间，之前的数据来自升级时的一次性补算）、`backfill`（`usage_done`/`usage_through_ms`/`quality_done`/`quality_through_ms`：补算进行到哪）、`retain`/`rollup`（最近一次清理、按天汇总的 `at_ms` 与 `error`）、`usage_flush`（最近一次 Token 用量写入的 `at_ms`、`rows`、`ms`、`error`） | JWT |
 
@@ -2842,7 +2861,10 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | PUT | `/api/v1/deployments/{id}/replicas` | `deployments.operate` | 租户 | 成员 |
 | PUT | `/api/v1/deployments/{id}/requirements` | `deployments.update` | 租户 | 成员 |
 | POST | `/api/v1/deployments/{id}/restart` | `deployments.operate` | 租户 | 成员 |
+| GET | `/api/v1/deployments/{id}/routing` | `deployments.read` | 租户 | 成员 |
 | PUT | `/api/v1/deployments/{id}/routing` | `deployments.update` | 租户 | 成员 |
+| PUT | `/api/v1/deployments/{id}/routing/rules` | `deployments.update` | 租户 | 成员 |
+| POST | `/api/v1/deployments/{id}/routing/rules/preview` | `deployments.read` | 租户 | 成员 |
 | GET | `/api/v1/deployments/{id}/schedule` | `deployments.read` | 租户 | 成员 |
 | POST | `/api/v1/deployments/{id}/schedule` | `deployments.update` | 租户 | 成员 |
 | DELETE | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | 租户 | 成员 |
@@ -2870,6 +2892,9 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | PUT | `/api/v1/experience/enabled` | `server.configure` | 平台 | 管理员 |
 | POST | `/api/v1/experience/password` | `server.configure` | 平台 | 管理员 |
 | POST | `/api/v1/experience/reset` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/gateway-routing` | `settings.read` | 平台 | 成员 |
+| PUT | `/api/v1/gateway-routing` | `settings.manage` | 平台 | 管理员 |
+| POST | `/api/v1/gateway-routing/preview` | `settings.read` | 平台 | 成员 |
 | GET | `/api/v1/gpus` | `fleet.read` | 平台 | 成员 |
 | DELETE | `/api/v1/image-series/{id}` | `images.manage` | 平台 | 管理员 |
 | GET | `/api/v1/images` | `images.read` | 目录 | 成员 |
@@ -2918,6 +2943,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/instances/{uuid}/launch-facts` | `instances.read` | 租户 | 成员 |
 | GET | `/api/v1/instances/{uuid}/logs` | `logs.read` | 租户 | 成员 |
 | POST | `/api/v1/instances/{uuid}/restart` | `instances.operate` | 租户 | 成员 |
+| PUT | `/api/v1/instances/{uuid}/routing` | `instances.operate` | 租户 | 成员 |
 | POST | `/api/v1/instances/{uuid}/sleep` | `instances.operate` | 租户 | 成员 |
 | POST | `/api/v1/instances/{uuid}/wake` | `instances.operate` | 租户 | 成员 |
 | GET | `/api/v1/kube/clusters` | `clusters.read` | 平台 | 成员 |

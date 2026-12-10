@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/monitorapi"
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/routingrules"
@@ -152,3 +153,10 @@ func TestRebuildsOnTheRoutingSettingOnly(t *testing.T) {
 }
 
 func planeChange(topic, key string) plane.Change { return plane.Change{Topic: topic, Key: key} }
+
+// The routing views read the gateway's routed counter by this name.
+func TestRoutedCounterIsWhatTheRoutingViewsRead(t *testing.T) {
+	if metricRoutedTotal != monitorapi.RoutedTotalMetric {
+		t.Fatalf("gateway writes %q, the routing views read %q", metricRoutedTotal, monitorapi.RoutedTotalMetric)
+	}
+}

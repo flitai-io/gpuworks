@@ -79,7 +79,9 @@ Deployments with multiple replicas use least-request selection by default, prefe
 - If an instance cannot serve because it is sleeping, starting, or has a nonzero rank, the gateway returns 503 and preserves retry semantics.
 - When the server stops gracefully, a request waiting for a sleeping deployment to wake returns 503 `SERVER_RESTARTING` with `Retry-After: 10`; send it again.
 
-A deployment can select `least_request`, `prefix_affinity`, or `failover` through the management API `PUT /api/v1/deployments/{id}/routing`. Prefix affinity first reads `X-GPUWorks-Affinity-Key` and also supports extracting a stable key from chat messages, prompt, or input. This header is not forwarded to the engine.
+A deployment can select `least_request`, `prefix_affinity`, or `failover` through the management API `PUT /api/v1/deployments/{id}/routing`. Prefix affinity first reads `X-GPUWorks-Affinity-Key` and also supports extracting a stable key from chat messages, prompt, or input. This header is not forwarded to the engine. When taking the request would bring the replica the key ranks first past 4 units of in-flight cost and past 1.5 times the deployment's load (with the request placed), the request overflows to the least loaded other replica.
+
+Deployments with more than one single-node replica that are not PD-disaggregated also have three routing rules, applied under each of the policies above: slow start (a replica that just became ready gets few concurrent requests at first), slow replica handling (a replica whose time to first token is much slower than the others gets a smaller share), and an administrator's pause or concurrency limit of one replica. They are preferences and never refuse a request; the platform defaults, a deployment's own settings and the routing view are in the [API reference](api.md#网关路由规则与副本控制).
 
 ## Batches (Files and Batches)
 
@@ -360,7 +362,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 7d360d20cc2c41977168ed665ac80327f0285a9e24d2c66b9266cd75ccec3c21 ## Deployment Addresses -->
 
-<!-- translation-source-sha256: 980577ef07d7172debc26820e97c59163914ff60dc27b380a0abe5612949c8e6 ## Replica Selection and Retries -->
+<!-- translation-source-sha256: cfe743e2239aa7ab92ca0a68f961ae738df4348115812025272d66d18055881f ## Replica Selection and Retries -->
 
 <!-- translation-source-sha256: 6acb770e47b044aaa2f5ae020be8de5399e18f1c1a2ca8766b6335625d6cff3b ## Batches (Files and Batches) -->
 

@@ -59,11 +59,13 @@ read GET /api/v1/deployments/{id}/candidates
 read GET /api/v1/deployments/{id}/draft
 read GET /api/v1/deployments/{id}/events
 read GET /api/v1/deployments/{id}/example
+read GET /api/v1/deployments/{id}/routing
 read GET /api/v1/deployments/{id}/schedule
 read GET /api/v1/dgpus
 read GET /api/v1/engines
 read GET /api/v1/events
 read GET /api/v1/experience
+read GET /api/v1/gateway-routing
 read GET /api/v1/gpus
 read GET /api/v1/images
 read GET /api/v1/images/community/browse

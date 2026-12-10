@@ -968,6 +968,9 @@ This endpoint does not check whether a user spec with the same name already exis
 | PUT | `/api/v1/deployments/{id}/requirements` | Replace the node requirements and placement strategy of a regular single-node deployment and return its details. Affects only replicas started afterward; running replicas are not migrated. See [Modify Node Requirements](#修改节点条件) | JWT |
 | GET | `/api/v1/deployments/{id}` | Get deployment details. Takes no query parameters; returns the deployment object directly, or 404 if not found. Includes `state` (the one state to show, `asleep`/`sleeping` when it sleeps), `asleep_replicas` (replicas the gateway does not dispatch to because of sleep), `sleep_level` (the level an engine reports), `instances`, `node_requirements`, `node_requirement_labels`, `placement_strategy`, `ready_replicas` (two counts of the same replicas as `asleep_replicas`; a PD deployment also gives the per-role breakdown), `health`, `tokenize_enabled`, and `max_replicas`; `placement_status` gives scheduling failure reasons, `retry_exhausted` identifies replicas that have exhausted their retries, and `restart_requested_at` identifies a rolling restart. See `units` for multi-node replicas. See [Query Deployment Details](#查询部署详情) and [Deployment Sleep State](#部署的睡眠状态stateasleep_replicassleep_level) | JWT |
 | PUT | `/api/v1/deployments/{id}/routing` | Change the routing policy (`least_request`, `prefix_affinity`, or `failover`) | JWT + administrator |
+| GET | `/api/v1/deployments/{id}/routing` | The deployment's gateway routing view: `applicable` (whether the rules, replica controls and views apply to it) and `policy`; when they apply, also the rules in force `rules` (each rule's source `slow_start_source` / `slow_replica_source`: `platform` or `deployment`), the deployment's own `override`, and the gateway's `observation` (each replica's state and share of the last 5 minutes, the per-minute share over the last hour, and recent routing events); see [Gateway Routing Rules and Replica Controls](#网关路由规则与副本控制) | JWT |
+| PUT | `/api/v1/deployments/{id}/routing/rules` | The deployment's own routing rules: `{"slow_start":{...},"slow_replica":{...}}`; a rule left out follows the platform default, and `{}` follows it for both. Out of bounds returns 400 `ROUTING_VALUE_OUT_OF_RANGE` (`field`, `min`, `max`), a value outside its set 400 `ROUTING_VALUE_INVALID` (`field`, `values`), rules that do not apply to the deployment 409 `ROUTING_NOT_APPLICABLE` (`deployment`). Returns `applicable`, `policy`, `rules` and `override` as GET does | JWT |
+| POST | `/api/v1/deployments/{id}/routing/rules/preview` | Judges each replica of the deployment by the rules in the body (as for PUT) with the gateway's current measurements: `{"replicas":[{instance_uuid, ttft_ms, median_ms, ratio, compared, slow, keep_percent}]}`; writes nothing. Errors as for PUT | JWT |
 | PUT | `/api/v1/deployments/{id}/dgpu` | Adjust `vram_limit_gib` for a single-node dGPU deployment. Returns `live` instances where the change takes effect immediately and `pending` instances that require a restart. See [Adjust the GPU Memory Limit](#调整显存上限) | JWT |
 | PUT | `/api/v1/deployments/{id}/health-check` | Enable or disable health checks for the deployment and set the threshold: `{"enabled": true, "threshold_sec": 60}` (`threshold_sec` is 1–600; omit it or use 0 to retain the current value). Enabling requires the model to provide chat, completions, embedding or System One decisions; otherwise returns 400 `FIELD_INVALID` (`params.field` is `health_check`). An out-of-range threshold returns 400 `FIELD_INVALID`. Does not restart instances; the new settings apply to the next check. Returns deployment details | JWT |
 | PUT | `/api/v1/deployments/{id}/tokenize` | Enable or disable gateway forwarding of tokenization requests (`/v1/tokenize`, `/v1/detokenize`) to this deployment: `{"enabled": false}`. `enabled` is required; omitting it returns 400 `FIELD_INVALID` (`params.field` is `enabled`), and a non-boolean value returns 400. Returns 404 if the deployment does not exist. Does not restart instances; takes effect after the gateway routing table is rebuilt in response to the change event. Returns deployment details (including `tokenize_enabled`) | JWT |
@@ -1007,6 +1010,7 @@ This endpoint does not check whether a user spec with the same name already exis
 | GET | `/api/v1/instances/{uuid}/launch-facts` | Three-layer projection of instance launch facts (intent/resolved/runtime observation; unknown is not replaced by a fallback; sensitive text is redacted) | JWT |
 | GET | `/api/v1/instances/{uuid}/logs` | Instance container logs (SSE, through the agent logtail tunnel) | JWT |
 | POST | `/api/v1/instances/{uuid}/sleep` | Put only the replica containing this instance to sleep (`?level=`, `?mode=` and `?wake_on_request=` are the same as at deployment level). Any rank of a multi-node replica represents the entire replica; intent is written to all its instances, and the leader's engine puts followers to sleep along with it. The response's `instances` lists all ranks. Other replicas in the deployment continue serving, and the deployment is not considered asleep as a whole (new instances are awake if this replica is recreated). Returns 400 if the deployment cannot sleep (same codes as at deployment level), 409 `INSTANCE_NOT_SERVING` if the instance is not serving a replica, 409 `SLEEP_ROLE_CANNOT_EMPTY` if this is the last awake replica of a role that the PD mode does not allow to be empty, or 409 `SLEEP_WAKE_IN_FLIGHT` if the replica's wake has not landed yet, within the limit (same params as at deployment level); a replica sleeps whole or not at all | JWT |
+| PUT | `/api/v1/instances/{uuid}/routing` | One replica's routing control: `{"mode":"normal"}`, `{"mode":"limit","limit":8}` (the gateway sends it at most this many concurrent requests, 1 to its run slots, or up to 4096 when the run slots are unknown), or `{"mode":"pause"}` (no new requests; those in flight finish). A pause that would leave the deployment no replica taking requests returns 409 `ROUTING_LAST_REPLICA` (`instance`); with `"force":true` in the body it pauses anyway (later requests then wait as for a sleeping deployment). Rules that do not apply to the deployment return 409 `ROUTING_NOT_APPLICABLE`; out of bounds or an unknown mode 400 (codes as above). Returns the stored `{mode, limit}` and writes `ROUTING_CONTROL_CHANGED` to the deployment timeline. The control lives with the instance: a replica replaced or moved to another node is a new instance and starts in `normal` | JWT |
 | POST | `/api/v1/instances/{uuid}/wake` | Wake the replica containing this instance (the entire multi-node replica, as above). Checks only whether this replica fits back on its original GPUs (409 `WAKE_INSUFFICIENT_GPU_MEMORY`). Revokes the deployment-wide sleep command; other sleeping replicas remain asleep. Also accepts `?wait=true`, `?yield=true`, and `yield_level`, and can return 409 `WAKE_GPU_HELD_OUTSIDE` | JWT |
 | POST | `/api/v1/instances/{uuid}/restart` | Restart the replica containing this instance (a follower represents its entire generation). By default, put the replica's leader into `draining` (the gateway stops dispatching new requests, and it retires after finishing its current requests) while starting replacement instances. `?drain=false` immediately removes the entire generation. Does not consume the replica's retry allowance. Records deployment event `REPLICA_RESTARTED{instance,drain}`. Returns 409 `DEPLOYMENT_NOT_ACTIVE` if the deployment is not active, or 409 `INSTANCE_NOT_SERVING` if the instance is not serving a replica (failed, draining, or being removed) | JWT |
 
@@ -1333,6 +1337,18 @@ An unknown strategy returns 400 `RESTART_STRATEGY_INVALID`; a non-active deploym
 - Without `yield`, the 409 `WAKE_INSUFFICIENT_GPU_MEMORY` and `WAKE_GPU_HELD_OUTSIDE` of a wake that does not fit likewise name only deployments of the woken deployment's tenant: the names in `occupants`, `sleepers`, `shortfalls[]` and `refused[]` are the tenant's own; deployments of other tenants awake or asleep on those cards are only counted, in `other_tenants` on the answer and on each `shortfalls[]` entry, and in `other_tenants` on each `refused[]` entry (the awake ones), absent when there are none. They hold the memory all the same, so `held_by` and `can_yield` count them.
 
 A wake without these parameters behaves as before. For usage see [Sleep and Wake Operations](../how-to/sleep-wake.md#放不下时等位与让位).
+
+### Gateway Routing Rules and Replica Controls
+
+Replica selection for multi-replica deployments is described in [OpenAI-compatible gateway](openai-gateway.md#副本选择与重试). The rules, replica controls and routing views below apply only to deployments that ask for more than one replica, each on one node, and are not PD-disaggregated (`applicable`); for any other deployment `GET /deployments/{id}/routing` returns only `applicable: false` and `policy`, and writes return 409 `ROUTING_NOT_APPLICABLE`.
+
+- **Slow start**: for `window_seconds` (10–600) after a replica enters the gateway's route table (becomes ready, restarts, wakes from sleep), the gateway raises its concurrency cap linearly from `initial_concurrency` to its run slots (when unknown, the median of the other replicas' run slots; when none states any, what the busiest replica of the deployment has in flight). Replicas serving when a gateway process starts (including a new control-plane cluster leader) count as warm. When every other replica is full it may take more; no request is refused for slow start.
+- **Slow replica handling**: each time the gateway rebuilds its route table (at least every 2 seconds) it compares each replica's mean time to first token over the last minute of streamed replies (only with `min_samples` or more) with the median of its siblings; at `threshold` times or more the replica gets `keep_percent`% of its normal share. It gets its full share back after staying under the threshold for `recovery_seconds`, or after having too few requests to compare for that long. The share never drops to 0.
+- **Replica controls**: pause and concurrency limit via `PUT /instances/{uuid}/routing`. The limit also serves as the replica's run slots for busy rejection.
+- Slow start, slow replicas and limits are preferences: when every replica is full, a request still goes to the least loaded one (or is refused by [busy rejection](openai-gateway.md#繁忙婉拒)); none refuses a request.
+- Routing events are written to the deployment timeline: `ROUTING_SLOW_START_BEGAN` (`window_seconds`, `initial_concurrency`), `ROUTING_SLOW_REPLICA_DETECTED` (`ttft_ms`, `median_ms`, `ratio`, `keep_percent`), `ROUTING_SLOW_REPLICA_RECOVERED` (`reason`: `recovered`, `no_samples`, `rule_off`), `ROUTING_CONTROL_CHANGED` (`mode`, `limit`, `user`).
+
+A replica's `state` in the routing view is the first of these that holds: `paused`, `cooling` (after a connection failure), `slow_start`, `slow`, `limited`, `serving`. `share_pct` is its percentage of the deployment's routed requests over the last 5 minutes (`null` without samples), `cap` its current soft cap (0 for none), and `load` its in-flight cost over its capacity.
 
 ### Yield Policy
 
@@ -2468,6 +2484,9 @@ For long-term statistics and data retention, see [ADR 0055](../adr/0055-long-ter
 | Method | Path | Description | Authentication |
 |---|---|---|---|
 | GET | `/api/v1/data-retention` | Data retention settings: `{value, limits, server_time_zone}`. Fields in `value`: `metrics_hours` and `logs_hours` (raw metric samples and container logs); `request_log_days` and `request_log_max_mb` (per-request records in ux.db, cleaned up when either the age or capacity limit is reached; the current day is retained); `usage_hourly_days` and `usage_daily_days` (token usage in the main database); `stats_hourly_days` and `stats_daily_days` (service quality, GPU utilization, GPU-hours, and the scheduling activity in stats.db); the `quality`, `gpu`, and `gpu_time` switches (the scheduling activity is always counted and has none); and the statistics time zone, `time_zone` (an IANA name). `limits` gives `{min, max}` for each numeric field | JWT |
+| GET | `/api/v1/gateway-routing` | The platform's gateway routing rules: `rules` (`slow_start`: `enabled`, `window_seconds`, `initial_concurrency`; `slow_replica`: `enabled`, `preset` ∈ `loose`/`standard`/`strict`/`custom`, `threshold`, `keep_percent`, a preset's values written out), `dictionary` (each numeric value's `{min, max, default}`, the presets and their values, `recovery_seconds`, `min_samples`), and `overrides` (the caller's tenant's deployments that set rules of their own: `deployment_id`, `name`, `override`) | JWT |
+| PUT | `/api/v1/gateway-routing` | Replace the platform's gateway routing rules; they apply at once without restarting instances. The body is GET's `rules`; when `preset` is not `custom`, `threshold` and `keep_percent` follow the preset and need not be sent. Out of bounds returns 400 `ROUTING_VALUE_OUT_OF_RANGE`, a value outside its set 400 `ROUTING_VALUE_INVALID`, and nothing is saved. Returns the same as GET | admin |
+| POST | `/api/v1/gateway-routing/preview` | Judges, by the rules in the body (as for PUT) and the gateway's current measurements, the caller's tenant's deployments that follow the platform's slow replica rule: `{"deployments": how many it applies to, "slow":[{deployment_id, deployment, instance_uuid, ttft_ms, median_ms, ratio, keep_percent, ...}]}`; writes nothing | JWT |
 | PUT | `/api/v1/data-retention` | Replace all settings and apply them immediately: update the ux.db limits and run cleanup and daily aggregation once. The body must include every field in `value`: a missing field returns 400 `FIELD_INVALID`, an extra one 400 `REQUEST_FIELD_UNKNOWN` (`field`). Values outside `limits`, a daily retention period shorter than hourly retention, or an unknown time zone return 400 `FIELD_INVALID` (`field`, `detail`) without saving. Data outside shortened retention periods is deleted in background batches. Returns the same response as GET. `PUT /settings/data_retention` returns 400 `SETTING_HAS_OWN_ROUTE`; `GET /settings` excludes this setting | admin |
 | GET | `/api/v1/data-retention/status` | Current data status: `stores[]` includes `kind` (`metrics`/`logs`/`requests`/`usage`/`quality`/`gpu`/`gpu_time`/`scheduling`), `file` (the containing file; `main` means the main database), `file_bytes` (file size; `null` for the main database; `quality`, `gpu`, `gpu_time`, and `scheduling` share stats.db and report the same size), `hourly_rows`/`daily_rows` (long-term statistics row counts; `null` for raw data), and `earliest_ms` (earliest queryable time). Also returns `live_since_ms` (when live accumulation began; earlier data comes from the one-time upgrade backfill), `backfill` (`usage_done`/`usage_through_ms`/`quality_done`/`quality_through_ms` for backfill progress), `retain`/`rollup` (`at_ms` and `error` for the latest cleanup and daily aggregation), and `usage_flush` (`at_ms`, `rows`, `ms`, and `error` for the latest token usage write) | JWT |
 
@@ -2830,7 +2849,10 @@ The routes without an action are a closed list: routes outside management authen
 | PUT | `/api/v1/deployments/{id}/replicas` | `deployments.operate` | tenant | member |
 | PUT | `/api/v1/deployments/{id}/requirements` | `deployments.update` | tenant | member |
 | POST | `/api/v1/deployments/{id}/restart` | `deployments.operate` | tenant | member |
+| GET | `/api/v1/deployments/{id}/routing` | `deployments.read` | tenant | member |
 | PUT | `/api/v1/deployments/{id}/routing` | `deployments.update` | tenant | member |
+| PUT | `/api/v1/deployments/{id}/routing/rules` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/routing/rules/preview` | `deployments.read` | tenant | member |
 | GET | `/api/v1/deployments/{id}/schedule` | `deployments.read` | tenant | member |
 | POST | `/api/v1/deployments/{id}/schedule` | `deployments.update` | tenant | member |
 | DELETE | `/api/v1/deployments/{id}/schedule/{sid}` | `deployments.update` | tenant | member |
@@ -2858,6 +2880,9 @@ The routes without an action are a closed list: routes outside management authen
 | PUT | `/api/v1/experience/enabled` | `server.configure` | platform | administrator |
 | POST | `/api/v1/experience/password` | `server.configure` | platform | administrator |
 | POST | `/api/v1/experience/reset` | `server.configure` | platform | administrator |
+| GET | `/api/v1/gateway-routing` | `settings.read` | platform | member |
+| PUT | `/api/v1/gateway-routing` | `settings.manage` | platform | administrator |
+| POST | `/api/v1/gateway-routing/preview` | `settings.read` | platform | member |
 | GET | `/api/v1/gpus` | `fleet.read` | platform | member |
 | DELETE | `/api/v1/image-series/{id}` | `images.manage` | platform | administrator |
 | GET | `/api/v1/images` | `images.read` | catalog | member |
@@ -2906,6 +2931,7 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/instances/{uuid}/launch-facts` | `instances.read` | tenant | member |
 | GET | `/api/v1/instances/{uuid}/logs` | `logs.read` | tenant | member |
 | POST | `/api/v1/instances/{uuid}/restart` | `instances.operate` | tenant | member |
+| PUT | `/api/v1/instances/{uuid}/routing` | `instances.operate` | tenant | member |
 | POST | `/api/v1/instances/{uuid}/sleep` | `instances.operate` | tenant | member |
 | POST | `/api/v1/instances/{uuid}/wake` | `instances.operate` | tenant | member |
 | GET | `/api/v1/kube/clusters` | `clusters.read` | platform | member |
@@ -3329,7 +3355,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 
-<!-- translation-source-sha256: 40d21ee1d749c523ca7feff25b007c287820c182fd846f369d2a0bd484fb8588 ## Deployments / Instances (Deployments and Instances) -->
+<!-- translation-source-sha256: a590d83739e8ce5c8d1d68a0f83a716dcc08b0c53fcd4bd743772a877b0d45db ## Deployments / Instances (Deployments and Instances) -->
 
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
 
@@ -3352,6 +3378,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 96aee6f77e4fb26d3190164eb2988180be2d354154ca6bd5931d5600c2f817b7 ### Restart Strategies -->
 
 <!-- translation-source-sha256: 648b77dc4a20296098aad93fa1fcd285291c676daa07d00045362cc5ed8f64c1 ### Waiting Wakes and Yielding Wakes -->
+
+<!-- translation-source-sha256: 33c031d0dc46086b45fc3f554e926e86985063268b186c0016ba5a2ef27e006e ### Gateway Routing Rules and Replica Controls -->
 
 <!-- translation-source-sha256: 7a3dfe510f4ff3ca5455bc809ea1d2a6857034c74ad1471f2879ec324a424a5a ### Yield Policy -->
 
@@ -3435,7 +3463,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 9f324281249cb8d28d339dc165940ef0bcf0f1c535ce67068975be3f128d50b4 ### Latency Aggregation Rules -->
 
-<!-- translation-source-sha256: 8102fb9618ccf7fe682b7e78ddaf9a0ff199f3be46e5f0a056bfc05317ed3988 ## Analytics (Usage Analysis) -->
+<!-- translation-source-sha256: e00407173a0e6fe831ad7a06e41a0ba2668f7e373b43d0717d4d596a04c2c850 ## Analytics (Usage Analysis) -->
 
 <!-- translation-source-sha256: 3106033257c7a0fb62d6324d11aa9b27a2a24df47a9a76fee4f0125c1fe430b6 ## AI Helper (AI Assistant) -->
 
@@ -3453,7 +3481,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
+<!-- translation-source-sha256: 5d09a6bec7fec4689535c23997fce25021bfbf9eb1ef2c6d8139798e2b4051b5 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

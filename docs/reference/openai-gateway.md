@@ -79,7 +79,9 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 - 实例休眠、启动中或 rank 非 0 不可服务时，返回 503，并保留重试语义。
 - server 正常停止时，正在等休眠部署唤醒的请求返回 503 `SERVER_RESTARTING`，带 `Retry-After: 10`，重发即可。
 
-部署可以通过管理 API `PUT /api/v1/deployments/{id}/routing` 选择 `least_request`、`prefix_affinity` 或 `failover`。前缀亲和优先读取 `X-GPUWorks-Affinity-Key`，也支持从 chat messages、prompt 或 input 提取稳定 key；该请求头不会转发给引擎。
+部署可以通过管理 API `PUT /api/v1/deployments/{id}/routing` 选择 `least_request`、`prefix_affinity` 或 `failover`。前缀亲和优先读取 `X-GPUWorks-Affinity-Key`，也支持从 chat messages、prompt 或 input 提取稳定 key；该请求头不会转发给引擎。key 排在首位的副本接下这个请求后，它的在途代价超过 4 个单位、且负载超过整个部署负载（含这个请求）的 1.5 倍时，请求溢出到其他副本中负载最轻的。
+
+多个单机副本、且不是 PD 分离的部署另有三条路由规则，对上面三种策略都适用：慢启动（刚就绪的副本先少给并发）、慢副本处理（首 token 时间明显慢于其他副本的少分流量）和管理员对单个副本的暂停与并发上限。它们只是偏好，不会因此拒绝请求；平台默认值与单个部署的设置、路由视图见 [API 参考](api.md#网关路由规则与副本控制)。
 
 ## 批处理（Files 与 Batches）
 

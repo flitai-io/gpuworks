@@ -56,6 +56,31 @@ type fakeMonitorService struct {
 	ends []time.Time
 	// seriesCover is the members Series names as not answering.
 	seriesCover dto.Coverage
+
+	// routing answers Routing and routingReplicas RoutingReplicas for any
+	// deployment, as the monitor service does for one the routing rules
+	// apply to when routingApplicable; routingErr fails Routing.
+	routing           *dto.RoutingObservation
+	routingReplicas   []dto.RoutingReplica
+	routingApplicable bool
+	routingErr        error
+}
+
+func (f *fakeMonitorService) Routing(_ context.Context, _ uint, _ time.Duration) (*dto.RoutingObservation, bool, error) {
+	if f.routingErr != nil {
+		return nil, f.routingApplicable, f.routingErr
+	}
+	if !f.routingApplicable {
+		return nil, false, nil
+	}
+	return f.routing, true, nil
+}
+
+func (f *fakeMonitorService) RoutingReplicas(uint) ([]dto.RoutingReplica, bool) {
+	if !f.routingApplicable {
+		return nil, false
+	}
+	return f.routingReplicas, true
 }
 
 func (f *fakeMonitorService) At(end time.Time) MonitorService {
