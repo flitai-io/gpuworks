@@ -73,12 +73,10 @@ func RequestPlacementNumbers(doc *placement.Document) error {
 		values []int
 	}{{"placement.gpus", doc.GPUs}, {"placement.gpu_indexes", doc.GPUIndexes}}
 	addCards := func(prefix string, chosen, echoed []int) {
-		for _, list := range []struct {
+		lists = append(lists, []struct {
 			field  string
 			values []int
-		}{{prefix + ".gpus", chosen}, {prefix + ".gpu_indexes", echoed}} {
-			lists = append(lists, list)
-		}
+		}{{prefix + ".gpus", chosen}, {prefix + ".gpu_indexes", echoed}}...)
 	}
 	addUnits := func(prefix string, units []placement.Unit) {
 		for u, unit := range units {
