@@ -4,6 +4,8 @@ import (
 	"math/rand/v2"
 	"sync"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/routingrules"
 )
 
 type candidate struct {
@@ -29,6 +31,14 @@ type candidate struct {
 	// scheduling, so the gateway writes request priorities to it
 	// (runsPriority) and its engine runs a higher class first.
 	prioritized bool
+	// routePaused and routeLimit are its administrator's routing control
+	// (store.Instance.RoutePaused, RouteMaxInflight): paused takes no new
+	// request (routable), a limit caps its concurrent requests.
+	routePaused bool
+	routeLimit  int
+	// rules are its deployment's routing rules in force (routing_state.go),
+	// shared by the deployment's candidates; nil when none apply.
+	rules *routingrules.Effective
 }
 
 type instanceState struct {
@@ -37,10 +47,26 @@ type instanceState struct {
 	cost          float64
 	failStreak    int
 	cooldownUntil time.Time
+	// serving: the replica was in the last route table. servingSince is
+	// when it entered after this process saw it absent (its slow start),
+	// zero for one serving since the process started.
+	serving      bool
+	servingSince time.Time
+	// ttft is its recent first-token times; slow says it keeps the slow
+	// replica rule's share, ttftRatio its last comparison with its
+	// siblings, and fastSince when a slow replica was first found under the
+	// threshold again (or without enough requests to compare).
+	ttft      ttftWindow
+	slow      bool
+	ttftRatio float64
+	fastSince time.Time
 }
 type balancer struct {
 	mu     sync.Mutex
 	states map[string]*instanceState
+	// primed: a route table was observed (observe); a replica entering a
+	// later one starts its slow start.
+	primed bool
 	now    func() time.Time
 	randN  func(int) int
 	load   *engineLoad
@@ -90,19 +116,11 @@ func (b *balancer) inflight(uuid string) int {
 	return 0
 }
 
-func (b *balancer) gc(active map[string]bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for uuid, state := range b.states {
-		if !active[uuid] && state.inflight.total == 0 {
-			delete(b.states, uuid)
-		}
-	}
-}
-
 // pick leases the least loaded eligible candidate for adm: the one with the
 // least cost in flight plus engine queue and KV penalty, over its capacity
-// (routing_cost.go). busy is true, and
+// (routing_cost.go), a slow replica's capacity scaled by the share it keeps
+// (routing_state.go). Candidates under their soft cap (an administrator's
+// limit, a slow start ramp) are chosen from first. busy is true, and
 // no lease is taken, when adm declares it would rather be refused and no
 // eligible candidate has a free run slot for it (hasRoom); the candidates
 // with one are then chosen from as from all.
@@ -139,18 +157,12 @@ func (b *balancer) pick(candidates []candidate, excluded map[string]bool, online
 	if len(pool) == 0 {
 		pool = eligible
 	}
+	capacity := replicaCapacity(candidates)
+	pool = b.underSoftCap(pool, capacity, now)
 	best := make([]candidate, 0, len(pool))
 	bestScore := 0.0
-	capacity := replicaCapacity(candidates)
 	for _, c := range pool {
-		s := b.state(c.instanceUUID)
-		load := s.cost
-		if b.load != nil {
-			if g, ok := b.load.gauge(c.instanceUUID); ok {
-				load += g.waiting + kvPenalty(g.kv)
-			}
-		}
-		score := load / capacity.of(c)
+		score := b.score(c, capacity)
 		if len(best) == 0 || score < bestScore {
 			best = best[:0]
 			best = append(best, c)
@@ -167,8 +179,9 @@ func (b *balancer) pick(candidates []candidate, excluded map[string]bool, online
 }
 
 // pickFailover leases the first eligible candidate in order that is not
-// cooling down, else the first eligible one; for adm only among those with a
-// free run slot, busy as for pick.
+// cooling down, under its soft cap and not slow; else the first not cooling
+// down; else the first eligible one; for adm only among those with a free
+// run slot, busy as for pick.
 func (b *balancer) pickFailover(candidates []candidate, excluded map[string]bool, online func(string) bool, adm admission) (l *lease, busy bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -177,7 +190,11 @@ func (b *balancer) pickFailover(candidates []candidate, excluded map[string]bool
 		nowFn = time.Now
 	}
 	now := nowFn()
-	var fallback *candidate
+	capacity := replicaCapacity(candidates)
+	busiest := b.busiest(candidates)
+	// fallback is the first eligible candidate, warm the first not cooling
+	// down; preferred is taken at once.
+	var fallback, warm *candidate
 	for i := range candidates {
 		c := &candidates[i]
 		if excluded[c.instanceUUID] || (online != nil && !online(c.nodeUUID)) {
@@ -190,15 +207,76 @@ func (b *balancer) pickFailover(candidates []candidate, excluded map[string]bool
 		if fallback == nil {
 			fallback = c
 		}
-		if now.Before(b.state(c.instanceUUID).cooldownUntil) {
+		s := b.state(c.instanceUUID)
+		if now.Before(s.cooldownUntil) {
+			continue
+		}
+		if warm == nil {
+			warm = c
+		}
+		if cap, _ := b.softCap(*c, s, capacity, busiest, now); (cap > 0 && s.inflight.total >= cap) || keepFraction(*c, s) < 1 {
 			continue
 		}
 		return b.take(*c, adm), false
 	}
-	if fallback == nil {
-		return nil, busy
+	switch {
+	case warm != nil:
+		return b.take(*warm, adm), false
+	case fallback != nil:
+		return b.take(*fallback, adm), false
 	}
-	return b.take(*fallback, adm), false
+	return nil, busy
+}
+
+// score is c's load over its capacity, a slow replica's capacity scaled by
+// the share it keeps; lower is preferred. The caller holds b.mu.
+func (b *balancer) score(c candidate, capacity capacities) float64 {
+	s := b.state(c.instanceUUID)
+	load := s.cost
+	if b.load != nil {
+		if g, ok := b.load.gauge(c.instanceUUID); ok {
+			load += g.waiting + kvPenalty(g.kv)
+		}
+	}
+	return load / (capacity.of(c) * keepFraction(c, s))
+}
+
+// busiest is the most requests any of candidates has in flight (a slow start
+// ramp's target when no replica states its run slots). The caller holds
+// b.mu.
+func (b *balancer) busiest(candidates []candidate) int {
+	n := 0
+	for _, c := range candidates {
+		if s, ok := b.states[c.instanceUUID]; ok {
+			n = max(n, s.inflight.total)
+		}
+	}
+	return n
+}
+
+// underSoftCap is pool less the candidates at or over their soft cap
+// (softCap), filtered in place; pool itself when that leaves none. The
+// caller holds b.mu.
+func (b *balancer) underSoftCap(pool []candidate, capacity capacities, now time.Time) []candidate {
+	busiest := b.busiest(pool)
+	under := 0
+	for _, c := range pool {
+		s := b.state(c.instanceUUID)
+		if cap, _ := b.softCap(c, s, capacity, busiest, now); cap == 0 || s.inflight.total < cap {
+			under++
+		}
+	}
+	if under == 0 || under == len(pool) {
+		return pool
+	}
+	out := pool[:0]
+	for _, c := range pool {
+		s := b.state(c.instanceUUID)
+		if cap, _ := b.softCap(c, s, capacity, busiest, now); cap == 0 || s.inflight.total < cap {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (b *balancer) release(l *lease, outcome attemptOutcome) {

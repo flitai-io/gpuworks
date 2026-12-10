@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
+	"gpuworks.ai/gpuworks/internal/server/routingrules"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -42,6 +43,8 @@ type routeSnapshot struct {
 	// priority scheduling, of deployments that ask for it: the gateway
 	// writes request priorities only to these.
 	prioritized map[string]bool
+	// platform is the platform's routing rules the snapshot was built with.
+	platform routingrules.Rules
 }
 
 type routeDeployment struct {
@@ -59,6 +62,9 @@ type routeDeployment struct {
 	pd *pdRoute
 	// reading is how the deployment's replies are read (ADR 0042).
 	reading replyReading
+	// rules are its routing rules in force, nil when none apply
+	// (deploymentRules).
+	rules *routingrules.Effective
 	// injectUsage: the engine is asked for usage on streamed requests.
 	injectUsage bool
 	// routes are the deployment's declared routes (custom_route.go),
@@ -90,13 +96,17 @@ type routeTable struct {
 	// (urgentOn): it rebuilds without waiting out routeEventRebuildGap.
 	urgent           chan struct{}
 	lastRebuild      atomic.Int64
-	onRebuild        func(map[string]bool)
+	onRebuild        func(*routeSnapshot)
 	onInstanceChange func(string)
 	callbackMu       sync.RWMutex
-	mu               sync.Mutex
-	stop             chan struct{}
-	done             chan struct{}
-	running          bool
+	// rebuildMu orders rebuilds (the loop's and pd_verify's): each snapshot
+	// is published and observed after the one before it, so onRebuild never
+	// sees an older one last.
+	rebuildMu sync.Mutex
+	mu        sync.Mutex
+	stop      chan struct{}
+	done      chan struct{}
+	running   bool
 }
 
 func newRouteTable(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger) *routeTable {
@@ -133,7 +143,7 @@ func (r *routeTable) start() {
 	r.mu.Unlock()
 	// A template change may change what its deployments' replies are read
 	// for (api.request_stats).
-	changes, unsubscribe := r.store.Changes(64, plane.TopicDeployment, plane.TopicInstance, plane.TopicNode, plane.TopicNetwork, plane.TopicInferenceTemplate)
+	changes, unsubscribe := r.store.Changes(64, plane.TopicDeployment, plane.TopicInstance, plane.TopicNode, plane.TopicNetwork, plane.TopicInferenceTemplate, plane.TopicSetting)
 	go r.run(changes, unsubscribe, stop, done)
 }
 
@@ -221,6 +231,10 @@ func rebuildsOn(e plane.Change) bool {
 	if e.Reason == plane.ReasonProgress {
 		return false
 	}
+	if e.Topic == plane.TopicSetting {
+		// Of the settings, only the routing rules are routing's.
+		return e.Key == store.SettingGatewayRouting.String()
+	}
 	return e.Topic != plane.TopicNode || (e.Reason != plane.ReasonNodeStatus && e.Reason != plane.ReasonNodeScheduling)
 }
 
@@ -279,6 +293,8 @@ func (r *routeTable) enqueueRebuild() {
 	}
 }
 func (r *routeTable) rebuild() {
+	r.rebuildMu.Lock()
+	defer r.rebuildMu.Unlock()
 	snap, err := r.build()
 	if err != nil {
 		r.log.Warn("rebuild proxy route table", "err", err)
@@ -290,19 +306,11 @@ func (r *routeTable) rebuild() {
 	onRebuild := r.onRebuild
 	r.callbackMu.RUnlock()
 	if onRebuild != nil {
-		active := make(map[string]bool)
-		for _, deployments := range snap.byName {
-			for _, deployment := range deployments {
-				for _, candidate := range deployment.candidates {
-					active[candidate.instanceUUID] = true
-				}
-			}
-		}
-		onRebuild(active)
+		onRebuild(snap)
 	}
 }
 
-func (r *routeTable) setOnRebuild(fn func(map[string]bool)) {
+func (r *routeTable) setOnRebuild(fn func(*routeSnapshot)) {
 	r.callbackMu.Lock()
 	r.onRebuild = fn
 	r.callbackMu.Unlock()
@@ -316,6 +324,7 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 		return nil, err
 	}
 	routedAt, deps, insts, nodes, drivers := rows.Generation, rows.Deployments, rows.Instances, rows.NodeUUID, rows.NodeDriver
+	platform := decodePlatformRules(rows.RoutingRules, r.log)
 	byDep := make(map[uint]*routeDeployment, len(deps))
 	byName := make(map[routeKey][]*routeDeployment)
 	previous := r.current.Load()
@@ -328,7 +337,8 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 			r.log.Warn("PD deployment not routed: placement cannot be read", "dep", d.ID, "err", err)
 			continue
 		}
-		rd := &routeDeployment{dep: d, id: d.ID, servedName: d.ServedName, nnodes: d.NNodes, policy: policy, nodes: nodes, drivers: drivers, pd: pd, routes: previous.routesFor(d)}
+		rd := &routeDeployment{dep: d, id: d.ID, servedName: d.ServedName, nnodes: d.NNodes, policy: policy, nodes: nodes, drivers: drivers, pd: pd,
+			routes: previous.routesFor(d), rules: deploymentRules(platform, d, pd != nil)}
 		byDep[d.ID] = rd
 		key := routeKey{tenant: d.TenantID, name: d.ServedName}
 		byName[key] = append(byName[key], rd)
@@ -394,7 +404,7 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 		if !launchRead {
 			name, slots = instanceLaunchFacts(rd.dep, in, planning.HostTranslatesModelPaths(drivers[in.NodeID]))
 		}
-		c := candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: nodeUUID, port: in.APIPort, modelName: name, uuidHash: fnv64([]byte(in.UUID)), routedAt: routedAt, slots: slots, prioritized: prioritized[in.UUID]}
+		c := candidateFor(in, nodeUUID, name, slots, prioritized[in.UUID], routedAt, rd.rules)
 		if rd.pd != nil {
 			var ok bool
 			if c, ok = rd.pd.admit(in, c); !ok {
@@ -415,7 +425,7 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 		serving = nil
 	}
 	r.resolveRequestStats(byDep)
-	return &routeSnapshot{builtAt: time.Now(), byName: byName, byID: byDep, nodeUUID: nodes, serving: serving, running: running, prioritized: prioritized}, nil
+	return &routeSnapshot{builtAt: time.Now(), byName: byName, byID: byDep, nodeUUID: nodes, serving: serving, running: running, prioritized: prioritized, platform: platform}, nil
 }
 
 // resolveRequestStats gives each routed deployment its request-stat rules,

@@ -73,11 +73,16 @@ func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, 
 			probe.message = "the upstream response did not complete"
 		}
 		acct.FinishResponse(deploymentID, status, duration, stats, reading.fallbacks)
+		instanceUUID := tgt.instanceUUID
+		if tgt.attempt != nil && tgt.attempt.current != nil {
+			instanceUUID = tgt.attempt.current.c.instanceUUID
+		}
+		// A probe's first token says nothing about serving load; a reply
+		// that did not complete may have stopped for the client's reasons.
+		if probe == nil && stats.hasFirstToken && outcome == uxrecord.OutcomeOK {
+			p.balancer.observeTTFT(instanceUUID, stats.firstToken)
+		}
 		if p.sink != nil && probe == nil {
-			instanceUUID := tgt.instanceUUID
-			if tgt.attempt != nil && tgt.attempt.current != nil {
-				instanceUUID = tgt.attempt.current.c.instanceUUID
-			}
 			p.sink(buildRecord(facts, instanceUUID, status, duration, stats, outcome, ob.firstByte))
 		}
 	}

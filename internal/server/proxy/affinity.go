@@ -123,10 +123,13 @@ func mix64(x uint64) uint64 {
 	return x ^ (x >> 31)
 }
 
-// pickAffinity leases the candidate key ranks first that is not cooling down
-// or loaded well above the average, else the least loaded; for adm only
-// among those with a free run slot, busy as for pick. The average counts
-// every eligible candidate, so a full one still weighs on it.
+// pickAffinity leases the candidate key ranks first that is not cooling
+// down, loaded well above the average, at or over its soft cap (an
+// administrator's limit, a slow start ramp) or slow; else the least loaded
+// by pick's score of those not cooling down and under their soft cap; else
+// the least loaded of all. For
+// adm only among those with a free run slot, busy as for pick. The average
+// counts every eligible candidate, so a full one still weighs on it.
 func (b *balancer) pickAffinity(candidates []candidate, key string, excluded map[string]bool, online func(string) bool, adm admission) (l *lease, busy bool) {
 	if strings.TrimSpace(key) == "" {
 		return b.pick(candidates, excluded, online, adm)
@@ -171,19 +174,38 @@ func (b *balancer) pickAffinity(candidates []candidate, key string, excluded map
 	if limit < 4 {
 		limit = 4
 	}
+	now := nowFn()
+	capacity := replicaCapacity(candidates)
+	busiest := b.busiest(candidates)
+	warm := func(item scored) bool {
+		s := b.state(item.c.instanceUUID)
+		if !s.cooldownUntil.IsZero() && !now.After(s.cooldownUntil) {
+			return false
+		}
+		cap, _ := b.softCap(item.c, s, capacity, busiest, now)
+		return cap == 0 || s.inflight.total < cap
+	}
 	for _, item := range items {
 		s := b.state(item.c.instanceUUID)
-		if (s.cooldownUntil.IsZero() || nowFn().After(s.cooldownUntil)) && s.inflight.total < limit {
+		if warm(item) && s.inflight.total < limit && keepFraction(item.c, s) == 1 {
 			return b.take(item.c, adm), false
 		}
 	}
-	best := items[0]
-	for _, item := range items[1:] {
-		if b.state(item.c.instanceUUID).inflight.total < b.state(best.c.instanceUUID).inflight.total {
-			best = item
+	best := -1
+	for i, item := range items {
+		if warm(item) && (best < 0 || b.score(item.c, capacity) < b.score(items[best].c, capacity)) {
+			best = i
 		}
 	}
-	return b.take(best.c, adm), false
+	if best < 0 {
+		best = 0
+		for i, item := range items[1:] {
+			if b.score(item.c, capacity) < b.score(items[best].c, capacity) {
+				best = i + 1
+			}
+		}
+	}
+	return b.take(items[best].c, adm), false
 }
 
 func (p *Proxy) affinityKey(modelName string, r *http.Request) string {

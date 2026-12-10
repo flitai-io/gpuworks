@@ -54,6 +54,10 @@ type Deployment struct {
 	ContainerOverrides string `gorm:"type:text"` // JSON deploy.ContainerOverrides
 	Replicas           int
 	RoutingPolicy      string `gorm:"column:routing_policy;size:32"`
+	// Routing is the routing rules the deployment sets for itself
+	// (RoutingOverride, SetRoutingOverride); a rule it does not set follows
+	// the platform's.
+	Routing deploymentRoutingRules `gorm:"embedded"`
 
 	// CPULimitMillis and MemoryLimitBytes are the container limits the
 	// deployment states (ADR 0121): 0 inherits the template and the site
@@ -248,13 +252,20 @@ type Instance struct {
 	// exactly the ones it wakes or leaves waiting, and a sleep the platform
 	// chose (the residency arbiter's) neither sets nor clears it
 	// (Deployment.WakesOnRequest).
-	SleepHeld   bool   `gorm:"not null;default:false"`
-	DistGroup   string `gorm:"size:64;index"`
-	DistRole    string `gorm:"size:16"` // leader | follower
-	NNodes      int
-	NodeRank    int
-	Headless    bool
-	DistAttempt int
+	SleepHeld bool `gorm:"not null;default:false"`
+	// RoutePaused and RouteMaxInflight are an administrator's routing
+	// control of the replica (routingrules.Control): the gateway sends it
+	// no new request while paused, and at most RouteMaxInflight concurrent
+	// ones when that is set (0 for none). They live and end with the
+	// instance row.
+	RoutePaused      bool   `gorm:"not null;default:false"`
+	RouteMaxInflight int    `gorm:"not null;default:0"`
+	DistGroup        string `gorm:"size:64;index"`
+	DistRole         string `gorm:"size:16"` // leader | follower
+	NNodes           int
+	NodeRank         int
+	Headless         bool
+	DistAttempt      int
 	// Role is the instance's role in a PD disaggregated deployment
 	// (pdmode.Role*); empty for every other deployment. It is independent of
 	// DistRole, which ranks a multi-node group.

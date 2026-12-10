@@ -73,6 +73,8 @@ func kvPenalty(kv float64) float64 {
 type capacities struct {
 	// fallback is the capacity of a candidate whose launch states no slots.
 	fallback float64
+	// known: some candidate states its run slots (fallback is their median).
+	known bool
 }
 
 // replicaCapacity is what each candidate's load is divided by: its run
@@ -92,7 +94,7 @@ func replicaCapacity(candidates []candidate) capacities {
 	if len(known) == 0 {
 		return capacities{fallback: 1}
 	}
-	return capacities{fallback: float64(medianInt(known))}
+	return capacities{fallback: float64(medianInt(known)), known: true}
 }
 
 // of is c's capacity.

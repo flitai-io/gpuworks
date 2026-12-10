@@ -11,6 +11,10 @@ import "errors"
 // else names one of the constants below.
 type SettingKey string
 
+// SettingTopic is the bus topic a setting change is announced on, keyed by
+// the setting's key.
+const SettingTopic = "setting"
+
 const (
 	// SettingNetwork is the global network/acceleration preset (URL rewrites
 	// plus HTTP proxy) applied to every node without an override.
@@ -98,6 +102,12 @@ const (
 	// (store.DataRetention). Only its own route reads and writes it; the
 	// generic settings routes neither list nor accept it.
 	SettingDataRetention SettingKey = "data_retention"
+
+	// SettingGatewayRouting holds the platform's gateway routing rules as one
+	// JSON value (routingrules.Rules, encoded by routingrules.EncodeRules).
+	// Only its own route reads and writes it; the generic settings routes
+	// neither list nor accept it.
+	SettingGatewayRouting SettingKey = "gateway_routing"
 )
 
 // SettingKeys returns every setting key this server writes on its own. The
@@ -112,6 +122,7 @@ func SettingKeys() []SettingKey {
 		SettingMCPEnabled,
 		SettingTelemetryExport,
 		SettingDataRetention,
+		SettingGatewayRouting,
 	}
 }
 

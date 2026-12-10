@@ -86,6 +86,7 @@ var notLaunchColumns = map[string]string{
 	"Placement":               "compared as its shape and the unit's own ranks and cards (placementShape)",
 	"MasterAddr":              "the first unit's resolved leader address, cleared when that leader moves",
 	"RoutingPolicy":           "the gateway's routing",
+	"Routing":                 "the gateway's routing rules for its replicas",
 	"HealthCheck":             "the server's health check, which only reports",
 	"HealthCheckThresholdSec": "the server's health check, which only reports",
 	"TokenizeDisabled":        "the gateway's tokenize routes",

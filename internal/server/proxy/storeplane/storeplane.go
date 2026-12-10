@@ -4,9 +4,12 @@
 package storeplane
 
 import (
+	"errors"
+
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
+	"gpuworks.ai/gpuworks/internal/server/routingrules"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -40,7 +43,25 @@ func (s *Source) Snapshot() (*plane.Snapshot, error) {
 	if snap.NodeUUID, snap.NodeDriver, err = s.RoutingNodes(); err != nil {
 		return nil, err
 	}
+	if snap.RoutingRules, err = s.GatewayRoutingRules(); err != nil {
+		return nil, err
+	}
 	return snap, nil
+}
+
+// RecordRoutingEvent writes a routing change of an instance to its
+// deployment's timeline. An instance already gone records nothing: the
+// change it describes went with it.
+func (s *Source) RecordRoutingEvent(instanceUUID, code string, params map[string]any) error {
+	inst, err := s.InstanceByUUID(instanceUUID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	s.AddInstanceEventCode(inst, routingrules.EventKind, code, params)
+	return nil
 }
 
 // Changes forwards the bus's events of the given topics. Without a bus there
