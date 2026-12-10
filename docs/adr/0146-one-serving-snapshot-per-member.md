@@ -30,7 +30,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
    差异：
 
    1. **一条串行的发布路径。** 所有生产者都经 `Owner.publish(producer, change)`：在所有者的一把锁内核对生产者的围栏、复制当前快照、应用这一个生产者的字段、重算派生字段与序号、原子替换，再按上面的顺序关闭通道，然后放锁。不存在「读、改、写」分开的发布，所以一个生产者不会盖掉另一个生产者同时写的字段。锁内只做内存操作，不调用任何回调。
-   2. **时间派生的判断只在纯函数里由时刻、围栏与 `now` 算出。** `LeaderFresh`、`LeaderHeld`、资格确认是否接纳、余量与饥饿的窗口，在 `Ready`/`Decide`/`MemberAnswers` 里一律由快照里的时刻（`ObservedAt`、下面的 `ProofAdmitUntil` 等）、围栏与 `now` 比较得出。0109 决策 1 末段的让位围栏在这里保留：快照带 `StepDownFence`（本成员让位时记下的观察序号 n），纯函数里 `LeaderFresh` = `Leader != 0` ∧ `now - ObservedAt` 不超过新鲜期 ∧ ¬(`Leader == Self` ∧ `ObservationSeq` ≤ `StepDownFence`)。让位的发布不带新观察，`ObservedAt` 不变，但从这次发布起 `LeaderFresh` 与 `DatabaseRole` 都为假，`Decide` 立即以 `no_known_leader` 拒绝；序号大于 n 的观察再说本成员领导时才恢复。所有者的定时器只负责在到期点发布一次，让 `Changed()` 与 `SessionsVersion` 产生边沿；定时器晚了，纯函数的回答照样正确，只是订阅方晚醒。
+   2. **时间派生的判断只在纯函数里由时刻、围栏与 `now` 算出。** `LeaderFresh`、`LeaderHeld`、资格确认是否接纳、余量与饥饿的窗口，在 `Ready`/`Decide`/`MemberAnswers` 里一律由快照里的时刻（`ObservedAt`、下面的 `ProofAdmitUntil` 等）、围栏与 `now` 比较得出。0109 决策 1 末段的让位围栏在这里保留：快照带 `StepDownFence`（本成员让位时记下的观察序号 n），纯函数里 `LeaderFresh` = `Leader != 0` ∧ `now - ObservedAt` 不超过新鲜期 ∧ ¬(`Leader == Self` ∧ `ObservationSeq` ≤ `StepDownFence`)。让位的发布不带新观察，`ObservedAt` 不变，但从这次发布起 `LeaderFresh` 与 `DatabaseRole` 都为假，`Decide` 立即以 `no_known_leader` 拒绝；序号大于 n 的观察再说本成员领导时才恢复。所有回答（`Decide`、`Ready`、`MemberAnswers` 的 `schedulable`、决策 4 的 507）都用纯函数算出的角色 `Role(s, now)` = `Leader == Self && LeaderFresh(s, now)`；快照里存的 `DatabaseRole` 与 `RoleEpoch` 只供边沿使用（订阅方、领导处理器、ADR 0147 决策 6），每次发布时由所有者按同一个函数在发布时刻算出，所以发布时两者一致，定时器晚到时只是边沿晚，回答不晚。所有者的定时器只负责在到期点发布一次，让 `Changed()` 与 `SessionsVersion` 产生边沿；定时器晚了，纯函数的回答照样正确，只是订阅方晚醒。
    3. **字段的生命期。** 快照的每个字段属于两类之一：进程（代际撤下再装上照常延续）或代际（属于某个业务代际，代际撤下时由所有者在同一次发布里清零，新代际从零开始）。增加与改变的字段，以及 ADR 0147 读的字段（字段名在两份 ADR 里相同）：
 
       | 字段 | 生命期 | 唯一生产者 | 相对 0109 决策 1 |
@@ -66,7 +66,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
    3. **带令牌的 healthz（`probe_member`）不为鉴权或作答等集群；会话照旧从权威存储读。** 这一类请求由它自己的鉴权器处理，不是共用的 `managementAuth` 里的一个分支，别的路由走不到它。处理顺序：
       1. 闸门不接纳业务时，按 0109 决策 4 的补充回这个状态的关闭拒绝，**立即**回，不等重新开放（去掉 0109 决策 4 的「一处时序差」）。这与今天相同，在鉴权之前。
       2. 格式不对的凭据（不是平台令牌的格式，cookie 长度不是 64，bearer 在本地验签失败，`api/auth.go:166-182`）直接按今天的 401 拒绝，不发起任何核对。
-      3. **平台令牌**在 store 现有的平台令牌缓存里（`platformTokenCacheTTL`，1 分钟，ADR 0041 决策 7、ADR 0085 决策 7、ADR 0100 决策 7 已接受这一跨成员的时长）：按缓存的令牌与所属用户鉴权，用时再核对令牌的到期、范围（`tokensWithinScope`）、所属账号的停用与锁定（与今天缓存命中时相同），按快照作答（`schedulable` 取 `DatabaseRole`，不问数据库）。这一路径不在请求里写 `last_used_at`：到期该写时交给一个后台写入，每个令牌同一时刻最多一个，正在写时跳过（`store/platform_tokens.go:230-234` 今天在 `context.Background()` 上同步写）。缓存由本成员上任何一次成功的令牌核对填入，不是只由探测填入。没有新的缓存，也没有新的例外。
+      3. **平台令牌**在 store 现有的平台令牌缓存里（`platformTokenCacheTTL`，1 分钟，ADR 0041 决策 7、ADR 0085 决策 7、ADR 0100 决策 7 已接受这一跨成员的时长）：按缓存的令牌与所属用户鉴权，用时再核对令牌的到期、范围（`tokensWithinScope`）、所属账号的停用与锁定（与今天缓存命中时相同），按快照作答（`schedulable` 取算出的角色 `Role(s, now)`，不问数据库）。这一路径不在请求里写 `last_used_at`：到期该写时交给一个后台写入，每个令牌同一时刻最多一个，正在写时跳过（`store/platform_tokens.go:230-234` 今天在 `context.Background()` 上同步写）。缓存由本成员上任何一次成功的令牌核对填入，不是只由探测填入。没有新的缓存，也没有新的例外。
       4. **会话**，以及缓存里没有的平台令牌：只在 `Ready(s, now)` 为真且 `LeaderFresh` 时做权威核对，用 ADR 0147 决策 10.1 的只读会话核对（或平台令牌的核对，不拿写入名额，以 0147 的 W 为限），在单独的协程上做。同一凭据同一时刻最多一个；整个进程同时最多 4 个，满了就按前提不成立处理。请求最多等 H（决策 14 的保持时间）。没等到、前提不成立或名额已满时立即回快照此刻的拒绝：503，`X-Gpuworks-Refusal` 带 `Decide` 此刻给鉴权这一类的代码（例如 `stateLeaderUnknown` 中 readyz 仍是 200，而这里是 `no_known_leader`），不带摘要。被放弃的核对稍后成功时，平台令牌照常进 store 的缓存，会话不缓存。这个回答透露的不比不带令牌的 readyz 多。
       5. 鉴权成功后按快照作答。正文里的节点数与 agent 会话数（`healthCounts`，今天每次以 1 s 为限读一次 `CountNodesContext`，`api/nodes_core.go:28,59-66`）只在 `Ready && LeaderFresh` 时读；否则省略这两个字段（它们本来就是可选的，读不到时今天也省略），少数派成员上的探测不为它多等 1 s。
 
@@ -84,7 +84,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
    - **CPU 饥饿**：每 1 s 读 server 与辅助程序各自所在 cgroup 从叶子到根每一级的 `cpu.stat`（经 `/proc/<pid>/cgroup` 找到路径），取最坏的一级。server 自己在单元 cgroup 下的叶子里（`pluginexec/cgroup_detect.go:95-105`），`cpu.max` 设在单元或更上层时叶子的 `nr_throttled` 为 0，所以必须逐级读。判定用墙钟比例：过去 H 内某一级被节流的周期数占该级周期数（`nr_throttled`/`nr_periods` 的增量）达到一半即为饥饿，不用 `throttled_usec`（它可能按 CPU 累加，见「实施前测量」）。cgroup v1 的 `cpu` 控制器有同样的两个计数，按 `/proc/<pid>/cgroup` 的 `cpu` 行找到时同样读（v1 的路径相对该层级的挂载点，所以与 `pluginexec/cgroup_detect_linux.go:20-31` 对 v2 的做法一样经 `/proc/self/mountinfo` 找到挂载点）；`nr_periods` 增量为 0 的层级没有配额，跳过；两者都读不到时检测关闭并记一次日志。不设配额的争用（宿主机超卖、吵闹的邻居）不在检测之内。采样由一个不带构建标签的包实现，读取的文件可注入，app 只装配。
    - **饥饿按窗口判，不按此刻。** 与卡顿相同：五分钟内被判为饥饿过的成员不选为目标。目标还要求它的回答里每个判定字段都在：`/_member/stalls` 的回答加上 `starved_within` 与余量级别，较旧版本的成员不带这些字段时算作未知，不选为目标（滚动升级是维护阶段，本来就不交接）。余量触发另要求目标的余量为 `ok`。
    - **饥饿的 leader 也能完成一次尝试。** 尝试照旧现场问每个投票成员（每个 `StallQuestionTimeout`，整次 `stallHandoverTimeout`）；一个成员没在时限内回答时，用 `PeerHeadroom` 里它最近一次的回答判定（30 s 轮询同时取余量与 `/_member/stalls`），前提是那次回答不早于 60 s（两个轮询周期），否则不选；缓存回答里的卡顿起点 `since` 按经过的时间推算。
-   - **507 与摄入限流是状态，不是尝试的结果。** `MemberAnswers`/`Decide` 由快照推出：本成员余量为 `critical`、`DatabaseRole` 为真、`PeerHeadroom` 里没有一个投票成员最近一次（不早于 60 s）回答 `ok`，这三条同时成立时 `business_write` 回 507、按 0109 决策 7 限流摄入；维护阶段同样生效。任何一条不成立时立即恢复，不等下一次尝试。交接的尝试照旧进行（受五分钟间隔与维护阶段约束），成功交出后 `DatabaseRole` 变假，507 随之结束。
+   - **507 与摄入限流是状态，不是尝试的结果。** `MemberAnswers`/`Decide` 由快照推出：本成员余量为 `critical`、算出的角色 `Role(s, now)` 为真、`PeerHeadroom` 里没有一个投票成员最近一次（不早于 60 s）回答 `ok`，这三条同时成立时 `business_write` 回 507、按 0109 决策 7 限流摄入；维护阶段同样生效。任何一条不成立时立即恢复，不等下一次尝试。交接的尝试照旧进行（受五分钟间隔与维护阶段约束），成功交出后 `DatabaseRole` 变假，507 随之结束。
    - **码。** 交接的结果仍用现有的 `CLUSTER_LEADERSHIP_HANDED_OVER_AFTER_STALL` 与 `CLUSTER_LEADERSHIP_KEPT_AFTER_STALL`，加参数 `trigger`（`stall`、`storage_headroom`、`cpu_starvation`），en/zh 文案按参数写出触发；不加新码。
    - **边界：** 交接只决定本成员交给谁，选举由辅助程序决定，仍可能选到饥饿的成员。三台里两台同时饥饿时，提交需要一个饥饿的成员确认，任何交接都消除不了；建议把这种情形定为 CPU 饥饿验收场景的期望之外，由产品负责人确认（见「待定」）。
 
@@ -145,7 +145,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 
 ## 验证
 
-- **纯函数**（不带标签）：`Ready`、`Decide`、`MemberAnswers` 按快照的每个字段取值的表；不变式「`Ready` 为真时 `Decide` 不拒绝，例外只有决策 2 末段列出的几处」；`now` 越过 `ObservedAt` + 新鲜期、`ProofAdmitUntil`、`ProofBridgeUntil` 时纯函数的回答随之改变，与定时器是否已发布无关。
+- **纯函数**（不带标签）：让位一行：`StepDownFence` ≥ `ObservationSeq` 且 `Leader == Self` 时，在新鲜期内任何 `now` 上 `Role` 为假、`Decide` 回 `no_known_leader`；所有者测试：每次发布（观察、让位、定时器、其他生产者）之后，存的 `DatabaseRole` 等于发布时刻的 `Role(s, now)`，`RoleEpoch` 在每次由真变假时前进一次；`Ready`、`Decide`、`MemberAnswers` 按快照的每个字段取值的表；不变式「`Ready` 为真时 `Decide` 不拒绝，例外只有决策 2 末段列出的几处」；`now` 越过 `ObservedAt` + 新鲜期、`ProofAdmitUntil`、`ProofBridgeUntil` 时纯函数的回答随之改变，与定时器是否已发布无关。
 - **所有者**（不带标签）：
   - 并发的生产者各发布自己的字段，没有一个字段丢失；被替换的生产者的迟到发布被丢弃；发布顺序（先替换、后关闭通道）；
   - 字段分类测试：每个字段都标了生命期；
