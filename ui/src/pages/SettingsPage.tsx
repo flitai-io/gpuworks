@@ -32,6 +32,7 @@ import { TELEMETRY_ANCHOR } from "./settings/TelemetryCard";
 import { SECURITY_ANCHOR } from "./settings/SecurityCard";
 import DataRetentionCard, { DATA_RETENTION_ANCHOR } from "./settings/DataRetentionCard";
 import PrioritySettingsCard, { PRIORITY_ANCHOR } from "./settings/PrioritySettingsCard";
+import GatewayRoutingCard, { GATEWAY_ROUTING_ANCHOR } from "./settings/GatewayRoutingCard";
 import AICard, { externalHost } from "./settings/AIConfigCard";
 import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
 import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
@@ -72,8 +73,8 @@ const SETTINGS_TABS: SettingsTab[] = [
   { key: "pull", anchors: ["pull-settings"], cards: () => <PullSettingsCard /> },
   {
     key: "nodes",
-    anchors: [PRIORITY_ANCHOR],
-    cards: () => <><PlatformSSHKeyCard /><DeploymentPolicyCard /><PrioritySettingsCard /><OrphanCleanupCard /></>,
+    anchors: [PRIORITY_ANCHOR, GATEWAY_ROUTING_ANCHOR],
+    cards: () => <><PlatformSSHKeyCard /><DeploymentPolicyCard /><PrioritySettingsCard /><GatewayRoutingCard /><OrphanCleanupCard /></>,
   },
   {
     key: "access",

@@ -1,0 +1,170 @@
+{
+  "tab": "Routing",
+  "state": {
+    "paused": "Paused",
+    "cooling": "Cooling down",
+    "slow_start": "Slow start",
+    "slow": "Slow · keeps {{keep}}%",
+    "limited": "Limit {{limit}}",
+    "serving": "Serving"
+  },
+  "detail": {
+    "paused": "{{inflight}} in flight finishing",
+    "cooling": "Skipped after a failed connection",
+    "slowStart": "{{seconds}}s left",
+    "slowStartCap": "{{seconds}}s left · cap {{cap}}",
+    "slow": "TTFT {{ratio}}× the others' median",
+    "limited": "Run slots {{slots}}",
+    "limitedNoSlots": "Run slots unknown",
+    "serving": "No rule applies"
+  },
+  "why": {
+    "title": "Why it is \"{{state}}\"",
+    "pausedHelp": "An administrator paused this replica: the gateway sends it no new requests and the {{inflight}} in flight finish. The instance keeps running; resume to route to it again.",
+    "coolingHelp": "A connection to this replica failed, so the gateway skips it for a few seconds and tries it again after.",
+    "slow_startHelp": "This replica became ready lately. For {{window}}s the gateway raises the requests it may take from {{initial}} to its capacity; {{seconds}}s are left. When every other replica is full it may take more.",
+    "slowHelp": "Its time to first token, {{ttft}} ms, is {{ratio}}× the median of the other replicas, at or over the threshold of {{threshold}}×, so it gets {{keep}}% of its share. It gets its full share back after {{recovery}}s under the threshold.",
+    "limitedHelp": "An administrator limited this replica to {{limit}} concurrent requests; when it is full the others take the request.",
+    "servingHelp": "Its load is its in-flight cost over its capacity ({{load}}). No slow start, slow replica rule, pause or limit applies to it."
+  },
+  "columns": {
+    "deployment": "Deployment",
+    "replica": "Node / GPU",
+    "instance": "Instance",
+    "state": "Routing state",
+    "share": "Share",
+    "inflight": "In flight / cap",
+    "ttft": "TTFT (1 min)",
+    "actions": "Actions"
+  },
+  "inflightOf": "{{inflight}} / {{cap}}",
+  "noCap": "—",
+  "shareHelp": "Share of the deployment's routed requests over the last 5 minutes.",
+  "rules": {
+    "title": "Rules in force",
+    "cost": "Request cost",
+    "costValue": "By body size, over run slots",
+    "kv": "KV penalty",
+    "kvValue": "From 80% usage",
+    "slowStart": "Slow start",
+    "slowStartValue": "{{window}}s from {{initial}}",
+    "slowReplica": "Slow replica handling",
+    "slowReplicaValue": "{{preset}}: {{threshold}}× → keeps {{keep}}%",
+    "off": "Off",
+    "builtin": "Built in",
+    "source": {
+      "platform": "Platform",
+      "deployment": "This deployment"
+    },
+    "edit": "Edit this deployment's rules",
+    "followHint": "Rules this deployment does not set follow the platform defaults."
+  },
+  "preset": {
+    "loose": "Loose",
+    "standard": "Standard",
+    "strict": "Strict",
+    "custom": "Custom",
+    "describe": "{{threshold}}× slower → keeps {{keep}}%",
+    "describeCustom": "Set the threshold and share"
+  },
+  "editor": {
+    "slowStart": "Slow start",
+    "slowStartHelp": "A replica that just became ready (first start, restart, wake) has a cold cache: it gets few concurrent requests at first, then up to its run slots.",
+    "window": "Ramp time (seconds)",
+    "initial": "Initial concurrency",
+    "slowStartSentence": "For {{window}}s after it is ready, a replica's cap rises from {{initial}} to its run slots.",
+    "slowStartOff": "Off: a replica takes requests up to its run slots as soon as it is ready.",
+    "slowReplica": "Slow replica handling",
+    "slowReplicaHelp": "Compares each replica's time to first token (mean over 1 minute, streamed replies) with the other replicas of the deployment. A much slower one gets a smaller share, never none, so its recovery is seen.",
+    "threshold": "Slower than the median by (×)",
+    "keep": "Share kept (%)",
+    "slowReplicaSentence": "{{threshold}}× slower than the median keeps about {{keep}}%; full share again after {{recovery}}s.",
+    "slowReplicaOff": "Off: replicas are chosen by load only.",
+    "enabled": "Enabled",
+    "follow": "Follow platform",
+    "chartRamp": "Concurrency cap of one replica",
+    "chartRampStart": "Initial",
+    "chartRampSlots": "Run slots",
+    "chartRampReady": "Ready",
+    "chartRampEnd": "{{window}}s",
+    "chartKeep": "Slower by → share kept",
+    "chartKeepFull": "100%"
+  },
+  "preview": {
+    "deploymentTitle": "With this deployment's replicas now",
+    "platformTitle": "With the current measurements",
+    "platformSummary": "Of {{deployments}} deployments that follow this rule, {{replicas}} replicas would keep a smaller share.",
+    "platformNone": "Of {{deployments}} deployments that follow this rule, none would keep a smaller share.",
+    "notCompared": "Too few requests to compare",
+    "row": "{{ttft}} ms · {{ratio}}× median",
+    "slowRow": "{{ttft}} ms · {{ratio}}× median → keeps {{keep}}%",
+    "showAffected": "Show replicas",
+    "affectedTitle": "Replicas that would keep a smaller share"
+  },
+  "control": {
+    "action": "Routing control",
+    "resume": "Resume",
+    "title": "Routing control · {{node}}",
+    "subtitle": "Applies to this instance only; nothing restarts. It ends when the replica is replaced or moved.",
+    "normal": "Take requests",
+    "normalHelp": "Routed by the deployment's policy, up to its run slots.",
+    "limit": "Limit concurrency",
+    "limitHelp": "The gateway sends it at most this many requests at once; when full, the others take them.",
+    "limitInput": "Concurrency limit",
+    "pause": "Pause",
+    "pauseHelp": "No new requests; those in flight finish. The instance keeps running.",
+    "apply": "Apply",
+    "saved": "Routing control applied",
+    "failed": "Could not apply: {{detail}}",
+    "lastReplicaTitle": "Pause the last replica taking requests?",
+    "lastReplicaBody": "No other replica of this deployment takes requests. Requests will wait as for a sleeping deployment until a replica is resumed.",
+    "lastReplicaConfirm": "Pause anyway"
+  },
+  "events": {
+    "title": "Routing events",
+    "empty": "No routing events yet",
+    "ROUTING_SLOW_START_BEGAN": "{{node}} became ready; slow start for {{window_seconds}}s from {{initial_concurrency}}",
+    "ROUTING_SLOW_REPLICA_DETECTED": "{{node}} is slow: TTFT {{ratio}}× the median, keeps {{keep_percent}}%",
+    "ROUTING_SLOW_REPLICA_RECOVERED": "{{node}} gets its full share again",
+    "ROUTING_SLOW_REPLICA_RECOVERED_no_samples": "{{node}} gets its full share again to be measured",
+    "ROUTING_SLOW_REPLICA_RECOVERED_rule_off": "{{node}} gets its full share again: the rule was turned off",
+    "ROUTING_CONTROL_CHANGED_normal": "{{user}} set {{node}} to take requests",
+    "ROUTING_CONTROL_CHANGED_limit": "{{user}} limited {{node}} to {{limit}}",
+    "ROUTING_CONTROL_CHANGED_pause": "{{user}} paused {{node}}",
+    "unknown": "{{code}} on {{node}}"
+  },
+  "share": {
+    "title": "Traffic share per minute",
+    "help": "Each replica's percent of the requests the gateway routed in each minute; marks are routing events.",
+    "empty": "No requests routed in this range"
+  },
+  "card": {
+    "title": "Routing",
+    "adjust": "Adjust in deployment",
+    "unavailable": "Routing data is not available"
+  },
+  "settings": {
+    "title": "Gateway routing",
+    "help": "Defaults for every multi-replica deployment; saving applies them at once without restarting instances. A deployment can set its own in its Routing tab.",
+    "save": "Save",
+    "saved": "Gateway routing saved",
+    "saveFailed": "Could not save: {{detail}}",
+    "overrides": "{{count}} deployments set their own",
+    "overridesNone": "No deployment sets its own",
+    "showOverrides": "Show deployments",
+    "overridesTitle": "Deployments that set their own rules",
+    "followsPlatform": "Follows platform",
+    "builtinTitle": "Built-in rules",
+    "builtinCostHelp": "Each request costs by its body size; a replica's load is its in-flight cost over its run slots, so replicas on different cards share by capacity.",
+    "builtinKvHelp": "KV cache usage adds load from 80%, rising to its most when full.",
+    "builtinCoolingHelp": "A replica that fails to connect is skipped for 5s, doubling to 60s; one success ends it."
+  },
+  "dialog": {
+    "rulesTitle": "Routing rules of {{name}}",
+    "rulesSaved": "Routing rules saved",
+    "cancel": "Cancel",
+    "save": "Save",
+    "close": "Close"
+  },
+  "loadFailed": "Could not load routing: {{detail}}"
+}

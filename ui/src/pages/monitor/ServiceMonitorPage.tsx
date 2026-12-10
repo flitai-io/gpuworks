@@ -13,6 +13,9 @@ import { serviceSeriesName } from "./monitorSeries";
 import { formatPlacement } from "./placement";
 import PdCard from "./PdCard";
 import ReplicaTable from "./ReplicaTable";
+import RoutingEventList from "../routing/RoutingEventList";
+import { Card as RoutingCard, CardAction as RoutingCardAction, CardContent as RoutingCardContent, CardHeader as RoutingCardHeader, CardTitle as RoutingCardTitle } from "../../components/ui/card";
+import RoutingShareChart from "../routing/RoutingShareChart";
 import LatencyBreakdown from "./LatencyBreakdown";
 import LiveRequestsOverview from "./LiveRequestsOverview";
 import ServiceHealthCard from "./ServiceHealthCard";
@@ -50,6 +53,7 @@ export default function ServiceMonitorPage() {
 
 function ServiceMonitorPageContent() {
   const { t } = useTranslation("monitoring");
+  const { t: tRouting } = useTranslation("routing");
   const { t: tCommon } = useTranslation("common");
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -256,11 +260,25 @@ function ServiceMonitorPageContent() {
                 </Col>
                 {CHART_KEYS.slice(LEADING_CHARTS).map(renderChart)}
               </Row>
+              {layoutData.routing && (
+                <RoutingCard className="mt-4" aria-label={tRouting("card.title")}>
+                  <RoutingCardHeader>
+                    <RoutingCardTitle><InfoTitle title={tRouting("card.title")} help={tRouting("share.help")} /></RoutingCardTitle>
+                    <RoutingCardAction><Link to={`/deployments?deployment=${deploymentId}&tab=routing`}>{tRouting("card.adjust")}</Link></RoutingCardAction>
+                  </RoutingCardHeader>
+                  <RoutingCardContent>
+                    <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
+                      <RoutingShareChart observation={layoutData.routing} height={CHART_HEIGHT} />
+                      <RoutingEventList observation={layoutData.routing} />
+                    </div>
+                  </RoutingCardContent>
+                </RoutingCard>
+              )}
               <Card
                 style={{ marginTop: 16 }}
                 title={<InfoTitle title={t("deployment.replicas")} help={t("deployment.replicasHelp")} />}
               >
-                <ReplicaTable replicas={layoutData.replicas} deploymentId={deploymentId} loading={loading && !data} />
+                <ReplicaTable replicas={layoutData.replicas} routing={layoutData.routing} deploymentId={deploymentId} loading={loading && !data} />
               </Card>
 
               <Card style={{ marginTop: 16 }} title={t("deployment.logs.title")}>

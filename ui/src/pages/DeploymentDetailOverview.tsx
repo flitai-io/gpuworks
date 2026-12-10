@@ -9,6 +9,7 @@ import { api, type Deployment, type RoutingPolicyOption } from "../api";
 import { apiErrorText } from "../apiError";
 import { effectiveDeploymentState, partlyAsleep, detailBadgeTone, stateLabel } from "./state";
 import CopyButton from "../components/CopyButton";
+import { Button } from "../components/ui/button";
 import DetailSection from "../components/detail/DetailSection";
 import { HealthCheckHelp } from "../components/DeploymentHealth";
 import { TokenizeHelp } from "../components/DeploymentTokenize";
@@ -30,6 +31,9 @@ import { TokenizeEditor } from "./DeploymentTokenizeEditor";
 type Props = {
   dep: Deployment;
   onChanged: () => Promise<void>;
+  // onShowRouting opens the Routing tab; absent where the routing rules do
+  // not apply.
+  onShowRouting?: () => void;
   routingPolicies: RoutingPolicyOption[];
   routingOptions: Array<{ value: RoutingPolicyOption["value"]; label: string }>;
 };
@@ -80,7 +84,7 @@ export default function DeploymentDetailOverview(props: Props) {
   );
 }
 
-function DeploymentServiceFields({ dep, onChanged, routingPolicies, routingOptions }: Props) {
+function DeploymentServiceFields({ dep, onChanged, routingPolicies, routingOptions, onShowRouting }: Props) {
   const { t } = useTranslation("deployments");
   const { t: tCommon } = useTranslation("common");
   const [routingBusy, setRoutingBusy] = useState(false);
@@ -135,7 +139,10 @@ function DeploymentServiceFields({ dep, onChanged, routingPolicies, routingOptio
       </DeploymentInfoField>
       {desired > 1 && (
         <DeploymentInfoField label={t("detail.routingPolicy")} hint={<RoutingPolicyHelp policies={routingPolicies} />}>
-          <OptionSelect size="xs" aria-label={t("detail.routingPolicy")} disabled={routingBusy || routingPolicies.length === 0} value={dep.routing_policy} onChange={changeRouting} options={routingOptions} />
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <OptionSelect size="xs" aria-label={t("detail.routingPolicy")} disabled={routingBusy || routingPolicies.length === 0} value={dep.routing_policy} onChange={changeRouting} options={routingOptions} />
+            {onShowRouting && <Button size="xs" variant="ghost" onClick={onShowRouting}>{t("detail.showRouting")}</Button>}
+          </span>
         </DeploymentInfoField>
       )}
     </DeploymentInfoList>

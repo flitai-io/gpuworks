@@ -4,6 +4,7 @@ import type { InstanceEvent, ScheduleMessage } from "../api";
 import { isNodeReplacementEvent, nodeReplacementEventText } from "./nodeReplacementEvents.ts";
 import { automationEventText, isAutomationEvent, type DeploymentLabel } from "./automationEvents.ts";
 import { isOperatorEvent, operatorEventText } from "./operatorEvents.ts";
+import { isRoutingEvent, routingEventText } from "./routing/routingText.ts";
 import { stateLabel } from "./state.ts";
 import { formatBytes as formatSize } from "../format";
 import { storageStateLabel } from "../storageDisplay";
@@ -227,6 +228,12 @@ function eventBodyText(
 ): string {
   const code = event.code?.trim() ?? "";
   if (isOperatorEvent(code)) return operatorEventText(t, event, code);
+  if (isRoutingEvent(code)) {
+    // Worded where the routing views word them, in their namespace; the
+    // timeline names the replica by its instance.
+    const tRouting = ((key: string, options?: Record<string, unknown>) => t(key as never, { ...options, ns: "routing" } as never)) as unknown as TFunction<"routing">;
+    return routingEventText(tRouting, { code, params: event.params ?? {} }, (event.instance_uuid ?? "").slice(0, 8));
+  }
   if (knownLifecycleEventCodes.has(code)) return lifecycleEventText(t, tCommon, event, code);
   if (isNodeReplacementEvent(code)) return nodeReplacementEventText(t, event, code);
   if (isAutomationEvent(code)) return automationEventText(t, event, code, deploymentLabel);
