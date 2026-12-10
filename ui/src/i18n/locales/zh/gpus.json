@@ -104,7 +104,8 @@
     "nvidia": "NVIDIA",
     "ascend": "昇腾",
     "ppu": "平头哥",
-    "kunlunxin": "昆仑芯"
+    "kunlunxin": "昆仑芯",
+    "iluvatar": "天数智芯"
   },
   "empty": {
     "physical": "暂无 GPU 设备",

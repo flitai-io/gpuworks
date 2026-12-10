@@ -393,7 +393,8 @@
       "ascend": "Ascend",
       "hygon": "Hygon",
       "ppu": "T-Head PPU",
-      "kunlunxin": "Kunlunxin"
+      "kunlunxin": "Kunlunxin",
+      "iluvatar": "Iluvatar Corex"
     },
     "recommendedInferenceTemplate": "Recommended Inference Template",
     "selected": "Selected",

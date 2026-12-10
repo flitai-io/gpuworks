@@ -104,7 +104,8 @@
     "nvidia": "NVIDIA",
     "ascend": "Ascend",
     "ppu": "T-Head",
-    "kunlunxin": "Kunlunxin"
+    "kunlunxin": "Kunlunxin",
+    "iluvatar": "Iluvatar Corex"
   },
   "empty": {
     "physical": "No GPU devices",

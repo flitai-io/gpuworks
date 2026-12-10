@@ -393,7 +393,8 @@
       "ascend": "昇腾",
       "hygon": "海光",
       "ppu": "平头哥 PPU",
-      "kunlunxin": "昆仑芯"
+      "kunlunxin": "昆仑芯",
+      "iluvatar": "天数智芯"
     },
     "recommendedInferenceTemplate": "推荐推理模板",
     "selected": "已选择",
