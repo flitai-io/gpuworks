@@ -42,12 +42,10 @@ Some vLLM patches under patches/ carry third-party attribution; see [NOTICE](NOT
    The artifact repository then supplies the primary pull reference. Publication checks
    the source tag against the pin. The full manifest verifier also compares the copies' platform manifests.
    A release marked `manual_only: true` remains selectable without competing for automatic selection.
-   For a prebuilt whose engine only serves a specific model recipe, set
-   `catalog: false` and `template_only: <model_id>/<spec_name>`. The generator requires that template's
-   primary image and each mirror to pin the release's artifact digest and
-   rejects references from other templates. The registry verifier checks the
-   published release alongside catalog entries. Deployments obtain it through
-   the owning template. The general engine picker lists catalog entries.
+   A prebuilt kept out of the general catalog with `catalog: false` can
+   still be used by built-in templates. When a template pins that runner,
+   declare the same artifact digest in the primary image and each mirror.
+   Publication verifies those sources alongside the general catalog.
 2. **The matrix `base` is always a reproducible upstream source**. When the vendor registry is unreachable or only provides a tar,
    use the build machine's local `base-mirrors.local` (not checked into the repo) to map it to a mirror explicitly:
 

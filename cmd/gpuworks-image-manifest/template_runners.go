@@ -2,101 +2,102 @@ package main
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog/pullref"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 )
 
-type templateRunnerRef struct {
-	owner, tag, digest string
-	primary            bool
-}
-
-var builtinRunnerRefs = sync.OnceValues(func() ([]templateRunnerRef, error) {
+var builtinTemplateImages = sync.OnceValues(func() ([][]string, error) {
 	catalog, err := seed.Catalog()
 	if err != nil {
 		return nil, err
 	}
-	repos := append([]string{DefaultRegistry, "docker.io/" + DefaultRegistry}, publishedRegistries...)
-	var refs []templateRunnerRef
+	var images [][]string
 	for _, model := range catalog.Models {
 		for _, spec := range model.Specs {
-			for i, ref := range append([]string{spec.Image}, spec.ImageSources...) {
-				name, digest, _ := strings.Cut(ref, "@")
-				var tag string
-				for _, repo := range repos {
-					if value, ok := strings.CutPrefix(name, repo+":"); ok {
-						tag = value
-						break
-					}
-				}
-				refs = append(refs, templateRunnerRef{model.ModelID + "/" + spec.Name, tag, digest, i == 0})
-			}
+			images = append(images, append([]string{spec.Image}, spec.ImageSources...))
 		}
 	}
-	return refs, nil
+	return images, nil
 })
 
-func catalogTemplatePins(items []matrixItem) (map[string]bool, error) {
-	refs, err := builtinRunnerRefs()
+func runnerTag(name string) string {
+	repos := append([]string{DefaultRegistry, "docker.io/" + DefaultRegistry}, publishedRegistries...)
+	for _, repo := range repos {
+		if tag, ok := strings.CutPrefix(name, repo+":"); ok {
+			return tag
+		}
+	}
+	return ""
+}
+
+var templateRunnerTags = sync.OnceValues(func() (map[string]bool, error) {
+	images, err := builtinTemplateImages()
 	if err != nil {
 		return nil, err
 	}
-	return runnerPins(items, refs)
-}
+	tags := map[string]bool{}
+	for _, refs := range images {
+		for _, ref := range refs {
+			name, _, _ := strings.Cut(ref, "@")
+			if tag := runnerTag(name); tag != "" {
+				tags[tag] = true
+			}
+		}
+	}
+	return tags, nil
+})
 
-// General releases referenced by a template must remain in the image catalog.
-// A template-only prebuilt is distributed by the same matrix, but is offered
-// by its owning template. Check its primary reference and every runner mirror.
-func runnerPins(items []matrixItem, refs []templateRunnerRef) (map[string]bool, error) {
-	scoped := map[string]matrixItem{}
-	byOwner := map[string]string{}
-	seen := map[string]bool{}
-	for _, item := range items {
-		tag := item.ID + "-" + item.Revision
-		if seen[tag] && (item.TemplateOnly != "" || scoped[tag].TemplateOnly != "") {
-			return nil, fmt.Errorf("%s: conflicting declarations for template-only release", tag)
-		}
-		seen[tag] = true
-		if item.TemplateOnly == "" {
-			continue
-		}
-		if item.Builder != "prebuilt" || item.Catalog == nil || *item.Catalog || item.ManualOnly {
-			return nil, fmt.Errorf("%s: template_only requires builder: prebuilt and catalog: false, and is incompatible with manual_only", tag)
-		}
-		if other, exists := byOwner[item.TemplateOnly]; exists {
-			return nil, fmt.Errorf("%s: both %s and %s claim this template", item.TemplateOnly, other, tag)
-		}
-		scoped[tag] = item
-		byOwner[item.TemplateOnly] = tag
-	}
-	pins := map[string]bool{}
-	primary := map[string]bool{}
-	for _, ref := range refs {
-		if want, ok := byOwner[ref.owner]; ok && ref.tag != want {
-			return nil, fmt.Errorf("%s: every image source must name %s", ref.owner, want)
-		}
-		if ref.tag == "" {
-			continue
-		}
-		item, ok := scoped[ref.tag]
-		if !ok {
-			pins[ref.tag] = true
-			continue
-		}
-		_, digest, _ := strings.Cut(item.Artifact, "@")
-		if ref.owner != item.TemplateOnly || ref.digest == "" || ref.digest != digest {
-			return nil, fmt.Errorf("%s: %s must be pinned to artifact %s by %s", ref.owner, ref.tag, item.Artifact, item.TemplateOnly)
-		}
-		if ref.primary {
-			primary[ref.tag] = true
+// The catalog omits catalog:false items. Verify a prebuilt explicitly pinned
+// by a built-in template using the actual references that template declares.
+func templatePrebuiltVersions(matrix matrixFile, images [][]string) ([]manifest.ManifestVersion, error) {
+	items := map[string]matrixItem{}
+	for _, item := range matrix.Items {
+		if item.Builder == "prebuilt" && item.Catalog != nil && !*item.Catalog {
+			items[item.ID+"-"+item.Revision] = item
 		}
 	}
-	for tag, item := range scoped {
-		if !primary[tag] {
-			return nil, fmt.Errorf("%s: missing primary reference from %s", tag, item.TemplateOnly)
+	versions := map[string]manifest.ManifestVersion{}
+	for _, refs := range images {
+		name, digest, _ := strings.Cut(refs[0], "@")
+		tag := runnerTag(name)
+		item, ok := items[tag]
+		if !ok || digest == "" {
+			continue
 		}
+		version, exists := versions[tag]
+		if !exists {
+			var err error
+			version, _, err = versionFromItem(item, matrix.Defaults.Platforms, DefaultRegistry)
+			if err != nil {
+				return nil, err
+			}
+			version.ImageRef = name
+			version.RegistrySources = nil
+		}
+		for _, ref := range refs {
+			source, pin, _ := strings.Cut(ref, "@")
+			if pin != version.RegistryDigest {
+				return nil, fmt.Errorf("%s must pin the published digest %s", ref, version.RegistryDigest)
+			}
+			// A source may also declare an immutable digest without a tag.
+			if _, _, _, err := splitRef(source); err != nil {
+				source = ref
+			}
+			if pullref.RefKey(source) != pullref.RefKey(version.ImageRef) {
+				version.RegistrySources = pullref.DeclaredFirst(version.RegistrySources, []string{source})
+			}
+		}
+		versions[tag] = version
 	}
-	return pins, nil
+	var result []manifest.ManifestVersion
+	for _, tag := range slices.Sorted(maps.Keys(versions)) {
+		result = append(result, versions[tag])
+	}
+	return result, nil
 }

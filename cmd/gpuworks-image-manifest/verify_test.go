@@ -403,7 +403,7 @@ func TestVerifyRejectsChangedPinnedManifest(t *testing.T) {
 }
 
 // An unlisted runner still needs a complete, verifiable image in every mirror.
-func TestTemplateOnlyPublicationChecksItsSourceAndLayers(t *testing.T) {
+func TestTemplatePrebuiltPublicationChecksMirrorsAndLayers(t *testing.T) {
 	f := newVerifyFixture(t)
 	const tag = "cuda13.0-vllm0.30.0-r2"
 	body, err := generate([]byte("items: [{id: dtk26.04-vllm0.18.1, revision: r2, platforms: [linux/amd64]}]"), options{Date: "2026-12-07"})
@@ -413,7 +413,7 @@ func TestTemplateOnlyPublicationChecksItsSourceAndLayers(t *testing.T) {
 	scoped := manifest.ManifestVersion{Name: tag, ImageRef: DefaultRegistry + ":" + tag, RegistrySources: []string{"quay.io/gpuworks/gpuworks-runner:" + tag}}
 	origin := "quay.io/gpuworks/gpuworks-runner:" + tag
 	scoped.RegistryDigest = f.registries["quay.io"].tags["gpuworks/gpuworks-runner:"+tag]
-	f.verifier.publicationPlan = publicationPlan{pinnedSources: map[string]string{tag: origin}, templateOnly: []manifest.ManifestVersion{scoped}}
+	f.verifier.publicationPlan = publicationPlan{pinnedSources: map[string]string{tag: origin}, templateVersions: []manifest.ManifestVersion{scoped}}
 	n, err := verifyPublicationPins(context.Background(), body, f.verifier)
 	if err != nil || n != 1 {
 		t.Fatalf("checked %d pins: %v", n, err)
@@ -423,9 +423,13 @@ func TestTemplateOnlyPublicationChecksItsSourceAndLayers(t *testing.T) {
 	if len(report.Problems) != 0 {
 		t.Fatalf("invalid release: %v", report.Problems)
 	}
-	f.verifier.templateOnly[0].RegistryDigest = "sha256:" + strings.Repeat("0", 64)
-	if _, err := verifyPublicationPins(context.Background(), body, f.verifier); err == nil {
-		t.Fatal("accepted a changed source digest")
+	hub := f.registries["docker.io"]
+	hub.mu.Lock()
+	delete(hub.tags, scoped.ImageRef)
+	hub.mu.Unlock()
+	if _, err := verifyPublicationPins(context.Background(), body, f.verifier); err == nil ||
+		!strings.Contains(err.Error(), scoped.ImageRef) {
+		t.Fatalf("expected a missing mirror error, got %v", err)
 	}
 	if report := f.run(t); len(report.Problems) == 0 {
 		t.Fatal("full verifier skipped template release")

@@ -127,7 +127,6 @@ type matrixItem struct {
 	RegistrySources []string          `yaml:"registry_sources"`
 	Builder         string            `yaml:"builder"`
 	Artifact        string            `yaml:"artifact"`
-	TemplateOnly    string            `yaml:"template_only"`
 	ManualOnly      bool              `yaml:"manual_only"`
 	ID              string            `yaml:"id"`
 	Revision        string            `yaml:"revision"`
@@ -232,7 +231,7 @@ func generate(data []byte, opt options) ([]byte, error) {
 		}
 		series.Versions = append(series.Versions, version)
 	}
-	pins, err := catalogTemplatePins(matrix.Items)
+	pins, err := templateRunnerTags()
 	if err != nil {
 		return nil, err
 	}
@@ -458,16 +457,14 @@ func publicationPins(matrix, body []byte) (publicationPlan, error) {
 			repo, _, _ := strings.Cut(item.Artifact, "@")
 			tag := item.ID + "-" + item.Revision
 			plan.pinnedSources[tag] = repo + ":" + tag
-			if item.TemplateOnly != "" {
-				version, _, err := versionFromItem(item, m.Defaults.Platforms, DefaultRegistry)
-				if err != nil {
-					return publicationPlan{}, err
-				}
-				plan.templateOnly = append(plan.templateOnly, version)
-			}
 		}
 	}
-	return plan, nil
+	images, err := builtinTemplateImages()
+	if err != nil {
+		return publicationPlan{}, err
+	}
+	plan.templateVersions, err = templatePrebuiltVersions(m, images)
+	return plan, err
 }
 
 // runVerify prints every problem the pre-publish check finds and returns the
