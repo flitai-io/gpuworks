@@ -118,7 +118,7 @@ and `<sha256>` is the content digest of the corresponding catalog file:
 |---|---|
 | `<channel>/index.json` | An ed25519 signature envelope containing the signed release index; the body lists server archives for each platform, the image catalog, and the inference template catalog package, with a path, size, and sha256 for each file |
 | `<channel>/latest` | The release id as plain text, used to locate the version for the initial download |
-| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
+| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v8.path`; schema 7 servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers that support up to schema 4, such as v26.12.0, use `image_catalog_v4.path`. Servers that support up to schema 3, such as v26.11.4, use this fixed URL |
 | `releases/<release_id>/` | Server archives and `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | The image catalog identified by its content digest |
 | `catalog/templates/<sha256>.tar.gz` | The inference template catalog package identified by its content digest |
@@ -274,7 +274,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: 92e171b2b7db164d9097cb626f7f3648a3ba23ea977b4e37d5ba644f4dd8ae81 ## Version Numbers -->
 
-<!-- translation-source-sha256: 82af2d603d048bfee201f0c54fce2137ce21e6d9d2900929182385e7510224b0 ## Distribution Channel -->
+<!-- translation-source-sha256: f1d895f6aa962b9218aec8d07346b21cbc2fa72896318cbe26aec8eae37ecaa0 ## Distribution Channel -->
 
 <!-- translation-source-sha256: 43e6e82a406f6474f33b1436024c8e7d2e9a8f5167bc8d4a1ed73cfd15fea161 ### GitHub Actions Releases -->
 

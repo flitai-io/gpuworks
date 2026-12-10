@@ -34,3 +34,7 @@ internal/server/selfinstall/shared_root_migrate.go isLegacySharedRoot
 internal/server/selfinstall/shared_root_migrate.go legacySharedRoot
 internal/server/selfinstall/shared_root_migrate.go Installer.migrateLegacySharedRoot
 internal/server/selfinstall/shared_root_migrate.go Installer.legacyRootOwner
+
+# Published image catalogs from before download measurements.
+internal/server/imagecatalog/manifest/legacy.go projectCatalog
+internal/server/store/images.go Store.UpsertLegacyCatalogImage
