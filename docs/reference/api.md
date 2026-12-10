@@ -1721,6 +1721,13 @@ PD 请求（`placement.pd`）：单元可以不写 `node_uuid`，写了的单元
 
 `PUT /deployments/{id}/placement-mode` 在自动与手动之间切换；已有部署都是手动。
 
+NVIDIA Mooncake RDMA 的节点约束
+
+| 错误码 | 参数 | 含义 |
+|---|---|---|
+| `PD_MOONCAKE_RUNTIME` | mode, node | 节点运行时不支持该模式 |
+| `PD_RDMA_ENDPOINT` | node, network | 节点在所选网络缺少可路由地址或 HCA |
+
 ### 评估请求与获取预估
 
 部署请求不选择镜像或模型从哪里来（[ADR 0048](../adr/0048-pull-settings.md)）：`model_source` 只有 `{storage_id, provider}`，前者是节点取模型时保存到的存储，后者是运行模板的哪家权重来源（`huggingface` / `modelscope`）。`acquisition.nodes[]` 对请求指定的节点（手动放置或多机，按 rank 顺序）给出预估，只是预估，节点启动时会重新判断：

@@ -299,7 +299,7 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 	rankSelection := snapshotTemplateSelection(env.selection, env.response.Image)
 	rankSelection.ExtraArgs = env.launch.TemplateResidual
 	ports := planning.PDRankPorts{SideChannel: planning.PreviewAPIPort + 1, LeaderAddress: leaderAddress, LeaderSideChannel: planning.PreviewAPIPort + 1}
-	if unit.MultiNode() {
+	if mode.MasterPorts(role, pd.TP(role), unit.MultiNode()) > 0 {
 		ports.Master = deploy.DefaultMasterPort
 	}
 	modelMount, componentMounts := previewComponentMounts(s.d.Store, env.selection.Components, target)

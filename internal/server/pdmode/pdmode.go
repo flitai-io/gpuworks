@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"sort"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -155,6 +156,9 @@ type Mode struct {
 	// TransferMetricsRole is the role whose KV transfer counters are
 	// meaningful: NIXL is pulled by the decoder, so the prefill side stays 0.
 	TransferMetricsRole string
+	// KVUsageRole selects the role whose KV pool occupancy the deployment
+	// reports. Empty keeps the historical decode view.
+	KVUsageRole string
 	// TransferBytesMetric is the Prometheus family on that role that counts
 	// transferred bytes (a histogram's _sum); empty when the engine exposes
 	// none, and a handoff is then confirmed by its answer alone.
@@ -203,6 +207,11 @@ type Mode struct {
 	// SameNode requires every instance of the deployment on one node: the
 	// transport cannot reach another host.
 	SameNode bool
+	// RuntimeFeature is the vendor capability required on each role’s runtime.
+	RuntimeFeature accelerator.RuntimeFeature
+	// DecodeDPPorts reserves SGLang's rendezvous and adjacent ZMQ sockets
+	// for a single-host decoder, including the per-DP-rank Rust slots.
+	DecodeDPPorts bool
 	// EngineArgs are engine flags every instance of the mode needs; a flag a
 	// template or the deployment already states keeps its value.
 	EngineArgs []string
@@ -239,6 +248,19 @@ type Mode struct {
 	// from every prefill PP stage). The platform sees both roles' PP, so it
 	// refuses another pairing up front instead of at the decoder's start.
 	DecodePipelineMatchesOrOne bool
+}
+
+// MasterPorts sizes the block starting at --dist-init-addr. In SGLang
+// 0.5.21 PortArgs uses the six ports above it and up to DP more for the
+// Rust frontend. With DP attention, DP divides TP.
+func (m Mode) MasterPorts(role string, tp int, multiNode bool) int {
+	if m.DecodeDPPorts && role == RoleDecode && !multiNode {
+		return 1 + 6 + max(1, tp)
+	}
+	if multiNode {
+		return 1
+	}
+	return 0
 }
 
 // Lookup returns the mode with this name.

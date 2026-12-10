@@ -1708,6 +1708,13 @@ When a unit starts, the controller plans its nodes against the current free card
 
 `PUT /deployments/{id}/placement-mode` switches between automatic and manual; existing deployments are manual.
 
+Node requirements for NVIDIA Mooncake RDMA
+
+| Code | Parameters | Meaning |
+|---|---|---|
+| `PD_MOONCAKE_RUNTIME` | mode, node | The node runtime does not support the mode. |
+| `PD_RDMA_ENDPOINT` | node, network | The node has no routable address or HCA on the selected network. |
+
 ### Evaluation Requests and Acquisition Estimates
 
 Deployment requests do not select where images or models come from ([ADR 0048](../adr/0048-pull-settings.md)): `model_source` contains only `{storage_id, provider}`. The former is the storage where a node saves the model it acquires; the latter selects the weight provider for the running template (`huggingface` / `modelscope`). `acquisition.nodes[]` provides estimates for the nodes specified in the request (manual placement or multi-node, in rank order). These are estimates only; the node reassesses acquisition when it starts:
@@ -3293,7 +3300,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
 
-<!-- translation-source-sha256: fd579e56a957aaffc7a43af7349548043546c9178bddc1067d6725c22c784ef3 ### Automatically Placed Multi-Node and PD Deployments -->
+<!-- translation-source-sha256: e3aea6c625ac613858afe1f07c27b1161d9b7425e2230a03d6460826c88c6460 ### Automatically Placed Multi-Node and PD Deployments -->
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 

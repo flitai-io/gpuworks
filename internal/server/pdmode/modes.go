@@ -9,6 +9,23 @@ import (
 // hands KV to HCCL sets the same variables an ordinary multi-node rank gets.
 var ascendCards, _ = accelerator.CardNetworkOf(accelerator.VendorAscend)
 
+// nvidiaMooncake describes the SGLang Mooncake bootstrap and engine ports shared by its transports.
+func nvidiaMooncake(name string, transport Transport) Mode {
+	return Mode{
+		Name: name, Engine: engines.SGLang, Vendors: []string{accelerator.VendorNVIDIA},
+		Roles: []string{RoleDecode, RolePrefill}, SameVendor: true,
+		Wire: WireConcurrent, Connector: "mooncake", Transport: transport, TP: TPAny,
+		ConnectorRoles:  map[string]string{RolePrefill: "prefill", RoleDecode: "decode"},
+		TwoStagePaths:   []string{"/v1/chat/completions", "/v1/completions", "/generate"},
+		ExtraPortsFixed: map[string]int{RolePrefill: 1}, DecodePipelineMatchesOrOne: true,
+		TransferMetricsRole: RoleDecode, KVUsageRole: RolePrefill, DecodeDPPorts: true, Unverified: true,
+		AddressEnv:     []string{"SGLANG_HOST_IP"},
+		RuntimeFeature: accelerator.RuntimeFeatureMooncake,
+		// Health probes run on a single role, without a PD handoff.
+		Env: map[string]string{"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0"},
+	}
+}
+
 var modes = map[string]Mode{
 	"vllm-nixl": {
 		Name:   "vllm-nixl",
@@ -192,6 +209,7 @@ var modes = map[string]Mode{
 	// the pipeline pairing it can see. A multi-node prefill instance serves
 	// its bootstrap on one port on every rank, as hand-written Hygon
 	// launches do. Not yet run end to end on the platform.
+	"sglang-nvidia-mooncake-rdma": nvidiaMooncakeRDMA(),
 	"sglang-mooncake": {
 		Name:                       "sglang-mooncake",
 		Engine:                     engines.SGLang,
