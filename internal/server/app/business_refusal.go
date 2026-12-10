@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"math/bits"
 	"net/http"
@@ -106,12 +107,19 @@ func (b *businessRefusals) record(reason string) {
 	}
 }
 
-// served notes that business is served again after a refusal.
-func (b *businessRefusals) served() {
-	if b == nil || !b.open.Load() || !b.open.CompareAndSwap(true, false) {
+// served notes that business is served again after a refusal, by a request
+// admitted at admittedAt. Only a request admitted after the run started ends
+// it: one admitted before the member closed says nothing about whether it
+// serves now (ADR 0146 decision 2.4, GWKS-897).
+func (b *businessRefusals) served(admittedAt time.Time) {
+	if b == nil || !b.open.Load() {
 		return
 	}
 	b.mu.Lock()
+	if !admittedAt.After(b.runStart) || !b.open.CompareAndSwap(true, false) {
+		b.mu.Unlock()
+		return
+	}
 	if wait := b.every() - time.Since(b.reported); !b.reported.IsZero() && wait > 0 {
 		// Too soon after the last line: say it once the interval is over,
 		// unless business is being refused again by then.
@@ -166,17 +174,43 @@ func (b *businessRefusals) snapshot() map[string]uint64 {
 	return out
 }
 
-// serving marks every request that reaches next as served.
+// serving marks every request that reaches next as served, as of the moment
+// it was admitted.
 func (b *businessRefusals) serving(next http.Handler) http.Handler {
 	if next == nil {
 		return nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = withAdmittedAt(r)
 		if !memberProbe(r) {
-			b.served()
+			b.served(admittedAt(r.Context()))
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+type admittedAtKey struct{}
+
+// withAdmittedAt notes in the request's context the moment it is admitted to
+// business: the gate in front of the public listener notes it when it lets
+// the request through, and the business handler notes it for a request that
+// came another way (the member route). The first note stands.
+func withAdmittedAt(r *http.Request) *http.Request {
+	if _, ok := r.Context().Value(admittedAtKey{}).(time.Time); ok {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), admittedAtKey{}, time.Now()))
+}
+
+// admittedAt is the moment the request of ctx was admitted to business. A
+// forwarded request's context is the client's, so a relayed answer reads the
+// moment its request was admitted on this member. A request nothing noted is
+// taken as admitted now.
+func admittedAt(ctx context.Context) time.Time {
+	if at, ok := ctx.Value(admittedAtKey{}).(time.Time); ok {
+		return at
+	}
+	return time.Now()
 }
 
 // mark names the reason on the response and counts it. A probe asks about

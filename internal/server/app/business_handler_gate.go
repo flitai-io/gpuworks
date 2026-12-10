@@ -125,7 +125,9 @@ func (g *businessHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	g.mu.Unlock()
 	if active != nil {
 		defer g.leave(active)
-		active.ServeHTTP(w, r)
+		// Admitted now, after any wait for a transient closure: a run of
+		// refusals that started before this moment ends only with it.
+		active.ServeHTTP(w, withAdmittedAt(r))
 		return
 	}
 	g.refuse(w, r, refusalNoGeneration)

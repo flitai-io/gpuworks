@@ -39,7 +39,10 @@ type clusterUpgradeHold struct {
 	awaiting, closed bool
 	blocked          bool
 	// reopenUntil is the end of the reopening; zero when not reopening.
-	reopenUntil time.Time
+	// reopenedAt is when it started, on the clock requests are admitted by
+	// (admittedAt): only a request admitted after it ends the reopening by
+	// being served.
+	reopenUntil, reopenedAt time.Time
 	// businessOpen and routeReady are the two halves of "business really
 	// opens" (rule 3): the gate's, set once (nil: business never opens), and
 	// the forwarder's of the generation serving now (nil: no forwarder, the
@@ -130,7 +133,7 @@ func (h *clusterUpgradeHold) observePhase(phase string, window time.Duration) {
 		reopen := h.closed
 		h.awaiting, h.closed = false, false
 		if reopen {
-			h.reopenUntil = h.now().Add(window)
+			h.reopenUntil, h.reopenedAt = h.now().Add(window), time.Now()
 		}
 		h.mu.Unlock()
 		if reopen {
@@ -169,6 +172,18 @@ func (h *clusterUpgradeHold) reopening() bool {
 	}
 	h.endReopening("window_passed", "")
 	return false
+}
+
+// reopenedBefore reports whether the member reopens and started reopening
+// before admitted: a request admitted earlier was admitted before the member
+// closed, and its answer says nothing about whether business opened.
+func (h *clusterUpgradeHold) reopenedBefore(admitted time.Time) bool {
+	if !h.reopening() {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return admitted.After(h.reopenedAt)
 }
 
 // setBusinessOpen is the gate's half of rule 3's clear.
@@ -358,8 +373,11 @@ var errRelayedReopening = errors.New("the leader's refusal is answered as the cl
 func (f *memberForward) relayedAnswer(resp *http.Response) error {
 	reason := resp.Header.Get(businessRefusalHeader)
 	if reason == "" {
-		f.refusals.served()
-		if f.hold.reopening() {
+		// The request this answers was admitted before it was forwarded;
+		// one admitted before the member closed ends neither state.
+		admitted := admittedAt(resp.Request.Context())
+		f.refusals.served(admitted)
+		if f.hold.reopenedBefore(admitted) {
 			f.hold.endReopening("relayed_served", "")
 		}
 		return nil

@@ -24,7 +24,7 @@ func newTestRefusals(every time.Duration) (*businessRefusals, *bytes.Buffer) {
 // warnings again, however many refusals the process has seen before.
 func TestBusinessRefusalsAreCountedAndLoggedByReason(t *testing.T) {
 	b, out := newTestRefusals(time.Nanosecond)
-	b.served()
+	b.served(time.Now())
 	if out.Len() != 0 {
 		t.Fatalf("a served request with no refusal before it logged:\n%s", out.String())
 	}
@@ -48,8 +48,8 @@ func TestBusinessRefusalsAreCountedAndLoggedByReason(t *testing.T) {
 		t.Fatalf("%d warnings for 6 refusals of 2 reasons, want 4:\n%s", got, text)
 	}
 	out.Reset()
-	b.served()
-	b.served()
+	b.served(time.Now())
+	b.served(time.Now())
 	text = out.String()
 	if strings.Count(text, "business served again after refusals") != 1 || !strings.Contains(text, "level=INFO") || !strings.Contains(text, "refused=6 lasted_ms=") {
 		t.Fatalf("serving again after 6 refusals logged:\n%s", text)
@@ -66,7 +66,7 @@ func TestBusinessRefusalsAreCountedAndLoggedByReason(t *testing.T) {
 		t.Fatalf("the second run logged:\n%s", text)
 	}
 	out.Reset()
-	b.served()
+	b.served(time.Now())
 	if text = out.String(); !strings.Contains(text, "refused=3 lasted_ms=") {
 		t.Fatalf("the second run ended with:\n%s", text)
 	}
@@ -81,14 +81,14 @@ func TestBusinessRefusalsAreCountedAndLoggedByReason(t *testing.T) {
 func TestFlappingBusinessLeavesOneRecoveryLinePerInterval(t *testing.T) {
 	b, out := newTestRefusals(time.Hour)
 	b.record(refusalNoKnownLeader)
-	b.served()
+	b.served(time.Now())
 	if got := strings.Count(out.String(), "business served again after refusals"); got != 1 {
 		t.Fatalf("the first recovery logged %d lines:\n%s", got, out.String())
 	}
 	out.Reset()
 	for range 100 {
 		b.record(refusalNoKnownLeader)
-		b.served()
+		b.served(time.Now())
 	}
 	text := out.String()
 	if strings.Contains(text, "business served again after refusals") {
