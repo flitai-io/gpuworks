@@ -183,6 +183,9 @@ func helperCommandAs(ctx context.Context, as *HelperAccount, args ...string) (*e
 	if err != nil {
 		return nil, err
 	}
+	// Every way of starting a helper comes here, so none starts before the
+	// core file limit is down.
+	limitCoreDumps()
 	var cmd *exec.Cmd
 	if ctx == nil {
 		cmd = exec.Command(bin, args...)
