@@ -1084,9 +1084,9 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0146
 
-成员能否服务只由一份快照回答：每个成员进程一个服务状态的所有者（`memberstate`），readyz、业务准入、带令牌的 healthz 与转发都是它的纯函数，回答不做 I/O；成员为一个业务请求等集群的时间不超过 W = 5 s，到时回带码的拒绝（`hold_expired`，或写结果未知时 `write_outcome_unknown`）；卡顿交接通用化，加上数据目录余量与 CPU 饥饿两个触发；辅助程序不留 core 文件。
+成员能否服务只由一份快照回答：每个成员进程一个服务状态的所有者（`memberstate`），readyz、业务准入、带令牌的 healthz 与转发都是它的纯函数，回答不做 I/O；会话核对不排在写入后面，找 leader 跟随本成员节点的角色（持有上限与拒绝形状按 ADR 0147）；卡顿交接通用化，加上数据目录余量与 CPU 饥饿两个触发；辅助程序不留 core 文件。
 
-[决策原文](0146-one-serving-snapshot-and-a-hold-bound.md) · 2026-12-10
+[决策原文](0146-one-serving-snapshot-per-member.md) · 2026-12-10
 
 **状态** 提议中
 
