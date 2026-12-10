@@ -29,7 +29,7 @@ func TestDeploymentMountRequestsNameMisplacedFields(t *testing.T) {
 				t.Errorf("evaluate = %d ok=%s errors=%+v, want %s on %s", status, preview["ok"], fields, ErrorRequestFieldMisplaced, tc.field)
 			}
 			create := httptest.NewRecorder()
-			h.createDeployment(create, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(create, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			refusal := decodeRefusal(t, create.Body.String())
 			if create.Code != http.StatusBadRequest || refusal.Code != ErrorRequestFieldMisplaced || refusal.Params["field"] != tc.field || refusal.Params["use"] != tc.use {
 				t.Errorf("create = %d code=%s params=%+v, want %s on %s", create.Code, refusal.Code, refusal.Params, ErrorRequestFieldMisplaced, tc.field)
