@@ -1417,6 +1417,7 @@ var migrations = []migration{
 	{Version: 273, Name: "usage_tenants", Apply: addUsageTenants},
 	{Version: 274, Name: "deleted_deployment_tenant_index", Apply: addDeletedDeploymentTenantIndex},
 	{Version: 290, Name: "image_vllm_omni", Apply: migrateImageVLLMOmni},
+	{Version: 291, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants},
 	{Version: 295, Name: "user_display_name", Apply: addUserDisplayName},
 	{Version: 300, Name: "pushed_state_count_limits", Apply: createCountLimitTable},
 	{Version: 301, Name: "instance_replaces", Apply: addInstanceReplaces},
@@ -1726,7 +1727,13 @@ func applyMigration(db *gorm.DB, m migration) error {
 }
 
 // LatestMigration is the database schema shipped by this build.
-func LatestMigration() int { return migrations[len(migrations)-1].Version }
+func LatestMigration() int {
+	latest := 0
+	for _, m := range migrations {
+		latest = max(latest, m.Version)
+	}
+	return latest
+}
 
 // CurrentMigration returns the highest applied schema version.
 func (s *Store) CurrentMigration() (int, error) {

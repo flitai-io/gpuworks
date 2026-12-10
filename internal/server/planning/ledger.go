@@ -361,7 +361,7 @@ func allocateInstances(st *store.Store, node *store.Node, instances []store.Inst
 		asleep := (view.alsoAsleep != nil && view.alsoAsleep(&instance)) ||
 			(sleeper(&instance) && (view.reserved == nil || !view.reserved(&instance)))
 		claim := residue.claim(&instance, archFamily)
-		for _, gpuIndex := range parseInts(instance.GPUIndexes) {
+		for _, gpuIndex := range instance.ClaimedGPUIndexes(node) {
 			allocation := result[gpuIndex]
 			switch {
 			case asleep:

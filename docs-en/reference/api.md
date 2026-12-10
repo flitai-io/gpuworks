@@ -1708,6 +1708,22 @@ When a unit starts, the controller plans its nodes against the current free card
 
 `PUT /deployments/{id}/placement-mode` switches between automatic and manual; existing deployments are manual.
 
+NVIDIA Mooncake PD configuration errors and parameters
+
+| Code | Parameters | Meaning |
+|---|---|---|
+| `PD_NVLINK_DEVICE_OVERRIDE` | flag | A container flag overrides the platform GPU group grant. |
+| `PD_NVLINK_NAMESPACE` | flag | IPC or PID is set to a namespace other than the host namespace. |
+| `PD_NVLINK_EXCLUSIVE` | — | Requires platform-assigned whole GPUs and awake workers. |
+| `PD_NVLINK_BUSY` | node, deployment | A GPU claim overlaps the group. Wait for cleanup. |
+| `PD_NVLINK_REQUIRED` | node, gpus | The GPUs must belong to one NVLink clique. |
+| `PD_NVLINK_GRANT_INVALID` | worker | The worker launch snapshot describes an invalid GPU group. |
+| `PD_NVLINK_GPU_UNAVAILABLE` | gpu | The GPU cannot be identified or granted exclusively. |
+| `PD_NVLINK_REBIND_REFUSED` | worker | An active grant prevents rebinding the worker compute GPUs. |
+| `PD_MOONCAKE_RUNTIME` | mode, node | The node runtime does not support the mode. |
+
+NVLink host flags `--ipc=host` and `--pid=host` each use `DOCKER_ARG_HOST_ACCESS_REFUSED` or `DOCKER_ARG_HOST_ACCESS` with `arg` and `option` parameters.
+
 ### Evaluation Requests and Acquisition Estimates
 
 Deployment requests do not select where images or models come from ([ADR 0048](../adr/0048-pull-settings.md)): `model_source` contains only `{storage_id, provider}`. The former is the storage where a node saves the model it acquires; the latter selects the weight provider for the running template (`huggingface` / `modelscope`). `acquisition.nodes[]` provides estimates for the nodes specified in the request (manual placement or multi-node, in rank order). These are estimates only; the node reassesses acquisition when it starts:
@@ -3293,7 +3309,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
 
-<!-- translation-source-sha256: fd579e56a957aaffc7a43af7349548043546c9178bddc1067d6725c22c784ef3 ### Automatically Placed Multi-Node and PD Deployments -->
+<!-- translation-source-sha256: c873d03b0a8de4e359c1e2a28108ed4b5e06fde93e5be5fcc1a35850ce8d6808 ### Automatically Placed Multi-Node and PD Deployments -->
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 

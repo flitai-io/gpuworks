@@ -73,6 +73,18 @@ func CheckPDNetwork(mode pdmode.Mode, nodes []store.Node, group netplan.Group, s
 		return messages.NewProductError(messages.ErrorPDSleepRDMAUnsupported,
 			fmt.Sprintf("a sleepable PD deployment cannot move KV over RDMA network %s: the KV cache registered with the NIC cannot be allocated again after sleep; turn sleep off or use an Ethernet compute network", group.Network.Name), params)
 	}
+	if mode.RuntimeFeature != "" {
+		for _, node := range nodes {
+			if mode.NVLink && (sleepable || node.SlurmNode != "" || node.SlurmClusterID != 0) {
+				return messages.NewProductError(messages.ErrorPDNVLinkExclusive, "NVLink IPC requires exclusive whole GPUs independent of an external allocator", nil)
+			}
+			if !accelerator.SupportsRuntimeFeature(pdNodeVendor(&node, mode), node.RuntimeDriver, mode.RuntimeFeature) {
+				return messages.NewProductError(messages.ErrorPDMooncakeRuntime,
+					fmt.Sprintf("PD mode %s needs Docker or nerdctl on %s", mode.Name, node.DisplayName()),
+					map[string]any{"mode": mode.Name, "node": node.DisplayName()})
+			}
+		}
+	}
 	if len(nodes) > 1 {
 		for _, node := range nodes {
 			if err := checkCards(node, group); err != nil {

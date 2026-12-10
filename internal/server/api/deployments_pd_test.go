@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
@@ -414,4 +416,42 @@ func TestEvaluatePDResolvesImageAndAcquisitionWithoutAnImage(t *testing.T) {
 	if len(resp.PD.Roles) != 2 || len(resp.PD.Roles[0].Units) != 1 {
 		t.Fatalf("pd = %+v", resp.PD)
 	}
+}
+
+func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
+	h, modelID, st := pdAPIFixture(t)
+	n, err := st.NodeByUUID("pd-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Model(n).Updates(map[string]any{"runtime_driver": "docker", "topo_json": `{"NVLinkCliques":[[0,1]]}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	const placement = `{"mode":"sglang-nvidia-mooncake-nvlink","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[1]}]}}}`
+	body := fmt.Sprintf(`{"name":"nvlink","model_id":%d,"engine":"sglang","image":"gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2","placement":{"pd":%s}}`, modelID, placement)
+	claims := auth.Claims{UserID: 2, Username: "member", Role: "user", TenantID: uint(store.DefaultTenantID)}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), identityKey{}, identity{claims: claims}))
+	rec := httptest.NewRecorder()
+	h.createDeployment(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorDockerArgHostAccessRefused) {
+		t.Fatalf("member create = %d %s, want refusal", rec.Code, rec.Body)
+	}
+	_, raw := evaluateForFieldErrors(t, h, body)
+	for _, flag := range []string{"--ipc=host", "--pid=host"} {
+		found := false
+		for _, e := range fieldErrorsOf(t, raw) {
+			if e.Code == messages.ErrorDockerArgHostAccessRefused && e.Params["arg"] == flag {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("evaluate omitted refusal for %s: %v", flag, raw)
+		}
+	}
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, raw = evaluateForFieldErrors(t, h, body)
+	assertHostAccessWarnings(t, raw, "--ipc=host", "--pid=host")
 }

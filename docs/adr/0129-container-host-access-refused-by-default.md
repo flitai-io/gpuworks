@@ -109,6 +109,8 @@
    - 关闭值属于授卡，不属于部署的环境变量：agent 把它们放在授卡里，由运行时驱动在启动容器时写进去（docker、nerdctl 和 Kubernetes），不写进工作负载的 env。这样 agent 实际运行的 env 和 server 算出的一致。udocker 自己挂设备，不经厂商运行时，所以不写。
    - 码在 `internal/server/messages` 声明，同一改动补 en/zh 文案；评估把拒绝报在 `container_env_rows` 上，一次列出全部。
 
+选择 `sglang-nvidia-mooncake-nvlink` 会请求 `--ipc=host` 和 `--pid=host`。这两项由部署选择的模式产生，按部署自写的参数检查，创建和克隆默认拒绝，评估分别展示拒绝或警告。存量部署按决策 6 处理。见 [ADR 0136](0136-nvlink-pd-exclusive-gpu-grants.md)。
+
 ## 取舍
 
 - **按作者判断 vs 每一层都判断。** 连模板层一起拒绝，内置的 DeepSeek V4.1 Flash 档位在默认设置下就部署不了；何况模板只有平台管理员能写，判断模板层只是让管理员挡住自己。按作者判断也意味着：管理员导入的模板如果带着这些项，任何能部署的成员选它就能用到。这是管理员审核模板时的责任，评估的警告会把每一项列出来。

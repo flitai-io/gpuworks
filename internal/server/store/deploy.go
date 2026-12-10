@@ -460,6 +460,9 @@ func (s *Store) createInstance(tx *gorm.DB, i *Instance) (InstanceEvent, error) 
 	if err := stampDeploymentSleep(tx, i); err != nil {
 		return InstanceEvent{}, err
 	}
+	if err := checkNVLinkGrant(tx, i); err != nil {
+		return InstanceEvent{}, err
+	}
 	if err := markTenant(tx, tenant).Create(i).Error; err != nil {
 		return InstanceEvent{}, err
 	}
@@ -548,6 +551,9 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	updates := map[string]any{}
 	if st.State != "" {
 		updates["state"] = st.State
+		if st.State == proto.InstStopped && inst.NVLinkGrantActive {
+			updates["gpu_cleanup_confirmed"], updates["nvlink_grant_active"] = true, false
+		}
 		if st.State == proto.InstFailed {
 			// The update leaves a row that already failed alone (blockedStates).
 			updates["failed_at"] = time.Now().UTC()
@@ -626,7 +632,7 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	// holds). The failed row itself stays - it is a spent attempt of its unit -
 	// so the confirmation is recorded by ending its sleep phase, which is what
 	// releases the claim.
-	if inst.State == proto.InstFailed && inst.Phase == proto.PhaseSleep && st.State == proto.InstStopped {
+	if inst.State == proto.InstFailed && inst.Phase == proto.PhaseSleep && st.State == proto.InstStopped && !inst.NVLinkGrantActive {
 		res := acrossTenants(s.db).db.Model(&Instance{}).Where("id = ? AND state = ? AND phase = ?", inst.ID, proto.InstFailed, proto.PhaseSleep).Update("phase", "")
 		if res.Error != nil {
 			return res.Error
@@ -674,8 +680,13 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 		return nil
 	}
 	var rowsAffected int64
-	rolledBack := false
+	rolledBack, grantReleased := false, false
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if rebound, ok := updates["GPUIdents"].(string); ok && st.State != proto.InstStopped {
+			if err := checkNVLinkGPURebind(tx, inst, rebound, updates["GPUIndexes"].(string)); err != nil {
+				return err
+			}
+		}
 		updateQuery := acrossTenants(tx).db.Model(&Instance{}).Where("id = ? AND state NOT IN ?", inst.ID, blockedStates)
 		if st.State == proto.InstStopped && (inst.State == proto.InstFailed || inst.State == proto.InstPendingRemoval) {
 			var dep Deployment
@@ -692,7 +703,12 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 		}
 		rowsAffected = result.RowsAffected
 		if rowsAffected == 0 {
-			return nil
+			if guarded {
+				return errInstanceAttemptMoved
+			}
+			var err error
+			grantReleased, err = confirmRetiredNVLinkCleanup(tx, inst, st)
+			return err
 		}
 		var err error
 		rolledBack, err = rollbackSleepIntent(tx, inst, st)
@@ -708,8 +724,9 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 		return err
 	}
 	if rowsAffected == 0 {
-		if guarded {
-			return errInstanceAttemptMoved
+		if grantReleased {
+			s.Bus.PublishChange("instance", inst.UUID, "status")
+			s.Bus.PublishChange("deployment", uintKey(inst.DeploymentID), "status")
 		}
 		return nil
 	}
@@ -815,6 +832,9 @@ func (s *Store) DeleteInstance(uuid string) error {
 // It returns the INSTANCE_REMOVED event it wrote, if any, for the caller to
 // observe once the transaction commits.
 func deleteInstanceRecords(tx *gorm.DB, inst *Instance) ([]InstanceEvent, error) {
+	if inst.NVLinkGrantActive {
+		return nil, nvlinkBusy(inst.NodeID, inst.DeploymentID)
+	}
 	if err := acrossTenants(tx).db.Where("instance_id = ?", inst.ID).Delete(&InstanceModelFile{}).Error; err != nil {
 		return nil, err
 	}
@@ -969,7 +989,9 @@ func (s *Store) DesiredStateForNode(nodeID uint) (proto.DesiredState, error) {
 		return ds, err
 	}
 	for _, in := range insts {
-		if in.State == proto.InstRemoving {
+		if in.State == proto.InstRemoving || (in.NVLinkGrantActive && (in.State == proto.InstFailed || in.State == proto.InstPendingRemoval || in.State == proto.InstStopped)) {
+			// After reconnect, explicitly reclaim an outstanding grant even if
+			// this agent no longer remembers the failed worker.
 			// A failed or partially created instance may have no serialized launch
 			// spec. The UUID alone is enough for the agent to remove its container.
 			spec := proto.InstanceDesiredState{UUID: in.UUID, DesiredState: "stopped"}

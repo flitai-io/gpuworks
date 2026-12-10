@@ -1721,6 +1721,22 @@ PD 请求（`placement.pd`）：单元可以不写 `node_uuid`，写了的单元
 
 `PUT /deployments/{id}/placement-mode` 在自动与手动之间切换；已有部署都是手动。
 
+NVIDIA Mooncake PD 的配置错误和参数
+
+| 错误码 | 参数 | 含义 |
+|---|---|---|
+| `PD_NVLINK_DEVICE_OVERRIDE` | flag | 容器参数覆盖平台的卡组授予 |
+| `PD_NVLINK_NAMESPACE` | flag | IPC 或 PID 未使用宿主命名空间 |
+| `PD_NVLINK_EXCLUSIVE` | — | 需要平台独占分配整卡且禁止休眠 |
+| `PD_NVLINK_BUSY` | node, deployment | 卡组已被占用，等待清理 |
+| `PD_NVLINK_REQUIRED` | node, gpus | 卡不在同一个 NVLink clique |
+| `PD_NVLINK_GRANT_INVALID` | worker | 实例启动快照中的卡组无效 |
+| `PD_NVLINK_GPU_UNAVAILABLE` | gpu | GPU 无法识别或独占分配 |
+| `PD_NVLINK_REBIND_REFUSED` | worker | 实例仍持有卡组，不能更换计算卡 |
+| `PD_MOONCAKE_RUNTIME` | mode, node | 节点运行时不支持该模式 |
+
+NVLink 所需的 `--ipc=host` 和 `--pid=host` 分别使用 `DOCKER_ARG_HOST_ACCESS_REFUSED` 或 `DOCKER_ARG_HOST_ACCESS`，参数为 `arg` 与 `option`。
+
 ### 评估请求与获取预估
 
 部署请求不选择镜像或模型从哪里来（[ADR 0048](../adr/0048-pull-settings.md)）：`model_source` 只有 `{storage_id, provider}`，前者是节点取模型时保存到的存储，后者是运行模板的哪家权重来源（`huggingface` / `modelscope`）。`acquisition.nodes[]` 对请求指定的节点（手动放置或多机，按 rank 顺序）给出预估，只是预估，节点启动时会重新判断：

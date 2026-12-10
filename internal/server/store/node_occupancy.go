@@ -1,13 +1,13 @@
 package store
 
 import (
-	"encoding/json"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // AwakeGPUHolders is, for every node, the GPU indexes an awake instance holds:
-// one read over the instance table, lean columns only, for ranking a whole
+// lean instance columns, plus card identities for nodes with IPC grants, rank a whole
 // candidate pool at once. A sleeping instance keeps only its residue and is
 // left out; so are instances that hold nothing any more (stopped, failed). It
 // is an approximation for ordering - which candidate to try first - and never
@@ -17,16 +17,31 @@ func (s *Store) AwakeGPUHolders() (map[uint]map[int]bool, error) {
 	// "gp_uindexes", and a hand-written name is how a query drifts from the
 	// entity.
 	var rows []Instance
-	err := acrossTenants(s.reader()).db.Select("NodeID", "GPUIndexes").
-		Where("state NOT IN ? AND sleep_level = 0", []string{proto.InstStopped, proto.InstFailed}).
+	err := acrossTenants(s.reader()).db.Select("NodeID", "GPUIndexes", "NVLinkGrantActive", activeNVLinkSpecColumn).
+		Where("nvlink_grant_active = 1 OR (state NOT IN ? AND sleep_level = 0)", []string{proto.InstStopped, proto.InstFailed}).
 		Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
+	var groupNodes []uint
+	for _, r := range rows {
+		if r.NVLinkGrantActive {
+			groupNodes = append(groupNodes, r.NodeID)
+		}
+	}
+	slices.Sort(groupNodes)
+	nodes, err := s.NodesForLabelsByID(slices.Compact(groupNodes), true)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[uint]*Node{}
+	for i := range nodes {
+		byID[nodes[i].ID] = &nodes[i]
+	}
 	out := map[uint]map[int]bool{}
 	for _, r := range rows {
-		var indexes []int
-		if json.Unmarshal([]byte(r.GPUIndexes), &indexes) != nil {
+		indexes := r.ClaimedGPUIndexes(byID[r.NodeID])
+		if len(indexes) == 0 {
 			continue
 		}
 		if out[r.NodeID] == nil {

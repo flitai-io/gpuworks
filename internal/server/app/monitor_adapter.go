@@ -199,6 +199,7 @@ func deploymentRef(d *store.Deployment, instances []store.Instance) monitor.Depl
 	}
 	ready := &count
 	desired, pd, transfer := d.Replicas, false, false
+	var kvUsageRole string
 	if placement := pdPlacement(d.Placement); placement != nil {
 		// A PD deployment's desired instances are its units, every role.
 		desired, pd = placement.InstanceCount(), true
@@ -209,11 +210,12 @@ func deploymentRef(d *store.Deployment, instances []store.Instance) monitor.Depl
 		ready = &count
 		mode, _ := pdmode.Lookup(placement.Mode)
 		transfer = mode.TransferBytesMetric != ""
+		kvUsageRole = mode.KVUsageRole
 	}
 	return monitor.DeploymentRef{
 		ID: d.ID, Name: d.Name, Engine: d.Engine, ReplicasDesired: desired, ReplicasReady: ready,
 		ServedName: d.ServedName, SleepDesired: d.DesiredSleep, TensorParallel: deploymentTensorParallel(d.Engine, instances),
-		PD: pd, PDTransferMetrics: transfer, HealthCheck: d.HealthCheck, HealthCheckThresholdSec: d.HealthCheckThresholdSec,
+		PD: pd, PDTransferMetrics: transfer, PDKVUsageRole: kvUsageRole, HealthCheck: d.HealthCheck, HealthCheckThresholdSec: d.HealthCheckThresholdSec,
 		// NodeNames is left empty: DeploymentRef.NodeNames is only a
 		// hint override, and monitor.resolveNodeNames already falls back
 		// to the deployment's actual instances' node UUIDs (resolved via

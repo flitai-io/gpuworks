@@ -3,6 +3,7 @@ package planning
 import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // PDRankPorts are the endpoints one rank of a PD unit launches with. The
@@ -35,15 +36,16 @@ type PDRankPorts struct {
 // preview and the controller both take it from PDPlacement.RankLaunch and
 // supply only the ports, so what the form shows is what the controller runs.
 type PDRankLaunch struct {
-	Role        string
-	Topology    DistTopology
-	APIPort     int
-	MetricsPort int
-	GPUIndexes  []int
-	TP, PP      int
-	MasterAddr  string
-	MasterPort  int
-	PD          *deploy.PDLaunch
+	Role          string
+	Topology      DistTopology
+	APIPort       int
+	MetricsPort   int
+	GPUIndexes    []int
+	NVLinkIndexes []int
+	TP, PP        int
+	MasterAddr    string
+	MasterPort    int
+	PD            *deploy.PDLaunch
 }
 
 // RankLaunch derives the PD part of the launch of rank (an index into
@@ -59,6 +61,9 @@ func (p *PDPlacement) RankLaunch(mode pdmode.Mode, role string, unit PDUnit, ran
 			SideChannelHost: topology.NodeAddress, SideChannelPort: ports.SideChannel, RoleTP: p.RoleTPs(mode),
 			LeaderSideChannelPort: ports.LeaderSideChannel,
 		},
+	}
+	if mode.NVLink {
+		out.NVLinkIndexes = p.NVLinkIndexes()
 	}
 	if rank == 0 {
 		out.PD.LeaderSideChannelPort = ports.SideChannel
@@ -88,4 +93,10 @@ func (l PDRankLaunch) Apply(req *LaunchRequest) {
 	req.Quick = deploy.PDRoleLaunchConfig(req.Engine, req.Quick, l.Role)
 	req.MasterAddr, req.MasterPort = l.MasterAddr, l.MasterPort
 	req.PD = l.PD
+	if len(l.NVLinkIndexes) > 0 {
+		req.PD.NVLinkCards = store.CardIdentsFor(req.Node, l.NVLinkIndexes)
+		if req.Source.DeploymentID != 0 {
+			req.ExcludeDeploymentID = req.Source.DeploymentID
+		}
+	}
 }

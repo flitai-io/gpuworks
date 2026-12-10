@@ -109,6 +109,8 @@ Anyone who can create a deployment can therefore run the inference container pri
    - The off values belong to the grant, not to the deployment's environment: the agent puts them in the grant, and the runtime driver writes them when it starts the container (docker, nerdctl and Kubernetes); they are not written into the workload's env. So the env the agent runs is the one the server computed. udocker mounts devices itself without the vendor's runtime, so it writes none.
    - The codes are declared in `internal/server/messages`, with en/zh text in the same change; the evaluation reports refusals on `container_env_rows`, all at once.
 
+Selecting `sglang-nvidia-mooncake-nvlink` requests `--ipc=host` and `--pid=host`. The selected mode makes these deployment-authored options. Create and clone refuse them by default, and evaluation reports each refusal or warning. Existing deployments follow decision 6. See [ADR 0136](0136-nvlink-pd-exclusive-gpu-grants.md).
+
 ## Trade-offs
 
 - **Judging by author vs judging every layer.** Refusing the template layer too would make the built-in DeepSeek V4.1 Flash profiles undeployable under the default setting, and since only a platform administrator can write templates, judging the template layer would only make administrators block themselves. Judging by author also means that if an administrator imports a template carrying these items, any member who can deploy can use them by choosing it. That is the administrator's responsibility when reviewing templates, and evaluation's warnings list every item.
@@ -131,7 +133,7 @@ Anyone who can create a deployment can therefore run the inference container pri
 
 <!-- translation-source-sha256: 3bf7fe8ad1edbe78a4b7ebeb9f0cd47ecb628d76d55edfff403431d821185272 ## Background -->
 
-<!-- translation-source-sha256: 3012748fc563705470a2b380fe6c4cefd23736c032d1d909fef925df70cef866 ## Decision -->
+<!-- translation-source-sha256: 775a5da25c601979ed027222f21d324bc5eb542107a72b22f20910b7eef6b519 ## Decision -->
 
 <!-- translation-source-sha256: f8171b0fa23c6487cf1b6f308c9425275fac0b79958da4f0f46456d5e8aa3a71 ## Trade-offs -->
 

@@ -19,10 +19,12 @@ import (
 
 	"github.com/libp2p/go-yamux/v5"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/hostsim"
 	"gpuworks.ai/gpuworks/internal/agent/kubeboot"
 	"gpuworks.ai/gpuworks/internal/agent/netinfo"
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/agent/sysinfo"
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -259,7 +261,6 @@ func helloCapabilities(prober gpu.Prober) []string {
 // container terminal bits are appended by handshake from the handler's
 // PTYExecer implementation and are validated against the runtime name below.
 func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []string {
-	_ = runtimeDriver // runtime-specific container bits come from the handler
 	caps := []string{"sysinfo", proto.CapConnectionDiagnostics, proto.CapPeerRelayV1}
 	// Terminal support is platform-gated rather than GPU-gated, so it is
 	// advertised independently of the prober. The server greys out the terminal
@@ -272,6 +273,10 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 	}
 	caps = append(caps, proto.CapNetworkUpdate, proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates,
 		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount)
+	target := runtime.TargetNamed(runtimeDriver)
+	if prober != nil && target.View == runtime.ViewGranted && accelerator.SupportsRuntimeFeature(prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncake) {
+		caps = append(caps, proto.CapNVLinkGroup)
+	}
 	if upgradeSupported() {
 		caps = append(caps, proto.CapUpgradePush)
 		if kubeboot.Running() {
