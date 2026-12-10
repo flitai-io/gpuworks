@@ -34,7 +34,7 @@ For r2, copy the matrix's prebuilt artifact by digest. Verify the public
 SWR, Quay and Docker Hub manifests all have digest
 `sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6`,
 with amd64 config `sha256:257f5c28493fac98dc275230e43fbcbf5d629e49fc64b8b136fefc363fc2c391`.
-Run `make test-h20-1p1d` for the template launcher. A changed engine or
+Run `make test-inference-template-assets` for the template launcher. A changed engine or
 runtime profile needs a new immutable revision and an eight-H20 template
 run covering prefill, decode and the router. See the [model's measured
 requests](../../../internal/server/inferencecatalog/seed/catalog/models/deepseek-ai/deepseek-v4.1-flash-1017/README.en.md#h20-3e-1p1d).

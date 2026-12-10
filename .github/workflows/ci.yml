@@ -126,12 +126,8 @@ jobs:
         if: matrix.shard == 1
       - run: make test-runner-image-scripts
         if: matrix.shard == 1
-      - name: Test DeepSeek H20 1P1D template
+      - run: make test-inference-template-assets
         if: matrix.shard == 1
-        run: |
-          python3 -m venv "$RUNNER_TEMP/h20-router"
-          "$RUNNER_TEMP/h20-router/bin/pip" install -r build/inference-templates/deepseek-v41-h20-1p1d/requirements-test.txt
-          PATH="$RUNNER_TEMP/h20-router/bin:$PATH" make test-h20-1p1d
       - run: npm ci --no-audit --no-fund
         working-directory: ui
       - run: npm test
