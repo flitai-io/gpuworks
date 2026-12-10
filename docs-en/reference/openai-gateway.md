@@ -68,7 +68,11 @@ Like `/v1`, `/serve/` belongs to the gateway function: with listeners split by f
 
 ## Replica Selection and Retries
 
-Deployments with multiple replicas use least-request selection by default, preferring replicas with fewer requests. The gateway selects a replica from its in-memory candidate table based on the number of requests this gateway is currently forwarding to each replica (in-flight requests). It also considers recent valid engine queue counts and KV utilization, applying a soft penalty to lower the selection priority of replicas with longer queues or KV utilization at or above the threshold.
+Deployments with multiple replicas use least-request selection by default, preferring the least loaded replica: the gateway computes a load for each replica in its in-memory candidate table and picks the lowest, breaking ties at random. Load = (in-flight cost + engine queue + KV penalty) ÷ replica capacity:
+
+- **In-flight cost**: the summed cost of the requests this gateway is forwarding to the replica. Each request costs 1 unit, plus 1 for every 8 KiB of its body, at most 9 units per request. The body stands in for prompt length (a long prompt makes prefill and the KV cache heavier); how long the answer runs needs no estimate, since a request counts for as long as it is in flight. The cap keeps a large body, such as base64 images, from counting as many requests.
+- **Engine queue, KV penalty**: taken from recent valid engine metrics. KV utilization below 80% adds nothing; from 80% to 100% the penalty rises linearly to 8 units.
+- **Replica capacity**: the run slots the instance's launch arguments state (see "Busy Rejection" below); a replica that states none takes the median of the other replicas' run slots, or 1 when none states any. A replica with twice the run slots of another therefore takes about twice the requests before it looks as busy.
 
 - After a connection-level failure, the gateway retries on another replica only if the request can still be replayed.
 - Once an upstream response is received, including a 5xx response, the gateway does not retry.
@@ -356,7 +360,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 7d360d20cc2c41977168ed665ac80327f0285a9e24d2c66b9266cd75ccec3c21 ## Deployment Addresses -->
 
-<!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
+<!-- translation-source-sha256: 980577ef07d7172debc26820e97c59163914ff60dc27b380a0abe5612949c8e6 ## Replica Selection and Retries -->
 
 <!-- translation-source-sha256: 6acb770e47b044aaa2f5ae020be8de5399e18f1c1a2ca8766b6335625d6cff3b ## Batches (Files and Batches) -->
 

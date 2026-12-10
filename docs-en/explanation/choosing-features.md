@@ -172,7 +172,7 @@ It is routing configuration, not an engine launch parameter, so **changing the p
 
 | Policy | Behavior | Suitable For |
 |---|---|---|
-| `least_request` (default) | Chooses the replica with the fewest in-flight requests as counted locally, using fresh engine queue counts and KV utilization as soft penalties; breaks ties randomly | Most scenarios with no clear relationship between requests |
+| `least_request` (default) | Chooses the least loaded replica: local in-flight requests weighted by body size, plus fresh engine queue counts and a KV penalty, divided by the replica's run slots; breaks ties randomly (see [OpenAI-compatible gateway](../reference/openai-gateway.md#副本选择与重试)) | Most scenarios with no clear relationship between requests |
 | `prefix_affinity` | Tries to keep the same prompt prefix on one replica (stable hashing), spilling over to others if that replica becomes overloaded. Reads the `X-GPUWorks-Affinity-Key` request header first; it can also extract a stable key from chat messages, prompt, or input. This header is not forwarded to the engine | Many requests share a long system prompt or multi-turn conversation, and you want to reuse the prefix cache on the same replica |
 | `failover` | Prefers a stable primary replica and switches only when it cannot accept requests | Using replicas as hot standbys without spreading traffic |
 
@@ -330,7 +330,7 @@ For combinations not listed here, use the errors and warnings returned by evalua
 
 <!-- translation-source-sha256: 82e13d39f3a385d6ee7f4c53a3a605f173be68eb8aafa1f00c6e330791a12ff4 ## Single-Node Multi-GPU TP and Multi-Node Inference -->
 
-<!-- translation-source-sha256: 3f861ab1188d62b3a50b2220399276029f6ec59ab2a42b87eae51b68db17a42c ## Replica Count and Gateway Routing Policies -->
+<!-- translation-source-sha256: 1f552f6be3f38a80cd14707b62bd8b080ff60686e2f1687c45d0ceb0a3570acc ## Replica Count and Gateway Routing Policies -->
 
 <!-- translation-source-sha256: 885bdb9b938f713a2c331c37674711a5199e34972fcfd5101698bf830dd967c8 ## PD Disaggregation -->
 

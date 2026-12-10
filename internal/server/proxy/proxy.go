@@ -453,7 +453,7 @@ func (p *Proxy) serveAuthenticated(w http.ResponseWriter, r *http.Request) {
 	if declared {
 		r = r.WithContext(withBusyDeclaration(r.Context(), true))
 	}
-	p.serveModel(w, r, modelName)
+	p.serveModel(w, withRequestCost(r), modelName)
 }
 
 func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request, modelName string) {

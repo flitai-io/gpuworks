@@ -32,7 +32,9 @@ type candidate struct {
 }
 
 type instanceState struct {
-	inflight      inflightCounts
+	inflight inflightCounts
+	// cost is the summed cost of the leases in inflight (routing_cost.go).
+	cost          float64
 	failStreak    int
 	cooldownUntil time.Time
 }
@@ -55,8 +57,9 @@ const (
 type lease struct {
 	c candidate
 	// priority is the value the lease was counted under (admission), and
-	// is given back under.
+	// is given back under; cost likewise.
 	priority  int
+	cost      float64
 	once      sync.Once
 	releaseFn func(attemptOutcome)
 }
@@ -97,7 +100,9 @@ func (b *balancer) gc(active map[string]bool) {
 	}
 }
 
-// pick leases the least loaded eligible candidate for adm. busy is true, and
+// pick leases the least loaded eligible candidate for adm: the one with the
+// least cost in flight plus engine queue and KV penalty, over its capacity
+// (routing_cost.go). busy is true, and
 // no lease is taken, when adm declares it would rather be refused and no
 // eligible candidate has a free run slot for it (hasRoom); the candidates
 // with one are then chosen from as from all.
@@ -136,17 +141,16 @@ func (b *balancer) pick(candidates []candidate, excluded map[string]bool, online
 	}
 	best := make([]candidate, 0, len(pool))
 	bestScore := 0.0
+	capacity := replicaCapacity(candidates)
 	for _, c := range pool {
 		s := b.state(c.instanceUUID)
-		score := float64(s.inflight.total)
+		load := s.cost
 		if b.load != nil {
 			if g, ok := b.load.gauge(c.instanceUUID); ok {
-				score += g.waiting
-				if g.kv >= kvSaturatedFraction {
-					score += kvSaturatedPenalty
-				}
+				load += g.waiting + kvPenalty(g.kv)
 			}
 		}
+		score := load / capacity.of(c)
 		if len(best) == 0 || score < bestScore {
 			best = best[:0]
 			best = append(best, c)
@@ -206,6 +210,9 @@ func (b *balancer) release(l *lease, outcome attemptOutcome) {
 		defer b.mu.Unlock()
 		s := b.state(l.c.instanceUUID)
 		s.inflight.remove(l.priority)
+		if s.cost -= l.cost; s.cost < 1e-9 || s.inflight.total == 0 {
+			s.cost = 0
+		}
 		switch outcome {
 		case outcomeOK:
 			s.failStreak = 0

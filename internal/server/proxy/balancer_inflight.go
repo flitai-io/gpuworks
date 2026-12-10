@@ -14,15 +14,28 @@ import (
 type admission struct {
 	priority   int
 	rejectBusy bool
+	// cost is what the request weighs on the replica it is leased to
+	// (routing_cost.go); 0 counts as one unit.
+	cost float64
+}
+
+// weight is adm's cost, one unit when it states none.
+func (a admission) weight() float64 {
+	if a.cost > 0 {
+		return a.cost
+	}
+	return 1
 }
 
 // admissionFrom is the request's admission: the class the gateway decided
-// for it (decidePriority), and the neutral value when none was decided.
+// for it (decidePriority), the neutral value when none was decided, and the
+// cost recorded for it (withRequestCost).
 func admissionFrom(ctx context.Context) admission {
+	adm := admission{cost: requestCostFrom(ctx)}
 	if decided, ok := ctx.Value(priorityDecisionKey{}).(priority.Decision); ok {
-		return admission{priority: decided.Class.Value}
+		adm.priority = decided.Class.Value
 	}
-	return admission{}
+	return adm
 }
 
 // priorityCount is how many leases of one priority value an instance holds.
@@ -79,8 +92,10 @@ func (c *inflightCounts) atLeast(value int) int {
 
 // take leases c for adm; the caller holds b.mu.
 func (b *balancer) take(c candidate, adm admission) *lease {
-	b.state(c.instanceUUID).inflight.add(adm.priority)
-	l := &lease{c: c, priority: adm.priority}
+	s := b.state(c.instanceUUID)
+	s.inflight.add(adm.priority)
+	s.cost += adm.weight()
+	l := &lease{c: c, priority: adm.priority, cost: adm.weight()}
 	l.releaseFn = func(o attemptOutcome) { b.release(l, o) }
 	return l
 }
