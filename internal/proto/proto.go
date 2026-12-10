@@ -49,6 +49,8 @@ const (
 	// and of the debug session files header Ref names (comma-separated
 	// session ids). The agent chooses the files; the server names no path.
 	StreamDiagnosticsRead = "diagnostics.read"
+	// StreamRollingDebugRead returns only retained DEBUG lines inside the supplied window.
+	StreamRollingDebugRead = "debug.read"
 	// StreamTelemetry is opened by the agent on the data lane and carries its
 	// metric and log batches as JSON Lines envelopes, so the node's bulkiest
 	// traffic does not queue ahead of heartbeats and RPC responses on ctrl.
@@ -75,7 +77,7 @@ const (
 func LaneFor(kind string) string {
 	switch kind {
 	case StreamPeerRelaySend, StreamPeerRelayReceive, StreamLogtail, StreamTunnel, StreamModelRead, StreamModelWrite, StreamImageRead, StreamImageWrite, StreamLargeFileRead, StreamAgentUpgrade,
-		StreamStorageUpload, StreamStorageDownload, StreamDiagnosticsRead, StreamTelemetry, StreamLaneRetire:
+		StreamStorageUpload, StreamStorageDownload, StreamDiagnosticsRead, StreamRollingDebugRead, StreamTelemetry, StreamLaneRetire:
 		return LaneData
 	default:
 		return LaneCtrl
@@ -161,6 +163,9 @@ const (
 // StreamHeader is the first line written on every yamux stream.
 type StreamHeader struct {
 	Kind string `json:"kind"`
+	// debug.read selects an inclusive window. No filesystem paths are accepted.
+	FromUnixNano int64 `json:"from_unix_nano,omitempty"`
+	ToUnixNano   int64 `json:"to_unix_nano,omitempty"`
 	// Tunnel-only: destination address on the agent host, e.g. 127.0.0.1:38000.
 	Dst string `json:"dst,omitempty"`
 	// Logtail: instance/container identifier.

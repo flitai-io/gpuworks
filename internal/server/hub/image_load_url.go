@@ -35,16 +35,20 @@ func (h *Hub) loadImageArchiveURL(ctx context.Context, image *store.Image, targe
 	// admission check and show a real progress bar. One that does not still
 	// gets the download, just without either.
 	sizeBytes := int64(0)
+	host := imagecatalog.ArchiveURLHost(archiveURL)
 	client := imagecatalog.ArchiveHTTPClient()
 	client.Transport = h.outboundTransport()
 	defer client.CloseIdleConnections()
 	if size, headErr := imagecatalog.ArchiveURLSize(ctx, client, archiveURL); headErr == nil {
 		sizeBytes = size
 	} else {
-		h.log.Debug("image archive size unavailable", "image", image.ImageRef, "host", imagecatalog.ArchiveURLHost(archiveURL), "err", headErr)
+		log := h.log
+		if status, ok := imagecatalog.UpstreamStatus(headErr); ok {
+			log = log.With("upstream_status", status)
+		}
+		log.Debug("image archive size unavailable", "image", image.ImageRef, "host", host)
 	}
 	transferID := auth.NewUUID()
-	host := imagecatalog.ArchiveURLHost(archiveURL)
 	source, message := imagecatalog.FetchSourceURL, "downloading image archive from "+host
 	if fetch.Relay {
 		source, message = imagecatalog.FetchSourceURLRelay, "relaying image archive from "+host

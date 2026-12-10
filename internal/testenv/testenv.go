@@ -25,6 +25,7 @@ import (
 	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 	serverapp "gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/hub"
@@ -56,8 +57,14 @@ type nodeOptions struct {
 	probeGate               <-chan struct{}
 	hostSystemUUID          string
 	ownEnginePorts          bool
+	rollingDebug            bool
 }
 type NodeOption func(*nodeOptions)
+
+// WithRollingDebug runs this node with an on-disk DEBUG recorder.
+func WithRollingDebug() NodeOption {
+	return func(o *nodeOptions) { o.rollingDebug = true }
+}
 
 func WithGPUs(count int, spec GPUSpec) NodeOption {
 	return func(o *nodeOptions) {
@@ -572,7 +579,9 @@ type Node struct {
 	hostSystemUUID string
 	// enginePorts is the node's own engine port range (WithOwnEnginePorts);
 	// nil leaves the server's. RestartNode preserves it.
-	enginePorts *proto.PortRange
+	enginePorts     *proto.PortRange
+	rollingDebug    bool
+	recorderStopped <-chan struct{}
 }
 
 // networkInventory is the simulated inventory the node's agent reports: one
@@ -665,11 +674,13 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 	if address == "" {
 		address = "127.0.0.1"
 	}
-	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID}
+	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID, rollingDebug: o.rollingDebug}
 	if o.ownEnginePorts {
 		n.enginePorts = e.ownEnginePorts()
 	}
+	log, tee, rolling := n.debugLogger(e.t)
 	ag := agentapp.New(agentapp.Config{
+		DebugLog: tee, RollingDebug: rolling,
 		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: token, StateDir: state, Driver: d,
 		ForceDriver: o.driverName, Prober: p, DataLane: dataLane,
@@ -677,9 +688,8 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
 		EnginePorts:              n.enginePorts,
-	}, harnessLogger(e.t))
-	n.Agent = ag
-	go func() { _ = ag.Run(ctx) }()
+	}, log)
+	e.runNodeAgent(n, ctx, cancel, ag, rolling)
 	if fake != nil {
 		e.t.Cleanup(func() {
 			n.cancel()
@@ -854,7 +864,10 @@ func (e *Env) StartNode(t testing.TB, name string) {
 	if serverURL == "" {
 		serverURL = e.baseURL
 	}
+	n.cancel = cancel
+	log, tee, rolling := n.debugLogger(t)
 	ag := agentapp.New(agentapp.Config{
+		DebugLog: tee, RollingDebug: rolling,
 		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: n.Token, StateDir: n.stateDir,
 		Driver: n.Runtime, ForceDriver: force, Prober: n.Prober, DataLane: n.dataLane,
@@ -862,10 +875,45 @@ func (e *Env) StartNode(t testing.TB, name string) {
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
 		EnginePorts:              n.enginePorts,
-	}, harnessLogger(t))
-	n.cancel = cancel
-	n.Agent = ag
-	go func() { _ = ag.Run(ctx) }()
+	}, log)
+	e.runNodeAgent(n, ctx, cancel, ag, rolling)
+}
+
+func (n *Node) debugLogger(t testing.TB) (*slog.Logger, *debuglog.Tee, *debuglog.Rolling) {
+	t.Helper()
+	log := harnessLogger(t)
+	if !n.rollingDebug {
+		return log, nil, nil
+	}
+	if n.recorderStopped != nil {
+		<-n.recorderStopped
+	}
+	rolling, err := debuglog.NewRolling(filepath.Join(n.stateDir, "rolling-debug"), false, debuglog.AgentMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tee := debuglog.New(log.Handler())
+	tee.SetRolling(rolling)
+	return slog.New(tee), tee, rolling
+}
+
+func (e *Env) runNodeAgent(n *Node, ctx context.Context, cancel context.CancelFunc, agent *agentapp.Agent, rolling *debuglog.Rolling) {
+	n.Agent = agent
+	if rolling == nil {
+		go func() { _ = agent.Run(ctx) }()
+		return
+	}
+	done := make(chan struct{})
+	n.recorderStopped = done
+	go func() {
+		_ = agent.Run(ctx)
+		rolling.Close()
+		close(done)
+	}()
+	e.t.Cleanup(func() {
+		cancel()
+		<-done
+	})
 }
 
 func fakeNetworkInterfaceResolver(address string) (string, error) {

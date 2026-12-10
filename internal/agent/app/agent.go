@@ -79,7 +79,8 @@ type Config struct {
 	SelfLog *selflog.Collector
 	// DebugLog opens the time- and size-bounded debug sessions the server
 	// asks for (debug.start); nil when the process logs without one.
-	DebugLog *debuglog.Tee
+	DebugLog     *debuglog.Tee
+	RollingDebug *debuglog.Rolling
 	// RegistryProbe ranks an image's registries for every pull. Nil probes
 	// the real registries, or none when Driver is injected (a test harness).
 	RegistryProbe *registryprobe.Prober
@@ -181,8 +182,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	node.host = a.cfg.SimulatedHost
 	node.journal = a.cfg.NodeLogs
 	node.selfLog = a.cfg.SelfLog
-	node.debugLog = a.cfg.DebugLog
-	node.logDir = a.cfg.StateDir
+	node.debugWork().attach(a.cfg.DebugLog, a.cfg.RollingDebug, a.cfg.StateDir)
 	if kd, ok := node.runtimeDriver().(*kube.Driver); ok {
 		kd.SetIdleReturn(a.cfg.KubeIdleReturn)
 		go kd.Start(ctx)

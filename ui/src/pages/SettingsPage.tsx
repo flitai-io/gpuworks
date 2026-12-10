@@ -24,8 +24,7 @@ import OutboundPolicyCard, { OUTBOUND_POLICY_ANCHOR } from "./settings/OutboundP
 import UpdatesCard from "./settings/UpdatesCard";
 import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
-import DebugSessionCard, { DIAGNOSTICS_ANCHOR } from "./settings/DebugSessionCard";
-import DiagnosticsBundleCard from "./settings/DiagnosticsBundleCard";
+import DiagnosticSettingsCards from "./settings/DiagnosticSettingsCards";
 import PullSettingsCard from "./settings/pull/PullSettingsCard";
 import BrandingCard, { BRANDING_ANCHOR } from "./settings/BrandingCard";
 import { TELEMETRY_ANCHOR } from "./settings/TelemetryCard";
@@ -68,7 +67,7 @@ const SETTINGS_TABS: SettingsTab[] = [
   },
   { key: "integrations", anchors: [TELEMETRY_ANCHOR], cards: () => <><AICard /><TelemetryCard /></> },
   { key: "data", anchors: [DATA_RETENTION_ANCHOR], cards: () => <DataRetentionCard /> },
-  { key: "diagnostics", anchors: [DIAGNOSTICS_ANCHOR], cards: () => <><DiagnosticsBundleCard /><DebugSessionCard /></> },
+  { key: "diagnostics", anchors: ["diagnostics", "timed-debug"], cards: (active) => active && <DiagnosticSettingsCards /> },
 ];
 
 /** settingsTabFor returns the tab a URL fragment selects (the first by default). */

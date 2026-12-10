@@ -35,7 +35,8 @@ type Config struct {
 	// logstore under source=server. Nil disables that drain.
 	SelfLog *selflog.Collector
 	// DebugLog writes the server's side of a debug session (diagnostics).
-	DebugLog *debuglog.Tee
+	DebugLog     *debuglog.Tee
+	RollingDebug *debuglog.Rolling
 	// LogFile is the server's log file; a diagnostics collection reads it
 	// and its rotated generations.
 	LogFile string

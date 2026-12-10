@@ -19,10 +19,7 @@ import (
 // calls, the record's write and the collection's last write. The reason is
 // leader_change on a cluster member and server_stopped on a single server.
 func (m *Manager) RunTerm(ctx context.Context, finalWrite time.Duration) {
-	reason := EndedServerStopped
-	if m.cluster != nil {
-		reason = EndedLeaderChange
-	}
+	reason := m.termEndReason()
 	// What a stopped process left running is written as such before the
 	// term takes a new collection.
 	m.repairBundles()
@@ -33,7 +30,7 @@ func (m *Manager) RunTerm(ctx context.Context, finalWrite time.Duration) {
 		m.recordsMu.Lock()
 		keep := ""
 		m.mu.Lock()
-		if m.current != nil {
+		if m.current != nil && m.current.term.Err() == nil && !m.current.closed.Load() {
 			keep = m.current.session.ID
 		}
 		m.mu.Unlock()
@@ -66,7 +63,15 @@ func (m *Manager) RunTerm(ctx context.Context, finalWrite time.Duration) {
 		}()
 	}
 	if rs != nil {
+		rs.cancel()
 		m.end(final, rs, reason)
 	}
 	wg.Wait()
+}
+
+func (m *Manager) termEndReason() EndReason {
+	if m.cluster != nil {
+		return EndedLeaderChange
+	}
+	return EndedServerStopped
 }

@@ -23,11 +23,12 @@ const d = locale.settings.diagnostics as {
   debug: Record<string, string> & { nodeState: Record<string, string>; nodeReason: Record<string, string>; ended: Record<string, string> };
   bundle: Record<string, string> & { bundleState: Record<string, string> };
 };
+const { default: DiagnosticSettingsCards } = await import("../src/pages/settings/DiagnosticSettingsCards.tsx");
 const original = { ...apiModule.api };
 
 const limits = {
   default_duration_seconds: 600, min_duration_seconds: 60, max_duration_seconds: 3600, default_max_bytes: 10 * 2 ** 30,
-  max_max_bytes: 50 * 2 ** 30, node_max_bytes: 200 * 2 ** 20, request_max_bytes: 16 * 2 ** 20, keep_days: 7,
+  max_max_bytes: 50 * 2 ** 30, node_max_bytes: 200 * 2 ** 20, request_max_bytes: 16 * 2 ** 20, max_nodes: 64, keep_days: 7,
 };
 const bundleLimits = { default_window_seconds: 3600, max_window_seconds: 604800, max_nodes: 64, max_instances: 64, keep_days: 7 };
 
@@ -56,6 +57,7 @@ function stub({ role = "admin", debug, bundles }: { role?: string; debug?: () =>
     if (v instanceof Error) throw v;
     return v;
   };
+  apiModule.api.diagnosticRequestScope = async () => ({ deployment_ids: [7] });
   apiModule.api.startDiagnosticsBundle = async (body) => {
     bundleStarts.push(body);
     return { id: "b1", requested_by: "admin", created_at: "", from: "", to: "", deployment_ids: [], instance_uuids: [], node_uuids: [], doctor: true, state: "running", size_bytes: 0, items: [] };
@@ -85,9 +87,9 @@ test("an admin starts a debug collection with the server's defaults and the chos
   const duration = (await screen.findByRole("spinbutton", { name: d.debug.duration })) as HTMLInputElement;
   await waitFor(() => assert.equal(duration.value, "10"));
   assert.equal((screen.getByRole("spinbutton", { name: d.debug.size }) as HTMLInputElement).value, "10");
-  assert.ok(screen.getByText(/prompts and replies included/));
   await user.click(screen.getByRole("combobox", { name: d.debug.deployments }));
   await user.click(await screen.findByText("qwen-chat"));
+  assert.ok(screen.getByText(d.debug.contentWarning.replace("{{days}}", "7")));
   await user.click(screen.getByRole("button", { name: d.debug.start }));
   await confirm(user);
   await waitFor(() => assert.equal(api.starts.length, 1));
@@ -98,12 +100,12 @@ test("an admin starts a debug collection with the server's defaults and the chos
 test("an open collection shows its nodes and stops", async () => {
   const session = {
     id: "s1", started_by: "admin", started_at: "2026-11-02T10:00:00Z", until: "2026-11-02T10:10:00Z", max_bytes: 2 ** 30,
-    deployment_ids: [7], open: true, server_log_bytes: 1024, request_bytes: 1024, requests: 3,
+    deployment_ids: [7], open: true, download_available: false, server_log_bytes: 1024, request_bytes: 1024, requests: 3,
     nodes: [{ uuid: "n1", name: "gpu-01", state: "collecting" }, { uuid: "n2", name: "gpu-02", state: "skipped", reason: "unsupported" }],
   };
   const api = stub({ debug: () => ({ session, limits }) });
   const user = renderWith(<DebugSessionCard />);
-  assert.ok(await screen.findByText("gpu-02"));
+  assert.ok(await screen.findByText("gpu-02", { selector: "td" }));
   assert.ok(screen.getByText(d.debug.nodeReason.unsupported));
   assert.equal(screen.queryByRole("button", { name: d.debug.start }), null);
   await user.click(screen.getByRole("button", { name: d.debug.stop }));
@@ -117,12 +119,17 @@ test("a collection that ended with the leader change says so, and a new one can 
   const session = {
     id: "s0", started_by: "admin", started_at: "2026-11-02T10:00:00Z", until: "2026-11-02T10:10:00Z", max_bytes: 0,
     deployment_ids: [], open: false, ended: "leader_change", ended_at: "2026-11-02T10:03:00Z",
-    server_log_bytes: 0, request_bytes: 0, requests: 0, nodes: [],
+    record_only: true, download_available: false, server_log_bytes: 0, request_bytes: 0, requests: 0, nodes: [],
   };
   stub({ debug: () => ({ session, limits }) });
   renderWith(<DebugSessionCard />);
   assert.ok(await screen.findByText(new RegExp(d.debug.ended.leader_change)));
   assert.ok(screen.getByText(d.debug.last));
+  assert.ok(screen.getByText(d.debug.recordOnly));
+  assert.equal(screen.queryByText(d.debug.used), null);
+  assert.equal(screen.queryByText(d.debug.requests), null);
+  assert.equal(screen.queryByText(d.debug.notSelected), null);
+  assert.equal(screen.queryByRole("link", { name: d.debug.download }), null);
   assert.equal(screen.queryByRole("button", { name: d.debug.stop }), null);
   await waitFor(() => assert.equal((screen.getByRole("button", { name: d.debug.start }) as HTMLButtonElement).disabled, false));
 });
@@ -154,12 +161,14 @@ test("collecting diagnostics sends the window and lists the archive to download"
   const api = stub({ bundles: () => list });
   const user = renderWith(<DiagnosticsBundleCard />);
   assert.ok(await screen.findByText(d.bundle.empty));
-  await user.click(screen.getByRole("switch", { name: d.bundle.doctor }));
+  assert.equal((screen.getByRole("switch", { name: d.bundle.doctor }) as HTMLButtonElement).disabled, true);
+  assert.ok(screen.getByText(d.bundle.emptyScope));
   await user.click(screen.getByRole("button", { name: d.bundle.start }));
   await confirm(user);
   await waitFor(() => assert.equal(api.bundleStarts.length, 1));
   const sent = api.bundleStarts[0];
   assert.equal(sent.doctor, false);
+  assert.equal(sent.include_request_bodies, false);
   assert.deepEqual([sent.deployment_ids, sent.node_uuids], [[], []]);
   assert.equal(Date.parse(sent.to!) - Date.parse(sent.from!), 3600 * 1000, "the default window is the last hour");
 
@@ -275,8 +284,84 @@ test("each card states what it does in one line and keeps the details behind the
     const user = renderWith(card);
     assert.ok(await screen.findByText(description));
     assert.equal(screen.queryByText(help), null);
-    await user.hover(screen.getByRole("button", { name: locale.common.helpTip.label }));
+    await user.hover(screen.getAllByRole("button", { name: locale.common.helpTip.label }).at(-1)!);
     assert.equal((await screen.findByRole("tooltip")).textContent, help);
     cleanup();
   }
+});
+
+test("exporting request bodies needs explicit consent for these deployments, even when a previous export included them", async () => {
+  const calls = stub({});
+  const user = renderWith(<DiagnosticsBundleCard />);
+  assert.ok(await screen.findByText(d.bundle.debugServer));
+  assert.equal(screen.queryByRole("checkbox", { name: d.bundle.includeRaw }), null);
+  async function choose() {
+    await user.click(screen.getByRole("combobox", { name: d.bundle.deployments }));
+    await user.click(await screen.findByText("qwen-chat"));
+    await user.keyboard("{Escape}");
+  }
+  await choose();
+  const consent = await screen.findByRole("checkbox", { name: d.bundle.includeRaw });
+  assert.equal(consent.getAttribute("aria-checked"), "false");
+  await user.click(consent);
+  await user.click(screen.getByRole("button", { name: d.bundle.start }));
+  await confirm(user);
+  await waitFor(() => assert.deepEqual(calls.bundleStarts.map(b => [b.deployment_ids, b.node_uuids, b.include_request_bodies]), [[[7], [], true]]));
+  assert.ok(await screen.findByText(d.bundle.emptyScope));
+  await choose();
+  assert.equal((await screen.findByRole("checkbox", { name: d.bundle.includeRaw })).getAttribute("aria-checked"), "false");
+});
+
+test("a completed session downloads its own archive when its next session and diagnostics targets are empty", async () => {
+  stub({ debug: () => ({ session: {
+    id: "last/s1", started_by: "admin", started_at: "2026-11-02T10:00:00Z", until: "2026-11-02T10:10:00Z", ended_at: "2026-11-02T10:02:00Z",
+    max_bytes: 2 ** 30, deployment_ids: [7], nodes: [], open: false, download_available: true, server_log_bytes: 32, request_bytes: 128, requests: 1,
+  }, limits }) });
+  renderWith(<DebugSessionCard />);
+  const link = await screen.findByRole("link", { name: d.debug.download });
+  assert.equal(link.getAttribute("href"), "/api/v1/diagnostics/debug-session/last%2Fs1/download");
+  assert.ok(screen.getByText(d.debug.downloadRaw));
+  assert.ok(screen.getByRole("button", { name: d.debug.start }).compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal(screen.queryByRole("checkbox", { name: d.bundle.includeRaw }), null);
+});
+
+test("a locally known session with no downloadable archive keeps its details", async () => {
+  stub({ debug: () => ({ session: {
+    id: "expired", started_by: "admin", started_at: "2026-11-02T10:00:00Z", until: "2026-11-02T10:10:00Z", ended_at: "2026-11-02T10:02:00Z",
+    max_bytes: 2 ** 30, deployment_ids: [7], nodes: [], open: false, download_available: false, server_log_bytes: 32, request_bytes: 128, requests: 1,
+  }, limits }) });
+  renderWith(<DebugSessionCard />);
+  assert.ok(await screen.findByText(d.debug.requests));
+  assert.equal(screen.queryByText(d.debug.recordOnly), null);
+  assert.equal(screen.queryByRole("link", { name: d.debug.download }), null);
+});
+
+test("an unavailable global policy does not report that retention is off or block collecting retained logs", async () => {
+  const calls = stub({});
+  apiModule.api.backgroundDebugPolicy = async () => { throw new Error("policy unavailable"); };
+  const user = renderWith(<DiagnosticSettingsCards />);
+  assert.ok(await screen.findByText("policy unavailable"));
+  assert.equal(screen.queryByRole("switch", { name: locale.settings.diagnostics.background.title }), null);
+  assert.ok(screen.getByText(d.bundle.debugServer));
+  await user.click(screen.getByRole("button", { name: d.bundle.start }));
+  await confirm(user);
+  await waitFor(() => assert.equal(calls.bundleStarts.length, 1));
+  assert.deepEqual(calls.bundleStarts[0].deployment_ids, []);
+  assert.equal(calls.bundleStarts[0].include_request_bodies, false);
+});
+
+test("a timed capture respects the returned node limit and does not record prompts when deployment is empty", async () => {
+  const calls = stub({ debug: () => ({ session: null, limits: { ...limits, max_nodes: 1 } }) });
+  apiModule.api.nodes = (async () => ({ items: [
+    { uuid: "n1", name: "gpu-01" }, { uuid: "n2", name: "gpu-02" },
+  ], total: 2 })) as unknown as typeof apiModule.api.nodes;
+  const user = renderWith(<DebugSessionCard />);
+  assert.ok(await screen.findByText(d.debug.nodesHelp.replace("{{max}}", "1")));
+  await user.click(screen.getByRole("combobox", { name: d.debug.nodes }));
+  await user.click(await screen.findByText("gpu-01"));
+  await user.click(screen.getByText("gpu-02"));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: d.debug.start }));
+  await confirm(user);
+  await waitFor(() => assert.deepEqual(calls.starts.map(s => [s.deployment_ids, s.node_uuids]), [[[], ["n1"]]]));
 });

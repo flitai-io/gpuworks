@@ -43,8 +43,9 @@ var rpcRules = map[string]rule{
 	proto.RPCImageExists:         allow,
 	// A debug session writes the agent's own log records under its state
 	// directory, nothing of the host.
-	proto.RPCDebugStart: allow,
-	proto.RPCDebugStop:  allow,
+	proto.RPCAgentDebugPolicy: allow,
+	proto.RPCDebugStart:       allow,
+	proto.RPCDebugStop:        allow,
 
 	proto.RPCNodeDoctor:         refuse,
 	proto.RPCNodeSetRuntime:     refuse,
@@ -104,7 +105,8 @@ var streamRules = map[string]rule{
 	proto.StreamTunnel:        allowEngines,
 	proto.StreamLargeFileRead: allowInDir,
 	// The agent's own log and debug session files, nothing of the host.
-	proto.StreamDiagnosticsRead: allow,
+	proto.StreamRollingDebugRead: allow,
+	proto.StreamDiagnosticsRead:  allow,
 	// The agent opens telemetry streams itself and never serves one.
 	proto.StreamTelemetry: refuse,
 	// The server retiring a data lane: it touches nothing of the host.

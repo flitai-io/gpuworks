@@ -394,6 +394,7 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 			delete(out, k)
 		}
 	}
+	delete(out, store.SettingBackgroundDebugPolicy.String())
 	out[store.SettingDeploymentPolicy.String()] = deploymentPolicyJSON(m[store.SettingDeploymentPolicy.String()])
 	writeJSON(w, http.StatusOK, out)
 }
@@ -435,6 +436,10 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	if key == store.SettingBranding.String() {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "branding is set through PATCH /api/v1/branding", map[string]any{"setting": key, "route": "/api/v1/branding"})
+		return
+	}
+	if key == store.SettingBackgroundDebugPolicy.String() {
+		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "background diagnostics are configured through their own route", map[string]any{"setting": key, "route": "/api/v1/diagnostics/background-policy"})
 		return
 	}
 	if key == store.SettingDataRetention.String() {

@@ -424,13 +424,17 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/server/restart":               auth.ActionServerConfigure,
 
 	// Diagnostics.
-	"GET /api/v1/diagnostics/debug-session":         auth.ActionDiagnosticsManage,
-	"POST /api/v1/diagnostics/debug-session":        auth.ActionDiagnosticsManage,
-	"DELETE /api/v1/diagnostics/debug-session":      auth.ActionDiagnosticsManage,
-	"GET /api/v1/diagnostics/bundles":               auth.ActionDiagnosticsManage,
-	"POST /api/v1/diagnostics/bundles":              auth.ActionDiagnosticsManage,
-	"GET /api/v1/diagnostics/bundles/{id}":          auth.ActionDiagnosticsManage,
-	"GET /api/v1/diagnostics/bundles/{id}/download": auth.ActionDiagnosticsManage,
+	"GET /api/v1/diagnostics/background-policy":           auth.ActionDiagnosticsManage,
+	"GET /api/v1/diagnostics/debug-session/{id}/download": auth.ActionDiagnosticsManage,
+	"GET /api/v1/diagnostics/request-scope":               auth.ActionDiagnosticsManage,
+	"PUT /api/v1/diagnostics/background-policy":           auth.ActionDiagnosticsManage,
+	"GET /api/v1/diagnostics/debug-session":               auth.ActionDiagnosticsManage,
+	"POST /api/v1/diagnostics/debug-session":              auth.ActionDiagnosticsManage,
+	"DELETE /api/v1/diagnostics/debug-session":            auth.ActionDiagnosticsManage,
+	"GET /api/v1/diagnostics/bundles":                     auth.ActionDiagnosticsManage,
+	"POST /api/v1/diagnostics/bundles":                    auth.ActionDiagnosticsManage,
+	"GET /api/v1/diagnostics/bundles/{id}":                auth.ActionDiagnosticsManage,
+	"GET /api/v1/diagnostics/bundles/{id}/download":       auth.ActionDiagnosticsManage,
 
 	// Logs and monitor.
 	"GET /api/v1/logs/search":                       auth.ActionLogsRead,

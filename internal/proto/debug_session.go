@@ -6,9 +6,17 @@ package proto
 // level. RPCDebugStop ends the session early. An agent that predates them
 // answers an unknown-RPC error, which the server records as not collected.
 const (
-	RPCDebugStart = "debug.start"
-	RPCDebugStop  = "debug.stop"
+	RPCAgentDebugPolicy = "debug.policy"
+	CapRollingDebug     = "debug.rolling"
+	RPCDebugStart       = "debug.start"
+	RPCDebugStop        = "debug.stop"
 )
+
+type AgentDebugPolicy struct {
+	Enabled          bool  `json:"enabled"`
+	RetentionMinutes int   `json:"retention_minutes"`
+	MaxBytes         int64 `json:"max_bytes"`
+}
 
 type DebugStartParams struct {
 	SessionID string `json:"session_id"`

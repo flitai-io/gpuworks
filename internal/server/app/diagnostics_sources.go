@@ -86,18 +86,37 @@ func (s diagnosticsSources) InstanceLogs(ctx context.Context, uuid string, from,
 	return truncated, nil
 }
 
-func (s diagnosticsSources) InstanceNodes(uuids []string) ([]string, error) {
-	var out []string
-	for _, uuid := range uuids {
-		inst, err := s.st.InstanceByUUID(uuid)
-		if err != nil || inst.NodeID == 0 {
-			continue
-		}
-		if node, err := s.st.NodeByID(inst.NodeID); err == nil {
-			out = append(out, node.UUID)
-		}
+func (s diagnosticsSources) OpenNodeRolling(ctx context.Context, uuid string, from, to time.Time) (io.ReadCloser, error) {
+	if s.hub == nil {
+		return nil, errors.New("the server is not running; nodes cannot be asked")
 	}
-	return out, nil
+	return s.hub.OpenNodeRolling(ctx, uuid, from, to)
+}
+
+// Legacy recordings have no absolute timestamp. Match their request IDs against
+// the gateway's persisted request records in the same deployment and window.
+func (s diagnosticsSources) LegacyRequestIDs(ctx context.Context, deployment uint, from, to time.Time, candidates map[string]bool) (map[string]bool, error) {
+	out := make(map[string]bool)
+	if s.ux == nil {
+		return out, nil
+	}
+	query := uxstore.RequestQuery{DeploymentID: deployment, FromMS: from.UnixMilli(), ToMS: to.UnixMilli(), Limit: uxstore.MaxRequestLimit}
+	for {
+		rows, next, err := s.ux.Requests(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			at := time.UnixMilli(row.ReceivedMS)
+			if candidates[row.ID] && !at.Before(from) && !at.After(to) {
+				out[row.ID] = true
+			}
+		}
+		if next == "" || len(out) == len(candidates) {
+			return out, nil
+		}
+		query.Cursor = next
+	}
 }
 
 func (s diagnosticsSources) DeploymentInstances(ids []uint) ([]string, error) {

@@ -105,18 +105,33 @@ func TestDownloadAndSmokeRejectsBadArtifact(t *testing.T) {
 	}
 }
 
+func readTestAgentHello(server net.Conn) error {
+	line, err := readLine(bufio.NewReader(server))
+	if err != nil {
+		return err
+	}
+	var hello proto.Envelope
+	if err := json.Unmarshal(line, &hello); err != nil {
+		return err
+	}
+	if hello.T != proto.THello {
+		return fmt.Errorf("expected agent hello, got %q", hello.T)
+	}
+	return nil
+}
+
 func TestHandshakeReturnsErrorWhenServerRejectsAuthentication(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
-	defer server.Close()
 	c := New(Credentials{NodeToken: "node-token"}, nil, nil, nil, slog.Default())
 	c.ctrl = client
 	c.dec = json.NewDecoder(bufio.NewReader(client))
 	serverDone := make(chan struct{})
 	go func() {
 		defer close(serverDone)
-		var env proto.Envelope
-		if err := json.NewDecoder(server).Decode(&env); err != nil {
+		defer server.Close()
+		if err := readTestAgentHello(server); err != nil {
+			t.Error(err)
 			return
 		}
 		body, _ := json.Marshal(proto.Envelope{T: "auth.failed", D: json.RawMessage(`{"error":"invalid node token"}`)})
@@ -132,7 +147,6 @@ func TestHandshakeReturnsErrorWhenServerRejectsAuthentication(t *testing.T) {
 func TestHandshakeAcceptsRegistrationAndInvokesCallback(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
-	defer server.Close()
 	var registered string
 	c := New(Credentials{NodeToken: "old-token"}, func(uuid, token string) error {
 		registered = uuid + ":" + token
@@ -143,8 +157,9 @@ func TestHandshakeAcceptsRegistrationAndInvokesCallback(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		var hello proto.Envelope
-		if err := json.NewDecoder(server).Decode(&hello); err != nil {
+		defer server.Close()
+		if err := readTestAgentHello(server); err != nil {
+			t.Error(err)
 			return
 		}
 		reg, _ := json.Marshal(proto.Envelope{T: proto.TRegistered, D: json.RawMessage(`{"node_uuid":"node-new","node_token":"new-token"}`)})

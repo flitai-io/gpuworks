@@ -100,6 +100,11 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.ReadDocumentation":        memberNone,
 	"CatalogPackages.Remove":                   memberNone,
 	"CatalogTemplates.Export":                  memberCall, // probes the running instance through the gateway
+	"Diagnostics.BackgroundPolicyApplyFailed":  memberNone,
+	"Diagnostics.BackgroundPolicy":             memberNone,
+	"Diagnostics.UpdateBackgroundPolicy":       memberNone,
+	"Diagnostics.OpenSessionArchive":           memberCall,
+	"Diagnostics.RequestDeployments":           memberNone,
 	"Diagnostics.DebugStatus":                  memberNone,
 	"Diagnostics.ListBundles":                  memberNone, // asks the other control-plane members, no agent
 	"Diagnostics.LocateBundle":                 memberNone, // asks the other control-plane members, no agent

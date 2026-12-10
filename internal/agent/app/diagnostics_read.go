@@ -18,7 +18,7 @@ func (n *NodeRuntime) StreamDiagnostics(ctx context.Context, sessions []string, 
 	// The log is written by its own goroutine: what it still holds belongs
 	// in the collection.
 	logging.Flush()
-	dir := n.agentLogDir()
+	dir := n.debugWork().dir
 	files := []string{"agent.log", "agent.log.1"}
 	for _, id := range sessions {
 		if debugSessionID.MatchString(id) {

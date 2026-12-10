@@ -10,6 +10,7 @@ export interface DebugSessionLimits {
   max_max_bytes: number;
   node_max_bytes: number;
   request_max_bytes: number;
+  max_nodes: number;
   keep_days: number;
 }
 
@@ -30,6 +31,9 @@ export interface DebugSession {
   deployment_ids: number[];
   nodes: DebugSessionNode[];
   open: boolean;
+  /** This member only has the shared session summary. */
+  record_only?: boolean;
+  download_available: boolean;
   // deadline, size_limit, stopped, leader_change or server_stopped.
   ended?: string;
   ended_at?: string;
@@ -105,6 +109,7 @@ export interface DiagnosticsBundles {
 }
 
 export interface DiagnosticsBundleStart {
+  include_request_bodies?: boolean;
   from?: string;
   to?: string;
   deployment_ids?: number[];
@@ -116,4 +121,26 @@ export interface DiagnosticsBundleStart {
 /** diagnosticsBundleDownloadURL is where a ready collection downloads from. */
 export function diagnosticsBundleDownloadURL(id: string): string {
   return `/api/v1/diagnostics/bundles/${encodeURIComponent(id)}/download`;
+}
+
+export interface BackgroundDebugPolicy {
+  enabled: boolean;
+  retention_minutes: number;
+  server_max_mib: number;
+  agent_max_mib: number;
+}
+
+export interface BackgroundDebugState extends BackgroundDebugPolicy {
+  local_apply_failed?: boolean;
+  limits: {
+    min_retention_minutes: number;
+    max_retention_minutes: number;
+    min_capacity_mib: number;
+    max_server_mib: number;
+    max_agent_mib: number;
+  };
+}
+
+export function debugSessionDownloadURL(id: string): string {
+  return `/api/v1/diagnostics/debug-session/${encodeURIComponent(id)}/download`;
 }

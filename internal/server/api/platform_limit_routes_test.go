@@ -200,10 +200,13 @@ recovery GET /api/v1/auth/sign-in-options
 recovery GET /api/v1/auth/sign-in/start
 recovery GET /api/v1/branding
 recovery GET /api/v1/console/manifest
+recovery GET /api/v1/diagnostics/background-policy
 recovery GET /api/v1/diagnostics/bundles
 recovery GET /api/v1/diagnostics/bundles/{id}
 recovery GET /api/v1/diagnostics/bundles/{id}/download
 recovery GET /api/v1/diagnostics/debug-session
+recovery GET /api/v1/diagnostics/debug-session/{id}/download
+recovery GET /api/v1/diagnostics/request-scope
 recovery GET /api/v1/healthz
 recovery GET /api/v1/plugins
 recovery GET /api/v1/plugins/catalog
@@ -240,6 +243,7 @@ recovery POST /api/v1/updates/server/upload
 recovery POST /api/v1/users/{id}/disable
 recovery POST /api/v1/users/{id}/lock
 recovery POST /api/v1/users/{id}/revoke-api-keys
+recovery PUT /api/v1/diagnostics/background-policy
 recovery PUT /api/v1/updates/auto-check
 recovery PUT /api/v1/updates/channel
 reducing DELETE /api/v1/deployments/{id}

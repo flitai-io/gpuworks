@@ -256,6 +256,15 @@ func run(log *slog.Logger, args []string) error {
 	}
 	cfg.SelfLog = self
 	cfg.DebugLog = tee
+	// The server may have disabled retention since this node last connected.
+	rolling, err := debuglog.NewRolling(filepath.Join(cfg.StateDir, "rolling-debug"), false, debuglog.AgentMaxBytes)
+	if err != nil {
+		log.Warn("rolling DEBUG unavailable", "err", err)
+	} else {
+		defer rolling.Close()
+		tee.SetRolling(rolling)
+		cfg.RollingDebug = rolling
+	}
 	slog.SetDefault(log)
 
 	a := agentapp.New(cfg, log)

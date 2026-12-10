@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/commandlog"
 	"gpuworks.ai/gpuworks/internal/server/uxrecord"
 )
 
@@ -143,10 +144,10 @@ func (o *copyObservation) finish(readErr error) {
 		end := map[string]any{"status": o.status, "outcome": outcome.String(), "copied_bytes": written, "duration_ms": duration.Seconds() * 1000,
 			"observation_scope": "gateway", "finish_reason": stats.finishReason}
 		if copyErr != nil {
-			end["read_error"] = copyErr.Error()
+			end["read_error"] = commandlog.DiagnosticText(copyErr.Error())
 		}
 		if writeErr != nil {
-			end["write_error"] = writeErr.Error()
+			end["write_error"] = commandlog.DiagnosticText(writeErr.Error())
 		}
 		o.capture.end(end)
 	}

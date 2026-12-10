@@ -209,9 +209,13 @@ While a node is disconnected from the server (a server restart or upgrade, a net
 
 ### Temporarily Capture Debug Logs and Raw Requests
 
-1. As an administrator, open **Settings → Diagnostics → Debug capture** (`/settings#diagnostics`), select the deployments to investigate, and start capture. Their nodes are included automatically; selecting nodes alone does not capture deployment requests. The defaults are 10 minutes and 10 GiB. You can stop capture manually without restarting the engine.
-2. Reproduce the issue during capture and record the client's `X-Request-ID`, time, and status code. Confirm that the relevant nodes are collecting. Offline, unsupported, or failed nodes must not be treated as captured.
-3. After stopping, use **Collect diagnostics** on the same page, covering the reproduction time and the relevant deployments, nodes, and debug capture, then download the bundle. The debug session contains `server.log`, node debug logs, and `requests/<deployment ID>-<request ID>.jsonl`.
+Under **Settings → Diagnostics**, each server and agent retains up to 60 minutes of rolling DEBUG logs by default. The default capacities are 100 MiB per server and 30 MiB per agent. The oldest records expire when either limit is reached. Administrators can configure 1–60 minutes, 1–4096 MiB per server and 1–1024 MiB per agent. This setting applies to technical DEBUG logs. A timed session records prompts and replies only for the deployments you choose.
+
+After an incident, use **Collect diagnostics** to select its time window. Leaving both deployments and nodes empty collects server logs and the platform snapshot. Select deployments for their records and instance logs, and select nodes for agent logs and node checks. The bundle includes available DEBUG logs in the window, including logs retained before background recording was turned off. To include recorded request and response bodies in a general bundle, select their deployments and time window and explicitly select the request-body option.
+
+1. For a reproduction, open the timed debug capture, select the deployments and nodes, and start a session. Selected deployments contribute raw exchanges and selected nodes contribute agent DEBUG logs. A session defaults to 10 minutes and 10 GiB and can be stopped manually.
+2. Reproduce the issue and record the client's `X-Request-ID`, time and status code. Check each selected node's capture status. Offline, unsupported or failed nodes cannot supply a node log for the session.
+3. Download the finished session to obtain its server log, available participating node logs and any request bodies it recorded. A session with no recorded requests can also be downloaded. A session accepts up to 64 nodes. The server prepares one session download at a time, with a shared 1 GiB limit for staged node data. In a general bundle, DEBUG data from the local server and selected agents shares a 1 GiB limit. Control-plane member archives have separate limits. Check the manifest for truncated or missing items. After a control-plane leader change, the new leader can show a shared session summary. The download is available on the member that still holds the finished session files.
 
 While a session is active and below its size limit, debug files retain repeated original records, including debug records. Ordinary log files and the log center remain throttled as described above; their individual log lines are not a count of failed requests. Stopping, expiry, or the size limit restores the configured ordinary log level. Raw captures contain request and response content; check for sensitive data before sharing.
 
@@ -265,6 +269,6 @@ For startup methods without automatic injection, reasons multi-GPU logs may stil
 
 <!-- translation-source-sha256: db212308b5b95188dc2d3ec72c2905f359d657cf24e11aa6b31ebdd04d01d37f ### The server's and agent's own logs -->
 
-<!-- translation-source-sha256: c211db93161389e5f2f71e582de41220fa702701cfc1b261a6da9b8dcf80c238 ### Temporarily Capture Debug Logs and Raw Requests -->
+<!-- translation-source-sha256: 0157b1027829e9eb863feb8da2cb802375ed2d95a898745ae07c14d2b0972a8a ### Temporarily Capture Debug Logs and Raw Requests -->
 
 <!-- translation-source-sha256: df7a1348374cbacf29af3e4695ef25df770b7074163d166ea8a5c53d5cdc65db ## Set the Engine Log Level -->

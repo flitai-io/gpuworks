@@ -29,6 +29,7 @@ func TestEveryHubFieldIsClassified(t *testing.T) {
 		"retries":           "forgotten by node on register and deregister",
 	}
 	notByNode := map[string]string{
+		"debugPolicy":               "configuration source",
 		"outboundAllowPrivateHosts": "configuration",
 		"readPrivateHosts":          "configuration",
 		"store":                     "a dependency",

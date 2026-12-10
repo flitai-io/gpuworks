@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -31,12 +32,19 @@ import (
 // within the term that leads when it is asked for, reads its records through
 // it, so its reads end with the term (GWKS-1024). The checks of a request
 // made before anything starts read st.
-func newDiagnostics(cfg Config, st, term *store.Store, h *hub.Hub, obs *observability, px *proxy.Proxy, peers *memberBundles, log *slog.Logger) api.Diagnostics {
+func newDiagnostics(cfg Config, st, term *store.Store, settings *replicated.Group, h *hub.Hub, obs *observability, px *proxy.Proxy, peers *memberBundles, log *slog.Logger) api.Diagnostics {
 	if cfg.DebugLog == nil {
 		return nil
 	}
 	m := diagnostics.NewManager(filepath.Join(cfg.DataDir, "diagnostics"), cfg.DebugLog, h, diagnosticsScope{st}, log)
 	m.SetRecords(debugSessionRecords{term})
+	if err := m.ReclaimSessionDownloads(); err != nil {
+		log.Warn("could not remove stale debug download files", "err", err)
+	}
+	h.SetDebugPolicySource(m.AgentDebugPolicy)
+	if err := m.AttachBackground(cfg.RollingDebug, settings, st, string(store.SettingBackgroundDebugPolicy), h.PushDebugPolicy); err != nil {
+		log.Warn("could not apply initial background debug policy", "err", err)
+	}
 	px.SetRequestRecorder(m)
 	m.SetSources(diagnosticsSources{st: term, hub: h, logs: obs.Logs(), ux: obs.UX(), logFile: cfg.LogFile, dataDir: cfg.DataDir, backupsDir: installBackupsDir(cfg)})
 	if members := newClusterDiagnostics(cfg); members != nil {
@@ -88,29 +96,6 @@ func installBackupsDir(cfg Config) string {
 
 // diagnosticsScope resolves a debug session's scope against the store.
 type diagnosticsScope struct{ st *store.Store }
-
-// DeploymentNodes are the nodes the deployments' instances are on: one read
-// per deployment, bounded by what an administrator picks.
-func (s diagnosticsScope) DeploymentNodes(ids []uint) ([]string, error) {
-	seen := map[uint]bool{}
-	var out []string
-	for _, id := range ids {
-		instances, err := s.st.InstancesForDeployment(id)
-		if err != nil {
-			return nil, err
-		}
-		for _, inst := range instances {
-			if inst.NodeID == 0 || seen[inst.NodeID] {
-				continue
-			}
-			seen[inst.NodeID] = true
-			if node, err := s.st.NodeByID(inst.NodeID); err == nil {
-				out = append(out, node.UUID)
-			}
-		}
-	}
-	return out, nil
-}
 
 func (s diagnosticsScope) UnknownDeployment(ids []uint) (uint, bool) {
 	for _, id := range ids {

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -149,6 +151,27 @@ func TestPullImageFromURLSendsTheArchiveAndRecordsTheURLSource(t *testing.T) {
 	}
 	if stored.Source != imagecatalog.FetchSourceURL || stored.SizeBytes != h.size {
 		t.Fatalf("stored row = %+v", stored)
+	}
+}
+
+func TestArchiveSizeProbeLogsHostWithoutSignedURL(t *testing.T) {
+	h := newArchiveURLHub(t, memdb.DSN(t, "archive_probe_logs"), nil)
+	logs := &syncBuffer{}
+	h.hub.log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(mirror.Close)
+	fetch := h.fetch()
+	fetch.ArchiveURL = mirror.URL + "/image.tar?signature=test-signature"
+	if _, err := h.hub.PullImage(t.Context(), h.image.ID, h.node.UUID, fetch); err != nil {
+		t.Fatal(err)
+	}
+	if logs.count("image archive size unavailable") != 1 || logs.count("host="+imagecatalog.ArchiveURLHost(mirror.URL)) != 1 {
+		t.Error("archive HEAD failure did not identify the mirror")
+	}
+	if logs.count("test-signature") != 0 {
+		t.Error("archive HEAD failure logged the signed query string")
 	}
 }
 

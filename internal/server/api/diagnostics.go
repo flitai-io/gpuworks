@@ -20,9 +20,14 @@ import (
 // Diagnostics runs debug sessions and diagnostics collections (package
 // diagnostics).
 type Diagnostics interface {
+	BackgroundPolicy() (diagnostics.BackgroundPolicy, bool)
+	BackgroundPolicyApplyFailed() bool
+	UpdateBackgroundPolicy(context.Context, diagnostics.BackgroundPolicy) (diagnostics.BackgroundPolicy, error)
 	StartDebug(ctx context.Context, req diagnostics.DebugRequest) (diagnostics.DebugSession, error)
 	StopDebug() (diagnostics.DebugSession, bool)
 	DebugStatus() (diagnostics.DebugSession, bool)
+	OpenSessionArchive(ctx context.Context, id string) (*diagnostics.SessionArchive, error)
+	RequestDeployments(ctx context.Context, from, to time.Time) ([]uint, error)
 	DiagnosticsBundles
 }
 
@@ -40,6 +45,7 @@ func debugSessionLimits() dto.DebugSessionLimits {
 		MaxDurationSeconds:     int(diagnostics.MaxDebugDuration.Seconds()),
 		DefaultMaxBytes:        diagnostics.DefaultDebugBytes,
 		MaxMaxBytes:            diagnostics.MaxDebugBytes,
+		MaxNodes:               diagnostics.MaxBundleNodes,
 		NodeMaxBytes:           diagnostics.NodeDebugBytes,
 		RequestMaxBytes:        diagnostics.RequestCaptureBytes,
 		KeepDays:               int(diagnostics.SessionKeep.Hours() / 24),
@@ -55,6 +61,7 @@ func (a *apiHandlers) debugSessionState(s diagnostics.DebugSession, ok bool) dto
 		ID: s.ID, StartedBy: s.StartedBy, StartedAt: s.StartedAt.UTC().Format(time.RFC3339), Until: s.Until.UTC().Format(time.RFC3339),
 		MaxBytes: s.MaxBytes, DeploymentIDs: s.DeploymentIDs, Nodes: []dto.DebugSessionNode{}, Open: s.Open, Ended: string(s.Ended),
 		ServerLogBytes: s.ServerLogBytes, RequestBytes: s.RequestBytes, Requests: s.Requests,
+		RecordOnly: s.RecordOnly, DownloadAvailable: s.DownloadAvailable,
 	}
 	if session.DeploymentIDs == nil {
 		session.DeploymentIDs = []uint{}
@@ -152,7 +159,7 @@ const (
 func bundleDTO(b diagnostics.Bundle) dto.DiagnosticsBundle {
 	out := dto.DiagnosticsBundle{ID: b.ID, RequestedBy: b.RequestedBy, CreatedAt: b.CreatedAt.UTC().Format(time.RFC3339),
 		From: b.From.UTC().Format(time.RFC3339), To: b.To.UTC().Format(time.RFC3339), DeploymentIDs: b.Deployments,
-		InstanceUUIDs: b.Instances, NodeUUIDs: b.Nodes, Doctor: b.Doctor, State: b.State, Code: b.Code, Error: b.Error, SizeBytes: b.SizeBytes,
+		InstanceUUIDs: b.Instances, NodeUUIDs: b.Nodes, Doctor: b.Doctor, IncludeRequestBodies: b.IncludeRequestBodies, State: b.State, Code: b.Code, Error: b.Error, SizeBytes: b.SizeBytes,
 		Items: []dto.DiagnosticsBundleItem{}}
 	if b.FinishedAt != nil {
 		out.FinishedAt = b.FinishedAt.UTC().Format(time.RFC3339)
@@ -246,7 +253,7 @@ func (a *apiHandlers) postDiagnosticsBundle(w http.ResponseWriter, r *http.Reque
 	}
 	doctor := req.Doctor == nil || *req.Doctor
 	b, err := a.d.Diagnostics.StartBundle(r.Context(), diagnostics.BundleRequest{From: from, To: to, DeploymentIDs: req.DeploymentIDs,
-		InstanceUUIDs: req.InstanceUUIDs, NodeUUIDs: req.NodeUUIDs, RequestedBy: a.agentUpgradeActor(r), Doctor: doctor})
+		InstanceUUIDs: req.InstanceUUIDs, NodeUUIDs: req.NodeUUIDs, RequestedBy: a.agentUpgradeActor(r), Doctor: doctor, IncludeRequestBodies: req.IncludeRequestBodies})
 	var pe *messages.ProductError
 	switch {
 	case errors.As(err, &pe) && pe.Code() == ErrorDiagnosticsBundleRunning:
@@ -320,4 +327,71 @@ func (a *apiHandlers) downloadDiagnosticsBundle(w http.ResponseWriter, r *http.R
 	// The status is sent; a stream cut short ends the response early, which
 	// the client sees as a short download against Content-Length.
 	_, _ = io.Copy(w, body)
+}
+
+func (a *apiHandlers) getDiagnosticsRequestScope(w http.ResponseWriter, r *http.Request) {
+	from, errFrom := time.Parse(time.RFC3339, r.URL.Query().Get("from"))
+	to, errTo := time.Parse(time.RFC3339, r.URL.Query().Get("to"))
+	if errFrom != nil || errTo != nil || !diagnostics.ValidWindow(from, to) {
+		writeProductError(w, http.StatusBadRequest, ErrorDiagnosticsBundleInvalid, "give a valid RFC 3339 window of at most 7 days", map[string]any{"field": "window", "max": int(diagnostics.MaxBundleWindow.Seconds())})
+		return
+	}
+	out := dto.DiagnosticsRequestScope{DeploymentIDs: []uint{}}
+	if a.d.Diagnostics != nil {
+		ids, err := a.d.Diagnostics.RequestDeployments(r.Context(), from, to)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		out.DeploymentIDs = ids
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (a *apiHandlers) downloadDebugSession(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	missing := func() {
+		writeProductError(w, http.StatusNotFound, messages.ErrorDebugSessionNotFound, "no such finished debug session available for download", map[string]any{"session": id})
+	}
+	if a.d.Diagnostics == nil {
+		missing()
+		return
+	}
+	f, err := a.d.Diagnostics.OpenSessionArchive(r.Context(), id)
+	var pe *messages.ProductError
+	if errors.As(err, &pe) && pe.Code() == messages.ErrorDebugSessionDownloadBusy {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		missing()
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", `attachment; filename="gpuworks-debug-session-`+id+`.tar.gz"`)
+	w.Header().Set("Cache-Control", "no-store")
+	controller := http.NewResponseController(w)
+	defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
+	if err := f.Write(r.Context(), sessionDownloadWriter{w, controller}); err != nil {
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// Renew the idle deadline as bytes are sent. An unread download must release
+// the node staging directory and the installation's single download slot.
+type sessionDownloadWriter struct {
+	w          io.Writer
+	controller *http.ResponseController
+}
+
+func (w sessionDownloadWriter) Write(p []byte) (int, error) {
+	if err := w.controller.SetWriteDeadline(time.Now().UTC().Add(5 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return 0, err
+	}
+	return w.w.Write(p)
 }
