@@ -3,6 +3,7 @@ package proxy
 import (
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -408,5 +409,40 @@ func TestTTFTWindowKeepsTheLastMinute(t *testing.T) {
 	}
 	if _, n := w.mean(start.Add(3 * time.Minute)); n != 0 {
 		t.Fatalf("after two idle minutes n = %d", n)
+	}
+}
+
+// A prefix affinity key stays on its replica while the deployment is quiet
+// (up to affinityFloor units) and overflows once taking the request would
+// put that replica well above the deployment's load over capacity.
+func TestAffinityOverflowsByLoadOverCapacity(t *testing.T) {
+	b, _ := clockedBalancer()
+	pair := func(first, second int) []candidate {
+		return []candidate{{instanceUUID: "home", nodeUUID: "n", slots: first}, {instanceUUID: "other", nodeUUID: "n", slots: second}}
+	}
+	key := ""
+	for i := 0; key == ""; i++ {
+		k := "conv-" + string(rune('a'+i))
+		if mix64(fnv64([]byte(k))^fnv64([]byte("home"))) > mix64(fnv64([]byte(k))^fnv64([]byte("other"))) {
+			key = k
+		}
+	}
+	all := pair(8, 8)
+	var got []string
+	for range 5 {
+		l, _ := b.pickAffinity(all, key, nil, allOnline, admission{})
+		got = append(got, l.c.instanceUUID)
+	}
+	if want := []string{"home", "home", "home", "home", "other"}; !slices.Equal(got, want) {
+		t.Fatalf("leases %v, want four on the key's replica, then overflow", got)
+	}
+	// A key on a large replica overflows later: with 32 slots against 8,
+	// 12 requests are not yet 1.5 times the deployment's load.
+	b2, _ := clockedBalancer()
+	big := pair(32, 8)
+	for i := range 12 {
+		if l, _ := b2.pickAffinity(big, key, nil, allOnline, admission{}); l.c.instanceUUID != "home" {
+			t.Fatalf("request %d went to %s, want the key's 32-slot replica", i+1, l.c.instanceUUID)
+		}
 	}
 }

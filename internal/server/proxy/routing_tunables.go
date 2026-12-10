@@ -19,8 +19,11 @@ const (
 	// costBytesPerUnit and costMaxUnits shape a request's cost
 	// (routing_cost.go): one unit plus one per costBytesPerUnit of body, at
 	// most costMaxUnits.
-	costBytesPerUnit    = 8 << 10
-	costMaxUnits        = 9
+	costBytesPerUnit = 8 << 10
+	costMaxUnits     = 9
+	// affinityFloor is the cost a replica takes for a prefix affinity key
+	// before it can count as loaded well above the average (pickAffinity).
+	affinityFloor       = 4
 	retryMaxAttempts    = 3
 	retryWindow         = 10 * time.Second
 	cooldownBase        = 5 * time.Second
