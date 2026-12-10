@@ -42,7 +42,7 @@ export function PlatformImpact({ preview }: { preview: GatewayRoutingPreview }) 
         <span><Button size="sm" variant="ghost" onClick={() => setOpen(true)}>{t("preview.showAffected")}</Button></span>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent closeButtonLabel={t("dialog.close")} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
+        <DialogContent closeButtonLabel={t("dialog.close")} size="lg" className="flex flex-col gap-4">
           <DialogHeader><DialogTitle>{t("preview.affectedTitle")}</DialogTitle></DialogHeader>
           <Table aria-label={t("preview.affectedTitle")}>
             <TableHeader>

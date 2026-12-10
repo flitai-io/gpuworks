@@ -46,6 +46,7 @@
     "costValue": "By body size, over run slots",
     "kv": "KV penalty",
     "kvValue": "From 80% usage",
+    "cooling": "Failure cool-down",
     "slowStart": "Slow start",
     "slowStartValue": "{{window}}s from {{initial}}",
     "slowReplica": "Slow replica handling",

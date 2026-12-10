@@ -46,6 +46,7 @@
     "costValue": "按请求体大小，除以运行位",
     "kv": "KV 罚分",
     "kvValue": "使用率 80% 起",
+    "cooling": "失败冷却",
     "slowStart": "慢启动",
     "slowStartValue": "{{window}} 秒 · 起始 {{initial}}",
     "slowReplica": "慢副本处理",

@@ -93,16 +93,17 @@ export default function GatewayRoutingCard() {
                 {overrides.length > 0 && <Button size="sm" variant="ghost" onClick={() => setShowOverrides(true)}>{t("settings.showOverrides")}</Button>}
               </span>
             </section>
-            <section className="flex flex-col gap-1" aria-label={t("settings.builtinTitle")}>
+            <section className="flex flex-wrap items-center gap-2 text-body" aria-label={t("settings.builtinTitle")}>
               <h4 className="m-0 inline-flex items-center gap-1 text-body font-semibold">
                 {t("settings.builtinTitle")}
                 <HelpTip content={[t("settings.builtinCostHelp"), t("settings.builtinKvHelp"), t("settings.builtinCoolingHelp")].join("\n")} label={t("settings.builtinTitle")} />
               </h4>
+              <span className="text-fg-muted">{[t("rules.cost"), t("rules.kv"), t("rules.cooling")].join(" · ")}</span>
             </section>
           </div>
         )}
         <Dialog open={showOverrides} onOpenChange={setShowOverrides}>
-          <DialogContent closeButtonLabel={tCommon("actions.close")} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
+          <DialogContent closeButtonLabel={tCommon("actions.close")} size="lg" className="flex flex-col gap-4">
             <DialogHeader><DialogTitle>{t("settings.overridesTitle")}</DialogTitle></DialogHeader>
             <Table aria-label={t("settings.overridesTitle")}>
               <TableHeader>

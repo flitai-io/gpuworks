@@ -64,7 +64,7 @@ export default function ReplicaRoutingDialog({ replica, dictionary, onClose, onS
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={{ width: "min(560px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
+      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} size="lg" className="flex flex-col gap-4">
         <DialogHeader>
           <DialogTitle>{t("control.title", { node: replicaName(replica) })}</DialogTitle>
           <DialogDescription>{t("control.subtitle")}</DialogDescription>

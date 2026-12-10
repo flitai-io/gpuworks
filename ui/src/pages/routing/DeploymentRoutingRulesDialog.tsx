@@ -76,7 +76,7 @@ export default function DeploymentRoutingRulesDialog({ open, deploymentId, name,
 
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={{ width: "min(820px, calc(100vw - 32px))" }} className="flex max-h-[90vh] flex-col gap-4 overflow-y-auto">
+      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} size="lg" className="flex max-h-[90vh] max-w-[820px] flex-col gap-4 overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("dialog.rulesTitle", { name })}</DialogTitle>
           <DialogDescription>{t("rules.followHint")}</DialogDescription>

@@ -14,7 +14,7 @@ import { formatPlacement } from "./placement";
 import PdCard from "./PdCard";
 import ReplicaTable from "./ReplicaTable";
 import RoutingEventList from "../routing/RoutingEventList";
-import { Card as RoutingCard, CardAction as RoutingCardAction, CardContent as RoutingCardContent, CardHeader as RoutingCardHeader, CardTitle as RoutingCardTitle } from "../../components/ui/card";
+import { Container, ContainerBody, ContainerHeader } from "../../components/ui/container";
 import RoutingShareChart from "../routing/RoutingShareChart";
 import LatencyBreakdown from "./LatencyBreakdown";
 import LiveRequestsOverview from "./LiveRequestsOverview";
@@ -261,18 +261,18 @@ function ServiceMonitorPageContent() {
                 {CHART_KEYS.slice(LEADING_CHARTS).map(renderChart)}
               </Row>
               {layoutData.routing && (
-                <RoutingCard className="mt-4" aria-label={tRouting("card.title")}>
-                  <RoutingCardHeader>
-                    <RoutingCardTitle><InfoTitle title={tRouting("card.title")} help={tRouting("share.help")} /></RoutingCardTitle>
-                    <RoutingCardAction><Link to={`/deployments?deployment=${deploymentId}&tab=routing`}>{tRouting("card.adjust")}</Link></RoutingCardAction>
-                  </RoutingCardHeader>
-                  <RoutingCardContent>
+                <Container className="mt-4" aria-label={tRouting("card.title")}>
+                  <ContainerHeader>
+                    <InfoTitle title={tRouting("card.title")} help={tRouting("share.help")} />
+                    <Link to={`/deployments?deployment=${deploymentId}&tab=routing`}>{tRouting("card.adjust")}</Link>
+                  </ContainerHeader>
+                  <ContainerBody>
                     <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
                       <RoutingShareChart observation={layoutData.routing} height={CHART_HEIGHT} />
                       <RoutingEventList observation={layoutData.routing} />
                     </div>
-                  </RoutingCardContent>
-                </RoutingCard>
+                  </ContainerBody>
+                </Container>
               )}
               <Card
                 style={{ marginTop: 16 }}
