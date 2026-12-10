@@ -14,3 +14,7 @@ to produce the captures.
   It records card 0 holding 30826 MiB at capture time.
 - `iluvatar-ixsmi-L.txt` is the same host's `ixsmi -L` listing. No test reads
   it; it documents the device-list format for reference.
+
+The deployment evidence in the pull request comes from the same node: sixteen
+cards in total, with cards 0-3 selected for the four-rank vLLM instance. The
+fixtures cover the whole inventory; the deployment used a subset.
