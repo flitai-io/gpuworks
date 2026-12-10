@@ -125,3 +125,84 @@ func TestModelsListsTheRoutedNamesWithoutReadingDeployments(t *testing.T) {
 		t.Errorf("models = %v, want them in name order so a poll reads the same list", ids)
 	}
 }
+
+// Each listed model carries what its own model row declares — the context
+// length and the input modalities an upstream gateway has to state to its
+// clients. A model that declares neither leaves both fields out rather than
+// reporting a zero it does not mean.
+func TestModelsListsTheFactsEachModelDeclares(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "proxy_models_facts"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	declared, err := st.UpsertModel(&store.Model{
+		Source: "huggingface", SourceID: "org/declared", Revision: "main", Name: "declared",
+		ContextLength: 524288, InputModalities: `["text","image"]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	undeclared, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/undeclared", Revision: "main", Name: "undeclared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := st.RegisterNode("facts-node", store.HashToken("node"), "facts-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []*store.Deployment{
+		{Name: "declared", ModelID: declared.ID, NodeID: node.ID, ServedName: "declared", Engine: "vllm", State: "active"},
+		{Name: "undeclared", ModelID: undeclared.ID, NodeID: node.ID, ServedName: "undeclared", Engine: "vllm", State: "active"},
+	} {
+		if _, err := createDeployment(st, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("models-facts", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(storeplane.New(st), storeNetworks(st), dialTestHub{}, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+	t.Cleanup(p.Close)
+	p.routes.rebuild()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	p.ModelsHandler()(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("models = %d", rec.Code)
+	}
+	var list struct {
+		Object string           `json:"object"`
+		Data   []map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]map[string]any{}
+	for _, entry := range list.Data {
+		id, _ := entry["id"].(string)
+		byID[id] = entry
+	}
+	got := byID["declared"]
+	if got == nil {
+		t.Fatalf("models = %s, want the declared name listed", rec.Body)
+	}
+	if length, ok := got["context_length"].(float64); !ok || int64(length) != 524288 {
+		t.Errorf("declared context_length = %v, want 524288", got["context_length"])
+	}
+	if modalities, ok := got["input_modalities"].([]any); !ok || len(modalities) != 2 || modalities[0] != "text" || modalities[1] != "image" {
+		t.Errorf("declared input_modalities = %v, want [text image]", got["input_modalities"])
+	}
+	quiet := byID["undeclared"]
+	if quiet == nil {
+		t.Fatalf("models = %s, want the undeclared name listed", rec.Body)
+	}
+	for _, field := range []string{"context_length", "input_modalities"} {
+		if value, present := quiet[field]; present {
+			t.Errorf("undeclared %s = %v, want the field left out", field, value)
+		}
+	}
+}

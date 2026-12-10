@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -485,11 +486,21 @@ func (r *routeTable) deployment(id uint) *routeDeployment {
 	return s.byID[id]
 }
 
-// servedNames are the served names of tenant in the current snapshot that
-// some deployment allow accepts routes under, each once, in name order. A
-// deployment the snapshot does not route (stopped, unreadable PD placement)
-// has none, and neither has another tenant's.
-func (r *routeTable) servedNames(tenant store.TenantID, allow func(deploymentID uint) bool) []string {
+// servedModel is a routed served name together with the model of the
+// deployment that made it listable. modelID is 0 when no deployment row is
+// reachable, which reads as "the model declares nothing".
+type servedModel struct {
+	name    string
+	modelID uint
+}
+
+// servedModels are the served names of tenant in the current snapshot that
+// some deployment allow accepts routes under, each once, in name order, with
+// the model of the deployment that made it listable. A deployment the
+// snapshot does not route (stopped, unreadable PD placement) has none, and
+// neither has another tenant's. A name several deployments share lists the
+// model of the first one allow accepts.
+func (r *routeTable) servedModels(tenant store.TenantID, allow func(deploymentID uint) bool) []servedModel {
 	if r == nil {
 		return nil
 	}
@@ -497,20 +508,25 @@ func (r *routeTable) servedNames(tenant store.TenantID, allow func(deploymentID 
 	if s == nil {
 		return nil
 	}
-	names := make([]string, 0, len(s.byName))
+	out := make([]servedModel, 0, len(s.byName))
 	for key, deps := range s.byName {
 		if key.name == "" || key.tenant != tenant {
 			continue
 		}
 		for _, d := range deps {
-			if allow(d.id) {
-				names = append(names, key.name)
-				break
+			if !allow(d.id) {
+				continue
 			}
+			var modelID uint
+			if d.dep != nil {
+				modelID = d.dep.ModelID
+			}
+			out = append(out, servedModel{name: key.name, modelID: modelID})
+			break
 		}
 	}
-	slices.Sort(names)
-	return names
+	slices.SortFunc(out, func(a, b servedModel) int { return strings.Compare(a.name, b.name) })
+	return out
 }
 
 // snapshot is tenant's deployments of served name in the current snapshot:
