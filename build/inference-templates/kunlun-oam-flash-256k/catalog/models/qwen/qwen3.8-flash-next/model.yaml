@@ -3,6 +3,64 @@ source: user
 display_title: Qwen3.8-Flash-Next
 input_modalities: [text, image, video]
 specs:
+- name: bf16-vllm-kunlun-oam-tp8-piecewise-r2
+  display_name_zh_cn: P800 OAM · 单机 8 卡 · 公开 r2 · BF16 分段图
+  display_name_en: P800 OAM · single-node TP8 · public r2 · BF16 piecewise graphs
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next
+        revision: de4b8e4d43b917e7706784d8bb445c9af86a3540
+  weight_bytes: 360000192888
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.runtime_driver != "docker":
+              return reject("requires Docker on the OAM node")
+          if gpu.nnodes != 1 or gpu.count != 8 or gpu.min_memory_gib < 95:
+              return reject("requires one node with eight 96 GiB P800 OAM cards")
+          if gpu.tensor_parallel not in [0, 8] or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires TP8, PP1 and DP1")
+          return {}
+  shm_bytes: 17179869184
+  start_timeout_sec: 900
+  entrypoint:
+  - /opt/vllm025-venv/bin/vllm
+  - serve
+  args:
+  - --tensor-parallel-size
+  - '8'
+  - --dtype
+  - bfloat16
+  - --gpu-memory-utilization
+  - '0.90'
+  - --max-model-len
+  - auto
+  - --distributed-executor-backend
+  - mp
+  - --no-enable-prefix-caching
+  - --compilation-config
+  - '{"mode":3,"backend":"eager","cudagraph_mode":"PIECEWISE","cudagraph_capture_sizes":[1,2],"splitting_ops":["vllm::unified_attention_with_output","vllm::unified_mla_attention_with_output","vllm::mamba_mixer2","vllm::mamba_mixer","vllm::short_conv","vllm::linear_attention","vllm::plamo2_mamba_mixer","vllm::qwen_gdn_attention_core","vllm::gdn_attention_core_xpu","vllm::olmo_hybrid_gdn_full_forward","vllm::kda_attention","vllm::sparse_attn_indexer","vllm::rocm_aiter_sparse_attn_indexer","vllm::deepseek_v4_attention","vllm::hpc_rope_norm_forward","vllm::unified_kv_cache_update","vllm::unified_mla_kv_cache_update","vllm::gdn_attention_core","vllm::qwen4_exp_qsa_with_output","vllm::qwen4_exp_ple_short_conv"],"pass_config":{"fuse_norm_quant":false,"fuse_act_quant":false}}'
+  - --cudagraph-metrics
+  env:
+    Q38_DISABLE_QSA: '1'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
 - &single_host
   name: kunlun-oam-tp8-dense-mtp3-256k
   display_name_zh_cn: P800 OAM · 单机八卡 · dense-mtp3 · 256K

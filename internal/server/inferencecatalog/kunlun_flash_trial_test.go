@@ -1,6 +1,7 @@
 package inferencecatalog
 
 import (
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/placement"
@@ -16,14 +17,21 @@ func TestFlashTrialsRequireEightCardsAcrossTheSelectedHosts(t *testing.T) {
 	}
 	for _, model := range pkg.Catalog.Models {
 		t.Run(model.ModelID, func(t *testing.T) {
-			if len(model.Specs) != 2 {
-				t.Fatal("expected single-host and two-host profiles")
+			wantSpecs := 2
+			if model.ModelID == "qwen/qwen3.8-flash-next" {
+				wantSpecs++ // also runs on the public single-host r2 image
 			}
-			for index, spec := range model.Specs {
+			if len(model.Specs) != wantSpecs {
+				t.Fatalf("got %d profiles, want %d", len(model.Specs), wantSpecs)
+			}
+			for _, spec := range model.Specs {
 				if spec.Placement == nil {
 					t.Fatal("profile missing placement", spec.Name)
 				}
-				hosts := index + 1
+				hosts := 1
+				if strings.HasSuffix(spec.Name, "-two-host") {
+					hosts = 2
+				}
 				for _, shape := range []struct{ cards, nodes, tp int }{
 					{8, 1, 8}, {8, 1, 0}, {4, 2, 8}, {4, 2, 0}, {8, 2, 8}, {4, 1, 8}, {4, 2, 4},
 				} {
