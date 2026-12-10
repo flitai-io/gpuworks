@@ -30,7 +30,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
    差异：
 
    1. **一条串行的发布路径。** 所有生产者都经 `Owner.publish(producer, change)`：在所有者的一把锁内核对生产者的围栏、复制当前快照、应用这一个生产者的字段、重算派生字段与序号、原子替换，再按上面的顺序关闭通道，然后放锁。不存在「读、改、写」分开的发布，所以一个生产者不会盖掉另一个生产者同时写的字段。锁内只做内存操作，不调用任何回调。
-   2. **时间派生的判断只在纯函数里由时刻、围栏与 `now` 算出。** `LeaderFresh`、`LeaderHeld`、资格确认是否接纳、余量与饥饿的窗口，在 `Ready`/`Decide`/`MemberAnswers` 里一律由快照里的时刻（`ObservedAt`、下面的 `ProofAdmitUntil` 等）、围栏与 `now` 比较得出。0109 决策 1 末段的让位围栏在这里保留：快照带 `StepDownFence`（本成员让位时记下的观察序号 n），纯函数里 `LeaderFresh` = `Leader != 0` ∧ `now - ObservedAt` 不超过新鲜期 ∧ ¬(`Leader == Self` ∧ `ObservationSeq` ≤ `StepDownFence`)。让位的发布不带新观察，`ObservedAt` 不变，但从这次发布起 `LeaderFresh` 与 `DatabaseRole` 都为假，`Decide` 立即以 `no_known_leader` 拒绝；序号大于 n 的观察再说本成员领导时才恢复。所有回答（`Decide`、`Ready`、`MemberAnswers` 的 `schedulable`、决策 4 的 507）都用纯函数算出的角色 `Role(s, now)` = `Leader == Self && LeaderFresh(s, now)`；快照里存的 `DatabaseRole` 与 `RoleEpoch` 只供边沿使用（订阅方、领导处理器、ADR 0147 决策 6），每次发布时由所有者按同一个函数在发布时刻算出，所以发布时两者一致，定时器晚到时只是边沿晚，回答不晚。所有者的定时器只负责在到期点发布一次，让 `Changed()` 与 `SessionsVersion` 产生边沿；定时器晚了，纯函数的回答照样正确，只是订阅方晚醒。
+   2. **时间派生的判断只在纯函数里由时刻、围栏与 `now` 算出。** `LeaderFresh`、`LeaderHeld`、资格确认是否接纳、余量与饥饿的窗口，在 `Ready`/`Decide`/`MemberAnswers` 里一律由快照里的时刻（`ObservedAt`、下面的 `ProofAdmitUntil` 等）、围栏与 `now` 比较得出。0109 决策 1 末段的让位围栏在这里保留：快照带 `StepDownFence`（本成员让位时记下的观察序号 n），纯函数里 `LeaderFresh` = `Leader != 0` ∧ `now - ObservedAt` 不超过新鲜期 ∧ ¬(`Leader == Self` ∧ `ObservationSeq` ≤ `StepDownFence`)。让位的发布不带新观察，`ObservedAt` 不变，但从这次发布起 `LeaderFresh` 与 `DatabaseRole` 都为假，`Decide` 立即以 `no_known_leader` 拒绝；序号大于 n 的观察再说本成员领导时才恢复；任期比当前快照更早的让位记录不设围栏（0109 决策 1 末段：它说的是一次已经过去的让位）。所有回答（`Decide`、`Ready`、`MemberAnswers` 的 `schedulable`、决策 4 的 507）都用纯函数算出的角色 `Role(s, now)` = `Leader == Self && LeaderFresh(s, now)`；快照里存的 `DatabaseRole` 与 `RoleEpoch` 只供边沿使用（订阅方、领导处理器、ADR 0147 决策 6），每次发布时由所有者按同一个函数在发布时刻算出，所以发布时两者一致，定时器晚到时只是边沿晚，回答不晚。所有者的定时器只负责在到期点发布一次，让 `Changed()` 与 `SessionsVersion` 产生边沿；定时器晚了，纯函数的回答照样正确，只是订阅方晚醒。
    3. **字段的生命期。** 快照的每个字段属于两类之一：进程（代际撤下再装上照常延续）或代际（属于某个业务代际，代际撤下时由所有者在同一次发布里清零，新代际从零开始）。增加与改变的字段，以及 ADR 0147 读的字段（字段名在两份 ADR 里相同）：
 
       | 字段 | 生命期 | 唯一生产者 | 相对 0109 决策 1 |
@@ -53,7 +53,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
       - 工作者每次状态变化时发布有效的接纳截止 `ProofAdmitUntil`（截止时刻，或按决策 11 承接到的 `unconfirmedDeadline`，今天的两处：`material_eligibility.go:189-194` 与 `:339-352` 的 `context.AfterFunc`）与承接截止 `ProofBridgeUntil`（后继续期在进行、且本成员最近被确认过时，取那次续期自己窗口的结束与「最近被确认」到期两者中较早的一个；否则为零）。`Decide` 在 `now` 早于两者之一时接纳；需要余量的授予只看 `ProofAdmitUntil`，与今天相同；`Ready` 的就绪余量（`proof_headroom`）同样只看 `ProofAdmitUntil`，承接期间 readyz 回 `proof_headroom`，与今天经 `eligibleForResult(readinessMargin)` 的结果相同。
       - 到期只有工作者自己的定时器：今天的 `armExpiry`（`material_eligibility_unanswered.go:90-115`）与续期 context 结束时的 `AfterFunc`（`material_eligibility.go:339-367`）就是工作者的协程，所有者不另设资格确认的到期定时器。`armExpiry` 到期时在工作者的锁内重新判定：承接延续时发布新的 `ProofBridgeUntil` 并重新定时，不延续时发布关闭。续期 context 提前结束时，`AfterFunc` 先同步发布关闭的接纳，再把回调排进失效协程，所以 `Decide` 与今天的读方一样立即不再接纳，不等到 `ProofBridgeUntil`。
       - 失效回调（`closeBusinessAdmission` → 宽限期或 `BeginStop` → 阶段锁）在工作者自己的一个失效协程上依次执行，不在所有者的发布路径上，也不在任何调用方的协程上。合并排队中的失效时保留最强的原因：`closeProofCanceled`、`closeProofContextEnd`（走 `BeginStop`）强于 `closeProofExpired`（走宽限期，`closed_business_owner.go:67-71`），过期不会盖掉一次要停止的关闭。阶段锁被占住时只推迟这个协程，其他生产者的发布与 readyz 都不等它。
-      - `eligibleForResult` 改为无副作用：只按工作者的状态与 `now` 给出判定，不关闭接纳，不调用回调。`Eligible()` 的调用方不只是读方（激活 `member_business_activation_dqlite.go`、`member_business_stage_dqlite.go:24`、`joined_closed.go:353`、`closed_business_grace.go:203`、`business_gate_reopen.go:51`、`member_service_http.go:91`、工作者循环 `material_eligibility.go:546`），它们照常调用，得到同样的回答而不再触发失效；签名不变，这些调用方的代码不改。readyz、闸门等读方改读快照。
+      - `eligibleForResult` 改为无副作用：只按工作者的状态与 `now` 给出判定，不关闭接纳，不调用回调。唯一保留的是 `wakePeerRecheck`（`material_eligibility.go:207`，它唯一的调用方）：非阻塞地唤醒后台的对等方复查再看一次时钟，不改状态，不调用回调，所以保留；`material_peer_recheck_test.go` 的三个用例（`TestInFlightRenewalAsksThePeers`、`TestInFlightRenewalClosesWhenThePeersAreSilent`、`TestInFlightRenewalStopsOneWindowAfterThePeersLastAnswered`）依赖这次唤醒，期望不变。`ProofBridgeUntil` 取决于 `contactAt`（「最近被确认」），`recheckPeers` 在多数回答时推进它（`material_peer_recheck.go:83`），所以这里也是一个发布点：推进 `contactAt` 之后工作者重新发布 `ProofBridgeUntil`，`Decide` 不会按旧值在承接中途关闭。`Eligible()` 的调用方不只是读方（激活 `member_business_activation_dqlite.go`、`member_business_stage_dqlite.go:24`、`joined_closed.go:353`、`closed_business_grace.go:203`、`business_gate_reopen.go:51`、`member_service_http.go:91`、工作者循环 `material_eligibility.go:546`），它们照常调用，得到同样的回答而不再触发失效；签名不变，这些调用方的代码不改。readyz、闸门等读方改读快照。
    5. **转发器原有的每代际副作用改为本代际的订阅方。** 观察移到进程之后，今天观察循环里每次成功观察顺带做的事（`member_forward.go:460-500`）不跟着移到进程，由本代际订阅（订阅的 context 是代际的，代际撤下时结束）：
       - 每次成功观察调用本代际的 `hold.reconsider("leader_observed")`。订阅方在 `Superseded()` 上醒来，但 `Superseded()` 在任何发布时都关闭（资格确认、余量的发布也算），所以先比较 `ObservationSeq`：比上一次处理的大才算一次新的成功观察；
       - 同样只在新的成功观察上，若 `Leader` 不是本成员且本代际的 hub 还有会话，结束这些会话（今天的 `f.sessions()`/`f.drop()`）；0110 的领导处理器与 hub 兜底落地后由它们取代，在那之前保留这一条电平式规则；
@@ -66,8 +66,8 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
    3. **带令牌的 healthz（`probe_member`）不为鉴权或作答等集群；会话照旧从权威存储读。** 这一类请求由它自己的鉴权器处理，不是共用的 `managementAuth` 里的一个分支，别的路由走不到它。处理顺序：
       1. 闸门不接纳业务时，按 0109 决策 4 的补充回这个状态的关闭拒绝，**立即**回，不等重新开放（去掉 0109 决策 4 的「一处时序差」）。这与今天相同，在鉴权之前。
       2. 格式不对的凭据（不是平台令牌的格式，cookie 长度不是 64，bearer 在本地验签失败，`api/auth.go:166-182`）直接按今天的 401 拒绝，不发起任何核对。
-      3. **平台令牌**在 store 现有的平台令牌缓存里（`platformTokenCacheTTL`，1 分钟，ADR 0041 决策 7、ADR 0085 决策 7、ADR 0100 决策 7 已接受这一跨成员的时长）：按缓存的令牌与所属用户鉴权，用时再核对令牌的到期、范围（`tokensWithinScope`）、所属账号的停用与锁定（与今天缓存命中时相同），按快照作答（`schedulable` 取算出的角色 `Role(s, now)`，不问数据库）。这一路径不在请求里写 `last_used_at`：到期该写时交给一个后台写入，每个令牌同一时刻最多一个，正在写时跳过（`store/platform_tokens.go:230-234` 今天在 `context.Background()` 上同步写）。缓存由本成员上任何一次成功的令牌核对填入，不是只由探测填入。没有新的缓存，也没有新的例外。
-      4. **会话**，以及缓存里没有的平台令牌：只在 `Ready(s, now)` 为真且 `LeaderFresh` 时做权威核对，用 ADR 0147 决策 10.1 的只读会话核对（或平台令牌的核对，不拿写入名额，以 0147 的 W 为限），在单独的协程上做。同一凭据同一时刻最多一个；整个进程同时最多 4 个，满了就按前提不成立处理。核对协程自己的 context 在 W 时结束，已经发给 leader 的那条只读语句也随之结束（截断只读核对没有副作用）；即使一条语句停在失去多数的旧 leader 上不返回，占住的也只是这 4 个名额之一，名额满时探测立即得到拒绝，不等。请求最多等 H（决策 14 的保持时间）。没等到、前提不成立或名额已满时立即回快照此刻的拒绝：503，`X-Gpuworks-Refusal` 带 `Decide` 此刻给鉴权这一类的代码（例如 `stateLeaderUnknown` 中 readyz 仍是 200，而这里是 `no_known_leader`），不带摘要。被放弃的核对稍后成功时，平台令牌照常进 store 的缓存，会话不缓存。这个回答透露的不比不带令牌的 readyz 多。
+      3. **平台令牌**在 store 现有的平台令牌缓存里（`platformTokenCacheTTL`，1 分钟，ADR 0041 决策 7、ADR 0085 决策 7、ADR 0100 决策 7 已接受这一跨成员的时长）：按缓存的令牌与所属用户鉴权，用时再核对令牌的到期、范围（`tokensWithinScope`）、所属账号的停用与锁定（与今天缓存命中时相同），按快照作答（`schedulable` 取算出的角色 `Role(s, now)`，不问数据库）。这一路径不在请求里写 `last_used_at`：到期该写时交给一个后台写入，以 W 为截止，每个令牌同一时刻最多一个、整个进程最多 2 个，正在写或名额已满时跳过这一次（`store/platform_tokens.go:230-234` 今天在 `context.Background()` 上同步写）。缓存由本成员上任何一次成功的令牌核对填入，不是只由探测填入。没有新的缓存，也没有新的例外。
+      4. **会话**，以及缓存里没有的平台令牌：只在 `Ready(s, now)` 为真且 `LeaderFresh` 时做权威核对，用 ADR 0147 决策 10.1 的只读会话核对（或平台令牌的核对，不拿写入名额），在单独的协程上做，这个协程自己的 context 以 W 为截止。同一凭据同一时刻最多一个；整个进程同时最多 2 个，少于业务库的 4 个连接（`database_process_linux.go:126`），满了就按前提不成立处理：长度合格的随机 cookie 能通过格式检查，名额不少于连接数时，一个卡住的 leader 会让这些核对占满全部连接。核对协程的 context 在 W 时结束，已经发给 leader 的那条只读语句也随之结束（截断只读核对没有副作用）；即使一条语句停在失去多数的旧 leader 上不返回，占住的也只是这 2 个名额之一，名额满时探测立即得到拒绝，不等。请求最多等 H（决策 14 的保持时间）。没等到、前提不成立或名额已满时立即回快照此刻的拒绝：503，`X-Gpuworks-Refusal` 带 `Decide` 此刻给鉴权这一类的代码（例如 `stateLeaderUnknown` 中 readyz 仍是 200，而这里是 `no_known_leader`），不带摘要。被放弃的核对稍后成功时，平台令牌照常进 store 的缓存，会话不缓存。这个回答透露的不比不带令牌的 readyz 多。
       5. 鉴权成功后按快照作答。正文里的节点数与 agent 会话数（`healthCounts`，今天每次以 1 s 为限读一次 `CountNodesContext`，`api/nodes_core.go:28,59-66`）只在 `Ready && LeaderFresh` 时读；否则省略这两个字段（它们本来就是可选的，读不到时今天也省略），少数派成员上的探测不为它多等 1 s。
 
       所以少数派成员上：用平台令牌、且令牌在本成员上 1 分钟内核对过（每隔几秒探测一次的监控总是如此）的探测在 1 s 内得到带成员状态的摘要（`business_ready`、`entry_candidate` 为 false）；用会话 cookie 的探测与冷令牌最多等 H 后得到带码的 503（GWKS-963）。少数派成员上，会话核对仍是一次要到达 leader 的复制库读，0147 只保证它在 W 时以 `CLUSTER_*` 拒绝结束，所以成员状态的回答靠令牌缓存与快照，不靠这次读：请求等的是 H，不是 W。监控与 `gpuworks status` 这类必须在少数派成员上得到回答的探测用平台令牌，运维文档（`docs/reference/api.md` 的 healthz 一节）随实施写明。会话按请求读库、在所有成员上立即失效（ADR 0085 决策 7、ADR 0100 决策 7、`docs/reference/api.md:300`）不变。
@@ -140,7 +140,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 - leader 观察从每代际一个、加每次带令牌 healthz 与每次调度事务各一次 `FindLeader`（`LocalSchedulingLeader` → `db.Leader` → `client.FindLeader`，`store/runtime_dqlite.go:248-251`，`cluster/database_process_linux.go:163-170`），变为每个进程一个（500 ms）；请求路径上不再有 `FindLeader`。调度事务的提前拒绝改读 `DatabaseRole` 之后，失去领导之后最多晚一个新鲜期才生效；它只是提示，`BeginSchedulingLeadership` 现场查询，是围栏。
 - 新增的周期性工作与节点数、请求数无关：每成员每 1 s 读两条 cgroup 路径上每一级的 `cpu.stat`（通常 3–5 级），每 10 s 一次 `statfs`，leader 每 30 s 问每个投票成员一次。
 - 每个业务请求在最外层多一个 context 值（接纳时刻，决策 2.4），网关也在其中；替换掉的是每请求对资格确认与观察的读取。
-- `probe_member` 不新增缓存：平台令牌用 store 现有的缓存；核对的协程整个进程最多 4 个。
+- `probe_member` 不新增缓存：平台令牌用 store 现有的缓存；核对的协程整个进程最多 2 个，少于业务库的 4 个连接。
 - 代价：用会话 cookie 的探测在少数派成员上只得到带码的 503；server 不再写 core；不设配额的 CPU 争用不触发交接。
 
 ## 验证
@@ -154,7 +154,7 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
   - 本代际的订阅方只在 `ObservationSeq` 前进时动作：资格确认、余量的发布不触发会话结束与 `hold.reconsider`；
   - 撤下代际之后所有「代际」字段为零，观察、`ObservationSeq` 与 `SessionsVersion` 保留；新代际的会话在「别的成员领导」的观察上被结束，上一代际的订阅方不再被调用；「business follows a new database leader」一行的字段与今天相同。
 - **资格确认**（不带标签）：慢续期跨过截止时刻时照常接纳，经 `Decide` 与经 `armExpiry` 两条路径都是；续期 context 提前结束时 `AfterFunc` 先发布关闭，`Decide` 在回调执行之前就已拒绝；续期 context 结束后关闭；`Eligible()` 被激活、宽限期、闸门重新开放等调用方调用时不关闭接纳、不调用回调；排队中的「过期」与「context 结束」合并后执行的是 `BeginStop` 一路；阶段锁被占住时 readyz 在 50 ms 内回答，其他生产者的发布不被推迟；承接期间 `Ready` 回 `proof_headroom` 而 `Decide` 接纳。
-- **`probe_member`**（不带标签）：平台令牌缓存命中时不做任何 I/O 作答，到期该写的 `last_used_at` 不在请求里写；会话在任何状态下都不从缓存作答；格式不对的凭据不发起核对；同一凭据最多一个核对、整个进程最多 4 个，满了立即回拒绝；冷凭据在前提不成立时立即回 `Decide` 给鉴权类的代码，在核对挂住时 H 后回拒绝；`Ready && LeaderFresh` 不成立时不读节点数；鉴权器只挂在 `probe_member` 一类上（按路径类表逐行断言）。
+- **`probe_member`**（不带标签）：平台令牌缓存命中时不做任何 I/O 作答，到期该写的 `last_used_at` 不在请求里写；会话在任何状态下都不从缓存作答；格式不对的凭据不发起核对；同一凭据最多一个核对、整个进程最多 2 个，满了立即回拒绝；后台的 `last_used_at` 写入以 W 为截止、最多 2 个；冷凭据在前提不成立时立即回 `Decide` 给鉴权类的代码，在核对挂住时 H 后回拒绝；`Ready && LeaderFresh` 不成立时不读节点数；鉴权器只挂在 `probe_member` 一类上（按路径类表逐行断言）。
 - **外层链契约测试**（带标签）：readyz、闸门、healthz、转发由同一组快照驱动，逐格断言状态码、`X-Gpuworks-Refusal`、`Retry-After` 与正文；加 `Routed && !RouteServing` 一行。
 - **带真实辅助程序的用例**（带标签，先在 master 上失败）：
   - 真实少数派成员：1 分钟内用过的平台令牌在 1 s 内得到摘要；会话 cookie 与冷令牌在 H 内得到带码的 503（GWKS-963）；
@@ -162,8 +162,10 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
   - 激活时通道还没开始服务：重新开放不在第一次计数探测之前结束；`Serve` 失败时本代际结束并重建（GWKS-971）；
   - GWKS-906 的场景（停掉两个成员）：失去多数之后超过决策 14 效果表的上界、再加上那时进行中的写的时长（决策 14 原文），readyz 不再回 200；一次 `Known` 来回翻转不关闭任何到 leader 的连接；
   - 三个辅助程序的循环同时卡顿到档位容忍的上限：至少两个成员的 readyz 保持 200（0106 决策 2）；
-  - 在 leader 存储上注入延迟（GWKS-1029 的形状），按 ADR 0147 的边界断言已认证的日志检索。
-- **单元**：关闭前接纳的请求完成不结束拒绝的连续段（GWKS-897）；成为 leader 时立即轮询一次 `PeerHeadroom`，本身为 `critical` 的新 leader 不因空的 `PeerHeadroom` 回 507 等满 30 s；余量采样（注入 `statfs` 与快照文件）的级别与滞回；饥饿采样（注入 cgroup 文件）：配额设在祖先一级、多级取最坏、没有配额的层级跳过、v1 路径经 mountinfo、读不到时只记一次；交接者：三个触发、同一间隔内两个触发、维护阶段、较旧版本的对等方（缺字段不选）、饥饿时用缓存的回答、三种结果与 `trigger` 参数；507 在无法尝试（间隔已用、维护阶段）时照样生效、对等方恢复 `ok` 后立即结束；`RLIMIT_CORE` 在三条拉起路径的子进程 `/proc/<pid>/limits` 读回软限制为 0、硬限制不变。
+  - 在 leader 存储上注入延迟（GWKS-1029 的形状），按 ADR 0147 的边界断言已认证的日志检索；
+  - leader 卡住时，大量格式合格的随机 cookie 打到 `probe_member`：同时进行的核对不超过 2 个，同一时刻的业务读仍能取到连接；
+  - `RLIMIT_CORE`：运行时、`runHelper`、隔离节点三条拉起路径的子进程 `/proc/<pid>/limits` 读回软限制为 0、硬限制不变。
+- **单元**：关闭前接纳的请求完成不结束拒绝的连续段（GWKS-897）；成为 leader 时立即轮询一次 `PeerHeadroom`，本身为 `critical` 的新 leader 不因空的 `PeerHeadroom` 回 507 等满 30 s；余量采样（注入 `statfs` 与快照文件）的级别与滞回；饥饿采样（注入 cgroup 文件）：配额设在祖先一级、多级取最坏、没有配额的层级跳过、v1 路径经 mountinfo、读不到时只记一次；交接者：三个触发、同一间隔内两个触发、维护阶段、较旧版本的对等方（缺字段不选）、饥饿时用缓存的回答、三种结果与 `trigger` 参数；507 在无法尝试（间隔已用、维护阶段）时照样生效、对等方恢复 `ok` 后立即结束。
 - **规模**：决策 2.4 改动了每请求路径，用 `GPUWORKS_FLEET_NODES=200` 在改动前后各跑一次 `TestFleetGatewayLoadAcrossProcesses`，对比 server 的 CPU 秒数。
 - **预期的改动**（「改代码或数据，不改校验」只允许随有名字的决策改变期望）：
   - `member_chain_contract_table_test.go` 中 `stateLeaderUnknown` 的 `member healthz` 与 `member healthz, gzip` 两格：随决策 2.3 按凭据分成两个状态，平台令牌已在缓存里时仍是 `memberHealth(1, true)`（不带节点数，因为 `LeaderFresh` 为假），会话与冷令牌时是 `notReady(refusalNoKnownLeader)`；同一行的 `readyz: ready(1)` 与 `:483-487` 的缺口项不变（readyz 规则不变）。
