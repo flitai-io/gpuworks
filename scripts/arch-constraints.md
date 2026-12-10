@@ -2094,6 +2094,21 @@ grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(
 2026-12-09 收紧（GWKS-453 管理入口）：计数加上数据库节点的 `Weigh(ctx, …)`（设成员权重，决定 leader 先降级哪个投票成员），它只由 `MembershipChange` 的更换调用；值仍为 0。
 
 
+### memberstate_deps（硬检查，非预算行，2026-12-10）
+
+意图：`internal/server/memberstate` 是一个成员进程的状态快照、它的所有者，以及就绪、业务准入与成员应答的纯函数
+（[ADR 0109](../docs/adr/0109-member-serving-state.md) 决策 1、[ADR 0146](../docs/adr/0146-one-serving-snapshot-per-member.md) 决策 1）。
+它不认识产品码与监听器配置，只依赖标准库与 `internal/server/cluster/storagetier`；app 把它的拒绝映射成拒绝代码与产品码。
+`check_architecture.sh` 列出这个包的直接导入，第一段带点的路径（标准库以外）除 `storagetier` 之外一律 FAIL：
+
+```sh
+go list -e -f '{{join .Imports "\n"}}' ./internal/server/memberstate \
+  | grep -E '^[^/]*\.' | grep -vxF 'gpuworks.ai/gpuworks/internal/server/cluster/storagetier'
+```
+
+输出应为空；包不存在或解析失败（没有任何导入）同样 FAIL。这是新的检查，不是预算，也不是放宽。
+
+
 ### ADR 0067 guards（初值均为 0）
 
 意图：失败、拒绝与检查结果以「码 + 参数」表达，不以英文散文表达，也不让下游再去解析散文

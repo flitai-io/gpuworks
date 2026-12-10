@@ -1451,6 +1451,22 @@ elif [ -n "$featuregate_deps" ]; then
 else
   echo "  ok: featuregate depends only on messages"
 fi
+# The member state snapshot answers readiness, admission and the member's own
+# report as pure functions (ADR 0109 decision 1, ADR 0146 decision 1): it
+# depends on the standard library and storagetier, nothing else.
+memberstate_imports=$(pkg_imports ./internal/server/memberstate)
+memberstate_deps=$(printf '%s\n' "$memberstate_imports" | grep -E '^[^/]*\.' \
+  | grep -vxF 'gpuworks.ai/gpuworks/internal/server/cluster/storagetier' || true)
+if [ -z "$memberstate_imports" ]; then
+  echo "  FAIL: memberstate has no imports to check (package missing or broken)" >&2
+  failures=$((failures + 1))
+elif [ -n "$memberstate_deps" ]; then
+  echo "  FAIL: memberstate depends only on the standard library and storagetier" >&2
+  echo "$memberstate_deps" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: memberstate depends only on the standard library and storagetier"
+fi
 # Site rule grammar is a pure leaf beside pullref: store and planning share it.
 sourceurl_deps=$(pkg_imports ./internal/server/sourceurl | grep 'gpuworks/' || true)
 if [ -n "$sourceurl_deps" ]; then
