@@ -156,9 +156,7 @@
         "corex"
       ],
       "runtimes": [
-        "docker",
-        "nerdctl",
-        "kube"
+        "docker"
       ],
       "features": []
     }

@@ -6,9 +6,9 @@ const iluvatarRuntimeDevice = "/dev/itrctl"
 
 // iluvatarVendor is Iluvatar Corex (天数智芯). PCI identity measured
 // 2026-12-07 on this host: MR-V100 1e3e:0002 class 0x1200 bound to iluvatar
-// (16 cards, ixsmi 5.0.0). Workloads run on docker, nerdctl and kube with
-// explicitly selected cards; the image's Corex user space needs the host's
-// libcuda and libixml, which the injection mounts.
+// (16 cards, ixsmi 5.0.0). Workloads run on docker with explicitly selected
+// cards; the image's Corex user space needs the host's libcuda and libixml,
+// which the injection mounts.
 var iluvatarVendor = vendorSpec{
 	id:           VendorIluvatar,
 	brand:        "Iluvatar",
@@ -30,7 +30,7 @@ var iluvatarVendor = vendorSpec{
 		{Device: 0x0002, Name: "MR-V100", Provenance: "ixsmi on this host, 2026-12-07: all sixteen cards it serves"},
 	},
 
-	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeKube},
+	runtimes:        []string{RuntimeDocker},
 	hostOS:          "linux",
 	hostArch:        "amd64",
 	explicitDevices: true,

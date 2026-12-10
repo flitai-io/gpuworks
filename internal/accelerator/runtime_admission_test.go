@@ -22,7 +22,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 		{VendorHygon, linux, containers},
 		{VendorKunlunxin, linux, []string{"docker", "nerdctl", "kube"}},
 		{VendorApple, mac, []string{"host"}},
-		{VendorIluvatar, linux, []string{"docker", "nerdctl", "kube"}},
+		{VendorIluvatar, linux, []string{"docker"}},
 	} {
 		for _, driver := range Runtimes() {
 			host := tc.host

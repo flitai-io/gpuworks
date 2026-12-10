@@ -12,7 +12,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	agentruntime "gpuworks.ai/gpuworks/internal/agent/runtime"
-	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 func readIluvatarFixture(t *testing.T, name string) string {
@@ -176,8 +175,15 @@ func (h *fakeIluvatarHost) prober() *IluvatarProber {
 // probe sees them.
 func useIxsmi(t *testing.T) {
 	t.Helper()
+	useIxsmiListing(t, filepath.Join(wd(t), "testdata", "iluvatar-query-gpu-info.csv"))
+}
+
+// useIxsmiListing points PATH at an ixsmi that lists the given file, so a test
+// can change what the driver reports between probe and grant.
+func useIxsmiListing(t *testing.T, listing string) {
+	t.Helper()
 	bin := t.TempDir()
-	script := "#!/bin/sh\ncase \"$1\" in\n--query-gpu=index,name,uuid*) /bin/cat " + filepath.Join(wd(t), "testdata", "iluvatar-query-gpu-info.csv") + " ;;\n*) exit 2 ;;\nesac\n"
+	script := "#!/bin/sh\ncase \"$1\" in\n--query-gpu=index,name,uuid*) /bin/cat " + listing + " ;;\n*) exit 2 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "ixsmi"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -226,20 +232,18 @@ func TestIluvatarGrantsSelectedCardsWithTheRuntimeDevices(t *testing.T) {
 	}
 }
 
-// Docker, nerdctl and kube pass only the selected nodes, so Corex numbers them
-// in host order from zero; the selection must name those container numbers.
-func TestIluvatarContainerDriversNameCompactIndexes(t *testing.T) {
+// Docker passes only the selected nodes, so Corex numbers them in host order
+// from zero; the selection must name those container numbers.
+func TestIluvatarDockerNamesCompactIndexes(t *testing.T) {
 	useIxsmi(t)
 	h := newFakeIluvatarHost(t)
 	p := h.prober()
-	for _, driver := range []string{accelerator.RuntimeDocker, accelerator.RuntimeNerdctl, accelerator.RuntimeKube} {
-		inj := p.RuntimeInjectionForDriver([]int{4, 5, 6, 7}, agentruntime.TargetNamed(driver))
-		if inj.UnsupportedReason != "" {
-			t.Fatalf("%s: refused: %s", driver, inj.UnsupportedReason)
-		}
-		if got := inj.Env[accelerator.EnvCUDAVisibleDevices]; got != "0,1,2,3" {
-			t.Fatalf("%s: CUDA_VISIBLE_DEVICES = %q, want 0,1,2,3", driver, got)
-		}
+	inj := p.RuntimeInjectionForDriver([]int{4, 5, 6, 7}, agentruntime.TargetNamed(accelerator.RuntimeDocker))
+	if inj.UnsupportedReason != "" {
+		t.Fatalf("docker: refused: %s", inj.UnsupportedReason)
+	}
+	if got := inj.Env[accelerator.EnvCUDAVisibleDevices]; got != "0,1,2,3" {
+		t.Fatalf("docker: CUDA_VISIBLE_DEVICES = %q, want 0,1,2,3", got)
 	}
 }
 
@@ -270,10 +274,6 @@ func TestIluvatarRefusesAnUnverifiableGrant(t *testing.T) {
 			h.missingLibraries[iluvatarPlatformLibrary] = true
 			return []int{0}
 		},
-		"a card that changed since probe": func(_ *fakeIluvatarHost, p *IluvatarProber) []int {
-			p.seen.publish([]proto.GPUInfo{{Index: 0, UUID: "GPU-stale", PCIeBDF: "0000:1b:00.0"}})
-			return []int{0}
-		},
 	}
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -291,13 +291,50 @@ func TestIluvatarRefusesAnUnverifiableGrant(t *testing.T) {
 	}
 }
 
+// A card that was replaced after probe is a different card, even at the same
+// index: the grant names only what the probe saw.
+func TestIluvatarRefusesACardThatChangedSinceProbe(t *testing.T) {
+	listing := filepath.Join(t.TempDir(), "ixsmi.csv")
+	raw := readIluvatarFixture(t, "iluvatar-query-gpu-info.csv")
+	if err := os.WriteFile(listing, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	useIxsmiListing(t, listing)
+
+	h := newFakeIluvatarHost(t)
+	p := h.prober()
+	if _, err := p.Probe(context.Background()); err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+
+	swapped := strings.Replace(raw,
+		"GPU-6dafae55-b361-5d63-8c98-5a9eab85580b, 00000000:1B:00.0",
+		"GPU-00000000-0000-5000-8000-000000000000, 00000000:21:00.0", 1)
+	if swapped == raw {
+		t.Fatal("fixture card 0 not found")
+	}
+	if err := os.WriteFile(listing, []byte(swapped), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	inj := p.RuntimeInjectionForDriver([]int{0}, agentruntime.TargetNamed(accelerator.RuntimeDocker))
+	if inj.UnsupportedReason == "" || len(inj.Grant.Devices) != 0 {
+		t.Fatalf("a card that changed since probe was granted: %+v", inj)
+	}
+	if inj := p.RuntimeInjectionForDriver([]int{1}, agentruntime.TargetNamed(accelerator.RuntimeDocker)); inj.UnsupportedReason != "" {
+		t.Fatalf("an unchanged card was refused: %s", inj.UnsupportedReason)
+	}
+}
+
 // A runtime Iluvatar cards are not declared for gets nothing, whatever it asks.
 func TestIluvatarRefusesARuntimeItDoesNotDeclare(t *testing.T) {
 	useIxsmi(t)
-	h := newFakeIluvatarHost(t)
-	inj := h.prober().RuntimeInjectionForDriver([]int{0}, agentruntime.TargetNamed("udocker"))
-	if inj.UnsupportedReason == "" || len(inj.Grant.Devices) != 0 {
-		t.Fatalf("udocker was granted Iluvatar cards: %+v", inj)
+	for _, name := range []string{accelerator.RuntimeNerdctl, accelerator.RuntimeKube, "udocker"} {
+		h := newFakeIluvatarHost(t)
+		inj := h.prober().RuntimeInjectionForDriver([]int{0}, agentruntime.TargetNamed(name))
+		if inj.UnsupportedReason == "" || len(inj.Grant.Devices) != 0 {
+			t.Fatalf("%s was granted Iluvatar cards: %+v", name, inj)
+		}
 	}
 }
 

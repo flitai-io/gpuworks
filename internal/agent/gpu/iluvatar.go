@@ -108,10 +108,10 @@ func (p *IluvatarProber) RuntimeInjection(indexes []int) RuntimeInjection {
 	return p.RuntimeInjectionForDriver(indexes, agentruntime.Target{})
 }
 
-// RuntimeInjectionForDriver implements DriverAwareInjector. Docker, nerdctl and
-// kube pass only the selected cards' nodes, so Corex numbers them 0..N-1 in
-// the container and CUDA_VISIBLE_DEVICES must name those positions. A runtime
-// that sees the host's whole /dev keeps the host's own numbers.
+// RuntimeInjectionForDriver implements DriverAwareInjector. Docker passes only
+// the selected cards' nodes, so Corex numbers them 0..N-1 in the container and
+// CUDA_VISIBLE_DEVICES must name those positions. A runtime that sees the
+// host's whole /dev keeps the host's own numbers.
 //
 // Every selected card must still be the one the probe saw, its node must be
 // the character device the driver maps to that card, and the runtime control
