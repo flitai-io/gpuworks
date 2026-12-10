@@ -11,9 +11,9 @@ ADR 0109 decisions 1–4 say: one owner per member process produces one immutabl
 - **The expiry of a material proof is discovered and handled by whoever reads it.** When `eligibleForResult` is called past the deadline by the first request that reads it (readyz included), it runs the invalidation callback synchronously on that request's goroutine (`material_eligibility.go:196-201,223-231`), and the callback takes the business generation's phase lock (`closed_business_generation.go:54`). So readyz's answer path can wait for a lock; one readyz also takes the proof's lock up to four times.
 - **"The member route is in use" is judged from a field set on a goroutine.** `routeReadyForReopening` answers true when `!f.routed()` (`cluster_upgrade_hold.go:327-330`); `routed()` requires `f.server != nil`, which is set in `ServeMemberSessions`, run on a goroutine (`cluster_session_route.go:87-91`, `member_forward.go:195-211`); activation judges the reopening at the same moment through `setBusinessHandler` → `noteOpen` (`member_business_activation_dqlite.go:93`). Before the route serves, a reopening can end without a single probe (GWKS-971); in the same window `forwardTarget` tells a member that does not lead to serve the request itself (`member_forward.go:413-415`).
 - **A run of refusals is ended by any request that completes.** `serving` calls `served()` when a request enters the business handler, `relayedAnswer` when the leader's answer arrives (`business_refusal.go:170-178`, `cluster_upgrade_hold.go:358-361`), without looking at when the request was admitted; when a request admitted before the close completes, the log says "business served again after refusals" and refusals go on (GWKS-897).
-- **How long a member waits on the cluster for one business request is unbounded.** The business listener has no write timeout, there is no `TimeoutHandler`, and the request's context has no deadline (the only `WriteTimeout` in the repository is the enrollment listener's, `app/enrollment_server.go:222`). Apart from the gate's 3 s, a request waits in these places bounded only by its context: the one slot of writer admission (`cluster/transaction_connector_linux.go:63-103`, held through COMMIT); the 4 connections of `database/sql` (`database_process_linux.go:126`); the leader search when connecting (the wrapper abandons the client call only on a stop cut; when the caller's own context ends it still waits for the client to return, `transaction_connector_linux.go:158-176`; the client's backoff between attempts ignores the context); the answers to BEGIN and statements. A paused database helper is not seen by the 3 s liveness limit of SQL connections (ADR 0109 decision 18), since the kernel keeps acknowledging (GWKS-927, first path); after a kill -9 of the leader, requests on the newly elected leader still search for a leader at the client's backoff pace (GWKS-927, second path).
-- **Every authenticated request queues behind writer admission.** `ManagementSessionByHash` goes through `s.reader()`, which on the replicated store is `db` (`store/store.go:171-176`, `store/replicated.go:87`); the queued pool takes the writer slot for every transaction first (`store/replicated_writer.go:29-33` → `cluster/writer_admission.go:15-30`), read-only ones too; it takes no context and runs on `context.Background()` (`store/session.go:64-75`). So requests that only read member-local databases, such as log search and metric queries, also wait behind one slow BEGIN (GWKS-1029, GWKS-931 is of the same kind).
-- **Cluster wait errors have no common answer.** `writeErr` maps only `ErrBusinessWritesClosed`, `ErrStaleSchedulingGeneration` and checkpoint busy to 503, with the generic code and without `X-Gpuworks-Refusal` or `Retry-After` (`api/responses.go:42-75`); a context timeout, no leader and a lost connection get whatever status each handler chooses. The settings write has its own 4 s budget (`api/settings_write_retry.go:24-45`); when the first attempt already times out it returns `DeadlineExceeded`, which `settingsStoreErrorStatus` does not treat as a lost connection, so the answer is 500 and the cause is logged only at Debug (`settings_read_retry.go:85-99`, `settings_error_diagnostic.go:14`) (GWKS-899).
+- **How long a member waits on the cluster for one business request is unbounded.** The business listener has no write timeout, there is no `TimeoutHandler`, and the request's context has no deadline (the only `WriteTimeout` in the repository is the enrollment listener's, `app/enrollment_server.go:222`). Apart from the gate's 3 s, a request waits in these places bounded only by its context: the one slot of writer admission (`cluster/transaction_connector_linux.go:63-103`, held through COMMIT); the 4 connections of `database/sql` (`database_process_linux.go:126`); the leader search when connecting (the wrapper abandons the client call only on a stop cut; when the caller's own context ends it still waits for the client to return, `transaction_connector_linux.go:158-176`; the client's backoff between attempts ignores the context); the answers to BEGIN and statements. A paused database helper is not seen by the 3 s liveness limit of SQL connections (ADR 0109 decision 18), since the kernel keeps acknowledging (GWKS-927, first path); after a kill -9 of the leader, requests on the newly elected leader still search for a leader at the client's backoff pace (GWKS-927, second path). Handled by ADR 0147.
+- **Every authenticated request queues behind writer admission.** `ManagementSessionByHash` goes through `s.reader()`, which on the replicated store is `db` (`store/store.go:171-176`, `store/replicated.go:87`); the queued pool takes the writer slot for every transaction first (`store/replicated_writer.go:29-33` → `cluster/writer_admission.go:15-30`), read-only ones too; it takes no context and runs on `context.Background()` (`store/session.go:64-75`). So requests that only read member-local databases, such as log search and metric queries, also wait behind one slow BEGIN (GWKS-1029, GWKS-931 is of the same kind). Handled by ADR 0147.
+- **Cluster wait errors have no common answer.** `writeErr` maps only `ErrBusinessWritesClosed`, `ErrStaleSchedulingGeneration` and checkpoint busy to 503, with the generic code and without `X-Gpuworks-Refusal` or `Retry-After` (`api/responses.go:42-75`); a context timeout, no leader and a lost connection get whatever status each handler chooses. The settings write has its own 4 s budget (`api/settings_write_retry.go:24-45`); when the first attempt already times out it returns `DeadlineExceeded`, which `settingsStoreErrorStatus` does not treat as a lost connection, so the answer is 500 and the cause is logged only at Debug (`settings_read_retry.go:85-99`, `settings_error_diagnostic.go:14`) (GWKS-899). Handled by ADR 0147.
 - **Storage headroom (0109 decision 7) is not implemented; CPU starvation does not trigger a handover.** The stall handover of ADR 0125 decision 9 is triggered only by the helper's `health` role record (`cluster/storage_stalls.go:173-219`), written from measurements read once a minute (ADR 0125 decision 2, `roleStatsEvery`). A leader whose CPU was limited to 5 % logged no handover line at all (GWKS-827, retest of 2026-12-09); the process's own pause detection (`internal/stallwatch`) judges by timer gaps of seconds, while quota throttling delays goroutines by about one quota period each time, which it does not see (inference, not tested).
 - **A crash of the helper leaves the whole replicated database behind.** The helper is started with `exec.Command`, only `Pdeathsig` and credentials set (`cluster/database_supervisor_linux.go:182-199`); the service unit has no `LimitCORE=` (`selfinstall/unit.go:77-104`); the only `RLIMIT_CORE` of 0 in the repository is the plugins' (`pluginexec/prepare_unix.go:46`) (GWKS-1023).
 
@@ -48,10 +48,9 @@ The common flaw: 0109 designed "one owner publishes, everyone else reads"; what 
 
    The three intended exceptions of 0109 stay (decisions 3, 7, 10, 14): inside the readiness margin readyz answers `proof_headroom` first while business is still served; while the node judges the majority lost, readyz answers `no_known_leader` first; when no member has room, only `business_write` gets 507. In the third trigger of GWKS-907, "business is still accepted while readyz answers 503 `proof_headroom`" is the first exception and by design; the business requests held then are bounded by ADR 0147 decision 4.
 
-3. **The hold bound and coded refusals are decided by ADR 0147; this member's serving state gives it three inputs.** ADR 0147 defines the one refusal type `messages.Refusal` (written by `writeErr`: 503, body `{code,error,params,retryable}`, `Retry-After`, `X-Gpuworks-Refusal`) and the hold bound (W = 5 s, only on waits before work starts, that is writer admission and `BEGIN`; the boundary puts the deadline into the request's context; when it runs out the answer is `CLUSTER_DATABASE_BUSY`; `COMMIT` is never cut). This ADR defines no second shape or bound; the refusals of decision 2 are all produced as that type. The three items below belong to the serving state, and 0147 depends on them:
-   - **Session checks do not queue behind writes.** `ManagementSessionByHash` and the renewal take the request's context; the check runs in a read-only transaction. Today the queued pool takes the writer slot for read-only transactions too (`store/replicated_writer.go:29-33` → `cluster/writer_admission.go:15-30`); that changes so that read-only transactions do not: they do not write and need not queue with writes, use the same connection pool (4 connections), and are not checked by `writerGuard`. So no authenticated request (including log searches and metric queries that only read member-local databases) waits behind one slow `BEGIN` any more (GWKS-1029).
-   - **The leader search follows this member's node role.** When this member's node is elected or sees a new leader (an edge of the snapshot's `NodeLeader`), a leader search waiting in the client's backoff ends at once and tries again, without waiting for the client's backoff (GWKS-927, second path: this member is already the new leader while requests still search for a leader at the backoff pace). Abandoning the client call when the caller's context ends is the mechanism of 0147's hold bound and is implemented with 0147.
-   - **Losing leadership has one signal.** The stream scope of 0147 decision 6 (ending the streams this member opened while it led, once it no longer leads) reads the snapshot's `DatabaseRole` and `RoleEpoch`, and does not start a leader observation of its own.
+3. **The hold bound and coded refusals live in one place: ADR 0147.** How long a member waits on the cluster for one business request, the code when that runs out, and how cluster wait errors become answers are all defined by ADR 0147 (`messages.Refusal`, written by `writeErr`); this ADR defines no bound, code or status of its own, and the refusals of decision 2 are all produced as that type. This ADR only provides serving-state inputs, which 0147 reads from the snapshot when it needs them, without an observation of its own:
+   - the edge on which this member's node is elected or sees a new leader (the snapshot's `NodeLeader`);
+   - this member losing leadership (the snapshot's `DatabaseRole` and `RoleEpoch`), read by the stream scope of 0147 decision 6.
 
 4. **One handover, three triggers (revises 0125 decision 9, carries out 0109 decision 7).** The handover of ADR 0125 decision 9 (`cluster/stall_handover.go`) becomes a general handover: the same five-minute interval, one attempt at a time, handing over only while this member still leads; no handover while the maintenance phase is not `serving` (the stall handover does not check this today; added for it too); logging on edges only. Three triggers:
    - **A stall past the election timeout:** today's trigger, unchanged.
@@ -70,11 +69,11 @@ The common flaw: 0109 designed "one owner publishes, everyone else reads"; what 
 
 ### Tickets resolved and not resolved
 
-- Resolved by this ADR: GWKS-906, 960, 963, 971, 897 (decision 2); GWKS-1029 and the leader-search part of the second path of GWKS-927 (decision 3; the hold bound itself comes from ADR 0147); GWKS-829, 827 (decision 4, except the election half of 827); GWKS-1023 (decision 5, except `PR_SET_DUMPABLE`).
+- Resolved by this ADR: GWKS-906, 960, 963, 971, 897 (decision 2); GWKS-829, 827 (decision 4, except the election half of 827); GWKS-1023 (decision 5, except `PR_SET_DUMPABLE`).
 - GWKS-951: decision 2 removes the locks from the answer path; whether the remaining time is spent outside the server is decided by the log of decision 2.5, not guessed here.
 - GWKS-907, GWKS-913: the stall handover and the server end's 3 s liveness limit are implemented; the remaining helper half is an enterprise follow-up, and the requests still held are bounded by ADR 0147 decision 4.
-- The rest of GWKS-927, GWKS-931, GWKS-899: the hold bound and the mapping of refusals are decided by ADR 0147 (decisions 3 and 4) and are not repeated here.
-- GWKS-1026: the MCP tools list does not touch the cluster itself; the only cluster waits before a request is answered are management authentication (the session check behind the writer slot, or two pool reads once the platform token cache entry is older than one minute) and one pool read of the `mcp_enabled` setting (taking no context). The 5.27 s 200 is of the same kind as GWKS-1029 and is covered by decision 3's session check and 0147's hold bound, not fixed separately; the code does not show which wait it was, and this ADR does not guess.
+- GWKS-927, GWKS-931, GWKS-899, GWKS-1029: the hold bound and the answers to cluster wait errors belong to ADR 0147; this ADR does not define them.
+- GWKS-1026: the MCP tools list does not touch the cluster itself; the only cluster waits before a request is answered are management authentication (the session check behind the writer slot, or two pool reads once the platform token cache entry is older than one minute) and one pool read of the `mcp_enabled` setting (taking no context). The 5.27 s 200 is of the same kind as GWKS-1029 and belongs to ADR 0147, not fixed separately; the code does not show which wait it was, and this ADR does not guess.
 - GWKS-910: the controller stopping when the material proof expires is the design of 0109 decision 9; why renewals kept failing for about 70 s cannot be seen from the code (`membership_unconfirmed` is a consequence of failed renewals: the confirmed member list is updated only by a successful renewal); it needs the goroutine stacks of the stall report on the leader at that time, and this ADR does not resolve it.
 
 ### Decisions reversed or revised
@@ -98,7 +97,6 @@ The common flaw: 0109 designed "one owner publishes, everyone else reads"; what 
 
 - Leader observation goes from one per generation, plus one per authenticated healthz, plus one per scheduling transaction, to one per process (500 ms); the request path no longer calls `FindLeader`.
 - The new periodic work does not depend on the number of nodes or requests: two `cpu.stat` reads every 1 s and one `statfs` every 10 s per member.
-- Session checks leave the writer queue, so every authenticated request waits for the writer slot once less; read-only transactions share the 4 connections with writes, and writes still have one slot.
 - Cost: minority members and members that have just started leave the entry sooner; a follower whose process has just started is not ready until it first observes a leader (usually under 1 s).
 
 ## Verification
@@ -106,8 +104,6 @@ The common flaw: 0109 designed "one owner publishes, everyone else reads"; what 
 - **Pure functions** (untagged): a table of `Ready`, `Decide` and `MemberAnswers` over the values of every snapshot field; the invariants "when `Ready` is true, `Decide` does not refuse, except in the places listed above" and "the window in which readyz answers 200 while business answers `no_known_leader` is no longer than H".
 - **Outer-chain contract test** (tagged): readyz, the gate, healthz and forwarding driven by the same set of snapshots, asserting status, `X-Gpuworks-Refusal`, `Retry-After` and body cell by cell.
 - **Cases with the real helper** (tagged, failing on master first):
-  - kill -9 of the leader: once the new leader's own node is elected, requests on it that are searching for a leader connect within one retry, without waiting for the client's backoff (GWKS-927, second path);
-  - a write transaction holding the writer slot for long: an authenticated log search and the MCP tools list answer within 1 s (GWKS-1029, GWKS-1026);
   - a minority member: the authenticated healthz answers within 1 s (GWKS-963);
   - a follower rebuilding its business generation: the observation is kept and readyz does not turn 503 because of the rebuild; a process that has just started and observed no leader answers readyz 503 (GWKS-960);
   - the route not serving yet at activation: the reopening does not end before the first counted probe (GWKS-971).
@@ -121,16 +117,14 @@ The common flaw: 0109 designed "one owner publishes, everyone else reads"; what 
 Mostly one commit per ticket:
 1. The `memberstate` package, the owner and publication by each producer, the old judgements unchanged, the contract tests running against the pure functions;
 2. Readers switched to the snapshot one by one, the per-generation observation and each reader's own judgement deleted (GWKS-906, 960, 963, 971, 897, the GWKS-951 log);
-3. Session checks and the leader search following the node role (GWKS-1029, this part of GWKS-927);
-4. The general handover and headroom (GWKS-829), CPU starvation (GWKS-827);
-5. Core files (GWKS-1023).
+3. The general handover and headroom (GWKS-829), CPU starvation (GWKS-827);
+4. Core files (GWKS-1023).
 
 The activation and close code of the business generation (the split between the member management plane and the business plane happens elsewhere) is not changed by this ADR; the owner only needs a generation to be published once through the gate when it is installed and withdrawn.
 
 ## Open
 
 - Whether two of three members starving at once is within the expectation of E15. Proposal: it is not; the expectation covers one member only, and the matrix records windows with two starved members as outside the definition. Needs the product owner's confirmation.
-- ADR 0147's hold bound covers only writer admission and `BEGIN`. What was held in the first path of GWKS-927 (reads already sent while the helper was paused), in GWKS-1029 and in GWKS-1026 were reads; a read cut short has run nothing. The proposal is that 0147 extend the same bound to a read's waits before it starts (the leader search when connecting, taking a connection); that is for 0147 to decide.
 
 ## Consequences
 
@@ -140,13 +134,13 @@ The activation and close code of the business generation (the split between the 
 
 <!-- translation-source-sha256: e03876fb3690f90ff09952b25b83c05bee4f87b59c59f9cfd1809111de69b27a # ADR 0146: Whether a Member Can Serve Is Answered by One Snapshot Only: readyz, Business Admission and the Member's Health Answers Are All Derived from One Owner of the Serving State -->
 
-<!-- translation-source-sha256: cf62e650ebb8db227aa37efbf01e9751080b54bceffec1a9a0122e6e02db24aa ## Background -->
+<!-- translation-source-sha256: 5f0f4c0d098400c120d898caaa13f28b818801142519fe42d7c4c79755f7fdcc ## Background -->
 
-<!-- translation-source-sha256: 606da12a873cfca0fbbdfc7696bea7b1e1b9d08de15091e144b061fc4447380c ## Decision -->
+<!-- translation-source-sha256: 33ec7148694b7c34bbf225b1fdeba44e65d542042463ddbfeae5c85e4e0e3657 ## Decision -->
 
 <!-- translation-source-sha256: 359b55e04568fa584fa3e45b66b5ce999990e8c2cdf345d45df33be27a39dd7b ### Enterprise follow-ups (not in this repository) -->
 
-<!-- translation-source-sha256: 20cd6bb4c1ba7591aa6b3daf57b8cc66eef627e66a7834189e339bb2ce769377 ### Tickets resolved and not resolved -->
+<!-- translation-source-sha256: 62f5a0697e7057afac4532d8554619dc427c6fb4138482960c579c3fe7d211c0 ### Tickets resolved and not resolved -->
 
 <!-- translation-source-sha256: cfd3c52da9d6bfd1058d03e15bdcf4fd4bea3360d8f33e96cf4e1036a1d6b17f ### Decisions reversed or revised -->
 
@@ -154,12 +148,12 @@ The activation and close code of the business generation (the split between the 
 
 <!-- translation-source-sha256: 0501dd624ec4f6454856730c98aab0b1bd3c246b099eee4c4270b291d42c99a0 ## Rejected alternatives -->
 
-<!-- translation-source-sha256: 8a3a1930472e8fb28e5524f161cac07d0988a5f03d8754379ee7d5001ca7f754 ## Trade-offs and Cost (at 1000 Nodes / 3000 Instances) -->
+<!-- translation-source-sha256: d1fd6e457336a25fe1c4a16fe0499e6ac73bf70ec9048653de256e220c92f945 ## Trade-offs and Cost (at 1000 Nodes / 3000 Instances) -->
 
-<!-- translation-source-sha256: f44535e8cf4742e167505c24ec133474b177e9c4c1349b83150ac8cfeb7da8ac ## Verification -->
+<!-- translation-source-sha256: 78e5073a1a662273736940cab29664c37c670e7446b7f97d24d7f427713e98e2 ## Verification -->
 
-<!-- translation-source-sha256: 9460842e92022c4e7216f0077c718944557b59d877f3b2124a40c5c756e9a78f ## Implementation -->
+<!-- translation-source-sha256: 45346c15f773c44a19cb963edea8d844327bfab644b717fe51f4488f54ac7654 ## Implementation -->
 
-<!-- translation-source-sha256: ea62ee2bbc146545b01b43029c1d2d27dc1d27e8937e4bc82e9c0a39717fdb80 ## Open -->
+<!-- translation-source-sha256: a47543fb52972ffe2717bec37af40b436bf3488c67ec6ccae242978125cec231 ## Open -->
 
 <!-- translation-source-sha256: 39ae84f47e0ffdc4559fee464f3ef8083d84ceb2528ffaf3e2602c5f79fd9049 ## Consequences -->

@@ -11,9 +11,9 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 - **资格确认的过期由读的一方发现并处理。** `eligibleForResult` 在截止时刻之后被第一个读它的请求（readyz 也算）调用时，在这个请求的协程上同步执行失效回调（`material_eligibility.go:196-201,223-231`），回调要拿业务代际的阶段锁（`closed_business_generation.go:54`）。readyz 的回答路径因此可以等锁；一次 readyz 还要拿资格确认的锁最多四次。
 - **「成员通道在用」由一个协程里设置的字段判断。** `routeReadyForReopening` 在 `!f.routed()` 时答真（`cluster_upgrade_hold.go:327-330`），`routed()` 要求 `f.server != nil`，而 `f.server` 在 `ServeMemberSessions` 里设置，它在一个协程里运行（`cluster_session_route.go:87-91`，`member_forward.go:195-211`）；激活在同一时刻经 `setBusinessHandler` → `noteOpen` 判断重新开放（`member_business_activation_dqlite.go:93`）。通道还没开始服务时，重新开放可能一次探测都没有就结束（GWKS-971）；同一窗口里 `forwardTarget` 对不领导的成员答「本成员处理」（`member_forward.go:413-415`）。
 - **拒绝的连续段由任何完成的请求结束。** `serving` 在请求进入业务处理器时、`relayedAnswer` 在 leader 的回答到达时调用 `served()`（`business_refusal.go:170-178`，`cluster_upgrade_hold.go:358-361`），不看这个请求是何时被接纳的；关闭之前接纳的请求完成时，日志写「business served again after refusals」，随后照样拒绝（GWKS-897）。
-- **成员为一个业务请求等集群的时间没有上界。** 业务监听器没有写超时，没有 `TimeoutHandler`，请求的 context 没有截止时间（全仓只有 enrollment 监听器有 `WriteTimeout`，`app/enrollment_server.go:222`）。请求在这些地方等，除闸门的 3 s 外都只受请求 context 的约束：写入准入的一个名额（`cluster/transaction_connector_linux.go:63-103`，名额一直持有到 COMMIT）；`database/sql` 的 4 个连接（`database_process_linux.go:126`）；连接时找 leader（包装器只在停止截断时放弃客户端调用，调用方自己的 context 结束时仍等客户端返回，`transaction_connector_linux.go:158-176`；客户端两次尝试之间的退避不看 context）；BEGIN 与语句的答复。数据库辅助程序被暂停时 3 s 的 SQL 连接存活上限（ADR 0109 决策 18）看不出来，内核照常确认（GWKS-927 第一条路径）；kill -9 leader 之后，已经当选的新 leader 上的请求仍按客户端的退避节奏找 leader（GWKS-927 第二条路径）。
-- **每个已认证请求都排在写入准入后面。** `ManagementSessionByHash` 经 `s.reader()`，复制库上 `reader()` 就是 `db`（`store/store.go:171-176`，`store/replicated.go:87`）；队列化的池对每个事务都先拿写入名额（`store/replicated_writer.go:29-33` → `cluster/writer_admission.go:15-30`），只读事务也是；它不收 context，跑在 `context.Background()` 上（`store/session.go:64-75`）。所以日志检索、指标查询这类只读成员本地库的请求，同样等在一个慢 BEGIN 后面（GWKS-1029，GWKS-931 同类）。
-- **集群的等待错误没有统一的答复。** `writeErr` 只把 `ErrBusinessWritesClosed`、`ErrStaleSchedulingGeneration` 与检查点忙映射为 503，带的是通用码，不带 `X-Gpuworks-Refusal` 与 `Retry-After`（`api/responses.go:42-75`）；context 超时、没有 leader、连接丢失按各处理器自己的状态码答。设置写入有自己的 4 s 预算（`api/settings_write_retry.go:24-45`），第一次尝试就超时时返回 `DeadlineExceeded`，`settingsStoreErrorStatus` 不把它当连接丢失，答 500，原因只记 Debug（`settings_read_retry.go:85-99`，`settings_error_diagnostic.go:14`）（GWKS-899）。
+- **成员为一个业务请求等集群的时间没有上界。** 业务监听器没有写超时，没有 `TimeoutHandler`，请求的 context 没有截止时间（全仓只有 enrollment 监听器有 `WriteTimeout`，`app/enrollment_server.go:222`）。请求在这些地方等，除闸门的 3 s 外都只受请求 context 的约束：写入准入的一个名额（`cluster/transaction_connector_linux.go:63-103`，名额一直持有到 COMMIT）；`database/sql` 的 4 个连接（`database_process_linux.go:126`）；连接时找 leader（包装器只在停止截断时放弃客户端调用，调用方自己的 context 结束时仍等客户端返回，`transaction_connector_linux.go:158-176`；客户端两次尝试之间的退避不看 context）；BEGIN 与语句的答复。数据库辅助程序被暂停时 3 s 的 SQL 连接存活上限（ADR 0109 决策 18）看不出来，内核照常确认（GWKS-927 第一条路径）；kill -9 leader 之后，已经当选的新 leader 上的请求仍按客户端的退避节奏找 leader（GWKS-927 第二条路径）。 由 ADR 0147 处理。
+- **每个已认证请求都排在写入准入后面。** `ManagementSessionByHash` 经 `s.reader()`，复制库上 `reader()` 就是 `db`（`store/store.go:171-176`，`store/replicated.go:87`）；队列化的池对每个事务都先拿写入名额（`store/replicated_writer.go:29-33` → `cluster/writer_admission.go:15-30`），只读事务也是；它不收 context，跑在 `context.Background()` 上（`store/session.go:64-75`）。所以日志检索、指标查询这类只读成员本地库的请求，同样等在一个慢 BEGIN 后面（GWKS-1029，GWKS-931 同类）。 由 ADR 0147 处理。
+- **集群的等待错误没有统一的答复。** `writeErr` 只把 `ErrBusinessWritesClosed`、`ErrStaleSchedulingGeneration` 与检查点忙映射为 503，带的是通用码，不带 `X-Gpuworks-Refusal` 与 `Retry-After`（`api/responses.go:42-75`）；context 超时、没有 leader、连接丢失按各处理器自己的状态码答。设置写入有自己的 4 s 预算（`api/settings_write_retry.go:24-45`），第一次尝试就超时时返回 `DeadlineExceeded`，`settingsStoreErrorStatus` 不把它当连接丢失，答 500，原因只记 Debug（`settings_read_retry.go:85-99`，`settings_error_diagnostic.go:14`）（GWKS-899）。 由 ADR 0147 处理。
 - **存储余量（0109 决策 7）没有实施；CPU 饥饿不触发交接。** ADR 0125 决策 9 的卡顿交接只由辅助程序的 `health` 角色记录触发（`cluster/storage_stalls.go:173-219`），这条记录按每分钟读一次的测量值写（ADR 0125 决策 2，`roleStatsEvery`）。CPU 被限到 5 % 的 leader 一条交接日志都没有（GWKS-827 2026-12-09 复测）；本进程的停顿检测（`internal/stallwatch`）按秒级的定时器间隔判断，按配额节流时协程每次只晚约一个配额周期，看不出（推断，未测）。
 - **辅助程序崩溃会留下整个复制库。** 辅助程序以 `exec.Command` 启动，只设 `Pdeathsig` 与凭据（`cluster/database_supervisor_linux.go:182-199`），服务单元没有 `LimitCORE=`（`selfinstall/unit.go:77-104`），全仓只有插件把 `RLIMIT_CORE` 设为 0（`pluginexec/prepare_unix.go:46`）（GWKS-1023）。
 
@@ -48,10 +48,9 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 
    保留 0109 的三处有意例外（决策 3、7、10、14）：就绪余量内 readyz 先回 `proof_headroom` 而业务照常处理；节点判定失去多数时 readyz 先回 `no_known_leader`；都没有空间时只有 `business_write` 回 507。GWKS-907 第三个触发里「readyz 503 `proof_headroom` 时业务照样被接收」是第一处例外，按设计；那时被持有的业务请求由 ADR 0147 决策 4 限住。
 
-3. **持有上限与带码的拒绝由 ADR 0147 决定；本成员的服务状态给它三项输入。** ADR 0147 定义唯一的拒绝类型 `messages.Refusal`（由 `writeErr` 写出：503、正文 `{code,error,params,retryable}`、`Retry-After`、`X-Gpuworks-Refusal`）与持有上限（W = 5 s，只限工作开始之前的等待，即写入准入与 `BEGIN`；边界把截止时刻放进请求的 context；到时回 `CLUSTER_DATABASE_BUSY`；`COMMIT` 不截断）。本 ADR 不另定形状或上限，决策 2 的拒绝都以那个类型产生。下面三项属于服务状态，0147 依赖它们：
-   - **会话核对不排在写入后面。** `ManagementSessionByHash` 与续期改为收请求的 context；核对走只读事务。今天队列化的池对只读事务也先拿写入名额（`store/replicated_writer.go:29-33` → `cluster/writer_admission.go:15-30`），改为只读事务不拿：它不写，不需要与写入排队，仍用同一个连接池（4 个连接），不经 `writerGuard` 的核对。这样每个已认证请求（包括只读成员本地库的日志检索与指标查询）不再等在一个慢 `BEGIN` 后面（GWKS-1029）。
-   - **找 leader 跟随本成员节点的角色。** 本成员的节点当选或看到新 leader 时（快照的 `NodeLeader` 边沿），正在客户端退避里等待的找 leader 立即结束并重试一次，不等客户端的退避（GWKS-927 第二条路径：本成员已经是新 leader，请求仍按退避节奏找 leader）。调用方 context 结束时放弃客户端调用，是 0147 持有上限的机制，由 0147 实施。
-   - **失去领导只有一个信号。** 0147 决策 6 的流范围（本成员不再领导时结束它领导期间打开的流）读快照的 `DatabaseRole` 与 `RoleEpoch`，不另起一个领导观察。
+3. **持有上限与带码的拒绝只有一处：ADR 0147。** 成员为一个业务请求等集群的上限、到时的码，以及集群的等待错误怎样映射成答复，都由 ADR 0147 定义（`messages.Refusal`，`writeErr` 写出），本 ADR 不另定上限、码或状态码，决策 2 的拒绝都以那个类型产生。本 ADR 只提供服务状态的输入，0147 需要时读快照，不另起观察：
+   - 本成员节点当选或看到新 leader 的边沿（快照的 `NodeLeader`）；
+   - 本成员失去领导（快照的 `DatabaseRole` 与 `RoleEpoch`），0147 决策 6 的流范围读它。
 
 4. **一个交接者，三个触发（修订 0125 决策 9，落实 0109 决策 7）。** ADR 0125 决策 9 的交接（`cluster/stall_handover.go`）改为通用的交接者：同一个五分钟间隔、同一时刻只有一次尝试、只在本成员仍是 leader 时交出；维护阶段不是 `serving` 时不交接（今天卡顿交接也不看，一并补上）；只在边沿记日志。三个触发：
    - **卡顿超过选举超时**：今天的触发，不变。
@@ -70,11 +69,11 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 
 ### 解决与不解决的单
 
-- 本 ADR 解决：GWKS-906、960、963、971、897（决策 2）；GWKS-1029 与 GWKS-927 第二条路径中找 leader 的部分（决策 3，持有上限另由 ADR 0147 给出）；GWKS-829、827（决策 4，827 的选举一半除外）；GWKS-1023（决策 5，`PR_SET_DUMPABLE` 除外）。
+- 本 ADR 解决：GWKS-906、960、963、971、897（决策 2）；GWKS-829、827（决策 4，827 的选举一半除外）；GWKS-1023（决策 5，`PR_SET_DUMPABLE` 除外）。
 - GWKS-951：决策 2 去掉回答路径上的锁；剩下的用时是否在 server 之外，由决策 2.5 的日志判定，不在这里猜。
 - GWKS-907、GWKS-913：卡顿交接与 server 一端的 3 s 存活上限已经实施；余下的辅助程序一半是企业版的跟进，余下被持有的请求由 ADR 0147 决策 4 限住。
-- GWKS-927 其余部分、GWKS-931、GWKS-899：持有上限与拒绝的映射由 ADR 0147 决定（决策 3、4），本 ADR 不重复。
-- GWKS-1026：MCP 的工具列表本身不碰集群，一次请求在作答之前的集群等待只有管理鉴权（会话核对在写入名额后面，或平台令牌缓存 1 分钟过期后两次池读）与 `mcp_enabled` 设置的一次池读（不收 context）。5.27 s 的 200 与 GWKS-1029 同类，由决策 3 的会话核对与 0147 的持有上限覆盖，不单独修；从代码看不出是哪一次等待，不在这里猜。
+- GWKS-927、GWKS-931、GWKS-899、GWKS-1029：持有上限与等待错误的答复归 ADR 0147，本 ADR 不定义。
+- GWKS-1026：MCP 的工具列表本身不碰集群，一次请求在作答之前的集群等待只有管理鉴权（会话核对在写入名额后面，或平台令牌缓存 1 分钟过期后两次池读）与 `mcp_enabled` 设置的一次池读（不收 context）。5.27 s 的 200 与 GWKS-1029 同类，归 ADR 0147，不单独修；从代码看不出是哪一次等待，不在这里猜。
 - GWKS-910：资格确认过期时控制器停下是 0109 决策 9 的设计；连续约 70 s 续不上的原因从代码里看不出来（`membership_unconfirmed` 是续期失败的结果：已确认的成员名单只由成功的续期更新），要 leader 上那次停顿报告的协程栈，本 ADR 不解决。
 
 ### 反转与修订的决定
@@ -98,7 +97,6 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 
 - leader 观察从每代际一个、加每次带令牌 healthz 一次、加每次调度事务一次，变为每个进程一个（500 ms）；请求路径上不再有 `FindLeader`。
 - 新增的周期性工作与节点数、请求数无关：每成员每 1 s 读两个 `cpu.stat`，每 10 s 一次 `statfs`。
-- 会话核对离开写入队列，每个已认证请求少一次写入名额的等待；只读事务与写入共用 4 个连接，写入仍只有一个名额。
 - 代价：少数派与刚启动的成员会更早离开入口；进程刚启动的 follower 在第一次观察到 leader 之前（通常不到 1 s）不就绪。
 
 ## 验证
@@ -106,8 +104,6 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 - **纯函数**（不带标签）：`Ready`、`Decide`、`MemberAnswers` 按快照的每个字段取值的表；不变式「`Ready` 为真时 `Decide` 不拒绝，例外只有上面列出的几处」，以及「readyz 200 而业务 `no_known_leader` 的窗口不超过 H」。
 - **外层链契约测试**（带标签）：readyz、闸门、healthz、转发由同一组快照驱动，逐格断言状态码、`X-Gpuworks-Refusal`、`Retry-After` 与正文。
 - **带真实辅助程序的用例**（带标签，先在 master 上失败）：
-  - kill -9 leader：新 leader 自己的节点当选之后，它上面正在找 leader 的请求在一次重试内连上，不等客户端的退避（GWKS-927 第二条路径）；
-  - 一个写事务长时间持有写入名额：已认证的日志检索与 MCP 工具列表在 1 s 内回答（GWKS-1029、GWKS-1026）；
   - 少数派成员：带令牌的 healthz 在 1 s 内回答（GWKS-963）；
   - follower 重建业务代际：观察不丢，readyz 不因重建变 503；进程刚启动、未观察到 leader 时 readyz 503（GWKS-960）；
   - 激活时通道还没开始服务：重新开放不在第一次计数探测之前结束（GWKS-971）。
@@ -121,16 +117,14 @@ ADR 0109 决策 1–4 规定：每个成员进程一个所有者，产出一份�
 一张单一个提交为主：
 1. `memberstate` 包、所有者与各生产者的发布，旧的判断不变，契约测试对着纯函数跑；
 2. 读方逐个改为读快照，删掉每代际的观察与各自的判断（GWKS-906、960、963、971、897、951 的日志）；
-3. 会话核对与找 leader 跟随节点角色（GWKS-1029、GWKS-927 的这一部分）；
-4. 交接者通用化与余量（GWKS-829），CPU 饥饿（GWKS-827）；
-5. core 文件（GWKS-1023）。
+3. 交接者通用化与余量（GWKS-829），CPU 饥饿（GWKS-827）；
+4. core 文件（GWKS-1023）。
 
 业务代际的激活与关闭代码（成员管理面与业务面的拆分在另一处进行）不在本 ADR 内改动；所有者只要求代际装上、撤下时经闸门发布一次。
 
 ## 待定
 
 - 三台里两台同时 CPU 饥饿是否属于 E15 的期望。建议：不属于，期望只覆盖一台；矩阵把两台饥饿的窗口记为超出定义。需产品负责人确认。
-- ADR 0147 的持有上限只限写入准入与 `BEGIN`。GWKS-927 第一条路径（辅助程序被暂停时已发出的读）、GWKS-1029 与 GWKS-1026 中被持有的是读；读被截断时什么也没有运行。建议 0147 把同一个上限扩到读在开始之前的等待（连接时找 leader、取连接），由 0147 决定。
 
 ## 后果
 

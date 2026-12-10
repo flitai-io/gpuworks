@@ -1084,7 +1084,7 @@ One delete function per resource written over a set, `deleteXsTx(tx, ids, opt)`:
 
 ## ADR 0146
 
-Whether a member can serve is answered by one snapshot: one owner of the serving state per member process (`memberstate`), with readyz, business admission, the authenticated healthz and forwarding as its pure functions, answering without I/O; session checks do not queue behind writes, and the leader search follows this member's node role (the hold bound and refusal shape follow ADR 0147); the stall handover becomes general, with data-directory headroom and CPU starvation as two more triggers; the helper leaves no core file.
+Whether a member can serve is answered by one snapshot: one owner of the serving state per member process (`memberstate`), with readyz, business admission, the authenticated healthz and forwarding as its pure functions, answering without I/O; the hold bound and coded refusals are defined only by ADR 0147; the stall handover becomes general, with data-directory headroom and CPU starvation as two more triggers; the helper leaves no core file.
 
 [Decision record](0146-one-serving-snapshot-per-member.md) · 2026-12-10
 
@@ -1366,6 +1366,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
-<!-- translation-source-sha256: a528897386395af7b9624a67b38ef1ad851d2f43f4f81a9e1fcaf2216a59d806 ## ADR 0146 -->
+<!-- translation-source-sha256: e4b4f63f6377bd21840ff6c7b44d8d8ff0bc2d12e68ecca30de0b84b4ee427ac ## ADR 0146 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
