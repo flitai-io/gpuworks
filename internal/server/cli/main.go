@@ -60,7 +60,7 @@ func Main(args []string, opt Options) int {
 // builtinCommands are the names Run's switch dispatches itself; an extra
 // Command may not take one of them. Keep the two in step.
 var builtinCommands = []string{
-	"serve", "version", "-v", "--version", "database-migration", selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
+	"serve", "version", "-v", "--version", "database-migration", databaseMigrationsCommand, selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
 	"reset-password", "migrate", "plugin", "expose", experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
@@ -90,7 +90,15 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 	case "version", "-v", "--version":
 		fmt.Println("gpuworks", version.String())
 	case "database-migration":
+		// The highest version only, as earlier releases print it; it does
+		// not change when a build adds a migration numbered below one it
+		// already had. database-migrations tells the schemas apart.
 		fmt.Println(store.LatestMigration())
+	case databaseMigrationsCommand:
+		if err := printSchemaInventory(os.Stdout, opt.Extensions); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	case selfinstall.EditionCommand:
 		fmt.Println(version.Edition)
 	case selfinstall.ConsoleUpgradeProtocolCommand:
@@ -183,7 +191,16 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 var errServeLogged = errors.New("server exited")
 
 func serve(log *slog.Logger, args []string, opt Options) (err error) {
+	// Before anything that can fail: a console upgrade's new release that
+	// exits before its start guard still uses up its starts and is rolled
+	// back (docs/adr/0040 amendment 2026-12-09).
+	counted, err := countConsoleUpgradeStart(log, args)
+	if err != nil {
+		return err
+	}
+	preflight := selfinstall.StartPreflight()
 	cfg := app.DefaultConfig()
+	cfg.ServeArgs = append([]string{"serve"}, args...)
 	cfg.Distribution = opt.Distribution
 	cfg.Extensions = opt.Extensions
 	cfg.PluginRoots = opt.pluginRoots()
@@ -217,7 +234,9 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	fs.DurationVar(&stallAfter, "stall-report-after", stallAfter, "record a stall report when a log write or a store operation waits this long (0 turns the reports off)")
 	supervise := fs.Bool(selfinstall.SuperviseFlag, false, "stay in front of the server and start it again whenever it exits, as systemd does for the unit install writes")
 	_ = fs.Parse(args)
-	if *supervise {
+	// A preflight checks the server's own start; a supervisor would start
+	// one for real.
+	if *supervise && !preflight {
 		return superviseServe(log, *configPath, args)
 	}
 	// Read the host identity now, just after the unit's root steps made the
@@ -268,6 +287,11 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 		// Keep the log beside the data dir it belongs to.
 		logFile = defaultLogFile(cfg.DataDir)
 	}
+	if preflight {
+		// The running server writes and rotates the log file; a preflight
+		// logs to stderr, which the upgrade reports when it fails.
+		logFile = ""
+	}
 	log, closeLog := serverLogger(logFile, logMaxSize, logKeep, parseLogLevel(level))
 	defer closeLog()
 	// From here on the reason the server stops goes to its log file as well:
@@ -313,6 +337,13 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	defer close(pprofStop)
 	go debugsrv.Start(log, debugsrv.DefaultWindow, pprofSignals, pprofStop)
 
+	if preflight {
+		// The start guard is next: the running server holds the lock, and
+		// nothing below is the preflight's to do.
+		fmt.Println(selfinstall.StartPreflightOK)
+		return nil
+	}
+
 	// Offline maintenance commands refuse while this lock is held: what they
 	// change, this server keeps in memory and would quietly undo.
 	releaseLock, err := takeServerLock(cfg.DataDir, serverLockWait)
@@ -321,7 +352,9 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	}
 	defer releaseLock()
 
-	pending, installLayout, err := guardConsoleUpgrade(cfg, log, opt.startPolicy(cfg))
+	policy := opt.startPolicy(cfg)
+	policy.Counted = counted
+	pending, installLayout, err := guardConsoleUpgrade(cfg, log, policy)
 	if err != nil {
 		return err
 	}

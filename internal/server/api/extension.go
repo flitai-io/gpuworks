@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
@@ -58,6 +59,10 @@ type ExtensionDeps struct {
 	// actions each compiled extension's routes take, by extension name:
 	// what an action restriction of the extension's namespace may name.
 	RouteActions func(byExtension map[string][]string)
+	// CountLimits are the tenants' count limits the extensions push (ADR
+	// 0102): the deployment writes that ask for more are judged against
+	// them and GET /api/v1/limits shows them; nil limits nothing.
+	CountLimits CountLimits
 }
 
 // Extension is a set of management routes a separately built server mounts.
@@ -204,6 +209,7 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 		return
 	}
 	m := &extensionMounter{a: a, r: r, seen: map[string]bool{}, actions: map[string][]string{}}
+	a.extensionEffects = map[string]aihelper.Effect{}
 	names := map[string]bool{}
 	for _, e := range ext.Extensions {
 		name := e.Name()
@@ -268,8 +274,11 @@ func (m *extensionMounter) Handle(spec RouteSpec, h http.Handler) {
 	m.seen[key] = true
 	if spec.Access == AccessPublic {
 		m.a.notePublic(spec)
-	} else if act := extensionRouteAction(m.name, spec); !slices.Contains(m.actions[m.name], act) {
-		m.actions[m.name] = append(m.actions[m.name], act)
+	} else {
+		if act := extensionRouteAction(m.name, spec); !slices.Contains(m.actions[m.name], act) {
+			m.actions[m.name] = append(m.actions[m.name], act)
+		}
+		noteExtensionEffect(m.a.extensionEffects, m.name, spec)
 	}
 	m.r.Method(spec.Method, spec.Pattern, &extensionEndpoint{spec: spec, next: m.a.extensionChain(m.name, spec, h)})
 }
@@ -328,7 +337,7 @@ func (a *apiHandlers) extensionChain(name string, spec RouteSpec, h http.Handler
 	if spec.Access == AccessAdminSession {
 		h = sessionOnly(h)
 	} else {
-		h = readTokensRead(h)
+		h = tokensWithinScope(h)
 	}
 	return a.managementAuth(h)
 }

@@ -226,6 +226,32 @@ fixture，不访问真实包源、不调用包管理器、不新增 Make target 
 的 Cloudflare 账号里发布一条路由，而 named 现在不对用户开放（`--provider cloudflare-named` 会被
 明确拒绝），所以这几条在放开之前无法验收，也不得写成已通过。
 
+## 高可用矩阵：因主机端口被占而被拒的启动
+
+适用于控制器交接矩阵（`TestEveryControllerHandsOverOnEveryWayLeadershipEnds`，`hamatrix` 标签）与凭据轮换用例的 C13 行（`internal/integrationtest/credentialrotation`）。这是一条放宽了计数的规则，按「校验不过，改代码或数据，不改校验」的要求在这里记录。
+
+**背景。** 这两个用例在一个测试进程里跑多个逻辑节点，假引擎真的监听主机端口。每个节点都有自己的引擎端口段（`testenv.ReserveEnginePorts`，全机互斥的声明），节点之间不再共用端口；可是声明只约束认它的测试，测试之外的进程不理会它，仍可能占着段内的端口。agent 启动前检查 server 分配的端口，被占就拒绝（`ENGINE_PORT_REFUSED`），什么也不启动；按 [ADR 0029](../adr/0029-deployments-reconcile-as-units.md) 的 2026-11-08 修订，失败行照常保留，它们占着的端口让下一次分配避开，server 随即在别的端口再放一个。
+
+**放宽了什么。** 数一个部署的实例时，只去掉一种行：failed、没有容器、失败码是 `ENGINE_PORT_REFUSED`，并且（交接矩阵）同一部署已经在跑替补。其他失败行照常计数；没有替补时这一行也照常计数。
+
+**为什么。** 这一行是设计上保留的；把它算进去，会把符合要求的实例集判成多了一个。按下面的判定，剩下判 NO-DATA 的只有一种情况：测试之外的进程不理会按节点的声明、占了段内的端口（或者探测成功却找不到占用者）。
+
+**不悄悄通过。** 这一行第一次被看到时，读出当时是谁占着那个端口，并记进记录：
+
+- 同一节点上 server 自己的实例，状态不是 stopped（与分配器 `network.TakenEnginePorts` 认定占着端口的实例一致，failed 与 pending-removal 也算）：server 把自己占着的端口又分了出去，判失败；
+- 本测试进程或它启动的进程：每个节点都有自己的引擎端口段（`testenv.ReserveEnginePorts`，全机互斥），段内被我们自己的监听占着，说明引擎泄漏、分配越界或夹具有误，判失败；
+- 其他进程：构建机的环境，判 NO-DATA（environment）；
+- 没找到占用者：判 NO-DATA（holder unknown），不算通过；
+- 探测本身失败（`ss` 出错，或者一个监听都没列出来，连本测试进程自己的都没有）：说不清是谁占着，判失败，不落进 NO-DATA。「没找到占用者」只指探测成功、列出了别的监听、唯独这个端口没有。
+
+NO-DATA 的子测试照常通过，记一行 `NO-DATA <行> <记录>`；这一格据此判为没有数据（U），注明占用者类别，不判通过。
+
+**算到哪里。** 一次被拒算到第一次看到它的那一格（行 × 事件）的运行里：这一格的每一项检查都按它判。交接矩阵从事件开始时算起，事件之前的第一次 settle 也包括在内，同一事件的每一行与每个探针都算；凭据轮换的 C13 从轮换前那一轮算起，轮换后那一轮也带上轮换前看到的被拒。之后的事件再读到这一行，只把它当作历史：数的是替补，这次被拒不再算进去。
+
+**什么时候收回。** GWKS-962 完成（进程内的逻辑节点不再占真实主机端口），并有一次矩阵运行证明时，恢复按所有行计数，删掉这条规则。
+
+**决策记录。** 2026-12-08 矩阵的判定者按五个条件接受这条放宽：范围窄（只去掉上面那一种行）；记下占用者；占用者到判定的映射；每种占用者都有规则测试；PR 写明这是规则变更并引用 ADR 0029 的那一行。`judge()` 与 NO-DATA 的约定不变。2026-12-09 的评审把占用者的判定收紧到现在的样子：failed 与 pending-removal 的实例也算占着端口，本测试进程占着时判失败，不再判 NO-DATA；探测失败判失败，不当作「没找到占用者」。
+
 ## 架构门禁
 
 `make check-architecture`（已并入 `make test-unit`，CI 与 `check_time_policy.sh` 同 job）
@@ -327,6 +353,25 @@ Slurm 接入脚本在两个 CI 中都跑 `scripts/test_slurmboot_shellcheck.sh`�
   `gpuworks.service` 已存在时用例失败。`GPUWORKS_KEEP_ON_FAILURE=1` 保留失败现场。
 - 满盘 L2 用例需要一个专门的 tmpfs：suite 所在容器不能建 user namespace，所以和 GitLab 一样由 `docker run
   --tmpfs` 挂好并经 `GPUWORKS_TEST_FULL_DISK_TMPFS` 传入。
+
+### 只改文档的 PR 跳过的套件（门禁放宽）
+
+这是一项门禁放宽，按[开发规约](../../CLAUDE.md)单独提交并记录在这里。
+
+- **放宽了什么**：PR 相对目标分支合并基点的改动全部是 `docs/`、`docs-en/` 下的 Markdown 页面
+  或图片时，不跑 `ui-test`（4 片，含第 1 片顺带跑的 `build/` 下 Python 套件）与 `docker-suite`（L2 三片、L3）。
+  Go 套件、`checks` 与文档站构建照跑：Go 测试读 `docs/`（路由表、支持矩阵、发布说明等），不能跳。改动里有
+  任何其他文件、拿不到基点或 `changes` 作业失败时全部运行，套件只在明确得到 `code=false` 时跳过。
+- **为什么**：这两组套件不读文档目录；按 2026 年 12 月初的合入记录，约 12% 的 PR 只改文档，每个这样的
+  PR 少占 8 个作业、约 70 runner 分钟，在组织的并发作业上限下留给其他 PR。
+- **守护**：`scripts/test_ci_change_scope.py` 的 `SkippedSuitesReadNoDocsTests` 扫描被跳过套件的源码
+  （`ui/src`、`ui/tests`、`test/l2`、`test/l3`、`internal/testenv` 与第 1 片的 `build/` 套件），出现指向
+  `docs/`、`docs-en/` 的路径写法就失败，由 `make check-ci-yaml` 运行。它只认源码里直接写出的路径，
+  把目录名存进常量、在别处拼接的写法查不出来，评审时仍要留意。
+- **什么时候收回**：这个守护测试失败时，删掉跳过，不改守护；或者某次只改文档的合入让 master 上的 UI 测试
+  或 L2/L3 变红。
+- **没有采用**：同时跳过 Go 套件（会漏掉读文档的 Go 测试）；只改 UI 时跳过 L2/L3（L2/L3 嵌入 UI 构建产物）；
+  用 workflow 级 `paths` 过滤（必需检查会一直等不到结果）。
 
 ## 成本和缓存
 
