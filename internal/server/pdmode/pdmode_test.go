@@ -79,7 +79,7 @@ func TestSideChannelPortsAndValues(t *testing.T) {
 	if got := strings.Join(ForEngine("vllm"), " "); got != "vllm-ascend-mooncake vllm-mooncake vllm-nixl vllm-ppu-mooncake" {
 		t.Fatalf("ForEngine = %v", got)
 	}
-	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-mooncake sglang-nixl sglang-nvidia-mooncake-nvlink sglang-nvidia-mooncake-rdma sglang-ppu-ipc sglang-ppu-mooncake" {
+	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-mooncake sglang-nixl sglang-nvidia-mooncake-nvlink sglang-ppu-ipc sglang-ppu-mooncake" {
 		t.Fatalf("sglang modes = %v", got)
 	}
 }
@@ -261,7 +261,7 @@ func TestEnginePairedModesLeaveTPToTheEngine(t *testing.T) {
 }
 
 func TestNVIDIAMooncakeDeclaration(t *testing.T) {
-	for _, name := range []string{"sglang-nvidia-mooncake-nvlink", "sglang-nvidia-mooncake-rdma"} {
+	for _, name := range []string{"sglang-nvidia-mooncake-nvlink"} {
 		m, ok := Lookup(name)
 		if !ok || !m.SupportsVendor("nvidia") || m.SupportsVendor("hygon") || m.Wire != WireConcurrent || m.DecodeServesAlone || m.KVUsageRole != RolePrefill {
 			t.Fatal(m)

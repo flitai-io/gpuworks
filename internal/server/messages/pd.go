@@ -59,8 +59,6 @@ const (
 	ErrorPDNVLinkRebindRefused = "PD_NVLINK_REBIND_REFUSED"
 	// ErrorPDMooncakeRuntime rejects a runtime without the vendor's capability.
 	ErrorPDMooncakeRuntime = "PD_MOONCAKE_RUNTIME"
-	// ErrorPDRDMAEndpoint means a node lacks a routable address or HCA.
-	ErrorPDRDMAEndpoint = "PD_RDMA_ENDPOINT"
 	// ErrorPDSameNodeRequired means the mode's transport cannot cross hosts.
 	ErrorPDSameNodeRequired = "PD_SAME_NODE_REQUIRED"
 	// ErrorPDPeerMemoryMissing: a node the placement names cannot register its

@@ -9,10 +9,9 @@ import (
 // hands KV to HCCL sets the same variables an ordinary multi-node rank gets.
 var ascendCards, _ = accelerator.CardNetworkOf(accelerator.VendorAscend)
 
-// nvidiaMooncake describes SGLang's concurrent bootstrap protocol. The two
-// transports differ in placement, address selection and memory registration.
+// nvidiaMooncake describes the SGLang Mooncake bootstrap and engine ports shared by its transports.
 func nvidiaMooncake(name string, transport Transport) Mode {
-	mode := Mode{
+	return Mode{
 		Name: name, Engine: engines.SGLang, Vendors: []string{accelerator.VendorNVIDIA},
 		Roles: []string{RoleDecode, RolePrefill}, SameVendor: true,
 		Wire: WireConcurrent, Connector: "mooncake", Transport: transport, TP: TPAny,
@@ -25,20 +24,10 @@ func nvidiaMooncake(name string, transport Transport) Mode {
 		// Health probes run on a single role, without a PD handoff.
 		Env: map[string]string{"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0"},
 	}
-	if transport == TransportIPC {
-		mode.SameNode, mode.NVLink = true, true
-		mode.Env["SGLANG_MOONCAKE_CUSTOM_MEM_POOL"] = "INTRA_NODE_NVLINK"
-		mode.Env["MC_INTRANODE_NVLINK"] = "true"
-	} else {
-		// The inventory currently attests peer memory, not DMA-BUF MR registration.
-		mode.PeerMemory = true
-	}
-	return mode
 }
 
 var modes = map[string]Mode{
-	"sglang-nvidia-mooncake-nvlink": nvidiaMooncake("sglang-nvidia-mooncake-nvlink", TransportIPC),
-	"sglang-nvidia-mooncake-rdma":   nvidiaMooncake("sglang-nvidia-mooncake-rdma", TransportMooncakeRDMA),
+	"sglang-nvidia-mooncake-nvlink": nvidiaMooncakeNVLink(),
 	"vllm-nixl": {
 		Name:   "vllm-nixl",
 		Engine: engines.VLLM,

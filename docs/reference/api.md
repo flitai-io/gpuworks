@@ -1734,7 +1734,6 @@ NVIDIA Mooncake PD 的配置错误和参数
 | `PD_NVLINK_GPU_UNAVAILABLE` | gpu | GPU 无法识别或独占分配 |
 | `PD_NVLINK_REBIND_REFUSED` | worker | 实例仍持有卡组，不能更换计算卡 |
 | `PD_MOONCAKE_RUNTIME` | mode, node | 节点运行时不支持该模式 |
-| `PD_RDMA_ENDPOINT` | node, network | 节点在所选网络缺少可路由地址或 HCA |
 
 NVLink 所需的 `--ipc=host` 和 `--pid=host` 分别使用 `DOCKER_ARG_HOST_ACCESS_REFUSED` 或 `DOCKER_ARG_HOST_ACCESS`，参数为 `arg` 与 `option`。
 

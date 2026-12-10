@@ -207,7 +207,6 @@ the two groups in sequence. The greatest benefit appears with long prompts (thou
 | `sglang-mooncake` | SGLang / Hygon | Mooncake RDMA (over a host RDMA compute network) | **Unverified** |
 | `sglang-nixl` | SGLang / NVIDIA | UCX (over the compute network) | Verified: SGLang 0.5.21 on two L20 hosts over cross-node Ethernet, prefill TP 2 spanning both hosts (multiple nodes within a role), decode TP 1 |
 | `sglang-nvidia-mooncake-nvlink` | SGLang / NVIDIA | Single-host NVLink CUDA IPC | Verified with 1P+1D on an H20 preview build. Requires administrator approval for host IPC and PID |
-| `sglang-nvidia-mooncake-rdma` | SGLang / NVIDIA | Host RDMA | Cross-host verification pending. Configure manually |
 | `sglang-ppu-ipc` | SGLang / PPU | Card-to-card IPC within one host (Mooncake NVLink transport) | Validated: two PPU ZW810E cards on one host, TP 1; P and D must be on the same node |
 | `sglang-ppu-mooncake` | SGLang / PPU | Mooncake RDMA (over a host RDMA compute network) | Validated: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
 | `vllm-ppu-mooncake` | vLLM / PPU | Mooncake RDMA (over a host RDMA compute network) | Validated: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
@@ -334,7 +333,7 @@ For combinations not listed here, use the errors and warnings returned by evalua
 
 <!-- translation-source-sha256: 3f861ab1188d62b3a50b2220399276029f6ec59ab2a42b87eae51b68db17a42c ## Replica Count and Gateway Routing Policies -->
 
-<!-- translation-source-sha256: bfaa884b76df822643ea2879813aceb88ad1546f9d27d88bcc98d6da373e04ad ## PD Disaggregation -->
+<!-- translation-source-sha256: 5fcd545c9a6e3eadf26ae8ee56021d5f48de26fa397ff68e0deb0db27889884d ## PD Disaggregation -->
 
 <!-- translation-source-sha256: 38a7f2d3b09c81fee8d19fa6424ce9e9885382888e8e98aa1075a333a74e5d95 ## Rented Cloud Machines and Your Own Nodes -->
 

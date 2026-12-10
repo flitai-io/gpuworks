@@ -14,7 +14,6 @@ import (
 	"sort"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
-
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 

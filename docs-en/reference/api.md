@@ -1721,7 +1721,6 @@ NVIDIA Mooncake PD configuration errors and parameters
 | `PD_NVLINK_GPU_UNAVAILABLE` | gpu | The GPU cannot be identified or granted exclusively. |
 | `PD_NVLINK_REBIND_REFUSED` | worker | An active grant prevents rebinding the worker compute GPUs. |
 | `PD_MOONCAKE_RUNTIME` | mode, node | The node runtime does not support the mode. |
-| `PD_RDMA_ENDPOINT` | node, network | The node has no routable address or HCA on the selected network. |
 
 NVLink host flags `--ipc=host` and `--pid=host` each use `DOCKER_ARG_HOST_ACCESS_REFUSED` or `DOCKER_ARG_HOST_ACCESS` with `arg` and `option` parameters.
 
@@ -3310,7 +3309,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
 
-<!-- translation-source-sha256: 137898208bb73d5bc3a60c1a5806bf672e3991f2393c42e3472855beb43a62dd ### Automatically Placed Multi-Node and PD Deployments -->
+<!-- translation-source-sha256: c873d03b0a8de4e359c1e2a28108ed4b5e06fde93e5be5fcc1a35850ce8d6808 ### Automatically Placed Multi-Node and PD Deployments -->
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 

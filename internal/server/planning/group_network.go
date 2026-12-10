@@ -83,14 +83,6 @@ func CheckPDNetwork(mode pdmode.Mode, nodes []store.Node, group netplan.Group, s
 					fmt.Sprintf("PD mode %s needs Docker or nerdctl on %s", mode.Name, node.DisplayName()),
 					map[string]any{"mode": mode.Name, "node": node.DisplayName()})
 			}
-			if mode.Transport == pdmode.TransportMooncakeRDMA {
-				rank := group.Ranks[node.ID]
-				if _, err := PeerHost(rank.IP); err != nil || len(rank.HCAs) == 0 {
-					return messages.NewProductError(messages.ErrorPDRDMAEndpoint,
-						fmt.Sprintf("node %s needs a routable address and an HCA on %s", node.DisplayName(), group.Network.Name),
-						map[string]any{"node": node.DisplayName(), "network": group.Network.Name})
-				}
-			}
 		}
 	}
 	if len(nodes) > 1 {
