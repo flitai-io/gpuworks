@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 const hostModelPath = "/Users/a/models/q"
@@ -82,7 +83,7 @@ func TestGatewayReachesAFlaglessHostProcessEngine(t *testing.T) {
 			engine := &hostEngine{}
 			upstream := httptest.NewServer(engine)
 			t.Cleanup(upstream.Close)
-			st, err := store.Open("file:proxy_host_engine_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "proxy_host_engine_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -96,14 +97,14 @@ func TestGatewayReachesAFlaglessHostProcessEngine(t *testing.T) {
 				t.Fatal(err)
 			}
 			setRuntimeDriver(t, st, node.ID, driver)
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "qwen", Engine: "vllm", State: "active"})
+			dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "qwen", Engine: "vllm", State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err := st.CreateInstance(&store.Instance{UUID: "mac-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, Ports: "[30000]", DesiredStateJSON: flaglessHostDesired}); err != nil {
 				t.Fatal(err)
 			}
-			key, err := st.CreateAPIKey("host-engine", 0)
+			key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("host-engine", 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,7 +119,7 @@ func TestGatewayReachesAFlaglessHostProcessEngine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if rds := snapshot.byName["qwen"]; len(rds) != 1 || len(rds[0].candidates) != 1 || rds[0].candidates[0].modelName != want {
+			if rds := snapshot.byName[routeKey{tenant: store.DefaultTenantID, name: "qwen"}]; len(rds) != 1 || len(rds[0].candidates) != 1 || rds[0].candidates[0].modelName != want {
 				t.Fatalf("route table candidates = %+v, want model %q", rds, want)
 			}
 			if tgt, rejection, _ := p.selectDeploymentInstances(dep, "qwen", "", admission{}); rejection != nil || tgt.modelName != want {
@@ -174,7 +175,7 @@ func TestPDPrefillCandidateOnAHostProcessNodeCarriesItsHostModelPath(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	pd := snapshot.byName["pd"][0].pd
+	pd := snapshot.byName[routeKey{tenant: store.DefaultTenantID, name: "pd"}][0].pd
 	if pd == nil || len(pd.prefill) != 1 || pd.prefill[0].modelName != hostModelPath {
 		t.Fatalf("prefill candidates = %+v, want model %q", pd, hostModelPath)
 	}

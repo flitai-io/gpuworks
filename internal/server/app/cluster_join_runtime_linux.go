@@ -114,14 +114,14 @@ func verifyPersistedJoinedEnrollment(cfg Config, bundle *enrollmentBundle) error
 		PublicURL: info.EnrollmentOrigin,
 	}
 	if bundle != nil {
-		// The tier is not part of the member's identity: the join target
-		// does not name it, the cluster does.
-		want.StorageTier = bundle.info.StorageTier
+		// The tier and the generation are not part of the member's
+		// identity: the join target does not name them, the cluster does.
+		want.StorageTier, want.Generation = bundle.info.StorageTier, bundle.info.Generation
 	}
-	if bundle == nil || bundle.info != want || len(bundle.tls.Certificates) != 1 || bundle.tls.Certificates[0].Leaf == nil {
+	if bundle == nil || bundle.info != want || !bundle.hasCertificate() {
 		return errors.New("joined enrollment identity differs from persisted member")
 	}
-	key, err := bundle.trust.VerifyMember(bundle.tls.Certificates[0].Leaf, time.Now().UTC())
+	key, err := bundle.trust.VerifyMember(bundle.leaf(), time.Now().UTC())
 	if err != nil || key != info.KeyFingerprint {
 		return errors.New("joined enrollment certificate differs from persisted member")
 	}

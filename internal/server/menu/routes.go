@@ -30,6 +30,7 @@ var ConsolePages = []string{
 	"/apikeys",
 	"/logs",
 	"/settings",
+	"/tenants",
 }
 
 // maxPathLen bounds an internal target, query and fragment included.

@@ -174,7 +174,7 @@ Do not repeatedly rewrite completed documents with no new issues simply because 
 do not merely append a new rule at the end while retaining outdated conclusions earlier. Preserve structures that remain correct and unrelated content.
 
 - Keep one complete definition of each fact, and refer to it from other pages through necessary summaries and links. When updating a definition, check whether referring pages also need changes.
-- Run `make check-doc-links` (already included in `make test-unit`) to validate relative links and `#anchors`, and reject `[[wiki]]` references under `docs/`.
+- Run `make check-doc-links` (already included in `make test-unit`) to validate relative links and `#anchors` and that every table row has as many cells as its header (write a `|` inside a cell as `\|`, in code spans too), and to reject `[[wiki]]` references under `docs/`.
   Links under `docs-en/` are checked against the anchors the site assigns: an English page's headings keep the Chinese page's anchors (`preserve_heading_ids` in `docs-site/stage_docs.py`), so a link names the Chinese heading's anchor, `#认证` rather than `#authentication`.
   Also check image references and example syntax. Check separately that repository files exist and that published-site paths are valid. For presentation changes, check the build and preview, including name columns, wrapping, and horizontal scrolling in narrow-screen tables.
 - Review content against the original before editing to assess accuracy, scope completeness, and reading burden. For tutorials and how-to guides, check each of the following:
@@ -202,13 +202,23 @@ status, context, decision, consequences, and supersession relationships, and upd
 do not copy the full decision into multiple guides.
 
 <!-- translation-source-sha256: 13ceddc133eeeebb1ee4e00fb7a72628e57da3a3e68153fbedcfa120a6a39198 # Contribution Guide -->
+
 <!-- translation-source-sha256: 956930905dd52c9343a6383f6bf7ef29839c04c3068abe8252102cf5753374f0 ## Development Workflow -->
+
 <!-- translation-source-sha256: 60b57fe84985aaae16f7f527ddd8c2a625a9f8a16e2517b74ac0830d1f1f11f4 ## Documentation Locations -->
+
 <!-- translation-source-sha256: 37e2573e7e41bf5c0a843de622d09509701243b77774747000ffe46378be54a8 ## Writing Conventions -->
+
 <!-- translation-source-sha256: 44c1635d382e2dd5a4befaffcd9ba9d4eeb5feed65d1bd68d1a7b480e8fe5dc3 ### Content Structure -->
+
 <!-- translation-source-sha256: 1dab26b020dd412bfa8a4c04ad872cee1a573c1b44817c13912f28f1a59507a0 ### Steps and Examples -->
+
 <!-- translation-source-sha256: e17cae7ca53ddb457c4327048918c86dd0514e1d35ddfbb679943e0185382eb4 ### Screenshots and Flowcharts -->
+
 <!-- translation-source-sha256: b7ac90ee96175ebe50f50f5b5e4b27d68eb34f634f3c620266330677aad37268 ### Style and Layout -->
-<!-- translation-source-sha256: 067603fe1d7ca5f9e61a70f0b672c48d58b3af1890bf46ab20decb1def9bf609 ### Updates and Acceptance -->
+
+<!-- translation-source-sha256: 10f24cb4d101f66fae07fa3b53e6635aecef098f5cab557257b15799d0a81f3e ### Updates and Acceptance -->
+
 <!-- translation-source-sha256: 3c68ce975e086f7e908b848f686e503cf42aa33d4a441d6139fc67c61157f14d ## ADRs -->
+
 <!-- translation-localized-code-block: 6ac2188471df1d13d3f555100a0be8446e1e7e797f8484dd9a8478a88ab5e2ff b5c81a401976b96af4b52f6d68e1178451469f2e31988ec96e9ef86319c56f5b Reviewed English writing-template prose: present-tense wording only; heading levels, placeholders, prerequisites and executable examples are unchanged. -->

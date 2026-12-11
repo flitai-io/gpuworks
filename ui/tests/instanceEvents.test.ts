@@ -207,3 +207,56 @@ test("a replica placed below a user image's driver floor is named on the timelin
     created_at: "2026-12-02T08:00:00Z",
   }), "镜像 acme/vllm:cuda13 要求驱动 ≥ 580，没有节点满足，副本已放到驱动 550.144.03 的节点 gpu3");
 });
+
+test("an earlier container's end names that container and is not read as the instance's state", () => {
+  const t = ((key: string, options: Record<string, unknown>) => (
+    key === "instance.event.INSTANCE_EARLIER_ATTEMPT_ENDED"
+      ? `earlier container ${options.container} ended as ${options.state}`
+      : String(options.defaultValue ?? key)
+  )) as never;
+  const tState = ((key: string, options: Record<string, unknown>) => (
+    key === "states.failed" ? "Failed" : String(options.defaultValue ?? key)
+  )) as never;
+  assert.equal(instanceEventText(t, tState, {
+    kind: "state",
+    code: "INSTANCE_EARLIER_ATTEMPT_ENDED",
+    params: { state: "failed", container_id: "1111111111112222222222222222222222222222222222222222222222222222", detail: "container exited while running (code 3)" },
+    created_at: "2026-12-04T00:00:00Z",
+  }), "earlier container 111111111111 ended as Failed: container exited while running (code 3)");
+});
+
+// An operator taking the template's current image sources is on the
+// timeline with the sources before and after, "none" for an empty side, in
+// both locales (ADR 0038, 2026-12-09 amendment).
+test("a refresh of the image sources names the sources before and after", async () => {
+  const bundle = (lang: string, ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lang}/${ns}.json`, import.meta.url), "utf8"));
+  assert.ok(lifecycleEventCodes.includes("DEPLOYMENT_IMAGE_SOURCES_REFRESHED"));
+  const want: Record<string, [string, string]> = {
+    en: [
+      "Image sources taken from the template: quay.io/old/vllm:1 → quay.io/new/vllm:1, swr.example/vllm:1; the next pull uses them (by alice)",
+      "Image sources taken from the template: none → quay.io/new/vllm:1; the next pull uses them",
+    ],
+    zh: [
+      "镜像来源改为模板当前的：quay.io/old/vllm:1 → quay.io/new/vllm:1, swr.example/vllm:1，下次拉取生效（操作人：alice）",
+      "镜像来源改为模板当前的：无 → quay.io/new/vllm:1，下次拉取生效",
+    ],
+  };
+  for (const lang of ["en", "zh"]) {
+    const i18n = createInstance();
+    await i18n.init({ lng: lang, resources: { [lang]: { deployments: bundle(lang, "deployments"), common: bundle(lang, "common") } }, interpolation: { escapeValue: false } });
+    const t = i18n.getFixedT(lang, "deployments") as never;
+    const tc = i18n.getFixedT(lang, "common") as never;
+    assert.equal(instanceEventText(t, tc, {
+      kind: "lifecycle",
+      code: "DEPLOYMENT_IMAGE_SOURCES_REFRESHED",
+      params: { before: "quay.io/old/vllm:1", after: "quay.io/new/vllm:1, swr.example/vllm:1", actor: "alice" },
+      created_at: "2026-12-09T08:00:00Z",
+    }), want[lang][0]);
+    assert.equal(instanceEventText(t, tc, {
+      kind: "lifecycle",
+      code: "DEPLOYMENT_IMAGE_SOURCES_REFRESHED",
+      params: { before: "", after: "quay.io/new/vllm:1" },
+      created_at: "2026-12-09T08:00:00Z",
+    }), want[lang][1]);
+  }
+});

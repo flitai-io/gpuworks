@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -20,10 +19,10 @@ func TestEditKeepsAStoredCrossVendorMultiNodeDeployment(t *testing.T) {
 		{uuid: "nvidia-a", vendor: "nvidia", card: "H100", archID: "sm_90"},
 		{uuid: "p800-b", vendor: "kunlunxin", card: "P800 PCIe", archID: "kl3"},
 	})
-	deploy.SetDefaultImage("vllm", "example/vllm:test")
+	useDefaultImage(t, "vllm", "example/vllm:test")
 	h := &apiHandlers{d: Deps{Store: st}}
 	nvidia, kunlun := nodeIDOf(t, st, "nvidia-a"), nodeIDOf(t, st, "p800-b")
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		Name: "mixed", ServedName: "mixed", ModelID: model.ID, Engine: "vllm", Image: "example/generic:test", State: store.DeployActive,
 		NodeID: nvidia, NodeIDs: fmt.Sprintf("[%d,%d]", nvidia, kunlun), NNodes: 2, Replicas: 1,
 		Placement: `{"tp":1,"pp":2}`, QuickParams: `{"max_model_len":8192}`, MasterAddr: "192.0.2.20", MasterPort: 29500,
@@ -67,7 +66,7 @@ func TestScaleReplicasKeepsAStoredCrossVendorReplica(t *testing.T) {
 	})
 	h := &apiHandlers{d: Deps{Store: st}}
 	nvidia, kunlun := nodeIDOf(t, st, "nvidia-a"), nodeIDOf(t, st, "p800-b")
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "mixed", ServedName: "mixed", State: store.DeployActive, NodeID: nvidia,
+	dep, err := createDeployment(st, &store.Deployment{Name: "mixed", ServedName: "mixed", State: store.DeployActive, NodeID: nvidia,
 		NodeIDs: fmt.Sprintf("[%d,%d]", nvidia, kunlun), NNodes: 2, Replicas: 1, Placement: `{"tp":2,"pp":1}`})
 	if err != nil {
 		t.Fatal(err)

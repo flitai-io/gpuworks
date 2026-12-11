@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The shipped image catalog declares what the Hygon vLLM images do with KV
@@ -18,7 +19,7 @@ import (
 // the 0.21.0 image has no memory tier (GWKS-592), and the 0.18.1 image runs
 // it with the hybrid KV cache manager off, which the preview's command shows.
 func TestHygonVLLMImagesHoldKVOffloadToTheirCatalogDeclaration(t *testing.T) {
-	st, err := store.Open("file:hygon_kv_image_declaration?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "hygon_kv_image_declaration"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,7 @@ func TestHygonVLLMImagesHoldKVOffloadToTheirCatalogDeclaration(t *testing.T) {
 		t.Fatalf("0.21.0: missing %s on kv_offloading_size: %s", code, raw["errors"])
 	}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), code) {
 		t.Fatalf("0.21.0 create: status=%d body=%s", rec.Code, rec.Body.String())
 	}

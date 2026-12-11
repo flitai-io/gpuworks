@@ -20,6 +20,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type networkAPI struct {
@@ -33,7 +34,7 @@ type networkAPI struct {
 
 func newNetworkAPI(t *testing.T) *networkAPI {
 	t.Helper()
-	st, err := store.Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +553,7 @@ func TestNodeListCarriesTheComputeNetworkAndInstancesKeepRankZero(t *testing.T) 
 	}
 
 	model, _ := n.store.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/m", Name: "m"})
-	dep, _ := n.store.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, State: "active", NNodes: 2})
+	dep, _ := createDeployment(n.store, &store.Deployment{ModelID: model.ID, NodeID: node.ID, State: "active", NNodes: 2})
 	if _, err := n.store.CreateInstance(&store.Instance{UUID: "leader", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, NodeRank: 0}); err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +696,7 @@ func TestNodeListCarriesTheGeneratedSystemLabels(t *testing.T) {
 		// The default local storage applies to every node.
 		"gpuworks.ai/storage=" + strconv.FormatUint(uint64(n.store.DefaultLocalStorageID()), 10) + "|default|",
 		"gpuworks.ai/storage-sync-network=management|Management network|networks:management.name",
-		"gpuworks.ai/vendor=nvidia|NVIDIA|common:vendor.nvidia",
+		"gpuworks.ai/vendor=nvidia|NVIDIA|vendor:nvidia",
 	}
 	if !reflect.DeepEqual(rendered, want) {
 		t.Fatalf("system labels =\n%s\nwant\n%s", strings.Join(rendered, "\n"), strings.Join(want, "\n"))

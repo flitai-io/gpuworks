@@ -1,6 +1,7 @@
 package cardhealth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,7 +38,7 @@ func (m *memStore) OpenEpisodes() ([]Episode, error) {
 	return out, nil
 }
 
-func (m *memStore) SaveEpisodes(rows []*Episode) error {
+func (m *memStore) SaveEpisodes(_ context.Context, rows []*Episode) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
@@ -124,7 +125,7 @@ func (h *harness) report(state string, override map[int]string) {
 
 func (h *harness) flush(all bool) {
 	h.t.Helper()
-	if err := h.tr.Flush(all); err != nil {
+	if err := h.tr.Flush(context.Background(), all); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -298,7 +299,7 @@ func TestAFailedWriteIsRetried(t *testing.T) {
 	h := newHarness(t, 1)
 	h.report(proto.CheckFail, nil)
 	h.st.fail = errors.New("database is locked")
-	if err := h.tr.Flush(false); err == nil {
+	if err := h.tr.Flush(context.Background(), false); err == nil {
 		t.Fatal("a failed write reported success")
 	}
 	h.st.fail = nil
@@ -347,5 +348,84 @@ func TestTheGenerationMovesOnlyOnChange(t *testing.T) {
 	}
 	if snap, _ := h.tr.Node("node-1"); snap.Online || len(snap.Cards) != 4 {
 		t.Fatalf("offline snapshot = %+v, want the last states kept", snap)
+	}
+}
+
+// A leadership term begins with Reload: what another member wrote while this
+// one did not lead replaces what this member kept. An episode the other
+// member closed is not kept open here, so a later write cannot reopen it,
+// and one it opened is continued rather than opened a second time.
+func TestReloadTakesTheEpisodesTheStoreHasOpen(t *testing.T) {
+	st := newMemStore()
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	st.rows[1] = Episode{ID: 1, NodeID: 7, CardIdent: "GPU-a", CheckID: "xid", Status: "fail", StartedAt: now, LastSeenAt: now}
+	st.nextID = 1
+	tr := New(slog.Default(), st)
+	tr.now = func() time.Time { return now }
+	if err := tr.Load(); err != nil {
+		t.Fatal(err)
+	}
+	// Another member led: it closed this episode and opened another.
+	ended := now.Add(time.Minute)
+	closed := st.rows[1]
+	closed.EndedAt = &ended
+	st.rows[1] = closed
+	st.rows[2] = Episode{ID: 2, NodeID: 7, CardIdent: "GPU-b", CheckID: "xid", Status: "fail", StartedAt: ended, LastSeenAt: ended}
+	st.nextID = 2
+	before := tr.Generation()
+
+	if err := tr.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	tr.mu.Lock()
+	_, keptClosed := tr.episodes[episodeKey{7, "GPU-a", "xid"}]
+	open := tr.episodes[episodeKey{7, "GPU-b", "xid"}]
+	n := len(tr.episodes)
+	tr.mu.Unlock()
+	if keptClosed || open == nil || open.row.ID != 2 || n != 1 {
+		t.Fatalf("after reload: closed kept=%v open=%+v episodes=%d", keptClosed, open, n)
+	}
+	if tr.Generation() == before {
+		t.Fatal("a reload did not move the generation readers cache by")
+	}
+	if err := tr.Flush(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if st.rows[1].EndedAt == nil {
+		t.Fatal("a flush after the reload reopened the episode another member closed")
+	}
+}
+
+// A deleted node is forgotten by id, as its deletion announces it: its
+// snapshot and its episodes go, so no later write carries them; another
+// node's stay. Ids of nodes it holds nothing of change nothing, not even
+// the generation.
+//
+//	go test -tags tenantguard -count=1 -run '^TestForgetNodesDropsOnlyTheDeletedNodes$' ./internal/server/cardhealth/
+func TestForgetNodesDropsOnlyTheDeletedNodes(t *testing.T) {
+	h := newHarness(t, 2)
+	failing := []proto.GPUInfo{{Index: 0, UUID: cardUUID(0), Vendor: "nvidia", Checks: []proto.CardCheck{{ID: accelerator.CheckVendorHealth, Status: proto.CheckFail, Code: accelerator.HealthMemoryUncorrectable}}}}
+	h.tr.Observe("node-2", 8, h.now, failing)
+	h.report(proto.CheckFail, nil)
+	g := h.tr.Generation()
+	h.tr.ForgetNodes([]uint{99, 100})
+	h.tr.ForgetNodes(nil)
+	if h.tr.Generation() != g {
+		t.Fatal("forgetting nodes it held nothing of moved the generation")
+	}
+	h.tr.ForgetNodes([]uint{7, 99})
+	if h.tr.Generation() == g {
+		t.Fatal("forgetting a node did not move the generation")
+	}
+	if _, ok := h.tr.Node("node-1"); ok {
+		t.Fatal("the deleted node's snapshot is kept")
+	}
+	if snap, ok := h.tr.Node("node-2"); !ok || len(snap.Cards) != 1 {
+		t.Fatalf("the other node's snapshot = %+v, %v", snap, ok)
+	}
+	h.flush(true)
+	rows := h.st.all()
+	if len(rows) != 1 || rows[0].NodeID != 8 {
+		t.Fatalf("rows written = %+v, want only the other node's episode", rows)
 	}
 }

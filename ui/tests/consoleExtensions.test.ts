@@ -67,11 +67,11 @@ test("extension entries go to the end of their group; a new group sits before ad
   assert.deepEqual(merged.map((group) => group.id), ["overview", "observability", "compute", "models", "inference", "governance", "admin"]);
   const keys = (id: string) => merged.find((group) => group.id === id)?.items.map((item) => item.key);
   assert.deepEqual(keys("governance"), ["/audit"]);
-  assert.deepEqual(keys("admin"), ["/apikeys", "/logs", "/settings", "/quotas"]);
+  assert.deepEqual(keys("admin"), ["/apikeys", "/logs", "/settings", "/tenants", "/quotas"]);
   assert.deepEqual(keys("compute"), ["/providers", "/nodes", "/gpus", "/storage", "/networks", "/pools"]);
   assert.equal(merged.find((group) => group.id === "governance")?.labelKey, "audit:nav.group");
   // The built-in list is untouched.
-  assert.deepEqual(navGroups.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings"]);
+  assert.deepEqual(navGroups.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/tenants"]);
   // An extension entry is found by path like a built-in one, through its also list too.
   assert.equal(selectedNavKey("/audit/42", merged), "/audit");
   assert.equal(selectedNavKey("/quota", merged), "/quotas");
@@ -87,13 +87,13 @@ test("the manifest decides each entry: hidden, unknown and not-yet-answered entr
   }));
   assert.equal(merged.some((group) => group.id === "governance"), false, "a group whose entries are all hidden is dropped");
   const admin = merged.find((group) => group.id === "admin")!;
-  assert.deepEqual(admin.items.map((item) => [item.key, item.locked ?? false]), [["/apikeys", false], ["/logs", false], ["/settings", false], ["/quotas", true]]);
+  assert.deepEqual(admin.items.map((item) => [item.key, item.locked ?? false]), [["/apikeys", false], ["/logs", false], ["/settings", false], ["/tenants", false], ["/quotas", true]]);
   assert.deepEqual(admin.items.at(-1)?.also, ["quota"]);
   // Before the manifest answers, every key is pending: feature-keyed entries wait,
   // and an entry without a feature is shown without asking (the resolver is not consulted).
   const pending = registry.mergeNavGroups(navGroups, [audit], () => ({ access: "pending" }));
   assert.equal(pending.some((group) => group.id === "governance"), false);
-  assert.deepEqual(pending.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings"]);
+  assert.deepEqual(pending.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/tenants"]);
   assert.equal(pending.find((group) => group.id === "compute")?.items.at(-1)?.key, "/pools", "an entry without a feature is always shown");
 });
 
@@ -102,8 +102,8 @@ test("the server's menu wins over an extension's own entry, and a clash between 
   // An entry the server's menu already holds (declared server-side, so
   // administrators can place it) is the server's: the overlay's copy is left out.
   const same = registry.mergeNavGroups(navGroups, [{ id: "x1", navItems: [{ group: "admin", key: "/settings", icon, labelKey: "x" }] }], all);
-  assert.deepEqual(same.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings"]);
-  assert.equal(same.find((group) => group.id === "admin")?.items.at(-1)?.labelKey, "navigation.settings");
+  assert.deepEqual(same.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/tenants"]);
+  assert.equal(same.find((group) => group.id === "admin")?.items.find((item) => item.key === "/settings")?.labelKey, "navigation.settings");
   // A group this viewer's menu does not have (an administrator hid it, or no such group) takes the entry with it.
   const hidden = registry.mergeNavGroups(navGroups.filter((group) => group.id !== "compute"), [{ id: "x1", navItems: [{ group: "compute", key: "/x", icon, labelKey: "x" }, { group: "nowhere", key: "/y", icon, labelKey: "y" }] }], all);
   assert.equal(hidden.flatMap((group) => group.items).some((item) => item.key === "/x" || item.key === "/y"), false);
@@ -138,6 +138,61 @@ test("settings tabs follow the built-in ones with their availability; hidden one
   assert.deepEqual({ key: tab.key, anchors: tab.anchors, labelKey: tab.labelKey, availability: tab.availability },
     { key: "audit", anchors: ["audit-retention"], labelKey: "audit:settings.tab", availability: { access: "locked", link: "https://example.com/more" } });
   assert.deepEqual(registry.mergeSettingsTabs(base, [audit], accessFrom({})), base);
+});
+
+// An overlay's cards on built-in settings tabs: one everyone sees, one
+// behind a feature key, one admin-only.
+const Card = () => null;
+const cards: ConsoleExtension = {
+  id: "zone",
+  settingsCards: [
+    { tab: "general", key: "zone-clock", component: Card },
+    { tab: "general", key: "zone-picker", component: Card, feature: "zone.set" },
+    { tab: "access", key: "zone-admin", component: Card, admin: true },
+  ],
+};
+const settingsBase = [{ key: "general", anchors: ["branding"] }, { key: "access", anchors: ["security"] }];
+const placedKeys = (placed: ReadonlyMap<string, readonly { key: string; readOnly: boolean }[]>) =>
+  Object.fromEntries([...placed].map(([tab, list]) => [tab, list.map((card) => `${card.key}${card.readOnly ? " (read-only)" : ""}`)]));
+
+test("settings cards go on the built-in tab they name, after the extensions before them, full or read-only", () => {
+  const alpha: ConsoleExtension = { id: "alpha", settingsCards: [{ tab: "general", key: "alpha-card", component: Card }] };
+  registry.setConsoleExtensionsForTest([cards, alpha]);
+  const placed = registry.mergeSettingsCards(settingsBase, registry.consoleExtensions(), accessFrom({ "zone.set": { access: "read_only" } }), true);
+  assert.deepEqual(placedKeys(placed), { general: ["alpha-card", "zone-clock", "zone-picker (read-only)"], access: ["zone-admin"] });
+  const card = placed.get("general")?.[1];
+  assert.equal(card?.extension, cards.settingsCards?.[0], "the resolved card carries the extension's own entry");
+  assert.equal(registry.needsManifest([cards]), true, "a card's feature key makes the console ask the server");
+  assert.equal(registry.needsManifest([{ id: "plain", settingsCards: [{ tab: "general", key: "plain", component: Card }] }]), false);
+});
+
+test("a settings card that is locked, hidden, not yet answered or admin-only for another viewer is left out", () => {
+  const keys = (table: Record<string, Availability>, isAdmin?: boolean) => placedKeys(registry.mergeSettingsCards(settingsBase, [cards], accessFrom(table), isAdmin));
+  assert.deepEqual(keys({ "zone.set": { access: "full" } }, true), { general: ["zone-clock", "zone-picker"], access: ["zone-admin"] });
+  assert.deepEqual(keys({ "zone.set": { access: "locked", link: "https://example.com/more" } }, true), { general: ["zone-clock"], access: ["zone-admin"] }, "a tab has no room for a locked card");
+  assert.deepEqual(keys({}, true), { general: ["zone-clock"], access: ["zone-admin"] }, "a key the manifest does not list is hidden");
+  assert.deepEqual(placedKeys(registry.mergeSettingsCards(settingsBase, [cards], () => ({ access: "pending" }), true)), { general: ["zone-clock"], access: ["zone-admin"] });
+  assert.deepEqual(keys({ "zone.set": { access: "full" } }, false), { general: ["zone-clock", "zone-picker"] }, "not an administrator: no admin-only card");
+  assert.deepEqual(keys({ "zone.set": { access: "full" } }), { general: ["zone-clock", "zone-picker"] }, "not an administrator unless told");
+  assert.equal(registry.mergeSettingsCards(settingsBase, [], accessFrom({})).size, 0);
+});
+
+test("a settings card on a tab that is not built in, or under a fragment someone has, fails loudly", () => {
+  const all = accessFrom({});
+  assert.throws(() => registry.mergeSettingsCards(settingsBase, [{ id: "x1", settingsCards: [{ tab: "nowhere", key: "c", component: Card }] }], all), /settings card c names unknown tab nowhere/);
+  assert.throws(() => registry.mergeSettingsCards(settingsBase, [{ id: "x1", settingsCards: [{ tab: "general", key: "security", component: Card }] }], all), /settings fragment security is built in/);
+  assert.throws(() => registry.mergeSettingsCards(settingsBase, [{ id: "x1", settingsCards: [{ tab: "general", key: "access", component: Card }] }], all), /settings fragment access is built in/);
+  assert.throws(() => registry.setConsoleExtensionsForTest([
+    { id: "a1", settingsCards: [{ tab: "general", key: "c", component: Card }] },
+    { id: "b1", settingsCards: [{ tab: "access", key: "c", component: Card }] },
+  ]), /settings fragment c is already contributed by a1/);
+  assert.throws(() => registry.setConsoleExtensionsForTest([
+    { id: "a1", settingsTabs: [{ key: "t", labelKey: "x", component: Page, anchors: ["c"] }] },
+    { id: "b1", settingsCards: [{ tab: "general", key: "c", component: Card }] },
+  ]), /settings fragment c is already contributed by a1/, "a card's fragment clashes with another extension's tab anchor");
+  assert.throws(() => registry.setConsoleExtensionsForTest([
+    { id: "a1", settingsTabs: [{ key: "c", labelKey: "x", component: Page }], settingsCards: [{ tab: "general", key: "c", component: Card }] },
+  ]), /settings fragment c is already contributed by a1/, "and with the same extension's own tab");
 });
 
 test("extension translations merge into i18next without replacing built-in text", async () => {
@@ -258,7 +313,7 @@ test("account group entries go to the account menu, never to the side menu", () 
   const merged = registry.mergeNavGroups(navGroups, [account], all, true);
   assert.equal(merged.some((group) => group.id === "account"), false);
   assert.equal(merged.flatMap((group) => group.items).some((item) => item.key === "/x/keys" || item.key === "/x/profile"), false);
-  assert.deepEqual(merged.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/x/audit"]);
+  assert.deepEqual(merged.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/tenants", "/x/audit"]);
   assert.deepEqual(registry.accountMenuItems([account], all, true), [
     { key: "/x/keys", labelKey: "keys:menu.manage" },
     { key: "/x/profile", labelKey: "keys:menu.profile" },
@@ -283,7 +338,7 @@ test("admin-only entries are shown to administrators only, whatever the manifest
   const all = accessFrom({ "profile.view": { access: "full" } });
   assert.deepEqual(registry.accountMenuItems([account], all, false), [{ key: "/x/profile", labelKey: "keys:menu.profile" }]);
   assert.deepEqual(registry.accountMenuItems([account], all), [{ key: "/x/profile", labelKey: "keys:menu.profile" }], "not an administrator unless told");
-  assert.deepEqual(registry.mergeNavGroups(navGroups, [account], all, false).find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings"]);
+  assert.deepEqual(registry.mergeNavGroups(navGroups, [account], all, false).find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/tenants"]);
   const base = [{ key: "general", anchors: [] }];
   assert.deepEqual(registry.mergeSettingsTabs(base, [account], all, false), base);
   assert.deepEqual(registry.mergeSettingsTabs(base, [account], all, true).map((tab) => tab.key), ["general", "keys"]);

@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
+
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -21,8 +24,10 @@ import (
 type ConsoleMenus interface {
 	// Contribute records an extension's menu entries, once checked.
 	Contribute(extension string, nav []dto.NavContribution)
-	// Effective is the side menu of a viewer with the account role.
-	Effective(role string, access func(feature string) featuregate.Access) (dto.ConsoleMenu, error)
+	// Effective is the side menu of a viewer with the account role, narrowed
+	// to the pages the viewer may use: an entry needs a core action may
+	// grants, and extensions' entries need extensions.
+	Effective(role string, may func(action string) bool, extensions bool, access func(feature string) featuregate.Access) (dto.ConsoleMenu, error)
 	Editor() (dto.MenuEditor, error)
 	Preview(req dto.MenuSave, access func(feature string) featuregate.Access) (dto.MenuPreview, error)
 	// Save and Reset return the new editable model and revision.
@@ -38,13 +43,22 @@ func (a *apiHandlers) featureAccess(feature string) featuregate.Access {
 	return a.d.Extensions.Features.Access(featuregate.Key(feature))
 }
 
-// viewerMenu is the side menu of the viewer with role; nil without menu
-// management (a router built without it).
-func (a *apiHandlers) viewerMenu(role string) (*dto.ConsoleMenu, error) {
+// viewerMenu is the side menu of the viewer the claims name; nil without
+// menu management (a router built without it). The menu holds only the
+// pages the viewer may use: an entry whose page reads with none of the
+// viewer's actions (the manifest's actions) is left out, and so are the
+// extensions' entries for a viewer outside the default tenant, as the
+// manifest's nav is.
+func (a *apiHandlers) viewerMenu(claims auth.Claims, signedIn bool, actions []string) (*dto.ConsoleMenu, error) {
 	if a.d.Menus == nil {
 		return nil, nil
 	}
-	m, err := a.d.Menus.Effective(role, a.featureAccess)
+	offered := make(map[string]struct{}, len(actions))
+	for _, name := range actions {
+		offered[name] = struct{}{}
+	}
+	may := func(action string) bool { _, ok := offered[action]; return ok }
+	m, err := a.d.Menus.Effective(claims.Role, may, signedIn && claims.InDefaultTenant(), a.featureAccess)
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +72,16 @@ func (a *apiHandlers) menusOrMissing(w http.ResponseWriter) bool {
 		return false
 	}
 	return true
+}
+
+// mountConsoleMenu mounts the editor's routes. Their action is
+// settings.manage (route_actions_table.go); the effective menu is in the
+// console manifest.
+func (a *apiHandlers) mountConsoleMenu(r chi.Router) {
+	r.Get("/console/menu", a.getConsoleMenu)
+	r.Put("/console/menu", a.putConsoleMenu)
+	r.Post("/console/menu/preview", a.previewConsoleMenu)
+	r.Post("/console/menu/reset", a.resetConsoleMenu)
 }
 
 // getConsoleMenu answers GET /console/menu: the editable model.

@@ -20,12 +20,13 @@ import (
 
 // getDeploymentDraft answers GET /deployments/{id}/draft.
 func (a *apiHandlers) getDeploymentDraft(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	tenant := a.inTenant(r)
+	dep, err := tenant.Deployment(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	reqs, err := a.d.Store.DeploymentRequirements(dep.ID)
+	reqs, err := tenant.DeploymentRequirements(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -61,9 +62,10 @@ func deploymentShape(dep *store.Deployment) (string, error) {
 
 // Request fields an edit cannot change (dto.DeploymentDraft.Locked). What a
 // deployment is - its model, template, engine and names - is fixed for every
-// shape; a multi-node or PD deployment also names its nodes, its replicas and
-// its dGPU slice rank by rank, which PUT /deployments/{id}/replicas and
-// /deployments/{id}/pd change instead.
+// shape; a multi-node or PD deployment also names its nodes, its replicas
+// (placement.units, the nodes each replica's ranks run on) and its dGPU slice
+// rank by rank, which PUT /deployments/{id}/replicas and /deployments/{id}/pd
+// change instead, together with the node list.
 var (
 	lockedIdentityFields = []string{
 		"model_id", "template_id", "template_spec_source", "template_spec_name", "scenario",
@@ -72,7 +74,7 @@ var (
 	lockedPerRankFields = []string{
 		"node_uuid", "node_uuids", "node_requirements", "placement_mode", "placement_strategy",
 		"master_addr", "master_port", "dist_group", "dist_role", "node_rank",
-		"replicas", "vram_limit_gib", "partition_backend",
+		"replicas", "vram_limit_gib", "partition_backend", "placement.units",
 	}
 )
 
@@ -92,9 +94,8 @@ func lockedFields(shape string) []string {
 // the edit compares what it is sent against it, and the deploy form fills
 // itself from it.
 //
-// The launch configuration is the stored one in full: an edit starts from
-// what the deployment runs (deploy.MaterializeInput.Base), not from what its
-// template says today, so nothing the edit does not touch can move.
+// The launch configuration comes from what the deployment runs
+// (deploy.MaterializeInput.Base), projected onto the write request.
 func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]string) (dto.DeploymentDraft, error) {
 	shape, err := deploymentShape(dep)
 	if err != nil {
@@ -111,6 +112,8 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		NNodes: max(dep.NNodes, 1), NodeRank: dep.NodeRank, DistGroup: dep.DistGroup, DistRole: dep.DistRole,
 		MasterAddr: dep.MasterAddr, MasterPort: dep.MasterPort,
 	}
+	// The deployment's own container limits, when it states any.
+	deployment.KeepStoredContainerResources(&req, dep)
 	// The switch the deployment runs with, which an edit sends back: one
 	// stored on where its launch does not allow it is off.
 	priority, err := deployment.StoredPriorityScheduling(dep, planning.RequirementVendor(reqs), shape == deploymentShapePD)
@@ -132,9 +135,11 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if req.QuickParams == nil {
 		req.QuickParams = map[string]any{}
 	}
-	if req.ContainerOverrides, err = storedObject(dep.ContainerOverrides); err != nil {
+	storedOverrides, err := storedObject(dep.ContainerOverrides)
+	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
+	req.ContainerOverrides = deployment.DraftContainerOverrides(storedOverrides)
 	// The placement as it is read, not the column's text: a key or value no
 	// reader uses is not echoed into a draft the edit then sends back.
 	if req.Placement, err = planning.StoredPlacementDocument(dep.Placement); err != nil {
@@ -184,7 +189,19 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
-	return dto.DeploymentDraft{Deployment: req, Revision: revision, Locked: lockedFields(shape)}, nil
+	templateKeys, err := deploy.SharedFlagParamKeys(dep.Engine, snapshot.ExtraArgs)
+	if err != nil {
+		return dto.DeploymentDraft{}, err
+	}
+	draft := dto.DeploymentDraft{
+		Deployment: req, Revision: revision, Locked: lockedFields(shape), TemplateParamKeys: templateKeys,
+	}
+	// These keys are a form hint. Historical argument text must still open
+	// for correction if it cannot be parsed or its engine has no dictionary.
+	if args, err := deploy.ParseArgsText(req.ExtraArgs); err == nil {
+		draft.ExtraArgParamKeys, _ = deploy.SharedFlagParamKeys(dep.Engine, args)
+	}
+	return draft, nil
 }
 
 // storedObject decodes a JSON object column; empty and null are no object.

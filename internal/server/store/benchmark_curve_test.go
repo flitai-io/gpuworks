@@ -8,16 +8,17 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/metrics"
 )
 
 func TestBenchmarkCurveIsIncrementalBoundedAndPreservedByFinalPoint(t *testing.T) {
-	st, err := Open("file:benchmark_curve?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_curve"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: "curve", State: "running"})
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "curve", State: "running"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestBenchmarkCurveIsIncrementalBoundedAndPreservedByFinalPoint(t *testing.T
 	if samples[0].T != start.UnixMilli() || samples[len(samples)-1].OutputTput != 999 {
 		t.Fatalf("curve did not retain its span: first=%+v last=%+v", samples[0], samples[len(samples)-1])
 	}
-	if err := st.UpsertBenchmarkPoint(&BenchmarkPoint{RunID: run.ID, Seq: 1, State: "done", Concurrency: 8, OutputTput: 999}); err != nil {
+	if err := st.InTenant(DefaultTenantID).UpsertBenchmarkPoint(&BenchmarkPoint{RunID: run.ID, Seq: 1, State: "done", Concurrency: 8, OutputTput: 999}); err != nil {
 		t.Fatal(err)
 	}
 	point, err = st.GetBenchmarkPoint(run.ID, 1)
@@ -53,19 +54,19 @@ func TestBenchmarkCurveIsIncrementalBoundedAndPreservedByFinalPoint(t *testing.T
 // A hub status can be ignored successfully before a concurrent HTTP delete,
 // while the same status's sample arrives at the curve entry afterward.
 func TestBenchmarkDeletedRunCannotAcquireLateCurve(t *testing.T) {
-	st, err := Open("file:benchmark_deleted_late_curve?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_deleted_late_curve"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"})
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: "running", PointIndex: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteBenchmarkRun(run.ID); err != nil {
+	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(run.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AppendBenchmarkCurveSample(run.ID, 1, time.Now(), metrics.ProcessSample{OutputTput: 4}); err != nil {
@@ -74,7 +75,7 @@ func TestBenchmarkDeletedRunCannotAcquireLateCurve(t *testing.T) {
 	if _, err := st.GetBenchmarkRun(run.ID); err != ErrNotFound {
 		t.Fatalf("parent did not stay deleted: %v", err)
 	}
-	points, err := st.ListBenchmarkPoints(run.ID)
+	points, err := st.InTenant(DefaultTenantID).ListBenchmarkPoints(run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,19 +85,19 @@ func TestBenchmarkDeletedRunCannotAcquireLateCurve(t *testing.T) {
 }
 
 func TestBenchmarkTerminalRunRetainsFinalCurveWithoutChangingFacts(t *testing.T) {
-	st, err := Open("file:benchmark_terminal_final_curve?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_terminal_final_curve"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
 	for _, state := range []string{"done", "failed", "canceled"} {
 		t.Run(state, func(t *testing.T) {
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: state, Mode: "grid", Error: "terminal reason"})
+			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: state, Mode: "grid", Error: "terminal reason"}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
 			point := BenchmarkPoint{RunID: run.ID, Seq: 1, State: state, Success: 7}
-			if err := st.UpsertBenchmarkPoint(&point); err != nil {
+			if err := st.InTenant(DefaultTenantID).UpsertBenchmarkPoint(&point); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.AppendBenchmarkCurveSample(run.ID, 1, time.Now(), metrics.ProcessSample{OutputTput: 4}); err != nil {

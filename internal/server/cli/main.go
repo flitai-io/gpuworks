@@ -60,7 +60,7 @@ func Main(args []string, opt Options) int {
 // builtinCommands are the names Run's switch dispatches itself; an extra
 // Command may not take one of them. Keep the two in step.
 var builtinCommands = []string{
-	"serve", "version", "-v", "--version", "database-migration", selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
+	"serve", "version", "-v", "--version", "database-migration", databaseMigrationsCommand, selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
 	"reset-password", "migrate", "plugin", "expose", experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
@@ -83,14 +83,22 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 	case "serve":
 		if err := serve(log, rest, opt); err != nil && !errors.Is(err, flag.ErrHelp) {
 			if !errors.Is(err, errServeLogged) {
-				log.Error("server exited", "err", err)
+				log.Error("server exited", failureAttrs(opt.coded(err))...)
 			}
 			return 1
 		}
 	case "version", "-v", "--version":
 		fmt.Println("gpuworks", version.String())
 	case "database-migration":
+		// The highest version only, as earlier releases print it; it does
+		// not change when a build adds a migration numbered below one it
+		// already had. database-migrations tells the schemas apart.
 		fmt.Println(store.LatestMigration())
+	case databaseMigrationsCommand:
+		if err := printSchemaInventory(os.Stdout, opt.Extensions); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	case selfinstall.EditionCommand:
 		fmt.Println(version.Edition)
 	case selfinstall.ConsoleUpgradeProtocolCommand:
@@ -98,42 +106,42 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 		fmt.Println(selfinstall.ConsoleUpgradeProtocol)
 	case "install":
 		if err := installCommand(cmdContext(), rest, opt); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("install failed", "err", err)
+			opt.logFailure(log, "install failed", err)
 			return 1
 		}
 	case "upgrade":
 		if err := upgradeCommand(cmdContext(), rest, opt); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("upgrade failed", "err", err)
+			opt.logFailure(log, "upgrade failed", err)
 			return 1
 		}
 	case "uninstall":
 		if err := uninstallCommand(cmdContext(), rest, opt); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("uninstall failed", "err", err)
+			opt.logFailure(log, "uninstall failed", err)
 			return 1
 		}
 	case "restart":
 		if err := restartCommand(cmdContext(), rest); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("restart failed", "err", err)
+			opt.logFailure(log, "restart failed", err)
 			return 1
 		}
 	case "stop":
 		if err := stopCommand(cmdContext(), rest); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("stop failed", "err", err)
+			opt.logFailure(log, "stop failed", err)
 			return 1
 		}
 	case "support-bundle":
 		if err := opt.supportBundle(cmdContext(), log, rest); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("support bundle failed", "err", err)
+			opt.logFailure(log, "support bundle failed", err)
 			return 1
 		}
 	case "reset-password":
 		if err := opt.resetPassword(log, rest); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("reset password failed", "err", err)
+			opt.logFailure(log, "reset password failed", err)
 			return 1
 		}
 	case "migrate":
 		if err := opt.migrate(log, rest); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("migration failed", "err", err)
+			opt.logFailure(log, "migration failed", err)
 			return 1
 		}
 	case "plugin":
@@ -143,7 +151,7 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 				fmt.Fprintln(stderr, err)
 				return 2
 			}
-			log.Error("plugin failed", "err", err, "code", codeText(err))
+			log.Error("plugin failed", "err", err, "code", codeText(opt.coded(err)))
 			return 1
 		}
 	case "expose":
@@ -163,8 +171,13 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 	case "help", "-h", "--help":
 		usageTo(stderr, opt.Commands)
 	default:
+		if sub == selfinstall.ServiceStoppedStepsCommand && len(opt.ServiceStoppedSteps) > 0 {
+			// Only a build with stopped-service steps answers it; for the
+			// others it is an unknown subcommand, as it always was.
+			return opt.stoppedStepsCommand(cmdContext(), rest, os.Stdout, stderr)
+		}
 		if c := opt.command(sub); c != nil {
-			return runExtra(*c, log, rest, stderr, opt.Extensions)
+			return runExtra(*c, log, rest, stderr, opt)
 		}
 		fmt.Fprintf(stderr, "unknown subcommand %q\n", sub)
 		usageTo(stderr, opt.Commands)
@@ -178,7 +191,16 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 var errServeLogged = errors.New("server exited")
 
 func serve(log *slog.Logger, args []string, opt Options) (err error) {
+	// Before anything that can fail: a console upgrade's new release that
+	// exits before its start guard still uses up its starts and is rolled
+	// back (docs/adr/0040 amendment 2026-12-09).
+	counted, err := countConsoleUpgradeStart(log, args)
+	if err != nil {
+		return err
+	}
+	preflight := selfinstall.StartPreflight()
 	cfg := app.DefaultConfig()
+	cfg.ServeArgs = append([]string{"serve"}, args...)
 	cfg.Distribution = opt.Distribution
 	cfg.Extensions = opt.Extensions
 	cfg.PluginRoots = opt.pluginRoots()
@@ -188,6 +210,7 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	fs.StringVar(&cfg.DataDir, "data", cfg.DataDir, "data directory")
 	fs.StringVar(&cfg.DBPath, "db", cfg.DBPath, "sqlite database path")
 	fs.StringVar(&cfg.TrustedProxies, "trusted-proxies", cfg.TrustedProxies, "comma-separated proxy IPs/CIDRs allowed to supply X-Forwarded-* headers")
+	fs.StringVar(&cfg.ProxyProtocolFrom, "proxy-protocol-from", cfg.ProxyProtocolFrom, "comma-separated IPs/CIDRs of TCP entries whose connections must begin with a PROXY protocol header")
 	fs.Int64Var(&cfg.ProxyMaxBodyBytes, "proxy-max-body-bytes", cfg.ProxyMaxBodyBytes, "max /v1 request body spooled to disk before routing (413 beyond)")
 	fs.BoolVar(&cfg.RecoveryEnabled, "recovery-enabled", cfg.RecoveryEnabled, "enable SSH out-of-band agent recovery")
 	fs.DurationVar(&cfg.RecoveryGracePeriod, "recovery-grace-period", cfg.RecoveryGracePeriod, "wait after disconnect before SSH recovery")
@@ -211,7 +234,9 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	fs.DurationVar(&stallAfter, "stall-report-after", stallAfter, "record a stall report when a log write or a store operation waits this long (0 turns the reports off)")
 	supervise := fs.Bool(selfinstall.SuperviseFlag, false, "stay in front of the server and start it again whenever it exits, as systemd does for the unit install writes")
 	_ = fs.Parse(args)
-	if *supervise {
+	// A preflight checks the server's own start; a supervisor would start
+	// one for real.
+	if *supervise && !preflight {
 		return superviseServe(log, *configPath, args)
 	}
 	// Read the host identity now, just after the unit's root steps made the
@@ -221,10 +246,12 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	hostidentity.Local()
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	legacy := readLegacyEnv()
+	if err := refusePreServerYAMLEnv(*configPath != "", given, os.Getenv, programDir()); err != nil {
+		return err
+	}
 	var file *serverconfig.File
 	if *configPath != "" {
-		loaded, err := loadServerConfig(*configPath, given["addr"] || legacy.addr != "", serverconfig.SystemHost())
+		loaded, err := loadServerConfig(*configPath, given["addr"], serverconfig.SystemHost())
 		if err != nil {
 			return err
 		}
@@ -253,7 +280,6 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 			cfg.ConfigPath = abs
 		}
 	}
-	applyLegacyEnv(&cfg, legacy, given, file)
 	// A service manager (systemd, launchd) or serve --supervise starts this
 	// server again after it exits, so the console may restart it by exiting.
 	supervised := selfinstall.TakeSupervised()
@@ -261,6 +287,11 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	if logFile == "" {
 		// Keep the log beside the data dir it belongs to.
 		logFile = defaultLogFile(cfg.DataDir)
+	}
+	if preflight {
+		// The running server writes and rotates the log file; a preflight
+		// logs to stderr, which the upgrade reports when it fails.
+		logFile = ""
 	}
 	log, closeLog := serverLogger(logFile, logMaxSize, logKeep, parseLogLevel(level))
 	defer closeLog()
@@ -271,7 +302,7 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	defer func() {
 		if err != nil {
 			err = explainFullDisk(err, cfg.DataDir)
-			log.Error("server exited", "err", err)
+			log.Error("server exited", failureAttrs(opt.coded(err))...)
 			err = fmt.Errorf("%w: %w", errServeLogged, err)
 		}
 	}()
@@ -295,6 +326,7 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	// launchd is a file nothing rotates.
 	slog.SetDefault(log)
 	warnUnclaimedSections(log, file, opt.claimedSections())
+	warnIgnoredPreServerYAMLEnv(log, *configPath, given, os.Getenv)
 	capServerMaxProcs(log)
 
 	defer startStallWatch(log, stallAfter, cfg.DataDir)()
@@ -307,6 +339,13 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	defer close(pprofStop)
 	go debugsrv.Start(log, debugsrv.DefaultWindow, pprofSignals, pprofStop)
 
+	if preflight {
+		// The start guard is next: the running server holds the lock, and
+		// nothing below is the preflight's to do.
+		fmt.Println(selfinstall.StartPreflightOK)
+		return nil
+	}
+
 	// Offline maintenance commands refuse while this lock is held: what they
 	// change, this server keeps in memory and would quietly undo.
 	releaseLock, err := takeServerLock(cfg.DataDir, serverLockWait)
@@ -315,7 +354,9 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	}
 	defer releaseLock()
 
-	pending, installLayout, err := guardConsoleUpgrade(cfg, log)
+	policy := opt.startPolicy(cfg)
+	policy.Counted = counted
+	pending, installLayout, err := guardConsoleUpgrade(cfg, log, policy)
 	if err != nil {
 		return err
 	}
@@ -336,6 +377,12 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	}
 	return a.Run(ctx)
 }
+
+// CommandContext is the context install, upgrade and the other long
+// commands run under: cancelled on SIGINT and SIGTERM, after which those
+// signals have their default action again. A build's tests run its
+// install and upgrade under it to see what a Ctrl-C does.
+func CommandContext() context.Context { return cmdContext() }
 
 // cmdContext is cancelled on the signals that should interrupt a long command
 // (an install that is waiting for the service to come up, an upgrade that is
@@ -370,7 +417,7 @@ func (o Options) migrate(log *slog.Logger, args []string) error {
 		return fmt.Errorf("open migration database %s: %w; use the installed gpuworks binary or run it with the service owner's privileges (sudo when required)", cfg.DBPath, err)
 	}
 	defer st.Close()
-	applyEmbedded, build, err := app.EmbeddedCatalogsDue(st)
+	applyEmbedded, build, err := app.EmbeddedCatalogsDue(st, log)
 	if err != nil {
 		return err
 	}
@@ -502,7 +549,8 @@ func usageTo(w io.Writer, extra []Command) {
 
 usage:
   gpuworks serve [--config server.yaml] [--addr :8800] [--data ./data]
-                 [--trusted-proxies CIDRS] [--log-file PATH] [--log-max-size 10MB] [--log-keep 20]
+                 [--trusted-proxies CIDRS] [--proxy-protocol-from CIDRS]
+                 [--log-file PATH] [--log-max-size 10MB] [--log-keep 20]
                  [--log-level info] [--stall-report-after 3s] [--supervise]
   gpuworks reset-password [--user admin] [--password NEW_PASSWORD] [--data DIR] [--db PATH]
   gpuworks migrate [--data ./data] [--db PATH]
@@ -524,9 +572,11 @@ given on the command line overrides the file. Without --config it serves every
 function on --addr. Configure the server through server.yaml; environment
 variables are not a configuration source and are not recommended. The only one
 read is GPUWORKS_ADMIN_PASSWORD (the initial admin password, used once on first
-start). GPUWORKS_ADDR, GPUWORKS_DATA_DIR and GPUWORKS_TRUSTED_PROXIES are still
-honored, only when neither a flag nor server.yaml gives the value, so units
-written before server.yaml existed keep working. The log goes to
+start). Without --config, serve refuses to start when GPUWORKS_ADDR,
+GPUWORKS_DATA_DIR or GPUWORKS_TRUSTED_PROXIES is set: a unit written before
+server.yaml passes them, and that installation must first be adopted with
+"gpuworks install --dir <dir>" run by the binary of a v26.11 or v26.12 package.
+With --config they are ignored, with a warning. The log goes to
 <data>/logs/gpuworks-server.log (rotated, 10MB x 20) and to stderr.`)
 }
 

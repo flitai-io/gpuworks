@@ -35,6 +35,7 @@ const (
 	stepAside          = "aside"
 	stepSwapped        = "swapped"
 	stepData           = "data"
+	stepHelper         = "helper"
 	stepBinary         = "binary"
 	stepCleaned        = "cleaned"
 )
@@ -339,10 +340,12 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 		return err
 	}
 	defer closeArchive()
-	var binaryTemp string
+	var binaryTemp, helperTemp string
 	defer func() {
-		if binaryTemp != "" {
-			_ = os.Remove(binaryTemp)
+		for _, tmp := range []string{binaryTemp, helperTemp} {
+			if tmp != "" {
+				_ = os.Remove(tmp)
+			}
 		}
 	}()
 	for {
@@ -360,29 +363,18 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 		if err != nil {
 			return err
 		}
-		mode := header.FileInfo().Mode().Perm()
-		if mode == 0 {
-			// The snapshot's own files always carry a mode; a missing one is a
-			// hand-built archive, which gets the conservative defaults.
-			mode = 0o600
-			if filepath.Base(target) == binaryName {
-				mode = binaryMode
+		mode := restoredMode(header, target, policy)
+		if name := filepath.Clean(header.Name); name == binaryPath() || name == helperArchivePath() {
+			// The binaries go back last, whatever the archive's order: the
+			// helper, then the server.
+			slot := &binaryTemp
+			if name == helperArchivePath() {
+				slot = &helperTemp
 			}
-		}
-		if strings.HasPrefix(header.Name, backupDataPrefix) {
-			mode = policy.Mode()
-		} else {
-			mode &^= 0002
-			if _, group := policy.GroupID(); !group {
-				mode &^= 0020
+			if *slot != "" {
+				_ = os.Remove(*slot)
 			}
-		}
-		if filepath.Clean(header.Name) == binaryPath() {
-			// The binary goes back last, whatever the archive's order.
-			if binaryTemp != "" {
-				_ = os.Remove(binaryTemp)
-			}
-			binaryTemp, err = writeRestoredTemp(reader, target, mode, policy)
+			*slot, err = writeRestoredTemp(reader, target, mode, policy)
 			if err != nil {
 				return err
 			}
@@ -400,6 +392,15 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 	if err := crashPoint(stepData); err != nil {
 		return err
 	}
+	if helperTemp != "" {
+		if err := os.Rename(helperTemp, i.layout.helperPath()); err != nil {
+			return err
+		}
+		helperTemp = ""
+		if err := crashPoint(stepHelper); err != nil {
+			return err
+		}
+	}
 	if binaryTemp != "" {
 		if err := os.Rename(binaryTemp, i.layout.Binary()); err != nil {
 			return err
@@ -407,6 +408,29 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 		binaryTemp = ""
 	}
 	return crashPoint(stepBinary)
+}
+
+// restoredMode is the mode a restored member gets: the data directory's
+// policy for data, the archived mode without write access for others (nor
+// group access unless the policy shares it) for the rest.
+func restoredMode(header *tar.Header, target string, policy securefile.Policy) os.FileMode {
+	mode := header.FileInfo().Mode().Perm()
+	if mode == 0 {
+		// The snapshot's own files always carry a mode; a missing one is a
+		// hand-built archive, which gets the conservative defaults.
+		mode = 0o600
+		if base := filepath.Base(target); base == binaryName || base == helperName {
+			mode = binaryMode
+		}
+	}
+	if strings.HasPrefix(header.Name, backupDataPrefix) {
+		return policy.Mode()
+	}
+	mode &^= 0002
+	if _, group := policy.GroupID(); !group {
+		mode &^= 0020
+	}
+	return mode
 }
 
 // restoreTarget maps an archive member to where it belongs. A member that
@@ -425,6 +449,8 @@ func restoreTarget(layout Layout, name string) (string, error) {
 		return layout.ConfigPath(), nil
 	case name == backupBinPrefix+binaryName:
 		return layout.Binary(), nil
+	case name == helperArchivePath():
+		return layout.helperPath(), nil
 	case strings.HasPrefix(name, backupDataPrefix):
 		base := filepath.Base(name)
 		if base != name[len(backupDataPrefix):] {

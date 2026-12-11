@@ -89,12 +89,16 @@ export interface SideMenu {
   status: "loading" | "ready" | "failed";
   /** The console path "/" opens; absent until known. */
   landing?: string;
+  /** Whether groups and landing are the manifest's current answer, not the remembered menu. */
+  answered: boolean;
 }
 
 /**
  * useConsoleNavGroups is the side menu: the server's menu (from the console
- * manifest, or the one this user saw last while it loads) with the console
- * extensions' own entries merged in.
+ * manifest, or the one this user saw last while it loads or when it cannot
+ * be read) with the console extensions' own entries merged in. The server
+ * has already left out what the viewer may not use (by role, and by the
+ * actions the manifest lists); nothing is filtered here.
  */
 export function useConsoleNavGroups(): SideMenu {
   const extensions = consoleExtensions();
@@ -111,7 +115,7 @@ export function useConsoleNavGroups(): SideMenu {
     () => mergeNavGroups(navGroupsFromMenu(shown), extensions, availabilityOf, isAdmin),
     [shown, extensions, availabilityOf, isAdmin],
   );
-  return { groups, status: shown ? "ready" : status === "failed" ? "failed" : "loading", landing: shown?.landing };
+  return { groups, status: shown ? "ready" : status === "loading" ? "loading" : "failed", landing: shown?.landing, answered: menu !== undefined };
 }
 
 /** useAccountMenuItems is the extensions' entries of the account menu, as the viewer may see them. */

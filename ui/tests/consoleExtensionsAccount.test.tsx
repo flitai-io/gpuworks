@@ -42,9 +42,17 @@ const UserMenu = (await import("../src/components/UserMenu.tsx")).default;
 const { SessionUserContext } = await import("../src/components/sessionUser.ts");
 const registry = await import("../src/extensions/index.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
-const { consoleMenu } = await import("./helpers/consoleMenu.ts");
-// The server's default side menu, which every manifest here carries.
-const MENU_WIRE = JSON.stringify(consoleMenu());
+const { consoleMenu, viewerConsoleMenus } = await import("./helpers/consoleMenu.ts");
+const { serverRouteActions } = await import("./helpers/serverRouteActions.ts");
+// The server's default side menu and the actions of the viewer's role, which
+// every manifest here carries: an administrator's, or a member's (the
+// server's menu for a member, which it narrowed to the member's actions).
+const routeActions = serverRouteActions();
+const VIEWER_MANIFEST: Record<string, string> = {
+  admin: `"actions":${JSON.stringify([...new Set(routeActions.map((route) => route.action))])},"menu":${JSON.stringify(consoleMenu())}`,
+  member: `"actions":${JSON.stringify([...new Set(routeActions.filter((route) => route.level === "member").map((route) => route.action))])},"menu":${JSON.stringify(viewerConsoleMenus().member)}`,
+};
+let viewerRole = "admin";
 const { resetBrandingForTest } = await import("../src/branding.tsx");
 const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
 type ConsoleExtension = import("../src/extensions/types.ts").ConsoleExtension;
@@ -84,7 +92,7 @@ function serve(me: Route, profileAccess = "full") {
     "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
     "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
     "/api/v1/console/manifest": () => new Response(
-      `{"edition":"test","features":[{"key":"profile.view","access":"${profileAccess}","presentation":"promote"}],"nav":[],"banners":[],"menu":${MENU_WIRE}}`,
+      `{"edition":"test","features":[{"key":"profile.view","access":"${profileAccess}","presentation":"promote"}],"nav":[],"banners":[],${VIEWER_MANIFEST[viewerRole]}}`,
       { headers: { "Content-Type": "application/json" } },
     ),
   };
@@ -95,7 +103,10 @@ function serve(me: Route, profileAccess = "full") {
     return Response.json({ code: "NOT_FOUND", message: `no stub for ${path}` }, { status: 404 });
   }) as typeof fetch;
 }
-const asRole = (role: string) => () => Response.json({ id: 1, username: "ops", role });
+const asRole = (role: string) => {
+  viewerRole = role === "admin" ? "admin" : "member";
+  return () => Response.json({ id: 1, username: "ops", role });
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -143,7 +154,7 @@ test("an administrator gets the account entries between the built-in ones and si
   const separator = within(menu).getByRole("separator");
   assert.ok(within(menu).getByRole("menuitem", { name: "Profile" }).compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING, "the entries come before the separator");
   assert.equal(within(sideMenu()).queryByRole("link", { name: "Manage keys" }), null, "account entries are not in the side menu");
-  assert.deepEqual(adminLinks(), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Key audit"]);
+  assert.deepEqual(adminLinks(), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, locale.tenants.menu, "Key audit"]);
   assert.ok(within(topBar()).getByRole("button", { name: "Key alerts" }));
 
   await user.click(within(menu).getByRole("menuitem", { name: "Manage keys" }));

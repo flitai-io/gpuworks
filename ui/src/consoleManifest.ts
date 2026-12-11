@@ -35,12 +35,14 @@ export interface ConsoleBanner {
 }
 
 /**
- * ConsolePlatform is a limit on the whole server. Both show every page:
- * read_only refuses changes, locked refuses changes and inference. link is
- * the page that lifts it, present for an administrator only.
+ * ConsolePlatform is a limit on the whole server. All show every page:
+ * growth_refused refuses what grows the server (the server decides which
+ * requests those are; every page and feature works), read_only refuses
+ * changes, locked refuses changes and inference. link is the page that
+ * lifts it, present for an administrator only.
  */
 export interface ConsolePlatform {
-  access: "read_only" | "locked";
+  access: "growth_refused" | "read_only" | "locked";
   link?: string;
   // What the control that opens link says; absent leaves the console's own wording.
   action?: ProductMessage;
@@ -80,8 +82,8 @@ export interface ConsoleMenuGroup {
 
 /**
  * ConsoleMenu is the side menu the server resolved for this viewer
- * (dto/console_menu.go): ordered, filtered by role and feature, renamed. The
- * console renders it as it is.
+ * (dto/console_menu.go): ordered, filtered by role, feature and the viewer's
+ * actions, renamed. The console renders it as it is.
  */
 export interface ConsoleMenu {
   revision: number;
@@ -99,6 +101,11 @@ export interface ConsoleManifest {
   menu?: ConsoleMenu;
   // Absent while nothing is limited.
   platform?: ConsolePlatform;
+  // The core actions ("deployments.create", ...) the viewer may take now,
+  // computed by the server (its role ceiling less the action restrictions),
+  // for hiding the parts of a page the viewer may not use (through
+  // useConsoleActions). The menu is already narrowed to them on the server.
+  actions: string[];
 }
 
 // An object rather than bare functions, so tests can replace the request.

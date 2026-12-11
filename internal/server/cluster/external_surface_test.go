@@ -52,6 +52,14 @@ func TestDatabaseProcessLocalWriteExitStatus(t *testing.T) {
 	}
 }
 
+// The commands and a single-node installation start the database process
+// the way the engine does, so they name the same override of its location.
+func TestDatabaseProcessLocationOverride(t *testing.T) {
+	if cluster.HelperBinaryEnv != "GPUWORKS_DQLITE_BIN" {
+		t.Fatalf("HelperBinaryEnv = %q; installed units and tests set GPUWORKS_DQLITE_BIN", cluster.HelperBinaryEnv)
+	}
+}
+
 // The commands and the database process read the identity files the engine
 // writes; the commands' tests build the same material.
 func TestClusterCommandsAndDatabaseProcessReadIdentity(t *testing.T) {
@@ -73,6 +81,16 @@ func TestClusterCommandsAndDatabaseProcessReadIdentity(t *testing.T) {
 	}
 	if _, err := identity.LoadTransportPolicy(filepath.Join(t.TempDir(), "absent.json")); err == nil {
 		t.Fatal("a missing transport policy loaded")
+	}
+}
+
+// The database process tells a server's SQL connection from a Raft one by
+// the protocol name the server offers, and gives only the latter the limit
+// that grows with the storage tier. Shipped processes compare this exact
+// name; a renamed one makes every SQL connection a Raft one to them.
+func TestDatabaseProcessTellsSQLConnectionsByProtocolName(t *testing.T) {
+	if identity.SQLConnectionProtocol != "gpuworks-dqlite-sql" {
+		t.Fatalf("SQLConnectionProtocol = %q; database processes compare gpuworks-dqlite-sql", identity.SQLConnectionProtocol)
 	}
 }
 

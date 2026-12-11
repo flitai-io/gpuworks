@@ -9,6 +9,16 @@ export const defaultConsoleMenu: ConsoleMenu = JSON.parse(
   fs.readFileSync(new URL("../fixtures/consoleMenuDefault.json", import.meta.url), "utf8"),
 );
 
+/**
+ * viewerConsoleMenus are the default menus of a member of the default tenant
+ * and of an administrator of another tenant, as the manifest sends them
+ * (written and checked by the same server test), each narrowed by the server
+ * to the actions the viewer may take.
+ */
+export function viewerConsoleMenus(): { member: ConsoleMenu; other_tenant_admin: ConsoleMenu } {
+  return JSON.parse(fs.readFileSync(new URL("../fixtures/consoleMenuViewers.json", import.meta.url), "utf8"));
+}
+
 /** consoleMenu returns a fresh copy of the default menu, for a test to change. */
 export function consoleMenu(): ConsoleMenu {
   return structuredClone(defaultConsoleMenu);

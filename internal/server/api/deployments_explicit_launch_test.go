@@ -13,10 +13,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
-	st, err := store.Open("file:quick_eager_launch?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "quick_eager_launch"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
 				t.Fatalf("quick eager did not reach %s launch: params=%v command=%v", tc.engine, resolved.EffectiveParams, resolved.Command)
 			}
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d %s", created.Code, created.Body.String())
 			}
@@ -82,7 +83,7 @@ func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
 }
 
 func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
-	st, err := store.Open("file:explicit_custom_launch?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "explicit_custom_launch"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
 		t.Fatalf("preview lost explicit launch inputs: %+v", evaluated)
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d %s", created.Code, created.Body.String())
 	}
@@ -131,7 +132,7 @@ func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
 }
 
 func TestEvaluateAndCreateShareReplicaValidation(t *testing.T) {
-	st, err := store.Open("file:replica_shape_contract?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "replica_shape_contract"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestEvaluateAndCreateShareReplicaValidation(t *testing.T) {
 					}
 					return
 				}
-				h.createDeployment(rec, request)
+				h.createDeployment(rec, asDeploymentCaller(request))
 				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) {
 					t.Fatalf("status/body=%d %s", rec.Code, rec.Body.String())
 				}
@@ -202,7 +203,7 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 		{name: "shared memory below the CPU tier", overrides: `{"shm_bytes":17179869184}`, quick: `{"kv_offloading_size":19}`, code: "SHM_BELOW_KV_CPU_TIER"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := store.Open("file:invalid_create_"+strings.ReplaceAll(tc.name, " ", "_")+"?mode=memory&cache=shared", bus.New())
+			st, err := store.Open(memdb.DSN(t, "invalid_create_"+strings.ReplaceAll(tc.name, " ", "_")), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,7 +227,7 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"template_id":%d,"template_spec_name":"fp8-balanced","node_uuid":"invalid-create-node"%s,"container_overrides":%s}`, template.ID, quick, tc.overrides)
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("create status/body=%d %s", rec.Code, rec.Body.String())
 			}
@@ -239,8 +240,8 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 					t.Fatal(err)
 				}
 				if tc.field != "" {
-					if wire.Code != tc.code || wire.Params["field"] != tc.field {
-						t.Fatalf("create body = %s, want code %s on field %s", rec.Body.String(), tc.code, tc.field)
+					if wire.Code != tc.code || wire.Params["field"] != tc.field || wire.Params["reason"] != "unterminated_quote" {
+						t.Fatalf("create body = %s, want code %s on field %s with reason unterminated_quote", rec.Body.String(), tc.code, tc.field)
 					}
 				} else if wire.Code != tc.code || fmt.Sprint(wire.Params["shm_gib"]) != "16" || fmt.Sprint(wire.Params["tier_gib"]) != "19" {
 					t.Fatalf("create body = %s, want code %s with shm_gib 16 and tier_gib 19", rec.Body.String(), tc.code)

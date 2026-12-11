@@ -1,6 +1,6 @@
 // Console overlays in the frame: ui/src/App.tsx (extension routes before the
 // not-found page, top bar controls), ui/src/app/AppSidebar.tsx (menu entries)
-// and ui/src/pages/SettingsPage.tsx (tabs), each shown the way the server's
+// and ui/src/pages/SettingsPage.tsx (tabs and cards on built-in tabs), each shown the way the server's
 // GET /api/v1/console/manifest says: full, read-only, locked or hidden.
 //
 // The server is a fetch stub answering the frame's own reads and the manifest;
@@ -88,10 +88,11 @@ const frameRoutes: Record<string, Route> = {
   "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
   "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
 };
-function serve(manifest?: Route) {
+// role is what GET /api/v1/auth/me answers: "admin" or "user".
+function serve(manifest?: Route, role: "admin" | "user" = "admin") {
   unexpected = [];
   manifestReads = 0;
-  const routes: Record<string, Route> = { ...frameRoutes };
+  const routes: Record<string, Route> = { ...frameRoutes, "/api/v1/auth/me": () => Response.json({ id: 1, username: "viewer", role }) };
   if (manifest) routes["/api/v1/console/manifest"] = () => { manifestReads++; return manifest(); };
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const path = new URL(String(input instanceof Request ? input.url : input), "http://localhost/").pathname;
@@ -149,7 +150,7 @@ test("with no extension the frame is the built-in one and reads the manifest onc
     ["Compute", ["External Platforms /providers", "Compute Nodes /nodes", "GPU Devices /gpus", "Storage /storage", "Networks /networks"]],
     ["Models", ["Model Repository /models", "Inference Templates /inference-templates", "Images /images"]],
     ["Inference", ["Inference Services /deployments", "Batches /batches", "Playground /playground/chat", "Evaluations /evaluations"]],
-    ["Administration", ["API Tokens /apikeys", "Logs /logs", "Settings /settings"]],
+    ["Administration", ["API Tokens /apikeys", "Logs /logs", "Settings /settings", "Tenants /tenants"]],
   ]);
   assert.ok(await screen.findByText(common.notFound.title), "an unregistered page is not found");
   assert.equal(within(topBar()).queryByRole("button", { name: /Audit alerts/ }), null);
@@ -166,7 +167,7 @@ test("a full feature adds its page, menu entry, settings tab, top bar control an
   const user = userEvent.setup();
   await mountApp("/dashboard");
   const entry = await within(menu()).findByRole("link", { name: "Audit log" });
-  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Audit log"]);
+  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, locale.tenants.menu, "Audit log"]);
   assert.ok(within(topBar()).getByRole("button", { name: "Audit alerts" }));
   await user.click(entry);
   assert.ok(await screen.findByRole("heading", { name: "Audit events" }));
@@ -238,7 +239,7 @@ test("a hidden feature, or one the manifest does not list, leaves no trace and i
     await mountApp("/audit");
     assert.ok(await screen.findByText(common.notFound.title));
     await waitFor(() => assert.equal(manifestReads, 1));
-    assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings]);
+    assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, locale.tenants.menu]);
     assert.equal(within(topBar()).queryByRole("button", { name: /Audit alerts/ }), null);
     cleanup();
     await mountApp("/settings#audit");
@@ -267,7 +268,7 @@ test("the extension's menu entry is reached with the arrow keys and opened with 
   const user = userEvent.setup();
   await mountApp("/apikeys");
   await within(menu()).findByRole("link", { name: "Audit log" });
-  within(menu()).getByRole("link", { name: common.navigation.settings }).focus();
+  within(menu()).getByRole("link", { name: locale.tenants.menu }).focus();
   await user.keyboard("{ArrowDown}");
   assert.equal(document.activeElement?.textContent, "Audit log");
   await user.keyboard("{Enter}");
@@ -344,4 +345,186 @@ test("a console with extensions shows no page before the manifest answers", asyn
   answer(await limitedManifest({ access: "locked", link: "/audit", message: { code: "PLATFORM_LOCKED", message: "locked" } })());
   assert.ok(await screen.findByText(common.apiError.PLATFORM_LOCKED), "the page shows together with its notice, never before it");
   await waitFor(() => assert.ok(screen.getAllByRole("tab").length > 0));
+});
+
+// Cards an overlay puts on built-in tabs: on General, one behind audit.log and
+// one for administrators only; on Access, a second one behind audit.log.
+function AuditCard({ readOnly }: SlotProps) {
+  return <section aria-label="Audit clock">{readOnly ? "audit card: read-only" : "audit card: writable"}</section>;
+}
+function AuditAccessCard({ readOnly }: SlotProps) {
+  return <section aria-label="Audit access">{readOnly ? "audit access: read-only" : "audit access: writable"}</section>;
+}
+function AdminCard() {
+  return <section aria-label="Admin clock">admin card</section>;
+}
+const cardsExtension: ConsoleExtension = {
+  id: "clock",
+  settingsCards: [
+    { tab: "general", key: "audit-clock", component: AuditCard, feature: "audit.log" },
+    { tab: "general", key: "admin-clock", component: AdminCard, admin: true },
+    { tab: "access", key: "audit-access", component: AuditAccessCard, feature: "audit.log" },
+  ],
+};
+const { BRANDING_ANCHOR } = await import("../src/pages/settings/BrandingCard.tsx");
+
+test("a card's fragment opens the built-in tab it is on, after that tab's own cards, and brings it into view", async () => {
+  const scrolled: string[] = [];
+  const original = dom.window.HTMLElement.prototype.scrollIntoView;
+  dom.window.HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this.id); };
+  try {
+    registry.setConsoleExtensionsForTest([cardsExtension]);
+    serve(manifestWith("full"));
+    await mountApp("/settings#audit-clock");
+    const card = await screen.findByRole("region", { name: "Audit clock" });
+    assert.ok(screen.getByText("audit card: writable"));
+    assert.equal(screen.getByRole("tab", { selected: true }).textContent, locale.settings.page.tabs.general);
+    await waitFor(() => assert.ok(scrolled.includes("audit-clock"), `scrolled to ${scrolled.join(", ") || "nothing"}`));
+    const wrapper = document.getElementById("audit-clock")!;
+    assert.ok(wrapper.contains(card), "the console wraps the card under its fragment");
+    const branding = await waitFor(() => { const el = document.getElementById(BRANDING_ANCHOR); assert.ok(el, "the tab's own branding card"); return el; });
+    assert.ok(branding.compareDocumentPosition(wrapper) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "after the tab's own cards");
+    const admin = screen.getByRole("region", { name: "Admin clock" });
+    assert.ok(wrapper.compareDocumentPosition(admin) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "cards keep their own order");
+    assert.deepEqual(screen.getAllByRole("tab").map((tab) => tab.textContent), builtInTabs, "a card adds no tab");
+  } finally {
+    dom.window.HTMLElement.prototype.scrollIntoView = original;
+  }
+});
+
+test("a read-only card gets readOnly; a locked or hidden one is left out, and its fragment opens the first tab", async () => {
+  registry.setConsoleExtensionsForTest([cardsExtension]);
+  serve(manifestWith("read_only"));
+  await mountApp("/settings#audit-access");
+  assert.ok(await screen.findByText("audit access: read-only"));
+  assert.equal(screen.getByRole("tab", { selected: true }).textContent, locale.settings.page.tabs.access, "the card's fragment opens its tab");
+  for (const access of ["locked", "hidden"]) {
+    cleanup();
+    resetConsoleManifestForTest();
+    serve(manifestWith(access));
+    await mountApp("/settings#audit-access");
+    await screen.findByRole("region", { name: "Admin clock" });
+    assert.equal(screen.queryByRole("region", { name: "Audit access" }), null, `${access}: no room for the card`);
+    assert.equal(screen.queryByRole("region", { name: "Audit clock" }), null, `${access}: no room for the card`);
+    assert.equal(screen.getByRole("tab", { selected: true }).textContent, locale.settings.page.tabs.general, `${access}: the fragment is not an anchor, so the first tab opens, not Access`);
+  }
+});
+
+test("an admin-only card is not shown to a viewer who is not an administrator", async () => {
+  registry.setConsoleExtensionsForTest([cardsExtension]);
+  serve(manifestWith("full"), "user");
+  await mountApp("/settings");
+  assert.ok(await screen.findByRole("region", { name: "Audit clock" }));
+  assert.equal(screen.queryByRole("region", { name: "Admin clock" }), null);
+});
+
+// Which menu entries a viewer sees by the manifest's actions is the server's
+// rule now (internal/server/menu Menu.ForViewer, TestForViewerFollowsTheViewersActions),
+// and each built-in entry naming exactly the actions of the routes its page reads
+// is held by TestBuiltinEntriesNameTheActionsTheirPagesRead
+// (internal/server/api/console_menu_actions_test.go); the console renders the
+// menu the manifest carries.
+
+test("a manifest of a server that sends no actions reads as unread, not as granting none", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  function Probe() {
+    return <p>{`manifest ${useConsoleActions().manifest.state}`}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    manifestModule.consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [] }) as unknown as import("../src/consoleManifest.ts").ConsoleManifest;
+    render(<Probe />);
+    assert.ok(await screen.findByText("manifest unread"));
+  } finally {
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
+});
+
+test("a first manifest read that does not answer in time counts as unread, and its late answer is still taken", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions, setManifestDeadlineForTest } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  function Probe() {
+    return <p>{`manifest ${useConsoleActions().manifest.state}`}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    setManifestDeadlineForTest(30);
+    let answer: (value: import("../src/consoleManifest.ts").ConsoleManifest) => void = () => {};
+    manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => { answer = resolve; });
+    render(<Probe />);
+    assert.ok(screen.getByText("manifest pending"));
+    assert.ok(await screen.findByText("manifest unread"), "the deadline passed");
+    answer({ edition: "community", features: [], nav: [], banners: [], actions: ["deployments.read"] });
+    assert.ok(await screen.findByText("manifest answered"), "the late answer is taken");
+  } finally {
+    setManifestDeadlineForTest();
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
+});
+
+test("a manifest that could not be read stays unread while it is read again, so the menu does not flicker", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions, refreshConsoleManifest } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  const seen: string[] = [];
+  function Probe() {
+    const { manifest } = useConsoleActions();
+    seen.push(manifest.state);
+    return <p>{`manifest ${manifest.state}`}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    manifestModule.consoleManifestApi.manifest = async () => { throw new Error("manifest unreadable"); };
+    render(<Probe />);
+    assert.ok(await screen.findByText("manifest unread"));
+    let answer: (value: import("../src/consoleManifest.ts").ConsoleManifest) => void = () => {};
+    manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => { answer = resolve; });
+    seen.length = 0;
+    const reread = refreshConsoleManifest();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(screen.getByText("manifest unread"), "still unread while the reread is out");
+    answer({ edition: "community", features: [], nav: [], banners: [], actions: ["nodes.read"] });
+    await reread;
+    assert.ok(await screen.findByText("manifest answered"));
+    assert.ok(!seen.includes("pending"), `states while rereading: ${seen.join(" ")}`);
+  } finally {
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
+});
+
+test("useConsoleActions lists no action until the manifest answers, and none when it cannot be read", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  const seen: string[] = [];
+  function Probe() {
+    const { actions, settled } = useConsoleActions();
+    seen.push(`${settled}:${[...actions].join(",")}`);
+    return <p>{settled ? `settled ${[...actions].join(",") || "none"}` : "pending"}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    let answer: (value: import("../src/consoleManifest.ts").ConsoleManifest) => void = () => {};
+    manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => { answer = resolve; });
+    render(<Probe />);
+    assert.ok(screen.getByText("pending"));
+    answer({ edition: "community", features: [], nav: [], banners: [], actions: ["tenants.manage"] });
+    assert.ok(await screen.findByText("settled tenants.manage"));
+    assert.ok(seen.every((s) => s.startsWith("true:") || s === "false:"), `no action before the answer: ${seen.join(" ")}`);
+    cleanup();
+
+    resetConsoleManifestForTest();
+    manifestModule.consoleManifestApi.manifest = async () => { throw new Error("manifest unreadable"); };
+    render(<Probe />);
+    assert.ok(await screen.findByText("settled none"));
+  } finally {
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
 });

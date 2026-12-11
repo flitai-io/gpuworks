@@ -9,7 +9,8 @@ import type { Instance } from "./instances";
 import type { ProductMessage } from "../apiError";
 
 // The server's health check of a deployment: a minimal request through the
-// gateway every minute. It only reports.
+// gateway every minute, and again soon after a replica comes back. It only
+// reports.
 export type HealthStatus = "ok" | "timeout" | "failed" | "off" | "no_replica" | "pending";
 
 export interface HealthProbe {
@@ -51,6 +52,7 @@ export type DeploymentListItem = Pick<
   | "node_uuid"
   | "node_name"
   | "node_names"
+  | "image_sources_outdated"
   | "runtime_nodes"
   | "runtime_node_names"
   | "desired_state"
@@ -137,8 +139,8 @@ export interface Deployment {
   /** The state to show: runtime_state, except that a deployment the gateway
    *  refuses every request of because the replicas it needs sleep reads
    *  asleep, and one whose sleep order its engines have not carried out yet
-   *  reads sleeping. A partly slept deployment keeps running and says so in
-   *  asleep_replicas. */
+   *  reads sleeping. A PD deployment with a running role but unable to serve
+   *  because another role is missing reads partial. */
   state?: string;
   /** Replicas the gateway refuses because they sleep, over every role: with
    *  ready_replicas it accounts for the replicas the gateway reaches at all. */
@@ -190,6 +192,16 @@ export interface Deployment {
   // restart_requested_at is set while a rolling restart replaces the
   // replicas one at a time.
   restart_requested_at?: string;
+  // launch_config_changed_at is when an edit last changed what a launch
+  // reads; outdated_instances is how many instances still run the earlier
+  // configuration, which a restart replaces. Both absent when nothing lags.
+  launch_config_changed_at?: string;
+  outdated_instances?: number;
+  // image_sources_outdated: the deployment pulls its image by the sources
+  // its template listed when it was created, and the template lists other
+  // ones now; refreshDeploymentImageSources takes the template's. Absent
+  // when they are current (ADR 0038, 2026-12-09 amendment).
+  image_sources_outdated?: boolean;
   // units lists a multi-node deployment's replicas (leader and follower
   // nodes, spent retry budget); scaleReplicas({units}) replaces the list.
   units?: DeploymentPdUnit[];
@@ -254,10 +266,14 @@ export type UnitsPlacementMode = "auto" | "manual";
 // the create request that would make it (the deploy form fills itself from
 // it), the revision an edit sends back, and the request fields an edit cannot
 // change for this deployment's shape (the server's list, never a literal here).
+// Each argument source lists the dictionary keys of flags it keeps whole,
+// such as vLLM's --speculative-config, so the form can preserve them.
 export interface DeploymentDraft {
   deployment: Record<string, unknown>;
   revision: string;
   locked: string[];
+  template_param_keys?: string[];
+  extra_arg_param_keys?: string[];
 }
 
 // live applies to the deployment at once; restart is read by a launch, so a
@@ -287,6 +303,10 @@ export interface DeploymentEditPlan {
   default_apply: DeploymentEditApply;
   can_start: boolean;
   can_wake: boolean;
+  // outdated_instances is how many instances ran an earlier configuration
+  // before the edit; while it is above zero the plan offers rolling or all
+  // even when nothing changed, with none still the default.
+  outdated_instances?: number;
   // apply_note names why the apply options are narrower than the state
   // alone allows: "partition_change" (dGPU on/off or another backend).
   apply_note?: "partition_change";
@@ -360,6 +380,7 @@ export interface DeploymentPdUnit {
   node_name?: string;
   gpus?: number[];
   followers?: DeploymentPdFollower[];
+  placement_wait?: ScheduleMessage;
   // The unit's spent retry budget (ADR 0029): failed launches, the newest
   // failure's coded reason and its English message, and whether the
   // controller gave up rebuilding it.

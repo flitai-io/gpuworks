@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
 
@@ -17,11 +18,11 @@ func checkHistoricalBatchKeyIsolation(t *testing.T, env *testenv.Env, admin *tes
 	// These rows model existing keys whose creator cannot be recovered. New
 	// keys must go through HTTP instead; assigning them to user zero again
 	// would hide whether the creation fix works.
-	legacy, err := env.Store().CreateAPIKey("historical-a", 0)
+	legacy, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("historical-a", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := env.Store().CreateAPIKey("historical-b", 0)
+	other, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("historical-b", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func checkHistoricalBatchKeyIsolation(t *testing.T, env *testenv.Env, admin *tes
 	if code, raw := ownershipGet(t, client, "/v1/batches/"+b.ID); code != 401 {
 		t.Errorf("revoked historical key authenticates=%d %s", code, raw)
 	}
-	if _, ok := env.Store().ResolveAPIKey(replacement); !ok {
+	if _, resolveErr := env.Store().ResolveAPIKey(replacement); resolveErr != nil {
 		t.Error("revoking historical key invalidated personal replacement")
 	}
 }

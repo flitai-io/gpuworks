@@ -21,7 +21,7 @@ func (h *generationInferenceHandler) BeforeCreate(ctx context.Context, req provi
 		return err
 	}
 	if req.NodeUUID == h.rejectNode {
-		return errors.New("reservation rejected")
+		return provider.ReservationRefused(errors.New("reservation rejected"))
 	}
 	return nil
 }
@@ -56,7 +56,7 @@ func TestGenerationResourceReservationsFollowPersistence(t *testing.T) {
 				hub.pushFails = map[string]error{nodes[0].UUID: errors.New("node not connected")}
 			}
 			c := New(st, hub, nil)
-			c.SetInferenceNodeLifecycleHandler(handler)
+			c.SetLaunchGates(LaunchGates{InferenceNode: handler})
 			err := c.reconcileDeployment(t.Context(), dep.ID)
 			// A refused reservation is a refusal the deployment records, not
 			// a failed pass (GWKS-507).

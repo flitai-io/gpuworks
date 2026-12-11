@@ -10,7 +10,7 @@ var Icons = []string{
 	"platforms", "nodes", "gpus", "storage", "networks", "kubernetes", "slurm",
 	"models", "inference_templates", "images",
 	"deployments", "batches", "playground", "evaluations",
-	"api_keys", "logs", "settings",
+	"api_keys", "logs", "settings", "tenants",
 	"link", "document", "globe", "terminal", "history", "notifications", "assistant", "user", "branch",
 }
 

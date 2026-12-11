@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/placewait"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // cardsWakeFixture is a node of two 24 GiB cards, a sharing deployment
@@ -23,7 +24,7 @@ import (
 // card 1, behind the real adapter.
 func cardsWakeFixture(t *testing.T, replicas ...string) (*automationAdapter, *store.Store, *store.Deployment, *placewait.Registry) {
 	t.Helper()
-	st, err := store.Open("file:automation_cards_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "automation_cards_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func cardsWakeFixture(t *testing.T, replicas ...string) (*automationAdapter, *st
 		t.Fatal(err)
 	}
 	mk := func(name, policy string, replicas int) *store.Deployment {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: replicas})
+		dep, err := createDeployment(st, &store.Deployment{Name: name, ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: replicas})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +84,7 @@ func cardsWakeFixture(t *testing.T, replicas ...string) (*automationAdapter, *st
 // waits for room, and wakes once the placement is done.
 func TestAWakeLeavesAReplicaSpanningAPlacementsCardAsleepWhole(t *testing.T) {
 	adapter, st, dep, waits := cardsWakeFixture(t, "[0,1]")
-	result, err := adapter.Wake(dep.ID, true)
+	result, err := adapter.Wake(dep.ID, true, nil)
 	if err != nil || len(result.Woken) != 0 || !slices.Equal(result.Waiting, []string{"auto-1"}) {
 		t.Fatalf("wake = %+v err=%v, want auto-1 waiting", result, err)
 	}
@@ -94,11 +95,11 @@ func TestAWakeLeavesAReplicaSpanningAPlacementsCardAsleepWhole(t *testing.T) {
 		t.Fatal("a wake that waits left the sleep held")
 	}
 	// Still the placement's card: the waiting wake leaves it.
-	if woken, err := adapter.WakeWaiting(dep.ID, []string{"auto-1"}); err != nil || len(woken) != 0 {
+	if woken, err := adapter.WakeWaiting(dep.ID, []string{"auto-1"}, nil); err != nil || len(woken) != 0 {
 		t.Fatalf("waiting wake onto the placement's card = %v err=%v", woken, err)
 	}
 	waits.Done(waits.Waiting(time.Now())[0].DeploymentID)
-	if woken, err := adapter.WakeWaiting(dep.ID, []string{"auto-1"}); err != nil || !slices.Equal(woken, []string{"auto-1"}) {
+	if woken, err := adapter.WakeWaiting(dep.ID, []string{"auto-1"}, nil); err != nil || !slices.Equal(woken, []string{"auto-1"}) {
 		t.Fatalf("waiting wake once the placement is done = %v err=%v", woken, err)
 	}
 	if intentOf(t, st, "auto-1") != 0 {
@@ -110,7 +111,7 @@ func TestAWakeLeavesAReplicaSpanningAPlacementsCardAsleepWhole(t *testing.T) {
 // wakes now, that one waits for room.
 func TestAWakeWakesTheReplicaOffAPlacementsCard(t *testing.T) {
 	adapter, st, dep, _ := cardsWakeFixture(t, "[0]", "[1]")
-	result, err := adapter.Wake(dep.ID, true)
+	result, err := adapter.Wake(dep.ID, true, nil)
 	if err != nil || !slices.Equal(result.Woken, []string{"auto-1"}) || !slices.Equal(result.Waiting, []string{"auto-2"}) {
 		t.Fatalf("wake = %+v err=%v, want auto-1 woken and auto-2 waiting", result, err)
 	}

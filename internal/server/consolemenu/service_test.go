@@ -73,13 +73,16 @@ func ids(m dto.ConsoleMenu) string {
 	return strings.Join(parts, ",")
 }
 
+// everything is a viewer's actions when the viewer may take every one.
+func everything(string) bool { return true }
+
 // The effective menu costs one revision read per request; the overrides are
 // read again only for a new revision.
 func TestEffectiveReadsTheOverridesOncePerRevision(t *testing.T) {
 	st := &fakeStore{}
 	s := New(st)
 	for i := 0; i < 5; i++ {
-		if _, err := s.Effective("user", nil); err != nil {
+		if _, err := s.Effective("user", everything, true, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,12 +90,12 @@ func TestEffectiveReadsTheOverridesOncePerRevision(t *testing.T) {
 		t.Fatalf("revision reads %d, override reads %d", st.revisionReads, st.overrideReads)
 	}
 	st.o = menu.Overrides{Revision: 1, Items: []menu.ItemOverride{{ID: "nodes", Hidden: true}}}
-	m, _ := s.Effective("user", nil)
+	m, _ := s.Effective("user", everything, true, nil)
 	if strings.Contains(ids(m), "nodes") || st.overrideReads != 2 || m.Revision != 1 {
 		t.Fatalf("after a save elsewhere: %s reads %d", ids(m), st.overrideReads)
 	}
 	st.failRevision = errors.New("db down")
-	if _, err := s.Effective("user", nil); err == nil {
+	if _, err := s.Effective("user", everything, true, nil); err == nil {
 		t.Fatal("a failed revision read must fail the menu")
 	}
 }
@@ -105,16 +108,16 @@ func TestContributeAndFeatureAccess(t *testing.T) {
 	s.Contribute("audit", nav)
 	s.Contribute("audit", nav)
 	full := func(string) featuregate.Access { return featuregate.Full }
-	m, _ := s.Effective("admin", full)
+	m, _ := s.Effective("admin", everything, true, full)
 	if got := ids(m); strings.Count(got, "ext:audit:log") != 1 {
 		t.Fatalf("menu = %s", got)
 	}
 	hidden := func(string) featuregate.Access { return featuregate.Hidden }
-	if m, _ := s.Effective("admin", hidden); strings.Contains(ids(m), "ext:audit") {
+	if m, _ := s.Effective("admin", everything, true, hidden); strings.Contains(ids(m), "ext:audit") {
 		t.Fatalf("hidden feature still shown: %s", ids(m))
 	}
 	locked := func(string) featuregate.Access { return featuregate.Locked }
-	m, _ = s.Effective("admin", locked)
+	m, _ = s.Effective("admin", everything, true, locked)
 	last := m.Groups[len(m.Groups)-1].Items
 	if it := last[len(last)-1]; it.ID != "ext:audit:log" || !it.Locked {
 		t.Fatalf("locked entry = %+v", it)

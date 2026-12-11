@@ -27,17 +27,16 @@ var (
 	ErrStorageConfigChanged = errors.New("storage configuration changed")
 )
 
-// StorageInUseError lists what keeps a storage from being removed or changed.
-type StorageInUseError struct {
+// StorageUserIDs lists what keeps a storage from being removed or changed:
+// the deployments and the live instances. A refusal names them with
+// STORAGE_IN_USE (storageInUse, Store.StorageInUse).
+type StorageUserIDs struct {
 	DeploymentIDs []uint
 	InstanceUUIDs []string
 }
 
-func (e *StorageInUseError) Error() string {
-	return fmt.Sprintf("storage is used by deployments %v and instances %v", e.DeploymentIDs, e.InstanceUUIDs)
-}
-
-func (e *StorageInUseError) Is(target error) bool { return target == ErrStorageInUse }
+// Any reports whether there are users.
+func (u StorageUserIDs) Any() bool { return len(u.DeploymentIDs) > 0 || len(u.InstanceUUIDs) > 0 }
 
 // ListStorages returns every storage, the default first.
 func (s *Store) ListStorages() ([]Storage, error) {
@@ -132,12 +131,28 @@ var (
 
 // CheckNFSSpec applies the rules the agent enforces when it mounts an NFS
 // export (internal/storagerules), so a storage that saves never fails to
-// mount for its definition alone.
+// mount for its definition alone. The length limit is not one of them: it
+// applies only to options a request submits (CheckSubmittedMountOptions).
 func CheckNFSSpec(export, mountOptions string) error {
 	if err := storagerules.ValidateExport(export); err != nil {
 		return fmt.Errorf("%w: %v", ErrStorageExportInvalid, err)
 	}
 	if _, err := storagerules.ValidateMountOptions(mountOptions); err != nil {
+		return fmt.Errorf("%w: %v", ErrStorageOptionsInvalid, err)
+	}
+	return nil
+}
+
+// CheckSubmittedMountOptions applies the length limit to mount options a
+// request submits: on create, and on an edit that changes them. Options a
+// storage saved before the limit keep working and do not block edits that
+// leave them alone (ADR 0116 decision 2).
+func CheckSubmittedMountOptions(mountOptions string) error {
+	normalized, err := storagerules.ValidateMountOptions(mountOptions)
+	if err == nil {
+		err = storagerules.CheckMountOptionsLen(normalized)
+	}
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrStorageOptionsInvalid, err)
 	}
 	return nil
@@ -464,7 +479,7 @@ func checkStorageIdle(tx *gorm.DB, storageID uint, bound bool) error {
 	if err := checkNoCacheDeletion(tx.Where("storage_id = ?", storageID)); err != nil {
 		return err
 	}
-	var inUse StorageInUseError
+	var inUse StorageUserIDs
 	deps, uuids, err := liveReadersOfStorage(tx, storageID, 0)
 	if err != nil {
 		return err
@@ -475,10 +490,10 @@ func checkStorageIdle(tx *gorm.DB, storageID uint, bound bool) error {
 			return err
 		}
 	}
-	if len(inUse.DeploymentIDs) == 0 && len(inUse.InstanceUUIDs) == 0 {
+	if !inUse.Any() {
 		return nil
 	}
-	return &inUse
+	return storageInUse(tx, inUse)
 }
 
 // DeploymentsUsingStorage lists the deployments that read the storage's model
@@ -493,7 +508,7 @@ func (s *Store) DeploymentsUsingStorage(storageID uint) ([]uint, error) {
 
 func deploymentsUsingStorage(db *gorm.DB, storageID uint, readers []uint) ([]uint, error) {
 	var pinned []uint
-	if err := db.Model(&DeploymentNodeRequirement{}).Where("key = ? AND value = ?", nodelabel.KeyStorage, strconv.FormatUint(uint64(storageID), 10)).
+	if err := acrossTenants(db).db.Model(&DeploymentNodeRequirement{}).Where("key = ? AND value = ?", nodelabel.KeyStorage, strconv.FormatUint(uint64(storageID), 10)).
 		Pluck("deployment_id", &pinned).Error; err != nil {
 		return nil, err
 	}
@@ -507,7 +522,10 @@ func (s *Store) StorageTasksForNode(node *Node) ([]proto.StorageTask, error) {
 		return nil, err
 	}
 	tasks := make([]proto.StorageTask, 0, len(effective))
-	identity := s.ControlPlaneIdentity()
+	identity, err := s.EnsureControlPlaneIdentity()
+	if err != nil {
+		return nil, err
+	}
 	for _, eff := range effective {
 		task := proto.StorageTask{
 			ID: eff.Storage.ID, Name: eff.Storage.Name, Type: eff.Storage.Type,

@@ -41,7 +41,7 @@ Object.defineProperty(globalThis, "MessageChannel", { value: ShimMessageChannel,
 
 const dashboard = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/dashboard.json", import.meta.url), "utf8"));
 const i18n = createInstance();
-await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { dashboard, common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")) } }, defaultNS: "dashboard", interpolation: { escapeValue: false } });
+await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { dashboard, common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")), vendor: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/vendor.json", import.meta.url), "utf8")) } }, defaultNS: "dashboard", interpolation: { escapeValue: false } });
 const { MemoryRouter, useLocation } = await import("react-router-dom");
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const { api } = await import("../src/api.ts");
@@ -55,7 +55,7 @@ const summary: DashboardSummary = {
   nodes: { total: 3, online: 2, offline: 1, connecting: 0, gpus: 7, unusable_gpus: 1, vram_gib: 560, memory_gib: 192 },
   deployments: { total: 12, running: 7, warming: 1, sleeping: 2, pending: 1, other: 1, sleepable: 3 },
   cards,
-  tasks: { batches: { active: 2, waiting: 1 }, benchmarks: 0 },
+  tasks: { batches: { active: 2, waiting: 1 }, benchmarks: 0, benchmarks_queued: 3 },
   by_vendor: [{ key: "nvidia", nodes: 3, gpus: 7, vram_gib: 560, unusable_gpus: 1 }],
   label_keys: [], label_key: "", by_label: [],
 };
@@ -272,16 +272,18 @@ test("deployments count sleeping apart and link pending placements to scheduling
   ok([...foot.querySelectorAll(".dashboard-figure.is-zero")].some((figure) => figure.textContent?.includes("Waiting to wake")));
 });
 
-test("tasks count batches and evaluations, a zero is not a link and unknown batches read as —", async () => {
+test("tasks count batches and evaluations with the queued ones apart, a zero is not a link and unknown batches read as —", async () => {
   stub(); renderPage();
   const tasks = await waitFor(() => { const element = document.querySelector(".dashboard-tasks"); ok(element?.textContent?.includes("Batch jobs")); return element!; });
   const rows = [...tasks.querySelectorAll(".dashboard-task")];
   assert.deepEqual(rows.map((row) => [row.querySelector(".dashboard-task-count")?.textContent, row.querySelector(".dashboard-task-name")?.textContent, row.querySelector("a.dashboard-overview-module-arrow")?.getAttribute("href")]), [["2", "Batch jobs", "/batches"], ["0", "Evaluations", "/evaluations"]]);
   ok(rows[0].textContent?.includes("Validating1"));
   ok(rows[1].querySelector(".dashboard-task-count")?.classList.contains("is-zero"));
+  // Queued evaluations are counted apart from the admitted ones, by the server.
+  ok(rows[1].textContent?.includes("Queued3"), rows[1].textContent ?? "");
   assert.equal(rows[1].querySelectorAll("a").length, 1);
   cleanup();
-  api.dashboardSummary = async () => ({ ...summary, tasks: { batches: null, benchmarks: 1 } });
+  api.dashboardSummary = async () => ({ ...summary, tasks: { batches: null, benchmarks: 1, benchmarks_queued: 0 } });
   renderPage();
   await waitFor(() => assert.equal(document.querySelector(".dashboard-tasks .dashboard-task-count")?.textContent, "—"));
 });
@@ -532,7 +534,7 @@ for (const scenario of [
       cards: { ...cards, cards: scenario.gpus, awake: 0, asleep: 0, allocated: 0, free: scenario.gpus, held_outside: 0, unhealthy: 0, offline: 0 },
       current_metrics: { ...summary.current_metrics!, utilization_pct: 0, temperature_c: 0, power_watts: 0 },
       deployments: { ...summary.deployments, total: 0, running: 0, warming: 0, sleeping: 0, pending: 0, other: 0 },
-      tasks: { batches: { active: 0, waiting: 0 }, benchmarks: 0 },
+      tasks: { batches: { active: 0, waiting: 0 }, benchmarks: 0, benchmarks_queued: 0 },
     });
     api.gpus = async () => ({ items: scenario.gpus ? [card("only", "H100", "nvidia", 80)] : [], overview: { total: scenario.gpus, allocation: { unusable: 0 } } }) as never;
     api.providers = async () => ({ items: [], total: 0 });
@@ -601,10 +603,22 @@ test("three vendors are all listed without a fold; a vendor without a logo is na
   const rows = [...models.querySelectorAll(".dashboard-model-row")];
   assert.equal(rows.length, 3);
   ok(!rows.some((row) => row.classList.contains("is-more")), "no fold at three vendors");
-  assert.deepEqual(rows.map((row) => row.querySelector("img")?.getAttribute("alt") ?? row.querySelector(".dashboard-vendor-mark")?.textContent), ["AMD", "Kunlunxin", "Unknown Vendor"]);
+  assert.deepEqual(rows.map((row) => row.querySelector("img")?.getAttribute("alt") ?? row.querySelector(".dashboard-vendor-mark")?.textContent), ["AMD", "Kunlunxin", "MetaX"]);
   assert.deepEqual(rows.slice(0, 2).map((row) => row.querySelector("img")?.parentElement?.className), ["vendor-mark vendor-mark-ink-dark", "vendor-mark vendor-mark-ink-light"], "dashboard marks carry the ink class for the original artwork");
-  assert.equal(rows[2].querySelector("img"), null, "an unknown vendor has no logo, only its name");
+  assert.equal(rows[2].querySelector("img"), null, "MetaX has no artwork, so its localized name is shown");
   assert.equal(rows[2].querySelector(".dashboard-model-name")?.textContent, "Unidentified", "a card without a name is grouped as unidentified");
+});
+
+test("an unregistered vendor uses the unknown-vendor fallback while MetaX keeps its registered name", async () => {
+  stub();
+  api.gpus = async () => ({ items: [card("mx", "MXC550", "metax", 64), card("future", "F1", "acme", 8)], overview: { total: 2, allocation: {} } }) as never;
+  renderPage();
+  const models = await waitFor(() => { const element = panel("Hardware")?.querySelector(".dashboard-models"); ok(element?.querySelector(".dashboard-model-row")); return element!; });
+  const rows = [...models.querySelectorAll(".dashboard-model-row")];
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].querySelector(".dashboard-vendor-mark")?.textContent, "MetaX");
+  assert.equal(rows[1].querySelector(".dashboard-vendor-mark")?.textContent, "Unknown Vendor");
+  assert.equal(rows[1].querySelector(".dashboard-model-name")?.textContent, "F1");
 });
 
 test("four vendors fold the last two into one counted row", async () => {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,8 +27,18 @@ type fakeWorld struct {
 	events []string
 	params []map[string]any
 	fired  map[uint]time.Time
-	ended  [][]string
-	held   []bool
+	// claimErr fails every claim of an occurrence.
+	claimErr error
+	// raced are occurrences another evaluator claims after this one read
+	// the schedules and before its own claim, by schedule.
+	raced map[uint]time.Time
+	ended [][]string
+	held  []bool
+	// awakeInsts are a deployment's awake instances, which a sleep of the whole
+	// deployment names (none: the sleep is of the deployment as a whole);
+	// waking, those whose wake has not landed, which a sleep holds back as
+	// the adapter's guard does (planning.OrderSleep).
+	awakeInsts, waking map[uint][]string
 }
 
 func newFakeWorld() *fakeWorld {
@@ -47,27 +58,70 @@ func (w *fakeWorld) Schedules() ([]Schedule, error) {
 	return out, nil
 }
 func (w *fakeWorld) WaitingWakes() ([]WaitingWake, error) { return w.waits, w.readErr }
-func (w *fakeWorld) Sleep(id uint, level int, held bool) (int, error) {
-	w.orders = append(w.orders, fmt.Sprintf("sleep %d L%d", id, level))
+func (w *fakeWorld) Sleep(id uint, level int, held bool, instances []string) (SleepResult, error) {
+	order := fmt.Sprintf("sleep %d L%d", id, level)
+	if instances != nil {
+		order += " " + strings.Join(instances, ",")
+	}
+	w.orders = append(w.orders, order)
 	w.held = append(w.held, held)
 	if level == LevelAuto {
 		// The platform's choice, as the adapter makes it with room in host memory.
 		level = 1
 	}
-	return level, w.sleepErr
+	if w.sleepErr != nil {
+		return SleepResult{}, w.sleepErr
+	}
+	named := instances
+	if named == nil {
+		named = w.awakeInsts[id]
+	}
+	var slept, back []string
+	for _, in := range named {
+		if slices.Contains(w.waking[id], in) {
+			back = append(back, in)
+		} else {
+			slept = append(slept, in)
+		}
+	}
+	if len(back) > 0 && len(slept) == 0 {
+		return SleepResult{}, refusedForLanding
+	}
+	result := SleepResult{Level: level}
+	if len(back) > 0 {
+		result.Slept, result.HeldBack = slept, back
+	} else if instances != nil {
+		result.Slept = instances
+	}
+	return result, nil
 }
-func (w *fakeWorld) Wake(id uint, held bool) (WakeResult, error) {
+func (w *fakeWorld) Wake(id uint, held bool, record map[string]any) (WakeResult, error) {
 	// A schedule's wake is held: it wakes every sleeper, held or not.
 	order := fmt.Sprintf("wake %d", id)
 	if !held {
 		order += " (request)"
 	}
 	w.orders = append(w.orders, order)
+	if w.wakeErr == nil {
+		w.recordWake(id, record, w.wakeResult.Woken)
+	}
 	return w.wakeResult, w.wakeErr
 }
-func (w *fakeWorld) WakeWaiting(id uint, instances []string) ([]string, error) {
+func (w *fakeWorld) WakeWaiting(id uint, instances []string, record map[string]any) ([]string, error) {
 	w.orders = append(w.orders, fmt.Sprintf("wake-waiting %d %v", id, instances))
+	w.recordWake(id, record, w.fits[id])
 	return w.fits[id], nil
+}
+
+// recordWake is the AUTO_WAKE entry the adapter writes with a wake order
+// that woke instances, the automation's params and the instances woken.
+func (w *fakeWorld) recordWake(id uint, record map[string]any, woken []string) {
+	if len(woken) == 0 {
+		return
+	}
+	params := copyParams(record)
+	params["instances"] = woken
+	w.Record(id, EventAutoWake, params)
 }
 func (w *fakeWorld) EndWaiting(id uint, instances []string) error {
 	w.ended = append(w.ended, instances)
@@ -81,11 +135,18 @@ func (w *fakeWorld) ScaleReplicas(id uint, role string, n int) error {
 	}
 	return w.scaleErr
 }
-func (w *fakeWorld) MarkFired(id uint, at time.Time) error {
-	if at.After(w.fired[id]) {
-		w.fired[id] = at
+func (w *fakeWorld) ClaimOccurrence(id uint, at time.Time) (bool, error) {
+	if w.claimErr != nil {
+		return false, w.claimErr
 	}
-	return nil
+	if other, ok := w.raced[id]; ok && other.After(w.fired[id]) {
+		w.fired[id] = other
+	}
+	if !at.After(w.fired[id]) {
+		return false, nil
+	}
+	w.fired[id] = at
+	return true, nil
 }
 func (w *fakeWorld) Record(id uint, code string, params map[string]any) {
 	w.events = append(w.events, fmt.Sprintf("%d %s", id, code))
@@ -224,6 +285,39 @@ func TestAFailedScheduledOrderIsRecordedOnce(t *testing.T) {
 	}
 }
 
+// An occurrence is claimed before its order is carried out. One another
+// evaluator claimed (another member's, across a leader change mid-action)
+// is not carried out again, and one whose claim cannot be written waits for
+// the next tick instead of running unclaimed.
+func TestAnOccurrenceIsCarriedOutOnlyByTheEvaluatorThatClaimedIt(t *testing.T) {
+	start := time.Date(2026, 10, 26, 21, 1, 0, 0, shanghai)
+	occurrence := time.Date(2026, 10, 26, 21, 0, 0, 0, shanghai)
+	schedule := Schedule{ID: 4, DeploymentID: 9, Action: "sleep", SleepLevel: 1, Weekdays: AllWeekdays, Minute: 21 * 60, Location: shanghai, LastFiredAt: start.Add(-time.Hour)}
+
+	w := newFakeWorld()
+	w.schedules = []Schedule{schedule}
+	w.raced = map[uint]time.Time{4: occurrence} // claimed elsewhere after this evaluator read the row
+	e, _ := newEvaluator(w, start)
+	e.Tick()
+	if len(w.orders) != 0 || len(w.events) != 0 {
+		t.Fatalf("an occurrence claimed elsewhere ran again: orders %v events %v", w.orders, w.events)
+	}
+
+	w = newFakeWorld()
+	w.schedules = []Schedule{schedule}
+	w.claimErr = errors.New("database is locked")
+	e, _ = newEvaluator(w, start)
+	e.Tick()
+	if len(w.orders) != 0 || len(w.events) != 0 {
+		t.Fatalf("an unclaimed occurrence ran: orders %v events %v", w.orders, w.events)
+	}
+	w.claimErr = nil
+	e.Tick()
+	if !slices.Equal(w.orders, []string{"sleep 9 L1"}) || !w.fired[4].Equal(occurrence) {
+		t.Fatalf("after the claim succeeds: orders %v fired %v", w.orders, w.fired[4])
+	}
+}
+
 // A scheduled wake that does not fit leaves the rest waiting, and says so.
 func TestAScheduledWakeThatDoesNotFitWaits(t *testing.T) {
 	w := newFakeWorld()
@@ -245,6 +339,23 @@ func TestAScheduledReplicaCountIsApplied(t *testing.T) {
 	e.Tick()
 	if !slices.Equal(w.orders, []string{"replicas 7=4"}) || !slices.Equal(w.events, []string{"7 AUTO_SCALE"}) {
 		t.Fatalf("orders %v events %v", w.orders, w.events)
+	}
+}
+
+// An order cut short because another member's leadership term has begun
+// (ErrOrderCut: the nodes it picked were refused as a stale scheduling
+// generation) is not recorded as failed, and the claimed occurrence is not
+// carried out again (GWKS-785).
+func TestAScheduledOrderCutByANewTermIsNotRecordedAsFailed(t *testing.T) {
+	w := newFakeWorld()
+	start := time.Date(2026, 10, 26, 9, 0, 30, 0, shanghai)
+	w.schedules = []Schedule{{ID: 1, DeploymentID: 7, Action: "replicas", Replicas: 4, Weekdays: AllWeekdays, Minute: 9 * 60, Location: shanghai, LastFiredAt: start.Add(-time.Hour)}}
+	w.scaleErr = fmt.Errorf("%w: scheduling generation changed", ErrOrderCut)
+	e, _ := newEvaluator(w, start)
+	e.Tick()
+	e.Tick()
+	if !slices.Equal(w.orders, []string{"replicas 7=4"}) || len(w.events) != 0 {
+		t.Fatalf("orders %v events %v, want the order once and no event", w.orders, w.events)
 	}
 }
 

@@ -2,7 +2,6 @@ package cluster
 
 import (
 	"context"
-	"crypto/x509"
 	"errors"
 	"time"
 
@@ -12,9 +11,9 @@ import (
 // StartAuthorizedDatabase loads a durable local authorization projection before
 // starting Raft. It never queries that Raft database to authorize a handshake.
 // The owner must hold its runtime lease and install the policy only through an
-// authorized initialization/join operation. Only additive source snapshots can
-// be applied while running; revocation requires a separate operation that also
-// terminates established connections.
+// authorized initialization/join operation. While running, source snapshots
+// may add keys and revoke keys, never lift a revocation (docs/adr/0137);
+// connections already established with a key revoked later are not cut.
 func StartAuthorizedDatabase(ctx context.Context, cfg DatabaseConfig, policyPath string, trust *identity.Trust, certificate, key []byte) (result *Database, resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -31,20 +30,19 @@ func StartAuthorizedDatabase(ctx context.Context, cfg DatabaseConfig, policyPath
 			resultErr = errors.Join(resultErr, owner.Close())
 		}
 	}()
-	cfg.ListenTLS, cfg.DialTLS, err = owner.TLSConfigs(trust, certificate, key, time.Now().UTC())
+	// The certificate is presented through callbacks: a renewal installed in
+	// cfg.TLSCertPath reaches the next connection this process dials.
+	member, err := identity.NewMemberCertificate(trust, certificate, key, time.Now().UTC(), identity.MemberCertificateOptions{Path: cfg.TLSCertPath})
 	if err != nil {
 		return nil, err
 	}
-	cfg.TLSCertPEM, cfg.TLSKeyPEM, cfg.TLSCACertPEM = certificate, key, trust.CACertificatePEM()
+	cfg.ListenTLS, cfg.DialTLS, err = owner.MemberTLSConfigs(trust, member, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	cfg.TLSCertPEM, cfg.TLSKeyPEM, cfg.TLSCACertPEM = member.PEM(), key, trust.CACertificatePEM()
 	cfg.TransportPolicyPath = policyPath
-	local, err := x509.ParseCertificate(cfg.ListenTLS.Certificates[0].Certificate[0])
-	if err != nil {
-		return nil, err
-	}
-	fingerprint, err := trust.VerifyMember(local, time.Now().UTC())
-	if err != nil {
-		return nil, err
-	}
+	fingerprint := member.KeyFingerprint()
 	policy, err := owner.Snapshot()
 	if err != nil {
 		return nil, err

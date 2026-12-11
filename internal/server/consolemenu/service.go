@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -94,8 +95,10 @@ func menuAccess(access Access) menu.AccessFunc {
 
 // Effective is the side menu of a viewer whose account role is role: one
 // primary-key read of the revision, then the menu cached for (revision,
-// role, feature access).
-func (s *Service) Effective(role string, access Access) (dto.ConsoleMenu, error) {
+// role, feature access), narrowed to what the viewer may use (menu.ForViewer:
+// no store read, no resolving): may answers the core actions the viewer may
+// take, and extensions is whether extension pages reach the viewer.
+func (s *Service) Effective(role string, may func(action string) bool, extensions bool, access Access) (dto.ConsoleMenu, error) {
 	revision, err := s.st.MenuRevision()
 	if err != nil {
 		return dto.ConsoleMenu{}, err
@@ -104,7 +107,19 @@ func (s *Service) Effective(role string, access Access) (dto.ConsoleMenu, error)
 	if err != nil {
 		return dto.ConsoleMenu{}, err
 	}
-	return consoleMenuDTO(revision, m), nil
+	return consoleMenuDTO(revision, m.ForViewer(menu.Viewer{May: may, Extensions: extensions})), nil
+}
+
+// defaultTenantViewer is an account of the default tenant with role: the
+// actions its role ceiling offers (no restrictions), and the extensions'
+// entries.
+func defaultTenantViewer(role menu.Role) menu.Viewer {
+	claims := auth.Claims{Role: string(role), TenantID: auth.DefaultTenantID}
+	offered := map[string]bool{}
+	for _, name := range claims.Actions() {
+		offered[name] = true
+	}
+	return menu.Viewer{May: func(action string) bool { return offered[action] }, Extensions: true}
 }
 
 // Editor is the editable model.
@@ -116,8 +131,9 @@ func (s *Service) Editor() (dto.MenuEditor, error) {
 	return menuEditorDTO(s.resolver().Catalog(), o), nil
 }
 
-// Preview is each role's menu under the proposed customization; an invalid
-// one is a *messages.ProductError.
+// Preview is each role's menu under the proposed customization, as an account
+// of the default tenant with that role and no action restrictions sees it;
+// an invalid one is a *messages.ProductError.
 func (s *Service) Preview(req dto.MenuSave, access Access) (dto.MenuPreview, error) {
 	catalog := s.resolver().Catalog()
 	proposed := overridesFromSave(catalog, req)
@@ -127,7 +143,7 @@ func (s *Service) Preview(req dto.MenuSave, access Access) (dto.MenuPreview, err
 	layout := menu.Layout(catalog, proposed)
 	out := dto.MenuPreview{Roles: []dto.MenuRolePreview{}}
 	for _, role := range menu.Roles {
-		m := menu.Resolve(layout, proposed.Landing, role, menuAccess(access))
+		m := menu.Resolve(layout, proposed.Landing, role, menuAccess(access)).ForViewer(defaultTenantViewer(role))
 		out.Roles = append(out.Roles, dto.MenuRolePreview{Role: string(role), Menu: consoleMenuDTO(req.Revision, m)})
 	}
 	return out, nil

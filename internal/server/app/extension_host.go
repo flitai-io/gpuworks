@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/hostidentity"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -41,7 +42,7 @@ type Host struct {
 type MemberAnswerer func(ctx context.Context, question []byte) ([]byte, error)
 
 // MemberQuestionLimit bounds a question to a member and its answer.
-const MemberQuestionLimit = 64 << 10
+const MemberQuestionLimit = memberdata.AnswerLimit
 
 var (
 	// ErrNotClusterMember: this server is not a member of a control-plane
@@ -191,9 +192,12 @@ func (h *Host) ProvideFeatures(src featuregate.Source) error {
 // LimitPlatform makes src the answer for how far the whole server is
 // available (api.PlatformLimiter): read-only refuses every change and keeps
 // serving reads and the data plane; locked serves reads as well and refuses
-// the data plane too. This module's own routes are served under either. At most one module limits the server;
-// without one it is never limited. src runs on every request and must
-// answer from a snapshot: one atomic load, no I/O, no lock, no allocation.
+// the data plane too. Full access with PlatformLimit.Growth (growth
+// refused, ADR 0131) refuses only the growth writes and serves everything
+// else. This module's own routes are served under any limit. At most one
+// module limits the server; without one it is never limited. src runs on
+// every request and must answer from a snapshot: one atomic load, no I/O,
+// no lock, no allocation.
 func (h *Host) LimitPlatform(src api.PlatformLimiter) error {
 	if h.reg.closed {
 		return ErrHostClosed
@@ -293,21 +297,25 @@ func (h *Host) NodeFleet(ctx context.Context) ([]store.NodeHoldFacts, error) {
 	return h.st.NodeFleet(ctx)
 }
 
-// NodeFleetWork is NodeFleet with each node's active instances
-// (store.NodeWork, store.NodeFleetWork): the instances that hold a claim on
-// its cards, in every state but stopped and failed (a failed sleep or wake
-// order counts), so a holder can place the nodes that run work first.
-// It is one query on the read pool, for the same coalesced recomputes as
+// NodeFleetWork is NodeFleet with each node's work (store.NodeWork,
+// store.NodeFleetWork): its active instances, those that hold a claim on its
+// cards, in every state but stopped and failed (a failed sleep or wake order
+// counts), and its recoverable instances, the failed replicas the controller
+// may still start again on that node (planning.RecoverableByNode), which a
+// hold does not stop. A holder places the nodes with active or recoverable
+// instances (store.NodeWork.Working) first: a held node with only
+// recoverable ones gets its replica back without new scheduling. It is one
+// read transaction on the read pool, for the same coalesced recomputes as
 // NodeFleet and never from inside a hook. The first call also has the
 // server announce, on store.NodeFleetTopic as store.NodeWorkChanged, every
-// node whose active instances go from none to some or from some to none
-// after it (at most once per store.NodeWorkFloor, at least once per
+// node whose work goes from none to some or from some to none after it (at
+// most once per store.NodeWorkFloor, at least once per
 // store.NodeWorkMaxAge); subscribe before the first read, as for NodeFleet.
 func (h *Host) NodeFleetWork(ctx context.Context) ([]store.NodeWork, error) {
 	if err := h.reg.work.Arm(ctx); err != nil {
 		return nil, err
 	}
-	return h.st.NodeFleetWork(ctx)
+	return h.st.NodeFleetWork(ctx, h.reg.recovery)
 }
 
 // CardFleet is every card's hold facts (store.CardHoldFacts), ordered by
@@ -371,6 +379,24 @@ func (h *Host) HostIdentity(salt []byte) (hostidentity.Salted, error) {
 // NodeInventory.
 func (h *Host) NodeNamesByID(ctx context.Context, ids []uint) (map[uint]string, error) {
 	return h.st.NodeNamesByID(ctx, ids)
+}
+
+// Tenants is one page of every tenant in creation order, the default
+// tenant first (store.TenantDirectory): id, slug, display name and creation
+// time, nothing a tenant owns. cursor is 0 for the first page and the
+// previous page's Next after that; limit is 1 to 500
+// (store.ErrTenantReadBatch). It is a read on the read pool, for a module
+// that maps its own accounts or settings to tenants; never from inside a
+// hook. Tenants are created and disabled only through the core's routes.
+func (h *Host) Tenants(ctx context.Context, cursor store.TenantID, limit int) (store.TenantDirectoryPage, error) {
+	return h.st.TenantDirectory(ctx, cursor, limit)
+}
+
+// TenantBySlug is the tenant whose slug is slug (store.TenantBySlug), as a
+// sign-in page names it; store.ErrTenantNotFound when there is none. It is
+// one indexed read on the read pool; never from inside a hook.
+func (h *Host) TenantBySlug(ctx context.Context, slug string) (store.TenantSummary, error) {
+	return h.st.TenantBySlug(ctx, slug)
 }
 
 func (h *Host) mustBeOpen(method string) {

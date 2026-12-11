@@ -22,7 +22,9 @@ const SettingsItem = "settings"
 const DefaultLanding = "dashboard"
 
 // builtin is the console's side menu as it ships: the one definition of every
-// built-in group and entry, its stable id, route, icon and who may see it.
+// built-in group and entry, its stable id, route, icon and who may see it:
+// the roles, and the core actions its page reads with (Reads, any one
+// serves) or exists for (Action).
 // Monitoring and analysis come first, then the resources work builds on
 // (compute, models), then serving, and administration last, where the log
 // search sits with the API keys. A new entry goes to the end of its group so
@@ -38,40 +40,56 @@ var builtin = Catalog{
 		{ID: GroupAdmin, LabelKey: "navigation.groups.admin"},
 	},
 	Items: []CatalogItem{
-		page("dashboard", GroupOverview, "/dashboard", "navigation.dashboard", "dashboard"),
+		page("dashboard", GroupOverview, "/dashboard", "navigation.dashboard", "dashboard", "fleet.read"),
 
-		page("monitor", GroupObservability, "/monitor", "navigation.monitor", "monitor"),
-		page("scheduling", GroupObservability, "/scheduling", "navigation.scheduling", "scheduling"),
-		page("analytics", GroupObservability, "/analytics", "navigation.analytics", "analytics"),
+		page("monitor", GroupObservability, "/monitor", "navigation.monitor", "monitor", "fleet.read"),
+		page("scheduling", GroupObservability, "/scheduling", "navigation.scheduling", "scheduling", "fleet.read"),
+		page("analytics", GroupObservability, "/analytics", "navigation.analytics", "analytics", "usage.read"),
 
 		// External platforms provide nodes, so they sit above them. Public
 		// and private clouds and Kubernetes clusters share one list;
 		// /zstack and /kubernetes redirect to it.
-		page("providers", GroupCompute, "/providers", "navigation.platforms", "platforms"),
-		page("nodes", GroupCompute, "/nodes", "navigation.nodes", "nodes"),
-		page("gpus", GroupCompute, "/gpus", "navigation.gpus", "gpus"),
-		page("storage", GroupCompute, "/storage", "navigation.storage", "storage"),
-		page("networks", GroupCompute, "/networks", "navigation.networks", "networks"),
+		page("providers", GroupCompute, "/providers", "navigation.platforms", "platforms", "providers.read"),
+		page("nodes", GroupCompute, "/nodes", "navigation.nodes", "nodes", "nodes.read"),
+		page("gpus", GroupCompute, "/gpus", "navigation.gpus", "gpus", "fleet.read"),
+		page("storage", GroupCompute, "/storage", "navigation.storage", "storage", "storages.read"),
+		page("networks", GroupCompute, "/networks", "navigation.networks", "networks", "networks.read"),
 
-		page("models", GroupModels, "/models", "navigation.models", "models"),
-		page("inference_templates", GroupModels, "/inference-templates", "navigation.inferenceTemplates", "inference_templates"),
-		page("images", GroupModels, "/images", "navigation.images", "images"),
+		page("models", GroupModels, "/models", "navigation.models", "models", "models.read"),
+		page("inference_templates", GroupModels, "/inference-templates", "navigation.inferenceTemplates", "inference_templates", "templates.read"),
+		page("images", GroupModels, "/images", "navigation.images", "images", "images.read"),
 
 		// Deploying is the list's create action, so /deploy highlights the list.
-		with(page("deployments", GroupInference, "/deployments", "navigation.deployments", "deployments"), "deploy"),
-		page("batches", GroupInference, "/batches", "navigation.batches", "batches"),
-		page("playground", GroupInference, "/playground/chat", "navigation.playground", "playground"),
-		page("evaluations", GroupInference, "/evaluations", "navigation.evaluations", "evaluations"),
+		with(page("deployments", GroupInference, "/deployments", "navigation.deployments", "deployments", "deployments.read"), "deploy"),
+		page("batches", GroupInference, "/batches", "navigation.batches", "batches", "batches.read"),
+		page("playground", GroupInference, "/playground/chat", "navigation.playground", "playground", "playground.use"),
+		page("evaluations", GroupInference, "/evaluations", "navigation.evaluations", "evaluations", "benchmarks.read"),
 
-		page("api_keys", GroupAdmin, "/apikeys", "navigation.apiKeys", "api_keys"),
-		page("logs", GroupAdmin, "/logs", "navigation.logs", "logs"),
-		page(SettingsItem, GroupAdmin, "/settings", "navigation.settings", "settings"),
+		page("api_keys", GroupAdmin, "/apikeys", "navigation.apiKeys", "api_keys", "apikeys.read", "platform_tokens.manage"),
+		page("logs", GroupAdmin, "/logs", "navigation.logs", "logs", "logs.read"),
+		page(SettingsItem, GroupAdmin, "/settings", "navigation.settings", "settings", "settings.read"),
+		// Only a platform administrator manages tenants: the role ceiling
+		// offers tenants.manage to them alone (ADR 0136 decision 11.7).
+		acting(page(TenantsItem, GroupAdmin, "/tenants", "tenants:menu", "tenants"), "tenants.manage", RoleAdmin),
 	},
 }
 
-func page(id, group, path, labelKey, icon string) CatalogItem {
+// TenantsItem is the tenants entry: it needs tenants.manage itself rather
+// than reading with one of several actions.
+const TenantsItem = "tenants"
+
+// page is a built-in entry opening path, whose page reads with any one of
+// reads (the core actions of the routes its main view reads,
+// TestBuiltinEntriesNameTheActionsTheirPagesRead).
+func page(id, group, path, labelKey, icon string, reads ...string) CatalogItem {
 	return CatalogItem{ID: id, Group: group, LabelKey: labelKey, Icon: icon,
-		Target: Target{Kind: TargetInternal, Path: path}, Source: SourceBuiltin}
+		Target: Target{Kind: TargetInternal, Path: path}, Source: SourceBuiltin, Reads: reads}
+}
+
+// acting makes it an entry for viewers who may take action, shown to roles.
+func acting(it CatalogItem, action string, roles ...Role) CatalogItem {
+	it.Action, it.Roles = action, roles
+	return it
 }
 
 func with(it CatalogItem, also ...string) CatalogItem {

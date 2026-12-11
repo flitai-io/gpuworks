@@ -13,7 +13,7 @@ import {
 } from "antd";
 import PageHeader from "../components/PageHeader";
 import { HelpTip } from "../ui-kit/HelpTip";
-import { api } from "../api";
+import { api, unreadableSetting } from "../api";
 import { defaultTerminalSettings, type TerminalSettings } from "../terminal";
 import { useTranslation } from "react-i18next";
 import ServerListenCard from "./settings/ServerListenCard";
@@ -35,8 +35,9 @@ import PrioritySettingsCard, { PRIORITY_ANCHOR } from "./settings/PrioritySettin
 import AICard, { externalHost } from "./settings/AIConfigCard";
 import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
 import MenuSettings, { MENU_ANCHOR } from "./settings/menu/MenuSettings";
-import { consoleExtensions, isExtensionTab, mergeSettingsTabs, type ResolvedSettingsTab } from "../extensions";
+import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
 import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../extensions/shell";
+import { manifestGrants, useConsoleActions } from "../extensions/featureAccess";
 
 const { Text } = Typography;
 
@@ -46,9 +47,11 @@ export { externalHost };
  * SETTINGS_TABS groups the settings cards. A tab is addressed by its key as
  * the URL fragment (/settings#access); a card's own fragment
  * (/settings#security) opens the tab holding it, so links into the page keep
- * working. Console extensions' tabs (ui/src/extensions) follow these.
+ * working. Console extensions' tabs (ui/src/extensions) follow these, and
+ * their cards follow a built-in tab's own cards, each under its own fragment.
  */
-type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode; admin?: true };
+/** action, when set, is the core action the tab needs: it shows once the console manifest grants it (or could not be read). */
+type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode; action?: string };
 const SETTINGS_TABS: SettingsTab[] = [
   {
     key: "general",
@@ -69,8 +72,9 @@ const SETTINGS_TABS: SettingsTab[] = [
   { key: "integrations", anchors: [TELEMETRY_ANCHOR], cards: () => <><AICard /><TelemetryCard /></> },
   { key: "data", anchors: [DATA_RETENTION_ANCHOR], cards: () => <DataRetentionCard /> },
   { key: "diagnostics", anchors: [DIAGNOSTICS_ANCHOR], cards: () => <><DiagnosticsBundleCard /><DebugSessionCard /></> },
-  // Menu management: administrators only; the server refuses its routes to anyone else.
-  { key: MENU_ANCHOR, anchors: [], cards: () => <MenuSettings />, admin: true },
+  // Menu management: for whoever may manage settings (administrators of the
+  // default tenant); the server refuses its routes to anyone else.
+  { key: MENU_ANCHOR, anchors: [], cards: () => <MenuSettings />, action: "settings.manage" },
 ];
 
 /** settingsTabFor returns the tab a URL fragment selects (the first by default). */
@@ -81,6 +85,20 @@ export function settingsTabFor(hash: string, tabs: readonly { key: string; ancho
 
 function tabLabel(t: (key: string) => string, tab: SettingsTab | ResolvedSettingsTab) {
   return isExtensionTab(tab) ? t(tab.labelKey) : t(`page.tabs.${tab.key}`);
+}
+
+/** withExtensionCards adds the extensions' cards to the built-in tabs they name, with their fragments as the tab's anchors. */
+function withExtensionCards(base: readonly SettingsTab[], placed: ReadonlyMap<string, readonly ResolvedSettingsCard[]>): readonly SettingsTab[] {
+  if (placed.size === 0) return base;
+  return base.map((tab) => {
+    const cards = placed.get(tab.key);
+    if (!cards?.length) return tab;
+    return {
+      key: tab.key,
+      anchors: [...tab.anchors, ...cards.map((card) => card.key)],
+      cards: (active: boolean) => <>{tab.cards(active)}{cards.map(({ key, readOnly, extension: { component: Slot } }) => <div key={key} id={key}><Slot readOnly={readOnly} /></div>)}</>,
+    };
+  });
 }
 
 function tabCards(tab: SettingsTab | ResolvedSettingsTab, active: boolean) {
@@ -94,7 +112,13 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const availabilityOf = useExtensionAvailability();
   const isAdmin = useViewerIsAdmin();
-  const tabs = useMemo(() => mergeSettingsTabs(SETTINGS_TABS.filter((tab) => isAdmin || !tab.admin), consoleExtensions(), availabilityOf, isAdmin), [availabilityOf, isAdmin]);
+  const { manifest } = useConsoleActions();
+  const tabs = useMemo(() => {
+    const extensions = consoleExtensions();
+    const own = SETTINGS_TABS.filter((tab) => !tab.action || manifestGrants(manifest, tab.action));
+    const builtIn = withExtensionCards(own, mergeSettingsCards(own, extensions, availabilityOf, isAdmin));
+    return mergeSettingsTabs(builtIn, extensions, availabilityOf, isAdmin);
+  }, [availabilityOf, isAdmin, manifest]);
   const active = settingsTabFor(hash, tabs);
   // A card's fragment opens its tab; then bring the card into view once the
   // tab has rendered it (the browser's own jump ran against an empty page).
@@ -135,8 +159,11 @@ function TerminalCard() {
   useEffect(() => {
     api.settings()
       .then((settings) => {
-        const value = settings?.terminal as Partial<TerminalSettings> | undefined;
-        if (value) setCfg((current) => ({ ...current, ...value }));
+        // Only a stored policy object is laid over the defaults: a marker, a
+        // string or an array would add keys the server refuses on save.
+        const value: unknown = settings?.terminal;
+        if (typeof value !== "object" || value === null || Array.isArray(value) || unreadableSetting(value)) return;
+        setCfg((current) => ({ ...current, ...(value as Partial<TerminalSettings>) }));
       })
       .catch(() => {});
   }, []);

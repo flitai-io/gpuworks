@@ -2,7 +2,7 @@
 
 Administrators can arrange the left menu every user sees: put the pages used most at the top, hide entries nobody needs, give groups and entries the names a team uses, and add entries that open internal pages or outside systems. Users see the new menu the next time they open the console.
 
-Only administrators can manage the menu. The menu decides only what navigation shows and does not change permissions: a hidden page can still be opened by its address, and pages and APIs check roles as usual.
+Only administrators of the default tenant can manage the menu (`settings.manage`). The menu decides only what navigation shows and does not change permissions: a hidden page can still be opened by its address, and pages and APIs check actions as usual. The other way round, the server also leaves out of each account's menu the pages its actions do not let it open (an account of a non-default tenant sees no nodes, settings or other platform pages, for example); that needs no configuration and does not show in the preview.
 
 ## Open Menu Management
 
@@ -57,13 +57,22 @@ Entries that server extensions add to the menu can be moved, hidden and renamed 
 - [REST API: Console menu](../reference/api.md#控制台菜单)
 - [ADR 0111: Console menu management](../adr/0111-console-menu-management.md)
 
-<!-- translation-source-sha256: 152ceb7fd34395001637b826f37195ac1fd584711d727986b8f96c52ed3a8f24 # Manage the Console Menu -->
+<!-- translation-source-sha256: 357eefd50546f0963fef887ee1c6b0d8481b0964b089dde7f276aba739e51b28 # Manage the Console Menu -->
+
 <!-- translation-source-sha256: 2c22506f158bed273f5150c18ba362cd017dca09b09fbe5c48723038e348ba72 ## Open Menu Management -->
+
 <!-- translation-source-sha256: b5dfb45d107354a1d3e231edb530ca8bb3854d1dda4f2feadb732e0780159502 ## Reorder and Move -->
+
 <!-- translation-source-sha256: 5ea60c47417d4c0761266df0de14b29146a4e89175bef396c39e187d0a6fdbb7 ## Show, Hide and Rename -->
+
 <!-- translation-source-sha256: 14ae64bf29a27348b64b3d551d8a8f2648a9d98342f4be33bfa08a6683970b81 ## Limit by Role -->
+
 <!-- translation-source-sha256: 1ae880cfb0db26f6236fe4ca3d182b1e8ae3683745374db93d02af9941de9302 ## Add Groups and Entries -->
+
 <!-- translation-source-sha256: 01a8192a8bb7f8e46d8bde834c1ea37938d1ce1103959b501141214ca90e7aa1 ## Start Page -->
+
 <!-- translation-source-sha256: 05b86caaa31cc86c367d933baa79b89c19c8924a884c0aa1c7cc59e2160fc6b2 ## Save, Conflicts and Reset -->
+
 <!-- translation-source-sha256: dd3c8fc48084911451d1fa6d57fcb3ffda22f2407fbdd9237d4ec2193e4585c6 ## Entries from Extensions -->
+
 <!-- translation-source-sha256: 0e66d1a0dfa8e68f78d06b7f72aa5a77f08a12927a67340c33b9bb68bebd0d67 ## Related Reference -->

@@ -61,15 +61,15 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
 	claims, _ := a.claimsFromRequest(r)
 	var keys []store.APIKey
 	var err error
-	if claims.Role == "admin" {
-		keys, err = a.d.Store.ListAPIKeys()
+	if claims.May(auth.ActionAPIKeysManageAll) {
+		keys, err = a.inTenant(r).ListAPIKeys()
 	} else {
-		keys, err = a.d.Store.UserAPIKeys(claims.UserID)
+		keys, err = a.inTenant(r).UserAPIKeys(claims.UserID)
 	}
 	if err != nil {
 		return nil, err
 	}
-	grants, err := a.d.Store.APIKeyGrants()
+	grants, err := a.inTenant(r).APIKeyGrants()
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +131,7 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	var binding *store.APIKeyPriority
 	if req.Priority != nil {
-		if !a.requireManagementAdmin(w, r) {
+		if !a.requireAction(w, r, auth.ActionPriorityClassesAssign) {
 			return
 		}
 		parsed, ok := apiKeyPriority(w, *req.Priority)
@@ -164,16 +164,16 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		binding = &parsed
 	}
 	claims, _ := a.claimsFromRequest(r)
-	full, err := a.d.Store.CreateScopedAPIKey(req.Name, claims.UserID, scope)
+	full, err := a.inTenant(r).CreateScopedAPIKey(req.Name, claims.UserID, scope)
 	if err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
 	}
 	if binding != nil {
-		if err := a.d.Store.SetAPIKeyPriority(auth.PrefixOf(full), *binding); err != nil {
+		if err := a.inTenant(r).SetAPIKeyPriority(auth.PrefixOf(full), *binding); err != nil {
 			// The key exists but runs unbound: revoke it rather than hand
 			// out a key with a priority other than the one asked for.
-			_ = a.d.Store.RevokeAPIKey(auth.PrefixOf(full))
+			_ = a.inTenant(r).RevokeAPIKey(auth.PrefixOf(full))
 			writeAPIKeyPriorityError(w, err)
 			return
 		}
@@ -201,7 +201,7 @@ func (a *apiHandlers) setAPIKeyScope(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAPIKeyOwner(w, r, prefix) {
 		return
 	}
-	if err := a.d.Store.SetAPIKeyScope(prefix, scope); err != nil {
+	if err := a.inTenant(r).SetAPIKeyScope(prefix, scope); err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
 	}
@@ -224,7 +224,7 @@ func (a *apiHandlers) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAPIKeyOwner(w, r, prefix) {
 		return
 	}
-	if err := a.d.Store.RevokeAPIKey(prefix); err != nil {
+	if err := a.inTenant(r).RevokeAPIKey(prefix); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeProductError(w, http.StatusNotFound, ErrorAPIKeyNotFound, "no API key has this prefix", nil)
 			return
@@ -239,10 +239,10 @@ func (a *apiHandlers) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 // the following scope/revoke transaction can safely recheck the key's state.
 func (a *apiHandlers) requireAPIKeyOwner(w http.ResponseWriter, r *http.Request, prefix string) bool {
 	claims, _ := a.claimsFromRequest(r)
-	if claims.Role == "admin" {
+	if claims.May(auth.ActionAPIKeysManageAll) {
 		return true
 	}
-	owner, err := a.d.Store.APIKeyOwner(prefix)
+	owner, err := a.inTenant(r).APIKeyOwner(prefix)
 	if err == nil && (owner == 0 || owner != claims.UserID) {
 		err = store.ErrNotFound
 	}

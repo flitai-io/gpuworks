@@ -45,6 +45,7 @@ export { Badge } from "../components/ui/badge";
 export { Input } from "../components/ui/input";
 export { Switch } from "../components/ui/switch";
 export { Checkbox } from "../components/ui/checkbox";
+export { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "../components/ui/combobox";
 export { Textarea } from "../components/ui/textarea";
 export { Tooltip } from "../components/ui/tooltip";
 export { TabItem, TabPanel, Tabs, TabsList } from "../components/ui/tabs";
@@ -65,19 +66,20 @@ export type { CopyOptions } from "../components/CopyButton";
 // The overlay contract itself.
 export type {
   ConsoleExtension, ExtensionHeaderItem, ExtensionLocales, ExtensionNavGroup, ExtensionNavItem, ExtensionRoute,
-  ExtensionSettingsTab, LockedSlotProps, SlotProps,
+  ExtensionSettingsCard, ExtensionSettingsTab, LockedSlotProps, SlotProps,
 } from "./types";
 export type { FeatureAccess } from "../consoleManifest";
 export { LockedFeature } from "./LockedFeature";
 // Re-reads the console manifest after a page changed what the server makes
 // available: menus, locked pages, banners and the notice above every page then
-// follow the new answer without a reload. It resolves to true when the new
+// follow the new answer without a reload, and the other tabs of the browser
+// read it again too. It resolves to true when the new
 // answer is shown, and to false when the read failed (the last answer stays)
 // or a newer read replaced it; it never rejects. Call it once the manifest
 // has answered, as it has whenever an overlay page shows: a refresh sent
 // while the first read is still out replaces that read, and if the refresh
 // fails the console has no answer and hides every feature-keyed entry.
-export { loadConsoleManifest as refreshConsoleManifest } from "./featureAccess";
+export { refreshConsoleManifest } from "./featureAccess";
 // A viewer's acknowledgements of console banners (ack_key), shared with the banners above every page.
 export { useBannerAck } from "./bannerAck";
 export type { BannerAck } from "./bannerAck";

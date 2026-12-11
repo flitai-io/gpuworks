@@ -24,6 +24,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -196,7 +197,14 @@ func newAliasBootstrapMaterialFixture(t *testing.T, ctx context.Context, hosts [
 		}
 		f.receivers = append(f.receivers, receiver)
 		handler := enrollmentMaterialHandlerWithReceiver(bundle, st, http.NotFoundHandler(), nil, receiver)
+		index := i
 		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			f.mu.Lock()
+			intercept := f.intercept
+			f.mu.Unlock()
+			if intercept != nil && intercept(index, w, r) {
+				return
+			}
 			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/installed") {
 				f.requests.Add(1)
 				f.mu.Lock()
@@ -270,7 +278,9 @@ func bootstrapNativeGrantSequences(t *testing.T, ctx context.Context, f *candida
 	return result
 }
 
-func bootstrapNativeReader(t *testing.T, ctx context.Context, f *candidateGrantFixture, index int, afterHTTP func() error) (func(context.Context, store.ClusterIdentity, string) (store.MaintenancePhaseState, []store.ClusterTransportMember, []store.MaterialManifestRecord, error), *atomic.Int32) {
+// bootstrapNativeLeaderDial observes the database leader through member
+// index's persisted identity and returns a dial pinned to that leader.
+func bootstrapNativeLeaderDial(t *testing.T, ctx context.Context, f *candidateGrantFixture, index int) (cluster.Member, string, func(context.Context, string) (net.Conn, error)) {
 	t.Helper()
 	bundle := f.bundles[index]
 	dir := filepath.Join(bundle.dataDir, enrollmentDirectory)
@@ -325,6 +335,13 @@ func bootstrapNativeReader(t *testing.T, ctx context.Context, f *candidateGrantF
 		}
 		return conn, err
 	}
+	return leader, leaderKey, pinned
+}
+
+func bootstrapNativeReader(t *testing.T, ctx context.Context, f *candidateGrantFixture, index int, afterHTTP func() error) (func(context.Context, store.ClusterIdentity, string) (store.MaintenancePhaseState, []store.ClusterTransportMember, []store.MaterialManifestRecord, error), *atomic.Int32) {
+	t.Helper()
+	bundle := f.bundles[index]
+	leader, leaderKey, pinned := bootstrapNativeLeaderDial(t, ctx, f, index)
 	reads := &atomic.Int32{}
 	return func(ctx context.Context, expected store.ClusterIdentity, requesterKey string) (store.MaintenancePhaseState, []store.ClusterTransportMember, []store.MaterialManifestRecord, error) {
 		if expected.ClusterID != bundle.info.ClusterID || expected.CAFingerprint != bundle.info.CAFingerprint || expected.Protocol != bundle.info.Protocol || requesterKey != f.keys[index] {
@@ -354,7 +371,7 @@ func TestNativeClusterMaterialBootstrapActualInstalledPeersAndClosedSnapshots(t 
 	hosts := []string{"127.0.0.1", "127.0.0.2", "127.0.0.3"}
 	f, databasePort, enrollmentPort := newAliasBootstrapMaterialFixture(t, ctx, hosts)
 	for i, bundle := range f.bundles {
-		if err := replicateRequiredMaterials(ctx, bundle.dataDir, f.stores[i], bundle, "", true, func() {}, enrollmentNativeLog()); err != nil {
+		if err := replicateRequiredMaterials(ctx, bundle.dataDir, f.stores[i], bundle, "", true, enrollmentNativeLog()); err != nil {
 			t.Fatalf("actual source%d publication and consumer installation: %v", i, err)
 		}
 	}
@@ -387,7 +404,7 @@ func TestNativeClusterMaterialBootstrapActualInstalledPeersAndClosedSnapshots(t 
 			t.Fatalf("missing pointer accepted or issued HTTP: err=%v requests=%d", err, f.requests.Load()-requests)
 		}
 		bundle := f.bundles[0]
-		if err := replicateRequiredMaterials(ctx, bundle.dataDir, f.stores[0], bundle, "", true, func() {}, enrollmentNativeLog()); err != nil {
+		if err := replicateRequiredMaterials(ctx, bundle.dataDir, f.stores[0], bundle, "", true, enrollmentNativeLog()); err != nil {
 			t.Fatalf("restore actual publication through production replication: %v", err)
 		}
 	})
@@ -495,4 +512,36 @@ func TestNativeClusterMaterialBootstrapActualInstalledPeersAndClosedSnapshots(t 
 			t.Fatalf("actual HTTPS cancellation lost: err=%v HTTP=%d", err, f.requests.Load()-requests)
 		}
 	})
+}
+
+// publishSetupManifests runs each member's first material pass, the setup
+// of a test that starts from published manifests. While the fixture
+// promotes its members to voters, the leader can stall long enough that a
+// receiver's check stops before a verdict; its 503 says so with a code, and
+// the pass then finds too few members verified. The loop's next pass
+// completes it, so setup retries such an answer, and nothing else
+// (GWKS-860).
+func publishSetupManifests(t *testing.T, members int, pass func(i int) error) {
+	t.Helper()
+	for i := range members {
+		var err error
+		for try := 1; try <= 3; try++ {
+			if err = pass(i); err == nil || !setupPublicationUnanswered(err) {
+				break
+			}
+			t.Logf("initial publication of member %d, try %d: no verdict, retrying: %v", i, try, err)
+		}
+		if err != nil {
+			t.Fatalf("initial publication of member %d: %v", i, err)
+		}
+	}
+}
+
+// setupPublicationUnanswered reports a setup pass that ended without a
+// verdict: a receiver answered MATERIAL_MANIFEST_INTERRUPTED, or refused
+// before it inspected anything, or the pass found too few members verified
+// because members answered so. A refusal about bytes, identity or the
+// manifest is a verdict and fails the test at once.
+func setupPublicationUnanswered(err error) bool {
+	return materialManifestRefusalCode(err) == messages.ErrorMaterialManifestInterrupted || peerUnreachable(err) || errors.Is(err, store.ErrMaterialManifestNoMajority)
 }

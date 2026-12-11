@@ -227,6 +227,16 @@
             "kind": "internal",
             "path": "/settings"
           }
+        },
+        {
+          "id": "tenants",
+          "source": "builtin",
+          "label_key": "tenants:menu",
+          "icon": "tenants",
+          "target": {
+            "kind": "internal",
+            "path": "/tenants"
+          }
         }
       ]
     }

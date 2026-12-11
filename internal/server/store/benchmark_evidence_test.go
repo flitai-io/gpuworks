@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/metrics"
 )
 
@@ -71,12 +72,12 @@ func TestBenchmarkEvidenceGridVerdictPersistsSharedEligibility(t *testing.T) {
 	}
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := Open(fmt.Sprintf("file:benchmark_evidence_verdict_%d?mode=memory&cache=shared", i), bus.New())
+			st, err := Open(memdb.DSN(t, fmt.Sprintf("benchmark_evidence_verdict_%d", i)), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: tc.search})
+			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: tc.search}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -123,12 +124,12 @@ func TestBenchmarkEvidenceGridVerdictPersistsSharedEligibility(t *testing.T) {
 }
 
 func TestBenchmarkEvidenceCanceledPointReplacesRunningCurvePlaceholder(t *testing.T) {
-	st, err := Open("file:benchmark_canceled_curve_evidence?mode=memory&cache=shared", bus.New())
+	st, err := Open(memdb.DSN(t, "benchmark_canceled_curve_evidence"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"})
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestBenchmarkEvidenceCanceledPointReplacesRunningCurvePlaceholder(t *testin
 	if err != nil || placeholder.State != "running" || placeholder.Curve == "" || placeholder.ID == 0 || placeholder.CreatedAt.IsZero() {
 		t.Fatalf("progress did not create a running curve placeholder: %+v err=%v", placeholder, err)
 	}
-	if err := st.CancelBenchmarkRun(run.ID, "operator canceled"); err != nil {
+	if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "operator canceled"); err != nil {
 		t.Fatal(err)
 	}
 	canceledRun, err := st.GetBenchmarkRun(run.ID)
@@ -197,12 +198,12 @@ func TestBenchmarkEvidenceLateCanceledPointPreservesTerminalRun(t *testing.T) {
 	}
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			st, err := Open(fmt.Sprintf("file:benchmark_late_evidence_%d?mode=memory&cache=shared", i), bus.New())
+			st, err := Open(memdb.DSN(t, fmt.Sprintf("benchmark_late_evidence_%d", i)), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"})
+			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -212,7 +213,7 @@ func TestBenchmarkEvidenceLateCanceledPointPreservesTerminalRun(t *testing.T) {
 				}
 			}
 			if tc.terminal == "canceled" {
-				err = st.CancelBenchmarkRun(run.ID, "operator canceled")
+				err = st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "operator canceled")
 			} else {
 				err = st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: tc.terminal, Message: "original terminal message"})
 			}
@@ -231,7 +232,7 @@ func TestBenchmarkEvidenceLateCanceledPointPreservesTerminalRun(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(before, after) {
 				t.Fatalf("late point changed terminal run: before=%+v after=%+v err=%v", before, after, err)
 			}
-			points, err := st.ListBenchmarkPoints(run.ID)
+			points, err := st.InTenant(DefaultTenantID).ListBenchmarkPoints(run.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,7 +258,7 @@ func TestBenchmarkEvidenceLateCanceledPointPreservesTerminalRun(t *testing.T) {
 			if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: tc.status, Point: json.RawMessage(`{"seq":2,"state":"canceled","errors":999,"long_tail":{"Evidence":{"version":999}}}`)}); err != nil {
 				t.Fatal(err)
 			}
-			points, err = st.ListBenchmarkPoints(run.ID)
+			points, err = st.InTenant(DefaultTenantID).ListBenchmarkPoints(run.ID)
 			if err != nil || len(points) != 1 || !reflect.DeepEqual(points[0], retained) {
 				t.Fatalf("duplicate delivery replaced retained evidence: points=%+v err=%v", points, err)
 			}

@@ -97,6 +97,13 @@ func TestConvertRuntimeSQLiteImportsAnInstallationOnce(t *testing.T) {
 	if _, err := os.Stat(dbPath + ".maintenance"); !os.IsNotExist(err) {
 		t.Fatalf("maintenance marker left behind: %v", err)
 	}
+	// Activated, the operation directory says it may go once the new
+	// release runs, and where the way back is (docs/adr/0093 amendment R5).
+	recovery, err := os.ReadFile(filepath.Join(result.OperationDir, "recovery.txt"))
+	if err != nil || string(recovery) != activatedRecovery ||
+		!strings.Contains(string(recovery), "may be deleted") || !strings.Contains(string(recovery), "backups/") {
+		t.Fatalf("recovery.txt after activation = %q, %v", recovery, err)
+	}
 	info, err := os.Stat(dbPath + ".dqlite")
 	if err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("native directory = %v %v, want owner-only", info, err)
@@ -155,8 +162,10 @@ func TestConvertRuntimeSQLiteLeavesTheSourceWhenItFailsMidway(t *testing.T) {
 	if _, err := os.Stat(dbPath + ".dqlite"); !os.IsNotExist(err) {
 		t.Fatalf("a native directory was published: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(failed.OperationDir, "recovery.txt")); err != nil {
-		t.Fatalf("no recovery instructions: %v", err)
+	// Not activated: the instructions still say to keep everything.
+	if recovery, err := os.ReadFile(filepath.Join(failed.OperationDir, "recovery.txt")); err != nil ||
+		!strings.Contains(string(recovery), "Never delete the backup directory") || string(recovery) == activatedRecovery {
+		t.Fatalf("recovery instructions before activation = %q, %v", recovery, err)
 	}
 
 	var interrupted *RuntimeConversionInterruptedError
@@ -315,21 +324,22 @@ func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Undo migration 253 (sign_in_tickets), its effect as well as its
-	// marker, so the source really lacks it whatever came after.
+	// marker, so the source really lacks it whatever came after, and the
+	// marker of 310, which gives the table its tenant: both run again.
 	if !st.db.Migrator().HasTable(&SignInTicket{}) {
 		t.Fatal("the current schema has no sign-in ticket table to undo")
 	}
 	if err := st.db.Migrator().DropTable(&SignInTicket{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version = 253").Error; err != nil {
+	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version IN (253, 310)").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if missing, err := sqliteMissingMigrations(dbPath); err != nil || missing != 1 {
-		t.Fatalf("fixture misses %d migrations (%v); want 1", missing, err)
+	if missing, err := sqliteMissingMigrations(dbPath); err != nil || missing != 2 {
+		t.Fatalf("fixture misses %d migrations (%v); want 2", missing, err)
 	}
 
 	result, err := ConvertRuntimeSQLite(ctx, dataDir)
@@ -344,8 +354,8 @@ func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
 	if node, err := native.NodeByUUID(nodeUUID); err != nil || node.Hostname != "nested-mn-5-5-48" {
 		t.Fatalf("node = %+v, %v", node, err)
 	}
-	if !native.db.Migrator().HasTable(&SignInTicket{}) {
-		t.Fatal("the converted database lacks the table migration 253 adds")
+	if !native.db.Migrator().HasColumn(&SignInTicket{}, "tenant_id") {
+		t.Fatal("the converted database lacks the table migrations 253 and 310 make")
 	}
 }
 
@@ -362,7 +372,7 @@ func TestConvertRuntimeSQLiteSaysTheSourceWasMigratedWhenItFails(t *testing.T) {
 	if err := st.db.Migrator().DropTable(&SignInTicket{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version = 253").Error; err != nil {
+	if err := st.db.Exec("DELETE FROM schema_migrations WHERE version IN (253, 310)").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {

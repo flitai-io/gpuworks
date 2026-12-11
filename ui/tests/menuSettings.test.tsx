@@ -26,7 +26,7 @@ if (!("getAnimations" in dom.window.Element.prototype)) {
 const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
 
 const read = (lang: string, ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lang}/${ns}.json`, import.meta.url), "utf8"));
-const en = { common: read("en", "common"), menu: read("en", "menu") };
+const en = { common: read("en", "common"), menu: read("en", "menu"), tenants: read("en", "tenants") };
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en }, defaultNS: "common", interpolation: { escapeValue: false } });
 const t = en.menu;
@@ -313,6 +313,6 @@ test("dragging an entry onto another places it before that one, and onto a group
   fireEvent.dragOver(admin, { dataTransfer });
   fireEvent.drop(admin, { dataTransfer });
   assert.deepEqual(within(screen.getByRole("list", { name: nav.groups.admin })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")),
-    [nav.apiKeys, nav.logs, nav.settings, nav.gpus]);
+    [nav.apiKeys, nav.logs, nav.settings, en.tenants.menu, nav.gpus]);
   assert.ok(screen.getByText(t.editor.unsaved));
 });

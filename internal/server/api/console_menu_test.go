@@ -8,8 +8,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/consolemenu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -29,6 +31,8 @@ type menuRig struct {
 	st          *store.Store
 	h           http.Handler
 	admin, user string
+	// other is an administrator of another tenant (tenant 2).
+	other string
 }
 
 func newMenuRig(t *testing.T) *menuRig {
@@ -40,7 +44,22 @@ func newMenuRig(t *testing.T) *menuRig {
 	t.Cleanup(func() { _ = st.Close() })
 	signer, admin := roleTestToken(t, st, "admin")
 	_, user := roleTestToken(t, st, "user")
-	return &menuRig{t: t, st: st, h: Router(Deps{Store: st, AuthSigner: signer, Menus: consolemenu.New(st)}), admin: admin, user: user}
+	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	u := store.User{TenantID: 2, Username: "chief", Role: "admin"}
+	if err := st.DB().Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, session, err := st.CreateManagementSession(&u, time.Hour, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := signer.Sign(auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: session.TokenHash, TenantID: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &menuRig{t: t, st: st, h: Router(Deps{Store: st, AuthSigner: signer, Menus: consolemenu.New(st)}), admin: admin, user: user, other: other}
 }
 
 func (m *menuRig) do(token, method, path, body string) (int, string) {
@@ -82,38 +101,95 @@ func menuIDs(m dto.ConsoleMenu) []string {
 	return out
 }
 
-// The default menu on the wire, byte for byte, is the console's fixture.
-func TestDefaultConsoleMenuIsTheConsoleFixture(t *testing.T) {
-	rig := newMenuRig(t)
-	code, body := rig.do(rig.admin, http.MethodGet, "/api/v1/console/manifest", "")
-	if code != http.StatusOK {
-		t.Fatalf("manifest = %d %s", code, body)
-	}
-	at := strings.Index(body, `,"menu":`)
-	if at < 0 || !strings.HasSuffix(body, "}") {
-		t.Fatalf("no menu in %s", body)
-	}
-	got := body[at+len(`,"menu":`) : len(body)-1]
+// consoleMenuViewersFixturePath holds the default menu of the other viewers
+// the console's tests render: a member of the default tenant and an
+// administrator of another tenant, as the manifest sends them.
+const consoleMenuViewersFixturePath = "../../../ui/tests/fixtures/consoleMenuViewers.json"
+
+// checkConsoleFixture compares got, indented, with the fixture at path, or
+// writes it there under consoleMenuFixtureEnv.
+func checkConsoleFixture(t *testing.T, path string, got []byte) {
+	t.Helper()
 	var pretty bytes.Buffer
-	if err := json.Indent(&pretty, []byte(got), "", "  "); err != nil {
+	if err := json.Indent(&pretty, got, "", "  "); err != nil {
 		t.Fatal(err)
 	}
 	pretty.WriteByte('\n')
 	if os.Getenv(consoleMenuFixtureEnv) != "" {
-		if err := os.WriteFile(consoleMenuFixturePath, pretty.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(path, pretty.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	want, err := os.ReadFile(consoleMenuFixturePath)
+	want, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(pretty.Bytes(), want) {
-		t.Fatalf("the default menu differs from %s; rerun with %s=1 if intended:\n%s", consoleMenuFixturePath, consoleMenuFixtureEnv, pretty.String())
+		t.Fatalf("the menu differs from %s; rerun with %s=1 if intended:\n%s", path, consoleMenuFixtureEnv, pretty.String())
 	}
-	// A user sees the same default menu.
-	if u := rig.manifestMenu(rig.user); strings.Join(menuIDs(u), " ") != strings.Join(menuIDs(rig.manifestMenu(rig.admin)), " ") {
-		t.Fatalf("user default = %q", menuIDs(u))
+}
+
+// manifestMenuWire is the manifest's menu, byte for byte as the server
+// writes it (the last member of the manifest).
+func (m *menuRig) manifestMenuWire(token string) []byte {
+	m.t.Helper()
+	code, body := m.do(token, http.MethodGet, "/api/v1/console/manifest", "")
+	if code != http.StatusOK {
+		m.t.Fatalf("manifest = %d %s", code, body)
+	}
+	at := strings.Index(body, `,"menu":`)
+	if at < 0 || !strings.HasSuffix(body, "}") {
+		m.t.Fatalf("no menu in %s", body)
+	}
+	return []byte(body[at+len(`,"menu":`) : len(body)-1])
+}
+
+// The default menu on the wire, byte for byte, is the console's fixture:
+// the administrator's in consoleMenuDefault.json, a member's and another
+// tenant's administrator's in consoleMenuViewers.json.
+func TestDefaultConsoleMenuIsTheConsoleFixture(t *testing.T) {
+	rig := newMenuRig(t)
+	checkConsoleFixture(t, consoleMenuFixturePath, rig.manifestMenuWire(rig.admin))
+	viewers := `{"member":` + string(rig.manifestMenuWire(rig.user)) + `,"other_tenant_admin":` + string(rig.manifestMenuWire(rig.other)) + `}`
+	checkConsoleFixture(t, consoleMenuViewersFixturePath, []byte(viewers))
+}
+
+// The menu holds only the pages the viewer may use, by the actions the
+// manifest lists: a member of the default tenant everything but the
+// tenants page (tenants.manage is a platform administrator's), an
+// administrator of another tenant the pages the tenant action allowlist
+// lets them read, and the start page is the first of them, not a refused
+// dashboard. Extension entries reach only the default tenant.
+func TestConsoleMenuFollowsTheViewersActions(t *testing.T) {
+	rig := newMenuRig(t)
+	admin := rig.manifestMenu(rig.admin)
+	if got := strings.Join(menuIDs(admin), " "); !strings.HasSuffix(got, "admin:api_keys,logs,settings,tenants") || admin.Landing != "/dashboard" {
+		t.Fatalf("admin menu = %s landing %s", got, admin.Landing)
+	}
+	member := rig.manifestMenu(rig.user)
+	if got := strings.Join(menuIDs(member), " "); got != strings.Replace(strings.Join(menuIDs(admin), " "), ",tenants", "", 1) || member.Landing != "/dashboard" {
+		t.Fatalf("member menu = %s landing %s", got, member.Landing)
+	}
+	other := rig.manifestMenu(rig.other)
+	if got := strings.Join(menuIDs(other), " "); got != "models:models,inference_templates,images inference:deployments,batches,evaluations admin:api_keys" || other.Landing != "/models" {
+		t.Fatalf("other tenant's administrator menu = %s landing %s", got, other.Landing)
+	}
+	// An administrator's chosen start page holds for whoever may use it;
+	// a viewer who may not falls back to the first page they may use.
+	save := `{"revision":0,"landing":"nodes","groups":[],"items":[]}`
+	if code, body := rig.do(rig.admin, http.MethodPut, "/api/v1/console/menu", save); code != http.StatusOK {
+		t.Fatalf("save = %d %s", code, body)
+	}
+	if got := rig.manifestMenu(rig.user).Landing; got != "/nodes" {
+		t.Fatalf("member landing = %s", got)
+	}
+	if got := rig.manifestMenu(rig.other).Landing; got != "/models" {
+		t.Fatalf("other tenant's administrator landing = %s", got)
+	}
+	// Another tenant's administrator manages no settings, menu management
+	// included.
+	if code, body := rig.do(rig.other, http.MethodGet, "/api/v1/console/menu", ""); code != http.StatusForbidden || !strings.Contains(body, ErrorActionNotAllowed) {
+		t.Fatalf("other tenant's administrator editor = %d %s", code, body)
 	}
 }
 

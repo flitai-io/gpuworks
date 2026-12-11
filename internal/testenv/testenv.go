@@ -55,6 +55,7 @@ type nodeOptions struct {
 	dataLaneDisabled        bool
 	probeGate               <-chan struct{}
 	hostSystemUUID          string
+	ownEnginePorts          bool
 }
 type NodeOption func(*nodeOptions)
 
@@ -457,6 +458,12 @@ func (e *Env) SetControllerRetryPolicy(backoff time.Duration, maxAttempts int) {
 	e.app.SetControllerRetryPolicy(backoff, maxAttempts)
 }
 
+// SetControllerOfflineGrace shortens how long a multi-node rank's node may
+// stay offline before its generation fails, for tests of a lost node.
+func (e *Env) SetControllerOfflineGrace(grace time.Duration) {
+	e.app.SetControllerOfflineGrace(grace)
+}
+
 func (e *Env) SetControllerStartTimeout(seconds int) {
 	e.app.SetControllerStartTimeout(seconds)
 }
@@ -563,6 +570,9 @@ type Node struct {
 	// hostSystemUUID is the firmware UUID the node's agent reports; empty
 	// reports none.
 	hostSystemUUID string
+	// enginePorts is the node's own engine port range (WithOwnEnginePorts);
+	// nil leaves the server's. RestartNode preserves it.
+	enginePorts *proto.PortRange
 }
 
 // networkInventory is the simulated inventory the node's agent reports: one
@@ -656,12 +666,17 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 		address = "127.0.0.1"
 	}
 	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID}
+	if o.ownEnginePorts {
+		n.enginePorts = e.ownEnginePorts()
+	}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: token, StateDir: state, Driver: d,
 		ForceDriver: o.driverName, Prober: p, DataLane: dataLane,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
+		EnginePorts:              n.enginePorts,
 	}, harnessLogger(e.t))
 	n.Agent = ag
 	go func() { _ = ag.Run(ctx) }()
@@ -814,7 +829,22 @@ func (e *Env) RestartNode(t testing.TB, name string) {
 	// Let the old websocket observe cancellation before opening the replacement
 	// connection. Starting two sessions for one identity concurrently can cause
 	// stale desired-state/status messages to win under the race detector.
-	n := e.StopNode(t, name)
+	e.StopNode(t, name)
+	e.StartNode(t, name)
+}
+
+// StartNode starts a fresh Agent for a node StopNode stopped, with the same
+// persisted identity, runtime driver and GPU prober, as RestartNode does: a
+// node that was lost for a while and comes back.
+func (e *Env) StartNode(t testing.TB, name string) {
+	t.Helper()
+	e.nodesMu.Lock()
+	n := e.nodes[name]
+	e.nodesMu.Unlock()
+	if n == nil {
+		t.Fatalf("unknown test node %q", name)
+		return
+	}
 	ctx, cancel := context.WithCancel(e.ctx)
 	force := ""
 	if n.Runtime != nil {
@@ -825,11 +855,13 @@ func (e *Env) RestartNode(t testing.TB, name string) {
 		serverURL = e.baseURL
 	}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: n.Token, StateDir: n.stateDir,
 		Driver: n.Runtime, ForceDriver: force, Prober: n.Prober, DataLane: n.dataLane,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
+		EnginePorts:              n.enginePorts,
 	}, harnessLogger(t))
 	n.cancel = cancel
 	n.Agent = ag

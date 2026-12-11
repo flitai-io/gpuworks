@@ -44,6 +44,10 @@ func (a *apiHandlers) probeStorage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if err := validateSubmittedMountOptions(row); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := a.validateStoragePaths(row, nil); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -165,15 +169,9 @@ func (a *apiHandlers) storagePeersOn(ctx context.Context, row *store.Storage, re
 	if a.d.CallNode == nil {
 		return nil, productError(ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
 	}
-	var identity store.ControlPlaneIdentity
-	if remove {
-		var err error
-		identity, err = a.d.Store.EnsureControlPlaneIdentity()
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		identity = a.d.Store.ControlPlaneIdentity()
+	identity, err := a.d.Store.EnsureControlPlaneIdentity()
+	if err != nil {
+		return nil, storageIdentityError{err}
 	}
 	var removalErrors error
 	for _, node := range writers {
@@ -211,7 +209,7 @@ func (a *apiHandlers) storagePeersOn(ctx context.Context, row *store.Storage, re
 func (a *apiHandlers) storageControlPlanes(w http.ResponseWriter, r *http.Request) {
 	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	if !proto.StorageShared(row.Type) {
@@ -220,14 +218,39 @@ func (a *apiHandlers) storageControlPlanes(w http.ResponseWriter, r *http.Reques
 	}
 	peers, err := a.storagePeers(r.Context(), row, false)
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		a.writeStoragePeersErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(peers))
 }
 
+// storageIdentityError is storagePeersOn's answer when this installation's
+// control plane identity could not be read or saved: no node was asked, since
+// a heartbeat needs the identity it is written under.
+type storageIdentityError struct{ err error }
+
+func (e storageIdentityError) Error() string { return e.err.Error() }
+func (e storageIdentityError) Unwrap() error { return e.err }
+
+// writeStoragePeersErr answers a storagePeers failure: a database failure
+// reading or saving the identity as a settings store error (503 when the
+// connection was lost, so the entry retries it on a member that can answer),
+// anything else - no node can write the storage, the nodes failed - as 409.
+func (a *apiHandlers) writeStoragePeersErr(w http.ResponseWriter, err error) {
+	var identity storageIdentityError
+	if errors.As(err, &identity) {
+		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)
+		return
+	}
+	writeErr(w, http.StatusConflict, err)
+}
+
 func (a *apiHandlers) getStorageSettings(w http.ResponseWriter, r *http.Request) {
-	identity := a.d.Store.ControlPlaneIdentity()
+	identity, err := a.d.Store.EnsureControlPlaneIdentity()
+	if err != nil {
+		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)
+		return
+	}
 	defaults := store.DefaultStorageDirs()
 	writeJSON(w, http.StatusOK, dto.StorageSettings{ControlPlaneID: identity.ID, ControlPlaneName: identity.Name,
 		ReserveFreeBytes: a.d.Store.StoragePolicy().ReserveFreeBytes,
@@ -267,7 +290,7 @@ func (a *apiHandlers) patchStorageSettings(w http.ResponseWriter, r *http.Reques
 func (a *apiHandlers) clearStorageCache(w http.ResponseWriter, r *http.Request) {
 	row, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	if row.Type != proto.StorageNFSCache {

@@ -29,6 +29,7 @@ export const MENU_ICONS: Record<string, Icon> = {
   api_keys: ConsoleIcon.apiKeys,
   logs: ConsoleIcon.logs,
   settings: ConsoleIcon.settings,
+  tenants: ConsoleIcon.tenants,
   link: ConsoleIcon.external,
   document: ConsoleIcon.manifest,
   globe: ConsoleIcon.language,

@@ -40,7 +40,7 @@ func TestModelSyncStopDuringTransferSuppressesFinalProgress(t *testing.T) {
 		return nil
 	})
 	params := proto.ModelSyncListenParams{Key: "1", TransferID: "active-transfer", TargetPath: "model", Token: "secret", BindIP: "127.0.0.1"}
-	raw, err := node.rpcModelSyncListen(mustRaw(t, params))
+	raw, err := node.rpcModelSyncListen(context.Background(), mustRaw(t, params))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestModelSyncValidationFailureWithoutCancelIsReported(t *testing.T) {
 		t.Fatal("fixture unexpectedly contains a valid model")
 	}
 	node.waitModelSync(active, proto.ModelSyncListenParams{Key: active.key, TransferID: active.transferID}, target)
-	if len(statuses) != 1 || statuses[0].State != proto.MFFailed || statuses[0].Message != boundedModelSyncMessage(validationErr) {
+	if len(statuses) != 1 || statuses[0].State != proto.MFFailed || statuses[0].Message != boundedModelSyncMessage(validationErr) || statuses[0].TransferErrorCode != proto.ErrorPeerCopyInvalid {
 		t.Fatalf("real validation failure was hidden: %+v", statuses)
 	}
 }
@@ -264,7 +264,7 @@ func TestModelSyncStopDoesNotWaitForStatusSend(t *testing.T) {
 		return nil
 	})
 	params := proto.ModelSyncListenParams{Key: "1", TransferID: "blocked-status", TargetPath: "model", Token: "secret", BindIP: "127.0.0.1"}
-	raw, err := node.rpcModelSyncListen(mustRaw(t, params))
+	raw, err := node.rpcModelSyncListen(context.Background(), mustRaw(t, params))
 	if err != nil {
 		t.Fatal(err)
 	}

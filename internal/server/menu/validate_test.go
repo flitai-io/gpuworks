@@ -120,7 +120,7 @@ func TestKnownPath(t *testing.T) {
 }
 
 // The server's list of console pages is the console's route table: every
-// <Route path> of ui/src/App.tsx (but the redirect and catch-all ones) is
+// <Route path> of ui/src/App.tsx (but the start-page, sign-in and catch-all ones) is
 // listed, and nothing else is.
 func TestConsolePagesMatchTheConsoleRoutes(t *testing.T) {
 	src, err := os.ReadFile("../../../ui/src/App.tsx")
@@ -130,7 +130,8 @@ func TestConsolePagesMatchTheConsoleRoutes(t *testing.T) {
 	seen := map[string]bool{}
 	for _, m := range regexp.MustCompile(`<Route path="([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
 		switch m[1] {
-		case "/", "/login", "*":
+		case "/", "/login", "/t/:slug/login", "*":
+			// Where the console opens (FirstPage) and sign-in addresses, not pages.
 			continue
 		}
 		seen[m[1]] = true

@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/logstore"
 	"gpuworks.ai/gpuworks/internal/server/obsingest"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/topoparse"
 )
 
@@ -31,7 +32,7 @@ type aiFixture struct {
 
 func newAIFixture(t *testing.T, name string) *aiFixture {
 	t.Helper()
-	st, err := store.Open("file:"+name+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, name), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +46,11 @@ func newAIFixture(t *testing.T, name string) *aiFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: name + "-dep", NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: name + "-dep", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &aiFixture{st: st, logs: ls, ai: newAIService(st, &observability{obsingest.New(obsingest.Stores{Logs: ls})}, nil, nil), node: node, dep: dep}
+	return &aiFixture{st: st, logs: ls, ai: newAIService(st, newObservability(obsingest.New(obsingest.Stores{Logs: ls})), nil, nil), node: node, dep: dep}
 }
 
 func (f *aiFixture) instance(t *testing.T, uuid, state, message string, argv []string) *store.Instance {

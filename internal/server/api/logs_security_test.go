@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/logstore"
 )
 
@@ -26,7 +28,7 @@ func TestLogsRejectUnsafeQueriesWithRealStore(t *testing.T) {
 	var logged bytes.Buffer
 	h.router = Router(Deps{Store: h.store, AuthSigner: h.signer, Log: slog.New(slog.NewTextHandler(&logged, nil)),
 		Logs: LogsHooks{
-			Search: func(f LogsFilter) (LogsPage, error) {
+			Search: func(_ context.Context, f LogsFilter) (LogsPage, error) {
 				result, err := logs.Search(logstore.Filter{Query: f.Query, Source: f.Source})
 				page := LogsPage{}
 				for _, entry := range result.Entries {
@@ -34,13 +36,13 @@ func TestLogsRejectUnsafeQueriesWithRealStore(t *testing.T) {
 				}
 				return page, err
 			},
-			Histogram: func(f LogsFilter, bucket int64) ([]LogsBucket, error) {
+			Histogram: func(_ context.Context, f LogsFilter, bucket int64) (LogsBuckets, error) {
 				buckets, err := logs.Histogram(logstore.Filter{Query: f.Query, Source: f.Source}, bucket)
 				var result []LogsBucket
 				for _, bucket := range buckets {
 					result = append(result, LogsBucket{StartMS: bucket.StartMS, Counts: bucket.Counts})
 				}
-				return result, err
+				return LogsBuckets{List: dto.NewList(result)}, err
 			},
 		},
 	})

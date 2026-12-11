@@ -94,7 +94,14 @@ type CatalogItem struct {
 	Roles []Role
 	// Feature is the optional feature whose access the entry follows: a
 	// hidden feature hides it, a locked one marks it locked.
-	Feature     string
+	Feature string
+	// Reads are the core actions (auth.Action names) the entry's page reads
+	// with, any one of which serves it; Action is the one core action the
+	// page exists for. A viewer whose actions list none of Reads, or not
+	// Action, does not see the entry (Menu.ForViewer). Both empty: the
+	// viewer's actions do not decide.
+	Reads       []string
+	Action      string
 	Source      Source
 	Contributor string
 }

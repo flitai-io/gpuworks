@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/menu"
 )
 
-// Migration 259 creates the four menu tables empty, records its marker in the
+// Migration 318 creates the four menu tables empty, records its marker in the
 // same transaction, runs again without effect, and leaves neither tables nor
 // marker behind when it fails, so the next start applies it cleanly.
 func TestConsoleMenuMigration(t *testing.T) {
@@ -26,7 +26,7 @@ func TestConsoleMenuMigration(t *testing.T) {
 		}
 		return db
 	}
-	m := migrationByVersion(t, 259)
+	m := migrationByVersion(t, 318)
 	tables := []any{&MenuState{}, &MenuGroupOverride{}, &MenuItemOverride{}, &MenuItemRole{}}
 
 	db := open("console-menu")
@@ -54,7 +54,7 @@ func TestConsoleMenuMigration(t *testing.T) {
 		}
 	}
 	var marker SchemaMigration
-	if err := db.First(&marker, 259).Error; err != nil || marker.Name != "console_menu" {
+	if err := db.First(&marker, 318).Error; err != nil || marker.Name != "console_menu" {
 		t.Fatalf("marker = %+v err=%v", marker, err)
 	}
 	if err := db.Create(&MenuItemOverride{EntryID: "nodes", Hidden: true}).Error; err != nil {
@@ -63,7 +63,7 @@ func TestConsoleMenuMigration(t *testing.T) {
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatalf("not idempotent: %v", err)
 	}
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 259").Error; err != nil {
+	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 318").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
@@ -91,7 +91,7 @@ func TestConsoleMenuMigration(t *testing.T) {
 		}
 	}
 	var count int64
-	if err := rollback.Model(&SchemaMigration{}).Where("version = ?", 259).Count(&count).Error; err != nil || count != 0 {
+	if err := rollback.Model(&SchemaMigration{}).Where("version = ?", 318).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("marker count = %d err=%v", count, err)
 	}
 	if err := migrateDB(rollback, []migration{m}); err != nil || !rollback.Migrator().HasTable(&MenuState{}) {

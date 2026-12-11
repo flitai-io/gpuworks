@@ -126,9 +126,15 @@ func ValidStartTimeoutSec(seconds int) bool {
 	return seconds >= DeploymentStartTimeoutSecLo && seconds <= DeploymentStartTimeoutSecHi
 }
 
-// EnsureDeploymentPolicy seeds defaults when the key is unset.
+// EnsureDeploymentPolicy seeds defaults when the key is unset. A read that
+// fails is returned and nothing is written, so it never replaces a policy an
+// operator saved with the defaults.
 func (s *Store) EnsureDeploymentPolicy() error {
-	if strings.TrimSpace(s.GetSetting(SettingDeploymentPolicy)) != "" {
+	raw, err := s.LookupSetting(SettingDeploymentPolicy)
+	if err != nil {
+		return fmt.Errorf("read deployment policy: %w", err)
+	}
+	if strings.TrimSpace(raw) != "" {
 		return nil
 	}
 	b, err := json.Marshal(DefaultDeploymentPolicy())
@@ -176,7 +182,7 @@ func (p DeploymentPolicy) EventRetentionCutoff(now time.Time) time.Time {
 // reports how many rows were removed.
 //
 // This is what makes keeping events affordable. They are history, deliberately
-// kept when their deployment is deleted (see deleteInstanceRecords), so without
+// kept when their deployment is deleted (see deleteInstancesTx), so without
 // a bound the table would grow for the life of the installation. The sweep is
 // passive and caller-driven, matching MarkStaleOffline: the store does no
 // scheduling of its own. It stops between batches once ctx ends: the server

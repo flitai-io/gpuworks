@@ -36,7 +36,7 @@ test("reordering a group gives each of its entries a place, and nothing else", (
 test("moving an entry to another group names the group and places that group's entries; the group it left keeps its order", () => {
   const draft = moveItem(draftOf(editor), "logs", "overview", 0);
   assert.deepEqual(ids(draft, "overview"), ["logs", "dashboard"]);
-  assert.deepEqual(ids(draft, "admin"), ["api_keys", "settings"]);
+  assert.deepEqual(ids(draft, "admin"), ["api_keys", "settings", "tenants"]);
   assert.deepEqual(toSave(draft, editor).items, [
     { id: "logs", label: { en: "", zh: "" }, group: "overview", position: 0 },
     { id: "dashboard", label: { en: "", zh: "" }, position: 1 },
@@ -70,7 +70,7 @@ test("a reset entry goes back to its default group and place", () => {
   draft = moveItemBy(draft, "networks", -1);
   draft = resetItem(draft, editor, "gpus");
   assert.deepEqual(ids(draft, "compute"), ["providers", "nodes", "gpus", "networks", "storage"]);
-  assert.deepEqual(ids(draft, "admin"), ["api_keys", "logs", "settings"]);
+  assert.deepEqual(ids(draft, "admin"), ["api_keys", "logs", "settings", "tenants"]);
   assert.equal(resetItem(draft, editor, "nope"), draft);
 });
 
@@ -98,7 +98,7 @@ test("custom groups and entries carry everything the server needs, and leave cle
   // Deleting the group deletes its custom entries, sends built-in ones home and drops the landing on them.
   const gone = removeGroup(draft, "custom.mine01");
   assert.equal(gone.groups.some((group) => group.id === "custom.mine01"), false);
-  assert.deepEqual(ids(gone, "admin"), ["api_keys", "settings", "logs"]);
+  assert.deepEqual(ids(gone, "admin"), ["api_keys", "settings", "tenants", "logs"]);
   assert.equal(gone.landing, "");
   assert.equal(removeGroup(gone, "admin"), gone, "a built-in group is never deleted");
   const lessOne = removeItem(draft, "custom.off001");

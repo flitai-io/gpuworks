@@ -1,9 +1,12 @@
 package pushstate
 
 import (
+	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/countlimit"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/fleetcap"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
 // HoldSource is the scheduling holder source of every hold pushed state
@@ -49,6 +52,22 @@ type Combined struct {
 
 	bannersAll   []Banner
 	bannersAdmin []Banner
+
+	// actionRows are the action restrictions merged by key
+	// (extapi.RestrictionKey), and actions their compiled form, which the
+	// management API reads per request; nil when no row is in force.
+	actionRows map[string]extapi.ActionRestriction
+	actions    *auth.ActionRestrictions
+
+	// countRows are the count limits merged by key (extapi.CountLimitKey),
+	// and countLimits their compiled form, which the count limit checks
+	// read; nil when no row is in force.
+	countRows   map[string]countlimit.Limit
+	countLimits *countlimit.Limits
+
+	// tenantCapacity is the lowest tenant capacity of every owner, which
+	// the creation of a tenant reads; nil when no owner sets one.
+	tenantCapacity *TenantCapacity
 }
 
 // capacitySnap is the core capacity selection's last outcome: the caps it
@@ -107,9 +126,37 @@ type Evaluator interface {
 	GuardNode(nodesWithCards, ownedCards int) *messages.ProductError
 	Hold(id uint, ownedCards int) Hold
 	Banners(admin bool) []Banner
+	ActionRestrictions() *auth.ActionRestrictions
+	CountLimits() *countlimit.Limits
+	TenantCapacity() *TenantCapacity
 }
 
 var _ Evaluator = (*State)(nil)
+
+// ActionRestrictions are the action restrictions in force (ADR 0101
+// decision 6), every owner's rows intersected: one atomic load. The
+// management API reads them once per request and asks them with map
+// lookups (auth.Claims.Decide); nil restricts nothing.
+func (s *State) ActionRestrictions() *auth.ActionRestrictions { return s.cur.Load().actions }
+
+// CountLimits are the count limits in force (ADR 0102 decision 1), every
+// owner's rows combined by the lowest max: one atomic load. The launch
+// path and the write checks read them through countlimit.Counter; nil
+// limits nothing.
+func (s *State) CountLimits() *countlimit.Limits { return s.cur.Load().countLimits }
+
+// TenantCapacity is the tenant capacity in force (ADR 0136 decision 11.4):
+// at most Max tenants, the default tenant counted, and the pre-built
+// refusal of a creation past it, the pushing owner's notice.
+type TenantCapacity struct {
+	Max    int64
+	Refuse *messages.ProductError
+}
+
+// TenantCapacity is the tenant capacity in force (ADR 0136 decision 11.4),
+// every owner's combined by the lowest: one atomic load. The creation of a
+// tenant and the tenant list read it; nil sets no capacity.
+func (s *State) TenantCapacity() *TenantCapacity { return s.cur.Load().tenantCapacity }
 
 // Availability answers featuregate.Source: one atomic load and one map
 // lookup. A key no installed package answers for is locked with

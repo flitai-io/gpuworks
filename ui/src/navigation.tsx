@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import type { MenuText } from "./consoleManifest";
 
 // The side menu's render model. What the menu holds, in which order, under
-// which names and for whom is decided by the server (internal/server/menu,
-// sent in the console manifest; ui/src/app/menu/consoleMenu.ts turns it into
+// which names and for whom (by role, and by the actions the viewer may take)
+// is decided by the server (internal/server/menu, sent in the console
+// manifest; ui/src/app/menu/consoleMenu.ts turns it into
 // these groups). PageHeader reads the same groups, so a page's breadcrumb
 // names the section the menu files it under.
 
