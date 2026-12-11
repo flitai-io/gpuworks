@@ -183,13 +183,13 @@ func TestPlatformLimitRoutesAreTheKnownOnes(t *testing.T) {
 }
 
 // A POST is served under a limit only when it stores nothing and changes
-// nothing on a node (thirteen do); one that starts work, stores something or
+// nothing on a node (fourteen do); one that starts work, stores something or
 // acts on a node is refused. The
 // server's own upgrade stays possible under any limit, bringing a new
 // package in does not.
 func TestWritesThatOnlyReadAndWritesThatBringCodeIn(t *testing.T) {
-	if n := len(platformReadingPosts); n != 13 {
-		t.Errorf("platform_limit.go names %d reading POSTs; this table has 13: add the new one here", n)
+	if n := len(platformReadingPosts); n != 14 {
+		t.Errorf("platform_limit.go names %d reading POSTs; this table has 14: add the new one here", n)
 	}
 	for _, tc := range []struct {
 		route string

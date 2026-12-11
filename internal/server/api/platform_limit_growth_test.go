@@ -49,6 +49,12 @@ func TestGrowthWritesAreTheDecidedOnes(t *testing.T) {
 		"GET /api/v1/kube/clusters/{uuid}/manifest":                 growthAlways,
 		"GET /api/v1/slurm/clusters/{uuid}/setup":                   growthAlways,
 		"GET /api/v1/slurm/clusters/{uuid}/script":                  growthAlways,
+		"POST /api/v1/app-instances":                                growthAlways,
+		"POST /api/v1/app-instances/{id}/start":                     growthAlways,
+		"POST /api/v1/app-instances/{id}/restart":                   growthAlways,
+		"POST /api/v1/app-instances/{id}/job-runs":                  growthAlways,
+		"POST /api/v1/app-workspaces/{id}/start":                    growthAlways,
+		"POST /api/v1/app-workspaces/{id}/restart":                  growthAlways,
 	}
 	if !maps.Equal(platformGrowthWrites, want) {
 		t.Fatalf("growth writes = %v\nwant %v", platformGrowthWrites, want)
