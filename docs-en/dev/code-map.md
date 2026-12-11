@@ -224,7 +224,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 
 <!-- translation-source-sha256: 588f105fae27aee99bc97d2ac52f14f46b799973a21cad8eb22dd0a76d9b9965 # Code Map -->
 
-<!-- translation-source-sha256: 2700eca475356cf9f0f177ec9d0d3fa67fff2b60a7f568446594e7bea3f51ba4 ## Server Side (`internal/server/`) -->
+<!-- translation-source-sha256: d0cf0f102dcfb231a72ad786d766e709710ab0b26fe3add1cc29dfc332ad8fff ## Server Side (`internal/server/`) -->
 
 <!-- translation-source-sha256: 0a5a23b94755cf9456cb63689cffd0d283ccb17393ebbae5ac831fe897209425 ## Agent Side (`internal/agent/`) -->
 

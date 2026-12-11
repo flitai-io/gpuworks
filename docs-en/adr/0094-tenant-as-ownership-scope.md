@@ -141,7 +141,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 
-<!-- translation-source-sha256: 20bc2b8e998b7f4f0ceb210b79147500d3829374da8b843ce16bfada76bb4444 ## Decision -->
+<!-- translation-source-sha256: f0fcf3c07af5a2981da46c2338dccb1891a662fb33d8496255d86e54dab563c7 ## Decision -->
 
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 
