@@ -24,17 +24,25 @@ func ids(m Menu) []string {
 }
 
 // defaultUser is the default menu a user's role resolves to; defaultAdmin
-// adds the tenants entry, which the catalog shows to administrators only.
+// adds the apps group and the tenants entry, which the catalog shows to
+// administrators only.
 var defaultUser = []string{
 	"overview:dashboard",
-	"observability:monitor,scheduling,analytics",
+	"observability:monitor,scheduling,analytics,task_center",
 	"compute:providers,nodes,gpus,storage,networks",
 	"models:models,inference_templates,images",
 	"inference:deployments,batches,playground,evaluations",
 	"admin:api_keys,logs,settings",
 }
 
-var defaultAdmin = replace(defaultUser, 5, "admin:api_keys,logs,settings,tenants")
+var defaultAdmin = withApps(replace(defaultUser, 5, "admin:api_keys,logs,settings,tenants"))
+
+// withApps is menu with the apps group before its last group (the
+// administration), as an administrator's menu has it.
+func withApps(menu []string) []string {
+	out := append([]string(nil), menu[:len(menu)-1]...)
+	return append(out, "apps:app_center,my_apps", menu[len(menu)-1])
+}
 
 func resolve(c Catalog, o Overrides, role Role, access AccessFunc) Menu {
 	return Resolve(Layout(c, o), o.Landing, role, access)
@@ -59,7 +67,7 @@ func TestResolveTable(t *testing.T) {
 		{name: "defaults only, user", catalog: Builtin(), role: RoleUser, want: defaultUser, landing: "/dashboard"},
 		{name: "reorder within a group", catalog: Builtin(), role: RoleUser,
 			o:    Overrides{Items: []ItemOverride{{ID: "analytics", Position: ip(0)}, {ID: "monitor", Position: ip(1)}, {ID: "scheduling", Position: ip(2)}}},
-			want: replace(defaultUser, 1, "observability:analytics,monitor,scheduling"), landing: "/dashboard"},
+			want: replace(defaultUser, 1, "observability:analytics,task_center,monitor,scheduling"), landing: "/dashboard"},
 		{name: "move to another group", catalog: Builtin(), role: RoleUser,
 			o:    Overrides{Items: []ItemOverride{{ID: "logs", Group: GroupOverview, Position: ip(1)}, {ID: "dashboard", Position: ip(0)}}},
 			want: replace(replace(defaultUser, 0, "overview:dashboard,logs"), 5, "admin:api_keys,settings"), landing: "/dashboard"},
@@ -82,7 +90,7 @@ func TestResolveTable(t *testing.T) {
 			o:    Overrides{Items: []ItemOverride{{ID: "audit", RolesSet: true, Roles: []Role{RoleAdmin, RoleUser}}}},
 			want: defaultUser, landing: "/dashboard"},
 		{name: "feature shown", catalog: gated, role: RoleAdmin, access: accessOf(AccessShown),
-			want: replace(defaultUser, 5, "admin:api_keys,logs,settings,tenants,audit"), landing: "/dashboard"},
+			want: withApps(replace(defaultUser, 5, "admin:api_keys,logs,settings,tenants,audit")), landing: "/dashboard"},
 		{name: "feature hidden hides it whatever the overrides say", catalog: gated, role: RoleAdmin, access: accessOf(AccessHidden),
 			o:    Overrides{Items: []ItemOverride{{ID: "audit", Group: GroupOverview, Position: ip(0)}}},
 			want: defaultAdmin, landing: "/dashboard"},
@@ -91,7 +99,7 @@ func TestResolveTable(t *testing.T) {
 			want: replace(defaultAdmin, 0, "overview:audit,dashboard"), landing: "/dashboard"},
 		{name: "settings stays for admins even when stored hidden", catalog: Builtin(), role: RoleAdmin,
 			o:    Overrides{Groups: []GroupOverride{{ID: GroupAdmin, Hidden: true}}, Items: []ItemOverride{{ID: SettingsItem, Hidden: true, RolesSet: true, Roles: []Role{}}}},
-			want: replace(defaultUser, 5, "admin:settings"), landing: "/dashboard"},
+			want: withApps(replace(defaultUser, 5, "admin:settings")), landing: "/dashboard"},
 		{name: "users lose settings when it is hidden", catalog: Builtin(), role: RoleUser,
 			o:    Overrides{Items: []ItemOverride{{ID: SettingsItem, RolesSet: true, Roles: []Role{RoleAdmin}}}},
 			want: replace(defaultUser, 5, "admin:api_keys,logs"), landing: "/dashboard"},
@@ -240,7 +248,7 @@ func TestNewBuiltinItemAppearsWithOldCustomization(t *testing.T) {
 	if got[2] != "compute:networks,providers,nodes,racks,gpus,storage" {
 		t.Fatalf("new item in a reordered group: %q", got[2])
 	}
-	if got[1] != "observability:alerts,monitor,scheduling,analytics" {
+	if got[1] != "observability:alerts,monitor,scheduling,analytics,task_center" {
 		t.Fatalf("new item in a default group: %q", got[1])
 	}
 	if got[5] != "admin:api_keys,settings" {
@@ -280,8 +288,11 @@ func TestEveryBuiltinEntryHasAStableID(t *testing.T) {
 	}
 	// The stable ids are a contract with stored overrides: a change here is
 	// a migration, not an edit.
-	want := []string{"dashboard", "monitor", "scheduling", "analytics", "providers", "nodes", "gpus", "storage", "networks",
-		"models", "inference_templates", "images", "deployments", "batches", "playground", "evaluations", "api_keys", "logs", "settings", "tenants"}
+	// New entries only add ids (task_center, app_center, my_apps came
+	// with the app platform, ADR 0140, 0145).
+	want := []string{"dashboard", "monitor", "scheduling", "analytics", "task_center", "providers", "nodes", "gpus", "storage", "networks",
+		"models", "inference_templates", "images", "deployments", "batches", "playground", "evaluations", "app_center", "my_apps",
+		"api_keys", "logs", "settings", "tenants"}
 	var got []string
 	for _, it := range c.Items {
 		got = append(got, it.ID)

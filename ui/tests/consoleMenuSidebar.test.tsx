@@ -129,9 +129,10 @@ test("the menu is exactly the server's: its order, names, groups and nothing els
   assert.deepEqual(structure(), [
     ["Favourites", ["Team wiki", "离线节点"]],
     [common.navigation.dashboard, [common.navigation.dashboard]],
-    [common.navigation.groups.observability, [common.navigation.monitor, common.navigation.scheduling, common.navigation.analytics]],
+    [common.navigation.groups.observability, [common.navigation.monitor, common.navigation.scheduling, common.navigation.analytics, locale.tasks.navigation]],
     ["Hardware", [common.navigation.networks, common.navigation.storage, common.navigation.nodes, common.navigation.platforms]],
     [common.navigation.groups.inference, [common.navigation.deployments, common.navigation.batches, common.navigation.playground, common.navigation.evaluations]],
+    [locale.apps.navigation, [locale.apps.nav.catalog, locale.apps.nav.instances]],
     [common.navigation.groups.admin, [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, locale.tenants.menu]],
   ]);
   assert.equal(within(sideMenu()).queryByRole("link", { name: common.navigation.gpus }), null, "a hidden entry is not rendered");

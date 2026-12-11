@@ -21,6 +21,7 @@ var menuEntryMainRoutes = map[string][]string{
 	"/batches": {"/api/v1/batches"}, "/playground/chat": {"/api/v1/playground/models"}, "/evaluations": {"/api/v1/benchmarks"},
 	"/apikeys": {"/api/v1/apikeys", "/api/v1/platform-tokens"}, "/logs": {"/api/v1/logs/search"}, "/settings": {"/api/v1/settings"},
 	"/tenants": {"/api/v1/tenants"},
+	"/tasks":   {"/api/v1/tasks"}, "/apps/catalog": {"/api/v1/app-catalog"}, "/apps/instances": {"/api/v1/app-instances"},
 }
 
 // Each built-in menu entry names exactly the actions of the routes its page's

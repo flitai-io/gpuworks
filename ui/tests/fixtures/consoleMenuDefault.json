@@ -50,6 +50,16 @@
             "kind": "internal",
             "path": "/analytics"
           }
+        },
+        {
+          "id": "task_center",
+          "source": "builtin",
+          "label_key": "tasks:navigation",
+          "icon": "tasks",
+          "target": {
+            "kind": "internal",
+            "path": "/tasks"
+          }
         }
       ]
     },
@@ -191,6 +201,35 @@
             "kind": "internal",
             "path": "/evaluations"
           }
+        }
+      ]
+    },
+    {
+      "id": "apps",
+      "label_key": "apps:navigation",
+      "items": [
+        {
+          "id": "app_center",
+          "source": "builtin",
+          "label_key": "apps:nav.catalog",
+          "icon": "apps",
+          "target": {
+            "kind": "internal",
+            "path": "/apps/catalog"
+          }
+        },
+        {
+          "id": "my_apps",
+          "source": "builtin",
+          "label_key": "apps:nav.instances",
+          "icon": "app_instances",
+          "target": {
+            "kind": "internal",
+            "path": "/apps/instances"
+          },
+          "also": [
+            "apps"
+          ]
         }
       ]
     },

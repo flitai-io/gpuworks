@@ -8,6 +8,7 @@ const (
 	GroupCompute       = "compute"
 	GroupModels        = "models"
 	GroupInference     = "inference"
+	GroupApps          = "apps"
 	GroupAdmin         = "admin"
 )
 
@@ -37,6 +38,7 @@ var builtin = Catalog{
 		{ID: GroupCompute, LabelKey: "navigation.groups.compute"},
 		{ID: GroupModels, LabelKey: "navigation.groups.models"},
 		{ID: GroupInference, LabelKey: "navigation.groups.inference"},
+		{ID: GroupApps, LabelKey: "apps:navigation"},
 		{ID: GroupAdmin, LabelKey: "navigation.groups.admin"},
 	},
 	Items: []CatalogItem{
@@ -45,6 +47,10 @@ var builtin = Catalog{
 		page("monitor", GroupObservability, "/monitor", "navigation.monitor", "monitor", "fleet.read"),
 		page("scheduling", GroupObservability, "/scheduling", "navigation.scheduling", "scheduling", "fleet.read"),
 		page("analytics", GroupObservability, "/analytics", "navigation.analytics", "analytics", "usage.read"),
+		// Every task in one list: what users submitted and what the
+		// platform runs. A job run's page (/tasks/job-runs/:id) files under
+		// it (ADR 0145).
+		page("task_center", GroupObservability, "/tasks", "tasks:navigation", "tasks", "fleet.read"),
 
 		// External platforms provide nodes, so they sit above them. Public
 		// and private clouds and Kubernetes clusters share one list;
@@ -64,6 +70,13 @@ var builtin = Catalog{
 		page("batches", GroupInference, "/batches", "navigation.batches", "batches", "batches.read"),
 		page("playground", GroupInference, "/playground/chat", "navigation.playground", "playground", "playground.use"),
 		page("evaluations", GroupInference, "/evaluations", "navigation.evaluations", "evaluations", "benchmarks.read"),
+
+		// Apps are tools that run on the nodes and use the deployed models
+		// (ADR 0140): the installed apps (importing one included), then
+		// their instances, under which an instance's own page and the older
+		// /apps addresses file. An administrator's: apps are platform data.
+		acting(page("app_center", GroupApps, "/apps/catalog", "apps:nav.catalog", "apps"), "apps.read", RoleAdmin),
+		with(acting(page("my_apps", GroupApps, "/apps/instances", "apps:nav.instances", "app_instances"), "apps.read", RoleAdmin), "apps"),
 
 		page("api_keys", GroupAdmin, "/apikeys", "navigation.apiKeys", "api_keys", "apikeys.read", "platform_tokens.manage"),
 		page("logs", GroupAdmin, "/logs", "navigation.logs", "logs", "logs.read"),

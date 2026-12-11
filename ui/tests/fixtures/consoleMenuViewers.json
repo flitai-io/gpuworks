@@ -51,6 +51,16 @@
               "kind": "internal",
               "path": "/analytics"
             }
+          },
+          {
+            "id": "task_center",
+            "source": "builtin",
+            "label_key": "tasks:navigation",
+            "icon": "tasks",
+            "target": {
+              "kind": "internal",
+              "path": "/tasks"
+            }
           }
         ]
       },

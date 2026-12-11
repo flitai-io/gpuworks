@@ -526,7 +526,7 @@ test("the menu shows what the server lets each viewer use, and the console opens
   assert.ok(everyEntry.includes("/tenants"), "the administrator's menu holds the tenants entry");
   for (const viewer of [
     { name: "an administrator", role: "admin", tenant: 1, actions: adminActions, menu: consoleMenu(), entries: everyEntry, opens: "/dashboard" },
-    { name: "a member", role: "user", tenant: 1, actions: memberActions, menu: memberMenu, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
+    { name: "a member", role: "user", tenant: 1, actions: memberActions, menu: memberMenu, entries: everyEntry.filter((key) => !["/tenants", "/apps/catalog", "/apps/instances"].includes(key)), opens: "/dashboard" },
     { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions, menu: otherTenantMenu,
       entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"], opens: "/models" },
   ]) {

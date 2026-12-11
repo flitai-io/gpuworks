@@ -140,12 +140,12 @@ test("every icon name the server can send draws an icon", () => {
 // instance's page, the open resolver and the older /apps address file under
 // the instances; a job run's page files under the task center.
 test("app pages file under their two entries, a job run's page under the task center", () => {
-  assert.equal(selectedNavKey("/apps/catalog"), "/apps/catalog");
-  assert.equal(selectedNavKey("/apps/instances"), "/apps/instances");
-  assert.equal(selectedNavKey("/apps/instances/inst-1"), "/apps/instances");
-  assert.equal(selectedNavKey("/apps/open/hello/home"), "/apps/instances");
-  assert.equal(selectedNavKey("/apps"), "/apps/instances");
-  assert.equal(sectionLabelKey("/apps/catalog"), "apps:navigation");
-  assert.equal(selectedNavKey("/tasks/job-runs/jobrun-1"), "/tasks");
-  assert.equal(sectionLabelKey("/tasks"), "navigation.groups.observability");
+  assert.equal(selectedNavKey("/apps/catalog", navGroups), "/apps/catalog");
+  assert.equal(selectedNavKey("/apps/instances", navGroups), "/apps/instances");
+  assert.equal(selectedNavKey("/apps/instances/inst-1", navGroups), "/apps/instances");
+  assert.equal(selectedNavKey("/apps/open/hello/home", navGroups), "/apps/instances");
+  assert.equal(selectedNavKey("/apps", navGroups), "/apps/instances");
+  assert.equal(sectionGroup("/apps/catalog", navGroups)?.labelKey, "apps:navigation");
+  assert.equal(selectedNavKey("/tasks/job-runs/jobrun-1", navGroups), "/tasks");
+  assert.equal(sectionGroup("/tasks", navGroups)?.labelKey, "navigation.groups.observability");
 });

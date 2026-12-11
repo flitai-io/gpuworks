@@ -167,7 +167,9 @@ func TestConsoleMenuFollowsTheViewersActions(t *testing.T) {
 		t.Fatalf("admin menu = %s landing %s", got, admin.Landing)
 	}
 	member := rig.manifestMenu(rig.user)
-	if got := strings.Join(menuIDs(member), " "); got != strings.Replace(strings.Join(menuIDs(admin), " "), ",tenants", "", 1) || member.Landing != "/dashboard" {
+	// A member has neither the tenants entry nor the apps group (apps.read
+	// and tenants.manage are a platform administrator's).
+	if got := strings.Join(menuIDs(member), " "); got != strings.Replace(strings.Replace(strings.Join(menuIDs(admin), " "), ",tenants", "", 1), " apps:app_center,my_apps", "", 1) || member.Landing != "/dashboard" {
 		t.Fatalf("member menu = %s landing %s", got, member.Landing)
 	}
 	other := rig.manifestMenu(rig.other)
@@ -247,7 +249,7 @@ func TestConsoleMenuEditorWire(t *testing.T) {
 	if strings.Join(ed.Roles, ",") != "admin,user" || len(ed.Icons) == 0 || ed.Limits != (dto.MenuEditorLimits{Label: 64, URL: 2048, CustomGroups: 32, CustomItems: 128}) {
 		t.Fatalf("dictionaries = %v %v %+v", ed.Roles, ed.Icons, ed.Limits)
 	}
-	if len(ed.Groups) != 7 || ed.Groups[0].ID != "custom.mine01" || ed.Groups[4].ID != "models" || !ed.Groups[4].Hidden {
+	if len(ed.Groups) != 8 || ed.Groups[0].ID != "custom.mine01" || ed.Groups[4].ID != "models" || !ed.Groups[4].Hidden {
 		t.Fatalf("groups = %+v", ed.Groups)
 	}
 	wire := func(v any) string { b, _ := json.Marshal(v); return string(b) }
@@ -255,14 +257,14 @@ func TestConsoleMenuEditorWire(t *testing.T) {
 		`{"id":"custom.wiki01","source":"custom","label":{"en":"Wiki","zh":"知识库"},"icon":"link","target":{"kind":"internal","path":"/settings#menu"},"hidden":false,"roles":["admin","user"],"roles_set":false,"allowed_roles":["admin","user"]}]}` {
 		t.Fatalf("custom group wire = %s", got)
 	}
-	admin := ed.Groups[6]
+	admin := ed.Groups[7]
 	if got := wire(admin.Items[1]); got != `{"id":"logs","source":"builtin","label_key":"navigation.logs","label":{"en":"Log search","zh":""},"icon":"logs","target":{"kind":"internal","path":"/logs"},"hidden":false,"roles":["admin"],"roles_set":true,"allowed_roles":["admin","user"],"default_group":"admin"}` {
 		t.Fatalf("customized item wire = %s", got)
 	}
 	if got := wire(admin.Items[2]); got != `{"id":"settings","source":"builtin","label_key":"navigation.settings","label":{"en":"","zh":""},"icon":"settings","target":{"kind":"internal","path":"/settings"},"hidden":false,"roles":["admin","user"],"roles_set":false,"allowed_roles":["admin","user"],"default_group":"admin","required":true}` {
 		t.Fatalf("settings wire = %s", got)
 	}
-	if len(ed.Defaults) != 6 || wire(ed.Defaults[2]) != `{"id":"compute","items":["providers","nodes","gpus","storage","networks"]}` {
+	if len(ed.Defaults) != 7 || wire(ed.Defaults[2]) != `{"id":"compute","items":["providers","nodes","gpus","storage","networks"]}` {
 		t.Fatalf("defaults = %s", wire(ed.Defaults))
 	}
 	// The no-op entry for nodes (its own group, nothing changed) was not stored.

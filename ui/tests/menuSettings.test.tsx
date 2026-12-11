@@ -26,7 +26,7 @@ if (!("getAnimations" in dom.window.Element.prototype)) {
 const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
 
 const read = (lang: string, ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lang}/${ns}.json`, import.meta.url), "utf8"));
-const en = { common: read("en", "common"), menu: read("en", "menu"), tenants: read("en", "tenants") };
+const en = { common: read("en", "common"), menu: read("en", "menu"), tenants: read("en", "tenants"), tasks: read("en", "tasks"), apps: read("en", "apps") };
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en }, defaultNS: "common", interpolation: { escapeValue: false } });
 const t = en.menu;
@@ -104,7 +104,7 @@ test("reordering with the keyboard controls saves only the reordered group's pla
   await open();
   await user.click(screen.getByRole("button", { name: `Move ${nav.monitor} down` }));
   assert.deepEqual(within(screen.getByRole("list", { name: nav.groups.observability })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")),
-    [nav.scheduling, nav.monitor, nav.analytics]);
+    [nav.scheduling, nav.monitor, nav.analytics, en.tasks.navigation]);
   assert.ok(screen.getByText(t.editor.unsaved));
   await user.click(saveButton());
   await waitFor(() => assert.equal(saves.length, 1));
@@ -114,6 +114,7 @@ test("reordering with the keyboard controls saves only the reordered group's pla
       { id: "scheduling", label: { en: "", zh: "" }, position: 0 },
       { id: "monitor", label: { en: "", zh: "" }, position: 1 },
       { id: "analytics", label: { en: "", zh: "" }, position: 2 },
+      { id: "task_center", label: { en: "", zh: "" }, position: 3 },
     ],
   });
   assert.ok(await screen.findByText(t.editor.saved));

@@ -1,6 +1,6 @@
 # Console Page Tour
 
-The web console is a single-page application bundled with the server binary. This page lists all pages by their group in the left menu. The Chinese source uses the Chinese interface labels for page names; this translation uses the English UI labels. Paths are the paths in the browser address bar (frontend routes), and descriptions of content within a page cover tabs and panels at the same path. Routes are defined in `ui/src/App.tsx`, the menu in `ui/src/navigation.tsx`, and the Chinese labels are in `ui/src/i18n/locales/zh/`.
+The web console is a single-page application bundled with the server binary. This page lists all pages by their group in the left menu. The Chinese source uses the Chinese interface labels for page names; this translation uses the English UI labels. Paths are the paths in the browser address bar (frontend routes), and descriptions of content within a page cover tabs and panels at the same path. Routes are defined in `ui/src/App.tsx`, the default menu in `internal/server/menu/builtin.go`, and the Chinese labels are in `ui/src/i18n/locales/zh/`.
 
 Screenshots show the English UI.
 
@@ -13,7 +13,7 @@ Conventions:
 
 ## Global Shell
 
-By default, the top bar title combines the product name with “Cluster Management Platform”; the screenshots show “GPUWorks Cluster Management Platform”. You can customize it under **Settings → General → Branding**. “Overview” sits at the top of the left menu, above five groups: “Monitoring & Analytics”, “Compute”, “Models”, “Inference”, and “Administration”. This is the default menu; administrators can change it under **Settings → Menu**, see [Manage the Console Menu](../how-to/manage-console-menu.md).
+By default, the top bar title combines the product name with “Cluster Management Platform”; the screenshots show “GPUWorks Cluster Management Platform”. You can customize it under **Settings → General → Branding**. “Overview” sits at the top of the left menu, above six groups: “Monitoring & Analytics”, “Compute”, “Models”, “Inference”, “Apps”, and “Administration”; “Apps” is shown to platform administrators only. This is the default menu; administrators can change it under **Settings → Menu**, see [Manage the Console Menu](../how-to/manage-console-menu.md).
 
 Monitoring and analytics come first, then the compute and models that inference depends on, then inference, with administration last. New features are added at the end of their group, so existing entries keep their place. “Collapse menu” at the bottom folds the menu into an icon bar; the choice is saved in the browser.
 
@@ -48,6 +48,7 @@ Live state, GPU occupancy, and long-term usage, in the order you read them when 
 | Service monitoring (secondary page, titled with the deployment name) | `/monitor/d/:id` | Monitor a single deployment: primary diagnosis, stages in the request path, the “Requests” view (live / historical), “Request accounting (last 5 min)”, TTFT / TPOT and two request distribution charts, the “Replicas” table, and “Logs”. Open it from the service table in “Monitor Center”; “Go to deployment” opens the corresponding deployment | [View Metrics and Search Logs](../how-to/monitor-and-logs.md), [PD Disaggregation Deployment](../how-to/pd-disaggregation.md) |
 | Scheduling analysis | `/scheduling` | See who holds each card and what scheduling did: the GPU heatmap (one cell per card, hover for its occupants), deployments waiting for placement and waiting wakes, upcoming schedules in the next 24 hours, residency and switching statistics of deployments sharing cards, and the scheduling history (filter by category, deployment, and time; the deployment names and the yield targets in the history are clickable and open the deployment details) | [Use Scheduling Analysis](../how-to/scheduling-center.md) |
 | Usage analytics | `/analytics/:tab` | Long-term statistics: “Token usage” (by API key, deployment, or model), “Service quality”, “GPU utilization” (switch the heatmap between utilization, power, temperature, and GPU memory), and “GPU hours”. View any time range by hour or by day, and export to CSV | [View Usage Analytics](../how-to/analyze-operations.md) |
+| Task center | `/tasks` | What users submitted (job runs, batches, evaluations) and the operations the platform runs (model and image transfers, agent upgrades, network tests) in one list; a job run's page is `/tasks/job-runs/:id`. Members see their own; the platform's operations are for administrators | [See every task in the task center](../how-to/task-center.md) |
 
 ## Compute
 
@@ -109,6 +110,15 @@ Manage deployed services in “Inference Services” and create new ones with �
 | Evaluation comparison | `/evaluations/compare` | Align multiple evaluations across modes by concurrency (arrival rate for open-loop points). Data without shared points remains as isolated points | [Run Evaluations and Interpret Reports](../how-to/benchmark.md) |
 
 The vector playground provides editable English and Chinese sample inputs in the frontend. Semantic search embeds up to 32 uncached documents per request and sends the query separately. Enter any prefixes or instructions required by the model. For example, E5 expects `query: ` before the question and `passage: ` before each document.
+
+## Apps
+
+The apps installed in the platform and their instances (platform administrators only).
+
+| Page name | Path | Purpose | Further reading |
+|---|---|---|---|
+| App center | `/apps/catalog` | Installed and installable apps: import, install and upgrade by version, grant permissions, manage app repositories | [Install apps and run instances](../how-to/run-apps.md) |
+| My apps | `/apps/instances` | The list of app instances; an instance's page is `/apps/instances/:id` (overview, jobs, workspaces, logs); an app's web interface opens at `/apps/open/:name`, and the older `/apps?...` addresses go to the matching new page | [Install apps and run instances](../how-to/run-apps.md), [App format](app-format.md) |
 
 ## Administration
 
@@ -186,19 +196,21 @@ Further reading: [Install and Upgrade the Control Plane](../how-to/install-serve
 
 Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST API Routes](api.md) for the full route list. For the fields and decision logic behind upgrade-related UI elements (the “Agent” column and “Upgrade available” badge on the node page), see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md).
 
-<!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
+<!-- translation-source-sha256: 57393f2f5fad348283581b1a69372a4b9ce97a6a1ebd9829b7bb7e77bb80c4a0 # Console Page Tour -->
 
-<!-- translation-source-sha256: 5cfe02030a0768699b44b838c5b90470d726f7b84c6ad80a20ace5a363a5094d ## Global Shell -->
+<!-- translation-source-sha256: 5cbd7560abc8b617a43b2c079c3b88a8af0bacb9e4f3ac71143896b6d218520d ## Global Shell -->
 
 <!-- translation-source-sha256: 18ce2e47a8708fa1ce477375ce9e19a373111511b9c6702440a2c1592072d012 ## Overview -->
 
-<!-- translation-source-sha256: c8ab7add5fc324741e85b2c819d5ab53e08dfb62527d8e2b6eee70b22c5b7386 ## Monitoring & Analytics -->
+<!-- translation-source-sha256: ddbcbfaf7dd0f13303aae43e9c2baaa7039d145f6fc2e2857af909e43bed3476 ## Monitoring & Analytics -->
 
 <!-- translation-source-sha256: e86a6d0450456e24b0e3197ca929a4de19ad325fd8ade52f7a692a04bff6319f ## Compute -->
 
 <!-- translation-source-sha256: a14a44efbbe6d3e078fbc37136b41c0024ff9ada258ca779e45e0d9e98697178 ## Models -->
 
 <!-- translation-source-sha256: 41b485d91db80cd09c04716b1d78156b3df5578e0f6c4be1ad39c2c30127b838 ## Inference -->
+
+<!-- translation-source-sha256: 385ec18af770666957a01f9f05288fd6892addf7bcc91b7b335dfe9082e2b56b ## Apps -->
 
 <!-- translation-source-sha256: fc51281567f7c61f481578c064f1322a7089709990aa24e1b1038bc1e0610c71 ## Administration -->
 

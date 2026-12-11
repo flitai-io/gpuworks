@@ -81,11 +81,13 @@ func layout(m dto.ConsoleMenu) string {
 }
 
 // defaultLayout is a member's default menu; an administrator's adds the
-// tenants entry, which only a platform administrator may use.
-const defaultLayout = "overview:dashboard observability:monitor,scheduling,analytics compute:providers,nodes,gpus,storage,networks " +
+// apps group and the tenants entry, which only a platform administrator may
+// use.
+const defaultLayout = "overview:dashboard observability:monitor,scheduling,analytics,task_center compute:providers,nodes,gpus,storage,networks " +
 	"models:models,inference_templates,images inference:deployments,batches,playground,evaluations admin:api_keys,logs,settings"
 
-const defaultAdminLayout = defaultLayout + ",tenants"
+const defaultAdminLayout = "overview:dashboard observability:monitor,scheduling,analytics,task_center compute:providers,nodes,gpus,storage,networks " +
+	"models:models,inference_templates,images inference:deployments,batches,playground,evaluations apps:app_center,my_apps admin:api_keys,logs,settings,tenants"
 
 func TestMenuManagementThroughTheServer(t *testing.T) {
 	env := testenv.New(t)
@@ -129,12 +131,12 @@ func TestMenuManagementThroughTheServer(t *testing.T) {
 	check := func(when string) {
 		t.Helper()
 		a, u := menuOf(t, admin), menuOf(t, viewer)
-		wantAdmin := "custom.mine01:custom.wiki01,deployments overview:dashboard observability:monitor,scheduling,analytics " +
-			"compute:providers,nodes,gpus,storage,networks inference:batches,playground,evaluations admin:api_keys,logs,settings,tenants"
+		wantAdmin := "custom.mine01:custom.wiki01,deployments overview:dashboard observability:monitor,scheduling,analytics,task_center " +
+			"compute:providers,nodes,gpus,storage,networks inference:batches,playground,evaluations apps:app_center,my_apps admin:api_keys,logs,settings,tenants"
 		if got := layout(a); got != wantAdmin {
 			t.Fatalf("%s: admin menu = %s", when, got)
 		}
-		if got := layout(u); got != strings.Replace(wantAdmin, "admin:api_keys,logs,settings,tenants", "admin:api_keys,settings", 1) {
+		if got := layout(u); got != strings.Replace(wantAdmin, "apps:app_center,my_apps admin:api_keys,logs,settings,tenants", "admin:api_keys,settings", 1) {
 			t.Fatalf("%s: user menu = %s", when, got)
 		}
 		if a.Revision != 1 || a.Landing != "/deployments" || a.Groups[3].Label == nil || a.Groups[3].Label.EN != "Hardware" {

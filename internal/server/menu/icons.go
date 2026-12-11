@@ -6,10 +6,11 @@ package menu
 // (ui/src/app/menu/menuIcons.ts); TestConsoleDrawsEveryMenuIcon keeps the
 // two lists equal.
 var Icons = []string{
-	"dashboard", "monitor", "scheduling", "analytics",
+	"dashboard", "monitor", "scheduling", "analytics", "tasks",
 	"platforms", "nodes", "gpus", "storage", "networks", "kubernetes", "slurm",
 	"models", "inference_templates", "images",
 	"deployments", "batches", "playground", "evaluations",
+	"apps", "app_instances",
 	"api_keys", "logs", "settings", "tenants",
 	"link", "document", "globe", "terminal", "history", "notifications", "assistant", "user", "branch",
 }
