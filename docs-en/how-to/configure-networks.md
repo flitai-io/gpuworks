@@ -161,9 +161,9 @@ Behavior and restrictions by type:
 
 PD disaggregation also checks the KV transfer network according to the mode:
 
-- Cross-machine `vllm-ascend-mooncake` requires an Accelerator RDMA or Accelerator HCCS network (`PD_NETWORK_ACCELERATOR_REQUIRED`).
-- Modes that use UCX or the Mooncake transfer engine (`vllm-nixl`, `sglang-nixl`, `vllm-mooncake`) cannot use an Accelerator RDMA network (`PD_NETWORK_HOST_REQUIRED`).
-  `vllm-mooncake` uses Mooncake's `rdma` protocol on a Host RDMA network and `tcp` on other networks.
+- Cross-machine `vllm-ascend-mooncake-hccl` requires an Accelerator RDMA or Accelerator HCCS network (`PD_NETWORK_ACCELERATOR_REQUIRED`).
+- Modes that use UCX or the Mooncake transfer engine (`vllm-nixl-ucx`, `sglang-nvidia-nixl-ucx`, `vllm-hygon-mooncake`) cannot use an Accelerator RDMA network (`PD_NETWORK_HOST_REQUIRED`).
+  `vllm-hygon-mooncake` uses Mooncake's `rdma` protocol on a Host RDMA network and `tcp` on other networks.
 - PD deployments that support sleep cannot use a Host RDMA network for KV transfer (`PD_SLEEP_RDMA_UNSUPPORTED`); creation is rejected. If an RDMA network is attached after creation, the deployment remains unschedulable with the same reason. Ordinary multi-node deployments that use RDMA for collective communication are not subject to this restriction; see the limitations in [sleep / wake](sleep-wake.md).
 
 For specific variables and container arguments, see [Deployment Launch Parameter Sources](../reference/deployment-launch-sources.md#拓扑).
@@ -303,7 +303,7 @@ Click or press Enter to open a node pair: the full card matrix shows a source-ca
 
 <!-- translation-source-sha256: f6bfe43f4ce1306cc5cb73d27db28f6000e49479849dd2190e9ad508617bc3dd ### Management Network -->
 
-<!-- translation-source-sha256: 9894ba3099a8fa0448bcef68e8ea1c90f3b25fe775a3b5d7d3a346116c678050 ### How Each Role Takes Effect -->
+<!-- translation-source-sha256: e75afa4c2460a851c7de2928c731af8ca1efde6b8a55f24b29f4d39c82a40563 ### How Each Role Takes Effect -->
 
 <!-- translation-source-sha256: 5fbaa5d7f8afa3598722cfde78023df76f941e7c3728fcf3f0b96d9cd9b8adfe ## Node Proxies and Download Addresses -->
 

@@ -57,7 +57,7 @@ func parsePD(document map[string]any) (*PDPlacement, error) {
 	if err := decoder.Decode(&pd); err != nil {
 		return nil, fmt.Errorf("placement.pd: %w", err)
 	}
-	pd.Mode = strings.TrimSpace(pd.Mode)
+	pd.Mode = pdmode.CanonicalName(strings.TrimSpace(pd.Mode))
 	for role, shape := range pd.Roles {
 		for i := range shape.Units {
 			shape.Units[i].NodeUUID = strings.TrimSpace(shape.Units[i].NodeUUID)

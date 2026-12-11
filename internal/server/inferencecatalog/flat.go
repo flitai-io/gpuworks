@@ -467,6 +467,7 @@ func validateSpec(modelID string, index int, spec *InferenceSpec, names map[stri
 		if mode.Engine != spec.Engine {
 			return fmt.Errorf("model %s spec %s pd_mode %s runs on %s, not %s", modelID, spec.Name, spec.PDMode, mode.Engine, spec.Engine)
 		}
+		spec.PDMode = mode.Name
 	}
 	if err := validatePDShape(modelID, spec); err != nil {
 		return err

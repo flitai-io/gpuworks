@@ -1502,7 +1502,7 @@
     ],
     "pd_modes": [
       {
-        "name": "sglang-mooncake",
+        "name": "sglang-hygon-mooncake-rdma",
         "vendors": [
           "hygon"
         ],
@@ -1520,7 +1520,7 @@
         "unverified": true
       },
       {
-        "name": "sglang-nixl",
+        "name": "sglang-nvidia-nixl-ucx",
         "vendors": [
           "nvidia"
         ],
@@ -1555,7 +1555,7 @@
         "unverified": true
       },
       {
-        "name": "sglang-ppu-ipc",
+        "name": "sglang-ppu-mooncake-ipc",
         "vendors": [
           "ppu"
         ],
@@ -1573,7 +1573,7 @@
         "first_request_compiles": true
       },
       {
-        "name": "sglang-ppu-mooncake",
+        "name": "sglang-ppu-mooncake-rdma",
         "vendors": [
           "ppu"
         ],
@@ -3699,7 +3699,7 @@
     ],
     "pd_modes": [
       {
-        "name": "vllm-ascend-mooncake",
+        "name": "vllm-ascend-mooncake-hccl",
         "vendors": [
           "ascend"
         ],
@@ -3722,7 +3722,7 @@
         ]
       },
       {
-        "name": "vllm-mooncake",
+        "name": "vllm-hygon-mooncake",
         "vendors": [
           "hygon"
         ],
@@ -3745,7 +3745,7 @@
         ]
       },
       {
-        "name": "vllm-nixl",
+        "name": "vllm-nixl-ucx",
         "vendors": [
           "nvidia",
           "amd"
@@ -3769,7 +3769,7 @@
         ]
       },
       {
-        "name": "vllm-ppu-mooncake",
+        "name": "vllm-ppu-mooncake-rdma",
         "vendors": [
           "ppu"
         ],

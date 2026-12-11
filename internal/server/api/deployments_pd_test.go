@@ -61,7 +61,7 @@ func TestEvaluatePDPreviewsEveryInstance(t *testing.T) {
 	if !resp.OK || resp.PD == nil || len(resp.Errors) != 0 {
 		t.Fatalf("preview = %s", rec.Body.String())
 	}
-	if resp.PD.Mode != "vllm-nixl" || resp.PD.Fallback != "decode" || resp.PD.KVLoadFailure != "fail" || resp.Replicas != 3 || resp.PlanScope != "per_instance" {
+	if resp.PD.Mode != "vllm-nixl-ucx" || resp.PD.Fallback != "decode" || resp.PD.KVLoadFailure != "fail" || resp.Replicas != 3 || resp.PlanScope != "per_instance" {
 		t.Fatalf("pd summary = %+v replicas=%d scope=%s", resp.PD, resp.Replicas, resp.PlanScope)
 	}
 	if len(resp.PD.Roles) != 2 || resp.PD.Roles[0].Role != "decode" || resp.PD.Roles[0].TP != 2 || len(resp.PD.Roles[1].Units) != 2 {
@@ -158,7 +158,7 @@ func TestCreatePDDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(dep.Placement, `"vllm-nixl"`) || !strings.Contains(dep.Placement, `"units"`) {
+	if !strings.Contains(dep.Placement, `"vllm-nixl-ucx"`) || !strings.Contains(dep.Placement, `"units"`) {
 		t.Fatalf("stored placement = %s", dep.Placement)
 	}
 	// Wire keys of the PD section.

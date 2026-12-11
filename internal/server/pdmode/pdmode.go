@@ -10,6 +10,7 @@
 package pdmode
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 
@@ -137,6 +138,8 @@ func (t Transport) MooncakeBootstrap() bool {
 type Mode struct {
 	Name   string
 	Engine string
+	// legacyName is accepted for existing placements and catalog packages.
+	legacyName string
 	// Vendors are the accelerator vendors the mode is declared for.
 	Vendors []string
 	// SameVendor is a pairing rule between the two roles.
@@ -263,13 +266,28 @@ func (m Mode) MasterPorts(role string, tp int, multiNode bool) int {
 	return 0
 }
 
-// Lookup returns the mode with this name.
+var legacyNames = func() map[string]string {
+	aliases := make(map[string]string)
+	for name, mode := range modes {
+		if mode.legacyName != "" {
+			aliases[mode.legacyName] = name
+		}
+	}
+	return aliases
+}()
+
+// CanonicalName resolves a legacy mode ID, leaving unknown IDs for validation.
+func CanonicalName(name string) string {
+	return cmp.Or(legacyNames[name], name)
+}
+
+// Lookup resolves a canonical mode or a legacy ID.
 func Lookup(name string) (Mode, bool) {
-	mode, ok := modes[name]
+	mode, ok := modes[CanonicalName(name)]
 	return mode, ok
 }
 
-// Names lists every mode, sorted.
+// Names lists the canonical mode IDs, sorted.
 func Names() []string {
 	out := make([]string, 0, len(modes))
 	for name := range modes {
@@ -279,14 +297,29 @@ func Names() []string {
 	return out
 }
 
-// ForEngine lists the modes an engine supports, sorted.
+// AcceptedNames lists the mode IDs accepted in input, including legacy IDs.
+func AcceptedNames() []string {
+	out := Names()
+	for name := range legacyNames {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ForEngine lists the canonical IDs in deployment picker order. Use the ID
+// each mode launched with because the picker uses this order for its default.
 func ForEngine(engine string) []string {
 	var out []string
-	for _, name := range Names() {
-		if modes[name].Engine == engine {
+	for name, mode := range modes {
+		if mode.Engine == engine {
 			out = append(out, name)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool {
+		left, right := modes[out[i]], modes[out[j]]
+		return cmp.Or(left.legacyName, left.Name) < cmp.Or(right.legacyName, right.Name)
+	})
 	return out
 }
 
