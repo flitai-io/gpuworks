@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
@@ -137,11 +138,7 @@ func (a *apiHandlers) listInferenceTemplateIndex(w http.ResponseWriter, r *http.
 	if projectCompatibility {
 		answer.Hardware = []dto.DetectedTemplateChip{}
 		for _, gpu := range hardware {
-			cc := ""
-			if gpu.CC > 0 {
-				cc = strconv.FormatFloat(gpu.CC, 'f', -1, 64)
-			}
-			answer.Hardware = append(answer.Hardware, dto.DetectedTemplateChip{Vendor: gpu.Vendor, Name: gpu.Name, CC: cc, ArchID: gpu.ArchID})
+			answer.Hardware = append(answer.Hardware, detectedTemplateChip(gpu.Vendor, gpu.Name, chipCapabilityText(gpu.CC), gpu.ArchID))
 		}
 	}
 	writeJSON(w, http.StatusOK, answer)
@@ -296,7 +293,7 @@ func (a *apiHandlers) listTemplateChips(w http.ResponseWriter, _ *http.Request) 
 	rows := hardwarecatalog.List()
 	items := make([]dto.TemplateChip, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, dto.TemplateChip{Vendor: row.Vendor, Name: row.Name, CC: row.CC, Category: row.Category, Architecture: row.Architecture, ArchID: row.ArchID})
+		items = append(items, dto.TemplateChip{Key: templateChipKey(row.Vendor, row.Name, chipCapabilityText(row.CC), row.ArchID), Vendor: row.Vendor, Name: row.Name, CC: row.CC, Category: row.Category, Architecture: row.Architecture, ArchID: row.ArchID})
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(items))
 }
@@ -309,7 +306,7 @@ func (a *apiHandlers) listDetectedTemplateChips(w http.ResponseWriter, _ *http.R
 	}
 	items := make([]dto.DetectedTemplateChip, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, dto.DetectedTemplateChip{Vendor: row.Vendor, Name: row.Name, CC: row.CC, ArchID: row.ArchID})
+		items = append(items, detectedTemplateChip(row.Vendor, row.Name, row.CC, row.ArchID))
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(items))
 }
@@ -478,7 +475,7 @@ func filterInferenceModels(models []store.InferenceModel, r *http.Request) ([]st
 	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 	engine := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("engine")))
 	source := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("source")))
-	gpuName := strings.TrimSpace(r.URL.Query().Get("gpu"))
+	gpuName := accelerator.NormalizeGPUName(r.URL.Query().Get("gpu"))
 	vendor := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("vendor")))
 	ccRaw := strings.TrimSpace(r.URL.Query().Get("cc"))
 	archID := strings.TrimSpace(r.URL.Query().Get("arch_id"))

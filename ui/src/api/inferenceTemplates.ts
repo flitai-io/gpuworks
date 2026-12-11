@@ -149,6 +149,7 @@ export interface InferenceTemplateSummary {
   models: number;
 }
 export interface InferenceTemplateChip {
+  key?: string;
   vendor: string;
   name: string;
   cc?: number;
@@ -157,6 +158,7 @@ export interface InferenceTemplateChip {
   arch_id?: string;
 }
 export interface DetectedTemplateChip {
+  key?: string;
   vendor: string;
   name: string;
   cc?: string;
