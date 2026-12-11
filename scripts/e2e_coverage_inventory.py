@@ -45,9 +45,24 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# The menu moved from App.tsx into its own module; a tree from before the
-# move still has it in App.tsx.
-NAVIGATION_SOURCES = ("ui/src/navigation.tsx", "ui/src/App.tsx")
+# The menu's default definition is the server's built-in catalog
+# (internal/server/menu/builtin.go, ADR 0111); a tree from before menu
+# management has navGroups in ui/src/navigation.tsx, or earlier in App.tsx.
+NAVIGATION_SOURCES = ("internal/server/menu/builtin.go", "ui/src/navigation.tsx", "ui/src/App.tsx")
+
+# A built-in catalog entry: page(<id>, <group>, "<path>", "navigation.<key>", ...),
+# the id a string or a constant.
+_CATALOG_ENTRY = re.compile(r'\bpage\(\s*(?:"[a-z_]+"|\w+)\s*,\s*[\w.]+\s*,\s*"([^"]+)"\s*,\s*"navigation\.([^"]+)"')
+
+
+def _menu_entries(source_name: str, source: str) -> list[tuple[str, str]]:
+    """The menu's entries named by common's navigation keys, as (path, key), in menu order."""
+    if source_name.endswith(".go"):
+        return _CATALOG_ENTRY.findall(source)
+    block = re.search(r"\bconst\s+navGroups(?:\s*:\s*[\w\[\]<>]+)?\s*=\s*\[(.*?)\n\s*\];", source, re.S)
+    if not block:
+        return []
+    return re.findall(r'\{\s*key:\s*["\']([^"\']+)["\'].*?labelKey:\s*["\']navigation\.([^"\']+)["\']', block.group(1))
 
 
 def _modules(root: Path, warnings: list[str]) -> list[dict]:
@@ -62,21 +77,15 @@ def _modules(root: Path, warnings: list[str]) -> list[dict]:
             warnings.append(f"Cannot read navigation translations: {error}")
     modules = []
     if app:
-        source = app.read_text()
-        block = re.search(r"\bconst\s+navGroups(?:\s*:\s*[\w\[\]<>]+)?\s*=\s*\[(.*?)\n\s*\];", source, re.S)
-        if block:
-            for path, key in re.findall(
-                r'\{\s*key:\s*["\']([^"\']+)["\'].*?labelKey:\s*["\']navigation\.([^"\']+)["\']',
-                block.group(1),
-            ):
-                module_id = path.strip("/").split("/")[0]
-                name = navigation.get(key, module_id)
-                if not any(item["id"] == module_id for item in modules):
-                    modules.append({"id": module_id, "name": name, "paths": [path]})
-                else:
-                    next(item for item in modules if item["id"] == module_id)["paths"].append(path)
+        for path, key in _menu_entries(source_name, app.read_text()):
+            module_id = path.strip("/").split("/")[0]
+            name = navigation.get(key, module_id)
+            if not any(item["id"] == module_id for item in modules):
+                modules.append({"id": module_id, "name": name, "paths": [path]})
+            else:
+                next(item for item in modules if item["id"] == module_id)["paths"].append(path)
         if not modules:
-            warnings.append(f"Cannot derive navigation modules from {source_name} navGroups")
+            warnings.append(f"Cannot derive navigation modules from {source_name}")
     else:
         warnings.append(f"Navigation source {source_name} is absent")
     for module_id, name, path in [
