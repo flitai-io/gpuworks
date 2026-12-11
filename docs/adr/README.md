@@ -764,7 +764,7 @@ Agent 升级改为有上限的并发：全平台占用（在途 + 保留期内�
 
 ## ADR 0098
 
-vLLM 原生 KV 卸载能做到哪一步由镜像版本声明，不由厂商定义：`matrix.yaml` 每档的 `kv_offload` 经镜像清单写进 `images` 表四个带类型的列（内存层、磁盘层各为 supported/unsupported，是否需关 HMA，磁盘层最低内核），只有系统镜像行带声明、每次目录同步覆盖；最终命令里生效的层被声明为 unsupported 时 `ResolveLaunch` 返回 `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE`（`image`、`tier`），需关 HMA 的镜像由平台注入 `--disable-hybrid-kv-cache-manager`（预览可见），与 `--no-disable-hybrid-kv-cache-manager` 冲突时返回 `KV_OFFLOAD_NEEDS_HMA_OFF`，磁盘层内核下限是调度过滤 `kv_disk_kernel_too_old`；未声明的镜像行为不变；首批声明海光 dtk26.04 vLLM 0.21.0 与 0.18.1、PPU hggc13.0 vLLM 0.23.0（GWKS-592、GWKS-594）
+vLLM 原生 KV 卸载能做到哪一步由镜像版本声明，不由厂商定义：`matrix.yaml` 每档的 `capabilities.kv_offload` 经镜像清单写进 `images` 表四个带类型的列（内存层、磁盘层各为 supported/unsupported，是否需关 HMA，磁盘层最低内核），只有系统镜像行带声明、每次目录同步覆盖；最终命令里生效的层被声明为 unsupported 时 `ResolveLaunch` 返回 `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE`（`image`、`tier`），需关 HMA 的镜像由平台注入 `--disable-hybrid-kv-cache-manager`（预览可见），与 `--no-disable-hybrid-kv-cache-manager` 冲突时返回 `KV_OFFLOAD_NEEDS_HMA_OFF`，磁盘层内核下限是调度过滤 `kv_disk_kernel_too_old`；未声明的镜像行为不变；首批声明海光 dtk26.04 vLLM 0.21.0 与 0.18.1、PPU hggc13.0 vLLM 0.23.0（GWKS-592、GWKS-594）
 
 [决策原文](0098-kv-offload-capability-of-an-image.md) · 2026-12-02
 
@@ -904,7 +904,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0116-storage-remount-on-demand.md) · 2026-12-03
 
-**状态** 提议中
+**状态** 提议中；2026-12-10 补充决策 5（节点间模型复制遇到重新挂载只重试一次，GWKS-1048），随修复实施
 
 ## ADR 0117
 
@@ -992,7 +992,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0127-peer-copy-ownership.md) · 2026-12-05
 
-**状态** 已接受（产品负责人 2026-12-07 接受；GWKS-778、GWKS-779），已实施；2026-12-09 修订决策 5（其余结局用别的码，GWKS-1016）提议中，随修复实施
+**状态** 已接受（产品负责人 2026-12-07 接受；GWKS-778、GWKS-779），已实施；2026-12-09 修订决策 5（其余结局用别的码，GWKS-1016）已实施；2026-12-10 修订决策 5（目标节点上报的失败与拒绝同样带码，GWKS-1048）提议中，随修复实施
 
 ## ADR 0128
 
@@ -1040,7 +1040,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0133-assistant-and-token-changes-by-effect.md) · 2026-12-07
 
-**状态** 已接受；补充（2026-12-09，GWKS-1020：终端只接受登录会话，交出接入令牌的 GET 记为不可恢复，带凭据的字段按 Offers 投影）已接受
+**状态** 已接受；补充（2026-12-09，GWKS-1020：终端只接受登录会话，交出接入令牌的 GET 记为不可恢复，带凭据的字段按 Offers 投影）已接受；补充（2026-12-10，GWKS-1021：动作的影响等级逐条登记、不低于其路由，只读与可恢复令牌不再被提供八个不可恢复的动作）已接受
 
 ## ADR 0134
 

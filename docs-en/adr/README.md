@@ -764,7 +764,7 @@ When the selected runtime does not come up (such as a kube node that cannot reac
 
 ## ADR 0098
 
-How far vLLM's native KV offload goes is declared by the image version, not by the vendor definition: each `matrix.yaml` item's `kv_offload` reaches four typed columns of the `images` table through the image manifest (memory tier and disk tier, each supported or unsupported; whether HMA must be off; the disk tier's minimum kernel). Only system image rows carry a declaration, overwritten on every catalog sync. A tier in effect in the final command that the image declares unsupported makes `ResolveLaunch` return `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE` (`image`, `tier`); for an image that needs HMA off the platform injects `--disable-hybrid-kv-cache-manager` (visible in the preview), and a conflict with `--no-disable-hybrid-kv-cache-manager` returns `KV_OFFLOAD_NEEDS_HMA_OFF`; the disk tier's kernel floor is the scheduler filter `kv_disk_kernel_too_old`. Undeclared images behave as before. The first declarations cover Hygon dtk26.04 vLLM 0.21.0 and 0.18.1 and PPU hggc13.0 vLLM 0.23.0 (GWKS-592, GWKS-594)
+How far vLLM's native KV offload goes is declared by the image version, not by the vendor definition: each `matrix.yaml` item's `capabilities.kv_offload` reaches four typed columns of the `images` table through the image manifest (memory tier and disk tier, each supported or unsupported; whether HMA must be off; the disk tier's minimum kernel). Only system image rows carry a declaration, overwritten on every catalog sync. A tier in effect in the final command that the image declares unsupported makes `ResolveLaunch` return `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE` (`image`, `tier`); for an image that needs HMA off the platform injects `--disable-hybrid-kv-cache-manager` (visible in the preview), and a conflict with `--no-disable-hybrid-kv-cache-manager` returns `KV_OFFLOAD_NEEDS_HMA_OFF`; the disk tier's kernel floor is the scheduler filter `kv_disk_kernel_too_old`. Undeclared images behave as before. The first declarations cover Hygon dtk26.04 vLLM 0.21.0 and 0.18.1 and PPU hggc13.0 vLLM 0.23.0 (GWKS-592, GWKS-594)
 
 [Decision record](0098-kv-offload-capability-of-an-image.md) · 2026-12-02
 
@@ -904,7 +904,7 @@ Outdated mount options of a mounted storage: the node reports the options it mou
 
 [Decision record](0116-storage-remount-on-demand.md) · 2026-12-03
 
-**Status** Proposed
+**Status** Proposed; 2026-12-10 addition to decision 5 (a peer model copy refused for a remount retries once, GWKS-1048), implemented with the fix
 
 ## ADR 0117
 
@@ -992,7 +992,7 @@ A peer transfer (image or model) is held by the process or term that coordinates
 
 [Decision record](0127-peer-copy-ownership.md) · 2026-12-05
 
-**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) proposed, implemented with the fix
+**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented with the fix
 
 ## ADR 0128
 
@@ -1040,7 +1040,7 @@ Every write route records its effect (`read`/`recoverable`/`irreversible`); plat
 
 [Decision record](0133-assistant-and-token-changes-by-effect.md) · 2026-12-07
 
-**Status** Accepted; supplement (2026-12-09, GWKS-1020: the terminal takes a login session only, GETs that hand out an enrollment token count as irreversible, credential fields are projected by Offers) accepted
+**Status** Accepted; supplement (2026-12-09, GWKS-1020: the terminal takes a login session only, GETs that hand out an enrollment token count as irreversible, credential fields are projected by Offers) accepted; supplement (2026-12-10, GWKS-1021: each action declares its effect, never below its routes, and read and recoverable tokens are no longer offered eight irreversible actions) accepted
 
 ## ADR 0134
 
@@ -1286,7 +1286,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 61234234484b3408c373d89f0ea4b40844f5ea1da53e1c5c101bd85b43b5b8cb ## ADR 0097 -->
 
-<!-- translation-source-sha256: f897229924018c0f377449f12ebc00fc9d06753371aeb1078dc7895881a07a4e ## ADR 0098 -->
+<!-- translation-source-sha256: ac1610f1a5c34d69d1d7e6945c9ad50714466aebe2938430457d02754dbf771e ## ADR 0098 -->
 
 <!-- translation-source-sha256: 6b7af35bac1bfe4f3e86ca64ca185c3feecde8b156794fa18febc0045f11fab8 ## ADR 0099 -->
 
@@ -1320,7 +1320,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 56d9667d04f643906be7a793831e30be0f755860d168a3e976142ead0253728a ## ADR 0115 -->
 
-<!-- translation-source-sha256: dcef3413e3283e4e60f2a94a0008c7f7014907ccfbc62dfcdbd8d2473afb87c8 ## ADR 0116 -->
+<!-- translation-source-sha256: ef3620c509e9e71a5fe2ee7a74f8082d2fffb304c9b5f446cc95d291bf1ca440 ## ADR 0116 -->
 
 <!-- translation-source-sha256: 098daccc60626fe379b72cfb6f35128a892acba54bd66e2bb51f3a211584fcc6 ## ADR 0117 -->
 
@@ -1342,7 +1342,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 091b601d6d51dd0e6f2fc7f62fc938f29b7efb3a6194db35de83dfa646765353 ## ADR 0126 -->
 
-<!-- translation-source-sha256: 6300a0b4339f5b25d05c923d30953ee6cb6f6b9d311b0db0ba24d9fd6bcdab90 ## ADR 0127 -->
+<!-- translation-source-sha256: 1ba67f1f58547052c66b32dfaf40f5897878010b253395172f393ec74cb233fa ## ADR 0127 -->
 
 <!-- translation-source-sha256: 23dc2dbb5c0130709308249369dab1c2bb203046bcdda281851789787073e289 ## ADR 0128 -->
 
@@ -1354,7 +1354,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
 
-<!-- translation-source-sha256: 55c1fb36b45a3429c473273e761e01b7a85ab7179a53a55bfaef4f72c429aa8a ## ADR 0133 -->
+<!-- translation-source-sha256: f10701554babe71587d958ba714942f7df9e8d555dade440a376e2b6e2fd9e64 ## ADR 0133 -->
 
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 
