@@ -40,8 +40,19 @@ func (e *materialOfSource) Unwrap() error { return e.err }
 // its way fails with the step and the source it waited for: a finished join
 // has its material (ADR 0095 decision 17).
 func awaitJoinedMaterials(ctx context.Context, session *ClusterRaftSession, cfg Config) (bool, error) {
+	// One store for every check: it borrows the session's database, so it is
+	// opened once and never closed here (closing would close the session's
+	// pools).
+	var st *store.Store
 	return awaitJoinedMaterialsWith(ctx, func(ctx context.Context) (bool, error) {
-		return checkJoinedMaterialReadiness(ctx, session, cfg)
+		if st == nil {
+			opened, ready, err := openJoinedMaterialStore(ctx, session)
+			if opened == nil {
+				return ready, err
+			}
+			st = opened
+		}
+		return checkJoinedMaterialReadiness(ctx, st, session, cfg)
 	})
 }
 
@@ -64,6 +75,7 @@ func awaitJoinedMaterialsWith(ctx context.Context, check func(context.Context) (
 			return false, waitingFor.ranOut(time.Since(began), errors.Join(err, ctxErr))
 		}
 		if !joinMaterialsPending(stage, cause, err) {
+			slog.Default().Warn("cluster join material check stopped", "stage", wait.stageID(), "source_member", wait.source, "err", errors.Join(err, cause))
 			return false, wait.notReady(errors.Join(err, cause))
 		}
 		if wait != waitingFor {
@@ -95,33 +107,53 @@ func (w joinMaterialWait) stageID() string {
 	return string(w.stage)
 }
 
+// ranOut is the failure of a join whose deadline passed while it waited:
+// for a named source's material, or at a step that names no source (too few
+// members seen, nothing published yet, no answer).
 func (w joinMaterialWait) ranOut(waited time.Duration, cause error) error {
+	if w.source == 0 {
+		return messages.WrapProductError(messages.ErrorClusterJoinMaterialsCheckPending,
+			fmt.Sprintf("the join ran out of time after %s while its material check still waited at %s", waited.Round(time.Second), w.stageID()),
+			map[string]any{"stage": w.stageID(), "waited_s": int64(waited.Seconds())}, cause)
+	}
 	return messages.WrapProductError(messages.ErrorClusterJoinMaterialsPending,
 		fmt.Sprintf("the join ran out of time after %s while material of member %d had not arrived (%s)", waited.Round(time.Second), w.source, w.stageID()),
 		map[string]any{"stage": w.stageID(), "source": w.source, "waited_s": int64(waited.Seconds())}, cause)
 }
 
+// notReady is the failure of a check that answered; the log line before it
+// names the source, when the step has one.
 func (w joinMaterialWait) notReady(cause error) error {
 	return messages.WrapProductError(messages.ErrorClusterJoinMaterialsNotReady,
 		fmt.Sprintf("the joined member's material check stopped at %s", w.stageID()),
-		map[string]any{"stage": w.stageID(), "source": w.source}, cause)
+		map[string]any{"stage": w.stageID()}, cause)
 }
 
 // joinMaterialsPending reports a check that only waits for replication: no
 // answer (a lost leader, a member list or a publication that changed while
-// it ran), material of a source this member has never received, fewer than
-// two members seen yet, or no source that has published. Everything else,
-// including a step nothing classifies, is an answer.
+// it ran), material of a source this member has never received or is still
+// receiving (a file's bytes in place before its index row), fewer than
+// two members seen yet, a membership grant the database did not answer,
+// or no source that has published: no manifest in the
+// cluster at all, as when the second member joins a seed that publishes only
+// once it has another member, or none of the members' pointers. Everything
+// else, including a step nothing classifies, is an answer.
 func joinMaterialsPending(stage candidateProofFailureStage, cause, err error) bool {
 	if err != nil {
 		return store.ProofUnanswered.Unanswered(err)
 	}
 	switch stage {
 	case proofStageReceivedManifest, proofStageRecheckReceivedManifest:
-		return errors.Is(cause, errMaterialNeverReceived)
+		return errors.Is(cause, errMaterialNeverReceived) || errors.Is(cause, errMaterialIndexPending)
 	case proofStageMembershipTooSmall:
 		return true
-	case proofStagePointers:
+	case proofStageMembershipGrant:
+		// The grant's own answer policy: a leader that changed or could not
+		// be reached under it, or a failure response, which a statement
+		// interrupted by a leadership change arrives as, says nothing about
+		// this member. A refusal of the member returns as err above.
+		return store.GrantUndecided.Unanswered(cause)
+	case proofStageManifestCount, proofStagePointers:
 		return cause == nil
 	}
 	return false

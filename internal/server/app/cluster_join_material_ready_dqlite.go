@@ -21,18 +21,16 @@ import (
 // checkJoinedMaterialReadiness proves the current consumer files on this
 // member and the current canonical bytes on a majority of live members.
 // A database pointer or an earlier transfer receipt is never sufficient.
-func checkJoinedMaterialReadiness(ctx context.Context, session *ClusterRaftSession, cfg Config) (bool, error) {
+// st is the joined member's store, opened by openJoinedMaterialStore once
+// for every check of one join; it borrows the session's database, which
+// stays the session's to close.
+func checkJoinedMaterialReadiness(ctx context.Context, st *store.Store, session *ClusterRaftSession, cfg Config) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if session == nil || session.db == nil || session.info.EnrollmentOrigin == "" || session.materialServer == nil {
+	if st == nil || session == nil || session.db == nil || session.info.EnrollmentOrigin == "" || session.materialServer == nil {
 		recordCandidateProofStage(ctx, proofStageInputsIncomplete, nil)
 		return false, nil
-	}
-	st, err := store.OpenJoinedMemberStore(ctx, session.db, bus.New())
-	if err != nil {
-		recordCandidateProofStage(ctx, proofStageJoinedStore, err)
-		return materialReadinessFailure(ctx, err)
 	}
 	bundle, err := readEnrollmentBundle(cfg.DataDir, false)
 	if err != nil || bundle == nil || bundle.info.ClusterID != session.info.ClusterID || bundle.info.CAFingerprint != session.info.CAFingerprint || bundle.info.Protocol != session.info.Protocol || bundle.info.PublicURL != session.info.EnrollmentOrigin {
@@ -45,6 +43,25 @@ func checkJoinedMaterialReadiness(ctx context.Context, session *ClusterRaftSessi
 		return materialReadinessFailure(ctx, err)
 	}
 	return checkJoinedStoreMaterialReadiness(ctx, st, bundle, session.db.ID, cfg)
+}
+
+// openJoinedMaterialStore opens the store a join's material checks read. A
+// failure is the check's answer at the joined_store step.
+func openJoinedMaterialStore(ctx context.Context, session *ClusterRaftSession) (*store.Store, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if session == nil || session.db == nil {
+		recordCandidateProofStage(ctx, proofStageInputsIncomplete, nil)
+		return nil, false, nil
+	}
+	st, err := store.OpenJoinedMemberStore(ctx, session.db, bus.New())
+	if err != nil {
+		recordCandidateProofStage(ctx, proofStageJoinedStore, err)
+		ready, err := materialReadinessFailure(ctx, err)
+		return nil, ready, err
+	}
+	return st, false, nil
 }
 
 // checkJoinedStoreMaterialReadiness proves material bytes using a Store that
@@ -199,9 +216,18 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		return cmp.Compare(a.ID-memberID, b.ID-memberID)
 	})
 	peers = orderMaterialProofPeers(peers, time.Now().UTC())
+	// This member plus required peers is a majority of every live member,
+	// counting the ones that cast no vote (unreachable, or no origin yet).
 	required := len(members) / 2
 	if err := runCandidateProgressHedgedPeerQuorum(ctx, len(peers), required, candidateRemoteConcurrency, materialReproofInterval, func(workCtx context.Context, index int, started, progress func()) (bool, error) {
 		peer := peers[index]
+		if peer.EnrollmentOrigin == "" {
+			// Nothing to ask yet: no vote and no verdict, as an unreachable
+			// peer. It still counts in len(members), so the other members
+			// must reach the same majority without it (ADR 0095 decision 16).
+			renewalPeerAnswered(ctx, peer.ID, &materialMemberWithoutOrigin{member: peer.ID})
+			return false, nil
+		}
 		err := withCandidateRemoteSlot(workCtx, func(requestCtx context.Context) error {
 			started()
 			client, err := memberMaterialClient(bundle, peer.EnrollmentOrigin, peer.KeyFingerprint)
@@ -322,7 +348,11 @@ func joinedMaterialPointers(ctx context.Context, st *store.Store, expected store
 		if member.ID == targetID {
 			continue
 		}
-		if member.EnrollmentOrigin == "" || member.KeyFingerprint == "" {
+		// A member that has not registered its HTTPS origin yet (an
+		// invitation need not carry one) is read like any other: its
+		// pointer, if it has published, is checked against this member's own
+		// copy. It is only never asked as a peer (ADR 0095 decision 16).
+		if member.KeyFingerprint == "" {
 			return nil, errors.New("live material member has no authenticated HTTPS endpoint")
 		}
 		pointerStarted := candidateProofStart(ctx)
