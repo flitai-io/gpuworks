@@ -11,7 +11,7 @@ type SpecDefaultsForm = {
 
 type SpecDefaults = Pick<
   InferenceSpec,
-  "id" | "source" | "name" | "pd_mode" | "pd_roles" | "multi_node" | "manual_command"
+  "id" | "source" | "name" | "pd_mode" | "pd_roles" | "pd_policy" | "multi_node" | "manual_command"
 >;
 
 // useDeploySpecDefaults lays what a template spec declares about its own
@@ -54,6 +54,10 @@ export default function useDeploySpecDefaults({
         node_uuid: undefined,
         distributed_nodes: undefined,
         pd_mode: spec.pd_mode,
+        ...(spec.pd_policy && {
+          pd_fallback: spec.pd_policy.fallback,
+          pd_kv_load_failure: spec.pd_policy.kv_load_failure,
+        }),
         // A layout with multi-node instances names its nodes by hand: the
         // platform's automatic placement takes one node per unit only.
         units_placement: spec.pd_roles

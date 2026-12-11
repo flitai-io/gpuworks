@@ -59,6 +59,9 @@ func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, include
 		return dto.CatalogTemplateExport{}, err
 	}
 	checks := templateexport.Checks(ctx, probe, deploymentID, target, source.contract)
+	if isPD && !slices.ContainsFunc(checks, func(c templateexport.Check) bool { return mode.TwoStage(c.Endpoint) && c.Status != proto.CheckSkip }) {
+		checks = append(checks, templateexport.Check{ID: templateexport.CheckOperationReply, Operation: "PD handoff", Status: proto.CheckFail, Code: messages.CheckTemplateOperationNotProbed})
+	}
 	after, err := loadTemplateSource(c.store, deploymentID, includeEnv)
 	if err != nil {
 		return dto.CatalogTemplateExport{}, err
@@ -105,9 +108,8 @@ type templateSource struct {
 	members  map[string]string // instance UUID to serving role; followers never receive a probe
 }
 
-// loadTemplateSource reads deployment id from st. It reads one deployment,
-// one running instance, its node and what that instance reads - never a list
-// of deployments or nodes - because an export is a per-deployment action.
+// loadTemplateSource reads one deployment and the launches, cards and model
+// copies participating in its current topology.
 func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (templateSource, error) {
 	dep, err := st.GetDeployment(id)
 	if err != nil {

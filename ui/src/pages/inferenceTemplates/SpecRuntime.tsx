@@ -20,6 +20,15 @@ export default function SpecRuntime({ spec, preview, loading }: {
   return <div className="flex min-w-0 flex-col gap-4">
     <SpecDetailTable label={t("detail.configuration")}>
       {spec.nightly_version && <SpecDetailRow label={t("detail.source")}>{t("nightly.publication", { version: spec.nightly_version })}</SpecDetailRow>}
+      {spec.multi_node && <SpecDetailRow label={t("runtime.layout")}>
+        {t("runtime.multiLayout", { ...spec.multi_node, pp: spec.multi_node.pp || 1, replicas: spec.multi_node.replicas || 1 })}
+      </SpecDetailRow>}
+      {spec.pd_mode && <SpecDetailRow label={t("runtime.layout")}>
+        <div>{spec.pd_mode}</div>
+        {Object.entries(spec.pd_roles || {}).map(([role, shape]) => (
+          <div key={role}>{role} · {t("runtime.pdLayout", { ...shape })}</div>
+        ))}
+      </SpecDetailRow>}
       <SpecDetailRow label={t("flat.specID")}><CopyableValue value={spec.name} /></SpecDetailRow>
       <SpecDetailRow label={t("flat.gpus")}><code className="rounded-sm border border-border bg-surface-raised px-1 text-label">{predicateLabel(spec)}</code></SpecDetailRow>
       {spec.api?.health_endpoint && <SpecDetailRow label={t("facts.health")}><code>{spec.api.health_endpoint}</code></SpecDetailRow>}

@@ -73,6 +73,7 @@ func templateLayout(dep *store.Deployment, placement planning.Placement, ranks [
 	pd := placement.PD
 	if pd != nil {
 		in.PDMode = pd.Mode
+		in.PDPolicy = &pdmode.Policies{Fallback: pd.EffectiveFallback(), KVLoadFailure: pd.EffectiveKVLoadFailure()}
 		in.PDRoles = inferencecatalog.PDRoleShapes{}
 		for role, r := range pd.Roles {
 			nodes := len(r.Units[0].Ranks())
@@ -88,16 +89,23 @@ func templateLayout(dep *store.Deployment, placement planning.Placement, ranks [
 		if err != nil {
 			return err
 		}
-		if p.TP == 0 {
+		if p.TP == 0 || placement.PP == 0 {
 			desired, err := ranks[0].instance.DesiredState()
 			if err != nil {
 				return err
 			}
 			actual, err := deploy.LaunchParallelism(dep.Engine, desired.ResolvedLaunch)
-			if err != nil {
+			if err != nil && p.TP == 0 {
 				return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
 			}
-			p.TP, p.PP = actual.TP, actual.PP
+			if err == nil {
+				if p.TP == 0 {
+					p.TP = actual.TP
+				}
+				if placement.PP == 0 {
+					p.PP = actual.PP
+				}
+			}
 		}
 		in.MultiNode = &parallelism.MultiNodeShape{Nodes: dep.NNodes, TP: p.TP, PP: p.Normalized().PP, Replicas: max(dep.Replicas, 1)}
 	}
@@ -110,7 +118,7 @@ func (rank templateRank) apply(request *planning.LaunchRequest, desired *proto.I
 		request.Topology.NNodes = 1
 		return nil
 	}
-	if desired.NodeRank != inst.NodeRank || max(desired.NNodes, 1) != max(inst.NNodes, 1) || desired.DistGroup != inst.DistGroup || desired.DistAttempt != inst.DistAttempt || desired.Headless != inst.Headless {
+	if desired.NodeRank != inst.NodeRank || max(desired.NNodes, 1) != max(inst.NNodes, 1) || desired.DistGroup != inst.DistGroup || desired.DistAttempt != inst.DistAttempt || desired.Headless != inst.Headless || desired.DistRole != inst.DistRole {
 		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
 	record := planning.ReadScheduleRecord(inst.ScheduleExpl)
@@ -119,15 +127,17 @@ func (rank templateRank) apply(request *planning.LaunchRequest, desired *proto.I
 	if record.Network != nil && record.Network.Compute != nil {
 		n := record.Network.Compute
 		top.NodeAddress, top.NetworkName = n.IP, n.Name
-		top.Network = deploy.ComputeNetwork{Type: n.Type, Interface: n.Interface, LinkLayer: n.LinkLayer}
+		top.Network = deploy.ComputeNetwork{Type: n.Type, Interface: n.Interface, LinkLayer: n.LinkLayer, HCAs: n.HCAs}
 	}
 	if peers := desired.Peers; peers != nil {
 		if peers.NNodes != top.NNodes || peers.NodeRank != top.NodeRank || len(peers.Ranks) != top.NNodes || peers.Ranks[inst.NodeRank].NodeUUID != request.Node.UUID {
 			return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 		}
 		top.Peers = slices.Clone(peers.Ranks)
-		for _, rail := range peers.Ranks[inst.NodeRank].HCAs {
-			top.Network.HCAs = append(top.Network.HCAs, rail.Name)
+		if len(top.Network.HCAs) == 0 {
+			for _, rail := range peers.Ranks[inst.NodeRank].HCAs {
+				top.Network.HCAs = append(top.Network.HCAs, rail.Name)
+			}
 		}
 	}
 	request.Topology = top

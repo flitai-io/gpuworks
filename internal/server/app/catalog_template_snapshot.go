@@ -119,7 +119,7 @@ func verifyTemplateLaunch(dep *store.Deployment, rank templateRank, node *store.
 	if stated.TP > 0 {
 		parallel.TP = stated.TP
 	}
-	if stated.PP > 0 || request.Topology.NNodes <= 1 {
+	if request.Placement.PP > 0 || request.Topology.NNodes <= 1 {
 		parallel.PP = stated.Normalized().PP
 	}
 	if rank.unit.MultiNode() && request.PD == nil {
@@ -128,6 +128,9 @@ func verifyTemplateLaunch(dep *store.Deployment, rank templateRank, node *store.
 			return err
 		}
 		parallel.DP = p.Normalized().DP
+	}
+	if in.MultiNode != nil && (parallel.TP != in.MultiNode.TP || parallel.Normalized().PP != in.MultiNode.PP) {
+		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
 	if len(rank.unit.Ranks) > 0 {
 		perNode, err := parallel.GPUsPerNode()

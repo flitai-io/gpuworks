@@ -2,6 +2,7 @@ package store
 
 import (
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"time"
 )
 
@@ -75,6 +76,7 @@ type InferenceSpecRow struct {
 	Placement          string                      `gorm:"column:placement;type:text"`        // JSON *inferencecatalog.Placement
 	APIContract        string                      `gorm:"column:api_contract;type:text"`     // JSON *inferenceapi.Contract
 	Components         string                      `gorm:"column:components;type:text"`       // JSON []inferencecatalog.Component
+	PDPolicy           *pdmode.Policies            `gorm:"column:pd_policy;serializer:json;type:text"`
 	MultiNode          *parallelism.MultiNodeShape `gorm:"column:multi_node;serializer:json;type:text"`
 	// PDMode is the PD mode a PD-only spec is for; empty for every other spec.
 	PDMode string `gorm:"column:pd_mode;size:32"`

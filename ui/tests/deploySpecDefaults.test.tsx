@@ -228,7 +228,7 @@ const pdShape = {
 };
 const specBase = { id: 1, source: "upstream", engine: "vllm", image: "runner:vllm", weight_sources: [], gpus: { vendor: "nvidia" } };
 const specs = [
-  { ...specBase, id: 1, name: "pd-spec", pd_mode: "vllm-nixl", pd_roles: pdShape, manual_command: script },
+  { ...specBase, id: 1, name: "pd-spec", pd_mode: "vllm-nixl", pd_policy: { fallback: "fail", kv_load_failure: "fail" }, pd_roles: pdShape, manual_command: script },
   { ...specBase, id: 2, name: "pd-no-shape", pd_mode: "vllm-nixl" },
   { ...specBase, id: 3, name: "script-only", manual_command: script },
   { ...specBase, id: 4, name: "plain" },
@@ -302,7 +302,7 @@ test("selecting a PD spec with a layout opens the PD form with its roles, TP/PP,
     assert.equal(last.placement_mode, undefined);
     assert.deepEqual(last.placement?.pd, {
       mode: "vllm-nixl",
-      fallback: "decode",
+      fallback: "fail",
       kv_load_failure: "fail",
       roles: {
         decode: { tp: 4, pp: 1, units: [{ node_uuid: "node-1", followers: [{ node_uuid: "node-2" }] }] },

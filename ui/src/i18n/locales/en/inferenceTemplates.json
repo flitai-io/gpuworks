@@ -44,6 +44,7 @@
     "CATALOG_ARG_PASSED_THROUGH": "Spec \"{{spec}}\" of {{model_id}} passes {{flag}} {{value}}, which the platform parameter dictionary cannot read. It goes to the engine verbatim, but the deploy form and the memory estimate do not see it."
   },
   "runtime": {
+    "layout": "Deployment layout", "multiLayout": "{{replicas}} replicas · {{nodes}} nodes per replica · TP {{tp}} · PP {{pp}}", "pdLayout": "{{units}} units · {{nodes}} nodes per unit · TP {{tp}} · PP {{pp}}",
     "copy": "Copy {{field}}",
     "previewLoading": "Loading startup command…"
   },

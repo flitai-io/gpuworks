@@ -20,6 +20,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/pkg/modelconfig"
 )
 
@@ -47,9 +48,10 @@ type Input struct {
 	TemplateSpec *inferencecatalog.InferenceSpec
 	// Model is the deployment's model, for a deployment without a template.
 	Model ModelFacts
-	// GPUs are the cards one running instance holds; GPUCount is how many.
+	// GPUs are the cards held by the verified ranks; GPUCount is their total.
 	GPUs      []GPUFact
 	GPUCount  int
+	PDPolicy  *pdmode.Policies
 	PDMode    string
 	PDRoles   inferencecatalog.PDRoleShapes
 	MultiNode *parallelism.MultiNodeShape
@@ -219,6 +221,7 @@ func Build(in Input) (Export, error) {
 	if strings.TrimSpace(in.Image) != "" {
 		spec.Image = in.Image
 	}
+	spec.PDPolicy = in.PDPolicy
 	spec.PDMode, spec.PDRoles, spec.MultiNode = in.PDMode, in.PDRoles, in.MultiNode
 	spec.GPUs = gpus
 	spec.Args = launch.Args

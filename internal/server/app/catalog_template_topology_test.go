@@ -31,7 +31,7 @@ func TestCatalogTemplateDistributedRoundTrip(t *testing.T) {
 			f.update(t, "node_ids", fmt.Sprintf("[%d,%d]", first.ID, second.ID))
 			f.update(t, "replicas", 1)
 			if pd {
-				f.update(t, "placement", `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"node-1"}]},"decode":{"tp":1,"units":[{"node_uuid":"node-2"}]}}}}`)
+				f.update(t, "placement", `{"pd":{"mode":"vllm-nixl","fallback":"fail","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"node-1"}]},"decode":{"tp":1,"units":[{"node_uuid":"node-2"}]}}}}`)
 			} else {
 				f.update(t, "n_nodes", 2)
 				f.update(t, "placement", `{"tp":2,"pp":1}`)
@@ -118,7 +118,7 @@ func TestCatalogTemplateDistributedRoundTrip(t *testing.T) {
 			mustCreateRow(t, err)
 			spec := model.Specs[0]
 			if pd {
-				if spec.PDMode != "vllm-nixl" || len(spec.PDRoles) != 2 || spec.PDRoles["decode"].TP != 1 {
+				if spec.PDMode != "vllm-nixl" || spec.PDPolicy == nil || spec.PDPolicy.Fallback != "fail" || len(spec.PDRoles) != 2 || spec.PDRoles["decode"].TP != 1 {
 					t.Fatalf("PD layout %+v", spec.PDRoles)
 				}
 				reply.PrefillUUID = ""

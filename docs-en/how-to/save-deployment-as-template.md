@@ -6,7 +6,7 @@ When you are done you have a flat YAML document that imports as it is, and a tes
 
 **Prerequisites**: the deployment is running and has at least one running instance; you can sign in to the console (exporting does not require an administrator, saving into the catalog does).
 
-An ordinary multi-node deployment saves the number of nodes per replica, TP, PP and the replica count. A PD deployment saves the transport mode and each role’s parallelism, nodes per unit and initial units. Choose nodes again when deploying the template. Every participating rank must be ready. Generation probes of PD deployments use both stages.
+An ordinary multi-node deployment saves the number of nodes per replica, TP, PP and the replica count. A PD deployment saves the transport mode, fallback and KV load failure policies, and each role’s parallelism, nodes per unit and initial units. Choose nodes again when deploying the template. Every participating rank must be ready. Generation probes of PD deployments use both stages.
 
 ## Where the data comes from
 
@@ -25,7 +25,7 @@ An ordinary multi-node deployment saves the number of nodes per replica, TP, PP 
 
 One success proves one card model, so `gpus` matches only the tested model; widening it to more models is an explicit edit by you or the reviewer. A dGPU memory limit is this deployment's resource choice, not a requirement of the model, so it only goes into a comment.
 
-Export uses one fixed instance and its immutable launch record. Saved configuration that has not been applied is not treated as tested. Changed inputs, a changed instance during checks, or a gateway response from another replica cannot verify this export; apply the configuration and retry. Later catalog updates do not replace the executed weights, pre-start script, topology or API declaration.
+Export checks one running instance for a single-node deployment and every role and rank for a distributed deployment. If an instance changes during probing or the current configuration differs from the running launches, apply the configuration and retry. Later catalog updates do not replace the executed weights, pre-start script, topology or API declaration.
 
 ## In the console
 
@@ -139,9 +139,9 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 
 409 `LAUNCH_NOT_EXPORTABLE` means the exported arguments or command cannot rebuild the deployment's original command line, and the platform refuses to give an approximation; report the deployment's launch arguments and engine version to the maintainers.
 
-<!-- translation-source-sha256: b8b93673bd2f400b4ba36416bb43a43ddb312cb44ca3b6a2205313e27ef16a36 # Save a Deployment as an Inference Template -->
+<!-- translation-source-sha256: a8b900fdbec6393b3ec5b31d9a5f67eed5d2ebb82ab6c360d513a11248903b50 # Save a Deployment as an Inference Template -->
 
-<!-- translation-source-sha256: 76cb150cfa6df5eb1d820f0f697e87180abf92157ed9a2dbab147db4c7c248c4 ## Where the data comes from -->
+<!-- translation-source-sha256: 07a68381c179ef24cb6bffa097235b7aa46524ad0cdcffa64c91d93daaaeb131 ## Where the data comes from -->
 
 <!-- translation-source-sha256: 9a41243f6cda7fd1f57a383dccad2e6f40338f4ff05e148998194122b345b4c5 ## In the console -->
 

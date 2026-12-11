@@ -230,6 +230,10 @@ func specSchema(operationTypes, engineNames []any) map[string]any {
 					"replicas": map[string]any{"type": "integer", "minimum": 0},
 				},
 			},
+			"pd_policy": map[string]any{
+				"type": "object", "additionalProperties": false, "description": "The gateway fallback and KV load failure choices for this PD mode.",
+				"properties": map[string]any{"fallback": map[string]any{"type": "string"}, "kv_load_failure": map[string]any{"type": "string"}},
+			},
 			"pd_roles": map[string]any{
 				"type":        "object",
 				"description": "The layout a PD-only spec is written for, by role (needs pd_mode): one instance's TP and PP, the nodes it spans and how many instances a deployment starts with. The deploy form starts from it.",

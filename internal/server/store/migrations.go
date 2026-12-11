@@ -1438,6 +1438,12 @@ var migrations = []migration{
 		}
 		return db.Migrator().AddColumn(&InferenceSpecRow{}, "MultiNode")
 	}},
+	{Version: 320, Name: "inference_spec_pd_policy", Apply: func(db *gorm.DB) error {
+		if db.Migrator().HasColumn(&InferenceSpecRow{}, "PDPolicy") {
+			return nil
+		}
+		return db.Migrator().AddColumn(&InferenceSpecRow{}, "PDPolicy")
+	}},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

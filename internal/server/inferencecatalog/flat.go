@@ -104,6 +104,7 @@ type InferenceSpec struct {
 	// registry grades as performance costs (perf_tradeoffs.go). Catalog
 	// content only: the database projection does not store it.
 	PerformanceTradeoffs []PerformanceTradeoff       `yaml:"performance_tradeoffs,omitempty" json:"performance_tradeoffs,omitempty"`
+	PDPolicy             *pdmode.Policies            `json:"pd_policy,omitempty" yaml:"pd_policy,omitempty"`
 	MultiNode            *parallelism.MultiNodeShape `yaml:"multi_node,omitempty" json:"multi_node,omitempty"`
 	// PDMode marks a spec that exists for PD disaggregated deployment in that
 	// mode (a name from package pdmode): it may only be deployed as PD, and
