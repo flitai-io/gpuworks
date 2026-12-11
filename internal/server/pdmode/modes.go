@@ -9,10 +9,28 @@ import (
 // hands KV to HCCL sets the same variables an ordinary multi-node rank gets.
 var ascendCards, _ = accelerator.CardNetworkOf(accelerator.VendorAscend)
 
+// nvidiaMooncake describes the SGLang Mooncake bootstrap and engine ports shared by its transports.
+func nvidiaMooncake(name string, transport Transport) Mode {
+	return Mode{
+		Name: name, Engine: engines.SGLang, Vendors: []string{accelerator.VendorNVIDIA},
+		Roles: []string{RoleDecode, RolePrefill}, SameVendor: true,
+		Wire: WireConcurrent, Connector: "mooncake", Transport: transport, TP: TPAny,
+		ConnectorRoles:  map[string]string{RolePrefill: "prefill", RoleDecode: "decode"},
+		TwoStagePaths:   []string{"/v1/chat/completions", "/v1/completions", "/generate"},
+		ExtraPortsFixed: map[string]int{RolePrefill: 1}, DecodePipelineMatchesOrOne: true,
+		TransferMetricsRole: RoleDecode, KVUsageRole: RolePrefill, DecodeDPPorts: true, Unverified: true,
+		AddressEnv:     []string{"SGLANG_HOST_IP"},
+		RuntimeFeature: accelerator.RuntimeFeatureMooncake,
+		// Health probes run on a single role, without a PD handoff.
+		Env: map[string]string{"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0"},
+	}
+}
+
 var modes = map[string]Mode{
-	"vllm-nixl": {
-		Name:   "vllm-nixl",
-		Engine: engines.VLLM,
+	"vllm-nixl-ucx": {
+		Name:       "vllm-nixl-ucx",
+		legacyName: "vllm-nixl",
+		Engine:     engines.VLLM,
 		// AMD: nixl-rocm over UCX TCP, validated across two MI300X hosts.
 		Vendors:             []string{accelerator.VendorNVIDIA, accelerator.VendorAMD},
 		SameVendor:          true,
@@ -48,8 +66,9 @@ var modes = map[string]Mode{
 	// network; the lab's hosts are cabled NPU to NPU, card N to card N, so
 	// only same-index pairs across the two hosts can. The earlier failure
 	// (HcclCommPrepare) was a same-host pair, whose ports are not linked.
-	"vllm-ascend-mooncake": {
-		Name:                 "vllm-ascend-mooncake",
+	"vllm-ascend-mooncake-hccl": {
+		Name:                 "vllm-ascend-mooncake-hccl",
+		legacyName:           "vllm-ascend-mooncake",
 		Engine:               engines.VLLM,
 		Vendors:              []string{accelerator.VendorAscend},
 		SameVendor:           true,
@@ -72,15 +91,16 @@ var modes = map[string]Mode{
 		ConnectorParallelism: true,
 	},
 	// SGLang with the NIXL transfer backend: UCX carries the KV, so the
-	// network rules are vllm-nixl's. The decoder cannot compute a prefill in
+	// network rules are vllm-nixl-ucx's. The decoder cannot compute a prefill in
 	// disaggregation mode, so there is no fallback and no scaling prefill to
 	// zero. The TP pairing is SGLang's (see TPAny); a pairing it cannot
 	// make fails the decode instance's start, not the platform's checks.
 	// Verified with SGLang 0.5.21 on two Aliyun L20 hosts: a TP 2 prefill
 	// spanning both hosts (its follower meeting the leader's bootstrap port)
 	// and a TP 1 decoder, across hosts over Ethernet.
-	"sglang-nixl": {
-		Name:                "sglang-nixl",
+	"sglang-nvidia-nixl-ucx": {
+		Name:                "sglang-nvidia-nixl-ucx",
+		legacyName:          "sglang-nixl",
 		Engine:              engines.SGLang,
 		Vendors:             []string{accelerator.VendorNVIDIA},
 		SameVendor:          true,
@@ -102,8 +122,9 @@ var modes = map[string]Mode{
 	// loaded. None of the IPC mode's patches is involved. Verified on PPU
 	// ZW810E (RoCE, mlx5) with TP 1 on both roles; other pairings are
 	// SGLang's to accept (TPAny).
-	"sglang-ppu-mooncake": {
-		Name:                "sglang-ppu-mooncake",
+	"sglang-ppu-mooncake-rdma": {
+		Name:                "sglang-ppu-mooncake-rdma",
+		legacyName:          "sglang-ppu-mooncake",
 		Engine:              engines.SGLang,
 		Vendors:             []string{accelerator.VendorPPU},
 		SameVendor:          true,
@@ -123,14 +144,15 @@ var modes = map[string]Mode{
 		PeerMemory:           true,
 		Transport:            TransportMooncakeRDMA,
 	},
-	// vLLM's MooncakeConnector on T-Head PPU over RDMA, as sglang-ppu-mooncake.
+	// vLLM's MooncakeConnector on T-Head PPU over RDMA, as sglang-ppu-mooncake-rdma.
 	// The prefill engine answers its one-token copy without kv_transfer_params;
 	// the decoder pulls by the prefill engine's id from its bootstrap server
 	// (VLLM_MOONCAKE_BOOTSTRAP_PORT), so the gateway composes the handoff.
 	// Verified on PPU ZW810E with vLLM 0.23.0 and TP 1 on both roles; other
 	// pairings are the engine's (TPAny).
-	"vllm-ppu-mooncake": {
-		Name:                "vllm-ppu-mooncake",
+	"vllm-ppu-mooncake-rdma": {
+		Name:                "vllm-ppu-mooncake-rdma",
+		legacyName:          "vllm-ppu-mooncake",
 		Engine:              engines.VLLM,
 		Vendors:             []string{accelerator.VendorPPU},
 		SameVendor:          true,
@@ -164,8 +186,9 @@ var modes = map[string]Mode{
 	// hygon/Qwen3.8-27B-Channel-INT8-w8a8). The TP pairing is the engine's
 	// (TPAny): unequal TP is untried, hybrid models' whole-page move above
 	// is r4's at equal TP only.
-	"vllm-mooncake": {
-		Name:                 "vllm-mooncake",
+	"vllm-hygon-mooncake": {
+		Name:                 "vllm-hygon-mooncake",
+		legacyName:           "vllm-mooncake",
 		Engine:               engines.VLLM,
 		Vendors:              []string{accelerator.VendorHygon},
 		SameVendor:           true,
@@ -185,6 +208,7 @@ var modes = map[string]Mode{
 		Transport:            TransportMooncake,
 		HybridKVCacheManager: true,
 	},
+	"sglang-nvidia-mooncake-rdma": nvidiaMooncakeRDMA(),
 	// SGLang on Hygon DCU with Mooncake's RDMA transport between the hosts'
 	// RDMA NICs (Hygon's SGLang builds for DTK carry the Mooncake transfer
 	// engine). The roles pair by SGLang's own rules: by attention TP, which
@@ -192,8 +216,9 @@ var modes = map[string]Mode{
 	// the pipeline pairing it can see. A multi-node prefill instance serves
 	// its bootstrap on one port on every rank, as hand-written Hygon
 	// launches do. Not yet run end to end on the platform.
-	"sglang-mooncake": {
-		Name:                       "sglang-mooncake",
+	"sglang-hygon-mooncake-rdma": {
+		Name:                       "sglang-hygon-mooncake-rdma",
+		legacyName:                 "sglang-mooncake",
 		Engine:                     engines.SGLang,
 		Vendors:                    []string{accelerator.VendorHygon},
 		SameVendor:                 true,
@@ -225,8 +250,9 @@ var modes = map[string]Mode{
 	// the agent would retire a healthy instance, and every such check would
 	// queue a fake transfer on the prefill side. Verified on PPU ZW810E with
 	// TP 1 on both roles; other pairings are the engine's (TPAny).
-	"sglang-ppu-ipc": {
-		Name:                "sglang-ppu-ipc",
+	"sglang-ppu-mooncake-ipc": {
+		Name:                "sglang-ppu-mooncake-ipc",
+		legacyName:          "sglang-ppu-ipc",
 		Engine:              engines.SGLang,
 		Vendors:             []string{accelerator.VendorPPU},
 		SameVendor:          true,

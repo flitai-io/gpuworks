@@ -77,7 +77,7 @@
 #                                   且 mooncake 在位
 #                 mooncake_load_errors  vLLM 的 MooncakeConnector 把拉取失败的块上报给调度器
 #                                   （patches/vllm_dtk/001），且 mooncake 在位
-#                 mooncake_hybrid   GDN/Mamba 混合模型的 vllm-mooncake PD 补丁在位
+#                 mooncake_hybrid   GDN/Mamba 混合模型的 vllm-hygon-mooncake PD 补丁在位
 #                                   （patches/vllm_dtk/002、003、004），且 mooncake_load_errors 成立
 #                 systemone         System One 决策模型线（Intern-Decision、Laya、Qwen-Audio-Jev）的
 #                                   Python 栈：Python >= 3.12，torch、transformers 与 laya 是 args 钉的
@@ -610,7 +610,7 @@ items:
     requires: [engine, mooncake, overlays]
     note: >-
       910B，**驱动 26.0.rc1 可用**，也可在 26.1.1 上跑。驱动未升级到 26.1.1 的机队
-      选本档，不要选 0.27.1rc1。含 NPU 版 mooncake，PD 分离（vllm-ascend-mooncake
+      选本档，不要选 0.27.1rc1。含 NPU 版 mooncake，PD 分离（vllm-ascend-mooncake-hccl
       模式）用本线。
 
   - id: cann9.1-a3-vllm0.26.0rc1
@@ -1031,12 +1031,12 @@ items:
       每层一个张量，`offloading/worker.py:99 assert isinstance(layer_kv_cache, torch.Tensor)`）；
       磁盘层报 `Unsupported spec type: TieringOffloadingSpec`。两层都起不来。
       K100 等海光 DCU 的 vllm 0.21 档。r2 起应用 patches/vllm_dtk/001：base 自带海光构建的
-      mooncake-transfer-engine 0.3.10 与 vLLM 的 MooncakeConnector（PD 模式 vllm-mooncake 用它），但连接器
+      mooncake-transfer-engine 0.3.10 与 vLLM 的 MooncakeConnector（PD 模式 vllm-hygon-mooncake 用它），但连接器
       把拉取失败的请求当作已收到 KV，decode 照样回答、kv_load_failure_policy 不生效；补丁让失败的块上报给调度器。r3 起再应用 002、003：Qwen3.5/3.6/3.8 这类 GDN 混合模型做 PD
       时，连接器原样只认全注意力（Mamba 层注册即断言失败、强制 HND 布局让混合模型算错），调度器遇到
       多 KV 组的拉取失败直接让 EngineCore 崩；补丁让同 TP、PP=1 的混合模型按整页传 KV、prefill 只算
       N-1、失败按策略处理（K100 实测 Qwen3.5-0.8B 与 hygon/Qwen3.8-27B-Channel-INT8-w8a8）。混合模型须带
-      `--no-disable-hybrid-kv-cache-manager`，平台对 vllm-mooncake 的混合模型自动加。r4 起再应用 004：
+      `--no-disable-hybrid-kv-cache-manager`，平台对 vllm-hygon-mooncake 的混合模型自动加。r4 起再应用 004：
       混合模型新分配的块要清零，调度器把块号随该步输出交给 worker 发清零 kernel，而 decode 在同一步发起远端
       KV 拉取，二者无序，清零晚于写入时抹掉收到的 KV/状态（BW 实测把清零延后时 20/20 次输出错）；004 不清零
       异步加载要写入的块（上游 vLLM 后来的 `_skip_zero_block_ids` 同理）。**不含 omni**：厂商原件（ubuntu22.04 / py3.10）的 pip 清单是
@@ -1137,7 +1137,7 @@ items:
     note: >-
       PPU 的 sglang 档。与 vllm 档同一 vanilla、同一 rootfs，只有 label 与引擎标识
       不同，因此两档共享 base 的全部层（前提是 base 只压一次，见本线说明）。
-      r3 加 PPU 同机 PD 补丁（hggc/ppu-pd，pdmode sglang-ppu-ipc），只在 PD 的
+      r3 加 PPU 同机 PD 补丁（hggc/ppu-pd，pdmode sglang-ppu-mooncake-ipc），只在 PD 的
       环境变量打开时生效；r2 → r3 只多这一层，r2 的部署照常可用。
 
   - id: metal15.0-vllm0.31.0

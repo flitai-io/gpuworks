@@ -412,7 +412,7 @@ PY
 }
 
 check_mooncake_hybrid() {
-    # GDN/Mamba 混合模型（Qwen3.5/3.6/3.8）的 vllm-mooncake PD（patches/vllm_dtk/002、003、004）：
+    # GDN/Mamba 混合模型（Qwen3.5/3.6/3.8）的 vllm-hygon-mooncake PD（patches/vllm_dtk/002、003、004）：
     # 连接器按整页传混合 KV、prefill 只算 N-1，调度器在多 KV 组上处理拉取失败而不让 EngineCore 崩，
     # 且不清零异步加载要写入的块。
     # 只读源码，理由同上。
@@ -431,7 +431,7 @@ PY
 }
 
 check_ppu_pd() {
-    # PPU 同机 PD（pdmode sglang-ppu-ipc）：hggc/ppu-pd 的补丁装进了 sglang，
+    # PPU 同机 PD（pdmode sglang-ppu-mooncake-ipc）：hggc/ppu-pd 的补丁装进了 sglang，
     # 且 mooncake 可用。补丁只在 SGLANG_PPU_PD_IPC=1 时生效。
     check_mooncake
     python3 - <<'PY' >/dev/null 2>&1 || FAILED+=("ppu_pd: SGLang lacks the PPU PD patches (hggc/ppu-pd/install_ppu_pd_ipc.py)")

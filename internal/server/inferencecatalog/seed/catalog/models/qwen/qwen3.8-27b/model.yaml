@@ -96,7 +96,7 @@ specs:
   display_name_en: K100 / BW · INT8 W8A8 · PD
   scenario: balanced
   engine: vllm
-  pd_mode: vllm-mooncake
+  pd_mode: vllm-hygon-mooncake
   image: gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4
   weights:
     quantization: int8
