@@ -46,6 +46,11 @@ export function compactModelMetadata(model: InferenceTemplate) {
 }
 
 export function chipKey(chip: DetectedTemplateChip): string {
+  return chip.key || legacyChipKey(chip);
+}
+
+// Read saved selections and links created before the API supplied a chip key.
+export function legacyChipKey(chip: DetectedTemplateChip): string {
   return [chip.vendor.trim().toLowerCase(), chip.name.trim(), chip.cc || "", chip.arch_id?.trim().toLowerCase() || ""].join("\u0000");
 }
 

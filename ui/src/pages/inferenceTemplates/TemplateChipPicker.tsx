@@ -13,7 +13,7 @@ import { vendorName } from "../../vendorName";
 import { chipDisplayLabel, chipKey } from "../inferenceTemplateFlat";
 
 export function normalizeCatalogChip(chip: InferenceTemplateChip): DetectedTemplateChip {
-  return { vendor: chip.vendor, name: chip.name, cc: chip.cc == null ? undefined : String(chip.cc), arch_id: chip.arch_id };
+  return { key: chip.key, vendor: chip.vendor, name: chip.name, cc: chip.cc == null ? undefined : String(chip.cc), arch_id: chip.arch_id };
 }
 
 export function TemplateChipPicker({ catalog, existing, detectedKeys, onClose, onApply }: {

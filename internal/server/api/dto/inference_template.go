@@ -150,6 +150,7 @@ type InferenceAsset struct {
 type Placement struct {
 	Language string `json:"language"`
 	Resolver string `json:"resolver"`
+	MaxNodes int    `json:"max_nodes,omitempty"`
 }
 
 type APIContract struct {
@@ -267,6 +268,7 @@ type InferenceTemplateSummary struct {
 }
 
 type TemplateChip struct {
+	Key          string  `json:"key"`
 	Vendor       string  `json:"vendor"`
 	Name         string  `json:"name"`
 	CC           float64 `json:"cc,omitempty"`
@@ -276,6 +278,7 @@ type TemplateChip struct {
 }
 
 type DetectedTemplateChip struct {
+	Key    string `json:"key"`
 	Vendor string `json:"vendor"`
 	Name   string `json:"name"`
 	CC     string `json:"cc,omitempty"`

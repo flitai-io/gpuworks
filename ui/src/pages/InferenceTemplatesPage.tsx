@@ -19,8 +19,8 @@ import { fetchAllPages } from "../pagedList";
 import PageHeader from "../components/PageHeader";
 import { TemplateCatalogTable } from "./inferenceTemplates/TemplateCatalogTable";
 import { TemplateHardwareFilters } from "./inferenceTemplates/TemplateHardwareFilters";
-import { TemplateChipPicker } from "./inferenceTemplates/TemplateChipPicker";
-import { chipDisplayLabel, chipKey } from "./inferenceTemplateFlat.ts";
+import { normalizeCatalogChip, TemplateChipPicker } from "./inferenceTemplates/TemplateChipPicker";
+import { chipDisplayLabel, chipKey, legacyChipKey } from "./inferenceTemplateFlat.ts";
 import { operationLabelKey, operationTypes } from "../modelInference";
 import type { OperationType } from "../inferenceApi";
 import { modelOrganizationColor, modelOrganizationIcon, modelOrganizationKey, modelOrganizationName } from "./inferenceTemplatePresentation.ts";
@@ -97,7 +97,14 @@ export default function InferenceTemplatesPage() {
       setModels(catalog);
       setCatalogChips(available.items);
       setDetectedKeys(new Set(detected.items.map(chipKey)));
-      const unique = new Map([...loadHypotheticalChips(), ...detected.items].map((chip) => [chipKey(chip), chip]));
+      const byLegacyKey = new Map([...available.items.map(normalizeCatalogChip), ...detected.items]
+        .map(chip => [legacyChipKey(chip), chip] as const));
+      const saved = loadHypotheticalChips().map(chip => byLegacyKey.get(legacyChipKey(chip)) || chip);
+      setSelectedChip(current => {
+        const chip = byLegacyKey.get(current);
+        return chip ? chipKey(chip) : current;
+      });
+      const unique = new Map([...saved, ...detected.items].map((chip) => [chipKey(chip), chip]));
       setChips([...unique.values()]);
     } catch (reason) {
       setError((reason as Error).message);

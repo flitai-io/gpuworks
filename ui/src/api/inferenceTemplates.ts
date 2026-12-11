@@ -116,7 +116,7 @@ export interface InferenceSpec {
   entrypoint?: string[];
   // Keys whose default this spec's launch leaves to the engine.
   engine_decides_param_keys?: string[];
-  placement?: { language: string; resolver: string };
+  placement?: { language: string; resolver: string; max_nodes?: number };
   api?: import("../inferenceApi").InferenceAPIContract;
   components?: Array<{
     name: string;
@@ -149,6 +149,7 @@ export interface InferenceTemplateSummary {
   models: number;
 }
 export interface InferenceTemplateChip {
+  key?: string;
   vendor: string;
   name: string;
   cc?: number;
@@ -157,6 +158,7 @@ export interface InferenceTemplateChip {
   arch_id?: string;
 }
 export interface DetectedTemplateChip {
+  key?: string;
   vendor: string;
   name: string;
   cc?: string;
