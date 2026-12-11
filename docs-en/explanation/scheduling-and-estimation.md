@@ -29,6 +29,8 @@ specification count, and one node's rejection reason: the first node whose cards
 only when no node's cards meet the requirement is it the first node, refused because its cards do not, wherever the nodes whose cards do not meet it come in the list. Deployments that cannot fit only *right now* because GPUs are occupied, GPUs are temporarily unhealthy, disks are temporarily full, or nodes are offline are created normally and wait.
 If 1,000 nodes have only three specifications, only three trials are needed. Scaling up does not perform a separate check: the deployment shape and candidate pool were already validated at creation.
 
+For a whole GPU, `gpu_memory_utilization` sets the budget per card. On a 32 GiB card with 7.5 GiB of weights per GPU, 0.2 allows only 6.4 GiB. At 0.3 the weights fit within 9.6 GiB, but estimated startup still needs 11.9 GiB. Evaluation reports a failed `gpu_memory_utilization` check for this shortfall. Creating a deployment against a pool of one hardware shape returns `GPU_MEMORY_UTILIZATION_TOO_LOW`. The `weights_fit` parameter indicates whether the per-card weights fit the budget. Increase the fraction and evaluate again to see the new budget.
+
 The per-GPU memory requirement is estimated from the registered model's on-disk weight size by default, so an engine that offloads weights to host memory or quantizes at load time can be refused by the estimate. When the estimate itself is the refusal (`no_fit`, the template declares no memory, and the estimate does not fit even an empty card), `DEPLOYMENT_NEVER_FITS` and the evaluation's node reason carry `memory_contract_hint: true`, and the UI says that the template can declare the engine's real per-GPU memory with a placement resolver. See [When the Engine Really Uses Less Memory Than Estimated](../reference/inference-catalog-spec.md#引擎实际显存低于估算时offload加载时量化). The refusal itself is unchanged.
 
 Changing node requirements, through Edit beside Node requirements in deployment details (`PUT /deployments/{id}/requirements`), performs the same check.
@@ -121,4 +123,4 @@ avoids duplicating tp/nodes in the catalog, where they could conflict with the a
 
 <!-- translation-source-sha256: b85436aa827ce6f0a9fb89a47bbf49ed50011645add01224bc0dc3cc8afd8a52 # Scheduling and GPU Memory Estimation -->
 
-<!-- translation-source-sha256: 7cdcbbc4f9ae71fadd773807dbd7011dc99803df831b7293246e8936c121ec4a ## Node Placement for Single-Node Replicas -->
+<!-- translation-source-sha256: d28541c56eb6c17ec0cf78b486cc59282040f3e01a8ac8dc755dd492f8407cea ## Node Placement for Single-Node Replicas -->

@@ -289,6 +289,7 @@
     "NODE_REQUIREMENTS_INVALID": "节点条件无效：{{detail}}",
     "NODE_REQUIREMENTS_UNMET": "节点不满足部署的节点条件：{{detail}}",
     "PLACEMENT_STRATEGY_INVALID": "不支持的放置策略：{{strategy}}",
+    "GPU_MEMORY_UTILIZATION_TOO_LOW": "gpu_memory_utilization 设为 {{gpu_memory_utilization}} 后，每张 {{card_gib}} GiB 卡的可用预算为 {{available_gib}} GiB。每卡权重需 {{weights_gib}} GiB，含权重在内的预计启动显存为 {{required_gib}} GiB。请提高显存利用率后重新评估。",
     "DEPLOYMENT_NEVER_FITS": "部署可用的节点里，即使空载也没有一台放得下一个副本：候选节点 {{pool}} 台、{{shapes}} 种硬件规格；{{node}} 的原因：{{reason}}。请调小配置或换用其他节点。",
     "NODE_REQUIREMENTS_NOT_EDITABLE": "该部署按 rank 列出节点（{{shape}}），没有可编辑的节点条件。",
     "DGPU_QUOTA_INVALID": "dGPU 配额无效：{{field}} = {{value}}",

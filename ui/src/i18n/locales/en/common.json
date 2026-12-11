@@ -289,6 +289,7 @@
     "NODE_REQUIREMENTS_INVALID": "The node requirements are invalid: {{detail}}",
     "NODE_REQUIREMENTS_UNMET": "The node does not satisfy the deployment's node requirements: {{detail}}",
     "PLACEMENT_STRATEGY_INVALID": "Unsupported placement strategy: {{strategy}}",
+    "GPU_MEMORY_UTILIZATION_TOO_LOW": "At gpu_memory_utilization={{gpu_memory_utilization}}, the budget on a {{card_gib}} GiB card is {{available_gib}} GiB. Weights require {{weights_gib}} GiB per GPU, and estimated startup including weights requires {{required_gib}} GiB. Increase the utilization and re-evaluate.",
     "DEPLOYMENT_NEVER_FITS": "No node this deployment may run on could fit a replica, even with nothing else running: {{pool}} candidate nodes, {{shapes}} hardware shapes; {{node}} refused ({{reason}}). Choose a smaller configuration or other nodes.",
     "NODE_REQUIREMENTS_NOT_EDITABLE": "This deployment lists its nodes rank by rank ({{shape}}); it has no node requirements to edit.",
     "DGPU_QUOTA_INVALID": "Invalid dGPU quota: {{field}} = {{value}}",
