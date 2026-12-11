@@ -95,13 +95,13 @@ After changing the image, verify that all ranks initialize and produce correct t
 
 ### OAM field trials and log collection
 
-Installation and upgrade of the field edition add the Qwen3-0.6B, public r2 Flash-Next, and GLM-5.3-Flash profiles. Previously imported user profiles with the same names retain their settings.
+Installation and upgrade of the field edition add the Qwen3-0.6B, public r2 Flash-Next, and GLM-5.3-Flash profiles. Qwen3.8-27B and Qwen4-35B-A3B-FP8 each have a separate package. On a server that supports schema 4, upload the corresponding package under **Inference templates → Import**. Previously imported user profiles with the same names retain their settings.
 
 | Model | One node | Two nodes |
 |---|---|---|
 | Qwen3-0.6B | One GPU, or the multi-GPU profile at TP2/4/8 | Select the multi-node profile |
-| Qwen3.8-27B | The 32-sequence OAM profile accepts TP1/2/4/8 | The same profile accepts two nodes |
-| Qwen4-35B-A3B-FP8 | r2, one GPU, TP1/PP1, automatic context | The r2 PLE loader cannot shard across GPUs |
+| [Qwen3.8-27B (import)](../../build/inference-templates/kunlun-oam-trial/README.md) | The 32-sequence OAM profile accepts TP1/2/4/8 | The same profile accepts two nodes |
+| [Qwen4-35B-A3B-FP8 (import)](../../build/inference-templates/kunlun-qwen4-oam/README.md) | r2, one GPU, TP1/PP1, automatic context | The r2 PLE loader cannot shard across GPUs |
 | Qwen3.8-Flash-Next | Public r2 with eight GPUs at TP8 | Import a separate trial package for a custom image, with four GPUs per node at total TP8/PP1 |
 | GLM-5.3-Flash | Custom 256K image with eight GPUs at TP8 | Trial profile with four GPUs per node at total TP8/PP1 |
 
@@ -148,7 +148,7 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 49ab167a445225495d77f3345487f994f1784263575630c2f4654b8a45ec57c5 ## Qwen3.8-Flash-Next on eight OAM devices -->
 
-<!-- translation-source-sha256: 4b0a4bef50c3eba4b238b6ba73dff7fff30bf126c2ac00b3ff34329defc99143 ### OAM field trials and log collection -->
+<!-- translation-source-sha256: 854df3f59e7af138ad888a502cb135e4df61e3d349df1254e057b9b6677e2d6c ### OAM field trials and log collection -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 

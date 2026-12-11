@@ -97,13 +97,13 @@ python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH
 
 ### OAM 客户试用与日志
 
-现场试用版在新装或升级时安装 Qwen3-0.6B、公开 r2 Flash-Next 和 GLM-5.3-Flash 档位。已导入并修改的同名用户档位保留原配置。
+现场试用版在新装或升级时安装 Qwen3-0.6B、公开 r2 Flash-Next 和 GLM-5.3-Flash 档位。Qwen3.8-27B 和 Qwen4-35B-A3B-FP8 各有独立模板包。使用支持格式 4 的服务端，在「推理模板 → 导入模板」上传对应包。已导入并修改的同名用户档位保留原配置。
 
 | 模型 | 单机 | 双机 |
 |---|---|---|
 | Qwen3-0.6B | 单卡，或选择单机多卡 TP2/4/8 | 选择多机多卡档 |
-| Qwen3.8-27B | 32 序列 OAM 档支持 TP1/2/4/8 | 同一档支持双机 |
-| Qwen4-35B-A3B-FP8 | r2 单卡 TP1/PP1，自动上下文 | r2 的 PLE 加载器不支持跨卡切分 |
+| [Qwen3.8-27B（导入）](../../build/inference-templates/kunlun-oam-trial/README.md) | 32 序列 OAM 档支持 TP1/2/4/8 | 同一档支持双机 |
+| [Qwen4-35B-A3B-FP8（导入）](../../build/inference-templates/kunlun-qwen4-oam/README.md) | r2 单卡 TP1/PP1，自动上下文 | r2 的 PLE 加载器不支持跨卡切分 |
 | Qwen3.8-Flash-Next | 公开 r2 八卡 TP8 | 定制镜像通过独立试验包导入，每机四卡，总 TP8/PP1 |
 | GLM-5.3-Flash | 定制 256K 镜像，八卡 TP8 | 试验档每机四卡，总 TP8/PP1 |
 
