@@ -97,12 +97,12 @@ func TestTaskWindowBatchesFilterByUserNodeAndText(t *testing.T) {
 func TestTaskWindowBenchmarkRunsFilterAndName(t *testing.T) {
 	st := newTestStore(t)
 	base := tcBase()
-	dep := &Deployment{Name: "qwen-chat"}
+	dep := &Deployment{TenantID: DefaultTenantID, Name: "qwen-chat"}
 	tcCreate(t, st, dep)
 	report := string(mustJSON(proto.BenchmarkStatus{PointIndex: 2, PointTotal: 5}))
 	mk := func(name, model, origin, state, errText string, age time.Duration, deployment uint) uint {
 		t.Helper()
-		run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: name, Model: model, LoadOrigin: origin, State: state, Error: errText,
+		run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{TenantID: DefaultTenantID, Name: name, Model: model, LoadOrigin: origin, State: state, Error: errText,
 			Progress: report, DeploymentID: deployment, CreatedAt: base.Add(-age), UpdatedAt: base.Add(-age)}, BenchmarkConflictStart)
 		if err != nil {
 			t.Fatal(err)

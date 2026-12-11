@@ -143,8 +143,7 @@ func (a *apiHandlers) listAllAppJobRuns(w http.ResponseWriter, r *http.Request) 
 	if !a.appsReady(w) {
 		return
 	}
-	lister, ok := a.d.Apps.(AppJobRunLister)
-	if !ok {
+	if a.d.Apps == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "job runs are not available on this server", nil)
 		return
 	}
@@ -167,7 +166,7 @@ func (a *apiHandlers) listAllAppJobRuns(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	req.FullResults = full
-	page, err := lister.ListJobRuns(r.Context(), req)
+	page, err := a.d.Apps.ListJobRuns(r.Context(), req)
 	if err != nil {
 		var filter interface{ ListFilter() (string, string) }
 		if errors.As(err, &filter) {

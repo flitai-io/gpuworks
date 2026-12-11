@@ -241,15 +241,15 @@ func TestAppInstanceNamesByID(t *testing.T) {
 func TestNodeInferenceOccupantsNameTheirDeployments(t *testing.T) {
 	st := newTestStore(t)
 	base := tcBase()
-	chat := &Deployment{Name: "qwen-chat"}
-	embed := &Deployment{Name: "bge-embed"}
+	chat := &Deployment{TenantID: DefaultTenantID, Name: "qwen-chat"}
+	embed := &Deployment{TenantID: DefaultTenantID, Name: "bge-embed"}
 	tcCreate(t, st, chat)
 	tcCreate(t, st, embed)
 	for _, in := range []Instance{
-		{UUID: "inst-1111-aaaa", DeploymentID: chat.ID, NodeID: 7, State: proto.InstRunning, GPUIndexes: "[0,1]", APIPort: 30001, CreatedAt: base.Add(-time.Hour)},
-		{UUID: "inst-2222-bbbb", DeploymentID: embed.ID, NodeID: 7, State: proto.InstStarting, GPUIndexes: "[2]", CreatedAt: base.Add(-time.Minute)},
-		{UUID: "inst-3333-cccc", DeploymentID: 999, NodeID: 7, State: proto.InstStopped, GPUIndexes: "not json"},
-		{UUID: "inst-4444-dddd", DeploymentID: chat.ID, NodeID: 8, State: proto.InstRunning, GPUIndexes: "[0]"},
+		{TenantID: DefaultTenantID, UUID: "inst-1111-aaaa", DeploymentID: chat.ID, NodeID: 7, State: proto.InstRunning, GPUIndexes: "[0,1]", APIPort: 30001, CreatedAt: base.Add(-time.Hour)},
+		{TenantID: DefaultTenantID, UUID: "inst-2222-bbbb", DeploymentID: embed.ID, NodeID: 7, State: proto.InstStarting, GPUIndexes: "[2]", CreatedAt: base.Add(-time.Minute)},
+		{TenantID: DefaultTenantID, UUID: "inst-3333-cccc", DeploymentID: 999, NodeID: 7, State: proto.InstStopped, GPUIndexes: "not json"},
+		{TenantID: DefaultTenantID, UUID: "inst-4444-dddd", DeploymentID: chat.ID, NodeID: 8, State: proto.InstRunning, GPUIndexes: "[0]"},
 	} {
 		tcCreate(t, st, &in)
 	}

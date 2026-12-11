@@ -53,27 +53,27 @@ type AppWorkspacesService interface {
 // administrators only).
 func (a *apiHandlers) workspaceRoutes(r chi.Router) {
 	r.Get("/app-instances/{id}/workspaces", a.listAppWorkspaces)
-	r.Get("/app-workspaces/{id}", a.workspaceCall(func(s AppWorkspacesService, r *http.Request, id string) (any, error) {
-		return s.Workspace(r.Context(), "", id)
+	r.Get("/app-workspaces/{id}", a.workspaceCall(func(r *http.Request, id string) (any, error) {
+		return a.d.Apps.Workspace(r.Context(), "", id)
 	}))
-	r.Patch("/app-workspaces/{id}", workspaceBodyCall(a, http.StatusOK, false, func(s AppWorkspacesService, ctx context.Context, id string, req dto.AppWorkspacePatchRequest) (any, error) {
-		return s.PatchWorkspace(ctx, "", id, req)
+	r.Patch("/app-workspaces/{id}", workspaceBodyCall(a, http.StatusOK, false, func(ctx context.Context, id string, req dto.AppWorkspacePatchRequest) (any, error) {
+		return a.d.Apps.PatchWorkspace(ctx, "", id, req)
 	}))
 	r.Delete("/app-workspaces/{id}", a.deleteAppWorkspace)
-	r.Post("/app-workspaces/{id}/stop", a.workspaceCall(func(s AppWorkspacesService, r *http.Request, id string) (any, error) {
-		return s.StopWorkspace(r.Context(), "", id)
+	r.Post("/app-workspaces/{id}/stop", a.workspaceCall(func(r *http.Request, id string) (any, error) {
+		return a.d.Apps.StopWorkspace(r.Context(), "", id)
 	}))
-	r.Post("/app-workspaces/{id}/start", workspaceBodyCall(a, http.StatusOK, true, func(s AppWorkspacesService, ctx context.Context, id string, req dto.AppWorkspaceStartRequest) (any, error) {
-		return s.StartWorkspace(ctx, "", id, req)
+	r.Post("/app-workspaces/{id}/start", workspaceBodyCall(a, http.StatusOK, true, func(ctx context.Context, id string, req dto.AppWorkspaceStartRequest) (any, error) {
+		return a.d.Apps.StartWorkspace(ctx, "", id, req)
 	}))
-	r.Post("/app-workspaces/{id}/restart", a.workspaceCall(func(s AppWorkspacesService, r *http.Request, id string) (any, error) {
-		return s.RestartWorkspace(r.Context(), "", id)
+	r.Post("/app-workspaces/{id}/restart", a.workspaceCall(func(r *http.Request, id string) (any, error) {
+		return a.d.Apps.RestartWorkspace(r.Context(), "", id)
 	}))
-	r.Post("/app-workspaces/{id}/snapshot", workspaceBodyCall(a, http.StatusAccepted, false, func(s AppWorkspacesService, ctx context.Context, id string, req dto.AppWorkspaceSnapshotRequest) (any, error) {
-		return s.SnapshotWorkspace(ctx, "", id, req)
+	r.Post("/app-workspaces/{id}/snapshot", workspaceBodyCall(a, http.StatusAccepted, false, func(ctx context.Context, id string, req dto.AppWorkspaceSnapshotRequest) (any, error) {
+		return a.d.Apps.SnapshotWorkspace(ctx, "", id, req)
 	}))
-	r.Get("/app-workspaces/{id}/stats", a.workspaceCall(func(s AppWorkspacesService, r *http.Request, id string) (any, error) {
-		return s.WorkspaceStats(r.Context(), "", id)
+	r.Get("/app-workspaces/{id}/stats", a.workspaceCall(func(r *http.Request, id string) (any, error) {
+		return a.d.Apps.WorkspaceStats(r.Context(), "", id)
 	}))
 	r.Get("/app-workspaces/{id}/logs", a.appWorkspaceLogs) // SSE
 	r.With(sessionOnly).Post("/app-workspaces/{id}/ports/{name}/open", a.openAppWorkspacePort)
@@ -81,17 +81,18 @@ func (a *apiHandlers) workspaceRoutes(r chi.Router) {
 	r.Get("/app-workspaces/{id}/tunnel/{name}", a.appWorkspaceTunnel)
 }
 
-// workspaces is the workspace service, or false (answered 503).
-func (a *apiHandlers) workspaces(w http.ResponseWriter) (AppWorkspacesService, bool) {
+// workspaces reports whether the apps service is there for workspaces,
+// and answers 503 when it is not. Callers call a.d.Apps' methods
+// themselves, so each is judged on its own (deps_sessions.go).
+func (a *apiHandlers) workspaces(w http.ResponseWriter) bool {
 	if !a.appsReady(w) {
-		return nil, false
+		return false
 	}
-	s, ok := a.d.Apps.(AppWorkspacesService)
-	if !ok {
+	if a.d.Apps == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "workspaces are not available on this server", nil)
-		return nil, false
+		return false
 	}
-	return s, true
+	return true
 }
 
 // workspaceBodyLimit bounds a workspace request body.
@@ -100,9 +101,9 @@ const workspaceBodyLimit = 256 << 10
 // workspaceBodyCall decodes the request body into a T (optional: an empty
 // body is the zero T) and calls fn with it.
 func workspaceBodyCall[T any](a *apiHandlers, status int, optional bool,
-	fn func(s AppWorkspacesService, ctx context.Context, id string, req T) (any, error)) http.HandlerFunc {
+	fn func(ctx context.Context, id string, req T) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		s, ok := a.workspaces(w)
+		ok := a.workspaces(w)
 		if !ok {
 			return
 		}
@@ -110,7 +111,7 @@ func workspaceBodyCall[T any](a *apiHandlers, status int, optional bool,
 		if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: workspaceBodyLimit, Optional: optional}) {
 			return
 		}
-		out, err := fn(s, r.Context(), chi.URLParam(r, "id"), req)
+		out, err := fn(r.Context(), chi.URLParam(r, "id"), req)
 		if err != nil {
 			writeWorkspaceErr(w, err)
 			return
@@ -119,7 +120,7 @@ func workspaceBodyCall[T any](a *apiHandlers, status int, optional bool,
 	}
 }
 
-type workspaceFn func(s AppWorkspacesService, r *http.Request, id string) (any, error)
+type workspaceFn func(r *http.Request, id string) (any, error)
 
 func (a *apiHandlers) workspaceCall(fn workspaceFn) http.HandlerFunc {
 	return a.workspaceCallStatus(http.StatusOK, fn)
@@ -127,11 +128,11 @@ func (a *apiHandlers) workspaceCall(fn workspaceFn) http.HandlerFunc {
 
 func (a *apiHandlers) workspaceCallStatus(status int, fn workspaceFn) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		s, ok := a.workspaces(w)
+		ok := a.workspaces(w)
 		if !ok {
 			return
 		}
-		out, err := fn(s, r, chi.URLParam(r, "id"))
+		out, err := fn(r, chi.URLParam(r, "id"))
 		if err != nil {
 			writeWorkspaceErr(w, err)
 			return
@@ -156,11 +157,11 @@ func writeWorkspaceErr(w http.ResponseWriter, err error) {
 }
 
 func (a *apiHandlers) listAppWorkspaces(w http.ResponseWriter, r *http.Request) {
-	s, ok := a.workspaces(w)
+	ok := a.workspaces(w)
 	if !ok {
 		return
 	}
-	out, err := s.Workspaces(r.Context(), chi.URLParam(r, "id"))
+	out, err := a.d.Apps.Workspaces(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeWorkspaceErr(w, err)
 		return
@@ -169,11 +170,11 @@ func (a *apiHandlers) listAppWorkspaces(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *apiHandlers) deleteAppWorkspace(w http.ResponseWriter, r *http.Request) {
-	s, ok := a.workspaces(w)
+	ok := a.workspaces(w)
 	if !ok {
 		return
 	}
-	if err := s.DeleteWorkspace(r.Context(), "", chi.URLParam(r, "id")); err != nil {
+	if err := a.d.Apps.DeleteWorkspace(r.Context(), "", chi.URLParam(r, "id")); err != nil {
 		writeWorkspaceErr(w, err)
 		return
 	}
@@ -184,7 +185,7 @@ func (a *apiHandlers) deleteAppWorkspace(w http.ResponseWriter, r *http.Request)
 // workspace on its entry port, for the signed-in session (like an
 // instance's ticket).
 func (a *apiHandlers) openAppWorkspacePort(w http.ResponseWriter, r *http.Request) {
-	s, ok := a.workspaces(w)
+	ok := a.workspaces(w)
 	if !ok {
 		return
 	}
@@ -193,7 +194,7 @@ func (a *apiHandlers) openAppWorkspacePort(w http.ResponseWriter, r *http.Reques
 		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 		return
 	}
-	out, err := s.WorkspacePortTicket(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "name"), a.managementRequestOrigin(r),
+	out, err := a.d.Apps.WorkspacePortTicket(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "name"), a.managementRequestOrigin(r),
 		claims.SessionID, claims.UserID)
 	if err != nil {
 		writeWorkspaceErr(w, err)
@@ -207,14 +208,14 @@ func (a *apiHandlers) openAppWorkspacePort(w http.ResponseWriter, r *http.Reques
 // container: the container is the workspace's own, resolved here, never
 // one the request names.
 func (a *apiHandlers) appWorkspaceTerminal(w http.ResponseWriter, r *http.Request) {
-	s, ok := a.workspaces(w)
+	ok := a.workspaces(w)
 	if !ok {
 		return
 	}
 	if refuseReadToken(w, r) {
 		return
 	}
-	nodeUUID, container, err := s.WorkspaceTerminalTarget("", chi.URLParam(r, "id"))
+	nodeUUID, container, err := a.d.Apps.WorkspaceTerminalTarget("", chi.URLParam(r, "id"))
 	if err != nil {
 		writeWorkspaceErr(w, err)
 		return
@@ -226,7 +227,7 @@ func (a *apiHandlers) appWorkspaceTerminal(w http.ResponseWriter, r *http.Reques
 // for an administrator (a session, or an administrator's read-write
 // platform API token: the `gpuworks workspace proxy` command).
 func (a *apiHandlers) appWorkspaceTunnel(w http.ResponseWriter, r *http.Request) {
-	s, ok := a.workspaces(w)
+	ok := a.workspaces(w)
 	if !ok {
 		return
 	}
@@ -239,7 +240,7 @@ func (a *apiHandlers) appWorkspaceTunnel(w http.ResponseWriter, r *http.Request)
 		writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token cannot open a workspace's tunnel", map[string]any{"scope": id.token.Scope})
 		return
 	}
-	if err := s.ServeWorkspaceTunnel(w, r, id.claims, chi.URLParam(r, "id"), chi.URLParam(r, "name")); err != nil {
+	if err := a.d.Apps.ServeWorkspaceTunnel(w, r, id.claims, chi.URLParam(r, "id"), chi.URLParam(r, "name")); err != nil {
 		writeWorkspaceErr(w, err)
 	}
 }
@@ -259,12 +260,12 @@ func refuseReadToken(w http.ResponseWriter, r *http.Request) bool {
 // appWorkspaceLogs streams a workspace container's logs over SSE, as an
 // instance's are: the last 200 lines, then what follows.
 func (a *apiHandlers) appWorkspaceLogs(w http.ResponseWriter, r *http.Request) {
-	s, ok := a.workspaces(w)
+	ok := a.workspaces(w)
 	if !ok {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	nodeUUID, err := s.WorkspaceNode(r.Context(), "", id)
+	nodeUUID, err := a.d.Apps.WorkspaceNode(r.Context(), "", id)
 	if err != nil {
 		writeWorkspaceErr(w, err)
 		return

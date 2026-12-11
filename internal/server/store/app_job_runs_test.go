@@ -138,9 +138,9 @@ func claimReason(err error) string {
 // idle again.
 func TestCreateAppJobRunClaimsOnlyIdleCards(t *testing.T) {
 	st, a, _, inst := jobsStore(t)
-	awake := Instance{UUID: "i-awake", NodeID: a.ID, State: proto.InstRunning, GPUIndexes: "[0]"}
-	asleep := Instance{UUID: "i-asleep", NodeID: a.ID, State: proto.InstRunning, SleepLevel: 1, GPUIndexes: "[1]"}
-	failed := Instance{UUID: "i-failed", NodeID: a.ID, State: proto.InstFailed, GPUIndexes: "[2]"}
+	awake := Instance{TenantID: DefaultTenantID, UUID: "i-awake", NodeID: a.ID, State: proto.InstRunning, GPUIndexes: "[0]"}
+	asleep := Instance{TenantID: DefaultTenantID, UUID: "i-asleep", NodeID: a.ID, State: proto.InstRunning, SleepLevel: 1, GPUIndexes: "[1]"}
+	failed := Instance{TenantID: DefaultTenantID, UUID: "i-failed", NodeID: a.ID, State: proto.InstFailed, GPUIndexes: "[2]"}
 	for _, in := range []*Instance{&awake, &asleep, &failed} {
 		if err := st.db.Create(in).Error; err != nil {
 			t.Fatal(err)
@@ -228,16 +228,20 @@ func TestInstanceCreationRefusesACardAJobRunHolds(t *testing.T) {
 	if _, err := st.CreateAppJobRun(newRun("jobrun-000000000001", inst, a.ID, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateInstance(&Instance{UUID: "i-1", NodeID: a.ID, GPUIndexes: "[1,2]"}); !errors.Is(err, ErrCardHeldByJobRun) {
+	dep, err := st.CreateDeployment(&Deployment{Name: "beside", ServedName: "beside", NodeID: a.ID, State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&Instance{TenantID: DefaultTenantID, DeploymentID: dep.ID, UUID: "i-1", NodeID: a.ID, GPUIndexes: "[1,2]"}); !errors.Is(err, ErrCardHeldByJobRun) {
 		t.Fatalf("instance on a held card: %v", err)
 	}
-	if _, err := st.CreateInstance(&Instance{UUID: "i-2", NodeID: a.ID, GPUIndexes: "[2]"}); err != nil {
+	if _, err := st.CreateInstance(&Instance{TenantID: DefaultTenantID, DeploymentID: dep.ID, UUID: "i-2", NodeID: a.ID, GPUIndexes: "[2]"}); err != nil {
 		t.Fatalf("instance on a free card: %v", err)
 	}
 	if wrote, err := st.EndAppJobRun("jobrun-000000000001", proto.AppJobFailed, proto.ErrorAppJobNodeLost, "gone"); err != nil || !wrote {
 		t.Fatalf("end = %v %v", wrote, err)
 	}
-	if _, err := st.CreateInstance(&Instance{UUID: "i-3", NodeID: a.ID, GPUIndexes: "[1]"}); err != nil {
+	if _, err := st.CreateInstance(&Instance{TenantID: DefaultTenantID, DeploymentID: dep.ID, UUID: "i-3", NodeID: a.ID, GPUIndexes: "[1]"}); err != nil {
 		t.Fatalf("instance on a released card: %v", err)
 	}
 	run, err := st.AppJobRunByID("jobrun-000000000001")

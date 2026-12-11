@@ -48,7 +48,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	// it holds any, unless forced; a forced delete records their loss once
 	// the node is gone (below). App instances keep it too; the deletion's
 	// transaction refuses them (ErrNodeHasAppInstances).
-	workspaces, _ := a.d.Apps.(AppWorkspacesService)
+	workspaces := a.d.Apps
 	if workspaces != nil && !force {
 		if err := workspaces.RefuseNodeWithWorkspaces(r.Context(), node.UUID); err != nil {
 			writeWorkspaceErr(w, err)

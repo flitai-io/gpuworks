@@ -22,6 +22,15 @@ import (
 // AppsService is apps as the management API sees it, in DTOs. Errors are
 // product errors (messages.ErrorApp*).
 type AppsService interface {
+	// The parts each route group calls, declared beside their routes; one
+	// interface so that every method is classified on its own toward the
+	// agent sessions (deps_sessions.go), never the service as a whole.
+	AppJobRunCounter
+	AppJobRunLister
+	AppPlacementService
+	AppInstanceLogsService
+	AppJobsService
+	AppWorkspacesService
 	Catalog(ctx context.Context) ([]dto.AppCatalogEntry, error)
 	// Import installs or replaces an app; a file with problems installs
 	// nothing and returns them.
@@ -216,12 +225,11 @@ func (a *apiHandlers) setAppGrants(w http.ResponseWriter, r *http.Request) {
 	result, problems, err := a.d.Apps.SetGrants(r.Context(), chi.URLParam(r, "name"), req.Grants)
 	if err == nil && len(problems) == 0 && req.StorageMounts != nil {
 		// Storage mount grants change with the other permissions (ADR 0150).
-		ws, ok := a.d.Apps.(AppWorkspacesService)
-		if !ok {
+		if a.d.Apps == nil {
 			writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "workspaces are not available on this server", nil)
 			return
 		}
-		mounts, mountsErr := ws.SetStorageMountGrants(r.Context(), chi.URLParam(r, "name"), *req.StorageMounts)
+		mounts, mountsErr := a.d.Apps.SetStorageMountGrants(r.Context(), chi.URLParam(r, "name"), *req.StorageMounts)
 		if mountsErr != nil {
 			writeWorkspaceErr(w, mountsErr)
 			return
@@ -316,12 +324,12 @@ func (a *apiHandlers) getAppInstance(w http.ResponseWriter, r *http.Request) {
 }
 
 // appAction runs a lifecycle action and answers 204.
-func (a *apiHandlers) appAction(action func(AppsService, context.Context, string) error) http.HandlerFunc {
+func (a *apiHandlers) appAction(action func(context.Context, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.appsReady(w) {
 			return
 		}
-		if err := action(a.d.Apps, r.Context(), chi.URLParam(r, "id")); err != nil {
+		if err := action(r.Context(), chi.URLParam(r, "id")); err != nil {
 			writeAppErr(w, err)
 			return
 		}
@@ -414,10 +422,13 @@ func (a *apiHandlers) appPath(w http.ResponseWriter, r *http.Request) {
 // which would otherwise answer every /app/ path with the console. The
 // methods a web page uses; CONNECT and TRACE are not passed to an app.
 func (a *apiHandlers) appPathRoutes(r chi.Router) {
-	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
-		http.MethodPatch, http.MethodDelete, http.MethodOptions} {
-		r.Method(method, "/app/*", http.HandlerFunc(a.appPath))
-	}
+	r.Get("/app/*", a.appPath)
+	r.Head("/app/*", a.appPath)
+	r.Post("/app/*", a.appPath)
+	r.Put("/app/*", a.appPath)
+	r.Patch("/app/*", a.appPath)
+	r.Delete("/app/*", a.appPath)
+	r.Options("/app/*", a.appPath)
 }
 
 // appRoutes registers the apps routes, administrators only.
@@ -432,10 +443,10 @@ func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Get("/app-instances", a.listAppInstances)
 	r.Post("/app-instances", a.createAppInstance)
 	r.Get("/app-instances/{id}", a.getAppInstance)
-	r.Delete("/app-instances/{id}", a.appAction(AppsService.Delete))
-	r.Post("/app-instances/{id}/start", a.appAction(AppsService.Start))
-	r.Post("/app-instances/{id}/stop", a.appAction(AppsService.Stop))
-	r.Post("/app-instances/{id}/restart", a.appAction(AppsService.Restart))
+	r.Delete("/app-instances/{id}", a.appAction(func(ctx context.Context, id string) error { return a.d.Apps.Delete(ctx, id) }))
+	r.Post("/app-instances/{id}/start", a.appAction(func(ctx context.Context, id string) error { return a.d.Apps.Start(ctx, id) }))
+	r.Post("/app-instances/{id}/stop", a.appAction(func(ctx context.Context, id string) error { return a.d.Apps.Stop(ctx, id) }))
+	r.Post("/app-instances/{id}/restart", a.appAction(func(ctx context.Context, id string) error { return a.d.Apps.Restart(ctx, id) }))
 	r.Post("/app-instances/{id}/gateway-key/reveal", a.revealAppKey)
 	r.Post("/app-instances/{id}/gateway-key/reset", a.resetAppKey)
 	r.Get("/app-instances/{id}/logs", a.appInstanceLogs) // SSE

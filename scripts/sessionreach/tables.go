@@ -22,8 +22,8 @@ const (
 	inventoryConst  = "fullRouteInventory"  // the route inventory (router_inventory_test.go)
 	depsType        = "Deps"
 	handlersType    = "apiHandlers"
-	routerField     = "mux" // the router itself, kept for the assistant's in-process reads
-	routerEntry     = "routerAt"
+	routerField     = "mux"       // the router itself, kept for the assistant's in-process reads
+	routerEntry     = "newRouter" // the router's construction (Router, routerAt and RouterWithAppInference call it)
 	tunnelerType    = "Tunneler"
 	proxyType       = "Proxy"
 	classControl    = "control_plane"

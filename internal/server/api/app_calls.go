@@ -24,9 +24,15 @@ const appCallsPrefix = "/api/v1/apps"
 func (a *apiHandlers) appCallRoutes(r chi.Router) {
 	r.Use(a.managementAuth, tokensWithinScope)
 	r.Get("/apps", a.appCall)
-	for _, method := range appCallMethods {
-		r.Method(method, "/apps/*", http.HandlerFunc(a.appCall))
-	}
+	// One registration per method of appCallMethods, written out so the
+	// route checks read each one (scripts/sessionreach).
+	r.Get("/apps/*", a.appCall)
+	r.Head("/apps/*", a.appCall)
+	r.Post("/apps/*", a.appCall)
+	r.Put("/apps/*", a.appCall)
+	r.Patch("/apps/*", a.appCall)
+	r.Delete("/apps/*", a.appCall)
+	r.Options("/apps/*", a.appCall)
 }
 
 // appCallMethods are the methods an app's API may declare

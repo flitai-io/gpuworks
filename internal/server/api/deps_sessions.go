@@ -37,46 +37,76 @@ const (
 // A new field or method fails TestEveryDepsMemberIsClassified until it is
 // classified here.
 var depsMemberGroups = map[string]memberGroup{
-	"Apps.AddRepository":         memberNone, // reads the repository over the outbound client, not a node
-	"Apps.ApplyRepositoryBundle": memberNone,
-	"Apps.Available":             memberNone,
-	"Apps.Catalog":               memberNone,
-	"Apps.Create":                memberRead, // places the instance on an online node that runs apps
-	"Apps.Delete":                memberNone, // the leader sends the removal to the node
-	"Apps.DeleteApp":             memberNone,
-	"Apps.DeleteRepository":      memberNone,
-	"Apps.Get":                   memberRead, // the instance with its node's state
-	"Apps.Import":                memberNone,
-	"Apps.Install":               memberNone,
-	"Apps.List":                  memberRead, // the instances with their nodes' state
-	"Apps.OpenPage":              memberRead, // the entry of an instance on an online node
-	"Apps.Preview":               memberNone,
-	"Apps.RefreshRepository":     memberNone,
-	"Apps.Repositories":          memberNone,
-	"Apps.ResetKey":              memberNone,
-	"Apps.Restart":               memberNone, // a new generation the leader sends
-	"Apps.RevealKey":             memberNone,
-	"Apps.Rollback":              memberNone,
-	"Apps.ServeAppCall":          memberCall, // tunnels to the app on its node
-	"Apps.ServeAppPath":          memberCall, // tunnels to the app on its node
-	"Apps.SetGrants":             memberNone,
-	"Apps.Start":                 memberNone, // the desired state the leader sends
-	"Apps.Stop":                  memberNone, // the desired state the leader sends
-	"Apps.Ticket":                memberNone,
-	"Apps.Versions":              memberNone,
-	"NodeStreams.OpenAppJobLogs": memberCall, // a stream to the node of the run or instance
-	"Tasks.List":                 memberRead, // the owners' rows with what the agents report (progress)
-	"Tasks.NodeOccupants":        memberRead, // the node's occupants as its agent reports them
-	"AI.Ask":                     memberCall,
-	"AI.AskStream":               memberCall,
-	"AI.Available":               memberNone,
-	"AI.InstanceFindings":        memberNone,
-	"AI.ModelFit":                memberNone,
-	"AI.ToolEnv":                 memberCall,
-	"AISecretbox.Decrypt":        memberNone,
-	"AISecretbox.Encrypt":        memberNone,
-	"AgentConnect":               memberCall, // hub.ServeWS: the agent's session itself
-	"AgentUpgrades.Errors":       memberRead, // the hub's record of each node's last upgrade error
+	"Apps.CancelJobRun":                        memberNone,
+	"Apps.CancelJobRunGroup":                   memberNone,
+	"Apps.CreateJobRun":                        memberCall, // sends the run to its nodes at once (pushJobRun)
+	"Apps.DeleteJobRun":                        memberCall, // removes the run's containers on its nodes
+	"Apps.DeleteWorkspace":                     memberRead,
+	"Apps.JobOptionsForModels":                 memberRead,
+	"Apps.JobRun":                              memberRead,
+	"Apps.JobRunGroup":                         memberRead,
+	"Apps.JobRunNodeUUID":                      memberNone,
+	"Apps.JobRuns":                             memberRead,
+	"Apps.ListJobRuns":                         memberRead,
+	"Apps.NodeJobResults":                      memberNone,
+	"Apps.NodeUUID":                            memberNone,
+	"Apps.NodeWorkspacesLost":                  memberNone,
+	"Apps.PatchWorkspace":                      memberRead,
+	"Apps.Placement":                           memberRead,
+	"Apps.RefuseNodeWithWorkspaces":            memberNone,
+	"Apps.RestartWorkspace":                    memberRead,
+	"Apps.ServeWorkspaceTunnel":                memberCall, // carries a port of the workspace over the hub's tunnel
+	"Apps.SetStorageMountGrants":               memberNone,
+	"Apps.SnapshotWorkspace":                   memberRead,
+	"Apps.StartWorkspace":                      memberRead,
+	"Apps.StopWorkspace":                       memberRead,
+	"Apps.Workspace":                           memberRead,
+	"Apps.WorkspaceNode":                       memberNone,
+	"Apps.WorkspacePortTicket":                 memberRead,
+	"Apps.WorkspaceStats":                      memberRead,
+	"Apps.WorkspaceTerminalTarget":             memberRead,
+	"Apps.Workspaces":                          memberRead,
+	"Apps.AddRepository":                       memberNone, // reads the repository over the outbound client, not a node
+	"Apps.ApplyRepositoryBundle":               memberNone,
+	"Apps.Available":                           memberNone,
+	"Apps.Catalog":                             memberNone,
+	"Apps.CountActiveJobRuns":                  memberNone,
+	"Apps.Create":                              memberRead, // places the instance on an online node that runs apps
+	"Apps.Delete":                              memberCall, // removes the instance's ended runs' containers on their nodes
+	"Apps.DeleteApp":                           memberNone,
+	"Apps.DeleteRepository":                    memberNone,
+	"Apps.Get":                                 memberRead, // the instance with its node's state
+	"Apps.Import":                              memberNone,
+	"Apps.Install":                             memberNone,
+	"Apps.List":                                memberRead, // the instances with their nodes' state
+	"Apps.OpenPage":                            memberRead, // the entry of an instance on an online node
+	"Apps.Preview":                             memberNone,
+	"Apps.RefreshRepository":                   memberNone,
+	"Apps.Repositories":                        memberNone,
+	"Apps.ResetKey":                            memberNone,
+	"Apps.Restart":                             memberNone, // a new generation the leader sends
+	"Apps.RevealKey":                           memberNone,
+	"Apps.Rollback":                            memberNone,
+	"Apps.ServeAppCall":                        memberCall, // tunnels to the app on its node
+	"Apps.ServeAppPath":                        memberCall, // tunnels to the app on its node
+	"Apps.SetGrants":                           memberNone,
+	"Apps.Start":                               memberNone, // the desired state the leader sends
+	"Apps.Stop":                                memberNone, // the desired state the leader sends
+	"Apps.Ticket":                              memberNone,
+	"Apps.Versions":                            memberNone,
+	"NodeStreams.OpenAppJobLogs":               memberCall, // a stream to the node of the run or instance
+	"Tasks.List":                               memberRead, // the owners' rows with what the agents report (progress)
+	"Tasks.NodeOccupants":                      memberRead, // the node's occupants as its agent reports them
+	"AI.Ask":                                   memberCall,
+	"AI.AskStream":                             memberCall,
+	"AI.Available":                             memberNone,
+	"AI.InstanceFindings":                      memberNone,
+	"AI.ModelFit":                              memberNone,
+	"AI.ToolEnv":                               memberCall,
+	"AISecretbox.Decrypt":                      memberNone,
+	"AISecretbox.Encrypt":                      memberNone,
+	"AgentConnect":                             memberCall, // hub.ServeWS: the agent's session itself
+	"AgentUpgrades.Errors":                     memberRead, // the hub's record of each node's last upgrade error
 	"AgentUpgrades.Service.BeginServerUpgrade": memberNone, // holds new agent upgrades while the server upgrades
 	"AgentUpgrades.Service.ContinuePreview":    memberRead,
 	"AgentUpgrades.Service.Create":             memberRead,

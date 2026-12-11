@@ -61,6 +61,7 @@ func TestEveryHubFieldIsClassified(t *testing.T) {
 		"usage":                     "counters",
 		"sessionWork":               "the session goroutines",
 		"livenessTimer":             "a test seam",
+		"apps":                      "the apps' reports keyed by instance, run and workspace, not by node: a queued report goes when written, a pull's progress when its instance reports another state or is deleted (apps.go)",
 	}
 	seen := map[string]bool{}
 	ty := reflect.TypeOf(Hub{})

@@ -134,7 +134,7 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 		// MCP serves read-only tools, so a read token may POST to it.
 		r.With(a.managementAuth).Post("/mcp", a.mcp)
 		// The APIs apps declare, for administrators and tools (app_calls.go).
-		r.Group(a.appCallRoutes)
+		r.Group(func(r chi.Router) { a.appCallRoutes(r) })
 		r.Group(func(r chi.Router) {
 			r.Use(a.managementAuth, tokensWithinScope)
 			r.Use(compressJSON)
@@ -219,8 +219,8 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 			r.Post("/nodes/{uuid}/connection-diagnostics", a.nodeConnectionDiagnostics)
 			r.Post("/nodes/{uuid}/token/regenerate", a.regenerateNodeToken)
 			r.Delete("/nodes/{uuid}", a.deleteNode)
-			r.Get("/events", a.events) // SSE stream of change events
-			r.Group(a.appRoutes)       // apps and their instances (apps.go)
+			r.Get("/events", a.events)                     // SSE stream of change events
+			r.Group(func(r chi.Router) { a.appRoutes(r) }) // apps and their instances (apps.go)
 
 			// Models.
 			r.Get("/models", a.listModels)

@@ -110,7 +110,7 @@ func TestAnAppWithOnlyJobsGetsADataOnlyInstance(t *testing.T) {
 // the instance's data with its idle cards, or why it cannot take a run.
 func TestJobOptionsListIdleCardsAndWhyANodeCannot(t *testing.T) {
 	r, inst, _ := burnRig(t)
-	busy := store.Instance{UUID: "i-busy", NodeID: r.a.ID, State: proto.InstRunning, GPUIndexes: "[1]"}
+	busy := store.Instance{TenantID: store.DefaultTenantID, UUID: "i-busy", NodeID: r.a.ID, State: proto.InstRunning, GPUIndexes: "[1]"}
 	if err := r.st.DB().Create(&busy).Error; err != nil {
 		t.Fatal(err)
 	}

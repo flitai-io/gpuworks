@@ -79,7 +79,7 @@ func tcOwners() []tcOwner {
 			ended: []string{"completed", "failed", "expired", "cancelled"},
 			id:    func(n int) string { return fmt.Sprintf("batch_%012d", n) },
 			insert: func(t *testing.T, st *Store, r tcRow) {
-				tcCreate(t, st, &Batch{ID: fmt.Sprintf("batch_%012d", r.n), UserID: r.user, Endpoint: "/v1/chat/completions", InputFileID: "file-in",
+				tcCreate(t, st, &Batch{TenantID: DefaultTenantID, ID: fmt.Sprintf("batch_%012d", r.n), UserID: r.user, Endpoint: "/v1/chat/completions", InputFileID: "file-in",
 					CompletionWindow: "24h", Status: r.state, CreatedAt: r.at, ExpiresAt: r.at.Add(24 * time.Hour)})
 			},
 			read: func(st *Store, w taskrow.Window) ([]string, error) {
@@ -91,7 +91,7 @@ func tcOwners() []tcOwner {
 			name: "benchmark runs", active: []string{"pending", "running"}, ended: []string{"done", "failed", "canceled"},
 			id: tcNumeric,
 			insert: func(t *testing.T, st *Store, r tcRow) {
-				tcCreate(t, st, &BenchmarkRun{ID: uint(r.n), Name: fmt.Sprintf("run %d", r.n), State: r.state, CreatedAt: r.at, UpdatedAt: r.at})
+				tcCreate(t, st, &BenchmarkRun{TenantID: DefaultTenantID, ID: uint(r.n), Name: fmt.Sprintf("run %d", r.n), State: r.state, CreatedAt: r.at, UpdatedAt: r.at})
 			},
 			read: func(st *Store, w taskrow.Window) ([]string, error) {
 				rows, err := st.BenchmarkTasksAcrossTenants(w, "")

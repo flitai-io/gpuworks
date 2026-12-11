@@ -28,13 +28,12 @@ func (a *apiHandlers) appInstanceLogs(w http.ResponseWriter, r *http.Request) {
 	if !a.appsReady(w) {
 		return
 	}
-	logs, ok := a.d.Apps.(AppInstanceLogsService)
-	if !ok {
+	if a.d.Apps == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "instance logs are not available on this server", nil)
 		return
 	}
 	id := chi.URLParam(r, "id")
-	nodeUUID, err := logs.NodeUUID(r.Context(), id)
+	nodeUUID, err := a.d.Apps.NodeUUID(r.Context(), id)
 	if err != nil {
 		writeAppErr(w, err)
 		return

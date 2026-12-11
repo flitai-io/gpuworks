@@ -83,13 +83,13 @@ func TestAppPlatformInferenceReads(t *testing.T) {
 	const inst = "app-0123456789ab"
 	var ids []uint
 	for i, state := range []DeploymentState{DeployActive, DeployStopped, DeployDeleting} {
-		d, err := st.CreateDeployment(&Deployment{Name: string(rune('a' + i)), ServedName: string(rune('a' + i)), State: state, AppInstanceID: inst})
+		d, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, Name: string(rune('a' + i)), ServedName: string(rune('a' + i)), State: state, AppInstanceID: inst})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, d.ID)
 	}
-	if _, err := st.CreateDeployment(&Deployment{Name: "console", ServedName: "console", State: DeployActive}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, Name: "console", ServedName: "console", State: DeployActive}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.AppInstanceDeploymentIDs(inst, 2)
@@ -100,7 +100,7 @@ func TestAppPlatformInferenceReads(t *testing.T) {
 		t.Fatalf("count = %d %v", n, err)
 	}
 	for _, state := range []string{"running", "done", "failed", "canceled", "pending"} {
-		if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: state, State: state, AppInstanceID: inst}, BenchmarkConflictStart); err != nil {
+		if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{TenantID: DefaultTenantID, Name: state, State: state, AppInstanceID: inst}, BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}

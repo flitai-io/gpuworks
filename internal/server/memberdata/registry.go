@@ -277,6 +277,8 @@ var registry = []Path{
 		Reason: "agent binaries unpacked from the executable's embedded pack, by manifest digest"},
 	{Name: "agent-upgrades/", Kind: KindDerivable,
 		Reason: "sealed upgrade artifacts, sealed again from the manifest by a new leader (ADR 0090 decision 10)"},
+	{Name: "app-indexes/", Kind: KindDerivable,
+		Reason: "the verified index bundles of the app repositories, fetched again from each repository when it is refreshed; an offline bundle uploaded to one member is uploaded again where it is needed (apprepo.Cache)"},
 
 	// The plugin directory.
 	{Name: "plugins/", Kind: KindMemberLocalByDesign,

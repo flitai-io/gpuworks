@@ -71,17 +71,18 @@ type fieldProblems interface {
 	FieldProblems() []dto.AppProblem
 }
 
-// appJobs is the apps service's job runs, or a 503 when there are none.
-func (a *apiHandlers) appJobs(w http.ResponseWriter) (AppJobsService, bool) {
+// appJobs reports whether the apps service is there for job runs, and
+// answers 503 when it is not. Callers call a.d.Apps' methods themselves, so
+// each is judged on its own toward the agent sessions (deps_sessions.go).
+func (a *apiHandlers) appJobs(w http.ResponseWriter) bool {
 	if !a.appsReady(w) {
-		return nil, false
+		return false
 	}
-	jobs, ok := a.d.Apps.(AppJobsService)
-	if !ok {
+	if a.d.Apps == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "job runs are not available on this server", nil)
-		return nil, false
+		return false
 	}
-	return jobs, true
+	return true
 }
 
 func writeAppJobErr(w http.ResponseWriter, err error) {
@@ -101,7 +102,7 @@ func writeAppJobErr(w http.ResponseWriter, err error) {
 }
 
 func (a *apiHandlers) appJobOptions(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
@@ -110,7 +111,7 @@ func (a *apiHandlers) appJobOptions(w http.ResponseWriter, r *http.Request) {
 		writeFieldInvalid(w, "job", "is required")
 		return
 	}
-	out, err := jobs.JobOptionsForModels(r.Context(), chi.URLParam(r, "id"), job, r.URL.Query()["model"])
+	out, err := a.d.Apps.JobOptionsForModels(r.Context(), chi.URLParam(r, "id"), job, r.URL.Query()["model"])
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -119,7 +120,7 @@ func (a *apiHandlers) appJobOptions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) createAppJobRun(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
@@ -132,7 +133,7 @@ func (a *apiHandlers) createAppJobRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claims, _ := a.claimsFromRequest(r)
-	run, err := jobs.CreateJobRun(r.Context(), chi.URLParam(r, "id"), req, claims.UserID)
+	run, err := a.d.Apps.CreateJobRun(r.Context(), chi.URLParam(r, "id"), req, claims.UserID)
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -144,7 +145,7 @@ func (a *apiHandlers) createAppJobRun(w http.ResponseWriter, r *http.Request) {
 // default 50), ?before=<run id> for the page after that run, ?group= for
 // one run group and ?state= (repeated or comma-separated) for some states.
 func (a *apiHandlers) listAppJobRuns(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
@@ -152,7 +153,7 @@ func (a *apiHandlers) listAppJobRuns(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	runs, err := jobs.JobRuns(r.Context(), chi.URLParam(r, "id"), q)
+	runs, err := a.d.Apps.JobRuns(r.Context(), chi.URLParam(r, "id"), q)
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -164,11 +165,11 @@ func (a *apiHandlers) listAppJobRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) getAppJobRun(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
-	run, err := jobs.JobRun(r.Context(), chi.URLParam(r, "id"))
+	run, err := a.d.Apps.JobRun(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -177,11 +178,11 @@ func (a *apiHandlers) getAppJobRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) cancelAppJobRun(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
-	run, err := jobs.CancelJobRun(r.Context(), chi.URLParam(r, "id"))
+	run, err := a.d.Apps.CancelJobRun(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -190,11 +191,11 @@ func (a *apiHandlers) cancelAppJobRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) deleteAppJobRun(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
-	if err := jobs.DeleteJobRun(r.Context(), chi.URLParam(r, "id")); err != nil {
+	if err := a.d.Apps.DeleteJobRun(r.Context(), chi.URLParam(r, "id")); err != nil {
 		writeAppJobErr(w, err)
 		return
 	}
@@ -208,7 +209,7 @@ func (a *apiHandlers) deleteAppJobRun(w http.ResponseWriter, r *http.Request) {
 // last 200 lines, then what follows until the container exits. The
 // container, and with it the logs, is kept until the run is deleted.
 func (a *apiHandlers) appJobRunLogs(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
@@ -222,7 +223,7 @@ func (a *apiHandlers) appJobRunLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		rank = n
 	}
-	nodeUUID, err := jobs.JobRunNodeUUID(r.Context(), id, rank)
+	nodeUUID, err := a.d.Apps.JobRunNodeUUID(r.Context(), id, rank)
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -282,11 +283,11 @@ func (a *apiHandlers) streamAppLogs(w http.ResponseWriter, r *http.Request, node
 
 // getAppJobRunGroup summarizes one run group of an instance.
 func (a *apiHandlers) getAppJobRunGroup(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
-	out, err := jobs.JobRunGroup(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "group"))
+	out, err := a.d.Apps.JobRunGroup(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "group"))
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -296,11 +297,11 @@ func (a *apiHandlers) getAppJobRunGroup(w http.ResponseWriter, r *http.Request) 
 
 // cancelAppJobRunGroup asks every run of a group that has not ended to end.
 func (a *apiHandlers) cancelAppJobRunGroup(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
-	out, err := jobs.CancelJobRunGroup(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "group"))
+	out, err := a.d.Apps.CancelJobRunGroup(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "group"))
 	if err != nil {
 		writeAppJobErr(w, err)
 		return
@@ -312,7 +313,7 @@ func (a *apiHandlers) cancelAppJobRunGroup(w http.ResponseWriter, r *http.Reques
 // about each card of the node, across apps (?limit=, 1-2000: how many of
 // the newest checks are read; default 500).
 func (a *apiHandlers) nodeJobResults(w http.ResponseWriter, r *http.Request) {
-	jobs, ok := a.appJobs(w)
+	ok := a.appJobs(w)
 	if !ok {
 		return
 	}
@@ -325,7 +326,7 @@ func (a *apiHandlers) nodeJobResults(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	out, err := jobs.NodeJobResults(r.Context(), chi.URLParam(r, "uuid"), limit)
+	out, err := a.d.Apps.NodeJobResults(r.Context(), chi.URLParam(r, "uuid"), limit)
 	if err != nil {
 		writeAppJobErr(w, err)
 		return

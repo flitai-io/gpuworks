@@ -23,8 +23,7 @@ func (a *apiHandlers) appPlacement(w http.ResponseWriter, r *http.Request) {
 	if !a.appsReady(w) {
 		return
 	}
-	svc, ok := a.d.Apps.(AppPlacementService)
-	if !ok {
+	if a.d.Apps == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "app placement is not available on this server", nil)
 		return
 	}
@@ -37,7 +36,7 @@ func (a *apiHandlers) appPlacement(w http.ResponseWriter, r *http.Request) {
 		}
 		storageID = uint(n)
 	}
-	out, err := svc.Placement(r.Context(), chi.URLParam(r, "name"), storageID)
+	out, err := a.d.Apps.Placement(r.Context(), chi.URLParam(r, "name"), storageID)
 	if err != nil {
 		writeAppErr(w, err)
 		return

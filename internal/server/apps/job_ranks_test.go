@@ -343,7 +343,7 @@ func TestARunWhoseRanksDoNotAllStartTimesOut(t *testing.T) {
 // its code and nothing claimed.
 func TestRanksAreChecked(t *testing.T) {
 	r, inst := collectiveRig(t)
-	busy := store.Instance{UUID: "i-busy", NodeID: r.b.ID, State: proto.InstRunning, GPUIndexes: "[1]"}
+	busy := store.Instance{TenantID: store.DefaultTenantID, UUID: "i-busy", NodeID: r.b.ID, State: proto.InstRunning, GPUIndexes: "[1]"}
 	if err := r.st.DB().Create(&busy).Error; err != nil {
 		t.Fatal(err)
 	}

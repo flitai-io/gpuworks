@@ -84,8 +84,8 @@ func (a *apiHandlers) dashboardTasks(r *http.Request) dto.DashboardTasks {
 		}
 	}
 	if claims, _ := a.claimsFromRequest(r); claims.May(auth.ActionAppsRead) {
-		if counter, ok := a.d.Apps.(AppJobRunCounter); ok {
-			if active, waiting, err := counter.CountActiveJobRuns(); err == nil {
+		if a.d.Apps != nil {
+			if active, waiting, err := a.d.Apps.CountActiveJobRuns(); err == nil {
 				out.AppJobRuns = &dto.DashboardJobRuns{Active: active, Waiting: waiting}
 			} else if a.d.Log != nil {
 				a.d.Log.Warn("dashboard job run count unavailable", "error", err)

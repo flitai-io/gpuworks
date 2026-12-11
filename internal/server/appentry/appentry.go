@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/apps"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // Instances finds an instance for its entry. EntryByName and EntryByPort are
@@ -54,9 +55,11 @@ type User struct {
 	Role     string
 }
 
-// admin reports whether the account may open apps: administrators only in
-// this version, as for the app APIs.
-func (u User) admin() bool { return u.Role == "admin" }
+// admin reports whether the account may open apps: platform administrators
+// only in this version, as for the app APIs. The adapters give an account
+// the administrator's role only when it is one (app.appEntryRole); the role
+// ceiling answers for it.
+func (u User) admin() bool { return auth.PlatformAdministrator(u.Role, true) }
 
 // Sessions answers for a management session by its hash: the account it is
 // signed in as, false when it is gone or expired. The entry caches answers

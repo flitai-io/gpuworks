@@ -32,6 +32,9 @@ var streamEnds = map[string]streamEnd{
 	"StreamCtrl":      endSession,
 	"StreamTelemetry": endSession,
 	"StreamTunnel":    endProxied,
+	// An app's connection to the node-local gateway: HTTP to the models
+	// and other apps, which says how it ended.
+	"StreamGateway": endProxied,
 	// The agent's last line is a LogtailEnd frame on a server that
 	// advertises CapLogtailEnd (logtail.go).
 	"StreamLogtail":          endFrame,

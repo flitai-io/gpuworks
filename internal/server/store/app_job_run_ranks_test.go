@@ -189,7 +189,7 @@ func newRankedRun(id string, inst approw.Instance, a, b uint, port, cardA, cardB
 // port of a node is one unended run's at a time.
 func TestARunOverTwoNodesClaimsAllItsCardsOrNone(t *testing.T) {
 	st, a, b, inst := ranksStore(t)
-	busy := Instance{UUID: "i-busy", NodeID: b.ID, State: proto.InstRunning, GPUIndexes: "[1]"}
+	busy := Instance{TenantID: DefaultTenantID, UUID: "i-busy", NodeID: b.ID, State: proto.InstRunning, GPUIndexes: "[1]"}
 	if err := st.db.Create(&busy).Error; err != nil {
 		t.Fatal(err)
 	}
