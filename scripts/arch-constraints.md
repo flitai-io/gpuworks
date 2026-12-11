@@ -1941,6 +1941,8 @@ grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_han
 每给一个工作者补上矩阵行，同一个改动里把它从缺口改成行并把限额降 1。看不到的：一项一行的写法之外（多行、换了函数名）
 不会被数到，测试要求每个工作者有且只有一项，换写法要在评审里拦。
 
+- 放宽 `leader_workers_without_handover_cell` 15→16（GWKS-636）：应用的协调循环 `apps`（把实例、任务执行、工作空间下发到节点，清扫失联节点上的执行，给等卡的执行认领卡）只在 leader 上运行，建在任期视图上；三成员交接矩阵不装应用，没有一行在事件中途下发实例、任务执行或工作空间，所以记作缺口；回落条件：矩阵加一行在 leader 变更时安装一个带任务的应用、跨事件发起一次任务执行并核对它在新 leader 上被下发且只下发一次后，改为那一行并降回 15
+
 ### leader_workers_on_member_store（初值 0，2026-12-09）
 
 意图：只在 leader 上的工作者建在任期视图的存储上（`App.termStore`，`store.WithTermContext`），它写复制库的调用随任期结束、在最终写入期限内完成或放弃，不会在另一成员的任期开始之后才落地（[ADR 0109](../docs/adr/0109-member-serving-state.md) 决策 2「任期交接」第 5 条，GWKS-914、GWKS-1005）。
