@@ -44,6 +44,7 @@ func KeyScopes() map[string]KeyScope {
 // itself.
 var keyScopes = map[string]KeyScope{
 	"listen":                          perMember("where this host accepts connections"),
+	"apps_listen":                     perMember("the app entry ports this host listens on (ADR 0141)"),
 	"data_dir":                        perMember("this host's directory"),
 	"log":                             perMember("this process's own log output"),
 	"trusted_proxies":                 perMember("the proxies in front of this member, by address"),

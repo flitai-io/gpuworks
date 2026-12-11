@@ -10,12 +10,12 @@ import (
 
 var actionName = regexp.MustCompile(`^[a-z][a-z_]*\.[a-z][a-z_]*$`)
 
-// The action vocabulary is ADR 0101 decision 1's table: 82 actions, each named
+// The action vocabulary is ADR 0101 decision 1's table: 84 actions, each named
 // <resource>.<verb>, with the catalog scope only on the three catalog reads.
 func TestActionVocabularyIsTheDecidedTable(t *testing.T) {
 	all := AllActions()
-	if len(all) != 82 {
-		t.Fatalf("%d actions, want 82", len(all))
+	if len(all) != 84 {
+		t.Fatalf("%d actions, want 84", len(all))
 	}
 	catalog := map[string]bool{}
 	for _, a := range all {

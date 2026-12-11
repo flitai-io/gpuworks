@@ -403,7 +403,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	})
 	a.recovery = recoverer
 
-	if a.apps, err = newApps(cfg, master, st, b, h, networks, dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px, a.ActionRestrictions)), px.Handler()), !generation, readPrivateHosts, gpuSamplesFrom(obs), log); err != nil {
+	if a.apps, err = a.newApps(cfg, master, st, b, h, networks, dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px, a.ActionRestrictions)), px.Handler()), !generation, readPrivateHosts, gpuSamplesFrom(obs), log); err != nil {
 		return nil, err
 	}
 	artifactDir := filepath.Join(cfg.DataDir, "benchmark-artifacts")

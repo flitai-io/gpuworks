@@ -419,7 +419,7 @@ func (s *Store) AppGatewayKey(id string) (string, error) {
 // APIKeyPrefixByID returns the clear prefix of a key, for display.
 func (s *Store) APIKeyPrefixByID(id uint) (string, error) {
 	var key APIKey
-	if err := tenantAPIKeys(s.reader(), DefaultTenantID).Select("prefix").Where("id = ?", id).First(&key).Error; err != nil {
+	if err := tenantAPIKeys(markTenant(s.reader(), DefaultTenantID), DefaultTenantID).Select("prefix").Where("id = ?", id).First(&key).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", errAppRowNotFound
 		}

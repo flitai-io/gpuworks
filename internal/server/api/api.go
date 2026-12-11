@@ -13,8 +13,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 )
 
-// newRouter builds the router and the handlers behind it.
-func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (http.Handler, *apiHandlers) {
+// routerAt is Router whose public route limits read the time from now.
+func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http.Handler {
 	policy := auth.SessionPolicy{}.Normalized()
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
@@ -595,5 +595,5 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 		r.Handle("/*", d.UIHandler)
 	}
 	a.mux = r
-	return r, a
+	return builtRouter{Mux: r, a: a}
 }

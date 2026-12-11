@@ -53,7 +53,7 @@ type appsRuntime struct {
 // cookies' key. Added app repositories are read through the outbound
 // client the catalogs use (its proxy and private-host settings), and
 // their verified indexes are kept below the data directory.
-func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub, networks *network.Service, v1 http.Handler, seed bool,
+func (a *App) newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub, networks *network.Service, v1 http.Handler, seed bool,
 	readPrivateHosts func() []string, gpuSamples func(nodeUUID string, index int) approw.GPUSample, log *slog.Logger) (appsRuntime, error) {
 	entryAddrs, err := serverconfig.AppsAddrs(cfg.AppsListen)
 	if err != nil {
@@ -66,27 +66,32 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		return appsRuntime{}, err
 	}
 	repoClient := &http.Client{Transport: outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)}
+	// The service runs its reconciler in the leader's terms (appWorkers), so
+	// it is built on the term's view of the store, as the batch executor is:
+	// between terms, and on a member that does not lead, the view acts as
+	// the store does (ADR 0109 decision 2).
+	term := a.termStore
 	svc := apps.New(apps.Options{
-		Store: st, Nodes: h, Bus: b, Log: log, EntryPorts: entryPorts, IdentitySecret: identity.Secret, CallToken: callKeys.Token,
-		PlatformToken: platformKeys.Token, Platform: version.Version, Indexes: indexes, HTTP: repoClient, Images: st,
+		Store: term, Nodes: h, Bus: b, Log: log, EntryPorts: entryPorts, IdentitySecret: identity.Secret, CallToken: callKeys.Token,
+		PlatformToken: platformKeys.Token, Platform: version.Version, Indexes: indexes, HTTP: repoClient, Images: term,
 		RunTokens: func(runID string) apps.RunTokens {
 			return apps.RunTokens{Gateway: platformKeys.RunGatewayKey(runID), Apps: callKeys.RunToken(runID), Platform: platformKeys.RunToken(runID)}
 		},
 		RDMADockerArgs: deploy.RDMADockerArgs(), GPUSamples: gpuSamples,
-		Ranks: jobRankPlanner{st: st, networks: networks},
+		Ranks: jobRankPlanner{st: term, networks: networks},
 		PlanPull: func(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
-			node, err := st.NodeByID(nodeID)
+			node, err := term.NodeByID(nodeID)
 			if err != nil {
 				return nil, err
 			}
-			return planning.PullCandidatesFor(st, networks.Resolve, node, image, copies)
+			return planning.PullCandidatesFor(term, networks.Resolve, node, image, copies)
 		},
 	})
 	gateway := apps.NewGateway(svc, func(presented string) (uint, bool) {
 		identity, err := st.ResolveAPIKey(presented)
 		return identity.KeyID, err == nil
 	}, v1, log)
-	svc.SetModels(appModelRegistrar{st: st, call: h.CallNode})
+	svc.SetModels(appModelRegistrar{st: term, call: h.CallNode})
 	h.SetApps(svc.NodeAppStates, gateway.ServeConn)
 	h.SetAppJobRuns(svc.NodeJobRuns)
 	h.SetAppWorkspaces(svc.NodeWorkspaces)

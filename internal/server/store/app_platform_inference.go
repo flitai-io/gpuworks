@@ -10,7 +10,7 @@ package store
 // newest first, at most limit.
 func (s *Store) AppInstanceDeploymentIDs(instanceID string, limit int) ([]uint, error) {
 	var ids []uint
-	err := tenantDeployments(s.reader(), DefaultTenantID).Where("app_instance_id = ?", instanceID).
+	err := tenantDeployments(markTenant(s.reader(), DefaultTenantID), DefaultTenantID).Where("app_instance_id = ?", instanceID).
 		Order("id DESC").Limit(limit).Pluck("id", &ids).Error
 	return ids, err
 }
@@ -19,7 +19,7 @@ func (s *Store) AppInstanceDeploymentIDs(instanceID string, limit int) ([]uint, 
 // created that are not being deleted.
 func (s *Store) CountAppInstanceDeployments(instanceID string) (int64, error) {
 	var n int64
-	err := tenantDeployments(s.reader(), DefaultTenantID).Where("app_instance_id = ? AND desired_state <> ?", instanceID, DeployDeleting).Count(&n).Error
+	err := tenantDeployments(markTenant(s.reader(), DefaultTenantID), DefaultTenantID).Where("app_instance_id = ? AND desired_state <> ?", instanceID, DeployDeleting).Count(&n).Error
 	return n, err
 }
 
@@ -27,7 +27,7 @@ func (s *Store) CountAppInstanceDeployments(instanceID string) (int64, error) {
 // started, newest first, at most limit.
 func (s *Store) AppInstanceBenchmarkIDs(instanceID string, limit int) ([]uint, error) {
 	var ids []uint
-	err := tenantBenchmarkRuns(s.reader(), DefaultTenantID).Where("app_instance_id = ?", instanceID).
+	err := tenantBenchmarkRuns(markTenant(s.reader(), DefaultTenantID), DefaultTenantID).Where("app_instance_id = ?", instanceID).
 		Order("id DESC").Limit(limit).Pluck("id", &ids).Error
 	return ids, err
 }
@@ -36,7 +36,7 @@ func (s *Store) AppInstanceBenchmarkIDs(instanceID string, limit int) ([]uint, e
 // instanceID started that have not ended.
 func (s *Store) CountAppInstanceActiveBenchmarks(instanceID string) (int64, error) {
 	var n int64
-	err := tenantBenchmarkRuns(s.reader(), DefaultTenantID).
+	err := tenantBenchmarkRuns(markTenant(s.reader(), DefaultTenantID), DefaultTenantID).
 		Where("app_instance_id = ? AND state NOT IN ?", instanceID, []string{"done", "failed", "canceled"}).Count(&n).Error
 	return n, err
 }

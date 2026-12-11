@@ -53,8 +53,10 @@ var leaderWorkerStores = map[string]leaderStore{
 	// The day roll-ups, retention and fill write through the term's view;
 	// the roll-up first flushes this member's own request counts, which
 	// ops_statistics writes on every member.
-	"usage_rollup":               termView(),
-	"usage_backfill":             termView(),
+	"usage_rollup":   termView(),
+	"usage_backfill": termView(),
+	// The apps service is built on the term's view (newApps).
+	"apps":                       termView(),
 	"extension_plugins":          termView(),
 	"extension_scheduling_holds": termView(),
 	// On a cluster only: the seed writes through the rows it is given.
