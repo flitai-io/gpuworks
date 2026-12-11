@@ -70,30 +70,29 @@ func TestFlashNextOAMPlacementContract(t *testing.T) {
 	}
 }
 
-func TestKunlunBuiltinSingleCardPlacement(t *testing.T) {
-	for _, model := range []string{"qwen3-0.6b", "qwen3.8-27b"} {
-		t.Run(model, func(t *testing.T) {
-			raw, err := os.ReadFile("../inferencecatalog/seed/catalog/models/qwen/" + model + "/model.yaml")
+func TestKunlunImportedSingleCardPlacement(t *testing.T) {
+	for _, tc := range []struct {
+		dir  string
+		spec string
+	}{
+		{"kunlun-oam-qwen06", "bf16-vllm-kunlun-oam-qwen06-single-card"},
+		{"kunlun-oam-trial", "bf16-vllm-kunlun-oam-qwen27-single-card"},
+	} {
+		t.Run(tc.dir, func(t *testing.T) {
+			pkg, err := inferencecatalog.LoadPackageDirectory("../../../build/inference-templates/" + tc.dir + "/catalog")
 			if err != nil {
 				t.Fatal(err)
 			}
-			var catalog struct {
-				Specs []struct {
-					GPUs      struct{ Vendor string }
-					Placement struct{ Resolver string }
-				}
+			specs := pkg.Catalog.Models[0].Specs
+			i := slices.IndexFunc(specs, func(spec inferencecatalog.InferenceSpec) bool {
+				return spec.Name == tc.spec
+			})
+			if i < 0 || specs[i].Placement == nil {
+				t.Fatalf("missing imported placement for %q", tc.spec)
 			}
-			if err := yaml.Unmarshal(raw, &catalog); err != nil {
-				t.Fatal(err)
-			}
-			var resolver string
-			for _, spec := range catalog.Specs {
-				if spec.GPUs.Vendor == "kunlunxin" {
-					resolver = spec.Placement.Resolver
-					break
-				}
-			}
+			resolver := specs[i].Placement.Resolver
 			node := kunlunReviewRequest(t).Node
+			node.RuntimeDriver = "docker"
 			node.GPUs = []store.GPU{{Index: 0, Name: "P800 OAM", Vendor: "kunlunxin", MemoryTotal: 96 << 30}}
 			single := placementGPU(node, []int{0}, true, parallelism.Spec{})
 			got, err := placement.Resolve(t.Context(), resolver, single)
