@@ -218,6 +218,8 @@
     }
   },
   "detail": {
+    "builtinTemplateSource": "Built-in template",
+    "savedTemplateSource": "User template",
     "nightlyOrigin": "{{model}} / {{spec}} · nightly · {{version}}",
     "serviceOverview": "Service overview",
     "modelAndEngine": "Model and engine",

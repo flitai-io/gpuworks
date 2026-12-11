@@ -105,7 +105,7 @@ export interface Deployment {
   template_spec_source?: string;
   template_spec_name?: string;
   template_scenario?: string;
-  catalog_selection_snapshot?: { model_id?: string; spec_name?: string; nightly_version?: string };
+  catalog_selection_snapshot?: { model_id?: string; spec_name?: string; spec_source?: string; nightly_version?: string };
   template_deviated: boolean;
   name: string;
   model_id: number;
