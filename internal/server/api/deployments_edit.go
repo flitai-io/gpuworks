@@ -474,7 +474,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	// edited launch still allows it; turning it on is asked for explicitly.
 	// What is stored is the switch the launch runs with, the value the
 	// draft states (deployment.TurnOffUnrunPriorityScheduling).
-	priority := deployment.PrioritySchedulingForCommand(engine.Name(), req.TargetVendor, shape == deploymentShapePD, launch.TemplateResidual, launch.UserResidual, overrides, snapshot.Entrypoint)
+	priorityVendor := planning.RequirementVendor(nextReqs)
+	if priorityVendor == "" && node != nil {
+		priorityVendor = node.GPUVendor
+	}
+	priority := deployment.PrioritySchedulingForCommand(engine.Name(), priorityVendor, shape == deploymentShapePD, launch.TemplateResidual, launch.UserResidual, overrides, snapshot.Entrypoint)
 	requested := req.PriorityScheduling
 	if requested == nil {
 		kept := dep.PriorityScheduling && priority.OK

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"slices"
@@ -116,7 +117,17 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	deployment.KeepStoredContainerResources(&req, dep)
 	// The switch the deployment runs with, which an edit sends back: one
 	// stored on where its launch does not allow it is off.
-	priority, err := deployment.StoredPriorityScheduling(dep, planning.RequirementVendor(reqs), shape == deploymentShapePD)
+	vendor := planning.RequirementVendor(reqs)
+	if dep.PriorityScheduling && vendor == "" && dep.NodeID != 0 {
+		node, err := a.d.Store.NodeByID(dep.NodeID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return dto.DeploymentDraft{}, err
+		}
+		if err == nil {
+			vendor = node.GPUVendor
+		}
+	}
+	priority, err := deployment.StoredPriorityScheduling(dep, vendor, shape == deploymentShapePD)
 	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
