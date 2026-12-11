@@ -21,7 +21,7 @@ import (
 // A per-node card count alone cannot distinguish a single TP8 world from
 // eight cards on every node of a larger world.
 func TestFlashNextOAMPlacementContract(t *testing.T) {
-	const path = "../../../build/inference-templates/kunlun-flash-next-tp8/model.yaml.in"
+	const path = "../../../build/inference-templates/kunlun-flash-next-tp8/model.yaml"
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestKunlunTemplateLaunchSimulation(t *testing.T) {
 		{"27B legacy PCIe", "P800 PCIe", "docker", "", 1, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := "../../../build/inference-templates/kunlun-flash-next-tp8/model.yaml.in"
+			path := "../../../build/inference-templates/kunlun-flash-next-tp8/model.yaml"
 			if tc.cards == 1 {
 				path = "../inferencecatalog/seed/catalog/models/qwen/qwen3.8-27b/model.yaml"
 			}

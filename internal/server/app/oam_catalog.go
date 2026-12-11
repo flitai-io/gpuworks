@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	fieldtemplates "gpuworks.ai/gpuworks/build/inference-templates"
+	fieldtemplates "gpuworks.ai/gpuworks/build"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -19,7 +19,7 @@ func SyncFieldInferenceCatalog(st *store.Store, cache *packages.Store) error {
 		return err
 	}
 	for _, dir := range []string{"kunlun-oam-qwen06/catalog", "kunlun-oam-flash-256k/catalog"} {
-		root, err := fs.Sub(fieldtemplates.OAM, dir)
+		root, err := fs.Sub(fieldtemplates.OAM, "inference-templates/"+dir)
 		if err != nil {
 			return err
 		}

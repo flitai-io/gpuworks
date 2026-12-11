@@ -1,10 +1,10 @@
-// Package fieldtemplates holds the catalogs distributed with the P800 OAM field build.
-package fieldtemplates
+// Package build holds the catalogs distributed with the P800 OAM field build.
+package build
 
 import "embed"
 
 // OAM contains the same site profiles that the field kit can export for older installations.
 // The Flash profiles depend on site-local images outside the official runner channel.
 //
-//go:embed kunlun-oam-qwen06/catalog kunlun-oam-flash-256k/catalog
+//go:embed inference-templates/kunlun-oam-qwen06/catalog inference-templates/kunlun-oam-flash-256k/catalog
 var OAM embed.FS
