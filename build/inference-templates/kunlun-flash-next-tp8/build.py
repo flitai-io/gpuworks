@@ -50,7 +50,7 @@ def main():
         catalog = Path(directory)
         model = catalog / "models/qwen/qwen3.8-flash-next/model.yaml"
         model.parent.mkdir(parents=True)
-        template = (source / "model.yaml.in").read_text()
+        template = (source / "model.yaml").read_text()
         model.write_text(template.replace("@RUNNER@", json.dumps(image)))
         (catalog / "manifest.yaml").write_text((source / "manifest.yaml").read_text())
         packer = args.packer or source / "gpuworks-pack-catalog"

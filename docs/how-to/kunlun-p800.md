@@ -20,7 +20,7 @@ GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要
 
 “推理模板”内置 Qwen3-0.6B 和 Qwen3.8-27B 的 P800 档位。搜索模型并选择 Qwen 组织，即可查看“昆仑 P800 · BF16 权重 / FP16 计算”。这两个档位保留官方 BF16 权重，加载时使用 FP16 计算，不是量化权重，也不表示镜像中的所有算子支持 BF16。选择其他计算精度前须验证对应模型和镜像。27B 档位标注“纯文本”，使用 `--language-model-only`，不表示视觉路径已验证。
 
-这两个内置档位可选择一张 96 GiB 级的 P800 PCIe 或 P800 OAM。Agent 在创建容器前核对 KL3、PCI 身份和设备节点。PCIe 已完成单卡推理验证；OAM 已覆盖型号匹配和设备准入测试，这两个档位的准确镜像组合仍需逐项验收。现场版的多卡档位要求 OAM。
+这两个内置档位各使用一张 96 GiB 级 P800 PCIe。OAM 单卡档随格式 4 的[试用模板包](../../build/inference-templates/kunlun-oam-trial/README.md)提供，只接受单节点和一张卡。Agent 在创建容器前核对 KL3、PCI 身份和设备节点。OAM 已覆盖型号匹配和设备准入测试，当前单卡档的准确镜像组合仍需逐项验收。
 
 若旧部署连续失败并提示 `Kunlun device is not a supported P800 PCIe/KL3`，升级控制端后还须在“计算节点”升级实际运行该部署的 Agent，待重新上线后重试。XRE 驱动兼容性显示 `unknown` 只表示缺少对应兼容性规则，允许继续部署。
 
@@ -85,7 +85,7 @@ Qwen4-35B-A3B-FP8 的 XRE r2 档使用单张 OAM、TP1/PP1 和自动上下文。
 
 Flash-Next 需要实现 Qwen4Exp 的 XRE 镜像。使用与原版 BF16 权重一起验证过的镜像摘要和启动参数，单独核对实际计算精度。客户报告在驱动 `5.0.21.46` 和定制 vLLM 0.25.1 镜像上，以 262144 token 上下文、`FULL_AND_PIECEWISE` 图捕获、MTP=3 及前缀缓存运行。该镜像还修正了 worker 建立 XPU context 的顺序和图内算子。系统目录中的通用 r1 镜像没有这套配方的验收记录。
 
-先升级到支持推理模板目录格式 4 的 GPUWorks 服务端，再更新内置目录或导入本节的 TP8 模板包。格式 4 的放置规则需要服务端提供运行时和并行拓扑。在 GPUWorks 源码根目录执行下面的命令。将环境变量 `FLASH_NEXT_IMAGE` 设置为客户已验证镜像的完整仓库名和 manifest 摘要，确认权重与模板固定的原版 revision 一致。在 **推理模板 → 导入模板** 上传生成的包，选择单机八卡或双机各四卡，总 TP=8，PP=1、引擎 DP=1。双机选择 host-RDMA 网络及实际接口，按下文准备每个节点的 XDR 和 BKCL 网口。该档位为 dense 注意力实验配置。超过模型的稀疏预算后，dense 回退会改变注意力计算，需单独验证长文质量。放置规则读取请求的节点数和并行度，要求全局 TP8 和对称分卡。该档位要求 Docker，通过设备映射访问宿主 verbs 设备，并使用宿主 IPC。主机须提供足够的共享内存。模板以 FP16 计算，显式选择 `FULL_AND_PIECEWISE` 图模式，保留 64 个序列、MTP=3、前缀缓存和多模态入口。验收时核对 worker 日志中生效的图模式及回放状态。全图回放减少整步解码的主机派发开销，分段图可在部分算子需要拆图时复用其余计算。推测解码会额外占用状态与工作区，比较吞吐时同时记录接受率和可用 KV 容量。
+官方推理模板目录继续使用格式 3。27B 多卡和 Qwen4 FP8 单卡试用档通过独立模板包导入。先将 GPUWorks 服务端升级到支持格式 4，再导入这些试用档或本节的 TP8 模板包。格式 4 的放置规则需要服务端提供运行时和并行拓扑。在 GPUWorks 源码根目录执行下面的命令。将环境变量 `FLASH_NEXT_IMAGE` 设置为客户已验证镜像的完整仓库名和 manifest 摘要，确认权重与模板固定的原版 revision 一致。在 **推理模板 → 导入模板** 上传生成的包，选择单机八卡或双机各四卡，总 TP=8，PP=1、引擎 DP=1。双机选择 host-RDMA 网络及实际接口，按下文准备每个节点的 XDR 和 BKCL 网口。该档位为 dense 注意力实验配置。超过模型的稀疏预算后，dense 回退会改变注意力计算，需单独验证长文质量。放置规则读取请求的节点数和并行度，要求全局 TP8 和对称分卡。该档位要求 Docker，通过设备映射访问宿主 verbs 设备，并使用宿主 IPC。主机须提供足够的共享内存。模板以 FP16 计算，显式选择 `FULL_AND_PIECEWISE` 图模式，保留 64 个序列、MTP=3、前缀缓存和多模态入口。验收时核对 worker 日志中生效的图模式及回放状态。全图回放减少整步解码的主机派发开销，分段图可在部分算子需要拆图时复用其余计算。推测解码会额外占用状态与工作区，比较吞吐时同时记录接受率和可用 KV 容量。
 
 ```bash
 python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH_NEXT_IMAGE" --output /tmp/flash-next-oam-tp8.tgz
@@ -135,6 +135,6 @@ DP 镜像必须正确处理每个 rank 已分片的设备映射：当 `assigned_
 
 相关支持边界见 [厂商支持矩阵](../reference/support-matrix.md)。
 
-硬件目录显示 `Kunlunxin P800 PCIe` 和 `Kunlunxin P800 OAM`，厂商存为 `kunlunxin`。内置单卡模板同时匹配带品牌前缀的目录名称和节点上报的名称。硬件身份随运行时与模型组合的验证进入能力选择。Partition 可用性由动态分区能力检查给出，不设静态 Partition 功能轴。引擎 PD 模式仍由引擎 Profile 定义；厂商限制只定义在 accelerator 能力表，`ProfileForTarget` 根据它派生该目标可用的 PD 模式。
+硬件目录显示 `Kunlunxin P800 PCIe` 和 `Kunlunxin P800 OAM`，厂商存为 `kunlunxin`。各单卡模板匹配其卡型带品牌前缀的目录名称和节点上报的名称。硬件身份随运行时与模型组合的验证进入能力选择。Partition 可用性由动态分区能力检查给出，不设静态 Partition 功能轴。引擎 PD 模式仍由引擎 Profile 定义；厂商限制只定义在 accelerator 能力表，`ProfileForTarget` 根据它派生该目标可用的 PD 模式。
 
 模型目录保留 Qwen3.8-27B 的多模态元数据；试验场根据正在服务的实例启动参数识别 `--language-model-only`，该部署只显示文本输入，同一权重的其他视觉部署不受影响。

@@ -5,34 +5,13 @@ import (
 	"net/http"
 	"testing"
 
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // Explicit TP and PP used to bypass the distributed placement trial on create.
 func TestSingleOAMProfileAgainstTwoFixedNodes(t *testing.T) {
-	r := newOfficialCatalogRun(t)
-	if _, err := imagecatalog.SyncSeed(r.store); err != nil {
-		t.Fatal(err)
-	}
-	tpl, err := r.store.InferenceModelByModelID("qwen/qwen3.8-27b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nodes := []string{"oam-a", "oam-b"}
-	for i, node := range nodes {
-		if _, err := r.store.RegisterNode(node, store.HashToken("test"), node); err != nil {
-			t.Fatal(err)
-		}
-		card := proto.GPUInfo{Index: 0, UUID: node + "-card", Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true}
-		if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: kunlunRankInventory(i), GPUs: []proto.GPUInfo{card}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	attachKunlunNetwork(t, r.store, nodes...)
-	req := map[string]any{"name": "single-card", "engine": "vllm", "target_vendor": "kunlunxin", "template_id": tpl.ID, "template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-xre502146", "nnodes": 2, "node_uuid": nodes[0], "node_uuids": nodes, "placement": map[string]int{"tp": 2, "pp": 1}}
+	r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-qwen27-single-card", 2, 1, 2, 1, nil)
+	nodes := req["node_uuids"].([]string)
 	for _, distributed := range []bool{true, false} {
 		if !distributed {
 			req["nnodes"] = 1

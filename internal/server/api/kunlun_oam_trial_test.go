@@ -28,6 +28,8 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 		model, spec   string
 		nodes, tp, pp int
 	}{
+		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-card", 1, 1, 1},
+		{"qwen3.8-27b", "bf16-vllm-kunlun-oam-qwen27-single-card", 1, 1, 1},
 		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 2, 1},
 		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 4, 1},
 		{"qwen3-0.6b", "bf16-vllm-kunlun-oam-qwen06-single-host", 1, 8, 1},
@@ -77,7 +79,7 @@ func TestOAMTrialImportAndRanks(t *testing.T) {
 						t.Fatalf("rank %d context limit: %q", rank, cmd.Command)
 					}
 				}
-				if tc.model == "qwen3.8-27b" {
+				if tc.spec == "bf16-vllm-kunlun-oam-parallel-trial" {
 					checkOAMParallelDefaults(t, cmd.Command)
 					if len(cmd.PreStartArgv) != 0 || cmd.PreStartScript != "" {
 						t.Errorf("rank %d should start the engine directly", rank)
@@ -163,14 +165,12 @@ func TestOAMTrialRejectsUnsupportedCardCounts(t *testing.T) {
 	}
 }
 
-// A previous user import may coexist with the built-in field trial. Selecting the
-// built-in by source and ID must yield the safe limit on every participating rank.
-func TestOAMBuiltInDebugProfile(t *testing.T) {
+// The optional package offers the 32-sequence profile alongside the earlier
+// trial identifier. Use the imported profile and check every participating rank.
+func TestOAMImportedDebugProfile(t *testing.T) {
 	for _, tc := range []struct{ nodes, cards, tp, pp int }{{1, 2, 2, 1}, {2, 2, 4, 1}, {2, 8, 8, 2}} {
 		t.Run(fmt.Sprintf("n%d-tp%d-pp%d", tc.nodes, tc.tp, tc.pp), func(t *testing.T) {
-			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-trial", tc.nodes, tc.cards, tc.tp, tc.pp, nil)
-			req["template_spec_source"] = "upstream"
-			req["template_spec_name"] = "bf16-vllm-kunlun-oam-parallel-debug32"
+			r, req := oamTrial(t, "qwen3.8-27b", "bf16-vllm-kunlun-oam-parallel-debug32", tc.nodes, tc.cards, tc.tp, tc.pp, nil)
 			body, err := json.Marshal(req)
 			if err != nil {
 				t.Fatal(err)
@@ -268,7 +268,7 @@ func oamTrial(t *testing.T, modelID, spec string, hosts, cardsPerNode, tp, pp in
 	source := root + modelPath
 	if modelID == "qwen3.8-flash-next" {
 		root = base + "kunlun-flash-next-tp8/"
-		source = root + "model.yaml.in"
+		source = root + "model.yaml"
 	}
 	if modelID == "qwen4-35b-a3b" {
 		root = base + "kunlun-qwen4-oam/catalog/"
@@ -294,11 +294,7 @@ func oamTrial(t *testing.T, modelID, spec string, hosts, cardsPerNode, tp, pp in
 	if rec := r.do("POST", "/api/v1/inference-templates/import", archive.Bytes()); rec.Code != 200 {
 		t.Fatalf("import %d %.900s", rec.Code, rec.Body.String())
 	}
-	sourceName := "user"
-	if modelID == "qwen4-35b-a3b" {
-		sourceName = "upstream"
-	}
-	return r, oamRankRequest(t, r, "qwen/"+modelID, spec, sourceName, hosts, cardsPerNode, tp, pp)
+	return r, oamRankRequest(t, r, "qwen/"+modelID, spec, "user", hosts, cardsPerNode, tp, pp)
 }
 
 func oamRankRequest(t *testing.T, r *officialCatalogRun, modelID, spec, sourceName string, hosts, cardsPerNode, tp, pp int) map[string]any {
