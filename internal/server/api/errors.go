@@ -503,6 +503,7 @@ const (
 	ErrorNodeRequirementsUnmet       = messages.ErrorNodeRequirementsUnmet
 	ErrorPlacementStrategyInvalid    = messages.ErrorPlacementStrategyInvalid
 	ErrorDeploymentNeverFits         = messages.ErrorDeploymentNeverFits
+	ErrorGPUUtilizationTooLow        = messages.ErrorGPUUtilizationTooLow
 	ErrorNodeRequirementsNotEditable = messages.ErrorNodeRequirementsNotEditable
 )
 

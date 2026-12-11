@@ -249,3 +249,20 @@ func TestOnlyAnEstimateTooLargeForAnEmptyCardCarriesTheContractHint(t *testing.T
 		}
 	})
 }
+
+// The budget is compared with weights on one shard. A measured template contract
+// replaces the weight estimate and cannot be broken down into weights and reserve.
+func TestUtilizationBudgetUsesShardedWeightsOnlyForEstimatedStartup(t *testing.T) {
+	req := Request{WeightBytes: 14 * giB, MMEncoderBytes: 2 * giB, ReserveBytes: 4 * giB,
+		AllowedTPs: []int{2}, GPUMemUtil: .25, UtilizationIsShare: true}
+	node := reasonNode(gpu(0, 32, true, 0), gpu(1, 32, true, 0))
+	res := Schedule(req, node)
+	if res.OK || res.Message.Code != ReasonGPUUtilizationTooLow || res.Message.Params["weights_bytes"] != int64(8*giB) || res.Message.Params["weights_fit"] != true {
+		t.Fatalf("expected exactly enough budget for the sharded weights, got %+v", res.Message)
+	}
+	req.EvaluateCandidate = func([]GPU) CandidateEvaluation { return CandidateEvaluation{GPUMemoryBytesPerDevice: 12 * giB} }
+	res = Schedule(req, node)
+	if res.OK || res.Message.Code != ReasonNoFit || res.Message.Params["weights_bytes"] != nil {
+		t.Fatalf("a measured requirement must not be diagnosed from weight bytes: %+v", res.Message)
+	}
+}
