@@ -484,61 +484,6 @@ func componentDiskNeed(st *store.Store, node *store.Node, storageID uint, fallba
 	return needed
 }
 
-// refusedPlacementContract is the per-card memory a placement resolver
-// declares, for the breakdown of an evaluation the scheduler refused: with no
-// group chosen there is nothing it resolved against, and sizing the breakdown
-// on the weights instead would contradict a template that says they do not
-// apply (a tiered engine). The request's cards, else the node's, stand in; a
-// resolver that rejects them or cannot run declares nothing.
-func refusedPlacementContract(resolver string, node *store.Node, indexes []int, parallel parallelism.Spec) int64 {
-	if strings.TrimSpace(resolver) == "" || node == nil {
-		return 0
-	}
-	automatic := len(indexes) == 0
-	if automatic {
-		for _, gpu := range node.OwnedGPUs() {
-			indexes = append(indexes, gpu.Index)
-		}
-	}
-	if len(indexes) == 0 {
-		return 0
-	}
-	resolved, err := placement.Resolve(context.Background(), resolver, placementGPU(node, indexes, automatic, parallel))
-	if err != nil || resolved.Reason != "" {
-		return 0
-	}
-	return resolved.GPUMemoryMiBPerDevice << 20
-}
-
-func placementGPU(node *store.Node, indexes []int, automatic bool, parallel parallelism.Spec) placement.GPU {
-	parallel = parallel.Normalized()
-	input := placement.GPU{
-		Count: len(indexes), Indexes: append([]int(nil), indexes...), Automatic: automatic,
-		NNodes: parallel.NNodes, TensorParallel: parallel.TP,
-		PipelineParallel: parallel.PP, DataParallel: parallel.DP,
-		RuntimeDriver: strings.ToLower(strings.TrimSpace(node.RuntimeDriver)),
-	}
-	selected := make(map[int]struct{}, len(indexes))
-	for _, index := range indexes {
-		selected[index] = struct{}{}
-	}
-	for _, gpu := range node.OwnedGPUs() {
-		if _, ok := selected[gpu.Index]; !ok {
-			continue
-		}
-		if input.Vendor == "" {
-			input.Vendor = strings.ToLower(strings.TrimSpace(gpu.Vendor))
-		}
-		input.Names = append(input.Names, gpu.Name)
-		memory := float64(gpu.MemoryTotal) / (1 << 30)
-		input.MemoriesGiB = append(input.MemoriesGiB, memory)
-		if input.MinMemoryGiB == 0 || (memory > 0 && memory < input.MinMemoryGiB) {
-			input.MinMemoryGiB = memory
-		}
-	}
-	return input
-}
-
 func selectedGPUCapacity(node *store.Node, plan *scheduler.Plan) int64 {
 	if node == nil {
 		return 0
