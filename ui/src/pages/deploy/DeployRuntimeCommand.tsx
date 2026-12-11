@@ -18,6 +18,7 @@ import { launchCommand } from "./launchCommand";
 import CopyButton from "../../components/CopyButton";
 import DeployMountPreview, { mountClipboardText } from "./DeployMountPreview";
 import { warningKey, warningText } from "./deployWarnings";
+import { pdActive } from "./deployPd";
 import { Notice } from "../../ui-kit/Notice";
 
 // The server's findings about the API port a manual command states, shown
@@ -74,13 +75,32 @@ export default function DeployRuntimeCommand({
   // they start from, with the platform variables it fills in per rank, and
   // says why when it cannot (MANUAL_DRAFT_UNAVAILABLE).
   const draft = multiRank ? result?.manual_command_draft || "" : "";
-  const generated = singleLaunch ? launchCommand(singleLaunch).script : draft;
+  const evaluationFailed = Boolean(error || result?.errors?.length);
+  const singleText = singleLaunch ? launchCommand(singleLaunch) : undefined;
+  // A refused evaluation may resolve no command; its script would then be
+  // only the shell prologue, which is no command to start editing from.
+  const generated = singleText
+    ? evaluationFailed && !singleText.command
+      ? ""
+      : singleText.script
+    : draft;
   const generatedPreview = singleLaunch
     ? [generated, mountClipboardText(singleLaunch.mounts || [])]
         .filter(Boolean)
         .join("\n")
     : draft;
-  const canEdit = ready && Boolean(generated);
+  // A single-node draft runs one launch, so its command can be written from
+  // scratch even when the evaluation refused the generated one (a template
+  // missing a variable its engine requires): the edited command is evaluated
+  // again, and the create stays blocked while any error remains. Several
+  // launches share one command only through the server's draft. The deploy
+  // page renders on every draft change, so the draft's shape read here is
+  // the one the answer describes.
+  const singleDraft =
+    !pdActive({ node_selection_mode: form.getFieldValue("node_selection_mode") }) &&
+    Number(form.getFieldValue("nnodes") || 1) <= 1;
+  const canEdit =
+    (ready && Boolean(generated)) || (!loading && singleDraft && evaluationFailed);
   const draftUnavailable = result?.warnings?.find(
     (warning) => warning.code === "MANUAL_DRAFT_UNAVAILABLE",
   );
@@ -94,8 +114,9 @@ export default function DeployRuntimeCommand({
       command_edit_previous_mode: commandMode || "engine",
       command_mode: "manual",
       // A single launch's script carries its own preparation; the shared
-      // draft does not, so the platform keeps preparing every rank.
-      command_includes_preparation: !multiRank,
+      // draft does not, so the platform keeps preparing every rank. Nor does
+      // an editor opened empty after a refused evaluation.
+      command_includes_preparation: !multiRank && Boolean(generated),
       container_cmd: generated,
     });
   const returnToForm = () =>

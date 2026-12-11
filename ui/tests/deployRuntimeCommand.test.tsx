@@ -43,13 +43,13 @@ const launch = {
   env: { SGLANG_LOGGING_CONFIG_PATH: "/tmp/gpuworks-sglang-logging.json" },
   pre_start_script: script, image: "sglang:test", warnings: [], effective_params: {}, template_deviated: false,
 } as EvaluateResponse;
-function ReviewForm({children}: {children: React.ReactNode}) {
+function ReviewForm({children, values}: {children: React.ReactNode; values?: Record<string, unknown>}) {
   const [form] = Form.useForm();
   currentForm = form;
-  return <Form form={form}>{children}</Form>;
+  return <Form form={form} initialValues={values}>{children}</Form>;
 }
-function show(result: EvaluateResponse | null, loading = false, error: string | null = null) {
-  return render(<I18nextProvider i18n={i18n}><ReviewForm><DeployRuntimeCommand result={result} loading={loading} error={error} /></ReviewForm></I18nextProvider>);
+function show(result: EvaluateResponse | null, loading = false, error: string | null = null, values?: Record<string, unknown>) {
+  return render(<I18nextProvider i18n={i18n}><ReviewForm values={values}><DeployRuntimeCommand result={result} loading={loading} error={error} /></ReviewForm></I18nextProvider>);
 }
 
 after(() => { closeChannels(); dom.window.close(); });
@@ -283,6 +283,53 @@ test("a single launch still enters manual mode with its own preparation", async 
   assert.ok((screen.getByRole("textbox") as HTMLTextAreaElement).value.includes(script));
   assert.equal(currentForm.getFieldValue("command_includes_preparation"), true);
   assert.equal(screen.queryByText(locale.catalog.sharedManualCommand), null);
+});
+
+// A refused single-node evaluation, as the server answers a callable template
+// that never states the API port: no launch is resolved, and the refusal is
+// page-level (internal/server/deploy/launch_variables.go).
+const refused = {
+  ok: false, warnings: [], effective_params: {}, template_deviated: false,
+  errors: [{ field: "", code: "LAUNCH_TEMPLATE_VARIABLE_MISSING", params: { engine: "callable", missing: ["${GPUWORKS_API_PORT}"] } }],
+} as EvaluateResponse;
+
+test("a refused single-node evaluation opens an empty command editor", async () => {
+  const user = userEvent.setup();
+  show(refused, false, "refused");
+  const edit = screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }) as HTMLButtonElement;
+  assert.equal(edit.disabled, false, "the deployer can write the command the template could not produce");
+  await user.click(edit);
+  await user.click(screen.getByRole("button", { name: locale.runtimeCommand.enter, exact: true }));
+  const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+  assert.equal(editor.value, "", "no shell prologue stands in for a command");
+  await user.click(editor);
+  await user.paste("python serve.py --port ${GPUWORKS_API_PORT}");
+  const overrides = buildPayload(currentForm.getFieldsValue(true)).payload.container_overrides;
+  assert.equal(overrides?.command_mode, "manual");
+  assert.equal(overrides?.cmd_display, "python serve.py --port ${GPUWORKS_API_PORT}");
+  assert.equal(overrides?.command_includes_preparation, undefined, "the platform still runs the template's preparation");
+});
+
+test("a refused evaluation that resolved a command opens the editor on it", async () => {
+  const user = userEvent.setup();
+  show({ ...launch, ok: false, errors: [{ field: "", code: "FIELD_INVALID", params: { detail: "refused after the preview" } }] }, false, "refused");
+  await user.click(screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }));
+  await user.click(screen.getByRole("button", { name: locale.runtimeCommand.enter, exact: true }));
+  const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
+  assert.ok(editor.value.includes("exec python -m sglang.launch_server"), "the resolved command is the starting point");
+  assert.equal(currentForm.getFieldValue("command_includes_preparation"), true);
+});
+
+test("a refused draft keeps editing off while evaluating and for several launches", () => {
+  show(refused, true, null);
+  assert.equal((screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }) as HTMLButtonElement).disabled, true, "the answer on screen is stale while the draft is evaluated");
+  cleanup();
+  for (const values of [{ nnodes: 2 }, { node_selection_mode: "pd" }]) {
+    show(refused, false, "refused", values);
+    const edit = screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }) as HTMLButtonElement;
+    assert.equal(edit.disabled, true, `${JSON.stringify(values)} shares one command only through the server's draft`);
+    cleanup();
+  }
 });
 
 test("loading, empty, and error states do not claim a launch command", () => {

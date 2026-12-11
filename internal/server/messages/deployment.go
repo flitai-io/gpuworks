@@ -123,6 +123,12 @@ const (
 	// Cmd outside manual mode. Such an override is one argv every rank would
 	// run as written; only a manual command is expanded per rank.
 	ErrorCommandOverrideRankBlind = "COMMAND_OVERRIDE_RANK_BLIND"
+	// ErrorLaunchTemplateVariableMissing: an engine-mode launch whose
+	// template references none of a variable its engine requires (a callable
+	// template that never states the API port). engine is the engine name;
+	// missing lists the prefixed variable names, the spelling both the
+	// template and a manual command accept.
+	ErrorLaunchTemplateVariableMissing = "LAUNCH_TEMPLATE_VARIABLE_MISSING"
 	// ErrorDistributedParallelismUnavailable: no TP × PP layout fits a manual
 	// multi-node draft that left a degree blank. params.node names the rank
 	// that refused (every node, for no_layout); params.reason is a scheduler
