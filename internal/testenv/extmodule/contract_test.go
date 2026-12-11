@@ -108,7 +108,7 @@ func TestAModuleReachesEveryHostMethod(t *testing.T) {
 		`"banners":[{"id":"fake-notice","severity":"warning","message":{"code":"FAKE_NOTICE","message":"fake notice"}},` +
 		`{"id":"fake-reminder","severity":"info","message":{"code":"FAKE_REMINDER","message":"fake reminder"},"ack_key":"fake-reminder:stage-7"}],` +
 		`"actions":` + allActionsJSON() + `}`
-	if status != http.StatusOK || strings.TrimSpace(string(body)) != want {
+	if status != http.StatusOK || manifestWithoutMenu(t, body) != want {
 		t.Fatalf("manifest = %d\n%s\nwant\n%s", status, body, want)
 	}
 
@@ -322,7 +322,7 @@ func TestAGuardThatCallsTheStoreWaitsOnTheWriter(t *testing.T) {
 func TestNoModulesAnswerTheCommunityManifest(t *testing.T) {
 	e := testenv.NewWithExtensions(t, app.Extensions{}, map[string]yaml.Node{"leftover": section(t, "a: 1\n")})
 	status, body := send(t, e.API(t), http.MethodGet, "/api/v1/console/manifest", "")
-	if status != http.StatusOK || strings.TrimSpace(string(body)) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+allActionsJSON()+`}` {
+	if status != http.StatusOK || manifestWithoutMenu(t, body) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+allActionsJSON()+`}` {
 		t.Fatalf("manifest = %d %s", status, body)
 	}
 	if v, err := e.Store().NamespaceVersion("fake"); err != nil || v != 0 {
@@ -362,6 +362,19 @@ func TestAnInitErrorFreesTheDatabase(t *testing.T) {
 
 // allActionsJSON is the console manifest's "actions" of a platform
 // administrator: every action of the vocabulary, in ordinal order.
+// manifestWithoutMenu is the console manifest body without its last field,
+// the side menu the server builds (menu management, ADR 0111), which other
+// tests pin; it fails the test when the manifest carries no menu.
+func manifestWithoutMenu(t *testing.T, body []byte) string {
+	t.Helper()
+	text := strings.TrimSpace(string(body))
+	at := strings.LastIndex(text, `,"menu":{`)
+	if at < 0 || !strings.HasSuffix(text, "}") {
+		t.Fatalf("manifest without a menu: %s", text)
+	}
+	return text[:at] + "}"
+}
+
 func allActionsJSON() string {
 	names := make([]string, 0, len(auth.AllActions()))
 	for _, a := range auth.AllActions() {
