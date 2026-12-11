@@ -208,7 +208,7 @@ const (
 // changes.
 func CardsTaken(code string) bool {
 	switch code {
-	case ReasonNoFreeGPU, ReasonNoFit, ReasonGPUUtilizationTooLow, ReasonInsufficientEmptyGPUs, ReasonInsufficientSharedGPUs, ReasonGPUWholeAllocated:
+	case ReasonNoFreeGPU, ReasonNoFit, ReasonInsufficientEmptyGPUs, ReasonInsufficientSharedGPUs, ReasonGPUWholeAllocated:
 		return true
 	}
 	return false
