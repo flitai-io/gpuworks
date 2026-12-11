@@ -44,6 +44,9 @@ func (InferenceModel) TableName() string { return "inference_models" }
 //
 // Ownership: platform.
 type InferenceSpecRow struct {
+	// NightlyVersion identifies the signed catalog a selectively imported spec came from.
+	NightlyVersion string `gorm:"size:128"`
+
 	ID                 uint   `gorm:"primaryKey"`
 	ModelID            uint   `gorm:"not null;index;uniqueIndex:idx_inference_spec_identity,priority:1"`
 	Source             string `gorm:"size:16;not null;default:upstream;index;uniqueIndex:idx_inference_spec_identity,priority:2"` // upstream | user; part of spec identity

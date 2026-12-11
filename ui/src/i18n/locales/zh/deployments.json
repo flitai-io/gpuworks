@@ -218,6 +218,7 @@
     }
   },
   "detail": {
+    "nightlyOrigin": "{{model}} / {{spec}} · nightly · {{version}}",
     "serviceOverview": "服务概览",
     "modelAndEngine": "模型与引擎",
     "configuredRuntime": "引擎 / 配置镜像",

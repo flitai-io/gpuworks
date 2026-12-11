@@ -177,6 +177,9 @@ function DeploymentModelDetails({ dep }: Pick<Props, "dep">) {
         {dep.template_id && (
           <DeploymentInfoField label={t("detail.inferenceTemplate")}>
             <Badge size="sm" status={dep.template_deviated ? "warning" : "success"}>{dep.template_deviated ? t("detail.deviated") : t("detail.notDeviated")}</Badge>
+            {dep.catalog_selection_snapshot?.nightly_version && <span className="break-words">{t("detail.nightlyOrigin", {
+              model: dep.catalog_selection_snapshot.model_id, spec: dep.catalog_selection_snapshot.spec_name, version: dep.catalog_selection_snapshot.nightly_version,
+            })}</span>}
             {dep.template_scenario && <span className="text-fg-subtle">{dep.template_scenario}</span>}
           </DeploymentInfoField>
         )}

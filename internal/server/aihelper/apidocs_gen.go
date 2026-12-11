@@ -143,6 +143,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/inference-templates/my-chips": "当前集群实际探测到的加速卡列表，含 `vendor`、`name`、可选 `cc` 和已报告的 `arch_id`；未报告架构时省略 `arch_id`",
 
+	"/api/v1/inference-templates/nightly": "查看签名 nightly 目录中当前服务端能读取的档位。响应包含目录版本、包摘要、可导入权限和档位列表。",
+
 	"/api/v1/inference-templates/organizations": "模板涉及的组织/发布方列表",
 
 	"/api/v1/inference-templates/schema": "平铺 YAML 编辑器的字典：字段的补全、悬停说明与客户端首轮校验所需的约束（权威校验仍在导入时）；可选 `spec.gpus.arch_id` 必须非空且与已报告架构 ID 精确匹配（忽略大小写，缺失时不匹配）",

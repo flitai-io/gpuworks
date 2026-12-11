@@ -34,6 +34,8 @@ import (
 // field directly does not change the document, because the stored bytes - not
 // the typed view - are what a row means (see TestCatalogSelectionIgnoresDirectFieldWrites).
 type CatalogSelection struct {
+	NightlyVersion string `json:"nightly_version,omitempty"`
+
 	// Acquisition is the acquisition record the create request stated
 	// (model_source, image_pull), kept as raw JSON: it is client vocabulary the
 	// api layer owns, and this package only stores and returns it.

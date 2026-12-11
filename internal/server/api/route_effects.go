@@ -134,6 +134,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/inference-templates/clone":                     effectRecoverable,
 	"POST /api/v1/inference-templates/evaluate":                  effectRead,
 	"POST /api/v1/inference-templates/import":                    effectRecoverable,
+	"POST /api/v1/inference-templates/nightly":                   effectRecoverable,
 	"POST /api/v1/inference-templates/official":                  effectIrreversible,
 	"POST /api/v1/inference-templates/sync":                      effectIrreversible,
 	"POST /api/v1/instances/{uuid}/restart":                      effectRecoverable,

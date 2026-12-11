@@ -77,6 +77,8 @@ type InferencePDRoleShape struct {
 }
 
 type InferenceSpecDTO struct {
+	NightlyVersion string `json:"nightly_version,omitempty"`
+
 	// PDMode is set on a spec deployed only as PD in that mode.
 	PDMode string `json:"pd_mode,omitempty"`
 	// PDRoles is the layout a PD-only spec is written for, by role: the
@@ -298,4 +300,26 @@ type InferenceTemplateImportResult struct {
 	Models        int              `json:"models"`
 	PackageDigest string           `json:"package_digest"`
 	Warnings      []messages.Issue `json:"warnings,omitempty"`
+}
+
+// NightlyTemplates lists the compatible specs in the signed publication.
+type NightlyTemplates struct {
+	List[NightlyTemplateSpec]
+	CanImport     bool   `json:"can_import"`
+	Version       string `json:"version"`
+	PackageDigest string `json:"package_digest"`
+}
+
+type NightlyTemplateSpec struct {
+	ModelID         string `json:"model_id"`
+	SpecName        string `json:"spec_name"`
+	DisplayNameZHCN string `json:"display_name_zh_cn,omitempty"`
+	DisplayNameEN   string `json:"display_name_en,omitempty"`
+	Engine          string `json:"engine"`
+}
+
+type NightlyTemplateImported struct {
+	TemplateID uint   `json:"template_id"`
+	SpecName   string `json:"spec_name"`
+	Version    string `json:"version"`
 }

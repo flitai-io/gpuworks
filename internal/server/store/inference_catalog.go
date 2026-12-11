@@ -87,15 +87,30 @@ func (s *Store) ReconcileInferenceCatalogKeeping(models []InferenceModel, keep [
 // spec for the same engine, while replacing an equally named user spec still
 // requires overwrite=true.
 func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bool) error {
+	return s.importUserInferenceCatalog(models, overwrite, "")
+}
+
+// ImportNightlyInferenceSpec merges the chosen spec and any missing component
+// models in the same transaction. An identical retry can reuse the selection.
+func (s *Store) ImportNightlyInferenceSpec(models []InferenceModel, overwrite bool, version string) error {
+	if version == "" || len(models) == 0 || len(models[0].Specs) != 1 {
+		return errors.New("nightly import requires a version and one selected spec")
+	}
+	return s.importUserInferenceCatalog(models, overwrite, version)
+}
+
+func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bool, nightlyVersion string) error {
 	if len(models) == 0 {
 		return errors.New("inference catalog is empty")
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		writeModels := models[:0]
 		for i := range models {
 			models[i].ModelID = strings.ToLower(strings.TrimSpace(models[i].ModelID))
 			models[i].Source = "user"
 			for specIndex := range models[i].Specs {
 				models[i].Specs[specIndex].Source = "user"
+				models[i].Specs[specIndex].NightlyVersion = nightlyVersion
 				if models[i].Specs[specIndex].PackageDigest == "" {
 					models[i].Specs[specIndex].PackageDigest = models[i].PackageDigest
 				}
@@ -103,10 +118,14 @@ func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bo
 			var existing InferenceModel
 			err := tx.Preload("Specs").Where("model_id = ?", models[i].ModelID).First(&existing).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
+				writeModels = append(writeModels, models[i])
 				continue
 			}
 			if err != nil {
 				return err
+			}
+			if nightlyVersion != "" && len(models[i].Specs) == 0 {
+				continue // An existing component model keeps its own metadata.
 			}
 			incomingNames := make(map[string]struct{})
 			for _, spec := range models[i].Specs {
@@ -115,7 +134,8 @@ func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bo
 			for _, spec := range existing.Specs {
 				if spec.Source == "user" {
 					_, collision := incomingNames[spec.Name]
-					if collision && !overwrite {
+					samePublication := nightlyVersion != "" && spec.NightlyVersion == nightlyVersion && spec.PackageDigest == models[i].PackageDigest
+					if collision && !overwrite && !samePublication {
 						return fmt.Errorf("%w: %s/%s", ErrInferenceCatalogConflict, existing.ModelID, spec.Name)
 					}
 				}
@@ -129,7 +149,8 @@ func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bo
 				}
 			}
 			models[i].Specs = append(preserved, models[i].Specs...)
-			if existing.Source == "upstream" {
+			if existing.Source == "upstream" || nightlyVersion != "" {
+				// A single nightly spec also preserves local model metadata.
 				// A user package may extend an existing original model, but does not
 				// take ownership of its canonical metadata or documentation.
 				models[i].DisplayTitle = existing.DisplayTitle
@@ -146,9 +167,11 @@ func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bo
 				models[i].InputModalities = existing.InputModalities
 				models[i].ModelConfig = existing.ModelConfig
 				models[i].KVBytesPerToken = existing.KVBytesPerToken
-				models[i].Source = "upstream"
+				models[i].Source = existing.Source
 			}
+			writeModels = append(writeModels, models[i])
 		}
+		models = writeModels
 		return reconcileInferenceCatalog(tx, models, false, nil)
 	})
 	if err == nil {

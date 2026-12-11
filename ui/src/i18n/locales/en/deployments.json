@@ -218,6 +218,7 @@
     }
   },
   "detail": {
+    "nightlyOrigin": "{{model}} / {{spec}} · nightly · {{version}}",
     "serviceOverview": "Service overview",
     "modelAndEngine": "Model and engine",
     "configuredRuntime": "Engine / configured image",

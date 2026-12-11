@@ -203,6 +203,8 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/inference-templates/import": "导入模板/目录包；成功返回 `{models, package_digest}`，有警告时多一个 `warnings`（同 `evaluate`，无警告时不出现该字段）",
 
+	"POST /api/v1/inference-templates/nightly": "传入预览返回的 `package_digest`、`model_id`、`spec_name`，将选中档位和依赖导入为用户档位。目录已变化时返回 409，请重新预览。同名用户档位需要显式传 `overwrite: true`，重复获取同一份可直接复用。",
+
 	"POST /api/v1/inference-templates/official": "上传官方推理模板目录包（请求体为 `.tar.gz` 目录包，上限 32 MiB），与「检查更新」走同一条 upstream 对账，返回与跳过规则相同；不是目录包时 400 `OFFICIAL_CATALOG_PACKAGE_REQUIRED`，目录包整体读不了时 400 `OFFICIAL_CATALOG_NEEDS_NEWER_SERVER`",
 
 	"POST /api/v1/inference-templates/sync": "「检查更新」：从发布通道取官方推理模板目录包，按 upstream 来源对账（用户档位不动）；请求体忽略。返回 `{models, package_digest, version}`；本 server 读不懂的模型或 spec 被跳过并保持原样，此时多一个 `skipped: [{model_id, spec?, reason}]`（跳过整个模型时不带 `spec`，见[官方目录包里读不懂的内容](inference-catalog-package.md#官方目录包里读不懂的内容)）；目录包 schema 高于本 server 时 409 `UPDATE_CATALOG_INCOMPATIBLE`；目录包整体读不了（损坏、清单不符，或没有一个模型读得懂）时 400 `OFFICIAL_CATALOG_NEEDS_NEWER_SERVER`（`params.error` 带原始报错，界面提示该版本推理模板依赖最新版本服务端）；其余错误见[目录导入结果](#目录导入结果)",

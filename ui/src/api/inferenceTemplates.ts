@@ -70,7 +70,23 @@ export interface InferencePdRoleShape {
   /** Instances of the role a deployment starts with. */
   units: number;
 }
+export interface NightlyTemplateSpec {
+  model_id: string;
+  spec_name: string;
+  display_name_zh_cn?: string;
+  display_name_en?: string;
+  engine: string;
+}
+export interface NightlyTemplates {
+  can_import: boolean;
+  version: string;
+  package_digest: string;
+  items: NightlyTemplateSpec[];
+  total: number;
+}
+
 export interface InferenceSpec {
+  nightly_version?: string;
   id: number;
   /** Set on a spec deployed only as PD, in that mode. */
   pd_mode?: string;

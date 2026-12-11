@@ -158,6 +158,7 @@ served POST /api/v1/images/{id}/nodes/{uuid}/sync/retry
 served POST /api/v1/inference-templates/clone
 served POST /api/v1/inference-templates/evaluate
 served POST /api/v1/inference-templates/import
+served POST /api/v1/inference-templates/nightly
 served POST /api/v1/inference-templates/official
 served POST /api/v1/inference-templates/sync
 served POST /api/v1/instances/{uuid}/sleep

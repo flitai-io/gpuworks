@@ -26,6 +26,10 @@ Sign in to the console with an administrator account.
 
 If the page indicates that console upgrades are unsupported, follow its guidance or use the command-line method below.
 
+### Try a nightly template on a release installation
+
+Open **Browse nightly templates** on the **Inference templates** page and search for a model or spec. An administrator can choose **Import and configure deployment** to add the selected spec and its dependencies, then choose the model files and node on the deployment form. The installation keeps its update channel. Deployment details show the model, spec and nightly catalog version used at creation.
+
 ### Upgrade Through the Command Line
 
 Run commands in the control plane host's **actual installation directory**, using an account authorized to maintain the installation. For a systemd installation, obtain group permissions as described in the installation summary; stopping and starting the service still requires sudo. If the server is the main process of a container, first read [Container Limitations](install-server.md#在容器里运行); do not run upgrade commands inside the container.
@@ -200,6 +204,8 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-source-sha256: d3c9334b1193b33f73d15d643c0fc0a84dbfe407dc60d6509f306a1ec080600a ## Upgrade the Server -->
 
 <!-- translation-source-sha256: 21cba7bcb764e82261eb76fe4d35a73d7535a71723d0699f2e9e7f7591e8eead ### Upgrade Through the Console -->
+
+<!-- translation-source-sha256: 0c7d67346bed351680503589cc960f933a1b814dc98377bc079783d7027695a7 ### Try a nightly template on a release installation -->
 
 <!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
 

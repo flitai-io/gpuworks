@@ -219,6 +219,8 @@ func (a *apiHandlers) cloneInferenceTemplate(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
+	a.catalogWrite.Lock()
+	defer a.catalogWrite.Unlock()
 	source, err := a.d.Store.InferenceModelByModelID(input.SourceModelID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
@@ -321,6 +323,8 @@ func (a *apiHandlers) importInferenceTemplates(w http.ResponseWriter, r *http.Re
 		return
 	}
 	overwrite, _ := strconv.ParseBool(r.URL.Query().Get("overwrite"))
+	a.catalogWrite.Lock()
+	defer a.catalogWrite.Unlock()
 	catalog, digest, created, err := a.decodeInferenceCatalog(raw)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
@@ -531,6 +535,7 @@ func inferenceTemplateView(model store.InferenceModel) dto.InferenceTemplate {
 	for _, spec := range model.Specs {
 		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
 		view.PDRoles = pdRoleShapesView(spec.PDRoles)
+		view.NightlyVersion = spec.NightlyVersion
 		if sources, _ := inferencecatalog.DecodeWeightSources(spec.WeightSources); sources != nil {
 			view.WeightSources = make([]dto.WeightSource, 0, len(sources))
 			for _, source := range sources {

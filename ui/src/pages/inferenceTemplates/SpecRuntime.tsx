@@ -19,6 +19,7 @@ export default function SpecRuntime({ spec, preview, loading }: {
   const commandTitle = t("flat.commandPreview");
   return <div className="flex min-w-0 flex-col gap-4">
     <SpecDetailTable label={t("detail.configuration")}>
+      {spec.nightly_version && <SpecDetailRow label={t("detail.source")}>{t("nightly.publication", { version: spec.nightly_version })}</SpecDetailRow>}
       <SpecDetailRow label={t("flat.specID")}><CopyableValue value={spec.name} /></SpecDetailRow>
       <SpecDetailRow label={t("flat.gpus")}><code className="rounded-sm border border-border bg-surface-raised px-1 text-label">{predicateLabel(spec)}</code></SpecDetailRow>
       {spec.api?.health_endpoint && <SpecDetailRow label={t("facts.health")}><code>{spec.api.health_endpoint}</code></SpecDetailRow>}

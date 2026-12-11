@@ -1,4 +1,5 @@
 {
+  "nightly": {"browse": "Browse nightly templates", "search": "Search models, specs or engines", "publication": "nightly · {{version}}", "import": "Import and configure deployment", "conflict": "The user spec {{model}} / {{spec}} already exists. New deployments will use the selected version after replacement.", "replace": "Replace and configure deployment"},
   "breadcrumb": { "services": "Inference Services", "templates": "Inference Templates" },
   "page": { "loading": "Loading inference templates…", "title": "Inference Templates", "loadFailed": "Failed to load inference templates: {{detail}}" },
   "organization": { "other": "Other", "title": "Model Organizations", "aria": "Model organizations" },

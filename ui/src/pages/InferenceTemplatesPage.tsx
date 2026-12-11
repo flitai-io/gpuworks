@@ -19,6 +19,7 @@ import { fetchAllPages } from "../pagedList";
 import PageHeader from "../components/PageHeader";
 import { TemplateCatalogTable } from "./inferenceTemplates/TemplateCatalogTable";
 import { TemplateHardwareFilters } from "./inferenceTemplates/TemplateHardwareFilters";
+import { NightlyTemplatePicker } from "./inferenceTemplates/NightlyTemplatePicker";
 import { TemplateChipPicker } from "./inferenceTemplates/TemplateChipPicker";
 import { chipDisplayLabel, chipKey } from "./inferenceTemplateFlat.ts";
 import { operationLabelKey, operationTypes } from "../modelInference";
@@ -75,6 +76,7 @@ export default function InferenceTemplatesPage() {
   const [chips, setChips] = useState<DetectedTemplateChip[]>([]);
   const [catalogChips, setCatalogChips] = useState<InferenceTemplateChip[]>([]);
   const [selectedChip, setSelectedChip] = useState(() => urlSearch.get("chip") || "");
+  const [showNightly, setShowNightly] = useState(false);
   const [addingChip, setAddingChip] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [importWarnings, setImportWarnings] = useState<InferenceTemplateIssue[]>([]);
@@ -202,6 +204,7 @@ export default function InferenceTemplatesPage() {
     <PageHeader title={t("page.title")} description={t("flat.description")} extra={<div className="flex flex-wrap items-center gap-2">
       <input ref={fileRef} aria-label={t("flat.importTemplates")} hidden type="file" accept={inferenceCatalogFileAccept} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCatalog(file); event.target.value = ""; }} />
       <Button variant="secondary" onClick={() => setAddingChip(true)}>{t("chips.edit")}</Button>
+      <Button variant="secondary" onClick={() => setShowNightly(true)}>{t("nightly.browse")}</Button>
       <Tooltip content={t("flat.importHint")}><Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => fileRef.current?.click()}>{t("flat.importTemplates")}</Button></Tooltip>
     </div>} />
     <TemplateWarnings warnings={importWarnings} onClose={() => setImportWarnings([])} />
@@ -256,6 +259,7 @@ export default function InferenceTemplatesPage() {
         </>}</main>
       </div>}
     </section>
+    {showNightly && <NightlyTemplatePicker onClose={() => setShowNightly(false)} />}
     {addingChip && <TemplateChipPicker catalog={catalogChips} existing={chips} detectedKeys={detectedKeys} onClose={() => setAddingChip(false)} onApply={applyHypothetical} />}
 
   </div>;

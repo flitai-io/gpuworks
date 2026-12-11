@@ -1,4 +1,5 @@
 {
+  "nightly": {"browse": "查看预发布模板", "search": "搜索模型、档位或引擎", "publication": "nightly · {{version}}", "import": "导入并配置部署", "conflict": "用户档位 {{model}} / {{spec}} 已存在。覆盖后，新部署将使用所选版本。", "replace": "覆盖并配置部署"},
   "breadcrumb": { "services": "推理服务", "templates": "推理模板" },
   "page": { "loading": "正在加载推理模板…", "title": "推理模板", "loadFailed": "推理模板加载失败：{{detail}}" },
   "organization": { "other": "其他", "title": "模型组织", "aria": "模型组织" },

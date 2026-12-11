@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 )
 
 var update = flag.Bool("update", false, "rewrite what a test generates from the router instead of comparing with it")
@@ -121,7 +122,12 @@ func routeAnswerAs(t *testing.T, rig *tokenRig, bearer, method, pattern string, 
 // in inventory order.
 func routeAnswers(t *testing.T) []string {
 	t.Helper()
-	rig := newTokenRig(t, withEveryCoreMount)
+	// The update routes and the nightly picker see a signed, reproducible publication.
+	channel := newTestChannel(t)
+	channel.publishImageCatalog([]byte(upstreamManifest))
+	archive, digest := republishedCatalog(t)
+	channel.publishTemplateCatalog(archive, digest, inferencecatalog.PackageSchemaVersion)
+	rig := newTokenRig(t, withEveryCoreMount, func(d *Deps) { d.Outside = channel.sources() })
 	t.Cleanup(func() { _ = rig.st.Close() })
 	read, recoverable, write := rig.mint("read"), rig.mint("recoverable"), rig.mint("write")
 	memberRead := mintAs(t, rig, sessionFor(t, rig, "user"), "read")

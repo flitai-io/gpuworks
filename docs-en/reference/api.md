@@ -935,6 +935,8 @@ For the format and import rules, see [Image Catalog and Inference Image Families
 | POST | `/api/v1/inference-templates/clone` | Clone a template into an editable user spec | JWT(admin) |
 | POST | `/api/v1/inference-templates/evaluate` | Check flat YAML or a catalog package without writing data; accepts the same request as `import` and supports `?overwrite=true`. Returns 200 `{valid, errors, warnings}`; for check scope and results, see [Pre-Import Checks](#导入前检查) | JWT(admin) |
 | POST | `/api/v1/inference-templates/import` | Import a template/catalog package; returns `{models, package_digest}` on success, with an additional `warnings` field when warnings exist (same as `evaluate`; the field is absent when there are no warnings) | JWT(admin) |
+| GET | `/api/v1/inference-templates/nightly` | List the specs this server can read in the signed nightly catalog, its version and package digest, and whether the caller may import. | JWT |
+| POST | `/api/v1/inference-templates/nightly` | Send the preview's `package_digest`, `model_id` and `spec_name` to import one user spec and its dependencies. A changed catalog returns 409 and requires a new preview. Replacing a same-named user spec requires `overwrite: true`. Importing the same publication again reuses it. | JWT(admin) |
 | POST | `/api/v1/inference-templates/sync` | “Check for updates”: fetch the official inference catalog package from the release channel and reconcile upstream sources (leaving user specs unchanged); ignores the request body. Returns `{models, package_digest, version}`; models or specs this server cannot read are skipped and stay as they are, and the response then also carries `skipped: [{model_id, spec?, reason}]` (`spec` is omitted when a whole model is skipped; see [What an Official Package Carries That This Server Cannot Read](inference-catalog-package.md)). Returns 409 `UPDATE_CATALOG_INCOMPATIBLE` if the catalog package schema is newer than this server supports; returns 400 `OFFICIAL_CATALOG_NEEDS_NEWER_SERVER` if the package cannot be read at all: damaged, inconsistent with its manifest, or without a single model this server can read (`params.error` contains the original error, and the UI indicates that this version of the inference templates requires the latest server version). For other errors, see [Catalog Import Results](#目录导入结果) | JWT(admin) |
 | POST | `/api/v1/inference-templates/official` | Upload an official inference catalog package (request body is a `.tar.gz` catalog package, up to 32 MiB), using the same upstream reconciliation as “Check for updates,” with the same response and skip rules. Returns 400 `OFFICIAL_CATALOG_PACKAGE_REQUIRED` if the input is not a catalog package, or 400 `OFFICIAL_CATALOG_NEEDS_NEWER_SERVER` if the package cannot be read at all | JWT(admin) |
 
@@ -2891,6 +2893,8 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/inference-templates/index` | `templates.read` | catalog | member |
 | GET | `/api/v1/inference-templates/model/*` | `templates.read` | catalog | member |
 | GET | `/api/v1/inference-templates/my-chips` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/nightly` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/nightly` | `templates.manage` | platform | administrator |
 | POST | `/api/v1/inference-templates/official` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates/organizations` | `templates.read` | catalog | member |
 | GET | `/api/v1/inference-templates/schema` | `templates.read` | catalog | member |
@@ -3324,7 +3328,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 10c8dd8c52b5b561fc8ca9159fd583c4df1937dd32fac9ddd20d5a91a863d2ed ### Catalog Import Results -->
 
-<!-- translation-source-sha256: 2cba2e26cb819bdaf3c15dd7db5aa284f2cbc2ff4ceff58f17581a7f57866e1e ## Inference Templates (Inference Catalog/Templates) -->
+<!-- translation-source-sha256: 6b3719a26187e02ee8e030604d43e604ede5513b8f04baa47f3a47002ee8d3a9 ## Inference Templates (Inference Catalog/Templates) -->
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 
@@ -3452,7 +3456,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
+<!-- translation-source-sha256: 2c50885ad4d77e8016edf844f69ba69a738a32c85a2de71562c2a309b5f04e79 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 
