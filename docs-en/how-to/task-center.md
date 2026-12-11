@@ -42,7 +42,11 @@ A node's "Running here" tab lists its inference instances (with their cards), ap
 Fields are in [the API reference's task center section](../reference/api.md#tasks任务中心); the design is [ADR 0145](../adr/0145-task-center-reads-each-owner.md).
 
 <!-- translation-source-sha256: bfe17667f588bea17f4db1a9089a4767d15b895107927480825bb5cd3ab0cc97 # See Every Task in the Task Center -->
+
 <!-- translation-source-sha256: 78c9828ea48519d2fcfaf79879e34b65cb79b773bbdcca855004a67bfa80c3a0 ## Two tabs -->
+
 <!-- translation-source-sha256: 9d4a21435b2084a0bcb2d2e1db68be8aa3cc1368634bec5991351bf76c8c9408 ## Filters -->
+
 <!-- translation-source-sha256: c045c11eabbb6462ebf711b286bb919a3b599cbaa3a65a3ab090c2973c133466 ## What runs on a node -->
-<!-- translation-source-sha256: b6a44fdd232ffd0eb3de1fad1f90ee8d4b490f6b38b9b2e17b27cd595d53cef6 ## API -->
+
+<!-- translation-source-sha256: 39d78bfe6cd42a40f57f3a4c8426c0144cca6191094af70bb03c80615b9fd54e ## API -->

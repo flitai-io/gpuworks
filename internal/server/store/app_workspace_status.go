@@ -78,7 +78,8 @@ func applyWorkspaceReport(tx *gorm.DB, r approw.WorkspaceReport) (workspaceChang
 			return workspaceChange{}, nil
 		}
 		change.reason = approw.ChangeWorkspaceDeleted
-		return change, deleteWorkspaceRows(tx, row.ID)
+		_, err := deleteAppWorkspacesTx(tx, []string{row.ID})
+		return change, err
 	}
 	now := time.Now().UTC()
 	updates := map[string]any{}

@@ -48,9 +48,14 @@ This decision instead adds one per-node source to the ledger and one per-node ch
 - The first version records only the exit code and the logs; the app's own page shows the results. A job that asks for access to deployed models (`x-gpuworks.gateway`) cannot run yet.
 - Multi-node jobs (ranks on several nodes, `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT`) keep this model: one job run's cards span several nodes, each node's card rows belong to the same run and are claimed together in one transaction; each node receives its own `AppJobRun` (with its rank and the master's address) and reports on its own, and the job run ends when every rank has.
 
-<!-- translation-source-sha256: c58d59685b9effc24522956594f37b0d8ea23f3b7ac59d7bba12174fa0b080a4 # ADR 0142: Job Runs Hold Cards Through Rows of Their Own, and the Ledger Charges Them Beside the Instances -->
+<!-- translation-source-sha256: a5f49f8212164d4cf72810cff22b321da5cac7343ea75f7de8028d8f992e1656 # ADR 0142: Job Runs Hold Cards Through Rows of Their Own, and the Ledger Charges Them Beside the Instances -->
+
 <!-- translation-source-sha256: 083864b7a06348c8843cb4a73078a3d96eb757fb8447393b92f22c06eb1c691f ## Context -->
+
 <!-- translation-source-sha256: c8bc4a6df6e1a8d508fbd219964c23357054b0bdd065919619dc04ae49c5943a ## Decision -->
+
 <!-- translation-source-sha256: f9f1671655a5c60bdf11148af0c2423cd2849ba2d10e011772a835eb42e15703 ## Rejected: Each Rank of a Job Run as a Row of `instances` -->
+
 <!-- translation-source-sha256: 67cf7fec884fdf9641c7bfe2f9ca0940797732295e12b6b6f317cb6601b7adff ## Readers Checked -->
+
 <!-- translation-source-sha256: b15a214f4b85d12f7c75b43bd7aa3eb93969b2562f47ee2caa06e97c0619d0e7 ## Consequences -->

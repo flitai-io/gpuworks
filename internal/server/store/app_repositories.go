@@ -105,20 +105,6 @@ func (s *Store) CreateAppRepository(name, url string) (approw.Repository, error)
 	return repositoryFromRow(row), nil
 }
 
-// DeleteAppRepository removes an added repository; the official one, or a
-// name no repository has, is approw.ErrNotFound. Apps installed from it stay
-// installed.
-func (s *Store) DeleteAppRepository(name string) error {
-	res := s.db.Where("name = ? AND kind = ?", name, approw.RepositoryKindExtra).Delete(&AppRepository{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return errAppRowNotFound
-	}
-	return nil
-}
-
 // SetAppRepositoryIndex records a repository's newly verified index: the
 // digest of its bundle and its serial, clearing the last failure.
 func (s *Store) SetAppRepositoryIndex(name, digest string, serial uint64) error {

@@ -768,41 +768,79 @@ A problem code is a stable identifier; the message is only an English fallback, 
 When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UNKNOWN` (no such service), `APP_PARAM_UNKNOWN` (no such parameter; the resident service takes none), `APP_PARAM_REQUIRED` (a required parameter without a value), `APP_PARAM_VALUE`, `APP_PARAM_VALUE_RANGE`, `APP_PARAM_VALUE_OPTION` (a parameter value that does not parse as its type, lies out of range, or is not an option; a model parameter whose value is not a positive integer ID is also `APP_PARAM_VALUE`), and `APP_PLATFORM_VALUE_MISSING` (a platform variable the service uses has no value).
 
 <!-- translation-source-sha256: 42eacce5c5c93bb7406d5a6289188ec56152ae3191436f4f0847da00fb70924e # App Format -->
+
 <!-- translation-source-sha256: c97b58c3958e590c2fad29dd99a9151d6b85147a368ef65355a5e9af510f5d3d ## Directory and Files -->
+
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
+
 <!-- translation-source-sha256: 37b89a331478e663c7e26a99e5fe1867b2b4cad929db170a2e94d8ae7c7c5313 ## Top Level -->
+
 <!-- translation-source-sha256: d5660d65183d17aeb337a317758ac545af929f9d236990870a84143ff5cb19c0 ### Version -->
+
 <!-- translation-source-sha256: 376a70eeb239ed56d92fa087fc1dd56e5483bc75186bc10c86ea990705da5d96 ## Service Fields -->
+
 <!-- translation-source-sha256: a34f9c0b6b42ea18b61fc3104ff804da121731b8cc94d09380e15298a15a8f91 ### ports -->
+
 <!-- translation-source-sha256: 55504328f6ce3f056e0886c7b25d5ecd7db1b59e8284bc182e1605889086b084 ### Device Stanzas -->
+
 <!-- translation-source-sha256: ba77f6cfd6bd38dfa33a2de01f1e27595a2ab3a46fd29bd3266c73f4bbcfab16 ### shm_size -->
+
 <!-- translation-source-sha256: 0d56dccd3a2263fe9dd919f50db3b88a86c7f7ed77deb26199664d7d7fcf56e5 ### Data Directories -->
+
 <!-- translation-source-sha256: dabc09a292f5d000c6b015857e09c5dfc4bb414a1ba099d6ab5b525cd1456bf0 ## Service x-gpuworks -->
-<!-- translation-source-sha256: 7522e1bdf3ef0bd3b692fe3b5bae6d3a8dec293cf611f2fb7d3b2236c6aa47ef ## Permissions -->
+
+<!-- translation-source-sha256: 8390345758c696bc318bee786916245e663dfc6df024c075ebf1fb547307ec26 ## Permissions -->
+
 <!-- translation-source-sha256: 7b059e693d8cd845033081ec0841928ece869229f7b07dd1fa316a3004499106 ## Platform API -->
+
 <!-- translation-source-sha256: bd6cf378481bc2f52db26ce18159060a91c8c7623e7d2094b18349b7c6f5a357 ### Registering a Model -->
+
 <!-- translation-source-sha256: 1e1221792adbbfcdd609707405e530b568f1784743794c91d6b7b73948bb1b3b ### A Job's Node-Local Endpoint -->
+
 <!-- translation-source-sha256: 5d208ce64afa54c8ed4163d2463a6d9f29183ca21fb412549a2914bf2c48e8d1 ### Waiting for Cards -->
+
 <!-- translation-source-sha256: 623dc8a62c28b8f83b4d7f8597fb0fc1dcad630dbdd9a2cae031bdcba1168e9c ### Workspaces -->
+
 <!-- translation-source-sha256: c654f6781e335b52ece352a44b5bfc24e5b91c78dd6d754e12f218540284f974 ### Storage Mount Grants -->
+
 <!-- translation-source-sha256: 8e3ba58cc5a5dcfd111fcd5e0a837c9eeffd7ef57a5776747aacf0065b463e3f ## Privileged Containers -->
-<!-- translation-source-sha256: a0eb82dfd994f918c7f0c8747d74ad8bd8ee538710ab1d8706bbecca56603e8b ## APIs, Pages and Calls for Other Apps -->
+
+<!-- translation-source-sha256: 3318c3f8657f00cf0ce884edddb4341801a2cef2620b20e02366d9260247021d ## APIs, Pages and Calls for Other Apps -->
+
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
+
 <!-- translation-source-sha256: fb2690a6aaae6c9599be64abd28ca1ca4ddb58a2dc2361089901d00cbaae893b ### web.pages -->
+
 <!-- translation-source-sha256: 08fe9d72a4f85a43ac3666e9b9a69a558d5f7ea67f715267790289a7cedd83d4 ### Hints the console gives a page -->
+
 <!-- translation-source-sha256: 8d8891f7a283a29299d5e3f0aa1149f8e2da8c73b768bcc62418c303c6ad6c24 ### calls -->
+
 <!-- translation-source-sha256: e545e0332fdaa04a62a91ffb21a7fd4665eeaf8e6fd687d7ec80284fade31281 ## Job x-gpuworks.job -->
+
 <!-- translation-source-sha256: 29e7b5c809b4f7f344dc8578bc581ca4e0117659ed2843b18b4bd10084e0e093 ### Model Parameters -->
+
 <!-- translation-source-sha256: 4c540b49a4da0625b1c044094c6276a12d6b245239136bf05e6cf522182e891e ### RDMA -->
+
 <!-- translation-source-sha256: f0b5bbcff7d9f2286362d5bd14b427f1255f1f0d19ec6f18e431619c079cfdcb ## Multi-Node Jobs -->
+
 <!-- translation-source-sha256: e257a88a862d678b9a1b10a525e19dcf279e65dacca17829f55d516c2c1cb982 ### Rank Variables -->
+
 <!-- translation-source-sha256: 7d4ccb7a661e5f2988ad7f7aca2729a2bee7664e5a742c9400d5668c468efced ## Variables -->
+
 <!-- translation-source-sha256: a4ff5315a9859e659970ccdf8bfe49ae21d325fa6aa51a2ebfc03da883ce9b4a ## Identity Header -->
+
 <!-- translation-source-sha256: 2eff2f4b971370b2518b78643779b55f6590bd5acbeed180185e30a98ebb98c6 ## The Four Rules a Job Follows -->
+
 <!-- translation-source-sha256: cb06ca76fac821b15d9d889aa986d6a5c01f345c44a790d51c089793023d7166 ## How a Job Runs on the Platform -->
+
 <!-- translation-source-sha256: ff9293f5d1840fc44048e688b71fcda7a6e5a7ef1f65b270436979c03f453e23 ## Progress File -->
-<!-- translation-source-sha256: 39cd41d65c9fdf44f5a6cca2703f6a1941241391070baffa126b445338e76a99 ## Result File -->
+
+<!-- translation-source-sha256: 4b6555b3dd36c9f491f10770ac444194736a0fd2b405cfb68de6373c11656ad1 ## Result File -->
+
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
+
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
+
 <!-- translation-source-sha256: d8e4027533bf87c87830490ecfe78d5496d83a7436dc663fd4b7df6ea3494019 ## Checking: gpuworks app lint -->
+
 <!-- translation-source-sha256: 093c6f3e86f271ae1f4156f23a10bbea4a374909c4e090b4e3f87df7e142ecbf ## Problem Codes -->

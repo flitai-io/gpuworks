@@ -64,18 +64,29 @@ func (s *Store) LoseNodeAppWorkspaces(nodeID uint, message string) ([]string, er
 // DeleteLostAppWorkspaces deletes at most limit records of workspaces whose
 // node was deleted (LoseNodeAppWorkspaces) that last changed before before
 // (apps.WorkspaceStore), and returns their IDs. It reads the node index
-// (node_id 0).
+// (node_id 0) and deletes them through deleteAppWorkspacesTx, at most
+// appWorkspaceReapChunk to a transaction.
 func (s *Store) DeleteLostAppWorkspaces(before time.Time, limit int) ([]string, error) {
 	var ids []string
 	if err := s.db.Model(&AppWorkspace{}).Where("node_id = ? AND updated_at < ?", 0, before.UTC()).Order("id").Limit(limit).
 		Pluck("id", &ids).Error; err != nil {
 		return nil, err
 	}
-	for _, id := range ids {
-		if err := s.db.Transaction(func(tx *gorm.DB) error { return deleteWorkspaceRows(tx, id) }); err != nil {
+	var deleted []string
+	for start := 0; start < len(ids); start += appWorkspaceReapChunk {
+		chunk := ids[start:min(start+appWorkspaceReapChunk, len(ids))]
+		var gone []AppWorkspace
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			var err error
+			gone, err = deleteAppWorkspacesTx(tx, chunk)
+			return err
+		}); err != nil {
 			return nil, err
 		}
-		s.publishApp(approw.WorkspaceKey(id), approw.ChangeWorkspaceDeleted)
+		s.publishDeletedAppWorkspaces(gone)
+		for _, w := range gone {
+			deleted = append(deleted, w.ID)
+		}
 	}
-	return ids, nil
+	return deleted, nil
 }

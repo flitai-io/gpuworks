@@ -13,24 +13,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 )
 
-// Router builds the top-level HTTP handler.
-func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
-	return routerAt(d, time.Now, policies...)
-}
-
-// RouterWithAppInference is Router and, over the same handlers, the
-// built-in inference side the platform API for apps reaches (ADR 0151).
-func RouterWithAppInference(d Deps, policies ...auth.SessionPolicy) (http.Handler, *AppInference) {
-	h, a := newRouter(d, time.Now, policies...)
-	return h, &AppInference{a: a}
-}
-
-// routerAt is Router whose public route limits read the time from now.
-func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http.Handler {
-	h, _ := newRouter(d, now, policies...)
-	return h
-}
-
 // newRouter builds the router and the handlers behind it.
 func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (http.Handler, *apiHandlers) {
 	policy := auth.SessionPolicy{}.Normalized()
@@ -238,8 +220,7 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 			r.Post("/nodes/{uuid}/token/regenerate", a.regenerateNodeToken)
 			r.Delete("/nodes/{uuid}", a.deleteNode)
 			r.Get("/events", a.events) // SSE stream of change events
-			// Apps and their instances (apps.go), administrators only.
-			r.Group(a.appRoutes)
+			r.Group(a.appRoutes)       // apps and their instances (apps.go)
 
 			// Models.
 			r.Get("/models", a.listModels)
@@ -608,14 +589,7 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 	})
 	r.Get("/healthz", a.health)
 
-	// App instances in entry mode path, below the console's origin
-	// (apps.go). Registered before the SPA fallback, which would otherwise
-	// answer every /app/ path with the console. The methods a web page
-	// uses; CONNECT and TRACE are not passed to an app.
-	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
-		http.MethodPatch, http.MethodDelete, http.MethodOptions} {
-		r.Method(method, "/app/*", http.HandlerFunc(a.appPath))
-	}
+	a.appPathRoutes(r) // app instances in entry mode path (apps.go)
 
 	// SPA fallback for everything else.
 	if d.UIHandler != nil {

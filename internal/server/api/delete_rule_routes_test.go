@@ -11,8 +11,13 @@ import (
 // deleteRoutesOnTheRule are the delete routes that delete a resource of the
 // deletion registry (store/deleters.go), by its name there.
 var deleteRoutesOnTheRule = map[string]string{
-	"DELETE /api/v1/nodes/{uuid}":     "node",
-	"DELETE /api/v1/deployments/{id}": "deployment",
+	"DELETE /api/v1/nodes/{uuid}":            "node",
+	"DELETE /api/v1/deployments/{id}":        "deployment",
+	"DELETE /api/v1/app-catalog/{name}":      "app",
+	"DELETE /api/v1/app-repositories/{name}": "app_repository",
+	"DELETE /api/v1/app-instances/{id}":      "app_instance",
+	"DELETE /api/v1/app-job-runs/{id}":       "app_job_run",
+	"DELETE /api/v1/app-workspaces/{id}":     "app_workspace",
 }
 
 // deleteRoutesNotResources are the delete routes that delete no resource, and
@@ -24,6 +29,8 @@ var deleteRoutesNotResources = map[string]string{
 	"DELETE /api/v1/playground/v1/*":               "the playground's gateway; the request goes to a deployment",
 	"DELETE /api/v1/diagnostics/debug-session":     "stops the debug session in memory; no rows",
 	"DELETE /api/v1/deployments/{id}/wake-waiting": "withdraws the deployment's waiting wakes; it deletes no resource",
+	"DELETE /api/v1/apps/*":                        "a call forwarded to an app instance's own API; the app answers it, the platform deletes nothing",
+	"DELETE /app/*":                                "an app instance's web interface in entry mode path; the request goes to the app",
 }
 
 // deleteRoutesPending are the delete routes whose resource is not in the

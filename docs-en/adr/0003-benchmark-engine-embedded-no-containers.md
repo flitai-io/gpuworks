@@ -6,4 +6,4 @@ The old container-based jobs pipeline (`store.Job`, the agent jobEngine, and the
 
 2026-12-01: the scope is amended by [ADR 0140](0140-apps-as-installed-compose-files.md): this decision binds only performance benchmarking, whose results the platform parses; capability evaluation and other third-party tools run in containers as apps, and the platform does not parse their results.
 
-<!-- translation-source-sha256: e32a478a903f2190fdb25d80ab12f78e7870963b81ef51eed26959d45f569ae1 # ADR 0003: Embed the Benchmark Engine in the Binaries Without External Tools or Containers -->
+<!-- translation-source-sha256: c7373cb3555dedd4039bbf84ce15bdaaaaf55ee868d89e72e36696c9957b5636 # ADR 0003: Embed the Benchmark Engine in the Binaries Without External Tools or Containers -->

@@ -245,6 +245,8 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 71633aae75314f88b052808289e2ab720cb07b49d246c9419b458490e5ba64c5 ### Update the Image Catalog and Inference Templates -->
 
+<!-- translation-source-sha256: 9e4eaa5a724f53f05d43ee93696f932e48d0dcff9938048960936932f853ee19 ### Apps -->
+
 <!-- translation-source-sha256: a3a925dcbbad8133b709314d36a4cc3ba4a8464bfa8cd5a3e7664bc959ffb4d4 ## Offline Boundaries -->
 
 <!-- translation-source-sha256: 98465786e340902f4386309b8d140a002538e2be6f7cd40ac285d8992d70a38d ## Related Guides -->

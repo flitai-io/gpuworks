@@ -889,36 +889,69 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 - Fuller examples: the built-in apps `evalscope` (a resident service with two interfaces, the model gateway, a code sandbox and data directories) and `acceptance` (a resident service that runs its eight acceptance jobs as suites through the platform API, with result files, pages with parameters and an API for other apps), both with their sources in the first-party apps repository, gpuworks-apps
 
 <!-- translation-source-sha256: 763bc6562f76b53dd7aa64f4c421e7b60cebefe6eeb8c2e9b2ee5eb9a01af3cb # Build and Package Your First App -->
+
 <!-- translation-source-sha256: 8f224ca9a2bed4f5832b22278f8c8d0ddc20c3da1f99fbfde1b1d5c7ddaedbee ## Before You Begin -->
+
 <!-- translation-source-sha256: 1ec12eb8586c954d1544a84f4105b351c7a28f68cacc0cf310132bf9faeeaa8e ## What an App Is -->
+
 <!-- translation-source-sha256: b31c3c2ae9038ae54fb359104cb05229645bf1fed40c8e49a8a3e7560788fd49 ## Step 1: A Minimal Web App -->
+
 <!-- translation-source-sha256: d4622c2ec2e3153abb901f188f13247609972d51ba63bb262424d4fb7f3e2a4c ## Step 2: Make It Platform-Ready -->
+
 <!-- translation-source-sha256: f48da774055e4f98bd18ed6b5c7065b4a6c61b9b28af3ae9f74067aebbbdb309 ## Step 3: Install and Iterate -->
+
 <!-- translation-source-sha256: 38ad8e760976a3a7de6acf2e7a7b8d20065d4196fd6fb065c867438a792778b4 ### Import -->
+
 <!-- translation-source-sha256: e58d8708f8f9207004b1ea1bd1c8d1c39a83d1e422d87a68de9fdb2b00fa297c ### Permissions Decide the Entry -->
+
 <!-- translation-source-sha256: ff78f148800d53dfc3b82de22d1bfa5a988c5943821faa7438d771468e149d54 ### Create an Instance and Open It -->
+
 <!-- translation-source-sha256: 794c74af806f6b2a6701d6d0dac4f5715ad728ca3f37e771acee8676f27f4958 ### Health Check: the Platform Probes the Port's Root -->
+
 <!-- translation-source-sha256: 8fa9b67e4240135b7d9862616f5d13172cf41142b3f770184907028b5dbc936c ### When You Change the Code -->
+
 <!-- translation-source-sha256: e23fe2a1ee1def402d9ecacd8e9c6603db475b1ea2b2da9890c80b7d68c52bb3 ### Where States, Logs and Failure Codes Show -->
+
 <!-- translation-source-sha256: 3d9d514d792b451046203aa46cc0653c1847c59d0f64a6be561e90ae68ab143b ## Step 4: Serve Below a Base Path and Know the User -->
+
 <!-- translation-source-sha256: 01b8a425eef25bac4325c2cf451266a7b1b066d3aceca09fc4169292b7d0dc03 ### The Base Path -->
+
 <!-- translation-source-sha256: 018676e8a6c8b1482fb60105334fa815b94526f9f6eeccb2528ee7c90d4f3d79 ### The Identity Header -->
+
 <!-- translation-source-sha256: 6df5ad6abf54a0cddb9e65533574ca2d80e19af5a23d04e9f7af80c89a8be3c2 ### When the Secret Is Empty -->
+
 <!-- translation-source-sha256: 4897fb9ab1e6ae056edc2f91d01fdc33c0d40542e2ead55fc55888b7917340d9 ## Step 5: Keep Data -->
+
 <!-- translation-source-sha256: e9ef21ffb4ac86b92546547cd8a988bb9b76e2ffc8f303ace82a35968a6f3d32 ## Step 6: Add a Job -->
+
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
-<!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0150e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
+
+<!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0121e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
+
 <!-- translation-source-sha256: 1ba4601077a748aacf3bf942ae26af0968ca035372bcbc64fcfa06dd70d09600 ### Run It on the Platform -->
+
 <!-- translation-source-sha256: 085e369346b35a1a5c4f7e7a77438d196eba80f62609752cbff5c955cc148433 ## Step 7: Write a Result File -->
+
 <!-- translation-source-sha256: 678e0101e7d7d9244b904455975dcd91b24a993983339e5ad622b25609934722 ### Reporting Progress -->
+
 <!-- translation-source-sha256: 4ad7725d457ba4da8b0655ee2bf0dfd86aa6acc9f7af87a5393cc9ba498e40cb ## Step 8: Start Your Own Job Runs from the Resident Service -->
+
 <!-- translation-source-sha256: 4ab12ae884aef91d99d43084deeb77c972ac045fcc562850b24ae1c3feec26e5 ## Step 9: Optional Capabilities -->
+
 <!-- translation-source-sha256: f67ce91e7c5f085bb733533bf5ea2d2da353625758de5d12f7dba9a17bb2c16d ### Calling Deployed Models -->
+
 <!-- translation-source-sha256: def64453cbd13f5ca3dc8281926fe182ac27895d5773840efb02485774424d20 ### Models as Input -->
+
 <!-- translation-source-sha256: 6ddc2d4851aceae4293b11c9c0758aa101a03ead889838b7e62dbf847d48d87a ### Multi-Node Jobs and shm_size -->
+
 <!-- translation-source-sha256: 51a3963e7869d196a03b0a3a5d4a7798911a1f93263e8ac24964d4c46ac5b71e ### Offering an API and Pages to Other Apps -->
+
 <!-- translation-source-sha256: 2ff242718fc9fe11206c8bbf68684d8749ab9f29dd31c0a80dd72ce3e3f9d0ed ### Calling Another App -->
+
 <!-- translation-source-sha256: 6fc3c6221fe60a48638345719351cec7210368f2e11dc3d7abdcab35bbae5950 ## Packaging and Shipping -->
+
 <!-- translation-source-sha256: 902da1d34119f50ffe1f39cb49cd867f59f2fa8f3c3aafa4640fd8e8c487df5c ## Troubleshooting -->
+
 <!-- translation-source-sha256: 80f82ee86a51fb828949b9f3c55609d941be12cbe85ba999b902dfdceac4f6ba ## What the Platform Will Not Do for You -->
+
 <!-- translation-source-sha256: 64fed0364f7fc4a4663d4d5fefae1954f146505a2073bcfb64baf19987844ee5 ## Next Steps -->

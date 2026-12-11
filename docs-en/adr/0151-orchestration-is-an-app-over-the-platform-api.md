@@ -66,10 +66,16 @@ These larger proposals are left for later; each needs its own design first and n
 - **A session or stream for gateway benchmarks.** Benchmarking through the gateway needs an account's session (see "Not Built"): either the platform API issues a short-lived session on an account's behalf, or it offers a streaming benchmark endpoint where the platform holds the session for the app.
 - **An idempotency-key convention in the platform API.** Apps deduplicate on their own today: finetune jobs and acceptance suites accept an `Idempotency-Key` header or a `client_ref`, and the orchestration app relies on "look before creating" and deterministic names. The platform API's create endpoints (deployments, benchmarks, workspaces, job runs) should agree on one idempotency key: the same instance, key and request body answer the same object, a different body answers a conflict, and keys are kept for a bounded time.
 
-<!-- translation-source-sha256: 2c35c677f6854f1312ff4b79b11ac455f95184427e6f5bd429f3b5fef416bfc0 # ADR 0151: Orchestration Is an App: the Platform API Gains Deployments, Benchmarks and a Directory, and the Platform Builds No Workflow Engine -->
-<!-- translation-source-sha256: 55c93949918bed12f955d9f5cb315215d9a90aa4833cd45dc92c691a4f9f37aa ## Context -->
-<!-- translation-source-sha256: 6edd699ec16141b3653d61f38e83535b730fa555ab1d1071b126730c8744133b ## Decision -->
+<!-- translation-source-sha256: cff35b4eceeee151d1140ff584a2d520619f61670e41dede5be69cf8f37657f4 # ADR 0151: Orchestration Is an App: the Platform API Gains Deployments, Benchmarks and a Directory, and the Platform Builds No Workflow Engine -->
+
+<!-- translation-source-sha256: c280138a1fdb665537f9c549e9fdaf38f7712e00a449b3a04080ecb86cd9ab5c ## Context -->
+
+<!-- translation-source-sha256: 7c04a0705c9212d98186a6e0652ae02ee2390d85ecd82f19cbb8c64718a744e2 ## Decision -->
+
 <!-- translation-source-sha256: 5459d899231e70dc4daa5c922807460e9211ccbe627a5564d261d1e3b3001142 ## Not Built -->
+
 <!-- translation-source-sha256: 5f84886c485323ffaa5db60d3f734811746635a5ad44b609dbd5a5a438727303 ## Extension Level -->
+
 <!-- translation-source-sha256: 48b70a50d7ecc011855dd8acfe224619f208ca657b7e03de835e9f4a9b8218c5 ## Trade-offs -->
+
 <!-- translation-source-sha256: 9fed9a011025639d799decc0731a65a9dc35f316666005a0c6ea96de9eae8963 ## Follow-ups -->

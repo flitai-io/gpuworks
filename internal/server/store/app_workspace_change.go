@@ -161,19 +161,6 @@ func (s *Store) UpdateAppWorkspaceMeta(id string, description *string, labels []
 	})
 }
 
-// deleteWorkspaceRows deletes every row of workspace id.
-func deleteWorkspaceRows(tx *gorm.DB, id string) error {
-	for _, model := range []any{&AppWorkspaceArg{}, &AppWorkspaceEnv{}, &AppWorkspaceLabel{}, &AppWorkspaceMount{}, &AppWorkspacePort{}} {
-		if err := tx.Where("workspace_id = ?", id).Delete(model).Error; err != nil {
-			return err
-		}
-	}
-	if err := tx.Where("run_id = ? AND holder = ?", id, approw.HolderWorkspace).Delete(&AppJobRunCard{}).Error; err != nil {
-		return err
-	}
-	return tx.Where("id = ?", id).Delete(&AppWorkspace{}).Error
-}
-
 // DeleteAppWorkspace sets a workspace to be deleted and releases its cards
 // and entry ports; immediately deletes its rows at once (apps.WorkspaceStore).
 // The workspace returned is the one before the rows went.
@@ -183,10 +170,15 @@ func (s *Store) DeleteAppWorkspace(id string, immediately bool) (approw.Workspac
 		if err != nil {
 			return approw.Workspace{}, err
 		}
-		if err := s.db.Transaction(func(tx *gorm.DB) error { return deleteWorkspaceRows(tx, id) }); err != nil {
+		var gone []AppWorkspace
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			var err error
+			gone, err = deleteAppWorkspacesTx(tx, []string{id})
+			return err
+		}); err != nil {
 			return approw.Workspace{}, err
 		}
-		s.publishApp(approw.WorkspaceKey(id), approw.ChangeWorkspaceDeleted)
+		s.publishDeletedAppWorkspaces(gone)
 		return before, nil
 	}
 	now := time.Now().UTC()

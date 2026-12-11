@@ -44,9 +44,14 @@ In real use, training apps and acceptance suites need several things beyond what
 - New agent capabilities `apps.jobs.endpoint` and `apps.jobs.models`; a node without them cannot run a job that needs an endpoint or a model (`APP_JOB_NODE_INELIGIBLE`, `reason` `agent`).
 - `APP_JOB_GATEWAY_UNSUPPORTED` no longer exists.
 
-<!-- translation-source-sha256: 30239196057d3b41501790bb9508852bb4ed92d2af40579e4880c48f1f8d20c2 # ADR 0149: Job Runs Can Wait for Cards, Report Progress, Take a Model as Input and Register Their Output as a Model -->
+<!-- translation-source-sha256: dc11f56a31d083193e991cf24c2e7626c34b8092a6e12a5857598baf94b19746 # ADR 0149: Job Runs Can Wait for Cards, Report Progress, Take a Model as Input and Register Their Output as a Model -->
+
 <!-- translation-source-sha256: a9c4a96930ae3b4d7ae954daf54f23e0249207c2e8a16a551298bb32b23bdb43 ## Context -->
-<!-- translation-source-sha256: dd3773eb741dc25540bd904150e2b353bb937bac76e4072d6aba21ca67f41712 ## Decision -->
+
+<!-- translation-source-sha256: efd03863dc267688bb4d05eaaaf2fe45f94557e1360410d27812176f2dcb1f7a ## Decision -->
+
 <!-- translation-source-sha256: 23532a575c4b7848011a0504aae6e0429d8c612bf8da20b449901e59b94af8d5 ## Trade-offs -->
+
 <!-- translation-source-sha256: 6ac2bbd342ab55be4c0be13d2b1eab2926913a765a28275bc90c6d0d2634e523 ## Not built -->
-<!-- translation-source-sha256: 412f7ffc40e7f8ceab4100a707d8714a171dad9037b4c89de5a930b8b907104a ## Consequences -->
+
+<!-- translation-source-sha256: 9577257863c92d0a8052b105523ae259f3d9d19fedad0b157c116f8c43601320 ## Consequences -->

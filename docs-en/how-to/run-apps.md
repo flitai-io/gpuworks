@@ -475,46 +475,89 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 "Save as image" (or the app's `snapshot` request) commits the workspace's container to an image on its node, `gpuworks.local/workspace-snapshot:<ID>-<seq>`: mounted paths are not in the image, and a running container is paused briefly while it is committed. The image may be at most 50 GiB by default; beyond that nothing is saved (`WORKSPACE_SNAPSHOT_TOO_LARGE`): keep large files on mounts and images do not keep growing. A snapshot is registered in the image catalog (source `snapshot`; "used by" counts the workspaces using it), can be carried to other nodes with the image sync and deleted when unused; it is never pushed to any registry. A snapshot in progress is listed among the platform operations in the task center.
 
 <!-- translation-source-sha256: 580b136a5c335d1480b10052c14d27f071854e15b64a7da9bdb3cef1ef1f95c9 # Install Apps and Run Instances -->
+
 <!-- translation-source-sha256: ff021dffe3f64e06f58dc6eba27686cce101fd3216a21fbafdca746ef0fb6946 ## In the console -->
+
 <!-- translation-source-sha256: f70943c345083eb4ebd8a7c1965aa25a9ace05e0fd2aac58e2a2fb565ff416d4 ## Install an app -->
+
 <!-- translation-source-sha256: 1a55c551e052e61dae23a88ca3870ea7e2369616d13ea0ee9f73103d1a30c2cf ## Version Upgrades and Rollbacks -->
+
 <!-- translation-source-sha256: ca237527ca281a32fd9d04e223aff6d2972530d19b8a0cdf70c8d3243472613d ## Installable Apps and App Repositories -->
+
 <!-- translation-source-sha256: 4cc3a7656fdd2b04321410b69326cc4ab33f3101f0ab965879dde332efe8060d ### Built-in apps -->
+
 <!-- translation-source-sha256: 6c26b8d170fe65dc05cd247627874ef9809d035d293fea1633165e1abf5ccb8a ### Acceptance suites -->
+
 <!-- translation-source-sha256: 285c03d2d8e5e5a251ce2fc0c8ceb209ed31d2a6a41c09babc1182bdf3034518 ## Approving an app's permissions -->
+
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
-<!-- translation-source-sha256: 8f34d44a39d0832b0b742471c45907378c1d8862d42ecf3d99a1b628ce97809a ## Open an instance's web interface -->
+
+<!-- translation-source-sha256: 98ae712e967918df5a61a1307bf8362bdb7d99543fa6706fdf49f20f0338d5a1 ## Open an instance's web interface -->
+
 <!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->
+
 <!-- translation-source-sha256: 085eb017d67262fbcf586a59642751b0c3054a0bf5b66c08334048caef2372c4 ### Instance Logs -->
+
 <!-- translation-source-sha256: 6b448d16c1bcb37da28d0470fa9199c014edd872edb4b64fb86e22e7a9e766cd ## Start, stop, restart and delete -->
+
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
-<!-- translation-source-sha256: 364ef9d2c7864788dbfaad17d96244f1a3aba0951e1732093496177cdc6a01eb ## Calling another app -->
+
+<!-- translation-source-sha256: a351e655214f7045149b3335fb02f71eefd472d187cd41b885e486dc21951dff ## Calling another app -->
+
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
+
 <!-- translation-source-sha256: 6b2661937ab19087fa7a71546f5cd1bcdb99e9355e5ce3df6390915b96ad6279 ### Calling -->
+
 <!-- translation-source-sha256: 806c0a0bc779227e0397e4107a860741ff5d99ebc67a79ee6f083c0b4d0fd26a ### When a call fails -->
+
 <!-- translation-source-sha256: 8dab207c5a7e42c42a2341c92b2a08853ea5bf67584937fa667792f20c036a02 ### Limits -->
+
 <!-- translation-source-sha256: fcad1549c3ddf180e9c5883d416b691d03f57e68a42500e0e662e41b2046f5d4 ### The token -->
+
 <!-- translation-source-sha256: df3b1d48e49342db9c1a0990bee0ef7378f50745adfca0fe69d463e2edf082a5 ### Administrators and tools -->
-<!-- translation-source-sha256: 9aa37cd6edfa4cfdbc4a5aa661d2adf6002c03fe9529358db3a34a3b25fac5d7 ## Orchestrating several apps -->
+
+<!-- translation-source-sha256: 13b10935249f0cc14bb2dd491a6c3fdcf4613a6ebe9e6828f1336d5afb18a3d1 ## Orchestrating several apps -->
+
 <!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
+
 <!-- translation-source-sha256: dd6c1114326fad5c31cfa3d1f9706a0dc3e4e0935975b8952b5a99245206bad4 ## Run a job -->
+
 <!-- translation-source-sha256: ae996e6c7c4a6de78de60d2502e1a0b57d19d047c5389650a44431745d6df786 ### Choose the node and the cards -->
+
 <!-- translation-source-sha256: 73cbfea86ca6de9b26b22320bb568accf00d324ec32c98c71e5080b47ec6ef29 ### Start it -->
+
 <!-- translation-source-sha256: 7e7d78b3f89955fb5cf646028f6c2bb8a46f6fc9571f57c0a19baa6eaf442896 ### Cards by rule, vendors and memory -->
+
 <!-- translation-source-sha256: 73efda05ff52bbec97ec1834da387b18b275bae45c356be452e7d6fcff0b2124 ### Waiting for cards -->
+
 <!-- translation-source-sha256: 67423dd896424d964b9c1689362801ce5c4d093b5437bb7185cddd500dcf154b ### Progress -->
+
 <!-- translation-source-sha256: 3dd25574dffd42c11e98179045a8a81ea5cfc169498d552882ff0b5b0c2f8d18 ### Models as input -->
+
 <!-- translation-source-sha256: 72e85a91f9195976ab4062da8b16d6842e06dc7e5f8b1675ad8695e8dd2e5a5f ### Models as output -->
+
 <!-- translation-source-sha256: e89da91d683994d00907fd709a7a887370c6beeaa4539f0b95a25e2b9341ce8d ### Run groups -->
+
 <!-- translation-source-sha256: e6a090712a440ce22951b19a3e33e7b6235b75391a7ef37b7ea6bd67b978ed2a ### Runs an app starts -->
+
 <!-- translation-source-sha256: 1600182fd49a3d4637cf67ab13848a565cb9a3a42cdba7a65d7f0b02ed7b04ab ### Run over several nodes -->
+
 <!-- translation-source-sha256: 835f663e577960ec3a87b5db93fe3b12a33310763bfd6f16739f57cd6d55fe65 ### State and results -->
+
 <!-- translation-source-sha256: 1f6843f507292cd5f3634ba7ef40883017836ec65a563644d7858ebeae15c379 ### Logs -->
+
 <!-- translation-source-sha256: b00d81d37a9821f55c82a18d04f70b5fa37d2b20fdcaafa83593b2b5114a02d1 ### Cancel and delete -->
+
 <!-- translation-source-sha256: f9fc9a51d8a7c933a1b5e8736d1292209565e7cd0e0e8469063a6eea213c8e33 ### Offline nodes, restarts and re-imports -->
-<!-- translation-source-sha256: 6cfd0ccb74bd49e194b71e0b1f3c922691b88552a5e2e341d44326de6da8aafa ## Workspaces -->
+
+<!-- translation-source-sha256: 42aa9aea59aa495413e6c577768b0c78a127da2969081b75ea30b4eb648d6699 ## Workspaces -->
+
 <!-- translation-source-sha256: 3addecf072f7e6ba2f1fc4fe9cfa303b4259c03e9ac1f2e11420d28f103c0c53 ### Grants and storage mounts -->
+
 <!-- translation-source-sha256: a155128e9d31aac7b25f924621c5ca632d526eab4793d9e46f8a9ed7ef8a637a ### What administrators see and do -->
+
 <!-- translation-source-sha256: 693c05fc0df19946320626bd7fc351a6ac1111cf69eaff73579c29612b645c77 ### Stop, delete and recreate -->
+
 <!-- translation-source-sha256: 3ed13b103faa2590c6e806dedf784a1a48199a75f83be78b1510fe5d60e46975 ### Connecting with SSH -->
+
 <!-- translation-source-sha256: 7c22a22116fc6f77308ce39f37156edc3be12ae0d2ec4607a04ddbc626454cbc ### Snapshots -->

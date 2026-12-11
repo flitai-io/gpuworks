@@ -96,7 +96,7 @@ type App struct {
 	cards     *cardHealth          // each card's checks and their failure records
 	batches   *batch.Service       // the Batch API's executor and files
 	telemetry *telemetryService    // the request trace export
-	apps appsRuntime // installed apps, their instances and gateway (apps.go)
+	apps      appsRuntime          // installed apps, their instances and gateway (apps.go)
 	// bundles reaches the diagnostics collections the other members of a
 	// control-plane cluster keep (diagnostics_members.go).
 	bundles *memberBundles
@@ -403,8 +403,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	})
 	a.recovery = recoverer
 
-	v1 := dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px, a.ActionRestrictions)), px.Handler())
-	if a.apps, err = newApps(cfg, master, st, b, h, networks, v1, !generation, readPrivateHosts, gpuSamplesFrom(obs), log); err != nil {
+	if a.apps, err = newApps(cfg, master, st, b, h, networks, dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px, a.ActionRestrictions)), px.Handler()), !generation, readPrivateHosts, gpuSamplesFrom(obs), log); err != nil {
 		return nil, err
 	}
 	artifactDir := filepath.Join(cfg.DataDir, "benchmark-artifacts")
@@ -442,8 +441,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 			Pull:    h.PullImageForRequest,
 			Cancel:  h.CancelImageTransfer,
 			Remove:  h.RemoveImageFromNode,
-			Inspect: h.InspectImage,
-			Exists:  h.ImageExists,
+			Inspect: h.InspectImage, Exists: h.ImageExists,
 		},
 		CatalogPackages:          catalogPackages,
 		ModelLogoDir:             modelLogoDir,
@@ -457,8 +455,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		NodeCaps:           h.NodeCaps,
 		Terminal:           webterm.New(st),
 		WakeHeld:           wakeHeldBy(px),
-		ProxyV1:            v1,
-		Apps:               appsAPI{Service: a.apps.svc, entry: a.apps.entry},
+		ProxyV1:            a.apps.v1,
 		Batches:            batchConsole{batches},
 		PlaygroundV1:       px.PlaygroundHandler(box),
 		NodePrecheck:       nodePrechecker,
@@ -470,7 +467,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		MetricsLatest:      obs.latestMetrics,
 		MetricsIngest:      obs.IngestMetrics,
 		Logs:               api.LogsHooks{Search: obs.searchLogs, Context: obs.contextLogs, Histogram: obs.histogramLogs},
-		Tasks:              newTaskCenter(st, a.apps.svc, batches, a.agentUpgrades, log),
 		Monitor:            monitorService{monSvc},
 		Telemetry:          telemetry,
 		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir),
@@ -487,6 +483,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Recovery:           recoveryProbe{recoverer},
 		Diagnostics:        diag,
 	}
+	apiDeps.Apps, apiDeps.Tasks = appsAPI{Service: a.apps.svc, entry: a.apps.entry}, newTaskCenter(st, a.apps.svc, batches, a.agentUpgrades, log)
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
 	}

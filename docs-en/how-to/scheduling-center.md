@@ -464,7 +464,7 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: 500b04554c12cb8a4e7ef325340c3f601fcd51e757e700c8cf739af4b1d3b1e3 ## What Scheduling Analysis Does -->
 
-<!-- translation-source-sha256: 2a95b65b1d3ad7bf38c8d27b9d532d9f9acd880c0587d00ebbf22537b3271987 ## Scheduling Board -->
+<!-- translation-source-sha256: 39ceb380eb28ff090f57adb3eff0d8d31436a1a740112046e3572ec64e3bb5c8 ## Scheduling Board -->
 
 <!-- translation-source-sha256: fbd5603cb0bd46bee2871c20ec703c42ab0f6428683b0834a1f07859ee15c2a8 ### Residency Timeline -->
 

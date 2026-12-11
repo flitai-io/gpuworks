@@ -26,8 +26,12 @@ The job runs of ADR 0142 record only an exit code and logs; the app's own page s
 - The job run DTO gains `result`, `result_warnings` and each rank's `result`; the node page can show each card's latest acceptance verdict.
 - A job that writes no result file works as before; the platform does not require one.
 
-<!-- translation-source-sha256: 257c55a0139968f10551f83ea531ee2b7c7d1736749356b044b2911a64e775ab # ADR 0147: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict -->
-<!-- translation-source-sha256: dc3d029097461a276067fb934b2e5a0e98f061f03b41ec8acb5ece96422ff64f ## Context -->
+<!-- translation-source-sha256: a9d9edc17aed5580353f7806cc8268aacd5c47180a839b73b3edeafec9feabe4 # ADR 0147: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict -->
+
+<!-- translation-source-sha256: 8571a01f69150da57644c8cffab417f499e7a91389bce58b3ecab4c875a4012c ## Context -->
+
 <!-- translation-source-sha256: 16ca5866205ebbe2281025b4b67797ea7eb24bb09fe7ed0819c9ab69e26f6b76 ## Decision -->
+
 <!-- translation-source-sha256: c5042eb099870a6cc73a5eba682acc9676a4d0154a9396b99572c9f30bea3760 ## Trade-offs -->
+
 <!-- translation-source-sha256: fe28f7c344da4be440b8b6df0c6fa77b7632cb7b6f991bcbdeb7cfd78447ff6d ## Consequences -->

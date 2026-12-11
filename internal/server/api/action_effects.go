@@ -108,6 +108,8 @@ var actionEffectTable = map[auth.Action]actionEffectRow{
 	auth.ActionPluginsRead:           {effectRead, ""},
 	auth.ActionPluginsManage:         {effectIrreversible, ""},
 	auth.ActionAuditVerify:           {effectRead, "its route is not added yet (ADR 0104): verifying the chain changes nothing"},
+	auth.ActionAppsRead:              {effectRead, ""},
+	auth.ActionAppsManage:            {effectIrreversible, ""},
 }
 
 // actionEffect is what act does at most: its row in actionEffectTable. An

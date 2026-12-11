@@ -119,12 +119,20 @@ When generating, the lock is copied into the snapshot unchanged (`internal/serve
 
 To embed a new app, add an entry to `apps` in `apps.lock` by hand, in name order, with only its name and whether it is preinstalled, for example `{"name": "finetune", "preinstall": false}`, then run `make apps-snapshot` against a checkout of the apps repository that holds it: the generator takes that app's newest version in the checkout and fills in `version` and `compose_sha256`. Note that `make apps-snapshot` passes `-update`, so every app in the lock is taken at the newest version in the checkout.
 
-<!-- translation-source-sha256: ce9a2bd57d33d85c641c8d4bf4e21f4c889b034ed102061a696b4443b2761033 # App Index -->
+<!-- translation-source-sha256: f48eec277bbd86b804ab70903a0c72de22d6facd6170abaf731f758fc912b125 # App Index -->
+
 <!-- translation-source-sha256: 8f26bce9d2a0767dc11a2dcd8d0da7bd3287e77b9a918d9127c3944e15a83ada ## Directory Layout -->
+
 <!-- translation-source-sha256: cc23797768dd98002e178210fd05c849ce23b08991aa3c7f8dd4c8b85ae155df ## index.json -->
+
 <!-- translation-source-sha256: cd628890cc374e7805bb61a0fb0f91074e4717afa2a430199e6d0c00b87e592c ## Index Bundle -->
+
 <!-- translation-source-sha256: 19f0fd9c29a64ca9bdfa52a985fc9011586135e28841986bc7bd61b75d3ec860 ## Building and Verifying -->
-<!-- translation-source-sha256: cfb8fe0fa9e15874f3bf49fd19bb0d784e94a7529fbc767d9bc17e593a76247e ## The Embedded Snapshot and apps.lock -->
+
+<!-- translation-source-sha256: 8c9bb1646739ee2d754652ea3c37238b5791d0cc7ab98ade8006c0699f782d3b ## The Embedded Snapshot and apps.lock -->
+
 <!-- translation-localized-code-block: 4a5f85fd65df4aceabbf405fef52f63cc1bdf47d28fe7499658d06052c32ba6c d89e2d7bd68fc09973bea00fa022ca8bed9f1178537e5c100a74fc2ddb8eab5c -->
+
 <!-- translation-localized-code-block: 845d8638c82546ccadd4c6d97c2da800ac264e16e5b635667f11a2463f8e436b d277ae5ff2a836043acab30468088cc4d87ece73636df4039d1bcee40805bff6 -->
+
 <!-- translation-localized-code-block: 1ad53623d2404bc476b3a9ff4d402c6f6ef76cc81b91cf30f29c32ffa121f487 490c1282b5b3181ff9ee9ce6931c55d3ae589494e4a0435b90c4467b1e0e142f -->

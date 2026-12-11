@@ -469,43 +469,6 @@ func (s *Store) appVersionWhere(query string, args ...any) (approw.Version, erro
 	return versionFromRow(row), nil
 }
 
-// DeleteApp removes an installed app of the given source with its kept
-// versions and grants. An app with instances is kept (ErrAppInUse); one of
-// another source is ErrAppSourceConflict; none is ErrNotFound.
-func (s *Store) DeleteApp(name, source string) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var existing InstalledApp
-		if err := tx.Where("name = ?", name).First(&existing).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errAppRowNotFound
-			}
-			return err
-		}
-		if existing.Source != source {
-			return ErrAppSourceConflict
-		}
-		var n int64
-		if err := tx.Model(&AppInstance{}).Where("app = ?", name).Count(&n).Error; err != nil {
-			return err
-		}
-		if n > 0 {
-			return ErrAppInUse
-		}
-		if err := tx.Where("app = ?", name).Delete(&AppGrant{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("app = ?", name).Delete(&AppVersion{}).Error; err != nil {
-			return err
-		}
-		return tx.Where("name = ?", name).Delete(&InstalledApp{}).Error
-	})
-	if err != nil {
-		return err
-	}
-	s.publishApp(approw.CatalogKey(name), approw.ChangeRemoved)
-	return nil
-}
-
 // AppInstanceCount counts the instances of one installed app (index on app).
 func (s *Store) AppInstanceCount(app string) (int, error) {
 	var n int64

@@ -82,6 +82,12 @@ CONNECT /v1/*
 DELETE /*
 DELETE /api/v1/ai/configs/{id} [action=ai.configure]
 DELETE /api/v1/apikeys/{prefix} [action=apikeys.manage]
+DELETE /api/v1/app-catalog/{name} [action=apps.manage]
+DELETE /api/v1/app-instances/{id} [action=apps.manage]
+DELETE /api/v1/app-job-runs/{id} [action=apps.manage]
+DELETE /api/v1/app-repositories/{name} [action=apps.manage]
+DELETE /api/v1/app-workspaces/{id} [action=apps.manage]
+DELETE /api/v1/apps/* [action=apps.manage]
 DELETE /api/v1/benchmarks/{id} [action=benchmarks.delete]
 DELETE /api/v1/deployments/{id} [action=deployments.delete]
 DELETE /api/v1/deployments/{id}/schedule/{sid} [action=deployments.update]
@@ -117,6 +123,7 @@ DELETE /api/v1/storages/{id} [action=storages.manage]
 DELETE /api/v1/storages/{id}/cache [action=storages.manage]
 DELETE /api/v1/storages/{id}/files [action=storages.files]
 DELETE /api/v1/users/{id}/identities/{identityID} [action=users.manage]
+DELETE /app/*
 DELETE /serve/*
 DELETE /v1/*
 GET /*
@@ -139,6 +146,30 @@ GET /api/v1/analytics/key-usage [action=usage.read_keys]
 GET /api/v1/analytics/quality [action=usage.read]
 GET /api/v1/analytics/usage [action=usage.read]
 GET /api/v1/apikeys [action=apikeys.read]
+GET /api/v1/app-catalog [action=apps.read]
+GET /api/v1/app-catalog/available [action=apps.read]
+GET /api/v1/app-catalog/{name}/placement [action=apps.read]
+GET /api/v1/app-catalog/{name}/versions [action=apps.read]
+GET /api/v1/app-instances [action=apps.read]
+GET /api/v1/app-instances/open/{name} [action=apps.read]
+GET /api/v1/app-instances/open/{name}/{page} [action=apps.read]
+GET /api/v1/app-instances/{id} [action=apps.read]
+GET /api/v1/app-instances/{id}/job-options [action=apps.read]
+GET /api/v1/app-instances/{id}/job-run-groups/{group} [action=apps.read]
+GET /api/v1/app-instances/{id}/job-runs [action=apps.read]
+GET /api/v1/app-instances/{id}/logs [action=apps.read]
+GET /api/v1/app-instances/{id}/workspaces [action=apps.read]
+GET /api/v1/app-job-runs [action=apps.read]
+GET /api/v1/app-job-runs/{id} [action=apps.read]
+GET /api/v1/app-job-runs/{id}/logs [action=apps.read]
+GET /api/v1/app-repositories [action=apps.read]
+GET /api/v1/app-workspaces/{id} [action=apps.read]
+GET /api/v1/app-workspaces/{id}/logs [action=apps.read]
+GET /api/v1/app-workspaces/{id}/stats [action=apps.read]
+GET /api/v1/app-workspaces/{id}/terminal [action=apps.manage]
+GET /api/v1/app-workspaces/{id}/tunnel/{name} [action=apps.manage]
+GET /api/v1/apps [action=apps.read]
+GET /api/v1/apps/* [action=apps.read]
 GET /api/v1/auth/complete
 GET /api/v1/auth/me
 GET /api/v1/auth/sign-in-options
@@ -236,8 +267,10 @@ GET /api/v1/nodes/{uuid}/fs [action=nodes.read]
 GET /api/v1/nodes/{uuid}/health-checks [action=nodes.read]
 GET /api/v1/nodes/{uuid}/health-checks/detail [action=nodes.read]
 GET /api/v1/nodes/{uuid}/health-records [action=nodes.read]
+GET /api/v1/nodes/{uuid}/job-results [action=apps.read]
 GET /api/v1/nodes/{uuid}/network [action=nodes.read]
 GET /api/v1/nodes/{uuid}/networks [action=networks.read]
+GET /api/v1/nodes/{uuid}/occupants [action=fleet.read]
 GET /api/v1/nodes/{uuid}/pull-proxy [action=pull.read]
 GET /api/v1/nodes/{uuid}/replicas [action=nodes.read]
 GET /api/v1/nodes/{uuid}/ssh [action=nodes.read]
@@ -293,6 +326,7 @@ GET /api/v1/storages/{id}/control-planes [action=storages.read]
 GET /api/v1/storages/{id}/files [action=storages.files]
 GET /api/v1/storages/{id}/files/download [action=storages.files]
 GET /api/v1/storages/{id}/model-files [action=storages.read]
+GET /api/v1/tasks [action=fleet.read]
 GET /api/v1/telemetry/export [action=settings.read]
 GET /api/v1/tenants [action=tenants.manage]
 GET /api/v1/tenants/{id} [action=tenants.manage]
@@ -304,6 +338,7 @@ GET /api/v1/usage-report [action=server.configure]
 GET /api/v1/usage-report/preview [action=server.configure]
 GET /api/v1/users [action=users.read]
 GET /api/v1/users/{id}/identities [action=users.read]
+GET /app/*
 GET /healthz
 GET /install.sh
 GET /kube/check.sh
@@ -314,15 +349,21 @@ GET /slurm/setup.sh
 GET /slurm/token-status
 GET /v1/*
 HEAD /*
+HEAD /api/v1/apps/* [action=apps.read]
 HEAD /api/v1/playground/v1/* [action=playground.use]
+HEAD /app/*
 HEAD /serve/*
 HEAD /v1/*
 OPTIONS /*
+OPTIONS /api/v1/apps/* [action=apps.read]
 OPTIONS /api/v1/playground/v1/* [action=playground.use]
+OPTIONS /app/*
 OPTIONS /serve/*
 OPTIONS /v1/*
 PATCH /*
 PATCH /api/v1/ai/configs/{id} [action=ai.configure]
+PATCH /api/v1/app-workspaces/{id} [action=apps.manage]
+PATCH /api/v1/apps/* [action=apps.manage]
 PATCH /api/v1/branding [action=settings.manage]
 PATCH /api/v1/images/versions/{id} [action=images.manage]
 PATCH /api/v1/images/{id} [action=images.manage]
@@ -338,6 +379,7 @@ PATCH /api/v1/storages/settings [action=storages.manage]
 PATCH /api/v1/storages/{id} [action=storages.manage]
 PATCH /api/v1/storages/{id}/node-overrides [action=storages.manage]
 PATCH /api/v1/tenants/{id} [action=tenants.manage]
+PATCH /app/*
 PATCH /serve/*
 PATCH /v1/*
 POST /*
@@ -350,6 +392,29 @@ POST /api/v1/ai/ask [action=ai.ask]
 POST /api/v1/ai/configs [action=ai.configure]
 POST /api/v1/ai/configs/test [action=ai.configure]
 POST /api/v1/apikeys [action=apikeys.manage]
+POST /api/v1/app-catalog [action=apps.manage]
+POST /api/v1/app-catalog/install [action=apps.manage]
+POST /api/v1/app-catalog/preview [action=apps.manage]
+POST /api/v1/app-catalog/{name}/rollback [action=apps.manage]
+POST /api/v1/app-instances [action=apps.manage]
+POST /api/v1/app-instances/{id}/gateway-key/reset [action=apps.manage]
+POST /api/v1/app-instances/{id}/gateway-key/reveal [action=apps.manage]
+POST /api/v1/app-instances/{id}/job-run-groups/{group}/cancel [action=apps.manage]
+POST /api/v1/app-instances/{id}/job-runs [action=apps.manage]
+POST /api/v1/app-instances/{id}/restart [action=apps.manage]
+POST /api/v1/app-instances/{id}/start [action=apps.manage]
+POST /api/v1/app-instances/{id}/stop [action=apps.manage]
+POST /api/v1/app-instances/{id}/ticket [action=apps.manage]
+POST /api/v1/app-job-runs/{id}/cancel [action=apps.manage]
+POST /api/v1/app-repositories [action=apps.manage]
+POST /api/v1/app-repositories/official/upload [action=apps.manage]
+POST /api/v1/app-repositories/{name}/refresh [action=apps.manage]
+POST /api/v1/app-workspaces/{id}/ports/{name}/open [action=apps.manage]
+POST /api/v1/app-workspaces/{id}/restart [action=apps.manage]
+POST /api/v1/app-workspaces/{id}/snapshot [action=apps.manage]
+POST /api/v1/app-workspaces/{id}/start [action=apps.manage]
+POST /api/v1/app-workspaces/{id}/stop [action=apps.manage]
+POST /api/v1/apps/* [action=apps.manage]
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/logout
@@ -499,11 +564,14 @@ POST /api/v1/users/{id}/password [action=users.manage]
 POST /api/v1/users/{id}/revoke-admin [action=users.manage]
 POST /api/v1/users/{id}/revoke-api-keys [action=users.manage]
 POST /api/v1/users/{id}/unlock [action=users.manage]
+POST /app/*
 POST /serve/*
 POST /v1/*
 PUT /*
 PUT /api/v1/apikeys/{prefix}/priority [action=priority_classes.assign]
 PUT /api/v1/apikeys/{prefix}/scope [action=apikeys.manage]
+PUT /api/v1/app-catalog/{name}/grants [action=apps.manage]
+PUT /api/v1/apps/* [action=apps.manage]
 PUT /api/v1/auth/display-name
 PUT /api/v1/data-retention [action=settings.manage]
 PUT /api/v1/deployments/{id} [action=deployments.update]
@@ -555,6 +623,7 @@ PUT /api/v1/updates/auto-check [action=server.upgrade]
 PUT /api/v1/updates/channel [action=server.upgrade]
 PUT /api/v1/usage-report/enabled [action=server.configure]
 PUT /api/v1/users/{id}/display-name [action=users.manage]
+PUT /app/*
 PUT /serve/*
 PUT /v1/*
 QUERY /*

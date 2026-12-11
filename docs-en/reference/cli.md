@@ -732,7 +732,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: e48f15361d91f7b2f52f08c0c47cc942c26fcef3931465b0068745f4003f3da5 ## Example: Restart the Control Plane -->
 
-<!-- translation-source-sha256: 2d4451b1950a507532434a8616c3874860aed563b8018f00e6e77a154906ad02 ## Command Overview -->
+<!-- translation-source-sha256: 11fd94690ccdee6ef6d0bf4a5121174535c21f50765db04c8617b24d1a92dfba ## Command Overview -->
 
 <!-- translation-source-sha256: a777464dcaa5ab2e801882ba260ce009faaad87d7306889e1f961d3171182231 ## gpuworks serve -->
 
@@ -759,6 +759,10 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 7a23a1428c7c79f1645435aa352b7ff08437f18750aa32400d77e6b108251105 ### Maintenance commands on a replicated database -->
 
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
+
+<!-- translation-source-sha256: 7d30be76ebfcc0b2f3eb451fde1298280afb55f2a53d9f615756dc745278943d ## gpuworks app -->
+
+<!-- translation-source-sha256: 1374849fdcefc280d74049fc19afbcf834fd2965f8a9a6deef38d5a947d9582e ## gpuworks workspace -->
 
 <!-- translation-source-sha256: d4f68796006b655c9857cc4e05b8c33c2b527107c2b193c351d44d8ef3ca2e54 ## gpuworks support-bundle -->
 

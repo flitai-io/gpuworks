@@ -7,6 +7,16 @@ var writeRouteDocs = map[string]string{
 
 	"DELETE /api/v1/apikeys/{}": "按列表中的 12 字符 `prefix`（完整 key 的前 12 个字符，不是完整密钥）吊销 API key：吊销完成后的新请求不能再以该 key 认证，记录保留（名字留给它的历史用量），前缀不复用；成功返回 `{\"status\":\"revoked\"}`。未知前缀返回 404 `API_KEY_NOT_FOUND`；重复吊销已吊销的前缀仍返回 200，不改动原 `revoked_at`。所有 key 都吊销后网关**不**回到匿名访问：`/v1` 仍要求 key，会拒绝所有请求，直到再创建一个 key，或管理员打开安全设置里的 `inference_open_access`（见[OpenAI 兼容网关的认证](openai-gateway.md#认证)）",
 
+	"DELETE /api/v1/app-catalog/{}": "卸载应用及其保留的版本，返回 204；还有实例回 409 `APP_IN_USE`（`app`、`instances`），未安装回 404 `APP_NOT_INSTALLED`。内置应用卸载后记下，下次启动不再预装，从内嵌仓库再安装（`POST /api/v1/app-catalog/install`，`repository: builtin`）可装回",
+
+	"DELETE /api/v1/app-instances/{}": "删除实例并吊销它的网关 key，通知节点删除容器，返回 204；已结束的任务执行随之删除，还有没结束的回 409 `APP_INSTANCE_HAS_ACTIVE_RUNS`（`id`）；存储上的数据保留",
+
+	"DELETE /api/v1/app-job-runs/{}": "删除已结束的任务执行，节点删掉它的容器与日志，返回 204；没结束的回 409 `APP_JOB_RUN_ACTIVE`",
+
+	"DELETE /api/v1/app-repositories/{}": "删除添加的仓库与它的索引，从它装的应用照旧，返回 204；官方或不存在的仓库 404 `APP_REPOSITORY_NOT_FOUND`",
+
+	"DELETE /api/v1/app-workspaces/{}": "删除：节点删掉容器与可写层，挂载上的数据不动，返回 204",
+
 	"DELETE /api/v1/benchmarks/{}": "删除评测任务；排队、等待开始或运行中的评测回 409 `BENCHMARK_ACTIVE`，先取消",
 
 	"DELETE /api/v1/deployments/{}": "删除部署",
@@ -73,6 +83,8 @@ var writeRouteDocs = map[string]string{
 
 	"PATCH /api/v1/ai/configs/{}": "部分更新 LLM 接入配置：只改请求里出现的 `name`/`preset`/`base_url`/`model`/`is_default`/`proxy_mode`/`proxy_url`/`image_input`；`api_key` 不出现或为空字符串时保留已存的密钥（旧版明文存储的也原样保留），非空则重新加密存。`proxy_url` 同理：仍为 `custom` 时为空保留已存代理，改成其他方式时清掉已存代理。只改 `preset`（不带 `model`、`image_input`）时，图片开关随预设一起改。设为默认会同时清掉其他配置的默认。返回与列表同一行（不含密钥）。配置不存在 404，取值不合法 400 `FIELD_INVALID`",
 
+	"PATCH /api/v1/app-workspaces/{}": "改说明与标签：`{description?, labels?}`",
+
 	"PATCH /api/v1/branding": "修改品牌外观，只改 body 里出现的字段，空串恢复该项默认；文字去掉首尾空白后 `product_name` 最多 32 字、`console_title` 最多 64 字、`login_description` 最多 200 字（只有它允许换行），不得含控制字符；`logo` 解码后最多 128 KiB。不合法时 400 `FIELD_INVALID`（`field`、`detail`）且不写入；读不出已存的值时不写入，与数据库的连接断开回 503、其他数据库错误回 500；返回保存后的完整值",
 
 	"PATCH /api/v1/images/versions/{}": "修改镜像版本行：只接受 `enabled` 与 `registry_sources`（系统版本也可加获取地址）；其他键回 400 `REQUEST_FIELD_UNKNOWN`（`params.field` 为该键），请求体不是合法 JSON 时 400 `IMAGE_VERSION_PATCH_INVALID`，镜像目录不承载启动配置（ADR 0031）",
@@ -114,6 +126,50 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/ai/configs/test": "用表单里尚未保存的 `base_url`/`api_key`/`model` 试连一次，不落库。10 秒超时，走与 AI 助手相同的出站策略。返回 `{outcome, status, detail, base_url, latency_ms}`，`outcome` 区分 `ok`、`connection`（DNS/连接/超时）、`blocked`（被出站策略拒绝）、`auth`（401/403 鉴权失败）、`path`（404 且未提到模型，地址不对）、`model`（服务端没有该模型）、`http`（其他状态或不是补全响应）。`detail` 是服务端的原话（截短、隐去密钥）。编辑弹窗带 `id` 且 `api_key` 为空时复用已存密钥，仅当 `base_url` 与已存地址一致。请求按 `proxy_mode`/`proxy_url` 走代理，`custom` 且 `proxy_url` 为空时用已存代理。带 `check_image: true` 且文字调用成功时再发一张小图，返回 `image`：`accepted`（回答认出了图片的颜色）、`ignored`（应答了但没有看到图片，如上游静默丢弃图片）、`rejected`（因图片被拒，400/415/422 且未提到模型）、`unknown`（无法判断），以及 `image_status`、`image_detail`",
 
 	"POST /api/v1/apikeys": "创建 API key；`name` 去除首尾空白后不能为空，否则返回 400 `API_KEY_NAME_REQUIRED`；明文仅创建响应中返回一次。可选 `all_deployments` 与 `deployment_ids` 限定可调用的部署：省略 `all_deployments` 时，`deployment_ids` 为空即全部部署、非空即仅这些部署；`all_deployments` 与 `deployment_ids` 矛盾（true 且非空，或 false 且为空）返回 400 `API_KEY_SCOPE_INVALID`，不存在的部署返回 400 `API_KEY_DEPLOYMENT_UNKNOWN`（`params.ids`）。可选 `priority`（形状同列表项）同时绑定请求优先级，只有管理员可以带，其他用户带上返回 403；优先级不存在返回 400 `PRIORITY_CLASS_INVALID`，策略未知返回 400 `PRIORITY_POLICY_INVALID`，此时不创建 key",
+
+	"POST /api/v1/app-catalog": "安装应用：`{compose, grants, force?, instance?}`，`compose` 是 compose 文件全文（请求体至多 256 KiB），缺省或为空回 400 `FIELD_INVALID`；`grants` 是管理员授予的权限名：文件声明的每个需要授权的权限（`console_origin` 除外，不授予就用独立端口）都要在其中，缺的回 409 `APP_GRANTS_MISSING`（`params`：`app`、`missing`），并在 `missing` 列出它们；不是权限名或文件没声明的回 400 `APP_GRANT_INVALID`（`capability`、`reason`：`unknown`、`undeclared`）；应用的授权变成恰好被授予且被声明的那些，同一份文件换了授权也是变化（实例换一代）。文件有问题时回 422 `APP_FILE_INVALID`（`params.count`），并在 `problems` 列出每一处 `{path,line,column,code,params,message}`，什么都不安装；同名的导入应用被替换（升级或换成另一个版本），内容变化时它的每个实例换一代、按新内容重建容器；同名的内置应用回 409 `APP_BUILTIN`（内置应用只在仓库提供的版本之间移动）。文件的 `x-gpuworks.requires.platform` 不允许本平台时回 409 `APP_NEEDS_NEWER_PLATFORM`（`app`、`version`、`requires`、`platform`）；比已安装版本低、而已安装版本声明了 `x-gpuworks.data.downgrade: refused` 时回 409 `APP_DOWNGRADE_REFUSED`（`app`、`from`、`to`），`force: true` 照装并在 server 日志记一条审计；`instance` 是实例 ID 时只把这个实例换到这份文件，应用的当前版本与其他实例不动，授权不变（文件要的授权超出应用已有的回 409 `APP_GRANTS_MISSING`），应用的数据没声明 `shared_across_versions` 时回 409 `APP_VERSION_PIN_REFUSED`（`app`、`instance`、`reason`：`data_not_shared`、`not_installed`）。已有实例缺新内容要的端口（新声明了 `web`、`gateway` 或 `calls`）时，在同一个事务里按创建实例的规则给它们分配；新内容要存数据而有实例没有存储时回 409 `APP_INSTANCES_LACK_STORAGE`（`params`：`app`、`count`、`instances`），`instances` 列出 `[{id,name,lacks}]`（`lacks` 为 `[\"storage\"]`），什么都不安装。返回 `{app, created, recreated, recreated_instances, notice, restart_instances}`（`app` 同列表项，`recreated` 是换代的实例数，`recreated_instances` 是它们 `[{id,name,assigned}]`，`assigned` 是导入给它分配的端口：`web_port`、`endpoint_port`；内容没变时 `notice` 为 `{code: \"APP_IMPORT_UNCHANGED\", params: {app, instances}, message}`、`restart_instances` 是重启会重建的实例，否则 `notice` 为 null、`restart_instances` 为 `[]`），新安装 201，替换或内容未变 200",
+
+	"POST /api/v1/app-catalog/install": "安装仓库提供的一个版本，或把已安装的应用（或 `instance` 一个实例）换到它：`{repository, app, version?, grants, force?, instance?}`（`version` 缺省为最新；`repository`、`app`、`grants` 缺省 400 `FIELD_INVALID`）。按导入的规则安装这个版本的 compose 文件，记下来处；也能把内置应用换到仓库里的版本（不自动授权）。仓库不存在 404 `APP_REPOSITORY_NOT_FOUND`，没有这个版本 404 `APP_INDEX_VERSION_NOT_FOUND`（`repository`、`app`、`version`），本平台装不了 409 `APP_NEEDS_NEWER_PLATFORM` 或 `APP_INDEX_SCHEMA_UNSUPPORTED`，文件与索引不符时回索引的码（`APP_INDEX_CHECKSUM` 等）；其余同 `POST /api/v1/app-catalog`。从内嵌仓库新装的应用是内置应用",
+
+	"POST /api/v1/app-catalog/preview": "导入前的预览，什么都不改：`{compose}`，或仓库里的一个版本 `{repository, app, version?}`（`version` 缺省为最新），可再加 `instance` 只看一个实例（`compose` 与 `repository` 都缺省 400 `FIELD_INVALID`），返回 `{valid, problems, app:{name,title,description,version,requires,changelog}, capabilities:[{name,risky,granted}], changes:{new, unchanged, version, capabilities_added, instances:[{id,name,effect,lacks}]}}`：`app.version` 是文件的版本，`requires` 是它对平台版本的要求（没有为空串），`changelog` 是仓库版本的更新说明 `{en,zh}`（文件导入为 null）；`changes.version` 是已安装应用的版本变化 `{from,to,kind,refused}`（`kind` 为 `upgrade`、`downgrade`、`same` 或 `unversioned`，有一边没写版本时为后者；`refused` 表示已安装版本的数据拒绝这次降级，要 `force`），新应用为 null；文件有问题时 `valid` 为 false、`problems` 同导入的；`granted` 是同名已安装应用现在的授权（新应用为 false，仅供了解的为 true）；`capabilities_added` 是需要授权而现在没有授予的权限；`effect` 按导入的规则为 `restart`（新内容，重建容器）、`none` 或 `blocked`（缺 `lacks` 里的东西，例如 `storage`，导入会被拒绝）。拿文件预览内置应用回 409 `APP_BUILTIN`；平台版本不满足同导入，回 409 `APP_NEEDS_NEWER_PLATFORM`",
+
+	"POST /api/v1/app-catalog/{}/rollback": "再安装一个保留的版本：`{id}` 或 `{version}`（最近安装的那个同版本号的），可加 `force`、`instance`（同导入）与 `grants`（缺省或 null 保留应用对这个版本声明的权限的授权；版本要的权限应用没被授予时回 409 `APP_GRANTS_MISSING`，给 `grants` 授予）。两者都没给回 400 `FIELD_INVALID`，没保留回 404 `APP_VERSION_NOT_KEPT`（`app`、`version`），其余校验与返回同 `POST /api/v1/app-catalog`",
+
+	"POST /api/v1/app-instances": "创建实例：`{app, name?, node_uuid?, storage_id?}`，`app` 缺省回 400 `FIELD_INVALID`。`name` 省略时为应用名，被占用依次为 `<app>-2`、`-3`……，格式不对回 400 `APP_INSTANCE_NAME_INVALID`，重名回 409 `APP_INSTANCE_NAME_TAKEN`；`node_uuid` 省略时平台选节点。应用未安装回 404 `APP_NOT_INSTALLED`，存储不合要求回 400 `APP_STORAGE_UNAVAILABLE`（`storage`、`reason`：`required`、`missing`、`disabled`、`local`、`unused`），指定的节点不能运行回 409 `APP_NODE_UNSUPPORTED`（`node`、`reason`：`missing`、`offline`、`agent`、`storage`），没有可用节点回 409 `APP_NO_ELIGIBLE_NODE`，节点端口用尽回 409 `APP_PORTS_EXHAUSTED`。返回 201 与列表里的一项；只有任务的应用的实例没有端口，`state` 为 `jobs_only`",
+
+	"POST /api/v1/app-instances/{}/gateway-key/reset": "换一个网关 key：旧 key 立即失效，容器以新 key 重建，返回 204",
+
+	"POST /api/v1/app-instances/{}/gateway-key/reveal": "实例的网关 key 明文：`{key}`，响应带 `Cache-Control: no-store`",
+
+	"POST /api/v1/app-instances/{}/job-run-groups/{}/cancel": "在一个事务里取消分组里所有没结束的执行（每个同单独取消），返回 `{canceled:[任务执行 ID], group:{同上}}`",
+
+	"POST /api/v1/app-instances/{}/job-runs": "发起任务执行：`{job, params?, node_uuid?, gpu_indexes, gpus?, group?, wait?}`，`wait: {timeout_seconds}`（1–86400，越界 400 `APP_JOB_WAIT_INVALID`）让卡不空闲（`APP_JOB_CARD_BUSY`、`APP_JOB_CARDS_SHORT`、`APP_JOB_RANK_GPUS_MISMATCH` 的情形）的执行进入 `waiting` 等卡而不是被拒，等待的执行什么都不占，按创建顺序、每张卡先到先得地被占卡（见[等卡](../how-to/run-apps.md#等卡)），等待中的执行已有每实例 32 个或全平台 1000 个时回 409 `APP_JOB_WAIT_LIMIT`（`scope`：`instance`、`platform`，`limit`）；卡不存在、任务用不了的卡和节点不能执行仍然直接拒绝；模型参数的值是模型 ID，模型不存在 404 `APP_JOB_MODEL_NOT_FOUND`（`param`、`model`），某个 rank 的节点读不到模型的文件 409 `APP_JOB_MODEL_NOT_PRESENT`（`param`、`model`、`node`、`reason`：模型库的位置原因），任务执行从不下载模型；`job` 缺省 400 `FIELD_INVALID`；`gpus` 代替 `gpu_indexes` 按规则选卡：`{rule:\"all_idle\"}`（任务能用的全部空闲卡，至少 `gpus.min`）或 `{rule:\"count\",count:N}`（编号最小的 N 张），在占卡的事务里选，两种写法同时给或规则不对回 400 `APP_JOB_GPUS_INVALID`（`reason`：`both_forms`、`rule`、`count`、`equalize`），空闲卡不够回 409 `APP_JOB_CARDS_SHORT`（`node`、`idle`、`want`，跨节点另有 `rank`）；跨节点时各 rank 各自选，结果卡数不同回 400 `APP_JOB_RANK_GPUS_MISMATCH`，除非 `{rule:\"all_idle\",equalize:true}` 把每个 rank 截到最少的；指名的卡任务用不了（厂商、显存）回 409 `APP_JOB_CARD_INELIGIBLE`（`node`、`gpu_index`、`reason`）；`group` 是执行分组名（`[a-z0-9][a-z0-9_-]{0,62}`，不合规则 400 `APP_JOB_GROUP_INVALID`）；`params` 为 `{名字: \"值\"}`，按任务声明检查，有问题回 422 `APP_JOB_PARAMS_INVALID`（`params.count`）并在 `problems` 列出每处 `{path,line,column,code,params,message}`（`path` 为 `params.<名字>`，`code` 为 `APP_PARAM_VALUE`、`APP_PARAM_VALUE_RANGE`、`APP_PARAM_VALUE_OPTION`、`APP_PARAM_REQUIRED`、`APP_PARAM_UNKNOWN`）；`node_uuid` 省略时为实例的节点，不能执行回 409 `APP_JOB_NODE_INELIGIBLE`（`node`、`reason`：`missing`、`offline`、`agent`、`storage`、`local`）；`gpu_indexes` 少于任务的 `gpus`、重复或为负回 400 `APP_JOB_GPUS_INVALID`（`min`、`given`），在提交时已不空闲回 409 `APP_JOB_CARD_BUSY`（`node`、`gpu_index`、`reason`：`missing`、`unusable`、`foreign`、`instance`、`job`；跨节点执行另有 `rank`）。跨节点运行时用 `ranks: [{node_uuid, gpu_indexes}]` 代替 `node_uuid` 与 `gpu_indexes`，第 i 项是 rank i（rank 0 为 master）：两种写法同时给、rank 数不在任务的 `nodes_min`–`nodes_max` 内或两个 rank 同一节点回 400 `APP_JOB_RANKS_INVALID`（`reason`：`both_forms`、`count` 带 `min`/`max`/`given`、`duplicate_node` 带 `node`），各 rank 卡数与 rank 0 不同回 400 `APP_JOB_RANK_GPUS_MISMATCH`（`rank`、`given`、`want`），节点的 agent 不支持 rank 回 409 `APP_JOB_NODE_INELIGIBLE`（`reason` `agent`），节点之间没有共同的计算网络回 409 `APP_JOB_COMPUTE_GROUP`（`reason`、`node`、`other`、`network`、`expected`），网络不能承载卡的集合通信回 409 `COMPUTE_NETWORK_*`，卡的厂商不支持多节点任务回 409 `APP_JOB_MULTI_NODE_VENDOR`（`node`、`vendor`），rank 0 的节点没有空闲端口回 409 `APP_PORTS_EXHAUSTED`；所有 rank 的卡在一个事务里一起占，任何一张已不空闲则一张也不占。返回 201 与列表里的一项",
+
+	"POST /api/v1/app-instances/{}/restart": "重建容器（新的一代），停止的实例也启动，返回 204；新容器用节点上这个 tag 现在指向的镜像",
+
+	"POST /api/v1/app-instances/{}/start": "启动，返回 204；从停止状态启动是新的一代。启动、停止、重启只有任务的应用的实例回 409 `APP_JOBS_ONLY`",
+
+	"POST /api/v1/app-instances/{}/stop": "停止容器，返回 204；端口、key 与数据保留",
+
+	"POST /api/v1/app-instances/{}/ticket": "打开入口方式 `port` 的实例：`{url, entry_port}`，`url` 是控制台的协议与主机加实例的入口端口，带一次性票据 `gpuworks_ticket`（60 秒内有效，用后即失效），响应带 `Cache-Control: no-store`；实例还没有入口端口时先分配一个。入口方式不是 `port` 回 409 `APP_ENTRY_NOT_PORT`（`name`、`mode`），服务器没有入口端口回 409 `APP_ENTRY_NOT_CONFIGURED`，端口全被占用回 409 `APP_ENTRY_PORTS_EXHAUSTED`（`ports`），待用的票据太多回 503 `APP_ENTRY_BUSY`；只接受登录会话，平台 token 回 403 `PLATFORM_TOKEN_NOT_ALLOWED`",
+
+	"POST /api/v1/app-job-runs/{}/cancel": "取消：每个 rank 的节点发 SIGTERM，等任务声明的宽限期（`cancel_grace_seconds`，默认 30 秒）后 SIGKILL；等待中的执行立即取消，所有 rank 结束后以 `canceled` 结束；节点还没接手时立即取消（跨节点执行中，节点从未接手且现在也接不了的 rank 立即结束）。重复取消与已结束的原样返回。返回 200 与任务执行",
+
+	"POST /api/v1/app-repositories": "添加仓库：`{name, url}`，`name` 是小写字母开头、至多 40 个小写字母、数字或连字符（不能是 `builtin`、`official`），`url` 是 http(s) 的 `index.json` 地址，不合要求 400 `APP_REPOSITORY_INVALID`（`field`、`reason`），名字或地址已有 409 `APP_REPOSITORY_EXISTS`。添加后立刻读一次（经平台出站的代理设置），读取失败记在仓库的 `error` 上、不使添加失败；返回 201 与仓库",
+
+	"POST /api/v1/app-repositories/official/upload": "离线：`{bundle}`，`bundle` 是索引包（`index.json` 与它列出的文件的 tar 或 tar.gz，至多 64 MiB，`gpuworks app index build --bundle` 写出的）的 base64，缺省或为空 400 `FIELD_INVALID`；校验通过后作为官方仓库的索引，同「检查更新」；包有不安全的路径 400 `APP_INDEX_PATH`，不是 tar、有链接或重复的成员 400 `APP_INDEX_BUNDLE`，超出上限 413 `APP_INDEX_LIMIT`。返回 200 与仓库",
+
+	"POST /api/v1/app-repositories/{}/refresh": "「检查更新」：重新读仓库的索引，校验通过才替换，不安装、不升级。官方仓库从发布渠道读它发布的 `app_index` 包（渠道没发布回 404 `UPDATE_NOT_PUBLISHED`，读不到回 502 `UPDATE_SOURCES_UNAVAILABLE`），添加的仓库从它的 URL 读：读不到 502 `APP_REPOSITORY_UNREACHABLE`（`url`、`detail`），文件与索引不符回索引的码（`APP_INDEX_CHECKSUM`、`APP_INDEX_FORMAT` 等），序号比已有的低 409 `APP_INDEX_SERIAL_OLDER`；失败都记在仓库的 `error` 上，已有的索引不变。返回 200 与仓库",
+
+	"POST /api/v1/app-workspaces/{}/ports/{}/open": "一个 http 端口的一次性入口地址 `{url, entry_port}`（只接受登录会话，与实例的 ticket 相同）",
+
+	"POST /api/v1/app-workspaces/{}/restart": "用同样的卡重启运行中的容器；返回工作空间",
+
+	"POST /api/v1/app-workspaces/{}/snapshot": "保存为镜像：`{name, description?, exclude?}`；返回 202 与工作空间",
+
+	"POST /api/v1/app-workspaces/{}/start": "启动：`{gpus?, wait?, without_gpus?}`（请求体可省略）；卡占不到回 409 `WORKSPACE_CARDS_BUSY`；返回工作空间",
+
+	"POST /api/v1/app-workspaces/{}/stop": "停止，保留容器与可写层，释放卡；返回工作空间",
 
 	"POST /api/v1/auth/activity": "报告真实操作并延长空闲期限；无请求体，成功返回 204",
 
@@ -400,6 +456,8 @@ var writeRouteDocs = map[string]string{
 	"PUT /api/v1/apikeys/{}/priority": "绑定未吊销 key 的请求优先级，`{\"class\":\"gold\",\"ceiling\":\"\",\"policy\":\"fixed\"}`（形状同列表项的 `priority`）；仅管理员，其他用户 403。`ceiling_policies` 以外的策略会去掉 `ceiling`；上限低于 key 自身的优先级（未绑定时为默认优先级）400 `PRIORITY_CLASS_INVALID`。返回更新后的 key。下一次请求起生效；优先级不存在 400 `PRIORITY_CLASS_INVALID`，策略未知 400 `PRIORITY_POLICY_INVALID`，未知或已吊销的前缀 404 `API_KEY_NOT_FOUND`",
 
 	"PUT /api/v1/apikeys/{}/scope": "修改未吊销 key 的可调用范围，`{\"all_deployments\":bool,\"deployment_ids\":[...]}`，`all_deployments` 必填，校验同创建；返回更新后的 key（同列表项）。下一次请求起生效；未知或已吊销的前缀返回 404 `API_KEY_NOT_FOUND`",
+
+	"PUT /api/v1/app-catalog/{}/grants": "不重新上传文件、改一个已安装的导入应用的授权：`{grants}`（缺省 400 `FIELD_INVALID`），按导入的规则把存着的文件连同这些授权再导入一次：校验与返回同 `POST /api/v1/app-catalog`（缺的回 409 `APP_GRANTS_MISSING` 并列出 `missing`，不是权限名或没声明的回 400 `APP_GRANT_INVALID`），授权变了时实例换一代，没变时带 `notice` `APP_IMPORT_UNCHANGED`；应用没安装回 404 `APP_NOT_INSTALLED`，内置应用回 409 `APP_BUILTIN`，返回 200",
 
 	"PUT /api/v1/auth/display-name": "设置当前账号自己的显示名：`{display_name}`，返回与 `auth/me` 相同的结构；只对没有链接外部身份的账号开放",
 

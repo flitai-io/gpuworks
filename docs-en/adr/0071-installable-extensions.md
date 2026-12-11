@@ -148,11 +148,11 @@ Decision 18 says "the plugin's SQLite storage is replicated by core HA", and the
 - What plugins do on a control-plane cluster is in [ADR 0120](0120-member-local-data-in-a-cluster.md)'s amendment (2026-12-09): in this release plugins are not installed or upgraded on a cluster, and a data directory with plugins installed can neither become a cluster nor prepare a join; replicating packages, the install record and data directories on a cluster is redesigned in GWKS-1019, and the meaning of `shipped` is settled with it.
 - "Plugins run only on the primary" is unchanged: on a control-plane cluster plugin processes run only on the leader (GWKS-705).
 
-<!-- translation-source-sha256: c3434a8d94afab6c24266d9ff23272bfed4e31d0850be2bd82d02e74ac9e211a # ADR 0071: Installable Extensions: A General Core Plus Signed Plugin Packages -->
+<!-- translation-source-sha256: 388b150cd8ebd480b4fcfe08e6a30cfab58f9a6403939de548bb577e79f86660 # ADR 0071: Installable Extensions: A General Core Plus Signed Plugin Packages -->
 
 <!-- translation-source-sha256: 905493fb4b58077f2c6a5434f6667c7d2aeab3edc690ff709131e7234332df02 ## Context -->
 
-<!-- translation-source-sha256: c325bcf20bc84e03489d471879acde804ae154d085da7b219db31f5c6af867f3 ## Decision -->
+<!-- translation-source-sha256: e268314dc61d0e9762347b828c3406df4881b6dadb07356a49449240d50022c2 ## Decision -->
 
 <!-- translation-source-sha256: 2d8dba33fa5f08caaa79f42d4155f3429e2c87f62e6b5717dc30c3211187a71e ## Where each ADR 0070 decision goes -->
 

@@ -19,3 +19,10 @@ func LabelArgs(labels map[string]string) []string {
 	}
 	return args
 }
+
+// LabelStateDir is the label naming the state directory (an absolute path)
+// of the agent that launched a workload. Several agents can share one
+// container runtime (two logical nodes on one host); the app and job run
+// orphan sweeps leave a container labelled with another agent's state
+// directory alone.
+const LabelStateDir = "gpuworks.state-dir"

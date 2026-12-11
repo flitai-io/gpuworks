@@ -172,19 +172,21 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 
 <!-- translation-source-sha256: e330e9ff3fcef1a328de2c6788c87c03a0bbf153f4fe67d18a00383cce17871c # GPUWorks Documentation -->
 
-<!-- translation-source-sha256: e3e65ed71dd9ac3bb9e8387740c4125fba5132bbac7bc1a1b3683c727c2ee5fd ## Where to Start -->
+<!-- translation-source-sha256: f95ff9d5d76f6208679a94a04906cb7e386066680457ab45af413bcfd77a949c ## Where to Start -->
 
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
 
-<!-- translation-source-sha256: 3551889ee6ad8f44f8530b34744e3c8b94abf0c771993cbbde92d466f5f3887b ### Tutorials -->
+<!-- translation-source-sha256: fbb4720098fe41b07f37882216b88b1e497f6b2a1b3e86137534767d9f4bf0b1 ### Tutorials -->
 
-<!-- translation-source-sha256: b451976f9ceeb704a02e089929bbd396547ec3818945b58d3442ba358dfe6346 ### How-To Guides -->
+<!-- translation-source-sha256: da2d085a2728ab666caf0de017d8c4c62938c547aa001736f403cccb9b69d9ab ### How-To Guides -->
 
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 
-<!-- translation-source-sha256: 37a93fcc0763f871e216200ec1fd2f2ee2302d961fd043c647b750848c105844 ### Reference -->
+<!-- translation-source-sha256: 2dd5b5c646ec5762c7cc19b19a47eef0bc3c9f4f7db38b7e09dd5f130ebadd4c ### Reference -->
 
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
+
+<!-- translation-source-sha256: d474c63f23f964cc2185f754138d537155ce7a98bb19b1acde9ff8cc1eb29356 ## App Developer Documentation -->
 
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 

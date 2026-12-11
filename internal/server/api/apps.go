@@ -409,6 +409,17 @@ func (a *apiHandlers) appPath(w http.ResponseWriter, r *http.Request) {
 	a.d.Apps.ServeAppPath(w, r, claims)
 }
 
+// appPathRoutes registers /app/* for the app instances in entry mode path,
+// below the console's origin. It is registered before the SPA fallback,
+// which would otherwise answer every /app/ path with the console. The
+// methods a web page uses; CONNECT and TRACE are not passed to an app.
+func (a *apiHandlers) appPathRoutes(r chi.Router) {
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions} {
+		r.Method(method, "/app/*", http.HandlerFunc(a.appPath))
+	}
+}
+
 // appRoutes registers the apps routes, administrators only.
 func (a *apiHandlers) appRoutes(r chi.Router) {
 	r.Get("/app-catalog", a.listApps)

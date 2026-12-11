@@ -30,8 +30,12 @@ The format itself is described in [App Format](../reference/app-format.md): a st
 
 From an earlier design of apps (implemented outside this repository and not merged), what still holds: app containers are prefixed `gwapp-`, so the orphan cleanup of inference instances never touches them; the code sandbox is a restricted Docker API endpoint the agent gives, only on nodes whose runtime is docker; an instance is not moved off an offline node; deleting an instance does not delete its data on the storage. Not carried over: an app catalog compiled into the server, and one instance per app.
 
-<!-- translation-source-sha256: b65a8b9eb771817c93c8bdd4db8e0ea7332088c6b7278f69b48ec69e59cb2819 # ADR 0140: Apps Are Compose Files Installed in the Platform, Which Provides Runtime, Scheduling and Entry -->
+<!-- translation-source-sha256: d3a49a859b5d07f8ba41998ba465aecc0577ad153553d206d04aa2008f7ef509 # ADR 0140: Apps Are Compose Files Installed in the Platform, Which Provides Runtime, Scheduling and Entry -->
+
 <!-- translation-source-sha256: be85770aa186a8682d07113f79a472ae5e0095183db29a01672fd32ac856db9a ## Context -->
-<!-- translation-source-sha256: 135988e8ce020456b6d5e2a0f50cd33df2bad657893474b0e08560c99b78cb2b ## Decision -->
+
+<!-- translation-source-sha256: 226919e4de6c8c392b813f8a86bd9f37f180a61cb446ae3cf9660f5206cc073a ## Decision -->
+
 <!-- translation-source-sha256: b64886a630f555d3e04c81c5c32d072d20bb9095d4de499721f6acd01fd94e04 ## Trade-offs -->
+
 <!-- translation-source-sha256: 1d7b8cc262a2506990332096debca83d2cdc6dd9f1f409d3ae26f25646792a79 ## Carried Over -->

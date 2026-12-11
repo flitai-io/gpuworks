@@ -368,25 +368,13 @@ func (s *Store) ResetAppGatewayKey(id string, userID uint) error {
 }
 
 // revokeAppKey revokes the key row keyID and returns its prefix ("" for no
-// row). App instances' gateway keys are the default tenant's: apps are
-// platform data an administrator of that tenant manages (ADR 0094 decision
-// 9), and a key belongs to a tenant.
+// row), as revokeAppKeysTx does for a set.
 func revokeAppKey(tx *gorm.DB, keyID uint, now time.Time) (string, error) {
-	if keyID == 0 {
-		return "", nil
-	}
-	var old APIKey
-	err := tenantAPIKeys(tx, DefaultTenantID).Select("id", "prefix").Where("id = ?", keyID).First(&old).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", nil
-	}
-	if err != nil {
+	prefixes, err := revokeAppKeysTx(tx, []uint{keyID}, now)
+	if err != nil || len(prefixes) == 0 {
 		return "", err
 	}
-	if err := tenantAPIKeys(tx, DefaultTenantID).Where("id = ? AND revoked_at IS NULL", keyID).Update("revoked_at", now).Error; err != nil {
-		return "", err
-	}
-	return old.Prefix, nil
+	return prefixes[0], nil
 }
 
 func (s *Store) forgetAppKey(prefix string) {

@@ -49,9 +49,14 @@ It has nothing to do with plugin packages (T2 and T3 of ADR 0071): apps push no 
 - By name rather than by ID: names are stable, readable and the administrator's; the price is that an instance re-created under the same name is reached by the same calls, which is exactly the "swap the implementation" one wants.
 - The management API's error shape rather than OpenAI's: the two roads, callers' and administrators', answer one kind of error, and an app parses one.
 
-<!-- translation-source-sha256: 45707fc564491bbe72db31628eafbe22e1c04a0c7a02ce35d013b44ce2340ac2 # ADR 0144: Apps Call Apps Through the Platform: Targets Declare APIs and Pages, Calls Go Through the Node-Local Endpoint, Addressed by Instance Name -->
-<!-- translation-source-sha256: c4aac1c082dbaf7bd3a00cae6c583f4f8d5225f38cd4725c07367488f58d913a ## Context -->
-<!-- translation-source-sha256: f9bf401ede15061551e4850c9d93a75616e2693f22e09ed27f601e87922ee084 ## Decision -->
+<!-- translation-source-sha256: 09e0f1dab8d0a79f4d448b75e651484c2dea6137886d50e117dfc7857a9f0c22 # ADR 0144: Apps Call Apps Through the Platform: Targets Declare APIs and Pages, Calls Go Through the Node-Local Endpoint, Addressed by Instance Name -->
+
+<!-- translation-source-sha256: 7e73ba9ab4eb6f16de77e28b9d003732cd68c1bb2c610f3723c92bb9c566945b ## Context -->
+
+<!-- translation-source-sha256: 1ab0828bff6cd0961170d11f0afa71904d98cbc553841176e9ec7086cc023bb1 ## Decision -->
+
 <!-- translation-source-sha256: bdde7045c6a45699fe40c2fcdeed8bf58f548c0748820a4146afa683d79a49e6 ## Not built -->
-<!-- translation-source-sha256: b9ddb8b550c7cf3e6347dcfa30680ddf5d30fe176e845fab42a0f22cb0dbea2d ## Extension level -->
+
+<!-- translation-source-sha256: 93f0fe1f3684bb676b4d02ba122507be2af5936dc5e8e20f7ed2823fe12a2ba0 ## Extension level -->
+
 <!-- translation-source-sha256: 340b77684dd47947c1c71d3513e04943867c2fe10d54a2fc45579424fcd1ac06 ## Trade-offs -->

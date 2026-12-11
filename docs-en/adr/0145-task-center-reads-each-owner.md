@@ -29,8 +29,12 @@ Meanwhile the scheduling page's residency timeline and the node detail knew only
 - The task center shows the same state as the owner's page: they read the same row through the mapping the owner wrote.
 - Migration 323's indexes are maintained with each table's writes; each is a small index of two or three columns.
 
-<!-- translation-source-sha256: 5e726de531c5388e9090f990ebfc727bce2c5497975e651b7b0975d865d8fd41 # ADR 0145: The Task Center Reads Each Owner; There Is No Unified Workload Object -->
+<!-- translation-source-sha256: 290e9686aafeb8204dab4cfa29e19b2ca4b9d0d4db18cf4f9cc09c839b6611c9 # ADR 0145: The Task Center Reads Each Owner; There Is No Unified Workload Object -->
+
 <!-- translation-source-sha256: 98652e167d516c739d48cbf9d5c565950fc5b5ee684ab23ba52d546017e89081 ## Context -->
-<!-- translation-source-sha256: 90d0721dfd830e75ea304e428412c651dcb6454b13183ce782fbd863ecfce18b ## Decision -->
+
+<!-- translation-source-sha256: 6dbf0971ab60488189dfecc9411d543ec57eb2406ec372e992464318e17e2bbf ## Decision -->
+
 <!-- translation-source-sha256: 12e92333ff34e90dbafa7dafcbf256e66482dade5af060c0a43be26891c98034 ## Rejected -->
-<!-- translation-source-sha256: b8265c603a1625f2c77951ad64c9b1b6ae05a075b8915555d6eeea2a2da6204c ## Consequences -->
+
+<!-- translation-source-sha256: b34a3f9b9fa10117f27d9e852a1c1f8016df9f7b3bdffa294dc01b2f0f323231 ## Consequences -->

@@ -1466,4 +1466,28 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 2d64607be55a08e40aeca502d6044bd686a283dfb545c9b5b49d5b30688cf24c ## ADR 0139 -->
 
-<!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
+<!-- translation-source-sha256: a8024857d2d44b72809e99c0c786f0dc5a88ac3dfc826a66c911d432ab4668f4 ## ADR 0140 -->
+
+<!-- translation-source-sha256: 7d265a29b123da95e406554e18fed245077c7feab1840ccef71f8b4f7fb19c95 ## ADR 0141 -->
+
+<!-- translation-source-sha256: e274174a212c8aa1423b616f1f85d9c18b844c2635c4fd19b76f02cd6af00ac0 ## ADR 0142 -->
+
+<!-- translation-source-sha256: 14ab90afff53f6b8b506e3c16d6c24cc80c174e35410a343aa1b25fcd97b8b08 ## ADR 0143 -->
+
+<!-- translation-source-sha256: 1912ba0c194774b9269f7f3c009d1ae0e5b51ab569b7d5c392f0c0d264bb8e1e ## ADR 0144 -->
+
+<!-- translation-source-sha256: 56801bba5d9eb841cbcee1735682b6a1fce65b7b7c88e9a95b69bda58d9eed1d ## ADR 0145 -->
+
+<!-- translation-source-sha256: 7ce2150690a3d83fc290bcdd962c24c9035aa731959e76c2b2dd4eaf9f5973fc ## ADR 0146 -->
+
+<!-- translation-source-sha256: de3668fcc5ba63bd95438f3a620116a23164fbd562d005589722196069dd20e5 ## ADR 0147 -->
+
+<!-- translation-source-sha256: c528ecf4b7e99382521ed176712bae44acef81548baa2414131faed01852ea8c ## ADR 0148 -->
+
+<!-- translation-source-sha256: e0a39bc365d89b216edc11a625f81b9696d247f7a82200c23a4494634315f738 ## ADR 0149 -->
+
+<!-- translation-source-sha256: ec2711095264a10e7e56559a82aa960da5dd770a74d729fe66abe8f86df3e520 ## ADR 0150 -->
+
+<!-- translation-source-sha256: a73f9832c38e9bd7df2cd7172ac3d5430d3b43bd1484c7abb1978f09c911c0e6 ## ADR 0151 -->
+
+<!-- translation-source-sha256: 3fae541b7ef3b148111e0bb44453361cff217455b1e36bdb2d84fddc4e7ee057 ## Numbering history -->

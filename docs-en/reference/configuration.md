@@ -449,7 +449,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
 
-<!-- translation-source-sha256: a67a1033ec1ce77ff2a7d80d0c4d2571e85a4d823a9dab535dc7fbf11b89093d ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: 68d0b19cac4c19004e99dc0906c01987ced0eeb0f2eb992f0ee8cc40e8596243 ## Server Configuration File server.yaml -->
 
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
 
@@ -487,6 +487,6 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: 2ffcca8478f313bc1166e7cc2552185fd88d3151cdff23b5c107d5e570d4a9df ### Internal Implementation Details -->
 
-<!-- translation-localized-code-block: e49acc741bc16e433f7936ee58890daaa51a51d6d08b764c7edba69cdad1290a 25ec1245f66f0c417e38a6d5f308af40f1ecf18f9faa0d724e8baccc2aa2ac57 -->
+<!-- translation-localized-code-block: ae0e2ff7f129f687cd8798cc78c8f6da1fddd55170c5fe87085a6fd0c8d691a4 3ee1bbfedd9ec70e1288569630936f8547d7e0cf94288c5c47f9eb86c23b13ea -->
 
 <!-- translation-localized-code-block: 2a636013886e3274f9549d011376c48f05c387773ed46b7bf2ba8e5018147ee9 dcf0c95e55438a724e2ae70bef18a40f8ba32a257bab9f5a81a715cb374fc0e3 Reviewed the comments of the plugins example, including max_down_grace; keys and values unchanged. -->

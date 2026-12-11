@@ -102,3 +102,13 @@ type DeploymentEditResult struct {
 	Plan       DeploymentEditPlan `json:"plan"`
 	Deployment Deployment         `json:"deployment"`
 }
+
+// DeploymentRequirementsRequest replaces a single-node deployment's node
+// requirements and placement strategy (PUT /deployments/{id}/requirements).
+// They bound replicas launched from then on; running ones stay where they
+// are. A vendor left unstated is kept; it cannot change.
+type DeploymentRequirementsRequest struct {
+	NodeRequirements map[string][]string `json:"node_requirements"`
+	// PlacementStrategy is spread or binpack; unstated keeps the current one.
+	PlacementStrategy string `json:"placement_strategy,omitempty"`
+}

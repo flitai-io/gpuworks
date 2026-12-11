@@ -70,10 +70,16 @@ The first-party app `finetune` (fine-tuning) ships with the platform and can be 
 2. **The server reads it from the lock's copy in the snapshot.** `make apps-snapshot` copies the lock it writes into the snapshot unchanged (`internal/server/appsnapshot/index/apps.lock`), and the snapshot test requires the copy to agree with the lock in the root directory (the same source, serial, apps, versions, digests and `preinstall`). The index format does not change: `index.json` carries no such field, since it concerns how the platform ships its embedded snapshot, not the apps repository's publishing format.
 3. **The preinstall rule.** An app marked not preinstalled is installed neither on a fresh server nor on an upgraded one, and is not recorded in `app_builtins`; an administrator's own app of the same name is not a conflict. Once an administrator installs it from the embedded repository it is a built-in app, raised with platform upgrades like the other built-in apps, and it can be uninstalled, after which it is not installed again. An app that was preinstalled before and is now marked not preinstalled is not uninstalled and is still raised as a built-in app; a built-in app the embedded index no longer lists is still handled by decision 8.
 
-<!-- translation-source-sha256: b543b16e0014a5c479cf1a8d8e0731e6846d5396bc316937628f8b7f4d5749a1 # ADR 0148: Apps Have Versions, Installed and Upgraded from App Indexes; First-Party Apps Live in Their Own Repository, and the Platform Embeds a Pinned Snapshot -->
-<!-- translation-source-sha256: 2082f2da89a30260cc4f94542a2e1c795a8b76142de6ce715194e50ee2fc1876 ## Context -->
-<!-- translation-source-sha256: ac503ce360d81126d195872d7e7862d8cc5b356515757b289cd58a83fed4be8d ## Decision -->
+<!-- translation-source-sha256: a539dbccbe8c15783359bc9d64e4ccfc3940c35f1fe95695ded14d92faa912df # ADR 0148: Apps Have Versions, Installed and Upgraded from App Indexes; First-Party Apps Live in Their Own Repository, and the Platform Embeds a Pinned Snapshot -->
+
+<!-- translation-source-sha256: 5e7963ee71f51bfb4f4f4eab9ba6025aa17461082640ff1503c3a88ded6ae9e0 ## Context -->
+
+<!-- translation-source-sha256: 6e31600f77b66c046586654dcf152fc070e7e848b1fa10b615375734a862ef4c ## Decision -->
+
 <!-- translation-source-sha256: ba2a96071131198e64a3d2e72aff03340ec458d2d1ed097ab41d9e480cb61182 ## Trade-offs -->
+
 <!-- translation-source-sha256: 06165640ab49eb82121016d8a066e34a63c7471473694e27217cb5caf8a3d748 ## Not Done -->
+
 <!-- translation-source-sha256: 48d215c0a22066d9eb1894969f9e5cf1c1a7c8343d82dc1b9c7cbb2407b5f168 ## Consequences -->
+
 <!-- translation-source-sha256: 792f0d19ddacc10141508a5f0294d374d03f5ac1666b159bea42f5f3d555778b ## Amendment (2026-12-02): Apps Embedded but Not Preinstalled -->

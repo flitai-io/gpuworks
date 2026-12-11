@@ -2881,6 +2881,65 @@ The routes without an action are a closed list: routes outside management authen
 | DELETE | `/api/v1/apikeys/{prefix}` | `apikeys.manage` | tenant | member |
 | PUT | `/api/v1/apikeys/{prefix}/priority` | `priority_classes.assign` | platform | administrator |
 | PUT | `/api/v1/apikeys/{prefix}/scope` | `apikeys.manage` | tenant | member |
+| GET | `/api/v1/app-catalog` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-catalog` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-catalog/available` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-catalog/install` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-catalog/preview` | `apps.manage` | platform | administrator |
+| DELETE | `/api/v1/app-catalog/{name}` | `apps.manage` | platform | administrator |
+| PUT | `/api/v1/app-catalog/{name}/grants` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-catalog/{name}/placement` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-catalog/{name}/rollback` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-catalog/{name}/versions` | `apps.read` | platform | administrator |
+| GET | `/api/v1/app-instances` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-instances` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-instances/open/{name}` | `apps.read` | platform | administrator |
+| GET | `/api/v1/app-instances/open/{name}/{page}` | `apps.read` | platform | administrator |
+| DELETE | `/api/v1/app-instances/{id}` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-instances/{id}` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/gateway-key/reset` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/gateway-key/reveal` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-instances/{id}/job-options` | `apps.read` | platform | administrator |
+| GET | `/api/v1/app-instances/{id}/job-run-groups/{group}` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/job-run-groups/{group}/cancel` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-instances/{id}/job-runs` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/job-runs` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-instances/{id}/logs` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/restart` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/start` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/stop` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-instances/{id}/ticket` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-instances/{id}/workspaces` | `apps.read` | platform | administrator |
+| GET | `/api/v1/app-job-runs` | `apps.read` | platform | administrator |
+| DELETE | `/api/v1/app-job-runs/{id}` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-job-runs/{id}` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-job-runs/{id}/cancel` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-job-runs/{id}/logs` | `apps.read` | platform | administrator |
+| GET | `/api/v1/app-repositories` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-repositories` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-repositories/official/upload` | `apps.manage` | platform | administrator |
+| DELETE | `/api/v1/app-repositories/{name}` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-repositories/{name}/refresh` | `apps.manage` | platform | administrator |
+| DELETE | `/api/v1/app-workspaces/{id}` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-workspaces/{id}` | `apps.read` | platform | administrator |
+| PATCH | `/api/v1/app-workspaces/{id}` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-workspaces/{id}/logs` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-workspaces/{id}/ports/{name}/open` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-workspaces/{id}/restart` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-workspaces/{id}/snapshot` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/app-workspaces/{id}/start` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-workspaces/{id}/stats` | `apps.read` | platform | administrator |
+| POST | `/api/v1/app-workspaces/{id}/stop` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-workspaces/{id}/terminal` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/app-workspaces/{id}/tunnel/{name}` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/apps` | `apps.read` | platform | administrator |
+| DELETE | `/api/v1/apps/*` | `apps.manage` | platform | administrator |
+| GET | `/api/v1/apps/*` | `apps.read` | platform | administrator |
+| HEAD | `/api/v1/apps/*` | `apps.read` | platform | administrator |
+| OPTIONS | `/api/v1/apps/*` | `apps.read` | platform | administrator |
+| PATCH | `/api/v1/apps/*` | `apps.manage` | platform | administrator |
+| POST | `/api/v1/apps/*` | `apps.manage` | platform | administrator |
+| PUT | `/api/v1/apps/*` | `apps.manage` | platform | administrator |
 | GET | `/api/v1/batches` | `batches.read` | tenant | member |
 | POST | `/api/v1/batches` | `batches.create` | tenant | administrator |
 | GET | `/api/v1/batches/dictionary` | `batches.read` | tenant | member |
@@ -3094,12 +3153,14 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/nodes/{uuid}/health-checks` | `nodes.read` | platform | member |
 | GET | `/api/v1/nodes/{uuid}/health-checks/detail` | `nodes.read` | platform | member |
 | GET | `/api/v1/nodes/{uuid}/health-records` | `nodes.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/job-results` | `apps.read` | platform | administrator |
 | PUT | `/api/v1/nodes/{uuid}/labels` | `nodes.update` | platform | member |
 | PUT | `/api/v1/nodes/{uuid}/management-roles` | `networks.manage` | platform | administrator |
 | PATCH | `/api/v1/nodes/{uuid}/name` | `nodes.update` | platform | member |
 | GET | `/api/v1/nodes/{uuid}/network` | `nodes.read` | platform | member |
 | PUT | `/api/v1/nodes/{uuid}/network` | `networks.manage` | platform | administrator |
 | GET | `/api/v1/nodes/{uuid}/networks` | `networks.read` | platform | member |
+| GET | `/api/v1/nodes/{uuid}/occupants` | `fleet.read` | platform | member |
 | GET | `/api/v1/nodes/{uuid}/pull-proxy` | `pull.read` | platform | member |
 | POST | `/api/v1/nodes/{uuid}/recovery/probe` | `nodes.access` | platform | administrator |
 | GET | `/api/v1/nodes/{uuid}/replicas` | `nodes.read` | platform | member |
@@ -3238,6 +3299,7 @@ The routes without an action are a closed list: routes outside management authen
 | PATCH | `/api/v1/storages/{id}/node-overrides` | `storages.manage` | platform | administrator |
 | POST | `/api/v1/storages/{id}/remount` | `storages.manage` | platform | administrator |
 | POST | `/api/v1/storages/{id}/scan` | `storages.manage` | platform | administrator |
+| GET | `/api/v1/tasks` | `fleet.read` | platform | member |
 | GET | `/api/v1/telemetry/export` | `settings.read` | platform | member |
 | PUT | `/api/v1/telemetry/export` | `settings.manage` | platform | administrator |
 | POST | `/api/v1/telemetry/export/test` | `settings.manage` | platform | administrator |
@@ -3384,7 +3446,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
 
-<!-- translation-source-sha256: 5cbc41e3db2b2140cf4de6083271d425ace9f2101f59ec95a7daf1ed758eb953 ### Dashboard Summary Response Fields -->
+<!-- translation-source-sha256: 8ee5f016f5fd36d15d073725356287b41f1aa819e8d147885ed1e508382bc13d ### Dashboard Summary Response Fields -->
 
 <!-- translation-source-sha256: d2312562723f9c4da6da1cf0f6a40ecec12992034cc9da48b43ba765245317a7 ### Needs attention -->
 
@@ -3406,7 +3468,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 60ffa83cb6cffd7ec3fb3a92a2bd49c80b526e58e40a6ac6f623c4ac447a08f2 ## Slurm (Cluster Connection) -->
 
-<!-- translation-source-sha256: c5bc1b9f0e59a92f2a04d88b44cddaa353e8d984ef2c5cbea18b9ee423ce20ab ## Models -->
+<!-- translation-source-sha256: 4dd446405dfbd8c9f3a60697938894c9218c948eb805182913968a241dfac3e3 ## Models -->
 
 <!-- translation-source-sha256: 48952abb448d6023a125c716d94f63db23c8fc9854728c989b85ed44a7dc0c22 ### List Filtering and Presence Summary -->
 
@@ -3456,9 +3518,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: c4a7172711a0b5be1e0554d9f7cebcdbf63b233978824fec033008301170d4f9 ### Scheduling Board -->
 
-<!-- translation-source-sha256: f41bc12a0e1a8256a187bf5ea66d0701060de0861a75853414ca52bd6a0ea72b ### Scheduling Overview -->
+<!-- translation-source-sha256: 33ccd15ba2854a8bc732d74dda52b6731e91688c2d72266992bc3f464e1b1432 ### Scheduling Overview -->
 
-<!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
+<!-- translation-source-sha256: 7ee4f70698a6b09a7b939721d7e10473f0ae5e1b81dbe638964f909808cdc204 ### Residency Timeline -->
 
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 
@@ -3493,6 +3555,12 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 9ee6bf8e8a1fc6fd4385e90f89aba100776098d3886a833c987518ec59782e4d ## Count limits -->
 
 <!-- translation-source-sha256: 875231f0b31e14a8fa3ca31092f6e917460cfecdc7bfdb9a8b61008f48b0462b ## Platform Tokens (Platform API Tokens) -->
+
+<!-- translation-source-sha256: 9a047528705e01b96a235e1a64dfee7ca295e6212c76b6b2a8aa4938240b7ec9 ## Apps -->
+
+<!-- translation-source-sha256: 1d59e935cfad03c02e1513efc0e93ddfeb076d008cba4c794bc865deb71a7805 ### Workspaces -->
+
+<!-- translation-source-sha256: 250e01b105fddd484c38af26a48c820822d4533eda6b782c065d0006b35a951d ## Tasks -->
 
 <!-- translation-source-sha256: b0c3a188b1d9b3cddd0decdcb78826fdaf60674cf3ae281393c69521f538d337 ## Plugins -->
 
@@ -3550,7 +3618,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
+<!-- translation-source-sha256: f828eeb063b953ab3e5e264ac0440e632619153b2cd2f3fe1cb1b75b61bcee1b ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

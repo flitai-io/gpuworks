@@ -37,16 +37,46 @@ const (
 // A new field or method fails TestEveryDepsMemberIsClassified until it is
 // classified here.
 var depsMemberGroups = map[string]memberGroup{
-	"AI.Ask":               memberCall,
-	"AI.AskStream":         memberCall,
-	"AI.Available":         memberNone,
-	"AI.InstanceFindings":  memberNone,
-	"AI.ModelFit":          memberNone,
-	"AI.ToolEnv":           memberCall,
-	"AISecretbox.Decrypt":  memberNone,
-	"AISecretbox.Encrypt":  memberNone,
-	"AgentConnect":         memberCall, // hub.ServeWS: the agent's session itself
-	"AgentUpgrades.Errors": memberRead, // the hub's record of each node's last upgrade error
+	"Apps.AddRepository":         memberNone, // reads the repository over the outbound client, not a node
+	"Apps.ApplyRepositoryBundle": memberNone,
+	"Apps.Available":             memberNone,
+	"Apps.Catalog":               memberNone,
+	"Apps.Create":                memberRead, // places the instance on an online node that runs apps
+	"Apps.Delete":                memberNone, // the leader sends the removal to the node
+	"Apps.DeleteApp":             memberNone,
+	"Apps.DeleteRepository":      memberNone,
+	"Apps.Get":                   memberRead, // the instance with its node's state
+	"Apps.Import":                memberNone,
+	"Apps.Install":               memberNone,
+	"Apps.List":                  memberRead, // the instances with their nodes' state
+	"Apps.OpenPage":              memberRead, // the entry of an instance on an online node
+	"Apps.Preview":               memberNone,
+	"Apps.RefreshRepository":     memberNone,
+	"Apps.Repositories":          memberNone,
+	"Apps.ResetKey":              memberNone,
+	"Apps.Restart":               memberNone, // a new generation the leader sends
+	"Apps.RevealKey":             memberNone,
+	"Apps.Rollback":              memberNone,
+	"Apps.ServeAppCall":          memberCall, // tunnels to the app on its node
+	"Apps.ServeAppPath":          memberCall, // tunnels to the app on its node
+	"Apps.SetGrants":             memberNone,
+	"Apps.Start":                 memberNone, // the desired state the leader sends
+	"Apps.Stop":                  memberNone, // the desired state the leader sends
+	"Apps.Ticket":                memberNone,
+	"Apps.Versions":              memberNone,
+	"NodeStreams.OpenAppJobLogs": memberCall, // a stream to the node of the run or instance
+	"Tasks.List":                 memberRead, // the owners' rows with what the agents report (progress)
+	"Tasks.NodeOccupants":        memberRead, // the node's occupants as its agent reports them
+	"AI.Ask":                     memberCall,
+	"AI.AskStream":               memberCall,
+	"AI.Available":               memberNone,
+	"AI.InstanceFindings":        memberNone,
+	"AI.ModelFit":                memberNone,
+	"AI.ToolEnv":                 memberCall,
+	"AISecretbox.Decrypt":        memberNone,
+	"AISecretbox.Encrypt":        memberNone,
+	"AgentConnect":               memberCall, // hub.ServeWS: the agent's session itself
+	"AgentUpgrades.Errors":       memberRead, // the hub's record of each node's last upgrade error
 	"AgentUpgrades.Service.BeginServerUpgrade": memberNone, // holds new agent upgrades while the server upgrades
 	"AgentUpgrades.Service.ContinuePreview":    memberRead,
 	"AgentUpgrades.Service.Create":             memberRead,
@@ -156,19 +186,19 @@ var depsMemberGroups = map[string]memberGroup{
 	"ForgetInitialCredentials":                 memberNone,
 	"Health.MemberAnswers":                     memberNone, // the control-plane cluster member's own answers
 	"Health.SessionCount":                      memberRead,
-	"ImageExists":                              memberCall,
+	"ImageFetch.Exists":                        memberCall,
 	"ImageFetch.Cancel":                        memberCall,
 	"ImageFetch.Pull":                          memberCall,
 	"ImageFetch.Remove":                        memberCall,
-	"InspectImage":                             memberCall,
+	"ImageFetch.Inspect":                       memberCall,
 	"InstallSh":                                memberNone,
 	"KickNode":                                 memberCall,
 	"Lists.Rows":                               memberRead, // assembled with Online and the preparation reads
 	"Lists.TenantRows":                         memberRead, // Rows over one tenant: the same read
 	"Log.*":                                    memberNone, // the server's log: every method, by type (deps_sessions_test.go)
-	"LogsContext":                              memberNone,
-	"LogsHistogram":                            memberNone,
-	"LogsSearch":                               memberNone,
+	"Logs.Context":                             memberNone,
+	"Logs.Histogram":                           memberNone,
+	"Logs.Search":                              memberNone,
 	"MetricsIngest":                            memberNone,
 	"MetricsLatest":                            memberNone,
 	"MetricsQuery":                             memberNone,

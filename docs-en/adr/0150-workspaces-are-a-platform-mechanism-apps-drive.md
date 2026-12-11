@@ -40,9 +40,14 @@ Among the platform's building blocks, a resident service's container is recreate
 - The image catalog gains the purpose `workspace` and the source `snapshot`, and its "used by" counts workspaces (stopped ones too); an instance with workspaces cannot be deleted (`APP_INSTANCE_HAS_WORKSPACES`), nor a node with workspaces unless with force (`NODE_HAS_WORKSPACES`), after which they fail with `WORKSPACE_NODE_LOST` and stay listed for 7 days.
 - A stop releasing the cards means a later start may not get them; this is deliberate, and the screens and the API treat "start without GPUs" and "wait for cards" as ordinary ways out.
 
-<!-- translation-source-sha256: a70430b0155a7e0386c8e071fe9517cd85916590abcb08e8e4f9a3681d579269 # ADR 0150: Workspaces Are a Platform Mechanism Apps Drive; Job Runs and Workspaces Share One Card Claim -->
+<!-- translation-source-sha256: 5cb0cbce52566b96289ca30d910e76a4a2b74857078be1209d0262ef61ca039d # ADR 0150: Workspaces Are a Platform Mechanism Apps Drive; Job Runs and Workspaces Share One Card Claim -->
+
 <!-- translation-source-sha256: 3bff86b0fd0ec4ddab4a13e5ea0e5c40ea41e5f6e54a87a379af4f3f50c4754a ## Context -->
+
 <!-- translation-source-sha256: 198311d68792999c4f4092b8464a27e31285ac8d87374eea7c7a295e1d2bf63a ## Decision -->
-<!-- translation-source-sha256: 7d65cf0dc99cd1e2dee37a03a93cfa3018b69c8d964635f2ef90ca689a034a54 ## Rejected Alternatives -->
+
+<!-- translation-source-sha256: 20e2b97ece8c1407b1c343f167568df48e31f0511d654cc21edb1c49a6decf46 ## Rejected Alternatives -->
+
 <!-- translation-source-sha256: 8a728cd9ee650d6c878440eeb505f4387637881a21318a4e360353e57b7227f9 ## Not Built -->
-<!-- translation-source-sha256: b98a682ec590ce3fd3dada2863920a5442f12a3bec2128b83a5e2f85bf7fcbf8 ## Consequences -->
+
+<!-- translation-source-sha256: 1481d8159ab68d37918a8c2b41d13baed1e61b8d193e7ccae404058b1cd49ed7 ## Consequences -->

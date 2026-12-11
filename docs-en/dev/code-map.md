@@ -222,11 +222,13 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 
 <!-- translation-source-sha256: 588f105fae27aee99bc97d2ac52f14f46b799973a21cad8eb22dd0a76d9b9965 # Code Map -->
 
-<!-- translation-source-sha256: 1df5cca178b2993fdc5aa587a3a7166c9d64c05416e4276ddc43f0bf51600d28 ## Server Side (`internal/server/`) -->
+<!-- translation-source-sha256: accd33bd4699edbd238a3413c6874adc51f1a1430c2f76483a646a9be21ffae4 ## Server Side (`internal/server/`) -->
 
-<!-- translation-source-sha256: ae196a7fb6e2bc378f4d4ceee0b16b0b788c5dfcf328e9a35a1e41532530a3a9 ## Agent Side (`internal/agent/`) -->
+<!-- translation-source-sha256: 0a5a23b94755cf9456cb63689cffd0d283ccb17393ebbae5ac831fe897209425 ## Agent Side (`internal/agent/`) -->
 
-<!-- translation-source-sha256: be82631f5d8f4a9f82a3b8e8d0be535d86c33ed1d8941e96d50fa3c5f7a69b9c ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
+<!-- translation-source-sha256: 9e23a5c975847a6ee0b60bc1b151de8a3ac2c6799907fc1e242d082706c7f74c ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
+
+<!-- translation-source-sha256: c3135329e3cddf60461b7422aa89fa961371c29d05996072b0d11da48feab430 ## First-Party Apps -->
 
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
 

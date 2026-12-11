@@ -12,6 +12,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/appspec"
 )
 
+// appsUsageSection is the apps' and workspaces' part of the command usage.
+const appsUsageSection = "apps:\n" + appUsage + "\n\nworkspaces:\n" + workspaceUsage + "\n"
+
 const appUsage = `  gpuworks app lint DIR   check the app in DIR (its compose.yaml) against the app format
 ` + appIndexUsage
 

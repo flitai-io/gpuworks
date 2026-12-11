@@ -50,10 +50,16 @@ Per [ADR 0084](0084-extension-levels-and-table-kind-registry.md): what opens is 
 - Job runs gain `created_via`, `created_by`, `group` and cards by rule; retention deletes whole groups (see [App Format](../reference/app-format.md#平台-api) and [Running a job](../how-to/run-apps.md#执行分组)).
 - Installed apps keep running after the upgrade; built-in apps get their new permissions as they are upgraded.
 
-<!-- translation-source-sha256: 028ab74a5ff301b3eeb716b8a7a68a06c52c14306dcb5952b9679dd664ea1da3 # ADR 0146: An Administrator Grants an App's Permissions Item by Item; Apps Manage Their Own Instance's Job Runs Through the Platform API -->
-<!-- translation-source-sha256: a49820acab1a4ab3bbbd712abc2795a0848101e4527723637fef0daa313a9e3a ## Context -->
-<!-- translation-source-sha256: 96dda26d78e02a8a7447d64a064cb0eca4a20d7572e329b40b2f0a40fd3b4780 ## Decision -->
+<!-- translation-source-sha256: 9988c032ed3851c0e01e221e924d2ff86cc3f8544e7a2bd9d1dff0adfbc8febd # ADR 0146: An Administrator Grants an App's Permissions Item by Item; Apps Manage Their Own Instance's Job Runs Through the Platform API -->
+
+<!-- translation-source-sha256: d965430176d3e64cfc91156385af3b3873b0dbe210458300c2fb5e80b27c9038 ## Context -->
+
+<!-- translation-source-sha256: 28dccb40483d08ac371b238fdca5cedb1f255c5641332b1346234753e8a0bfd2 ## Decision -->
+
 <!-- translation-source-sha256: 5c2f30601f782e67940441d4e54835d6406d25103b22c2529906fd654c3e8028 ## Trade-offs -->
+
 <!-- translation-source-sha256: 06670220502e77b146fa42e64dc3b7782bbe1600c171401b047eff92ed3ccf0d ## Not built -->
+
 <!-- translation-source-sha256: 243e5014f5adadd06e0f3b6c926521ef955c6a20eca5b48ec2e54142a1de72b6 ## Extension level -->
+
 <!-- translation-source-sha256: 71ab6f2882343e1ca79d7f2a350100dccc8f3d34eeda17798d02875f07f1d887 ## Consequences -->

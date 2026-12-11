@@ -572,12 +572,7 @@ public address:
 plugins:
 `+pluginUsage+`
 
-apps:
-`+appUsage+`
-
-workspaces:
-`+workspaceUsage+`
-
+`+appsUsageSection+`
 serve reads server.yaml (written by install) when --config names it; a flag
 given on the command line overrides the file. Without --config it serves every
 function on --addr. Configure the server through server.yaml; environment

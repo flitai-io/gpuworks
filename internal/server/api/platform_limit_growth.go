@@ -47,6 +47,16 @@ var platformGrowthWrites = map[string]platformGrowthJudge{
 	// a card it did not have (the reducing judges, ADR 0091).
 	"PUT /api/v1/nodes/{uuid}/scheduling":      growthUnlessReducing,
 	"PUT /api/v1/nodes/{uuid}/gpus/scheduling": growthUnlessReducing,
+	// App work that is given cards when it starts (ADR 0142, 0150): a new
+	// instance, a start or restart of one (a new generation, placed
+	// again), a job run, and a workspace's start or restart, which takes
+	// its cards anew.
+	"POST /api/v1/app-instances":               growthAlways,
+	"POST /api/v1/app-instances/{id}/start":    growthAlways,
+	"POST /api/v1/app-instances/{id}/restart":  growthAlways,
+	"POST /api/v1/app-instances/{id}/job-runs": growthAlways,
+	"POST /api/v1/app-workspaces/{id}/start":   growthAlways,
+	"POST /api/v1/app-workspaces/{id}/restart": growthAlways,
 	// A node row, and the clusters and cloud machines that exist to bring
 	// nodes in. A resize may make a node report more cards; judging it by
 	// cards would ask the cloud, which the guard does not.

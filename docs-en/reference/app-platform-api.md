@@ -638,35 +638,66 @@ Refused requests:
 
 Multi-tenancy and quotas (every object records who created it, so it can be divided by that later), fractional cards and dGPU, stopping when idle, clusters of workspaces, moving between nodes, pushing snapshots to a registry. The reasons are in [ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md).
 
-<!-- translation-source-sha256: bb917271415929d84712f2bc3c4b6d25ff137c04af4d5f754176fbc4815e8953 # The Platform API for Apps -->
+<!-- translation-source-sha256: 4f0f4b88452f2d11e405c6aaf3ebdd07638903228b79a591da23f71b310b5969 # The Platform API for Apps -->
+
 <!-- translation-source-sha256: 2d4c9be11196dbe285440e19834dcf7514049184f446c1831e8dab7fb0326d2a ## Address, Token and Members -->
+
 <!-- translation-source-sha256: bd5e7bfc966f21034a540c74a0b5307f0556fd09841513f9c7e01b77368adff7 ## Common Rules -->
+
 <!-- translation-source-sha256: de38f86ed4da69440e2d329b1331f44146ec54e47cd337471c50d9ce494b1893 ## Job Runs (jobs) -->
+
 <!-- translation-source-sha256: 98e9236cc6d37420e73b63f3df4d2514eb65740fa00443c9672c7f9e909eaa3d ## Models (models) -->
+
 <!-- translation-source-sha256: 7f1f82e4c24d5f0bbbf63a74165bb279823d09e22dd7777f5f09721c7378ad2b ## Deployments (deployments) -->
+
 <!-- translation-source-sha256: b1298ad2d10d38d716d7752aab5d8d3528f10ebdc6c3d4e149b1dcc9212a8ba9 ### Creating -->
+
 <!-- translation-source-sha256: f9356cef1814a7fd52b83477d6e8bc25e35e4baf6b56bfd2a65cbbbd4322a057 ### The Deployment Object -->
+
 <!-- translation-source-sha256: 4a76139254e1eaff69841fa5472478f50146bfa5b21d2d3b548e70b369d9b1f7 ## Benchmarks (benchmarks) -->
+
 <!-- translation-source-sha256: 61a7f6ecf2f1dbeec9efbffab8e9001309155744b59368e0f4e1b20b73c367ff ### The Benchmark Object -->
+
 <!-- translation-source-sha256: 7e14f07d57bb5d1558836fe90fa303cda72fcd84f74224bf29c8207102c1a78d ## Directory (read) -->
+
 <!-- translation-source-sha256: 1d56e7969ca36d5ac64574b06313416e00869bf07d88ff00103bc20dae246343 ## Audit -->
+
 <!-- translation-source-sha256: 4c0a03b10947c265fa7110e5a75c89026f3678ed7c9c2f0cf950d441f4a9c953 ## Workspaces (workspaces) -->
+
 <!-- translation-source-sha256: 80bc150f1644168ac8b3b5e4ac2ae8c046a000dcce811ac0f0d712bac1545410 ### States -->
+
 <!-- translation-source-sha256: 07192a1988a4e107b8f768dbd6d16aedcadbcb0cee37319f466bf8d500d69422 ### Stop, Start, Recreate and Delete: What Each Loses -->
+
 <!-- translation-source-sha256: 6ee463a14c8f68c41675f539a7dfee15b9abad9430e4f4adaeee2579f0b7c3c6 ### Creating -->
+
 <!-- translation-source-sha256: bfaa07841ec22ad6d1dcace9111dc42df09942f15dd310ad67bad8f346a503a1 ### Options for the create form -->
+
 <!-- translation-source-sha256: fea9d89f2b87ed38cb424b25a966ab172f375a2e2fd104ab8d5b3fe90b668a2d ### Mounts -->
+
 <!-- translation-source-sha256: df800df75d13fe04d0b9f31570dfd2516d6575d4122945f02bc026c5425c2061 ### Ports -->
+
 <!-- translation-source-sha256: 1ae8aee2e1a1a8d44cec284d90f4f1843f7c81ab4b898114a3d0f2dce8b20459 ### Variables in the Container -->
+
 <!-- translation-source-sha256: 12cbb0bc62ed9d13f4d5225ad105d151476c39cb62f608b440b1979f9f2ad4c6 ### The Workspace Object -->
+
 <!-- translation-source-sha256: fc393b1d0dfca687c7e17ca0ff1b001ecf5f2631f92e51fbd8f97a4d5885ab99 ### Listing, Reading and Changing -->
+
 <!-- translation-source-sha256: 44e04d8ae9a0b02804cb4428e97816a4056a125bb798847c5727b0eea1ad8e57 ### Stopping and Starting -->
+
 <!-- translation-source-sha256: f880a792b897590d53889b722e09152119dec852087b1135146f69aca94ed9e3 ### Waiting for Cards -->
+
 <!-- translation-source-sha256: 74b80cf7d323e80aa87109a97350f97aa342b0e338d5be5fcb67ab338ef6c662 ### Recreating -->
+
 <!-- translation-source-sha256: 4aa75d42ca577a4de410d8b790c020781f224aab02a1e7eaf6b71ba8c711b962 ### Deleting -->
+
 <!-- translation-source-sha256: 917a2fe87951b281bb96228970bd15d936937e7ea27446bf9d63b8f7f3830c41 ### Snapshots -->
+
 <!-- translation-source-sha256: 6b747b9ce8d46a78837c1d77c040697d8d45bb0bd1fb4babb1bb489fec7f4f9d ### Opening an HTTP Port -->
+
 <!-- translation-source-sha256: c09a09cc43191caa9d4d60895457c8280d7406ed41b0f29044f9c3bb4be1d933 ### TCP Tunnel -->
+
 <!-- translation-source-sha256: cd69142449d27ea2ab162d2edff39532d55d269d16608f8b646297d2e2f4f1a7 ### Logs and Statistics -->
+
 <!-- translation-source-sha256: e3ad6085ff71f11f500dbc7fd62519a6d6846245b3a5145b41d23831e34a75c6 ### Codes -->
-<!-- translation-source-sha256: 085b79421d2792ed3272c379a78a884fedf72af052ca2b612c25f0a88fbf9d93 ### Not in This Version -->
+
+<!-- translation-source-sha256: 35c3ee86302c4a27c5b638ee05fc550825ecb2e1280811c1751a19637c90f431 ### Not in This Version -->

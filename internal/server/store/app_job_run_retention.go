@@ -56,18 +56,15 @@ func pruneJobRuns(tx *gorm.DB, instanceID string) ([]approw.PrunedJobRun, error)
 	if len(doomed) == 0 {
 		return nil, nil
 	}
-	var old []AppJobRun
+	ids := make([]string, 0, len(doomed))
 	for _, r := range doomed {
-		old = append(old, AppJobRun{ID: r.ID, NodeID: r.NodeID})
+		ids = append(ids, r.ID)
 	}
-	out, ids, err := prunedRuns(tx, old)
+	gone, _, err := deleteAppJobRunsTx(tx, ids)
 	if err != nil {
 		return nil, err
 	}
-	if err := deleteJobRunRows(tx, ids); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return gone.pruned(), nil
 }
 
 // runsToPrune is pruneJobRuns' rule over an instance's runs, newest first.
@@ -114,47 +111,4 @@ func runsToPrune(runs []retainedRun, keepFinished, keepAll int) []retainedRun {
 		}
 	}
 	return doomed
-}
-
-// prunedRuns are runs about to be deleted with the nodes of their ranks.
-func prunedRuns(tx *gorm.DB, rows []AppJobRun) ([]approw.PrunedJobRun, []string, error) {
-	ids := make([]string, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.ID)
-	}
-	ranks, err := jobRunRanks(tx, ids)
-	if err != nil {
-		return nil, nil, err
-	}
-	out := make([]approw.PrunedJobRun, 0, len(rows))
-	for _, r := range rows {
-		p := approw.PrunedJobRun{ID: r.ID, NodeID: r.NodeID}
-		for _, k := range ranks[r.ID] {
-			p.NodeIDs = append(p.NodeIDs, k.NodeID)
-		}
-		if len(p.NodeIDs) == 0 {
-			p.NodeIDs = []uint{r.NodeID}
-		}
-		out = append(out, p)
-	}
-	return out, ids, nil
-}
-
-// deleteJobRunRows deletes runs with their parameters, cards, ranks and
-// results, in batches the SQL variable limit allows.
-func deleteJobRunRows(tx *gorm.DB, ids []string) error {
-	for len(ids) > 0 {
-		batch := ids[:min(len(ids), 500)]
-		ids = ids[len(batch):]
-		for _, model := range []any{&AppJobRunParam{}, &AppJobRunCard{}, &AppJobRunRank{}, &AppJobRunResult{}, &AppJobRunCheck{}, &AppJobRunCheckValue{},
-			&AppJobRunProgressMetric{}, &AppJobRunModel{}} {
-			if err := tx.Where("run_id IN ?", batch).Delete(model).Error; err != nil {
-				return err
-			}
-		}
-		if err := tx.Where("id IN ?", batch).Delete(&AppJobRun{}).Error; err != nil {
-			return err
-		}
-	}
-	return nil
 }

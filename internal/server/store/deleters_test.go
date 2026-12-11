@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
@@ -204,6 +205,12 @@ type deleteCase struct {
 	// ids answers the ids of the items keys, which the registry's columns
 	// hold; nil when the keys are the ids.
 	ids func(t *testing.T, s *Store, keys []string) []uint
+	// keyed: the registry's columns hold the keys themselves (names, string
+	// ids), not numeric ids.
+	keyed bool
+	// refusals maps the sentinels the set function refuses with to the
+	// registered codes their callers answer with.
+	refusals map[error]string
 }
 
 // deleteCases are the cases of the registered resources; a resource
@@ -354,9 +361,10 @@ func nodeWithEverythingThatGoes(t *testing.T, s *Store, node Node) {
 func slurmListName(id uint) string { return fmt.Sprintf("rule-compute-%d", id) }
 
 // fateRows counts, for each table the deletion deletes or unlinks rows of,
-// the rows that still point at ids. The Slurm list names a node by its name
-// in the entry, the one nodeWithEverythingThatGoes gave it.
-func fateRows(t *testing.T, s *Store, d deleter, ids []uint) map[string]int64 {
+// the rows that still point at keys (numeric ids, or the keys themselves
+// for a keyed case). The Slurm list names a node by its name in the entry,
+// the one nodeWithEverythingThatGoes gave it.
+func fateRows(t *testing.T, s *Store, d deleter, ids any) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, f := range d.Tables {
@@ -365,6 +373,7 @@ func fateRows(t *testing.T, s *Store, d deleter, ids []uint) map[string]int64 {
 		}
 		var keys any = ids
 		if f.Table == "slurm_gpu_nodes" {
+			ids := ids.([]uint)
 			names := make([]string, len(ids))
 			for i, id := range ids {
 				names[i] = slurmListName(id)
@@ -427,9 +436,12 @@ func TestEveryDeleteFollowsTheRule(t *testing.T) {
 			run := func(n int) (statements int, scans []string) {
 				s := newNamedTestStore(t, fmt.Sprint(n))
 				deletable, refused := c.seed(t, s, n)
-				ids := idsOfKeys
-				if c.ids != nil {
-					ids = func(keys []string) []uint { return c.ids(t, s, keys) }
+				ids := func(keys []string) any { return idsOfKeys(keys) }
+				switch {
+				case c.keyed:
+					ids = func(keys []string) any { return keys }
+				case c.ids != nil:
+					ids = func(keys []string) any { return c.ids(t, s, keys) }
 				}
 				goneIDs, keptIDs := ids(deletable), ids(refused)
 				seeded, keptBefore := fateRows(t, s, d, goneIDs), fateRows(t, s, d, keptIDs)
@@ -460,12 +472,20 @@ func TestEveryDeleteFollowsTheRule(t *testing.T) {
 						continue
 					}
 					var inUse *InUseError
+					var product *messages.ProductError
 					code := ""
 					switch {
 					case errors.As(err, &inUse):
 						code = inUse.Code
 					case errors.Is(err, ErrCacheDeletionPending):
 						code = "CACHE_DELETION_PENDING"
+					case errors.As(err, &product):
+						code = product.Code()
+					}
+					for sentinel, registered := range c.refusals {
+						if code == "" && errors.Is(err, sentinel) {
+							code = registered
+						}
 					}
 					if !slices.Contains(d.Refusals, code) {
 						t.Fatalf("refused item %s: err = %v, want one of %v", refused[i-len(deletable)], err, d.Refusals)

@@ -211,19 +211,6 @@ type NamedVolumeDriver interface {
 	NamedVolumes() bool
 }
 
-// PrivilegedDriver is implemented by a driver that can run a privileged
-// container (docker, nerdctl). A driver without it never runs one: the
-// caller refuses a privileged workload before it reaches the driver.
-type PrivilegedDriver interface {
-	PrivilegedContainers() bool
-}
-
-// SupportsPrivileged reports whether driver runs privileged containers.
-func SupportsPrivileged(driver Driver) bool {
-	p, ok := driver.(PrivilegedDriver)
-	return ok && p.PrivilegedContainers()
-}
-
 // SupportsNamedVolumes reports whether driver runs Volume mounts.
 func SupportsNamedVolumes(driver Driver) bool {
 	named, ok := driver.(NamedVolumeDriver)
@@ -345,13 +332,6 @@ type WorkloadInspection struct {
 	// keeps none).
 	Labels map[string]string
 }
-
-// LabelStateDir is the label naming the state directory (an absolute path)
-// of the agent that launched a workload. Several agents can share one
-// container runtime (two logical nodes on one host); the app and job run
-// orphan sweeps leave a container labelled with another agent's state
-// directory alone.
-const LabelStateDir = "gpuworks.state-dir"
 
 type InspectedMount struct {
 	Type        string

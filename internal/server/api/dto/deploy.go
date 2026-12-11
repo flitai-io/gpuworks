@@ -589,13 +589,3 @@ type RequirementLabel struct {
 	DisplayCode string `json:"display_code,omitempty"`
 	Nodes       int    `json:"nodes"`
 }
-
-// DeploymentRequirementsRequest replaces a single-node deployment's node
-// requirements and placement strategy (PUT /deployments/{id}/requirements).
-// They bound replicas launched from then on; running ones stay where they
-// are. A vendor left unstated is kept; it cannot change.
-type DeploymentRequirementsRequest struct {
-	NodeRequirements map[string][]string `json:"node_requirements"`
-	// PlacementStrategy is spread or binpack; unstated keeps the current one.
-	PlacementStrategy string `json:"placement_strategy,omitempty"`
-}
