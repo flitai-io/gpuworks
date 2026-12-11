@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,6 +9,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
@@ -95,5 +98,69 @@ func TestDeploymentImageTargetCarriesEveryNodeFact(t *testing.T) {
 	selected := deploymentImageTargetForGPU("vllm", "", node, &node.GPUs[1])
 	if selected.Vendor != "ascend" || selected.PlatformArch != node.Arch || selected.DriverVersion != node.GPUDriver {
 		t.Fatalf("selected-profile target = %+v", selected)
+	}
+}
+
+func TestKunlunSeedKeepsPCIeDefaultAndPinnedOAMRunner(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := imagecatalog.SyncSeed(st); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(Deps{Store: st})
+	pcie := &store.Node{
+		OS: "linux", Arch: "amd64", RuntimeDriver: "docker",
+		Framework: "xre", FrameworkVersion: "5.0.21.46", GPUDriver: "5.0.21.46",
+		GPUs: []store.GPU{{Name: "P800 PCIe", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotal: 96 << 30}},
+	}
+	const r1 = "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
+	const r2 = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2"
+	t.Run("automatic PCIe", func(t *testing.T) {
+		got := svc.rankImage("vllm", templateSelection{}, "", pcie)
+		if got.Image != r1 || got.Source != "catalog" || got.Blocking {
+			t.Fatalf("automatic PCIe image = %+v, want catalog %q", got, r1)
+		}
+	})
+
+	catalog, err := seed.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := inferencecatalog.LoadPackageDirectory("../../../build/inference-templates/kunlun-oam-trial/catalog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oam := *pcie
+	oam.GPUs = []store.GPU{{Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotal: 96 << 30}}
+	for _, tc := range []struct {
+		name, spec, image string
+		node              *store.Node
+		catalog           inferencecatalog.FlatCatalog
+	}{
+		{"pinned PCIe", "bf16-vllm-kunlun-p800-xre502146", r1, pcie, catalog},
+		{"pinned OAM", "bf16-vllm-kunlun-oam-parallel-trial", r2, &oam, pkg.Catalog},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := slices.IndexFunc(tc.catalog.Models, func(model inferencecatalog.InferenceModel) bool {
+				return model.ModelID == "qwen/qwen3.8-27b"
+			})
+			if i < 0 {
+				t.Fatal("missing Qwen3.8-27B model")
+			}
+			specs := tc.catalog.Models[i].Specs
+			j := slices.IndexFunc(specs, func(spec inferencecatalog.InferenceSpec) bool { return spec.Name == tc.spec })
+			if j < 0 {
+				t.Fatalf("missing profile %q", tc.spec)
+			}
+			image := specs[j].Image
+			selection := templateSelection{Spec: &store.InferenceSpecRow{Image: image}}
+			got := svc.rankImage("vllm", selection, image, tc.node)
+			if got.Image != tc.image || got.Source != "catalog-spec" || got.Blocking {
+				t.Fatalf("template image = %+v, want catalog-spec %q", got, tc.image)
+			}
+		})
 	}
 }

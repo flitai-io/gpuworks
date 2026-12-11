@@ -146,6 +146,12 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if xre.FrameworkVersion != "5.0.21.46" || xre.EngineVersion != "0.25.1" || xre.Arch != "amd64" || seriesOf[xre.Name].Framework != "xre" || len(xre.RegistrySources) != 2 {
 		t.Fatalf("Kunlun release = %+v in %+v", xre, seriesOf[xre.Name])
 	}
+	if xre.AutoSelect != "" {
+		t.Fatalf("P800 PCIe r1 auto_select = %q, want automatic", xre.AutoSelect)
+	}
+	if oam, ok := versions["xre5.0.21.46-vllm0.25.1-r2"]; !ok || oam.AutoSelect != "manual" {
+		t.Fatalf("P800 OAM r2 auto_select = %q (present=%v), want manual", oam.AutoSelect, ok)
+	}
 
 	omni := versions["cann9.1-910b-vllm-omni0.30.0-r3"]
 	if omni.ImageRef != "gpuworks/gpuworks-runner:cann9.1-910b-vllm-omni0.30.0-r3" || omni.EngineVersion != "0.30.0" || omni.FrameworkVersion != "9.1" || omni.Arch != "multi" {
