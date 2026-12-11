@@ -1413,6 +1413,7 @@ var migrations = []migration{
 	{Version: 265, Name: "deployment_tenants", Apply: addDeploymentTenants},
 	{Version: 266, Name: "deployment_launch_config_changed_at", Apply: addDeploymentLaunchConfigChangedAt},
 	{Version: 267, Name: "instance_event_node_uuid", Apply: addInstanceEventNodeUUID},
+	{Version: 268, Name: "retired_cache_dispositions", Apply: createRetiredCacheDispositions},
 	{Version: 270, Name: "api_key_tenants", Apply: addAPIKeyTenants},
 	{Version: 271, Name: "batch_tenants", Apply: addBatchTenants},
 	{Version: 272, Name: "benchmark_tenants", Apply: addBenchmarkTenants},
@@ -1431,6 +1432,7 @@ var migrations = []migration{
 	{Version: 315, Name: "image_nodes_node_index", Apply: createImageNodeNodeIndex},
 	{Version: 316, Name: "node_host_system_uuid_index", Apply: addNodeHostSystemUUIDIndex},
 	{Version: 317, Name: "pushed_state_tenant_capacity", Apply: createTenantCapacityTable},
+	{Version: 318, Name: "shared_model_removal_target", Apply: addSharedModelRemovalTarget},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1697,7 +1699,14 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 		err := db.Where("version = ?", m.Version).First(&row).Error
 		if err == nil {
 			if row.Name != m.Name {
-				if repairableLegacyMigration(m) {
+				// Storage cleanup previews used these versions for the removal
+				// columns. Restore each upstream migration before recording
+				// the removal migration under its current version.
+				previewRemoval := row.Name == "shared_model_removal_target" &&
+					((m.Version == 261 && m.Name == "account_lock") ||
+						(m.Version == 302 && m.Name == "image_dgpu_memory_quota") ||
+						(m.Version == 314 && m.Name == "model_files_node_index"))
+				if repairableLegacyMigration(m) || previewRemoval {
 					if err := repairLegacyMigration(db, m); err != nil {
 						return fmt.Errorf("repair migration %d (%s): %w", m.Version, m.Name, err)
 					}

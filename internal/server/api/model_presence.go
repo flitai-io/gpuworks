@@ -13,10 +13,11 @@ import (
 // writable on, and the nodes' identities.
 type presenceLookup struct {
 	deployment.PreparationReads
-	files    map[uint][]store.ModelFile
-	storages map[uint]*store.Storage
-	ready    map[uint]store.StorageReadyCount
-	nodes    map[uint]*store.Node
+	files       map[uint][]store.ModelFile
+	storages    map[uint]*store.Storage
+	ready       map[uint]store.StorageReadyCount
+	nodes       map[uint]*store.Node
+	deleteRoots map[store.FileRef]string
 }
 
 // newPresenceLookup loads the presence facts of one model, or of every model
@@ -43,6 +44,7 @@ func (a *apiHandlers) newPresenceLookup(modelID *uint) presenceLookup {
 			l.nodes[nodes[i].ID] = &nodes[i]
 		}
 	}
+	l.deleteRoots = modelNodeDeleteRoots(a.d.Store, files, func(id uint) *store.Node { return l.nodes[id] })
 	return l
 }
 
@@ -89,7 +91,9 @@ func (l presenceLookup) fill(d *dto.Model, modelID uint) {
 			continue
 		}
 		presence := dto.ModelNodePresence{
-			NodeUUID: node.UUID, NodeName: nodeDisplayName(node), State: mf.State, Path: mf.Path, Revision: mf.Revision,
+			FileID:     mf.ID,
+			DeleteRoot: modelNodeFileDeleteRoot(l.deleteRoots, mf),
+			NodeUUID:   node.UUID, NodeName: nodeDisplayName(node), State: mf.State, Path: mf.Path, Revision: mf.Revision,
 			Progress: deployment.TransferProgress(mf.Downloaded, mf.SizeBytes), SizeBytes: mf.SizeBytes, Downloaded: mf.Downloaded,
 			TransferredBytes: mf.TransferredBytes, RateBps: mf.RateBPS, RateLimitKiB: mf.RateLimit, LastRateLimitKiB: mf.LastRateLimit,
 			Acquisition: mf.Acquisition, TransferID: mf.TransferID, TransferErrorCode: mf.TransferErrorCode, Message: mf.Message, LastUsedAt: utcTimePtr(mf.LastUsedAt),
