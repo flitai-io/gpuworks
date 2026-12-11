@@ -6,8 +6,12 @@
     "json_array_invalid": "text starting with [ must be a JSON array of strings",
     "empty": "the command is empty"
   },
+  "utilizationBudgetCause": {
+    "true": "Weights fit but startup overhead exceeds the remaining budget",
+    "false": "Weights exceed the budget"
+  },
   "apiError": {
-    "GPU_MEMORY_UTILIZATION_TOO_LOW": "At utilization {{gpu_memory_utilization}}, a {{card_gib}} GiB GPU has a {{available_gib}} GiB budget for {{weights_gib}} GiB of weights and {{required_gib}} GiB total estimated startup memory. Increase utilization and re-evaluate.",
+    "GPU_MEMORY_UTILIZATION_TOO_LOW": "At utilization {{gpu_memory_utilization}}, a {{card_gib}} GiB GPU has a budget of {{available_gib}} GiB for {{weights_gib}} GiB of weights and {{required_gib}} GiB total startup. $t(deploy:utilizationBudgetCause.{{weights_fit}}). Increase utilization and re-evaluate.",
     "DGPU_QUOTA_IMAGE_UNSUPPORTED": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota."
   },
   "noOperations": {

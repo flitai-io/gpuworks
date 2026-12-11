@@ -6,8 +6,12 @@
     "json_array_invalid": "以 [ 开头的文本要写成由字符串组成的 JSON 数组",
     "empty": "命令不能为空"
   },
+  "utilizationBudgetCause": {
+    "true": "权重可容纳但启动预留不足",
+    "false": "权重超预算"
+  },
   "apiError": {
-    "GPU_MEMORY_UTILIZATION_TOO_LOW": "每卡 {{card_gib}} GiB，比例 {{gpu_memory_utilization}} 可用 {{available_gib}} GiB，权重需 {{weights_gib}} GiB，启动共需 {{required_gib}} GiB。请提高显存利用率后重新评估。",
+    "GPU_MEMORY_UTILIZATION_TOO_LOW": "每卡 {{card_gib}} GiB，比例 {{gpu_memory_utilization}} 可用 {{available_gib}} GiB，权重需 {{weights_gib}} GiB，启动共需 {{required_gib}} GiB。$t(deploy:utilizationBudgetCause.{{weights_fit}})，请提高显存利用率。",
     "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。"
   },
   "noOperations": {
