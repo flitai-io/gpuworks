@@ -178,3 +178,11 @@ func (a *apiHandlers) listAllAppJobRuns(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, page)
 }
+
+// taskRoutes registers the task center's routes (ADR 0145): the list of
+// tasks and a node's occupants, fleet reads whose rows a member sees only
+// when the owners let them.
+func (a *apiHandlers) taskRoutes(r chi.Router) {
+	r.Get("/nodes/{uuid}/occupants", a.nodeOccupants)
+	r.Get("/tasks", a.listTasks)
+}

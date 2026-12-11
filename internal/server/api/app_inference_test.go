@@ -145,8 +145,18 @@ func TestAppInferenceBoundsTheDeploymentsOfAnInstance(t *testing.T) {
 	if productCode(t, err) != messages.ErrorAppPlatformDeploymentsLimit {
 		t.Fatalf("over the limit: %v", err)
 	}
-	if _, err := x.CreateDeployment(context.Background(), otherCaller, dto.DeployRequest{ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", QuickParams: map[string]any{}}); err != nil {
+	// otherCaller acts for nobody: its deployment is owned by the default
+	// tenant's first administrator (AppInference.actingAccount).
+	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	created, err := x.CreateDeployment(context.Background(), otherCaller, dto.DeployRequest{ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", QuickParams: map[string]any{}})
+	if err != nil {
 		t.Fatalf("another instance is not bounded by lab's: %v", err)
+	}
+	row, err := st.GetDeployment(created.ID)
+	if err != nil || row.OwnerAccountID == 0 || row.AppInstanceID != otherCaller.InstanceID {
+		t.Fatalf("row = %+v %v", row, err)
 	}
 }
 

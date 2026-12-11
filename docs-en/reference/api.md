@@ -3641,7 +3641,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: ab34c3f201883cbbbf65000e601edcecfb96c1dfe870bdd37e176d4e5bd4d8e2 ## Route Actions -->
+<!-- translation-source-sha256: 551db5e20ebe4e73ee3742780cf66bbf83f83b02b2c3219ee16e180ff5bd7a3d ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

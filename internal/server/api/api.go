@@ -133,8 +133,7 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 		})
 		// MCP serves read-only tools, so a read token may POST to it.
 		r.With(a.managementAuth).Post("/mcp", a.mcp)
-		// The APIs apps declare, for administrators and tools (app_calls.go).
-		r.Group(func(r chi.Router) { a.appCallRoutes(r) })
+		r.Group(func(r chi.Router) { a.appCallRoutes(r) }) // the APIs apps declare (app_calls.go)
 		r.Group(func(r chi.Router) {
 			r.Use(a.managementAuth, tokensWithinScope)
 			r.Use(compressJSON)
@@ -196,8 +195,7 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 			r.Get("/nodes/{uuid}/health-checks/detail", a.nodeHealthCheckDetail)
 			r.Get("/nodes/{uuid}/health-records", a.nodeHealthRecords)
 			r.Get("/nodes/{uuid}/replicas", a.nodeReplicas)
-			r.Get("/nodes/{uuid}/occupants", a.nodeOccupants)
-			r.Get("/tasks", a.listTasks)
+			a.taskRoutes(r)
 			r.Post("/nodes/{uuid}/evict", a.evictNode)
 			r.Patch("/nodes/{uuid}/name", a.renameNode)
 			r.Get("/nodes/{uuid}/network", a.nodeNetworkRemoved)
@@ -219,8 +217,8 @@ func newRouter(d Deps, now func() time.Time, policies ...auth.SessionPolicy) (ht
 			r.Post("/nodes/{uuid}/connection-diagnostics", a.nodeConnectionDiagnostics)
 			r.Post("/nodes/{uuid}/token/regenerate", a.regenerateNodeToken)
 			r.Delete("/nodes/{uuid}", a.deleteNode)
-			r.Get("/events", a.events)                     // SSE stream of change events
-			r.Group(func(r chi.Router) { a.appRoutes(r) }) // apps and their instances (apps.go)
+			r.Get("/events", a.events) // SSE stream of change events
+			r.Group(func(r chi.Router) { a.appRoutes(r) })
 
 			// Models.
 			r.Get("/models", a.listModels)
