@@ -145,7 +145,7 @@ func TestUpgradeWithinAnEditionNeedsNoFlag(t *testing.T) {
 func TestUpgradeFromTheChannelRefusesAnotherEditionsBinary(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
-	mirror := newChannelMirror(t)
+	mirror := h.newChannelMirror()
 	publishChannel(t, channelRelease{releaseID: "v2.0.0", binary: []byte("acme binary")}, mirror)
 	h.useChannel(mirror)
 	h.stagedEdition("acme")
@@ -172,7 +172,7 @@ func TestStageInServiceRefusesAnotherEdition(t *testing.T) {
 	_, err := h.installer.StageInService(context.Background(), "v1.0.0", bytes.NewReader([]byte(readFile(t, archive))), writeSnapshot("snap"), "admin")
 	var mismatch *EditionMismatchError
 	if !errors.As(err, &mismatch) || !mismatch.Console || mismatch.Installed != "community" || mismatch.Release != "acme" ||
-		!strings.Contains(err.Error(), "gpuworks upgrade --archive <file> --allow-edition-change") {
+		!strings.Contains(err.Error(), "install --dir") || strings.Contains(err.Error(), "--allow-edition-change") {
 		t.Fatalf("err = %v", err)
 	}
 	if got := readFile(t, h.layout.Binary()); got != "old binary" {

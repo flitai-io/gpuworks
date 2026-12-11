@@ -26,11 +26,11 @@ import (
 // StoreRows is the store's task reads these kinds use; *store.Store
 // satisfies it.
 type StoreRows interface {
-	BenchmarkTasks(w taskrow.Window, nodeUUID string) ([]taskrow.Benchmark, error)
+	BenchmarkTasksAcrossTenants(w taskrow.Window, nodeUUID string) ([]taskrow.Benchmark, error)
 	ModelFileTasks(w taskrow.Window) ([]taskrow.ModelFileOp, error)
 	ImageTransferTasks(w taskrow.Window) ([]taskrow.ImageTransfer, error)
 	NetworkTestTasks(w taskrow.Window) ([]taskrow.NetworkTest, error)
-	NodeInferenceOccupants(nodeID uint) ([]taskrow.Inference, error)
+	NodeInferenceOccupantsAcrossTenants(nodeID uint) ([]taskrow.Inference, error)
 	TaskNodeRefs(ids []uint) (map[uint]taskrow.NodeRef, error)
 }
 
@@ -132,7 +132,7 @@ func (p BenchmarkProvider) List(_ context.Context, q Query) ([]Row, error) {
 		nodeUUID = refs[q.NodeID].UUID
 		w.NodeID = 0
 	}
-	runs, err := p.Store.BenchmarkTasks(w, nodeUUID)
+	runs, err := p.Store.BenchmarkTasksAcrossTenants(w, nodeUUID)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +357,7 @@ func (InferenceOccupants) OccupantKind() string { return "inference_instance" }
 // Visible: inference instances show to everyone who sees the node.
 func (InferenceOccupants) Visible(Caller) bool { return true }
 func (o InferenceOccupants) NodeOccupants(_ context.Context, nodeID uint) ([]dto.NodeOccupant, error) {
-	list, err := o.Store.NodeInferenceOccupants(nodeID)
+	list, err := o.Store.NodeInferenceOccupantsAcrossTenants(nodeID)
 	if err != nil {
 		return nil, err
 	}

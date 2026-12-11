@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
-	"time"
 
 	"gorm.io/gorm"
 
@@ -75,14 +74,6 @@ func copyInt(p *int) *int {
 	}
 	v := *p
 	return &v
-}
-
-func utcTime(p *time.Time) *time.Time {
-	if p == nil {
-		return nil
-	}
-	at := p.UTC()
-	return &at
 }
 
 // fillJobRuns loads the parameters, ranks and cards of runs in three reads

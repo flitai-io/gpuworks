@@ -14,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -68,7 +69,7 @@ func newPriorityRig(t testing.TB) *priorityRig {
 		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop"}]}`)
 	}))
 	t.Cleanup(upstream.Close)
-	st, err := store.Open("file:proxy_priority_"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "proxy_priority_"+strings.ReplaceAll(t.Name(), "/", "_")), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func newPriorityRig(t testing.TB) *priorityRig {
 		{"off", "vllm", false, `{"argv":["vllm","serve"]}`},
 		{"unlaunched", "vllm", true, `{"argv":["vllm","serve"]}`},
 	} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active", PriorityScheduling: d.on})
+		dep, err := createDeployment(st, &store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active", PriorityScheduling: d.on})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,21 +110,21 @@ func newPriorityRig(t testing.TB) *priorityRig {
 
 func (r *priorityRig) key(t testing.TB, binding store.APIKeyPriority) string {
 	t.Helper()
-	full, err := r.st.CreateAPIKey("k-"+string(binding.Policy)+binding.Class+binding.Ceiling, 0)
+	full, err := r.st.InTenant(store.DefaultTenantID).CreateAPIKey("k-"+string(binding.Policy)+binding.Class+binding.Ceiling, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, ok := r.st.ResolveAPIKey(full)
-	if !ok {
+	identity, resolveErr := r.st.ResolveAPIKey(full)
+	if resolveErr != nil {
 		t.Fatal("key does not resolve")
 	}
-	keys, err := r.st.ListAPIKeys()
+	keys, err := r.st.InTenant(store.DefaultTenantID).ListAPIKeys()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range keys {
 		if k.ID == identity.KeyID {
-			if err := r.st.SetAPIKeyPriority(k.Prefix, binding); err != nil {
+			if err := r.st.InTenant(store.DefaultTenantID).SetAPIKeyPriority(k.Prefix, binding); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -288,76 +289,6 @@ func TestBatchRequestsRunAtTheirBatchClass(t *testing.T) {
 	}
 }
 
-// A playground request (a server-origin evaluation's too) runs at the class
-// the signed-in user names, any class, and at the default without one.
-func TestPlaygroundRequestsRunAtTheClassNamed(t *testing.T) {
-	rig := newPriorityRig(t)
-	// The playground serves only the operations a deployment declares.
-	dep, err := rig.st.GetDeployment(rig.deployments["s"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.st.SetModelInferenceConfig(dep.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name, asked, class string
-		role               string
-		status             int
-		engine             any
-	}{
-		{name: "nothing named: the default", class: "normal", status: http.StatusOK, engine: nil},
-		{name: "above normal", asked: "Critical", class: "critical", status: http.StatusOK, engine: float64(40)},
-		{name: "below normal", asked: "batch", class: "batch", status: http.StatusOK, engine: float64(-40)},
-		{name: "no such class", asked: "platinum", status: http.StatusBadRequest},
-		// Only an administrator may name any class; anyone else runs at the default.
-		{name: "not an administrator", asked: "critical", role: "user", class: "normal", status: http.StatusOK, engine: nil},
-	} {
-		if tc.role == "" {
-			tc.role = "admin"
-		}
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(`{"model":"s","messages":[]}`))
-			req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: tc.role}))
-			req.Header.Set("Content-Type", "application/json")
-			if tc.asked != "" {
-				req.Header.Set(priorityClassHeader, tc.asked)
-			}
-			rec := httptest.NewRecorder()
-			rig.p.PlaygroundHandler(nil)(rec, req)
-			rig.mu.Lock()
-			defer rig.mu.Unlock()
-			if rec.Code != tc.status {
-				t.Fatalf("status = %d %s", rec.Code, rec.Body)
-			}
-			if tc.status != http.StatusOK {
-				if len(rig.seen) != 0 {
-					t.Fatal("a refused class reached the engine")
-				}
-				return
-			}
-			if got := rec.Header().Get(priorityClassHeader); got != tc.class {
-				t.Fatalf("answered class = %q", got)
-			}
-			if len(rig.seen) != 1 || rig.seen[0]["priority"] != tc.engine {
-				t.Fatalf("engine priority = %v", rig.seen)
-			}
-			rig.seen, rig.hdr, rig.raw = nil, nil, nil
-		})
-	}
-	// An unknown class is refused before a deployment is chosen: a model
-	// nobody serves answers the class's 400, not its own 404, so a sleeping
-	// one is not woken for it either.
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(`{"model":"nobody","messages":[]}`))
-	req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "admin", Role: "admin"}))
-	req.Header.Set(priorityClassHeader, "platinum")
-	rec := httptest.NewRecorder()
-	rig.p.PlaygroundHandler(nil)(rec, req)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "unknown priority class") {
-		t.Fatalf("unknown class to an unserved model = %d %s", rec.Code, rec.Body)
-	}
-}
-
 // The snapshot of another server's changes is no older than its bound.
 func TestPriorityClassSnapshotAges(t *testing.T) {
 	rig := newPriorityRig(t)
@@ -515,7 +446,7 @@ func TestGatewayOwnsTheBodyFieldsOnEveryPath(t *testing.T) {
 // A server-origin evaluation's requests come through the playground entry
 // marked with their run: the record says evaluation, they run at the class
 // they name as the playground's do, and the engine never sees the mark. Only
-// an administrator's mark is believed.
+// the platform administrator's mark is believed.
 func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 	rig := newPriorityRig(t)
 	dep, err := rig.st.GetDeployment(rig.deployments["s"])
@@ -528,9 +459,14 @@ func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 	var mu sync.Mutex
 	var sources []uxrecord.Source
 	rig.p.SetRequestSink(func(r uxrecord.Request) { mu.Lock(); sources = append(sources, r.Source); mu.Unlock() })
-	send := func(role, run, class string) *httptest.ResponseRecorder {
+	carol := rig.secondTenantServesS(t, dep)
+	sendAs := func(role string, tenant uint, run, class string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(`{"model":"s","messages":[]}`))
-		req = req.WithContext(auth.WithClaims(req.Context(), auth.Claims{UserID: 1, Username: "u", Role: role}))
+		claims := auth.Claims{UserID: 1, Username: "u", Role: role, TenantID: tenant}
+		if tenant == 2 {
+			claims.UserID, claims.Username = carol.ID, carol.Username
+		}
+		req = req.WithContext(auth.WithClaims(req.Context(), claims))
 		req.Header.Set("Content-Type", "application/json")
 		if run != "" {
 			req.Header.Set(loadgen.BenchmarkRunHeader, run)
@@ -542,6 +478,7 @@ func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 		rig.p.PlaygroundHandler(nil)(rec, req)
 		return rec
 	}
+	send := func(role, run, class string) *httptest.ResponseRecorder { return sendAs(role, 0, run, class) }
 	if rec := send("admin", "12", "high"); rec.Code != http.StatusOK || rec.Header().Get(priorityClassHeader) != "high" {
 		t.Fatalf("evaluation = %d %q", rec.Code, rec.Header().Get(priorityClassHeader))
 	}
@@ -551,9 +488,15 @@ func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 	if rec := send("admin", "", ""); rec.Code != http.StatusOK {
 		t.Fatalf("playground = %d", rec.Code)
 	}
+	// Starting an evaluation with a class is a platform action: another
+	// tenant's administrator's mark is not believed (ADR 0101 decision 3).
+	// That tenant asks for its own s (ADR 0099 decision 4).
+	if rec := sendAs("admin", 2, "12", ""); rec.Code != http.StatusOK {
+		t.Fatalf("another tenant's administrator = %d", rec.Code)
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	want := []uxrecord.Source{uxrecord.SourceEvaluation, uxrecord.SourcePlayground, uxrecord.SourcePlayground}
+	want := []uxrecord.Source{uxrecord.SourceEvaluation, uxrecord.SourcePlayground, uxrecord.SourcePlayground, uxrecord.SourcePlayground}
 	if !slices.Equal(sources, want) {
 		t.Fatalf("sources = %v, want %v", sources, want)
 	}
@@ -572,7 +515,7 @@ func TestEvaluationRequestsAreRecordedAsTheirOwnSource(t *testing.T) {
 	}
 	rig.mu.Lock()
 	defer rig.mu.Unlock()
-	if !slices.Equal(rig.bench, []string{"", "", "", ""}) {
+	if !slices.Equal(rig.bench, []string{"", "", "", "", ""}) {
 		t.Fatalf("the engine got the run mark: %q", rig.bench)
 	}
 }

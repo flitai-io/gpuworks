@@ -11,14 +11,16 @@ import (
 )
 
 // HasAnyAPIKeyContext observes configured keys without granting request
-// access. An app instance's gateway key does not count: creating an app
-// instance must not close a gateway its users rely on being open.
+// access: whether the installation has any key, in any tenant, which decides
+// the gateway's policy for a request without one (ADR 0099 decision 6). An
+// app instance's gateway key does not count: creating an app instance must
+// not close a gateway its users rely on being open.
 func (s *Store) HasAnyAPIKeyContext(ctx context.Context) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	var count int64
-	if err := s.reader().WithContext(ctx).Model(&APIKey{}).Where("NOT " + appOwnedKeys).Count(&count).Error; err != nil {
+	if err := acrossTenants(s.reader().WithContext(ctx)).db.Model(&APIKey{}).Where("NOT " + appOwnedKeys).Count(&count).Error; err != nil {
 		return false, err
 	}
 	return count > 0, nil
@@ -42,7 +44,7 @@ func (s *Store) AuthenticateAPIKey(ctx context.Context, presented string) (bool,
 	allowed := false
 	err = s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&APIKey{}).Where("NOT " + appOwnedKeys).Count(&count).Error; err != nil {
+		if err := acrossTenants(tx).db.Model(&APIKey{}).Where("NOT " + appOwnedKeys).Count(&count).Error; err != nil {
 			return err
 		}
 		allowed = count == 0
@@ -62,7 +64,7 @@ func (s *Store) verifyAPIKey(ctx context.Context, presented string) (bool, error
 		return false, err
 	}
 	var k APIKey
-	err := s.reader().WithContext(ctx).Where("prefix = ?", auth.PrefixOf(presented)).First(&k).Error
+	err := acrossTenants(s.reader().WithContext(ctx)).db.Model(&APIKey{}).Where("prefix = ?", auth.PrefixOf(presented)).First(&k).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
@@ -79,7 +81,7 @@ func (s *Store) verifyAPIKey(ctx context.Context, presented string) (bool, error
 	}
 	accepted := false
 	err = s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
-		res := tx.Model(&APIKey{}).
+		res := tenantAPIKeys(markTenant(tx, k.TenantID), k.TenantID).
 			Where("id = ? AND prefix = ? AND hash = ? AND user_id = ?", k.ID, k.Prefix, k.Hash, k.UserID).
 			Update("last_used", time.Now().UTC())
 		if res.Error != nil {

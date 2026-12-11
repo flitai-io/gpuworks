@@ -1,7 +1,10 @@
 package planning
 
 import (
+	"time"
+
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/sleep"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -33,13 +36,18 @@ func SleepPreference(level int) string {
 
 // ResolveSleepLevel is the level a sleep of the named instances of dep lands
 // at for the preference pref, or why it may not: an L1 preference the hosts
-// cannot hold is refused (SLEEP_HOST_MEMORY_INSUFFICIENT), an auto one falls
-// back to L2. host nil knows nothing and refuses nothing.
+// (SLEEP_HOST_MEMORY_INSUFFICIENT) or the instances' container memory limits
+// (SLEEP_MEMORY_LIMIT_INSUFFICIENT) cannot hold is refused, an auto one falls
+// back to L2. host nil knows nothing of the hosts and refuses nothing for
+// them.
 func ResolveSleepLevel(st *store.Store, dep *store.Deployment, named []store.Instance, pref string, host HostMemory) (int, *SleepRefusal) {
 	if pref == yieldpolicy.LevelL2 {
 		return proto.SleepLevelL2, nil
 	}
-	refusal := L1HostMemoryRefusal(st, dep, named, host)
+	refusal := l1MemoryLimitRefusal(st, dep, named)
+	if refusal == nil {
+		refusal = L1HostMemoryRefusal(st, dep, named, host)
+	}
 	switch {
 	case refusal == nil:
 		return proto.SleepLevelL1, nil
@@ -66,47 +74,107 @@ type SleepOrder struct {
 	// memory. A whole-deployment order is held (store.OrderDeploymentSleep);
 	// one that is not names every sleeper instead.
 	Instances []string
+	// Whole says the order sleeps every instance it names or none: a yield,
+	// whose sleep makes room only when all of them sleep. Any other order
+	// holds back in-flight instances: one whose wake has not landed is held
+	// back (SleepOrdered.HeldBack) and the rest sleep.
+	Whole bool
+	// Sightings is when this server first saw each wake in flight
+	// (lifecycle.Orders.Sightings): how long the guard holds an instance
+	// back counts from it when the timeline does not place the wake order.
+	Sightings WakeSightings
+}
+
+// SleepOrdered is a sleep order written: the level it resolved to, and the
+// instances it held back because their wake has not landed (each with the
+// refusal a sleep of it alone would get).
+type SleepOrdered struct {
+	Level int
+	// HeldBack are the instances held back; Instances, when there are any,
+	// those the order put to sleep.
+	HeldBack  []HeldBackInstance
+	Instances []string
 }
 
 // OrderSleep writes a sleep order for dep at the level its preference
-// resolves to (ResolveSleepLevel) and returns that level. A refusal - the
-// deployment cannot sleep (SleepEligibility), or an L1 preference the hosts
-// cannot hold - writes nothing. err is a store failure; an instance named
-// that is no longer the deployment's is store.ErrNotFound. The caller holds
-// the server's order lock (lifecycle.Orders.Lock).
-func OrderSleep(st *store.Store, dep *store.Deployment, order SleepOrder, host HostMemory) (int, *SleepRefusal, error) {
+// resolves to (ResolveSleepLevel). A refusal - the deployment cannot sleep
+// (SleepEligibility), every instance it names is still waking, or one is
+// for a Whole order (WakeInFlightRefusal), or an L1 preference the hosts cannot hold - writes
+// nothing. An instance still waking among others is held back and the order
+// goes on for the rest: a deployment-wide order then names them, so the
+// deployment as a whole is not under it. A wake past WakeLandingLimit holds
+// nothing back and is recorded as WAKE_NOT_LANDED once the order is written.
+// err is a store failure; an instance named that is no longer the
+// deployment's is store.ErrNotFound. The caller holds the server's order lock
+// (lifecycle.Orders.Lock).
+//
+// It is the one writer of sleep orders: no caller outside planning writes
+// them to the store (the budget sleep_order_writes_outside_planning), so
+// every sleep passes the guard against a wake in flight.
+func OrderSleep(st *store.Store, dep *store.Deployment, order SleepOrder, host HostMemory) (SleepOrdered, *SleepRefusal, error) {
 	if code := SleepEligibility(dep); code != "" {
-		return 0, &SleepRefusal{Code: code, Params: map[string]any{"engine": dep.Engine}}, nil
+		return SleepOrdered{}, &SleepRefusal{Code: code, Params: map[string]any{"engine": dep.Engine}}, nil
 	}
-	level := proto.SleepLevelL2
+	insts, err := st.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return SleepOrdered{}, nil, err
+	}
 	if order.Instances == nil && !order.Held {
-		insts, err := st.InstancesForDeployment(dep.ID)
-		if err != nil {
-			return 0, nil, err
-		}
 		order.Instances = instanceUUIDs(Sleepers(insts))
 		if len(order.Instances) == 0 {
-			return 0, nil, nil
+			return SleepOrdered{}, nil, nil
 		}
 	}
+	named := Sleepers(insts)
+	if order.Instances != nil {
+		named = instancesNamed(insts, order.Instances)
+	}
+	held, failed, err := WakesHeldBack(st, order.Sightings, dep.ID, insts, named, time.Now())
+	if err != nil {
+		return SleepOrdered{}, nil, err
+	}
+	var out SleepOrdered
+	if len(held) > 0 {
+		named = withoutInstances(named, held)
+		if len(named) == 0 || order.Whole {
+			return SleepOrdered{}, WakeInFlightRefusal(held), nil
+		}
+		out.HeldBack = heldBackOf(held)
+		order.Instances = instanceUUIDs(named)
+		out.Instances = order.Instances
+	}
+	out.Level = proto.SleepLevelL2
 	if order.Pref != yieldpolicy.LevelL2 {
-		insts, err := st.InstancesForDeployment(dep.ID)
-		if err != nil {
-			return 0, nil, err
-		}
-		named := Sleepers(insts)
-		if order.Instances != nil {
-			named = instancesNamed(insts, order.Instances)
-		}
 		var refusal *SleepRefusal
-		if level, refusal = ResolveSleepLevel(st, dep, named, order.Pref, host); refusal != nil {
-			return 0, refusal, nil
+		if out.Level, refusal = ResolveSleepLevel(st, dep, named, order.Pref, host); refusal != nil {
+			return SleepOrdered{}, refusal, nil
 		}
 	}
 	if order.Instances == nil {
-		return level, nil, st.OrderDeploymentSleep(dep.ID, level, order.Mode)
+		err = st.OrderDeploymentSleep(dep.ID, out.Level, order.Mode)
+	} else {
+		err = st.OrderInstancesSleepHeld(dep.ID, order.Instances, out.Level, order.Mode, order.Held)
 	}
-	return level, nil, st.OrderInstancesSleepHeld(dep.ID, order.Instances, level, order.Mode, order.Held)
+	if err != nil {
+		return SleepOrdered{}, nil, err
+	}
+	recordWakesNotLanded(st, dep, failed)
+	return out, nil, nil
+}
+
+// withoutInstances is insts less the waking ones.
+func withoutInstances(insts []store.Instance, waking []WakingInstance) []store.Instance {
+	drop := make(map[string]bool, len(waking))
+	for _, w := range waking {
+		drop[w.Instance.UUID] = true
+	}
+	var out []store.Instance
+	for _, in := range insts {
+		if !drop[in.UUID] {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 // Err is the refusal as a product error, for a caller with no response of
@@ -116,6 +184,8 @@ func (r *SleepRefusal) Err() error {
 	switch r.Code {
 	case sleep.CodeHostMemoryInsufficient:
 		fallback = "the host memory cannot hold the weights an L1 sleep moves there"
+	case messages.ErrorSleepMemoryLimitInsufficient, messages.ErrorSleepWakeInFlight:
+		fallback = messages.SleepRefusalFallback(r.Code)
 	case sleep.CodeNotEnabled, sleep.CodeEngineUnsupported:
 		fallback = "the deployment cannot sleep"
 	}
@@ -135,4 +205,38 @@ func instancesNamed(insts []store.Instance, uuids []string) []store.Instance {
 		}
 	}
 	return out
+}
+
+// sleepLimitReads are the rows an L1 sleep's memory limit check reads.
+type sleepLimitReads interface {
+	GetModel(id uint) (*store.Model, error)
+	NodeByID(id uint) (*store.Node, error)
+}
+
+// l1MemoryLimitRefusal reads what L1MemoryLimitRefusal needs of dep: its
+// model's weights (for instances with no record of their launch's), the CPU
+// KV tier its stored launch runs with
+// (deploy.StoredKVCPUTierBytes) and its engine's process memory
+// (deploy.EngineProcessHostBytes). It reads nothing when no named instance
+// was launched with a memory limit.
+func l1MemoryLimitRefusal(reads sleepLimitReads, dep *store.Deployment, named []store.Instance) *SleepRefusal {
+	limited := false
+	for i := range named {
+		limited = limited || named[i].MemoryLimit() > 0
+	}
+	if !limited {
+		return nil
+	}
+	var modelWeightBytes int64
+	if model, err := reads.GetModel(dep.ModelID); err == nil {
+		modelWeightBytes = model.WeightBytes
+	}
+	quick, _, _ := deploymentLaunchSettings(dep)
+	tier := deploy.StoredKVCPUTierBytes(dep.Engine, quick, LaunchSourceFromDeployment(dep).Overrides)
+	return L1MemoryLimitRefusal(modelWeightBytes, tier, deploy.EngineProcessHostBytes(dep.Engine), named, func(in *store.Instance) string {
+		if node, err := reads.NodeByID(in.NodeID); err == nil {
+			return node.DisplayName()
+		}
+		return ""
+	})
 }

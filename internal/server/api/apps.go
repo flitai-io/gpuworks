@@ -406,7 +406,6 @@ func (a *apiHandlers) appPath(w http.ResponseWriter, r *http.Request) {
 
 // appRoutes registers the apps routes, administrators only.
 func (a *apiHandlers) appRoutes(r chi.Router) {
-	r.Use(a.managementAdmin)
 	r.Get("/app-catalog", a.listApps)
 	r.Post("/app-catalog", a.importApp)
 	r.Post("/app-catalog/preview", a.previewAppImport)

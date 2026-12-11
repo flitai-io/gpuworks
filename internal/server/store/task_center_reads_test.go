@@ -253,7 +253,7 @@ func TestNodeInferenceOccupantsNameTheirDeployments(t *testing.T) {
 	} {
 		tcCreate(t, st, &in)
 	}
-	got, err := st.NodeInferenceOccupants(7)
+	got, err := st.NodeInferenceOccupantsAcrossTenants(7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,10 +272,10 @@ func TestNodeInferenceOccupantsNameTheirDeployments(t *testing.T) {
 	if got[2].Deployment != "" || len(got[2].GPUIndexes) != 0 || got[2].State != proto.InstStopped {
 		t.Errorf("a deployment that is gone and cards that do not parse = %+v", got[2])
 	}
-	if other, err := st.NodeInferenceOccupants(8); err != nil || len(other) != 1 || other[0].UUID != "inst-4444-dddd" {
+	if other, err := st.NodeInferenceOccupantsAcrossTenants(8); err != nil || len(other) != 1 || other[0].UUID != "inst-4444-dddd" {
 		t.Errorf("node 8 = %+v %v", other, err)
 	}
-	if none, err := st.NodeInferenceOccupants(99); err != nil || len(none) != 0 || none == nil {
+	if none, err := st.NodeInferenceOccupantsAcrossTenants(99); err != nil || len(none) != 0 || none == nil {
 		t.Errorf("a node without instances = %v %v", none, err)
 	}
 }

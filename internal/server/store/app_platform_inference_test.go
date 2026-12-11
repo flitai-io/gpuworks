@@ -49,11 +49,8 @@ func TestAppPlatformInferenceMigration(t *testing.T) {
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)
 	}
-	var dep struct {
-		AppInstanceID string
-		AppCreatedBy  uint
-	}
-	if err := db.Raw(`SELECT app_instance_id, app_created_by FROM deployments WHERE id = 1`).Scan(&dep).Error; err != nil || dep.AppInstanceID != "" || dep.AppCreatedBy != 0 {
+	var dep struct{ AppInstanceID string }
+	if err := db.Raw(`SELECT app_instance_id FROM deployments WHERE id = 1`).Scan(&dep).Error; err != nil || dep.AppInstanceID != "" {
 		t.Fatalf("old deployment = %+v %v", dep, err)
 	}
 	var run struct{ AppInstanceID string }
@@ -103,7 +100,7 @@ func TestAppPlatformInferenceReads(t *testing.T) {
 		t.Fatalf("count = %d %v", n, err)
 	}
 	for _, state := range []string{"running", "done", "failed", "canceled", "pending"} {
-		if _, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: state, State: state, AppInstanceID: inst}); err != nil {
+		if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: state, State: state, AppInstanceID: inst}, BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}

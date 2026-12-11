@@ -152,6 +152,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 - [AMD Integration and Hardware Validation](dev/amd-hardware-validation.md)
 - [Benchmark Information and Reporting Standards](dev/benchmark-reporting-standard.md)
 - [Observability Limits of Per-Request Engine Queue Time](dev/engine-queue-observation.md)
+- [Rules for Batch Operations](dev/batch-operations.md)
 - [Browser E2E Testing Standards](../test/e2e/browser-e2e-testing-standard.md)
 - [Releases and Embedded Assets](dev/release.md)
 - [Contributing and Document Placement](dev/contributing.md)
@@ -170,14 +171,23 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 - `CLAUDE.md` is the sole authority for development conventions; `CONTEXT.md` is the complete glossary. Guides in this directory only expand on procedures and link to those files.
 
 <!-- translation-source-sha256: e330e9ff3fcef1a328de2c6788c87c03a0bbf153f4fe67d18a00383cce17871c # GPUWorks Documentation -->
-<!-- translation-source-sha256: f95ff9d5d76f6208679a94a04906cb7e386066680457ab45af413bcfd77a949c ## Where to Start -->
+
+<!-- translation-source-sha256: e3e65ed71dd9ac3bb9e8387740c4125fba5132bbac7bc1a1b3683c727c2ee5fd ## Where to Start -->
+
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
-<!-- translation-source-sha256: fbb4720098fe41b07f37882216b88b1e497f6b2a1b3e86137534767d9f4bf0b1 ### Tutorials -->
-<!-- translation-source-sha256: da2d085a2728ab666caf0de017d8c4c62938c547aa001736f403cccb9b69d9ab ### How-To Guides -->
+
+<!-- translation-source-sha256: 3551889ee6ad8f44f8530b34744e3c8b94abf0c771993cbbde92d466f5f3887b ### Tutorials -->
+
+<!-- translation-source-sha256: b451976f9ceeb704a02e089929bbd396547ec3818945b58d3442ba358dfe6346 ### How-To Guides -->
+
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
-<!-- translation-source-sha256: 2dd5b5c646ec5762c7cc19b19a47eef0bc3c9f4f7db38b7e09dd5f130ebadd4c ### Reference -->
+
+<!-- translation-source-sha256: 37a93fcc0763f871e216200ec1fd2f2ee2302d961fd043c647b750848c105844 ### Reference -->
+
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
-<!-- translation-source-sha256: 4a713cb77f470b64214e7ddd7fc4ff509a92f05f24b6c0c96f056b71e6b5fc99 ## App Developer Documentation -->
+
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
-<!-- translation-source-sha256: 685f98c9a390cb15c42062493952623da68b4d4aeaf2cf5ad9bfd652494eea27 ## Developer Documentation -->
+
+<!-- translation-source-sha256: a096c4546561415f29fc4fdbf6620470b0c551e04e3fc30c62cdfcf6e6011438 ## Developer Documentation -->
+
 <!-- translation-source-sha256: 69e1dc41f912694773f9570f06e6e98f87d7af73495f7851d6cbd62a14e97720 ## Document Placement Rules -->

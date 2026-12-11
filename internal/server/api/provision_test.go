@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 type fakePrechecker struct {
@@ -105,7 +106,7 @@ func TestPrecheckNodeEndpoint(t *testing.T) {
 
 func TestInstallNodeEndpointInjectsServerURLAndToken(t *testing.T) {
 	fake := &fakeInstaller{}
-	st, err := store.Open("file:api_provision_token_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_provision_token_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +181,7 @@ func TestInstallNodeEndpointInjectsServerURLAndToken(t *testing.T) {
 // keep-the-host's-supervisor flag is server-side only.
 func TestInstallNodeEndpointPassesNoSystemd(t *testing.T) {
 	fake := &fakeInstaller{}
-	st, err := store.Open("file:api_provision_no_systemd_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_provision_no_systemd_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func TestInstallNodeEndpointPassesNoSystemd(t *testing.T) {
 	fake.req = provision.SSHInstallRequest{}
 	rec = httptest.NewRecorder()
 	h.installNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes/install", strings.NewReader(`{"target":"root@example.com","password":"secret","server_url":"http://gpuworks.example","KeepSupervisor":true}`)))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"params":{"field":"KeepSupervisor"}`) || fake.req.Target != "" {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"KeepSupervisor"}`) || fake.req.Target != "" {
 		t.Fatalf("KeepSupervisor = %d %s, installer got %+v", rec.Code, rec.Body, fake.req)
 	}
 }
@@ -259,7 +260,7 @@ func TestServerDialInstallCheckCanceledDuringRetryWait(t *testing.T) {
 
 func TestInstallNodeEndpointTriggersServerDial(t *testing.T) {
 	fake := &fakeInstaller{}
-	st, err := store.Open("file:api_provision_serverdial_token_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_provision_serverdial_token_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func TestInstallNodeEndpointTriggersServerDial(t *testing.T) {
 
 func TestInstallNodeEndpointDerivesMissingServerDialAddress(t *testing.T) {
 	fake := &fakeInstaller{omitServerDialAddress: true}
-	st, err := store.Open("file:api_provision_serverdial_derived_address_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_provision_serverdial_derived_address_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +356,7 @@ func TestInstallNodeEndpointDerivesMissingServerDialAddress(t *testing.T) {
 
 func TestInstallNodeEndpointDerivesServerDialAddressFromTarget(t *testing.T) {
 	fake := &fakeInstaller{omitServerDialAddress: true}
-	st, err := store.Open("file:api_provision_serverdial_target_address_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_provision_serverdial_target_address_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +400,7 @@ func TestInstallNodeEndpointRequiresRunner(t *testing.T) {
 
 func TestInstallNodeEndpointRejectsInvalidServerURLBeforeCreatingNode(t *testing.T) {
 	fake := &fakeInstaller{}
-	st, err := store.Open("file:api_provision_invalid_url_test?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "api_provision_invalid_url_test"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -70,7 +70,11 @@ type Controller struct {
 	// while the server itself was down is unknown, and its agent has not had
 	// the chance to reconnect yet.
 	watchingSince time.Time
-	maxAttempts   int
+	// maxAttempts is a unit's retry budget (planning.UnitAttempts unless
+	// Retries().Set set another). The count of the fleet's recoverable
+	// instances reads it from another goroutine (Retries().MaxAttempts), so
+	// it is atomic.
+	maxAttempts atomic.Int64
 	// enginePorts is the host-port range engine instances are allocated
 	// from. The hub reads it through EnginePorts to tell agents which
 	// listeners to report, so it is atomic.
@@ -102,8 +106,10 @@ type Controller struct {
 	nodeStatusDirty atomic.Bool
 	// routes holds what other events said changed until the next
 	// flushEventRoutes tick (event_routes.go).
-	routes               eventRoutes
-	inferenceNodeHandler provider.InferenceNodeLifecycleHandler
+	routes eventRoutes
+	// gates are what a launch must pass besides the placement
+	// (SetLaunchGates).
+	gates LaunchGates
 	// observation coalesces catalog changes into in-place refreshes of the
 	// instances' observation (observation.go).
 	observation *observationRefresh
@@ -117,9 +123,21 @@ type Controller struct {
 	failover nodeFailover
 }
 
-func (c *Controller) SetInferenceNodeLifecycleHandler(handler provider.InferenceNodeLifecycleHandler) {
-	c.inferenceNodeHandler = handler
+// LaunchGates are what a generation must pass after it is planned and
+// before its instances are written (persistGeneration): the count limits
+// of its tenant, then the external resources behind its cards. A nil gate
+// lets every launch through.
+type LaunchGates struct {
+	// InferenceNode reserves a cloud platform's resources behind the cards
+	// (provider.InferenceNodeLifecycleHandler).
+	InferenceNode provider.InferenceNodeLifecycleHandler
+	// Counts answers the launch against its tenant's count limits (ADR
+	// 0102 decision 3.2).
+	Counts CountLimiter
 }
+
+// SetLaunchGates sets the launch gates; called before Run.
+func (c *Controller) SetLaunchGates(g LaunchGates) { c.gates = g }
 
 // defaultEnginePorts is the production engine host-port range.
 var defaultEnginePorts = proto.PortRange{Start: 30000, End: 32767}
@@ -137,7 +155,10 @@ func (c *Controller) SetEnginePorts(start, end int) {
 // EnginePorts is the host-port range engine instances are allocated from.
 func (c *Controller) EnginePorts() proto.PortRange { return *c.enginePorts.Load() }
 
-const modelSyncConfirmationTimeout = 2 * time.Minute
+// modelSyncConfirmationTimeout is how long a peer model copy waits for its
+// target's report once its bytes are sent or its receiver adopted. It is a
+// variable so a test can shrink it.
+var modelSyncConfirmationTimeout = 2 * time.Minute
 
 // quotaChangeRemovalPending is what an instance retired for a partition
 // change says while it waits for its node to confirm the teardown.
@@ -151,10 +172,10 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 	c := &Controller{
 		store: st, networks: network.New(st, network.StoreCatalog{Store: st}), hub: hub, log: log, q: newWorkq(300 * time.Millisecond), cacheQ: newWorkq(300 * time.Millisecond),
 		retryBackoff: 15 * time.Second, offlineGrace: 2 * time.Minute,
-		maxAttempts: 3,
-		now:         time.Now, observation: newObservationRefresh(), evictions: prepobs.NewPhases[store.FileRef](),
+		now: time.Now, observation: newObservationRefresh(), evictions: prepobs.NewPhases[store.FileRef](),
 		waits: placewait.New(), imageRefsNotify: make(chan struct{}, 1), orders: &lifecycle.Orders{},
 	}
+	c.maxAttempts.Store(planning.UnitAttempts)
 	c.SetEnginePorts(defaultEnginePorts.Start, defaultEnginePorts.End)
 	return c
 }
@@ -163,13 +184,6 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 // its replica starts read. The app hands the same Orders to the API and the
 // automation, so every order and hint goes through one.
 func (c *Controller) Orders() *lifecycle.Orders { return c.orders }
-
-// SetRetryPolicy overrides the failed-instance retry backoff and attempt cap
-// (used by tests to exercise the bound quickly).
-func (c *Controller) SetRetryPolicy(backoff time.Duration, maxAttempts int) {
-	c.retryBackoff = backoff
-	c.maxAttempts = maxAttempts
-}
 
 // SetOfflineGrace overrides how long a distributed rank may remain
 // disconnected before its whole collective is reset. It is primarily used by
@@ -193,6 +207,9 @@ func (c *Controller) SetStartTimeout(seconds int) {
 // Run subscribes to change events and processes the reconcile queue until ctx
 // is cancelled.
 func (c *Controller) Run(ctx context.Context) {
+	// Each Run is a leadership term: it starts from the store, not from
+	// what an earlier term kept in memory (term_state.go).
+	c.beginTerm()
 	c.watchingSince = c.now()
 	// A server App may be stopped and started again in-process (and embedders
 	// commonly do this during graceful restarts). The previous worker closes its
@@ -204,6 +221,9 @@ func (c *Controller) Run(ctx context.Context) {
 	if c.cacheQ.isClosed() {
 		c.cacheQ = newWorkq(300 * time.Millisecond)
 	}
+	// Node replacement's moves are this run's: answered while it runs and
+	// dropped after its last pass (node_failover_term.go).
+	defer c.failover.lead()()
 	if err := c.store.RecoverCacheOperations(); err != nil {
 		c.log.Warn("recover cache operations", "err", err)
 	}
@@ -244,6 +264,8 @@ func (c *Controller) Run(ctx context.Context) {
 		defer close(workerDone)
 		c.worker(ctx)
 	}()
+	// Peer model syncs an earlier term left syncing (modelsync_takeover.go).
+	c.q.add(peerCopiesKey)
 	// The startup pass re-resolves every instance's observation once: a new
 	// server version may have changed a built-in template, or how a mapping
 	// resolves.
@@ -300,7 +322,17 @@ func (c *Controller) worker(ctx context.Context) {
 		case "dep":
 			if err := c.reconcileDeploymentGuarded(ctx, id); err != nil {
 				c.log.Warn("reconcile deployment failed", "id", id, "err", err)
+				if staleTerm(err) {
+					// A placement refused as stale is retried after the
+					// back-off: the refusal ends the pass without the
+					// requeue its own path makes, and a brief look that
+					// did not name this member may not have ended the term.
+					// A term that did end has closed its queue.
+					c.q.addAfter(key, c.retryBackoff)
+				}
 			}
+		case peerCopiesKind:
+			c.takeOverPeerCopies(ctx)
 		}
 	}
 }

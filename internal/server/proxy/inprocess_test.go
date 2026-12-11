@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,7 +32,7 @@ func TestDoSendsARequestAsTheCallersAndAccountsIt(t *testing.T) {
 
 	// A batch's requests carry its key's ID, which must name a real key: its
 	// scope is read at send time.
-	if _, err := storeOf(p.store).CreateAPIKey("batch-owner", 9); err != nil {
+	if _, err := storeOf(p.store).InTenant(store.DefaultTenantID).CreateAPIKey("batch-owner", 9); err != nil {
 		t.Fatal(err)
 	}
 	var key store.APIKey
@@ -147,12 +148,12 @@ func TestIdentifyNamesTheKeyOrRefuses(t *testing.T) {
 		}
 		return r
 	}
-	if c, ok := p.Identify(req("Bearer " + key)); !ok || c.APIKeyID == 0 || c.Source != uxrecord.SourceAPI || c.ReceivedMS == 0 {
-		t.Fatalf("valid key = %+v %v", c, ok)
+	if c, err := p.Identify(req("Bearer " + key)); err != nil || c.APIKeyID == 0 || c.Source != uxrecord.SourceAPI || c.ReceivedMS == 0 {
+		t.Fatalf("valid key = %+v %v", c, err)
 	}
 	for _, header := range []string{"", "Bearer wrong", "Basic abc"} {
-		if _, ok := p.Identify(req(header)); ok {
-			t.Errorf("%q was identified", header)
+		if _, err := p.Identify(req(header)); !errors.Is(err, store.ErrInvalidAPIKey) {
+			t.Errorf("%q = %v, want store.ErrInvalidAPIKey", header, err)
 		}
 	}
 }

@@ -36,8 +36,8 @@ func newGatewayRig(t *testing.T) *gatewayRig {
 		_, _ = w.Write([]byte(`{"object":"list","data":[]}`))
 	})
 	g.gw = NewGateway(g.svc, func(presented string) (uint, bool) {
-		identity, ok := g.st.ResolveAPIKey(presented)
-		return identity.KeyID, ok
+		identity, err := g.st.ResolveAPIKey(presented)
+		return identity.KeyID, err == nil
 	}, v1, g.svc.log)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/pullref"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // imageReferenceBatch bounds one IN list. SQLite allows 32766 parameters; a
@@ -26,37 +27,127 @@ func (s *Store) ImageReferenceCounts(refs []string) (map[string]int, error) {
 	return imageReferenceCounts(s.db, refs)
 }
 
+// ImageReferenceCounts is Store.ImageReferenceCounts for a caller of the
+// tenant: the tenant's own deployments and unfinished instances that name
+// each ref, and the models bound to its catalog row, which are the
+// platform's catalog and the same for every tenant. Another tenant's
+// deployments and instances are not counted, so the count a tenant reads
+// tells it nothing about the others (ADR 0099 decision 6).
+func (t *TenantStore) ImageReferenceCounts(refs []string) (map[string]int, error) {
+	return referenceTotals(imageReferenceKindsIn(t.imageReferenceScope(), refs))
+}
+
+// imageReferenceScope is the tenant's deployments and instances and the
+// platform's models.
+func (t *TenantStore) imageReferenceScope() imageReferenceScope {
+	return imageReferenceScope{
+		deployments: func() *gorm.DB { return t.deployments(t.reader()) },
+		instances:   func() *gorm.DB { return t.instances(t.reader()) },
+		models:      func() *gorm.DB { return t.reader().Table("models") },
+	}
+}
+
 func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
-	out := map[string]int{}
+	return referenceTotals(imageReferenceKinds(db, refs))
+}
+
+// referenceTotals is the sum of each ref's references by kind.
+func referenceTotals(kinds map[string]imageReferences, err error) (map[string]int, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(kinds))
+	for ref, k := range kinds {
+		out[ref] = k.Deployments + k.Instances + k.Models + k.Apps
+	}
+	return out, nil
+}
+
+// imageReferences are an image ref's references by kind. Apps counts the
+// workspaces, the app job runs that have not ended and the app instances
+// whose version runs the image: platform data (ADR 0094 decision 9), counted
+// only over every tenant.
+type imageReferences struct{ Deployments, Instances, Models, Apps int }
+
+// imageReferenceScope is where the counts read: the deployments, the
+// instances and the models tables, each a fresh query, and the app tables
+// when apps is set (the platform scope).
+type imageReferenceScope struct {
+	deployments, instances, models func() *gorm.DB
+	apps                           func() *gorm.DB
+}
+
+// imageReferenceKinds is imageReferenceCounts by kind, over every tenant: the
+// same three grouped queries per batch of refs.
+func imageReferenceKinds(db *gorm.DB, refs []string) (map[string]imageReferences, error) {
+	return imageReferenceKindsIn(platformImageReferenceScope(db), refs)
+}
+
+// platformImageReferenceScope is every tenant's deployments and instances
+// and the models.
+func platformImageReferenceScope(db *gorm.DB) imageReferenceScope {
+	return imageReferenceScope{
+		deployments: func() *gorm.DB { return acrossTenants(db).db.Table("deployments") },
+		instances:   func() *gorm.DB { return acrossTenants(db).db.Table("instances") },
+		models:      func() *gorm.DB { return acrossTenants(db).db.Table("models") },
+		apps:        func() *gorm.DB { return db },
+	}
+}
+
+// imageReferenceQueries are the grouped counts of batch in scope, one per
+// kind: deployments, unfinished instances, models.
+func imageReferenceQueries(scope imageReferenceScope, batch []string) []*gorm.DB {
+	return []*gorm.DB{
+		scope.deployments().Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
+		scope.instances().Select("image AS ref, COUNT(*) AS n").
+			Where("image IN ? AND state NOT IN ?", batch, proto.InstanceFinishedStates()).Group("image"),
+		scope.models().Select("image_versions.image_ref AS ref, COUNT(*) AS n").
+			Joins("JOIN image_versions ON image_versions.id = models.image_id").
+			Where("image_versions.image_ref IN ?", batch).Group("image_versions.image_ref"),
+	}
+}
+
+// imageReferenceKindsIn counts refs by kind in scope.
+func imageReferenceKindsIn(scope imageReferenceScope, refs []string) (map[string]imageReferences, error) {
+	out := map[string]imageReferences{}
 	type refCount struct {
 		Ref   string `gorm:"column:ref"`
 		Count int    `gorm:"column:n"`
 	}
 	for start := 0; start < len(refs); start += imageReferenceBatch {
 		batch := refs[start:min(start+imageReferenceBatch, len(refs))]
-		for _, query := range []*gorm.DB{
-			db.Table("deployments").Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
-			db.Table("instances").Select("image AS ref, COUNT(*) AS n").
-				Where("image IN ? AND state NOT IN ?", batch, proto.InstanceFinishedStates()).Group("image"),
-			db.Table("models").Select("image_versions.image_ref AS ref, COUNT(*) AS n").
-				Joins("JOIN image_versions ON image_versions.id = models.image_id").
-				Where("image_versions.image_ref IN ?", batch).Group("image_versions.image_ref"),
+		queries := imageReferenceQueries(scope, batch)
+		if scope.apps != nil {
 			// Every workspace uses its image while it exists, stopped
 			// ones too: its container was created from it (ADR 0121); one
 			// whose node was deleted (node_id 0) has no container left.
-			db.Table("app_workspaces").Select("image AS ref, COUNT(*) AS n").Where("image IN ? AND node_id <> 0", batch).Group("image"),
-		} {
+			queries = append(queries, scope.apps().Table("app_workspaces").Select("image AS ref, COUNT(*) AS n").Where("image IN ? AND node_id <> 0", batch).Group("image"))
+		}
+		for kind, query := range queries {
 			var rows []refCount
 			if err := query.Scan(&rows).Error; err != nil {
 				return nil, err
 			}
 			for _, row := range rows {
-				out[row.Ref] += row.Count
+				k := out[row.Ref]
+				switch kind {
+				case 0:
+					k.Deployments += row.Count
+				case 1:
+					k.Instances += row.Count
+				case 2:
+					k.Models += row.Count
+				default:
+					k.Apps += row.Count
+				}
+				out[row.Ref] = k
 			}
 		}
 	}
-	if err := appImageReferenceCounts(db, refs, out); err != nil {
-		return nil, err
+	if scope.apps != nil {
+		if err := appImageReferenceCounts(scope.apps(), refs, out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -66,7 +157,7 @@ func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
 // it. An instance's images are read from its version's compose file: the
 // instances are counted per distinct version (one grouped read), and each
 // file's images are parsed once per process (appVersionImages, by digest).
-func appImageReferenceCounts(db *gorm.DB, refs []string, out map[string]int) error {
+func appImageReferenceCounts(db *gorm.DB, refs []string, out map[string]imageReferences) error {
 	if len(refs) == 0 {
 		return nil
 	}
@@ -85,7 +176,9 @@ func appImageReferenceCounts(db *gorm.DB, refs []string, out map[string]int) err
 	}
 	for _, r := range runs {
 		if wanted[r.Ref] {
-			out[r.Ref] += r.Count
+			k := out[r.Ref]
+			k.Apps += r.Count
+			out[r.Ref] = k
 		}
 	}
 	type versionCount struct {
@@ -104,7 +197,9 @@ func appImageReferenceCounts(db *gorm.DB, refs []string, out map[string]int) err
 		}
 		for _, ref := range images {
 			if wanted[ref] {
-				out[ref] += v.Count
+				k := out[ref]
+				k.Apps += v.Count
+				out[ref] = k
 			}
 		}
 	}
@@ -149,7 +244,7 @@ func (s *Store) ReconcileMissingOfficialImages(seen map[string]struct{}, since s
 	// System rows are bounded by the manifest size, so reading them all and
 	// taking the difference in memory beats a NOT IN over every seen ref.
 	var official []Image
-	if err := s.db.Select("id", "image_ref", "series_id", "deprecated", "deprecated_since", "auto_select", "registry_sources").Where("source = ?", "official").Find(&official).Error; err != nil {
+	if err := s.db.Select("id", "image_ref", "series_id", "deprecated", "deprecated_since", "auto_select", "registry_sources", "vllm_omni", "registry_digest").Where("source = ?", "official").Find(&official).Error; err != nil {
 		return 0, 0, err
 	}
 	missing := make([]Image, 0, len(official))
@@ -194,10 +289,13 @@ func (s *Store) ReconcileMissingOfficialImages(seen map[string]struct{}, since s
 	}
 	var retained []uint
 	var retainedRefs []string
-	var deprecateIDs, deleteIDs []uint
+	var deprecateIDs, deleteIDs, withdrawnEvidence []uint
 	var deprecatedRefs, deletedRefs []string
 	seriesIDs := map[uint]struct{}{}
 	for _, row := range missing {
+		if row.VLLMOmni != nil || row.RegistryDigest != "" {
+			withdrawnEvidence = append(withdrawnEvidence, row.ID)
+		}
 		var mirrors []string
 		if row.RegistrySources != "" {
 			if err := json.Unmarshal([]byte(row.RegistrySources), &mirrors); err != nil {
@@ -263,6 +361,14 @@ func (s *Store) ReconcileMissingOfficialImages(seen map[string]struct{}, since s
 				return err
 			}
 		}
+		// Withdrawn releases may still be resolvable by tag for existing users.
+		// Their Omni evidence belongs to the previous catalog.
+		for start := 0; start < len(withdrawnEvidence); start += imageReferenceBatch {
+			batch := withdrawnEvidence[start:min(start+imageReferenceBatch, len(withdrawnEvidence))]
+			if err := tx.Model(&Image{}).Where("id IN ?", batch).Updates(map[string]any{"vllm_omni": nil, "registry_digest": ""}).Error; err != nil {
+				return err
+			}
+		}
 		if len(affectedSeries) == 0 {
 			return nil
 		}
@@ -313,4 +419,29 @@ func imageVersionsPresentOnNodes(db *gorm.DB, rows []Image) (map[uint]bool, erro
 		}
 	}
 	return out, nil
+}
+
+// imageInUse is IMAGE_IN_USE for the references of one or more image refs,
+// summed by kind; nil when there are none.
+func imageInUse(kinds map[string]imageReferences) *InUseError {
+	var sum imageReferences
+	for _, k := range kinds {
+		sum.Deployments += k.Deployments
+		sum.Instances += k.Instances
+		sum.Models += k.Models
+		sum.Apps += k.Apps
+	}
+	if sum == (imageReferences{}) {
+		return nil
+	}
+	referrers := []ReferrerGroup{
+		{Kind: "deployment", Count: sum.Deployments}, {Kind: "instance", Count: sum.Instances}, {Kind: "model", Count: sum.Models},
+	}
+	if sum.Apps > 0 {
+		// An app's workspaces, job runs and instances: listed only when
+		// there are some, so the usual three groups read as before.
+		referrers = append(referrers, ReferrerGroup{Kind: "app", Count: sum.Apps})
+	}
+	return &InUseError{Code: messages.ErrorImageInUse, Referrers: referrers,
+		Fallback: "The image is still referenced by a deployment, an unfinished instance, a model or an app. Delete those references first.", Err: ErrReferenced}
 }

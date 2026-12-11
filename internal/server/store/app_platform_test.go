@@ -61,7 +61,7 @@ func oldAppsDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func grantsOf(t *testing.T, db *gorm.DB) map[string][]string {
+func appGrantsOf(t *testing.T, db *gorm.DB) map[string][]string {
 	t.Helper()
 	got, err := appGrants(db, nil)
 	if err != nil {
@@ -88,7 +88,7 @@ func TestAppGrantsMigrationKeepsWhatAdministratorsAllowed(t *testing.T) {
 		"other":  {appspec.CapCalls, appspec.CapGateway},
 		"broken": {appspec.CapConsoleOrigin},
 	}
-	if got := grantsOf(t, db); !reflect.DeepEqual(got, want) {
+	if got := appGrantsOf(t, db); !reflect.DeepEqual(got, want) {
 		t.Fatalf("grants = %v", got)
 	}
 	if db.Migrator().HasColumn("apps", "trusted") {
@@ -101,7 +101,7 @@ func TestAppGrantsMigrationKeepsWhatAdministratorsAllowed(t *testing.T) {
 	if err := m.Apply(db); err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
-	if got := grantsOf(t, db); !reflect.DeepEqual(got, want) {
+	if got := appGrantsOf(t, db); !reflect.DeepEqual(got, want) {
 		t.Fatalf("grants after a second apply = %v", got)
 	}
 }
@@ -129,7 +129,7 @@ func TestAppGrantsMigrationRollsBack(t *testing.T) {
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
-	if len(grantsOf(t, db)) != 3 {
+	if len(appGrantsOf(t, db)) != 3 {
 		t.Fatal("the retried migration granted nothing")
 	}
 }

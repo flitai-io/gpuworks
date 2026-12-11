@@ -19,6 +19,12 @@ const (
 	CertFormat        = 1
 	TrustUpdateFormat = 1
 	CRLFormat         = 1
+	// ManifestSchema2 is the manifest schema that adds what schema 1 cannot
+	// say without changing what the server enforces: a route's scope
+	// (RouteDecl.Scope) and the access level RouteRole. A reader at schema 1
+	// refuses such a manifest (ErrorManifestTooNew) instead of serving its
+	// routes without the scope; this package reads both.
+	ManifestSchema2 = 2
 )
 
 // Table kinds whose rows this package defines.
@@ -41,16 +47,6 @@ const (
 	// CapHostConfig (the manifest declares settings) is with the
 	// capabilities permissions name, in permission.go.
 )
-
-// tableSchemas lists, per kind, every schema version this package defines.
-// A version is never removed from this list.
-var tableSchemas = map[string][]int{
-	KindAvailability:  {1},
-	KindFleetCapacity: {1},
-	KindNodeHolds:     {1},
-	KindBanners:       {1},
-	KindAttestations:  {1},
-}
 
 // TableCapability is the capability name of a table kind, for example
 // "table.availability".

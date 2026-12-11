@@ -186,15 +186,15 @@ func (s *Store) CountActiveAppJobRuns() (map[string]int, error) {
 	return out, nil
 }
 
-// BatchTasks is the window's batches; UserID keeps one user's. Text keeps
+// BatchTasksAcrossTenants is the window's batches; UserID keeps one user's. Text keeps
 // the batches whose ID contains it. Batches run on no node: a node filter
 // reads none.
-func (s *Store) BatchTasks(w taskrow.Window) ([]Batch, error) {
+func (s *Store) BatchTasksAcrossTenants(w taskrow.Window) ([]Batch, error) {
 	if w.NodeID != 0 {
 		return nil, nil
 	}
 	base := func() *gorm.DB {
-		q := s.reader().Model(&Batch{})
+		q := acrossTenants(s.reader()).db.Model(&Batch{})
 		if w.UserID != 0 {
 			q = q.Where("user_id = ?", w.UserID)
 		}
@@ -206,13 +206,13 @@ func (s *Store) BatchTasks(w taskrow.Window) ([]Batch, error) {
 	return taskHalves[Batch](base, batchTaskCols, w)
 }
 
-// BenchmarkTasks is the window's benchmark runs, with the names of their
+// BenchmarkTasksAcrossTenants is the window's benchmark runs, with the names of their
 // deployments. Text keeps the runs whose name or model contains it; a node
 // keeps the runs whose load comes from it. A run's latest report is read
 // only for runs in progress or failed (their progress and failure code).
-func (s *Store) BenchmarkTasks(w taskrow.Window, nodeUUID string) ([]taskrow.Benchmark, error) {
+func (s *Store) BenchmarkTasksAcrossTenants(w taskrow.Window, nodeUUID string) ([]taskrow.Benchmark, error) {
 	base := func() *gorm.DB {
-		q := s.reader().Model(&BenchmarkRun{}).Select("id, name, state, deployment_id, model, load_origin, error, created_at, started_at, ended_at, " +
+		q := acrossTenants(s.reader()).db.Model(&BenchmarkRun{}).Select("id, name, state, deployment_id, model, load_origin, error, created_at, started_at, ended_at, " +
 			"CASE WHEN state IN ('', 'pending', 'running', 'failed') THEN progress ELSE '' END AS progress")
 		if nodeUUID != "" {
 			q = q.Where("load_origin = ?", nodeUUID)
@@ -236,7 +236,7 @@ func (s *Store) BenchmarkTasks(w taskrow.Window, nodeUUID string) ([]taskrow.Ben
 	names := map[uint]string{}
 	if len(depIDs) > 0 {
 		var deps []Deployment
-		if err := s.reader().Select("id", "name").Where("id IN ?", depIDs).Find(&deps).Error; err != nil {
+		if err := acrossTenants(s.reader()).db.Select("id", "name").Where("id IN ?", depIDs).Find(&deps).Error; err != nil {
 			return nil, err
 		}
 		for _, d := range deps {

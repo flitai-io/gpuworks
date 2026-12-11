@@ -21,6 +21,7 @@ import TimeRangeControl, { PickedRangeNote, TimeRangeProvider, useTimeRange } fr
 import { DistributionState, InputOutputHeatmap, UncachedTTFTHeatmap } from "./RequestShapeCards";
 import RequestView from "./RequestView";
 import { useMonitorDeployment, useMonitorDistributions } from "./useMonitor";
+import { MemberCoverageNotice } from "../../components/MemberCoverageNotice";
 
 const CHART_KEYS: Array<keyof MonitorDeploymentCharts> = ["latency", "tpot", "concurrency", "kv", "throughput", "stage_time", "preemptions"];
 // Height of a chart card's body, shared by the chart and its empty state so a
@@ -147,6 +148,7 @@ function ServiceMonitorPageContent() {
           </>
         }
       />
+      <MemberCoverageNotice coverages={[data, distributions.data]} className="monitor-coverage-notice" />
 
       {deletedName !== undefined && (
         <Alert
@@ -179,8 +181,7 @@ function ServiceMonitorPageContent() {
           <AsOfCaption asOf={layoutData.as_of} stale={layoutData.stale} />
           <PickedRangeNote />
 
-          {layoutData.deployment.replicas.ready === 0 && layoutData.deployment.replicas.desired > 0 &&
-            (layoutData.replicas.length === 0 || layoutData.replicas.some((replica) => replica.state !== "asleep" && replica.state !== "stopped")) && (
+          {layoutData.deployment.no_ready_replica && (
             <Alert
               type="warning"
               showIcon
@@ -263,7 +264,7 @@ function ServiceMonitorPageContent() {
               </Card>
 
               <Card style={{ marginTop: 16 }} title={t("deployment.logs.title")}>
-                <ServiceLogStream logInstances={layoutData.log_instances ?? []} range={range} />
+                <ServiceLogStream deploymentId={deploymentId} logInstances={layoutData.log_instances ?? []} liveInstances={layoutData.live_instances ?? []} range={range} />
               </Card>
             </>
           )}

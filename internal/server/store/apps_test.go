@@ -220,16 +220,16 @@ func TestAppGatewayKeyIsTheInstancesOwn(t *testing.T) {
 	if err != nil || key == "" {
 		t.Fatalf("key = %q, %v", key, err)
 	}
-	identity, ok := st.ResolveAPIKey(key)
-	if !ok || identity.KeyID != inst.GatewayKeyID || identity.UserID != 1 {
-		t.Fatalf("resolve = %+v %v", identity, ok)
+	identity, err := st.ResolveAPIKey(key)
+	if err != nil || identity.KeyID != inst.GatewayKeyID || identity.UserID != 1 {
+		t.Fatalf("resolve = %+v %v", identity, err)
 	}
-	personal, _ := st.PersonalAPIKeys()
-	mine, _ := st.UserAPIKeys(1)
+	personal, _ := st.InTenant(DefaultTenantID).ListAPIKeys()
+	mine, _ := st.InTenant(DefaultTenantID).UserAPIKeys(1)
 	if len(personal) != 0 || len(mine) != 0 {
 		t.Fatalf("app key listed: %d personal, %d of the user", len(personal), len(mine))
 	}
-	if _, err := st.APIKeyOwner(auth.PrefixOf(key)); !errors.Is(err, ErrNotFound) {
+	if _, err := st.InTenant(DefaultTenantID).APIKeyOwner(auth.PrefixOf(key)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("owner of the app key: %v", err)
 	}
 	if has, err := st.HasAnyAPIKeyContext(context.Background()); err != nil || has {
@@ -238,7 +238,7 @@ func TestAppGatewayKeyIsTheInstancesOwn(t *testing.T) {
 	if err := st.ResetAppGatewayKey(inst.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.ResolveAPIKey(key); ok {
+	if _, err := st.ResolveAPIKey(key); err == nil {
 		t.Fatal("the reset key still authenticates")
 	}
 	newKey, _ := st.AppGatewayKey(inst.ID)
@@ -251,7 +251,7 @@ func TestAppGatewayKeyIsTheInstancesOwn(t *testing.T) {
 	if _, err := st.DeleteAppInstance(inst.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.ResolveAPIKey(newKey); ok {
+	if _, err := st.ResolveAPIKey(newKey); err == nil {
 		t.Fatal("a deleted instance's key still authenticates")
 	}
 }

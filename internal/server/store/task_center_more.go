@@ -128,12 +128,12 @@ func (s *Store) JobRunResidencyBetween(nodeIDs []uint, from, until time.Time) ([
 	return out, nil
 }
 
-// NodeInferenceOccupants is the inference instances placed on a node with
+// NodeInferenceOccupantsAcrossTenants is the inference instances placed on a node with
 // their deployments' names and their cards: one read of the instances'
 // node index, one of the deployments by primary key.
-func (s *Store) NodeInferenceOccupants(nodeID uint) ([]taskrow.Inference, error) {
+func (s *Store) NodeInferenceOccupantsAcrossTenants(nodeID uint) ([]taskrow.Inference, error) {
 	var rows []Instance
-	if err := s.reader().Select("id", "uuid", "deployment_id", "state", "GPUIndexes", "api_port", "created_at").
+	if err := acrossTenants(s.reader()).db.Select("id", "uuid", "deployment_id", "state", "GPUIndexes", "api_port", "created_at").
 		Where("node_id = ?", nodeID).Order("id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func (s *Store) NodeInferenceOccupants(nodeID uint) ([]taskrow.Inference, error)
 	names := map[uint]string{}
 	if len(depIDs) > 0 {
 		var deps []Deployment
-		if err := s.reader().Select("id", "name").Where("id IN ?", depIDs).Find(&deps).Error; err != nil {
+		if err := acrossTenants(s.reader()).db.Select("id", "name").Where("id IN ?", depIDs).Find(&deps).Error; err != nil {
 			return nil, err
 		}
 		for _, d := range deps {

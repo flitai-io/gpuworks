@@ -142,7 +142,12 @@ func (x *AppInference) CreateDeployment(ctx context.Context, c dto.AppPlatformCa
 	if strings.TrimSpace(req.ServedName) == "" {
 		req.ServedName = req.Name
 	}
-	created, err := x.a.deployments().CreateFor(ctx, req, deployment.Origin{AppInstanceID: c.InstanceID, CreatedBy: c.UserID})
+	account, err := x.actingAccount(c)
+	if err != nil {
+		return dto.AppPlatformDeployment{}, err
+	}
+	caller := deployment.Caller{Tenant: store.DefaultTenantID, Account: account}
+	created, err := x.a.deployments().CreateFor(ctx, caller, req, deployment.Origin{AppInstanceID: c.InstanceID})
 	if err != nil {
 		w := &capturedResponse{header: http.Header{}, status: http.StatusOK}
 		writeUseCaseErr(w, err)
@@ -183,7 +188,7 @@ func (x *AppInference) Deployment(ctx context.Context, c dto.AppPlatformCaller, 
 		ID: d.ID, Name: d.Name, ServedName: d.ServedName, GatewayModel: d.ServedName, ModelID: d.ModelID, ModelName: d.ModelName,
 		State: d.State, DesiredState: d.DesiredState, Ready: d.State == "running" && ready > 0, Replicas: d.Replicas, ReadyReplicas: ready,
 		ConsolePath: "/deployments?deployment=" + strconv.FormatUint(uint64(d.ID), 10), CreatedVia: "app",
-		CreatedBy: x.user(dep.AppCreatedBy), CreatedAt: d.CreatedAt,
+		CreatedBy: x.user(dep.OwnerAccountID), CreatedAt: d.CreatedAt,
 	}, nil
 }
 
@@ -360,7 +365,11 @@ func (x *AppInference) Benchmark(_ context.Context, c dto.AppPlatformCaller, id 
 	if err != nil {
 		return dto.AppPlatformBenchmark{}, err
 	}
-	d := x.a.benchmarkDTO(run, true)
+	ds, err := x.a.benchmarkDTOs([]store.BenchmarkRun{*run}, true)
+	if err != nil {
+		return dto.AppPlatformBenchmark{}, err
+	}
+	d := ds[0]
 	out := dto.AppPlatformBenchmark{
 		ID: d.ID, Name: d.Name, DeploymentID: d.DeploymentID, State: d.State, Failure: d.Failure, Error: d.Error, Mode: d.Mode,
 		Points: len(d.Points), ConsolePath: "/benchmarks/" + strconv.FormatUint(uint64(d.ID), 10), CreatedVia: "app",
@@ -474,4 +483,24 @@ func randomHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// actingAccount is the account a deployment an app creates is owned by: the
+// one the app acted for (X-GPUWorks-On-Behalf-Of), else the default tenant's
+// first administrator, since apps are platform data an administrator manages
+// and a deployment is always some account's (ADR 0099 decision 3).
+func (x *AppInference) actingAccount(c dto.AppPlatformCaller) (uint, error) {
+	if c.UserID != 0 {
+		return c.UserID, nil
+	}
+	users, err := x.a.d.Store.InTenant(store.DefaultTenantID).ListUsers()
+	if err != nil {
+		return 0, err
+	}
+	for _, u := range users {
+		if u.IsAdmin() {
+			return u.ID, nil
+		}
+	}
+	return 0, errors.New("the default tenant has no administrator to own the deployment")
 }

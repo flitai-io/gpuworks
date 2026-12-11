@@ -22,7 +22,7 @@ const appCallsPrefix = "/api/v1/apps"
 // compressed, since the response is the app's and may stream. /apps alone
 // lists what may be called.
 func (a *apiHandlers) appCallRoutes(r chi.Router) {
-	r.Use(a.managementAuth, readTokensRead, a.managementAdmin)
+	r.Use(a.managementAuth, tokensWithinScope)
 	r.Get("/apps", a.appCall)
 	for _, method := range appCallMethods {
 		r.Method(method, "/apps/*", http.HandlerFunc(a.appCall))

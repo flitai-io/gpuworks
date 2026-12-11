@@ -7,7 +7,10 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 )
 
 // Registering a directory an app wrote as a model (the platform API's
@@ -44,9 +47,10 @@ type LocalModelRefusedError struct{ Detail string }
 
 func (e *LocalModelRefusedError) Error() string { return e.Detail }
 
-// RegisterLocalModelDir registers d as a local model through the node's
-// register-path RPC and store.RegisterLocalModel, as POST /models/local
-// does, and returns the model.
+// RegisterLocalModelDir registers d as a local model as POST /models/local
+// does: the node inspects the directory (staying inside d.Within), the server
+// admits it strictly - one complete model - and builds the row from what the
+// node read, then store.RegisterLocalModel; it returns the model.
 func RegisterLocalModelDir(ctx context.Context, st *store.Store, call func(context.Context, string, string, any) (json.RawMessage, error), d LocalModelDir) (*store.Model, error) {
 	if call == nil {
 		return nil, ErrLocalModelUnavailable
@@ -55,35 +59,40 @@ func RegisterLocalModelDir(ctx context.Context, st *store.Store, call func(conte
 	if err != nil {
 		return nil, err
 	}
-	params := map[string]any{"path": d.HostPath, "inspect_metadata": true, "within": d.Within}
+	params := map[string]any{"path": d.HostPath, "within": d.Within}
 	if d.Shared {
 		// The node reads a shared storage under its mount guard.
 		params["storage_id"] = d.StorageID
 	}
-	raw, err := call(ctx, d.NodeUUID, proto.RPCRegisterPath, params)
+	raw, err := call(ctx, d.NodeUUID, proto.RPCModelInspectDir, params)
 	if err != nil {
 		return nil, &LocalModelRefusedError{Detail: err.Error()}
 	}
-	var reg registerPathResponse
-	if err := json.Unmarshal(raw, &reg); err != nil {
+	var inspection modelmetadata.DirInspection
+	if err := json.Unmarshal(raw, &inspection); err != nil {
 		return nil, err
 	}
-	if err := validateModelMetadata(reg.Metadata); err != nil {
-		return nil, &LocalModelRefusedError{Detail: err.Error()}
+	if inspection.Path == "" {
+		inspection.Path = d.HostPath
 	}
 	h := &apiHandlers{d: Deps{Store: st, CallNode: call}}
-	dir, err := h.modelDirFromMetadata(ctx, d.NodeUUID, reg.Path, reg.Metadata)
-	if err != nil {
-		return nil, err
+	if _, err := h.admitInspectedDir(d.NodeUUID, inspection, admitStrict); err != nil {
+		return nil, &LocalModelRefusedError{Detail: err.Error()}
 	}
-	entity := dir.model("local", d.SourceID, "local", d.Name, reg.SizeBytes)
+	dir := modelDirFromReport(inspection.Report)
+	operationsJSON, _ := json.Marshal(inferenceapi.OperationsForTasks(dir.tasks))
+	modalitiesJSON, _ := json.Marshal(inferredModelModalities(dir.config))
+	precision := modelmeta.Precision(dir.config, dir.configRaw)
+	entity := &store.Model{Source: "local", SourceID: d.SourceID, Revision: "local", Name: d.Name, Arch: archOfConfig(dir.config),
+		WeightBytes: inspection.SizeBytes, Dtype: precision, Meta: dir.configRaw, Operations: string(operationsJSON),
+		InputModalities: string(modalitiesJSON), README: dir.readme, ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), Precision: precision}
 	if strings.TrimSpace(entity.README) == "" {
 		entity.README = d.Description
 	}
-	ref, path := store.FileRef{StorageID: d.StorageID, NodeID: node.ID}, reg.Path
+	ref, path := store.FileRef{StorageID: d.StorageID, NodeID: node.ID}, inspection.Path
 	if d.Shared {
 		ref.NodeID, path = 0, d.RelPath
 	}
-	m, _, err := st.RegisterLocalModel(entity, ref, path, reg.SizeBytes)
+	m, _, err := st.RegisterLocalModel(entity, ref, path, inspection.SizeBytes)
 	return m, err
 }

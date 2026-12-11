@@ -49,7 +49,7 @@ func TestTaskWindowBatchesFilterByUserNodeAndText(t *testing.T) {
 	} {
 		b := newBatchRow(r.id, r.user, base.Add(-r.age))
 		b.Status = r.status
-		if err := st.CreateBatch(b, nil); err != nil {
+		if err := st.InTenant(DefaultTenantID).CreateBatch(b, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +57,7 @@ func TestTaskWindowBatchesFilterByUserNodeAndText(t *testing.T) {
 	w := tcWindow(base.Add(-7*24*time.Hour), []string{"in_progress"}, ended)
 	ids := func(w taskrow.Window) []string {
 		t.Helper()
-		rows, err := st.BatchTasks(w)
+		rows, err := st.BatchTasksAcrossTenants(w)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,8 +102,8 @@ func TestTaskWindowBenchmarkRunsFilterAndName(t *testing.T) {
 	report := string(mustJSON(proto.BenchmarkStatus{PointIndex: 2, PointTotal: 5}))
 	mk := func(name, model, origin, state, errText string, age time.Duration, deployment uint) uint {
 		t.Helper()
-		run, err := st.CreateBenchmarkRun(&BenchmarkRun{Name: name, Model: model, LoadOrigin: origin, State: state, Error: errText,
-			Progress: report, DeploymentID: deployment, CreatedAt: base.Add(-age), UpdatedAt: base.Add(-age)})
+		run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: name, Model: model, LoadOrigin: origin, State: state, Error: errText,
+			Progress: report, DeploymentID: deployment, CreatedAt: base.Add(-age), UpdatedAt: base.Add(-age)}, BenchmarkConflictStart)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestTaskWindowBenchmarkRunsFilterAndName(t *testing.T) {
 	w := tcWindow(base.Add(-7*24*time.Hour), []string{"pending", "running"}, []string{"done", "failed", "canceled"})
 	read := func(w taskrow.Window, node string) []taskrow.Benchmark {
 		t.Helper()
-		rows, err := st.BenchmarkTasks(w, node)
+		rows, err := st.BenchmarkTasksAcrossTenants(w, node)
 		if err != nil {
 			t.Fatal(err)
 		}

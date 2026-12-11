@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/extpkg"
 	"gpuworks.ai/gpuworks/internal/server/extpkg/trust"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
@@ -54,13 +55,24 @@ const pluginsModuleName = "plugins"
 // state before the router is built, declares the installed packages'
 // feature keys in the dynamic feature set (answered by pushed state, and
 // replaced whenever the installed packages change), and registers the node
-// insert guard, the scheduling holder and a banner source; its service
-// starts the plugins. It runs after every compiled module, so the static
+// insert guard, the scheduling holder and a banner source; it opens pushed
+// state to the compiled modules that declared tables (Host.PushState), with
+// the identities their declarations build; its service starts the plugins. It runs after every compiled module, so the static
 // feature keys are all declared when it makes the dynamic set.
 type pluginsModule struct {
-	cfg    Config
-	st     *store.Store
-	bridge *pluginbridge.Bridge
+	cfg Config
+	// st is the member's store: the installed packages, which every member
+	// keeps and the API changes.
+	st *store.Store
+	// term is the leadership term's view of it (App.termStore): pushed
+	// state, its fleet reads and the plugins' reads, whose writer and
+	// plugins run in the leader's terms, so their calls end with the term
+	// and its final-write limit counts from the term's end.
+	term *store.Store
+	// clusterMember is set on a member of a control-plane cluster, where
+	// the bridge refuses installs and upgrades.
+	clusterMember bool
+	bridge        *pluginbridge.Bridge
 }
 
 func (m *pluginsModule) Name() string { return pluginsModuleName }
@@ -79,13 +91,23 @@ func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
 	if err != nil {
 		return err
 	}
+	modules, err := h.reg.pushingModules()
+	if err != nil {
+		return err
+	}
 	cgRoot, cgParent := pluginCgroups(h.Log(), pluginexec.DetectCgroup, pluginexec.EnterServerLeaf)
 	bus := h.Bus()
 	h.reg.dynamic = featuregate.NewDynamicSet(h.reg.features)
 	b, err := pluginbridge.Open(ctx, pluginbridge.Config{
 		Packages: pkgs,
-		State: pushstate.Config{Store: m.st, Fleet: PushedStateFleet(m.st), Bus: bus, FleetTopic: store.NodeFleetTopic,
+		State: pushstate.Config{Store: m.term, Fleet: PushedStateFleet(m.term), Bus: bus, FleetTopic: store.NodeFleetTopic, Modules: modules,
 			CoreVersion: version.Version, Clock: rt.Clock, TickInterval: rt.TickInterval, MaxDownGrace: maxGrace,
+			// The writer runs in the leader's terms (Placement); its last
+			// commit, after the plugins stopped, is a term's final write.
+			// The term view ends every write the final-write limit after
+			// the term ends, the commits made while the plugins stop
+			// included; this bounds the last commit by itself as well.
+			FinalWrite: termFinalWriteFor(cluster.ProcessStorageTier()),
 			Effects: pushstate.Effects{
 				ReapplyHolds: func(nodes []uint) {
 					if nodes == nil {
@@ -97,13 +119,14 @@ func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
 				FeaturesChanged: func() { bus.PublishChange(pluginbridge.FeatureTopic, "", "changed") },
 				ClockCorrected:  auditClockCorrection(h.Log()),
 			}},
-		Host:             pluginhost.Config{Trampoline: rt.Trampoline, Timing: rt.Timing, CgroupRoot: cgRoot, CgroupParent: cgParent, Reads: PluginReads(m.st), Keys: pluginKeys{master: h.master}},
+		Host:             pluginhost.Config{Trampoline: rt.Trampoline, Timing: rt.Timing, CgroupRoot: cgRoot, CgroupParent: cgParent, Reads: PluginReads(m.term), Keys: pluginKeys{master: h.master}},
 		Core:             extapi.CoreInfo{Version: version.Version, InstallID: h.InstallID(), OS: runtime.GOOS, Arch: runtime.GOARCH, HARole: extapi.HARoleSingle},
 		RequireIsolation: m.cfg.Plugins.RequireIsolation,
 		Features:         h.reg.dynamic,
 		StaticFeatures:   maps.Clone(h.reg.featureBy),
 		HealthChanged:    func() { bus.PublishChange(pluginbridge.FeatureTopic, "", "changed") },
 		CompiledModules:  compiledNames(m.cfg.Extensions.Modules, h.reg.apis),
+		ClusterMember:    m.clusterMember,
 		UpgradeGate:      rt.UpgradeGate,
 		Log:              h.Log(),
 	})
@@ -117,11 +140,26 @@ func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
 	}
 	h.AddBannerSource(hooks.Banners())
 	h.AddBannerSource(&healthBanners{list: b.HealthBanners})
+	h.reg.state.Store(b.State())
 	m.bridge = b
 	return nil
 }
 
 func (m *pluginsModule) Run(ctx context.Context) error { return m.bridge.Run(ctx) }
+
+// Placement: plugin processes serve the routes and hooks of business
+// requests, which only the leader answers, and write pushed state.
+func (m *pluginsModule) Placement() (ServicePlacement, string) { return OnLeader, "" }
+
+// Handover: pushed state is read from the store again as each term begins,
+// before any plugin starts, so the term holds what every earlier term
+// committed, on whichever member; only the term that holds the scheduling
+// generation writes it. The next term starts every enabled resident plugin
+// again, from the packages this member keeps; an upgrade still in its
+// health gate is rolled back as a term ends.
+func (m *pluginsModule) Handover() ServiceHandover {
+	return Resumes("pushed state read back from the database as the term begins, before any plugin starts (the tables at their latest generation, the overrides in force, the down records); a term another has superseded writes nothing more, and a push or override it was still handling is refused with PLUGIN_STATE_TERM_ENDED, to be sent again; the next term starts each enabled resident plugin again from the packages this member keeps, and an upgrade still in its health gate is rolled back as the term ends")
+}
 
 // pluginCgroups gives plugins cgroups of their own when systemd delegates
 // the server's unit cgroup to it (Delegate=yes, which install writes): the
@@ -145,14 +183,15 @@ func pluginCgroups(log *slog.Logger, detect func(unit string) (root, parent stri
 }
 
 // healthBanners are the plugin health banners (crashloop, revoked,
-// incompatible), for administrators only; converted once per change.
+// incompatible), for platform administrators only (the role ceiling's);
+// converted once per change.
 type healthBanners struct {
 	list  func() []pushstate.Banner // pluginbridge.Bridge.HealthBanners
 	cache bannerCache
 }
 
 func (h *healthBanners) Banners(_ context.Context, viewer auth.Claims) []dto.ConsoleBanner {
-	if viewer.Role != adminRole {
+	if !viewer.PlatformAdministrator() {
 		return nil
 	}
 	return h.cache.convert(h.list())

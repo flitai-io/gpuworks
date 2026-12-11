@@ -49,7 +49,7 @@ function mount(entry: string, leave: (url: string) => void = () => assert.fail("
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
-        <Route path="/login" element={<LoginReturn leave={leave} />} />
+        <Route path="/login" element={<LoginReturn fallback={<div data-testid="where">start page</div>} leave={leave} />} />
         <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -61,10 +61,10 @@ test("a console page in ?next= is opened in the router", async () => {
   assert.equal((await screen.findByTestId("where")).textContent, "/apps?tab=instances");
 });
 
-test("no ?next=, or one that leaves the origin, lands on the dashboard", async () => {
+test("no ?next=, or one that leaves the origin, shows the start page", async () => {
   for (const entry of ["/login", "/login?next=https%3A%2F%2Fevil.example%2F", "/login?next=%2F%2Fevil.example", "/login?next=%2F%5Cevil.example"]) {
     mount(entry);
-    assert.equal((await screen.findByTestId("where")).textContent, "/dashboard", entry);
+    assert.equal((await screen.findByTestId("where")).textContent, "start page", entry);
     cleanup();
   }
 });

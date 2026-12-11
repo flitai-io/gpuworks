@@ -124,6 +124,7 @@
   "versionTable": {
     "snapshot": "Snapshot",
     "inUse": "Used by {{count}}",
+    "copyRef": "Copy image reference",
     "enabledLabel": "Enable image version {{ref}}",
     "column": {
       "tag": "Image Tag",
@@ -143,6 +144,8 @@
     "olderVersion": "Older version"
   },
   "nodeTable": {
+    "copyDigest": "Copy image ID",
+    "copyUUID": "Copy node UUID",
     "localOption": "Import from node file…",
     "localAction": "Import local file…",
     "sourceRuntime": "Existing node image",
@@ -262,6 +265,8 @@
     "seriesName": "Series Name (optional)",
     "seriesNamePlaceholder": "Leave blank to group automatically by the image repository",
     "engine": "Inference Engine",
+    "enginePlaceholder": "Select an inference engine",
+    "frameworkPlaceholder": "Select a framework",
     "engineRequired": "Select an inference engine",
     "imageRef": "Image Reference",
     "frameworkVersionRequired": "Enter a framework version",

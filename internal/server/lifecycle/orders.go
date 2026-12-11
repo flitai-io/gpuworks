@@ -4,7 +4,9 @@
 // builds it and the app hands it to the API and the automation.
 package lifecycle
 
-import "sync"
+import (
+	"sync"
+)
 
 // Orders is a server's order lock and placement hints. Its zero value is
 // ready to use.
@@ -19,6 +21,18 @@ type Orders struct {
 	// hints are the node UUIDs queued for each deployment's next replica
 	// starts, by deployment.
 	hints map[uint][]string
+
+	sightingsOnce sync.Once
+	// sightings is when this server first saw each wake in flight, for a
+	// sleep's guard (Sightings). One not renewed within WakeSightingsKeep
+	// starts again.
+	sightings *WakeSightings
+}
+
+// Sightings is the server's WakeSightings, shared by every sleep order.
+func (o *Orders) Sightings() *WakeSightings {
+	o.sightingsOnce.Do(func() { o.sightings = NewWakeSightings(WakeSightingsKeep) })
+	return o.sightings
 }
 
 // Lock takes the order lock and returns its release.
@@ -74,6 +88,14 @@ func (o *Orders) ConsumePlacementHint(deploymentID uint, node string) {
 		return
 	}
 	o.hints[deploymentID] = queued[1:]
+}
+
+// ForgetPlacementHints drops every deployment's queued placement hints. The
+// order lock is not touched.
+func (o *Orders) ForgetPlacementHints() {
+	o.hintMu.Lock()
+	defer o.hintMu.Unlock()
+	o.hints = nil
 }
 
 // ForgetPlacementHint drops the deployment's queued nodes.

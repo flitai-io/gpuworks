@@ -41,13 +41,27 @@ type unitDeployment struct {
 	// written (drainNamedUnits).
 	surgeUnits map[string][]planning.PDUnit
 	// recoveries are, by unit key, the failed attempts this pass may still
-	// recover (planning.Unrecovered), read when a unit of the key first
+	// recover (planning.Recoverable), read when a unit of the key first
 	// needs a node and used up one per unit.
 	recoveries map[string][]store.Instance
 	// driverFloor is the image's driver floor, read when a unit first needs
 	// a node (Controller.driverFloor).
 	driverFloor unitDriverFloor
+	// replaces are, by the unit a drain starts beside another, the
+	// instances that unit's launch takes over from (count_limit_launch.go);
+	// surgeFrom names, for a multi-node or PD drain's unit, the unit whose
+	// instances those are, resolved once the instances are matched.
+	replaces  map[unitRef][]store.Instance
+	surgeFrom map[unitRef]unitRef
 }
+
+// unitRef names a unit of a deployment by role and index.
+type unitRef struct {
+	role  string
+	index int
+}
+
+func unitRefOf(u planning.Unit) unitRef { return unitRef{role: u.Role, index: u.Index} }
 
 // pdDeployment is what a PD deployment adds: its mode, its placement and the
 // network its instances pair over.
@@ -76,7 +90,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	if err != nil {
 		return err
 	}
-	units, insts, err := c.nodeDrain(dep, deployment.units, insts)
+	units, insts, err := c.nodeDrain(deployment, deployment.units, insts)
 	if err != nil {
 		return err
 	}
@@ -85,6 +99,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	}
 	deployment.insts = insts
 	match := planning.MatchUnits(units, insts, deployment.nodeUUIDs, dep.PlacementStrategy)
+	deployment.resolveSurges(match, insts)
 	if !match.Unfilled() {
 		// Nothing left to place: the deployment waits for no one's cards.
 		c.waits.Done(dep.ID)
@@ -92,7 +107,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	if moved, err := c.failoverNamedUnits(ctx, deployment, match); moved || err != nil {
 		return err
 	}
-	if moved, err := c.completeDrainSurge(deployment, match); moved || err != nil {
+	if moved, err := c.completeDrainSurge(ctx, deployment, match); moved || err != nil {
 		return err
 	}
 	c.recordOrphanOutput(deployment, insts, match.Orphans)
@@ -104,8 +119,8 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	}
 	// A failure whose replica a scale-down took is not recovered later: a
 	// replica added again is new scheduling (planning.LeftAttempts).
-	if left := planning.LeftAttempts(match, insts); len(left) > 0 {
-		match = match.WithoutAttempts(left)
+	match, left := match.KeptAttempts(insts)
+	if len(left) > 0 {
 		if err := c.retire(dep, insts, left, "its replica left the deployment"); err != nil {
 			return err
 		}
@@ -156,7 +171,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 			continue
 		}
 		attempts := match.Failed[slot.Key]
-		if len(planning.ChargedAttempts(attempts)) >= c.maxAttempts {
+		if planning.AttemptsExhausted(attempts, c.attemptCap()) {
 			if done, err := c.finalizeFailedAttempts(ctx, dep, attempts); err != nil || !done {
 				return err
 			}
@@ -487,7 +502,7 @@ func (c *Controller) recordReplicaRebuilt(dep *store.Deployment, unit planning.U
 		params["role"] = unit.Role
 	}
 	if failed.UUID == "" {
-		c.store.AddDeploymentEventCode(dep.ID, store.EventKindLifecycle, store.EventReplicaRebuilt, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindLifecycle, store.EventReplicaRebuilt, params)
 		return
 	}
 	failed.DeploymentID = dep.ID

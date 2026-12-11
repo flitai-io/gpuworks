@@ -28,20 +28,20 @@ func (a *apiHandlers) retryModelCache(w http.ResponseWriter, r *http.Request) {
 	}
 	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	ref := store.FileRef{ModelID: parseUint(chi.URLParam(r, "id")), NodeID: node.ID, StorageID: request.StorageID}
 	if _, err := a.d.Store.ModelFileAt(ref); err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
-	if a.d.Preparation == nil {
+	if a.d.ModelTransfers == nil {
 		writeProductError(w, http.StatusConflict, ErrorModelCacheRetryBlocked, "cache copy retry is not available", nil)
 		return
 	}
 	var blocked *planning.CacheRetryBlocked
-	switch err := a.d.Preparation.RetryCacheCopy(r.Context(), ref); {
+	switch err := a.d.ModelTransfers.RetryCacheCopy(r.Context(), ref); {
 	case err == nil:
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
 	case errors.As(err, &blocked):
@@ -49,6 +49,6 @@ func (a *apiHandlers) retryModelCache(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrStateChanged):
 		writeProductError(w, http.StatusConflict, ErrorModelCacheRetryBlocked, "the copy changed while retrying; refresh and try again", nil)
 	default:
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 	}
 }

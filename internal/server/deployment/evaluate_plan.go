@@ -14,6 +14,8 @@ import (
 
 // evaluatePlanEnv is the state the preview's single plan call reads.
 type evaluatePlanEnv struct {
+	// tenant is the caller's (evaluation.tenant).
+	tenant            store.TenantID
 	ctx               context.Context
 	out               *evaluation
 	request           *dto.DeployRequest
@@ -107,6 +109,16 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 		out.modelWeightBytes = previewPlan.Output.Breakdown.WeightBytes
 		resp.Breakdown = previewPlan.Output.Breakdown
 		result := previewPlan.Output.Result
+		if !result.OK {
+			if count := planning.CardCountOf(previewPlan.Input, &result.Message); count != nil {
+				// The node's own refusal is the template's rule turning down
+				// the card count the draft states: the field that states it
+				// carries the code the create answers (checkEverFits).
+				env.errs.add("", cardCountError(count, node.DisplayName(), result.Message))
+				env.out.fieldErrors(env.response, env.errs)
+				return evaluatePlanResult{}, false
+			}
+		}
 		if !previewPlan.Output.Fits() {
 			// Why it does not fit, as the controller would say it: waiting for
 			// holders to yield, or for sleepers' cards, reads as such.
@@ -181,7 +193,7 @@ func (r *evaluateState) planRanks() bool {
 	}
 	r.modelMount, r.componentMounts = previewComponentMounts(r.s.d.Store, r.selection.Components, r.node)
 	plan, ok := r.s.evaluatePlan(evaluatePlanEnv{
-		ctx: r.ctx, out: r.out, request: r.req, excludeDeployment: r.excludeDeployment, response: &r.resp, engine: r.eng, model: r.model,
+		tenant: r.out.tenant, ctx: r.ctx, out: r.out, request: r.req, excludeDeployment: r.excludeDeployment, response: &r.resp, engine: r.eng, model: r.model,
 		node: r.node, nodeFound: r.nodeFound, profileNode: r.profileNode, imageCached: imageCached,
 		nodeImageCached: nodeImageCached, selection: r.selection, placement: r.placement, quick: r.quick,
 		userExtraArgs: r.launch.UserResidual, servedName: r.servedName, requestOverrides: r.requestOverrides,

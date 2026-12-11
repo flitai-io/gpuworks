@@ -30,7 +30,7 @@ func keepRow(w taskrow.Window, state string, at time.Time) bool {
 	return slices.Contains(w.EndedStates, state) && !at.Before(w.Since)
 }
 
-func (f *fakeStoreRows) BenchmarkTasks(w taskrow.Window, nodeUUID string) ([]taskrow.Benchmark, error) {
+func (f *fakeStoreRows) BenchmarkTasksAcrossTenants(w taskrow.Window, nodeUUID string) ([]taskrow.Benchmark, error) {
 	f.windows, f.nodeUUIDs = append(f.windows, w), append(f.nodeUUIDs, nodeUUID)
 	var out []taskrow.Benchmark
 	for _, r := range f.benchmarks {
@@ -74,7 +74,7 @@ func (f *fakeStoreRows) NetworkTestTasks(w taskrow.Window) ([]taskrow.NetworkTes
 	return out, nil
 }
 
-func (f *fakeStoreRows) NodeInferenceOccupants(uint) ([]taskrow.Inference, error) {
+func (f *fakeStoreRows) NodeInferenceOccupantsAcrossTenants(uint) ([]taskrow.Inference, error) {
 	return f.inference, nil
 }
 

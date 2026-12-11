@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -21,7 +22,7 @@ func (a *apiHandlers) dashboardSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodes = a.nodeConnectionViews(nodes)
-	rows, deps, _, err := a.listRows()
+	rows, deps, _, err := a.fleetListRows()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -70,7 +71,8 @@ func (a *apiHandlers) dashboardCards() *dto.DashboardCards {
 }
 
 // dashboardTasks counts the batches the caller may see by status, and the
-// evaluation runs in flight, each in one count query rather than a list read.
+// evaluation runs of the caller's tenant in flight and queued, each in one
+// count query rather than a list read.
 func (a *apiHandlers) dashboardTasks(r *http.Request) dto.DashboardTasks {
 	var out dto.DashboardTasks
 	if counter, ok := a.d.Batches.(BatchCounter); ok {
@@ -81,7 +83,7 @@ func (a *apiHandlers) dashboardTasks(r *http.Request) dto.DashboardTasks {
 			a.d.Log.Warn("dashboard batch count unavailable", "error", err)
 		}
 	}
-	if claims, _ := a.claimsFromRequest(r); claims.Role == "admin" {
+	if claims, _ := a.claimsFromRequest(r); claims.May(auth.ActionAppsRead) {
 		if counter, ok := a.d.Apps.(AppJobRunCounter); ok {
 			if active, waiting, err := counter.CountActiveJobRuns(); err == nil {
 				out.AppJobRuns = &dto.DashboardJobRuns{Active: active, Waiting: waiting}
@@ -90,10 +92,15 @@ func (a *apiHandlers) dashboardTasks(r *http.Request) dto.DashboardTasks {
 			}
 		}
 	}
-	if n, err := a.d.Store.CountActiveBenchmarkRuns(); err == nil {
+	if n, err := a.inTenant(r).CountActiveBenchmarkRuns(); err == nil {
 		out.Benchmarks = int(n)
 	} else if a.d.Log != nil {
 		a.d.Log.Warn("dashboard benchmark count unavailable", "error", err)
+	}
+	if n, err := a.inTenant(r).CountQueuedBenchmarkRuns(); err == nil {
+		out.BenchmarksQueued = int(n)
+	} else if a.d.Log != nil {
+		a.d.Log.Warn("dashboard queued benchmark count unavailable", "error", err)
 	}
 	return out
 }

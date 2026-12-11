@@ -22,7 +22,6 @@ type fakeCardHealth struct {
 	detail    proto.CardCheckDetail
 	detailErr error
 	asked     []string
-	forgotten []string
 }
 
 func (f *fakeCardHealth) Node(uuid string) (cardhealth.NodeSnapshot, bool) {
@@ -36,8 +35,6 @@ func (f *fakeCardHealth) Detail(_ context.Context, uuid, ident, check string) (p
 	f.asked = append(f.asked, uuid+"/"+ident+"/"+check)
 	return f.detail, f.detailErr
 }
-
-func (f *fakeCardHealth) ForgetNode(uuid string, _ uint) { f.forgotten = append(f.forgotten, uuid) }
 
 // cardHealthFixture is node drain-a with two cards in the store and a report
 // of their checks in memory: card 0 fine, card 1's PCIe link warning, NVLink
@@ -169,7 +166,7 @@ func TestNodeHealthRecords(t *testing.T) {
 		StartedAt: started, EndedAt: &ended, LastSeenAt: ended, Count: 3, FirstEvidence: "Detail=cuCtxCreate=999", LatestEvidence: "Detail=cuCtxCreate=999"}
 	open := &store.CardHealthEpisode{NodeID: node.ID, CardIdent: accelerator.CardIdent("GPU-b", "0000:40:00.0"), CheckID: "pcie_link", Level: "warn",
 		Reason: accelerator.HealthPCIeLinkDegraded, StartedAt: started, LastSeenAt: started, Count: 1}
-	if err := st.SaveCardHealthEpisodes([]*store.CardHealthEpisode{closed, open}); err != nil {
+	if err := st.SaveCardHealthEpisodes(context.Background(), []*store.CardHealthEpisode{closed, open}); err != nil {
 		t.Fatal(err)
 	}
 	fake.live = []cardhealth.Episode{{ID: open.ID, NodeID: node.ID, CardIdent: open.CardIdent, CheckID: open.CheckID, Status: open.Level,

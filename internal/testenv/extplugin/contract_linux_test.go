@@ -16,6 +16,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/extpkg"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -31,7 +32,7 @@ import (
 // appMounts are the routes a running server adds to the API's own
 // inventory for the dependencies it wires (the console, the gateway, the
 // playground's proxy, the install script), every method of each.
-var appMounts = []string{"/*", "/v1/*", "/api/v1/playground/v1/*", "/install.sh"}
+var appMounts = []string{"/*", "/v1/*", "/serve/*", "/api/v1/playground/v1/*", "/install.sh"}
 
 // With nothing installed the server is the community server: the API's
 // golden route inventory (plugin administration among it) plus only the
@@ -44,8 +45,8 @@ func TestContractNothingInstalledIsTheCommunityServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range all {
-		_, pattern, _ := strings.Cut(line, " ")
-		if !slices.Contains(appMounts, pattern) {
+		// "METHOD pattern [action=..]": a core route's line names its action.
+		if fields := strings.Fields(line); len(fields) < 2 || !slices.Contains(appMounts, fields[1]) {
 			got = append(got, line)
 		}
 	}
@@ -53,11 +54,11 @@ func TestContractNothingInstalledIsTheCommunityServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all)-len(got) != 3*10+1 || !slices.Equal(got, want) {
+	if len(all)-len(got) != 4*10+1 || !slices.Equal(got, want) {
 		t.Fatalf("routes with nothing installed differ from the community routes:\n%s\nvs\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	status, body := sv.do(http.MethodGet, "/api/v1/console/manifest", nil)
-	if status != http.StatusOK || strings.TrimSpace(string(body)) != `{"edition":"community","features":[],"nav":[],"banners":[]}` {
+	if status != http.StatusOK || strings.TrimSpace(string(body)) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+allActionsJSON()+`}` {
 		t.Fatalf("manifest = %d %s", status, body)
 	}
 	if status, body := sv.do(http.MethodGet, "/api/v1/plugins", nil); status != http.StatusOK || strings.TrimSpace(string(body)) != `{"items":[]}` {
@@ -264,4 +265,14 @@ func ownsKind(owners []pstate.Owner, owner, kind string) bool {
 		}
 	}
 	return false
+}
+
+// allActionsJSON is the console manifest's "actions" of a platform
+// administrator: every action of the vocabulary, in ordinal order.
+func allActionsJSON() string {
+	names := make([]string, 0, len(auth.AllActions()))
+	for _, a := range auth.AllActions() {
+		names = append(names, `"`+a.Name()+`"`)
+	}
+	return "[" + strings.Join(names, ",") + "]"
 }

@@ -83,7 +83,7 @@ func tcOwners() []tcOwner {
 					CompletionWindow: "24h", Status: r.state, CreatedAt: r.at, ExpiresAt: r.at.Add(24 * time.Hour)})
 			},
 			read: func(st *Store, w taskrow.Window) ([]string, error) {
-				rows, err := st.BatchTasks(w)
+				rows, err := st.BatchTasksAcrossTenants(w)
 				return tcIDs(rows, err, func(r Batch) string { return r.ID })
 			},
 		},
@@ -94,7 +94,7 @@ func tcOwners() []tcOwner {
 				tcCreate(t, st, &BenchmarkRun{ID: uint(r.n), Name: fmt.Sprintf("run %d", r.n), State: r.state, CreatedAt: r.at, UpdatedAt: r.at})
 			},
 			read: func(st *Store, w taskrow.Window) ([]string, error) {
-				rows, err := st.BenchmarkTasks(w, "")
+				rows, err := st.BenchmarkTasksAcrossTenants(w, "")
 				return tcIDs(rows, err, func(r taskrow.Benchmark) string { return tcNumeric(int(r.ID)) })
 			},
 		},

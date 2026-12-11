@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
+
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -136,10 +138,16 @@ func (s *Store) DeleteAppModel(id uint, instanceID string) error {
 	if m.AppInstanceID == "" || m.AppInstanceID != instanceID {
 		return errAppRowNotFound
 	}
-	_, err = s.DeleteModel(id, false)
-	var refused *ModelReferenceError
-	if errors.As(err, &refused) {
-		return &approw.ModelInUseError{Deployments: len(refused.Deployments)}
+	// The platform deletes it for the app: no tenant's deployment goes with
+	// it (withIdleDeployments is false), so the deleter only names who asks.
+	_, err = s.DeleteModel(id, false, PlatformProcess)
+	var refused *InUseError
+	if errors.As(err, &refused) && refused.Code == messages.ErrorModelInUse {
+		n := 0
+		for _, group := range refused.Referrers {
+			n += group.Count
+		}
+		return &approw.ModelInUseError{Deployments: n}
 	}
 	return err
 }

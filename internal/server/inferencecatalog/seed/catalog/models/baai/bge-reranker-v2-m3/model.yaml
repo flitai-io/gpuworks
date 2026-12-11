@@ -46,7 +46,7 @@ specs:
     PYTHONPATH: /opt/gpuworks/runtime
   assets:
   - file: assets/gpuworks-transformers-runtime.tar.gz
-    sha256: ce9529d979b8d84f73d5de139f507ce1500fa2c97b9e76bbf7741985d8eb4a4e
+    sha256: d8d52bbc80615861f142a1c07766dc678a603be1752e6a234c2a779e7de846c1
     unpack_to: /opt/gpuworks/runtime
   entrypoint:
   - python3
@@ -60,6 +60,94 @@ specs:
     operations:
     - type: openai.rerank
       endpoint: /v1/rerank
+      mode: sync
+- name: fp32-callable-hygon-a033394e
+  display_name_zh_cn: K100 / BW · FP32
+  display_name_en: K100 / BW · FP32
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2
+  weights:
+    quantization: fp32
+    sources:
+    - huggingface:
+        repo_id: BAAI/bge-reranker-v2-m3
+        revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+    - modelscope:
+        repo_id: BAAI/bge-reranker-v2-m3
+        revision: e099d4b9cdbd291b1569d416f19aaa6523570bc3
+  weight_bytes: 2293567620
+  gpus:
+    vendor: hygon
+    name: (^|[^A-Za-z0-9])(?:K100(?:[_ -]?AI)?|BW(?:[_ -]?[0-9]+)?)([^A-Za-z0-9_-]|$)
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  - --adapter
+  - transformers_adapter
+  - --operation
+  - openai.rerank
+  - --adapter-config
+  - '{"load_kwargs":{"device":0,"trust_remote_code":true},"task":"text-classification"}'
+  env:
+    MIN_MARGIN: '0.1'
+    MODEL_DIR: /model
+    OUTPUT_PATH: /evidence/native-fp32/semantic-output.json
+    PYTHONPATH: /opt/gpuworks/runtime
+  assets:
+  - file: assets/gpuworks-transformers-runtime.tar.gz
+    sha256: d8d52bbc80615861f142a1c07766dc678a603be1752e6a234c2a779e7de846c1
+    unpack_to: /opt/gpuworks/runtime
+  entrypoint:
+  - python3
+  - /opt/gpuworks/runtime/gpuworks_serve.py
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    return {\"GPU_COUNT\": gpu.count, \"TP_SIZE\"\
+      : gpu.count, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.rerank
+      endpoint: /v1/rerank
+      mode: sync
+- name: fp32-vllm-hygon-05e314a2
+  display_name_zh_cn: K100 / BW · FP32
+  display_name_en: K100 / BW · FP32
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2
+  weights:
+    quantization: fp32
+    sources:
+    - huggingface:
+        repo_id: BAAI/bge-reranker-v2-m3
+        revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+    - modelscope:
+        repo_id: BAAI/bge-reranker-v2-m3
+        revision: e099d4b9cdbd291b1569d416f19aaa6523570bc3
+  weight_bytes: 2293567620
+  gpus:
+    vendor: hygon
+    name: (^|[^A-Za-z0-9])(?:K100(?:[_ -]?AI)?|BW(?:[_ -]?[0-9]+)?)([^A-Za-z0-9_-]|$)
+  args:
+  - --runner
+  - pooling
+  - --dtype
+  - float32
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    return {\"GPU_COUNT\": gpu.count, \"TP_SIZE\"\
+      : gpu.count, \"SP_DEGREE\": 1}\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.rerank
+      endpoint: /rerank
       mode: sync
 - name: bf16-sglang-ascend-c60cce82
   display_name_zh_cn: 910B (A2) · BF16
@@ -138,94 +226,6 @@ specs:
     operations:
     - type: openai.rerank
       endpoint: /v1/rerank
-      mode: sync
-- name: fp32-callable-hygon-a033394e
-  display_name_zh_cn: K100 / BW · FP32
-  display_name_en: K100 / BW · FP32
-  scenario: balanced
-  engine: callable
-  image: gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2
-  weights:
-    quantization: fp32
-    sources:
-    - huggingface:
-        repo_id: BAAI/bge-reranker-v2-m3
-        revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
-    - modelscope:
-        repo_id: BAAI/bge-reranker-v2-m3
-        revision: e099d4b9cdbd291b1569d416f19aaa6523570bc3
-  weight_bytes: 2293567620
-  gpus:
-    vendor: hygon
-    name: (^|[^A-Za-z0-9])(?:K100(?:[_ -]?AI)?|BW(?:[_ -]?[0-9]+)?)([^A-Za-z0-9_-]|$)
-  args:
-  - --model
-  - ${MODEL_PATH}
-  - --host
-  - ${API_HOST}
-  - --port
-  - ${API_PORT}
-  - --adapter
-  - transformers_adapter
-  - --operation
-  - openai.rerank
-  - --adapter-config
-  - '{"load_kwargs":{"device":0,"trust_remote_code":true},"task":"text-classification"}'
-  env:
-    MIN_MARGIN: '0.1'
-    MODEL_DIR: /model
-    OUTPUT_PATH: /evidence/native-fp32/semantic-output.json
-    PYTHONPATH: /opt/gpuworks/runtime
-  assets:
-  - file: assets/gpuworks-transformers-runtime.tar.gz
-    sha256: ce9529d979b8d84f73d5de139f507ce1500fa2c97b9e76bbf7741985d8eb4a4e
-    unpack_to: /opt/gpuworks/runtime
-  entrypoint:
-  - python3
-  - /opt/gpuworks/runtime/gpuworks_serve.py
-  placement:
-    language: starlark
-    resolver: "def resolve(gpu):\n    return {\"GPU_COUNT\": gpu.count, \"TP_SIZE\"\
-      : gpu.count, \"SP_DEGREE\": 1}\n"
-  api:
-    health_endpoint: /health
-    operations:
-    - type: openai.rerank
-      endpoint: /v1/rerank
-      mode: sync
-- name: fp32-vllm-hygon-05e314a2
-  display_name_zh_cn: K100 / BW · FP32
-  display_name_en: K100 / BW · FP32
-  scenario: balanced
-  engine: vllm
-  image: gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2
-  weights:
-    quantization: fp32
-    sources:
-    - huggingface:
-        repo_id: BAAI/bge-reranker-v2-m3
-        revision: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
-    - modelscope:
-        repo_id: BAAI/bge-reranker-v2-m3
-        revision: e099d4b9cdbd291b1569d416f19aaa6523570bc3
-  weight_bytes: 2293567620
-  gpus:
-    vendor: hygon
-    name: (^|[^A-Za-z0-9])(?:K100(?:[_ -]?AI)?|BW(?:[_ -]?[0-9]+)?)([^A-Za-z0-9_-]|$)
-  args:
-  - --runner
-  - pooling
-  - --dtype
-  - float32
-  placement:
-    language: starlark
-    resolver: "def resolve(gpu):\n    return {\"GPU_COUNT\": gpu.count, \"TP_SIZE\"\
-      : gpu.count, \"SP_DEGREE\": 1}\n"
-  api:
-    health_endpoint: /health
-    operations:
-    - type: openai.rerank
-      endpoint: /rerank
       mode: sync
 - name: bf16-vllm-nvidia-general
   display_name_zh_cn: Ampere 及以上 · BF16

@@ -16,7 +16,9 @@ const { i18n, locale } = await createI18n(["deployments"]);
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
+const { yieldOffered } = await import("../src/pages/DeploymentWakeWait.tsx");
 const { APIError } = await import("../src/apiError.ts");
+const { message: feedback } = await import("../src/ui-kit/feedback/index.tsx");
 const { formatTime } = await import("../src/i18n/datetime.ts");
 const { default: SleepControls } = await import("../src/pages/DeploymentSleepControls.tsx");
 type Deployment = import("../src/api.ts").Deployment;
@@ -47,7 +49,7 @@ function asleep(overrides: Record<string, unknown> = {}): Deployment {
 
 const shortage = () => new APIError(
   "WAKE_INSUFFICIENT_GPU_MEMORY",
-  { node: "n1", gpu_indexes: [1], shortfall_gib: "21.6", occupants: ["other", "third"] },
+  { node: "n1", gpu_indexes: [1], shortfall_gib: "21.6", occupants: ["other", "third"], sleepers: [], held_by: "occupants", can_yield: true },
   "GPU [1] cannot take it back",
   409,
 );
@@ -155,9 +157,31 @@ test("a yield an occupant blocks is refused with the reason and the choice stays
   assert.ok(screen.getByText(sl.refused.title));
 });
 
+test("a shortfall no awake occupant holds offers waiting but nobody to put to sleep (GWKS-686)", async () => {
+  // Other sleepers keep their residue on the card: putting occupants to
+  // sleep would free nothing, so the server says can_yield false and the
+  // yield is not offered.
+  const params = { node: "n1", gpu_indexes: [1], shortfall_gib: "8.4", occupants: [], sleepers: ["big"], held_by: "sleepers", can_yield: false };
+  stub(async () => { throw new APIError("WAKE_INSUFFICIENT_GPU_MEMORY", params, "GPU [1] cannot take it back", 409); });
+  const user = mount();
+  await user.click(screen.getByRole("button", { name: sl.wake }));
+  const alert = await screen.findByRole("alert");
+  assert.ok(within(alert).getByText(i18n.t("deployments:wakeRefusalError.sleepers", { ...params, sleepers: "big" })));
+  assert.ok(within(alert).getByText(sl.refused.wait));
+  assert.equal(within(alert).queryByText(i18n.t("deployments:sleep.refused.yield", { occupants: sl.refused.theOccupants })), null);
+  assert.equal(within(alert).queryAllByRole("button").length, 1, "only waiting is offered");
+  assert.ok(within(alert).getByText(i18n.t("deployments:sleep.refused.hintWaitOnly", { limit: "30 min" })));
+});
+
+test("whether yielding is offered is the server's can_yield alone", () => {
+  assert.equal(yieldOffered(true), true);
+  assert.equal(yieldOffered(false), false);
+  assert.equal(yieldOffered(undefined), false);
+});
+
 test("a card held outside the platform shows its message only: no waiting, no yielding", async () => {
   stub(async () => {
-    throw new APIError("WAKE_GPU_HELD_OUTSIDE", { node: "n1", gpu_indexes: [1], shortfall_gib: "21.6", occupants: [] }, "held outside", 409);
+    throw new APIError("WAKE_GPU_HELD_OUTSIDE", { node: "n1", gpu_indexes: [1], shortfall_gib: "21.6", occupants: [], sleepers: [], held_by: "unknown", can_yield: false }, "held outside", 409);
   });
   const user = mount();
   await user.click(screen.getByRole("button", { name: sl.wake }));
@@ -279,4 +303,36 @@ test("the sleep dialog starts from the deployment's default and the order carrie
   await user.click(box);
   await user.click(screen.getByRole("button", { name: locale.deployments.sleepMode.confirm }));
   await waitFor(() => assert.deepEqual(orders, [[1, 1, "wait", undefined, false]]));
+});
+
+// A sleep of the deployment with a replica still waking puts the others to
+// sleep and holds that one back (the server's held_back): the drawer says how
+// many of each, and why, in the words a sleep of that replica alone is
+// refused with - not that the sleep started.
+test("a sleep that held a waking replica back says so with the server's reason", async () => {
+  stub(async () => ({ status: "waking" }));
+  api.sleepDeployment = (async () => ({
+    status: "sleeping", level: 1, mode: "wait", instances: ["inst-b"], wake_on_request: false,
+    held_back: [{ instance: "inst-a", code: "SLEEP_WAKE_IN_FLIGHT", params: { instances: ["inst-a"], limit_sec: 600, waited_sec: 95 }, message: "the instances are still waking" }],
+  })) as typeof api.sleepDeployment;
+  const awakeInstance = (uuid: string, index: number) => ({ ...instance(uuid, index), sleep_level: 0, desired_sleep: 0, asleep: false });
+  const user = mount(asleep({ replicas: 2, instances: [awakeInstance("inst-a", 0), awakeInstance("inst-b", 1)] }));
+  // The held-back toast goes through the console's feedback bridge; the
+  // started toast is still antd's, read off the notices this order adds (an
+  // earlier case's toast may still be up).
+  const warnings: unknown[] = [];
+  const warning = feedback.warning;
+  feedback.warning = ((content: unknown) => { warnings.push(content); return () => {}; }) as typeof feedback.warning;
+  try {
+    const before = new Set(document.querySelectorAll(".ant-message-notice"));
+    const notices = () => [...document.querySelectorAll(".ant-message-notice")].filter((n) => !before.has(n));
+    await user.click(screen.getByRole("button", { name: sl.quickAction }));
+    await user.click(await screen.findByRole("button", { name: locale.deployments.sleepMode.confirm }));
+    const reason = i18n.t("deployments:sleepWakeInFlight.waitedLimit", { waited: i18n.t("deployments:duration.minutes", { value: 2 }), limit: i18n.t("deployments:duration.minutes", { value: 10 }) });
+    const want = i18n.t("deployments:sleep.heldBack", { slept: 1, held: 1, reason });
+    await waitFor(() => assert.deepEqual(warnings, [want]));
+    assert.ok(!notices().some((n) => n.textContent === sl.quickStarted), "a sleep that held a replica back said it started");
+  } finally {
+    feedback.warning = warning;
+  }
 });

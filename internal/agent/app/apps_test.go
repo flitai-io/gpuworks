@@ -32,7 +32,7 @@ func appWiringOf(n *NodeRuntime, simulated bool) appWiring {
 	return appWiring{
 		log: n.log, hasRuntime: n.engine != nil, simulated: simulated,
 		driver: n.runtimeDriver, runtimeName: n.RuntimeDriverName, puller: n.puller,
-		network: n.network, storageRoot: n.storageFilesRoot, storageDo: n.storageDo,
+		network: n.network, storageRoot: n.storageWork().filesRoot, storageDo: n.storageDo,
 		stateDir: n.stateDir, report: appStatusReporter(n.progress, n.emit),
 	}
 }

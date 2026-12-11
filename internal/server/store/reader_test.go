@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // TestStoreReaderFallsBackToWriterWhenUnset covers the fallback documented on
@@ -15,7 +16,7 @@ import (
 // migration test fixtures do this — see e.g. legacy_migration_test.go) has no
 // readDB, and every read path must still work off the single db handle.
 func TestStoreReaderFallsBackToWriterWhenUnset(t *testing.T) {
-	s := &Store{db: nil}
+	s := &Store{db: nil, storeState: &storeState{}}
 	// reader() must not panic and must return exactly s.db (nil here), never
 	// synthesize a different handle.
 	if got := s.reader(); got != s.db {
@@ -33,7 +34,7 @@ func TestStoreReaderFallsBackToWriterWhenUnset(t *testing.T) {
 // second pool for any of the in-memory DSN forms this package accepts, and
 // reader() must fall back to the single writer connection.
 func TestOpenSkipsTheReadPoolForAnInMemoryDatabase(t *testing.T) {
-	for _, dsn := range []string{"", ":memory:", "file:" + t.Name() + "?mode=memory&cache=shared"} {
+	for _, dsn := range []string{"", ":memory:", memdb.DSN(t, "")} {
 		s, err := Open(dsn, bus.New())
 		if err != nil {
 			t.Fatalf("open(%q): %v", dsn, err)

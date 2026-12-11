@@ -79,8 +79,8 @@ func newApps(cfg Config, master string, st *store.Store, b *bus.Bus, h *hub.Hub,
 		},
 	})
 	gateway := apps.NewGateway(svc, func(presented string) (uint, bool) {
-		identity, ok := st.ResolveAPIKey(presented)
-		return identity.KeyID, ok
+		identity, err := st.ResolveAPIKey(presented)
+		return identity.KeyID, err == nil
 	}, v1, log)
 	svc.SetModels(appModelRegistrar{st: st, call: h.CallNode})
 	h.SetApps(svc.NodeAppStates, gateway.ServeConn)

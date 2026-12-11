@@ -198,7 +198,7 @@ func TestGatewayStreamUsesTheAttachedDataLaneNotCtrl(t *testing.T) {
 	ctrlClient, ctrlServer := yamuxPair(t, proto.LaneCtrl)
 	dataClient, dataServer := yamuxPair(t, proto.LaneData)
 	c.ysess = ctrlClient
-	c.setDataSess(dataClient)
+	c.setDataSess(dataClient, "")
 	ctrlHeaders := acceptGateway(ctrlServer)
 	dataHeaders := acceptGateway(dataServer)
 	stream, err := c.openGatewayStream(t.Context(), gatewayTestApp)
@@ -230,7 +230,7 @@ func TestGatewayStreamWaitsForTheDataLane(t *testing.T) {
 	dataHeaders := acceptGateway(dataServer)
 	go func() {
 		time.Sleep(80 * time.Millisecond)
-		c.setDataSess(dataClient)
+		c.setDataSess(dataClient, "")
 	}()
 	stream, err := c.openGatewayStream(t.Context(), gatewayTestApp)
 	if err != nil {
@@ -259,7 +259,7 @@ func TestGatewayStreamGivesUpOnADetachedDataLane(t *testing.T) {
 	// A lane that attached once and died: the session is closed but still
 	// recorded, as between the drop and its serving loop noticing.
 	dataClient, _ := yamuxPair(t, proto.LaneData)
-	c.setDataSess(dataClient)
+	c.setDataSess(dataClient, "")
 	_ = dataClient.Close()
 	started := time.Now()
 	_, err := c.openGatewayStream(t.Context(), gatewayTestApp)
@@ -282,7 +282,7 @@ func TestGatewayStreamEndsWhenTheDataLaneDies(t *testing.T) {
 	c := gatewayConn(true)
 	c.ysess, _ = yamuxPair(t, proto.LaneCtrl)
 	dataClient, dataServer := yamuxPair(t, proto.LaneData)
-	c.setDataSess(dataClient)
+	c.setDataSess(dataClient, "")
 	accepted := make(chan struct{})
 	go func() {
 		stream, err := dataServer.AcceptStream()

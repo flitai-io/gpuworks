@@ -91,12 +91,13 @@ const imagesLocale = JSON.parse(
     "utf8",
   ),
 );
+const vendorLocale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/vendor.json", import.meta.url), "utf8"));
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
   resources: {
-    en: { deploy: deployLocale, common: commonLocale, images: imagesLocale },
+    en: { deploy: deployLocale, common: commonLocale, images: imagesLocale, vendor: vendorLocale },
   },
   defaultNS: "common",
   interpolation: { escapeValue: false },
@@ -279,7 +280,7 @@ async function openDeployPage() {
   // Evaluation waits for the required target accelerator, as a person picks it.
   const vendor = await screen.findByRole("combobox", { name: new RegExp(deployLocale.basic.targetVendor) });
   fireEvent.mouseDown(vendor);
-  fireEvent.click(await screen.findByTitle(deployLocale.basic.vendor.nvidia));
+  fireEvent.click(await screen.findByTitle(vendorLocale.nvidia));
 }
 
 test("a duplicate mount target is attributed to the mounts list, and the replica error to its own field", async () => {
@@ -319,6 +320,36 @@ test("a duplicate mount target is attributed to the mounts list, and the replica
     mountsSection?.textContent?.includes(mountText),
     "the mount duplicate error sits inside the mounts section, not dropped",
   );
+});
+
+test("all conflicting environment variables show beside the environment list", async () => {
+  stub("evaluate", async () => ({
+    ...baseAnswer,
+    ok: false,
+    errors: [
+      {
+        field: "container_env_rows",
+        code: "CONTAINER_ENV_SET_AND_UNSET",
+        params: { key: "DROP_ME" },
+      },
+      {
+        field: "container_env_rows",
+        code: "CONTAINER_ENV_SET_AND_UNSET",
+        params: { key: "KEEP_ME" },
+      },
+    ],
+  }));
+
+  await openDeployPage();
+
+  const first = errorText("CONTAINER_ENV_SET_AND_UNSET", { key: "DROP_ME" });
+  const second = errorText("CONTAINER_ENV_SET_AND_UNSET", { key: "KEEP_ME" });
+  await screen.findByText(first, { exact: false });
+  const envSection = screen
+    .getByText(deployLocale.containerOverrides.environment)
+    .closest(".ant-form-item");
+  assert.ok(envSection?.textContent?.includes(first));
+  assert.ok(envSection?.textContent?.includes(second));
 });
 
 test("every refused docker arg shows beside the docker args field, not only the last one", async () => {

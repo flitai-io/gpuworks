@@ -1,14 +1,12 @@
 import { useEffect } from "react";
+import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 // Where a sign-in returns to. A page the server serves outside the console
 // (an app's web interface below /app/) sends a browser without a session to
 // /login?next=<its path>; once signed in, the console goes back there. Only
-// a path of this origin is followed: anything else signs in to the dashboard,
-// so ?next= can never send the browser to another site.
-
-/** Where the console lands when there is nowhere (safe) to return to. */
-export const LOGIN_DEFAULT_PATH = "/dashboard";
+// a path of this origin is followed: anything else signs in to the start
+// page, so ?next= can never send the browser to another site.
 
 const ORIGIN_PROBE = "http://console.invalid";
 
@@ -43,9 +41,11 @@ function leaveConsole(url: string) {
 /**
  * LoginReturn is /login once signed in: it goes on to ?next= when that is a
  * path of this origin, loading a page the server serves outside the console
- * in full, and to the dashboard otherwise.
+ * in full, and renders fallback (the start page) otherwise.
  */
-export default function LoginReturn({ leave = leaveConsole }: {
+export default function LoginReturn({ fallback, leave = leaveConsole }: {
+  /** What /login shows with nowhere (safe) to return to: the start page. */
+  fallback: ReactNode;
   /** Loads a page outside the console; tests watch it. */
   leave?: (url: string) => void;
 }) {
@@ -56,5 +56,6 @@ export default function LoginReturn({ leave = leaveConsole }: {
     if (outside && next) leave(next);
   }, [outside, next, leave]);
   if (outside) return null;
-  return <Navigate to={next ?? LOGIN_DEFAULT_PATH} replace />;
+  if (next === null) return <>{fallback}</>;
+  return <Navigate to={next} replace />;
 }

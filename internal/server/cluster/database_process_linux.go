@@ -4,7 +4,11 @@ package cluster
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/canonical/go-dqlite/v3/client"
 	"github.com/canonical/go-dqlite/v3/driver"
@@ -62,7 +67,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	}
 	tier := cfg.storageTier()
 	args = append(args, storageTierArguments(tier)...)
-	process, info, err := startHelperUntilReadyAs(ctx, args, cfg.RunAs)
+	process, info, err := startHelperUntilReadyAs(ctx, args, cfg.RunAs, cfg.stallWindow())
 	if err != nil {
 		return nil, fmt.Errorf("start dqlite: %w", err)
 	}
@@ -122,9 +127,39 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	// The local-only scheduling pool deliberately has no writer admission.
 	local := openTransactionSQL(localConnector, false)
 	local.SetMaxOpenConns(1)
-	db := &Database{SQL: normal, Scheduling: local, ID: info.ID, Address: info.Address, stop: func() error {
-		return process.stop(helperStopWait)
+	// readyz's business read has connections of its own, so it never waits
+	// behind statements of the business pool (ADR 0109 decision 14). One
+	// reads; the second is for a read abandoned past its bound that has
+	// not returned yet.
+	readiness := openTransactionSQL(normalConnector, false)
+	readiness.SetMaxOpenConns(2)
+	queryCtx, stopQuery := context.WithCancel(context.Background())
+	queried := make(chan struct{})
+	db := &Database{SQL: normal, Scheduling: local, Readiness: readiness, ID: info.ID, Address: info.Address, leadership: process.leadership, stop: func() error {
+		// A leader hands over before its process stops: the process
+		// itself only steps down when interrupted (GWKS-765).
+		handOverLeadership(info.ID, handoverBound(tier), func(ctx context.Context) (leadershipNode, error) {
+			c, err := client.New(ctx, info.Address, client.WithDialFunc(dial))
+			if err != nil {
+				return nil, err
+			}
+			return localLeadershipNode{c: c, self: info.ID}, nil
+		}, nil)
+		stopQuery()
+		<-queried
+		return stopDatabaseNode(process, helperStopWait)
 	}}
+	go func() {
+		defer close(queried)
+		queryNodeLeader(queryCtx, self, localDial, process.leadership)
+	}()
+	defer func() {
+		if err != nil {
+			stopQuery()
+			<-queried
+			_ = readiness.Close()
+		}
+	}()
 	openLeader := func(ctx context.Context) (*client.Client, error) {
 		return client.FindLeader(ctx, members, client.WithDialFunc(dial))
 	}
@@ -182,7 +217,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 			return err
 		}
 		defer c.Close()
-		return c.Remove(ctx, id)
+		return membershipChangeRefusal(c.Remove(ctx, id))
 	}
 	db.assign = func(ctx context.Context, id uint64, role string) error {
 		var nodeRole client.NodeRole
@@ -201,7 +236,27 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 			return err
 		}
 		defer c.Close()
-		return c.Assign(ctx, id, nodeRole)
+		return membershipChangeRefusal(c.Assign(ctx, id, nodeRole))
+	}
+	db.answers = func(ctx context.Context, address string) error {
+		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		_, err = c.Leader(ctx)
+		return err
+	}
+	db.weigh = func(ctx context.Context, address string, weight uint64) error {
+		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		return c.Weight(ctx, weight)
+	}
+	db.presented = func(ctx context.Context) (*x509.Certificate, error) {
+		return presentedMemberCertificate(ctx, cfg.DialTLS, info.Address)
 	}
 	bindDatabaseQuorumReader(db, dial, func(ctx context.Context) (*sql.DB, func() error, error) {
 		connector, err := localDriver.OpenConnector(cfg.Name)
@@ -213,6 +268,60 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	// From here an exit of the child takes this process down with it.
 	process.guard()
 	return db, nil
+}
+
+// localLeadershipNode is a member's own database node, as a stop's handover
+// asks it.
+type localLeadershipNode struct {
+	c    *client.Client
+	self uint64
+}
+
+func (n localLeadershipNode) Leader(ctx context.Context) (uint64, error) {
+	leader, err := n.c.Leader(ctx)
+	if err != nil || leader == nil {
+		return 0, err
+	}
+	return leader.ID, nil
+}
+
+func (n localLeadershipNode) OtherVoters(ctx context.Context) (int, error) {
+	members, err := n.c.Cluster(ctx)
+	if err != nil {
+		return 0, err
+	}
+	voters := 0
+	for _, m := range members {
+		if m.ID != n.self && m.Role == client.Voter {
+			voters++
+		}
+	}
+	return voters, nil
+}
+
+// TransferToAnyVoter asks for a transfer to voter 0: the node picks one
+// whose log is up to date, if any, and answers once it no longer leads,
+// or with an error once its own election timeout passes with it leading.
+func (n localLeadershipNode) TransferToAnyVoter(ctx context.Context) error {
+	return n.c.Transfer(ctx, 0)
+}
+
+func (n localLeadershipNode) Close() error { return n.c.Close() }
+
+// stopDatabaseNode stops the node's process, the last step of a server's
+// close, and records it: the counterpart of "database node started", with how
+// long the stop took and whether the process exited on the interrupt or was
+// killed after wait. Only an unexpected exit was on record before, so this is
+// what shows that a close reached its last step.
+func stopDatabaseNode(process *helperProcess, wait time.Duration) error {
+	began := time.Now()
+	err := process.stop(wait)
+	exit := "interrupt"
+	if err != nil {
+		exit = "killed"
+	}
+	slog.Info("database node stopped", "exit", exit, "duration_ms", time.Since(began).Milliseconds())
+	return err
 }
 
 func waitDatabase(ctx context.Context, db *sql.DB) error {
@@ -282,4 +391,70 @@ func storageTierArguments(tier storagetier.Tier) []string {
 		return nil
 	}
 	return []string{"--network-latency-ms", strconv.FormatInt(tier.NetworkLatency().Milliseconds(), 10)}
+}
+
+// presentedMemberCertificate completes one handshake with this member's own
+// database process and returns the certificate it presented. The process is
+// identified by its public key, which must be this member's: the handshake
+// skips the validity check so that an expired certificate is reported rather
+// than refused.
+func presentedMemberCertificate(ctx context.Context, config *tls.Config, address string) (*x509.Certificate, error) {
+	if config == nil {
+		return nil, errors.New("database transport has no member certificate")
+	}
+	own, err := ownMemberCertificate(config)
+	if err != nil {
+		return nil, err
+	}
+	var presented *x509.Certificate
+	probe := config.Clone()
+	probe.InsecureSkipVerify = true
+	probe.VerifyConnection = func(state tls.ConnectionState) error {
+		if len(state.PeerCertificates) == 0 {
+			return errors.New("database process presented no certificate")
+		}
+		if digestKey(state.PeerCertificates[0]) != digestKey(own) {
+			return errors.New("database process presented another member's key")
+		}
+		presented = state.PeerCertificates[0]
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := dialMember(ctx, probe, address)
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.Close()
+	if presented == nil {
+		return nil, errors.New("database process presented no certificate")
+	}
+	return presented, nil
+}
+
+func digestKey(certificate *x509.Certificate) string {
+	sum := sha256.Sum256(certificate.RawSubjectPublicKeyInfo)
+	return hex.EncodeToString(sum[:])
+}
+
+// ownMemberCertificate is the leaf a dialing configuration presents: through
+// its callback when it has one, or its fixed certificate.
+func ownMemberCertificate(config *tls.Config) (*x509.Certificate, error) {
+	var own *tls.Certificate
+	if config.GetClientCertificate != nil {
+		got, err := config.GetClientCertificate(&tls.CertificateRequestInfo{})
+		if err != nil {
+			return nil, err
+		}
+		own = got
+	} else if len(config.Certificates) != 0 {
+		own = &config.Certificates[0]
+	}
+	if own == nil || len(own.Certificate) == 0 {
+		return nil, errors.New("database transport has no member certificate")
+	}
+	if own.Leaf != nil {
+		return own.Leaf, nil
+	}
+	return x509.ParseCertificate(own.Certificate[0])
 }

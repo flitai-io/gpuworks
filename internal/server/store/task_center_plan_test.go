@@ -147,7 +147,7 @@ func tcExerciseWindows(t *testing.T, st *Store, base time.Time, deep bool) {
 		run(o.name, o.active, o.ended, func(w taskrow.Window) error { _, err := o.read(st, w); return err })
 	}
 	run("benchmark runs of a node", []string{"pending", "running"}, []string{"done"}, func(w taskrow.Window) error {
-		_, err := st.BenchmarkTasks(w, "node-uuid-1")
+		_, err := st.BenchmarkTasksAcrossTenants(w, "node-uuid-1")
 		return err
 	})
 }
@@ -263,7 +263,7 @@ func TestTaskCenterAppJobRunReadsUseTheirIndexes(t *testing.T) {
 	if _, err := r.st.JobRunResidencyBetween([]uint{r.a.ID, r.b.ID}, r.base.Add(-time.Hour), r.base); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.st.NodeInferenceOccupants(r.a.ID); err != nil {
+	if _, err := r.st.NodeInferenceOccupantsAcrossTenants(r.a.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.st.AgentUpgradeItemPhaseCounts([]uint{1, 2, 3}); err != nil {

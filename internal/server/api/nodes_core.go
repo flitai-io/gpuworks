@@ -14,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
@@ -242,8 +243,11 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
+	// The node's token is the agent's identity, and its install command
+	// carries it: they go only to whoever is offered nodes.access, the
+	// action that hands them out (offersCredential), not to a narrower token.
 	view := a.nodeView(n)
-	if claims, ok := a.claimsFromRequest(r); ok && claims.Role == "admin" {
+	if a.offersCredential(r, auth.ActionNodesAccess) {
 		view = a.nodeViewWithToken(n)
 	}
 	views := []dto.Node{view}
@@ -251,6 +255,7 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 	a.fillNodeGPUIsolation(views)
 	a.fillNodeUCXNetlinkHang(views)
 	a.fillNodeAgentServerURL(views)
+	a.fillNodeContainerResourceLimits(views)
 	writeJSON(w, http.StatusOK, views[0])
 }
 
@@ -266,7 +271,7 @@ const nodeDoctorTimeout = 2 * time.Minute
 func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
 	if a.d.NodeDoctor != nil {
 		claims, ok := a.claimsFromRequest(r)
-		out, err := a.d.NodeDoctor.Diagnose(r.Context(), chi.URLParam(r, "uuid"), ok && claims.Role == "admin")
+		out, err := a.d.NodeDoctor.Diagnose(r.Context(), chi.URLParam(r, "uuid"), ok && claims.May(auth.ActionNodesAccess))
 		if err != nil {
 			status := http.StatusConflict
 			if errors.Is(err, store.ErrNotFound) {

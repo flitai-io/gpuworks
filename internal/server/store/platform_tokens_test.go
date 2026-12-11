@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestPlatformTokenLifecycle(t *testing.T) {
@@ -22,19 +23,19 @@ func TestPlatformTokenLifecycle(t *testing.T) {
 	if err := s.db.Where("username = ?", "admin").First(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.CreatePlatformToken(admin.ID, "bad", "admin", nil); err == nil {
+	if _, _, err := s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "bad", "admin", nil); err == nil {
 		t.Fatal("an unknown scope was accepted")
 	}
-	full, row, err := s.CreatePlatformToken(admin.ID, "ci", PlatformTokenRead, nil)
+	full, row, err := s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "ci", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(full, "gwp_") || len(full) != 47 || row.Prefix != full[:12] || strings.Contains(row.Hash, full) || row.Hash == "" {
 		t.Fatalf("token %q row %+v", full, row)
 	}
-	got, user, ok := s.VerifyPlatformToken(full)
-	if !ok || got.ID != row.ID || got.Scope != PlatformTokenRead || user.Username != "admin" || got.LastUsedAt == nil {
-		t.Fatalf("verify = %+v %+v %v", got, user, ok)
+	got, user, err := s.VerifyPlatformToken(full)
+	if err != nil || got.ID != row.ID || got.Scope != PlatformTokenRead || user.Username != "admin" || got.LastUsedAt == nil {
+		t.Fatalf("verify = %+v %+v %v", got, user, err)
 	}
 	// last_used_at is written at most once a minute.
 	first := *got.LastUsedAt
@@ -43,41 +44,41 @@ func TestPlatformTokenLifecycle(t *testing.T) {
 		t.Fatalf("last used moved within the minute: %v -> %v", first, again.LastUsedAt)
 	}
 	for _, bad := range []string{"", "gw-" + full[4:], full + "x", full[:len(full)-1]} {
-		if _, _, ok := s.VerifyPlatformToken(bad); ok {
-			t.Fatalf("%q verified", bad)
+		if tok, user, err := s.VerifyPlatformToken(bad); !errors.Is(err, ErrInvalidPlatformToken) || tok != nil || user != nil {
+			t.Fatalf("%q = %+v %+v %v, want ErrInvalidPlatformToken", bad, tok, user, err)
 		}
 	}
 
 	past := time.Now().Add(-time.Minute)
-	expired, _, err := s.CreatePlatformToken(admin.ID, "old", PlatformTokenWrite, &past)
+	expired, _, err := s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "old", PlatformTokenWrite, &past)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := s.VerifyPlatformToken(expired); ok {
-		t.Fatal("an expired token verified")
+	if _, _, err := s.VerifyPlatformToken(expired); !errors.Is(err, ErrInvalidPlatformToken) {
+		t.Fatalf("an expired token = %v, want ErrInvalidPlatformToken", err)
 	}
-	rows, err := s.ListPlatformTokens(admin.ID)
+	rows, err := s.InTenant(DefaultTenantID).ListPlatformTokens(admin.ID)
 	if err != nil || len(rows) != 2 || rows[0].Name != "old" {
 		t.Fatalf("list = %+v %v", rows, err)
 	}
-	if others, _ := s.ListPlatformTokens(admin.ID + 1); len(others) != 0 {
+	if others, _ := s.InTenant(DefaultTenantID).ListPlatformTokens(admin.ID + 1); len(others) != 0 {
 		t.Fatalf("another user sees %d tokens", len(others))
 	}
-	if _, err := s.DeletePlatformToken(admin.ID+1, row.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(admin.ID+1, row.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another user's revoke = %v", err)
 	}
-	if _, err := s.DeletePlatformToken(admin.ID, row.ID); err != nil {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(admin.ID, row.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := s.VerifyPlatformToken(full); ok {
-		t.Fatal("a revoked token verified")
+	if _, _, err := s.VerifyPlatformToken(full); !errors.Is(err, ErrInvalidPlatformToken) {
+		t.Fatalf("a revoked token = %v, want ErrInvalidPlatformToken", err)
 	}
 
 	// A token acts with its user as they are: a role changed or a user
 	// deleted outside the store is picked up once the cached check lapses.
-	full, _, _ = s.CreatePlatformToken(admin.ID, "role", PlatformTokenWrite, nil)
-	if _, user, ok := s.VerifyPlatformToken(full); !ok || user.Role != "admin" {
-		t.Fatalf("before the role change: %+v %v", user, ok)
+	full, _, _ = s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "role", PlatformTokenWrite, nil)
+	if _, user, err := s.VerifyPlatformToken(full); err != nil || user.Role != "admin" {
+		t.Fatalf("before the role change: %+v %v", user, err)
 	}
 	if err := s.db.Model(&User{}).Where("id = ?", admin.ID).Update("role", "user").Error; err != nil {
 		t.Fatal(err)
@@ -86,15 +87,15 @@ func TestPlatformTokenLifecycle(t *testing.T) {
 		t.Fatalf("a cached check re-read the user: %+v", user)
 	}
 	s.platformTokens.forget(auth.HashPlatformToken(full))
-	if _, user, ok := s.VerifyPlatformToken(full); !ok || user.Role != "user" {
-		t.Fatalf("after the role change: %+v %v", user, ok)
+	if _, user, err := s.VerifyPlatformToken(full); err != nil || user.Role != "user" {
+		t.Fatalf("after the role change: %+v %v", user, err)
 	}
 	if err := s.db.Delete(&User{}, admin.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	s.platformTokens.forget(auth.HashPlatformToken(full))
-	if _, _, ok := s.VerifyPlatformToken(full); ok {
-		t.Fatal("a deleted user's token verified")
+	if _, _, err := s.VerifyPlatformToken(full); !errors.Is(err, ErrInvalidPlatformToken) {
+		t.Fatalf("a deleted user's token = %v, want ErrInvalidPlatformToken", err)
 	}
 }
 
@@ -102,27 +103,27 @@ func TestPlatformTokenLifecycle(t *testing.T) {
 // the read may not put the revoked token back into the cache.
 func TestPlatformTokenRevokeRacingAVerifyIsNotCached(t *testing.T) {
 	s := newTestStore(t)
-	full, row, err := s.CreatePlatformToken(1, "race", PlatformTokenRead, nil)
+	full, row, err := s.InTenant(DefaultTenantID).CreatePlatformToken(1, "race", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	hash := auth.HashPlatformToken(full)
 	generation := s.platformTokens.snapshot() // a verifier starts reading
-	if _, err := s.DeletePlatformToken(1, row.ID); err != nil {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(1, row.ID); err != nil {
 		t.Fatal(err)
 	}
 	s.platformTokens.remember(generation, hash, verifiedPlatformToken{token: *row, until: time.Now().Add(time.Hour)})
 	if _, ok := s.platformTokens.lookup(hash, time.Now()); ok {
 		t.Fatal("a read that raced the revoke was cached")
 	}
-	if _, _, ok := s.VerifyPlatformToken(full); ok {
-		t.Fatal("a revoked token verified")
+	if _, _, err := s.VerifyPlatformToken(full); !errors.Is(err, ErrInvalidPlatformToken) {
+		t.Fatalf("a revoked token = %v, want ErrInvalidPlatformToken", err)
 	}
 }
 
 func TestPlatformTokensMigration(t *testing.T) {
 	open := func(name string) *gorm.DB {
-		db, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{})
+		db, err := gorm.Open(sqlite.Open(memdb.DSN(t, name)), &gorm.Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +176,7 @@ func TestPlatformTokensMigration(t *testing.T) {
 // re-check at once; a revoke that finds nothing or fails announces nothing.
 func TestPlatformTokenRevokePublishesOnlyOnSuccess(t *testing.T) {
 	s := newTestStore(t)
-	_, row, err := s.CreatePlatformToken(1, "stream", PlatformTokenRead, nil)
+	_, row, err := s.InTenant(DefaultTenantID).CreatePlatformToken(1, "stream", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,10 +191,10 @@ func TestPlatformTokenRevokePublishesOnlyOnSuccess(t *testing.T) {
 		}
 	}
 
-	if _, err := s.DeletePlatformToken(2, row.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(2, row.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another user's revoke = %v", err)
 	}
-	if _, err := s.DeletePlatformToken(1, row.ID+100); !errors.Is(err, ErrNotFound) {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(1, row.ID+100); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown token revoke = %v", err)
 	}
 	noEvent("a revoke of nothing")
@@ -206,7 +207,7 @@ func TestPlatformTokenRevokePublishesOnlyOnSuccess(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeletePlatformToken(1, row.ID); !errors.Is(err, want) {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(1, row.ID); !errors.Is(err, want) {
 		t.Fatalf("failing revoke = %v", err)
 	}
 	noEvent("a failed revoke")
@@ -214,7 +215,7 @@ func TestPlatformTokenRevokePublishesOnlyOnSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.DeletePlatformToken(1, row.ID); err != nil {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(1, row.ID); err != nil {
 		t.Fatal(err)
 	}
 	select {

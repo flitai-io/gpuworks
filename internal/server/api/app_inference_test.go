@@ -64,13 +64,13 @@ func TestAppInferenceCreatesDeploymentsThroughTheConsolesEntry(t *testing.T) {
 		t.Fatalf("created = %+v", created)
 	}
 	row, err := st.GetDeployment(created.ID)
-	if err != nil || row.AppInstanceID != labCaller.InstanceID || row.AppCreatedBy != 4 || row.NodeID == 0 {
+	if err != nil || row.AppInstanceID != labCaller.InstanceID || row.OwnerAccountID != 4 || row.NodeID == 0 {
 		t.Fatalf("row = %+v %v", row, err)
 	}
 	if _, err := x.Deployment(ctx, otherCaller, created.ID); productCode(t, err) != messages.ErrorAppDeploymentNotFound {
 		t.Fatalf("another instance read it: %v", err)
 	}
-	console, err := st.CreateDeployment(&store.Deployment{Name: "console", ModelID: modelID, ServedName: "console", State: store.DeployActive})
+	console, err := createAppTestDeployment(st, &store.Deployment{Name: "console", ModelID: modelID, ServedName: "console", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestAppInferenceBoundsTheDeploymentsOfAnInstance(t *testing.T) {
 	x := &AppInference{a: h}
 	modelID := automaticPlacementModel(t, st)
 	for i := 0; i < AppDeploymentsMax; i++ {
-		if _, err := st.CreateDeployment(&store.Deployment{Name: fmt.Sprintf("d%d", i), ModelID: modelID, ServedName: fmt.Sprintf("d%d", i), State: store.DeployActive, AppInstanceID: labCaller.InstanceID}); err != nil {
+		if _, err := createAppTestDeployment(st, &store.Deployment{Name: fmt.Sprintf("d%d", i), ModelID: modelID, ServedName: fmt.Sprintf("d%d", i), State: store.DeployActive, AppInstanceID: labCaller.InstanceID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "chat", ModelID: benchmarkChatModel(t, st, "chat").ID, ServedName: "chat", State: store.DeployActive})
+	dep, err := createAppTestDeployment(st, &store.Deployment{Name: "chat", ModelID: benchmarkChatModel(t, st, "chat").ID, ServedName: "chat", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 		t.Fatal(err)
 	}
 	box, _ := auth.NewSecretbox("app-inference")
-	h := &apiHandlers{d: Deps{Store: st, AISecretbox: box, Server: StaticServerSettings{Loopback: "http://127.0.0.1:1"}}, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	h := &apiHandlers{d: Deps{Store: st, AISecretbox: box, Server: StaticServerSettings{Loopback: "http://127.0.0.1:1"}}}
 	x := &AppInference{a: h}
 	ctx := context.Background()
 	req := dto.AppPlatformBenchmarkRequest{Name: "perf", DeploymentID: dep.ID, LoadOrigin: node.UUID, Mode: "grid",
@@ -219,7 +219,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: local.ID, NodeID: node.ID, StorageID: storages[0].ID, State: proto.MFRegistered, Path: "/data/runs/j1/merged"}); err != nil {
 		t.Fatal(err)
 	}
-	ftDep, err := st.CreateDeployment(&store.Deployment{Name: "ft", ModelID: local.ID, ServedName: "ft", State: store.DeployActive})
+	ftDep, err := createAppTestDeployment(st, &store.Deployment{Name: "ft", ModelID: local.ID, ServedName: "ft", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 		t.Fatalf("missing deployment = %#v", err)
 	}
 	// The best point is answered in full.
-	if err := st.UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, Concurrency: 1, State: "done", Success: 9, Errors: 1,
+	if err := st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, Concurrency: 1, State: "done", Success: 9, Errors: 1,
 		OutputTput: 410.5, RequestTput: 3.1, TotalTput: 900, P50TTFT: 120, P99TTFT: 300, P50TPOT: 9.5, P99TPOT: 14, P50Latency: 2100, P99Latency: 3300}); err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 	}
 	// At most AppBenchmarksActiveMax runs that have not ended.
 	for i := 0; i < AppBenchmarksActiveMax; i++ {
-		if _, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "busy", TargetKind: "instance", DeploymentID: dep.ID, State: "running", AppInstanceID: labCaller.InstanceID}); err != nil {
+		if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "busy", TargetKind: "instance", DeploymentID: dep.ID, State: "running", AppInstanceID: labCaller.InstanceID}, store.BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -292,7 +292,7 @@ func TestAppInferenceDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"alpha", "beta", "gamma"} {
-		if _, err := st.CreateDeployment(&store.Deployment{Name: name, ModelID: modelID, ServedName: name, State: store.DeployActive}); err != nil {
+		if _, err := createAppTestDeployment(st, &store.Deployment{Name: name, ModelID: modelID, ServedName: name, State: store.DeployActive}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -313,4 +313,13 @@ func TestAppInferenceDirectory(t *testing.T) {
 	if err != nil || one.Total != 1 || one.Items[0].Name != "beta" || one.Items[0].ServedName != "beta" {
 		t.Fatalf("filtered = %+v %v", one, err)
 	}
+}
+
+// createAppTestDeployment writes d in the default tenant, owned by account 1
+// unless it names an owner.
+func createAppTestDeployment(st *store.Store, d *store.Deployment) (*store.Deployment, error) {
+	if d.OwnerAccountID == 0 {
+		d.OwnerAccountID = 1
+	}
+	return st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(d, nil)
 }

@@ -235,7 +235,7 @@ func (a *apiHandlers) appWorkspaceTunnel(w http.ResponseWriter, r *http.Request)
 		a.writeManagementAuthError(w, err)
 		return
 	}
-	if !tokenAllowsWrite(id.token) {
+	if !tokenAllows(id.token, effectIrreversible) {
 		writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token cannot open a workspace's tunnel", map[string]any{"scope": id.token.Scope})
 		return
 	}
@@ -249,7 +249,7 @@ func (a *apiHandlers) appWorkspaceTunnel(w http.ResponseWriter, r *http.Request)
 // and reports true.
 func refuseReadToken(w http.ResponseWriter, r *http.Request) bool {
 	t := requestToken(r)
-	if tokenAllowsWrite(t) {
+	if tokenAllows(t, effectIrreversible) {
 		return false
 	}
 	writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token cannot open a workspace's terminal", map[string]any{"scope": t.Scope})

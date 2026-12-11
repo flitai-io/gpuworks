@@ -3,9 +3,12 @@ package store
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestBatchTablesMigration(t *testing.T) {
@@ -14,7 +17,7 @@ func TestBatchTablesMigration(t *testing.T) {
 		t.Fatalf("migration 187 is %q", m.Name)
 	}
 	open := func(name string) *gorm.DB {
-		db, err := gorm.Open(sqlite.Open("file:"+name+"?mode=memory&cache=shared"), &gorm.Config{})
+		db, err := gorm.Open(sqlite.Open(memdb.DSN(t, name)), &gorm.Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +66,9 @@ func TestBatchTablesMigration(t *testing.T) {
 
 	// A rerun with the marker does nothing; without it, the migration is
 	// idempotent over the tables it already made (and keeps their rows).
-	if err := db.Create(&Batch{ID: "batch_keep", Endpoint: "/v1/embeddings", InputFileID: "file-1", CompletionWindow: "24h", Status: BatchValidating}).Error; err != nil {
+	// The table is as migration 187 makes it, before batches took a tenant
+	// (migration 271), so the row is written in that shape.
+	if err := db.Table("batches").Create(map[string]any{"id": "batch_keep", "endpoint": "/v1/embeddings", "input_file_id": "file-1", "completion_window": "24h", "status": BatchValidating, "expires_at": time.Now().UTC()}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {

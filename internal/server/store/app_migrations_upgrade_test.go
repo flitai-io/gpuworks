@@ -57,9 +57,9 @@ func appSchema(t *testing.T, db *gorm.DB) map[string]string {
 	return out
 }
 
-// databaseThrough is a file database migrated through every migration up to
+// databaseFileThrough is a file database migrated through every migration up to
 // and including last: the database a release at that schema leaves.
-func databaseThrough(t *testing.T, last int) string {
+func databaseFileThrough(t *testing.T, last int) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gpuworks.db")
 	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
@@ -94,7 +94,7 @@ func TestEveryUpgradePathEndsWithTheSameAppSchema(t *testing.T) {
 	}
 	for _, last := range []int{253, 258} {
 		t.Run(fmt.Sprintf("at %d", last), func(t *testing.T) {
-			st, err := Open(databaseThrough(t, last), bus.New())
+			st, err := Open(databaseFileThrough(t, last), bus.New())
 			if err != nil {
 				t.Fatalf("upgrading: %v", err)
 			}

@@ -7,10 +7,11 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestMixedFrameworkSeriesAreSplitDuringMigration(t *testing.T) {
-	gdb, err := gorm.Open(sqlite.Open("file:mixed_framework_migration?mode=memory&cache=shared"), &gorm.Config{})
+	gdb, err := gorm.Open(sqlite.Open(memdb.DSN(t, "mixed_framework_migration")), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestMixedFrameworkSeriesAreSplitDuringMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st := &Store{db: gdb, Bus: bus.New()}
+	st := &Store{db: gdb, Bus: bus.New(), storeState: &storeState{}}
 	if err := st.migrate(); err != nil {
 		t.Fatal(err)
 	}

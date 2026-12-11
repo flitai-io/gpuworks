@@ -112,8 +112,8 @@ func openAgentStreamRef(t *testing.T, data *yamux.Session, kind, ref string) *ya
 
 func TestServerHelloAdvertisesTelemetryStream(t *testing.T) {
 	h := newTestHub(t)
-	if caps := h.serverHello().Caps; !slices.Contains(caps, proto.CapTelemetryStream) {
-		t.Fatalf("server hello caps = %v, want %q", caps, proto.CapTelemetryStream)
+	if caps := h.serverHello().Caps; !slices.Contains(caps, proto.CapTelemetryStream) || !slices.Contains(caps, proto.CapLogtailEnd) {
+		t.Fatalf("server hello caps = %v, want %q and %q", caps, proto.CapTelemetryStream, proto.CapLogtailEnd)
 	}
 }
 
@@ -315,7 +315,7 @@ func TestTelemetryBatchSurvivesASessionCloseWithinTheGrace(t *testing.T) {
 	stream := openAgentStream(t, data, proto.StreamTelemetry)
 	mustEncode(t, json.NewEncoder(stream), proto.Envelope{T: proto.TLogs, D: mustJSON(t, proto.LogBatch{Lines: []proto.LogLine{{Line: "in flight"}}})})
 	<-g.entered
-	h.session(uuid).Close()
+	h.session(uuid).End(endRevoked)
 	time.Sleep(100 * time.Millisecond)
 	close(g.release)
 	if got := g.waitLines(t, 1); len(got) != 1 || got[0] != "in flight" {
@@ -394,7 +394,7 @@ func TestTelemetryLogsWaitForIngestUntilTheSessionCloses(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("the telemetry log batch never reached the waiting sink")
 	}
-	h.session(uuid).Close()
+	h.session(uuid).End(endRevoked)
 	select {
 	case err := <-released:
 		if err == nil {
