@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/libp2p/go-yamux/v5"
+
 	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -48,8 +50,8 @@ func TestRollingDebugWindowAcrossYamux(t *testing.T) {
 	_, err = io.ReadAll(stream)
 	_ = stream.Close()
 	waitDone(t, done)
-	if err == nil {
-		t.Fatal("invalid window appeared successful")
+	if !errors.Is(err, yamux.ErrStreamReset) {
+		t.Fatalf("invalid window: got %v, want stream reset", err)
 	}
 }
 

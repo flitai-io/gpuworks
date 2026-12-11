@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 )
 
@@ -29,6 +30,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	// request: a handler never creates it.
 	a.publicLimits, a.publicNow = newPublicLimiter(publicLimiterCapacity), now
 	a.slurm = slurmcluster.New()
+	a.kubeConflicts = newKubeConflictTracker(now)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -63,10 +65,12 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	r.Get("/slurm/check.sh", a.slurmCheckByToken)
 	r.Get("/slurm/token-status", a.slurmTokenStatus)
 
-	// Data plane: OpenAI-compatible /v1. ProxyV1 owns API-key auth for every
+	// Data plane: OpenAI-compatible /v1 and the deployments' own addresses
+	// (/serve/<served name>/...). ProxyV1 owns API-key auth for every
 	// endpoint, including /v1/models and the batch files.
 	if d.ProxyV1 != nil {
 		r.Handle("/v1/*", d.ProxyV1)
+		r.Handle(inferenceapi.ServePrefix+"*", d.ProxyV1)
 	}
 
 	r.Route("/api/v1", func(sub chi.Router) {
@@ -78,6 +82,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		r.Post("/auth/login", a.login)
 		// A Kubernetes node's agent authenticates with the enrollment token.
 		r.Post("/kube/enroll", a.kubeEnroll)
+		r.Post("/kube/conflict", a.kubeReportConflict)
 		// A Slurm node's agent authenticates with the enrollment token, and
 		// later reports its cluster's GPU nodes with its own node token.
 		r.Post("/slurm/enroll", a.slurmEnroll)
@@ -100,15 +105,28 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		r.Group(func(r chi.Router) {
 			r.Use(a.managementAuth, sessionOnly)
 			r.Get("/users", a.listUsers)
+			r.Post("/users", a.createUser)
+			r.Post("/users/{id}/password", a.resetUserPassword)
 			r.Post("/users/{id}/disable", a.disableUser)
 			r.Post("/users/{id}/enable", a.enableUser)
 			r.Post("/users/{id}/lock", a.lockUser)
 			r.Post("/users/{id}/unlock", a.unlockUser)
 			r.Post("/users/{id}/revoke-api-keys", a.revokeUserAPIKeys)
+			r.Post("/users/{id}/grant-admin", a.grantAdmin)
+			r.Post("/users/{id}/revoke-admin", a.revokeAdmin)
 			r.Put("/users/{id}/display-name", a.setUserDisplayName)
 			r.Get("/users/{id}/identities", a.listUserIdentities)
 			r.Post("/users/{id}/identities", a.linkUserIdentity)
 			r.Delete("/users/{id}/identities/{identityID}", a.unlinkUserIdentity)
+		})
+		// Tenants (ADR 0136 decision 11): tenants.manage, a platform
+		// administrator's, from a login session like the accounts.
+		r.Group(func(r chi.Router) {
+			r.Use(a.managementAuth, sessionOnly)
+			r.Get("/tenants", a.listTenants)
+			r.Post("/tenants", a.createTenant)
+			r.Get("/tenants/{id}", a.getTenant)
+			r.Patch("/tenants/{id}", a.renameTenant)
 		})
 		// Platform tokens are managed from a login session only, so no token
 		// can mint itself a wider one.
@@ -482,17 +500,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/usage-report", a.getUsageReport)
 			r.Put("/usage-report/enabled", a.putUsageReportEnabled)
 			r.Get("/usage-report/preview", a.getUsageReportPreview)
-			r.Get("/diagnostics/background-policy", a.getBackgroundPolicy)
-			r.Put("/diagnostics/background-policy", a.putBackgroundPolicy)
-			r.Get("/diagnostics/request-scope", a.getDiagnosticsRequestScope)
-			r.Get("/diagnostics/debug-session/{id}/download", a.downloadDebugSession)
-			r.Get("/diagnostics/debug-session", a.getDebugSession)
-			r.Post("/diagnostics/debug-session", a.postDebugSession)
-			r.Delete("/diagnostics/debug-session", a.deleteDebugSession)
-			r.Get("/diagnostics/bundles", a.getDiagnosticsBundles)
-			r.Post("/diagnostics/bundles", a.postDiagnosticsBundle)
-			r.Get("/diagnostics/bundles/{id}", a.getDiagnosticsBundle)
-			r.Get("/diagnostics/bundles/{id}/download", a.downloadDiagnosticsBundle)
+			a.diagnosticsRoutes(r)
 			r.Get("/experience", a.getExperience)
 			r.Put("/experience/enabled", a.putExperienceEnabled)
 			r.Post("/experience/reset", a.postExperienceReset)

@@ -44,13 +44,6 @@ const (
 	// connection is what lets a server_dial node, which cannot reach the
 	// server's /dl/ URL, upgrade at all.
 	StreamAgentUpgrade = "agent.upgrade"
-	// StreamDiagnosticsRead carries a node's part of a diagnostics collection:
-	// the agent answers with a tar of its own log (agent.log, agent.log.1)
-	// and of the debug session files header Ref names (comma-separated
-	// session ids). The agent chooses the files; the server names no path.
-	StreamDiagnosticsRead = "diagnostics.read"
-	// StreamRollingDebugRead returns only retained DEBUG lines inside the supplied window.
-	StreamRollingDebugRead = "debug.read"
 	// StreamTelemetry is opened by the agent on the data lane and carries its
 	// metric and log batches as JSON Lines envelopes, so the node's bulkiest
 	// traffic does not queue ahead of heartbeats and RPC responses on ctrl.
@@ -145,7 +138,24 @@ const (
 	// container CPU and memory limits (ResolvedLaunch.Resources, ADR 0121). An
 	// agent without it says why in Hello.ResourceLimitsUnavailable.
 	CapLaunchResourceLimits = "launch.resource_limits"
+	// CapHealthProbeResponds: the agent reads a launch's HealthProbe, so a
+	// launch that takes any answer below 500 as ready is not held to 200.
+	CapHealthProbeResponds = "launch.health_probe_responds"
 )
+
+// HealthProbeResponds is the ResolvedLaunch.HealthProbe that takes any HTTP
+// answer below 500 from the health path as ready: a service without a health
+// endpoint of its own is ready once it answers at all.
+const HealthProbeResponds = "responds"
+
+// HealthAnswerReady reports whether a health answer with status shows the
+// engine ready under probe.
+func HealthAnswerReady(probe string, status int) bool {
+	if probe == HealthProbeResponds {
+		return status >= 200 && status < 500
+	}
+	return status == 200
+}
 
 // Server capabilities, advertised in the server's Hello.Caps.
 const (

@@ -85,7 +85,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"Bus.Subscribe":                            memberNone,
 	"CallNode":                                 memberCall,
 	"CardHealth.Detail":                        memberCall,
-	"CardHealth.ForgetNode":                    memberNone,
 	"CardHealth.LiveEpisodes":                  memberRead, // kept from the agents' status reports
 	"CardHealth.Node":                          memberRead, // kept from the agents' status reports
 	"CatalogPackages.Load":                     memberNone,
@@ -155,6 +154,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.Plugins.Upgrade":               memberNone,
 	"Extensions.Plugins.WriteMetrics":          memberNone,
 	"Extensions.Restrictions":                  memberNone,
+	"Extensions.TenantCapacity":                memberNone, // pushed state's snapshot
 	"Extensions.RouteActions":                  memberNone,
 	"Extensions.SignIns":                       memberNone,
 	"FetchModelMeta":                           memberNone,
@@ -248,6 +248,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Orders.HintPlacement":                     memberNone,
 	"Orders.Lock":                              memberNone,
 	"Orders.NextPlacementHint":                 memberNone,
+	"Orders.Sightings":                         memberNone,
 	"Outside.AllowPrivateHosts":                memberNone,
 	"Outside.Channel.Download":                 memberNone,
 	"Outside.Channel.FetchIndex":               memberNone,
@@ -290,6 +291,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.Install":                        memberCall, // installs the agent over SSH
 	"Providers.InstanceDetail":                 memberNone,
 	"Providers.KindCapabilities":               memberNone,
+	"Providers.ObservedAccountIssues":          memberNone,
 	"Providers.OnCreateFailed":                 memberNone,
 	"Providers.Power":                          memberNone,
 	"Providers.PreDeleteCheck":                 memberNone,
@@ -323,6 +325,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.InstallID":                         memberNone,
 	"Server.Listen":                            memberNone,
 	"Server.LoopbackURL":                       memberNone,
+	"Server.RaiseDataFileTenancy":              memberNone, // this server's own files
 	"Server.ReleaseRefusedByData":              memberNone,
 	"Server.Restart":                           memberNone,
 	"Server.RollbackResult":                    memberNone,

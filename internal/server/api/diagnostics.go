@@ -17,6 +17,20 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
+func (a *apiHandlers) diagnosticsRoutes(r chi.Router) {
+	r.Get("/diagnostics/background-policy", a.getBackgroundPolicy)
+	r.Put("/diagnostics/background-policy", a.putBackgroundPolicy)
+	r.Get("/diagnostics/request-scope", a.getDiagnosticsRequestScope)
+	r.Get("/diagnostics/debug-session/{id}/download", a.downloadDebugSession)
+	r.Get("/diagnostics/debug-session", a.getDebugSession)
+	r.Post("/diagnostics/debug-session", a.postDebugSession)
+	r.Delete("/diagnostics/debug-session", a.deleteDebugSession)
+	r.Get("/diagnostics/bundles", a.getDiagnosticsBundles)
+	r.Post("/diagnostics/bundles", a.postDiagnosticsBundle)
+	r.Get("/diagnostics/bundles/{id}", a.getDiagnosticsBundle)
+	r.Get("/diagnostics/bundles/{id}/download", a.downloadDiagnosticsBundle)
+}
+
 // Diagnostics runs debug sessions and diagnostics collections (package
 // diagnostics).
 type Diagnostics interface {
