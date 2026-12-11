@@ -960,7 +960,7 @@ Compatibility code is kept for an N-2 support window: release lines (the `YY.M` 
 
 [Decision record](0122-compat-code-support-window.md) · 2026-12-04
 
-**Status** Accepted (2026-12-04); revises 0067
+**Status** Accepted (2026-12-04); revises 0067; revised 2026-12-11: the `M` of a release line is its sequence number in the year and may exceed 12
 
 ## ADR 0123
 
@@ -1032,7 +1032,7 @@ The whole server can refuse only growth: `PlatformLimit.Growth`, while access is
 
 [Decision record](0131-growth-refused-platform-limit.md) · 2026-12-07
 
-**Status** Accepted, implemented
+**Status** Accepted, implemented; amended 2026-12-11: a node that has never joined is growth at its first connection, refused in the handshake
 
 ## ADR 0132
 
@@ -1097,6 +1097,22 @@ A callable template may declare its own interfaces in `api.routes` (`name`/`path
 [Decision record](0139-template-declared-routes-and-deployment-address.md) · 2026-12-10
 
 **Status** Accepted
+
+## ADR 0141
+
+Nodes hold their own boundary when the server is compromised: agents accept only binaries signed with the release key (with a rollback floor); a node-local policy file (`strict`/`permissive`, with a version floor that only rises) is enforced by the node, and under `strict` the agent refuses host terminals, container host access, paths outside the data roots and node-local network targets; Kubernetes and cloud-rented nodes are outside this protection; the platform SSH key is narrowed to probing and restarting the agent, and rotation installs the new key and removes the old ones; node SSH passwords are no longer kept; node tokens can all be reissued and are no longer stored in plaintext; nodes keep a security event log
+
+[Decision record](0141-node-holds-its-own-boundary.md) · 2026-12-11
+
+**Status** Proposed
+
+## ADR 0142
+
+Tighter access to the management plane: `server.yaml` limits the management plane and the terminal to source networks (checked where the connection is accepted; node-side enrollment routes move to the agent function); the terminal is switched by kind (host or container); local password sign-in can add TOTP, with no session before the second step; widening actions such as opening a terminal kind, unbinding TOTP or rotating the platform key need a recent second factor; `auth.require_totp` can require platform administrators to enrol, out of band
+
+[Decision record](0142-management-plane-access-limits.md) · 2026-12-11
+
+**Status** Proposed
 
 ## ADR 0143
 
@@ -1440,7 +1456,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
-<!-- translation-source-sha256: 17f5b9e24099da97b772fd5d9639a11b7de2f122b22a16f4da69e6a1d832302b ## ADR 0122 -->
+<!-- translation-source-sha256: 9312bd7330d0a2c43cdde998204220fb7411e1a1168f280514674b0b6f1aaff1 ## ADR 0122 -->
 
 <!-- translation-source-sha256: 52b30448aa7a7a1a5ead8f70327605709e98158432c7db5294dd043c080f51a9 ## ADR 0123 -->
 
@@ -1458,7 +1474,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f84c77f8160996085e8293f4f97578e42eac0c3f4f279db4ec22a0d9486a6ead ## ADR 0130 -->
 
-<!-- translation-source-sha256: e7063a7601cf275653dc83e6d4129dac61cfaab86a62170900f1d26e9f1b8fea ## ADR 0131 -->
+<!-- translation-source-sha256: d04991db9d4367f4f1afe7942245079911cea502e0f46056220ea51159fc3a8d ## ADR 0131 -->
 
 <!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
 
@@ -1475,6 +1491,10 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 2d64607be55a08e40aeca502d6044bd686a283dfb545c9b5b49d5b30688cf24c ## ADR 0139 -->
+
+<!-- translation-source-sha256: 76e03f0330bb2bb10faa23b90a899eafaa35f878a497e5bc368efd7673c92846 ## ADR 0141 -->
+
+<!-- translation-source-sha256: 7860b37b400acd0dac82963ab69d78a4518938d5b792e2202f1b80814d041315 ## ADR 0142 -->
 
 <!-- translation-source-sha256: ffc9d9843c99f01808ea0d7569b573b3fb75f1e99e221eb4dad7b8f148d5b425 ## ADR 0143 -->
 

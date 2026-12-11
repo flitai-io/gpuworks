@@ -960,7 +960,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0122-compat-code-support-window.md) · 2026-12-04
 
-**状态** 已接受（2026-12-04）；修订 0067
+**状态** 已接受（2026-12-04）；修订 0067；2026-12-11 修订：发布线的 `M` 是当年的序号，可以超过 12
 
 ## ADR 0123
 
@@ -1032,7 +1032,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0131-growth-refused-platform-limit.md) · 2026-12-07
 
-**状态** 已接受，已实施
+**状态** 已接受，已实施；2026-12-11 修订：从未接入过的节点，首次连接是增长，在握手里被拒
 
 ## ADR 0132
 
@@ -1097,6 +1097,22 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 [决策原文](0139-template-declared-routes-and-deployment-address.md) · 2026-12-10
 
 **状态** 已接受
+
+## ADR 0141
+
+server 失守时节点守住自己的边界：agent 只接受发布密钥签名的二进制（防回退下限）；节点本地策略文件（`strict`/`permissive`，下限只升不降）由节点执行，`strict` 下主机终端、容器宿主访问、数据根之外的路径与本机网络目标都由 agent 拒绝；Kubernetes 与云厂商租用的节点不在保护范围内；平台 SSH 公钥收窄为只能探测与重启 agent，轮换下发新钥并删除旧钥；不再保存节点口令；节点 token 可全部重签、不再明文保存；节点侧留下安全事件日志
+
+[决策原文](0141-node-holds-its-own-boundary.md) · 2026-12-11
+
+**状态** 提议中
+
+## ADR 0142
+
+管理面的访问收紧：`server.yaml` 限定管理面与终端的来源网段（在接受连接处判断，节点侧接入路由归 agent）；终端按主机/容器种类开关；本地密码登录可绑定 TOTP，第二步之前不建会话；打开终端、解绑、轮换平台钥等放宽动作要过第二因素；`auth.require_totp` 可要求平台管理员绑定，绑定走带外
+
+[决策原文](0142-management-plane-access-limits.md) · 2026-12-11
+
+**状态** 提议中
 
 ## ADR 0143
 

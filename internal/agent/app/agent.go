@@ -322,7 +322,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		if err != nil {
 			var reject *conn.RejectError
 			if errors.As(err, &reject) {
-				logConnectionFailure(a.log, c, true)
+				logConnectionFailure(a.log, c, reject)
 				if token, ok := a.reenrollAfterReject(ctx, reject, nodeToken); ok {
 					nodeToken = token
 					node.SetNodeToken(token)
@@ -443,9 +443,11 @@ func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken string, 
 		}
 		return withApps(conn.New(creds, onReg, a.handlers(node), prober, connectionLog), appManager)
 	}
-	return conn.ServeServerDial(ctx, ln, factory, func(c *conn.Conn, _ error) {
+	return conn.ServeServerDial(ctx, ln, factory, func(c *conn.Conn, err error) {
 		if ctx.Err() == nil {
-			logConnectionFailure(a.log, c, false)
+			var reject *conn.RejectError
+			errors.As(err, &reject)
+			logConnectionFailure(a.log, c, reject)
 		}
 	})
 }
