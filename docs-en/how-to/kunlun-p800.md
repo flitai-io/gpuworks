@@ -65,7 +65,7 @@ The Qwen3-0.6B P800 single-card profile defaults to PIECEWISE [1] and retains it
 }
 ```
 
-Register the model directory containing `config.json` and weight shards, using the profile's repository identity: `Qwen/Qwen3-0.6B` or `Qwen/Qwen3.8-27B`. For an existing `.tar`, select the local storage containing the archive, choose **Unpack and preview**, then register the extracted directory. In Deploy, select that model and Kunlunxin, confirm the profile, image and precision, then evaluate and create. The catalog does not bundle image layers or weights; offline nodes must prepare both.
+Register the model directory containing `config.json` and weight shards, using the profile's repository identity: `Qwen/Qwen3-0.6B` or `Qwen/Qwen3.8-27B`. For weights distributed as an archive, extract it on the node first, then register the extracted model directory. In Deploy, select that model and Kunlunxin, confirm the profile, image and precision, then evaluate and create. The catalog does not bundle image layers or weights; offline nodes must prepare both.
 
 The Qwen4-35B-A3B-FP8 XRE r2 profile uses one OAM GPU with TP1, PP1 and automatic context. The N-gram PLE worker rejected TP1/PP2 at startup, and its FP8 embedding also requires TP1. When online and local registrations share a name, check the source and ready node count on the model card. One single-GPU run took 17 min 05 s from creation to readiness, including 14 min 12 s loading weights. This path omits the generic loading estimate and retains its startup deadline.
 
@@ -141,7 +141,7 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
 
-<!-- translation-source-sha256: 18fcbcc5c219f3f5d67ade16c50d7bd76635e371b811647afcd10b0d225129bb ## Images and Model Profiles -->
+<!-- translation-source-sha256: 1d26b6c413fa7d26a8e6aa567cd8271c8e284b73e856166bf79dc4ec90e411eb ## Images and Model Profiles -->
 
 <!-- translation-source-sha256: 485f33c5b543e717472e9dfa5185b18c28e47a97ac4c3c3d5c23c8b520183d46 ## Qwen3.8-Flash-Next on eight OAM devices -->
 
