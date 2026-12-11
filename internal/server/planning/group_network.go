@@ -6,6 +6,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
+	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -29,6 +30,11 @@ func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
 	}
 	onCards := netplan.IsAccelerator(group.Network.Type)
 	for _, node := range nodes {
+		if transport, ok := accelerator.CrossHostTransportOf(node.GPUVendor); ok {
+			if err := checkRankTransport(node, group, transport); err != nil {
+				return err
+			}
+		}
 		if _, cards := accelerator.CardNetworkOf(node.GPUVendor); cards && !onCards {
 			return messages.NewProductError(messages.ErrorComputeNetworkAcceleratorRequired,
 				fmt.Sprintf("node %s runs %s accelerators, whose collectives across hosts need an accelerator network; the group shares %s", node.DisplayName(), accelerator.NormalizeVendor(node.GPUVendor), group.Network.Name),
@@ -41,6 +47,26 @@ func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
 			return messages.NewProductError(messages.ErrorComputeNetworkRuntime,
 				fmt.Sprintf("node %s runs udocker, which cannot expose RDMA devices for compute network %s", node.DisplayName(), group.Network.Name),
 				map[string]any{"node": node.DisplayName(), "network": group.Network.Name, "runtime": node.RuntimeDriver})
+		}
+	}
+	return nil
+}
+
+func checkRankTransport(node store.Node, group netplan.Group, transport accelerator.CrossHostTransport) error {
+	rank := group.Ranks[node.ID]
+	params := map[string]any{"node": node.DisplayName()}
+	if transport.NeedsHostRDMA {
+		if group.Network.Type != netplan.TypeHostRDMA || len(rank.HCAs) == 0 {
+			return messages.NewProductError(messages.ErrorRankHostRDMA, "an active host RDMA rail is required", params)
+		}
+		if rank.Interface == "" || rank.Interface == "lo" {
+			return messages.NewProductError(messages.ErrorRankComputeInterface, "a routable compute interface is required", params)
+		}
+	}
+	if inv := network.Inventory(node); inv != nil {
+		if ready, observed := inv.CrossHostDevices[transport.Device]; observed && !ready {
+			params["device"] = transport.Device
+			return messages.NewProductError(messages.ErrorRankTransportDevice, "cross-host device unavailable", params)
 		}
 	}
 	return nil

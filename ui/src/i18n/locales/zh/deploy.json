@@ -671,6 +671,8 @@
     "kvPoolNotApplicable": "KV pool {{value}} GiB · 该模型没有 KV cache"
   },
   "runtimeCommand": {
+    "rankGPUs": "GPU [{{indexes}}]",
+    "rankTopology": "TP{{tp}} / PP{{pp}}",
     "environment": "配置的环境变量",
     "launchCommand": "启动命令",
     "title": "启动配置预览",

@@ -174,6 +174,33 @@ func placementFromDocument(document map[string]any) (Placement, error) {
 		return Placement{}, err
 	}
 	placement.Units = units
+	// Early preview rows scoped top-level choices to surviving hosts in a
+	// separate map. Normalize them into the document's named replica ranks.
+	if raw, ok := document["node_cards"]; ok {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return Placement{}, err
+		}
+		var legacy map[string]struct {
+			GPUs   []int `json:"gpus"`
+			Echoed []int `json:"gpu_indexes"`
+		}
+		if err := json.Unmarshal(b, &legacy); err != nil {
+			return Placement{}, fmt.Errorf("placement.node_cards: %w", err)
+		}
+		for i := range units {
+			unit := &units[i]
+			if old, ok := legacy[unit.NodeUUID]; ok {
+				unit.GPUIndexes, unit.EchoedGPUIndexes = old.GPUs, old.Echoed
+			}
+			for j := range unit.Followers {
+				rank := &unit.Followers[j]
+				if old, ok := legacy[rank.NodeUUID]; ok {
+					rank.GPUIndexes, rank.EchoedGPUIndexes = old.GPUs, old.Echoed
+				}
+			}
+		}
+	}
 	return placement, nil
 }
 
