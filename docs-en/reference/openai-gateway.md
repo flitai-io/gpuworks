@@ -6,7 +6,7 @@ The server's `/v1/*` endpoints require API key authentication by default; see [A
 
 `/v1` requires an API key by default: a request without `Authorization: Bearer <key>`, or with a key that does not exist or was revoked, returns 401.
 
-The only exception is an explicit administrator switch: the `inference_open_access` security setting (default `false`), changed in the **Security** card under **Settings → Security** or with `PATCH /api/v1/security/settings`; see [Complete REST API Routes](api.md#settings--network-presets).
+The only exception is an explicit administrator switch: the `inference_open_access` security setting (default `false`), changed in the **Security** card under **Settings → Network & security → Security** or with `PATCH /api/v1/security/settings`; see [Complete REST API Routes](api.md#settings--network-presets).
 
 - Off (default): every request needs a valid key. That includes a server with no keys at all: a fresh installation no longer creates a `default` token, so `/v1` refuses every request until an operator creates the first key.
 - On: a request without a key is accepted anonymously and can reach every deployed model, while a request that does present a key is still verified and an invalid key still returns 401. Anyone who can reach this listener can then call the deployed models and consume their GPUs.
@@ -350,7 +350,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
 
-<!-- translation-source-sha256: 1e59f18e5fa0e5ae8dff2072373e5d48532847280bb82cd5ef277a8e3bc7f40d ## Authentication -->
+<!-- translation-source-sha256: 562f8e4ed022238587c4c0f2746214386d175cf00c67fce286a1b69e9b3fb3d9 ## Authentication -->
 
 <!-- translation-source-sha256: a1d82b3b7936c69bd6c58445fd026a45ceb02ea5bb4fbe603a7fae0e52496afd ## Supported Operations -->
 

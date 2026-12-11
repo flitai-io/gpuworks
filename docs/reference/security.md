@@ -92,3 +92,15 @@ agent 每次使用 runtime 前会检查专用用户能否“穿越”（x）stat
 - web terminal（Web 终端）受 kill switch（总开关）、并发上限、空闲超时和审计策略约束。
 
 安全模型中的取舍（反代 TLS 依赖、token 在目标进程可见性、信任边界）见[安全模型说明](../explanation/security-model.md)。生产部署还应备份数据库和 master key，并轮换 admin 密码/API key。
+
+## 操作的审计日志
+
+server 把以下写操作记成 `audit=true` 的结构化日志，写在 server 自己的日志里。
+
+| 写操作 | 动作 | 每条记录的字段 |
+|---|---|---|
+| 把镜像分发到节点（同步、重试、取消） | `images.distribute` | 动作、方法、路由、路由里的镜像 `id` 与节点 `uuid`、用户名与用户 id、凭据（平台令牌前缀或会话标识）、状态码、请求 id、耗时 |
+| 登记模型 | `models.create` | 同上，路由里没有目标时不带 `id`、`uuid` |
+| 把模型下载或复制到节点、共享存储（含取消与重试） | `models.distribute` | 同上 |
+
+只记录通过了动作检查、交给处理函数的请求，失败的也记（状态码就是结果）；因权限被拒绝的请求（动作检查拒绝，或处理函数返回 401、403）和 GET 等读请求不记。插件路由的写请求另有一条 `audit=true` 的日志，见[扩展点](../dev/extensions.md)。

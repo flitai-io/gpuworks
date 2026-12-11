@@ -49,8 +49,15 @@ func TestImageLocalImportAndRetryKeepNodeFileSource(t *testing.T) {
 		if len(rec.pulls) != 1 || !rec.pulls[0].IsLocalFetch() || rec.pulls[0].Force != force || rec.pulls[0].ArchivePath != "/data/image with spaces.tar" {
 			t.Fatalf("unexpected fetch: %+v", rec.pulls)
 		}
+		// The log holds the node archive line and the route's audit line; this test reads the first.
 		var event map[string]any
-		if err := json.Unmarshal(audit.Bytes(), &event); err != nil || event["username"] != "admin" || event["node_uuid"] != "node-1" || event["archive_path"] != rec.pulls[0].ArchivePath || event["action"] != action || event["image_version_id"] != float64(image.ID) || event["force"] != force {
+		for _, line := range bytes.Split(bytes.TrimSpace(audit.Bytes()), []byte("\n")) {
+			var candidate map[string]any
+			if json.Unmarshal(line, &candidate) == nil && candidate["msg"] == "node image archive request" {
+				event = candidate
+			}
+		}
+		if event == nil || event["username"] != "admin" || event["node_uuid"] != "node-1" || event["archive_path"] != rec.pulls[0].ArchivePath || event["action"] != action || event["image_version_id"] != float64(image.ID) || event["force"] != force {
 			t.Fatalf("audit = %s", audit.Bytes())
 		}
 	}

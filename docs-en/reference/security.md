@@ -93,6 +93,18 @@ Private files retain their own 0600 permissions.
 
 For security model tradeoffs (reliance on reverse proxy TLS, token visibility in target processes, and trust boundaries), see [Security Model](../explanation/security-model.md). Production deployments should also back up the database and master key, and rotate the admin password/API key.
 
+## Audit Log of Operations
+
+The server logs the writes below as structured log lines with `audit=true`, in its own log.
+
+| Write | Action | Fields of each record |
+|---|---|---|
+| Distributing an image to a node (sync, retry, cancel) | `images.distribute` | Action, method, route, the image `id` and node `uuid` in the route, user name and user id, credential (platform token prefix or session reference), status code, request id, duration |
+| Registering a model | `models.create` | As above; without `id` and `uuid` when the route names no target |
+| Downloading or copying a model to a node or shared storage (cancel and retry included) | `models.distribute` | As above |
+
+Only requests that passed the action check and reached the handler are logged, failed ones included (the status code is the outcome); requests refused for permission (by the action check, or with 401 or 403 from the handler) and reads such as GET are not. Write requests to plugin routes have an `audit=true` line of their own; see [Extension Points](../dev/extensions.md).
+
 <!-- translation-source-sha256: c9ce93fd4823244e35879da7e24461e9a84ffec265a5fcfbcd2ec63319e6ebcb # Security Defaults Checklist -->
 
 <!-- translation-source-sha256: aac3119b73509a682a6ec67c6f42ef53ec1fdfa62b50855dc07acf49b1423697 ## Management Sessions and API Tokens -->
@@ -109,4 +121,6 @@ For security model tradeoffs (reliance on reverse proxy TLS, token visibility in
 
 <!-- translation-source-sha256: fd0c5424e439da2be0e3d92acedded1073cc6c0326c12004f973de495eab8d24 ## Directory Permissions for udocker/runveil -->
 
-<!-- translation-source-sha256: 09a437d60caa4714d647529929a7e618b2c6d5b4fe4936c1f6f047a76c6b6a21 ## Network Connections and Terminal Access -->
+<!-- translation-source-sha256: 7ed57a76c078a2b4d5695015f828299aaaaa78075bd1c001d28fbe711754c184 ## Network Connections and Terminal Access -->
+
+<!-- translation-source-sha256: 1725a7d024ea3fea2dcf103847da706347043464ae65f8a19f8b37e681721244 ## Audit Log of Operations -->

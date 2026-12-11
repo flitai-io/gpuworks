@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -167,10 +168,18 @@ func writeCeilingRefusal(w http.ResponseWriter, ceiling auth.Ceiling, act auth.A
 type coreRoutes struct {
 	chi.Router
 	prefix string
+	// log takes the audit lines of the routes whose action is audited
+	// (auditedActions); nil logs none.
+	log *slog.Logger
 }
 
 func (c coreRoutes) bind(method, pattern string, h http.Handler) http.Handler {
-	return withRouteAction(method, c.prefix+pattern, h)
+	full := c.prefix + pattern
+	if act, ok := coreRouteAction(method, full); ok && auditedActions[act] {
+		// Inside the action check: only a write that passed it is logged.
+		h = auditedWrite(c.log, act, method, full, h)
+	}
+	return withRouteAction(method, full, h)
 }
 
 func (c coreRoutes) Get(p string, h http.HandlerFunc) {
@@ -205,11 +214,11 @@ func (c coreRoutes) Handle(p string, h http.Handler) { c.Router.Handle(p, c.bind
 func (c coreRoutes) HandleFunc(p string, h http.HandlerFunc) { c.Handle(p, h) }
 
 func (c coreRoutes) With(middlewares ...func(http.Handler) http.Handler) chi.Router {
-	return coreRoutes{Router: c.Router.With(middlewares...), prefix: c.prefix}
+	return coreRoutes{Router: c.Router.With(middlewares...), prefix: c.prefix, log: c.log}
 }
 
 func (c coreRoutes) Group(fn func(chi.Router)) chi.Router {
-	return c.Router.Group(func(r chi.Router) { fn(coreRoutes{Router: r, prefix: c.prefix}) })
+	return c.Router.Group(func(r chi.Router) { fn(coreRoutes{Router: r, prefix: c.prefix, log: c.log}) })
 }
 
 func (c coreRoutes) Route(string, func(chi.Router)) chi.Router {
