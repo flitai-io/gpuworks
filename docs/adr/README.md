@@ -1090,6 +1090,14 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 
 **状态** 已接受
 
+## ADR 0140
+
+推理模板关注芯片的目录解析、服务端校验与未知 CC 匹配语义：不放宽内置模板 `gpus` 谓词，短名与别名在静态硬件目录层解析（延续 0009 决策 10–11）；厂商型号提示与额外匹配维度单一归口于 `internal/accelerator/<vendor>.go`；规范 `ChipKey`（`v1~<vendor>~<b64url>~<cc>~<arch>`）用于持久化与 `?chip=` 链接，并规定 `legacyChipTuple` 退场条件；`GET /api/v1/inference-templates/chips/resolve` 仅作只读规划，校验规则归服务端且字段错误码在 `internal/server/messages` 声明（0067）；`chipmatch` 中未知 CC 的 NVIDIA 卡既不命中也不触发带 `gpus.cc` 条件的规则（0019）
+
+[决策原文](0140-watched-chips-and-catalog-resolution.md) · 2026-12-10
+
+**状态** 已接受，已实施
+
 ## 编号沿革
 
 说明：0012–0014 原分别与 0004、0004、0006 撞号，2026-09-03 整理时按创建顺序重新编号；历史提交信息与 MR 描述中的旧编号不再准确。原 0024（节点网络对象）同理，因与数据面 lane 的 0024 撞号，2026-09-30 改为 0030；此前引用「ADR 0024」指网络对象的文字已随之更新，`CLAUDE.md` 与 `todo.md` 中的「ADR 0024」指数据面 lane。

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chipDisplayLabel, chipKey, compactModelMetadata, predicateLabel, templateModelOperations, specDisplayName } from "../src/pages/inferenceTemplateFlat.ts";
+import { chipDisplayLabel, chipKey, compactModelMetadata, predicateLabel, reconcileWatchedChips, resolveChipURLParam, templateModelOperations, specDisplayName } from "../src/pages/inferenceTemplateFlat.ts";
 
 test("detected GPU labels prefer a concise model and show CC only for generic devices", () => {
   assert.equal(chipDisplayLabel({ vendor: "nvidia", name: "NVIDIA GeForce RTX 2080 Ti", cc: "7.5" }), "RTX 2080 Ti");
@@ -53,4 +53,37 @@ test("spec display names are the catalog's own per-locale names, never derived",
   assert.equal(specDisplayName(spec, "en"), "H20 / H200 · FP8 · 8 GPUs");
   assert.equal(specDisplayName({ ...spec, display_name_en: "" }, "en"), "H20 / H200 · FP8 · 8 卡", "falls back to the other language");
   assert.equal(specDisplayName({ name: "user-spec" }, "zh"), "user-spec", "an unnamed user spec shows its id");
+});
+
+test("reconcileWatchedChips upgrades legacy entries, deduplicates detected GPUs, and migrates legacy URL keys", () => {
+  const catalog = [{
+    key: "v1~nvidia~aDIw~9~",
+    vendor: "nvidia",
+    name: "NVIDIA H20",
+    display_name: "H20",
+    cc: 9,
+    category: "data-center",
+    architecture: "Hopper",
+  }];
+  const detected = [{
+    key: "v1~nvidia~aDEwMA~9~",
+    vendor: "nvidia",
+    name: "NVIDIA H100",
+    display_name: "H100",
+    cc: "9.0",
+  }];
+  const stored = [
+    { vendor: "nvidia", name: "NVIDIA H100", cc: "9.0" },
+    { vendor: "nvidia", name: "H20", cc: "9.0" },
+    { vendor: "nvidia", name: "H800D", cc: "9", source: "custom" as const },
+  ];
+  const { watched, keyMigrations } = reconcileWatchedChips(stored, catalog, detected);
+  assert.equal(watched.length, 2);
+  assert.equal(watched[0].key, "v1~nvidia~aDIw~9~");
+  assert.equal(watched[1].name, "H800D");
+  assert.equal(keyMigrations["nvidia\u0000H20\u00009.0\u0000"], "v1~nvidia~aDIw~9~");
+  assert.equal(keyMigrations["nvidia\u0000NVIDIA H100\u00009.0\u0000"], "v1~nvidia~aDEwMA~9~");
+
+  const resolved = resolveChipURLParam("nvidia\u0000NVIDIA H100\u00009.0\u0000", [...watched, ...detected]);
+  assert.equal(resolved?.key, "v1~nvidia~aDEwMA~9~");
 });

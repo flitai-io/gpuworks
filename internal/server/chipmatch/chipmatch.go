@@ -171,8 +171,13 @@ func Evaluate(gpu GPU, predicate Predicate) Verdict {
 	}
 	specificity, width := 0, math.Inf(1)
 	if gpu.Vendor == "nvidia" {
-		if cc.kind != ccNone && !cc.matches(gpu.CC) {
-			return Verdict{Reason: cc.mismatchReason(gpu.CC)}
+		if cc.kind != ccNone {
+			if math.IsNaN(gpu.CC) || math.IsInf(gpu.CC, 0) || gpu.CC <= 0 {
+				return Verdict{Reason: "compute capability unknown"}
+			}
+			if !cc.matches(gpu.CC) {
+				return Verdict{Reason: cc.mismatchReason(gpu.CC)}
+			}
 		}
 		specificity, width = cc.specificity()
 	}

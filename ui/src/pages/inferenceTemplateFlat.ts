@@ -1,4 +1,4 @@
-import type { DetectedTemplateChip, GPUPredicate, InferenceSpec, InferenceTemplate } from "../api";
+import type { DetectedTemplateChip, GPUPredicate, InferenceSpec, InferenceTemplate, InferenceTemplateChip } from "../api";
 import type { OperationType } from "../inferenceApi";
 import { operationTypesOf } from "../modelInference";
 
@@ -45,17 +45,31 @@ export function compactModelMetadata(model: InferenceTemplate) {
   return [compactParameterCount(model.parameter_count), compactArchitecture(model.architecture), model.context_length ? `${model.context_length.toLocaleString()} ctx` : ""].filter(Boolean).join(" · ");
 }
 
+function normalizeCCValue(cc?: string | number): string {
+  if (cc == null || cc === "") return "";
+  const num = Number(cc);
+  return Number.isFinite(num) && num > 0 ? String(num) : String(cc).trim();
+}
+
 export function chipKey(chip: DetectedTemplateChip): string {
+  if (chip.key) return chip.key;
   return [chip.vendor.trim().toLowerCase(), chip.name.trim(), chip.cc || "", chip.arch_id?.trim().toLowerCase() || ""].join("\u0000");
 }
 
-export function chipDisplayLabel(chip: Pick<DetectedTemplateChip, "vendor" | "name" | "cc" | "arch_id">): string {
+// Prefers server-supplied display_name (hardwarecatalog.DisplayName). The
+// prefix-stripping fallback only formats pre-v1 localStorage entries that lack
+// a server display_name and can be retired alongside legacyChipTuple.
+export function chipDisplayLabel(chip: Pick<DetectedTemplateChip, "vendor" | "name" | "display_name" | "cc" | "arch_id">): string {
+  if (chip.display_name?.trim()) return chip.display_name.trim();
   const rawName = chip.name.trim();
   const shortName = rawName
     .replace(/^NVIDIA\s+/i, "")
     .replace(/^(?:GeForce|Quadro|Tesla)\s+/i, "")
+    .replace(/^AMD\s+/i, "")
+    .replace(/^Huawei\s+/i, "")
     .replace(/^Ascend\s+/i, "")
     .replace(/^Hygon\s+/i, "")
+    .replace(/^Kunlunxin\s+/i, "")
     .replace(/^Apple\s+/i, "")
     .replace(/^vGPU[-_ ]*/i, "vGPU ")
     .replace(/\s+/g, " ")
@@ -64,6 +78,87 @@ export function chipDisplayLabel(chip: Pick<DetectedTemplateChip, "vendor" | "na
   const hasConcreteModel = !/^(?:v?gpu(?:\s*[-_]?[0-9]+\s*(?:g|gb|b)?)?|graphics device|3d controller|unknown|generic)$/i.test(fallbackName);
   const label = hasConcreteModel || !chip.cc ? fallbackName : `${fallbackName} · CC ${chip.cc}`;
   return chip.arch_id?.trim() ? `${label} · ${chip.arch_id.trim()}` : label;
+}
+
+export function normalizeCatalogChip(chip: InferenceTemplateChip): DetectedTemplateChip {
+  return {
+    ...(chip.key ? { key: chip.key } : {}),
+    vendor: chip.vendor,
+    name: chip.name,
+    ...(chip.display_name ? { display_name: chip.display_name } : {}),
+    cc: chip.cc == null ? undefined : String(chip.cc),
+    arch_id: chip.arch_id,
+    ...(chip.architecture ? { architecture: chip.architecture } : {}),
+  };
+}
+
+// Compatibility shim for migrating pre-v1~ NUL-delimited localStorage entries
+// and ?chip= URLs into canonical v1~ keys issued by the server. Safe to retire
+// once one release cycle has passed and no pre-v1 persisted keys remain.
+function legacyChipTuple(chip: Pick<DetectedTemplateChip, "vendor" | "name" | "cc" | "arch_id">): string {
+  const normName = chip.name.trim().replace(/^(?:NVIDIA|AMD|Huawei|Ascend|Hygon|Apple|Kunlunxin)\s+/i, "").replace(/\s+/g, " ").toLowerCase();
+  return [chip.vendor.trim().toLowerCase(), normName, normalizeCCValue(chip.cc), chip.arch_id?.trim().toLowerCase() || ""].join("\u0000");
+}
+
+/**
+ * Reconciles locally stored watched chips (v1 array or v2 object) against the
+ * latest server catalog and detected fleet GPUs, upgrading canonical keys and
+ * deduplicating cards that have since been detected on a live node.
+ */
+export function reconcileWatchedChips(
+  stored: DetectedTemplateChip[],
+  catalog: InferenceTemplateChip[],
+  detected: DetectedTemplateChip[],
+): { watched: DetectedTemplateChip[]; keyMigrations: Record<string, string> } {
+  const catalogItems = catalog.map(normalizeCatalogChip);
+  const catalogByKey = new Map(catalogItems.map((item) => [chipKey(item), item]));
+  const catalogByTuple = new Map(catalogItems.map((item) => [legacyChipTuple(item), item]));
+  const detectedKeys = new Set(detected.map(chipKey));
+  const detectedTuples = new Set(detected.map(legacyChipTuple));
+  const detectedByTuple = new Map(detected.map((item) => [legacyChipTuple(item), item]));
+
+  const watched: DetectedTemplateChip[] = [];
+  const seenKeys = new Set<string>();
+  const keyMigrations: Record<string, string> = {};
+
+  for (const raw of stored) {
+    if (!raw?.vendor || !raw?.name) continue;
+    const oldKey = chipKey(raw);
+    const tuple = legacyChipTuple(raw);
+
+    if (detectedKeys.has(oldKey) || detectedTuples.has(tuple)) {
+      const det = detectedByTuple.get(tuple);
+      if (det && chipKey(det) !== oldKey) keyMigrations[oldKey] = chipKey(det);
+      continue;
+    }
+
+    const catHit = catalogByKey.get(oldKey) ?? catalogByTuple.get(tuple);
+    const resolved: DetectedTemplateChip = catHit
+      ? { ...catHit }
+      : { ...raw, source: raw.source ?? "custom" };
+    const nextKey = chipKey(resolved);
+    if (nextKey !== oldKey) keyMigrations[oldKey] = nextKey;
+    if (seenKeys.has(nextKey)) continue;
+    seenKeys.add(nextKey);
+    watched.push(resolved);
+  }
+  return { watched, keyMigrations };
+}
+
+/**
+ * Maps a URL ?chip= parameter (either canonical v1~ key or legacy NUL-delimited
+ * format) onto an entry present in the active chip list.
+ */
+export function resolveChipURLParam(param: string, chips: DetectedTemplateChip[]): DetectedTemplateChip | undefined {
+  if (!param) return undefined;
+  const direct = chips.find((chip) => chipKey(chip) === param);
+  if (direct) return direct;
+  if (param.includes("\u0000")) {
+    const [vendor = "", name = "", cc = "", arch_id = ""] = param.split("\u0000");
+    const targetTuple = legacyChipTuple({ vendor, name, cc, arch_id });
+    return chips.find((chip) => legacyChipTuple(chip) === targetTuple);
+  }
+  return undefined;
 }
 
 export interface EditError { message: string; line?: number }

@@ -139,3 +139,30 @@ func VendorBrand(vendor string) string {
 	spec, _ := vendorSpecOf(vendor)
 	return spec.brand
 }
+
+// TemplateMatchField returns the extra hardware fact ("cc", "arch_id", or "")
+// that inference-template predicates inspect for this vendor beyond vendor and
+// model name.
+func TemplateMatchField(vendor string) string {
+	spec, _ := vendorSpecOf(vendor)
+	return spec.templateMatchField
+}
+
+// SuggestVendorByModelName returns a canonical vendor when name clearly names a
+// vendor or one of its product lines. Unlike InferVendor, it returns "" rather
+// than defaulting to NVIDIA when nothing matches.
+func SuggestVendorByModelName(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return ""
+	}
+	if canonical := NormalizeVendor(trimmed); canonical != "" {
+		return canonical
+	}
+	for _, spec := range vendorsByPrecedence {
+		if spec.modelNameHint != nil && spec.modelNameHint(trimmed) {
+			return spec.id
+		}
+	}
+	return ""
+}

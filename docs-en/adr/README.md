@@ -1090,6 +1090,14 @@ A callable template may declare its own interfaces in `api.routes` (`name`/`path
 
 **Status** Accepted
 
+## ADR 0140
+
+Watched-chip catalog resolution, server-owned validation, and unknown-CC matching semantics: built-in seed `gpus` predicates stay untouched while short names and aliases resolve in the static hardware catalog (upholding 0009 decisions 10–11); vendor model-name hints and extra matching dimensions live solely in `internal/accelerator/<vendor>.go`; canonical `ChipKey` (`v1~<vendor>~<b64url>~<cc>~<arch>`) serves persisted state and `?chip=` links with an explicit retirement condition for `legacyChipTuple`; `GET /api/v1/inference-templates/chips/resolve` is read-only planning only, with server-owned validation and field error constants in `internal/server/messages` (0067); unknown-CC NVIDIA cards in `chipmatch` neither match nor trigger CC-bounded predicates (0019)
+
+[Decision record](0140-watched-chips-and-catalog-resolution.md) · 2026-12-10
+
+**Status** Accepted, implemented
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1367,5 +1375,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 2d64607be55a08e40aeca502d6044bd686a283dfb545c9b5b49d5b30688cf24c ## ADR 0139 -->
+
+<!-- translation-source-sha256: 7631d8eba4e3d9f165c5cc812a267d27b1b900b1a7280213b9ee0620bb2c29b3 ## ADR 0140 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

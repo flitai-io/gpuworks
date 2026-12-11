@@ -20,7 +20,7 @@ import PageHeader from "../components/PageHeader";
 import { TemplateCatalogTable } from "./inferenceTemplates/TemplateCatalogTable";
 import { TemplateHardwareFilters } from "./inferenceTemplates/TemplateHardwareFilters";
 import { TemplateChipPicker } from "./inferenceTemplates/TemplateChipPicker";
-import { chipDisplayLabel, chipKey } from "./inferenceTemplateFlat.ts";
+import { chipDisplayLabel, chipKey, reconcileWatchedChips, resolveChipURLParam } from "./inferenceTemplateFlat.ts";
 import { operationLabelKey, operationTypes } from "../modelInference";
 import type { OperationType } from "../inferenceApi";
 import { modelOrganizationColor, modelOrganizationIcon, modelOrganizationKey, modelOrganizationName } from "./inferenceTemplatePresentation.ts";
@@ -28,10 +28,19 @@ import { modelOrganizationColor, modelOrganizationIcon, modelOrganizationKey, mo
 const hypotheticalKey = "gpuworks.inferenceTemplates.hypotheticalChips";
 const pageSize = 200;
 
+function saveHypotheticalChips(chips: DetectedTemplateChip[]) {
+  try {
+    localStorage.setItem(hypotheticalKey, JSON.stringify(chips));
+  } catch {
+    // Ignore storage quota or private-mode errors so catalog browsing never breaks.
+  }
+}
+
 export function loadHypotheticalChips(): DetectedTemplateChip[] {
   try {
-    const value = JSON.parse(localStorage.getItem(hypotheticalKey) || "[]") as DetectedTemplateChip[];
-    return Array.isArray(value) ? value.filter((item) => item?.vendor && item?.name) : [];
+    const parsed = JSON.parse(localStorage.getItem(hypotheticalKey) || "[]") as DetectedTemplateChip[] | { items?: DetectedTemplateChip[] };
+    const value = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+    return value.filter((item) => item?.vendor && item?.name);
   } catch {
     return [];
   }
@@ -75,6 +84,9 @@ export default function InferenceTemplatesPage() {
   const [chips, setChips] = useState<DetectedTemplateChip[]>([]);
   const [catalogChips, setCatalogChips] = useState<InferenceTemplateChip[]>([]);
   const [selectedChip, setSelectedChip] = useState(() => urlSearch.get("chip") || "");
+  const selectedChipRef = useRef(selectedChip);
+  selectedChipRef.current = selectedChip;
+  const [sharedChipMissing, setSharedChipMissing] = useState(false);
   const [addingChip, setAddingChip] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [importWarnings, setImportWarnings] = useState<InferenceTemplateIssue[]>([]);
@@ -96,9 +108,29 @@ export default function InferenceTemplatesPage() {
       const [catalog, detected, available] = await Promise.all([loadAllInferenceTemplates(), api.detectedInferenceTemplateChips(), api.inferenceTemplateChips()]);
       setModels(catalog);
       setCatalogChips(available.items);
-      setDetectedKeys(new Set(detected.items.map(chipKey)));
-      const unique = new Map([...loadHypotheticalChips(), ...detected.items].map((chip) => [chipKey(chip), chip]));
-      setChips([...unique.values()]);
+      const nextDetectedKeys = new Set(detected.items.map(chipKey));
+      setDetectedKeys(nextDetectedKeys);
+      const stored = loadHypotheticalChips();
+      const { watched, keyMigrations } = reconcileWatchedChips(stored, available.items, detected.items);
+      if (Object.keys(keyMigrations).length > 0 || watched.length !== stored.length) {
+        saveHypotheticalChips(watched);
+      }
+      const combined = [...watched, ...detected.items];
+      const unique = new Map(combined.map((chip) => [chipKey(chip), chip]));
+      const nextChips = [...unique.values()];
+      setChips(nextChips);
+      const currentSelected = selectedChipRef.current;
+      if (currentSelected) {
+        const migrated = keyMigrations[currentSelected] ?? currentSelected;
+        const matched = resolveChipURLParam(migrated, nextChips);
+        if (matched) {
+          setSharedChipMissing(false);
+          setSelectedChip(chipKey(matched));
+        } else {
+          setSharedChipMissing(true);
+          setSelectedChip("");
+        }
+      }
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -165,12 +197,28 @@ export default function InferenceTemplatesPage() {
   }, [groups, activeOrganization, catalogLoading]);
 
   const activeGroup = groups.find((group) => group.key === activeOrganization);
-  const applyHypothetical = (selected: DetectedTemplateChip[]) => {
+  const availableEngines = useMemo(() => {
+    const seen = new Set<string>();
+    for (const source of [models, catalogModels]) {
+      for (const model of source) {
+        for (const spec of model.specs) {
+          if (spec.engine) seen.add(spec.engine);
+        }
+      }
+    }
+    if (engine) seen.add(engine);
+    return [...seen].sort();
+  }, [models, catalogModels, engine]);
+
+  const applyHypothetical = (selected: DetectedTemplateChip[], keyMigrations?: Record<string, string>) => {
     const next = selected.filter(chip => !detectedKeys.has(chipKey(chip)));
-    localStorage.setItem(hypotheticalKey, JSON.stringify(next));
+    saveHypotheticalChips(next);
     setChips(current => [...next, ...current.filter(chip => detectedKeys.has(chipKey(chip)))]);
     const retainedKeys = new Set([...detectedKeys, ...next.map(chipKey)]);
-    setSelectedChip(current => retainedKeys.has(current) ? current : "");
+    setSelectedChip((current) => {
+      const target = (keyMigrations && keyMigrations[current]) || current;
+      return retainedKeys.has(target) ? target : "";
+    });
     setAddingChip(false);
   };
   const importCatalog = async (file: File, overwrite = false) => {
@@ -201,9 +249,10 @@ export default function InferenceTemplatesPage() {
   return <div className="resource-page inference-template-page inference-templates-page">
     <PageHeader title={t("page.title")} description={t("flat.description")} extra={<div className="flex flex-wrap items-center gap-2">
       <input ref={fileRef} aria-label={t("flat.importTemplates")} hidden type="file" accept={inferenceCatalogFileAccept} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCatalog(file); event.target.value = ""; }} />
-      <Button variant="secondary" onClick={() => setAddingChip(true)}>{t("chips.edit")}</Button>
+      <Button variant="tertiary" onClick={() => setAddingChip(true)}>{t("chips.edit")}</Button>
       <Tooltip content={t("flat.importHint")}><Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => fileRef.current?.click()}>{t("flat.importTemplates")}</Button></Tooltip>
     </div>} />
+    {sharedChipMissing && <Alert status="info" className="mb-3"><AlertTitle>{t("chips.sharedChipMissing")}</AlertTitle><AlertAction><Button variant="ghost" size="sm" onClick={() => setSharedChipMissing(false)}>{t("actions.close", { ns: "common" })}</Button></AlertAction></Alert>}
     <TemplateWarnings warnings={importWarnings} onClose={() => setImportWarnings([])} />
 
     <Accordion className="template-filter-panel" value={filtersOpen ? "filters" : ""} onValueChange={(value: string) => setFiltersOpen(value === "filters")}>
@@ -229,7 +278,7 @@ export default function InferenceTemplatesPage() {
           <div className="template-filter-row">
             <span className="template-filter-label">{t("columns.engine")}</span>
             <FilterChips label={t("columns.engine")} value={engine || "all"} onChange={(value) => setEngine(value === "all" || value === engine ? "" : value)}
-              items={[{ value: "all", label: t("filters.all") }, ...["vllm", "sglang"].map(value => ({ value, label: engineDisplayName(value) }))]} />
+              items={[{ value: "all", label: t("filters.all") }, ...availableEngines.map(value => ({ value, label: engineDisplayName(value) }))]} />
           </div>
         </AccordionContent>
       </AccordionItem>

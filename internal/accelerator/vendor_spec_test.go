@@ -33,6 +33,9 @@ func TestVendorDefinitionsAreConsistent(t *testing.T) {
 		if spec.named == nil || NormalizeVendor(strings.ToUpper(spec.id)) != spec.id {
 			t.Errorf("%s is not named by its own id", spec.id)
 		}
+		if spec.templateMatchField != "" && spec.templateMatchField != "cc" && spec.templateMatchField != "arch_id" {
+			t.Errorf("%s declares unknown templateMatchField %q", spec.id, spec.templateMatchField)
+		}
 
 		if firstNotIn(spec.runtimes, Runtimes()) != "" || duplicate(spec.runtimes) != "" {
 			t.Errorf("%s lists a runtime that is not one of the platform's (%q) or lists one twice (%q)", spec.id, firstNotIn(spec.runtimes, Runtimes()), duplicate(spec.runtimes))
@@ -205,5 +208,37 @@ func TestADefinitionWithoutANameIsNeverTheAnswer(t *testing.T) {
 	}
 	if got := NormalizeVendor("NVIDIA"); got != VendorNVIDIA {
 		t.Fatalf("NormalizeVendor(NVIDIA) = %q behind a nameless definition", got)
+	}
+}
+
+func TestTemplateMatchFieldAndSuggestVendorByModelName(t *testing.T) {
+	if got := TemplateMatchField(VendorNVIDIA); got != "cc" {
+		t.Fatalf("TemplateMatchField(nvidia) = %q, want cc", got)
+	}
+	if got := TemplateMatchField(VendorAMD); got != "arch_id" {
+		t.Fatalf("TemplateMatchField(amd) = %q, want arch_id", got)
+	}
+	for _, vendor := range []string{VendorAscend, VendorHygon, VendorPPU, VendorKunlunxin, VendorApple, "unknown"} {
+		if got := TemplateMatchField(vendor); got != "" {
+			t.Fatalf("TemplateMatchField(%q) = %q, want empty", vendor, got)
+		}
+	}
+
+	cases := map[string]string{
+		"H800D":       VendorNVIDIA,
+		"RTX 5090":    VendorNVIDIA,
+		"MI355X":      VendorAMD,
+		"910C3":       VendorAscend,
+		"BW105":       VendorHygon,
+		"M890P":       VendorPPU,
+		"P800":        VendorKunlunxin,
+		"Apple M4":    VendorApple,
+		"FutureX-999": "",
+		"":            "",
+	}
+	for input, want := range cases {
+		if got := SuggestVendorByModelName(input); got != want {
+			t.Errorf("SuggestVendorByModelName(%q) = %q, want %q", input, got, want)
+		}
 	}
 }

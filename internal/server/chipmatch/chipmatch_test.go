@@ -164,3 +164,18 @@ func TestDecodePredicateAndUnsupportedKeepArchID(t *testing.T) {
 		t.Fatalf("different-arch unsupported rule vetoed gfx1151: %+v", selection)
 	}
 }
+
+func TestUnknownNVIDIACCMatchesNeitherOpenUpperNorUnsupportedRule(t *testing.T) {
+	unknown := GPU{Name: "NVIDIA H800D", Vendor: "nvidia", CC: 0}
+	for _, expr := range []string{"<8.9", ">=7.0", "7.5..8.9", "9.0"} {
+		if got := Evaluate(unknown, Predicate{Vendor: "nvidia", CC: expr}); got.Matched {
+			t.Fatalf("unknown CC must not match cc=%q: %+v", expr, got)
+		}
+	}
+	// A name-only spec must not be falsely vetoed by an unsupported rule that requires cc < 8.9.
+	unsupported := []Unsupported{{GPUs: Predicate{Vendor: "nvidia", CC: "<8.9"}, Quantization: "fp8", Reason: "FP8 requires Ada or newer"}}
+	selection := Select(unknown, []Spec{{Name: "h800d-fp8", Quantization: "fp8", GPUs: Predicate{Vendor: "nvidia", Name: `H800D`}}}, unsupported)
+	if !selection.Matched || selection.SpecIndex != 0 {
+		t.Fatalf("unknown CC must not trigger cc < 8.9 unsupported veto: %+v", selection)
+	}
+}
