@@ -170,6 +170,29 @@ func TestEditStoresThePrioritySwitchItStates(t *testing.T) {
 	}
 }
 
+func TestLegacyPriorityDraftFollowsChangedNodeRequirement(t *testing.T) {
+	h, st := automaticPlacementFixture(t)
+	dep := editableDeployment(t, h, automaticPlacementModel(t, st))
+	vendorNode(t, st, "new-ascend", "ascend", "cann", "910B4", 1, "192.0.2.73")
+	// Restore the old deployment's requirements, which did not record a vendor.
+	reqs := nodelabel.Requirements{nodelabel.KeyNode: {"auto-big"}}
+	if err := st.SetDeploymentRequirements(dep.ID, reqs, store.PlacementSpread); err != nil {
+		t.Fatal(err)
+	}
+	status, answer := putRequirements(t, h, dep.ID, `{"node_requirements":{"gpuworks.ai/node":["new-ascend"]}}`)
+	if status != http.StatusOK {
+		t.Fatalf("changing the node requirement = %d %s", status, answer)
+	}
+	draft, _ := getDraft(t, h, dep.ID)
+	if draft.Deployment.NodeUUID != "new-ascend" || draft.Deployment.PriorityScheduling == nil || *draft.Deployment.PriorityScheduling {
+		t.Fatal("the draft must show priority off for the newly pinned Ascend node")
+	}
+	status, answer = putEdit(t, h, dep.ID, map[string]any{"deployment": draft.Deployment, "base_revision": draft.Revision}, true)
+	if status != http.StatusOK {
+		t.Fatalf("preview of the unchanged draft = %d %s", status, answer)
+	}
+}
+
 func TestLegacyAscendDraftUsesItsNodesPriorityEligibility(t *testing.T) {
 	h, st, id := ascendSleepingFixture(t, "legacy_priority_vendor")
 	reqs, err := st.DeploymentRequirements(id)
