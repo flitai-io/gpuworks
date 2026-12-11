@@ -595,5 +595,5 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		r.Handle("/*", d.UIHandler)
 	}
 	a.mux = r
-	return builtRouter{Mux: r, a: a}
+	return r
 }
