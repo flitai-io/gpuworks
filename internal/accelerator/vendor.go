@@ -13,6 +13,7 @@ const (
 	VendorHygon     = "hygon"
 	VendorApple     = "apple"
 	VendorKunlunxin = "kunlunxin"
+	VendorMetaX     = "metax"
 	VendorIluvatar  = "iluvatar"
 )
 
