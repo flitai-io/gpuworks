@@ -136,7 +136,8 @@ test("the toolbar offers what the instance's actions allow: run, new tab, the me
   serve(running());
   mount("/apps/instances/inst-1");
   const bar = await toolbar();
-  assert.ok(within(bar).getByRole("button", { name: j.jobs.runMenu }));
+  // The jobs come with the catalog, which may answer after the instance.
+  assert.ok(await within(bar).findByRole("button", { name: j.jobs.runMenu }));
   assert.ok(within(bar).getByRole("button", { name: a.instancePage.newTab }));
   const menu = await openMenu(within(bar).getByRole("button", { name: a.instancePage.more }));
   const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);

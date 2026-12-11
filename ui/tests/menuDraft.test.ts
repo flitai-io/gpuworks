@@ -18,19 +18,20 @@ test("an untouched draft saves nothing but its revision", () => {
 
 test("reordering a group gives each of its entries a place, and nothing else", () => {
   const draft = moveItemBy(draftOf(editor), "monitor", 1);
-  assert.deepEqual(ids(draft, "observability"), ["scheduling", "monitor", "analytics"]);
+  assert.deepEqual(ids(draft, "observability"), ["scheduling", "monitor", "analytics", "task_center"]);
   const save = toSave(draft, editor);
   assert.deepEqual(save.groups, []);
   assert.deepEqual(save.items, [
     { id: "scheduling", label: { en: "", zh: "" }, position: 0 },
     { id: "monitor", label: { en: "", zh: "" }, position: 1 },
     { id: "analytics", label: { en: "", zh: "" }, position: 2 },
+    { id: "task_center", label: { en: "", zh: "" }, position: 3 },
   ]);
   // Moving back is the default again.
   assert.deepEqual(toSave(moveItemBy(draft, "monitor", -1), editor).items, []);
   // At an end it stays.
   assert.equal(moveItemBy(draft, "scheduling", -1), draft);
-  assert.equal(moveItemBy(draft, "analytics", 1), draft);
+  assert.equal(moveItemBy(draft, "task_center", 1), draft);
 });
 
 test("moving an entry to another group names the group and places that group's entries; the group it left keeps its order", () => {
@@ -83,7 +84,7 @@ test("custom groups and entries carry everything the server needs, and leave cle
   const save = toSave(draft, editor);
   assert.equal(save.landing, "custom.off001");
   // A custom group at the end keeps the built-in ones in their default places.
-  assert.deepEqual(save.groups, [{ id: "custom.mine01", label: { en: "Mine", zh: "" }, custom: true, position: 6 }]);
+  assert.deepEqual(save.groups, [{ id: "custom.mine01", label: { en: "Mine", zh: "" }, custom: true, position: 7 }]);
   assert.deepEqual(save.items.filter((item) => item.id.startsWith("custom.") || item.id === "logs"), [
     { id: "logs", label: { en: "", zh: "" }, group: "custom.mine01", position: 0 },
     { id: "custom.wiki01", label: { en: "Wiki", zh: "" }, custom: true, icon: "link", target: { kind: "external", url: "https://wiki.example.com" }, group: "custom.mine01", position: 1 },
@@ -92,7 +93,7 @@ test("custom groups and entries carry everything the server needs, and leave cle
   // Moved to the top, every group gets its place.
   const top = moveGroupTo(draft, "custom.mine01", 0);
   assert.deepEqual(toSave(top, editor).groups.map((group) => [group.id, group.position]), [
-    ["custom.mine01", 0], ["overview", 1], ["observability", 2], ["compute", 3], ["models", 4], ["inference", 5], ["admin", 6],
+    ["custom.mine01", 0], ["overview", 1], ["observability", 2], ["compute", 3], ["models", 4], ["inference", 5], ["apps", 6], ["admin", 7],
   ]);
   assert.equal(moveGroupBy(top, "custom.mine01", -1), top);
   // Deleting the group deletes its custom entries, sends built-in ones home and drops the landing on them.
@@ -123,6 +124,6 @@ test("edits replay on another base: theirs stay, mine apply, ones naming what is
   ];
   const merged = toSave(replay(theirs, mine), editor);
   assert.deepEqual(merged.items.filter((item) => item.hidden).map((item) => item.id), ["gpus", "batches"]);
-  assert.deepEqual(ids(replay(theirs, mine), "observability"), ["scheduling", "monitor", "analytics"]);
+  assert.deepEqual(ids(replay(theirs, mine), "observability"), ["scheduling", "monitor", "analytics", "task_center"]);
   assert.equal(replay(theirs, []), theirs);
 });

@@ -1,5 +1,5 @@
 // A mounted app center for the catalog, my-apps, import and create tests: real
-// i18n (apps + common), the feedback host for toasts and confirmations, and a
+// i18n (apps, common and the vendor names), the feedback host for toasts and confirmations, and a
 // router with the three pages, the older /apps address and stand-ins for the
 // pages they link to, with a probe of the current address. The instance's own
 // page has its tests; here it is only where a link goes.
@@ -11,7 +11,7 @@ Object.defineProperty(dom.window.document, "hidden", { value: false, configurabl
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 
 export async function appCenterHarness(lng: "en" | "zh" = "en") {
-  const { i18n, locale } = await createI18n(["apps", "appJobs"], lng);
+  const { i18n, locale } = await createI18n(["apps", "appJobs", "vendor"], lng);
   const rtl = await import("@testing-library/react");
   const userEvent = (await import("@testing-library/user-event")).default;
   const { FeedbackHost, message } = await import("../../src/ui-kit/feedback/index.tsx");
@@ -45,7 +45,7 @@ export async function appCenterHarness(lng: "en" | "zh" = "en") {
   }
 
   const location = () => rtl.screen.getByTestId("loc").textContent ?? "";
-  return { i18n, locale, a: locale.apps, c: locale.common, rtl, mount, location, message };
+  return { i18n, locale, a: locale.apps, c: locale.common, v: locale.vendor, rtl, mount, location, message };
 }
 
 /** Makes the screen narrow (narrow = true: below 640px) or wide for the components that ask matchMedia. */

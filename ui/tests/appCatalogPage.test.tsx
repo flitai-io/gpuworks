@@ -11,7 +11,7 @@ import { catalogEntry, instance, job, list } from "./helpers/appFixtures.ts";
 // while an instance is in progress.
 
 const closeChannels = trackMessageChannels();
-const { a, c, rtl, mount, location, message } = await appCenterHarness();
+const { a, c, v, rtl, mount, location, message } = await appCenterHarness();
 const { cleanup, screen, waitFor, within, fireEvent } = rtl;
 const { appsApi } = await import("../src/appsApi.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -234,7 +234,7 @@ test("a job shows the vendors, the least memory and the privileged badge only wh
   assert.equal(within(plain).queryByText(a.jobs.privileged), null);
   const picky = within(drawer).getByRole("region", { name: "Picky" });
   assert.ok(within(picky).getByText(fill(a.jobs.gpus_other, { count: 2 })));
-  assert.ok(within(picky).getByText(fill(a.jobs.vendors, { vendors: `${c.vendor.nvidia} / ${c.vendor.ascend}` })));
+  assert.ok(within(picky).getByText(fill(a.jobs.vendors, { vendors: `${v.nvidia} / ${v.ascend}` })));
   assert.ok(within(picky).getByText(fill(a.jobs.minMemory, { gib: 40 })));
   assert.ok(within(picky).getByText(a.jobs.privileged));
   assert.ok(within(within(drawer).getByRole("region", { name: "Cpu" })).getByText(a.jobs.cpuOnly));
