@@ -94,12 +94,15 @@ export function entryAvailability(
 
 /**
  * mergeNavGroups adds the extensions' menu groups (before administration) and
- * entries (at the end of their group) to the built-in side menu; entries of
+ * entries (at the end of their group) to the server's side menu; entries of
  * the account group are not side menu entries and are skipped. An entry the
  * server hides, or whose availability is not known yet, or an admin-only one
  * when isAdmin is false, is left out; a locked one stays, marked locked; a
- * group left empty is dropped. With no extension side menu entries it returns
- * base itself.
+ * group left empty is dropped. An entry the server's menu already holds (the
+ * same path, declared server-side so administrators can place it) is the
+ * server's, and an entry whose group the administrator removed from this
+ * viewer's menu is left out with it. With no extension side menu entries it
+ * returns base itself.
  */
 export function mergeNavGroups(
   base: readonly NavGroup[],
@@ -110,7 +113,7 @@ export function mergeNavGroups(
   const sideEntries = (extension: ConsoleExtension) => (extension.navItems ?? []).filter((entry) => entry.group !== ACCOUNT_GROUP);
   if (!extensions.some((extension) => sideEntries(extension).length || extension.navGroups?.length)) return base;
   const groups = base.map((group) => ({ ...group, items: [...group.items] }));
-  const builtInKeys = new Set(base.flatMap((group) => group.items.map((item) => item.key)));
+  const serverKeys = new Set(base.flatMap((group) => group.items.map((item) => item.key)));
   const added = new Set<string>();
   const adminAt = groups.findIndex((group) => group.id === "admin");
   const newGroups: NavGroup[] = [];
@@ -124,10 +127,10 @@ export function mergeNavGroups(
   groups.splice(adminAt < 0 ? groups.length : adminAt, 0, ...newGroups);
   for (const extension of extensions) {
     for (const entry of sideEntries(extension)) {
-      if (builtInKeys.has(entry.key)) throw new Error(`console extension ${extension.id}: menu entry ${entry.key} is built in`);
-      const group = groups.find((candidate) => candidate.id === entry.group);
-      if (!group) throw new Error(`console extension ${extension.id}: menu entry ${entry.key} names unknown group ${entry.group}`);
       if (entry.icon === undefined) throw new Error(`console extension ${extension.id}: menu entry ${entry.key} needs an icon in the side menu`);
+      if (serverKeys.has(entry.key)) continue;
+      const group = groups.find((candidate) => candidate.id === entry.group);
+      if (!group) continue;
       const availability = entryAvailability(entry, availabilityOf, isAdmin);
       if (absent(availability)) continue;
       const item: NavItem = { key: entry.key, icon: entry.icon, labelKey: entry.labelKey };

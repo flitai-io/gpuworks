@@ -2241,7 +2241,11 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | POST | `/api/v1/experience/password` | 为运行中的体验环境生成新密码，旧密码的会话随即失效；未运行时 409 `EXPERIENCE_FAILED`，集群上 409 `EXPERIENCE_CLUSTER_MEMBER` | JWT(admin) |
 | GET | `/api/v1/notices` | 页头通知铃铛 `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`：发布方签名发布的、适用于本安装的通知（`kind` 为 `security` / `release` / `event`，`title`/`body` 按语言给出纯文本）；按紧急程度、再按时间排序，`read` 与 `unread` 按调用者计算 | JWT |
 | POST | `/api/v1/notices/read` | 把通知标为已读 `{"ids": [...]}`（1–128 个，每个 ≤64 字节，否则 400 `NOTICE_IDS_INVALID`）；只记调用者自己的已读，重复标记无副作用，204 | JWT |
-| GET | `/api/v1/console/manifest` | 控制台外壳在自身页面之外显示的内容 `{edition, features, nav, banners, actions}`，全部由 server 决定，控制台只负责渲染，见[控制台清单与扩展路由](#控制台清单与扩展路由)。社区版服务端返回 `{"edition":"community","features":[],"nav":[],"banners":[],"actions":[...]}`，`actions` 是调用方的角色上限 | JWT |
+| GET | `/api/v1/console/manifest` | 控制台外壳在自身页面之外显示的内容 `{edition, features, nav, banners, actions, menu}`，全部由 server 决定，控制台只负责渲染，见[控制台清单与扩展路由](#控制台清单与扩展路由)。社区版服务端返回 `{"edition":"community","features":[],"nav":[],"banners":[],"actions":[...],"menu":{…}}`，`actions` 是调用方的角色上限，`menu` 是调用者看到的侧边菜单（[控制台菜单](#控制台菜单)） | JWT |
+| GET | `/api/v1/console/menu` | 菜单管理的可编辑模型 `{revision, updated_by?, updated_at?, landing, default_landing, roles, icons, groups, defaults, limits}`：`groups` 是当前布局（含隐藏的分组与条目，按菜单顺序），`defaults` 是不做任何定制时的布局，见[控制台菜单](#控制台菜单) | JWT(admin) |
+| PUT | `/api/v1/console/menu` | 保存菜单定制 `{revision, landing, groups, items}`，在一个事务里整体替换已保存的定制，返回新的可编辑模型；只需列出与默认不同的部分。`revision` 不是当前版本时 409 `MENU_REVISION_CONFLICT`（`params.revision` 为当前版本）；校验失败 400，码为 `MENU_*`，`params.id` 为条目、`params.field` 为出错字段 | JWT(admin) |
+| POST | `/api/v1/console/menu/preview` | 与保存相同的请求体，按保存的规则校验并解析，返回每个角色会看到的菜单 `{roles: [{role, menu}]}`，不保存任何东西 | JWT(admin) |
+| POST | `/api/v1/console/menu/reset` | `{revision}`：删除全部定制（含已卸载扩展留下的条目定制），菜单回到默认，返回新的可编辑模型；版本不符时 409 `MENU_REVISION_CONFLICT` | JWT(admin) |
 | GET | `/api/v1/updates/server/versions` | 传入当前保存的 `channel`，返回已验证的服务端版本、当前主机平台、各版本的 Git 提交号（如有）、包摘要与不可安装原因。清单按发布顺序排列，同渠道与跨渠道都只保留当前版本和更新的构建，当前构建不是该渠道发布的版本（`server.unpublished_build`）时列出渠道的全部版本；`latest` 标识渠道索引的最新构建。所选版本缺少本机数据库已执行的迁移时带 `downgrades_schema: true`（索引带完整迁移列表时逐个比对；只带最大迁移编号的旧索引按编号更小判断），见[服务端升级限制](#服务端升级限制)。`reason` 是不可安装原因：`installed`（当前版本）、`arch`（没有本平台的包）、`data`（本机数据需要更新的版本，安装会被 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝）。 | JWT(admin) |
 | GET | `/api/v1/updates/server/result` | 传入本次升级的 `attempt` 或已接受响应的 `backup`，核对下载、等待重启、失败或已确认回滚。无匹配证据时返回 `unknown`。 | JWT(admin) |
 | POST | `/api/v1/updates/server` | 可传入 `{channel,version,sha256,attempt}` 精确选择包。无选择时沿用渠道最新版本。下载发布包，备份并替换服务端后重启；接受返回 202 `{from,to,backup}`，下一次启动确认或回滚；见[服务端升级限制](#服务端升级限制) | JWT(admin) |
@@ -2816,6 +2820,10 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | `benchmarks.read` | 租户 | 成员 |
 | GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | 租户 | 成员 |
 | PATCH | `/api/v1/branding` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/console/menu` | `settings.manage` | 平台 | 管理员 |
+| PUT | `/api/v1/console/menu` | `settings.manage` | 平台 | 管理员 |
+| POST | `/api/v1/console/menu/preview` | `settings.manage` | 平台 | 管理员 |
+| POST | `/api/v1/console/menu/reset` | `settings.manage` | 平台 | 管理员 |
 | GET | `/api/v1/dashboard/attention` | `fleet.read` | 平台 | 成员 |
 | GET | `/api/v1/dashboard/summary` | `fleet.read` | 平台 | 成员 |
 | GET | `/api/v1/data-retention` | `settings.read` | 平台 | 成员 |
@@ -3239,8 +3247,23 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | `edition` | 构建名称，仅用于展示 |
 | `features[]` | 已声明功能（编译模块声明的与当前已安装插件包声明的合在一起，安装或卸载插件后立即变化）的当前可用性，按 `key` 排序：`{key, access, presentation, link?, message?, limits}`。`access` 为 `full` / `read_only` / `locked` / `hidden`；`presentation` 为 `promote`（不可用时显示为锁定并给出 `link`）或 `hidden`（不可用时完全隐藏，此时锁定按 `hidden` 返回）；`message` 是说明当前可用性的产品消息 `{code, params?, message}`；`limits` 为 `[{dim, max}]`，`max` 为 `null` 表示不限 |
 | `nav[]` | 扩展加入控制台菜单的入口 `{id, group, label_key, icon?, route, feature?}`；所属功能为 `hidden` 的入口不返回；默认租户之外的调用方为空 |
-| `actions[]` | 调用方此刻能做的核心[动作](#路由的动作)，按词汇的顺序：它的角色上限减去扩展推的动作收紧；平台管理员的是全部动作。供控制台隐藏不能做的入口而不另写规则，控制台今天还没有读它 |
+| `actions[]` | 调用方此刻能做的核心[动作](#路由的动作)，按词汇的顺序：它的角色上限减去扩展推的动作收紧；平台管理员的是全部动作 |
+| `menu` | 调用者看到的侧边菜单，已按 `actions` 去掉调用方不能读的页面，见[控制台菜单](#控制台菜单) |
 | `banners[]` | 显示在每个页面顶部的通知 `{id, severity, message, link?, ack_key?}`，`severity` 为 `info` / `warning` / `danger`（其他值按 `info` 返回），`message` 为产品消息 `{code, params?, message}`；带 `ack_key` 的通知可以由用户确认，控制台按用户记住确认过的键、不再显示带同一个键的通知，来源换了键就重新显示（`ack_key` 为字母、数字与 `._:-`，至多 128 个字符，不符合的不返回） |
+
+### 控制台菜单
+
+侧边菜单由 server 解析（[ADR 0111](../adr/0111-console-menu-management.md)）：内置条目、已安装扩展的条目与管理员的定制，按调用者的角色和功能可用性过滤后，作为清单的 `menu` 下发。控制台按顺序渲染，不做判断。
+
+- 按动作过滤：每个内置条目声明它的页面读取所用的[动作](#路由的动作)（任一即可，例如「API 令牌」是 `apikeys.read` 或 `platform_tokens.manage`），「租户」条目要 `tenants.manage`；清单的 `actions` 里一个都没有的条目不下发，分组被滤空时一并去掉，`landing` 在过滤后的菜单上重新选：管理员选的首页调用者能用时用它，否则能读仪表盘时是 `/dashboard`，否则是第一个不属于扩展的控制台页面。打开控制台页面的自定义条目按该页面所属内置条目的动作过滤，外部地址不过滤；默认租户之外的调用方看不到扩展的条目（同 `nav`）。例如非默认租户的管理员只看到模型、推理模板、镜像、推理服务、批量任务、评测与 API 令牌，首页是 `/models`。管理员始终保留的「设置」同样要 `settings.read`。
+- 编辑接口（读取、预览、保存、重置）的动作都是 `settings.manage`。预览按角色解析，不按动作过滤。
+
+- `menu`：`{revision, landing, groups: [{id, label_key?, label?, items: [{id, source, label_key?, label?, icon, target, also?, locked?}]}]}`。`landing` 是 `/` 打开的控制台路径；`source` 为 `builtin`、`contributed`（扩展的条目，id 为 `ext:<扩展>:<条目>`）或 `custom`；`target` 为 `{kind:"internal", path}`（控制台页面）或 `{kind:"external", url}`（在新标签页打开）；`label` 为管理员起的名字 `{en, zh}`，某个语言为空时用 `label_key` 的默认名，自定义条目用另一语言的名字；`icon` 是 server 的图标集里的名字。
+- 稳定 id：内置分组 `overview`、`observability`、`compute`、`models`、`inference`、`admin`；内置条目为 lower_snake（`dashboard`、`nodes`、`api_keys`、`settings` 等）；自定义分组与条目为 `custom.` 加 4–32 个小写字母或数字，由控制台生成。
+- 保存体 `groups[]` 为 `{id, custom?, position?, hidden?, label}`，`items[]` 为 `{id, custom?, group?, position?, hidden?, label, roles?, icon?, target?}`：没有 `position` 的保持默认位置，没有 `group` 的留在默认分组，没有 `roles` 的对规则允许的所有角色可见；`icon` 与 `target` 只属于自定义条目。只能缩小可见范围：`roles` 含规则不允许的角色时 400 `MENU_ROLE_NOT_ALLOWED`。
+- 管理员始终保留「设置」：隐藏它、把它从管理员可见范围去掉或隐藏它所在的分组时 400 `MENU_SETTINGS_REQUIRED`。
+- 外部地址只接受绝对的 `http`/`https`（400 `MENU_TARGET_URL_INVALID`）；内部路径必须是控制台页面或已安装扩展的条目页面（400 `MENU_TARGET_PATH_UNKNOWN`）。
+- 已卸载扩展的条目定制保留但不生效，保存时不动它，重置时删除。
 
 ### GPU 容量是否已知
 

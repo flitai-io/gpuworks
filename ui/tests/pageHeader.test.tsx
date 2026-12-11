@@ -27,6 +27,16 @@ const { MemoryRouter, Link } = await import("react-router-dom");
 const { cleanup, render, screen, within } = await import("@testing-library/react");
 const { default: PageHeader } = await import("../src/components/PageHeader.tsx");
 const { selectedNavKey } = await import("../src/navigation.tsx");
+const { navGroupsFromMenu } = await import("../src/app/menu/consoleMenu.ts");
+const { consoleManifestApi } = await import("../src/consoleManifest.ts");
+const { loadConsoleManifest } = await import("../src/extensions/featureAccess.ts");
+const { manifestWithMenu, consoleMenu } = await import("./helpers/consoleMenu.ts");
+
+// The breadcrumb names the section the server's menu files a page under; the
+// shell reads the menu once, and the header reads that answer.
+consoleManifestApi.manifest = async () => manifestWithMenu();
+assert.equal(await loadConsoleManifest(), true);
+const navGroups = navGroupsFromMenu(consoleMenu());
 
 afterEach(() => cleanup());
 
@@ -64,13 +74,13 @@ test("a page below a menu page names the section and its parents, whatever its t
 });
 
 test("a nested route selects the menu item key, not the first path segment", () => {
-  assert.equal(selectedNavKey("/playground/chat"), "/playground/chat");
-  assert.equal(selectedNavKey("/playground/audio"), "/playground/chat");
-  assert.equal(selectedNavKey("/playground"), "/playground/chat");
-  assert.equal(selectedNavKey("/nodes"), "/nodes");
-  assert.equal(selectedNavKey("/deploy"), "/deployments");
-  assert.equal(selectedNavKey("/deployments/3"), "/deployments");
-  assert.equal(selectedNavKey("/"), "/dashboard");
+  assert.equal(selectedNavKey("/playground/chat", navGroups), "/playground/chat");
+  assert.equal(selectedNavKey("/playground/audio", navGroups), "/playground/chat");
+  assert.equal(selectedNavKey("/playground", navGroups), "/playground/chat");
+  assert.equal(selectedNavKey("/nodes", navGroups), "/nodes");
+  assert.equal(selectedNavKey("/deploy", navGroups), "/deployments");
+  assert.equal(selectedNavKey("/deployments/3", navGroups), "/deployments");
+  assert.equal(selectedNavKey("/", navGroups), "/dashboard");
 });
 
 test("actions sit beside the title and page controls in their own row below", () => {

@@ -1,10 +1,12 @@
-import { Fragment } from "react";
+import { Fragment, useMemo } from "react";
 import { PageHeader as ZeronPageHeader, PageHeaderContent, PageTitle, PageDescription, PageActions } from "./ui/page-layout";
 import { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbSeparator, BreadcrumbPage } from "./ui/breadcrumb";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
-import { sectionLabelKey } from "../navigation";
+import { sectionGroup } from "../navigation";
+import { menuLabel, navGroupsFromMenu } from "../app/menu/consoleMenu";
+import { useLoadedConsoleMenu } from "../extensions/featureAccess";
 
 /**
  * PageHeader is the title block every page starts with. Pages reached from
@@ -36,12 +38,15 @@ export default function PageHeader({
   breadcrumbTitle?: ReactNode;
   className?: string;
 }) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const location = useLocation();
-  // The menu entry decides. Comparing this title to the section text would
-  // follow whichever translation happens to match.
-  const sectionKey = sectionLabelKey(location.pathname);
-  const section = sectionKey ? t(sectionKey) : undefined;
+  const menu = useLoadedConsoleMenu();
+  const groups = useMemo(() => navGroupsFromMenu(menu), [menu]);
+  // The menu entry decides, as the administrator named it. Comparing this
+  // title to the section text would follow whichever translation happens to
+  // match.
+  const group = sectionGroup(location.pathname, groups);
+  const section = group ? menuLabel((key) => t(key), i18n.resolvedLanguage ?? i18n.language ?? "en", group) : undefined;
   const trail = parents?.length ? [section, ...parents].filter((item) => item !== undefined) : [];
   return (
     <div className={`page-header${className ? ` ${className}` : ""}`}>

@@ -1,9 +1,10 @@
-import { useMemo, type ComponentType, type ReactNode } from "react";
+import { useEffect, useMemo, type ComponentType, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Spinner } from "../ui-kit/Spinner";
-import { navGroups, navGroupsFor, nonEmptyNavGroups, type NavGroup } from "../navigation";
+import type { NavGroup } from "../navigation";
+import { cachedMenu, navGroupsFromMenu, rememberMenu } from "../app/menu/consoleMenu";
 import { useSessionUser } from "../components/sessionUser";
-import { useConsoleActions, useFeatureResolver, type Availability } from "./featureAccess";
+import { useFeatureResolver, useManifestMenu, type Availability } from "./featureAccess";
 import { accountMenuItems, consoleExtensions, entryAvailability, extensionHeaderItems, mergeNavGroups, needsManifest, type AccountMenuEntry } from "./index";
 import { LockedFeature } from "./LockedFeature";
 import type { ExtensionRoute, LockedSlotProps, SlotProps } from "./types";
@@ -77,13 +78,44 @@ export function ExtensionHeaderItems() {
   );
 }
 
-/** useConsoleNavGroups is the side menu: the built-in groups merged with the extensions' entries. */
-export function useConsoleNavGroups(): readonly NavGroup[] {
+/**
+ * SideMenu is the side menu as the shell renders it. status is "ready" once
+ * the groups are the server's answer, or the user's last menu while it is
+ * asked again; "loading" with no groups before either exists; "failed" when
+ * the server could not be asked and nothing was remembered.
+ */
+export interface SideMenu {
+  groups: readonly NavGroup[];
+  status: "loading" | "ready" | "failed";
+  /** The console path "/" opens; absent until known. */
+  landing?: string;
+  /** Whether groups and landing are the manifest's current answer, not the remembered menu. */
+  answered: boolean;
+}
+
+/**
+ * useConsoleNavGroups is the side menu: the server's menu (from the console
+ * manifest, or the one this user saw last while it loads or when it cannot
+ * be read) with the console extensions' own entries merged in. The server
+ * has already left out what the viewer may not use (by role, and by the
+ * actions the manifest lists); nothing is filtered here.
+ */
+export function useConsoleNavGroups(): SideMenu {
   const extensions = consoleExtensions();
   const availabilityOf = useFeatureResolver(needsManifest(extensions));
   const isAdmin = useViewerIsAdmin();
-  const { manifest } = useConsoleActions();
-  return useMemo(() => nonEmptyNavGroups(mergeNavGroups(navGroupsFor(navGroups, manifest), extensions, availabilityOf, isAdmin)), [extensions, availabilityOf, isAdmin, manifest]);
+  const username = useSessionUser()?.username;
+  const { menu, status } = useManifestMenu();
+  const remembered = useMemo(() => (menu ? undefined : cachedMenu(username)), [menu, username]);
+  useEffect(() => {
+    if (menu) rememberMenu(username, menu);
+  }, [menu, username]);
+  const shown = menu ?? remembered;
+  const groups = useMemo(
+    () => mergeNavGroups(navGroupsFromMenu(shown), extensions, availabilityOf, isAdmin),
+    [shown, extensions, availabilityOf, isAdmin],
+  );
+  return { groups, status: shown ? "ready" : status === "loading" ? "loading" : "failed", landing: shown?.landing, answered: menu !== undefined };
 }
 
 /** useAccountMenuItems is the extensions' entries of the account menu, as the viewer may see them. */

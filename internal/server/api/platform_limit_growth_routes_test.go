@@ -131,6 +131,8 @@ served POST /api/v1/benchmarks/models
 served POST /api/v1/benchmarks/probe
 served POST /api/v1/benchmarks/tokenizers/import
 served POST /api/v1/benchmarks/{id}/cancel
+served POST /api/v1/console/menu/preview
+served POST /api/v1/console/menu/reset
 served POST /api/v1/deployments/preflight
 served POST /api/v1/deployments/{id}/catalog-template
 served POST /api/v1/deployments/{id}/image-sources/refresh
@@ -259,6 +261,7 @@ served PUT /*
 served PUT /api/v1/apikeys/{prefix}/priority
 served PUT /api/v1/apikeys/{prefix}/scope
 served PUT /api/v1/auth/display-name
+served PUT /api/v1/console/menu
 served PUT /api/v1/data-retention
 served PUT /api/v1/deployments/{id}/dgpu
 served PUT /api/v1/deployments/{id}/health-check

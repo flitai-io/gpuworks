@@ -85,7 +85,9 @@ const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, RouterProvider, createMemoryRouter } = await import("react-router-dom");
 const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
-const { navGroups } = await import("../src/navigation.tsx");
+const { navGroupsFromMenu } = await import("../src/app/menu/consoleMenu.ts");
+const { consoleMenu, viewerConsoleMenus } = await import("./helpers/consoleMenu.ts");
+const navGroups = navGroupsFromMenu(consoleMenu());
 const { resetBrandingForTest } = await import("../src/branding.tsx");
 // helpers/dom.ts drops a finished test's pending animation frames; Base UI's
 // process-wide frame scheduler would then wait forever for the dropped one, and
@@ -111,7 +113,13 @@ const tenantAdminActions = [...allowlistBlock.matchAll(/^\t(Action\w+):\s+true,/
 // on its line: the count is the block's own, not a floor that a line the
 // parse misses could slip under.
 const allowlistEntries = allowlistBlock.split("\n").filter((line) => /:\s+true,/.test(line)).length;
-const manifestOf = (actions: string[]) => () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions });
+// The manifest carries the viewer's actions and the menu the server resolved
+// for them (helpers/consoleMenu.ts: the server's own output, written by its
+// test), so the console renders the server's choice and decides nothing.
+const manifestOf = (actions: string[], menu = consoleMenu()) => () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions, menu });
+const { member: memberMenu, other_tenant_admin: otherTenantMenu } = viewerConsoleMenus();
+// rememberMenuOf stores menu as the last one username saw on this browser (ui/src/app/menu/consoleMenu.ts).
+const rememberMenuOf = (username: string, menu = consoleMenu()) => localStorage.setItem(`gpuworks.consoleMenu.${username}`, JSON.stringify(menu));
 // The frame's own reads, answered the way the server does for a signed-in administrator.
 const frameRoutes: Record<string, Route> = {
   "/api/v1/auth/me": () => Response.json({ id: 1, username: "admin", role: "admin" }),
@@ -153,13 +161,15 @@ async function mountApp(path: string) {
     </I18nextProvider>,
   );
   await screen.findByRole("complementary", { name: common.header.navigation });
+  // The menu is the server's: its entries appear once the manifest answered.
+  await within(screen.getByRole("complementary", { name: common.header.navigation })).findAllByRole("link");
   return view;
 }
 const menu = () => screen.getByRole("complementary", { name: common.header.navigation });
 const sidebarState = () => menu().closest("[data-slot=sidebar]")?.getAttribute("data-state");
 const toggleButton = () => within(menu()).getByRole("button", { name: /^(Collapse menu|Expand menu)$/ });
 
-test("the menu lists every group and entry from navigation.tsx and marks the current route's entry", async () => {
+test("the menu lists every group and entry the server sent and marks the current route's entry", async () => {
   // A path below a menu entry with no page of its own still files under that entry.
   await mountApp("/nodes/does-not-exist");
   for (const group of navGroups) {
@@ -167,7 +177,7 @@ test("the menu lists every group and entry from navigation.tsx and marks the cur
     const region = within(menu()).getByRole("region", { name: label });
     if (group.labelKey) assert.ok(within(region).getByText(label), `group heading ${label}`);
     const links = within(region).getAllByRole("link");
-    assert.deepEqual(links.map((link) => link.textContent), group.items.map((item) => i18n.t(item.labelKey)));
+    assert.deepEqual(links.map((link) => link.textContent), group.items.map((item) => i18n.t(item.labelKey ?? "")));
     assert.deepEqual(links.map((link) => link.getAttribute("href")), group.items.map((item) => item.key));
   }
   const current = within(menu()).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
@@ -506,24 +516,25 @@ test("a signed-in visit to a tenant's sign-in page opens the dashboard", async (
   await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
 });
 
-test("the menu shows what the manifest lets each viewer use, and the console opens on its first entry", async () => {
+test("the menu shows what the server lets each viewer use, and the console opens on its first entry", async () => {
   const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
   assert.ok(memberActions.length > 20 && memberActions.length < adminActions.length, `${memberActions.length} member actions of ${adminActions.length}`);
   assert.ok(allowlistEntries > 0 && tenantAdminActions.length === allowlistEntries && tenantAdminActions.every(Boolean),
     `the tenant action allowlist: ${tenantAdminActions.length} of ${allowlistEntries} entries read: ${tenantAdminActions.join(", ")}`);
-  const label = (key: string) => i18n.t(navGroups.flatMap((group) => group.items).find((item) => item.key === key)!.labelKey);
+  const label = (key: string) => i18n.t(navGroups.flatMap((group) => group.items).find((item) => item.key === key)!.labelKey!);
   const everyEntry = navGroups.flatMap((group) => group.items).map((item) => item.key);
+  assert.ok(everyEntry.includes("/tenants"), "the administrator's menu holds the tenants entry");
   for (const viewer of [
-    { name: "an administrator", role: "admin", tenant: 1, actions: adminActions, entries: everyEntry, opens: "/dashboard" },
-    { name: "a member", role: "user", tenant: 1, actions: memberActions, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
-    { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions,
+    { name: "an administrator", role: "admin", tenant: 1, actions: adminActions, menu: consoleMenu(), entries: everyEntry, opens: "/dashboard" },
+    { name: "a member", role: "user", tenant: 1, actions: memberActions, menu: memberMenu, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
+    { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions, menu: otherTenantMenu,
       entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"], opens: "/models" },
   ]) {
     resetConsoleManifestForTest();
     serve({
       "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: viewer.role,
         tenant: viewer.tenant === 1 ? { id: 1, slug: "default", name: "Default", sign_in_path: "/login" } : { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
-      "/api/v1/console/manifest": manifestOf(viewer.actions),
+      "/api/v1/console/manifest": manifestOf(viewer.actions, viewer.menu),
     });
     const router = await mountAt("/");
     await waitFor(() => assert.equal(router.state.location.pathname, viewer.opens, `${viewer.name} opens on ${viewer.opens}`));
@@ -533,12 +544,12 @@ test("the menu shows what the manifest lets each viewer use, and the console ope
   resetConsoleManifestForTest();
 });
 
-test("signing in on a tenant's page opens the first page the manifest grants, not a refused dashboard", async () => {
+test("signing in on a tenant's page opens the first page the server grants, not a refused dashboard", async () => {
   const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
   resetConsoleManifestForTest();
   serve({
     "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: "admin", tenant: { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
-    "/api/v1/console/manifest": manifestOf(tenantAdminActions),
+    "/api/v1/console/manifest": manifestOf(tenantAdminActions, otherTenantMenu),
   });
   const router = await mountAt("/t/acme/login");
   await waitFor(() => assert.equal(router.state.location.pathname, "/models"));
@@ -546,20 +557,23 @@ test("signing in on a tenant's page opens the first page the manifest grants, no
   resetConsoleManifestForTest();
 });
 
-test("a manifest that answers after its deadline: the console opens without it, then the menu and the start page follow the answer", async () => {
+test("a manifest that answers after its deadline: the console opens on the remembered menu, then the menu and the start page follow the answer", async () => {
   const { resetConsoleManifestForTest, setManifestDeadlineForTest } = await import("../src/extensions/featureAccess.ts");
   resetConsoleManifestForTest();
   setManifestDeadlineForTest(50);
   try {
     for (const followsALink of [false, true]) {
       resetConsoleManifestForTest();
+      // The last menu this user saw on this browser, from before their access narrowed.
+      localStorage.clear();
+      rememberMenuOf("chief");
       let answer: () => void = () => {};
       serve({
         "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: "admin", tenant: { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
-        "/api/v1/console/manifest": () => new Promise<Response>((resolve) => { answer = () => resolve(manifestOf(tenantAdminActions)()); }),
+        "/api/v1/console/manifest": () => new Promise<Response>((resolve) => { answer = () => resolve(manifestOf(tenantAdminActions, otherTenantMenu)()); }),
       });
       const router = await mountAt("/");
-      // Past the deadline: every reading entry shows and the console opens on the dashboard.
+      // Past the deadline: the remembered menu shows and the console opens on its start page.
       await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
       await waitFor(() => assert.ok(within(menu()).getByRole("link", { name: common.navigation.nodes })));
       // The viewer is on the page once it shows: the current menu entry says so.
@@ -572,7 +586,7 @@ test("a manifest that answers after its deadline: the console opens without it, 
         await waitFor(() => assert.deepEqual(current(), ["/batches"]));
       }
       answer();
-      // The answer comes: the menu keeps only what it grants ...
+      // The answer comes: the menu is the server's ...
       await waitFor(() => assert.ok(within(menu()).queryByRole("link", { name: common.navigation.nodes }) === null, "the nodes entry goes"));
       assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.getAttribute("href")), ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"]);
       // ... and a start page chosen without it moves, unless the viewer has gone on.
@@ -585,13 +599,25 @@ test("a manifest that answers after its deadline: the console opens without it, 
   }
 });
 
-test("a manifest that cannot be read hides no page's entry but the tenants one, and the console opens on the dashboard", async () => {
+test("a manifest that cannot be read shows the menu this user saw last, or offers to ask again, and the console opens on the remembered start page or the dashboard", async () => {
   const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
-  resetConsoleManifestForTest();
-  serve({ "/api/v1/console/manifest": () => Response.json({ code: "SERVICE_UNAVAILABLE", error: "busy" }, { status: 503 }) });
-  const router = await mountAt("/");
-  await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
-  const keys = navGroups.flatMap((group) => group.items).filter((item) => item.key !== "/tenants").map((item) => i18n.t(item.labelKey));
-  await waitFor(() => assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.textContent), keys));
+  const sidebarText = locale.menu.sidebar;
+  for (const remembered of [true, false]) {
+    resetConsoleManifestForTest();
+    localStorage.clear();
+    if (remembered) rememberMenuOf("admin", memberMenu);
+    serve({ "/api/v1/console/manifest": () => Response.json({ code: "SERVICE_UNAVAILABLE", error: "busy" }, { status: 503 }) });
+    const router = await mountAt("/");
+    await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
+    if (remembered) {
+      const keys = navGroupsFromMenu(memberMenu).flatMap((group) => group.items).map((item) => i18n.t(item.labelKey!));
+      await waitFor(() => assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.textContent), keys));
+    } else {
+      await within(menu()).findByText(sidebarText.unavailable);
+      assert.ok(within(menu()).getByRole("button", { name: sidebarText.retry }));
+      assert.equal(within(menu()).queryAllByRole("link").length, 0);
+    }
+    cleanup();
+  }
   resetConsoleManifestForTest();
 });

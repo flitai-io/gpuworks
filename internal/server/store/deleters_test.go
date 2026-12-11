@@ -25,6 +25,10 @@ var tablesNoDeletionOwns = map[string]string{
 	"debug_session_records":  "a debug session as every member reads it: it names no node, deployment or instance, and only its writer drops rows (OpenDebugSession keeps the last debugSessionRecordsKept)",
 	"pstate_count_limit":     "an owner's count limits per tenant: only pushed state writes and deletes them (a push replaces or clears them, deleteCountLimitEntries and clearPushedTable; the owner's uninstall deletes them, deleteOwnerRows), and tenants are never deleted",
 	"pstate_tenant_capacity": "an owner's tenant capacity, one row per owner: only pushed state writes and deletes it (a push replaces or clears it, clearPushedTable; the owner's uninstall deletes it, deleteOwnerRows); it names no resource",
+	"menu_states":            "the console menu's header row: only SaveMenu and ResetMenu write it (ADR 0111); it names no resource",
+	"menu_groups":            "the console menu's group overrides: only SaveMenu replaces them and ResetMenu deletes them, in one transaction with menu_states (ADR 0111); they name no resource",
+	"menu_items":             "the console menu's entry overrides: only SaveMenu replaces them and ResetMenu deletes them, in one transaction with menu_states (ADR 0111); they name no resource",
+	"menu_item_roles":        "the roles of the console menu's entry overrides: only SaveMenu replaces them and ResetMenu deletes them, with menu_items (ADR 0111); they name no resource",
 }
 
 // deleteRegistryPending are the tables whose resource is not in the

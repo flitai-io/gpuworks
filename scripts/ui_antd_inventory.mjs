@@ -238,15 +238,16 @@ function buildGraph(allFiles) {
   return graph;
 }
 
-// navKeys reads the side menu's entries (key + also) from navigation.tsx.
+// navEntries reads the side menu's default entries (path + also): the server
+// owns the menu (internal/server/menu) and its default, as the manifest sends
+// it, is the console tests' fixture. A tree without it has no menu pages.
 function navEntries() {
-  const text = readFileSync(join(srcRoot, "navigation.tsx"), "utf8");
-  const out = [];
-  for (const m of text.matchAll(/\{\s*key:\s*"([^"]+)"([^}]*)\}/g)) {
-    const also = (m[2].match(/also:\s*\[([^\]]*)\]/)?.[1] || "").match(/"[^"]+"/g)?.map((s) => s.slice(1, -1)) || [];
-    out.push({ key: m[1], also });
-  }
-  return out;
+  const fixture = join(srcRoot, "..", "tests", "fixtures", "consoleMenuDefault.json");
+  if (!existsSync(fixture)) return [];
+  const menu = JSON.parse(readFileSync(fixture, "utf8"));
+  return (menu.groups ?? []).flatMap((group) => (group.items ?? [])
+    .filter((item) => item.target?.kind === "internal" && item.target.path)
+    .map((item) => ({ key: item.target.path, also: item.also ?? [] })));
 }
 
 // pageForPath mirrors navItemForPath: the menu entry owning a route's first segment.

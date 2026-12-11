@@ -223,6 +223,8 @@ var platformReadingPosts = map[string]bool{
 	"POST /api/v1/models/local/preview": true,
 	"POST /api/v1/models/preview-url":   true,
 	"POST /api/v1/evaluate":             true,
+	// The menu each role would see with an unsaved customization.
+	"POST /api/v1/console/menu/preview": true,
 	"POST /api/v1/benchmarks/models":    true,
 	// Checks of something not saved: unsaved cloud credentials, an
 	// assistant model, a benchmark's target address (a node asks it), the

@@ -37,8 +37,10 @@ const user = args.user ?? "admin";
 const password = args["password-file"] ? readFileSync(args["password-file"], "utf8").trim() : process.env.GPUWORKS_UI_CHECK_PASSWORD;
 if (!password) throw new Error("give --password-file or GPUWORKS_UI_CHECK_PASSWORD");
 
-// Pages from the menu (ui/src/navigation.tsx keys) plus the ones reached from them.
-const menuRoutes = [...readFileSync(new URL("../../src/navigation.tsx", import.meta.url), "utf8").matchAll(/key:\s*"(\/[^"]*)"/g)].map((m) => m[1]);
+// Pages from the server's default menu (the fixture its test keeps equal to
+// what the manifest sends) plus the ones reached from them.
+const defaultMenu = JSON.parse(readFileSync(new URL("../fixtures/consoleMenuDefault.json", import.meta.url), "utf8"));
+const menuRoutes = defaultMenu.groups.flatMap((group) => group.items.filter((item) => item.target.kind === "internal").map((item) => item.target.path));
 const extraRoutes = ["/deploy"];
 let routes = args.routes ? args.routes.split(",") : [...menuRoutes, ...extraRoutes];
 if (args.affected) {

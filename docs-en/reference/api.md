@@ -2227,7 +2227,11 @@ The latest internal test reports failed node pairs in `latest_test.failed_count`
 | POST | `/api/v1/experience/password` | Generates a new password for the running environment; sessions of the old one end. 409 `EXPERIENCE_FAILED` if it is not running, 409 `EXPERIENCE_CLUSTER_MEMBER` on a cluster | JWT(admin) |
 | GET | `/api/v1/notices` | Header notification bell `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`: publisher-signed notices applicable to this installation (`kind` is `security` / `release` / `event`; `title`/`body` provide plain text by language). Sorted by urgency, then by time; `read` and `unread` are calculated per caller | JWT |
 | POST | `/api/v1/notices/read` | Mark notices as read with `{"ids": [...]}` (1–128 IDs, each ≤64 bytes; otherwise, 400 `NOTICE_IDS_INVALID`). Records only the caller's own read status; repeated marking has no side effects. Returns 204 | JWT |
-| GET | `/api/v1/console/manifest` | What the console shell shows beyond its own pages, `{edition, features, nav, banners, actions}`. The server decides every value and the console only renders it; see [Console manifest and extension routes](#控制台清单与扩展路由). A community server returns `{"edition":"community","features":[],"nav":[],"banners":[],"actions":[...]}`, where `actions` is the caller's role ceiling | JWT |
+| GET | `/api/v1/console/manifest` | What the console shell shows beyond its own pages, `{edition, features, nav, banners, actions, menu}`. The server decides every value and the console only renders it; see [Console manifest and extension routes](#控制台清单与扩展路由). A community server returns `{"edition":"community","features":[],"nav":[],"banners":[],"actions":[...],"menu":{…}}`, where `actions` is the caller's role ceiling and `menu` the side menu the caller sees ([Console menu](#控制台菜单)) | JWT |
+| GET | `/api/v1/console/menu` | The editable model of menu management `{revision, updated_by?, updated_at?, landing, default_landing, roles, icons, groups, defaults, limits}`: `groups` is the current layout (hidden groups and entries included, in menu order) and `defaults` the layout with no customization; see [Console menu](#控制台菜单) | JWT(admin) |
+| PUT | `/api/v1/console/menu` | Saves the menu customization `{revision, landing, groups, items}`, replacing the stored one in one transaction, and returns the new editable model; only what differs from the default needs listing. A `revision` that is not the current one gets 409 `MENU_REVISION_CONFLICT` (`params.revision` is the current one); a validation failure gets 400 with a `MENU_*` code, `params.id` naming the entry and `params.field` the field | JWT(admin) |
+| POST | `/api/v1/console/menu/preview` | The same body as a save, validated and resolved by the same rules; returns the menu each role would see `{roles: [{role, menu}]}` and stores nothing | JWT(admin) |
+| POST | `/api/v1/console/menu/reset` | `{revision}`: deletes every customization (including the entries' customization left by an uninstalled extension) so the menu is the default again, and returns the new editable model; a stale revision gets 409 `MENU_REVISION_CONFLICT` | JWT(admin) |
 | POST | `/api/v1/updates/server` | Download a release package, back up and replace the server, and restart. On acceptance, returns 202 `{from,to,backup}`; confirms or rolls back on the next startup. See [Server Upgrade Restrictions](#服务端升级限制) | JWT(admin) |
 | GET | `/api/v1/updates/server/versions` | Pass the saved `channel` to receive verified server versions, the host platform, Git commits when available, package digests and reasons a version cannot be installed. Records retain publication order; both same-channel and cross-channel lists keep only the current version and newer builds, and list every channel version when the running build is not one the channel published (`server.unpublished_build`). `latest` marks the channel head. A version reports `downgrades_schema: true` when it lacks a migration this server's database has applied (compared one by one when the index lists every migration; an older index that carries only the highest migration number is compared by that number); see [Server Upgrade Restrictions](#服务端升级限制). `reason` says why a version cannot be installed: `installed` (the current version), `arch` (no package for this platform) or `data` (this server's data needs a newer release; installing it is refused with `SERVER_RELEASE_TOO_OLD_FOR_DATA`). | JWT(admin) |
 | POST | `/api/v1/updates/server/upload` | Same as above, but the request body is an uploaded release archive (512 MiB limit). Returns 400 `SERVER_UPGRADE_ARCHIVE_INVALID` if it is not a usable release package; returns 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD` (`release`, `required`) if the release in it does not speak the console upgrade protocol required (versions predating console upgrades cannot confirm or roll back their own startup, so 1 is required; on a single-member replicated database 2 is required, because the new version completes the replica snapshot at its first start), advising `gpuworks upgrade --archive` instead | JWT(admin) |
@@ -2804,6 +2808,10 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | `benchmarks.read` | tenant | member |
 | GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | tenant | member |
 | PATCH | `/api/v1/branding` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/console/menu` | `settings.manage` | platform | administrator |
+| PUT | `/api/v1/console/menu` | `settings.manage` | platform | administrator |
+| POST | `/api/v1/console/menu/preview` | `settings.manage` | platform | administrator |
+| POST | `/api/v1/console/menu/reset` | `settings.manage` | platform | administrator |
 | GET | `/api/v1/dashboard/attention` | `fleet.read` | platform | member |
 | GET | `/api/v1/dashboard/summary` | `fleet.read` | platform | member |
 | GET | `/api/v1/data-retention` | `settings.read` | platform | member |
@@ -3227,8 +3235,23 @@ Fields of `GET /api/v1/console/manifest`:
 | `edition` | Build name, for display only |
 | `features[]` | Current availability of each declared feature (those compiled modules declare together with those the plugin packages installed now declare, changing as soon as a plugin is installed or uninstalled), sorted by `key`: `{key, access, presentation, link?, message?, limits}`. `access` is `full` / `read_only` / `locked` / `hidden`; `presentation` is `promote` (shown as locked with `link` when unavailable) or `hidden` (hidden entirely when unavailable, so locked is returned as `hidden`); `message` is a product message `{code, params?, message}` explaining the current availability; `limits` is `[{dim, max}]`, where a `null` `max` means unlimited |
 | `nav[]` | Menu entries extensions add to the console `{id, group, label_key, icon?, route, feature?}`; entries whose feature is `hidden` are not returned; empty for a caller outside the default tenant |
-| `actions[]` | The core [actions](#路由的动作) the caller may perform now, in vocabulary order: its role ceiling less the action restrictions extensions pushed; a platform administrator's are every action. They are there for the console to hide the entries it may not use without a rule of its own; the console does not read them yet |
+| `actions[]` | The core [actions](#路由的动作) the caller may perform now, in vocabulary order: its role ceiling less the action restrictions extensions pushed; a platform administrator's are every action |
+| `menu` | The side menu the caller sees, already without the pages the caller may not read by `actions`; see [Console menu](#控制台菜单) |
 | `banners[]` | Notices shown at the top of every page `{id, severity, message, link?, ack_key?}`; `severity` is `info` / `warning` / `danger` (any other value is returned as `info`), and `message` is a product message `{code, params?, message}`; a notice with `ack_key` can be acknowledged by the user, the console remembers the acknowledged keys per user and no longer shows a notice with the same key, and a new key from the source shows it again (`ack_key` is letters, digits and `._:-`, at most 128 characters; one that does not match is not returned) |
+
+### Console menu
+
+The side menu is resolved by the server ([ADR 0111](../adr/0111-console-menu-management.md)): the built-in entries, the installed extensions' entries and the administrators' customization, filtered by the caller's role and by feature availability, sent as the manifest's `menu`. The console renders it in order and decides nothing.
+
+- Filtered by actions: each built-in entry declares the [actions](#路由的动作) its page reads with (any one serves; API Tokens, for instance, is `apikeys.read` or `platform_tokens.manage`), and the tenants entry needs `tenants.manage`; an entry none of whose actions the manifest's `actions` lists is not sent, a group the filter empties goes with it, and `landing` is chosen again over the filtered menu: the start page the administrator chose when the caller may use it, else `/dashboard` when the caller may read it, else the first console page that is not an extension's. A custom entry opening a console page follows the actions of the built-in entry that page belongs to, and an external address is not filtered; a caller outside the default tenant gets no extension entries (as with `nav`). An administrator of another tenant, for instance, sees only Models, Inference Templates, Images, Inference Services, Batches, Evaluations and API Tokens, and opens on `/models`. The Settings entry administrators always keep needs `settings.read` too.
+- The editing routes (read, preview, save, reset) all take `settings.manage`. A preview resolves by role and filters by no actions.
+
+- `menu`: `{revision, landing, groups: [{id, label_key?, label?, items: [{id, source, label_key?, label?, icon, target, also?, locked?}]}]}`. `landing` is the console path `/` opens; `source` is `builtin`, `contributed` (an extension's entry, id `ext:<extension>:<entry>`) or `custom`; `target` is `{kind:"internal", path}` (a console page) or `{kind:"external", url}` (opened in a new tab); `label` is the administrator's name `{en, zh}`, and an empty language uses the default name of `label_key`, or for a custom entry the other language's name; `icon` names an icon of the server's icon set.
+- Stable ids: the built-in groups are `overview`, `observability`, `compute`, `models`, `inference` and `admin`; built-in entries are lower_snake (`dashboard`, `nodes`, `api_keys`, `settings` and so on); custom groups and entries are `custom.` followed by 4 to 32 lowercase letters or digits, generated by the console.
+- In a save, `groups[]` is `{id, custom?, position?, hidden?, label}` and `items[]` is `{id, custom?, group?, position?, hidden?, label, roles?, icon?, target?}`: no `position` keeps the default place, no `group` keeps the default group, no `roles` shows the entry to every role its rule allows; `icon` and `target` belong to custom entries only. Visibility can only narrow: `roles` naming a role the rule does not allow gets 400 `MENU_ROLE_NOT_ALLOWED`.
+- Administrators always keep Settings: hiding it, taking it away from administrators or hiding its group gets 400 `MENU_SETTINGS_REQUIRED`.
+- An external address must be an absolute `http`/`https` address (400 `MENU_TARGET_URL_INVALID`); an internal path must be a console page or an installed extension's entry page (400 `MENU_TARGET_PATH_UNKNOWN`).
+- The customization of an uninstalled extension's entries is kept but not applied; a save leaves it alone and a reset deletes it.
 
 ### Whether GPU capacity is known
 
@@ -3408,7 +3431,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 7858bdfd14670c6316f95db08d7f9198accf3451a7e655c9513ff13cf428941c ## Networks -->
 
-<!-- translation-source-sha256: ce1a42d4b0d380eaf1627caa514165c18ee1897b02d24f0e5d221629c418a6e9 ## Settings / Network Presets -->
+<!-- translation-source-sha256: b184c2e09f3da21e0f9225e20149198e7eb1fcc0d8d5db395ddf8e6846542a13 ## Settings / Network Presets -->
 
 <!-- translation-source-sha256: 7916db8f457ab25c6be89a0076a927db54758dd9e8d1762ec58e97421494ca1d ### Update Check Results -->
 
@@ -3452,12 +3475,14 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
+<!-- translation-source-sha256: ab34c3f201883cbbbf65000e601edcecfb96c1dfe870bdd37e176d4e5bd4d8e2 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 
-<!-- translation-source-sha256: 4d36459d0e686e951164cb3bc2699f739537457e3c1626c19e5fac6440653cd5 ### Console manifest and extension routes -->
+<!-- translation-source-sha256: 4191199cdf46c98a559329aeabddf09b9030a66c626bd05366cba58848ee0040 ### Console manifest and extension routes -->
+
+<!-- translation-source-sha256: 7571d39b41aa454178d15f71d7841dbec49ff278c40c0b2150c2f7a480a04a38 ### Console menu -->
 
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->

@@ -513,6 +513,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/experience/password", a.postExperiencePassword)
 			r.Get("/notices", a.getNotices)
 			r.Get("/console/manifest", a.consoleManifest)
+			a.mountConsoleMenu(r)
 			r.Post("/notices/read", a.postNoticesRead)
 			r.Get("/server/outbound-policy", a.getServerOutboundPolicy)
 			r.Put("/server/outbound-policy", a.putServerOutboundPolicy)

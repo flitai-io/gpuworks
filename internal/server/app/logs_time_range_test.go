@@ -79,7 +79,7 @@ func TestLogsTimeRangesWithRealStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := newObservability(obsingest.New(obsingest.Stores{Logs: ls}))
-	router := api.Router(api.Deps{Store: st, AuthSigner: signer, LogsSearch: o.searchLogs, LogsHistogram: o.histogramLogs})
+	router := api.Router(api.Deps{Store: st, AuthSigner: signer, Logs: api.LogsHooks{Search: o.searchLogs, Histogram: o.histogramLogs}})
 	get := func(t *testing.T, path string, params url.Values, out any) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, path+"?"+params.Encode(), nil)

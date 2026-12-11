@@ -266,8 +266,16 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 		m.name = name
 		e.Routes(m)
 		if nc, ok := e.(NavContributor); ok {
+			var checked []dto.NavContribution
 			for _, n := range nc.Nav() {
-				a.extensionNav = append(a.extensionNav, m.checkNav(n))
+				n = m.checkNav(n)
+				// Checked against the entries already kept, its own included.
+				a.extensionNav = append(a.extensionNav, n)
+				checked = append(checked, n)
+			}
+			// The menu's catalog takes them as the extension's entries.
+			if a.d.Menus != nil {
+				a.d.Menus.Contribute(name, checked)
 			}
 		}
 	}

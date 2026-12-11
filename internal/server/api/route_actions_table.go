@@ -403,6 +403,14 @@ var coreRouteActions = map[string]auth.Action{
 	"PUT /api/v1/data-retention":         auth.ActionSettingsManage,
 	"GET /api/v1/data-retention/status":  auth.ActionSettingsRead,
 
+	// Console menu management (ADR 0111): the editable model, preview, save
+	// and reset are the administrators' settings; the effective menu travels
+	// in the console manifest.
+	"GET /api/v1/console/menu":          auth.ActionSettingsManage,
+	"PUT /api/v1/console/menu":          auth.ActionSettingsManage,
+	"POST /api/v1/console/menu/preview": auth.ActionSettingsManage,
+	"POST /api/v1/console/menu/reset":   auth.ActionSettingsManage,
+
 	// Usage. The key usage lists other accounts' keys, so it is an action of
 	// its own (ADR 0101 decision 10).
 	"GET /api/v1/analytics/usage":     auth.ActionUsageRead,

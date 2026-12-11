@@ -2390,6 +2390,36 @@
       }
     },
     {
+      "term_en": "Console Menu",
+      "translations": {
+        "zh": "控制台菜单"
+      }
+    },
+    {
+      "term_en": "Menu Override",
+      "translations": {
+        "zh": "菜单覆盖"
+      }
+    },
+    {
+      "term_en": "Menu Entry ID",
+      "translations": {
+        "zh": "菜单条目 id"
+      }
+    },
+    {
+      "term_en": "Menu Target",
+      "translations": {
+        "zh": "菜单目标"
+      }
+    },
+    {
+      "term_en": "Dormant Menu Override",
+      "translations": {
+        "zh": "休眠的菜单覆盖"
+      }
+    },
+    {
       "term_en": "Effect",
       "translations": {
         "zh": "影响等级"

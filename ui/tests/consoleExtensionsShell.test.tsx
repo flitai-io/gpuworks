@@ -13,7 +13,6 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { dom, createI18n } from "./helpers/dom.ts";
-import { serverRouteActions } from "./helpers/serverRouteActions.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 register(pathToFileURL(new URL("./deploySleepableCssHook.mjs", import.meta.url).pathname));
@@ -40,6 +39,9 @@ const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
 const registry = await import("../src/extensions/index.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
+const { consoleMenu } = await import("./helpers/consoleMenu.ts");
+// The server's default side menu, which every manifest here carries.
+const MENU_WIRE = JSON.stringify(consoleMenu());
 const { resetBrandingForTest } = await import("../src/branding.tsx");
 const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
 type SlotProps = import("../src/extensions/types.ts").SlotProps;
@@ -102,7 +104,7 @@ function serve(manifest?: Route, role: "admin" | "user" = "admin") {
 }
 // The manifest as the server writes it, with audit.log at the given access.
 const manifestWith = (access: string) => () => new Response(
-  `{"edition":"test","features":[{"key":"audit.log","access":"${access}","presentation":"promote","link":"https://example.com/audit"}],"nav":[],"banners":[]}`,
+  `{"edition":"test","features":[{"key":"audit.log","access":"${access}","presentation":"promote","link":"https://example.com/audit"}],"nav":[],"banners":[],"menu":${MENU_WIRE}}`,
   { headers: { "Content-Type": "application/json" } },
 );
 
@@ -133,10 +135,11 @@ const menu = () => screen.getByRole("complementary", { name: common.header.navig
 // The frame's top bar (a page header below it is a banner too).
 const topBar = () => document.querySelector<HTMLElement>("header.app-header")!;
 const adminLinks = () => within(within(menu()).getByRole("region", { name: common.navigation.groups.admin })).getAllByRole("link");
-const builtInTabs = ["general", "pull", "nodes", "access", "integrations", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+// Signed in as an administrator: the menu management tab is theirs.
+const builtInTabs = ["general", "pull", "nodes", "access", "integrations", "data", "diagnostics", "menu"].map((key) => locale.settings.page.tabs[key]);
 
 test("with no extension the frame is the built-in one and reads the manifest once, for its banners", async () => {
-  serve(() => Response.json({ edition: "community", features: [], nav: [], banners: [] }));
+  serve(() => Response.json({ edition: "community", features: [], nav: [], banners: [], menu: consoleMenu() }));
   await mountApp("/audit");
   // The whole menu, group by group: name, then each entry's label and address.
   const regions = within(menu()).getAllByRole("region");
@@ -147,7 +150,7 @@ test("with no extension the frame is the built-in one and reads the manifest onc
     ["Compute", ["External Platforms /providers", "Compute Nodes /nodes", "GPU Devices /gpus", "Storage /storage", "Networks /networks"]],
     ["Models", ["Model Repository /models", "Inference Templates /inference-templates", "Images /images"]],
     ["Inference", ["Inference Services /deployments", "Batches /batches", "Playground /playground/chat", "Evaluations /evaluations"]],
-    ["Administration", ["API Tokens /apikeys", "Logs /logs", "Settings /settings"]],
+    ["Administration", ["API Tokens /apikeys", "Logs /logs", "Settings /settings", "Tenants /tenants"]],
   ]);
   assert.ok(await screen.findByText(common.notFound.title), "an unregistered page is not found");
   assert.equal(within(topBar()).queryByRole("button", { name: /Audit alerts/ }), null);
@@ -164,7 +167,7 @@ test("a full feature adds its page, menu entry, settings tab, top bar control an
   const user = userEvent.setup();
   await mountApp("/dashboard");
   const entry = await within(menu()).findByRole("link", { name: "Audit log" });
-  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, "Audit log"]);
+  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, locale.tenants.menu, "Audit log"]);
   assert.ok(within(topBar()).getByRole("button", { name: "Audit alerts" }));
   await user.click(entry);
   assert.ok(await screen.findByRole("heading", { name: "Audit events" }));
@@ -212,7 +215,7 @@ test("a locked feature keeps its menu entry, marked locked, and its page explain
 });
 
 test("a locked page without a server link offers none, and an extension's own locked page replaces the default", async () => {
-  const locked = () => Response.json({ edition: "test", features: [{ key: "audit.log", access: "locked", presentation: "promote" }], nav: [], banners: [] });
+  const locked = () => Response.json({ edition: "test", features: [{ key: "audit.log", access: "locked", presentation: "promote" }], nav: [], banners: [], menu: consoleMenu() });
   registry.setConsoleExtensionsForTest([auditExtension]);
   serve(locked);
   await mountApp("/audit");
@@ -229,14 +232,14 @@ test("a locked page without a server link offers none, and an extension's own lo
 });
 
 test("a hidden feature, or one the manifest does not list, leaves no trace and its page is not found", async () => {
-  for (const manifest of [manifestWith("hidden"), () => Response.json({ edition: "test", features: [], nav: [], banners: [] })]) {
+  for (const manifest of [manifestWith("hidden"), () => Response.json({ edition: "test", features: [], nav: [], banners: [], menu: consoleMenu() })]) {
     registry.setConsoleExtensionsForTest([auditExtension]);
     resetConsoleManifestForTest();
     serve(manifest);
     await mountApp("/audit");
     assert.ok(await screen.findByText(common.notFound.title));
     await waitFor(() => assert.equal(manifestReads, 1));
-    assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings]);
+    assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, locale.tenants.menu]);
     assert.equal(within(topBar()).queryByRole("button", { name: /Audit alerts/ }), null);
     cleanup();
     await mountApp("/settings#audit");
@@ -265,7 +268,7 @@ test("the extension's menu entry is reached with the arrow keys and opened with 
   const user = userEvent.setup();
   await mountApp("/apikeys");
   await within(menu()).findByRole("link", { name: "Audit log" });
-  within(menu()).getByRole("link", { name: common.navigation.settings }).focus();
+  within(menu()).getByRole("link", { name: locale.tenants.menu }).focus();
   await user.keyboard("{ArrowDown}");
   assert.equal(document.activeElement?.textContent, "Audit log");
   await user.keyboard("{Enter}");
@@ -274,7 +277,7 @@ test("the extension's menu entry is reached with the arrow keys and opened with 
 
 // The manifest of a server limited as a whole, with audit.log fully available.
 const limitedManifest = (platform: object) => () => Response.json({
-  edition: "test", nav: [], banners: [],
+  edition: "test", nav: [], banners: [], menu: consoleMenu(),
   features: [{ key: "audit.log", access: "full", presentation: "promote", limits: [] }],
   platform,
 });
@@ -415,26 +418,12 @@ test("an admin-only card is not shown to a viewer who is not an administrator", 
   assert.equal(screen.queryByRole("region", { name: "Admin clock" }), null);
 });
 
-test("navGroupsFor keeps an entry that needs an action only once the manifest lists it, and an entry that reads only when it lists one of its reads or could not be read", async () => {
-  const { navGroupsFor, nonEmptyNavGroups } = await import("../src/navigation.tsx");
-  const groups = [
-    { id: "a", items: [
-      { key: "/free", icon: null, labelKey: "x" },
-      { key: "/gated", icon: null, labelKey: "y", action: "tenants.manage" },
-      { key: "/keys", icon: null, labelKey: "k", reads: ["apikeys.read", "platform_tokens.manage"] },
-    ] },
-    { id: "b", labelKey: "z", items: [{ key: "/only-gated", icon: null, labelKey: "w", action: "tenants.manage" }] },
-    { id: "c", labelKey: "n", items: [{ key: "/nodes", icon: null, labelKey: "v", reads: ["nodes.read"] }] },
-  ];
-  const keys = (manifest: Parameters<typeof navGroupsFor>[1]) => nonEmptyNavGroups(navGroupsFor(groups, manifest)).map((g) => [g.id, g.items.map((i) => i.key)]);
-  assert.deepEqual(navGroupsFor(groups, { state: "pending" }).map((g) => g.id), ["a", "b", "c"], "an emptied group stays for extension entries");
-  assert.deepEqual(keys({ state: "pending" }), [["a", ["/free"]]], "nothing gated before the manifest answers");
-  assert.deepEqual(keys({ state: "unread" }), [["a", ["/free", "/keys"]], ["c", ["/nodes"]]], "an unread manifest hides no reading entry and every acting one");
-  assert.deepEqual(keys({ state: "answered", actions: new Set() }), [["a", ["/free"]]]);
-  assert.deepEqual(keys({ state: "answered", actions: new Set(["platform_tokens.manage"]) }), [["a", ["/free", "/keys"]]], "any one of the reads serves");
-  assert.deepEqual(keys({ state: "answered", actions: new Set(["tenants.manage", "nodes.read", "apikeys.read"]) }),
-    [["a", ["/free", "/gated", "/keys"]], ["b", ["/only-gated"]], ["c", ["/nodes"]]]);
-});
+// Which menu entries a viewer sees by the manifest's actions is the server's
+// rule now (internal/server/menu Menu.ForViewer, TestForViewerFollowsTheViewersActions),
+// and each built-in entry naming exactly the actions of the routes its page reads
+// is held by TestBuiltinEntriesNameTheActionsTheirPagesRead
+// (internal/server/api/console_menu_actions_test.go); the console renders the
+// menu the manifest carries.
 
 test("a manifest of a server that sends no actions reads as unread, not as granting none", async () => {
   const manifestModule = await import("../src/consoleManifest.ts");
@@ -506,37 +495,6 @@ test("a manifest that could not be read stays unread while it is read again, so 
   } finally {
     manifestModule.consoleManifestApi.manifest = original;
     resetConsoleManifestForTest();
-  }
-});
-
-// The routes of each page's main view, as its client calls them. Main means
-// the call the page cannot render without: not every call it makes (the
-// monitor's distributions and the analytics' retention read are side panels
-// the page does without).
-const mainRoutes: Record<string, string[]> = {
-  "/dashboard": ["/api/v1/dashboard/summary"], "/monitor": ["/api/v1/monitor/overview"], "/scheduling": ["/api/v1/scheduling/overview"],
-  "/analytics": ["/api/v1/analytics/usage"], "/providers": ["/api/v1/providers"], "/nodes": ["/api/v1/nodes"], "/gpus": ["/api/v1/gpus"],
-  "/storage": ["/api/v1/storages"], "/networks": ["/api/v1/networks"], "/models": ["/api/v1/models"],
-  "/inference-templates": ["/api/v1/inference-templates"], "/images": ["/api/v1/images"], "/deployments": ["/api/v1/deployments"],
-  "/batches": ["/api/v1/batches"], "/playground/chat": ["/api/v1/playground/models"], "/evaluations": ["/api/v1/benchmarks"],
-  "/apikeys": ["/api/v1/apikeys", "/api/v1/platform-tokens"], "/logs": ["/api/v1/logs/search"], "/settings": ["/api/v1/settings"],
-  "/tenants": ["/api/v1/tenants"],
-};
-
-test("each menu entry names exactly the actions of the routes its page's main view reads, as the server's route table gives them", async () => {
-  const { navGroups } = await import("../src/navigation.tsx");
-  const actionOf = new Map(serverRouteActions().filter((route) => route.method === "GET").map((route) => [route.path, route.action]));
-  assert.ok(actionOf.size > 50, `read ${actionOf.size} GET routes from the route table`);
-  const items = navGroups.flatMap((group) => group.items);
-  assert.deepEqual(items.map((item) => item.key).sort(), Object.keys(mainRoutes).sort(), "every entry has its main routes here");
-  for (const item of items) {
-    const want = [...new Set(mainRoutes[item.key].map((route) => {
-      const action = actionOf.get(route);
-      assert.ok(action, `${route} is not in the route table`);
-      return action!;
-    }))].sort();
-    const named = [...(item.action ? [item.action] : []), ...(item.reads ?? [])].sort();
-    assert.deepEqual(named, want, `${item.key} names ${named.join(", ")}, its page reads with ${want.join(", ")}`);
   }
 });
 

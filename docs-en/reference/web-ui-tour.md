@@ -13,19 +13,19 @@ Conventions:
 
 ## Global Shell
 
-By default, the top bar title combines the product name with “Cluster Management Platform”; the screenshots show “GPUWorks Cluster Management Platform”. You can customize it under **Settings → General → Branding**. “Overview” sits at the top of the left menu, above five groups: “Monitoring & Analytics”, “Compute”, “Models”, “Inference”, and “Administration”.
+By default, the top bar title combines the product name with “Cluster Management Platform”; the screenshots show “GPUWorks Cluster Management Platform”. You can customize it under **Settings → General → Branding**. “Overview” sits at the top of the left menu, above five groups: “Monitoring & Analytics”, “Compute”, “Models”, “Inference”, and “Administration”. This is the default menu; administrators can change it under **Settings → Menu**, see [Manage the Console Menu](../how-to/manage-console-menu.md).
 
 Monitoring and analytics come first, then the compute and models that inference depends on, then inference, with administration last. New features are added at the end of their group, so existing entries keep their place. “Collapse menu” at the bottom folds the menu into an icon bar; the choice is saved in the browser.
 
-The menu lists only the pages the account can use: each entry names the actions its page reads with, and an entry none of whose actions the console manifest lists (`actions` of `GET /api/v1/console/manifest`) is not shown. For example, an account of a non-default tenant sees only Model Repository, Inference Templates, Images, Inference Services, Batches, Evaluations and API Tokens, and the console opens on Model Repository. When the manifest cannot be read, or does not answer within 10 seconds, these entries all show and each page says what it cannot read. Extension pages then also show without waiting, the notice of a limited server appears only once the manifest answers, and the start page may first be `/dashboard`; when the late answer (or a later successful reread) arrives the menu narrows to it, and a viewer still on a start page chosen that way moves to the one the answer gives. Either way, the server refuses every call the manifest would have hidden; the “Tenants” entry shows only when the manifest grants `tenants.manage`. An account without `apikeys.read` sees only the platform API tokens on the API Tokens page.
+The server decides the menu per account and sends it as `menu` in the console manifest (`GET /api/v1/console/manifest`); the console renders it as it is. The menu lists only the pages the account can use: each entry declares the actions its page reads with, and an entry none of whose actions the account's actions (the manifest's `actions`) list is not sent. For example, an account of a non-default tenant sees only Model Repository, Inference Templates, Images, Inference Services, Batches, Evaluations and API Tokens, and the console opens on Model Repository. The “Tenants” entry goes only to accounts with `tenants.manage`, and extensions' entries only to accounts of the default tenant. Until the manifest answers, the menu this account saw last on this browser shows first; when the manifest cannot be read, or does not answer within 10 seconds, it stays, and with none the menu says it could not load and offers a retry. Extension pages then also show without waiting, the notice of a limited server appears only once the manifest answers, and the start page is first the remembered menu's (or `/dashboard`); when the late answer (or a later successful reread) arrives the menu becomes the answer's, and a viewer still on a start page chosen that way moves to the one the answer gives. Either way, the server refuses every call the account may not make. An account without `apikeys.read` sees only the platform API tokens on the API Tokens page.
 
 | Entry | Location | Purpose |
 |---|---|---|
-| Sign in to the console | Every path displays the sign-in page when you are not signed in; visiting `/login` or a tenant's sign-in page `/t/<slug>/login` after signing in redirects to the first menu entry (usually `/dashboard`) | Sign in with an administrator account. If you forget your password, see `reset-password` in [Install and Upgrade the Control Plane](../how-to/install-server.md) |
+| Sign in to the console | Every path displays the sign-in page when you are not signed in; visiting `/login` or a tenant's sign-in page `/t/<slug>/login` after signing in redirects to the menu's start page (usually `/dashboard`) | Sign in with an administrator account. If you forget your password, see `reset-password` in [Install and Upgrade the Control Plane](../how-to/install-server.md) |
 | Switch language | Right side of the top bar | Switch the interface language |
 | Sign out | Icon on the right side of the top bar | End the current session |
 | Page not found | Any undefined path | Displays “No resource matches the address you visited.” |
-| `/` | Root path | Redirects to the first built-in page of the menu: `/dashboard` when the account can read the dashboard, otherwise the first built-in page the manifest allows; an extension's menu entry is never the start page |
+| `/` | Root path | Redirects to the start page of the manifest's menu: the start page an administrator chose under **Settings → Menu** when the account can use it, otherwise `/dashboard` when the account can read the dashboard, otherwise the first built-in page of the account's menu; an extension's menu entry is not the start page (unless an administrator chose it) |
 | AI Assistant | No separate path: a persistent right sidebar opens through “AI Assistant” in the top bar or ⌘I / Ctrl+I. AI buttons on models, failed instances, unschedulable deployments, and node details start the corresponding task directly in the sidebar | When empty, lists tasks available on the current page and highlights objects that need attention. Shows platform checks first, then streams AI analysis and suggests follow-up questions after the response. Configure “AI Services” in “Settings” before using AI analysis; see [Use the AI Assistant](../how-to/use-ai-helper.md) |
 
 ## Overview
@@ -176,6 +176,10 @@ Set retention periods for raw metric samples, container logs, individual request
 
 Shortening a retention period requires confirmation. Data beyond the new retention period is deleted in the background. Only administrators can change these settings; see [View Usage Analytics](../how-to/analyze-operations.md).
 
+#### Menu
+
+Administrators of the default tenant only (`#menu`, needs `settings.manage`). Arrange the left menu: reorder entries, move them between groups, show or hide them, rename them per language, limit who sees them by role, add custom groups and entries (external links or console pages), and choose the page that opens after sign-in. A preview beside the editor shows each role's menu as it will be after saving; the menu each account actually sees also leaves out the pages its actions do not allow. See [Manage the Console Menu](../how-to/manage-console-menu.md).
+
 Further reading: [Install and Upgrade the Control Plane](../how-to/install-server.md), [Configure Node Networks](../how-to/configure-networks.md), [Configure Image and Model Pulls](../how-to/configure-pull-settings.md), [Use the AI Assistant](../how-to/use-ai-helper.md), [Connect Through MCP](../how-to/use-mcp.md), and [Configuration and Environment Variables](configuration.md).
 
 ## Mapping to the API
@@ -184,7 +188,7 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
 
-<!-- translation-source-sha256: e46f6ea4a4d9a3a59180b890413c91f162d1585e0f81df3546d29842dd28de9d ## Global Shell -->
+<!-- translation-source-sha256: 5cfe02030a0768699b44b838c5b90470d726f7b84c6ad80a20ace5a363a5094d ## Global Shell -->
 
 <!-- translation-source-sha256: 18ce2e47a8708fa1ce477375ce9e19a373111511b9c6702440a2c1592072d012 ## Overview -->
 
@@ -198,6 +202,6 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: fc51281567f7c61f481578c064f1322a7089709990aa24e1b1038bc1e0610c71 ## Administration -->
 
-<!-- translation-source-sha256: 1d09659cfaa03ab4944424332f76619332f2791e36633004af3f5d0b34444441 ### Settings -->
+<!-- translation-source-sha256: 12d4672d96f81eb176428ea0c9f2399f2e48261b45b712808d2eb7aacd413b19 ### Settings -->
 
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->
