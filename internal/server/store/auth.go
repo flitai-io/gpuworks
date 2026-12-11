@@ -66,7 +66,12 @@ func (s *Store) AuthenticateUser(username, password string) (*User, error) {
 func (t *TenantStore) AuthenticateUser(username, password string) (*User, error) {
 	var u User
 	if err := t.users(t.db()).Where("username = ?", username).First(&u).Error; err != nil {
-		return nil, sessionLookupError(err)
+		err = sessionLookupError(err)
+		if errors.Is(err, ErrNotFound) {
+			// An unknown username takes as long as a wrong password.
+			auth.RefusePassword(password)
+		}
+		return nil, err
 	}
 	if !auth.VerifyPassword(password, u.PasswordHash) {
 		return nil, ErrNotFound
@@ -124,6 +129,12 @@ func (s *Store) SetUserPassword(username, password string) error {
 	return s.defaultTenant().setUserPassword(username, password, false)
 }
 
+// SetUserPassword replaces the password hash of the tenant's account named
+// username and ends its sessions.
+func (t *TenantStore) SetUserPassword(username, password string) error {
+	return t.setUserPassword(username, password, false)
+}
+
 // RecoverUserPassword is SetUserPassword for the offline reset-password
 // command: it also restores the break-glass floor (User.LocalAdmin) of an
 // administrator, so whoever can run the server's binary on its host can
@@ -154,7 +165,7 @@ func (t *TenantStore) setUserPassword(username, password string, restoreFloor bo
 				return err
 			}
 		}
-		return tx.Where("user_id = ?", user.ID).Delete(&ManagementSession{}).Error
+		return t.sessions(tx).Where("user_id = ?", user.ID).Delete(&ManagementSession{}).Error
 	})
 	if err != nil {
 		return err

@@ -149,6 +149,19 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f
     platforms: [linux/amd64]
     manual_only: true
+  # qwen4_fast (chenwainuo/qwen4_fast, Apache-2.0): the official v0.4.0 linux
+  # release binaries on the CUDA 12.8 runtime they are built against, with the
+  # project's OpenAI-compatible server (build/qwen4fast-runner). Single-card
+  # engines for Qwen4-35B-A3B: qwen4_fast (sm_120a) and qwen4_fast_iq
+  # (sm_86/sm_89/sm_120).
+  - id: cuda12.8-qwen4fast0.4.0
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda12.8-qwen4fast0.4.0-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:0cdb8b0983b348bb9d91b5e7aff9e7d7de5e302f8971c9e294744be0e545529f
+    platforms: [linux/amd64]
+    manual_only: true
   - id: cann8.5-vllm0.18.0
     revision: r1
     backend: cann
@@ -277,7 +290,8 @@ items:
 
   - id: cuda13.0-vllm0.30.0
     revision: r4
-    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.30.0
@@ -301,7 +315,8 @@ items:
   # amd64 only for r1: 0.33.0 has no arm64 image, and the 0.34.0 arm64 image is not on every registry.
   - id: cuda13.0-vllm0.33.0
     revision: r1
-    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -314,7 +329,8 @@ items:
 
   - id: cuda13.0-vllm0.34.0
     revision: r1
-    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -351,7 +367,8 @@ items:
   # build.sh, verify.sh --all and push.sh --tags-from matrix skip prebuilt entries.
   - id: cuda13.0-vllm-omni0.32.0
     revision: r2
-    vllm_omni: true  # 成品 components.json 的 packages 在两种架构上均列出 vllm-omni 0.32.0。
+    capabilities:
+      vllm_omni: true  # 成品 components.json 的 packages 在两种架构上均列出 vllm-omni 0.32.0。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -443,7 +460,8 @@ items:
 
   - id: cuda12.9-vllm0.31.0
     revision: r2
-    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.31.0-cu129
@@ -745,6 +763,8 @@ items:
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r1
+    capabilities:
+      dgpu: false
     backend: cann
     builder: prebuilt
     engine: vllm
@@ -752,6 +772,10 @@ items:
     args: {ENGINE_VERSION: "0.32.0rc1"}
     note: >-
       910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。
+      GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker
+      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。
+      原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
+      4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
 
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
@@ -951,7 +975,12 @@ items:
 
   - id: dtk26.04-vllm0.18.1
     revision: r2
-    vllm_omni: false
+    capabilities:
+      vllm_omni: false
+      kv_offload:
+        memory_tier: supported
+        needs_hma_off: true
+        disk_tier: unsupported
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
@@ -965,10 +994,6 @@ items:
       MOONCAKE: ""
       DIFFUSERS_VERSION: "0.38.0"
     requires: [engine, hcu_patches, overlays, diffusion]
-    kv_offload:
-      memory_tier: supported
-      needs_hma_off: true
-      disk_tier: unsupported
     note: >-
       KV 卸载（海光 K100_AI，2026-12-02 实测本档）：内存层不加
       --disable-hybrid-kv-cache-manager 时引擎报 `Connector OffloadingConnector does not support HMA`
@@ -982,7 +1007,11 @@ items:
 
   - id: dtk26.04-vllm0.21.0
     revision: r4
-    vllm_omni: false
+    capabilities:
+      vllm_omni: false
+      kv_offload:
+        memory_tier: unsupported
+        disk_tier: unsupported
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
@@ -996,9 +1025,6 @@ items:
       MOONCAKE: ""
       DTK_VLLM_PATCHES: "1"
     requires: [engine, hcu_patches, overlays, mooncake, mooncake_load_errors, mooncake_hybrid]
-    kv_offload:
-      memory_tier: unsupported
-      disk_tier: unsupported
     note: >-
       KV 卸载（海光 K100_AI，2026-11-30 至 2026-12-02 实测本档）：内存层
       在注册 KV cache 时断言失败（vllm-hcu 的 model runner 交给 OffloadingConnector 的 KV cache 不是
@@ -1084,8 +1110,9 @@ items:
     base_note: 厂商 asllm tar，经本地 mirror 提供；history 须先压掉
     base_requires_clean_history: true
     requires: [engine, omni, mooncake, diffusion, overlays]
-    kv_offload:
-      disk_min_kernel: "5.14"
+    capabilities:
+      kv_offload:
+        disk_min_kernel: "5.14"
     note: >-
       KV 磁盘层（PPU ZW810E，宿主内核 4.19.90，2026-12-02 实测本档）：
       TieringOffloadingSpec 的 SharedOffloadRegion 调 madvise(MADV_POPULATE_WRITE)，本档 vLLM 没有
