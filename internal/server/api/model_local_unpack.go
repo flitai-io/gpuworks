@@ -31,7 +31,7 @@ func (a *apiHandlers) unpackLocalModel(w http.ResponseWriter, r *http.Request) {
 	}
 	node, err := a.d.Store.NodeByUUID(req.NodeUUID)
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	offline := func() bool { return a.d.Online != nil && !a.d.Online(node.UUID) }
@@ -41,7 +41,7 @@ func (a *apiHandlers) unpackLocalModel(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := a.localStorageForNode(0, node, req.StorageID)
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	if st.Type != proto.StorageLocal {
@@ -49,16 +49,16 @@ func (a *apiHandlers) unpackLocalModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err = a.d.Store.StorageAcceptsWrites(st); err != nil {
-		writeStorageWriteErr(w, st, err)
+		writeStorageWriteErr(w, r, st, err)
 		return
 	}
 	if _, err = a.namedStorageFilesNode(st, node.UUID, storageFilesNeed{write: true}); err != nil {
-		writeStorageFilesErr(w, err)
+		writeStorageFilesErr(w, r, err)
 		return
 	}
 	identity, err := a.d.Store.EnsureControlPlaneIdentity()
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	method, timeout := proto.RPCModelUnpackTar, 2*time.Hour
@@ -82,7 +82,7 @@ func (a *apiHandlers) unpackLocalModel(w http.ResponseWriter, r *http.Request) {
 		case offline():
 			writeProductError(w, 503, ErrorNodeOffline, "node is offline", map[string]any{"node": nodeDisplayName(node)})
 		default:
-			writeStorageFilesErr(w, storageFilesAgentErr(&storageFilesTarget{storage: st, node: node}, err))
+			writeStorageFilesErr(w, r, storageFilesAgentErr(&storageFilesTarget{storage: st, node: node}, err))
 		}
 		return
 	}
