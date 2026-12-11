@@ -143,3 +143,50 @@ func TestStorageDetailListsModelFilesAndNodeCapacity(t *testing.T) {
 		t.Fatalf("gpu2 reported nothing yet: %+v", g)
 	}
 }
+
+func TestStorageModelFilesOnlyAddsDeleteRootToRelativePaths(t *testing.T) {
+	st := modelEvictionStore(t, "mixed")
+	model, node := modelEvictionFixture(t, st)
+	other, err := st.UpsertModel(&store.Model{Source: "local", SourceID: "absolute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage, err := st.StorageByID(st.DefaultLocalStorageID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	absolute := storage.Path + "/existing"
+	for id, path := range map[uint]string{model.ID: "org/weights", other.ID: absolute} {
+		if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: id, StorageID: storage.ID, NodeID: node.ID, Path: path, State: proto.MFPresent}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	router, token := modelEvictionRouter(t, st, nil)
+	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/storages/%d/model-files", storage.ID), nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	var result struct {
+		Items []struct {
+			Path       string  `json:"path"`
+			DeleteRoot *string `json:"delete_root"`
+		} `json:"items"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Items) != 2 {
+		t.Fatalf("storage response: %d %s", rec.Code, rec.Body)
+	}
+	for _, file := range result.Items {
+		switch file.Path {
+		case absolute:
+			if file.DeleteRoot != nil {
+				t.Fatalf("absolute path unexpectedly has a root: %s", rec.Body)
+			}
+		case "org/weights":
+			if file.DeleteRoot == nil || *file.DeleteRoot != storage.Path {
+				t.Fatalf("relative path has the wrong root: %s", rec.Body)
+			}
+		default:
+			t.Fatalf("unexpected path %q", file.Path)
+		}
+	}
+}
