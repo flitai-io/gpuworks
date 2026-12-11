@@ -1,6 +1,6 @@
 # The Platform API for Apps
 
-An app's service (a resident service or a job) that declares `x-gpuworks.platform`, and that an administrator granted the matching permission, can act for **its own instance** through the platform API: start job runs (`jobs`), register models (`models`), create and manage workspaces (`workspaces`), deploy models (`deployments`), benchmark deployments (`benchmarks`), and read the directory of models and deployments (`read`). This page is the complete reference of the platform API; declaring and granting it is described in [App format: platform API](app-format.md#平台-api), what administrators see and do in [Install apps and run instances](../how-to/run-apps.md#工作空间), and the design in [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md), [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md) and [ADR 0122](../adr/0122-orchestration-is-an-app-over-the-platform-api.md).
+An app's service (a resident service or a job) that declares `x-gpuworks.platform`, and that an administrator granted the matching permission, can act for **its own instance** through the platform API: start job runs (`jobs`), register models (`models`), create and manage workspaces (`workspaces`), deploy models (`deployments`), benchmark deployments (`benchmarks`), and read the directory of models and deployments (`read`). This page is the complete reference of the platform API; declaring and granting it is described in [App format: platform API](app-format.md#平台-api), what administrators see and do in [Install apps and run instances](../how-to/run-apps.md#工作空间), and the design in [ADR 0146](../adr/0146-app-permissions-and-the-platform-api.md), [ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md) and [ADR 0151](../adr/0151-orchestration-is-an-app-over-the-platform-api.md).
 
 ## Address, Token and Members
 
@@ -636,7 +636,7 @@ Refused requests:
 
 ### Not in This Version
 
-Multi-tenancy and quotas (every object records who created it, so it can be divided by that later), fractional cards and dGPU, stopping when idle, clusters of workspaces, moving between nodes, pushing snapshots to a registry. The reasons are in [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md).
+Multi-tenancy and quotas (every object records who created it, so it can be divided by that later), fractional cards and dGPU, stopping when idle, clusters of workspaces, moving between nodes, pushing snapshots to a registry. The reasons are in [ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md).
 
 <!-- translation-source-sha256: bb917271415929d84712f2bc3c4b6d25ff137c04af4d5f754176fbc4815e8953 # The Platform API for Apps -->
 <!-- translation-source-sha256: 2d4c9be11196dbe285440e19834dcf7514049184f446c1831e8dab7fb0326d2a ## Address, Token and Members -->

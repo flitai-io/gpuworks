@@ -25,11 +25,23 @@ func (x appsAPI) Ticket(ctx context.Context, id, consoleOrigin, sessionHash stri
 }
 
 func (x appsAPI) ServeAppPath(w http.ResponseWriter, r *http.Request, user auth.Claims) {
-	x.entry.ServePath(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: user.Role})
+	x.entry.ServePath(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: appEntryRole(user.Role, user.TenantID)})
 }
 
 func (x appsAPI) ServeAppCall(w http.ResponseWriter, r *http.Request, user auth.Claims, rest string) {
-	x.entry.ServeAdminCall(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: user.Role}, rest)
+	x.entry.ServeAdminCall(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: appEntryRole(user.Role, user.TenantID)}, rest)
+}
+
+// appEntryRole is the role an account has toward apps: an administrator
+// only for a platform administrator (an administrator of the default
+// tenant). An administrator of another tenant reaches no app: apps are
+// platform data (ADR 0094 decision 9), and the role travels to the app in
+// the identity header.
+func appEntryRole(role string, tenant uint) string {
+	if auth.PlatformAdministrator(role, tenant == 0 || tenant == auth.DefaultTenantID) {
+		return auth.RoleAdmin
+	}
+	return "user"
 }
 
 // storeSessions answers for a management session by the same lookup the
@@ -44,7 +56,7 @@ func (s storeSessions) SessionUser(hash string) (appentry.User, bool) {
 	if err != nil {
 		return appentry.User{}, false
 	}
-	return appentry.User{ID: u.ID, Username: u.Username, Role: u.Role}, true
+	return appentry.User{ID: u.ID, Username: u.Username, Role: appEntryRole(u.Role, uint(u.TenantID))}, true
 }
 
 // entryCookieKey derives the entry cookies' key from the master secret, so

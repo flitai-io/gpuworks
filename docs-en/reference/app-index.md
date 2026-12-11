@@ -1,6 +1,6 @@
 # App Index
 
-An app repository publishes the apps and versions it offers in one `index.json`, with the compose file of each version beside it, checked by sha256. The platform reads indexes from three places: the one embedded in the server (the repository `builtin`, from which the built-in apps are preinstalled), the official repository (`official`, through "Check for updates" on the release channel or an uploaded index bundle), and repositories an administrator adds by address. For how to install, upgrade and roll back see [Running Apps](../how-to/run-apps.md#版本升级与回滚), and for the design rationale [ADR 0119](../adr/0119-app-versions-indexes-and-the-apps-repository.md). The machine-readable structure is [app-index.schema.json](app-index.schema.json).
+An app repository publishes the apps and versions it offers in one `index.json`, with the compose file of each version beside it, checked by sha256. The platform reads indexes from three places: the one embedded in the server (the repository `builtin`, from which the built-in apps are preinstalled), the official repository (`official`, through "Check for updates" on the release channel or an uploaded index bundle), and repositories an administrator adds by address. For how to install, upgrade and roll back see [Running Apps](../how-to/run-apps.md#版本升级与回滚), and for the design rationale [ADR 0148](../adr/0148-app-versions-indexes-and-the-apps-repository.md). The machine-readable structure is [app-index.schema.json](app-index.schema.json).
 
 ## Directory Layout
 
@@ -107,7 +107,7 @@ The server embeds an index (`internal/server/appsnapshot/index`) holding one ver
 
 Regeneration is reproducible: the same checkout and lock give byte-identical files. When the lock already records an index name it is kept (whatever the checkout's directory is called, for example a worktree named otherwise); only a lock without one takes the checkout directory's name. The index and the versions the checkout adds are stamped with the checkout's last commit time, while a version the current snapshot already holds with the same compose digest (same app, version and sha256) keeps its `released_at`.
 
-`preinstall` decides whether the server that owns the store installs the app by itself (ADR 0119 amendment):
+`preinstall` decides whether the server that owns the store installs the app by itself (ADR 0148 amendment):
 
 - `true`: a built-in app, preinstalled when a fresh server starts and raised to the embedded version on a platform upgrade (the rules are in [Run Apps](../how-to/run-apps.md)).
 - `false`: only listed as installable in the embedded repository `builtin` (`installed: null` and `action: "install"` in `GET /api/v1/app-catalog/available`), installed automatically neither on a fresh server nor on an upgrade. Once an administrator installs it from the embedded repository it is a built-in app, raised with platform upgrades and uninstallable like the other built-in apps.

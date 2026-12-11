@@ -4,4 +4,4 @@
 
 旧的容器式 jobs 管道（`store.Job`、agent jobEngine、evalscope 插件）随之整体删除，需要容器型任务时从 git 历史找回。
 
-2026-12-01：适用范围由 [ADR 0111](0111-apps-as-installed-compose-files.md) 修订——本决策只约束由平台解析结果的性能压测；能力评测等第三方工具作为应用以容器运行，平台不解析它们的结果。
+2026-12-01：适用范围由 [ADR 0140](0140-apps-as-installed-compose-files.md) 修订——本决策只约束由平台解析结果的性能压测；能力评测等第三方工具作为应用以容器运行，平台不解析它们的结果。

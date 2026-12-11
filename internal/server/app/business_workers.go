@@ -144,6 +144,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 				func(ctx context.Context) { a.replicated.Seed(ctx, a.termStore); <-ctx.Done() }))
 		}
 	}
+	workers = append(workers, a.appWorkers()...)
 	if a.ext != nil {
 		workers = append(workers, a.ext.services...)
 	}

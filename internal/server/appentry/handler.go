@@ -43,7 +43,7 @@ func (s *Service) servePort(w http.ResponseWriter, r *http.Request) {
 	// signed with the owning instance's secret would let that content act
 	// as the browsing administrator toward the owning app (replaying it to
 	// the app's own pages and API, or forwarding it as on-behalf-of). A
-	// workspace receives no platform identity (ADR 0121).
+	// workspace receives no platform identity (ADR 0150).
 	identity := ""
 	if !inst.Workspace {
 		identity = s.identityFor(user, inst.ID, inst.Name)

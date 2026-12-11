@@ -12,9 +12,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
-// The task center (docs/how-to/task-center.md, ADR 0116): every task in
+// The task center (docs/how-to/task-center.md, ADR 0145): every task in
 // one list, read from each owner's rows, and what runs on a node. Package
 // tasks does the work; this file decodes, calls and maps errors.
 
@@ -109,7 +110,7 @@ func (a *apiHandlers) listTasks(w http.ResponseWriter, r *http.Request) {
 		req.Limit = n
 	}
 	claims, _ := a.claimsFromRequest(r)
-	page, err := a.d.Tasks.List(r.Context(), claims.UserID, claims.Role == "admin", req)
+	page, err := a.d.Tasks.List(r.Context(), claims.UserID, claims.May(auth.ActionAppsRead), req)
 	if err != nil {
 		writeTaskErr(w, err)
 		return
@@ -126,7 +127,7 @@ func (a *apiHandlers) nodeOccupants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claims, _ := a.claimsFromRequest(r)
-	out, err := a.d.Tasks.NodeOccupants(r.Context(), claims.UserID, claims.Role == "admin", chi.URLParam(r, "uuid"))
+	out, err := a.d.Tasks.NodeOccupants(r.Context(), claims.UserID, claims.May(auth.ActionAppsRead), chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeTaskErr(w, err)
 		return

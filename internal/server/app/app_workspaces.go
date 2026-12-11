@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
-// Workspaces as the app wires them (ADR 0121): the API's port tickets and
+// Workspaces as the app wires them (ADR 0150): the API's port tickets and
 // tunnels go to the entry, the cards' telemetry comes from the metrics
 // store, and an account-bound entry ticket asks the store for its account.
 
@@ -34,7 +34,7 @@ func (s storeSessions) AccountUser(id uint) (appentry.User, bool) {
 	if err != nil || u == nil {
 		return appentry.User{}, false
 	}
-	return appentry.User{ID: u.ID, Username: u.Username, Role: u.Role}, true
+	return appentry.User{ID: u.ID, Username: u.Username, Role: appEntryRole(u.Role, uint(u.TenantID))}, true
 }
 
 // gpuSamplesWindow is how old a card's sample may be to count as latest.

@@ -39,7 +39,7 @@ A node's "Running here" tab lists its inference instances (with their cards), ap
 - `GET /api/v1/app-job-runs`: every job run, filtered by app, instance, job, state, node and run group (administrators only).
 - `GET /api/v1/nodes/{uuid}/job-results`: each card's latest check results on a node (administrators only).
 
-Fields are in [the API reference's task center section](../reference/api.md#tasks任务中心); the design is [ADR 0116](../adr/0116-task-center-reads-each-owner.md).
+Fields are in [the API reference's task center section](../reference/api.md#tasks任务中心); the design is [ADR 0145](../adr/0145-task-center-reads-each-owner.md).
 
 <!-- translation-source-sha256: bfe17667f588bea17f4db1a9089a4767d15b895107927480825bb5cd3ab0cc97 # See Every Task in the Task Center -->
 <!-- translation-source-sha256: 78c9828ea48519d2fcfaf79879e34b65cb79b773bbdcca855004a67bfa80c3a0 ## Two tabs -->

@@ -135,7 +135,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 2. Format reference: [App Format (the compose file and its x-gpuworks extensions)](reference/app-format.md), and [`gpuworks app lint`](reference/cli.md#gpuworks-app)
 3. How-to: [Install Apps and Run Instances](how-to/run-apps.md), how the platform installs, runs, opens and calls apps
 4. Example apps: the tutorial's `examples/hello`, and the fuller built-in apps `evalscope` and `acceptance`, are all in the first-party apps repository gpuworks-apps; for app versions and repositories see the [app index](reference/app-index.md)
-5. Design decisions: [ADR 0111](adr/0111-apps-as-installed-compose-files.md)–[ADR 0115](adr/0115-apps-call-apps-through-the-platform.md)
+5. Design decisions: [ADR 0140](adr/0140-apps-as-installed-compose-files.md)–[ADR 0144](adr/0144-apps-call-apps-through-the-platform.md)
 
 ## Release Notes
 

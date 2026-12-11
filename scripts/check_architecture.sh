@@ -1598,7 +1598,7 @@ fi
 # --- apps -------------------------------------------------------------------
 tree_forbids ./internal/appspec 'gpuworks/' 'appspec imports nothing from this repository (a leaf: the app format in, a spec or problems out)'
 tree_forbids ./internal/server/appsnapshot 'gpuworks/' 'appsnapshot is generated data: the embedded app index, nothing else'
-# The first-party apps live in a repository of their own (ADR 0119): the
+# The first-party apps live in a repository of their own (ADR 0148): the
 # platform embeds a pinned snapshot of their index (internal/server/appsnapshot,
 # apps.lock), never their code. No apps/ tree comes back, and the index format
 # stays a leaf over appspec, which the apps repository's tooling and the

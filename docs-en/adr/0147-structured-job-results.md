@@ -1,10 +1,10 @@
-# ADR 0118: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict
+# ADR 0147: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict
 
-Date: 2026-12-02 · Status: Accepted; supplements [ADR 0113](0113-job-runs-hold-cards-through-their-own-rows.md) and [ADR 0114](0114-job-runs-over-several-nodes.md)
+Date: 2026-12-02 · Status: Accepted; supplements [ADR 0142](0142-job-runs-hold-cards-through-their-own-rows.md) and [ADR 0143](0143-job-runs-over-several-nodes.md)
 
 ## Context
 
-The job runs of ADR 0113 record only an exit code and logs; the app's own page shows the results. Yet the questions an app such as the acceptance tests answers have the platform's shape: which machine, which card, which check did not pass; the console's node page wants each card's latest acceptance verdict, and an administrator wants the bandwidth at a glance in the run list. Having the platform parse each app's own results (what ADR 0003 removed) will not do, nor will letting apps keep arbitrary JSON on the platform (the storage rules forbid catch-all pockets). The format: [Result file](../reference/app-format.md#结果文件).
+The job runs of ADR 0142 record only an exit code and logs; the app's own page shows the results. Yet the questions an app such as the acceptance tests answers have the platform's shape: which machine, which card, which check did not pass; the console's node page wants each card's latest acceptance verdict, and an administrator wants the bandwidth at a glance in the run list. Having the platform parse each app's own results (what ADR 0003 removed) will not do, nor will letting apps keep arbitrary JSON on the platform (the storage rules forbid catch-all pockets). The format: [Result file](../reference/app-format.md#结果文件).
 
 ## Decision
 
@@ -26,7 +26,7 @@ The job runs of ADR 0113 record only an exit code and logs; the app's own page s
 - The job run DTO gains `result`, `result_warnings` and each rank's `result`; the node page can show each card's latest acceptance verdict.
 - A job that writes no result file works as before; the platform does not require one.
 
-<!-- translation-source-sha256: 257c55a0139968f10551f83ea531ee2b7c7d1736749356b044b2911a64e775ab # ADR 0118: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict -->
+<!-- translation-source-sha256: 257c55a0139968f10551f83ea531ee2b7c7d1736749356b044b2911a64e775ab # ADR 0147: Structured Job Results: One Bounded Result File, Kept in Typed Tables; the Exit Code Stays the Verdict -->
 <!-- translation-source-sha256: dc3d029097461a276067fb934b2e5a0e98f061f03b41ec8acb5ece96422ff64f ## Context -->
 <!-- translation-source-sha256: 16ca5866205ebbe2281025b4b67797ea7eb24bb09fe7ed0819c9ab69e26f6b76 ## Decision -->
 <!-- translation-source-sha256: c5042eb099870a6cc73a5eba682acc9676a4d0154a9396b99572c9f30bea3760 ## Trade-offs -->

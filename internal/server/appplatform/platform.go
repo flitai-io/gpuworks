@@ -1,5 +1,5 @@
 // Package appplatform serves the platform API for apps (docs/reference/
-// app-format.md "Platform API", ADR 0117): an app instance whose file
+// app-format.md "Platform API", ADR 0146): an app instance whose file
 // declares x-gpuworks.platform: [jobs], and which an administrator granted
 // it, starts and manages its own instance's job runs at
 // ${GPUWORKS_PLATFORM_URL}/v1/ on its node-local endpoint. Requests arrive

@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/hub"
+	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -122,23 +123,25 @@ func seedBuiltinApps(svc *apps.Service, fsys fs.FS, seed bool) error {
 	return nil
 }
 
-// reconcile runs the controller and, beside it, apps sending instances to
-// their nodes; apps stop when the controller does.
-func (a *App) reconcile(ctx context.Context) {
-	if a.apps.svc == nil {
-		a.ctrl.Run(ctx)
-		return
+// appWorkers are the apps' loops in the business worker plan: sending app
+// instances, job runs and workspaces to their nodes and claiming cards for
+// waiting runs is the leader's, as the controller's reconciling is; the
+// gateway that serves the apps' connections to models and the entry ports
+// serve the connections and requests that reach this member.
+func (a *App) appWorkers() []leaderterm.Worker {
+	var out []leaderterm.Worker
+	if a.apps.svc != nil {
+		out = append(out, leaderterm.Leader("apps",
+			leaderterm.Resumes("the desired state of every app instance, job run and workspace from the store: each term sends what the nodes are missing as it begins, sweeps the runs on nodes gone too long counted from the term's start, and claims cards for the waiting runs again"),
+			a.apps.svc.Run))
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		a.apps.svc.Run(ctx)
-	}()
-	a.ctrl.Run(ctx)
-	cancel()
-	<-done
+	if a.apps.gateway != nil {
+		out = append(out, leaderterm.Every("app_gateway", "serves the connections the apps on the nodes whose agent sessions this member holds make to models and other apps", a.apps.gateway.Run))
+	}
+	if len(a.apps.entryAddrs) > 0 {
+		out = append(out, leaderterm.Every("app_entry", "serves the app entry ports (apps_listen) of this member: the requests that reach it", a.serveAppEntry))
+	}
+	return out
 }
 
 // SetAppPorts sets the node ports new app instances are given. It is for

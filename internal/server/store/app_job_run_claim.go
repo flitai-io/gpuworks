@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Creating a run claims its cards (ADR 0113, ADR 0114): every rank's, in one
+// Creating a run claims its cards (ADR 0142, ADR 0143): every rank's, in one
 // transaction, named or picked by a rule from the cards idle as read inside
 // that transaction, so no other claim can come between the read and the
 // write.

@@ -9,7 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Workspaces whose node an administrator deleted with force (ADR 0121):
+// Workspaces whose node an administrator deleted with force (ADR 0150):
 // their container and files went with the node, so each one stays as a
 // record of that outcome - failed with proto.ErrorWorkspaceNodeLost, on no
 // node (node_id 0), holding no card and no port - until its app deletes it

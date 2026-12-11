@@ -55,7 +55,7 @@ export const navGroups: NavGroup[] = [
     { key: "/analytics", icon: icon(ConsoleIcon.analytics), labelKey: "navigation.analytics", reads: ["usage.read"] },
     // Every task in one list: what users submitted and what the platform
     // runs. A job run's page (/tasks/job-runs/:id) files under it.
-    { key: "/tasks", icon: icon(ConsoleIcon.tasks), labelKey: "tasks:navigation", reads: ["apps.read"] },
+    { key: "/tasks", icon: icon(ConsoleIcon.tasks), labelKey: "tasks:navigation", reads: ["fleet.read"] },
   ] },
   { id: "compute", labelKey: "navigation.groups.compute", items: [
     // External platforms provide nodes, so they sit above them. Public and

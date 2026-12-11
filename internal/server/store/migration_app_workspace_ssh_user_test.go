@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Migration 272 records the user a workspace's ssh command logs in as:
+// Migration 332 records the user a workspace's ssh command logs in as:
 // every existing workspace logs in as root; a failure rolls back the column
 // and the marker; it runs again unchanged; a database without workspaces
 // is left alone.
@@ -26,7 +26,7 @@ func TestAppWorkspaceSSHUserMigration(t *testing.T) {
 		}
 	}
 	m := migrationByName(t, "app_workspace_ssh_user")
-	if m.Version != 272 || LatestMigration() < m.Version {
+	if m.Version != 332 || LatestMigration() < m.Version {
 		t.Fatalf("app_workspace_ssh_user is migration %d (head %d)", m.Version, LatestMigration())
 	}
 	failing := m

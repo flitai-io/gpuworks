@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
-// Migration 271 records on deployments and benchmark runs the app instance
+// Migration 331 records on deployments and benchmark runs the app instance
 // that created them (and on deployments the account): every existing row
 // was created by no app; a failure rolls back the columns and the marker;
 // it runs again unchanged.
@@ -27,7 +27,7 @@ func TestAppPlatformInferenceMigration(t *testing.T) {
 		}
 	}
 	m := migrationByName(t, "app_platform_inference")
-	if m.Version != 271 {
+	if m.Version != 331 {
 		t.Fatalf("app_platform_inference is migration %d", m.Version)
 	}
 	failing := m

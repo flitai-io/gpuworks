@@ -17,7 +17,7 @@ import (
 // run holds its cards through its own rows (app_job_run_cards, held while
 // it has not ended); the ledger reads them beside the instances
 // (JobRunCardsForNode, JobRunCardsByNode), and an instance is never created
-// on a held card (refuseJobRunCards). See ADR 0113 and ADR 0114.
+// on a held card (refuseJobRunCards). See ADR 0142 and ADR 0143.
 
 // appJobActiveStates are the states of a run that has not ended.
 var appJobActiveStates = []string{proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling}
@@ -156,7 +156,7 @@ func nodeJobCards(db *gorm.DB, nodeID uint) ([]approw.NodeCard, error) {
 		return nil, err
 	}
 	var insts []Instance
-	if err := db.Select("GPUIndexes", "State", "Phase").Where("node_id = ?", nodeID).Find(&insts).Error; err != nil {
+	if err := acrossTenants(db).db.Select("GPUIndexes", "State", "Phase").Where("node_id = ?", nodeID).Find(&insts).Error; err != nil {
 		return nil, err
 	}
 	var held []AppJobRunCard

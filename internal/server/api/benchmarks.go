@@ -300,7 +300,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	// caller's tenant's and records the caller as its creator (ADR 0099
 	// decision 1).
 	// A run an app starts through the platform API records the instance
-	// and the account it acted for (ADR 0122).
+	// and the account it acted for (ADR 0151).
 	claims, _ := a.claimsFromRequest(r)
 	createdBy, origin := claims.UserID, appBenchmarkOrigin(r)
 	if origin.InstanceID != "" {

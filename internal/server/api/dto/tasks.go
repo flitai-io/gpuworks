@@ -2,7 +2,7 @@ package dto
 
 import "time"
 
-// The task center (docs/how-to/task-center.md, ADR 0116): one list of the
+// The task center (docs/how-to/task-center.md, ADR 0145): one list of the
 // work users submitted and the operations the platform runs, read from each
 // owner's own rows. Nothing here is stored: a Task is a view of an owner's
 // row, and every rule in it (its phase, its label, which actions it offers)

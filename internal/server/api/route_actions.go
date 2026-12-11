@@ -14,6 +14,10 @@ const (
 	ownAccount
 	// staticDictionary: the same answer for every caller.
 	staticDictionary
+	// appWebInterface: an app's web interface outside /api/v1 (ADR 0141),
+	// authenticated by the session cookie alone; the handler asks
+	// apps.manage itself, since the page's Authorization is the app's.
+	appWebInterface
 )
 
 // routesWithoutAction is the closed list of core routes that take no
@@ -53,6 +57,7 @@ var routesWithoutAction = map[string]noActionReason{
 	"GET /api/v1/events":               ownAccount,
 	"GET /api/v1/engines":              staticDictionary,
 	"GET /api/v1/accelerator-vendors":  staticDictionary,
+	"* /app/*":                         appWebInterface,
 }
 
 // coreRouteAction is the action of the core route method pattern: its own

@@ -1,5 +1,5 @@
 // Package taskrow holds the shapes the store answers the task center's
-// reads in (ADR 0116): a window over one owner's rows, and the plain rows
+// reads in (ADR 0145): a window over one owner's rows, and the plain rows
 // of the owners whose rules live beside the store rather than in a service
 // package of their own (benchmark runs, model file operations, image
 // transfers, network tests, inference instances on a node). It is a leaf:

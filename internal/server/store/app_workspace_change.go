@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Workspaces (ADR 0121): what the server asks of a workspace besides a
+// Workspaces (ADR 0150): what the server asks of a workspace besides a
 // start - a stop, a recreate, a change of its description and labels, a
 // snapshot, a delete, a state it decides - each one transaction, announced
 // after the commit.

@@ -149,7 +149,7 @@ agent 另外设置节点的代理（`HTTP_PROXY` 等，`NO_PROXY` 总含回环�
 
 **入口方式 `path`：控制台同源的 `/app/<实例名>/`。** 只有被授予 `console_origin`（常驻服务声明了 `web.base_path: true`）的应用用这种方式。实例以 `GPUWORKS_BASE_PATH=/app/<实例名>` 启动，自己在这个前缀下提供页面；平台原样转发路径，不去掉前缀。打开它要用控制台的登录会话（会话 cookie），这一版只对管理员开放：没登录的浏览器被带到登录页（`/login?next=<原路径>`），非管理员回 403。`/app/<实例名>` 会 308 到 `/app/<实例名>/`；实例没在运行时是一个简短的 503 页面。
 
-**授予 `console_origin` 意味着什么。** 同源的页面与控制台共享一个源：它的脚本能以当前管理员的身份调用控制台的接口（浏览器会带上会话 cookie，HttpOnly 只挡住脚本读取 cookie 本身）。所以只有你信任它的代码时才授予 `console_origin`。平台转发时去掉了它能直接拿到的凭据：请求里的平台 cookie（会话 cookie 及所有 `gpuworks_` 开头的 cookie）和 `Authorization` 头不会到达应用；应用只能为自己的前缀设置 cookie（不带路径的补上 `/app/<实例名>/`，路径在前缀外、带 `Domain`、或与平台 cookie 同名的都丢弃），`Service-Worker-Allowed` 与 `Clear-Site-Data` 响应头被去掉。设计取舍见 [ADR 0112](../adr/0112-app-web-entries.md)。
+**授予 `console_origin` 意味着什么。** 同源的页面与控制台共享一个源：它的脚本能以当前管理员的身份调用控制台的接口（浏览器会带上会话 cookie，HttpOnly 只挡住脚本读取 cookie 本身）。所以只有你信任它的代码时才授予 `console_origin`。平台转发时去掉了它能直接拿到的凭据：请求里的平台 cookie（会话 cookie 及所有 `gpuworks_` 开头的 cookie）和 `Authorization` 头不会到达应用；应用只能为自己的前缀设置 cookie（不带路径的补上 `/app/<实例名>/`，路径在前缀外、带 `Domain`、或与平台 cookie 同名的都丢弃），`Service-Worker-Allowed` 与 `Clear-Site-Data` 响应头被去掉。设计取舍见 [ADR 0141](../adr/0141-app-web-entries.md)。
 
 **入口方式 `port`：每个实例一个入口端口、一个独立的源。** 没有被授予 `console_origin`、或不支持子路径的应用用这种方式，页面拿不到控制台的会话。入口端口池默认关闭，在 server.yaml 里用 `apps_listen` 打开（见[配置参考](../reference/configuration.md)），例如：
 
@@ -204,7 +204,7 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 ## 调用另一个应用
 
-应用之间不直接通信。一个应用要用另一个应用的数据或功能时，调用对方实例声明的 API，请求经过平台：平台认出调用方是哪个实例，核对目标在运行、并声明了覆盖这个路径与方法的 API，再把请求原样转给目标（不解析请求体），并在 `X-GPUWorks-Identity` 头里签上调用方是谁。就像手机上一个应用经系统打开或调用另一个应用。设计取舍见 [ADR 0115](../adr/0115-apps-call-apps-through-the-platform.md)。
+应用之间不直接通信。一个应用要用另一个应用的数据或功能时，调用对方实例声明的 API，请求经过平台：平台认出调用方是哪个实例，核对目标在运行、并声明了覆盖这个路径与方法的 API，再把请求原样转给目标（不解析请求体），并在 `X-GPUWorks-Identity` 头里签上调用方是谁。就像手机上一个应用经系统打开或调用另一个应用。设计取舍见 [ADR 0144](../adr/0144-apps-call-apps-through-the-platform.md)。
 
 ### 提供 API
 
@@ -286,7 +286,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 平台不提供工作流引擎：把几个应用和平台自带的推理串成一条流程（例如微调 → 登记模型 → 部署 → 压测 → 停止部署，并定时开始、定时保存检查点再暂停），由一个**编排应用**来做。第一方应用仓库的「编排中心」（`pipelines`）就是这样的应用：它保存流水线与运行，按 cron 定时，经平台[调用其他应用](#调用另一个应用)声明的 API（例如微调应用的 `/api/jobs`），经平台 API 部署模型、压测部署、读取模型与部署的目录。它只在你安装它的站点存在。
 
-它要的权限：`calls`（调用其他应用）、`platform.deployments`、`platform.benchmarks`、`platform.read`（见[批准应用的权限](#批准应用的权限)）。它创建的部署与压测在控制台里照常可见，并记着是哪个实例创建的；它只能停止、删除自己创建的部署。接口见[应用的平台 API](../reference/app-platform-api.md#部署deployments)，设计见 [ADR 0122](../adr/0122-orchestration-is-an-app-over-the-platform-api.md)。
+它要的权限：`calls`（调用其他应用）、`platform.deployments`、`platform.benchmarks`、`platform.read`（见[批准应用的权限](#批准应用的权限)）。它创建的部署与压测在控制台里照常可见，并记着是哪个实例创建的；它只能停止、删除自己创建的部署。接口见[应用的平台 API](../reference/app-platform-api.md#部署deployments)，设计见 [ADR 0151](../adr/0151-orchestration-is-an-app-over-the-platform-api.md)。
 
 ## 打开应用的页面
 
@@ -420,7 +420,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 ## 工作空间
 
-声明了平台 API `workspaces` 并被授予 `platform.workspaces` 的应用（例如「算力容器」这类应用）可以为它的实例创建**工作空间**：在一个节点上长期运行的容器，镜像由应用（或它的用户）选，运行时独占整卡，停止时保留文件。平台只提供机制，界面、模板和策略在应用里；没有安装这样的应用的站点看不到任何工作空间。接口的完整参考见[应用的平台 API：工作空间](../reference/app-platform-api.md#工作空间workspaces)，设计见 [ADR 0121](../adr/0121-workspaces-are-a-platform-mechanism-apps-drive.md)。这一版只有管理员能使用；每个工作空间记下了为谁创建，以后按用户划分时用得上。
+声明了平台 API `workspaces` 并被授予 `platform.workspaces` 的应用（例如「算力容器」这类应用）可以为它的实例创建**工作空间**：在一个节点上长期运行的容器，镜像由应用（或它的用户）选，运行时独占整卡，停止时保留文件。平台只提供机制，界面、模板和策略在应用里；没有安装这样的应用的站点看不到任何工作空间。接口的完整参考见[应用的平台 API：工作空间](../reference/app-platform-api.md#工作空间workspaces)，设计见 [ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md)。这一版只有管理员能使用；每个工作空间记下了为谁创建，以后按用户划分时用得上。
 
 ### 授权与存储挂载
 

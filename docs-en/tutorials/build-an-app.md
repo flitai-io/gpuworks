@@ -907,7 +907,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 <!-- translation-source-sha256: 4897fb9ab1e6ae056edc2f91d01fdc33c0d40542e2ead55fc55888b7917340d9 ## Step 5: Keep Data -->
 <!-- translation-source-sha256: e9ef21ffb4ac86b92546547cd8a988bb9b76e2ffc8f303ace82a35968a6f3d32 ## Step 6: Add a Job -->
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
-<!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0121e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
+<!-- translation-source-sha256: 9fca7321b55734777cfc7ed9d2052f749bf0150e32cca253fed8a5c8c7d66293 ### GPUs: Device Stanzas and the Platform's Grant -->
 <!-- translation-source-sha256: 1ba4601077a748aacf3bf942ae26af0968ca035372bcbc64fcfa06dd70d09600 ### Run It on the Platform -->
 <!-- translation-source-sha256: 085e369346b35a1a5c4f7e7a77438d196eba80f62609752cbff5c955cc148433 ## Step 7: Write a Result File -->
 <!-- translation-source-sha256: 678e0101e7d7d9244b904455975dcd91b24a993983339e5ad622b25609934722 ### Reporting Progress -->

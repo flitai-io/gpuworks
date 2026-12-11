@@ -2,7 +2,7 @@ package store
 
 import "gorm.io/gorm"
 
-// addAppWorkspaces creates the workspaces of ADR 0121: app_workspaces with
+// addAppWorkspaces creates the workspaces of ADR 0150: app_workspaces with
 // their argument, environment, label, mount and port rows, the storage
 // paths administrators grant apps' workspaces, and the holder of a card
 // claim (app_job_run_cards.holder), so job runs and workspaces hold cards

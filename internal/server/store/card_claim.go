@@ -8,7 +8,7 @@ import (
 )
 
 // ErrCardHeldByJobRun: an instance was to be created on a card a job run or
-// a workspace holds (the claim table holds both, ADR 0121). The placement
+// a workspace holds (the claim table holds both, ADR 0150). The placement
 // that chose the card read the ledger before the claim; the next placement
 // sees it.
 var ErrCardHeldByJobRun = errors.New("a job run or workspace holds one of the instance's cards")

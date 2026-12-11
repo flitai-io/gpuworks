@@ -7,7 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/appspec"
 )
 
-// Waiting runs (ADR 0120): a run created with a wait whose cards are not
+// Waiting runs (ADR 0149): a run created with a wait whose cards are not
 // available is stored waiting, holding nothing; the server claims for the
 // waiting runs, oldest first, whenever cards may have been freed. A card is
 // queued for a run when an earlier waiting run wants it: one that names it,

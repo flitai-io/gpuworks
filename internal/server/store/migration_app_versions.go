@@ -69,7 +69,7 @@ func addAppVersions(db *gorm.DB) error {
 		VALUES (?, ?, '', '', 0, '', '', ?, ?) ON CONFLICT DO NOTHING`, approw.RepositoryOfficial, approw.RepositoryOfficial, time.Now().UTC(), time.Now().UTC()).Error
 }
 
-// installedAppV266 is apps as migration 266 left it: the compose file
+// installedAppV266 is apps as migration 326 left it: the compose file
 // inline.
 type installedAppV266 struct {
 	Name      string

@@ -66,7 +66,7 @@ func (s *Store) newAppKey(instanceName string, userID uint) (appKey, error) {
 	if err != nil {
 		return appKey{}, err
 	}
-	return appKey{row: &APIKey{Name: AppKeyName(instanceName), Prefix: prefix, Hash: hash, UserID: userID}, cipher: cipher}, nil
+	return appKey{row: &APIKey{TenantID: DefaultTenantID, Name: AppKeyName(instanceName), Prefix: prefix, Hash: hash, UserID: userID}, cipher: cipher}, nil
 }
 
 // CreateAppInstance stores a placed instance with a new gateway key in one
@@ -102,7 +102,7 @@ func (s *Store) CreateAppInstance(in approw.NewInstance) (approw.Instance, error
 		if n > 0 {
 			return ErrAppInstanceNameTaken
 		}
-		if err := tx.Create(key.row).Error; err != nil {
+		if err := markTenant(tx, DefaultTenantID).Create(key.row).Error; err != nil {
 			return err
 		}
 		row.GatewayKeyID = key.row.ID
@@ -163,7 +163,7 @@ func (s *Store) AssignAppEntryPort(id string, pool []int) (int, error) {
 			port = row.EntryPort
 			return nil
 		}
-		// Workspace ports share the pool (ADR 0121).
+		// Workspace ports share the pool (ADR 0150).
 		used, err := entryPortsInUse(tx)
 		if err != nil {
 			return err
@@ -350,7 +350,7 @@ func (s *Store) ResetAppGatewayKey(id string, userID uint) error {
 			return err
 		}
 		oldPrefix = prefix
-		if err := tx.Create(key.row).Error; err != nil {
+		if err := markTenant(tx, DefaultTenantID).Create(key.row).Error; err != nil {
 			return err
 		}
 		updates := newGeneration(now)
@@ -368,20 +368,22 @@ func (s *Store) ResetAppGatewayKey(id string, userID uint) error {
 }
 
 // revokeAppKey revokes the key row keyID and returns its prefix ("" for no
-// row).
+// row). App instances' gateway keys are the default tenant's: apps are
+// platform data an administrator of that tenant manages (ADR 0094 decision
+// 9), and a key belongs to a tenant.
 func revokeAppKey(tx *gorm.DB, keyID uint, now time.Time) (string, error) {
 	if keyID == 0 {
 		return "", nil
 	}
 	var old APIKey
-	err := tx.Select("id", "prefix").Where("id = ?", keyID).First(&old).Error
+	err := tenantAPIKeys(tx, DefaultTenantID).Select("id", "prefix").Where("id = ?", keyID).First(&old).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	if err := tx.Model(&APIKey{}).Where("id = ? AND revoked_at IS NULL", keyID).Update("revoked_at", now).Error; err != nil {
+	if err := tenantAPIKeys(tx, DefaultTenantID).Where("id = ? AND revoked_at IS NULL", keyID).Update("revoked_at", now).Error; err != nil {
 		return "", err
 	}
 	return old.Prefix, nil
@@ -429,7 +431,7 @@ func (s *Store) AppGatewayKey(id string) (string, error) {
 // APIKeyPrefixByID returns the clear prefix of a key, for display.
 func (s *Store) APIKeyPrefixByID(id uint) (string, error) {
 	var key APIKey
-	if err := s.reader().Select("prefix").Where("id = ?", id).First(&key).Error; err != nil {
+	if err := tenantAPIKeys(s.reader(), DefaultTenantID).Select("prefix").Where("id = ?", id).First(&key).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", errAppRowNotFound
 		}

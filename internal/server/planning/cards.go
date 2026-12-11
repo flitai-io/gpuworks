@@ -66,7 +66,7 @@ func HeldGPUs(st *store.Store, policy string) (map[uint]map[int]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A card a job run holds takes nothing while the run lasts (ADR 0113).
+	// A card a job run holds takes nothing while the run lasts (ADR 0142).
 	jobs, err := st.JobRunCardsByNode()
 	if err != nil {
 		return nil, err

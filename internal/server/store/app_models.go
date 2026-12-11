@@ -13,7 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Models as apps see them (ADR 0120): a job's model parameter names a
+// Models as apps see them (ADR 0149): a job's model parameter names a
 // platform model whose files a node reads, located as a deployment locates
 // them (ModelSourceOn: the node's local storages, the shared storages it
 // mounts, an nfs_cache's node cache); and an app registers directories of

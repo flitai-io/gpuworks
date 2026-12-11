@@ -39,4 +39,4 @@
 - `GET /api/v1/app-job-runs`：全部任务执行，可按应用、实例、任务、状态、节点和执行分组筛选（只对管理员）。
 - `GET /api/v1/nodes/{uuid}/job-results`：节点上每张卡最近的检查结果（只对管理员）。
 
-字段见 [API 参考的任务中心一节](../reference/api.md#tasks任务中心)，设计取舍见 [ADR 0116](../adr/0116-task-center-reads-each-owner.md)。
+字段见 [API 参考的任务中心一节](../reference/api.md#tasks任务中心)，设计取舍见 [ADR 0145](../adr/0145-task-center-reads-each-owner.md)。

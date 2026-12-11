@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Waiting for cards (ADR 0120): a run created with a wait whose cards are
+// Waiting for cards (ADR 0149): a run created with a wait whose cards are
 // not available is stored waiting and holds nothing. The service claims
 // for the waiting runs, oldest first, whenever cards may have been freed
 // (a job run or an inference instance changed, coalesced to one pass per

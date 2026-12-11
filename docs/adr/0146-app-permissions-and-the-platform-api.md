@@ -1,10 +1,10 @@
-# ADR 0117: 应用的权限由管理员逐项授予；应用经平台 API 管理自己实例的任务执行
+# ADR 0146: 应用的权限由管理员逐项授予；应用经平台 API 管理自己实例的任务执行
 
-日期：2026-12-02 · 状态：已接受；修订 [ADR 0111](0111-apps-as-installed-compose-files.md) 第 1、4 条，补充 [ADR 0113](0113-job-runs-hold-cards-through-their-own-rows.md)、[ADR 0115](0115-apps-call-apps-through-the-platform.md)
+日期：2026-12-02 · 状态：已接受；修订 [ADR 0140](0140-apps-as-installed-compose-files.md) 第 1、4 条，补充 [ADR 0142](0142-job-runs-hold-cards-through-their-own-rows.md)、[ADR 0144](0144-apps-call-apps-through-the-platform.md)
 
 ## 背景
 
-到 ADR 0115 为止，应用一次用户操作只能对应平台上的一个原子动作：控制台发起一次任务执行，或者应用调用另一个应用的 API。验收测试这类应用要的是「一套」：几组参数、几张卡、几台机器依次或同时跑，按阈值出报告。把套件、预设、阈值和「全部运行」做进平台，平台就要认识具体的应用（ADR 0111 第 2 条反对的）；让应用直接拿管理员的 API key 去调管理接口，应用就能碰到它不该碰的一切。
+到 ADR 0144 为止，应用一次用户操作只能对应平台上的一个原子动作：控制台发起一次任务执行，或者应用调用另一个应用的 API。验收测试这类应用要的是「一套」：几组参数、几张卡、几台机器依次或同时跑，按阈值出报告。把套件、预设、阈值和「全部运行」做进平台，平台就要认识具体的应用（ADR 0140 第 2 条反对的）；让应用直接拿管理员的 API key 去调管理接口，应用就能碰到它不该碰的一切。
 
 同时，应用能要的东西越来越多：模型网关、调用其他应用、沙箱、同源页面，现在又加上自己发起任务执行和特权容器。原来只有一个「是否信任」的开关，它实际只管入口方式，其他能力只要文件声明就给。管理员无法看清、也无法逐项决定应用能做什么。格式见[应用格式](../reference/app-format.md#权限)，用法见[批准应用的权限](../how-to/run-apps.md#批准应用的权限)。
 
@@ -12,11 +12,11 @@
 
 1. **权限是从文件读出的封闭清单。** `appspec.Capabilities` 是唯一的读法，lint、导入前的预览与导入都用它：需要授权的 `console_origin`、`gateway`、`calls`、`sandbox`、`platform.jobs`、`privileged`，仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。新增一种权限是改这张清单，不是给哪个应用开口子。
 2. **管理员逐项授予，应用拿到声明与授权的交集。** 授权按应用存在 `app_grants(app, capability)`（平台数据，带类型的行，没有 JSON 列）。导入请求的 `grants` 必须覆盖文件声明的每个需要授权的权限，`console_origin` 除外（不授予只是改用独立端口），否则 409 `APP_GRANTS_MISSING` 并列出缺的；不是权限名或文件没声明的名字 400 `APP_GRANT_INVALID`。导入成功后授权整体替换为「被授予且被声明的」；同一份文件换了授权也是变化，实例换一代。新版本多了需要授权的权限就要重新授权。`POST /api/v1/app-catalog/preview` 什么都不改，告诉管理员会发生什么：问题、权限与现在的授权、新增的权限、每个实例的去向（`restart`、`none`、`blocked`）。
-3. **每个执行点都问授权，不只问声明。** 入口方式（`EntryMode` 由 `console_origin` 授权决定）、`/v1` 网关、`/apps` 调用、沙箱、平台 API、特权容器；声明了而未授权的，渲染期望状态与任务执行时以 `APP_GRANT_MISSING` 拒绝，请求以同一个码回 403；没有声明的仍是原来的码。`trusted` 不再存储：迁移 264 把旧行的 `trusted` 变成 `console_origin` 授权，并授予它们声明的其他需要授权的权限（它们是管理员按旧规则装的），然后删掉这一列；目录项的 `trusted` 保留为只读的派生字段（等于 `console_origin` 已授予），已有的使用方不受影响。
+3. **每个执行点都问授权，不只问声明。** 入口方式（`EntryMode` 由 `console_origin` 授权决定）、`/v1` 网关、`/apps` 调用、沙箱、平台 API、特权容器；声明了而未授权的，渲染期望状态与任务执行时以 `APP_GRANT_MISSING` 拒绝，请求以同一个码回 403；没有声明的仍是原来的码。`trusted` 不再存储：迁移 324 把旧行的 `trusted` 变成 `console_origin` 授权，并授予它们声明的其他需要授权的权限（它们是管理员按旧规则装的），然后删掉这一列；目录项的 `trusted` 保留为只读的派生字段（等于 `console_origin` 已授予），已有的使用方不受影响。
 4. **内置应用自动授权。** 随平台提供的应用由平台授予它声明的全部权限，升级带来的新权限也一样：它们随平台一起审查、一起发布，管理员信任平台就信任它们；每次升级都让管理员重新批准内置应用，只会训练出不看就点的习惯。
 5. **平台 API：应用只能管理自己实例的任务执行。** 常驻服务声明 `x-gpuworks.platform: [jobs]` 并被授予 `platform.jobs`，就得到 `GPUWORKS_PLATFORM_URL`（与 `/v1`、`/apps` 同一个节点本地端点下的 `/platform`，agent 不用改）和 `GPUWORKS_PLATFORM_TOKEN`。接口是控制台任务接口的子集，经同一组服务方法（`apps.Service` 的发起、列表、取消、删除、分组、选项），不另写校验与占卡；每个请求都限定在调用方自己的实例上，别的实例的执行一律当作不存在。处理在独立的包 `internal/server/appplatform`，只依赖窄接口，`app` 只做装配。
 6. **token 按实例与代派生、限定在 `/platform`。** `gwplat_` + `hex(HMAC-SHA256(HMAC-SHA256(master.key, "gpuworks app platform v1"), "app-platform:<实例 ID>:<代数>"))`：与 apps token 同一种派生、不同的标签，不新增持久化的秘密，换代即失效。只对来自实例所在节点的流有效；`/v1` 与 `/apps` 不认它，apps token 与网关 key 在 `/platform` 下也无效。
-7. **代表谁。** 应用发起的执行记 `created_via: app`；应用转交它收到的身份头（`X-GPUWorks-On-Behalf-Of`）时，平台用这个实例的身份密钥校验，签发后 10 分钟内有效（比身份头本身的 60 秒长：应用可以把用户的请求放一会儿再执行），必须是这个实例的、账号的身份，校验通过就把那个账号记为 `created_by`；控制台发起的记 `console` 与会话用户。都是带类型的列（迁移 265）。
+7. **代表谁。** 应用发起的执行记 `created_via: app`；应用转交它收到的身份头（`X-GPUWorks-On-Behalf-Of`）时，平台用这个实例的身份密钥校验，签发后 10 分钟内有效（比身份头本身的 60 秒长：应用可以把用户的请求放一会儿再执行），必须是这个实例的、账号的身份，校验通过就把那个账号记为 `created_by`；控制台发起的记 `console` 与会话用户。都是带类型的列（迁移 325）。
 8. **有界。** 每个实例每秒 20 个请求（突发 40）、经 API 发起而没结束的执行至多 64 个、请求体 256 KiB；每个请求一行访问日志，不记 token、查询与请求体。AI 助手够不到这些接口：它们不在 `/api/v1` 下，只在节点本地端点上。
 9. **特权容器是可以授予的权限。** 服务写 `privileged: true` 只是声明；授予后 agent 用 docker、nerdctl 的 `--privileged` 运行（运行时驱动有带类型的字段，其他运行时以 `APP_PRIVILEGED_UNSUPPORTED` 拒绝）。设备授予与占卡照旧：特权任务只占分给它的卡，但容器看得到宿主机的全部设备、能改动宿主机。
 

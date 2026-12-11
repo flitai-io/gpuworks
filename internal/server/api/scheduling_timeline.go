@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -108,7 +109,7 @@ func (a *apiHandlers) schedulingTimeline(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if claims, _ := a.claimsFromRequest(r); claims.Role != "admin" {
+	if claims, _ := a.claimsFromRequest(r); !claims.May(auth.ActionAppsRead) {
 		out = withoutJobRunRefs(out)
 	}
 	writeJSON(w, http.StatusOK, out)

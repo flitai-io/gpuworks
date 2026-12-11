@@ -215,7 +215,7 @@ func (a *apiHandlers) setAppGrants(w http.ResponseWriter, r *http.Request) {
 	}
 	result, problems, err := a.d.Apps.SetGrants(r.Context(), chi.URLParam(r, "name"), req.Grants)
 	if err == nil && len(problems) == 0 && req.StorageMounts != nil {
-		// Storage mount grants change with the other permissions (ADR 0121).
+		// Storage mount grants change with the other permissions (ADR 0150).
 		ws, ok := a.d.Apps.(AppWorkspacesService)
 		if !ok {
 			writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "workspaces are not available on this server", nil)
@@ -376,7 +376,7 @@ func (a *apiHandlers) appTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ticket)
 }
 
-// appPath serves /app/<instance name>/... (ADR 0112) for a signed-in
+// appPath serves /app/<instance name>/... (ADR 0141) for a signed-in
 // administrator, by the session cookie only: the page is the app's, and
 // whatever Authorization it sends is its own. A browser without a session
 // is sent to sign in and come back; anything else is answered 401.
@@ -397,8 +397,13 @@ func (a *apiHandlers) appPath(w http.ResponseWriter, r *http.Request) {
 		a.writeManagementAuthError(w, err)
 		return
 	}
-	if claims.Role != "admin" {
-		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
+	switch claims.Decide(auth.ActionAppsManage) {
+	case auth.CeilingAllows:
+	case auth.CeilingAdministratorRequired:
+		writeErr(w, http.StatusForbidden, administratorRequired)
+		return
+	default:
+		writeErr(w, http.StatusForbidden, actionNotAllowed(auth.ActionAppsManage.Name(), ""))
 		return
 	}
 	a.d.Apps.ServeAppPath(w, r, claims)

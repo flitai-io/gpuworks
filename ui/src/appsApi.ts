@@ -159,7 +159,7 @@ export interface AppProblem {
 
 /**
  * A storage path an app's workspaces may mount: a storage, a path within it
- * ("" for the whole storage) and whether the mount is read-only (ADR 0121).
+ * ("" for the whole storage) and whether the mount is read-only (ADR 0150).
  */
 export interface AppStorageMountGrant {
   storage_id: number;

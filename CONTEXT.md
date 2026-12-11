@@ -1148,19 +1148,19 @@ _Avoid_: 评测（那是[[评测]]，用负载压测并产出报告）、随时�
 _Avoid_: 运行（压测的一次提交，见[[运行]]）、批处理任务（见[[批处理任务]]）、常驻服务（应用里长期运行、不分配 GPU 的那个服务）、任务中心里的统称（见[[任务中心]]；英文统称是 Task，应用的任务是 Job）
 
 **任务执行 — Job Run**:
-[[任务]]的一次执行：管理员对一个应用实例发起，平台在选定节点的空闲卡上建一个容器运行它，结果是退出码（0 为成功，否则失败并带码 `APP_JOB_EXITED`）。它属于该实例、用该实例的数据目录（常驻服务看得到它写的结果）；执行期间独占它的卡，推理放置看不到这些卡，结束时（成功、失败、取消）立即释放。取消是 SIGTERM，等宽限期（默认 30 秒）后 SIGKILL。同一个执行在节点上只建一次容器，agent 重启后按容器认回，绝不悄悄重跑。声明了 `x-gpuworks.job.nodes` 的任务的一次执行可以跨几个节点：每个节点一个 rank（rank 0 为 master），所有 rank 的卡一起占、一起释放，任何一个 rank 失败则其余取消、整个执行失败。见 `docs/how-to/run-apps.md`、ADR 0113 与 ADR 0114。
+[[任务]]的一次执行：管理员对一个应用实例发起，平台在选定节点的空闲卡上建一个容器运行它，结果是退出码（0 为成功，否则失败并带码 `APP_JOB_EXITED`）。它属于该实例、用该实例的数据目录（常驻服务看得到它写的结果）；执行期间独占它的卡，推理放置看不到这些卡，结束时（成功、失败、取消）立即释放。取消是 SIGTERM，等宽限期（默认 30 秒）后 SIGKILL。同一个执行在节点上只建一次容器，agent 重启后按容器认回，绝不悄悄重跑。声明了 `x-gpuworks.job.nodes` 的任务的一次执行可以跨几个节点：每个节点一个 rank（rank 0 为 master），所有 rank 的卡一起占、一起释放，任何一个 rank 失败则其余取消、整个执行失败。见 `docs/how-to/run-apps.md`、ADR 0142 与 ADR 0143。
 _Avoid_: 运行/Run（压测的一次提交，见[[运行]]）、作业、任务实例（应用实例是另一回事）
 
 **权限 — App Permission**:
-应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`、`platform.models`（经平台 API 把自己数据里的目录登记为模型）、`rdma`（任务容器拿到节点的 RDMA 设备）、`platform.workspaces`、`platform.deployments`（经平台 API 部署模型并管理自己创建的部署）、`platform.benchmarks`（经平台 API 压测部署）、`platform.read`（读取模型与部署的目录），以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md`、ADR 0117 与 ADR 0122。
+应用文件向平台要的东西，平台从文件里读成一张封闭的清单（`appspec.Capabilities`）：需要[[授权]]的 `console_origin`（页面放在控制台同源下）、`gateway`、`calls`、`sandbox`、`platform.jobs`（经平台 API 发起自己实例的[[任务执行]]）、`privileged`、`platform.models`（经平台 API 把自己数据里的目录登记为模型）、`rdma`（任务容器拿到节点的 RDMA 设备）、`platform.workspaces`、`platform.deployments`（经平台 API 部署模型并管理自己创建的部署）、`platform.benchmarks`（经平台 API 压测部署）、`platform.read`（读取模型与部署的目录），以及仅供了解的 `data`、`gpus`、`multi_node`、`host_network`、`api`、`pages`。lint、导入前的预览与导入用同一份读法。见 `docs/reference/app-format.md`、ADR 0146 与 ADR 0151。
 _Avoid_: 信任/trusted（旧的单一开关，已由逐项授权取代）、能力（代码里的 capability 即权限，文档与界面说权限）
 
 **授权 — Permission Grant**:
-管理员在导入应用时对需要授权的[[权限]]逐项给出的批准，按应用存在 `app_grants`；应用运行时拿到的是声明与授权的交集。声明了需要授权的权限而不授予会让导入失败，唯独 `console_origin` 不授予时应用改用独立的入口端口；再次导入多出的权限要重新授权；内置应用由平台授予它声明的全部权限。见 `docs/how-to/run-apps.md` 与 ADR 0117。
+管理员在导入应用时对需要授权的[[权限]]逐项给出的批准，按应用存在 `app_grants`；应用运行时拿到的是声明与授权的交集。声明了需要授权的权限而不授予会让导入失败，唯独 `console_origin` 不授予时应用改用独立的入口端口；再次导入多出的权限要重新授权；内置应用由平台授予它声明的全部权限。见 `docs/how-to/run-apps.md` 与 ADR 0146。
 _Avoid_: 信任、设备授予（agent 把卡注入容器，见运行时的 DeviceGrant）
 
 **应用版本 — App Version**:
-一个应用的 compose 文件在 `x-gpuworks.version` 里写的语义化版本，以及平台为已安装应用保留的那一份文件（`app_versions`：版本号、文件原文、摘要、来处 `builtin`/`index`/`import`）。应用指向它的当前版本，每个实例记着自己运行的版本；平台保留当前版本、实例在运行的、未结束的[[任务执行]]创建时的版本，以及最近安装的另外 5 个，可以回滚到其中任一个。升级与回滚就是换成另一个版本的安装，走同一套检查与[[授权]]。数据目录从不被平台改动。见 `docs/how-to/run-apps.md` 与 ADR 0119。
+一个应用的 compose 文件在 `x-gpuworks.version` 里写的语义化版本，以及平台为已安装应用保留的那一份文件（`app_versions`：版本号、文件原文、摘要、来处 `builtin`/`index`/`import`）。应用指向它的当前版本，每个实例记着自己运行的版本；平台保留当前版本、实例在运行的、未结束的[[任务执行]]创建时的版本，以及最近安装的另外 5 个，可以回滚到其中任一个。升级与回滚就是换成另一个版本的安装，走同一套检查与[[授权]]。数据目录从不被平台改动。见 `docs/how-to/run-apps.md` 与 ADR 0148。
 _Avoid_: 修订、镜像版本（镜像的 tag 与应用版本无关）、发行版
 
 **应用索引 — App Index**:
@@ -1176,18 +1176,18 @@ _Avoid_: 镜像仓库（registry）、代码仓库（第一方应用的源码仓
 _Avoid_: 批次、套件（套件是应用自己的概念，平台只给名字）
 
 **等卡 — Waiting for Cards**:
-带 `wait` 发起的[[任务执行]]在卡拿不到时的状态（`waiting`）：什么都不占，平台按创建顺序、每张卡先到先得地为它占卡，到期以 `APP_JOB_WAIT_TIMEOUT` 失败。不是预留，没有优先级与抢占，推理部署不为它等。[[工作空间]]带 `wait` 的启动按同一条规则排在同一个队列里（到期以 `WORKSPACE_WAIT_TIMEOUT` 回到停止）。见 `docs/reference/app-format.md`、ADR 0120 与 ADR 0121。
+带 `wait` 发起的[[任务执行]]在卡拿不到时的状态（`waiting`）：什么都不占，平台按创建顺序、每张卡先到先得地为它占卡，到期以 `APP_JOB_WAIT_TIMEOUT` 失败。不是预留，没有优先级与抢占，推理部署不为它等。[[工作空间]]带 `wait` 的启动按同一条规则排在同一个队列里（到期以 `WORKSPACE_WAIT_TIMEOUT` 回到停止）。见 `docs/reference/app-format.md`、ADR 0149 与 ADR 0150。
 
 **工作空间 — Workspace**:
-应用实例经平台 API 的 `workspaces` 成员为自己创建的长期运行的容器（`ws-` 加 12 位十六进制，容器名 `gwws-<ID>`）：固定在一个节点上，运行时独占 0 到多张整卡，每一代只建一次、之后只启停；停止保留容器与它的可写层并释放卡，删除与[[重建]]丢弃可写层，挂载上的数据始终保留。http 端口只经入口端口打开（从不在控制台的源上），tcp 端口经平台的隧道。面向用户的产品（「算力容器」）是第一方应用，平台只提供机制。见 `docs/reference/app-platform-api.md` 与 ADR 0121。
+应用实例经平台 API 的 `workspaces` 成员为自己创建的长期运行的容器（`ws-` 加 12 位十六进制，容器名 `gwws-<ID>`）：固定在一个节点上，运行时独占 0 到多张整卡，每一代只建一次、之后只启停；停止保留容器与它的可写层并释放卡，删除与[[重建]]丢弃可写层，挂载上的数据始终保留。http 端口只经入口端口打开（从不在控制台的源上），tcp 端口经平台的隧道。面向用户的产品（「算力容器」）是第一方应用，平台只提供机制。见 `docs/reference/app-platform-api.md` 与 ADR 0150。
 _Avoid_: 算力容器（应用对它的叫法，不是平台对象）、实例（推理实例与应用实例是别的东西）、开发机、沙箱（`sandbox` 是应用经受限 Docker API 起的容器）
 
 **持卡者 — Card Holder**:
-占卡表（`app_job_run_cards`）里一行的持有者类型：[[任务执行]]（`job_run`）或[[工作空间]]（`workspace`）。两种持卡者共用一个按卡的部分唯一索引与一条先到先得的[[等卡]]规则，账本、放置与总览把它们都算作整卡占用，只有需要说出「是谁」的地方区分类型。推理实例的占卡另由实例行推导，不是持卡者。见 ADR 0113、ADR 0121。
+占卡表（`app_job_run_cards`）里一行的持有者类型：[[任务执行]]（`job_run`）或[[工作空间]]（`workspace`）。两种持卡者共用一个按卡的部分唯一索引与一条先到先得的[[等卡]]规则，账本、放置与总览把它们都算作整卡占用，只有需要说出「是谁」的地方区分类型。推理实例的占卡另由实例行推导，不是持卡者。见 ADR 0142、ADR 0150。
 _Avoid_: 占用者（节点占用页的 occupant 还包括推理实例与应用实例）、预留
 
 **重新绑定 — Rebind**:
-[[工作空间]]启动时占到的卡与容器创建时的不同（换卡、不带卡、原来没卡）时，节点把停止的容器的可写层提交成本地镜像 `gpuworks.local/workspace-binding:<ID>-b<序号>`，用它和新的卡重新创建容器：文件保留、进程从头开始。由期望状态里的绑定序号（`binding`）触发，与换代（重建）不同。见 ADR 0121。
+[[工作空间]]启动时占到的卡与容器创建时的不同（换卡、不带卡、原来没卡）时，节点把停止的容器的可写层提交成本地镜像 `gpuworks.local/workspace-binding:<ID>-b<序号>`，用它和新的卡重新创建容器：文件保留、进程从头开始。由期望状态里的绑定序号（`binding`）触发，与换代（重建）不同。见 ADR 0150。
 _Avoid_: 重建（重建丢弃可写层）、迁移
 
 **重建 — Recreate**:
@@ -1195,19 +1195,19 @@ _Avoid_: 重建（重建丢弃可写层）、迁移
 _Avoid_: 重启（重启保留文件）、[[重新绑定]]
 
 **工作空间快照 — Workspace Snapshot**:
-把[[工作空间]]的容器提交成它所在节点上的镜像 `gpuworks.local/workspace-snapshot:<ID>-<序号>`：不含挂载路径，有大小上限（默认 50 GiB），登记进镜像目录（来源 `snapshot`），从不推送到镜像仓库。是工作空间的子状态 `snapshotting`，列在任务中心的平台操作里。见 ADR 0121。
+把[[工作空间]]的容器提交成它所在节点上的镜像 `gpuworks.local/workspace-snapshot:<ID>-<序号>`：不含挂载路径，有大小上限（默认 50 GiB），登记进镜像目录（来源 `snapshot`），从不推送到镜像仓库。是工作空间的子状态 `snapshotting`，列在任务中心的平台操作里。见 ADR 0150。
 _Avoid_: 备份（挂载上的数据不在里面）、升级快照
 
 **进度文件 — Progress File**:
-[[任务]]运行时写进 `$GPUWORKS_PROGRESS_FILE` 的进度（schema 1：步数、总步数、剩余秒数、一句话、至多 8 个指标）。agent 在它变了时读取，平台只保留每个 rank 最近的一份（不留历史），显示为执行的 `progress_detail`。见 `docs/reference/app-format.md` 与 ADR 0120。
+[[任务]]运行时写进 `$GPUWORKS_PROGRESS_FILE` 的进度（schema 1：步数、总步数、剩余秒数、一句话、至多 8 个指标）。agent 在它变了时读取，平台只保留每个 rank 最近的一份（不留历史），显示为执行的 `progress_detail`。见 `docs/reference/app-format.md` 与 ADR 0149。
 
 **结果文件 — Result File**:
-[[任务]]退出前写进 `$GPUWORKS_RESULT_FILE` 的结构化结果（schema 1：结论、一个 headline、逐项检查，卡用宿主机编号），由 agent 读取、server 校验后存进带类型的表，显示在[[任务执行]]旁边并按卡汇总到节点。退出码仍决定成败；文件不合格只带警告 `APP_JOB_RESULT_INVALID`。见 `docs/reference/app-format.md` 与 ADR 0118。
+[[任务]]退出前写进 `$GPUWORKS_RESULT_FILE` 的结构化结果（schema 1：结论、一个 headline、逐项检查，卡用宿主机编号），由 agent 读取、server 校验后存进带类型的表，显示在[[任务执行]]旁边并按卡汇总到节点。退出码仍决定成败；文件不合格只带警告 `APP_JOB_RESULT_INVALID`。见 `docs/reference/app-format.md` 与 ADR 0147。
 _Avoid_: 运行记录（应用写进数据目录、自己展示的详细结果）、结果页（`result_page`，应用自己展示一次执行的页面）
 ### 任务中心
 
 **任务中心 — Task Center**:
-「任务」在这里是统称（英文 Task）：平台上有开始、有结束的一项工作的统称，也就是[[任务中心]]列出的一行：用户提交的[[任务执行]]、[[批处理任务]]、评测的[[运行]]，以及平台自己做的操作（模型传输、镜像传输、Agent 升级、网络测试）。它不是一个对象，也没有自己的表：每一种都是它的所有者自己的行，状态、能否取消由所有者决定。四个阶段 `pending`、`running`、`stopping`、`ended` 与结局 `succeeded`、`failed`、`canceled` 是各所有者状态的统一读法，原状态照样显示。上下文是应用时，「任务」指应用的[[任务]]（Job）；在任务中心、概览这类跨种类的地方指统称。见 `docs/how-to/task-center.md` 与 ADR 0116。
+「任务」在这里是统称（英文 Task）：平台上有开始、有结束的一项工作的统称，也就是[[任务中心]]列出的一行：用户提交的[[任务执行]]、[[批处理任务]]、评测的[[运行]]，以及平台自己做的操作（模型传输、镜像传输、Agent 升级、网络测试）。它不是一个对象，也没有自己的表：每一种都是它的所有者自己的行，状态、能否取消由所有者决定。四个阶段 `pending`、`running`、`stopping`、`ended` 与结局 `succeeded`、`failed`、`canceled` 是各所有者状态的统一读法，原状态照样显示。上下文是应用时，「任务」指应用的[[任务]]（Job）；在任务中心、概览这类跨种类的地方指统称。见 `docs/how-to/task-center.md` 与 ADR 0145。
 任务中心是控制台「监控与分析」下的任务列表（`/tasks`）与它的只读接口 `GET /api/v1/tasks`：两个页签，「我提交的」（任务执行、批处理任务、评测运行，各按所有者已有的可见性）与「平台操作」（只对管理员）；按种类、阶段、节点与标题筛选，跳到所有者的详情页，经所有者已有的接口取消或删除。读取时按所有者合成，进行中的全部列出、已结束的列 7 天内创建的。节点详情的「运行中」页签（`GET /api/v1/nodes/{uuid}/occupants`）是同一套读取在一个节点上的视图。
 _Avoid_: 工作负载、作业（不引入面向用户的工作负载概念）、Job（英文统称用 Task，Job 只指应用的任务）、任务列表、作业中心
 

@@ -20,7 +20,7 @@ import (
 // ports, and stores it with a new gateway key owned by userID. Its creation
 // then sends it to its node. An app with only jobs gets an instance too: no
 // container, no ports, no entry, state jobs_only; it is the data location its
-// jobs run against (ADR 0113).
+// jobs run against (ADR 0142).
 func (s *Service) Create(ctx context.Context, req dto.AppInstanceCreateRequest, userID uint) (dto.AppInstance, error) {
 	req.App, req.Name, req.NodeUUID = strings.TrimSpace(req.App), strings.TrimSpace(req.Name), strings.TrimSpace(req.NodeUUID)
 	app, spec, err := s.installed(req.App)

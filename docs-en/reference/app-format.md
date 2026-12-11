@@ -160,7 +160,7 @@ An unknown key anywhere inside `x-gpuworks` is `APP_EXTENSION_KEY_UNKNOWN`; it i
 
 ## Permissions
 
-What an app file asks of the platform is read from the file as a closed list of **permissions** (`appspec.Capabilities` in the code; `gpuworks app lint`, the import preview and the import all use it). A **risky** permission is granted by an administrator, item by item, at import; an **informational** one is listed so the administrator knows what the app does, and needs no approval. An app runs with what it declares and was granted: declaring a risky permission the import does not grant (but `console_origin`) fails the import (`APP_GRANTS_MISSING`): grant it or drop it from the file. A re-import that asks for another risky permission needs it granted again; a built-in app shipped with the platform is granted everything it declares. How to approve them and what each risks: [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限); the design: [ADR 0117](../adr/0117-app-permissions-and-the-platform-api.md).
+What an app file asks of the platform is read from the file as a closed list of **permissions** (`appspec.Capabilities` in the code; `gpuworks app lint`, the import preview and the import all use it). A **risky** permission is granted by an administrator, item by item, at import; an **informational** one is listed so the administrator knows what the app does, and needs no approval. An app runs with what it declares and was granted: declaring a risky permission the import does not grant (but `console_origin`) fails the import (`APP_GRANTS_MISSING`): grant it or drop it from the file. A re-import that asks for another risky permission needs it granted again; a built-in app shipped with the platform is granted everything it declares. How to approve them and what each risks: [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限); the design: [ADR 0146](../adr/0146-app-permissions-and-the-platform-api.md).
 
 | Permission | Risky | Read from the file as |
 |---|---|---|
@@ -279,7 +279,7 @@ With `privileged: true` on a service (resident or job) the platform runs its con
 
 ## APIs, Pages and Calls for Other Apps
 
-Apps never talk to each other directly: an app calling an API another instance declares, or the console opening a page another app declares, always goes through the platform. The platform identifies the caller, checks that the target declared the API, forwards the request as it is (it does not read the body), and tells the target who is calling with a signed [identity header](#身份头). How to use it is in [Calling another app](../how-to/run-apps.md#调用另一个应用) and [Opening an app's page](../how-to/run-apps.md#打开应用的页面); the design is [ADR 0115](../adr/0115-apps-call-apps-through-the-platform.md).
+Apps never talk to each other directly: an app calling an API another instance declares, or the console opening a page another app declares, always goes through the platform. The platform identifies the caller, checks that the target declared the API, forwards the request as it is (it does not read the body), and tells the target who is calling with a signed [identity header](#身份头). How to use it is in [Calling another app](../how-to/run-apps.md#调用另一个应用) and [Opening an app's page](../how-to/run-apps.md#打开应用的页面); the design is [ADR 0144](../adr/0144-apps-call-apps-through-the-platform.md).
 
 ```yaml
 services:
@@ -585,7 +585,7 @@ The file is at most 4 KiB, each string at most 128 bytes, and any key it does no
 
 ## Result File
 
-Before it exits a job may write a structured result to `$GPUWORKS_RESULT_FILE` (the platform binds a directory of each run's, each rank's, own into the container, and the file is `result.json` in it; without the platform the variable is empty and nothing is written). The node reads it once the container exited, the platform checks it and keeps it in typed tables, the console shows it beside the run, and the node page gathers each card's latest checks. **The exit code still decides success and failure**: the file says what was measured and found. The design: [ADR 0118](../adr/0118-structured-job-results.md); the JSON Schema: [app-result.schema.json](app-result.schema.json).
+Before it exits a job may write a structured result to `$GPUWORKS_RESULT_FILE` (the platform binds a directory of each run's, each rank's, own into the container, and the file is `result.json` in it; without the platform the variable is empty and nothing is written). The node reads it once the container exited, the platform checks it and keeps it in typed tables, the console shows it beside the run, and the node page gathers each card's latest checks. **The exit code still decides success and failure**: the file says what was measured and found. The design: [ADR 0147](../adr/0147-structured-job-results.md); the JSON Schema: [app-result.schema.json](app-result.schema.json).
 
 ```json
 {

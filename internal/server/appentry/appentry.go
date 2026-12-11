@@ -1,4 +1,4 @@
-// Package appentry serves the web interfaces of app instances (ADR 0112),
+// Package appentry serves the web interfaces of app instances (ADR 0141),
 // two ways, by the app's entry mode (apps.EntryMode):
 //
 //   - path: below the console's own origin at /app/<instance name>/, for a
@@ -129,7 +129,7 @@ type Options struct {
 	Calls    CallParties
 	CallKeys CallKeys
 	// Workspaces resolves workspace ports for their tickets and tunnels
-	// (ADR 0121); Accounts answers for an account by ID, for tickets bound
+	// (ADR 0150); Accounts answers for an account by ID, for tickets bound
 	// to an account alone. Nil serves no workspace.
 	Workspaces Workspaces
 	Accounts   Accounts

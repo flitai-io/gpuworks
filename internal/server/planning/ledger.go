@@ -317,8 +317,8 @@ func runtimeDiskAvailable(node *store.Node) int64 {
 // capped at the card's memory; Overcommitted says what the instances are
 // charged, uncapped, is more than that. JobRun names the job run that holds
 // the whole card ("" for none): a run holds its cards exclusively, so such a
-// card has no instance and takes none (ADR 0113). Workspace names the
-// workspace that holds it the same way (ADR 0121).
+// card has no instance and takes none (ADR 0142). Workspace names the
+// workspace that holds it the same way (ADR 0150).
 type GPUAllocation struct {
 	WholeGPUAllocated bool
 

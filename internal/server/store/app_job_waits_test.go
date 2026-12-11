@@ -14,7 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Migration 268 gives job runs waits, endpoint ports, progress and models:
+// Migration 328 gives job runs waits, endpoint ports, progress and models:
 // an existing run reads as created without a wait, with the default grace,
 // no endpoint, no progress and no model; the partial indexes exist; a
 // failure rolls back the columns and the marker; it runs again unchanged.
@@ -26,11 +26,11 @@ func TestJobRunWaitsMigration(t *testing.T) {
 		}
 	}
 	m := migrationByName(t, "app_job_run_waits")
-	if m.Version != 268 {
+	if m.Version != 328 {
 		t.Fatalf("app_job_run_waits is migration %d", m.Version)
 	}
 	if db.Migrator().HasColumn("app_job_run_ranks", "endpoint_port") {
-		t.Fatal("the ranks table already has the new columns: migration 261 is not frozen")
+		t.Fatal("the ranks table already has the new columns: migration 321 is not frozen")
 	}
 	failing := m
 	failing.Apply = func(tx *gorm.DB) error {
@@ -84,7 +84,7 @@ func TestJobRunWaitsMigration(t *testing.T) {
 	}
 }
 
-// Migration 269 records models' app provenance: an existing model was
+// Migration 329 records models' app provenance: an existing model was
 // registered by no app; it rolls back with its marker and runs again
 // unchanged.
 func TestModelAppProvenanceMigration(t *testing.T) {
@@ -96,7 +96,7 @@ func TestModelAppProvenanceMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := migrationByName(t, "model_app_provenance")
-	if m.Version != 269 {
+	if m.Version != 329 {
 		t.Fatalf("model_app_provenance is migration %d", m.Version)
 	}
 	failing := m

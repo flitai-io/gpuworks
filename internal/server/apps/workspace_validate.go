@@ -14,7 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Checking a workspace request (ADR 0121): everything a node is told comes
+// Checking a workspace request (ADR 0150): everything a node is told comes
 // from these checks; nothing in the request reaches the container's
 // options as written. There is no field for privilege, the host's network,
 // PID or IPC namespace, devices or a host path: a mount is a directory of

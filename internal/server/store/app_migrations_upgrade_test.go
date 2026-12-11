@@ -16,12 +16,13 @@ import (
 var appMigrations = []struct {
 	version int
 	name    string
-}{{259, "apps"}, {260, "app_job_runs"}, {261, "app_job_run_ranks"}, {262, "app_instance_probe"}, {267, "app_versions"}, {270, "app_workspaces"}}
+}{{319, "apps"}, {320, "app_job_runs"}, {321, "app_job_run_ranks"}, {322, "app_instance_probe"}, {327, "app_versions"}, {330, "app_workspaces"}}
 
 // The app migrations follow every migration master shipped before them
-// (the highest is image_kv_offload, 258), in their own order, so the
-// cluster upgrade and backup readers, which compare the markers as the
-// list's ordered prefix, see a database at 258 as a prefix of this list.
+// (the highest is pushed_state_tenant_capacity, 317), in their own order,
+// so a database master left is a prefix of this list (the readers compare
+// the markers as a set, ADR 0134, but a prefix keeps older readers right
+// too).
 func TestAppMigrationsFollowTheShippedOnes(t *testing.T) {
 	last := 0
 	for _, m := range migrations {
@@ -35,8 +36,8 @@ func TestAppMigrationsFollowTheShippedOnes(t *testing.T) {
 			t.Fatalf("%s is migration %d, want %d", want.name, m.Version, want.version)
 		}
 	}
-	if m := migrationByName(t, "image_kv_offload"); m.Version >= appMigrations[0].version {
-		t.Fatalf("image_kv_offload is migration %d, after the app migrations", m.Version)
+	if m := migrationByName(t, "pushed_state_tenant_capacity"); m.Version >= appMigrations[0].version {
+		t.Fatalf("pushed_state_tenant_capacity is migration %d, after the app migrations", m.Version)
 	}
 }
 
@@ -79,9 +80,10 @@ func databaseFileThrough(t *testing.T, last int) string {
 	return path
 }
 
-// A database master left before the apps (at 253, before the tenants, and at
-// 258, its head) and a new database end with the same app tables, and every
-// one of them records each app migration under its name.
+// A database master left before the apps (at 253, before the tenants; at
+// 258, before the tenant tables were rebuilt; and at 317, its head) and a
+// new database end with the same app tables, and every one of them records
+// each app migration under its name.
 func TestEveryUpgradePathEndsWithTheSameAppSchema(t *testing.T) {
 	fresh, err := Open("file:"+t.Name()+"?mode=memory&cache=shared", bus.New())
 	if err != nil {
@@ -92,7 +94,7 @@ func TestEveryUpgradePathEndsWithTheSameAppSchema(t *testing.T) {
 	if len(want) == 0 {
 		t.Fatal("a new database has no app tables")
 	}
-	for _, last := range []int{253, 258} {
+	for _, last := range []int{253, 258, 317} {
 		t.Run(fmt.Sprintf("at %d", last), func(t *testing.T) {
 			st, err := Open(databaseFileThrough(t, last), bus.New())
 			if err != nil {

@@ -13,7 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// The members of the built-in inference side (ADR 0122): deployments (an
+// The members of the built-in inference side (ADR 0151): deployments (an
 // instance deploys platform models and stops, starts and deletes the
 // deployments it created), benchmarks (it benchmarks deployments and reads
 // and cancels its own runs) and read (it reads the directory of the

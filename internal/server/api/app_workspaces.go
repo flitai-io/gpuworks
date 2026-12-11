@@ -13,7 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Workspaces (ADR 0121, docs/reference/app-platform-api.md "Workspaces"):
+// Workspaces (ADR 0150, docs/reference/app-platform-api.md "Workspaces"):
 // apps create them through the platform API; an administrator sees and
 // acts on them here without opening the app. Package apps does the work
 // (scope "" here: any instance's), the app entry opens the ports; this
