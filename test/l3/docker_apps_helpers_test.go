@@ -55,13 +55,14 @@ func requireDocker(t *testing.T) {
 // the containers this case owns. The orphan sweeps act on whatever the listing
 // returns; on a shared daemon (a developer machine, a CI runner running other
 // L3 cases) they would otherwise remove app containers that belong to someone
-// else. Every other call is the real driver.
+// else. Every other call is the real driver. It is used by pointer: the
+// engine compares its driver with the one it last probed.
 type ownedDocker struct {
 	*dockerdrv.Driver
 	owned func(name string) bool
 }
 
-func (d ownedDocker) ListContainers(ctx context.Context) ([]string, error) {
+func (d *ownedDocker) ListContainers(ctx context.Context) ([]string, error) {
 	names, err := d.Driver.ListContainers(ctx)
 	if err != nil {
 		return nil, err
@@ -106,7 +107,7 @@ func newAppRig(t *testing.T, tune ...func(*apps.Config)) *appRig {
 // manager builds a Manager over the rig's storage and state directory; a
 // second one over the same directories stands for an agent that restarted.
 func (r *appRig) manager(tune ...func(*apps.Config)) (*apps.Manager, runtime.Driver) {
-	driver := ownedDocker{Driver: dockerdrv.New(), owned: r.owns}
+	driver := &ownedDocker{Driver: dockerdrv.New(), owned: r.owns}
 	cfg := apps.Config{
 		Log:    slog.Default(),
 		Driver: func() runtime.Driver { return driver },

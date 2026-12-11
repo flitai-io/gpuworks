@@ -96,7 +96,7 @@ func TestDockerWorkspaceTCPTunnelThroughTheCLI(t *testing.T) {
 		}
 		return false
 	}
-	node := env.AddNode("ws-docker", testenv.WithDriver(ownedDocker{Driver: dockerdrv.New(), owned: owned}))
+	node := env.AddNode("ws-docker", testenv.WithDriver(&ownedDocker{Driver: dockerdrv.New(), owned: owned}))
 	env.WaitNodeOnline(t, "ws-docker")
 	env.Eventually(t, 15*time.Second, func() bool {
 		caps := env.Hub().NodeCaps(node.UUID)

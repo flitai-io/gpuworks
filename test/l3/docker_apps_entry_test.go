@@ -91,7 +91,7 @@ func TestDockerAppWebReachableThroughTheServerEntry(t *testing.T) {
 		_, err := env.Store().AppInstanceByID(id)
 		return err == nil
 	}
-	node := env.AddNode("apps-docker", testenv.WithDriver(ownedDocker{Driver: dockerdrv.New(), owned: owned}))
+	node := env.AddNode("apps-docker", testenv.WithDriver(&ownedDocker{Driver: dockerdrv.New(), owned: owned}))
 	env.WaitNodeOnline(t, "apps-docker")
 	env.Eventually(t, 15*time.Second, func() bool {
 		for _, c := range env.Hub().NodeCaps(node.UUID) {
