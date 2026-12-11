@@ -23,7 +23,7 @@ After step 3 of ADR 0094 there will be non-default tenants and tenant administra
    - **Scope**: `tenant` (the action works on tenant-owned data, ADR 0094 decision 1), `catalog` (reads a platform catalog every tenant shares, ADR 0099), `platform` (works on platform-owned data or the whole installation).
    - **Level**: `member` or `admin`, equal to whether the route requires an administrator today. Every route of one action has the same level; where, for one resource and one kind of operation, some routes require an administrator today and others do not, the action is split along that line, and this is the only reason to split.
 
-   The vocabulary (84 actions; `catalog` is used by three read actions only; `apps.read` and `apps.manage` join with the routes of the app platform ([ADR 0140](0140-apps-as-installed-compose-files.md), [ADR 0146](0146-app-permissions-and-the-platform-api.md)); `audit.read` and `audit.verify` join with the routes of [ADR 0104](0104-audit-events.md), `tenants.manage` with [ADR 0100](0100-account-and-tenant-states.md), `limits.read` with [ADR 0102](0102-count-limits-and-resource-scope.md) and `held_actions.*` with [ADR 0105](0105-held-actions.md)):
+   The vocabulary (84 actions; `catalog` is used by three read actions only; `apps.read` and `apps.manage` join with the routes of the app platform ([ADR 0143](0143-apps-as-installed-compose-files.md), [ADR 0149](0149-app-permissions-and-the-platform-api.md)); `audit.read` and `audit.verify` join with the routes of [ADR 0104](0104-audit-events.md), `tenants.manage` with [ADR 0100](0100-account-and-tenant-states.md), `limits.read` with [ADR 0102](0102-count-limits-and-resource-scope.md) and `held_actions.*` with [ADR 0105](0105-held-actions.md)):
 
    | Resource | Member level | Admin level | Scope |
    |---|---|---|---|
@@ -180,7 +180,7 @@ Steps 1 and 2 are implemented (2026-12-03) and step 4 (2026-12-04); step 3 is pa
 
 <!-- translation-source-sha256: d0be018b6d7e8719ea64e7bb3c8dd73a85ce873386374687fa603e8d193a8f00 ## Background -->
 
-<!-- translation-source-sha256: 916eda346d85de5ddf61ce6ab47922d2a59bc83c72e12084b881323387432c42 ## Decision -->
+<!-- translation-source-sha256: 83216a5ee647eaffe66994ced0cfaa83d9effee5d33033641d9a3512c6f32a2e ## Decision -->
 
 <!-- translation-source-sha256: 0fc98f0218fa09232054ea9b7a33d4287a399b6277ad9468b2e4a7379133b001 ## Extension level -->
 

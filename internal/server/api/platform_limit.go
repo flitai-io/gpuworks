@@ -243,7 +243,7 @@ var platformReadingPosts = map[string]bool{
 // platformServePatterns are the data plane: the OpenAI-compatible address,
 // the deployments' own addresses, and the console's own entry to them,
 // which reaches the same models, and the web interfaces of running app
-// instances (ADR 0141).
+// instances (ADR 0144).
 var platformServePatterns = map[string]bool{
 	"/v1/*":                   true,
 	"/serve/*":                true,

@@ -18,7 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Workspaces' ports (ADR 0150). An http port is served on an entry port
+// Workspaces' ports (ADR 0153). An http port is served on an entry port
 // like an instance in entry mode port: a one-time ticket traded for the
 // entry's own cookie, then the reverse proxy through the hub's tunnel to
 // the port's host port on the node's loopback (WebSocket included). A

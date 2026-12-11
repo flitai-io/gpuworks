@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Workspaces (ADR 0150): long-lived containers an app instance creates
+// Workspaces (ADR 0153): long-lived containers an app instance creates
 // through the platform API, one node each, holding whole cards while they
 // run. Their cards are rows of the one card-claim table job runs use
 // (holder HolderWorkspace), so the ledger, placement and the instances'

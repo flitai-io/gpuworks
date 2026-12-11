@@ -11,7 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// Workspaces on the hub (ADR 0150): their part of a node's full desired
+// Workspaces on the hub (ADR 0153): their part of a node's full desired
 // state, their status reports persisted off the read loop in batches, and
 // what is kept in memory only: pull progress and the latest CPU and memory
 // sample of each running workspace.

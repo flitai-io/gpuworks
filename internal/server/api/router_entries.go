@@ -16,7 +16,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 
 // RouterWithAppInference is Router and, over the same dependencies and
 // router, the built-in inference side the platform API for apps reaches
-// (ADR 0151). The inference side has handlers of its own: it calls the
+// (ADR 0154). The inference side has handlers of its own: it calls the
 // console's create and read handlers, which keep no state of their own, and
 // re-enters the router for anything else.
 func RouterWithAppInference(d Deps, policies ...auth.SessionPolicy) (http.Handler, *AppInference) {

@@ -215,7 +215,7 @@ type AppCatalogEntry struct {
 	Pages []AppPage `json:"pages"`
 	Calls bool      `json:"calls"`
 	// StorageMounts are the storage paths an administrator lets the app's
-	// workspaces mount ([] for none; ADR 0150).
+	// workspaces mount ([] for none; ADR 0153).
 	StorageMounts []AppStorageMountGrant `json:"storage_mounts"`
 	Instances     int                    `json:"instances"`
 	Removable     bool                   `json:"removable"`

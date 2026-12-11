@@ -7,7 +7,7 @@ import (
 
 // The platform API's members for the built-in inference side (docs/
 // reference/app-platform-api.md "Deployments", "Benchmarks", "Directory";
-// ADR 0151): an app instance deploys platform models and manages the
+// ADR 0154): an app instance deploys platform models and manages the
 // deployments it created (deployments), benchmarks deployments
 // (benchmarks), and reads the directory of the platform's models and
 // deployments (read). The requests are the console's; the answers are

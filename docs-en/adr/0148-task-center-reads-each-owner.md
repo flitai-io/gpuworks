@@ -1,6 +1,6 @@
-# ADR 0145: The Task Center Reads Each Owner; There Is No Unified Workload Object
+# ADR 0148: The Task Center Reads Each Owner; There Is No Unified Workload Object
 
-Date: 2026-12-02 · Status: Accepted; supplements [ADR 0142](0142-job-runs-hold-cards-through-their-own-rows.md)
+Date: 2026-12-02 · Status: Accepted; supplements [ADR 0145](0145-job-runs-hold-cards-through-their-own-rows.md)
 
 ## Context
 
@@ -29,7 +29,7 @@ Meanwhile the scheduling page's residency timeline and the node detail knew only
 - The task center shows the same state as the owner's page: they read the same row through the mapping the owner wrote.
 - Migration 323's indexes are maintained with each table's writes; each is a small index of two or three columns.
 
-<!-- translation-source-sha256: 290e9686aafeb8204dab4cfa29e19b2ca4b9d0d4db18cf4f9cc09c839b6611c9 # ADR 0145: The Task Center Reads Each Owner; There Is No Unified Workload Object -->
+<!-- translation-source-sha256: 319f9d1e04aac34ac4c53805aa41a23a303a355dc6ec6bf214debf3171dd9b4f # ADR 0148: The Task Center Reads Each Owner; There Is No Unified Workload Object -->
 
 <!-- translation-source-sha256: 98652e167d516c739d48cbf9d5c565950fc5b5ee684ab23ba52d546017e89081 ## Context -->
 

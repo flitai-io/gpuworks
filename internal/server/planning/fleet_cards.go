@@ -27,8 +27,8 @@ type CardState string
 const (
 	CardOffline     CardState = "offline"      // its node is not online
 	CardUnhealthy   CardState = "unhealthy"    // faulty or unusable for a reason other than being held
-	CardJobRun      CardState = "job_run"      // an app job run holds the whole card (ADR 0142)
-	CardWorkspace   CardState = "workspace"    // an app workspace holds the whole card (ADR 0150)
+	CardJobRun      CardState = "job_run"      // an app job run holds the whole card (ADR 0145)
+	CardWorkspace   CardState = "workspace"    // an app workspace holds the whole card (ADR 0153)
 	CardHeldOutside CardState = "held_outside" // a process outside the platform uses it, and nothing of ours serves there
 	CardAwake       CardState = "awake"        // an instance claims memory on it
 	CardAsleep      CardState = "asleep"       // only sleepers' residue is on it
@@ -82,7 +82,7 @@ type FleetCard struct {
 	Switching bool
 	Occupants []FleetOccupant
 	// JobRun is the job run holding the whole card, "" for none; Workspace
-	// the workspace holding it (ADR 0150), "" for none.
+	// the workspace holding it (ADR 0153), "" for none.
 	JobRun    string
 	Workspace string
 }

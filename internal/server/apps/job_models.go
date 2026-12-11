@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Models as a job's input (ADR 0149): a parameter of type model names a
+// Models as a job's input (ADR 0152): a parameter of type model names a
 // platform model; every rank's node must read its files as they are (a
 // local storage of the node, a shared storage it mounts, its nfs_cache
 // copy: the model store's own location rule). A job run never downloads or

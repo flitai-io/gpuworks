@@ -1,6 +1,6 @@
 # App Index
 
-An app repository publishes the apps and versions it offers in one `index.json`, with the compose file of each version beside it, checked by sha256. The platform reads indexes from three places: the one embedded in the server (the repository `builtin`, from which the built-in apps are preinstalled), the official repository (`official`, through "Check for updates" on the release channel or an uploaded index bundle), and repositories an administrator adds by address. For how to install, upgrade and roll back see [Running Apps](../how-to/run-apps.md#版本升级与回滚), and for the design rationale [ADR 0148](../adr/0148-app-versions-indexes-and-the-apps-repository.md). The machine-readable structure is [app-index.schema.json](app-index.schema.json).
+An app repository publishes the apps and versions it offers in one `index.json`, with the compose file of each version beside it, checked by sha256. The platform reads indexes from three places: the one embedded in the server (the repository `builtin`, from which the built-in apps are preinstalled), the official repository (`official`, through "Check for updates" on the release channel or an uploaded index bundle), and repositories an administrator adds by address. For how to install, upgrade and roll back see [Running Apps](../how-to/run-apps.md#版本升级与回滚), and for the design rationale [ADR 0151](../adr/0151-app-versions-indexes-and-the-apps-repository.md). The machine-readable structure is [app-index.schema.json](app-index.schema.json).
 
 ## Directory Layout
 
@@ -107,7 +107,7 @@ The server embeds an index (`internal/server/appsnapshot/index`) holding one ver
 
 Regeneration is reproducible: the same checkout and lock give byte-identical files. When the lock already records an index name it is kept (whatever the checkout's directory is called, for example a worktree named otherwise); only a lock without one takes the checkout directory's name. The index and the versions the checkout adds are stamped with the checkout's last commit time, while a version the current snapshot already holds with the same compose digest (same app, version and sha256) keeps its `released_at`.
 
-`preinstall` decides whether the server that owns the store installs the app by itself (ADR 0148 amendment):
+`preinstall` decides whether the server that owns the store installs the app by itself (ADR 0151 amendment):
 
 - `true`: a built-in app, preinstalled when a fresh server starts and raised to the embedded version on a platform upgrade (the rules are in [Run Apps](../how-to/run-apps.md)).
 - `false`: only listed as installable in the embedded repository `builtin` (`installed: null` and `action: "install"` in `GET /api/v1/app-catalog/available`), installed automatically neither on a fresh server nor on an upgrade. Once an administrator installs it from the embedded repository it is a built-in app, raised with platform upgrades and uninstallable like the other built-in apps.
@@ -119,7 +119,7 @@ When generating, the lock is copied into the snapshot unchanged (`internal/serve
 
 To embed a new app, add an entry to `apps` in `apps.lock` by hand, in name order, with only its name and whether it is preinstalled, for example `{"name": "finetune", "preinstall": false}`, then run `make apps-snapshot` against a checkout of the apps repository that holds it: the generator takes that app's newest version in the checkout and fills in `version` and `compose_sha256`. Note that `make apps-snapshot` passes `-update`, so every app in the lock is taken at the newest version in the checkout.
 
-<!-- translation-source-sha256: f48eec277bbd86b804ab70903a0c72de22d6facd6170abaf731f758fc912b125 # App Index -->
+<!-- translation-source-sha256: c224883b3bf400bd30d38a47add33ecae2cf7bb9920f196a63228d82f69a2d79 # App Index -->
 
 <!-- translation-source-sha256: 8f26bce9d2a0767dc11a2dcd8d0da7bd3287e77b9a918d9127c3944e15a83ada ## Directory Layout -->
 
@@ -129,7 +129,7 @@ To embed a new app, add an entry to `apps` in `apps.lock` by hand, in name order
 
 <!-- translation-source-sha256: 19f0fd9c29a64ca9bdfa52a985fc9011586135e28841986bc7bd61b75d3ec860 ## Building and Verifying -->
 
-<!-- translation-source-sha256: 8c9bb1646739ee2d754652ea3c37238b5791d0cc7ab98ade8006c0699f782d3b ## The Embedded Snapshot and apps.lock -->
+<!-- translation-source-sha256: 83554f1ee4f2c4aae67c4ff384bce5f8826c9ec53874434ee5135c29170a2914 ## The Embedded Snapshot and apps.lock -->
 
 <!-- translation-localized-code-block: 4a5f85fd65df4aceabbf405fef52f63cc1bdf47d28fe7499658d06052c32ba6c d89e2d7bd68fc09973bea00fa022ca8bed9f1178537e5c100a74fc2ddb8eab5c -->
 

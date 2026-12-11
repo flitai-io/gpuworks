@@ -17,7 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// The workspaces member (x-gpuworks.platform: [workspaces], ADR 0150): an
+// The workspaces member (x-gpuworks.platform: [workspaces], ADR 0153): an
 // instance creates and manages long-lived containers of its own, each
 // scoped to it (another instance's workspace is not found). The handlers
 // call the apps.Service methods the console's routes call.

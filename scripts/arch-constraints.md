@@ -668,7 +668,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `api_key_auth.go` `verifyAPIKey`（b）：按请求出示的前缀找 key，那时还不知道它的租户；`last_used` 经 key 所在租户的句柄写。
 - `apikey_scope.go` `APIKeyScopeByID`（c）：批处理按 key id 代 key 发请求，读出 key 与它的租户；范围经 key 所在租户的句柄读。
 - `apikey_scope.go` `dropDeploymentGrants`（c）：删除部署的事务里删掉点名它的范围，并读出受影响 key 的前缀。
-- `app_job_runs.go` `nodeJobCards`（c）：任务执行的放置读一个节点上所有租户的实例占着的卡（ADR 0142）。
+- `app_job_runs.go` `nodeJobCards`（c）：任务执行的放置读一个节点上所有租户的实例占着的卡（ADR 0145）。
 - `auth.go` `ListAPIKeysAcrossTenants`（a）：监控按 id 取 key 的名字、启动提示看有没有可用的 key、用量分析的整台安装视图（`GET /api/v1/analytics/usage`）给 key 取名字；各 key 的用量（`GET /api/v1/analytics/key-usage`）只列调用方租户的 key（`TenantStore.ListAPIKeys`）。
 - `auth.go` `apiKeyByPrefix`（b）：网关按请求出示的前缀找没有吊销的 key，那时还不知道它的租户；找到之后按 key 的租户读属主（决策 4）。
 - `batch_file_digests.go` `BatchFileDigestsAcrossTenants`（a）：控制面集群成员的物料同步列出所有租户已记下摘要的批处理文件（ADR 0120 决策 1.2）。
@@ -851,9 +851,9 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。
 - `storage_update.go` `checkStorageReaderTargets`（c）：改存储的目标节点前读在用它的实例的节点。
-- `task_center_more.go` `NodeInferenceOccupantsAcrossTenants`（a）：任务中心的节点占用（平台视图）列出节点上所有租户的推理实例（ADR 0145）。
-- `task_center_rows.go` `BatchTasksAcrossTenants`（a）：任务中心读所有租户的批处理；成员只看见自己的（按用户 id 过滤，ADR 0145）。
-- `task_center_rows.go` `BenchmarkTasksAcrossTenants`（a）：任务中心读所有租户的评测运行与它们部署的名字；只给能读应用的平台管理员（ADR 0145）。
+- `task_center_more.go` `NodeInferenceOccupantsAcrossTenants`（a）：任务中心的节点占用（平台视图）列出节点上所有租户的推理实例（ADR 0148）。
+- `task_center_rows.go` `BatchTasksAcrossTenants`（a）：任务中心读所有租户的批处理；成员只看见自己的（按用户 id 过滤，ADR 0148）。
+- `task_center_rows.go` `BenchmarkTasksAcrossTenants`（a）：任务中心读所有租户的评测运行与它们部署的名字；只给能读应用的平台管理员（ADR 0148）。
 - `tenant_store_batches.go` `BatchMetadataAcrossTenants`（c）：执行器读所有租户没结束的批处理时，按批处理 id 读它们的元数据。
 - `tenant_store_timeline.go` `DeploymentTimelineIn`（c）：`Store.DeploymentTimelineIn`：监控按部署 id 读它在所选时间范围内的时间线（`Store.DeploymentTimeline` 是不带窗口的同一读法）；接口经租户句柄的同名方法。
 - `tenant_store_timeline.go` `InstanceTimeline`（c）：`Store.InstanceTimeline`：AI 助手按实例 uuid 读时间线；接口经租户句柄的同名方法。
@@ -1056,7 +1056,7 @@ awk '/^type Deps struct/ {inside=1; next}
 排除：注释行与空行（只计一级缩进的导出字段）。
 
 2026-12-02：日志的三个回调 `LogsSearch` / `LogsContext` / `LogsHistogram` 收成一个 `Logs LogsService`
-字段（按本节意图分组为具名类型），任务中心加一个 `Tasks TasksService` 字段（ADR 0145），63→62，收紧。
+字段（按本节意图分组为具名类型），任务中心加一个 `Tasks TasksService` 字段（ADR 0148），63→62，收紧。
 
 2026-11-12：`Deps` 早已从 `api.go` 移到 `dependencies.go`，计数仍读 `api.go`，实测一直为 0，预算形同虚设。计数改读
 `dependencies.go`，实测 61（8ac050aa0 自身的字段数），预算 60→61 是对齐实测的一次性调整，不是新增字段；棘轮从 61 起继续只降不升。
@@ -1211,7 +1211,7 @@ CGO_ENABLED=0 go run ./scripts/sessionreach -members   # 每个成员与它的�
   确需放宽，按本文开头的格式写 `- 放宽` 行，原因写明它为什么必须调用会话（ADR 0126 决策 4：范围随分类走）。
 
 - 放宽 `api_routes_session` 127→137（GWKS-1113）：网关新增部署地址 `/serve/*`（[ADR 0139](../docs/adr/0139-template-declared-routes-and-deployment-address.md)），与 `/v1/*` 同一个处理函数，按路由清单每个方法一条，共 10 条；它把请求经 agent 隧道转发到实例，必须调用会话，没有不经会话的做法；回落条件：网关入口的路由按入口而不是按方法计数（`/v1/*` 与 `/serve/*` 各算一条）后，降回 127 以下
-- 放宽 `api_routes_session` 137→160（GWKS-636）：应用平台的 23 条路由必须调用会话：应用实例的网页入口 `/app/*` 与经平台转发的应用 API `/api/v1/apps/*`（含列出可调用接口的 `GET /api/v1/apps`）按方法各一条，共 15 条，都经 hub 隧道把请求转给节点上的应用；任务执行、实例与工作空间的日志各 1 条（打开节点上容器的日志流）；工作空间的终端与 TCP 隧道各 1 条；发起任务执行（立即把执行下发到它的节点）、删除任务执行与删除实例（删除节点上已结束执行的容器）各 1 条。它们转发的就是节点上的东西，没有不经会话的做法（ADR 0141、0143、0150）；回落条件：网页入口与转发的应用 API 按入口而不是按方法计数后降到 145 以下，执行的下发与容器清理改由领导者的协调循环完成后再降 3
+- 放宽 `api_routes_session` 137→160（GWKS-636）：应用平台的 23 条路由必须调用会话：应用实例的网页入口 `/app/*` 与经平台转发的应用 API `/api/v1/apps/*`（含列出可调用接口的 `GET /api/v1/apps`）按方法各一条，共 15 条，都经 hub 隧道把请求转给节点上的应用；任务执行、实例与工作空间的日志各 1 条（打开节点上容器的日志流）；工作空间的终端与 TCP 隧道各 1 条；发起任务执行（立即把执行下发到它的节点）、删除任务执行与删除实例（删除节点上已结束执行的容器）各 1 条。它们转发的就是节点上的东西，没有不经会话的做法（ADR 0144、0146、0153）；回落条件：网页入口与转发的应用 API 按入口而不是按方法计数后降到 145 以下，执行的下发与容器清理改由领导者的协调循环完成后再降 3
 
 图的规则（`scripts/sessionreach/graph.go`）：边是静态调用，以及对本包函数、方法值、闭包的任何引用；构造本包类型的值
 （复合字面量、`new`、类型转换）引用它的全部方法；写进本包变量（局部变量、包级变量）与结构字段的值，从读它的地方都可到达，
@@ -1503,7 +1503,7 @@ ZStack Cloud 接入增加 `CloudHost.Snapshot`，上限从 73 调整到 74：该
 
 调整记录（原 `scripts/arch-constraints.txt` 行尾注释，原文照录；新的放宽按文首规则写 `- 放宽` 行）：
 
-- 放宽 `store_text_columns` 84→85（GWKS-636）：新增列 `apps.compose`（`App.Compose`，`type:text`，自由文本）：管理员安装的应用的 compose 文件全文（ADR 0140），由 `internal/appspec` 整体解析，重新导入时整体替换，数据库从不按其内容查询、排序、关联或局部更新；拆成带类型的表等于在库里再实现一遍 compose 的结构，应用格式每加一个字段都要迁移；回落条件：应用改为以包的形式安装、compose 原文存进包存储而不在数据库里时，删除该列并降回 83
+- 放宽 `store_text_columns` 84→85（GWKS-636）：新增列 `apps.compose`（`App.Compose`，`type:text`，自由文本）：管理员安装的应用的 compose 文件全文（ADR 0143），由 `internal/appspec` 整体解析，重新导入时整体替换，数据库从不按其内容查询、排序、关联或局部更新；拆成带类型的表等于在库里再实现一遍 compose 的结构，应用格式每加一个字段都要迁移；回落条件：应用改为以包的形式安装、compose 原文存进包存储而不在数据库里时，删除该列并降回 83
 - `store_text_columns`（限额 83 时）：raised: inference_specs.dirs is the typed []deploy.ManagedDir (inferencecatalog.InferenceSpec.Dirs, ADR 0077) of writable directories a template spec declares; read and written whole with the rest of the spec projection and copied into the deployment snapshot, never queried, sorted, joined or updated in part, the same opaque-snapshot shape as components on that row. Earlier: inference_specs.docker_args is the typed []string (inferencecatalog.InferenceSpec.DockerArgs) of extra docker run options a template spec's engine needs; it is read and written whole with the rest of the spec projection, never queried, sorted, joined or updated in part, the same opaque-snapshot shape as args and entrypoint on the same row, where a typed child table would only add a join to every template read. Earlier: inference_specs.manual_command is a shell script a template owns whole, free text like pre_start_script on the same row, never parsed by the database; inference_specs.pd_roles is the typed inferencecatalog.PDRoleShapes layout of a PD-only spec (a few integers per role), read and written whole with the rest of the spec projection to seed the deploy form, never queried, sorted, joined or updated in part, the same opaque-snapshot shape as placement and components on that row, where a typed child table would only add a join to every template read. Earlier: instances.runtime_failure is the typed proto.RuntimeFailure snapshot of a rejected pre-container launch. The observed host facts cannot be reconstructed after a node changes; it is written/read whole with Message, never queried or joined. RuntimeObservation requires a created container and cannot own this failure. Earlier: card_health_episodes.first_evidence and latest_evidence: the evidence a failing card check read, as free text in the card health message's form (accelerator.FormatHealthEvidence, bounded to 1 KiB), not JSON; vendors name different fields, so there is no fixed set of typed columns for it; earlier: nodes.accelerator_vendors (proto.AcceleratorPresence list), every vendor whose cards are on the host's PCI bus as the agent last reported it, so the operator can choose which the node manages; it is replaced whole on each report and read whole to draw the choice, never queried, sorted or joined, and a typed table would cost a write per vendor on every status report of a 1000-node fleet that nearly always has one; gpus.foreign_processes, the compute processes somebody outside the platform is running on a card (proto.CardProcess), reported whole by the agent and read whole to show who holds it; the verdict asks only whether it is empty (GPU.HeldOutsidePlatform), the database never queries into it, and a typed table would add a join to every card read of a fleet that mostly has none; inference_specs.image_sources (ADR 0038), the ordered list of further pull references a template declares for its image; it is read and written whole with the rest of the spec projection and never queried, sorted, joined or updated in part, so a typed table would only add a join to every template read; same opaque-snapshot shape as args and entrypoint on the same row; CloudHost.Snapshot preserves the complete installation-time CloudResource inventory, read and written as one opaque snapshot rather than queried by its fields
 
 - 放宽 `store_text_columns` 83→84（GWKS-761）：`pstate_action_restriction.allow`（`pstate.ActionRestriction.Allow`，Go 类型 `pstate.ActionSet`）是 ADR 0101 决策 5 规定的存储形式：一行动作收紧允许的动作名，排好序，整体读写，数据库从不按其内容查询、排序、关联或局部更新；行本身（所有者、租户、账号、命名空间）是带类型的列；回落条件：允许集合改为带类型的子表时（需要修订 ADR 0101 决策 5）删去这一列，降回 83

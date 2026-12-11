@@ -149,7 +149,7 @@ An instance with a web interface is opened by its entry mode: `entry_mode` in th
 
 **Entry mode `path`: `/app/<instance name>/` on the console's own origin.** Only an app granted `console_origin` (its resident service declares `web.base_path: true`) is opened this way. The instance starts with `GPUWORKS_BASE_PATH=/app/<instance name>` and serves its pages below that prefix; the platform forwards the path as it is, without stripping the prefix. Opening it takes the console's login session (the session cookie), and in this version administrators only: a browser that is not signed in is sent to the sign-in page (`/login?next=<the path>`), a non-administrator gets 403. `/app/<instance name>` redirects 308 to `/app/<instance name>/`; an instance that is not running answers a short 503 page.
 
-**What granting `console_origin` means.** A page on the same origin shares it with the console: its scripts can call the console's API as the signed-in administrator (the browser sends the session cookie; HttpOnly only keeps scripts from reading the cookie itself). So grant `console_origin` only when you trust its code. The platform strips the credentials it could take directly: the platform cookies of the request (the session cookie and every cookie whose name starts with `gpuworks_`) and its `Authorization` header never reach the app; the app can set cookies only for its own prefix (one without a path gets `/app/<instance name>/`; one with a path outside the prefix, with a `Domain`, or under a platform cookie's name is dropped), and the `Service-Worker-Allowed` and `Clear-Site-Data` response headers are removed. The reasoning is in [ADR 0141](../adr/0141-app-web-entries.md).
+**What granting `console_origin` means.** A page on the same origin shares it with the console: its scripts can call the console's API as the signed-in administrator (the browser sends the session cookie; HttpOnly only keeps scripts from reading the cookie itself). So grant `console_origin` only when you trust its code. The platform strips the credentials it could take directly: the platform cookies of the request (the session cookie and every cookie whose name starts with `gpuworks_`) and its `Authorization` header never reach the app; the app can set cookies only for its own prefix (one without a path gets `/app/<instance name>/`; one with a path outside the prefix, with a `Domain`, or under a platform cookie's name is dropped), and the `Service-Worker-Allowed` and `Clear-Site-Data` response headers are removed. The reasoning is in [ADR 0144](../adr/0144-app-web-entries.md).
 
 **Entry mode `port`: an entry port and an origin of its own per instance.** An app not granted `console_origin`, or one that does not work below a sub-path, is opened this way, and its pages cannot reach the console's session. The entry port pool is off by default; turn it on with `apps_listen` in server.yaml (see the [configuration reference](../reference/configuration.md)), for example:
 
@@ -204,7 +204,7 @@ An app reaches models through its gateway port on its node's loopback: the agent
 
 ## Calling another app
 
-Apps do not talk to each other directly. When an app needs another app's data or function, it calls an API the other app's instance declares, and the request goes through the platform: the platform identifies which instance is calling, checks that the target runs and declares an API covering the path and method, forwards the request to the target as it is (it does not read the body), and signs who is calling into the `X-GPUWorks-Identity` header. Like one app on a phone calling another through the operating system. The design is in [ADR 0144](../adr/0144-apps-call-apps-through-the-platform.md).
+Apps do not talk to each other directly. When an app needs another app's data or function, it calls an API the other app's instance declares, and the request goes through the platform: the platform identifies which instance is calling, checks that the target runs and declares an API covering the path and method, forwards the request to the target as it is (it does not read the body), and signs who is calling into the `X-GPUWorks-Identity` header. Like one app on a phone calling another through the operating system. The design is in [ADR 0147](../adr/0147-apps-call-apps-through-the-platform.md).
 
 ### Offering an API
 
@@ -286,7 +286,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 
 The platform has no workflow engine: chaining several apps and the platform's own inference into one flow (for example fine-tune → register the model → deploy → benchmark → stop the deployment, with a scheduled start, and a scheduled checkpoint save and pause) is the work of an **orchestration app**. The first-party app repository's "Pipelines" (`pipelines`) is such an app: it keeps pipelines and their runs, schedules them by cron, [calls the APIs other apps declare](#调用另一个应用) through the platform (for example the fine-tuning app's `/api/jobs`), and through the platform API deploys models, benchmarks deployments and reads the directory of models and deployments. It exists only on sites that install it.
 
-The permissions it needs: `calls` (calling other apps), `platform.deployments`, `platform.benchmarks` and `platform.read` (see [Approving an app's permissions](#批准应用的权限)). The deployments and benchmarks it creates are visible in the console as usual and record which instance created them; it can stop and delete only the deployments it created. The routes are in [The platform API for apps](../reference/app-platform-api.md#部署deployments), the design in [ADR 0151](../adr/0151-orchestration-is-an-app-over-the-platform-api.md).
+The permissions it needs: `calls` (calling other apps), `platform.deployments`, `platform.benchmarks` and `platform.read` (see [Approving an app's permissions](#批准应用的权限)). The deployments and benchmarks it creates are visible in the console as usual and record which instance created them; it can stop and delete only the deployments it created. The routes are in [The platform API for apps](../reference/app-platform-api.md#部署deployments), the design in [ADR 0154](../adr/0154-orchestration-is-an-app-over-the-platform-api.md).
 
 ## Opening an app's page
 
@@ -420,7 +420,7 @@ Each instance keeps its newest 200 ended job runs; starting a new one deletes th
 
 ## Workspaces
 
-An app that declares the platform API's `workspaces` and was granted `platform.workspaces` (a "compute container" app, for one) can create **workspaces** for its instance: long-lived containers on one node, of an image the app (or its user) chooses, holding whole cards while they run and keeping their files when stopped. The platform provides the mechanism only; screens, templates and policies are the app's, and a site that installs no such app sees no workspace. The complete reference of the routes is [The platform API for apps: workspaces](../reference/app-platform-api.md#工作空间workspaces), the design [ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md). Only administrators use them in this version; each workspace records whom it was created for, which a division by user will build on later.
+An app that declares the platform API's `workspaces` and was granted `platform.workspaces` (a "compute container" app, for one) can create **workspaces** for its instance: long-lived containers on one node, of an image the app (or its user) chooses, holding whole cards while they run and keeping their files when stopped. The platform provides the mechanism only; screens, templates and policies are the app's, and a site that installs no such app sees no workspace. The complete reference of the routes is [The platform API for apps: workspaces](../reference/app-platform-api.md#工作空间workspaces), the design [ADR 0153](../adr/0153-workspaces-are-a-platform-mechanism-apps-drive.md). Only administrators use them in this version; each workspace records whom it was created for, which a division by user will build on later.
 
 ### Grants and storage mounts
 
@@ -492,7 +492,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: 15d8d6b5c99239f20a70ede3d5f72e203851824edf4451f4eaed0d21ede0278c ## Create an instance -->
 
-<!-- translation-source-sha256: 98ae712e967918df5a61a1307bf8362bdb7d99543fa6706fdf49f20f0338d5a1 ## Open an instance's web interface -->
+<!-- translation-source-sha256: d7eb479a3f59514335ba12b758f935986ca0d1ae9744df5e52a2512c289d63ed ## Open an instance's web interface -->
 
 <!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->
 
@@ -502,7 +502,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: 122e6d1950bec7a722fdd75da534d329a9bbbfa22cd28493345d0b8e945e0084 ## The gateway key -->
 
-<!-- translation-source-sha256: a351e655214f7045149b3335fb02f71eefd472d187cd41b885e486dc21951dff ## Calling another app -->
+<!-- translation-source-sha256: 5ccb11af7aa79bfaa6d2f28be457e06b638e8377e2e6d4b2191ab5df300ef645 ## Calling another app -->
 
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
 
@@ -516,7 +516,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: df3b1d48e49342db9c1a0990bee0ef7378f50745adfca0fe69d463e2edf082a5 ### Administrators and tools -->
 
-<!-- translation-source-sha256: 13b10935249f0cc14bb2dd491a6c3fdcf4613a6ebe9e6828f1336d5afb18a3d1 ## Orchestrating several apps -->
+<!-- translation-source-sha256: b3d11814c3f106354b53c359eebef9df3556140a56d2dc3f564b30edc6d75aa4 ## Orchestrating several apps -->
 
 <!-- translation-source-sha256: a94411ec17f0f3d7510d305a626f117902e73a91d8b098710ff17e2c335b6090 ## Opening an app's page -->
 
@@ -550,7 +550,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: f9fc9a51d8a7c933a1b5e8736d1292209565e7cd0e0e8469063a6eea213c8e33 ### Offline nodes, restarts and re-imports -->
 
-<!-- translation-source-sha256: 42aa9aea59aa495413e6c577768b0c78a127da2969081b75ea30b4eb648d6699 ## Workspaces -->
+<!-- translation-source-sha256: 64c3e51a440adddbbd4b687e617f9dfe08fca97a693e7ba3a781d1a0fedfabf4 ## Workspaces -->
 
 <!-- translation-source-sha256: 3addecf072f7e6ba2f1fc4fe9cfa303b4259c03e9ac1f2e11420d28f103c0c53 ### Grants and storage mounts -->
 

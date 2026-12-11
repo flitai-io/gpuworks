@@ -23,7 +23,7 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
    - **范围**：`租户`（动作作用于租户数据，ADR 0094 决策 1）、`目录`（读所有租户共用的平台目录，ADR 0099）、`平台`（作用于平台数据或整台安装）。
    - **级别**：`成员`或`管理员`，等于今天这条路由要不要管理员。同一个动作的所有路由级别相同；今天同一资源同一类操作里有的要管理员、有的不要时，动作按此拆开，这是拆分的唯一理由。
 
-   词汇如下（84 个；「目录」只用于三个读动作；`apps.read` 与 `apps.manage` 随应用平台（[ADR 0140](0140-apps-as-installed-compose-files.md)、[ADR 0146](0146-app-permissions-and-the-platform-api.md)）的路由一起加入；`audit.read` 与 `audit.verify` 随 [ADR 0104](0104-audit-events.md)、`tenants.manage` 随 [ADR 0100](0100-account-and-tenant-states.md)、`limits.read` 随 [ADR 0102](0102-count-limits-and-resource-scope.md)、`held_actions.*` 随 [ADR 0105](0105-held-actions.md) 的路由一起加入）：
+   词汇如下（84 个；「目录」只用于三个读动作；`apps.read` 与 `apps.manage` 随应用平台（[ADR 0143](0143-apps-as-installed-compose-files.md)、[ADR 0149](0149-app-permissions-and-the-platform-api.md)）的路由一起加入；`audit.read` 与 `audit.verify` 随 [ADR 0104](0104-audit-events.md)、`tenants.manage` 随 [ADR 0100](0100-account-and-tenant-states.md)、`limits.read` 随 [ADR 0102](0102-count-limits-and-resource-scope.md)、`held_actions.*` 随 [ADR 0105](0105-held-actions.md) 的路由一起加入）：
 
    | 资源 | 成员级 | 管理员级 | 范围 |
    |---|---|---|---|

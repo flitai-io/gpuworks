@@ -1,6 +1,6 @@
-# ADR 0145: 任务中心按所有者读取，不建统一的工作负载对象
+# ADR 0148: 任务中心按所有者读取，不建统一的工作负载对象
 
-日期：2026-12-02 · 状态：已接受；补充 [ADR 0142](0142-job-runs-hold-cards-through-their-own-rows.md)
+日期：2026-12-02 · 状态：已接受；补充 [ADR 0145](0145-job-runs-hold-cards-through-their-own-rows.md)
 
 ## 背景
 

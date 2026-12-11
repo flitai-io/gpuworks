@@ -11,7 +11,7 @@ import type { AppStorageMountGrant } from "../../appsApi";
 import { storageTypeLabel } from "../../storageDisplay";
 import { appErrorText } from "./appDisplay";
 
-/** The app capability whose workspaces mount storage paths (ADR 0150). */
+/** The app capability whose workspaces mount storage paths (ADR 0153). */
 export const WORKSPACES_CAPABILITY = "platform.workspaces";
 
 /** A row being edited: storage 0 is none chosen yet. */

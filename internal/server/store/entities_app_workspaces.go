@@ -2,7 +2,7 @@ package store
 
 import "time"
 
-// Workspaces (approw.Workspace, ADR 0150): long-lived containers an app
+// Workspaces (approw.Workspace, ADR 0153): long-lived containers an app
 // instance creates through the platform API. A workspace is one row of
 // app_workspaces; its command, arguments and snapshot exclusions, its
 // environment, labels, mounts and ports are rows of their own; its cards

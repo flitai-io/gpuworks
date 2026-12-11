@@ -86,7 +86,7 @@ type appJobRunRankV261 struct {
 
 func (appJobRunRankV261) TableName() string { return "app_job_run_ranks" }
 
-// addAppJobRunRanks gives job runs ranks (ADR 0143): app_job_run_ranks, one
+// addAppJobRunRanks gives job runs ranks (ADR 0146): app_job_run_ranks, one
 // row per node of a run; the rank in each card's key; the master port and
 // the failed rank on the run, with the partial unique index that holds a
 // master port of a node for one run that has not ended. Every existing run

@@ -4,7 +4,7 @@ import "net/http"
 
 // Codes of the platform API's members for the built-in inference side
 // (docs/reference/app-platform-api.md "Deployments", "Benchmarks",
-// "Directory"; ADR 0151), raised by package appplatform and the console's
+// "Directory"; ADR 0154), raised by package appplatform and the console's
 // handlers it reaches, answered with the management API's error body.
 const (
 	// ErrorAppPlatformMemberNotPermitted: instance {name} does not declare

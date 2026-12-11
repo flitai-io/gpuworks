@@ -8,7 +8,7 @@ import (
 )
 
 // App entry port limits. Each port serves one app instance as its own origin
-// (ADR 0141), so the pool is small on purpose; it is off unless apps_listen
+// (ADR 0144), so the pool is small on purpose; it is off unless apps_listen
 // names ports.
 const (
 	AppsMinPort  = 1024

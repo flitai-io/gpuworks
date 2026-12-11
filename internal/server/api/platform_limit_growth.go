@@ -47,7 +47,7 @@ var platformGrowthWrites = map[string]platformGrowthJudge{
 	// a card it did not have (the reducing judges, ADR 0091).
 	"PUT /api/v1/nodes/{uuid}/scheduling":      growthUnlessReducing,
 	"PUT /api/v1/nodes/{uuid}/gpus/scheduling": growthUnlessReducing,
-	// App work that is given cards when it starts (ADR 0142, 0150): a new
+	// App work that is given cards when it starts (ADR 0145, 0153): a new
 	// instance, a start or restart of one (a new generation, placed
 	// again), a job run, and a workspace's start or restart, which takes
 	// its cards anew.

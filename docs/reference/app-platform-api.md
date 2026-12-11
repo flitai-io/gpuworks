@@ -1,6 +1,6 @@
 # 应用的平台 API
 
-应用的服务（常驻服务或任务）声明 `x-gpuworks.platform` 并被管理员授予对应权限后，就能经平台 API 为**自己的实例**做事：发起任务执行（`jobs`）、登记模型（`models`）、创建并管理工作空间（`workspaces`）、部署模型（`deployments`）、压测部署（`benchmarks`），以及读取模型与部署的目录（`read`）。本页是平台 API 的完整参考；声明与授权见[应用格式：平台 API](app-format.md#平台-api)，管理员怎样查看与操作见[安装应用并运行实例](../how-to/run-apps.md#工作空间)，设计见 [ADR 0146](../adr/0146-app-permissions-and-the-platform-api.md)、[ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md) 与 [ADR 0151](../adr/0151-orchestration-is-an-app-over-the-platform-api.md)。
+应用的服务（常驻服务或任务）声明 `x-gpuworks.platform` 并被管理员授予对应权限后，就能经平台 API 为**自己的实例**做事：发起任务执行（`jobs`）、登记模型（`models`）、创建并管理工作空间（`workspaces`）、部署模型（`deployments`）、压测部署（`benchmarks`），以及读取模型与部署的目录（`read`）。本页是平台 API 的完整参考；声明与授权见[应用格式：平台 API](app-format.md#平台-api)，管理员怎样查看与操作见[安装应用并运行实例](../how-to/run-apps.md#工作空间)，设计见 [ADR 0149](../adr/0149-app-permissions-and-the-platform-api.md)、[ADR 0153](../adr/0153-workspaces-are-a-platform-mechanism-apps-drive.md) 与 [ADR 0154](../adr/0154-orchestration-is-an-app-over-the-platform-api.md)。
 
 ## 地址、token 与成员
 
@@ -636,4 +636,4 @@
 
 ### 这一版没有的
 
-多租户与配额（每个对象都记了创建者，以后可以按它划分）、分数卡与 dGPU、按闲置自动停止、多个工作空间组成的集群、跨节点迁移、把快照推送到镜像仓库。理由见 [ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md)。
+多租户与配额（每个对象都记了创建者，以后可以按它划分）、分数卡与 dGPU、按闲置自动停止、多个工作空间组成的集群、跨节点迁移、把快照推送到镜像仓库。理由见 [ADR 0153](../adr/0153-workspaces-are-a-platform-mechanism-apps-drive.md)。

@@ -1,4 +1,4 @@
-// Package tasks is the task center's read model (ADR 0145): one list of the
+// Package tasks is the task center's read model (ADR 0148): one list of the
 // work users submitted (app job runs, batches, benchmark runs) and of the
 // operations the platform runs (model downloads and syncs, image pulls and
 // transfers, agent upgrades, network tests), and what runs on a node.

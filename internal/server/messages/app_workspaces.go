@@ -46,7 +46,7 @@ var WorkspaceHTTPStatus = map[string]int{
 }
 
 // Codes of workspaces (docs/reference/app-platform-api.md "Workspaces",
-// ADR 0150), raised by package apps, the platform API and the app entry,
+// ADR 0153), raised by package apps, the platform API and the app entry,
 // answered with the management API's error body. The codes the node
 // reports are in proto (proto.ErrorWorkspace*).
 const (

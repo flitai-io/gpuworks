@@ -18,7 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-// What a job run gets beside its container (ADR 0149): its node-local
+// What a job run gets beside its container (ADR 0152): its node-local
 // endpoint (the gateway, calls and the platform API, carried on gateway
 // streams named by the run's ID), the models its parameters name (bound
 // read-only), a progress file the agent reads while it runs, and, once it

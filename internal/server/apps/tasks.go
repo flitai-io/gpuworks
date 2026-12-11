@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/tasks/taskrow"
 )
 
-// The task center's view of apps (ADR 0145): job runs as tasks, the
+// The task center's view of apps (ADR 0148): job runs as tasks, the
 // cluster's job runs as one list, and the instances and runs on a node.
 // Apps are for administrators: none of it shows to other users.
 

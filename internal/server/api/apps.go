@@ -224,7 +224,7 @@ func (a *apiHandlers) setAppGrants(w http.ResponseWriter, r *http.Request) {
 	}
 	result, problems, err := a.d.Apps.SetGrants(r.Context(), chi.URLParam(r, "name"), req.Grants)
 	if err == nil && len(problems) == 0 && req.StorageMounts != nil {
-		// Storage mount grants change with the other permissions (ADR 0150).
+		// Storage mount grants change with the other permissions (ADR 0153).
 		if a.d.Apps == nil {
 			writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "workspaces are not available on this server", nil)
 			return
@@ -384,7 +384,7 @@ func (a *apiHandlers) appTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ticket)
 }
 
-// appPath serves /app/<instance name>/... (ADR 0141) for a signed-in
+// appPath serves /app/<instance name>/... (ADR 0144) for a signed-in
 // administrator, by the session cookie only: the page is the app's, and
 // whatever Authorization it sends is its own. A browser without a session
 // is sent to sign in and come back; anything else is answered 401.

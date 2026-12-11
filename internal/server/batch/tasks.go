@@ -12,7 +12,7 @@ import (
 )
 
 // TaskRepo is the repository's read of batches for the task center (ADR
-// 0145): the window's batches, one user's when the window names one.
+// 0148): the window's batches, one user's when the window names one.
 type TaskRepo interface {
 	TaskBatches(w taskrow.Window) ([]Batch, error)
 }

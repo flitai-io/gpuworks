@@ -1,4 +1,4 @@
-// Package appsnapshot is the app index embedded in the server (ADR 0148):
+// Package appsnapshot is the app index embedded in the server (ADR 0151):
 // one version of each built-in app, generated from the apps repository by
 // `make apps-snapshot` and pinned by apps.lock at the repository root. The
 // files below index/ are generated and committed, so a build never fetches

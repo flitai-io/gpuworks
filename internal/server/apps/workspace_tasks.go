@@ -11,7 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/tasks"
 )
 
-// Workspace snapshots in the task center (ADR 0145, ADR 0150): a snapshot
+// Workspace snapshots in the task center (ADR 0148, ADR 0153): a snapshot
 // takes minutes, so the task center lists each workspace's last snapshot
 // as a platform operation. Workspaces are few per instance (capped), and
 // only the last snapshot of each is kept on its row: the list reads the

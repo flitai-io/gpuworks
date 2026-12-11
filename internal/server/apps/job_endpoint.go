@@ -9,7 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// A job run's node-local endpoint (ADR 0149): a job that declares gateway,
+// A job run's node-local endpoint (ADR 0152): a job that declares gateway,
 // calls or a platform API gets, on every rank's node, an endpoint of its
 // own, on a port of the apps' range held by the run while the rank has not
 // ended. The agent carries each connection to the server on a gateway
@@ -17,7 +17,7 @@ import (
 // one of the run's tokens, only while the run has not ended, and only from
 // a node one of its ranks is on. Requests act as the run's instance: models
 // are called with the instance's gateway key (usage is the instance's, as
-// ADR 0140 says), platform API calls are scoped to the instance.
+// ADR 0143 says), platform API calls are scoped to the instance.
 
 // RunTokens are the secrets a run reaches its endpoint with, each derived
 // from the server's master secret and the run's ID (none is stored): the

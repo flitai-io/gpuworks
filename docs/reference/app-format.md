@@ -160,7 +160,7 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 ## 权限
 
-一份应用文件要平台给它的东西，平台从文件里读成一张封闭的**权限**清单（代码里的 `appspec.Capabilities`，`gpuworks app lint`、导入前的预览与导入都用它）。**需要授权**的权限由管理员在导入时逐项授予；**仅供了解**的列出来让管理员知道应用做什么，不用批准。应用运行时拿到的是它声明并且被授予的：声明了需要授权的权限而导入时没有授予（`console_origin` 除外），导入失败（`APP_GRANTS_MISSING`），要么授予，要么从文件里去掉。再次导入多出了需要授权的权限时要重新授权；随平台提供的内置应用由平台授予它声明的全部权限。用法与每项的风险见[批准应用的权限](../how-to/run-apps.md#批准应用的权限)，设计见 [ADR 0146](../adr/0146-app-permissions-and-the-platform-api.md)。
+一份应用文件要平台给它的东西，平台从文件里读成一张封闭的**权限**清单（代码里的 `appspec.Capabilities`，`gpuworks app lint`、导入前的预览与导入都用它）。**需要授权**的权限由管理员在导入时逐项授予；**仅供了解**的列出来让管理员知道应用做什么，不用批准。应用运行时拿到的是它声明并且被授予的：声明了需要授权的权限而导入时没有授予（`console_origin` 除外），导入失败（`APP_GRANTS_MISSING`），要么授予，要么从文件里去掉。再次导入多出了需要授权的权限时要重新授权；随平台提供的内置应用由平台授予它声明的全部权限。用法与每项的风险见[批准应用的权限](../how-to/run-apps.md#批准应用的权限)，设计见 [ADR 0149](../adr/0149-app-permissions-and-the-platform-api.md)。
 
 | 权限 | 需要授权 | 从文件里怎么读出来 |
 |---|---|---|
@@ -279,7 +279,7 @@ services:
 
 ## 给其他应用用的 API、页面与调用
 
-应用之间从不直接通信：一个应用调用另一个实例声明的 API、或控制台打开另一个应用声明的页面，都经过平台。平台认出调用方、核对目标声明了这个 API、原样转发请求（不解析请求体），并用签名的[身份头](#身份头)告诉目标是谁在调用。用法见[调用另一个应用](../how-to/run-apps.md#调用另一个应用)与[打开应用的页面](../how-to/run-apps.md#打开应用的页面)，设计取舍见 [ADR 0144](../adr/0144-apps-call-apps-through-the-platform.md)。
+应用之间从不直接通信：一个应用调用另一个实例声明的 API、或控制台打开另一个应用声明的页面，都经过平台。平台认出调用方、核对目标声明了这个 API、原样转发请求（不解析请求体），并用签名的[身份头](#身份头)告诉目标是谁在调用。用法见[调用另一个应用](../how-to/run-apps.md#调用另一个应用)与[打开应用的页面](../how-to/run-apps.md#打开应用的页面)，设计取舍见 [ADR 0147](../adr/0147-apps-call-apps-through-the-platform.md)。
 
 ```yaml
 services:
@@ -585,7 +585,7 @@ eyJpbnMiOiJub3RlcyIsImlhdCI6MTc5NjEyNjQwMCwiZXhwIjoxNzk2MTI2NDYwLCJzdWIiOiJhcHAi
 
 ## 结果文件
 
-任务退出前可以把结构化的结果写进 `$GPUWORKS_RESULT_FILE`（平台把一个每次执行、每个 rank 各自的目录挂进容器，文件是其中的 `result.json`；不经平台时这个变量为空，什么都不写）。节点在容器退出后读它，平台校验后存进带类型的表，控制台在执行旁边显示，节点页按卡汇总最近的检查。**退出码仍然决定成功与失败**：文件说明测到了什么、发现了什么。设计见 [ADR 0147](../adr/0147-structured-job-results.md)，JSON Schema 见 [app-result.schema.json](app-result.schema.json)。
+任务退出前可以把结构化的结果写进 `$GPUWORKS_RESULT_FILE`（平台把一个每次执行、每个 rank 各自的目录挂进容器，文件是其中的 `result.json`；不经平台时这个变量为空，什么都不写）。节点在容器退出后读它，平台校验后存进带类型的表，控制台在执行旁边显示，节点页按卡汇总最近的检查。**退出码仍然决定成功与失败**：文件说明测到了什么、发现了什么。设计见 [ADR 0150](../adr/0150-structured-job-results.md)，JSON Schema 见 [app-result.schema.json](app-result.schema.json)。
 
 ```json
 {

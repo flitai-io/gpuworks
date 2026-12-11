@@ -15,7 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Workspaces (ADR 0150, docs/reference/app-platform-api.md "Workspaces"):
+// Workspaces (ADR 0153, docs/reference/app-platform-api.md "Workspaces"):
 // long-lived containers an app instance creates through the platform API,
 // each pinned to one node, holding whole cards while they run. One set of
 // methods serves the platform API and the console: scope is the calling

@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Workspaces claim their cards (ADR 0150) through the job runs' claim:
+// Workspaces claim their cards (ADR 0153) through the job runs' claim:
 // rankCards reads the node's cards, instances, held cards and the queue
 // inside the transaction, and the partial unique index on held cards
 // refuses a second holder of either kind.

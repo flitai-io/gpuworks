@@ -9,7 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// A rank's latest progress (ADR 0149): the snapshot its job last wrote to
+// A rank's latest progress (ADR 0152): the snapshot its job last wrote to
 // its progress file, in typed columns of the rank and rows of its metrics.
 // No history is kept: a snapshot replaces the one before. The models a
 // run's parameters named are rows of their own, read with the ranks.

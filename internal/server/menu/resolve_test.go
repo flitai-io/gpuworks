@@ -289,7 +289,7 @@ func TestEveryBuiltinEntryHasAStableID(t *testing.T) {
 	// The stable ids are a contract with stored overrides: a change here is
 	// a migration, not an edit.
 	// New entries only add ids (task_center, app_center, my_apps came
-	// with the app platform, ADR 0140, 0145).
+	// with the app platform, ADR 0143, 0148).
 	want := []string{"dashboard", "monitor", "scheduling", "analytics", "task_center", "providers", "nodes", "gpus", "storage", "networks",
 		"models", "inference_templates", "images", "deployments", "batches", "playground", "evaluations", "app_center", "my_apps",
 		"api_keys", "logs", "settings", "tenants"}

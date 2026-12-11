@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Built-in apps (ADR 0148) are preinstalled from the index embedded in the
+// Built-in apps (ADR 0151) are preinstalled from the index embedded in the
 // server binary: one version of each app the platform release ships, pinned
 // by apps.lock. The server that owns the store seeds them at start
 // (SeedBuiltin); every server reads the embedded index (SetEmbedded) to

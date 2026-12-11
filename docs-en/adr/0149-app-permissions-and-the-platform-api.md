@@ -1,10 +1,10 @@
-# ADR 0146: An Administrator Grants an App's Permissions Item by Item; Apps Manage Their Own Instance's Job Runs Through the Platform API
+# ADR 0149: An Administrator Grants an App's Permissions Item by Item; Apps Manage Their Own Instance's Job Runs Through the Platform API
 
-Date: 2026-12-02 · Status: Accepted; revises [ADR 0140](0140-apps-as-installed-compose-files.md) items 1 and 4, supplements [ADR 0142](0142-job-runs-hold-cards-through-their-own-rows.md) and [ADR 0144](0144-apps-call-apps-through-the-platform.md)
+Date: 2026-12-02 · Status: Accepted; revises [ADR 0143](0143-apps-as-installed-compose-files.md) items 1 and 4, supplements [ADR 0145](0145-job-runs-hold-cards-through-their-own-rows.md) and [ADR 0147](0147-apps-call-apps-through-the-platform.md)
 
 ## Context
 
-Up to ADR 0144 one user action in an app could map to one atomic action on the platform only: the console starting one job run, or an app calling another app's API. An app such as the acceptance tests wants "a suite": several parameter sets, cards and machines run one after another or together, and a report against thresholds. Building suites, presets, thresholds and "run all" into the platform would make the platform know particular apps (what ADR 0140 item 2 rules out); handing an app an administrator's API key for the management API would let it reach everything it should not.
+Up to ADR 0147 one user action in an app could map to one atomic action on the platform only: the console starting one job run, or an app calling another app's API. An app such as the acceptance tests wants "a suite": several parameter sets, cards and machines run one after another or together, and a report against thresholds. Building suites, presets, thresholds and "run all" into the platform would make the platform know particular apps (what ADR 0143 item 2 rules out); handing an app an administrator's API key for the management API would let it reach everything it should not.
 
 At the same time apps ask for more and more: the model gateway, calls to other apps, the sandbox, pages on the console's origin, and now starting their own job runs and privileged containers. There was a single "trusted" switch, which in fact decided only the entry mode; every other capability was given as soon as the file declared it. An administrator could neither see nor decide, item by item, what an app may do. The format: [App Format](../reference/app-format.md#权限); how to use it: [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限).
 
@@ -50,9 +50,9 @@ Per [ADR 0084](0084-extension-levels-and-table-kind-registry.md): what opens is 
 - Job runs gain `created_via`, `created_by`, `group` and cards by rule; retention deletes whole groups (see [App Format](../reference/app-format.md#平台-api) and [Running a job](../how-to/run-apps.md#执行分组)).
 - Installed apps keep running after the upgrade; built-in apps get their new permissions as they are upgraded.
 
-<!-- translation-source-sha256: 9988c032ed3851c0e01e221e924d2ff86cc3f8544e7a2bd9d1dff0adfbc8febd # ADR 0146: An Administrator Grants an App's Permissions Item by Item; Apps Manage Their Own Instance's Job Runs Through the Platform API -->
+<!-- translation-source-sha256: 7b08aa095e675f1f051c9cf0a9609f19ab6e6202d52fd51df044da95b32fc157 # ADR 0149: An Administrator Grants an App's Permissions Item by Item; Apps Manage Their Own Instance's Job Runs Through the Platform API -->
 
-<!-- translation-source-sha256: d965430176d3e64cfc91156385af3b3873b0dbe210458300c2fb5e80b27c9038 ## Context -->
+<!-- translation-source-sha256: 193f6ef56e1c2e158fe3c3e0558ed9413bd4d6be396df0f5cc7dd0ab93de641c ## Context -->
 
 <!-- translation-source-sha256: 28dccb40483d08ac371b238fdca5cedb1f255c5641332b1346234753e8a0bfd2 ## Decision -->
 

@@ -2,7 +2,7 @@ package store
 
 import "gorm.io/gorm"
 
-// addAppJobRunWaits gives job runs what ADR 0149 adds: a wait for cards
+// addAppJobRunWaits gives job runs what ADR 0152 adds: a wait for cards
 // (the run's deadline, each rank's rule, and the partial indexes that list
 // waiting runs oldest first and a node's waiting ranks), the job's cancel
 // grace, an endpoint port per rank (held by a partial unique index while

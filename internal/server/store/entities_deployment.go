@@ -130,7 +130,7 @@ type Deployment struct {
 	// AppInstanceID is the app instance that created the deployment through
 	// the platform API (empty for one created in the console or by API); the
 	// account it acted for is OwnerAccountID. The instance may read, stop,
-	// start and delete only its own (ADR 0151).
+	// start and delete only its own (ADR 0154).
 	AppInstanceID string `gorm:"size:16;not null;default:'';index"`
 	// LaunchConfigChangedAt is when an edit last changed what a launch reads
 	// (a restart-layer change), nil when none has since the column was added.

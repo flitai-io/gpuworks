@@ -286,12 +286,12 @@ const (
 	PlatformJobs   = "jobs"
 	PlatformModels = "models"
 	// PlatformWorkspaces lets it create and manage its own instance's
-	// workspaces (long-lived containers, ADR 0150).
+	// workspaces (long-lived containers, ADR 0153).
 	PlatformWorkspaces = "workspaces"
 	// PlatformDeployments lets it deploy platform models and manage the
 	// deployments it created; PlatformBenchmarks run performance benchmarks
 	// against deployments; PlatformRead read the directory of the
-	// platform's models and deployments (ADR 0151).
+	// platform's models and deployments (ADR 0154).
 	PlatformDeployments = "deployments"
 	PlatformBenchmarks  = "benchmarks"
 	PlatformRead        = "read"

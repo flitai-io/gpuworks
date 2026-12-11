@@ -2094,7 +2094,7 @@ The installed apps, their instances and job runs; for how to use them see [Insta
 
 ### Workspaces
 
-The workspaces apps create for their instances through the platform API ([ADR 0150](../adr/0150-workspaces-are-a-platform-mechanism-apps-drive.md)), which administrators read and act on here; usage is in [Install apps and run instances: workspaces](../how-to/run-apps.md#工作空间). The object, states, `actions` and codes are the platform API's (here `actions` also has `terminal`, which the platform API does not offer apps: the terminal below opens while the workspace runs and its node is online), see [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces); a workspace's `{id}` is `ws-` and 12 hex digits, and a malformed one answers 404 `WORKSPACE_NOT_FOUND` like a missing one. Storage mount grants are given with `storage_mounts` in `POST /api/v1/app-catalog` and `PUT /api/v1/app-catalog/{name}/grants` (omitted keeps them, `[]` clears them), and each app catalog entry carries `storage_mounts`, see [App format: storage mount grants](app-format.md#存储挂载授权).
+The workspaces apps create for their instances through the platform API ([ADR 0153](../adr/0153-workspaces-are-a-platform-mechanism-apps-drive.md)), which administrators read and act on here; usage is in [Install apps and run instances: workspaces](../how-to/run-apps.md#工作空间). The object, states, `actions` and codes are the platform API's (here `actions` also has `terminal`, which the platform API does not offer apps: the terminal below opens while the workspace runs and its node is online), see [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces); a workspace's `{id}` is `ws-` and 12 hex digits, and a malformed one answers 404 `WORKSPACE_NOT_FOUND` like a missing one. Storage mount grants are given with `storage_mounts` in `POST /api/v1/app-catalog` and `PUT /api/v1/app-catalog/{name}/grants` (omitted keeps them, `[]` clears them), and each app catalog entry carries `storage_mounts`, see [App format: storage mount grants](app-format.md#存储挂载授权).
 
 | Method | Path | Description | Auth |
 |---|---|---|---|
@@ -2114,7 +2114,7 @@ The workspaces apps create for their instances through the platform API ([ADR 01
 
 ## Tasks
 
-One list of every task, and what runs on a node; how to use them is in [See every task in the task center](../how-to/task-center.md), the design in [ADR 0145](../adr/0145-task-center-reads-each-owner.md). Read only; cancel and delete go through each kind's own routes.
+One list of every task, and what runs on a node; how to use them is in [See every task in the task center](../how-to/task-center.md), the design in [ADR 0148](../adr/0148-task-center-reads-each-owner.md). Read only; cancel and delete go through each kind's own routes.
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
@@ -3581,9 +3581,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 9a047528705e01b96a235e1a64dfee7ca295e6212c76b6b2a8aa4938240b7ec9 ## Apps -->
 
-<!-- translation-source-sha256: 1d59e935cfad03c02e1513efc0e93ddfeb076d008cba4c794bc865deb71a7805 ### Workspaces -->
+<!-- translation-source-sha256: 33886b84630ba89df34abfd70bf19f458762253ace2c92c94ac49c6fb9e87d30 ### Workspaces -->
 
-<!-- translation-source-sha256: 250e01b105fddd484c38af26a48c820822d4533eda6b782c065d0006b35a951d ## Tasks -->
+<!-- translation-source-sha256: 7c7ee2908de5fca960f024aa5c78c14662adda62724834c935a8c0cbbd868e11 ## Tasks -->
 
 <!-- translation-source-sha256: b0c3a188b1d9b3cddd0decdcb78826fdaf60674cf3ae281393c69521f538d337 ## Plugins -->
 

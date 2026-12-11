@@ -1,10 +1,10 @@
-# ADR 0143: Job runs over several nodes: one rank per node, cards claimed together, one rank failing fails the run
+# ADR 0146: Job runs over several nodes: one rank per node, cards claimed together, one rank failing fails the run
 
-Date: 2026-12-01 · Status: Accepted; supplements [ADR 0142](0142-job-runs-hold-cards-through-their-own-rows.md)
+Date: 2026-12-01 · Status: Accepted; supplements [ADR 0145](0145-job-runs-hold-cards-through-their-own-rows.md)
 
 ## Context
 
-Jobs such as a collective communication test must run once over several nodes at the same time: one process per node, meeting at rank 0 (NCCL's `NCCL_COMM_ID` bootstrap). The job runs of [ADR 0142](0142-job-runs-hold-cards-through-their-own-rows.md) have one node; its consequences announced that multi-node jobs would keep the same model. Multi-node inference deployments already have rules for choosing the network and the addresses (`network.Service.ComputeGroup`, `planning.CheckGroupNetwork`, `planning.GroupPeers`, `deploy.computeNetworkEnv`), and jobs should use them rather than a second copy.
+Jobs such as a collective communication test must run once over several nodes at the same time: one process per node, meeting at rank 0 (NCCL's `NCCL_COMM_ID` bootstrap). The job runs of [ADR 0145](0145-job-runs-hold-cards-through-their-own-rows.md) have one node; its consequences announced that multi-node jobs would keep the same model. Multi-node inference deployments already have rules for choosing the network and the addresses (`network.Service.ComputeGroup`, `planning.CheckGroupNetwork`, `planning.GroupPeers`, `deploy.computeNetworkEnv`), and jobs should use them rather than a second copy.
 
 ## Decision
 
@@ -12,7 +12,7 @@ Jobs such as a collective communication test must run once over several nodes at
 
 2. **Ranks are rows of the job run.** Each node of a run is a row of `app_job_run_ranks(run_id, node_rank, node_id, state, exit_code, code, message, started_at, finished_at, updated_at)`, rank 0 the master; `node_rank` joins the primary key of `app_job_run_cards` (two ranks may hold the same card index on their own nodes). The run row keeps `node_id` and `gpu_count` as rank 0's facts (`gpu_count` is also every rank's card count), so the old wire fields mean what they did for a single-node run, and `ranks` is added. Migration 321 turns every existing run into its rank 0 and its cards into rank 0's (rebuilding the cards table for the new key). A node holds at most one rank of a run, so a node's report finds its rank by run and node, and the status wire is unchanged.
 
-3. **The cards are claimed together, in one transaction.** The write transaction that creates the run reads each rank's node's cards, instances and held cards, and rolls back entirely when any card is not idle (`*approw.CardClaimError` names the rank); the partial unique index is ADR 0142's. Every rank holds as many cards. The master port on rank 0's node comes from the apps' port range, picked under the lock instance ports are given out under, and is the run row's `master_port`; the partial unique index `(node_id, master_port) WHERE master_port > 0 AND finished_at IS NULL` gives a port to one unended run at a time, and the run's end releases it.
+3. **The cards are claimed together, in one transaction.** The write transaction that creates the run reads each rank's node's cards, instances and held cards, and rolls back entirely when any card is not idle (`*approw.CardClaimError` names the rank); the partial unique index is ADR 0145's. Every rank holds as many cards. The master port on rank 0's node comes from the apps' port range, picked under the lock instance ports are given out under, and is the run row's `master_port`; the partial unique index `(node_id, master_port) WHERE master_port > 0 AND finished_at IS NULL` gives a port to one unended run at a time, and the run's end releases it.
 
 4. **The network follows multi-node inference's rules.** Package apps chooses no network; it declares the narrow interface `RankPlanner`, which the composition root implements over `network.Service.ComputeGroup` and `planning.PlanJobRanks`: one compute network, else the management network as the fallback, else 409 `APP_JOB_COMPUTE_GROUP`; ranks holding cards also pass `CheckGroupNetwork` (accelerator networks, udocker on RDMA and so on). Each rank's `NODE_ADDR` is the address `GroupPeers` gives it, and `MASTER_ADDR` rank 0's; the network selection (`NCCL_SOCKET_IFNAME`, `NCCL_IB_*` and so on) and the host RDMA container options come from `deploy.RankNetworkEnv` and `deploy.RankNetworkDockerArgs`, which are `computeNetworkEnv` and `rdmaDockerArgs` themselves. The form's network groups are computed by `planning.JobNetworkGroups` from the same resolution. `nettest` is not made a launcher, and no peers file is written: a job needs only the rank variables.
 
@@ -20,7 +20,7 @@ Jobs such as a collective communication test must run once over several nodes at
 
 6. **The ranks start together.** In NCCL's bootstrap rank 0 opens a listener and the other ranks connect to it: a refused connection is retried with a linear backoff (`NCCL_SOCKET_RETRY_CNT` 34 and `NCCL_SOCKET_RETRY_SLEEP_MSEC` 100 by default, the k-th wait k×100 ms) and given up after about 60 seconds, while rank 0 waits for the others with no limit. Nodes may pull an image far more than 60 seconds apart, so each cannot start as soon as it has pulled. An agent (capability `apps.jobs.ranks`) only pulls while `WaitForRanks` is set, reports `ready` and waits; once every rank is `ready` the server sends every node a body without the wait, and the ranks create their containers within seconds. If not every rank has run within 30 minutes of the run's creation (pulls included), the first rank that has not fails with `APP_JOB_START_TIMEOUT`.
 
-7. **One rank failing fails the run.** The run follows its ranks in the same write transaction: the first rank to fail (the earliest end) is the run's failure (code, detail, exit code and `failed_rank`), and the ranks still running are canceled (the run is `canceling`, and every rank's body carries `Cancel`: SIGTERM, the grace, SIGKILL); when every rank has ended the run ends (`failed` when one failed, `canceled` when one was canceled, `succeeded` when all exited 0) and releases every rank's cards and the port together. A lost node is ADR 0142's rule 6, for that rank. A cancel cancels every rank; a rank whose node never took it up and cannot now ends at once, so the run does not wait for it.
+7. **One rank failing fails the run.** The run follows its ranks in the same write transaction: the first rank to fail (the earliest end) is the run's failure (code, detail, exit code and `failed_rank`), and the ranks still running are canceled (the run is `canceling`, and every rank's body carries `Cancel`: SIGTERM, the grace, SIGKILL); when every rank has ended the run ends (`failed` when one failed, `canceled` when one was canceled, `succeeded` when all exited 0) and releases every rank's cards and the port together. A lost node is ADR 0145's rule 6, for that rank. A cancel cancels every rank; a rank whose node never took it up and cannot now ends at once, so the run does not wait for it.
 
 8. **Older agents.** An agent with `apps.jobs` only runs single-node runs as before; a rank of a run over several nodes goes only to a node with `apps.jobs.ranks`, otherwise 409 `APP_JOB_NODE_INELIGIBLE` (`reason` `agent`).
 
@@ -36,11 +36,11 @@ Jobs such as a collective communication test must run once over several nodes at
 - Results are usually printed by rank 0 only; the logs route takes `?rank=N`, rank 0 by default.
 - Two ranks of one run can land on two logical nodes that share one container runtime (two agents on one host): a rank of a run over several nodes names its container with its rank (`gwjob-<run ID>-r<rank>`; a single-node run keeps `gwjob-<run ID>`), the created marker records the container's name, and the label `gpuworks.state-dir` records the state directory of the agent that made it. An agent adopts, reads the logs of and removes only the container its marker names, and the orphan sweeps skip a container labelled with another agent. A rank container made before the upgrade as `gwjob-<run ID>` is adopted through its empty marker.
 
-<!-- translation-source-sha256: 919eb0de0572adc2ff99e2385fd97c324d5ad2e4e3b779030bc221c5009b9ee2 # ADR 0143: Job runs over several nodes: one rank per node, cards claimed together, one rank failing fails the run -->
+<!-- translation-source-sha256: b6d03727d2e8dd72573a983f678522e21b439365694cdd4ff309f034d423eeae # ADR 0146: Job runs over several nodes: one rank per node, cards claimed together, one rank failing fails the run -->
 
-<!-- translation-source-sha256: 2cfa74ba42f2ad6f8b3ff5c9f1cb4a1a51bb7ada200c77bc32048bddf0e06b3b ## Context -->
+<!-- translation-source-sha256: 1641712d2f46722ee91ca210e11257cc0dcd372c104f1c90a14236426d00dbc2 ## Context -->
 
-<!-- translation-source-sha256: cfa3691b1e83316c5bcde375d44a3c7a19d2dd74c8edac87d3d7751d6a8dc88f ## Decision -->
+<!-- translation-source-sha256: 43f1aebbbfe5ad6d5061f3723e9e3246c021b5160defe10dccc42f5ffb3081da ## Decision -->
 
 <!-- translation-source-sha256: 336076288653ce011509479f9785a8673fef583f25a21c929f95b2e8bf22c29e ## Rejected alternatives -->
 

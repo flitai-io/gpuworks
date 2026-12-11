@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// What the nodes report of their workspaces (ADR 0150), applied in batches,
+// What the nodes report of their workspaces (ADR 0153), applied in batches,
 // and the workspaces' images in the image catalog: the images they run
 // (purpose workspace) and the snapshots they were committed to (source
 // snapshot, present on the workspace's node).

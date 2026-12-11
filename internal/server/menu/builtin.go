@@ -49,7 +49,7 @@ var builtin = Catalog{
 		page("analytics", GroupObservability, "/analytics", "navigation.analytics", "analytics", "usage.read"),
 		// Every task in one list: what users submitted and what the
 		// platform runs. A job run's page (/tasks/job-runs/:id) files under
-		// it (ADR 0145).
+		// it (ADR 0148).
 		page("task_center", GroupObservability, "/tasks", "tasks:navigation", "tasks", "fleet.read"),
 
 		// External platforms provide nodes, so they sit above them. Public
@@ -72,7 +72,7 @@ var builtin = Catalog{
 		page("evaluations", GroupInference, "/evaluations", "navigation.evaluations", "evaluations", "benchmarks.read"),
 
 		// Apps are tools that run on the nodes and use the deployed models
-		// (ADR 0140): the installed apps (importing one included), then
+		// (ADR 0143): the installed apps (importing one included), then
 		// their instances, under which an instance's own page and the older
 		// /apps addresses file. An administrator's: apps are platform data.
 		acting(page("app_center", GroupApps, "/apps/catalog", "apps:nav.catalog", "apps"), "apps.read", RoleAdmin),

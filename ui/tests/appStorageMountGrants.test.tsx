@@ -6,7 +6,7 @@ import { catalogEntry, list } from "./helpers/appFixtures.ts";
 import { fetchServer, ok, type Reply, type Seen } from "./helpers/appFetch.ts";
 import { chooseOption } from "./helpers/zeronSelect.ts";
 
-// Storage mount grants (ADR 0150) in the import dialog and the change
+// Storage mount grants (ADR 0153) in the import dialog and the change
 // permissions dialog, over the wire: an app that asks for workspaces lists
 // the storage paths they may mount (the installed grants to start with), a
 // row is a storage from GET /api/v1/storages, a path prefix and a read-only

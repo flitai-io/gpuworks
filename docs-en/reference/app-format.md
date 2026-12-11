@@ -160,7 +160,7 @@ An unknown key anywhere inside `x-gpuworks` is `APP_EXTENSION_KEY_UNKNOWN`; it i
 
 ## Permissions
 
-What an app file asks of the platform is read from the file as a closed list of **permissions** (`appspec.Capabilities` in the code; `gpuworks app lint`, the import preview and the import all use it). A **risky** permission is granted by an administrator, item by item, at import; an **informational** one is listed so the administrator knows what the app does, and needs no approval. An app runs with what it declares and was granted: declaring a risky permission the import does not grant (but `console_origin`) fails the import (`APP_GRANTS_MISSING`): grant it or drop it from the file. A re-import that asks for another risky permission needs it granted again; a built-in app shipped with the platform is granted everything it declares. How to approve them and what each risks: [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限); the design: [ADR 0146](../adr/0146-app-permissions-and-the-platform-api.md).
+What an app file asks of the platform is read from the file as a closed list of **permissions** (`appspec.Capabilities` in the code; `gpuworks app lint`, the import preview and the import all use it). A **risky** permission is granted by an administrator, item by item, at import; an **informational** one is listed so the administrator knows what the app does, and needs no approval. An app runs with what it declares and was granted: declaring a risky permission the import does not grant (but `console_origin`) fails the import (`APP_GRANTS_MISSING`): grant it or drop it from the file. A re-import that asks for another risky permission needs it granted again; a built-in app shipped with the platform is granted everything it declares. How to approve them and what each risks: [Approving an app's permissions](../how-to/run-apps.md#批准应用的权限); the design: [ADR 0149](../adr/0149-app-permissions-and-the-platform-api.md).
 
 | Permission | Risky | Read from the file as |
 |---|---|---|
@@ -279,7 +279,7 @@ With `privileged: true` on a service (resident or job) the platform runs its con
 
 ## APIs, Pages and Calls for Other Apps
 
-Apps never talk to each other directly: an app calling an API another instance declares, or the console opening a page another app declares, always goes through the platform. The platform identifies the caller, checks that the target declared the API, forwards the request as it is (it does not read the body), and tells the target who is calling with a signed [identity header](#身份头). How to use it is in [Calling another app](../how-to/run-apps.md#调用另一个应用) and [Opening an app's page](../how-to/run-apps.md#打开应用的页面); the design is [ADR 0144](../adr/0144-apps-call-apps-through-the-platform.md).
+Apps never talk to each other directly: an app calling an API another instance declares, or the console opening a page another app declares, always goes through the platform. The platform identifies the caller, checks that the target declared the API, forwards the request as it is (it does not read the body), and tells the target who is calling with a signed [identity header](#身份头). How to use it is in [Calling another app](../how-to/run-apps.md#调用另一个应用) and [Opening an app's page](../how-to/run-apps.md#打开应用的页面); the design is [ADR 0147](../adr/0147-apps-call-apps-through-the-platform.md).
 
 ```yaml
 services:
@@ -585,7 +585,7 @@ The file is at most 4 KiB, each string at most 128 bytes, and any key it does no
 
 ## Result File
 
-Before it exits a job may write a structured result to `$GPUWORKS_RESULT_FILE` (the platform binds a directory of each run's, each rank's, own into the container, and the file is `result.json` in it; without the platform the variable is empty and nothing is written). The node reads it once the container exited, the platform checks it and keeps it in typed tables, the console shows it beside the run, and the node page gathers each card's latest checks. **The exit code still decides success and failure**: the file says what was measured and found. The design: [ADR 0147](../adr/0147-structured-job-results.md); the JSON Schema: [app-result.schema.json](app-result.schema.json).
+Before it exits a job may write a structured result to `$GPUWORKS_RESULT_FILE` (the platform binds a directory of each run's, each rank's, own into the container, and the file is `result.json` in it; without the platform the variable is empty and nothing is written). The node reads it once the container exited, the platform checks it and keeps it in typed tables, the console shows it beside the run, and the node page gathers each card's latest checks. **The exit code still decides success and failure**: the file says what was measured and found. The design: [ADR 0150](../adr/0150-structured-job-results.md); the JSON Schema: [app-result.schema.json](app-result.schema.json).
 
 ```json
 {
@@ -789,7 +789,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 
 <!-- translation-source-sha256: dabc09a292f5d000c6b015857e09c5dfc4bb414a1ba099d6ab5b525cd1456bf0 ## Service x-gpuworks -->
 
-<!-- translation-source-sha256: 8390345758c696bc318bee786916245e663dfc6df024c075ebf1fb547307ec26 ## Permissions -->
+<!-- translation-source-sha256: dcb65a808b31fbe7eb0b260cbc2be101caa58adea524aaaffb02a058f377e6dd ## Permissions -->
 
 <!-- translation-source-sha256: 7b059e693d8cd845033081ec0841928ece869229f7b07dd1fa316a3004499106 ## Platform API -->
 
@@ -805,7 +805,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 
 <!-- translation-source-sha256: 8e3ba58cc5a5dcfd111fcd5e0a837c9eeffd7ef57a5776747aacf0065b463e3f ## Privileged Containers -->
 
-<!-- translation-source-sha256: 3318c3f8657f00cf0ce884edddb4341801a2cef2620b20e02366d9260247021d ## APIs, Pages and Calls for Other Apps -->
+<!-- translation-source-sha256: a1745de191ddd5af2a98e88e10f6702af4996d6f08498efc56ed70d96e1d4e48 ## APIs, Pages and Calls for Other Apps -->
 
 <!-- translation-source-sha256: 8b8c66a0bd370d4405ffb53ff8940cb787991c1c73eb7bd8f8d6b59caae9dbe5 ### api -->
 
@@ -835,7 +835,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 
 <!-- translation-source-sha256: ff9293f5d1840fc44048e688b71fcda7a6e5a7ef1f65b270436979c03f453e23 ## Progress File -->
 
-<!-- translation-source-sha256: 4b6555b3dd36c9f491f10770ac444194736a0fd2b405cfb68de6373c11656ad1 ## Result File -->
+<!-- translation-source-sha256: ddfc51dbfeca2205e7b253627344d27b791432c4c4dc71ec029a989a1c8e5eff ## Result File -->
 
 <!-- translation-source-sha256: 8b419209e6afa717f697da0c314181d878f0954ea6601f20f03e03e98bb7a79a ## Complete Example -->
 
