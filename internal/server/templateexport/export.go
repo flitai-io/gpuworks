@@ -19,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/parallelism"
 	"gpuworks.ai/gpuworks/pkg/modelconfig"
 )
 
@@ -47,8 +48,11 @@ type Input struct {
 	// Model is the deployment's model, for a deployment without a template.
 	Model ModelFacts
 	// GPUs are the cards one running instance holds; GPUCount is how many.
-	GPUs     []GPUFact
-	GPUCount int
+	GPUs      []GPUFact
+	GPUCount  int
+	PDMode    string
+	PDRoles   inferencecatalog.PDRoleShapes
+	MultiNode *parallelism.MultiNodeShape
 	// VRAMLimitBytes is the deployment's dGPU memory limit per card, zero
 	// for whole cards.
 	VRAMLimitBytes int64
@@ -215,6 +219,7 @@ func Build(in Input) (Export, error) {
 	if strings.TrimSpace(in.Image) != "" {
 		spec.Image = in.Image
 	}
+	spec.PDMode, spec.PDRoles, spec.MultiNode = in.PDMode, in.PDRoles, in.MultiNode
 	spec.GPUs = gpus
 	spec.Args = launch.Args
 	spec.Env = env
@@ -223,7 +228,7 @@ func Build(in Input) (Export, error) {
 		return Export{}, err
 	}
 	model.Specs = []inferencecatalog.InferenceSpec{spec}
-	if in.Command.Stated() {
+	if in.Command.Stated() || in.PDMode != "" || in.MultiNode != nil {
 		// The import validates what the command is written into (the
 		// manual command's size and variables, the pinned placement); a
 		// spec it refuses is no template. The script is checked as it ran,

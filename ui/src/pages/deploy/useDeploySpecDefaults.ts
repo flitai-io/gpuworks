@@ -11,7 +11,7 @@ type SpecDefaultsForm = {
 
 type SpecDefaults = Pick<
   InferenceSpec,
-  "id" | "source" | "name" | "pd_mode" | "pd_roles" | "manual_command"
+  "id" | "source" | "name" | "pd_mode" | "pd_roles" | "multi_node" | "manual_command"
 >;
 
 // useDeploySpecDefaults lays what a template spec declares about its own
@@ -72,6 +72,18 @@ export default function useDeploySpecDefaults({
                   ? form.getFieldValue("placement_strategy")
                   : "binpack",
             }),
+      });
+    } else if (spec.multi_node) {
+      const layout = spec.multi_node;
+      Object.assign(values, {
+        node_selection_mode: "multi",
+        units_placement: "auto",
+        nnodes: layout.nodes,
+        tp: layout.tp,
+        pp: layout.pp || 1,
+        replicas: layout.replicas || 1,
+        node_uuid: undefined,
+        distributed_nodes: undefined,
       });
     }
 

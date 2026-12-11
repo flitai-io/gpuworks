@@ -6,6 +6,8 @@
 
 **前置条件**：部署处于运行中，至少有一个运行中的实例；你能登录控制台（导出不要求管理员，存进目录要求管理员）。
 
+普通多机部署保存每个副本的节点数、TP、PP 和副本数。PD 分离部署保存传输模式，以及 Prefill 和 Decode 各自的并行度、节点数和实例数。再次创建部署时可重新选择节点。所有参与实例必须就绪，PD 生成请求还会实测两个阶段。
+
 ## 它从哪里取数据
 
 | 模板字段 | 来源 |
@@ -120,7 +122,8 @@ curl --silent --show-error -X POST \
 | reason | 原因与处理 |
 |---|---|
 | `not_running` | 部署没在运行或没有运行中的实例，先把它跑起来 |
-| `distributed`、`pd` | 多机与 PD 部署暂不支持导出 |
+| `topology_incomplete` | 等待所有角色和节点上的实例就绪后重试 |
+| `role_shape_mismatch` | 同一 PD 角色的各个实例需要采用相同的节点数 |
 | `template_assets`、`components` | 源模板带随包文件或组件模型，单个 YAML 装不下，改用模板编辑器 |
 | `weights_not_public` | 当前来源（如 URL）不支持导出；可使用已注册的本地模型或 HF/ModelScope 仓库 |
 | `revision_unpinned`、`revisions_differ` | 权重版本是分支名，或各副本解析到的 commit 不一致；把模型固定到一个 commit 后重新部署 |

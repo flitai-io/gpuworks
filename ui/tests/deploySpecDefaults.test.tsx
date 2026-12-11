@@ -232,6 +232,7 @@ const specs = [
   { ...specBase, id: 2, name: "pd-no-shape", pd_mode: "vllm-nixl" },
   { ...specBase, id: 3, name: "script-only", manual_command: script },
   { ...specBase, id: 4, name: "plain" },
+  { ...specBase, id: 5, name: "multi", multi_node: { nodes: 2, tp: 2, pp: 2, replicas: 2 } },
 ];
 const profiles = specs.map((spec) => ({ name: spec.name, source: "upstream", engine: "vllm", image: "runner:vllm", gpus: { vendor: "nvidia" } }));
 
@@ -259,6 +260,20 @@ const label = (key: "tpAria" | "ppAria", role: "decode" | "prefill") =>
   deployLocale.pd[key].replace("{{role}}", deployLocale.pd.role[role]);
 const nodeBox = (role: "decode" | "prefill", index: number, follower?: number) =>
   new RegExp(`^${deployLocale.pd.role[role]} instance ${index} node${follower ? ` ${follower}` : ""}$`);
+
+test("a saved multi-node spec evaluates new placements with the saved parallelism and replica count", async () => {
+  const payloads = await openSpec("multi");
+  await waitFor(() => {
+    const request = payloads.at(-1);
+    assert.equal(request?.nnodes, 2);
+    assert.equal(request?.replicas, 2);
+    assert.equal(request?.placement_mode, "auto");
+    const parallel = request?.placement as { tp?: number; pp?: number } | undefined;
+    assert.equal(parallel?.tp, 2);
+    assert.equal(parallel?.pp, 2);
+    assert.equal(request?.node_uuids, undefined);
+  });
+});
 
 test("selecting a PD spec with a layout opens the PD form with its roles, TP/PP, instances and follower slots", async () => {
   const payloads = await openSpec("pd-spec");

@@ -1,6 +1,9 @@
 package store
 
-import "time"
+import (
+	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"time"
+)
 
 // InferenceModel is the flat catalog's original model row.  Executable
 // configurations are stored in InferenceSpecRow; no compatibility/evidence
@@ -62,16 +65,17 @@ type InferenceSpecRow struct {
 	WeightSources      string `gorm:"column:weight_sources;type:text;not null"` // JSON []inferencecatalog.WeightSource
 	WeightBytes        int64
 	RuntimeWeightBytes int64
-	GPUs               string `gorm:"column:gpus;type:text;not null"`    // JSON inferencecatalog.GPUSelector
-	Args               string `gorm:"column:args;type:text"`             // JSON []string
-	Env                string `gorm:"column:env;type:text"`              // JSON map[string]string
-	PreStartArgv       string `gorm:"column:pre_start_argv;type:text"`   // JSON []string
-	PreStartScript     string `gorm:"column:pre_start_script;type:text"` // free text: shell script
-	Assets             string `gorm:"column:assets;type:text"`           // JSON []inferencecatalog.Asset
-	Entrypoint         string `gorm:"column:entrypoint;type:text"`       // JSON []string
-	Placement          string `gorm:"column:placement;type:text"`        // JSON *inferencecatalog.Placement
-	APIContract        string `gorm:"column:api_contract;type:text"`     // JSON *inferenceapi.Contract
-	Components         string `gorm:"column:components;type:text"`       // JSON []inferencecatalog.Component
+	GPUs               string                      `gorm:"column:gpus;type:text;not null"`    // JSON inferencecatalog.GPUSelector
+	Args               string                      `gorm:"column:args;type:text"`             // JSON []string
+	Env                string                      `gorm:"column:env;type:text"`              // JSON map[string]string
+	PreStartArgv       string                      `gorm:"column:pre_start_argv;type:text"`   // JSON []string
+	PreStartScript     string                      `gorm:"column:pre_start_script;type:text"` // free text: shell script
+	Assets             string                      `gorm:"column:assets;type:text"`           // JSON []inferencecatalog.Asset
+	Entrypoint         string                      `gorm:"column:entrypoint;type:text"`       // JSON []string
+	Placement          string                      `gorm:"column:placement;type:text"`        // JSON *inferencecatalog.Placement
+	APIContract        string                      `gorm:"column:api_contract;type:text"`     // JSON *inferenceapi.Contract
+	Components         string                      `gorm:"column:components;type:text"`       // JSON []inferencecatalog.Component
+	MultiNode          *parallelism.MultiNodeShape `gorm:"column:multi_node;serializer:json;type:text"`
 	// PDMode is the PD mode a PD-only spec is for; empty for every other spec.
 	PDMode string `gorm:"column:pd_mode;size:32"`
 	// PDRoles is the layout a PD-only spec is written for: JSON

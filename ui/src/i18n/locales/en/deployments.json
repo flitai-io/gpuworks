@@ -1198,6 +1198,8 @@
     },
     "reason": {
       "not_running": "The deployment is not running, or none of its instances is running. Start it, then save it as a template.",
+      "topology_incomplete": "Wait until all ranks and both PD roles are running before saving.",
+      "role_shape_mismatch": "The units of a PD role must span the same number of nodes to save this layout.",
       "distributed": "Multi-node deployments cannot be saved as a template yet.",
       "pd": "PD disaggregated deployments cannot be saved as a template yet.",
       "no_gpu_facts": "The running instance is not bound to specific cards, so the cards it was tested on are unknown.",

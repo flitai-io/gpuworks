@@ -87,7 +87,8 @@ func sameResources(a, b *proto.ContainerResources) bool {
 // A saved edit can intentionally leave old instances running (apply=none).
 // Re-resolve current inputs against the captured allocation, never reschedule,
 // and refuse a document that would describe a different executable generation.
-func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *store.Node, model *store.Model, selection deploy.CatalogSelection, site deploy.SiteResourceDefault, in *templateexport.Input) error {
+func verifyTemplateLaunch(dep *store.Deployment, rank templateRank, node *store.Node, model *store.Model, selection deploy.CatalogSelection, site deploy.SiteResourceDefault, in *templateexport.Input) error {
+	instance := rank.instance
 	desired, err := instance.DesiredState()
 	if err != nil || desired.UUID != instance.UUID || desired.DeploymentID != dep.ID || desired.Image == "" || len(desired.Entrypoint)+len(desired.Argv) == 0 {
 		return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
@@ -99,9 +100,12 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	if err != nil {
 		return err
 	}
+	if err := rank.apply(&request, &desired); err != nil {
+		return err
+	}
 	parallel, err := deploy.LaunchParallelism(in.Engine, desired.ResolvedLaunch)
 	if err != nil {
-		if len(deploy.TPFlagsForEngine(in.Engine)) > 0 && in.Command.ManualCommand == "" {
+		if request.Placement.TP == 0 && len(deploy.TPFlagsForEngine(in.Engine)) > 0 && in.Command.ManualCommand == "" {
 			return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
 		}
 		// A dialect-free Serve Adapter may not expose any TP flag, and a
@@ -110,11 +114,27 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 		// allocation-derived expansion we use.
 		parallel = request.Placement.Parallelism(1).Assigned(in.GPUCount)
 	}
-	stated := request.Placement.Parallelism(1)
+	stated := request.Placement.Parallelism(request.Topology.NNodes)
+	parallel.NNodes = request.Topology.NNodes
 	if stated.TP > 0 {
 		parallel.TP = stated.TP
 	}
-	parallel.PP = stated.Normalized().PP
+	if stated.PP > 0 || request.Topology.NNodes <= 1 {
+		parallel.PP = stated.Normalized().PP
+	}
+	if rank.unit.MultiNode() && request.PD == nil {
+		p, err := planning.DeploymentParallelism(dep, request.Placement)
+		if err != nil {
+			return err
+		}
+		parallel.DP = p.Normalized().DP
+	}
+	if len(rank.unit.Ranks) > 0 {
+		perNode, err := parallel.GPUsPerNode()
+		if err != nil || perNode != in.GPUCount {
+			return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
+		}
+	}
 	var idents []string
 	_ = json.Unmarshal([]byte(instance.GPUIdents), &idents)
 	if !slices.Equal(desired.GPUIdents, idents) {
@@ -136,7 +156,6 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	request.DefaultStartTimeoutSec = desired.StartTimeoutSeconds
 	request.Source.Image = in.Image
 	request.ModelMount = desired.ModelMount
-	request.Topology.NNodes = 1
 	request.MetricsPort = desired.MetricsPort
 	request.Selection = selection
 	// The launch resolves the site default as the controller would now; a

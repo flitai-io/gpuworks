@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -31,13 +33,23 @@ func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, include
 	if err != nil {
 		return dto.CatalogTemplateExport{}, err
 	}
-	// A gateway retry or another replica cannot establish facts about the
-	// instance whose hardware and model copy this document describes.
 	probe := c.probe
+	target := source.instance.UUID
+	mode, isPD := pdmode.Lookup(source.input.PDMode)
+	if isPD {
+		target = ""
+	} // Pinned requests go directly to a single instance.
 	if probe != nil {
-		probe = func(ctx context.Context, id uint, instanceUUID, path string, payload map[string]any) templateexport.ProbeReply {
-			reply := c.probe(ctx, id, instanceUUID, path, payload)
-			if !reply.NoReplica && reply.InstanceUUID != source.instance.UUID && reply.Message == "" {
+		probe = func(ctx context.Context, id uint, uuid, path string, payload map[string]any) templateexport.ProbeReply {
+			reply := c.probe(ctx, id, uuid, path, payload)
+			if reply.NoReplica || reply.Message != "" || reply.HTTPStatus >= 400 {
+				return reply
+			}
+			if isPD {
+				if source.members[reply.InstanceUUID] != pdmode.RoleDecode || (mode.TwoStage(path) && source.members[reply.PrefillUUID] != pdmode.RolePrefill) {
+					reply.Message = "the probe did not complete on the deployment's running PD stages"
+				}
+			} else if reply.InstanceUUID != target {
 				reply.Message = "the probe did not complete on the instance being exported"
 			}
 			return reply
@@ -46,12 +58,12 @@ func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, include
 	if _, err := templateexport.Build(source.input); err != nil {
 		return dto.CatalogTemplateExport{}, err
 	}
-	checks := templateexport.Checks(ctx, probe, deploymentID, source.instance.UUID, source.contract)
+	checks := templateexport.Checks(ctx, probe, deploymentID, target, source.contract)
 	after, err := loadTemplateSource(c.store, deploymentID, includeEnv)
 	if err != nil {
 		return dto.CatalogTemplateExport{}, err
 	}
-	if source.instance.UUID != after.instance.UUID || !reflect.DeepEqual(source.input, after.input) {
+	if !reflect.DeepEqual(source.members, after.members) || source.instance.UUID != after.instance.UUID || !reflect.DeepEqual(source.input, after.input) {
 		return dto.CatalogTemplateExport{}, templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
 	source.input.Checks = checks
@@ -90,6 +102,7 @@ type templateSource struct {
 	input    templateexport.Input
 	contract inferenceapi.Contract
 	instance store.Instance
+	members  map[string]string // instance UUID to serving role; followers never receive a probe
 }
 
 // loadTemplateSource reads deployment id from st. It reads one deployment,
@@ -103,15 +116,9 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 	if dep.State != store.DeployActive {
 		return templateSource{}, templateexport.Unavailable(templateexport.ReasonNotRunning, nil)
 	}
-	if dep.NNodes > 1 {
-		return templateSource{}, templateexport.Unavailable(templateexport.ReasonDistributed, nil)
-	}
 	placement, err := planning.ParsePlacement(dep.Placement)
 	if err != nil {
 		return templateSource{}, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
-	}
-	if placement.PD != nil {
-		return templateSource{}, templateexport.Unavailable(templateexport.ReasonPD, nil)
 	}
 	overrides, err := deploy.DecodeContainerOverrides([]byte(dep.ContainerOverrides))
 	if err != nil {
@@ -121,10 +128,21 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 	if err != nil {
 		return templateSource{}, err
 	}
-	instance, err := runningTemplateInstance(st, dep.ID)
+	ranks, err := templateRanks(st, dep, placement.PD)
 	if err != nil {
 		return templateSource{}, err
 	}
+	// The decoding leader owns the client-facing contract of a PD deployment.
+	if placement.PD != nil {
+		decode := slices.IndexFunc(ranks, func(rank templateRank) bool {
+			return rank.instance.Role == pdmode.RoleDecode && !rank.instance.Headless
+		})
+		if decode < 0 {
+			return templateSource{}, templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+		}
+		ranks[0], ranks[decode] = ranks[decode], ranks[0]
+	}
+	instance := ranks[0].instance
 	in := templateexport.Input{
 		DeploymentID: dep.ID, DeploymentName: dep.Name, Engine: dep.Engine, Image: instance.Image,
 		UserEnv: overrides.Env, IncludeEnv: includeEnv, VRAMLimitBytes: dep.VRAMLimitBytes, Command: command,
@@ -142,8 +160,7 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 	if in.UserArgs, err = deploy.ParseArgsText(dep.ExtraArgs); err != nil {
 		return templateSource{}, fmt.Errorf("deployment %d extra_args: %w", dep.ID, err)
 	}
-	node, err := loadTemplateCards(st, instance, &in)
-	if err != nil {
+	if err := templateLayout(dep, placement, ranks, &in); err != nil {
 		return templateSource{}, err
 	}
 	model, err := st.GetModel(dep.ModelID)
@@ -167,12 +184,33 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 				}
 			}
 		}
-	} else if err := loadTemplateModel(st, model, instance, &in); err != nil {
+	} else if err := loadTemplateModel(st, model, ranks, &in); err != nil {
 		return templateSource{}, err
 	}
-	if err := verifyTemplateLaunch(dep, instance, node, model, selection, planning.SiteResourceDefault(st.ContainerResourcePolicy()), &in); err != nil {
-		return templateSource{}, err
+	site := planning.SiteResourceDefault(st.ContainerResourcePolicy())
+	members := make(map[string]string, len(ranks))
+	var cards []templateexport.GPUFact
+	for i, rank := range ranks {
+		local := in
+		local.GPUs = nil
+		node, err := loadTemplateCards(st, rank.instance, &local)
+		if err != nil {
+			return templateSource{}, err
+		}
+		if err := verifyTemplateLaunch(dep, rank, node, model, selection, site, &local); err != nil {
+			return templateSource{}, err
+		}
+		if i == 0 {
+			in = local
+		}
+		cards = append(cards, local.GPUs...)
+		if rank.instance.Headless {
+			members[rank.instance.UUID] = "follower"
+		} else {
+			members[rank.instance.UUID] = rank.instance.Role
+		}
 	}
+	in.GPUs, in.GPUCount = cards, len(cards)
 	// The running instance owns its executable API contract too. The model's
 	// editable operations may already describe a later generation.
 	var desired proto.InstanceDesiredState
@@ -182,22 +220,7 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 			return templateSource{}, err
 		}
 	}
-	return templateSource{input: in, contract: contract, instance: instance}, nil
-}
-
-// runningTemplateInstance is the deployment's first running instance. One is enough:
-// every instance of a single-node deployment runs the same launch.
-func runningTemplateInstance(st *store.Store, deploymentID uint) (store.Instance, error) {
-	instances, err := st.InstancesForDeployment(deploymentID)
-	if err != nil {
-		return store.Instance{}, err
-	}
-	for _, instance := range instances {
-		if instance.State == proto.InstRunning {
-			return instance, nil
-		}
-	}
-	return store.Instance{}, templateexport.Unavailable(templateexport.ReasonNotRunning, nil)
+	return templateSource{input: in, contract: contract, instance: instance, members: members}, nil
 }
 
 // loadTemplateCards reads the cards instance holds from its node, by the hardware
@@ -278,7 +301,7 @@ func loadTemplateSpec(st *store.Store, dep *store.Deployment, selection deploy.C
 
 // loadTemplateModel reads the facts of a model the catalog may not have: its row,
 // and the copies the running instance reads, which say which commit it ran.
-func loadTemplateModel(st *store.Store, model *store.Model, instance store.Instance, in *templateexport.Input) error {
+func loadTemplateModel(st *store.Store, model *store.Model, ranks []templateRank, in *templateexport.Input) error {
 	facts := templateexport.ModelFacts{
 		Source: model.Source, RepoID: model.SourceID, Subfolder: model.ArtifactSubfolder, Name: model.Name,
 		Quantization: firstNonEmptyText(model.QuantLabel, model.Precision, model.Dtype),
@@ -290,25 +313,32 @@ func loadTemplateModel(st *store.Store, model *store.Model, instance store.Insta
 			return fmt.Errorf("model %d input_modalities: %w", model.ID, err)
 		}
 	}
-	reads, err := st.InstanceModelFiles([]uint{instance.ID})
+	ids := make([]uint, 0, len(ranks))
+	for _, rank := range ranks {
+		ids = append(ids, rank.instance.ID)
+	}
+	reads, err := st.InstanceModelFiles(ids)
 	if err != nil {
 		return err
 	}
-	for _, read := range reads[instance.ID] {
-		if read.ModelID != model.ID {
-			continue
+	for _, id := range ids {
+		before := len(facts.ResolvedRevisions)
+		for _, read := range reads[id] {
+			if read.ModelID != model.ID {
+				continue
+			}
+			file, err := st.ModelFileByID(read.ModelFileID)
+			if err != nil {
+				return err
+			}
+			facts.ResolvedRevisions = append(facts.ResolvedRevisions, file.Revision)
+			if facts.WeightBytes == 0 {
+				facts.WeightBytes = file.SizeBytes
+			}
 		}
-		file, err := st.ModelFileByID(read.ModelFileID)
-		if err != nil {
-			return err
+		if len(facts.ResolvedRevisions) == before {
+			facts.ResolvedRevisions = append(facts.ResolvedRevisions, model.Revision)
 		}
-		facts.ResolvedRevisions = append(facts.ResolvedRevisions, file.Revision)
-		if facts.WeightBytes == 0 {
-			facts.WeightBytes = file.SizeBytes
-		}
-	}
-	if len(facts.ResolvedRevisions) == 0 {
-		facts.ResolvedRevisions = []string{model.Revision}
 	}
 	in.Model = facts
 	in.KVBytesPerToken = planning.CatalogKVBytesPerToken(st, nil, model, in.Engine)

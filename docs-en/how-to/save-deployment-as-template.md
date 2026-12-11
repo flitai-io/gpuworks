@@ -6,6 +6,8 @@ When you are done you have a flat YAML document that imports as it is, and a tes
 
 **Prerequisites**: the deployment is running and has at least one running instance; you can sign in to the console (exporting does not require an administrator, saving into the catalog does).
 
+An ordinary multi-node deployment saves the number of nodes per replica, TP, PP and the replica count. A PD deployment saves the transport mode and each role’s parallelism, nodes per unit and initial units. Choose nodes again when deploying the template. Every participating rank must be ready. Generation probes of PD deployments use both stages.
+
 ## Where the data comes from
 
 | Template field | Source |
@@ -120,7 +122,8 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 | reason | Cause and what to do |
 |---|---|
 | `not_running` | The deployment is not running or has no running instance; start it first |
-| `distributed`, `pd` | Multi-node and PD deployments cannot be exported yet |
+| `topology_incomplete` | Wait for every rank and both PD roles to be ready, then retry |
+| `role_shape_mismatch` | Each unit of the same PD role must span the same number of nodes |
 | `template_assets`, `components` | The source template carries packaged files or component models, which one YAML document cannot hold; use the template editor instead |
 | `weights_not_public` | The current source, such as a URL, cannot be exported; use registered local weights or an HF/ModelScope repository |
 | `revision_unpinned`, `revisions_differ` | The weight revision is a branch name, or the copies resolved different commits; pin the model to one commit and deploy again |
@@ -136,7 +139,7 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 
 409 `LAUNCH_NOT_EXPORTABLE` means the exported arguments or command cannot rebuild the deployment's original command line, and the platform refuses to give an approximation; report the deployment's launch arguments and engine version to the maintainers.
 
-<!-- translation-source-sha256: 0e44e702027a05a1582569d5e3578ed96fea66f155e3336e4984c3970da73ff3 # Save a Deployment as an Inference Template -->
+<!-- translation-source-sha256: b8b93673bd2f400b4ba36416bb43a43ddb312cb44ca3b6a2205313e27ef16a36 # Save a Deployment as an Inference Template -->
 
 <!-- translation-source-sha256: 76cb150cfa6df5eb1d820f0f697e87180abf92157ed9a2dbab147db4c7c248c4 ## Where the data comes from -->
 
@@ -152,4 +155,4 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 
 <!-- translation-source-sha256: a08513f6674d90361f65c4ad7efb755869b865aa696c542932af88f6e7b3322d ## 3. Save into the catalog or propose it upstream -->
 
-<!-- translation-source-sha256: 39c3411bebad7c76cba33761663c5b9f43e96141f02eee643d17cbfe5f72b420 ## When the export is refused -->
+<!-- translation-source-sha256: d194b67e161f145a3a8cec88858b26e55be82eddc63856f83966f33b401fc4b5 ## When the export is refused -->

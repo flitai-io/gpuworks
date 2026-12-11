@@ -150,3 +150,12 @@ func (s Spec) Assigned(gpus int) Spec {
 	s.TP = max(1, gpus/(s.PP*s.DP))
 	return s
 }
+
+// MultiNodeShape is the initial layout of an ordinary distributed template.
+// A deployment selects its own nodes and rendezvous addresses.
+type MultiNodeShape struct {
+	Nodes    int `json:"nodes" yaml:"nodes"`
+	TP       int `json:"tp" yaml:"tp"`
+	PP       int `json:"pp,omitempty" yaml:"pp,omitempty"`
+	Replicas int `json:"replicas,omitempty" yaml:"replicas,omitempty"`
+}
