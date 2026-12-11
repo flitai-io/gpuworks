@@ -111,7 +111,7 @@ var ascendVendor = vendorSpec{
 	// administrator set up.
 	runtimeEnv: []RuntimeEnv{
 		{Key: AscendEnvVisibleDevices, Class: RuntimeEnvCardSelection},
-		{Key: "ASCEND_VNPU_SPECS", Class: RuntimeEnvPlatformOwned},
+		{Key: "ASCEND_VNPU_SPECS", Class: RuntimeEnvPlatformOwned, UnsetWhenOff: true},
 		{Key: "ASCEND_RUNTIME_OPTIONS", Class: RuntimeEnvPlatformOwned},
 		{Key: "ASCEND_RUNTIME_MOUNTS", Class: RuntimeEnvRuntimeOption},
 		{Key: "ASCEND_ALLOW_LINK", Class: RuntimeEnvRuntimeOption},

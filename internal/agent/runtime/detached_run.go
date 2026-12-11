@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,9 +27,10 @@ const defaultAbandonGrace = 10 * time.Minute
 
 // DetachedRun is one `<cli> ... run -d --name <Name> ...` invocation.
 type DetachedRun struct {
-	CLI  string   // executable, e.g. "docker" or "nerdctl"
-	Args []string // argv after the executable
-	Name string   // the --name the container is created under
+	CLI      string   // executable, e.g. "docker" or "nerdctl"
+	Args     []string // argv after the executable
+	UnsetEnv []string // keys to remove from the CLI process environment
+	Name     string   // the --name the container is created under
 	// Remove force-deletes a container by id or name and treats an absent
 	// container as success. It reclaims what an abandoned run leaves behind.
 	Remove func(ctx context.Context, idOrName string) error
@@ -63,6 +65,12 @@ func RunDetached(ctx context.Context, r DetachedRun) (string, error) {
 	loggedArgs := commandlog.RedactArgv(r.Args)
 	slog.Info("runtime command", "runtime", r.CLI, "args", commandlog.Argv(loggedArgs))
 	cmd := exec.Command(r.CLI, r.Args...)
+	if len(r.UnsetEnv) > 0 {
+		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			return slices.Contains(r.UnsetEnv, key)
+		})
+	}
 	var stdout, stderr lockedBuffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
