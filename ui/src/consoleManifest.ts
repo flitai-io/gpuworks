@@ -49,17 +49,62 @@ export interface ConsolePlatform {
   message: ProductMessage;
 }
 
+/** MenuText is a name in the console's languages; an empty language falls back (see menuLabel). */
+export interface MenuText {
+  en: string;
+  zh: string;
+}
+
+/** MenuTarget is where an item leads: a console page (internal) or an address opened in a new tab (external). */
+export interface MenuTarget {
+  kind: "internal" | "external" | string;
+  path?: string;
+  url?: string;
+}
+
+export interface ConsoleMenuItem {
+  id: string;
+  source: "builtin" | "contributed" | "custom" | string;
+  label_key?: string;
+  label?: MenuText;
+  icon: string;
+  target: MenuTarget;
+  also?: string[];
+  locked?: boolean;
+}
+
+export interface ConsoleMenuGroup {
+  id: string;
+  label_key?: string;
+  label?: MenuText;
+  items: ConsoleMenuItem[];
+}
+
+/**
+ * ConsoleMenu is the side menu the server resolved for this viewer
+ * (dto/console_menu.go): ordered, filtered by role, feature and the viewer's
+ * actions, renamed. The console renders it as it is.
+ */
+export interface ConsoleMenu {
+  revision: number;
+  /** The console path "/" opens. */
+  landing: string;
+  groups: ConsoleMenuGroup[];
+}
+
 export interface ConsoleManifest {
   edition: string;
   features: ConsoleFeature[];
   nav: NavContribution[];
   banners: ConsoleBanner[];
+  /** Absent from a server older than menu management. */
+  menu?: ConsoleMenu;
   // Absent while nothing is limited.
   platform?: ConsolePlatform;
   // The core actions ("deployments.create", ...) the viewer may take now,
   // computed by the server (its role ceiling less the action restrictions),
-  // for hiding the entries it may not use (a nav item's action, through
-  // useConsoleActions: the tenants page reads tenants.manage).
+  // for hiding the parts of a page the viewer may not use (through
+  // useConsoleActions). The menu is already narrowed to them on the server.
   actions: string[];
 }
 

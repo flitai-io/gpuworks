@@ -151,7 +151,7 @@
     "readOnly": "Set usage_report in server.yaml to change it.",
     "saved": "Saved"
   },
-  "page": { "title": "Settings", "description": "Manage branding, updates, where images and models are pulled from, node and deployment policy, security and access, and integrations such as AI services", "breadcrumb": { "platform": "Platform", "settings": "Settings" }, "tabs": { "general": "General", "pull": "Image & model pulls", "nodes": "Nodes & deployments", "access": "Security & access", "integrations": "Integrations", "data": "Data retention", "diagnostics": "Diagnostics" } },
+  "page": { "title": "Settings", "description": "Manage branding, updates, where images and models are pulled from, node and deployment policy, security and access, and integrations such as AI services", "breadcrumb": { "platform": "Platform", "settings": "Settings" }, "tabs": { "general": "General", "pull": "Image & model pulls", "nodes": "Nodes & deployments", "access": "Security & access", "integrations": "Integrations", "data": "Data retention", "diagnostics": "Diagnostics", "menu": "Menu" } },
   "branding": {
     "title": "Branding",
     "adminOnly": "Only administrators can change the branding.",

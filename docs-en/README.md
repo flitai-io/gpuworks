@@ -85,6 +85,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Run Benchmarks and Interpret Reports](how-to/benchmark.md)
 - [Use the AI Assistant](how-to/use-ai-helper.md)
 - [Connect Through MCP](how-to/use-mcp.md)
+- [Manage the Console Menu](how-to/manage-console-menu.md)
 
 ## Lookup Documentation
 
@@ -178,7 +179,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 
 <!-- translation-source-sha256: fbb4720098fe41b07f37882216b88b1e497f6b2a1b3e86137534767d9f4bf0b1 ### Tutorials -->
 
-<!-- translation-source-sha256: da2d085a2728ab666caf0de017d8c4c62938c547aa001736f403cccb9b69d9ab ### How-To Guides -->
+<!-- translation-source-sha256: 0b6eeb9cd76e871c48c73c0eb627a0b80418024369ee7968952c6689807864e1 ### How-To Guides -->
 
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 

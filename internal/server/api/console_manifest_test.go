@@ -54,7 +54,9 @@ func TestConsoleManifestOfACommunityServer(t *testing.T) {
 	member := sessionFor(t, rig, "user")
 	for bearer, actions := range map[string]string{rig.session: actionsJSON(0), write: actionsJSON(0), read: readTokenActionsJSON(), member: actionsJSON(auth.LevelMember)} {
 		rec := rig.do(bearer, "GET", "/api/v1/console/manifest", "")
-		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+actions+`}` {
+		// The menu is the viewer's (TestDefaultConsoleMenuIsTheConsoleFixture,
+		// TestConsoleMenuFollowsTheViewersActions).
+		if rec.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(rec.Body.String()), `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+actions+`,"menu":{"revision":0,"landing":"/dashboard","groups":[{"id":"overview",`) {
 			t.Fatalf("community manifest = %d %s", rec.Code, rec.Body)
 		}
 	}
@@ -131,9 +133,28 @@ func TestConsoleManifestCarriesFeaturesNavAndBanners(t *testing.T) {
 		`{"id":"b7","severity":"info","message":{"code":"LONGEST_KEY","message":"key kept"},"ack_key":"` + strings.Repeat("k", 128) + `"},` +
 		`{"id":"b8","severity":"info","message":{"code":"OFFSET_KEY","message":"key dropped"}}],` +
 		`"actions":` + actionsJSON(0) + `}`
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+	body := strings.TrimSpace(rec.Body.String())
+	at := strings.Index(body, `,"menu":`)
+	if rec.Code != http.StatusOK || at < 0 || body[:at]+"}" != want {
 		t.Fatalf("manifest = %d\n%s\nwant\n%s", rec.Code, rec.Body, want)
 	}
+	// The extension's entries join the menu under their stable ids, at the
+	// end of administration (their group "system" is not one of the
+	// menu's): hidden infra left out, locked sso marked, an icon outside
+	// the menu's set drawn as a document.
+	var withMenu dto.ConsoleManifest
+	if err := json.Unmarshal(rec.Body.Bytes(), &withMenu); err != nil {
+		t.Fatal(err)
+	}
+	last := withMenu.Menu.Groups[len(withMenu.Menu.Groups)-1]
+	gotMenu, _ := json.Marshal(last.Items[4:])
+	if last.ID != "admin" || string(gotMenu) != `[`+
+		`{"id":"ext:fake:fake-audit","source":"contributed","label_key":"fake:nav.audit","icon":"document","target":{"kind":"internal","path":"/fake/audit"}},`+
+		`{"id":"ext:fake:fake-sso","source":"contributed","label_key":"fake:nav.sso","icon":"document","target":{"kind":"internal","path":"/fake/sso"},"locked":true},`+
+		`{"id":"ext:fake:fake-about","source":"contributed","label_key":"fake:nav.about","icon":"document","target":{"kind":"internal","path":"/fake/about"}}]` {
+		t.Fatalf("contributed entries = %s %s", last.ID, gotMenu)
+	}
+	want = want[:len(want)-1] + body[at:]
 	if len(viewers) != 1 || viewers[0] != "admin" {
 		t.Fatalf("banner sources saw viewers %v, want [admin]", viewers)
 	}
@@ -145,6 +166,15 @@ func TestConsoleManifestCarriesFeaturesNavAndBanners(t *testing.T) {
 	again, _ := json.Marshal(m)
 	if string(again) != want {
 		t.Fatalf("round trip = %s", again)
+	}
+	// A viewer outside the default tenant reaches no extension route: no nav,
+	// and no contributed entry in the menu.
+	if err := rig.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = rig.do(tenantSession(t, rig, 2, "chief", "admin"), "GET", "/api/v1/console/manifest", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"nav":[]`) || strings.Contains(rec.Body.String(), `"ext:fake:`) {
+		t.Fatalf("other tenant's manifest = %d %s", rec.Code, rec.Body)
 	}
 	// The answer follows the source: once sso is available its entry stays,
 	// once infra is, its entry appears.

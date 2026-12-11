@@ -200,8 +200,8 @@ type Deps struct {
 	Server ServerSettings
 
 	// Metrics + logs. Decoupled from the tsdb/logstore packages via callbacks.
-	// On a control-plane cluster MetricsQuery, LogsSearch, LogsContext and
-	// LogsHistogram read every member's part and say which members they
+	// On a control-plane cluster MetricsQuery and the Logs hooks (Search,
+	// Context, Histogram) read every member's part and say which members they
 	// cover (ADR 0120 decision 4.2).
 	MetricsQuery func(ctx context.Context, metric string, matchers map[string]string, startMS, endMS, stepMS int64) (MetricsAnswer, error)
 	// MetricsLatest accepts an optional inclusive upper bound, applied before
@@ -214,6 +214,10 @@ type Deps struct {
 	// Tasks is the task center (tasks.go): GET /tasks and
 	// /nodes/{uuid}/occupants; nil answers 503.
 	Tasks TasksService
+	// Menus is menu management (console_menu.go): the menu in the console
+	// manifest and the administrators' editor; nil leaves the manifest
+	// without a menu and the editor routes 404.
+	Menus ConsoleMenus
 	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
 	// /monitor/series. One field of a small interface (rather than three
 	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see

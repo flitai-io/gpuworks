@@ -99,7 +99,7 @@ type LogsBuckets struct {
 
 // logsInstancesMax bounds the "instances" query parameter. It deliberately
 // mirrors logstore.MaxInstances by value rather than by import: this
-// package is decoupled from logstore/tsdb via the LogsSearch/LogsHistogram
+// package is decoupled from logstore/tsdb via the Logs hooks (Search/Histogram)
 // callbacks (see api.Deps), so the API's own pre-validation (returning a
 // stable product error code before ever calling into the store) has to
 // carry its own copy of the cap instead of referencing the store's

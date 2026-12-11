@@ -160,11 +160,11 @@ func TestActionRestrictionsBindEveryKindOfRoute(t *testing.T) {
 	// the tenant's leave of its ceiling; the administrator's is every
 	// action.
 	rec := rr.do(rr.member, "GET", "/api/v1/console/manifest", "")
-	if !strings.Contains(rec.Body.String(), `"actions":["deployments.read"]}`) {
+	if !strings.Contains(rec.Body.String(), `"actions":["deployments.read"],"menu":`) {
 		t.Fatalf("the restricted member's manifest = %s", rec.Body)
 	}
 	rec = rr.do(rr.session, "GET", "/api/v1/console/manifest", "")
-	if !strings.HasSuffix(strings.TrimSpace(rec.Body.String()), `"actions":`+actionsJSON(0)+`}`) {
+	if !strings.Contains(rec.Body.String(), `"actions":`+actionsJSON(0)+`,"menu":`) {
 		t.Fatalf("the administrator's manifest = %s", rec.Body)
 	}
 	// Rows withdrawn, the answers are the unrestricted ones again.

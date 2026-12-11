@@ -229,6 +229,12 @@ var depsMemberGroups = map[string]memberGroup{
 	"Logs.Context":                             memberNone,
 	"Logs.Histogram":                           memberNone,
 	"Logs.Search":                              memberNone,
+	"Menus.Contribute":                         memberNone, // menu management: the store's menu tables and an in-process cache
+	"Menus.Editor":                             memberNone,
+	"Menus.Effective":                          memberNone,
+	"Menus.Preview":                            memberNone,
+	"Menus.Reset":                              memberNone,
+	"Menus.Save":                               memberNone,
 	"MetricsIngest":                            memberNone,
 	"MetricsLatest":                            memberNone,
 	"MetricsQuery":                             memberNone,

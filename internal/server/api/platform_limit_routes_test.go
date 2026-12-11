@@ -73,6 +73,7 @@ read GET /api/v1/benchmarks/{id}/curve
 read GET /api/v1/benchmarks/{id}/points/{seq}/detail
 read GET /api/v1/benchmarks/{id}/points/{seq}/timeline
 read GET /api/v1/benchmarks/{id}/report
+read GET /api/v1/console/menu
 read GET /api/v1/dashboard/attention
 read GET /api/v1/dashboard/summary
 read GET /api/v1/data-retention
@@ -212,6 +213,7 @@ read POST /api/v1/ai/configs/test
 read POST /api/v1/app-catalog/preview
 read POST /api/v1/benchmarks/models
 read POST /api/v1/benchmarks/probe
+read POST /api/v1/console/menu/preview
 read POST /api/v1/evaluate
 read POST /api/v1/kube/precheck
 read POST /api/v1/mcp

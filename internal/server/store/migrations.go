@@ -1431,6 +1431,7 @@ var migrations = []migration{
 	{Version: 315, Name: "image_nodes_node_index", Apply: createImageNodeNodeIndex},
 	{Version: 316, Name: "node_host_system_uuid_index", Apply: addNodeHostSystemUUIDIndex},
 	{Version: 317, Name: "pushed_state_tenant_capacity", Apply: createTenantCapacityTable},
+	{Version: 318, Name: "console_menu", Apply: addConsoleMenu},
 	{Version: 319, Name: "apps", Apply: addApps},
 	{Version: 320, Name: "app_job_runs", Apply: addAppJobRuns},
 	{Version: 321, Name: "app_job_run_ranks", Apply: addAppJobRunRanks},

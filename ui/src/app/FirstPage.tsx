@@ -1,41 +1,43 @@
 import { useEffect, useRef } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useConsoleActions } from "../extensions/featureAccess";
-import { useConsoleNavGroups } from "../extensions/shell";
+import { useManifestMenu } from "../extensions/featureAccess";
+import { useSessionUser } from "../components/sessionUser";
+import { cachedMenu } from "./menu/consoleMenu";
 import { Spinner } from "../ui-kit/Spinner";
+
+/** FALLBACK_LANDING is where the console opens when no menu, answered or remembered, names a start page. */
+const FALLBACK_LANDING = "/dashboard";
 
 /**
  * FirstPage is where the console opens, at / and after signing in: the
- * first entry of the side menu, which shows only what the console manifest
- * lets the viewer use (navGroupsFor), so a viewer the server lets read
- * little opens on a page they can read instead of a refusal. Only the core
- * entries count, those that name what they read: an extension's entry
- * filed first in a group is never where the console opens. Choosing the
- * first entry is presentation; what is shown is the server's answer. It
- * waits for the manifest, and opens the dashboard when no core entry
- * shows. A start page chosen without the manifest's answer (it could not
- * be read, or missed its deadline) is provisional: LandingCorrection moves
- * it once an answer comes.
+ * landing page the server chose for this viewer (ConsoleMenu.landing: the
+ * administrator's choice when the viewer may use it, else the dashboard when
+ * the viewer may read it, else the first page of the viewer's menu that is
+ * not an extension's), so a viewer the server lets read little opens on a
+ * page they can read instead of a refusal. Nothing is chosen here: the
+ * server resolved the menu for the viewer's role and actions.
+ *
+ * It waits for the console manifest. When the manifest could not be read
+ * (or missed its first-read deadline), it opens the landing of the menu
+ * this user saw last on this browser, or the dashboard, and that start page
+ * is provisional: LandingCorrection moves it once an answer comes. The
+ * start page is chosen once, so a later answer never sends the viewer on
+ * from FirstPage itself.
  */
 export default function FirstPage() {
   const { t } = useTranslation();
-  const { settled, manifest } = useConsoleActions();
-  const groups = useConsoleNavGroups();
-  // The start page is chosen once: while the chosen page is still loading
-  // this stays mounted, and a later answer must not send the viewer
-  // anywhere from here (LandingCorrection alone moves a provisional one).
+  const { menu, status } = useManifestMenu();
+  const username = useSessionUser()?.username;
   const chosen = useRef<{ to: string; provisional: boolean }>(undefined);
-  if (!settled) return <Spinner label={t("consoleExtension.loading")} />;
-  chosen.current ??= { to: firstPageOf(groups), provisional: manifest.state !== "answered" };
+  if (status === "loading") return <Spinner label={t("consoleExtension.loading")} />;
+  chosen.current ??= menu
+    ? { to: menu.landing || FALLBACK_LANDING, provisional: false }
+    : { to: cachedMenu(username)?.landing || FALLBACK_LANDING, provisional: true };
   return <Navigate to={chosen.current.to} replace state={chosen.current.provisional ? PROVISIONAL : undefined} />;
 }
 
 const PROVISIONAL = { provisionalLanding: true } as const;
-
-function firstPageOf(groups: ReturnType<typeof useConsoleNavGroups>): string {
-  return groups.flatMap((group) => group.items).find((item) => item.reads && !item.locked)?.key ?? "/dashboard";
-}
 
 /**
  * LandingCorrection moves a provisional start page (FirstPage) to the one
@@ -46,11 +48,10 @@ function firstPageOf(groups: ReturnType<typeof useConsoleNavGroups>): string {
 export function LandingCorrection() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { manifest } = useConsoleActions();
-  const groups = useConsoleNavGroups();
+  const { menu } = useManifestMenu();
   const provisional = (location.state as { provisionalLanding?: boolean } | null)?.provisionalLanding === true;
   useEffect(() => {
-    if (provisional && manifest.state === "answered") navigate(firstPageOf(groups), { replace: true });
-  }, [provisional, manifest, groups, navigate]);
+    if (provisional && menu) navigate(menu.landing || FALLBACK_LANDING, { replace: true });
+  }, [provisional, menu, navigate]);
   return null;
 }

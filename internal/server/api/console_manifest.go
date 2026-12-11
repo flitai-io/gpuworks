@@ -13,9 +13,9 @@ import (
 // features' availability, the extensions' menu entries the viewer's features
 // leave visible (none for a viewer outside the default tenant, who reaches
 // no extension route, ADR 0101 decision 7), the banners for this viewer,
-// and the core actions the
-// viewer may take (its role ceiling less the action restrictions, ADR 0101
-// decision 11).
+// the core actions the viewer may take (its role ceiling less the action
+// restrictions, ADR 0101 decision 11) and the side menu this viewer sees,
+// narrowed to those actions (console_menu.go).
 func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	ext := a.d.Extensions
 	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}, Actions: []string{}}
@@ -38,6 +38,12 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	if signedIn {
 		out.Actions = claims.Actions()
 	}
+	viewerMenu, err := a.viewerMenu(claims, signedIn, out.Actions)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out.Menu = viewerMenu
 	for _, b := range ext.Banners {
 		for _, banner := range b.Banners(r.Context(), claims) {
 			if banner.ID == "" || banner.Message.Code == "" {

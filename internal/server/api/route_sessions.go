@@ -591,4 +591,8 @@ var routeSessionClasses = map[string]sessionClass{
 	"TRACE /api/v1/playground/v1/*":                                 routeSession,
 	"TRACE /serve/*":                                                routeSession,
 	"TRACE /v1/*":                                                   routeSession,
+	"GET /api/v1/console/menu":                                      routeControlPlane,
+	"POST /api/v1/console/menu/preview":                             routeControlPlane,
+	"POST /api/v1/console/menu/reset":                               routeControlPlane,
+	"PUT /api/v1/console/menu":                                      routeControlPlane,
 }

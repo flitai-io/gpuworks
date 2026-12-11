@@ -483,7 +483,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Recovery:           recoveryProbe{recoverer},
 		Diagnostics:        diag,
 	}
-	apiDeps.Apps, apiDeps.Tasks = appsAPI{Service: a.apps.svc, entry: a.apps.entry}, newTaskCenter(st, a.apps.svc, batches, a.agentUpgrades, log)
+	apiDeps.Apps, apiDeps.Tasks, apiDeps.Menus = appsAPI{Service: a.apps.svc, entry: a.apps.entry}, newTaskCenter(st, a.apps.svc, batches, a.agentUpgrades, log), consoleMenus(st)
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
 	}
