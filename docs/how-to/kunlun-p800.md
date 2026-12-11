@@ -95,13 +95,13 @@ python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH
 
 ### OAM 客户试用与日志
 
-现场试用版在新装或升级后直接提供以下档位。已导入并修改的同名用户档位保留原配置。
+现场试用版在新装或升级时安装 Qwen3-0.6B 和两个 Flash 模型的现场档位。Qwen3.8-27B 和 Qwen4-35B-A3B-FP8 各有独立模板包。使用支持格式 4 的服务端，在「推理模板 → 导入模板」上传对应包。已导入并修改的同名用户档位保留原配置。
 
 | 模型 | 单机 | 双机 |
 |---|---|---|
 | Qwen3-0.6B | 单卡，或选择单机多卡 TP2/4/8 | 选择多机多卡档 |
-| Qwen3.8-27B | 32 序列 OAM 档支持 TP1/2/4/8 | 同一档支持双机 |
-| Qwen4-35B-A3B-FP8 | r2 单卡 TP1/PP1，自动上下文 | r2 的 PLE 加载器不支持跨卡切分 |
+| [Qwen3.8-27B（导入）](../../build/inference-templates/kunlun-oam-trial/README.md) | 32 序列 OAM 档支持 TP1/2/4/8 | 同一档支持双机 |
+| [Qwen4-35B-A3B-FP8（导入）](../../build/inference-templates/kunlun-qwen4-oam/README.md) | r2 单卡 TP1/PP1，自动上下文 | r2 的 PLE 加载器不支持跨卡切分 |
 | GLM-5.3-Flash、Qwen3.8-Flash-Next | 每机八卡 TP8 | 试验档每机四卡，总 TP8/PP1 |
 
 0.6B 和 27B 的双机档每节点可选 1/2/4 卡跑总 TP2/4/8，或每节点 1/2/4/8 卡跑 TP1/2/4/8 搭配 PP2。多机首次运行前，确认每台节点可取得相同镜像与权重，并选好带 XDR 的 host-RDMA 网络，逐 rank 核对 `BKCL_RDMA_NICS`。

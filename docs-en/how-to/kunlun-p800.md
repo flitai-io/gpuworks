@@ -93,13 +93,13 @@ After changing the image, verify that all ranks initialize and produce correct t
 
 ### OAM field trials and log collection
 
-The field edition supplies the following profiles on installation and upgrade. Previously imported user profiles with the same names retain their settings.
+Installation and upgrade of the field edition add the Qwen3-0.6B and two Flash model profiles. Qwen3.8-27B and Qwen4-35B-A3B-FP8 each have a separate package. On a server that supports schema 4, upload the corresponding package under **Inference templates → Import**. Previously imported user profiles with the same names retain their settings.
 
 | Model | One node | Two nodes |
 |---|---|---|
 | Qwen3-0.6B | One GPU, or the multi-GPU profile at TP2/4/8 | Select the multi-node profile |
-| Qwen3.8-27B | The 32-sequence OAM profile accepts TP1/2/4/8 | The same profile accepts two nodes |
-| Qwen4-35B-A3B-FP8 | r2, one GPU, TP1/PP1, automatic context | The r2 PLE loader cannot shard across GPUs |
+| [Qwen3.8-27B (import)](../../build/inference-templates/kunlun-oam-trial/README.md) | The 32-sequence OAM profile accepts TP1/2/4/8 | The same profile accepts two nodes |
+| [Qwen4-35B-A3B-FP8 (import)](../../build/inference-templates/kunlun-qwen4-oam/README.md) | r2, one GPU, TP1/PP1, automatic context | The r2 PLE loader cannot shard across GPUs |
 | GLM-5.3-Flash and Qwen3.8-Flash-Next | Eight GPUs at TP8 | Trial profile with four GPUs per node at total TP8/PP1 |
 
 Across two nodes, 0.6B and 27B accept one, two or four GPUs per node at total TP2/4/8, or one, two, four or eight per node at TP1/2/4/8 with PP2. Before a distributed run, verify the same weights and image on both nodes, select a host-RDMA network with XDR, and check each rank's `BKCL_RDMA_NICS`.
@@ -145,7 +145,7 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 485f33c5b543e717472e9dfa5185b18c28e47a97ac4c3c3d5c23c8b520183d46 ## Qwen3.8-Flash-Next on eight OAM devices -->
 
-<!-- translation-source-sha256: 1c5f853e012e5a4f6cadb54eba8737608f7e5583373d58c8c329fdda33c60509 ### OAM field trials and log collection -->
+<!-- translation-source-sha256: c54705d4aeaa4be6fd3b746fef6b639862002ed80da8966110b61a94b69b5475 ### OAM field trials and log collection -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 
