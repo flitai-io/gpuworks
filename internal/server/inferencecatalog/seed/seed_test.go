@@ -165,6 +165,10 @@ func TestEmbeddedCatalogMatchesReportedHygonNames(t *testing.T) {
 		case "deepseek-ai/deepseek-v4-flash":
 			// Its Hygon recipe is K100-only.
 			unsupported = append(unsupported, bwNames...)
+		case "qwen/qwen3.8-flash-next":
+			// The vendor recipes select different kernels per SKU.
+			supported = []string{"K100AI", "K100_AI", "K100-AI", "BW1000", "BW_1000", "BW1100", "BW-1100"}
+			unsupported = append(unsupported, "K100", "BW", "BW100", "BW150", "BW3000", "K100_AI-X", "BW1000_X", "BW1100-X")
 		case "qwen/qwen4-35b-a3b":
 			// Measured on BW only: the recipe wants two 64 GB cards and
 			// carries a gfx936-gated QSA fallback. K100_AI is untested.
