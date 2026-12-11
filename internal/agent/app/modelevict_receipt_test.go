@@ -13,6 +13,38 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
+func TestRejectedStagedRemovalRestoresOnlyAFreeLiveName(t *testing.T) {
+	cause := &proto.RPCError{Code: proto.ErrorModelFileChanged}
+	for _, occupied := range []bool{false, true} {
+		staged, live := "unexpected directory", ""
+		if occupied {
+			live = "third directory"
+		}
+		restore := func() error {
+			if live != "" {
+				return os.ErrExist
+			}
+			live, staged = staged, ""
+			return nil
+		}
+		err := rejectStagedRemoval("/models", "weights", "journal/data", cause, restore)
+		if !errors.Is(err, cause) {
+			t.Fatalf("rejection code: %v", err)
+		}
+		if occupied {
+			var rpc *proto.RPCError
+			if !errors.As(err, &rpc) || rpc.Params["recovery_path"] != "/models/journal/data" || live != "third directory" || staged != "unexpected directory" {
+				t.Fatalf("occupied target: live=%q staged=%q error=%+v", live, staged, err)
+			}
+			if again := rejectStagedRemoval("/models", "weights", "journal/data", cause, nil); !errors.As(again, &rpc) || rpc.Params["recovery_path"] != "/models/journal/data" {
+				t.Fatalf("retry lost recovery location: %+v", again)
+			}
+		} else if live != "unexpected directory" || staged != "" {
+			t.Fatalf("free target: live=%q staged=%q", live, staged)
+		}
+	}
+}
+
 func cacheEvictParams(path, token string) json.RawMessage {
 	raw, _ := json.Marshal(map[string]string{"path": path, "eviction_id": token})
 	return raw
@@ -90,7 +122,7 @@ func TestCacheEvictionReceiptSurvivesRestartAndDelayedDuplicate(t *testing.T) {
 	// Root configuration may be broader after restart. Receipt lookup is tied
 	// to the absolute target and stable state, not the current storage root.
 	restarted.modelsDir = filepath.Dir(n.ModelsRoot())
-	if _, err := restarted.rpcCacheEvict(context.Background(), params); err != nil {
+	if _, err := restarted.OnRPC(context.Background(), proto.RPCCacheEvict, params); err != nil {
 		t.Fatal(err)
 	}
 	assertCacheEvictionContent(t, target, "replacement")
@@ -98,7 +130,7 @@ func TestCacheEvictionReceiptSurvivesRestartAndDelayedDuplicate(t *testing.T) {
 		t.Fatal("root change caused duplicate to cancel the replacement download")
 	}
 	delete(restarted.downloading, "new")
-	if _, err := restarted.rpcCacheEvict(context.Background(), cacheEvictParams(target, "operation-2")); err != nil {
+	if _, err := restarted.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "operation-2")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
@@ -128,7 +160,7 @@ func TestCacheEvictionPartialRemovalRetriesOnlyDetachedData(t *testing.T) {
 	data := filepath.Join(n.ModelsRoot(), "org", receipt, "data")
 	assertCacheEvictionContent(t, data, "original")
 	cacheEvictionModel(t, target, "replacement")
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "partial")); err != nil {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "partial")); err != nil {
 		t.Fatal(err)
 	}
 	assertCacheEvictionContent(t, target, "replacement")
@@ -150,7 +182,7 @@ func TestCacheEvictionRecoversRenameBeforeReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	cacheEvictionModel(t, target, "replacement")
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "crash-after-rename")); err != nil {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "crash-after-rename")); err != nil {
 		t.Fatal(err)
 	}
 	assertCacheEvictionContent(t, target, "replacement")
@@ -171,7 +203,7 @@ func TestCacheEvictionDoesNotDeleteWithoutWritableReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(stateDir, 0o700) })
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "write-failure")); !errors.Is(err, os.ErrPermission) {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "write-failure")); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("receipt write = %v", err)
 	}
 	receipt := cacheEvictionReceipt(target, "write-failure")
@@ -180,7 +212,7 @@ func TestCacheEvictionDoesNotDeleteWithoutWritableReceipt(t *testing.T) {
 	if err := os.Chmod(stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "write-failure")); err != nil {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "write-failure")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(data); !errors.Is(err, os.ErrNotExist) {
@@ -192,14 +224,14 @@ func TestCacheEvictionRejectsInvalidPathsAndJournals(t *testing.T) {
 	for _, invalid := range []string{"", " ", ".", "../escape", "org/../../escape", ".gpuworks-evictions/receipt"} {
 		t.Run("path="+invalid, func(t *testing.T) {
 			n := newCacheEvictionRuntime(t)
-			if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(invalid, "token")); err == nil {
+			if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(invalid, "token")); err == nil {
 				t.Fatalf("accepted path %q", invalid)
 			}
 		})
 	}
 	for _, token := range []string{"", " ", strings.Repeat("x", 257)} {
 		n := newCacheEvictionRuntime(t)
-		if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams("model", token)); err == nil {
+		if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams("model", token)); err == nil {
 			t.Fatalf("accepted token %q", token)
 		}
 	}
@@ -227,7 +259,7 @@ func TestCacheEvictionRejectsInvalidPathsAndJournals(t *testing.T) {
 			if err := os.Symlink(outside, path); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "token")); err == nil {
+			if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "token")); err == nil {
 				t.Fatal("accepted symlink")
 			}
 			assertCacheEvictionContent(t, outside, "untouched")
@@ -261,7 +293,7 @@ func TestCacheEvictionSerializesDuplicateRemoval(t *testing.T) {
 	}
 	second := make(chan error, 1)
 	go func() {
-		_, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "concurrent"))
+		_, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "concurrent"))
 		second <- err
 	}()
 	once.Do(func() { close(release) })
@@ -276,17 +308,17 @@ func TestCacheEvictionSerializesDuplicateRemoval(t *testing.T) {
 func TestCacheEvictionMissingPathAndCanceledContext(t *testing.T) {
 	n := newCacheEvictionRuntime(t)
 	target := filepath.Join(n.ModelsRoot(), "missing", "model")
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "missing")); err != nil {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "missing")); err != nil {
 		t.Fatal(err)
 	}
 	cacheEvictionModel(t, target, "new")
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "missing")); err != nil {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "missing")); err != nil {
 		t.Fatal(err)
 	}
 	assertCacheEvictionContent(t, target, "new")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := n.rpcCacheEvict(ctx, cacheEvictParams(target, "canceled")); !errors.Is(err, context.Canceled) {
+	if _, err := n.OnRPC(ctx, proto.RPCCacheEvict, cacheEvictParams(target, "canceled")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled RPC = %v", err)
 	}
 	assertCacheEvictionContent(t, target, "new")
@@ -299,7 +331,7 @@ func TestCacheEvictionJournalFailureBeforeRenamePreservesTarget(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(n.stateDir, cacheEvictionDirectory), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "no-receipt")); err == nil {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "no-receipt")); err == nil {
 		t.Fatal("accepted invalid state journal")
 	}
 	assertCacheEvictionContent(t, target, "original")
@@ -308,7 +340,7 @@ func TestCacheEvictionJournalFailureBeforeRenamePreservesTarget(t *testing.T) {
 	if err := os.Mkdir(n.stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.rpcCacheEvict(context.Background(), cacheEvictParams(target, "state-under-model")); err == nil {
+	if _, err := n.OnRPC(context.Background(), proto.RPCCacheEvict, cacheEvictParams(target, "state-under-model")); err == nil {
 		t.Fatal("accepted removal of agent state")
 	}
 	assertCacheEvictionContent(t, target, "original")

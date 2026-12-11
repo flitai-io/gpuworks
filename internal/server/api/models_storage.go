@@ -1,17 +1,17 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -308,13 +308,73 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := store.FileRef{ModelID: modelID, StorageID: storage.ID, NodeID: node.ID}
+	release, err := a.d.Store.ReserveModelFileDeletion(ref)
+	if err != nil {
+		writeStoreErr(w, r, err)
+		return
+	}
+	defer release()
 	mf, err := a.d.Store.ModelFileAt(ref)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := a.d.Store.CheckModelFileEviction(ref); err != nil {
-		if errors.Is(err, store.ErrReferenced) {
+	q := r.URL.Query()
+	resumingRemoval := hasNodeFileRemoval(mf)
+	if q.Has("retired_node") || hasCacheDisposition(q) {
+		if q.Has("verify_removal_id") {
+			writeModelFileChanged(w)
+			return
+		}
+		if err := a.recoverRetiredNodeCache(r, storage, node, mf); err != nil {
+			writeSharedModelRemovalError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, store.ModelFileEviction{LogicalBytes: mf.SizeBytes, PhysicalBytes: mf.Downloaded})
+		return
+	}
+	expectedPath := q.Get("expected_path")
+	if resumingRemoval && !filepath.IsAbs(expectedPath) && q.Get("expected_root") != "" {
+		expectedPath, _ = proto.JoinWithin(q.Get("expected_root"), expectedPath)
+	}
+	if mf != nil || q.Has("file_id") || q.Has("expected_path") || q.Has("verify_removal_id") {
+		if mf == nil || parseUint(q.Get("file_id")) != mf.ID || !q.Has("expected_path") || expectedPath != mf.Path {
+			writeModelFileChanged(w)
+			return
+		}
+	}
+	var params proto.ModelEvictParams
+	registrationOnly := false
+	if mf != nil {
+		confirmedRoot := q.Get("expected_root")
+		params, err = a.modelNodeEvictionParams(storage, node, mf.Path)
+		if errors.Is(err, store.ErrStateChanged) {
+			// Older local registrations could name an absolute path outside
+			// the configured root. The inspection can justify dropping the
+			// registration, but it cannot authorize deleting those files.
+			registrationOnly = storage.Type == proto.StorageLocal && operatorDirectory(mf) && filepath.IsAbs(mf.Path) && confirmedRoot == ""
+			if !registrationOnly {
+				writeModelFileChanged(w)
+				return
+			}
+		} else if err != nil {
+			writeStoreErr(w, r, err)
+			return
+		}
+		if (confirmedRoot != "" && confirmedRoot != params.ExpectedRoot) || (!filepath.IsAbs(mf.Path) && confirmedRoot == "") {
+			writeModelFileChanged(w)
+			return
+		}
+	}
+	if resumingRemoval && !q.Has("verify_removal_id") && a.d.Online != nil && !a.d.Online(node.UUID) {
+		writeSharedModelRemovalError(w, r, a.attestRetiredCache(r, storage, node, nil, mf))
+		return
+	}
+	if err := a.d.Store.CheckModelFileEviction(ref); err != nil && !(resumingRemoval && errors.Is(err, store.ErrCacheDeletionPending)) {
+		var occupied *store.ModelFilePathOccupiedError
+		if errors.As(err, &occupied) || errors.Is(err, store.ErrStateChanged) || errors.Is(err, store.ErrSharedStorageBoundary) {
+			writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
+		} else if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, r, err)
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, r, err)
@@ -323,26 +383,94 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if mf != nil && mf.State == proto.MFSyncing && a.d.ModelTransfers != nil {
-		if _, err := a.d.ModelTransfers.Cancel(r.Context(), modelID, node.UUID); err != nil {
+	if mf == nil {
+		writeJSON(w, http.StatusOK, store.ModelFileEviction{})
+		return
+	}
+	if q.Has("verify_removal_id") {
+		if !resumingRemoval || q.Get("verify_removal_id") != mf.TransferID || registrationOnly {
+			writeModelFileChanged(w)
+			return
+		}
+		if a.d.CallNode == nil {
+			writeProductError(w, http.StatusServiceUnavailable, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
+			return
+		}
+		if err := a.verifyNodeStorageCopy(r.Context(), mf, node, params); err != nil {
+			writeSharedModelRemovalError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, store.ModelFileEviction{LogicalBytes: mf.SizeBytes, PhysicalBytes: mf.Downloaded})
+		return
+	}
+	if mf.State == proto.MFSyncing && a.d.ModelTransfers != nil {
+		if err := a.checkNodeFileRemovalMutation(node.UUID, true); err != nil {
+			writeSharedModelRemovalError(w, r, err)
+			return
+		}
+		updated, err := a.d.ModelTransfers.Cancel(r.Context(), modelID, node.UUID)
+		if err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
+		if updated == nil || updated.ID != mf.ID || updated.ModelID != mf.ModelID || updated.NodeID != mf.NodeID ||
+			updated.StorageID != mf.StorageID || updated.Path != mf.Path || updated.TransferID != mf.TransferID || updated.State != proto.MFDownloadRequired {
+			writeModelFileChanged(w)
+			return
+		}
+		mf = updated
+	}
+	if a.d.CallNode == nil {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
+		return
 	}
 	removal := removeDir
-	if mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
-		if removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0); err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
+	var observation proto.NodeFileRemovalObservation
+	if operatorDirectory(mf) && !resumingRemoval {
+		if registrationOnly {
+			removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0, storage.Type == proto.StorageLocal)
+			if err != nil {
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
+			if removal == removeDir {
+				writeModelFileChanged(w)
+				return
+			}
+		} else {
+			probe := params
+			probe.ObserveStandalone = true
+			observed, err := a.observeNodeStorageCopy(r.Context(), node.UUID, probe)
+			if err != nil {
+				writeSharedModelRemovalError(w, r, err)
+				return
+			}
+			switch observed.Directory {
+			case proto.NodeRemovalStandalone:
+				observation = observed
+			case proto.NodeRemovalMissing:
+				removal = dirGone
+			case proto.NodeRemovalKeep:
+				removal = keepDir
+			default:
+				writeModelFileChanged(w)
+				return
+			}
 		}
 	}
-	if mf != nil && a.d.CallNode != nil && removal == removeDir {
-		if _, err := a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": mf.Path}); err != nil {
-			writeErr(w, http.StatusConflict, err)
+	if removal == removeDir {
+		if err := a.removeNodeStorageCopy(r.Context(), storage, mf, node, params, observation); err != nil {
+			writeSharedModelRemovalError(w, r, err)
 			return
 		}
+		writeJSON(w, http.StatusOK, store.ModelFileEviction{LogicalBytes: mf.SizeBytes, PhysicalBytes: mf.Downloaded})
+		return
 	}
-	result, err := a.d.Store.EvictModelFile(ref)
+	result, err := a.d.Store.EvictConfirmedModelFile(ref, mf)
+	if errors.Is(err, store.ErrStateChanged) {
+		writeModelFileChanged(w)
+		return
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, r, err)
@@ -371,25 +499,26 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ref := store.FileRef{ModelID: modelID, StorageID: storage.ID}
-	row, err := a.d.Store.ModelFileAt(ref)
+	initial, err := a.d.Store.ModelFileAt(ref)
 	if err != nil {
 		writeStoreErr(w, r, err)
 		return
+	}
+	if r.URL.Query().Has("retired_node") || r.URL.Query().Has("removal_id") || hasCacheDisposition(r.URL.Query()) {
+		a.verifyPendingModelRemoval(w, r, storage, initial, true)
+		return
+	}
+	if initial.State == proto.MFDeleting {
+		if _, err := a.sharedModelRemovalNode(storage, initial); err != nil {
+			a.verifyPendingModelRemoval(w, r, storage, initial, false)
+			return
+		}
 	}
 	if err := a.d.Store.StorageAcceptsWrites(storage); err != nil {
 		writeStorageWriteErr(w, r, storage, err)
 		return
 	}
-	// The storage's copy and, for nfs_cache, every node's cache of it: an
-	// instance reads the cache, not the authoritative row.
-	if err := a.d.Store.CheckModelFilesInStorage(modelID, storage.ID); err != nil {
-		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, r, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, r, err)
-		} else {
-			writeErr(w, http.StatusInternalServerError, err)
-		}
+	if !writeModelStorageEvictionCheck(w, r, a.d.Store.CheckModelFilesInStorage(modelID, storage.ID)) {
 		return
 	}
 	force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
@@ -410,52 +539,59 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			map[string]any{"control_planes": inUse, "storage": storage.Name})
 		return
 	}
-	// An operator's directory is removed only through a writer that
-	// inspected it; any other directory through the first writer.
-	removal := removeDir
-	var node *store.Node
-	if operatorDirectory(row) {
-		node, removal, err = a.storageOperatorDirRemoval(r.Context(), storage, row)
-	} else {
-		node, err = a.storageWriteNode(storage)
+	release, err := a.d.Store.ReserveModelFileDeletion(ref)
+	if err != nil {
+		writeStoreErr(w, r, err)
+		return
 	}
+	defer release()
+	if err := a.checkModelStorageRevision(storage); err != nil {
+		if errors.Is(err, store.ErrStateChanged) {
+			writeModelFileChanged(w)
+		} else {
+			writeStoreErr(w, r, err)
+		}
+		return
+	}
+	// Read the authoritative row and caches after the peer probe. The
+	// reservation prevents a transfer from adding a cache during deletion.
+	files, err := a.d.Store.ModelFilesForStorageEviction(modelID, storage.ID)
+	if !writeModelStorageEvictionCheck(w, r, err) {
+		return
+	}
+	var row *store.ModelFile
+	for i := range files {
+		if files[i].NodeID == 0 {
+			row = &files[i]
+			break
+		}
+	}
+	if row == nil {
+		writeStoreErr(w, r, store.ErrNotFound)
+		return
+	}
+	writer, err := a.sharedModelRemovalNode(storage, row)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
-	// Node caches of an nfs_cache storage go first: they are this control
-	// plane's own and must not outlive the authoritative copy.
-	if storage.Type == proto.StorageNFSCache {
-		if files, err := a.d.Store.ModelFilesForModel(modelID); err == nil {
-			for _, file := range files {
-				if file.StorageID != storage.ID || file.NodeID == 0 {
-					continue
-				}
-				if node, err := a.d.Store.NodeByID(file.NodeID); err == nil && a.d.CallNode != nil && file.Path != "" {
-					_, _ = a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": file.Path})
-				}
-				_ = a.d.Store.DeleteModelFileRow(file.ID)
-			}
-		}
-	}
-	if removal == removeDir {
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-		defer cancel()
-		if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
-		}
-	}
-	if err := a.d.Store.DeleteModelFileRow(row.ID); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	var removal dirRemoval
+	if err := a.removeSharedModel(r.Context(), storage, row, writer, files, &removal); err != nil {
+		writeSharedModelRemovalError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: row.Path, SizeBytes: row.SizeBytes, FilesKept: removal == keepDir})
 }
 
-func (a *apiHandlers) storageWriteNode(storage *store.Storage) (*store.Node, error) {
-	if a.d.CallNode == nil {
-		return nil, productError(ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
+func writeSharedModelRemovalError(w http.ResponseWriter, r *http.Request, err error) {
+	var rpc *proto.RPCError
+	if errors.As(err, &rpc) && rpc.Code == proto.ErrorModelFileChanged {
+		writeProductError(w, http.StatusConflict, messages.ErrorModelFileChanged, rpc.Message, rpc.Params)
+	} else if errors.Is(err, store.ErrStateChanged) {
+		writeModelFileChanged(w)
+	} else if errors.Is(err, store.ErrReferenced) {
+		writeModelFileReferenced(w, r, err)
+	} else {
+		writeErr(w, http.StatusConflict, err)
 	}
-	return a.pickStorageNode(storage, true, nil)
 }

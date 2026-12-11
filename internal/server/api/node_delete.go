@@ -71,7 +71,8 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	uninstalled := false
 	if uninstall {
-		if a.nodeCacheDeletionPending(w, node) {
+		if err := a.d.Store.CheckNodeModelRemovalPending(node.ID); err != nil {
+			a.writeNodeDeleteError(w, err)
 			return
 		}
 		if !node.HasSSHCredential {
@@ -144,25 +145,6 @@ func (a *apiHandlers) nodeDeletionPreviewAllows(w http.ResponseWriter, r *http.R
 		return false
 	}
 	return true
-}
-
-// nodeCacheDeletionPending answers CACHE_DELETION_PENDING and true when a
-// cache deletion on node is not confirmed by its agent yet: the agent must
-// stay to finish it. Read with the node's cache reserved, so no new
-// deletion starts after it.
-func (a *apiHandlers) nodeCacheDeletionPending(w http.ResponseWriter, node *store.Node) bool {
-	files, err := a.d.Store.ModelFilesForNode(node.ID)
-	if err != nil {
-		a.writeNodeDeleteError(w, err)
-		return true
-	}
-	for _, file := range files {
-		if file.State == proto.MFDeleting {
-			a.writeNodeDeleteError(w, store.ErrCacheDeletionPending)
-			return true
-		}
-	}
-	return false
 }
 
 // writeNodeRefusal answers a refused node deletion (*store.InUseError:

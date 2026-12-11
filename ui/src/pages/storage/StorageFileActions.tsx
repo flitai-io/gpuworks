@@ -32,6 +32,9 @@ export default function StorageFileActions({ storage, file, files, onChanged }: 
   }
   return (
     <ModelNodeFileDelete
+      fileId={file.id}
+      deleteRoot={file.delete_root}
+      path={file.path}
       modelId={file.model_id}
       nodeUuid={file.node_uuid}
       nodeName={file.node_name}

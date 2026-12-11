@@ -47,6 +47,7 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 		nodes[id] = n
 		return n
 	}
+	roots := modelNodeDeleteRoots(a.d.Store, files, nodeOf)
 	out := make([]dto.StorageModelFile, 0, len(files))
 	for _, mf := range files {
 		model, ok := models[mf.ModelID]
@@ -57,7 +58,8 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 			models[mf.ModelID] = model
 		}
 		item := dto.StorageModelFile{
-			ID: mf.ID, ModelID: mf.ModelID, Path: mf.Path, State: mf.State, Message: mf.Message,
+			DeleteRoot: modelNodeFileDeleteRoot(roots, mf),
+			ID:         mf.ID, ModelID: mf.ModelID, Path: mf.Path, State: mf.State, Message: mf.Message,
 			Acquisition: mf.Acquisition, SizeBytes: mf.SizeBytes, Downloaded: mf.Downloaded,
 			Progress: deployment.TransferProgress(mf.Downloaded, mf.SizeBytes), LastUsedAt: mf.LastUsedAt,
 			Cache:         mf.NodeID != 0 && row.Type == proto.StorageNFSCache,

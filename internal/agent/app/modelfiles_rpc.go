@@ -18,8 +18,9 @@ import (
 )
 
 type inspectModelDirParams struct {
-	Path      string `json:"path"`
-	StorageID uint   `json:"storage_id,omitempty"`
+	Path              string `json:"path"`
+	StorageID         uint   `json:"storage_id,omitempty"`
+	LocalRegistration bool   `json:"local_registration,omitempty"`
 }
 
 // rpcInspectModelDir answers what a directory on this node holds, without
@@ -33,16 +34,42 @@ func (n *NodeRuntime) rpcInspectModelDir(ctx context.Context, params json.RawMes
 	if p.Path == "." || p.Path == "" {
 		return nil, fmt.Errorf("path is required")
 	}
+	if p.LocalRegistration {
+		if err := n.storageWork().checkSharedMounts(p.Path); err != nil {
+			return nil, err
+		}
+	}
 	if p.StorageID == 0 {
-		result, err := modelscan.InspectDir(ctx, "", p.Path)
+		var root string
+		if p.LocalRegistration && n.storageWork() != nil {
+			for _, candidate := range n.storageRoots() {
+				if filepath.IsAbs(candidate) && pathWithin(candidate, p.Path) && (root == "" || pathWithin(candidate, root)) {
+					root = candidate
+				}
+			}
+		}
+		result, err := modelscan.InspectDir(ctx, root, p.Path)
 		if err != nil {
 			return nil, inspectDirError(p.Path, err)
 		}
 		return result, nil
 	}
-	root, _, err := n.storageWork().readyMount(p.StorageID)
-	if err != nil {
-		return nil, err
+	var root string
+	var err error
+	if p.LocalRegistration {
+		scope, scopeErr := n.storageWork().filesRoot(p.StorageID)
+		if scopeErr != nil {
+			return nil, scopeErr
+		}
+		if !scope.Ready || !filepath.IsAbs(scope.Dir) {
+			return nil, fmt.Errorf("storage %d has no ready root", p.StorageID)
+		}
+		root = scope.Dir
+	} else {
+		root, _, err = n.storageWork().readyMount(p.StorageID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// Only a path under this node's mount can be "not found" there: one the
 	// server built from a stale mount path is refused, not reported gone.
@@ -60,6 +87,7 @@ func (n *NodeRuntime) rpcInspectModelDir(ctx context.Context, params json.RawMes
 	if err != nil {
 		return nil, inspectDirError(p.Path, err)
 	}
+	result.StorageID = p.StorageID
 	return result, nil
 }
 
@@ -149,18 +177,37 @@ func (n *NodeRuntime) rpcFSStat(params json.RawMessage) (any, error) {
 
 func (n *NodeRuntime) rpcModelEvict(ctx context.Context, params json.RawMessage) (any, error) {
 	var p struct {
-		Path string `json:"path"`
+		proto.ModelEvictParams
+		Path string `json:"path"` // Requests from servers predating storage-scoped eviction.
 	}
-	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.Path) == "" {
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, err
+	}
+	if p.StorageID != 0 || p.StoragePath != "" {
+		eviction := storageModelEviction{
+			storage: n.storageWork(), stateDir: n.stateDir, roots: n.storageRoots,
+			dropWaiting: n.dropWaitingUnder, remove: n.removeModelPathWith,
+		}
+		return eviction.evict(ctx, p.ModelEvictParams, "", nil)
+	}
+	if strings.TrimSpace(p.Path) == "" {
 		return nil, fmt.Errorf("model eviction requires path")
 	}
+	roots := n.storageRoots()
+	defaultRoot := roots[0]
 	target := filepath.Clean(n.resolveModelPath(p.Path))
+	if err := n.storageWork().checkSharedMounts(target); err != nil {
+		return nil, err
+	}
 	inside := false
-	for _, root := range n.storageRoots() {
-		if pathWithin(root, target) && target != root {
-			inside = true
-			break
+	for _, root := range roots {
+		if !filepath.IsAbs(p.Path) && root != defaultRoot {
+			return nil, fmt.Errorf("relative eviction path requires a storage ID on a node with multiple model roots")
 		}
+		if pathWithin(target, root) {
+			return nil, fmt.Errorf("model eviction path is outside models root or contains a storage root")
+		}
+		inside = inside || pathWithin(root, target)
 	}
 	if !inside {
 		return nil, fmt.Errorf("model eviction path is outside models root")

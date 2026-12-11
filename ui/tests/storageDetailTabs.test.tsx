@@ -248,7 +248,7 @@ test("a node's cache is removed from that node only, after a confirmation; a fai
   const cached = (await screen.findAllByRole("link", { name: "Qwen3-8B" }))[1].closest("tr") as HTMLElement;
   await user.click(within(cached).getByRole("button", { name: s.files.evictCache }));
   await confirm(user, models.action.delete);
-  await waitFor(() => assert.deepEqual(calls.deleteModelOnNode, [[7, "n1", 3]]));
+  await waitFor(() => assert.deepEqual(calls.deleteModelOnNode, [[7, "n1", 3, { id: 2, path: cacheFiles[1].path }]]));
 
   api.deleteModelOnNode = (async () => { throw new Error("node busy"); }) as never;
   const again = (await screen.findAllByRole("link", { name: "Qwen3-8B" }))[1].closest("tr") as HTMLElement;
@@ -275,7 +275,7 @@ test("a local storage unregisters the selected node's copy and warns when its fi
   await confirm(user, models.action.delete);
   const notice = await screen.findByText(models.files.filesKept);
   assert.ok(notice.closest('[role="status"]')?.querySelector('[aria-label="warning"]') != null, "warning toast");
-  assert.deepEqual(remove.mock.calls.map((call) => call.arguments), [[7, "n1", 1]]);
+  assert.deepEqual(remove.mock.calls.map((call) => call.arguments), [[7, "n1", 1, { id: 1, path: modelFile().path }]]);
 });
 
 test("a disabled NFS cache still lets an admin remove a node's cache, while its library stays protected", async () => {
