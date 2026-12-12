@@ -235,6 +235,15 @@ func TestBuildRefusesWhatASpecCannotExpress(t *testing.T) {
 			spec := inferencecatalog.InferenceSpec{Assets: []inferencecatalog.Asset{{File: "a.py"}}}
 			in.Template, in.TemplateSpec = &model, &spec
 		}, ReasonTemplateAssets},
+		{"asset from a different model", func(in *Input) {
+			in.RuntimeAssets = []proto.RuntimeAsset{{ModelID: "other/model", PackageDigest: "digest", SHA256: "sha"}}
+		}, ReasonTemplateAssets},
+		{"asset with no package", func(in *Input) {
+			in.RuntimeAssets = []proto.RuntimeAsset{{ModelID: in.Model.RepoID, SHA256: "sha"}}
+		}, ReasonTemplateAssets},
+		{"asset with no checksum", func(in *Input) {
+			in.RuntimeAssets = []proto.RuntimeAsset{{ModelID: in.Model.RepoID, PackageDigest: "digest"}}
+		}, ReasonTemplateAssets},
 		{"template components", func(in *Input) {
 			model := inferencecatalog.InferenceModel{ModelID: "x/y"}
 			spec := inferencecatalog.InferenceSpec{Components: []inferencecatalog.Component{{Name: "draft"}}}

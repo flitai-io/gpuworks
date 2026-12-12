@@ -14,20 +14,22 @@ const ErrorUnavailable = messages.ErrorTemplateExportUnavailable
 
 // Reasons a deployment cannot be exported. They are stable wire values.
 const (
-	ReasonNotRunning       = "not_running"
-	ReasonDistributed      = "distributed"
-	ReasonPD               = "pd"
-	ReasonNoGPUFacts       = "no_gpu_facts"
-	ReasonTemplateAssets   = "template_assets"
-	ReasonComponents       = "components"
-	ReasonWeightsNotPublic = "weights_not_public"
-	ReasonRevisionUnpinned = "revision_unpinned"
-	ReasonRevisionsDiffer  = "revisions_differ"
-	ReasonTemplateMissing  = "template_missing"
-	ReasonModelMissing     = "model_missing"
-	ReasonLaunchChanged    = "launch_changed"
-	ReasonLaunchMissing    = "launch_snapshot_missing"
-	ReasonMixedGPUs        = "heterogeneous_gpus"
+	ReasonNotRunning         = "not_running"
+	ReasonDistributed        = "distributed"
+	ReasonPD                 = "pd"
+	ReasonTopologyIncomplete = "topology_incomplete"
+	ReasonRoleShape          = "role_shape_mismatch"
+	ReasonNoGPUFacts         = "no_gpu_facts"
+	ReasonTemplateAssets     = "template_assets"
+	ReasonComponents         = "components"
+	ReasonWeightsNotPublic   = "weights_not_public"
+	ReasonRevisionUnpinned   = "revision_unpinned"
+	ReasonRevisionsDiffer    = "revisions_differ"
+	ReasonTemplateMissing    = "template_missing"
+	ReasonModelMissing       = "model_missing"
+	ReasonLaunchChanged      = "launch_changed"
+	ReasonLaunchMissing      = "launch_snapshot_missing"
+	ReasonMixedGPUs          = "heterogeneous_gpus"
 	// ReasonCommandImageEntry: the deployment runs the image's own
 	// executable (image-entry mode, or a manual mode without a command),
 	// which no spec field states.

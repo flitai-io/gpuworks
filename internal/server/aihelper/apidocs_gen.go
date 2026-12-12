@@ -133,7 +133,15 @@ var routeDocs = map[string]string{
 
 	"/api/v1/inference-templates": "推理模板列表。在线目录可同时传 `weight_provider`、`weight_repo`、`weight_revision`，仅返回权重来源、仓库 ID 和提交版本均匹配仓库根目录的规格。每行的 `master_state`（`present`/`absent`/`unregistered`）说明对应的已登记模型是否有就位文件，规则见上文「节点与部署：页码、筛选和排序」",
 
+	"/api/v1/inference-templates/channels": "列出支持的模板渠道和默认渠道。可选 `downloads` 提供本机已知的官方目录版本、下载地址和 SHA-256，查询无需外网。",
+
+	"/api/v1/inference-templates/channels/{}": "查询所选签名目录中本版本支持的模型和档位，返回渠道、版本、包摘要和导入权限。",
+
+	"/api/v1/inference-templates/channels/{}/spec": "按列表给出的 `package_digest`、`model_id` 和 `spec_name` 查看在线档位详情，包含模型说明、镜像、权重来源、API、监控和附件。",
+
 	"/api/v1/inference-templates/chips": "模板声明支持的静态加速卡目录；可选 `arch_id` 表示模板需要的架构 ID，其他厂商字段保持原样",
+
+	"/api/v1/inference-templates/export": "传入 `model_id` 下载当前模型的模板包，包含说明、附件和引用的组件模型信息。可同时指定 `spec_source` 和 `spec_name` 导出单个档位，存在同名档位时必须指定。",
 
 	"/api/v1/inference-templates/export/{}": "按内容摘要导出可执行模板包",
 
@@ -142,6 +150,8 @@ var routeDocs = map[string]string{
 	"/api/v1/inference-templates/model/{}": "按模型路径获取模板详情。`can_delete` 表示当前调用方有权请求删除整个模板，引用检查在删除时执行。",
 
 	"/api/v1/inference-templates/my-chips": "当前集群实际探测到的加速卡列表，含 `vendor`、`name`、可选 `cc` 和已报告的 `arch_id`；未报告架构时省略 `arch_id`",
+
+	"/api/v1/inference-templates/nightly": "查看签名 nightly 目录中当前服务端能读取的档位。响应包含目录版本、包摘要、可导入权限和档位列表。",
 
 	"/api/v1/inference-templates/organizations": "模板涉及的组织/发布方列表",
 

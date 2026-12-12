@@ -56,6 +56,8 @@ func (a *apiHandlers) inferenceTemplateYAML(w http.ResponseWriter, r *http.Reque
 // additive, so this is the removal path. Query parameters keep model_id's
 // slashes out of the path segment: DELETE /inference-templates/spec?model_id=…&spec=…
 func (a *apiHandlers) deleteInferenceTemplateSpec(w http.ResponseWriter, r *http.Request) {
+	a.catalogWrite.Lock()
+	defer a.catalogWrite.Unlock()
 	modelID := strings.TrimSpace(r.URL.Query().Get("model_id"))
 	specName := strings.TrimSpace(r.URL.Query().Get("spec"))
 	if modelID == "" || specName == "" {
@@ -67,6 +69,8 @@ func (a *apiHandlers) deleteInferenceTemplateSpec(w http.ResponseWriter, r *http
 }
 
 func (a *apiHandlers) deleteInferenceTemplate(w http.ResponseWriter, r *http.Request) {
+	a.catalogWrite.Lock()
+	defer a.catalogWrite.Unlock()
 	modelID := strings.TrimSpace(r.URL.Query().Get("model_id"))
 	if modelID == "" {
 		writeProductError(w, http.StatusBadRequest, messages.ErrorInferenceTemplateModelRequired, "model_id is required", nil)

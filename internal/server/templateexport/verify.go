@@ -19,12 +19,14 @@ type ProbeReply struct {
 	NoReplica    bool
 	HTTPStatus   int
 	InstanceUUID string
+	PrefillUUID  string
 	Message      string
 }
 
 // Prober sends one request to a deployment through the gateway, the way the
 // health check does, but pinned to the instance whose runtime facts the
 // export describes. It does not fall back to another replica.
+// An empty instanceUUID requests normal deployment routing through both PD stages.
 type Prober func(ctx context.Context, deploymentID uint, instanceUUID, path string, payload map[string]any) ProbeReply
 
 // Checks sends the smallest request each cheap operation of contract takes -

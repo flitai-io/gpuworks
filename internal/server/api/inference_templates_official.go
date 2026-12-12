@@ -76,6 +76,8 @@ func (a *apiHandlers) applyOfficialInferenceCatalog(w http.ResponseWriter, raw [
 		writeOfficialCatalogRejected(w, err)
 		return
 	}
+	a.catalogWrite.Lock()
+	defer a.catalogWrite.Unlock()
 	pkg, skipped, digest, created, err := a.d.CatalogPackages.PutOfficial(archive.FS)
 	if err != nil {
 		writeOfficialCatalogRejected(w, err)

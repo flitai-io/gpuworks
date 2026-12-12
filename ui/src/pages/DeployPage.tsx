@@ -533,6 +533,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
         />
         <DeploySubmitBar
           selectedTemplate={selectedTemplate}
+          selectedSpec={selectedTemplateSpec?.spec}
           submit={editMode.editing ? editMode.submit.open : submit}
           submitting={editMode.editing ? editMode.submit.reviewing : submitting}
           disabled={evaluating || !!evalErr || !evalResult || !selectedModelID || !form.getFieldValue("target_vendor")}
