@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import Download04Icon from "@hugeicons/core-free-icons/Download04Icon";
+import { createHugeIcon } from "../../lib/huge-icon";
 import { api, type InferenceSpec, type InferenceTemplate } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { message } from "../../ui-kit/feedback";
+
+const Download = createHugeIcon(Download04Icon);
 
 export default function TemplateExportButton({ model, spec, compact = false }: {
   model: InferenceTemplate;
@@ -53,7 +57,7 @@ export default function TemplateExportButton({ model, spec, compact = false }: {
   }
 
   return <>
-    <Button variant={compact ? "ghost" : "secondary"} size={compact ? "sm" : "md"} loading={busy && !target} onClick={() => void open()}>
+    <Button variant={compact ? "link" : "secondary"} leadingIcon={Download} size={compact ? "sm" : "md"} loading={busy && !target} onClick={() => void open()}>
       {compact || spec ? t("export.action") : t("export.title")}
     </Button>
     {target && <Dialog open onOpenChange={open => { if (!open && !busy) setTarget(undefined); }}>
@@ -64,8 +68,8 @@ export default function TemplateExportButton({ model, spec, compact = false }: {
         </DialogHeader>
         <OptionSelect aria-label={t("export.select")} placeholder={t("export.select")}
           options={options} value={choice} disabled={busy} onChange={setChoice} />
-        {target.export_single_only && <div className="text-label text-fg-muted">{t("export.duplicate")}</div>}
-        <div className="text-label text-fg-muted">{t("export.contents")}</div>
+        {target.export_single_only && <div className="mt-2 text-label text-fg-default">{t("export.duplicate")}</div>}
+        <div className="mt-2 text-label text-fg-muted">{t("export.contents")}</div>
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={() => setTarget(undefined)}>{t("flat.cancel")}</Button>
           <Button variant="primary" loading={busy} disabled={busy || (choice !== "all" && !selected)}

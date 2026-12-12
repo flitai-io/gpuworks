@@ -167,6 +167,9 @@ func TestTemplateChannelsPreviewImportAndExport(t *testing.T) {
 	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &detail) != nil || len(detail.Specs) != 1 || detail.Specs[0].Name != spec || detail.Specs[0].Image == "" || detail.Specs[0].API == nil {
 		t.Fatalf("remote detail %d, specs %d", preview.Code, len(detail.Specs))
 	}
+	if countRequests(source, "release/index.json") != 1 || countRequests(source, source.templatePath) != 1 {
+		t.Fatalf("preview downloaded the list again: %v", source.requested())
+	}
 	query.Set("package_digest", strings.Repeat("0", 64))
 	if got := run.do("GET", release+"/spec?"+query.Encode(), nil); got.Code != 409 {
 		t.Fatalf("stale preview %d", got.Code)
@@ -180,8 +183,12 @@ func TestTemplateChannelsPreviewImportAndExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	beforeImport := countRequests(source, "release/index.json")
 	if got := run.do("POST", release, body); got.Code != 200 {
 		t.Fatalf("release import %d: %s", got.Code, got.Body)
+	}
+	if countRequests(source, "release/index.json") != beforeImport+1 || countRequests(source, source.templatePath) != 1 {
+		t.Fatalf("import should recheck the signed index and reuse the unchanged archive: %v", source.requested())
 	}
 	if got := run.do("POST", base+"channels/nightly", body); got.Code != 409 {
 		t.Fatalf("same digest across channels overwrote release: %d", got.Code)

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -95,15 +94,22 @@ func TestImportInferenceTemplatePackagePersistsContentAddressedAssets(t *testing
 	if selected.Code != http.StatusOK {
 		t.Fatalf("selected spec export %d: %s", selected.Code, selected.Body)
 	}
-	gotPackage, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(selected.Body.Bytes()))
-	if err != nil {
-		t.Fatal(err)
+	target := newOfficialCatalogRun(t)
+	imported := target.do(http.MethodPost, "/api/v1/inference-templates/import", selected.Body.Bytes())
+	if imported.Code != http.StatusOK {
+		t.Fatalf("import exported spec %d: %s", imported.Code, imported.Body)
 	}
-	for name, want := range map[string][]byte{"assets/serve.py": asset, "README.zh-CN.md": []byte("# 本地使用说明\n")} {
-		got, err := fs.ReadFile(gotPackage.FS, "models/acme/asset-model/"+name)
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("exported %s: %v, bytes match %v", name, err, bytes.Equal(got, want))
-		}
+	restored, err := target.store.InferenceModelByModelID(model.ModelID)
+	if err != nil || len(restored.Specs) != 1 || restored.Specs[0].Name != "asset" {
+		t.Fatalf("restored spec missing: %v", err)
+	}
+	got, err = target.packages.ReadAsset(restored.Specs[0].PackageDigest, restored.ModelID, "assets/serve.py")
+	if err != nil || !bytes.Equal(got, asset) {
+		t.Fatalf("restored asset=%q err=%v", got, err)
+	}
+	readme, err = target.packages.ReadDocumentation(restored.PackageDigest, restored.ModelID, "README.zh-CN.md")
+	if err != nil || string(readme) != "# 本地使用说明\n" {
+		t.Fatalf("restored readme=%q err=%v", readme, err)
 	}
 
 	exportRouter := chi.NewRouter()

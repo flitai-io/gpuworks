@@ -48,6 +48,23 @@ func onlineErrorCode(r *http.Request, code, legacy string) string {
 	return code
 }
 
+// Keep just the last verified download. Each reader parses its own copy of
+// the catalog because spec validation normalizes the selection in place.
+type onlineCatalogSnapshot struct {
+	channel     string
+	publication distribution.TemplateCatalog
+	raw         []byte
+}
+
+func (s *onlineCatalogSnapshot) read(w http.ResponseWriter) (*distribution.TemplateCatalog, inferencecatalog.Archive, bool) {
+	archive, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(s.raw))
+	if err != nil {
+		writeOfficialCatalogRejected(w, err)
+		return nil, inferencecatalog.Archive{}, false
+	}
+	return &s.publication, archive, true
+}
+
 // readOnlineCatalog reads the signed publication on demand without changing
 // the installation's update channel. Import pins the digest shown by preview.
 func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, expected string) (*distribution.TemplateCatalog, inferencecatalog.Archive, bool) {
@@ -58,6 +75,12 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 	if !distribution.KnownChannel(channel) {
 		writeProductError(w, http.StatusBadRequest, ErrorUpdateChannelInvalid, "unknown template channel", map[string]any{"channel": channel})
 		return nil, empty, false
+	}
+	// Preview exactly what the open list showed. Every import and list refresh
+	// still checks the live signed index, including when the archive is cached.
+	cached := a.lastOnlineCatalog.Load()
+	if r.Method == http.MethodGet && expected != "" && cached != nil && cached.channel == channel && cached.publication.PackageDigest == expected {
+		return cached.read(w)
 	}
 	fetched, ok := a.fetchChannelIndex(ctx, w, channel)
 	if !ok {
@@ -77,16 +100,19 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 			map[string]any{"schema_version": publication.SchemaVersion, "supported": inferencecatalog.PackageSchemaVersion})
 		return nil, empty, false
 	}
+	if cached != nil && cached.channel == channel && cached.publication == *publication {
+		return cached.read(w)
+	}
 	raw, ok := a.channelFile(ctx, w, fetched, publication.File)
 	if !ok {
 		return nil, empty, false
 	}
-	archive, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(raw))
-	if err != nil {
-		writeOfficialCatalogRejected(w, err)
-		return nil, empty, false
+	snapshot := &onlineCatalogSnapshot{channel: channel, publication: *publication, raw: raw}
+	verified, archive, ok := snapshot.read(w)
+	if ok {
+		a.lastOnlineCatalog.Store(snapshot)
 	}
-	return publication, archive, true
+	return verified, archive, ok
 }
 
 func (a *apiHandlers) listOnlineTemplates(w http.ResponseWriter, r *http.Request) {

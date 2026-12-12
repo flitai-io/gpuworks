@@ -331,7 +331,8 @@ type NodeRuntimeHooks interface {
 type apiHandlers struct {
 	// A catalog write publishes files, commits their references, then prunes.
 	// Another writer must not collect files between publication and commit.
-	catalogWrite sync.Mutex
+	catalogWrite      sync.Mutex
+	lastOnlineCatalog atomic.Pointer[onlineCatalogSnapshot]
 
 	sessionPolicy        auth.SessionPolicy
 	loginThrottle        loginThrottle

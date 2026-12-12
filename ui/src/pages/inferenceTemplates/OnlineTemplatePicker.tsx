@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, type InferenceTemplate, type OnlineTemplateSpec, type OnlineTemplates } from "../../api";
 import { APIError } from "../../apiError";
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Alert, AlertTitle } from "../../components/ui/alert";
 import { Pager } from "../../ui-kit/Pager";
@@ -14,7 +14,7 @@ import { engineDisplayName } from "../../engineLabels";
 import { specDisplayName } from "../inferenceTemplateFlat";
 import TemplateSpecDetails from "./TemplateSpecDetails";
 
-const pageSize = 8;
+const pageSize = 6;
 
 function selection(catalog: OnlineTemplates, spec: OnlineTemplateSpec) {
   return { package_digest: catalog.package_digest, model_id: spec.model_id, spec_name: spec.spec_name };
@@ -46,7 +46,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       if (!channel) {
         const choices = await api.templateChannels(signal);
         if (!signal.aborted) {
-          setChannels(choices.channels);
+          setChannels([choices.default_channel, ...choices.channels.filter(value => value !== choices.default_channel)]);
           setChannel(choices.default_channel);
         }
         return;
@@ -118,8 +118,11 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent size="lg" className="max-w-[820px]!" closeButtonLabel={t("online.close")} closeButtonDisabled={busy}>
-      <DialogHeader><DialogTitle>{selected ? selected.model_id : t("online.browse")}</DialogTitle></DialogHeader>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <DialogHeader className="pr-6 [overflow-wrap:anywhere]">
+        <DialogTitle>{selected ? selected.model_id : t("online.browse")}</DialogTitle>
+        {selected && <DialogDescription>{selected.spec_name}</DialogDescription>}
+      </DialogHeader>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         {!!channels.length && <Segmented label={t("online.channel")} value={channel} onChange={refresh}
           options={channels.map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1), disabled: busy }))} />}
         {catalog && <span className="text-label text-fg-muted">{t("online.version", { version: catalog.version })}</span>}
@@ -141,7 +144,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       {catalog && !selected && <>
         <Input aria-label={t("online.search")} placeholder={t("online.search")} value={query}
           disabled={busy} onChange={event => { setQuery(event.target.value); setPage(1); setConflict(undefined); }} />
-        <ul className="max-h-[48vh] overflow-auto">
+        <ul key={page} className="max-h-[52vh] overflow-auto">
           {specs.slice((page - 1) * pageSize, page * pageSize).map(spec => {
             const title = specDisplayName({ ...spec, name: spec.spec_name }, i18n.language);
             return <li key={JSON.stringify([spec.model_id, spec.spec_name])}
