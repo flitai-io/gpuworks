@@ -125,7 +125,7 @@ test("offline addresses use local metadata even when no catalog can be reached",
   api.onlineTemplates = async () => { probes++; throw Error("offline"); };
   render(<I18nextProvider i18n={i18n}><TemplateDownloadLinks /></I18nextProvider>);
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Offline download links" }));
+  await user.click(screen.getByRole("button", { name: "View template package download links" }));
   assert.equal((await screen.findByRole("link")).getAttribute("href"), "https://downloads.example/release.tar.gz");
   await user.click(screen.getByRole("tab", { name: "Nightly" }));
   assert.equal(screen.getByRole("link").getAttribute("href"), "https://downloads.example/nightly.tar.gz");
@@ -149,7 +149,68 @@ test("unavailable detail offers no import and an empty mirror list offers no dow
     { channel: "release", version: "unknown", urls: [], sha256: "a".repeat(64) },
   ] });
   render(<I18nextProvider i18n={i18n}><TemplateDownloadLinks /></I18nextProvider>);
-  await user.click(screen.getByRole("button", { name: "Offline download links" }));
+  await user.click(screen.getByRole("button", { name: "View template package download links" }));
   await screen.findByText(/No compatible catalog URL/);
   assert.equal(screen.queryAllByRole("link").length, 0);
+});
+
+test("a failed import keeps the online list available for paging and a verified refresh", async () => {
+  const versions: string[] = [];
+  api.onlineTemplates = async channel => {
+    versions.push(channel);
+    const items = Array.from({ length: 7 }, (_, i) => ({ model_id: "org/model-" + i, spec_name: "spec-" + i, engine: "vllm" }));
+    return { ...publication(channel), items, total: items.length };
+  };
+  api.importOnlineTemplate = async () => { throw new Error("Catalog was replaced"); };
+  show();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Next page" }));
+  assert.equal(screen.getAllByRole("listitem").length, 1);
+  await user.click(screen.getByRole("button", { name: "Import" }));
+  await screen.findByText("Catalog was replaced");
+  assert.equal(screen.queryAllByRole("button", { name: "View template package download links" }).length, 1);
+  await user.click(screen.getByRole("button", { name: "Reload catalog" }));
+  await waitFor(() => assert.equal(screen.queryAllByRole("listitem").length, 6));
+  assert.equal(screen.queryAllByText("Catalog was replaced").length, 0);
+  assert.deepEqual(versions, ["release", "release"]);
+});
+
+test("an earlier channel cannot replace a later catalog after the switch", async () => {
+  let release: (value: OnlineTemplates) => void;
+  let firstSignal: AbortSignal | undefined;
+  const pending = new Promise<OnlineTemplates>(resolve => { release = resolve; });
+  api.onlineTemplates = async (channel, signal) => {
+    if (channel !== "release") return publication(channel);
+    firstSignal = signal;
+    return pending;
+  };
+  show();
+  await userEvent.setup().click(await screen.findByRole("tab", { name: "Nightly" }));
+  await screen.findByText(/nightly-publication/);
+  assert.equal(firstSignal?.aborted, true);
+  const { act } = await import("@testing-library/react");
+  await act(async () => { release(publication("release")); });
+  assert.equal(screen.queryAllByText(/release-publication/).length, 0);
+  assert.equal(screen.queryAllByText(/nightly-publication/).length, 1);
+});
+
+test("a filtered export reads the full model and keeps the selection when download fails", async context => {
+  const { message } = await import("../src/ui-kit/feedback");
+  const errors: string[] = [];
+  context.mock.method(message, "error", (text: string) => { errors.push(text); });
+  let calls = 0;
+  api.inferenceTemplate = async () => {
+    if (++calls === 1) throw new Error("Model unavailable");
+    return { ...model, specs: [spec, { ...spec, id: 2, name: "another" }] } as never;
+  };
+  api.exportInferenceTemplate = async () => { throw new Error("Download failed"); };
+  render(<I18nextProvider i18n={i18n}><TemplateExportButton model={model} compact /></I18nextProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Export" }));
+  await waitFor(() => assert.deepEqual(errors, ["Model unavailable"]));
+  await user.click(screen.getByRole("button", { name: "Export" }));
+  await user.click(await screen.findByRole("button", { name: "Download package" }));
+  await waitFor(() => assert.deepEqual(errors, ["Model unavailable", "Download failed"]));
+  assert.equal(screen.queryAllByRole("dialog").length, 1);
+  assert.equal(screen.getByRole("dialog").textContent?.includes("All specs (2)"), true);
 });

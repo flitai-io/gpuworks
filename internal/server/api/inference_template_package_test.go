@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -290,6 +291,11 @@ func TestSameNamedBuiltInAndUserSpecsReadAssetsFromTheirOwnPackages(t *testing.T
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("%s asset=%q want=%q err=%v", source, got, want, err)
 		}
+	}
+	// Both owners use the same relative path for different bytes. A flat
+	// package cannot silently choose the file belonging to either owner.
+	if files, err := handler.inferenceTemplateFiles(*stored, modelID); err == nil || files != nil || !strings.Contains(err.Error(), "assets/launch.py") {
+		t.Fatalf("conflicting assets should require a narrower selection: %v", err)
 	}
 	// A deployment naming the user spec runs the user spec, whose assets are
 	// the ones its own package holds (read above).

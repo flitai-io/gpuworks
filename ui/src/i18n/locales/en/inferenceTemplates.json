@@ -1,7 +1,7 @@
 {
   "offline": {
-    "title": "Offline download links",
-    "header": "Offline inference template catalog",
+    "title": "View template package download links",
+    "header": "Inference template catalog download links",
     "hint": "Open or copy the address on a computer with internet access, then transfer the .tar.gz file to the offline installation.",
     "known": "The version known to this server may be older than the latest publication.",
     "source": "Download source",

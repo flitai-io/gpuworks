@@ -27,3 +27,21 @@ func TestOfflineTemplateDownloads(t *testing.T) {
 		t.Fatal("only the configured public mirror may be shown")
 	}
 }
+
+func TestTemplateDownloadRejectsInvalidPublicationAndDamagedMetadata(t *testing.T) {
+	client := Community().Client(nil)
+	check := func(channel string, pub *TemplateCatalog) {
+		t.Helper()
+		if got, urls := client.TemplateDownload(channel, pub); got != nil || len(urls) > 0 {
+			t.Fatal("invalid publication made available")
+		}
+	}
+	check("unknown", nil)
+	check(ChannelRelease, &TemplateCatalog{})
+	original := bundledTemplateDownloads
+	t.Cleanup(func() { bundledTemplateDownloads = original })
+	for _, data := range []string{"{", "{}"} {
+		bundledTemplateDownloads = []byte(data)
+		check(ChannelRelease, nil)
+	}
+}
