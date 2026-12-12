@@ -18,7 +18,7 @@ GPUWorks single-node device injection verifies and exposes only the selected XPU
 
 Use the field build with a 96 GiB P800 OAM that an administrator has provisioned as four 24 GiB VFs. The node page shows each VF's capacity and its parent PCI address. Select the Qwen3-0.6B 24 GiB VF profile and pin each deployment to a different VF on the same parent. Each instance owns its VF exclusively. XRE enforces its fixed memory limit. Compute and bandwidth are shared. A stopped or deleted instance releases its VF for reuse. Drain every instance on the parent before returning it to whole-card service.
 
-This profile uses a VF24 sampler image derived from XRE r2. The original r2 timed out during warmup with this configuration. See the [Docker VF template](../../build/inference-templates/kunlun-oam-docker-vf/README.md) for the build and catalog import procedure. Once a deployment holds a VF, the dGPU inventory shows the instance and its hardware limit. Administrators change pool sizes during maintenance. Running instances keep their original hardware limits.
+This profile uses a VF24 sampler image derived from XRE r2. The original r2 timed out during warmup with this configuration. See the [Docker VF template](../../build/inference-templates/kunlun-oam-docker-vf/README.md) for the build and catalog import procedure. Once a deployment holds a VF, the dGPU inventory shows the instance and its hardware limit. Administrators change pool sizes during maintenance. Running instances keep their original hardware limits. Import the 48 GiB diagnostic profile separately to use the original r1 image. Both profiles use a fixed 2,048-token context.
 
 ## Images and Model Profiles
 
@@ -150,7 +150,7 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
 
-<!-- translation-source-sha256: 1f50a9991e064276343fc879394807d80b7a506705b00609d018430de75b2937 ## P800 OAM hardware slices on Docker -->
+<!-- translation-source-sha256: eb46f90f11a9f31bbc811d89d2118f795115132c8c665e25d77a57348016b9ac ## P800 OAM hardware slices on Docker -->
 
 <!-- translation-source-sha256: 1d26b6c413fa7d26a8e6aa567cd8271c8e284b73e856166bf79dc4ec90e411eb ## Images and Model Profiles -->
 

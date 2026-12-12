@@ -1,8 +1,7 @@
 model_id: qwen/qwen3-0.6b
 source: user
 specs:
-- &vf24
-  name: bf16-vllm-kunlun-oam-docker-vf24-r2
+- name: bf16-vllm-kunlun-oam-docker-vf24-r2
   display_name_zh_cn: P800 OAM · dGPU · 24 GiB VF（Docker）
   display_name_en: P800 OAM · dGPU · 24 GiB VF (Docker)
   scenario: balanced
@@ -47,10 +46,9 @@ specs:
   - --enable-chunked-prefill
   - --no-enable-prefix-caching
   env:
-    <<: &vf_env
-      VLLM_USE_V2_MODEL_RUNNER: '0'
-      BKCL_CHECK_AW: '0'
-      CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+    VLLM_USE_V2_MODEL_RUNNER: '0'
+    BKCL_CHECK_AW: '0'
+    CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
     GPUWORKS_XPU_PROFILE_GIB: "24"
     XPU_FORCE_SHARED_DEVICE_CONTEXT: '0'
   pre_start_argv:
@@ -94,19 +92,3 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-- <<: *vf24
-  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
-  name: bf16-vllm-kunlun-oam-docker-vf48
-  display_name_zh_cn: P800 OAM · Docker 单切片试用（48 GiB）
-  display_name_en: P800 OAM · Docker single VF trial (48 GiB)
-  env:
-    <<: *vf_env
-    GPUWORKS_XPU_PROFILE_GIB: "48"
-  placement:
-    language: starlark
-    resolver: |
-      def resolve(gpu):
-          if gpu.runtime_driver != "docker": return reject("requires Docker")
-          if gpu.min_memory_gib != 48: return reject("requires a 48 GiB P800 OAM VF")
-          if gpu.nnodes != 1 or gpu.count != 1: return reject("this profile requires one P800 OAM VF on a single node")
-          return {"LOCAL_VISIBLE_DEVICES": "0"}

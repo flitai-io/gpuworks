@@ -1,7 +1,6 @@
 --- a/vllm_kunlun/v1/sample/ops/topk_topp_sampler.py
 +++ b/vllm_kunlun/v1/sample/ops/topk_topp_sampler.py
-@@ -45,7 +45,14 @@
- 
+@@ -46,6 +46,13 @@
          The logits tensor may be updated in-place.
          """
 -        logits = self.apply_top_k_top_p(logits, k, p)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"testing"
 
@@ -12,7 +13,21 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
+
+func packKunlunVFTemplate(t *testing.T, gib int) []byte {
+	t.Helper()
+	root := "../../../build/inference-templates/kunlun-oam-docker-vf/"
+	if gib == 48 {
+		root += "vf48/"
+	}
+	var archive bytes.Buffer
+	if err := inferencecatalog.PackPackage(&archive, os.DirFS(root+"catalog")); err != nil {
+		t.Fatal(err)
+	}
+	return archive.Bytes()
+}
 
 func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 	for _, gib := range []int{24, 48} {
@@ -21,13 +36,51 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 			if _, err := imagecatalog.SyncSeed(r.store); err != nil {
 				t.Fatal(err)
 			}
-			var archive bytes.Buffer
-			dir := os.DirFS("../../../build/inference-templates/kunlun-oam-docker-vf/catalog")
-			if err := inferencecatalog.PackPackage(&archive, dir); err != nil {
-				t.Fatal(err)
+			const modelID = "qwen/qwen3-0.6b"
+			const vf24 = "bf16-vllm-kunlun-oam-docker-vf24-r2"
+			readVF24 := func() store.InferenceSpecRow {
+				t.Helper()
+				model, err := r.store.InferenceModelByModelID(modelID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, spec := range model.Specs {
+					if spec.Name == vf24 && spec.Source == "user" {
+						return spec
+					}
+				}
+				t.Fatal("missing VF24 spec")
+				return store.InferenceSpecRow{}
 			}
-			if rec := r.do("POST", "/api/v1/inference-templates/import", archive.Bytes()); rec.Code != 200 {
-				t.Fatal(rec.Body.String())
+			var tuned store.InferenceSpecRow
+			if gib == 48 {
+				archive, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(packKunlunVFTemplate(t, 24)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Install VF24 through the same conflict-free user catalog
+				// write used at boot; then simulate a saved site customization.
+				models, err := inferencecatalog.ToFlatStoreModels(archive.Package.Catalog)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := r.store.ImportUserInferenceCatalog(models, false); err != nil {
+					t.Fatal(err)
+				}
+				tuned = readVF24()
+				tuned.Image = "example.test/site:vf24-tuned"
+				if err := r.store.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: modelID, Specs: []store.InferenceSpecRow{tuned}}}, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if rec := r.do("POST", "/api/v1/inference-templates/import", packKunlunVFTemplate(t, gib)); rec.Code != http.StatusOK {
+				t.Fatalf("VF%d import: %d %s", gib, rec.Code, rec.Body.String())
+			}
+			if gib == 48 {
+				preserved := readVF24()
+				if preserved.ID != tuned.ID || preserved.Image != tuned.Image {
+					t.Fatalf("manual VF48 import changed VF24: id=%d image=%q", preserved.ID, preserved.Image)
+				}
 			}
 			spec := fmt.Sprintf("bf16-vllm-kunlun-oam-docker-vf%d", gib)
 			if gib == 24 {
