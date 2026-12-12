@@ -1701,14 +1701,7 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 		err := db.Where("version = ?", m.Version).First(&row).Error
 		if err == nil {
 			if row.Name != m.Name {
-				// Storage cleanup previews used these versions for the removal
-				// columns. Restore each upstream migration before recording
-				// the removal migration under its current version.
-				previewRemoval := row.Name == "shared_model_removal_target" &&
-					((m.Version == 261 && m.Name == "account_lock") ||
-						(m.Version == 302 && m.Name == "image_dgpu_memory_quota") ||
-						(m.Version == 314 && m.Name == "model_files_node_index"))
-				if repairableLegacyMigration(m, row.Name) || previewRemoval {
+				if repairableLegacyMigration(m, row.Name) || repairableStoragePreviewMarker(m, row.Name) {
 					if err := repairLegacyMigration(db, m); err != nil {
 						return fmt.Errorf("repair migration %d (%s): %w", m.Version, m.Name, err)
 					}

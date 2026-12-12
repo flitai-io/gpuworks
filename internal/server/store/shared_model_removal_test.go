@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"gorm.io/gorm"
@@ -53,6 +54,69 @@ func TestSharedModelRemovalTargetMigration(t *testing.T) {
 	got, err := s.ModelFileByID(file.ID)
 	if err != nil || got.Path != file.Path || got.State != file.State || got.RemovalNodeID != 0 || got.RemovalMount != "" {
 		t.Fatalf("legacy row: %+v %v", got, err)
+	}
+}
+
+func TestSharedModelRemovalAfterStandaloneP800Preview(t *testing.T) {
+	db := tenantDatabaseAt317(t)
+	if err := dropColumns(db, "model_files", "removal_node_id", "removal_mount"); err != nil {
+		t.Fatal(err)
+	}
+	if err := dropColumns(db, "gpus", "physical_function_bdf"); err != nil {
+		t.Fatal(err)
+	}
+	const parentBDF = "0000:3b:00.0"
+	preview := migration{Version: 318, Name: "gpu_physical_function_bdf", Apply: func(tx *gorm.DB) error {
+		if err := tx.Exec("ALTER TABLE gpus ADD COLUMN physical_function_bdf text").Error; err != nil {
+			return err
+		}
+		return tx.Exec("INSERT INTO gpus (id, node_id, ident, physical_function_bdf) VALUES (1, 1, 'index:2', ?)", parentBDF).Error
+	}}
+	if err := applyMigration(db, preview); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pendingMigrationsOf(db, migrations); !errors.Is(err, ErrSchemaIncompatible) {
+		t.Fatalf("cluster compatibility accepted a displaced preview marker: %v", err)
+	}
+
+	removal := migrationByName(t, "shared_model_removal_target")
+	injected := errors.New("after adding removal columns")
+	attempt := slices.Clone(migrations)
+	for i, step := range attempt {
+		if step.Version == removal.Version {
+			attempt[i].Apply = func(tx *gorm.DB) error {
+				if err := removal.Apply(tx); err != nil {
+					return err
+				}
+				return injected
+			}
+		}
+	}
+	if err := migrateDB(db, attempt); !errors.Is(err, injected) {
+		t.Fatalf("expected removal migration to roll back: %v", err)
+	}
+	if pending, err := pendingMigrationsOf(db, migrations); err != nil || pending != 1 {
+		t.Fatalf("expected only removal migration pending after rollback: pending=%d err=%v", pending, err)
+	}
+	if db.Migrator().HasColumn(&ModelFile{}, "RemovalMount") {
+		t.Fatal("rollback kept the removal column")
+	}
+	for range 2 {
+		if err := migrateDB(db, migrations); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pending, err := pendingMigrationsOf(db, migrations); err != nil || pending != 0 {
+		t.Fatalf("cluster compatibility after standalone repair: pending=%d err=%v", pending, err)
+	}
+	for _, column := range []string{"RemovalNodeID", "RemovalMount"} {
+		if !db.Migrator().HasColumn(&ModelFile{}, column) {
+			t.Fatalf("removal migration did not add %s", column)
+		}
+	}
+	var gotBDF string
+	if err := db.Raw("SELECT physical_function_bdf FROM gpus WHERE id = 1").Scan(&gotBDF).Error; err != nil || gotBDF != parentBDF {
+		t.Fatalf("preview parent BDF = %q, want %q: %v", gotBDF, parentBDF, err)
 	}
 }
 

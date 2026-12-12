@@ -43,6 +43,27 @@ func repairableLegacyMigration(m migration, recordedName string) bool {
 	return false
 }
 
+// repairableStoragePreviewMarker repairs the named collisions left by
+// standalone model-storage preview installations. The displaced
+// steps are idempotent and existing columns and their values are preserved.
+// Keep these cases until databases from the supported previews have been
+// upgraded to the canonical markers.
+// Cluster admission checks the stored marker set before running migrations
+// (ADR 0134) and rejects these mismatched markers. An affected preview cluster
+// must be recovered to a supported marker set before joining or upgrading.
+func repairableStoragePreviewMarker(m migration, recordedName string) bool {
+	switch m.Version {
+	case 261:
+		return m.Name == "account_lock" && recordedName == "shared_model_removal_target"
+	case 302:
+		return m.Name == "image_dgpu_memory_quota" && recordedName == "shared_model_removal_target"
+	case 314:
+		return m.Name == "model_files_node_index" && recordedName == "shared_model_removal_target"
+	default:
+		return false
+	}
+}
+
 func repairLegacyMigration(db *gorm.DB, m migration) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if err := m.Apply(tx); err != nil {
