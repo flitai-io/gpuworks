@@ -62,7 +62,7 @@ func TestKunlunDockerVFPool(t *testing.T) {
 				t.Fatalf("pool roster %+v: %v", cards, err)
 			}
 			grant := func(driver string, nodes int, indices ...int) RuntimeInjection {
-				return p.RuntimeInjectionForLaunch(t.Context(), InjectionRequest{Indexes: indices, Runtime: runtime.Target{Name: driver}, NNodes: nodes})
+				return p.RuntimeInjectionForLaunch(t.Context(), InjectionRequest{Indexes: indices, Runtime: runtime.TargetNamed(driver), NNodes: nodes})
 			}
 			for i := 1; i <= count; i++ {
 				card := cards[i]
@@ -91,7 +91,17 @@ func TestKunlunDockerVFPool(t *testing.T) {
 					prior := files[slot+key]
 					files[slot+key] = "0xffff"
 					reject(grant("docker", 1, 1))
+					fresh, err := p.Probe(t.Context())
+					if err != nil || len(fresh) != count+1 {
+						t.Fatalf("probe with invalid VF %s: %+v, %v", key, fresh, err)
+					}
+					if fresh[1].Healthy || fresh[1].PhysicalFunctionBDF != "" || !fresh[2].Healthy {
+						t.Fatalf("invalid VF %s was advertised or valid sibling was rejected: %+v", key, fresh)
+					}
 					files[slot+key] = prior
+					if _, err := p.Probe(t.Context()); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			saved := *raw

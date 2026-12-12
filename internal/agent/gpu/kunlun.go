@@ -250,6 +250,10 @@ func (p *KunlunProber) list(ctx context.Context) ([]proto.GPUInfo, error) {
 		}
 		if c.invalid == "" {
 			parent, err := p.kunlunVFParent(c, inv)
+			if err == nil && parent != "" {
+				// Report only VFs that satisfy the launch driver's PCI and device checks.
+				_, err = p.verifyKunlunDevice(c.BDF, n, true)
+			}
 			switch {
 			case err == errKunlunSplitPF:
 				g.Ownership = accelerator.CardHeldElsewhere

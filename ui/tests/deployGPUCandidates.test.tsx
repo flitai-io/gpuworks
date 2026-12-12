@@ -188,9 +188,9 @@ test("multi-node selection keeps its inventory behavior without manual single-no
 });
 
 test("the picker identifies a VF's parent even when the two devices have unrelated PCI addresses", () => {
-  const vf = { ...gpus[1], name: "P800 OAM VF", pcie_bdf: "0000:04:00.1", physical_function_bdf: "0000:03:00.0" };
+  const vf = { ...gpus[1], name: "P800 OAM VF", memory_total_bytes: 24 * 1024 ** 3, pcie_bdf: "0000:04:00.1", physical_function_bdf: "0000:03:00.0" };
   const options = gpuSelectOptions([gpus[0], vf], tc);
-  assert.equal(nativeSliceLabel([vf], [vf.index], t), "SR-IOV · 64 GiB fixed · PF 0000:03:00.0");
+  assert.equal(nativeSliceLabel([vf], [vf.index], t), "SR-IOV · 24 GiB fixed · PF 0000:03:00.0");
   assert.equal(nativeSliceLabel([gpus[0]], [0], t), undefined);
   assert.match(options[1].label, /PF 0000:03:00\.0/);
   assert.doesNotMatch(options[0].label, /PF /);
