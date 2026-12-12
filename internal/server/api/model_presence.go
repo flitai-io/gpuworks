@@ -22,7 +22,7 @@ type presenceLookup struct {
 
 // newPresenceLookup loads the presence facts of one model, or of every model
 // when modelID is nil.
-func (a *apiHandlers) newPresenceLookup(modelID *uint) presenceLookup {
+func (a *apiHandlers) newPresenceLookup(modelID *uint, includeDeleteRoots bool) (presenceLookup, error) {
 	l := presenceLookup{PreparationReads: deployment.NewPreparationReads(a.d.Preparation), files: map[uint][]store.ModelFile{}, storages: map[uint]*store.Storage{}, nodes: map[uint]*store.Node{}}
 	var files []store.ModelFile
 	if modelID != nil {
@@ -44,14 +44,23 @@ func (a *apiHandlers) newPresenceLookup(modelID *uint) presenceLookup {
 			l.nodes[nodes[i].ID] = &nodes[i]
 		}
 	}
-	l.deleteRoots = modelNodeDeleteRoots(a.d.Store, files, func(id uint) *store.Node { return l.nodes[id] })
-	return l
+	if includeDeleteRoots {
+		roots, err := modelNodeDeleteRoots(a.d.Store, files, func(id uint) *store.Node { return l.nodes[id] })
+		l.deleteRoots = roots
+		return l, err
+	}
+	return l, nil
 }
 
 // fillModelPresence lists where a model's files are: one entry per node for
 // local storages and node caches, one entry per shared storage.
 func (a *apiHandlers) fillModelPresence(d *dto.Model, modelID uint) {
-	l := a.newPresenceLookup(&modelID)
+	l, err := a.newPresenceLookup(&modelID, true)
+	// A failed enrichment must not tell a client to retry a committed write.
+	// GET handlers report the failure when the client requests confirmation data.
+	if err != nil && a.d.Log != nil {
+		a.d.Log.Warn("model response is missing deletion roots", "model_id", modelID, "error", err)
+	}
 	l.fill(d, modelID)
 }
 

@@ -9,8 +9,10 @@ import (
 )
 
 // RetiredCacheDisposition records an administrator's verification that a
-// fenced node's cache is absent. Identifiers are historical snapshots and
-// survive deletion of the model, storage, node, file and operator account.
+// fenced node's cache is absent. Resource identifiers survive removal of
+// their records. ActorID is the stable account identifier. Actor preserves
+// the username from the authenticated request so the audit can be read
+// without an account lookup, including after the account is disabled.
 // Ownership: platform.
 type RetiredCacheDisposition struct {
 	ID               uint

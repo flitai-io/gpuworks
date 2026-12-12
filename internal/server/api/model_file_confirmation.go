@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 
@@ -23,7 +24,7 @@ func modelNodeDeleteRoot(effective store.EffectiveStorage) string {
 }
 
 // Load configured roots in one batch for rows that need them for confirmation.
-func modelNodeDeleteRoots(s *store.Store, files []store.ModelFile, nodeOf func(uint) *store.Node) map[store.FileRef]string {
+func modelNodeDeleteRoots(s *store.Store, files []store.ModelFile, nodeOf func(uint) *store.Node) (map[store.FileRef]string, error) {
 	seen := map[uint]bool{}
 	var nodes []*store.Node
 	for _, file := range files {
@@ -35,14 +36,17 @@ func modelNodeDeleteRoots(s *store.Store, files []store.ModelFile, nodeOf func(u
 			nodes = append(nodes, node)
 		}
 	}
-	effective, _ := s.EffectiveStorages(nodes)
+	effective, err := s.EffectiveStorages(nodes)
+	if err != nil {
+		return nil, fmt.Errorf("load storage roots for model file confirmation: %w", err)
+	}
 	roots := map[store.FileRef]string{}
 	for id, storages := range effective {
 		for _, storage := range storages {
 			roots[store.FileRef{StorageID: storage.Storage.ID, NodeID: id}] = modelNodeDeleteRoot(storage)
 		}
 	}
-	return roots
+	return roots, nil
 }
 
 func modelNodeFileDeleteRoot(roots map[store.FileRef]string, file store.ModelFile) string {

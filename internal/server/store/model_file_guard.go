@@ -3,7 +3,12 @@ package store
 import "sync"
 
 // Reservations protect the interval between inspecting a model file and
-// writing instance references or finishing remote deletion.
+// writing instance references or finishing remote deletion in this process.
+// In a cluster, management writes normally run on the leader. A new leader
+// does not inherit reservations, and writes applied by other members cannot
+// see them. Before deletion records MFDeleting, the reservation provides no
+// cross-member exclusion. The persisted intent and operation ID govern
+// recovery once that state is committed.
 type modelFileGuard struct {
 	mu     sync.Mutex
 	active map[FileRef]*modelFileReservations // keyed by model and storage

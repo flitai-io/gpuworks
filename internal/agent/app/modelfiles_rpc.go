@@ -233,6 +233,10 @@ func (n *NodeRuntime) removeModelPath(ctx context.Context, target string) error 
 
 // beforeStop runs under dlMu before touching writers. A completed eviction can
 // therefore acknowledge a retry without canceling a newer download at its path.
+// Storage eviction callbacks briefly take the storage mutex to recheck the
+// live root and drop exact parked tasks before a retry can start a writer.
+// Storage reconciliation releases its mutex before retrying tasks or calling
+// the mount manager, so those paths cannot take dlMu in the opposite order.
 func (n *NodeRuntime) removeModelPathWith(ctx context.Context, target string, beforeStop func() (bool, error), remove func() error) error {
 	for {
 		n.dlMu.Lock()

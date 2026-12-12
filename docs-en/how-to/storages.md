@@ -180,6 +180,8 @@ The `.gpuworks-evictions/` directory in the agent's state directory holds deleti
 2. Mount the original share on another ready node running the updated agent. New operations leave a witness under `.gpuworks/removals/` on that share. For pre-upgrade operations, `params.verification_directory` identifies the original operation’s journal. If the old operation never created its journal, a storage administrator must independently verify the original volume, target and quarantine on the authoritative export before creating the specified empty journal directory there as their attestation. Preserve existing journals and detached data.
 3. With administrator credentials, call `DELETE /api/v1/models/{id}/storages/{storage_id}?retired_node={node}&removal_id={removal_id}`. The server first retries pending cache removals on the cache nodes with their original operation IDs. A surviving agent then verifies the witness and the absence of both the model and detached data using read-only operations. After verification, the server clears the registration and normal node removal can proceed. A different share, a remaining target or a stale confirmation keeps the registration pending.
 
+The server rejects retirement requests while the agent is online. The administrator is responsible for fencing the node at the infrastructure layer before submitting the request. Access logs may include query parameters, so use a non-sensitive record ID for `cache_evidence` and retain evidence in the original record system.
+
 If the original node is online and has remounted the same share read-only, retry the original DELETE. The server requests read-only verification with the original operation ID. Remaining staged data keeps the registration pending.
 
 Retirement recovery may require a decision about a node cache first. After resolving it, retry with the original `retired_node` and `removal_id`.
@@ -287,7 +289,7 @@ Images are not stored in storage; they reside in each node's container runtime. 
 
 <!-- translation-source-sha256: 623e8a75be70bed0d5395b9ea522d403d4af276f1b06268b4d79a49668ec57f6 ### Check Cleanup Results and Clear Caches -->
 
-<!-- translation-source-sha256: 4acac6e2951376ab8c3517ccaa023a1c09f1e4de3c8771830457636927c4844a ### Handle Blocked Cleanup and Pending Deletion Confirmation -->
+<!-- translation-source-sha256: c466da6f297b1f3c8c601e5a2c3f7a07392c8dbf29ba23ac9a9ab4578f9d6157 ### Handle Blocked Cleanup and Pending Deletion Confirmation -->
 
 <!-- translation-source-sha256: aa036bbcf4a4d1dd93dc3ea4bd6ea917ced3d932796d67410f256a41af72b0d8 ## Switch Between NFS and NFS with Local Cache -->
 

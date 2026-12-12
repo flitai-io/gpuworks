@@ -47,7 +47,11 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 		nodes[id] = n
 		return n
 	}
-	roots := modelNodeDeleteRoots(a.d.Store, files, nodeOf)
+	roots, err := modelNodeDeleteRoots(a.d.Store, files, nodeOf)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	out := make([]dto.StorageModelFile, 0, len(files))
 	for _, mf := range files {
 		model, ok := models[mf.ModelID]

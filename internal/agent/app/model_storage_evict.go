@@ -32,7 +32,11 @@ func (s *storageRuntime) nodeCopyRoot(id uint) (string, error) {
 		dir = task.CachePath
 	}
 	if !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("storage %d has no node model directory", id)
+		return "", &proto.RPCError{
+			Code:    proto.ErrorModelFileChanged,
+			Message: fmt.Sprintf("storage %d has no node model directory", id),
+			Params:  map[string]any{"storage_id": id},
+		}
 	}
 	return dir, nil
 }
@@ -91,11 +95,11 @@ func (s *storageRuntime) nodeFileRemovalPath(p proto.ModelEvictParams) (dir, tar
 	}
 	target, err = resolveStorageTarget(dir, singlePathTarget(p.StoragePath))
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", nodeFileRemovalPathChanged(p.StoragePath, err.Error())
 	}
 	rel, err = filepath.Rel(dir, target)
 	if err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return "", "", "", fmt.Errorf("model eviction path is outside selected storage")
+		return "", "", "", nodeFileRemovalPathChanged(p.StoragePath, "model eviction path is outside selected storage")
 	}
 	return dir, target, rel, nil
 }
@@ -212,6 +216,10 @@ func nodeFileRemovalChanged() error {
 	return &proto.RPCError{Code: proto.ErrorModelFileChanged, Message: "the node storage or removal target changed"}
 }
 
+func nodeFileRemovalPathChanged(path, message string) error {
+	return &proto.RPCError{Code: proto.ErrorModelFileChanged, Message: message, Params: map[string]any{"path": path}}
+}
+
 func (s *storageRuntime) rpcVerifyNodeRemoval(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p proto.StorageCacheEvictParams
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -307,7 +315,7 @@ func (e storageModelEviction) evict(ctx context.Context, p proto.ModelEvictParam
 	}
 	for _, root := range e.roots() {
 		if pathWithin(target, root) {
-			return nil, fmt.Errorf("model eviction would remove a storage root")
+			return nil, nodeFileRemovalPathChanged(p.StoragePath, "model eviction would remove a storage root")
 		}
 	}
 	root, err := os.OpenRoot(dir)
@@ -332,6 +340,8 @@ func (e storageModelEviction) evict(ctx context.Context, p proto.ModelEvictParam
 		expectedMount = proto.NodeFileRemovalMount(evictionID)
 	}
 	checkRoot := func() error {
+		// Re-read configuration inside the download exclusion after any wait,
+		// then compare it with the already opened root and mount witness.
 		current, err := e.storage.nodeCopyRoot(p.StorageID)
 		if err != nil || current != dir {
 			return nodeFileRemovalChanged()

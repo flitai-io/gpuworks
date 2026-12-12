@@ -60,6 +60,44 @@ func TestNodeRemovalRejectsPreviewPreparation(t *testing.T) {
 	}
 }
 
+func TestNodeRemovalPreparationClassifiesTargetErrors(t *testing.T) {
+	r := newStorageTestRuntime(t)
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing")
+	r.applyStorages([]proto.StorageTask{
+		{ID: 5, Type: proto.StorageLocal, Path: dir},
+		{ID: 6, Type: proto.StorageLocal, Path: missing},
+	})
+	for _, tc := range []struct {
+		name   string
+		id     uint
+		root   string
+		target string
+		field  string
+		value  any
+	}{
+		{name: "unconfigured storage", id: 4, root: dir, target: "weights", field: "storage_id", value: uint(4)},
+		{name: "outside storage", id: 5, root: dir, target: "../weights", field: "path", value: "../weights"},
+		{name: "storage root", id: 5, root: dir, target: dir, field: "path", value: dir},
+		{name: "missing on disk", id: 6, root: missing, target: "weights"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := proto.ModelEvictParams{StorageID: tc.id, StoragePath: tc.target, ExpectedRoot: tc.root}
+			_, err := r.OnRPC(t.Context(), proto.RPCNodeFileRemovalPrepare, mustRaw(t, p))
+			var rpc *proto.RPCError
+			if tc.field == "" {
+				if !errors.Is(err, os.ErrNotExist) || errors.As(err, &rpc) {
+					t.Fatalf("missing path should retain its filesystem error: %v", err)
+				}
+				return
+			}
+			if !errors.As(err, &rpc) || rpc.Code != proto.ErrorModelFileChanged || rpc.Params[tc.field] != tc.value {
+				t.Fatalf("preparation error = %v, expected %s with %s=%v", err, proto.ErrorModelFileChanged, tc.field, tc.value)
+			}
+		})
+	}
+}
+
 func TestBoundNodeRemovalChecksIdentityBeforeStoppingWriters(t *testing.T) {
 	r := newStorageTestRuntime(t)
 	root := t.TempDir()

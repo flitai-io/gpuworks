@@ -11,7 +11,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
-	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -430,7 +429,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		if registrationOnly {
 			removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0, storage.Type == proto.StorageLocal)
 			if err != nil {
-				writeErr(w, http.StatusConflict, err)
+				writeSharedModelRemovalError(w, r, err)
 				return
 			}
 			if removal == removeDir {
@@ -585,8 +584,8 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 
 func writeSharedModelRemovalError(w http.ResponseWriter, r *http.Request, err error) {
 	var rpc *proto.RPCError
-	if errors.As(err, &rpc) && rpc.Code == proto.ErrorModelFileChanged {
-		writeProductError(w, http.StatusConflict, messages.ErrorModelFileChanged, rpc.Message, rpc.Params)
+	if errors.As(err, &rpc) && (rpc.Code == proto.ErrorModelFileChanged || rpc.Code == proto.ErrorModelFileSharedMount) {
+		writeProductError(w, http.StatusConflict, rpc.Code, rpc.Message, rpc.Params)
 	} else if errors.Is(err, store.ErrStateChanged) {
 		writeModelFileChanged(w)
 	} else if errors.Is(err, store.ErrReferenced) {
