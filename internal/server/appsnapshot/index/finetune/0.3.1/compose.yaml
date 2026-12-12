@@ -1,7 +1,7 @@
 name: finetune
 x-gpuworks:
   schema: 2
-  version: "0.3.0"
+  version: "0.3.1"
   requires: {platform: ">=26.12"}
   title:
     en: "Fine-tuning"
@@ -14,7 +14,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-finetune:0.3.0
+    image: gpuworks/app-finetune:0.3.1
     build:
       context: .
       target: resident
@@ -135,7 +135,7 @@ services:
           zh: "可编辑的模板与从 ModelScope 下载的基础模型"
       platform: [jobs, models]
   validate:
-    image: gpuworks/app-finetune-trainer:0.3.0
+    image: gpuworks/app-finetune-trainer:0.3.1
     build:
       context: .
       target: trainer
@@ -201,7 +201,7 @@ services:
               en: "Rows to render"
               zh: "渲染的样例行数"
   train:
-    image: gpuworks/app-finetune-trainer:0.3.0
+    image: gpuworks/app-finetune-trainer:0.3.1
     build:
       context: .
       target: trainer

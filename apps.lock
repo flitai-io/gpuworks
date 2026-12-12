@@ -1,6 +1,6 @@
 {
   "index": "gpuworks-app-references",
-  "source": "458b7d9554dd84258f1cea08baca569b7d80b4db",
+  "source": "5815b00c40771ba9a2b64b2b74924ad168fedb1b",
   "serial": 1,
   "apps": [
     {
@@ -17,20 +17,20 @@
     },
     {
       "name": "finetune",
-      "version": "0.3.0",
-      "compose_sha256": "993d5bf80d9f135f7ac426426985af83ac81c99bed7bd0b12bc8477d8cf9ee62",
+      "version": "0.3.1",
+      "compose_sha256": "ef6f808067fd40ea4483044210c1a1390b24d8d02455ef6f48db2b63fc9fab3f",
       "preinstall": false
     },
     {
       "name": "pipelines",
-      "version": "0.2.0",
-      "compose_sha256": "4fdcdf64211a95fec1642dd011cd4ca222d13686f3c884728244490a4a035202",
+      "version": "0.2.1",
+      "compose_sha256": "6d164c2ede92b87b703e44b2a4ee0108563e737cd7aaaf1072cf29922bdda07b",
       "preinstall": false
     },
     {
       "name": "workspaces",
-      "version": "0.1.0",
-      "compose_sha256": "1c949561d8893bb4688cf59ff96eb90e8cf8db72dad2a0a2cee4751c8aa46bc9",
+      "version": "0.1.1",
+      "compose_sha256": "0b570e92f2cb1cc3007ddc7e02ad8fda0e59a64b2348b41259e899623c77f3b3",
       "preinstall": false
     }
   ]

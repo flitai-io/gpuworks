@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-03T18:34:40Z",
+  "generated_at": "2026-12-12T14:17:20Z",
   "apps": [
     {
       "name": "acceptance",
@@ -103,22 +103,22 @@
       },
       "versions": [
         {
-          "version": "0.3.0",
+          "version": "0.3.1",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "finetune/0.3.0/compose.yaml",
-            "sha256": "993d5bf80d9f135f7ac426426985af83ac81c99bed7bd0b12bc8477d8cf9ee62"
+            "path": "finetune/0.3.1/compose.yaml",
+            "sha256": "ef6f808067fd40ea4483044210c1a1390b24d8d02455ef6f48db2b63fc9fab3f"
           },
           "images": [
             {
-              "ref": "gpuworks/app-finetune:0.3.0",
+              "ref": "gpuworks/app-finetune:0.3.1",
               "sources": []
             },
             {
-              "ref": "gpuworks/app-finetune-trainer:0.3.0",
+              "ref": "gpuworks/app-finetune-trainer:0.3.1",
               "sources": []
             }
           ],
@@ -134,10 +134,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "Follows the platform's released contract (0.2.0: platform models as the base model, the platform's queue for busy GPUs, the platform's progress file and models API, run groups, fp16 exports, readable output files, canceled results, template revisions). 0.2.1: a job can be started on chosen GPUs; the form suggests the platform model registered under the template's base model (its source ID); the cancel grace comes from the platform (GPUWORKS_CANCEL_GRACE_SECONDS); the timeline, run details and upload errors are translated; a dataset name may be typed without .jsonl. 0.3.0: POST /api/jobs no longer needs node_uuid (without it the platform runs the job on the instance's node and picks the GPUs by the rule); an Idempotency-Key header or client_ref field makes a start safe to repeat: a key that already started a job answers 200 with that job and starts nothing, the key is kept with the job across restarts, and submitting the new-job form twice starts one job.",
-            "zh": "按平台正式发布的契约实现（0.2.0：基础模型可选平台模型，显卡忙时在平台队列中等待，使用平台的进度文件与模型接口，执行分组，fp16 导出，输出文件可读，取消的结果注明取消，模板修订版本）。0.2.1：可以指定任务使用的显卡；表单默认选中以模板基础模型（来源 ID）登记的平台模型；取消宽限期取自平台（GPUWORKS_CANCEL_GRACE_SECONDS）；时间线、运行详情与上传错误均已本地化；数据集名称可以不带 .jsonl。0.3.0：POST /api/jobs 不再必须给出 node_uuid（不给时由平台在实例所在的节点上运行任务并按规则选卡）；请求头 Idempotency-Key 或字段 client_ref 让启动请求可以安全重复：已经启动过任务的键以 200 返回那个任务，不再启动任何东西，键随任务保存、重启后仍有效；新建任务表单提交两次也只启动一个任务。"
+            "en": "Follows the platform's released contract (0.2.0: platform models as the base model, the platform's queue for busy GPUs, the platform's progress file and models API, run groups, fp16 exports, readable output files, canceled results, template revisions). 0.2.1: a job can be started on chosen GPUs; the form suggests the platform model registered under the template's base model (its source ID); the cancel grace comes from the platform (GPUWORKS_CANCEL_GRACE_SECONDS); the timeline, run details and upload errors are translated; a dataset name may be typed without .jsonl. 0.3.0: POST /api/jobs no longer needs node_uuid (without it the platform runs the job on the instance's node and picks the GPUs by the rule); an Idempotency-Key header or client_ref field makes a start safe to repeat: a key that already started a job answers 200 with that job and starts nothing, the key is kept with the job across restarts, and submitting the new-job form twice starts one job. 0.3.1: a job canceled while its base model is downloading ends at once (exit 143, canceled) instead of waiting for the download's threads and, on the platform, for the cancel grace to run out; a dataset check canceled during a tokenizer download likewise. The training image builds without a local wheelhouse again (the wheelhouse given with --build-context wheels=DIR is optional).",
+            "zh": "按平台正式发布的契约实现（0.2.0：基础模型可选平台模型，显卡忙时在平台队列中等待，使用平台的进度文件与模型接口，执行分组，fp16 导出，输出文件可读，取消的结果注明取消，模板修订版本）。0.2.1：可以指定任务使用的显卡；表单默认选中以模板基础模型（来源 ID）登记的平台模型；取消宽限期取自平台（GPUWORKS_CANCEL_GRACE_SECONDS）；时间线、运行详情与上传错误均已本地化；数据集名称可以不带 .jsonl。0.3.0：POST /api/jobs 不再必须给出 node_uuid（不给时由平台在实例所在的节点上运行任务并按规则选卡）；请求头 Idempotency-Key 或字段 client_ref 让启动请求可以安全重复：已经启动过任务的键以 200 返回那个任务，不再启动任何东西，键随任务保存、重启后仍有效；新建任务表单提交两次也只启动一个任务。0.3.1：下载基础模型期间取消的任务立即结束（退出码 143，已取消），不再等下载线程结束、在平台上也不再等满取消宽限期；下载分词器期间取消的数据集检查同样立即结束。不提供本地 wheel 目录时训练镜像又能构建了（--build-context wheels=DIR 给出的 wheel 目录是可选的）。"
           },
-          "released_at": "2026-12-03T18:34:40Z"
+          "released_at": "2026-12-12T14:17:20Z"
         }
       ]
     },
@@ -153,18 +153,18 @@
       },
       "versions": [
         {
-          "version": "0.2.0",
+          "version": "0.2.1",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "pipelines/0.2.0/compose.yaml",
-            "sha256": "4fdcdf64211a95fec1642dd011cd4ca222d13686f3c884728244490a4a035202"
+            "path": "pipelines/0.2.1/compose.yaml",
+            "sha256": "6d164c2ede92b87b703e44b2a4ee0108563e737cd7aaaf1072cf29922bdda07b"
           },
           "images": [
             {
-              "ref": "gpuworks/app-pipelines:0.2.0",
+              "ref": "gpuworks/app-pipelines:0.2.1",
               "sources": []
             }
           ],
@@ -179,10 +179,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "",
-            "zh": ""
+            "en": "0.2.1: a parameter can be of type model (a platform model's ID, offered from the platform's models in the run form); the template \"Fine-tune → register → deploy → benchmark → stop the deployment\" asks for its base model as a platform model, so training reads the weights from the platform instead of downloading them from ModelScope. 0.2.0: acceptance.suite starts suites in the acceptance app (a preset or a list of tests, on chosen nodes) and is a gate: a suite that did not pass fails the step (allow_warn decides about warnings); canceling the step cancels the suite. Fine-tuning jobs and suites are started with an idempotency key, so a restart never starts one twice; jobs can be started on chosen cards (gpu_indexes). platform_deploy can choose the card on a node (gpu_indexes) and pass extra engine arguments, and deletes the deployment it created when it fails, times out or is canceled (keep_on_failure stops and keeps it). A scheduled run queued behind an active one survives a restart. wait_until takes +\u003cduration\u003e; a failed step keeps the outputs it reported; canceling a run also cancels jobs it started without waiting. New step kind evalscope.evaluate: evaluates a model on the platform gateway or an evalscope endpoint with a suite or benchmarks through the evalscope app, idempotently, with an optional min_score gate. New template: acceptance → fine-tune → register → deploy → benchmark. 0.1.0: first version.",
+            "zh": "0.2.1：参数可以是 model 类型（平台模型的 ID，运行表单从平台的模型中选择）；模板「微调 → 登记 → 部署 → 压测 → 停止部署」要求以平台模型给出基础模型，训练从平台读取权重，不再从 ModelScope 下载。0.2.0：acceptance.suite 可在验收应用中启动套件（预设或一组测试，可指定节点），并作为门禁：套件未通过则步骤失败（allow_warn 决定警告是否算通过）；取消步骤会取消套件。微调任务与验收套件带幂等键启动，重启后不会重复启动；微调任务可指定显卡（gpu_indexes）。platform_deploy 可指定节点上的卡（gpu_indexes）并传额外引擎参数；部署失败、超时或被取消时删除本步骤创建的部署（keep_on_failure 为 true 时停止并保留）。排队等待的定时运行在重启后保留。wait_until 支持 +\u003c时长\u003e；失败的步骤保留其报告的输出；取消运行时也会取消未等待结束的训练任务。新增步骤类型 evalscope.evaluate：经 evalscope 应用以套件或基准评测平台网关上的模型或 evalscope 端点，幂等启动，可用 min_score 作为门禁。新模板：验收 → 微调 → 登记 → 部署 → 压测。0.1.0：首个版本。"
           },
-          "released_at": "2026-12-03T18:34:40Z"
+          "released_at": "2026-12-12T14:17:20Z"
         }
       ]
     },
@@ -196,20 +196,24 @@
         "en": "GPU dev containers for your team: pick a template (SSH, JupyterLab with PyTorch, VS Code in the browser, or any image), choose idle GPUs, and connect with SSH or open the web interface. Files in the persistent directory survive stop, recreate and delete; stop releases the GPUs and keeps every file, start finds new GPUs or runs without one. Save a container as an image and start new ones from it; mount platform models and granted storage; stop idle containers automatically. Containers are platform workspaces on the nodes.",
         "zh": "给团队用的 GPU 开发容器：选模板（SSH、带 PyTorch 的 JupyterLab、浏览器里的 VS Code，或任意镜像），选空闲 GPU，用 SSH 连接或在浏览器里打开。持久目录里的文件在停止、重建和删除后都保留；停止会释放 GPU 并保留所有文件，再启动时重新占卡或不带 GPU 运行。可以把容器保存为镜像再用它新建容器；可以挂载平台模型与授权的存储；可以自动停止闲置的容器。容器是平台在节点上运行的工作空间。"
       },
+      "icon": {
+        "path": "workspaces/icon.svg",
+        "sha256": "fc69ab75eed014c4e1aac4e3b8413edb85ca30759dcfe399064fd05be4a108a5"
+      },
       "versions": [
         {
-          "version": "0.1.0",
+          "version": "0.1.1",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "workspaces/0.1.0/compose.yaml",
-            "sha256": "1c949561d8893bb4688cf59ff96eb90e8cf8db72dad2a0a2cee4751c8aa46bc9"
+            "path": "workspaces/0.1.1/compose.yaml",
+            "sha256": "0b570e92f2cb1cc3007ddc7e02ad8fda0e59a64b2348b41259e899623c77f3b3"
           },
           "images": [
             {
-              "ref": "gpuworks/app-workspaces:0.1.0",
+              "ref": "gpuworks/app-workspaces:0.1.1",
               "sources": []
             }
           ],
@@ -221,10 +225,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "",
-            "zh": ""
+            "en": "First version: GPU dev containers from templates (SSH, JupyterLab with PyTorch, code-server, any image) as platform workspaces, with a persistent directory, stop/start that keeps files, save as image, an idle policy and an API for other apps. 0.1.1: the JupyterLab template image is built on the current fine-tuning training image (finetune 0.3.1), which the build script reads from the finetune app, and the template images are tagged with the app's version.",
+            "zh": "第一个版本：用模板（SSH、带 PyTorch 的 JupyterLab、code-server、任意镜像）创建 GPU 开发容器（平台工作空间），带持久目录、停止与启动保留文件、保存为镜像、闲置策略，以及给其他应用调用的 API。0.1.1：JupyterLab 模板镜像基于当前的微调训练镜像（finetune 0.3.1）构建，构建脚本从微调应用读取它；模板镜像的标签与应用版本一致。"
           },
-          "released_at": "2026-12-03T17:35:48Z"
+          "released_at": "2026-12-12T14:17:20Z"
         }
       ]
     }
