@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 )
 
 func affinityKey(r *http.Request) string {
@@ -123,34 +122,41 @@ func mix64(x uint64) uint64 {
 	return x ^ (x >> 31)
 }
 
-// pickAffinity leases the candidate key ranks first that is not cooling down
-// or loaded well above the average, else the least loaded; for adm only
-// among those with a free run slot, busy as for pick. The average counts
-// every eligible candidate, so a full one still weighs on it.
+// pickAffinity leases the candidate key ranks first that is not cooling
+// down, loaded well above the average, at or over its soft cap (an
+// administrator's limit, a slow start ramp) or slow; else the least loaded
+// by pick's score of those not cooling down and under their soft cap; else
+// the least loaded of all. For adm only among those with a free run slot,
+// busy as for pick.
+//
+// Load is pick's: in-flight cost over capacity (routing_cost.go). A replica
+// is loaded well above the average when taking this request would bring it
+// past 1.5 times the deployment's load with the request placed, and past
+// affinityFloor units of its own: a quiet deployment keeps a key on one
+// replica. The average counts every eligible candidate not cooling down, so
+// a full one still weighs on it.
 func (b *balancer) pickAffinity(candidates []candidate, key string, excluded map[string]bool, online func(string) bool, adm admission) (l *lease, busy bool) {
 	if strings.TrimSpace(key) == "" {
 		return b.pick(candidates, excluded, online, adm)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	nowFn := b.now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
+	now := b.clock()
 	type scored struct {
 		c     candidate
 		score uint64
 	}
+	capacity := replicaCapacity(candidates)
 	items := make([]scored, 0, len(candidates))
-	total, eligible := 0, 0
+	totalLoad, totalCapacity := 0.0, 0.0
 	for _, c := range candidates {
 		if excluded[c.instanceUUID] || (online != nil && !online(c.nodeUUID)) {
 			continue
 		}
 		s := b.state(c.instanceUUID)
-		eligible++
-		if s.cooldownUntil.IsZero() || nowFn().After(s.cooldownUntil) {
-			total += s.inflight.total
+		if !now.Before(s.cooldownUntil) {
+			totalLoad += s.cost
+			totalCapacity += capacity.of(c)
 		}
 		if !b.hasRoom(c, adm) {
 			busy = true
@@ -166,24 +172,45 @@ func (b *balancer) pickAffinity(candidates []candidate, key string, excluded map
 		return nil, busy
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].score > items[j].score })
-	avg := float64(total+1) / float64(eligible)
-	limit := int(avg * 1.5)
-	if limit < 4 {
-		limit = 4
+	average := 0.0
+	if totalCapacity > 0 {
+		average = (totalLoad + adm.weight()) / totalCapacity
+	}
+	busiest := b.busiest(candidates)
+	warm := func(item scored) bool {
+		s := b.state(item.c.instanceUUID)
+		if now.Before(s.cooldownUntil) {
+			return false
+		}
+		cap, _ := b.softCap(item.c, s, capacity, busiest, now)
+		return cap == 0 || s.inflight.total < cap
+	}
+	overloaded := func(item scored) bool {
+		s := b.state(item.c.instanceUUID)
+		after := s.cost + adm.weight()
+		return after > affinityFloor && after/capacity.of(item.c) > 1.5*average
 	}
 	for _, item := range items {
 		s := b.state(item.c.instanceUUID)
-		if (s.cooldownUntil.IsZero() || nowFn().After(s.cooldownUntil)) && s.inflight.total < limit {
+		if warm(item) && !overloaded(item) && keepFraction(item.c, s) == 1 {
 			return b.take(item.c, adm), false
 		}
 	}
-	best := items[0]
-	for _, item := range items[1:] {
-		if b.state(item.c.instanceUUID).inflight.total < b.state(best.c.instanceUUID).inflight.total {
-			best = item
+	best := -1
+	for i, item := range items {
+		if warm(item) && (best < 0 || b.score(item.c, capacity) < b.score(items[best].c, capacity)) {
+			best = i
 		}
 	}
-	return b.take(best.c, adm), false
+	if best < 0 {
+		best = 0
+		for i, item := range items[1:] {
+			if b.score(item.c, capacity) < b.score(items[best].c, capacity) {
+				best = i + 1
+			}
+		}
+	}
+	return b.take(items[best].c, adm), false
 }
 
 func (p *Proxy) affinityKey(modelName string, r *http.Request) string {

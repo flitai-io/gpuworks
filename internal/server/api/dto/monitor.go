@@ -383,6 +383,10 @@ type MonitorDeployment struct {
 	Sources map[string]string `json:"sources"`
 	// Health is the deployment's health check.
 	Health DeploymentHealth `json:"health"`
+	// Routing is what the gateway does with the deployment's replicas;
+	// absent when the routing rules do not apply to it (one replica,
+	// multi-node replicas or prefill/decode disaggregated).
+	Routing *RoutingObservation `json:"routing,omitempty"`
 }
 
 // MonitorPD is a PD deployment's window: the share of the decoders' prompt

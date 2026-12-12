@@ -155,6 +155,9 @@ export interface Deployment {
   // nnodes is how many ranks each replica spans; absent or 1 for single-node.
   nnodes?: number;
   routing_policy?: "least_request" | "prefix_affinity" | "failover" | string;
+  // routing_applicable: the gateway routing rules, replica routing controls
+  // and routing views apply (the server decides).
+  routing_applicable?: boolean;
   // start_timeout_sec is the deployment's own instance health budget; absent
   // when it follows the cluster default (settings, deployment group).
   start_timeout_sec?: number;

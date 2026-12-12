@@ -8,4 +8,10 @@ The request body first enters an in-memory replay body with a global budget, spi
 
 This decision does not implement load sharing across servers, precise KV event awareness, sleep draining, or prefill/decode (PD) disaggregation. Periodic refreshes, event triggers, and the slow path for snapshot misses preserve eventual consistency for future HA. Affinity hashing uses FNV, which is stable across processes, rather than hashing with a process-random seed.
 
-<!-- translation-source-sha256: 4c89e0383134a62b3146082ad4464c22e0bfdb0ed368b40ffac805fe8991cf2a # ADR 0023: The Multi-Replica Inference Gateway Uses Load Balancing and Retries Connection-Level Failures by Default -->
+## Revision (2026-12-10): In-flight Requests Weighted by Cost and Normalized by Run Slots
+
+Least-request no longer counts every in-flight request as 1: each request costs by its body size (1 unit, plus 1 per 8 KiB, at most 9), and a replica's load is the sum of its in-flight cost, engine queue and KV penalty divided by its run slots (a replica that states none takes the median of the other replicas', or 1 when none states any); the KV penalty rises linearly from 80% instead of jumping at 95%. Why: replicas of one deployment may run on different card models with different run slots, so splitting by request count makes the smaller replica queue first, and hand-set replica weights go stale whenever replicas are rescheduled; the body approximates prompt length without reading it before a replica is chosen, and answer length shows in how long a request stays in flight. Busy rejection still compares the request count with run slots, since an engine's run slots count sequences. See [OpenAI-compatible gateway](../reference/openai-gateway.md#副本选择与重试) for details.
+
+<!-- translation-source-sha256: 95549b2974b02efbc979b0719cd8f2d0bdd4ee70f70cdb543f54b537707e4193 # ADR 0023: The Multi-Replica Inference Gateway Uses Load Balancing and Retries Connection-Level Failures by Default -->
+
+<!-- translation-source-sha256: 5815b23294ccf2526fc33f582379da5e3bc1e08d810ab50a940c2bf8fb9fee10 ## Revision (2026-12-10): In-flight Requests Weighted by Cost and Normalized by Run Slots -->

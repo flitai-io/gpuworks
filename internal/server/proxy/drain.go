@@ -54,18 +54,3 @@ func (p *Proxy) InstancesInFlight(instances []string) int {
 	}
 	return n
 }
-
-// withoutDraining is candidates less the draining ones; candidates itself
-// when none drains, so a request with nothing draining copies nothing.
-func withoutDraining(candidates []candidate, draining map[string]bool) []candidate {
-	if len(draining) == 0 {
-		return candidates
-	}
-	out := make([]candidate, 0, len(candidates))
-	for _, c := range candidates {
-		if !draining[c.instanceUUID] {
-			out = append(out, c)
-		}
-	}
-	return out
-}

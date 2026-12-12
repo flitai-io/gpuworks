@@ -42,6 +42,7 @@ export * from "./api/kube";
 export * from "./api/providers";
 export * from "./api/apikeys";
 export * from "./api/dataRetention";
+export * from "./api/routing";
 export * from "./api/ai";
 export * from "./api/benchmarks";
 export * from "./api/metrics";

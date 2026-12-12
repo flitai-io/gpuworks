@@ -42,15 +42,16 @@ type monitorInventoryAdapter struct {
 // api.Deps.Monitor. now defaults to time.Now (nil is only ever passed by
 // tests that want a fixed clock).
 func newMonitorAPIService(st *store.Store, ts tsdb.Store, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation) *monitorapi.Service {
-	return newMonitorAPIServiceOn(nil, st, ts, nil, now, requests, health, preparation, nil)
+	return newMonitorAPIServiceOn(nil, st, ts, nil, now, requests, health, preparation, nil, nil)
 }
 
 // newMonitorAPIServiceOn is newMonitorAPIService reading its inventory from
 // lists, the server's snapshot of every deployment and instance (nil reads
 // them per request), and its samples through fan, every control-plane
 // member's per answer (nil reads ts alone).
-func newMonitorAPIServiceOn(lists *deployment.Lists, st *store.Store, ts tsdb.Store, fan *obsfan.Reader, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, online func(string) bool) *monitorapi.Service {
+func newMonitorAPIServiceOn(lists *deployment.Lists, st *store.Store, ts tsdb.Store, fan *obsfan.Reader, now func() time.Time, requests monitorapi.RequestSource, health func(uint) healthcheck.Health, preparation deployment.ModelPreparation, online func(string) bool, gateway routingGateway) *monitorapi.Service {
 	a := &monitorInventoryAdapter{store: st, preparation: preparation, lists: lists, online: online}
+	routing := &monitorRouting{store: st, gateway: gateway}
 	return monitorapi.New(monitorapi.Deps{
 		TSDB:             ts,
 		Metrics:          memberMetrics(fan),
@@ -67,6 +68,8 @@ func newMonitorAPIServiceOn(lists *deployment.Lists, st *store.Store, ts tsdb.St
 		Requests:       requests,
 		BadQuery:       api.ErrMonitorRequestsQueryInvalid,
 		Health:         health,
+		Routing:        routing.replicas,
+		RoutingEvents:  routing.events,
 	})
 }
 

@@ -11,12 +11,23 @@ const (
 	// name-scoped store lookup.
 	routeEventRebuildGap = 500 * time.Millisecond
 	engineGaugeMaxAge    = 30 * time.Second
-	kvSaturatedFraction  = 0.95
-	kvSaturatedPenalty   = 8
-	retryMaxAttempts     = 3
-	retryWindow          = 10 * time.Second
-	cooldownBase         = 5 * time.Second
-	cooldownMax          = 60 * time.Second
-	bodyMemoryThreshold  = 1 << 20
-	bodyMemoryBudget     = 256 << 20
+	// kvPenaltyFrom and kvPenaltyMax shape the KV cache usage penalty
+	// (kvPenalty): none up to kvPenaltyFrom, kvPenaltyMax request units
+	// when the cache is full.
+	kvPenaltyFrom = 0.8
+	kvPenaltyMax  = 8
+	// costBytesPerUnit and costMaxUnits shape a request's cost
+	// (routing_cost.go): one unit plus one per costBytesPerUnit of body, at
+	// most costMaxUnits.
+	costBytesPerUnit = 8 << 10
+	costMaxUnits     = 9
+	// affinityFloor is the cost a replica takes for a prefix affinity key
+	// before it can count as loaded well above the average (pickAffinity).
+	affinityFloor       = 4
+	retryMaxAttempts    = 3
+	retryWindow         = 10 * time.Second
+	cooldownBase        = 5 * time.Second
+	cooldownMax         = 60 * time.Second
+	bodyMemoryThreshold = 1 << 20
+	bodyMemoryBudget    = 256 << 20
 )

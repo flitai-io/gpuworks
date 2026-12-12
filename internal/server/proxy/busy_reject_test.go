@@ -110,9 +110,11 @@ func TestBusyCountsTheRequestsOfItsClassOrAbove(t *testing.T) {
 // full takes another with room, and is refused only when none has; an
 // undeclared one still takes the preferred replica.
 func TestEveryRoutingPolicyTakesAReplicaWithRoom(t *testing.T) {
-	// full is preferred by each policy: least_request scores it lowest (one
-	// lease against two), failover lists it first, and the affinity key
-	// ranks it first.
+	// full is preferred by each policy: least_request scores it lowest (a
+	// one-unit lease on one slot against two five-unit leases on eight, so
+	// 1 against 1.25 while roomy still runs only two of its eight
+	// sequences), failover lists it first, and the affinity key ranks it
+	// first.
 	full := candidate{instanceUUID: "full", nodeUUID: "n", slots: 1, uuidHash: 1}
 	roomy := candidate{instanceUUID: "roomy", nodeUUID: "n", slots: 8, uuidHash: 2}
 	key := ""
@@ -127,8 +129,8 @@ func TestEveryRoutingPolicyTakesAReplicaWithRoom(t *testing.T) {
 			b := newBalancer(nil)
 			candidates := []candidate{full, roomy}
 			b.take(full, admission{})
-			b.take(roomy, admission{})
-			b.take(roomy, admission{})
+			b.take(roomy, admission{cost: 5})
+			b.take(roomy, admission{cost: 5})
 			plain, busy := b.pickBy(policy, candidates, key, nil, allOnline, admission{})
 			if plain == nil || busy || plain.c.instanceUUID != "full" {
 				t.Fatalf("undeclared pick = %v busy %v, want the preferred full replica", plain, busy)

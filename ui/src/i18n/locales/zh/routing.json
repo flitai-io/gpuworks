@@ -1,0 +1,171 @@
+{
+  "tab": "路由",
+  "state": {
+    "paused": "已暂停接收",
+    "cooling": "冷却中",
+    "slow_start": "慢启动",
+    "slow": "已降权 · 保留 {{keep}}%",
+    "limited": "限流 · 上限 {{limit}}",
+    "serving": "服务中"
+  },
+  "detail": {
+    "paused": "在途 {{inflight}} 个正在跑完",
+    "cooling": "连接失败后暂时跳过",
+    "slowStart": "还剩 {{seconds}} 秒",
+    "slowStartCap": "还剩 {{seconds}} 秒 · 当前上限 {{cap}}",
+    "slow": "TTFT 是其他副本中位数的 {{ratio}} 倍",
+    "limited": "运行位 {{slots}}",
+    "limitedNoSlots": "运行位未知",
+    "serving": "无规则作用"
+  },
+  "why": {
+    "title": "为什么是「{{state}}」",
+    "pausedHelp": "管理员暂停了这个副本：网关不再给它新请求，在途的 {{inflight}} 个跑完。实例照常运行，恢复后立即重新参与选路。",
+    "coolingHelp": "连到这个副本失败了，网关暂时跳过它，几秒后再试。",
+    "slow_startHelp": "这个副本刚就绪。{{window}} 秒内网关给它的并发上限从 {{initial}} 逐步升到它的容量，还剩 {{seconds}} 秒；其他副本都满时它可以临时超出。",
+    "slowHelp": "它的首 token 时间 {{ttft}} ms，是其他副本中位数的 {{ratio}} 倍，达到 {{threshold}} 倍的阈值，所以只分到正常份额的 {{keep}}%。回落到阈值以下持续 {{recovery}} 秒后恢复全额。",
+    "limitedHelp": "管理员把这个副本的并发上限设为 {{limit}}：满了由其他副本承接。",
+    "servingHelp": "负载 = 在途代价 ÷ 容量（{{load}}）。没有慢启动、慢副本、暂停或限流作用在它上面。"
+  },
+  "columns": {
+    "deployment": "部署",
+    "replica": "节点 / GPU",
+    "instance": "实例",
+    "state": "路由状态",
+    "share": "流量占比",
+    "inflight": "在途 / 上限",
+    "ttft": "TTFT（1 分钟）",
+    "actions": "操作"
+  },
+  "inflightOf": "{{inflight}} / {{cap}}",
+  "noCap": "—",
+  "shareHelp": "近 5 分钟它占部署路由请求的比例。",
+  "rules": {
+    "title": "生效规则",
+    "cost": "请求代价",
+    "costValue": "按请求体大小，除以运行位",
+    "kv": "KV 罚分",
+    "kvValue": "使用率 80% 起",
+    "cooling": "失败冷却",
+    "slowStart": "慢启动",
+    "slowStartValue": "{{window}} 秒 · 起始 {{initial}}",
+    "slowReplica": "慢副本处理",
+    "slowReplicaValue": "{{preset}}：慢 {{threshold}} 倍 → 保留 {{keep}}%",
+    "off": "关闭",
+    "builtin": "内置",
+    "source": {
+      "platform": "全局",
+      "deployment": "本部署"
+    },
+    "edit": "编辑本部署规则",
+    "followHint": "本部署没有设置的规则跟随全局默认。"
+  },
+  "preset": {
+    "loose": "宽松",
+    "standard": "标准",
+    "strict": "严格",
+    "custom": "自定义",
+    "describe": "慢 {{threshold}} 倍以上 → 保留 {{keep}}%",
+    "describeCustom": "自己设倍数和保留比例"
+  },
+  "editor": {
+    "slowStart": "慢启动",
+    "slowStartHelp": "副本刚就绪（首次启动、重启、从休眠唤醒）时缓存是冷的：先少给并发，再逐步放到运行位。",
+    "window": "放量时长（秒）",
+    "initial": "起始并发",
+    "slowStartSentence": "就绪后 {{window}} 秒内，并发上限从 {{initial}} 升到运行位。",
+    "slowStartOff": "已关闭：副本就绪后立即按运行位接收请求。",
+    "slowReplica": "慢副本处理",
+    "slowReplicaHelp": "按首 token 时间（1 分钟均值，流式回复）和同部署其他副本比较，明显更慢的少给流量；不会降到 0，便于发现它恢复。",
+    "threshold": "慢于中位数的倍数",
+    "keep": "保留流量（%）",
+    "slowReplicaSentence": "慢于中位数 {{threshold}} 倍时只保留约 {{keep}}% 流量，{{recovery}} 秒后恢复。",
+    "slowReplicaOff": "已关闭：只按负载选副本。",
+    "enabled": "启用",
+    "follow": "跟随全局",
+    "chartRamp": "单个副本的并发上限",
+    "chartRampStart": "起始",
+    "chartRampSlots": "运行位",
+    "chartRampReady": "就绪",
+    "chartRampEnd": "{{window}} 秒",
+    "chartKeep": "慢多少 → 保留多少",
+    "chartKeepFull": "100%"
+  },
+  "preview": {
+    "deploymentTitle": "按本部署现在的副本",
+    "platformTitle": "按当前测量",
+    "platformSummary": "跟随这条规则的 {{deployments}} 个部署中，有 {{replicas}} 个副本会被降权。",
+    "platformNone": "跟随这条规则的 {{deployments}} 个部署中，没有副本会被降权。",
+    "notCompared": "请求太少，不参与比较",
+    "row": "{{ttft}} ms · 中位数的 {{ratio}} 倍",
+    "slowRow": "{{ttft}} ms · 中位数的 {{ratio}} 倍 → 保留 {{keep}}%",
+    "showAffected": "查看是哪些副本",
+    "affectedTitle": "会被降权的副本"
+  },
+  "control": {
+    "action": "路由控制",
+    "resume": "恢复接收",
+    "title": "路由控制 · {{node}}",
+    "subtitle": "只作用于这个实例，不重启；副本被替换或换节点后自动失效。",
+    "normal": "正常接收",
+    "normalHelp": "按部署的路由策略参与选路，最多到运行位。",
+    "limit": "限制并发",
+    "limitHelp": "网关最多同时给它这么多请求，满了交给其他副本。",
+    "limitInput": "并发上限",
+    "pause": "暂停接收",
+    "pauseHelp": "不再给它新请求，在途的跑完；实例照常运行。",
+    "apply": "应用",
+    "saved": "路由控制已生效",
+    "failed": "没能应用：{{detail}}",
+    "lastReplicaTitle": "暂停最后一个可接收请求的副本？",
+    "lastReplicaBody": "这个部署没有其他可接收请求的副本。恢复某个副本之前，请求会像部署休眠一样等待。",
+    "lastReplicaConfirm": "仍然暂停"
+  },
+  "events": {
+    "title": "路由事件",
+    "empty": "还没有路由事件",
+    "ROUTING_SLOW_START_BEGAN": "{{node}} 就绪，慢启动 {{window_seconds}} 秒，起始并发 {{initial_concurrency}}",
+    "ROUTING_SLOW_REPLICA_DETECTED": "{{node}} 判为慢副本：TTFT 是中位数的 {{ratio}} 倍，保留 {{keep_percent}}%",
+    "ROUTING_SLOW_REPLICA_RECOVERED": "{{node}} 恢复全额流量",
+    "ROUTING_SLOW_REPLICA_RECOVERED_no_samples": "{{node}} 恢复全额流量以重新测量",
+    "ROUTING_SLOW_REPLICA_RECOVERED_rule_off": "{{node}} 恢复全额流量：规则已关闭",
+    "ROUTING_CONTROL_CHANGED_normal": "{{user}} 让 {{node}} 恢复正常接收",
+    "ROUTING_CONTROL_CHANGED_limit": "{{user}} 把 {{node}} 的并发上限设为 {{limit}}",
+    "ROUTING_CONTROL_CHANGED_pause": "{{user}} 暂停了 {{node}} 的请求接收",
+    "unknown": "{{node}}：{{code}}"
+  },
+  "share": {
+    "title": "流量分布（每分钟）",
+    "help": "每分钟网关路由的请求中各副本所占的百分比；竖线是路由事件。",
+    "empty": "这段时间没有路由请求"
+  },
+  "card": {
+    "title": "路由",
+    "adjust": "在部署中调整",
+    "unavailable": "没有路由数据"
+  },
+  "settings": {
+    "title": "网关路由",
+    "help": "所有多副本部署的默认值，保存后立即生效、不重启实例。单个部署可以在它的「路由」页签里设置自己的。",
+    "save": "保存",
+    "saved": "网关路由已保存",
+    "saveFailed": "没能保存：{{detail}}",
+    "overrides": "{{count}} 个部署设置了自己的规则",
+    "overridesNone": "没有部署设置自己的规则",
+    "showOverrides": "查看是哪些部署",
+    "overridesTitle": "设置了自己规则的部署",
+    "followsPlatform": "跟随全局",
+    "builtinTitle": "内置规则",
+    "builtinCostHelp": "每个请求按请求体大小计代价，副本负载 = 在途代价 ÷ 运行位，所以不同卡型的副本按能力分流。",
+    "builtinKvHelp": "KV 使用率 80% 起计入负载，满时最高。",
+    "builtinCoolingHelp": "连接失败的副本跳过 5 秒起翻倍，最长 60 秒；成功一次即解除。"
+  },
+  "dialog": {
+    "rulesTitle": "{{name}} 的路由规则",
+    "rulesSaved": "路由规则已保存",
+    "cancel": "取消",
+    "save": "保存",
+    "close": "关闭"
+  },
+  "loadFailed": "没能读取路由：{{detail}}"
+}

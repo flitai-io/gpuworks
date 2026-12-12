@@ -28,6 +28,7 @@ import { MetricWindowProvider } from "../components/MetricWindow";
 import DeploymentMetricsPanel from "../components/DeploymentMetricsPanel";
 import { effectiveDeploymentState, partlyAsleep, stateLabel } from "./state";
 import DeploymentInstances from "./DeploymentInstances";
+import DeploymentRoutingTab from "./routing/DeploymentRoutingTab";
 import { isModelFileReady } from "../storageTypes";
 import DeploymentCatalogTemplateModal from "./DeploymentCatalogTemplateModal";
 import DeploymentDetailActions, { type DeploymentActions } from "./DeploymentLifecycleActions";
@@ -135,8 +136,8 @@ export default function DeploymentsPage() {
   useEventPayload("instance", refreshUnlessProgress);
   useEventPayload("modelfile", refreshUnlessProgress);
   useEventPayload("node", (event) => { if (event.reason?.startsWith("state:")) eventRefresh.trigger(); });
-  const openDetail = (id: number) => setSearchParams(withListParams(searchParams, ["deployment", "instance"], { deployment: [String(id)] }));
-  const closeDetail = () => setSearchParams(withListParams(searchParams, ["deployment", "instance"], {}));
+  const openDetail = (id: number) => setSearchParams(withListParams(searchParams, ["deployment", "instance", "tab"], { deployment: [String(id)] }));
+  const closeDetail = () => setSearchParams(withListParams(searchParams, ["deployment", "instance", "tab"], {}));
   const clone = async (dep: DeploymentListItem) => { try { await api.cloneDeployment(dep.id); message.success(t("page.cloneCreated")); refetch(); } catch (e) { message.error(t("page.cloneFailed", { detail: apiErrorText(tCommon, e) })); } };
   const benchmark = (dep: DeploymentListItem) => navigate(`/evaluations?create=saturation&deployment_id=${dep.id}`);
   const openTerminal = async (deployment: DeploymentListItem) => {
@@ -370,6 +371,7 @@ export default function DeploymentsPage() {
       <DeploymentDetail
         id={detailId}
         focusInstance={searchParams.get("instance")}
+        focusTab={searchParams.get("tab")}
         routingPolicies={routingPolicies.data?.items ?? []}
         routingOptions={routingOptions}
         onClose={closeDetail}
@@ -444,12 +446,15 @@ function DeploymentDetail({
   routingPolicies,
   routingOptions,
   focusInstance,
+  focusTab,
   onClose,
   onDeleted,
   actionsFor,
 }: {
   id: number | null;
   focusInstance?: string | null;
+  // focusTab opens the drawer on a tab by name (?tab=routing).
+  focusTab?: string | null;
   routingPolicies: RoutingPolicyOption[];
   routingOptions: Array<{ value: RoutingPolicyOption["value"]; label: string }>;
   onClose: () => void;
@@ -458,10 +463,15 @@ function DeploymentDetail({
 }) {
   const { t } = useTranslation("deployments");
   const { t: tCommon } = useTranslation("common");
+  const { t: tRouting } = useTranslation("routing");
   const [loaded, setLoaded] = useState<Deployment | null>(null);
-  const firstTab = !focusInstance ? "overview" : "instances";
+  const firstTab = focusTab === "routing" ? "routing" : !focusInstance ? "overview" : "instances";
   const [detailTab, setDetailTab] = useState(firstTab);
   const [visitedInstances, setVisitedInstances] = useState<number | null>(null);
+  // A deployment the routing rules do not apply to has no Routing tab.
+  useEffect(() => {
+    if (detailTab === "routing" && loaded && loaded.id === id && !loaded.routing_applicable) setDetailTab("overview");
+  }, [detailTab, loaded, id]);
   useEffect(() => {
     if (detailTab === "instances") setVisitedInstances(id);
   }, [detailTab, id]);
@@ -563,9 +573,11 @@ function DeploymentDetail({
               <TabsList className="deployment-top-tabs m-0 max-w-full" aria-label={t("detail.title")}>
                 <TabItem value="overview" label={t("detail.title")} />
                 <TabItem value="instances" label={instanceDetailsLabel} />
+                {dep.routing_applicable && <TabItem value="routing" label={tRouting("tab")} />}
               </TabsList>
               <TabPanel value="overview" className="pt-3">
-                <DeploymentDetailOverview dep={dep} onChanged={load} routingPolicies={routingPolicies} routingOptions={routingOptions} />
+                <DeploymentDetailOverview dep={dep} onChanged={load} routingPolicies={routingPolicies} routingOptions={routingOptions}
+                  onShowRouting={dep.routing_applicable ? () => setDetailTab("routing") : undefined} />
                 <section className="deployment-metrics-section" aria-label={t("detail.metrics")}>
                   <h4 className="deployment-section-title">{t("detail.metrics")}</h4>
                   <DeploymentMetricsPanel instances={dep.instances ?? []} deploymentId={dep.id} onSelectInstance={inspectInstance} />
@@ -575,6 +587,11 @@ function DeploymentDetail({
                 <DeploymentInstances key={`${dep.id}:${focusInstance ?? ""}:${drilldown?.visit ?? 0}`}
                   dep={dep} focus={drilldown?.uuid ?? focusInstance} focusStartup={drilldown?.target === "startup"} initialView={drilldown?.target === "metrics" ? "metrics" : undefined} onChanged={load} />
               </TabPanel>
+              {dep.routing_applicable && (
+                <TabPanel value="routing">
+                  {detailTab === "routing" && <DeploymentRoutingTab deploymentId={dep.id} name={dep.name} focus={focusInstance} />}
+                </TabPanel>
+              )}
             </Tabs>
           </MetricWindowProvider>
         </div>

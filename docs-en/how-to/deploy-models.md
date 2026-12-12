@@ -95,7 +95,7 @@ In the service overview, change the desired replica count of a single-node deplo
 - **Node-loss rescheduling wait**: Once a node has been offline longer than this (default 10 minutes, 0 for never), its replicas move to other nodes automatically. See [Reschedule Replicas on Node Loss](node-failover.md).
 - **Schedules and yield policies**: A sleep-capable deployment can sleep, wake, or change its single-node replica count on chosen weekdays and times, and can share cards with other deployments by yield policy (never yield automatically, yield when idle, yield on a turn, yield anytime). See [Use Scheduling Analysis](scheduling-center.md).
 - **Health checks**: Enable, disable, or change the threshold in the details without restarting. The API is `PUT /api/v1/deployments/{id}/health-check`. Deployments that exist before an upgrade have health checks disabled by default.
-- **Routing across replicas**: The default is `least_request`. Use `PUT /api/v1/deployments/{id}/routing` with request `{"routing_policy": "..."}` to change it to `prefix_affinity` or `failover`. The routing policy is not an engine launch parameter; changing it does not restart instances.
+- **Routing across replicas**: The default is `least_request`. Use `PUT /api/v1/deployments/{id}/routing` with request `{"routing_policy": "..."}` to change it to `prefix_affinity` or `failover`. The routing policy is not an engine launch parameter; changing it does not restart instances. A multi-replica deployment's details have a Routing tab: each replica's routing state, traffic share and routing events; pausing a replica or limiting its concurrency; and the deployment's own slow start and slow replica rules. The platform defaults are under Settings › Nodes & deployments › Gateway routing, and the Monitor Center's service page shows the same traffic share and routing states. The rules are in [Gateway Routing Rules and Replica Controls](../reference/api.md#网关路由规则与副本控制).
 
 ## Multiple Deployments for the Same Model Name
 
@@ -156,7 +156,7 @@ If submission fails, the error appears on the page with one of the following sta
 
 <!-- translation-source-sha256: 1637f5fe2ef338110d48b27e727afc5590c0d787a0194a27f7e3dc63c23f02ee ### Evaluate and Deploy -->
 
-<!-- translation-source-sha256: 5685f0f7aeb97b6ab7f8096c55bc54fc8edde9e56b1cacd8caa914f0f8aebca2 ## Adjust After Deployment -->
+<!-- translation-source-sha256: 0689f15e92198714243d50099af51574c1fc530eeb44497bb79aba42a9729b23 ## Adjust After Deployment -->
 
 <!-- translation-source-sha256: 1a4e1afd2c69c68470bf769500786511b52a9df9f4da82ad578cdb98a0acaaa7 ## Multiple Deployments for the Same Model Name -->
 
