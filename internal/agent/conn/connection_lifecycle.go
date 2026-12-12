@@ -226,6 +226,9 @@ func (c *Conn) handshake() error {
 		Version:  version.Version,
 		Caps:     helloCapabilitiesForRuntime(c.prober, runtimeName(c.handlers)),
 	}
+	if h, ok := c.handlers.(interface{ RollingDebugAvailable() bool }); ok && h.RollingDebugAvailable() {
+		hello.Caps = append(hello.Caps, proto.CapRollingDebug)
+	}
 	if h, ok := c.handlers.(containerTerminalCapabilities); ok {
 		hello.Caps = append(hello.Caps, validatedContainerCaps(runtimeName(c.handlers), h.ContainerTerminalCapabilities())...)
 	}

@@ -2,6 +2,7 @@ package diagnostics
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/debuglog"
 )
 
 // WriteMemberPart writes this member's part for the window as a gzipped
@@ -22,6 +25,11 @@ import (
 // Nothing is written to this member's disk. It ends when ctx does, except
 // inside a read the disk does not answer.
 func WriteMemberPart(ctx context.Context, w io.Writer, src MemberSource, from, to time.Time) error {
+	return WriteMemberPartWithDebug(ctx, w, src, from, to, nil)
+}
+
+// WriteMemberPartWithDebug includes retained records within the requested window.
+func WriteMemberPartWithDebug(ctx context.Context, w io.Writer, src MemberSource, from, to time.Time, rolling *debuglog.Rolling) error {
 	if !ValidWindow(from, to) {
 		return fmt.Errorf("the window must end after it starts and span at most %d days", int(MaxBundleWindow.Hours()/24))
 	}
@@ -30,6 +38,17 @@ func WriteMemberPart(ctx context.Context, w io.Writer, src MemberSource, from, t
 		return err
 	}
 	defer p.close()
+	if rolling != nil {
+		var debug bytes.Buffer
+		cut, err := rolling.WriteRecentLogs(ctx, from, to, &debug, memberBounds.small)
+		if err != nil {
+			return err
+		}
+		if cut {
+			p.facts.Truncated = append(p.facts.Truncated, MemberDebugFile)
+		}
+		p.debug = debug.Bytes()
+	}
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
 	now := time.Now()
@@ -84,29 +103,24 @@ func (newlines) Read(p []byte) (int, error) {
 // partBudget is what may still be unpacked: of this member's part, and of
 // every member's together.
 type partBudget struct {
-	member int64
-	bundle *atomic.Int64
+	includeDebug bool
+	member       int64
+	bundle       *atomic.Int64
 }
 
 // take grants up to n bytes.
 func (b *partBudget) take(n int64) int64 {
-	if n > b.member {
-		n = b.member
-	}
-	if n <= 0 {
-		return 0
-	}
-	if left := b.bundle.Add(-n); left < 0 {
-		// Give back what the bundle did not have.
-		over := -left
-		if over > n {
-			over = n
+	for {
+		left := b.bundle.Load()
+		granted := min(n, b.member, left)
+		if granted <= 0 {
+			return 0
 		}
-		b.bundle.Add(over)
-		n -= over
+		if b.bundle.CompareAndSwap(left, left-granted) {
+			b.member -= granted
+			return granted
+		}
 	}
-	b.member -= n
-	return n
 }
 
 // budgetWriter writes while the budget lasts.
@@ -164,7 +178,7 @@ func readMemberPart(r io.Reader, dir string, budget *partBudget) ([]memberFile, 
 		}
 		name := path.Clean(h.Name)
 		limit, ok := memberFileBound(name)
-		if !ok || seen[name] || h.Typeflag != tar.TypeReg {
+		if !ok || name == MemberDebugFile && !budget.includeDebug || seen[name] || h.Typeflag != tar.TypeReg {
 			continue
 		}
 		if strings.HasPrefix(name, memberStallPrefix) {
@@ -203,7 +217,7 @@ func memberFileBound(name string) (int64, bool) {
 	switch name {
 	case MemberLogFile:
 		return memberBounds.log, true
-	case MemberFactsFile, MemberRoleEventsFile, MemberLeaderChangesFile, MemberStatusFile:
+	case MemberFactsFile, MemberRoleEventsFile, MemberLeaderChangesFile, MemberStatusFile, MemberDebugFile:
 		return memberBounds.small, true
 	}
 	if base, ok := strings.CutPrefix(name, memberStallPrefix); ok && base != "" && !strings.Contains(base, "/") &&

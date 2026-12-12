@@ -36,7 +36,7 @@ const (
 	// NodeDebugBytes caps one node's session file; the agent enforces it too.
 	NodeDebugBytes = int64(200 << 20)
 	// RequestCaptureBytes caps one request's recorded exchange.
-	RequestCaptureBytes = int64(16 << 20)
+	RequestCaptureBytes = debuglog.RequestCaptureBytes
 	// SessionKeep is how long a session's files stay for collection.
 	SessionKeep = 7 * 24 * time.Hour
 )
@@ -98,10 +98,8 @@ var EndReasons = []EndReason{EndedDeadline, EndedSizeLimit, EndedStopped, EndedL
 // limit.
 const recordWait = 10 * time.Second
 
-// Scope resolves a session's scope against the store: the nodes running the
-// deployments, and whether every named deployment and node exists.
+// Scope verifies the deployments and nodes explicitly named by the caller.
 type Scope interface {
-	DeploymentNodes(ids []uint) ([]string, error)
 	UnknownDeployment(ids []uint) (uint, bool)
 	UnknownNode(uuids []string) (string, bool)
 }
@@ -119,15 +117,17 @@ type DebugRequest struct {
 // DebugSession is a session as it stands; it is also the session's
 // manifest, written next to its files (session.json).
 type DebugSession struct {
-	ID            string      `json:"id"`
-	StartedBy     string      `json:"started_by"`
-	StartedAt     time.Time   `json:"started_at"`
-	Until         time.Time   `json:"until"`
-	MaxBytes      int64       `json:"max_bytes"`
-	DeploymentIDs []uint      `json:"deployment_ids"`
-	NodeUUIDs     []string    `json:"node_uuids"`
-	Nodes         []NodeDebug `json:"nodes"`
-	Open          bool        `json:"open"`
+	RecordOnly        bool        `json:"-"`
+	DownloadAvailable bool        `json:"-"`
+	ID                string      `json:"id"`
+	StartedBy         string      `json:"started_by"`
+	StartedAt         time.Time   `json:"started_at"`
+	Until             time.Time   `json:"until"`
+	MaxBytes          int64       `json:"max_bytes"`
+	DeploymentIDs     []uint      `json:"deployment_ids"`
+	NodeUUIDs         []string    `json:"node_uuids"`
+	Nodes             []NodeDebug `json:"nodes"`
+	Open              bool        `json:"open"`
 	// Ended is why a closed session ended: deadline, size_limit, stopped,
 	// leader_change or server_stopped.
 	Ended          EndReason  `json:"ended,omitempty"`
@@ -148,12 +148,14 @@ type NodeDebug struct {
 
 // Manager runs the installation's debug sessions, one at a time.
 type Manager struct {
-	dir   string
-	tee   *debuglog.Tee
-	nodes Nodes
-	scope Scope
-	log   *slog.Logger
-	now   func() time.Time
+	rolling    *debuglog.Rolling
+	background backgroundSettings
+	dir        string
+	tee        *debuglog.Tee
+	nodes      Nodes
+	scope      Scope
+	log        *slog.Logger
+	now        func() time.Time
 
 	sources Sources
 	// records keeps the sessions where every member reads them; nil
@@ -189,7 +191,8 @@ type Manager struct {
 	outcomeHook func(Bundle)
 	// term is the leadership term RunTerm holds, nil between terms: a
 	// collection runs within it (bundle_term.go).
-	term context.Context
+	term       context.Context
+	downloadMu sync.Mutex
 	// unsaved are collections whose manifest could not be written (a full
 	// disk): kept here so the list still shows them, and why they failed,
 	// until a later write of the manifest succeeds.
@@ -197,6 +200,12 @@ type Manager struct {
 }
 
 type runningSession struct {
+	term         context.Context
+	cancel       context.CancelFunc
+	recorded     atomic.Bool
+	started      chan struct{}
+	finished     chan struct{}
+	final        DebugSession
 	session      DebugSession
 	dir          string
 	deployments  map[uint]bool
@@ -236,19 +245,13 @@ func (m *Manager) StartDebug(ctx context.Context, req DebugRequest) (DebugSessio
 	if id, unknown := m.scope.UnknownDeployment(req.DeploymentIDs); unknown {
 		return DebugSession{}, messages.NewProductError(messages.ErrorDiagnosticsScopeUnknown, "no such deployment", map[string]any{"id": fmt.Sprint(id)})
 	}
-	if uuid, unknown := m.scope.UnknownNode(req.NodeUUIDs); unknown {
+	nodes := sortedUnique(req.NodeUUIDs)
+	if len(nodes) > MaxBundleNodes {
+		return DebugSession{}, messages.NewProductError(messages.ErrorDebugSessionInvalid, "a debug session collects at most 64 nodes", map[string]any{"field": "nodes", "max": MaxBundleNodes})
+	}
+	if uuid, unknown := m.scope.UnknownNode(nodes); unknown {
 		return DebugSession{}, messages.NewProductError(messages.ErrorDiagnosticsScopeUnknown, "no such node", map[string]any{"id": uuid})
 	}
-	nodes := slices.Clone(req.NodeUUIDs)
-	if len(req.DeploymentIDs) > 0 {
-		running, err := m.scope.DeploymentNodes(req.DeploymentIDs)
-		if err != nil {
-			return DebugSession{}, err
-		}
-		nodes = append(nodes, running...)
-	}
-	slices.Sort(nodes)
-	nodes = slices.Compact(nodes)
 
 	m.mu.Lock()
 	if m.current != nil {
@@ -258,7 +261,7 @@ func (m *Manager) StartDebug(ctx context.Context, req DebugRequest) (DebugSessio
 	}
 	now := m.now()
 	id := now.UTC().Format("20060102-150405") + "-" + auth.NewUUID()[:8]
-	rs := &runningSession{
+	rs := &runningSession{started: make(chan struct{}), finished: make(chan struct{}),
 		session: DebugSession{ID: id, StartedBy: req.StartedBy, StartedAt: now, Until: now.Add(req.Duration), MaxBytes: req.MaxBytes,
 			DeploymentIDs: slices.Clone(req.DeploymentIDs), NodeUUIDs: nodes, Open: true},
 		dir:         filepath.Join(m.DebugDir(), id),
@@ -276,38 +279,55 @@ func (m *Manager) StartDebug(ctx context.Context, req DebugRequest) (DebugSessio
 		m.mu.Unlock()
 		return DebugSession{}, err
 	}
+	if m.term != nil {
+		rs.term, rs.cancel = context.WithDeadline(m.term, rs.session.Until)
+	} else {
+		rs.term, rs.cancel = context.WithDeadline(context.WithoutCancel(ctx), rs.session.Until)
+	}
 	m.current = rs
 	m.mu.Unlock()
 	// Recorded before it collects anything on a node, so a term that is cut
 	// off leaves a record the next term ends (RunTerm).
 	if m.records != nil {
-		recCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWait)
+		recCtx, cancel := context.WithTimeout(rs.term, recordWait)
 		m.recordsMu.Lock()
 		err := m.records.OpenDebugSession(recCtx, SessionRecord{ID: id, StartedBy: req.StartedBy, StartedAt: now, Until: rs.session.Until})
 		m.recordsMu.Unlock()
 		cancel()
 		if err != nil {
 			rs.closed.Store(true)
+			rs.cancel()
 			m.tee.Stop(id)
 			m.mu.Lock()
 			if m.current == rs {
 				m.current = nil
 			}
+			close(rs.started)
+			close(rs.finished)
 			m.mu.Unlock()
 			_ = os.RemoveAll(rs.dir)
 			return DebugSession{}, fmt.Errorf("record the debug session: %w", err)
 		}
 	}
 
-	rs.session.Nodes = m.startNodes(ctx, id, rs.session.Until, nodes)
+	rs.recorded.Store(true)
+	reports := m.startNodes(rs.term, id, rs.session.Until, nodes)
 	m.log.Warn("debug session started", "session", id, "by", req.StartedBy, "until", rs.session.Until.UTC().Format(time.RFC3339),
 		"max_bytes", req.MaxBytes, "deployments", fmt.Sprint(req.DeploymentIDs), "nodes", strings.Join(nodes, ","))
-	go m.watchBudget(rs)
 	m.mu.Lock()
-	rs.timer = time.AfterFunc(req.Duration, func() { m.endWithin(rs, EndedDeadline) })
+	rs.session.Nodes = reports
+	rs.timer = time.AfterFunc(rs.session.Until.Sub(m.now()), func() { m.endWithin(rs, EndedDeadline) })
 	out := m.snapshotLocked(rs)
 	m.mu.Unlock()
 	m.writeManifest(rs.dir, out)
+	close(rs.started)
+	switch rs.term.Err() {
+	case context.DeadlineExceeded:
+		return m.endWithin(rs, EndedDeadline), nil
+	case context.Canceled:
+		return m.endWithin(rs, m.termEndReason()), nil
+	}
+	go m.watchBudget(rs)
 	return out, nil
 }
 
@@ -325,9 +345,16 @@ func (m *Manager) startNodes(ctx context.Context, id string, until time.Time, uu
 		wg.Add(1)
 		go func(i int, uuid string) {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+			}
+			if err := ctx.Err(); err != nil {
+				out[i].State, out[i].Reason = "failed", err.Error()
+				return
+			}
+			callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			_, err := m.nodes.CallNode(callCtx, uuid, proto.RPCDebugStart, proto.DebugStartParams{SessionID: id, UntilMS: until.UnixMilli(), MaxBytes: NodeDebugBytes})
 			switch {
@@ -352,42 +379,8 @@ func (m *Manager) StopDebug() (DebugSession, bool) {
 	if rs == nil {
 		return DebugSession{}, false
 	}
-	m.endWithin(rs, EndedStopped)
-	out, _ := m.DebugStatus()
-	return out, true
-}
-
-// DebugStatus is the open session, or the last one: this member's own, or
-// the record of a later one another member ran (its files stay there), such
-// as one that ended with the leadership term it ran in.
-func (m *Manager) DebugStatus() (DebugSession, bool) {
-	m.mu.Lock()
-	if m.current != nil {
-		defer m.mu.Unlock()
-		return m.snapshotLocked(m.current), true
-	}
-	var last *DebugSession
-	if m.last != nil {
-		l := *m.last
-		last = &l
-	}
-	m.mu.Unlock()
-	if m.records != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), recordWait)
-		rec, ok, err := m.records.LastDebugSession(ctx)
-		cancel()
-		if err != nil {
-			m.log.Warn("debug session record not read", "err", err)
-		}
-		if ok && (last == nil || (rec.ID != last.ID && rec.StartedAt.After(last.StartedAt))) {
-			return DebugSession{ID: rec.ID, StartedBy: rec.StartedBy, StartedAt: rec.StartedAt, Until: rec.Until,
-				Open: rec.Ended == "", Ended: rec.Ended, EndedAt: rec.EndedAt, Nodes: []NodeDebug{}}, true
-		}
-	}
-	if last != nil {
-		return *last, true
-	}
-	return DebugSession{}, false
+	out := m.endWithin(rs, EndedStopped)
+	return out, out.ID != ""
 }
 
 func (m *Manager) snapshotLocked(rs *runningSession) DebugSession {
@@ -402,18 +395,33 @@ func (m *Manager) snapshotLocked(rs *runningSession) DebugSession {
 
 // endWithin ends rs, with its nodes' stop calls and its record's write
 // bounded by recordWait.
-func (m *Manager) endWithin(rs *runningSession, reason EndReason) {
+func (m *Manager) endWithin(rs *runningSession, reason EndReason) DebugSession {
+	<-rs.started
 	ctx, cancel := context.WithTimeout(context.Background(), recordWait)
 	defer cancel()
-	m.end(ctx, rs, reason)
+	return m.end(ctx, rs, reason)
 }
 
 // end closes rs once, whatever ended it; ctx bounds the nodes' stop calls
 // and the record's write.
-func (m *Manager) end(ctx context.Context, rs *runningSession, reason EndReason) {
-	if !rs.closed.CompareAndSwap(false, true) {
-		return
+func (m *Manager) end(ctx context.Context, rs *runningSession, reason EndReason) DebugSession {
+	if rs.term.Err() != nil {
+		m.tee.Stop(rs.session.ID)
 	}
+	select {
+	case <-rs.started:
+	case <-ctx.Done():
+		return DebugSession{}
+	}
+	if !rs.closed.CompareAndSwap(false, true) {
+		select {
+		case <-rs.finished:
+			return rs.final
+		case <-ctx.Done():
+			return DebugSession{}
+		}
+	}
+	rs.cancel()
 	if rs.timer != nil {
 		rs.timer.Stop()
 	}
@@ -446,14 +454,21 @@ func (m *Manager) end(ctx context.Context, rs *runningSession, reason EndReason)
 	m.mu.Lock()
 	out := m.snapshotLocked(rs)
 	out.Open, out.Ended, out.EndedAt = false, reason, &ended
+	m.mu.Unlock()
+	m.writeManifest(rs.dir, out)
+	disk, err := m.readSession(out.ID)
+	out.DownloadAvailable = err == nil && disk.downloadableAt(m.now())
+	m.mu.Lock()
 	if m.current == rs {
 		m.current = nil
 	}
 	m.last = &out
+	rs.final = out
+	close(rs.finished)
 	m.mu.Unlock()
-	m.writeManifest(rs.dir, out)
 	m.log.Warn("debug session ended", "session", out.ID, "reason", reason, "server_log_bytes", out.ServerLogBytes,
 		"request_bytes", out.RequestBytes, "requests", out.Requests)
+	return out
 }
 
 func (m *Manager) writeManifest(dir string, s DebugSession) {
@@ -502,7 +517,7 @@ func (m *Manager) Begin(deploymentID uint, requestID string) io.WriteCloser {
 	m.mu.Lock()
 	rs := m.current
 	m.mu.Unlock()
-	if rs == nil || rs.closed.Load() || !rs.deployments[deploymentID] {
+	if rs == nil || !rs.recorded.Load() || rs.term.Err() != nil || rs.closed.Load() || !rs.deployments[deploymentID] {
 		return nil
 	}
 	name := strings.Map(func(r rune) rune {
@@ -516,7 +531,9 @@ func (m *Manager) Begin(deploymentID uint, requestID string) io.WriteCloser {
 		return nil
 	}
 	rs.requests.Add(1)
-	return &requestFile{m: m, rs: rs, f: f, left: RequestCaptureBytes}
+	w := &requestFile{m: m, rs: rs, f: f, left: RequestCaptureBytes}
+	_, _ = fmt.Fprintf(w, "{\"t\":\"capture_start\",\"at\":%q}\n", m.now().UTC().Format(time.RFC3339Nano))
+	return w
 }
 
 // requestFile is one recorded exchange: bounded by RequestCaptureBytes and by
@@ -533,21 +550,30 @@ type requestFile struct {
 var errSessionOver = errors.New("debug session over")
 
 func (w *requestFile) Write(p []byte) (int, error) {
+	n, err := w.appendRecord(int64(len(p)), func(dst io.Writer) (int64, error) { n, err := dst.Write(p); return int64(n), err })
+	return int(n), err
+}
+
+func (w *requestFile) WriteRecord(src io.ReaderAt, size int64) (int64, error) {
+	return w.appendRecord(size, func(dst io.Writer) (int64, error) { return io.CopyN(dst, io.NewSectionReader(src, 0, size), size) })
+}
+
+func (w *requestFile) appendRecord(size int64, emit func(io.Writer) (int64, error)) (int64, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.rs.closed.Load() {
+	if w.rs.term.Err() != nil || w.rs.closed.Load() {
 		return 0, errSessionOver
 	}
-	if int64(len(p)) > w.left {
+	if size > w.left {
 		if !w.truncated {
 			w.truncated = true
 			marker := []byte(`{"t":"truncated","reason":"request_limit"}` + "\n")
 			n, _ := w.f.Write(marker)
 			w.rs.requestBytes.Add(int64(n))
 		}
-		return len(p), nil
+		return size, nil
 	}
-	n, err := w.f.Write(p)
+	n, err := emit(w.f)
 	w.left -= int64(n)
 	w.rs.requestBytes.Add(int64(n))
 	if w.m.overBudget(w.rs) {

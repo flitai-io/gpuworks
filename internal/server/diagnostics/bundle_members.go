@@ -213,7 +213,7 @@ func (m *Manager) collectMembers(ctx context.Context, b Bundle, work string, add
 					entry.Missing = "failed"
 				}
 			} else {
-				files, err = m.askMember(ctx, entry, member, dir, b.From, b.To, &partBudget{member: memberBounds.part, bundle: &bundleBudget})
+				files, err = m.askMember(ctx, entry, member, dir, b.From, b.To, &partBudget{member: memberBounds.part, bundle: &bundleBudget, includeDebug: true})
 			}
 			// What the member itself cut (its member.json says) counts like
 			// what was cut on this side.
@@ -278,7 +278,7 @@ func (m *Manager) askMember(ctx context.Context, entry *MemberIndexEntry, member
 		entry.Missing = missingReason(err)
 		return nil, err
 	}
-	defer answer.Body.Close()
+	defer closeOnCancel(callCtx, answer.Body)()
 	entry.AnsweredKey = answer.Key
 	if !answer.Clock.IsZero() && !answer.Sent.IsZero() {
 		clock, trip := answer.Clock, answer.RoundTrip.Milliseconds()
@@ -305,7 +305,7 @@ func (m *Manager) askMember(ctx context.Context, entry *MemberIndexEntry, member
 // memberCutName is a name a member's member.json may list as cut.
 func memberCutName(name string) bool {
 	switch name {
-	case MemberLogFile, MemberRoleEventsFile, MemberLeaderChangesFile, strings.TrimSuffix(memberStallPrefix, "/"):
+	case MemberLogFile, MemberDebugFile, MemberRoleEventsFile, MemberLeaderChangesFile, strings.TrimSuffix(memberStallPrefix, "/"):
 		return true
 	}
 	return false

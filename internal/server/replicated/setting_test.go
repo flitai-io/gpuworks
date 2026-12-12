@@ -247,6 +247,13 @@ func TestAReadStartedBeforeASaveDoesNotUndoIt(t *testing.T) {
 	ms := cluster(t, 1)
 	g, _ := newGroup()
 	s := mustSetting(t, g, ms[0], Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	var confirmed []int
+	s.OnConfirm(func(v int, _ bool) {
+		if current, ok := s.Confirmed(); !ok || current != v {
+			t.Errorf("callback observed %d but the declaration is %d known=%v", v, current, ok)
+		}
+		confirmed = append(confirmed, v)
+	})
 	if err := s.Save(context.Background(), 2); err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +270,9 @@ func TestAReadStartedBeforeASaveDoesNotUndoIt(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(confirmed, []int{1, 2, 3}) {
+		t.Fatalf("a stale in-flight read notified the owner: %v", confirmed)
 	}
 	if s.Get() != 3 {
 		t.Fatalf("the older read put %d back", s.Get())
@@ -417,5 +427,107 @@ func TestSeedGoesThroughTheRowsItIsGiven(t *testing.T) {
 	}
 	if v, found := a.Stored(); !found || v != 11 {
 		t.Fatalf("in effect after the seed: %d, row found %v", v, found)
+	}
+}
+
+// Confirmed consumers need to distinguish an unavailable declaration from a
+// confirmed absent row and to retry local work on unchanged good reads.
+func TestReconciliationWaitsForAConfirmedDeclaration(t *testing.T) {
+	rows := cluster(t, 1)[0]
+	g, _ := newGroup()
+	rows.failReads(errors.New("database unavailable"))
+	s, err := New(g, rows, Spec[int]{Key: key, Codec: intCodec, Fallback: 7})
+	if err == nil {
+		t.Fatal("expected failed initial read")
+	}
+	type observation struct {
+		value   int
+		changed bool
+	}
+	var got []observation
+	s.OnConfirm(func(v int, changed bool) { got = append(got, observation{v, changed}) })
+	if _, known := s.Confirmed(); known || len(got) > 0 {
+		t.Fatal("reported the fallback before reading the database")
+	}
+	rows.failReads(nil)
+	if err := rows.SetSetting(store.SettingKey(key), "{"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if _, known := s.Confirmed(); known || len(got) > 0 {
+		t.Fatal("a malformed initial row confirmed the fallback")
+	}
+	if err := rows.DeleteSetting(store.SettingKey(key)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := g.Refresh(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, known := s.Confirmed(); !known || v != 7 {
+		t.Fatalf("absent row: value=%d known=%v", v, known)
+	}
+	if err := s.Save(t.Context(), 11); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []observation{{7, true}, {7, false}, {11, true}, {11, false}}; !slices.Equal(got, want) {
+		t.Fatalf("confirmed applications = %v, want %v", got, want)
+	}
+	got = nil
+	s.OnConfirm(func(v int, changed bool) { got = append(got, observation{v, changed}) })
+	if want := []observation{{11, true}}; !slices.Equal(got, want) {
+		t.Fatalf("attaching after a valid read: %v", got)
+	}
+}
+
+type delayedFirstSave struct {
+	Rows
+	committed, release chan struct{}
+}
+
+func (r *delayedFirstSave) SaveSettingRow(ctx context.Context, key, value string) error {
+	err := r.Rows.SaveSettingRow(ctx, key, value)
+	if value == "1" {
+		close(r.committed)
+		<-r.release
+	}
+	return err
+}
+
+func TestConcurrentSavesLeaveTheLastCommitInEffect(t *testing.T) {
+	g, _ := newGroup()
+	rows := &delayedFirstSave{Rows: cluster(t, 1)[0], committed: make(chan struct{}), release: make(chan struct{})}
+	s := mustSetting(t, g, rows, Spec[int]{Key: key, Codec: intCodec})
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- s.Save(t.Context(), 1) }()
+	<-rows.committed
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		second <- s.Save(t.Context(), 2)
+	}()
+	<-started
+	select {
+	case <-second:
+		close(rows.release)
+		<-first
+		t.Fatal("a later save overtook a committed value before its local application")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(rows.release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := s.Confirmed(); !ok || v != 2 {
+		t.Fatalf("after both writes: value=%d known=%v", v, ok)
 	}
 }

@@ -2,6 +2,7 @@ package conn
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
@@ -89,5 +90,21 @@ func TestValidatedContainerCapsAreRuntimeSpecific(t *testing.T) {
 	}
 	if got := validatedContainerCaps("udocker", all); len(got) != 1 || got[0] != proto.CapWebtermContainerUdocker {
 		t.Fatalf("udocker caps=%v", got)
+	}
+}
+
+type debugStorageHandlers struct {
+	streamTestHandlers
+	available bool
+}
+
+func (h *debugStorageHandlers) RollingDebugAvailable() bool { return h.available }
+
+func TestHelloAdvertisesOnlyAvailableRollingStorage(t *testing.T) {
+	for _, available := range []bool{false, true} {
+		hello := helloFrom(t, &debugStorageHandlers{available: available})
+		if got := slices.Contains(hello.Caps, proto.CapRollingDebug); got != available {
+			t.Fatalf("storage available=%v, hello caps=%v", available, hello.Caps)
+		}
 	}
 }

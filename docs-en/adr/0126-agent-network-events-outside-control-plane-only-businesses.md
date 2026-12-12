@@ -100,6 +100,8 @@ No new runtime path, state or persisted fact. The check runs only in builds and 
 - Moving the cache-copy retry from `Preparation` to `ModelTransfers` is one code change this decision requires; other fields whose methods span groups (for example `NodeRuntime`) are split the same way first if they are ever passed as a whole.
 - The expectations for the background's "call a session" routes during these two kinds of events belong to the node, deployment, model and image, and diagnostics rows; those rows' cells remain in verification.
 
+- GWKS-843 classifies `GET /api/v1/diagnostics/debug-session/{id}/download` as a session route. Only the participating agents hold their session logs. The download fetches them on demand and reports unavailable nodes in the archive. The `api_routes_session` ceiling increases from 137 to 138. Once finished sessions, including retained older sessions, can be downloaded entirely from the server, reclassify this route as control plane and restore 137.
+
 <!-- translation-source-sha256: 6b882d5c3487dd2dd6a13746e03421378cb87e3e74acf7ea7d843b79966f9987 # ADR 0126: Businesses Answered by the Control Plane Alone Get No Separate High-Availability Guarantee Under Agent Network Events; Routes Among Them That Go Through an Agent Session Are Guaranteed by the Agent-Path Businesses, Guarded by a Route Classification -->
 
 <!-- translation-source-sha256: 48700401e6efa064c80d2c483be1d64ba92bbfdb555336a441715659bac58c39 ## Background -->
@@ -114,4 +116,4 @@ No new runtime path, state or persisted fact. The check runs only in builds and 
 
 <!-- translation-source-sha256: c5077856c53a6e7e6b23d06c3d8c9a7d456e6d864ba29f30d1b8f429b292a8bb ## Verification -->
 
-<!-- translation-source-sha256: 99385c15500a9814460409e16706036129fdf8791853fa64f91821f990b110cc ## Consequences -->
+<!-- translation-source-sha256: b8f76cbf4ca4b811a9886ecf3125b8acc710bac2e6b47edfd5d515cdcbaa46d4 ## Consequences -->

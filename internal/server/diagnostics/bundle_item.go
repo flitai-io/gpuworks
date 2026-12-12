@@ -96,6 +96,8 @@ func (it BundleItem) Message() string {
 	switch it.Code {
 	case messages.CheckDiagnosticsItemTruncated:
 		return it.Path + " reached its size limit; only part was kept"
+	case messages.CheckDiagnosticsExportLimit:
+		return it.Path + " was skipped because the export limit was reached"
 	case messages.CheckDiagnosticsNodeOffline:
 		return "the node is offline; " + it.Path + " was not collected"
 	case messages.CheckDiagnosticsAgentUnsupported:

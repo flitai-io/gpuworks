@@ -71,7 +71,7 @@ func TestDebugSessionRoutes(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		return rec.Code, rec.Body.String()
 	}
-	const limits = `"limits":{"default_duration_seconds":600,"min_duration_seconds":60,"max_duration_seconds":3600,"default_max_bytes":10737418240,"max_max_bytes":53687091200,"node_max_bytes":209715200,"request_max_bytes":16777216,"keep_days":7}`
+	const limits = `"limits":{"default_duration_seconds":600,"min_duration_seconds":60,"max_duration_seconds":3600,"default_max_bytes":10737418240,"max_max_bytes":53687091200,"max_nodes":64,"node_max_bytes":209715200,"request_max_bytes":16777216,"keep_days":7}`
 
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 		if code, _ := call("", method, `{}`); code != http.StatusUnauthorized {
@@ -184,6 +184,8 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 	for _, r := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/diagnostics/bundles"}, {http.MethodPost, "/api/v1/diagnostics/bundles"},
 		{http.MethodGet, "/api/v1/diagnostics/bundles/x"}, {http.MethodGet, "/api/v1/diagnostics/bundles/x/download"},
+		{http.MethodGet, "/api/v1/diagnostics/request-scope"}, {http.MethodGet, "/api/v1/diagnostics/debug-session/x/download"},
+		{http.MethodGet, "/api/v1/diagnostics/background-policy"}, {http.MethodPut, "/api/v1/diagnostics/background-policy"},
 	} {
 		if rec := call("", r.method, r.path, `{}`); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("anonymous %s %s = %d", r.method, r.path, rec.Code)
@@ -191,6 +193,45 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 		if rec := call(member, r.method, r.path, `{}`); rec.Code != http.StatusForbidden {
 			t.Fatalf("member %s %s = %d", r.method, r.path, rec.Code)
 		}
+	}
+	const scopeURL = "/api/v1/diagnostics/request-scope"
+	if rec := call(admin, http.MethodGet, scopeURL, ""); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"DIAGNOSTICS_BUNDLE_INVALID"`) {
+		t.Fatalf("missing scope window: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(admin, http.MethodGet, scopeURL+"?from=2026-11-02T11:00:00Z&to=2026-11-02T12:00:00Z", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"deployment_ids":[]}` {
+		t.Fatalf("empty request scope: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(admin, http.MethodPost, scopeURL, `{}`); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST request scope: %d", rec.Code)
+	}
+	if rec := call(admin, http.MethodGet, "/api/v1/diagnostics/debug-session/missing/download", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"DEBUG_SESSION_NOT_FOUND"`) {
+		t.Fatalf("missing session archive: %d %s", rec.Code, rec.Body)
+	}
+	startSession := call(admin, http.MethodPost, "/api/v1/diagnostics/debug-session", `{}`)
+	var session dto.DebugSessionState
+	if startSession.Code != http.StatusCreated || json.Unmarshal(startSession.Body.Bytes(), &session) != nil || session.Session == nil {
+		t.Fatalf("start session: %d %s", startSession.Code, startSession.Body)
+	}
+	download := "/api/v1/diagnostics/debug-session/" + session.Session.ID + "/download"
+	if rec := call(admin, http.MethodGet, download, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("active download: %d", rec.Code)
+	}
+	if rec := call(admin, http.MethodDelete, "/api/v1/diagnostics/debug-session", ""); rec.Code != http.StatusOK {
+		t.Fatalf("stop session: %d", rec.Code)
+	}
+	held, err := manager.OpenSessionArchive(t.Context(), session.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(admin, http.MethodGet, download, ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"DEBUG_SESSION_DOWNLOAD_BUSY"`) {
+		t.Fatalf("overlapping download = %d %s", rec.Code, rec.Body)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	recSession := call(admin, http.MethodGet, download, "")
+	if recSession.Code != http.StatusOK || recSession.Header().Get("Content-Type") != "application/gzip" || !strings.Contains(recSession.Header().Get("Content-Disposition"), session.Session.ID+".tar.gz") || !strings.HasPrefix(recSession.Body.String(), "\x1f\x8b") {
+		t.Fatalf("session download status %d headers %v", recSession.Code, recSession.Header())
 	}
 	if rec := call(admin, http.MethodGet, "/api/v1/diagnostics/bundles", ""); rec.Code != http.StatusOK ||
 		strings.TrimSpace(rec.Body.String()) != `{"bundles":[],"limits":{"default_window_seconds":3600,"max_window_seconds":604800,"max_nodes":64,"max_instances":64,"keep_days":7}}` {
@@ -277,10 +318,10 @@ func TestDiagnosticsBundleFailureWire(t *testing.T) {
 	for manifest, want := range map[string]string{
 		`{"id":"b1","created_at":"2026-12-08T10:00:00Z","finished_at":"2026-12-08T10:00:09Z","from":"2026-12-08T09:00:00Z","to":"2026-12-08T10:00:00Z",` +
 			`"state":"failed","code":"DIAGNOSTICS_COLLECTION_TERM_ENDED","error":"this server stopped leading before the diagnostics collection finished; start a new collection","items":[]}`: `{"id":"b1","requested_by":"","created_at":"2026-12-08T10:00:00Z","finished_at":"2026-12-08T10:00:09Z",` +
-			`"from":"2026-12-08T09:00:00Z","to":"2026-12-08T10:00:00Z","deployment_ids":[],"instance_uuids":[],"node_uuids":[],"doctor":false,"state":"failed",` +
+			`"from":"2026-12-08T09:00:00Z","to":"2026-12-08T10:00:00Z","deployment_ids":[],"instance_uuids":[],"node_uuids":[],"include_request_bodies":false,"doctor":false,"state":"failed",` +
 			`"code":"DIAGNOSTICS_COLLECTION_TERM_ENDED","error":"this server stopped leading before the diagnostics collection finished; start a new collection","size_bytes":0,"items":[]}`,
 		`{"id":"b2","created_at":"2026-11-02T10:00:00Z","from":"2026-11-02T09:00:00Z","to":"2026-11-02T10:00:00Z","state":"failed","error":"no space left on device","items":[]}`: `{"id":"b2","requested_by":"","created_at":"2026-11-02T10:00:00Z",` +
-			`"from":"2026-11-02T09:00:00Z","to":"2026-11-02T10:00:00Z","deployment_ids":[],"instance_uuids":[],"node_uuids":[],"doctor":false,"state":"failed",` +
+			`"from":"2026-11-02T09:00:00Z","to":"2026-11-02T10:00:00Z","deployment_ids":[],"instance_uuids":[],"node_uuids":[],"include_request_bodies":false,"doctor":false,"state":"failed",` +
 			`"error":"no space left on device","size_bytes":0,"items":[]}`,
 	} {
 		var b diagnostics.Bundle
@@ -356,5 +397,23 @@ func TestDiagnosticsBundleItemWire(t *testing.T) {
 	}
 	if again, _ := json.Marshal(back); string(again) != want {
 		t.Fatalf("round trip = %s", again)
+	}
+}
+
+func TestDebugSessionSummaryDoesNotAdvertiseAFileOnAnotherMember(t *testing.T) {
+	a := &apiHandlers{}
+	for _, source := range []struct {
+		session    diagnostics.DebugSession
+		recordOnly bool
+		download   bool
+	}{
+		{diagnostics.DebugSession{ID: "remote", RecordOnly: true}, true, false},
+		{diagnostics.DebugSession{ID: "local", DownloadAvailable: true}, false, true},
+		{diagnostics.DebugSession{ID: "expired"}, false, false},
+	} {
+		d := a.debugSessionState(source.session, true).Session
+		if d == nil || d.RecordOnly != source.recordOnly || d.DownloadAvailable != source.download {
+			t.Fatalf("session %s: %+v", source.session.ID, d)
+		}
 	}
 }

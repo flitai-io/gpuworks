@@ -18,8 +18,11 @@ import (
 
 // Collection bounds.
 const (
-	DefaultBundleWindow = time.Hour
-	MaxBundleWindow     = 7 * 24 * time.Hour
+	// offlineBundleTimeout bounds local collection and compression. A read
+	// that the caller's deadline cuts short still leaves a partial archive.
+	offlineBundleTimeout = 30 * time.Minute
+	DefaultBundleWindow  = time.Hour
+	MaxBundleWindow      = 7 * 24 * time.Hour
 	// BundleKeep is how long a finished collection stays for download.
 	BundleKeep = 7 * 24 * time.Hour
 	// MaxBundleInstances bounds the instances whose logs one collection
@@ -40,8 +43,6 @@ type Sources interface {
 	// InstanceLogs writes an instance's stored log lines in the window,
 	// oldest first, up to max bytes; truncated says it stopped there.
 	InstanceLogs(ctx context.Context, uuid string, from, to time.Time, w io.Writer, max int64) (truncated bool, err error)
-	// InstanceNodes are the nodes the instances are on.
-	InstanceNodes(uuids []string) ([]string, error)
 	// DeploymentInstances are the deployments' instances.
 	DeploymentInstances(ids []uint) ([]string, error)
 	// Snapshot is the related records, by document name.
@@ -71,24 +72,26 @@ type BundleRequest struct {
 	NodeUUIDs     []string
 	RequestedBy   string
 	// Doctor runs each collected node's diagnosis (up to two minutes).
-	Doctor bool
+	Doctor               bool
+	IncludeRequestBodies bool
 }
 
 // Bundle is a collection as it stands; it is also the collection's
 // manifest.json.
 type Bundle struct {
-	ID          string     `json:"id"`
-	RequestedBy string     `json:"requested_by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	From        time.Time  `json:"from"`
-	To          time.Time  `json:"to"`
-	Deployments []uint     `json:"deployment_ids"`
-	Instances   []string   `json:"instance_uuids"`
-	Nodes       []string   `json:"node_uuids"`
-	Doctor      bool       `json:"doctor"`
-	Version     string     `json:"server_version"`
-	State       string     `json:"state"` // running, ready, failed
+	ID                   string     `json:"id"`
+	RequestedBy          string     `json:"requested_by"`
+	CreatedAt            time.Time  `json:"created_at"`
+	FinishedAt           *time.Time `json:"finished_at,omitempty"`
+	From                 time.Time  `json:"from"`
+	To                   time.Time  `json:"to"`
+	Deployments          []uint     `json:"deployment_ids"`
+	Instances            []string   `json:"instance_uuids"`
+	Nodes                []string   `json:"node_uuids"`
+	IncludeRequestBodies bool       `json:"include_request_bodies"`
+	Doctor               bool       `json:"doctor"`
+	Version              string     `json:"server_version"`
+	State                string     `json:"state"` // running, ready, failed
 	// Code says why a failed collection failed, when that is known
 	// (messages.ErrorDiagnosticsCollection*); Error is then its English
 	// fallback. Empty for any other failure, and in manifests written
@@ -156,7 +159,7 @@ func (m *Manager) StartBundle(_ context.Context, req BundleRequest) (Bundle, err
 	}
 	go func() {
 		defer close(run.done)
-		built, err := m.buildBundle(run.ctx, run.begun)
+		built, err := m.buildBundle(run.ctx, run.ctx, run.begun)
 		m.finishBundle(run, built, run.outcome(err))
 	}()
 	return run.begun, nil
@@ -171,7 +174,12 @@ func (m *Manager) CollectNow(ctx context.Context, req BundleRequest) (Bundle, st
 		return Bundle{}, "", err
 	}
 	defer close(run.done)
-	built, err := m.buildBundle(ctx, run.begun)
+	deadline := time.Now().Add(offlineBundleTimeout)
+	readCtx, stopReads := context.WithDeadline(ctx, deadline)
+	defer stopReads()
+	archiveCtx, stopArchive := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	defer stopArchive()
+	built, err := m.buildBundle(readCtx, archiveCtx, run.begun)
 	m.finishBundle(run, built, err)
 	done, _ := m.Bundle(run.begun.ID)
 	if err != nil {
@@ -220,14 +228,6 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 	}
 	instances = sortedUnique(instances)
 	nodes := sortedUnique(req.NodeUUIDs)
-	if len(nodes) == 0 {
-		// No node named: the nodes the chosen instances are on.
-		running, err := m.sources.InstanceNodes(instances)
-		if err != nil {
-			return nil, err
-		}
-		nodes = sortedUnique(running)
-	}
 	if len(instances) > MaxBundleInstances || len(nodes) > MaxBundleNodes {
 		return nil, messages.NewProductError(messages.ErrorDiagnosticsBundleInvalid, "a collection reads at most 64 instances and 64 nodes",
 			map[string]any{"field": "scope", "max": MaxBundleNodes})
@@ -249,7 +249,7 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 	}
 	b := Bundle{ID: now.UTC().Format("20060102-150405") + "-" + auth.NewUUID()[:8], RequestedBy: req.RequestedBy, CreatedAt: now,
 		From: req.From, To: req.To, Deployments: append([]uint{}, req.DeploymentIDs...), Instances: instances, Nodes: nodes,
-		Doctor: req.Doctor, Version: m.sources.Version(), State: "running", Items: []BundleItem{}}
+		IncludeRequestBodies: req.IncludeRequestBodies && len(req.DeploymentIDs) != 0, Doctor: req.Doctor, Version: m.sources.Version(), State: "running", Items: []BundleItem{}}
 	run.begun = b
 	m.bundle = run
 	m.mu.Unlock()

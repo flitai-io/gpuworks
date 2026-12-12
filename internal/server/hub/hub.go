@@ -32,6 +32,7 @@ import (
 
 // Hub manages all agent sessions.
 type Hub struct {
+	debugPolicy               func() (proto.AgentDebugPolicy, bool)
 	outboundAllowPrivateHosts []string
 	readPrivateHosts          func() []string
 	store                     *store.Store

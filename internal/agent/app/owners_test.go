@@ -22,40 +22,42 @@ import (
 type owner string
 
 const (
-	ownImages    owner = "images"
-	ownModels    owner = "models"
-	ownStorage   owner = "storage"
-	ownPaths     owner = "paths"
-	ownInstances owner = "instances"
-	ownCards     owner = "cards"
-	ownDoctor    owner = "doctor"
-	ownRuntime   owner = "runtime"
-	ownNetwork   owner = "network"
-	ownBench     owner = "bench"
-	ownLogs      owner = "logs"
-	ownPlatform  owner = "platform"
-	ownRelay     owner = "relay"
-	ownShared    owner = "shared"
-	ownWiring    owner = "wiring"
-	ownElsewhere owner = "elsewhere"
+	ownImages      owner = "images"
+	ownModels      owner = "models"
+	ownStorage     owner = "storage"
+	ownPaths       owner = "paths"
+	ownInstances   owner = "instances"
+	ownCards       owner = "cards"
+	ownDoctor      owner = "doctor"
+	ownRuntime     owner = "runtime"
+	ownNetwork     owner = "network"
+	ownBench       owner = "bench"
+	ownDiagnostics owner = "diagnostics"
+	ownLogs        owner = "logs"
+	ownPlatform    owner = "platform"
+	ownRelay       owner = "relay"
+	ownShared      owner = "shared"
+	ownWiring      owner = "wiring"
+	ownElsewhere   owner = "elsewhere"
 )
 
 // owners is every owner; a table may name no other. The text says what the
 // owner covers and is read by people only.
 var owners = map[owner]string{
-	ownImages:    "catalog images on the node: pull, load, copy, peer transfer",
-	ownModels:    "model files: download, copy, sync, eviction",
-	ownStorage:   "the storages a node mounts, their files, and the model-file tasks waiting for one",
-	ownPaths:     "any file or directory on the node read by its path; no state",
-	ownInstances: "the engine: instances, their containers, terminals and tunnels into them",
-	ownCards:     "accelerator cards: health, checks, occupancy, dGPU probing, the vendor managed",
-	ownDoctor:    "the doctor report and the checks it runs",
-	ownRuntime:   "which container runtime the node uses, whether it can use the cards, its proxy",
-	ownNetwork:   "probes and benchmarks of the node's network",
-	ownBench:     "benchmark runs against a served model",
-	ownLogs:      "instance, node and agent logs, debug sessions",
-	ownPlatform:  "the allocator a node is a guest of: Kubernetes or Slurm",
-	ownRelay:     "the relayed connection between two nodes' transfers; the payload is its own owner's",
+	ownImages:      "catalog images on the node: pull, load, copy, peer transfer",
+	ownModels:      "model files: download, copy, sync, eviction",
+	ownStorage:     "the storages a node mounts, their files, and the model-file tasks waiting for one",
+	ownPaths:       "any file or directory on the node read by its path; no state",
+	ownInstances:   "the engine: instances, their containers, terminals and tunnels into them",
+	ownCards:       "accelerator cards: health, checks, occupancy, dGPU probing, the vendor managed",
+	ownDoctor:      "the doctor report and the checks it runs",
+	ownRuntime:     "which container runtime the node uses, whether it can use the cards, its proxy",
+	ownNetwork:     "probes and benchmarks of the node's network",
+	ownBench:       "benchmark runs against a served model",
+	ownDiagnostics: "diagnostics archives, manual debug sessions and continuous DEBUG retention",
+	ownLogs:        "instance, node and agent logs",
+	ownPlatform:    "the allocator a node is a guest of: Kubernetes or Slurm",
+	ownRelay:       "the relayed connection between two nodes' transfers; the payload is its own owner's",
 
 	ownShared:    "what several owners read and the composition root holds: ADR 0066 decision 5",
 	ownWiring:    "the composition root's own: the connection and what waits to be sent on it, the process's identity and directories, injected dependencies",
@@ -72,8 +74,9 @@ type extraction struct {
 
 // extracted is the owners that have a type of their own.
 var extracted = map[owner]extraction{
-	ownImages:  {field: "images", accessor: "imageWork", prefix: "image.", serves: func(method string) bool { return (&nodeImages{}).handler(method) != nil }},
-	ownStorage: {field: "storage", accessor: "storageWork", prefix: "storage.", serves: func(method string) bool { return (&storageRuntime{}).handler(method) != nil }},
+	ownDiagnostics: {field: "diagnostics", accessor: "debugWork", prefix: "debug.", serves: func(method string) bool { return (&nodeDiagnostics{}).handler(method) != nil }},
+	ownImages:      {field: "images", accessor: "imageWork", prefix: "image.", serves: func(method string) bool { return (&nodeImages{}).handler(method) != nil }},
+	ownStorage:     {field: "storage", accessor: "storageWork", prefix: "storage.", serves: func(method string) bool { return (&storageRuntime{}).handler(method) != nil }},
 }
 
 // rpcOwners is the owner of every RPC that no extracted owner's table serves.
@@ -115,9 +118,6 @@ var rpcOwners = map[string]owner{
 	proto.RPCBenchProbe:  ownBench,
 	proto.RPCBenchCancel: ownBench,
 
-	proto.RPCDebugStart: ownLogs,
-	proto.RPCDebugStop:  ownLogs,
-
 	proto.RPCKubeNodeExists:    ownPlatform,
 	proto.RPCKubeNodesSelected: ownPlatform,
 
@@ -145,7 +145,8 @@ var streamOwners = map[string]owner{
 	proto.StreamTunnel:           ownInstances,
 	proto.StreamTerminal:         ownInstances,
 	proto.StreamLogtail:          ownLogs,
-	proto.StreamDiagnosticsRead:  ownLogs,
+	proto.StreamRollingDebugRead: ownDiagnostics,
+	proto.StreamDiagnosticsRead:  ownDiagnostics,
 	proto.StreamPeerRelaySend:    ownRelay,
 	proto.StreamPeerRelayReceive: ownRelay,
 	proto.StreamCtrl:             ownElsewhere,
@@ -194,7 +195,7 @@ var methodOwners = map[string]owner{
 
 	"NetworkTools": ownNetwork, "UCXNetlinkHang": ownNetwork,
 
-	"StreamLogs": ownLogs, "StreamDiagnostics": ownLogs,
+	"RollingDebugAvailable": ownDiagnostics, "StreamRollingDebug": ownDiagnostics, "StreamLogs": ownLogs, "StreamDiagnostics": ownDiagnostics,
 
 	"OnKubeSettings": ownPlatform, "SchedulerState": ownPlatform, "NVIDIAIsolation": ownPlatform,
 
@@ -236,7 +237,7 @@ var fieldOwners = map[string]owner{
 
 	"instanceLogs": ownLogs, "logOutOnce": ownLogs, "logOut": ownLogs, "logFollowerRestarts": ownLogs,
 	"logNoiseDropped": ownLogs, "logNodeDropped": ownLogs, "journal": ownLogs, "selfLog": ownLogs,
-	"debugLog": ownLogs,
+	"diagnostics": ownDiagnostics,
 
 	"kubeCordon": ownPlatform,
 
@@ -244,7 +245,7 @@ var fieldOwners = map[string]owner{
 	"authMu": ownShared, "registryAuth": ownShared, "puller": ownShared, "registries": ownShared,
 
 	"log": ownWiring, "prober": ownWiring, "host": ownWiring, "kubeNode": ownWiring,
-	"stateDir": ownWiring, "logDir": ownWiring, "serverURL": ownWiring, "nodeToken": ownWiring,
+	"stateDir": ownWiring, "serverURL": ownWiring, "nodeToken": ownWiring,
 	"sendMu": ownWiring, "send": ownWiring, "observationConnectionEpoch": ownWiring, "benchPending": ownWiring,
 	"progress": ownWiring, "collectorRunner": ownWiring,
 }

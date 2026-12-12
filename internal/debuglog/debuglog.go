@@ -19,8 +19,9 @@ import (
 
 // Tee is the slog.Handler middleware: inner is the process's handler.
 type Tee struct {
-	inner  slog.Handler
-	shared *shared
+	inner      slog.Handler
+	background slog.Handler
+	shared     *shared
 	// pre are the logger's own attributes, added to a record written to the
 	// session file (the session handler is opened after the logger exists).
 	pre []slog.Attr
@@ -30,6 +31,7 @@ type shared struct {
 	mu sync.Mutex
 	// session is the open session (nil when none, so a record outside a
 	// session costs one atomic load); last is the latest one, open or not.
+	rolling atomic.Pointer[Rolling]
 	session atomic.Pointer[session]
 	last    atomic.Pointer[session]
 	now     func() time.Time
@@ -64,7 +66,8 @@ type Status struct {
 
 // New wraps inner.
 func New(inner slog.Handler) *Tee {
-	return &Tee{inner: inner, shared: &shared{now: time.Now}}
+	state := &shared{now: time.Now}
+	return &Tee{inner: inner, shared: state, background: newRollingHandler(rollingSink{state})}
 }
 
 // SetClock replaces the clock; tests use it.
@@ -139,13 +142,16 @@ func (t *Tee) expire(s *session) bool {
 }
 
 func (t *Tee) Enabled(ctx context.Context, level slog.Level) bool {
-	return t.inner.Enabled(ctx, level) || t.active() != nil
+	return t.inner.Enabled(ctx, level) || t.active() != nil || level >= slog.LevelDebug && level < slog.LevelInfo && t.rollingEnabled()
 }
 
 func (t *Tee) Handle(ctx context.Context, r slog.Record) error {
 	var err error
 	if t.inner.Enabled(ctx, r.Level) {
 		err = t.inner.Handle(ctx, r)
+	}
+	if store := t.shared.rolling.Load(); store != nil && store.enabled.Load() && r.Level >= slog.LevelDebug && r.Level < slog.LevelInfo {
+		_ = t.background.Handle(ctx, r)
 	}
 	if s := t.active(); s != nil {
 		if len(t.pre) > 0 {
@@ -157,16 +163,34 @@ func (t *Tee) Handle(ctx context.Context, r slog.Record) error {
 	return err
 }
 
+// SetRolling attaches independent background retention to this logger and its children.
+func (t *Tee) SetRolling(r *Rolling) { t.shared.rolling.Store(r) }
+
+func (t *Tee) rollingEnabled() bool {
+	r := t.shared.rolling.Load()
+	return r != nil && r.enabled.Load()
+}
+
+// Detailed is true when a configured logger or an explicit session requests
+// instrumentation on successful operations. Background retention can record
+// errors without forcing every healthy tunnel into an instrumented copy.
+func Detailed(ctx context.Context, log *slog.Logger) bool {
+	if t, ok := log.Handler().(*Tee); ok {
+		return t.inner.Enabled(ctx, slog.LevelDebug) || t.active() != nil
+	}
+	return log.Enabled(ctx, slog.LevelDebug)
+}
+
 func (t *Tee) WithAttrs(attrs []slog.Attr) slog.Handler {
 	pre := make([]slog.Attr, 0, len(t.pre)+len(attrs))
 	pre = append(append(pre, t.pre...), attrs...)
-	return &Tee{inner: t.inner.WithAttrs(attrs), shared: t.shared, pre: pre}
+	return &Tee{inner: t.inner.WithAttrs(attrs), background: t.background.WithAttrs(attrs), shared: t.shared, pre: pre}
 }
 
 // WithGroup keeps the group for the process's handler; the session file sees
 // the record's attributes ungrouped.
 func (t *Tee) WithGroup(name string) slog.Handler {
-	return &Tee{inner: t.inner.WithGroup(name), shared: t.shared, pre: t.pre}
+	return &Tee{inner: t.inner.WithGroup(name), background: t.background.WithGroup(name), shared: t.shared, pre: t.pre}
 }
 
 func (s *session) close(reason string) {
@@ -218,4 +242,14 @@ func Sweep(dir string, maxAge time.Duration, now time.Time) {
 		}
 		_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
 	}
+}
+
+type rollingSink struct{ state *shared }
+
+func (w rollingSink) Write(p []byte) (int, error) {
+	r := w.state.rolling.Load()
+	if r == nil || !r.enabled.Load() {
+		return len(p), nil
+	}
+	return r.queue.Write(p)
 }

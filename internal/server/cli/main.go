@@ -353,6 +353,12 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 		return err
 	}
 	defer releaseLock()
+	cfg.RollingDebug, err = debuglog.NewRolling(filepath.Join(cfg.DataDir, "diagnostics", "rolling"), false, debuglog.ServerMaxBytes)
+	if err != nil {
+		log.Warn("rolling DEBUG unavailable", "err", err)
+	} else {
+		defer cfg.RollingDebug.Close()
+	}
 
 	policy := opt.startPolicy(cfg)
 	policy.Counted = counted

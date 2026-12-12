@@ -25,7 +25,6 @@ func (s recordlessSources) InstanceLogs(context.Context, string, time.Time, time
 	return false, s.why
 }
 
-func (recordlessSources) InstanceNodes([]string) ([]string, error)     { return nil, nil }
 func (recordlessSources) DeploymentInstances([]uint) ([]string, error) { return nil, nil }
 
 func (s recordlessSources) Snapshot(context.Context, diagnostics.SnapshotScope) (map[string]any, error) {
@@ -39,7 +38,6 @@ func (s recordlessSources) Version() string                     { return s.files
 // noRecordsScope answers for a collection that names no deployment or node.
 type noRecordsScope struct{}
 
-func (noRecordsScope) DeploymentNodes([]uint) ([]string, error) { return nil, nil }
 func (noRecordsScope) UnknownDeployment(ids []uint) (uint, bool) {
 	if len(ids) > 0 {
 		return ids[0], true

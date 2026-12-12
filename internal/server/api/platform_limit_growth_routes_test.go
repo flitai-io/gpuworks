@@ -269,6 +269,7 @@ served PUT /api/v1/deployments/{id}/routing
 served PUT /api/v1/deployments/{id}/schedule/{sid}
 served PUT /api/v1/deployments/{id}/tokenize
 served PUT /api/v1/deployments/{id}/yield-policy
+served PUT /api/v1/diagnostics/background-policy
 served PUT /api/v1/experience/enabled
 served PUT /api/v1/kube/clusters/{uuid}
 served PUT /api/v1/kube/clusters/{uuid}/pools

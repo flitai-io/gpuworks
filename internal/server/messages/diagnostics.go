@@ -3,10 +3,15 @@ package messages
 // Diagnostics codes: debug sessions and diagnostics collections (package
 // diagnostics), refused before anything starts.
 const (
+	// ErrorBackgroundDebugPolicyInvalid identifies the rejected policy field.
+	ErrorBackgroundDebugPolicyInvalid = "BACKGROUND_DEBUG_POLICY_INVALID"
 	// ErrorDebugSessionInvalid: a debug session request is out of range;
 	// {field} is the setting (duration or max_bytes), {max} its upper bound
 	// in that setting's unit (seconds or bytes).
 	ErrorDebugSessionInvalid = "DEBUG_SESSION_INVALID"
+	// ErrorDebugSessionNotFound: {session} is missing, expired, or still recording.
+	ErrorDebugSessionNotFound     = "DEBUG_SESSION_NOT_FOUND"
+	ErrorDebugSessionDownloadBusy = "DEBUG_SESSION_DOWNLOAD_BUSY"
 	// ErrorDebugSessionOpen: a debug session ({session}) is already open;
 	// it is stopped before another starts.
 	ErrorDebugSessionOpen = "DEBUG_SESSION_OPEN"
@@ -53,8 +58,9 @@ const (
 // evidence.
 const (
 	// CheckDiagnosticsItemTruncated (warn): the part reached its size bound
-	// and only its start was kept.
+	// and only part was kept.
 	CheckDiagnosticsItemTruncated = "DIAGNOSTICS_ITEM_TRUNCATED"
+	CheckDiagnosticsExportLimit   = "DIAGNOSTICS_EXPORT_LIMIT"
 	// CheckDiagnosticsNodeOffline (skip): the node was offline, so nothing
 	// was read from it.
 	CheckDiagnosticsNodeOffline = "DIAGNOSTICS_NODE_OFFLINE"

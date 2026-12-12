@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
@@ -329,7 +329,7 @@ func (s *Store) membershipWriteTransaction(ctx context.Context, fn func(*gorm.DB
 func (s *Store) clusterWriteTransaction(ctx context.Context, fn func(*gorm.DB) error) error {
 	started := time.Now().UTC()
 	var observation *cluster.TransactionBeginObservation
-	if s.clusterGrantDiagnosticLogger().Enabled(ctx, slog.LevelDebug) {
+	if debuglog.Detailed(ctx, s.clusterGrantDiagnosticLogger()) {
 		ctx, observation = cluster.ObserveTransactionBegin(ctx)
 	}
 	phase := "begin"

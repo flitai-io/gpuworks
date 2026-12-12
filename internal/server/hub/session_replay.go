@@ -76,6 +76,7 @@ func (s *Session) pushInitialState() (err error) {
 	// updates the snapshot already contains). The next connection, or the
 	// next edit of the entry, sends them again.
 	if s.kubeSettingsSent.CompareAndSwap(false, true) {
+		s.requestDebugPolicy()
 		if err := s.pushKubeSettings(clusterID); err != nil {
 			s.kubeSettingsSent.Store(false)
 			if !errors.Is(err, errSessionClosed) {

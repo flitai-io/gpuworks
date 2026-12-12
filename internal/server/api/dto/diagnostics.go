@@ -23,6 +23,7 @@ type DebugSessionLimits struct {
 	MaxDurationSeconds     int   `json:"max_duration_seconds"`
 	DefaultMaxBytes        int64 `json:"default_max_bytes"`
 	MaxMaxBytes            int64 `json:"max_max_bytes"`
+	MaxNodes               int   `json:"max_nodes"`
 	NodeMaxBytes           int64 `json:"node_max_bytes"`
 	RequestMaxBytes        int64 `json:"request_max_bytes"`
 	KeepDays               int   `json:"keep_days"`
@@ -40,11 +41,13 @@ type DebugSession struct {
 	Open          bool               `json:"open"`
 	// Ended is why a closed session ended: deadline, size_limit, stopped,
 	// leader_change (its leadership term ended) or server_stopped.
-	Ended          string `json:"ended,omitempty"`
-	EndedAt        string `json:"ended_at,omitempty"`
-	ServerLogBytes int64  `json:"server_log_bytes"`
-	RequestBytes   int64  `json:"request_bytes"`
-	Requests       int64  `json:"requests"`
+	Ended             string `json:"ended,omitempty"`
+	EndedAt           string `json:"ended_at,omitempty"`
+	ServerLogBytes    int64  `json:"server_log_bytes"`
+	RequestBytes      int64  `json:"request_bytes"`
+	Requests          int64  `json:"requests"`
+	RecordOnly        bool   `json:"record_only,omitempty"`
+	DownloadAvailable bool   `json:"download_available"`
 }
 
 // DebugSessionNode is one node's part: collecting, skipped (offline, or an
@@ -58,15 +61,15 @@ type DebugSessionNode struct {
 
 // DiagnosticsBundleStart begins a diagnostics collection. From and To are
 // RFC 3339; both empty is the last hour. Doctor (default true) runs each
-// collected node's diagnosis. With no node named, the nodes of the chosen
-// instances (and deployments' instances) are collected.
+// explicitly selected node's diagnosis.
 type DiagnosticsBundleStart struct {
-	From          string   `json:"from,omitempty"`
-	To            string   `json:"to,omitempty"`
-	DeploymentIDs []uint   `json:"deployment_ids,omitempty"`
-	InstanceUUIDs []string `json:"instance_uuids,omitempty"`
-	NodeUUIDs     []string `json:"node_uuids,omitempty"`
-	Doctor        *bool    `json:"doctor,omitempty"`
+	From                 string   `json:"from,omitempty"`
+	To                   string   `json:"to,omitempty"`
+	DeploymentIDs        []uint   `json:"deployment_ids,omitempty"`
+	InstanceUUIDs        []string `json:"instance_uuids,omitempty"`
+	NodeUUIDs            []string `json:"node_uuids,omitempty"`
+	IncludeRequestBodies bool     `json:"include_request_bodies,omitempty"`
+	Doctor               *bool    `json:"doctor,omitempty"`
 }
 
 // DiagnosticsBundles lists the kept collections, newest first, with the
@@ -95,21 +98,22 @@ type DiagnosticsBundlesLimits struct {
 // (DIAGNOSTICS_COLLECTION_TERM_ENDED, DIAGNOSTICS_COLLECTION_INTERRUPTED);
 // Error is its English fallback, or the failure's own text without a code.
 type DiagnosticsBundle struct {
-	ID            string                  `json:"id"`
-	RequestedBy   string                  `json:"requested_by"`
-	CreatedAt     string                  `json:"created_at"`
-	FinishedAt    string                  `json:"finished_at,omitempty"`
-	From          string                  `json:"from"`
-	To            string                  `json:"to"`
-	DeploymentIDs []uint                  `json:"deployment_ids"`
-	InstanceUUIDs []string                `json:"instance_uuids"`
-	NodeUUIDs     []string                `json:"node_uuids"`
-	Doctor        bool                    `json:"doctor"`
-	State         string                  `json:"state"`
-	Code          string                  `json:"code,omitempty"`
-	Error         string                  `json:"error,omitempty"`
-	SizeBytes     int64                   `json:"size_bytes"`
-	Items         []DiagnosticsBundleItem `json:"items"`
+	ID                   string                  `json:"id"`
+	RequestedBy          string                  `json:"requested_by"`
+	CreatedAt            string                  `json:"created_at"`
+	FinishedAt           string                  `json:"finished_at,omitempty"`
+	From                 string                  `json:"from"`
+	To                   string                  `json:"to"`
+	DeploymentIDs        []uint                  `json:"deployment_ids"`
+	InstanceUUIDs        []string                `json:"instance_uuids"`
+	NodeUUIDs            []string                `json:"node_uuids"`
+	IncludeRequestBodies bool                    `json:"include_request_bodies"`
+	Doctor               bool                    `json:"doctor"`
+	State                string                  `json:"state"`
+	Code                 string                  `json:"code,omitempty"`
+	Error                string                  `json:"error,omitempty"`
+	SizeBytes            int64                   `json:"size_bytes"`
+	Items                []DiagnosticsBundleItem `json:"items"`
 	// Member names the control-plane cluster member that keeps the
 	// collection, by its database address; absent on a single server.
 	Member string `json:"member,omitempty"`
@@ -142,4 +146,9 @@ type DiagnosticsBundleItem struct {
 type DiagnosticsBundleItemParams struct {
 	Path string `json:"path"`
 	Node string `json:"node,omitempty"`
+}
+
+// DiagnosticsRequestScope names deployments with recorded request contents in the requested window.
+type DiagnosticsRequestScope struct {
+	DeploymentIDs []uint `json:"deployment_ids"`
 }

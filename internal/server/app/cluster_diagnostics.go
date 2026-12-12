@@ -151,7 +151,7 @@ func (c *clusterDiagnostics) OpenMemberPart(ctx context.Context, member diagnost
 	if err != nil {
 		return none, err
 	}
-	answer, err := client.OpenClusterDiagnostics(ctx, report.cert, report.key, from, to)
+	answer, err := client.OpenClusterDiagnosticsPart(ctx, report.cert, report.key, enrollment.ClusterDiagnosticsRequest{From: from, To: to, IncludeDebug: true})
 	if err != nil {
 		return none, memberAnswerError(err)
 	}

@@ -300,11 +300,10 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 	if handle := n.storageWork().handler(method); handle != nil {
 		return handle(ctx, params)
 	}
+	if handle := n.debugWork().handler(method); handle != nil {
+		return handle(params)
+	}
 	switch method {
-	case proto.RPCDebugStart:
-		return n.rpcDebugStart(params)
-	case proto.RPCDebugStop:
-		return n.rpcDebugStop(params)
 	case proto.RPCNodeDoctor:
 		if !n.doctorRunning.CompareAndSwap(false, true) {
 			return nil, errors.New("a diagnosis is already running on this node; wait for it to finish")

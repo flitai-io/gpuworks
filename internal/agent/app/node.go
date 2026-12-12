@@ -31,7 +31,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/storagemount"
 	"gpuworks.ai/gpuworks/internal/agent/ucxnetlink"
 	"gpuworks.ai/gpuworks/internal/assets"
-	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/selflog"
 )
@@ -182,12 +181,7 @@ type NodeRuntime struct {
 	// host's journald when that is nil.
 	journal NodeLogSource
 
-	// debugLog opens debug sessions (debug_session.go); nil answers them as
-	// unsupported.
-	debugLog *debuglog.Tee
-	// logDir is where agent.log is written (the configured state directory,
-	// which a separate models directory does not move).
-	logDir string
+	diagnostics nodeDiagnostics
 	// selfLog captures the agent's own warn+ slog records; nil disables the
 	// self-log follower.
 	selfLog *selflog.Collector
@@ -288,6 +282,7 @@ func newNodeRuntime(log *slog.Logger, driver runtime.Driver, modelsDir, forceDri
 		log.Warn("agent state directory unavailable", "path", stateDir, "err", err)
 	}
 	n := &NodeRuntime{log: log, modelsDir: modelsDir, stateDir: stateDir, prober: prober, downloading: map[string]*modelDownload{}, modelSyncs: map[string]*activeModelSync{}, netBench: newNetBenchManager(), progress: newProgressGate()}
+	*n.debugWork() = nodeDiagnostics{log: log, dir: stateDir}
 	var mountRunner storagemount.Runner
 	nodeRoot := ""
 	if forceDriver == kube.DriverName {

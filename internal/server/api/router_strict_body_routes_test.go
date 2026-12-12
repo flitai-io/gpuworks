@@ -108,6 +108,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/updates/prefetch":                             {204, "", reasonNoBody},
 	"POST /api/v1/updates/server":                               {400, "SERVER_UPGRADE_SELECTION_INVALID", "an undeclared key is SERVER_UPGRADE_SELECTION_INVALID (readUpgradeSelection, one of the budgeted hand decoders)"},
 	"POST /api/v1/updates/server/upload":                        {409, "SERVER_UPGRADE_UNAVAILABLE", "not a JSON body: a server archive"},
+	"PUT /api/v1/diagnostics/background-policy":                 {503, "DIAGNOSTICS_UNAVAILABLE", reasonRefusedFirst},
 	"PUT /api/v1/data-retention":                                {404, "NOT_FOUND", reasonRefusedFirst},
 	"PUT /api/v1/deployments/{id}/pd":                           {400, "PD_NOT_PD", reasonRefusedFirst},
 	"PUT /api/v1/deployments/{id}/schedule/{sid}":               {404, "NOT_FOUND", reasonRefusedFirst},

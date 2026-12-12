@@ -95,8 +95,10 @@ type Setting[T any] struct {
 	// readErr is why the last read failed; nil when it succeeded.
 	readErr error
 	// badRaw is a row value that did not decode, logged once.
-	badRaw   string
-	onChange []func(T)
+	badRaw    string
+	confirmed bool
+	onChange  []func(T)
+	onConfirm []func(T, bool)
 }
 
 // New reads the row once and returns the Setting with the value in effect:
@@ -124,6 +126,26 @@ func (s *Setting[T]) Stored() (T, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.value, s.found
+}
+
+// Confirmed returns the last valid declaration. A missing row confirms the
+// fallback; an unreadable database or malformed row cannot confirm it.
+func (s *Setting[T]) Confirmed() (T, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.value, s.confirmed
+}
+
+// OnConfirm applies the current confirmed value, if any, then each successful
+// read or save. changed is true on first application and when the row changes.
+// An owner can retry a failed local operation even if the row stays unchanged.
+func (s *Setting[T]) OnConfirm(apply func(value T, changed bool)) {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	s.onConfirm = append(s.onConfirm, apply)
+	if value, known := s.Confirmed(); known {
+		apply(value, true)
+	}
 }
 
 // ReadErr is why the last read failed, or nil.
@@ -172,29 +194,39 @@ func (s *Setting[T]) refreshFrom(rows Rows) error {
 		s.readErr = nil
 	}
 	// A save through this process since the read is newer than the read.
-	if s.saves != saves || (raw == s.raw && found == s.found) {
+	if s.saves != saves {
 		s.mu.Unlock()
 		return nil
 	}
-	next := s.spec.Fallback
-	if found {
-		v, err := s.spec.Codec.Decode(raw)
-		if err != nil {
-			if raw != s.badRaw {
-				s.log.Warn("replicated setting does not decode; the value in effect stays", "err", err)
-				s.badRaw = raw
+	changed := raw != s.raw || found != s.found
+	if changed {
+		next := s.spec.Fallback
+		if found {
+			v, err := s.spec.Codec.Decode(raw)
+			if err != nil {
+				if raw != s.badRaw {
+					s.log.Warn("replicated setting does not decode; the value in effect stays", "err", err)
+					s.badRaw = raw
+				}
+				s.mu.Unlock()
+				return nil
 			}
-			s.mu.Unlock()
-			return nil
+			next = v
 		}
-		next = v
+		s.raw, s.found, s.value = raw, found, next
 	}
 	s.badRaw = ""
-	s.raw, s.found, s.value = raw, found, next
-	apply := s.onChange
+	first := !s.confirmed
+	s.confirmed = true
+	value := s.value
 	s.mu.Unlock()
-	for _, f := range apply {
-		f(next)
+	if changed {
+		for _, f := range s.onChange {
+			f(value)
+		}
+	}
+	for _, f := range s.onConfirm {
+		f(value, first || changed)
 	}
 	return nil
 }
@@ -241,18 +273,22 @@ func (s *Setting[T]) Replace(ctx context.Context, v T, unchanged func(current T)
 }
 
 func (s *Setting[T]) commit(v T, raw string, write func() error) error {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 	if err := write(); err != nil {
 		return err
 	}
-	s.applyMu.Lock()
-	defer s.applyMu.Unlock()
 	s.mu.Lock()
 	s.saves++
-	s.raw, s.found, s.value, s.badRaw = raw, true, v, ""
+	changed := !s.found || raw != s.raw
+	s.raw, s.found, s.value, s.badRaw, s.confirmed = raw, true, v, "", true
 	apply := s.onChange
 	s.mu.Unlock()
 	for _, f := range apply {
 		f(v)
+	}
+	for _, f := range s.onConfirm {
+		f(v, changed)
 	}
 	return nil
 }

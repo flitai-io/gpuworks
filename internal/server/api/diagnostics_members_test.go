@@ -112,7 +112,7 @@ func TestDiagnosticsBundlesAcrossClusterMembers(t *testing.T) {
 	}
 	bundle := func(id, created, member string) string {
 		return `{"id":"` + id + `","requested_by":"admin","created_at":"` + created + `","from":"` + created + `","to":"` + created +
-			`","deployment_ids":[],"instance_uuids":[],"node_uuids":[],"doctor":false,"state":"ready","size_bytes":1,` +
+			`","deployment_ids":[],"instance_uuids":[],"node_uuids":[],"include_request_bodies":false,"doctor":false,"state":"ready","size_bytes":1,` +
 			`"items":[{"id":"server_log","path":"server/gpuworks-server.log","status":"pass","bytes":1}],"member":"` + member + `"}`
 	}
 	limits := `"limits":{"default_window_seconds":3600,"max_window_seconds":604800,"max_nodes":64,"max_instances":64,"keep_days":7}`
