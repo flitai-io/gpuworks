@@ -128,7 +128,15 @@ export async function streamChat(
   callbacks: StreamCallbacks,
   signal: AbortSignal,
 ): Promise<StreamResult> {
-  const requestBody = buildChatBody(model, messages, parameters, streamOptions);
+  return streamChatRequest(buildChatBody(model, messages, parameters, streamOptions), parameters, callbacks, signal);
+}
+
+export async function streamChatRequest(
+  requestBody: Record<string, unknown>,
+  parameters: ParameterState,
+  callbacks: StreamCallbacks,
+  signal: AbortSignal,
+): Promise<StreamResult> {
   const response = await fetch(`${ROOT}/v1/chat/completions`, {
     method: "POST",
     credentials: "include",

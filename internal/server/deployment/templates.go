@@ -178,7 +178,7 @@ func (s *Service) initTemplateModelInferenceConfig(selection *templateSelection,
 	operations := ""
 	var contract inferenceapi.Contract
 	if len(selection.APIContract) > 0 && json.Unmarshal(selection.APIContract, &contract) == nil && len(contract.Operations) > 0 {
-		encoded, err := json.Marshal(contract.Operations)
+		encoded, err := json.Marshal(inferenceapi.WithoutUserTurnKwargs(contract).Operations)
 		if err != nil {
 			return nil, config, err
 		}
