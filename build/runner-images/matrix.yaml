@@ -1080,11 +1080,18 @@ items:
     note: >-
       海光 BW（gfx936）SGLang 0.5.23 r1，由 Qwen4-35B-A3B 模板固定引用，不进通用镜像目录。
 
+  # Keep manual_only: upstream sglang:0.5.23-dtk26041-hcu lacks sglang[diffusion]
+  # extras (imageio, av, moviepy, etc.) and hits a multimodal_gen transformer loader
+  # TypeError + segfault on K100_AI (Wan2.1-T2V-1.3B), while 0.5.12-r2 generates
+  # videos end-to-end with --attention-backend torch_sdpa. Leaving 0.5.23-r3 as
+  # manual keeps 0.5.12-r2 as the automatic SGLang DTK default while BW templates
+  # and users can explicitly select 0.5.23-r3 for LLM/VLM/GDN/MoE workloads.
   - id: dtk26.04-sglang0.5.23
     revision: r3
     backend: dtk
     engine: sglang
     platforms: [linux/amd64]
+    manual_only: true
     base: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
     base_note: 海光 DCU SGLang 0.5.23 原件（DTK 26.04.1、torch 2.11.0+dtk2604、Python 3.10）
     base_requires_clean_history: true
@@ -1093,8 +1100,9 @@ items:
       DTK_SGLANG_PATCHES: "1"
     requires: [engine, diffusion, overlays]
     note: >-
-      海光 DCU（K100_AI gfx928 与 BW1000 gfx936）通用 SGLang 0.5.23 档，含 diffusion 依赖
-      （diffusers 0.41.0、librosa 0.11.0、opencv-python-headless 5.0.0、soundfile 0.13.1）。
+      海光 DCU（K100_AI gfx928 与 BW1000 gfx936）SGLang 0.5.23 档（手动选用，面向 LLM/VLM/GDN/MoE；
+      SGLang Diffusion 负载请继续使用默认档 dtk26.04-sglang0.5.12-r2——上游 0.5.23 原件缺少
+      sglang[diffusion] 完整依赖且 K100_AI 实测 Wan2.1 multimodal_gen 加载 transformer 触发段错误）。
       r3 起从镜像 OCI Config.Env 移除了上游原件硬编码的 BW 专用 ROCBLAS_TENSILE_LIBPATH 与 GPU_ARCHS
       （避免 K100_AI 首次 GEMM 报 library_gpu5/TensileLibrary.dat 崩溃），并在 K100_AI 真机验证
       Dense（Qwen3-0.6B）、VLM M-RoPE（Qwen3-VL-4B）、GDN（Qwen3.5-9B）与 MoE align 算子通过。

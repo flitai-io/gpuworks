@@ -86,11 +86,11 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if len(versions) != 61 {
 		t.Fatalf("versions = %d, want 61", len(versions))
 	}
-	if v, ok := versions["dtk26.04-sglang0.5.23-r3"]; !ok || v.AutoSelect != "" {
-		t.Fatalf("dtk26.04-sglang0.5.23-r3 = %+v (ok=%v), want automatic catalog entry", v, ok)
+	if v, ok := versions["dtk26.04-sglang0.5.23-r3"]; !ok || v.AutoSelect != "manual" {
+		t.Fatalf("dtk26.04-sglang0.5.23-r3 = %+v (ok=%v), want manual catalog entry", v, ok)
 	}
-	if v, ok := versions["dtk26.04-sglang0.5.12-r2"]; !ok || v.AutoSelect != "manual" {
-		t.Fatalf("dtk26.04-sglang0.5.12-r2 = %+v (ok=%v), want manual fallback catalog entry", v, ok)
+	if v, ok := versions["dtk26.04-sglang0.5.12-r2"]; !ok || v.AutoSelect != "" {
+		t.Fatalf("dtk26.04-sglang0.5.12-r2 = %+v (ok=%v), want automatic default catalog entry", v, ok)
 	}
 	for name, version := range versions {
 		dgpu := version.Capabilities.DGPU
