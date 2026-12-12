@@ -61,6 +61,9 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+      # vision_remote_adapter answers only a message that carries one inline
+      # (data:image/...;base64) image_url: text alone or a remote URL fails.
+      requires_inline_image: true
 - name: bf16-vllm-ppu-d73b2283
   display_name_zh_cn: PPU · BF16
   display_name_en: PPU · BF16

@@ -29,10 +29,9 @@ func (vLLMEngine) SymbolizePreviewTP(launch ResolvedLaunch, templateResidual, us
 
 // ValidateTopology holds vLLM's world to tp × pp × dp: every data-parallel
 // replica takes its own tensor × pipeline GPUs. An omni launch multiplies in
-// the diffusion sequence and CFG degrees (omniParallelDegree). A command that states no TP
-// is not judged unless it states a data-parallel degree above one; the engine
-// then runs its default TP of one per replica, and the replicas' GPU count is
-// as certain as a stated TP would make it.
+// the diffusion sequence and CFG degrees (omniParallelDegree). With no stated
+// TP, validate using TP=1 when the builder omits that known default or a
+// command states a data-parallel degree above one.
 func (vLLMEngine) ValidateTopology(launch ResolvedLaunch, params Params) error {
 	arguments := launchArguments(launch)
 	tp, tpSet, tpSymbolic, err := topologyInteger(arguments, (vLLMEngine{}).TPFlags()...)
@@ -52,7 +51,7 @@ func (vLLMEngine) ValidateTopology(launch ResolvedLaunch, params Params) error {
 		return err
 	}
 	replicated := dpSet && !dpSymbolic && dp > 1
-	if (!tpSet && !replicated) || tpSymbolic || ppSymbolic || dpSymbolic || omniSymbolic {
+	if (!tpSet && !replicated && !params.omitDefaultTP) || tpSymbolic || ppSymbolic || dpSymbolic || omniSymbolic {
 		return nil
 	}
 	if !tpSet {

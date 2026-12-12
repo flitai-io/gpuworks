@@ -51,6 +51,24 @@ func kvImageRequest(model *store.Model, node *store.Node, image string, quick de
 	}
 }
 
+func TestPlanLaunchOmniUsesCatalogEngineVersion(t *testing.T) {
+	const repository = "registry.example/custom"
+	const digest = "sha256:ab91f2c4acb65a54704ae8534b73cf3da4fe84b6731a314c3aa483d4f6cda1b9"
+	image := store.Image{ImageRef: repository + ":stable", RegistryDigest: digest, EngineVersion: "0.34.0"}
+	st, model, node := kvImageFixture(t, "omni-version", image, "")
+	for _, ref := range []string{image.ImageRef, repository + "@" + digest} {
+		req := kvImageRequest(model, node, ref, deploy.LaunchConfig{})
+		req.Selection.ExtraArgs = []string{"--omni"}
+		plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(plan.Resolved.Argv, "--omni") || slices.Contains(plan.Resolved.Argv, "--tensor-parallel-size") {
+			t.Fatalf("%s: expected single-GPU Omni stage defaults, got %v", ref, plan.Resolved.Argv)
+		}
+	}
+}
+
 var diskTier = deploy.LaunchConfig{KVOffloadingSize: 2, KVDiskOffload: true, SharedKVDir: "/kv-cache"}
 
 // The launch reads its image's declaration from the catalog: the tier the

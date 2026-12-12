@@ -165,6 +165,17 @@ specs:
   - qwen3
   - --mm-encoder-tp-mode
   - data
+  # This profile caps concurrency at 256 on its pinned 0.30.0-r4 image.
+  # The startup measurements below were taken on vLLM 0.34.
+  # Qwen3.5 holds one Mamba cache block per running sequence. vLLM 0.34 exits
+  # at startup when --max-num-seqs is above the blocks that fit in the memory
+  # left for the KV cache, and its default of 1024 is above that once these
+  # weights are loaded: on two H20-3e cards, "max_num_seqs (1024) exceeds
+  # available Mamba cache blocks (527)". Two more starts there fit 524 and
+  # 541, so the count moves between runs; 256 leaves room for that, and the
+  # engine started and answered with it.
+  - --max-num-seqs
+  - '256'
   env:
     VLLM_FLASHINFER_MOE_BACKEND: latency
     VLLM_USE_DEEP_GEMM: '0'

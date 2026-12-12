@@ -26,9 +26,13 @@ not accept PDFs or manage parsing tasks and output files.
 
 Model source: [OpenDataLab MinerU2.5-2509-1.2B](https://huggingface.co/opendatalab/MinerU2.5-2509-1.2B).
 
+## H20 hardware verification
+
+Deployment 2 on GPUWorks `e644d9586` used the built-in `fp16-vllm-nvidia` profile (template 250) and Hugging Face weights at `1aa090b41282e64fadd79c10572221f91ec21924`. The running image was `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1`, image ID `sha256:b37a869440764e7fe978c02ca0fc3664ccd310dedb8ff004d9386cd04c696201`. On GPU 6 of `h20-verify`, the single-GPU FP16 launch used `--tensor-parallel-size 1` and the template's V2 logits processor. The engine was ready in about 70 seconds.
+
 ## GPUWorks benchmark results
 
-### NVIDIA Turing+ · MinerU remote vision inference (`fp16-vllm-nvidia`) · GeForce RTX 2080 Ti × 1 (22.0 GiB per device) · Image OCR
+### NVIDIA Turing+ · MinerU remote vision inference (`fp16-vllm-nvidia`) · GeForce RTX 2080 Ti × 1 (22.0 GiB per device) · Image OCR on 0.31.0-r2
 
 Measurement recorded on 2026-12-08 (UTC+8). Engine `vllm` (image version label `0.31.0`), image `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`, runtime image ID `sha256:e836b804e1db938f5437d842a443bcd62c4d9df89fbe1d4118a1a3ab4c07a697`. Deployment parallelism was `TP=1`. Profile launch options include `--dtype half`, `--max-model-len 16384`.
 

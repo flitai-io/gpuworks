@@ -1,0 +1,62 @@
+--- a/qwen3_omni_moe_thinker.py
++++ b/qwen3_omni_moe_thinker.py
+@@ -342,6 +342,40 @@
+         return hidden_states
+
+
++
++class _ASRNPUConv2d(nn.Conv2d):
++    def forward(self, x):
++        if x.device.type != "npu" or self.weight.device != x.device:
++            raise RuntimeError(f"ASR patch expects NPU input and weights: {x.device}, {self.weight.device}")
++        if (self.kernel_size, self.stride, self.padding, self.dilation, self.groups,
++                self.padding_mode) != ((3, 3), (2, 2), (1, 1), (1, 1), 1, "zeros"):
++            raise RuntimeError("ASR patch encountered an unexpected convolution configuration")
++
++        # 窗口按 (核行, 核列, 输入通道) 排列，权重采用完全相同的顺序。
++        weight = self.weight.permute(0, 2, 3, 1).contiguous().reshape(self.out_channels, -1)
++        outputs = []
++        for part in x.split(4, dim=0):
++            padded = F.pad(part, (1, 1, 1, 1))
++            height = (part.shape[2] + 1) // 2
++            width = (part.shape[3] + 1) // 2
++            taps = []
++            for row in range(3):
++                for col in range(3):
++                    tap = padded[:, :, row:row + 2 * height:2, col:col + 2 * width:2]
++                    taps.append(tap.permute(0, 2, 3, 1))
++            windows = torch.cat(taps, dim=-1)
++            flat = windows.reshape(-1, weight.shape[1])
++            projected = F.linear(flat, weight, self.bias)
++            result = projected.reshape(part.shape[0], height, width, self.out_channels)
++            outputs.append(result.permute(0, 3, 1, 2).contiguous())
++
++        output = outputs[0] if len(outputs) == 1 else torch.cat(outputs, dim=0)
++        if not getattr(self, "_asr_logged", False):
++            print(f"[ASR-NPU] {self.in_channels}->{self.out_channels} "
++                  f"device={output.device} output={tuple(output.shape)}", flush=True)
++            self._asr_logged = True
++        return output
++
+ class Qwen3OmniMoeAudioEncoder(nn.Module):
+     """vLLM-native Qwen3-Omni Audio Encoder."""
+
+@@ -373,15 +407,15 @@
+         )
+
+         # Convolutional layers for mel-spectrogram processing
+-        self.conv2d1 = nn.Conv2d(1, config.downsample_hidden_size, 3, 2, padding=1)
+-        self.conv2d2 = nn.Conv2d(
++        self.conv2d1 = _ASRNPUConv2d(1, config.downsample_hidden_size, 3, 2, padding=1)
++        self.conv2d2 = _ASRNPUConv2d(
+             config.downsample_hidden_size,
+             config.downsample_hidden_size,
+             3,
+             2,
+             padding=1,
+         )
+-        self.conv2d3 = nn.Conv2d(
++        self.conv2d3 = _ASRNPUConv2d(
+             config.downsample_hidden_size,
+             config.downsample_hidden_size,
+             3,

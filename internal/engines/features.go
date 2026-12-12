@@ -106,6 +106,12 @@ func CommandFeatures(engine string, argv []string, valueFlags ...string) ([]Feat
 	if !known {
 		return nil, false
 	}
+	return ArgumentFeatures(engine, args, valueFlags...)
+}
+
+// ArgumentFeatures checks engine arguments already identified by the caller,
+// including those passed through a template's wrapper entrypoint.
+func ArgumentFeatures(engine string, args []string, valueFlags ...string) ([]Feature, bool) {
 	pp, dp := PipelineFlags(engine), DataParallelFlags(engine)
 	groups := [][]string{pp, dp, {"--nnodes"}, {"--node-rank", "--node_rank"}}
 	values := map[string]bool{"--model": true, "--model-path": true, "--served-model-name": true, "--tokenizer": true, "--disaggregation-mode": true, "--kv-transfer-config": true}

@@ -81,6 +81,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 			{Name: "reasoning_effort", Kind: "select", Options: []string{"low", "high"}, Default: "low", Required: true, Label: localization.Text{"en": "Reasoning", "zh-CN": "推理"}},
 			{Name: "reference", Kind: "image", Encoding: "data_url"},
 		},
+		RequiresInlineImage: true,
 	}
 	// A fixed-format completion model: its working prompt ends in a newline,
 	// which the round trip must keep.
@@ -121,19 +122,23 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		// -1 is "no limit", apart from 0 (the site default): the round trip
 		// must keep the sentinel.
 		CPULimitMillis: -1, MemoryLimitBytes: -1,
-		API: &inferencecatalog.APIContract{Operations: []inferenceapi.Operation{
-			{Type: inferenceapi.OperationChat},
-			{Type: inferenceapi.OperationImageEdit, MaxReferenceImages: 4},
-			{
-				Type: inferenceapi.OperationDecide,
-				Inputs: []inferenceapi.InputField{
-					{Name: "audios", Kind: "audio", Encoding: "data_url", Required: true, Multiple: true, MaxItems: 2, MaxBytes: 20971520, Formats: []inferenceapi.MediaFormat{{MIME: "audio/wav", Extensions: []string{".wav"}}}},
-					{Name: "audio_roles", Kind: "select", Multiple: true, MaxItems: 2, Options: []string{"input", "reference", "comparison"}, DefaultsByCount: [][]string{{"input"}, {"reference", "comparison"}}},
+		API: &inferencecatalog.APIContract{
+			Operations: []inferenceapi.Operation{
+				// A chat whose template reads fields of a content part: its example
+				// content is declared as one language-coded text part.
+				{Type: inferenceapi.OperationChat, ExampleContent: []inferenceapi.ExampleContentPart{{Type: "text", Text: "Hello", SourceLangCode: "en", TargetLangCode: "zh"}}},
+				{Type: inferenceapi.OperationImageEdit, MaxReferenceImages: 4},
+				{
+					Type: inferenceapi.OperationDecide,
+					Inputs: []inferenceapi.InputField{
+						{Name: "audios", Kind: "audio", Encoding: "data_url", Required: true, Multiple: true, MaxItems: 2, MaxBytes: 20971520, Formats: []inferenceapi.MediaFormat{{MIME: "audio/wav", Extensions: []string{".wav"}}}},
+						{Name: "audio_roles", Kind: "select", Multiple: true, MaxItems: 2, Options: []string{"input", "reference", "comparison"}, DefaultsByCount: [][]string{{"input"}, {"reference", "comparison"}}},
+					},
 				},
 			},
-		},
 			Metrics:      &inferenceapi.Metrics{Format: "json", Map: inferenceapi.MetricMap{"totals.output_tokens": {To: "generation_tokens_total"}}},
-			RequestStats: inferenceapi.MetricMap{"timings.prompt_ms": {To: "prefill_seconds", Scale: 0.001}}},
+			RequestStats: inferenceapi.MetricMap{"timings.prompt_ms": {To: "prefill_seconds", Scale: 0.001}},
+		},
 	}
 	// A callable spec with its own interface: routes and a probe that takes
 	// any answer (ADR 0139).
@@ -333,6 +338,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 		"tokenizer_ref: ms://Acme/Tokenizer@0123456789abcdef0123456789abcdef01234567",
 		"runtime_weight_bytes: 70000000000", "pd_mode: vllm-nixl", "shm_bytes: 429496729600", "memlock_unlimited: true", "start_timeout_sec: 5400", "docker_args:", "--cap-add=SYS_PTRACE", "cpu_limit_millis: 16000", "memory_limit_bytes: 549755813888", "cpu_limit_millis: -1", "memory_limit_bytes: -1", "kv_bytes_per_token:", "model_config:", "unsupported:",
 		"arch_id: sm_90", "readme_zh_cn: README.zh-CN.md", "resolver: |", "pre_start_script: |", "request_defaults:", "format: json",
+		"requires_inline_image: true", "example_content:", "source_lang_code: en", "target_lang_code: zh",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("editor YAML lacks %q:\n%s", want, text)

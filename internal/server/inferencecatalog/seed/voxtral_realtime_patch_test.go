@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,7 +22,7 @@ import (
 // final-only input_audio_buffer.commit never starts generation so no
 // transcription.done is ever sent, and connection/stream teardown cancels
 // tasks without awaiting them. The fixtures under testdata/voxtral-realtime
-// are the verbatim upstream sources of the two supported vLLM releases
+// are the verbatim upstream sources of the three supported vLLM releases
 // (Apache-2.0, see LICENSE.txt there); their SHA-256 digests are pinned by
 // the patch script itself, which refuses anything else.
 //
@@ -38,7 +39,7 @@ const (
 	voxtralHarness         = "testdata/voxtral-realtime/harness.py"
 )
 
-var voxtralFixtureVersions = []string{"v0.23.0", "v0.30.0"}
+var voxtralFixtureVersions = []string{"v0.23.0", "v0.30.0", "v0.34.0"}
 
 // pristineDefects pins the defect each scenario must report against the
 // unpatched upstream fixtures. A scenario missing here must pass on pristine
@@ -56,6 +57,26 @@ var pristineDefects = map[string]string{
 	"stream/stream-flush-tail":                    "tail-frame-dropped",
 	"stream/stream-empty-commit":                  "missing-final-frame",
 	"stream/stream-cancel-mid-frame":              "cleanup-does-not-await-tasks",
+}
+
+// fixedUpstream lists, per fixture version, the scenarios of pristineDefects
+// that upstream has repaired itself: they must pass on the pristine sources,
+// and the patch must leave that part of the source alone. v0.34.0 connection
+// cleanup aborts the engine request and awaits the cancelled generation task.
+var fixedUpstream = map[string]map[string]bool{
+	"v0.34.0": {
+		"connection/peer-disconnect-mid-generation":   true,
+		"connection/cancel-connection-mid-generation": true,
+	},
+}
+
+// expectedPristineDefect returns the defect a scenario must report on the
+// unpatched sources of one version, "" when it must pass.
+func expectedPristineDefect(version, scenario string) string {
+	if fixedUpstream[version][scenario] {
+		return ""
+	}
+	return pristineDefects[scenario]
 }
 
 func voxtralPython(t *testing.T) string {
@@ -127,14 +148,14 @@ func TestVoxtralRealtimeUpstreamFixturesExhibitReportedDefects(t *testing.T) {
 				voxtralFixtureFile(version, voxtralModelFile),
 				voxtralFixtureFile(version, voxtralConnectionFile))
 			for name, defect := range outcomes {
-				expected, vulnerable := pristineDefects[name]
+				expected := expectedPristineDefect(version, name)
 				switch {
-				case vulnerable && defect == "":
+				case expected != "" && defect == "":
 					t.Errorf("%s %s: scenario unexpectedly passes on pristine upstream code; fixtures may no longer be the vulnerable sources", version, name)
-				case vulnerable && defect != expected:
+				case expected != "" && defect != expected:
 					t.Errorf("%s %s: pristine defect is %q, want %q", version, name, defect, expected)
-				case !vulnerable && defect != "":
-					t.Errorf("%s %s: guard scenario fails on pristine upstream code: %q", version, name, defect)
+				case expected == "" && defect != "":
+					t.Errorf("%s %s: scenario fails on pristine upstream code that should already handle it: %q", version, name, defect)
 				}
 			}
 			for name := range pristineDefects {
@@ -209,7 +230,7 @@ func runVoxtralPatcher(t *testing.T, python, script, root string) (string, error
 }
 
 // TestVoxtralRealtimePatchRepairsDefects applies the shipped catalog patch to
-// both supported upstream releases and asserts every defect scenario passes,
+// every supported upstream release and asserts every defect scenario passes,
 // the patch is idempotent across container restarts, and tampered sources are
 // refused instead of silently half-patched.
 func TestVoxtralRealtimePatchRepairsDefects(t *testing.T) {
@@ -274,6 +295,17 @@ func TestVoxtralRealtimePatchRepairsDefects(t *testing.T) {
 	}
 }
 
+// voxtralImageVLLMVersion reads the vLLM release out of a runner image tag
+// such as cuda13.0-vllm0.34.0-r1, as "v0.34.0"; "" when the tag names none.
+func voxtralImageVLLMVersion(image string) string {
+	_, rest, found := strings.Cut(image, "-vllm")
+	if !found {
+		return ""
+	}
+	version, _, _ := strings.Cut(rest, "-")
+	return "v" + version
+}
+
 // TestVoxtralRealtimeSpecShipsPatch wires the fix into the product: the
 // upstream-based vLLM spec must mount the patch asset and run it before the
 // engine starts, so deployments get the corrected realtime endpoint without
@@ -314,6 +346,13 @@ func TestVoxtralRealtimeSpecShipsPatch(t *testing.T) {
 				}
 				if spec.Assets[0].SHA256 != assetDigest {
 					t.Errorf("spec %s asset sha256 %s does not match embedded file %s", spec.Name, spec.Assets[0].SHA256, assetDigest)
+				}
+				// The patch refuses any vLLM sources it is not pinned to, so
+				// the spec's image must carry a release the patch is proven on
+				// above: moving the image without re-pinning the patch is a
+				// container start failure.
+				if version := voxtralImageVLLMVersion(spec.Image); !slices.Contains(voxtralFixtureVersions, version) {
+					t.Errorf("spec %s image %s carries vLLM %q, which the realtime patch is not pinned to (pinned: %v)", spec.Name, spec.Image, version, voxtralFixtureVersions)
 				}
 			case "bf16-vllm-ppu-2769294d":
 				if len(spec.Assets) != 0 {

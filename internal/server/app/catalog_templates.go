@@ -170,7 +170,7 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 	} else if err := loadTemplateModel(st, model, instance, &in); err != nil {
 		return templateSource{}, err
 	}
-	if err := verifyTemplateLaunch(dep, instance, node, model, selection, planning.SiteResourceDefault(st.ContainerResourcePolicy()), &in); err != nil {
+	if err := verifyTemplateLaunch(st, dep, instance, node, model, selection, planning.SiteResourceDefault(st.ContainerResourcePolicy()), &in); err != nil {
 		return templateSource{}, err
 	}
 	// The running instance owns its executable API contract too. The model's

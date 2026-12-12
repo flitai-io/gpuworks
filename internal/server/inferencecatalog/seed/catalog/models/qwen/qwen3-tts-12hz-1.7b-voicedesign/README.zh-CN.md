@@ -1,8 +1,12 @@
 # Qwen3-TTS-12Hz-1.7B-VoiceDesign
 
+Ampere 及以上 NVIDIA 档使用 `cuda13.0-vllm-omni0.34.0-r1`。单卡启动时，GPUWorks 省略顶层 `--tensor-parallel-size`。此档的两个阶段都会接收顶层 `--enable-sleep-mode`。GPUWorks 在启动前拒绝开启可休眠部署或显式启用该参数。
+
+**0.34 单卡实测**　节点 `ubuntu-159`，GPU 2，实例 `3ed37afff2c8`，镜像 ID 前缀 `sha256:23f21dbe`。手动启动命令保留 `--omni` 并省略顶层 `--tensor-parallel-size 1`，实例进入「运行中」。
+
 ## GPUWorks 实测性能
 
-### Ampere 及以上 · BF16（`bf16-voicedesign-1-7b-vllm-nvidia-general`） · GeForce RTX 3090 × 1（24.0 GiB/卡）
+### Ampere 及以上 · BF16（`bf16-voicedesign-1-7b-vllm-nvidia-general`） · GeForce RTX 3090 × 1（24.0 GiB/卡） · 性能实测镜像 0.30.0-r4
 
 测量记录日期 2026-12-07（UTC+8）。引擎 `vllm`（镜像版本标注 `0.30.0`），镜像 `gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4`，运行时镜像 ID `sha256:1228e9bd87fee116a6151708b7f464e9a366050a40e130362a6a89d93478ef52`。部署并行度为 `TP=1`。
 

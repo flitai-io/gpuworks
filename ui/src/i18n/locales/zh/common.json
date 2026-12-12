@@ -439,6 +439,7 @@
     "PRIORITY_CLASS_IN_USE": "这个优先级是默认优先级，或者有 API 令牌绑定了它，或者有未结束的批处理或评测在使用它；请先改用其他优先级，或等它们结束。",
     "PRIORITY_CLASS_NOT_FOUND": "没有这个优先级。",
     "PRIORITY_POLICY_INVALID": "不认识的优先级策略 {{policy}}。",
+    "VLLM_OMNI_GLOBAL_SLEEP_UNSUPPORTED": "使用 vLLM-Omni 0.34 及以上版本时，请关闭可休眠部署并移除顶层 --enable-sleep-mode 参数。",
     "SLEEP_ENGINE_UNSUPPORTED": "{{engine}} 引擎不支持休眠模式。",
     "SLEEP_INVALID_LEVEL": "休眠级别只能是 1（快速）或 2（深度）；{{level}} 不是有效级别。",
     "SLEEP_INVALID_MODE": "休眠方式只能是 wait（等待完成）或 abort（立即中止）；{{mode}} 无效。",

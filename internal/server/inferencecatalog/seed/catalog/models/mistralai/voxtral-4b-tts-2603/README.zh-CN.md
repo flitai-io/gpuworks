@@ -1,5 +1,7 @@
 # Voxtral-4B-TTS-2603
 
+Ampere 及以上 NVIDIA 档使用 `cuda13.0-vllm-omni0.34.0-r1`。单卡启动时，GPUWorks 省略顶层 `--tensor-parallel-size`。真机实例 `mistralai/Voxtral-4B-TTS-2603-wd6y` 已用上述镜像启动（镜像 ID 前缀 `sha256:23f21dbe`）。维护者已确认此档通过 0.34 真机验证。此档的两个阶段都会接收顶层 `--enable-sleep-mode`。GPUWorks 在启动前拒绝开启可休眠部署或显式启用该参数。
+
 ## GPUWorks 实测性能
 
 ### PPU · BF16（`bf16-vllm-ppu-b81be46c`） · PPU-ZW810E × 1（96.0 GiB/卡）

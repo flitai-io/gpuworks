@@ -15,6 +15,19 @@ specs:
   display_name_en: PPU · BF16
   scenario: balanced
   engine: vllm
+  # Physical PPU verification of the default 0.23 image and the SWR 0.34 image:
+  # - On hggc13.0-vllm0.23.0-r2 (vLLM 0.23.0), even with
+  #   --chat-template-content-format openai, _parse_chat_message_content_part
+  #   in vllm/entrypoints/chat_utils.py returns {"type": "text", "text": ...}
+  #   and drops source_lang_code / target_lang_code, so the declared example
+  #   still fails with HTTP 400 "'dict object' has no attribute ''".
+  # - On swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1
+  #   with the same weights and --chat-template-content-format openai, the
+  #   declared language-coded example returns HTTP 200 SSE ("你好。") while a
+  #   plain-string message returns HTTP 400.
+  # Deployments can select the SWR 0.34 image now. The built-in profile defaults
+  # to 0.23. The maintainers plan to change the default to 0.34 after publishing
+  # the image in a second public registry and listing it in build/runner-images/matrix.yaml.
   image: gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2
   weights:
     quantization: bf16
@@ -27,10 +40,10 @@ specs:
         revision: 749380b7771ca7417933a6dd8fa3d3b54c673180
   weight_bytes: 54864980440
   gpus: {vendor: ppu, name: '(?:PPU[ _-]?(?:ZW810E|M890)|Beethoven)'}
-  args: [--trust-remote-code, --skip-mm-profiling]
+  args: [--trust-remote-code, --skip-mm-profiling, --chat-template-content-format, openai]
   api:
     health_endpoint: /health
-    operations: [{type: openai.chat, endpoint: /v1/chat/completions, mode: stream}]
+    operations: [{type: openai.chat, endpoint: /v1/chat/completions, mode: stream, example_content: [{type: text, source_lang_code: en, target_lang_code: zh, text: Hello}]}]
 - name: bf16-default-vllm-nvidia-general
   display_name_zh_cn: Ampere 及以上 · BF16 (Google)
   display_name_en: Ampere+ · BF16 (Google)
@@ -59,6 +72,11 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+      example_content:
+      - type: text
+        source_lang_code: en
+        target_lang_code: zh
+        text: Hello
 - name: bf16-vllm-optimized-vllm-nvidia-general
   display_name_zh_cn: Ampere 及以上 · BF16 (Infomaniak)
   display_name_en: Ampere+ · BF16 (Infomaniak)
@@ -87,4 +105,9 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+      example_content:
+      - type: text
+        source_lang_code: en
+        target_lang_code: zh
+        text: Hello
 input_modalities: [text, image]

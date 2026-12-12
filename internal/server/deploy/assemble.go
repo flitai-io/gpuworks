@@ -188,6 +188,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	}
 	var allocatorRewrite ascendAllocatorRewrite
 	if input.Engine.Name() == EngineVLLM {
+		params.omitDefaultTP = command.InterpretEngineDialect && strings.TrimSpace(overrides.CmdDisplay) == "" && vllmOmniUsesStageTP(input.Image, params)
 		if allocatorRewrite, err = prepareVLLMSleepable(&params); err != nil {
 			return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 		}
@@ -376,6 +377,9 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	// The engine's last word over the fully merged launch, before the merged
 	// result is validated.
 	launch = hooks(input.Engine).FinalizeLaunch(launch)
+	if err := validateOmniSleep(input, launch); err != nil {
+		return ResolvedLaunch{}, nil, err
+	}
 	compat := ascendRuntimeCompatFor(input.Engine.Name(), input.Image, params.RuntimeDriver, launch.Env)
 	preCompatScript := launch.PreStartScript
 	launch.PreStartScript = appendAscendRuntimeCompatibilityScript(compat, launch.PreStartScript)

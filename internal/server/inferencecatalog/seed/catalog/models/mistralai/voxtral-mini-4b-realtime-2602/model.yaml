@@ -15,7 +15,7 @@ specs:
   display_name_en: Ampere+ · BF16
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1
   weights:
     quantization: bf16
     sources:
@@ -36,17 +36,18 @@ specs:
     VLLM_DISABLE_COMPILE_CACHE: '1'
   # The upstream realtime endpoint drops the tail of any utterance that ends
   # without trailing silence, never starts generation for a final-only commit
-  # (so no transcription.done is sent) and cancels its generation/feeder tasks
-  # without awaiting them. This pre-start patch repairs the installed vLLM in
-  # place; it is digest-pinned to the vLLM v0.23.0 and v0.30.0 sources, the
+  # (so no transcription.done is sent) and cancels its feeder tasks without
+  # awaiting them; before v0.34.0 it also cancels the generation task without
+  # awaiting it. This pre-start patch repairs the installed vLLM in place; it
+  # is digest-pinned to the vLLM v0.23.0, v0.30.0 and v0.34.0 sources, the
   # only supported releases, and fails the container start loudly on any other
-  # content instead of half-patching. The runner image tags pin those two vLLM
-  # releases, so any image revision that changes the vLLM sources is a hard
+  # content instead of half-patching. The runner image tags pin the vLLM
+  # release, so an image whose vLLM sources differ from those three is a hard
   # start failure by design until the patch is re-pinned to the new sources.
   assets:
   - file: assets/voxtral-realtime-patch.tar.gz
-    sha256: a178cfd0b7a0749addaeb214ff0ed5e693bcdd25e1b35f99bb23d75b2045899f
-    size_bytes: 3208
+    sha256: 8fd3b1449554831fffd62eea8815e17bdcfecc81dabdb8f06302933a3117a165
+    size_bytes: 3650
     unpack_to: /opt/gpuworks/voxtral-realtime-patch
   pre_start_script: python3 /opt/gpuworks/voxtral-realtime-patch/voxtral_realtime_patch.py
   api:
