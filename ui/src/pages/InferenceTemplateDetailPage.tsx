@@ -20,6 +20,8 @@ import { Badge } from "../components/ui/badge";
 import { Tooltip } from "../components/ui/tooltip";
 import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
 import { Button } from "../components/ui/button";
+import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui/dropdown";
+import { MenuItem } from "../components/ui/menu-item";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { Result } from "../ui-kit/Result";
 import { confirm, message } from "../ui-kit/feedback";
@@ -165,10 +167,10 @@ export default function InferenceTemplateDetailPage() {
     finally { if (request === previewRequest.current) setPreviewLoading(false); }
   };
 
-  const clone = async () => {
+  const clone = async (spec?: InferenceSpec) => {
     if (!model) return;
     try {
-      const copy = await api.cloneInferenceTemplate(model.model_id);
+      const copy = await api.cloneInferenceTemplate(model.model_id, undefined, undefined, spec);
       const next = new URLSearchParams({ edit: "1" });
       if (search.get("from")) next.set("from", search.get("from")!);
       navigate(`/inference-templates/${copy.model_id}?${next}`);
@@ -268,7 +270,14 @@ export default function InferenceTemplateDetailPage() {
     <PageHeader title={model.display_title || model.model_id} description={compactModelMetadata(model)} parents={[<Link key="list" to={listURL}>{t("breadcrumb.templates")}</Link>]} extra={<div className="flex flex-wrap items-center gap-2">
       <Button variant="secondary" leadingIcon={Back} onClick={() => navigate(listURL)}>{t("detail.back")}</Button>
       {model.can_export && <TemplateExportButton model={model} />}
-      <Button variant="secondary" leadingIcon={ConsoleIcon.copy} onClick={() => void clone()}>{t("detail.clone")}</Button>
+      {model.export_single_only ? <DropdownMenu>
+        <DropdownTrigger render={<Button variant="secondary" leadingIcon={ConsoleIcon.copy} trailingIcon={ConsoleIcon.chevronDown}>{t("detail.clone")}</Button>} />
+        <DropdownContent align="end">
+          {model.specs.map((item, index) => <MenuItem key={item.id} index={index}
+            label={[t(item.source === "user" ? "flat.userSource" : "flat.builtInSource"), item.name, item.catalog_channel, item.catalog_version].filter(Boolean).join(" · ")}
+            onSelect={() => void clone(item)} />)}
+        </DropdownContent>
+      </DropdownMenu> : <Button variant="secondary" leadingIcon={ConsoleIcon.copy} onClick={() => void clone()}>{t("detail.clone")}</Button>}
       {model.specs.some((spec) => spec.source === "user") && <Button variant="secondary" leadingIcon={ConsoleIcon.edit} onClick={() => setEditing(true)}>{t("flat.edit")}</Button>}
       {model.can_delete && (
         <Button variant="tertiary" className="text-fg-danger" leadingIcon={ConsoleIcon.delete} onClick={() => confirmTemplateDeletion(model)}>

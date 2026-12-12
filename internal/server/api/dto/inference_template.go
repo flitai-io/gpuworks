@@ -326,10 +326,12 @@ type TemplateDownload struct {
 	URLs    []string `json:"urls"`
 }
 
+type OnlineTemplateList = List[OnlineTemplateSpec]
+
 // OnlineTemplates lists the compatible specs in the signed publication.
 type OnlineTemplates struct {
 	Channel string `json:"channel"`
-	List[OnlineTemplateSpec]
+	OnlineTemplateList
 	CanImport     bool   `json:"can_import"`
 	Version       string `json:"version"`
 	PackageDigest string `json:"package_digest"`

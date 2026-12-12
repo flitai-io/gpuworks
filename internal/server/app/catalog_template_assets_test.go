@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"io/fs"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -40,7 +44,8 @@ func TestCatalogTemplateIncludesPinnedAsset(t *testing.T) {
 		ModelID: modelID, PackageDigest: digest, File: filename, UnpackTo: ref.UnpackTo, SHA256: ref.SHA256, SizeBytes: int64(len(data)),
 	}}})
 	f.persistRuntimeLaunch(t)
-	exporter := catalogTemplates{store: f.st, packages: storage, probe: func(_ context.Context, _ uint, instance, _ string, _ map[string]any) templateexport.ProbeReply {
+	var log bytes.Buffer
+	exporter := catalogTemplates{store: f.st, packages: storage, log: slog.New(slog.NewTextHandler(&log, nil)), probe: func(_ context.Context, _ uint, instance, _ string, _ map[string]any) templateexport.ProbeReply {
 		return templateexport.ProbeReply{HTTPStatus: 200, InstanceUUID: instance}
 	}}
 	out, err := exporter.Export(context.Background(), f.deployment.ID, nil)
@@ -56,8 +61,28 @@ func TestCatalogTemplateIncludesPinnedAsset(t *testing.T) {
 	if !bytes.Equal(got, data) || spec.Name != out.SpecName || len(spec.Assets) != 1 || spec.Assets[0].SHA256 != ref.SHA256 || spec.Assets[0].UnpackTo != ref.UnpackTo {
 		t.Fatal("reimport changed the launch asset")
 	}
-	mustCreateRow(t, storage.Remove(digest))
-	if _, err := exporter.Export(context.Background(), f.deployment.ID, nil); err == nil {
-		t.Fatal("missing original files produced a broken export")
+	// A broken asset must be diagnosable on the server without exposing
+	// storage paths or file contents to a deployment reader.
+	assertFailure := func(stage string, err error) {
+		t.Helper()
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != templateexport.ErrorUnavailable || product.Params()["reason"] != templateexport.ReasonTemplateAssets || len(product.Params()) != 1 {
+			t.Fatalf("unexpected public failure %v", err)
+		}
+		for _, want := range []string{"stage=" + stage, fmt.Sprintf("deployment_id=%d", f.deployment.ID), filename, "error="} {
+			if !strings.Contains(log.String(), want) {
+				t.Errorf("missing %s from %s", want, log.String())
+			}
+		}
+		if strings.Contains(log.String(), string(data)) || strings.Contains(product.Error(), filename) {
+			t.Fatal("leaked internal file data")
+		}
+		log.Reset()
 	}
+	model.Specs[0].Assets[0].SHA256 = strings.Repeat("0", 64)
+	_, err = exporter.templatePackage(context.Background(), f.deployment.ID, model, []proto.RuntimeAsset{{ModelID: modelID, PackageDigest: digest, File: filename}})
+	assertFailure("archive", err)
+	mustCreateRow(t, storage.Remove(digest))
+	_, err = exporter.Export(context.Background(), f.deployment.ID, nil)
+	assertFailure("read", err)
 }

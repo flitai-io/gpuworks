@@ -965,6 +965,27 @@ test("whole-template deletion is hidden unless the detail response grants it", a
   }
 });
 
+test("clone requires the chosen source when two installed specs share a name", async () => {
+  const local = { ...h100Spec, id: 3, source: "user", catalog_channel: "nightly", catalog_version: "v2" };
+  const mixed = { ...upstreamModel, export_single_only: true, specs: [h100Spec, local] };
+  const copy = { ...upstreamModel, source: "user", model_id: "deepseek-ai/model-copy", specs: [local] };
+  api.inferenceTemplate = (async (id) => (id === copy.model_id ? copy : mixed)) as never;
+  api.detectedInferenceTemplateChips = (async () => list([])) as never;
+  const calls: unknown[][] = [];
+  api.cloneInferenceTemplate = async (id, _name, _title, spec) => {
+    calls.push([id, spec?.name, spec?.source]);
+    return copy as never;
+  };
+  renderCatalogFlow("/inference-templates/deepseek-ai/model");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Clone" }));
+  assert.equal(calls.length, 0);
+  assert.equal((await screen.findAllByRole("menuitem", { name: /Built-in.*h100-fp8/ })).length, 1);
+  await user.click(await screen.findByRole("menuitem", { name: /User.*h100-fp8.*nightly/ }));
+  await screen.findByRole("textbox", { name: "Edit flat YAML" });
+  assert.deepEqual(calls, [[upstreamModel.model_id, "h100-fp8", "user"]]);
+});
+
 test("clone opens the editor without a remount via edit=1", async () => {
   const copy = { ...upstreamModel, source: "user", model_id: "deepseek-ai/model-copy", specs: [{ ...h100Spec, source: "user" }] };
   api.inferenceTemplate = (async (id) => (id === copy.model_id ? copy : upstreamModel)) as never;

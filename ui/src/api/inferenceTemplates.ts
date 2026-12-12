@@ -97,7 +97,7 @@ export interface InferenceSpec {
   pd_mode?: string;
   /** The layout a PD-only spec is written for, by role; only with pd_mode. */
   pd_policy?: { fallback?: string; kv_load_failure?: string };
-  multi_node?: { nodes: number; tp: number; pp?: number; replicas?: number };
+  multi_node?: { nodes: number; tp: number; pp: number; replicas: number };
   pd_roles?: Partial<Record<PdRoleName, InferencePdRoleShape>>;
   /** The shell script a deployment of the spec runs as its manual command. */
   manual_command?: string;

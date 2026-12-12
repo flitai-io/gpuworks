@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"path"
 	"reflect"
 	"slices"
@@ -30,6 +31,7 @@ type catalogTemplates struct {
 	probe templateexport.Prober
 
 	packages *packages.Store
+	log      *slog.Logger
 }
 
 func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
@@ -80,7 +82,7 @@ func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, include
 	}
 	result := catalogTemplateDTO(out)
 	if len(source.input.RuntimeAssets) > 0 {
-		result.Package, err = c.templatePackage(out.Model, source.input.RuntimeAssets)
+		result.Package, err = c.templatePackage(ctx, deploymentID, out.Model, source.input.RuntimeAssets)
 		if err != nil {
 			return dto.CatalogTemplateExport{}, err
 		}
@@ -90,21 +92,30 @@ func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, include
 
 // Read from the deployment's pinned package even if a later catalog update
 // changed or removed the original spec. BuildPackageArchive checks each hash.
-func (c catalogTemplates) templatePackage(model inferencecatalog.InferenceModel, assets []proto.RuntimeAsset) ([]byte, error) {
-	if c.packages == nil {
+func (c catalogTemplates) templatePackage(ctx context.Context, deploymentID uint, model inferencecatalog.InferenceModel, assets []proto.RuntimeAsset) ([]byte, error) {
+	// Keep local paths and the underlying storage error out of the user response.
+	fail := func(stage string, err error, details ...any) ([]byte, error) {
+		log := c.log
+		if log == nil {
+			log = slog.Default()
+		}
+		log.With("deployment_id", deploymentID, "model_id", model.ModelID, "stage", stage, "error", err).WarnContext(ctx, "Cannot export deployment attachments", details...)
 		return nil, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
+	}
+	if c.packages == nil {
+		return fail("storage", fmt.Errorf("catalog package store unavailable"))
 	}
 	files := make(map[string][]byte, len(assets))
 	for _, ref := range assets {
 		data, err := c.packages.ReadAsset(ref.PackageDigest, ref.ModelID, ref.File)
 		if err != nil {
-			return nil, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
+			return fail("read", err, "asset", ref.File, "package", ref.PackageDigest[:min(12, len(ref.PackageDigest))])
 		}
 		files[path.Join("models", model.ModelID, ref.File)] = data
 	}
 	archive, err := inferencecatalog.BuildPackageArchive(inferencecatalog.FlatCatalog{Models: []inferencecatalog.InferenceModel{model}}, files)
 	if err != nil {
-		return nil, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
+		return fail("archive", err)
 	}
 	return archive, nil
 }

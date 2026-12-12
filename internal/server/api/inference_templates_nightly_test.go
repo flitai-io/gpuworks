@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/distribution"
@@ -128,6 +130,46 @@ func TestNightlyConcurrentSpecImportsKeepBothPackages(t *testing.T) {
 	if added != 2 {
 		t.Fatalf("imported %d specs", added)
 	}
+	// Use the same whole-model round trip as the YAML editor.
+	doc := run.do("GET", "/api/v1/inference-templates/yaml?model_id="+modelID+"&spec_source=user", nil)
+	if doc.Code != 200 {
+		t.Fatalf("yaml: %d", doc.Code)
+	}
+	catalog, err := inferencecatalog.DecodeYAML(doc.Body.Bytes())
+	if err != nil || len(catalog.Models) != 1 || len(catalog.Models[0].Specs) != 2 {
+		t.Fatalf("editor model: %v", err)
+	}
+	changed := &catalog.Models[0].Specs[1]
+	changed.Image = "runner:edited"
+	edited, err := yaml.Marshal(catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := run.do("POST", "/api/v1/inference-templates/import?overwrite=true", edited)
+	if saved.Code != 200 {
+		t.Fatalf("save: %d %s", saved.Code, saved.Body)
+	}
+	reloaded, err := run.store.InferenceModelByModelID(modelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, before := range after.Specs {
+		if before.Source != "user" {
+			continue
+		}
+		i := slices.IndexFunc(reloaded.Specs, func(s store.InferenceSpecRow) bool { return s.ID == before.ID })
+		if i < 0 {
+			t.Fatalf("lost user spec %s", before.Name)
+		}
+		got := reloaded.Specs[i]
+		if got.Name == changed.Name {
+			if got.Image != changed.Image || got.CatalogChannel != "" || got.CatalogVersion != "" || got.LegacyNightlyVersion() != "" {
+				t.Error("edited spec still claims its original publication")
+			}
+		} else if got.CatalogChannel != "nightly" || got.CatalogVersion != before.CatalogVersion || got.PackageDigest != before.PackageDigest {
+			t.Errorf("lost origin for untouched spec %s", got.Name)
+		}
+	}
 }
 
 // Two signed channels deliberately publish identical bytes. Even then a
@@ -209,6 +251,28 @@ func TestTemplateChannelsPreviewImportAndExport(t *testing.T) {
 	snapshot := deployment.SpecCatalogSelection(stored, &stored.Specs[user], &store.Model{})
 	if snapshot.CatalogChannel != "release" || snapshot.CatalogVersion != list.Version || snapshot.NightlyVersion != "" || run.upstreamDigest() != run.embedded {
 		t.Fatal("incorrect deployment provenance or official catalog changed")
+	}
+	clone := func(fields string) int {
+		return run.do("POST", base+"clone", []byte(`{"source_model_id":"`+modelID+`"`+fields+`}`)).Code
+	}
+	if status := clone(""); status != 409 {
+		t.Fatalf("ambiguous clone: %d", status)
+	}
+	if status := clone(`,"spec_name":"` + spec + `"`); status != 400 {
+		t.Fatalf("partial selection: %d", status)
+	}
+	if status := clone(`,"spec_source":"user","spec_name":"absent"`); status != 404 {
+		t.Fatalf("missing spec: %d", status)
+	}
+	for _, source := range []string{"user", "upstream"} {
+		copyID := "acme/copy-" + source
+		if status := clone(`,"model_id":"` + copyID + `","spec_source":"` + source + `","spec_name":"` + spec + `"`); status != 201 {
+			t.Fatalf("clone %s: %d", source, status)
+		}
+		copied, err := run.store.InferenceModelByModelID(copyID)
+		if err != nil || len(copied.Specs) != 1 || copied.Specs[0].Name != spec || copied.Specs[0].Source != "user" || copied.Specs[0].CatalogChannel != "" {
+			t.Fatalf("bad clone: %v", err)
+		}
 	}
 	export := base + "export?model_id=" + url.QueryEscape(modelID)
 	if got := run.do("GET", export, nil); got.Code != 409 {

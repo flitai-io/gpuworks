@@ -937,7 +937,7 @@ For the format and import rules, see [Image Catalog and Inference Image Families
 | GET | `/api/v1/inference-templates/model/*` | Get template details by model path. `can_delete` indicates whether the caller may request whole-template deletion. References are checked at deletion time. | JWT |
 | GET | `/api/v1/inference-templates/yaml?model_id=…` | Get flat YAML for the template editor: the server writes it using the same catalog types as import. Add `spec_source=user` (or `upstream`) to retain only specs from that source; `readme_*` fields are written only when all specs are listed or the template itself belongs to the user. Saving it unchanged (`import?overwrite=true`) preserves all fields | JWT |
 | GET | `/api/v1/inference-templates/schema` | Get the dictionary for the flat YAML editor: field completion, hover descriptions, and constraints for initial client-side validation (authoritative validation still occurs at import); optional `spec.gpus.arch_id` must be nonblank and matches the reported architecture ID exactly, ignoring case (missing IDs do not match) | JWT |
-| POST | `/api/v1/inference-templates/clone` | Clone a template into an editable user spec | JWT(admin) |
+| POST | `/api/v1/inference-templates/clone` | Clone the template at `source_model_id` into editable user specs. Supply both `spec_source` and `spec_name` to copy a single spec. When built-in and user specs share a name, omitting the selection returns 409 | JWT(admin) |
 | POST | `/api/v1/inference-templates/evaluate` | Check flat YAML or a catalog package without writing data; accepts the same request as `import` and supports `?overwrite=true`. Returns 200 `{valid, errors, warnings}`; for check scope and results, see [Pre-Import Checks](#导入前检查) | JWT(admin) |
 | POST | `/api/v1/inference-templates/import` | Import a template/catalog package; returns `{models, package_digest}` on success, with an additional `warnings` field when warnings exist (same as `evaluate`; the field is absent when there are no warnings) | JWT(admin) |
 | GET | `/api/v1/inference-templates/nightly` | List the specs this server can read in the signed nightly catalog, its version and package digest, and whether the caller may import. | JWT |
@@ -3338,7 +3338,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 10c8dd8c52b5b561fc8ca9159fd583c4df1937dd32fac9ddd20d5a91a863d2ed ### Catalog Import Results -->
 
-<!-- translation-source-sha256: 39cc33841c6754d8ec0acaad1b6086b91c60951109603343c5b823516e83fe48 ## Inference Templates (Inference Catalog/Templates) -->
+<!-- translation-source-sha256: 0980fc55db05c4db4de55fb7d4c20b11c0a834a798e0122a4cba147eb5d354d0 ## Inference Templates (Inference Catalog/Templates) -->
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 

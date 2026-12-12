@@ -1,5 +1,5 @@
 import { Button, Typography, message } from "antd";
-import type { InferenceTemplate } from "../../api";
+import type { InferenceSpec, InferenceTemplate } from "../../api";
 import { api } from "../../api";
 import { useTranslation } from "react-i18next";
 
@@ -8,12 +8,14 @@ import { useTranslation } from "react-i18next";
 // button for "Review changes", which waits for there to be changes to review.
 export default function DeploySubmitBar({
   selectedTemplate,
+  selectedSpec,
   submit,
   submitting,
   disabled,
   edit,
 }: {
   selectedTemplate?: InferenceTemplate;
+  selectedSpec?: InferenceSpec;
   submit: () => void;
   submitting: boolean;
   disabled: boolean;
@@ -23,7 +25,8 @@ export default function DeploySubmitBar({
   const clone = async () => {
     if (!selectedTemplate) return;
     try {
-      await api.cloneInferenceTemplate(selectedTemplate.model_id);
+      const spec = selectedTemplate.export_single_only ? selectedSpec : undefined;
+      await api.cloneInferenceTemplate(selectedTemplate.model_id, undefined, undefined, spec);
       message.success(t("template.cloneSuccess"));
     } catch (e) {
       message.error(
@@ -39,7 +42,7 @@ export default function DeploySubmitBar({
         </Typography.Text>
       )}
       {selectedTemplate && !edit && (
-        <Button onClick={clone}>{t("template.clone")}</Button>
+        <Button disabled={selectedTemplate.export_single_only && !selectedSpec} onClick={clone}>{t("template.clone")}</Button>
       )}
       <Button
         type="primary"

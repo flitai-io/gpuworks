@@ -146,7 +146,7 @@ func (a *apiHandlers) listOnlineTemplates(w http.ResponseWriter, r *http.Request
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, dto.OnlineTemplates{
-		Channel: templateChannel(r), List: dto.NewList(items), CanImport: canRequest(r, auth.ActionTemplatesManage), Version: publication.Version, PackageDigest: publication.PackageDigest,
+		Channel: templateChannel(r), OnlineTemplateList: dto.NewList(items), CanImport: canRequest(r, auth.ActionTemplatesManage), Version: publication.Version, PackageDigest: publication.PackageDigest,
 	})
 }
 

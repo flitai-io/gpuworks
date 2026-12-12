@@ -29,20 +29,8 @@ func (a *apiHandlers) exportTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	source, name := q.Get("spec_source"), q.Get("spec_name")
-	if (source != "" && source != "user" && source != "upstream") || (source == "") != (name == "") {
-		writeProductError(w, http.StatusBadRequest, ErrorTemplateExportSelection, "choose a spec and its source together", nil)
-		return
-	}
-	archive, err := a.exportTemplateArchive(modelID, source, name)
-	if err != nil {
-		switch {
-		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrInferenceSpecNotFound):
-			writeErr(w, http.StatusNotFound, err)
-		case errors.Is(err, store.ErrInferenceCatalogConflict):
-			writeProductError(w, http.StatusConflict, ErrorTemplateExportSelection, "select one spec when built-in and user specs share a name", nil)
-		default:
-			writeErr(w, http.StatusBadRequest, catalogInvalid(err))
-		}
+	archive, ok := a.exportTemplateArchive(w, modelID, source, name)
+	if !ok {
 		return
 	}
 	filename := modelID
@@ -57,25 +45,53 @@ func (a *apiHandlers) exportTemplate(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(archive)
 }
 
-func (a *apiHandlers) exportTemplateArchive(modelID, source, name string) ([]byte, error) {
+func (a *apiHandlers) exportTemplateArchive(w http.ResponseWriter, modelID, source, name string) ([]byte, bool) {
 	// Hold a consistent view of spec rows and their packages while collecting
 	// files. A concurrent import may otherwise retire the old package.
 	a.catalogWrite.Lock()
 	defer a.catalogWrite.Unlock()
 	row, err := a.d.Store.InferenceModelByModelID(modelID)
 	if err != nil {
-		return nil, err
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeErr(w, status, err)
+		return nil, false
+	}
+	if !selectPortableSpecs(w, row, source, name) {
+		return nil, false
+	}
+	archive, err := a.buildTemplateArchive(row)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
+		return nil, false
+	}
+	return archive, true
+}
+
+// Both cloning and exporting flatten the source dimension. Never pick
+// between an identically named built-in and user spec on the user's behalf.
+func selectPortableSpecs(w http.ResponseWriter, row *store.InferenceModel, source, name string) bool {
+	if (source != "" && source != "user" && source != "upstream") || (source == "") != (name == "") {
+		writeProductError(w, http.StatusBadRequest, ErrorTemplateExportSelection, "choose a spec and its source together", nil)
+		return false
 	}
 	if name != "" {
 		i := slices.IndexFunc(row.Specs, func(s store.InferenceSpecRow) bool { return s.Source == source && s.Name == name })
 		if i < 0 {
-			return nil, store.ErrInferenceSpecNotFound
+			writeErr(w, http.StatusNotFound, store.ErrInferenceSpecNotFound)
+			return false
 		}
 		row.Specs = row.Specs[i : i+1]
+	} else if duplicateSpecNames(row.Specs) {
+		writeProductError(w, http.StatusConflict, ErrorTemplateExportSelection, "select one spec when built-in and user specs share a name", nil)
+		return false
 	}
-	if duplicateSpecNames(row.Specs) {
-		return nil, store.ErrInferenceCatalogConflict
-	}
+	return true
+}
+
+func (a *apiHandlers) buildTemplateArchive(row *store.InferenceModel) ([]byte, error) {
 	model, err := inferencecatalog.FromFlatStoreModel(*row)
 	if err != nil {
 		return nil, err

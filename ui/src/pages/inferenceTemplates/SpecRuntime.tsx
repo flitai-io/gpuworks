@@ -27,7 +27,7 @@ export default function SpecRuntime({ spec, preview, loading, online }: {
         <SpecDetailRow label={t("online.arguments")}><pre className="m-0 whitespace-pre-wrap">{spec.manual_command || [...(spec.entrypoint || []), ...(spec.args || [])].join(" ") || "—"}</pre></SpecDetailRow>
       </>}
       {spec.multi_node && <SpecDetailRow label={t("runtime.layout")}>
-        {t("runtime.multiLayout", { ...spec.multi_node, pp: spec.multi_node.pp || 1, replicas: spec.multi_node.replicas || 1 })}
+        {t("runtime.multiLayout", { ...spec.multi_node })}
       </SpecDetailRow>}
       {spec.pd_mode && <SpecDetailRow label={t("runtime.layout")}>
         <div>{spec.pd_mode}</div>

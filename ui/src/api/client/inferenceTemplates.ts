@@ -1,6 +1,6 @@
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
 import type { TemplateWeightModels, WeightSourceProbe } from "../models";
-import type { DetectedTemplateChip, InferenceTemplate, InferenceTemplateChip, InferenceTemplateDetail, InferenceTemplateImportResult, InferenceTemplateIndex, InferenceTemplateOrganizations, InferenceTemplatePage, InferenceTemplateSummary, OnlineTemplates, OfficialInferenceCatalogResult, TemplateDownload, WeightSource } from "../inferenceTemplates";
+import type { DetectedTemplateChip, InferenceSpec, InferenceTemplate, InferenceTemplateChip, InferenceTemplateDetail, InferenceTemplateImportResult, InferenceTemplateIndex, InferenceTemplateOrganizations, InferenceTemplatePage, InferenceTemplateSummary, OnlineTemplates, OfficialInferenceCatalogResult, TemplateDownload, WeightSource } from "../inferenceTemplates";
 import { getText, sendFile } from "./transport";
 import { downloadFile } from "../../apiFiles";
 
@@ -74,11 +74,13 @@ export const inferenceTemplatesApi = {
     sourceModelID: string,
     modelID?: string,
     displayTitle?: string,
+    spec?: Pick<InferenceSpec, "source" | "name">,
   ) =>
     sendJSON<InferenceTemplate>("POST", "/api/v1/inference-templates/clone", {
       source_model_id: sourceModelID,
       model_id: modelID,
       display_title: displayTitle,
+      ...(spec && { spec_source: spec.source, spec_name: spec.name }),
     }),
   // The official catalog comes from the distribution channel; the request has no body.
   syncInferenceTemplates: () =>

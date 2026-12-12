@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -126,17 +127,25 @@ func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bo
 			if err != nil {
 				return err
 			}
-			if channel != "" && len(models[i].Specs) == 0 {
-				continue // An existing component model keeps its own metadata.
+			// validateComponentOnlyModels permits empty specs only for a
+			// referenced model. Its metadata fills a missing dependency, but
+			// never replaces a model the destination already owns.
+			if len(models[i].Specs) == 0 {
+				continue
 			}
-			incomingNames := make(map[string]struct{})
-			for _, spec := range models[i].Specs {
-				incomingNames[strings.TrimSpace(spec.Name)] = struct{}{}
+			incoming := make(map[string]*InferenceSpecRow, len(models[i].Specs))
+			for j := range models[i].Specs {
+				spec := &models[i].Specs[j]
+				normalizeInferenceSpec(spec)
+				incoming[spec.Name] = spec
 			}
 			for _, spec := range existing.Specs {
 				if spec.Source == "user" {
-					_, collision := incomingNames[spec.Name]
+					replacement, collision := incoming[spec.Name]
 					samePublication := channel != "" && spec.CatalogChannel == channel && spec.CatalogVersion == version && spec.PackageDigest == models[i].PackageDigest
+					if collision && channel == "" && overwrite {
+						preserveUneditedOrigin(replacement, spec)
+					}
 					if collision && !overwrite && !samePublication {
 						return fmt.Errorf("%w: %s/%s", ErrInferenceCatalogConflict, existing.ModelID, spec.Name)
 					}
@@ -144,7 +153,7 @@ func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bo
 			}
 			preserved := make([]InferenceSpecRow, 0, len(existing.Specs)+len(models[i].Specs))
 			for _, spec := range existing.Specs {
-				_, replacedUserSpec := incomingNames[spec.Name]
+				_, replacedUserSpec := incoming[spec.Name]
 				if spec.Source != "user" || !replacedUserSpec {
 					spec.ID = 0
 					preserved = append(preserved, spec)
@@ -182,6 +191,24 @@ func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bo
 		}
 	}
 	return err
+}
+
+// The YAML editor sends the whole model. Publication identity is local
+// metadata, never supplied by YAML. A repack changes the package digest,
+// while the spec itself includes the verified hashes of its attachments.
+func preserveUneditedOrigin(incoming *InferenceSpecRow, previous InferenceSpecRow) {
+	if previous.CatalogChannel == "" && previous.NightlyVersion == "" {
+		return
+	}
+	candidate := *incoming
+	candidate.ID, candidate.ModelID = previous.ID, previous.ModelID
+	candidate.CreatedAt, candidate.UpdatedAt = previous.CreatedAt, previous.UpdatedAt
+	candidate.PackageDigest = previous.PackageDigest
+	candidate.CatalogChannel, candidate.CatalogVersion = previous.CatalogChannel, previous.CatalogVersion
+	candidate.NightlyVersion = previous.NightlyVersion
+	if reflect.DeepEqual(candidate, previous) {
+		*incoming = candidate
+	}
 }
 
 // catalogKeep maps a model ID to the upstream spec names a reconcile leaves
@@ -312,11 +339,22 @@ func reconcileInferenceCatalog(tx *gorm.DB, models []InferenceModel, pruneUpstre
 			if err := tx.Where("model_id = ? AND source = ?", item.ID, "upstream").Delete(&InferenceSpecRow{}).Error; err != nil {
 				return err
 			}
+		}
+		// Resolve references after removing all obsolete executable specs.
+		// Otherwise the order of stale rows could change which models survive.
+		if len(stale) == 0 {
+			return nil
+		}
+		references, err := catalogComponentReferences(tx, 0)
+		if err != nil {
+			return err
+		}
+		for _, item := range stale {
 			var remaining int64
 			if err := tx.Model(&InferenceSpecRow{}).Where("model_id = ?", item.ID).Count(&remaining).Error; err != nil {
 				return err
 			}
-			if remaining == 0 {
+			if _, mounted := references[item.ModelID]; remaining == 0 && !mounted {
 				if err := tx.Delete(&InferenceModel{}, item.ID).Error; err != nil {
 					return err
 				}

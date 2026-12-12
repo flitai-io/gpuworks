@@ -159,3 +159,15 @@ type MultiNodeShape struct {
 	PP       int `json:"pp,omitempty" yaml:"pp,omitempty"`
 	Replicas int `json:"replicas,omitempty" yaml:"replicas,omitempty"`
 }
+
+// Effective resolves omitted dimensions for consumers of the deploy form.
+// Keep the original shape untouched for editing and portable exports.
+func (shape *MultiNodeShape) Effective() *MultiNodeShape {
+	if shape == nil {
+		return nil
+	}
+	layout := *shape
+	layout.PP = max(1, layout.PP)
+	layout.Replicas = max(1, layout.Replicas)
+	return &layout
+}

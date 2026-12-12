@@ -84,8 +84,8 @@ export default function useDeploySpecDefaults({
         units_placement: "auto",
         nnodes: layout.nodes,
         tp: layout.tp,
-        pp: layout.pp || 1,
-        replicas: layout.replicas || 1,
+        pp: layout.pp,
+        replicas: layout.replicas,
         node_uuid: undefined,
         distributed_nodes: undefined,
       });
