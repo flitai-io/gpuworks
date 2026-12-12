@@ -68,9 +68,9 @@ Like `/v1`, `/serve/` belongs to the gateway function: with listeners split by f
 
 ## Replica Selection and Retries
 
-Deployments with multiple replicas use least-request selection by default, preferring the least loaded replica: the gateway computes a load for each replica in its in-memory candidate table and picks the lowest, breaking ties at random. Load = (in-flight cost + engine queue + KV penalty) ÷ replica capacity:
+Deployments with multiple replicas use least-request selection by default, preferring the least loaded replica: the gateway computes a load for each replica in its in-memory candidate table and picks the lowest, breaking ties at random. Load = (in-flight cost + this request's cost + engine queue + KV penalty) ÷ replica capacity:
 
-- **In-flight cost**: the summed cost of the requests this gateway is forwarding to the replica. Each request costs 1 unit, plus 1 for every 8 KiB of its body, at most 9 units per request. The body stands in for prompt length (a long prompt makes prefill and the KV cache heavier); how long the answer runs needs no estimate, since a request counts for as long as it is in flight. The cap keeps a large body, such as base64 images, from counting as many requests.
+- **In-flight cost**: the summed cost of the requests this gateway is forwarding to the replica. Each request costs 1 unit, plus 1 for every 8 KiB of its body, at most 9 units per request. The body stands in for prompt length (a long prompt makes prefill and the KV cache heavier); how long the answer runs needs no estimate, since a request counts for as long as it is in flight. The cap keeps a large body, such as base64 images, from counting as many requests. The request's own cost counts too: when every replica is idle, the comparison is of the load after taking this request, so a larger replica, or one not judged slow, scores lower instead of every score being 0 and the pick falling at random.
 - **Engine queue, KV penalty**: taken from recent valid engine metrics. KV utilization below 80% adds nothing; from 80% to 100% the penalty rises linearly to 8 units.
 - **Replica capacity**: the run slots the instance's launch arguments state (see "Busy Rejection" below); a replica that states none takes the median of the other replicas' run slots, or 1 when none states any. A replica with twice the run slots of another therefore takes about twice the requests before it looks as busy.
 
@@ -362,7 +362,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 7d360d20cc2c41977168ed665ac80327f0285a9e24d2c66b9266cd75ccec3c21 ## Deployment Addresses -->
 
-<!-- translation-source-sha256: cfe743e2239aa7ab92ca0a68f961ae738df4348115812025272d66d18055881f ## Replica Selection and Retries -->
+<!-- translation-source-sha256: 238b75423f8454f0301d73864dfd784e67019f59f518d3533ba7d1d63e6d194d ## Replica Selection and Retries -->
 
 <!-- translation-source-sha256: 6acb770e47b044aaa2f5ae020be8de5399e18f1c1a2ca8766b6335625d6cff3b ## Batches (Files and Batches) -->
 

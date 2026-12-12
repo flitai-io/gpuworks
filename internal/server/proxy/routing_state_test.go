@@ -265,6 +265,35 @@ func TestSlowReplicaKeepsItsShareUntilItRecovers(t *testing.T) {
 	}
 }
 
+// With every replica idle the request itself decides: its cost over the
+// capacity a replica keeps. Without counting it every score was 0 and a slow
+// replica took its even share at low concurrency (gateway A/B, 2026-12-12).
+func TestIdleReplicasPreferTheFastAndTheLarge(t *testing.T) {
+	b, _ := clockedBalancer()
+	b.randN = func(n int) int { return n - 1 } // a tie would land on the last
+	rules := effective(func(r *routingrules.Rules) {
+		r.SlowStart.Enabled = false
+		r.SlowReplica.Enabled = true
+	})
+	all := replicas(rules, 8, "a", "b", "slow")
+	b.state("slow").slow = true
+	for range 20 {
+		l, _ := b.pick(all, nil, allOnline, admission{})
+		if l == nil || l.c.instanceUUID == "slow" {
+			t.Fatalf("idle pick went to %v, want a fast replica", l)
+		}
+		l.release(outcomeOK)
+	}
+	// Idle replicas of different capacity: the larger one, whichever the
+	// tie would have picked.
+	mixed := []candidate{{instanceUUID: "large", nodeUUID: "n", slots: 16, rules: rules}, {instanceUUID: "small", nodeUUID: "n", slots: 8, rules: rules}}
+	l, _ := b.pick(mixed, nil, allOnline, admission{})
+	if l == nil || l.c.instanceUUID != "large" {
+		t.Fatalf("idle pick went to %v, want the larger replica", l)
+	}
+	l.release(outcomeOK)
+}
+
 func TestSlowReplicaNeedsSamplesAndARuleThatIsOn(t *testing.T) {
 	b, clock := clockedBalancer()
 	on := effective(func(r *routingrules.Rules) { r.SlowStart.Enabled = false; r.SlowReplica.Enabled = true })

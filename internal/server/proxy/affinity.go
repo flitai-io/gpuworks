@@ -198,14 +198,14 @@ func (b *balancer) pickAffinity(candidates []candidate, key string, excluded map
 	}
 	best := -1
 	for i, item := range items {
-		if warm(item) && (best < 0 || b.score(item.c, capacity) < b.score(items[best].c, capacity)) {
+		if warm(item) && (best < 0 || b.score(item.c, capacity, adm) < b.score(items[best].c, capacity, adm)) {
 			best = i
 		}
 	}
 	if best < 0 {
 		best = 0
 		for i, item := range items[1:] {
-			if b.score(item.c, capacity) < b.score(items[best].c, capacity) {
+			if b.score(item.c, capacity, adm) < b.score(items[best].c, capacity, adm) {
 				best = i + 1
 			}
 		}

@@ -162,7 +162,7 @@ func (b *balancer) pick(candidates []candidate, excluded map[string]bool, online
 	best := make([]candidate, 0, len(pool))
 	bestScore := 0.0
 	for _, c := range pool {
-		score := b.score(c, capacity)
+		score := b.score(c, capacity, adm)
 		if len(best) == 0 || score < bestScore {
 			best = best[:0]
 			best = append(best, c)
@@ -228,11 +228,14 @@ func (b *balancer) pickFailover(candidates []candidate, excluded map[string]bool
 	return nil, busy
 }
 
-// score is c's load over its capacity, a slow replica's capacity scaled by
-// the share it keeps; lower is preferred. The caller holds b.mu.
-func (b *balancer) score(c candidate, capacity capacities) float64 {
+// score is c's load once it takes adm, over its capacity, a slow replica's
+// capacity scaled by the share it keeps; lower is preferred. Counting adm
+// itself is what lets the capacity and the kept share decide between idle
+// replicas: with nothing in flight every load would be 0, and 0 over any
+// capacity ties. The caller holds b.mu.
+func (b *balancer) score(c candidate, capacity capacities, adm admission) float64 {
 	s := b.state(c.instanceUUID)
-	load := s.cost
+	load := s.cost + adm.weight()
 	if b.load != nil {
 		if g, ok := b.load.gauge(c.instanceUUID); ok {
 			load += g.waiting + kvPenalty(g.kv)
