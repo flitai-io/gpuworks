@@ -51,7 +51,7 @@ export default function DeploymentCatalogTemplateModal({ deploymentID, onClose }
 
   const exportErrorText = useCallback((reason: unknown): string => {
     if (reason instanceof APIError && reason.code === TEMPLATE_EXPORT_UNAVAILABLE) {
-      const why = String(reason.params?.reason ?? "");
+      const why = String(reason.params?.topology_issue ?? reason.params?.reason ?? "");
       return t(`catalogTemplate.reason.${why}`, { defaultValue: apiErrorText(tCommon, reason) });
     }
     return apiErrorText(tCommon, reason);

@@ -183,7 +183,7 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 			return rank.instance.Role == pdmode.RoleDecode && !rank.instance.Headless
 		})
 		if decode < 0 {
-			return templateSource{}, templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+			return templateSource{}, incompleteTemplateTopology(placement.PD)
 		}
 		ranks[0], ranks[decode] = ranks[decode], ranks[0]
 	}

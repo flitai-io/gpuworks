@@ -122,7 +122,7 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 | reason | Cause and what to do |
 |---|---|
 | `not_running` | The deployment is not running or has no running instance; start it first |
-| `topology_incomplete` | Wait for every rank and both PD roles to be ready, then retry |
+| `distributed`, `pd` | If `params.topology_issue` is `topology_incomplete`, check the instances on every node. For PD, check both Prefill and Decode. Retry once all instances are ready. |
 | `role_shape_mismatch` | Each unit of the same PD role must span the same number of nodes |
 | `template_assets` | The original assets referenced by the deployment snapshot are missing or failed verification. Restore the original package before retrying. |
 | `components` | The template references component models. Export it from the template library. |
@@ -156,4 +156,4 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 
 <!-- translation-source-sha256: bc1fcef219a53db5bd2498604f1fccc9b70c98d8367f42c56e471ac8f6666f7f ## 3. Save into the catalog or propose it upstream -->
 
-<!-- translation-source-sha256: d1fe4b4077ed659f84d9e8be9b54531ce1970c240915d16ae1dc58fd164d61ff ## When the export is refused -->
+<!-- translation-source-sha256: 34eeefcf57f2ab516508a3dcb517ed768b5aea3384afe9ab93ff0de58de19ea0 ## When the export is refused -->

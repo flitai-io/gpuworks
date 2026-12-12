@@ -221,6 +221,20 @@ test("the checks read in Chinese from their codes", async () => {
   }
 });
 
+for (const reason of ["distributed", "pd"] as const) {
+  test(`an incomplete ${reason} export keeps its reason and explains how to retry`, async () => {
+    const refusal = fixture(`incomplete-${reason}`);
+    assert.equal(refusal.params.reason, reason);
+    exportAnswers = [Response.json(refusal, { status: 409 })];
+    const dialog = await open();
+    await within(dialog).findByText(text.reason.topology_incomplete);
+    const unsupported = within(dialog).queryByText(text.reason[reason]) !== null;
+    assert.equal(unsupported, false, "incorrect unsupported message");
+    const retry = within(dialog).getByRole("button", { name: text.retry }) as HTMLButtonElement;
+    assert.equal(retry.disabled, false, "retry disabled");
+  });
+}
+
 test("a refusal says why in the reader's language and can be retried", async () => {
   exportAnswers = [Response.json(notRunning, { status: 409 }), Response.json(exported)];
   const dialog = await open();

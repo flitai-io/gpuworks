@@ -15,6 +15,8 @@ const ErrorUnavailable = messages.ErrorTemplateExportUnavailable
 // Reasons a deployment cannot be exported. They are stable wire values.
 const (
 	ReasonNotRunning         = "not_running"
+	ReasonDistributed        = "distributed"
+	ReasonPD                 = "pd"
 	ReasonTopologyIncomplete = "topology_incomplete"
 	ReasonRoleShape          = "role_shape_mismatch"
 	ReasonNoGPUFacts         = "no_gpu_facts"

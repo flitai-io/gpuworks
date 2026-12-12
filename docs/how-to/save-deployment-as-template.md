@@ -122,7 +122,7 @@ curl --silent --show-error -X POST \
 | reason | 原因与处理 |
 |---|---|
 | `not_running` | 部署没在运行或没有运行中的实例，先把它跑起来 |
-| `topology_incomplete` | 等待所有角色和节点上的实例就绪后重试 |
+| `distributed`、`pd` | 当 `params.topology_issue` 为 `topology_incomplete` 时，检查所有节点上的实例是否就绪。PD 分离部署还需检查 Prefill 和 Decode 两个角色。就绪后重试 |
 | `role_shape_mismatch` | 同一 PD 角色的各个实例需要采用相同的节点数 |
 | `template_assets` | 部署快照中的原始附件缺失或校验失败，请恢复原始模板包后重试 |
 | `components` | 源模板引用组件模型，请通过模板库导出 |

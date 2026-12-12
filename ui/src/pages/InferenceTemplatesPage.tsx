@@ -18,6 +18,7 @@ import { fetchAllPages } from "../pagedList";
 import PageHeader from "../components/PageHeader";
 import { TemplateCatalogTable } from "./inferenceTemplates/TemplateCatalogTable";
 import { TemplateHardwareFilters } from "./inferenceTemplates/TemplateHardwareFilters";
+import { Tooltip } from "../components/ui/tooltip";
 import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui/dropdown";
 import { MenuItem } from "../components/ui/menu-item";
 import TemplateDownloadLinks from "./inferenceTemplates/TemplateDownloadLinks";
@@ -208,7 +209,9 @@ export default function InferenceTemplatesPage() {
       <Button variant="secondary" onClick={() => setAddingChip(true)}>{t("chips.edit")}</Button>
       <TemplateDownloadLinks />
       <DropdownMenu>
-        <DropdownTrigger render={<Button variant="primary" leadingIcon={ConsoleIcon.add} trailingIcon={ConsoleIcon.chevronDown}>{t("flat.importTemplates")}</Button>} />
+        <Tooltip content={t("online.importHint")}>
+          <DropdownTrigger render={<Button variant="primary" leadingIcon={ConsoleIcon.add} trailingIcon={ConsoleIcon.chevronDown}>{t("flat.importTemplates")}</Button>} />
+        </Tooltip>
         <DropdownContent align="end">
           <MenuItem index={0} label={t("online.browse")} onSelect={() => { setShowOnline(true); }} />
           <MenuItem index={1} label={t("online.local")} title={t("flat.importHint")} onSelect={() => fileRef.current?.click()} />

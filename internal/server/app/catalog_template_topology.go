@@ -21,6 +21,17 @@ type templateRank struct {
 	unit     planning.Unit
 }
 
+// Keep the original reason for clients that distinguish PD and multi-node
+// exports. A separate issue distinguishes a partial deployment from a server
+// that does not support exporting the topology at all.
+func incompleteTemplateTopology(pd *planning.PDPlacement) error {
+	reason := templateexport.ReasonDistributed
+	if pd != nil {
+		reason = templateexport.ReasonPD
+	}
+	return templateexport.Unavailable(reason, map[string]any{"topology_issue": templateexport.ReasonTopologyIncomplete})
+}
+
 func templateRanks(st *store.Store, dep *store.Deployment, pd *planning.PDPlacement) ([]templateRank, error) {
 	instances, err := st.InstancesForDeployment(dep.ID)
 	if err != nil {
@@ -36,32 +47,32 @@ func templateRanks(st *store.Store, dep *store.Deployment, pd *planning.PDPlacem
 	}
 	if pd != nil {
 		if _, err := planning.ValidatePD(pd, dep.Engine); err != nil {
-			return nil, templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+			return nil, incompleteTemplateTopology(pd)
 		}
 	}
 	ids := map[uint]string{}
 	for _, id := range dep.NodeIDList() {
 		node, err := st.NodeByID(id)
 		if err != nil {
-			return nil, templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+			return nil, incompleteTemplateTopology(pd)
 		}
 		ids[id] = node.UUID
 	}
 	units := planning.UnitsOfDeployment(dep, pd, ids)
 	if len(units) == 0 || (pd == nil && len(units) != max(dep.Replicas, 1)) {
-		return nil, templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+		return nil, incompleteTemplateTopology(pd)
 	}
 	slots := planning.MatchUnits(units, instances, ids, dep.PlacementStrategy).Slots
 	var ranks []templateRank
 	for _, slot := range slots {
 		n := len(slot.Unit.Ranks)
 		if slot.Inst == nil || n < 1 || (pd == nil && n != dep.NNodes) || len(slot.Followers) != n-1 {
-			return nil, templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+			return nil, incompleteTemplateTopology(pd)
 		}
 		members := append([]*store.Instance{slot.Inst}, slot.Followers...)
 		for i, inst := range members {
 			if inst == nil || inst.State != proto.InstRunning || inst.NodeRank != i || max(inst.NNodes, 1) != n || inst.Role != slot.Role() || inst.Headless != (i > 0) {
-				return nil, templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+				return nil, incompleteTemplateTopology(pd)
 			}
 			ranks = append(ranks, templateRank{instance: *inst, leader: *slot.Inst, unit: slot.Unit})
 		}
@@ -152,7 +163,7 @@ func (rank templateRank) apply(request *planning.LaunchRequest, desired *proto.I
 		return nil
 	}
 	if record.PD == nil || leader.PD == nil || record.PD.Role != inst.Role {
-		return templateexport.Unavailable(templateexport.ReasonTopologyIncomplete, nil)
+		return incompleteTemplateTopology(pd)
 	}
 	top.NodeAddress = record.PD.Address
 	mode, _ := pdmode.Lookup(pd.Mode)
