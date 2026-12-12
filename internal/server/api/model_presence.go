@@ -1,6 +1,8 @@
 package api
 
 import (
+	"fmt"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
@@ -39,10 +41,12 @@ func (a *apiHandlers) newPresenceLookup(modelID *uint, includeDeleteRoots bool) 
 		}
 	}
 	l.ready, _ = a.d.Store.StorageReadyCounts()
-	if nodes, err := a.d.Store.NodeIdentities(); err == nil {
-		for i := range nodes {
-			l.nodes[nodes[i].ID] = &nodes[i]
-		}
+	nodes, err := a.d.Store.NodeIdentities()
+	if err != nil {
+		return l, fmt.Errorf("load node identities for model file presence: %w", err)
+	}
+	for i := range nodes {
+		l.nodes[nodes[i].ID] = &nodes[i]
 	}
 	if includeDeleteRoots {
 		roots, err := modelNodeDeleteRoots(a.d.Store, files, func(id uint) *store.Node { return l.nodes[id] })
@@ -59,7 +63,7 @@ func (a *apiHandlers) fillModelPresence(d *dto.Model, modelID uint) {
 	// A failed enrichment must not tell a client to retry a committed write.
 	// GET handlers report the failure when the client requests confirmation data.
 	if err != nil && a.d.Log != nil {
-		a.d.Log.Warn("model response is missing deletion roots", "model_id", modelID, "error", err)
+		a.d.Log.Warn("model response has incomplete file presence", "model_id", modelID, "error", err)
 	}
 	l.fill(d, modelID)
 }

@@ -190,3 +190,34 @@ func TestStorageModelFilesOnlyAddsDeleteRootToRelativePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestStorageModelFilesOmitsCopiesWithoutANode(t *testing.T) {
+	st := modelEvictionStore(t, "orphan-cache")
+	model, node := modelEvictionFixture(t, st)
+	storage := evictionStorage(t, st, proto.StorageNFSCache, node)
+	shared, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, Path: "weights", State: proto.MFPresent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, NodeID: node.ID, Path: "weights", State: proto.MFPresent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a legacy orphaned cache record.
+	if err := st.DB().Model(&store.ModelFile{}).Where("id = ?", cache.ID).UpdateColumn("node_id", node.ID+1000).Error; err != nil {
+		t.Fatal(err)
+	}
+	router, token := modelEvictionRouter(t, st, nil)
+	r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/storages/%d/model-files", storage.ID), nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, r)
+	var files []dto.StorageModelFile
+	if err := unmarshalList(res.Body.Bytes(), &files); err != nil || res.Code != http.StatusOK ||
+		len(files) != 1 || files[0].ID != shared.ID || files[0].Cache || files[0].NodeUUID != "" {
+		t.Fatalf("shared copy and orphan cache response: %d %s, decode error %v", res.Code, res.Body.String(), err)
+	}
+	if retained, err := st.ModelFileByID(cache.ID); err != nil || retained.NodeID != node.ID+1000 {
+		t.Fatalf("listing discarded the orphaned cache: %+v %v", retained, err)
+	}
+}

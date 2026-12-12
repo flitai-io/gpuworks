@@ -242,6 +242,20 @@ test("an admin deletes the shared copy through the confirmation dialog, then the
   await waitFor(() => assert.ok(calls.storageModelFiles.length > before));
 });
 
+test("a cache row without a node has no delete action", async () => {
+  const calls = stubDetail({ storage: cacheStorage, files: [
+    cacheFiles[0],
+    modelFile({ id: 5, model_id: 7, model_name: "Orphaned cache", cache: true }),
+  ] });
+  renderDetail("/storage/3?tab=files");
+  const cache = (await screen.findByRole("link", { name: "Orphaned cache" })).closest("tr") as HTMLElement;
+  const shared = (await screen.findByRole("link", { name: "Qwen3-8B" })).closest("tr") as HTMLElement;
+  assert.equal(within(cache).queryByRole("button", { name: models.action.deleteModelFiles }) === null, true);
+  assert.equal(within(cache).queryByRole("button", { name: s.files.evictCache }) === null, true);
+  assert.ok(within(shared).getByRole("button", { name: models.action.deleteModelFiles }));
+  assert.deepEqual(calls.deleteModelInStorage, []);
+});
+
 test("a node's cache is removed from that node only, after a confirmation; a failure is reported", async () => {
   const calls = stubDetail({ storage: cacheStorage, files: cacheFiles });
   const { user } = renderDetail("/storage/3?tab=files");

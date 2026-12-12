@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -46,22 +47,43 @@ func TestModelDeleteRootReadFailureIsReportedByListsAndDetail(t *testing.T) {
 			t.Fatalf("%s before read failure: %d %s", path, res.Code, res.Body.String())
 		}
 	}
-	if err := st.DB().Callback().Query().Before("gorm:query").Register("test:cannot_load_storage_roots", func(tx *gorm.DB) {
-		if tx.Statement.Table == "storage_nodes" {
-			_ = tx.AddError(errors.New("storage root read failed"))
+	failedTable := ""
+	if err := st.DB().Callback().Query().Before("gorm:query").Register("test:cannot_load_model_locations", func(tx *gorm.DB) {
+		if tx.Statement.Table == failedTable {
+			_ = tx.AddError(errors.New("model location read failed"))
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range paths {
-		res := get(path)
-		var body struct{ Code string }
-		if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || res.Code != http.StatusInternalServerError || body.Code != messages.ErrorInternal {
-			t.Fatalf("%s after read failure: %d %s, decode error %v", path, res.Code, res.Body.String(), err)
-		}
+	for _, table := range []string{"storage_nodes", "nodes"} {
+		t.Run(table, func(t *testing.T) {
+			failedTable = table
+			for _, path := range paths {
+				res := get(path)
+				var body struct{ Code string }
+				if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || res.Code != http.StatusInternalServerError || body.Code != messages.ErrorInternal {
+					t.Fatalf("%s after %s read failure: %d %s, decode error %v", path, table, res.Code, res.Body.String(), err)
+				}
+			}
+		})
 	}
+	failedTable = "storage_nodes"
 	if res := get("/api/v1/models?page=1&page_size=10"); res.Code != http.StatusOK {
 		t.Fatalf("paged summaries do not need delete roots: %d %s", res.Code, res.Body.String())
+	}
+	failedTable = "nodes"
+	r := httptest.NewRequest(http.MethodPatch, fmt.Sprintf("/api/v1/models/%d/inference-config", model.ID), strings.NewReader(`{"operations":[],"input_modalities":["text"]}`))
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, r)
+	var updated dto.Model
+	if err := json.Unmarshal(res.Body.Bytes(), &updated); err != nil || res.Code != http.StatusOK || updated.ID != model.ID || len(updated.Nodes) != 0 {
+		t.Fatalf("committed write with incomplete presence: %d %s, decode error %v", res.Code, res.Body.String(), err)
+	}
+	saved, err := st.GetModel(model.ID)
+	if err != nil || saved.InputModalities != `["text"]` {
+		t.Fatalf("inference configuration was not saved: %+v %v", saved, err)
 	}
 }
 
