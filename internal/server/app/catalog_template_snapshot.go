@@ -9,7 +9,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/dockerlimits"
-	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -182,21 +181,6 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 				delete(env, key)
 			}
 		}
-	}
-	if strings.TrimSpace(string(actual.APIContract)) != "" && in.TemplateSpec != nil {
-		if err := json.Unmarshal(actual.APIContract, &in.TemplateSpec.API); err != nil {
-			return err
-		}
-	}
-	// The launched contract is the model's operations and carries no metrics,
-	// but the arguments above reference ${GPUWORKS_METRICS_PORT} when the
-	// template reserved the port, and a spec that does without declaring it
-	// would not import.
-	if spec := in.TemplateSpec; spec != nil && spec.API != nil && inferenceapi.SeparateMetricsPort(selection.APIContract) {
-		if spec.API.Metrics == nil {
-			spec.API.Metrics = &inferenceapi.Metrics{}
-		}
-		spec.API.Metrics.Port = inferenceapi.MetricsPortSeparate
 	}
 	return nil
 }

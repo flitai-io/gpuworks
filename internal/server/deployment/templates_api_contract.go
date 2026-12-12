@@ -24,6 +24,9 @@ func applyCurrentModelAPIContract(selection *templateSelection, model *store.Mod
 	contract := inferenceapi.ModelContract(model)
 	var templateContract inferenceapi.Contract
 	if json.Unmarshal(selection.APIContract, &templateContract) == nil {
+		if selection.Spec != nil {
+			contract = inferenceapi.WithTemplateUserTurnKwargs(contract, templateContract)
+		}
 		contract.TokenizerRef = templateContract.TokenizerRef
 		// The template's metrics port is a launch fact (the instance reserves
 		// it and the launch states it), so it stays in the snapshot. The rest
