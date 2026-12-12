@@ -465,6 +465,18 @@ func TestAffinityOverflowsByLoadOverCapacity(t *testing.T) {
 	if want := []string{"home", "home", "home", "home", "other"}; !slices.Equal(got, want) {
 		t.Fatalf("leases %v, want four on the key's replica, then overflow", got)
 	}
+	// Long prompts each cost the most a request can (9), yet a conversation
+	// keeps its replica until that replica holds the same four requests:
+	// one long request in flight must not push the next turn elsewhere.
+	b3, _ := clockedBalancer()
+	got = got[:0]
+	for range 5 {
+		l, _ := b3.pickAffinity(all, key, nil, allOnline, admission{cost: costMaxUnits})
+		got = append(got, l.c.instanceUUID)
+	}
+	if want := []string{"home", "home", "home", "home", "other"}; !slices.Equal(got, want) {
+		t.Fatalf("long leases %v, want four on the key's replica, then overflow", got)
+	}
 	// A key on a large replica overflows later: with 32 slots against 8,
 	// 12 requests are not yet 1.5 times the deployment's load.
 	b2, _ := clockedBalancer()

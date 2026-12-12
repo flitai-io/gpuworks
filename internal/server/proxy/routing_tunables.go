@@ -21,8 +21,9 @@ const (
 	// most costMaxUnits.
 	costBytesPerUnit = 8 << 10
 	costMaxUnits     = 9
-	// affinityFloor is the cost a replica takes for a prefix affinity key
-	// before it can count as loaded well above the average (pickAffinity).
+	// affinityFloor is how many requests a replica holds in flight for a
+	// prefix affinity key before it can count as loaded well above the
+	// average (pickAffinity).
 	affinityFloor       = 4
 	retryMaxAttempts    = 3
 	retryWindow         = 10 * time.Second

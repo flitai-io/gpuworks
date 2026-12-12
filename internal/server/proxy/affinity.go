@@ -185,10 +185,14 @@ func (b *balancer) pickAffinity(candidates []candidate, key string, excluded map
 		cap, _ := b.softCap(item.c, s, capacity, busiest, now)
 		return cap == 0 || s.inflight.total < cap
 	}
+	// overloaded counts requests for the floor and cost for the comparison:
+	// a long prompt costs the most a request can, so a cost floor would let
+	// one such request in flight push the next turn of its conversation off
+	// the replica holding its prefix.
 	overloaded := func(item scored) bool {
 		s := b.state(item.c.instanceUUID)
 		after := s.cost + adm.weight()
-		return after > affinityFloor && after/capacity.of(item.c) > 1.5*average
+		return s.inflight.total >= affinityFloor && after/capacity.of(item.c) > 1.5*average
 	}
 	for _, item := range items {
 		s := b.state(item.c.instanceUUID)
