@@ -354,6 +354,7 @@
     "no": "否",
     "replicas": "期望副本数",
     "routingPolicy": "路由策略",
+    "showRouting": "查看路由",
     "routingUpdated": "路由策略已更新",
     "routingFailed": "路由策略更新失败：{{detail}}",
     "inferenceTemplate": "推理模板配置",

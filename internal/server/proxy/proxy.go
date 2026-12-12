@@ -242,10 +242,10 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 	p.guard = &instanceGuard{store: st}
 	p.modalities = &modelModalities{store: st}
 	p.hold = newWakeHold()
-	p.routes.setOnRebuild(func(active map[string]bool) {
+	p.routes.setOnRebuild(func(snap *routeSnapshot) {
 		p.hold.signal()
-		p.balancer.gc(active)
-		p.guard.checkMissing(active)
+		p.recordRouting(p.balancer.observe(snap.groups()))
+		p.guard.checkMissing(snap.activeInstances())
 	})
 	p.routes.setOnInstanceChange(p.guard.check)
 	transport := &http.Transport{
@@ -453,7 +453,7 @@ func (p *Proxy) serveAuthenticated(w http.ResponseWriter, r *http.Request) {
 	if declared {
 		r = r.WithContext(withBusyDeclaration(r.Context(), true))
 	}
-	p.serveModel(w, r, modelName)
+	p.serveModel(w, withRequestCost(r), modelName)
 }
 
 func (p *Proxy) serveModel(w http.ResponseWriter, r *http.Request, modelName string) {

@@ -724,6 +724,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deploy.go` `SetDeploymentHealthCheck`（c）：按 id 改健康检查；调用方按 id 读出了部署。
 - `deploy.go` `SetDeploymentPlacement`（c）：PD 部署按角色缩容时按 id 改放置，只在存的放置仍是调用方读到的那个时写；调用方按 id 读出了部署。
 - `deploy.go` `SetDeploymentRoutingPolicy`（c）：按 id 改路由策略；调用方按 id 读出了部署。
+- `gateway_routing.go` `SetDeploymentRoutingRules`（c）：按 id 改部署自己的网关路由规则；调用方按 id 读出了部署。
+- `gateway_routing.go` `SetInstanceRouteControl`（c）：按 uuid 改一个副本的路由控制（暂停、并发上限）并写它的时间线；调用方在自己的租户里读出了实例与它的部署。
 - `deploy.go` `SetDeploymentState`（c）：按 id 改部署的目标状态；调用方按 id 读出了部署。
 - `deploy.go` `SetDeploymentTokenize`（c）：按 id 开关 tokenize；调用方按 id 读出了部署。
 - `deploy.go` `UpdateDeploymentLaunchConfig`（c）：启动时规范化部署的启动配置。

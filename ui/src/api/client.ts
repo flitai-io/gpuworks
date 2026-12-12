@@ -22,6 +22,7 @@ import { slurmApi } from "./client/slurm";
 import { providersApi } from "./client/providers";
 import { apikeysApi } from "./client/apikeys";
 import { dataRetentionApi } from "./client/dataRetention";
+import { routingApi } from "./client/routing";
 import { aiApi } from "./client/ai";
 import { benchmarksApi } from "./client/benchmarks";
 import { logsApi } from "./client/logs";
@@ -57,6 +58,7 @@ export const api = {
   ...providersApi,
   ...apikeysApi,
   ...dataRetentionApi,
+  ...routingApi,
   ...aiApi,
   ...benchmarksApi,
   ...logsApi,

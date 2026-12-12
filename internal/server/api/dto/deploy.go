@@ -6,7 +6,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
-	"gpuworks.ai/gpuworks/pkg/localization"
 )
 
 // Model is the API view of a model.
@@ -139,6 +138,11 @@ type Deployment struct {
 	// MaxReplicas is how many replicas the deployment may be scaled to.
 	MaxReplicas   int    `json:"max_replicas"`
 	RoutingPolicy string `json:"routing_policy"`
+	// RoutingApplicable says the gateway routing rules, the replica routing
+	// controls and the routing views apply to the deployment
+	// (GET /deployments/{id}/routing): more than one single-node replica,
+	// not prefill/decode disaggregated.
+	RoutingApplicable bool `json:"routing_applicable"`
 	// StartTimeoutSec is the deployment's own instance health budget; absent
 	// when it states none and the launch resolves an automatic budget.
 	StartTimeoutSec int `json:"start_timeout_sec,omitempty"`
@@ -335,12 +339,6 @@ type DeploymentOperation struct {
 	Type     string `json:"type"`
 	Endpoint string `json:"endpoint"`
 	Renderer string `json:"renderer"`
-}
-
-type RoutingPolicyOption struct {
-	Value       string            `json:"value"`
-	Label       localization.Text `json:"label"`
-	Description localization.Text `json:"description"`
 }
 
 // A deployment's SleepHold: how its asleep replicas are held.

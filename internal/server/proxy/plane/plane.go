@@ -26,6 +26,9 @@ const (
 	TopicNetwork           = "network"
 	TopicModel             = "model"
 	TopicInferenceTemplate = "inference_template"
+	// TopicSetting announces a platform setting change; its key is the
+	// setting's.
+	TopicSetting = "setting"
 
 	// ReasonProgress marks a change that only moved progress counters.
 	ReasonProgress = "progress"
@@ -64,6 +67,10 @@ type Snapshot struct {
 	// node id.
 	NodeUUID   map[uint]string `json:"node_uuid"`
 	NodeDriver map[uint]string `json:"node_driver"`
+	// RoutingRules is the stored platform routing rules
+	// (store.SettingGatewayRouting), "" when none were saved; the gateway
+	// decodes it with routingrules.DecodeRules.
+	RoutingRules string `json:"routing_rules"`
 }
 
 // Snapshots supplies the routing rows and says when they changed.
@@ -105,6 +112,9 @@ type Reports interface {
 	// SetNodeServingForward records how the gateway last reached a node
 	// over its serving network.
 	SetNodeServingForward(nodeUUID string, status store.ServingForwardStatus) error
+	// RecordRoutingEvent writes a routing change of an instance to its
+	// deployment's timeline: code is one of routingrules.EventCodes.
+	RecordRoutingEvent(instanceUUID, code string, params map[string]any) error
 }
 
 // ControlPlane are the calls that need the control plane itself and have no

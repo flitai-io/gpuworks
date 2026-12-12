@@ -4,6 +4,7 @@ import type { PdRoleName } from "./engines";
 import type { DeploymentHealth } from "./deployments";
 import type { MetricSeries } from "./metrics";
 import type { MemberCoverage } from "./http";
+import type { RoutingObservation } from "./routing";
 
 // --- Monitor (/api/v1/monitor) ---------------------------------------------
 // Shapes mirror the wire contract exactly (all snake_case; points are
@@ -306,6 +307,9 @@ export interface MonitorDeployment extends MemberCoverage {
   sources?: Partial<Record<MonitorSignalSourceKey, MonitorSignalSource>>;
   // The deployment's health check.
   health: DeploymentHealth;
+  // What the gateway does with the replicas; absent when the routing rules
+  // do not apply to the deployment.
+  routing?: RoutingObservation;
 }
 
 export interface MonitorSeriesParams {

@@ -346,7 +346,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	batches := batch.New(batchRepo{a.termStore}, batchSender{px}, batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), Models: batchModels{st, modelPreparation{h, ctrl}, lists}, PriorityClasses: priorityClassExists(st), Log: log,
 		// A cluster member holds a batch whose upload landed on another member.
 		FilesElsewhere: ha != nil, Materials: memberdata.NewMaterials(a.materialHolder(ha != nil)), FinalCheckpoint: termFinalWriteFor(cluster.ProcessStorageTier())})
-	monSvc := newMonitorAPIServiceOn(lists, st, nil, obs.fan, nil, newRequestSource(st, px.LiveRequests, obs.fan), health.Health, modelPreparation{h, ctrl}, h.Online)
+	monSvc := newMonitorAPIServiceOn(lists, st, nil, obs.fan, nil, newRequestSource(st, px.LiveRequests, obs.fan), health.Health, modelPreparation{h, ctrl}, h.Online, px)
 
 	a.hub, a.ctrl, a.proxyAcct, a.health, a.batches = h, ctrl, acct, health, batches
 	// The gateway holds requests for sleeping deployments for the whole

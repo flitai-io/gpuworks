@@ -38,6 +38,7 @@ func TestPlaneNamesAreTheStoresAndTheBuss(t *testing.T) {
 		{plane.ReasonNodeStatus, store.NodeChangeStatus},
 		{plane.ReasonNodeScheduling, store.NodeChangeScheduling},
 		{plane.TopicInferenceTemplate, store.InferenceTemplateTopic},
+		{plane.TopicSetting, store.SettingTopic},
 	} {
 		if c.plane != c.own {
 			t.Errorf("plane has %q where the store or bus has %q", c.plane, c.own)

@@ -67,6 +67,10 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 		return dto.MonitorDeployment{}, err
 	}
 
+	routing, _, err := s.routingObservation(ctx, id, instances, nodeNames, now, rng)
+	if err != nil {
+		return dto.MonitorDeployment{}, err
+	}
 	ready := monitor.ReadyReplicas(dep, instances)
 	pd, pdCover := s.withPrefillStageP95(ctx, id, now, pdDTO(snap.Window.PD))
 	return dto.MonitorDeployment{
@@ -87,6 +91,7 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 		PD:            pd,
 		Sources:       sourcesDTO(snap.Sources),
 		Health:        s.Health(id, dep.HealthCheck, dep.HealthCheckThresholdSec, &ready),
+		Routing:       routing,
 	}, nil
 }
 

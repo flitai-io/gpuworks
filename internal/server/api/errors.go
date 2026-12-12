@@ -138,6 +138,10 @@ const (
 	ErrorUnitRetryNotActive                     = "UNIT_RETRY_NOT_ACTIVE"
 	ErrorReplicasNegative                       = messages.ErrorReplicasNegative
 	ErrorRoutingPolicyInvalid                   = messages.ErrorRoutingPolicyInvalid
+	ErrorRoutingValueOutOfRange                 = messages.ErrorRoutingValueOutOfRange
+	ErrorRoutingValueInvalid                    = messages.ErrorRoutingValueInvalid
+	ErrorRoutingNotApplicable                   = messages.ErrorRoutingNotApplicable
+	ErrorRoutingLastReplica                     = messages.ErrorRoutingLastReplica
 	ErrorDistributedReplicaCount                = messages.ErrorDistributedReplicaCount
 	ErrorSleepNotEnabled                        = messages.ErrorSleepNotEnabled
 	ErrorSleepEngineUnsupported                 = messages.ErrorSleepEngineUnsupported

@@ -50,6 +50,12 @@ type MonitorService interface {
 	// Series also names the control-plane members whose samples it lacks
 	// (ADR 0120 decision 4.2).
 	Series(ctx context.Context, metric, by, fn string, rng, step time.Duration) ([]dto.MonitorSeries, dto.Coverage, error)
+	// Routing is what the serving gateway does with a deployment's
+	// replicas over the range, and whether the routing rules apply to it
+	// (nil when not); RoutingReplicas only the gateway's word on each
+	// replica, without shares or events (monitorapi/routing.go).
+	Routing(ctx context.Context, id uint, rng time.Duration) (*dto.RoutingObservation, bool, error)
+	RoutingReplicas(id uint) ([]dto.RoutingReplica, bool)
 	// Metrics serves GET /monitor/metrics: the inference metric vocabulary
 	// (internal/inferencemetrics) as the stored series it defines.
 	Metrics() []dto.MonitorMetricSeries

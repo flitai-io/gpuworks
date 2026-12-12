@@ -134,6 +134,7 @@ served POST /api/v1/benchmarks/{id}/cancel
 served POST /api/v1/deployments/preflight
 served POST /api/v1/deployments/{id}/catalog-template
 served POST /api/v1/deployments/{id}/image-sources/refresh
+served POST /api/v1/deployments/{id}/routing/rules/preview
 served POST /api/v1/deployments/{id}/schedule
 served POST /api/v1/deployments/{id}/sleep
 served POST /api/v1/deployments/{id}/stop
@@ -145,6 +146,7 @@ served POST /api/v1/diagnostics/debug-session
 served POST /api/v1/evaluate
 served POST /api/v1/experience/password
 served POST /api/v1/experience/reset
+served POST /api/v1/gateway-routing/preview
 served POST /api/v1/images/import
 served POST /api/v1/images/nodes/{uuid}/preview-archive-path
 served POST /api/v1/images/nodes/{uuid}/runtime-images/inspect
@@ -266,10 +268,13 @@ served PUT /api/v1/deployments/{id}/node-replacement
 served PUT /api/v1/deployments/{id}/placement-mode
 served PUT /api/v1/deployments/{id}/requirements
 served PUT /api/v1/deployments/{id}/routing
+served PUT /api/v1/deployments/{id}/routing/rules
 served PUT /api/v1/deployments/{id}/schedule/{sid}
 served PUT /api/v1/deployments/{id}/tokenize
 served PUT /api/v1/deployments/{id}/yield-policy
 served PUT /api/v1/experience/enabled
+served PUT /api/v1/gateway-routing
+served PUT /api/v1/instances/{uuid}/routing
 served PUT /api/v1/kube/clusters/{uuid}
 served PUT /api/v1/kube/clusters/{uuid}/pools
 served PUT /api/v1/mcp/settings

@@ -180,6 +180,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"ModelTransfers.Sync":                      memberCall,
 	"Monitor.At":                               memberRead, // the same service at another time: as strong as its reads
 	"Monitor.Deployment":                       memberRead,
+	"Monitor.Routing":                          memberRead,
+	"Monitor.RoutingReplicas":                  memberNone,
 	"Monitor.Distributions":                    memberRead,
 	"Monitor.Health":                           memberRead,
 	"Monitor.Latency":                          memberRead,

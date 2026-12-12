@@ -67,7 +67,7 @@ func TestInflightCountsByPriority(t *testing.T) {
 	if counts := b.counts("r"); counts.total != 0 || len(counts.byValue) != 0 {
 		t.Fatalf("after every release: %+v, want nothing left", counts)
 	}
-	b.gc(map[string]bool{})
+	b.observe(nil)
 	if _, kept := b.states["r"]; kept {
 		t.Fatal("an idle, unrouted replica's state was kept")
 	}

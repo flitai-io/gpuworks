@@ -355,7 +355,7 @@ func (s *Store) SetSetting(key SettingKey, value string) error {
 	st := Setting{Key: string(key), Value: value, UpdatedAt: time.Now().UTC()}
 	err := s.db.Save(&st).Error
 	if err == nil {
-		s.Bus.PublishChange("setting", string(key), "updated")
+		s.Bus.PublishChange(SettingTopic, string(key), "updated")
 	}
 	return err
 }
@@ -381,7 +381,7 @@ func (s *Store) SetBusinessSetting(ctx context.Context, key SettingKey, value st
 		return err
 	}
 	started = time.Now().UTC()
-	s.Bus.PublishChange("setting", string(key), "updated")
+	s.Bus.PublishChange(SettingTopic, string(key), "updated")
 	s.logSettingWriteDiagnostic(ctx, "post_commit_notify_call_returned", started, nil)
 	return nil
 }
@@ -403,7 +403,7 @@ func (s *Store) DeleteSetting(key SettingKey) error {
 	if err := s.db.Where("key = ?", string(key)).Delete(&Setting{}).Error; err != nil {
 		return err
 	}
-	s.Bus.PublishChange("setting", string(key), "deleted")
+	s.Bus.PublishChange(SettingTopic, string(key), "deleted")
 	return nil
 }
 

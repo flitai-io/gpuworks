@@ -6,6 +6,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/routingrules"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -125,7 +126,7 @@ func (p *Proxy) pickRouted(rd *routeDeployment, modelName, affinity string, drai
 		tgt, rejection, _ := p.selectDistributedInstanceWithNodes(rd.dep, insts, modelName, affinity, rd.nodes, rd.drivers, adm)
 		return tgt, rejection == nil, false
 	}
-	candidates := withoutDraining(rd.candidates, draining)
+	candidates := routable(rd.candidates, draining)
 	if len(candidates) == 0 {
 		return target{}, false, false
 	}
@@ -174,6 +175,7 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		p.log.Warn("PD deployment not routed: placement cannot be read", "dep", dep.ID, "err", err)
 		return target{}, refuse(ErrorPDPlacementUnreadable, nil), false
 	}
+	rules := p.routes.rulesFor(dep, pd != nil)
 	// replicas and slotted count the running replicas and those whose launch
 	// states run slots, as the route snapshot does (rejectsBusy).
 	replicas, slotted := 0, 0
@@ -200,7 +202,7 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 				continue
 			}
 			name, slots := instanceLaunchFacts(dep, &in, planning.HostTranslatesModelPaths(node.RuntimeDriver))
-			c := candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: node.UUID, port: in.APIPort, modelName: name, uuidHash: fnv64([]byte(in.UUID)), slots: slots, prioritized: runsPriority(dep, &in)}
+			c := candidateFor(&in, node.UUID, name, slots, runsPriority(dep, &in), 0, rules)
 			if !p.hub.Online(node.UUID) {
 				nodeOffline = true
 				// A plain deployment keeps it aside: it is a candidate only
@@ -245,11 +247,11 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		}
 		candidates = pd.withoutUnroutable(candidates, insts, nodes)
 	}
-	if routable := withoutDraining(candidates, draining); len(routable) < len(candidates) {
-		if len(routable) == 0 {
+	if left := routable(candidates, draining); len(left) < len(candidates) {
+		if len(left) == 0 {
 			return p.refuseAsleep(dep, dep.Sleepable)
 		}
-		candidates = routable
+		candidates = left
 	}
 	if len(candidates) > 0 {
 		policy := deploy.NormalizeRoutingPolicy(dep.RoutingPolicy)
@@ -386,7 +388,7 @@ func (p *Proxy) selectDistributedInstanceWithNodes(dep *store.Deployment, insts 
 			continue
 		}
 		name, slots := instanceLaunchFacts(dep, in, planning.HostTranslatesModelPaths(nodeDriver(in.NodeID)))
-		candidates = append(candidates, candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: nodeUUID(in.NodeID), port: in.APIPort, modelName: name, uuidHash: fnv64([]byte(in.UUID)), slots: slots, prioritized: runsPriority(dep, in)})
+		candidates = append(candidates, candidateFor(in, nodeUUID(in.NodeID), name, slots, runsPriority(dep, in), 0, nil))
 	}
 	if len(candidates) == 0 {
 		if anySleeping {
@@ -419,4 +421,39 @@ func (p *Proxy) refuseAsleep(dep *store.Deployment, wakes bool) (target, *refusa
 // the console or the API, or wait for its schedule or a waiting wake.
 func asleepRefusal(dep *store.Deployment) *refusal {
 	return refuse(ErrorModelAsleep, map[string]any{"deployment_id": dep.ID})
+}
+
+// candidateFor is the candidate of a running instance in, reached on
+// nodeUUID and serving modelName, with run slots slots. rules are its
+// deployment's routing rules in force (deploymentRules); without them its
+// administrator's routing control does not apply either, so a deployment
+// scaled down to one replica never keeps that replica paused.
+func candidateFor(in *store.Instance, nodeUUID, modelName string, slots int, prioritized bool, routedAt uint64, rules *routingrules.Effective) candidate {
+	c := candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: nodeUUID, port: in.APIPort, modelName: modelName,
+		uuidHash: fnv64([]byte(in.UUID)), routedAt: routedAt, slots: slots, prioritized: prioritized, rules: rules}
+	if rules != nil {
+		c.routePaused, c.routeLimit = in.RoutePaused, in.RouteMaxInflight
+	}
+	return c
+}
+
+// deploymentRules is the routing rules in force for dep under the
+// platform's, nil when they do not apply to it (routingrules.Applicable).
+func deploymentRules(platform routingrules.Rules, dep *store.Deployment, disaggregated bool) *routingrules.Effective {
+	if !routingrules.Applicable(dep.Replicas, dep.NNodes, disaggregated) {
+		return nil
+	}
+	eff := routingrules.Resolve(platform, dep.RoutingOverride())
+	return &eff
+}
+
+// rulesFor is dep's routing rules in force under the platform rules of the
+// current route table (the defaults before the first one), for a request
+// routed from rows read for it.
+func (r *routeTable) rulesFor(dep *store.Deployment, disaggregated bool) *routingrules.Effective {
+	platform := routingrules.Default()
+	if snap := r.current.Load(); snap != nil {
+		platform = snap.platform
+	}
+	return deploymentRules(platform, dep, disaggregated)
 }

@@ -67,7 +67,7 @@ func (s *Store) SeedSettingRow(ctx context.Context, rowKey, value string) (bool,
 		return false, err
 	}
 	if wrote && s.Bus != nil {
-		s.Bus.PublishChange("setting", string(key), "updated")
+		s.Bus.PublishChange(SettingTopic, string(key), "updated")
 	}
 	return wrote, nil
 }
@@ -101,6 +101,6 @@ func (s *Store) ReplaceSettingRow(ctx context.Context, rowKey, value string, unc
 	if err != nil || s.Bus == nil {
 		return err
 	}
-	s.Bus.PublishChange("setting", string(key), "updated")
+	s.Bus.PublishChange(SettingTopic, string(key), "updated")
 	return nil
 }

@@ -354,6 +354,7 @@
     "no": "No",
     "replicas": "Desired replicas",
     "routingPolicy": "Routing Policy",
+    "showRouting": "View routing",
     "routingUpdated": "Routing policy updated",
     "routingFailed": "Failed to update routing policy: {{detail}}",
     "inferenceTemplate": "Inference Template Configuration",

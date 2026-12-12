@@ -60,6 +60,7 @@ func (p *Proxy) PlaygroundHandler(box *auth.Secretbox) http.HandlerFunc {
 			return
 		}
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api/v1/playground")
+		r = withRequestCost(r)
 		// A class that does not exist is refused before a deployment is
 		// chosen or woken, as on /v1.
 		r, ok := p.decidePriority(w, r)

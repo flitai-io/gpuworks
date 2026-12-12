@@ -30,6 +30,7 @@ await i18n.use(initReactI18next).init({
   resources: { en: {
     deployments: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deployments.json", import.meta.url), "utf8")),
     common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
+    routing: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/routing.json", import.meta.url), "utf8")),
   } },
   defaultNS: "deployments",
   interpolation: { escapeValue: false },
@@ -222,6 +223,50 @@ test("deployment detail renders server-owned routing policies and muted help", a
   fireEvent.blur(help);
   await userEvent.setup().click(combo);
   assert.ok(await screen.findByText("Failover"));
+});
+
+// The Routing tab is there only where the server says the routing rules
+// apply; ?tab=routing opens the drawer on it, and the overview's routing
+// field links to it.
+test("deployment detail shows the Routing tab only where routing applies", async () => {
+  const base = {
+    id: 45, name: "routed", model_name: "model", model_id: 1, served_name: "routed", engine: "vllm",
+    node_uuid: "node", desired_state: "active", runtime_state: "running", sleepable: false, health: { status: "off", threshold_sec: 60, last: null, recent_mean_ms: null, recent_ok: 0, recent: [] }, replicas: 2,
+    routing_policy: "least_request", template_deviated: false, created_at: "2026-09-05T00:00:00Z", operations: [], instances: [],
+  };
+  const originalRouting = api.deploymentRouting;
+  let routingReads = 0;
+  api.deploymentRouting = async () => {
+    routingReads++;
+    return {
+      applicable: true, policy: "least_request",
+      rules: { slow_start: { enabled: true, window_seconds: 60, initial_concurrency: 1 }, slow_replica: { enabled: false, preset: "standard", threshold: 2, keep_percent: 25 }, slow_start_source: "platform", slow_replica_source: "platform" },
+      observation: { replicas: [], share: [], events: [] },
+    };
+  };
+  api.routingPolicies = async () => list([{ value: "least_request", label: { en: "Load balance", zh: "负载均衡" }, description: { en: "Lightest load", zh: "负载最轻" } }]);
+  try {
+    let current: Record<string, unknown> = { ...base, routing_applicable: true };
+    api.deploymentsPage = async () => listPage([current as never]);
+    api.deployment = async () => current as never;
+    const view = render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/deployments?deployment=45&tab=routing"]}><Routes><Route path="/deployments" element={<DeploymentsPage />} /></Routes></MemoryRouter></I18nextProvider>);
+    const tab = await screen.findByRole("tab", { name: "Routing" });
+    assert.equal(tab.getAttribute("aria-selected"), "true");
+    assert.ok(await screen.findByRole("region", { name: "Rules in force" }));
+    await userEvent.setup().click(screen.getByRole("tab", { name: i18n.t("deployments:detail.title") }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "View routing" }));
+    await waitFor(() => assert.equal(screen.getByRole("tab", { name: "Routing" }).getAttribute("aria-selected"), "true"));
+    view.unmount();
+
+    current = { ...base, replicas: 1, routing_applicable: false };
+    routingReads = 0;
+    render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/deployments?deployment=45&tab=routing"]}><Routes><Route path="/deployments" element={<DeploymentsPage />} /></Routes></MemoryRouter></I18nextProvider>);
+    await waitFor(() => assert.equal(screen.getByRole("tab", { name: i18n.t("deployments:detail.title") }).getAttribute("aria-selected"), "true"));
+    assert.equal(screen.queryByRole("tab", { name: "Routing" }), null);
+    assert.equal(routingReads, 0, "a deployment routing does not apply to reads no routing view");
+  } finally {
+    api.deploymentRouting = originalRouting;
+  }
 });
 
 function curlRow(id: number, operations: Array<{ type: string; renderer: string; endpoint: string }>) {

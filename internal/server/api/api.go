@@ -483,6 +483,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Patch("/branding", a.patchBranding)
 			r.Get("/data-retention", a.getDataRetention)
 			r.Put("/data-retention", a.putDataRetention)
+			a.routingRoutes(r) // gateway routing rules and replica controls (gateway_routing.go)
 			r.Get("/data-retention/status", a.getDataRetentionStatus)
 			r.Get("/analytics/usage", analyticsRoute(a, Analytics.Usage))
 			r.Get("/analytics/quality", analyticsRoute(a, Analytics.Quality))

@@ -28,6 +28,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/monitor"
+	"gpuworks.ai/gpuworks/internal/server/routingrules"
 	"gpuworks.ai/gpuworks/internal/server/tsdb"
 )
 
@@ -73,6 +74,14 @@ type Deps struct {
 	// window alone, so a request opens it once and reads every deployment
 	// it needs through the same reader.
 	DeploymentEvents func(ctx context.Context, sinceMS int64) (DeploymentEventsReader, error)
+
+	// Routing is the serving gateway's word on a deployment's replicas and
+	// whether the routing rules apply to it (deployment.RoutingApplicable);
+	// nil reads no deployment as routed by them.
+	Routing func(deploymentID uint) (views []routingrules.ReplicaView, applicable bool)
+	// RoutingEvents is a deployment's newest routing changes
+	// (routingrules.EventCodes), newest first, at most limit of them.
+	RoutingEvents func(deploymentID uint, limit int) ([]RoutingEventRef, error)
 
 	// Now returns the current time; overridable so tests get a fixed
 	// clock. A nil Now means time.Now().

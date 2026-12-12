@@ -44,6 +44,9 @@ var byIDRoutes = []byIDRoute{
 	{"PUT /deployments/{id}/replicas", func(h *apiHandlers) http.HandlerFunc { return h.scaleReplicas }, `{"replicas":3}`},
 	{"PUT /deployments/{id}/requirements", func(h *apiHandlers) http.HandlerFunc { return h.setDeploymentRequirements }, `{"node_requirements":{"zone":["z"]}}`},
 	{"PUT /deployments/{id}/routing", func(h *apiHandlers) http.HandlerFunc { return h.setRoutingPolicy }, `{"routing_policy":"failover"}`},
+	{"GET /deployments/{id}/routing", func(h *apiHandlers) http.HandlerFunc { return h.getDeploymentRouting }, ""},
+	{"PUT /deployments/{id}/routing/rules", func(h *apiHandlers) http.HandlerFunc { return h.putDeploymentRoutingRules }, `{}`},
+	{"POST /deployments/{id}/routing/rules/preview", func(h *apiHandlers) http.HandlerFunc { return h.previewDeploymentRoutingRules }, `{}`},
 	{"PUT /deployments/{id}/dgpu", func(h *apiHandlers) http.HandlerFunc { return h.setDeploymentDGPUQuota }, `{"vram_limit_gib":8}`},
 	{"PUT /deployments/{id}/yield-policy", func(h *apiHandlers) http.HandlerFunc { return h.setYieldPolicy }, `{"policy":"idle"}`},
 	{"PUT /deployments/{id}/placement-mode", func(h *apiHandlers) http.HandlerFunc { return h.setPlacementMode }, `{"mode":"manual"}`},
@@ -56,6 +59,7 @@ var byIDRoutes = []byIDRoute{
 	{"POST /deployments/{id}/wake", func(h *apiHandlers) http.HandlerFunc { return h.wakeDeployment }, ""},
 	{"DELETE /deployments/{id}/wake-waiting", func(h *apiHandlers) http.HandlerFunc { return h.endWakeWaiting }, ""},
 	{"POST /instances/{uuid}/sleep", func(h *apiHandlers) http.HandlerFunc { return h.sleepInstance }, ""},
+	{"PUT /instances/{uuid}/routing", func(h *apiHandlers) http.HandlerFunc { return h.putInstanceRouting }, `{"mode":"pause"}`},
 	{"POST /instances/{uuid}/wake", func(h *apiHandlers) http.HandlerFunc { return h.wakeInstance }, ""},
 	{"POST /instances/{uuid}/restart", func(h *apiHandlers) http.HandlerFunc { return h.restartInstance }, ""},
 	// Last: the callers below delete their own deployment with it.

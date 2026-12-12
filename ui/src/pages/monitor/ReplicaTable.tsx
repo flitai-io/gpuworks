@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import { Badge, Tag } from "antd";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import type { MonitorReplica, MonitorReplicaGPU } from "../../api";
+import type { MonitorReplica, MonitorReplicaGPU, RoutingObservation } from "../../api";
+import { Badge as RoutingBadge } from "../../components/ui/badge";
+import { routingStateDetail, routingStateLabel, routingStateTone } from "../routing/routingText";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import Dash, { renderNumber } from "./Dash";
 
@@ -42,14 +44,20 @@ function gpuMetric(gpus: MonitorReplicaGPU[] | null | undefined, pick: (gpu: Mon
 // query param for a future deep link, per the task's fallback instruction.
 export default function ReplicaTable({
   replicas,
+  routing,
   deploymentId,
   loading,
 }: {
   replicas: MonitorReplica[];
+  // routing adds what the gateway does with each replica (its routing
+  // state and share); absent when the routing rules do not apply.
+  routing?: RoutingObservation;
   deploymentId: number;
   loading?: boolean;
 }) {
   const { t } = useTranslation("monitoring");
+  const { t: tRouting } = useTranslation("routing");
+  const routed = new Map((routing?.replicas ?? []).map((r) => [r.instance_uuid, r]));
   const { t: tCommon } = useTranslation("common");
   const navigate = useNavigate();
 
@@ -96,6 +104,33 @@ export default function ReplicaTable({
       sortValue: (row) => row.node_name,
       render: (_: unknown, row: MonitorReplica) => `${row.node_name} · GPU ${(row.gpu_indexes ?? []).join(",") || "—"}`,
     },
+    ...(routing ? [
+      {
+        key: "routing_state",
+        title: tRouting("columns.state"),
+        width: 170,
+        sortValue: (row: MonitorReplica) => routed.get(row.instance_uuid)?.state ?? "",
+        render: (_: unknown, row: MonitorReplica) => {
+          const r = routed.get(row.instance_uuid);
+          if (!r) return <Dash />;
+          return (
+            <span title={routingStateDetail(tRouting, r)}>
+              <RoutingBadge size="sm" status={routingStateTone[r.state]}>{routingStateLabel(tRouting, r)}</RoutingBadge>
+            </span>
+          );
+        },
+      },
+      {
+        key: "routing_share",
+        title: tRouting("columns.share"),
+        width: 100,
+        sortValue: (row: MonitorReplica) => routed.get(row.instance_uuid)?.share_pct ?? -1,
+        render: (_: unknown, row: MonitorReplica) => {
+          const share = routed.get(row.instance_uuid)?.share_pct;
+          return share == null ? <Dash /> : `${share}%`;
+        },
+      },
+    ] as ResourceColumn<MonitorReplica>[] : []),
     {
       key: "concurrency",
       title: t("deployment.replicaTable.concurrency"),
