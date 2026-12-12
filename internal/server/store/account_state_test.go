@@ -9,10 +9,13 @@ import (
 
 // lockRow writes a lock straight to the table, as another process sharing
 // the database, or a lock written before this one started, leaves it: this
-// store's caches are not told.
+// store's caches are not told. Like every writer of the store it writes UTC
+// times: the times are kept as text, so the CHECK that locked_until is after
+// locked_at compares them as text, and a time written in another zone would
+// compare by its wall clock, not by the instant.
 func lockRow(t *testing.T, st *Store, id uint, at time.Time, until *time.Time, reason string) {
 	t.Helper()
-	if err := st.DB().Exec("UPDATE users SET locked_at = ?, locked_until = ?, lock_reason = ? WHERE id = ?", at, until, reason, id).Error; err != nil {
+	if err := st.DB().Exec("UPDATE users SET locked_at = ?, locked_until = ?, lock_reason = ? WHERE id = ?", at.UTC(), utcTime(until), reason, id).Error; err != nil {
 		t.Fatal(err)
 	}
 }
