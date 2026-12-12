@@ -27,9 +27,9 @@ func (p *KunlunProber) RuntimeInjection(indexes []int) RuntimeInjection {
 	return p.RuntimeInjectionForDriver(indexes, agentruntime.Target{})
 }
 func (p *KunlunProber) RuntimeInjectionForDriver(indexes []int, target agentruntime.Target) RuntimeInjection {
-	return p.runtimeInjectionForDriver(context.Background(), indexes, target.Name, 1)
+	return p.runtimeInjectionForDriver(context.Background(), indexes, target, 1)
 }
-func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []int, driver string, nodes int) RuntimeInjection {
+func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []int, target agentruntime.Target, nodes int) RuntimeInjection {
 	if len(indexes) == 0 {
 		return RuntimeInjection{}
 	}
@@ -39,10 +39,10 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 	if err := ctx.Err(); err != nil {
 		return fail(err.Error())
 	}
-	actual := accelerator.HostRuntime{OS: runtime.GOOS, Arch: runtime.GOARCH, Driver: driver}
+	actual := accelerator.HostRuntime{OS: runtime.GOOS, Arch: runtime.GOARCH, Driver: target.Name}
 	if p.platform != nil {
 		actual = p.platform()
-		actual.Driver = driver
+		actual.Driver = target.Name
 	}
 	if err := RuntimeRequirementError(p.Vendor(), actual); err != nil {
 		return rejectedInjection(err.Failure, err.Error())
@@ -87,7 +87,7 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		}
 		vf := parent != ""
 		if vf {
-			if driver != "docker" || len(indexes) != 1 || nodes > 1 {
+			if !accelerator.KunlunOAMVFRuntimeSupported(target.Name) || len(indexes) != 1 || nodes > 1 {
 				return fail("P800 OAM VF requires one locally allocated VF on Docker")
 			}
 			env["GPUWORKS_XPU_VF_BDF"] = c.BDF

@@ -57,6 +57,10 @@ var kunlunVendor = vendorSpec{
 	healthGuide: kunlunHealthGuide,
 }
 
+// KunlunOAMVFRuntimeSupported is the validated target for exclusive assignment
+// of a preconfigured P800 OAM VF. Whole-card runtimes remain independent.
+func KunlunOAMVFRuntimeSupported(driver string) bool { return driver == RuntimeDocker }
+
 // KunlunOAMVFPCIIdentity matches the VF and PF IDs observed together on a
 // 96 GiB P800 OAM. The child ID alone must not identify a whole accelerator.
 func KunlunOAMVFPCIIdentity(vendor, device, parentVendor, parentDevice string) bool {
