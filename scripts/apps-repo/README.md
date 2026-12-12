@@ -1,18 +1,18 @@
 # scripts/apps-repo
 
-Produces the first-party apps repository (`gpuworks-apps`) from this
+Produces the first-party apps repository (`gpuworks-app-references`) from this
 repository's `apps/` directory. Nothing is pushed anywhere; the script writes
 into a local directory.
 
 ```bash
-scripts/apps-repo/extract.sh --platform . --dest ../gpuworks-apps --commit
+scripts/apps-repo/extract.sh --platform . --dest ../gpuworks-app-references --commit
 ```
 
 | Option | |
 |---|---|
 | `--platform DIR` | The platform checkout to read the contracts from (default: the one the script is in). |
 | `--apps DIR` | A git checkout whose `apps/` tree is copied (default: `--platform`). The platform no longer holds `apps/`: point this at a worktree of a commit that still has it. |
-| `--dest DIR` | The apps repository (default: `gpuworks-apps` beside the platform checkout). Created with `git init -b main` when it is not a repository. |
+| `--dest DIR` | The apps repository (default: `gpuworks-app-references` beside the platform checkout). Created with `git init -b main` when it is not a repository. |
 | `--commit` | Commit the result: "Import the first-party apps from gpuworks `<sha>`" for the first commit, "Sync from gpuworks `<sha>`" after that. No commit when nothing changed. |
 
 ## What it does
@@ -26,7 +26,7 @@ repository is edited by hand that the script would not reproduce.
    ignored). `apps/internal/runkit` and `apps/internal/apptest` become
    `sdk/go/runkit` and `sdk/go/apptest`; every other directory keeps its path.
 2. Rewrites the copied files with small perl substitutions: import paths to
-   the `gpuworks.ai/apps/...` modules, the golden-vector path (to the
+   the `gpuworks.ai/app-references/...` modules, the golden-vector path (to the
    vendored copy `sdk/go/runkit/testdata/identity_golden.json`), links into the
    platform's `docs/` (to prose naming the file), commands that assumed the
    platform checkout, hello's test that reads the platform's tutorial (it now

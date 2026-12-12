@@ -1,4 +1,4 @@
-# gpuworks-apps: the first-party apps of the gpuworks platform.
+# gpuworks-app-references: the first-party apps of the gpuworks platform.
 # `make help` lists the targets; the README documents them.
 
 SHELL := /bin/bash

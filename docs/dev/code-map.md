@@ -196,9 +196,9 @@
 
 ## 第一方应用
 
-第一方应用（`acceptance`、`evalscope`、`examples/hello`）在单独的应用仓库 gpuworks-apps 里，各自构建、测试、发布（[ADR 0151](../adr/0151-app-versions-indexes-and-the-apps-repository.md)）；平台仓库不再有 `apps/`（`make check-architecture` 守护）。平台里与它们有关的只有：
+第一方应用（`acceptance`、`evalscope`、`examples/hello`）在单独的应用仓库 gpuworks-app-references 里，各自构建、测试、发布（[ADR 0151](../adr/0151-app-versions-indexes-and-the-apps-repository.md)）；平台仓库不再有 `apps/`（`make check-architecture` 守护）。平台里与它们有关的只有：
 
-- `internal/server/appsnapshot`：生成的内嵌应用索引（`index/`，每个内置应用一个版本），由根目录的 `apps.lock` 钉住，测试核对两者一致；`make apps-snapshot APPS_REPO=../gpuworks-apps`（`scripts/appsnapshot`）重新生成。只依赖标准库。
+- `internal/server/appsnapshot`：生成的内嵌应用索引（`index/`，每个内置应用一个版本），由根目录的 `apps.lock` 钉住，测试核对两者一致；`make apps-snapshot APPS_REPO=../gpuworks-app-references`（`scripts/appsnapshot`）重新生成。只依赖标准库。
 - `scripts/apps-repo/extract.sh`：从仍有 `apps/` 的检出（`--apps`）与平台的契约文件（`--platform`）重新生成应用仓库的目录树，可重复执行；`overlay/` 是应用仓库自己的文件（README、Makefile、CI 草稿、各模块的 `go.mod`、`sdk/go` 的契约核对）。
 - 平台的契约：身份头的黄金向量 `internal/server/appentry/testdata/identity_golden.json`（`appentry` 的测试核对它就是平台签出的）、结果文件的 `docs/reference/app-result.schema.json`；应用仓库存副本并核对校验和。
 

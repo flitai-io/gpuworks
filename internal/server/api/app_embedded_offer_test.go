@@ -30,7 +30,7 @@ func TestAnEmbeddedAppNotPreinstalledIsOfferedOnTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files[appindex.LockFileName] = []byte(`{"index":"gpuworks-apps","serial":1,"apps":[{"name":"notes","version":"1.0.0","compose_sha256":"` +
+	files[appindex.LockFileName] = []byte(`{"index":"gpuworks-app-references","serial":1,"apps":[{"name":"notes","version":"1.0.0","compose_sha256":"` +
 		sha256Hex(notesAt("1.0.0")) + `","preinstall":false}]}`)
 	svc := r.deps.Apps.(appsWithEntry).Service
 	if err := svc.SetEmbedded(files); err != nil {

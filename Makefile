@@ -587,12 +587,12 @@ test: check-change-record
 check-time-policy:
 	./scripts/check_time_policy.sh
 
-APPS_REPO ?= ../gpuworks-apps
+APPS_REPO ?= ../gpuworks-app-references
 .PHONY: apps-snapshot
 ## apps-snapshot: regenerate the app index embedded in the server
 ## (internal/server/appsnapshot/index) and apps.lock from a checkout of the
 ## apps repository, taking each locked app at the version that checkout holds
-## (APPS_REPO, default ../gpuworks-apps); then lint and check it against the lock.
+## (APPS_REPO, default ../gpuworks-app-references); then lint and check it against the lock.
 apps-snapshot:
 	$(GO) run ./scripts/appsnapshot -repo $(APPS_REPO) -update
 	$(GO) run ./scripts/appsnapshot -check

@@ -135,7 +135,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 1. Tutorial: [Build and Package Your First App](tutorials/build-an-app.md) builds the example app from scratch and runs its job on the platform
 2. Format reference: [App Format (the compose file and its x-gpuworks extensions)](reference/app-format.md), and [`gpuworks app lint`](reference/cli.md#gpuworks-app)
 3. How-to: [Install Apps and Run Instances](how-to/run-apps.md), how the platform installs, runs, opens and calls apps
-4. Example apps: the tutorial's `examples/hello`, and the fuller built-in apps `evalscope` and `acceptance`, are all in the first-party apps repository gpuworks-apps; for app versions and repositories see the [app index](reference/app-index.md)
+4. Example apps: the tutorial's `examples/hello`, and the fuller built-in apps `evalscope` and `acceptance`, are all in the first-party apps repository gpuworks-app-references; for app versions and repositories see the [app index](reference/app-index.md)
 5. Design decisions: [ADR 0143](adr/0143-apps-as-installed-compose-files.md)–[ADR 0147](adr/0147-apps-call-apps-through-the-platform.md)
 
 ## Release Notes
@@ -187,7 +187,7 @@ Turn a tool into a GPUWorks app: a standard compose file plus its images, which 
 
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
 
-<!-- translation-source-sha256: 102ae0db1c51d73d4f474528e4bb0c70ce97183a0da8d3cdd8e204c80dd10cda ## App Developer Documentation -->
+<!-- translation-source-sha256: f2df46e7337905467d8522e26b4c6a3a6c0e69bf904ad5025fea04d756c61631 ## App Developer Documentation -->
 
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 

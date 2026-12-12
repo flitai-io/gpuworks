@@ -3,7 +3,7 @@
 // platform's own reader (apptest, appspec). The module is not tagged yet:
 // apps use it through a replace directive (the arrangement the platform uses
 // for its own extension API module) until it is.
-module gpuworks.ai/apps/sdk/go
+module gpuworks.ai/app-references/sdk/go
 
 go @GO_VERSION@
 

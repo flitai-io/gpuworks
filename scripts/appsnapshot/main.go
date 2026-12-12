@@ -23,7 +23,7 @@
 // file (same app, version and sha256) keeps the released_at it was first
 // published with.
 //
-//	go run ./scripts/appsnapshot -repo ../gpuworks-apps -update
+//	go run ./scripts/appsnapshot -repo ../gpuworks-app-references -update
 //	go run ./scripts/appsnapshot -index https://apps.example/index.json
 //	go run ./scripts/appsnapshot -check
 package main

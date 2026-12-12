@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduce the gpuworks-apps repository from the platform repository's apps/
+# Reproduce the gpuworks-app-references repository from the platform repository's apps/
 # tree.
 #
 #   scripts/apps-repo/extract.sh [--platform DIR] [--apps DIR] [--dest DIR] [--commit]
@@ -12,7 +12,7 @@
 #                   extracted; to re-sync, point this at a checkout or worktree
 #                   of a commit or branch that still has it (for example the
 #                   branch that reworks apps/acceptance)
-#   --dest DIR      the apps repository (default: ../gpuworks-apps beside the
+#   --dest DIR      the apps repository (default: ../gpuworks-app-references beside the
 #                   platform checkout); created and `git init -b main` when it
 #                   is not a git repository; nothing is ever pushed
 #   --commit        commit the result: "Import the first-party apps from
@@ -71,7 +71,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
-[[ -n "$dest" ]] || dest="$(dirname "$platform")/gpuworks-apps"
+[[ -n "$dest" ]] || dest="$(dirname "$platform")/gpuworks-app-references"
 [[ -n "$apps_root" ]] || apps_root="$platform"
 mkdir -p "$dest"
 dest="$(cd "$dest" && pwd)"
@@ -150,12 +150,12 @@ rewrite() { # rewrite <perl program> <files...>: the program edits $_ (the whole
 
 # Specific rewrites first, then the general "strip apps/" one.
 rewrite '
-  s{gpuworks\.ai/gpuworks/apps/internal/runkit}{gpuworks.ai/apps/sdk/go/runkit}g;
-  s{gpuworks\.ai/gpuworks/apps/internal/apptest}{gpuworks.ai/apps/sdk/go/apptest}g;
-  s{gpuworks\.ai/gpuworks/internal/appspec}{gpuworks.ai/apps/sdk/go/appspec}g;
-  s{gpuworks\.ai/gpuworks/apps/acceptance}{gpuworks.ai/apps/acceptance}g;
-  s{gpuworks\.ai/gpuworks/apps/examples/hello}{gpuworks.ai/apps/examples/hello}g;
-  s{gpuworks\.ai/gpuworks/apps/evalscope}{gpuworks.ai/apps/evalscope}g;
+  s{gpuworks\.ai/gpuworks/apps/internal/runkit}{gpuworks.ai/app-references/sdk/go/runkit}g;
+  s{gpuworks\.ai/gpuworks/apps/internal/apptest}{gpuworks.ai/app-references/sdk/go/apptest}g;
+  s{gpuworks\.ai/gpuworks/internal/appspec}{gpuworks.ai/app-references/sdk/go/appspec}g;
+  s{gpuworks\.ai/gpuworks/apps/acceptance}{gpuworks.ai/app-references/acceptance}g;
+  s{gpuworks\.ai/gpuworks/apps/examples/hello}{gpuworks.ai/app-references/examples/hello}g;
+  s{gpuworks\.ai/gpuworks/apps/evalscope}{gpuworks.ai/app-references/evalscope}g;
   # The identity golden vector: the vendored copy beside the verifier.
   s{"\.\./\.\./\.\./internal/server/appentry/testdata/identity_golden\.json"}{"testdata/identity_golden.json"}g;
   s{filepath\.Join\("\.\.", "\.\.", "\.\.", "internal", "server", "appentry", "testdata", "identity_golden\.json"\)}{filepath.Join("..", "..", "sdk", "go", "runkit", "testdata", "identity_golden.json")}g;

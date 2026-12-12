@@ -6,7 +6,7 @@
 
 **目标**：从零做出示例应用 `hello`，先用 `docker compose` 在本机运行，再检查、导入、打开，并在平台上运行它的任务；分清哪些是普通的 compose、哪些是平台加上的东西。
 
-做完的应用在第一方应用仓库（gpuworks-apps）的 `examples/hello`：一个只用 Go 标准库的 `main.go`、一个 `Dockerfile`、一个 `compose.yaml`。下文每一步都在你自己的目录里改出它的一部分，最后和那里的对照。示例的测试在应用仓库里跑，并核对本教程引用的片段就是它的文件。
+做完的应用在第一方应用仓库（gpuworks-app-references）的 `examples/hello`：一个只用 Go 标准库的 `main.go`、一个 `Dockerfile`、一个 `compose.yaml`。下文每一步都在你自己的目录里改出它的一部分，最后和那里的对照。示例的测试在应用仓库里跑，并核对本教程引用的片段就是它的文件。
 
 ## 开始之前
 
@@ -37,11 +37,11 @@
 
 ## 第 1 步：一个最小的网页应用
 
-新建一个目录，把示例的程序和 Dockerfile 拷进来（先克隆第一方应用仓库 gpuworks-apps，或从它的网页下载这四个文件；也可以照下文各步自己写出来）：
+新建一个目录，把示例的程序和 Dockerfile 拷进来（先克隆第一方应用仓库 gpuworks-app-references，或从它的网页下载这四个文件；也可以照下文各步自己写出来）：
 
 ```bash
 mkdir hello && cd hello
-cp <gpuworks-apps checkout>/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
+cp <gpuworks-app-references checkout>/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
 ```
 
 `main.go` 与 `platform.go`（调用平台 API 的部分，见后文）编译成一个二进制、两个角色：`hello serve` 是网页，`hello job` 是任务。它只从环境变量读配置，每个变量都有默认值，所以不设任何变量也能运行。`Dockerfile` 在 Go 镜像里编译，再把静态二进制放进空镜像：
@@ -886,4 +886,4 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 - 格式的全部细节与问题码：[应用格式](../reference/app-format.md)
 - 平台怎样安装、运行、调用应用：[安装应用并运行实例](../how-to/run-apps.md)
 - `gpuworks app lint` 的退出码：[CLI 参考](../reference/cli.md#gpuworks-app)
-- 更完整的例子：内置应用 `evalscope`（常驻服务带两个界面、模型网关、代码沙箱和数据目录）与 `acceptance`（常驻服务经平台 API 以套件的方式运行自己的八个验收任务，并有结果文件、带参数的页面和给其他应用的 API），源码都在第一方应用仓库 gpuworks-apps 里
+- 更完整的例子：内置应用 `evalscope`（常驻服务带两个界面、模型网关、代码沙箱和数据目录）与 `acceptance`（常驻服务经平台 API 以套件的方式运行自己的八个验收任务，并有结果文件、带参数的页面和给其他应用的 API），源码都在第一方应用仓库 gpuworks-app-references 里

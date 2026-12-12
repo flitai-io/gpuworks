@@ -1,6 +1,6 @@
 # The apps' Go sdk
 
-Module `gpuworks.ai/apps/sdk/go`. The one piece of code the apps share, as an
+Module `gpuworks.ai/app-references/sdk/go`. The one piece of code the apps share, as an
 explicit dependency: an app lists it in its `go.mod`, nothing is copied between
 app directories.
 

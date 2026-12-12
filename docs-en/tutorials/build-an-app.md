@@ -6,7 +6,7 @@
 
 **Goal**: build the example app `hello` from scratch, run it locally with `docker compose`, then lint, import and open it and run its job on the platform, and know which parts are plain compose and which the platform adds.
 
-The finished app is in the first-party apps repository (gpuworks-apps) at `examples/hello`: a `main.go` that uses only the Go standard library, a `Dockerfile` and a `compose.yaml`. Each step below builds part of it in your own directory; at the end, compare with the one there. The example's tests run in the apps repository and check that the snippets this tutorial quotes are its files.
+The finished app is in the first-party apps repository (gpuworks-app-references) at `examples/hello`: a `main.go` that uses only the Go standard library, a `Dockerfile` and a `compose.yaml`. Each step below builds part of it in your own directory; at the end, compare with the one there. The example's tests run in the apps repository and check that the snippets this tutorial quotes are its files.
 
 ## Before You Begin
 
@@ -37,11 +37,11 @@ An app is a directory: a standard compose file plus the images it uses. Without 
 
 ## Step 1: A Minimal Web App
 
-Make a directory and copy the example's program and Dockerfile into it (clone the first-party apps repository gpuworks-apps, or download these four files from its web page; you can also write them yourself by following the steps below):
+Make a directory and copy the example's program and Dockerfile into it (clone the first-party apps repository gpuworks-app-references, or download these four files from its web page; you can also write them yourself by following the steps below):
 
 ```bash
 mkdir hello && cd hello
-cp <gpuworks-apps checkout>/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
+cp <gpuworks-app-references checkout>/examples/hello/{main.go,platform.go,Dockerfile,.dockerignore} .
 ```
 
 `main.go` and `platform.go` (the part that calls the platform API, see below) build one binary with two roles: `hello serve` is the web page, `hello job` is the job. It reads its settings only from environment variables, each with a default, so it runs with none set. The `Dockerfile` compiles it in the Go image and puts the static binary in an empty image:
@@ -886,15 +886,15 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 - Every detail of the format and the problem codes: [App Format](../reference/app-format.md)
 - How the platform installs, runs and calls apps: [Install Apps and Run Instances](../how-to/run-apps.md)
 - Exit statuses of `gpuworks app lint`: [CLI reference](../reference/cli.md#gpuworks-app)
-- Fuller examples: the built-in apps `evalscope` (a resident service with two interfaces, the model gateway, a code sandbox and data directories) and `acceptance` (a resident service that runs its eight acceptance jobs as suites through the platform API, with result files, pages with parameters and an API for other apps), both with their sources in the first-party apps repository, gpuworks-apps
+- Fuller examples: the built-in apps `evalscope` (a resident service with two interfaces, the model gateway, a code sandbox and data directories) and `acceptance` (a resident service that runs its eight acceptance jobs as suites through the platform API, with result files, pages with parameters and an API for other apps), both with their sources in the first-party apps repository, gpuworks-app-references
 
-<!-- translation-source-sha256: 763bc6562f76b53dd7aa64f4c421e7b60cebefe6eeb8c2e9b2ee5eb9a01af3cb # Build and Package Your First App -->
+<!-- translation-source-sha256: 8a49fc500f3d2e9ca618b00544b5e4e1aa4d1188e28d49b24c1870e3dd654765 # Build and Package Your First App -->
 
 <!-- translation-source-sha256: 8f224ca9a2bed4f5832b22278f8c8d0ddc20c3da1f99fbfde1b1d5c7ddaedbee ## Before You Begin -->
 
 <!-- translation-source-sha256: 1ec12eb8586c954d1544a84f4105b351c7a28f68cacc0cf310132bf9faeeaa8e ## What an App Is -->
 
-<!-- translation-source-sha256: b31c3c2ae9038ae54fb359104cb05229645bf1fed40c8e49a8a3e7560788fd49 ## Step 1: A Minimal Web App -->
+<!-- translation-source-sha256: 9106310af71c725df739c7f2d535d458768dcc6dc445b2bcf3507e4cb320f043 ## Step 1: A Minimal Web App -->
 
 <!-- translation-source-sha256: d4622c2ec2e3153abb901f188f13247609972d51ba63bb262424d4fb7f3e2a4c ## Step 2: Make It Platform-Ready -->
 
@@ -954,4 +954,4 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 
 <!-- translation-source-sha256: 80f82ee86a51fb828949b9f3c55609d941be12cbe85ba999b902dfdceac4f6ba ## What the Platform Will Not Do for You -->
 
-<!-- translation-source-sha256: 64fed0364f7fc4a4663d4d5fefae1954f146505a2073bcfb64baf19987844ee5 ## Next Steps -->
+<!-- translation-source-sha256: 09bc31c387b8526e24b3df4ff64951231cb721c0af5255c2528e898999f4e50f ## Next Steps -->

@@ -343,7 +343,7 @@ func TestLockPinsAndChecksTheSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap, lock, err := Pin(files, &Lock{Index: "../gpuworks-apps", Apps: []LockedApp{{Name: "hello", Version: "0.2.0"}}}, known)
+	snap, lock, err := Pin(files, &Lock{Index: "../gpuworks-app-references", Apps: []LockedApp{{Name: "hello", Version: "0.2.0"}}}, known)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,12 +34,12 @@ func app(name, version string) string {
 // check then passes, and fails once the copy is gone.
 func TestTheSnapshotCarriesPreinstallFromTheLock(t *testing.T) {
 	dir := t.TempDir()
-	repo := filepath.Join(dir, "gpuworks-apps")
+	repo := filepath.Join(dir, "gpuworks-app-references")
 	writeFile(t, filepath.Join(repo, "acceptance", "compose.yaml"), app("acceptance", "0.4.0"))
 	writeFile(t, filepath.Join(repo, "finetune", "compose.yaml"), app("finetune", "0.1.0"))
 	writeFile(t, filepath.Join(repo, "other", "compose.yaml"), app("other", "1.0.0"))
 	lockPath, out := filepath.Join(dir, "apps.lock"), filepath.Join(dir, "index")
-	writeFile(t, lockPath, `{"index":"gpuworks-apps","serial":0,"apps":[{"name":"acceptance"},{"name":"finetune","preinstall":false}]}`)
+	writeFile(t, lockPath, `{"index":"gpuworks-app-references","serial":0,"apps":[{"name":"acceptance"},{"name":"finetune","preinstall":false}]}`)
 	if err := run(repo, "", lockPath, out, true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -145,12 +145,12 @@ func releasedAt(t *testing.T, out, name string) time.Time {
 // records.
 func TestRegeneratingTheSnapshotIsReproducible(t *testing.T) {
 	dir := t.TempDir()
-	repo := filepath.Join(dir, "gpuworks-apps-ws")
+	repo := filepath.Join(dir, "gpuworks-app-references-ws")
 	writeFile(t, filepath.Join(repo, "acceptance", "compose.yaml"), app("acceptance", "0.4.0"))
 	writeFile(t, filepath.Join(repo, "finetune", "compose.yaml"), app("finetune", "0.1.0"))
 	commitAll(t, repo, time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC))
 	lockPath, out := filepath.Join(dir, "apps.lock"), filepath.Join(dir, "index")
-	writeFile(t, lockPath, `{"index":"gpuworks-apps","serial":0,"apps":[{"name":"acceptance"},{"name":"finetune","preinstall":false}]}`)
+	writeFile(t, lockPath, `{"index":"gpuworks-app-references","serial":0,"apps":[{"name":"acceptance"},{"name":"finetune","preinstall":false}]}`)
 	if err := run(repo, "", lockPath, out, true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestRegeneratingTheSnapshotIsReproducible(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(lockPath)
 	lock, err := appindex.ParseLock(raw)
-	if err != nil || lock.Index != "gpuworks-apps" {
+	if err != nil || lock.Index != "gpuworks-app-references" {
 		t.Fatalf("lock = %s %v, want the index name it recorded", raw, err)
 	}
 	// A lock that records no index name takes the directory's.
@@ -178,7 +178,7 @@ func TestRegeneratingTheSnapshotIsReproducible(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ = os.ReadFile(lockPath)
-	if lock, err = appindex.ParseLock(raw); err != nil || lock.Index != "gpuworks-apps-ws" {
+	if lock, err = appindex.ParseLock(raw); err != nil || lock.Index != "gpuworks-app-references-ws" {
 		t.Fatalf("lock = %s %v, want the directory's name", raw, err)
 	}
 }
@@ -188,13 +188,13 @@ func TestRegeneratingTheSnapshotIsReproducible(t *testing.T) {
 // stamped with the new commit's time.
 func TestAnUnchangedVersionKeepsItsReleaseDate(t *testing.T) {
 	dir := t.TempDir()
-	repo := filepath.Join(dir, "gpuworks-apps")
+	repo := filepath.Join(dir, "gpuworks-app-references")
 	writeFile(t, filepath.Join(repo, "acceptance", "compose.yaml"), app("acceptance", "0.4.0"))
 	writeFile(t, filepath.Join(repo, "finetune", "compose.yaml"), app("finetune", "0.1.0"))
 	firstAt := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	commitAll(t, repo, firstAt)
 	lockPath, out := filepath.Join(dir, "apps.lock"), filepath.Join(dir, "index")
-	writeFile(t, lockPath, `{"index":"gpuworks-apps","serial":0,"apps":[{"name":"acceptance"},{"name":"finetune"}]}`)
+	writeFile(t, lockPath, `{"index":"gpuworks-app-references","serial":0,"apps":[{"name":"acceptance"},{"name":"finetune"}]}`)
 	if err := run(repo, "", lockPath, out, true, false); err != nil {
 		t.Fatal(err)
 	}

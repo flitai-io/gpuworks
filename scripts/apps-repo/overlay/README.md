@@ -1,4 +1,4 @@
-# gpuworks-apps
+# gpuworks-app-references
 
 The first-party apps of the [gpuworks](https://github.com/flitai-io/gpuworks)
 GPU cluster platform. Each app is independent: its own directory, its own
@@ -29,7 +29,7 @@ format in `docs/reference/app-format.md`, the app index format in
 
 ```
 README.md  LICENSE  NOTICE  Makefile  platform.pin  SOURCE
-sdk/go/              Go module gpuworks.ai/apps/sdk/go (runkit, apptest, appspec; CONTRACTS)
+sdk/go/              Go module gpuworks.ai/app-references/sdk/go (runkit, apptest, appspec; CONTRACTS)
 acceptance/          one app
 evalscope/           one app
 examples/hello/      one app
@@ -52,8 +52,8 @@ An app directory holds:
 
 There is no shared code directory between apps other than `sdk/go`, an
 explicit, versioned dependency in each app's `go.mod`. Go apps are their own
-modules (`gpuworks.ai/apps/acceptance`, `gpuworks.ai/apps/examples/hello`,
-`gpuworks.ai/apps/evalscope` for its compose test); until the sdk is tagged
+modules (`gpuworks.ai/app-references/acceptance`, `gpuworks.ai/app-references/examples/hello`,
+`gpuworks.ai/app-references/evalscope` for its compose test); until the sdk is tagged
 they build against it through a `replace` directive.
 
 ## Build, test and release an app
@@ -114,7 +114,7 @@ acceptance,evalscope` when it should not be offered.
 
 The platform repository does not copy these apps by hand. It pins a commit of
 this repository in its `apps.lock` file and `make apps-snapshot
-APPS_REPO=../gpuworks-apps` takes the compose files at that commit into the
+APPS_REPO=../gpuworks-app-references` takes the compose files at that commit into the
 platform build, so a platform release carries known versions of the built-in
 apps. See the platform repository for the details.
 

@@ -194,9 +194,9 @@ Top-level shared packages in `internal/`:
 
 ## First-Party Apps
 
-The first-party apps (`acceptance`, `evalscope`, `examples/hello`) are in a repository of their own, gpuworks-apps, and are built, tested and released there ([ADR 0151](../adr/0151-app-versions-indexes-and-the-apps-repository.md)); the platform repository no longer has `apps/` (`make check-architecture` enforces this). All the platform has to do with them is:
+The first-party apps (`acceptance`, `evalscope`, `examples/hello`) are in a repository of their own, gpuworks-app-references, and are built, tested and released there ([ADR 0151](../adr/0151-app-versions-indexes-and-the-apps-repository.md)); the platform repository no longer has `apps/` (`make check-architecture` enforces this). All the platform has to do with them is:
 
-- `internal/server/appsnapshot`: the generated embedded app index (`index/`, one version of each builtin app), pinned by `apps.lock` in the root directory, the two checked against each other by a test; `make apps-snapshot APPS_REPO=../gpuworks-apps` (`scripts/appsnapshot`) regenerates it. Standard library only.
+- `internal/server/appsnapshot`: the generated embedded app index (`index/`, one version of each builtin app), pinned by `apps.lock` in the root directory, the two checked against each other by a test; `make apps-snapshot APPS_REPO=../gpuworks-app-references` (`scripts/appsnapshot`) regenerates it. Standard library only.
 - `scripts/apps-repo/extract.sh`: regenerates the apps repository's tree from a checkout that still has `apps/` (`--apps`) and the platform's contract files (`--platform`), repeatably; `overlay/` holds the apps repository's own files (README, Makefile, a CI draft, each module's `go.mod`, the `sdk/go` contract check).
 - The platform's contracts: the golden vectors of the identity header, `internal/server/appentry/testdata/identity_golden.json` (a test in `appentry` checks that it is what the platform signs), and the result file's `docs/reference/app-result.schema.json`; the apps repository keeps copies and checks their checksums.
 
@@ -230,7 +230,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 
 <!-- translation-source-sha256: 9e23a5c975847a6ee0b60bc1b151de8a3ac2c6799907fc1e242d082706c7f74c ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
 
-<!-- translation-source-sha256: 4a86b9253eadc4da1d8cdb259d7e825454671765012c84887dca3e8be1e1b276 ## First-Party Apps -->
+<!-- translation-source-sha256: 5003d26c8dd393bf010c9315b5d3338001a2d82eb8d9f5fe1e03395ab4553d81 ## First-Party Apps -->
 
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
 

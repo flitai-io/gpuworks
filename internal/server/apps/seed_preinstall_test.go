@@ -16,13 +16,19 @@ import (
 // "preinstall": false, the others true.
 func (r *rig) seedOffering(t *testing.T, composes map[string]string, offered ...string) error {
 	t.Helper()
+	return r.seedFrom(t, "gpuworks-app-references", composes, offered...)
+}
+
+// seedFrom is seedOffering with the index name the lock records.
+func (r *rig) seedFrom(t *testing.T, index string, composes map[string]string, offered ...string) error {
+	t.Helper()
 	files := indexOf(t, composes)
 	names := make([]string, 0, len(composes))
 	for name := range composes {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	lock := &appindex.Lock{Index: "gpuworks-apps", Serial: 1}
+	lock := &appindex.Lock{Index: index, Serial: 1}
 	for _, name := range names {
 		preinstall := true
 		for _, o := range offered {
@@ -152,5 +158,51 @@ func TestAnUpgradeKeepsWhatWasPreinstalledAndInstallsNothingNew(t *testing.T) {
 	}
 	if a, _ := r.st.AppByName("acceptance"); a.Source != approw.SourceBuiltin {
 		t.Fatalf("acceptance = %+v", a)
+	}
+}
+
+// The index name apps.lock records (the apps repository's, gpuworks-apps
+// until it was named gpuworks-app-references) names no repository: the
+// embedded repository is builtin and the official one the row official,
+// whatever the lock says. A server upgraded from a snapshot taken under the
+// old name keeps one row per repository and its built-in apps' origins,
+// and lists the same repositories.
+func TestTheLocksIndexNameNamesNoRepository(t *testing.T) {
+	r := newRig(t)
+	shipped := map[string]string{"acceptance": webApp("acceptance", "1.0.0", "1"), "finetune": webApp("finetune", "0.1.0", "1")}
+	if err := r.seedFrom(t, "gpuworks-apps", shipped, "finetune"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.svc.Repositories(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	acceptance, err := r.st.AppByName("acceptance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded := map[string]string{"acceptance": webApp("acceptance", "1.1.0", "1"), "finetune": webApp("finetune", "0.1.0", "1")}
+	if err := r.seedFrom(t, "gpuworks-app-references", upgraded, "finetune"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := r.svc.Repositories(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != 2 || len(before) != 2 || after[0].Name != approw.RepositoryEmbedded || after[1].Name != approw.RepositoryOfficial ||
+		before[0].Name != after[0].Name || before[1].Name != after[1].Name {
+		t.Fatalf("repositories %+v, then %+v", before, after)
+	}
+	rows, err := r.st.AppRepositories()
+	if err != nil || len(rows) != 1 || rows[0].Name != approw.RepositoryOfficial {
+		t.Fatalf("repository rows = %+v %v", rows, err)
+	}
+	raised, err := r.st.AppByName("acceptance")
+	if err != nil || raised.Version != "1.1.0" || raised.Source != approw.SourceBuiltin ||
+		raised.Origin != acceptance.Origin || raised.Repository != acceptance.Repository {
+		t.Fatalf("acceptance %+v, then %+v %v", acceptance, raised, err)
+	}
+	if item := availableItem(t, r, approw.RepositoryEmbedded, "finetune"); item.Name != "finetune" {
+		t.Fatalf("finetune = %+v", item)
 	}
 }
