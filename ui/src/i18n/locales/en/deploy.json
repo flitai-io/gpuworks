@@ -7,7 +7,8 @@
     "empty": "the command is empty"
   },
   "apiError": {
-    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota."
+    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota.",
+    "TEMPLATE_SPEC_NAME_REQUIRED": "Select a deployment profile for GPU “{{gpu}}” and set {{field}}."
   },
   "noOperations": {
     "title": "This deployment will expose no inference API",

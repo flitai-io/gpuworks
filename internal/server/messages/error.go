@@ -194,6 +194,9 @@ const (
 	ErrorLaunchTopologyMismatch     = "LAUNCH_TOPOLOGY_MISMATCH"
 	ErrorLaunchTopologyUnverifiable = "LAUNCH_TOPOLOGY_UNVERIFIABLE"
 	ErrorDistributedCardSelection   = "DISTRIBUTED_CARD_SELECTION"
+	// ErrorTemplateSpecNameRequired asks a deployment to name the only kind
+	// of profile that matches its hardware: one that requires explicit selection.
+	ErrorTemplateSpecNameRequired = "TEMPLATE_SPEC_NAME_REQUIRED"
 )
 
 // Catalog warning codes: a template that imports, yet will not behave as its

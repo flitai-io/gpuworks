@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -116,7 +117,9 @@ func selectInferenceSpec(model store.InferenceModel, requestedSource, requestedN
 	selection := chipmatch.Select(gpu, rows, unsupported)
 	if !selection.Matched {
 		if len(namedOnly) > 0 && chipmatch.Select(gpu, namedOnly, unsupported).Matched {
-			return nil, selection, fmt.Errorf("%s matches a spec that requires an explicit name; request template_spec_name explicitly", gpu.Name)
+			return nil, selection, productError(messages.ErrorTemplateSpecNameRequired,
+				fmt.Sprintf("%s matches a spec that requires an explicit name; request template_spec_name explicitly", gpu.Name),
+				map[string]any{"gpu": gpu.Name, "field": "template_spec_name"})
 		}
 		if selection.Reason == "" {
 			selection.Reason = "no matching inference spec"

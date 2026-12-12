@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -144,11 +145,18 @@ func TestKunlunPCIeDefaultTemplateAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertSpecNameError := func(t *testing.T, body []byte, detail string) {
+	assertSpecNameError := func(t *testing.T, body []byte, code, detail string, params map[string]string) {
 		t.Helper()
 		for _, path := range []string{"/api/v1/evaluate", "/api/v1/deployments"} {
 			rec := r.do(http.MethodPost, path, body)
-			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), detail) || !strings.Contains(rec.Body.String(), "request template_spec_name explicitly") {
+			var refusal struct {
+				Code   string            `json:"code"`
+				Error  string            `json:"error"`
+				Params map[string]string `json:"params"`
+			}
+			if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &refusal) != nil ||
+				refusal.Code != code || !maps.Equal(refusal.Params, params) ||
+				!strings.Contains(refusal.Error, detail) || !strings.Contains(refusal.Error, "request template_spec_name explicitly") {
 				t.Errorf("%s: %d %.900s", path, rec.Code, rec.Body.String())
 			}
 		}
@@ -161,19 +169,20 @@ func TestKunlunPCIeDefaultTemplateAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := []byte(fmt.Sprintf(`{"name":"named-only","node_uuid":%q,"template_id":%d,"template_spec_source":"user","engine":"vllm","scenario":"balanced"}`, singleNode, model.ID))
-		assertSpecNameError(t, body, "requires an explicit name")
+		assertSpecNameError(t, body, messages.ErrorTemplateSpecNameRequired, "requires an explicit name",
+			map[string]string{"gpu": "P800 PCIe", "field": "template_spec_name"})
 	})
 	t.Run("an applicable two-GPU spec keeps unstated TP ambiguous", func(t *testing.T) {
 		addSpec(t, "two-card-competitor", "def resolve(gpu):\n    if gpu.count != 2: return reject(\"requires two cards\")\n    return {}\n")
-		assertSpecNameError(t, request(t, "ambiguous-unstated-tp", multiNode, nil), "multiple equally specific")
+		assertSpecNameError(t, request(t, "ambiguous-unstated-tp", multiNode, nil), "BAD_REQUEST", "multiple equally specific", nil)
 	})
 	t.Run("a spec on the second physical card also ties", func(t *testing.T) {
 		addSpec(t, "second-card-competitor", "def resolve(gpu):\n    if gpu.indexes != [1]: return reject(\"requires GPU index 1\")\n    return {}\n")
-		assertSpecNameError(t, request(t, "ambiguous-second-card", multiNode, oneCard), "multiple equally specific")
+		assertSpecNameError(t, request(t, "ambiguous-second-card", multiNode, oneCard), "BAD_REQUEST", "multiple equally specific", nil)
 	})
 	t.Run("a spec without a placement rule also ties", func(t *testing.T) {
 		addSpec(t, "unrestricted-competitor", "")
-		assertSpecNameError(t, request(t, "ambiguous-unrestricted", singleNode, nil), "multiple equally specific")
+		assertSpecNameError(t, request(t, "ambiguous-unrestricted", singleNode, nil), "BAD_REQUEST", "multiple equally specific", nil)
 	})
 }
 

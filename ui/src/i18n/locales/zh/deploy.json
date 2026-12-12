@@ -7,7 +7,8 @@
     "empty": "命令不能为空"
   },
   "apiError": {
-    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。"
+    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。",
+    "TEMPLATE_SPEC_NAME_REQUIRED": "请为 GPU“{{gpu}}”选择部署档位并设置 {{field}}。"
   },
   "noOperations": {
     "title": "这个部署不会暴露任何推理 API",
