@@ -351,13 +351,7 @@ func (p *Proxy) selectDistributedInstanceWithNodes(dep *store.Deployment, insts 
 		uuid := nodeUUID(id)
 		return uuid != "" && p.hub.Online(uuid)
 	}
-	incomplete := planning.GroupsIncomplete(insts)
-	var followers []store.Instance
-	for _, in := range insts {
-		if in.Headless && in.State == proto.InstRunning {
-			followers = append(followers, in)
-		}
-	}
+	ready := distributedLeaderReadiness(insts, dep.NNodes, online)
 	candidates := make([]candidate, 0, len(insts))
 	anySleeping := false
 	for i := range insts {
@@ -365,26 +359,14 @@ func (p *Proxy) selectDistributedInstanceWithNodes(dep *store.Deployment, insts 
 		if in.State != proto.InstRunning || in.Headless {
 			continue
 		}
-		// A generation serves as a whole: every follower of it must be on
-		// an online node. It sleeps with its leader's engine, so the leader
-		// alone says whether it is asleep. Rows from before rank metadata
-		// was recorded carry no group; such a leader takes every running
-		// follower of the deployment as its own.
-		legacy := in.NNodes <= 1 && in.DistGroup == ""
-		ranks, asleep, reachable := 0, planning.InstanceAsleep(in), online(in.NodeID)
-		for j := range followers {
-			if legacy || planning.SameGeneration(followers[j], *in) {
-				ranks++
-				reachable = reachable && online(followers[j].NodeID)
-			}
-		}
-		if asleep {
+		if planning.InstanceAsleep(in) {
 			anySleeping = true
 			continue
 		}
-		if in.APIPort <= 0 || incomplete[in.UUID] || (legacy && ranks < dep.NNodes-1) || !reachable {
+		if !ready(in) {
 			continue
 		}
+
 		name, slots := instanceLaunchFacts(dep, in, planning.HostTranslatesModelPaths(nodeDriver(in.NodeID)))
 		candidates = append(candidates, candidate{instanceID: in.ID, instanceUUID: in.UUID, nodeUUID: nodeUUID(in.NodeID), port: in.APIPort, modelName: name, uuidHash: fnv64([]byte(in.UUID)), slots: slots, prioritized: runsPriority(dep, in)})
 	}
@@ -401,6 +383,37 @@ func (p *Proxy) selectDistributedInstanceWithNodes(dep *store.Deployment, insts 
 	}
 	attempt := &routeAttempt{candidates: candidates, current: lease, tried: map[string]bool{lease.c.instanceUUID: true}, attempts: 1, started: time.Now(), modelName: lease.c.modelName, policy: policy, affinity: affinity, deploymentID: dep.ID, accountant: p.acct, admission: adm, prioritized: lease.c.prioritized}
 	return target{nodeUUID: lease.c.nodeUUID, port: lease.c.port, modelName: lease.c.modelName, instanceUUID: lease.c.instanceUUID, lease: lease, candidates: candidates, attempt: attempt, affinity: affinity}, nil, false
+}
+
+// distributedLeaderReadiness checks that the leader's generation can serve as
+// a whole. Rows from before rank metadata use every running follower of the
+// deployment. The caller decides how sleeping leaders are presented.
+func distributedLeaderReadiness(instances []store.Instance, nodes int, online func(uint) bool) func(*store.Instance) bool {
+	incomplete := planning.GroupsIncomplete(instances)
+	var followers []*store.Instance
+	for i := range instances {
+		in := &instances[i]
+		if in.Headless && in.State == proto.InstRunning {
+			followers = append(followers, in)
+		}
+	}
+	return func(leader *store.Instance) bool {
+		if leader.State != proto.InstRunning || leader.Headless || leader.APIPort <= 0 ||
+			incomplete[leader.UUID] || !online(leader.NodeID) {
+			return false
+		}
+		legacy := leader.NNodes <= 1 && leader.DistGroup == ""
+		ranks := 0
+		for _, follower := range followers {
+			if legacy || planning.SameGeneration(*follower, *leader) {
+				if !online(follower.NodeID) {
+					return false
+				}
+				ranks++
+			}
+		}
+		return !legacy || ranks >= nodes-1
+	}
 }
 
 // refuseAsleep is the refusal of a request for dep because its replicas

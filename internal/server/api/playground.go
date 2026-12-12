@@ -20,7 +20,7 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The caller's tenant's deployments only (ADR 0099 decision 6).
-	rollouts, err := deployment.PlaygroundRollouts(a.inTenant(r), a.d.Gateway.UndrainedInstances, a.d.Store.GetModel)
+	rollouts, err := deployment.PlaygroundRollouts(a.inTenant(r), a.d.Gateway.PlaygroundInstances, a.d.Store.GetModel)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

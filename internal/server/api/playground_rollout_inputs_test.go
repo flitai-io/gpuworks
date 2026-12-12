@@ -22,7 +22,7 @@ func TestPlaygroundCatalogInputsDuringRolloutDrain(t *testing.T) {
 	}
 	gateway := proxy.New(nil, nil, nil, nil, 0)
 	t.Cleanup(gateway.Close)
-	h.d.Gateway.UndrainedInstances = gateway.UndrainedInstances
+	h.d.Gateway.PlaygroundInstances = gateway.PlaygroundInstances
 	add := func(name string, tenant store.TenantID, modelID uint, args []string) uint {
 		t.Helper()
 		// Historical deployments can share a served name in the same tenant.

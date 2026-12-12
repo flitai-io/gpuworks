@@ -113,11 +113,11 @@ type NodeDoctor interface {
 	Diagnose(context.Context, string, bool) (diagnostics.DoctorReport, error)
 }
 
-// GatewayState provides the live gateway observations used by the catalog and
-// scheduling overview. An absent observation means no known drains or holds.
+// GatewayState provides the live gateway observations used by the catalog
+// and scheduling overview.
 type GatewayState struct {
-	WakeHeld           func() map[uint]int
-	UndrainedInstances func(*store.Deployment, []store.Instance) []store.Instance
+	WakeHeld            func() map[uint]int
+	PlaygroundInstances func(*store.Deployment, []store.Instance) []store.Instance
 }
 
 type Deps struct {

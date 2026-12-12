@@ -23,7 +23,7 @@ type PlaygroundRollout struct {
 // PlaygroundRollouts reads the caller's deployments and instances. Requests
 // address a served name, so only inputs shared by every eligible rollout of
 // that name are advertised. Awake rollouts take precedence over asleep ones.
-func PlaygroundRollouts(tenant *store.TenantStore, undrained func(*store.Deployment, []store.Instance) []store.Instance, getModel func(uint) (*store.Model, error)) ([]PlaygroundRollout, error) {
+func PlaygroundRollouts(tenant *store.TenantStore, eligibleInstances func(*store.Deployment, []store.Instance) []store.Instance, getModel func(uint) (*store.Model, error)) ([]PlaygroundRollout, error) {
 	deps, err := tenant.ListDeployments()
 	if err != nil {
 		return nil, err
@@ -43,8 +43,8 @@ func PlaygroundRollouts(tenant *store.TenantStore, undrained func(*store.Deploym
 		if err != nil {
 			return nil, err
 		}
-		if undrained != nil {
-			instances = undrained(dep, instances)
+		if eligibleInstances != nil {
+			instances = eligibleInstances(dep, instances)
 		}
 		score := playgroundDeploymentScore(instances)
 		if score == 0 {
