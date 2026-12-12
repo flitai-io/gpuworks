@@ -28,11 +28,15 @@ PF 应报告 P800 OAM，子设备应报告 P800 VF、唯一 UUID 和 minor、各
 
 ## 2. 从 GPUWorks Web 创建两个实例
 
-在测试环境同时升级本包的控制端和 linux/amd64 Agent，保留两端旧版本供恢复，沿用原测试服务参数及 Docker 端点。混合节点的手选 VF 匹配在控制端执行，VF 的 PCI 身份和字符设备在 Agent 启动容器前核验。新版测试控制端首次启动或升级会安装 24 GiB 服务档。旧测试控制端可从 Web 手动导入。先确认节点显示各个 P800 OAM VF 的容量，已切分的父卡不可调度。用同一份已就位 Qwen3-0.6B 权重，分别创建 A、B 两个部署。选与计划相符的 Docker 单切片档，每个部署一张卡，手选同一父卡下两个不同 VF 的 index。已有分配和释放均走 GPUWorks 的整设备分配记录，不能同时启用其他分配器管理这组 VF。
+在测试环境同时升级本包的控制端和 linux/amd64 Agent，保留两端旧版本供恢复，沿用原测试服务参数及 Docker 端点。混合节点的手选 VF 匹配在控制端执行，VF 的 PCI 身份和字符设备在 Agent 启动容器前核验。新版测试控制端首次启动或升级会安装 24 GiB 服务档。支持推理目录 schema 4 的旧版 OAM 测试控制端可从 Web 手动导入。先确认节点显示各个 P800 OAM VF 的容量，已切分的父卡不可调度。用同一份已就位 Qwen3-0.6B 权重，分别创建 A、B 两个部署。选与计划相符的 Docker 单切片档，每个部署一张卡，手选同一父卡下两个不同 VF 的 index。已有分配和释放均走 GPUWorks 的整设备分配记录，不能同时启用其他分配器管理这组 VF。
 
 检查每个部署日志里的 GPUWorks verified VF 行。启动前会读取容器中的字符设备、XRE 的逻辑设备数和 PCI 地址、Torch 的实际总显存。BDF 和容量都须与本实例的授权吻合。若库缺少符号或运行时报告整卡则启动失败。两个部署应分别流式回答 2 + 3，检查实际内容与结束帧，保存镜像 ID、模型 revision、PF、两个 VF 和容器 ID。这组短问答沿用整卡 0.6B 基线的 2048 上下文和 1 个活跃序列，仅用于隔离验收。
 
-24 GiB 档使用 `XPU_FORCE_SHARED_DEVICE_CONTEXT=0` 和独立的 r2 采样修复镜像。在同一 VF 上，原 r2 能加载权重，但采样预热后同步等待 180 秒仍未就绪。仅替换采样插件后，101.8 秒就绪，贪心、随机和带 seed 的随机采样均完成流式回复。VF24 的带种子 top-k/top-p 过滤在 CPU 上执行，每个输出 token 会搬运词表分数。48 GiB 诊断档需要手动导入，使用原 r1 镜像。两档均固定 2,048 token 上下文、1 个活跃序列和每批 256 token，用于短问答隔离诊断。48 GiB 的双实例真机验收仍待完成。用以下命令生成只含 48 GiB 档的归档，在「推理模板 → 导入」上传，不需要勾选覆盖已有模板。
+24 GiB 档使用 `XPU_FORCE_SHARED_DEVICE_CONTEXT=0` 和独立的 r2 采样修复镜像。2026-12-09 的单实例 A/B 在 Linux amd64 Docker 上进行，两组使用同一张 96 GiB P800 OAM 的同一个 24 GiB VF、Qwen3-0.6B 原版 BF16 权重和 FP16 计算。原 XRE 5.0.21.46 / vLLM 0.25.1 r2（镜像配置摘要 `sha256:a39a71380f695545ce61797b548de2a3758158ef9cb4b6df9f56fad2ecb03545`）加载权重后停在采样同步，180 秒未就绪。原镜像只读挂入修复后的采样插件（SHA-256 `6f6a3b70d11b7c5e2c03289cc13350e9207d389f40345f239035fa80e0bc809c`）后，101.8 秒就绪，贪心、无 seed 随机和带 seed 的 top-k/top-p 各有一次正确流式回复。VF24 的带种子 top-k/top-p 过滤在 CPU 上执行，每个输出 token 会搬运词表分数。
+
+同日用内置该插件的 VF24 派生镜像（配置摘要 `sha256:7105f85f19e71a049c587d01f773dc9fd1546f0d6e0e688d7612d7d5c1beeb75`）验证了 Web 双实例及硬件显存限额。上述读数来自现场旧版本。当前提交的启动耗时、吞吐和双 VF 真机验收待复测。
+
+48 GiB 诊断档需要手动导入，使用原 r1 镜像。两档均固定 2,048 token 上下文、1 个活跃序列和每批 256 token，用于短问答隔离诊断。48 GiB 的双实例真机验收仍待完成。用以下命令生成只含 48 GiB 档的归档，在「推理模板 → 导入」上传，不需要勾选覆盖已有模板。
 
 ```sh
 go run ./cmd/gpuworks-pack-catalog \
@@ -40,7 +44,7 @@ go run ./cmd/gpuworks-pack-catalog \
   --output /tmp/p800-oam-vf48.tar.gz
 ```
 
-已安装的 VF24 档和用户调优值会保留。旧测试服务需要手动安装 VF24 时，可用同一打包命令把 `--catalog` 改为 `build/inference-templates/kunlun-oam-docker-vf/catalog`，另取包名。
+已安装的 VF24 档和用户调优值会保留。在支持推理目录 schema 4 的旧版 OAM 测试控制端手动安装 VF24 时，可用同一打包命令把 `--catalog` 改为 `build/inference-templates/kunlun-oam-docker-vf/catalog`，另取包名。
 
 在每个参与部署的节点准备模板引用的镜像。构建上下文为 `build/runner-images/xre/vf24`，Dockerfile 默认固定公开 r2 manifest。使用该节点已授权的运行时和独立候选标签：
 
