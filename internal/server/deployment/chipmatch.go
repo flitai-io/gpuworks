@@ -138,5 +138,5 @@ func requiresSpecName(raw string) bool {
 		return false
 	}
 	var placement inferencecatalog.Placement
-	return json.Unmarshal([]byte(raw), &placement) == nil && placement.RequireSpecName
+	return json.Unmarshal([]byte(raw), &placement) == nil && placement.RequiresSpecName()
 }

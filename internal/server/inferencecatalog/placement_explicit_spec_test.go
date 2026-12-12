@@ -39,7 +39,7 @@ func TestPlacementRequireSpecNameRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := flat.Models[0].Specs[1].Placement.RequireSpecName; got != tc.want {
+			if got := flat.Models[0].Specs[1].Placement.RequiresSpecName(); got != tc.want {
 				t.Fatalf("flat import require_spec_name = %t, want %t", got, tc.want)
 			}
 
@@ -59,6 +59,10 @@ func TestPlacementRequireSpecNameRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			raw := rows[0].Specs[1].Placement
+			if (strings.Contains(raw, `"require_spec_name"`)) != (tc.field != "") {
+				t.Fatalf("stored placement lost field presence: %s", raw)
+			}
 			got, err := FromFlatStoreModel(rows[0])
 			if err != nil {
 				t.Fatal(err)
@@ -67,9 +71,13 @@ func TestPlacementRequireSpecNameRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(string(export), "require_spec_name: true") != tc.want ||
-				got.Specs[1].Placement.RequireSpecName != tc.want {
-				t.Fatalf("store and export require_spec_name = %t, want %t", got.Specs[1].Placement.RequireSpecName, tc.want)
+			placement := got.Specs[1].Placement
+			if (placement.RequireSpecName != nil) != (tc.field != "") || placement.RequiresSpecName() != tc.want {
+				t.Fatalf("reloaded placement = %+v, want state %q", placement, tc.name)
+			}
+			if tc.field == "" && strings.Contains(string(export), "require_spec_name:") ||
+				tc.field != "" && !strings.Contains(string(export), tc.field) {
+				t.Fatalf("export does not preserve state %q: %s", tc.name, export)
 			}
 		})
 	}

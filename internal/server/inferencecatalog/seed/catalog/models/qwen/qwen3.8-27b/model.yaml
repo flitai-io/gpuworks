@@ -748,6 +748,8 @@ specs:
     CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
   placement:
     language: starlark
+    # Keep the prior compatible spec on servers without the topology fields.
+    require_spec_name: false
     resolver: |
       def resolve(gpu):
           if gpu.min_memory_gib < 90: return reject("requires 96 GiB P800 cards")

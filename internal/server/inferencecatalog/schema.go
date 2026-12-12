@@ -303,7 +303,7 @@ func specSchema(operationTypes, engineNames []any) map[string]any {
 				"properties": map[string]any{
 					"language":          map[string]any{"type": "string", "enum": []any{"starlark"}, "description": "Resolver language; starlark is the only supported one."},
 					"resolver":          map[string]any{"type": "string", "minLength": 1, "description": "Starlark: def resolve(gpu) -> accept(...) or reject(reason)."},
-					"require_spec_name": map[string]any{"type": "boolean", "default": false, "description": "Require template_spec_name to select this spec for deployment."},
+					"require_spec_name": map[string]any{"type": "boolean", "description": "When true, require template_spec_name to select this spec for deployment."},
 				},
 			},
 			"api": map[string]any{

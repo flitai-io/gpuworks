@@ -453,7 +453,7 @@ placement:
                       variables={"GPU_COUNT": gpu.count, "SP_DEGREE": 1})
 ```
 
-- With `require_spec_name: true`, deployment requests must select this spec with `template_spec_name`. The spec remains visible under the existing hardware rules. A named request still validates the chip and topology. Omit the field or set it to `false` to include the spec in automatic chip matching. The catalog remains at schema 3. Older servers that do not recognize the field skip only the marked specs during official catalog sync.
+- With `require_spec_name: true`, deployment requests must select this spec with `template_spec_name`. The spec remains visible under the existing hardware rules. A named request still validates the chip and topology. Omit the field or set it to `false` to include the spec in automatic chip matching. The store and export preserve an explicit `false`. The catalog remains at schema 3. Older servers that do not recognize the field skip updates to marked specs during official catalog sync and retain any installed spec with the same name. Set the field explicitly to `false` when a spec should still match automatically but its updated resolver requires newer server support.
 - You must define `resolve(gpu)`. `gpu` is a struct with `count`, `vendor`, `names`,
   `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, `nnodes`, `tensor_parallel`, `pipeline_parallel`, and `data_parallel`.
 - `gpu` describes the cards **one node** gives the instance. A multi-node instance calls the resolver
@@ -901,7 +901,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
 
-<!-- translation-source-sha256: 3650206bcf01ac39b2e5b7fa0cc4c04a3bd21e57c78ce54ce90b32d7aa55b444 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: 552a499ee99163a1a5e473528d819099870482d328791ce070c60c97d4d0c5f9 ## placement: Starlark Topology Derivation -->
 
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 
