@@ -67,7 +67,7 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 						for index := range memories {
 							memories[index], names[index] = memory, spec.GPUs.Name
 						}
-						result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memory})
+						result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{NodeArch: "amd64", Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memory})
 						if resolveErr != nil {
 							t.Errorf("%s placement test vector count=%d memory=%v: %v", where, count, memory, resolveErr)
 							break vectors

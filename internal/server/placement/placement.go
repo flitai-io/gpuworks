@@ -55,6 +55,7 @@ var placementVariableName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 // cards, so a contract about the whole instance ("runs on one GPU") has to read
 // NNodes too: Count alone is one for every rank of a group with a card apiece.
 type GPU struct {
+	NodeArch     string
 	Count        int
 	Vendor       string
 	Names        []string
@@ -104,9 +105,14 @@ func execute(ctx context.Context, source string, gpu *GPU) (Result, error) {
 	thread.Load = func(*starlark.Thread, string) (starlark.StringDict, error) {
 		return nil, errors.New("placement resolver load/import is disabled")
 	}
+	nodeArch := ""
+	if gpu != nil {
+		nodeArch = strings.ToLower(strings.TrimSpace(gpu.NodeArch))
+	}
 	predeclared := starlark.StringDict{
-		"accept": starlark.NewBuiltin("accept", acceptBuiltin),
-		"reject": starlark.NewBuiltin("reject", rejectBuiltin),
+		"accept":    starlark.NewBuiltin("accept", acceptBuiltin),
+		"reject":    starlark.NewBuiltin("reject", rejectBuiltin),
+		"NODE_ARCH": starlark.String(nodeArch),
 	}
 	type response struct {
 		globals starlark.StringDict

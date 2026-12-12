@@ -455,6 +455,8 @@ placement:
 
 - You must define `resolve(gpu)`. `gpu` is a struct with `count`, `vendor`, `names`,
   `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, and `nnodes`.
+- The predeclared constant `NODE_ARCH` is the CPU architecture reported by the node, such as `amd64`.
+  It is an empty string until the node reports it. Older servers skip specs that use it when they read the official catalog.
 - `gpu` describes the cards **one node** gives the instance. A multi-node instance calls the resolver
   once per rank, node by node, and each call sees only that node's cards: with two nodes contributing one card
   each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
@@ -899,7 +901,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
 
-<!-- translation-source-sha256: 8aa019b6e8ab20f918555f11275840ef6da3032607bd6140c43350c2e156f044 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: 417468e70b394400e11523c498d350a535805c801c33aec9cdb4393c17a5c29a ## placement: Starlark Topology Derivation -->
 
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 
