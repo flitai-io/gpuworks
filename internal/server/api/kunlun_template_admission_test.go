@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -164,7 +165,17 @@ func TestKunlunPCIeDefaultTemplateAdmission(t *testing.T) {
 	t.Run("source with a named-only match asks for the spec name", func(t *testing.T) {
 		only := model.Specs[index]
 		only.ID, only.Source, only.Name = 0, "user", "needs-explicit-name"
-		only.Placement = strings.Replace(only.Placement, "{", `{"require_spec_name":true,`, 1)
+		var placement inferencecatalog.Placement
+		if err := json.Unmarshal([]byte(only.Placement), &placement); err != nil {
+			t.Fatal(err)
+		}
+		requireName := true
+		placement.RequireSpecName = &requireName
+		raw, err := json.Marshal(placement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		only.Placement = string(raw)
 		if err := r.store.UpsertInferenceSpec(&only); err != nil {
 			t.Fatal(err)
 		}
