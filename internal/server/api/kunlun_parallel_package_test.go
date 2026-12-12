@@ -34,20 +34,11 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 		t.Fatalf("import %d %s", rec.Code, rec.Body.String())
 	}
 	for rank, node := range []string{"p800-a", "p800-b", "p800-four"} {
-		if _, err := r.store.RegisterNode(node, store.HashToken("test"), node); err != nil {
-			t.Fatal(err)
-		}
-		cards := []proto.GPUInfo{}
 		count := 8
 		if node == "p800-four" {
 			count = 4
 		}
-		for i := range count {
-			cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("kunlun-%d-%d", rank, i), Name: "P800 PCIe", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true})
-		}
-		if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: kunlunRankInventory(rank), GPUs: cards}); err != nil {
-			t.Fatal(err)
-		}
+		registerKunlunCatalogNode(t, r.store, node, rank, count)
 	}
 	attachKunlunTestNetwork(t, r.store, "p800-a", "p800-b", "p800-four")
 	index := r.do("GET", "/api/v1/inference-templates/index", nil)
@@ -503,5 +494,19 @@ func checkSmallQwenRankDefaults(t *testing.T, rank dto.EvaluateRankCommand) {
 		if slices.Contains(args, key) {
 			t.Errorf("unexpected rank argument %s", key)
 		}
+	}
+}
+
+func registerKunlunCatalogNode(t *testing.T, st *store.Store, node string, rank, count int) {
+	t.Helper()
+	if _, err := st.RegisterNode(node, store.HashToken("test"), node); err != nil {
+		t.Fatal(err)
+	}
+	cards := make([]proto.GPUInfo, 0, count)
+	for i := range count {
+		cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("kunlun-%d-%d", rank, i), Name: "P800 PCIe", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true})
+	}
+	if err := st.UpdateNodeStatus(node, proto.NodeStatus{Sys: proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}, Network: kunlunRankInventory(rank), GPUs: cards}); err != nil {
+		t.Fatal(err)
 	}
 }

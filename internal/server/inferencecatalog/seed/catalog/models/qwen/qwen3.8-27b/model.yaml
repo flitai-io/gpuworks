@@ -788,6 +788,7 @@ specs:
     CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
   placement:
     language: starlark
+    require_spec_name: true
     resolver: |
       def resolve(gpu):
           if gpu.nnodes != 2 or gpu.data_parallel != 1:
@@ -809,6 +810,7 @@ specs:
   display_name_en: P800 PCIe · BF16 / FP16 · Single-node TP8, eight GPUs
   placement:
     language: starlark
+    require_spec_name: true
     resolver: |
       def resolve(gpu):
           if gpu.nnodes != 1 or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1 or gpu.tensor_parallel not in (0, 8):

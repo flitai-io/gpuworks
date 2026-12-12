@@ -23,6 +23,9 @@ type Asset struct {
 type Placement struct {
 	Language string `yaml:"language" json:"language"`
 	Resolver string `yaml:"resolver" json:"resolver"`
+	// RequireSpecName keeps this placement available by name while excluding
+	// it from automatic chip matching for requests that omit the spec name.
+	RequireSpecName bool `yaml:"require_spec_name,omitempty" json:"require_spec_name,omitempty"`
 }
 
 type APIContract = inferenceapi.Contract

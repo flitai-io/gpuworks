@@ -455,6 +455,7 @@ placement:
                       variables={"GPU_COUNT": gpu.count, "SP_DEGREE": 1})
 ```
 
+- `require_spec_name: true` 表示部署请求须用 `template_spec_name` 指定该档位。档位仍按原有硬件规则出现在模板列表中，具名请求照常校验芯片和拓扑。省略此字段或设为 `false` 时，档位参与自动芯片匹配。目录格式仍为 3，尚不识别此字段的服务端同步官方目录时只跳过带该字段的档位。
 - 必须定义 `resolve(gpu)`。`gpu` 是结构体：`count`、`vendor`、`names`、
   `memories_gib`、`min_memory_gib`、`indexes`、`automatic`、`nnodes`、`tensor_parallel`、`pipeline_parallel`、`data_parallel`。
 - `gpu` 描述的是**一个节点**分给本实例的卡。多机实例按 rank 逐节点调用 resolver，每次只看到

@@ -1,0 +1,177 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+func TestKunlunPCIeDefaultTemplateAdmission(t *testing.T) {
+	r := newOfficialCatalogRun(t)
+	if _, err := imagecatalog.SyncSeed(r.store); err != nil {
+		t.Fatal(err)
+	}
+	const singleNode = "p800-single"
+	const multiNode = "p800-multi"
+	registerKunlunCatalogNode(t, r.store, singleNode, 0, 1)
+	registerKunlunCatalogNode(t, r.store, multiNode, 1, 2)
+	model, err := r.store.InferenceModelByModelID("qwen/qwen3.8-27b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const single = "bf16-vllm-kunlun-p800-xre502146"
+	t.Run("hardware picker still lists the named multi-card specs", func(t *testing.T) {
+		rec := r.do(http.MethodGet, "/api/v1/inference-templates?q=qwen3.8-27b&vendor=kunlunxin&gpu=P800%20PCIe", nil)
+		var page dto.InferenceTemplatePage
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil {
+			t.Fatalf("hardware picker: %d %.900s", rec.Code, rec.Body.String())
+		}
+		names := make(map[string]bool)
+		for _, item := range page.Items {
+			if item.ModelID != model.ModelID {
+				continue
+			}
+			for _, spec := range item.Specs {
+				names[spec.Name] = true
+			}
+		}
+		for _, want := range []string{single, "bf16-vllm-kunlun-p800-xre502146-two-node", "bf16-vllm-kunlun-p800-single-node-tp8"} {
+			if !names[want] {
+				t.Errorf("picker omitted %s: %v", want, names)
+			}
+		}
+	})
+	request := func(t *testing.T, name, node string, placement map[string]any) []byte {
+		t.Helper()
+		fields := map[string]any{
+			"name": name, "served_name": name, "node_uuid": node, "template_id": model.ID,
+			"engine": "vllm", "scenario": "balanced",
+		}
+		if placement != nil {
+			fields["placement"] = placement
+		}
+		body, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	assertSpec := func(t *testing.T, body []byte, eligible ...int) {
+		t.Helper()
+		t.Run("evaluate", func(t *testing.T) {
+			rec := r.do(http.MethodPost, "/api/v1/evaluate", body)
+			var result struct {
+				dto.EvaluateResponse
+				Plan scheduler.Result `json:"plan"`
+			}
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || !result.OK || result.TemplateSpecName != single || result.TemplateMatch != "automatic" {
+				t.Fatalf("evaluate: %d %.900s", rec.Code, rec.Body.String())
+			}
+			plan := result.Plan.Plan
+			if len(result.RankCommands) != 1 || plan == nil || plan.TP != 1 || len(plan.GPUIndexes) != 1 || !slices.Contains(eligible, plan.GPUIndexes[0]) {
+				t.Fatalf("single rank GPU plan: %+v", result.Plan)
+			}
+			rank := result.RankCommands[0]
+			tp, hasTP := deploy.LaunchFlag(rank.Command, "--tensor-parallel-size")
+			if (hasTP && tp != "1") || rank.Env["CUDA_VISIBLE_DEVICES"] != "0" {
+				t.Fatalf("preview did not resolve a single vLLM rank: %+v", rank)
+			}
+		})
+		t.Run("create", func(t *testing.T) {
+			rec := r.do(http.MethodPost, "/api/v1/deployments", body)
+			var result dto.Deployment
+			if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+				t.Fatalf("create: %d %.900s", rec.Code, rec.Body.String())
+			}
+			deployment, err := r.store.InTenant(store.DefaultTenantID).Deployment(result.ID)
+			if err != nil || deployment.TemplateSpecName != single {
+				t.Fatalf("saved deployment: %+v, %v", deployment, err)
+			}
+		})
+	}
+	t.Run("single GPU with no TP", func(t *testing.T) {
+		assertSpec(t, request(t, "implicit-p800", singleNode, nil), 0)
+	})
+	oneCard := map[string]any{"tp": 1, "pp": 1}
+	t.Run("two GPUs with automatic card selection and TP1", func(t *testing.T) {
+		assertSpec(t, request(t, "implicit-p800-tp1", multiNode, oneCard), 0, 1)
+	})
+	t.Run("two GPUs with no TP", func(t *testing.T) {
+		assertSpec(t, request(t, "implicit-p800-two-gpus", multiNode, nil), 0, 1)
+	})
+	for rank, count := range []int{4, 8} {
+		t.Run(fmt.Sprintf("%d GPUs with no TP", count), func(t *testing.T) {
+			node := fmt.Sprintf("p800-%d", count)
+			registerKunlunCatalogNode(t, r.store, node, rank+2, count)
+			indexes := make([]int, count)
+			for index := range indexes {
+				indexes[index] = index
+			}
+			assertSpec(t, request(t, node+"-implicit", node, nil), indexes...)
+		})
+	}
+	t.Run("pinned card on a multi-GPU node", func(t *testing.T) {
+		assertSpec(t, request(t, "implicit-p800-pinned", multiNode, map[string]any{"tp": 1, "gpus": []int{1}}), 1)
+	})
+
+	index := slices.IndexFunc(model.Specs, func(spec store.InferenceSpecRow) bool { return spec.Name == single })
+	if index < 0 {
+		t.Fatal("missing single GPU spec")
+	}
+	addSpec := func(t *testing.T, name, resolver string) {
+		t.Helper()
+		duplicate := model.Specs[index]
+		duplicate.ID, duplicate.Source, duplicate.Name = 0, "user", name
+		duplicate.Placement = ""
+		if resolver != "" {
+			placement, err := json.Marshal(map[string]string{"language": "starlark", "resolver": resolver})
+			if err != nil {
+				t.Fatal(err)
+			}
+			duplicate.Placement = string(placement)
+		}
+		if err := r.store.UpsertInferenceSpec(&duplicate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertSpecNameError := func(t *testing.T, body []byte, detail string) {
+		t.Helper()
+		for _, path := range []string{"/api/v1/evaluate", "/api/v1/deployments"} {
+			rec := r.do(http.MethodPost, path, body)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), detail) || !strings.Contains(rec.Body.String(), "request template_spec_name explicitly") {
+				t.Errorf("%s: %d %.900s", path, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	t.Run("source with a named-only match asks for the spec name", func(t *testing.T) {
+		only := model.Specs[index]
+		only.ID, only.Source, only.Name = 0, "user", "needs-explicit-name"
+		only.Placement = strings.Replace(only.Placement, "{", `{"require_spec_name":true,`, 1)
+		if err := r.store.UpsertInferenceSpec(&only); err != nil {
+			t.Fatal(err)
+		}
+		body := []byte(fmt.Sprintf(`{"name":"named-only","node_uuid":%q,"template_id":%d,"template_spec_source":"user","engine":"vllm","scenario":"balanced"}`, singleNode, model.ID))
+		assertSpecNameError(t, body, "requires an explicit name")
+	})
+	t.Run("an applicable two-GPU spec keeps unstated TP ambiguous", func(t *testing.T) {
+		addSpec(t, "two-card-competitor", "def resolve(gpu):\n    if gpu.count != 2: return reject(\"requires two cards\")\n    return {}\n")
+		assertSpecNameError(t, request(t, "ambiguous-unstated-tp", multiNode, nil), "multiple equally specific")
+	})
+	t.Run("a spec on the second physical card also ties", func(t *testing.T) {
+		addSpec(t, "second-card-competitor", "def resolve(gpu):\n    if gpu.indexes != [1]: return reject(\"requires GPU index 1\")\n    return {}\n")
+		assertSpecNameError(t, request(t, "ambiguous-second-card", multiNode, oneCard), "multiple equally specific")
+	})
+	t.Run("a spec without a placement rule also ties", func(t *testing.T) {
+		addSpec(t, "unrestricted-competitor", "")
+		assertSpecNameError(t, request(t, "ambiguous-unrestricted", singleNode, nil), "multiple equally specific")
+	})
+}
