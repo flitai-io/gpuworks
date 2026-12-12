@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type TemplateDownload } from "../../api";
+import { templateChannelLabel } from "../inferenceTemplateFlat";
 import CopyButton from "../../components/CopyButton";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
@@ -54,7 +55,7 @@ function DownloadAddresses({ initialChannel }: { initialChannel?: string }) {
   return <div className="grid min-w-0 gap-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Segmented label={t("online.channel")} value={selected.channel} onChange={value => { setChannel(value); setSource(""); }}
-        options={links.map(link => ({ value: link.channel, label: link.channel.charAt(0).toUpperCase() + link.channel.slice(1) }))} />
+        options={links.map(link => ({ value: link.channel, label: templateChannelLabel(link.channel) }))} />
       {sources.length > 1 && <OptionSelect aria-label={t("offline.source")} value={url} onChange={setSource} options={sources} />}
     </div>
     <div className="grid gap-2 rounded-md border border-border bg-surface-raised p-3">

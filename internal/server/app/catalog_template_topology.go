@@ -81,44 +81,54 @@ func templateRanks(st *store.Store, dep *store.Deployment, pd *planning.PDPlacem
 }
 
 func templateLayout(dep *store.Deployment, placement planning.Placement, ranks []templateRank, in *templateexport.Input) error {
-	pd := placement.PD
-	if pd != nil {
-		in.PDMode = pd.Mode
-		in.PDPolicy = &pdmode.Policies{Fallback: pd.EffectiveFallback(), KVLoadFailure: pd.EffectiveKVLoadFailure()}
-		in.PDRoles = inferencecatalog.PDRoleShapes{}
-		for role, r := range pd.Roles {
-			nodes := len(r.Units[0].Ranks())
-			for _, unit := range r.Units[1:] {
-				if len(unit.Ranks()) != nodes {
-					return templateexport.Unavailable(templateexport.ReasonRoleShape, nil)
-				}
-			}
-			in.PDRoles[role] = inferencecatalog.PDRoleShape{TP: pd.TP(role), PP: pd.PP(role), Nodes: nodes, Units: len(r.Units)}
-		}
-	} else if dep.NNodes > 1 {
-		p, err := planning.DeploymentParallelism(dep, placement)
+	if pd := placement.PD; pd != nil {
+		return applyTemplatePDLayout(pd, in)
+	}
+	if dep.NNodes <= 1 {
+		return nil
+	}
+	p, err := planning.DeploymentParallelism(dep, placement)
+	if err != nil {
+		return err
+	}
+	// Older placements omit TP or PP. Only recover the missing degrees
+	// from the executable that actually ran on the leader.
+	if p.TP == 0 || placement.PP == 0 {
+		desired, err := ranks[0].instance.DesiredState()
 		if err != nil {
 			return err
 		}
-		if p.TP == 0 || placement.PP == 0 {
-			desired, err := ranks[0].instance.DesiredState()
-			if err != nil {
-				return err
-			}
-			actual, err := deploy.LaunchParallelism(dep.Engine, desired.ResolvedLaunch)
-			if err != nil && p.TP == 0 {
-				return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
-			}
-			if err == nil {
-				if p.TP == 0 {
-					p.TP = actual.TP
-				}
-				if placement.PP == 0 {
-					p.PP = actual.PP
-				}
+		actual, err := deploy.LaunchParallelism(dep.Engine, desired.ResolvedLaunch)
+		if err != nil && p.TP == 0 {
+			return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
+		}
+		if p.TP == 0 {
+			p.TP = actual.TP
+		}
+		if err == nil && placement.PP == 0 {
+			p.PP = actual.PP
+		}
+	}
+	in.MultiNode = &parallelism.MultiNodeShape{
+		Nodes: dep.NNodes, Replicas: max(dep.Replicas, 1), TP: p.TP, PP: p.Normalized().PP,
+	}
+	return nil
+}
+
+func applyTemplatePDLayout(pd *planning.PDPlacement, in *templateexport.Input) error {
+	in.PDMode = pd.Mode
+	in.PDPolicy = &pdmode.Policies{Fallback: pd.EffectiveFallback(), KVLoadFailure: pd.EffectiveKVLoadFailure()}
+	in.PDRoles = inferencecatalog.PDRoleShapes{}
+	for role, r := range pd.Roles {
+		nodes := len(r.Units[0].Ranks())
+		for _, unit := range r.Units[1:] {
+			if len(unit.Ranks()) != nodes {
+				return templateexport.Unavailable(templateexport.ReasonRoleShape, nil)
 			}
 		}
-		in.MultiNode = &parallelism.MultiNodeShape{Nodes: dep.NNodes, TP: p.TP, PP: p.Normalized().PP, Replicas: max(dep.Replicas, 1)}
+		in.PDRoles[role] = inferencecatalog.PDRoleShape{
+			TP: pd.TP(role), PP: pd.PP(role), Nodes: nodes, Units: len(r.Units),
+		}
 	}
 	return nil
 }
@@ -129,36 +139,19 @@ func (rank templateRank) apply(request *planning.LaunchRequest, desired *proto.I
 		request.Topology.NNodes = 1
 		return nil
 	}
-	if desired.NodeRank != inst.NodeRank || max(desired.NNodes, 1) != max(inst.NNodes, 1) || desired.DistGroup != inst.DistGroup || desired.DistAttempt != inst.DistAttempt || desired.Headless != inst.Headless || desired.DistRole != inst.DistRole {
-		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
-	}
 	record := planning.ReadScheduleRecord(inst.ScheduleExpl)
+	top, err := rank.replayTopology(request.Node, desired, record.Network)
+	if err != nil {
+		return err
+	}
 	leader := planning.ReadScheduleRecord(rank.leader.ScheduleExpl)
-	top := planning.DistTopology{NNodes: max(inst.NNodes, 1), NodeRank: inst.NodeRank, Headless: inst.Headless, Role: inst.DistRole, Group: inst.DistGroup, Attempt: inst.DistAttempt, NodeAddress: planning.RoutableHost(request.Node)}
-	if record.Network != nil && record.Network.Compute != nil {
-		n := record.Network.Compute
-		top.NodeAddress, top.NetworkName = n.IP, n.Name
-		top.Network = deploy.ComputeNetwork{Type: n.Type, Interface: n.Interface, LinkLayer: n.LinkLayer, HCAs: n.HCAs}
-	}
-	if peers := desired.Peers; peers != nil {
-		if peers.NNodes != top.NNodes || peers.NodeRank != top.NodeRank || len(peers.Ranks) != top.NNodes || peers.Ranks[inst.NodeRank].NodeUUID != request.Node.UUID {
-			return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
-		}
-		top.Peers = slices.Clone(peers.Ranks)
-		if len(top.Network.HCAs) == 0 {
-			for _, rail := range peers.Ranks[inst.NodeRank].HCAs {
-				top.Network.HCAs = append(top.Network.HCAs, rail.Name)
-			}
-		}
-	}
 	request.Topology = top
 	pd := request.Placement.PD
 	if pd == nil {
-		if leader.Network != nil && leader.Network.Compute != nil && request.MasterAddr == "" {
-			request.MasterAddr = leader.Network.Compute.IP
-		}
 		if desired.Peers != nil {
 			request.MasterAddr = desired.Peers.MasterAddr
+		} else if request.MasterAddr == "" && leader.Network != nil && leader.Network.Compute != nil {
+			request.MasterAddr = leader.Network.Compute.IP
 		}
 		return nil
 	}
@@ -168,7 +161,45 @@ func (rank templateRank) apply(request *planning.LaunchRequest, desired *proto.I
 	top.NodeAddress = record.PD.Address
 	mode, _ := pdmode.Lookup(pd.Mode)
 	unit := pd.Units(inst.Role)[rank.unit.Index]
-	ports := planning.PDRankPorts{API: desired.APIPort, Metrics: desired.MetricsPort, SideChannel: record.PD.Port, Master: leader.PD.MasterPort, LeaderAddress: leader.PD.Address, LeaderSideChannel: leader.PD.Port}
+	ports := planning.PDRankPorts{
+		API: desired.APIPort, Metrics: desired.MetricsPort, SideChannel: record.PD.Port,
+		Master: leader.PD.MasterPort, LeaderAddress: leader.PD.Address, LeaderSideChannel: leader.PD.Port,
+	}
 	pd.RankLaunch(mode, inst.Role, unit, inst.NodeRank, top, ports).Apply(request)
 	return nil
+}
+
+// Validate the stored generation before replaying its network. Older records
+// carry the interface names only in the per-rank peers file.
+func (rank templateRank) replayTopology(node *store.Node, desired *proto.InstanceDesiredState, network *planning.ScheduleNetwork) (planning.DistTopology, error) {
+	inst := rank.instance
+	if desired.NodeRank != inst.NodeRank || max(desired.NNodes, 1) != max(inst.NNodes, 1) ||
+		desired.DistGroup != inst.DistGroup || desired.DistAttempt != inst.DistAttempt ||
+		desired.Headless != inst.Headless || desired.DistRole != inst.DistRole {
+		return planning.DistTopology{}, templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
+	}
+	top := planning.DistTopology{
+		NNodes: max(inst.NNodes, 1), NodeRank: inst.NodeRank, Headless: inst.Headless,
+		Role: inst.DistRole, Group: inst.DistGroup, Attempt: inst.DistAttempt, NodeAddress: planning.RoutableHost(node),
+	}
+	if network != nil && network.Compute != nil {
+		n := network.Compute
+		top.NodeAddress, top.NetworkName = n.IP, n.Name
+		top.Network = deploy.ComputeNetwork{Type: n.Type, Interface: n.Interface, LinkLayer: n.LinkLayer, HCAs: n.HCAs}
+	}
+	peers := desired.Peers
+	if peers == nil {
+		return top, nil
+	}
+	if peers.NNodes != top.NNodes || peers.NodeRank != top.NodeRank ||
+		len(peers.Ranks) != top.NNodes || peers.Ranks[inst.NodeRank].NodeUUID != node.UUID {
+		return planning.DistTopology{}, templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
+	}
+	top.Peers = slices.Clone(peers.Ranks)
+	if len(top.Network.HCAs) == 0 {
+		for _, rail := range peers.Ranks[inst.NodeRank].HCAs {
+			top.Network.HCAs = append(top.Network.HCAs, rail.Name)
+		}
+	}
+	return top, nil
 }

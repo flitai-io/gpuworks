@@ -32,7 +32,7 @@ import VendorLogo from "../components/VendorLogo";
 import { useVendorDictionary } from "../hooks/useVendorDictionary";
 import { compareVendors } from "../vendors";
 import { vendorName } from "../vendorName";
-import { compactModelMetadata, editErrorOf, specDisplayName, yamlModelID } from "./inferenceTemplateFlat.ts";
+import { compactModelMetadata, editErrorOf, specChoiceLabel, specDisplayName, yamlModelID } from "./inferenceTemplateFlat.ts";
 import { engineOptionLabel } from "../engineLabels";
 import { inputModalityLabelKey, inputModalitiesOf, operationLabelKey, operationTypesOf } from "../modelInference";
 
@@ -274,7 +274,7 @@ export default function InferenceTemplateDetailPage() {
         <DropdownTrigger render={<Button variant="secondary" leadingIcon={ConsoleIcon.copy} trailingIcon={ConsoleIcon.chevronDown}>{t("detail.clone")}</Button>} />
         <DropdownContent align="end">
           {model.specs.map((item, index) => <MenuItem key={item.id} index={index}
-            label={[t(item.source === "user" ? "flat.userSource" : "flat.builtInSource"), item.name, item.catalog_channel, item.catalog_version].filter(Boolean).join(" · ")}
+            label={specChoiceLabel(item, t)}
             onSelect={() => void clone(item)} />)}
         </DropdownContent>
       </DropdownMenu> : <Button variant="secondary" leadingIcon={ConsoleIcon.copy} onClick={() => void clone()}>{t("detail.clone")}</Button>}

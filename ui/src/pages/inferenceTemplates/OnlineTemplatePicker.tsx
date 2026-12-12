@@ -11,7 +11,7 @@ import { Segmented } from "../../ui-kit/Segmented";
 import { Spinner } from "../../ui-kit/Spinner";
 import { message } from "../../ui-kit/feedback";
 import { engineDisplayName } from "../../engineLabels";
-import { specDisplayName } from "../inferenceTemplateFlat";
+import { specDisplayName, templateChannelLabel } from "../inferenceTemplateFlat";
 import TemplateDownloadLinks from "./TemplateDownloadLinks";
 import TemplateSpecDetails from "./TemplateSpecDetails";
 
@@ -126,7 +126,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       </DialogHeader>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         {!!channels.length && <Segmented label={t("online.channel")} value={channel} onChange={refresh}
-          options={channels.map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1), disabled: busy }))} />}
+          options={channels.map(value => ({ value, label: templateChannelLabel(value), disabled: busy }))} />}
         {catalog && <span className="text-label text-fg-muted">{t("online.version", { version: catalog.version })}</span>}
       </div>
       {error && <Alert status="danger"><AlertTitle>{error}</AlertTitle>

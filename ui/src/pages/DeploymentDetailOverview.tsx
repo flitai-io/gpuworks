@@ -19,6 +19,7 @@ import DeploymentInfoField, { DeploymentInfoList } from "./DeploymentInfoField";
 import DeploymentPdPanel from "./DeploymentPdPanel";
 import { OutdatedConfigAlert, ReplicaRetryAlert } from "./DeploymentLifecycleActions";
 import { ImageSourcesOutdatedAlert } from "./DeploymentImageSourcesAlert";
+import { templatePublication } from "./inferenceTemplateFlat";
 import DeploymentSchedulingPolicy from "./DeploymentSchedulingPolicy";
 import SleepControls from "./DeploymentSleepControls";
 import PlacementModeControl from "./DeploymentPlacementMode";
@@ -167,9 +168,9 @@ function DeploymentModelDetails({ dep }: Pick<Props, "dep">) {
   const source = selection?.spec_source || dep.template_spec_source;
   const sourceLabel = source === "user" ? t("detail.savedTemplateSource")
     : source === "upstream" ? t("detail.builtinTemplateSource") : source;
-  const version = selection?.catalog_version || selection?.nightly_version;
-  const origin = version
-    ? t("detail.onlineOrigin", { model: selection?.model_id, spec, channel: selection?.catalog_channel || "nightly", version })
+  const publication = templatePublication(selection);
+  const origin = publication
+    ? t("detail.onlineOrigin", { model: selection?.model_id, spec, ...publication })
     : [[selection?.model_id, spec].filter(Boolean).join(" / "), sourceLabel].filter(Boolean).join(" · ");
   return (
     <div role="group" aria-label={t("detail.modelAndEngine")} className="deployment-fields-column">

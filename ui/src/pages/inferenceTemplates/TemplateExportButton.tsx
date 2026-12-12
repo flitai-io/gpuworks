@@ -6,6 +6,7 @@ import { api, type InferenceSpec, type InferenceTemplate } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { specChoiceLabel } from "../inferenceTemplateFlat";
 import { message } from "../../ui-kit/feedback";
 
 const Download = createHugeIcon(Download04Icon);
@@ -50,7 +51,7 @@ export default function TemplateExportButton({ model, spec, compact = false }: {
   const selected = target?.specs.find(item => String(item.id) === choice);
   const options = (target?.specs || []).map(item => ({
     value: String(item.id),
-    label: [item.source === "user" ? t("flat.userSource") : t("flat.builtInSource"), item.name, item.catalog_channel, item.catalog_version].filter(Boolean).join(" · "),
+    label: specChoiceLabel(item, t),
   }));
   if (target && !target.export_single_only) {
     options.unshift({ value: "all", label: t("export.all", { count: target.specs.length }) });
