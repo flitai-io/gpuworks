@@ -5,16 +5,20 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import patch
 
-import yaml
+
+
+def prestart_program(package):
+    model = Path(__file__).parent / package / "models/qwen/qwen3-0.6b/model.yaml"
+    block = model.read_text().split("  pre_start_argv:\n", 1)[1].split("  placement:\n", 1)[0]
+    return dedent(block.split("  - |\n", 1)[1])
 
 
 class PreStart(unittest.TestCase):
-    specs = yaml.safe_load(next((Path(__file__).parent / "catalog").rglob("model.yaml")).read_text())["specs"]
 
-    def launch(self, spec, *, actual_bdf=0x301, count=1, nodes=1, actual_gib=None):
-        gib = int(spec["env"]["GPUWORKS_XPU_PROFILE_GIB"])
+    def launch(self, program, gib, *, actual_bdf=0x301, count=1, nodes=1, actual_gib=None):
         def device_count(out):
             ctypes.cast(out, ctypes.POINTER(ctypes.c_int))[0] = count
             return 0
@@ -29,15 +33,19 @@ class PreStart(unittest.TestCase):
         env = {"GPUWORKS_XPU_VF_BDF": "0000:03:00.1", "GPUWORKS_XPU_VF_BYTES": str(gib << 30),
                "GPUWORKS_XPU_PROFILE_GIB": str(gib)}
         with patch.dict(os.environ, env), patch.dict(sys.modules, torch=torch), patch("ctypes.CDLL", return_value=rt), patch("glob.glob", return_value=["/dev/xpu1"] * nodes):
-            exec(spec["pre_start_argv"][2], {})
+            exec(program, {})
 
     def test_profiles(self):
-        for spec in self.specs:
-            with self.subTest(spec=spec["name"]):
-                self.launch(spec)
+        # Execute the same script shipped in both archives. The API tests
+        # verify the real YAML loader supplies each script and its profile.
+        program = prestart_program("catalog")
+        self.assertEqual(program, prestart_program("vf48/catalog"))
+        for gib in (24, 48):
+            with self.subTest(gib=gib):
+                self.launch(program, gib)
                 for bad in ({"actual_bdf": 0x302}, {"actual_gib": 96}, {"count": 2}, {"nodes": 2}):
                     with self.subTest(bad=bad), self.assertRaises(SystemExit):
-                        self.launch(spec, **bad)
+                        self.launch(program, gib, **bad)
 
 
 if __name__ == "__main__":

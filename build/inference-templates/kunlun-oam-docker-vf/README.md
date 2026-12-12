@@ -1,6 +1,6 @@
 # P800 OAM · HAMi 显存份额 · 原生 Docker 试用
 
-适用基线为 p800-oam-enable-v3 的 ba97be108，Linux amd64，Docker，96 GiB P800 OAM，Qwen3-0.6B 原版 BF16，XRE 5.0.21.46 / vLLM 0.25.1。24 GiB 服务档使用 r2 派生镜像，48 GiB 诊断档保留原 r1。此版使用 HAMi v2.11.0 昆仑后端的 trimMemory 和 FitVXPU 两段上游代码。它们以 MiB 为单位决定取整和同卡可容纳的请求。GPUWorks 在普通 Docker 节点分配驱动已建立的 SR-IOV VF。显存边界由昆仑驱动实施。控制端、Agent、容器均可在没有 Kubernetes、kubelet 或 HAMi webhook 的环境运行。VF 池在维护窗口中创建，生命周期长于推理容器。
+此配方基于 P800 OAM 整卡接入系列，适用于 Linux amd64、Docker、96 GiB P800 OAM 和 Qwen3-0.6B 原版 BF16，运行环境为 XRE 5.0.21.46 / vLLM 0.25.1。24 GiB 服务档使用 r2 派生镜像，48 GiB 诊断档保留原 r1。此版使用 HAMi v2.11.0 昆仑后端的 trimMemory 和 FitVXPU 两段上游代码。它们以 MiB 为单位决定取整和同卡可容纳的请求。GPUWorks 在普通 Docker 节点分配驱动已建立的 SR-IOV VF。显存边界由昆仑驱动实施。控制端、Agent、容器均可在没有 Kubernetes、kubelet 或 HAMi webhook 的环境运行。VF 池在维护窗口中创建，生命周期长于推理容器。
 
 ## 1. 选择卡和档位
 
@@ -32,7 +32,15 @@ PF 应报告 P800 OAM，子设备应报告 P800 VF、唯一 UUID 和 minor、各
 
 检查每个部署日志里的 GPUWorks verified VF 行。启动前会读取容器中的字符设备、XRE 的逻辑设备数和 PCI 地址、Torch 的实际总显存。BDF 和容量都须与本实例的授权吻合。若库缺少符号或运行时报告整卡则启动失败。两个部署应分别流式回答 2 + 3，检查实际内容与结束帧，保存镜像 ID、模型 revision、PF、两个 VF 和容器 ID。这组短问答沿用整卡 0.6B 基线的 2048 上下文和 1 个活跃序列，仅用于隔离验收。
 
-24 GiB 档使用 `XPU_FORCE_SHARED_DEVICE_CONTEXT=0` 和独立的 r2 采样修复镜像。在同一 VF 上，原 r2 能加载权重，但采样预热后同步等待 180 秒仍未就绪。仅替换采样插件后，101.8 秒就绪，贪心、随机和带 seed 的随机采样均完成流式回复。VF24 的带种子 top-k/top-p 过滤在 CPU 上执行，每个输出 token 会搬运词表分数。48 GiB 诊断档只通过额外导入提供，沿用 r1 默认上下文设置。
+24 GiB 档使用 `XPU_FORCE_SHARED_DEVICE_CONTEXT=0` 和独立的 r2 采样修复镜像。在同一 VF 上，原 r2 能加载权重，但采样预热后同步等待 180 秒仍未就绪。仅替换采样插件后，101.8 秒就绪，贪心、随机和带 seed 的随机采样均完成流式回复。VF24 的带种子 top-k/top-p 过滤在 CPU 上执行，每个输出 token 会搬运词表分数。48 GiB 诊断档需要手动导入，使用原 r1 镜像。两档均固定 2,048 token 上下文、1 个活跃序列和每批 256 token，用于短问答隔离诊断。48 GiB 的双实例真机验收仍待完成。用以下命令生成只含 48 GiB 档的归档，在「推理模板 → 导入」上传，不需要勾选覆盖已有模板。
+
+```sh
+go run ./cmd/gpuworks-pack-catalog \
+  --catalog build/inference-templates/kunlun-oam-docker-vf/vf48/catalog \
+  --output /tmp/p800-oam-vf48.tar.gz
+```
+
+已安装的 VF24 档和用户调优值会保留。旧测试服务需要手动安装 VF24 时，可用同一打包命令把 `--catalog` 改为 `build/inference-templates/kunlun-oam-docker-vf/catalog`，另取包名。
 
 在每个参与部署的节点准备模板引用的镜像。构建上下文为 `build/runner-images/xre/vf24`，Dockerfile 默认固定公开 r2 manifest。使用该节点已授权的运行时和独立候选标签：
 
@@ -48,7 +56,7 @@ docker --host "$DOCKER_HOST" build --network=none \
 
 ## 3. 确认可执行硬上限和独立回收
 
-首选四等分布局，只部署 A、B，给物理卡保留足够余量。下列探针限在本轮的 A 中执行；DOCKER_HOST 指向现场已核对的测试 socket，A 为刚验证过的精确容器 ID。预编译程序需要匹配的 XRE 运行库。程序核对 GPUWorks 的 VF 身份后，每次用原生 xpu_malloc 申请 256 MiB，出现原生 OOM 时持有 10 秒，然后释放。
+首选四等分布局，只部署 A、B，给物理卡保留足够余量。下列探针限在本轮的 A 中执行；DOCKER_HOST 指向现场已核对的测试 socket，A 为刚验证过的精确容器 ID。用镜像对应的 XRE 头文件和运行库编译 [原生限额探针](../../runtime-assets/probe/kunlun-native-quota.cc)，输出为 `native-quota`。程序核对 GPUWorks 的 VF 身份后，每次用原生 xpu_malloc 申请 256 MiB，出现原生 OOM 时持有 10 秒，然后释放。
 
 ```sh
 docker --host "$DOCKER_HOST" cp ./native-quota "$A":/tmp/gw-native-quota
