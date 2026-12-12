@@ -56,7 +56,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       if (!signal.aborted) setCatalog(publication);
     }
     load().catch(reason => { if (!signal.aborted) setError((reason as Error).message); });
-    return () => controller.abort();
+    return () => { controller.abort(); };
   }, [channel, reload]);
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
     api.onlineTemplateDetail(catalog.channel, selection(catalog, selected), controller.signal)
       .then(value => { if (!controller.signal.aborted) setDetails(value); })
       .catch(reason => { if (!controller.signal.aborted) setError((reason as Error).message); });
-    return () => controller.abort();
+    return () => { controller.abort(); };
   }, [selected, catalog]);
 
   function showSpec(spec?: OnlineTemplateSpec) {
@@ -111,6 +111,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
     </Button>;
   }
 
+  const detailSpec = details?.specs.find(spec => spec.name === selected?.spec_name);
   const terms = query.toLowerCase().trim().split(/\s+/);
   const specs = (catalog?.items || []).filter(spec => {
     const text = [spec.model_id, spec.spec_name, spec.display_name_zh_cn, spec.display_name_en, spec.engine].join(" ").toLowerCase();
@@ -130,7 +131,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       </div>
       {error && <Alert status="danger"><AlertTitle>{error}</AlertTitle>
         <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={() => refresh(channel)}>{t("online.reload")}</Button>
+          <Button variant="secondary" size="sm" onClick={() => { refresh(channel); }}>{t("online.reload")}</Button>
           <TemplateDownloadLinks compact initialChannel={channel} />
         </div>
       </Alert>}
@@ -138,13 +139,13 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
         <AlertTitle>{t("online.conflict", { model: conflict.model_id, spec: conflict.spec_name })}</AlertTitle>
         <div className="flex gap-2">
           <Button size="sm" onClick={() => void importSpec(conflict, true)}>{t("online.replace")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setConflict(undefined)}>{t("flat.cancel")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setConflict(undefined); }}>{t("flat.cancel")}</Button>
         </div>
       </Alert>}
       {(!catalog || (selected && !details)) && !error && <Spinner label={t("page.loading")} />}
-      {selected && details && <div className="max-h-[52vh] min-w-0 overflow-auto">
-        <TemplateSpecDetails model={details} spec={details.specs[0]} online />
-      </div>}
+      {selected && details && (detailSpec ? <div className="max-h-[52vh] min-w-0 overflow-auto">
+        <TemplateSpecDetails model={details} spec={detailSpec} online />
+      </div> : <p role="alert">{t("flat.empty")}</p>)}
       {catalog && !selected && <>
         <Input aria-label={t("online.search")} placeholder={t("online.search")} value={query}
           disabled={busy} onChange={event => { setQuery(event.target.value); setPage(1); setConflict(undefined); }} />
@@ -159,7 +160,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
                 {title !== spec.spec_name && <code className="text-label text-fg-muted">{spec.spec_name}</code>}
               </div>
               <div className="flex gap-2">
-                <Button size="sm" variant="secondary" disabled={busy} onClick={() => showSpec(spec)}>{t("flat.details")}</Button>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => { showSpec(spec); }}>{t("flat.details")}</Button>
                 {importButton(spec)}
               </div>
             </li>;
@@ -170,8 +171,8 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
           onChange={next => { setPage(next); setConflict(undefined); }} />}
       </>}
       {selected && <DialogFooter>
-        <Button variant="secondary" disabled={busy} onClick={() => showSpec()}>{t("detail.back")}</Button>
-        {details && importButton(selected)}
+        <Button variant="secondary" disabled={busy} onClick={() => { showSpec(); }}>{t("detail.back")}</Button>
+        {detailSpec && importButton(selected)}
       </DialogFooter>}
     </DialogContent>
   </Dialog>;

@@ -347,8 +347,10 @@ test("deployment downloads and saves its attached package instead of the YAML pr
   assert.equal(preview.readOnly, true);
   fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(text.downloadPackage) }));
   assert.equal(downloads.length, 1);
-  assert.equal(downloads[0].name.endsWith(".gpuworks-catalog.tar.gz"), true);
-  assert.equal(await downloads[0].text, content);
+  const [file] = downloads;
+  if (!file) throw new Error("Missing download");
+  assert.equal(file.name.endsWith(".gpuworks-catalog.tar.gz"), true);
+  assert.equal(await file.text, content);
   fireEvent.click(await within(dialog).findByRole("button", { name: new RegExp(text.save) }));
-  await waitFor(() => assert.equal(calls.find(call => call.url.endsWith("/import"))?.body, content));
+  await waitFor(() => { assert.equal(calls.find(call => call.url.endsWith("/import"))?.body, content); });
 });

@@ -12,7 +12,7 @@ export default function TemplateDownloadLinks({ compact = false, initialChannel 
   const { t } = useTranslation("inferenceTemplates");
   const [open, setOpen] = useState(false);
   return <>
-    <Button variant={compact ? "link" : "secondary"} size={compact ? "sm" : "md"} onClick={() => setOpen(true)}>
+    <Button variant={compact ? "link" : "secondary"} size={compact ? "sm" : "md"} onClick={() => { setOpen(true); }}>
       {t("offline.title")}
     </Button>
     {open && <Dialog open onOpenChange={setOpen}>
@@ -41,14 +41,15 @@ function DownloadAddresses({ initialChannel }: { initialChannel?: string }) {
       setLinks(downloads);
       setChannel(initialChannel || default_channel);
     }).catch(reason => { if (!controller.signal.aborted) setError((reason as Error).message); });
-    return () => controller.abort();
+    return () => { controller.abort(); };
   }, [initialChannel]);
 
   if (error) return <div role="alert">{error}</div>;
   if (!links) return <Spinner label={t("page.loading")} />;
   const selected = links.find(link => link.channel === channel) ?? links[0];
   if (!selected) return <p>{t("offline.none")}</p>;
-  const url = source || selected.urls[0];
+  const url = selected.urls.includes(source) ? source : selected.urls[0];
+  if (!url) return <p>{t("offline.none")}</p>;
   const sources = selected.urls.map(value => ({ value, label: new URL(value).host }));
   return <div className="grid min-w-0 gap-4">
     <div className="flex flex-wrap items-center justify-between gap-2">

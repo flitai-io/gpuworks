@@ -71,7 +71,7 @@ export default function TemplateExportButton({ model, spec, compact = false }: {
         {target.export_single_only && <div className="mt-2 text-label text-fg-default">{t("export.duplicate")}</div>}
         <div className="mt-2 text-label text-fg-muted">{t("export.contents")}</div>
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={() => setTarget(undefined)}>{t("flat.cancel")}</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => { setTarget(undefined); }}>{t("flat.cancel")}</Button>
           <Button variant="primary" loading={busy} disabled={busy || (choice !== "all" && !selected)}
             onClick={() => void download(selected)}>{t("export.download")}</Button>
         </DialogFooter>

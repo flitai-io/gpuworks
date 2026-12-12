@@ -36,11 +36,26 @@ export default function useDeploySpecDefaults({
 }) {
   const appliedKey = useRef("");
   const appliedScript = useRef("");
+  const appliedLayout = useRef<{
+    before: Record<string, unknown>;
+    snapshot: string;
+  } | undefined>(undefined);
   useEffect(() => {
     if (!enabled || !spec || !templateID) return;
     const key = `${templateID}:${spec.id}:${spec.source}:${spec.name}`;
     if (appliedKey.current === key) return;
     appliedKey.current = key;
+
+    // A layout is one choice. Restoring just the untouched dimensions
+    // could pair a manually selected node group with the wrong TP or PP.
+    const previousLayout = appliedLayout.current;
+    appliedLayout.current = undefined;
+    if (previousLayout) {
+      const live = readLayout(form, Object.keys(previousLayout.before));
+      if (JSON.stringify(live) === previousLayout.snapshot) {
+        form.setFieldsValue(previousLayout.before);
+      }
+    }
 
     const values: Record<string, unknown> = {};
     if (spec.pd_mode) {
@@ -91,6 +106,9 @@ export default function useDeploySpecDefaults({
       });
     }
 
+    const layoutKeys = Object.keys(values);
+    const before = readLayout(form, layoutKeys);
+
     // The script of the spec chosen before leaves with it, if untouched.
     const current = String(form.getFieldValue("container_cmd") || "");
     const previous = appliedScript.current;
@@ -112,5 +130,17 @@ export default function useDeploySpecDefaults({
       appliedScript.current = spec.manual_command;
     }
     if (Object.keys(values).length) form.setFieldsValue(values);
+    if (layoutKeys.length) {
+      appliedLayout.current = {
+        before,
+        snapshot: JSON.stringify(readLayout(form, layoutKeys)),
+      };
+    }
   }, [enabled, form, spec, templateID]);
+}
+
+// Only track fields the template actually sets. The stored signature also
+// detects edits inside a PD role or a follower's node assignment.
+function readLayout(form: SpecDefaultsForm, keys: string[]): Record<string, unknown> {
+  return Object.fromEntries(keys.map(key => [key, form.getFieldValue(key)]));
 }

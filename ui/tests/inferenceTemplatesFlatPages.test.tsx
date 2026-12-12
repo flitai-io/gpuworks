@@ -969,7 +969,7 @@ test("clone requires the chosen source when two installed specs share a name", a
   const local = { ...h100Spec, id: 3, source: "user", catalog_channel: "nightly", catalog_version: "v2" };
   const mixed = { ...upstreamModel, export_single_only: true, specs: [h100Spec, local] };
   const copy = { ...upstreamModel, source: "user", model_id: "deepseek-ai/model-copy", specs: [local] };
-  api.inferenceTemplate = (async (id) => (id === copy.model_id ? copy : mixed)) as never;
+  api.inferenceTemplate = (async (id: string) => (id === copy.model_id ? copy : mixed)) as never;
   api.detectedInferenceTemplateChips = (async () => list([])) as never;
   const calls: unknown[][] = [];
   api.cloneInferenceTemplate = async (id, _name, _title, spec) => {

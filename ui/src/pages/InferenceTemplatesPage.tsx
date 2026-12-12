@@ -210,7 +210,7 @@ export default function InferenceTemplatesPage() {
       <DropdownMenu>
         <DropdownTrigger render={<Button variant="primary" leadingIcon={ConsoleIcon.add} trailingIcon={ConsoleIcon.chevronDown}>{t("flat.importTemplates")}</Button>} />
         <DropdownContent align="end">
-          <MenuItem index={0} label={t("online.browse")} onSelect={() => setShowOnline(true)} />
+          <MenuItem index={0} label={t("online.browse")} onSelect={() => { setShowOnline(true); }} />
           <MenuItem index={1} label={t("online.local")} title={t("flat.importHint")} onSelect={() => fileRef.current?.click()} />
         </DropdownContent>
       </DropdownMenu>
@@ -267,7 +267,7 @@ export default function InferenceTemplatesPage() {
         </>}</main>
       </div>}
     </section>
-    {showOnline && <OnlineTemplatePicker onClose={() => setShowOnline(false)} onImported={() => void reload()} />}
+    {showOnline && <OnlineTemplatePicker onClose={() => { setShowOnline(false); }} onImported={() => void reload()} />}
     {addingChip && <TemplateChipPicker catalog={catalogChips} existing={chips} detectedKeys={detectedKeys} onClose={() => setAddingChip(false)} onApply={applyHypothetical} />}
 
   </div>;

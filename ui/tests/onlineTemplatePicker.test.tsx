@@ -59,7 +59,7 @@ test("switch channels, preview and import the pinned selection without leaving t
   await screen.findByText("runner:vllm");
   assert.equal(screen.queryAllByRole("button", { name: /Playground|Deploy$/ }).length, 0);
   await user.click(screen.getByRole("button", { name: "Import" }));
-  await waitFor(() => assert.equal(imported, 1));
+  await waitFor(() => { assert.equal(imported, 1); });
   await user.click(screen.getByRole("button", { name: "Back to List" }));
   assert.equal(screen.getAllByRole("listitem").length, 1);
   assert.equal((screen.getByRole("button", { name: "Imported" }) as HTMLButtonElement).disabled, true);
@@ -77,14 +77,19 @@ test("a conflict requires explicit overwrite and is cleared when the channel cha
   };
   show();
   const user = userEvent.setup();
-  await user.click((await screen.findAllByRole("button", { name: "Import" }))[0]);
+  const importFirst = async () => {
+    const [first] = await screen.findAllByRole("button", { name: "Import" });
+    if (!first) throw new Error("Missing import button");
+    await user.click(first);
+  };
+  await importFirst();
   await screen.findByRole("button", { name: "Replace and import" });
   await user.click(screen.getByRole("tab", { name: "Nightly" }));
   await screen.findByText(/nightly-publication/);
   assert.equal(screen.queryAllByRole("button", { name: "Replace and import" }).length, 0);
-  await user.click(screen.getAllByRole("button", { name: "Import" })[0]);
+  await importFirst();
   await user.click(await screen.findByRole("button", { name: "Replace and import" }));
-  await waitFor(() => assert.deepEqual(calls, [false, false, true]));
+  await waitFor(() => { assert.deepEqual(calls, [false, false, true]); });
 });
 
 test("read-only callers can see details without an import action", async () => {
@@ -121,9 +126,30 @@ test("offline addresses use local metadata even when no catalog can be reached",
   render(<I18nextProvider i18n={i18n}><TemplateDownloadLinks /></I18nextProvider>);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Offline download links" }));
-  assert.equal((await screen.findByRole("link")).getAttribute("href"), downloads[0].urls[0]);
+  assert.equal((await screen.findByRole("link")).getAttribute("href"), "https://downloads.example/release.tar.gz");
   await user.click(screen.getByRole("tab", { name: "Nightly" }));
-  assert.equal(screen.getByRole("link").getAttribute("href"), downloads[1].urls[0]);
+  assert.equal(screen.getByRole("link").getAttribute("href"), "https://downloads.example/nightly.tar.gz");
   assert.equal(screen.getAllByRole("button", { name: "Copy download link" }).length, 1);
   assert.equal(probes, 0);
+});
+
+test("unavailable detail offers no import and an empty mirror list offers no download", async () => {
+  api.onlineTemplates = async channel => publication(channel);
+  api.onlineTemplateDetail = async () => ({ ...model, specs: [] });
+  show();
+  const [button] = await screen.findAllByRole("button", { name: "Details" });
+  if (!button) throw new Error("Missing details");
+  const user = userEvent.setup();
+  await user.click(button);
+  await screen.findByRole("alert");
+  assert.equal(screen.queryAllByRole("button", { name: "Import" }).length, 0);
+  cleanup();
+  const { default: TemplateDownloadLinks } = await import("../src/pages/inferenceTemplates/TemplateDownloadLinks.tsx");
+  api.templateChannels = async () => ({ channels: ["release"], default_channel: "release", downloads: [
+    { channel: "release", version: "unknown", urls: [], sha256: "a".repeat(64) },
+  ] });
+  render(<I18nextProvider i18n={i18n}><TemplateDownloadLinks /></I18nextProvider>);
+  await user.click(screen.getByRole("button", { name: "Offline download links" }));
+  await screen.findByText(/No compatible catalog URL/);
+  assert.equal(screen.queryAllByRole("link").length, 0);
 });
