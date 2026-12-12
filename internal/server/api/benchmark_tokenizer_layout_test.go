@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/bench/tokenizer"
@@ -65,10 +66,29 @@ func TestCreateBenchmarkAutoFindsModelVocabularyWithTokenizeOff(t *testing.T) {
 				if origin == "node" && (run.TokenizerRef != want || len(f.fetched) != 0) {
 					t.Fatalf("node ref = %q, fetched = %v, want local %q", run.TokenizerRef, f.fetched, want)
 				}
-				if origin == "server" && (len(f.fetched) != 1 || f.fetched[0] != want) {
-					t.Fatalf("server fetched %v, want %q", f.fetched, want)
+				ctx := context.Background()
+				ref := run.TokenizerRef
+				if origin == "server" {
+					if len(f.fetched) != 1 || f.fetched[0] != want {
+						t.Fatalf("server fetched %v, want %q", f.fetched, want)
+					}
+					if name, artifact := benchrun.ArtifactTokenizerName(ref); !artifact || name == "" {
+						t.Fatalf("server reference = %q, want a tokenizer artifact", ref)
+					}
+					artifacts, err := f.admission.handlers.benchmarkTokenizerFiles()
+					if err != nil {
+						t.Fatal(err)
+					}
+					ref, err = artifacts.Path(ctx, ref)
+					if err != nil {
+						t.Fatal(err)
+					}
+					stored, err := os.ReadFile(ref)
+					if err != nil || string(stored) != file.content {
+						t.Fatalf("stored tokenizer = %q, err = %v, want %q", stored, err, file.content)
+					}
 				}
-				if _, err := tokenizer.LoadRef(context.Background(), run.TokenizerRef); err != nil {
+				if _, err := tokenizer.LoadRef(ctx, ref); err != nil {
 					t.Fatalf("load selected ref: %v", err)
 				}
 			})
