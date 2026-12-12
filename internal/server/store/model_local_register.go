@@ -13,12 +13,12 @@ var ErrSharedStorageBoundary = errors.New("model directory overlaps a shared sto
 
 // RegisterLocalModel creates or updates a local model and its registered file
 // atomically. The filesystem path is never moved or copied.
-func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes int64, createOnly ...bool) (*Model, *ModelFile, error) {
-	return s.registerLocalModel(m, ref, path, sizeBytes, true, len(createOnly) > 0 && createOnly[0])
+func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes int64, createOnly bool) (*Model, *ModelFile, error) {
+	return s.registerLocalModel(m, ref, path, sizeBytes, true, createOnly)
 }
 
-func (s *Store) RegisterLocalModelKeepingMetadata(m *Model, ref FileRef, path string, sizeBytes int64, createOnly ...bool) (*Model, *ModelFile, error) {
-	return s.registerLocalModel(m, ref, path, sizeBytes, false, len(createOnly) > 0 && createOnly[0])
+func (s *Store) RegisterLocalModelKeepingMetadata(m *Model, ref FileRef, path string, sizeBytes int64, createOnly bool) (*Model, *ModelFile, error) {
+	return s.registerLocalModel(m, ref, path, sizeBytes, false, createOnly)
 }
 
 func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes int64, updateMetadata, createOnly bool) (*Model, *ModelFile, error) {

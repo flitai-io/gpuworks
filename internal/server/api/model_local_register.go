@@ -69,7 +69,7 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 // buildLocalModelPreview inspects and admits a node directory in mode, and
 // describes the model it holds. It also returns the findings a forced
 // admission went past.
-func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path string, mode admissionMode, storage ...uint) (localModelPreview, []dto.ModelDirFinding, error) {
+func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path string, mode admissionMode, storageID uint) (localModelPreview, []dto.ModelDirFinding, error) {
 	path = strings.TrimSpace(path)
 	if nodeUUID == "" || path == "" {
 		return localModelPreview{}, nil, productError(ErrorLocalModelFieldsRequired, "node_uuid and path are required", nil)
@@ -77,10 +77,6 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	node, err := a.d.Store.NodeByUUID(nodeUUID)
 	if err != nil {
 		return localModelPreview{}, nil, err
-	}
-	var storageID uint
-	if len(storage) != 0 {
-		storageID = storage[0]
 	}
 	inspection, err := a.inspectLocalModelDir(ctx, nodeUUID, path, storageID)
 	if err != nil {

@@ -172,12 +172,12 @@ func TestMetadataReportSeedsSingleModelPreview(t *testing.T) {
 		}
 		return inspectionAnswer(t, "/model", 123, report), nil
 	}}}
-	preview, _, err := h.buildLocalModelPreview(context.Background(), node.UUID, "/model", admitStrict)
+	preview, _, err := h.buildLocalModelPreview(context.Background(), node.UUID, "/model", admitStrict, 0)
 	if err != nil || len(preview.Operations) != 1 || preview.Operations[0].Type != "openai.embeddings" {
 		t.Fatalf("preview=%+v err=%v", preview, err)
 	}
 	report.Tasks = nil
-	preview, _, err = h.buildLocalModelPreview(context.Background(), node.UUID, "/model", admitStrict)
+	preview, _, err = h.buildLocalModelPreview(context.Background(), node.UUID, "/model", admitStrict, 0)
 	if err != nil || len(preview.Operations) != 0 {
 		t.Fatalf("unknown defaulted to chat: %+v %v", preview, err)
 	}

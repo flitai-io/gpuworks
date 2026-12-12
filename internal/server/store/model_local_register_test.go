@@ -11,7 +11,7 @@ func TestLocalRegistrationKeepsPendingRemovalAndMetadata(t *testing.T) {
 	f := newStorageFixture(t)
 	ref := FileRef{StorageID: f.local.ID, NodeID: f.n1.ID}
 	const path = "/models/weights"
-	model, row, err := f.st.RegisterLocalModel(&Model{Source: "local", SourceID: "weights", Name: "recorded", Meta: `{"model_type":"recorded"}`, WeightBytes: 12}, ref, path, 12)
+	model, row, err := f.st.RegisterLocalModel(&Model{Source: "local", SourceID: "weights", Name: "recorded", Meta: `{"model_type":"recorded"}`, WeightBytes: 12}, ref, path, 12, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestLocalRegistrationKeepsPendingRemovalAndMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	refresh := func() (*Model, *ModelFile, error) {
-		return f.st.RegisterLocalModel(&Model{Source: "local", SourceID: "weights", Name: "refreshed", Meta: `{"model_type":"refreshed"}`, WeightBytes: 24}, ref, path, 24)
+		return f.st.RegisterLocalModel(&Model{Source: "local", SourceID: "weights", Name: "refreshed", Meta: `{"model_type":"refreshed"}`, WeightBytes: 24}, ref, path, 24, false)
 	}
 	if _, _, err := refresh(); !errors.Is(err, ErrCacheDeletionPending) {
 		t.Fatalf("refresh while deleting: %v", err)

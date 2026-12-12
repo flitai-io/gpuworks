@@ -180,7 +180,7 @@ func TestImportAdmissionAcrossEntrypoints(t *testing.T) {
 					}
 					var findings []dto.ModelDirFinding
 					if entrance == "local" {
-						_, _, previewErr := h.buildLocalModelPreview(context.Background(), node.UUID, modelPath, admitStrict)
+						_, _, previewErr := h.buildLocalModelPreview(context.Background(), node.UUID, modelPath, admitStrict, 0)
 						if (previewErr == nil) != accepted {
 							t.Fatalf("preview error=%v accepted=%v", previewErr, accepted)
 						}
