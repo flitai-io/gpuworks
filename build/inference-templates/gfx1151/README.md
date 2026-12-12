@@ -18,3 +18,19 @@ These profiles target one Linux AMD gfx1151 GPU on one node. The placement reque
 4. Once a replica is ready, select its served name in the Playground. CIRU supports per-chunk usage reporting. Crucible omits this stream option.
 
 The four importable specs reference model-specific SWR images by tag and manifest digest. The Halogen specs reference official GHCR images. vLLM and SGLang leave maximum context, batching and graph execution to their engines. Each Halogen template sets a 32K context and eight slots. Crucible sets two streams and a 16K context, reserves 11 GiB host memory and places PLE on the host. CIRU keeps its launcher's defaults, including its 52 GiB KV allocation. Admission on a node with sufficient capacity still requires a compatible host driver and runtime.
+
+## Validation
+
+The hardware checks on 2026-12-02 and 2026-12-03 used one Ryzen AI Max+ 395 (`gfx1151`) with a 64 GiB HIP pool and a 57.6 GiB scheduling budget.
+
+| Profile | Image pinned by the template | Hardware evidence |
+| --- | --- | --- |
+| Qwen3.8-27B Halogen HT4 | [Official GHCR 0.21.0](../../../internal/server/inferencecatalog/seed/catalog/models/peonist-ai/halogen-qwen3.8-27b-ht4/model.yaml) | The official image completed chat on the four-slot site profile. The eight-slot site run used a metadata-wrapped image. The shipped eight-slot configuration on the official image still needs a rerun. |
+| Qwen3.8-27B vLLM BF16 | [SWR vLLM 0.34.0](rocm-models.yaml) | The site profile used a fixed 4K context. Running the pinned SWR image with the imported profile's engine defaults is pending. |
+| Qwen3.8-27B SGLang BF16 | [SWR SGLang 0.5.24.dev2437](rocm-models.yaml) | The site profile used a fixed 4K context. Running the pinned SWR image with the imported profile's engine defaults is pending. |
+| Inkling-2-Mini Halogen HGN | [Official GHCR Inkling preview](../../../internal/server/inferencecatalog/seed/catalog/models/peonist-ai/halogen-inkling-2-mini/model.yaml) | The site profile produced text and image replies. Six of twelve single-user requests completed without visible text. |
+| Inkling-2-Mini CIRU | [SWR CIRU vLLM 0.34.0](rocm-models.yaml) | The site profile produced a Playground reply. An end-to-end run of the pinned SWR image is pending. |
+| Qwen3.8-Flash-Next Halogen HGN v2 | [Official GHCR 0.21.0](../../../internal/server/inferencecatalog/seed/catalog/models/peonist-ai/halogen-qwen3.8-flash-next/model.yaml) | Web evaluation rejected the 96 GiB request on this node. Generation needs a node with at least 96 GiB of schedulable GPU memory. |
+| Qwen3.8-Flash-Next Crucible EXL3 | [SWR Crucible 0.39.0](rocm-models.yaml) | The published image differs from the site build. Generation with the pinned image needs a node with at least 96 GiB of schedulable GPU memory. |
+
+On 2026-12-09, anonymous GHCR pulls verified every layer of both Halogen images. Anonymous SWR checks verified the four pinned manifests and their Linux amd64 configs. Full SWR layer pulls remain pending.
