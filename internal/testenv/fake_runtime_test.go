@@ -407,3 +407,33 @@ func TestSharedPortListsEveryInstanceModel(t *testing.T) {
 		t.Fatalf("after b left: models = %v", got)
 	}
 }
+
+// A pull hook that blocks, as a slow registry does, ends with the pull's
+// context, as the runtime CLI killed by it does: the error is the
+// context's and the image is not present; one that finishes marks it.
+func TestFakeDriverBlockedPullEndsWithItsContext(t *testing.T) {
+	d := NewFakeDriver("fake")
+	release := make(chan struct{})
+	defer close(release)
+	d.OnPullImage(func(string, func(string)) (error, bool) {
+		<-release
+		return nil, true
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.PullImage(ctx, "example/slow:1", func(string) {}) }()
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("pull = %v, want the context's error", err)
+	}
+	if present, _ := d.ImageExists(context.Background(), "example/slow:1"); present {
+		t.Fatal("an abandoned pull left the image present")
+	}
+	d.OnPullImage(func(string, func(string)) (error, bool) { return nil, true })
+	if err := d.PullImage(context.Background(), "example/fast:1", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if present, _ := d.ImageExists(context.Background(), "example/fast:1"); !present {
+		t.Fatal("a finished pull did not make the image present")
+	}
+}

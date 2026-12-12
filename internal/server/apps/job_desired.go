@@ -446,10 +446,11 @@ func (s *Service) jobEvent(key, reason string, failed map[string]bool) {
 	}
 }
 
-// pushIfRanksOwed sends a run over several nodes to its nodes when their
-// bodies have changed since they were sent: every rank is ready and not
-// all have started (the wait is lifted), or the run is being canceled (a
-// rank failed). Sending again is harmless; a node takes a body it has as is.
+// pushIfRanksOwed sends a run to its nodes when their bodies changed since
+// they were sent: it is being canceled (a cancel coalesced into the status
+// report after it, such as the first pull report, must still reach the
+// node), or every rank of a run over several nodes is ready and not all
+// have started. Sending again is harmless: a node keeps a body it has.
 func (s *Service) pushIfRanksOwed(id string) error {
 	js, err := s.jobStore()
 	if err != nil {
@@ -462,10 +463,10 @@ func (s *Service) pushIfRanksOwed(id string) error {
 	if err != nil {
 		return err
 	}
-	if !run.MultiNode() || proto.AppJobRunFinal(run.State) {
+	if proto.AppJobRunFinal(run.State) {
 		return nil
 	}
-	if run.State == proto.AppJobCanceling || (run.StartedAt == nil && allRanksReady(run)) {
+	if run.State == proto.AppJobCanceling || (run.MultiNode() && run.StartedAt == nil && allRanksReady(run)) {
 		if err := s.pushJobRun(id); err != nil {
 			return err
 		}

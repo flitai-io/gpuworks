@@ -47,12 +47,30 @@ func (d *FakeDriver) ImageExists(_ context.Context, image string) (bool, error) 
 	return present, nil
 }
 
-func (d *FakeDriver) PullImage(_ context.Context, image string, onLine func(string)) error {
+// PullImage marks image present. A pull hook may block, as a slow registry
+// does; the pull then ends with the context, as the runtime CLI killed by it
+// does (the image is not marked present).
+func (d *FakeDriver) PullImage(ctx context.Context, image string, onLine func(string)) error {
 	d.mu.Lock()
 	hook, after := d.OnPullImageHook, d.AfterPullImageHook
 	d.mu.Unlock()
 	if hook != nil {
-		if err, handled := hook(image, onLine); handled {
+		type answer struct {
+			err     error
+			handled bool
+		}
+		done := make(chan answer, 1)
+		go func() {
+			err, handled := hook(image, onLine)
+			done <- answer{err, handled}
+		}()
+		var a answer
+		select {
+		case a = <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if err, handled := a.err, a.handled; handled {
 			if err == nil {
 				d.mu.Lock()
 				if d.loadedImages == nil {
