@@ -61,6 +61,8 @@ export interface ConsoleManifest {
   // for hiding the entries it may not use (a nav item's action, through
   // useConsoleActions: the tenants page reads tenants.manage).
   actions: string[];
+  // Present (true) when this server offers the experience environment.
+  experience_available?: boolean;
 }
 
 // An object rather than bare functions, so tests can replace the request.
