@@ -2,13 +2,16 @@ package deployment
 
 import (
 	"context"
+	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	placementrule "gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -154,4 +157,57 @@ func (s *Service) evaluateLaunchPreflight(ctx context.Context, eng deploy.Engine
 		return s.rankImage(eng.Name(), selection, draft.Image, node).Image
 	}
 	return preflight.run(&draft, selection, profileNode, distNodes, nil, imageFor)
+}
+
+// A distributed create can normally wait for its named nodes. Test each unpinned rank's
+// declared layout on unloaded inventory: capacity can become available,
+// but waiting cannot change a fixed topology or grant operator consent.
+func (c *createState) checkUnpinnedRankPlacement(imageFor rankImageResolver) error {
+	resolver := templatePlacementResolver(c.selection.Placement)
+	if c.req.NNodes < 2 || c.pdReq != nil || len(c.placement.GPUIndexes) > 0 || resolver == "" {
+		return nil
+	}
+	model, preview, err := c.templateModelForPlanning()
+	if err != nil {
+		return err
+	}
+	version := c.s.requestEngineVersion(c.eng.Name(), c.req, preview, c.targetVendor, c.profileNode)
+	materialized, err := materializeDeployRequest(c.eng.Name(), c.req, preview, requestTargetCards(c.profileNode, c.req), version)
+	if err != nil {
+		return err
+	}
+	preview.ExtraArgs = materialized.TemplateResidual
+	quick := materialized.Quick
+	namedAfterModelMount(c.req, &quick)
+	group, err := c.s.ComputeGroup(c.distNodes)
+	if err != nil {
+		return err
+	}
+	overrides, err := RequestContainerOverrides(c.req.ContainerOverrides)
+	if err != nil {
+		return err
+	}
+	build := c.s.poolLaunch(c.req, c.eng, model, preview, c.placement, quick, materialized.UserResidual, c.req.ServedName, c.modelMount, c.componentMounts, overrides)
+	for rank, target := range c.distNodes {
+		node, err := c.s.d.Store.NodeWithGPUs(target.UUID)
+		if err != nil {
+			return err
+		}
+		launch, layer, err := build(node)
+		if err != nil {
+			return err
+		}
+		launch.Source.Image = imageFor(node)
+		launch.MasterAddr, launch.MasterPort = c.req.MasterAddr, c.req.MasterPort
+		launch.Topology = planning.PreviewRankTopology(c.req.NNodes, rank, group.Ranks[node.ID])
+		_, refusal, err := planning.PlanTemplateLaunch(c.ctx, c.s.d.Store, c.s.networks(), node, launch.UnloadedPreview(), layer)
+		if err != nil {
+			return err
+		}
+		if refusal != nil && refusal.Code == scheduler.ReasonPlacementRejected {
+			detail := fmt.Sprint(refusal.Params["detail"])
+			return productError(messages.ErrorDistributedCardSelection, detail, map[string]any{"node": node.DisplayName(), "detail": detail})
+		}
+	}
+	return nil
 }

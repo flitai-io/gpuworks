@@ -49,10 +49,7 @@ func (c *createState) materializeLaunch() error {
 	}
 	if c.req.NNodes > 1 {
 		if needsDistributedRecommendation(c.req, c.unitsAuto) {
-			preview := c.selection
-			preview.previewWeights = true
-			preview.Components = slices.Clone(c.selection.Components)
-			model, resolveErr := c.s.resolveDeploymentModelFromTemplate(c.ctx, c.req.ModelID, &preview, c.req.TemplateID)
+			model, preview, resolveErr := c.templateModelForPlanning()
 			if resolveErr != nil {
 				return invalid(resolveErr)
 			}
@@ -103,7 +100,18 @@ func (c *createState) runPreflight() error {
 	if err := c.preflight.run(c.req, c.selection, c.profileNode, c.distNodes, c.pdReq, imageFor); err != nil {
 		return invalid(err)
 	}
+	if err := c.checkUnpinnedRankPlacement(imageFor); err != nil {
+		return invalid(err)
+	}
 	return nil
+}
+
+func (c *createState) templateModelForPlanning() (*store.Model, templateSelection, error) {
+	preview := c.selection
+	preview.previewWeights = true
+	preview.Components = slices.Clone(c.selection.Components)
+	model, err := c.s.resolveDeploymentModelFromTemplate(c.ctx, c.req.ModelID, &preview, c.req.TemplateID)
+	return model, preview, err
 }
 
 // resolveModel registers the model the template names, materializes the

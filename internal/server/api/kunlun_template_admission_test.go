@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -174,4 +175,61 @@ func TestKunlunPCIeDefaultTemplateAdmission(t *testing.T) {
 		addSpec(t, "unrestricted-competitor", "")
 		assertSpecNameError(t, request(t, "ambiguous-unrestricted", singleNode, nil), "multiple equally specific")
 	})
+}
+
+func TestKunlunPCIeCreateWithRefusedTopologyDoesNotRegisterWeights(t *testing.T) {
+	r := newOfficialCatalogRun(t)
+	if _, err := imagecatalog.SyncSeed(r.store); err != nil {
+		t.Fatal(err)
+	}
+	nodes := []string{"p800-a", "p800-b"}
+	for rank, node := range nodes {
+		registerKunlunCatalogNode(t, r.store, node, rank, 2)
+	}
+	attachKunlunTestNetwork(t, r.store, nodes...)
+	model, err := r.store.InferenceModelByModelID("qwen/qwen3.8-27b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmpty := func(stage string) {
+		t.Helper()
+		models, err := r.store.ListModels()
+		if err != nil || len(models) != 0 {
+			t.Errorf("%s: models=%d, err=%v", stage, len(models), err)
+		}
+		deployments, err := r.store.InTenant(store.DefaultTenantID).ListDeployments()
+		if err != nil || len(deployments) != 0 {
+			t.Errorf("%s: deployments=%d, err=%v", stage, len(deployments), err)
+		}
+	}
+	assertEmpty("before requests")
+	body, err := json.Marshal(map[string]any{
+		"name": "unsupported-pp4", "engine": "vllm", "template_id": model.ID,
+		"template_spec_source": "upstream", "template_spec_name": "bf16-vllm-kunlun-p800-xre502146-two-node",
+		"nnodes": 2, "node_uuids": nodes, "placement": map[string]int{"tp": 1, "pp": 4},
+		"container_overrides": map[string]any{"env": map[string]string{"BKCL_RDMA_NICS": "rdma0"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create must be first: evaluate can register the artifact while preparing its preview.
+	create := r.do(http.MethodPost, "/api/v1/deployments", body)
+	var refusal struct {
+		Code   string         `json:"code"`
+		Detail string         `json:"error"`
+		Params map[string]any `json:"params"`
+	}
+	if create.Code != http.StatusBadRequest || json.Unmarshal(create.Body.Bytes(), &refusal) != nil ||
+		refusal.Code != messages.ErrorDistributedCardSelection || refusal.Params["node"] != nodes[0] ||
+		!strings.Contains(refusal.Detail, "TP2/PP2") {
+		t.Errorf("create: %d %.900s", create.Code, create.Body.String())
+	}
+	assertEmpty("after create")
+
+	preview := r.do(http.MethodPost, "/api/v1/evaluate", body)
+	var evaluation dto.EvaluateResponse
+	if preview.Code != http.StatusOK || json.Unmarshal(preview.Body.Bytes(), &evaluation) != nil || evaluation.OK {
+		t.Errorf("evaluate: %d %.900s", preview.Code, preview.Body.String())
+	}
 }
