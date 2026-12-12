@@ -73,5 +73,5 @@ func textOnlyChatTemplate(args []string, weightRepo string) bool {
 		return false
 	}
 	path, custom := deploy.LaunchFlag(args, "--chat-template")
-	return !custom || path == "/tmp/gpuworks-translategemma-chat.jinja"
+	return !custom || path == "/tmp/gpuworks-translategemma.jinja"
 }

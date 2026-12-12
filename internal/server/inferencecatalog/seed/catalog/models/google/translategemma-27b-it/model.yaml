@@ -54,7 +54,7 @@ specs:
   - --chat-template-content-format
   - openai
   - --chat-template
-  - /tmp/gpuworks-translategemma-chat.jinja
+  - /tmp/gpuworks-translategemma.jinja
   env: &translategemma_env
     TRANSLATEGEMMA_MODEL_PATH: ${GPUWORKS_MODEL_PATH}
   pre_start_script: &translategemma_chat |
@@ -145,7 +145,7 @@ specs:
         )
     else:
         wrapper += original
-    Path("/tmp/gpuworks-translategemma-chat.jinja").write_text(wrapper, encoding="utf-8")
+    Path("/tmp/gpuworks-translategemma.jinja").write_text(wrapper, encoding="utf-8")
     PYTHON
   api:
     health_endpoint: /health
@@ -176,7 +176,7 @@ specs:
   - --chat-template-content-format
   - openai
   - --chat-template
-  - /tmp/gpuworks-translategemma-chat.jinja
+  - /tmp/gpuworks-translategemma.jinja
   env: *translategemma_env
   pre_start_script: *translategemma_chat
   api:
