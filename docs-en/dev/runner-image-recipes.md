@@ -10,7 +10,9 @@ This guide describes how GPUWorks prepares runner images and host packages from 
 - **Prebuilt artifacts** are distributed unchanged from the index or platform digest pinned in `artifact`. The upstream input column describes the original parent. The matrix holds the complete finished-artifact reference. The table calls out parents that cannot be verified from the public recipe.
 - **Host environments** use `build/host-envs/build.sh`. `catalog: false` excludes a release. The generator selects current versions by engine, framework tier, chip variant and architecture, while retaining older versions referenced by built-in templates. Entries marked `manual_only: true` appear as manual choices. Catalog entries, registry tags, component checks, hardware inference and Web acceptance each have their own evidence.
 
-Release images use the repository `gpuworks/gpuworks-runner`. Each entry takes the matrix `artifact` as the authoritative reference, and `registry_sources` lists the mirror identities (current tags in each registry); do not assume a single registry. Matrix-only build names and historical test candidates are marked where applicable. Use the matrix ID with `build.sh --only`.
+Release images use the repository name `gpuworks/gpuworks-runner`. The generated `image_ref` gives the primary catalog reference. For prebuilt entries, `artifact` pins the finished artifact digest. When a prebuilt entry declares `registry_sources`, the generator uses the release tag in the `artifact` repository as the primary reference and lists the declared mirrors. An empty list supplies no catalog mirrors. Matrix builds and prebuilt entries that omit `registry_sources` use `gpuworks/gpuworks-runner` on Docker Hub as the primary repository and get generated Quay and SWR mirrors. For example, `cuda13.0-vllm0.34.0-r1` pins its artifact digest on Quay and uses Docker Hub for its primary catalog reference.
+
+Matrix-only build names and historical test candidates are marked where applicable. Use the matrix ID with `build.sh --only`.
 
 The sections below cover every entry in the current [matrix.yaml](../../build/runner-images/matrix.yaml); the count follows the matrix and is not fixed here. `amd64` and `arm64` mean Linux unless marked macOS.
 
@@ -149,7 +151,7 @@ These artifacts have separate origin and recipe evidence. Registries can also co
 |---|---|---|
 | `cuda13.0-vllm0.34.0-r1-arm64` | `vllm/vllm-openai:v0.34.0` | Independent upstream ARM input and runner build with decord2 and MoviePy, retaining CUDA 13 Mooncake. Platform artifact digest starts with `c9f2bd41d5ca`. |
 | `cuda13.0-vllm-omni0.34.0-r2` | `vllm/vllm-omni:v0.34.0` | Separate two-platform distribution. Preserves upstream LMCache and cuDNN runtime configuration, sanitizes upstream source layers and adds the runner contract. Index `sha256:dbd6522998b49fb35d5813200734a6c1fcb4a4992cb5bf098c195dccff202373`. |
-| `cann9.1-910b-vllm-omni0.32.0-r2-linux-amd64` / `cann9.1-a3-vllm-omni0.32.0-r2-linux-amd64` | `quay.io/ascend/vllm-omni` | SWR provides both amd64 variants. The arm64 artifacts remain in the historical records below. This recipe preserves CANN 9.1, upstream NPU Omni and Mooncake NPU 0.3.11.post1 for this revision, adds a runner contract and sanitizes historical files. The matrix's 0.30.0 Omni recipe has its own Mooncake policy. |
+| `cann9.1-910b-vllm-omni0.32.0-r2-linux-amd64` / `cann9.1-a3-vllm-omni0.32.0-r2-linux-amd64` | `quay.io/ascend/vllm-omni` | SWR provides both amd64 variants. This recipe preserves CANN 9.1, upstream NPU Omni and Mooncake NPU 0.3.11.post1 for this revision, adds a runner contract and sanitizes historical files. The matrix's 0.30.0 Omni recipe has its own Mooncake policy. |
 | `rocm10.0-vllm0.33.0-r2-linux-amd64` | `vllm/vllm-openai-rocm:v0.33.0` | TheRock line. Preserves ROCm/Torch and removes system GI packages conflicting with the Python 3.12 environment. |
 | `rocm7.2-vllm0.33.0-r2-linux-amd64` | `vllm/vllm-openai-rocm:v0.33.0-rocm72` | Independent ROCm 7.2 base with the same GI cleanup. Torch and AITER build targets are checked separately. |
 | `rocm10.0-sglang0.5.23-mi30x-r3-linux-amd64` | `lmsysorg/sglang:v0.5.23-rocm10-mi30x` | Adds a gfx942 Torch ABI addon, TVM FFI and DLPack, retains upstream Triton, TileLang and SGLang kernels, and sanitizes historical layers. |
@@ -192,13 +194,9 @@ docker image inspect "${REGISTRY}:cuda13.0-sglang0.5.21-r2" --format "{{.Id}} {{
 ./verify.sh "${REGISTRY}:cuda13.0-sglang0.5.21-r2"
 ```
 
-- SGLang on CUDA can still be compiling FlashInfer on the first request. Check the compile log and device processes when a client times out. On RTX 8000 the same digest passed after setting a bounded 480-second request timeout and three compiler workers.
-- On Ascend, check the 910B/A3 variant, driver and device mapping. Use the container-visible index after granting a single device. Keep the CANN CLI wrapper's environment setup.
-- Fix upstream ABI mismatches for the actual platform. CUDA 12.9 needs cu129 torchcodec. ROCm DLPack addons must match the actual Torch and gfx target. PPU vendor images and wheels need a matching set. Rewriting history changes platform digests, so validate the published content under its new identity.
-
 ### Recorded frozen inputs
 
-These are examples with complete child digests in the available receipts. The two Omni 0.34 entries are for the official Omni-based candidates below. The matrix's amd64 r1 follows a separate recipe.
+These examples include complete child manifest digests. The two Omni 0.34 entries correspond to `cuda13.0-vllm-omni0.34.0-r2` in Known artifacts outside the matrix. The matrix's amd64 r1 follows a separate recipe.
 
 | Engine | Platform | Upstream platform reference |
 |---|---|---|
@@ -220,13 +218,13 @@ These are the publicly reproducible acceptance constraints. Concrete hardware re
 - **Keep stage results separate.** Component checks, registry availability, catalog inclusion, hardware inference and Web acceptance each cover a separate stage. CPU checks and simulated node creation do not prove throughput on the target topology.
 - **Clean up only your resources.** Reclaim only the containers, processes and temporary files owned by the current test.
 - **Resolve ABI and device issues per platform.** CUDA 12.9 needs cu129 torchcodec; ROCm DLPack addons must match the actual Torch and gfx target. PPU vendor base images and wheels need a matching set, and a device-node minor may differ from the `ppu-smi` index, so grant both the shared nodes and the selected card.
-- **First-request compilation on CUDA SGLang.** SGLang may still be compiling FlashInfer on the first request. On timeout, confirm the compile log and device processes, set a bounded request timeout and compiler-worker count for the target hardware (for example 480 seconds and three workers on RTX 8000), then re-verify the same digest.
+- **First-request compilation on CUDA SGLang.** SGLang may still be compiling FlashInfer on the first request. On timeout, confirm the compile log and device processes, set a bounded request timeout and compiler-worker count for the target hardware, then re-verify the same digest.
 - **Ascend device mapping.** Check the 910B/A3 variant, driver and device mapping first. After granting a single device, set the card by the container-visible index and keep the CANN CLI wrapper environment setup.
 - **Hygon DTK run conditions.** Mount matching host hyhal libraries and `source /opt/hyhal/env.sh` before starting the container. DCU fa3/kpool attention backends require `--page-size 64`, and the run without that flag fails.
 
 <!-- translation-source-sha256: ab4f7c1305bf0450ea3969f910a2561c40ad75e3f4570637520624e390654eb9 # Inference image recipes and upstream sources -->
 
-<!-- translation-source-sha256: c88e98eaa21394b33a31ea583fc9eb96fe28bf49a74dc0e713ac14e0a401fe9b ## Reading the sources -->
+<!-- translation-source-sha256: 186a687842ef871a54c8d98608f08e499ea23191d50e3a019f7ede55f9cdc8ba ## Reading the sources -->
 
 <!-- translation-source-sha256: e068764d1cd06747792b18008c73fe7c1b8895395e33ce0716e268bb9fd14c7e ## NVIDIA CUDA -->
 
@@ -244,14 +242,14 @@ These are the publicly reproducible acceptance constraints. Concrete hardware re
 
 <!-- translation-source-sha256: d50579c435b4ac55dfae1918016ad50924698b7be142cf258207c9748462df19 ## Apple Metal host packages -->
 
-<!-- translation-source-sha256: 6a19770e8866ccfc5afefcb79808e952c5553101010caf8404df5b6a692f1c1c ## Known artifacts outside the matrix -->
+<!-- translation-source-sha256: 308eeec89c3396ad991fcb66e978820ab925c9aff0f4db199ba7c6cb0f2d6dd3 ## Known artifacts outside the matrix -->
 
 <!-- translation-source-sha256: a6ad57a074c659fc44e5117e87ba578e41f4e072a640a35df98d81d8c2b5bde0 ### Historical tags and FlagOS -->
 
 <!-- translation-source-sha256: bed41fa22b0900c4d12a7bc5ccddae8d8cf9e39031169c7cc778e7af7ead4027 ## Verifying recipe differences -->
 
-<!-- translation-source-sha256: 970403de8a36e1a47562c06bde24a3a4aa953ecceaa8d288a5ea1843e5fdb930 ## Rebuilding and validating a runner -->
+<!-- translation-source-sha256: d4b503b9f4e3b55476643481ee3030fb3026f2ec5d6e9a45899480f2ab376088 ## Rebuilding and validating a runner -->
 
-<!-- translation-source-sha256: fc6f699c29a486a88364338295992ba5f5e2620b8c2ebf7fd4a8d71910f94e62 ### Recorded frozen inputs -->
+<!-- translation-source-sha256: 15cf8c4b94b0ccea09871be4b6bafc7ac14169163ac256b6fb94e12dec7061e7 ### Recorded frozen inputs -->
 
-<!-- translation-source-sha256: 2087ad116dd5537a0c6c8f769de5f3d17cfd9695050faf38b9fe13883414b8f0 ## Hardware acceptance requirements -->
+<!-- translation-source-sha256: 5bc0dcf1c2cba0740ee28ccfa45844f1e94fc25ca7dcf5ce09b314195ed185cc ## Hardware acceptance requirements -->

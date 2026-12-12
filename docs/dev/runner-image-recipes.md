@@ -10,7 +10,9 @@
 - **预制制品**由 `artifact` 固定 GPUWorks 已发布的索引或平台摘要，当前流程原样分发。表中「上游输入」说明当初的父镜像，完整成品引用读矩阵。公开配方没有可核父镜像时明确标出。
 - **宿主环境**走 `build/host-envs/build.sh`。`catalog: false` 明确排除该档。生成器按引擎、框架档、芯片变体和架构选择当前版本，并保留内置模板仍引用的旧档。`manual_only: true` 的条目可在目录手选。目录中的镜像引用、仓库标签、组件检查、真机推理和 Web 验收各有自己的证据。
 
-发布镜像统一使用仓库 `gpuworks/gpuworks-runner`。每个条目以矩阵 `artifact` 为权威引用，`registry_sources` 列出可用的镜像副本身份（各镜像仓的现行标签），不假定单一 registry。仅有矩阵配方的条目和历史测试候选单独标注。执行 `build.sh --only` 时传矩阵 ID。
+发布镜像统一使用仓库名 `gpuworks/gpuworks-runner`。目录的主引用见生成的 `image_ref`。预制项的 `artifact` 固定成品摘要。预制项显式声明 `registry_sources` 时，生成器以 `artifact` 所在仓库的版本标签为主引用，按声明列出备用源。空列表表示目录不提供备用源。普通构建和省略 `registry_sources` 的预制项使用 Docker Hub 上的 `gpuworks/gpuworks-runner` 作为主仓，并生成 Quay、SWR 备用源。例如，`cuda13.0-vllm0.34.0-r1` 的成品摘要固定在 Quay，但目录主引用使用 Docker Hub。
+
+仅有矩阵配方的条目和历史测试候选单独标注。执行 `build.sh --only` 时传矩阵 ID。
 
 下列各节覆盖当前 [matrix.yaml](../../build/runner-images/matrix.yaml) 的全部条目，条目数随矩阵变化，本文不写死数字。平台栏用 `amd64`、`arm64` 表示 Linux，macOS 单独标注。
 
@@ -149,7 +151,7 @@ Metal 条目发布的是 Apple silicon 宿主环境，输入为 Python 包、源
 |---|---|---|
 | `cuda13.0-vllm0.34.0-r1-arm64` | `vllm/vllm-openai:v0.34.0` | 固定独立 ARM 官方输入，补 decord2、MoviePy，保留 CUDA 13 Mooncake。平台成品摘要以 `c9f2bd41d5ca` 开头。 |
 | `cuda13.0-vllm-omni0.34.0-r2` | `vllm/vllm-omni:v0.34.0` | 独立双架构发行。保留官方 LMCache 和 cuDNN 运行配置，清理上游源码历史层后加入 GPUWorks 运行契约。索引 `sha256:dbd6522998b49fb35d5813200734a6c1fcb4a4992cb5bf098c195dccff202373`。 |
-| `cann9.1-910b-vllm-omni0.32.0-r2-linux-amd64` / `cann9.1-a3-vllm-omni0.32.0-r2-linux-amd64` | `quay.io/ascend/vllm-omni` | SWR 有两个 amd64 变体，arm64 制品见下方历史记录。该配方保留 CANN 9.1、厂商 NPU Omni 和该修订的 Mooncake NPU 0.3.11.post1，补运行契约、清理历史文件。矩阵中 0.30.0 Omni 的去 Mooncake 规则适用于其自己的配方。 |
+| `cann9.1-910b-vllm-omni0.32.0-r2-linux-amd64` / `cann9.1-a3-vllm-omni0.32.0-r2-linux-amd64` | `quay.io/ascend/vllm-omni` | SWR 有两个 amd64 变体。该配方保留 CANN 9.1、厂商 NPU Omni 和该修订的 Mooncake NPU 0.3.11.post1，补运行契约、清理历史文件。矩阵中 0.30.0 Omni 的去 Mooncake 规则适用于其自己的配方。 |
 | `rocm10.0-vllm0.33.0-r2-linux-amd64` | `vllm/vllm-openai-rocm:v0.33.0` | TheRock 路线，保留原 ROCm/Torch，清除和 Python 3.12 环境冲突的系统 GI 依赖。 |
 | `rocm7.2-vllm0.33.0-r2-linux-amd64` | `vllm/vllm-openai-rocm:v0.33.0-rocm72` | 独立 ROCm 7.2 基底，同样清理 GI 依赖。Torch 与 AITER 的 gfx 编译目标各自核对。 |
 | `rocm10.0-sglang0.5.23-mi30x-r3-linux-amd64` | `lmsysorg/sglang:v0.5.23-rocm10-mi30x` | 针对 gfx942 加匹配的 Torch ABI addon、TVM FFI 与 DLPack，保留厂商 Triton、TileLang、SGLang kernel，清理历史层。 |
@@ -192,13 +194,9 @@ docker image inspect "${REGISTRY}:cuda13.0-sglang0.5.21-r2" --format "{{.Id}} {{
 ./verify.sh "${REGISTRY}:cuda13.0-sglang0.5.21-r2"
 ```
 
-- CUDA 的 SGLang 首次请求可能仍在编译 FlashInfer。出现超时时先确认编译日志和设备进程。上次在 RTX 8000 上有界地延长到 480 秒，并使用 3 个编译线程，随后按同摘要复验通过。
-- 昇腾先核对 910B/A3 变体、驱动和设备映射。单设备注入后应按容器可见索引设卡。保留 CANN CLI wrapper 的环境初始化。
-- 上游 ABI 问题应按目标平台解决。CUDA 12.9 的 torchcodec 要匹配 cu129。ROCm 的 DLPack addon 对应实际 Torch 和 gfx。PPU 厂商底包及配套 wheel 要成套。历史层清理会改变平台摘要，发布件需按新身份验收。
-
 ### 已核对的冻结输入
 
-以下是现存回执中有完整子摘要的输入示例。Omni 0.34 这两行对应下文的官方 Omni 基底候选。矩阵中的 amd64 r1 使用另一个构建路径。
+以下是有完整子摘要的输入示例。Omni 0.34 的两行对应「矩阵以外的已知制品」中的 `cuda13.0-vllm-omni0.34.0-r2`。矩阵中的 amd64 r1 使用另一个构建路径。
 
 | 引擎 | 平台 | 上游平台引用 |
 |---|---|---|
@@ -220,6 +218,6 @@ docker image inspect "${REGISTRY}:cuda13.0-sglang0.5.21-r2" --format "{{.Id}} {{
 - **分阶段结论独立。** 组件检查、镜像可拉取、目录收录、真机推理和 Web 验收分别反映一个阶段；CPU 校验和模拟节点创建不能证明目标拓扑的真机吞吐。
 - **清理限定本任务资源。** 只回收本次测试拥有的容器、进程和临时文件。
 - **按平台解决 ABI 与设备问题。** CUDA 12.9 使用 cu129 torchcodec；ROCm 的 DLPack addon 对应实际 Torch 和 gfx 目标；PPU 厂商底包与配套 wheel 要成套，设备节点 minor 可能与 `ppu-smi` 索引不同，需同时注入公共节点和选中卡。
-- **CUDA SGLang 首请求编译。** SGLang 首次请求可能仍在编译 FlashInfer，超时时先确认编译日志和设备进程，再按目标硬件设置有界请求超时与编译线程数（例如 RTX 8000 上用 480 秒、3 个线程），最后按同摘要复验。
+- **CUDA SGLang 首请求编译。** SGLang 首次请求可能仍在编译 FlashInfer，超时时先确认编译日志和设备进程，再按目标硬件设置有界请求超时与编译线程数，最后按同摘要复验。
 - **昇腾设备映射。** 先核对 910B/A3 变体、驱动和设备映射，单设备注入后按容器可见索引设卡，并保留 CANN CLI wrapper 的环境初始化。
 - **海光 DTK 运行条件。** 挂载匹配的宿主 hyhal 库并在容器启动前 `source /opt/hyhal/env.sh`；DCU 的 fa3/kpool 注意力后端要求 `--page-size 64`，缺页大小参数的对照会失败。
