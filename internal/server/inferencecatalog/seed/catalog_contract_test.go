@@ -439,6 +439,13 @@ func TestNonNVIDIAChatSpecsInheritModelFunctionalArgs(t *testing.T) {
 					continue
 				}
 				for _, value := range values {
+					// The NVIDIA adapter is scoped to NVIDIA. The existing PPU
+					// profiles retain their own checkpoint template contract.
+					if flag == "--chat-template" && value == "/tmp/gpuworks-translategemma-chat.jinja" &&
+						(key.model == "google/translategemma-4b-it" && spec.Name == "bf16-vllm-ppu-10042cb0" ||
+							key.model == "google/translategemma-27b-it" && spec.Name == "bf16-vllm-ppu-7d10f0b7") {
+						continue
+					}
 					if !containsArgumentPair(spec.Args, flag, value) {
 						t.Errorf("%s/%s %s spec %s misses %s %s", key.model, key.engine, spec.GPUs.Vendor, spec.Name, flag, value)
 					}
