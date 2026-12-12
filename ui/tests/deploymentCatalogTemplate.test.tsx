@@ -338,3 +338,17 @@ test("changing deployment while an import is pending clears the old saving state
     globalThis.fetch = original;
   }
 });
+
+test("deployment downloads and saves its attached package instead of the YAML preview", async () => {
+  const content = "catalog-package-with-assets";
+  exportAnswers = [Response.json({ ...exported, package_base64: btoa(content) })];
+  const dialog = await open();
+  const preview = await within(dialog).findByRole("textbox", { name: text.yaml }) as HTMLTextAreaElement;
+  assert.equal(preview.readOnly, true);
+  fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(text.downloadPackage) }));
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].name.endsWith(".gpuworks-catalog.tar.gz"), true);
+  assert.equal(await downloads[0].text, content);
+  fireEvent.click(await within(dialog).findByRole("button", { name: new RegExp(text.save) }));
+  await waitFor(() => assert.equal(calls.find(call => call.url.endsWith("/import"))?.body, content));
+});

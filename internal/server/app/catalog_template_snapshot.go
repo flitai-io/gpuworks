@@ -23,9 +23,6 @@ func templateSpecFromSnapshot(selection deploy.CatalogSelection, image string) (
 	if selection.WeightProvider == "" || selection.WeightRepoID == "" || selection.Quantization == "" {
 		return inferencecatalog.InferenceSpec{}, templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
 	}
-	if len(selection.RuntimeAssets) > 0 {
-		return inferencecatalog.InferenceSpec{}, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
-	}
 	if len(selection.Components) > 0 {
 		return inferencecatalog.InferenceSpec{}, templateexport.Unavailable(templateexport.ReasonComponents, nil)
 	}
@@ -66,6 +63,11 @@ func sameExecutable(actual, planned proto.ResolvedLaunch) bool {
 			actualArgs = kept
 			sameLimits = planned.Resources != nil && planned.Resources.CPUMillis == legacy.CPUMillis && planned.Resources.MemoryBytes == legacy.MemoryBytes
 		}
+	}
+	if !slices.EqualFunc(actual.RuntimeAssets, planned.RuntimeAssets, func(a, b proto.RuntimeAsset) bool {
+		return a.File == b.File && a.UnpackTo == b.UnpackTo && a.SHA256 == b.SHA256
+	}) {
+		return false
 	}
 	return slices.Equal(actual.Entrypoint, planned.Entrypoint) && slices.Equal(actual.Argv, planned.Argv) &&
 		slices.Equal(actual.PreStartArgv, planned.PreStartArgv) && actual.PreStartScript == planned.PreStartScript &&

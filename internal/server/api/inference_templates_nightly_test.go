@@ -161,6 +161,11 @@ func TestTemplateChannelsPreviewImportAndExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := before.Specs[0].Name
+	requests := len(source.requested())
+	response = run.do("GET", base+"channels", nil)
+	if json.Unmarshal(response.Body.Bytes(), &channels) != nil || len(channels.Downloads) != 1 || channels.Downloads[0].Channel != "release" || channels.Downloads[0].Version != list.Version || len(channels.Downloads[0].URLs) != 1 || !strings.HasSuffix(channels.Downloads[0].URLs[0], "/"+source.templatePath) || len(source.requested()) != requests {
+		t.Fatalf("offline links must use the known publication without contacting sources: %s", response.Body)
+	}
 	query := url.Values{"model_id": {modelID}, "spec_name": {spec}, "package_digest": {digest}}
 	preview := run.do("GET", release+"/spec?"+query.Encode(), nil)
 	var detail dto.InferenceTemplate

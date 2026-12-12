@@ -2,9 +2,9 @@
 
 **When to use this**: you have a model running in GPUWorks (the service is up and its API answers) and want to turn that configuration into an inference template, to reuse it yourself or on another cluster, or to contribute it to the official catalog, without writing `model.yaml` by hand.
 
-When you are done you have a flat YAML document that imports as it is, and a test record. Every fact in the YAML comes from what the deployment actually ran; nothing has to be filled in by hand.
+An export includes a test record. Ordinary deployments produce editable YAML. Deployments using packaged assets produce a template archive with the configuration and original files.
 
-**Prerequisites**: the deployment is running and has at least one running instance; you can sign in to the console (exporting does not require an administrator, saving into the catalog does).
+The deployment must be running with every participating instance ready. Signed-in users can download ordinary YAML. Downloading a package with assets and saving to the catalog require permission to manage templates.
 
 An ordinary multi-node deployment saves the number of nodes per replica, TP, PP and the replica count. A PD deployment saves the transport mode, fallback and KV load failure policies, and each role’s parallelism, nodes per unit and initial units. Choose nodes again when deploying the template. Every participating rank must be ready. Generation probes of PD deployments use both stages.
 
@@ -34,9 +34,9 @@ On the Deployments page, find the running deployment, open the More menu at the 
 - **API checks**: the result for each operation; an operation that was not tested says why.
 - **What the template states and what is missing**: the same facts as the comments at the top of the YAML, such as the card it was verified on, the placement left out, or the missing KV cost per token.
 - **Environment variables left out**: tick the ones that are really needed and hold no secret, then choose Rebuild.
-- **Template YAML**: you can edit it in place.
+- **Template YAML** is editable unless the deployment uses packaged assets. In that case the preview is read-only. Download template package and Save to catalog use the same full archive.
 
-Anyone can use Download YAML and Copy test record at the bottom; Save to catalog is shown only to administrators and is unavailable when a check failed. After saving, the dialog links to the template. The steps below are the same flow through the API.
+You can copy the test record. Failed checks prevent saving. After saving, the dialog links to the template. The steps below use the API.
 
 ## Reuse registered local weights
 
@@ -112,7 +112,7 @@ The image's own command (`image-entry`), a command written as a complete argv, a
 
 ## 3. Save into the catalog or propose it upstream
 
-- **Save into this cluster's catalog**: an administrator checks the `yaml` with `POST /api/v1/inference-templates/evaluate`, then imports it with `POST /api/v1/inference-templates/import`. An export of a deployment made from a template is a new user spec under the original model, and importing it leaves the existing specs alone. An export with a failed check (`saveable: false`) is for troubleshooting only; do not import it.
+- **Save into this cluster's catalog**: when the response includes `package_base64`, decode it and use the resulting gzip archive as the request body. Otherwise use `yaml`. An administrator checks the body with `POST /api/v1/inference-templates/evaluate`, then imports it with `POST /api/v1/inference-templates/import`. An export of a deployment made from a template is a new user spec under the original model, and importing it leaves the existing specs alone. An export with a failed check (`saveable: false`) is for troubleshooting only; do not import it.
 - **Contribute to the official catalog**: submit the `yaml` together with `evidence` (a plain-text record of the GPU, driver, image, engine and test results) in an issue or merge request. The reviewer fills in what the comments list as missing (such as `kv_bytes_per_token`).
 
 ## When the export is refused
@@ -124,7 +124,8 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 | `not_running` | The deployment is not running or has no running instance; start it first |
 | `topology_incomplete` | Wait for every rank and both PD roles to be ready, then retry |
 | `role_shape_mismatch` | Each unit of the same PD role must span the same number of nodes |
-| `template_assets`, `components` | The source template carries packaged files or component models, which one YAML document cannot hold; use the template editor instead |
+| `template_assets` | The original assets referenced by the deployment snapshot are missing or failed verification. Restore the original package before retrying. |
+| `components` | The template references component models. Export it from the template library. |
 | `weights_not_public` | The current source, such as a URL, cannot be exported; use registered local weights or an HF/ModelScope repository |
 | `revision_unpinned`, `revisions_differ` | The weight revision is a branch name, or the copies resolved different commits; pin the model to one commit and deploy again |
 | `launch_changed` | Configuration or the running instance changed; apply it and restart before retrying |
@@ -139,11 +140,11 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 
 409 `LAUNCH_NOT_EXPORTABLE` means the exported arguments or command cannot rebuild the deployment's original command line, and the platform refuses to give an approximation; report the deployment's launch arguments and engine version to the maintainers.
 
-<!-- translation-source-sha256: a8b900fdbec6393b3ec5b31d9a5f67eed5d2ebb82ab6c360d513a11248903b50 # Save a Deployment as an Inference Template -->
+<!-- translation-source-sha256: 6755d577c4c8e24af1110800d1d4ff9c0c69cae6749efbc81625dc15a4457946 # Save a Deployment as an Inference Template -->
 
 <!-- translation-source-sha256: 07a68381c179ef24cb6bffa097235b7aa46524ad0cdcffa64c91d93daaaeb131 ## Where the data comes from -->
 
-<!-- translation-source-sha256: 9a41243f6cda7fd1f57a383dccad2e6f40338f4ff05e148998194122b345b4c5 ## In the console -->
+<!-- translation-source-sha256: 65cadcdaf9461d390b735342ba0e7b0b27181573143b5b9ab301e7ce76fc0b90 ## In the console -->
 
 <!-- translation-source-sha256: 92725c5493d0e62885a78363ba06a3fe5ba0cdd1f7c1ac4da129b84d8db62c5e ## Reuse registered local weights -->
 
@@ -153,6 +154,6 @@ For 409 `TEMPLATE_EXPORT_UNAVAILABLE`, read `params.reason`:
 
 <!-- translation-source-sha256: 8238d8bc7d7e7edce9d531ca93d4af22d4a1af5d940643d6fb3fc63d953337f4 ## Custom launch commands -->
 
-<!-- translation-source-sha256: a08513f6674d90361f65c4ad7efb755869b865aa696c542932af88f6e7b3322d ## 3. Save into the catalog or propose it upstream -->
+<!-- translation-source-sha256: bc1fcef219a53db5bd2498604f1fccc9b70c98d8367f42c56e471ac8f6666f7f ## 3. Save into the catalog or propose it upstream -->
 
-<!-- translation-source-sha256: d194b67e161f145a3a8cec88858b26e55be82eddc63856f83966f33b401fc4b5 ## When the export is refused -->
+<!-- translation-source-sha256: d1fe4b4077ed659f84d9e8be9b54531ce1970c240915d16ae1dc58fd164d61ff ## When the export is refused -->

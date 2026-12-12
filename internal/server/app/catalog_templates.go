@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"gpuworks.ai/gpuworks/internal/server/pdmode"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,7 +14,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/templateexport"
@@ -26,6 +28,8 @@ import (
 type catalogTemplates struct {
 	store *store.Store
 	probe templateexport.Prober
+
+	packages *packages.Store
 }
 
 func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, includeEnv []string) (dto.CatalogTemplateExport, error) {
@@ -74,7 +78,35 @@ func (c catalogTemplates) Export(ctx context.Context, deploymentID uint, include
 	if err != nil {
 		return dto.CatalogTemplateExport{}, err
 	}
-	return catalogTemplateDTO(out), nil
+	result := catalogTemplateDTO(out)
+	if len(source.input.RuntimeAssets) > 0 {
+		result.Package, err = c.templatePackage(out.Model, source.input.RuntimeAssets)
+		if err != nil {
+			return dto.CatalogTemplateExport{}, err
+		}
+	}
+	return result, nil
+}
+
+// Read from the deployment's pinned package even if a later catalog update
+// changed or removed the original spec. BuildPackageArchive checks each hash.
+func (c catalogTemplates) templatePackage(model inferencecatalog.InferenceModel, assets []proto.RuntimeAsset) ([]byte, error) {
+	if c.packages == nil {
+		return nil, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
+	}
+	files := make(map[string][]byte, len(assets))
+	for _, ref := range assets {
+		data, err := c.packages.ReadAsset(ref.PackageDigest, ref.ModelID, ref.File)
+		if err != nil {
+			return nil, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
+		}
+		files[path.Join("models", model.ModelID, ref.File)] = data
+	}
+	archive, err := inferencecatalog.BuildPackageArchive(inferencecatalog.FlatCatalog{Models: []inferencecatalog.InferenceModel{model}}, files)
+	if err != nil {
+		return nil, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
+	}
+	return archive, nil
 }
 
 func catalogTemplateDTO(out templateexport.Export) dto.CatalogTemplateExport {
@@ -289,6 +321,7 @@ func loadTemplateSpec(st *store.Store, dep *store.Deployment, selection deploy.C
 	if selection.ModelID != "" {
 		in.Template.ModelID = selection.ModelID
 	}
+	in.RuntimeAssets = selection.RuntimeAssets
 	in.TemplateArgs = append([]string(nil), selection.ExtraArgs...)
 	in.TemplateEnv = selection.Env
 	// The snapshot records no manual command: the deployment's own command

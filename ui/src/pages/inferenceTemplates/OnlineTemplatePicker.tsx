@@ -12,6 +12,7 @@ import { Spinner } from "../../ui-kit/Spinner";
 import { message } from "../../ui-kit/feedback";
 import { engineDisplayName } from "../../engineLabels";
 import { specDisplayName } from "../inferenceTemplateFlat";
+import TemplateDownloadLinks from "./TemplateDownloadLinks";
 import TemplateSpecDetails from "./TemplateSpecDetails";
 
 const pageSize = 6;
@@ -128,7 +129,10 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
         {catalog && <span className="text-label text-fg-muted">{t("online.version", { version: catalog.version })}</span>}
       </div>
       {error && <Alert status="danger"><AlertTitle>{error}</AlertTitle>
-        <Button variant="secondary" size="sm" onClick={() => refresh(channel)}>{t("online.reload")}</Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={() => refresh(channel)}>{t("online.reload")}</Button>
+          <TemplateDownloadLinks compact initialChannel={channel} />
+        </div>
       </Alert>}
       {conflict && <Alert status="warning">
         <AlertTitle>{t("online.conflict", { model: conflict.model_id, spec: conflict.spec_name })}</AlertTitle>

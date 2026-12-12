@@ -46,6 +46,9 @@ type Input struct {
 	// from, nil for a deployment made without a template.
 	Template     *inferencecatalog.InferenceModel
 	TemplateSpec *inferencecatalog.InferenceSpec
+
+	// RuntimeAssets reference the original package that supplied the launch.
+	RuntimeAssets []proto.RuntimeAsset
 	// Model is the deployment's model, for a deployment without a template.
 	Model ModelFacts
 	// GPUs are the cards held by the verified ranks; GPUCount is their total.
@@ -175,9 +178,9 @@ func Build(in Input) (Export, error) {
 	if in.GPUCount <= 0 || len(in.GPUs) != in.GPUCount {
 		return Export{}, Unavailable(ReasonNoGPUFacts, nil)
 	}
-	if in.TemplateSpec != nil && len(in.TemplateSpec.Assets) > 0 {
-		// Assets travel in a catalog package beside the YAML; a plain
-		// document cannot carry them.
+	// Attachments must come from the executed selection. A spec alone
+	// cannot identify the immutable package containing those files.
+	if in.TemplateSpec != nil && len(in.TemplateSpec.Assets) > 0 && len(in.RuntimeAssets) == 0 {
 		return Export{}, Unavailable(ReasonTemplateAssets, nil)
 	}
 	if in.TemplateSpec != nil && len(in.TemplateSpec.Components) > 0 {
@@ -229,6 +232,15 @@ func Build(in Input) (Export, error) {
 	pinned, err := applyCommand(&spec, in.Command, in.SourceManualCommand, in.GPUCount)
 	if err != nil {
 		return Export{}, err
+	}
+	if len(in.RuntimeAssets) > 0 {
+		spec.Assets = nil
+		for _, asset := range in.RuntimeAssets {
+			if asset.ModelID != model.ModelID || asset.PackageDigest == "" || asset.SHA256 == "" {
+				return Export{}, Unavailable(ReasonTemplateAssets, nil)
+			}
+			spec.Assets = append(spec.Assets, inferencecatalog.Asset{File: asset.File, SHA256: asset.SHA256, SizeBytes: asset.SizeBytes, UnpackTo: asset.UnpackTo})
+		}
 	}
 	model.Specs = []inferencecatalog.InferenceSpec{spec}
 	if in.Command.Stated() || in.PDMode != "" || in.MultiNode != nil {

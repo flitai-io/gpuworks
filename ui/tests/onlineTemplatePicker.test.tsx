@@ -108,3 +108,22 @@ test("export supports the entire model and an exact user spec with the same name
   await user.click(await screen.findByRole("button", { name: "Export" }));
   assert.deepEqual(calls, [[modelID, undefined, undefined], [modelID, "user", name]]);
 });
+
+test("offline addresses use local metadata even when no catalog can be reached", async () => {
+  const { default: TemplateDownloadLinks } = await import("../src/pages/inferenceTemplates/TemplateDownloadLinks.tsx");
+  const channels = ["release", "nightly"];
+  const downloads = channels.map(channel => ({
+    channel, version: channel + "-version", sha256: "d".repeat(64), urls: ["https://downloads.example/" + channel + ".tar.gz"],
+  }));
+  api.templateChannels = async () => ({ default_channel: "release", channels, downloads });
+  let probes = 0;
+  api.onlineTemplates = async () => { probes++; throw Error("offline"); };
+  render(<I18nextProvider i18n={i18n}><TemplateDownloadLinks /></I18nextProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Offline download links" }));
+  assert.equal((await screen.findByRole("link")).getAttribute("href"), downloads[0].urls[0]);
+  await user.click(screen.getByRole("tab", { name: "Nightly" }));
+  assert.equal(screen.getByRole("link").getAttribute("href"), downloads[1].urls[0]);
+  assert.equal(screen.getAllByRole("button", { name: "Copy download link" }).length, 1);
+  assert.equal(probes, 0);
+});

@@ -29,7 +29,22 @@ func (a *apiHandlers) templateChannels(w http.ResponseWriter, r *http.Request) {
 	if !distribution.KnownChannel(selected) {
 		selected = distribution.Channels[0]
 	}
-	writeJSON(w, http.StatusOK, dto.TemplateChannels{Channels: distribution.Channels, DefaultChannel: selected})
+	// This endpoint must work on the first boot of an air-gapped server.
+	choices := dto.TemplateChannels{Channels: distribution.Channels, DefaultChannel: selected}
+	for _, channel := range choices.Channels {
+		var publication *distribution.TemplateCatalog
+		if snapshot := a.lastOnlineCatalog.Load(); snapshot != nil && snapshot.channel == channel {
+			publication = &snapshot.publication
+		} else if fetched, err, _, ok := a.updates.TryCached(channel); ok && err == nil && fetched != nil {
+			publication = fetched.Index.TemplateCatalog
+		}
+		catalog, urls := a.d.Outside.channel().TemplateDownload(channel, publication)
+		if len(urls) > 0 && catalog.SchemaVersion <= inferencecatalog.PackageSchemaVersion {
+			choices.Downloads = append(choices.Downloads, dto.TemplateDownload{Channel: channel, Version: catalog.Version, SHA256: catalog.SHA256, URLs: urls})
+		}
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, choices)
 }
 
 // The original /nightly routes have no channel parameter.

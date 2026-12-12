@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -89,15 +88,7 @@ func (a *apiHandlers) exportTemplateArchive(modelID, source, name string) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	tree, err := inferencecatalog.BuildPackageFS(time.Now().UTC().Format(time.RFC3339), catalog, files)
-	if err != nil {
-		return nil, err
-	}
-	var archive bytes.Buffer
-	if err := inferencecatalog.PackPackage(&archive, tree); err != nil {
-		return nil, err
-	}
-	return archive.Bytes(), nil
+	return inferencecatalog.BuildPackageArchive(catalog, files)
 }
 
 // Installed identity includes source. The portable catalog instead requires a

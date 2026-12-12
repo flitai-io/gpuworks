@@ -20,6 +20,7 @@ import { TemplateCatalogTable } from "./inferenceTemplates/TemplateCatalogTable"
 import { TemplateHardwareFilters } from "./inferenceTemplates/TemplateHardwareFilters";
 import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui/dropdown";
 import { MenuItem } from "../components/ui/menu-item";
+import TemplateDownloadLinks from "./inferenceTemplates/TemplateDownloadLinks";
 import OnlineTemplatePicker from "./inferenceTemplates/OnlineTemplatePicker";
 import { TemplateChipPicker } from "./inferenceTemplates/TemplateChipPicker";
 import { chipDisplayLabel, chipKey } from "./inferenceTemplateFlat.ts";
@@ -205,6 +206,7 @@ export default function InferenceTemplatesPage() {
     <PageHeader title={t("page.title")} description={t("flat.description")} extra={<div className="flex flex-wrap items-center gap-2">
       <input ref={fileRef} aria-label={t("flat.importTemplates")} hidden type="file" accept={inferenceCatalogFileAccept} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCatalog(file); event.target.value = ""; }} />
       <Button variant="secondary" onClick={() => setAddingChip(true)}>{t("chips.edit")}</Button>
+      <TemplateDownloadLinks />
       <DropdownMenu>
         <DropdownTrigger render={<Button variant="primary" leadingIcon={ConsoleIcon.add} trailingIcon={ConsoleIcon.chevronDown}>{t("flat.importTemplates")}</Button>} />
         <DropdownContent align="end">
