@@ -928,6 +928,11 @@ For the format and import rules, see [Image Catalog and Inference Image Families
 | GET | `/api/v1/inference-templates/summary` | Get template summary statistics | JWT |
 | GET | `/api/v1/inference-templates/weight-models` | Registered models for the weight sources one spec declares (`template_id`, `spec_source`, and `spec_name` are required; a missing one returns 400 `TEMPLATE_WEIGHT_MODELS_QUERY_INVALID`, an unknown spec 404): `models` are the models serving any source (repo ID matched case-insensitively, a whole repository serves a subfolder request, newest first, each once, rows shaped as in the paged list; a rank-scoped source lists only rank 0's artifact, and a known revision must equal the one the source states); `sources` lists the sources in declared order, and `reuse_model_id` is the newest same-provider model a choice of that source reuses | JWT |
 | GET | `/api/v1/inference-templates/weight-source-probe` | The deploy form tests one weight source a spec declares before registering from it (`template_id`, `spec_source`, `spec_name`, `provider`, and `repo_id` are required; a missing one returns 400 `WEIGHT_SOURCE_PROBE_QUERY_INVALID`; `revision` and `subfolder` are sent as declared, a source the spec does not declare returns 400 `WEIGHT_SOURCE_NOT_DECLARED`, and an unknown spec returns 404). The management node reads the source under the rules a registration uses and returns `{proceed, present?, host?, reason?}`: `proceed: true` with the answering address in `host` when it read the repository; otherwise `proceed: false` with a `reason` whose codes are those of a registration's `metadata_notice` (`MODEL_REPO_NOT_FOUND`, `MODEL_REVISION_NOT_FOUND`, `MODEL_REPO_ACCESS_DENIED`, `MODEL_METADATA_UNREACHABLE`, `MODEL_METADATA_FORBIDDEN`). When the registered model that choosing the source reuses already has files in place on a node or in a shared storage, the site is not contacted and the answer is `proceed: true, present: true` | JWT |
+| GET | `/api/v1/inference-templates/channels` | List supported online template channels and the initial selection. | JWT |
+| GET | `/api/v1/inference-templates/channels/{channel}` | List supported models and specs in a signed catalog, its channel, version, digest and import permission. | JWT |
+| GET | `/api/v1/inference-templates/channels/{channel}/spec` | Preview an online spec with the listed `package_digest`, `model_id` and `spec_name`. Includes documentation, image, weight sources, API, monitoring and assets. | JWT |
+| POST | `/api/v1/inference-templates/channels/{channel}` | Import the selected spec and dependencies using the same three fields. The server records the channel and version. A changed catalog returns 409. Replacing an existing user spec requires `overwrite: true`. | JWT(admin) |
+| GET | `/api/v1/inference-templates/export` | Download a package for `model_id` with its documentation, assets and component metadata. Supply both `spec_source` and `spec_name` to select one spec. They are required if two specs share a name. | JWT(admin) |
 | GET | `/api/v1/inference-templates/export/{digest}` | Export an executable template package by content digest | JWT(admin) |
 | GET | `/api/v1/inference-templates/model/*` | Get template details by model path. `can_delete` indicates whether the caller may request whole-template deletion. References are checked at deletion time. | JWT |
 | GET | `/api/v1/inference-templates/yaml?model_id=…` | Get flat YAML for the template editor: the server writes it using the same catalog types as import. Add `spec_source=user` (or `upstream`) to retain only specs from that source; `readme_*` fields are written only when all specs are listed or the template itself belongs to the user. Saving it unchanged (`import?overwrite=true`) preserves all fields | JWT |
@@ -2885,9 +2890,14 @@ The routes without an action are a closed list: routes outside management authen
 | POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | `images.distribute` | platform | member |
 | DELETE | `/api/v1/inference-templates` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/channels` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/channels/{channel}` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/channels/{channel}` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/channels/{channel}/spec` | `templates.read` | catalog | member |
 | GET | `/api/v1/inference-templates/chips` | `templates.read` | catalog | member |
 | POST | `/api/v1/inference-templates/clone` | `templates.manage` | platform | administrator |
 | POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/export` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | platform | administrator |
 | POST | `/api/v1/inference-templates/import` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates/index` | `templates.read` | catalog | member |
@@ -3328,7 +3338,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 10c8dd8c52b5b561fc8ca9159fd583c4df1937dd32fac9ddd20d5a91a863d2ed ### Catalog Import Results -->
 
-<!-- translation-source-sha256: 6b3719a26187e02ee8e030604d43e604ede5513b8f04baa47f3a47002ee8d3a9 ## Inference Templates (Inference Catalog/Templates) -->
+<!-- translation-source-sha256: 4539a6d91350f65f46b51e2f5fbe2fcc6164f1f6edd924ade864ebf5eb3c873e ## Inference Templates (Inference Catalog/Templates) -->
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 
@@ -3456,7 +3466,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 2c50885ad4d77e8016edf844f69ba69a738a32c85a2de71562c2a309b5f04e79 ## Route Actions -->
+<!-- translation-source-sha256: f0b4c487965698baaa01a66f4998db1a1ecbfff01415d968787be024263cf45b ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

@@ -12,14 +12,20 @@ function CopyableValue({ value }: { value: string }) {
   return <span>{value}<CopyButton className="-my-1 ml-1 align-middle text-fg-brand" size="xs" label={t("runtime.copy", { field: value })} text={value} /></span>;
 }
 
-export default function SpecRuntime({ spec, preview, loading }: {
-  spec: InferenceSpec; preview?: EvaluateResponse; loading: boolean;
+export default function SpecRuntime({ spec, preview, loading, online }: {
+  spec: InferenceSpec; preview?: EvaluateResponse; loading: boolean; online?: boolean;
 }) {
   const { t } = useTranslation("inferenceTemplates");
   const commandTitle = t("flat.commandPreview");
+  const version = spec.catalog_version || spec.nightly_version;
   return <div className="flex min-w-0 flex-col gap-4">
     <SpecDetailTable label={t("detail.configuration")}>
-      {spec.nightly_version && <SpecDetailRow label={t("detail.source")}>{t("nightly.publication", { version: spec.nightly_version })}</SpecDetailRow>}
+      {version && <SpecDetailRow label={t("detail.source")}>{spec.catalog_channel || "nightly"} · {version}</SpecDetailRow>}
+      {online && <>
+        <SpecDetailRow label={t("detail.engine")}>{spec.engine} · {spec.quantization}</SpecDetailRow>
+        <SpecDetailRow label={t("online.image")}><CopyableValue value={spec.image} /></SpecDetailRow>
+        <SpecDetailRow label={t("online.arguments")}><pre className="m-0 whitespace-pre-wrap">{spec.manual_command || [...(spec.entrypoint || []), ...(spec.args || [])].join(" ") || "—"}</pre></SpecDetailRow>
+      </>}
       {spec.multi_node && <SpecDetailRow label={t("runtime.layout")}>
         {t("runtime.multiLayout", { ...spec.multi_node, pp: spec.multi_node.pp || 1, replicas: spec.multi_node.replicas || 1 })}
       </SpecDetailRow>}
@@ -51,7 +57,7 @@ export default function SpecRuntime({ spec, preview, loading }: {
       <SpecDetailRow label="env"><pre className="m-0 whitespace-pre-wrap">{JSON.stringify(spec.env || {}, null, 2)}</pre></SpecDetailRow>
       <SpecDetailRow label="pre_start"><pre className="m-0 whitespace-pre-wrap">{spec.pre_start_script || JSON.stringify(spec.pre_start_argv || [], null, 2)}</pre></SpecDetailRow>
     </SpecDetailTable>
-    <h5 className="m-0 text-base font-semibold">{commandTitle}</h5>
+    {!online && <h5 className="m-0 text-base font-semibold">{commandTitle}</h5>}
     {loading ? <span className="[&_[role=status]>span:last-child]:sr-only"><Spinner label={t("runtime.previewLoading")} /></span> : preview &&
       <pre className="template-command-preview" aria-label={commandTitle}>{JSON.stringify(preview.command || [...(preview.entrypoint || []), ...(preview.argv || [])], null, 2)}</pre>}
     <SpecAssets assets={spec.assets} />

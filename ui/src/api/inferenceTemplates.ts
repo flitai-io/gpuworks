@@ -37,6 +37,8 @@ export interface InferenceTemplateDetail extends InferenceTemplate {
   can_delete: boolean;
 }
 export interface InferenceTemplate {
+  can_export?: boolean;
+  export_single_only?: boolean;
   detected_support?: { preferred_engine: string; warnings: Array<{ reason: string; quantization?: string; alternative_available: boolean }> };
   id: number;
   model_id: string;
@@ -70,22 +72,25 @@ export interface InferencePdRoleShape {
   /** Instances of the role a deployment starts with. */
   units: number;
 }
-export interface NightlyTemplateSpec {
+export interface OnlineTemplateSpec {
   model_id: string;
   spec_name: string;
   display_name_zh_cn?: string;
   display_name_en?: string;
   engine: string;
 }
-export interface NightlyTemplates {
+export interface OnlineTemplates {
+  channel: string;
   can_import: boolean;
   version: string;
   package_digest: string;
-  items: NightlyTemplateSpec[];
+  items: OnlineTemplateSpec[];
   total: number;
 }
 
 export interface InferenceSpec {
+  catalog_channel?: string;
+  catalog_version?: string;
   nightly_version?: string;
   id: number;
   /** Set on a spec deployed only as PD, in that mode. */

@@ -167,8 +167,9 @@ function DeploymentModelDetails({ dep }: Pick<Props, "dep">) {
   const source = selection?.spec_source || dep.template_spec_source;
   const sourceLabel = source === "user" ? t("detail.savedTemplateSource")
     : source === "upstream" ? t("detail.builtinTemplateSource") : source;
-  const origin = selection?.nightly_version
-    ? t("detail.nightlyOrigin", { model: selection.model_id, spec, version: selection.nightly_version })
+  const version = selection?.catalog_version || selection?.nightly_version;
+  const origin = version
+    ? t("detail.onlineOrigin", { model: selection?.model_id, spec, channel: selection?.catalog_channel || "nightly", version })
     : [[selection?.model_id, spec].filter(Boolean).join(" / "), sourceLabel].filter(Boolean).join(" · ");
   return (
     <div role="group" aria-label={t("detail.modelAndEngine")} className="deployment-fields-column">

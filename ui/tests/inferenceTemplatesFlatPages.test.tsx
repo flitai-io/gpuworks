@@ -136,7 +136,7 @@ test("flat catalog exposes loading, success, keyboard navigation, and chip filte
   assert.ok(screen.getByRole("status"));
   const importButton = screen.getByRole("button", { name: "Import Templates" });
   assert.ok(importButton.classList.contains("text-fg-on-primary-action"));
-  assert.ok(importButton.querySelector('[data-slot="button-leading-icon"]'));
+  assert.equal(Boolean(importButton.querySelector('[data-slot="button-leading-icon"]')), true);
   assert.ok(screen.getByRole("button", { name: "Edit chips" }).classList.contains("text-fg-default"));
   resolvePage({ items: [upstreamModel], page: 1, page_size: 200, total: 1 } as never);
   assert.equal((await screen.findByText("DeepSeek Model")).textContent, "DeepSeek Model");
@@ -485,8 +485,9 @@ test("template import accepts a catalog package next to YAML and sends it as gzi
   await user.upload(input, new File(["x"], "notes.txt", { type: "text/plain" }));
   assert.equal(uploaded.length, 2, "a file outside the catalog formats is not offered");
   assert.ok((await screen.findAllByText("Templates imported")).length > 0);
-  await user.hover(button);
-  assert.ok(await screen.findByText(/\.gpuworks-catalog\.tar\.gz package/));
+  await user.click(button);
+  assert.equal((await screen.findAllByRole("menuitem", { name: "Online templates" })).length, 1);
+  assert.equal(screen.getAllByRole("menuitem", { name: "Local file" }).length, 1);
 
   const requests: Array<{ url: string; type: string | null }> = [];
   const originalFetch = globalThis.fetch;

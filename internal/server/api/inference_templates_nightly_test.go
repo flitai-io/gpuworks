@@ -1,13 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -21,7 +25,7 @@ func TestNightlyImportSelectsOnlyThePreviewedSpec(t *testing.T) {
 	run.useChannel(channel)
 	const endpoint = "/api/v1/inference-templates/nightly"
 	read := run.do(http.MethodGet, endpoint, nil)
-	var listing dto.NightlyTemplates
+	var listing dto.OnlineTemplates
 	if read.Code != 200 || json.Unmarshal(read.Body.Bytes(), &listing) != nil || listing.Total < 2 || listing.PackageDigest != digest {
 		t.Fatalf("list status %d, total %d, digest %q", read.Code, listing.Total, listing.PackageDigest)
 	}
@@ -48,7 +52,7 @@ func TestNightlyImportSelectsOnlyThePreviewedSpec(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		rec := run.do(http.MethodPost, endpoint, body(digest))
-		var result dto.NightlyTemplateImported
+		var result dto.OnlineTemplateImported
 		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.TemplateID != before.ID || result.Version != listing.Version {
 			t.Fatalf("import %d: %d %s", i, rec.Code, rec.Body.String())
 		}
@@ -66,7 +70,7 @@ func TestNightlyImportSelectsOnlyThePreviewedSpec(t *testing.T) {
 			continue
 		}
 		userSpecs++
-		if saved.Name != spec.SpecName || saved.NightlyVersion != listing.Version {
+		if saved.Name != spec.SpecName || saved.CatalogChannel != "nightly" || saved.CatalogVersion != listing.Version {
 			t.Fatal("wrong spec or publication")
 		}
 		pkg, err := run.packages.Load(saved.PackageDigest)
@@ -123,5 +127,92 @@ func TestNightlyConcurrentSpecImportsKeepBothPackages(t *testing.T) {
 	}
 	if added != 2 {
 		t.Fatalf("imported %d specs", added)
+	}
+}
+
+// Two signed channels deliberately publish identical bytes. Even then a
+// different channel is a distinct origin and cannot silently relabel a spec.
+func TestTemplateChannelsPreviewImportAndExport(t *testing.T) {
+	run := newOfficialCatalogRun(t)
+	source := newTestChannel(t)
+	raw, digest := republishedCatalog(t)
+	source.publishTemplateCatalog(raw, digest, inferencecatalog.PackageSchemaVersion)
+	source.index.Channel = "release"
+	source.sign()
+	run.useChannel(source)
+	const base = "/api/v1/inference-templates/"
+	var channels dto.TemplateChannels
+	response := run.do("GET", base+"channels", nil)
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &channels) != nil || !slices.Equal(channels.Channels, distribution.Channels) || !distribution.KnownChannel(channels.DefaultChannel) {
+		t.Fatalf("channel choices %d: %s", response.Code, response.Body)
+	}
+	if res := run.do("GET", base+"channels/unknown", nil); res.Code != 400 || len(source.requested()) != 0 {
+		t.Fatal("unknown channel reached the distribution service")
+	}
+	const release = base + "channels/release"
+	var list dto.OnlineTemplates
+	res := run.do("GET", release, nil)
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &list) != nil || list.Channel != "release" || list.Total == 0 {
+		t.Fatalf("release listing %d", res.Code)
+	}
+	const modelID = "qwen/qwen3-0.6b"
+	before, err := run.store.InferenceModelByModelID(modelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := before.Specs[0].Name
+	query := url.Values{"model_id": {modelID}, "spec_name": {spec}, "package_digest": {digest}}
+	preview := run.do("GET", release+"/spec?"+query.Encode(), nil)
+	var detail dto.InferenceTemplate
+	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &detail) != nil || len(detail.Specs) != 1 || detail.Specs[0].Name != spec || detail.Specs[0].Image == "" || detail.Specs[0].API == nil {
+		t.Fatalf("remote detail %d, specs %d", preview.Code, len(detail.Specs))
+	}
+	query.Set("package_digest", strings.Repeat("0", 64))
+	if got := run.do("GET", release+"/spec?"+query.Encode(), nil); got.Code != 409 {
+		t.Fatalf("stale preview %d", got.Code)
+	}
+	untouched, err := run.store.InferenceModelByModelID(modelID)
+	if err != nil || len(untouched.Specs) != len(before.Specs) {
+		t.Fatal("preview wrote a local spec")
+	}
+	req := onlineSpecSelection{ModelID: modelID, SpecName: spec, PackageDigest: digest}
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := run.do("POST", release, body); got.Code != 200 {
+		t.Fatalf("release import %d: %s", got.Code, got.Body)
+	}
+	if got := run.do("POST", base+"channels/nightly", body); got.Code != 409 {
+		t.Fatalf("same digest across channels overwrote release: %d", got.Code)
+	}
+	stored, err := run.store.InferenceModelByModelID(modelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := slices.IndexFunc(stored.Specs, func(s store.InferenceSpecRow) bool { return s.Source == "user" && s.Name == spec })
+	if user < 0 {
+		t.Fatal("release spec missing")
+	}
+	snapshot := deployment.SpecCatalogSelection(stored, &stored.Specs[user], &store.Model{})
+	if snapshot.CatalogChannel != "release" || snapshot.CatalogVersion != list.Version || snapshot.NightlyVersion != "" || run.upstreamDigest() != run.embedded {
+		t.Fatal("incorrect deployment provenance or official catalog changed")
+	}
+	export := base + "export?model_id=" + url.QueryEscape(modelID)
+	if got := run.do("GET", export, nil); got.Code != 409 {
+		t.Fatal("same-name spec export must require a source")
+	}
+	for _, origin := range []string{"user", "upstream"} {
+		got := run.do("GET", export+"&spec_name="+url.QueryEscape(spec)+"&spec_source="+origin, nil)
+		if got.Code != 200 || got.Header().Get("Content-Type") != "application/gzip" {
+			t.Fatalf("export %d: %s", got.Code, got.Body)
+		}
+		archive, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(got.Body.Bytes()))
+		if err != nil || archive.Package.Manifest.Specs != 1 || archive.Package.Catalog.Models[0].Specs[0].Name != spec {
+			t.Fatalf("spec package %v", err)
+		}
+	}
+	if got := run.do("GET", export+"&spec_name=missing&spec_source=user", nil); got.Code != 404 {
+		t.Fatalf("missing spec returned %d", got.Code)
 	}
 }

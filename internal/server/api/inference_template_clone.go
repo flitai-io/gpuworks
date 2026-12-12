@@ -22,44 +22,9 @@ func (a *apiHandlers) prepareInferenceTemplateClone(source store.InferenceModel,
 	if clone == nil {
 		return "", false, errors.New("inference template clone is nil")
 	}
-	files := map[string][]byte{}
-	for _, file := range []string{source.ReadmeZHCN, source.ReadmeEN} {
-		if strings.TrimSpace(file) == "" {
-			continue
-		}
-		data, err := a.readInferenceTemplateCloneFile(source, file, true)
-		if err != nil {
-			return "", false, err
-		}
-		files[path.Join("models", clone.ModelID, file)] = data
-	}
-	seenAssets := map[string]struct{}{}
-	for _, spec := range source.Specs {
-		var assets []inferencecatalog.Asset
-		if strings.TrimSpace(spec.Assets) != "" {
-			if err := decodeProjectionJSON(spec.Assets, &assets); err != nil {
-				return "", false, fmt.Errorf("decode source template %s/%s assets: %w", source.ModelID, spec.Name, err)
-			}
-		}
-		for _, asset := range assets {
-			if _, duplicate := seenAssets[asset.File]; duplicate {
-				data, err := a.readInferenceTemplateSpecAsset(source, spec, asset.File)
-				if err != nil {
-					return "", false, err
-				}
-				name := path.Join("models", clone.ModelID, asset.File)
-				if !bytes.Equal(files[name], data) {
-					return "", false, fmt.Errorf("cannot clone %s: catalog sources use different content at %s; give each user spec a unique asset path", source.ModelID, asset.File)
-				}
-				continue
-			}
-			seenAssets[asset.File] = struct{}{}
-			data, err := a.readInferenceTemplateSpecAsset(source, spec, asset.File)
-			if err != nil {
-				return "", false, err
-			}
-			files[path.Join("models", clone.ModelID, asset.File)] = data
-		}
+	files, err := a.inferenceTemplateFiles(source, clone.ModelID)
+	if err != nil {
+		return "", false, err
 	}
 	if len(files) == 0 {
 		clone.PackageDigest = ""
@@ -92,6 +57,43 @@ func (a *apiHandlers) prepareInferenceTemplateClone(source store.InferenceModel,
 		clone.Specs[index].PackageDigest = digest
 	}
 	return digest, created, nil
+}
+
+// inferenceTemplateFiles collects the selected specs' assets from their own
+// packages and the model's documentation from its canonical package. A clone
+// writes these under its new model ID, an export under the original ID.
+func (a *apiHandlers) inferenceTemplateFiles(source store.InferenceModel, modelID string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for _, file := range []string{source.ReadmeZHCN, source.ReadmeEN} {
+		if strings.TrimSpace(file) == "" {
+			continue
+		}
+		data, err := a.readInferenceTemplateCloneFile(source, file, true)
+		if err != nil {
+			return nil, err
+		}
+		files[path.Join("models", modelID, file)] = data
+	}
+	for _, spec := range source.Specs {
+		var assets []inferencecatalog.Asset
+		if strings.TrimSpace(spec.Assets) != "" {
+			if err := decodeProjectionJSON(spec.Assets, &assets); err != nil {
+				return nil, fmt.Errorf("decode source template %s/%s assets: %w", source.ModelID, spec.Name, err)
+			}
+		}
+		for _, asset := range assets {
+			data, err := a.readInferenceTemplateSpecAsset(source, spec, asset.File)
+			if err != nil {
+				return nil, err
+			}
+			name := path.Join("models", modelID, asset.File)
+			if existing, ok := files[name]; ok && !bytes.Equal(existing, data) {
+				return nil, fmt.Errorf("catalog sources for %s use different content at %s; give each user spec a unique asset path", source.ModelID, asset.File)
+			}
+			files[name] = data
+		}
+	}
+	return files, nil
 }
 
 func (a *apiHandlers) readInferenceTemplateSpecAsset(source store.InferenceModel, spec store.InferenceSpecRow, file string) ([]byte, error) {

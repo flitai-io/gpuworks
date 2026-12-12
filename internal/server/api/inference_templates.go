@@ -2,8 +2,6 @@ package api
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,7 +50,11 @@ func (a *apiHandlers) listInferenceTemplates(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	etag := inferenceTemplateETag(filtered, r.URL.RawQuery, states)
+	canExport := canRequest(r, auth.ActionTemplatesManage)
+	for i := range page.Items {
+		page.Items[i].CanExport = canExport
+	}
+	etag := inferenceTemplateETag(filtered, r.URL.RawQuery+strconv.FormatBool(canExport), states)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -204,6 +206,8 @@ func (a *apiHandlers) getInferenceTemplate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	view.DetectedSupport = &support
+	view.CanExport = canRequest(r, auth.ActionTemplatesManage)
+	view.ExportSingleOnly = duplicateSpecNames(model.Specs)
 	view.ReadmeZHCNContent = a.readInferenceTemplateDocumentation(*model, model.ReadmeZHCN)
 	view.ReadmeENContent = a.readInferenceTemplateDocumentation(*model, model.ReadmeEN)
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -381,32 +385,6 @@ func (a *apiHandlers) importInferenceTemplates(w http.ResponseWriter, r *http.Re
 	})
 }
 
-func (a *apiHandlers) exportInferenceTemplatePackage(w http.ResponseWriter, r *http.Request) {
-	digest := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "digest")))
-	decoded, err := hex.DecodeString(digest)
-	if err != nil || len(decoded) != sha256.Size {
-		writeProductError(w, http.StatusBadRequest, ErrorCatalogPackageDigestInvalid, "invalid catalog package digest", nil)
-		return
-	}
-
-	var archive bytes.Buffer
-	if a.d.CatalogPackages == nil {
-		err = errors.New("catalog package storage is unavailable")
-	} else {
-		err = a.d.CatalogPackages.Pack(digest, &archive)
-	}
-	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="gpuworks-catalog-%s.gpuworks-catalog.tar.gz"`, digest[:12]))
-	w.Header().Set("ETag", `"`+digest+`"`)
-	w.Header().Set("Content-Length", strconv.Itoa(archive.Len()))
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(archive.Bytes())
-}
-
 func (a *apiHandlers) decodeInferenceCatalog(raw []byte) (inferencecatalog.FlatCatalog, string, bool, error) {
 	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
 		if a.d.CatalogPackages == nil {
@@ -535,7 +513,8 @@ func inferenceTemplateView(model store.InferenceModel) dto.InferenceTemplate {
 	for _, spec := range model.Specs {
 		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDPolicy: spec.PDPolicy, MultiNode: spec.MultiNode, PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
 		view.PDRoles = pdRoleShapesView(spec.PDRoles)
-		view.NightlyVersion = spec.NightlyVersion
+		view.CatalogChannel, view.CatalogVersion = spec.CatalogChannel, spec.CatalogVersion
+		view.NightlyVersion = spec.LegacyNightlyVersion()
 		if sources, _ := inferencecatalog.DecodeWeightSources(spec.WeightSources); sources != nil {
 			view.WeightSources = make([]dto.WeightSource, 0, len(sources))
 			for _, source := range sources {

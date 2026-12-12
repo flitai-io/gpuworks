@@ -1,5 +1,30 @@
 {
-  "nightly": {"browse": "Browse nightly templates", "search": "Search models, specs or engines", "publication": "nightly · {{version}}", "import": "Import and configure deployment", "conflict": "The user spec {{model}} / {{spec}} already exists. New deployments will use the selected version after replacement.", "replace": "Replace and configure deployment"},
+  "online": {
+    "close": "Close",
+    "browse": "Online templates",
+    "local": "Local file",
+    "search": "Search models, specs or engines",
+    "channel": "Template channel",
+    "version": "Catalog version {{version}}",
+    "import": "Import",
+    "imported": "Imported",
+    "conflict": "The user spec {{model}} / {{spec}} already exists. Replacing it changes the version used by new deployments.",
+    "replace": "Replace and import",
+    "success": "Imported {{model}} / {{spec}}",
+    "image": "Runtime image",
+    "arguments": "Launch arguments",
+    "reload": "Reload catalog"
+  },
+  "export": {
+    "actions": "Actions",
+    "title": "Export template",
+    "action": "Export",
+    "select": "Choose a spec",
+    "all": "All specs ({{count}})",
+    "download": "Download package",
+    "contents": "The package includes the selected configurations, documentation and assets. Model weights and runtime images are acquired separately.",
+    "duplicate": "Some specs share a name. Choose one by source to export it."
+  },
   "breadcrumb": { "services": "Inference Services", "templates": "Inference Templates" },
   "page": { "loading": "Loading inference templates…", "title": "Inference Templates", "loadFailed": "Failed to load inference templates: {{detail}}" },
   "organization": { "other": "Other", "title": "Model Organizations", "aria": "Model organizations" },

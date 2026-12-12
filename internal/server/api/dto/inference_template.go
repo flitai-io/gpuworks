@@ -32,6 +32,9 @@ type InferenceTemplateDetail struct {
 }
 
 type InferenceTemplate struct {
+	CanExport        bool `json:"can_export,omitempty"`
+	ExportSingleOnly bool `json:"export_single_only,omitempty"`
+
 	DetectedSupport   *InferenceDetectedSupport `json:"detected_support,omitempty"`
 	ID                uint                      `json:"id"`
 	ModelID           string                    `json:"model_id"`
@@ -79,6 +82,8 @@ type InferencePDRoleShape struct {
 }
 
 type InferenceSpecDTO struct {
+	CatalogChannel string `json:"catalog_channel,omitempty"`
+	CatalogVersion string `json:"catalog_version,omitempty"`
 	NightlyVersion string `json:"nightly_version,omitempty"`
 
 	PDPolicy  *pdmode.Policies            `json:"pd_policy,omitempty"`
@@ -306,15 +311,21 @@ type InferenceTemplateImportResult struct {
 	Warnings      []messages.Issue `json:"warnings,omitempty"`
 }
 
-// NightlyTemplates lists the compatible specs in the signed publication.
-type NightlyTemplates struct {
-	List[NightlyTemplateSpec]
+type TemplateChannels struct {
+	Channels       []string `json:"channels"`
+	DefaultChannel string   `json:"default_channel"`
+}
+
+// OnlineTemplates lists the compatible specs in the signed publication.
+type OnlineTemplates struct {
+	Channel string `json:"channel"`
+	List[OnlineTemplateSpec]
 	CanImport     bool   `json:"can_import"`
 	Version       string `json:"version"`
 	PackageDigest string `json:"package_digest"`
 }
 
-type NightlyTemplateSpec struct {
+type OnlineTemplateSpec struct {
 	ModelID         string `json:"model_id"`
 	SpecName        string `json:"spec_name"`
 	DisplayNameZHCN string `json:"display_name_zh_cn,omitempty"`
@@ -322,7 +333,8 @@ type NightlyTemplateSpec struct {
 	Engine          string `json:"engine"`
 }
 
-type NightlyTemplateImported struct {
+type OnlineTemplateImported struct {
+	Channel    string `json:"channel"`
 	TemplateID uint   `json:"template_id"`
 	SpecName   string `json:"spec_name"`
 	Version    string `json:"version"`

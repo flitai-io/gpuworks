@@ -930,6 +930,11 @@ const importBody = {
 | GET | `/api/v1/inference-templates/summary` | 模板统计摘要 | JWT |
 | GET | `/api/v1/inference-templates/weight-models` | 某个 spec 声明的权重来源对应的已登记模型（`template_id`、`spec_source`、`spec_name` 必填，缺一 400 `TEMPLATE_WEIGHT_MODELS_QUERY_INVALID`，spec 不存在 404）：`models` 为服务任一来源的模型（按 repo id 不区分大小写匹配，完整仓库可服务子目录请求，新的在前，各一次，行格式同分页列表；按 rank 拆分的来源只列 rank 0 的制品，且 revision 已知时须与来源写的一致）；`sources` 按声明顺序列出各来源，`reuse_model_id` 是选择该来源时复用的同 provider 最新模型 | JWT |
 | GET | `/api/v1/inference-templates/weight-source-probe` | 部署表单在登记前测试某个 spec 声明的一个权重来源（`template_id`、`spec_source`、`spec_name`、`provider`、`repo_id` 必填，缺一 400 `WEIGHT_SOURCE_PROBE_QUERY_INVALID`；`revision`、`subfolder` 按声明原样带上，spec 没有声明这个来源时 400 `WEIGHT_SOURCE_NOT_DECLARED`，spec 不存在 404）。由管理节点按登记时的规则读取来源，返回 `{proceed, present?, host?, reason?}`：读到仓库时 `proceed: true`、`host` 为应答的地址；否则 `proceed: false`，`reason` 的码与登记的 `metadata_notice` 相同（`MODEL_REPO_NOT_FOUND`、`MODEL_REVISION_NOT_FOUND`、`MODEL_REPO_ACCESS_DENIED`、`MODEL_METADATA_UNREACHABLE`、`MODEL_METADATA_FORBIDDEN`）。选择该来源会复用的已登记模型在节点或共享存储上已有就位文件时不访问站点，直接返回 `proceed: true, present: true` | JWT |
+| GET | `/api/v1/inference-templates/channels` | 列出服务端支持的在线模板渠道及默认选中渠道。 | JWT |
+| GET | `/api/v1/inference-templates/channels/{channel}` | 查询所选签名目录中本版本支持的模型和档位，返回渠道、版本、包摘要和导入权限。 | JWT |
+| GET | `/api/v1/inference-templates/channels/{channel}/spec` | 按列表给出的 `package_digest`、`model_id` 和 `spec_name` 查看在线档位详情，包含模型说明、镜像、权重来源、API、监控和附件。 | JWT |
+| POST | `/api/v1/inference-templates/channels/{channel}` | 用同样的三个字段导入指定档位及其依赖，保留渠道和版本。目录更新时返回 409，覆盖同名用户档位需明确传 `overwrite: true`。 | JWT(admin) |
+| GET | `/api/v1/inference-templates/export` | 传入 `model_id` 下载当前模型的模板包，包含说明、附件和引用的组件模型信息。可同时指定 `spec_source` 和 `spec_name` 导出单个档位，存在同名档位时必须指定。 | JWT(admin) |
 | GET | `/api/v1/inference-templates/export/{digest}` | 按内容摘要导出可执行模板包 | JWT(admin) |
 | GET | `/api/v1/inference-templates/model/*` | 按模型路径获取模板详情。`can_delete` 表示当前调用方有权请求删除整个模板，引用检查在删除时执行。 | JWT |
 | GET | `/api/v1/inference-templates/yaml?model_id=…` | 模板编辑器里的平铺 YAML：server 用导入同一套目录类型写出，可加 `spec_source=user`（或 `upstream`）只留该来源的 spec，`readme_*` 字段只在 spec 全部列出或模板本身归用户时写出；原样保存（`import?overwrite=true`）不丢字段 | JWT |
@@ -2897,9 +2902,14 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | `images.distribute` | 平台 | 成员 |
 | DELETE | `/api/v1/inference-templates` | `templates.manage` | 平台 | 管理员 |
 | GET | `/api/v1/inference-templates` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/channels` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/inference-templates/channels/{channel}` | `templates.read` | 目录 | 成员 |
+| POST | `/api/v1/inference-templates/channels/{channel}` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/channels/{channel}/spec` | `templates.read` | 目录 | 成员 |
 | GET | `/api/v1/inference-templates/chips` | `templates.read` | 目录 | 成员 |
 | POST | `/api/v1/inference-templates/clone` | `templates.manage` | 平台 | 管理员 |
 | POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/inference-templates/export` | `templates.manage` | 平台 | 管理员 |
 | GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | 平台 | 管理员 |
 | POST | `/api/v1/inference-templates/import` | `templates.manage` | 平台 | 管理员 |
 | GET | `/api/v1/inference-templates/index` | `templates.read` | 目录 | 成员 |

@@ -1,5 +1,30 @@
 {
-  "nightly": {"browse": "查看预发布模板", "search": "搜索模型、档位或引擎", "publication": "nightly · {{version}}", "import": "导入并配置部署", "conflict": "用户档位 {{model}} / {{spec}} 已存在。覆盖后，新部署将使用所选版本。", "replace": "覆盖并配置部署"},
+  "online": {
+    "close": "关闭",
+    "browse": "在线模板",
+    "local": "本地文件",
+    "search": "搜索模型、档位或引擎",
+    "channel": "模板渠道",
+    "version": "目录版本 {{version}}",
+    "import": "导入",
+    "imported": "已导入",
+    "conflict": "用户档位 {{model}} / {{spec}} 已存在。覆盖后，新部署将使用所选版本。",
+    "replace": "覆盖导入",
+    "success": "已导入 {{model}} / {{spec}}",
+    "image": "运行镜像",
+    "arguments": "启动参数",
+    "reload": "重新加载目录"
+  },
+  "export": {
+    "actions": "操作",
+    "title": "导出模板",
+    "action": "导出",
+    "select": "选择导出档位",
+    "all": "全部档位（{{count}} 个）",
+    "download": "下载模板包",
+    "contents": "模板包包含所选配置、说明文件和附件。模型权重和运行镜像需单独获取。",
+    "duplicate": "存在同名档位，请按来源选择其中一个导出。"
+  },
   "breadcrumb": { "services": "推理服务", "templates": "推理模板" },
   "page": { "loading": "正在加载推理模板…", "title": "推理模板", "loadFailed": "推理模板加载失败：{{detail}}" },
   "organization": { "other": "其他", "title": "模型组织", "aria": "模型组织" },

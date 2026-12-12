@@ -48,7 +48,10 @@ func (InferenceModel) TableName() string { return "inference_models" }
 //
 // Ownership: platform.
 type InferenceSpecRow struct {
-	// NightlyVersion identifies the signed catalog a selectively imported spec came from.
+	// CatalogChannel and CatalogVersion identify a selectively imported publication.
+	CatalogChannel string `gorm:"size:64"`
+	CatalogVersion string `gorm:"size:128"`
+	// NightlyVersion predates multi-channel imports (migration 321).
 	NightlyVersion string `gorm:"size:128"`
 
 	ID                 uint   `gorm:"primaryKey"`
@@ -66,18 +69,18 @@ type InferenceSpecRow struct {
 	WeightSources      string `gorm:"column:weight_sources;type:text;not null"` // JSON []inferencecatalog.WeightSource
 	WeightBytes        int64
 	RuntimeWeightBytes int64
-	GPUs               string                      `gorm:"column:gpus;type:text;not null"`    // JSON inferencecatalog.GPUSelector
-	Args               string                      `gorm:"column:args;type:text"`             // JSON []string
-	Env                string                      `gorm:"column:env;type:text"`              // JSON map[string]string
-	PreStartArgv       string                      `gorm:"column:pre_start_argv;type:text"`   // JSON []string
-	PreStartScript     string                      `gorm:"column:pre_start_script;type:text"` // free text: shell script
-	Assets             string                      `gorm:"column:assets;type:text"`           // JSON []inferencecatalog.Asset
-	Entrypoint         string                      `gorm:"column:entrypoint;type:text"`       // JSON []string
-	Placement          string                      `gorm:"column:placement;type:text"`        // JSON *inferencecatalog.Placement
-	APIContract        string                      `gorm:"column:api_contract;type:text"`     // JSON *inferenceapi.Contract
-	Components         string                      `gorm:"column:components;type:text"`       // JSON []inferencecatalog.Component
-	PDPolicy           *pdmode.Policies            `gorm:"column:pd_policy;serializer:json;type:text"`
-	MultiNode          *parallelism.MultiNodeShape `gorm:"column:multi_node;serializer:json;type:text"`
+	GPUs               string                      `gorm:"column:gpus;type:text;not null"`              // JSON inferencecatalog.GPUSelector
+	Args               string                      `gorm:"column:args;type:text"`                       // JSON []string
+	Env                string                      `gorm:"column:env;type:text"`                        // JSON map[string]string
+	PreStartArgv       string                      `gorm:"column:pre_start_argv;type:text"`             // JSON []string
+	PreStartScript     string                      `gorm:"column:pre_start_script;type:text"`           // free text: shell script
+	Assets             string                      `gorm:"column:assets;type:text"`                     // JSON []inferencecatalog.Asset
+	Entrypoint         string                      `gorm:"column:entrypoint;type:text"`                 // JSON []string
+	Placement          string                      `gorm:"column:placement;type:text"`                  // JSON *inferencecatalog.Placement
+	APIContract        string                      `gorm:"column:api_contract;type:text"`               // JSON *inferenceapi.Contract
+	Components         string                      `gorm:"column:components;type:text"`                 // JSON []inferencecatalog.Component
+	PDPolicy           *pdmode.Policies            `gorm:"column:pd_policy;serializer:json;type:text"`  // JSON pdmode.Policies, role failure policies for a disaggregated deployment
+	MultiNode          *parallelism.MultiNodeShape `gorm:"column:multi_node;serializer:json;type:text"` // JSON parallelism.MultiNodeShape, node count and per-replica parallelism
 	// PDMode is the PD mode a PD-only spec is for; empty for every other spec.
 	PDMode string `gorm:"column:pd_mode;size:32"`
 	// PDRoles is the layout a PD-only spec is written for: JSON
@@ -111,3 +114,11 @@ type InferenceSpecRow struct {
 }
 
 func (InferenceSpecRow) TableName() string { return "inference_specs" }
+
+// LegacyNightlyVersion keeps the original wire field readable by older consoles.
+func (s InferenceSpecRow) LegacyNightlyVersion() string {
+	if s.CatalogChannel == "nightly" {
+		return s.CatalogVersion
+	}
+	return s.NightlyVersion
+}

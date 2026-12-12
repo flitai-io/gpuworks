@@ -220,7 +220,7 @@
   "detail": {
     "builtinTemplateSource": "Built-in template",
     "savedTemplateSource": "User template",
-    "nightlyOrigin": "{{model}} / {{spec}} · nightly · {{version}}",
+    "onlineOrigin": "{{model}} / {{spec}} · {{channel}} · {{version}}",
     "serviceOverview": "Service overview",
     "modelAndEngine": "Model and engine",
     "configuredRuntime": "Engine / configured image",

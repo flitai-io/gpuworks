@@ -220,7 +220,7 @@
   "detail": {
     "builtinTemplateSource": "内置模板",
     "savedTemplateSource": "用户模板",
-    "nightlyOrigin": "{{model}} / {{spec}} · nightly · {{version}}",
+    "onlineOrigin": "{{model}} / {{spec}} · {{channel}} · {{version}}",
     "serviceOverview": "服务概览",
     "modelAndEngine": "模型与引擎",
     "configuredRuntime": "引擎 / 配置镜像",

@@ -1,13 +1,34 @@
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
 import type { TemplateWeightModels, WeightSourceProbe } from "../models";
-import type { DetectedTemplateChip, InferenceTemplate, InferenceTemplateChip, InferenceTemplateDetail, InferenceTemplateImportResult, InferenceTemplateIndex, InferenceTemplateOrganizations, InferenceTemplatePage, InferenceTemplateSummary, NightlyTemplates, OfficialInferenceCatalogResult, WeightSource } from "../inferenceTemplates";
+import type { DetectedTemplateChip, InferenceTemplate, InferenceTemplateChip, InferenceTemplateDetail, InferenceTemplateImportResult, InferenceTemplateIndex, InferenceTemplateOrganizations, InferenceTemplatePage, InferenceTemplateSummary, OnlineTemplates, OfficialInferenceCatalogResult, WeightSource } from "../inferenceTemplates";
 import { getText, sendFile } from "./transport";
+import { downloadFile } from "../../apiFiles";
+
+type OnlineSelection = { model_id: string; spec_name: string; package_digest: string };
+
+function channelURL(channel: string) {
+  return `/api/v1/inference-templates/channels/${encodeURIComponent(channel)}`;
+}
 
 export const inferenceTemplatesApi = {
-  nightlyTemplates: (signal?: AbortSignal) => getJSON<NightlyTemplates>("/api/v1/inference-templates/nightly", signal),
-  importNightlyTemplate: (digest: string, model: string, spec: string, overwrite: boolean) =>
-    sendJSON<{ template_id: number; spec_name: string; version: string }>("POST", "/api/v1/inference-templates/nightly",
-      { package_digest: digest, model_id: model, spec_name: spec, overwrite }),
+  templateChannels: (signal?: AbortSignal) =>
+    getJSON<{ channels: string[]; default_channel: string }>("/api/v1/inference-templates/channels", signal),
+  onlineTemplates: (channel: string, signal?: AbortSignal) =>
+    getJSON<OnlineTemplates>(channelURL(channel), signal),
+  onlineTemplateDetail: (channel: string, selection: OnlineSelection, signal?: AbortSignal) =>
+    getJSON<InferenceTemplate>(`${channelURL(channel)}/spec?${new URLSearchParams(selection)}`, signal),
+  importOnlineTemplate: (channel: string, selection: OnlineSelection, overwrite: boolean) =>
+    sendJSON<{ template_id: number; spec_name: string; channel: string; version: string }>(
+      "POST", channelURL(channel), { ...selection, overwrite },
+    ),
+  exportInferenceTemplate: (modelID: string, spec?: { source: string; name: string }) => {
+    const query = new URLSearchParams({ model_id: modelID });
+    if (spec) {
+      query.set("spec_source", spec.source);
+      query.set("spec_name", spec.name);
+    }
+    return downloadFile(`/api/v1/inference-templates/export?${query}`, { fallbackName: "template.gpuworks-catalog.tar.gz" });
+  },
   templateWeightModels: (templateID: number, specSource: string, specName: string) =>
     getJSON<TemplateWeightModels>(
       `/api/v1/inference-templates/weight-models?${new URLSearchParams({ template_id: String(templateID), spec_source: specSource, spec_name: specName })}`,

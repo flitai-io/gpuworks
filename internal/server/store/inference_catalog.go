@@ -87,19 +87,19 @@ func (s *Store) ReconcileInferenceCatalogKeeping(models []InferenceModel, keep [
 // spec for the same engine, while replacing an equally named user spec still
 // requires overwrite=true.
 func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bool) error {
-	return s.importUserInferenceCatalog(models, overwrite, "")
+	return s.importUserInferenceCatalog(models, overwrite, "", "")
 }
 
-// ImportNightlyInferenceSpec merges the chosen spec and any missing component
+// ImportOnlineInferenceSpec merges the chosen spec and any missing component
 // models in the same transaction. An identical retry can reuse the selection.
-func (s *Store) ImportNightlyInferenceSpec(models []InferenceModel, overwrite bool, version string) error {
-	if version == "" || len(models) == 0 || len(models[0].Specs) != 1 {
-		return errors.New("nightly import requires a version and one selected spec")
+func (s *Store) ImportOnlineInferenceSpec(models []InferenceModel, overwrite bool, channel, version string) error {
+	if channel == "" || version == "" || len(models) == 0 || len(models[0].Specs) != 1 {
+		return errors.New("online import requires a channel, a version and one selected spec")
 	}
-	return s.importUserInferenceCatalog(models, overwrite, version)
+	return s.importUserInferenceCatalog(models, overwrite, channel, version)
 }
 
-func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bool, nightlyVersion string) error {
+func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bool, channel, version string) error {
 	if len(models) == 0 {
 		return errors.New("inference catalog is empty")
 	}
@@ -110,7 +110,9 @@ func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bo
 			models[i].Source = "user"
 			for specIndex := range models[i].Specs {
 				models[i].Specs[specIndex].Source = "user"
-				models[i].Specs[specIndex].NightlyVersion = nightlyVersion
+				models[i].Specs[specIndex].CatalogChannel = channel
+				models[i].Specs[specIndex].CatalogVersion = version
+				models[i].Specs[specIndex].NightlyVersion = ""
 				if models[i].Specs[specIndex].PackageDigest == "" {
 					models[i].Specs[specIndex].PackageDigest = models[i].PackageDigest
 				}
@@ -124,7 +126,7 @@ func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bo
 			if err != nil {
 				return err
 			}
-			if nightlyVersion != "" && len(models[i].Specs) == 0 {
+			if channel != "" && len(models[i].Specs) == 0 {
 				continue // An existing component model keeps its own metadata.
 			}
 			incomingNames := make(map[string]struct{})
@@ -134,7 +136,7 @@ func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bo
 			for _, spec := range existing.Specs {
 				if spec.Source == "user" {
 					_, collision := incomingNames[spec.Name]
-					samePublication := nightlyVersion != "" && spec.NightlyVersion == nightlyVersion && spec.PackageDigest == models[i].PackageDigest
+					samePublication := channel != "" && spec.CatalogChannel == channel && spec.CatalogVersion == version && spec.PackageDigest == models[i].PackageDigest
 					if collision && !overwrite && !samePublication {
 						return fmt.Errorf("%w: %s/%s", ErrInferenceCatalogConflict, existing.ModelID, spec.Name)
 					}
@@ -149,8 +151,8 @@ func (s *Store) importUserInferenceCatalog(models []InferenceModel, overwrite bo
 				}
 			}
 			models[i].Specs = append(preserved, models[i].Specs...)
-			if existing.Source == "upstream" || nightlyVersion != "" {
-				// A single nightly spec also preserves local model metadata.
+			if existing.Source == "upstream" || channel != "" {
+				// A single online spec also preserves local model metadata.
 				// A user package may extend an existing original model, but does not
 				// take ownership of its canonical metadata or documentation.
 				models[i].DisplayTitle = existing.DisplayTitle

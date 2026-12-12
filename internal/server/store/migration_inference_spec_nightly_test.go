@@ -52,3 +52,38 @@ func TestNightlyPublicationMigrationPreservesOlderSpecs(t *testing.T) {
 		t.Fatal("old spec changed or acquired a nightly origin")
 	}
 }
+
+func TestCatalogOriginMigrationBackfillsOnlyNightlyImports(t *testing.T) {
+	s := newTestStore(t)
+	t.Cleanup(func() { _ = s.Close() })
+	model := InferenceModel{ModelID: "org/publication", Source: "user"}
+	if err := s.db.Create(&model).Error; err != nil {
+		t.Fatal(err)
+	}
+	specs := []InferenceSpecRow{{ModelID: model.ID, Name: "local", Source: "user"}, {ModelID: model.ID, Name: "preview", Source: "user", NightlyVersion: "2026-12-11.c00324a9"}}
+	if err := s.db.Create(&specs).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"catalog_channel", "catalog_version"} {
+		if err := s.db.Migrator().DropColumn(&InferenceSpecRow{}, column); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := addInferenceSpecCatalogOrigin(s.db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := s.InferenceModelByModelID(model.ModelID)
+	if err != nil || len(saved.Specs) != 2 {
+		t.Fatal("lost existing specs")
+	}
+	for _, spec := range saved.Specs {
+		if spec.Name == "local" && (spec.CatalogChannel != "" || spec.CatalogVersion != "") {
+			t.Fatal("local spec acquired a channel")
+		}
+		if spec.Name == "preview" && (spec.CatalogChannel != "nightly" || spec.CatalogVersion != specs[1].NightlyVersion) {
+			t.Fatal("legacy origin lost")
+		}
+	}
+}

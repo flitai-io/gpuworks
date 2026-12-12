@@ -1,13 +1,12 @@
 import { DetailList } from "../components/ui/detail-list";
-import { Fact, SpecMonitoring } from "./inferenceTemplates/SpecFacts";
-import SpecRuntime from "./inferenceTemplates/SpecRuntime";
-import SpecUsage from "./inferenceTemplates/SpecUsage";
+import { Fact } from "./inferenceTemplates/SpecFacts";
+import TemplateSpecDetails from "./inferenceTemplates/TemplateSpecDetails";
+import TemplateExportButton from "./inferenceTemplates/TemplateExportButton";
 import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import SaveIcon from "@hugeicons/core-free-icons/FloppyDiskIcon";
 import { createHugeIcon } from "../lib/huge-icon";
 import { useIcon } from "../lib/icon-context";
 import CopyButton from "../components/CopyButton";
-import { Tabs, TabsList, TabItem, TabPanel } from "../components/ui/tabs";
 import { Textarea } from "../components/ui/textarea";
 import { Notice } from "../ui-kit/Notice";
 import { Segmented } from "../ui-kit/Segmented";
@@ -27,7 +26,6 @@ import { confirm, message } from "../ui-kit/feedback";
 import EmptyState from "../components/EmptyState";
 import TemplateWarnings from "../components/TemplateWarnings";
 import PageHeader from "../components/PageHeader";
-import MarkdownContent from "../components/MarkdownContent";
 import VendorLogo from "../components/VendorLogo";
 import { useVendorDictionary } from "../hooks/useVendorDictionary";
 import { compareVendors } from "../vendors";
@@ -266,10 +264,10 @@ export default function InferenceTemplateDetailPage() {
 
   const operations = operationTypesOf(model.specs.flatMap((spec) => spec.api?.operations ?? []));
   const modalities = inputModalitiesOf(model.input_modalities);
-  const readme = i18n.language.startsWith("zh") ? model.readme_zh_cn_content : model.readme_en_content;
   return <div className="resource-page inference-template-detail-page">
     <PageHeader title={model.display_title || model.model_id} description={compactModelMetadata(model)} parents={[<Link key="list" to={listURL}>{t("breadcrumb.templates")}</Link>]} extra={<div className="flex flex-wrap items-center gap-2">
       <Button variant="secondary" leadingIcon={Back} onClick={() => navigate(listURL)}>{t("detail.back")}</Button>
+      {model.can_export && <TemplateExportButton model={model} />}
       <Button variant="secondary" leadingIcon={ConsoleIcon.copy} onClick={() => void clone()}>{t("detail.clone")}</Button>
       {model.specs.some((spec) => spec.source === "user") && <Button variant="secondary" leadingIcon={ConsoleIcon.edit} onClick={() => setEditing(true)}>{t("flat.edit")}</Button>}
       {model.can_delete && (
@@ -326,19 +324,9 @@ export default function InferenceTemplateDetailPage() {
         </div>
       </article>)}</div>
     </section>)}{!specs.length && <EmptyState compact description={t("flat.emptySpecs")} />}</div>
-    <SideDrawer open={Boolean(drawerSpec)} width={760} title={drawerSpec && specDisplayName(drawerSpec, i18n.language)} onClose={() => { previewRequest.current += 1; setDrawerSpec(undefined); }}>
-      {drawerSpec && <Tabs defaultValue="details" variant="underline">
-        <TabsList aria-label={t("flat.details")} className="mx-0 mb-4 gap-6 px-0">
-          <TabItem value="details" label={t("detail.configuration")} className="px-0" />
-          <TabItem value="usage" label={t("detail.usage")} className="px-0" />
-          <TabItem value="monitoring" label={t("facts.monitoring")} className="px-0" />
-          <TabItem value="readme" label={t("detail.instructions")} className="px-0" />
-        </TabsList>
-        <TabPanel value="details" keepMounted><SpecRuntime key={drawerSpec.id} spec={drawerSpec} preview={preview} loading={previewLoading} /></TabPanel>
-        <TabPanel value="usage" keepMounted><SpecUsage spec={drawerSpec} templateID={model.id} /></TabPanel>
-        <TabPanel value="monitoring"><SpecMonitoring spec={drawerSpec} /></TabPanel>
-        <TabPanel value="readme">{readme ? <MarkdownContent content={readme} /> : <EmptyState compact description={t("detail.noInstructions")} />}</TabPanel>
-      </Tabs>}
+    <SideDrawer open={Boolean(drawerSpec)} width={760} title={drawerSpec && specDisplayName(drawerSpec, i18n.language)}
+      extra={model.can_export && drawerSpec && <TemplateExportButton model={model} spec={drawerSpec} />} onClose={() => { previewRequest.current += 1; setDrawerSpec(undefined); }}>
+      {drawerSpec && <TemplateSpecDetails model={model} spec={drawerSpec} preview={preview} loading={previewLoading} />}
     </SideDrawer>
     <SideDrawer open={editing} width={860} title={t("flat.editYAML")} onClose={closeEditor}
       className="[&_.detail-body]:flex [&_.detail-body]:flex-col [&_.detail-body]:pb-4" extra={<>

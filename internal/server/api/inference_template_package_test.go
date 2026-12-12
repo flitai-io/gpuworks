@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -86,6 +87,23 @@ func TestImportInferenceTemplatePackagePersistsContentAddressedAssets(t *testing
 	}
 	if len(detail.Specs) != 1 || len(detail.Specs[0].Assets) != 1 || detail.Specs[0].Assets[0].SizeBytes != int64(len(asset)) {
 		t.Fatalf("detail asset facts=%+v", detail.Specs)
+	}
+
+	// Reassemble from the installed spec, including its documentation and asset.
+	selected := httptest.NewRecorder()
+	handler.exportTemplate(selected, httptest.NewRequest(http.MethodGet, "/api/v1/inference-templates/export?model_id=acme/asset-model&spec_source=user&spec_name=asset", nil))
+	if selected.Code != http.StatusOK {
+		t.Fatalf("selected spec export %d: %s", selected.Code, selected.Body)
+	}
+	gotPackage, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(selected.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]byte{"assets/serve.py": asset, "README.zh-CN.md": []byte("# 本地使用说明\n")} {
+		got, err := fs.ReadFile(gotPackage.FS, "models/acme/asset-model/"+name)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("exported %s: %v, bytes match %v", name, err, bytes.Equal(got, want))
+		}
 	}
 
 	exportRouter := chi.NewRouter()

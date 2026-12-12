@@ -26,9 +26,11 @@ Sign in to the console with an administrator account.
 
 If the page indicates that console upgrades are unsupported, follow its guidance or use the command-line method below.
 
-### Try a nightly template on a release installation
+### Import an inference template from another channel
 
-Open **Browse nightly templates** on the **Inference templates** page and search for a model or spec. An administrator can choose **Import and configure deployment** to add the selected spec and its dependencies, then choose the model files and node on the deployment form. The installation keeps its update channel. Deployment details show the model, spec and nightly catalog version used at creation.
+On the **Inference templates** page, choose **Import Templates → Online templates**, select Release or Nightly and search by model, spec or engine. Choose **Details** to check the image, hardware requirements, API, monitoring, assets and documentation. An administrator can choose **Import** and continue browsing. Only the chosen user spec and dependencies are added. The installation keeps its update channel. Deploy from the local catalog to record the selected channel and version on the deployment.
+
+Choose **Export** on a model row or **Export template** on the model details page to download all specs or one spec. If names overlap, select one by source. The package contains configurations, documentation, assets and component metadata. In the target installation choose **Import Templates → Local file** to import the package or a YAML file. Prepare runtime images and weights separately.
 
 ### Upgrade Through the Command Line
 
@@ -205,7 +207,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: 21cba7bcb764e82261eb76fe4d35a73d7535a71723d0699f2e9e7f7591e8eead ### Upgrade Through the Console -->
 
-<!-- translation-source-sha256: 0c7d67346bed351680503589cc960f933a1b814dc98377bc079783d7027695a7 ### Try a nightly template on a release installation -->
+<!-- translation-source-sha256: 77ac83728d944b0bbf3a1648dbc3a6afb900af6db40510c20edf4dff714549fe ### Import an inference template from another channel -->
 
 <!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
 
