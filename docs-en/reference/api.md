@@ -3229,6 +3229,7 @@ Fields of `GET /api/v1/console/manifest`:
 | `nav[]` | Menu entries extensions add to the console `{id, group, label_key, icon?, route, feature?}`; entries whose feature is `hidden` are not returned; empty for a caller outside the default tenant |
 | `actions[]` | The core [actions](#路由的动作) the caller may perform now, in vocabulary order: its role ceiling less the action restrictions extensions pushed; a platform administrator's are every action. They are there for the console to hide the entries it may not use without a rule of its own; the console does not read them yet |
 | `banners[]` | Notices shown at the top of every page `{id, severity, message, link?, ack_key?}`; `severity` is `info` / `warning` / `danger` (any other value is returned as `info`), and `message` is a product message `{code, params?, message}`; a notice with `ack_key` can be acknowledged by the user, the console remembers the acknowledged keys per user and no longer shows a notice with the same key, and a new key from the source shows it again (`ack_key` is letters, digits and `._:-`, at most 128 characters; one that does not match is not returned) |
+| `experience_available` | Boolean (omitted when `false`); `true` when this server offers the experience environment. Omitted (`false`) on control-plane cluster members or builds without an experience launcher, so the console hides the Settings card without probing `/api/v1/experience` |
 
 ### Whether GPU capacity is known
 
@@ -3458,6 +3459,6 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 
-<!-- translation-source-sha256: 4d36459d0e686e951164cb3bc2699f739537457e3c1626c19e5fac6440653cd5 ### Console manifest and extension routes -->
+<!-- translation-source-sha256: 808de89d6166272589a39ebef2627231767d83ff06727d605a7615062536cb41 ### Console manifest and extension routes -->
 
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->

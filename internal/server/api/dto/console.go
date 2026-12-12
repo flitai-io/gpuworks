@@ -18,6 +18,10 @@ type ConsoleManifest struct {
 	// action restrictions extensions pushed (ADR 0101 decision 11). The
 	// console hides what is not listed and decides nothing itself.
 	Actions []string `json:"actions"`
+	// ExperienceAvailable is true when this server offers the experience
+	// environment; omitted (false) on a control-plane cluster member or when no
+	// experience launcher is wired (ADR 0120 decision 6.5).
+	ExperienceAvailable bool `json:"experience_available,omitempty"`
 }
 
 // ConsolePlatform is a limit on the whole server.

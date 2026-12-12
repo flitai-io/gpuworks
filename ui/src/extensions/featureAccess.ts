@@ -28,6 +28,8 @@ interface Snapshot {
    * granting none.
    */
   actionsListed?: boolean;
+  /** True when the server offers the experience environment (manifest.experience_available). */
+  experienceAvailable?: boolean;
 }
 
 const knownAccess: ReadonlySet<string> = new Set<FeatureAccess>(["full", "read_only", "locked", "hidden"]);
@@ -95,6 +97,7 @@ export function loadConsoleManifest(): Promise<boolean> {
         platform: knownPlatform(manifest.platform),
         actions: new Set(manifest.actions ?? []),
         actionsListed: Array.isArray(manifest.actions),
+        experienceAvailable: Boolean(manifest.experience_available),
       });
       return true;
     },
@@ -318,6 +321,21 @@ export function useConsoleActions(): ConsoleActions {
     if (snapshot.status === "idle") void loadConsoleManifest();
   }, []);
   return { actions: current.actions, settled: current.status === "ready" || current.status === "failed", manifest: manifestActionsOf(current) };
+}
+
+
+/**
+ * useExperienceAvailable reports whether the server offers the experience
+ * environment, reading the console manifest if nothing has asked yet. False
+ * while the manifest loads or when it cannot be read, so cluster members and
+ * builds without an experience launcher never probe /api/v1/experience.
+ */
+export function useExperienceAvailable(): boolean {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  return current.status === "ready" && Boolean(current.experienceAvailable);
 }
 
 /**
