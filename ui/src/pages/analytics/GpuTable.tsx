@@ -39,12 +39,12 @@ export default function GpuTable({ rows, group }: { rows: GpuRow[]; group: GpuGr
         />
       ),
     },
-    { key: "util", title: t("gpus.table.utilAvg"), align: "right", defaultSortOrder: "descend", sorter: (a, b) => cmp(a.utilAvg, b.utilAvg), render: (_, r) => fmtPct(r.utilAvg) },
-    { key: "utilMax", title: t("gpus.table.utilMax"), align: "right", sorter: (a, b) => cmp(a.utilMax, b.utilMax), render: (_, r) => fmtPct(r.utilMax) },
-    { key: "mem", title: t("gpus.table.memAvg"), align: "right", sorter: (a, b) => cmp(a.memAvg, b.memAvg), render: (_, r) => mem(r.memAvg, r.memAvgPercent) },
-    { key: "memMax", title: t("gpus.table.memMax"), align: "right", sorter: (a, b) => cmp(a.memMax, b.memMax), render: (_, r) => mem(r.memMax, r.memMaxPercent) },
-    { key: "power", title: group === "gpu" ? t("gpus.table.power") : t("gpus.table.powerPerCard"), align: "right", sorter: (a, b) => cmp(a.powerAvg, b.powerAvg), render: (_, r) => fmtWatts(r.powerAvg) },
-    { key: "temp", title: t("gpus.table.tempMax"), align: "right", sorter: (a, b) => cmp(a.tempMax, b.tempMax), render: (_, r) => fmtCelsius(r.tempMax) },
+    { key: "util", title: t("gpus.table.utilAvg"), defaultSortOrder: "descend", sorter: (a, b) => cmp(a.utilAvg, b.utilAvg), render: (_, r) => fmtPct(r.utilAvg) },
+    { key: "utilMax", title: t("gpus.table.utilMax"), sorter: (a, b) => cmp(a.utilMax, b.utilMax), render: (_, r) => fmtPct(r.utilMax) },
+    { key: "mem", title: t("gpus.table.memAvg"), sorter: (a, b) => cmp(a.memAvg, b.memAvg), render: (_, r) => mem(r.memAvg, r.memAvgPercent) },
+    { key: "memMax", title: t("gpus.table.memMax"), sorter: (a, b) => cmp(a.memMax, b.memMax), render: (_, r) => mem(r.memMax, r.memMaxPercent) },
+    { key: "power", title: group === "gpu" ? t("gpus.table.power") : t("gpus.table.powerPerCard"), sorter: (a, b) => cmp(a.powerAvg, b.powerAvg), render: (_, r) => fmtWatts(r.powerAvg) },
+    { key: "temp", title: t("gpus.table.tempMax"), sorter: (a, b) => cmp(a.tempMax, b.tempMax), render: (_, r) => fmtCelsius(r.tempMax) },
     {
       key: "deployments",
       title: t("gpus.table.deployments"),

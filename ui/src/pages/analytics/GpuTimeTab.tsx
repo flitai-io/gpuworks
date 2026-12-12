@@ -107,19 +107,19 @@ export default function GpuTimeTab({ from, to, granularity, deployment, tz, relo
     },
     { key: "model", title: t("gpuTime.table.model"), width: 160, sorter: (a, b) => a.gpu_model.localeCompare(b.gpu_model), render: (_, r) => r.gpu_model || DASH },
     {
-      key: "instances", title: t("gpuTime.table.instances"), align: "right", sorter: (a, b) => a.avg_instances - b.avg_instances,
+      key: "instances", title: t("gpuTime.table.instances"), sorter: (a, b) => a.avg_instances - b.avg_instances,
       render: (_, r) => `${r.avg_instances.toFixed(2)} / ${r.max_instances}`,
     },
-    { key: "hours", title: t("gpuTime.table.gpuHours"), align: "right", defaultSortOrder: "descend", sorter: (a, b) => a.gpu_hours - b.gpu_hours, render: (_, r) => r.gpu_hours.toFixed(1) },
-    { key: "whole", title: t("gpuTime.table.wholeHours"), align: "right", sorter: (a, b) => a.whole_gpu_hours - b.whole_gpu_hours, render: (_, r) => r.whole_gpu_hours.toFixed(1) },
-    { key: "prompt", title: t("gpuTime.table.prompt"), align: "right", sorter: (a, b) => a.prompt_tokens - b.prompt_tokens, render: (_, r) => fmtInt(r.prompt_tokens) },
-    { key: "output", title: t("gpuTime.table.output"), align: "right", sorter: (a, b) => a.completion_tokens - b.completion_tokens, render: (_, r) => fmtInt(r.completion_tokens) },
+    { key: "hours", title: t("gpuTime.table.gpuHours"), defaultSortOrder: "descend", sorter: (a, b) => a.gpu_hours - b.gpu_hours, render: (_, r) => r.gpu_hours.toFixed(1) },
+    { key: "whole", title: t("gpuTime.table.wholeHours"), sorter: (a, b) => a.whole_gpu_hours - b.whole_gpu_hours, render: (_, r) => r.whole_gpu_hours.toFixed(1) },
+    { key: "prompt", title: t("gpuTime.table.prompt"), sorter: (a, b) => a.prompt_tokens - b.prompt_tokens, render: (_, r) => fmtInt(r.prompt_tokens) },
+    { key: "output", title: t("gpuTime.table.output"), sorter: (a, b) => a.completion_tokens - b.completion_tokens, render: (_, r) => fmtInt(r.completion_tokens) },
     {
-      key: "perMillionOutput", title: t("gpuTime.table.perMillionOutput"), align: "right",
+      key: "perMillionOutput", title: t("gpuTime.table.perMillionOutput"),
       sorter: (a, b) => (a.gpu_hours_per_million_output ?? -1) - (b.gpu_hours_per_million_output ?? -1), render: (_, r) => fmtFixed(r.gpu_hours_per_million_output, 1),
     },
     {
-      key: "perMillionAll", title: t("gpuTime.table.perMillionAll"), align: "right",
+      key: "perMillionAll", title: t("gpuTime.table.perMillionAll"),
       sorter: (a, b) => (a.gpu_hours_per_million_tokens ?? -1) - (b.gpu_hours_per_million_tokens ?? -1), render: (_, r) => fmtFixed(r.gpu_hours_per_million_tokens, 1),
     },
   ];
@@ -151,13 +151,13 @@ export default function GpuTimeTab({ from, to, granularity, deployment, tz, relo
                       <Table.Summary.Row>
                         <Table.Summary.Cell index={0}><strong>{t("table.total")}</strong></Table.Summary.Cell>
                         <Table.Summary.Cell index={1}>{DASH}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={2} align="right">{DASH}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={3} align="right">{hours.toFixed(1)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={4} align="right">{d.rows.reduce((a, r) => a + r.whole_gpu_hours, 0).toFixed(1)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={5} align="right">{fmtInt(tokens.prompt)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={6} align="right">{fmtInt(tokens.completion)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={7} align="right">{fmtFixed(perMillion(hours, tokens.completion), 1)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={8} align="right">{fmtFixed(perMillion(hours, tokens.prompt + tokens.completion), 1)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={2}>{DASH}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={3}>{hours.toFixed(1)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={4}>{d.rows.reduce((a, r) => a + r.whole_gpu_hours, 0).toFixed(1)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={5}>{fmtInt(tokens.prompt)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={6}>{fmtInt(tokens.completion)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={7}>{fmtFixed(perMillion(hours, tokens.completion), 1)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={8}>{fmtFixed(perMillion(hours, tokens.prompt + tokens.completion), 1)}</Table.Summary.Cell>
                       </Table.Summary.Row>
                     </Table.Summary>
                   )}

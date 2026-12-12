@@ -27,24 +27,24 @@ export default function QualityClassTable({ rows }: { rows: QualityClassRow[] })
           <TableHeader>
             <TableRow>
               <TableHead>{t("quality.byClass.class")}</TableHead>
-              <TableHead className="text-right">{t("quality.byClass.requests")}</TableHead>
-              <TableHead className="text-right">{t("quality.byClass.success")}</TableHead>
-              <TableHead className="text-right">{t("quality.byClass.ttftP50")}</TableHead>
-              <TableHead className="text-right">{t("quality.byClass.ttftP95")}</TableHead>
-              <TableHead className="text-right">{t("quality.byClass.e2eP50")}</TableHead>
-              <TableHead className="text-right">{t("quality.byClass.e2eP95")}</TableHead>
+              <TableHead>{t("quality.byClass.requests")}</TableHead>
+              <TableHead>{t("quality.byClass.success")}</TableHead>
+              <TableHead>{t("quality.byClass.ttftP50")}</TableHead>
+              <TableHead>{t("quality.byClass.ttftP95")}</TableHead>
+              <TableHead>{t("quality.byClass.e2eP50")}</TableHead>
+              <TableHead>{t("quality.byClass.e2eP95")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((r) => (
               <TableRow key={r.priority_class || "__unknown__"}>
                 <TableCell>{r.priority_class || t("quality.byClass.unknown")}</TableCell>
-                <TableCell className="text-right">{fmtInt(r.requests)}</TableCell>
-                <TableCell className="text-right">{fmtPct(successRate(r))}</TableCell>
-                <TableCell className="text-right">{fmtSeconds(r.ttft_p50_ms)}</TableCell>
-                <TableCell className="text-right">{fmtSeconds(r.ttft_p95_ms)}</TableCell>
-                <TableCell className="text-right">{fmtSeconds(r.e2e_p50_ms)}</TableCell>
-                <TableCell className="text-right">{fmtSeconds(r.e2e_p95_ms)}</TableCell>
+                <TableCell>{fmtInt(r.requests)}</TableCell>
+                <TableCell>{fmtPct(successRate(r))}</TableCell>
+                <TableCell>{fmtSeconds(r.ttft_p50_ms)}</TableCell>
+                <TableCell>{fmtSeconds(r.ttft_p95_ms)}</TableCell>
+                <TableCell>{fmtSeconds(r.e2e_p50_ms)}</TableCell>
+                <TableCell>{fmtSeconds(r.e2e_p95_ms)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

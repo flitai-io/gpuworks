@@ -43,7 +43,6 @@ export default function UsageTable({ tree, totals, group, granularity, tz }: {
     return t("usage.table.deploymentsOfModel", { count: n.deployments?.length ?? 0, keys: n.keyCount ?? 0 });
   };
   const num = (get: (n: UsageNode) => number | null) => ({
-    align: "right" as const,
     sorter: (a: UsageNode, b: UsageNode) => (get(a) ?? -1) - (get(b) ?? -1),
     render: (_: unknown, n: UsageNode) => fmtInt(get(n)),
   });
@@ -66,7 +65,6 @@ export default function UsageTable({ tree, totals, group, granularity, tz }: {
     {
       key: "rate",
       title: t("usage.table.hitRate"),
-      align: "right",
       sorter: (a, b) => (hitRate(a.counts) ?? -1) - (hitRate(b.counts) ?? -1),
       render: (_, n) => <RateBar percent={hitRate(n.counts)} />,
     },
@@ -89,13 +87,13 @@ export default function UsageTable({ tree, totals, group, granularity, tz }: {
           <Table.Summary.Row>
             <Table.Summary.Cell index={0}><strong>{t("table.total")}</strong></Table.Summary.Cell>
             <Table.Summary.Cell index={1}>{DASH}</Table.Summary.Cell>
-            <Table.Summary.Cell index={2} align="right">{fmtInt(totals.requests)}</Table.Summary.Cell>
-            <Table.Summary.Cell index={3} align="right">{fmtInt(totals.prompt_tokens)}</Table.Summary.Cell>
-            <Table.Summary.Cell index={4} align="right">{fmtInt(totals.cached_tokens)}</Table.Summary.Cell>
-            <Table.Summary.Cell index={5} align="right"><RateBar percent={hitRate(totals)} /></Table.Summary.Cell>
-            <Table.Summary.Cell index={6} align="right">{fmtInt(uncachedTokens(totals))}</Table.Summary.Cell>
-            <Table.Summary.Cell index={7} align="right">{fmtInt(totals.completion_tokens)}</Table.Summary.Cell>
-            <Table.Summary.Cell index={8} align="right">{fmtInt(totals.no_usage)}</Table.Summary.Cell>
+            <Table.Summary.Cell index={2}>{fmtInt(totals.requests)}</Table.Summary.Cell>
+            <Table.Summary.Cell index={3}>{fmtInt(totals.prompt_tokens)}</Table.Summary.Cell>
+            <Table.Summary.Cell index={4}>{fmtInt(totals.cached_tokens)}</Table.Summary.Cell>
+            <Table.Summary.Cell index={5}><RateBar percent={hitRate(totals)} /></Table.Summary.Cell>
+            <Table.Summary.Cell index={6}>{fmtInt(uncachedTokens(totals))}</Table.Summary.Cell>
+            <Table.Summary.Cell index={7}>{fmtInt(totals.completion_tokens)}</Table.Summary.Cell>
+            <Table.Summary.Cell index={8}>{fmtInt(totals.no_usage)}</Table.Summary.Cell>
             <Table.Summary.Cell index={9}>{DASH}</Table.Summary.Cell>
           </Table.Summary.Row>
         </Table.Summary>

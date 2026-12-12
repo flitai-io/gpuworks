@@ -130,7 +130,6 @@ function ShapeOverview({ run, onOpen }: { run: NetworkTestRun; onOpen: (p: Netwo
     ...nodes.map((other) => ({
       title: other.name,
       key: other.uuid,
-      align: "center" as const,
       render: (_: unknown, node: { uuid: string }) => {
         if (node.uuid === other.uuid) return <Typography.Text type="secondary">—</Typography.Text>;
         const pair = byKey.get(`${node.uuid}>${other.uuid}`);
@@ -197,7 +196,6 @@ function CardGrid({ pair }: { pair: NetworkTestPair }) {
     ...targets.map((target) => ({
       title: <Typography.Text code className="whitespace-nowrap">{target}</Typography.Text>,
       key: target,
-      align: "center" as const,
       render: (_: unknown, row: { card: string }) => <CardCell pair={pair} rail={byKey.get(`${row.card}>${target}`)} />,
     })),
   ];

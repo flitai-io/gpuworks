@@ -77,6 +77,21 @@ test("the name column leads frozen left and the actions column trails frozen rig
   assert.equal(table.style.width, "510px", "the scroll width is the sum of the shown columns");
 });
 
+// A number column sits under its header like any other: the header's title,
+// sort and filter marks are a flex row that text-align cannot move, so a
+// right-aligned column would leave its values off from its header. No column
+// sets its own text alignment.
+test("every column is left-aligned like its header, numbers included", () => {
+  // A caller that still asks for a right-aligned number column (the option is gone) gets it left-aligned.
+  const asked = columns().map((column) => (column.key === "gpus" ? { ...column, align: "right" } as unknown as ResourceColumn<Row> : column));
+  renderTable({ data: rows.slice(0, 3), columns: asked });
+  const cells = [...screen.getAllByRole("columnheader"), ...screen.getAllByRole("cell")];
+  assert.ok(cells.length > 4);
+  for (const cell of cells) assert.equal((cell as HTMLElement).style.textAlign, "", `${cell.textContent} sets no alignment`);
+  const gpus = screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[1]);
+  assert.deepEqual(gpus.map((cell) => cell.textContent), rows.slice(0, 3).map((row) => String(row.gpus)));
+});
+
 test("the page size can be changed and is remembered", async () => {
   renderTable();
   assert.equal(firstCells().length, 20);

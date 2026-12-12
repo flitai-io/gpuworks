@@ -18,6 +18,15 @@ html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
    body token there. Explicit text-label/title/heading utilities still win. */
 body { background: var(--surface-base); font-size: var(--font-size-body); line-height: var(--line-height-body); }
 :where([role="dialog"], [role="alertdialog"]) { font-size: var(--font-size-body); line-height: var(--line-height-body); }
+/* A centred Zeron dialog never outgrows the window, as antd's .ant-modal-content
+   (80vh, below): title and footer stay put and what is between them scrolls.
+   The dialog source is CLI-owned (docs/dev/ui.md), so the cap lives here. */
+[role="dialog"][data-placement="center"], [role="alertdialog"][data-placement="center"] { display: flex; max-height: 80vh; flex-direction: column; }
+[role="dialog"][data-placement="center"] > *, [role="alertdialog"][data-placement="center"] > * { flex: none; }
+[role="dialog"][data-placement="center"] > :not([data-slot="dialog-header"], [data-slot="dialog-footer"], button), [role="alertdialog"][data-placement="center"] > :not([data-slot="dialog-header"], [data-slot="dialog-footer"], button) { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* The body scrolls as one: a flex body must not squeeze its own parts (a
+   table's scroll wrapper would shrink to nothing). */
+[role="dialog"][data-placement="center"] > :not([data-slot="dialog-header"], [data-slot="dialog-footer"], button) > *, [role="alertdialog"][data-placement="center"] > :not([data-slot="dialog-header"], [data-slot="dialog-footer"], button) > * { flex-shrink: 0; }
 button, input, textarea, select { letter-spacing: 0; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 

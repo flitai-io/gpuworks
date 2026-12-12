@@ -108,16 +108,16 @@ export default function QualityTab({ from, to, granularity, deployment, tz, relo
 
   const columns: ColumnsType<QualityRow> = [
     { key: "deployment", title: t("quality.table.deployment"), width: 240, sorter: (a, b) => (a.deployment_name || "").localeCompare(b.deployment_name || ""), render: (_, r) => <DeploymentCell t={t} deployment={{ id: r.deployment_id, name: r.deployment_name, served: r.served_name, deleted: r.deployment_deleted }} /> },
-    { key: "requests", title: t("quality.table.requests"), align: "right", defaultSortOrder: "descend", sorter: (a, b) => a.requests - b.requests, render: (_, r) => fmtInt(r.requests) },
-    { key: "success", title: t("quality.table.successRate"), align: "right", sorter: (a, b) => (successRate(a) ?? -1) - (successRate(b) ?? -1), render: (_, r) => <RateBar percent={successRate(r)} color={SERIES_COLORS.ok} /> },
+    { key: "requests", title: t("quality.table.requests"), defaultSortOrder: "descend", sorter: (a, b) => a.requests - b.requests, render: (_, r) => fmtInt(r.requests) },
+    { key: "success", title: t("quality.table.successRate"), sorter: (a, b) => (successRate(a) ?? -1) - (successRate(b) ?? -1), render: (_, r) => <RateBar percent={successRate(r)} color={SERIES_COLORS.ok} /> },
     ...(["completed", "length", "client_closed", "interrupted"] as const).map((k) => ({
-      key: k, title: t(`quality.outcome.${k}`), align: "right" as const, sorter: (a: QualityRow, b: QualityRow) => a[k] - b[k], render: (_: unknown, r: QualityRow) => fmtInt(r[k]),
+      key: k, title: t(`quality.outcome.${k}`), sorter: (a: QualityRow, b: QualityRow) => a[k] - b[k], render: (_: unknown, r: QualityRow) => fmtInt(r[k]),
     })),
-    { key: "error", title: t("quality.outcome.error"), align: "right", sorter: (a, b) => a.error - b.error, render: (_, r) => (r.error ? <span style={{ color: SERIES_COLORS.err }}>{fmtInt(r.error)}</span> : fmtInt(r.error)) },
+    { key: "error", title: t("quality.outcome.error"), sorter: (a, b) => a.error - b.error, render: (_, r) => (r.error ? <span style={{ color: SERIES_COLORS.err }}>{fmtInt(r.error)}</span> : fmtInt(r.error)) },
     ...([["ttft_p50_ms", "ttftP50"], ["ttft_p95_ms", "ttftP95"], ["e2e_p50_ms", "e2eP50"], ["e2e_p95_ms", "e2eP95"]] as const).map(([k, label]) => ({
-      key: k, title: t(`quality.table.${label}`), align: "right" as const, sorter: (a: QualityRow, b: QualityRow) => (a[k] ?? -1) - (b[k] ?? -1), render: (_: unknown, r: QualityRow) => fmtSeconds(r[k]),
+      key: k, title: t(`quality.table.${label}`), sorter: (a: QualityRow, b: QualityRow) => (a[k] ?? -1) - (b[k] ?? -1), render: (_: unknown, r: QualityRow) => fmtSeconds(r[k]),
     })),
-    { key: "speed", title: t("quality.table.speed"), align: "right", sorter: (a, b) => (a.output_tokens_per_sec ?? -1) - (b.output_tokens_per_sec ?? -1), render: (_, r) => fmtFixed(r.output_tokens_per_sec, 1) },
+    { key: "speed", title: t("quality.table.speed"), sorter: (a, b) => (a.output_tokens_per_sec ?? -1) - (b.output_tokens_per_sec ?? -1), render: (_, r) => fmtFixed(r.output_tokens_per_sec, 1) },
   ];
 
   return (
@@ -157,18 +157,18 @@ export default function QualityTab({ from, to, granularity, deployment, tz, relo
                   <Table.Summary fixed>
                     <Table.Summary.Row>
                       <Table.Summary.Cell index={0}><strong>{t("table.total")}</strong></Table.Summary.Cell>
-                      <Table.Summary.Cell index={1} align="right">{fmtInt(total.requests)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={2} align="right"><RateBar percent={successRate(total)} color={SERIES_COLORS.ok} /></Table.Summary.Cell>
-                      <Table.Summary.Cell index={3} align="right">{fmtInt(total.completed)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={4} align="right">{fmtInt(total.length)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={5} align="right">{fmtInt(total.client_closed)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={6} align="right">{fmtInt(total.interrupted)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={7} align="right">{fmtInt(total.error)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={8} align="right">{fmtSeconds(total.ttft_p50_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={9} align="right">{fmtSeconds(total.ttft_p95_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={10} align="right">{fmtSeconds(total.e2e_p50_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={11} align="right">{fmtSeconds(total.e2e_p95_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={12} align="right">{fmtFixed(total.output_tokens_per_sec, 1)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={1}>{fmtInt(total.requests)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={2}><RateBar percent={successRate(total)} color={SERIES_COLORS.ok} /></Table.Summary.Cell>
+                      <Table.Summary.Cell index={3}>{fmtInt(total.completed)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={4}>{fmtInt(total.length)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={5}>{fmtInt(total.client_closed)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={6}>{fmtInt(total.interrupted)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={7}>{fmtInt(total.error)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={8}>{fmtSeconds(total.ttft_p50_ms)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={9}>{fmtSeconds(total.ttft_p95_ms)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={10}>{fmtSeconds(total.e2e_p50_ms)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={11}>{fmtSeconds(total.e2e_p95_ms)}</Table.Summary.Cell>
+                      <Table.Summary.Cell index={12}>{fmtFixed(total.output_tokens_per_sec, 1)}</Table.Summary.Cell>
                     </Table.Summary.Row>
                   </Table.Summary>
                 )}
