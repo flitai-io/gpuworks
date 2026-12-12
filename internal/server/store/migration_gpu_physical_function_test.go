@@ -84,6 +84,75 @@ func TestGPUPhysicalFunctionMigration(t *testing.T) {
 		t.Fatalf("trial GPU = %+v err=%v, want original parent", row, err)
 	}
 
+	tenantState := migrationByVersion(t, 318)
+	for _, name := range []string{"shared_model_removal_target", m.Name} {
+		t.Run("recorded-318/"+name, func(t *testing.T) {
+			db := tenantDatabaseAt317(t)
+			// Historical migrations use current entities in some table definitions.
+			// Recreate the preview-only columns from the selected preview only.
+			if err := dropColumns(db, "gpus", "physical_function_bdf"); err != nil {
+				t.Fatal(err)
+			}
+			if err := dropColumns(db, "model_files", "removal_node_id", "removal_mount"); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("INSERT INTO gpus (id, node_id, ident) VALUES (1, 1, 'index:0')").Error; err != nil {
+				t.Fatal(err)
+			}
+			wantBDF := ""
+			legacy := migration{Version: 318, Name: name, Apply: func(tx *gorm.DB) error {
+				if name == m.Name {
+					wantBDF = parent
+					if err := tx.Migrator().AddColumn(&GPU{}, "PhysicalFunctionBDF"); err != nil {
+						return err
+					}
+					return tx.Exec("UPDATE gpus SET physical_function_bdf = ? WHERE id = 1", wantBDF).Error
+				}
+				if err := tx.Exec("ALTER TABLE model_files ADD COLUMN removal_node_id integer NOT NULL DEFAULT 0").Error; err != nil {
+					return err
+				}
+				if err := tx.Exec("ALTER TABLE model_files ADD COLUMN removal_mount text NOT NULL DEFAULT ''").Error; err != nil {
+					return err
+				}
+				return tx.Exec(`INSERT INTO model_files
+					(id, model_id, storage_id, path, state, removal_node_id, removal_mount)
+					VALUES (1, 1, 1, 'weights', 'deleting', 42, '/models')`).Error
+			}}
+			if err := applyMigration(db, legacy); err != nil {
+				t.Fatal(err)
+			}
+			upgrade := []migration{tenantState, m}
+			for range 2 {
+				if err := migrateDB(db, upgrade); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertTenantStateColumns(t, tenantSchema(t, db)["tenants"])
+			if got := accountStatesMarkers(t, db); len(got) != 1 || got[0].Version != AccountStatesTenantVersion {
+				t.Fatalf("account_states after upgrade = %+v", got)
+			}
+			var gpu struct{ PhysicalFunctionBDF string }
+			if err := db.Raw("SELECT physical_function_bdf FROM gpus WHERE id = 1").Scan(&gpu).Error; err != nil || gpu.PhysicalFunctionBDF != wantBDF {
+				t.Fatalf("GPU after upgrade = %+v, err = %v, want %q", gpu, err, wantBDF)
+			}
+			if name != m.Name {
+				var target struct {
+					RemovalNodeID uint
+					RemovalMount  string
+				}
+				if err := db.Raw("SELECT removal_node_id, removal_mount FROM model_files WHERE id = 1").Scan(&target).Error; err != nil || target.RemovalNodeID != 42 || target.RemovalMount != "/models" {
+					t.Fatalf("shared-model removal target after upgrade = %+v, err = %v", target, err)
+				}
+			}
+			var recorded []SchemaMigration
+			if err := db.Where("version IN ?", []int{tenantState.Version, m.Version}).Order("version").Find(&recorded).Error; err != nil || len(recorded) != 2 ||
+				recorded[0].Version != 318 || recorded[0].Name != "tenant_state" ||
+				recorded[1].Version != 321 || recorded[1].Name != m.Name {
+				t.Fatalf("migration markers after upgrade = %+v, err = %v", recorded, err)
+			}
+		})
+	}
+
 	rollback := open("gpu-vf-rollback")
 	want := errors.New("injected physical_function_bdf failure")
 	failing := migration{Version: m.Version, Name: m.Name, Apply: func(tx *gorm.DB) error {
