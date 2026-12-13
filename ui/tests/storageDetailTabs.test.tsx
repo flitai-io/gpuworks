@@ -253,7 +253,8 @@ test("a cache row without a node has no delete action", async () => {
   assert.equal(within(cache).queryByRole("button", { name: models.action.deleteModelFiles }) === null, true);
   assert.equal(within(cache).queryByRole("button", { name: s.files.evictCache }) === null, true);
   assert.ok(within(shared).getByRole("button", { name: models.action.deleteModelFiles }));
-  assert.deepEqual(calls.deleteModelInStorage, []);
+  assert.equal(calls.deleteModelInStorage?.length ?? 0, 0);
+  assert.equal(calls.deleteModelOnNode?.length ?? 0, 0);
 });
 
 test("a node's cache is removed from that node only, after a confirmation; a failure is reported", async () => {
