@@ -177,9 +177,11 @@ func deploymentReferrers(refs []DeploymentReference, by *Deleter) ReferrerGroup 
 }
 
 // storageInUse is a refused storage change or deletion, STORAGE_IN_USE: the
-// deployments and live instances users names, with their names read in db
+// deployments and live instances users names, and the app instances,
+// workspaces and apps granted storage mounts, with their names read in db
 // (the refusing transaction, or the read pool for a handler's preview).
-// Two queries, however many users there are. An instance is listed by its
+// Two queries, however many users there are, and one per app kind that has
+// users (storageAppReferrers). An instance is listed by its
 // UUID and its deployment's name.
 func storageInUse(db *gorm.DB, users StorageUserIDs) error {
 	var insts []Instance
@@ -216,8 +218,45 @@ func storageInUse(db *gorm.DB, users StorageUserIDs) error {
 	for _, inst := range insts {
 		instances.Items = append(instances.Items, Referrer{UUID: inst.UUID, Name: names[inst.DeploymentID].Name, Tenant: inst.TenantID})
 	}
-	return &InUseError{Code: messages.ErrorStorageInUse, Referrers: []ReferrerGroup{deployments, instances},
-		Fallback: fmt.Sprintf("storage is used by %d deployment(s) and %d instance(s)", deployments.Count, instances.Count), Err: ErrStorageInUse}
+	apps, err := storageAppReferrers(db, users)
+	if err != nil {
+		return err
+	}
+	return &InUseError{Code: messages.ErrorStorageInUse, Referrers: append([]ReferrerGroup{deployments, instances}, apps...),
+		Fallback: fmt.Sprintf("storage is used by %d deployment(s), %d instance(s), %d app instance(s) and %d workspace(s), and %d app(s) are granted storage mounts on it",
+			deployments.Count, instances.Count, apps[0].Count, apps[1].Count, apps[2].Count), Err: ErrStorageInUse}
+}
+
+// storageAppReferrers are the app groups of STORAGE_IN_USE: the app
+// instances (by ID, with their names), the workspaces (by ID, with their
+// names) and the apps granted storage mounts (by name), each listed. One
+// read per kind that has users.
+func storageAppReferrers(db *gorm.DB, users StorageUserIDs) ([]ReferrerGroup, error) {
+	instances := ReferrerGroup{Kind: "app_instance", Count: len(users.AppInstanceIDs), Listed: true}
+	if len(users.AppInstanceIDs) > 0 {
+		var rows []AppInstance
+		if err := db.Select("ID", "Name").Where("id IN ?", users.AppInstanceIDs).Order("name").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			instances.Items = append(instances.Items, Referrer{UUID: r.ID, Name: r.Name})
+		}
+	}
+	workspaces := ReferrerGroup{Kind: "app_workspace", Count: len(users.AppWorkspaceIDs), Listed: true}
+	if len(users.AppWorkspaceIDs) > 0 {
+		var rows []AppWorkspace
+		if err := db.Select("ID", "Name").Where("id IN ?", users.AppWorkspaceIDs).Order("name, id").Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			workspaces.Items = append(workspaces.Items, Referrer{UUID: r.ID, Name: r.Name})
+		}
+	}
+	grants := ReferrerGroup{Kind: "app_storage_grant", Count: len(users.GrantedApps), Listed: true}
+	for _, app := range users.GrantedApps {
+		grants.Items = append(grants.Items, Referrer{UUID: app, Name: app})
+	}
+	return []ReferrerGroup{instances, workspaces, grants}, nil
 }
 
 // StorageInUse is the STORAGE_IN_USE refusal for users, read on the read

@@ -391,6 +391,39 @@ func TestWorkspaceGrantedStorageMountRefusesSymlinks(t *testing.T) {
 	}
 }
 
+// A granted mount never binds what the platform keeps on a storage - the
+// root, its metadata directory with other apps' data, the names beside
+// model directories - nor climbs out with "..", nor reaches the metadata
+// directory through a symbolic link, whatever the body says.
+func TestWorkspaceGrantedStorageMountRefusesReservedPaths(t *testing.T) {
+	for _, tc := range []struct{ rel, want string }{
+		{"", "kept by the platform"},
+		{".gpuworks/apps/other/app-1", "kept by the platform"},
+		{"shared/.gpuworks", "kept by the platform"},
+		{"Qwen/.Qwen3.gpuworks-sync-1", "kept by the platform"},
+		{"shared/../.gpuworks", ".."},
+		{"shared/link/apps", "symbolic link"},
+	} {
+		w := newWSHarness(t)
+		mustMkdir(t, filepath.Join(w.storage, ".gpuworks", "apps", "other", "app-1"))
+		mustMkdir(t, filepath.Join(w.storage, "shared", ".gpuworks"))
+		mustMkdir(t, filepath.Join(w.storage, "Qwen", ".Qwen3.gpuworks-sync-1"))
+		if err := os.Symlink(filepath.Join(w.storage, ".gpuworks"), filepath.Join(w.storage, "shared", "link")); err != nil {
+			t.Fatal(err)
+		}
+		spec := w.spec()
+		spec.Mounts = []proto.AppMount{{StorageID: 2, Rel: tc.rel, Target: "/x"}}
+		w.apply(spec)
+		st := w.rec.waitState(t, proto.WorkspaceFailed, proto.ErrorAppMount)
+		if !strings.Contains(st.Message, tc.want) {
+			t.Errorf("%q: message = %q, want %q", tc.rel, st.Message, tc.want)
+		}
+		if n := w.driver.runCount(); n != 0 {
+			t.Errorf("%q: %d containers were created", tc.rel, n)
+		}
+	}
+}
+
 func TestWorkspaceDeleteRemovesContainerAndBindingImages(t *testing.T) {
 	w := newWSHarness(t)
 	spec := w.spec()

@@ -327,8 +327,9 @@ func (s *Store) AppStorageMountGrants(app string) ([]approw.StorageMountGrant, e
 }
 
 // SetAppStorageMountGrants replaces the storage paths app's workspaces may
-// mount, in one transaction. Mounts already made keep their paths; the
-// grants are checked when a workspace is created or recreated.
+// mount, in one transaction. Mounts already made keep their paths while
+// they run; the grants are checked when a workspace is created or
+// recreated, and again at every start.
 func (s *Store) SetAppStorageMountGrants(app string, grants []approw.StorageMountGrant) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		return replaceAppStorageMountGrants(tx, app, grants)

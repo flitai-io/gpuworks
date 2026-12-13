@@ -375,6 +375,7 @@
     "APP_SPEC_UNRESOLVED": "The app file could not be turned into what the node runs. Import a corrected file.",
     "APP_JOB_NODE_INELIGIBLE": "A node of the job execution can no longer take it.",
     "APP_JOB_MODEL_NOT_FOUND": "A model the job execution takes no longer exists.",
-    "APP_JOB_MODEL_NOT_PRESENT": "A node of the job execution cannot read a model it takes. Download or copy the model there first."
+    "APP_JOB_MODEL_NOT_PRESENT": "A node of the job execution cannot read a model it takes. Download or copy the model there first.",
+    "WORKSPACE_MOUNT_REVOKED": "A storage mount of the workspace is no longer allowed by the app's storage grants, so it did not start. Recreate it without the mount, or have an administrator grant the path again."
   }
 }

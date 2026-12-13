@@ -32,8 +32,10 @@ func (s *Store) StorageModelReferences(storageID uint, excludedStates []string) 
 		}
 	}
 	var err error
-	refs.DirectUsers, err = storageDirectUsers(db, storageID)
-	return refs, err
+	if refs.DirectUsers, err = storageDirectUsers(db, storageID); err != nil {
+		return refs, err
+	}
+	return refs, storageAppUsers(db, storageID, &refs.DirectUsers)
 }
 
 // StorageUsers reads only service references, without collecting every model

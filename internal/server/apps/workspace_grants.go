@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -61,6 +62,8 @@ func storageGrantProblem(row int, field, reason string, g dto.AppStorageMountGra
 	case relTooLong:
 		params["max"] = workspacePathMax
 		fallback += "the path prefix is longer than " + strconv.Itoa(workspacePathMax) + " bytes"
+	case mountReserved:
+		fallback += "the path prefix lies in a path the platform keeps for itself (its .gpuworks directory, a model directory)"
 	default:
 		fallback += "the path prefix holds a character a path cannot (NUL)"
 	}
@@ -86,7 +89,8 @@ func storageGrantsUndeclared(app string) error {
 
 // SetStorageMountGrants replaces the storage paths app's workspaces may
 // mount. Each must name a storage that exists and a clean relative path
-// (empty for the whole storage); the app must declare
+// outside what the platform keeps (empty for the whole storage less that);
+// the app must declare
 // platform.workspaces, unless the list is empty.
 func (s *Service) SetStorageMountGrants(ctx context.Context, name string, grants []dto.AppStorageMountGrant) ([]dto.AppStorageMountGrant, error) {
 	wst, err := s.workspaceStore()
@@ -110,7 +114,9 @@ func (s *Service) SetStorageMountGrants(ctx context.Context, name string, grants
 // checkStorageGrants checks grants against the app and the storages: every
 // row is checked, and a refusal lists each field at fault (a storage not
 // chosen or that does not exist, a path prefix that is not a clean relative
-// path). Rows naming the same storage path are kept once.
+// path or lies in a path the platform keeps: path_reserved). The empty
+// prefix grants the storage less what the platform keeps. Rows naming the
+// same storage path are kept once.
 func checkStorageGrants(st Store, spec *appspec.Spec, grants []dto.AppStorageMountGrant) ([]approw.StorageMountGrant, error) {
 	if len(grants) > 0 && !spec.Declares(appspec.CapPlatformWorkspaces) {
 		return nil, storageGrantsUndeclared(spec.Name)
@@ -128,6 +134,15 @@ func checkStorageGrants(st Store, spec *appspec.Spec, grants []dto.AppStorageMou
 			return nil, err
 		}
 		rel, reason := relPath(g.PathPrefix)
+		if reason == "" && ok && rel != "" {
+			dirs, err := sharedModelDirs(st, g.StorageID)
+			if err != nil {
+				return nil, err
+			}
+			if reservedPrefix(rel, dirs) {
+				reason = mountReserved
+			}
+		}
 		if reason != "" {
 			problems, ok = append(problems, storageGrantProblem(row, grantFieldPrefix, reason, g)), false
 		}
@@ -142,6 +157,18 @@ func checkStorageGrants(st Store, spec *appspec.Spec, grants []dto.AppStorageMou
 		return nil, storageGrantsRefused(problems)
 	}
 	return out, nil
+}
+
+// sharedModelDirs are the model directories every node sees on storage id
+// (a shared storage's): a grant's prefix may not lie in one. A node's own
+// model directories on a local storage are checked when a mount is asked
+// for on that node.
+func sharedModelDirs(st Store, id uint) ([]string, error) {
+	wst, ok := st.(WorkspaceStore)
+	if !ok {
+		return nil, nil
+	}
+	return wst.AppStorageModelDirs(id, 0)
 }
 
 // storageMountsDTO are app's storage mount grants on the wire ([] for
@@ -159,6 +186,54 @@ func (s *Service) storageMountsDTO(app string) []dto.AppStorageMountGrant {
 	}
 	for _, g := range rows {
 		out = append(out, dto.AppStorageMountGrant{StorageID: g.StorageID, PathPrefix: g.PathPrefix, ReadOnly: g.ReadOnly})
+	}
+	return out
+}
+
+// ungrantedWorkspaces are app's workspaces (not being deleted) with a
+// storage mount its grants, as they are now, no longer allow: what an
+// administrator who narrowed them is told (dto.AppImportResult). Read once
+// per change of the grants; nil when there are none or they cannot be read.
+func (s *Service) ungrantedWorkspaces(app string) []dto.AppUngrantedWorkspace {
+	wst, err := s.workspaceStore()
+	if err != nil {
+		return nil
+	}
+	grants, err := wst.AppStorageMountGrants(app)
+	if err != nil {
+		s.log.Warn("read storage mount grants", "app", app, "err", err)
+		return nil
+	}
+	insts, err := s.store.ListAppInstances()
+	if err != nil {
+		s.log.Warn("read app instances", "app", app, "err", err)
+		return nil
+	}
+	rules := newMountRules(wst, grants)
+	var out []dto.AppUngrantedWorkspace
+	for _, inst := range insts {
+		if inst.App != app {
+			continue
+		}
+		rows, err := wst.AppWorkspacesForInstance(inst.ID)
+		if err != nil {
+			s.log.Warn("read workspaces", "instance", inst.ID, "err", err)
+			continue
+		}
+		for _, ws := range rows {
+			if ws.Desired == proto.WorkspaceDesiredDeleted || !hasStorageMount(ws.Mounts) {
+				continue
+			}
+			m, reason, err := rules.refused(ws.NodeID, ws.Mounts)
+			if err != nil {
+				s.log.Warn("check a workspace's storage mounts", "workspace", ws.ID, "err", err)
+				continue
+			}
+			if reason != "" {
+				out = append(out, dto.AppUngrantedWorkspace{ID: ws.ID, Name: ws.Name, InstanceID: inst.ID, InstanceName: inst.Name,
+					Target: m.Target, Reason: reason})
+			}
+		}
 	}
 	return out
 }

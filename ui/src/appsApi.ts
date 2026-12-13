@@ -328,6 +328,21 @@ export interface AppImportResult {
   notice: { code: string; params: Record<string, string>; message: string } | null;
   /** For an unchanged file: the instances a restart would recreate, so a rebuilt image under the same tag runs. */
   restart_instances: AppImportInstance[];
+  /**
+   * After new storage mount grants: the app's workspaces mounting a path they
+   * no longer allow (a start of each is refused); absent when there are none.
+   */
+  ungranted_workspaces?: AppUngrantedWorkspace[];
+}
+
+/** A workspace whose storage mount target the app's grants no longer allow, and why (the server's reason code). */
+export interface AppUngrantedWorkspace {
+  id: string;
+  name: string;
+  instance_id: string;
+  instance_name: string;
+  target: string;
+  reason: string;
 }
 
 /** An instance an import recreated, and the ports of its node it was given. */

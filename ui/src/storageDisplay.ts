@@ -57,12 +57,15 @@ export function storageReasonParts(t: TFunction, code?: string): StorageReasonPa
 
 /**
  * A failed storage action as text: the server's error in the person's language,
- * and for a storage a deployment still uses, which deployments, by name.
+ * and for a storage still in use, what uses it by name, as the server lists
+ * them: deployments, app instances, workspaces and apps granted mounts on it.
  */
 export function storageErrorText(t: TFunction, error: unknown): string {
   const base = apiErrorText((key, options) => t(key, { ns: "common", ...options }), error);
   if (error instanceof APIError && error.code === "STORAGE_IN_USE") {
-    const names = referrerNames(error.params?.deployments);
+    const params = error.params ?? {};
+    const names = [params.deployments, params.app_instances, params.app_workspaces, params.app_storage_grants]
+      .map((list) => referrerNames(list)).filter((list) => list !== "").join(", ");
     if (names) return `${base} (${names})`;
   }
   return base;

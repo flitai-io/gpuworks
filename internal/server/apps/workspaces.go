@@ -234,7 +234,9 @@ func (s *Service) StopWorkspace(ctx context.Context, scope, id string) (dto.AppW
 }
 
 // StartWorkspace starts a workspace asked to stop (stopped, or still
-// stopping: the start takes over and its node gets there) or failed, with
+// stopping: the start takes over and its node gets there) or failed; a
+// storage mount the app's grants no longer allow refuses it
+// (WORKSPACE_MOUNT_REVOKED, kept as its failure). It starts with
 // the cards req asks for: the ones it asked for last when req names none
 // (preferring the very cards it held last), none with without_gpus. Busy
 // cards refuse it (WORKSPACE_CARDS_BUSY) unless it may wait. Every start
@@ -275,6 +277,9 @@ func (s *Service) StartWorkspace(ctx context.Context, scope, id string, req dto.
 	if reason := s.workspaceNodeReason(node); reason != "" {
 		return dto.AppWorkspace{}, workspaceNodeIneligible(node.Name, reason)
 	}
+	if err := s.checkStartMounts(wst, ws, true); err != nil {
+		return dto.AppWorkspace{}, err
+	}
 	ws, err = wst.StartAppWorkspace(approw.WorkspaceStart{ID: id, Cards: cards, WaitDeadline: deadline,
 		MaxCardsPerInstance: s.workspaceLimits().CardsPerInstance})
 	if err != nil {
@@ -292,6 +297,11 @@ func (s *Service) RestartWorkspace(ctx context.Context, scope, id string) (dto.A
 	}
 	if ws.Desired != proto.WorkspaceDesiredRunning || ws.State != proto.WorkspaceRunning {
 		return dto.AppWorkspace{}, workspaceStateConflict(ws, "restart")
+	}
+	// A restart is a start: a mount no longer allowed refuses it, and the
+	// workspace runs on as it is.
+	if err := s.checkStartMounts(wst, ws, false); err != nil {
+		return dto.AppWorkspace{}, err
 	}
 	held := make([]int, 0, len(ws.Held))
 	for _, c := range ws.Held {
@@ -380,6 +390,12 @@ func (s *Service) RecreateWorkspace(ctx context.Context, scope, id string, req d
 	app, spec, err := s.ofInstance(inst)
 	if err != nil {
 		return dto.AppWorkspace{}, err
+	}
+	if req.Mounts == nil {
+		// The mounts it keeps are checked as a start checks them.
+		if err := s.checkStartMounts(wst, ws, true); err != nil {
+			return dto.AppWorkspace{}, err
+		}
 	}
 	grants, err := wst.AppStorageMountGrants(app.Name)
 	if err != nil {

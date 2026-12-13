@@ -239,7 +239,8 @@ const (
 // are site-specific. Every part is checked before anything is written, and
 // the grants and the storage mounts of an imported app are written in one
 // transaction, so a refused storage grant leaves the permissions as they
-// were.
+// were. New storage mounts name the workspaces they no longer allow a
+// mount of (UngrantedWorkspaces).
 func (s *Service) SetGrants(ctx context.Context, name string, grants []string, mounts *[]dto.AppStorageMountGrant) (dto.AppImportResult, []dto.AppProblem, error) {
 	app, spec, err := s.installed(name)
 	if err != nil {
@@ -257,8 +258,12 @@ func (s *Service) SetGrants(ctx context.Context, name string, grants []string, m
 		rows = &checked
 	}
 	if app.Source != approw.SourceBuiltin {
-		return s.install(ctx, installRequest{compose: app.Compose, grants: grants, origin: app.Origin, repository: app.Repository,
+		out, problems, err := s.install(ctx, installRequest{compose: app.Compose, grants: grants, origin: app.Origin, repository: app.Repository,
 			byIndex: app.Origin == approw.OriginIndex, storageMounts: rows})
+		if err == nil && len(problems) == 0 && rows != nil {
+			out.UngrantedWorkspaces = s.ungrantedWorkspaces(app.Name)
+		}
+		return out, problems, err
 	}
 	asked, err := grantedRisky(spec, grants)
 	if err != nil {
@@ -283,7 +288,11 @@ func (s *Service) SetGrants(ctx context.Context, name string, grants []string, m
 		return dto.AppImportResult{}, nil, err
 	}
 	entry.UpdateAvailable = s.updateAvailable(app, s.availableIndexes(ctx))
-	return dto.AppImportResult{App: entry, RecreatedInstances: []dto.AppImportInstance{}, RestartInstances: []dto.AppImportInstance{}}, nil, nil
+	out := dto.AppImportResult{App: entry, RecreatedInstances: []dto.AppImportInstance{}, RestartInstances: []dto.AppImportInstance{}}
+	if rows != nil {
+		out.UngrantedWorkspaces = s.ungrantedWorkspaces(app.Name)
+	}
+	return out, nil, nil
 }
 
 // builtinGrantsFixed refuses changing a built-in app's risky grants.

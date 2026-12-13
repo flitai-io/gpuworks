@@ -20,6 +20,7 @@ var WorkspaceHTTPStatus = map[string]int{
 	ErrorWorkspaceNodeIneligible:            http.StatusConflict,
 	ErrorWorkspaceCardsBusy:                 http.StatusConflict,
 	ErrorWorkspaceMountInvalid:              http.StatusBadRequest,
+	ErrorWorkspaceMountRevoked:              http.StatusConflict,
 	ErrorWorkspacePortInvalid:               http.StatusBadRequest,
 	ErrorWorkspacePortNotFound:              http.StatusNotFound,
 	ErrorWorkspacePortProtocol:              http.StatusBadRequest,
@@ -81,8 +82,16 @@ const (
 	ErrorWorkspaceCardsBusy = "WORKSPACE_CARDS_BUSY"
 	// ErrorWorkspaceMountInvalid: mount {target} cannot be made
 	// ({reason}: kind, target, duplicate, path, outside, not_granted,
-	// read_only, storage, model).
+	// read_only, path_reserved, storage, model).
 	ErrorWorkspaceMountInvalid = "WORKSPACE_MOUNT_INVALID"
+	// ErrorWorkspaceMountRevoked: storage mount {target} (storage
+	// {storage_id}, {path}) of a workspace is no longer allowed, so it does
+	// not start ({reason}: not_granted - no grant of the app covers it any
+	// more; read_only - the grant is read-only now and the mount writes;
+	// path_reserved - it binds a path the platform keeps or a model
+	// directory). Kept as the workspace's failure; recreate it without the
+	// mount, or grant it again.
+	ErrorWorkspaceMountRevoked = "WORKSPACE_MOUNT_REVOKED"
 	// ErrorWorkspacePortInvalid: port {name} cannot be declared ({reason}:
 	// name, port, protocol, duplicate, limit).
 	ErrorWorkspacePortInvalid = "WORKSPACE_PORT_INVALID"
@@ -121,7 +130,9 @@ const (
 	// {reason}: required - no storage chosen; unknown_storage - storage
 	// {storage_id} does not exist; path_absolute - the prefix starts with
 	// /; path_outside - it climbs out of the storage (..); path_too_long -
-	// longer than {max} bytes; path_invalid - it holds a NUL. The response
+	// longer than {max} bytes; path_invalid - it holds a NUL;
+	// path_reserved - it lies in a path the platform keeps for itself (its
+	// metadata directory, a model directory). The response
 	// lists every field at fault under "problems". Reason capability (with
 	// {app}, no row) is an app that does not declare platform.workspaces.
 	ErrorAppStorageGrantInvalid = "APP_STORAGE_GRANT_INVALID"

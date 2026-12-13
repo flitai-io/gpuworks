@@ -195,7 +195,9 @@ func (s *Service) workspaceNode(inst approw.Instance, nodeUUID string, mounts []
 }
 
 // checkMountsOn refuses a node where a mount's storage is not ready or a
-// model's files are not readable. The instance's data is on its storage;
+// model's files are not readable, and a storage mount that binds a model
+// directory there or a directory holding one (WORKSPACE_MOUNT_INVALID,
+// path_reserved). The instance's data is on its storage;
 // a granted path on its own.
 func (s *Service) checkMountsOn(inst approw.Instance, node approw.Node, mounts []approw.WorkspaceMount) error {
 	ready := map[uint]bool{}
@@ -211,7 +213,24 @@ func (s *Service) checkMountsOn(inst approw.Instance, node approw.Node, mounts [
 		ready[id] = ok
 		return ok, nil
 	}
+	var rules *mountRules
 	for _, m := range mounts {
+		if m.Kind == approw.MountStorage {
+			if rules == nil {
+				wst, err := s.workspaceStore()
+				if err != nil {
+					return err
+				}
+				rules = newMountRules(wst, nil)
+			}
+			dirs, err := rules.modelDirs(m.StorageID, node.ID)
+			if err != nil {
+				return err
+			}
+			if reservedMount(m.SourcePath, dirs) {
+				return mountInvalid(m.Target, mountReserved)
+			}
+		}
 		switch m.Kind {
 		case approw.MountData, approw.MountStorage:
 			id := m.StorageID

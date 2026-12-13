@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // What a node is told about its workspaces (proto.AppWorkspace), how a
@@ -82,6 +83,17 @@ func (s *Service) desiredWorkspace(wst WorkspaceStore, ws approw.Workspace) (pro
 		// The instance is gone (it cannot be deleted while it has
 		// workspaces); nothing is mounted, the container stays as it is.
 		out.Desired = proto.WorkspaceDesiredStopped
+	}
+	if out.Desired == proto.WorkspaceDesiredRunning && ws.State == proto.WorkspacePending {
+		// A start, also one that waited for its cards while the app's
+		// grants changed: a storage mount no longer allowed fails it.
+		var refused *messages.ProductError
+		if err := s.checkStartMounts(wst, ws, false); errors.As(err, &refused) {
+			s.failWorkspace(wst, ws.ID, refused.Code(), refused.Error())
+			out.Desired = proto.WorkspaceDesiredStopped
+		} else if err != nil {
+			s.log.Warn("check a workspace's storage mounts", "workspace", ws.ID, "err", err)
+		}
 	}
 	for i, m := range ws.Mounts {
 		switch m.Kind {

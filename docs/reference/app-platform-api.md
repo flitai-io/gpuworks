@@ -353,9 +353,11 @@
 |---|---|---|
 | `data` | `source_path`、`target`、`read_only` | 实例数据目录（`${GPUWORKS_INSTANCE_DATA}` 那个目录）里的干净相对路径，`""` 表示整个目录；应用没有数据目录时拒绝 |
 | `model` | `model_id`、`target` | 平台模型，只读（`read_only` 被强制为 `true`）；模型的文件必须在工作空间的节点上可读（与任务的模型参数同一条规则），平台不触发下载；启动时不可读（包括创建后模型被删）的以 `WORKSPACE_MODEL_UNAVAILABLE` 失败 |
-| `storage` | `storage_id`、`source_path`、`target`、`read_only` | 平台存储里相对于存储根的干净相对路径，必须落在管理员为这个应用授予的某条[存储挂载授权](app-format.md#存储挂载授权)之内；那条授权是只读的，挂载就必须 `read_only: true`（否则 `reason` `read_only`） |
+| `storage` | `storage_id`、`source_path`、`target`、`read_only` | 平台存储里相对于存储根的干净相对路径，必须落在管理员为这个应用授予的某条[存储挂载授权](app-format.md#存储挂载授权)之内；那条授权是只读的，挂载就必须 `read_only: true`（否则 `reason` `read_only`）。不论授权怎么写，都不能是存储根、平台保留的路径（`.gpuworks/` 目录，其中有各应用的数据、暂存与回收区，以及模型目录旁以 `.gpuworks` 命名的隐藏目录），也不能是模型目录或含模型目录的目录（`reason` `path_reserved`）：模型按 `model` 挂载 |
 
-`target` 是容器内的绝对路径，干净、不是 `/`、不在 `/proc`、`/sys`、`/dev`、`/run/gpuworks-result` 之下、不重复。节点在挂载前解析符号链接，路径解析后必须仍在数据目录或存储之内，否则工作空间以 `APP_MOUNT_FAILED` 失败。不合规则回 400 `WORKSPACE_MOUNT_INVALID`（`target`、`reason`：`kind`、`target`、`duplicate`、`path`、`storage`、`model`、`not_granted`、`read_only`、`limit`）。
+`target` 是容器内的绝对路径，干净、不是 `/`、不在 `/proc`、`/sys`、`/dev`、`/run/gpuworks-result` 之下、不重复。节点在挂载前解析符号链接，路径解析后必须仍在数据目录或存储之内，否则工作空间以 `APP_MOUNT_FAILED` 失败。不合规则回 400 `WORKSPACE_MOUNT_INVALID`（`target`、`reason`：`kind`、`target`、`duplicate`、`path`、`storage`、`model`、`not_granted`、`read_only`、`path_reserved`、`limit`）。
+
+授权之后可能被管理员收窄或移除。`storage` 挂载在每次启动时按应用当时的授权与保留路径重新检查（启动、重启、保留原挂载的重建，以及等卡后轮到的启动）：不再被允许的，启动被拒绝，回 409 `WORKSPACE_MOUNT_REVOKED`（`target`、`storage_id`、`path`、`reason`：`not_granted`、`read_only`、`path_reserved`），工作空间保持停止并把它记作 `failure`（等卡后轮到的启动以 `failed` 结束）；正在运行的不受影响，直到下次启动。去掉这个挂载重建，或请管理员重新授权后再启动。
 
 ### 端口
 
@@ -599,6 +601,7 @@
 | `WORKSPACE_DEVICES_FAILED` | — | 卡无法授予 |
 | `WORKSPACE_EXITED` | — | 容器在要求运行时自己退出（`message` 里有退出码）；文件保留，可以再启动（平台不自动重启） |
 | `WORKSPACE_MODEL_UNAVAILABLE` | — | 挂载的平台模型在节点上不可读（不在、未就绪或目录不见了）：启动失败，不绑定不存在的路径；模型就绪后再启动 |
+| `WORKSPACE_MOUNT_REVOKED` | — | 某个 `storage` 挂载已不被应用的存储挂载授权允许（见[挂载](#挂载)）：启动被拒绝，工作空间保持停止；`message` 说明是哪个挂载、为什么 |
 | `WORKSPACE_REBIND_FAILED` | — | 换卡时提交停止的容器失败，容器保持原样 |
 | `WORKSPACE_PORTS_UNSUPPORTED` | — | 运行时不能发布端口 |
 | `APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_RUNTIME_UNSUPPORTED` | — | 拉镜像、挂载（含符号链接越界）、运行时不支持 |
@@ -617,6 +620,7 @@
 | `WORKSPACE_REQUEST_INVALID` | 400 | `field`、`reason` |
 | `WORKSPACE_IMAGE_INVALID` | 400 | `image` |
 | `WORKSPACE_MOUNT_INVALID` | 400 | `target`、`reason` |
+| `WORKSPACE_MOUNT_REVOKED` | 409 | `target`、`storage_id`、`path`、`reason` |
 | `WORKSPACE_PORT_INVALID` | 400 | `name`、`reason` |
 | `WORKSPACE_STATE_CONFLICT` | 409 | `id`、`state`、`action` |
 | `WORKSPACE_DISCARD_REQUIRED` | 400 | — |

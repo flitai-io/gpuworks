@@ -147,6 +147,25 @@ type AppImportResult struct {
 	// - so an image rebuilt under the same tag reaches them; [] otherwise
 	// (Assigned is always []).
 	RestartInstances []AppImportInstance `json:"restart_instances"`
+	// UngrantedWorkspaces are the app's workspaces with a storage mount
+	// the storage mount grants the request gave no longer allow (a narrower
+	// or removed grant): each keeps running if it runs, and a start of it
+	// is refused (WORKSPACE_MOUNT_REVOKED) until it is recreated without
+	// the mount or the grant is given again. Present only on a request that
+	// replaced the storage mount grants and only when there are any.
+	UngrantedWorkspaces []AppUngrantedWorkspace `json:"ungranted_workspaces,omitempty"`
+}
+
+// AppUngrantedWorkspace is a workspace whose storage mount Target the
+// app's storage mount grants no longer allow, and why (Reason:
+// not_granted, read_only or path_reserved, WORKSPACE_MOUNT_REVOKED's).
+type AppUngrantedWorkspace struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	InstanceID   string `json:"instance_id"`
+	InstanceName string `json:"instance_name"`
+	Target       string `json:"target"`
+	Reason       string `json:"reason"`
 }
 
 // AppImportNotice is a stable code with the values its text is built from

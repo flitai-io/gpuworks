@@ -353,9 +353,11 @@ Once created it starts at once (`desired: running`); when the cards cannot be cl
 |---|---|---|
 | `data` | `source_path`, `target`, `read_only` | A clean relative path in the instance's data directory (the one `${GPUWORKS_INSTANCE_DATA}` names), `""` for all of it; refused when the app has no data directory |
 | `model` | `model_id`, `target` | A platform model, read-only (`read_only` is forced to `true`); its files must be readable on the workspace's node (the job model parameters' rule), the platform starts no download; a start that finds them unreadable (also when the model went after the create) fails with `WORKSPACE_MODEL_UNAVAILABLE` |
-| `storage` | `storage_id`, `source_path`, `target`, `read_only` | A clean path relative to a platform storage's root, within one of the [storage mount grants](app-format.md#存储挂载授权) an administrator gave the app; a read-only grant requires `read_only: true` (else `reason` `read_only`) |
+| `storage` | `storage_id`, `source_path`, `target`, `read_only` | A clean path relative to a platform storage's root, within one of the [storage mount grants](app-format.md#存储挂载授权) an administrator gave the app; a read-only grant requires `read_only: true` (else `reason` `read_only`). Whatever the grants say, it cannot be the storage root, a path the platform keeps (the `.gpuworks/` directory, which holds every app's data, staging and trash, and the hidden directories named `.gpuworks` beside model directories), a model directory or a directory that holds one (`reason` `path_reserved`): models are mounted as `model` |
 
-`target` is an absolute container path: clean, not `/`, not below `/proc`, `/sys`, `/dev` or `/run/gpuworks-result`, not repeated. The node resolves symbolic links before mounting; a path that resolves outside the data directory or the storage fails the workspace with `APP_MOUNT_FAILED`. Broken rules answer 400 `WORKSPACE_MOUNT_INVALID` (`target`, `reason`: `kind`, `target`, `duplicate`, `path`, `storage`, `model`, `not_granted`, `read_only`, `limit`).
+`target` is an absolute container path: clean, not `/`, not below `/proc`, `/sys`, `/dev` or `/run/gpuworks-result`, not repeated. The node resolves symbolic links before mounting; a path that resolves outside the data directory or the storage fails the workspace with `APP_MOUNT_FAILED`. Broken rules answer 400 `WORKSPACE_MOUNT_INVALID` (`target`, `reason`: `kind`, `target`, `duplicate`, `path`, `storage`, `model`, `not_granted`, `read_only`, `path_reserved`, `limit`).
+
+An administrator may narrow or remove the grants afterwards. A `storage` mount is checked again against the app's grants as they are and the reserved paths at every start (a start, a restart, a recreate that keeps the mounts, and a start whose turn comes after waiting for cards): one no longer allowed refuses the start with 409 `WORKSPACE_MOUNT_REVOKED` (`target`, `storage_id`, `path`, `reason`: `not_granted`, `read_only`, `path_reserved`), and the workspace stays stopped with it as its `failure` (a start that waited for cards ends `failed`); a running one is not affected until its next start. Recreate it without the mount, or start it again once an administrator granted the path again.
 
 ### Ports
 
@@ -599,6 +601,7 @@ Failures the node reports (`failure.code`, `snapshot.failure.code`):
 | `WORKSPACE_DEVICES_FAILED` | — | The cards could not be granted |
 | `WORKSPACE_EXITED` | — | The container exited by itself while it was to run (`message` names the exit code); its files are kept, start it again (the platform does not restart it) |
 | `WORKSPACE_MODEL_UNAVAILABLE` | — | A platform model it mounts is not readable on the node (not there, not ready, or its directory gone): the start fails rather than bind a missing path; start again once the model is ready |
+| `WORKSPACE_MOUNT_REVOKED` | — | A `storage` mount is no longer allowed by the app's storage mount grants (see [Mounts](#挂载)): the start is refused and the workspace stays stopped; `message` names the mount and why |
 | `WORKSPACE_REBIND_FAILED` | — | Committing the stopped container to change its cards failed; the container stays as it was |
 | `WORKSPACE_PORTS_UNSUPPORTED` | — | The runtime cannot publish ports |
 | `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_RUNTIME_UNSUPPORTED` | — | The image pull, a mount (a symbolic link escaping included), an unsupported runtime |
@@ -617,6 +620,7 @@ Refused requests:
 | `WORKSPACE_REQUEST_INVALID` | 400 | `field`, `reason` |
 | `WORKSPACE_IMAGE_INVALID` | 400 | `image` |
 | `WORKSPACE_MOUNT_INVALID` | 400 | `target`, `reason` |
+| `WORKSPACE_MOUNT_REVOKED` | 409 | `target`, `storage_id`, `path`, `reason` |
 | `WORKSPACE_PORT_INVALID` | 400 | `name`, `reason` |
 | `WORKSPACE_STATE_CONFLICT` | 409 | `id`, `state`, `action` |
 | `WORKSPACE_DISCARD_REQUIRED` | 400 | — |
@@ -673,7 +677,7 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 
 <!-- translation-source-sha256: bfaa07841ec22ad6d1dcace9111dc42df09942f15dd310ad67bad8f346a503a1 ### Options for the create form -->
 
-<!-- translation-source-sha256: fea9d89f2b87ed38cb424b25a966ab172f375a2e2fd104ab8d5b3fe90b668a2d ### Mounts -->
+<!-- translation-source-sha256: 0efeb6eadf211264d69f847e810ee6fe1f69b815651c6d28d5b48813963b9b1f ### Mounts -->
 
 <!-- translation-source-sha256: df800df75d13fe04d0b9f31570dfd2516d6575d4122945f02bc026c5425c2061 ### Ports -->
 
@@ -699,6 +703,6 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 
 <!-- translation-source-sha256: cd69142449d27ea2ab162d2edff39532d55d269d16608f8b646297d2e2f4f1a7 ### Logs and Statistics -->
 
-<!-- translation-source-sha256: 8a6689142b23fe47c76d2d415d23ffd0bbb7cb66fce95ca4fb5f27d38d44b6a2 ### Codes -->
+<!-- translation-source-sha256: 91a24ed8459491f426127e8dcdea5dc651dc1b31c949f587b3a6f52698b1df71 ### Codes -->
 
 <!-- translation-source-sha256: 5955231a15e287c14065e6e576c4826244996c48aaa6842069bd6a8c9dd8e085 ### Not in This Version -->

@@ -34,6 +34,27 @@ func StagingRelPath(controlPlaneID, rel string) string {
 	return path.Join(StorageMetaDir, StorageIncomingDir, controlPlaneID, rel)
 }
 
+// StorageRelReserved reports whether clean, a storage-relative path in
+// CleanStorageRel's form, is or holds what the platform keeps for itself on
+// a storage, which a granted workspace mount may never bind whatever its
+// grant says: the storage root (it holds StorageMetaDir), and any path with
+// a component the platform names - StorageMetaDir itself (the apps' data,
+// staging, trash, heartbeats) and the hidden names its agents work in
+// beside model directories (".gpuworks-...", ".<name>.gpuworks-sync-...").
+// Model directories are reserved as well, but only the server knows where
+// they are.
+func StorageRelReserved(clean string) bool {
+	if clean == "" {
+		return true
+	}
+	for _, part := range strings.Split(clean, "/") {
+		if strings.HasPrefix(part, ".") && strings.Contains(part, StorageMetaDir) {
+			return true
+		}
+	}
+	return false
+}
+
 // JoinWithin joins a relative path onto root and refuses anything that would
 // land outside it. rel must name something below root: an empty path, ".", an
 // absolute path and any path that climbs out through ".." are errors, so the

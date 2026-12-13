@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -253,8 +254,10 @@ type mountScope struct {
 
 // workspaceMounts checks the mounts against what the caller may reach. A
 // model mount is read-only whatever the request says, and so is a storage
-// mount under a read-only grant only. Where each is readable on the node is
-// checked when the node is known (checkMountsOn).
+// mount under a read-only grant only; a storage mount never binds a path
+// the platform keeps (workspace_mount_rules.go). Where each is readable on
+// the node, and the node's model directories, are checked when the node is
+// known (checkMountsOn).
 func workspaceMounts(mounts []dto.AppWorkspaceMount, scope mountScope) ([]approw.WorkspaceMount, error) {
 	if len(mounts) > approw.MaxWorkspaceMounts {
 		return nil, mountInvalid("", "limit")
@@ -296,12 +299,17 @@ func workspaceMounts(mounts []dto.AppWorkspaceMount, scope mountScope) ([]approw
 			if m.StorageID == 0 || m.ModelID != 0 {
 				return nil, mountInvalid(m.Target, "kind")
 			}
+			if proto.StorageRelReserved(rel) {
+				// Whatever the grant: the model directories are checked
+				// where the node is known (checkMountsOn).
+				return nil, mountInvalid(m.Target, mountReserved)
+			}
 			grant, ok := grantFor(scope.grants, m.StorageID, rel)
 			if !ok {
-				return nil, mountInvalid(m.Target, "not_granted")
+				return nil, mountInvalid(m.Target, mountNotGranted)
 			}
 			if grant.ReadOnly && !m.ReadOnly {
-				return nil, mountInvalid(m.Target, "read_only")
+				return nil, mountInvalid(m.Target, mountReadOnly)
 			}
 			row.StorageID, row.SourcePath = m.StorageID, rel
 		default:

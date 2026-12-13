@@ -90,6 +90,26 @@ test("a success that recreated instances lists them like an import does", async 
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
 });
 
+test("grants that no longer allow existing workspaces' mounts name each one, its mount and why, as the server lists them", async () => {
+  serve(() => ok(result({ ungranted_workspaces: [
+    { id: "ws-000000000001", name: "lab", instance_id: "app-000000000001", instance_name: "bench", target: "/datasets", reason: "read_only" },
+    { id: "ws-000000000002", name: "home", instance_id: "app-000000000001", instance_name: "bench", target: "/home", reason: "not_granted" },
+  ] })));
+  const { user, dialog } = await openGrants();
+  await user.click(within(dialog).getByRole("button", { name: a.grants.save }));
+  assert.ok(await within(dialog).findByText(fill(a.grants.ungranted_other, { count: 2 })));
+  assert.ok(within(dialog).getByText(a.grants.ungrantedHint));
+  const items = within(within(dialog).getByRole("list", { name: a.grants.ungrantedList })).getAllByRole("listitem").map((item) => item.textContent);
+  assert.deepEqual(items, [
+    fill(a.grants.ungrantedItem, { name: "lab", instance: "bench", target: "/datasets", reason: a.grants.ungrantedReason.read_only }),
+    fill(a.grants.ungrantedItem, { name: "home", instance: "bench", target: "/home", reason: a.grants.ungrantedReason.not_granted }),
+  ]);
+  // Nothing else happened: no instance list, and Done closes.
+  assert.equal(within(dialog).queryByRole("list", { name: a.import.recreatedList }), null);
+  await user.click(within(dialog).getByRole("button", { name: a.import.done }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+});
+
 test("nothing changed: the unchanged notice is shown", async () => {
   serve(() => ok(result({ notice: { code: "APP_IMPORT_UNCHANGED", params: { app: "evalscope", instances: "0" }, message: "unchanged" } })));
   const { user, dialog } = await openGrants();

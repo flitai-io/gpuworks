@@ -189,6 +189,22 @@ test("deleting asks first; a storage a deployment uses is refused with the deplo
   assert.deepEqual(calls.deleteStorage, [[2]]);
 });
 
+test("a storage the apps use is refused with their instances, workspaces and granted apps named", async () => {
+  stubApi();
+  const { user } = renderPage();
+  const archive = await rowOf("model-archive");
+  api.deleteStorage = (async () => {
+    throw new APIError("STORAGE_IN_USE", { deployments: [], deployment_count: 0, instances: [], instance_count: 0,
+      app_instances: [{ id: "app-000000000001", name: "notes" }], app_instance_count: 1,
+      app_workspaces: [{ id: "ws-000000000001", name: "lab" }], app_workspace_count: 1,
+      app_storage_grants: [{ id: "workspaces", name: "workspaces" }], app_storage_grant_count: 1 }, "storage in use", 409);
+  }) as never;
+  await user.click(within(archive).getByRole("button", { name: s.actions.delete }));
+  await confirm(user, s.actions.delete);
+  assert.ok(await screen.findByText(s.actions.failed));
+  assert.ok(screen.getByText(new RegExp(`${locale.common.apiError.STORAGE_IN_USE.slice(0, 30)}.*notes, lab, workspaces`)));
+});
+
 test("deleting an unused storage succeeds and the list is reloaded", async () => {
   const calls = stubApi();
   const { user } = renderPage();

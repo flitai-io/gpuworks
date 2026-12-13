@@ -28,15 +28,23 @@ var (
 )
 
 // StorageUserIDs lists what keeps a storage from being removed or changed:
-// the deployments and the live instances. A refusal names them with
-// STORAGE_IN_USE (storageInUse, Store.StorageInUse).
+// the deployments and the live instances, and what keeps it from being
+// removed only: the app instances keeping their data on it, the
+// workspaces mounting it and the apps granted storage mounts on it
+// (storageAppUsers). A refusal names them with STORAGE_IN_USE
+// (storageInUse, Store.StorageInUse).
 type StorageUserIDs struct {
-	DeploymentIDs []uint
-	InstanceUUIDs []string
+	DeploymentIDs   []uint
+	InstanceUUIDs   []string
+	AppInstanceIDs  []string
+	AppWorkspaceIDs []string
+	GrantedApps     []string
 }
 
 // Any reports whether there are users.
-func (u StorageUserIDs) Any() bool { return len(u.DeploymentIDs) > 0 || len(u.InstanceUUIDs) > 0 }
+func (u StorageUserIDs) Any() bool {
+	return len(u.DeploymentIDs) > 0 || len(u.InstanceUUIDs) > 0 || len(u.AppInstanceIDs) > 0 || len(u.AppWorkspaceIDs) > 0 || len(u.GrantedApps) > 0
+}
 
 // ListStorages returns every storage, the default first.
 func (s *Store) ListStorages() ([]Storage, error) {
@@ -473,8 +481,9 @@ func normalizeExport(export string) string {
 }
 
 // checkStorageIdle refuses a change while live instances read the storage's
-// model files and, when bound is set, while deployments read from it or are
-// limited to it by a storage node requirement.
+// model files and, when bound is set (a deletion), while deployments read
+// from it or are limited to it by a storage node requirement, or apps use
+// it (storageAppUsers).
 func checkStorageIdle(tx *gorm.DB, storageID uint, bound bool) error {
 	if err := checkNoCacheDeletion(tx.Where("storage_id = ?", storageID)); err != nil {
 		return err
@@ -487,6 +496,9 @@ func checkStorageIdle(tx *gorm.DB, storageID uint, bound bool) error {
 	inUse.InstanceUUIDs = uuids
 	if bound {
 		if inUse.DeploymentIDs, err = deploymentsUsingStorage(tx, storageID, deps); err != nil {
+			return err
+		}
+		if err := storageAppUsers(tx, storageID, &inUse); err != nil {
 			return err
 		}
 	}

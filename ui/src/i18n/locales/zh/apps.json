@@ -569,16 +569,26 @@
   "grants": {
     "title": "修改 {{app}} 的授权",
     "description": "平台会把存着的文件连同你勾选的权限再导入一次，运行方式有变化的实例会被重建。",
-    "descriptionFixed": "授予应用的工作空间可挂载的存储路径，只影响之后创建的工作空间。",
+    "descriptionFixed": "授予工作空间可挂载的存储路径，每次启动都按它检查挂载。",
     "fixed": "这些权限是平台授予这个内置应用的，不能在这里修改。",
     "none": "这个应用没有需要授权的权限。",
     "save": "保存授权",
     "saved": "已保存 {{app}} 的授权",
-    "failed": "无法修改授权"
+    "failed": "无法修改授权",
+    "ungranted_one": "有 {{count}} 个已有工作空间挂载了这些存储授权不再允许的路径",
+    "ungranted_other": "有 {{count}} 个已有工作空间挂载了这些存储授权不再允许的路径",
+    "ungrantedHint": "正在运行的会继续运行；在去掉该挂载重建、或重新授予该路径之前，它们不能再次启动。",
+    "ungrantedList": "受影响的工作空间",
+    "ungrantedItem": "{{name}}（实例 {{instance}}）：{{target}}，{{reason}}",
+    "ungrantedReason": {
+      "not_granted": "已不再授权",
+      "read_only": "现在只授权只读，但挂载为可写",
+      "path_reserved": "是平台保留的路径"
+    }
   },
   "storageMounts": {
     "title": "工作区可挂载的存储路径",
-    "hint": "工作区除自己的数据与平台模型外，只能挂载这些路径。路径留空即整个存储。",
+    "hint": "工作区除自己的数据与模型外只能挂载这些路径。留空即整个存储（平台保留的除外）。",
     "none": "未授予任何存储路径。",
     "loading": "正在读取存储",
     "loadFailed": "无法读取存储列表",
@@ -597,6 +607,7 @@
       "path_outside": "第 {{row}} 条存储挂载的路径用 .. 跳出了存储，请填存储内的路径。",
       "path_too_long": "第 {{row}} 条存储挂载的路径超过 {{max}} 字节。",
       "path_invalid": "第 {{row}} 条存储挂载的路径含有路径里不能有的字符。",
+      "path_reserved": "第 {{row}} 条存储挂载的路径位于平台在存储上保留的部分（.gpuworks 目录或模型目录）。请选它旁边的路径；模型请按模型挂载。",
       "capability": "应用 {{app}} 没有声明 platform.workspaces，不能授予存储挂载。"
     },
     "refused": "存储路径没有保存",

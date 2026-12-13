@@ -217,6 +217,8 @@ func TestStorageMountGrantRefusalsOnTheWire(t *testing.T) {
 			refusal(`{"field":"path_prefix","max":512,"reason":"path_too_long","row":1}`, "storage mount 1: the path prefix is longer than 512 bytes")},
 		{"path_invalid", `{"storage_id":` + id + `,"path_prefix":"a\u0000b"}`,
 			refusal(`{"field":"path_prefix","reason":"path_invalid","row":1}`, "storage mount 1: the path prefix holds a character a path cannot (NUL)")},
+		{"path_reserved", `{"storage_id":` + id + `,"path_prefix":".gpuworks/apps/other"}`,
+			refusal(`{"field":"path_prefix","reason":"path_reserved","row":1}`, "storage mount 1: the path prefix lies in a path the platform keeps for itself (its .gpuworks directory, a model directory)")},
 	}
 	for _, c := range cases {
 		t.Run(c.reason, func(t *testing.T) {

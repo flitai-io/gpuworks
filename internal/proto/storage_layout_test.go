@@ -38,3 +38,17 @@ func TestJoinWithin(t *testing.T) {
 		t.Error("an empty root was accepted")
 	}
 }
+
+func TestStorageRelReserved(t *testing.T) {
+	for _, rel := range []string{"", ".gpuworks", ".gpuworks/apps/other/inst", ".gpuworks/incoming/cp/x", "shared/.gpuworks",
+		".gpuworks-evictions", "Qwen/.Qwen3.gpuworks-sync-123", "x/.gpuworks-copy-ab.lock"} {
+		if !StorageRelReserved(rel) {
+			t.Errorf("StorageRelReserved(%q) = false", rel)
+		}
+	}
+	for _, rel := range []string{"datasets", "home/alice", "gpuworks", "files/.cache", "a/gpuworks.gpuworks", ".config"} {
+		if StorageRelReserved(rel) {
+			t.Errorf("StorageRelReserved(%q) = true", rel)
+		}
+	}
+}

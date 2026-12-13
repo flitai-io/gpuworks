@@ -74,6 +74,12 @@ func TestAppImportResultAndProblemWire(t *testing.T) {
 		`"version":"0.3.0","origin":"import","repository":"","versions_kept":2,"update_available":null,`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1,`+
 		`"recreated_instances":[{"id":"app-0123456789ab","name":"a","assigned":["endpoint_port"]}],"notice":null,"restart_instances":[]}`)
+	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported","capabilities":[],`+
+		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"storage_mounts":[],"grants_editable":false,"storage_mounts_editable":true,"instances":1,"removable":true,`+
+		`"version":"0.3.0","origin":"import","repository":"","versions_kept":2,"update_available":null,`+
+		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":0,`+
+		`"recreated_instances":[],"notice":null,"restart_instances":[],`+
+		`"ungranted_workspaces":[{"id":"ws-0123456789ab","name":"lab","instance_id":"app-0123456789ab","instance_name":"a","target":"/datasets","reason":"not_granted"}]}`)
 	appWire[AppImportNotice](t, `{"code":"APP_IMPORT_UNCHANGED","params":{"app":"a","instances":"1"},"message":"the file of app a is the one installed"}`)
 	appWire[AppInstanceLack](t, `{"id":"app-0123456789ab","name":"a","lacks":["storage"]}`)
 }

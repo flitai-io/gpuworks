@@ -107,6 +107,10 @@ type WorkspaceStore interface {
 	// mount; SetAppStorageMountGrants replaces them.
 	AppStorageMountGrants(app string) ([]approw.StorageMountGrant, error)
 	SetAppStorageMountGrants(app string, grants []approw.StorageMountGrant) error
+	// AppStorageModelDirs are the model directories on a storage, relative
+	// to its root, as node nodeID sees them (0: the shared storage's own
+	// only): no storage mount may bind one or a directory holding one.
+	AppStorageModelDirs(storageID, nodeID uint) ([]string, error)
 	// RegisterWorkspaceImage lists image in the image catalog as one of
 	// app's workspace images (purpose workspace), unless the catalog
 	// already lists it.

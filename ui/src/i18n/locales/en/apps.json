@@ -569,16 +569,26 @@
   "grants": {
     "title": "Change the permissions of {{app}}",
     "description": "The stored file is imported again with the permissions you tick. Instances whose way of running changes are recreated.",
-    "descriptionFixed": "Grant the storage paths this app's workspaces may mount; only workspaces created afterwards use them.",
+    "descriptionFixed": "Grant the storage paths this app's workspaces may mount. Every start of a workspace checks its storage mounts against them.",
     "fixed": "The platform granted these permissions to this built-in app; they cannot be changed here.",
     "none": "This app asks for no permission that needs granting.",
     "save": "Save permissions",
     "saved": "Permissions of {{app}} saved",
-    "failed": "Could not change the permissions"
+    "failed": "Could not change the permissions",
+    "ungranted_one": "{{count}} existing workspace mounts a path these storage grants no longer allow",
+    "ungranted_other": "{{count}} existing workspaces mount paths these storage grants no longer allow",
+    "ungrantedHint": "A running one runs on; it will not start again until it is recreated without the mount or the path is granted again.",
+    "ungrantedList": "Workspaces affected",
+    "ungrantedItem": "{{name}} (instance {{instance}}): {{target}}, {{reason}}",
+    "ungrantedReason": {
+      "not_granted": "no longer granted",
+      "read_only": "granted read-only now, mounted writable",
+      "path_reserved": "a path the platform keeps"
+    }
   },
   "storageMounts": {
     "title": "Storage paths workspaces may mount",
-    "hint": "Besides its own data and platform models, the app's workspaces mount only within these paths. An empty path is the whole storage.",
+    "hint": "Besides its own data and platform models, the app's workspaces mount only within these paths. An empty path is the whole storage, less what the platform keeps (.gpuworks and model directories).",
     "none": "No storage path is granted.",
     "loading": "Loading storages",
     "loadFailed": "Could not read the storages",
@@ -597,6 +607,7 @@
       "path_outside": "The path of storage mount {{row}} leaves the storage (..). Use a path inside it.",
       "path_too_long": "The path of storage mount {{row}} is longer than {{max}} bytes.",
       "path_invalid": "The path of storage mount {{row}} holds a character a path cannot.",
+      "path_reserved": "The path of storage mount {{row}} lies in what the platform keeps on the storage (its .gpuworks directory, a model directory). Choose a path beside it; models are mounted as models.",
       "capability": "App {{app}} does not declare platform.workspaces, so it cannot be granted storage mounts."
     },
     "refused": "Storage paths not saved",

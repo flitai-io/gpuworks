@@ -375,6 +375,7 @@
     "APP_SPEC_UNRESOLVED": "应用文件无法转换为节点要运行的内容。请导入修正后的文件。",
     "APP_JOB_NODE_INELIGIBLE": "任务执行的某个节点已不能执行它。",
     "APP_JOB_MODEL_NOT_FOUND": "任务执行要用的某个模型已不存在。",
-    "APP_JOB_MODEL_NOT_PRESENT": "任务执行的某个节点读不到它要用的模型。请先把模型下载或复制到那里。"
+    "APP_JOB_MODEL_NOT_PRESENT": "任务执行的某个节点读不到它要用的模型。请先把模型下载或复制到那里。",
+    "WORKSPACE_MOUNT_REVOKED": "有存储挂载已不在应用的授权内，没有启动。去掉该挂载重建，或重新授权。"
   }
 }

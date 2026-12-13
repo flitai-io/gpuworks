@@ -246,8 +246,12 @@ func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.App
 	}
 	out, problems, err := s.install(ctx, installRequest{compose: req.Compose, grants: req.Grants, origin: approw.OriginImport,
 		force: req.Force, instance: req.Instance, actor: req.Actor, storageMounts: rows})
-	if err != nil || len(problems) > 0 || rows == nil || req.Instance == "" {
+	if err != nil || len(problems) > 0 || rows == nil {
 		return out, problems, err
+	}
+	if req.Instance == "" {
+		out.UngrantedWorkspaces = s.ungrantedWorkspaces(out.App.Name)
+		return out, problems, nil
 	}
 	// Moving one instance changes none of the app's grants; storage mounts
 	// given with it are the app's and are written after it.
@@ -256,6 +260,7 @@ func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.App
 		return dto.AppImportResult{}, nil, err
 	}
 	out.App.StorageMounts = mounts
+	out.UngrantedWorkspaces = s.ungrantedWorkspaces(out.App.Name)
 	return out, problems, nil
 }
 

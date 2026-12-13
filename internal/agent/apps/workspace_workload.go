@@ -113,10 +113,11 @@ func grantEnvKeys(ws runtime.WorkloadSpec, spec proto.AppWorkspace) []string {
 // workspaceMounts turns the body's mounts into bind mounts. A directory of
 // the app's data (proto.AppDataRel) is resolved as an instance's are
 // (created when missing, never outside the app's data); any other storage
-// directory is one the administrator granted: it must exist, be a
+// directory is one the administrator granted: not the storage root nor a
+// path the platform keeps (proto.StorageRelReserved), it must exist, be a
 // directory, and its path below the storage root must not pass through a
-// symbolic link, so the directory bound is the one the server checked
-// against the grant. Models are bound read-only, as for job runs.
+// symbolic link (".." is refused before), so the directory bound is the
+// one the server checked against the grant. Models are bound read-only, as for job runs.
 func (m *Manager) workspaceMounts(spec proto.AppWorkspace, driver runtime.Driver) ([]runtime.Mount, error) {
 	var data, granted []proto.AppMount
 	for _, mount := range spec.Mounts {
@@ -175,6 +176,13 @@ func (m *Manager) grantedDir(mount proto.AppMount) (string, error) {
 	clean, err := proto.CleanStorageRel(mount.Rel)
 	if err != nil {
 		return "", err
+	}
+	if proto.StorageRelReserved(clean) {
+		// The storage root, the platform's metadata directory (other apps'
+		// data among it) and the names it works in beside model
+		// directories: the server never grants them, and the node does not
+		// bind them whatever it is told.
+		return "", fmt.Errorf("storage %d path %q is kept by the platform and is not mounted", mount.StorageID, mount.Rel)
 	}
 	if m.cfg.StorageRoot == nil {
 		return "", errors.New("storages are not available on this agent")

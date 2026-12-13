@@ -104,6 +104,9 @@ var storedFailures = map[string]storedFailure{
 	proto.ErrorWorkspaceNodeLost:                   {workspace: true},
 	proto.ErrorWorkspaceWaitTimeout:                {workspace: true},
 	proto.ErrorWorkspaceLifetime:                   {workspace: true},
+	// The server's refusal of a start whose storage mount the app's grants
+	// no longer allow (checkStartMounts), kept as the failure.
+	messages.ErrorWorkspaceMountRevoked: {workspace: true},
 }
 
 // notFailures are codes the agent's apps code names that are never stored
