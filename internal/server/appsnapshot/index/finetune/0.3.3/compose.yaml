@@ -9,6 +9,13 @@ x-gpuworks:
   description:
     en: "Fine-tune open models on your own data: upload and check a dataset (format, token counts, which tokens are trained on), pick a template (LoRA, QLoRA, full fine-tune, DPO, embedding; ms-swift 4.6.1), start a job on idle GPUs, watch its progress and loss curves, keep checkpoints, cancel safely and continue later, then register the merged weights as a platform model and deploy it. NVIDIA GPUs; one node (several cards), several nodes experimental."
     zh: "用自己的数据微调开源模型：上传并检查数据集（格式、token 数、哪些 token 参与训练），选择模板（LoRA、QLoRA、全参数、DPO、向量模型；ms-swift 4.6.1），在空闲 GPU 上启动任务，查看进度与损失曲线，保留检查点，安全取消并稍后继续，再把合并后的权重注册为平台模型并部署。支持 NVIDIA GPU；单节点（多卡），多节点为实验性。"
+  # The copies of both images in the mainland and quay.io mirrors; the
+  # platform uses, for each image, the ones with its repository and tag.
+  image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune:0.3.3
+    - quay.io/gpuworks/app-finetune:0.3.3
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune-trainer:0.3.3
+    - quay.io/gpuworks/app-finetune-trainer:0.3.3
   data:
     prefer: shared
     allow_local: true

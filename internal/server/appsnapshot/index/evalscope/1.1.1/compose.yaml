@@ -1,7 +1,7 @@
 # EvalScope model evaluation: upstream EvalScope with our patches and Eval
 # Studio (evalscope/README.md). The image is built by build.sh in this
-# directory; image_sources stays empty until the image is published to the
-# mainland mirrors.
+# directory; image_sources lists its copies in the mainland and quay.io
+# mirrors.
 #
 # Off the platform `docker compose up` runs the same container with the
 # defaults below: http://127.0.0.1:9000/, data in ./data, no gateway (enter an
@@ -18,7 +18,10 @@ x-gpuworks:
   description:
     en: "Evaluate deployed or external models on benchmarks, your own datasets and LLM judges, with a guided web interface (Eval Studio) and EvalScope's classic one."
     zh: "用内置基准、自己的数据集与 LLM 裁判评测已部署或外部的模型：新手向导式的 Eval Studio 界面，也保留 EvalScope 原版界面。"
-  image_sources: []
+  # The image's copies in the mainland and quay.io mirrors.
+  image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-evalscope:1.14.0-r9
+    - quay.io/gpuworks/app-evalscope:1.14.0-r9
   data:
     prefer: shared
     allow_local: true

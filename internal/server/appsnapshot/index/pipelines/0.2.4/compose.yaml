@@ -9,6 +9,10 @@ x-gpuworks:
   description:
     en: "Chain acceptance tests, fine-tuning, model registration, deployment, evaluation, benchmarking and other apps' APIs into pipelines: acceptance gates, parameters, conditions, retries of transient errors, timeouts, human approvals, timed waits, and cron schedules in a time zone with an overlap policy. Steps call other apps through the platform and the platform's deployments and benchmarks; runs survive restarts without starting anything twice. Edit pipelines in a form or as YAML, start from shipped templates, follow runs on a live graph. Administrators only."
     zh: "把验收测试、微调、模型登记、部署、评测、压测以及其他应用的 API 串成流水线：验收门禁、参数、条件、暂时性错误的重试、超时、人工审批、定时等待，以及按时区的 cron 定时与重叠策略。步骤经平台调用其他应用，并使用平台的部署与压测；运行在重启后继续，不会重复启动任何东西。可以在表单或 YAML 中编辑流水线、从内置模板开始，并在实时的依赖图上跟踪运行。仅限管理员。"
+  # The image's copies in the mainland and quay.io mirrors.
+  image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-pipelines:0.2.4
+    - quay.io/gpuworks/app-pipelines:0.2.4
   data:
     prefer: shared
     allow_local: true
