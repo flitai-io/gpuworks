@@ -145,12 +145,12 @@ func TestGuardChecksAtRegistrationOnlyAfterAnAnnouncedChange(t *testing.T) {
 
 // The chat input check follows an edit of the model's declared modalities on
 // the next request, and a change written without announcing one within
-// modalityMaxAge.
+// modelFactMaxAge.
 func TestChatInputFollowsModelModalityEdits(t *testing.T) {
 	p, key, closeUpstream := newProxyE2E(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, `{"choices":[]}`) }))
 	defer closeUpstream()
 	now := time.Now()
-	p.modalities.now = func() time.Time { return now }
+	p.facts.now = func() time.Time { return now }
 	var model store.Model
 	if err := storeOf(p.store).DB().Where("source_id = ?", "org/omni").First(&model).Error; err != nil {
 		t.Fatal(err)
@@ -184,7 +184,7 @@ func TestChatInputFollowsModelModalityEdits(t *testing.T) {
 	if code := send(); code != http.StatusBadRequest {
 		t.Fatalf("unannounced write within the max age: %d, want the cached 400", code)
 	}
-	now = now.Add(modalityMaxAge)
+	now = now.Add(modelFactMaxAge)
 	if code := send(); code != http.StatusOK {
 		t.Fatalf("unannounced write after the max age: %d, want 200", code)
 	}

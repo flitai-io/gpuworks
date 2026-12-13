@@ -21,8 +21,8 @@ func (p *Proxy) validateChatInput(r *http.Request, deploymentID uint) error {
 	if err != nil {
 		return err
 	}
-	supported, err := p.modalities.forModel(modelID)
-	if err != nil || len(supported) == 0 {
+	fact, err := p.facts.forModel(modelID)
+	if err != nil || len(fact.supported) == 0 {
 		return err
 	}
 	if r.GetBody == nil {
@@ -34,10 +34,10 @@ func (p *Proxy) validateChatInput(r *http.Request, deploymentID uint) error {
 	}
 	defer body.Close()
 	return scanChatInput(bufio.NewReader(body), nil, func(modality string) error {
-		if slices.Contains(supported, modality) {
+		if slices.Contains(fact.supported, modality) {
 			return nil
 		}
-		return refuse(ErrorModalityUnsupported, map[string]any{"modality": modality, "supported": strings.Join(supported, ", ")})
+		return refuse(ErrorModalityUnsupported, map[string]any{"modality": modality, "supported": strings.Join(fact.supported, ", ")})
 	})
 }
 
