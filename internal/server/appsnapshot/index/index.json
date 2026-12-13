@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-12T14:17:20Z",
+  "generated_at": "2026-12-13T00:11:08Z",
   "apps": [
     {
       "name": "acceptance",
@@ -153,18 +153,18 @@
       },
       "versions": [
         {
-          "version": "0.2.1",
+          "version": "0.2.2",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "pipelines/0.2.1/compose.yaml",
-            "sha256": "6d164c2ede92b87b703e44b2a4ee0108563e737cd7aaaf1072cf29922bdda07b"
+            "path": "pipelines/0.2.2/compose.yaml",
+            "sha256": "c8258382c14115579ded995f16b250d9bbf3168eee15ac21a897569bb5659fc5"
           },
           "images": [
             {
-              "ref": "gpuworks/app-pipelines:0.2.1",
+              "ref": "gpuworks/app-pipelines:0.2.2",
               "sources": []
             }
           ],
@@ -179,10 +179,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "0.2.1: a parameter can be of type model (a platform model's ID, offered from the platform's models in the run form); the template \"Fine-tune → register → deploy → benchmark → stop the deployment\" asks for its base model as a platform model, so training reads the weights from the platform instead of downloading them from ModelScope. 0.2.0: acceptance.suite starts suites in the acceptance app (a preset or a list of tests, on chosen nodes) and is a gate: a suite that did not pass fails the step (allow_warn decides about warnings); canceling the step cancels the suite. Fine-tuning jobs and suites are started with an idempotency key, so a restart never starts one twice; jobs can be started on chosen cards (gpu_indexes). platform_deploy can choose the card on a node (gpu_indexes) and pass extra engine arguments, and deletes the deployment it created when it fails, times out or is canceled (keep_on_failure stops and keeps it). A scheduled run queued behind an active one survives a restart. wait_until takes +\u003cduration\u003e; a failed step keeps the outputs it reported; canceling a run also cancels jobs it started without waiting. New step kind evalscope.evaluate: evaluates a model on the platform gateway or an evalscope endpoint with a suite or benchmarks through the evalscope app, idempotently, with an optional min_score gate. New template: acceptance → fine-tune → register → deploy → benchmark. 0.1.0: first version.",
-            "zh": "0.2.1：参数可以是 model 类型（平台模型的 ID，运行表单从平台的模型中选择）；模板「微调 → 登记 → 部署 → 压测 → 停止部署」要求以平台模型给出基础模型，训练从平台读取权重，不再从 ModelScope 下载。0.2.0：acceptance.suite 可在验收应用中启动套件（预设或一组测试，可指定节点），并作为门禁：套件未通过则步骤失败（allow_warn 决定警告是否算通过）；取消步骤会取消套件。微调任务与验收套件带幂等键启动，重启后不会重复启动；微调任务可指定显卡（gpu_indexes）。platform_deploy 可指定节点上的卡（gpu_indexes）并传额外引擎参数；部署失败、超时或被取消时删除本步骤创建的部署（keep_on_failure 为 true 时停止并保留）。排队等待的定时运行在重启后保留。wait_until 支持 +\u003c时长\u003e；失败的步骤保留其报告的输出；取消运行时也会取消未等待结束的训练任务。新增步骤类型 evalscope.evaluate：经 evalscope 应用以套件或基准评测平台网关上的模型或 evalscope 端点，幂等启动，可用 min_score 作为门禁。新模板：验收 → 微调 → 登记 → 部署 → 压测。0.1.0：首个版本。"
+            "en": "0.2.2: every shipped template that fine-tunes (\"Fine-tune → register → deploy → benchmark → stop the deployment\", \"Acceptance → fine-tune → register → deploy → benchmark\", \"Rollout with approval\", \"Nightly fine-tuning\", \"Checkpoint and pause on time, continue the next day\") asks for its base model as a required platform model (base_model, given to each training step as platform_model) and for the dataset path, so no training job downloads the weights from ModelScope; the nightly template's scheduled run needs base_model set as its default before the schedule is turned on. Every template that deploys takes the inference image (empty: chosen by the platform) and dtype (auto, float16 or bfloat16; default auto) as optional parameters. A benchmark step's console link points at the console's evaluation page (/evaluations/\u003cid\u003e). 0.2.1: a parameter can be of type model (a platform model's ID, offered from the platform's models in the run form); the template \"Fine-tune → register → deploy → benchmark → stop the deployment\" asks for its base model as a platform model, so training reads the weights from the platform instead of downloading them from ModelScope. 0.2.0: acceptance.suite starts suites in the acceptance app (a preset or a list of tests, on chosen nodes) and is a gate: a suite that did not pass fails the step (allow_warn decides about warnings); canceling the step cancels the suite. Fine-tuning jobs and suites are started with an idempotency key, so a restart never starts one twice; jobs can be started on chosen cards (gpu_indexes). platform_deploy can choose the card on a node (gpu_indexes) and pass extra engine arguments, and deletes the deployment it created when it fails, times out or is canceled (keep_on_failure stops and keeps it). A scheduled run queued behind an active one survives a restart. wait_until takes +\u003cduration\u003e; a failed step keeps the outputs it reported; canceling a run also cancels jobs it started without waiting. New step kind evalscope.evaluate: evaluates a model on the platform gateway or an evalscope endpoint with a suite or benchmarks through the evalscope app, idempotently, with an optional min_score gate. New template: acceptance → fine-tune → register → deploy → benchmark. 0.1.0: first version.",
+            "zh": "0.2.2：所有会微调的内置模板（「微调 → 登记 → 部署 → 压测 → 停止部署」「验收 → 微调 → 登记 → 部署 → 压测」「带人工审批的上线」「定时微调（每晚）」「到点保存检查点并暂停，次日继续」）都要求以平台模型给出基础模型（必填参数 base_model，作为 platform_model 传给每个训练步骤）并给出数据集路径，训练任务不再从 ModelScope 下载权重；每晚定时模板需先把 base_model 设为默认值再开启定时。所有会部署的模板都把推理镜像（空：由平台选择）与推理精度（auto、float16 或 bfloat16，默认 auto）作为可选参数。压测步骤的控制台链接指向控制台的评测页面（/evaluations/\u003cid\u003e）。0.2.1：参数可以是 model 类型（平台模型的 ID，运行表单从平台的模型中选择）；模板「微调 → 登记 → 部署 → 压测 → 停止部署」要求以平台模型给出基础模型，训练从平台读取权重，不再从 ModelScope 下载。0.2.0：acceptance.suite 可在验收应用中启动套件（预设或一组测试，可指定节点），并作为门禁：套件未通过则步骤失败（allow_warn 决定警告是否算通过）；取消步骤会取消套件。微调任务与验收套件带幂等键启动，重启后不会重复启动；微调任务可指定显卡（gpu_indexes）。platform_deploy 可指定节点上的卡（gpu_indexes）并传额外引擎参数；部署失败、超时或被取消时删除本步骤创建的部署（keep_on_failure 为 true 时停止并保留）。排队等待的定时运行在重启后保留。wait_until 支持 +\u003c时长\u003e；失败的步骤保留其报告的输出；取消运行时也会取消未等待结束的训练任务。新增步骤类型 evalscope.evaluate：经 evalscope 应用以套件或基准评测平台网关上的模型或 evalscope 端点，幂等启动，可用 min_score 作为门禁。新模板：验收 → 微调 → 登记 → 部署 → 压测。0.1.0：首个版本。"
           },
-          "released_at": "2026-12-12T14:17:20Z"
+          "released_at": "2026-12-13T00:11:08Z"
         }
       ]
     },

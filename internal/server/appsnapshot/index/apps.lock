@@ -1,6 +1,6 @@
 {
   "index": "gpuworks-app-references",
-  "source": "5815b00c40771ba9a2b64b2b74924ad168fedb1b",
+  "source": "2ccb00f8a6c08843aaa39cd2151a69941d24cab4",
   "serial": 1,
   "apps": [
     {
@@ -23,8 +23,8 @@
     },
     {
       "name": "pipelines",
-      "version": "0.2.1",
-      "compose_sha256": "6d164c2ede92b87b703e44b2a4ee0108563e737cd7aaaf1072cf29922bdda07b",
+      "version": "0.2.2",
+      "compose_sha256": "c8258382c14115579ded995f16b250d9bbf3168eee15ac21a897569bb5659fc5",
       "preinstall": false
     },
     {
