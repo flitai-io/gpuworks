@@ -31,7 +31,7 @@ index.json
           "schema": 2,
           "requires": {"platform": ">=26.12"},
           "compose": {"path": "hello/0.3.0/compose.yaml", "sha256": "…"},
-          "images": [{"ref": "gpuworks-example/hello:0.3.0", "sources": []}],
+          "images": [{"ref": "gpuworks/app-example-hello:0.3.0", "sources": []}],
           "capabilities": ["gpus", "api", "pages"],
           "changelog": {"en": "Adds the run page.", "zh": "加上执行页面。"},
           "released_at": "2026-12-01T08:00:00Z"
@@ -56,7 +56,7 @@ index.json
 | `schema` | 文件的 `x-gpuworks.schema`；平台读不了的版本列为不可安装（`APP_INDEX_SCHEMA_UNSUPPORTED`） |
 | `requires.platform` | 文件的 `x-gpuworks.requires.platform`，没有时省略 |
 | `compose` | compose 文件的 `{path, sha256}`（至多 1 MiB） |
-| `images` | 服务用到的镜像，按服务顺序各一次：`ref`，可选的 `digest`（`sha256:<64 位十六进制>`）与 `size_bytes`，`sources` 是文件的 `image_sources` |
+| `images` | 服务用到的镜像，按服务顺序各一次：`ref`，可选的 `digest`（`sha256:<64 位十六进制>`）与 `size_bytes`，`sources` 是文件的 `image_sources` 里指向这个镜像的那些地址（仓库路径与标签相同，见[镜像的其他拉取地址](app-format.md#镜像的其他拉取地址)），没有时为空列表 |
 | `capabilities` | 文件声明的[权限](app-format.md#权限)名，按平台的顺序 |
 | `changelog` | 这个版本的更新说明 `{en, zh}`，可以为空 |
 | `released_at` | 发布时间 |

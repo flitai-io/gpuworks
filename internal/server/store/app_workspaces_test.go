@@ -385,6 +385,44 @@ func TestWorkspaceStatuses(t *testing.T) {
 	}
 }
 
+// A workspace's image is registered with the copies its app declares for
+// it: the app's own row takes them, a row of another app's series is left
+// alone.
+func TestWorkspaceImageSources(t *testing.T) {
+	st, a, _, inst := jobsStore(t)
+	w, err := st.CreateAppWorkspace(newWorkspace("ws-000000000041", "dev", inst, a.ID, approw.WorkspaceCards{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RegisterWorkspaceImage(inst.App, w.Image, nil); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := st.ResolveImageRef(w.Image); err != nil || row.RegistrySources != "[]" {
+		t.Fatalf("registered without sources: %+v %v", row, err)
+	}
+	// A template's image with the copies the app declares: the app's own
+	// row takes them; a row of another app's series is left alone.
+	copies := []string{"quay.io/gpuworks/app-workspaces-ssh-base:0.1.3"}
+	if err := st.RegisterWorkspaceImage(inst.App, w.Image, copies); err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := st.ResolveImageRef(w.Image); row.RegistrySources != `["quay.io/gpuworks/app-workspaces-ssh-base:0.1.3"]` {
+		t.Fatalf("sources %s", row.RegistrySources)
+	}
+	if err := st.RegisterWorkspaceImage("other-app", w.Image, []string{"mirror.example/x:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := st.ResolveImageRef(w.Image); row.RegistrySources != `["quay.io/gpuworks/app-workspaces-ssh-base:0.1.3"]` {
+		t.Fatalf("another app changed the row: %s", row.RegistrySources)
+	}
+	if err := st.RegisterWorkspaceImage("other-app", "example/fresh:1", []string{"quay.io/example/fresh:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := st.ResolveImageRef("example/fresh:1"); err != nil || row.RegistrySources != `["quay.io/example/fresh:1"]` {
+		t.Fatalf("a new row with sources: %+v %v", row, err)
+	}
+}
+
 // A snapshot: one at a time, the workspace snapshotting until its node
 // reports; a success lists the image in the catalog (source snapshot,
 // present on the node with its size); the workspace's image is used while
@@ -395,10 +433,10 @@ func TestWorkspaceSnapshotsAndImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RegisterWorkspaceImage(inst.App, w.Image); err != nil {
+	if err := st.RegisterWorkspaceImage(inst.App, w.Image, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RegisterWorkspaceImage(inst.App, w.Image); err != nil {
+	if err := st.RegisterWorkspaceImage(inst.App, w.Image, nil); err != nil {
 		t.Fatalf("second registration: %v", err)
 	}
 	if _, err := st.RequestAppWorkspaceSnapshot(w.ID, approw.WorkspaceSnapshot{Name: "base"}); !errors.Is(err, approw.ErrWorkspaceState) {

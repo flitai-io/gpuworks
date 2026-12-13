@@ -112,9 +112,10 @@ type WorkspaceStore interface {
 	// only): no storage mount may bind one or a directory holding one.
 	AppStorageModelDirs(storageID, nodeID uint) ([]string, error)
 	// RegisterWorkspaceImage lists image in the image catalog as one of
-	// app's workspace images (purpose workspace), unless the catalog
-	// already lists it.
-	RegisterWorkspaceImage(app, image string) error
+	// app's workspace images (purpose workspace) with sources as its
+	// further copies, unless the catalog already lists it; a row it
+	// registered for app before gets the sources given, when any.
+	RegisterWorkspaceImage(app, image string, sources []string) error
 }
 
 // Activity kinds (WorkspaceStore.TouchAppWorkspace).

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -227,18 +228,39 @@ func registerSnapshotImage(tx *gorm.DB, row AppWorkspace, r approw.WorkspaceSnap
 
 // RegisterWorkspaceImage lists image in the image catalog as one of app's
 // workspace images: a custom row of purpose workspace in the app's
-// workspace series, unless the catalog lists it already
-// (apps.WorkspaceStore).
-func (s *Store) RegisterWorkspaceImage(app, image string) error {
+// workspace series, with sources (the app's image_sources that name it) as
+// its further copies, unless the catalog lists it already
+// (apps.WorkspaceStore). A row it registered before for this app gets the
+// sources given, when there are any; any other row is left as it is.
+func (s *Store) RegisterWorkspaceImage(app, image string, sources []string) error {
 	var existing Image
-	err := s.db.Select("id").Where("image_ref = ?", image).First(&existing).Error
-	if err == nil {
-		return nil
+	err := s.db.Select("id", "series_id").Where("image_ref = ?", image).First(&existing).Error
+	isNew := errors.Is(err, gorm.ErrRecordNotFound)
+	switch {
+	case err == nil:
+		if len(sources) == 0 || !s.seriesNamed(existing.SeriesID, WorkspaceImageSeries(app)) {
+			return nil
+		}
+	case !isNew:
+		return err
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if sources == nil {
+		sources = []string{}
+	}
+	raw, err := json.Marshal(sources)
+	if err != nil {
 		return err
 	}
 	_, err = s.UpsertImage(&Image{ImageRef: image, Name: image, Source: "custom", Purpose: ImagePurposeWorkspace,
-		SeriesName: WorkspaceImageSeries(app), RegistrySources: "[]", Enabled: true})
+		SeriesName: WorkspaceImageSeries(app), RegistrySources: string(raw), Enabled: true})
 	return err
+}
+
+// seriesNamed reports whether series seriesID is the series called name.
+func (s *Store) seriesNamed(seriesID uint, name string) bool {
+	var series ImageSeries
+	if err := s.db.Select("name").Where("id = ?", seriesID).First(&series).Error; err != nil {
+		return false
+	}
+	return series.Name == name
 }

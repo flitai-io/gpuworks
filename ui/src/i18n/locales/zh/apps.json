@@ -456,6 +456,7 @@
     "APP_TEXT_LANGUAGE": "{{language}} 不是可用的语言，请用 en 和 zh。",
     "APP_VARIABLE_FORBIDDEN": "{{variable}}：这里不能用变量。",
     "APP_IMAGE_INVALID": "镜像引用 {{image}} 为空或含空白字符。",
+    "APP_IMAGE_SOURCE_MISMATCH": "镜像拉取地址 {{source}} 与镜像 {{image}} 同一仓库，但标签或摘要不同。",
     "APP_DATA_PREFER": "prefer 的值 {{prefer}} 只能是 shared 或 local。",
     "APP_DATA_MISSING": "volumes 绑定了数据目录，所以需要用 x-gpuworks.data 说明数据放在哪里。",
     "APP_DATA_UNUSED": "x-gpuworks.data 要求存储，但没有 volume 绑定数据目录。",

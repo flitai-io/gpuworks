@@ -348,7 +348,7 @@ This build compiles in no project root, so for now only packages certified by an
 
 ## gpuworks app
 
-`gpuworks app lint DIR` checks the app directory `DIR` against the [app format](app-format.md): it reads `DIR/compose.yaml` (or `compose.yml`; having both is an error), lists every problem at once, one per line as `file:line:column: YAML path: code: message` in the order they appear in the file, and ends with the number of problems. For a valid app it prints the app name, its resident service and jobs, one `note:` line with the reason for each key the platform ignores (`ports`, `build`, a job's device stanzas), and one `note:` line for each job that declares `gateway`, `calls` or `platform` without `network: host`, saying the platform runs it in the host network. A `note:` is not a problem and does not change the exit code. It needs no server and contacts no node.
+`gpuworks app lint DIR` checks the app directory `DIR` against the [app format](app-format.md): it reads `DIR/compose.yaml` (or `compose.yml`; having both is an error), lists every problem at once, one per line as `file:line:column: YAML path: code: message` in the order they appear in the file, and ends with the number of problems. For a valid app it prints the app name, its resident service and jobs, one `note:` line with the reason for each key the platform ignores (`ports`, `build`, a job's device stanzas), and one `note:` line for each job that declares `gateway`, `calls` or `platform` without `network: host`, saying the platform runs it in the host network, and one `note:` line for each address in `image_sources` that names none of the services' images, saying the platform uses it only for a workspace the app creates with that image. A `note:` is not a problem and does not change the exit code. It needs no server and contacts no node.
 
 | Exit code | Meaning |
 |---|---|
@@ -760,7 +760,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 
-<!-- translation-source-sha256: 7d30be76ebfcc0b2f3eb451fde1298280afb55f2a53d9f615756dc745278943d ## gpuworks app -->
+<!-- translation-source-sha256: 471c57af0e3739a41017519ba6be8bd80fa661d1c184754ae326b22821921808 ## gpuworks app -->
 
 <!-- translation-source-sha256: 1374849fdcefc280d74049fc19afbcf834fd2965f8a9a6deef38d5a947d9582e ## gpuworks workspace -->
 

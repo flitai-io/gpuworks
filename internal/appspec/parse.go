@@ -40,6 +40,16 @@ type parser struct {
 	// vendors are the vendor names jobs' gpus.vendors list, checked by Lint
 	// against the vendors its caller knows.
 	vendors []vendorRef
+	// sources are the entries of image_sources, checked by Lint against
+	// the services' images.
+	sources []sourceRef
+}
+
+// sourceRef is one entry of image_sources, where it is written.
+type sourceRef struct {
+	node *yaml.Node
+	path string
+	ref  string
 }
 
 // vendorRef is one name of a job's gpus.vendors, where it is written.
@@ -63,6 +73,9 @@ func Lint(data []byte, known []string) (*Spec, []Problem) {
 			p.add(v.node, v.path, CodeGPUsVendor, strconv.Quote(v.vendor)+" is not an accelerator vendor ("+list+")",
 				"vendor", v.vendor, "reason", "unknown", "known", list)
 		}
+	}
+	if spec != nil {
+		p.checkImageSources(spec)
 	}
 	if len(p.items) > 0 {
 		return nil, p.sorted()
@@ -197,6 +210,7 @@ func (p *parser) parseMeta(spec *Spec, n *yaml.Node) {
 			if refs, ok := p.stringList(kv.value, kv.path); ok {
 				for i, ref := range refs {
 					p.checkImage(kv.value.Content[i], index(kv.path, i), ref)
+					p.sources = append(p.sources, sourceRef{node: kv.value.Content[i], path: index(kv.path, i), ref: ref})
 				}
 				spec.ImageSources = refs
 			}

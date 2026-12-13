@@ -456,6 +456,7 @@
     "APP_TEXT_LANGUAGE": "{{language}} is not a language here; use en and zh.",
     "APP_VARIABLE_FORBIDDEN": "{{variable}}: variables are not allowed here.",
     "APP_IMAGE_INVALID": "The image reference {{image}} is empty or holds whitespace.",
+    "APP_IMAGE_SOURCE_MISMATCH": "The image source {{source}} is in the repository of the image {{image}} but names another tag or digest.",
     "APP_DATA_PREFER": "prefer {{prefer}} must be shared or local.",
     "APP_DATA_MISSING": "Volumes bind a data directory, so x-gpuworks.data must say where the data lives.",
     "APP_DATA_UNUSED": "x-gpuworks.data asks for a storage, but no volume binds a data directory.",

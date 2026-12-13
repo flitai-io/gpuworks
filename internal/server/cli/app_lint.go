@@ -100,6 +100,12 @@ has problems, 2 when DIR cannot be read.`)
 	if spec.Version != "" || spec.Requires.Platform != "" {
 		fmt.Fprintf(stdout, "version: %s; requires platform: %s\n", orNone(spec.Version), orNone(spec.Requires.Platform))
 	}
+	for i, src := range spec.ImageSources {
+		if spec.ServiceImageOf(src) == "" {
+			fmt.Fprintf(stdout, "note: x-gpuworks.image_sources[%d]: %s names none of the services' images; "+
+				"the platform uses it only for a workspace the app creates with the image it names\n", i, src)
+		}
+	}
 	for i := range spec.Services {
 		s := &spec.Services[i]
 		for _, path := range s.IgnoredOnPlatform {

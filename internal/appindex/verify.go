@@ -115,16 +115,17 @@ func nonNil(s []string) []string {
 }
 
 // ImagesOf lists the images a compose file's services run, each once in
-// the order the services name them, with the file's image_sources as the
-// further references of every one (the platform picks, per image, the
-// sources that name it). Digest and size are the publisher's to add.
+// the order the services name them, each with the file's image_sources
+// that name it (appspec.ImageSourceNames: the same repository path below
+// the registry host and the same tag or digest) as its further references.
+// Digest and size are the publisher's to add.
 func ImagesOf(spec *appspec.Spec) []Image {
 	out := []Image{}
 	for _, svc := range spec.Services {
 		if svc.Image == "" || slices.ContainsFunc(out, func(i Image) bool { return i.Ref == svc.Image }) {
 			continue
 		}
-		out = append(out, Image{Ref: svc.Image, Sources: nonNil(slices.Clone(spec.ImageSources))})
+		out = append(out, Image{Ref: svc.Image, Sources: spec.ImageSourcesFor(svc.Image)})
 	}
 	return out
 }

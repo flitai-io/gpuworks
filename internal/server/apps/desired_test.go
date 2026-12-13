@@ -21,7 +21,7 @@ func wantNotes(inst approw.Instance, storage uint, key, basePath string) proto.A
 	limits := DefaultSandboxLimits
 	return proto.AppDesiredState{
 		ID: inst.ID, App: "notes", Running: true, Generation: inst.Generation, Image: "example/notes:1",
-		ImagePullCandidates: []proto.ImagePullCandidate{{Ref: "example/notes:1"}, {Ref: "mirror.example/notes:1"}},
+		ImagePullCandidates: []proto.ImagePullCandidate{{Ref: "example/notes:1"}, {Ref: "mirror.example/example/notes:1"}},
 		Entrypoint:          []string{"notes"},
 		Command:             []string{"serve", "--port", strconv.Itoa(inst.WebPort), "--host", "127.0.0.1", "--base", basePath},
 		Env: map[string]string{

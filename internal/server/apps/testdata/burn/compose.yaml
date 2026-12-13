@@ -3,7 +3,7 @@ x-gpuworks:
   schema: 2
   title: {en: Burn, zh: 烤机}
   description: {en: A viewer and a job, zh: 查看页与任务}
-  image_sources: [mirror.example/burn:1]
+  image_sources: [mirror.example/example/viewer:1, mirror.example/example/burn:1]
   data:
     prefer: shared
     allow_local: true

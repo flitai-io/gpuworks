@@ -116,7 +116,7 @@ func (s *Service) desiredWorkspace(wst WorkspaceStore, ws approw.Workspace) (pro
 		}
 	}
 	if !ws.Created && s.plan != nil && out.Desired == proto.WorkspaceDesiredRunning {
-		candidates, err := s.plan(ws.NodeID, ws.Image, s.store.ImageCopies(ws.Image, nil))
+		candidates, err := s.plan(ws.NodeID, ws.Image, s.store.ImageCopies(ws.Image, s.workspaceImageSources(inst, ws.Image)))
 		if err != nil {
 			s.failWorkspace(wst, ws.ID, proto.ErrorAppImagePull, err.Error())
 			out.Desired = proto.WorkspaceDesiredStopped
@@ -127,6 +127,22 @@ func (s *Service) desiredWorkspace(wst WorkspaceStore, ws approw.Workspace) (pro
 		out.Snapshot = &proto.AppWorkspaceSnapshot{Seq: sn.Seq, Ref: sn.Ref, MaxBytes: sn.MaxBytes, Exclude: sn.Exclude}
 	}
 	return out, true
+}
+
+// workspaceImageSources are the image_sources of the app version instance
+// inst runs that name image (appspec.Spec.ImageSourcesFor): an app lists
+// there the copies of the images it creates workspaces with, a template's
+// image for one. None when the instance or its file cannot be read: the
+// node then pulls the image and the catalog's copies only.
+func (s *Service) workspaceImageSources(inst approw.Instance, image string) []string {
+	if inst.ID == "" {
+		return nil
+	}
+	_, spec, err := s.ofInstance(inst)
+	if err != nil {
+		return nil
+	}
+	return spec.ImageSourcesFor(image)
 }
 
 // modelHostPath is where model id's files are on node, "" when they are

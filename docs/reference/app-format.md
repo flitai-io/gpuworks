@@ -43,7 +43,7 @@
 | `title`、`description` | 必填，`{en: ..., zh: ...}`，两种语言都要写且不能为空 |
 | `version` | 可选，应用的[版本](#版本)，加引号的语义化版本（`"1.2.0"`）；进[应用索引](app-index.md)的文件必须写 |
 | `requires` | 可选，`{platform: ">=26.12"}`：对平台版本的要求，见[版本](#版本) |
-| `image_sources` | 可选，同一组镜像的其他拉取地址（字符串列表，见 [ADR 0038](../adr/0038-template-image-sources.md)） |
+| `image_sources` | 可选，应用所用镜像在其他仓库里的副本（字符串列表），见[镜像的其他拉取地址](#镜像的其他拉取地址) |
 | `data` | `{prefer: shared \| local, allow_local: bool, downgrade: allowed \| refused, shared_across_versions: bool}`：应用的数据放在哪类存储上，以及数据与[版本](#版本)的关系。有服务绑定数据目录时必填，没有时不得出现 |
 
 ### 版本
@@ -72,6 +72,32 @@
 | `secrets` | 不支持；网关 key 由平台注入 |
 | `include` | 一个应用是一个自包含的文件 |
 | 其他键（包括别的 `x-*` 扩展） | 顶层只允许 `name`、`services`、`x-gpuworks` |
+
+### 镜像的其他拉取地址
+
+`x-gpuworks.image_sources` 列出应用所用镜像在其他仓库里的副本（[ADR 0038](../adr/0038-template-image-sources.md)），节点拉取时先试这些地址，再试镜像本身的地址，仍受站点拉取源规则约束。一个地址只是某一个镜像的副本，不是文件里所有镜像的副本：对每个镜像，平台只取**指向它**的地址，两者去掉仓库主机后的仓库路径相同、标签（或摘要）也相同才算：
+
+```yaml
+x-gpuworks:
+  image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune:0.3.3
+    - quay.io/gpuworks/app-finetune:0.3.3
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune-trainer:0.3.3
+    - quay.io/gpuworks/app-finetune-trainer:0.3.3
+services:
+  web:
+    image: gpuworks/app-finetune:0.3.3            # 只用前两个地址
+  train:
+    image: gpuworks/app-finetune-trainer:0.3.3    # 只用后两个地址
+```
+
+- 仓库路径是主机之后的整段路径，按小写比较（仓库名本身就是小写）：在前面多加一级项目的镜像站（`registry.example.com/mirror/gpuworks/app-finetune:0.3.3`）不算副本，这类站点用拉取源规则配置。Docker Hub 上只有一段的名字按 `library/<名字>` 算（`nginx:1.27` 的副本是 `mirror.example/library/nginx:1.27`）。
+- 标签按原样比较；既没有标签也没有摘要的地址按 `latest` 算，只对应不写标签或写 `latest` 的镜像。
+- 带摘要（`@sha256:…`）的地址只对应带同一摘要的镜像（镜像可以同时写标签）；只写标签的地址对应同一标签的镜像，不对应只写摘要的镜像。
+
+这一规则同样用于[应用索引](app-index.md)里各镜像的 `sources`、把应用镜像登记进镜像目录，以及应用创建的[工作空间](#工作空间)：工作空间的镜像不是服务的镜像，应用可以把它的副本也写进 `image_sources`（例如模板的镜像），平台按工作空间的镜像挑出指向它的地址。
+
+`gpuworks app lint`、导入与索引都拒绝与某个服务的镜像同一仓库、但标签或摘要不同的地址（`APP_IMAGE_SOURCE_MISMATCH`）：这几乎总是镜像换了 tag 而地址没跟着换。与所有服务镜像都不同仓库的地址可以写（它可能是工作空间镜像的副本），`gpuworks app lint` 为它打印一条 `note:`。
 
 ## 服务字段
 
@@ -708,7 +734,7 @@ docker compose down
 gpuworks app lint DIR
 ```
 
-读 `DIR/compose.yaml`（或 `compose.yml`），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列；文件有效时打印概要，并逐条说明（`note:`）被平台忽略的键，以及没写 `network: host` 而平台在主机网络里运行的任务。有效时以 0 退出，有问题时以 1 退出，目录不存在或里面没有 compose 文件时以 2 退出。见 [CLI 参考](cli.md#gpuworks-app)。
+读 `DIR/compose.yaml`（或 `compose.yml`），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列；文件有效时打印概要，并逐条说明（`note:`）被平台忽略的键、没写 `network: host` 而平台在主机网络里运行的任务，以及不指向任何服务镜像的 `image_sources` 地址。有效时以 0 退出，有问题时以 1 退出，目录不存在或里面没有 compose 文件时以 2 退出。见 [CLI 参考](cli.md#gpuworks-app)。
 
 ## 问题码
 
@@ -727,6 +753,7 @@ gpuworks app lint DIR
 | `APP_TEXT_INCOMPLETE`、`APP_TEXT_LANGUAGE` | 文本缺 `en` 或 `zh`、用了别的语言 |
 | `APP_VARIABLE_FORBIDDEN` | 在不做插值的位置用了变量 |
 | `APP_IMAGE_INVALID` | 镜像引用为空或含空白 |
+| `APP_IMAGE_SOURCE_MISMATCH` | `image_sources` 里的地址与某个服务的镜像同一仓库，但标签或摘要不同（参数 `source`、`image`），见[镜像的其他拉取地址](#镜像的其他拉取地址) |
 | `APP_DATA_PREFER`、`APP_DATA_MISSING`、`APP_DATA_UNUSED` | `data.prefer` 取值不对、绑定了数据目录却没有 `data`、有 `data` 却没有绑定 |
 | `APP_DATA_DOWNGRADE` | `data.downgrade` 不是 `allowed` 或 `refused` |
 | `APP_VERSION_INVALID`、`APP_REQUIRES_PLATFORM` | `version` 不是加引号的语义化版本、`requires.platform` 读不了（参数 `reason`） |

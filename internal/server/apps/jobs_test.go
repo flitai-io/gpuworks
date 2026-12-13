@@ -259,7 +259,7 @@ func TestJobRunIsSentToItsNodeRendered(t *testing.T) {
 	want := proto.AppJobRun{
 		ID: run.ID, Instance: inst.ID, App: "burn", Job: "burn", CancelGraceSeconds: proto.DefaultAppJobCancelGrace,
 		Image:               "example/burn:1",
-		ImagePullCandidates: []proto.ImagePullCandidate{{Ref: "example/burn:1"}, {Ref: "mirror.example/burn:1"}},
+		ImagePullCandidates: []proto.ImagePullCandidate{{Ref: "example/burn:1"}, {Ref: "mirror.example/example/burn:1"}},
 		Command:             []string{"burn", "--seconds", "60", "--data", "/data"},
 		Env: map[string]string{"MODE": "single", "VERBOSE": "false", "NOTE": "hi", "DURATION": "60", EnvJobRunID: run.ID,
 			EnvJobGPUIndexes: "0,2", EnvJobNodeName: r.a.DisplayName(), EnvJobCancelGrace: "30"},
@@ -323,7 +323,7 @@ func TestReimportDoesNotDisturbAStartedRun(t *testing.T) {
 	if err := r.st.ApplyAppJobRunStatuses([]approw.JobRunReport{{NodeID: r.a.ID, Status: proto.AppJobRunStatus{ID: started.ID, State: proto.AppJobRunning}}}); err != nil {
 		t.Fatal(err)
 	}
-	changed := strings.Replace(fixture(t, "burn"), "    image: example/burn:1", "    image: example/burn:2", 1)
+	changed := strings.ReplaceAll(fixture(t, "burn"), "example/burn:1", "example/burn:2") // the image and its source
 	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: changed, Grants: grantsFor(t, changed, true)}); err != nil || len(problems) > 0 {
 		t.Fatalf("reimport: %v %v", problems, err)
 	}

@@ -71,7 +71,7 @@ x-gpuworks:
     zh: "应用教程的示例应用。"
 services:
   web:
-    image: gpuworks-example/hello:0.2.0
+    image: gpuworks/app-example-hello:0.2.0
     build: .
     command: ["/hello", "serve"]
     ports:
@@ -87,7 +87,7 @@ curl -s http://127.0.0.1:8080/healthz
 ```
 
 ```text
- Image gpuworks-example/hello:0.2.0 Built
+ Image gpuworks/app-example-hello:0.2.0 Built
  Container hello-web-1 Started
 ok
 ```
@@ -100,7 +100,7 @@ ok
 
 ```yaml
   web:
-    image: gpuworks-example/hello:0.2.0
+    image: gpuworks/app-example-hello:0.2.0
     build: .
     command: ["/hello", "serve"]
     environment:
@@ -392,7 +392,7 @@ missing or invalid identity header
 
 ```yaml
   greet:
-    image: gpuworks-example/hello:0.2.0
+    image: gpuworks/app-example-hello:0.2.0
     build: .
     profiles: [job]
     command: ["/hello", "job"]
@@ -820,7 +820,7 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 
 **镜像。**
 
-- `image` 是字面的引用，节点必须能拉到它：放在节点能访问的仓库里（公共仓库、你们自己的仓库），离线环境在「拉取设置」里配置来源。拉不到时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败。顶层 `x-gpuworks.image_sources` 可以列同一组镜像的其他拉取地址。
+- `image` 是字面的引用，节点必须能拉到它：放在节点能访问的仓库里（公共仓库、你们自己的仓库），离线环境在「拉取设置」里配置来源。拉不到时实例或任务执行以 `APP_IMAGE_PULL_FAILED` 失败。顶层 `x-gpuworks.image_sources` 可以列镜像在其他仓库里的副本，每个地址只用于仓库路径与标签都相同的那个镜像（见[镜像的其他拉取地址](../reference/app-format.md#镜像的其他拉取地址)），镜像换 tag 时这些地址要一起换。
 - 用不可变的版本 tag（`0.1.0`、`0.1.1`），每次构建都换一个，不要用 `latest`，也不要覆盖已经发出去的 tag：节点上已有某个 tag 时直接用本地的那份，不会重新拉取，所以别的节点会一直运行旧镜像。
 - 常驻服务和任务可以用同一个镜像（示例就是），分别靠 `command` 区分角色。
 

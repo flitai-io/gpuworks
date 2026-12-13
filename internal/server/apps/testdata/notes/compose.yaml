@@ -3,7 +3,7 @@ x-gpuworks:
   schema: 2
   title: {en: Notes, zh: 笔记}
   description: {en: Take notes with a model, zh: 用模型记笔记}
-  image_sources: [mirror.example/notes:1]
+  image_sources: [mirror.example/example/notes:1]
   data:
     prefer: shared
     allow_local: false

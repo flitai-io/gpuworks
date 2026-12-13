@@ -101,7 +101,8 @@ type Requires struct {
 
 // Image is one image the version's services run: its reference, its digest
 // when the publisher knows it, the further references to the same image
-// (the file's image_sources that name it), and its size when known.
+// (the file's image_sources that name it, appspec.ImageSourceNames), and its
+// size when known.
 type Image struct {
 	Ref       string   `json:"ref"`
 	Digest    string   `json:"digest,omitempty"`

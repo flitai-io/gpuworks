@@ -348,7 +348,7 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 
 ## gpuworks app
 
-`gpuworks app lint DIR` 按[应用格式](app-format.md)检查应用目录 `DIR`：读 `DIR/compose.yaml`（或 `compose.yml`，两个同时存在时报错），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列，最后一行是问题个数。文件有效时打印应用名、常驻服务与任务，并对每个被平台忽略的键（`ports`、`build`、任务的设备声明）打一行 `note:` 说明原因，对声明了 `gateway`、`calls` 或 `platform` 却没写 `network: host` 的任务打一行 `note:`，说明平台在主机网络里运行它。`note:` 不算问题，不影响退出码。不需要 server，也不连接任何节点。
+`gpuworks app lint DIR` 按[应用格式](app-format.md)检查应用目录 `DIR`：读 `DIR/compose.yaml`（或 `compose.yml`，两个同时存在时报错），一次列出所有问题，每行是 `文件:行:列: YAML 路径: 码: 说明`，按在文件里出现的顺序排列，最后一行是问题个数。文件有效时打印应用名、常驻服务与任务，并对每个被平台忽略的键（`ports`、`build`、任务的设备声明）打一行 `note:` 说明原因，对声明了 `gateway`、`calls` 或 `platform` 却没写 `network: host` 的任务打一行 `note:`，说明平台在主机网络里运行它，对不指向任何服务镜像的 `image_sources` 地址打一行 `note:`，说明平台只把它用于应用创建的、用这个镜像的工作空间。`note:` 不算问题，不影响退出码。不需要 server，也不连接任何节点。
 
 | 退出码 | 含义 |
 |---|---|

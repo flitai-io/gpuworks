@@ -40,7 +40,7 @@ func (s *Service) desired(inst approw.Instance, consoleURL string) (planned, err
 	if !out.Running || s.plan == nil || strings.TrimSpace(out.Image) == "" {
 		return planned{spec: out}, nil
 	}
-	candidates, pullErr := s.plan(inst.NodeID, out.Image, s.store.ImageCopies(out.Image, spec.ImageSources))
+	candidates, pullErr := s.plan(inst.NodeID, out.Image, s.store.ImageCopies(out.Image, spec.ImageSourcesFor(out.Image)))
 	out.ImagePullCandidates = candidates
 	return planned{spec: out, pullErr: pullErr}, nil
 }

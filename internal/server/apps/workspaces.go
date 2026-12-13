@@ -175,7 +175,7 @@ func (s *Service) CreateWorkspace(ctx context.Context, instanceID string, req dt
 	if err != nil {
 		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{inst: inst.Name, node: node, name: req.Name})
 	}
-	if err := wst.RegisterWorkspaceImage(app.Name, ws.Image); err != nil {
+	if err := wst.RegisterWorkspaceImage(app.Name, ws.Image, spec.ImageSourcesFor(ws.Image)); err != nil {
 		s.log.Warn("register a workspace image in the catalog", "workspace", ws.ID, "image", ws.Image, "err", err)
 	}
 	return s.workspaceDTO(ws, &names{store: s.store}), nil
@@ -445,7 +445,7 @@ func (s *Service) RecreateWorkspace(ctx context.Context, scope, id string, req d
 	if err != nil {
 		return dto.AppWorkspace{}, s.workspaceError(err, errCtx{inst: inst.Name, node: node, ws: ws, action: "recreate"})
 	}
-	if err := wst.RegisterWorkspaceImage(app.Name, ws.Image); err != nil {
+	if err := wst.RegisterWorkspaceImage(app.Name, ws.Image, spec.ImageSourcesFor(ws.Image)); err != nil {
 		s.log.Warn("register a workspace image in the catalog", "workspace", ws.ID, "image", ws.Image, "err", err)
 	}
 	return s.workspaceDTO(ws, &names{store: s.store}), nil

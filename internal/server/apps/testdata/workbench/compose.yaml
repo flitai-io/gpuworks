@@ -3,6 +3,12 @@ x-gpuworks:
   schema: 2
   title: {en: Workbench, zh: 工作台}
   description: {en: Compute containers on the platform's workspaces, zh: 基于平台工作空间的算力容器}
+  # The service's image, and the image of a template the workspaces it
+  # creates run (at the tag the template names and an older one).
+  image_sources:
+    - mirror.example/example/workbench:1
+    - quay.io/jupyter/base-notebook:2024
+    - quay.io/jupyter/base-notebook:2023
   data:
     prefer: shared
     allow_local: true

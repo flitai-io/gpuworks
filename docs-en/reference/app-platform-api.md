@@ -304,7 +304,7 @@ A workspace is a **long-lived container** an app creates for its instance: on on
 |---|---|---|
 | `name` | Yes | Lower-case letters, digits and `-`, starting with a letter or digit, 1–63 characters; unique within the instance (409 `WORKSPACE_NAME_TAKEN` when taken, 400 `WORKSPACE_NAME_INVALID` when malformed) |
 | `description` | No | At most 512 bytes |
-| `image` | Yes | Any image reference (without a digest), at most 512 bytes (400 `WORKSPACE_IMAGE_INVALID`). The node pulls it under the site's pull source rules and registry logins, so private registries work as they do for inference; the image is registered in the image catalog (purpose `workspace`) and its "used by" counts workspaces, stopped ones included |
+| `image` | Yes | Any image reference (without a digest), at most 512 bytes (400 `WORKSPACE_IMAGE_INVALID`). The node pulls it under the site's pull source rules and registry logins, so private registries work as they do for inference; the addresses in the app's `x-gpuworks.image_sources` that name this image (see [Further pull addresses of the images](app-format.md#镜像的其他拉取地址)) are its copies, which the node tries first; the image is registered in the image catalog (purpose `workspace`) with those copies and its "used by" counts workspaces, stopped ones included |
 | `command` | No | Replaces the image's entrypoint; omitted keeps the image's |
 | `args` | No | The arguments; omitted keeps the image's |
 | `env` | No | Names `^[A-Za-z_][A-Za-z0-9_]*$`, not starting with `GPUWORKS_` (`reason` `reserved`), values at most 4096 bytes, at most 128 of them |
@@ -673,7 +673,7 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 
 <!-- translation-source-sha256: 07192a1988a4e107b8f768dbd6d16aedcadbcb0cee37319f466bf8d500d69422 ### Stop, Start, Recreate and Delete: What Each Loses -->
 
-<!-- translation-source-sha256: 6ee463a14c8f68c41675f539a7dfee15b9abad9430e4f4adaeee2579f0b7c3c6 ### Creating -->
+<!-- translation-source-sha256: 5580f546834f94ece993e2bb389433c43dd1c66793b6023f2ed975418043e9ba ### Creating -->
 
 <!-- translation-source-sha256: bfaa07841ec22ad6d1dcace9111dc42df09942f15dd310ad67bad8f346a503a1 ### Options for the create form -->
 

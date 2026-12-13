@@ -343,7 +343,7 @@ func TestAWaitingRunSurvivesAnUpgradeWithItsVersion(t *testing.T) {
 	if err != nil || doomed.State != proto.AppJobWaiting {
 		t.Fatalf("second waiting run = %+v %v", doomed, err)
 	}
-	changed := strings.Replace(fixture(t, "burn"), "    image: example/burn:1", "    image: example/burn:2", 1)
+	changed := strings.ReplaceAll(fixture(t, "burn"), "example/burn:1", "example/burn:2") // the image and its source
 	if _, problems, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: changed, Grants: grantsFor(t, changed, true)}); err != nil || len(problems) > 0 {
 		t.Fatalf("upgrade: %v %v", problems, err)
 	}

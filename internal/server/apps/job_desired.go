@@ -233,7 +233,7 @@ func (s *Service) desiredRun(js JobStore, run approw.JobRun, nodeID uint, c *ren
 		return end(codeOf(err, messages.ErrorAppSpecUnresolved), err.Error())
 	}
 	if rank.StartedAt == nil && s.plan != nil && strings.TrimSpace(out.Image) != "" {
-		candidates, pullErr := s.plan(rank.NodeID, out.Image, s.store.ImageCopies(out.Image, spec.ImageSources))
+		candidates, pullErr := s.plan(rank.NodeID, out.Image, s.store.ImageCopies(out.Image, spec.ImageSourcesFor(out.Image)))
 		if pullErr != nil {
 			return end(proto.ErrorAppImagePull, pullErr.Error())
 		}

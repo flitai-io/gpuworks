@@ -43,7 +43,7 @@ Top-level `x-gpuworks`:
 | `title`, `description` | Required, `{en: ..., zh: ...}`, both languages present and not blank |
 | `version` | Optional, the app's [version](#版本), a quoted semantic version (`"1.2.0"`); a file that goes into an [app index](app-index.md) must have it |
 | `requires` | Optional, `{platform: ">=26.12"}`: what the app requires of the platform version, see [Version](#版本) |
-| `image_sources` | Optional, further pull addresses of the same images (a list of strings, see [ADR 0038](../adr/0038-template-image-sources.md)) |
+| `image_sources` | Optional, copies of the app's images in other registries (a list of strings), see [Further pull addresses of the images](#镜像的其他拉取地址) |
 | `data` | `{prefer: shared \| local, allow_local: bool, downgrade: allowed \| refused, shared_across_versions: bool}`: which kind of storage holds the app's data, and how the data relates to [versions](#版本). Required when a service binds a data directory, not allowed otherwise |
 
 ### Version
@@ -72,6 +72,32 @@ Refused top-level keys:
 | `secrets` | Not supported; the platform injects the gateway key |
 | `include` | An app is one self-contained file |
 | Any other key (other `x-*` extensions included) | Only `name`, `services` and `x-gpuworks` are allowed at the top level |
+
+### Further Pull Addresses of the Images
+
+`x-gpuworks.image_sources` lists copies of the app's images in other registries ([ADR 0038](../adr/0038-template-image-sources.md)); a node tries them before the image's own address when it pulls, still under the site's pull source rules. An address is a copy of one image, not of every image in the file: for each image the platform takes only the addresses **that name it**, which have the same repository path once the registry host is left out and the same tag (or digest):
+
+```yaml
+x-gpuworks:
+  image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune:0.3.3
+    - quay.io/gpuworks/app-finetune:0.3.3
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune-trainer:0.3.3
+    - quay.io/gpuworks/app-finetune-trainer:0.3.3
+services:
+  web:
+    image: gpuworks/app-finetune:0.3.3            # uses the first two only
+  train:
+    image: gpuworks/app-finetune-trainer:0.3.3    # uses the last two only
+```
+
+- The repository path is the whole path after the host, compared in lower case (a repository name is lowercase): a mirror that adds a project in front (`registry.example.com/mirror/gpuworks/app-finetune:0.3.3`) is not a copy; configure such a mirror with a pull source rule. A Docker Hub name of one segment counts as `library/<name>` (a copy of `nginx:1.27` is `mirror.example/library/nginx:1.27`).
+- Tags are compared as written; an address with neither tag nor digest counts as `latest` and names only an image without a tag or with `latest`.
+- An address with a digest (`@sha256:…`) names only an image with the same digest (the image may carry a tag too); an address with a tag names an image with that tag, never one given by digest alone.
+
+The same rule picks each image's `sources` in the [app index](app-index.md), the copies recorded when the app's images are registered in the image catalog, and the copies of a [workspace](#工作空间)'s image the app creates: a workspace's image is not a service's image, so an app may list its copies (a template's image, say) in `image_sources` too, and the platform picks the addresses that name the workspace's image.
+
+`gpuworks app lint`, import and the index refuse an address in the repository of a service's image with another tag or digest (`APP_IMAGE_SOURCE_MISMATCH`): almost always the image's tag moved and the address did not. An address in a repository of none of the services' images is allowed (it may be a copy of a workspace image), and `gpuworks app lint` prints a `note:` for it.
 
 ## Service Fields
 
@@ -708,7 +734,7 @@ Every platform variable takes the default written in the file, and the data dire
 gpuworks app lint DIR
 ```
 
-Reads `DIR/compose.yaml` (or `compose.yml`) and lists every problem at once, one per line as `file:line:column: YAML path: code: message`, in the order they appear in the file; for a valid app it prints a summary and a note (`note:`) for each key the platform ignores and for each job the platform runs in the host network without `network: host`. It exits 0 for a valid app, 1 when the file has problems, and 2 when the directory does not exist or holds no compose file. See the [CLI Reference](cli.md#gpuworks-app).
+Reads `DIR/compose.yaml` (or `compose.yml`) and lists every problem at once, one per line as `file:line:column: YAML path: code: message`, in the order they appear in the file; for a valid app it prints a summary and a note (`note:`) for each key the platform ignores, for each job the platform runs in the host network without `network: host`, and for each address in `image_sources` that names none of the services' images. It exits 0 for a valid app, 1 when the file has problems, and 2 when the directory does not exist or holds no compose file. See the [CLI Reference](cli.md#gpuworks-app).
 
 ## Problem Codes
 
@@ -727,6 +753,7 @@ A problem code is a stable identifier; the message is only an English fallback, 
 | `APP_TEXT_INCOMPLETE`, `APP_TEXT_LANGUAGE` | A text lacks `en` or `zh`, or uses another language |
 | `APP_VARIABLE_FORBIDDEN` | A variable where nothing is interpolated |
 | `APP_IMAGE_INVALID` | An image reference is empty or holds whitespace |
+| `APP_IMAGE_SOURCE_MISMATCH` | An address in `image_sources` is in the repository of a service's image but has another tag or digest (parameters `source`, `image`), see [Further pull addresses of the images](#镜像的其他拉取地址) |
 | `APP_DATA_PREFER`, `APP_DATA_MISSING`, `APP_DATA_UNUSED` | A wrong `data.prefer`, a data directory bound without `data`, `data` without a binding |
 | `APP_DATA_DOWNGRADE` | `data.downgrade` is neither `allowed` nor `refused` |
 | `APP_VERSION_INVALID`, `APP_REQUIRES_PLATFORM` | `version` is not a quoted semantic version; `requires.platform` cannot be read (parameter `reason`) |
@@ -773,9 +800,11 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 
 <!-- translation-source-sha256: 306dd3a086d688c180c906f2e4ed49ecf7e12733677e5732bc82f06d56c30975 ## Resident Service and Jobs -->
 
-<!-- translation-source-sha256: 37b89a331478e663c7e26a99e5fe1867b2b4cad929db170a2e94d8ae7c7c5313 ## Top Level -->
+<!-- translation-source-sha256: 0f00f97fcf5bf8972d91ec97c430db175976aff44431ee8be94e19f695b8792f ## Top Level -->
 
 <!-- translation-source-sha256: d5660d65183d17aeb337a317758ac545af929f9d236990870a84143ff5cb19c0 ### Version -->
+
+<!-- translation-source-sha256: a635d0516ef72c0c0ef307bc26974ac794ebac7e4dcb2263e3f96fd7436ad383 ### Further Pull Addresses of the Images -->
 
 <!-- translation-source-sha256: 376a70eeb239ed56d92fa087fc1dd56e5483bc75186bc10c86ea990705da5d96 ## Service Fields -->
 
@@ -841,6 +870,8 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 
 <!-- translation-source-sha256: c5b7736cc001a89041c00476c29c157a8f167cf9469e1b252f3b94827451bdb6 ## Running Without the Platform -->
 
-<!-- translation-source-sha256: d8e4027533bf87c87830490ecfe78d5496d83a7436dc663fd4b7df6ea3494019 ## Checking: gpuworks app lint -->
+<!-- translation-source-sha256: 88dc697d88efde8016b89338009f0521449f58477b04a384f952c9132d55a927 ## Checking: gpuworks app lint -->
 
-<!-- translation-source-sha256: 093c6f3e86f271ae1f4156f23a10bbea4a374909c4e090b4e3f87df7e142ecbf ## Problem Codes -->
+<!-- translation-source-sha256: 5db9b0cb2a7a55e999361a077571e81f2157a4eef2b4682780cccb403d212576 ## Problem Codes -->
+
+<!-- translation-localized-code-block: 6987178ff8b19212480c336303e2da6810f6dd2b2a423b273dca796550ddeceb b36f66eb2faf1a07f245fc6513980732e329772a03afb116842cc14f0f27a9d9 -->

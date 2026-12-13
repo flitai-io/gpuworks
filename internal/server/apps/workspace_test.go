@@ -119,6 +119,14 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		len(body.ImagePullCandidates) == 0 || len(body.Ports) != 2 {
 		t.Fatalf("body = %+v", body)
 	}
+	// The app's image_sources that name the workspace's image are its
+	// copies: not the service's, not another tag's.
+	if want := []proto.ImagePullCandidate{{Ref: "jupyter/base-notebook:2024"}, {Ref: "quay.io/jupyter/base-notebook:2024"}}; !reflect.DeepEqual(body.ImagePullCandidates, want) {
+		t.Fatalf("pull candidates %+v, want %+v", body.ImagePullCandidates, want)
+	}
+	if row, err := r.st.ResolveImageRef("jupyter/base-notebook:2024"); err != nil || row.RegistrySources != `["quay.io/jupyter/base-notebook:2024"]` {
+		t.Fatalf("catalog row %+v %v", row, err)
+	}
 	r.reportWS(t, r.a, ws, proto.WorkspaceRunning, body.Generation, body.Binding)
 	ws = r.workspace(t, ws.ID)
 	if ws.State != proto.WorkspaceRunning || !slices.Contains(ws.Actions, WorkspaceActionStop) || !slices.Contains(ws.Actions, WorkspaceActionOpenPort) {

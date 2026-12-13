@@ -71,7 +71,7 @@ x-gpuworks:
     zh: "应用教程的示例应用。"
 services:
   web:
-    image: gpuworks-example/hello:0.2.0
+    image: gpuworks/app-example-hello:0.2.0
     build: .
     command: ["/hello", "serve"]
     ports:
@@ -87,7 +87,7 @@ curl -s http://127.0.0.1:8080/healthz
 ```
 
 ```text
- Image gpuworks-example/hello:0.2.0 Built
+ Image gpuworks/app-example-hello:0.2.0 Built
  Container hello-web-1 Started
 ok
 ```
@@ -100,7 +100,7 @@ On the platform the app's container runs in the node's host network with a port 
 
 ```yaml
   web:
-    image: gpuworks-example/hello:0.2.0
+    image: gpuworks/app-example-hello:0.2.0
     build: .
     command: ["/hello", "serve"]
     environment:
@@ -392,7 +392,7 @@ A job is a service that runs to completion, and its result is its exit code. Add
 
 ```yaml
   greet:
-    image: gpuworks-example/hello:0.2.0
+    image: gpuworks/app-example-hello:0.2.0
     build: .
     profiles: [job]
     command: ["/hello", "job"]
@@ -820,7 +820,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 
 **Images.**
 
-- `image` is a literal reference the nodes must be able to pull: put it in a registry the nodes can reach (a public registry or your own), and in offline environments configure a source in the pull settings. When it cannot be pulled, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. The top-level `x-gpuworks.image_sources` can list other pull addresses for the same images.
+- `image` is a literal reference the nodes must be able to pull: put it in a registry the nodes can reach (a public registry or your own), and in offline environments configure a source in the pull settings. When it cannot be pulled, the instance or job run fails with `APP_IMAGE_PULL_FAILED`. The top-level `x-gpuworks.image_sources` can list copies of the images in other registries; each address is used only for the image with the same repository path and tag (see [Further pull addresses of the images](../reference/app-format.md#镜像的其他拉取地址)), so when an image's tag changes its addresses change with it.
 - Use immutable version tags (`0.1.0`, `0.1.1`), a new one for every build, not `latest`, and never overwrite a tag you have shipped: a node that already has a tag uses its local copy and does not pull again, so other nodes keep running the old image.
 - The resident service and the jobs can share one image (the example does) and tell their roles apart by `command`.
 
@@ -897,9 +897,9 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 
 <!-- translation-source-sha256: 1ec12eb8586c954d1544a84f4105b351c7a28f68cacc0cf310132bf9faeeaa8e ## What an App Is -->
 
-<!-- translation-source-sha256: 9106310af71c725df739c7f2d535d458768dcc6dc445b2bcf3507e4cb320f043 ## Step 1: A Minimal Web App -->
+<!-- translation-source-sha256: 53b192d1da7e8754fab5471034513f4a81cec3d1cd19bda1deed951aae12c1c8 ## Step 1: A Minimal Web App -->
 
-<!-- translation-source-sha256: d4622c2ec2e3153abb901f188f13247609972d51ba63bb262424d4fb7f3e2a4c ## Step 2: Make It Platform-Ready -->
+<!-- translation-source-sha256: a18d8858777ccaca9a22ea27e30de058cde28b7f2f14e1676eafb88b61a21318 ## Step 2: Make It Platform-Ready -->
 
 <!-- translation-source-sha256: f48da774055e4f98bd18ed6b5c7065b4a6c61b9b28af3ae9f74067aebbbdb309 ## Step 3: Install and Iterate -->
 
@@ -925,7 +925,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 
 <!-- translation-source-sha256: 4897fb9ab1e6ae056edc2f91d01fdc33c0d40542e2ead55fc55888b7917340d9 ## Step 5: Keep Data -->
 
-<!-- translation-source-sha256: e9ef21ffb4ac86b92546547cd8a988bb9b76e2ffc8f303ace82a35968a6f3d32 ## Step 6: Add a Job -->
+<!-- translation-source-sha256: 0620efd83805f84c8f872aa2f8ed4e31c23d05374d594670eafb92f0d2fe4cd0 ## Step 6: Add a Job -->
 
 <!-- translation-source-sha256: 18a8cc9eb13610e3eda0a07137f313480fc9bd46a89a2011828bd51587d44ab6 ### Run It Locally -->
 
@@ -951,7 +951,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 
 <!-- translation-source-sha256: 2ff242718fc9fe11206c8bbf68684d8749ab9f29dd31c0a80dd72ce3e3f9d0ed ### Calling Another App -->
 
-<!-- translation-source-sha256: 6fc3c6221fe60a48638345719351cec7210368f2e11dc3d7abdcab35bbae5950 ## Packaging and Shipping -->
+<!-- translation-source-sha256: 2ff6d38b91e6babe0f07512df4c995cd17179d33460fb90081a9695fc31ec980 ## Packaging and Shipping -->
 
 <!-- translation-source-sha256: fa528557fc6219ac9db8bbf1dacbd126f4aeef2d1eb748e4e6ed7d1006b47923 ## Troubleshooting -->
 

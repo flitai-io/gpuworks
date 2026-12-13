@@ -18,18 +18,19 @@ const (
 	CodeExtensionKeyUnknown = "APP_EXTENSION_KEY_UNKNOWN" // key, allowed: a key inside x-gpuworks
 
 	// Top level.
-	CodeNameInvalid       = "APP_NAME_INVALID"       // name
-	CodeSchemaUnsupported = "APP_SCHEMA_UNSUPPORTED" // schema, want
-	CodeTextIncomplete    = "APP_TEXT_INCOMPLETE"    // field: needs both en and zh
-	CodeTextLanguage      = "APP_TEXT_LANGUAGE"      // language
-	CodeVariableForbidden = "APP_VARIABLE_FORBIDDEN" // variable: in a value the platform does not interpolate
-	CodeImageInvalid      = "APP_IMAGE_INVALID"      // image
-	CodeDataPrefer        = "APP_DATA_PREFER"        // prefer
-	CodeDataMissing       = "APP_DATA_MISSING"       // volumes bind data but x-gpuworks.data is absent
-	CodeDataUnused        = "APP_DATA_UNUSED"        // x-gpuworks.data without a volume
-	CodeDataDowngrade     = "APP_DATA_DOWNGRADE"     // downgrade: neither allowed nor refused
-	CodeVersionInvalid    = "APP_VERSION_INVALID"    // version, reason: not a semantic version
-	CodeRequiresPlatform  = "APP_REQUIRES_PLATFORM"  // requires, reason: not a platform requirement
+	CodeNameInvalid         = "APP_NAME_INVALID"          // name
+	CodeSchemaUnsupported   = "APP_SCHEMA_UNSUPPORTED"    // schema, want
+	CodeTextIncomplete      = "APP_TEXT_INCOMPLETE"       // field: needs both en and zh
+	CodeTextLanguage        = "APP_TEXT_LANGUAGE"         // language
+	CodeVariableForbidden   = "APP_VARIABLE_FORBIDDEN"    // variable: in a value the platform does not interpolate
+	CodeImageInvalid        = "APP_IMAGE_INVALID"         // image
+	CodeImageSourceMismatch = "APP_IMAGE_SOURCE_MISMATCH" // source, image: a source in a service image's repository with another tag or digest
+	CodeDataPrefer          = "APP_DATA_PREFER"           // prefer
+	CodeDataMissing         = "APP_DATA_MISSING"          // volumes bind data but x-gpuworks.data is absent
+	CodeDataUnused          = "APP_DATA_UNUSED"           // x-gpuworks.data without a volume
+	CodeDataDowngrade       = "APP_DATA_DOWNGRADE"        // downgrade: neither allowed nor refused
+	CodeVersionInvalid      = "APP_VERSION_INVALID"       // version, reason: not a semantic version
+	CodeRequiresPlatform    = "APP_REQUIRES_PLATFORM"     // requires, reason: not a platform requirement
 
 	// Services.
 	CodeServicesMissing    = "APP_SERVICES_MISSING"     //

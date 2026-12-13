@@ -73,6 +73,39 @@ func TestAppLintNotesAJobThatRunsOnTheHostNetworkWithoutAskingForIt(t *testing.T
 	}
 }
 
+// A source of a service's image is used for it; a source in another
+// repository is noted (it can only serve a workspace the app creates); a
+// source in a service image's repository with another tag is a problem.
+func TestAppLintChecksTheImageSources(t *testing.T) {
+	compose := func(sources ...string) string {
+		return "name: lab\n" +
+			"x-gpuworks:\n  schema: 2\n  title: {en: L, zh: L}\n  description: {en: L, zh: L}\n" +
+			"  image_sources: [" + strings.Join(sources, ", ") + "]\n" +
+			"services:\n  web:\n    image: gpuworks/app-workspaces:0.1.3\n    x-gpuworks:\n      web: {health_path: /healthz}\n"
+	}
+	lint := func(text string) (int, string) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errOut := runApp(t, "lint", dir)
+		if errOut != "" {
+			t.Fatalf("stderr %q", errOut)
+		}
+		return code, out
+	}
+	code, out := lint(compose("quay.io/gpuworks/app-workspaces:0.1.3", "quay.io/gpuworks/app-workspaces-ssh-base:0.1.3"))
+	note := "note: x-gpuworks.image_sources[1]: quay.io/gpuworks/app-workspaces-ssh-base:0.1.3 names none of the services' images; " +
+		"the platform uses it only for a workspace the app creates with the image it names\n"
+	if code != 0 || !strings.Contains(out, note) || strings.Contains(out, "image_sources[0]") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	code, out = lint(compose("quay.io/gpuworks/app-workspaces:0.1.2"))
+	if code != 1 || !strings.Contains(out, ": x-gpuworks.image_sources[0]: APP_IMAGE_SOURCE_MISMATCH: ") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
 func TestAppLintPrintsEveryProblem(t *testing.T) {
 	dir := t.TempDir()
 	compose := "name: Demo\n" +

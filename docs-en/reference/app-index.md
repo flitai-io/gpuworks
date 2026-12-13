@@ -31,7 +31,7 @@ index.json
           "schema": 2,
           "requires": {"platform": ">=26.12"},
           "compose": {"path": "hello/0.3.0/compose.yaml", "sha256": "…"},
-          "images": [{"ref": "gpuworks-example/hello:0.3.0", "sources": []}],
+          "images": [{"ref": "gpuworks/app-example-hello:0.3.0", "sources": []}],
           "capabilities": ["gpus", "api", "pages"],
           "changelog": {"en": "Adds the run page.", "zh": "加上执行页面。"},
           "released_at": "2026-12-01T08:00:00Z"
@@ -56,7 +56,7 @@ index.json
 | `schema` | The file's `x-gpuworks.schema`; a version the platform cannot read is listed as not installable (`APP_INDEX_SCHEMA_UNSUPPORTED`) |
 | `requires.platform` | The file's `x-gpuworks.requires.platform`, left out when there is none |
 | `compose` | `{path, sha256}` of the compose file (at most 1 MiB) |
-| `images` | The images the services use, once each in the services' order: `ref`, an optional `digest` (`sha256:<64 hexadecimal digits>`) and `size_bytes`; `sources` is the file's `image_sources` |
+| `images` | The images the services use, once each in the services' order: `ref`, an optional `digest` (`sha256:<64 hexadecimal digits>`) and `size_bytes`; `sources` are the addresses in the file's `image_sources` that name this image (same repository path and tag, see [Further pull addresses of the images](app-format.md#镜像的其他拉取地址)), an empty list when none does |
 | `capabilities` | The names of the [permissions](app-format.md#权限) the file declares, in the platform's order |
 | `changelog` | The release notes of this version, `{en, zh}`, may be empty |
 | `released_at` | When it was released |
@@ -123,7 +123,7 @@ To embed a new app, add an entry to `apps` in `apps.lock` by hand, in name order
 
 <!-- translation-source-sha256: 8f26bce9d2a0767dc11a2dcd8d0da7bd3287e77b9a918d9127c3944e15a83ada ## Directory Layout -->
 
-<!-- translation-source-sha256: cc23797768dd98002e178210fd05c849ce23b08991aa3c7f8dd4c8b85ae155df ## index.json -->
+<!-- translation-source-sha256: a671053486a433d921759787425081d5fb28ce664c78344da95c4529fcecd026 ## index.json -->
 
 <!-- translation-source-sha256: cd628890cc374e7805bb61a0fb0f91074e4717afa2a430199e6d0c00b87e592c ## Index Bundle -->
 
