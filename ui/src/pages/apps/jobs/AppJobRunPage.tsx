@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../../components/ui/button";
-import { PageBody, PageContent, PageLayout } from "../../../components/ui/page-layout";
+import { PageLayout } from "../../../components/ui/page-layout";
+import AppPageBody from "../AppPageBody";
 import PageHeader from "../../../components/PageHeader";
 import { Notice } from "../../../ui-kit/Notice";
 import { OptionSelect } from "../../../ui-kit/OptionSelect";
@@ -132,7 +133,7 @@ function RunPage({ id, pollMs }: { id: string; pollMs: number }) {
         parents={parents}
         toolbar={header}
       />
-      <PageContent><PageBody>
+      <AppPageBody>
         <div className="flex flex-col gap-6">
           {percent !== undefined && <Progress value={percent} label={t("runDetails.pullProgress")} />}
           {run.state === "waiting" && <JobRunWaiting run={run} />}
@@ -185,7 +186,7 @@ function RunPage({ id, pollMs }: { id: string; pollMs: number }) {
             <AppJobRunLogs run={run} rank={several ? rank : undefined} tall />
           </section>
         </div>
-      </PageBody></PageContent>
+      </AppPageBody>
       {form && instance && (
         <AppJobRunDialog instance={instance} job={run.job} prefill={prefillOf(run)} onClose={() => setForm(false)}
           onStarted={(started) => navigate(jobRunPath(started.id))} />

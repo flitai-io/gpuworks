@@ -396,6 +396,13 @@ size and title size, the filter header's hit targets, and the gap between
 monitor signal cards and the service toolbar. Build the UI before this target;
 React unit tests alone do not verify computed sizes or overlaps.
 
+A page laid out with `PageLayout className="h-auto"` grows with its content
+and the document scrolls; its `PageBody` must then not stay a scroll container,
+or its `overscroll-behavior: contain` keeps the wheel from the document and the
+page scrolls only beside the scrollbar. The app pages use `AppPageBody` for
+this. `make test-ui-app-pages-scroll` checks in Chromium that the wheel over the
+app center's cards and the my-apps table scrolls the page; build the UI first.
+
 Organization avatars keep official images when available. Missing or failed images use white initials on stable, organization-keyed saturated blue, cyan, amber, green and violet backgrounds. The deeper artwork shades are defined by --organization-avatar-1 through -5, shared by light and dark themes with at least 4.5:1 contrast. Do not mix gray into these colors or switch initials to black. Do not reassign colors on refresh or locale changes.
 
 

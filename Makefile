@@ -439,6 +439,11 @@ UI_BROWSER_PYTHON ?= python3
 test-ui-template-catalog-layout:
 	$(UI_BROWSER_PYTHON) -B ui/tests/browser/template_catalog_layout.py $(UI_TEMPLATE_CATALOG_TESTS)
 
+.PHONY: test-ui-app-pages-scroll
+## Real Chromium: the wheel scrolls the app pages over their content; build UI first.
+test-ui-app-pages-scroll:
+	$(UI_BROWSER_PYTHON) -B ui/tests/browser/app_pages_scroll.py
+
 .PHONY: test-ui-storage-image-layout
 ## Real Chromium storage/image drawer geometry with production CSS, both themes.
 test-ui-storage-image-layout:

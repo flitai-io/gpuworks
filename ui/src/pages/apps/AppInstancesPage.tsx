@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
-import { PageBody, PageContent, PageLayout } from "../../components/ui/page-layout";
+import { PageLayout } from "../../components/ui/page-layout";
+import AppPageBody from "./AppPageBody";
 import PageHeader from "../../components/PageHeader";
 import { usePolling, type List } from "../../api";
 import { appsApi, type AppCatalogEntry, type AppInstance } from "../../appsApi";
@@ -58,7 +59,7 @@ export default function AppInstancesPage({ pollMs = APP_INSTANCES_POLL_MS }: { p
     <PageLayout gutter="none" className="h-auto gap-0">
       <PageHeader title={<span className="inline-flex items-center gap-2">{t("myApps.title")}<TermHelp term="instance" /></span>}
         breadcrumbTitle={t("myApps.title")} description={t("myApps.description")} extra={toCatalog} />
-      <PageContent><PageBody>
+      <AppPageBody>
         <AppInstancesTable
           instances={instances.data?.items ?? []}
           catalog={catalog.data?.items ?? []}
@@ -74,7 +75,7 @@ export default function AppInstancesPage({ pollMs = APP_INSTANCES_POLL_MS }: { p
           actions={actions}
           emptyAction={toCatalog}
         />
-      </PageBody></PageContent>
+      </AppPageBody>
       {peek && (
         <AppInstanceDrawer id={peek} refreshKey={refreshKey} pollMs={pollMs} actions={actions} onClose={() => showPeek()} />
       )}

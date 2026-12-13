@@ -404,6 +404,13 @@ size and title size, the filter header's hit targets, and the gap between
 monitor signal cards and the service toolbar. Build the UI before this target;
 React unit tests alone do not verify computed sizes or overlaps.
 
+A page laid out with `PageLayout className="h-auto"` grows with its content
+and the document scrolls; its `PageBody` must then not stay a scroll container,
+or its `overscroll-behavior: contain` keeps the wheel from the document and the
+page scrolls only beside the scrollbar. The app pages use `AppPageBody` for
+this. `make test-ui-app-pages-scroll` checks in Chromium that the wheel over the
+app center's cards and the my-apps table scrolls the page; build the UI first.
+
 Organization avatars keep official images when available. Missing or failed images use white initials on stable, organization-keyed saturated blue, cyan, amber, green and violet backgrounds. The deeper artwork shades are defined by --organization-avatar-1 through -5, shared by light and dark themes with at least 4.5:1 contrast. Do not mix gray into these colors or switch initials to black. Do not reassign colors on refresh or locale changes.
 
 
@@ -437,6 +444,6 @@ Resource names that open a drawer use the native link button variant (`variant="
 
 <!-- translation-source-sha256: af116f9d28a2e9db00b4cb72e4bafbe953ab909047dcc0b330bdea227c632e95 ## Choosing a component -->
 
-<!-- translation-source-sha256: 8093bb1dc2312ac300409380b97205019cb94c8e41e2a04c4a6037a91ba0eb58 ## Product typography defaults -->
+<!-- translation-source-sha256: 186a58571d9575cb342d73a7c6851a428f1ad12bf405e379c37a2988af6d3d84 ## Product typography defaults -->
 
 <!-- translation-source-sha256: aa7be0b3ecb8d403615075408c31dedc3c018b9e001abc389b09f655fed2429a ### Resource navigation checks -->

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
-import { PageBody, PageContent, PageLayout } from "../../components/ui/page-layout";
+import { PageLayout } from "../../components/ui/page-layout";
+import AppPageBody from "./AppPageBody";
 import PageHeader from "../../components/PageHeader";
 import EmptyState from "../../components/EmptyState";
 import { Notice } from "../../ui-kit/Notice";
@@ -154,7 +155,7 @@ export default function AppCatalogPage({ pollMs = APP_CENTER_POLL_MS }: { pollMs
     <PageLayout gutter="none" className="h-auto gap-0">
       <PageHeader title={<span className="inline-flex items-center gap-2">{t("catalogPage.title")}<TermHelp term="app" /></span>}
         breadcrumbTitle={t("catalogPage.title")} description={t("catalogPage.description")} extra={headerActions} />
-      <PageContent><PageBody>{body}</PageBody></PageContent>
+      <AppPageBody>{body}</AppPageBody>
       <AppCatalogDrawer entry={detailEntry} open={!!detailEntry} onClose={() => showApp()}
         onCreate={() => { if (!detailEntry) return; setCreating(detailEntry); showApp(); }}
         onChangeGrants={(entry) => { setGranting(entry); showApp(); }}

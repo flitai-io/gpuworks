@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
-import { PageBody, PageContent, PageLayout } from "../../components/ui/page-layout";
+import { PageLayout } from "../../components/ui/page-layout";
+import AppPageBody from "./AppPageBody";
 import { TabItem, TabPanel, Tabs, TabsList } from "../../components/ui/tabs";
 import PageHeader from "../../components/PageHeader";
 import { Notice } from "../../ui-kit/Notice";
@@ -189,7 +190,7 @@ export default function AppInstancePage({ pollMs = INSTANCE_POLL_MS, frameTimeou
             onFullscreen={fullscreen.enter} onRunJob={setRunForm} actions={actions} />
         }
       />
-      <PageContent><PageBody>
+      <AppPageBody>
         <Tabs value={tab} onValueChange={selectTab} variant="underline">
           <TabsList aria-label={t("instancePage.tabs")} className="mx-0 my-0 max-w-full px-0">
             {tabs.map((key) => <TabItem key={key} value={key} label={label(key)} badge={key === "jobs" ? jobs.length : undefined} />)}
@@ -229,7 +230,7 @@ export default function AppInstancePage({ pollMs = INSTANCE_POLL_MS, frameTimeou
             <AppInstancePageSettings instance={instance} onChanged={() => { void refetch(); setRefreshKey((n) => n + 1); }} />
           </TabPanel>
         </Tabs>
-      </PageBody></PageContent>
+      </AppPageBody>
       {runForm && (
         <AppJobRunDialog instance={instance} job={runForm} onClose={() => setRunForm(undefined)}
           onStarted={(run) => { setRunForm(undefined); navigate(jobRunPath(run.id)); }} />
