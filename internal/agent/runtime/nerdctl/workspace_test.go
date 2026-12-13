@@ -2,6 +2,7 @@ package nerdctl
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,5 +71,21 @@ func TestNerdctlWorkspaceFailuresPropagate(t *testing.T) {
 	}
 	if _, err := d.WritableLayerSize(context.Background(), "gwws-a"); err == nil {
 		t.Fatal("size succeeded")
+	}
+}
+
+// nerdctl start of a workspace whose published port another process took
+// meanwhile: the refusal keeps nerdctl's words and is marked with the cause.
+func TestNerdctlStartContainerNamesTheCause(t *testing.T) {
+	installFakeNerdctl(t, `cat >&2 <<'OUT'
+time="2026-12-13T08:12:01Z" level=fatal msg="failed to call cni.Setup: plugin type=\"portmap\" failed (add): listen tcp4 127.0.0.1:28300: bind: address already in use"
+OUT
+exit 1`)
+	err := New().StartContainer(context.Background(), "gwws-a")
+	if !errors.Is(err, runtime.ErrPortInUse) {
+		t.Fatalf("%v: not marked as a port in use", err)
+	}
+	if !strings.HasPrefix(err.Error(), "nerdctl start: exit status 1: ") || !strings.Contains(err.Error(), "bind: address already in use") {
+		t.Fatalf("nerdctl's words lost: %q", err)
 	}
 }

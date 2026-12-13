@@ -53,6 +53,29 @@ export function runFailureText(t: TFunction, failure: AppJobRunFailure): string 
   return storedFailureText((key, options) => t(key, { ns: "common", ...options }), failure);
 }
 
+/** A stored failure's message longer than this, or on several lines, is folded under "Details". */
+const FAILURE_DETAIL_INLINE_MAX = 120;
+
+/**
+ * The node's own words for a stored failure (failure.message): the runtime's
+ * output that names what went wrong. Shown under the code's text, never in
+ * place of it; preformatted so it can be selected and copied whole, folded
+ * when long. Nothing when it is empty or only repeats the text.
+ */
+export function FailureDetail({ failure, text }: { failure: Pick<AppJobRunFailure, "message">; text: string }) {
+  const { t } = useTranslation("appJobs");
+  const message = failure.message?.trim() ?? "";
+  if (!message || message === text) return null;
+  const block = <pre className="m-0 select-all overflow-x-auto whitespace-pre-wrap break-all text-label text-fg-muted">{message}</pre>;
+  if (message.length <= FAILURE_DETAIL_INLINE_MAX && !message.includes("\n")) return block;
+  return (
+    <details className="text-label">
+      <summary className="cursor-pointer text-fg-muted">{t("failureDetails")}</summary>
+      {block}
+    </details>
+  );
+}
+
 /** How long the run ran: from its start to its end, or to now while it runs; "" before it started. */
 export function runDuration(t: TFunction, run: Pick<AppJobRun, "started_at" | "finished_at">, now = Date.now()): string {
   if (!run.started_at) return "";

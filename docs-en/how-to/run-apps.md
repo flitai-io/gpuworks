@@ -176,7 +176,7 @@ Each entry is `IP:port` or `IP:start-end`, ports 1024 or above, at most 100 in a
 
 While `starting`, `step` says what the node is doing: `creating_container`, or `awaiting_health` (the container runs; the node probes `health_path` at the root of the web port, without the sub-path and without an identity). While it waits for the health check, `probe` is `{port, path, status, error, hint}`: `status` is the HTTP status of the last answer, and when there was none `error` is the class of the connection error (`connection_refused`, `connection_reset`, `timeout`, `other`); `hint` is the platform's reading of it, which the console words: `identity` (401/403: the health path asks for an identity the probe never sends), `base_path` (404: the health check is answered only below the sub-path), `listen` (refused: nothing listens on the web port; the app listens on another port or address), `slow` (a timeout).
 
-When `failed`, `code` is a stable code and `message` the English detail: `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_PORT_IN_USE`, `APP_START_FAILED`, `APP_UNHEALTHY` and `APP_RUNTIME_UNSUPPORTED` come from the node; `APP_SPEC_UNRESOLVED` (the app file could not be turned into what the node runs) is set by the platform. `APP_UNHEALTHY` (no passing health check within 10 minutes) keeps the last `probe`. One instance's detail also has `access` (the gateway address and the key, masked) and `data_dirs` (the storage directories bound into the container).
+When `failed`, `code` is a stable code and `message` the English detail: `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_PORT_IN_USE`, `APP_START_FAILED`, `APP_UNHEALTHY` and `APP_RUNTIME_UNSUPPORTED` come from the node, which also reports `APP_GPU_DRIVER_MISMATCH` (the NVIDIA driver libraries are another version than the loaded kernel module: reboot the node or reload the nvidia kernel module), `APP_GPU_RUNTIME_MISSING` (the NVIDIA container runtime is missing or cannot initialise) and `APP_DISK_FULL` (the disk is full) when the runtime refused the container and named the cause, `message` then being the runtime's own output; `APP_SPEC_UNRESOLVED` (the app file could not be turned into what the node runs) is set by the platform. `APP_UNHEALTHY` (no passing health check within 10 minutes) keeps the last `probe`. One instance's detail also has `access` (the gateway address and the key, masked) and `data_dirs` (the storage directories bound into the container).
 
 A failed container stays on the node so its log can be read: it is replaced when the node tries again after a backoff or the instance restarts, and removed when the instance stops or is deleted.
 
@@ -397,7 +397,7 @@ A job that declares `x-gpuworks.job.nodes` (`max` above 1, see [the app format](
 | `failed` | failed; `failure` has the code, its parameters and the English detail |
 | `canceled` | canceled; `exit_code` is the container's (usually 143 when SIGTERM ended it, 137 when it was killed) |
 
-`exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started), `APP_JOB_WAIT_TIMEOUT` (the wait for cards ran out), `APP_JOB_MODEL_MOUNT_FAILED` (the model directory is gone from the node), `APP_JOB_ENDPOINT_FAILED` (the node could not open the run's endpoint), and for a run over several nodes `APP_JOB_START_TIMEOUT` (see above). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
+`exit_code` is null until the container exited. The codes of `failed`: `APP_JOB_EXITED` (a non-zero exit, parameter `exit_code`), `APP_JOB_OOM_KILLED` (killed for running out of memory), `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_JOB_DEVICES_FAILED` (the node could not grant the cards), `APP_JOB_START_FAILED` (the runtime could not create the container), `APP_GPU_DRIVER_MISMATCH`, `APP_GPU_RUNTIME_MISSING`, `APP_DISK_FULL`, `APP_PORT_IN_USE` (the runtime could not create the container and named why, as for an instance), `APP_JOB_CONTAINER_LOST` (the container vanished before its exit was seen), `APP_JOB_NODE_LOST` (the node stayed offline for more than 10 minutes, or was deleted; parameter `node`), `APP_JOB_CONTENT_CHANGED` (the app was imported again with other content before the job started), `APP_JOB_WAIT_TIMEOUT` (the wait for cards ran out), `APP_JOB_MODEL_MOUNT_FAILED` (the model directory is gone from the node), `APP_JOB_ENDPOINT_FAILED` (the node could not open the run's endpoint), and for a run over several nodes `APP_JOB_START_TIMEOUT` (see above). `params` are every parameter value used (defaults included); `image` and `content_digest` (the sha256 of the compose file then) say what ran. `cancelable` and `deletable` come from the platform, and the console shows the actions by them.
 
 Detailed results stay in the app's data directory and are shown by the app's own page; the platform keeps the exit code, the logs and the structured result below. For a job that declares `x-gpuworks.job.result_page`, every run carries `result_url` — the console page that shows that run, `/apps/open/<instance name>/<page>?<param>=<job run ID>` — which the console's Open results opens; it is an empty string otherwise, and Open results opens the instance.
 
@@ -496,7 +496,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: d7eb479a3f59514335ba12b758f935986ca0d1ae9744df5e52a2512c289d63ed ## Open an instance's web interface -->
 
-<!-- translation-source-sha256: f213b74d5879bfa28e9109b88b6a22d1a9a9deafa8f86769c3306e29f0a96d54 ## An instance's state -->
+<!-- translation-source-sha256: b812280f025b8ce1cb4e2569b1f41d4eb40358dca4bde9b81a3a3f89c712345b ## An instance's state -->
 
 <!-- translation-source-sha256: 085eb017d67262fbcf586a59642751b0c3054a0bf5b66c08334048caef2372c4 ### Instance Logs -->
 
@@ -544,7 +544,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: 1600182fd49a3d4637cf67ab13848a565cb9a3a42cdba7a65d7f0b02ed7b04ab ### Run over several nodes -->
 
-<!-- translation-source-sha256: 835f663e577960ec3a87b5db93fe3b12a33310763bfd6f16739f57cd6d55fe65 ### State and results -->
+<!-- translation-source-sha256: 847c0fd934541d53f59985da74836b99b9efc48f7b7fa5657797da78fe5b9d85 ### State and results -->
 
 <!-- translation-source-sha256: 1f6843f507292cd5f3634ba7ef40883017836ec65a563644d7858ebeae15c379 ### Logs -->
 

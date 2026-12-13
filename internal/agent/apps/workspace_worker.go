@@ -230,7 +230,8 @@ func (w *workspaceWorker) step(ctx context.Context, spec proto.AppWorkspace, res
 		if ctx.Err() != nil {
 			return 0
 		}
-		return w.fail(spec, proto.ErrorWorkspaceStart, err.Error())
+		code, message := startFailure(err, proto.ErrorWorkspaceStart)
+		return w.fail(spec, code, message)
 	}
 	w.ran = true
 	w.report(spec, proto.AppWorkspaceStatus{State: proto.WorkspaceRunning}, gen, binding)
@@ -327,14 +328,16 @@ func (w *workspaceWorker) createFrom(ctx context.Context, driver runtime.Driver,
 	if err := w.m.writeWorkspaceMarker(w.id, mk); err != nil {
 		// Without the marker a restarted agent could not tell a container
 		// that vanished from one never made.
-		return &workspaceFailure{proto.ErrorWorkspaceStart, "record the workspace's container: " + err.Error()}
+		code, message := startFailure(err, proto.ErrorWorkspaceStart)
+		return &workspaceFailure{code, "record the workspace's container: " + message}
 	}
 	w.report(spec, proto.AppWorkspaceStatus{State: proto.WorkspaceStarting}, 0, 0)
 	if _, err := driver.Run(ctx, ws); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &workspaceFailure{proto.ErrorWorkspaceStart, err.Error()}
+		code, message := startFailure(err, proto.ErrorWorkspaceStart)
+		return &workspaceFailure{code, message}
 	}
 	mk.RebindImage = ""
 	if err := w.m.writeWorkspaceMarker(w.id, mk); err != nil {

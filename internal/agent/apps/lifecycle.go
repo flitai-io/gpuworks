@@ -64,7 +64,7 @@ func (w *worker) start(ctx context.Context, spec proto.AppDesiredState) (code, m
 	w.m.ownerLabel(ws.Labels)
 	w.emit(proto.AppStatus{ID: w.id, State: proto.AppStarting, Generation: spec.Generation, Step: proto.AppStepCreating, Message: "creating container"})
 	if _, err := driver.Run(ctx, ws); err != nil {
-		return proto.ErrorAppStart, err.Error()
+		return startFailure(err, proto.ErrorAppStart)
 	}
 	w.writeMarker(spec.Generation)
 	return w.awaitHealthy(ctx, driver, spec)

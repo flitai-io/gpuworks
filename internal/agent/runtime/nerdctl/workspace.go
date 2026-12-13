@@ -48,10 +48,12 @@ func workspaceRunArgs(spec runtime.WorkloadSpec) []string {
 // PublishesPorts: nerdctl renders WorkloadSpec.PortBindings.
 func (d *Driver) PublishesPorts() bool { return true }
 
-// StartContainer starts a stopped container again (nerdctl start).
+// StartContainer starts a stopped container again (nerdctl start). A
+// refusal carries nerdctl's own words, marked with the cause they name
+// (runtime.CLIStartError).
 func (d *Driver) StartContainer(ctx context.Context, id string) error {
-	_, err := d.outputMutating(ctx, 60*time.Second, "start", id)
-	return err
+	out, err := d.outputMutating(ctx, 60*time.Second, "start", id)
+	return runtime.CLIStartError("nerdctl", "start", err, out)
 }
 
 // Commit commits a container to ref (nerdctl commit --pause=<pause>).

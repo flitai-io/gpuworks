@@ -176,7 +176,7 @@ apps_listen: ["0.0.0.0:28801-28810"]
 
 `starting` 时 `step` 说明节点在做什么：`creating_container`（创建容器），或 `awaiting_health`（容器在运行，节点在网页端口的根上探测 `health_path`，不加子路径、不带身份头）。等待健康检查时 `probe` 是 `{port, path, status, error, hint}`：`status` 是最近一次回答的 HTTP 状态码，没有回答时 `error` 是连接错误的类别（`connection_refused`、`connection_reset`、`timeout`、`other`）；`hint` 是平台对它的解读，控制台据此提示：`identity`（401/403：健康检查路径要求身份，而探测不带身份）、`base_path`（404：健康检查只在子路径下回答）、`listen`（连接被拒：网页端口上没有监听，应用监听的端口或地址不对）、`slow`（超时）。
 
-`failed` 时 `code` 是稳定的码，`message` 是英文细节：`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_RUNTIME_UNSUPPORTED` 由节点报告；`APP_SPEC_UNRESOLVED`（应用文件无法转换为节点要运行的内容）由平台设置。`APP_UNHEALTHY`（10 分钟内没通过健康检查）带着最后一次的 `probe`。单个实例的详情另有 `access`（网关地址与打码的 key）和 `data_dirs`（挂进容器的存储目录）。
+`failed` 时 `code` 是稳定的码，`message` 是英文细节：`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_RUNTIME_UNSUPPORTED` 由节点报告，运行时拒绝创建容器并说出原因时节点报告 `APP_GPU_DRIVER_MISMATCH`（NVIDIA 驱动库与已加载的内核模块版本不一致：重启节点或重新加载 nvidia 内核模块）、`APP_GPU_RUNTIME_MISSING`（NVIDIA 容器运行时缺失或无法初始化）、`APP_DISK_FULL`（磁盘满），`message` 是运行时自己的输出；`APP_SPEC_UNRESOLVED`（应用文件无法转换为节点要运行的内容）由平台设置。`APP_UNHEALTHY`（10 分钟内没通过健康检查）带着最后一次的 `probe`。单个实例的详情另有 `access`（网关地址与打码的 key）和 `data_dirs`（挂进容器的存储目录）。
 
 失败的容器留在节点上，好让人读它的日志：节点在退避之后再试一次时、重启时会替换它，停止或删除实例时删除它。
 
@@ -397,7 +397,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" "https://gpuworks.example.com
 | `failed` | 失败，`failure` 给出码、参数与英文说明 |
 | `canceled` | 被取消，`exit_code` 是容器的退出码（被 SIGTERM 结束通常是 143，被杀是 137） |
 
-`exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变）、`APP_JOB_WAIT_TIMEOUT`（等卡到期）、`APP_JOB_MODEL_MOUNT_FAILED`（节点上模型目录不在了）、`APP_JOB_ENDPOINT_FAILED`（节点打不开执行的端点），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
+`exit_code` 在容器退出前为 `null`。`failed` 的码：`APP_JOB_EXITED`（非零退出，参数 `exit_code`）、`APP_JOB_OOM_KILLED`（内存超限被杀）、`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_JOB_DEVICES_FAILED`（节点无法分配卡）、`APP_JOB_START_FAILED`（运行时无法创建容器）、`APP_GPU_DRIVER_MISMATCH`、`APP_GPU_RUNTIME_MISSING`、`APP_DISK_FULL`、`APP_PORT_IN_USE`（运行时无法创建容器并说出了原因，同实例）、`APP_JOB_CONTAINER_LOST`（容器在看到退出码之前消失）、`APP_JOB_NODE_LOST`（节点离线超过 10 分钟或被删除，参数 `node`）、`APP_JOB_CONTENT_CHANGED`（还没启动时应用被重新导入且内容有变）、`APP_JOB_WAIT_TIMEOUT`（等卡到期）、`APP_JOB_MODEL_MOUNT_FAILED`（节点上模型目录不在了）、`APP_JOB_ENDPOINT_FAILED`（节点打不开执行的端点），跨节点执行还有 `APP_JOB_START_TIMEOUT`（见上）。`params` 是这次用的全部参数值（含默认值），`image` 与 `content_digest`（当时 compose 文件的 sha256）说明运行的是什么。`cancelable`、`deletable` 由平台给出，控制台据此显示操作。
 
 详细的结果留在应用的数据目录里，由应用自己的页面展示；平台记录退出码、日志和下面的结构化结果。任务声明了 `x-gpuworks.job.result_page` 时，每个任务执行带 `result_url`——控制台里展示这一次执行的页面 `/apps/open/<实例名>/<页面>?<参数>=<任务执行 ID>`，控制台的「查看结果」直接打开它；没有时为空串，「查看结果」打开实例。
 

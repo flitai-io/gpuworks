@@ -57,8 +57,12 @@ var storedFailures = map[string]storedFailure{
 	proto.ErrorAppPrivilegedUnsupported: {job: true, instance: true},
 	proto.ErrorAppRuntimeUnsupported:    {job: true, instance: true, workspace: true},
 	proto.ErrorAppStart:                 {instance: true},
-	proto.ErrorAppPortInUse:             {instance: true},
-	proto.ErrorAppUnhealthy:             {instance: true},
+	proto.ErrorAppPortInUse:             {job: true, instance: true, workspace: true},
+	// The causes a runtime names when it refuses a container (startFailure).
+	proto.ErrorAppDiskFull:          {job: true, instance: true, workspace: true},
+	proto.ErrorAppGPUDriverMismatch: {job: true, instance: true, workspace: true},
+	proto.ErrorAppGPURuntimeMissing: {job: true, instance: true, workspace: true},
+	proto.ErrorAppUnhealthy:         {instance: true},
 
 	// The server's own ends of a run or rank.
 	proto.ErrorAppJobNodeLost:         {job: true, params: []string{"node"}},

@@ -102,7 +102,10 @@ func RunDetached(ctx context.Context, r DetachedRun) (string, error) {
 				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%s run client was killed before container creation could be confirmed", r.CLI))
 			}
 			r.complete(createdID, cleanupErr)
-			return "", errors.Join(fmt.Errorf("%s run: %w: %s", r.CLI, err, message), cleanupErr)
+			// The CLI's words are the only place the cause is named:
+			// classify them here, where the CLI ran (StartOutputFailure).
+			runErr := MarkStartFailure(fmt.Errorf("%s run: %w: %s", r.CLI, err, cliOutputDetail(message)), StartOutputFailure(message))
+			return "", errors.Join(runErr, cleanupErr)
 		}
 		id := strings.TrimSpace(stdout.String())
 		if id == "" {

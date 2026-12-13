@@ -858,6 +858,9 @@ wget -q -O- --header "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APP
 | 导入返回 409 `APP_INSTANCES_LACK_STORAGE` | 应用加上了数据目录，列出的实例当初没选存储 | 删除这些实例后选存储重新创建，或保留原来的声明 |
 | 实例 `APP_START_FAILED` | 容器起不来或立即退出 | 实例详情的「日志」页签；检查 `command` 与镜像 |
 | 实例 `APP_PORT_IN_USE` | 平台分配的端口在节点上被别的进程占着 | 停掉占用这个端口的进程，再重启实例 |
+| 实例 `APP_GPU_DRIVER_MISMATCH` | 节点上的 NVIDIA 驱动库已升级（例如被自动更新），内核模块还是旧的 | 重启节点，或重新加载 nvidia 内核模块后再启动实例 |
+| 实例 `APP_GPU_RUNTIME_MISSING` | 节点没装或装坏了 NVIDIA 容器运行时（nvidia-container-toolkit），或驱动没加载 | 在节点上安装或修复 nvidia-container-toolkit 与驱动，重启容器运行时 |
+| 实例 `APP_DISK_FULL` | 节点上容器运行时的存储目录所在磁盘满了 | 清理不用的镜像和容器 |
 | 实例 `APP_SPEC_UNRESOLVED` | 文件无法转成节点要运行的内容 | 按失败码的说明改文件后再导入 |
 | 改了镜像、再导入后什么都没变 | 文件内容没变，导入不做任何事（`APP_IMPORT_UNCHANGED`） | 在导入对话框里「重启实例」；发给别人用之前换 tag、改 `image` 再导入 |
 | 网页 401 `missing or invalid identity header` | 请求没经过平台入口，或头已过期 | 从控制台打开；本机测试时自己签头，或不设密钥 |

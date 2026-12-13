@@ -1,4 +1,5 @@
 {
+  "failureDetails": "详情",
   "instanceStates": {
     "jobs_only": "仅任务"
   },

@@ -858,6 +858,9 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 | Import answers 409 `APP_INSTANCES_LACK_STORAGE` | The app gained data directories and the instances listed were created without a storage | Delete those instances and create them again with a storage, or keep the earlier declaration |
 | Instance `APP_START_FAILED` | The container does not start or exits at once | The Logs tab of the instance's details; check `command` and the image |
 | Instance `APP_PORT_IN_USE` | Another process on the node holds the port the platform assigned | Stop the process that holds the port, then restart the instance |
+| Instance `APP_GPU_DRIVER_MISMATCH` | The node's NVIDIA driver libraries were upgraded (by automatic updates, say) while its kernel module is still the old one | Reboot the node, or reload the nvidia kernel module, then start the instance |
+| Instance `APP_GPU_RUNTIME_MISSING` | The node lacks a working NVIDIA container runtime (nvidia-container-toolkit), or its driver is not loaded | Install or repair nvidia-container-toolkit and the driver on the node, restart the container runtime |
+| Instance `APP_DISK_FULL` | The disk holding the node's container runtime storage is full | Remove unused images and containers |
 | Instance `APP_SPEC_UNRESOLVED` | The file cannot be turned into what the node runs | Fix the file as the failure code says and import it again |
 | Changed the image, re-imported, nothing changed | The file's content did not change, so the import does nothing (`APP_IMPORT_UNCHANGED`) | Restart instances from the import dialog; before others use it, change the tag and `image` and import again |
 | Page returns 401 `missing or invalid identity header` | The request did not come through the platform's entry, or the header expired | Open it from the console; for local tests sign a header yourself or leave the secret empty |
@@ -950,7 +953,7 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 
 <!-- translation-source-sha256: 6fc3c6221fe60a48638345719351cec7210368f2e11dc3d7abdcab35bbae5950 ## Packaging and Shipping -->
 
-<!-- translation-source-sha256: 902da1d34119f50ffe1f39cb49cd867f59f2fa8f3c3aafa4640fd8e8c487df5c ## Troubleshooting -->
+<!-- translation-source-sha256: fa528557fc6219ac9db8bbf1dacbd126f4aeef2d1eb748e4e6ed7d1006b47923 ## Troubleshooting -->
 
 <!-- translation-source-sha256: 80f82ee86a51fb828949b9f3c55609d941be12cbe85ba999b902dfdceac4f6ba ## What the Platform Will Not Do for You -->
 

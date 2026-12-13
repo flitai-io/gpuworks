@@ -10,7 +10,7 @@ import { Notice } from "../../../ui-kit/Notice";
 import { Spinner } from "../../../ui-kit/Spinner";
 import { appWorkspacesApi, type AppWorkspace } from "../../../appWorkspacesApi";
 import ActionMenu, { type MenuEntry } from "../AppViewMenu";
-import { runFailureText } from "../jobs/jobRunDisplay";
+import { FailureDetail, runFailureText } from "../jobs/jobRunDisplay";
 import { useWorkspaceActions } from "./useWorkspaceActions";
 
 /** How often the tab refreshes the workspaces. */
@@ -85,6 +85,7 @@ function WorkspaceRow({ ws, actions }: { ws: AppWorkspace; actions: ReturnType<t
         <div className="flex min-w-0 flex-col gap-1">
           <span><Badge status={STATE_TONES[ws.state] ?? "neutral"}>{t(`state.${ws.state}`, { defaultValue: ws.state })}</Badge></span>
           {failure && <span className={ws.state === "failed" ? "text-label text-fg-danger" : "text-label text-fg-muted"}>{runFailureText(tCommon, failure)}</span>}
+          {ws.failure && <FailureDetail failure={ws.failure} text={runFailureText(tCommon, ws.failure)} />}
           {snapshot && (
             <span className={snapshot.state === "failed" ? "text-label text-fg-danger" : "text-label text-fg-muted"}>
               {t(`snapshot.${snapshot.state}`, { name: snapshot.name, defaultValue: snapshot.name })}

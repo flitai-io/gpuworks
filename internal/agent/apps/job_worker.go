@@ -305,12 +305,14 @@ func (w *jobWorker) start(ctx context.Context, driver runtime.Driver, name strin
 	if err := w.m.writeJobMarker(w.id, name); err != nil {
 		// Without the marker a restarted agent could not tell a container
 		// that vanished from one never made, and might run the job twice.
-		return &jobFailure{proto.ErrorAppJobStart, "record the job's container: " + err.Error()}
+		code, message := startFailure(err, proto.ErrorAppJobStart)
+		return &jobFailure{code, "record the job's container: " + message}
 	}
 	w.created = true
 	if _, err := driver.Run(ctx, ws); err != nil {
 		if ctx.Err() == nil {
-			return &jobFailure{proto.ErrorAppJobStart, err.Error()}
+			code, message := startFailure(err, proto.ErrorAppJobStart)
+			return &jobFailure{code, message}
 		}
 		return ctx.Err()
 	}

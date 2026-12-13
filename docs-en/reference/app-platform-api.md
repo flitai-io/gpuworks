@@ -594,7 +594,8 @@ Failures the node reports (`failure.code`, `snapshot.failure.code`):
 | Code | Parameters | Meaning |
 |---|---|---|
 | `WORKSPACE_CONTAINER_LOST` | — | A container that was created is gone; the platform does not create it again |
-| `WORKSPACE_START_FAILED` | — | The container could not be created or started |
+| `WORKSPACE_START_FAILED` | — | The container could not be created or started, for none of the causes below the runtime named; `message` is the runtime's own output |
+| `APP_GPU_DRIVER_MISMATCH`, `APP_GPU_RUNTIME_MISSING`, `APP_DISK_FULL`, `APP_PORT_IN_USE`, `APP_IMAGE_PULL_FAILED` | — | The runtime refused to create or start the container and named why: the node's NVIDIA driver libraries are another version than its loaded kernel module (the libraries were upgraded and the module not reloaded: reboot the node or reload the nvidia module), the NVIDIA container runtime is missing or cannot initialise, the disk is full, a port to publish is taken, the image is missing or its registry refused it; `message` is the runtime's own output |
 | `WORKSPACE_DEVICES_FAILED` | — | The cards could not be granted |
 | `WORKSPACE_EXITED` | — | The container exited by itself while it was to run (`message` names the exit code); its files are kept, start it again (the platform does not restart it) |
 | `WORKSPACE_MODEL_UNAVAILABLE` | — | A platform model it mounts is not readable on the node (not there, not ready, or its directory gone): the start fails rather than bind a missing path; start again once the model is ready |
@@ -698,6 +699,6 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 
 <!-- translation-source-sha256: cd69142449d27ea2ab162d2edff39532d55d269d16608f8b646297d2e2f4f1a7 ### Logs and Statistics -->
 
-<!-- translation-source-sha256: e3ad6085ff71f11f500dbc7fd62519a6d6846245b3a5145b41d23831e34a75c6 ### Codes -->
+<!-- translation-source-sha256: 8a6689142b23fe47c76d2d415d23ffd0bbb7cb66fce95ca4fb5f27d38d44b6a2 ### Codes -->
 
 <!-- translation-source-sha256: 5955231a15e287c14065e6e576c4826244996c48aaa6842069bd6a8c9dd8e085 ### Not in This Version -->

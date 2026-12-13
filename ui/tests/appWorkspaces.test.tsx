@@ -14,7 +14,7 @@ import { catalogEntry, instance, list } from "./helpers/appFixtures.ts";
 // port, a terminal in a tab of its own) and works from the keyboard.
 
 const closeChannels = trackMessageChannels();
-const { w, c, rtl, mount, message } = await appsHarness();
+const { w, j, c, rtl, mount, message } = await appsHarness();
 const { cleanup, screen, waitFor, within } = rtl;
 const { appsApi } = await import("../src/appsApi.ts");
 const { appWorkspacesApi } = await import("../src/appWorkspacesApi.ts");
@@ -104,6 +104,24 @@ test("the workspaces load behind a status, then list state, node, cards, image, 
   assert.ok(within(rows[1]).getByText(c.apiError.WORKSPACE_CONTAINER_LOST));
   assert.ok(within(rows[1]).getByText(w.nodeOffline), "an unreachable node says so");
   assert.ok(within(rows[1]).getByText(fill(w.lastGpus, { gpus: "#2, #3" })), "a stopped workspace names the cards it held last");
+});
+
+test("a workspace that failed to start shows the cause's text and the node's own words under Details", async () => {
+  const message = "docker run: exit status 125: docker: Error response from daemon: failed to create task for container: failed to create shim task: " +
+    "OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running hook #0: " +
+    "error running hook: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'; nvidia-container-cli: initialization error: " +
+    "nvml error: driver/library version mismatch: unknown";
+  serve(() => [workspace({ state: "failed", failure: { code: "APP_GPU_DRIVER_MISMATCH", params: {}, message }, actions: ["start", "delete"] })]);
+  const user = mount(URL_);
+  const table = await screen.findByRole("table", { name: w.tableAria });
+  const row = within(table).getAllByRole("row")[1];
+  assert.ok(within(row).getByText(c.apiError.APP_GPU_DRIVER_MISMATCH));
+  const summary = within(row).getByText(j.failureDetails);
+  const detail = within(row).getByText(message);
+  assert.equal(detail.tagName, "PRE");
+  assert.ok(summary.parentElement?.contains(detail), "the long message is folded under Details");
+  await user.click(summary);
+  assert.ok((summary.parentElement as HTMLDetailsElement).open);
 });
 
 test("no workspace says so; a failed load says why and retries", async () => {

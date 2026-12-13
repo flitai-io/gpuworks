@@ -204,14 +204,37 @@ type AppSandboxStatus struct {
 }
 
 // App failure codes (AppStatus.Code), UPPER_SNAKE like every product code.
+//
+// A container the runtime refused to create or start fails an app instance,
+// a job run and a workspace alike with the cause the runtime named, when it
+// named one of ErrorAppImagePull, ErrorAppPortInUse, ErrorAppDiskFull,
+// ErrorAppGPUDriverMismatch or ErrorAppGPURuntimeMissing; otherwise with its
+// own start code (ErrorAppStart, ErrorAppJobStart, ErrorWorkspaceStart). The
+// message is then the runtime's own words.
 const (
-	// ErrorAppImagePull: none of the image's pull candidates could be pulled.
+	// ErrorAppImagePull: none of the image's pull candidates could be
+	// pulled, or the runtime, creating the container, found the image
+	// missing or its registry refused it.
 	ErrorAppImagePull = "APP_IMAGE_PULL_FAILED"
 	// ErrorAppMount: a storage mount could not be resolved or created, or it
 	// resolves outside its storage.
 	ErrorAppMount = "APP_MOUNT_FAILED"
-	// ErrorAppPortInUse: WebPort or GatewayPort is already taken on the node.
+	// ErrorAppPortInUse: WebPort or GatewayPort is already taken on the node,
+	// or a host port the container publishes was taken as it was created.
 	ErrorAppPortInUse = "APP_PORT_IN_USE"
+	// ErrorAppDiskFull: the node's disk (the runtime's storage, or the
+	// agent's own directory) ran out of space as the container was created.
+	ErrorAppDiskFull = "APP_DISK_FULL"
+	// ErrorAppGPUDriverMismatch: the node's NVIDIA userspace libraries are
+	// another version than its loaded kernel module (NVML "driver/library
+	// version mismatch": the libraries were upgraded, the module was not
+	// reloaded), so no container with GPUs can start until the node is
+	// rebooted or the module reloaded.
+	ErrorAppGPUDriverMismatch = "APP_GPU_DRIVER_MISMATCH"
+	// ErrorAppGPURuntimeMissing: the node's runtime cannot give a container
+	// NVIDIA GPUs: no NVIDIA runtime or device driver is configured, or
+	// nvidia-container-cli could not initialise.
+	ErrorAppGPURuntimeMissing = "APP_GPU_RUNTIME_MISSING"
 	// ErrorAppStart: the runtime refused the container, or it exited.
 	ErrorAppStart = "APP_START_FAILED"
 	// ErrorAppUnhealthy: the health probe never passed; AppStatus.Probe is

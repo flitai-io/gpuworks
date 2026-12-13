@@ -594,7 +594,8 @@
 | 码 | 参数 | 含义 |
 |---|---|---|
 | `WORKSPACE_CONTAINER_LOST` | — | 创建过的容器不见了，平台不会再建 |
-| `WORKSPACE_START_FAILED` | — | 容器无法创建或启动 |
+| `WORKSPACE_START_FAILED` | — | 容器无法创建或启动，运行时没说出下面几种原因；`message` 是运行时自己的输出 |
+| `APP_GPU_DRIVER_MISMATCH`、`APP_GPU_RUNTIME_MISSING`、`APP_DISK_FULL`、`APP_PORT_IN_USE`、`APP_IMAGE_PULL_FAILED` | — | 运行时拒绝创建或启动容器，并说出了原因：节点的 NVIDIA 驱动库与已加载的内核模块版本不一致（库升级了、模块没重新加载，重启节点或重新加载 nvidia 模块）、NVIDIA 容器运行时缺失或无法初始化、磁盘满、要发布的端口被占用、镜像不存在或仓库拒绝拉取；`message` 是运行时自己的输出 |
 | `WORKSPACE_DEVICES_FAILED` | — | 卡无法授予 |
 | `WORKSPACE_EXITED` | — | 容器在要求运行时自己退出（`message` 里有退出码）；文件保留，可以再启动（平台不自动重启） |
 | `WORKSPACE_MODEL_UNAVAILABLE` | — | 挂载的平台模型在节点上不可读（不在、未就绪或目录不见了）：启动失败，不绑定不存在的路径；模型就绪后再启动 |

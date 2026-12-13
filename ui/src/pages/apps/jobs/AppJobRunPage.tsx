@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -11,7 +12,7 @@ import { Progress } from "../../../ui-kit/Progress";
 import { Result } from "../../../ui-kit/Result";
 import { Spinner } from "../../../ui-kit/Spinner";
 import { appsApi, type AppInstanceDetail, type AppJob } from "../../../appsApi";
-import type { AppJobRun } from "../../../appJobsApi";
+import type { AppJobRun, AppJobRunFailure } from "../../../appJobsApi";
 import { TermHelp } from "../TermHelp";
 import { appErrorText, useAppText } from "../appDisplay";
 import { appInstancePath } from "../appEntry";
@@ -22,7 +23,7 @@ import AppJobRunRanks from "./AppJobRunRanks";
 import AppJobRunResult from "./AppJobRunResult";
 import { JobProgressDetail } from "./JobRunProgress";
 import JobRunWaiting from "./JobRunWaiting";
-import { JobRunStateBadge, jobRunPath, runFailureText, runPullPercent } from "./jobRunDisplay";
+import { FailureDetail, JobRunStateBadge, jobRunPath, runFailureText, runPullPercent } from "./jobRunDisplay";
 import { RUN_POLL_MS, useJobRun } from "./useJobRun";
 import { useJobRunActions } from "./useJobRunActions";
 
@@ -137,11 +138,7 @@ function RunPage({ id, pollMs }: { id: string; pollMs: number }) {
         <div className="flex flex-col gap-6">
           {percent !== undefined && <Progress value={percent} label={t("runDetails.pullProgress")} />}
           {run.state === "waiting" && <JobRunWaiting run={run} />}
-          {run.failure && (
-            <Notice tone="danger" title={runFailureText(t, run.failure)}>
-              <code>{run.failure.code}</code>
-            </Notice>
-          )}
+          {run.failure && <JobRunFailureNotice t={t} failure={run.failure} />}
           {error && <Notice tone="warning" title={t("runDetails.refreshFailed")}>{appErrorText(tCommon, error)}</Notice>}
           {!several && run.progress_detail && (
             <section aria-label={t("progress.title")} className="flex flex-col gap-2">
@@ -196,6 +193,19 @@ function RunPage({ id, pollMs }: { id: string; pollMs: number }) {
 }
 
 /** What starting a run again takes over from this one. */
+/** Why the run failed: the code's text, the node's own words, and the code. */
+function JobRunFailureNotice({ t, failure }: { t: TFunction; failure: AppJobRunFailure }) {
+  const text = runFailureText(t, failure);
+  return (
+    <Notice tone="danger" title={text}>
+      <div className="flex min-w-0 flex-col gap-1">
+        <FailureDetail failure={failure} text={text} />
+        <code>{failure.code}</code>
+      </div>
+    </Notice>
+  );
+}
+
 function prefillOf(run: AppJobRun) {
   return { params: run.params, node_uuid: run.node_uuid, gpu_indexes: run.gpu_indexes, ranks: run.ranks, group: run.group };
 }

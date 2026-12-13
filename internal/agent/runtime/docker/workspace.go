@@ -48,10 +48,12 @@ func workspaceRunArgs(spec runtime.WorkloadSpec) []string {
 // PublishesPorts: docker renders WorkloadSpec.PortBindings.
 func (d *Driver) PublishesPorts() bool { return true }
 
-// StartContainer starts a stopped container again (docker start).
+// StartContainer starts a stopped container again (docker start). A refusal
+// carries docker's own words, marked with the cause they name
+// (runtime.CLIStartError).
 func (d *Driver) StartContainer(ctx context.Context, id string) error {
-	_, err := outputMutating(ctx, 60*time.Second, "start", id)
-	return err
+	out, err := outputMutating(ctx, 60*time.Second, "start", id)
+	return runtime.CLIStartError("docker", "start", err, out)
 }
 
 // Commit commits a container to ref (docker commit --pause=<pause>).

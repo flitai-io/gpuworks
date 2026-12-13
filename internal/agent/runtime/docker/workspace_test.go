@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,6 +81,25 @@ func TestStartAndCommitPropagateFailures(t *testing.T) {
 	}
 	if err := d.Commit(context.Background(), "gwws-a", "r:1", true); err == nil {
 		t.Fatal("failed commit succeeded")
+	}
+}
+
+// docker start of a stopped workspace on a node whose NVIDIA libraries were
+// upgraded under a loaded older kernel module: the refusal keeps docker's
+// words and is marked with the cause they name.
+func TestStartContainerNamesTheCauseDockerPrinted(t *testing.T) {
+	installFakeDocker(t, `cat >&2 <<'OUT'
+Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error running hook #0: error running hook: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'
+nvidia-container-cli: initialization error: nvml error: driver/library version mismatch: unknown
+Error: failed to start containers: gwws-a
+OUT
+exit 1`)
+	err := New().StartContainer(context.Background(), "gwws-a")
+	if !errors.Is(err, runtime.ErrGPUDriverMismatch) {
+		t.Fatalf("%v: not marked as a driver/library mismatch", err)
+	}
+	if !strings.HasPrefix(err.Error(), "docker start: exit status 1: Error response from daemon:") || !strings.Contains(err.Error(), "version mismatch") {
+		t.Fatalf("docker's words lost: %q", err)
 	}
 }
 

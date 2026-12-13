@@ -283,6 +283,42 @@ test("a stored failure reads whole without the parameters it never keeps: its ow
   }
 });
 
+// docker's refusal of a job's container on a node whose NVIDIA libraries were
+// upgraded under a loaded older kernel module, as the agent reports it.
+const DRIVER_MISMATCH = "docker run: exit status 125: docker: Error response from daemon: failed to create task for container: " +
+  "failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: " +
+  "error running hook #0: error running hook: exit status 1, stdout: , stderr: Auto-detected mode as 'legacy'; " +
+  "nvidia-container-cli: initialization error: nvml error: driver/library version mismatch: unknown";
+
+test("a failed start shows the code's text and the node's own words, folded when long and preformatted to copy", async () => {
+  const noticeOf = async (text: string) => (await screen.findByText(text)).closest("[role=alert]") as HTMLElement;
+  serve(() => jobRun({ state: "failed", exit_code: null, failure: { code: "APP_GPU_DRIVER_MISMATCH", params: {}, message: DRIVER_MISMATCH } }));
+  const user = mount(RUN_URL);
+  const notice = await noticeOf(c.apiError.APP_GPU_DRIVER_MISMATCH);
+  assert.ok(notice, "the failure is a danger notice");
+  assert.ok(within(notice).getByText("APP_GPU_DRIVER_MISMATCH"), "the code is shown beside it");
+  const summary = within(notice).getByText(j.failureDetails);
+  assert.equal(summary.tagName, "SUMMARY", "a long message is folded under Details");
+  const detail = within(notice).getByText(DRIVER_MISMATCH);
+  assert.equal(detail.tagName, "PRE", "the message is preformatted, to be selected and copied whole");
+  assert.ok(summary.parentElement?.contains(detail), "the message is inside the fold");
+  await user.click(summary);
+  assert.ok((summary.parentElement as HTMLDetailsElement).open, "Details opens");
+  cleanup();
+
+  // A short message reads inline; none is not shown at all.
+  serve(() => jobRun({ state: "failed", exit_code: null, failure: { code: "APP_JOB_START_FAILED", params: {}, message: "docker run: exit status 125: bad flag" } }));
+  mount(RUN_URL);
+  const short = await noticeOf(c.apiError.APP_JOB_START_FAILED);
+  assert.equal(within(short).getByText("docker run: exit status 125: bad flag").tagName, "PRE", "a short message is shown inline");
+  assert.equal(within(short).queryByText(j.failureDetails), null, "a short message is not folded");
+  cleanup();
+  serve(() => jobRun({ state: "failed", exit_code: null, failure: { code: "APP_DISK_FULL", params: {}, message: "" } }));
+  mount(RUN_URL);
+  const empty = await noticeOf(c.apiError.APP_DISK_FULL);
+  assert.equal(empty.querySelector("pre"), null, "an empty message adds nothing");
+});
+
 test("a run that has not ended is read again until it has", async () => {
   let state: AppJobRun = runningRun();
   serve(() => state);
