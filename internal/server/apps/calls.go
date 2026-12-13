@@ -11,7 +11,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
-	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -285,8 +284,8 @@ func (s *Service) Directory(ctx context.Context) ([]dto.AppDirectoryEntry, error
 }
 
 // OpenPath is the console address that opens instance name's page key
-// (menu.AppOpenPath).
-func OpenPath(name, key string) string { return menu.AppOpenPath(name, key) }
+// (dto.AppOpenConsolePath).
+func OpenPath(name, key string) string { return dto.AppOpenConsolePath(name, key) }
 
 // Errors of opening a page (messages.ErrorAppPage*, ErrorAppInstanceNameUnknown).
 func instanceNameUnknown(name string) error {
