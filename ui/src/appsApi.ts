@@ -123,6 +123,10 @@ export interface AppCatalogEntry {
   capabilities?: AppCapability[];
   /** The storage paths an administrator lets its workspaces mount; [] or absent when none. */
   storage_mounts?: AppStorageMountGrant[];
+  /** The server lets an administrator change which risky permissions it holds (an imported app with one); absent is false. */
+  grants_editable?: boolean;
+  /** The server lets an administrator change the storage paths its workspaces may mount, built in or imported; absent is false. */
+  storage_mounts_editable?: boolean;
   /** The address of its icon; absent when it has none and the console draws a letter. */
   icon?: string;
   /** How many instances it has. */

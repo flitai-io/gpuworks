@@ -33,7 +33,7 @@ const workspacesCaps = [
   { name: "platform.workspaces", risky: true, granted: true },
   { name: "gpus", risky: false, granted: true },
 ];
-const lab = (overrides = {}) => catalogEntry({ name: "lab", title: { en: "Lab", zh: "实验室" }, capabilities: workspacesCaps, ...overrides });
+const lab = (overrides = {}) => catalogEntry({ name: "lab", title: { en: "Lab", zh: "实验室" }, capabilities: workspacesCaps, grants_editable: true, storage_mounts_editable: true, ...overrides });
 const result = (overrides = {}) => ({ app: lab(), created: false, recreated: 0, recreated_instances: [], notice: null, restart_instances: [], ...overrides });
 const puts = (seen: Seen[]) => seen.filter((entry) => entry.method === "PUT");
 
@@ -120,9 +120,41 @@ test("the storage list failing to load is said, and an app without workspaces ha
   assert.ok(within(alert).getByText(m.loadFailed));
   cleanup();
   restore();
-  serve({}, lab({ capabilities: [{ name: "gateway", risky: true, granted: true }] }));
+  serve({}, lab({ capabilities: [{ name: "gateway", risky: true, granted: true }], storage_mounts_editable: false }));
   const { dialog: plain } = await openGrants(false);
   assert.equal(within(plain).queryByText(m.title), null);
+});
+
+test("a built-in app shows its permissions read-only and its storage paths editable; Save sends what it holds with the paths", async () => {
+  const caps = [...workspacesCaps, { name: "console_origin", risky: true, granted: false }];
+  const server = serve({ [PUT]: () => ok(result()) }, lab({ source: "builtin", removable: false, capabilities: caps, grants_editable: false, storage_mounts_editable: true }));
+  const { user, dialog } = await openGrants();
+  assert.ok(within(dialog).getByText(a.grants.descriptionFixed));
+  assert.ok(within(dialog).getByText(a.grants.fixed));
+  const boxes = within(dialog).getAllByRole("checkbox");
+  assert.equal(boxes.length, 2);
+  for (const box of boxes) assert.ok(box.hasAttribute("disabled") || box.getAttribute("aria-disabled") === "true" || box.hasAttribute("data-disabled"));
+  await user.click(within(dialog).getByRole("checkbox", { name: a.capability.console_origin.name }));
+  assert.equal(within(dialog).getByRole("checkbox", { name: a.capability.console_origin.name }).getAttribute("aria-checked"), "false");
+  await user.click(within(dialog).getByRole("button", { name: m.add }));
+  await chooseOption(within(dialog).getByRole("combobox", { name: fill(m.storage, { n: 1 }) }), nfsLabel);
+  await user.type(within(dialog).getByRole("textbox", { name: fill(m.pathPrefix, { n: 1 }) }), "datasets");
+  await user.click(within(dialog).getByRole("button", { name: a.grants.save }));
+  await waitFor(() => assert.equal(puts(server.seen).length, 1));
+  assert.deepEqual(puts(server.seen)[0].body, { grants: ["platform.workspaces"], storage_mounts: [{ storage_id: 3, path_prefix: "datasets", read_only: false }] });
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: fill(a.grants.title, { app: "Lab" }) }), null));
+  assert.deepEqual(server.unexpected, []);
+});
+
+test("a built-in app's refusal (APP_BUILTIN_GRANTS_FIXED) is shown as the server says it", async () => {
+  serve({ [PUT]: () => ({ status: 409, body: { error: "app lab is built in", code: "APP_BUILTIN_GRANTS_FIXED", params: { app: "lab" } } }) },
+    lab({ source: "builtin", removable: false, grants_editable: false, storage_mounts_editable: true }));
+  const { user, dialog } = await openGrants();
+  await user.click(within(dialog).getByRole("button", { name: m.add }));
+  await chooseOption(within(dialog).getByRole("combobox", { name: fill(m.storage, { n: 1 }) }), nfsLabel);
+  await user.click(within(dialog).getByRole("button", { name: a.grants.save }));
+  const alert = await within(dialog).findByRole("alert");
+  assert.ok(within(alert).getByText(fill(c.apiError.APP_BUILTIN_GRANTS_FIXED, { app: "lab" })));
 });
 
 const PREVIEW = "POST /api/v1/app-catalog/preview";

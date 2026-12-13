@@ -1307,6 +1307,7 @@
     "APP_FILE_INVALID_one": "The app file has {{count}} problem; it is listed with where it is in the file.",
     "APP_NOT_INSTALLED": "No app {{app}} is installed.",
     "APP_BUILTIN": "{{app}} is built in: a file cannot replace it. Install a version from a repository, or uninstall it first.",
+    "APP_BUILTIN_GRANTS_FIXED": "{{app}} is built in: the permissions the platform granted it cannot be changed; only the storage paths its workspaces may mount can.",
     "APP_IN_USE": "{{app}} still has {{instances}} instances; delete them before uninstalling the app.",
     "APP_JOBS_ONLY": "{{app}} has only jobs: its instances hold the data the jobs use and have no container to start, stop or restart.",
     "APP_INSTANCE_NOT_FOUND": "No app instance {{id}}.",

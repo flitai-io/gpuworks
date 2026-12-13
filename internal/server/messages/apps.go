@@ -13,6 +13,10 @@ const (
 	// ErrorAppBuiltin: {app} ships with the server; it cannot be replaced or
 	// deleted, only an app of another name imported.
 	ErrorAppBuiltin = "APP_BUILTIN"
+	// ErrorAppBuiltinGrantsFixed: {app} is built in: the permissions the
+	// platform granted it cannot be changed; only the storage paths its
+	// workspaces may mount can.
+	ErrorAppBuiltinGrantsFixed = "APP_BUILTIN_GRANTS_FIXED"
 	// ErrorAppInUse: {app} still has {instances} instances; delete them
 	// first.
 	ErrorAppInUse = "APP_IN_USE"

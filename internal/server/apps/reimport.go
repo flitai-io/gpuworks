@@ -103,13 +103,13 @@ func (s *Service) contentPorts(app string, spec *appspec.Spec, instances []appro
 // (contentPorts) in the same transaction. It returns what was done and the
 // instances as they were before, by ID. An app installed from another source
 // is approw.ErrSourceConflict before anything is checked.
-func (s *Service) putApp(app approw.App, spec *appspec.Spec) (approw.PutResult, map[string]approw.Instance, error) {
+func (s *Service) putApp(app approw.App, spec *appspec.Spec, mounts *[]approw.StorageMountGrant) (approw.PutResult, map[string]approw.Instance, error) {
 	s.placeMu.Lock()
 	defer s.placeMu.Unlock()
 	existing, err := s.store.AppByName(app.Name)
 	switch {
 	case errors.Is(err, approw.ErrNotFound):
-		put, err := s.store.PutAppWithPorts(app, nil)
+		put, err := s.store.PutAppWithGrants(app, nil, mounts)
 		return put, nil, err
 	case err != nil:
 		return approw.PutResult{}, nil, err
@@ -124,7 +124,7 @@ func (s *Service) putApp(app approw.App, spec *appspec.Spec) (approw.PutResult, 
 	if err != nil {
 		return approw.PutResult{}, nil, err
 	}
-	put, err := s.store.PutAppWithPorts(app, ports)
+	put, err := s.store.PutAppWithGrants(app, ports, mounts)
 	if err != nil {
 		return approw.PutResult{}, nil, err
 	}

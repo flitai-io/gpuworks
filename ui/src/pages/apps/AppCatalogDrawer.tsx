@@ -103,7 +103,7 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onCha
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
-  /** Opens the dialog that changes an imported app's grants. */
+  /** Opens the dialog that changes an app's grants: the parts the server says are editable. */
   onChangeGrants: (entry: AppCatalogEntry) => void;
   /** Opens the app's kept versions; absent where versions are not offered. */
   onVersions?: (entry: AppCatalogEntry) => void;
@@ -157,7 +157,7 @@ export default function AppCatalogDrawer({ entry, open, onClose, onCreate, onCha
           <DetailSection title={t("catalog.permissions")} extra={<TermHelp term="permission" />}>
             <div className="flex flex-col gap-3">
               <AppCapabilityList capabilities={capabilities} />
-              {entry.source === "imported" && capabilities.some((capability) => capability.risky) && (
+              {(entry.grants_editable || entry.storage_mounts_editable) && (
                 <Button variant="secondary" size="sm" className="self-start" onClick={() => onChangeGrants(entry)}>{t("catalog.changeGrants")}</Button>
               )}
             </div>

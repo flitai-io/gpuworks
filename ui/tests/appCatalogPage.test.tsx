@@ -240,21 +240,23 @@ test("a job shows the vendors, the least memory and the privileged badge only wh
   assert.ok(within(within(drawer).getByRole("region", { name: "Cpu" })).getByText(a.jobs.cpuOnly));
 });
 
-test("Change permissions is offered for an imported app that has risky permissions, never for a built-in or one without", async () => {
+test("Change permissions is offered when the server says a part is editable: grants, storage paths (a built-in app too), never otherwise", async () => {
   const risky = [{ name: "console_origin", risky: true, granted: true }, { name: "gpus", risky: false, granted: true }];
-  serve([catalogEntry({ capabilities: risky }), catalogEntry({ name: "shipped", title: { en: "Shipped", zh: "自带" }, source: "builtin", removable: false, capabilities: risky }),
+  const workspaces = [{ name: "platform.workspaces", risky: true, granted: true }];
+  serve([catalogEntry({ capabilities: risky, grants_editable: true, storage_mounts_editable: false }),
+    catalogEntry({ name: "shipped", title: { en: "Shipped", zh: "自带" }, source: "builtin", removable: false, capabilities: risky, grants_editable: false, storage_mounts_editable: false }),
+    catalogEntry({ name: "spaces", title: { en: "Spaces", zh: "空间" }, source: "builtin", removable: false, capabilities: workspaces, grants_editable: false, storage_mounts_editable: true }),
     catalogEntry({ name: "calm", title: { en: "Calm", zh: "平静" }, capabilities: [{ name: "gpus", risky: false, granted: true }] })]);
   const user = mount("/apps/catalog?detail=evalscope");
   const drawer = await screen.findByRole("dialog", { name: "EvalScope" });
   assert.ok(within(drawer).getByRole("button", { name: a.catalog.changeGrants }));
-  escape();
-  await waitFor(() => assert.ok(!location().includes("detail=")));
-  await user.click(within(card("Shipped")).getByRole("button", { name: a.catalog.details }));
-  assert.equal(within(await screen.findByRole("dialog", { name: "Shipped" })).queryByRole("button", { name: a.catalog.changeGrants }), null);
-  escape();
-  await waitFor(() => assert.ok(!location().includes("detail=")));
-  await user.click(within(card("Calm")).getByRole("button", { name: a.catalog.details }));
-  assert.equal(within(await screen.findByRole("dialog", { name: "Calm" })).queryByRole("button", { name: a.catalog.changeGrants }), null);
+  for (const [name, offered] of [["Shipped", false], ["Spaces", true], ["Calm", false]] as const) {
+    escape();
+    await waitFor(() => assert.ok(!location().includes("detail=")));
+    await user.click(within(card(name)).getByRole("button", { name: a.catalog.details }));
+    const opened = within(await screen.findByRole("dialog", { name }));
+    assert.equal(opened.queryByRole("button", { name: a.catalog.changeGrants }) !== null, offered, name);
+  }
 });
 
 test("deleting an app from its details asks first; a refusal shows its reason and keeps the app", async () => {

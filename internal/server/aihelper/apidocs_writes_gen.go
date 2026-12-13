@@ -461,7 +461,7 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/apikeys/{}/scope": "修改未吊销 key 的可调用范围，`{\"all_deployments\":bool,\"deployment_ids\":[...]}`，`all_deployments` 必填，校验同创建；返回更新后的 key（同列表项）。下一次请求起生效；未知或已吊销的前缀返回 404 `API_KEY_NOT_FOUND`",
 
-	"PUT /api/v1/app-catalog/{}/grants": "不重新上传文件、改一个已安装的导入应用的授权：`{grants}`（缺省 400 `FIELD_INVALID`），按导入的规则把存着的文件连同这些授权再导入一次：校验与返回同 `POST /api/v1/app-catalog`（缺的回 409 `APP_GRANTS_MISSING` 并列出 `missing`，不是权限名或没声明的回 400 `APP_GRANT_INVALID`），授权变了时实例换一代，没变时带 `notice` `APP_IMPORT_UNCHANGED`；应用没安装回 404 `APP_NOT_INSTALLED`，内置应用回 409 `APP_BUILTIN`，返回 200",
+	"PUT /api/v1/app-catalog/{}/grants": "不重新上传文件、改一个已安装应用的授权：`{grants, storage_mounts?}`（`grants` 缺省 400 `FIELD_INVALID`；`storage_mounts` 省略保留、`[]` 清空）。导入的应用按导入的规则把存着的文件连同这些授权再导入一次：校验与返回同 `POST /api/v1/app-catalog`（缺的回 409 `APP_GRANTS_MISSING` 并列出 `missing`，不是权限名或没声明的回 400 `APP_GRANT_INVALID`），授权变了时实例换一代，没变时带 `notice` `APP_IMPORT_UNCHANGED`。内置应用保留平台授予它的需要授权的权限：`grants` 要恰好是它现在被授予的那些（目录里 `capabilities` 中 `risky` 且 `granted` 的），否则 409 `APP_BUILTIN_GRANTS_FIXED`（`app`），只有 `storage_mounts` 可改，不重建实例，返回的 `notice` 为 null。存储挂载授权不对回 400 `APP_STORAGE_GRANT_INVALID`（`storage_id`、`reason`：`capability`、`path`、`storage`）。所有部分先校验再写，授权与存储挂载授权在同一个事务里写，任何一处被拒绝都什么也不改；应用没安装回 404 `APP_NOT_INSTALLED`，返回 200",
 
 	"PUT /api/v1/auth/display-name": "设置当前账号自己的显示名：`{display_name}`，返回与 `auth/me` 相同的结构；只对没有链接外部身份的账号开放",
 

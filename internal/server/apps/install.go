@@ -45,6 +45,9 @@ type installRequest struct {
 	// instance moves that instance alone.
 	instance string
 	actor    string
+	// storageMounts, when not nil, replaces the app's storage mount grants
+	// (checked by the caller) in the transaction that installs the content.
+	storageMounts *[]approw.StorageMountGrant
 }
 
 // install installs req's content (the comment above). It returns the
@@ -97,7 +100,7 @@ func (s *Service) install(ctx context.Context, req installRequest) (dto.AppImpor
 	}
 	app := approw.App{Name: spec.Name, Source: source, Grants: grants, Compose: req.compose, Version: spec.Version,
 		Digest: content.Digest, Origin: req.origin, Repository: req.repository}
-	put, before, err := s.putApp(app, spec)
+	put, before, err := s.putApp(app, spec, req.storageMounts)
 	if errors.Is(err, approw.ErrSourceConflict) {
 		return dto.AppImportResult{}, nil, builtinApp(spec.Name)
 	}

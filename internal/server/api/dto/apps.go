@@ -217,8 +217,16 @@ type AppCatalogEntry struct {
 	// StorageMounts are the storage paths an administrator lets the app's
 	// workspaces mount ([] for none; ADR 0153).
 	StorageMounts []AppStorageMountGrant `json:"storage_mounts"`
-	Instances     int                    `json:"instances"`
-	Removable     bool                   `json:"removable"`
+	// GrantsEditable says an administrator may change which risky
+	// capabilities the app is granted (an imported app that declares one;
+	// a built-in app keeps those the platform granted it), StorageMountsEditable that
+	// they may change its storage mounts (an app of either source that
+	// declares platform.workspaces). PUT .../grants accepts the editable
+	// parts; the console offers changing permissions when either is true.
+	GrantsEditable        bool `json:"grants_editable"`
+	StorageMountsEditable bool `json:"storage_mounts_editable"`
+	Instances             int  `json:"instances"`
+	Removable             bool `json:"removable"`
 	// Version is its current version ("" when the file names none), Origin
 	// and Repository where that version came from (builtin, index or
 	// import; the repository of an index version), VersionsKept how many

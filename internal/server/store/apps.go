@@ -185,6 +185,17 @@ func (s *Store) PutApp(app approw.App) (approw.PutResult, error) {
 // more are dropped (pruneAppVersions). An app installed from another source
 // is left alone (ErrAppSourceConflict).
 func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (approw.PutResult, error) {
+	return s.PutAppWithGrants(app, ports, nil)
+}
+
+// PutAppWithGrants is PutAppWithPorts that, when mounts is not nil, also
+// makes the app's storage mount grants exactly *mounts in the same
+// transaction: an install refused for any reason leaves them as they were,
+// and a refused storage grant cannot leave the other permissions changed.
+// The caller checked mounts (each storage exists, the app declares
+// workspaces); a change of them alone recreates no instance, since they
+// bound workspaces created later.
+func (s *Store) PutAppWithGrants(app approw.App, ports []approw.PortAssignment, mounts *[]approw.StorageMountGrant) (approw.PutResult, error) {
 	var out approw.PutResult
 	now := time.Now().UTC()
 	content := appContent(app)
@@ -201,8 +212,10 @@ func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (
 			if err := tx.Create(&InstalledApp{Name: app.Name, Source: app.Source, CurrentVersionID: vid, CreatedAt: now, UpdatedAt: now}).Error; err != nil {
 				return err
 			}
-			_, err = replaceAppGrants(tx, app.Name, app.Grants, now)
-			return err
+			if _, err = replaceAppGrants(tx, app.Name, app.Grants, now); err != nil {
+				return err
+			}
+			return putStorageMounts(tx, app.Name, mounts)
 		}
 		if err != nil {
 			return err
@@ -218,6 +231,9 @@ func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (
 		}
 		regranted, err := replaceAppGrants(tx, app.Name, app.Grants, now)
 		if err != nil {
+			return err
+		}
+		if err := putStorageMounts(tx, app.Name, mounts); err != nil {
 			return err
 		}
 		var current AppVersion
@@ -267,6 +283,15 @@ func (s *Store) PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (
 		s.publishApp(id, approw.ChangeContent)
 	}
 	return out, nil
+}
+
+// putStorageMounts replaces app's storage mount grants with *mounts, and
+// leaves them alone when mounts is nil.
+func putStorageMounts(tx *gorm.DB, app string, mounts *[]approw.StorageMountGrant) error {
+	if mounts == nil {
+		return nil
+	}
+	return replaceAppStorageMountGrants(tx, app, *mounts)
 }
 
 // PutAppInstanceVersion moves one instance of an installed app to content

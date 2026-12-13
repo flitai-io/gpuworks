@@ -1307,6 +1307,7 @@
     "APP_FILE_INVALID_one": "应用文件有 {{count}} 处问题，已逐条列出位置。",
     "APP_NOT_INSTALLED": "没有安装名为 {{app}} 的应用。",
     "APP_BUILTIN": "{{app}} 是内置应用，不能用文件替换。请从仓库安装版本，或先卸载它。",
+    "APP_BUILTIN_GRANTS_FIXED": "{{app}} 是内置应用，平台授予它的权限不能修改，只能修改它的工作空间可挂载的存储路径。",
     "APP_IN_USE": "{{app}} 还有 {{instances}} 个实例，请先删除实例再卸载应用。",
     "APP_JOBS_ONLY": "{{app}} 只有任务：它的实例存放任务所用的数据，没有可以启动、停止或重启的容器。",
     "APP_INSTANCE_NOT_FOUND": "没有应用实例 {{id}}。",

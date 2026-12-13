@@ -191,7 +191,7 @@ func TestAppInferenceBenchmarksDeployments(t *testing.T) {
 		t.Fatal(err)
 	}
 	if run.Name != "perf" || run.DeploymentID != dep.ID || run.CreatedVia != "app" || run.CreatedBy == nil || run.CreatedBy.ID != 4 ||
-		run.ConsolePath != fmt.Sprintf("/benchmarks/%d", run.ID) || run.BestPoint != nil {
+		run.ConsolePath != fmt.Sprintf("/evaluations/%d", run.ID) || run.BestPoint != nil {
 		t.Fatalf("run = %+v", run)
 	}
 	row, err := st.GetBenchmarkRun(run.ID)

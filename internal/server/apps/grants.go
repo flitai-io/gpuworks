@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"sort"
-	"strings"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -74,6 +73,26 @@ func (e *grantsMissing) MissingGrants() []string { return e.Missing }
 // APP_GRANTS_MISSING). It returns what the app is granted: the risky ones
 // granted, in name order.
 func importGrants(spec *appspec.Spec, grants []string) ([]string, error) {
+	out, err := grantedRisky(spec, grants)
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for _, c := range spec.RiskyCapabilities() {
+		if c != appspec.CapConsoleOrigin && !slices.Contains(out, c) {
+			missing = append(missing, c)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, grantsMissingError(spec.Name, missing)
+	}
+	return out, nil
+}
+
+// grantedRisky checks that every name of grants is a capability the file
+// declares (else APP_GRANT_INVALID, reason unknown or undeclared) and
+// returns the risky ones, once each, in name order.
+func grantedRisky(spec *appspec.Spec, grants []string) ([]string, error) {
 	var out []string
 	for _, name := range grants {
 		reason := ""
@@ -92,20 +111,6 @@ func importGrants(spec *appspec.Spec, grants []string) ([]string, error) {
 		}
 	}
 	sort.Strings(out)
-	var missing []string
-	for _, c := range spec.RiskyCapabilities() {
-		if c != appspec.CapConsoleOrigin && !slices.Contains(out, c) {
-			missing = append(missing, c)
-		}
-	}
-	if len(missing) > 0 {
-		return nil, &grantsMissing{
-			ProductError: messages.NewProductError(messages.ErrorAppGrantsMissing,
-				"app "+spec.Name+" needs these permissions granted: "+strings.Join(missing, ", "),
-				map[string]any{"app": spec.Name, "missing": strings.Join(missing, ", ")}),
-			Missing: missing,
-		}
-	}
 	return out, nil
 }
 
@@ -221,26 +226,69 @@ const (
 	effectBlocked = "blocked"
 )
 
-// SetGrants changes what an installed, imported app is granted without
-// uploading its file again: the import of the stored file with these
-// grants, through the same checks (a grant the file does not declare, a
-// risky one left out) and the same rules (a changed grant set gives every
-// instance a new generation; an unchanged one changes nothing). A built-in
-// app is granted what it declares by the platform (APP_BUILTIN).
-func (s *Service) SetGrants(ctx context.Context, name string, grants []string) (dto.AppImportResult, []dto.AppProblem, error) {
-	app, err := s.store.AppByName(name)
-	if errors.Is(err, approw.ErrNotFound) {
-		return dto.AppImportResult{}, nil, notInstalled(name)
-	}
+// SetGrants changes what an installed app is granted without uploading its
+// file again (docs/how-to/run-apps.md "Changing an app's permissions"). Of
+// an imported app it is the import of the stored file with these grants,
+// through the same checks (a grant the file does not declare, a risky one
+// left out) and the same rules (a changed grant set gives every instance a
+// new generation; an unchanged one changes nothing). A built-in app keeps
+// the risky capabilities the platform granted it (every one it declares when
+// seeded at start, the ones granted when installed from the embedded index):
+// its grants must name exactly those (else APP_BUILTIN_GRANTS_FIXED). mounts, when not nil, replaces the storage
+// paths the app's workspaces may mount, for an app of either source: they
+// are site-specific. Every part is checked before anything is written, and
+// the grants and the storage mounts of an imported app are written in one
+// transaction, so a refused storage grant leaves the permissions as they
+// were.
+func (s *Service) SetGrants(ctx context.Context, name string, grants []string, mounts *[]dto.AppStorageMountGrant) (dto.AppImportResult, []dto.AppProblem, error) {
+	app, spec, err := s.installed(name)
 	if err != nil {
 		return dto.AppImportResult{}, nil, err
-	}
-	if app.Source == approw.SourceBuiltin {
-		return dto.AppImportResult{}, nil, builtinApp(name)
 	}
 	if grants == nil {
 		grants = []string{}
 	}
-	return s.install(ctx, installRequest{compose: app.Compose, grants: grants, origin: app.Origin, repository: app.Repository,
-		byIndex: app.Origin == approw.OriginIndex})
+	var rows *[]approw.StorageMountGrant
+	if mounts != nil {
+		checked, err := checkStorageGrants(s.store, spec, *mounts)
+		if err != nil {
+			return dto.AppImportResult{}, nil, err
+		}
+		rows = &checked
+	}
+	if app.Source != approw.SourceBuiltin {
+		return s.install(ctx, installRequest{compose: app.Compose, grants: grants, origin: app.Origin, repository: app.Repository,
+			byIndex: app.Origin == approw.OriginIndex, storageMounts: rows})
+	}
+	asked, err := grantedRisky(spec, grants)
+	if err != nil {
+		return dto.AppImportResult{}, nil, err
+	}
+	held := keptGrants(app, spec)
+	sort.Strings(held)
+	if !slices.Equal(asked, held) {
+		return dto.AppImportResult{}, nil, builtinGrantsFixed(name)
+	}
+	if rows != nil {
+		wst, err := s.workspaceStore()
+		if err != nil {
+			return dto.AppImportResult{}, nil, err
+		}
+		if err := wst.SetAppStorageMountGrants(app.Name, *rows); err != nil {
+			return dto.AppImportResult{}, nil, err
+		}
+	}
+	entry, err := s.catalogEntry(app)
+	if err != nil {
+		return dto.AppImportResult{}, nil, err
+	}
+	entry.UpdateAvailable = s.updateAvailable(app, s.availableIndexes(ctx))
+	return dto.AppImportResult{App: entry, RecreatedInstances: []dto.AppImportInstance{}, RestartInstances: []dto.AppImportInstance{}}, nil, nil
+}
+
+// builtinGrantsFixed refuses changing a built-in app's risky grants.
+func builtinGrantsFixed(name string) error {
+	return messages.NewProductError(messages.ErrorAppBuiltinGrantsFixed,
+		"app "+name+" is built in: its permissions are fixed; only the storage paths its workspaces may mount can change",
+		map[string]any{"app": name})
 }

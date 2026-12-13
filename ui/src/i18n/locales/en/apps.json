@@ -569,6 +569,8 @@
   "grants": {
     "title": "Change the permissions of {{app}}",
     "description": "The stored file is imported again with the permissions you tick. Instances whose way of running changes are recreated.",
+    "descriptionFixed": "Grant the storage paths this app's workspaces may mount; only workspaces created afterwards use them.",
+    "fixed": "The platform granted these permissions to this built-in app; they cannot be changed here.",
     "none": "This app asks for no permission that needs granting.",
     "save": "Save permissions",
     "saved": "Permissions of {{app}} saved",

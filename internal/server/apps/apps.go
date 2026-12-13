@@ -28,9 +28,10 @@ import (
 // Store is what apps read and write: the installed apps, their instances,
 // and the few node and storage facts placement needs.
 type Store interface {
-	// PutAppWithPorts installs or replaces app and gives its existing
-	// instances the ports of ports in the same transaction.
-	PutAppWithPorts(app approw.App, ports []approw.PortAssignment) (approw.PutResult, error)
+	// PutAppWithGrants installs or replaces app and gives its existing
+	// instances the ports of ports in the same transaction; mounts, when
+	// not nil, replaces the app's storage mount grants in it too.
+	PutAppWithGrants(app approw.App, ports []approw.PortAssignment, mounts *[]approw.StorageMountGrant) (approw.PutResult, error)
 	AppInstancesOfApp(app string) ([]approw.Instance, error)
 	AppByName(name string) (approw.App, error)
 	ListApps() ([]approw.App, error)

@@ -51,3 +51,47 @@ func TestPutAppWithPortsIsOneTransaction(t *testing.T) {
 		t.Fatalf("instances of web = %+v, %v", of, err)
 	}
 }
+
+// Storage mount grants given with an install land in its transaction: a
+// refused install leaves them as they were, the same file with new grants
+// replaces them without recreating an instance, and none given keeps them.
+func TestPutAppWithGrantsWritesStorageMountsInTheSameTransaction(t *testing.T) {
+	st, a, _ := appsStore(t)
+	putApp(t, st, "web", "v1")
+	inst, err := st.CreateAppInstance(approw.NewInstance{ID: "app-000000000001", Name: "web", App: "web", NodeID: a.ID, WebPort: 28200, UserID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := []approw.StorageMountGrant{{StorageID: 3, PathPrefix: "datasets", ReadOnly: true}}
+	if err := st.SetAppStorageMountGrants("web", kept); err != nil {
+		t.Fatal(err)
+	}
+	other := []approw.StorageMountGrant{{StorageID: 4, PathPrefix: "", ReadOnly: false}}
+	_, err = st.PutAppWithGrants(approw.App{Name: "web", Source: approw.SourceImported, Compose: "v2", Grants: []string{"gateway"}},
+		[]approw.PortAssignment{{ID: inst.ID, WebPort: 28300}}, &other)
+	if !errors.Is(err, ErrAppPortsChanged) {
+		t.Fatalf("refused put: %v", err)
+	}
+	if got, _ := st.AppStorageMountGrants("web"); !slices.Equal(got, kept) {
+		t.Fatalf("a refused install wrote storage grants: %+v", got)
+	}
+	if app, _ := st.AppByName("web"); app.Compose != "v1" || app.Granted("gateway") {
+		t.Fatalf("a refused install wrote the app: %+v", app)
+	}
+	put, err := st.PutAppWithGrants(approw.App{Name: "web", Source: approw.SourceImported, Compose: "v1"}, nil, &other)
+	if err != nil || put.Replaced || len(put.Bumped) != 0 {
+		t.Fatalf("put = %+v, %v", put, err)
+	}
+	if got, _ := st.AppStorageMountGrants("web"); !slices.Equal(got, other) {
+		t.Fatalf("storage grants = %+v", got)
+	}
+	if _, err := st.PutAppWithGrants(approw.App{Name: "web", Source: approw.SourceImported, Compose: "v1"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.AppStorageMountGrants("web"); !slices.Equal(got, other) {
+		t.Fatalf("no storage grants given changed them: %+v", got)
+	}
+	if got, _ := st.AppInstanceByID(inst.ID); got.Generation != 1 {
+		t.Fatalf("a storage grant change recreated the instance: %+v", got)
+	}
+}

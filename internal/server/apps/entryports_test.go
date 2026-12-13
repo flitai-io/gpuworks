@@ -108,7 +108,7 @@ func portEntryAfterRegrant(t *testing.T, pool bool) {
 		storage := r.sharedStorage(t, "team", r.a, true)
 		r.install(t, "notes", true)
 		inst := r.create(t, dto.AppInstanceCreateRequest{App: "notes", StorageID: storage, NodeUUID: r.a.UUID})
-		if _, _, err := r.svc.SetGrants(t.Context(), "notes", grantsFor(t, fixture(t, "notes"), false)); err != nil {
+		if _, _, err := r.svc.SetGrants(t.Context(), "notes", grantsFor(t, fixture(t, "notes"), false), nil); err != nil {
 			t.Fatal(err)
 		}
 		got, err := r.svc.Get(t.Context(), inst.ID)

@@ -331,21 +331,27 @@ func (s *Store) AppStorageMountGrants(app string) ([]approw.StorageMountGrant, e
 // grants are checked when a workspace is created or recreated.
 func (s *Store) SetAppStorageMountGrants(app string, grants []approw.StorageMountGrant) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("app = ?", app).Delete(&AppStorageMountGrant{}).Error; err != nil {
+		return replaceAppStorageMountGrants(tx, app, grants)
+	})
+}
+
+// replaceAppStorageMountGrants makes app's storage mount grants exactly
+// grants (a repeated storage and path once) within tx.
+func replaceAppStorageMountGrants(tx *gorm.DB, app string, grants []approw.StorageMountGrant) error {
+	if err := tx.Where("app = ?", app).Delete(&AppStorageMountGrant{}).Error; err != nil {
+		return err
+	}
+	seen := map[[2]any]bool{}
+	for _, g := range grants {
+		key := [2]any{g.StorageID, g.PathPrefix}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		row := AppStorageMountGrant{App: app, StorageID: g.StorageID, PathPrefix: g.PathPrefix, ReadOnly: g.ReadOnly}
+		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
-		seen := map[[2]any]bool{}
-		for _, g := range grants {
-			key := [2]any{g.StorageID, g.PathPrefix}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			row := AppStorageMountGrant{App: app, StorageID: g.StorageID, PathPrefix: g.PathPrefix, ReadOnly: g.ReadOnly}
-			if err := tx.Create(&row).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }

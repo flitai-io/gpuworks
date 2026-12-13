@@ -7,22 +7,26 @@ import { message } from "../../ui-kit/feedback";
 import { AppGrantsMissing, appsApi, type AppCatalogEntry, type AppImportResult } from "../../appsApi";
 import { riskyNames } from "./AppCatalogCapabilities";
 import AppGrantBoxes, { toggledGrants } from "./AppGrantBoxes";
-import AppStorageMountGrants, { hasWorkspaces, type StorageMountRow } from "./AppStorageMountGrants";
+import AppStorageMountGrants, { type StorageMountRow } from "./AppStorageMountGrants";
 import ImportOutcome, { importOutcomeShown } from "./AppImportOutcome";
 import { appErrorText, appText } from "./appDisplay";
 
 /**
- * AppGrantsDialog changes which risky permissions an installed imported app
- * holds, without a new file: every risky permission is a box that starts as
- * the server says it is granted now, and Save sends the ticked ones. The
- * server re-imports the stored file with them through the import's checks, so
- * a permission the app cannot do without is refused (APP_GRANTS_MISSING) and
- * named here; the console does not know which those are. The result reads like
- * an import's: instances recreated, or that nothing changed.
+ * AppGrantsDialog changes an installed app's permissions without a new file,
+ * the parts the server says are editable (grants_editable,
+ * storage_mounts_editable). With grants editable, every risky permission is a
+ * box that starts as the server says it is granted now, and Save sends the
+ * ticked ones; the server re-imports the stored file with them through the
+ * import's checks, so a permission the app cannot do without is refused
+ * (APP_GRANTS_MISSING) and named here; the console does not know which those
+ * are. The result reads like an import's: instances recreated, or that
+ * nothing changed. Otherwise (a built-in app) the permissions are listed as
+ * they are, read-only, and sent back unchanged.
  *
- * An app with workspaces also lists the storage paths they may mount, starting
- * as the server says they are granted; they are sent (replacing them) only
- * when edited, and the server checks each (APP_STORAGE_GRANT_INVALID).
+ * With storage mounts editable it also lists the storage paths the app's
+ * workspaces may mount, starting as the server says they are granted; they
+ * are sent (replacing them) only when edited, and the server checks each
+ * (APP_STORAGE_GRANT_INVALID) before it writes anything.
  */
 export default function AppGrantsDialog({ entry, onClose, onChanged }: {
   entry: AppCatalogEntry;
@@ -34,7 +38,8 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
   const capabilities = entry.capabilities ?? [];
   const names = riskyNames(capabilities);
   const [grants, setGrants] = useState(() => capabilities.filter((capability) => capability.risky && capability.granted).map((capability) => capability.name));
-  const workspaces = hasWorkspaces(capabilities);
+  const grantsEditable = entry.grants_editable === true;
+  const workspaces = entry.storage_mounts_editable === true;
   const [mounts, setMounts] = useState<StorageMountRow[]>(() => entry.storage_mounts ?? []);
   const [mountsEdited, setMountsEdited] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,6 +50,7 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
 
   const close = () => { if (!busy) onClose(); };
   const toggle = (name: string, granted: boolean) => {
+    if (!grantsEditable) return;
     setGrants(toggledGrants(names, grants, name, granted));
     setMissing([]);
     setError(null);
@@ -78,7 +84,7 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
         style={{ width: "min(560px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex max-h-[calc(100dvh-32px)] flex-col">
         <DialogHeader>
           <DialogTitle>{t("grants.title", { app: title })}</DialogTitle>
-          <DialogDescription>{t("grants.description")}</DialogDescription>
+          <DialogDescription>{t(grantsEditable ? "grants.description" : "grants.descriptionFixed")}</DialogDescription>
         </DialogHeader>
         {done ? (
           <ImportOutcome result={done} onClose={onClose} />
@@ -88,7 +94,10 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
               {names.length === 0 ? (
                 <p className="text-fg-muted">{t("grants.none")}</p>
               ) : (
-                <AppGrantBoxes names={names} grants={grants} onToggle={toggle} missing={missing} disabled={busy} />
+                <>
+                  {!grantsEditable && <Notice tone="info" title={t("grants.fixed")} />}
+                  <AppGrantBoxes names={names} grants={grants} onToggle={toggle} missing={missing} disabled={busy || !grantsEditable} />
+                </>
               )}
               {workspaces && (
                 <AppStorageMountGrants rows={mounts} disabled={busy}
@@ -98,7 +107,7 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
             </div>
             <DialogFooter>
               <Button variant="ghost" onClick={close} disabled={busy}>{tCommon("actions.cancel")}</Button>
-              <Button type="submit" variant="primary" loading={busy} disabled={names.length === 0}>{t("grants.save")}</Button>
+              <Button type="submit" variant="primary" loading={busy} disabled={!(grantsEditable && names.length > 0) && !workspaces}>{t("grants.save")}</Button>
             </DialogFooter>
           </form>
         )}

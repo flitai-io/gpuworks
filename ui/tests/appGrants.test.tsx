@@ -23,7 +23,7 @@ const fill = (text: string, values: Record<string, unknown>) => Object.entries(v
 const PUT = "PUT /api/v1/app-catalog/evalscope/grants";
 const result = (overrides = {}) => ({ app: catalogEntry(), created: false, recreated: 0, recreated_instances: [], notice: null, restart_instances: [], ...overrides });
 
-function serve(put: (seen: Seen) => Reply, entry = catalogEntry({ capabilities: [
+function serve(put: (seen: Seen) => Reply, entry = catalogEntry({ grants_editable: true, capabilities: [
   { name: "console_origin", risky: true, granted: true },
   { name: "gateway", risky: true, granted: true },
   { name: "calls", risky: true, granted: false },

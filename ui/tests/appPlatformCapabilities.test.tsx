@@ -81,7 +81,7 @@ test("the import preview puts platform.models and rdma behind boxes with their r
 });
 
 test("the details drawer lists platform.models and rdma with their risk and whether each is granted; the grants dialog starts from that", async () => {
-  appsApi.catalog = async () => list([catalogEntry({ capabilities })]);
+  appsApi.catalog = async () => list([catalogEntry({ capabilities, grants_editable: true })]);
   appsApi.instances = async () => list([]);
   const user = mount("/apps/catalog?detail=evalscope");
   const drawer = await screen.findByRole("dialog", { name: "EvalScope" });

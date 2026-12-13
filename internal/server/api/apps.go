@@ -40,7 +40,7 @@ type AppsService interface {
 	Preview(ctx context.Context, req dto.AppImportPreviewRequest) (dto.AppImportPreview, error)
 	// SetGrants changes an installed imported app's grants: the import of
 	// its stored file with these grants, through the import's checks.
-	SetGrants(ctx context.Context, name string, grants []string) (dto.AppImportResult, []dto.AppProblem, error)
+	SetGrants(ctx context.Context, name string, grants []string, mounts *[]dto.AppStorageMountGrant) (dto.AppImportResult, []dto.AppProblem, error)
 	DeleteApp(ctx context.Context, name string) error
 
 	List(ctx context.Context) ([]dto.AppInstance, error)
@@ -85,6 +85,7 @@ var appErrorStatus = map[string]int{
 	messages.ErrorAppPageNotFound:        http.StatusNotFound,
 	messages.ErrorAppPageParamsInvalid:   http.StatusUnprocessableEntity,
 	messages.ErrorAppGrantInvalid:        http.StatusBadRequest,
+	messages.ErrorAppStorageGrantInvalid: http.StatusBadRequest,
 	messages.ErrorAppGrantMissing:        http.StatusForbidden,
 	messages.ErrorNotFound:               http.StatusNotFound,
 	// Versions, indexes and repositories (app_versions.go); an index that
@@ -206,10 +207,13 @@ func writeImportOutcome(w http.ResponseWriter, result dto.AppImportResult, probl
 	writeJSON(w, status, result)
 }
 
-// setAppGrants changes what an installed imported app is granted without
-// uploading its file again: PUT /api/v1/app-catalog/{name}/grants with
-// {grants}. It answers as an import of the stored file does; a built-in
-// app is 409 APP_BUILTIN, an app not installed 404 APP_NOT_INSTALLED.
+// setAppGrants changes what an installed app is granted without uploading
+// its file again: PUT /api/v1/app-catalog/{name}/grants with {grants,
+// storage_mounts?}. It answers as an import of the stored file does. A
+// built-in app keeps the risky capabilities it holds (grants naming
+// anything else is 409 APP_BUILTIN_GRANTS_FIXED); its storage mounts
+// change as an imported app's do. Every part is checked before anything is
+// written. An app not installed is 404 APP_NOT_INSTALLED.
 func (a *apiHandlers) setAppGrants(w http.ResponseWriter, r *http.Request) {
 	if !a.appsReady(w) {
 		return
@@ -222,20 +226,7 @@ func (a *apiHandlers) setAppGrants(w http.ResponseWriter, r *http.Request) {
 		writeFieldInvalid(w, "grants", "is required")
 		return
 	}
-	result, problems, err := a.d.Apps.SetGrants(r.Context(), chi.URLParam(r, "name"), req.Grants)
-	if err == nil && len(problems) == 0 && req.StorageMounts != nil {
-		// Storage mount grants change with the other permissions (ADR 0153).
-		if a.d.Apps == nil {
-			writeProductError(w, http.StatusServiceUnavailable, ErrorAppsNotConfigured, "workspaces are not available on this server", nil)
-			return
-		}
-		mounts, mountsErr := a.d.Apps.SetStorageMountGrants(r.Context(), chi.URLParam(r, "name"), *req.StorageMounts)
-		if mountsErr != nil {
-			writeWorkspaceErr(w, mountsErr)
-			return
-		}
-		result.App.StorageMounts = mounts
-	}
+	result, problems, err := a.d.Apps.SetGrants(r.Context(), chi.URLParam(r, "name"), req.Grants, req.StorageMounts)
 	writeImportOutcome(w, result, problems, err)
 }
 

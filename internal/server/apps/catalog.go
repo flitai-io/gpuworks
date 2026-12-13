@@ -211,6 +211,8 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 	entry := catalogDTO(app, spec, count)
 	entry.VersionsKept = len(versions)
 	entry.StorageMounts = s.storageMountsDTO(app.Name)
+	entry.GrantsEditable = app.Source != approw.SourceBuiltin && len(spec.RiskyCapabilities()) > 0
+	entry.StorageMountsEditable = spec.Declares(appspec.CapPlatformWorkspaces)
 	entry.Removable = true
 	return entry, nil
 }
@@ -230,20 +232,25 @@ func (s *Service) catalogEntry(app approw.App) (dto.AppCatalogEntry, error) {
 // a file (APP_BUILTIN): it moves between the versions its repositories
 // offer. Instance moves that one instance alone (versions.go).
 func (s *Service) Import(ctx context.Context, req dto.AppImportRequest) (dto.AppImportResult, []dto.AppProblem, error) {
+	var rows *[]approw.StorageMountGrant
 	if req.StorageMounts != nil {
 		// The grants are checked against the file before anything is
-		// installed, and replaced once it is.
+		// installed, and replaced in the transaction that installs it.
 		if spec, problems := appspec.Parse([]byte(req.Compose)); spec != nil && len(problems) == 0 {
-			if _, err := checkStorageGrants(s.store, spec, *req.StorageMounts); err != nil {
+			checked, err := checkStorageGrants(s.store, spec, *req.StorageMounts)
+			if err != nil {
 				return dto.AppImportResult{}, nil, err
 			}
+			rows = &checked
 		}
 	}
 	out, problems, err := s.install(ctx, installRequest{compose: req.Compose, grants: req.Grants, origin: approw.OriginImport,
-		force: req.Force, instance: req.Instance, actor: req.Actor})
-	if err != nil || len(problems) > 0 || req.StorageMounts == nil {
+		force: req.Force, instance: req.Instance, actor: req.Actor, storageMounts: rows})
+	if err != nil || len(problems) > 0 || rows == nil || req.Instance == "" {
 		return out, problems, err
 	}
+	// Moving one instance changes none of the app's grants; storage mounts
+	// given with it are the app's and are written after it.
 	mounts, err := s.SetStorageMountGrants(ctx, out.App.Name, *req.StorageMounts)
 	if err != nil {
 		return dto.AppImportResult{}, nil, err

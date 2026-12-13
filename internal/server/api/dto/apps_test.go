@@ -58,19 +58,19 @@ func TestAppCatalogEntryWire(t *testing.T) {
 		`"pages":[{"key":"note","path":"/note","title":{"en":"Note","zh":"笔记"},"description":{"en":"","zh":""},`+
 		`"params":[{"name":"id","type":"string","default":"","required":true,"title":{"en":"ID","zh":"编号"},`+
 		`"description":{"en":"","zh":""},"min":null,"max":null,"options":[]}]}],"calls":true,`+
-		`"storage_mounts":[{"storage_id":3,"path_prefix":"datasets","read_only":true}],"instances":2,"removable":true,"version":"1.2.0","origin":"index","repository":"lab","versions_kept":3,`+
+		`"storage_mounts":[{"storage_id":3,"path_prefix":"datasets","read_only":true}],"grants_editable":true,"storage_mounts_editable":true,"instances":2,"removable":true,"version":"1.2.0","origin":"index","repository":"lab","versions_kept":3,`+
 		`"update_available":{"version":"1.3.0","repository":"lab"},"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 	// An app that keeps no data and has no web interface or job.
 	appWire[AppCatalogEntry](t, `{"name":"tools","title":{"en":"","zh":""},"description":{"en":"","zh":""},`+
 		`"source":"builtin","capabilities":[],"trusted":false,"resident":false,"entry_mode":"none","gateway":false,"sandbox":"",`+
-		`"data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"storage_mounts":[],"instances":0,"removable":false,`+
+		`"data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"storage_mounts":[],"grants_editable":false,"storage_mounts_editable":false,"instances":0,"removable":false,`+
 		`"version":"","origin":"builtin","repository":"","versions_kept":1,"update_available":null,"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}`)
 }
 
 func TestAppImportResultAndProblemWire(t *testing.T) {
 	appWire[AppProblem](t, `{"path":"x-gpuworks.schema","line":3,"column":11,"code":"APP_SCHEMA_UNSUPPORTED","params":{"schema":"7","want":"2"},"message":"schema 7 is not supported"}`)
 	appWire[AppImportResult](t, `{"app":{"name":"a","title":{"en":"","zh":""},"description":{"en":"","zh":""},"source":"imported","capabilities":[],`+
-		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"storage_mounts":[],"instances":1,"removable":true,`+
+		`"trusted":false,"resident":true,"entry_mode":"port","gateway":false,"sandbox":"","data":null,"views":[],"jobs":[],"apis":[],"pages":[],"calls":false,"storage_mounts":[],"grants_editable":false,"storage_mounts_editable":false,"instances":1,"removable":true,`+
 		`"version":"0.3.0","origin":"import","repository":"","versions_kept":2,"update_available":null,`+
 		`"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"},"created":false,"recreated":1,`+
 		`"recreated_instances":[{"id":"app-0123456789ab","name":"a","assigned":["endpoint_port"]}],"notice":null,"restart_instances":[]}`)

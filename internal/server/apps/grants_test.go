@@ -3,6 +3,7 @@ package apps
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -230,7 +231,7 @@ func TestPreviewChangesNothing(t *testing.T) {
 func TestBuiltinAppsAreGrantedWhatTheyDeclare(t *testing.T) {
 	r := newRig(t)
 	notes := fixture(t, "notes")
-	if _, _, err := r.svc.putApp(approw.App{Name: "notes", Source: approw.SourceBuiltin, Grants: mustSpec(t, notes).RiskyCapabilities(), Compose: notes}, mustSpec(t, notes)); err != nil {
+	if _, _, err := r.svc.putApp(approw.App{Name: "notes", Source: approw.SourceBuiltin, Grants: mustSpec(t, notes).RiskyCapabilities(), Compose: notes}, mustSpec(t, notes), nil); err != nil {
 		t.Fatal(err)
 	}
 	app, _ := r.st.AppByName("notes")
@@ -262,7 +263,7 @@ func TestSetGrantsReimportsTheStoredFile(t *testing.T) {
 	before, _ := r.st.AppInstanceByID(inst.ID)
 	notes := fixture(t, "notes")
 	grants := grantsFor(t, notes, false)
-	res, problems, err := r.svc.SetGrants(t.Context(), "notes", grants)
+	res, problems, err := r.svc.SetGrants(t.Context(), "notes", grants, nil)
 	if err != nil || len(problems) > 0 || res.Recreated != 1 || res.App.EntryMode != EntryPort {
 		t.Fatalf("revoke = %+v %v %v", res, problems, err)
 	}
@@ -273,17 +274,17 @@ func TestSetGrantsReimportsTheStoredFile(t *testing.T) {
 	if app, _ := r.st.AppByName("notes"); app.Compose != notes || app.Granted(appspec.CapConsoleOrigin) {
 		t.Fatalf("stored app = %+v", app)
 	}
-	res, _, err = r.svc.SetGrants(t.Context(), "notes", grants)
+	res, _, err = r.svc.SetGrants(t.Context(), "notes", grants, nil)
 	if err != nil || res.Recreated != 0 || res.Notice == nil || res.Notice.Code != messages.NoticeAppImportUnchanged {
 		t.Fatalf("same grants = %+v %v", res, err)
 	}
-	if _, _, err := r.svc.SetGrants(t.Context(), "notes", []string{appspec.CapGateway}); productCode(err) != messages.ErrorAppGrantsMissing {
+	if _, _, err := r.svc.SetGrants(t.Context(), "notes", []string{appspec.CapGateway}, nil); productCode(err) != messages.ErrorAppGrantsMissing {
 		t.Fatalf("missing: %v", err)
 	}
-	if _, _, err := r.svc.SetGrants(t.Context(), "notes", append(grants, appspec.CapPrivileged)); productCode(err) != messages.ErrorAppGrantInvalid {
+	if _, _, err := r.svc.SetGrants(t.Context(), "notes", append(grants, appspec.CapPrivileged), nil); productCode(err) != messages.ErrorAppGrantInvalid {
 		t.Fatalf("undeclared: %v", err)
 	}
-	if _, _, err := r.svc.SetGrants(t.Context(), "nothing", nil); productCode(err) != messages.ErrorAppNotInstalled {
+	if _, _, err := r.svc.SetGrants(t.Context(), "nothing", nil, nil); productCode(err) != messages.ErrorAppNotInstalled {
 		t.Fatalf("not installed: %v", err)
 	}
 	if err := r.svc.SetEmbedded(appsnapshot.FS()); err != nil {
@@ -292,7 +293,119 @@ func TestSetGrantsReimportsTheStoredFile(t *testing.T) {
 	if err := r.svc.SeedBuiltin(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.svc.SetGrants(t.Context(), "acceptance", nil); productCode(err) != messages.ErrorAppBuiltin {
+	if _, _, err := r.svc.SetGrants(t.Context(), "acceptance", nil, nil); productCode(err) != messages.ErrorAppBuiltinGrantsFixed {
 		t.Fatalf("builtin: %v", err)
 	}
+}
+
+// Every part of a permissions change is checked before anything is written:
+// a refused storage grant leaves the risky grants as they were (the
+// instance keeps its generation), and a valid one lands with them.
+func TestSetGrantsChecksStorageMountsBeforeWriting(t *testing.T) {
+	r := newRig(t)
+	r.connect(t, r.a, proto.CapApps)
+	storage := r.sharedStorage(t, "team", r.a, true)
+	r.install(t, "notes", true)
+	inst := r.create(t, dto.AppInstanceCreateRequest{App: "notes", StorageID: storage, NodeUUID: r.a.UUID})
+	before, _ := r.st.AppInstanceByID(inst.ID)
+	notes := fixture(t, "notes")
+	mounts := []dto.AppStorageMountGrant{{StorageID: storage, PathPrefix: "datasets"}}
+	// notes declares no workspaces, so no storage grant can be given it.
+	_, _, err := r.svc.SetGrants(t.Context(), "notes", grantsFor(t, notes, false), &mounts)
+	if productCode(err) != messages.ErrorAppStorageGrantInvalid || productParams(err)["reason"] != "capability" {
+		t.Fatalf("storage grant to an app without workspaces: %v", err)
+	}
+	if app, _ := r.st.AppByName("notes"); !app.Granted(appspec.CapConsoleOrigin) {
+		t.Fatalf("a refused storage grant revoked console_origin: %+v", app.Grants)
+	}
+	if after, _ := r.st.AppInstanceByID(inst.ID); after.Generation != before.Generation {
+		t.Fatalf("a refused change recreated the instance: %d -> %d", before.Generation, after.Generation)
+	}
+
+	r.install(t, "workbench", false)
+	workbench := fixture(t, "workbench")
+	bad := []dto.AppStorageMountGrant{{StorageID: storage, PathPrefix: "../up"}}
+	if _, _, err := r.svc.SetGrants(t.Context(), "workbench", grantsFor(t, workbench, true), &bad); productCode(err) != messages.ErrorAppStorageGrantInvalid {
+		t.Fatalf("a climbing prefix: %v", err)
+	}
+	app, _ := r.st.AppByName("workbench")
+	if mustSpec(t, workbench).Declares(appspec.CapConsoleOrigin) && app.Granted(appspec.CapConsoleOrigin) {
+		t.Fatalf("a refused storage grant applied the risky grants: %+v", app.Grants)
+	}
+	res, problems, err := r.svc.SetGrants(t.Context(), "workbench", grantsFor(t, workbench, false), &mounts)
+	if err != nil || len(problems) > 0 || len(res.App.StorageMounts) != 1 || res.App.StorageMounts[0].PathPrefix != "datasets" {
+		t.Fatalf("valid storage grant = %+v %v %v", res.App.StorageMounts, problems, err)
+	}
+	if !res.App.GrantsEditable || !res.App.StorageMountsEditable {
+		t.Fatalf("imported workbench editable = %v %v", res.App.GrantsEditable, res.App.StorageMountsEditable)
+	}
+}
+
+// A built-in app keeps every risky capability it declares, but its storage
+// mounts are an administrator's to change: grants naming exactly what it
+// holds with storage mounts replace the mounts and recreate nothing;
+// grants naming anything else are refused (APP_BUILTIN_GRANTS_FIXED) and
+// change nothing; a refused storage grant changes nothing. The catalog says
+// which parts are editable.
+func TestBuiltinAppsTakeStorageMountGrants(t *testing.T) {
+	r := newRig(t)
+	r.connect(t, r.a, proto.CapApps)
+	storage := r.sharedStorage(t, "team", r.a, true)
+	workbench := fixture(t, "workbench")
+	spec := mustSpec(t, workbench)
+	if _, _, err := r.svc.putApp(approw.App{Name: "workbench", Source: approw.SourceBuiltin, Grants: spec.RiskyCapabilities(), Compose: workbench}, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	entry := r.catalogEntry(t, "workbench")
+	if entry.GrantsEditable || !entry.StorageMountsEditable || len(entry.StorageMounts) != 0 {
+		t.Fatalf("built-in workbench = editable %v %v mounts %+v", entry.GrantsEditable, entry.StorageMountsEditable, entry.StorageMounts)
+	}
+	held := spec.RiskyCapabilities()
+	mounts := []dto.AppStorageMountGrant{{StorageID: storage, PathPrefix: "datasets", ReadOnly: true}}
+	res, problems, err := r.svc.SetGrants(t.Context(), "workbench", held, &mounts)
+	if err != nil || len(problems) > 0 || res.Recreated != 0 || res.Notice != nil || len(res.App.StorageMounts) != 1 ||
+		res.App.StorageMounts[0] != mounts[0] || res.RecreatedInstances == nil || res.RestartInstances == nil {
+		t.Fatalf("storage grant to a built-in app = %+v %v %v", res, problems, err)
+	}
+	other := []dto.AppStorageMountGrant{{StorageID: storage}}
+	for _, grants := range [][]string{held[1:], append(slices.Clone(held), appspec.CapPrivileged), {}} {
+		_, _, err := r.svc.SetGrants(t.Context(), "workbench", grants, &other)
+		want := messages.ErrorAppBuiltinGrantsFixed
+		if slices.Contains(grants, appspec.CapPrivileged) && !spec.Declares(appspec.CapPrivileged) {
+			want = messages.ErrorAppGrantInvalid
+		}
+		if productCode(err) != want {
+			t.Fatalf("grants %v: %v, want %s", grants, err, want)
+		}
+	}
+	bad := []dto.AppStorageMountGrant{{StorageID: 9999}}
+	if _, _, err := r.svc.SetGrants(t.Context(), "workbench", held, &bad); productCode(err) != messages.ErrorAppStorageGrantInvalid {
+		t.Fatalf("an unknown storage: %v", err)
+	}
+	if got := r.catalogEntry(t, "workbench").StorageMounts; len(got) != 1 || got[0] != mounts[0] {
+		t.Fatalf("refused changes wrote storage grants: %+v", got)
+	}
+	if app, _ := r.st.AppByName("workbench"); !slices.Equal(slices.Sorted(slices.Values(app.Grants)), slices.Sorted(slices.Values(held))) {
+		t.Fatalf("built-in grants = %v, want %v", app.Grants, held)
+	}
+	// Without storage_mounts nothing changes, and the answer is the app.
+	if res, _, err := r.svc.SetGrants(t.Context(), "workbench", held, nil); err != nil || len(res.App.StorageMounts) != 1 {
+		t.Fatalf("no change = %+v %v", res.App.StorageMounts, err)
+	}
+}
+
+// catalogEntry is name's entry in the catalog.
+func (r *rig) catalogEntry(t *testing.T, name string) dto.AppCatalogEntry {
+	t.Helper()
+	list, err := r.svc.Catalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range list {
+		if e.Name == name {
+			return e
+		}
+	}
+	t.Fatalf("%s is not in the catalog", name)
+	return dto.AppCatalogEntry{}
 }
