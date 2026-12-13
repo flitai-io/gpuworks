@@ -589,7 +589,19 @@
     "pathPlaceholder": "存储内的路径，例如 datasets/shared",
     "readOnly": "只读",
     "remove": "移除第 {{n}} 项授权",
-    "add": "添加存储路径"
+    "add": "添加存储路径",
+    "reason": {
+      "required": "第 {{row}} 条存储挂载没有选存储。请选择一个存储，或删掉这一条。",
+      "unknown_storage": "第 {{row}} 条存储挂载选的存储（ID {{storage_id}}）已不存在，请另选一个。",
+      "path_absolute": "第 {{row}} 条存储挂载的路径要相对于存储根目录，去掉开头的 /。",
+      "path_outside": "第 {{row}} 条存储挂载的路径用 .. 跳出了存储，请填存储内的路径。",
+      "path_too_long": "第 {{row}} 条存储挂载的路径超过 {{max}} 字节。",
+      "path_invalid": "第 {{row}} 条存储挂载的路径含有路径里不能有的字符。",
+      "capability": "应用 {{app}} 没有声明 platform.workspaces，不能授予存储挂载。"
+    },
+    "refused": "存储路径没有保存",
+    "refusedRows_one": "有 {{count}} 处需要修改，已在下方标出。没有保存任何改动。",
+    "refusedRows_other": "有 {{count}} 处需要修改，已在下方标出。没有保存任何改动。"
   },
   "capability": {
     "console_origin": {

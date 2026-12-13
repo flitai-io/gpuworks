@@ -109,7 +109,19 @@ func (a *apiHandlers) appsReady(w http.ResponseWriter) bool {
 	return true
 }
 
+// storageMountsRefused is a refusal of storage mount grants
+// (APP_STORAGE_GRANT_INVALID): the response lists every field at fault
+// under "problems", each with its row, field and reason.
+type storageMountsRefused interface {
+	StorageMountProblems() []dto.ProductMessage
+}
+
 func writeAppErr(w http.ResponseWriter, err error) {
+	var refused storageMountsRefused
+	if errors.As(err, &refused) {
+		writeErrWith(w, http.StatusBadRequest, err, map[string]any{"problems": refused.StorageMountProblems()})
+		return
+	}
 	var product *messages.ProductError
 	if errors.As(err, &product) && strings.HasPrefix(product.Code(), "APP_") {
 		status, ok := appErrorStatus[product.Code()]

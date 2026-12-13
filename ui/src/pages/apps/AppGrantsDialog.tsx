@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Notice } from "../../ui-kit/Notice";
 import { message } from "../../ui-kit/feedback";
-import { AppGrantsMissing, appsApi, type AppCatalogEntry, type AppImportResult } from "../../appsApi";
+import { AppGrantsMissing, AppStorageMountProblems, appsApi, type AppCatalogEntry, type AppImportResult } from "../../appsApi";
 import { riskyNames } from "./AppCatalogCapabilities";
 import AppGrantBoxes, { toggledGrants } from "./AppGrantBoxes";
 import AppStorageMountGrants, { type StorageMountRow } from "./AppStorageMountGrants";
@@ -25,8 +25,9 @@ import { appErrorText, appText } from "./appDisplay";
  *
  * With storage mounts editable it also lists the storage paths the app's
  * workspaces may mount, starting as the server says they are granted; they
- * are sent (replacing them) only when edited, and the server checks each
- * (APP_STORAGE_GRANT_INVALID) before it writes anything.
+ * are sent (replacing them) only when edited, as they are: the server checks
+ * every row before it writes anything, and its refusal
+ * (APP_STORAGE_GRANT_INVALID) is shown at the fields it names.
  */
 export default function AppGrantsDialog({ entry, onClose, onChanged }: {
   entry: AppCatalogEntry;
@@ -45,6 +46,7 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [mountsRefused, setMountsRefused] = useState<AppStorageMountProblems | null>(null);
   const [done, setDone] = useState<AppImportResult | null>(null);
   const title = appText(i18n.language, entry.title, entry.name);
 
@@ -61,6 +63,7 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
     setBusy(true);
     setError(null);
     setMissing([]);
+    setMountsRefused(null);
     try {
       const result = await appsApi.setGrants(entry.name, grants, mountsEdited ? mounts : undefined);
       onChanged(result);
@@ -72,6 +75,7 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
       }
     } catch (cause) {
       if (cause instanceof AppGrantsMissing) setMissing(cause.missing);
+      else if (cause instanceof AppStorageMountProblems) setMountsRefused(cause);
       else setError(appErrorText(t, cause));
     } finally {
       setBusy(false);
@@ -100,8 +104,8 @@ export default function AppGrantsDialog({ entry, onClose, onChanged }: {
                 </>
               )}
               {workspaces && (
-                <AppStorageMountGrants rows={mounts} disabled={busy}
-                  onChange={(rows) => { setMounts(rows); setMountsEdited(true); setError(null); }} />
+                <AppStorageMountGrants rows={mounts} disabled={busy} refused={mountsRefused}
+                  onChange={(rows) => { setMounts(rows); setMountsEdited(true); setError(null); setMountsRefused(null); }} />
               )}
               {error && <Notice tone="danger" role="alert" title={t("grants.failed")}>{error}</Notice>}
             </div>

@@ -116,10 +116,14 @@ const (
 	// ErrorAppPlatformWorkspacesNotPermitted: instance {name} does not
 	// declare x-gpuworks.platform: [workspaces].
 	ErrorAppPlatformWorkspacesNotPermitted = "APP_PLATFORM_WORKSPACES_NOT_PERMITTED"
-	// ErrorAppStorageGrantInvalid: storage mount grant {storage_id} cannot
-	// be given ({reason}: storage - no such storage, path - not a clean
-	// relative path, capability - the app does not declare
-	// platform.workspaces).
+	// ErrorAppStorageGrantInvalid: storage mount {row} (1-based) cannot be
+	// given: its {field} (storage_id or path_prefix) is refused for
+	// {reason}: required - no storage chosen; unknown_storage - storage
+	// {storage_id} does not exist; path_absolute - the prefix starts with
+	// /; path_outside - it climbs out of the storage (..); path_too_long -
+	// longer than {max} bytes; path_invalid - it holds a NUL. The response
+	// lists every field at fault under "problems". Reason capability (with
+	// {app}, no row) is an app that does not declare platform.workspaces.
 	ErrorAppStorageGrantInvalid = "APP_STORAGE_GRANT_INVALID"
 	// ErrorAppInstanceHasWorkspaces: instance {id} has {count} workspaces;
 	// delete them before the instance (their files would go with them).

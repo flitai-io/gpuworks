@@ -16,10 +16,72 @@ import (
 // that is mounted only within a path an administrator allowed the app,
 // set at import or with the app's other permissions.
 
-func storageGrantInvalid(id uint, reason string) error {
+// The fields of a storage mount grant a refusal names (the request's JSON
+// names), and why a row is refused (APP_STORAGE_GRANT_INVALID's reason;
+// the path reasons are relPath's).
+const (
+	grantFieldStorage = "storage_id"
+	grantFieldPrefix  = "path_prefix"
+
+	grantRequired       = "required"
+	grantUnknownStorage = "unknown_storage"
+	grantCapability     = "capability"
+)
+
+// storageGrantsInvalid refuses storage mount grants: the error names the
+// first problem, Problems every one (one per field of a row at fault), each
+// APP_STORAGE_GRANT_INVALID with the row (1-based), the field and the
+// reason, so a form can show each beside its field.
+type storageGrantsInvalid struct {
+	*messages.ProductError
+	Problems []dto.ProductMessage
+}
+
+func (e *storageGrantsInvalid) Unwrap() error { return e.ProductError }
+
+// StorageMountProblems are the refused rows' problems, for the response body.
+func (e *storageGrantsInvalid) StorageMountProblems() []dto.ProductMessage { return e.Problems }
+
+// storageGrantProblem is row's (1-based) field refused for reason, with
+// the storage it names (unknown_storage) or the bound it passed
+// (path_too_long).
+func storageGrantProblem(row int, field, reason string, g dto.AppStorageMountGrant) dto.ProductMessage {
+	params := map[string]any{"row": row, "field": field, "reason": reason}
+	fallback := "storage mount " + strconv.Itoa(row) + ": "
+	switch reason {
+	case grantRequired:
+		fallback += "no storage is chosen"
+	case grantUnknownStorage:
+		params["storage_id"] = g.StorageID
+		fallback += "storage " + strconv.FormatUint(uint64(g.StorageID), 10) + " does not exist"
+	case relAbsolute:
+		fallback += "the path prefix must be relative to the storage's root, not start with /"
+	case relOutside:
+		fallback += "the path prefix climbs out of the storage (..)"
+	case relTooLong:
+		params["max"] = workspacePathMax
+		fallback += "the path prefix is longer than " + strconv.Itoa(workspacePathMax) + " bytes"
+	default:
+		fallback += "the path prefix holds a character a path cannot (NUL)"
+	}
+	return dto.ProductMessage{Code: messages.ErrorAppStorageGrantInvalid, Params: params, Message: fallback}
+}
+
+// storageGrantsRefused is the refusal of problems (at least one).
+func storageGrantsRefused(problems []dto.ProductMessage) error {
+	first := problems[0]
+	return &storageGrantsInvalid{
+		ProductError: messages.NewProductError(messages.ErrorAppStorageGrantInvalid, first.Message, first.Params),
+		Problems:     problems,
+	}
+}
+
+// storageGrantsUndeclared refuses storage mount grants to an app that does
+// not declare platform.workspaces: none of them can be given.
+func storageGrantsUndeclared(app string) error {
 	return messages.NewProductError(messages.ErrorAppStorageGrantInvalid,
-		"storage mount grant "+strconv.FormatUint(uint64(id), 10)+" cannot be given ("+reason+")",
-		map[string]any{"storage_id": id, "reason": reason})
+		"app "+app+" does not declare platform.workspaces, so its workspaces cannot be granted storage mounts",
+		map[string]any{"app": app, "reason": grantCapability})
 }
 
 // SetStorageMountGrants replaces the storage paths app's workspaces may
@@ -45,30 +107,39 @@ func (s *Service) SetStorageMountGrants(ctx context.Context, name string, grants
 	return s.storageMountsDTO(app.Name), nil
 }
 
-// checkStorageGrants checks grants against the app and the storages.
+// checkStorageGrants checks grants against the app and the storages: every
+// row is checked, and a refusal lists each field at fault (a storage not
+// chosen or that does not exist, a path prefix that is not a clean relative
+// path). Rows naming the same storage path are kept once.
 func checkStorageGrants(st Store, spec *appspec.Spec, grants []dto.AppStorageMountGrant) ([]approw.StorageMountGrant, error) {
+	if len(grants) > 0 && !spec.Declares(appspec.CapPlatformWorkspaces) {
+		return nil, storageGrantsUndeclared(spec.Name)
+	}
 	out := make([]approw.StorageMountGrant, 0, len(grants))
+	var problems []dto.ProductMessage
 	seen := map[string]bool{}
-	for _, g := range grants {
-		if !spec.Declares(appspec.CapPlatformWorkspaces) {
-			return nil, storageGrantInvalid(g.StorageID, "capability")
-		}
-		rel, ok := cleanRel(g.PathPrefix)
-		if !ok {
-			return nil, storageGrantInvalid(g.StorageID, "path")
-		}
-		if _, err := st.AppStorage(g.StorageID); err != nil {
-			if errors.Is(err, approw.ErrNotFound) || g.StorageID == 0 {
-				return nil, storageGrantInvalid(g.StorageID, "storage")
-			}
+	for i, g := range grants {
+		row, ok := i+1, true
+		if g.StorageID == 0 {
+			problems, ok = append(problems, storageGrantProblem(row, grantFieldStorage, grantRequired, g)), false
+		} else if _, err := st.AppStorage(g.StorageID); errors.Is(err, approw.ErrNotFound) {
+			problems, ok = append(problems, storageGrantProblem(row, grantFieldStorage, grantUnknownStorage, g)), false
+		} else if err != nil {
 			return nil, err
 		}
+		rel, reason := relPath(g.PathPrefix)
+		if reason != "" {
+			problems, ok = append(problems, storageGrantProblem(row, grantFieldPrefix, reason, g)), false
+		}
 		key := strconv.FormatUint(uint64(g.StorageID), 10) + "\x00" + rel
-		if seen[key] {
+		if !ok || seen[key] {
 			continue
 		}
 		seen[key] = true
 		out = append(out, approw.StorageMountGrant{StorageID: g.StorageID, PathPrefix: rel, ReadOnly: g.ReadOnly})
+	}
+	if len(problems) > 0 {
+		return nil, storageGrantsRefused(problems)
 	}
 	return out, nil
 }

@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { FileUpload } from "../../ui-kit/FileUpload";
 import { Notice } from "../../ui-kit/Notice";
-import { AppFileProblems, AppGrantsMissing, appsApi, isAppBuiltin, type AppImportResult, type AppPreview, type AppProblem } from "../../appsApi";
+import { AppFileProblems, AppGrantsMissing, AppStorageMountProblems, appsApi, isAppBuiltin, type AppImportResult, type AppPreview, type AppProblem } from "../../appsApi";
 import AppImportEditor, { type AppImportEditorHandle } from "./AppImportEditor";
 import ImportOutcome, { importOutcomeShown } from "./AppImportOutcome";
 import AppImportPreview from "./AppImportPreview";
@@ -54,6 +54,7 @@ export default function AppImportDialog({ open, onClose, onImported }: {
   const [missing, setMissing] = useState<string[]>([]);
   const [mounts, setMounts] = useState<StorageMountRow[]>([]);
   const [mountsEdited, setMountsEdited] = useState(false);
+  const [mountsRefused, setMountsRefused] = useState<AppStorageMountProblems | null>(null);
   // Why the file cannot be imported at all (a built-in app's), as the server's refusal reads.
   const [builtin, setBuiltin] = useState<string | null>(null);
 
@@ -69,13 +70,14 @@ export default function AppImportDialog({ open, onClose, onImported }: {
     setMissing([]);
     setMounts([]);
     setMountsEdited(false);
+    setMountsRefused(null);
   };
   const close = () => {
     if (busy) return;
     reset();
     onClose();
   };
-  const edited = () => { setProblems(null); setError(null); setBuiltin(null); setPreview(null); setGrants([]); setMissing([]); setMounts([]); setMountsEdited(false); };
+  const edited = () => { setProblems(null); setError(null); setBuiltin(null); setPreview(null); setGrants([]); setMissing([]); setMounts([]); setMountsEdited(false); setMountsRefused(null); };
   const pick = async (picked: File | null) => {
     setFile(picked);
     edited();
@@ -88,6 +90,7 @@ export default function AppImportDialog({ open, onClose, onImported }: {
   };
   const fail = (cause: unknown) => {
     if (cause instanceof AppFileProblems) setProblems(cause.problems);
+    else if (cause instanceof AppStorageMountProblems) { setMountsRefused(cause); setError(null); }
     else if (cause instanceof AppGrantsMissing) { setMissing(cause.missing); setError(null); }
     else setError(appErrorText(t, cause));
   };
@@ -134,6 +137,7 @@ export default function AppImportDialog({ open, onClose, onImported }: {
     setBusy(true);
     setProblems(null);
     setError(null);
+    setMountsRefused(null);
     try {
       const result = await appsApi.importApp(mountsEdited ? { compose: text, grants, storage_mounts: mounts } : { compose: text, grants });
       reset();
@@ -161,7 +165,8 @@ export default function AppImportDialog({ open, onClose, onImported }: {
         <div className="flex min-h-0 flex-col gap-4 overflow-auto">
           <AppImportPreview preview={preview} grants={grants} onToggle={toggle} missing={missing} disabled={busy} />
           {hasWorkspaces(preview.capabilities) && (
-            <AppStorageMountGrants rows={mounts} disabled={busy} onChange={(rows) => { setMounts(rows); setMountsEdited(true); setError(null); }} />
+            <AppStorageMountGrants rows={mounts} disabled={busy} refused={mountsRefused}
+              onChange={(rows) => { setMounts(rows); setMountsEdited(true); setError(null); setMountsRefused(null); }} />
           )}
           {error && <Notice tone="danger" role="alert" title={t("import.failed")}>{error}</Notice>}
         </div>

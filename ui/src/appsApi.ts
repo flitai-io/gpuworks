@@ -502,6 +502,29 @@ export class AppGrantsMissing extends Error {
   }
 }
 
+/** One field of a storage mount grant the server refused: params.row (1-based), params.field (storage_id or path_prefix) and params.reason. */
+export interface AppStorageMountProblem {
+  code: string;
+  params?: Record<string, unknown>;
+  message: string;
+}
+
+/**
+ * AppStorageMountProblems is a refusal of storage mount grants (400
+ * APP_STORAGE_GRANT_INVALID): nothing was written, and problems names every
+ * field at fault, by row and field.
+ */
+export class AppStorageMountProblems extends Error {
+  readonly problems: AppStorageMountProblem[];
+  readonly error: APIError;
+  constructor(error: APIError, problems: AppStorageMountProblem[]) {
+    super(error.message);
+    this.name = "AppStorageMountProblems";
+    this.error = error;
+    this.problems = problems;
+  }
+}
+
 const instancePath = (id: string, rest = "") => `/api/v1/app-instances/${encodeURIComponent(id)}${rest}`;
 
 /** Sends an app file (or its grants) to path; what rides beside a refusal (problems, missing grants) becomes its own error. */
@@ -514,17 +537,19 @@ async function sendAppFile<T>(method: "POST" | "PUT", path: string, body: unknow
   });
   if (!res.ok) {
     // The problems ride beside the product error; read them before the error consumes the body.
-    let problems: AppProblem[] = [];
+    let problems: unknown[] = [];
     let missing: string[] = [];
     try {
-      const payload = (await res.clone().json()) as { problems?: AppProblem[]; missing?: string[] };
+      const payload = (await res.clone().json()) as { problems?: unknown[]; missing?: string[] };
       if (Array.isArray(payload.problems)) problems = payload.problems;
       if (Array.isArray(payload.missing)) missing = payload.missing;
     } catch {
       // Not JSON: the error below says what the answer was.
     }
     const error = await localizedResponseError(res, `${path}: ${res.status}`);
-    if (error instanceof APIError && problems.length > 0) throw new AppFileProblems(error, problems);
+    // The code says what the problems are: the storage mount rows, or the file's.
+    if (error instanceof APIError && error.code === "APP_STORAGE_GRANT_INVALID") throw new AppStorageMountProblems(error, problems as AppStorageMountProblem[]);
+    if (error instanceof APIError && problems.length > 0) throw new AppFileProblems(error, problems as AppProblem[]);
     if (error instanceof APIError && error.code === "APP_GRANTS_MISSING") throw new AppGrantsMissing(error, missing);
     throw error;
   }

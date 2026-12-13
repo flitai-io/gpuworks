@@ -1351,7 +1351,7 @@
     "WORKSPACE_REQUEST_INVALID": "{{field}} is not valid ({{reason}}).",
     "WORKSPACE_SSH_USER_INVALID": "{{ssh_user}} is not a user name to log in with over SSH: use letters, digits, '.', '_' and '-', not starting with '-', not only digits, at most 32.",
     "APP_PLATFORM_WORKSPACES_NOT_PERMITTED": "Instance {{name}} does not declare x-gpuworks.platform: [workspaces].",
-    "APP_STORAGE_GRANT_INVALID": "Storage mount grant {{storage_id}} cannot be given ({{reason}}).",
+    "APP_STORAGE_GRANT_INVALID": "Storage mount {{row}} cannot be granted ({{reason}}).",
     "APP_INSTANCE_HAS_WORKSPACES": "Instance {{id}} has {{count}} workspaces. Delete them before the instance.",
     "NODE_HAS_WORKSPACES": "Node {{node}} holds {{count}} workspaces. Delete them first, or delete the node with force.",
     "WORKSPACE_CONTAINER_LOST": "The workspace's container is gone; it is never created again. Delete or recreate the workspace.",

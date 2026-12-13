@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // The test apps carry the entry's workspace methods as the server's
@@ -180,5 +182,76 @@ func TestAppGrantsCarryStorageMounts(t *testing.T) {
 	}
 	if rec := r.do(r.session, http.MethodGet, "/api/v1/app-catalog", ""); !strings.Contains(rec.Body.String(), `"storage_mounts":[]`) {
 		t.Fatalf("catalog: %s", rec.Body)
+	}
+}
+
+// A refused storage mount grant is 400 APP_STORAGE_GRANT_INVALID naming the
+// first field at fault, with every one under "problems": its row
+// (1-based), its field (the request's JSON name) and a reason of its own,
+// each with an English fallback. Nothing is written.
+func TestStorageMountGrantRefusalsOnTheWire(t *testing.T) {
+	r, _, _ := workspaceRig(t)
+	team, err := r.st.CreateStorage(&store.Storage{Name: "team", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/mnt/team"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strconv.FormatUint(uint64(team.ID), 10)
+	// refusal is the whole body of a refusal whose only problem is
+	// params/message.
+	refusal := func(params, message string) string {
+		return `{"code":"APP_STORAGE_GRANT_INVALID","error":"` + message + `","params":` + params +
+			`,"problems":[{"code":"APP_STORAGE_GRANT_INVALID","params":` + params + `,"message":"` + message + `"}]}`
+	}
+	cases := []struct {
+		reason, mount, want string
+	}{
+		{"required", `{"storage_id":0,"path_prefix":""}`,
+			refusal(`{"field":"storage_id","reason":"required","row":1}`, "storage mount 1: no storage is chosen")},
+		{"unknown_storage", `{"storage_id":999,"path_prefix":""}`,
+			refusal(`{"field":"storage_id","reason":"unknown_storage","row":1,"storage_id":999}`, "storage mount 1: storage 999 does not exist")},
+		{"path_absolute", `{"storage_id":` + id + `,"path_prefix":"/data"}`,
+			refusal(`{"field":"path_prefix","reason":"path_absolute","row":1}`, "storage mount 1: the path prefix must be relative to the storage's root, not start with /")},
+		{"path_outside", `{"storage_id":` + id + `,"path_prefix":"data/../../up"}`,
+			refusal(`{"field":"path_prefix","reason":"path_outside","row":1}`, "storage mount 1: the path prefix climbs out of the storage (..)")},
+		{"path_too_long", `{"storage_id":` + id + `,"path_prefix":"` + strings.Repeat("x", 513) + `"}`,
+			refusal(`{"field":"path_prefix","max":512,"reason":"path_too_long","row":1}`, "storage mount 1: the path prefix is longer than 512 bytes")},
+		{"path_invalid", `{"storage_id":` + id + `,"path_prefix":"a\u0000b"}`,
+			refusal(`{"field":"path_prefix","reason":"path_invalid","row":1}`, "storage mount 1: the path prefix holds a character a path cannot (NUL)")},
+	}
+	for _, c := range cases {
+		t.Run(c.reason, func(t *testing.T) {
+			rec := r.do(r.session, http.MethodPut, "/api/v1/app-catalog/workbench/grants", `{"grants":["platform.workspaces"],"storage_mounts":[`+c.mount+`]}`)
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusBadRequest || got != c.want {
+				t.Fatalf("%d\n got %s\nwant %s", rec.Code, got, c.want)
+			}
+		})
+	}
+
+	// Every row is checked: a good row, then two fields of one row at
+	// fault, then a row without a storage. The error names the first.
+	rec := r.do(r.session, http.MethodPut, "/api/v1/app-catalog/workbench/grants", `{"grants":["platform.workspaces"],"storage_mounts":[`+
+		`{"storage_id":`+id+`,"path_prefix":"datasets"},{"storage_id":999,"path_prefix":"/x"},{"storage_id":0,"path_prefix":"ok"}]}`)
+	var body struct {
+		Code     string `json:"code"`
+		Params   map[string]any
+		Problems []struct {
+			Code   string         `json:"code"`
+			Params map[string]any `json:"params"`
+		} `json:"problems"`
+	}
+	if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &body) != nil || len(body.Problems) != 3 {
+		t.Fatalf("several rows: %d %s", rec.Code, rec.Body)
+	}
+	for i, want := range [][3]any{{2.0, "storage_id", "unknown_storage"}, {2.0, "path_prefix", "path_absolute"}, {3.0, "storage_id", "required"}} {
+		p := body.Problems[i].Params
+		if body.Problems[i].Code != messages.ErrorAppStorageGrantInvalid || p["row"] != want[0] || p["field"] != want[1] || p["reason"] != want[2] {
+			t.Fatalf("problem %d = %v, want %v", i, p, want)
+		}
+	}
+	if body.Params["row"] != 2.0 || body.Params["reason"] != "unknown_storage" {
+		t.Fatalf("the error names %v, want the first problem", body.Params)
+	}
+	if rec := r.do(r.session, http.MethodGet, "/api/v1/app-catalog", ""); !strings.Contains(rec.Body.String(), `"storage_mounts":[]`) {
+		t.Fatalf("a refusal wrote grants: %s", rec.Body)
 	}
 }

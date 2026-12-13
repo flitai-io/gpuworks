@@ -428,7 +428,7 @@ An app that declares the platform API's `workspaces` and was granted `platform.w
 
 Tick `platform.workspaces` when importing or with "change permissions" (the platform already granted it to the built-in workspaces app). A workspace can always mount the instance's and the app's own data directories and platform models; to let it mount other directories of a storage (a shared dataset, users' home directories), give storage mount grants `storage_mounts` in the same request: the storage, a prefix and whether it is read-only, see [App format: storage mount grants](../reference/app-format.md#存储挂载授权). A mount the app asks for outside the grants is refused (`WORKSPACE_MOUNT_INVALID`, `reason` `not_granted`); the node resolves symbolic links before mounting, and a path leading outside the grant fails as well.
 
-In the console, the import dialog (below the preview's permissions, when the file declares `platform.workspaces`) and the "change permissions" dialog of an app's details both have a "Storage paths workspaces may mount" group: each row picks a storage from the storage list, a path prefix within it (empty for the whole storage) and a read-only switch, and rows can be added and removed. "Change permissions" opens with the current grants, and so does importing a new file of an installed app. `storage_mounts` is sent (replacing the grants) only when the group was edited; left alone, the grants are kept, and removing every row and saving clears them. The console checks nothing itself: a storage that does not exist, a path that is not clean and the like are refused by the server (`APP_STORAGE_GRANT_INVALID`), and the error is shown in the dialog.
+In the console, the import dialog (below the preview's permissions, when the file declares `platform.workspaces`) and the "change permissions" dialog of an app's details both have a "Storage paths workspaces may mount" group: each row picks a storage from the storage list, a path prefix within it (empty for the whole storage) and a read-only switch, and rows can be added and removed. "Change permissions" opens with the current grants, and so does importing a new file of an installed app. `storage_mounts` is sent (replacing the grants) only when the group was edited; left alone, the grants are kept, and removing every row and saving clears them. The console checks nothing itself, and sends a row without a storage too: the server checks every row and writes nothing when one is at fault (`APP_STORAGE_GRANT_INVALID`); the dialog says above the group how many fields need a change and shows each reason (for example "Storage mount 1 has no storage chosen") under the storage or the path of the row it is about. Changing any row clears the marks.
 
 ### What administrators see and do
 
@@ -554,7 +554,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: 64c3e51a440adddbbd4b687e617f9dfe08fca97a693e7ba3a781d1a0fedfabf4 ## Workspaces -->
 
-<!-- translation-source-sha256: 9dc62be416cdf4591d26dfaaa421964801ef0bfea1ced973ce9bfe9b957f6e6a ### Grants and storage mounts -->
+<!-- translation-source-sha256: d4ae2e1bdcb724ab23ceb95a8199ab770f0643c8dd4734f87db382ee8814c01d ### Grants and storage mounts -->
 
 <!-- translation-source-sha256: a155128e9d31aac7b25f924621c5ca632d526eab4793d9e46f8a9ed7ef8a637a ### What administrators see and do -->
 

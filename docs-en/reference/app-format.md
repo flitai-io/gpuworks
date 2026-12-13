@@ -271,7 +271,7 @@ A workspace can always mount the instance's and the app's own data directories a
 {"storage_mounts": [{"storage_id": 3, "path_prefix": "datasets", "read_only": true}, {"storage_id": 5, "path_prefix": "", "read_only": false}]}
 ```
 
-Each entry is a storage (`storage_id`), a clean prefix relative to its root (`path_prefix`, `""` for the whole storage) and whether it is read-only (`read_only`; omitted is `false`, read-write). When given it replaces the app's grants whole, omitted keeps them, `[]` clears them. A workspace's `storage` mount must lie within a grant, and a read-only grant's mounts must be read-only. A storage that does not exist, a prefix that is not clean, or an app that does not declare `platform.workspaces` answers 400 `APP_STORAGE_GRANT_INVALID` (`storage_id`, `reason`: `storage`, `path`, `capability`). Each app in the app catalog lists its current grants under `storage_mounts`. The grants are kept in a typed table, per app.
+Each entry is a storage (`storage_id`), a clean prefix relative to its root (`path_prefix`, `""` for the whole storage) and whether it is read-only (`read_only`; omitted is `false`, read-write). When given it replaces the app's grants whole, omitted keeps them, `[]` clears them. A workspace's `storage` mount must lie within a grant, and a read-only grant's mounts must be read-only. Every row is checked, and a refusal is 400 `APP_STORAGE_GRANT_INVALID`: the error itself names the first problem, and `problems` lists each one, with the parameters `row` (1-based), `field` (`storage_id` or `path_prefix`) and `reason`: `required` (no storage chosen), `unknown_storage` (the storage does not exist, with `storage_id`), `path_absolute` (the prefix starts with `/`), `path_outside` (it climbs out of the storage with `..`), `path_too_long` (longer than `max` bytes), `path_invalid` (it holds a NUL). An app that does not declare `platform.workspaces` is refused with `reason` `capability` (with `app`, no row). The same storage path on two rows is kept once. Each app in the app catalog lists its current grants under `storage_mounts`. The grants are kept in a typed table, per app.
 
 ## Privileged Containers
 
@@ -801,7 +801,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 
 <!-- translation-source-sha256: 623dc8a62c28b8f83b4d7f8597fb0fc1dcad630dbdd9a2cae031bdcba1168e9c ### Workspaces -->
 
-<!-- translation-source-sha256: c654f6781e335b52ece352a44b5bfc24e5b91c78dd6d754e12f218540284f974 ### Storage Mount Grants -->
+<!-- translation-source-sha256: ed8b3b9fae230f1c7f618025d592f1c656084741b27571fcfd7d76271bf8b3e7 ### Storage Mount Grants -->
 
 <!-- translation-source-sha256: 8e3ba58cc5a5dcfd111fcd5e0a837c9eeffd7ef57a5776747aacf0065b463e3f ## Privileged Containers -->
 

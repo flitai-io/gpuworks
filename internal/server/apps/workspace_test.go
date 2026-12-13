@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -270,12 +271,61 @@ func TestWorkspaceRequestsAreChecked(t *testing.T) {
 	}
 }
 
+// Every row of storage mount grants is checked and every field at fault is
+// named, with its row (1-based), its field and a reason of its own; a
+// refusal writes nothing.
+func TestStorageMountGrantRefusalsNameRowFieldAndReason(t *testing.T) {
+	r, _, storage := benchRig(t)
+	grants := []dto.AppStorageMountGrant{
+		{StorageID: storage, PathPrefix: "datasets"},
+		{StorageID: 0},
+		{StorageID: 9999, PathPrefix: "/abs"},
+		{StorageID: storage, PathPrefix: "a/../../up"},
+		{StorageID: storage, PathPrefix: strings.Repeat("x", workspacePathMax+1)},
+		{StorageID: storage, PathPrefix: "a\x00b"},
+	}
+	_, err := r.svc.SetStorageMountGrants(t.Context(), "workbench", grants)
+	var refused *storageGrantsInvalid
+	if !errors.As(err, &refused) || productCode(err) != messages.ErrorAppStorageGrantInvalid {
+		t.Fatalf("refusal = %v", err)
+	}
+	type want struct {
+		row           int
+		field, reason string
+	}
+	wants := []want{{2, "storage_id", "required"}, {3, "storage_id", "unknown_storage"}, {3, "path_prefix", "path_absolute"},
+		{4, "path_prefix", "path_outside"}, {5, "path_prefix", "path_too_long"}, {6, "path_prefix", "path_invalid"}}
+	if len(refused.Problems) != len(wants) {
+		t.Fatalf("problems = %+v", refused.Problems)
+	}
+	for i, w := range wants {
+		p := refused.Problems[i]
+		if p.Code != messages.ErrorAppStorageGrantInvalid || p.Params["row"] != w.row || p.Params["field"] != w.field || p.Params["reason"] != w.reason || p.Message == "" {
+			t.Fatalf("problem %d = %+v, want %+v", i, p, w)
+		}
+	}
+	if refused.Problems[1].Params["storage_id"] != uint(9999) || refused.Problems[4].Params["max"] != workspacePathMax {
+		t.Fatalf("params = %+v %+v", refused.Problems[1].Params, refused.Problems[4].Params)
+	}
+	if params := productParams(err); params["row"] != 2 || params["reason"] != "required" {
+		t.Fatalf("the error names %v, want the first problem", params)
+	}
+	if got := r.svc.storageMountsDTO("workbench"); len(got) != 0 {
+		t.Fatalf("a refusal wrote grants: %+v", got)
+	}
+	// The same storage path twice is kept once.
+	got, err := r.svc.SetStorageMountGrants(t.Context(), "workbench", []dto.AppStorageMountGrant{{StorageID: storage, PathPrefix: "d"}, {StorageID: storage, PathPrefix: "./d/"}})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("duplicate rows = %+v %v", got, err)
+	}
+}
+
 // A storage beyond the app's own data is mounted only within a path an
 // administrator granted; a read-only grant mounts read-only only.
 func TestStorageMountsNeedAGrant(t *testing.T) {
 	r, inst, storage := benchRig(t)
 	if _, err := r.svc.SetStorageMountGrants(t.Context(), "workbench", []dto.AppStorageMountGrant{{StorageID: 9999}}); productCode(err) != messages.ErrorAppStorageGrantInvalid ||
-		productParams(err)["reason"] != "storage" {
+		productParams(err)["reason"] != "unknown_storage" {
 		t.Fatalf("an unknown storage: %v", err)
 	}
 	if _, err := r.svc.SetStorageMountGrants(t.Context(), "workbench", []dto.AppStorageMountGrant{{StorageID: storage, PathPrefix: "../x"}}); productCode(err) != messages.ErrorAppStorageGrantInvalid {

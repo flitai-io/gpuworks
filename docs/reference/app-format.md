@@ -271,7 +271,7 @@ services:
 {"storage_mounts": [{"storage_id": 3, "path_prefix": "datasets", "read_only": true}, {"storage_id": 5, "path_prefix": "", "read_only": false}]}
 ```
 
-每项是一个存储（`storage_id`）、其中一个相对于存储根的干净前缀（`path_prefix`，`""` 表示整个存储）以及是否只读（`read_only`；不写即 `false`，允许读写）。给出时整体替换这个应用的授权，省略时保留原来的，`[]` 清空。工作空间的 `storage` 挂载必须落在某条授权之内，授权是只读的挂载就必须只读。不存在的存储、不干净的前缀、应用没有声明 `platform.workspaces` 都回 400 `APP_STORAGE_GRANT_INVALID`（`storage_id`、`reason`：`storage`、`path`、`capability`）。应用目录的每个应用带 `storage_mounts` 列出当前的授权。授权存在带类型的表里，按应用记录。
+每项是一个存储（`storage_id`）、其中一个相对于存储根的干净前缀（`path_prefix`，`""` 表示整个存储）以及是否只读（`read_only`；不写即 `false`，允许读写）。给出时整体替换这个应用的授权，省略时保留原来的，`[]` 清空。工作空间的 `storage` 挂载必须落在某条授权之内，授权是只读的挂载就必须只读。每一行都会检查，有问题回 400 `APP_STORAGE_GRANT_INVALID`：错误本身说的是第一处问题，`problems` 逐条列出每一处，每条的参数是 `row`（第几行，从 1 开始）、`field`（`storage_id` 或 `path_prefix`）和 `reason`：`required`（没选存储）、`unknown_storage`（存储不存在，带 `storage_id`）、`path_absolute`（前缀以 `/` 开头）、`path_outside`（前缀用 `..` 跳出存储）、`path_too_long`（超过 `max` 字节）、`path_invalid`（含 NUL）。应用没有声明 `platform.workspaces` 时 `reason` 是 `capability`（带 `app`，没有行）。同一存储路径写了两行只记一次。应用目录的每个应用带 `storage_mounts` 列出当前的授权。授权存在带类型的表里，按应用记录。
 
 ## 特权容器
 

@@ -1351,7 +1351,7 @@
     "WORKSPACE_REQUEST_INVALID": "{{field}} 无效（{{reason}}）。",
     "WORKSPACE_SSH_USER_INVALID": "{{ssh_user}} 不是可用于 SSH 登录的用户名：只能用字母、数字、.、_ 和 -，不能以 - 开头、不能全是数字，至多 32 个字符。",
     "APP_PLATFORM_WORKSPACES_NOT_PERMITTED": "实例 {{name}} 没有声明 x-gpuworks.platform: [workspaces]。",
-    "APP_STORAGE_GRANT_INVALID": "存储挂载授权 {{storage_id}} 不能授予（{{reason}}）。",
+    "APP_STORAGE_GRANT_INVALID": "第 {{row}} 条存储挂载不能授予（{{reason}}）。",
     "APP_INSTANCE_HAS_WORKSPACES": "实例 {{id}} 有 {{count}} 个工作空间。请先删除它们再删除实例。",
     "NODE_HAS_WORKSPACES": "节点 {{node}} 上有 {{count}} 个工作空间。请先删除它们，或强制删除节点。",
     "WORKSPACE_CONTAINER_LOST": "工作空间的容器已不存在，平台不会再创建它。请删除或重建该工作空间。",

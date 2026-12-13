@@ -589,7 +589,19 @@
     "pathPlaceholder": "Path within the storage, e.g. datasets/shared",
     "readOnly": "Read-only",
     "remove": "Remove grant {{n}}",
-    "add": "Add a storage path"
+    "add": "Add a storage path",
+    "reason": {
+      "required": "Storage mount {{row}} has no storage chosen. Choose one, or remove the row.",
+      "unknown_storage": "The storage of storage mount {{row}} (ID {{storage_id}}) no longer exists. Choose another.",
+      "path_absolute": "The path of storage mount {{row}} must be relative to the storage's root: remove the leading /.",
+      "path_outside": "The path of storage mount {{row}} leaves the storage (..). Use a path inside it.",
+      "path_too_long": "The path of storage mount {{row}} is longer than {{max}} bytes.",
+      "path_invalid": "The path of storage mount {{row}} holds a character a path cannot.",
+      "capability": "App {{app}} does not declare platform.workspaces, so it cannot be granted storage mounts."
+    },
+    "refused": "Storage paths not saved",
+    "refusedRows_one": "{{count}} field needs a change; it is marked below. Nothing was saved.",
+    "refusedRows_other": "{{count}} fields need a change; they are marked below. Nothing was saved."
   },
   "capability": {
     "console_origin": {

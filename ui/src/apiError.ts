@@ -90,6 +90,12 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     const fileReason = t(`images:archivePreviewReason.${reason}`, { defaultValue: fallback });
     return t(`images:archiveLoadReason.${reason}`, { defaultValue: fileReason });
   }
+  if (error.code === "APP_STORAGE_GRANT_INVALID" && typeof params.reason === "string" && params.reason) {
+    // Each reason has its own sentence naming the row; one the console does
+    // not know reads as the code's own text.
+    const fallback = t("apiError.APP_STORAGE_GRANT_INVALID", { ...params });
+    return t(`apps:storageMounts.reason.${params.reason}`, { ...params, defaultValue: fallback });
+  }
   if (error.code === "IMAGE_ARCHIVE_PREVIEW_FAILED") {
     const fallback = t("apiError.IMAGE_ARCHIVE_PREVIEW_FAILED", {});
     return t(`images:archivePreviewReason.${String(params.reason ?? "unreadable")}`, { defaultValue: fallback });

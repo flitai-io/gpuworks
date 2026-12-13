@@ -186,20 +186,40 @@ func workspacePorts(ports []dto.AppWorkspacePortRequest) ([]approw.WorkspacePort
 }
 
 // cleanRel is a clean relative path ("" for the root itself), false when
-// raw climbs out (..), is absolute or holds a NUL.
+// raw climbs out (..), is absolute, is too long or holds a NUL.
 func cleanRel(raw string) (string, bool) {
+	clean, reason := relPath(raw)
+	return clean, reason == ""
+}
+
+// Why a path is not a clean relative one (relPath).
+const (
+	relAbsolute = "path_absolute"
+	relOutside  = "path_outside"
+	relTooLong  = "path_too_long"
+	relInvalid  = "path_invalid"
+)
+
+// relPath is raw as a clean relative path ("" for the root itself), or why
+// it is not one: absolute, climbing out (..), longer than workspacePathMax
+// or holding a NUL.
+func relPath(raw string) (string, string) {
 	raw = strings.TrimSpace(raw)
-	if strings.HasPrefix(raw, "/") || strings.ContainsRune(raw, 0) || len(raw) > workspacePathMax {
-		return "", false
-	}
-	if raw == "" || raw == "." {
-		return "", true
+	switch {
+	case strings.ContainsRune(raw, 0):
+		return "", relInvalid
+	case len(raw) > workspacePathMax:
+		return "", relTooLong
+	case strings.HasPrefix(raw, "/"):
+		return "", relAbsolute
+	case raw == "" || raw == ".":
+		return "", ""
 	}
 	clean := path.Clean(raw)
 	if clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", false
+		return "", relOutside
 	}
-	return clean, true
+	return clean, ""
 }
 
 // within reports whether rel is prefix or below it ("" covers all).
