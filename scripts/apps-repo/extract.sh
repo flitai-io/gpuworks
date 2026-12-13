@@ -308,7 +308,8 @@ if (( do_commit )); then
     echo "nothing changed; no commit"
   else
     if (( first_commit )); then msg="Import the first-party apps from gpuworks $short"; else msg="Sync from gpuworks $short"; fi
-    git -C "$dest" -c user.name="Wei Wang" -c user.email="wei.wang@zstack.io" commit -q -m "$msg"
+    # The commit uses the caller's git identity (user.name/user.email or GIT_AUTHOR_*).
+    git -C "$dest" commit -q -m "$msg"
     echo "committed: $msg"
   fi
 fi
