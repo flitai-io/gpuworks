@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"sort"
 
@@ -42,7 +41,10 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 			}
 			node, err := a.d.Store.NodeByID(id)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				writeErr(w, http.StatusInternalServerError, fmt.Errorf("load node %d for storage model files: %w", id, err))
+				if a.d.Log != nil {
+					a.d.Log.Error("load node for storage model files", "storage_id", row.ID, "node_id", id, "error", err)
+				}
+				writeErr(w, http.StatusInternalServerError, err)
 				return
 			}
 			nodes[id] = node
