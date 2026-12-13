@@ -1,7 +1,7 @@
 name: workspaces
 x-gpuworks:
   schema: 2
-  version: "0.1.1"
+  version: "0.1.2"
   requires: {platform: ">=26.12"}
   title:
     en: "Compute containers"
@@ -14,7 +14,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-workspaces:0.1.1
+    image: gpuworks/app-workspaces:0.1.2
     build:
       context: ..
       dockerfile: workspaces/Dockerfile

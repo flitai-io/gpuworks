@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-13T00:11:08Z",
+  "generated_at": "2026-12-13T07:54:55Z",
   "apps": [
     {
       "name": "acceptance",
@@ -15,18 +15,18 @@
       },
       "versions": [
         {
-          "version": "0.6.0",
+          "version": "0.6.1",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "acceptance/0.6.0/compose.yaml",
-            "sha256": "6e53a39bc653dcf2557c0cc3e9dcc2e11cd19a4addd26d4ddbc5ab9ef76887d0"
+            "path": "acceptance/0.6.1/compose.yaml",
+            "sha256": "8bf95e80d370551f2f0279d2340896c7325a236bd0167a8132d0999ea8cff936"
           },
           "images": [
             {
-              "ref": "gpuworks/app-acceptance:0.6.0",
+              "ref": "gpuworks/app-acceptance:0.6.1",
               "sources": []
             }
           ],
@@ -42,10 +42,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "Other apps can start and cancel suites through the platform: POST /api/suites takes a preset or a list of tests, optional nodes and a client reference (client_ref or the Idempotency-Key header) that makes a repeat answer the suite it started, kept across restarts; POST /api/suites/\u003cid\u003e/cancel stops one. Both answer with the suite's document, as GET /api/suites/\u003cid\u003e does.",
-            "zh": "其他应用可以经平台发起和取消套件：POST /api/suites 接受预设或测试列表、可选的节点和客户端引用（client_ref 或请求头 Idempotency-Key），重复请求返回已发起的那个套件，重启后依然有效；POST /api/suites/\u003cid\u003e/cancel 停止套件。两者都返回套件文档，与 GET /api/suites/\u003cid\u003e 相同。"
+            "en": "A run that failed without a result, or that the platform refused, shows the platform's message beside its code in the report's matrix, its list of failures and the node page (for a start that failed, the container runtime's output, such as an NVIDIA driver/library version mismatch), inline when short and folded under Details when long; before, only the code was shown and the message was dropped. The suite keeps the message in the cell's reason_params (message, at most 4 KiB) and the failures of the suite's document carry it as detail.",
+            "zh": "没有结果就失败或被平台拒绝的运行，在报告的矩阵、失败列表和节点页中除错误码外同时显示平台给出的消息（启动失败时是容器运行时的输出，例如 NVIDIA 驱动库与内核模块版本不一致），较短时直接显示，较长时折叠在「详情」下；此前只显示错误码，消息被丢弃。套件把消息保存在单元格的 reason_params（message，最多 4 KiB）中，套件文档的失败列表以 detail 字段给出。"
           },
-          "released_at": "2026-12-03T18:34:40Z"
+          "released_at": "2026-12-13T07:54:55Z"
         }
       ]
     },
@@ -103,22 +103,22 @@
       },
       "versions": [
         {
-          "version": "0.3.1",
+          "version": "0.3.2",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "finetune/0.3.1/compose.yaml",
-            "sha256": "ef6f808067fd40ea4483044210c1a1390b24d8d02455ef6f48db2b63fc9fab3f"
+            "path": "finetune/0.3.2/compose.yaml",
+            "sha256": "5dc9da738dcd658a311797a4f8587ad1250a6c6c34eb9d94be601658bfae35fb"
           },
           "images": [
             {
-              "ref": "gpuworks/app-finetune:0.3.1",
+              "ref": "gpuworks/app-finetune:0.3.2",
               "sources": []
             },
             {
-              "ref": "gpuworks/app-finetune-trainer:0.3.1",
+              "ref": "gpuworks/app-finetune-trainer:0.3.2",
               "sources": []
             }
           ],
@@ -134,10 +134,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "Follows the platform's released contract (0.2.0: platform models as the base model, the platform's queue for busy GPUs, the platform's progress file and models API, run groups, fp16 exports, readable output files, canceled results, template revisions). 0.2.1: a job can be started on chosen GPUs; the form suggests the platform model registered under the template's base model (its source ID); the cancel grace comes from the platform (GPUWORKS_CANCEL_GRACE_SECONDS); the timeline, run details and upload errors are translated; a dataset name may be typed without .jsonl. 0.3.0: POST /api/jobs no longer needs node_uuid (without it the platform runs the job on the instance's node and picks the GPUs by the rule); an Idempotency-Key header or client_ref field makes a start safe to repeat: a key that already started a job answers 200 with that job and starts nothing, the key is kept with the job across restarts, and submitting the new-job form twice starts one job. 0.3.1: a job canceled while its base model is downloading ends at once (exit 143, canceled) instead of waiting for the download's threads and, on the platform, for the cancel grace to run out; a dataset check canceled during a tokenizer download likewise. The training image builds without a local wheelhouse again (the wheelhouse given with --build-context wheels=DIR is optional).",
-            "zh": "按平台正式发布的契约实现（0.2.0：基础模型可选平台模型，显卡忙时在平台队列中等待，使用平台的进度文件与模型接口，执行分组，fp16 导出，输出文件可读，取消的结果注明取消，模板修订版本）。0.2.1：可以指定任务使用的显卡；表单默认选中以模板基础模型（来源 ID）登记的平台模型；取消宽限期取自平台（GPUWORKS_CANCEL_GRACE_SECONDS）；时间线、运行详情与上传错误均已本地化；数据集名称可以不带 .jsonl。0.3.0：POST /api/jobs 不再必须给出 node_uuid（不给时由平台在实例所在的节点上运行任务并按规则选卡）；请求头 Idempotency-Key 或字段 client_ref 让启动请求可以安全重复：已经启动过任务的键以 200 返回那个任务，不再启动任何东西，键随任务保存、重启后仍有效；新建任务表单提交两次也只启动一个任务。0.3.1：下载基础模型期间取消的任务立即结束（退出码 143，已取消），不再等下载线程结束、在平台上也不再等满取消宽限期；下载分词器期间取消的数据集检查同样立即结束。不提供本地 wheel 目录时训练镜像又能构建了（--build-context wheels=DIR 给出的 wheel 目录是可选的）。"
+            "en": "Follows the platform's released contract (0.2.0: platform models as the base model, the platform's queue for busy GPUs, the platform's progress file and models API, run groups, fp16 exports, readable output files, canceled results, template revisions). 0.2.1: a job can be started on chosen GPUs; the form suggests the platform model registered under the template's base model (its source ID); the cancel grace comes from the platform (GPUWORKS_CANCEL_GRACE_SECONDS); the timeline, run details and upload errors are translated; a dataset name may be typed without .jsonl. 0.3.0: POST /api/jobs no longer needs node_uuid (without it the platform runs the job on the instance's node and picks the GPUs by the rule); an Idempotency-Key header or client_ref field makes a start safe to repeat: a key that already started a job answers 200 with that job and starts nothing, the key is kept with the job across restarts, and submitting the new-job form twice starts one job. 0.3.1: a job canceled while its base model is downloading ends at once (exit 143, canceled) instead of waiting for the download's threads and, on the platform, for the cancel grace to run out; a dataset check canceled during a tokenizer download likewise. The training image builds without a local wheelhouse again (the wheelhouse given with --build-context wheels=DIR is optional). 0.3.2: a job or dataset check that failed shows the platform's failure as the explanation of its code with the platform's message beside it (for a start that failed, the container runtime's output, folded under Details when long) instead of the failure's raw JSON; the dataset check's page no longer says \"still running\" for a check that failed to start. The failures the platform now tells apart are explained: the node's NVIDIA driver libraries newer than its kernel module (APP_GPU_DRIVER_MISMATCH), the NVIDIA container runtime missing (APP_GPU_RUNTIME_MISSING), a published port taken (APP_PORT_IN_USE), a full disk (APP_DISK_FULL), an image that does not exist or may not be pulled (APP_IMAGE_PULL_FAILED), and a container that could not be created or started (APP_JOB_START_FAILED). The images are 0.3.2 with the app.",
+            "zh": "按平台正式发布的契约实现（0.2.0：基础模型可选平台模型，显卡忙时在平台队列中等待，使用平台的进度文件与模型接口，执行分组，fp16 导出，输出文件可读，取消的结果注明取消，模板修订版本）。0.2.1：可以指定任务使用的显卡；表单默认选中以模板基础模型（来源 ID）登记的平台模型；取消宽限期取自平台（GPUWORKS_CANCEL_GRACE_SECONDS）；时间线、运行详情与上传错误均已本地化；数据集名称可以不带 .jsonl。0.3.0：POST /api/jobs 不再必须给出 node_uuid（不给时由平台在实例所在的节点上运行任务并按规则选卡）；请求头 Idempotency-Key 或字段 client_ref 让启动请求可以安全重复：已经启动过任务的键以 200 返回那个任务，不再启动任何东西，键随任务保存、重启后仍有效；新建任务表单提交两次也只启动一个任务。0.3.1：下载基础模型期间取消的任务立即结束（退出码 143，已取消），不再等下载线程结束、在平台上也不再等满取消宽限期；下载分词器期间取消的数据集检查同样立即结束。不提供本地 wheel 目录时训练镜像又能构建了（--build-context wheels=DIR 给出的 wheel 目录是可选的）。0.3.2：失败的任务或数据集检查显示平台报告的失败时，用错误码的说明加上平台给出的消息（启动失败时是容器运行时的输出，较长时折叠在「详情」下），不再显示失败的原始 JSON；启动就失败的数据集检查不再显示“检查仍在运行”。平台新区分的失败均有说明：节点上的 NVIDIA 驱动库比内核模块新（APP_GPU_DRIVER_MISMATCH）、NVIDIA 容器运行时缺失（APP_GPU_RUNTIME_MISSING）、要发布的端口被占用（APP_PORT_IN_USE）、磁盘已满（APP_DISK_FULL）、镜像不存在或无权拉取（APP_IMAGE_PULL_FAILED），以及容器无法创建或启动（APP_JOB_START_FAILED）。镜像随应用升到 0.3.2。"
           },
-          "released_at": "2026-12-12T14:17:20Z"
+          "released_at": "2026-12-13T07:54:55Z"
         }
       ]
     },
@@ -153,18 +153,18 @@
       },
       "versions": [
         {
-          "version": "0.2.2",
+          "version": "0.2.3",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "pipelines/0.2.2/compose.yaml",
-            "sha256": "c8258382c14115579ded995f16b250d9bbf3168eee15ac21a897569bb5659fc5"
+            "path": "pipelines/0.2.3/compose.yaml",
+            "sha256": "5f9dd425fef9f4fe0eda0b1458a13be2b254b24a8bf96ee70c3e465bad284888"
           },
           "images": [
             {
-              "ref": "gpuworks/app-pipelines:0.2.2",
+              "ref": "gpuworks/app-pipelines:0.2.3",
               "sources": []
             }
           ],
@@ -179,10 +179,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "0.2.2: every shipped template that fine-tunes (\"Fine-tune → register → deploy → benchmark → stop the deployment\", \"Acceptance → fine-tune → register → deploy → benchmark\", \"Rollout with approval\", \"Nightly fine-tuning\", \"Checkpoint and pause on time, continue the next day\") asks for its base model as a required platform model (base_model, given to each training step as platform_model) and for the dataset path, so no training job downloads the weights from ModelScope; the nightly template's scheduled run needs base_model set as its default before the schedule is turned on. Every template that deploys takes the inference image (empty: chosen by the platform) and dtype (auto, float16 or bfloat16; default auto) as optional parameters. A benchmark step's console link points at the console's evaluation page (/evaluations/\u003cid\u003e). 0.2.1: a parameter can be of type model (a platform model's ID, offered from the platform's models in the run form); the template \"Fine-tune → register → deploy → benchmark → stop the deployment\" asks for its base model as a platform model, so training reads the weights from the platform instead of downloading them from ModelScope. 0.2.0: acceptance.suite starts suites in the acceptance app (a preset or a list of tests, on chosen nodes) and is a gate: a suite that did not pass fails the step (allow_warn decides about warnings); canceling the step cancels the suite. Fine-tuning jobs and suites are started with an idempotency key, so a restart never starts one twice; jobs can be started on chosen cards (gpu_indexes). platform_deploy can choose the card on a node (gpu_indexes) and pass extra engine arguments, and deletes the deployment it created when it fails, times out or is canceled (keep_on_failure stops and keeps it). A scheduled run queued behind an active one survives a restart. wait_until takes +\u003cduration\u003e; a failed step keeps the outputs it reported; canceling a run also cancels jobs it started without waiting. New step kind evalscope.evaluate: evaluates a model on the platform gateway or an evalscope endpoint with a suite or benchmarks through the evalscope app, idempotently, with an optional min_score gate. New template: acceptance → fine-tune → register → deploy → benchmark. 0.1.0: first version.",
-            "zh": "0.2.2：所有会微调的内置模板（「微调 → 登记 → 部署 → 压测 → 停止部署」「验收 → 微调 → 登记 → 部署 → 压测」「带人工审批的上线」「定时微调（每晚）」「到点保存检查点并暂停，次日继续」）都要求以平台模型给出基础模型（必填参数 base_model，作为 platform_model 传给每个训练步骤）并给出数据集路径，训练任务不再从 ModelScope 下载权重；每晚定时模板需先把 base_model 设为默认值再开启定时。所有会部署的模板都把推理镜像（空：由平台选择）与推理精度（auto、float16 或 bfloat16，默认 auto）作为可选参数。压测步骤的控制台链接指向控制台的评测页面（/evaluations/\u003cid\u003e）。0.2.1：参数可以是 model 类型（平台模型的 ID，运行表单从平台的模型中选择）；模板「微调 → 登记 → 部署 → 压测 → 停止部署」要求以平台模型给出基础模型，训练从平台读取权重，不再从 ModelScope 下载。0.2.0：acceptance.suite 可在验收应用中启动套件（预设或一组测试，可指定节点），并作为门禁：套件未通过则步骤失败（allow_warn 决定警告是否算通过）；取消步骤会取消套件。微调任务与验收套件带幂等键启动，重启后不会重复启动；微调任务可指定显卡（gpu_indexes）。platform_deploy 可指定节点上的卡（gpu_indexes）并传额外引擎参数；部署失败、超时或被取消时删除本步骤创建的部署（keep_on_failure 为 true 时停止并保留）。排队等待的定时运行在重启后保留。wait_until 支持 +\u003c时长\u003e；失败的步骤保留其报告的输出；取消运行时也会取消未等待结束的训练任务。新增步骤类型 evalscope.evaluate：经 evalscope 应用以套件或基准评测平台网关上的模型或 evalscope 端点，幂等启动，可用 min_score 作为门禁。新模板：验收 → 微调 → 登记 → 部署 → 压测。0.1.0：首个版本。"
+            "en": "0.2.3: a finetune.train step whose job failed on the platform keeps the platform's failure in its error: the code (params.cause) and the platform's message (for a start that failed, the container runtime's output, such as an NVIDIA driver/library version mismatch) follow \"fine-tuning job \u003cid\u003e ended failed\"; before, only that sentence was kept. The run page shows a step's whole error message, inline when short and folded under Details in a selectable block when long. 0.2.2: every shipped template that fine-tunes (\"Fine-tune → register → deploy → benchmark → stop the deployment\", \"Acceptance → fine-tune → register → deploy → benchmark\", \"Rollout with approval\", \"Nightly fine-tuning\", \"Checkpoint and pause on time, continue the next day\") asks for its base model as a required platform model (base_model, given to each training step as platform_model) and for the dataset path, so no training job downloads the weights from ModelScope; the nightly template's scheduled run needs base_model set as its default before the schedule is turned on. Every template that deploys takes the inference image (empty: chosen by the platform) and dtype (auto, float16 or bfloat16; default auto) as optional parameters. A benchmark step's console link points at the console's evaluation page (/evaluations/\u003cid\u003e). 0.2.1: a parameter can be of type model (a platform model's ID, offered from the platform's models in the run form); the template \"Fine-tune → register → deploy → benchmark → stop the deployment\" asks for its base model as a platform model, so training reads the weights from the platform instead of downloading them from ModelScope. 0.2.0: acceptance.suite starts suites in the acceptance app (a preset or a list of tests, on chosen nodes) and is a gate: a suite that did not pass fails the step (allow_warn decides about warnings); canceling the step cancels the suite. Fine-tuning jobs and suites are started with an idempotency key, so a restart never starts one twice; jobs can be started on chosen cards (gpu_indexes). platform_deploy can choose the card on a node (gpu_indexes) and pass extra engine arguments, and deletes the deployment it created when it fails, times out or is canceled (keep_on_failure stops and keeps it). A scheduled run queued behind an active one survives a restart. wait_until takes +\u003cduration\u003e; a failed step keeps the outputs it reported; canceling a run also cancels jobs it started without waiting. New step kind evalscope.evaluate: evaluates a model on the platform gateway or an evalscope endpoint with a suite or benchmarks through the evalscope app, idempotently, with an optional min_score gate. New template: acceptance → fine-tune → register → deploy → benchmark. 0.1.0: first version.",
+            "zh": "0.2.3：任务在平台上失败的 finetune.train 步骤，其错误中保留平台报告的失败：在“fine-tuning job \u003cid\u003e ended failed”之后附上错误码（params.cause）与平台给出的消息（启动失败时是容器运行时的输出，例如 NVIDIA 驱动库与内核模块版本不一致）；此前只保留那句话。运行页面完整显示步骤的错误消息，较短时直接显示，较长时折叠在「详情」下、可整段选中。0.2.2：所有会微调的内置模板（「微调 → 登记 → 部署 → 压测 → 停止部署」「验收 → 微调 → 登记 → 部署 → 压测」「带人工审批的上线」「定时微调（每晚）」「到点保存检查点并暂停，次日继续」）都要求以平台模型给出基础模型（必填参数 base_model，作为 platform_model 传给每个训练步骤）并给出数据集路径，训练任务不再从 ModelScope 下载权重；每晚定时模板需先把 base_model 设为默认值再开启定时。所有会部署的模板都把推理镜像（空：由平台选择）与推理精度（auto、float16 或 bfloat16，默认 auto）作为可选参数。压测步骤的控制台链接指向控制台的评测页面（/evaluations/\u003cid\u003e）。0.2.1：参数可以是 model 类型（平台模型的 ID，运行表单从平台的模型中选择）；模板「微调 → 登记 → 部署 → 压测 → 停止部署」要求以平台模型给出基础模型，训练从平台读取权重，不再从 ModelScope 下载。0.2.0：acceptance.suite 可在验收应用中启动套件（预设或一组测试，可指定节点），并作为门禁：套件未通过则步骤失败（allow_warn 决定警告是否算通过）；取消步骤会取消套件。微调任务与验收套件带幂等键启动，重启后不会重复启动；微调任务可指定显卡（gpu_indexes）。platform_deploy 可指定节点上的卡（gpu_indexes）并传额外引擎参数；部署失败、超时或被取消时删除本步骤创建的部署（keep_on_failure 为 true 时停止并保留）。排队等待的定时运行在重启后保留。wait_until 支持 +\u003c时长\u003e；失败的步骤保留其报告的输出；取消运行时也会取消未等待结束的训练任务。新增步骤类型 evalscope.evaluate：经 evalscope 应用以套件或基准评测平台网关上的模型或 evalscope 端点，幂等启动，可用 min_score 作为门禁。新模板：验收 → 微调 → 登记 → 部署 → 压测。0.1.0：首个版本。"
           },
-          "released_at": "2026-12-13T00:11:08Z"
+          "released_at": "2026-12-13T07:54:55Z"
         }
       ]
     },
@@ -202,18 +202,18 @@
       },
       "versions": [
         {
-          "version": "0.1.1",
+          "version": "0.1.2",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "workspaces/0.1.1/compose.yaml",
-            "sha256": "0b570e92f2cb1cc3007ddc7e02ad8fda0e59a64b2348b41259e899623c77f3b3"
+            "path": "workspaces/0.1.2/compose.yaml",
+            "sha256": "cc4e2fc696e12f121c733e2f85244d4e55d949bb7c69865d835c379db4e52392"
           },
           "images": [
             {
-              "ref": "gpuworks/app-workspaces:0.1.1",
+              "ref": "gpuworks/app-workspaces:0.1.2",
               "sources": []
             }
           ],
@@ -225,10 +225,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "First version: GPU dev containers from templates (SSH, JupyterLab with PyTorch, code-server, any image) as platform workspaces, with a persistent directory, stop/start that keeps files, save as image, an idle policy and an API for other apps. 0.1.1: the JupyterLab template image is built on the current fine-tuning training image (finetune 0.3.1), which the build script reads from the finetune app, and the template images are tagged with the app's version.",
-            "zh": "第一个版本：用模板（SSH、带 PyTorch 的 JupyterLab、code-server、任意镜像）创建 GPU 开发容器（平台工作空间），带持久目录、停止与启动保留文件、保存为镜像、闲置策略，以及给其他应用调用的 API。0.1.1：JupyterLab 模板镜像基于当前的微调训练镜像（finetune 0.3.1）构建，构建脚本从微调应用读取它；模板镜像的标签与应用版本一致。"
+            "en": "First version: GPU dev containers from templates (SSH, JupyterLab with PyTorch, code-server, any image) as platform workspaces, with a persistent directory, stop/start that keeps files, save as image, an idle policy and an API for other apps. 0.1.1: the JupyterLab template image is built on the current fine-tuning training image (finetune 0.3.1), which the build script reads from the finetune app, and the template images are tagged with the app's version. 0.1.2: a failed container shows the platform's message beside the explanation of its code (for a start that failed, the container runtime's output, folded under Details with a copy button when long), so the cause can be read on the page; the failures the platform now tells apart are explained: the node's NVIDIA driver libraries newer than its kernel module (APP_GPU_DRIVER_MISMATCH), the NVIDIA container runtime missing (APP_GPU_RUNTIME_MISSING), a published port taken (APP_PORT_IN_USE), a full disk (APP_DISK_FULL), and an image that does not exist or may not be pulled (APP_IMAGE_PULL_FAILED). The template images are 0.1.2 with the app.",
+            "zh": "第一个版本：用模板（SSH、带 PyTorch 的 JupyterLab、code-server、任意镜像）创建 GPU 开发容器（平台工作空间），带持久目录、停止与启动保留文件、保存为镜像、闲置策略，以及给其他应用调用的 API。0.1.1：JupyterLab 模板镜像基于当前的微调训练镜像（finetune 0.3.1）构建，构建脚本从微调应用读取它；模板镜像的标签与应用版本一致。0.1.2：失败的容器在错误码说明之外同时显示平台给出的消息（启动失败时是容器运行时的输出，较长时折叠在「详情」下并可一键复制），在页面上就能看到原因；平台新区分的失败均有说明：节点上的 NVIDIA 驱动库比内核模块新（APP_GPU_DRIVER_MISMATCH）、NVIDIA 容器运行时缺失（APP_GPU_RUNTIME_MISSING）、要发布的端口被占用（APP_PORT_IN_USE）、磁盘已满（APP_DISK_FULL）、镜像不存在或无权拉取（APP_IMAGE_PULL_FAILED）。模板镜像随应用升到 0.1.2。"
           },
-          "released_at": "2026-12-12T14:17:20Z"
+          "released_at": "2026-12-13T07:54:55Z"
         }
       ]
     }
