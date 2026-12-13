@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/tasks"
 	"gpuworks.ai/gpuworks/internal/server/tasks/taskrow"
 )
@@ -37,10 +38,10 @@ var jobRunStates = tasks.StateWords{
 }
 
 // JobRunPath is a run's page in the console.
-func JobRunPath(id string) string { return "/tasks/job-runs/" + id }
+func JobRunPath(id string) string { return menu.JobRunPath(id) }
 
 // InstancePath is an instance's page in the console.
-func InstancePath(id string) string { return "/apps/instances/" + id }
+func InstancePath(id string) string { return menu.AppInstancePath(id) }
 
 func (s *Service) jobTaskStore() (JobTaskStore, error) {
 	js, ok := s.store.(JobTaskStore)

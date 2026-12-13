@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -270,7 +271,6 @@ func (s *Service) PlatformDeleteModel(ctx context.Context, instanceID string, id
 }
 
 func platformModelDTO(m approw.Model) dto.AppPlatformModel {
-	id := strconv.FormatUint(uint64(m.ID), 10)
 	return dto.AppPlatformModel{ID: m.ID, Name: m.Name, SourceID: m.SourceID, JobRunID: m.AppJobRunID, CreatedAt: m.CreatedAt,
-		ConsolePath: "/models?detail=" + id, DeployPath: "/deploy?model=" + id}
+		ConsolePath: menu.ModelPath(m.ID), DeployPath: menu.DeployModelPath(m.ID)}
 }

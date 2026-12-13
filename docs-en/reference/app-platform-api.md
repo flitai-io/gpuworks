@@ -190,7 +190,7 @@ An external address, an external key and a request priority class are not part o
     "p50_ttft": 210.5, "p99_ttft": 480.2, "p50_tpot": 21.3, "p99_tpot": 30.8,
     "p50_latency": 2930.0, "p99_latency": 4120.7
   },
-  "console_path": "/benchmarks/3",
+  "console_path": "/evaluations/3",
   "created_via": "app",
   "created_by": null,
   "created_at": "2026-12-03T08:05:00Z",
@@ -656,7 +656,7 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 
 <!-- translation-source-sha256: 4a76139254e1eaff69841fa5472478f50146bfa5b21d2d3b548e70b369d9b1f7 ## Benchmarks (benchmarks) -->
 
-<!-- translation-source-sha256: 61a7f6ecf2f1dbeec9efbffab8e9001309155744b59368e0f4e1b20b73c367ff ### The Benchmark Object -->
+<!-- translation-source-sha256: 9f6fa185f44077e7a91a1ef8e5375e2fc31af5e1e077c22ef5e2f36282a11137 ### The Benchmark Object -->
 
 <!-- translation-source-sha256: 7e14f07d57bb5d1558836fe90fa303cda72fcd84f74224bf29c8207102c1a78d ## Directory (read) -->
 

@@ -190,7 +190,7 @@
     "p50_ttft": 210.5, "p99_ttft": 480.2, "p50_tpot": 21.3, "p99_tpot": 30.8,
     "p50_latency": 2930.0, "p99_latency": 4120.7
   },
-  "console_path": "/benchmarks/3",
+  "console_path": "/evaluations/3",
   "created_via": "app",
   "created_by": null,
   "created_at": "2026-12-03T08:05:00Z",

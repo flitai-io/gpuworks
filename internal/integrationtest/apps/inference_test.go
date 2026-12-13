@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv"
 	fakehandler "gpuworks.ai/gpuworks/test/fake-engine/handler"
@@ -157,6 +158,10 @@ func TestAppDeploysAndBenchmarksThroughThePlatform(t *testing.T) {
 	})
 	if run.State != "done" || run.BestPoint == nil || run.BestPoint.Success != 2 || run.BestPoint.OutputTput <= 0 || run.Points != 1 {
 		t.Fatalf("finished benchmark = %+v best %+v", run, run.BestPoint)
+	}
+	// The console addresses the API answers open pages the console has.
+	if run.ConsolePath != "/evaluations/"+strconv.FormatUint(uint64(run.ID), 10) || !menu.KnownPath(run.ConsolePath, nil) || !menu.KnownPath(dep.ConsolePath, nil) {
+		t.Fatalf("console paths: benchmark %q deployment %q", run.ConsolePath, dep.ConsolePath)
 	}
 
 	// Another instance of the same app sees none of it.

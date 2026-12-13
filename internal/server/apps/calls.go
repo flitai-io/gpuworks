@@ -3,7 +3,6 @@ package apps
 import (
 	"context"
 	"errors"
-	"net/url"
 	"sort"
 	"sync"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -24,10 +24,6 @@ import (
 // AppsPathPrefix is where apps call apps below their node-local endpoint:
 // ${GPUWORKS_APPS_URL} is http://127.0.0.1:<gateway port>/apps.
 const AppsPathPrefix = "/apps"
-
-// OpenPathPrefix starts the console's address that opens an instance's
-// page: /apps/open/<instance name>[/<page key>]?<params>.
-const OpenPathPrefix = "/apps/open/"
 
 // CallParty is an instance as a call sees it, as caller or as target: the
 // entry facts (node, web port, generation, mode, running), its app, its
@@ -288,16 +284,9 @@ func (s *Service) Directory(ctx context.Context) ([]dto.AppDirectoryEntry, error
 	return entries, nil
 }
 
-// OpenPath is the console address that opens instance name's page key (its
-// default view when key is ""): /apps/open/<name>[/<key>]. The page's
-// parameters go in its query.
-func OpenPath(name, key string) string {
-	out := OpenPathPrefix + url.PathEscape(name)
-	if key != "" {
-		out += "/" + url.PathEscape(key)
-	}
-	return out
-}
+// OpenPath is the console address that opens instance name's page key
+// (menu.AppOpenPath).
+func OpenPath(name, key string) string { return menu.AppOpenPath(name, key) }
 
 // Errors of opening a page (messages.ErrorAppPage*, ErrorAppInstanceNameUnknown).
 func instanceNameUnknown(name string) error {

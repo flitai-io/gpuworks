@@ -17,10 +17,10 @@ func TestAppPlatformInferenceWire(t *testing.T) {
 		`"created_by":null,"created_at":"2026-12-03T00:00:00Z"}`)
 	appWire[AppPlatformBenchmark](t, `{"id":3,"name":"perf","deployment_id":7,"state":"done","failure":null,"error":"","mode":"grid","points":2,`+
 		`"best_point":{"seq":2,"concurrency":4,"request_rate":0,"success":40,"errors":0,"request_tput":3.1,"output_tput":410.5,"total_tput":900.2,`+
-		`"p50_ttft":120,"p99_ttft":300,"p50_tpot":9.5,"p99_tpot":14,"p50_latency":2100,"p99_latency":3300},"console_path":"/benchmarks/3",`+
+		`"p50_ttft":120,"p99_ttft":300,"p50_tpot":9.5,"p99_tpot":14,"p50_latency":2100,"p99_latency":3300},"console_path":"/evaluations/3",`+
 		`"created_via":"app","created_by":null,"created_at":"2026-12-03T00:00:00Z","started_at":"2026-12-03T00:00:01Z","ended_at":"2026-12-03T00:01:00Z"}`)
 	appWire[AppPlatformBenchmark](t, `{"id":4,"name":"p","deployment_id":7,"state":"failed","failure":{"code":"BENCHMARK_TARGET_INACTIVE","params":{"id":7},`+
-		`"message":"inactive"},"error":"inactive","mode":"grid","points":0,"best_point":null,"console_path":"/benchmarks/4","created_via":"app",`+
+		`"message":"inactive"},"error":"inactive","mode":"grid","points":0,"best_point":null,"console_path":"/evaluations/4","created_via":"app",`+
 		`"created_by":{"id":2,"username":"alice"},"created_at":"2026-12-03T00:00:00Z","started_at":null,"ended_at":null}`)
 	appWire[AppPlatformDirectory[AppPlatformDirectoryModel]](t, `{"items":[{"id":12,"name":"qwen","source_id":"Qwen/Qwen3-0.6B",`+
 		`"nodes":[{"uuid":"n-1","name":"gpu-a"}]},{"id":13,"name":"m","source_id":"s","nodes":[]}],"total":40,"truncated":true}`)

@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -187,7 +188,7 @@ func (x *AppInference) Deployment(ctx context.Context, c dto.AppPlatformCaller, 
 	return dto.AppPlatformDeployment{
 		ID: d.ID, Name: d.Name, ServedName: d.ServedName, GatewayModel: d.ServedName, ModelID: d.ModelID, ModelName: d.ModelName,
 		State: d.State, DesiredState: d.DesiredState, Ready: d.State == "running" && ready > 0, Replicas: d.Replicas, ReadyReplicas: ready,
-		ConsolePath: "/deployments?deployment=" + strconv.FormatUint(uint64(d.ID), 10), CreatedVia: "app",
+		ConsolePath: menu.DeploymentPath(d.ID), CreatedVia: "app",
 		CreatedBy: x.user(dep.OwnerAccountID), CreatedAt: d.CreatedAt,
 	}, nil
 }
@@ -372,7 +373,7 @@ func (x *AppInference) Benchmark(_ context.Context, c dto.AppPlatformCaller, id 
 	d := ds[0]
 	out := dto.AppPlatformBenchmark{
 		ID: d.ID, Name: d.Name, DeploymentID: d.DeploymentID, State: d.State, Failure: d.Failure, Error: d.Error, Mode: d.Mode,
-		Points: len(d.Points), ConsolePath: "/benchmarks/" + strconv.FormatUint(uint64(d.ID), 10), CreatedVia: "app",
+		Points: len(d.Points), ConsolePath: menu.BenchmarkRunPath(d.ID), CreatedVia: "app",
 		CreatedBy: x.user(run.CreatedBy), CreatedAt: d.CreatedAt, StartedAt: d.StartedAt, EndedAt: d.EndedAt,
 	}
 	if d.BestPoint != nil {
