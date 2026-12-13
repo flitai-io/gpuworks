@@ -97,7 +97,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		PreStartArgv: []string{"/opt/gpuworks/serve.py", "--prepare"},
 		Assets:       []inferencecatalog.Asset{{File: fullAssetPath, SHA256: hex.EncodeToString(digest[:]), SizeBytes: int64(len(asset)), UnpackTo: "/opt/gpuworks/serve.py"}},
 		Entrypoint:   []string{"python3", "-m", "vllm.entrypoints.openai.api_server"},
-		Placement:    &inferencecatalog.Placement{Language: "starlark", Resolver: fullPlacementFn},
+		Placement:    &inferencecatalog.Placement{Language: "starlark", Resolver: fullPlacementFn, RequireSpecName: boolPtr(true)},
 		API:          &inferencecatalog.APIContract{HealthEndpoint: "/health", TokenizerRef: "ms://Acme/Tokenizer@0123456789abcdef0123456789abcdef01234567", Operations: []inferenceapi.Operation{chat, completion}, Metrics: prometheus},
 		Components:   []inferencecatalog.Component{primary, draft},
 		PDMode:       "vllm-nixl",
@@ -118,6 +118,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		Name: "scripted", Engine: "vllm", Image: "gpuworks/vllm:test", Weights: weights(fullTemplateID),
 		GPUs:           inferencecatalog.GPUSelector{Vendor: "ascend"},
 		PreStartScript: "set -e\necho preparing\n  indented line\n",
+		Placement:      &inferencecatalog.Placement{Language: "starlark", Resolver: fullPlacementFn, RequireSpecName: boolPtr(false)},
 		// -1 is "no limit", apart from 0 (the site default): the round trip
 		// must keep the sentinel.
 		CPULimitMillis: -1, MemoryLimitBytes: -1,
@@ -333,6 +334,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 		"tokenizer_ref: ms://Acme/Tokenizer@0123456789abcdef0123456789abcdef01234567",
 		"runtime_weight_bytes: 70000000000", "pd_mode: vllm-nixl", "shm_bytes: 429496729600", "memlock_unlimited: true", "start_timeout_sec: 5400", "docker_args:", "--cap-add=SYS_PTRACE", "cpu_limit_millis: 16000", "memory_limit_bytes: 549755813888", "cpu_limit_millis: -1", "memory_limit_bytes: -1", "kv_bytes_per_token:", "model_config:", "unsupported:",
 		"arch_id: sm_90", "readme_zh_cn: README.zh-CN.md", "resolver: |", "pre_start_script: |", "request_defaults:", "format: json",
+		"require_spec_name: true", "require_spec_name: false",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("editor YAML lacks %q:\n%s", want, text)
