@@ -1,0 +1,122 @@
+model_id: qwen/qwen3-14b
+source: user
+display_title: Qwen3 14b
+input_modalities:
+- text
+model_config:
+  model_type: qwen3
+  num_hidden_layers: 40
+  hidden_size: 5120
+  num_attention_heads: 40
+  num_key_value_heads: 8
+  head_dim: 128
+  max_position_embeddings: 40960
+kv_bytes_per_token:
+  vllm: 163840
+  sglang: 163840
+release_date: '2025-04-27'
+architecture: model_type=qwen3
+parameter_count: 27.5 GiB weights
+specs:
+- name: bf16-vllm-iluvatar-mr-v100-tp2
+  display_name_zh_cn: 天数 MR-V100 · BF16 · 双卡 TP=2
+  display_name_en: Iluvatar MR-V100 · BF16 · two cards TP=2
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-14B
+        revision: 40c069824f4251a91eefaf281ebe4c544efd3e18
+    - modelscope:
+        repo_id: Qwen/Qwen3-14B
+        revision: 6b837d17776dcf0f91d781839615d0271a065dc7
+  weight_bytes: 29536665640
+  gpus:
+    vendor: iluvatar
+    name: ^MR-V100$
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("requires exactly 2 whole MR-V100 GPUs on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {"TP_SIZE": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-iluvatar-mr-v100-tp2-local
+  display_name_zh_cn: 天数 MR-V100 · BF16 · 双卡 TP=2（本地权重）
+  display_name_en: Iluvatar MR-V100 · BF16 · two cards TP=2 (local weights)
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - local: Qwen/Qwen3-14B
+  weight_bytes: 29536665640
+  gpus:
+    vendor: iluvatar
+    name: ^MR-V100$
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.9'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("requires exactly two whole MR-V100 GPUs on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {"TP_SIZE": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - request_encoding: json
+      type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

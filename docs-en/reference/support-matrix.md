@@ -10,6 +10,7 @@
 | MetaX / MACA | mx-smi, PCI/sysfs | Not supported | Unsupported | Discovery and monitoring only; no automatic host runtime check; container isolation and inference are unverified |
 | Apple / Metal | sysctl, ioreg (macOS 15+, Apple silicon) | host (the engine is a host process; the image is a darwin environment package) | None; a Mac runs multiple instances concurrently using unified memory | One unified-memory card; GPU memory is the Metal working set; engine sleep, multi-node operation, the KV disk tier and other platform features are unsupported (the full list is under "Support Declared in the Definitions" below); see [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
 | Kunlunxin / XRE | xpu-smi XML, PCI/sysfs device identity | Linux amd64, Docker/nerdctl/Kubernetes, P800 PCIe / KL3, whole-card TP / PP / DP | Unsupported | TP, PP and engine DP; cross-node communication prerequisites apply; no PD, sleep or runveil; explicit image/model catalog specs |
+| Iluvatar / CoreX | ixsmi and PCI/sysfs device identity | Whole cards on Linux amd64 with Docker, granting the selected cards and the control device | Unsupported | The agent reads topology and compute processes through ixsmi and reports memory held by external processes per card. Import the optional MR-V100 templates separately and check image and weight sources before deployment. |
 
 The dGPU capability status in the table above is derived from the server's partition capability assessment:
 
@@ -160,7 +161,7 @@ Single-node device injection does not require XDR or RDMA. Multi-node TP require
 
 Container options follow the common administrator template contract. Scheduled device injection is not a security sandbox for arbitrary privileged options, images or host mounts. The agent injects container-logical `XPU_VISIBLE_DEVICES`, and `CUDA_VISIBLE_DEVICES` in the image entrypoint also uses container-logical indexes. Import suitable image and model specs explicitly; see [Kunlun P800 deployment](../how-to/kunlun-p800.md).
 
-<!-- translation-source-sha256: b90b59092a29cdd91f9d873c517f5c2a5d09efe8283d2b04a7e1f178c62ffef9 # Vendor Support Matrix -->
+<!-- translation-source-sha256: 567f09cb9bcc3f4133c5dcf51c5250a2d45ea908adcf2cfa8bc324cb9d3da846 # Vendor Support Matrix -->
 
 <!-- translation-source-sha256: 6caa55e7ad439fb4fdc3b55d74afd8ff1b95b9d0b89cad97f1238db57d257d17 ## Support Declared in the Definitions -->
 
