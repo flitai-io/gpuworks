@@ -169,6 +169,7 @@ func TestIluvatarComputeProcessesUsesTheRecordedQuery(t *testing.T) {
 	t.Setenv("IXSMI_FIXTURE", filepath.Join(wd(t), "testdata", "ixsmi-mr-v100-apps.txt"))
 	useIxsmiCase(t, `#!/bin/sh
 [ "$*" = '--query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory --format=csv,noheader,nounits' ] || exit 2
+echo diagnostic >&2
 exec /bin/cat "$IXSMI_FIXTURE"
 `)
 	ctx, span := WithResultTime(t.Context())
@@ -179,16 +180,25 @@ exec /bin/cat "$IXSMI_FIXTURE"
 	if span.Began().IsZero() || span.Oldest().Before(span.Began()) {
 		t.Fatal("occupancy cannot date the process listing")
 	}
+	// Some ixsmi builds return argv in the process_name column.
+	vendorQueries.Lock()
+	defer vendorQueries.Unlock()
+	for _, q := range vendorQueries.byKey {
+		if strings.Contains(q.out, "import os,time,torch") || strings.Contains(q.okOut, "import os,time,torch") {
+			t.Fatal("cached the process command line")
+		}
+	}
 }
 
 // After one empty observation, a slow driver can serve that very answer
 // again. It must not count towards releasing the card a second time.
 func TestIluvatarCannotReleaseACardOnRepeatedCachedAnswers(t *testing.T) {
-	queryTimings(t, 150*time.Millisecond, 5*time.Second, time.Minute)
+	queryTimings(t, 3*time.Second, 5*time.Second, time.Minute)
 	flag := filepath.Join(t.TempDir(), "slow")
 	t.Setenv("IXSMI_SLOW", flag)
 	useIxsmiCase(t, `#!/bin/sh
 if [ -e "$IXSMI_SLOW" ]; then
+  /bin/rm "$IXSMI_SLOW"
   /bin/sleep 0.65
   echo "77, vllm, 00000000:36:00.0, 3138"
 fi
@@ -201,17 +211,65 @@ fi
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if procs, err := p.ComputeProcesses(t.Context()); err == nil || procs != nil {
+		short, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+		procs, err := p.ComputeProcesses(short)
+		cancel()
+		if err != context.DeadlineExceeded || procs != nil {
 			t.Fatalf("reused empty sample %d as a new observation", i+1)
 		}
 	}
-	waitIdle(t, "")
-	if err := os.Remove(flag); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { waitIdle(t, "") })
 	if procs, err := p.ComputeProcesses(t.Context()); err != nil || len(procs) != 1 || procs[0].PID != 77 {
 		t.Fatalf("lost the new delayed reading: %v %v", procs, err)
+	}
+	if next, err := p.ComputeProcesses(t.Context()); err != nil || len(next) != 0 {
+		t.Fatalf("reused a delayed reading: %v %v", next, err)
+	}
+}
+
+func TestIluvatarProcessListingWaitsForOtherQueriesOfTheSameCLI(t *testing.T) {
+	queryTimings(t, 3*time.Second, 5*time.Second, time.Minute)
+	useIxsmiCase(t, "#!/bin/sh\necho 7, python, 0000:3d:00.0, 1\n")
+	// Reserve the same slot as inventory and metrics. A process query
+	// must wait its turn even though its answer must not be cached.
+	vendorQueries.Lock()
+	binary := vendorBinaryLocked("ixsmi")
+	vendorQueries.Unlock()
+	binary.slot <- struct{}{}
+	p := &IluvatarProber{}
+	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err := p.ComputeProcesses(short)
+	<-binary.slot
+	if err != context.DeadlineExceeded {
+		t.Fatalf("process query bypassed the busy driver: %v", err)
+	}
+	procs, err := p.ComputeProcesses(t.Context())
+	if err != nil || len(procs) != 1 || procs[0].PID != 7 {
+		t.Fatalf("query after releasing the driver: %v, %v", procs, err)
+	}
+}
+
+func TestIluvatarOnlyAcceptsAFreshListingFromOnePoll(t *testing.T) {
+	ready := make(chan iluvatarProcessSample, 1)
+	ready <- iluvatarProcessSample{at: time.Now().Add(-2 * vendorQueryMaxAge)}
+	p := &IluvatarProber{pendingProcesses: ready}
+	ctx, span := WithResultTime(t.Context())
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := p.ComputeProcesses(cancelled); err != context.Canceled {
+		t.Fatalf("cancelled poll: %v", err)
+	}
+	p.processMu.Lock()
+	_, err := p.ComputeProcesses(ctx)
+	p.processMu.Unlock()
+	if !IsCLIUnresponsive(err) || len(ready) != 1 {
+		t.Fatal("a competing poll consumed the listing")
+	}
+	if _, err := p.ComputeProcesses(ctx); !IsCLIUnresponsive(err) || !span.Oldest().IsZero() {
+		t.Fatal("counted an expired empty listing as a new observation")
+	}
+	if p.pendingProcesses != nil {
+		t.Fatal("expired listing blocks the next poll")
 	}
 }
 

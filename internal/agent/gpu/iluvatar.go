@@ -44,10 +44,10 @@ type IluvatarProber struct {
 	// seen is what each card was when ixsmi last listed it.
 	seen cardBaseline
 
-	// One slow ixsmi invocation can answer several polls from the cache.
-	// Count its observation only once, even if other polls overlap it.
-	processMu     sync.Mutex
-	lastProcessAt time.Time
+	// A slow listing may outlive the poll that started it. Only one
+	// poll can consume that observation, including an empty list.
+	processMu        sync.Mutex
+	pendingProcesses <-chan iluvatarProcessSample
 
 	// hostRoot is where the host's /sys is read for the PCI roster; empty
 	// means "/". A test sets it so the roster describes its fixture
@@ -117,29 +117,63 @@ func (p *IluvatarProber) Metrics(ctx context.Context) ([]Metric, error) {
 	return parseIluvatarMetrics(out)
 }
 
+type iluvatarProcessSample struct {
+	processes []ComputeProcess
+	began, at time.Time
+	err       error
+}
+
 // ComputeProcesses gives the agent each process and the card it holds.
 func (p *IluvatarProber) ComputeProcesses(ctx context.Context) ([]ComputeProcess, error) {
-	sampleCtx, sample := WithResultTime(ctx)
-	out, err := queryIluvatar(sampleCtx,
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !p.processMu.TryLock() {
+		return nil, ErrCLIUnresponsive
+	}
+	defer p.processMu.Unlock()
+
+	if p.pendingProcesses == nil {
+		ready := make(chan iluvatarProcessSample, 1)
+		p.pendingProcesses = ready
+		go func() { ready <- readIluvatarProcesses() }()
+	}
+	wait := time.NewTimer(vendorCLITimeout)
+	defer wait.Stop()
+	select {
+	case sample := <-p.pendingProcesses:
+		p.pendingProcesses = nil
+		if sample.err != nil {
+			return nil, sample.err
+		}
+		if !fresh(sample.at) {
+			return nil, ErrCLIUnresponsive
+		}
+		RecordResultSpan(ctx, sample.began, sample.at)
+		return sample.processes, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-wait.C:
+		return nil, ErrCLIUnresponsive
+	}
+}
+
+// ixsmi can report the full command line. Keep only parsed fields while
+// waiting for the next poll, never raw stdout in the vendor query cache.
+func readIluvatarProcesses() iluvatarProcessSample {
+	path, args, err := iluvatarCommand(
 		"--query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory",
 		"--format=csv,noheader,nounits")
 	if err != nil {
-		return nil, err
+		return iluvatarProcessSample{err: err}
 	}
-	procs, err := parseIluvatarComputeProcesses(out)
-	if err != nil {
-		return nil, err
+	out, began, at, err := queryPrivateVendorCLI(path, args...)
+	sample := iluvatarProcessSample{began: began, at: at}
+	if err == nil {
+		sample.processes, err = parseIluvatarComputeProcesses(out)
 	}
-	at := sample.Oldest()
-	p.processMu.Lock()
-	defer p.processMu.Unlock()
-	if !at.After(p.lastProcessAt) {
-		// A repeated list is not a new confirmation of an idle card.
-		return nil, fmt.Errorf("ixsmi compute-apps: no newer observation: %w", ErrCLIUnresponsive)
-	}
-	p.lastProcessAt = at
-	RecordResultSpan(ctx, sample.Began(), at)
-	return procs, nil
+	sample.err = err
+	return sample
 }
 
 // RuntimeInjection has no runtime to ask for: a caller that does not say which
@@ -316,9 +350,17 @@ func iluvatarCLI() (string, error) {
 }
 
 func queryIluvatar(ctx context.Context, args ...string) (string, error) {
-	path, err := iluvatarCLI()
+	path, args, err := iluvatarCommand(args...)
 	if err != nil {
 		return "", err
+	}
+	return QueryVendorCLIStdout(ctx, path, args...)
+}
+
+func iluvatarCommand(args ...string) (string, []string, error) {
+	path, err := iluvatarCLI()
+	if err != nil {
+		return "", nil, err
 	}
 	if path == iluvatarSDKCLI {
 		// Set the loader path on the host, after nsenter, for this query
@@ -330,7 +372,7 @@ func queryIluvatar(ctx context.Context, args ...string) (string, error) {
 		args = append([]string{"LD_LIBRARY_PATH=" + libraries, path}, args...)
 		path = "/usr/bin/env"
 	}
-	return QueryVendorCLIStdout(ctx, path, args...)
+	return path, args, nil
 }
 
 // ixsmi prints a full PCI address with a four to eight digit domain.
@@ -468,7 +510,7 @@ func iluvatarProcess(row string) (ComputeProcess, error) {
 	if len(words) == 0 {
 		return ComputeProcess{}, fmt.Errorf("missing executable")
 	}
-	return ComputeProcess{PID: pid, Name: filepath.Base(words[0]), PCIeBDF: accelerator.NormalizeBDF(bdf), MemoryBytes: memory}, nil
+	return ComputeProcess{PID: pid, Name: strings.Clone(filepath.Base(words[0])), PCIeBDF: accelerator.NormalizeBDF(bdf), MemoryBytes: memory}, nil
 }
 
 // parseIluvatarCSV splits ixsmi's csv output into rows of exactly width

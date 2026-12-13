@@ -127,11 +127,7 @@ func queryVendorCLIOutput(ctx context.Context, stdoutOnly bool, name string, arg
 		q = &vendorQuery{}
 		vendorQueries.byKey[key] = q
 	}
-	b := vendorQueries.binaries[binaryKey(name)]
-	if b == nil {
-		b = &vendorBinary{slot: make(chan struct{}, 1)}
-		vendorQueries.binaries[binaryKey(name)] = b
-	}
+	b := vendorBinaryLocked(name)
 	if q.running == nil {
 		q.running = make(chan struct{})
 		go runVendorQuery(q, b, q.running, name, args, stdoutOnly)
@@ -168,6 +164,30 @@ func queryVendorCLIOutput(ctx context.Context, stdoutOnly bool, name string, arg
 
 func fresh(at time.Time) bool { return !at.IsZero() && time.Since(at) <= vendorQueryMaxAge }
 
+func vendorBinaryLocked(name string) *vendorBinary {
+	b := vendorQueries.binaries[binaryKey(name)]
+	if b == nil {
+		b = &vendorBinary{slot: make(chan struct{}, 1)}
+		vendorQueries.binaries[binaryKey(name)] = b
+	}
+	return b
+}
+
+// queryPrivateVendorCLI runs one read-only query in the same per-binary
+// slot as ordinary queries. Only the caller receives its output. It may
+// contain sensitive data, so neither cache it nor log diagnostics.
+// Like runVendorQuery, this belongs in a worker, never on the polling path.
+func queryPrivateVendorCLI(name string, args ...string) (string, time.Time, time.Time, error) {
+	vendorQueries.Lock()
+	b := vendorBinaryLocked(name)
+	vendorQueries.Unlock()
+	var result vendorQuery
+	runVendorQuery(&result, b, nil, name, args, true)
+	return result.out, result.began, result.at, result.err
+}
+
+// done is non-nil for a shared query with waiters. A private query
+// returns directly to its worker and never publishes its answer.
 func runVendorQuery(q *vendorQuery, b *vendorBinary, done chan struct{}, name string, args []string, stdoutOnly bool) {
 	b.slot <- struct{}{}
 	defer func() { <-b.slot }()
@@ -192,27 +212,34 @@ func runVendorQuery(q *vendorQuery, b *vendorBinary, done chan struct{}, name st
 	// exits, so no second one joins it; callers are served the last answer
 	// meanwhile.
 	err := cmd.Run()
-	if stdoutOnly && err != nil {
-		slog.Warn("structured gpu query failed", "command", name, "stderr_tail", stderr.String())
-	}
 	took := time.Since(start)
+	shared := done != nil
+	if shared {
+		if stdoutOnly && err != nil {
+			slog.Warn("structured gpu query failed", "command", name, "stderr_tail", stderr.String())
+		}
+		if ctx.Err() != nil {
+			slog.Warn("gpu query killed at its time limit", "command", name, "args", strings.Join(args, " "), "took", took.Round(time.Second))
+		} else if took > vendorCLITimeout {
+			slog.Warn("gpu query slow; callers are served its last answer meanwhile", "command", name, "args", strings.Join(args, " "), "took", took.Round(time.Second))
+		}
+	}
 	if ctx.Err() != nil {
 		err = fmt.Errorf("%s: no answer within %s: %w", name, vendorQueryLimit, ErrCLIUnresponsive)
-		slog.Warn("gpu query killed at its time limit", "command", name, "args", strings.Join(args, " "), "took", took.Round(time.Second))
-	} else if took > vendorCLITimeout {
-		slog.Warn("gpu query slow; callers are served its last answer meanwhile", "command", name, "args", strings.Join(args, " "), "took", took.Round(time.Second))
 	}
 
 	now := time.Now()
 	vendorQueries.Lock()
 	q.out, q.err, q.began, q.at = buf.String(), err, start, now
-	if err == nil {
+	if shared && err == nil {
 		q.okOut, q.okBegan, q.okAt = q.out, start, now
 	}
 	q.running = nil
 	b.runningSince, b.lastTook = time.Time{}, took
 	vendorQueries.Unlock()
-	close(done)
+	if shared {
+		close(done)
+	}
 }
 
 // ResultTime collects when the answers used during one call were produced.
