@@ -61,7 +61,7 @@ Compute semantics vary by vendor, as shown below (for details, see [dGPU Semanti
 
 | Vendor | dGPU | Maturity | Requirements | Semantics and Known Boundaries |
 |---|---|---|---|---|
-| NVIDIA | Supported | stable | x86_64, glibc ≥ 2.17; the host driver provides `libcuda.so.1` and `libnvidia-ml.so.1` | GPU memory has a hard limit; no compute limit is provided (HAMi throttling cannot constrain vLLM; see [semantics](dgpu.md)) |
+| NVIDIA | Supported | stable | amd64, arm64, glibc ≥ 2.17; the host driver provides `libcuda.so.1` and `libnvidia-ml.so.1` | GPU memory has a hard limit; no compute limit is provided (HAMi throttling cannot constrain vLLM; see [semantics](dgpu.md)) |
 | Ascend | Supported | experimental | Required host device-share permissions; inference image requires glibc ≥ 2.33 | On 910B4 in a self-owned environment, Docker passes platform dGPU inference and over-allocation rejection validation; nerdctl passes only the node-level dGPU behavioral probe. Rented cloud machines (the Gitee environment in the matrix) lack permission to execute device-share, so they prove only detection and full GPU chat, not a dGPU pass. These results do not establish a 20/80 throughput guarantee for `aicore-quota` |
 | PPU | Supported | experimental | HGGC 13.x, x86_64, and **Docker runtime only** | A 20/80 configuration behaves as weighted QoS under load (borrowing spare capacity when the other instance is idle), not hard SM partitioning |
 | Hygon (DTK) | Supported | experimental | Z100 / K100_AI / BW, x86_64, Docker or runveil/udocker; requires the native helper, host libraries, and a per-GPU behavioral probe | Native vdev, one GPU per instance; CUs follow the memory ratio, with no independent compute quota. Devices reporting only K100, or other unsupported models, remain full-GPU only |
@@ -324,7 +324,7 @@ For combinations not listed here, use the errors and warnings returned by evalua
 
 <!-- translation-source-sha256: e27ff4e52befc9fda54992dda7e1a179e3a51fa0b6fab891fba79462da39d6a9 ## Exclusive Full GPU (Default) -->
 
-<!-- translation-source-sha256: 6c69f5f0b9b1798c643cbd33df750dbacdaf54137557454c2ce913033f0b3be7 ## dGPU (GPU Memory Quotas) -->
+<!-- translation-source-sha256: 144373993a4568098e27dad16b24a3d7e3fb82b2838c4ee82eca7d6b43e14833 ## dGPU (GPU Memory Quotas) -->
 
 <!-- translation-source-sha256: 492f1ac6846d7ff2de71ae3f9d23daf2b9246c5e66adf6253cf9f712e095dcfd ## Sleep/Wake: Models Take Turns on One GPU -->
 
