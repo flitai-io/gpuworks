@@ -1,7 +1,7 @@
 {
   "format": 1,
   "serial": 1,
-  "generated_at": "2026-12-13T07:54:55Z",
+  "generated_at": "2026-12-13T12:59:54Z",
   "apps": [
     {
       "name": "acceptance",
@@ -15,18 +15,18 @@
       },
       "versions": [
         {
-          "version": "0.6.1",
+          "version": "0.6.2",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "acceptance/0.6.1/compose.yaml",
-            "sha256": "8bf95e80d370551f2f0279d2340896c7325a236bd0167a8132d0999ea8cff936"
+            "path": "acceptance/0.6.2/compose.yaml",
+            "sha256": "ad420b0b0b379d4a1ed8502664c727e92191501208a95048aa31d5880edff00e"
           },
           "images": [
             {
-              "ref": "gpuworks/app-acceptance:0.6.1",
+              "ref": "gpuworks/app-acceptance:0.6.2",
               "sources": []
             }
           ],
@@ -42,10 +42,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "A run that failed without a result, or that the platform refused, shows the platform's message beside its code in the report's matrix, its list of failures and the node page (for a start that failed, the container runtime's output, such as an NVIDIA driver/library version mismatch), inline when short and folded under Details when long; before, only the code was shown and the message was dropped. The suite keeps the message in the cell's reason_params (message, at most 4 KiB) and the failures of the suite's document carry it as detail.",
-            "zh": "没有结果就失败或被平台拒绝的运行，在报告的矩阵、失败列表和节点页中除错误码外同时显示平台给出的消息（启动失败时是容器运行时的输出，例如 NVIDIA 驱动库与内核模块版本不一致），较短时直接显示，较长时折叠在「详情」下；此前只显示错误码，消息被丢弃。套件把消息保存在单元格的 reason_params（message，最多 4 KiB）中，套件文档的失败列表以 detail 字段给出。"
+            "en": "The image ships the licence texts of what its Go binary is linked with: the repository's LICENSE (Apache-2.0) and the Go standard library's LICENSE (BSD-3-Clause) under /usr/share/doc/acceptance-app/, and NOTICE lists the Go standard library. Nothing else changed. Image 0.6.2.",
+            "zh": "镜像随附其 Go 程序所链接内容的许可证文本：仓库的 LICENSE（Apache-2.0）与 Go 标准库的 LICENSE（BSD-3-Clause）放在 /usr/share/doc/acceptance-app/ 下，NOTICE 列出 Go 标准库。其他无变化。镜像 0.6.2。"
           },
-          "released_at": "2026-12-13T07:54:55Z"
+          "released_at": "2026-12-13T12:59:54Z"
         }
       ]
     },
@@ -61,18 +61,18 @@
       },
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "evalscope/1.1.0/compose.yaml",
-            "sha256": "6e03d5c9d868b7bf3d7e4f838d41174845dff3b33d03108dd0bd5b4fa9a98497"
+            "path": "evalscope/1.1.1/compose.yaml",
+            "sha256": "d38fab5b176b751912c919696d5ca349784a7dcd46c3de6fa6c0d567dd26d0ce"
           },
           "images": [
             {
-              "ref": "gpuworks/app-evalscope:1.14.0-r8",
+              "ref": "gpuworks/app-evalscope:1.14.0-r9",
               "sources": []
             }
           ],
@@ -84,10 +84,10 @@
             "api"
           ],
           "changelog": {
-            "en": "Other apps can start and read evaluations through the platform: POST /api/v1/studio/evaluations starts one from a model and a suite or benchmarks (a retry with the same client_ref or Idempotency-Key returns the evaluation already started), GET /api/v1/studio/evaluations/\u003cid\u003e gives its status and scores; the suites and benchmark catalog are readable too. Image 1.14.0-r8.",
-            "zh": "其他应用可以经平台启动并读取评测：POST /api/v1/studio/evaluations 用一个模型加一个套件或若干基准启动评测（带相同 client_ref 或 Idempotency-Key 的重试返回已启动的那个评测），GET /api/v1/studio/evaluations/\u003cid\u003e 给出状态与分数；套件与基准目录也可读取。镜像 1.14.0-r8。"
+            "en": "The image no longer bundles the C-Eval and CMMLU datasets, whose licences do not allow commercial redistribution: the Chinese suite downloads them from ModelScope when it runs (Eval Studio marks such suites \"needs download\"), and prepare-offline packs them for air-gapped servers. NOTICE lists every bundled dataset with its licence and where it was read. Image 1.14.0-r9.",
+            "zh": "镜像不再内置许可证不允许商业再分发的 C-Eval 与 CMMLU 数据集：中文能力套件运行时从 ModelScope 下载（Eval Studio 为这类套件标注“需下载”），离线环境用 prepare-offline 打包准备。NOTICE 逐条列出内置数据集的许可证及其出处。镜像 1.14.0-r9。"
           },
-          "released_at": "2026-12-03T18:34:40Z"
+          "released_at": "2026-12-13T12:59:54Z"
         }
       ]
     },
@@ -153,18 +153,18 @@
       },
       "versions": [
         {
-          "version": "0.2.3",
+          "version": "0.2.4",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "pipelines/0.2.3/compose.yaml",
-            "sha256": "5f9dd425fef9f4fe0eda0b1458a13be2b254b24a8bf96ee70c3e465bad284888"
+            "path": "pipelines/0.2.4/compose.yaml",
+            "sha256": "c28ddae45ce93ee96fa6b0686de7396ad763d869d8d655ff7577e4c7e8d8dd4e"
           },
           "images": [
             {
-              "ref": "gpuworks/app-pipelines:0.2.3",
+              "ref": "gpuworks/app-pipelines:0.2.4",
               "sources": []
             }
           ],
@@ -179,10 +179,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "0.2.3: a finetune.train step whose job failed on the platform keeps the platform's failure in its error: the code (params.cause) and the platform's message (for a start that failed, the container runtime's output, such as an NVIDIA driver/library version mismatch) follow \"fine-tuning job \u003cid\u003e ended failed\"; before, only that sentence was kept. The run page shows a step's whole error message, inline when short and folded under Details in a selectable block when long. 0.2.2: every shipped template that fine-tunes (\"Fine-tune → register → deploy → benchmark → stop the deployment\", \"Acceptance → fine-tune → register → deploy → benchmark\", \"Rollout with approval\", \"Nightly fine-tuning\", \"Checkpoint and pause on time, continue the next day\") asks for its base model as a required platform model (base_model, given to each training step as platform_model) and for the dataset path, so no training job downloads the weights from ModelScope; the nightly template's scheduled run needs base_model set as its default before the schedule is turned on. Every template that deploys takes the inference image (empty: chosen by the platform) and dtype (auto, float16 or bfloat16; default auto) as optional parameters. A benchmark step's console link points at the console's evaluation page (/evaluations/\u003cid\u003e). 0.2.1: a parameter can be of type model (a platform model's ID, offered from the platform's models in the run form); the template \"Fine-tune → register → deploy → benchmark → stop the deployment\" asks for its base model as a platform model, so training reads the weights from the platform instead of downloading them from ModelScope. 0.2.0: acceptance.suite starts suites in the acceptance app (a preset or a list of tests, on chosen nodes) and is a gate: a suite that did not pass fails the step (allow_warn decides about warnings); canceling the step cancels the suite. Fine-tuning jobs and suites are started with an idempotency key, so a restart never starts one twice; jobs can be started on chosen cards (gpu_indexes). platform_deploy can choose the card on a node (gpu_indexes) and pass extra engine arguments, and deletes the deployment it created when it fails, times out or is canceled (keep_on_failure stops and keeps it). A scheduled run queued behind an active one survives a restart. wait_until takes +\u003cduration\u003e; a failed step keeps the outputs it reported; canceling a run also cancels jobs it started without waiting. New step kind evalscope.evaluate: evaluates a model on the platform gateway or an evalscope endpoint with a suite or benchmarks through the evalscope app, idempotently, with an optional min_score gate. New template: acceptance → fine-tune → register → deploy → benchmark. 0.1.0: first version.",
-            "zh": "0.2.3：任务在平台上失败的 finetune.train 步骤，其错误中保留平台报告的失败：在“fine-tuning job \u003cid\u003e ended failed”之后附上错误码（params.cause）与平台给出的消息（启动失败时是容器运行时的输出，例如 NVIDIA 驱动库与内核模块版本不一致）；此前只保留那句话。运行页面完整显示步骤的错误消息，较短时直接显示，较长时折叠在「详情」下、可整段选中。0.2.2：所有会微调的内置模板（「微调 → 登记 → 部署 → 压测 → 停止部署」「验收 → 微调 → 登记 → 部署 → 压测」「带人工审批的上线」「定时微调（每晚）」「到点保存检查点并暂停，次日继续」）都要求以平台模型给出基础模型（必填参数 base_model，作为 platform_model 传给每个训练步骤）并给出数据集路径，训练任务不再从 ModelScope 下载权重；每晚定时模板需先把 base_model 设为默认值再开启定时。所有会部署的模板都把推理镜像（空：由平台选择）与推理精度（auto、float16 或 bfloat16，默认 auto）作为可选参数。压测步骤的控制台链接指向控制台的评测页面（/evaluations/\u003cid\u003e）。0.2.1：参数可以是 model 类型（平台模型的 ID，运行表单从平台的模型中选择）；模板「微调 → 登记 → 部署 → 压测 → 停止部署」要求以平台模型给出基础模型，训练从平台读取权重，不再从 ModelScope 下载。0.2.0：acceptance.suite 可在验收应用中启动套件（预设或一组测试，可指定节点），并作为门禁：套件未通过则步骤失败（allow_warn 决定警告是否算通过）；取消步骤会取消套件。微调任务与验收套件带幂等键启动，重启后不会重复启动；微调任务可指定显卡（gpu_indexes）。platform_deploy 可指定节点上的卡（gpu_indexes）并传额外引擎参数；部署失败、超时或被取消时删除本步骤创建的部署（keep_on_failure 为 true 时停止并保留）。排队等待的定时运行在重启后保留。wait_until 支持 +\u003c时长\u003e；失败的步骤保留其报告的输出；取消运行时也会取消未等待结束的训练任务。新增步骤类型 evalscope.evaluate：经 evalscope 应用以套件或基准评测平台网关上的模型或 evalscope 端点，幂等启动，可用 min_score 作为门禁。新模板：验收 → 微调 → 登记 → 部署 → 压测。0.1.0：首个版本。"
+            "en": "0.2.4: the image also ships the repository's LICENSE (Apache-2.0) and the Go standard library's LICENSE (BSD-3-Clause) under /usr/share/doc/pipelines/, next to gopkg.in/yaml.v3's LICENSE and NOTICE; NOTICE says where each one is. Nothing else changed.",
+            "zh": "0.2.4：镜像在 /usr/share/doc/pipelines/ 下除 gopkg.in/yaml.v3 的 LICENSE 与 NOTICE 外，还随附仓库的 LICENSE（Apache-2.0）与 Go 标准库的 LICENSE（BSD-3-Clause）；NOTICE 写明各自位置。其他无变化。"
           },
-          "released_at": "2026-12-13T07:54:55Z"
+          "released_at": "2026-12-13T12:59:54Z"
         }
       ]
     },
@@ -202,18 +202,18 @@
       },
       "versions": [
         {
-          "version": "0.1.2",
+          "version": "0.1.3",
           "schema": 2,
           "requires": {
             "platform": "\u003e=26.12"
           },
           "compose": {
-            "path": "workspaces/0.1.2/compose.yaml",
-            "sha256": "cc4e2fc696e12f121c733e2f85244d4e55d949bb7c69865d835c379db4e52392"
+            "path": "workspaces/0.1.3/compose.yaml",
+            "sha256": "4af7dfd1f66fa54682ad5a296612a429d037ebd01f5f3e008c7fcb6e34383e4f"
           },
           "images": [
             {
-              "ref": "gpuworks/app-workspaces:0.1.2",
+              "ref": "gpuworks/app-workspaces:0.1.3",
               "sources": []
             }
           ],
@@ -225,10 +225,10 @@
             "pages"
           ],
           "changelog": {
-            "en": "First version: GPU dev containers from templates (SSH, JupyterLab with PyTorch, code-server, any image) as platform workspaces, with a persistent directory, stop/start that keeps files, save as image, an idle policy and an API for other apps. 0.1.1: the JupyterLab template image is built on the current fine-tuning training image (finetune 0.3.1), which the build script reads from the finetune app, and the template images are tagged with the app's version. 0.1.2: a failed container shows the platform's message beside the explanation of its code (for a start that failed, the container runtime's output, folded under Details with a copy button when long), so the cause can be read on the page; the failures the platform now tells apart are explained: the node's NVIDIA driver libraries newer than its kernel module (APP_GPU_DRIVER_MISMATCH), the NVIDIA container runtime missing (APP_GPU_RUNTIME_MISSING), a published port taken (APP_PORT_IN_USE), a full disk (APP_DISK_FULL), and an image that does not exist or may not be pulled (APP_IMAGE_PULL_FAILED). The template images are 0.1.2 with the app.",
-            "zh": "第一个版本：用模板（SSH、带 PyTorch 的 JupyterLab、code-server、任意镜像）创建 GPU 开发容器（平台工作空间），带持久目录、停止与启动保留文件、保存为镜像、闲置策略，以及给其他应用调用的 API。0.1.1：JupyterLab 模板镜像基于当前的微调训练镜像（finetune 0.3.1）构建，构建脚本从微调应用读取它；模板镜像的标签与应用版本一致。0.1.2：失败的容器在错误码说明之外同时显示平台给出的消息（启动失败时是容器运行时的输出，较长时折叠在「详情」下并可一键复制），在页面上就能看到原因；平台新区分的失败均有说明：节点上的 NVIDIA 驱动库比内核模块新（APP_GPU_DRIVER_MISMATCH）、NVIDIA 容器运行时缺失（APP_GPU_RUNTIME_MISSING）、要发布的端口被占用（APP_PORT_IN_USE）、磁盘已满（APP_DISK_FULL）、镜像不存在或无权拉取（APP_IMAGE_PULL_FAILED）。模板镜像随应用升到 0.1.2。"
+            "en": "First version: GPU dev containers from templates (SSH, JupyterLab with PyTorch, code-server, any image) as platform workspaces, with a persistent directory, stop/start that keeps files, save as image, an idle policy and an API for other apps. 0.1.1: the JupyterLab template image is built on the current fine-tuning training image (finetune 0.3.1), which the build script reads from the finetune app, and the template images are tagged with the app's version. 0.1.2: a failed container shows the platform's message beside the explanation of its code (for a start that failed, the container runtime's output, folded under Details with a copy button when long), so the cause can be read on the page; the failures the platform now tells apart are explained: the node's NVIDIA driver libraries newer than its kernel module (APP_GPU_DRIVER_MISMATCH), the NVIDIA container runtime missing (APP_GPU_RUNTIME_MISSING), a published port taken (APP_PORT_IN_USE), a full disk (APP_DISK_FULL), and an image that does not exist or may not be pulled (APP_IMAGE_PULL_FAILED). The template images are 0.1.2 with the app. 0.1.3: the app's image ships the third-party notices of its binary: gopkg.in/yaml.v3's LICENSE and NOTICE (MIT and Apache-2.0) and the Go standard library's LICENSE (BSD-3-Clause) under /usr/share/doc/workspaces-app/, with a NOTICE that lists them; its licence label is Apache-2.0 AND MIT AND BSD-3-Clause. The template images are 0.1.3 with the app, otherwise unchanged.",
+            "zh": "第一个版本：用模板（SSH、带 PyTorch 的 JupyterLab、code-server、任意镜像）创建 GPU 开发容器（平台工作空间），带持久目录、停止与启动保留文件、保存为镜像、闲置策略，以及给其他应用调用的 API。0.1.1：JupyterLab 模板镜像基于当前的微调训练镜像（finetune 0.3.1）构建，构建脚本从微调应用读取它；模板镜像的标签与应用版本一致。0.1.2：失败的容器在错误码说明之外同时显示平台给出的消息（启动失败时是容器运行时的输出，较长时折叠在「详情」下并可一键复制），在页面上就能看到原因；平台新区分的失败均有说明：节点上的 NVIDIA 驱动库比内核模块新（APP_GPU_DRIVER_MISMATCH）、NVIDIA 容器运行时缺失（APP_GPU_RUNTIME_MISSING）、要发布的端口被占用（APP_PORT_IN_USE）、磁盘已满（APP_DISK_FULL）、镜像不存在或无权拉取（APP_IMAGE_PULL_FAILED）。模板镜像随应用升到 0.1.2。0.1.3：应用镜像随附其程序的第三方声明：gopkg.in/yaml.v3 的 LICENSE 与 NOTICE（MIT 与 Apache-2.0）及 Go 标准库的 LICENSE（BSD-3-Clause）放在 /usr/share/doc/workspaces-app/ 下，并附列出它们的 NOTICE；许可证标签为 Apache-2.0 AND MIT AND BSD-3-Clause。模板镜像随应用升到 0.1.3，内容不变。"
           },
-          "released_at": "2026-12-13T07:54:55Z"
+          "released_at": "2026-12-13T12:59:54Z"
         }
       ]
     }

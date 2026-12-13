@@ -1,7 +1,7 @@
 name: pipelines
 x-gpuworks:
   schema: 2
-  version: "0.2.3"
+  version: "0.2.4"
   requires: {platform: ">=26.12"}
   title:
     en: "Orchestration"
@@ -14,7 +14,7 @@ x-gpuworks:
     allow_local: true
 services:
   web:
-    image: gpuworks/app-pipelines:0.2.3
+    image: gpuworks/app-pipelines:0.2.4
     build:
       context: ..
       dockerfile: pipelines/Dockerfile

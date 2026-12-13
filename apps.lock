@@ -1,18 +1,18 @@
 {
   "index": "gpuworks-app-references",
-  "source": "e9fc16198c7d12960a1e7b3c3a1ef16c060fa6e1",
+  "source": "7db29b221cd49f5f16653894eeece15084a972e8",
   "serial": 1,
   "apps": [
     {
       "name": "acceptance",
-      "version": "0.6.1",
-      "compose_sha256": "8bf95e80d370551f2f0279d2340896c7325a236bd0167a8132d0999ea8cff936",
+      "version": "0.6.2",
+      "compose_sha256": "ad420b0b0b379d4a1ed8502664c727e92191501208a95048aa31d5880edff00e",
       "preinstall": true
     },
     {
       "name": "evalscope",
-      "version": "1.1.0",
-      "compose_sha256": "6e03d5c9d868b7bf3d7e4f838d41174845dff3b33d03108dd0bd5b4fa9a98497",
+      "version": "1.1.1",
+      "compose_sha256": "d38fab5b176b751912c919696d5ca349784a7dcd46c3de6fa6c0d567dd26d0ce",
       "preinstall": true
     },
     {
@@ -23,14 +23,14 @@
     },
     {
       "name": "pipelines",
-      "version": "0.2.3",
-      "compose_sha256": "5f9dd425fef9f4fe0eda0b1458a13be2b254b24a8bf96ee70c3e465bad284888",
+      "version": "0.2.4",
+      "compose_sha256": "c28ddae45ce93ee96fa6b0686de7396ad763d869d8d655ff7577e4c7e8d8dd4e",
       "preinstall": false
     },
     {
       "name": "workspaces",
-      "version": "0.1.2",
-      "compose_sha256": "cc4e2fc696e12f121c733e2f85244d4e55d949bb7c69865d835c379db4e52392",
+      "version": "0.1.3",
+      "compose_sha256": "4af7dfd1f66fa54682ad5a296612a429d037ebd01f5f3e008c7fcb6e34383e4f",
       "preinstall": false
     }
   ]

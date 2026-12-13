@@ -10,7 +10,7 @@
 name: evalscope
 x-gpuworks:
   schema: 2
-  version: "1.1.0"
+  version: "1.1.1"
   requires: {platform: ">=26.12"}
   title:
     en: "EvalScope model evaluation"
@@ -24,7 +24,7 @@ x-gpuworks:
     allow_local: true
 services:
   evalscope:
-    image: gpuworks/app-evalscope:1.14.0-r8
+    image: gpuworks/app-evalscope:1.14.0-r9
     # The image sets EVALSCOPE_SERVICE_RUNNER, so `evalscope service` serves
     # the classic UI plus Eval Studio under /studio/.
     command: ["evalscope", "service", "--host", "${GPUWORKS_WEB_HOST:-0.0.0.0}", "--port", "${GPUWORKS_WEB_PORT:-9000}", "--outputs", "/data/instance/outputs"]
