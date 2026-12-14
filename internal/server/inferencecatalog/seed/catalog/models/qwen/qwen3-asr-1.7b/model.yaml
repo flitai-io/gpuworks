@@ -89,7 +89,16 @@ specs:
   display_name_en: 910B (A2) · BF16
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:cann9.1-910b-vllm0.26.0rc1-r2
+  # This built-in profile started on an Ascend 910B.
+  image: gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r1
+  assets:
+  - file: assets/runtime-910b.tar.gz
+    sha256: 8e7f57bc010658c1b4479faca28ae1db0dbb1c18e9acbf4271d6f77f23436a3c
+    size_bytes: 24926
+    unpack_to: /opt/gpuworks/qwen3-asr
+  pre_start_script: |
+    asr_dir=$(python3 /opt/gpuworks/qwen3-asr/prepare.py)
+    export PYTHONPATH="$asr_dir${PYTHONPATH:+:$PYTHONPATH}"
   weights:
     quantization: bf16
     sources:
@@ -106,6 +115,12 @@ specs:
   args:
   - --dtype
   - bfloat16
+  - --enforce-eager
+  performance_tradeoffs:
+  - param: --enforce-eager
+    reason: hardware_plugin_requires
+    detail_en: "On 910B, the patched audio encoder transcribed successfully with eager execution. Removing this flag caused transcription to fail."
+    detail_zh: "910B 实测中，应用音频编码器补丁后，启用 eager 模式可完成转录，去掉此参数后转录失败。"
   placement:
     language: starlark
     resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\

@@ -263,7 +263,7 @@ func launchConfigDiff(req *dto.DeployRequest, selection templateSelection) []str
 // (deploy.ImageEngineVersion).
 func (s *Service) imageEngineVersion(engine, image string) string {
 	catalogVersion := ""
-	if row, err := s.d.Store.ResolveImageRef(image); err == nil {
+	if row, err := s.d.Store.ResolveImageMetadata(image); err == nil {
 		catalogVersion = row.EngineVersion
 	}
 	return deploy.ImageEngineVersion(engine, image, catalogVersion)

@@ -1,8 +1,10 @@
 # MOSS-TTS
 
+Ampere 及以上 NVIDIA 档使用 `cuda13.0-vllm-omni0.34.0-r1`。单卡启动时，GPUWorks 省略顶层 `--tensor-parallel-size`。`--stage-overrides` 将 `enforce_eager` 应用于 stage 0，将 `hf_overrides` 应用于 stage 1。真机实例 `openmoss/MOSS-TTS-753z` 已用上述镜像启动（镜像 ID 前缀 `sha256:23f21dbe`）。维护者已确认此档通过 0.34 真机验证。此档的两个阶段都会接收顶层 `--enable-sleep-mode`。GPUWorks 在启动前拒绝开启可休眠部署或显式启用该参数。
+
 ## GPUWorks 实测性能
 
-### Ampere 及以上 · BF16（`bf16-vllm-nvidia-general`） · H20-3e × 1（140.4 GiB/卡）
+### Ampere 及以上 · BF16（`bf16-vllm-nvidia-general`） · H20-3e × 1（140.4 GiB/卡） · 性能实测镜像 0.30.0-r4
 
 测量记录日期 2026-12-07（UTC+8）。引擎 `vllm`（镜像版本标注 `0.30.0`），镜像 `gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4`，运行时镜像 ID `sha256:1228e9bd87fee116a6151708b7f464e9a366050a40e130362a6a89d93478ef52`。部署并行度为 `TP=1`。档位关键参数包括 `--gpu-memory-utilization 0.75`、`--enforce-eager`。
 

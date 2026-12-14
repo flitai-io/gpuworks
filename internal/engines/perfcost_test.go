@@ -99,6 +99,48 @@ func TestScanPerformanceCostsGradesEachEngineSpelling(t *testing.T) {
 			info(CostKernelFallback, "env:VLLM_USE_DEEP_GEMM", "0"),
 		}},
 		{name: "kernel env ignored on sglang", engine: SGLang, env: map[string]string{"VLLM_USE_DEEP_GEMM": "0"}},
+		// vLLM-Omni: a setting moved into one stage is still that stage's cost.
+		{name: "stage eager and stage memory", engine: VLLM, argv: []string{"--omni", "--stage-overrides", `{"0":{"gpu_memory_utilization":0.75,"enforce_eager":true},"1":{"hf_overrides":{"codec_model_name_or_path":"/models/codec"}}}`}, want: []PerformanceFinding{
+			guarded(CostGraphDisabled, "--stage-overrides.0.enforce_eager", "true"),
+			info(CostKVMemoryReduced, "--stage-overrides.0.gpu_memory_utilization", "0.75"),
+		}},
+		{name: "stage eager on the omni engine", engine: VLLMOmni, argv: []string{"--stage-overrides", `{"1":{"enforce_eager":true}}`}, want: []PerformanceFinding{guarded(CostGraphDisabled, "--stage-overrides.1.enforce_eager", "true")}},
+		{name: "stage graphs kept", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"enforce_eager":false},"1":{"enforce_eager":false,"gpu_memory_utilization":0.8}}`}},
+		{name: "stages in id order", engine: VLLM, argv: []string{"--stage-overrides", `{"10":{"enforce_eager":true},"2":{"enforce_eager":true}}`}, want: []PerformanceFinding{
+			guarded(CostGraphDisabled, "--stage-overrides.2.enforce_eager", "true"),
+			guarded(CostGraphDisabled, "--stage-overrides.10.enforce_eager", "true"),
+		}},
+		{name: "stage switch turned off", engine: VLLM, argv: []string{"--stage-overrides", `{"1":{"enable_prefix_caching":false,"enable_chunked_prefill":false}}`}, want: []PerformanceFinding{
+			guarded(CostChunkedPrefillDisabled, "--stage-overrides.1.enable_chunked_prefill", "false"),
+			guarded(CostPrefixCacheDisabled, "--stage-overrides.1.enable_prefix_caching", "false"),
+		}},
+		{name: "stage switch left on", engine: VLLM, argv: []string{"--stage-overrides", `{"1":{"enable_prefix_caching":true}}`}},
+		{name: "stage concurrency", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"max_num_seqs":1},"1":{"max_num_seqs":8},"2":{"max_num_seqs":64}}`}, want: []PerformanceFinding{
+			guarded(CostConcurrencyCapped, "--stage-overrides.0.max_num_seqs", "1"),
+			info(CostConcurrencyCapped, "--stage-overrides.1.max_num_seqs", "8"),
+		}},
+		{name: "stage values written as strings", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"attention_backend":"TRITON_ATTN","enforce_eager":"true","max_num_seqs":"2"}}`}, want: []PerformanceFinding{
+			info(CostKernelFallback, "--stage-overrides.0.attention_backend", "TRITON_ATTN"),
+			guarded(CostGraphDisabled, "--stage-overrides.0.enforce_eager", "true"),
+			guarded(CostConcurrencyCapped, "--stage-overrides.0.max_num_seqs", "2"),
+		}},
+		{name: "stage eager written as a number", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"enforce_eager":1}}`}, want: []PerformanceFinding{guarded(CostGraphDisabled, "--stage-overrides.0.enforce_eager", "1")}},
+		{name: "stage nested configs", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"compilation_config":{"cudagraph_mode":"NONE"},"speculative_config":{"enforce_eager":true}}}`}, want: []PerformanceFinding{
+			guarded(CostGraphDisabled, "--stage-overrides.0.compilation_config.cudagraph_mode", "NONE"),
+			guarded(CostGraphDisabled, "--stage-overrides.0.speculative_config.enforce_eager", "true"),
+		}},
+		{name: "stage overrides inline with underscores", engine: VLLM, argv: []string{`--stage_overrides={"0":{"enforce_eager":true}}`}, want: []PerformanceFinding{guarded(CostGraphDisabled, "--stage-overrides.0.enforce_eager", "true")}},
+		// argparse keeps the last --stage-overrides written.
+		{name: "stage overrides repeated", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"enforce_eager":true}}`, "--stage-overrides", `{"0":{"max_num_seqs":2}}`}, want: []PerformanceFinding{guarded(CostConcurrencyCapped, "--stage-overrides.0.max_num_seqs", "2")}},
+		{name: "stage overrides after plain flags and configs", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"enforce_eager":true}}`, "--max-num-seqs", "2", "--speculative-config", `{"enforce_eager":true}`}, want: []PerformanceFinding{
+			guarded(CostConcurrencyCapped, "--max-num-seqs", "2"),
+			guarded(CostGraphDisabled, "--speculative-config.enforce_eager", "true"),
+			guarded(CostGraphDisabled, "--stage-overrides.0.enforce_eager", "true"),
+		}},
+		{name: "stage overrides not json", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{"enforce_eager":true}`, "--max-num-seqs", "64"}},
+		{name: "stage that is not an object", engine: VLLM, argv: []string{"--stage-overrides", `{"0":true,"1":{"enforce_eager":true}}`}, want: []PerformanceFinding{guarded(CostGraphDisabled, "--stage-overrides.1.enforce_eager", "true")}},
+		{name: "stage overrides consume their value", engine: VLLM, argv: []string{"--stage-overrides", `{"0":{}}`, "--enforce-eager"}, want: []PerformanceFinding{guarded(CostGraphDisabled, "--enforce-eager", "")}},
+		{name: "stage overrides on sglang", engine: SGLang, argv: []string{"--stage-overrides", `{"0":{"enforce_eager":true}}`}},
 		{name: "callable", engine: Callable, argv: []string{"--enforce-eager"}},
 		{name: "values are not flags", engine: VLLM, argv: []string{"--served-model-name", "--enforce-eager-model"}},
 	} {

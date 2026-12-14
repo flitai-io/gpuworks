@@ -1,8 +1,12 @@
 # Qwen3-TTS-12Hz-0.6B-Base
 
+The Ampere+ NVIDIA profile uses `cuda13.0-vllm-omni0.34.0-r1`. GPUWorks omits the top-level `--tensor-parallel-size` on a single GPU. Both stages accept the top-level `--enable-sleep-mode` flag. GPUWorks rejects a sleepable deployment or an explicit request for this flag before launch.
+
+**0.34 single-GPU verification.** Instance `9ac888c70bec` ran on GPU 1 of `ubuntu-159` with image ID prefix `sha256:23f21dbe`. The manual command kept `--omni` and omitted the top-level `--tensor-parallel-size 1` option. The instance reached Running and generated audio in the playground.
+
 ## GPUWorks benchmark results
 
-### Ampere+ · BF16 (`bf16-base-0-6b-vllm-nvidia-general`) · GeForce RTX 3090 × 1 (24.0 GiB per device)
+### Ampere+ · BF16 (`bf16-base-0-6b-vllm-nvidia-general`) · GeForce RTX 3090 × 1 (24.0 GiB per device) · Benchmarked on 0.30.0-r4
 
 Measurement recorded on 2026-12-07 (UTC+8). Engine `vllm` (image version label `0.30.0`), image `gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4`, runtime image ID `sha256:1228e9bd87fee116a6151708b7f464e9a366050a40e130362a6a89d93478ef52`. Deployment parallelism was `TP=1`.
 

@@ -10,8 +10,46 @@ kv_bytes_per_token:
   vllm: 12288
 specs:
 - name: fp16-vllm-nvidia
-  display_name_zh_cn: NVIDIA Turing 及以上 · MinerU 远程视觉推理
-  display_name_en: NVIDIA Turing+ · MinerU remote vision inference
+  display_name_zh_cn: NVIDIA Ampere 及以上 · MinerU 远程视觉推理
+  display_name_en: NVIDIA Ampere+ · MinerU remote vision inference
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: opendatalab/MinerU2.5-2509-1.2B
+        revision: 1aa090b41282e64fadd79c10572221f91ec21924
+  weight_bytes: 2312126640
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --dtype
+  - half
+  - --max-model-len
+  - '16384'
+  - --limit-mm-per-prompt
+  - '{"image":1,"video":0}'
+  - --logits-processors
+  - mineru_logits_processor_v2:MinerUNoRepeatNGramLogitsProcessor
+  env:
+    PYTHONPATH: /opt/gpuworks/mineru
+  assets:
+  - file: assets/mineru-logits-v2.tar.gz
+    sha256: f7350017b70469e6bed9751dec2a1ee30fccfc7ff00948400856281b529cc861
+    size_bytes: 5156
+    unpack_to: /opt/gpuworks/mineru
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: fp16-vllm-nvidia-turing
+  display_name_zh_cn: NVIDIA Turing · MinerU 远程视觉推理
+  display_name_en: NVIDIA Turing · MinerU remote vision inference
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2
@@ -24,7 +62,7 @@ specs:
   weight_bytes: 2312126640
   gpus:
     vendor: nvidia
-    cc: '>=7.5'
+    cc: 7.5..7.9
   args:
   - --dtype
   - half

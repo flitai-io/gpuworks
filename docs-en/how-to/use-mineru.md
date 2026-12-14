@@ -12,19 +12,17 @@ the machine running MinerU.
 3. Wait for the deployment to be running and confirm engine startup in the instance logs.
 4. Note the deployment's **served model name** and create an **Inference service token** under **API Tokens**.
 
-The recipe reuses `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` and loads a
-pinned MinerU logits processor from a catalog asset. No Python packages are
-installed at startup. Model management acquires and mounts weights separately
-from the image. The recipe uses FP16 and a 16384-token maximum context.
+The Ampere+ recipe uses `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1` and loads a Model Runner V2 MinerU logits processor from a catalog asset. It handles `no_repeat_ngram_size` from the client.
+The Turing recipe uses `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` and selects the original processor's V1 interface with `VLLM_USE_V2_MODEL_RUNNER=0`.
+Both recipes load their processors offline. Model management acquires and mounts the weights. Both use FP16 and a 16384-token maximum context.
 Meet the image's NVIDIA driver requirements; weight size is not the total
 inference memory requirement.
-The recipe sets `VLLM_USE_V2_MODEL_RUNNER=0` to match the processor's V1
-interface. Do not remove this setting independently: the default V2 interface
-in 0.31 rejects this processor.
 
-This combination has parsed a one-page PDF through the GPUWorks gateway on a
+The Turing recipe has parsed a one-page PDF through the GPUWorks gateway on a
 Quadro RTX 8000 (SM 7.5), producing Markdown with body text and a table. That
 validation used the pinned client versions below.
+
+**H20 startup verification (Ampere+ profile).** On GPUWorks build `e644d9586`, deployment 2 used built-in template 250 and its `fp16-vllm-nvidia` profile with the template settings. The engine was ready in about 70 seconds on GPU 6 of `h20-verify`. Runtime image ID `sha256:b37a869440764e7fe978c02ca0fc3664ccd310dedb8ff004d9386cd04c696201` contained vLLM 0.34.0, torch 2.14.0+cu130 and CUDA 13.0.2. The command included `--tensor-parallel-size 1 --dtype float16 --max-model-len 16384` and `--logits-processors mineru_logits_processor_v2:MinerUNoRepeatNGramLogitsProcessor`, with the module on the template's `PYTHONPATH=/opt/gpuworks/mineru`.
 
 The model exposes `/v1/chat/completions` for MinerU's specialized layout and
 recognition prompts. A successful ordinary chat is not PDF parsing acceptance;
@@ -101,7 +99,7 @@ and [GPUStack remote backend integration](https://github.com/gpustack/community-
 
 <!-- translation-source-sha256: 643d0ad0e2555e4a066ce2c869cd14ac7ae8c807db140f08793e2a82965e33e9 # Connect MinerU to a remote vision model -->
 
-<!-- translation-source-sha256: fc1a2e97a8723546a93893b9616f89eb0274153eea195dcdabeb70b5119d5548 ## Deploy the vision model -->
+<!-- translation-source-sha256: 243e8fea829d7b69b8e41a006345af6b49f1ad9b39cd2244b4b3db38f689d5ac ## Deploy the vision model -->
 
 <!-- translation-source-sha256: 730d62948baecd12de4e994d974edf01655566f7910511de84b300f6de1d7358 ## Configure the parsing client -->
 

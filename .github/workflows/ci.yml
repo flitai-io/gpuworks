@@ -164,6 +164,13 @@ jobs:
         with:
           name: webui-dist
           path: internal/server/webui/dist/
+      - name: Run the MinerU V2 logits processor on CPU tensors
+        if: matrix.shard == 1
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mineru-test"
+          source "$RUNNER_TEMP/mineru-test/bin/activate"
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.6.0+cpu'
+          GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 go test -count=1 -run '^TestMinerULogitsProcessorV2$' ./internal/server/inferencecatalog/seed
       - name: Check the generated Slurm scripts with the required ShellCheck
         if: matrix.shard == 1
         run: ./scripts/test_slurmboot_shellcheck.sh

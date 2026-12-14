@@ -16,8 +16,8 @@ import (
 //     (TEMPLATE_IMAGE_OVERRIDDEN).
 //   - A spec that patches its own runtime - a pre-start script or assets
 //     written for the engine sources of its own image - may also be refused
-//     by the patch inside the container (the Voxtral realtime patch refusing
-//     vLLM 0.34 sources). The catalog records that such a step exists but not
+//     by the patch inside the container (the Voxtral realtime patch refuses
+//     unpinned vLLM sources). The catalog records that such a step exists but not
 //     what it does, so a version-agnostic script gets the same warning
 //     (TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH). It replaces the first: both
 //     say the template belongs to its image, this one more specifically.

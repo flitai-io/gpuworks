@@ -87,7 +87,7 @@ func sameResources(a, b *proto.ContainerResources) bool {
 // A saved edit can intentionally leave old instances running (apply=none).
 // Re-resolve current inputs against the captured allocation, never reschedule,
 // and refuse a document that would describe a different executable generation.
-func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *store.Node, model *store.Model, selection deploy.CatalogSelection, site deploy.SiteResourceDefault, in *templateexport.Input) error {
+func verifyTemplateLaunch(st *store.Store, dep *store.Deployment, instance store.Instance, node *store.Node, model *store.Model, selection deploy.CatalogSelection, site deploy.SiteResourceDefault, in *templateexport.Input) error {
 	desired, err := instance.DesiredState()
 	if err != nil || desired.UUID != instance.UUID || desired.DeploymentID != dep.ID || desired.Image == "" || len(desired.Entrypoint)+len(desired.Argv) == 0 {
 		return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
@@ -135,6 +135,8 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	request.StartTimeoutSec = 0
 	request.DefaultStartTimeoutSec = desired.StartTimeoutSeconds
 	request.Source.Image = in.Image
+	request.ImageCapabilities = planning.ImageCapabilitiesOf(st, in.Image)
+	request.ImageKV = request.ImageCapabilities.KVOffload
 	request.ModelMount = desired.ModelMount
 	request.Topology.NNodes = 1
 	request.MetricsPort = desired.MetricsPort

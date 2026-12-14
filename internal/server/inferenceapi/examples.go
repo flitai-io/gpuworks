@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -99,7 +98,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 	switch operation.Type {
 	case OperationChat:
 		request.ContentType = "application/json"
-		messages := []any{map[string]any{"role": "user", "content": exampleText(operation, ChatExampleInput, "Hello")}}
+		messages := []any{map[string]any{"role": "user", "content": chatExampleContent(operation)}}
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"messages": messages, "stream": operation.Mode == "stream"}, exampleInputs(operation), nil)
 		if composeErr != nil {
 			return Example{}, composeErr
@@ -220,8 +219,34 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 		audioFiles = encoded
 	}
 	example.Curl = renderCurl(example, model, at, uploads, audioFiles, audioOutput)
-	example.Python = renderPython(example, model, definition, at, audioFiles, audioOutput)
+	example.Python = renderPython(example, model, definition, at, uploads, audioFiles, audioOutput)
 	return example, nil
+}
+
+// exampleImagePNG is the picture an example sends where the request must
+// carry one inline: a 32x32 solid red PNG, base64-encoded. It is a real
+// picture because the service decodes it, and not a smaller one because an
+// image processor may refuse a side shorter than one merged patch
+// (transformers' Glm4vImageProcessor raises below 28 px up to v4.57); 32 px
+// covers the 14x2 and the 16x2 patch layouts.
+const exampleImagePNG = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAAAjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC"
+
+// chatExampleContent is the user message of the chat example: the content
+// parts the operation declares as its example, each with the fields it
+// states and no other; else plain text, or, for an operation that requires
+// an inline image, the OpenAI multimodal form of one text part followed by
+// one image_url part holding a data URL.
+func chatExampleContent(operation Operation) any {
+	if len(operation.ExampleContent) > 0 {
+		return operation.ExampleContent
+	}
+	if !operation.RequiresInlineImage {
+		return exampleText(operation, ChatExampleInput, "Hello")
+	}
+	return []any{
+		map[string]any{"type": "text", "text": exampleText(operation, ChatExampleInput, "Describe this image.")},
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64," + exampleImagePNG}},
+	}
 }
 
 func exampleInputs(operation Operation) map[string]any {
@@ -434,74 +459,6 @@ func renderSpeechCurl(command string, body json.RawMessage, audioFiles json.RawM
 		`  printf 'HTTP %s\n' "$http_code" >&2`,
 		`  cat "$work/response.audio" >&2`, "  exit 22", "fi", "set -C",
 		`cat "$work/response.audio" > "$output" || exit`, `printf 'Saved %s\n' "$output"`, ")"), "\n")
-}
-
-func renderPython(example Example, model string, definition Definition, at exampleAddress, audioFiles json.RawMessage, audioOutput string) string {
-	request := example.Request
-	if request.ContentType == "" {
-		return strings.Join([]string{
-			"import os", "import websocket", "",
-			fmt.Sprintf("url = %s + %s", at.pythonWS, strconv.Quote(request.Endpoint+"?model="+modelQuery(model))),
-			"ws = websocket.create_connection(url, header=[f\"Authorization: Bearer {os.environ['GPUWORKS_API_KEY']}\"])",
-			"print(ws.recv())", "ws.close()",
-		}, "\n")
-	}
-	var lines []string
-	if bytes.Contains(request.Body, []byte(exampleWAVDataURL)) {
-		lines = append(lines, strings.TrimSuffix(placeholderWAVComment, "\n"))
-	}
-	if len(audioFiles) > 0 {
-		lines = append(lines, "import base64")
-	}
-	lines = append(lines, "import os")
-	if len(audioFiles) == 0 {
-		lines = append(lines, "import requests")
-	}
-	lines = append(lines, "", "base_url = "+at.pythonHTTP, "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
-	if audioOutput != "" {
-		lines = append(lines, "output = "+strconv.Quote(audioOutput), "if os.path.lexists(output):",
-			`    raise SystemExit(f"{output} already exists. Choose a different output file.")`)
-	}
-	if request.ContentType == "application/json" {
-		var pretty bytes.Buffer
-		if err := json.Indent(&pretty, request.Body, "", "    "); err != nil {
-			pretty.Write(request.Body)
-		}
-		lines = append(lines, "payload = "+pretty.String())
-		if len(audioFiles) > 0 {
-			lines = append(lines, "audio_files = "+string(audioFiles), exampleAudioEncoding, "", "import requests")
-		}
-		lines = append(lines, fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
-	} else {
-		lines = append(lines, fmt.Sprintf("data = {\"model\": %s}", strconv.Quote(model)), "with open(\"audio.wav\", \"rb\") as audio:", fmt.Sprintf("    response = requests.%s(base_url + %s, headers=headers, data=data, files={\"file\": audio})", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
-	}
-	if audioOutput != "" {
-		lines = append(lines, "if not 200 <= response.status_code < 300:",
-			`    raise SystemExit(f"HTTP {response.status_code}: {response.text}")`)
-	} else {
-		lines = append(lines, "response.raise_for_status()")
-	}
-	if len(example.FollowUps) == 0 {
-		switch definition.Response {
-		case ResponseSSE:
-			lines = append(lines, "for line in response.iter_lines():", "    if line:", "        print(line.decode())")
-		case ResponseAudio:
-			lines = append(lines, `with open(output, "xb") as audio:`, "    audio.write(response.content)", `print(f"Saved {output}")`)
-		default:
-			lines = append(lines, "print(response.json())")
-		}
-		return strings.Join(lines, "\n")
-	}
-	lines = append(lines, "job = response.json()", "job_id = job[\"id\"]")
-	poll := strings.ReplaceAll(example.FollowUps[0].Endpoint, "{id}", "{job_id}")
-	content := strings.ReplaceAll(example.FollowUps[1].Endpoint, "{id}", "{job_id}")
-	lines = append(lines,
-		fmt.Sprintf("status = requests.get(base_url + f%s, headers=headers, params={\"model\": %s})", strconv.Quote(poll), strconv.Quote(model)),
-		"status.raise_for_status()", "print(status.json())",
-		fmt.Sprintf("content = requests.get(base_url + f%s, headers=headers, params={\"model\": %s})", strconv.Quote(content), strconv.Quote(model)),
-		"content.raise_for_status()", "open(\"result.mp4\", \"wb\").write(content.content)",
-	)
-	return strings.Join(lines, "\n")
 }
 
 // shellLiteral is value as one shell word that means value itself: as it is

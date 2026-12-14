@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 )
@@ -110,7 +112,16 @@ func TestBuiltinSpecsLaunchUnderEverySupportedOption(t *testing.T) {
 			for _, option := range options {
 				combinations++
 				perOption[option.String()]++
-				if err := resolveOnSomePlacement(engine, vendor, spec, option); err != nil {
+				err := resolveOnSomePlacement(engine, vendor, spec, option)
+				// These built-ins pin the Omni 0.34 release that rejects global sleep flags.
+				if option.sleepable && slices.Contains(spec.Args, "--omni") && deploy.ImageEngineVersion("vllm-omni", spec.Image, "") == "0.34.0" {
+					var product *messages.ProductError
+					if !errors.As(err, &product) || product.Code() != messages.ErrorVLLMOmniGlobalSleep {
+						t.Errorf("%s %s: expected the Omni sleep refusal, got %v", where, option, err)
+					}
+					continue
+				}
+				if err != nil {
 					key := option.String() + ": " + refusalKey(err)
 					refusals[key] = append(refusals[key], where)
 				}

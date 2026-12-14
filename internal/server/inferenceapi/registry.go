@@ -286,6 +286,9 @@ func NormalizeContract(contract Contract) (Contract, error) {
 				return Contract{}, fmt.Errorf("API operation %s: max_reference_images must be a positive count", operation.Type)
 			}
 		}
+		if operation.RequiresInlineImage && operation.Type != OperationChat {
+			return Contract{}, fmt.Errorf("API operation %s: requires_inline_image is only valid for %s", operation.Type, OperationChat)
+		}
 		if err := normalizeRequestDeclaration(operation, definition); err != nil {
 			return Contract{}, fmt.Errorf("API operation %s: %w", operation.Type, err)
 		}

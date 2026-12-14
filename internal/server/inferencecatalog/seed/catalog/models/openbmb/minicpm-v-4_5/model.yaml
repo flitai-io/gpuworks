@@ -41,6 +41,12 @@ specs:
   - awq
   - --dtype
   - bfloat16
+  # The AWQ checkpoint only quantizes llm.*. Without this skip SGLang applies
+  # the AWQ config to the FP16 vision tower and resampler as well, and weight
+  # loading stops with the quantized weights not aligned to the tensor
+  # parallel size, even at --tp-size 1 (issue #220).
+  - --json-model-override-args
+  - '{"quantization_config":{"bits":4,"group_size":128,"zero_point":true,"version":"gemm","quant_method":"awq","modules_to_not_convert":["vpm","resampler"]}}'
   placement:
     language: starlark
     resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\

@@ -626,6 +626,22 @@ api:
 
 `max_reference_images` 只能用在 `openai.image.edit` 上，声明一次编辑最多接受几张参考图（正整数，缺省为 1；平台不设上限，按引擎实际支持的张数填写）。每张参考图都是 multipart 请求里的一个 `image` 部分，按上传顺序排列；试验场据此允许多选、显示顺序并限制张数。
 
+`requires_inline_image: true` 只能用在 `openai.chat` 上，声明这个服务只回答带一张内联图片的消息：图片必须是 OpenAI `image_url` 内容块里的 `data:image/...;base64,...`，纯文本消息和远程图片 URL 都会被拒绝。海光 callable 档的 `vision_remote_adapter` 就是这样：纯文本报 `vision request requires one inline image_url`，远程 URL 报 `vision adapter accepts only inline base64 image_url data URLs`。声明后，模板页「调用方法」的 curl / Python 示例把 `content` 写成标准的多模态形式：一段文本加一张可以直接解码的 32×32 PNG（部分图像处理器拒绝边长小于一个合并 patch 的图片，所以不用 1×1）。它只影响示例，从不改写实际请求；能接受纯文本的视觉模型（如 vLLM 档）不要声明。
+
+`example_content` 只能用在 `openai.chat` 上，把示例里用户消息的 `content` 整个写成一组文本内容块，给聊天模板要读内容块上其他字段的模型用，这些字段一段文本带不了。TranslateGemma 就是这样：它的模板只接受恰好一个内容块，并读其中的 `source_lang_code` 和 `target_lang_code`，所以 `content` 是字符串、或文本块缺这两个语言代码时，vLLM 回 400。它的模板声明一个英译中的示例：
+
+```yaml
+example_content:
+- type: text
+  source_lang_code: en
+  target_lang_code: zh
+  text: Hello
+```
+
+声明后，模板页「调用方法」的请求体、curl 和 Python 示例把这些内容块作为 `content` 发送，每块只带它声明的字段。每个内容块的 `type` 只能是 `text`，`text` 不能为空并按原样保留；`source_lang_code` 和 `target_lang_code` 要么都写、要么都不写；其他键不接受。它与 `example_input.message`、`requires_inline_image` 说的是同一段内容，三者只能声明一个。它只影响示例，从不改写实际请求，试验场对话页的输入框也不从它开始。
+
+契约按推理规格保存这两项声明。同一个 Ovis2.5-9B 模型使用同一个聊天端点时，海光 callable 档要求每次请求带一张内联图片，PPU vLLM 档接受纯文本。模型的 `input_modalities` 列出支持的输入类型，无法据此判断某个规格是否要求带图。TranslateGemma 示例中的语言对由模板作者选择，仅凭 `Hello` 无法推断目标语言。`example_input.message` 只能保存字符串，`request_defaults` 也不能设置主输入 `messages`，因此契约用 `example_content` 保存完整的示例内容块。请求体、curl 和 Python 示例均在读取契约时生成。
+
 模板创建部署时，若部署所用的模型还没有自己的操作，模板声明的操作（以及模型级
 `input_modalities`）写入该模型，作为它的初始操作；部署页、Playground 及其代理只读模型上的
 操作。模型已有的非空操作不会被后续部署覆盖，但登记模型时按仓库任务推断出的、只有类型的操作视为未配置，会被模板声明替换；空列表（包括在模型页显式清空成的 `[]`）会由下一次部署且声明了操作的模板补齐。
@@ -794,7 +810,7 @@ dirs:
 
 | 代价（cost） | vLLM 写法 | SGLang 写法 | 级别 |
 |---|---|---|---|
-| `graph_disabled` | `--enforce-eager`、`--compilation-config` 里 `cudagraph_mode: NONE`、`-O0` 或 `mode: 0`（都只在没写 `cudagraph_mode` 时）、`--speculative-config` 里 `enforce_eager: true` | `--disable-cuda-graph` | 必须说明 |
+| `graph_disabled` | `--enforce-eager`、`--compilation-config` 里 `cudagraph_mode: NONE`、`-O0` 或 `mode: 0`（都只在没写 `cudagraph_mode` 时）、`--speculative-config` 里 `enforce_eager: true`、vLLM-Omni `--stage-overrides` 里某个 stage 的 `enforce_eager: true` | `--disable-cuda-graph` | 必须说明 |
 | `prefix_cache_disabled` | `--no-enable-prefix-caching` | `--disable-radix-cache` | 必须说明 |
 | `concurrency_capped` | `--max-num-seqs` | `--max-running-requests` | ≤ 4 必须说明；5–8 只提示 |
 | `chunked_prefill_disabled` | `--no-enable-chunked-prefill` | `--chunked-prefill-size -1` | 必须说明 |
@@ -805,6 +821,8 @@ dirs:
 | `kernel_fallback` | `--attention-backend TRITON_ATTN`，环境变量 `VLLM_USE_DEEP_GEMM=0` 等关掉快速内核的开关 | — | 只提示 |
 
 登记表读 `args`、`env`，以及 `entrypoint`、`pre_start_argv`、`manual_command` 里按 shell 引号规则切开的参数：引号里带空格的 JSON 值算一个值，`sh -c '…'` 里的命令逐词读。每个输入单独读，写在两个输入里的 `--compilation-config` 不合并。vLLM 的下划线写法（`--max_num_seqs`）等同连字符写法，报出的 `param` 是连字符形式。`--compilation-config` 的 `backend: eager` 只是 torch.compile 的后端，不关图回放，不算 `graph_disabled`。
+
+vLLM-Omni 的流水线由多个 stage 组成，每个 stage 是一个独立的引擎；会作用到多个 stage 的顶层引擎参数会被它拒绝，只给某个 stage 的设置写在 `--stage-overrides` 里：一个按 stage id 分组的 JSON，键是引擎参数的下划线写法，例如 `{"0":{"enforce_eager":true},"1":{"max_num_seqs":1}}`。登记表把每个键当作它对应的参数来分级，和上表一致：值为 `true` 的开关等同 `--<键>`，值为 `false` 的等同 `--no-<键>`（`enable_prefix_caching: false` 即 `--no-enable-prefix-caching`），数值和字符串是该参数的取值，嵌套的 `compilation_config`、`speculative_config` 按对应的配置读。报出的 `param` 是 `--stage-overrides.<stage>.<键>`，所以挪进某个 stage 的降速参数仍然要在这个 stage 上说明理由。
 
 spec 用 `performance_tradeoffs` 写明理由，每项对应一个参数：
 
@@ -823,7 +841,7 @@ performance_tradeoffs:
 
 | 字段 | 约束 |
 |---|---|
-| `param` | 必填，同一 spec 内不重复；写登记表报出的名字：开关写参数本身（`--enforce-eager`），JSON 值里的键写 `<参数>.<键>`（`--compilation-config.cudagraph_mode`、`--speculative-config.enforce_eager`），环境变量写 `env:<名字>`，`-O0` 写 `-O`。启动参数里已经没有这个降速参数时导入失败——理由不能比参数活得久 |
+| `param` | 必填，同一 spec 内不重复；写登记表报出的名字：开关写参数本身（`--enforce-eager`），JSON 值里的键写 `<参数>.<键>`（`--compilation-config.cudagraph_mode`、`--speculative-config.enforce_eager`），vLLM-Omni 某个 stage 的设置写 `--stage-overrides.<stage>.<键>`（`--stage-overrides.0.enforce_eager`），环境变量写 `env:<名字>`，`-O0` 写 `-O`。启动参数里已经没有这个降速参数时导入失败——理由不能比参数活得久 |
 | `reason` | 必填，取值见下表 |
 | `detail_en` / `detail_zh` | 都必填，写清楚快的那条路在哪一步、以什么方式失败；这是模板内容，和显示名一样由作者撰写 |
 | `link` | `reason: upstream_bug` 时必填，其余可选；必须是 http(s) URL |

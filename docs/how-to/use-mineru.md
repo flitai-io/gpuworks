@@ -11,15 +11,15 @@ GPUWorks 负责部署 MinerU 视觉模型、管理 GPU 资源并提供推理网�
 3. 等待部署状态为运行中，在实例日志确认引擎启动完成。
 4. 记下部署的**对外服务名**；在 **API 令牌 → 推理服务令牌**创建调用凭据。
 
-配方复用 `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`，通过模板资产加载
-固定版本的 MinerU logits processor，不在启动时安装 Python 包。权重由模型管理
-下载并挂载，镜像不内置另一份权重。使用 FP16 和最大 16384 token 上下文。
+Ampere 及以上档位使用 `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1`，通过模板资产加载适配 Model Runner V2 的 MinerU logits processor，支持客户端传入的 `no_repeat_ngram_size`。
+Turing 档位使用 `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`，并通过 `VLLM_USE_V2_MODEL_RUNNER=0` 选择对应原版处理器的 V1 接口。
+两档均离线加载处理器，权重由模型管理下载并挂载。使用 FP16 和最大 16384 token 上下文。
 请按镜像要求准备 NVIDIA 驱动；模型文件大小不等于推理所需显存。
-配方设置 `VLLM_USE_V2_MODEL_RUNNER=0`，使 vLLM 使用处理器对应的 V1 接口；
-不要单独移除该设置，0.31 默认的 V2 接口不接受此处理器。
 
-此组合已在 Quadro RTX 8000（SM 7.5）上完成经 GPUWorks 网关的单页 PDF
+Turing 配方已在 Quadro RTX 8000（SM 7.5）上完成经 GPUWorks 网关的单页 PDF
 解析验证，输出包含正文与表格的 Markdown。该验证使用下面固定版本的客户端。
+
+**H20 真机启动记录（Ampere 及以上档位）**　在 GPUWorks 构建 `e644d9586` 上，部署 2 使用内置模板 250 的 `fp16-vllm-nvidia` 档，保留模板参数，在 `h20-verify` 的 GPU 6 上用单卡约 70 秒就绪。运行时镜像 ID 为 `sha256:b37a869440764e7fe978c02ca0fc3664ccd310dedb8ff004d9386cd04c696201`，容器内为 vLLM 0.34.0、torch 2.14.0+cu130、CUDA 13.0.2。实际命令带 `--tensor-parallel-size 1 --dtype float16 --max-model-len 16384` 和 `--logits-processors mineru_logits_processor_v2:MinerUNoRepeatNGramLogitsProcessor`，模块来自模板设置的 `PYTHONPATH=/opt/gpuworks/mineru`。
 
 模型提供 `/v1/chat/completions`，采用 MinerU 专用的版面与内容识别提示词。
 普通聊天成功不代表 PDF 解析验收通过；应使用下面的 MinerU 客户端验证。

@@ -11,7 +11,12 @@ specs:
   display_name_en: Ampere+ · BF16
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4
+  # For this single-GPU profile GPUWorks omits the global --tensor-parallel-size.
+  # GPUWorks rejects sleepable launches and a top-level --enable-sleep-mode
+  # before startup. Omni 0.34 reports that this flag targets stages 0 and 1.
+  # mistralai/Voxtral-4B-TTS-2603-wd6y started with these options on image ID prefix sha256:23f21dbe.
+  # The maintainer confirmed this profile passed hardware validation on 0.34.
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.34.0-r1
   weights:
     quantization: bf16
     sources:
@@ -27,6 +32,13 @@ specs:
     cc: '>=8.0'
   args:
   - --omni
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("Voxtral TTS uses one GPU on one node")
+          return {"GPU_COUNT": 1, "TP_SIZE": 1}
   api:
     health_endpoint: /health
     operations:
@@ -50,6 +62,11 @@ specs:
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2
+  # 此镜像从厂商基础镜像 asllm:2.0.0-vanilla 继承 vllm-omni 0.23.0rc2。
+  # 2026-12-01 复验 #220：单张 PPU-ZW810E 使用此镜像和下方的 --omni、voxtral_tts.yaml 成功启动。
+  # 试验场通过 POST /v1/audio/speech 以 ar_male 合成 “Hello from GPUWorks”，15.11 秒返回约 2 秒音频。
+  # 换用 SWR 的 hggc13.0-vllm0.34.0-r1（镜像 ID sha256:1411aee8…）后，同样的 Omni 参数复现了 #220。
+  # 容器退出码为 1，报错为 `--omni flag requires a valid instance of vllm-omni to be installed.`
   weights:
     quantization: bf16
     sources:

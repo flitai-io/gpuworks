@@ -11,7 +11,13 @@ specs:
   display_name_en: Ampere+ · BF16
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4
+  # For this single-GPU profile GPUWorks omits the global --tensor-parallel-size.
+  # --stage-overrides sets enforce_eager for stage 0 and hf_overrides for stage 1.
+  # GPUWorks rejects sleepable launches and a top-level --enable-sleep-mode
+  # before startup. Omni 0.34 reports that this flag targets stages 0 and 1.
+  # openmoss/MOSS-SoundEffect-g0fr started with these options on image ID prefix sha256:23f21dbe.
+  # The maintainer confirmed this profile passed hardware validation on 0.34.
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.34.0-r1
   weights:
     quantization: bf16
     sources:
@@ -73,16 +79,14 @@ specs:
   - --trust-remote-code
   - --deploy-config
   - /usr/local/lib/python3.12/dist-packages/vllm_omni/deploy/moss_sound_effect.yaml
-  - --hf-overrides
-  - '{"codec_model_name_or_path":"/models/moss-audio-tokenizer"}'
-  - --gpu-memory-utilization
-  - '0.75'
-  - --enforce-eager
-  # Stage 0 of the bundled deploy config declares one device, so a launch with
-  # --tensor-parallel-size 2 exits before the engine is up. A card too small
-  # for the weights is answered by a larger card, never by a second one. The
-  # resolver sees one node's cards at a time: two nodes with a card apiece are
-  # the same two-device launch, so the node count is checked beside the count.
+  - --stage-overrides
+  - '{"0":{"gpu_memory_utilization":0.75,"enforce_eager":true},"1":{"hf_overrides":{"codec_model_name_or_path":"/models/moss-audio-tokenizer"}}}'
+  # Both stages share one GPU in the bundled deploy config.
+  performance_tradeoffs:
+  - param: --stage-overrides.0.enforce_eager
+    reason: model_architecture_requires
+    detail_en: "The talker (stage 0) has run eager since this profile's A100 verification, and vLLM-Omni's bundled MOSS-VoiceGenerator config calls the MOSS talker not CUDA-graph-safe. On H20-3e with vLLM-Omni 0.30.0 the talker's graphs captured and a sound-effect request passed. Not measured with graphs on vLLM-Omni 0.34.0 or on A100."
+    detail_zh: "该档自 A100 验证起 talker（stage 0）一直以 eager 运行，vLLM-Omni 自带的 MOSS-VoiceGenerator 配置注明 MOSS talker 不兼容 CUDA Graph。在 H20-3e、vLLM-Omni 0.30.0 上 talker 图捕获成功且音效请求通过。未在 vLLM-Omni 0.34.0 或 A100 上测试开图。"
   placement:
     language: starlark
     resolver: |-

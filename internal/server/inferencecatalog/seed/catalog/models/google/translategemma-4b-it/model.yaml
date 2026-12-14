@@ -32,6 +32,11 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+      example_content:
+      - type: text
+        source_lang_code: en
+        target_lang_code: zh
+        text: Hello
 - name: bf16-small-4b-vllm-nvidia-general
   display_name_zh_cn: Ampere 及以上 · BF16
   display_name_en: Ampere+ · BF16
@@ -60,4 +65,9 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+      example_content:
+      - type: text
+        source_lang_code: en
+        target_lang_code: zh
+        text: Hello
 input_modalities: [text, image]

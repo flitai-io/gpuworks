@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 func TestVLLMOmniLaunchStatesNoGPUMemoryShare(t *testing.T) {
@@ -76,6 +79,92 @@ func TestVLLMOmniLaunchKeepsAStatedGPUMemoryShare(t *testing.T) {
 			}
 			if out.Quick.GPUMemUtil != 0.5 {
 				t.Fatalf("stated share = %v, want 0.5", out.Quick.GPUMemUtil)
+			}
+		})
+	}
+}
+
+func TestVLLMOmniSingleGPUDefaultTP(t *testing.T) {
+	const omni034 = "gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.34.0-r1"
+	omni := []string{"--omni"}
+	for _, test := range []struct {
+		name         string
+		image        string
+		templateArgs []string
+		extraArgs    []string
+		gpus         int
+		wantTP       int
+		wantError    string
+	}{
+		{name: "Voxtral on Omni 0.34 uses stage defaults", image: omni034, templateArgs: omni, gpus: 1},
+		{name: "user enabled Omni", image: omni034, extraArgs: omni, gpus: 1},
+		{name: "Voxtral pinned Omni 0.30", image: "gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4", templateArgs: omni, gpus: 1, wantTP: 1},
+		{name: "Omni inherited by PPU 0.23", image: "gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2", templateArgs: omni, gpus: 1, wantTP: 1},
+		{name: "ordinary vLLM on the Omni image", image: omni034, gpus: 1, wantTP: 1},
+		{name: "explicit TP", image: omni034, templateArgs: omni, extraArgs: []string{"--tensor-parallel-size", "1"}, gpus: 1, wantTP: 1},
+		{name: "multiple GPUs", image: omni034, templateArgs: omni, gpus: 2, wantTP: 2},
+		{name: "diffusion topology still validated", image: omni034, templateArgs: []string{"--omni", "--usp", "2"}, gpus: 1, wantError: "requires 2 GPUs"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			launch, err := ResolveLaunch(ResolveLaunchInput{
+				Engine: vLLMEngine{}, Image: test.image,
+				Params: Params{
+					APIPort: 30000, AssignedGPUs: test.gpus, TensorParallel: test.gpus,
+					TemplateArgs: test.templateArgs, ExtraArgs: test.extraArgs,
+				},
+			})
+			if test.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantError) {
+					t.Fatalf("error = %v, want %q", err, test.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := launchArguments(launch)
+			tp, set, symbolic, err := topologyInteger(args, vllmTensorParallelFlags...)
+			if err != nil || symbolic || set != (test.wantTP > 0) || tp != test.wantTP {
+				t.Fatalf("argv = %v, want TP %d (0 means omitted), got %d, set %v, symbolic %v, err %v", args, test.wantTP, tp, set, symbolic, err)
+			}
+			if slices.Contains(args, "--omni") != (isVLLMOmniLaunch(test.templateArgs) || isVLLMOmniLaunch(test.extraArgs)) {
+				t.Fatalf("unexpected --omni in argv %v", args)
+			}
+		})
+	}
+}
+
+func TestVLLMOmniGlobalSleep(t *testing.T) {
+	for _, tc := range []struct {
+		name, version string
+		args          []string
+		sleepable     bool
+		manual        string
+		reject        bool
+	}{
+		{name: "sleepable deployment", version: "0.34.0", args: []string{"--omni"}, sleepable: true, reject: true},
+		{name: "explicit sleep flag", version: "0.34.0", args: []string{"--omni", "--enable-sleep-mode"}, reject: true},
+		{name: "manual invocation", version: "0.34.0", manual: "exec vllm serve /model --omni --enable-sleep-mode --port 30000", reject: true},
+		{name: "sleep disabled", version: "0.34.0", args: []string{"--omni", "--enable-sleep-mode=false"}},
+		{name: "older Omni release", version: "0.30.0", args: []string{"--omni"}, sleepable: true},
+		{name: "ordinary vLLM", version: "0.34.0", sleepable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := ResolveLaunchInput{
+				Engine: vLLMEngine{}, Image: "registry.example/runner:custom",
+				Params: Params{AssignedGPUs: 1, APIPort: 30000, TemplateArgs: tc.args, Sleepable: tc.sleepable, ImageCapabilities: ImageCapabilities{EngineVersion: tc.version}},
+			}
+			if tc.manual != "" {
+				input.ContainerOverrides = ContainerOverrides{CommandMode: "manual", CmdDisplay: tc.manual}
+			}
+			_, err := ResolveLaunch(input)
+			if tc.reject {
+				var product *messages.ProductError
+				if !errors.As(err, &product) || product.Code() != messages.ErrorVLLMOmniGlobalSleep {
+					t.Fatalf("want Omni sleep refusal, got %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

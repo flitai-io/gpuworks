@@ -12,7 +12,7 @@ import (
 // ImageRefReader is the read a launch needs to find its image's catalog row;
 // *store.Store satisfies it.
 type ImageRefReader interface {
-	ResolveImageRef(ref string) (*store.Image, error)
+	ResolveImageMetadata(ref string) (*store.Image, error)
 }
 
 // ImageKVOffloadOf is what the catalog row of a launch's image declares about
@@ -36,7 +36,7 @@ func lookupCatalogImage(images ImageRefReader, ref string) *catalogImageLookup {
 	if images == nil || lookup.ref == "" {
 		return lookup
 	}
-	if row, err := images.ResolveImageRef(lookup.ref); err == nil {
+	if row, err := images.ResolveImageMetadata(lookup.ref); err == nil {
 		lookup.image = row
 	}
 	return lookup
@@ -81,6 +81,7 @@ func (l *catalogImageLookup) capabilities() deploy.ImageCapabilities {
 		return deploy.ImageCapabilities{}
 	}
 	return deploy.ImageCapabilities{
+		EngineVersion: l.image.EngineVersion,
 		KVOffload:     l.kvOffload(),
 		DGPUSupported: l.image.DGPUSupported,
 		Vendor:        accelerator.VendorBrand(accelerator.FrameworkVendor(l.image.Framework)),

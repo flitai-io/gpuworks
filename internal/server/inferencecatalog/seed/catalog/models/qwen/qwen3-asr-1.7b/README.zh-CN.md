@@ -1,5 +1,7 @@
 # Qwen3-ASR-1.7B
 
+昇腾 910B 真机已从内置 vLLM 档位成功启动，使用 `cann9.2-910b-vllm0.32.0rc1-r1`、音频编码器 Conv2D 补丁和 `--enforce-eager`。此前的手动部署使用相同镜像、补丁和参数转录了 181 秒 MP3。`POST /v1/audio/transcriptions` 返回 HTTP 200、中文转录文本和 `usage.seconds=181`。
+
 ## GPUWorks 实测性能
 
 ### 910B (A2) · BF16（`bf16-sglang-ascend-1225fe73`） · 910B4 × 1（32.0 GiB/卡）

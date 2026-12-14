@@ -4,6 +4,7 @@ import "gpuworks.ai/gpuworks/internal/server/messages"
 
 // ImageCapabilities carries the system catalog's KV offload and dGPU quota declarations.
 type ImageCapabilities struct {
+	EngineVersion string
 	KVOffload     ImageKVOffload
 	DGPUSupported *bool
 	Vendor        string

@@ -17,6 +17,26 @@ import (
 // name the predicate would have rejected first.
 const ppuDeviceName = "PPU-M890"
 
+func TestQwen3SmallPPUFP8LaunchAvoidsAscendArgs(t *testing.T) {
+	_, spec := catalogSpec(t, "qwen/qwen3-0.6b", "fp8-sglang-ppu-e5be0803")
+	engine, err := deploy.SelectEngine(spec.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := builtinLaunchInput(engine, spec.GPUs.Vendor, spec, launchOption{runtimeDriver: "docker"}, 1, 1, nil)
+	launch, err := deploy.ResolveLaunch(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := append(launch.Entrypoint, launch.Argv...)
+	if commandFlagValue(command, "--device") == "npu" {
+		t.Errorf("PPU launch selects the Ascend NPU device: %v", command)
+	}
+	if commandFlagValue(command, "--attention-backend") == "ascend" {
+		t.Errorf("PPU launch selects the Ascend attention backend: %v", command)
+	}
+}
+
 func TestQwenImage21ZW810EPlacement(t *testing.T) {
 	_, spec := catalogSpec(t, "qwen/qwen-image-2.1", "bf16-sglang-diffusers-ppu-zw810e")
 	for _, tc := range []struct {

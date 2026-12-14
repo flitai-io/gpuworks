@@ -625,6 +625,22 @@ Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground
 
 `max_reference_images` is valid only on `openai.image.edit` and declares how many reference images one edit accepts (a positive count, default 1; the platform sets no upper bound, so state what the engine actually accepts). Each reference image is one `image` part of the multipart request, in upload order; Playground uses it to allow selecting several images, show their order, and cap the count.
 
+`requires_inline_image: true` is valid only on `openai.chat` and declares that the service answers only a message that carries one inline image: the image must be a `data:image/...;base64,...` URL in an OpenAI `image_url` content part, and both a text-only message and a remote image URL are refused. The `vision_remote_adapter` of the Hygon callable tier is such a service: it answers `vision request requires one inline image_url` to text alone and `vision adapter accepts only inline base64 image_url data URLs` to a remote URL. Once declared, the curl / Python examples under "Usage" on the template page write `content` in the standard multimodal form: a text part plus a 32×32 PNG that decodes as is (some image processors refuse an image with a side shorter than one merged patch, so it is not 1×1). It only affects examples and never rewrites actual requests; do not declare it for a vision model that also accepts text alone (such as a vLLM tier).
+
+`example_content` is valid only on `openai.chat` and writes the whole `content` of the example's user message as a list of text content parts, for a model whose chat template reads other fields of a content part, which a text cannot carry. TranslateGemma is such a model: its template takes exactly one content part and reads its `source_lang_code` and `target_lang_code`, so vLLM answers 400 when `content` is a string or the text part lacks the two language codes. Its templates declare an English to Chinese example:
+
+```yaml
+example_content:
+- type: text
+  source_lang_code: en
+  target_lang_code: zh
+  text: Hello
+```
+
+Once declared, the request body, the curl example and the Python example under "Usage" on the template page send these content parts as `content`, each with only the fields it declares. The `type` of a content part must be `text`; its `text` must be nonempty and is kept as written; `source_lang_code` and `target_lang_code` are declared together or not at all; no other key is accepted. It states the same content as `example_input.message` and `requires_inline_image`, so only one of the three may be declared. It only affects examples and never rewrites actual requests, and the input box of the Playground chat page does not start from it.
+
+The contract stores these declarations per inference profile. Two Ovis2.5-9B profiles use the same chat endpoint, yet the Hygon callable profile requires an inline image in every request and the PPU vLLM profile accepts text alone. Model-level `input_modalities` lists supported input types and cannot express that per-profile requirement. For TranslateGemma, the template author chooses the language pair. The example text `Hello` gives no indication of the target language. Since `example_input.message` holds only a string and `request_defaults` cannot set the primary input `messages`, the contract stores the full example content parts in `example_content`. The request body, curl and Python examples are generated when the contract is read.
+
 When a template creates a deployment, if the deployment's model does not yet have its own operations, the operations declared by the template (along with model-level
 `input_modalities`) are written to the model as its initial operations. The deployment page, Playground, and its proxy read only the operations
 on the model. Existing nonempty operations are not overwritten by subsequent deployments, except that type-only operations inferred from the repository's tasks at registration count as unconfigured and are replaced by the template's declaration. An empty list, including `[]` explicitly cleared on the model page, is populated from the next deployed template that declares operations.
@@ -793,7 +809,7 @@ Some settings let an engine run on a given piece of hardware or a given model at
 
 | Cost | vLLM spelling | SGLang spelling | Level |
 |---|---|---|---|
-| `graph_disabled` | `--enforce-eager`, `cudagraph_mode: NONE` in `--compilation-config`, `-O0` or `mode: 0` (both only without `cudagraph_mode`), `enforce_eager: true` in `--speculative-config` | `--disable-cuda-graph` | Must be explained |
+| `graph_disabled` | `--enforce-eager`, `cudagraph_mode: NONE` in `--compilation-config`, `-O0` or `mode: 0` (both only without `cudagraph_mode`), `enforce_eager: true` in `--speculative-config`, `enforce_eager: true` for a stage in vLLM-Omni's `--stage-overrides` | `--disable-cuda-graph` | Must be explained |
 | `prefix_cache_disabled` | `--no-enable-prefix-caching` | `--disable-radix-cache` | Must be explained |
 | `concurrency_capped` | `--max-num-seqs` | `--max-running-requests` | ≤ 4 must be explained; 5–8 shown only |
 | `chunked_prefill_disabled` | `--no-enable-chunked-prefill` | `--chunked-prefill-size -1` | Must be explained |
@@ -804,6 +820,8 @@ Some settings let an engine run on a given piece of hardware or a given model at
 | `kernel_fallback` | `--attention-backend TRITON_ATTN`, environment switches that turn a fast kernel off such as `VLLM_USE_DEEP_GEMM=0` | — | Shown only |
 
 The registry reads `args`, `env`, and the flags in `entrypoint`, `pre_start_argv` and `manual_command` split by shell quoting rules: a quoted JSON value with spaces is one value, and the command inside `sh -c '…'` is read word by word. Each input is read on its own, so a `--compilation-config` written across two inputs is not merged. vLLM's underscore spelling (`--max_num_seqs`) counts as the dashed one, and the reported `param` is the dashed form. `backend: eager` in `--compilation-config` is only the torch.compile backend; it does not stop graph replay and is not `graph_disabled`.
+
+A vLLM-Omni pipeline is made of stages, each an engine of its own. It refuses a top-level engine flag that would apply to more than one stage, so a setting meant for one stage is written in `--stage-overrides`: a JSON object keyed by stage id whose keys are engine arguments in their underscore spelling, for example `{"0":{"enforce_eager":true},"1":{"max_num_seqs":1}}`. The registry grades each key as the flag it stands for, by the table above: a switch set to `true` counts as `--<key>`, one set to `false` as `--no-<key>` (`enable_prefix_caching: false` is `--no-enable-prefix-caching`), a number or string is the flag's value, and a nested `compilation_config` or `speculative_config` is read as that config. The reported `param` is `--stage-overrides.<stage>.<key>`, so a performance-costing setting moved into a stage still needs its reason stated for that stage.
 
 A spec states its reasons in `performance_tradeoffs`, one entry per setting:
 
@@ -822,7 +840,7 @@ performance_tradeoffs:
 
 | Field | Constraints |
 |---|---|
-| `param` | Required, unique within the spec; the name the registry reports: a switch as the flag itself (`--enforce-eager`), a key inside a JSON value as `<flag>.<key>` (`--compilation-config.cudagraph_mode`, `--speculative-config.enforce_eager`), an environment variable as `env:<name>`, and `-O0` as `-O`. Import fails when the launch no longer sets the setting: a reason must not outlive its setting |
+| `param` | Required, unique within the spec; the name the registry reports: a switch as the flag itself (`--enforce-eager`), a key inside a JSON value as `<flag>.<key>` (`--compilation-config.cudagraph_mode`, `--speculative-config.enforce_eager`), a setting of one vLLM-Omni stage as `--stage-overrides.<stage>.<key>` (`--stage-overrides.0.enforce_eager`), an environment variable as `env:<name>`, and `-O0` as `-O`. Import fails when the launch no longer sets the setting: a reason must not outlive its setting |
 | `reason` | Required; values in the table below |
 | `detail_en` / `detail_zh` | Both required; say at which step and how the faster path fails. This is template content written by the author, like display names |
 | `link` | Required when `reason: upstream_bug`, optional otherwise; must be an http(s) URL |
@@ -907,7 +925,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 
-<!-- translation-source-sha256: 1e72298d021e805bb637a9104c27c7e5a3088de47cfc538580f0a748a073d93b ## api: External HTTP Contract -->
+<!-- translation-source-sha256: 2d8394929ad3890d4dbf389aa0a7d13adebafca415a4498f60d249404c06f263 ## api: External HTTP Contract -->
 
 <!-- translation-source-sha256: 84231f16b4517156fcbf9445ca1870b6549f70bf8285d18ea1b5f52a99256f05 ### api.routes: A Callable Engine's Own Interfaces -->
 
@@ -921,7 +939,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: 5ffa7b32ad221104b1942267515674a5d244169f2e115e30796d882f6ccf52d0 ## dirs: Managed Writable Directories -->
 
-<!-- translation-source-sha256: 7620f9348a37aef34bcf86161854f38f331c06682ad4a107b572bec32258b27f ## performance_tradeoffs: Reasons for Performance-Costing Settings -->
+<!-- translation-source-sha256: cc9d92bfbc4505743fa35fd9d4cbd5c197349e14c06d5f4b6ecfc4bbf58b75bf ## performance_tradeoffs: Reasons for Performance-Costing Settings -->
 
 <!-- translation-source-sha256: 515ba8a77b40d4f5e932fc37eec50942028f131570481c4331a265f72fcc2dec ## Pre-Import Checks and Warnings -->
 
