@@ -90,10 +90,7 @@ func (p Placement) onLaunchNode(node *store.Node, pinned string, nnodes int, ori
 }
 
 func (p Placement) withRankCards(rank PDRank) Placement {
-	p.GPUIndexes, p.operatorChose = rank.GPUIndexes, len(rank.GPUIndexes) > 0
-	if !p.operatorChose {
-		p.GPUIndexes = rank.EchoedGPUIndexes
-	}
+	p.GPUIndexes, p.operatorChose = rank.ReplicaPins(), len(rank.GPUIndexes) > 0
 	return p
 }
 

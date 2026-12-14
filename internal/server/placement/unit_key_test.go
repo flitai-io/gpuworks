@@ -32,3 +32,15 @@ func TestUnitShapeKey(t *testing.T) {
 		t.Fatal("ShapeKey sorted the unit's GPUs in place")
 	}
 }
+
+func TestReplicaShapeKeyIncludesEchoedPins(t *testing.T) {
+	plain := Unit{NodeUUID: "a", Followers: []Rank{{NodeUUID: "b"}}}
+	echoed := Unit{NodeUUID: "a", Followers: []Rank{{NodeUUID: "b", EchoedGPUIndexes: []int{1, 0}}}}
+	chosen := Unit{NodeUUID: "a", Followers: []Rank{{NodeUUID: "b", GPUIndexes: []int{0, 1}}}}
+	if plain.ShapeKey() != echoed.ShapeKey() {
+		t.Fatal("PD shape includes echoed cards")
+	}
+	if echoed.ReplicaShapeKey() != chosen.ReplicaShapeKey() || echoed.ReplicaShapeKey() == plain.ReplicaShapeKey() {
+		t.Fatal("ordinary replica shape does not identify the same pins in both spellings")
+	}
+}

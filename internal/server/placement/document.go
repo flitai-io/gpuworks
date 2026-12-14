@@ -73,6 +73,15 @@ type Rank struct {
 	EchoedGPUIndexes []int  `json:"gpu_indexes,omitempty"`
 }
 
+// ReplicaPins returns the cards an ordinary replica rank is pinned to.
+// Cards chosen by the operator take precedence over an echoed plan.
+func (r Rank) ReplicaPins() []int {
+	if len(r.GPUIndexes) > 0 {
+		return r.GPUIndexes
+	}
+	return r.EchoedGPUIndexes
+}
+
 // Ranks is the unit's ranks in rank order: the leader (rank 0) and then its
 // followers. A single-node unit has one.
 func (u Unit) Ranks() []Rank {
