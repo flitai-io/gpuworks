@@ -20,7 +20,7 @@ import (
 // checks each column first. Both must run in place, before 39 inserts split
 // series rows with every current ImageSeries column; the benchmark schema
 // itself is reconciled by 41 and 42.
-func repairableLegacyMigration(m migration) bool {
+func repairableLegacyMigration(m migration, recordedName string) bool {
 	switch m.Version {
 	case 27:
 		return m.Name == "terminal_sessions"
@@ -32,8 +32,36 @@ func repairableLegacyMigration(m migration) bool {
 		return m.Name == "remove_image_id_verification_state"
 	case 40:
 		return m.Name == "instance_image_digest_snapshot"
+	case 318:
+		// Standalone preview builds used 318 before tenant_state shipped.
+		// Cluster admission still rejects these different marker keys (ADR 0134).
+		return m.Name == "tenant_state" && (recordedName == "shared_model_removal_target" || recordedName == "gpu_physical_function_bdf")
+	case 319:
+		// Standalone GPU previews used 319 before MFA shipped (ADR 0143).
+		return m.Name == "mfa" && recordedName == "gpu_physical_function_bdf"
 	}
 	return false
+}
+
+// repairableStoragePreviewMarker repairs the named collisions left by
+// standalone model-storage preview installations. The displaced
+// steps are idempotent and existing columns and their values are preserved.
+// Keep these cases until databases from the supported previews have been
+// upgraded to the canonical markers.
+// Cluster admission checks the stored marker set before running migrations
+// (ADR 0134) and rejects these mismatched markers. An affected preview cluster
+// must be recovered to a supported marker set before joining or upgrading.
+func repairableStoragePreviewMarker(m migration, recordedName string) bool {
+	switch m.Version {
+	case 261:
+		return m.Name == "account_lock" && recordedName == "shared_model_removal_target"
+	case 302:
+		return m.Name == "image_dgpu_memory_quota" && recordedName == "shared_model_removal_target"
+	case 314:
+		return m.Name == "model_files_node_index" && recordedName == "shared_model_removal_target"
+	default:
+		return false
+	}
 }
 
 func repairLegacyMigration(db *gorm.DB, m migration) error {

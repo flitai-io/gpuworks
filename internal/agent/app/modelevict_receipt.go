@@ -2,13 +2,15 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/agent/storagemount"
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 const cacheEvictionDirectory = ".gpuworks-evictions"
@@ -17,14 +19,27 @@ const cacheEvictionDirectory = ".gpuworks-evictions"
 // the operation identity and delete a later copy on a delayed retry.
 func (n *NodeRuntime) rpcCacheEvict(ctx context.Context, params json.RawMessage) (any, error) {
 	var p struct {
-		Path       string `json:"path"`
-		EvictionID string `json:"eviction_id"`
+		Path string `json:"path"`
+		proto.StorageCacheEvictParams
 	}
-	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.Path) == "" || strings.TrimSpace(p.EvictionID) == "" || len(p.EvictionID) > 256 {
+	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.EvictionID) == "" || len(p.EvictionID) > 256 {
 		return nil, fmt.Errorf("cache eviction requires path and eviction_id (at most 256 bytes)")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if p.StorageID != 0 {
+		if p.ExpectedRoot == "" || p.StoragePath == "" || p.Path != "" {
+			return nil, fmt.Errorf("invalid storage cache eviction target")
+		}
+		eviction := storageModelEviction{
+			storage: n.storageWork(), stateDir: n.stateDir, roots: n.storageRoots,
+			dropWaiting: n.dropWaitingUnder, remove: n.removeModelPathWith,
+		}
+		return eviction.evict(ctx, p.ModelEvictParams, p.EvictionID, nil)
+	}
+	if strings.TrimSpace(p.Path) == "" {
+		return nil, fmt.Errorf("cache eviction requires a path")
 	}
 	if n.stateDir == "" {
 		return nil, fmt.Errorf("cache eviction requires durable agent state directory")
@@ -89,7 +104,7 @@ func (n *NodeRuntime) rpcCacheEvict(ctx context.Context, params json.RawMessage)
 }
 
 func cacheEvictionReceipt(target, token string) string {
-	return filepath.Join(cacheEvictionDirectory, fmt.Sprintf("%x", sha256.Sum256([]byte(target+"\x00"+token))))
+	return filepath.Join(cacheEvictionDirectory, proto.EvictionReceiptName(target, token))
 }
 
 // The durable marker lives in agent state, outside directories that may later
@@ -144,6 +159,10 @@ func cacheEvictionNoSymlinks(root *os.Root, rel string) error {
 // is recovered from data; after removal, the durable state marker remains.
 // Nothing is removed unless the rename and receipt have both been synced.
 func removeCacheWithReceipt(ctx context.Context, root, state *os.Root, target, receipt string, remove func(string) error) error {
+	return removeCacheWithReceiptChecked(ctx, root, state, target, receipt, remove, nil)
+}
+
+func removeCacheWithReceiptChecked(ctx context.Context, root, state *os.Root, target, receipt string, remove func(string) error, check func(string) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -162,9 +181,15 @@ func removeCacheWithReceipt(ctx context.Context, root, state *os.Root, target, r
 	if err := syncCacheEvictionDir(state, "."); err != nil {
 		return err
 	}
+	moved := false
 	if !detached {
 		if err := cacheEvictionNoSymlinks(root, target); err != nil {
 			return err
+		}
+		if check != nil {
+			if err := check(target); err != nil {
+				return err
+			}
 		}
 		if _, err := root.Lstat(target); err == nil {
 			for _, dir := range []string{filepath.Dir(journal), journal} {
@@ -177,6 +202,25 @@ func removeCacheWithReceipt(ctx context.Context, root, state *os.Root, target, r
 			}
 			if err := root.Rename(target, data); err != nil {
 				return err
+			}
+			moved = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if check != nil {
+		if _, err := root.Lstat(data); err == nil {
+			// A different directory can win the live pathname between the
+			// check and rename. Never acknowledge or destroy that object.
+			if err := check(data); err != nil {
+				var restore func() error
+				if moved {
+					restore = func() error {
+						return storagemount.RestoreDetachedDirectory(root, data, target)
+					}
+				}
+				err = rejectStagedRemoval(root.Name(), target, data, err, restore)
+				return errors.Join(err, syncCacheEvictionDir(root, filepath.Dir(target)), syncCacheEvictionDir(root, journal))
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -214,6 +258,17 @@ func removeCacheWithReceipt(ctx context.Context, root, state *os.Root, target, r
 		return err
 	}
 	return nil
+}
+
+func rejectStagedRemoval(root, target, data string, cause error, restore func() error) error {
+	if restore != nil && restore() == nil {
+		return cause
+	}
+	return &proto.RPCError{
+		Code:    proto.ErrorModelFileChanged,
+		Message: "the removal target changed; keep the live directory and recover the staged directory separately",
+		Params:  map[string]any{"path": filepath.Join(root, target), "recovery_path": filepath.Join(root, data)},
+	}
 }
 
 func makeCacheEvictionDir(root *os.Root, dir string) error {

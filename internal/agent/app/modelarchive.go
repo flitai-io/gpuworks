@@ -84,7 +84,7 @@ func (n *NodeRuntime) StreamModelArchive(ctx context.Context, path string, w io.
 // ReceiveModelArchive installs an archive streamed by a peer at path, relative
 // to the default models root (or absolute).
 func (n *NodeRuntime) ReceiveModelArchive(ctx context.Context, path string, r io.Reader) error {
-	root, err := resolveStorageTarget(n.ModelsRoot(), headerTarget(path))
+	root, err := resolveStorageTarget(n.ModelsRoot(), singlePathTarget(path))
 	if err != nil {
 		return err
 	}
