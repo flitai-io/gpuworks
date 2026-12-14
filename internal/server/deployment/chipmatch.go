@@ -2,30 +2,46 @@ package deployment
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 type templateHardware struct {
-	NodeID    uint
-	GPU       chipmatch.GPU
-	HBMBytes  int64
-	CardCount int
+	NodeID       uint
+	GPU          chipmatch.GPU
+	HBMBytes     int64
+	CardCount    int
+	Alternatives []chipmatch.GPU
 }
 
-func nodeTemplateHardware(node *store.Node) templateHardware {
+func nodeTemplateHardware(node *store.Node, req *dto.DeployRequest) templateHardware {
 	if node == nil {
 		return templateHardware{}
 	}
 	owned := node.OwnedGPUs()
+	// A manual pin can select a different chip or VF profile from card zero.
+	// OwnedGPUs returns a private slice; keep the node inventory intact.
+	if pins := req.Placement.Pinned(); len(pins) > 0 && req.Placement.PD == nil && !IsAutomaticPlacement(req) {
+		owned = slices.DeleteFunc(owned, func(gpu store.GPU) bool { return !slices.Contains(pins, gpu.Index) })
+	}
 	if len(owned) == 0 {
 		return templateHardware{}
 	}
 	first := owned[0]
 	hardware := templateHardware{NodeID: node.ID, GPU: chipmatch.ReportedGPU(first.Name, first.Vendor, first.ArchID, first.ComputeCapability), HBMBytes: first.MemoryTotal}
 	for _, gpu := range owned {
+		// With an explicitly named spec and no pin, matching can use any
+		// eligible chip. Placement still validates each allocated device.
+		if req.TemplateSpecName != "" && len(req.Placement.Pinned()) == 0 && gpu.CanTakeWork() {
+			chip := chipmatch.ReportedGPU(gpu.Name, gpu.Vendor, gpu.ArchID, gpu.ComputeCapability)
+			if chip != hardware.GPU && !slices.Contains(hardware.Alternatives, chip) {
+				hardware.Alternatives = append(hardware.Alternatives, chip)
+			}
+		}
 		if !gpu.CanTakeWork() || !strings.EqualFold(gpu.Name, first.Name) {
 			continue
 		}
@@ -35,6 +51,17 @@ func nodeTemplateHardware(node *store.Node) templateHardware {
 		}
 	}
 	return hardware
+}
+
+func (hardware templateHardware) selectSpec(model store.InferenceModel, req *dto.DeployRequest) (*store.InferenceSpecRow, chipmatch.Selection, error) {
+	spec, match, err := selectInferenceSpec(model, req.TemplateSpecSource, req.TemplateSpecName, hardware.GPU, req.Engine, req.Scenario)
+	for _, chip := range hardware.Alternatives {
+		if err == nil {
+			break
+		}
+		spec, match, err = selectInferenceSpec(model, req.TemplateSpecSource, req.TemplateSpecName, chip, req.Engine, req.Scenario)
+	}
+	return spec, match, err
 }
 
 func DecodeSpecPredicate(spec store.InferenceSpecRow) (chipmatch.Predicate, error) {

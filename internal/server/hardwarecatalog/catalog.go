@@ -469,6 +469,13 @@ var catalog = func() []GPU {
 		Architecture: "KL3",
 		Aliases:      []string{"P800", "Kunlunxin P800"},
 	}))
+	result = append(result, finalizeGPU(GPU{
+		Vendor:       accelerator.VendorKunlunxin,
+		Name:         "Kunlunxin P800 OAM",
+		Category:     CategoryDomestic,
+		Architecture: "KL3",
+		ArchID:       "kl3",
+	}))
 	// MTT S4000: measured on real hardware (mp_22, 48 GiB). The other
 	// products of the line are not listed, because nothing has been read
 	// off one of them.

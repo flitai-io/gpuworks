@@ -3,6 +3,9 @@ package accelerator
 // KunlunSDKBinDir is the XRE SDK's CLI directory on the host.
 const KunlunSDKBinDir = "/usr/local/xpu/bin"
 
+// KunlunRDMANICsEnv lists the verified network devices for this BKCL rank.
+const KunlunRDMANICsEnv = "BKCL_RDMA_NICS"
+
 const kunlunControlDevice = "/dev/xpuctrl"
 
 // KunlunPrecheckCommand lists cards on an SSH target before agent installation.
@@ -32,8 +35,13 @@ var kunlunVendor = vendorSpec{
 	tool:           "xpu-smi -q -x",
 	controlDevices: []string{kunlunControlDevice},
 	pciID:          0x2057,
-	pci:            &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
-	arch:           kunlunArch,
+	// The kunlun module (srcversion 1DB8DA7FA267CFE834457B8) lists these
+	// device aliases. Other Baidu devices share 1d22; see testdata/kunlun-p800.modinfo.
+	pciAliases: map[uint32]map[uint32][]PCISubsystem{0x1d22: {
+		0x3686: {{1, 1}, {3, 1}}, 0x3687: {{1, 1}}, 0x3688: {{1, 1}}, 0x3689: {{1, 1}},
+	}},
+	pci:  &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
+	arch: kunlunArch,
 
 	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeKube},
 	hostOS:          "linux",
@@ -42,8 +50,23 @@ var kunlunVendor = vendorSpec{
 	// Engine sleep, PD and CPU weight offload are not offered on the P800.
 	supports:            []Feature{FeatureMultiNode, FeatureKVDiskTier, FeaturePipelineParallel, FeatureDataParallel, FeatureExternalKVCache},
 	collectiveInterface: true,
+	hostRDMANetDevsEnv:  KunlunRDMANICsEnv,
 	ownCatalogImage:     true,
 
 	cardChecks:  true,
 	healthGuide: kunlunHealthGuide,
+}
+
+// KunlunOAMVFRuntimeSupported is the validated target for exclusive assignment
+// of a preconfigured P800 OAM VF. Whole-card runtimes remain independent.
+func KunlunOAMVFRuntimeSupported(driver string) bool { return driver == RuntimeDocker }
+
+// KunlunOAMVFPCIIdentity matches the VF and PF IDs observed together on a
+// 96 GiB P800 OAM. The child ID alone must not identify a whole accelerator.
+func KunlunOAMVFPCIIdentity(vendor, device, parentVendor, parentDevice string) bool {
+	v, _ := parseSysfsPCIID(vendor)
+	d, _ := parseSysfsPCIID(device)
+	pv, _ := parseSysfsPCIID(parentVendor)
+	pd, _ := parseSysfsPCIID(parentDevice)
+	return v == 0x1d22 && d == 0x3690 && pv == 0x1d22 && pd == 0x3688
 }

@@ -1,11 +1,14 @@
 package deploy
 
 import (
+	"fmt"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // deepSeekMLA names DeepSeek's V-series language models (deepseek_v3,
@@ -99,6 +102,34 @@ var quirks = []quirk{
 	},
 }
 
+// Persist r1's warmup limits once, when creating the deployment. Rebuilding
+// an older deployment from its stored fields must never acquire new flags.
+func applyKunlunR1Defaults(in MaterializeInput, unset map[string]struct{}, values map[string]any) {
+	if _, disabled := unset["max_num_seqs"]; !disabled && values["max_num_seqs"] == nil {
+		limit := 256
+		if raw := values["max_num_batched_tokens"]; raw != nil {
+			if budget, err := strconv.Atoi(fmt.Sprint(raw)); err == nil && budget > 0 {
+				limit = min(limit, budget)
+			}
+		}
+		values["max_num_seqs"] = limit
+	}
+	if _, disabled := unset["enforce_eager"]; disabled || values["enforce_eager"] != nil {
+		return
+	}
+	for _, layer := range [][]string{in.TemplateArgs, in.ExtraArgs} {
+		for _, arg := range layer {
+			name, _, _ := strings.Cut(arg, "=")
+			root, _, _ := strings.Cut(strings.ReplaceAll(name, "_", "-"), ".")
+			switch root {
+			case "--compilation-config", "-cc", "--enforce-eager", "--no-enforce-eager":
+				return
+			}
+		}
+	}
+	values["enforce_eager"] = true
+}
+
 func applyQuirks(b *builder, p Params, env map[string]string) {
 	for _, q := range quirks {
 		if q.match(p) {
@@ -113,4 +144,46 @@ func containsFold(s, sub string) bool {
 
 func vendorIs(p Params, vendor string) bool {
 	return strings.EqualFold(strings.TrimSpace(p.Vendor), vendor)
+}
+
+// UsesKunlunFP8PLE recognizes the FP8 embedding loader selected by the OAM
+// profiles, including the old PP profiles and their offline, retagged copies.
+// The runtime switch is part of the template snapshot. A profile without it
+// can still select the published loader by its immutable manifest.
+func (s CatalogSelection) UsesKunlunFP8PLE(engine, image string) bool {
+	if engine != EngineVLLM || s.ModelID != "qwen/qwen4-35b-a3b" || s.Quantization != "fp8" {
+		return false
+	}
+	const tag = "xre5.0.21.46-vllm0.25.1-r2"
+	const digest = "sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0"
+	if s.Env["GPUWORKS_QWEN4_BLOCK_FP16"] == "1" || kunlunRunner(image, tag, digest) {
+		return true
+	}
+	// A pinned reference identifies its own content. For a site tag, the
+	// catalog can also declare other pull references for that very image.
+	if !strings.Contains(image, "@") && !strings.HasPrefix(image, "sha256:") {
+		for _, ref := range s.ImageSourcesFor(image) {
+			if kunlunRunner(ref, tag, digest) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func kunlunRunner(image, tag, digest string) bool {
+	ref, pinned, ok := strings.Cut(image, "@")
+	if ok {
+		return pinned == digest
+	}
+	return image == digest || path.Base(ref) == "gpuworks-runner:"+tag
+}
+
+func (s CatalogSelection) CheckPLEParallelism(engine, image string, tp, pp int) error {
+	if (tp > 1 || pp > 1) && s.UsesKunlunFP8PLE(engine, image) {
+		return messages.NewProductError(messages.ErrorKunlunPLEParallelism,
+			"the Qwen4 FP8 PLE loader requires TP1 and PP1",
+			map[string]any{"tp": max(tp, 1), "pp": max(pp, 1)})
+	}
+	return nil
 }

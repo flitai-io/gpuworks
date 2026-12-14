@@ -83,8 +83,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 63 {
-		t.Fatalf("versions = %d, want 63", len(versions))
+	if len(versions) != 64 {
+		t.Fatalf("versions = %d, want 64", len(versions))
 	}
 	if v, ok := versions["dtk26.04-sglang0.5.23-r3"]; !ok || v.AutoSelect != "manual" {
 		t.Fatalf("dtk26.04-sglang0.5.23-r3 = %+v (ok=%v), want manual catalog entry", v, ok)
@@ -134,6 +134,12 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	xre := versions["xre5.0.21.46-vllm0.25.1-r1"]
 	if xre.FrameworkVersion != "5.0.21.46" || xre.EngineVersion != "0.25.1" || xre.Arch != "amd64" || seriesOf[xre.Name].Framework != "xre" || len(xre.RegistrySources) != 2 {
 		t.Fatalf("Kunlun release = %+v in %+v", xre, seriesOf[xre.Name])
+	}
+	if xre.AutoSelect != "" {
+		t.Fatalf("P800 PCIe r1 auto_select = %q, want automatic", xre.AutoSelect)
+	}
+	if oam, ok := versions["xre5.0.21.46-vllm0.25.1-r2"]; !ok || oam.AutoSelect != "manual" {
+		t.Fatalf("P800 OAM r2 auto_select = %q (present=%v), want manual", oam.AutoSelect, ok)
 	}
 
 	omni := versions["cann9.1-910b-vllm-omni0.30.0-r3"]

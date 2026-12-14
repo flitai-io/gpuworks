@@ -96,7 +96,7 @@ func (p *KunlunProber) read(path string) ([]byte, error) {
 	if p.readFile != nil {
 		return p.readFile(path)
 	}
-	return os.ReadFile(path)
+	return readTool(path)
 }
 func (p *KunlunProber) inspect(path string) (os.FileInfo, error) {
 	if p.stat != nil {
@@ -251,6 +251,24 @@ func (p *KunlunProber) list(ctx context.Context) ([]proto.GPUInfo, error) {
 		if inv.Attached != len(inv.Cards) {
 			code = accelerator.MostSevereHealth(code, accelerator.HealthInventoryIncomplete)
 			evidence = append(evidence, accelerator.HealthField{Name: "attached_xpus", Value: strconv.Itoa(inv.Attached)}, accelerator.HealthField{Name: "inventory_rows", Value: strconv.Itoa(len(inv.Cards))})
+		}
+		if c.invalid == "" {
+			parent, err := p.kunlunVFParent(c, inv)
+			if err == nil && parent != "" {
+				// Report only VFs that satisfy the launch driver's PCI and device checks.
+				_, err = p.verifyKunlunDevice(c.BDF, n, true)
+			}
+			switch {
+			case err == errKunlunSplitPF:
+				g.Ownership = accelerator.CardHeldElsewhere
+			case err != nil:
+				code = accelerator.HealthInventoryInvalid
+				evidence = append(evidence, accelerator.HealthField{Name: "sriov", Value: err.Error()})
+			case parent != "":
+				g.PhysicalFunctionBDF = parent
+				g.Name = kunlunOAMVF
+				g.ArchID = "kl3"
+			}
 		}
 		SetCardFinding(&g, code, evidence)
 		out = append(out, g)

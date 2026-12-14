@@ -63,7 +63,10 @@ type GPU struct {
 	Indexes      []int
 	Automatic    bool
 	// NNodes is how many nodes the instance spans. Below one reads as one.
-	NNodes int
+	NNodes        int
+	RuntimeDriver string
+	// Requested topology. A zero tensor degree lets placement choose it.
+	TensorParallel, PipelineParallel, DataParallel int
 }
 
 type Result struct {
@@ -77,27 +80,36 @@ type Result struct {
 }
 
 func Compile(source string) error {
-	if err := validateProgram(source); err != nil {
+	program, err := Parse(source)
+	if err != nil {
 		return err
 	}
-	_, err := execute(context.Background(), source, nil)
+	_, err = program.execute(context.Background(), nil)
 	return err
 }
 
 func Resolve(ctx context.Context, source string, gpu GPU) (Result, error) {
-	if err := validateProgram(source); err != nil {
+	program, err := Parse(source)
+	if err != nil {
 		return Result{}, err
 	}
+	return program.Resolve(ctx, gpu)
+}
+
+// Program holds an immutable compiled resolver. Each execution initializes fresh globals.
+type Program struct {
+	code   *starlark.Program
+	Fields LaunchFields
+}
+
+func (p Program) Resolve(ctx context.Context, gpu GPU) (Result, error) {
 	if err := validateGPUInput(gpu); err != nil {
 		return Result{}, err
 	}
-	return execute(ctx, source, &gpu)
+	return p.execute(ctx, &gpu)
 }
 
-func execute(ctx context.Context, source string, gpu *GPU) (Result, error) {
-	if len(source) == 0 || len(source) > MaxSourceBytes {
-		return Result{}, fmt.Errorf("placement resolver source must contain 1..%d bytes", MaxSourceBytes)
-	}
+func (p Program) execute(ctx context.Context, gpu *GPU) (Result, error) {
 	thread := &starlark.Thread{Name: "gpuworks-placement"}
 	thread.SetMaxExecutionSteps(MaxSteps)
 	thread.Print = func(*starlark.Thread, string) {}
@@ -115,7 +127,7 @@ func execute(ctx context.Context, source string, gpu *GPU) (Result, error) {
 	}
 	done := make(chan response, 1)
 	go func() {
-		globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, thread, "placement.star", source, predeclared)
+		globals, err := p.code.Init(thread, predeclared)
 		if err != nil || gpu == nil {
 			done <- response{globals: globals, err: err}
 			return
@@ -151,19 +163,31 @@ func execute(ctx context.Context, source string, gpu *GPU) (Result, error) {
 	}
 }
 
-// validateProgram narrows Starlark to a deterministic placement language with
+// Parse narrows Starlark to a deterministic placement language with
 // an explicit allocation bound. Source size and execution steps alone are not
 // enough: a single string/list repetition can request enormous memory before
 // the step counter advances. Comprehensions, allocation methods, recursion,
 // shifts/exponentiation and non-numeric repetition are therefore rejected.
-func validateProgram(source string) error {
+func Parse(source string) (Program, error) {
 	if len(source) == 0 || len(source) > MaxSourceBytes {
-		return fmt.Errorf("placement resolver source must contain 1..%d bytes", MaxSourceBytes)
+		return Program{}, fmt.Errorf("placement resolver source must contain 1..%d bytes", MaxSourceBytes)
 	}
-	file, err := syntax.LegacyFileOptions().Parse("placement.star", source, 0)
+	file, err := new(syntax.FileOptions).Parse("placement.star", source, 0)
 	if err != nil {
-		return fmt.Errorf("parse placement resolver: %w", err)
+		return Program{}, fmt.Errorf("parse placement resolver: %w", err)
 	}
+	var p Program
+	if err := validateFile(file, &p.Fields); err != nil {
+		return Program{}, err
+	}
+	p.code, err = starlark.FileProgram(file, func(name string) bool { return name == "accept" || name == "reject" })
+	if err != nil {
+		return Program{}, fmt.Errorf("evaluate placement resolver: %w", err)
+	}
+	return p, nil
+}
+
+func validateFile(file *syntax.File, fields *LaunchFields) error {
 	if len(file.Stmts) != 1 {
 		for _, statement := range file.Stmts {
 			if _, ok := statement.(*syntax.LoadStmt); ok {
@@ -188,6 +212,8 @@ func validateProgram(source string) error {
 			return false
 		}
 		switch typed := node.(type) {
+		case *syntax.DotExpr:
+			fields.visit(typed.Name.Name)
 		case *syntax.Comprehension:
 			validationErr = errors.New("placement resolver comprehensions are disabled by the memory limit")
 			return false
@@ -344,6 +370,10 @@ func gpuValue(gpu GPU) starlark.Value {
 		"names": starlark.NewList(names), "memories_gib": starlark.NewList(memories),
 		"min_memory_gib": starlark.Float(gpu.MinMemoryGiB), "indexes": starlark.NewList(indexes),
 		"automatic": starlark.Bool(gpu.Automatic), "nnodes": starlark.MakeInt(max(gpu.NNodes, 1)),
+		"runtime_driver":    starlark.String(gpu.RuntimeDriver),
+		"tensor_parallel":   starlark.MakeInt(gpu.TensorParallel),
+		"pipeline_parallel": starlark.MakeInt(max(1, gpu.PipelineParallel)),
+		"data_parallel":     starlark.MakeInt(max(1, gpu.DataParallel)),
 	})
 }
 

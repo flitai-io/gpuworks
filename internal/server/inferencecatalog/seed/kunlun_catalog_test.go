@@ -123,9 +123,11 @@ func TestImportableP800PackageMatchesImageLock(t *testing.T) {
 	}
 	for _, model := range pkg.Catalog.Models {
 		for _, spec := range model.Specs {
-			matched := chipmatch.Evaluate(chipmatch.ReportedGPU(accelerator.NormalizeGPUName("Kunlunxin P800 PCIe"), "kunlunxin", "KL3", ""), chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name})
-			if !matched.Matched {
-				t.Fatalf("%s does not match normalized P800 name: %+v", model.ModelID, matched)
+			for _, name := range []string{"Kunlunxin P800 PCIe", "Kunlunxin P800 OAM"} {
+				match := chipmatch.Evaluate(chipmatch.ReportedGPU(accelerator.NormalizeGPUName(name), "kunlunxin", "KL3", ""), chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name})
+				if !match.Matched {
+					t.Fatalf("%s does not match %s: %+v", model.ModelID, name, match)
+				}
 			}
 			if spec.Image != digest {
 				t.Fatalf("%s image = %s, want locked image %s", model.ModelID, spec.Image, digest)
@@ -205,5 +207,15 @@ func TestBuiltinKunlunQwenProfiles(t *testing.T) {
 	}
 	if len(seen) != len(want) {
 		t.Fatalf("built-in Kunlun profiles = %v", seen)
+	}
+}
+
+func TestPublishedCatalogStaysReadableBySchema3(t *testing.T) {
+	_, _, manifest, err := Published()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.SchemaVersion != 3 {
+		t.Fatalf("official catalog schema = %d, want 3", manifest.SchemaVersion)
 	}
 }

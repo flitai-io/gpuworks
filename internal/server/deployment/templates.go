@@ -278,7 +278,7 @@ func (s *Service) applyTemplateDefaults(req *dto.DeployRequest, hardware templat
 	}
 	requestedEngine, requestedScenario := req.Engine, req.Scenario
 	requestedSpec := req.TemplateSpecName
-	spec, match, err := selectInferenceSpec(*model, req.TemplateSpecSource, requestedSpec, hardware.GPU, requestedEngine, requestedScenario)
+	spec, match, err := hardware.selectSpec(*model, req)
 	if err != nil {
 		return selection, err
 	}

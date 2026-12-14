@@ -52,25 +52,28 @@ func TestKunlunGrantsThePlainRuntimeAndTheSelectedNodes(t *testing.T) {
 // started, so the device nodes are checked on the host's live /dev, and
 // xpu-smi is found where the XRE SDK installs it on the host.
 func TestKunlunOnKubernetesReadsTheHost(t *testing.T) {
-	root := withHostRoot(t, "/usr/local/xpu/bin/xpu-smi")
+	root := withHostRoot(t, "/usr/local/xpu/bin/xpu-smi", "/dev/xpu0")
 	p := &KunlunProber{}
 	if exe, err := p.executable(); err != nil || exe != "/usr/local/xpu/bin/xpu-smi" {
 		t.Fatalf("xpu-smi = %q, %v", exe, err)
 	}
 
-	// Only the host has /dev/xpu0; the agent's own copy does not.
-	if err := os.MkdirAll(filepath.Join(root, "dev"), 0o755); err != nil {
+	host, err := os.Lstat(filepath.Join(root, "dev/xpu0"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "dev/xpu0"), nil, 0o600); err != nil {
-		t.Fatal(err)
+	got, err := p.inspect("/dev/xpu0")
+	if err != nil || !os.SameFile(host, got) {
+		t.Fatalf("inspect did not use the host's /dev/xpu0: %v", err)
 	}
-	if _, err := p.inspect("/dev/xpu0"); err != nil {
-		t.Fatalf("the host's /dev/xpu0 was not found: %v", err)
-	}
+	// The test may itself run on a Kunlun host with a real /dev/xpu0.
 	cliOnHost.Store(false)
-	if _, err := p.inspect("/dev/xpu0"); err == nil {
-		t.Fatal("a file under the host root was found in the agent's own /dev")
+	got, err = p.inspect("/dev/xpu0")
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err == nil && os.SameFile(host, got) {
+		t.Fatal("the agent's own /dev lookup still used the host root")
 	}
 }
 

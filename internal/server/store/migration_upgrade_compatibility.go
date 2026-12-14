@@ -20,7 +20,7 @@ import (
 // checks each column first. Both must run in place, before 39 inserts split
 // series rows with every current ImageSeries column; the benchmark schema
 // itself is reconciled by 41 and 42.
-func repairableLegacyMigration(m migration) bool {
+func repairableLegacyMigration(m migration, recordedName string) bool {
 	switch m.Version {
 	case 27:
 		return m.Name == "terminal_sessions"
@@ -32,6 +32,13 @@ func repairableLegacyMigration(m migration) bool {
 		return m.Name == "remove_image_id_verification_state"
 	case 40:
 		return m.Name == "instance_image_digest_snapshot"
+	case 318:
+		// Standalone preview builds used 318 before tenant_state shipped.
+		// Cluster admission still rejects these different marker keys (ADR 0134).
+		return m.Name == "tenant_state" && (recordedName == "shared_model_removal_target" || recordedName == "gpu_physical_function_bdf")
+	case 319:
+		// Standalone GPU previews used 319 before MFA shipped (ADR 0143).
+		return m.Name == "mfa" && recordedName == "gpu_physical_function_bdf"
 	}
 	return false
 }

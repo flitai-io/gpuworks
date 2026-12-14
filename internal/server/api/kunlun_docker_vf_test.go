@@ -1,0 +1,146 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"testing"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+func packKunlunVFTemplate(t *testing.T, gib int) []byte {
+	t.Helper()
+	root := "../../../build/inference-templates/kunlun-oam-docker-vf/"
+	if gib == 48 {
+		root += "vf48/"
+	}
+	var archive bytes.Buffer
+	if err := inferencecatalog.PackPackage(&archive, os.DirFS(root+"catalog")); err != nil {
+		t.Fatal(err)
+	}
+	return archive.Bytes()
+}
+
+func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
+	for _, gib := range []int{24, 48} {
+		t.Run(fmt.Sprint(gib), func(t *testing.T) {
+			r := newOfficialCatalogRun(t)
+			if _, err := imagecatalog.SyncSeed(r.store); err != nil {
+				t.Fatal(err)
+			}
+			const modelID = "qwen/qwen3-0.6b"
+			const vf24 = "bf16-vllm-kunlun-oam-docker-vf24-r2"
+			readVF24 := func() store.InferenceSpecRow {
+				t.Helper()
+				model, err := r.store.InferenceModelByModelID(modelID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, spec := range model.Specs {
+					if spec.Name == vf24 && spec.Source == "user" {
+						return spec
+					}
+				}
+				t.Fatal("missing VF24 spec")
+				return store.InferenceSpecRow{}
+			}
+			var tuned store.InferenceSpecRow
+			if gib == 48 {
+				archive, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(packKunlunVFTemplate(t, 24)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Install VF24 through the same conflict-free user catalog
+				// write used at boot; then simulate a saved site customization.
+				models, err := inferencecatalog.ToFlatStoreModels(archive.Package.Catalog)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := r.store.ImportUserInferenceCatalog(models, false); err != nil {
+					t.Fatal(err)
+				}
+				tuned = readVF24()
+				tuned.Image = "example.test/site:vf24-tuned"
+				if err := r.store.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: modelID, Specs: []store.InferenceSpecRow{tuned}}}, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if rec := r.do("POST", "/api/v1/inference-templates/import", packKunlunVFTemplate(t, gib)); rec.Code != http.StatusOK {
+				t.Fatalf("VF%d import: %d %s", gib, rec.Code, rec.Body.String())
+			}
+			if gib == 48 {
+				preserved := readVF24()
+				if preserved.ID != tuned.ID || preserved.Image != tuned.Image {
+					t.Fatalf("manual VF48 import changed VF24: id=%d image=%q", preserved.ID, preserved.Image)
+				}
+			}
+			spec := fmt.Sprintf("bf16-vllm-kunlun-oam-docker-vf%d", gib)
+			if gib == 24 {
+				spec += "-r2"
+			}
+			req := oamRankRequest(t, r, "qwen/qwen3-0.6b", spec, "user", 1, 1, 1, 1)
+			node := req["node_uuid"].(string)
+			sys := proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}
+			var cards []proto.GPUInfo
+			for i := range 8 {
+				cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("pf-%d", i), Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: i < 7})
+			}
+			cards[7].Ownership = accelerator.CardHeldElsewhere
+			for i := 8; i < 8+96/gib; i++ {
+				cards = append(cards, proto.GPUInfo{Index: i, UUID: fmt.Sprintf("vf-%d", i), Name: "P800 OAM VF", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: int64(gib) << 30, Healthy: true})
+			}
+			if err := r.store.UpdateNodeStatus(node, proto.NodeStatus{Sys: sys, GPUs: cards}); err != nil {
+				t.Fatal(err)
+			}
+			req["placement"] = map[string]any{"tp": 1}
+			unpinned, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preview := r.do("POST", "/api/v1/evaluate", unpinned)
+			var choices dto.EvaluateResponse
+			if err := json.Unmarshal(preview.Body.Bytes(), &choices); err != nil || preview.Code != 200 || !choices.OK {
+				t.Fatalf("mixed node before pinning a VF: %d %.2400s", preview.Code, preview.Body.String())
+			}
+			for _, i := range []int{8, 9, 6} {
+				req["placement"] = map[string]any{"gpus": []int{i}, "tp": 1}
+				req["name"] = fmt.Sprintf("vf-%d", i)
+				req["served_name"] = req["name"]
+				body, err := json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result := r.do("POST", "/api/v1/evaluate", body)
+				if i == 6 {
+					if result.Code != 400 || !bytes.Contains(result.Body.Bytes(), []byte("no matching spec")) {
+						t.Fatalf("whole-card preview: %d %s", result.Code, result.Body.String())
+					}
+					created := r.do("POST", "/api/v1/deployments", body)
+					if created.Code != 400 || !bytes.Contains(created.Body.Bytes(), []byte("no matching spec")) {
+						t.Fatalf("whole-card create: %d %s", created.Code, created.Body.String())
+					}
+					continue
+				}
+				var ev dto.EvaluateResponse
+				if err := json.Unmarshal(result.Body.Bytes(), &ev); err != nil || result.Code != 200 || !ev.OK || len(ev.RankCommands) != 1 || len(ev.RankCommands[0].PreStartArgv) != 3 {
+					t.Fatalf("preview: %d %.2200s", result.Code, result.Body.String())
+				}
+				contextMode, set := ev.RankCommands[0].Env["XPU_FORCE_SHARED_DEVICE_CONTEXT"]
+				if (gib == 24 && contextMode != "0") || (gib == 48 && set) {
+					t.Fatalf("%d GiB VF preview shared device context: %q (set=%t)", gib, contextMode, set)
+				}
+				if result := r.do("POST", "/api/v1/deployments", body); result.Code != 201 {
+					t.Fatalf("create: %d %.1000s", result.Code, result.Body.String())
+				}
+			}
+		})
+	}
+}

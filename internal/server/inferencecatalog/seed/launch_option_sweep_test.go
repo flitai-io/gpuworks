@@ -110,7 +110,8 @@ func TestBuiltinSpecsLaunchUnderEverySupportedOption(t *testing.T) {
 			for _, option := range options {
 				combinations++
 				perOption[option.String()]++
-				if err := resolveOnSomePlacement(engine, vendor, spec, option); err != nil {
+				err := resolveOnSomePlacement(engine, vendor, spec, option)
+				if err != nil {
 					key := option.String() + ": " + refusalKey(err)
 					refusals[key] = append(refusals[key], where)
 				}
@@ -190,12 +191,12 @@ func resolveOnSomePlacement(engine deploy.Engine, vendor string, spec inferencec
 		if gpus%dp != 0 {
 			continue
 		}
-		tp := gpus / dp
+		tp, pp := gpus/dp, 1
 		var variables map[string]any
 		if spec.Placement != nil && strings.TrimSpace(spec.Placement.Resolver) != "" {
 			accepted := false
 			for _, memory := range sweepCardMemoriesGiB {
-				card := placement.GPU{Count: gpus, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
+				card := placement.GPU{Count: gpus, Vendor: vendor, Automatic: true, MinMemoryGiB: memory, RuntimeDriver: option.runtimeDriver, TensorParallel: tp, PipelineParallel: pp, DataParallel: dp}
 				for index := 0; index < gpus; index++ {
 					card.Indexes = append(card.Indexes, index)
 					card.Names = append(card.Names, spec.GPUs.Name)
@@ -218,7 +219,9 @@ func resolveOnSomePlacement(engine deploy.Engine, vendor string, spec inferencec
 				continue
 			}
 		}
-		_, _, err := deploy.ResolveLaunchWithWarnings(builtinLaunchInput(engine, vendor, spec, option, gpus, tp, variables))
+		in := builtinLaunchInput(engine, vendor, spec, option, gpus, tp, variables)
+		in.Params.PipelineParallel = pp
+		_, _, err := deploy.ResolveLaunchWithWarnings(in)
 		if err == nil {
 			return nil
 		}

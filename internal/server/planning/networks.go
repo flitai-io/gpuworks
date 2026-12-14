@@ -30,6 +30,6 @@ func nodeResolverOf(networks Networks) NodeResolver {
 // it from here.
 func rankNetwork(compute netplan.Resolved) (uint, string, deploy.ComputeNetwork) {
 	return compute.Network.ID, compute.Network.Name, deploy.ComputeNetwork{
-		Type: compute.Network.Type, Interface: compute.Interface, HCAs: compute.HCAs, LinkLayer: compute.LinkLayer,
+		Type: compute.Network.Type, Interface: compute.Interface, HCAs: compute.HCAs, RailNetDevs: compute.RailNetDevs, LinkLayer: compute.LinkLayer,
 	}
 }

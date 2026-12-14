@@ -23,7 +23,7 @@ import (
 func TestNoWriteRouteTakesABodyKeyItDoesNotDeclare(t *testing.T) {
 	st, signer, token := monitorTestToken(t)
 	useDefaultImage(t, "vllm", "example/vllm:test")
-	r := Router(Deps{Store: st, AuthSigner: signer, Monitor: &fakeMonitorService{}})
+	r := Router(Deps{Store: st, AuthSigner: signer, Monitor: &fakeMonitorService{}, Outside: routeContractSources(t)})
 	// Route parameters are all "1": the first node, model and deployment.
 	if _, err := st.RegisterNode("1", store.HashToken("token"), "1"); err != nil {
 		t.Fatal(err)

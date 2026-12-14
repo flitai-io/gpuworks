@@ -252,6 +252,9 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	for key, value := range overrides.Env {
 		launch.Env[key] = value
 	}
+	if err := checkRankRailEnv(params, launch.Env); err != nil {
+		return ResolvedLaunch{}, nil, err
+	}
 	if err := validateVLLMSleepableEnv(input.Engine.Name(), params, launch.Env); err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}

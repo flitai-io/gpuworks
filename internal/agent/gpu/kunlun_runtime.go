@@ -67,7 +67,7 @@ func (p *KunlunProber) RuntimeInjectionForLaunch(ctx context.Context, req Inject
 	if len(req.Indexes) == 0 {
 		return RuntimeInjection{}
 	}
-	inj := p.runtimeInjectionForDriver(ctx, req.Indexes, req.Runtime.Name)
+	inj := p.runtimeInjectionForDriver(ctx, req.Indexes, req.Runtime, req.NNodes)
 	if inj.UnsupportedReason != "" {
 		return inj
 	}
@@ -78,7 +78,7 @@ func (p *KunlunProber) RuntimeInjectionForLaunch(ctx context.Context, req Inject
 		if err := resolvedKunlunRDMAArgs(req.DockerArgs); err != nil {
 			return rejectedInjection(err.Failure, err.Error())
 		}
-		if strings.TrimSpace(req.Env["BKCL_RDMA_NICS"]) == "" {
+		if strings.TrimSpace(req.Env[accelerator.KunlunRDMANICsEnv]) == "" {
 			err := kunlunResourceError("BKCL_RDMA_NICS", "set BKCL_RDMA_NICS to the verified RDMA netdev list for this node")
 			return rejectedInjection(err.Failure, err.Error())
 		}
