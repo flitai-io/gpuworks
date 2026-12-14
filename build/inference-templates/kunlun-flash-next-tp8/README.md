@@ -14,6 +14,9 @@ python3 build/inference-templates/kunlun-flash-next-tp8/build.py \
   --image "$FLASH_NEXT_IMAGE" --output flash-oam.tgz
 ```
 
-The supplied parameters come from a site recipe on XRE 5.0.21.46 and
-vLLM 0.25.1. Qualify the image and topology on the target whole-card hosts
-before using the profile.
+The supplied parameters come from a custom XRE 5.0.21.46 / vLLM 0.25.1
+site recipe. Qualify the exact image and topology on the target whole-card
+hosts before importing the profile. With public r2, MTP and prefix caching
+hit a missing SHORT_CONV copy function on the first chat request. To use
+public r2, select the preinstalled single-node BF16 piecewise profile in
+the [OAM field catalog](../kunlun-oam-flash-256k/README.md).

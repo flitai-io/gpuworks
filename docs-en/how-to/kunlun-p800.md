@@ -81,7 +81,9 @@ Existing private environments can still use the [importable package](../../build
 
 Allocate eight 96 GiB P800 OAM devices on one node. Set TP to 8, PP and engine DP to 1, and the replica count to 1. Use a non-loopback interface on the serving node for local collectives. Check the instance launch configuration for eight device mappings and the value `0,1,2,3,4,5,6,7` in both visibility variables. If the first worker initializes and later ranks report an out-of-bounds device, check the actual allocation and agent version first.
 
-Flash-Next requires an XRE image implementing Qwen4Exp. Use the image digest and arguments validated with the original BF16 weights and confirm the compute dtype separately. A customer reports serving a 262144-token context with `FULL_AND_PIECEWISE` capture, MTP=3 and prefix caching on driver `5.0.21.46` with a custom vLLM 0.25.1 image. That image also changes worker XPU context initialization order and graph operators. The system catalog's general-purpose r1 image has no acceptance record for this recipe.
+In the field edition, select **single-node TP8 · public r2 · BF16 piecewise graphs** and the original BF16 weights. The preview should show the public SWR image `xre5.0.21.46-vllm0.25.1-r2`, TP8, automatic context length, piecewise graph sizes 1 and 2, and disabled prefix caching. This profile omits MTP arguments. An older dense/MTP3 deployment using public r2 can fail on the first chat request because it lacks a SHORT_CONV copy function. Create a deployment with the public r2 profile and verify a streaming reply. Upgrades retain existing profiles and deployments. Once no deployments reference a legacy profile, remove it from the inference template's spec details if it is no longer needed.
+
+For dense/MTP3 trials, use a custom Qwen4Exp image digest validated with the original BF16 weights. A customer reports that a custom vLLM 0.25.1 image on driver `5.0.21.46` supports a 262144-token context, `FULL_AND_PIECEWISE` capture, MTP=3 and prefix caching. That image also changes worker XPU context initialization order and graph operators. The command below builds a separate import package for the custom image.
 
 The official inference catalog uses schema 3. Import the 27B multi-GPU and Qwen4 FP8 single-GPU trial profiles from separate catalog packages. Upgrade to a GPUWorks server that supports schema 4 before importing those profiles or this TP8 package. Schema 4 placement rules require the server to expose the runtime and parallel topology. From the GPUWorks source root, run the command below with `FLASH_NEXT_IMAGE` set to the qualified image repository and manifest digest. Confirm that the weights match the original revision pinned in the profile. Upload the package under **Inference templates → Import**, then select eight devices on one node or four on each of two nodes, with global TP8, PP1 and engine DP1. For two nodes select the host-RDMA network and follow the XDR and BKCL interface requirements below on each node. This experimental profile uses dense attention. Beyond the model’s sparse attention budget this changes the computation, so validate long-context quality separately. The placement resolver checks the requested node count and parallelism for a symmetric TP8 allocation. The profile requires Docker for direct access to the host verbs devices and uses host IPC. Provide sufficient shared memory on the host. It runs FP16 compute with an explicit `FULL_AND_PIECEWISE` graph mode, a 64-sequence limit, MTP=3, prefix caching and multimodal input. Check the effective mode and replay in the worker logs during acceptance. Full graph replay reduces host dispatch for the whole decode step. Piecewise graphs reuse the remaining computation when some operators need a graph break. Speculative decoding consumes extra state and workspace, so record acceptance rates and available KV capacity alongside throughput.
 
@@ -93,18 +95,19 @@ After changing the image, verify that all ranks initialize and produce correct t
 
 ### OAM field trials and log collection
 
-Installation and upgrade of the field edition add the Qwen3-0.6B and two Flash model profiles. Qwen3.8-27B and Qwen4-35B-A3B-FP8 each have a separate package. On a server that supports schema 4, upload the corresponding package under **Inference templates → Import**. Previously imported user profiles with the same names retain their settings.
+Installation and upgrade of the field edition add the Qwen3-0.6B, public r2 Flash-Next, and GLM-5.3-Flash profiles. Qwen3.8-27B and Qwen4-35B-A3B-FP8 each have a separate package. On a server that supports schema 4, upload the corresponding package under **Inference templates → Import**. Previously imported user profiles with the same names retain their settings.
 
 | Model | One node | Two nodes |
 |---|---|---|
 | Qwen3-0.6B | One GPU, or the multi-GPU profile at TP2/4/8 | Select the multi-node profile |
 | [Qwen3.8-27B (import)](../../build/inference-templates/kunlun-oam-trial/README.md) | The 32-sequence OAM profile accepts TP1/2/4/8 | The same profile accepts two nodes |
 | [Qwen4-35B-A3B-FP8 (import)](../../build/inference-templates/kunlun-qwen4-oam/README.md) | r2, one GPU, TP1/PP1, automatic context | The r2 PLE loader cannot shard across GPUs |
-| GLM-5.3-Flash and Qwen3.8-Flash-Next | Eight GPUs at TP8 | Trial profile with four GPUs per node at total TP8/PP1 |
+| Qwen3.8-Flash-Next | Public r2 with eight GPUs at TP8 | Import a separate trial package for a custom image, with four GPUs per node at total TP8/PP1 |
+| GLM-5.3-Flash | Custom 256K image with eight GPUs at TP8 | Trial profile with four GPUs per node at total TP8/PP1 |
 
 Across two nodes, 0.6B and 27B accept one, two or four GPUs per node at total TP2/4/8, or one, two, four or eight per node at TP1/2/4/8 with PP2. Before a distributed run, verify the same weights and image on both nodes, select a host-RDMA network with XDR, and check each rank's `BKCL_RDMA_NICS`.
 
-Both Flash layouts require the model-specific field 256K image and eight 96 GiB OAM GPUs. Register the original GLM weights under `GLM-5.3-Flash-BF16`. Two-node inference awaits hardware verification, including the image initialization barrier with four local workers per host.
+The Flash profiles use eight 96 GiB OAM GPUs. Both GLM layouts require the custom 256K image and the original weights registered as `GLM-5.3-Flash-BF16`. Two-node inference awaits hardware verification, including the image initialization barrier with four local workers per host.
 
 If a trial stops, note the deployment ID, each rank's instance UUID and the failure time. In Settings, create a diagnostics bundle scoped to the deployment, nodes and time window. On each Docker node run the supplied `collect.py` with the actual socket, deployment ID, local instance UUID and a new output file. It records devices, network interfaces, engine events and the instance's communication parameters. Add `--include-engine-log` to include original log lines and review them before sharing. After container removal the collector still reports host facts; use the control-plane bundle for startup failures.
 
@@ -143,9 +146,9 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 1d26b6c413fa7d26a8e6aa567cd8271c8e284b73e856166bf79dc4ec90e411eb ## Images and Model Profiles -->
 
-<!-- translation-source-sha256: 485f33c5b543e717472e9dfa5185b18c28e47a97ac4c3c3d5c23c8b520183d46 ## Qwen3.8-Flash-Next on eight OAM devices -->
+<!-- translation-source-sha256: 49ab167a445225495d77f3345487f994f1784263575630c2f4654b8a45ec57c5 ## Qwen3.8-Flash-Next on eight OAM devices -->
 
-<!-- translation-source-sha256: c54705d4aeaa4be6fd3b746fef6b639862002ed80da8966110b61a94b69b5475 ### OAM field trials and log collection -->
+<!-- translation-source-sha256: 854df3f59e7af138ad888a502cb135e4df61e3d349df1254e057b9b6677e2d6c ### OAM field trials and log collection -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 

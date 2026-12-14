@@ -1,6 +1,7 @@
 package inferencecatalog
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,12 +20,22 @@ func TestFlashTrialsRequireEightCardsAcrossTheSelectedHosts(t *testing.T) {
 		t.Run(model.ModelID, func(t *testing.T) {
 			wantSpecs := 2
 			if model.ModelID == "qwen/qwen3.8-flash-next" {
-				wantSpecs++ // also runs on the public single-host r2 image
+				wantSpecs = 1
 			}
 			if len(model.Specs) != wantSpecs {
 				t.Fatalf("got %d profiles, want %d", len(model.Specs), wantSpecs)
 			}
 			for _, spec := range model.Specs {
+				if model.ModelID == "qwen/qwen3.8-flash-next" {
+					const name = "bf16-vllm-kunlun-oam-tp8-piecewise-r2"
+					const image = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2"
+					if spec.Name != name || spec.Image != image {
+						t.Fatalf("unexpected Flash-Next profile %s with image %s", spec.Name, spec.Image)
+					}
+					if slices.Contains(spec.Args, "--speculative-config") || !slices.Contains(spec.Args, "--no-enable-prefix-caching") {
+						t.Fatalf("public r2 Flash-Next must omit MTP and disable prefix caching: %v", spec.Args)
+					}
+				}
 				if spec.Placement == nil {
 					t.Fatal("profile missing placement", spec.Name)
 				}

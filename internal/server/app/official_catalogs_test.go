@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -193,7 +194,7 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 
 	profiles := map[string][]string{
 		"qwen/qwen3-0.6b":         {"bf16-vllm-kunlun-oam-qwen06-single-card", "bf16-vllm-kunlun-oam-qwen06-single-host", "bf16-vllm-kunlun-oam-qwen06-two-host"},
-		"qwen/qwen3.8-flash-next": {"bf16-vllm-kunlun-oam-tp8-piecewise-r2", "kunlun-oam-tp8-dense-mtp3-256k", "kunlun-oam-tp8-dense-mtp3-256k-two-host"},
+		"qwen/qwen3.8-flash-next": {"bf16-vllm-kunlun-oam-tp8-piecewise-r2"},
 		"zai-org/glm-5.3-flash":   {"kunlun-oam-tp8-moe-w8a8-mtp4-256k", "kunlun-oam-tp8-moe-w8a8-mtp4-256k-two-host"},
 	}
 	read := func(modelID, name string) store.InferenceSpecRow {
@@ -220,6 +221,33 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 	}
 	const id = "qwen/qwen3-0.6b"
 	one, two := profiles[id][0], profiles[id][1]
+
+	const flash = "qwen/qwen3.8-flash-next"
+	const publicFlash = "bf16-vllm-kunlun-oam-tp8-piecewise-r2"
+	retiredFlash := []string{"kunlun-oam-tp8-dense-mtp3-256k", "kunlun-oam-tp8-dense-mtp3-256k-two-host"}
+	flashModel, err := st.InferenceModelByModelID(flash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range flashModel.Specs {
+		if slices.Contains(retiredFlash, spec.Name) {
+			t.Fatalf("fresh install added retired Flash-Next profile %s", spec.Name)
+		}
+	}
+	// A preview install and a manual import both wrote user specs. A site
+	// may still use these names for its own validated images.
+	siteFlash := make(map[string]store.InferenceSpecRow, len(retiredFlash))
+	for _, name := range retiredFlash {
+		spec := read(flash, publicFlash)
+		spec.ID = 0
+		spec.Name = name
+		spec.Image = "example.test/site:" + name
+		if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: flash, Specs: []store.InferenceSpecRow{spec}}}, false); err != nil {
+			t.Fatal(err)
+		}
+		siteFlash[name] = read(flash, name)
+	}
+
 	tuned := read(id, one)
 	tuned.Image = "example.test/site:tuned"
 	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: id, Specs: []store.InferenceSpecRow{tuned}}}, true); err != nil {
@@ -235,4 +263,9 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 		t.Fatalf("site profile changed: id=%d image=%q", got.ID, got.Image)
 	}
 	read(id, two)
+	for name, want := range siteFlash {
+		if got := read(flash, name); got.ID != want.ID || got.Image != want.Image || got.PackageDigest != want.PackageDigest {
+			t.Fatalf("site Flash-Next profile %s changed: id=%d image=%q digest=%q", name, got.ID, got.Image, got.PackageDigest)
+		}
+	}
 }
