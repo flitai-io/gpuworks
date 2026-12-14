@@ -159,7 +159,7 @@ func TestExecOwnershipFallsBackToTheDaemonAndRefusesForeignExecs(t *testing.T) {
 	h := newHarness(t)
 	c := h.start(appA, nil)
 	id := runningContainer(c)
-	execID := createExec(c, id, "echo", "x")
+	createExec(c, id, "echo", "x")
 
 	// A restarted agent has no memory of the exec: it asks the daemon.
 	if err := h.p.Stop(appA); err != nil {
@@ -168,7 +168,7 @@ func TestExecOwnershipFallsBackToTheDaemonAndRefusesForeignExecs(t *testing.T) {
 	// Stop removed the containers; recreate a container + exec as the
 	// previous endpoint would have, then restart.
 	ctr := h.docker.addContainer("sandbox-old", map[string]string{proto.SandboxLabel: appA}, true)
-	execID = h.docker.addExec(ctr.ID, "echo", "again")
+	execID := h.docker.addExec(ctr.ID, "echo", "again")
 	c = h.start(appA, nil)
 	before := len(h.docker.callLog())
 	c.mustCall(http.MethodGet, "/v1.55/exec/"+execID+"/json", nil, 200)

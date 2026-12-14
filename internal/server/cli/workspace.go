@@ -121,6 +121,7 @@ func (t tunnelTarget) dial(ctx context.Context) (net.Conn, error) {
 	if t.insecure {
 		opts.HTTPClient = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}} //nolint:gosec // asked for with --insecure
 	}
+	//nolint:bodyclose // coder/websocket.Dial owns handshake bodies; NetConn below owns the upgraded connection.
 	c, resp, err := websocket.Dial(ctx, t.url, opts)
 	if err != nil {
 		if resp != nil {

@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -10,6 +11,23 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
+
+// wireTrusted is the deprecated "trusted" an earlier client reads in a
+// catalog entry's JSON.
+func wireTrusted(t *testing.T, e dto.AppCatalogEntry) bool {
+	t.Helper()
+	data, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Trusted *bool `json:"trusted"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil || wire.Trusted == nil {
+		t.Fatalf("entry JSON %s has no trusted: %v", data, err)
+	}
+	return *wire.Trusted
+}
 
 func TestImportInstallsAndListsTheApp(t *testing.T) {
 	r := newRig(t)
@@ -23,7 +41,7 @@ func TestImportInstallsAndListsTheApp(t *testing.T) {
 		t.Fatalf("catalog = %+v, %v", list, err)
 	}
 	notes, tools := list[0], list[1]
-	if notes.Name != "notes" || notes.Source != approw.SourceImported || !notes.Trusted || !notes.Resident ||
+	if notes.Name != "notes" || notes.Source != approw.SourceImported || !wireTrusted(t, notes) || !notes.Resident ||
 		notes.EntryMode != EntryPath || !notes.Gateway || notes.Sandbox != appspec.SandboxDocker ||
 		notes.Data == nil || notes.Data.Prefer != "shared" || notes.Data.AllowLocal || notes.Title.ZH != "笔记" ||
 		len(notes.Jobs) != 0 || notes.Views == nil {

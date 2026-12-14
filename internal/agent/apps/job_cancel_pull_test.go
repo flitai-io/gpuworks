@@ -2,7 +2,6 @@ package apps
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,11 +14,9 @@ import (
 // line, then holds until its context ends (a cancel, as the runtime CLI
 // killed by it does) or the test lets it finish.
 type blockingPuller struct {
-	mu      sync.Mutex
 	started chan struct{}
 	finish  chan struct{}
 	ended   chan error
-	done    bool // finish was closed: the image arrives
 }
 
 func newBlockingPuller() *blockingPuller {

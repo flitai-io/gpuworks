@@ -204,22 +204,6 @@ func (s *Service) usedPorts(nodeID uint) (map[int]bool, error) {
 	return used, nil
 }
 
-// pickMasterPort is the first port of the apps' range on node that no
-// instance and no run holds; s.placeMu is held.
-func (s *Service) pickMasterPort(node approw.Node) (int, error) {
-	used, err := s.usedPorts(node.ID)
-	if err != nil {
-		return 0, err
-	}
-	for port := s.ports.Start; port <= s.ports.End; port++ {
-		if !used[port] {
-			return port, nil
-		}
-	}
-	return 0, messages.NewProductError(messages.ErrorAppPortsExhausted, "node "+node.Name+" has no free port for the run's ranks to meet at",
-		map[string]any{"node": node.Name, "start": s.ports.Start, "end": s.ports.End})
-}
-
 // rankUnreachable reports whether a rank's node cannot take up a change to
 // its run now: deleted, offline, or an agent without job runs.
 func (s *Service) rankUnreachable(rank approw.JobRank) bool {

@@ -39,7 +39,7 @@ func TestTheServerPreinstallsTheEmbeddedApps(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name)
 		if e.Source != approw.SourceBuiltin || e.Origin != approw.OriginBuiltin || e.Version == "" || e.VersionsKept != 1 ||
-			!e.Trusted || !e.Removable || e.UpdateAvailable != nil {
+			!wireTrusted(t, e) || !e.Removable || e.UpdateAvailable != nil {
 			t.Fatalf("%s = %+v", e.Name, e)
 		}
 		app, _ := r.st.AppByName(e.Name)

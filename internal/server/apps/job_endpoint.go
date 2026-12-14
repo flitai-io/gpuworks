@@ -111,7 +111,7 @@ func endpointValues(svc *appspec.Service, port int, tokens RunTokens, values *ap
 		env["OPENAI_BASE_URL"], env["OPENAI_API_KEY"] = values.GatewayURL, tokens.Gateway
 	}
 	if svc.Calls {
-		values.AppsURL, values.AppsToken = AppsURL(port), tokens.Apps
+		values.AppsURL, values.AppsToken = OtherAppsURL(port), tokens.Apps
 	}
 	if len(svc.Platform) > 0 {
 		values.PlatformURL, values.PlatformToken = PlatformURL(port), tokens.Platform

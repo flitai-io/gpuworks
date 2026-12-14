@@ -53,7 +53,7 @@ func TestImportGrantsWhatTheRequestGrants(t *testing.T) {
 		{Name: appspec.CapConsoleOrigin, Risky: true, Granted: false}, {Name: appspec.CapGateway, Risky: true, Granted: true},
 		{Name: appspec.CapSandbox, Risky: true, Granted: true}, {Name: appspec.CapData, Risky: false, Granted: true},
 	}
-	if !reflect.DeepEqual(res.App.Capabilities, want) || res.App.Trusted || res.App.EntryMode != EntryPort {
+	if !reflect.DeepEqual(res.App.Capabilities, want) || wireTrusted(t, res.App) || res.App.EntryMode != EntryPort {
 		t.Fatalf("entry = %+v", res.App)
 	}
 }
@@ -73,7 +73,7 @@ func TestRevokingConsoleOriginMovesInstancesToPortEntry(t *testing.T) {
 	before, _ := r.st.AppInstanceByID(inst.ID)
 	notes := fixture(t, "notes")
 	res, _, err := r.svc.Import(t.Context(), dto.AppImportRequest{Compose: notes, Grants: grantsFor(t, notes, false)})
-	if err != nil || res.Recreated != 1 || res.Notice != nil || res.App.EntryMode != EntryPort || res.App.Trusted {
+	if err != nil || res.Recreated != 1 || res.Notice != nil || res.App.EntryMode != EntryPort || wireTrusted(t, res.App) {
 		t.Fatalf("revoke = %+v %v", res, err)
 	}
 	after, _ := r.st.AppInstanceByID(inst.ID)

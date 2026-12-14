@@ -34,10 +34,10 @@ func PlatformURL(port int) string {
 	return "http://" + appspec.PlatformWebHost + ":" + strconv.Itoa(port) + PlatformPathPrefix
 }
 
-// AppsURL is where an app calls other apps from inside its container
+// OtherAppsURL is where an app calls other apps from inside its container
 // (${GPUWORKS_APPS_URL}): the same node-local endpoint as the gateway, below
 // AppsPathPrefix.
-func AppsURL(port int) string {
+func OtherAppsURL(port int) string {
 	return "http://" + appspec.PlatformWebHost + ":" + strconv.Itoa(port) + AppsPathPrefix
 }
 
@@ -110,7 +110,7 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, sec render
 		// An instance created before its app asked for calls has no
 		// endpoint port: the variables stay empty, so the file does not
 		// resolve (APP_SPEC_UNRESOLVED) until the instance is created again.
-		values.AppsURL, values.AppsToken = AppsURL(inst.GatewayPort), sec.callToken
+		values.AppsURL, values.AppsToken = OtherAppsURL(inst.GatewayPort), sec.callToken
 	}
 	if len(res.Platform) > 0 && inst.GatewayPort > 0 {
 		values.PlatformURL, values.PlatformToken = PlatformURL(inst.GatewayPort), sec.platformToken
