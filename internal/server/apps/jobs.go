@@ -72,11 +72,18 @@ type JobStore interface {
 var errNoJobStore = errors.New("job runs are not available on this server")
 
 func (s *Service) jobStore() (JobStore, error) {
-	js, ok := s.store.(JobStore)
+	js, ok := s.optionalJobStore()
 	if !ok {
 		return nil, errNoJobStore
 	}
 	return js, nil
+}
+
+// optionalJobStore is the service's store as a JobStore, and whether it keeps job
+// runs at all: a path with nothing to do without them asks this.
+func (s *Service) optionalJobStore() (JobStore, bool) {
+	js, ok := s.store.(JobStore)
+	return js, ok
 }
 
 // Paging of an instance's runs.

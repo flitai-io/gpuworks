@@ -169,8 +169,7 @@ const CodeNeedsNewerPlatform = "APP_NEEDS_NEWER_PLATFORM" // app, version, requi
 // PlatformAllows refuses an app version whose platform requirement does
 // not allow the platform whose version string is platform.
 func PlatformAllows(app, version, requires, platform string) error {
-	r, err := appspec.ParseRequirement(requires)
-	if err != nil || r.AllowsPlatform(platform) {
+	if !platformRefused(requires, platform) {
 		return nil
 	}
 	what := app
@@ -179,4 +178,11 @@ func PlatformAllows(app, version, requires, platform string) error {
 	}
 	return fail(CodeNeedsNewerPlatform, what+" requires platform "+requires+"; this is "+platform,
 		"app", app, "version", version, "requires", requires, "platform", platform)
+}
+
+// platformRefused reports whether the requirement requires refuses the
+// platform; a requirement that does not parse refuses none.
+func platformRefused(requires, platform string) bool {
+	r, err := appspec.ParseRequirement(requires)
+	return err == nil && !r.AllowsPlatform(platform)
 }

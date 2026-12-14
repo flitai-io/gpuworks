@@ -357,8 +357,8 @@ func (c *renderCache) ofRun(inst approw.Instance, run approw.JobRun) (approw.App
 // read of the node's ranks and their runs, each rendered. The caller sends
 // them only to an agent that runs jobs.
 func (s *Service) NodeJobRuns(nodeID uint) ([]proto.AppJobRun, error) {
-	js, err := s.jobStore()
-	if err != nil {
+	js, ok := s.optionalJobStore()
+	if !ok {
 		return nil, nil
 	}
 	runs, err := js.AppJobRunsForNode(nodeID)
@@ -380,8 +380,8 @@ func (s *Service) NodeJobRuns(nodeID uint) ([]proto.AppJobRun, error) {
 // now, or one whose agent runs no jobs, gets it with its next full desired
 // state.
 func (s *Service) pushJobRun(id string) error {
-	js, err := s.jobStore()
-	if err != nil {
+	js, ok := s.optionalJobStore()
+	if !ok {
 		return nil
 	}
 	run, err := js.AppJobRunByID(id)
@@ -453,8 +453,8 @@ func (s *Service) jobEvent(key, reason string, failed map[string]bool) {
 // node), or every rank of a run over several nodes is ready and not all
 // have started. Sending again is harmless: a node keeps a body it has.
 func (s *Service) pushIfRanksOwed(id string) error {
-	js, err := s.jobStore()
-	if err != nil {
+	js, ok := s.optionalJobStore()
+	if !ok {
 		return nil
 	}
 	run, err := js.AppJobRunByID(id)

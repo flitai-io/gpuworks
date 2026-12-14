@@ -27,8 +27,8 @@ const lifetimePerPass = 100
 // read of the node's workspaces, each rendered. The caller sends them only
 // to an agent that runs workspaces.
 func (s *Service) NodeWorkspaces(nodeID uint) ([]proto.AppWorkspace, error) {
-	wst, err := s.workspaceStore()
-	if err != nil {
+	wst, ok := s.optionalWorkspaceStore()
+	if !ok {
 		return nil, nil
 	}
 	rows, err := wst.AppWorkspacesForNode(nodeID)
@@ -174,8 +174,8 @@ func (s *Service) failWorkspace(wst WorkspaceStore, id, code, message string) {
 // pushWorkspace sends one workspace to its node. A node offline now, or one
 // whose agent runs no workspaces, gets it with its next full desired state.
 func (s *Service) pushWorkspace(id string) error {
-	wst, err := s.workspaceStore()
-	if err != nil {
+	wst, ok := s.optionalWorkspaceStore()
+	if !ok {
 		return nil
 	}
 	ws, err := wst.AppWorkspaceByID(id)

@@ -129,9 +129,17 @@ const (
 var errNoWorkspaceStore = errors.New("workspaces are not available on this server")
 
 func (s *Service) workspaceStore() (WorkspaceStore, error) {
-	ws, ok := s.store.(WorkspaceStore)
+	ws, ok := s.optionalWorkspaceStore()
 	if !ok {
 		return nil, errNoWorkspaceStore
 	}
 	return ws, nil
+}
+
+// optionalWorkspaceStore is the service's store as a WorkspaceStore, and whether it
+// keeps workspaces at all: a path with nothing to do without them asks
+// this.
+func (s *Service) optionalWorkspaceStore() (WorkspaceStore, bool) {
+	ws, ok := s.store.(WorkspaceStore)
+	return ws, ok
 }

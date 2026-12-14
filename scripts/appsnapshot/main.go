@@ -141,12 +141,8 @@ func run(repo, index, lockPath, out string, update, check bool) error {
 // regenerating does not move the release date of a version that did not
 // change. A missing or unreadable previous snapshot keeps nothing.
 func keepReleaseDates(snap appindex.MemFS, out string) error {
-	prevData, err := os.ReadFile(filepath.Join(out, appindex.FileName))
-	if err != nil {
-		return nil
-	}
-	prev, err := appindex.Parse(prevData)
-	if err != nil {
+	prev := previousSnapshot(out)
+	if prev == nil {
 		return nil
 	}
 	x, err := appindex.Parse(snap[appindex.FileName])
@@ -178,6 +174,20 @@ func keepReleaseDates(snap appindex.MemFS, out string) error {
 	}
 	snap[appindex.FileName] = data
 	return nil
+}
+
+// previousSnapshot is the index the snapshot in out holds (nil when it is
+// missing or unreadable).
+func previousSnapshot(out string) *appindex.Index {
+	data, err := os.ReadFile(filepath.Join(out, appindex.FileName))
+	if err != nil {
+		return nil
+	}
+	prev, err := appindex.Parse(data)
+	if err != nil {
+		return nil
+	}
+	return prev
 }
 
 // openIndex reads a published index: a directory, a bundle, or a URL.

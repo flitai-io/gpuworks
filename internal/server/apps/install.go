@@ -144,11 +144,7 @@ func (s *Service) platformAllows(spec *appspec.Spec) error {
 // installed version's data refuses a downgrade (APP_DOWNGRADE_REFUSED),
 // unless the administrator forces it, which is logged for the audit.
 func (s *Service) checkDowngrade(existing approw.App, spec *appspec.Spec, force bool, actor string) error {
-	if versionKind(existing.Version, spec.Version) != versionDowngrade {
-		return nil
-	}
-	current, err := s.specs.parse(existing.Digest, existing.Compose)
-	if err != nil || !current.RefusesDowngrade() {
+	if versionKind(existing.Version, spec.Version) != versionDowngrade || !s.dataRefusesDowngrade(existing) {
 		return nil
 	}
 	if force {
@@ -159,6 +155,14 @@ func (s *Service) checkDowngrade(existing approw.App, spec *appspec.Spec, force 
 	return messages.NewProductError(messages.ErrorAppDowngradeRefused,
 		"app "+spec.Name+" "+existing.Version+" keeps data that "+spec.Version+" may not read (x-gpuworks.data.downgrade: refused); force it to install anyway",
 		map[string]any{"app": spec.Name, "from": existing.Version, "to": spec.Version})
+}
+
+// dataRefusesDowngrade reports whether the installed version's file
+// refuses a downgrade of its data; a file that no longer parses refuses
+// none.
+func (s *Service) dataRefusesDowngrade(existing approw.App) bool {
+	current, err := s.specs.parse(existing.Digest, existing.Compose)
+	return err == nil && current.RefusesDowngrade()
 }
 
 // keptGrants are the app's grants the file still declares.

@@ -22,8 +22,8 @@ func refuseJobRunCards(tx *gorm.DB, nodeID uint, gpuIndexes string) error {
 	if gpuIndexes == "" || nodeID == 0 {
 		return nil
 	}
-	var indexes []int
-	if json.Unmarshal([]byte(gpuIndexes), &indexes) != nil || len(indexes) == 0 {
+	indexes := cardIndexes(gpuIndexes)
+	if len(indexes) == 0 {
 		return nil
 	}
 	var n int64
@@ -35,4 +35,14 @@ func refuseJobRunCards(tx *gorm.DB, nodeID uint, gpuIndexes string) error {
 		return ErrCardHeldByJobRun
 	}
 	return nil
+}
+
+// cardIndexes are the card indexes of an instance's gpu_indexes column
+// (none when it does not decode).
+func cardIndexes(gpuIndexes string) []int {
+	var indexes []int
+	if json.Unmarshal([]byte(gpuIndexes), &indexes) != nil {
+		return nil
+	}
+	return indexes
 }

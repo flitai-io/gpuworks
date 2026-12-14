@@ -22,8 +22,8 @@ const NodeLostRetention = 7 * 24 * time.Hour
 // workspaces (NODE_HAS_WORKSPACES): their files are on it. A forced delete
 // skips it and reports the loss afterwards (NodeWorkspacesLost).
 func (s *Service) RefuseNodeWithWorkspaces(ctx context.Context, nodeUUID string) error {
-	wst, err := s.workspaceStore()
-	if err != nil {
+	wst, ok := s.optionalWorkspaceStore()
+	if !ok {
 		return nil
 	}
 	node, err := s.store.AppNodeByUUID(nodeUUID)
@@ -47,8 +47,8 @@ func (s *Service) RefuseNodeWithWorkspaces(ctx context.Context, nodeUUID string)
 // WORKSPACE_NODE_LOST, holding nothing, and stays listed for its app to
 // learn the outcome for NodeLostRetention (or until the app deletes it).
 func (s *Service) NodeWorkspacesLost(ctx context.Context, nodeID uint, node string) error {
-	wst, err := s.workspaceStore()
-	if err != nil {
+	wst, ok := s.optionalWorkspaceStore()
+	if !ok {
 		return nil
 	}
 	ids, err := wst.LoseNodeAppWorkspaces(nodeID, "node "+node+" was deleted with force; the workspace's container and its files went with it")

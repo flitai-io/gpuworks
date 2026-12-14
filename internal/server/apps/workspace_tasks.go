@@ -53,8 +53,8 @@ type workspaceOccupants struct{ s *Service }
 func (workspaceOccupants) OccupantKind() string        { return "workspace" }
 func (workspaceOccupants) Visible(c tasks.Caller) bool { return c.Admin }
 func (o workspaceOccupants) NodeOccupants(_ context.Context, nodeID uint) ([]dto.NodeOccupant, error) {
-	wst, err := o.s.workspaceStore()
-	if err != nil {
+	wst, ok := o.s.optionalWorkspaceStore()
+	if !ok {
 		return nil, nil
 	}
 	list, err := wst.AppWorkspacesForNode(nodeID)
@@ -99,8 +99,8 @@ func (snapshotTasks) Category() string            { return dto.TaskCategorySyste
 func (snapshotTasks) Visible(c tasks.Caller) bool { return c.Admin }
 
 func (p snapshotTasks) List(ctx context.Context, q tasks.Query) ([]tasks.Row, error) {
-	wst, err := p.s.workspaceStore()
-	if err != nil {
+	wst, ok := p.s.optionalWorkspaceStore()
+	if !ok {
 		return nil, nil
 	}
 	insts, err := p.s.store.ListAppInstances()

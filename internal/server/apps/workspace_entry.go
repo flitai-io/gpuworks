@@ -141,11 +141,17 @@ func (s *Service) WorkspaceOrigin(scope, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u, err := url.Parse(strings.TrimSpace(node.ServerURL))
+	return originOf(node.ServerURL), nil
+}
+
+// originOf is the scheme and host of the URL raw ("" when raw is not an
+// absolute URL).
+func originOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", nil
+		return ""
 	}
-	return u.Scheme + "://" + u.Host, nil
+	return u.Scheme + "://" + u.Host
 }
 
 // WorkspaceTerminalTarget is the node and container a terminal into
