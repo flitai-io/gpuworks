@@ -420,7 +420,8 @@ func (s *Service) pushJobRun(id string) error {
 
 // jobEvent acts on one job run change: a run created, canceled, or whose
 // ranks need their bodies again (they may start, or a rank failed) is sent
-// to its nodes; a deleted one was removed by its deleter. A send that fails
+// to its nodes; a deleted one's containers go through the removals its
+// deleter recorded (sendRemovals). A send that fails
 // is retried (failed, keyed by the event key).
 func (s *Service) jobEvent(key, reason string, failed map[string]bool) {
 	id := strings.TrimPrefix(key, "jobrun:")
@@ -487,18 +488,6 @@ func (s *Service) cancelUnreachableByID(id string) {
 		return
 	}
 	s.cancelUnreachable(js, run)
-}
-
-// retryKey sends again what a failed event was about: a job run or an
-// instance.
-func (s *Service) retryKey(key string) error {
-	if id, ok := strings.CutPrefix(key, workspaceKeyPrefix); ok {
-		return s.pushWorkspace(id)
-	}
-	if id, ok := strings.CutPrefix(key, "jobrun:"); ok {
-		return s.pushJobRun(id)
-	}
-	return s.push(key)
 }
 
 // sweepJobRuns ends the ranks whose node is gone: deleted, or offline and

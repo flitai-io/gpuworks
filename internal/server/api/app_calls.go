@@ -20,10 +20,10 @@ const appCallsPrefix = "/api/v1/apps"
 // appCallRoutes registers the forwarded calls: administrators only, the
 // methods an app's API may declare (the API says which it takes), and not
 // compressed, since the response is the app's and may stream. /apps alone
-// lists what may be called.
+// lists what may be called, from the store: it reaches no node.
 func (a *apiHandlers) appCallRoutes(r chi.Router) {
 	r.Use(a.managementAuth, tokensWithinScope)
-	r.Get("/apps", a.appCall)
+	r.Get("/apps", a.appDirectory)
 	// One registration per method of appCallMethods, written out so the
 	// route checks read each one (scripts/sessionreach).
 	r.Get("/apps/*", a.appCall)
@@ -54,6 +54,19 @@ func (a *apiHandlers) appCall(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := strings.TrimPrefix(r.URL.EscapedPath(), appCallsPrefix)
 	a.d.Apps.ServeAppCall(w, r, claims, rest)
+}
+
+// appDirectory answers /api/v1/apps: what the authenticated user may call.
+func (a *apiHandlers) appDirectory(w http.ResponseWriter, r *http.Request) {
+	if !a.appsReady(w) {
+		return
+	}
+	claims, ok := a.claimsFromRequest(r)
+	if !ok {
+		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
+		return
+	}
+	a.d.Apps.ServeAppDirectory(w, r, claims)
 }
 
 // openAppPage resolves where the console opens a declared page of an

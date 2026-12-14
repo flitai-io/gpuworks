@@ -175,8 +175,11 @@ func TestARunOverTwoNodesSucceedsWhenEveryRankDoes(t *testing.T) {
 	if _, err := r.svc.JobRunNodeUUID(t.Context(), run.ID, 2); productCode(err) != messages.ErrorAppJobRankNotFound {
 		t.Fatalf("rank 2: %v", err)
 	}
-	// Delete: both nodes remove the container.
+	// Delete: both nodes remove the container, told by the leader's loop.
 	if err := r.svc.DeleteJobRun(t.Context(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.sendRemovals(); err != nil {
 		t.Fatal(err)
 	}
 	for _, node := range []*store.Node{r.a, r.b} {

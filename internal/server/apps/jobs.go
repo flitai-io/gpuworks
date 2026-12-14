@@ -441,8 +441,8 @@ func (s *Service) CancelJobRun(ctx context.Context, id string) (dto.AppJobRun, e
 	return s.jobRunDTO(run, &names{store: s.store}, true), nil
 }
 
-// DeleteJobRun deletes a run that has ended, and tells its node to remove
-// the container (and with it the logs). One that has not ended is kept
+// DeleteJobRun deletes a run that has ended; the leader's loop then tells
+// its nodes to remove the containers (and with them the logs). One that has not ended is kept
 // (APP_JOB_RUN_ACTIVE).
 func (s *Service) DeleteJobRun(ctx context.Context, id string) error {
 	js, _, err := s.jobRun(id)
@@ -459,7 +459,7 @@ func (s *Service) DeleteJobRun(ctx context.Context, id string) error {
 		return err
 	}
 	s.nodes.ForgetAppProgress(id)
-	s.removeRunContainers([]approw.PrunedJobRun{{ID: run.ID, NodeID: run.NodeID, NodeIDs: run.NodeIDs()}})
+	s.removals.addRuns([]approw.PrunedJobRun{{ID: run.ID, NodeID: run.NodeID, NodeIDs: run.NodeIDs()}})
 	return nil
 }
 
@@ -478,29 +478,4 @@ func (s *Service) JobRunNodeUUID(ctx context.Context, id string, rank int) (stri
 	}
 	node, err := s.store.AppNodeByID(nodeIDs[rank])
 	return node.UUID, err
-}
-
-// removeRunContainers tells the nodes of deleted runs' ranks to remove
-// their containers; a node offline now removes them when its full desired state,
-// which no longer lists them, arrives.
-func (s *Service) removeRunContainers(runs []approw.PrunedJobRun) {
-	byNode := map[uint][]string{}
-	for _, r := range runs {
-		nodeIDs := r.NodeIDs
-		if len(nodeIDs) == 0 {
-			nodeIDs = []uint{r.NodeID}
-		}
-		for _, nodeID := range nodeIDs {
-			byNode[nodeID] = append(byNode[nodeID], r.ID)
-		}
-	}
-	for nodeID, ids := range byNode {
-		node, err := s.store.AppNodeByID(nodeID)
-		if err != nil || !s.nodes.Online(node.UUID) || !hasCap(s.nodes.NodeCaps(node.UUID), proto.CapAppJobs) {
-			continue
-		}
-		if err := s.nodes.PushToNode(node.UUID, proto.StateUpdate{RemovedAppJobRuns: ids}); err != nil {
-			s.log.Warn("tell node to remove job run containers", "node", node.UUID, "runs", len(ids), "err", err)
-		}
-	}
 }

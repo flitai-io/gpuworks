@@ -55,8 +55,9 @@ func (s *Service) CreateJobRun(ctx context.Context, instanceID string, req dto.A
 // for one card, exactly one wins, and a run over several nodes gets all its
 // cards or none. A run over several nodes is also planned on the network
 // its nodes share (the planner refuses nodes that share none) and holds a
-// port of rank 0's node for its ranks to meet at. Its creation then sends
-// it to its nodes.
+// port of rank 0's node for its ranks to meet at. The leader's loop then
+// sends it to its nodes (and tells them to remove the containers of the
+// ended runs its creation pruned).
 func (s *Service) createJobRun(ctx context.Context, inst approw.Instance, req dto.AppJobRunCreateRequest, origin jobRunOrigin) (dto.AppJobRun, error) {
 	js, err := s.jobStore()
 	if err != nil {
@@ -127,7 +128,7 @@ func (s *Service) createJobRun(ctx context.Context, inst approw.Instance, req dt
 	if err != nil {
 		return dto.AppJobRun{}, s.claimError(err, nodes)
 	}
-	s.removeRunContainers(created.Pruned)
+	s.removals.addRuns(created.Pruned)
 	return s.jobRunDTO(created.Run, &names{store: s.store}, true), nil
 }
 

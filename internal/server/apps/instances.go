@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/appspec"
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -176,9 +175,10 @@ func (s *Service) Restart(ctx context.Context, id string) error {
 	return storeErr(id, s.store.SetAppDesired(id, true, true))
 }
 
-// Delete removes the instance and revokes its gateway key, and tells its
-// node to remove the container; a node offline now is told by the full
-// desired state it gets when it returns, which no longer lists it. Its job
+// Delete removes the instance and revokes its gateway key; the leader's
+// loop then tells its node to remove the container (sendRemovals), and a
+// node offline then is told by the full desired state it gets when it
+// returns, which no longer lists it. Its job
 // runs that have ended go with it (their containers too); an instance with a
 // run that has not ended is kept (APP_INSTANCE_HAS_ACTIVE_RUNS): cancel the
 // run first. The data directories on the storage stay.
@@ -206,15 +206,9 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return storeErr(id, err)
 	}
-	s.removeRunContainers(runs)
 	s.nodes.ForgetAppProgress(id)
-	node, err := s.store.AppNodeByID(row.NodeID)
-	if err != nil || !s.nodes.Online(node.UUID) {
-		return nil
-	}
-	if err := s.nodes.PushToNode(node.UUID, proto.StateUpdate{RemovedApps: []string{id}}); err != nil {
-		s.log.Warn("tell node to remove app instance", "app", id, "node", node.UUID, "err", err)
-	}
+	s.removals.addRuns(runs)
+	s.removals.addApp(row.NodeID, id)
 	return nil
 }
 

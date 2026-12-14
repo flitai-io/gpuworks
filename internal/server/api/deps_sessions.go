@@ -39,8 +39,8 @@ const (
 var depsMemberGroups = map[string]memberGroup{
 	"Apps.CancelJobRun":                        memberNone,
 	"Apps.CancelJobRunGroup":                   memberNone,
-	"Apps.CreateJobRun":                        memberCall, // sends the run to its nodes at once (pushJobRun)
-	"Apps.DeleteJobRun":                        memberCall, // removes the run's containers on its nodes
+	"Apps.CreateJobRun":                        memberRead, // checks its nodes' agents run jobs; the leader's loop sends it
+	"Apps.DeleteJobRun":                        memberNone, // the leader's loop tells its nodes to remove the containers
 	"Apps.DeleteWorkspace":                     memberRead,
 	"Apps.JobOptionsForModels":                 memberRead,
 	"Apps.JobRun":                              memberRead,
@@ -72,7 +72,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Apps.Catalog":                             memberNone,
 	"Apps.CountActiveJobRuns":                  memberNone,
 	"Apps.Create":                              memberRead, // places the instance on an online node that runs apps
-	"Apps.Delete":                              memberCall, // removes the instance's ended runs' containers on their nodes
+	"Apps.Delete":                              memberNone, // the leader's loop tells its node to remove the containers
 	"Apps.DeleteApp":                           memberNone,
 	"Apps.DeleteRepository":                    memberNone,
 	"Apps.Get":                                 memberRead, // the instance with its node's state
@@ -88,6 +88,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Apps.RevealKey":                           memberNone,
 	"Apps.Rollback":                            memberNone,
 	"Apps.ServeAppCall":                        memberCall, // tunnels to the app on its node
+	"Apps.ServeAppDirectory":                   memberNone, // the callable APIs, from the store
 	"Apps.ServeAppPath":                        memberCall, // tunnels to the app on its node
 	"Apps.SetGrants":                           memberNone,
 	"Apps.Start":                               memberNone, // the desired state the leader sends

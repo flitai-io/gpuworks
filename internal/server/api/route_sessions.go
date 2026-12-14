@@ -33,8 +33,8 @@ const (
 // or stops reaching it (ADR 0126 decision 4).
 var routeSessionClasses = map[string]sessionClass{
 	"DELETE /api/v1/app-catalog/{name}":                             routeControlPlane,
-	"DELETE /api/v1/app-instances/{id}":                             routeSession,
-	"DELETE /api/v1/app-job-runs/{id}":                              routeSession,
+	"DELETE /api/v1/app-instances/{id}":                             routeControlPlane,
+	"DELETE /api/v1/app-job-runs/{id}":                              routeControlPlane,
 	"DELETE /api/v1/app-repositories/{name}":                        routeControlPlane,
 	"DELETE /api/v1/apps/*":                                         routeSession,
 	"DELETE /api/v1/app-workspaces/{id}":                            routeSessionDisplay,
@@ -56,7 +56,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"GET /api/v1/app-job-runs/{id}":                                 routeSessionDisplay,
 	"GET /api/v1/app-job-runs/{id}/logs":                            routeSession,
 	"GET /api/v1/app-repositories":                                  routeControlPlane,
-	"GET /api/v1/apps":                                              routeSession,
+	"GET /api/v1/apps":                                              routeControlPlane,
 	"GET /api/v1/apps/*":                                            routeSession,
 	"GET /api/v1/app-workspaces/{id}":                               routeSessionDisplay,
 	"GET /api/v1/app-workspaces/{id}/logs":                          routeSession,
@@ -82,7 +82,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/app-instances/{id}/gateway-key/reset":             routeControlPlane,
 	"POST /api/v1/app-instances/{id}/gateway-key/reveal":            routeControlPlane,
 	"POST /api/v1/app-instances/{id}/job-run-groups/{group}/cancel": routeControlPlane,
-	"POST /api/v1/app-instances/{id}/job-runs":                      routeSession,
+	"POST /api/v1/app-instances/{id}/job-runs":                      routeSessionDisplay,
 	"POST /api/v1/app-instances/{id}/restart":                       routeControlPlane,
 	"POST /api/v1/app-instances/{id}/start":                         routeControlPlane,
 	"POST /api/v1/app-instances/{id}/stop":                          routeControlPlane,

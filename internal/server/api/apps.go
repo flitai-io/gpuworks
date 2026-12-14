@@ -64,6 +64,9 @@ type AppsService interface {
 	// instance declares, for user, an authenticated administrator
 	// (app_calls.go).
 	ServeAppCall(w http.ResponseWriter, r *http.Request, user auth.Claims, rest string)
+	// ServeAppDirectory answers /api/v1/apps for user, an authenticated
+	// administrator: what may be called, from the store (app_calls.go).
+	ServeAppDirectory(w http.ResponseWriter, r *http.Request, user auth.Claims)
 	// OpenPage resolves where the console opens page key ("" for the
 	// default view) of the instance named name with params; parameters
 	// that do not fit are returned as problems beside the error.

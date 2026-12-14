@@ -28,6 +28,10 @@ func (x appsAPI) ServeAppPath(w http.ResponseWriter, r *http.Request, user auth.
 	x.entry.ServePath(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: appEntryRole(user.Role, user.TenantID)})
 }
 
+func (x appsAPI) ServeAppDirectory(w http.ResponseWriter, r *http.Request, user auth.Claims) {
+	x.entry.ServeAdminDirectory(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: appEntryRole(user.Role, user.TenantID)})
+}
+
 func (x appsAPI) ServeAppCall(w http.ResponseWriter, r *http.Request, user auth.Claims, rest string) {
 	x.entry.ServeAdminCall(w, r, appentry.User{ID: user.UserID, Username: user.Username, Role: appEntryRole(user.Role, user.TenantID)}, rest)
 }

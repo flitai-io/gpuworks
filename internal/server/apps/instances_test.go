@@ -197,7 +197,15 @@ func TestLifecycleActions(t *testing.T) {
 	if again, _ := r.svc.RevealKey(t.Context(), inst.ID); again == key || gen() != 4 {
 		t.Fatalf("reset kept the key or the generation (%d)", gen())
 	}
+	before := len(r.nodes.pushed(r.a.UUID))
 	if err := r.svc.Delete(t.Context(), inst.ID); err != nil {
+		t.Fatal(err)
+	}
+	// The delete calls no node; the leader's loop tells it.
+	if got := len(r.nodes.pushed(r.a.UUID)); got != before {
+		t.Fatalf("the delete pushed to the node itself: %d pushes, %d before", got, before)
+	}
+	if err := r.svc.sendRemovals(); err != nil {
 		t.Fatal(err)
 	}
 	pushes := r.nodes.pushed(r.a.UUID)

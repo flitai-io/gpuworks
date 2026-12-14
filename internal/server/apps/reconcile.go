@@ -67,6 +67,11 @@ func (s *Service) serve(ctx context.Context, sub *bus.Subscription) {
 				s.passWaiting(now)
 				s.passWorkspaces(now)
 			}
+		case <-s.removals.wake:
+			if err := s.sendRemovals(); err != nil {
+				s.log.Warn("tell nodes to remove deleted containers", "err", err)
+				failed[removalsRetryKey] = true
+			}
 		case now := <-sweep.C:
 			s.sweepJobRuns(now, watching)
 		case <-retry.C:
@@ -109,7 +114,7 @@ func mayFreeCards(ev bus.Event) bool {
 // event acts on one change. An instance created, started, stopped,
 // restarted, re-keyed or given new content is sent to its node; a status
 // report or a state the server set needs nothing sent; a deleted instance
-// was removed by Delete. A node's state change moves its instances between
+// is removed through the removals Delete records (sendRemovals). A node's state change moves its instances between
 // node_offline and pending. A send that fails is retried (failed).
 func (s *Service) event(ev bus.Event, failed map[string]bool) {
 	switch ev.Topic {
@@ -148,4 +153,19 @@ func (s *Service) event(ev bus.Event, failed map[string]bool) {
 			s.log.Warn("follow node state for its app instances", "node", ev.Key, "err", err)
 		}
 	}
+}
+
+// retryKey sends again what a failed event was about: a job run, an
+// instance, a workspace, or the removals not yet told.
+func (s *Service) retryKey(key string) error {
+	if key == removalsRetryKey {
+		return s.sendRemovals()
+	}
+	if id, ok := strings.CutPrefix(key, workspaceKeyPrefix); ok {
+		return s.pushWorkspace(id)
+	}
+	if id, ok := strings.CutPrefix(key, "jobrun:"); ok {
+		return s.pushJobRun(id)
+	}
+	return s.push(key)
 }

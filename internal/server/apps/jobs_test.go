@@ -400,7 +400,14 @@ func TestCancelDeleteAndTheInstancesDelete(t *testing.T) {
 	r.nodes.mu.Lock()
 	r.nodes.online[r.a.UUID] = true
 	r.nodes.mu.Unlock()
+	before := len(r.nodes.pushed(r.a.UUID))
 	if err := r.svc.DeleteJobRun(t.Context(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(r.nodes.pushed(r.a.UUID)); got != before {
+		t.Fatalf("the delete pushed to the node itself: %d pushes, %d before", got, before)
+	}
+	if err := r.svc.sendRemovals(); err != nil {
 		t.Fatal(err)
 	}
 	last := r.nodes.pushed(r.a.UUID)
@@ -411,6 +418,9 @@ func TestCancelDeleteAndTheInstancesDelete(t *testing.T) {
 		t.Fatalf("deleted run: %v", err)
 	}
 	if err := r.svc.Delete(t.Context(), inst.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.sendRemovals(); err != nil {
 		t.Fatal(err)
 	}
 	removed := false

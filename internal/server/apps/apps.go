@@ -213,6 +213,9 @@ type Service struct {
 	wsLimits   func() WorkspaceLimits
 	gpuSamples func(nodeUUID string, index int) approw.GPUSample
 	touches    workspaceTouches
+	// removals are the containers deleted instances and job runs leave on
+	// their nodes, which the leader's loop tells the nodes to remove.
+	removals nodeRemovals
 }
 
 // New builds the service.
@@ -227,7 +230,8 @@ func New(o Options) *Service {
 	return &Service{store: o.Store, nodes: o.Nodes, bus: o.Bus, plan: o.PlanPull, ranks: o.Ranks, ports: ports, log: o.Log,
 		entryPorts: slices.Clone(o.EntryPorts), identity: o.IdentitySecret, callTokens: o.CallToken, platformTokens: o.PlatformToken,
 		platform: o.Platform, indexes: o.Indexes, httpClient: o.HTTP, images: o.Images,
-		runTokenFn: o.RunTokens, rdmaArgs: slices.Clone(o.RDMADockerArgs), wsLimits: o.WorkspaceLimits, gpuSamples: o.GPUSamples}
+		runTokenFn: o.RunTokens, rdmaArgs: slices.Clone(o.RDMADockerArgs), wsLimits: o.WorkspaceLimits, gpuSamples: o.GPUSamples,
+		removals: newNodeRemovals()}
 }
 
 // SetPorts sets the node ports new instances are given (a harness's own

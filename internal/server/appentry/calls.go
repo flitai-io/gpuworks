@@ -212,12 +212,7 @@ func (s *Service) ServeAdminCall(w http.ResponseWriter, r *http.Request, user Us
 	info := &callLog{caller: "user:" + user.Username}
 	rw := s.logCall(w, r, info)
 	defer rw.done()
-	if s.calls == nil {
-		writeCallError(rw, http.StatusNotFound, messages.ErrorNotFound, "apps calling apps is not available", nil)
-		return
-	}
-	if !user.admin() {
-		writeCallError(rw, http.StatusForbidden, messages.ErrorForbidden, "administrator role required", nil)
+	if !s.adminCallAllowed(rw, user) {
 		return
 	}
 	if rest == "" || rest == "/" {
@@ -228,6 +223,32 @@ func (s *Service) ServeAdminCall(w http.ResponseWriter, r *http.Request, user Us
 		slot: "usr:" + strconv.FormatUint(uint64(user.ID), 10), label: info.caller, admin: true,
 		identity: func(t apps.CallParty) string { return s.identityFor(user, t.ID, t.Name) },
 	})
+}
+
+// ServeAdminDirectory answers /api/v1/apps for user, an authenticated
+// administrator: what may be called, from the store alone (it reaches no
+// node, unlike the calls ServeAdminCall forwards).
+func (s *Service) ServeAdminDirectory(w http.ResponseWriter, r *http.Request, user User) {
+	rw := s.logCall(w, r, &callLog{caller: "user:" + user.Username})
+	defer rw.done()
+	if !s.adminCallAllowed(rw, user) {
+		return
+	}
+	s.serveDirectory(rw, r)
+}
+
+// adminCallAllowed refuses a call by an account that is not an
+// administrator, or on a server whose apps cannot be called.
+func (s *Service) adminCallAllowed(w http.ResponseWriter, user User) bool {
+	if s.calls == nil {
+		writeCallError(w, http.StatusNotFound, messages.ErrorNotFound, "apps calling apps is not available", nil)
+		return false
+	}
+	if !user.admin() {
+		writeCallError(w, http.StatusForbidden, messages.ErrorForbidden, "administrator role required", nil)
+		return false
+	}
+	return true
 }
 
 // serveDirectory answers GET with what the caller may address.
