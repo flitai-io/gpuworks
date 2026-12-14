@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -27,7 +30,17 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		node.State, node.GPUCount = store.NodeStateOnline, 3
+		var cards []proto.GPUInfo
+		for index := range 3 {
+			cards = append(cards, proto.GPUInfo{Index: index, Name: "NVIDIA A100", Vendor: "nvidia", Ownership: accelerator.CardOwnedByNode, Healthy: true})
+		}
+		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{GPUs: cards}); err != nil {
+			t.Fatal(err)
+		}
+		node, err = st.NodeWithGPUs(uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
 		nodes[uuid] = node
 		nodeIDs = append(nodeIDs, node.ID)
 	}
@@ -35,16 +48,20 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const units = `"units":[{"node_uuid":"a","followers":[{"node_uuid":"b"}]},{"node_uuid":"c","followers":[{"node_uuid":"d"}]}]`
+	const defaultUnits = `"units":[{"node_uuid":"a","followers":[{"node_uuid":"b"}]},{"node_uuid":"c","followers":[{"node_uuid":"d"}]}]`
 	cases := []struct {
 		name, legacy string
+		units        string
+		automatic    bool
 		wantA, wantB int
 		dep          *store.Deployment
 	}{
 		{name: "chosen", legacy: `"gpus":[0]`},
 		{name: "duplicate-top-level", legacy: `"gpus":[0,0]`},
 		{name: "duplicate-echoed-top-level", legacy: `"gpu_indexes":[1,1]`, wantA: 1, wantB: 1},
-		{name: "duplicate-legacy-host-cards", legacy: `"gpus":[0],"node_cards":{"a":{"gpu_indexes":[1,1]}}`, wantA: 1},
+		{name: "duplicate-legacy-host-cards", legacy: `"gpus":[0],"node_cards":{"a":{"gpu_indexes":[1,1]}}`, wantA: 1, automatic: true},
+		{name: "duplicate-rank-cards", legacy: `"gpus":[0]`, wantB: 1, automatic: true,
+			units: `"units":[{"node_uuid":"a","followers":[{"node_uuid":"b","gpu_indexes":[1,1]}]},{"node_uuid":"c","followers":[{"node_uuid":"d"}]}]`},
 		{name: "echoed", legacy: `"gpu_indexes":[1]`, wantA: 1, wantB: 1},
 		{name: "empty chosen list", legacy: `"gpus":[],"gpu_indexes":[1]`, wantA: -1, wantB: -1},
 		{name: "unusable chosen list", legacy: `"gpus":[-1],"gpu_indexes":[1]`, wantA: -1, wantB: -1},
@@ -52,10 +69,13 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 	}
 	for i := range cases {
 		tc := &cases[i]
+		if tc.units == "" {
+			tc.units = defaultUnits
+		}
 		tc.dep, err = tenant.CreateDeploymentWithRequirements(&store.Deployment{
 			OwnerAccountID: created.Admin.ID, ModelID: 1, Engine: "vllm", Name: tc.name, ServedName: tc.name,
 			NodeID: nodes["a"].ID, NodeIDs: string(encodedNodes), NNodes: 2, Replicas: 2,
-			Placement: `{"tp":2,` + tc.legacy + "," + units + "}",
+			Placement: `{"tp":2,` + tc.legacy + "," + tc.units + "}", UnitsAuto: tc.automatic,
 		}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -111,7 +131,28 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 				}
 			}
 
-			if err := st.SetDeploymentReplicaUnits(tc.dep.ID, patch); err != nil {
+			if tc.automatic {
+				scaling := Scaling{Store: st}
+				units, err := scaling.AutoReplicaUnits(tc.dep, 1, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				external := (&placement.Document{Units: units}).Clone()
+				leader := &external.Units[0]
+				duplicate := []int{tc.wantA, tc.wantA}
+				if len(leader.EchoedGPUIndexes) > 0 {
+					leader.EchoedGPUIndexes = duplicate
+				} else {
+					leader.GPUIndexes = duplicate
+				}
+				var problem *messages.ProductError
+				if err := scaling.ApplyReplicaUnits(tc.dep, external.Units); !errors.As(err, &problem) || problem.Code() != messages.ErrorReplicaUnitGPUs {
+					t.Fatalf("explicit duplicate cards = %v, want %s", err, messages.ErrorReplicaUnitGPUs)
+				}
+				if err := scaling.ApplyReplicaUnits(tc.dep, units); err != nil {
+					t.Fatalf("reduce the automatic deployment to one retained replica: %v", err)
+				}
+			} else if err := st.SetDeploymentReplicaUnits(tc.dep.ID, patch); err != nil {
 				t.Fatalf("keep the running replica on its existing cards: %v", err)
 			}
 			after, err := tenant.Deployment(tc.dep.ID)

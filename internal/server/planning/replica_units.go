@@ -34,16 +34,15 @@ func parseReplicaUnits(document map[string]any) ([]PDUnit, error) {
 	return units, nil
 }
 
-// ReplicaUnitsOf is the multi-node replicas a deployment lists: its
-// placement's units, or one replica over its stored node list (a deployment
-// from before replicas were listed). nodes are the deployment's node UUIDs in
-// stored order. A single-node deployment has none.
+// ReplicaUnitsOf reads a multi-node deployment's stored replicas and their
+// normalized pins. Before replicas were listed, the deployment had one over
+// its stored node order. A single-node deployment has none.
 func ReplicaUnitsOf(dep *store.Deployment, nodes []string) []PDUnit {
 	if dep.NNodes <= 1 {
 		return nil
 	}
 	if placement, err := ParsePlacement(dep.Placement); err == nil && len(placement.Units) > 0 {
-		return placement.Units
+		return storedUnits(placement.Units)
 	}
 	if len(nodes) == 0 {
 		return nil
