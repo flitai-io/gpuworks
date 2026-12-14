@@ -51,7 +51,7 @@ Facts that shape the design:
 
 ## Implementation status
 
-Implemented: `internal/server/menu` (catalog, overrides, layout, resolution, validation, cache), migration 319 and `store/menu.go`, the service `internal/server/consolemenu` (handed to the api as `api.Deps.Menus`; to make room, the three log callbacks became `api.LogsHooks`, so menu management adds no field to `api.Deps`), `api/console_menu.go` and the manifest's `menu`, the console's side menu and the Settings → Menu editor; the narrowing to the viewer's actions (decision 11) and the entries' action declarations. A plugin package's `ui.nav` joins when plugin packages' console bundles are implemented.
+Implemented: `internal/server/menu` (catalog, overrides, layout, resolution, validation, cache), migration 320 and `store/menu.go`, the service `internal/server/consolemenu` (handed to the api as `api.Deps.Menus`; to make room, the three log callbacks became `api.LogsHooks`, so menu management adds no field to `api.Deps`), `api/console_menu.go` and the manifest's `menu`, the console's side menu and the Settings → Menu editor; the narrowing to the viewer's actions (decision 11) and the entries' action declarations. A plugin package's `ui.nav` joins when plugin packages' console bundles are implemented.
 
 <!-- translation-source-sha256: 91fda9a1891294d3d2b77d49de8d66d2fcca5e7820c0750d3a75f78714e61f3e # ADR 0111: The server resolves the console menu: the built-in catalog plus administrators' overrides, stored as typed rows by stable id, roles only narrowing -->
 
@@ -65,4 +65,4 @@ Implemented: `internal/server/menu` (catalog, overrides, layout, resolution, val
 
 <!-- translation-source-sha256: 18bc753c0019ea733f705072e63cfe85e2efe98bf47977ad100982117e9531ef ## Deliberately not built -->
 
-<!-- translation-source-sha256: ec57253257a8ec23fe02eb1c890f931cec56417850df641c7c122e07b70cef30 ## Implementation status -->
+<!-- translation-source-sha256: 3ca69f67de39b4d5f5caaca2c13bc198934e30346f7b8c760ce4db0b6952e614 ## Implementation status -->
