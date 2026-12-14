@@ -2,7 +2,7 @@ package store
 
 import "time"
 
-// Workspaces (approw.Workspace, ADR 0153): long-lived containers an app
+// Workspaces (approw.Workspace, ADR 0154): long-lived containers an app
 // instance creates through the platform API. A workspace is one row of
 // app_workspaces; its command, arguments and snapshot exclusions, its
 // environment, labels, mounts and ports are rows of their own; its cards
@@ -42,7 +42,7 @@ type AppWorkspace struct {
 	ShmBytes   int64  `gorm:"not null;default:0"`
 	User       string `gorm:"column:run_as_user;size:64;not null;default:''"`
 	WorkingDir string `gorm:"size:512;not null;default:''"`
-	// SSHUser is the user the ssh command logs in as (migration 333;
+	// SSHUser is the user the ssh command logs in as (migration 334;
 	// workspaces created before it log in as root).
 	SSHUser string `gorm:"column:ssh_user;size:32;not null;default:'root'"`
 	// GPURule and GPURuleCount are how a start picks cards by rule

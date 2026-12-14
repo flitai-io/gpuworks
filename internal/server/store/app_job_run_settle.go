@@ -10,7 +10,7 @@ import (
 )
 
 // settleJobRun brings a run in line with its ranks, inside the transaction
-// that changed one (ADR 0146), and returns the change reason to announce:
+// that changed one (ADR 0147), and returns the change reason to announce:
 //
 //   - The first rank to fail (the earliest end among the failed ranks) is
 //     the run's failure: its code, message and exit code, and FailedRank.

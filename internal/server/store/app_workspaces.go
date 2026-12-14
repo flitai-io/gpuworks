@@ -11,7 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Workspaces (ADR 0153, apps.WorkspaceStore): the reads. A workspace is
+// Workspaces (ADR 0154, apps.WorkspaceStore): the reads. A workspace is
 // read with its rows (arguments, environment, labels, mounts, ports and
 // cards) by ID; lists read the workspaces through their indexes and the
 // rows of all of them by ID in one read per table.

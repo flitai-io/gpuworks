@@ -14,9 +14,9 @@ import "gpuworks.ai/gpuworks/internal/server/auth"
 // and level, so a member still gets the refusal rather than the removal.
 var coreRouteActions = map[string]auth.Action{
 
-	// Apps, their instances, job runs and workspaces (ADR 0143): platform
+	// Apps, their instances, job runs and workspaces (ADR 0144): platform
 	// data an administrator manages. The task center and a node's
-	// occupants read the fleet (ADR 0148); a member sees only the rows
+	// occupants read the fleet (ADR 0149); a member sees only the rows
 	// the owners let them see there.
 	"DELETE /api/v1/app-catalog/{name}":                             auth.ActionAppsManage,
 	"DELETE /api/v1/app-instances/{id}":                             auth.ActionAppsManage,

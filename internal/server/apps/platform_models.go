@@ -14,7 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Models out of an app (ADR 0152): an instance whose service declares
+// Models out of an app (ADR 0153): an instance whose service declares
 // x-gpuworks.platform: [models], and was granted it, registers a directory
 // of its data as a platform model through the platform API. Registration
 // is the console's "register a local path": the node reads the directory

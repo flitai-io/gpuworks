@@ -1,10 +1,10 @@
-# ADR 0154: 编排是应用：平台 API 增加部署、压测与目录，平台不做工作流引擎
+# ADR 0155: 编排是应用：平台 API 增加部署、压测与目录，平台不做工作流引擎
 
-日期：2026-12-03 · 状态：已接受；补充 [ADR 0147](0147-apps-call-apps-through-the-platform.md)、[ADR 0149](0149-app-permissions-and-the-platform-api.md)、[ADR 0152](0152-job-runs-wait-report-progress-and-take-models.md)
+日期：2026-12-03 · 状态：已接受；补充 [ADR 0148](0148-apps-call-apps-through-the-platform.md)、[ADR 0150](0150-app-permissions-and-the-platform-api.md)、[ADR 0153](0153-job-runs-wait-report-progress-and-take-models.md)
 
 ## 背景
 
-训练是应用（微调应用），评测是应用（评测应用），推理是平台自带的。用户想要的往往是一整条流程：微调 → 登记模型 → 部署 → 压测 → 停止部署，并且定时开始、定时保存检查点、定时暂停。到 ADR 0153 为止，应用能经平台 API 管理自己的任务执行、登记模型、管理工作空间，能经平台调用别的应用声明的 API（ADR 0147），但碰不到推理这一侧：不能部署一个模型、不能压测一个部署，也不知道平台上有哪些模型和部署。于是要么把流程做进平台（平台就有了工作流引擎、定时器和事件），要么让编排应用拿管理员的 key 去调管理接口（应用就能碰到它不该碰的一切）。
+训练是应用（微调应用），评测是应用（评测应用），推理是平台自带的。用户想要的往往是一整条流程：微调 → 登记模型 → 部署 → 压测 → 停止部署，并且定时开始、定时保存检查点、定时暂停。到 ADR 0154 为止，应用能经平台 API 管理自己的任务执行、登记模型、管理工作空间，能经平台调用别的应用声明的 API（ADR 0148），但碰不到推理这一侧：不能部署一个模型、不能压测一个部署，也不知道平台上有哪些模型和部署。于是要么把流程做进平台（平台就有了工作流引擎、定时器和事件），要么让编排应用拿管理员的 key 去调管理接口（应用就能碰到它不该碰的一切）。
 
 决定形状的代码事实：
 
@@ -14,13 +14,13 @@
 
 ## 决策
 
-1. **编排是一个应用，平台不做工作流引擎。** 第一方应用仓库里的「编排中心」（`pipelines`）定义流水线、保存运行、按 cron 定时、在步骤之间传递输出，经平台调用其他应用（ADR 0147）与平台 API 做每一步。它和其他应用一样可选：只在想要的站点安装。平台不增加工作流、定时器、事件或订阅；平台只把应用还做不了的原子动作开放出来。
+1. **编排是一个应用，平台不做工作流引擎。** 第一方应用仓库里的「编排中心」（`pipelines`）定义流水线、保存运行、按 cron 定时、在步骤之间传递输出，经平台调用其他应用（ADR 0148）与平台 API 做每一步。它和其他应用一样可选：只在想要的站点安装。平台不增加工作流、定时器、事件或订阅；平台只把应用还做不了的原子动作开放出来。
 
 2. **平台 API 增加三个成员，各是一项需要授权的权限。** `deployments`（`platform.deployments`）：部署平台模型，查看、停止、启动、删除自己创建的部署。`benchmarks`（`platform.benchmarks`）：对部署发起性能压测，查看、取消自己发起的压测。`read`（`platform.read`）：读取平台上模型与部署的目录。没声明回 403 `APP_PLATFORM_MEMBER_NOT_PERMITTED`（参数 `name`、`member`：一个码覆盖以后的成员，不再每个成员一个码），声明了没授予回 403 `APP_GRANT_MISSING`。常驻服务与任务都可以声明；与其他成员一样经节点本地端点、同一个 token、同一个限速。
 
 3. **写入走控制台自己的入口，不另写校验。** 创建部署调用 `deployment.Service.CreateFor`，请求体就是控制台的创建请求（`dto.DeployRequest`，不认识的键 400）；停止、启动、删除、压测的创建与取消在进程内调用控制台的处理函数，经同一组规则，并共享服务端压测执行的内存。处理在 `internal/server/appplatform`（鉴权、成员、限速、作用域、审计）与 `internal/server/api` 的 `AppInference`（到控制台入口的适配）；`app` 在 API 的处理器建好后把它交给平台 API（`SetInference`）。管理员的路由与它们的回答都不变。
 
-4. **来源记在带类型的列上，写在同一次插入里。** 迁移 332 给 `deployments` 加 `app_instance_id`（索引）与 `app_created_by`，给 `benchmark_runs` 加 `app_instance_id`（索引；代表的账号记在已有的 `created_by`）。部署由 `CreateFor` 的 `Origin` 写进同一行，压测由控制台的创建处理函数从请求上下文读出（上下文值，客户端设不了）。实例只看得见自己的：别的实例的或不存在的回 404 `APP_DEPLOYMENT_NOT_FOUND`、`APP_BENCHMARK_NOT_FOUND`。代表谁与任务执行相同（`X-GPUWorks-On-Behalf-Of`，ADR 0149 第 7 条）。
+4. **来源记在带类型的列上，写在同一次插入里。** 迁移 333 给 `deployments` 加 `app_instance_id`（索引）与 `app_created_by`，给 `benchmark_runs` 加 `app_instance_id`（索引；代表的账号记在已有的 `created_by`）。部署由 `CreateFor` 的 `Origin` 写进同一行，压测由控制台的创建处理函数从请求上下文读出（上下文值，客户端设不了）。实例只看得见自己的：别的实例的或不存在的回 404 `APP_DEPLOYMENT_NOT_FOUND`、`APP_BENCHMARK_NOT_FOUND`。代表谁与任务执行相同（`X-GPUWorks-On-Behalf-Of`，ADR 0150 第 7 条）。
 
 5. **默认值与控制台「部署这个模型」一致。** 请求不指名节点时按自动放置（`placement_mode: auto`）；名称省略时为 `<实例名>-m<模型 ID>-<6 位十六进制>`，服务名省略时等于名称；引擎、镜像、模板、副本由 `CreateFor` 按控制台的规则补。回答是一个精简、稳定的对象：状态取部署列表的状态，`ready` 为运行中且至少一个副本就绪，`gateway_model` 是经网关调用它的模型名（服务名），`console_path` 是控制台的页面。
 

@@ -69,7 +69,7 @@ const (
 	// when the app is installed or upgraded (RegisterAppImages).
 	ImagePurposeApp = "app"
 	// ImagePurposeWorkspace: an image apps' workspaces run, or a snapshot
-	// one was committed to (ADR 0153; RegisterWorkspaceImage,
+	// one was committed to (ADR 0154; RegisterWorkspaceImage,
 	// ImageSourceSnapshot).
 	ImagePurposeWorkspace = "workspace"
 )

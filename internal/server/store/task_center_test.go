@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/tasks/taskrow"
 )
 
-// The task center's window reads (ADR 0148) over each owner's table. Rows
+// The task center's window reads (ADR 0149) over each owner's table. Rows
 // are written the way their writers write them: every time in UTC (GORM's
 // NowFunc and the stores' explicit times), since SQLite compares a time as
 // text in the zone it was stored in.

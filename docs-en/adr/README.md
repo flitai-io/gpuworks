@@ -1122,107 +1122,107 @@ Tighter access to the management plane: `server.yaml` limits the management plan
 
 **Status** Proposed
 
-## ADR 0143
+## ADR 0144
 
 Apps are compose files installed in the platform (kept verbatim in the `apps` table with their source, `builtin` or `imported`, and whether trusted); an import runs the same check as `gpuworks app lint` and returns every problem with its code, and importing again replaces the app and recreates its instances with a new generation; the platform provides runtime, scheduling, entry, model access, data and a sandbox, the desired state being obtained from the file by `appspec` with the `${GPUWORKS_*}` values substituted, and the agent knows no app in particular; a resident service may have several named instances, jobs hold GPUs exclusively; only a trusted app declaring `web.base_path` shares the console's origin (`path`), every other gets a port of its own (`port`), the mode computed and never stored; in this version containers use the host network, with their web and gateway ports on the node's loopback from a range apart from the engines'; an instance's gateway key is owned by the administrator who created it and managed with the instance, kept out of the personal key lists and of the configured keys; data lives on a storage per app and per instance
 
-[Decision record](0143-apps-as-installed-compose-files.md) · 2026-12-01
+[Decision record](0144-apps-as-installed-compose-files.md) · 2026-12-01
 
 **Status** Accepted; amends 0003
 
-## ADR 0144
+## ADR 0145
 
 App web entries: both entries share one reverse proxy through the hub's tunnel (unbuffered, passing SSE and WebSocket); `path` only for trusted apps, at `/app/<instance name>/` on the console's origin (main router, outside `/api/v1`), by the session cookie and for administrators only, the path forwarded as it is, the proxy stripping platform cookies and `Authorization`, keeping only `Set-Cookie` within the prefix and removing `Service-Worker-Allowed` and `Clear-Site-Data`; `port` from the pool `apps_listen` opens (off by default, at most 100), a one-time ticket traded for the port's own cookie, each request checking that the session is still valid, the same user's and an administrator's; every forwarded request carries `X-GPUWorks-Identity` (`base64url(JSON).base64url(HMAC-SHA256)`, 60 seconds), its secret derived per instance from master.key and given to the app as `GPUWORKS_IDENTITY_SECRET`; a subdomain entry is deferred
 
-[Decision record](0144-app-web-entries.md) · 2026-12-01
+[Decision record](0145-app-web-entries.md) · 2026-12-01
 
-**Status** Accepted; details decision 4 of 0143
-
-## ADR 0145
-
-A job run holds its cards through rows of its own (`app_job_run_cards`, a partial unique index keeping one run per card), and runs and instances check each other in their own write transactions so they never overlap; the ledger, the placement ranking and the fleet's card view charge a held card as a whole card; on the agent the apps manager creates one container per run, once, and the cards it holds are the agent's own; a lost node ends a run by the replicas' rule. Writing runs as `instances` rows was rejected
-
-[Decision record](0145-job-runs-hold-cards-through-their-own-rows.md) · 2026-12-01
-
-**Status** Accepted; supplements 0143
+**Status** Accepted; details decision 4 of 0144
 
 ## ADR 0146
 
-Job runs over several nodes: a job declares how many nodes it spans with `x-gpuworks.job.nodes`, and the rank variables (`NNODES`, `NODE_RANK`, `NODE_ADDR`, `MASTER_ADDR`, `MASTER_PORT`) keep multi-node inference's names; one rank per node (`app_job_run_ranks`), every rank's cards claimed in one transaction and as many on each, a master port on rank 0's node held by the run; the network follows multi-node inference's `ComputeGroup`, `CheckGroupNetwork`, `GroupPeers` and rank network environment; the ranks start together once each has its image (NCCL's non-root ranks give up after about 60 seconds), and fail if not all run within 30 minutes; one rank failing cancels the others and fails the run; multi-node runs that hold cards run on NVIDIA only for now
+A job run holds its cards through rows of its own (`app_job_run_cards`, a partial unique index keeping one run per card), and runs and instances check each other in their own write transactions so they never overlap; the ledger, the placement ranking and the fleet's card view charge a held card as a whole card; on the agent the apps manager creates one container per run, once, and the cards it holds are the agent's own; a lost node ends a run by the replicas' rule. Writing runs as `instances` rows was rejected
 
-[Decision record](0146-job-runs-over-several-nodes.md) · 2026-12-01
+[Decision record](0146-job-runs-hold-cards-through-their-own-rows.md) · 2026-12-01
 
-**Status** Accepted; supplements 0145
+**Status** Accepted; supplements 0144
 
 ## ADR 0147
 
-Apps call apps through the platform: a resident service declares the APIs it offers other apps in `x-gpuworks.api` (path prefixes matched by segment that never overlap, methods optional) and the pages that open with parameters in `web.pages` (parameters as a job's); a service with `calls: true` gets `GPUWORKS_APPS_URL` (`/apps` on its node-local gateway endpoint; the agent is unchanged) and `GPUWORKS_APPS_TOKEN` (derived from the master key, the instance ID and its generation, replaced with every generation, refused on `/v1`; `/v1` now also requires `gateway`); the server identifies the caller, finds the target by instance name, checks that it runs and declares an API covering the path and method, and forwards through the hub tunnel as is (body not read, nothing buffered), without the caller's credentials and with an identity header signed with the target's secret, `sub: app` (the payload only grows; verifiers refuse a `sub` they do not know); directory `GET $GPUWORKS_APPS_URL/`; 16 calls in flight per caller, 32 MiB, 120 s to the response header, at most 4 hops by `X-GPUWorks-Call-Depth`, one log line per call; administrators and tools through `/api/v1/apps/<instance name>/...` (responses get a sandbox CSP); the console's `/apps/open/<instance name>/<page>` embeds a page after the server checks its parameters; no events, orchestration, cross-tenant calls or calling jobs
+Job runs over several nodes: a job declares how many nodes it spans with `x-gpuworks.job.nodes`, and the rank variables (`NNODES`, `NODE_RANK`, `NODE_ADDR`, `MASTER_ADDR`, `MASTER_PORT`) keep multi-node inference's names; one rank per node (`app_job_run_ranks`), every rank's cards claimed in one transaction and as many on each, a master port on rank 0's node held by the run; the network follows multi-node inference's `ComputeGroup`, `CheckGroupNetwork`, `GroupPeers` and rank network environment; the ranks start together once each has its image (NCCL's non-root ranks give up after about 60 seconds), and fail if not all run within 30 minutes; one rank failing cancels the others and fails the run; multi-node runs that hold cards run on NVIDIA only for now
 
-[Decision record](0147-apps-call-apps-through-the-platform.md) · 2026-12-01
+[Decision record](0147-job-runs-over-several-nodes.md) · 2026-12-01
 
-**Status** Accepted; supplements 0143 and 0144
+**Status** Accepted; supplements 0146
 
 ## ADR 0148
 
-The task center is a read-only summary: `GET /api/v1/tasks` merges what users submitted (job runs, batches, evaluation runs) and the platform's operations (model transfers, image transfers, agent upgrades, network tests) with no new table; one provider per kind beside its owner (`apps`, `batch`, `agentupgrade`; the others through the store's task reads) gives the states, labels and actions; the owners' existing visibility holds and the platform's operations are for administrators; each window reads the rows in progress by the state index and ended rows of the last seven days by a time index (migration 324), pages merge by time behind a cursor, names are read once per page; `GET /api/v1/nodes/{uuid}/occupants` lists a node's inference instances, app instances and job runs, and the timeline draws the cards job runs held; no workload object
+Apps call apps through the platform: a resident service declares the APIs it offers other apps in `x-gpuworks.api` (path prefixes matched by segment that never overlap, methods optional) and the pages that open with parameters in `web.pages` (parameters as a job's); a service with `calls: true` gets `GPUWORKS_APPS_URL` (`/apps` on its node-local gateway endpoint; the agent is unchanged) and `GPUWORKS_APPS_TOKEN` (derived from the master key, the instance ID and its generation, replaced with every generation, refused on `/v1`; `/v1` now also requires `gateway`); the server identifies the caller, finds the target by instance name, checks that it runs and declares an API covering the path and method, and forwards through the hub tunnel as is (body not read, nothing buffered), without the caller's credentials and with an identity header signed with the target's secret, `sub: app` (the payload only grows; verifiers refuse a `sub` they do not know); directory `GET $GPUWORKS_APPS_URL/`; 16 calls in flight per caller, 32 MiB, 120 s to the response header, at most 4 hops by `X-GPUWorks-Call-Depth`, one log line per call; administrators and tools through `/api/v1/apps/<instance name>/...` (responses get a sandbox CSP); the console's `/apps/open/<instance name>/<page>` embeds a page after the server checks its parameters; no events, orchestration, cross-tenant calls or calling jobs
 
-[Decision record](0148-task-center-reads-each-owner.md) · 2026-12-02
+[Decision record](0148-apps-call-apps-through-the-platform.md) · 2026-12-01
 
-**Status** Accepted; supplements 0145
+**Status** Accepted; supplements 0144 and 0145
 
 ## ADR 0149
 
-An administrator grants an app's permissions item by item: permissions are a closed list read from the file (`console_origin`, `gateway`, `calls`, `sandbox`, `platform.jobs`, `privileged` need a grant; `data`, `gpus`, `multi_node`, `host_network`, `api`, `pages` are informational), grants are kept in `app_grants`, an import must grant every risky permission declared (`console_origin` may be withheld: the app then gets a port entry), and the preview changes nothing; every enforcement point asks the grant; the migration turns `trusted` into grants and drops the column; built-in apps are granted automatically. A resident service declaring `x-gpuworks.platform: [jobs]` manages its own instance's job runs at `/platform` on the node-local endpoint (the console's service methods), with a token derived per instance and generation and valid below `/platform` only, may forward a user's identity (within 10 minutes) recorded as `created_by`, under rate and in-flight bounds; privileged containers are a permission to grant; no queueing, events, cross-instance access or tenancy
+The task center is a read-only summary: `GET /api/v1/tasks` merges what users submitted (job runs, batches, evaluation runs) and the platform's operations (model transfers, image transfers, agent upgrades, network tests) with no new table; one provider per kind beside its owner (`apps`, `batch`, `agentupgrade`; the others through the store's task reads) gives the states, labels and actions; the owners' existing visibility holds and the platform's operations are for administrators; each window reads the rows in progress by the state index and ended rows of the last seven days by a time index (migration 325), pages merge by time behind a cursor, names are read once per page; `GET /api/v1/nodes/{uuid}/occupants` lists a node's inference instances, app instances and job runs, and the timeline draws the cards job runs held; no workload object
 
-[Decision record](0149-app-permissions-and-the-platform-api.md) · 2026-12-02
+[Decision record](0149-task-center-reads-each-owner.md) · 2026-12-02
 
-**Status** Accepted; revises 0143, supplements 0145 and 0147
+**Status** Accepted; supplements 0146
 
 ## ADR 0150
 
-Structured job results: a job may write one bounded result file (schema 1: a verdict, a headline, at most 256 checks, cards by host index, 64 KiB); the agent reads and bounds it, the server checks it and keeps it in typed tables (results, checks, parameters and measured values), kept and deleted with the run; the exit code stays the verdict, a disagreement is flagged and a bad file only warned about; listings carry the verdict and headline, and a node read model gives each card's latest checks
+An administrator grants an app's permissions item by item: permissions are a closed list read from the file (`console_origin`, `gateway`, `calls`, `sandbox`, `platform.jobs`, `privileged` need a grant; `data`, `gpus`, `multi_node`, `host_network`, `api`, `pages` are informational), grants are kept in `app_grants`, an import must grant every risky permission declared (`console_origin` may be withheld: the app then gets a port entry), and the preview changes nothing; every enforcement point asks the grant; the migration turns `trusted` into grants and drops the column; built-in apps are granted automatically. A resident service declaring `x-gpuworks.platform: [jobs]` manages its own instance's job runs at `/platform` on the node-local endpoint (the console's service methods), with a token derived per instance and generation and valid below `/platform` only, may forward a user's identity (within 10 minutes) recorded as `created_by`, under rate and in-flight bounds; privileged containers are a permission to grant; no queueing, events, cross-instance access or tenancy
 
-[Decision record](0150-structured-job-results.md) · 2026-12-02
+[Decision record](0150-app-permissions-and-the-platform-api.md) · 2026-12-02
 
-**Status** Accepted; supplements 0145 and 0146
+**Status** Accepted; revises 0144, supplements 0146 and 0148
 
 ## ADR 0151
 
-Apps have versions (`x-gpuworks.version`, a platform requirement, whether their data takes a downgrade or is shared across versions); the platform keeps versions (`app_versions`, the compose file moved into it) and upgrades, rolls back and moves one instance through one install path; apps install from indexes (the embedded snapshot, the official repository, an uploaded bundle, added repositories), never upgraded automatically; built-in apps are preinstalled from the embedded index `apps.lock` pins; first-party apps move to their own repository; apps and plugins are different formats
+Structured job results: a job may write one bounded result file (schema 1: a verdict, a headline, at most 256 checks, cards by host index, 64 KiB); the agent reads and bounds it, the server checks it and keeps it in typed tables (results, checks, parameters and measured values), kept and deleted with the run; the exit code stays the verdict, a disagreement is flagged and a bad file only warned about; listings carry the verdict and headline, and a node read model gives each card's latest checks
 
-[Decision record](0151-app-versions-indexes-and-the-apps-repository.md) · 2026-12-02
+[Decision record](0151-structured-job-results.md) · 2026-12-02
 
-**Status** Accepted; amends 0071 decision 4 and 0143 decision 1; 2026-12-02 amendment: `preinstall: false` in `apps.lock` makes an embedded app installable only, never preinstalled
+**Status** Accepted; supplements 0146 and 0147
 
 ## ADR 0152
 
-Job runs can wait for cards, report progress, take a model as input and register their output as a model: a run started with `wait` waits when its cards cannot be had (it holds nothing, every card is first come, first served, with no priority or preemption, and inference never waits for jobs); the progress file keeps only each rank's latest; the cancel grace period is declared by the job; a model parameter mounts a model that is already ready, read-only; the platform API's `models` member registers a model from the data directory and records where it came from; a job has a node-local endpoint of its own; a privileged job's card visibility uses the host's indexes, `rdma`, the on-behalf-of user of a group, `include=result`, the long poll of a group, the console address variable, and the logs an exited container leaves behind
+Apps have versions (`x-gpuworks.version`, a platform requirement, whether their data takes a downgrade or is shared across versions); the platform keeps versions (`app_versions`, the compose file moved into it) and upgrades, rolls back and moves one instance through one install path; apps install from indexes (the embedded snapshot, the official repository, an uploaded bundle, added repositories), never upgraded automatically; built-in apps are preinstalled from the embedded index `apps.lock` pins; first-party apps move to their own repository; apps and plugins are different formats
 
-[Decision record](0152-job-runs-wait-report-progress-and-take-models.md) · 2026-12-02
+[Decision record](0152-app-versions-indexes-and-the-apps-repository.md) · 2026-12-02
 
-**Status** Accepted; supplements 0145, 0146, 0149 and 0150
+**Status** Accepted; amends 0071 decision 4 and 0144 decision 1; 2026-12-02 amendment: `preinstall: false` in `apps.lock` makes an embedded app installable only, never preinstalled
 
 ## ADR 0153
 
-Workspaces are a platform mechanism apps drive: through the platform API's `workspaces` member an app creates long-lived containers for its instance, pinned to one node, created once and then only started and stopped (a stop keeps the writable layer and releases the cards, other cards commit the layer and recreate, a lost container is never recreated); http ports only through entry ports, tcp ports through tunnels; snapshots commit to an image on the node under a size cap; storage mounts need parameterized grants; job runs and workspaces share one card claim table (the `holder` column) and one first-come-first-served wait rule; the compute container's screens, templates and idle policy are in a first-party app
+Job runs can wait for cards, report progress, take a model as input and register their output as a model: a run started with `wait` waits when its cards cannot be had (it holds nothing, every card is first come, first served, with no priority or preemption, and inference never waits for jobs); the progress file keeps only each rank's latest; the cancel grace period is declared by the job; a model parameter mounts a model that is already ready, read-only; the platform API's `models` member registers a model from the data directory and records where it came from; a job has a node-local endpoint of its own; a privileged job's card visibility uses the host's indexes, `rdma`, the on-behalf-of user of a group, `include=result`, the long poll of a group, the console address variable, and the logs an exited container leaves behind
 
-[Decision record](0153-workspaces-are-a-platform-mechanism-apps-drive.md) · 2026-12-02
+[Decision record](0153-job-runs-wait-report-progress-and-take-models.md) · 2026-12-02
 
-**Status** Accepted; supplements 0144, 0145, 0149 and 0152
+**Status** Accepted; supplements 0146, 0147, 0150 and 0151
 
 ## ADR 0154
 
+Workspaces are a platform mechanism apps drive: through the platform API's `workspaces` member an app creates long-lived containers for its instance, pinned to one node, created once and then only started and stopped (a stop keeps the writable layer and releases the cards, other cards commit the layer and recreate, a lost container is never recreated); http ports only through entry ports, tcp ports through tunnels; snapshots commit to an image on the node under a size cap; storage mounts need parameterized grants; job runs and workspaces share one card claim table (the `holder` column) and one first-come-first-served wait rule; the compute container's screens, templates and idle policy are in a first-party app
+
+[Decision record](0154-workspaces-are-a-platform-mechanism-apps-drive.md) · 2026-12-02
+
+**Status** Accepted; supplements 0145, 0146, 0150 and 0153
+
+## ADR 0155
+
 Orchestration is an app: the platform API gains three granted members, `deployments` (deploy platform models and manage the deployments the instance created), `benchmarks` (benchmark deployments) and `read` (a directory of models and deployments); writes go through the console's own entry, provenance is kept in typed columns of the deployment and benchmark rows and only the creating instance sees them; an app's benchmark measures the leader instance directly; the apps directory carries each API's title and description; the platform has no workflow engine, timers or events
 
-[Decision record](0154-orchestration-is-an-app-over-the-platform-api.md) · 2026-12-03
+[Decision record](0155-orchestration-is-an-app-over-the-platform-api.md) · 2026-12-03
 
-**Status** Accepted; supplements 0147, 0149 and 0152
+**Status** Accepted; supplements 0148, 0150 and 0153
 
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
 
-0143–0154 were numbered 0111–0122 on the app platform branch, then 0140–0151 for a while, and renumbered before merging to follow master's numbers; the old numbers in that period's commit messages refer to these records.
+0144–0155 were numbered 0111–0122 on the app platform branch, then for a while 0140–0151 and later 0143–0154 (0143 then went to master's multi-factor sign-in), and renumbered before merging to follow master's numbers; the old numbers in that period's commit messages refer to these records.
 
 <!-- translation-source-sha256: 4412f0026b3cc15bfa61b0a6ad4a4f47136e4e351518796f557452e18bad6914 # Architecture Decision Records (ADRs) -->
 
@@ -1506,28 +1506,28 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 7860b37b400acd0dac82963ab69d78a4518938d5b792e2202f1b80814d041315 ## ADR 0142 -->
 
-<!-- translation-source-sha256: ffc9d9843c99f01808ea0d7569b573b3fb75f1e99e221eb4dad7b8f148d5b425 ## ADR 0143 -->
+<!-- translation-source-sha256: e13b60b687338841a34728c18b0217328d1d0f6c9b239fe344922dd518ca81bb ## ADR 0144 -->
 
-<!-- translation-source-sha256: d49e81b35070950fb019fff448012df631dc7072c895bce943efefb0dc03289c ## ADR 0144 -->
+<!-- translation-source-sha256: 2c6e539d33f5fae00d69f83bd5e461adfc2e3d921f2401721cc654777f217e92 ## ADR 0145 -->
 
-<!-- translation-source-sha256: 915e84e1ea7c2c49bf0c2d65f512f9b29080c6c8080be5d5970374ec6572a6e3 ## ADR 0145 -->
+<!-- translation-source-sha256: a0726b48bcd475aae04a2b77767c203451ffe70108a2e3bc28c72fda68a4cede ## ADR 0146 -->
 
-<!-- translation-source-sha256: 340e8955d2fca62e16f576665fd0195b204adb4bb8d7c0c8b0e31608ccfaad82 ## ADR 0146 -->
+<!-- translation-source-sha256: 95e8da331af7db2431c4e3c2b3fb4fdfe1f6803ca9c4d329e556be4af6d6f6b1 ## ADR 0147 -->
 
-<!-- translation-source-sha256: f8bf666390019b2f2bf268142ad27f558f5b5a560dacef0eef7d546e141ea1cc ## ADR 0147 -->
+<!-- translation-source-sha256: 6db14bd5d5df1661d504860ae3c229f5fe5bfccc9c80846c721492d5fd7bdf55 ## ADR 0148 -->
 
-<!-- translation-source-sha256: da849364d9b570210e507c3f9ab143cf4c3698da62846be0397c520cca02164d ## ADR 0148 -->
+<!-- translation-source-sha256: d820ec734bd3c19551f1784233bfcde18b8cadaea19f57362bc0bc4731bfea4e ## ADR 0149 -->
 
-<!-- translation-source-sha256: 5092b2cf7cf70c47bc3c05faa1f1bdc86036b9c93fcbf271d9a4a5bc9994995f ## ADR 0149 -->
+<!-- translation-source-sha256: bb1932526ea614c0f7be7004d81b3baf45af2905c38648f22fbd1231f67cae88 ## ADR 0150 -->
 
-<!-- translation-source-sha256: 71265893c26081d3fd0d401b4afcb14bc6c5d819073858adb8056f0b7b2b1710 ## ADR 0150 -->
+<!-- translation-source-sha256: 39885d314fedff697383a9b31de76617db7ccbc0e18b335e8d59b2796692d5a1 ## ADR 0151 -->
 
-<!-- translation-source-sha256: 48d8c05c29a9d1fea7e6ae34c01040afb8f9d51406179b5a2e3bb6954eece9a3 ## ADR 0151 -->
+<!-- translation-source-sha256: 83965b0c2a82009b9e96824474ecb08c7b346ad796e6f336c53b2c51c536c000 ## ADR 0152 -->
 
-<!-- translation-source-sha256: 23f7ac250cd7f7b706ed23afc6a93ed0f58ee7a5f3552ffd082d8701ce543e52 ## ADR 0152 -->
+<!-- translation-source-sha256: 46edf94bcbd7e365c45d1fa135b643925750b0fb3a2db8de1bcd7cf571e2bf30 ## ADR 0153 -->
 
-<!-- translation-source-sha256: a987585a3a39368a805f83047bc4a77feec308e9f4b1118725833e270477b34c ## ADR 0153 -->
+<!-- translation-source-sha256: d9190019a38dc94ec5557eb47e69792a6d641dbffeaf921ee0c2d38bdcb03cec ## ADR 0154 -->
 
-<!-- translation-source-sha256: 61fa5f5e4fb5cd302e383c96ff266d5d1e4d8e6795c1f46d0f0ac9be8a6a298f ## ADR 0154 -->
+<!-- translation-source-sha256: d903f7b516f4f01222f7d7ec6062576fdf64a1adf449195cf057ad4d0a02a0e6 ## ADR 0155 -->
 
-<!-- translation-source-sha256: 81cadd451c8d8fc0aeb44969ea590be2792d7a165bec49032ed77bb745f4a9dd ## Numbering history -->
+<!-- translation-source-sha256: e79b717f9748cd3ef3b73133c7ad93a4bff662ef9aca17a3bde340d92b922f6b ## Numbering history -->

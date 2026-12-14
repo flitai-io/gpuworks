@@ -21,7 +21,7 @@ type EntryTarget struct {
 	Mode       string
 	Running    bool
 	// Workspace is set when the entry port serves an http port of a
-	// workspace (ADR 0153): ID is then the workspace's ID (the entry
+	// workspace (ADR 0154): ID is then the workspace's ID (the entry
 	// cookie's), Name the owning instance's name, Owner the owning
 	// instance's ID, PortName the port's name and WebPort its host port on
 	// the node. Requests to a workspace carry no identity header.
@@ -99,7 +99,7 @@ func (s *Service) EntryByPort(port int) (EntryTarget, bool) {
 	return s.entry("", port, func() (EntryTarget, error) {
 		target, err := s.readEntry(func() (approw.Instance, error) { return s.store.AppInstanceByEntryPort(port) })
 		if errors.Is(err, approw.ErrNotFound) {
-			// Not an instance's: perhaps a workspace port's (ADR 0153).
+			// Not an instance's: perhaps a workspace port's (ADR 0154).
 			return s.workspaceEntry(port)
 		}
 		return target, err

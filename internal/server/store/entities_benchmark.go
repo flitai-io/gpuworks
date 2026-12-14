@@ -43,7 +43,7 @@ type BenchmarkRun struct {
 	CreatedBy uint `gorm:"index;index:idx_benchmark_runs_tenant_creator,priority:2"`
 	// AppInstanceID is the app instance that started the run through the
 	// platform API (empty otherwise); CreatedBy is then the account it
-	// acted for. The instance reads and cancels only its own (ADR 0154).
+	// acted for. The instance reads and cancels only its own (ADR 0155).
 	AppInstanceID string `gorm:"size:16;not null;default:'';index"`
 	// AdmittedAt is when the run left the queue for pending, on the clock of
 	// the server that admitted it (ADR 0124); a run created straight into

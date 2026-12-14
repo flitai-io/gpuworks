@@ -1,6 +1,6 @@
-# ADR 0145: Job Runs Hold Cards Through Rows of Their Own, and the Ledger Charges Them Beside the Instances
+# ADR 0146: Job Runs Hold Cards Through Rows of Their Own, and the Ledger Charges Them Beside the Instances
 
-Date: 2026-12-01 · Status: Accepted; supplements decision 3 of [ADR 0143](0143-apps-as-installed-compose-files.md)
+Date: 2026-12-01 · Status: Accepted; supplements decision 3 of [ADR 0144](0144-apps-as-installed-compose-files.md)
 
 ## Context
 
@@ -48,7 +48,7 @@ This decision instead adds one per-node source to the ledger and one per-node ch
 - The first version records only the exit code and the logs; the app's own page shows the results. A job that asks for access to deployed models (`x-gpuworks.gateway`) cannot run yet.
 - Multi-node jobs (ranks on several nodes, `NNODES`/`NODE_RANK`/`MASTER_ADDR`/`MASTER_PORT`) keep this model: one job run's cards span several nodes, each node's card rows belong to the same run and are claimed together in one transaction; each node receives its own `AppJobRun` (with its rank and the master's address) and reports on its own, and the job run ends when every rank has.
 
-<!-- translation-source-sha256: 200fecffc32d5c13ce19d01c1127391b4993f2469ec108c81edf8ba0adf6c340 # ADR 0145: Job Runs Hold Cards Through Rows of Their Own, and the Ledger Charges Them Beside the Instances -->
+<!-- translation-source-sha256: f415f19bccce397fba1375d8583f9aea3e338d75df8b9086b40ce1a892df2aa3 # ADR 0146: Job Runs Hold Cards Through Rows of Their Own, and the Ledger Charges Them Beside the Instances -->
 
 <!-- translation-source-sha256: 083864b7a06348c8843cb4a73078a3d96eb757fb8447393b92f22c06eb1c691f ## Context -->
 

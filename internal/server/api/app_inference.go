@@ -25,7 +25,7 @@ import (
 )
 
 // AppInference is the built-in inference side as the platform API for
-// apps reaches it (package appplatform; ADR 0154): an app instance deploys
+// apps reaches it (package appplatform; ADR 0155): an app instance deploys
 // platform models and manages the deployments it created, benchmarks
 // deployments, and reads the directory of models and deployments. Every
 // write goes through the console's own entry (deployment.Service for a

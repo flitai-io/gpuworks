@@ -20,7 +20,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Job runs (docs/how-to/run-apps.md, ADR 0145): one execution of an app's
+// Job runs (docs/how-to/run-apps.md, ADR 0146): one execution of an app's
 // job against an instance's data, on idle cards the run holds exclusively
 // until it ends. The run's cards are rows of its own (the ledger reads them
 // beside the instances); the node runs one container per run and reports

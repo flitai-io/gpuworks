@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// Waiting runs (ADR 0152, approw.MaxWaitingRuns): a run created with a wait
+// Waiting runs (ADR 0153, approw.MaxWaitingRuns): a run created with a wait
 // whose cards are not available is stored waiting and holds nothing; the
 // service claims for it later (ClaimWaitingAppJobRun), oldest first. Every
 // claim treats the cards an earlier waiting run wants on the same node as
@@ -67,7 +67,7 @@ func queuedCards(tx *gorm.DB, nodeID uint, order *runOrder) (bool, map[int]bool,
 		return false, nil, err
 	}
 	// The waiting workspaces of the node queue with the runs, by when they
-	// began to wait (ADR 0153): one queue per card for both.
+	// began to wait (ADR 0154): one queue per card for both.
 	all, named, err := queuedWorkspaceCards(tx, nodeID, order)
 	if err != nil || all {
 		return all, nil, err

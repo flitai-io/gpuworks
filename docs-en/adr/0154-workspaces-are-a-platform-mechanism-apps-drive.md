@@ -1,6 +1,6 @@
-# ADR 0153: Workspaces Are a Platform Mechanism Apps Drive; Job Runs and Workspaces Share One Card Claim
+# ADR 0154: Workspaces Are a Platform Mechanism Apps Drive; Job Runs and Workspaces Share One Card Claim
 
-Date: 2026-12-02 · Status: Accepted; supplements [ADR 0145](0145-job-runs-hold-cards-through-their-own-rows.md), [ADR 0144](0144-app-web-entries.md), [ADR 0149](0149-app-permissions-and-the-platform-api.md), [ADR 0152](0152-job-runs-wait-report-progress-and-take-models.md)
+Date: 2026-12-02 · Status: Accepted; supplements [ADR 0146](0146-job-runs-hold-cards-through-their-own-rows.md), [ADR 0145](0145-app-web-entries.md), [ADR 0150](0150-app-permissions-and-the-platform-api.md), [ADR 0153](0153-job-runs-wait-report-progress-and-take-models.md)
 
 ## Context
 
@@ -22,7 +22,7 @@ Among the platform's building blocks, a resident service's container is recreate
 ## Rejected Alternatives
 
 - **An extension of the resident service in the app format** (say `x-gpuworks.persistent: true`). A resident service is the app's own process, defined by its file and recreated with it on each generation; a workspace is one the app opens for **its users**, whose number and image are known only at run time. Putting them in the format means describing users' containers in the file: either a fixed few, or a format turned into an orchestration language; and the recreation rule is the opposite.
-- **A first-class product in the console** ("My containers", a template library, quotas). The platform would then know image templates, user screens and usage policies, every site would see it, and a product still changing quickly would be tied to the platform's releases. In the spirit of ADR 0143 the platform gives the mechanism and an app the product.
+- **A first-class product in the console** ("My containers", a template library, quotas). The platform would then know image templates, user screens and usage policies, every site would see it, and a product still changing quickly would be tied to the platform's releases. In the spirit of ADR 0144 the platform gives the mechanism and an app the product.
 - **A card claim table of the workspaces' own.** Two tables mean two uniqueness rules, two cross-checks against inference instances, two ledger sources and an order between two wait queues. A holder column lets every existing reader see workspaces at once; only the places that must say "who" change.
 - **Recreating the container, or refusing other cards, when the cards change.** Recreating loses the files, against "a stop keeps the data"; refusing means a workspace whose cards were taken can never start. Commit-and-recreate is the one way both docker and nerdctl support that the user does not notice, at the price of time and one image layer.
 
@@ -35,19 +35,19 @@ Among the platform's building blocks, a resident service's container is recreate
 
 ## Consequences
 
-- Migration 331 creates the workspace tables (`app_workspaces`, its arguments, variables, labels, mounts and ports) and `app_storage_mount_grants`, and adds the `holder` column to `app_job_run_cards`; existing job run claims stay as they are.
+- Migration 332 creates the workspace tables (`app_workspaces`, its arguments, variables, labels, mounts and ports) and `app_storage_mount_grants`, and adds the `holder` column to `app_job_run_cards`; existing job run claims stay as they are.
 - New agent capabilities `apps.workspaces` (the runtime can start a stopped container and publish ports) and `apps.workspaces.snapshots` (it can commit a container); new optional runtime interfaces: start a stopped container, publish under chosen host ports, commit, the writable layer's size and directory, a container's CPU and memory.
 - The image catalog gains the purpose `workspace` and the source `snapshot`, and its "used by" counts workspaces (stopped ones too); an instance with workspaces cannot be deleted (`APP_INSTANCE_HAS_WORKSPACES`), nor a node with workspaces unless with force (`NODE_HAS_WORKSPACES`), after which they fail with `WORKSPACE_NODE_LOST` and stay listed for 7 days.
 - A stop releasing the cards means a later start may not get them; this is deliberate, and the screens and the API treat "start without GPUs" and "wait for cards" as ordinary ways out.
 
-<!-- translation-source-sha256: c371d7ae58b4beada15c7023fd93ebb7e7822c04b33f11194710a8da339fb0de # ADR 0153: Workspaces Are a Platform Mechanism Apps Drive; Job Runs and Workspaces Share One Card Claim -->
+<!-- translation-source-sha256: 0f492e38ba96f805ba393f2a8d296fec80a08c8cf5c82a770cb09cff379c2d9e # ADR 0154: Workspaces Are a Platform Mechanism Apps Drive; Job Runs and Workspaces Share One Card Claim -->
 
 <!-- translation-source-sha256: 3bff86b0fd0ec4ddab4a13e5ea0e5c40ea41e5f6e54a87a379af4f3f50c4754a ## Context -->
 
 <!-- translation-source-sha256: 198311d68792999c4f4092b8464a27e31285ac8d87374eea7c7a295e1d2bf63a ## Decision -->
 
-<!-- translation-source-sha256: fe4e4c12dc2276d8d29e298a31af3f5877e7b35330c711ff299a0c3fb6093f5a ## Rejected Alternatives -->
+<!-- translation-source-sha256: d8e5289a992b66e1a2e8992041b0b8db6779e085f80541fe91a4f4a828718212 ## Rejected Alternatives -->
 
 <!-- translation-source-sha256: 8a728cd9ee650d6c878440eeb505f4387637881a21318a4e360353e57b7227f9 ## Not Built -->
 
-<!-- translation-source-sha256: f5599ac80f55b957b9878a74834b36cfcc9883ba4fb9eb3ca835d600b5c75bdb ## Consequences -->
+<!-- translation-source-sha256: 7014dc295a5db23af3a05ead2c48a8b878a720439c6e32c11e15341ef09fe176 ## Consequences -->

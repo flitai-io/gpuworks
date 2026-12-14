@@ -18,7 +18,7 @@ func versionedApp(version string) string {
 	return strings.Replace(grantedApp, "  schema: 2\n", "  schema: 2\n  version: \""+version+"\"\n", 1)
 }
 
-// appsAt266 is a database at the shape migration 327 left, holding an
+// appsAt266 is a database at the shape migration 328 left, holding an
 // imported app with an instance, a built-in app and an app whose file no
 // longer parses.
 func appsAt266(t *testing.T) *gorm.DB {
@@ -26,7 +26,7 @@ func appsAt266(t *testing.T) *gorm.DB {
 	db := oldAppsDB(t)
 	var through []migration
 	for _, m := range migrations {
-		if m.Version > 323 && m.Version <= 327 {
+		if m.Version > 324 && m.Version <= 328 {
 			through = append(through, m)
 		}
 	}
@@ -48,14 +48,14 @@ func appsAt266(t *testing.T) *gorm.DB {
 	return db
 }
 
-// Migration 328 moves every installed app's compose file into a kept
+// Migration 329 moves every installed app's compose file into a kept
 // version that becomes its current one and the one each of its instances
 // runs, drops apps.compose, and adds the official repository. It runs again
 // without a change.
 func TestAppVersionsMigrationMovesTheComposeFiles(t *testing.T) {
 	db := appsAt266(t)
 	m := migrationByName(t, "app_versions")
-	if m.Version != 328 || LatestMigration() < 328 {
+	if m.Version != 329 || LatestMigration() < 329 {
 		t.Fatalf("app_versions is migration %d", m.Version)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {

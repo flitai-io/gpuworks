@@ -96,7 +96,7 @@ func (s *Service) Create(ctx context.Context, caller Caller, req dto.DeployReque
 }
 
 // Origin is the app instance a deployment is created for when it asked
-// through the platform API (ADR 0154); zero for the console and the
+// through the platform API (ADR 0155); zero for the console and the
 // management API. The account the app acted for is the caller's, recorded as
 // the deployment's owner like any other.
 type Origin struct {

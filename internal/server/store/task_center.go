@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/tasks/taskrow"
 )
 
-// The task center's reads (ADR 0148): each owner's rows in a taskrow.Window,
+// The task center's reads (ADR 0149): each owner's rows in a taskrow.Window,
 // the rows in progress through the owner's state index and the ended ones
 // through an index on the time the list is ordered by, each half bounded by
 // the window's limit. Nothing is written here.
@@ -125,7 +125,7 @@ func (s *Store) TaskNodeIDByUUID(uuid string) (uint, error) {
 }
 
 // addTaskCenterIndexes indexes the times the task center orders each
-// owner's ended rows by (ADR 0148): app job runs and benchmark runs by
+// owner's ended rows by (ADR 0149): app job runs and benchmark runs by
 // creation, network tests by start, model files and image transfers by
 // their last change within a state (they record no end time). Each table
 // may be missing on a database a later migration creates it in.

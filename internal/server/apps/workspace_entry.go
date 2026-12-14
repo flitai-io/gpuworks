@@ -11,7 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// How a workspace's ports are reached (ADR 0153): an http port through an
+// How a workspace's ports are reached (ADR 0154): an http port through an
 // entry port of the pool (its own origin, never the console's), assigned
 // when it is first opened and released when the workspace stops; a tcp
 // port through the platform's tunnel. Either way the stream reaches the

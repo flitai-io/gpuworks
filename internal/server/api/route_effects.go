@@ -348,7 +348,7 @@ var credentialReads = map[string]aihelper.Effect{
 	"GET /api/v1/kube/clusters/{uuid}/manifest": effectIrreversible,
 	"GET /api/v1/slurm/clusters/{uuid}/setup":   effectIrreversible,
 	// A workspace's terminal and port tunnel are GETs that upgrade to a
-	// shell or a TCP stream inside the container (ADR 0153): whoever opens
+	// shell or a TCP stream inside the container (ADR 0154): whoever opens
 	// one acts there, which no later request undoes, so only a write token
 	// or a login session reaches them, as their handlers also ask.
 	"GET /api/v1/app-workspaces/{id}/terminal":      effectIrreversible,

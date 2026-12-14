@@ -21,7 +21,7 @@ After step 3 of ADR 0094 there will be non-default tenants and tenant administra
    - **Scope**: `tenant` (the action works on tenant-owned data, ADR 0094 decision 1), `catalog` (reads a platform catalog every tenant shares, ADR 0099), `platform` (works on platform-owned data or the whole installation).
    - **Level**: `member` or `admin`, equal to whether the route requires an administrator today. Every route of one action has the same level; where, for one resource and one kind of operation, some routes require an administrator today and others do not, the action is split along that line, and this is the only reason to split.
 
-   The vocabulary (84 actions; `catalog` is used by three read actions only; `apps.read` and `apps.manage` join with the routes of the app platform ([ADR 0143](0143-apps-as-installed-compose-files.md), [ADR 0149](0149-app-permissions-and-the-platform-api.md)); `audit.read` and `audit.verify` join with the routes of [ADR 0104](0104-audit-events.md), `tenants.manage` with [ADR 0100](0100-account-and-tenant-states.md), `limits.read` with [ADR 0102](0102-count-limits-and-resource-scope.md) and `held_actions.*` with [ADR 0105](0105-held-actions.md)):
+   The vocabulary (84 actions; `catalog` is used by three read actions only; `apps.read` and `apps.manage` join with the routes of the app platform ([ADR 0144](0144-apps-as-installed-compose-files.md), [ADR 0150](0150-app-permissions-and-the-platform-api.md)); `audit.read` and `audit.verify` join with the routes of [ADR 0104](0104-audit-events.md), `tenants.manage` with [ADR 0100](0100-account-and-tenant-states.md), `limits.read` with [ADR 0102](0102-count-limits-and-resource-scope.md) and `held_actions.*` with [ADR 0105](0105-held-actions.md)):
 
    | Resource | Member level | Admin level | Scope |
    |---|---|---|---|
@@ -180,7 +180,7 @@ Step numbers are cited by other documents and stay unchanged.
 
 <!-- translation-source-sha256: b74ddf36c5bdd8c1136c7f65f9f619ca4b7ac5f4b3ef81e1eb6235ffd9a90511 ## Background -->
 
-<!-- translation-source-sha256: 12234d113e0d834e50ca74b976349e7fdf856400bd77bf0371a850fbf455e0c9 ## Decision -->
+<!-- translation-source-sha256: b77d98926f12420d2d5037cb39b94b46edb10a78e617176f0d8debb50fc7e808 ## Decision -->
 
 <!-- translation-source-sha256: 0fc98f0218fa09232054ea9b7a33d4287a399b6277ad9468b2e4a7379133b001 ## Extension level -->
 

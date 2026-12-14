@@ -54,7 +54,7 @@ type CallParty struct {
 	PlatformWorkspaces bool
 	// PlatformInference are the members of the built-in inference side
 	// (appspec.PlatformDeployments, PlatformBenchmarks, PlatformRead) it
-	// declares and was granted (ADR 0154).
+	// declares and was granted (ADR 0155).
 	PlatformInference []string
 	RunID             string
 	DeclaresGateway   bool

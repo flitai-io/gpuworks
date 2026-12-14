@@ -279,7 +279,7 @@ func (g *Gateway) authorize(next http.Handler) http.Handler {
 // run's gateway key, while the run has not ended and has a rank on the node
 // that carried it, when its job declares gateway access and its app was
 // granted it. The request then goes on with the instance's own gateway
-// key: a run's model calls are its instance's (ADR 0143).
+// key: a run's model calls are its instance's (ADR 0144).
 func (g *Gateway) authorizeRun(w http.ResponseWriter, r *http.Request, from *appConn, presented string, next http.Handler) {
 	party, ok := g.svc.RunParty(from.runID, from.nodeUUID)
 	want := ""

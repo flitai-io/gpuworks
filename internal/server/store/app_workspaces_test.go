@@ -588,7 +588,7 @@ func TestWorkspaceLifetimeActivityAndGrants(t *testing.T) {
 	}
 }
 
-// Migration 331 adds the workspace tables, the storage mount grants and the
+// Migration 332 adds the workspace tables, the storage mount grants and the
 // card holder: every existing claim, held or not, is a job run's; a
 // failure rolls back the column, the tables and the marker; it runs again
 // unchanged.
@@ -598,7 +598,7 @@ func TestAppWorkspacesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := migrationByName(t, "app_workspaces")
-	if m.Version != 331 {
+	if m.Version != 332 {
 		t.Fatalf("app_workspaces is migration %d", m.Version)
 	}
 	failing := m

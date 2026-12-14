@@ -17,8 +17,8 @@ import (
 func TestAppJobRunsMigrationAddsTheTablesAndIndexes(t *testing.T) {
 	db := appsDB(t)
 	m := migrationByName(t, "app_job_runs")
-	if m.Version != 321 || LatestMigration() < m.Version {
-		t.Fatalf("app_job_runs is migration %d, want 321 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 322 || LatestMigration() < m.Version {
+		t.Fatalf("app_job_runs is migration %d, want 322 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)

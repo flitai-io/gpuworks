@@ -390,7 +390,7 @@ func (a *apiHandlers) appTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ticket)
 }
 
-// appPath serves /app/<instance name>/... (ADR 0144) for a signed-in
+// appPath serves /app/<instance name>/... (ADR 0145) for a signed-in
 // administrator, by the session cookie only: the page is the app's, and
 // whatever Authorization it sends is its own. A browser without a session
 // is sent to sign in and come back; anything else is answered 401.

@@ -17,7 +17,7 @@ import (
 // run holds its cards through its own rows (app_job_run_cards, held while
 // it has not ended); the ledger reads them beside the instances
 // (JobRunCardsForNode, JobRunCardsByNode), and an instance is never created
-// on a held card (refuseJobRunCards). See ADR 0145 and ADR 0146.
+// on a held card (refuseJobRunCards). See ADR 0146 and ADR 0147.
 
 // appJobActiveStates are the states of a run that has not ended.
 var appJobActiveStates = []string{proto.AppJobWaiting, proto.AppJobPending, proto.AppJobPulling, proto.AppJobRunning, proto.AppJobCanceling}

@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Storage mount grants (ADR 0153): platform.workspaces lets an app mount
+// Storage mount grants (ADR 0154): platform.workspaces lets an app mount
 // its own data and platform models into its workspaces; a storage beyond
 // that is mounted only within a path an administrator allowed the app,
 // set at import or with the app's other permissions.

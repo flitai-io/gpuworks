@@ -2139,7 +2139,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 
 ### 工作空间
 
-应用经平台 API 为实例创建的工作空间（[ADR 0153](../adr/0153-workspaces-are-a-platform-mechanism-apps-drive.md)），管理员在这里查看与操作，用法见[安装应用并运行实例：工作空间](../how-to/run-apps.md#工作空间)。对象、状态、`actions` 与码与平台 API 的相同（`actions` 在这里还有平台 API 不给应用的 `terminal`：运行中、节点在线时可以打开下面的终端），见[应用的平台 API：工作空间](app-platform-api.md#工作空间workspaces)；工作空间的 `{id}` 形如 `ws-` 加 12 位十六进制，格式不对的与不存在的一样回 404 `WORKSPACE_NOT_FOUND`。存储挂载授权随 `POST /api/v1/app-catalog` 与 `PUT /api/v1/app-catalog/{name}/grants` 的 `storage_mounts` 给出（省略保留、`[]` 清空），应用目录的每项带 `storage_mounts`，见[应用格式：存储挂载授权](app-format.md#存储挂载授权)。
+应用经平台 API 为实例创建的工作空间（[ADR 0154](../adr/0154-workspaces-are-a-platform-mechanism-apps-drive.md)），管理员在这里查看与操作，用法见[安装应用并运行实例：工作空间](../how-to/run-apps.md#工作空间)。对象、状态、`actions` 与码与平台 API 的相同（`actions` 在这里还有平台 API 不给应用的 `terminal`：运行中、节点在线时可以打开下面的终端），见[应用的平台 API：工作空间](app-platform-api.md#工作空间workspaces)；工作空间的 `{id}` 形如 `ws-` 加 12 位十六进制，格式不对的与不存在的一样回 404 `WORKSPACE_NOT_FOUND`。存储挂载授权随 `POST /api/v1/app-catalog` 与 `PUT /api/v1/app-catalog/{name}/grants` 的 `storage_mounts` 给出（省略保留、`[]` 清空），应用目录的每项带 `storage_mounts`，见[应用格式：存储挂载授权](app-format.md#存储挂载授权)。
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
@@ -2159,7 +2159,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 
 ## Tasks（任务中心）
 
-所有任务的一个列表与节点上在跑的东西，用法见[在任务中心查看所有任务](../how-to/task-center.md)，设计见 [ADR 0148](../adr/0148-task-center-reads-each-owner.md)。只读；取消、删除走各种类自己的接口。
+所有任务的一个列表与节点上在跑的东西，用法见[在任务中心查看所有任务](../how-to/task-center.md)，设计见 [ADR 0149](../adr/0149-task-center-reads-each-owner.md)。只读；取消、删除走各种类自己的接口。
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|

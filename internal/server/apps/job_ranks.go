@@ -14,7 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Runs over several nodes (docs/how-to/run-apps.md, ADR 0146): one rank per
+// Runs over several nodes (docs/how-to/run-apps.md, ADR 0147): one rank per
 // node, rank 0 the master, every rank on as many idle cards, all claimed in
 // one transaction. The ranks meet at MASTER_ADDR:MASTER_PORT over the
 // network a multi-node deployment's ranks would share; this package does

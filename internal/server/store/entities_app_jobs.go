@@ -156,7 +156,7 @@ type AppJobRunModel struct {
 }
 
 // AppJobRunCard is one card a rank of a run was given, or a workspace holds
-// (Holder; ADR 0153). Held while the run has not ended (or the workspace
+// (Holder; ADR 0154). Held while the run has not ended (or the workspace
 // runs): a held card is one no other holder and no instance may take,
 // which the partial unique index on (node_id, gpu_index) WHERE held
 // enforces in the database, so two runs racing for a card cannot both

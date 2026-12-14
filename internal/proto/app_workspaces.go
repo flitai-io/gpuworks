@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-// Workspaces (docs/reference/app-platform-api.md "Workspaces", ADR 0153):
+// Workspaces (docs/reference/app-platform-api.md "Workspaces", ADR 0154):
 // long-lived containers an app instance creates through the platform API,
 // each on one node (its filesystem is local to it), holding whole cards
 // while it runs. A workspace's container is created once and then only

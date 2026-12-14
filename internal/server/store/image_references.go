@@ -119,7 +119,7 @@ func imageReferenceKindsIn(scope imageReferenceScope, refs []string) (map[string
 		queries := imageReferenceQueries(scope, batch)
 		if scope.apps != nil {
 			// Every workspace uses its image while it exists, stopped
-			// ones too: its container was created from it (ADR 0153); one
+			// ones too: its container was created from it (ADR 0154); one
 			// whose node was deleted (node_id 0) has no container left.
 			queries = append(queries, scope.apps().Table("app_workspaces").Select("image AS ref, COUNT(*) AS n").Where("image IN ? AND node_id <> 0", batch).Group("image"))
 		}

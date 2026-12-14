@@ -7,7 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// WorkspaceStore is what workspaces read and write (ADR 0153).
+// WorkspaceStore is what workspaces read and write (ADR 0154).
 // *store.Store satisfies it; the service reaches it through its Store
 // (workspaceStore), so a store without workspaces serves apps without
 // them. Every method that claims or releases cards does so in its own

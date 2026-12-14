@@ -20,7 +20,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Apps calling apps (ADR 0147): an app calls another instance's declared
+// Apps calling apps (ADR 0148): an app calls another instance's declared
 // API through the platform, at ${GPUWORKS_APPS_URL}/<instance name>/<path>
 // on its node-local endpoint (ServeCall); an administrator or a tool does
 // the same at /api/v1/apps/<instance name>/<path> (ServeAdminCall). Either

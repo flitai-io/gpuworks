@@ -3,7 +3,7 @@ package store
 import "gorm.io/gorm"
 
 // addAppPlatformInference records on a deployment and a benchmark run which
-// app instance created it through the platform API (ADR 0154); the account
+// app instance created it through the platform API (ADR 0155); the account
 // the instance acted for is the deployment's owner_account_id and the run's
 // created_by, as for any other. Every existing deployment and run was
 // created by no app.

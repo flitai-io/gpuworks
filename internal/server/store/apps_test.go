@@ -16,7 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
-// appsDB is a database at the shape before migration 320: no apps tables.
+// appsDB is a database at the shape before migration 321: no apps tables.
 func appsDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
@@ -32,8 +32,8 @@ func appsDB(t *testing.T) *gorm.DB {
 func TestAppsMigrationAddsTheTablesAndIndexes(t *testing.T) {
 	db := appsDB(t)
 	m := migrationByName(t, "apps")
-	if m.Version != 320 || LatestMigration() < m.Version {
-		t.Fatalf("apps is migration %d, want 320 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 321 || LatestMigration() < m.Version {
+		t.Fatalf("apps is migration %d, want 321 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)

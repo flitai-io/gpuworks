@@ -2,7 +2,7 @@ package dto
 
 import "time"
 
-// Workspaces (docs/reference/app-platform-api.md "Workspaces", ADR 0153):
+// Workspaces (docs/reference/app-platform-api.md "Workspaces", ADR 0154):
 // long-lived containers an app instance creates through the platform API
 // ($GPUWORKS_PLATFORM_URL/v1/workspaces), one node each, holding whole
 // cards while they run. The console's administrators see and act on them

@@ -14,7 +14,7 @@ const (
 	ownAccount
 	// staticDictionary: the same answer for every caller.
 	staticDictionary
-	// appWebInterface: an app's web interface outside /api/v1 (ADR 0144),
+	// appWebInterface: an app's web interface outside /api/v1 (ADR 0145),
 	// authenticated by the session cookie alone; the handler asks
 	// apps.manage itself, since the page's Authorization is the app's.
 	appWebInterface

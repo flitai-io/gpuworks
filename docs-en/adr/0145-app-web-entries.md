@@ -1,10 +1,10 @@
-# ADR 0144: App Web Entries: the Same-Origin Path Only for Trusted Apps, a Port for Each Other; Requests Carry a Signed Identity Header
+# ADR 0145: App Web Entries: the Same-Origin Path Only for Trusted Apps, a Port for Each Other; Requests Carry a Signed Identity Header
 
-Date: 2026-12-01 · Status: Accepted; details decision 4 of [ADR 0143](0143-apps-as-installed-compose-files.md)
+Date: 2026-12-01 · Status: Accepted; details decision 4 of [ADR 0144](0144-apps-as-installed-compose-files.md)
 
 ## Context
 
-ADR 0143 settled that the entry mode (`path`, `port`, `none`) is derived from trust and the app file, but not the entry itself: how a request reaches the web port on the node's loopback, who may use it, and how an app knows who is asking. The console's login session is a `Path=/`, HttpOnly cookie, which the browser sends to every path of the origin and to every port of the same host (cookies do not tell ports apart). How to use the entries is in [Install Apps and Run Instances](../how-to/run-apps.md#打开实例的网页); the identity header's format is in [App Format](../reference/app-format.md#身份头).
+ADR 0144 settled that the entry mode (`path`, `port`, `none`) is derived from trust and the app file, but not the entry itself: how a request reaches the web port on the node's loopback, who may use it, and how an app knows who is asking. The console's login session is a `Path=/`, HttpOnly cookie, which the browser sends to every path of the origin and to every port of the same host (cookies do not tell ports apart). How to use the entries is in [Install Apps and Run Instances](../how-to/run-apps.md#打开实例的网页); the identity header's format is in [App Format](../reference/app-format.md#身份头).
 
 ## Decision
 
@@ -22,9 +22,9 @@ ADR 0143 settled that the entry mode (`path`, `port`, `none`) is derived from tr
 - The port entry's identity comes from the login session the ticket was redeemed with, checked again on each request (cached): an administrator who signs out or is demoted cannot open the app 10 seconds later at the latest.
 - The `path` entry keeps no access log of its own, as the console's access log already records it; the port entry records one line per request and never the query, which carries tickets.
 
-<!-- translation-source-sha256: 1bbb66475a2d5b7cdb0d3216a13fdd95251fc23c9ce81aa04ce46be4c048c6eb # ADR 0144: App Web Entries: the Same-Origin Path Only for Trusted Apps, a Port for Each Other; Requests Carry a Signed Identity Header -->
+<!-- translation-source-sha256: fa389e5e0483487efcfd88b410efc9c038f054c232b252be58807d0edb03c6cd # ADR 0145: App Web Entries: the Same-Origin Path Only for Trusted Apps, a Port for Each Other; Requests Carry a Signed Identity Header -->
 
-<!-- translation-source-sha256: c8ce22266c64be0a535f254ec7bb2d2dff7aba5d2d94835fd2dd66df086ba0ef ## Context -->
+<!-- translation-source-sha256: 4e60046d0ea6ff9f2938222e0cc6e6c1069404b1e4d470fdbc9a8e6e2faf4f51 ## Context -->
 
 <!-- translation-source-sha256: 1bb56523f53d53becc28e35b0f59f463ba13b8787b1821416ee98782c26fdbf6 ## Decision -->
 

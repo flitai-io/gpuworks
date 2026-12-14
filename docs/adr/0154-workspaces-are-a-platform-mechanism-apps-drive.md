@@ -1,6 +1,6 @@
-# ADR 0153: 工作空间是由应用驱动的平台机制；任务执行与工作空间共用一套占卡
+# ADR 0154: 工作空间是由应用驱动的平台机制；任务执行与工作空间共用一套占卡
 
-日期：2026-12-02 · 状态：已接受；补充 [ADR 0145](0145-job-runs-hold-cards-through-their-own-rows.md)、[ADR 0144](0144-app-web-entries.md)、[ADR 0149](0149-app-permissions-and-the-platform-api.md)、[ADR 0152](0152-job-runs-wait-report-progress-and-take-models.md)
+日期：2026-12-02 · 状态：已接受；补充 [ADR 0146](0146-job-runs-hold-cards-through-their-own-rows.md)、[ADR 0145](0145-app-web-entries.md)、[ADR 0150](0150-app-permissions-and-the-platform-api.md)、[ADR 0153](0153-job-runs-wait-report-progress-and-take-models.md)
 
 ## 背景
 
@@ -22,7 +22,7 @@
 ## 放弃的做法
 
 - **把它做成应用格式里常驻服务的扩展**（比如 `x-gpuworks.persistent: true`）。常驻服务是应用自己的进程，由应用文件定义、每代随文件重建；工作空间是应用替**它的用户**开的、数量与镜像都在运行时才知道。放进格式就要在文件里描述用户的容器，要么只能有固定几个，要么把格式变成编排语言；重建规则也正相反。
-- **做成控制台里的一等产品**（「我的容器」页面、模板库、配额）。那样平台就要认识镜像模板、用户界面与使用策略，每个站点都会看到它，也把一个仍在快速变化的产品绑进平台的发布节奏。按 ADR 0143 的思路，平台给机制，应用给产品。
+- **做成控制台里的一等产品**（「我的容器」页面、模板库、配额）。那样平台就要认识镜像模板、用户界面与使用策略，每个站点都会看到它，也把一个仍在快速变化的产品绑进平台的发布节奏。按 ADR 0144 的思路，平台给机制，应用给产品。
 - **为工作空间另建一张占卡表。** 两张表就要两份唯一性、两份推理实例的交叉检查、两份账本来源，以及两套等卡队列之间的先后。一列持有者类型让既有的每个读取方自动看到工作空间，只有需要说出「是谁」的地方要改。
 - **换卡时重建容器或拒绝换卡。** 重建丢文件，违背「停止保留数据」；拒绝换卡则卡一被占就永远启动不了。提交再重建是 docker 与 nerdctl 都支持、对用户透明的唯一办法，代价是时间和一层镜像。
 
@@ -35,7 +35,7 @@
 
 ## 后果
 
-- 迁移 331 建工作空间的表（`app_workspaces`、参数、变量、标签、挂载、端口）与 `app_storage_mount_grants`，给 `app_job_run_cards` 加 `holder` 列；已有的任务执行占卡原样保留。
+- 迁移 332 建工作空间的表（`app_workspaces`、参数、变量、标签、挂载、端口）与 `app_storage_mount_grants`，给 `app_job_run_cards` 加 `holder` 列；已有的任务执行占卡原样保留。
 - agent 新能力 `apps.workspaces`（运行时能启动已停止的容器、能发布端口）与 `apps.workspaces.snapshots`（能提交容器）；运行时新增可选接口：启动已停止的容器、按指定主机端口发布、提交、可写层大小与目录、容器的 CPU 与内存。
 - 镜像目录多一种用途 `workspace` 与来源 `snapshot`，「被谁使用」把工作空间（含停止的）算进去；有工作空间的实例不能删除（`APP_INSTANCE_HAS_WORKSPACES`），有工作空间的节点除非强制否则不能删除（`NODE_HAS_WORKSPACES`），强制删除后它们以 `WORKSPACE_NODE_LOST` 失败并保留 7 天。
 - 停止释放卡意味着再次启动可能拿不到卡；这是有意的取舍，界面与接口都把「不带 GPU 启动」和「等卡」作为正常的出路。

@@ -163,7 +163,7 @@ func (s *Store) AssignAppEntryPort(id string, pool []int) (int, error) {
 			port = row.EntryPort
 			return nil
 		}
-		// Workspace ports share the pool (ADR 0153).
+		// Workspace ports share the pool (ADR 0154).
 		used, err := entryPortsInUse(tx)
 		if err != nil {
 			return err

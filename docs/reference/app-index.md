@@ -1,6 +1,6 @@
 # 应用索引
 
-应用仓库用一份 `index.json` 发布它提供的应用与版本，每个版本的 compose 文件放在它旁边，按 sha256 核对。平台从三处读索引：server 内嵌的（仓库 `builtin`，内置应用从它预装），官方仓库（`official`，经发布渠道的「检查更新」或上传的索引包），以及管理员按地址添加的仓库。怎么安装、升级与回滚见[运行应用](../how-to/run-apps.md#版本升级与回滚)，设计依据见 [ADR 0151](../adr/0151-app-versions-indexes-and-the-apps-repository.md)。机器可读的结构是 [app-index.schema.json](app-index.schema.json)。
+应用仓库用一份 `index.json` 发布它提供的应用与版本，每个版本的 compose 文件放在它旁边，按 sha256 核对。平台从三处读索引：server 内嵌的（仓库 `builtin`，内置应用从它预装），官方仓库（`official`，经发布渠道的「检查更新」或上传的索引包），以及管理员按地址添加的仓库。怎么安装、升级与回滚见[运行应用](../how-to/run-apps.md#版本升级与回滚)，设计依据见 [ADR 0152](../adr/0152-app-versions-indexes-and-the-apps-repository.md)。机器可读的结构是 [app-index.schema.json](app-index.schema.json)。
 
 ## 目录布局
 
@@ -107,7 +107,7 @@ server 内嵌一份索引（`internal/server/appsnapshot/index`），只含每�
 
 重新生成是可复现的：同一份检出与锁生成逐字节相同的文件。锁已记着索引名时沿用它（检出所在的目录叫什么都不影响，例如名字不同的 worktree），锁里没有时才取检出目录的名字；索引与检出新增的版本盖检出最后一次提交的时间，而当前快照里已有、compose 摘要相同的版本（同一应用、同一版本、同一 sha256）保留原来的 `released_at`。
 
-`preinstall` 决定拥有 store 的 server 是否自己装这个应用（ADR 0151 修订）：
+`preinstall` 决定拥有 store 的 server 是否自己装这个应用（ADR 0152 修订）：
 
 - `true`：内置应用，新装的 server 启动时预装，平台升级时提升到内嵌的版本（规则见 [运行应用](../how-to/run-apps.md)）。
 - `false`：只在内嵌仓库 `builtin` 里列为可安装（`GET /api/v1/app-catalog/available` 中 `installed: null`、`action: "install"`），新装与升级都不自动装。管理员从内嵌仓库装上后它就是内置应用，之后和其他内置应用一样随平台升级、可以卸载。

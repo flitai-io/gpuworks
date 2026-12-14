@@ -31,7 +31,7 @@ type LockedApp struct {
 	Name          string `json:"name"`
 	Version       string `json:"version"`
 	ComposeSHA256 string `json:"compose_sha256"`
-	// Preinstall is whether a server installs the app by itself (ADR 0151,
+	// Preinstall is whether a server installs the app by itself (ADR 0152,
 	// amendment of 2026-12-02): true installs it on a fresh server and on
 	// an upgrade that first embeds it; false only offers it in the embedded
 	// repository, for an administrator to install. Absent reads as true, so

@@ -1,7 +1,7 @@
 package store
 
 // The deployments and benchmark runs an app instance created through the
-// platform API (ADR 0154): each row records the instance, and the instance
+// platform API (ADR 0155): each row records the instance, and the instance
 // reaches only its own. They are the default tenant's, where the apps'
 // administrators are (deployment.Caller in the API). Every read below walks
 // the app_instance_id index.

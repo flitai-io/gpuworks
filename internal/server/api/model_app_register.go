@@ -14,7 +14,7 @@ import (
 )
 
 // Registering a directory an app wrote as a model (the platform API's
-// models, ADR 0152): the console's register-path flow - the node reads the
+// models, ADR 0153): the console's register-path flow - the node reads the
 // directory as exactly one complete model and returns its metadata, the
 // model row is built from it - for a directory below an app's data
 // directory, which the node checks the directory stays inside (symbolic

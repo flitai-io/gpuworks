@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
-// Workspaces as the app wires them (ADR 0153): the API's port tickets and
+// Workspaces as the app wires them (ADR 0154): the API's port tickets and
 // tunnels go to the entry, the cards' telemetry comes from the metrics
 // store, and an account-bound entry ticket asks the store for its account.
 
