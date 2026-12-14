@@ -43,4 +43,9 @@ func TestReplicaShapeKeyIncludesEchoedPins(t *testing.T) {
 	if echoed.ReplicaShapeKey(nil) != chosen.ReplicaShapeKey(nil) || echoed.ReplicaShapeKey(nil) == plain.ReplicaShapeKey(nil) {
 		t.Fatal("ordinary replica shape does not identify the same pins in both spellings")
 	}
+
+	rank := Rank{GPUIndexes: []int{-1}, EchoedGPUIndexes: []int{2, 2}}
+	if pins, operatorChose := rank.ReplicaPins(); operatorChose || len(pins) != 1 || pins[0] != 2 {
+		t.Fatalf("ordinary rank pins = %v, operator choice = %t, want the echoed card [2]", pins, operatorChose)
+	}
 }

@@ -28,7 +28,7 @@ func (u Unit) shapeKey(ordinaryReplica bool, inherited []int) string {
 		b.WriteByte('/')
 		pins := rank.GPUIndexes
 		if ordinaryReplica {
-			pins = rank.ReplicaPins()
+			pins, _ = rank.ReplicaPins()
 			if len(pins) == 0 {
 				pins = inherited
 			}

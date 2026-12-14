@@ -42,8 +42,12 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 		dep          *store.Deployment
 	}{
 		{name: "chosen", legacy: `"gpus":[0]`},
+		{name: "duplicate-top-level", legacy: `"gpus":[0,0]`},
+		{name: "duplicate-echoed-top-level", legacy: `"gpu_indexes":[1,1]`, wantA: 1, wantB: 1},
+		{name: "duplicate-legacy-host-cards", legacy: `"gpus":[0],"node_cards":{"a":{"gpu_indexes":[1,1]}}`, wantA: 1},
 		{name: "echoed", legacy: `"gpu_indexes":[1]`, wantA: 1, wantB: 1},
 		{name: "empty chosen list", legacy: `"gpus":[],"gpu_indexes":[1]`, wantA: -1, wantB: -1},
+		{name: "unusable chosen list", legacy: `"gpus":[-1],"gpu_indexes":[1]`, wantA: -1, wantB: -1},
 		{name: "node-cards", legacy: `"gpus":[0],"node_cards":{"a":{"gpus":[1]},"b":{"gpu_indexes":[1]}}`, wantA: 1, wantB: 1},
 	}
 	for i := range cases {
@@ -73,7 +77,11 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 			}
 			resolved := moved.Units[0].Ranks()
 			for i, want := range []int{tc.wantA, tc.wantB} {
-				pins := resolved[i].ReplicaPins()
+				rank := resolved[i]
+				pins := rank.GPUIndexes
+				if len(pins) == 0 {
+					pins = rank.EchoedGPUIndexes
+				}
 				if want < 0 {
 					if len(pins) != 0 {
 						t.Fatalf("planned rank %d cards = %v, want no pins", i, pins)

@@ -90,7 +90,7 @@ func (p Placement) onLaunchNode(node *store.Node, pinned string, nnodes int, ori
 }
 
 func (p Placement) withRankCards(rank PDRank) Placement {
-	p.GPUIndexes, p.operatorChose = rank.ReplicaPins(), len(rank.GPUIndexes) > 0
+	p.GPUIndexes, p.operatorChose = rank.ReplicaPins()
 	return p
 }
 
@@ -207,7 +207,7 @@ func PlanReplicaUnits(dep *store.Deployment, reqs nodelabel.Requirements, facts 
 	}
 	// Project the old placement onto the new units before retiring the
 	// top-level list. A physical card number is local to its host.
-	previousUnits := placement.Units
+	previousUnits := doc.Units
 	if len(previousUnits) == 0 {
 		// Before replica lists were persisted, the stored node order was
 		// the single replica. A removed node may be absent from this request.

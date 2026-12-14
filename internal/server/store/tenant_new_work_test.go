@@ -312,6 +312,9 @@ func TestADisabledTenantsRankEditsUseEffectiveCards(t *testing.T) {
 		{"same card through the other spelling", `"gpus":[0]`, `"gpu_indexes":[0]`, false},
 		{"move the echoed card", `"gpu_indexes":[0]`, `"gpu_indexes":[1]`, true},
 		{"move the manual card", `"gpus":[0]`, `"gpus":[1]`, true},
+		{"the same echoed pin listed twice", `"gpu_indexes":[0,0]`, `"gpu_indexes":[0]`, false},
+		{"the same manual pin listed twice", `"gpus":[0,0]`, `"gpus":[0]`, false},
+		{"unusable manual pins leave the echoed pin", `"gpus":[-1],"gpu_indexes":[1]`, `"gpu_indexes":[1]`, false},
 		{"manual card takes precedence over the echo", `"gpus":[0],"gpu_indexes":[1]`, `"gpus":[0],"gpu_indexes":[2]`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

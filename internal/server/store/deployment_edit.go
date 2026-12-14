@@ -333,8 +333,9 @@ func unitKeys(raw string) ([]string, bool) {
 		return nil, false
 	}
 	var keys []string
+	inherited := placement.StoredCardIndexes(doc.Pinned())
 	for _, unit := range doc.Units {
-		keys = append(keys, "|"+unit.ReplicaShapeKey(doc.Pinned()))
+		keys = append(keys, "|"+unit.ReplicaShapeKey(inherited))
 	}
 	if doc.PD != nil {
 		for role, r := range doc.PD.Roles {

@@ -47,3 +47,20 @@ func ApplyLegacyReplicaCards(units []Unit, raw []byte) error {
 	}
 	return nil
 }
+
+// StoredCardIndexes copies a stored card list, keeping the first valid
+// occurrence of each index. A missing list stays nil.
+func StoredCardIndexes(indexes []int) []int {
+	if indexes == nil {
+		return nil
+	}
+	cards := make([]int, 0, len(indexes))
+	seen := make(map[int]bool, len(indexes))
+	for _, index := range indexes {
+		if index >= 0 && !seen[index] {
+			seen[index] = true
+			cards = append(cards, index)
+		}
+	}
+	return cards
+}

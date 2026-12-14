@@ -217,31 +217,19 @@ func placementInteger(value any) int {
 // A card a stored row names twice is read once: the pins are counted as the
 // cards they are (a request is refused for it, RequestPlacementNumbers).
 func placementIndexes(value any) []int {
-	var out []int
-	seen := map[int]bool{}
-	add := func(index int) {
-		if !seen[index] {
-			seen[index] = true
-			out = append(out, index)
-		}
-	}
 	switch typed := value.(type) {
 	case []int:
-		out = make([]int, 0, len(typed))
-		for _, index := range typed {
-			if index >= 0 {
-				add(index)
-			}
-		}
+		return placement.StoredCardIndexes(typed)
 	case []any:
-		out = make([]int, 0, len(typed))
+		indexes := make([]int, 0, len(typed))
 		for _, item := range typed {
 			if index, ok := placementIndex(item); ok {
-				add(index)
+				indexes = append(indexes, index)
 			}
 		}
+		return placement.StoredCardIndexes(indexes)
 	}
-	return out
+	return nil
 }
 
 // placementIndex reads one GPU index. A negative or fractional value is not an

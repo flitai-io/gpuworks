@@ -74,12 +74,13 @@ type Rank struct {
 }
 
 // ReplicaPins returns the cards an ordinary replica rank is pinned to.
-// Cards chosen by the operator take precedence over an echoed plan.
-func (r Rank) ReplicaPins() []int {
-	if len(r.GPUIndexes) > 0 {
-		return r.GPUIndexes
+// Usable cards chosen by the operator take precedence over an echoed
+// plan. The second result records whether the pins were chosen directly.
+func (r Rank) ReplicaPins() (indexes []int, operatorChose bool) {
+	if cards := StoredCardIndexes(r.GPUIndexes); len(cards) > 0 {
+		return cards, true
 	}
-	return r.EchoedGPUIndexes
+	return StoredCardIndexes(r.EchoedGPUIndexes), false
 }
 
 // Ranks is the unit's ranks in rank order: the leader (rank 0) and then its

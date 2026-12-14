@@ -169,21 +169,13 @@ func storedUnits(units []placement.Unit) []placement.Unit {
 	}
 	out := make([]placement.Unit, len(units))
 	for u, unit := range units {
-		out[u] = placement.Unit{NodeUUID: unit.NodeUUID, GPUIndexes: storedCards(unit.GPUIndexes), EchoedGPUIndexes: storedCards(unit.EchoedGPUIndexes)}
+		out[u] = placement.Unit{NodeUUID: unit.NodeUUID, GPUIndexes: placement.StoredCardIndexes(unit.GPUIndexes), EchoedGPUIndexes: placement.StoredCardIndexes(unit.EchoedGPUIndexes)}
 		if unit.Followers != nil {
 			out[u].Followers = make([]placement.Rank, len(unit.Followers))
 			for f, rank := range unit.Followers {
-				out[u].Followers[f] = placement.Rank{NodeUUID: rank.NodeUUID, GPUIndexes: storedCards(rank.GPUIndexes), EchoedGPUIndexes: storedCards(rank.EchoedGPUIndexes)}
+				out[u].Followers[f] = placement.Rank{NodeUUID: rank.NodeUUID, GPUIndexes: placement.StoredCardIndexes(rank.GPUIndexes), EchoedGPUIndexes: placement.StoredCardIndexes(rank.EchoedGPUIndexes)}
 			}
 		}
 	}
 	return out
-}
-
-// storedCards is one rank's cards, each once, in the order first stated.
-func storedCards(cards []int) []int {
-	if cards == nil {
-		return nil
-	}
-	return placementIndexes(cards)
 }
