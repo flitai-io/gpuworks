@@ -172,6 +172,7 @@ GET /api/v1/apps [action=apps.read]
 GET /api/v1/apps/* [action=apps.read]
 GET /api/v1/auth/complete
 GET /api/v1/auth/me
+GET /api/v1/auth/mfa
 GET /api/v1/auth/sign-in-options
 GET /api/v1/auth/sign-in/start
 GET /api/v1/batches [action=batches.read]
@@ -419,7 +420,11 @@ POST /api/v1/app-workspaces/{id}/stop [action=apps.manage]
 POST /api/v1/apps/* [action=apps.manage]
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
+POST /api/v1/auth/login/mfa
 POST /api/v1/auth/logout
+POST /api/v1/auth/mfa/totp
+POST /api/v1/auth/mfa/totp/enrollment
+POST /api/v1/auth/mfa/{method}/remove
 POST /api/v1/auth/password
 POST /api/v1/batches [action=batches.create]
 POST /api/v1/batches/{id}/cancel [action=batches.cancel]
@@ -566,6 +571,7 @@ POST /api/v1/users/{id}/enable [action=users.manage]
 POST /api/v1/users/{id}/grant-admin [action=users.manage]
 POST /api/v1/users/{id}/identities [action=users.manage]
 POST /api/v1/users/{id}/lock [action=users.manage]
+POST /api/v1/users/{id}/mfa/reset [action=users.manage]
 POST /api/v1/users/{id}/password [action=users.manage]
 POST /api/v1/users/{id}/revoke-admin [action=users.manage]
 POST /api/v1/users/{id}/revoke-api-keys [action=users.manage]

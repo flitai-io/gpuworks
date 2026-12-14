@@ -332,6 +332,11 @@ var routeEffects = map[string]aihelper.Effect{
 	"PUT /api/v1/console/menu":                                      effectRecoverable,
 	"POST /api/v1/tenants/{id}/disable":                             effectIrreversible,
 	"POST /api/v1/tenants/{id}/enable":                              effectIrreversible,
+	"POST /api/v1/auth/login/mfa":                                   effectRead,
+	"POST /api/v1/auth/mfa/totp/enrollment":                         effectIrreversible,
+	"POST /api/v1/auth/mfa/totp":                                    effectIrreversible,
+	"POST /api/v1/auth/mfa/{method}/remove":                         effectIrreversible,
+	"POST /api/v1/users/{id}/mfa/reset":                             effectIrreversible,
 }
 
 // credentialReads are the GET routes that answer with a credential, and
@@ -498,4 +503,9 @@ var assistantKeptWrites = map[string]string{
 	"QUERY /api/v1/playground/v1/*":                      "the playground's proxy to model endpoints",
 	"POST /api/v1/tenants/{id}/disable":                  "tenants",
 	"POST /api/v1/tenants/{id}/enable":                   "tenants",
+	"POST /api/v1/auth/login/mfa":                        "the console session",
+	"POST /api/v1/auth/mfa/totp/enrollment":              "an account's second factors",
+	"POST /api/v1/auth/mfa/totp":                         "an account's second factors",
+	"POST /api/v1/auth/mfa/{method}/remove":              "an account's second factors",
+	"POST /api/v1/users/{id}/mfa/reset":                  "accounts",
 }

@@ -150,4 +150,5 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/apps/*":                                           {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
 	"PUT /api/v1/apps/*":                                            {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
 	"POST /api/v1/tenants/{id}/enable":                              {200, "", reasonNoBody},
+	"POST /api/v1/auth/mfa/totp/enrollment":                         {503, "MFA_UNAVAILABLE", reasonNoBody},
 }

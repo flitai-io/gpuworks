@@ -572,4 +572,10 @@ var routeSessionClasses = map[string]sessionClass{
 	"GET /api/v1/inference-templates/chips/resolve":                 routeControlPlane,
 	"POST /api/v1/tenants/{id}/disable":                             routeControlPlane,
 	"POST /api/v1/tenants/{id}/enable":                              routeControlPlane,
+	"POST /api/v1/auth/login/mfa":                                   routeControlPlane,
+	"GET /api/v1/auth/mfa":                                          routeControlPlane,
+	"POST /api/v1/auth/mfa/totp/enrollment":                         routeControlPlane,
+	"POST /api/v1/auth/mfa/totp":                                    routeControlPlane,
+	"POST /api/v1/auth/mfa/{method}/remove":                         routeControlPlane,
+	"POST /api/v1/users/{id}/mfa/reset":                             routeControlPlane,
 }

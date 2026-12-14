@@ -62,6 +62,7 @@ read GET /api/v1/app-workspaces/{id}/logs
 read GET /api/v1/app-workspaces/{id}/stats
 read GET /api/v1/apps
 read GET /api/v1/apps/*
+read GET /api/v1/auth/mfa
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary
 read GET /api/v1/batches/{id}
@@ -257,6 +258,7 @@ recovery GET /slurm/token-status
 recovery HEAD /*
 recovery POST /api/v1/auth/activity
 recovery POST /api/v1/auth/login
+recovery POST /api/v1/auth/login/mfa
 recovery POST /api/v1/auth/logout
 recovery POST /api/v1/auth/password
 recovery POST /api/v1/diagnostics/bundles
