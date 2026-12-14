@@ -41,7 +41,7 @@ func tenantFixture(t *testing.T) (h *apiHandlers, st *store.Store, mine, theirs 
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if carol, _, err = st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9"); err != nil {
+	if carol, _, err = st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
 	if mine, err = createDeployment(st, &store.Deployment{Name: "chat", ServedName: "chat", State: store.DeployActive}); err != nil {
@@ -208,7 +208,7 @@ func TestEvictingANodeRecordsEachDeploymentsEventInItsTenant(t *testing.T) {
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestEvictingANodeRecordsEachDeploymentsEventInItsTenant(t *testing.T) {
 	if _, err := st.CreateInstance(&store.Instance{UUID: "theirs-1", DeploymentID: theirs.ID, NodeID: node.ID, State: proto.InstRunning}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetNodeScheduling("drain-a", store.NodeCordoned); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "drain-a", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	admin := auth.Claims{UserID: 1, Username: "admin", Role: auth.RoleAdmin, TenantID: uint(store.DefaultTenantID)}

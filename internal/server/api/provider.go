@@ -122,7 +122,7 @@ func (a *apiHandlers) addProvider(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, req.Name) {
 		return
 	}
-	p, err := a.d.Providers.Add(r.Context(), req.Kind, req.Name, provider.Credentials{
+	p, err := a.d.Providers.Add(r.Context(), a.audit(r), req.Kind, req.Name, provider.Credentials{
 		Endpoint: req.Endpoint, APIKey: req.APIKey, PublicKey: req.PublicKey, PrivateKey: req.PrivateKey, Extra: req.Extra,
 	})
 	if err != nil {
@@ -157,7 +157,7 @@ func (a *apiHandlers) updateProvider(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, req.Name) {
 		return
 	}
-	updated, err := a.d.Providers.Update(r.Context(), id, firstNonEmpty(strings.TrimSpace(req.Name), p.Name), provider.Credentials{
+	updated, err := a.d.Providers.Update(r.Context(), a.audit(r), id, firstNonEmpty(strings.TrimSpace(req.Name), p.Name), provider.Credentials{
 		Endpoint: req.Endpoint, APIKey: req.APIKey, PublicKey: req.PublicKey, PrivateKey: req.PrivateKey, Extra: req.Extra,
 	})
 	if err != nil {
@@ -524,7 +524,7 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	// This is the one boundary where an untyped key legitimately enters the
 	// store; every in-process caller names a store.Setting* constant instead.
 	if err := setSettingWithWriteRetry(r.Context(), a.d.Store.RuntimeBackend(), func(ctx context.Context) error {
-		return a.d.Store.SetBusinessSetting(ctx, store.SettingKey(key), string(body))
+		return a.d.Store.SetBusinessSetting(ctx, a.audit(r), store.SettingKey(key), string(body))
 	}, settingsWriteRetryBudget); err != nil {
 		a.logSettingWriteError(r, err)
 		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)

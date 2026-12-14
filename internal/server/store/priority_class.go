@@ -136,7 +136,7 @@ func validPriorityClass(c *PriorityClass) error {
 
 // CreatePriorityClass adds a class an administrator defined; it is never
 // built in and never the default until made so.
-func (s *Store) CreatePriorityClass(c *PriorityClass) error {
+func (s *Store) CreatePriorityClass(a Audit, c *PriorityClass) error {
 	c.ID, c.Builtin, c.IsDefault = 0, false, false
 	if err := validPriorityClass(c); err != nil {
 		return err
@@ -149,9 +149,12 @@ func (s *Store) CreatePriorityClass(c *PriorityClass) error {
 		if count > 0 {
 			return ErrPriorityClassExists
 		}
-		return tx.Create(c).Error
+		if err := tx.Create(c).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, priorityClassAuditObject(c.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil {
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, c.Name, "created")
 	}
@@ -166,7 +169,7 @@ type PriorityClassUpdate struct {
 }
 
 // UpdatePriorityClass edits a class. A built-in class keeps its value.
-func (s *Store) UpdatePriorityClass(name string, update PriorityClassUpdate) (PriorityClass, error) {
+func (s *Store) UpdatePriorityClass(a Audit, name string, update PriorityClassUpdate) (PriorityClass, error) {
 	var out PriorityClass
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("name = ?", name).First(&out).Error; err != nil {
@@ -190,11 +193,14 @@ func (s *Store) UpdatePriorityClass(name string, update PriorityClassUpdate) (Pr
 		if err := validPriorityClass(&out); err != nil {
 			return err
 		}
-		return tx.Model(&PriorityClass{}).Where("id = ?", out.ID).Updates(map[string]any{
+		if err := tx.Model(&PriorityClass{}).Where("id = ?", out.ID).Updates(map[string]any{
 			"display_name": out.DisplayName, "description": out.Description, "value": out.Value,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, priorityClassAuditObject(out.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil {
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, name, "updated")
 	}
@@ -268,7 +274,7 @@ func activeBenchmarkClasses(db *gorm.DB) *gorm.DB {
 		Where("priority_class <> '' AND state IN ?", []string{"", "pending", "running"})
 }
 
-func (s *Store) DeletePriorityClass(name string) error {
+func (s *Store) DeletePriorityClass(a Audit, name string) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var c PriorityClass
 		if err := tx.Where("name = ?", name).First(&c).Error; err != nil {
@@ -305,9 +311,12 @@ func (s *Store) DeletePriorityClass(name string) error {
 				return err
 			}
 		}
-		return tx.Delete(&PriorityClass{}, c.ID).Error
+		if err := tx.Delete(&PriorityClass{}, c.ID).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, priorityClassAuditObject(c.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil {
 		s.apiKeys.changed()
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, name, "deleted")
@@ -315,8 +324,10 @@ func (s *Store) DeletePriorityClass(name string) error {
 	return err
 }
 
-// SetDefaultPriorityClass makes name the default class.
-func (s *Store) SetDefaultPriorityClass(name string) error {
+// SetDefaultPriorityClass makes name the default class; naming the default
+// changes nothing and has no event.
+func (s *Store) SetDefaultPriorityClass(a Audit, name string) error {
+	unchanged := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var c PriorityClass
 		if err := tx.Where("name = ?", name).First(&c).Error; err != nil {
@@ -325,12 +336,21 @@ func (s *Store) SetDefaultPriorityClass(name string) error {
 			}
 			return err
 		}
-		if err := tx.Model(&PriorityClass{}).Where("is_default = ? AND id <> ?", true, c.ID).Update("is_default", false).Error; err != nil {
+		others := tx.Model(&PriorityClass{}).Where("is_default = ? AND id <> ?", true, c.ID).Update("is_default", false)
+		if others.Error != nil {
+			return others.Error
+		}
+		if c.IsDefault && others.RowsAffected == 0 {
+			// It is the default already: nothing changes, and there is no event.
+			unchanged = true
+			return nil
+		}
+		if err := tx.Model(&PriorityClass{}).Where("id = ?", c.ID).Update("is_default", true).Error; err != nil {
 			return err
 		}
-		return tx.Model(&PriorityClass{}).Where("id = ?", c.ID).Update("is_default", true).Error
+		return s.recordAudit(tx, a, priorityClassAuditObject(c.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil && !unchanged {
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, name, "default")
 	}
@@ -350,7 +370,7 @@ type APIKeyPriority struct {
 // class. A key that is unknown or another tenant's is ErrNotFound; an
 // unknown class ErrPriorityClassInvalid. The gateway applies it from the
 // key's next request.
-func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
+func (t *TenantStore) SetAPIKeyPriority(a Audit, prefix string, binding APIKeyPriority) error {
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		var k APIKey
 		if err := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
@@ -359,41 +379,52 @@ func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) e
 			}
 			return err
 		}
-		classID, err := priorityClassIDByName(tx, binding.Class)
-		if err != nil {
+		if err := t.bindAPIKeyPriorityTx(tx, k.ID, binding); err != nil {
 			return err
 		}
-		if !PriorityPolicyTakesCeiling(binding.Policy) {
-			binding.Ceiling = ""
-		}
-		ceilingID, err := priorityClassIDByName(tx, binding.Ceiling)
-		if err != nil {
-			return err
-		}
-		if ceilingID != nil {
-			// A ceiling below the key's own class (the default's when it
-			// binds none) would be ignored; refuse it rather than store it.
-			own, ceiling, err := bindingValues(tx, classID, *ceilingID)
-			if err != nil {
-				return err
-			}
-			if ceiling < own {
-				return fmt.Errorf("%w: ceiling %q is below the key's class", ErrPriorityClassInvalid, binding.Ceiling)
-			}
-		}
-		policy := binding.Policy
-		if policy == priority.DefaultPolicy {
-			policy = ""
-		}
-		return t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
-			"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
-		}).Error
+		return t.s.recordAudit(tx, a, apiKeyAuditObject(&k))
 	})
+	err = t.s.settleAudit(a, err)
 	t.s.apiKeys.forget(prefix)
 	if err == nil {
 		t.s.Bus.PublishChange("apikey", prefix, "updated")
 	}
 	return err
+}
+
+// bindAPIKeyPriorityTx writes binding on the tenant's key id in tx: an
+// unknown class is ErrPriorityClassInvalid, and so is a ceiling below the
+// key's own class.
+func (t *TenantStore) bindAPIKeyPriorityTx(tx *gorm.DB, id uint, binding APIKeyPriority) error {
+	classID, err := priorityClassIDByName(tx, binding.Class)
+	if err != nil {
+		return err
+	}
+	if !PriorityPolicyTakesCeiling(binding.Policy) {
+		binding.Ceiling = ""
+	}
+	ceilingID, err := priorityClassIDByName(tx, binding.Ceiling)
+	if err != nil {
+		return err
+	}
+	if ceilingID != nil {
+		// A ceiling below the key's own class (the default's when it
+		// binds none) would be ignored; refuse it rather than store it.
+		own, ceiling, err := bindingValues(tx, classID, *ceilingID)
+		if err != nil {
+			return err
+		}
+		if ceiling < own {
+			return fmt.Errorf("%w: ceiling %q is below the key's class", ErrPriorityClassInvalid, binding.Ceiling)
+		}
+	}
+	policy := binding.Policy
+	if policy == priority.DefaultPolicy {
+		policy = ""
+	}
+	return t.keys(tx).Where("id = ?", id).Updates(map[string]any{
+		"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
+	}).Error
 }
 
 // bindingValues are the values of a binding's own class (the default class

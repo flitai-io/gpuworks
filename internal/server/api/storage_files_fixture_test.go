@@ -37,7 +37,8 @@ func (noStorageStreams) OpenStorageDownload(context.Context, string, proto.Strea
 
 // fakeStorageStreams is the hub as the storage-files handlers see it. Upload
 // and download default to a faithful agent: an upload reads the whole body
-// and reports what it received; a download refuses with not_found.
+// and reports what it received; a download refuses with not_found. Like the
+// hub, opening a stream notes the request's effect (store.NoteEffect).
 type fakeStorageStreams struct {
 	mu       sync.Mutex
 	attached map[string]bool
@@ -95,6 +96,7 @@ func (f *fakeStorageStreams) opened() int {
 }
 
 func (f *fakeStorageStreams) UploadStorageFile(ctx context.Context, uuid string, hdr proto.StreamHeader, body io.Reader) (proto.StorageFilesStatus, error) {
+	store.NoteEffect(ctx)
 	f.record(uuid, hdr)
 	if f.upload != nil {
 		return f.upload(ctx, uuid, hdr, body)
@@ -110,6 +112,7 @@ func (f *fakeStorageStreams) UploadStorageFile(ctx context.Context, uuid string,
 }
 
 func (f *fakeStorageStreams) OpenStorageDownload(ctx context.Context, uuid string, hdr proto.StreamHeader) (proto.StorageDownloadHead, io.ReadCloser, error) {
+	store.NoteEffect(ctx)
 	f.record(uuid, hdr)
 	if f.download != nil {
 		return f.download(ctx, uuid, hdr)
@@ -172,12 +175,12 @@ func newStorageFilesRig(t *testing.T, logs ...*slog.Logger) *storageFilesRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.shared, err = st.CreateStorage(&store.Storage{Name: "team", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	rig.shared, err = st.CreateStorage(testAudit, &store.Storage{Name: "team", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.local, err = st.CreateStorage(&store.Storage{Name: "scratch", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/data/scratch"}, nil)
+	rig.local, err = st.CreateStorage(testAudit, &store.Storage{Name: "scratch", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/data/scratch"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +205,8 @@ func newStorageFilesRig(t *testing.T, logs ...*slog.Logger) *storageFilesRig {
 			defer rig.mu.Unlock()
 			return rig.caps[uuid]
 		},
-		CallNode: func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
+		CallNode: func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
+			store.NoteEffect(ctx) // as the hub does for every RPC it sends
 			raw, _ := json.Marshal(params)
 			rig.mu.Lock()
 			rig.calls = append(rig.calls, storageFilesCall{node: uuid, method: method, params: raw})
@@ -272,7 +276,7 @@ func (r *storageFilesRig) callCount() int {
 func (r *storageFilesRig) disable() {
 	r.t.Helper()
 	disabled := false
-	if _, err := r.st.UpdateStorage(r.shared.ID, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := r.st.UpdateStorage(testAudit, r.shared.ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		r.t.Fatal(err)
 	}
 }

@@ -54,7 +54,7 @@ func TestBenchmarkEntryDefaultsToGatewayAndNamesInstances(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
-		h.createBenchmark(rec, req)
+		h.createBenchmark(rec, asAdminOn(req, "/api/v1/benchmarks"))
 		var created benchmarkDTO
 		_ = json.Unmarshal(rec.Body.Bytes(), &created)
 		var snapshot map[string]any
@@ -123,7 +123,7 @@ func TestBenchmarkGatewayCredentialsRemainRevocable(t *testing.T) {
 				cookie, _ := sessionLogin(t, router, "password")
 				request.AddCookie(cookie)
 				revoke = func() {
-					if err := fixture.store.SetUserPassword("admin", "gpuworks-new-test-password-2026"); err != nil {
+					if err := fixture.store.SetUserPassword(testAudit, "admin", "gpuworks-new-test-password-2026"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -132,13 +132,13 @@ func TestBenchmarkGatewayCredentialsRemainRevocable(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				token, row, err := fixture.store.InTenant(store.DefaultTenantID).CreatePlatformToken(claims.UserID, "benchmark", store.PlatformTokenWrite, nil)
+				token, row, err := fixture.store.InTenant(store.DefaultTenantID).CreatePlatformToken(testAudit, claims.UserID, "benchmark", store.PlatformTokenWrite, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
 				request.Header.Set("Authorization", "Bearer "+token)
 				revoke = func() {
-					if _, err := fixture.store.InTenant(store.DefaultTenantID).DeletePlatformToken(claims.UserID, row.ID); err != nil {
+					if _, err := fixture.store.InTenant(store.DefaultTenantID).DeletePlatformToken(testAudit, claims.UserID, row.ID); err != nil {
 						t.Fatal(err)
 					}
 				}

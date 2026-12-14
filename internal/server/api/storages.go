@@ -260,7 +260,7 @@ func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if row.Type != proto.StorageLocal {
-		probe, err := a.probeOnNode(r.Context(), req.ProbeNode, row, targets)
+		probe, err := a.probeOnNode(store.EffectPrecondition(r.Context()), req.ProbeNode, row, targets)
 		if err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
@@ -275,7 +275,7 @@ func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
 		}
 		row.TotalBytes, row.AvailableBytes = probe.TotalBytes, probe.AvailableBytes
 	}
-	created, err := a.d.Store.CreateStorage(row, targets)
+	created, err := a.d.Store.CreateStorage(a.audit(r), row, targets)
 	if err != nil {
 		writeStoreErr(w, r, err)
 		return
@@ -391,7 +391,7 @@ func (a *apiHandlers) patchStorage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	nodesBefore, _ := a.d.Store.NodesForStorage(current)
-	updated, err := a.d.Store.UpdateStorage(id, patch)
+	updated, err := a.d.Store.UpdateStorage(a.audit(r), id, patch)
 	if err != nil {
 		writeStoreErr(w, r, err)
 		return
@@ -443,7 +443,7 @@ func (a *apiHandlers) deleteStorage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := a.d.Store.DeleteStorage(id, models...); err != nil {
+	if err := a.d.Store.DeleteStorage(a.audit(r), id, models...); err != nil {
 		writeStoreErr(w, r, err)
 		return
 	}

@@ -38,7 +38,7 @@ func secondTenantSession(t *testing.T, st *store.Store, signer *auth.TokenSigner
 	if err := st.DB().Create(&user).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := st.CreateManagementSession(&user, time.Hour, 24*time.Hour)
+	_, session, err := st.CreateManagementSession(testAudit, &user, time.Hour, 24*time.Hour)
 	if err != nil || session.TenantID != 2 {
 		t.Fatalf("session for %s = %+v, %v", username, session, err)
 	}
@@ -94,7 +94,7 @@ func TestExtensionRoutesRefuseCallersOutsideTheDefaultTenant(t *testing.T) {
 	if err := rig.st.DB().Where("tenant_id = ? AND username = ?", 2, "carol").First(&carol).Error; err != nil {
 		t.Fatal(err)
 	}
-	carolToken, _, err := rig.st.InTenant(2).CreatePlatformToken(carol.ID, "carol-ci", store.PlatformTokenWrite, nil)
+	carolToken, _, err := rig.st.InTenant(2).CreatePlatformToken(testAudit, carol.ID, "carol-ci", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

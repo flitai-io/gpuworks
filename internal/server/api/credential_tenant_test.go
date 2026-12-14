@@ -26,11 +26,11 @@ func TestCredentialsOfASecondTenantActInThatTenant(t *testing.T) {
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, session, err := st.CreateManagementSession(carol, time.Hour, 2*time.Hour)
+	raw, session, err := st.CreateManagementSession(testAudit, carol, time.Hour, 2*time.Hour)
 	if err != nil || session.TenantID != 2 {
 		t.Fatalf("carol's session = %+v, %v", session, err)
 	}
@@ -41,7 +41,7 @@ func TestCredentialsOfASecondTenantActInThatTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, carolToken, err := st.InTenant(2).CreatePlatformToken(carol.ID, "ci", store.PlatformTokenRead, nil)
+	full, carolToken, err := st.InTenant(2).CreatePlatformToken(testAudit, carol.ID, "ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestCredentialsOfASecondTenantActInThatTenant(t *testing.T) {
 	if rec := sessionRequest(router, http.MethodGet, "/api/v1/auth/me", adminCookie, ""); rec.Code != http.StatusOK {
 		t.Fatalf("admin /auth/me = %d %s", rec.Code, rec.Body)
 	}
-	adminToken, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(1, "admin-ci", store.PlatformTokenRead, nil)
+	adminToken, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(testAudit, 1, "admin-ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,12 +130,12 @@ func TestASecondTenantsAccountReachesOnlyItsOwnTenantsAccounts(t *testing.T) {
 	if err := st.DB().Create(&other).Error; err != nil {
 		t.Fatal(err)
 	}
-	raw, _, err := st.CreateManagementSession(&other, time.Hour, 2*time.Hour)
+	raw, _, err := st.CreateManagementSession(testAudit, &other, time.Hour, 2*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cookie := &http.Cookie{Name: managementCookie, Value: raw}
-	link, err := st.LinkIdentity(1, "acme", "corp:1")
+	link, err := st.LinkIdentity(testAudit, 1, "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestASecondTenantsAccountReachesOnlyItsOwnTenantsAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh, _, err := st.CreateManagementSession(changed, time.Hour, 2*time.Hour)
+	fresh, _, err := st.CreateManagementSession(testAudit, changed, time.Hour, 2*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

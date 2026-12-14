@@ -29,7 +29,7 @@ func TestBatchAPIStaysInTheKeysTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := st.InTenant(2)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "users.manage"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestConsoleBatchCreateStaysInTheSessionsTenant(t *testing.T) {
 	if _, err := second.CreateDeploymentWithRequirements(&store.Deployment{Name: "theirs", ServedName: "theirs", ModelID: model.ID, OwnerAccountID: dora.ID, State: store.DeployStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreatePriorityClass(&store.PriorityClass{Name: "acme-high", Value: 100}); err != nil {
+	if err := st.CreatePriorityClass(testAudit, &store.PriorityClass{Name: "acme-high", Value: 100}); err != nil {
 		t.Fatal(err)
 	}
 	platform := env.API(t)

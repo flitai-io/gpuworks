@@ -26,7 +26,7 @@ func TestInferenceTemplateDetailDeleteCapability(t *testing.T) {
 	if err := st.ReconcileInferenceCatalog([]store.InferenceModel{builtin}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{custom}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{custom}, true); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("template-permission-test-secret", time.Hour)
@@ -50,7 +50,7 @@ func TestInferenceTemplateDetailDeleteCapability(t *testing.T) {
 	}
 	platformToken := func(scope string) string {
 		t.Helper()
-		token, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(claims.UserID, scope, scope, nil)
+		token, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(testAudit, claims.UserID, scope, scope, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

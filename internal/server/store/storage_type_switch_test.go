@@ -9,7 +9,7 @@ import (
 
 func newNFSCacheStorage(t *testing.T, s *Store) *Storage {
 	t.Helper()
-	st, err := s.CreateStorage(&Storage{Name: "nfsc", Type: proto.StorageNFSCache, Export: "nfs.example.internal:/models", Enabled: true, AllNodes: true}, nil)
+	st, err := s.CreateStorage(testAudit, &Storage{Name: "nfsc", Type: proto.StorageNFSCache, Export: "nfs.example.internal:/models", Enabled: true, AllNodes: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func newSwitchNodes(t *testing.T, s *Store, names ...string) []*Node {
 
 func switchToNFS(s *Store, id uint) (*Storage, error) {
 	nfs := proto.StorageNFS
-	return s.UpdateStorage(id, StoragePatch{Type: &nfs})
+	return s.UpdateStorage(testAudit, id, StoragePatch{Type: &nfs})
 }
 
 // Switching to nfs used to delete every node cache row while the files stayed
@@ -148,7 +148,7 @@ func TestSwitchNFSCacheToNFSSucceedsOnceNodeCachesAreEmpty(t *testing.T) {
 	}
 	// Switching back is allowed and keeps the cache directory.
 	cache := proto.StorageNFSCache
-	back, err := s.UpdateStorage(st.ID, StoragePatch{Type: &cache})
+	back, err := s.UpdateStorage(testAudit, st.ID, StoragePatch{Type: &cache})
 	if err != nil || back.Type != proto.StorageNFSCache || back.CachePath != st.CachePath {
 		t.Fatalf("switch back = %+v, %v", back, err)
 	}
@@ -203,7 +203,7 @@ func TestSwitchNFSCacheToNFSDropsEntriesOfNodesOutOfScope(t *testing.T) {
 		}
 	}
 	no := false
-	if _, err := s.UpdateStorage(st.ID, StoragePatch{AllNodes: &no, Targets: &[]StorageNode{{NodeID: kept.ID}}}); err != nil {
+	if _, err := s.UpdateStorage(testAudit, st.ID, StoragePatch{AllNodes: &no, Targets: &[]StorageNode{{NodeID: kept.ID}}}); err != nil {
 		t.Fatal(err)
 	}
 	var notEmpty *StorageCacheNotEmptyError
@@ -271,7 +271,7 @@ func TestNodeRowIsRefusedOnStoragesWithoutNodeCopies(t *testing.T) {
 	if _, err := s.PrepareModelCopy(ref, "local/m1-main"); !errors.Is(err, ErrNoNodeCache) {
 		t.Fatalf("cache copy under nfs = %v, want ErrNoNodeCache", err)
 	}
-	if _, err := s.RegisterModelFile(ref, "/x/m1", 1); !errors.Is(err, ErrNoNodeCache) {
+	if _, err := s.RegisterModelFile(testAudit, ref, "/x/m1", 1); !errors.Is(err, ErrNoNodeCache) {
 		t.Fatalf("node registration under nfs = %v, want ErrNoNodeCache", err)
 	}
 	var count int64
@@ -281,13 +281,13 @@ func TestNodeRowIsRefusedOnStoragesWithoutNodeCopies(t *testing.T) {
 	}
 	// The same refs are fine on nfs_cache and on the shared row of nfs.
 	cache := proto.StorageNFSCache
-	if _, err := s.UpdateStorage(st.ID, StoragePatch{Type: &cache}); err != nil {
+	if _, err := s.UpdateStorage(testAudit, st.ID, StoragePatch{Type: &cache}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.PrepareModelCopy(ref, "local/m1-main"); err != nil {
 		t.Fatalf("cache copy under nfs_cache: %v", err)
 	}
-	if _, err := s.RegisterModelFile(FileRef{ModelID: 2, StorageID: st.ID}, "m2", 1); err != nil {
+	if _, err := s.RegisterModelFile(testAudit, FileRef{ModelID: 2, StorageID: st.ID}, "m2", 1); err != nil {
 		t.Fatalf("shared registration: %v", err)
 	}
 }

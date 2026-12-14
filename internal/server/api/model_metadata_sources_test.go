@@ -49,7 +49,7 @@ func (r *metadataReads) hook(meta *modelmeta.Meta) func(context.Context, string,
 func registerModelWire(t *testing.T, h *apiHandlers, body string) dto.Model {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
+	h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)), "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -69,7 +69,7 @@ func TestRegistrationReadsThroughTheRulesChosenForTheManagementNode(t *testing.T
 		{Match: "https://huggingface.co", Endpoints: []string{"http://hf-proxy.idc:8090"}, AllowUpstream: false, Requirements: nodelabel.Requirements{"site": {"idc"}}},
 		{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true, Requirements: nodelabel.Requirements{"site": {"office"}}},
 	} {
-		if _, err := st.CreatePullSourceRule(spec); err != nil {
+		if _, err := st.CreatePullSourceRule(testAudit, spec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -89,10 +89,10 @@ func TestRegistrationReadsThroughTheRulesChosenForTheManagementNode(t *testing.T
 // addresses, or its rules forbid them all.
 func TestRegistrationWithoutMetadataSaysWhy(t *testing.T) {
 	st := metadataSourcesStore(t, "api_metadata_notice")
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://modelscope.cn", AllowUpstream: false, ControlPlane: true}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://modelscope.cn", AllowUpstream: false, ControlPlane: true}); err != nil {
 		t.Fatal(err)
 	}
 	reads := &metadataReads{}
@@ -134,7 +134,7 @@ func TestRefreshThatReadsNothingSaysWhy(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	var body struct {
 		Code   string         `json:"code"`
 		Params map[string]any `json:"params"`
@@ -203,7 +203,7 @@ func TestRefreshAnswersWithWhatTheSourceSaid(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 		rec := httptest.NewRecorder()
-		h.refreshModelMetadata(rec, req)
+		h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 		if rec.Code != tc.status || strings.TrimSpace(rec.Body.String()) != tc.body {
 			t.Errorf("%s: refresh = %d %s\nwant %d %s", name, rec.Code, rec.Body.String(), tc.status, tc.body)
 		}
@@ -220,7 +220,7 @@ func TestRegistrationOfARepositoryTheSourceLacksIsRefusedUnlessForced(t *testing
 	register := func(answer modelmeta.Answer, body string) *httptest.ResponseRecorder {
 		h := &apiHandlers{d: Deps{Store: st, FetchModelMeta: (&metadataReads{}).hook(&modelmeta.Meta{Answer: answer})}}
 		rec := httptest.NewRecorder()
-		h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
+		h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)), "/api/v1/models"))
 		return rec
 	}
 	stored := func() int {

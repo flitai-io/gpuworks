@@ -226,7 +226,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.BaseURL, _ = loadgen.NormalizeBaseURL(req.BaseURL)
-		if err := a.probeExternalBenchmark(r.Context(), req.LoadOrigin, req.BaseURL, req.APIKey); err != nil {
+		if err := a.probeExternalBenchmark(store.EffectPrecondition(r.Context()), req.LoadOrigin, req.BaseURL, req.APIKey); err != nil {
 			writeBenchmarkProbeError(w, fmt.Errorf("external endpoint probe failed: %w", err), req.BaseURL)
 			return
 		}
@@ -249,7 +249,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		resolved, err := a.resolveBenchmarkTokenizer(r.Context(), benchmarkTokenizerRequest{
+		resolved, err := a.resolveBenchmarkTokenizer(store.EffectPrecondition(r.Context()), benchmarkTokenizerRequest{
 			Source:     strings.TrimSpace(req.TokenizerSource),
 			Reference:  req.TokenizerRef,
 			TargetKind: req.TargetKind,
@@ -300,7 +300,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	// caller's tenant's and records the caller as its creator (ADR 0099
 	// decision 1).
 	claims, _ := a.claimsFromRequest(r)
-	run, err := a.inTenant(r).CreateBenchmarkRun(&store.BenchmarkRun{CreatedBy: claims.UserID, Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, policy)
+	run, err := a.inTenant(r).CreateBenchmarkRun(a.audit(r), &store.BenchmarkRun{CreatedBy: claims.UserID, Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, policy)
 	var conflict *store.BenchmarkConflictError
 	if errors.As(err, &conflict) {
 		writeBenchmarkConflict(w, req.LoadOrigin, conflict)
@@ -365,94 +365,6 @@ func (a *apiHandlers) probeExternalBenchmark(ctx context.Context, origin, baseUR
 	}
 	if len(models) == 0 {
 		return productError(ErrorBenchmarkModelsEmpty, "models endpoint returned no models", nil)
-	}
-	return nil
-}
-func (a *apiHandlers) cancelBenchmark(w http.ResponseWriter, r *http.Request) {
-	id := parseUint(chi.URLParam(r, "id"))
-	tenant := a.inTenant(r)
-	run, err := tenant.GetBenchmarkRun(id)
-	if err != nil {
-		writeErr(w, 404, err)
-		return
-	}
-	if run.State == "done" || run.State == "failed" || run.State == "canceled" {
-		out, err := a.oneBenchmarkDTO(run, false)
-		if err != nil {
-			writeErr(w, 500, err)
-			return
-		}
-		writeJSON(w, 200, out)
-		return
-	}
-	if err := tenant.CancelBenchmarkRun(id, "canceled by user"); err != nil {
-		writeErr(w, 500, err)
-		return
-	}
-	var stopErr error
-	switch {
-	case run.State == "queued":
-		// Nothing executes a queued run: canceling it is the write alone.
-	case run.LoadOrigin == "server":
-		stopErr = a.cancelServerBenchmark(id)
-	default:
-		stopErr = a.cancelAgentBenchmark(r.Context(), run.LoadOrigin, id)
-		// A full desired-state sync excludes the now-terminal run. It is the
-		// reconnect/fallback convergence path in addition to the acknowledged
-		// cancellation RPC used for an online agent.
-		if a.d.NodeSync != nil {
-			// The acknowledged RPC determines whether execution stopped. This
-			// best-effort full sync preserves desired-state convergence if the
-			// session disconnects immediately after acknowledging cancellation.
-			_ = a.d.NodeSync.SyncNode(run.LoadOrigin)
-		}
-	}
-	updated, getErr := tenant.GetBenchmarkRun(id)
-	if getErr != nil {
-		writeErr(w, 500, getErr)
-		return
-	}
-	if stopErr != nil {
-		writeProductError(
-			w,
-			http.StatusServiceUnavailable,
-			ErrorBenchmarkCancelUnconfirmed,
-			fmt.Sprintf("benchmark %d was marked canceled, but execution stop was not confirmed: %v", id, stopErr),
-			map[string]any{"run_id": id, "detail": stopErr.Error()},
-		)
-		return
-	}
-	out, err := a.oneBenchmarkDTO(updated, false)
-	if err != nil {
-		writeErr(w, 500, err)
-		return
-	}
-	writeJSON(w, 200, out)
-}
-
-func (a *apiHandlers) cancelServerBenchmark(id uint) error {
-	if a.d.Benchmarks.Executions == nil {
-		return nil
-	}
-	return a.d.Benchmarks.Executions.Cancel(id)
-}
-
-func (a *apiHandlers) cancelAgentBenchmark(parent context.Context, nodeUUID string, id uint) error {
-	if a.d.CallNode == nil {
-		return errors.New("agent cancellation RPC unavailable")
-	}
-	ctx, cancel := context.WithTimeout(parent, benchexec.CancelTimeout)
-	defer cancel()
-	raw, err := a.d.CallNode(ctx, nodeUUID, proto.RPCBenchCancel, proto.BenchmarkCancelParams{ID: id})
-	if err != nil {
-		return fmt.Errorf("agent %s: %w", nodeUUID, err)
-	}
-	var result proto.BenchmarkCancelResult
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return fmt.Errorf("agent %s returned invalid cancellation acknowledgement: %w", nodeUUID, err)
-	}
-	if result.ID != id || result.State != "canceled" || result.Running {
-		return fmt.Errorf("agent %s returned an invalid cancellation acknowledgement for benchmark %d", nodeUUID, id)
 	}
 	return nil
 }

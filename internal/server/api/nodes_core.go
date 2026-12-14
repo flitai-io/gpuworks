@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -125,7 +126,7 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, serverURLErr)
 		return
 	}
-	n, token, err := a.d.Store.CreateNodePending(req.Name, req.ConnectMode)
+	n, token, err := a.d.Store.CreateNodePendingAudited(a.audit(r), req.Name, req.ConnectMode)
 	if writeNodeEnrollmentRefused(w, err) {
 		return
 	}
@@ -134,12 +135,12 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.d.Store.SetNodeServerURL(n.UUID, serverURL); err != nil {
-		_ = a.d.Store.DeleteNode(n.UUID)
+		a.undoNodeCreate(r, n.UUID)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	if err := a.d.Store.SetNodeServerDialListen(n.UUID, serverDialListen); err != nil {
-		_ = a.d.Store.DeleteNode(n.UUID)
+		a.undoNodeCreate(r, n.UUID)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -148,13 +149,23 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 	cmd := provision.InstallCommand(serverURL, token, req.ConnectMode, serverDialListen)
 	if req.ConnectMode == "server_dial" {
 		if err := a.d.Store.SetNodeServerDialAddress(n.UUID, serverDialAddress); err != nil {
-			_ = a.d.Store.DeleteNode(n.UUID)
+			a.undoNodeCreate(r, n.UUID)
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 		n.ServerDialAddress = serverDialAddress
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"node": a.nodeView(n), "token": token, "install_command": cmd, "server_url": serverURL, "server_dial_address": n.ServerDialAddress})
+}
+
+// undoNodeCreate takes back the node a create made when the create fails
+// after its event committed, and records the create's failed event in the
+// same transaction (store.UndoNodeCreate); the caller answers 500.
+func (a *apiHandlers) undoNodeCreate(r *http.Request, uuid string) {
+	code := messages.GenericErrorCode(http.StatusInternalServerError)
+	if err := a.d.Store.UndoNodeCreate(a.audit(r), uuid, code); err != nil && a.d.Log != nil {
+		a.d.Log.Warn("could not take back a node whose create failed", "node", uuid, "err", err)
+	}
 }
 
 // installServerURL is the server address an install records for the agent
@@ -346,7 +357,7 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	if err := a.d.Store.SetNodeRuntimePreference(uuid, preference); err != nil {
+	if err := a.d.Store.SetNodeRuntimePreferenceAudited(a.audit(r), uuid, preference); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -359,7 +370,7 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) upgradeNode(w http.ResponseWriter, r *http.Request) {
 	if a.d.AgentUpgrades.Service != nil {
-		run, err := a.d.AgentUpgrades.Service.UpgradeNode(r.Context(), chi.URLParam(r, "uuid"), a.agentUpgradeActor(r))
+		run, err := a.d.AgentUpgrades.Service.UpgradeNode(r.Context(), a.audit(r), chi.URLParam(r, "uuid"), a.agentUpgradeActor(r))
 		if err != nil {
 			writeAgentUpgradeError(w, err)
 			return
@@ -416,7 +427,7 @@ func (a *apiHandlers) renameNode(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) || !validateNodeName(w, req.Name) {
 		return
 	}
-	n, err := a.d.Store.RenameNode(chi.URLParam(r, "uuid"), req.Name)
+	n, err := a.d.Store.RenameNode(a.audit(r), chi.URLParam(r, "uuid"), req.Name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
@@ -433,7 +444,7 @@ func (a *apiHandlers) renameNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) regenerateNodeToken(w http.ResponseWriter, r *http.Request) {
-	n, token, err := a.d.Store.RegenerateNodeToken(chi.URLParam(r, "uuid"))
+	n, token, err := a.d.Store.RegenerateNodeToken(a.audit(r), chi.URLParam(r, "uuid"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

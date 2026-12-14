@@ -239,13 +239,13 @@ func TestCopyThatCannotStartFallsBackAtOnce(t *testing.T) {
 func TestNoSharedSyncGroupMeansNoCopy(t *testing.T) {
 	c, st, dep, _, holder, _, hub := imageCopyFixture(t, "controller_image_copy_no_group")
 	groups, _ := st.SyncGroups()
-	if err := st.DeleteSyncGroup(groups[0].ID); err != nil {
+	if err := st.DeleteSyncGroup(testAudit, groups[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetNodeLabels(holder.UUID, map[string]string{"site": "idc-b"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, holder.UUID, map[string]string{"site": "idc-b"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateSyncGroup(store.SyncGroupSpec{Name: "B", Requirements: nodelabel.Requirements{"site": {"idc-b"}}}); err != nil {
+	if _, err := st.CreateSyncGroup(testAudit, store.SyncGroupSpec{Name: "B", Requirements: nodelabel.Requirements{"site": {"idc-b"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -260,7 +260,7 @@ func TestNoSharedSyncGroupMeansNoCopy(t *testing.T) {
 func TestCopyRunsAtTheSharedGroupsCap(t *testing.T) {
 	c, st, dep, _, _, _, hub := imageCopyFixture(t, "controller_image_copy_rate")
 	groups, _ := st.SyncGroups()
-	if _, err := st.UpdateSyncGroup(groups[0].ID, store.SyncGroupSpec{Name: groups[0].Name, RateLimitKiB: 2048}); err != nil {
+	if _, err := st.UpdateSyncGroup(testAudit, groups[0].ID, store.SyncGroupSpec{Name: groups[0].Name, RateLimitKiB: 2048}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -310,11 +310,11 @@ func TestImageDeliveryFailedOmitsParamsTheLedgerDidNotRecord(t *testing.T) {
 func TestNoAllowedPullSourceRefusesTheReplica(t *testing.T) {
 	c, st, dep, _, _, _, _ := imageCopyFixture(t, "controller_image_source_forbidden")
 	groups, _ := st.SyncGroups()
-	if err := st.DeleteSyncGroup(groups[0].ID); err != nil {
+	if err := st.DeleteSyncGroup(testAudit, groups[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"docker.io", "quay.io"} {
-		if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: host, AllowUpstream: false}); err != nil {
+		if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: host, AllowUpstream: false}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -390,7 +390,7 @@ func TestFailedManagementCopyDoesNotTryTheNextHolderThere(t *testing.T) {
 // sync group or not: the copy could only fail, so none is started.
 func TestHolderWithoutAStorageSyncPathIsNoCopySource(t *testing.T) {
 	c, st, dep, target, _, _, hub := imageCopyFixture(t, "controller_image_copy_no_path")
-	if err := st.SetNodeManagementRolesOff(target.UUID, []string{netplan.RoleStorageSync}); err != nil {
+	if err := st.SetNodeManagementRolesOff(testAudit, target.UUID, []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -452,11 +452,11 @@ func TestCopyCooldownEndsThreeHoursAfterTheFailure(t *testing.T) {
 func TestHolderOnASharedStorageNetworkIsTriedWhileManagementCools(t *testing.T) {
 	c, st, dep, target, holder, image, hub := imageCopyFixture(t, "controller_image_copy_storage_net")
 	fabric := anotherHolder(t, st, hub, image, "controller_image_copy_storage_net-fabric", "10.9.0.3")
-	lan, err := st.CreateNetwork(&store.Network{Name: "lan", Type: netplan.TypeHostEthernet, CIDR: "10.30.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleStorageSync})})
+	lan, err := st.CreateNetwork(testAudit, &store.Network{Name: "lan", Type: netplan.TypeHostEthernet, CIDR: "10.30.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleStorageSync})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: lan.ID, LabelKey: "rack", LabelValue: "r1"}); err != nil {
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: lan.ID, LabelKey: "rack", LabelValue: "r1"}); err != nil {
 		t.Fatal(err)
 	}
 	for uuid, ips := range map[string][2]string{target.UUID: {"10.9.0.1", "10.30.0.1"}, fabric.UUID: {"10.9.0.3", "10.30.0.3"}} {
@@ -464,7 +464,7 @@ func TestHolderOnASharedStorageNetworkIsTriedWhileManagementCools(t *testing.T) 
 		if err := st.DB().Model(&store.Node{}).Where("uuid = ?", uuid).Update("network_inventory", inv).Error; err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"rack": "r1"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"rack": "r1"}); err != nil {
 			t.Fatal(err)
 		}
 	}

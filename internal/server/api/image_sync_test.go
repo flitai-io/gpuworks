@@ -130,7 +130,7 @@ func TestSyncImageForbiddenBySourceRulesNamesTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "registry.example"}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "registry.example"}); err != nil {
 		t.Fatal(err)
 	}
 	// The error the hub's pull hook passes on is planning's own.
@@ -285,7 +285,7 @@ func TestImageSyncIgnoresDisabledModelStorages(t *testing.T) {
 		t.Fatalf("storages = %+v err=%v", rows, err)
 	}
 	disabled := false
-	if _, err := st.UpdateStorage(rows[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, rows[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0

@@ -44,7 +44,7 @@ func TestCreateModelPreservesEmptyRevisionWhenUpstreamResolvesNothing(t *testing
 	}}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model","revision":"   ","name":"model"}`))
 	rec := httptest.NewRecorder()
-	h.createModel(rec, req)
+	h.createModel(rec, asAdminOn(req, "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -80,7 +80,7 @@ func TestCreateModelPinsResolvedDefaultBranchRevisionOnce(t *testing.T) {
 	for attempt := 0; attempt < 2; attempt++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3.5-0.8B"}`))
 		rec := httptest.NewRecorder()
-		h.createModel(rec, req)
+		h.createModel(rec, asAdminOn(req, "/api/v1/models"))
 		if attempt == 1 {
 			const refusal = `{"code":"MODEL_ALREADY_REGISTERED","error":"this model is already registered; open the existing model instead","params":{"id":1,"name":"Qwen/Qwen3.5-0.8B"}}`
 			if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != refusal {
@@ -127,7 +127,7 @@ func TestCreateModelKeepsAnExplicitRevisionOverTheResolvedOne(t *testing.T) {
 	}}}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"huggingface","source_id":"acme/model","revision":"v1.2"}`))
 	rec := httptest.NewRecorder()
-	h.createModel(rec, req)
+	h.createModel(rec, asAdminOn(req, "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -153,7 +153,7 @@ func TestQuickRegisterModelIsImmediateIdempotentAndRefreshesInBackground(t *test
 	}}}
 	body := `{"source":"modelscope","source_id":"Org/Model","revision":"main","quantization":"int8","architecture":"Qwen3","context_length":4096}`
 	rec := httptest.NewRecorder()
-	h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+	h.quickRegisterModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)), "/api/v1/models/quick-register"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -182,7 +182,7 @@ func TestQuickRegisterModelIsImmediateIdempotentAndRefreshesInBackground(t *test
 		t.Fatalf("refreshed model=%+v err=%v", model, err)
 	}
 	duplicate := httptest.NewRecorder()
-	h.quickRegisterModel(duplicate, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+	h.quickRegisterModel(duplicate, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)), "/api/v1/models/quick-register"))
 	if duplicate.Code != http.StatusOK {
 		t.Fatalf("duplicate status/body = %d %s", duplicate.Code, duplicate.Body.String())
 	}
@@ -201,7 +201,7 @@ func TestQuickRegisterModelValidatesSourceAndSourceID(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st}}
 	for _, body := range []string{`{}`, `{"source":"local","source_id":"org/model"}`} {
 		rec := httptest.NewRecorder()
-		h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+		h.quickRegisterModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)), "/api/v1/models/quick-register"))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("body=%s status=%d response=%s", body, rec.Code, rec.Body.String())
 		}
@@ -221,7 +221,7 @@ func TestCreateModelSucceedsUnpinnedWhenMetadataFetchFails(t *testing.T) {
 	}}}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model"}`))
 	rec := httptest.NewRecorder()
-	h.createModel(rec, req)
+	h.createModel(rec, asAdminOn(req, "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -245,7 +245,7 @@ func TestCreateModelNormalizesModelScopeMainRevision(t *testing.T) {
 	}}}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"modelscope","source_id":"org/model","revision":"main"}`))
 	rec := httptest.NewRecorder()
-	h.createModel(rec, req)
+	h.createModel(rec, asAdminOn(req, "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -279,7 +279,7 @@ func TestRegisterLocalModelEndpointIsIdempotent(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body))
 		rec := httptest.NewRecorder()
-		h.registerLocalModel(rec, req)
+		h.registerLocalModel(rec, asAdminOn(req, "/api/v1/models/local"))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("attempt %d status = %d body=%s", i, rec.Code, rec.Body.String())
 		}
@@ -317,7 +317,7 @@ func TestRegisterLocalModelWithoutConfig(t *testing.T) {
 		return inspectionAnswer(t, "/models/gguf", 5, report), nil
 	}}}
 	rec := httptest.NewRecorder()
-	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-gguf","path":"/models/gguf"}`)))
+	h.registerLocalModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-gguf","path":"/models/gguf"}`)), "/api/v1/models/local"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -348,7 +348,7 @@ func TestRegisterLocalModelWithoutConfigOnAnOlderAgent(t *testing.T) {
 		return nil, proto.UnknownRPCMethod(method)
 	}}}
 	rec := httptest.NewRecorder()
-	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-old","path":"/models/gguf"}`)))
+	h.registerLocalModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-old","path":"/models/gguf"}`)), "/api/v1/models/local"))
 	requireDirHTTPError(t, rec, http.StatusBadRequest, messages.ErrorAgentUpgradeRequired)
 	if models, _ := st.ListModels(); len(models) != 0 {
 		t.Fatalf("models = %+v", models)
@@ -373,7 +373,7 @@ func TestCreateModelUsesBrowserMetadataWithoutServerFetch(t *testing.T) {
 	body := `{"source":"huggingface","source_id":"acme/model","revision":"main","readme":"# from browser","config_raw":"{\"model_type\":\"qwen2\",\"architectures\":[\"Qwen2ForCausalLM\"],\"torch_dtype\":\"float16\",\"max_position_embeddings\":4096}","weight_bytes":1234,"logo_data":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","browser_metadata":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body))
 	rec := httptest.NewRecorder()
-	h.createModel(rec, req)
+	h.createModel(rec, asAdminOn(req, "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -403,7 +403,7 @@ func TestCreateModelClampsBrowserREADME(t *testing.T) {
 	body := fmt.Sprintf(`{"source":"huggingface","source_id":"acme/large-readme","revision":"main","readme":%s,"browser_metadata":true}`, strconv.Quote(readme))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body))
 	rec := httptest.NewRecorder()
-	h.createModel(rec, req)
+	h.createModel(rec, asAdminOn(req, "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -435,7 +435,7 @@ func TestRefreshHuggingFaceModelUsesBrowserMetadataWithoutServerFetch(t *testing
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -462,7 +462,7 @@ func TestRefreshHuggingFaceModelRejectsEmptyBrowserMetadata(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{"browser_metadata":true}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"`+ErrorModelMetadataUnavailable+`"`) {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -578,7 +578,7 @@ func TestDownloadModelRejectsWhenTheStorageIsDisabled(t *testing.T) {
 		t.Fatalf("storages = %+v err=%v", storages, err)
 	}
 	disabled := false
-	if _, err := st.UpdateStorage(storages[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, storages[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})
@@ -619,7 +619,7 @@ func TestModelContractIsSeededAtRegistrationAndNotByRefresh(t *testing.T) {
 		}, nil
 	}}}
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"huggingface","source_id":"acme/offline","revision":"main"}`)))
+	h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source":"huggingface","source_id":"acme/offline","revision":"main"}`)), "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -638,7 +638,7 @@ func TestModelContractIsSeededAtRegistrationAndNotByRefresh(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/metadata/refresh", model.ID), nil)
 		routeContext := chi.NewRouteContext()
 		routeContext.URLParams.Add("id", fmt.Sprint(model.ID))
-		h.refreshModelMetadata(refresh, request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext)))
+		h.refreshModelMetadata(refresh, asAdminOn(request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext)), "/api/v1/models/{id}/metadata/refresh"))
 		if refresh.Code != http.StatusOK {
 			t.Fatalf("refresh %d: status=%d body=%s", model.ID, refresh.Code, refresh.Body.String())
 		}

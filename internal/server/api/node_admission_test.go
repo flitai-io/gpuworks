@@ -84,7 +84,7 @@ func guardedProviderHandlers(t *testing.T, guard store.NodeEnrollmentGuard) (*ap
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), drv.Name(), "guarded", provider.Credentials{APIKey: "k"})
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "guarded", provider.Credentials{APIKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestNodeEnrollmentRefusalAnswers403BeforeAnythingIsSpent(t *testing.T) {
 	h, st, drv, providerID := guardedProviderHandlers(t, guard)
 
 	rec := httptest.NewRecorder()
-	h.createNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
+	h.createNode(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)), "/api/v1/nodes"))
 	assertRefusedWire(t, "POST /nodes", rec)
 
 	installer := h.d.NodeInstaller.(*fakeInstaller)
@@ -152,7 +152,7 @@ func TestProviderInstallAnswersARefusalAtTheInsert(t *testing.T) {
 func TestNodeCreationWithoutAGuardIsUnchanged(t *testing.T) {
 	h, st, drv, providerID := guardedProviderHandlers(t, nil)
 	rec := httptest.NewRecorder()
-	h.createNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
+	h.createNode(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)), "/api/v1/nodes"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /nodes = %d %s", rec.Code, rec.Body)
 	}
@@ -172,7 +172,7 @@ func TestNodeCreationWithoutAGuardIsUnchanged(t *testing.T) {
 // params; a node that enrolled before re-enrolls regardless.
 func TestKubeEnrollAnswersAGuardRefusal(t *testing.T) {
 	rig := newTokenRig(t)
-	c, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "k", Namespace: "gw-k"})
+	c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "k", Namespace: "gw-k"})
 	if err != nil {
 		t.Fatal(err)
 	}

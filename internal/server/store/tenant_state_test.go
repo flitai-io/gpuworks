@@ -35,15 +35,15 @@ func newTenantCredentials(t *testing.T) *tenantCredentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := tenant.LinkIdentity(u.ID, "acme", "corp:2")
+	link, err := tenant.LinkIdentity(testAudit, u.ID, "acme", "corp:2")
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	session, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := tenant.CreatePlatformToken(u.ID, "tess-token", PlatformTokenWrite, nil)
+	token, _, err := tenant.CreatePlatformToken(testAudit, u.ID, "tess-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestADisabledTenantRefusesEveryCredentialOfItsAccounts(t *testing.T) {
 	if _, _, err := st.ManagementSessionByHash(HashToken(c.session)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the session = %v, want it deleted", err)
 	}
-	if _, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour); !errors.Is(err, ErrTenantDisabled) {
+	if _, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour); !errors.Is(err, ErrTenantDisabled) {
 		t.Fatalf("a new session = %v, want ErrTenantDisabled", err)
 	}
 	if _, err := tenant.FindUserByIdentity("acme", "corp:2"); !errors.Is(err, ErrTenantDisabled) {
@@ -121,7 +121,7 @@ func TestADisabledTenantRefusesEveryCredentialOfItsAccounts(t *testing.T) {
 	if _, err := tenant.AuthenticateUser("tess", tenantTwoPassword); err != nil {
 		t.Fatalf("sign-in after the enable = %v", err)
 	}
-	if _, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour); err != nil {
+	if _, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour); err != nil {
 		t.Fatalf("a session after the enable = %v", err)
 	}
 	if _, _, err := st.VerifyPlatformToken(c.token); err != nil {
@@ -150,10 +150,10 @@ func TestTheTenantIsRefusedBeforeItsAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.DisableUser(c.user.ID); err != nil {
+	if _, err := tenant.DisableUser(testAudit, c.user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.LockUser(locked.ID, LockReasonPolicy, nil); err != nil {
+	if _, err := tenant.LockUser(testAudit, locked.ID, LockReasonPolicy, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.DisableTenant(context.Background(), 2, LockReasonAdmin); err != nil {
@@ -188,7 +188,7 @@ func TestDisableAndEnableTenantWriteOnceAndAnnounce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adminSession, _, err := st.CreateManagementSession(admin, time.Hour, 24*time.Hour)
+	adminSession, _, err := st.CreateManagementSession(testAudit, admin, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestATenantMissingFromTheSnapshotIsEnabled(t *testing.T) {
 	if err := st.LoadTenantStates(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	created, err := st.CreateTenant(context.Background(), NewTenant{Slug: "late", Name: "Late"}, func() *TenantLimit { return &TenantLimit{Max: 10} })
+	created, err := st.CreateTenant(context.Background(), testAudit, NewTenant{Slug: "late", Name: "Late"}, func() *TenantLimit { return &TenantLimit{Max: 10} })
 	if err != nil {
 		t.Fatal(err)
 	}

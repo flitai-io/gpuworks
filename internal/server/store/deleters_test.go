@@ -20,6 +20,7 @@ import (
 // from, and why: migration bookkeeping, and rows only their writer
 // replaces.
 var tablesNoDeletionOwns = map[string]string{
+	"audit_events":           "the audit trail (ADR 0104): an event names its object by kind and id as text and outlives it; only the retention trim deletes rows, oldest first (TrimAuditEvents)",
 	"schema_migrations":      "migration bookkeeping, never deleted",
 	"data_steps":             "migration bookkeeping, never deleted",
 	"debug_session_records":  "a debug session as every member reads it: it names no node, deployment or instance, and only its writer drops rows (OpenDebugSession keeps the last debugSessionRecordsKept)",
@@ -228,7 +229,7 @@ var deleteCases = map[string]deleteCase{
 			return ids
 		},
 		del: func(s *Store, keys []string) ([]error, error) {
-			results, err := s.deleteNodes(keys, nodeDeleteOptions{withIdleDeployments: true, by: PlatformProcess})
+			results, err := s.deleteNodes(nil, keys, nodeDeleteOptions{withIdleDeployments: true, by: PlatformProcess})
 			outcomes := make([]error, len(results))
 			for i, r := range results {
 				outcomes[i] = r.Err
@@ -325,7 +326,7 @@ var deleteCases = map[string]deleteCase{
 func nodeWithEverythingThatGoes(t *testing.T, s *Store, node Node) {
 	t.Helper()
 	i := node.ID
-	entry, err := s.CreateSlurmCluster(SlurmCluster{Name: fmt.Sprintf("rule-entry-%d", i)})
+	entry, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: fmt.Sprintf("rule-entry-%d", i)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -232,7 +232,9 @@ func writeProxyRequirements(tx *gorm.DB, id uint, reqs nodelabel.Requirements) e
 
 // CreatePullProxy adds a proxy entry after every existing one; password is
 // its password, empty for none.
-func (s *Store) CreatePullProxy(spec PullProxySpec, password string) (PullProxySpec, error) {
+//
+// a is who adds it; the event names the entry by id, never its password.
+func (s *Store) CreatePullProxy(a Audit, spec PullProxySpec, password string) (PullProxySpec, error) {
 	spec, err := normalizePullProxy(spec)
 	if err != nil {
 		return spec, err
@@ -244,7 +246,7 @@ func (s *Store) CreatePullProxy(spec PullProxySpec, password string) (PullProxyS
 	if err != nil {
 		return spec, err
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var last struct{ Max *int }
 		if err := tx.Model(&PullProxy{}).Select("MAX(position) AS max").Scan(&last).Error; err != nil {
 			return err
@@ -261,8 +263,11 @@ func (s *Store) CreatePullProxy(spec PullProxySpec, password string) (PullProxyS
 			return err
 		}
 		spec.ID = row.ID
-		return writeProxyRequirements(tx, row.ID, spec.Requirements)
-	})
+		if err := writeProxyRequirements(tx, row.ID, spec.Requirements); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, pullProxyAuditObject(row.ID))
+	}))
 	if err != nil {
 		return spec, err
 	}
@@ -273,7 +278,8 @@ func (s *Store) CreatePullProxy(spec PullProxySpec, password string) (PullProxyS
 
 // UpdatePullProxy replaces an entry's content; its position is kept. A nil
 // password keeps the stored one, an empty one removes it.
-func (s *Store) UpdatePullProxy(id uint, spec PullProxySpec, password *string) (PullProxySpec, error) {
+// a is who changes it.
+func (s *Store) UpdatePullProxy(a Audit, id uint, spec PullProxySpec, password *string) (PullProxySpec, error) {
 	spec, err := normalizePullProxy(spec)
 	if err != nil {
 		return spec, err
@@ -284,7 +290,7 @@ func (s *Store) UpdatePullProxy(id uint, spec PullProxySpec, password *string) (
 			return spec, err
 		}
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var row PullProxy
 		if err := tx.First(&row, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -304,8 +310,11 @@ func (s *Store) UpdatePullProxy(id uint, spec PullProxySpec, password *string) (
 			return err
 		}
 		spec.ID, spec.Position, spec.HasSecret = row.ID, row.Position, row.SecretCipher != ""
-		return writeProxyRequirements(tx, row.ID, spec.Requirements)
-	})
+		if err := writeProxyRequirements(tx, row.ID, spec.Requirements); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, pullProxyAuditObject(row.ID))
+	}))
 	if err != nil {
 		return spec, err
 	}
@@ -313,9 +322,9 @@ func (s *Store) UpdatePullProxy(id uint, spec PullProxySpec, password *string) (
 	return spec, nil
 }
 
-// DeletePullProxy removes a proxy entry.
-func (s *Store) DeletePullProxy(id uint) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+// DeletePullProxy removes a proxy entry; a is who removes it.
+func (s *Store) DeletePullProxy(a Audit, id uint) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Delete(&PullProxy{}, id)
 		if result.Error != nil {
 			return result.Error
@@ -323,8 +332,11 @@ func (s *Store) DeletePullProxy(id uint) error {
 		if result.RowsAffected == 0 {
 			return ErrNotFound
 		}
-		return tx.Where("proxy_id = ?", id).Delete(&PullProxyRequirement{}).Error
-	})
+		if err := tx.Where("proxy_id = ?", id).Delete(&PullProxyRequirement{}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, pullProxyAuditObject(id))
+	}))
 	if err != nil {
 		return err
 	}
@@ -333,9 +345,10 @@ func (s *Store) DeletePullProxy(id uint) error {
 }
 
 // ReorderPullProxies sets the order entries are matched in. ids must name
-// every entry exactly once.
-func (s *Store) ReorderPullProxies(ids []uint) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+// every entry exactly once. a is who reorders them: each entry the order
+// names gets an event, in one batch.
+func (s *Store) ReorderPullProxies(a Audit, ids []uint) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var existing []uint
 		if err := tx.Model(&PullProxy{}).Pluck("id", &existing).Error; err != nil {
 			return err
@@ -354,16 +367,27 @@ func (s *Store) ReorderPullProxies(ids []uint) error {
 			}
 			delete(known, id)
 		}
+		objs := make([]AuditObject, len(ids))
 		for i, id := range ids {
 			if err := tx.Model(&PullProxy{}).Where("id = ?", id).Update("position", i).Error; err != nil {
 				return err
 			}
+			objs[i] = pullProxyAuditObject(id)
 		}
-		return nil
-	})
+		if len(objs) == 0 {
+			return nil
+		}
+		return s.recordAudits(tx, a, objs)
+	}))
 	if err != nil {
 		return err
 	}
 	s.pullSettingsChanged(PullSettingsProxies)
 	return nil
+}
+
+// pullProxyAuditObject is proxy entry id as an audit object: platform data
+// without a name (its addresses may carry a user name).
+func pullProxyAuditObject(id uint) AuditObject {
+	return AuditObject{Kind: AuditObjectPullProxy, ID: AuditObjectID(id)}
 }

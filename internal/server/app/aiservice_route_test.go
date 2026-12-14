@@ -28,7 +28,7 @@ func TestAIServiceRouteFollowsTheStoredChoice(t *testing.T) {
 	if r, err := route(); err != nil || r.Direct || r.Proxy.HTTPProxy != "" {
 		t.Fatalf("management without a proxy = %+v err=%v, want the process environment", r, err)
 	}
-	if _, err := f.st.CreatePullProxy(store.PullProxySpec{HTTPProxy: "http://mgmt.example:3128", ControlPlane: true}, ""); err != nil {
+	if _, err := f.st.CreatePullProxy(testAudit, store.PullProxySpec{HTTPProxy: "http://mgmt.example:3128", ControlPlane: true}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if r, err := route(); err != nil || r.Proxy.HTTPProxy != "http://mgmt.example:3128" {
@@ -52,7 +52,7 @@ func TestAIServiceRouteFollowsTheStoredChoice(t *testing.T) {
 		t.Fatalf("custom = %+v", r)
 	}
 
-	if _, err := f.st.CreateAIConfig(&store.AIConfig{Name: "broken", BaseURL: "https://llm.example.com/v1", Model: "m", IsDefault: true,
+	if _, err := f.st.CreateAIConfig(testAudit, &store.AIConfig{Name: "broken", BaseURL: "https://llm.example.com/v1", Model: "m", IsDefault: true,
 		ProxyMode: string(aihelper.ProxyCustom), ProxyURL: "enc:v1:not-a-sealed-value"}); err != nil {
 		t.Fatal(err)
 	}

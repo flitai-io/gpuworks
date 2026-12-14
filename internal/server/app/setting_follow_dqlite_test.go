@@ -84,11 +84,11 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 			t.Fatalf("round %d: save through member %d: %v", round, w, err)
 		}
 		enabled := round%2 == 1
-		if _, err := members[w].tel.UpdateExport(dto.TelemetryExportUpdate{Enabled: enabled, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
+		if _, err := members[w].tel.UpdateExport(testAudit, dto.TelemetryExportUpdate{Enabled: enabled, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
 			t.Fatalf("round %d: telemetry save through member %d: %v", round, w, err)
 		}
 		match := "registry-" + string(rune('a'+round)) + ".example"
-		if _, err := f.stores[w].CreatePullSourceRule(store.PullSourceRuleSpec{Match: match, Endpoints: []string{"mirror.example/" + match}}); err != nil {
+		if _, err := f.stores[w].CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: match, Endpoints: []string{"mirror.example/" + match}}); err != nil {
 			t.Fatalf("round %d: pull rule through member %d: %v", round, w, err)
 		}
 		saved := time.Now()
@@ -163,7 +163,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 			t.Fatalf("member %d does not take the new key: %v", i, err)
 		}
 	}
-	if err := f.stores[target].InTenant(store.DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key)); err != nil {
+	if err := f.stores[target].InTenant(store.DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(key)); err != nil {
 		t.Fatal(err)
 	}
 	revoked := time.Now()

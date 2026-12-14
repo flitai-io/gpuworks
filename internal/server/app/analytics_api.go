@@ -74,6 +74,7 @@ func retentionDTO(r store.DataRetention) dto.DataRetention {
 		UsageHourlyDays: r.UsageHourlyDays, UsageDailyDays: r.UsageDailyDays,
 		StatsHourlyDays: r.StatsHourlyDays, StatsDailyDays: r.StatsDailyDays,
 		Quality: r.Quality, GPU: r.GPU, GPUTime: r.GPUTime, TimeZone: r.TimeZone,
+		AuditDays: r.AuditDays,
 	}
 }
 
@@ -88,13 +89,14 @@ func (a *analyticsAPI) Retention() dto.DataRetentionView {
 	return dto.DataRetentionView{Value: retentionDTO(a.ops.Retention()), Limits: limits, ServerTimeZone: a.ops.fallback.TimeZone}
 }
 
-func (a *analyticsAPI) SetRetention(in dto.DataRetention) (dto.DataRetentionView, error) {
-	err := a.ops.SetRetention(store.DataRetention{
+func (a *analyticsAPI) SetRetention(audit store.Audit, in dto.DataRetention) (dto.DataRetentionView, error) {
+	err := a.ops.setRetention(&audit, store.DataRetention{
 		MetricsHours: in.MetricsHours, LogsHours: in.LogsHours,
 		RequestLogDays: in.RequestLogDays, RequestLogMaxMB: in.RequestLogMaxMB,
 		UsageHourlyDays: in.UsageHourlyDays, UsageDailyDays: in.UsageDailyDays,
 		StatsHourlyDays: in.StatsHourlyDays, StatsDailyDays: in.StatsDailyDays,
 		Quality: in.Quality, GPU: in.GPU, GPUTime: in.GPUTime, TimeZone: in.TimeZone,
+		AuditDays: in.AuditDays,
 	})
 	if err != nil {
 		return dto.DataRetentionView{}, err
@@ -167,8 +169,10 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	last := a.ops.last
 	a.ops.mu.Unlock()
 	retainErr := last.retainErr
-	if last.usageRetainErr != "" {
-		retainErr = strings.TrimPrefix(retainErr+"; "+last.usageRetainErr, "; ")
+	for _, e := range []string{last.usageRetainErr, last.auditRetainErr} {
+		if e != "" {
+			retainErr = strings.TrimPrefix(retainErr+"; "+e, "; ")
+		}
 	}
 	out.Retain = dto.DataRetentionPass{AtMS: passMS(last.retainAt), Error: retainErr}
 	rollupErr := last.rollupErr
@@ -177,6 +181,14 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	}
 	out.Rollup = dto.DataRetentionPass{AtMS: passMS(last.rollupAt), Error: rollupErr}
 	out.UsageFlush = dto.UsageFlush{AtMS: passMS(last.flushAt), Rows: last.flushRows, MS: last.flushMS, Error: last.flushErr}
+	audit, err := a.store.AuditEventStats(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Audit = dto.AuditEventsStatus{Rows: audit.Rows, EstimatedBytes: audit.EstimatedBytes}
+	if !audit.OldestAt.IsZero() {
+		out.Audit.OldestMS = ptrTo(audit.OldestAt.UnixMilli())
+	}
 	return out, nil
 }
 

@@ -14,11 +14,11 @@ func TestEffectiveStoragesMatchesTheSingleNodeAnswer(t *testing.T) {
 	all := false
 	small := int64(8 << 30)
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "a"}, {NodeID: f.n1.ID, OverrideOnly: true, CacheMaxBytes: &small}, {NodeID: f.n2.ID}}
-	if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets}); err != nil {
 		t.Fatal(err)
 	}
 	var err error
-	if f.n1, err = f.st.SetNodeLabels(f.n1.UUID, map[string]string{"pool": "a"}); err != nil {
+	if f.n1, err = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "a"}); err != nil {
 		t.Fatal(err)
 	}
 	nodes := []*Node{f.n1, f.n2}

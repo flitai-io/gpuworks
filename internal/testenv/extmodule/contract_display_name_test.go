@@ -101,12 +101,12 @@ func TestAConnectorSetsTheDisplayName(t *testing.T) {
 	if err := e.Store().DB().Where("username = ?", "admin").First(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().LinkIdentity(admin.ID, "acme", "boss"); err != nil {
+	if _, err := e.Store().LinkIdentity(testAudit, admin.ID, "acme", "boss"); err != nil {
 		t.Fatal(err)
 	}
 	// An administrator an administrator named keeps the name through a sync
 	// that names it otherwise, and the sync does not fail.
-	if _, err := e.Store().InTenant(store.DefaultTenantID).SetUserDisplayName(admin.ID, "Site Admin"); err != nil {
+	if _, err := e.Store().InTenant(store.DefaultTenantID).SetUserDisplayName(testAudit, admin.ID, "Site Admin"); err != nil {
 		t.Fatal(err)
 	}
 	got, err = acc.Upsert("acme", "boss", accounts.Profile{Username: "admin", DisplayName: "Not the admin"})
@@ -119,7 +119,7 @@ func TestAConnectorSetsTheDisplayName(t *testing.T) {
 	if _, err := acc.Upsert("acme", "boss", accounts.Profile{Username: "admin.renamed", DisplayName: "Site Admin"}); !isCode(err, messages.ErrorIdentityProtectedUser) {
 		t.Fatalf("a connector renaming an administrator = %v", err)
 	}
-	if _, err := e.Store().InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName("acme", "boss", "Not the admin"); !errors.Is(err, store.ErrProtectedAccount) {
+	if _, err := e.Store().InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName(testAudit, "acme", "boss", "Not the admin"); !errors.Is(err, store.ErrProtectedAccount) {
 		t.Fatalf("the store's write for an administrator = %v, want ErrProtectedAccount", err)
 	}
 }

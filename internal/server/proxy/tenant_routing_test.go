@@ -35,7 +35,7 @@ func newTenantRoutingRig(t *testing.T) *tenantRoutingRig {
 		t.Fatal(err)
 	}
 	second := st.InTenant(2)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestGatewayRoutesAKeyOnlyToItsTenant(t *testing.T) {
 // gamma is denied, while asking for the default tenant's beta is not found.
 func TestGatewayDeniesOnlyWithinTheKeysTenant(t *testing.T) {
 	rig := newTenantRoutingRig(t)
-	scoped, err := rig.st.InTenant(2).CreateScopedAPIKey("their-scoped", rig.carol, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.theirAlpha}})
+	scoped, err := rig.st.InTenant(2).CreateScopedAPIKey(testAudit, "their-scoped", rig.carol, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.theirAlpha}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

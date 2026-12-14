@@ -45,7 +45,7 @@ func (w *world) rowClusters() row {
 	return row{cell: "B5",
 		before: func(t *testing.T) {
 			var err error
-			entry, err = w.env.Store().CreateSlurmCluster(store.SlurmCluster{Name: "lab", ServerURL: w.env.URL(), RunAs: store.SlurmDefaultRunAs,
+			entry, err = w.env.Store().CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "lab", ServerURL: w.env.URL(), RunAs: store.SlurmDefaultRunAs,
 				InstallDir: store.SlurmDefaultInstallDir, ScriptDir: store.SlurmDefaultScriptDir})
 			if err != nil {
 				t.Fatal(err)
@@ -154,7 +154,7 @@ func (w *world) rowPeerSync() row {
 			config := `{"model_type":"qwen3"}`
 			writeFile(t, filepath.Join(dir, "config.json"), config)
 			writeFile(t, filepath.Join(dir, "model.safetensors"), string(weights))
-			if _, err := w.env.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, NodeID: w.nodeRow(t, steadyNode).ID}, dir, int64(len(config)+len(weights))); err != nil {
+			if _, err := w.env.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, NodeID: w.nodeRow(t, steadyNode).ID}, dir, int64(len(config)+len(weights))); err != nil {
 				t.Fatal(err)
 			}
 			sync(t, peerNode)

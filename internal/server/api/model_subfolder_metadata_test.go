@@ -118,7 +118,7 @@ func TestQuickRegisterSubfolderRefreshStoresTheSubfolderWeightSize(t *testing.T)
 			register := func(subfolder string) dto.Model {
 				body := fmt.Sprintf(`{"source":%q,"source_id":"ISTA-DASLab/Quants","revision":%q,"artifact_subfolder":%q}`, source, revision, subfolder)
 				rec := httptest.NewRecorder()
-				h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+				h.quickRegisterModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)), "/api/v1/models/quick-register"))
 				if rec.Code != http.StatusCreated {
 					t.Fatalf("quick register %q = %d %s", subfolder, rec.Code, rec.Body.String())
 				}
@@ -159,7 +159,7 @@ func TestRefreshModelMetadataKeepsTheSubfolderScope(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -187,7 +187,7 @@ func TestBrowserMetadataRefreshDoesNotReplaceASubfolderWeightSize(t *testing.T) 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -223,7 +223,7 @@ func TestInferenceTemplateImportBackfillsSubfolderWeightBytes(t *testing.T) {
     gpus: {vendor: nvidia}
 `
 	recorder := httptest.NewRecorder()
-	h.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)))
+	h.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status/body=%d %s", recorder.Code, recorder.Body.String())
 	}

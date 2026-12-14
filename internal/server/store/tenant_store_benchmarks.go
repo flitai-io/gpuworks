@@ -52,7 +52,10 @@ func pointsOf(db *gorm.DB, runID uint) *gorm.DB {
 //
 // A run whose State the caller already set is a recorded run (a fixture, a
 // restored row): it is inserted as it is, neither admitted nor queued.
-func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
+//
+// a is who starts the run; its event is appended in the attempt that
+// commits.
+func (t *TenantStore) CreateBenchmarkRun(a Audit, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
 	if !policy.Valid() {
 		return nil, fmt.Errorf("unknown benchmark conflict policy %q", policy)
 	}
@@ -70,7 +73,7 @@ func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConf
 		// What a transaction that did not commit decided, and the id its
 		// insert took, belong to it.
 		*run = given
-		err = t.s.db.Transaction(func(tx *gorm.DB) error {
+		err = t.s.settleAudit(a, t.s.db.Transaction(func(tx *gorm.DB) error {
 			if err := requirePriorityClass(tx, run.PriorityClass); err != nil {
 				return err
 			}
@@ -85,8 +88,11 @@ func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConf
 					return err
 				}
 			}
-			return t.mark(tx).Create(run).Error
-		})
+			if err := t.mark(tx).Create(run).Error; err != nil {
+				return err
+			}
+			return t.s.recordAudit(tx, a, benchmarkAuditObject(run))
+		}))
 		if err == nil || !t.s.writerBusy(err) {
 			break
 		}
@@ -202,33 +208,54 @@ func upsertBenchmarkPoint(db *gorm.DB, p *BenchmarkPoint) error {
 }
 
 // CancelBenchmarkRun ends one of the tenant's runs that has not finished
-// as canceled; a finished run is left as it is, and a run of another tenant
-// is ErrNotFound.
-func (t *TenantStore) CancelBenchmarkRun(id uint, reason string) error {
-	run, err := t.GetBenchmarkRun(id)
-	if err != nil {
-		return err
+// as canceled; a run of another tenant is ErrNotFound, and a is who cancels
+// it. It answers the state this call ended the run from (queued, pending or
+// running, so the caller stops what that state has started; a run stored
+// before it had a state is pending), or "" when the run had ended already:
+// it is left as it is, with no event. The run is read outside the write and
+// ended only from the state read, which is read again when it moved
+// meanwhile; a run's state only moves forward.
+func (t *TenantStore) CancelBenchmarkRun(a Audit, id uint, reason string) (from string, err error) {
+	for {
+		run, err := t.GetBenchmarkRun(id)
+		if err != nil {
+			return "", err
+		}
+		if terminalBenchmarkState(run.State) {
+			a.NoteUnchanged()
+			return "", nil
+		}
+		now := time.Now().UTC()
+		updates := map[string]any{"state": "canceled", "error": reason, "ended_at": now, "updated_at": now}
+		var ended bool
+		err = t.s.settleAudit(a, t.s.db.Transaction(func(tx *gorm.DB) error {
+			result := t.benchmarkRuns(t.mark(tx)).Where("id = ? AND COALESCE(state, '') = ?", id, run.State).Updates(updates)
+			if result.Error != nil || result.RowsAffected == 0 {
+				return result.Error
+			}
+			ended = true
+			return t.s.recordAudit(tx, a, benchmarkAuditObject(run))
+		}))
+		if err != nil {
+			return "", err
+		}
+		if !ended {
+			continue
+		}
+		if t.s.Bus != nil {
+			t.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "canceled")
+		}
+		if run.State == "" {
+			return "pending", nil
+		}
+		return run.State, nil
 	}
-	if terminalBenchmarkState(run.State) {
-		return nil
-	}
-	now := time.Now().UTC()
-	updates := map[string]any{"state": "canceled", "error": reason, "ended_at": now, "updated_at": now}
-	result := t.benchmarkRuns(t.db()).
-		Where("id = ? AND state IN ?", id, []string{"", "queued", "pending", "running"}).Updates(updates)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected > 0 && t.s.Bus != nil {
-		t.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "canceled")
-	}
-	return nil
 }
 
 // DeleteBenchmarkRun deletes one of the tenant's finished runs and its
 // points; a run not finished is ErrBenchmarkActive, and a run of another
-// tenant is ErrNotFound.
-func (t *TenantStore) DeleteBenchmarkRun(id uint) error {
+// tenant is ErrNotFound. a is who deletes it.
+func (t *TenantStore) DeleteBenchmarkRun(a Audit, id uint) error {
 	run, err := t.GetBenchmarkRun(id)
 	if err != nil {
 		return err
@@ -236,12 +263,15 @@ func (t *TenantStore) DeleteBenchmarkRun(id uint) error {
 	if BenchmarkRunOpen(run.State) {
 		return ErrBenchmarkActive
 	}
-	if err := t.s.db.Transaction(func(tx *gorm.DB) error {
+	if err := t.s.settleAudit(a, t.s.db.Transaction(func(tx *gorm.DB) error {
 		if err := pointsOf(t.mark(tx), id).Delete(&BenchmarkPoint{}).Error; err != nil {
 			return err
 		}
-		return t.benchmarkRuns(t.mark(tx)).Where("id = ?", id).Delete(&BenchmarkRun{}).Error
-	}); err != nil {
+		if err := t.benchmarkRuns(t.mark(tx)).Where("id = ?", id).Delete(&BenchmarkRun{}).Error; err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, benchmarkAuditObject(run))
+	})); err != nil {
 		return err
 	}
 	if t.s.Bus != nil {

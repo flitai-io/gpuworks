@@ -535,14 +535,14 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -me
   -platform "$ownership_pstate"
 ```
 
-清单按包写在 `check_architecture.sh` 的 `ownership_tenant`、`ownership_tenant_child`、`ownership_platform`、`ownership_cloud`、`ownership_pstate` 里：`store` 的三份是存租户的租户数据（14 个）、租户子表（8 个）与平台数据（66 个），与 ADR 0094 决策 9 的清单经 ADR 0099 决策 1 分类后一一对应；`store/zstack/cloud` 的 `CloudHost` 与 `CloudResourceLease`，以及 `pstate.Models()` 的推送状态表，都是平台数据。每个包只传它自己的清单，清单上的名字在这个包里找不到也算一个。
+清单按包写在 `check_architecture.sh` 的 `ownership_tenant`、`ownership_tenant_child`、`ownership_platform`、`ownership_cloud`、`ownership_pstate` 里：`store` 的三份是存租户的租户数据（15 个，含 ADR 0104 的 `AuditEvent`）、租户子表（8 个）与平台数据（66 个），与 ADR 0094 决策 9 的清单经 ADR 0099 决策 1 分类后一一对应；`store/zstack/cloud` 的 `CloudHost` 与 `CloudResourceLease`，以及 `pstate.Models()` 的推送状态表，都是平台数据。每个包只传它自己的清单，清单上的名字在这个包里找不到也算一个。
 加 `-v` 逐个打印不符的类型。新增核心实体类型时，把它加进清单、写进 ADR，并给它写这行注释，三者在同一个改动里。
 不算实体的：没有 GORM 标签的结构体（DTO、扫描目标），以及未导出的类型（如迁移里冻结的旧表形状 `usersBaseline`、`userIdentitiesV252`）。
 
 ### store_tenant_tables_outside_handles（初值 0，2026-12-01）
 
 意图：生产代码只经租户句柄（`Store.InTenant`，`tenant_store.go`）或跨租户句柄（`cross_tenant.go`）读写租户数据表与租户子表（ADR 0094 决策 5 的静态一层，子表见 ADR 0099 决策 2）。
-表与实体类型写在 `check_architecture.sh` 的两组变量里：存 `tenant_id` 的 `tenant_handle_tables`、`tenant_handle_types` 与它们的租户辅助函数 `tenant_handle_helpers`；租户子表的 `tenant_handle_child_tables`、`tenant_handle_child_types` 与子表辅助函数 `tenant_handle_child_helpers`（绑定句柄读出的父行的句柄方法，按 `类型:函数` 成对写，如 `InstanceEvent:eventsUnder`：一个子表的辅助函数不算作另一个子表的）。今天前一组是 `users`、`user_identities`、`deployments`、`deleted_deployments`、`instances`、`api_keys`、`batches`、`batch_files`、`benchmark_runs`、`usage_hourly`、`usage_daily`，以及记下租户的三张凭证表 `management_sessions`、`platform_tokens`、`sign_in_tickets`（ADR 0094 第 3 步，2026-12-08），子表一组是 `deployment_node_requirements`、`lifecycle_schedules`、`instance_events`、`instance_model_files`、`api_key_deployments`、`batch_metadata`、`benchmark_points` 与 `notice_reads`（ADR 0099 第 3 步的第一组，2026-12-04；API key、批处理、基准测试、用量与 `NoticeRead` 五组，2026-12-07）；之后的组与动态检查的清单（`entities_tenant.go` 的 `tenantOwnedTables`、`tenantChildTables`）在同一个提交里加入。跨租户句柄 `acrossTenants` 对每张表都算辅助函数：它的调用点按函数逐个列在下面的清单里（「跨租户句柄的调用点」），由 `make check-architecture` 比对；从它开始语句的查询构造函数（`tenant_handle_across_builders`，如 `liveInstancesQuery`）本身也在清单上，同样算。数两部分之和：
+表与实体类型写在 `check_architecture.sh` 的两组变量里：存 `tenant_id` 的 `tenant_handle_tables`、`tenant_handle_types` 与它们的租户辅助函数 `tenant_handle_helpers`；租户子表的 `tenant_handle_child_tables`、`tenant_handle_child_types` 与子表辅助函数 `tenant_handle_child_helpers`（绑定句柄读出的父行的句柄方法，按 `类型:函数` 成对写，如 `InstanceEvent:eventsUnder`：一个子表的辅助函数不算作另一个子表的）。今天前一组是 `users`、`user_identities`、`deployments`、`deleted_deployments`、`instances`、`api_keys`、`batches`、`batch_files`、`benchmark_runs`、`usage_hourly`、`usage_daily`，记下租户的三张凭证表 `management_sessions`、`platform_tokens`、`sign_in_tickets`（ADR 0094 第 3 步，2026-12-08），以及 `audit_events`（ADR 0104，建表时就带 `tenant_id`），子表一组是 `deployment_node_requirements`、`lifecycle_schedules`、`instance_events`、`instance_model_files`、`api_key_deployments`、`batch_metadata`、`benchmark_points` 与 `notice_reads`（ADR 0099 第 3 步的第一组，2026-12-04；API key、批处理、基准测试、用量与 `NoticeRead` 五组，2026-12-07）；之后的组与动态检查的清单（`entities_tenant.go` 的 `tenantOwnedTables`、`tenantChildTables`）在同一个提交里加入。跨租户句柄 `acrossTenants` 对每张表都算辅助函数：它的调用点按函数逐个列在下面的清单里（「跨租户句柄的调用点」），由 `make check-architecture` 比对；从它开始语句的查询构造函数（`tenant_handle_across_builders`，如 `liveInstancesQuery`）本身也在清单上，同样算。数两部分之和：
 
 - 文本里点名这些表的地方：`Table("users"…)`，以及读写它们的 SQL 文本（关键字不分大小写，含 `FROM`、`JOIN` 列表里逗号之后的表）；落在跨租户句柄的某个调用点（清单上的函数）里的不算，那里的语句经这个句柄发出；
 - 经 GORM 模型或目标读、改、删这些实体的语句（`First`、`Find`、`Count`、`Update`、`Delete`、`Save` 等）：目标或链上 `Model(…)` 的类型是这些实体（本身、指针、切片，或字段），而链上没有调用对应的辅助函数：存租户的实体要租户辅助函数（句柄的 `users`、`identities`、`sessions`、`platformTokens`，`tenantUsers`、`tenantIdentities`、`tenantSessions`、`tenantPlatformTokens`、`credentialOwners`、`credentialAccounts`、`credentialAccountLinks`），子表的实体只认它自己的子表辅助函数（只加 `tenant_id = ?` 的租户辅助函数管不到没有这一列的表）。链从局部变量开始时，追到赋给它的每一个值，有一个不经辅助函数就算；参数一律算作不经辅助函数。按 go/types 读，默认构建与 `dqlite` 构建各读一遍，同一处只算一次。
@@ -632,6 +632,43 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal,cmd -measure statereads
 
 `-v` 逐条打印位置。测不到的写法：运行时拼出的列名，以及换了名字的字段；评审按 ADR 0100 决策 7 核对。
 
+### audit_routes_pending（初值 227，2026-12-05）
+
+意图：核心的每条带动作的写路由在写入成功时，于写入的同一个事务里追加恰好一条审计事件（ADR 0104 决策 2）；还没有做到的路由列在一份只减不增的清单里，第 3 步结束时为 0。
+数的是 `internal/server/api/audit_routes_pending_test.go` 里 `auditRoutesPending` 的条目（每行一个带引号的路由）。契约测试 `TestEveryWriteRouteAppendsAuditEvent` 要求每条写路由恰好在 `auditCases`（有用例）、`auditNoEffect`（不审计，带理由）、`auditAfterEffect`（效果不在核心库里，事件在效果之后追加，写明效果在哪里）与这份清单之一里；路由离开清单时在同一个改动里加上它的用例并调低预算。
+
+```sh
+sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pending_test.go | grep -cE '^[[:space:]]+"'
+```
+
+初值：248 条带动作的写路由里，用户组 7 条有用例，`auditNoEffect` 14 条，其余 227 条待覆盖。
+
+收紧：平台令牌、API key、优先级类与设置（`/settings/{key}`、`/security/settings`、`/branding`、`/data-retention`）14 条加上用例，227 → 213。
+收紧：节点改名、标签、调度与重新生成令牌 4 条加上用例，213 → 209。
+收紧：节点的 SSH 凭据（设置、删除）、server 拨号地址与 server 地址、平台 SSH 密钥（导入、轮换）与 MCP 开关 7 条加上用例，209 → 202。
+收紧：效果不在核心库里的 70 条进 `auditAfterEffect`（对 agent 的 RPC、云厂商与集群、插件宿主、`server.yaml` 与 server 进程、数据目录里的文件），已移除、只回 410 的 5 条进 `auditNoEffect`，202 → 127。
+收紧：拉取设置（登录、代理、源规则与同步组的增删改与排序）14 条加上用例，127 → 113。
+收紧：Kubernetes 与 Slurm 集群条目的建、改、改节点池、吊销与删除 9 条加上用例，113 → 104。
+收紧：AI 助手的模型服务的建、改与删 3 条加上用例，104 → 101。
+收紧：镜像版本与镜像系列的修改与删除 4 条加上用例，101 → 97。
+收紧：存储的建、改、删、节点覆盖、缓存对账与存储设置 6 条加上用例，97 → 91。
+收紧：网络（建、改、删、挂载与卸载、标签、批量挂载、RDMA 端口、网络测试）与节点管理网络的角色 12 条加上用例，91 → 79。
+收紧：模型的注册、快速注册、改源 id、改推理配置、删除与批量删除 6 条加上用例，79 → 73。
+收紧：节点的卡调度、加速卡厂商与容器运行时的选择 3 条加上用例，73 → 70。
+收紧：用户导入的推理模板与规格的删除 2 条加上用例，70 → 68。
+收紧：请求链路导出的设置 1 条加上用例，68 → 67。
+收紧：云账号的添加、修改与删除 3 条加上用例，67 → 64。
+收紧：基准测试的创建、取消与删除 3 条加上用例，64 → 61。
+收紧：agent 升级批次的创建、停止与放行 3 条加上用例，两条只算预览的路由进 `auditNoEffect`，61 → 56。
+收紧：模型的本地注册、按地址注册、注册节点上的目录与刷新元数据 4 条加上用例，56 → 52。
+收紧：效果在节点或存储的文件上的 5 条进 `auditAfterEffect`（存储扫描、清缓存、从节点或存储删模型文件、取消下载），52 → 47。
+收紧：用户推理模板的导入与复制 2 条加上用例，47 → 45。
+收紧：建节点加上用例，经 SSH 安装节点进 `auditAfterEffect`，45 → 43。
+加入：这项预算登记之后主线新加的写路由 `POST /api/v1/deployments/{id}/image-sources/refresh`（刷新部署的镜像来源，GWKS-926）还没有事件，与其余部署的写路由一起进清单，43 → 44；部署的写路由加上事件时一并离开。
+收紧：删节点加上用例（节点与随它删掉的部署各一条事件，各在自己的租户），44 → 43。
+加入：这项预算登记之后主线新加的账号写路由 `POST /api/v1/users`、`POST /api/v1/users/{id}/password`、`POST /api/v1/users/{id}/grant-admin` 与 `POST /api/v1/users/{id}/revoke-admin`（建账号、重置别人的密码、授予与收回管理员，ADR 0136）的写入还没有事件，进清单，43 → 47（GWKS-1134）；回落条件：每条路由的写入在同一事务里记上事件、在 `auditCases` 里有了用例时离开清单，预算随之每条减一，四条都离开时回到 43。
+加入：这项预算登记之后主线新加的租户写路由 `POST /api/v1/tenants/{id}/disable` 与 `POST /api/v1/tenants/{id}/enable`（停用与启用租户，ADR 0100 决策 5）的写入还没有事件，进清单，47 → 49；回落条件：停用与启用的写入在同一事务里记上租户的事件、在 `auditCases` 里有了用例时一并离开清单，预算随之减二。
+
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 
 意图：凭证还不带租户时，按凭证读出它的账号一律在默认租户里读，并把租户谓词写出来（ADR 0094 决策 4）；这样的地方只减不增。
@@ -663,6 +700,16 @@ ADR 0099 第 3 步的第一组（部署、`DeletedDeployment`、实例与它们�
 ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-12-07）把这两张表的调用点加进来，都是（c）类：准入循环、server 发压执行体、agent 下发与上报、负载曲线与明细的写入、保留期与托管材料的引用，以及冲突检查（它读所有租户未结束的运行，回答只点名本租户的运行，决策 6）。按 id 读运行的 `Store.GetBenchmarkRun` 只给平台流程用；评测接口的列表与按 id 的读写都经租户句柄（`tenant_store_benchmarks.go`），另一个租户的运行按 id 读不到。平台流程写负载点时先读出运行的租户，再经那个租户的句柄写（`benchmarkRunTenant`）。
 - `analytics_names.go` `UserNamesAcrossTenants`（a）：用量分析的整台安装视图按用户 id 取名字。
 - `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
+- `audit_chain.go` `readAuditChainHead`（c）：审计事件的带链插入在写事务里读链头（ADR 0104 决策 9）；整台安装只有一条链，链头是全表 `id` 最大的一行，一次按主键的查找。
+- `audit_verify.go` `verifyAuditChainIn`（c）：链的校验按 `id` 分页逐行重算整条链（ADR 0104 决策 10），读每个租户的行；只给平台管理员与 `gpuworks audit verify`。
+- `audit_verify.go` `auditVerifyStart`（c）：校验的起点，最旧的剩余行；修剪在两次读之间删掉行时从新的锚点重新起算。
+- `audit_trim.go` `TrimAuditEvents`（c）：审计事件的保留期修剪按 `id` 从最旧的一行读起（ADR 0104 决策 6），整台安装的维护流程。
+- `audit_trim.go` `trimAuditBatch`（c）：修剪的一批在一个写事务里删掉并追加锚点，读链头以保留它。
+- `audit_trim.go` `AuditEventStats`（c）：保留状态里本表的行数与估算大小，按主键各读最旧与最新一行，并读最新的至多 200 行估算大小。
+- `audit_read.go` `AuditEventsAcrossTenants`（a）：平台管理员读全部租户的审计事件（ADR 0104 决策 7）。
+- `audit_read.go` `ExportAuditChainAcrossTenants`（a）：平台管理员的导出，按 `id` 分页读一段连续的链，每页一条语句、走读连接池；修剪切断时提前结束（`ErrAuditExportCut`）。
+- `audit_read.go` `auditBoundary`（a）：`ExportAuditChainAcrossTenants` 的内部助手，平台管理员导出的起点与终点，经 `(at)` 索引各一次查找。
+- `audit_read.go` `AuditChainAcrossTenants`（a）：编译模块签名与外送时按 `id` 分页读整条链（`Host.AuditEventsAcrossTenants`）。
 - `analytics_names.go` `DeploymentNames`（c）：按部署 id 取名字。回答里只出现调用方能点名的名字：钉住的卡与按 trace 查请求先按租户筛出本租户的部署再取名；规划的占卡读出所有租户的不让出者的名字，`HeldRefusal` 在拒绝里去掉别的租户的；其余是平台视图（用量、质量、卡时与 GPU 利用分析的整台安装视图，指标的 `deployment_name` 标签，调度记录）。
 - `api_key_auth.go` `AuthenticateAPIKey`（c）：网关没有任何 key 时的开发策略，在业务写事务里再确认整台安装（所有租户）没有 key。
 - `api_key_auth.go` `HasAnyAPIKeyContext`（c）：整台安装有没有任何 key，决定不带 key 的请求怎样处理。

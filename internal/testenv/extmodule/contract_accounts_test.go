@@ -223,10 +223,10 @@ func TestAModuleCannotActOnAdministratorsOrOtherSources(t *testing.T) {
 	if err := e.Store().DB().Where("username = ?", "admin").First(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().LinkIdentity(admin.ID, "acme", "boss"); err != nil {
+	if _, err := e.Store().LinkIdentity(testAudit, admin.ID, "acme", "boss"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.Store().CreateManagementSession(&admin, time.Hour, time.Hour); err != nil {
+	if _, _, err := e.Store().CreateManagementSession(testAudit, &admin, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	acc := m.accounts

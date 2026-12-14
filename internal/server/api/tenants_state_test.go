@@ -135,7 +135,7 @@ func TestADisabledTenantsSessionsEndAndItsSignInIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := rig.st.InTenant(2).CreatePlatformToken(boss.ID, "boss-ci", store.PlatformTokenRead, nil)
+	token, _, err := rig.st.InTenant(2).CreatePlatformToken(testAudit, boss.ID, "boss-ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestADisabledTenantsWakeIsRefused(t *testing.T) {
 	if err := f.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := f.st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := f.st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

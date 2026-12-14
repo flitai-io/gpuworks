@@ -1,6 +1,6 @@
 # ADR 0104: 审计事件在核心写入的同一事务里追加并连成哈希链：谁、在哪个租户、对什么、做了什么、结果
 
-日期：2026-12-02 · 状态：提议中（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
+日期：2026-12-02 · 状态：已接受，部分实施（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
 
 ## 背景
 
@@ -145,7 +145,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 ## 实施状态
 
-未实施。本 ADR 不新增表种类，所以不等 ADR 0084 的第 1、2 步；它依赖 ADR 0094 第 1 步的租户句柄（已实施），以及 ADR 0101 为每条核心路由定下的动作。顺序：
+部分实施（2026-12-13）：第 1、2、5 步已实施，第 3、4、6、7 步部分实施。本 ADR 不新增表种类，所以不等 ADR 0084 的第 1、2 步；它依赖 ADR 0094 第 1 步的租户句柄（已实施），以及 ADR 0101 为每条核心路由定下的动作。顺序：
 
 1. 表与迁移：`audit_events` 与七个索引，含来源与凭证的三列和哈希链的四列，同一事务写核心标记 `audit`（版本 1）并加进 `compat.CoreMarkers`；链：规范编码第 1 版（黄金文件钉住一行固定数据的编码字节与哈希）、唯一的带链插入函数、store 里的校验函数；契约测试证明改动、删除与调换中间的一行都在那一行被发现（`AUDIT_CHAIN_BROKEN` 的 `id` 正确），回滚的事务不在链上留下任何东西，拒绝记录的批量写入接在同一条链上；迁移测试覆盖结果 schema、重复打开幂等、中途注入失败时步骤与标记一起回滚，另测不认识标记的构建拒绝启动；实体加进 ADR 0094 决策 9 的清单与 `store_entities_without_ownership` 的代码清单；每种列表查询与修剪的 `EXPLAIN QUERY PLAN` 测试。
 2. `store.Audit`、`recordAudit` 与请求内的记号；api 从 `identity`、路由动作、请求 id、客户端地址与凭证引用构造它的辅助函数；地址取自 `auth.ProxyTrust.ClientAddr` 与 `auth.PeerAddr`，凭证引用取自 `identity.credentialRef`，与访问日志相同（终端会话的 `ClientIP` 仍记 socket 对端，hub 的 `agentRemote` 不变）；测试：经 `TrustedProxies` 里列出的代理的请求记下转发来的客户端地址并在 `peer_addr` 记代理，经没有列出的代理的请求记 socket 对端、忽略它送来的转发头，直连的请求 `peer_addr` 为空，租户范围的读取不带 `peer_addr`；一次写入的 `credential_ref` 等于它的会话的 `auth.sign_in` 事件的，平台令牌与 API key 的引用是各自的前缀，事件的 `client_addr`、`peer_addr` 与 `credential_ref` 等于同一请求的访问日志行的 `client_addr`、`peer_addr` 与 `credential`，任何一列都不出现令牌或令牌哈希；审计中间件的写入器经 `productErrorNoter` 拿到产品码，访问日志照样在请求行上记下它；请求 id 跨重启唯一（两次启动的 id 不重复）；`on_behalf_of` 的取值。
@@ -154,3 +154,14 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 5. 保留期：`audit_days`、修剪（分批、上下文结束即停、读走读连接池的测试）与每批的锚点行、保留状态里的行数与大小；契约测试证明修剪之后从最新锚点的校验照样通过，删掉或改掉锚点、或者删掉锚点之后剩下的第一行，都会被发现。
 6. 读取面：租户句柄与 `AuditEventsAcrossTenants`；`GET /api/v1/audit-events`，路由清单黄金文件，字面 wire JSON 的 DTO 测试，覆盖平台管理员、租户管理员、成员（403）、匿名（401）、参数校验、405；控制台的审计页（只展示 server 下发的字段与可用的过滤）；总线主题 `audit_event` 与 `AuditEventChangeOf`；`Host.AuditEvents`、`Host.AuditEventsAcrossTenants` 与 `WriteAudited`，`internal/testenv/extmodule` 的契约测试（不是自己的前缀、没有授予的跨租户读取都被拒绝，租户范围的读取不带链的列，游标不透露 `id`，没有 `audit.read` 的调用方被拒绝）。插件包的 `POST /host/v1/audit` 与 `GET /host/v1/audit` 等第一个要用它的包，届时加对假插件进程的契约测试（另含过期的请求 id）。校验与导出：`gpuworks audit verify`（SQLite 构建上 server 停着与运行时各测一次，副本库构建上 server 运行时由 `server.lock` 拒绝；输出含最旧的剩余行与最新锚点的 `at`）、`POST /api/v1/audit-events/verify`（只给平台管理员，租户管理员 403，分段与游标）、`GET /api/v1/audit-events/export`（平台管理员的导出交给一个独立实现的校验器能通过，跨两段导出首尾相接；租户管理员的列表与导出只含本租户、不带链的列；每次导出与校验各记一条事件）。
 7. 文档：`docs/reference/api.md`（新路由；`PUT /api/v1/data-retention` 多一个可选字段 `audit_days`，不带时保留当前值）、`docs/how-to/upgrade-and-compatibility.md` 的升级说明写明三处行为变化（每个管理写入多一条插入、审计插入失败时写入失败、`audit` 标记拒绝降级到不认识它的发布），CLI 参考里的 `audit` 标记、`configuration.md`（数据保留）、`plugin-protocol.md`、`docs/dev/extensions.md`；`docs/reference/cli.md` 的 `gpuworks audit verify`；导出格式与规范编码写进参考文档；新码 `AUDIT_ACTION_NOT_OWNED`、`AUDIT_REQUEST_UNKNOWN`、`AUDIT_CHAIN_BROKEN` 的 en/zh 文案；`CONTEXT.md` 的术语。
+
+## 修订
+
+- （2026-12-07）决策 2：别的包的内部路径要用的写入可以导出、不带审计上下文；管理入口用错了方法照样编译，由路由的契约测试发现。
+- （2026-12-07）决策 4：`system` 事件的来源 `seed` 另包括启动时按操作者的启动参数补上的拉取源规则。
+- （2026-12-08）决策 2、3：核心的写入（核心路由的与宿主操作的）发现没有要改的，不记事件，中间件也不为核心路由补记；扩展与插件路由的 2xx 照决策 5 至少有一条事件。
+- （2026-12-10）决策 4：修改自己的显示名是只用于审计的账号事件 `auth.display_name`（[ADR 0135](0135-account-display-name-and-sign-in-without-provisioning.md) 决策 5），只记账号，不记显示名的值。
+- （2026-12-10）决策 2：删除连带删掉的、有审计对象类型的资源各记一条事件，在它自己的租户里，在删掉它的那个事务里；没有自己身份的子行不记，标记删除的分块也不记（见 ADR 0138 决策 8）。原因：被连带删掉资源的租户要能读到它没了。
+- （2026-12-10）决策 3：效果经 agent 发出的写入，以及节点删除经 SSH 的卸载，以 server 开始发出效果或效果已做完一部分为界：之后答的 4xx 记 `failed`，之前的拒绝（包括只为检查请求而发出的读取之后的拒绝）仍是 `refused`；云厂商接口、SSH 安装与插件宿主的效果按处理函数的状态码记。没有记下事件、客户端又在答复之前断开的请求记 `failed`，码为 `REQUEST_ABANDONED`。记了 `ok` 之后又被收回的写入，在收回的同一个事务里为同一个请求记一条 `failed`。
+- （2026-12-10）决策 7（取代其中平台管理员的动作在租户读取里照样显示用户名、地址与凭证引用的说法）：读取者不是平台管理员、操作者是本租户以外的账号（只会是平台管理员）时，租户的读取只说操作者是一位平台管理员，不带其账号、名字、地址与凭证引用；按本租户以外的账号过滤什么都读不到。表与校验照旧用全部的列。原因：租户要知道改动来自平台一方，而平台的账号不给租户看（ADR 0094）。
+- （2026-12-13）决策 7：控制台只在服务端说明有租户可用时显示租户的筛选与列；租户读取的规则不另设开关。

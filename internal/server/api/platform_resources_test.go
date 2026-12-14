@@ -63,10 +63,10 @@ func newPlatformWorld(t *testing.T) platformWorld {
 	}
 	w.ecsNode, w.podNode = onInstance(w.ali, "ecs-1", "on-ecs"), onInstance(w.pods, "pod-1", "on-pod")
 	var err error
-	if w.ack, err = st.CreateKubeCluster(store.KubeCluster{Name: "ack", ProviderID: &w.ali, ProviderClusterID: "c-1"}); err != nil {
+	if w.ack, err = st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "ack", ProviderID: &w.ali, ProviderClusterID: "c-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if w.lab, err = st.CreateKubeCluster(store.KubeCluster{Name: "lab"}); err != nil {
+	if w.lab, err = st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "lab"}); err != nil {
 		t.Fatal(err)
 	}
 	enroll := func(c *store.KubeCluster, uid, name string) string {
@@ -205,7 +205,7 @@ func TestNodesSayWhichPlatformTheyJoinedThrough(t *testing.T) {
 	}
 
 	// Deleting the account leaves its cluster's nodes with the cluster alone, and its instance's node by hand.
-	if err := w.rig.st.DeleteProvider(w.ali); err != nil {
+	if err := w.rig.st.DeleteProvider(testAudit, w.ali); err != nil {
 		t.Fatal(err)
 	}
 	raw := w.get(t, "/api/v1/nodes", http.StatusOK)

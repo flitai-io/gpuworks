@@ -108,7 +108,7 @@ func TestCreateNodeEndpointReturnsPendingTokenAndInstallCommand(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st}}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes", bytes.NewReader([]byte(`{"name":"worker-a","server_url":"https://node.example"}`)))
 	rec := httptest.NewRecorder()
-	h.createNode(rec, req)
+	h.createNode(rec, asAdminOn(req, "/api/v1/nodes"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -156,7 +156,7 @@ func TestCreateNodeRequiresTheServerURL(t *testing.T) {
 		// Forwarded headers from a proxy no longer stand in for the address.
 		req.Header.Set("X-Forwarded-Host", "proxy.example:8443")
 		rec := httptest.NewRecorder()
-		h.createNode(rec, req)
+		h.createNode(rec, asAdminOn(req, "/api/v1/nodes"))
 		var out map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		if rec.Code != http.StatusBadRequest || out["code"] != ErrorServerURLRequired {
@@ -182,7 +182,7 @@ func TestCreateNodeServerDialPersistsAddressAndInstallCommand(t *testing.T) {
 		"host_address":"203.0.113.20"
 	}`)))
 	rec := httptest.NewRecorder()
-	h.createNode(rec, req)
+	h.createNode(rec, asAdminOn(req, "/api/v1/nodes"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -232,7 +232,7 @@ func TestCreateNodeServerDialRejectsAnInvalidListenAddress(t *testing.T) {
 	for _, listen := range []string{"0.0.0.0:70000", "host-only", ":0"} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"connect_mode":"server_dial","server_dial_listen":"`+listen+`","host_address":"203.0.113.20"}`))
 		rec := httptest.NewRecorder()
-		h.createNode(rec, req)
+		h.createNode(rec, asAdminOn(req, "/api/v1/nodes"))
 		var out map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		if rec.Code != http.StatusBadRequest || out["code"] != ErrorServerDialListenInvalid {
@@ -256,7 +256,7 @@ func TestCreateNodeServerDialRejectsInvalidAddress(t *testing.T) {
 		"host_address":"http://bad host:3389"
 	}`)))
 	rec := httptest.NewRecorder()
-	h.createNode(rec, req)
+	h.createNode(rec, asAdminOn(req, "/api/v1/nodes"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -280,7 +280,7 @@ func TestCreateNodeServerDialRequiresAddress(t *testing.T) {
 		"server_dial_listen":":3389"
 	}`)))
 	rec := httptest.NewRecorder()
-	h.createNode(rec, req)
+	h.createNode(rec, asAdminOn(req, "/api/v1/nodes"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -307,7 +307,7 @@ func TestCreateNodeRejectsInvalidServerURLBeforeCreatingPendingNode(t *testing.T
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes", bytes.NewReader([]byte(`{"server_url":"`+raw+`"}`)))
 		rec := httptest.NewRecorder()
-		h.createNode(rec, req)
+		h.createNode(rec, asAdminOn(req, "/api/v1/nodes"))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("server_url %q status = %d body=%s", raw, rec.Code, rec.Body.String())
 		}
@@ -339,7 +339,7 @@ func TestRenameNodeEndpointDoesNotExposeToken(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/node-rename/name", bytes.NewReader([]byte(`{"name":"renamed"}`)))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-rename"}))
 	rec := httptest.NewRecorder()
-	h.renameNode(rec, req)
+	h.renameNode(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/name"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -484,7 +484,7 @@ func TestUpdateNodeRuntimeEndpoint(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/"+nodes[0].UUID+"/runtime", bytes.NewReader([]byte(`{"runtime":"udocker"}`)))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": nodes[0].UUID}))
 	rec := httptest.NewRecorder()
-	h.updateNodeRuntime(rec, req)
+	h.updateNodeRuntime(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/runtime"))
 	if rec.Code != http.StatusOK || gotMethod != proto.RPCNodeSetRuntime {
 		t.Fatalf("status=%d method=%q body=%s", rec.Code, gotMethod, rec.Body.String())
 	}
@@ -733,7 +733,7 @@ func TestDeleteNodeEndpoint(t *testing.T) {
 	}
 	h := apiHandlers{d: Deps{Store: st}}
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/node-delete?force=true", nil)
-	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-delete"}))
+	req = asAdminOn(req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-delete"})), "/api/v1/nodes/{uuid}")
 	rec := httptest.NewRecorder()
 
 	h.deleteNode(rec, req)

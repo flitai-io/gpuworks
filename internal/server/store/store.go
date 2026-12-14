@@ -99,7 +99,10 @@ type storeState struct {
 	scheduleEvents atomic.Uint64
 	// priorityGen counts priority class changes (PriorityClassGeneration).
 	priorityGen atomic.Uint64
-	secretbox   *auth.Secretbox
+	// auditQueue holds the best-effort audit events until RunAuditQueue
+	// appends them (audit_queue.go).
+	auditQueue auditQueue
+	secretbox  *auth.Secretbox
 	// apiKeys remembers verified gateway keys so /v1 does not pay argon2id
 	// and a last_used write on every request (apikey_cache.go).
 	apiKeys apiKeyCache
@@ -341,6 +344,16 @@ func (s *Store) RegisterNode(uuid, tokenHash, hostname string, connectModeOpt ..
 // the one-time generated display token. The token is also kept in plaintext by
 // design so an administrator can copy it again from the management UI.
 func (s *Store) CreateNodePending(name string, connectModeOpt ...string) (*Node, string, error) {
+	return s.createNodePending(nil, name, connectModeOpt...)
+}
+
+// CreateNodePendingAudited is CreateNodePending for a management write: the
+// new node gets a's event in the insert's own transaction.
+func (s *Store) CreateNodePendingAudited(a Audit, name string, connectModeOpt ...string) (*Node, string, error) {
+	return s.createNodePending(&a, name, connectModeOpt...)
+}
+
+func (s *Store) createNodePending(a *Audit, name string, connectModeOpt ...string) (*Node, string, error) {
 	name = strings.TrimSpace(name)
 	if len(name) > 255 {
 		return nil, "", errors.New("node name is too long")
@@ -361,7 +374,16 @@ func (s *Store) CreateNodePending(name string, connectModeOpt ...string) (*Node,
 		State:       NodeStateConnecting,
 		ConnectMode: connectMode,
 	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error { return s.insertNodeTx(tx, n) }); err != nil {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := s.insertNodeTx(tx, n); err != nil || a == nil {
+			return err
+		}
+		return s.recordAudit(tx, *a, nodeAuditObject(n))
+	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
+	if err != nil {
 		return nil, "", err
 	}
 	s.publishNode(n.UUID, "pending")
@@ -414,6 +436,19 @@ func (s *Store) SetNodeRuntimePreference(uuid, preference string) error {
 	return nil
 }
 
+// SetNodeRuntimePreferenceAudited is SetNodeRuntimePreference for a
+// management write: a's event on the node goes in the same transaction.
+func (s *Store) SetNodeRuntimePreferenceAudited(a Audit, uuid, preference string) error {
+	preference = strings.ToLower(strings.TrimSpace(preference))
+	if preference == "" {
+		preference = proto.RuntimePreferenceAuto
+	}
+	if !proto.ValidRuntimePreference(preference) {
+		return fmt.Errorf("invalid runtime preference %q", preference)
+	}
+	return s.setNodeColumn(&a, uuid, "runtime_preference", preference)
+}
+
 // SetNodeReject records the latest authentication/protocol rejection.
 func (s *Store) SetNodeReject(uuid, reason string) error {
 	now := time.Now().UTC()
@@ -432,17 +467,24 @@ func (s *Store) SetNodeReject(uuid, reason string) error {
 
 // RenameNode changes only the user-managed display name; hostname remains an
 // independent observation from the agent.
-func (s *Store) RenameNode(uuid, name string) (*Node, error) {
+func (s *Store) RenameNode(a Audit, uuid, name string) (*Node, error) {
 	name = strings.TrimSpace(name)
 	if len(name) > 255 {
 		return nil, errors.New("node name is too long")
 	}
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("name", name)
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil, ErrNotFound
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var n Node
+		if err := tx.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
+			return sessionLookupError(err)
+		}
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).Update("name", name).Error; err != nil {
+			return err
+		}
+		n.Name = name
+		return s.recordAudit(tx, a, nodeAuditObject(&n))
+	}))
+	if err != nil {
+		return nil, err
 	}
 	s.publishNode(uuid, "name")
 	return s.NodeWithGPUs(uuid)
@@ -467,19 +509,25 @@ func (s *Store) SetNodeNameIfEmpty(uuid, name string) error {
 
 // RegenerateNodeToken replaces the authentication token and returns the
 // plaintext value for display/copying by an administrator.
-func (s *Store) RegenerateNodeToken(uuid string) (*Node, string, error) {
+func (s *Store) RegenerateNodeToken(a Audit, uuid string) (*Node, string, error) {
 	token := auth.NewToken(24)
 	if token == "" {
 		return nil, "", errors.New("generate node token")
 	}
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Updates(map[string]any{
-		"token": token, "token_hash": HashToken(token),
-	})
-	if res.Error != nil {
-		return nil, "", res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil, "", ErrNotFound
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var n Node
+		if err := tx.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
+			return sessionLookupError(err)
+		}
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).Updates(map[string]any{
+			"token": token, "token_hash": HashToken(token),
+		}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, nodeAuditObject(&n))
+	}))
+	if err != nil {
+		return nil, "", err
 	}
 	s.publishNode(uuid, "token")
 	n, err := s.NodeWithGPUs(uuid)
@@ -501,15 +549,13 @@ func (s *Store) SetNodeState(uuid, state string) error {
 // SetNodeServerDialAddress persists the endpoint learned from a successful
 // reverse connection so the server can reconnect without repeating SSH setup.
 func (s *Store) SetNodeServerDialAddress(uuid, addr string) error {
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("server_dial_address", addr)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishNode(uuid, "server_dial_address")
-	return nil
+	return s.setNodeColumn(nil, uuid, "server_dial_address", addr)
+}
+
+// SetNodeServerDialAddressAudited is SetNodeServerDialAddress for an
+// administrator's write, with a's event on the node.
+func (s *Store) SetNodeServerDialAddressAudited(a Audit, uuid, addr string) error {
+	return s.setNodeColumn(&a, uuid, "server_dial_address", addr)
 }
 
 func (s *Store) SetNodeServerDialListen(uuid, listen string) error {
@@ -539,13 +585,11 @@ func (s *Store) SetNodeInstallDir(uuid, dir string) error {
 
 // SetNodeServerURL persists the control-plane address used to enroll a node.
 func (s *Store) SetNodeServerURL(uuid, serverURL string) error {
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("server_url", strings.TrimRight(strings.TrimSpace(serverURL), "/"))
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishNode(uuid, "server_url")
-	return nil
+	return s.setNodeColumn(nil, uuid, "server_url", strings.TrimRight(strings.TrimSpace(serverURL), "/"))
+}
+
+// SetNodeServerURLAudited is SetNodeServerURL for an administrator's write,
+// with a's event on the node.
+func (s *Store) SetNodeServerURLAudited(a Audit, uuid, serverURL string) error {
+	return s.setNodeColumn(&a, uuid, "server_url", strings.TrimRight(strings.TrimSpace(serverURL), "/"))
 }

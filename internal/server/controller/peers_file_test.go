@@ -56,7 +56,7 @@ func TestMultiNodeRanksLaunchWithTheGroupsPeersFile(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "roce"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "roce"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.DB().Create(&store.GPU{NodeID: node.ID, Index: 0, UUID: uuid + "-gpu", Name: "GB10", Vendor: "nvidia", MemoryTotal: 96 << 30}).Error; err != nil {
@@ -67,11 +67,11 @@ func TestMultiNodeRanksLaunchWithTheGroupsPeersFile(t *testing.T) {
 		}
 		nodes, ids = append(nodes, node), append(ids, node.ID)
 	}
-	roce, err := st.CreateNetwork(&store.Network{Name: "roce", Type: netplan.TypeHostRDMA, CIDR: "192.168.177.0/24", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	roce, err := st.CreateNetwork(testAudit, &store.Network{Name: "roce", Type: netplan.TypeHostRDMA, CIDR: "192.168.177.0/24", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: roce.ID, LabelKey: "pool", LabelValue: "roce"}); err != nil {
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: roce.ID, LabelKey: "pool", LabelValue: "roce"}); err != nil {
 		t.Fatal(err)
 	}
 	nodeIDs, _ := json.Marshal(ids)

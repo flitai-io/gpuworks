@@ -58,7 +58,7 @@ func TestNodeFleetTopicAnnouncesInsertsFactChangesAndDeletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "fleet"})
+	cluster, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "fleet"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestNodeFleetTopicAnnouncesInsertsFactChangesAndDeletes(t *testing.T) {
 	}
 	wantFleet(t, next(), NodeFleetChange{regID, NodeFactsChanged})
 	registered.report(sys, card(0, "0000:3f:00.0"))
-	if _, err := s.RenameNode(registered.uuid, "renamed"); err != nil {
+	if _, err := s.RenameNode(testAudit, registered.uuid, "renamed"); err != nil {
 		t.Fatal(err)
 	}
 	wantFleet(t, next()) // the same facts again, and a rename, change nothing a holder decides on

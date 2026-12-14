@@ -29,7 +29,7 @@ func TestCreateModelStillDefaultsToHuggingFace(t *testing.T) {
 		return &modelmeta.Meta{}, nil
 	}}}
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source_id":"Qwen/Qwen3-0.6B"}`)))
+	h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"source_id":"Qwen/Qwen3-0.6B"}`)), "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -50,8 +50,8 @@ func TestDefaultBranchSubstitutionStaysWithModelScope(t *testing.T) {
 		return &modelmeta.Meta{}, nil
 	}}}
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models",
-		strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3-0.6B","revision":"main"}`)))
+	h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models",
+		strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3-0.6B","revision":"main"}`)), "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -63,8 +63,8 @@ func TestDefaultBranchSubstitutionStaysWithModelScope(t *testing.T) {
 	// The directory registration path writes no revision at all.
 	endpoint := urlModelDirectory(t)
 	register := httptest.NewRecorder()
-	h.registerURLModel(register, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
-		strings.NewReader(fmt.Sprintf(`{"source_url":%q}`, endpoint))))
+	h.registerURLModel(register, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
+		strings.NewReader(fmt.Sprintf(`{"source_url":%q}`, endpoint))), "/api/v1/models/register-url"))
 	if register.Code != http.StatusCreated {
 		t.Fatalf("register status/body = %d %s", register.Code, register.Body.String())
 	}
@@ -100,7 +100,7 @@ func TestBrowserSuppliedMetadataStaysWithHuggingFace(t *testing.T) {
 		strings.NewReader(`{"browser_metadata":true,"config_raw":"{\"model_type\":\"llama\"}","weight_bytes":9}`))
 	request = request.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, request)
+	h.refreshModelMetadata(rec, asAdminOn(request, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -120,8 +120,8 @@ func TestBrowserSuppliedMetadataStaysWithHuggingFace(t *testing.T) {
 func TestQuickRegisterRefusesADirectorySource(t *testing.T) {
 	h := apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: urlModelStore(t, "api_quick_register_url")}}
 	rec := httptest.NewRecorder()
-	h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register",
-		strings.NewReader(`{"source":"url","source_id":"Qwen/Qwen3-0.6B"}`)))
+	h.quickRegisterModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register",
+		strings.NewReader(`{"source":"url","source_id":"Qwen/Qwen3-0.6B"}`)), "/api/v1/models/quick-register"))
 	var wire struct {
 		Code   string         `json:"code"`
 		Params map[string]any `json:"params"`
@@ -138,8 +138,8 @@ func TestQuickRegisterRefusesADirectorySource(t *testing.T) {
 	// generic form is ModelScope's alone, for the same reason: a directory has
 	// no branches to substitute.
 	accepted := httptest.NewRecorder()
-	h.quickRegisterModel(accepted, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register",
-		strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3-0.6B","revision":"main"}`)))
+	h.quickRegisterModel(accepted, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register",
+		strings.NewReader(`{"source":"modelscope","source_id":"Qwen/Qwen3-0.6B","revision":"main"}`)), "/api/v1/models/quick-register"))
 	if accepted.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", accepted.Code, accepted.Body.String())
 	}

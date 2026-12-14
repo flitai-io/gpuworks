@@ -29,7 +29,7 @@ func benchmarkTenants(t *testing.T) (a *benchmarkAdmission, mine, theirs *store.
 	if err := a.store.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := a.store.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := a.store.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func benchmarkTenants(t *testing.T) (a *benchmarkAdmission, mine, theirs *store.
 		name   string
 		run    **store.BenchmarkRun
 	}{{store.DefaultTenantID, "mine", &mine}, {2, "theirs", &theirs}} {
-		run, err := a.store.InTenant(c.tenant).CreateBenchmarkRun(&store.BenchmarkRun{Name: c.name, TargetKind: "external", LoadOrigin: "node-" + c.name, State: "done"}, store.BenchmarkConflictStart)
+		run, err := a.store.InTenant(c.tenant).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{Name: c.name, TargetKind: "external", LoadOrigin: "node-" + c.name, State: "done"}, store.BenchmarkConflictStart)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +128,7 @@ func TestTenantBenchmarkConflictRefusalNamesOnlyTheCallersRuns(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1/api/v1/benchmarks", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
-		a.handlers.createBenchmark(rec, as(req, claims))
+		a.handlers.createBenchmark(rec, as(onRoute(req, "/api/v1/benchmarks"), claims))
 		return rec
 	}
 

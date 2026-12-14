@@ -14,7 +14,7 @@ import (
 func TestAnAdministratorSetsADisplayName(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first := st.InTenant(DefaultTenantID)
-	carol, _, err := st.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 		t.Fatalf("a new account's display name = %q, want none", carol.DisplayName)
 	}
 
-	u, err := first.SetUserDisplayName(carol.ID, "  Carol Zhang \t")
+	u, err := first.SetUserDisplayName(testAudit, carol.ID, "  Carol Zhang \t")
 	if err != nil || u.DisplayName != "Carol Zhang" {
 		t.Fatalf("set = %+v, %v; want Carol Zhang", u, err)
 	}
@@ -34,7 +34,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, err := first.SetUserDisplayName(admin.ID, "Site Admin"); err != nil || u.DisplayName != "Site Admin" {
+	if u, err := first.SetUserDisplayName(testAudit, admin.ID, "Site Admin"); err != nil || u.DisplayName != "Site Admin" {
 		t.Fatalf("naming the administrator = %+v, %v", u, err)
 	}
 
@@ -43,7 +43,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 		"control inside": "Carol\nAdmin",
 		"invalid UTF-8":  "Car\xffol",
 	} {
-		if _, err := first.SetUserDisplayName(carol.ID, bad); !errors.Is(err, ErrDisplayNameInvalid) {
+		if _, err := first.SetUserDisplayName(testAudit, carol.ID, bad); !errors.Is(err, ErrDisplayNameInvalid) {
 			t.Fatalf("%s = %v, want ErrDisplayNameInvalid", name, err)
 		}
 	}
@@ -51,19 +51,19 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 		t.Fatalf("a refused value changed the display name to %q", got.DisplayName)
 	}
 
-	if u, err := first.SetUserDisplayName(carol.ID, "   "); err != nil || u.DisplayName != "" {
+	if u, err := first.SetUserDisplayName(testAudit, carol.ID, "   "); err != nil || u.DisplayName != "" {
 		t.Fatalf("clearing = %+v, %v", u, err)
 	}
 
 	second := secondTenant(t, st)
-	dave, _, err := second.CreateExternalUser("dave", "acme", "corp:10")
+	dave, _, err := second.CreateExternalUser(testAudit, "dave", "acme", "corp:10")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.SetUserDisplayName(dave.ID, "Dave"); !errors.Is(err, ErrNotFound) {
+	if _, err := first.SetUserDisplayName(testAudit, dave.ID, "Dave"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("naming another tenant's account = %v, want ErrNotFound", err)
 	}
-	if _, err := first.SetUserDisplayName(9999, "Nobody"); !errors.Is(err, ErrNotFound) {
+	if _, err := first.SetUserDisplayName(testAudit, 9999, "Nobody"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("naming a missing account = %v, want ErrNotFound", err)
 	}
 	if got, _ := second.UserByID(dave.ID); got.DisplayName != "" {
@@ -80,7 +80,7 @@ func TestAnAccountNamesItselfOnlyWhileUnlinked(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first := st.InTenant(DefaultTenantID)
 	local := insertUser(t, st, "local", "user", false)
-	carol, _, err := st.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,28 +88,28 @@ func TestAnAccountNamesItselfOnlyWhileUnlinked(t *testing.T) {
 	if may, err := first.MaySetOwnDisplayName(local.ID); err != nil || !may {
 		t.Fatalf("an unlinked account may = %v, %v; want true", may, err)
 	}
-	if u, err := first.SetOwnDisplayName(local.ID, " Lucy "); err != nil || u.DisplayName != "Lucy" {
+	if u, err := first.SetOwnDisplayName(testAudit, local.ID, " Lucy "); err != nil || u.DisplayName != "Lucy" {
 		t.Fatalf("own set = %+v, %v", u, err)
 	}
 
 	if may, err := first.MaySetOwnDisplayName(carol.ID); err != nil || may {
 		t.Fatalf("a linked account may = %v, %v; want false", may, err)
 	}
-	if _, err := first.SetOwnDisplayName(carol.ID, "Carol"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
+	if _, err := first.SetOwnDisplayName(testAudit, carol.ID, "Carol"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
 		t.Fatalf("a linked account naming itself = %v, want ErrDisplayNameFromIdentitySource", err)
 	}
 
-	if _, err := first.LinkIdentity(local.ID, "acme", "corp:11"); err != nil {
+	if _, err := first.LinkIdentity(testAudit, local.ID, "acme", "corp:11"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.SetOwnDisplayName(local.ID, "Lucy L"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
+	if _, err := first.SetOwnDisplayName(testAudit, local.ID, "Lucy L"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
 		t.Fatalf("after a link = %v, want ErrDisplayNameFromIdentitySource", err)
 	}
 	if got, _ := first.UserByID(local.ID); got.DisplayName != "Lucy" {
 		t.Fatalf("display name after the refusal = %q, want Lucy", got.DisplayName)
 	}
 	// The rule is checked first: an invalid value is that, linked or not.
-	if _, err := first.SetOwnDisplayName(carol.ID, "C\x00"); !errors.Is(err, ErrDisplayNameInvalid) {
+	if _, err := first.SetOwnDisplayName(testAudit, carol.ID, "C\x00"); !errors.Is(err, ErrDisplayNameInvalid) {
 		t.Fatalf("invalid own value = %v, want ErrDisplayNameInvalid", err)
 	}
 }
@@ -122,11 +122,11 @@ func TestAnAccountNamesItselfOnlyWhileUnlinked(t *testing.T) {
 func TestAConnectorNamesItsLinkedAccounts(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first := st.InTenant(DefaultTenantID)
-	carol, _, err := first.CreateNamedExternalUser("carol", " Carol Zhang ", "acme", "corp:9")
+	carol, _, err := first.CreateNamedExternalUser(testAudit, "carol", " Carol Zhang ", "acme", "corp:9")
 	if err != nil || carol.DisplayName != "Carol Zhang" {
 		t.Fatalf("create = %+v, %v", carol, err)
 	}
-	if _, _, err := first.CreateNamedExternalUser("dave", "D\x1b", "acme", "corp:10"); !errors.Is(err, ErrDisplayNameInvalid) {
+	if _, _, err := first.CreateNamedExternalUser(testAudit, "dave", "D\x1b", "acme", "corp:10"); !errors.Is(err, ErrDisplayNameInvalid) {
 		t.Fatalf("create with an invalid display name = %v, want ErrDisplayNameInvalid", err)
 	}
 	if _, _, err := first.LinkedAccount("acme", "corp:10"); !errors.Is(err, ErrNotFound) {
@@ -136,14 +136,14 @@ func TestAConnectorNamesItsLinkedAccounts(t *testing.T) {
 		t.Fatalf("accounts after the refused create = %d, %v; want the administrator and carol", len(users), err)
 	}
 
-	if u, err := first.SetLinkedAccountDisplayName("acme", "corp:9", "Carol Z."); err != nil || u.DisplayName != "Carol Z." {
+	if u, err := first.SetLinkedAccountDisplayName(testAudit, "acme", "corp:9", "Carol Z."); err != nil || u.DisplayName != "Carol Z." {
 		t.Fatalf("rename through the link = %+v, %v", u, err)
 	}
 	page, _, err := first.AccountsBySource("acme", 0, 10)
 	if err != nil || len(page) != 1 || page[0].DisplayName != "Carol Z." {
 		t.Fatalf("page = %+v, %v", page, err)
 	}
-	if _, err := first.SetLinkedAccountDisplayName("acme", "corp:404", "X"); !errors.Is(err, ErrNotFound) {
+	if _, err := first.SetLinkedAccountDisplayName(testAudit, "acme", "corp:404", "X"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an unlinked subject = %v, want ErrNotFound", err)
 	}
 
@@ -151,10 +151,10 @@ func TestAConnectorNamesItsLinkedAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.LinkIdentity(admin.ID, "acme", "corp:1"); err != nil {
+	if _, err := first.LinkIdentity(testAudit, admin.ID, "acme", "corp:1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.SetLinkedAccountDisplayName("acme", "corp:1", "Not the admin"); !errors.Is(err, ErrProtectedAccount) {
+	if _, err := first.SetLinkedAccountDisplayName(testAudit, "acme", "corp:1", "Not the admin"); !errors.Is(err, ErrProtectedAccount) {
 		t.Fatalf("a connector naming an administrator = %v, want ErrProtectedAccount", err)
 	}
 	if got, _ := first.UserByID(admin.ID); got.DisplayName != "" {

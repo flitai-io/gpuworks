@@ -209,13 +209,13 @@ func TestDeleteModelRejectsDeploymentReferenceAndCleansDerivedRows(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteModel(model.ID, false, PlatformProcess); !errors.Is(err, ErrReferenced) {
+	if _, err := s.DeleteModel(testAudit, model.ID, false, PlatformProcess); !errors.Is(err, ErrReferenced) {
 		t.Fatalf("DeleteModel error = %v, want ErrReferenced", err)
 	}
 	if err := s.DB().Delete(&Deployment{}, dep.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteModel(model.ID, false, PlatformProcess); err != nil {
+	if _, err := s.DeleteModel(testAudit, model.ID, false, PlatformProcess); err != nil {
 		t.Fatal(err)
 	}
 	var models, files, profiles int64
@@ -275,7 +275,7 @@ func TestRegenerateNodeTokenInvalidatesPreviousHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, newToken, err := s.RegenerateNodeToken(n.UUID)
+	got, newToken, err := s.RegenerateNodeToken(testAudit, n.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -684,7 +684,7 @@ func TestDeleteProviderCleansLinkedInstancesAndTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.DeleteProvider(p.ID); err != nil {
+	if err := s.DeleteProvider(testAudit, p.ID); err != nil {
 		t.Fatalf("DeleteProvider: %v", err)
 	}
 	if _, err := s.GetProvider(p.ID); err != ErrNotFound {
@@ -703,6 +703,15 @@ func TestDeleteProviderCleansLinkedInstancesAndTokens(t *testing.T) {
 	}
 	if tokCount != 0 {
 		t.Fatalf("provider bootstrap tokens = %d, want 0", tokCount)
+	}
+	// A retried deletion of the account that is gone succeeds and, having
+	// changed nothing, records no event.
+	events := len(storedAudit(t, s))
+	if err := s.DeleteProvider(testAudit, p.ID); err != nil {
+		t.Fatalf("DeleteProvider of a gone account: %v", err)
+	}
+	if got := len(storedAudit(t, s)); got != events {
+		t.Fatalf("retried deletion recorded %d events, want none", got-events)
 	}
 }
 

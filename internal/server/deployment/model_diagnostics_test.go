@@ -144,7 +144,7 @@ func TestLocalPeerAdmissionMatchesForecast(t *testing.T) {
 func TestCachedModelDiagnosticsDoNotRequireSharedMount(t *testing.T) {
 	r := newForecastRig(t)
 	node := r.node("cached", true, nil)
-	cache, err := r.st.CreateStorage(&store.Storage{Name: "cached-models", Type: proto.StorageNFSCache,
+	cache, err := r.st.CreateStorage(testAudit, &store.Storage{Name: "cached-models", Type: proto.StorageNFSCache,
 		Enabled: true, AllNodes: true, Path: "/mnt/shared", CachePath: "/models/cache", Export: "nfs.example:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestLocalPeerAdmissionRequiresPermittedStoragePath(t *testing.T) {
 	peer := r.node("peer", true, nil)
 	r.model.Source, r.model.SourceID = "local", "registered-model"
 	r.holdsModel(peer)
-	if err := r.st.SetNodeManagementRolesOff(target.UUID, []string{netplan.RoleStorageSync}); err != nil {
+	if err := r.st.SetNodeManagementRolesOff(testAudit, target.UUID, []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.h.admitDeploymentModel(context.Background(), r.model, store.SourceRules{}, []*store.Node{target}); err == nil {
@@ -281,7 +281,7 @@ func TestModelPeerSkipsBlockedPathAndUsesNextCandidate(t *testing.T) {
 	second := r.node("second", true, nil)
 	r.holdsModel(first)
 	r.holdsModel(second)
-	if err := r.st.SetNodeManagementRolesOff(first.UUID, []string{netplan.RoleStorageSync}); err != nil {
+	if err := r.st.SetNodeManagementRolesOff(testAudit, first.UUID, []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	peer, err := r.h.modelCopyPeer(r.model.ID, target)
@@ -339,7 +339,7 @@ func TestDisabledStorageStillReportsReadableExistingModel(t *testing.T) {
 	r.nfsState(t, proto.StorageStateReady, false)
 	r.nfsHoldsModel(t)
 	enabled := false
-	if _, err := r.st.UpdateStorage(r.nfs.ID, store.StoragePatch{Enabled: &enabled}); err != nil {
+	if _, err := r.st.UpdateStorage(testAudit, r.nfs.ID, store.StoragePatch{Enabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
 	report, err := r.h.inspectDeploymentModel(context.Background(), r.model, store.SourceRules{SaveTo: r.nfs.ID}, []*store.Node{r.node}, false)
@@ -359,7 +359,7 @@ func TestPeerNetworkPolicyReasonSurvivesAdmissionResponse(t *testing.T) {
 	peer := r.node("peer", true, nil)
 	r.model.Source, r.model.SourceID = "local", "registered-model"
 	r.holdsModel(peer)
-	if err := r.st.SetNodeManagementRolesOff(target.UUID, []string{netplan.RoleStorageSync}); err != nil {
+	if err := r.st.SetNodeManagementRolesOff(testAudit, target.UUID, []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	err := r.h.admitDeploymentModel(context.Background(), r.model, store.SourceRules{}, []*store.Node{target})
@@ -407,7 +407,7 @@ func TestPeerNetworkPolicyDoesNotBlockPublicAlternative(t *testing.T) {
 	target := r.node("target", true, nil)
 	peer := r.node("peer", true, nil)
 	r.holdsModel(peer)
-	if err := r.st.SetNodeManagementRolesOff(target.UUID, []string{netplan.RoleStorageSync}); err != nil {
+	if err := r.st.SetNodeManagementRolesOff(testAudit, target.UUID, []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	report, err := r.h.inspectDeploymentModel(context.Background(), r.model, store.SourceRules{}, []*store.Node{target}, false)

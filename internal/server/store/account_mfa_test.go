@@ -242,31 +242,51 @@ func TestResetUserMFA(t *testing.T) {
 	now := time.Now().UTC()
 	bob := insertUser(t, st, "bob", "user", false)
 	enableTOTP(t, st, bob.ID, now)
-	if _, _, err := st.CreateManagementSession(bob, time.Hour, time.Hour); err != nil {
+	if _, _, err := st.CreateManagementSession(testAudit, bob, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.ResetUserMFA(1, 1); !errors.Is(err, ErrOwnMFAReset) {
+	events := func() int64 {
+		var n int64
+		if err := st.DB().Model(&AuditEvent{}).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := events()
+	if _, err := tenant.ResetUserMFA(testAudit, 1, 1); !errors.Is(err, ErrOwnMFAReset) {
 		t.Fatalf("own = %v", err)
 	}
-	if _, err := tenant.ResetUserMFA(bob.ID, 1); !errors.Is(err, ErrLocalAdminMFAReset) {
+	if _, err := tenant.ResetUserMFA(testAudit, bob.ID, 1); !errors.Is(err, ErrLocalAdminMFAReset) {
 		t.Fatalf("a local administrator's = %v", err)
 	}
-	if _, err := tenant.ResetUserMFA(1, 999); !errors.Is(err, ErrNotFound) {
+	if _, err := tenant.ResetUserMFA(testAudit, 1, 999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a missing account = %v", err)
 	}
-	if _, err := st.InTenant(TenantID(2)).ResetUserMFA(1, bob.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := st.InTenant(TenantID(2)).ResetUserMFA(testAudit, 1, bob.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another tenant's = %v", err)
 	}
-	if _, err := tenant.ResetUserMFA(1, bob.ID); err != nil {
+	// The refusals above record nothing in the store.
+	if n := events(); n != before {
+		t.Fatalf("events after the refusals = %d, want %d", n, before)
+	}
+	if _, err := tenant.ResetUserMFA(testAudit, 1, bob.ID); err != nil {
 		t.Fatal(err)
 	}
 	assertNoMFARows(t, st)
+	// One event names the account; the repeat below changes nothing and
+	// records none (ADR 0104 decision 2).
+	if n := events(); n != before+1 {
+		t.Fatalf("events of the reset = %d, want %d", n, before+1)
+	}
 	var sessions int64
 	if err := st.DB().Model(&ManagementSession{}).Where("user_id = ?", bob.ID).Count(&sessions).Error; err != nil || sessions != 0 {
 		t.Fatalf("sessions after the reset = %d, %v", sessions, err)
 	}
-	if _, err := tenant.ResetUserMFA(1, bob.ID); err != nil {
+	if _, err := tenant.ResetUserMFA(testAudit, 1, bob.ID); err != nil {
 		t.Fatalf("resetting again = %v", err)
+	}
+	if n := events(); n != before+1 {
+		t.Fatalf("events after resetting again = %d, want %d", n, before+1)
 	}
 }
 
@@ -275,7 +295,7 @@ func TestResetUserMFA(t *testing.T) {
 func TestRecoverUserPasswordRemovesTheSecondFactors(t *testing.T) {
 	st := openMFAStore(t)
 	enableTOTP(t, st, 1, time.Now().UTC())
-	if err := st.SetUserPassword("admin", "gpuworks-test-password-2027"); err != nil {
+	if err := st.SetUserPassword(testAudit, "admin", "gpuworks-test-password-2027"); err != nil {
 		t.Fatal(err)
 	}
 	if got := methodsOf(t, st, 1); got != "[totp]" {

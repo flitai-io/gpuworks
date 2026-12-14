@@ -26,14 +26,14 @@ func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
 	}
 	batch := flatAPIFixture(custom, "first")
 	batch.Specs = append(batch.Specs, flatAPIFixture(custom, "second").Specs[0])
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{batch, flatAPIFixture(builtin, "extension")}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{batch, flatAPIFixture(builtin, "extension")}, true); err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
 	deleteTemplate := func(id string, want int) string {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.deleteInferenceTemplate(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/inference-templates?model_id="+url.QueryEscape(id), nil))
+		h.deleteInferenceTemplate(rec, asAdminOn(httptest.NewRequest(http.MethodDelete, "/api/v1/inference-templates?model_id="+url.QueryEscape(id), nil), "/api/v1/inference-templates"))
 		if rec.Code != want {
 			t.Fatalf("delete %q: status=%d want=%d body=%s", id, rec.Code, want, rec.Body.String())
 		}
@@ -78,7 +78,7 @@ func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
 
 	owner := flatAPIFixture("acme/combo", "combo")
 	owner.Specs[0].Components = `[{"name":"rerank","role":"component","model_id":"acme/custom","mount_path":"/models/rerank"}]`
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{owner}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{owner}, false); err != nil {
 		t.Fatal(err)
 	}
 	body = deleteTemplate(custom, http.StatusConflict)
@@ -109,7 +109,7 @@ func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
 			WeightSources: `[{"provider":"huggingface","repo_id":"acme/useronly"}]`, GPUs: `{"vendor":"nvidia"}`,
 		}
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{
 		ModelID: "acme/useronly", Source: "user", Specs: []store.InferenceSpecRow{userSpec("solo"), userSpec("extra")},
 	}}, true); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
 	call := func(modelID, spec string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodDelete, "/api/v1/inference-templates/spec?model_id="+url.QueryEscape(modelID)+"&spec="+url.QueryEscape(spec), nil)
 		rec := httptest.NewRecorder()
-		h.deleteInferenceTemplateSpec(rec, req)
+		h.deleteInferenceTemplateSpec(rec, asAdminOn(req, "/api/v1/inference-templates/spec"))
 		return rec
 	}
 	// validation: missing params
@@ -188,7 +188,7 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 			WeightSources: `[{"provider":"huggingface","repo_id":"acme/base"}]`, GPUs: `{"vendor":"nvidia"}`,
 		}}
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: "acme/base", Source: "user", Specs: userSpecs("tuned")}}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{ModelID: "acme/base", Source: "user", Specs: userSpecs("tuned")}}, true); err != nil {
 		t.Fatal(err)
 	}
 	base, err := st.InferenceModelByModelID("acme/base")
@@ -204,7 +204,7 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: "acme/useronly", Source: "user", Specs: userSpecs("only")}}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{ModelID: "acme/useronly", Source: "user", Specs: userSpecs("only")}}, true); err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
@@ -215,7 +215,7 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/inference-templates/spec?model_id=acme%2Fbase&spec=tuned", nil)
 	rec := httptest.NewRecorder()
-	h.deleteInferenceTemplateSpec(rec, req)
+	h.deleteInferenceTemplateSpec(rec, asAdminOn(req, "/api/v1/inference-templates/spec"))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"INFERENCE_SPEC_DEPLOYMENT_REFERENCE"`) || !strings.Contains(rec.Body.String(), `"spec":"tuned"`) || !strings.Contains(rec.Body.String(), fmt.Sprintf(`"deployment_count":1,"deployments":[{"id":%d,"name":"pinned"}]`, pinner.ID)) {
 		t.Fatalf("in-use status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -224,14 +224,14 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()
-	h.deleteInferenceTemplateSpec(rec, req)
+	h.deleteInferenceTemplateSpec(rec, asAdminOn(req, "/api/v1/inference-templates/spec"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("after deleting deployment status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	// dropping the last spec of a model referenced as a component is refused
 	req = httptest.NewRequest(http.MethodDelete, "/api/v1/inference-templates/spec?model_id=acme%2Fuseronly&spec=only", nil)
 	rec = httptest.NewRecorder()
-	h.deleteInferenceTemplateSpec(rec, req)
+	h.deleteInferenceTemplateSpec(rec, asAdminOn(req, "/api/v1/inference-templates/spec"))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "acme/combo") {
 		t.Fatalf("component reference status=%d body=%s", rec.Code, rec.Body.String())
 	}

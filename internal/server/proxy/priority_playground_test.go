@@ -20,7 +20,7 @@ func TestPlaygroundRequestsRunAtTheClassNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.st.SetModelInferenceConfig(dep.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
+	if _, err := rig.st.SetModelInferenceConfig(testAudit, dep.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
 		t.Fatal(err)
 	}
 	carol := rig.secondTenantServesS(t, dep)
@@ -98,7 +98,7 @@ func (r *priorityRig) secondTenantServesS(t *testing.T, ours *store.Deployment) 
 	if err := r.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := r.st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := r.st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
