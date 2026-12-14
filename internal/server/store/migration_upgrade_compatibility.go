@@ -36,6 +36,9 @@ func repairableLegacyMigration(m migration, recordedName string) bool {
 		// Standalone preview builds used 318 before tenant_state shipped.
 		// Cluster admission still rejects these different marker keys (ADR 0134).
 		return m.Name == "tenant_state" && (recordedName == "shared_model_removal_target" || recordedName == "gpu_physical_function_bdf")
+	case 319:
+		// Standalone GPU previews used 319 before MFA shipped (ADR 0143).
+		return m.Name == "mfa" && recordedName == "gpu_physical_function_bdf"
 	}
 	return false
 }
