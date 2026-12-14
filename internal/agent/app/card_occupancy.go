@@ -33,8 +33,9 @@ import (
 // must restate the last answer rather than send none: none reads as "free",
 // and a card somebody else is using would be offered for a deployment.
 type cardOccupancy struct {
-	mu   sync.Mutex
-	last map[string][]proto.CardProcess
+	maintenance sync.RWMutex // excludes desired-state changes during a PF transition
+	mu          sync.Mutex
+	last        map[string][]proto.CardProcess
 	// freeRounds counts the readings in a row that found a card in last
 	// free again. A card is let go only after occupancyReleaseRounds of
 	// them: somebody's job that starts and stops every minute would

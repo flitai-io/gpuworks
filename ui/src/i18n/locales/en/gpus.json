@@ -5,6 +5,19 @@
     "resourceBreadcrumb": "Resources",
     "physicalCount": "{{count}} physical GPUs"
   },
+  "vf": {
+    "manage": "Manage SR-IOV on Physical GPUs",
+    "whole": "Whole GPU · 96 GiB",
+    "layout": "{{parts}} VFs × {{gib}} GiB",
+    "split": "Split into dGPUs",
+    "restore": "Restore whole GPU",
+    "busy": "Release GPU {{cards}} first",
+    "waiting": "Refreshing devices",
+    "done": "Layout verified. Waiting for the node inventory to refresh.",
+    "splitHelp": "The parent becomes unavailable for scheduling. Select a matching VF profile and an idle VF when deploying. Restore the whole GPU before changing the split.",
+    "restoreHelp": "All VFs on this card will be removed to restore one 96 GiB GPU. Stop the deployments using these VFs first.",
+    "exclusive": "Confirm exclusive control of this card. No other processes, VMs or schedulers may use it."
+  },
   "tab": {
     "physical": "Physical GPUs",
     "dgpu": "dGPU"

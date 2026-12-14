@@ -1,5 +1,14 @@
 package accelerator
 
+import "strings"
+
+// KunlunOAMPoolParent matches both a reported card and a fresh driver row.
+// Changing a pool also requires checking its PCI identity on the host.
+func KunlunOAMPoolParent(vendor, name, arch string, memory int64) bool {
+	return vendor == VendorKunlunxin && strings.EqualFold(name, "P800 OAM") &&
+		strings.EqualFold(arch, "kl3") && memory == 96<<30
+}
+
 // KunlunSDKBinDir is the XRE SDK's CLI directory on the host.
 const KunlunSDKBinDir = "/usr/local/xpu/bin"
 
@@ -66,7 +75,13 @@ func KunlunOAMVFRuntimeSupported(driver string) bool { return driver == RuntimeD
 func KunlunOAMVFPCIIdentity(vendor, device, parentVendor, parentDevice string) bool {
 	v, _ := parseSysfsPCIID(vendor)
 	d, _ := parseSysfsPCIID(device)
-	pv, _ := parseSysfsPCIID(parentVendor)
-	pd, _ := parseSysfsPCIID(parentDevice)
-	return v == 0x1d22 && d == 0x3690 && pv == 0x1d22 && pd == 0x3688
+	return v == 0x1d22 && d == 0x3690 && KunlunOAMPFPCIIdentity(parentVendor, parentDevice)
+}
+
+// KunlunOAMPFPCIIdentity limits changes to the physical function paired
+// with the verified P800 OAM VF. Other Kunlun cards remain read-only.
+func KunlunOAMPFPCIIdentity(vendor, device string) bool {
+	v, _ := parseSysfsPCIID(vendor)
+	d, _ := parseSysfsPCIID(device)
+	return v == 0x1d22 && d == 0x3688
 }

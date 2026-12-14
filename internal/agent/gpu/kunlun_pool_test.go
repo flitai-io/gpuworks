@@ -1,0 +1,121 @@
+package gpu
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+)
+
+func TestKunlunVFPoolTransitions(t *testing.T) {
+	for _, size := range []int{2, 4} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			p, raw := kunlunFixture(t)
+			const pf = "0000:03:00.0"
+			var files map[string]string
+			writes := 0
+			publish := func(n int) {
+				files = map[string]string{pf + "/sriov_numvfs": strconv.Itoa(n), pf + "/sriov_totalvfs": "4"}
+				xml := fmt.Sprintf("<xpu_smi_log><attached_xpus>%d</attached_xpus>", n+1)
+				for i := 0; i <= n; i++ {
+					bdf := fmt.Sprintf("0000:03:00.%d", i)
+					name, mem, dev := "P800 OAM", 98304, "0x3688"
+					if i > 0 {
+						name, mem, dev = "P800 VF", 98304/n, "0x3690"
+						files[pf+"/virtfn"+strconv.Itoa(i-1)+"/uevent"] = "PCI_SLOT_NAME=" + bdf
+						files[bdf+"/physfn/uevent"] = "PCI_SLOT_NAME=" + pf
+						files[bdf+"/physfn/vendor"] = "0x1d22"
+						files[bdf+"/physfn/device"] = "0x3688"
+					}
+					files[bdf+"/vendor"] = "0x1d22"
+					files[bdf+"/device"] = dev
+					files[fmt.Sprintf("%s/kunlun/xpu%d/dev", bdf, i)] = fmt.Sprintf("195:%d", i)
+					xml += fmt.Sprintf(`<xpu><product_name>%s</product_name><product_brand>KUNLUNXIN</product_brand><product_architecture>KL3</product_architecture><uuid>GPU-%d</uuid><minor_number>%d</minor_number><pci><pci_bus_id>%s</pci_bus_id></pci><fb_memory_usage><total>%d MiB</total><used>0 MiB</used></fb_memory_usage><ecc_errors><volatile><dram_uncorrectable>0</dram_uncorrectable></volatile></ecc_errors></xpu>`, name, i, i, bdf, mem)
+				}
+				*raw = xml + "</xpu_smi_log>"
+			}
+			p.readFile = func(path string) ([]byte, error) {
+				v, found := files[strings.TrimPrefix(path, "/sys/bus/pci/devices/")]
+				if !found {
+					return nil, os.ErrNotExist
+				}
+				return []byte(v), nil
+			}
+			p.stat = func(path string) (os.FileInfo, error) {
+				i, err := strconv.Atoi(strings.TrimPrefix(path, "/dev/xpu"))
+				return kunlunDeviceInfo{minor: i, major: 195, mode: os.ModeDevice | os.ModeCharDevice}, err
+			}
+			publish(0)
+			zero := 0
+			req := proto.VFPoolChange{UUID: "GPU-0", BDF: pf, From: &zero, To: &size}
+			busy := ""
+			change := func() error {
+				return p.changePool(t.Context(), req, func(id string) bool { return id == busy }, func(b string, n int) error {
+					if b != pf {
+						t.Fatal(b)
+					}
+					writes++
+					publish(n)
+					return nil
+				})
+			}
+			files[pf+"/device"] = "0x3687"
+			if change() == nil {
+				t.Fatal("unverified PF")
+			}
+			publish(0)
+			busy = "pci:" + pf
+			if !errors.Is(change(), errPoolOccupied) {
+				t.Fatal("busy PF")
+			}
+			busy = ""
+			if err := change(); err != nil {
+				t.Fatal(err)
+			}
+			if change() == nil {
+				t.Fatal("stale request")
+			}
+			req.From, req.To = &size, &zero
+			files["0000:03:00.2/device"] = "0x3688"
+			if change() == nil {
+				t.Fatal("wrong sibling PCI device")
+			}
+			publish(size)
+			busy = "pci:0000:03:00.2"
+			if !errors.Is(change(), errPoolOccupied) {
+				t.Fatal("busy sibling")
+			}
+			busy = ""
+			*raw = strings.Replace(*raw, "<used>0 MiB", "<used>1 MiB", 1)
+			if !errors.Is(change(), errPoolOccupied) {
+				t.Fatal("foreign allocation")
+			}
+			publish(size)
+			delete(files, pf+"/virtfn1/uevent")
+			if change() == nil {
+				t.Fatal("missing VF")
+			}
+			publish(size)
+			if err := change(); err != nil || writes != 2 {
+				t.Fatalf("restore %v writes=%d", err, writes)
+			}
+			req.From, req.To = &zero, &size
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			// A successful write without any new devices is not a successful split.
+			err := p.changePool(ctx, req, func(string) bool { return false }, func(string, int) error {
+				writes++
+				cancel()
+				return nil
+			})
+			if err == nil || writes != 3 {
+				t.Fatal("unverified change must fail without a second write")
+			}
+		})
+	}
+}

@@ -1,7 +1,9 @@
+import { apiErrorText } from "../apiError";
+import { useIsAdmin } from "../components/useIsAdmin";
 import { formatGPUCapacity } from "../gpuMemory";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Badge, Button, Card, Input, Progress,
+  Alert, Badge, Button, Card, Input, Modal, Progress, Radio, message,
   Space, Tabs, Tag, Tooltip, Typography,
 } from "antd";
 import {
@@ -130,7 +132,11 @@ export default function GPUPage() {
           {
             key: "dgpu",
             label: t("tab.dgpu"),
-            children: <DGPUView rows={dgpu.data?.items ?? []} loading={dgpu.loading} error={dgpu.error} onOpen={setDGPUDetail} onEditQuota={(row) => setQuotaDeployment(row.deployment_id)} onRefresh={dgpu.refetch} />,
+            children: <>
+              {(physical.data?.items.some((gpu) => gpu.vf_pool) || dgpu.data?.items.some((row) => row.physical_function_bdf)) &&
+                <Button type="link" onClick={() => setActiveTab("physical")}>{t("vf.manage")}</Button>}
+              <DGPUView rows={dgpu.data?.items ?? []} loading={dgpu.loading} error={dgpu.error} onOpen={setDGPUDetail} onEditQuota={(row) => setQuotaDeployment(row.deployment_id)} onRefresh={dgpu.refetch} />
+            </>,
           },
         ]}
       />
@@ -216,7 +222,9 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
       // backend may be ready on the node, but nothing can be placed on it,
       // and the reason is in the allocation column.
       key: "partition", title: t("column.partitionCapability"), width: 200, ellipsis: false,
-      render: (_, gpu) => <SliceSummary gpu={gpu} />,
+      render: (_, gpu) => gpu.vf_pool
+        ? <VFPoolAction key={`${gpu.uuid}/${gpu.vf_pool.count}`} gpu={gpu} onRefresh={onRefresh} />
+        : <SliceSummary gpu={gpu} />,
     },
     { key: "occupants", title: t("column.occupants"), width: 100, serverSort: true, render: (_, gpu) => gpu.occupants.length || "-" },
     { key: "utilization", title: t("metric.utilization"), width: 100, serverSort: true, render: (_, gpu) => optionalPercent(gpu.load.utilization_pct) },
@@ -363,6 +371,7 @@ function DGPUView({ rows, loading, error, onOpen, onEditQuota, onRefresh }: { ro
 // SliceSummary is the dGPU column of the card list.
 function SliceSummary({ gpu }: { gpu: PhysicalGPU }) {
   const { t } = useTranslation("gpus");
+  if (gpu.physical_function_bdf) return <span>SR-IOV · {formatGPUCapacity(gpu, fmtGiB)}<br />PF {gpu.physical_function_bdf}</span>;
   const slices = gpu.occupants.filter((item) => (item.limit_bytes ?? 0) > 0);
   if (slices.length) {
     const limit = slices.reduce((sum, item) => sum + (item.limit_bytes ?? 0), 0);
@@ -372,7 +381,6 @@ function SliceSummary({ gpu }: { gpu: PhysicalGPU }) {
       </Tooltip>
     );
   }
-  if (gpu.physical_function_bdf) return <span>SR-IOV · {formatGPUCapacity(gpu, fmtGiB)}</span>;
   if (!gpu.schedulable || !gpu.partition_capabilities?.length) return <>-</>;
   return <Space direction="vertical" size={2}>{gpu.partition_capabilities.map((capability) => <PartitionCapability key={capability.backend} capability={capability} compact />)}</Space>;
 }
@@ -385,4 +393,63 @@ function SliceState({ row }: { row: DGPU }) {
   if (row.sleep_level) return <Badge status="default" text={t("state.asleep", { level: row.sleep_level })} />;
   const label = stateLabel(row.state, tc);
   return <Badge status={label.status} text={label.text} />;
+}
+
+// The parent owns the layout. A child can be released by its deployment,
+// never removed independently of its siblings.
+export function VFPoolAction({ gpu, onRefresh }: { gpu: PhysicalGPU; onRefresh: () => void }) {
+  const { t } = useTranslation("gpus");
+  const { t: common } = useTranslation("common");
+  const admin = useIsAdmin();
+  const [target, setTarget] = useState<0 | 2 | 4 | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const pool = gpu.vf_pool;
+  if (!pool || !gpu.pcie_bdf) return null;
+  const restore = pool.count > 0;
+  const action = t(restore ? "vf.restore" : "vf.split");
+  const busy = !!pool.busy?.length;
+  const layout = (n: number) => n ? t("vf.layout", { parts: n, gib: 96 / n }) : t("vf.whole");
+
+  async function apply() {
+    if (!admin || !pool || !gpu.pcie_bdf || target === null || busy || saving || waiting) return;
+    setSaving(true);
+    try {
+      await api.changeVFPool(gpu.node_uuid, {
+        uuid: gpu.uuid, pcie_bdf: gpu.pcie_bdf, from_count: pool.count, count: target,
+      });
+      setWaiting(true);
+      message.success(t("vf.done"));
+    } catch (error) {
+      message.error(apiErrorText(common, error));
+    } finally {
+      setSaving(false);
+      setTarget(null);
+      onRefresh();
+    }
+  }
+
+  return <div onClick={(event) => event.stopPropagation()}>
+    <div>{layout(pool.count)}</div>
+    {admin && <>
+      <Button size="small" disabled={busy || waiting} onClick={() => setTarget(restore ? 0 : 4)}>
+        {waiting ? t("vf.waiting") : action}
+      </Button>
+      {busy && <div><Typography.Text type="secondary">{t("vf.busy", { cards: pool.busy?.join(", ") })}</Typography.Text></div>}
+      <Modal open={target !== null} title={action} okText={action} confirmLoading={saving}
+        okButtonProps={{ disabled: busy, danger: restore }} onOk={apply}
+        closable={!saving} onCancel={() => { if (!saving) setTarget(null); }}>
+        <Space direction="vertical">
+          <Typography.Text strong>{gpu.node_name} · GPU {gpu.index} · PF {gpu.pcie_bdf}</Typography.Text>
+          {restore ? <div>{layout(pool.count)} → {layout(0)}</div> :
+            <Radio.Group value={target} onChange={(event) => setTarget(event.target.value)}>
+              <Radio value={4}>{layout(4)}</Radio>
+              <Radio value={2}>{layout(2)}</Radio>
+            </Radio.Group>}
+          <div>{t(restore ? "vf.restoreHelp" : "vf.splitHelp")}</div>
+          <Typography.Text type="warning">{busy ? t("vf.busy", { cards: pool.busy?.join(", ") }) : t("vf.exclusive")}</Typography.Text>
+        </Space>
+      </Modal>
+    </>}
+  </div>;
 }

@@ -199,6 +199,7 @@ served POST /api/v1/nodes/precheck
 served POST /api/v1/nodes/{uuid}/connection-diagnostics
 served POST /api/v1/nodes/{uuid}/doctor
 served POST /api/v1/nodes/{uuid}/gpus/recheck
+served POST /api/v1/nodes/{uuid}/gpus/vf-pool
 served POST /api/v1/nodes/{uuid}/recovery/probe
 served POST /api/v1/nodes/{uuid}/runtime/restart
 served POST /api/v1/nodes/{uuid}/token/regenerate

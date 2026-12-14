@@ -403,6 +403,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/nodes/{uuid}/doctor":                           routeSession,
 	"POST /api/v1/nodes/{uuid}/evict":                            routeSessionDisplay,
 	"POST /api/v1/nodes/{uuid}/gpus/recheck":                     routeSession,
+	"POST /api/v1/nodes/{uuid}/gpus/vf-pool":                     routeSession,
 	"POST /api/v1/nodes/{uuid}/recovery/probe":                   routeSession,
 	"POST /api/v1/nodes/{uuid}/runtime/restart":                  routeSession,
 	"POST /api/v1/nodes/{uuid}/token/regenerate":                 routeSession,

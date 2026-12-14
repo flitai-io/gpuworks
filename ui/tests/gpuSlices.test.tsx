@@ -50,7 +50,7 @@ const dgpus = fixture("dgpus");
 
 const { MemoryRouter } = await import("react-router-dom");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
-const { default: GPUPage } = await import("../src/pages/GPUPage.tsx");
+const { default: GPUPage, VFPoolAction } = await import("../src/pages/GPUPage.tsx");
 const { DGPUHistory, movingAverage } = await import("../src/pages/gpus/GPUDetailDrawers.tsx");
 const { default: GPUMemoryComposition, memorySegments } = await import("../src/components/GPUMemoryComposition.tsx");
 const userEventModule = await import("@testing-library/user-event");
@@ -347,5 +347,71 @@ test("a slice's history charts hold the selected range as their time axis, a lon
     await waitFor(async () => assert.equal((await options())[0].xAxis[0].max - (await options())[0].xAxis[0].min, 6 * 3_600_000));
   } finally {
     globalThis.fetch = stubbed;
+  }
+});
+
+test("P800 pool actions confirm the exact PF and refuse an occupied sibling", async () => {
+  const saved = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/me")) return Response.json({ role: "admin" });
+    assert.equal(String(input), "/api/v1/nodes/node-a/gpus/vf-pool");
+    requests.push(String(init?.body));
+    return Response.json({ count: 2 });
+  };
+  try {
+    const gpu = { ...gpusPage.items[0], node_uuid: "node-a", uuid: "pf7", pcie_bdf: "0000:a5:00.0" };
+    function show(count: number, busy?: number[]) {
+      render(<I18nextProvider i18n={i18n}><VFPoolAction gpu={{ ...gpu, vf_pool: { count, busy } }} onRefresh={() => {}} /></I18nextProvider>);
+    }
+    for (const [from, to] of [[0, 2], [0, 4], [4, 0], [2, 0]]) {
+      show(from);
+      const name = from ? "Restore whole GPU" : "Split into dGPUs";
+      fireEvent.click(await screen.findByRole("button", { name }));
+      const dialog = within(await screen.findByRole("dialog"));
+      if (to) fireEvent.click(dialog.getByRole("radio", { name: new RegExp(to + " VFs") }));
+      const before = requests.length;
+      fireEvent.click(dialog.getByRole("button", { name }));
+      await waitFor(() => assert.equal(requests.length, before + 1));
+      assert.deepEqual(JSON.parse(requests[before]), { uuid: "pf7", pcie_bdf: "0000:a5:00.0", from_count: from, count: to });
+      cleanup();
+    }
+    show(4, [9]);
+    const button = await screen.findByRole("button", { name: "Restore whole GPU" });
+    assert.equal(button.hasAttribute("disabled"), true);
+    assert.equal(requests.length, 4);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test("P800 pool management opens the physical GPU row from the dGPU tab", async () => {
+  const saved = globalThis.fetch;
+  let admin = true;
+  const parent = {
+    ...gpusPage.items[0], name: "P800 OAM", vendor: "kunlunxin", uuid: "pf7",
+    index: 7, pcie_bdf: "0000:a5:00.0", occupants: [], vf_pool: { count: 0 },
+    memory_total_bytes: 96 * GIB,
+  };
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/auth/me")) return Response.json({ role: admin ? "admin" : "user" });
+    if (String(input).startsWith("/api/v1/gpus?")) return Response.json({ ...gpusPage, items: [parent] });
+    return saved(input, init);
+  };
+  try {
+    renderPage();
+    await screen.findByRole("button", { name: gpus.vf.split });
+    fireEvent.click(screen.getByRole("tab", { name: gpus.tab.dgpu }));
+    fireEvent.click(await screen.findByRole("button", { name: gpus.vf.manage }));
+    fireEvent.click(await screen.findByRole("button", { name: gpus.vf.split }));
+    const dialog = await screen.findByRole("dialog");
+    assert.equal(dialog.textContent?.includes("GPU 7 · PF 0000:a5:00.0"), true);
+    cleanup();
+    admin = false;
+    renderPage();
+    await screen.findByText(gpus.vf.whole);
+    assert.equal(screen.queryByRole("button", { name: gpus.vf.split }) === null, true);
+  } finally {
+    globalThis.fetch = saved;
   }
 });

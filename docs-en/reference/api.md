@@ -484,6 +484,7 @@ A disabled tenant refuses every credential of its accounts and starts no new wor
 | GET | `/api/v1/nodes/{uuid}/health-checks/detail?pcie_bdf=&check=` | The last run of one check on one card (`last`; `last_ran` too when `last` was skipped; `last_problem` when an earlier run found a problem; each run has `status`, `code`, `at`, `duration_ms`, a `probe` command to recheck it, and `evidence`), fetched from the agent over RPC; the agent answers from memory and runs nothing. Concurrent requests for the same cell make one call and its answer is reused for 5 seconds; at most 2 requests per node and 16 in all are in flight, beyond which it answers 429 (with `Retry-After`). Missing card or unknown check: 400 `FIELD_INVALID`; node offline: 409 `NODE_OFFLINE`; agent too old: 409 `CARD_CHECKS_UNSUPPORTED` (neither calls the agent) | JWT |
 | GET | `/api/v1/nodes/{uuid}/health-records` | The node's failure records (a stretch in which a check warned or failed): ongoing ones first, then the newest; filtered by `?pcie_bdf=` (or `uuid=`) and `?check=`, paged with `page`/`page_size` (50 per page by default). Each has `card_ident`, the `card_index`/`card_name`/`pcie_bdf` of a card still on the node (`removed` is true for one that is gone), `check`, `status` (`warn`/`fail`), `code`, `started_at`, `ended_at` (absent while ongoing), `last_seen_at`, `duration_seconds`, `count`, `flapping`, `ongoing`, `first_evidence` and `latest_evidence`; `retention_days` is how long records are kept (30) | JWT |
 | POST | `/api/v1/nodes/{uuid}/gpus/recheck` | Run the runtime check on one card now: `{"pcie_bdf":"0000:3f:00.0"}` (or `uuid`). The answer is recorded on the card like the periodic check's, so its state follows at the next report; returns the runtime check's detail as `health-checks/detail` does (`last.status` is `skip`, with `last.code` saying why, when the card is serving, used outside the platform, the host cannot be asked right now, or another runtime check on the node is in progress, such as this card's re-check with a wider budget after a timeout, whose answer comes with the next report). Errors as above | JWT |
+| POST | `/api/v1/nodes/{uuid}/gpus/vf-pool` | Administrators split or restore an idle P800 OAM. Send the parent `uuid`, `pcie_bdf`, current `from_count` and target `count`. Only transitions between 0 and either 2 or 4 are allowed. Returns the verified `count`. On 409 check occupancy and actual layout first | JWT(admin) |
 | GET | `/api/v1/nodes/{uuid}/replicas` | Instances still running on the node and how eviction handles them: `{"scheduling", "items": [{"instance", "deployment_id", "deployment", "state", "kind"}]}`. `kind` is `pool` (moves to another node), `pinned` (the deployment is pinned only to this node and waits), or `named` (a multi-node or PD rank: a drain starts a replacement on another node first and switches over once it runs, waiting if there is no node to go to; only forced eviction removes it immediately); stopped and failed instances are excluded. While draining, rows may also include `drain_reason` (latest structured scheduling feedback), `drain_reason_at`, `drain_message` (the English message of the latest failed attempt on another node), and `drain_failure` (that attempt's structured failure reason, shaped like an instance's `runtime_failure`; absent for older attempts). These are existing observations, not a new persisted drain state; use the timestamp to distinguish historical feedback. The optional top-level `drain_offline` indicates that the agent is currently disconnected, so retirement and container removal cannot be confirmed; it clears after reconnection. | JWT |
 | POST | `/api/v1/nodes/{uuid}/evict` | Force eviction: immediately remove every replica on the node without waiting for replacements (the replica's leader drains, followed by its followers). Replicas are recreated wherever placement is possible, without counting toward retries; returns `{"evicted": [leader UUID…]}` (202). Returns 409 `NODE_SCHEDULABLE` if the node is still schedulable | JWT |
 | PUT | `/api/v1/nodes/{uuid}/labels` | Replace node labels (key/value; an empty object clears them). Keys must not use the platform-reserved `gpuworks.ai/` namespace or its subdomains | JWT |
@@ -3087,6 +3088,7 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/nodes/{uuid}/fs` | `nodes.read` | platform | member |
 | POST | `/api/v1/nodes/{uuid}/gpus/recheck` | `nodes.operate` | platform | member |
 | PUT | `/api/v1/nodes/{uuid}/gpus/scheduling` | `nodes.operate` | platform | member |
+| POST | `/api/v1/nodes/{uuid}/gpus/vf-pool` | `nodes.access` | platform | administrator |
 | GET | `/api/v1/nodes/{uuid}/health-checks` | `nodes.read` | platform | member |
 | GET | `/api/v1/nodes/{uuid}/health-checks/detail` | `nodes.read` | platform | member |
 | GET | `/api/v1/nodes/{uuid}/health-records` | `nodes.read` | platform | member |
@@ -3384,7 +3386,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 48a0c94b53207706c7017f75767e0bd759b2bcc47956e2c6b81c5e49f04bdabf ### Disabling and enabling a tenant -->
 
-<!-- translation-source-sha256: 8d2134eafaf8cee659bc4a4156bf83032df8f9c3b3ba3aa502af6f8303248899 ## Nodes (Node Connection) -->
+<!-- translation-source-sha256: 5161646df4724a9ff9924b9713d647bdc123d79bdf86a7340c24e5e9a35c7c3f ## Nodes (Node Connection) -->
 
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 
@@ -3556,7 +3558,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 97f596d07a3431a2a65f3f83ccc0ab64ac789db14a30d97e9ed5aeb41cea05f6 ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 4ed852f835b1c01722379fef94e1201b3e1ae5376a3df4d34f46633b151ce7db ## Route Actions -->
+<!-- translation-source-sha256: b59ba232292013c0d0293073e05c94c97a1518470ff0f0aa49529ee54e77d6e6 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

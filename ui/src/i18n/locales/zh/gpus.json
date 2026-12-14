@@ -5,6 +5,19 @@
     "resourceBreadcrumb": "资源",
     "physicalCount": "{{count}} 张物理 GPU"
   },
+  "vf": {
+    "manage": "前往物理 GPU 创建 dGPU 或恢复整卡",
+    "whole": "整卡 · 96 GiB",
+    "layout": "{{parts}} 个 VF × {{gib}} GiB",
+    "split": "创建 dGPU",
+    "restore": "恢复整卡",
+    "busy": "请先释放 GPU {{cards}} 的占用",
+    "waiting": "等待设备刷新",
+    "done": "已核验新布局，等待节点刷新设备列表。",
+    "splitHelp": "创建 VF 后整卡暂停调度。部署时选择同容量的 VF 档位和空闲子卡。更换份数前需先恢复整卡。",
+    "restoreHelp": "将移除该卡的全部 VF，恢复为一张 96 GiB 整卡。请先停止使用这些 VF 的部署。",
+    "exclusive": "请确认该卡由本节点独占，没有其他进程、虚拟机或调度器使用。"
+  },
   "tab": {
     "physical": "物理 GPU",
     "dgpu": "dGPU"

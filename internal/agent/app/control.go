@@ -191,7 +191,9 @@ func (n *NodeRuntime) OnStateSync(ctx context.Context, ds proto.DesiredState) {
 	n.applyStorages(ds.Storages)
 	n.imageWork().replaceCatalog(ds.ImageRefs)
 	if n.engine != nil {
+		n.occupancy.maintenance.RLock()
 		n.engine.SetDesiredFull(ctx, ds.Instances)
+		n.occupancy.maintenance.RUnlock()
 		// After the desired set is known, so a group an instance still
 		// mounts is kept (ADR 0077).
 		n.engine.ReleaseManagedDirGroups(ds.ReleasedDirGroups)
@@ -241,7 +243,9 @@ func (n *NodeRuntime) OnStateUpdate(ctx context.Context, su proto.StateUpdate) b
 		imageRefsChanged = n.imageWork().updateCatalog(su.ImageRefs)
 	}
 	if n.engine != nil {
+		n.occupancy.maintenance.RLock()
 		n.engine.ApplyUpdate(ctx, su.Instances, su.RemovedInstances)
+		n.occupancy.maintenance.RUnlock()
 		n.engine.UpdateObservations(su.Observations)
 		n.engine.ReleaseManagedDirDeployments(su.ReleasedDirDeployments)
 	} else {
@@ -299,6 +303,11 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 	}
 	if handle := n.storageWork().handler(method); handle != nil {
 		return handle(ctx, params)
+	}
+	if n.occupancy.handlesMaintenance(method) {
+		return n.occupancy.changeVFPool(ctx, params, n.prober, n.RuntimeDriverName(), &n.doctorRunning, func() (map[string]bool, bool) {
+			return cardSet(n.cardsInUse())
+		}), nil
 	}
 	switch method {
 	case proto.RPCDebugStart:

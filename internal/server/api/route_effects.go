@@ -181,6 +181,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/nodes/{uuid}/doctor":                           effectRead,
 	"POST /api/v1/nodes/{uuid}/evict":                            effectRecoverable,
 	"POST /api/v1/nodes/{uuid}/gpus/recheck":                     effectRecoverable,
+	"POST /api/v1/nodes/{uuid}/gpus/vf-pool":                     effectIrreversible,
 	"POST /api/v1/nodes/{uuid}/recovery/probe":                   effectRead,
 	"POST /api/v1/nodes/{uuid}/runtime/restart":                  effectIrreversible,
 	"POST /api/v1/nodes/{uuid}/token/regenerate":                 effectIrreversible,

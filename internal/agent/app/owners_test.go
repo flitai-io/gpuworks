@@ -96,6 +96,7 @@ var rpcOwners = map[string]owner{
 	proto.RPCFSStat:     ownPaths,
 
 	proto.RPCNodeCardCheckDetail: ownCards,
+	proto.RPCNodeVFPool:          ownCards,
 	proto.RPCNodeCardRecheck:     ownCards,
 	proto.RPCNodeSetAccelerator:  ownCards,
 	proto.RPCPartitionReprobe:    ownCards,

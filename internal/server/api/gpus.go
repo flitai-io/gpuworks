@@ -179,6 +179,9 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 			allocation := allocations[gpu.Index]
 			item := physicalGPU(node, partitionReports, &gpu, allocation, policy, deployment, metrics)
 			item.SchedulingHold = a.cardHoldMessage(node, gpu)
+			if a.nodeHasCap(node.UUID, proto.CapVFPool) {
+				item.VFPool = vfPool(node, gpu, allocations)
+			}
 			out.physical.Items = append(out.physical.Items, item)
 			accumulateGPUOverview(&out.physical.Overview, &gpu, &item)
 		}
