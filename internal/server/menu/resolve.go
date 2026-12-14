@@ -26,22 +26,22 @@ type AccessFunc func(feature string) Access
 type Menu struct {
 	// Landing is the console path "/" opens.
 	Landing string
-	Groups  []MenuGroup
+	Groups  []Group
 	// chosen is the landing item the administrator chose, kept so
 	// ForViewer can choose again over what a viewer may use.
 	chosen string
 }
 
-// MenuGroup is a group of the effective menu.
-type MenuGroup struct {
+// Group is a group of the effective menu.
+type Group struct {
 	ID       string
 	LabelKey string
 	Label    Text
-	Items    []MenuItem
+	Items    []Item
 }
 
-// MenuItem is an entry of the effective menu.
-type MenuItem struct {
+// Item is an entry of the effective menu.
+type Item struct {
 	ID       string
 	Source   Source
 	LabelKey string
@@ -74,9 +74,9 @@ const SettingsManage = "settings.manage"
 // that ForViewer shows it to whoever may manage the menu (SettingsManage)
 // and to nobody else: menu management stays reachable whatever is stored.
 func Resolve(groups []LaidGroup, landing string, role Role, access AccessFunc) Menu {
-	out := Menu{Groups: []MenuGroup{}}
+	out := Menu{Groups: []Group{}}
 	for _, g := range groups {
-		mg := MenuGroup{ID: g.ID, LabelKey: g.LabelKey, Label: g.Label, Items: []MenuItem{}}
+		mg := Group{ID: g.ID, LabelKey: g.LabelKey, Label: g.Label, Items: []Item{}}
 		for _, it := range g.Items {
 			required := g.Hidden || it.Hidden || !it.shows(role)
 			if required && it.ID != SettingsItem {
@@ -95,7 +95,7 @@ func Resolve(groups []LaidGroup, landing string, role Role, access AccessFunc) M
 			if it.Source == SourceCustom {
 				reads, action, offer = sectionNeeds(it.Target)
 			}
-			mg.Items = append(mg.Items, MenuItem{
+			mg.Items = append(mg.Items, Item{
 				ID: it.ID, Source: it.Source, LabelKey: it.LabelKey, Label: it.Label, Icon: it.Icon,
 				Target: it.Target, Also: it.Also, Locked: locked, Reads: reads, Action: action, Offer: offer, required: required,
 			})
@@ -159,7 +159,7 @@ type Viewer struct {
 // its Offer when it names one, one of its Reads when it names any, a contributed item only when
 // extensions reach v, and the required settings entry only when v may
 // manage the menu.
-func (v Viewer) shows(it MenuItem) bool {
+func (v Viewer) shows(it Item) bool {
 	if it.Source == SourceContributed && !v.Extensions {
 		return false
 	}
@@ -196,9 +196,9 @@ func (m Menu) ForViewer(v Viewer) Menu {
 	if !drops {
 		return m
 	}
-	out := Menu{Groups: make([]MenuGroup, 0, len(m.Groups)), chosen: m.chosen}
+	out := Menu{Groups: make([]Group, 0, len(m.Groups)), chosen: m.chosen}
 	for _, g := range m.Groups {
-		items := make([]MenuItem, 0, len(g.Items))
+		items := make([]Item, 0, len(g.Items))
 		for _, it := range g.Items {
 			if v.shows(it) {
 				items = append(items, it)
