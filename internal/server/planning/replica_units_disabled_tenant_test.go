@@ -26,8 +26,7 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 	nodes := make(map[string]*store.Node, 4)
 	var nodeIDs []uint
 	for _, uuid := range []string{"a", "b", "c", "d"} {
-		node, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid)
-		if err != nil {
+		if _, err := st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
 			t.Fatal(err)
 		}
 		var cards []proto.GPUInfo
@@ -37,7 +36,7 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{GPUs: cards}); err != nil {
 			t.Fatal(err)
 		}
-		node, err = st.NodeWithGPUs(uuid)
+		node, err := st.NodeWithGPUs(uuid)
 		if err != nil {
 			t.Fatal(err)
 		}
