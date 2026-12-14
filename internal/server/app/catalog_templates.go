@@ -178,9 +178,31 @@ func loadTemplateSource(st *store.Store, id uint, includeEnv []string) (template
 	var desired proto.InstanceDesiredState
 	_ = json.Unmarshal([]byte(instance.DesiredStateJSON), &desired)
 	if len(desired.APIContract) > 0 {
-		if err := json.Unmarshal(desired.APIContract, &contract); err != nil {
+		var selected *inferenceapi.Contract
+		if in.TemplateSpec != nil {
+			selected = in.TemplateSpec.API
+		}
+		launched, err := templateexport.LaunchedAPIContract(desired.APIContract, selected)
+		if err != nil {
 			return templateSource{}, err
 		}
+		if launched != nil {
+			contract = *launched
+		}
+		if in.TemplateSpec != nil {
+			in.TemplateSpec.API = launched
+		}
+	}
+	// Keep the separate metrics port reserved by the template. The exported
+	// arguments can reference it even if the instance stored model operations.
+	if spec := in.TemplateSpec; spec != nil && inferenceapi.SeparateMetricsPort(selection.APIContract) {
+		if spec.API == nil {
+			spec.API = &inferenceapi.Contract{}
+		}
+		if spec.API.Metrics == nil {
+			spec.API.Metrics = &inferenceapi.Metrics{}
+		}
+		spec.API.Metrics.Port = inferenceapi.MetricsPortSeparate
 	}
 	return templateSource{input: in, contract: contract, instance: instance}, nil
 }
