@@ -461,6 +461,7 @@ placement:
   该节点的卡：两个节点各出一张卡时，每个 rank 的 `gpu.count` 都是 1。`gpu.nnodes` 是整个实例
   跨的节点数（单机为 1）。约束针对整个实例的档位要一并判断它，例如只能单卡运行的档位写
   `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`，只写 `gpu.count != 1` 拦不住跨节点的多卡。
+- 可选的 `placement.docker_bridge: true` 仅用于单节点 Docker 部署。GPUWorks 使用 Docker 默认网桥，将分配的端口发布到宿主回环地址。容器须监听容器内可达地址（例如 `0.0.0.0`）。同网桥容器可以直接访问服务，须通过专用节点或适当的网络策略隔离。省略时使用原有网络模式。
 - 预声明内建只有两个：`accept(gpu_memory_mib_per_device, variables?, prefer?)` 与
   `reject(reason)`。`gpu_memory_mib_per_device` 是**准入要求**（1..16777216 MiB，
   上限只为防 int64 溢出），不是分配请求。
@@ -625,6 +626,8 @@ api:
 `request_defaults` 在试验场里按页面合并（[ADR 0015](../adr/0015-playground-request-composition.md)）：表单类页面把它固定合并进请求；对话页用它初始化参数面板，面板有的项勾选并填入，其余写进「额外参数」，用户可以改。它不改写直接调用 API 的请求，服务端默认采样写在引擎参数里（vLLM 用 `--override-generation-config`）。
 
 `max_reference_images` 只能用在 `openai.image.edit` 上，声明一次编辑最多接受几张参考图（正整数，缺省为 1；平台不设上限，按引擎实际支持的张数填写）。每张参考图都是 multipart 请求里的一个 `image` 部分，按上传顺序排列；试验场据此允许多选、显示顺序并限制张数。
+
+可选的 `api.chat_continuous_usage_stats` 声明当前规格的聊天端点是否接受 `stream_options.continuous_usage_stats`。试验场按部署保存的规格决定是否逐块请求用量。未声明该字段或更换了镜像时，试验场沿用原有的流式请求选项。
 
 模板创建部署时，若部署所用的模型还没有自己的操作，模板声明的操作（以及模型级
 `input_modalities`）写入该模型，作为它的初始操作；部署页、Playground 及其代理只读模型上的
