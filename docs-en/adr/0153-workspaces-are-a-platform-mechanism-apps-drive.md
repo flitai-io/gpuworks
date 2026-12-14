@@ -35,7 +35,7 @@ Among the platform's building blocks, a resident service's container is recreate
 
 ## Consequences
 
-- Migration 330 creates the workspace tables (`app_workspaces`, its arguments, variables, labels, mounts and ports) and `app_storage_mount_grants`, and adds the `holder` column to `app_job_run_cards`; existing job run claims stay as they are.
+- Migration 331 creates the workspace tables (`app_workspaces`, its arguments, variables, labels, mounts and ports) and `app_storage_mount_grants`, and adds the `holder` column to `app_job_run_cards`; existing job run claims stay as they are.
 - New agent capabilities `apps.workspaces` (the runtime can start a stopped container and publish ports) and `apps.workspaces.snapshots` (it can commit a container); new optional runtime interfaces: start a stopped container, publish under chosen host ports, commit, the writable layer's size and directory, a container's CPU and memory.
 - The image catalog gains the purpose `workspace` and the source `snapshot`, and its "used by" counts workspaces (stopped ones too); an instance with workspaces cannot be deleted (`APP_INSTANCE_HAS_WORKSPACES`), nor a node with workspaces unless with force (`NODE_HAS_WORKSPACES`), after which they fail with `WORKSPACE_NODE_LOST` and stay listed for 7 days.
 - A stop releasing the cards means a later start may not get them; this is deliberate, and the screens and the API treat "start without GPUs" and "wait for cards" as ordinary ways out.
@@ -50,4 +50,4 @@ Among the platform's building blocks, a resident service's container is recreate
 
 <!-- translation-source-sha256: 8a728cd9ee650d6c878440eeb505f4387637881a21318a4e360353e57b7227f9 ## Not Built -->
 
-<!-- translation-source-sha256: 1481d8159ab68d37918a8c2b41d13baed1e61b8d193e7ccae404058b1cd49ed7 ## Consequences -->
+<!-- translation-source-sha256: f5599ac80f55b957b9878a74834b36cfcc9883ba4fb9eb3ca835d600b5c75bdb ## Consequences -->

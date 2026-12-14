@@ -35,7 +35,7 @@
 
 ## 后果
 
-- 迁移 330 建工作空间的表（`app_workspaces`、参数、变量、标签、挂载、端口）与 `app_storage_mount_grants`，给 `app_job_run_cards` 加 `holder` 列；已有的任务执行占卡原样保留。
+- 迁移 331 建工作空间的表（`app_workspaces`、参数、变量、标签、挂载、端口）与 `app_storage_mount_grants`，给 `app_job_run_cards` 加 `holder` 列；已有的任务执行占卡原样保留。
 - agent 新能力 `apps.workspaces`（运行时能启动已停止的容器、能发布端口）与 `apps.workspaces.snapshots`（能提交容器）；运行时新增可选接口：启动已停止的容器、按指定主机端口发布、提交、可写层大小与目录、容器的 CPU 与内存。
 - 镜像目录多一种用途 `workspace` 与来源 `snapshot`，「被谁使用」把工作空间（含停止的）算进去；有工作空间的实例不能删除（`APP_INSTANCE_HAS_WORKSPACES`），有工作空间的节点除非强制否则不能删除（`NODE_HAS_WORKSPACES`），强制删除后它们以 `WORKSPACE_NODE_LOST` 失败并保留 7 天。
 - 停止释放卡意味着再次启动可能拿不到卡；这是有意的取舍，界面与接口都把「不带 GPU 启动」和「等卡」作为正常的出路。

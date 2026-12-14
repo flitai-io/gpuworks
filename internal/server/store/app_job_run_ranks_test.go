@@ -14,7 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// oldJobRunsDB is a database at the shape migration 320 left, holding two
+// oldJobRunsDB is a database at the shape migration 321 left, holding two
 // runs of before ranks: one ended, one running on two cards.
 func oldJobRunsDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -48,14 +48,14 @@ func oldJobRunsDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// Migration 321 gives every run of before ranks one rank 0 on its node with
+// Migration 322 gives every run of before ranks one rank 0 on its node with
 // its own course, every card rank 0's (held ones still held), and the run a
 // master port of 0; it runs again on its own shape without a change.
 func TestAppJobRunRanksMigrationMakesEveryOldRunRankZero(t *testing.T) {
 	db := oldJobRunsDB(t)
 	m := migrationByName(t, "app_job_run_ranks")
-	if m.Version != 321 || LatestMigration() < m.Version {
-		t.Fatalf("app_job_run_ranks is migration %d, want 321 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 322 || LatestMigration() < m.Version {
+		t.Fatalf("app_job_run_ranks is migration %d, want 322 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)

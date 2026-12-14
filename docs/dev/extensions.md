@@ -217,9 +217,10 @@ type LeaderHandover interface {
 
 模块用 `Host.Tenants` 与 `Host.TenantBySlug` 读租户，把自己的账号或设置对应到租户（例如目录连接器按分支把人登录到各自的租户，[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 4）。租户只经核心的接口创建与停用，模块只读，不建也不停用。
 
-- `Tenants(ctx, cursor, limit)` 按 id（创建顺序，默认租户在前）返回一页 `store.TenantDirectoryPage{Tenants, Next}`：每个租户的 id、slug、显示名与创建时间（`store.TenantSummary`），没有它拥有的任何东西。第一页 `cursor` 为 0，之后传上一页的 `Next`；`Next` 为 0 表示已是最后一页。`limit` 为 1 到 500，否则 `store.ErrTenantReadBatch`。租户不删除，id 不复用，所以翻页之间新建的租户不会让其余租户移位或重复。
+- `Tenants(ctx, cursor, limit)` 按 id（创建顺序，默认租户在前）返回一页 `store.TenantDirectoryPage{Tenants, Next}`：每个租户的 id、slug、显示名、创建时间与停用（`store.TenantSummary`；`Disabled` 在租户停用时是 `*store.TenantDisable{Reason, Since}`，启用时为 `nil`），没有它拥有的任何东西。第一页 `cursor` 为 0，之后传上一页的 `Next`；`Next` 为 0 表示已是最后一页。`limit` 为 1 到 500，否则 `store.ErrTenantReadBatch`。租户不删除，id 不复用，所以翻页之间新建的租户不会让其余租户移位或重复。
 - `TenantBySlug(ctx, slug)` 按 slug 返回一个租户；没有这个 slug 时返回 `store.ErrTenantNotFound`，读失败时返回那个错误，两者可以用 `errors.Is` 区分。
 - 两者都是读池上一次带索引的查询（主键范围与 slug 的唯一索引），不要在钩子里调用。
+- 租户停用或启用之后，提交之后在总线主题 `store.TenantStateTopic` 上发一个事件，以租户 id 为键；用 `store.TenantStateChangeOf(ev)` 读出 `{Tenant, State}`（`TenantStateEnabled`、`TenantStateDisabled`），不要解析键与原因。状态没有变化的重复请求不发。和所有总线主题一样，跟不上的订阅者只收到每个租户最新的一个事件，所以把事件当作提示，重读租户。停用租户的拒绝（登录、凭据、新的工作、放置）都在核心里，模块不必、也不能替它判断（[ADR 0100](../adr/0100-account-and-tenant-states.md) 决策 5）。
 
 ## 表与迁移
 
@@ -643,11 +644,11 @@ func TestConformance(t *testing.T) {
 
 - **谁能推**：与 `count_limits` 相同，只有编译模块，在 `Host.DeclarePushedState` 里声明后经 `Host.PushState` 推；`pkg/extapi` 定义表体 `TenantCapacityV1`，只在 `extapi.ModuleTableKinds` 里，插件包既不能要求也不能推送它。
 - **表**：整张表一条：`{max_tenants, refuse}`。`max_tenants` 是 1 到 2^53−1 的整数，数的是全部租户（默认租户在内），`null` 或不给表示这一方不设上限；`refuse` 是超出时给出的通知 `{code, params}`，只能用模块声明的码（否则 `PLUGIN_STATE_NOT_OWNER`）。schema 1 之外的字段由严格解码拒绝；以后的版本只加字段。
-- **合并**：多个所有者取最小的 `max_tenants`（`mergeMin`），带上那一方的 `refuse`，相同时取所有者 id 在前的那一方；不设上限的一方放不松别的一方。没有人设上限时快照为 nil。
+- **合并**：多个所有者取最小的 `max_tenants`（`mergeMin`），带上那一方的 `refuse`，相同时取所有者 id 在前的那一方；不设上限的一方放不松别的一方。生效的表都不设上限时快照为 nil（不限）；没有一方的表生效时（没有模块推过，所有者撤回，或它不再编译进来），快照是核心自己的缺省：只允许默认租户，拒绝码 `TENANT_CAPACITY_NOT_SET`（ADR 0136 决策 11.4 的 2026-12-13 修订）。只数编译进来的模块的表：用一个不再编译进来的模块的 id 装的插件包不继承它留下的表（决策 11.9）。
 - **持久化**：`pstate_tenant_capacity`，每个所有者一行（`max_tenants` 可为 NULL，通知码），通知参数是 `pstate_notice_param` 的行；迁移 317 给已有的库建表。
-- **热路径**：`State.TenantCapacity()` 是一次原子读（`pushstate` 的 `TestHooksDoNotAllocate`），拒绝是预先建好的 `*messages.ProductError`。
+- **热路径**：`State.TenantCapacity()` 是两次原子读（`pushstate` 的 `TestHooksDoNotAllocate`），拒绝是预先建好的 `*messages.ProductError`。这个成员的领导任期读回推送状态之前，它给出预建的 `NotRead` 容量，建租户回 503 `TENANT_CAPACITY_NOT_READ` 并带 `Retry-After: 1`（决策 11.8）。
 - **掉线与覆盖**：容量永不失效。管理员可以删除条目 `max_tenants` 或调高它（`State.Override`，调低或不变被拒），所有者再推并改了容量时覆盖被取代；`gpuworks plugin pstate clear <id> tenant_capacity` 离线清掉整张表。
-- **执行**：`POST /api/v1/tenants` 在建租户的写事务里数租户行，到了容量时回 409，码与参数就是 `refuse`（`store.CreateTenant` 的 `TenantLimit`）；`GET /api/v1/tenants` 的 `actions.can_create` 与 `create_refusal` 由同一个容量算出。它只限制新建租户，调低到已有的租户数之下不动任何已有的租户，读与改名照常。契约测试是 `internal/testenv/extmodule/contract_tenant_capacity_test.go` 的 `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest`。
+- **执行**：`POST /api/v1/tenants` 在建租户的写事务里数租户行，到了容量时回 409，码与参数就是 `refuse`（`store.CreateTenant` 的 `TenantLimit`）；`GET /api/v1/tenants` 的 `actions.can_create` 与 `create_refusal` 由同一个容量算出。它只限制新建租户，调低到已有的租户数之下不动任何已有的租户，读与改名照常。控制台清单的 `tenants_available` 在调用方有 `tenants.manage`、并且现在能建或已有非默认租户时为 `true`，服务端解析的菜单按它带上租户条目，控制台按它提供租户页（决策 11.7）；`tenant_shown` 不看角色，在调用方不在默认租户、现在能建或已有非默认租户时为 `true`，控制台按它在账号菜单显示调用方的租户（决策 11.10）。契约测试是 `internal/testenv/extmodule/contract_tenant_capacity_test.go` 的 `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest` 与 `contract_tenant_capacity_default_test.go` 的 `TestWithoutATenantCapacityOnlyTheDefaultTenantIsAllowed`。
 
 ## 开源代码不做的事
 

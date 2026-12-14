@@ -11,7 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/apps/approw"
 )
 
-// appInstanceV261 is app_instances as migration 319 made it, before the
+// appInstanceV261 is app_instances as migration 320 made it, before the
 // step and probe columns.
 type appInstanceV261 struct {
 	ID         string `gorm:"primaryKey;size:16"`
@@ -45,14 +45,14 @@ func oldAppInstancesDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// Migration 322 adds the step and probe columns with their defaults on
+// Migration 323 adds the step and probe columns with their defaults on
 // every existing instance, keeps what the row held, and runs again without
 // a change.
 func TestAppInstanceProbeMigration(t *testing.T) {
 	db := oldAppInstancesDB(t)
 	m := migrationByName(t, "app_instance_probe")
-	if m.Version != 322 || LatestMigration() < m.Version {
-		t.Fatalf("app_instance_probe is migration %d, want 322 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 323 || LatestMigration() < m.Version {
+		t.Fatalf("app_instance_probe is migration %d, want 323 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	for range 2 {
 		if err := migrateDB(db, []migration{m}); err != nil {

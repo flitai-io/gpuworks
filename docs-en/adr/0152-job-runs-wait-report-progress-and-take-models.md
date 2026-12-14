@@ -40,7 +40,7 @@ In real use, training apps and acceptance suites need several things beyond what
 
 ## Consequences
 
-- Migration 328 (`app_job_run_waits`) adds columns to runs and ranks, and creates `app_job_run_progress_metrics`, `app_job_run_models` and three partial indexes; migration 329 (`model_app_provenance`) adds the origin columns and an index to models. Migration 321 now creates the rank table in the shape it had then (328 adds the new columns), so a new database and an upgraded one agree.
+- Migration 329 (`app_job_run_waits`) adds columns to runs and ranks, and creates `app_job_run_progress_metrics`, `app_job_run_models` and three partial indexes; migration 330 (`model_app_provenance`) adds the origin columns and an index to models. Migration 322 now creates the rank table in the shape it had then (329 adds the new columns), so a new database and an upgraded one agree.
 - New agent capabilities `apps.jobs.endpoint` and `apps.jobs.models`; a node without them cannot run a job that needs an endpoint or a model (`APP_JOB_NODE_INELIGIBLE`, `reason` `agent`).
 - `APP_JOB_GATEWAY_UNSUPPORTED` no longer exists.
 
@@ -54,4 +54,4 @@ In real use, training apps and acceptance suites need several things beyond what
 
 <!-- translation-source-sha256: 6ac2bbd342ab55be4c0be13d2b1eab2926913a765a28275bc90c6d0d2634e523 ## Not built -->
 
-<!-- translation-source-sha256: 9577257863c92d0a8052b105523ae259f3d9d19fedad0b157c116f8c43601320 ## Consequences -->
+<!-- translation-source-sha256: 848705a377d076d0251c11826dfcc9551bb7c0f71ff9a62601f357d154142ea9 ## Consequences -->

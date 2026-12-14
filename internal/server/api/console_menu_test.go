@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/consolemenu"
+	"gpuworks.ai/gpuworks/internal/server/menu"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -397,5 +398,47 @@ func TestConsoleMenuPreview(t *testing.T) {
 	}
 	if rev, _ := rig.st.MenuRevision(); rev != 0 {
 		t.Fatal("a preview stored something")
+	}
+}
+
+// The tenants entry follows the manifest's tenants_available: with another
+// tenant the administrator is offered the page and the menu holds it; on a
+// server with the default tenant only, where no extension sets a tenant
+// capacity (so none can be created), neither the flag nor the entry is
+// sent, though the administrator may take tenants.manage.
+func TestConsoleMenuOffersTenantsOnlyWithTheManifest(t *testing.T) {
+	rig := newMenuRig(t)
+	if code, body := rig.do(rig.admin, http.MethodGet, "/api/v1/console/manifest", ""); code != http.StatusOK || !strings.Contains(body, `"tenants_available":true`) || !strings.Contains(body, `"id":"tenants"`) {
+		t.Fatalf("with another tenant: %d %s", code, body)
+	}
+
+	st, err := store.Open("file:"+t.Name()+"-single?mode=memory&cache=shared", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	signer, admin := roleTestToken(t, st, "admin")
+	h := Router(Deps{Store: st, AuthSigner: signer, Menus: consolemenu.New(st)})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/console/manifest", nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Contains(body, `"tenants_available"`) || !strings.Contains(body, `"tenants.manage"`) {
+		t.Fatalf("default tenant only: %d %s", rec.Code, body)
+	}
+	var out dto.ConsoleManifest
+	if err := json.Unmarshal([]byte(body), &out); err != nil || out.Menu == nil {
+		t.Fatalf("manifest %s: %v", body, err)
+	}
+	if got := strings.Join(menuIDs(*out.Menu), " "); !strings.HasSuffix(got, "admin:api_keys,logs,settings") {
+		t.Fatalf("admin menu without the offer = %s", got)
+	}
+}
+
+// The API's name of the tenants page's offer is the menu's.
+func TestTenantsOfferIsTheMenus(t *testing.T) {
+	if tenantsOffer != menu.OfferTenants {
+		t.Fatalf("tenantsOffer = %q, menu.OfferTenants = %q", tenantsOffer, menu.OfferTenants)
 	}
 }

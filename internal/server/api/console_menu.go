@@ -26,14 +26,20 @@ type ConsoleMenus interface {
 	Contribute(extension string, nav []dto.NavContribution)
 	// Effective is the side menu of a viewer with the account role, narrowed
 	// to the pages the viewer may use: an entry needs a core action may
-	// grants, and extensions' entries need extensions.
-	Effective(role string, may func(action string) bool, extensions bool, access func(feature string) featuregate.Access) (dto.ConsoleMenu, error)
+	// grants and the offer offered grants (the tenants page,
+	// tenantsOffer), and extensions' entries need extensions.
+	Effective(role string, may func(action string) bool, offered func(offer string) bool, extensions bool, access func(feature string) featuregate.Access) (dto.ConsoleMenu, error)
 	Editor() (dto.MenuEditor, error)
 	Preview(req dto.MenuSave, access func(feature string) featuregate.Access) (dto.MenuPreview, error)
 	// Save and Reset return the new editable model and revision.
 	Save(ctx context.Context, req dto.MenuSave, by string) (dto.MenuEditor, int64, error)
 	Reset(ctx context.Context, revision int64, by string) (dto.MenuEditor, int64, error)
 }
+
+// tenantsOffer is the menu's name of the tenants page's offer
+// (menu.OfferTenants, held equal by TestTenantsOfferIsTheMenus): the
+// manifest's tenants_available.
+const tenantsOffer = "tenants"
 
 // menuBodyLimit bounds a save: 160 entries of a few hundred bytes each.
 const menuBodyLimit = 256 << 10
@@ -48,8 +54,9 @@ func (a *apiHandlers) featureAccess(feature string) featuregate.Access {
 // pages the viewer may use: an entry whose page reads with none of the
 // viewer's actions (the manifest's actions) is left out, and so are the
 // extensions' entries for a viewer outside the default tenant, as the
-// manifest's nav is.
-func (a *apiHandlers) viewerMenu(claims auth.Claims, signedIn bool, actions []string) (*dto.ConsoleMenu, error) {
+// manifest's nav is, and the tenants page unless the manifest offers it
+// (tenantsAvailable).
+func (a *apiHandlers) viewerMenu(claims auth.Claims, signedIn bool, actions []string, tenantsAvailable bool) (*dto.ConsoleMenu, error) {
 	if a.d.Menus == nil {
 		return nil, nil
 	}
@@ -58,7 +65,8 @@ func (a *apiHandlers) viewerMenu(claims auth.Claims, signedIn bool, actions []st
 		offered[name] = struct{}{}
 	}
 	may := func(action string) bool { _, ok := offered[action]; return ok }
-	m, err := a.d.Menus.Effective(claims.Role, may, signedIn && claims.InDefaultTenant(), a.featureAccess)
+	offers := func(offer string) bool { return offer == tenantsOffer && tenantsAvailable }
+	m, err := a.d.Menus.Effective(claims.Role, may, offers, signedIn && claims.InDefaultTenant(), a.featureAccess)
 	if err != nil {
 		return nil, err
 	}

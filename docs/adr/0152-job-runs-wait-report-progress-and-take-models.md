@@ -40,6 +40,6 @@
 
 ## 后果
 
-- 迁移 328（`app_job_run_waits`）给执行、rank 加列，新建 `app_job_run_progress_metrics`、`app_job_run_models` 与三个部分索引；迁移 329（`model_app_provenance`）给模型加来源列与索引。迁移 321 改为创建它当时的 rank 表形状（新列由 328 加），新库与升级的库一致。
+- 迁移 329（`app_job_run_waits`）给执行、rank 加列，新建 `app_job_run_progress_metrics`、`app_job_run_models` 与三个部分索引；迁移 330（`model_app_provenance`）给模型加来源列与索引。迁移 322 改为创建它当时的 rank 表形状（新列由 329 加），新库与升级的库一致。
 - agent 新能力 `apps.jobs.endpoint`、`apps.jobs.models`；不支持的节点不能运行要端点或模型的任务（`APP_JOB_NODE_INELIGIBLE`，`reason` `agent`）。
 - `APP_JOB_GATEWAY_UNSUPPORTED` 不再存在。

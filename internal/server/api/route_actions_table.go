@@ -82,10 +82,12 @@ var coreRouteActions = map[string]auth.Action{
 	"PUT /api/v1/apps/*":                                            auth.ActionAppsManage,
 
 	// Tenants (ADR 0136 decision 11).
-	"GET /api/v1/tenants":        auth.ActionTenantsManage,
-	"POST /api/v1/tenants":       auth.ActionTenantsManage,
-	"GET /api/v1/tenants/{id}":   auth.ActionTenantsManage,
-	"PATCH /api/v1/tenants/{id}": auth.ActionTenantsManage,
+	"GET /api/v1/tenants":               auth.ActionTenantsManage,
+	"POST /api/v1/tenants":              auth.ActionTenantsManage,
+	"GET /api/v1/tenants/{id}":          auth.ActionTenantsManage,
+	"PATCH /api/v1/tenants/{id}":        auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/disable": auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/enable":  auth.ActionTenantsManage,
 
 	// Users.
 	"GET /api/v1/users":                                 auth.ActionUsersRead,
@@ -295,6 +297,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/inference-templates/index":               auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/organizations":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/chips":               auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/chips/resolve":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/my-chips":            auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/schema":              auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/summary":             auth.ActionTemplatesRead,

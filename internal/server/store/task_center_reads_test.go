@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-// ---- migration 323 ----
+// ---- migration 324 ----
 
 // tcIndexColumns is the columns of an index, in order.
 func tcIndexColumns(t *testing.T, db *gorm.DB, index string) []string {
@@ -68,8 +68,8 @@ func tcMarkers(t *testing.T, db *gorm.DB, version int) (n int64) {
 
 func TestMigration263AddsTheTaskCenterIndexes(t *testing.T) {
 	m := migrationByName(t, "task_center_indexes")
-	if m.Version != 323 || LatestMigration() < m.Version {
-		t.Fatalf("task_center_indexes is migration %d, want 323 at or before the head (%d)", m.Version, LatestMigration())
+	if m.Version != 324 || LatestMigration() < m.Version {
+		t.Fatalf("task_center_indexes is migration %d, want 324 at or before the head (%d)", m.Version, LatestMigration())
 	}
 	db := tcPreTaskCenterDB(t)
 	if err := migrateDB(db, []migration{m}); err != nil {
@@ -84,11 +84,11 @@ func TestMigration263AddsTheTaskCenterIndexes(t *testing.T) {
 			t.Errorf("%s is on %q (%v), want %s", ix.index, onTable, err, ix.table)
 		}
 	}
-	if n := tcMarkers(t, db, 323); n != 1 {
+	if n := tcMarkers(t, db, 324); n != 1 {
 		t.Fatalf("markers = %d", n)
 	}
 	var marker SchemaMigration
-	if err := db.Where("version = ?", 323).First(&marker).Error; err != nil || marker.Name != "task_center_indexes" {
+	if err := db.Where("version = ?", 324).First(&marker).Error; err != nil || marker.Name != "task_center_indexes" {
 		t.Fatalf("marker = %+v %v", marker, err)
 	}
 }
@@ -118,7 +118,7 @@ func TestMigration263IsIdempotent(t *testing.T) {
 	if !reflect.DeepEqual(before, after) {
 		t.Errorf("the schema changed on a repeat:\n%v\n%v", before, after)
 	}
-	if n := tcMarkers(t, db, 323); n != 1 {
+	if n := tcMarkers(t, db, 324); n != 1 {
 		t.Errorf("markers = %d, want 1", n)
 	}
 }
@@ -137,7 +137,7 @@ func TestMigration263SkipsTablesThatAreNotThere(t *testing.T) {
 			t.Errorf("the migration made %s", ix.table)
 		}
 	}
-	if n := tcMarkers(t, db, 323); n != 1 {
+	if n := tcMarkers(t, db, 324); n != 1 {
 		t.Errorf("markers = %d", n)
 	}
 
@@ -179,7 +179,7 @@ func TestMigration263RollsBackItsIndexesAndMarker(t *testing.T) {
 			t.Errorf("%s survived the rollback: %v", ix.index, got)
 		}
 	}
-	if n := tcMarkers(t, db, 323); n != 0 {
+	if n := tcMarkers(t, db, 324); n != 0 {
 		t.Fatalf("markers = %d, want 0", n)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {

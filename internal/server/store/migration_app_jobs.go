@@ -8,7 +8,7 @@ import (
 
 // addAppJobRuns creates app_job_runs, the runs of apps' jobs, with their
 // parameters and cards, in the shape they had before runs had ranks
-// (appJobRunV260, appJobRunCardV260; migration 321 brings them to today's).
+// (appJobRunV260, appJobRunCardV260; migration 322 brings them to today's).
 // All three are new, so nothing is backfilled. A card is held by one run at
 // a time: a partial unique index, created explicitly so the schema does not
 // depend on how the ORM renders one; it also serves the ledger's read of a
@@ -20,7 +20,7 @@ func addAppJobRuns(db *gorm.DB) error {
 	return db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_app_job_run_cards_held ON app_job_run_cards(node_id, gpu_index) WHERE held`).Error
 }
 
-// appJobRunV260 is app_job_runs as migration 320 created it.
+// appJobRunV260 is app_job_runs as migration 321 created it.
 type appJobRunV260 struct {
 	ID            string `gorm:"primaryKey;size:24;index:idx_app_job_runs_instance,priority:3;index:idx_app_job_runs_node,priority:2"`
 	InstanceID    string `gorm:"size:16;not null;index:idx_app_job_runs_instance,priority:1"`
@@ -42,7 +42,7 @@ type appJobRunV260 struct {
 
 func (appJobRunV260) TableName() string { return "app_job_runs" }
 
-// appJobRunCardV260 is app_job_run_cards as migration 320 created it: one
+// appJobRunCardV260 is app_job_run_cards as migration 321 created it: one
 // node per run, so a card was named by its run and index alone.
 type appJobRunCardV260 struct {
 	RunID    string `gorm:"primaryKey;size:24"`
@@ -54,7 +54,7 @@ type appJobRunCardV260 struct {
 
 func (appJobRunCardV260) TableName() string { return "app_job_run_cards" }
 
-// appJobRunCardV261 is app_job_run_cards as migration 321 rebuilds it,
+// appJobRunCardV261 is app_job_run_cards as migration 322 rebuilds it,
 // under a name of its own until the old table is gone: the rank joins the
 // primary key, since two ranks of one run hold cards of the same index on
 // their own nodes.
@@ -69,8 +69,8 @@ type appJobRunCardV261 struct {
 
 func (appJobRunCardV261) TableName() string { return "app_job_run_cards_v261" }
 
-// appJobRunRankV261 is app_job_run_ranks as migration 321 created it;
-// migration 328 adds the wait, endpoint and progress columns.
+// appJobRunRankV261 is app_job_run_ranks as migration 322 created it;
+// migration 329 adds the wait, endpoint and progress columns.
 type appJobRunRankV261 struct {
 	RunID      string `gorm:"primaryKey;size:24;index:idx_app_job_run_ranks_node,priority:2"`
 	NodeRank   int    `gorm:"column:node_rank;primaryKey;autoIncrement:false"`

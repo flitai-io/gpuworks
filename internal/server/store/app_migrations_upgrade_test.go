@@ -16,7 +16,7 @@ import (
 var appMigrations = []struct {
 	version int
 	name    string
-}{{319, "apps"}, {320, "app_job_runs"}, {321, "app_job_run_ranks"}, {322, "app_instance_probe"}, {327, "app_versions"}, {330, "app_workspaces"}}
+}{{320, "apps"}, {321, "app_job_runs"}, {322, "app_job_run_ranks"}, {323, "app_instance_probe"}, {328, "app_versions"}, {331, "app_workspaces"}}
 
 // The app migrations follow every migration master shipped before them
 // (the highest is pushed_state_tenant_capacity, 317), in their own order,

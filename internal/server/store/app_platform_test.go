@@ -33,7 +33,7 @@ services:
       calls: true
 `
 
-// oldAppsDB is a database at the shape migration 322 left, holding apps
+// oldAppsDB is a database at the shape migration 323 left, holding apps
 // installed under the trusted switch: a trusted one, an untrusted one, and
 // a trusted one whose file no longer parses.
 func oldAppsDB(t *testing.T) *gorm.DB {
@@ -41,7 +41,7 @@ func oldAppsDB(t *testing.T) *gorm.DB {
 	db := appsDB(t)
 	var through []migration
 	for _, m := range migrations {
-		if m.Version >= 319 && m.Version <= 322 {
+		if m.Version >= 320 && m.Version <= 323 {
 			through = append(through, m)
 		}
 	}
@@ -70,14 +70,14 @@ func appGrantsOf(t *testing.T, db *gorm.DB) map[string][]string {
 	return got
 }
 
-// Migration 324 turns the trusted switch into grants: an app keeps every
+// Migration 325 turns the trusted switch into grants: an app keeps every
 // risky capability its file declares, console_origin only when it was
 // trusted; a file that no longer parses keeps console_origin when trusted.
 // The trusted column is dropped. It runs again without a change.
 func TestAppGrantsMigrationKeepsWhatAdministratorsAllowed(t *testing.T) {
 	db := oldAppsDB(t)
 	m := migrationByName(t, "app_grants")
-	if m.Version != 324 {
+	if m.Version != 325 {
 		t.Fatalf("app_grants is migration %d", m.Version)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
@@ -134,7 +134,7 @@ func TestAppGrantsMigrationRollsBack(t *testing.T) {
 	}
 }
 
-// Migrations 325 and 326: an existing run reads as created through the
+// Migrations 326 and 327: an existing run reads as created through the
 // console, by no known account, in no group; the group index and the
 // result tables exist; both run again without a change, and roll back
 // with their marker.
@@ -144,7 +144,7 @@ func TestJobRunOriginAndResultsMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin, results := migrationByName(t, "app_job_run_origin"), migrationByName(t, "app_job_run_results")
-	if origin.Version != 325 || results.Version != 326 {
+	if origin.Version != 326 || results.Version != 327 {
 		t.Fatalf("versions %d %d", origin.Version, results.Version)
 	}
 	failing := origin

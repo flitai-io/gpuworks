@@ -20,7 +20,7 @@ Facts in the code that shape the decision:
 
 3. **Writes go through the console's own entries, with no validation of their own.** Creating a deployment calls `deployment.Service.CreateFor`, and the request body is the console's create request (`dto.DeployRequest`, an unknown key answers 400); stopping, starting and deleting, and creating and canceling a benchmark, call the console's handlers in process, through the same set of rules, sharing the memory of server-side benchmark executions. The handling is in `internal/server/appplatform` (authentication, members, rate limit, scope, audit) and `AppInference` in `internal/server/api` (the adapter to the console's entries); once the API's handler is built, `app` hands it to the platform API (`SetInference`). The administrators' routes and their answers are unchanged.
 
-4. **The origin is recorded in typed columns, written in the same insert.** Migration 331 adds `app_instance_id` (indexed) and `app_created_by` to `deployments`, and `app_instance_id` (indexed; the account acted for goes into the existing `created_by`) to `benchmark_runs`. A deployment gets it from `CreateFor`'s `Origin` in the same row, a benchmark from the request context in the console's create handler (a context value, which a client cannot set). An instance sees only its own: another instance's, or one that does not exist, answers 404 `APP_DEPLOYMENT_NOT_FOUND`, `APP_BENCHMARK_NOT_FOUND`. On behalf of whom works as for job runs (`X-GPUWorks-On-Behalf-Of`, ADR 0149 decision 7).
+4. **The origin is recorded in typed columns, written in the same insert.** Migration 332 adds `app_instance_id` (indexed) and `app_created_by` to `deployments`, and `app_instance_id` (indexed; the account acted for goes into the existing `created_by`) to `benchmark_runs`. A deployment gets it from `CreateFor`'s `Origin` in the same row, a benchmark from the request context in the console's create handler (a context value, which a client cannot set). An instance sees only its own: another instance's, or one that does not exist, answers 404 `APP_DEPLOYMENT_NOT_FOUND`, `APP_BENCHMARK_NOT_FOUND`. On behalf of whom works as for job runs (`X-GPUWorks-On-Behalf-Of`, ADR 0149 decision 7).
 
 5. **The defaults match the console's "Deploy this model".** A request that names no node uses automatic placement (`placement_mode: auto`); an omitted name is `<instance name>-m<model ID>-<6 hex digits>`, an omitted served name equals the name; the engine, image, template and replicas are filled in by `CreateFor` by the console's rules. The answer is a small, stable object: the state is the deployment list's state, `ready` is running with at least one replica ready, `gateway_model` is the model name to call it with through the gateway (the served name), `console_path` is the console's page.
 
@@ -70,7 +70,7 @@ These larger proposals are left for later; each needs its own design first and n
 
 <!-- translation-source-sha256: 7fe59b728a4e4b405d28a86f0b62409e3483ab8306a918e36ff628f909be70b8 ## Context -->
 
-<!-- translation-source-sha256: eb7ee496b04cd67424610fdfc249083962544850b3fdbe7e91fd4b3df1fe238a ## Decision -->
+<!-- translation-source-sha256: e71eaa22039190e859064b13a886348af4536d9fd7396e6de632c886ed1eab68 ## Decision -->
 
 <!-- translation-source-sha256: 5459d899231e70dc4daa5c922807460e9211ccbe627a5564d261d1e3b3001142 ## Not Built -->
 

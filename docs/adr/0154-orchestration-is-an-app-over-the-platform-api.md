@@ -20,7 +20,7 @@
 
 3. **写入走控制台自己的入口，不另写校验。** 创建部署调用 `deployment.Service.CreateFor`，请求体就是控制台的创建请求（`dto.DeployRequest`，不认识的键 400）；停止、启动、删除、压测的创建与取消在进程内调用控制台的处理函数，经同一组规则，并共享服务端压测执行的内存。处理在 `internal/server/appplatform`（鉴权、成员、限速、作用域、审计）与 `internal/server/api` 的 `AppInference`（到控制台入口的适配）；`app` 在 API 的处理器建好后把它交给平台 API（`SetInference`）。管理员的路由与它们的回答都不变。
 
-4. **来源记在带类型的列上，写在同一次插入里。** 迁移 331 给 `deployments` 加 `app_instance_id`（索引）与 `app_created_by`，给 `benchmark_runs` 加 `app_instance_id`（索引；代表的账号记在已有的 `created_by`）。部署由 `CreateFor` 的 `Origin` 写进同一行，压测由控制台的创建处理函数从请求上下文读出（上下文值，客户端设不了）。实例只看得见自己的：别的实例的或不存在的回 404 `APP_DEPLOYMENT_NOT_FOUND`、`APP_BENCHMARK_NOT_FOUND`。代表谁与任务执行相同（`X-GPUWorks-On-Behalf-Of`，ADR 0149 第 7 条）。
+4. **来源记在带类型的列上，写在同一次插入里。** 迁移 332 给 `deployments` 加 `app_instance_id`（索引）与 `app_created_by`，给 `benchmark_runs` 加 `app_instance_id`（索引；代表的账号记在已有的 `created_by`）。部署由 `CreateFor` 的 `Origin` 写进同一行，压测由控制台的创建处理函数从请求上下文读出（上下文值，客户端设不了）。实例只看得见自己的：别的实例的或不存在的回 404 `APP_DEPLOYMENT_NOT_FOUND`、`APP_BENCHMARK_NOT_FOUND`。代表谁与任务执行相同（`X-GPUWorks-On-Behalf-Of`，ADR 0149 第 7 条）。
 
 5. **默认值与控制台「部署这个模型」一致。** 请求不指名节点时按自动放置（`placement_mode: auto`）；名称省略时为 `<实例名>-m<模型 ID>-<6 位十六进制>`，服务名省略时等于名称；引擎、镜像、模板、副本由 `CreateFor` 按控制台的规则补。回答是一个精简、稳定的对象：状态取部署列表的状态，`ready` 为运行中且至少一个副本就绪，`gateway_model` 是经网关调用它的模型名（服务名），`console_path` 是控制台的页面。
 

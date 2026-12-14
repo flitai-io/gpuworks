@@ -217,9 +217,10 @@ A module that needs to recognize "the same machine, the same cards" (an inventor
 
 A module reads the tenants with `Host.Tenants` and `Host.TenantBySlug`, to map its own accounts or settings to tenants (a directory connector signing each branch's people into their own tenant, for example, [ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 4). Tenants are created and disabled only through the core's routes; a module only reads them.
 
-- `Tenants(ctx, cursor, limit)` returns one page `store.TenantDirectoryPage{Tenants, Next}` by id (creation order, the default tenant first): each tenant's id, slug, display name and creation time (`store.TenantSummary`), nothing it owns. `cursor` is 0 for the first page and the previous page's `Next` after that; a `Next` of 0 means the last page. `limit` is 1 to 500, else `store.ErrTenantReadBatch`. Tenants are never deleted and ids are never reused, so a tenant created between pages neither shifts nor repeats the rest.
+- `Tenants(ctx, cursor, limit)` returns one page `store.TenantDirectoryPage{Tenants, Next}` by id (creation order, the default tenant first): each tenant's id, slug, display name, creation time and disable (`store.TenantSummary`; `Disabled` is `*store.TenantDisable{Reason, Since}` while the tenant is disabled and `nil` while it is enabled), nothing it owns. `cursor` is 0 for the first page and the previous page's `Next` after that; a `Next` of 0 means the last page. `limit` is 1 to 500, else `store.ErrTenantReadBatch`. Tenants are never deleted and ids are never reused, so a tenant created between pages neither shifts nor repeats the rest.
 - `TenantBySlug(ctx, slug)` returns one tenant by its slug; `store.ErrTenantNotFound` when there is none, and the read's own error when the read fails, which `errors.Is` tells apart.
 - Each is one indexed query on the read pool (the primary-key range and the slug's unique index); never call them from inside a hook.
+- After a tenant is disabled or enabled, an event is published on the bus topic `store.TenantStateTopic` once the write commits, keyed by the tenant id; read it with `store.TenantStateChangeOf(ev)` into `{Tenant, State}` (`TenantStateEnabled`, `TenantStateDisabled`) and do not parse the key or the reason. A repeated request that changes no state publishes nothing. As on every bus topic, a subscriber that falls behind gets only each tenant's latest event, so take an event as a hint and read the tenant again. Every refusal of a disabled tenant (sign-in, credentials, new work, placement) is in the core; a module need not, and cannot, judge it in its stead ([ADR 0100](../adr/0100-account-and-tenant-states.md) decision 5).
 
 ## Tables and migrations
 
@@ -643,11 +644,11 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 - **Who pushes it**: as with `count_limits`, only compiled modules, through `Host.PushState` after declaring the kind in `Host.DeclarePushedState`; `pkg/extapi` defines its body `TenantCapacityV1` and lists it only in `extapi.ModuleTableKinds`, so a plugin package can neither ask for nor push it.
 - **Table**: one entry for the whole table: `{max_tenants, refuse}`. `max_tenants` is an integer from 1 to 2^53−1 and counts every tenant (the default tenant included); `null` or absent means this owner sets no capacity. `refuse` is the notice `{code, params}` given past it, using only codes the module declares (otherwise `PLUGIN_STATE_NOT_OWNER`). A field outside schema 1 is refused by the strict decoder; later versions only add fields.
-- **Merge**: across owners the lowest `max_tenants` wins (`mergeMin`) with that owner's `refuse`, the owner first by id on a tie; an owner that sets no capacity loosens no other's. With no capacity set the snapshot is nil.
+- **Merge**: across owners the lowest `max_tenants` wins (`mergeMin`) with that owner's `refuse`, the owner first by id on a tie; an owner that sets no capacity loosens no other's. When the tables in force set no capacity the snapshot is nil (no limit); while no owner's table is in force (no module has pushed, the owner withdrew, or it is no longer compiled in), the snapshot is the core's own default: only the default tenant, refused with `TENANT_CAPACITY_NOT_SET` (ADR 0136 decision 11.4 as amended on 2026-12-13). Only compiled-in modules' tables count: a plugin package installed under the id of a module no longer compiled in does not inherit the table it left (decision 11.9).
 - **Persistence**: `pstate_tenant_capacity`, one row per owner (`max_tenants`, which may be NULL, and the notice code), with the notice parameters as rows of `pstate_notice_param`; migration 317 creates the table on existing databases.
-- **Hot path**: `State.TenantCapacity()` is one atomic load (`pushstate`'s `TestHooksDoNotAllocate`), and the refusal is a pre-built `*messages.ProductError`.
+- **Hot path**: `State.TenantCapacity()` is two atomic loads (`pushstate`'s `TestHooksDoNotAllocate`), and the refusal is a pre-built `*messages.ProductError`. Until this member's leadership term has read pushed state back it gives the pre-built `NotRead` capacity, and creating a tenant answers 503 `TENANT_CAPACITY_NOT_READ` with `Retry-After: 1` (decision 11.8).
 - **Down and overrides**: the capacity never lapses. An administrator may delete the entry `max_tenants` or raise it (`State.Override`; lowering or keeping the value is refused), and the owner's push that changes the capacity supersedes the override; `gpuworks plugin pstate clear <id> tenant_capacity` clears the whole table offline.
-- **Enforcement**: `POST /api/v1/tenants` counts the tenant rows in the transaction that creates the tenant and answers 409 at the capacity, with `refuse` as the code and parameters (the `TenantLimit` of `store.CreateTenant`); the `actions.can_create` and `create_refusal` of `GET /api/v1/tenants` come from the same capacity. It limits only the creation of tenants: lowering it below the tenants that exist changes none of them, and they are read and renamed as before. The contract test is `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest` in `internal/testenv/extmodule/contract_tenant_capacity_test.go`.
+- **Enforcement**: `POST /api/v1/tenants` counts the tenant rows in the transaction that creates the tenant and answers 409 at the capacity, with `refuse` as the code and parameters (the `TenantLimit` of `store.CreateTenant`); the `actions.can_create` and `create_refusal` of `GET /api/v1/tenants` come from the same capacity. It limits only the creation of tenants: lowering it below the tenants that exist changes none of them, and they are read and renamed as before. The console manifest's `tenants_available` is `true` when the caller has `tenants.manage` and a tenant can be created now or a non-default one exists, and the server-resolved menu carries the tenants entry by it and the console offers the tenants page by it (decision 11.7); `tenant_shown`, whatever the role, is `true` when the caller is outside the default tenant, a tenant can be created now or a non-default one exists, and the console shows the caller's tenant in the account menu by it (decision 11.10). The contract tests are `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest` in `internal/testenv/extmodule/contract_tenant_capacity_test.go` and `TestWithoutATenantCapacityOnlyTheDefaultTenantIsAllowed` in `contract_tenant_capacity_default_test.go`.
 
 ## What the open-source code does not do
 
@@ -675,7 +676,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
 
-<!-- translation-source-sha256: 475c684dd293d7f96e9877e07df0066e316974f8c77bf495737c46cf2e201536 ## Tenants -->
+<!-- translation-source-sha256: 4253e8702e9eaeeae135db818a6eb483298d5691bc86c96eb2057989dfbacfee ## Tenants -->
 
 <!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->
 
@@ -729,6 +730,6 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: 6f958fd3176422bc648f064b01f409b354b8e8f04d6ad85228f58fbfb5209fa7 ### Count limits -->
 
-<!-- translation-source-sha256: d8e429fadcaeea395768b80475bb10e3c6dc54048cd2decbe71991175f4dd4c4 ### Tenant capacity -->
+<!-- translation-source-sha256: b01bf9fe9be44209f5a9ef0d5d1b60bdea294a2727a09f530ff6e6119a48ae97 ### Tenant capacity -->
 
 <!-- translation-source-sha256: 3a9a24030110d056398b971f646b463c808967a03ef33c0b91a8c948e97d89ed ## What the open-source code does not do -->

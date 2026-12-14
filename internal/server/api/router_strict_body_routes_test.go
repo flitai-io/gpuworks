@@ -149,4 +149,5 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"PATCH /api/v1/apps/*":                                          {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
 	"POST /api/v1/apps/*":                                           {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
 	"PUT /api/v1/apps/*":                                            {405, "METHOD_NOT_ALLOWED", reasonAppAPI},
+	"POST /api/v1/tenants/{id}/enable":                              {200, "", reasonNoBody},
 }

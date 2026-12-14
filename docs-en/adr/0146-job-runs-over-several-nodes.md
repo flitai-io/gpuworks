@@ -10,7 +10,7 @@ Jobs such as a collective communication test must run once over several nodes at
 
 1. **The format.** A job declares how many nodes it may span with `x-gpuworks.job.nodes: {min, max}` (`max` at most 64; absent: one node), and with `max` above 1 it must say `network: host`. Such a job may reference the rank variables `NNODES`, `NODE_RANK`, `NODE_ADDR`, `MASTER_ADDR`, `MASTER_PORT`, the names multi-node inference launches use, under the platform variables' rules: a default everywhere, the same across the file, `NNODES` defaulting to `1` and `NODE_RANK` to `0`, so plain `docker compose run` is a one-node run (see [the app format](../reference/app-format.md#多节点任务)). Only the platform runs a job over several nodes.
 
-2. **Ranks are rows of the job run.** Each node of a run is a row of `app_job_run_ranks(run_id, node_rank, node_id, state, exit_code, code, message, started_at, finished_at, updated_at)`, rank 0 the master; `node_rank` joins the primary key of `app_job_run_cards` (two ranks may hold the same card index on their own nodes). The run row keeps `node_id` and `gpu_count` as rank 0's facts (`gpu_count` is also every rank's card count), so the old wire fields mean what they did for a single-node run, and `ranks` is added. Migration 321 turns every existing run into its rank 0 and its cards into rank 0's (rebuilding the cards table for the new key). A node holds at most one rank of a run, so a node's report finds its rank by run and node, and the status wire is unchanged.
+2. **Ranks are rows of the job run.** Each node of a run is a row of `app_job_run_ranks(run_id, node_rank, node_id, state, exit_code, code, message, started_at, finished_at, updated_at)`, rank 0 the master; `node_rank` joins the primary key of `app_job_run_cards` (two ranks may hold the same card index on their own nodes). The run row keeps `node_id` and `gpu_count` as rank 0's facts (`gpu_count` is also every rank's card count), so the old wire fields mean what they did for a single-node run, and `ranks` is added. Migration 322 turns every existing run into its rank 0 and its cards into rank 0's (rebuilding the cards table for the new key). A node holds at most one rank of a run, so a node's report finds its rank by run and node, and the status wire is unchanged.
 
 3. **The cards are claimed together, in one transaction.** The write transaction that creates the run reads each rank's node's cards, instances and held cards, and rolls back entirely when any card is not idle (`*approw.CardClaimError` names the rank); the partial unique index is ADR 0145's. Every rank holds as many cards. The master port on rank 0's node comes from the apps' port range, picked under the lock instance ports are given out under, and is the run row's `master_port`; the partial unique index `(node_id, master_port) WHERE master_port > 0 AND finished_at IS NULL` gives a port to one unended run at a time, and the run's end releases it.
 
@@ -40,7 +40,7 @@ Jobs such as a collective communication test must run once over several nodes at
 
 <!-- translation-source-sha256: 1641712d2f46722ee91ca210e11257cc0dcd372c104f1c90a14236426d00dbc2 ## Context -->
 
-<!-- translation-source-sha256: 43f1aebbbfe5ad6d5061f3723e9e3246c021b5160defe10dccc42f5ffb3081da ## Decision -->
+<!-- translation-source-sha256: d70423edbc2572f8f1a720ec1416b463656f1debff842da056629fdeec97baf9 ## Decision -->
 
 <!-- translation-source-sha256: 336076288653ce011509479f9785a8673fef583f25a21c929f95b2e8bf22c29e ## Rejected alternatives -->
 

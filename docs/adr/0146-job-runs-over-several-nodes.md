@@ -10,7 +10,7 @@
 
 1. **格式。** 任务用 `x-gpuworks.job.nodes: {min, max}` 声明可跨的节点数（`max` 不超过 64；不写即单节点），`max` 大于 1 必须 `network: host`。这样的任务可以引用 rank 变量 `NNODES`、`NODE_RANK`、`NODE_ADDR`、`MASTER_ADDR`、`MASTER_PORT`——名字与推理多机启动的一致，规则同平台变量：每处带默认值、全文件一致，`NNODES` 默认 `1`、`NODE_RANK` 默认 `0`，所以不经平台的 `docker compose run` 就是单节点运行（见[应用格式](../reference/app-format.md#多节点任务)）。只有平台能跨节点运行。
 
-2. **rank 是任务执行的行。** 一次执行的每个节点是 `app_job_run_ranks(run_id, node_rank, node_id, state, exit_code, code, message, started_at, finished_at, updated_at)` 的一行，rank 0 是 master；`app_job_run_cards` 的主键加上 `node_rank`（两个 rank 在各自节点上可以有同一个卡号）。执行行上的 `node_id`、`gpu_count` 保留为 rank 0 的事实（`gpu_count` 也是每个 rank 的卡数），线上的旧字段对单节点执行意义不变，另加 `ranks`。迁移 321 把已有执行各变成 rank 0、卡变成 rank 0 的（重建卡表以改主键）。同一个节点上一次执行只有一个 rank，所以节点上报的状态按「执行 + 节点」找到它的 rank，线协议的状态不变。
+2. **rank 是任务执行的行。** 一次执行的每个节点是 `app_job_run_ranks(run_id, node_rank, node_id, state, exit_code, code, message, started_at, finished_at, updated_at)` 的一行，rank 0 是 master；`app_job_run_cards` 的主键加上 `node_rank`（两个 rank 在各自节点上可以有同一个卡号）。执行行上的 `node_id`、`gpu_count` 保留为 rank 0 的事实（`gpu_count` 也是每个 rank 的卡数），线上的旧字段对单节点执行意义不变，另加 `ranks`。迁移 322 把已有执行各变成 rank 0、卡变成 rank 0 的（重建卡表以改主键）。同一个节点上一次执行只有一个 rank，所以节点上报的状态按「执行 + 节点」找到它的 rank，线协议的状态不变。
 
 3. **卡在一个事务里一起占。** 创建执行的同一个写事务里按节点读每个 rank 的卡、实例与已占的卡，任何一张不空闲就整个回滚（`*approw.CardClaimError` 带 rank）；部分唯一索引与 ADR 0145 相同。每个 rank 卡数必须相同。rank 0 节点上的 master 端口从应用端口范围分配，在实例端口的同一把锁下挑选，存在执行行的 `master_port`，部分唯一索引 `(node_id, master_port) WHERE master_port > 0 AND finished_at IS NULL` 保证一个端口同时只属于一个未结束的执行；执行结束即释放。
 

@@ -792,7 +792,7 @@ Every core route declares an action (`<resource>.<verb>`, 82, each with a scope 
 
 [Decision record](0101-action-authorization.md) · 2026-12-02
 
-**Status** Accepted, steps 1 and 2 implemented
+**Status** Accepted, steps 1, 2 and 4 implemented, steps 3 and 5 partly implemented; revised 2026-12-11: default-member fallback rows apply only to members to whom the same pusher gives no account row; revised 2026-12-12: corrects the previous revision, tenant administrators remain bound by tenant hard restriction rows and their own account rows and the role is decided at request time, not implemented yet
 
 ## ADR 0102
 
@@ -800,7 +800,7 @@ The pushed table `count_limits` gives per-tenant and per-account limits on a clo
 
 [Decision record](0102-count-limits-and-resource-scope.md) · 2026-12-02
 
-**Status** Proposed
+**Status** Proposed; revised 2026-12-11: `resource_scope`'s `nodes` may be narrowed per account; revised 2026-12-12: the node picker routes also filter or mark nodes by the intersection of the tenant's and the account's scope, not implemented yet
 
 ## ADR 0103
 
@@ -1068,11 +1068,11 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 ## ADR 0136
 
-Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9; modules read tenants, and only read them, through `Host`
+Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9; modules read tenants, and only read them, through `Host`; platform administrators create and rename tenants through `tenants.manage`, how many is decided by `tenant_capacity@1`, which only compiled modules push, and while no one sets it only the default tenant is allowed (409 `TENANT_CAPACITY_NOT_SET`); the console's tenants menu and the tenant in the account menu show by the manifest's `tenants_available` and `tenant_shown` (2026-12-13)
 
 [Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 
-**Status** Accepted, decisions 1, 2, 7, 8 and 10 implemented
+**Status** Accepted, decisions 1, 2, 7, 8, 10 and 11 implemented; decisions 11.4 and 11.7 amended and 11.8 to 11.10 added on 2026-12-13
 
 ## ADR 0137
 
@@ -1097,6 +1097,14 @@ A callable template may declare its own interfaces in `api.routes` (`name`/`path
 [Decision record](0139-template-declared-routes-and-deployment-address.md) · 2026-12-10
 
 **Status** Accepted
+
+## ADR 0140
+
+Watched-chip catalog resolution, canonical keys, and server-owned validation (amends 0009 decision 8): built-in seed `gpus` predicates stay untouched while short names and match-preserving aliases resolve in the static hardware catalog (upholding 0009 decisions 10–11); vendor model-name hints (empty on multi-vendor ambiguity), display sub-brand stripping, and extra matching dimensions live solely in `internal/accelerator/<vendor>.go`; canonical `ChipKey` (`v1~<vendor>~<b64url>~<cc>~<arch>`) includes only the vendor's extra match dimension so domestic probes reporting `ArchID` align with catalog/custom entries, with server-backed migration for `v26.11`/`v26.12` keys retiring after `v26.14`; `GET /api/v1/inference-templates/chips/resolve` is read-only planning only, with server-owned validation and 7 field error constants in `internal/server/messages` (0067)
+
+[Decision record](0140-watched-chips-and-catalog-resolution.md) · 2026-12-10
+
+**Status** Proposed
 
 ## ADR 0141
 
@@ -1156,7 +1164,7 @@ Apps call apps through the platform: a resident service declares the APIs it off
 
 ## ADR 0148
 
-The task center is a read-only summary: `GET /api/v1/tasks` merges what users submitted (job runs, batches, evaluation runs) and the platform's operations (model transfers, image transfers, agent upgrades, network tests) with no new table; one provider per kind beside its owner (`apps`, `batch`, `agentupgrade`; the others through the store's task reads) gives the states, labels and actions; the owners' existing visibility holds and the platform's operations are for administrators; each window reads the rows in progress by the state index and ended rows of the last seven days by a time index (migration 323), pages merge by time behind a cursor, names are read once per page; `GET /api/v1/nodes/{uuid}/occupants` lists a node's inference instances, app instances and job runs, and the timeline draws the cards job runs held; no workload object
+The task center is a read-only summary: `GET /api/v1/tasks` merges what users submitted (job runs, batches, evaluation runs) and the platform's operations (model transfers, image transfers, agent upgrades, network tests) with no new table; one provider per kind beside its owner (`apps`, `batch`, `agentupgrade`; the others through the store's task reads) gives the states, labels and actions; the owners' existing visibility holds and the platform's operations are for administrators; each window reads the rows in progress by the state index and ended rows of the last seven days by a time index (migration 324), pages merge by time behind a cursor, names are read once per page; `GET /api/v1/nodes/{uuid}/occupants` lists a node's inference instances, app instances and job runs, and the timeline draws the cards job runs held; no workload object
 
 [Decision record](0148-task-center-reads-each-owner.md) · 2026-12-02
 
@@ -1414,9 +1422,9 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 1653dc43384f6e49ca8757a0280eae45a358f00a88c524a4dc9400a40eea920f ## ADR 0100 -->
 
-<!-- translation-source-sha256: 3cc719069b1fa430f8b7f9721a87f969181b2a37cb941a3ec8461e947a66d99b ## ADR 0101 -->
+<!-- translation-source-sha256: 15ebcfe16a0c0317f834d82dd9a94cf08daf1602d97bc51b058e4926275b6151 ## ADR 0101 -->
 
-<!-- translation-source-sha256: fdc6d5e4fe2dee49581ea693de40f91c9e73744f0af89140f850da40fa2dc4c9 ## ADR 0102 -->
+<!-- translation-source-sha256: e263f6bc370836752a3ee8e6e2f2be849f79a865d79fbadbbe2bf4c85ae70573 ## ADR 0102 -->
 
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 
@@ -1484,13 +1492,15 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
 
-<!-- translation-source-sha256: 34b745341106ba1586187a2e8927169d9b32903e97e62f0f5c9441fd12ad0d9c ## ADR 0136 -->
+<!-- translation-source-sha256: 2fe87142ef0efd6561960103b56504d78d03bf4243824dcdfa3d32e2944fd6c7 ## ADR 0136 -->
 
 <!-- translation-source-sha256: 0affd8e4e9f5d55ae0c099c96dd04650c191ddf8224651c1b00b21f2ae4646d5 ## ADR 0137 -->
 
 <!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 2d64607be55a08e40aeca502d6044bd686a283dfb545c9b5b49d5b30688cf24c ## ADR 0139 -->
+
+<!-- translation-source-sha256: 63c4db797426281f81354e7101118a71100656a897bade222fc39467d81e609a ## ADR 0140 -->
 
 <!-- translation-source-sha256: 76e03f0330bb2bb10faa23b90a899eafaa35f878a497e5bc368efd7673c92846 ## ADR 0141 -->
 
@@ -1506,7 +1516,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f8bf666390019b2f2bf268142ad27f558f5b5a560dacef0eef7d546e141ea1cc ## ADR 0147 -->
 
-<!-- translation-source-sha256: 40f01413a60db11b8a0c7af35722dd29cd23ec628f940ab0230686a7bb430035 ## ADR 0148 -->
+<!-- translation-source-sha256: da849364d9b570210e507c3f9ab143cf4c3698da62846be0397c520cca02164d ## ADR 0148 -->
 
 <!-- translation-source-sha256: 5092b2cf7cf70c47bc3c05faa1f1bdc86036b9c93fcbf271d9a4a5bc9994995f ## ADR 0149 -->
 

@@ -104,8 +104,19 @@ export interface ConsoleManifest {
   // The core actions ("deployments.create", ...) the viewer may take now,
   // computed by the server (its role ceiling less the action restrictions),
   // for hiding the parts of a page the viewer may not use (through
-  // useConsoleActions). The menu is already narrowed to them on the server.
+  // useConsoleActions: the tenants page reads tenants.manage, besides
+  // tenants_available). The menu is already narrowed to them on the server.
   actions: string[];
+  // Present (true) when this server offers the experience environment.
+  experience_available?: boolean;
+  // Present (true) when the server offers the viewer the tenants page: they
+  // manage tenants and a tenant can be created now or one besides the
+  // default exists. Absent hides the menu entry and the page.
+  tenants_available?: boolean;
+  // Present (true) when the server has the console name the viewer's
+  // tenant (the account menu): they are outside the default tenant, or a
+  // tenant can be created now, or one besides the default exists.
+  tenant_shown?: boolean;
 }
 
 // An object rather than bare functions, so tests can replace the request.

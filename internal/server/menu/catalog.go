@@ -100,8 +100,12 @@ type CatalogItem struct {
 	// page exists for. A viewer whose actions list none of Reads, or not
 	// Action, does not see the entry (Menu.ForViewer). Both empty: the
 	// viewer's actions do not decide.
-	Reads       []string
-	Action      string
+	Reads  []string
+	Action string
+	// Offer names a page the server offers the viewer by a judgment of its
+	// own besides the viewer's actions (OfferTenants); a viewer it is not
+	// offered to does not see the entry. Empty: no offer decides.
+	Offer       string
 	Source      Source
 	Contributor string
 }

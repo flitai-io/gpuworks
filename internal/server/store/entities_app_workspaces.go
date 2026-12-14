@@ -42,7 +42,7 @@ type AppWorkspace struct {
 	ShmBytes   int64  `gorm:"not null;default:0"`
 	User       string `gorm:"column:run_as_user;size:64;not null;default:''"`
 	WorkingDir string `gorm:"size:512;not null;default:''"`
-	// SSHUser is the user the ssh command logs in as (migration 332;
+	// SSHUser is the user the ssh command logs in as (migration 333;
 	// workspaces created before it log in as root).
 	SSHUser string `gorm:"column:ssh_user;size:32;not null;default:'root'"`
 	// GPURule and GPURuleCount are how a start picks cards by rule

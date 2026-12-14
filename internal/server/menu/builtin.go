@@ -82,8 +82,10 @@ var builtin = Catalog{
 		page("logs", GroupAdmin, "/logs", "navigation.logs", "logs", "logs.read"),
 		page(SettingsItem, GroupAdmin, "/settings", "navigation.settings", "settings", "settings.read"),
 		// Only a platform administrator manages tenants: the role ceiling
-		// offers tenants.manage to them alone (ADR 0136 decision 11.7).
-		acting(page(TenantsItem, GroupAdmin, "/tenants", "tenants:menu", "tenants"), "tenants.manage", RoleAdmin),
+		// offers tenants.manage to them alone, and the server offers the
+		// page only while a tenant can be created or one besides the
+		// default exists (ADR 0136 decision 11.7).
+		offered(acting(page(TenantsItem, GroupAdmin, "/tenants", "tenants:menu", "tenants"), "tenants.manage", RoleAdmin), OfferTenants),
 	},
 }
 
@@ -102,6 +104,16 @@ func page(id, group, path, labelKey, icon string, reads ...string) CatalogItem {
 // acting makes it an entry for viewers who may take action, shown to roles.
 func acting(it CatalogItem, action string, roles ...Role) CatalogItem {
 	it.Action, it.Roles = action, roles
+	return it
+}
+
+// OfferTenants is the tenants page's offer: the console manifest's
+// tenants_available.
+const OfferTenants = "tenants"
+
+// offered makes it an entry shown only to viewers the server offers offer.
+func offered(it CatalogItem, offer string) CatalogItem {
+	it.Offer = offer
 	return it
 }
 

@@ -147,7 +147,7 @@ func TestConsoleManifestCarriesFeaturesNavAndBanners(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := withMenu.Menu.Groups[len(withMenu.Menu.Groups)-1]
-	gotMenu, _ := json.Marshal(last.Items[4:])
+	gotMenu, _ := json.Marshal(last.Items[3:])
 	if last.ID != "admin" || string(gotMenu) != `[`+
 		`{"id":"ext:fake:fake-audit","source":"contributed","label_key":"fake:nav.audit","icon":"document","target":{"kind":"internal","path":"/fake/audit"}},`+
 		`{"id":"ext:fake:fake-sso","source":"contributed","label_key":"fake:nav.sso","icon":"document","target":{"kind":"internal","path":"/fake/sso"},"locked":true},`+
@@ -182,5 +182,37 @@ func TestConsoleManifestCarriesFeaturesNavAndBanners(t *testing.T) {
 	rec = rig.do(rig.session, "GET", "/api/v1/console/manifest", "")
 	if !strings.Contains(rec.Body.String(), `"id":"fake-infra"`) || strings.Contains(rec.Body.String(), `"id":"fake-audit"`) {
 		t.Fatalf("manifest after the source changed: %s", rec.Body)
+	}
+}
+
+func TestConsoleManifestExperienceAvailable(t *testing.T) {
+	cases := []struct {
+		name string
+		exp  Experience
+		want bool
+	}{
+		{"unwired", nil, false},
+		{"cluster_member_refusal", ClusterMemberExperience{}, false},
+		{"single_server_offered", &fakeExperience{}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newTokenRig(t, func(d *Deps) { d.Experience = tc.exp })
+			rec := rig.do(rig.session, "GET", "/api/v1/console/manifest", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("manifest = %d %s", rec.Code, rec.Body)
+			}
+			hasField := strings.Contains(rec.Body.String(), `"experience_available":true`)
+			if hasField != tc.want {
+				t.Fatalf("experience_available wire present=%t, want %t: %s", hasField, tc.want, rec.Body)
+			}
+			var m dto.ConsoleManifest
+			if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+				t.Fatal(err)
+			}
+			if m.ExperienceAvailable != tc.want {
+				t.Fatalf("decoded ExperienceAvailable=%t, want %t", m.ExperienceAvailable, tc.want)
+			}
+		})
 	}
 }
