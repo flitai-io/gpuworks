@@ -1,7 +1,7 @@
 name: workspaces
 x-gpuworks:
   schema: 2
-  version: "0.1.3"
+  version: "0.1.4"
   requires: {platform: ">=26.12"}
   title:
     en: "Compute containers"
@@ -13,20 +13,20 @@ x-gpuworks:
   # workspaces it creates run) in the mainland and quay.io mirrors; the
   # platform uses, for each image, the ones with its repository and tag.
   image_sources:
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces:0.1.3
-    - quay.io/gpuworks/app-workspaces:0.1.3
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-ssh-base:0.1.3
-    - quay.io/gpuworks/app-workspaces-ssh-base:0.1.3
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-jupyterlab-pytorch:0.1.3
-    - quay.io/gpuworks/app-workspaces-jupyterlab-pytorch:0.1.3
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-code-server:0.1.3
-    - quay.io/gpuworks/app-workspaces-code-server:0.1.3
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces:0.1.4
+    - quay.io/gpuworks/app-workspaces:0.1.4
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-ssh-base:0.1.4
+    - quay.io/gpuworks/app-workspaces-ssh-base:0.1.4
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-jupyterlab-pytorch:0.1.4
+    - quay.io/gpuworks/app-workspaces-jupyterlab-pytorch:0.1.4
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-code-server:0.1.4
+    - quay.io/gpuworks/app-workspaces-code-server:0.1.4
   data:
     prefer: shared
     allow_local: true
 services:
   web:
-    image: gpuworks/app-workspaces:0.1.3
+    image: gpuworks/app-workspaces:0.1.4
     build:
       context: ..
       dockerfile: workspaces/Dockerfile

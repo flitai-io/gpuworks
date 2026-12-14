@@ -1,7 +1,7 @@
 name: finetune
 x-gpuworks:
   schema: 2
-  version: "0.3.3"
+  version: "0.3.4"
   requires: {platform: ">=26.12"}
   title:
     en: "Fine-tuning"
@@ -12,16 +12,16 @@ x-gpuworks:
   # The copies of both images in the mainland and quay.io mirrors; the
   # platform uses, for each image, the ones with its repository and tag.
   image_sources:
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune:0.3.3
-    - quay.io/gpuworks/app-finetune:0.3.3
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune-trainer:0.3.3
-    - quay.io/gpuworks/app-finetune-trainer:0.3.3
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune:0.3.4
+    - quay.io/gpuworks/app-finetune:0.3.4
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-finetune-trainer:0.3.4
+    - quay.io/gpuworks/app-finetune-trainer:0.3.4
   data:
     prefer: shared
     allow_local: true
 services:
   web:
-    image: gpuworks/app-finetune:0.3.3
+    image: gpuworks/app-finetune:0.3.4
     build:
       context: .
       target: resident
@@ -142,7 +142,7 @@ services:
           zh: "可编辑的模板与从 ModelScope 下载的基础模型"
       platform: [jobs, models]
   validate:
-    image: gpuworks/app-finetune-trainer:0.3.3
+    image: gpuworks/app-finetune-trainer:0.3.4
     build:
       context: .
       target: trainer
@@ -208,7 +208,7 @@ services:
               en: "Rows to render"
               zh: "渲染的样例行数"
   train:
-    image: gpuworks/app-finetune-trainer:0.3.3
+    image: gpuworks/app-finetune-trainer:0.3.4
     build:
       context: .
       target: trainer
