@@ -1,6 +1,6 @@
 {
   "index": "gpuworks-app-references",
-  "source": "c2456952619a5218ae400981ca703f0820547c14",
+  "source": "22dfe4a68426f896a4478b8111fd5d8f0518aa76",
   "serial": 1,
   "apps": [
     {
@@ -30,7 +30,7 @@
     {
       "name": "workspaces",
       "version": "0.1.4",
-      "compose_sha256": "26310242160ecfe5fc0e256310d6efccc4c7866cb0417677db4874940f215d81",
+      "compose_sha256": "848bef961d3ed3d8071e69797228034e70acf5b05403b2a334ac3dbb4d58ed3b",
       "preinstall": false
     }
   ]

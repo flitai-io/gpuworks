@@ -15,12 +15,12 @@ x-gpuworks:
   image_sources:
     - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces:0.1.4
     - quay.io/gpuworks/app-workspaces:0.1.4
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-ssh-base:0.1.4
-    - quay.io/gpuworks/app-workspaces-ssh-base:0.1.4
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-ssh-base:0.1.3
+    - quay.io/gpuworks/app-workspaces-ssh-base:0.1.3
     - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-jupyterlab-pytorch:0.1.4
     - quay.io/gpuworks/app-workspaces-jupyterlab-pytorch:0.1.4
-    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-code-server:0.1.4
-    - quay.io/gpuworks/app-workspaces-code-server:0.1.4
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/app-workspaces-code-server:0.1.3
+    - quay.io/gpuworks/app-workspaces-code-server:0.1.3
   data:
     prefer: shared
     allow_local: true
