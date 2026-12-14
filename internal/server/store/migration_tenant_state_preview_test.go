@@ -22,8 +22,8 @@ func TestTenantStateRepairsStandalonePreviewMarkers(t *testing.T) {
 		{
 			name: "shared_model_removal_target",
 			setup: []string{
-				"ALTER TABLE model_files ADD COLUMN removal_node_id integer",
-				"ALTER TABLE model_files ADD COLUMN removal_mount text",
+				"ALTER TABLE model_files ADD COLUMN removal_node_id integer NOT NULL DEFAULT 0",
+				"ALTER TABLE model_files ADD COLUMN removal_mount text NOT NULL DEFAULT ''",
 				"INSERT INTO model_files (id, model_id, storage_id, path, state, removal_node_id, removal_mount) VALUES (1, 1, 1, 'weights', 'deleting', 7, 'preview-mount')",
 			},
 			query: "SELECT removal_node_id || '|' || removal_mount FROM model_files WHERE id = 1",
@@ -41,6 +41,15 @@ func TestTenantStateRepairsStandalonePreviewMarkers(t *testing.T) {
 	} {
 		t.Run(preview.name, func(t *testing.T) {
 			db := tenantDatabaseAt317(t)
+			// Older migrations use the current entities for some tables, so a
+			// combined build may have the preview columns even at 317.
+			// Give each fixture the columns its own preview actually wrote.
+			if err := dropColumns(db, "model_files", "removal_node_id", "removal_mount"); err != nil {
+				t.Fatal(err)
+			}
+			if err := dropColumns(db, "gpus", "physical_function_bdf"); err != nil {
+				t.Fatal(err)
+			}
 			if err := applyMigration(db, migration{Version: m.Version, Name: preview.name, Apply: func(tx *gorm.DB) error {
 				for _, stmt := range preview.setup {
 					if err := tx.Exec(stmt).Error; err != nil {
