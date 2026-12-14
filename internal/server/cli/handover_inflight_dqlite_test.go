@@ -81,6 +81,9 @@ func (c *handoverCluster) inflightWork() []inflight {
 		{row: "C3 in flight", begin: c.sleepAcrossTheEvent},
 		// The debug session the leader's term holds (debug_session).
 		{row: "T1", begin: c.debugSessionAcrossTheEvent},
+		// The apps loop: job runs held, waiting and just created, and an
+		// instance told to stop (apps).
+		{row: "A1", begin: c.appsAcrossTheEvent},
 		// The rent's answer is held for createHeld only, so it begins
 		// last, and its in-flight check runs first.
 		{row: "C12", begin: c.rentAcrossTheEvent},

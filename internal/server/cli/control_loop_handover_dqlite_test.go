@@ -240,8 +240,8 @@ const handoverDrain = "drain"
 //     failed in a way one operator retry completes, one more allowed for
 //     each further leader change (inflightWork, retryAllowed);
 //     other work started then (a sleep, a scheduled sleep, a cloud rent, a
-//     slow storage file download, a server-origin evaluation) has its own
-//     check (inflightWork);
+//     slow storage file download, a server-origin evaluation, an app's job
+//     runs and instance) has its own check (inflightWork);
 //   - then checks each row's work under the new leader (rowProbes), that a
 //     chat through each live member is traced to the export
 //     (telemetryRow), and that a PD and a multi-node deployment created

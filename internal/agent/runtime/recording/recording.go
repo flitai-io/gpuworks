@@ -28,6 +28,10 @@ type Driver struct {
 	path    string
 	mu      sync.Mutex
 	running map[string]bool
+	// created counts the containers Run created, by id, removed ones
+	// included: a test tells a container started once from one started
+	// again under the same name.
+	created map[string]int
 
 	calls         []string
 	loadedPaths   []string
@@ -106,6 +110,10 @@ func (d *Driver) Run(_ context.Context, spec runtime.WorkloadSpec) (string, erro
 	}
 	id := containerID(spec.Name)
 	d.running[id] = spec.Image != assets.PartitionProbeImage
+	if d.created == nil {
+		d.created = map[string]int{}
+	}
+	d.created[id]++
 	if d.running[id] && d.engineBin != "" {
 		if err := d.startEngineLocked(id, spec); err != nil {
 			return "", err
@@ -313,6 +321,14 @@ func (d *Driver) Calls() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]string(nil), d.calls...)
+}
+
+// Created is how many times Run created the container named nameOrID (its
+// name or the id Run returned), whether or not it was removed since.
+func (d *Driver) Created(nameOrID string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.created[containerID(nameOrID)]
 }
 
 // LoadedPaths returns every archive path handed to LoadImageFile.

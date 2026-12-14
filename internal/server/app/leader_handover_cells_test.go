@@ -44,8 +44,11 @@ var leaderHandoverCells = map[string]handoverCells{
 	// The new leader's first round of checks.
 	"health_checks": handoverRows("C11"),
 	// A server-origin evaluation running at the event.
-	"benchmarks":                 handoverRows("K1"),
-	"debug_session":              handoverRows("T1"),
+	"benchmarks":    handoverRows("K1"),
+	"debug_session": handoverRows("T1"),
+	// Job runs held, waiting for cards and just created, and an instance
+	// told to stop, across the event; workspaces are not in the row.
+	"apps":                       handoverRows("A1"),
 	"stale_nodes":                handoverGap("no row lets a node go stale across an event"),
 	"event_retention":            handoverGap("no row has events past the retention cutoff"),
 	"cluster_nodes":              handoverGap("the matrix runs no Kubernetes or Slurm entry"),
@@ -60,7 +63,6 @@ var leaderHandoverCells = map[string]handoverCells{
 	"usage_backfill":             handoverGap("no row has a request log to fill from"),
 	"extension_plugins":          handoverGap("the matrix installs no plugin, so no row pushes state across an event; the read-back is TestATermReadsBackWhatAnEarlierLeaderCommitted (pushstate) and TestATermReadsPushedStateBeforeItStartsAPlugin (pluginbridge), the fence TestASupersededTermCommitsNothingAndSaysSo"),
 	"extension_scheduling_holds": handoverGap("the matrix runs no module that holds nodes"),
-	"apps":                       handoverGap("the matrix installs no app, so no row sends an instance, a job run or a workspace across an event"),
 	"replicated_settings_seed":   handoverGap("the matrix's cluster has every settings row from its first term, so no row cuts a seed with rows still missing"),
 }
 

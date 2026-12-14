@@ -133,3 +133,40 @@ func TestSaveImageStreamsTheInjectedSizeInSmallWrites(t *testing.T) {
 		t.Fatalf("failing sink: wrote %d bytes, err=%v", failing.total, err)
 	}
 }
+
+// Created counts every Run of a name, by name or by the id Run returned, and
+// keeps counting after the container is removed: a test that asks whether a
+// node started a container once tells a second start under the same name
+// from the first, and an unknown name from either.
+func TestCreatedCountsEveryRunOfANameAcrossRemoval(t *testing.T) {
+	d := New(t.TempDir() + "/spec.json")
+	ctx := context.Background()
+	if n := d.Created("gwjob-one"); n != 0 {
+		t.Fatalf("before any run: %d", n)
+	}
+	id, err := d.Run(ctx, runtime.WorkloadSpec{Name: "gwjob-one", Image: "image:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Run(ctx, runtime.WorkloadSpec{Name: "gwjob-two", Image: "image:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if byName, byID := d.Created("gwjob-one"), d.Created(id); byName != 1 || byID != 1 {
+		t.Fatalf("after one run: by name %d, by id %d", byName, byID)
+	}
+	if err := d.Stop(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Remove(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if n := d.Created("gwjob-one"); n != 1 {
+		t.Fatalf("after removal: %d", n)
+	}
+	if _, err := d.Run(ctx, runtime.WorkloadSpec{Name: "gwjob-one", Image: "image:1"}); err != nil {
+		t.Fatal(err)
+	}
+	if one, two, other := d.Created("gwjob-one"), d.Created("gwjob-two"), d.Created("gwjob-three"); one != 2 || two != 1 || other != 0 {
+		t.Fatalf("after a second run: one %d, two %d, never run %d", one, two, other)
+	}
+}

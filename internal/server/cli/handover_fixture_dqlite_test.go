@@ -79,6 +79,8 @@ type handoverCluster struct {
 	notInFlight map[string]error
 	// cloudAccount is the fake DigitalOcean account C12 rents from.
 	cloudAccount cloudAccount
+	// appInstanceID is the app instance A1's runs belong to, once made.
+	appInstanceID string
 	// refusals are the launches refused for a taken host port, each as it
 	// was first seen (fleetOf).
 	refusals portRefusals
