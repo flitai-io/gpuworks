@@ -103,7 +103,3 @@ func (o Overrides) Dormant(c Catalog) []string {
 	}
 	return out
 }
-
-// customPrefix starts the id of every custom group and item; the editor
-// picks the rest (customID).
-const customPrefix = "custom."

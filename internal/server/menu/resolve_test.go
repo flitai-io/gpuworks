@@ -160,7 +160,7 @@ func TestResolveCarriesLockedAndLabels(t *testing.T) {
 	c := Builtin().WithContributions([]Contribution{{Contributor: "audit", ID: "log", Group: GroupAdmin, LabelKey: "audit:nav", Icon: "logs", Path: "/audit", Feature: "ee.audit"}})
 	o := Overrides{Items: []ItemOverride{{ID: "nodes", Label: Text{ZH: "机器"}}}}
 	m := resolve(c, o, RoleAdmin, func(string) Access { return AccessLocked })
-	var nodes, audit MenuItem
+	var nodes, audit Item
 	for _, g := range m.Groups {
 		for _, it := range g.Items {
 			switch it.ID {
