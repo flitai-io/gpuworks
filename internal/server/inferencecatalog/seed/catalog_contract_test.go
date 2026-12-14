@@ -439,6 +439,9 @@ func TestNonNVIDIAChatSpecsInheritModelFunctionalArgs(t *testing.T) {
 					continue
 				}
 				for _, value := range values {
+					if flag == "--chat-template" && value == translateGemmaTemplatePath && checkTranslateGemmaPPUTemplate(t, key.model, spec) {
+						continue
+					}
 					if !containsArgumentPair(spec.Args, flag, value) {
 						t.Errorf("%s/%s %s spec %s misses %s %s", key.model, key.engine, spec.GPUs.Vendor, spec.Name, flag, value)
 					}

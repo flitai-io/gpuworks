@@ -18,6 +18,45 @@ import (
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
 
+// PlaygroundInstances returns the replicas that can serve in the catalog.
+// Distributed replicas need every rank of the same generation reachable.
+func (p *Proxy) PlaygroundInstances(dep *store.Deployment, instances []store.Instance) []store.Instance {
+	draining := p.hold.drainingOf(dep.ID)
+	if dep.NNodes > 1 {
+		if len(draining) != 0 {
+			return nil
+		}
+		onlineByID := make(map[uint]bool)
+		online := func(id uint) bool {
+			if reachable, ok := onlineByID[id]; ok {
+				return reachable
+			}
+			node, err := p.store.NodeByID(id)
+			reachable := err == nil && node.UUID != "" && p.hub.Online(node.UUID)
+			onlineByID[id] = reachable
+			return reachable
+		}
+		ready := distributedLeaderReadiness(instances, dep.NNodes, online)
+		var available []store.Instance
+		for i := range instances {
+			if ready(&instances[i]) {
+				available = append(available, instances[i])
+			}
+		}
+		return available
+	}
+	if len(draining) == 0 {
+		return instances
+	}
+	available := make([]store.Instance, 0, len(instances))
+	for _, in := range instances {
+		if !draining[in.UUID] {
+			available = append(available, in)
+		}
+	}
+	return available
+}
+
 // PlaygroundHandler routes deployed models through the normal internal data
 // plane and namespaced external models through encrypted AI endpoint configs.
 // Callers must mount it below management JWT authentication.
