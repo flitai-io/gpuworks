@@ -146,7 +146,7 @@ The `note:` lines list the keys the platform ignores and why. `docker compose up
 
 ### Import
 
-On the console's Inference → Apps page, click Import app at the top right and pick `compose.yaml` or paste its text. When the file has problems nothing is installed, and the dialog lists each problem's location, description and code (descriptions in the console's language):
+On the console's App center page, click Import app at the top right and pick `compose.yaml` or paste its text. When the file has problems nothing is installed, and the dialog lists each problem's location, description and code (descriptions in the console's language):
 
 ![The import dialog lists the file's two problems; nothing was installed](../assets/screenshots/en/app-tutorial-import-problems.png)
 
@@ -178,7 +178,7 @@ A page on the console's origin can call the console's API as the signed-in admin
 
 ### Create an Instance and Open It
 
-Click Create instance on the app's card: leave the name empty to use the app's name, and let the platform choose the node. Once the instance runs, click Open on its row: the page is embedded in the console at `/app/hello/` and this time says `Signed in: admin (admin)` — the platform forwards requests with your identity. Through the API:
+Click Create instance on the app's card: leave the name empty to use the app's name, and let the platform choose the node. Once the instance runs, click Open on the app's card (or the instance's name under My apps): the page is embedded in the console at `/app/hello/` and this time says `Signed in: admin (admin)` — the platform forwards requests with your identity. Through the API:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $GPUWORKS_TOKEN" -H 'Content-Type: application/json' \
@@ -227,8 +227,8 @@ The development loop is: change the code → build the image → have the platfo
 
 | What changed | What to do | Result |
 |---|---|---|
-| The content of `compose.yaml` (including `trusted`) | Import it again | Every instance gets a new generation (`generation` plus one) and the node recreates its container from the new content; `recreated` in the response is the number of instances renewed |
-| Only the image, same tag | Importing the same file again does **nothing**: the response carries `notice` (`APP_IMPORT_UNCHANGED`), and the import dialog says nothing was replaced or restarted and offers Restart instances; or click Restart on the instance | A restart is a new generation, and the node recreates the container from the local image the tag names now; a node that already has the tag does not pull it again |
+| The content of `compose.yaml`, or the permissions granted to it (`grants`) | Import it again; for permissions alone, Change permissions in the app's Details in the App center also works | Every instance gets a new generation (`generation` plus one) and the node recreates its container from the new content; `recreated` in the response is the number of instances renewed |
+| Only the image, same tag | Importing the same file again does **nothing**: the response carries `notice` (`APP_IMPORT_UNCHANGED`), and the import dialog says nothing was replaced or restarted and offers Restart 1 instance (the number is how many instances a restart recreates); or click Restart on the instance | A restart is a new generation, and the node recreates the container from the local image the tag names now; a node that already has the tag does not pull it again |
 | The image's tag | Change `image` and import again | The node pulls the new tag |
 | A newly declared `web`, `gateway` or `calls` | Import it again | In the import's own transaction the platform gives the existing instances the ports they need; `recreated_instances` says what each got |
 | A newly declared `x-gpuworks.data` | Import it again | When instances were created without a storage, the import is refused with 409 `APP_INSTANCES_LACK_STORAGE`, listing them: delete them and create them again with a storage, or keep the earlier declaration |
@@ -249,7 +249,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 
 ### Where States, Logs and Failure Codes Show
 
-- Apps → Instances lists each instance's state, with the description of its failure code when it failed; the instance's Overview has the web entry, data directories, ports on the node and the generation.
+- My apps lists each instance's state, with the description of its failure code when it failed; the Settings tab of the instance's page has the web entry, data directories, ports on the node and the generation.
 - A failed instance's `code` is a stable code: `APP_IMAGE_PULL_FAILED`, `APP_MOUNT_FAILED`, `APP_PORT_IN_USE`, `APP_START_FAILED`, `APP_UNHEALTHY`, `APP_SPEC_UNRESOLVED`; see [Instance states](../how-to/run-apps.md#实例的状态).
 - The resident service's standard output is the container log: the Logs tab of the instance's details, or `GET /api/v1/app-instances/<ID>/logs` (SSE). Job run logs are in the job run's details (step 6).
 
@@ -257,7 +257,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 
 ### The Base Path
 
-A trusted app opens at `/app/<instance name>/`, and the platform **forwards the path as it is, prefix included**: when the browser asks for `/app/hello/api/runs`, the app receives `/app/hello/api/runs`. The app reads the prefix from `GPUWORKS_BASE_PATH` (no trailing `/`; `/` without the platform or with entry mode `port`). The example strips it before routing and uses only relative links in its pages (`run?id=...`, `./`), so the same routes are right in both cases:
+An app granted `console_origin` (entry mode `path`) opens at `/app/<instance name>/`, and the platform **forwards the path as it is, prefix included**: when the browser asks for `/app/hello/api/runs`, the app receives `/app/hello/api/runs`. The app reads the prefix from `GPUWORKS_BASE_PATH` (no trailing `/`; `/` without the platform or with entry mode `port`). The example strips it before routing and uses only relative links in its pages (`run?id=...`, `./`), so the same routes are right in both cases:
 
 ```go
 	prefix := strings.TrimSuffix(base, "/")
@@ -903,21 +903,21 @@ The identity header `hello` receives has `sub` `app` and `app` `hello-client`. *
 
 <!-- translation-source-sha256: f48da774055e4f98bd18ed6b5c7065b4a6c61b9b28af3ae9f74067aebbbdb309 ## Step 3: Install and Iterate -->
 
-<!-- translation-source-sha256: 38ad8e760976a3a7de6acf2e7a7b8d20065d4196fd6fb065c867438a792778b4 ### Import -->
+<!-- translation-source-sha256: 0474ddd23c44854d87f407328102dc96911e6427a22e2275fbd39f16a9e97492 ### Import -->
 
 <!-- translation-source-sha256: e58d8708f8f9207004b1ea1bd1c8d1c39a83d1e422d87a68de9fdb2b00fa297c ### Permissions Decide the Entry -->
 
-<!-- translation-source-sha256: ff78f148800d53dfc3b82de22d1bfa5a988c5943821faa7438d771468e149d54 ### Create an Instance and Open It -->
+<!-- translation-source-sha256: 058e0d18a57fd0fcc3c35b076cae06981aac0543235eede0f753a4c971cb9a31 ### Create an Instance and Open It -->
 
 <!-- translation-source-sha256: 794c74af806f6b2a6701d6d0dac4f5715ad728ca3f37e771acee8676f27f4958 ### Health Check: the Platform Probes the Port's Root -->
 
-<!-- translation-source-sha256: 8fa9b67e4240135b7d9862616f5d13172cf41142b3f770184907028b5dbc936c ### When You Change the Code -->
+<!-- translation-source-sha256: 3d5980dc16b7a662027c51a4bc1ed908a703867b6290f10a049fb5e0c06596a8 ### When You Change the Code -->
 
-<!-- translation-source-sha256: e23fe2a1ee1def402d9ecacd8e9c6603db475b1ea2b2da9890c80b7d68c52bb3 ### Where States, Logs and Failure Codes Show -->
+<!-- translation-source-sha256: f0a0bef9ad8b4fb0b93341e8725867e0b60bcada4d7ebca4365683b085e75fd4 ### Where States, Logs and Failure Codes Show -->
 
 <!-- translation-source-sha256: 3d9d514d792b451046203aa46cc0653c1847c59d0f64a6be561e90ae68ab143b ## Step 4: Serve Below a Base Path and Know the User -->
 
-<!-- translation-source-sha256: 01b8a425eef25bac4325c2cf451266a7b1b066d3aceca09fc4169292b7d0dc03 ### The Base Path -->
+<!-- translation-source-sha256: acf96c6a398e31fdd92f09eb6352b1bb6d98a148dd5ad293fe6815172e523b6c ### The Base Path -->
 
 <!-- translation-source-sha256: 018676e8a6c8b1482fb60105334fa815b94526f9f6eeccb2528ee7c90d4f3d79 ### The Identity Header -->
 

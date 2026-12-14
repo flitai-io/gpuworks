@@ -146,7 +146,7 @@ note: services.web.ports: accepted, ignored on the platform: the platform runs c
 
 ### 导入
 
-控制台「推理 → 应用」页右上角「导入应用」，选择 `compose.yaml` 或粘贴内容。文件有问题时什么都不装，对话框逐条列出问题的位置、说明和码（说明按控制台语言显示）：
+控制台「应用中心」页右上角「导入应用」，选择 `compose.yaml` 或粘贴内容。文件有问题时什么都不装，对话框逐条列出问题的位置、说明和码（说明按控制台语言显示）：
 
 ![导入对话框列出文件的两处问题，什么都没有安装](../assets/screenshots/app-tutorial-import-problems.png)
 
@@ -178,7 +178,7 @@ jq -Rs '{compose: ., grants: ["console_origin"]}' compose.yaml \
 
 ### 创建实例并打开
 
-在应用卡片上点「创建实例」：名字留空就用应用名，节点可以让平台选。实例启动后在实例行点「打开」，页面嵌在控制台里，地址是 `/app/hello/`，这次写着 `Signed in: admin (admin)`——平台转发的请求带着你的身份。API 是：
+在应用卡片上点「创建实例」：名字留空就用应用名，节点可以让平台选。实例启动后在应用卡片上点「打开」（或在「我的应用」里点实例名），页面嵌在控制台里，地址是 `/app/hello/`，这次写着 `Signed in: admin (admin)`——平台转发的请求带着你的身份。API 是：
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $GPUWORKS_TOKEN" -H 'Content-Type: application/json' \
@@ -227,8 +227,8 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 
 | 改了什么 | 怎么做 | 结果 |
 |---|---|---|
-| `compose.yaml` 的内容（含 `trusted`） | 再导入一次 | 每个实例换一代（`generation` 加一），节点按新内容重建容器；响应里 `recreated` 是换代的实例数 |
-| 只改了镜像，tag 不变 | 再导入同一份文件**不会**做任何事：响应带 `notice`（`APP_IMPORT_UNCHANGED`），导入对话框说明「没有替换，也没有重启实例」并提供「重启实例」；或在实例上点「重启」 | 重启是新的一代，节点按这个 tag 现在指向的本地镜像重建容器；节点上已有这个 tag 就不再拉取 |
+| `compose.yaml` 的内容，或授予它的权限（`grants`） | 再导入一次；只改权限时也可以在应用中心「详情」里「修改授权」 | 每个实例换一代（`generation` 加一），节点按新内容重建容器；响应里 `recreated` 是换代的实例数 |
+| 只改了镜像，tag 不变 | 再导入同一份文件**不会**做任何事：响应带 `notice`（`APP_IMPORT_UNCHANGED`），导入对话框说明「没有替换，也没有重启实例」并提供「重启 1 个实例」（数字是会重建的实例数）；或在实例上点「重启」 | 重启是新的一代，节点按这个 tag 现在指向的本地镜像重建容器；节点上已有这个 tag 就不再拉取 |
 | 镜像换了 tag | 改 `image` 后再导入 | 节点拉新 tag |
 | 新声明了 `web`、`gateway` 或 `calls` | 再导入 | 平台在导入的同一个事务里给已有实例分配需要的端口，`recreated_instances` 写明给了什么 |
 | 新声明了 `x-gpuworks.data` | 再导入 | 有实例当初没选存储时，导入以 409 `APP_INSTANCES_LACK_STORAGE` 拒绝并列出它们：删掉这些实例后选存储重建，或保留原来的声明 |
@@ -249,7 +249,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 
 ### 状态、日志与失败码在哪里看
 
-- 「应用 → 实例」列出每个实例的状态，失败时显示失败码对应的说明；实例详情的「概览」有网页入口、数据目录、节点上的端口和代数。
+- 「我的应用」列出每个实例的状态，失败时显示失败码对应的说明；实例页面的「设置」页签有网页入口、数据目录、节点上的端口和代数。
 - 实例失败时 `code` 是稳定的码：`APP_IMAGE_PULL_FAILED`、`APP_MOUNT_FAILED`、`APP_PORT_IN_USE`、`APP_START_FAILED`、`APP_UNHEALTHY`、`APP_SPEC_UNRESOLVED`，见[实例的状态](../how-to/run-apps.md#实例的状态)。
 - 常驻服务的标准输出就是容器日志：实例详情的「日志」页签，或 `GET /api/v1/app-instances/<ID>/logs`（SSE）。任务执行的日志在任务执行详情里看（第 6 步）。
 
@@ -257,7 +257,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_TOKEN" \
 
 ### 子路径
 
-被信任的应用在 `/app/<实例名>/` 下打开，平台**原样转发路径、不去掉前缀**：浏览器请求 `/app/hello/api/runs`，应用收到的也是 `/app/hello/api/runs`。应用从 `GPUWORKS_BASE_PATH` 读前缀（不带结尾的 `/`；不经平台或入口方式为 `port` 时是 `/`）。示例在路由前去掉它，页面里只用相对链接（`run?id=...`、`./`），所以同一套路由在两种情况下都对：
+被授予 `console_origin` 的应用（入口方式 `path`）在 `/app/<实例名>/` 下打开，平台**原样转发路径、不去掉前缀**：浏览器请求 `/app/hello/api/runs`，应用收到的也是 `/app/hello/api/runs`。应用从 `GPUWORKS_BASE_PATH` 读前缀（不带结尾的 `/`；不经平台或入口方式为 `port` 时是 `/`）。示例在路由前去掉它，页面里只用相对链接（`run?id=...`、`./`），所以同一套路由在两种情况下都对：
 
 ```go
 	prefix := strings.TrimSuffix(base, "/")

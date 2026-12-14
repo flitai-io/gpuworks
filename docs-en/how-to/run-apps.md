@@ -241,7 +241,7 @@ curl -s -H "Authorization: Bearer $GPUWORKS_APPS_TOKEN" "$GPUWORKS_APPS_URL/acce
 
 The directory `GET $GPUWORKS_APPS_URL/` returns `{items:[{name, app, state, running, apis:[{name,path,methods,title,description}], pages:[{key,title,params,open_url}], open_url}], total}` (`title` and `description` are the `{en, zh}` the app wrote, empty when it wrote no description), only instances whose app declares an API or a page, by name, at most 1000; it is rebuilt at most every 2 seconds after the apps change, so a state may lag by a few seconds. Instances are addressed by name: the administrator chooses it when creating the instance, so a caller should make the target's name a setting of its own rather than hard-code it.
 
-An empty `GPUWORKS_APPS_URL` means the app runs without the platform (`docker compose up`); the app should turn off what calls other apps rather than fail. The endpoint's port is assigned when the instance is created: when an app gains `calls` later, its existing instances have no endpoint port and report `APP_SPEC_UNRESOLVED` on their next generation; delete and create them again.
+An empty `GPUWORKS_APPS_URL` means the app runs without the platform (`docker compose up`); the app should turn off what calls other apps rather than fail. The endpoint's port is assigned when the instance is created; when an app gains `calls` later, importing it again (or installing or upgrading to such a version) assigns its existing instances an endpoint port in the same transaction, and their next generation has both variables, with no need to recreate them (see [Install an app](#安装应用)).
 
 ### When a call fails
 
@@ -510,7 +510,7 @@ Without `--token` the command reads `GPUWORKS_TOKEN`, without `--server` it read
 
 <!-- translation-source-sha256: 63d27e39b3b67af33e9a249145553000aa80056e2e487c5b047a819eda0d4327 ### Offering an API -->
 
-<!-- translation-source-sha256: 6b2661937ab19087fa7a71546f5cd1bcdb99e9355e5ce3df6390915b96ad6279 ### Calling -->
+<!-- translation-source-sha256: f7270bbffd963223cbf56c493a3d9eeabd2f0a1be2e83f8a70021fd5396e31c6 ### Calling -->
 
 <!-- translation-source-sha256: 806c0a0bc779227e0397e4107a860741ff5d99ebc67a79ee6f083c0b4d0fd26a ### When a call fails -->
 

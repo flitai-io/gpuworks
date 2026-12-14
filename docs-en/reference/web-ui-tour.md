@@ -118,7 +118,7 @@ The apps installed in the platform and their instances (platform administrators 
 | Page name | Path | Purpose | Further reading |
 |---|---|---|---|
 | App center | `/apps/catalog` | Installed and installable apps: import, install and upgrade by version, grant permissions, manage app repositories | [Install apps and run instances](../how-to/run-apps.md) |
-| My apps | `/apps/instances` | The list of app instances; an instance's page is `/apps/instances/:id` (overview, jobs, workspaces, logs); an app's web interface opens at `/apps/open/:name`, and the older `/apps?...` addresses go to the matching new page | [Install apps and run instances](../how-to/run-apps.md), [App format](app-format.md) |
+| My apps | `/apps/instances` | The list of app instances; an instance's page is `/apps/instances/:id` (App, Jobs, Job runs, Workspaces, Logs, Settings, shown as the app has a web interface, jobs and workspaces); an app's web interface opens at `/apps/open/:name`, and the older `/apps?...` addresses go to the matching new page | [Install apps and run instances](../how-to/run-apps.md), [App format](app-format.md) |
 
 ## Administration
 
@@ -210,7 +210,7 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: 41b485d91db80cd09c04716b1d78156b3df5578e0f6c4be1ad39c2c30127b838 ## Inference -->
 
-<!-- translation-source-sha256: 385ec18af770666957a01f9f05288fd6892addf7bcc91b7b335dfe9082e2b56b ## Apps -->
+<!-- translation-source-sha256: 5e3a8ce4d96d1438d8e5a558d665ebe6bf85e5321d60f5d561568ea11feb427b ## Apps -->
 
 <!-- translation-source-sha256: e1d644ef4967138cd723db488ad87374ad5f0670649da36c2099526de83495a4 ## Administration -->
 

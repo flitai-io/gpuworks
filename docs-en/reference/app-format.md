@@ -278,14 +278,21 @@ When a start request carries `wait: {"timeout_seconds": N}` (1–86400), a run w
 
 ### Workspaces
 
-The `workspaces` member lets an app create **workspaces** for its own instance: long-lived containers on one node, of any image, holding zero or more whole cards while they run, keeping the container and its writable layer when stopped and releasing the cards, startable again (the cards may have been taken meanwhile: start without cards, or wait for them), with http ports opened through the platform's entry ports, tcp ports (SSH and the like) connected through the platform's tunnel, and the container savable as an image (a snapshot). The routes are below `$GPUWORKS_PLATFORM_URL/v1/workspaces`; every field of requests and answers, the states and the codes are in [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces). A workspace's cards are rows of the same card claim table as a job run's, under the same wait rule. The platform provides the mechanism only: templates, screens and idle policies are the app's.
+The `workspaces` member lets an app create **workspaces** for its own instance: long-lived containers on one node, of any image, holding zero or more whole cards while they run, keeping the container and its writable layer when stopped and releasing the cards, startable again (the cards may have been taken meanwhile: start without cards, or wait for them), with http ports opened through the platform's entry ports, tcp ports (SSH and the like) connected through the platform's tunnel, and the container savable as an image (a snapshot). The routes are below `$GPUWORKS_PLATFORM_URL/v1/workspaces`; every field of requests and answers, the states and the codes are in [The platform API for apps: workspaces](app-platform-api.md#工作空间workspaces). A workspace's cards are rows of the same card claim table as a job run's, under the same wait rule. The platform provides the mechanism only: templates, screens and idle policies are the app's. Below, an excerpt of the resident service of the first-party Compute containers app (`workspaces`):
 
 ```yaml
 services:
-  console:
-    image: example.com/compute-console:1.0
+  web:
+    image: gpuworks/app-workspaces:0.1.4
+    command: ["workspaces-app", "serve", "--data", "/data", "--appdata", "/appdata"]
+    environment:
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
     x-gpuworks:
-      web: {port: 8080}
+      web:
+        health_path: /healthz
+        base_path: true
       platform: [workspaces]
 ```
 
@@ -828,7 +835,7 @@ When the platform substitutes values (`Resolve`) there are also: `APP_SERVICE_UN
 
 <!-- translation-source-sha256: 5d208ce64afa54c8ed4163d2463a6d9f29183ca21fb412549a2914bf2c48e8d1 ### Waiting for Cards -->
 
-<!-- translation-source-sha256: 623dc8a62c28b8f83b4d7f8597fb0fc1dcad630dbdd9a2cae031bdcba1168e9c ### Workspaces -->
+<!-- translation-source-sha256: 2d56128f43e4bd7460b06187ce64d1406791bcabf36465e484f3361b4600e306 ### Workspaces -->
 
 <!-- translation-source-sha256: 50cb08f798a68608ff519d0a50f610b624671be2a7c57adcc0a557fedafc96ac ### Storage Mount Grants -->
 

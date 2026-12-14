@@ -278,14 +278,21 @@ Web 服务在容器里要监听 `${GPUWORKS_WEB_HOST:-0.0.0.0}`：不经平台�
 
 ### 工作空间
 
-`workspaces` 成员让应用为自己的实例创建**工作空间**：在一个节点上长期运行的容器，镜像任意，运行时独占 0 到多张整卡，停止时保留容器与它的可写层、释放卡，可以再启动（卡可能被别人占了，这时可以不带卡启动或等卡），http 端口经平台的入口端口打开、tcp 端口（SSH 等）经平台的隧道连接，可以把容器保存为镜像（快照）。接口在 `$GPUWORKS_PLATFORM_URL/v1/workspaces` 下，请求与回答的每个字段、状态、码见[应用的平台 API：工作空间](app-platform-api.md#工作空间workspaces)。工作空间的卡与任务执行的卡是同一张占卡表里的行，等卡规则相同。平台只提供机制：模板、界面、闲置策略都是应用自己的事。
+`workspaces` 成员让应用为自己的实例创建**工作空间**：在一个节点上长期运行的容器，镜像任意，运行时独占 0 到多张整卡，停止时保留容器与它的可写层、释放卡，可以再启动（卡可能被别人占了，这时可以不带卡启动或等卡），http 端口经平台的入口端口打开、tcp 端口（SSH 等）经平台的隧道连接，可以把容器保存为镜像（快照）。接口在 `$GPUWORKS_PLATFORM_URL/v1/workspaces` 下，请求与回答的每个字段、状态、码见[应用的平台 API：工作空间](app-platform-api.md#工作空间workspaces)。工作空间的卡与任务执行的卡是同一张占卡表里的行，等卡规则相同。平台只提供机制：模板、界面、闲置策略都是应用自己的事。下面节选自第一方应用「算力容器」（`workspaces`）的常驻服务：
 
 ```yaml
 services:
-  console:
-    image: example.com/compute-console:1.0
+  web:
+    image: gpuworks/app-workspaces:0.1.4
+    command: ["workspaces-app", "serve", "--data", "/data", "--appdata", "/appdata"]
+    environment:
+      GPUWORKS_WEB_PORT: ${GPUWORKS_WEB_PORT:-8080}
+      GPUWORKS_PLATFORM_URL: ${GPUWORKS_PLATFORM_URL:-}
+      GPUWORKS_PLATFORM_TOKEN: ${GPUWORKS_PLATFORM_TOKEN:-}
     x-gpuworks:
-      web: {port: 8080}
+      web:
+        health_path: /healthz
+        base_path: true
       platform: [workspaces]
 ```
 

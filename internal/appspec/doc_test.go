@@ -75,3 +75,60 @@ func TestReferencePageResultExampleParses(t *testing.T) {
 		}
 	}
 }
+
+// Every excerpt in the reference page (and its translation) that shows
+// services uses only what the format takes: parsed as a file, it has no
+// problem but the ones of being an excerpt, namely leaving out the
+// top-level x-gpuworks fields and showing services of two apps side by
+// side. Excerpts of a single key (ports, a job, ...) are not files and are
+// left out.
+func TestReferencePageServiceExcerptsParse(t *testing.T) {
+	excerpt := func(p Problem) bool {
+		switch p.Code {
+		case CodeFieldRequired:
+			return p.Path == "x-gpuworks" || (strings.HasPrefix(p.Path, "x-gpuworks.") && strings.Count(p.Path, ".") == 1)
+		case CodeResidentExtra:
+			return true
+		}
+		return false
+	}
+	for _, page := range []string{"docs", "docs-en"} {
+		file := filepath.Join("..", "..", page, "reference", "app-format.md")
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked := 0
+		rest := string(b)
+		for {
+			start := strings.Index(rest, "```yaml\n")
+			if start < 0 {
+				break
+			}
+			rest = rest[start+len("```yaml\n"):]
+			end := strings.Index(rest, "```\n")
+			if end < 0 {
+				t.Fatalf("%s: unterminated yaml block", file)
+			}
+			block := rest[:end]
+			rest = rest[end:]
+			if !strings.HasPrefix(block, "services:\n") && !strings.Contains(block, "\nservices:\n") {
+				continue
+			}
+			text := block
+			if !strings.HasPrefix(block, "name: ") {
+				text = "name: excerpt\n" + block
+			}
+			_, problems := Parse([]byte(text))
+			for _, p := range problems {
+				if !excerpt(p) {
+					t.Errorf("%s: the excerpt\n%s\nhas a problem: %v", file, block, p)
+				}
+			}
+			checked++
+		}
+		if checked < 4 {
+			t.Fatalf("%s: checked %d excerpts with services, want at least 4", file, checked)
+		}
+	}
+}

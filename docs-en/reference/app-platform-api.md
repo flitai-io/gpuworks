@@ -639,6 +639,8 @@ Refused requests:
 | `APP_ON_BEHALF_OF_INVALID` | 400 | `reason`, `minutes` |
 | `APP_PLATFORM_WORKSPACES_NOT_PERMITTED`, `APP_GRANT_MISSING` | 403 | `name` / `app`, `capability` |
 
+**How the first-party apps show codes.** The first-party apps show the codes above and the failure codes of job runs (see [Run a job](../how-to/run-apps.md#运行任务)) this way, and your app can do the same: write their own explanation from `code` and its parameters in the page's language, translating parameters with a fixed set of values such as `reason` and `state` too; never drop the platform's English `message` (in a failure often the container runtime's own output), but show it beside the explanation: a short one (one line, up to about 120 characters) right after it, a longer or multi-line one folded under "Details" and copyable; when the explanation and the `message` are the same, it shows once. A code the page does not know shows the platform's `message` with the code, never the code alone. Which codes need an explanation is not copied by hand: the `platformcodes` contract in the first-party apps repository is generated from the platform source and lists the workspace and job run codes and `reason` values the platform gives, and each app's tests check that every code has an explanation in both languages, so a new platform code fails those tests once the contract is refreshed.
+
 ### Not in This Version
 
 Multi-tenancy and quotas (every object records who created it, so it can be divided by that later), fractional cards and dGPU, stopping when idle, clusters of workspaces, moving between nodes, pushing snapshots to a registry. The reasons are in [ADR 0154](../adr/0154-workspaces-are-a-platform-mechanism-apps-drive.md).
@@ -703,6 +705,6 @@ Multi-tenancy and quotas (every object records who created it, so it can be divi
 
 <!-- translation-source-sha256: cd69142449d27ea2ab162d2edff39532d55d269d16608f8b646297d2e2f4f1a7 ### Logs and Statistics -->
 
-<!-- translation-source-sha256: 91a24ed8459491f426127e8dcdea5dc651dc1b31c949f587b3a6f52698b1df71 ### Codes -->
+<!-- translation-source-sha256: 2e18822f7ac6809bca6979b4d5365e59d0946b01db404772f7df3b09bf730963 ### Codes -->
 
 <!-- translation-source-sha256: b465c52cf0fc8f23c288547f2882a0c3ed7736a7ce481767a58258e19ea1e999 ### Not in This Version -->

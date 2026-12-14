@@ -639,6 +639,8 @@
 | `APP_ON_BEHALF_OF_INVALID` | 400 | `reason`、`minutes` |
 | `APP_PLATFORM_WORKSPACES_NOT_PERMITTED`、`APP_GRANT_MISSING` | 403 | `name` / `app`、`capability` |
 
+**第一方应用怎样显示码。** 第一方应用对上面的码和任务执行的失败码（见[运行任务](../how-to/run-apps.md#运行任务)）都这样显示，你的应用也可以照做：按 `code` 和参数用页面的语言写出自己的说明，`reason`、`state` 这类取值固定的参数也一并翻译；平台的英文 `message`（失败里常是容器运行时自己的输出）从不丢掉，放在说明旁边：短的（一行、不超过约 120 个字符）直接跟在说明后面，更长或多行的折叠在「详情」下、可以复制；说明与 `message` 相同时只显示一次。页面不认识的码显示平台的 `message` 加上码，不只显示一个码。哪些码要有说明不靠手抄：第一方应用仓库里的 `platformcodes` 契约从平台源码生成平台给出的工作空间与任务执行的码和 `reason`，各应用的测试核对每个码都有两种语言的说明，平台新增一个码，这些测试在更新契约后就会失败。
+
 ### 这一版没有的
 
 多租户与配额（每个对象都记了创建者，以后可以按它划分）、分数卡与 dGPU、按闲置自动停止、多个工作空间组成的集群、跨节点迁移、把快照推送到镜像仓库。理由见 [ADR 0154](../adr/0154-workspaces-are-a-platform-mechanism-apps-drive.md)。

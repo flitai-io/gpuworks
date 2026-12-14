@@ -116,7 +116,7 @@ Web 控制台是一个单页应用，随 server 二进制一起提供。本页�
 | 页面名 | 路径 | 用来做什么 | 延伸阅读 |
 |---|---|---|---|
 | 应用中心 | `/apps/catalog` | 已安装与可安装的应用：导入、按版本安装与升级、授予权限、管理应用仓库 | [安装应用并运行实例](../how-to/run-apps.md) |
-| 我的应用 | `/apps/instances` | 应用实例的列表；实例的页面是 `/apps/instances/:id`（概况、任务、工作空间、日志）；应用的网页在 `/apps/open/:name` 打开，旧地址 `/apps?...` 跳到对应的新页面 | [安装应用并运行实例](../how-to/run-apps.md)、[应用格式](app-format.md) |
+| 我的应用 | `/apps/instances` | 应用实例的列表；实例的页面是 `/apps/instances/:id`（应用、任务、执行记录、工作空间、日志、设置，按应用有无网页、任务和工作空间显示）；应用的网页在 `/apps/open/:name` 打开，旧地址 `/apps?...` 跳到对应的新页面 | [安装应用并运行实例](../how-to/run-apps.md)、[应用格式](app-format.md) |
 
 ## 管理
 

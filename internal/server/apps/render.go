@@ -107,9 +107,9 @@ func render(app approw.App, spec *appspec.Spec, inst approw.Instance, sec render
 		values.GatewayPort, values.GatewayURL, values.GatewayKey = inst.GatewayPort, GatewayURL(inst.GatewayPort), key
 	}
 	if res.Calls && inst.GatewayPort > 0 {
-		// An instance created before its app asked for calls has no
-		// endpoint port: the variables stay empty, so the file does not
-		// resolve (APP_SPEC_UNRESOLVED) until the instance is created again.
+		// Importing an app that now asks for calls gives its instances an
+		// endpoint port (reimport.go); one still without it leaves the
+		// variables empty, so the file does not resolve (APP_SPEC_UNRESOLVED).
 		values.AppsURL, values.AppsToken = OtherAppsURL(inst.GatewayPort), sec.callToken
 	}
 	if len(res.Platform) > 0 && inst.GatewayPort > 0 {
