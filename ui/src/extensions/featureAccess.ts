@@ -30,6 +30,8 @@ interface Snapshot {
    * granting none.
    */
   actionsListed?: boolean;
+  /** True when the server offers the experience environment (manifest.experience_available). */
+  experienceAvailable?: boolean;
 }
 
 const knownAccess: ReadonlySet<string> = new Set<FeatureAccess>(["full", "read_only", "locked", "hidden"]);
@@ -100,6 +102,7 @@ export function loadConsoleManifest(): Promise<boolean> {
         menu: manifest.menu,
         actions: new Set(manifest.actions ?? []),
         actionsListed: Array.isArray(manifest.actions),
+        experienceAvailable: Boolean(manifest.experience_available),
       });
       return true;
     },
@@ -311,7 +314,8 @@ export interface ConsoleActions {
 /**
  * ManifestActions is what the console manifest says the viewer may do:
  * "answered" with the actions it lists, "pending" until it answers, and
- * "unread" when it could not be read.
+ * "unread" when it could not be read. The pages the server offers by flags
+ * of their own (tenants_available) are the server's menu's to follow.
  */
 export type ManifestActions =
   | { state: "answered"; actions: ReadonlySet<string> }
@@ -352,6 +356,21 @@ export function useConsoleActions(): ConsoleActions {
     if (snapshot.status === "idle") void loadConsoleManifest();
   }, []);
   return { actions: current.actions, settled: current.status === "ready" || current.status === "failed", manifest: manifestActionsOf(current) };
+}
+
+
+/**
+ * useExperienceAvailable reports whether the server offers the experience
+ * environment, reading the console manifest if nothing has asked yet. False
+ * while the manifest loads or when it cannot be read, so cluster members and
+ * builds without an experience launcher never probe /api/v1/experience.
+ */
+export function useExperienceAvailable(): boolean {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  return current.status === "ready" && Boolean(current.experienceAvailable);
 }
 
 /**

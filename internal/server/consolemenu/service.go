@@ -98,7 +98,7 @@ func menuAccess(access Access) menu.AccessFunc {
 // role, feature access), narrowed to what the viewer may use (menu.ForViewer:
 // no store read, no resolving): may answers the core actions the viewer may
 // take, and extensions is whether extension pages reach the viewer.
-func (s *Service) Effective(role string, may func(action string) bool, extensions bool, access Access) (dto.ConsoleMenu, error) {
+func (s *Service) Effective(role string, may func(action string) bool, offered func(offer string) bool, extensions bool, access Access) (dto.ConsoleMenu, error) {
 	revision, err := s.st.MenuRevision()
 	if err != nil {
 		return dto.ConsoleMenu{}, err
@@ -107,19 +107,20 @@ func (s *Service) Effective(role string, may func(action string) bool, extension
 	if err != nil {
 		return dto.ConsoleMenu{}, err
 	}
-	return consoleMenuDTO(revision, m.ForViewer(menu.Viewer{May: may, Extensions: extensions})), nil
+	return consoleMenuDTO(revision, m.ForViewer(menu.Viewer{May: may, Offered: offered, Extensions: extensions})), nil
 }
 
 // defaultTenantViewer is an account of the default tenant with role: the
-// actions its role ceiling offers (no restrictions), and the extensions'
-// entries.
+// actions its role ceiling offers (no restrictions), every page the server
+// offers by a judgment of its own (the preview shows what the role may come
+// to see, the tenants page included), and the extensions' entries.
 func defaultTenantViewer(role menu.Role) menu.Viewer {
 	claims := auth.Claims{Role: string(role), TenantID: auth.DefaultTenantID}
 	offered := map[string]bool{}
 	for _, name := range claims.Actions() {
 		offered[name] = true
 	}
-	return menu.Viewer{May: func(action string) bool { return offered[action] }, Extensions: true}
+	return menu.Viewer{May: func(action string) bool { return offered[action] }, Offered: func(string) bool { return true }, Extensions: true}
 }
 
 // Editor is the editable model.

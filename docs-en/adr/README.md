@@ -792,7 +792,7 @@ Every core route declares an action (`<resource>.<verb>`, 82, each with a scope 
 
 [Decision record](0101-action-authorization.md) · 2026-12-02
 
-**Status** Accepted, steps 1 and 2 implemented
+**Status** Accepted, steps 1, 2 and 4 implemented, steps 3 and 5 partly implemented; revised 2026-12-11: default-member fallback rows apply only to members to whom the same pusher gives no account row; revised 2026-12-12: corrects the previous revision, tenant administrators remain bound by tenant hard restriction rows and their own account rows and the role is decided at request time, not implemented yet
 
 ## ADR 0102
 
@@ -800,7 +800,7 @@ The pushed table `count_limits` gives per-tenant and per-account limits on a clo
 
 [Decision record](0102-count-limits-and-resource-scope.md) · 2026-12-02
 
-**Status** Proposed
+**Status** Proposed; revised 2026-12-11: `resource_scope`'s `nodes` may be narrowed per account; revised 2026-12-12: the node picker routes also filter or mark nodes by the intersection of the tenant's and the account's scope, not implemented yet
 
 ## ADR 0103
 
@@ -960,7 +960,7 @@ Compatibility code is kept for an N-2 support window: release lines (the `YY.M` 
 
 [Decision record](0122-compat-code-support-window.md) · 2026-12-04
 
-**Status** Accepted (2026-12-04); revises 0067
+**Status** Accepted (2026-12-04); revises 0067; revised 2026-12-11: the `M` of a release line is its sequence number in the year and may exceed 12
 
 ## ADR 0123
 
@@ -1032,7 +1032,7 @@ The whole server can refuse only growth: `PlatformLimit.Growth`, while access is
 
 [Decision record](0131-growth-refused-platform-limit.md) · 2026-12-07
 
-**Status** Accepted, implemented
+**Status** Accepted, implemented; amended 2026-12-11: a node that has never joined is growth at its first connection, refused in the handshake
 
 ## ADR 0132
 
@@ -1097,6 +1097,30 @@ A callable template may declare its own interfaces in `api.routes` (`name`/`path
 [Decision record](0139-template-declared-routes-and-deployment-address.md) · 2026-12-10
 
 **Status** Accepted
+
+## ADR 0140
+
+Watched-chip catalog resolution, canonical keys, and server-owned validation (amends 0009 decision 8): built-in seed `gpus` predicates stay untouched while short names and match-preserving aliases resolve in the static hardware catalog (upholding 0009 decisions 10–11); vendor model-name hints (empty on multi-vendor ambiguity), display sub-brand stripping, and extra matching dimensions live solely in `internal/accelerator/<vendor>.go`; canonical `ChipKey` (`v1~<vendor>~<b64url>~<cc>~<arch>`) includes only the vendor's extra match dimension so domestic probes reporting `ArchID` align with catalog/custom entries, with server-backed migration for `v26.11`/`v26.12` keys retiring after `v26.14`; `GET /api/v1/inference-templates/chips/resolve` is read-only planning only, with server-owned validation and 7 field error constants in `internal/server/messages` (0067)
+
+[Decision record](0140-watched-chips-and-catalog-resolution.md) · 2026-12-10
+
+**Status** Proposed
+
+## ADR 0141
+
+Nodes hold their own boundary when the server is compromised: agents accept only binaries signed with the release key (with a rollback floor); a node-local policy file (`strict`/`permissive`, with a version floor that only rises) is enforced by the node, and under `strict` the agent refuses host terminals, container host access, paths outside the data roots and node-local network targets; Kubernetes and cloud-rented nodes are outside this protection; the platform SSH key is narrowed to probing and restarting the agent, and rotation installs the new key and removes the old ones; node SSH passwords are no longer kept; node tokens can all be reissued and are no longer stored in plaintext; nodes keep a security event log
+
+[Decision record](0141-node-holds-its-own-boundary.md) · 2026-12-11
+
+**Status** Proposed
+
+## ADR 0142
+
+Tighter access to the management plane: `server.yaml` limits the management plane and the terminal to source networks (checked where the connection is accepted; node-side enrollment routes move to the agent function); the terminal is switched by kind (host or container); local password sign-in can add TOTP, with no session before the second step; widening actions such as opening a terminal kind, unbinding TOTP or rotating the platform key need a recent second factor; `auth.require_totp` can require platform administrators to enrol, out of band
+
+[Decision record](0142-management-plane-access-limits.md) · 2026-12-11
+
+**Status** Proposed
 
 ## Numbering history
 
@@ -1300,9 +1324,9 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 1653dc43384f6e49ca8757a0280eae45a358f00a88c524a4dc9400a40eea920f ## ADR 0100 -->
 
-<!-- translation-source-sha256: 3cc719069b1fa430f8b7f9721a87f969181b2a37cb941a3ec8461e947a66d99b ## ADR 0101 -->
+<!-- translation-source-sha256: 15ebcfe16a0c0317f834d82dd9a94cf08daf1602d97bc51b058e4926275b6151 ## ADR 0101 -->
 
-<!-- translation-source-sha256: fdc6d5e4fe2dee49581ea693de40f91c9e73744f0af89140f850da40fa2dc4c9 ## ADR 0102 -->
+<!-- translation-source-sha256: e263f6bc370836752a3ee8e6e2f2be849f79a865d79fbadbbe2bf4c85ae70573 ## ADR 0102 -->
 
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 
@@ -1342,7 +1366,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
-<!-- translation-source-sha256: 17f5b9e24099da97b772fd5d9639a11b7de2f122b22a16f4da69e6a1d832302b ## ADR 0122 -->
+<!-- translation-source-sha256: 9312bd7330d0a2c43cdde998204220fb7411e1a1168f280514674b0b6f1aaff1 ## ADR 0122 -->
 
 <!-- translation-source-sha256: 52b30448aa7a7a1a5ead8f70327605709e98158432c7db5294dd043c080f51a9 ## ADR 0123 -->
 
@@ -1360,7 +1384,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f84c77f8160996085e8293f4f97578e42eac0c3f4f279db4ec22a0d9486a6ead ## ADR 0130 -->
 
-<!-- translation-source-sha256: e7063a7601cf275653dc83e6d4129dac61cfaab86a62170900f1d26e9f1b8fea ## ADR 0131 -->
+<!-- translation-source-sha256: d04991db9d4367f4f1afe7942245079911cea502e0f46056220ea51159fc3a8d ## ADR 0131 -->
 
 <!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
 
@@ -1377,5 +1401,11 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 2d64607be55a08e40aeca502d6044bd686a283dfb545c9b5b49d5b30688cf24c ## ADR 0139 -->
+
+<!-- translation-source-sha256: 63c4db797426281f81354e7101118a71100656a897bade222fc39467d81e609a ## ADR 0140 -->
+
+<!-- translation-source-sha256: 76e03f0330bb2bb10faa23b90a899eafaa35f878a497e5bc368efd7673c92846 ## ADR 0141 -->
+
+<!-- translation-source-sha256: 7860b37b400acd0dac82963ab69d78a4518938d5b792e2202f1b80814d041315 ## ADR 0142 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

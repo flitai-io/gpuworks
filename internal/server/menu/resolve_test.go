@@ -136,12 +136,12 @@ func TestResolveTable(t *testing.T) {
 }
 
 // roleViewer is an account of the default tenant with role: an
-// administrator may take every action, a user every one but managing
-// settings (and so the menu) and tenants.
+// administrator may take every action and is offered the tenants page, a
+// user every one but managing settings (and so the menu) and tenants.
 func roleViewer(role Role) Viewer {
 	return Viewer{Extensions: true, May: func(action string) bool {
 		return role == RoleAdmin || (action != SettingsManage && action != "tenants.manage")
-	}}
+	}, Offered: func(offer string) bool { return role == RoleAdmin }}
 }
 
 func replace(in []string, i int, s string) []string {
@@ -316,10 +316,10 @@ func TestForViewerFollowsTheViewersActions(t *testing.T) {
 		return func(a string) bool { return slices.Contains(actions, a) }
 	}
 	everything := func(string) bool { return true }
-	if got := m.ForViewer(Viewer{May: everything, Extensions: true}); !reflect.DeepEqual(got, m) {
+	if got := m.ForViewer(Viewer{May: everything, Offered: everything, Extensions: true}); !reflect.DeepEqual(got, m) {
 		t.Fatalf("a viewer who may do everything gets the menu itself: %q", ids(got))
 	}
-	tenant := m.ForViewer(Viewer{May: may("models.read", "deployments.read", "platform_tokens.manage", "tenants.manage")})
+	tenant := m.ForViewer(Viewer{May: may("models.read", "deployments.read", "platform_tokens.manage", "tenants.manage"), Offered: everything})
 	if got := ids(tenant); !reflect.DeepEqual(got, []string{"models:models", "inference:deployments,custom.keys1,custom.wiki1", "admin:api_keys,tenants"}) || tenant.Landing != "/models" {
 		t.Fatalf("narrowed = %q landing %s", got, tenant.Landing)
 	}
@@ -348,6 +348,43 @@ func TestForViewerFollowsTheViewersActions(t *testing.T) {
 
 // The settings entry stored overrides hide stays for whoever may manage the
 // menu and goes for everyone else, whatever the role.
+// The tenants entry, and a custom entry opening the tenants page, show only
+// to a viewer the server offers the page (the manifest's tenants_available),
+// and the offer does not stand in for tenants.manage.
+func TestForViewerFollowsTheServersOffers(t *testing.T) {
+	o := Overrides{Items: []ItemOverride{
+		{ID: "custom.tenants1", Custom: true, Group: GroupInference, Position: ip(9), Label: Text{EN: "Orgs"}, Icon: "link", Target: Target{Kind: TargetInternal, Path: "/tenants"}},
+	}}
+	m := resolve(Builtin(), o, RoleAdmin, nil)
+	everything := func(string) bool { return true }
+	none := func(string) bool { return false }
+	shows := func(v Viewer) (builtin, custom bool) {
+		for _, g := range m.ForViewer(v).Groups {
+			for _, it := range g.Items {
+				builtin = builtin || it.ID == TenantsItem
+				custom = custom || it.ID == "custom.tenants1"
+			}
+		}
+		return builtin, custom
+	}
+	for _, tc := range []struct {
+		name  string
+		v     Viewer
+		shown bool
+	}{
+		{"offered with tenants.manage", Viewer{May: everything, Offered: everything}, true},
+		{"not offered", Viewer{May: everything, Offered: none}, false},
+		{"no offers answered", Viewer{May: everything}, false},
+		{"offered without tenants.manage", Viewer{May: func(a string) bool { return a != "tenants.manage" }, Offered: everything}, false},
+		{"offered something else", Viewer{May: everything, Offered: func(o string) bool { return o != OfferTenants }}, false},
+	} {
+		builtin, custom := shows(tc.v)
+		if builtin != tc.shown || custom != tc.shown {
+			t.Errorf("%s: tenants entry %v, custom entry %v, want %v", tc.name, builtin, custom, tc.shown)
+		}
+	}
+}
+
 func TestTheSettingsEntryStaysForWhoeverManagesTheMenu(t *testing.T) {
 	o := Overrides{Groups: []GroupOverride{{ID: GroupAdmin, Hidden: true}}, Items: []ItemOverride{{ID: SettingsItem, Hidden: true}}}
 	for _, role := range Roles {

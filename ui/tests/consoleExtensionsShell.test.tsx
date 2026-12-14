@@ -425,6 +425,11 @@ test("an admin-only card is not shown to a viewer who is not an administrator", 
 // (internal/server/api/console_menu_actions_test.go); the console renders the
 // menu the manifest carries.
 
+// The tenants entry shows only when the server offers the tenants page
+// (tenants_available): the server's menu leaves it out otherwise
+// (internal/server/menu TestForViewerFollowsTheServersOffers and
+// internal/server/api TestConsoleMenuOffersTenantsOnlyWithTheManifest).
+
 test("a manifest of a server that sends no actions reads as unread, not as granting none", async () => {
   const manifestModule = await import("../src/consoleManifest.ts");
   const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");

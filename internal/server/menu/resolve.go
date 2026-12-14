@@ -55,6 +55,8 @@ type MenuItem struct {
 	// the built-in entry filed for the page's section.
 	Reads  []string
 	Action string
+	// Offer is the offer the item's page needs (CatalogItem.Offer).
+	Offer string
 	// required marks the settings entry kept only so that whoever manages
 	// the menu can reach it (the overrides would hide it): it shows only
 	// to a viewer who may take SettingsManage (Viewer.shows).
@@ -89,13 +91,13 @@ func Resolve(groups []LaidGroup, landing string, role Role, access AccessFunc) M
 					locked = true
 				}
 			}
-			reads, action := it.Reads, it.Action
+			reads, action, offer := it.Reads, it.Action, it.Offer
 			if it.Source == SourceCustom {
-				reads, action = sectionNeeds(it.Target)
+				reads, action, offer = sectionNeeds(it.Target)
 			}
 			mg.Items = append(mg.Items, MenuItem{
 				ID: it.ID, Source: it.Source, LabelKey: it.LabelKey, Label: it.Label, Icon: it.Icon,
-				Target: it.Target, Also: it.Also, Locked: locked, Reads: reads, Action: action, required: required,
+				Target: it.Target, Also: it.Also, Locked: locked, Reads: reads, Action: action, Offer: offer, required: required,
 			})
 		}
 		if len(mg.Items) > 0 {
@@ -107,21 +109,21 @@ func Resolve(groups []LaidGroup, landing string, role Role, access AccessFunc) M
 	return out
 }
 
-// sectionNeeds are the core actions a custom item's console page needs: those
-// of the built-in entry filed for the page's first path segment (its own or
-// one it also covers); none for an address or a page no built-in entry
-// covers.
-func sectionNeeds(t Target) (reads []string, action string) {
+// sectionNeeds are the core actions and the offer a custom item's console
+// page needs: those of the built-in entry filed for the page's first path
+// segment (its own or one it also covers); none for an address or a page no
+// built-in entry covers.
+func sectionNeeds(t Target) (reads []string, action, offer string) {
 	if t.Kind != TargetInternal {
-		return nil, ""
+		return nil, "", ""
 	}
 	section := firstSegment(t.Path)
 	for _, it := range builtin.Items {
 		if firstSegment(it.Target.Path) == section || slices.Contains(it.Also, section) {
-			return it.Reads, it.Action
+			return it.Reads, it.Action, it.Offer
 		}
 	}
-	return nil, ""
+	return nil, "", ""
 }
 
 // firstSegment is the first segment of a console path, without its query or
@@ -143,6 +145,10 @@ type Viewer struct {
 	// role ceiling less the action restrictions (auth.Claims.Actions). Nil
 	// may take none.
 	May func(action string) bool
+	// Offered reports whether the server offers the viewer a page by a
+	// judgment of its own (CatalogItem.Offer), as the console manifest's
+	// flags say. Nil offers none.
+	Offered func(offer string) bool
 	// Extensions is whether extension pages reach the viewer; false
 	// outside the default tenant, where no extension route answers (ADR
 	// 0101 decision 7).
@@ -150,7 +156,7 @@ type Viewer struct {
 }
 
 // shows reports whether v may use the item: its Action when it names one,
-// one of its Reads when it names any, a contributed item only when
+// its Offer when it names one, one of its Reads when it names any, a contributed item only when
 // extensions reach v, and the required settings entry only when v may
 // manage the menu.
 func (v Viewer) shows(it MenuItem) bool {
@@ -162,6 +168,9 @@ func (v Viewer) shows(it MenuItem) bool {
 		return false
 	}
 	if it.Action != "" && !may(it.Action) {
+		return false
+	}
+	if it.Offer != "" && (v.Offered == nil || !v.Offered(it.Offer)) {
 		return false
 	}
 	return len(it.Reads) == 0 || slices.ContainsFunc(it.Reads, may)

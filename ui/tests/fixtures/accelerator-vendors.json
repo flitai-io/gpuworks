@@ -158,7 +158,35 @@
         "data_parallelism",
         "external_kv_cache"
       ]
+    },
+    {
+      "id": "iluvatar",
+      "brand": "Iluvatar",
+      "frameworks": [
+        "corex"
+      ],
+      "runtimes": [
+        "docker"
+      ],
+      "features": []
+    },
+    {
+      "id": "mthreads",
+      "brand": "Moore Threads",
+      "frameworks": [
+        "musa"
+      ],
+      "runtimes": [
+        "docker",
+        "nerdctl",
+        "udocker"
+      ],
+      "features": [
+        "engine_sleep",
+        "prefill_decode_disaggregation",
+        "pipeline_parallelism"
+      ]
     }
   ],
-  "total": 8
+  "total": 10
 }

@@ -36,8 +36,8 @@ import AICard, { externalHost } from "./settings/AIConfigCard";
 import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
 import MenuSettings, { MENU_ANCHOR } from "./settings/menu/MenuSettings";
 import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
+import { manifestGrants, useConsoleActions, useExperienceAvailable } from "../extensions/featureAccess";
 import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../extensions/shell";
-import { manifestGrants, useConsoleActions } from "../extensions/featureAccess";
 
 const { Text } = Typography;
 
@@ -50,13 +50,26 @@ export { externalHost };
  * working. Console extensions' tabs (ui/src/extensions) follow these, and
  * their cards follow a built-in tab's own cards, each under its own fragment.
  */
+
+export function GeneralSettingsCards({ active }: { active: boolean }) {
+  const experienceAvailable = useExperienceAvailable();
+  return (
+    <>
+      <BrandingCard />
+      {active && <UpdatesCard />}
+      <ServerListenCard />
+      {experienceAvailable && <ExperienceCard />}
+    </>
+  );
+}
+
 /** action, when set, is the core action the tab needs: it shows once the console manifest grants it (or could not be read). */
 type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode; action?: string };
 const SETTINGS_TABS: SettingsTab[] = [
   {
     key: "general",
     anchors: [BRANDING_ANCHOR, "updates", EXPERIENCE_ANCHOR],
-    cards: (active) => <><BrandingCard />{active && <UpdatesCard />}<ServerListenCard /><ExperienceCard /></>,
+    cards: (active) => <GeneralSettingsCards active={active} />,
   },
   { key: "pull", anchors: ["pull-settings"], cards: () => <PullSettingsCard /> },
   {

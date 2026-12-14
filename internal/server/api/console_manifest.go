@@ -14,11 +14,12 @@ import (
 // leave visible (none for a viewer outside the default tenant, who reaches
 // no extension route, ADR 0101 decision 7), the banners for this viewer,
 // the core actions the viewer may take (its role ceiling less the action
-// restrictions, ADR 0101 decision 11) and the side menu this viewer sees,
-// narrowed to those actions (console_menu.go).
+// restrictions, ADR 0101 decision 11), whether the tenants page is offered
+// to it (ADR 0136 decision 11.7) and the side menu this viewer sees,
+// narrowed to those actions and that offer (console_menu.go).
 func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	ext := a.d.Extensions
-	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}, Actions: []string{}}
+	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}, Actions: []string{}, ExperienceAvailable: a.experienceOffered()}
 	if out.Edition == "" {
 		out.Edition = "community"
 	}
@@ -37,8 +38,9 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	if signedIn {
 		out.Actions = claims.Actions()
+		out.TenantsAvailable = a.tenantsOffered(r.Context(), claims)
 	}
-	viewerMenu, err := a.viewerMenu(claims, signedIn, out.Actions)
+	viewerMenu, err := a.viewerMenu(claims, signedIn, out.Actions, out.TenantsAvailable)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -99,4 +101,17 @@ func consoleFeature(s featuregate.State) dto.ConsoleFeature {
 		f.Limits = append(f.Limits, limit)
 	}
 	return f
+}
+
+// experienceOffered reports whether this server offers the experience
+// environment: an Experience implementation is wired and does not refuse the
+// environment as a whole (for example on a control-plane cluster member).
+func (a *apiHandlers) experienceOffered() bool {
+	if a.d.Experience == nil {
+		return false
+	}
+	if refusal, ok := a.d.Experience.(ExperienceRefusal); ok && refusal.Refused() != nil {
+		return false
+	}
+	return true
 }
