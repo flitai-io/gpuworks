@@ -8,6 +8,7 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["settings"]);
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+const { MemoryRouter } = await import("react-router-dom");
 const apiModule = await import("../src/api.ts");
 const { consoleManifestApi } = await import("../src/consoleManifest.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
@@ -15,6 +16,8 @@ const { GeneralSettingsCards } = await import("../src/pages/SettingsPage.tsx");
 
 const m = locale.settings.experience as Record<string, string>;
 
+// The general tab also links to the app repositories, so it renders inside a
+// router as the settings page does.
 const original = {
   branding: apiModule.api.branding,
   updates: apiModule.api.updates,
@@ -70,7 +73,7 @@ after(() => closeChannels());
 
 test("omitted experience_available in manifest skips GET /api/v1/experience and hides the card", async () => {
   const calls = stubAPIs(false);
-  render(<I18nextProvider i18n={i18n}><GeneralSettingsCards active /></I18nextProvider>);
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><GeneralSettingsCards active /></I18nextProvider></MemoryRouter>);
   await waitFor(() => assert.equal(calls.manifestCalls(), 1));
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(calls.experienceCalls(), 0);
@@ -79,7 +82,7 @@ test("omitted experience_available in manifest skips GET /api/v1/experience and 
 
 test("experience_available:true in manifest mounts ExperienceCard immediately without waiting on updates", async () => {
   const calls = stubAPIs(true);
-  render(<I18nextProvider i18n={i18n}><GeneralSettingsCards active /></I18nextProvider>);
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><GeneralSettingsCards active /></I18nextProvider></MemoryRouter>);
   await waitFor(() => assert.equal(calls.experienceCalls(), 1));
   await waitFor(() => assert.ok(screen.getByText(m.title)));
 });
