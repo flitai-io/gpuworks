@@ -166,9 +166,15 @@ var depsMemberGroups = map[string]memberGroup{
 	"Lists.Rows":                               memberRead, // assembled with Online and the preparation reads
 	"Lists.TenantRows":                         memberRead, // Rows over one tenant: the same read
 	"Log.*":                                    memberNone, // the server's log: every method, by type (deps_sessions_test.go)
-	"LogsContext":                              memberNone,
-	"LogsHistogram":                            memberNone,
-	"LogsSearch":                               memberNone,
+	"Logs.Context":                             memberNone,
+	"Logs.Histogram":                           memberNone,
+	"Logs.Search":                              memberNone,
+	"Menus.Contribute":                         memberNone, // menu management: the store's menu tables and an in-process cache
+	"Menus.Editor":                             memberNone,
+	"Menus.Effective":                          memberNone,
+	"Menus.Preview":                            memberNone,
+	"Menus.Reset":                              memberNone,
+	"Menus.Save":                               memberNone,
 	"MetricsIngest":                            memberNone,
 	"MetricsLatest":                            memberNone,
 	"MetricsQuery":                             memberNone,

@@ -181,13 +181,13 @@ func TestPlatformLimitRoutesAreTheKnownOnes(t *testing.T) {
 }
 
 // A POST is served under a limit only when it stores nothing and changes
-// nothing on a node (twelve do); one that starts work, stores something or
+// nothing on a node (thirteen do); one that starts work, stores something or
 // acts on a node is refused. The
 // server's own upgrade stays possible under any limit, bringing a new
 // package in does not.
 func TestWritesThatOnlyReadAndWritesThatBringCodeIn(t *testing.T) {
-	if n := len(platformReadingPosts); n != 12 {
-		t.Errorf("platform_limit.go names %d reading POSTs; this table has 12: add the new one here", n)
+	if n := len(platformReadingPosts); n != 13 {
+		t.Errorf("platform_limit.go names %d reading POSTs; this table has 13: add the new one here", n)
 	}
 	for _, tc := range []struct {
 		route string
@@ -199,6 +199,9 @@ func TestWritesThatOnlyReadAndWritesThatBringCodeIn(t *testing.T) {
 		{"POST /api/v1/models/local/preview", platformRead, "previews a model that is not registered"},
 		{"POST /api/v1/models/preview-url", platformRead, "previews a model that is not registered"},
 		{"POST /api/v1/evaluate", platformRead, "previews a deployment that is not created"},
+		{"POST /api/v1/console/menu/preview", platformRead, "resolves a menu customization that is not saved"},
+		{"PUT /api/v1/console/menu", platformChange, "saves the menu customization"},
+		{"POST /api/v1/console/menu/reset", platformChange, "deletes the menu customization"},
 		{"POST /api/v1/benchmarks/models", platformRead, "lists what a benchmark could target"},
 		{"POST /api/v1/providers/test", platformRead, "tests credentials that are not saved"},
 		{"POST /api/v1/storages/probe", platformChange, "mounts on a node to try a storage"},

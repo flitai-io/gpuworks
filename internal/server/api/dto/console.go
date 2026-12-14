@@ -35,6 +35,11 @@ type ConsoleManifest struct {
 	// decision 11.10); omitted (false) otherwise, so an installation that
 	// has only the default tenant and can create no other never shows it.
 	TenantShown bool `json:"tenant_shown,omitempty"`
+	// Menu is the side menu this viewer sees, already narrowed to Actions:
+	// the console's one source for it (absent from a server built without
+	// menu management). Nav stays for older consoles; Menu already holds
+	// its entries. Last on the wire.
+	Menu *ConsoleMenu `json:"menu,omitempty"`
 }
 
 // ConsolePlatform is a limit on the whole server.

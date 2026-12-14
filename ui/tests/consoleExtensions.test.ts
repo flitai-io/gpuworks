@@ -11,7 +11,12 @@ import "./helpers/dom.ts";
 const { renderHook, waitFor, cleanup } = await import("@testing-library/react");
 const registry = await import("../src/extensions/index.ts");
 const featureAccess = await import("../src/extensions/featureAccess.ts");
-const { navGroups, sectionLabelKey, selectedNavKey } = await import("../src/navigation.tsx");
+const { sectionGroup, selectedNavKey } = await import("../src/navigation.tsx");
+const { navGroupsFromMenu } = await import("../src/app/menu/consoleMenu.ts");
+const { consoleMenu } = await import("./helpers/consoleMenu.ts");
+// The server's default menu, which extension entries merge into.
+const navGroups = navGroupsFromMenu(consoleMenu());
+const sectionLabelKey = (path: string, groups: typeof navGroups) => sectionGroup(path, groups)?.labelKey;
 type ConsoleExtension = import("../src/extensions/types.ts").ConsoleExtension;
 type Availability = import("../src/extensions/featureAccess.ts").Availability;
 
@@ -71,8 +76,8 @@ test("extension entries go to the end of their group; a new group sits before ad
   assert.equal(selectedNavKey("/audit/42", merged), "/audit");
   assert.equal(selectedNavKey("/quota", merged), "/quotas");
   assert.equal(sectionLabelKey("/audit", merged), "audit:nav.group");
-  assert.equal(selectedNavKey("/audit"), "/audit", "the built-in lookup alone falls back to the path's section");
-  assert.equal(sectionLabelKey("/audit"), undefined);
+  assert.equal(selectedNavKey("/audit", navGroups), "/audit", "the server's menu alone falls back to the path's section");
+  assert.equal(sectionLabelKey("/audit", navGroups), undefined);
 });
 
 test("the manifest decides each entry: hidden, unknown and not-yet-answered entries are left out, locked ones stay marked", () => {
@@ -92,10 +97,16 @@ test("the manifest decides each entry: hidden, unknown and not-yet-answered entr
   assert.equal(pending.find((group) => group.id === "compute")?.items.at(-1)?.key, "/pools", "an entry without a feature is always shown");
 });
 
-test("a clash with the built-in menu or between extensions fails loudly", () => {
+test("the server's menu wins over an extension's own entry, and a clash between extensions fails loudly", () => {
   const all = accessFrom({});
-  assert.throws(() => registry.mergeNavGroups(navGroups, [{ id: "x1", navItems: [{ group: "admin", key: "/settings", icon, labelKey: "x" }] }], all), /menu entry \/settings is built in/);
-  assert.throws(() => registry.mergeNavGroups(navGroups, [{ id: "x1", navItems: [{ group: "nowhere", key: "/x", icon, labelKey: "x" }] }], all), /unknown group nowhere/);
+  // An entry the server's menu already holds (declared server-side, so
+  // administrators can place it) is the server's: the overlay's copy is left out.
+  const same = registry.mergeNavGroups(navGroups, [{ id: "x1", navItems: [{ group: "admin", key: "/settings", icon, labelKey: "x" }] }], all);
+  assert.deepEqual(same.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/tenants"]);
+  assert.equal(same.find((group) => group.id === "admin")?.items.find((item) => item.key === "/settings")?.labelKey, "navigation.settings");
+  // A group this viewer's menu does not have (an administrator hid it, or no such group) takes the entry with it.
+  const hidden = registry.mergeNavGroups(navGroups.filter((group) => group.id !== "compute"), [{ id: "x1", navItems: [{ group: "compute", key: "/x", icon, labelKey: "x" }, { group: "nowhere", key: "/y", icon, labelKey: "y" }] }], all);
+  assert.equal(hidden.flatMap((group) => group.items).some((item) => item.key === "/x" || item.key === "/y"), false);
   assert.throws(() => registry.mergeNavGroups(navGroups, [{ id: "x1", navGroups: [{ id: "admin", labelKey: "x" }] }], all), /menu group admin is built in/);
   assert.throws(() => registry.setConsoleExtensionsForTest([{ id: "a1", routes: [{ path: "/x", component: Page }] }, { id: "b1", routes: [{ path: "/x", component: Page }] }]), /route \/x is already contributed by a1/);
   assert.throws(() => registry.setConsoleExtensionsForTest([{ id: "a1" }, { id: "a1" }]), /extension a1 is already contributed/);

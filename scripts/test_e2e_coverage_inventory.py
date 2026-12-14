@@ -68,6 +68,29 @@ class InventoryTest(unittest.TestCase):
         self.assertIn("monitor", ids)
         self.assertIn("gpus", ids)
 
+    def test_nav_modules_come_from_the_servers_menu_catalog(self):
+        # Menu management (ADR 0111): the default menu is the server's
+        # built-in catalog; an entry's id may be a constant, and an entry
+        # not named by common's navigation keys is left to the fixed list.
+        (self.root / "ui/src/App.tsx").write_text("export default function App() { return null; }\n")
+        self.write("ui/src/navigation.tsx", "export interface NavItem { key: string }\n")
+        self.write("internal/server/menu/builtin.go", '''var builtin = Catalog{
+	Items: []CatalogItem{
+		page("monitor", GroupObservability, "/monitor", "navigation.monitor", "monitor", "fleet.read"),
+		with(page("deployments", GroupInference, "/deployments", "navigation.deployments", "deployments"), "deploy"),
+		page(SettingsItem, GroupAdmin, "/settings", "navigation.settings", "settings"),
+		acting(page(TenantsItem, GroupAdmin, "/tenants", "tenants:menu", "tenants"), "tenants.manage", RoleAdmin),
+	},
+}''')
+        self.write("ui/src/i18n/locales/zh/common.json", {"navigation": {"monitor": "监控中心", "deployments": "推理服务", "settings": "设置"}})
+        self.manifest("single", page_id="deployments")
+        result = inventory(self.root)
+        self.assertEqual(result["warnings"], [])
+        modules = {module["id"]: module for module in result["modules"]}
+        self.assertEqual(modules["settings"]["name"], "设置")
+        self.assertEqual(modules["deployments"]["paths"], ["/deployments"])
+        self.assertNotIn("tenants", modules)
+
     def test_typed_nav_groups_and_create_pages_file_under_their_list(self):
         # navGroups carries a type annotation, and the deploy page has no menu
         # entry of its own: its cases count toward the deployments list.

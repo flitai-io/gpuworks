@@ -58,7 +58,7 @@ func TestContractNothingInstalledIsTheCommunityServer(t *testing.T) {
 		t.Fatalf("routes with nothing installed differ from the community routes:\n%s\nvs\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	status, body := sv.do(http.MethodGet, "/api/v1/console/manifest", nil)
-	if status != http.StatusOK || strings.TrimSpace(string(body)) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+allActionsJSON()+`}` {
+	if status != http.StatusOK || manifestWithoutMenu(t, body) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+allActionsJSON()+`}` {
 		t.Fatalf("manifest = %d %s", status, body)
 	}
 	if status, body := sv.do(http.MethodGet, "/api/v1/plugins", nil); status != http.StatusOK || strings.TrimSpace(string(body)) != `{"items":[]}` {
@@ -269,6 +269,19 @@ func ownsKind(owners []pstate.Owner, owner, kind string) bool {
 
 // allActionsJSON is the console manifest's "actions" of a platform
 // administrator: every action of the vocabulary, in ordinal order.
+// manifestWithoutMenu is the console manifest body without its last field,
+// the side menu the server builds (menu management, ADR 0111), which other
+// tests pin; it fails the test when the manifest carries no menu.
+func manifestWithoutMenu(t *testing.T, body []byte) string {
+	t.Helper()
+	text := strings.TrimSpace(string(body))
+	at := strings.LastIndex(text, `,"menu":{`)
+	if at < 0 || !strings.HasSuffix(text, "}") {
+		t.Fatalf("manifest without a menu: %s", text)
+	}
+	return text[:at] + "}"
+}
+
 func allActionsJSON() string {
 	names := make([]string, 0, len(auth.AllActions()))
 	for _, a := range auth.AllActions() {

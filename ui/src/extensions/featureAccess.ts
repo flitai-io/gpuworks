@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsolePlatform, type FeatureAccess } from "../consoleManifest";
+import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsoleMenu, type ConsolePlatform, type FeatureAccess } from "../consoleManifest";
 import { subscribeSessionChanges } from "../session";
 
 /**
@@ -20,6 +20,8 @@ interface Snapshot {
   banners: readonly ConsoleBanner[];
   /** The limit on the whole server; absent while nothing is limited. */
   platform?: ConsolePlatform;
+  /** The viewer's side menu, as the server resolved it. */
+  menu?: ConsoleMenu;
   /** The core actions the viewer may take now, as the manifest lists them. */
   actions: ReadonlySet<string>;
   /**
@@ -78,11 +80,13 @@ function subscribe(listener: () => void) {
  *
  * A first read that has not answered within MANIFEST_FIRST_READ_DEADLINE_MS
  * (10 s) is taken as failed, so the console goes on instead of waiting on
- * one slow read: the menu shows its reading entries, extension pages show
- * without a limit notice, and the start page may be the dashboard. When the
- * late answer comes it is taken as any answer is, and what it changes
- * follows (the menu, and a start page chosen while it was out,
- * LandingCorrection). The server refuses every call it would have hidden.
+ * one slow read: the side menu is the one this user saw last on this
+ * browser (or offers a retry when there is none), extension pages show
+ * without a limit notice, and the start page is that menu's, or the
+ * dashboard. When the late answer comes it is taken as any answer is, and
+ * what it changes follows (the menu, and a start page chosen while it was
+ * out, LandingCorrection). The server refuses every call it would have
+ * hidden.
  *
  * It resolves to true when this read's answer became the console's answer,
  * and to false when the read failed or a newer read replaced it; it never
@@ -112,6 +116,7 @@ export function loadConsoleManifest(): Promise<boolean> {
         features: new Map((manifest.features ?? []).map((feature) => [feature.key, feature])),
         banners: manifest.banners ?? NO_BANNERS,
         platform: knownPlatform(manifest.platform),
+        menu: manifest.menu,
         actions: new Set(manifest.actions ?? []),
         actionsListed: Array.isArray(manifest.actions),
         experienceAvailable: Boolean(manifest.experience_available),
@@ -282,6 +287,35 @@ export function useConsolePlatform(): PlatformState {
   return { platform: current.platform, settled: current.status === "ready" || current.status === "failed" };
 }
 
+/** ManifestMenu is the side menu as the shell reads it: absent until the manifest answers. */
+export interface ManifestMenu {
+  menu?: ConsoleMenu;
+  status: "loading" | "ready" | "failed";
+}
+
+/**
+ * useManifestMenu returns the viewer's side menu from the console manifest,
+ * reading the manifest if nothing has asked yet. A refresh keeps the last
+ * answer, so the menu never blinks back to nothing.
+ */
+export function useManifestMenu(): ManifestMenu {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  const status = current.status === "ready" ? "ready" : current.status === "failed" ? "failed" : "loading";
+  return { menu: current.menu, status };
+}
+
+/**
+ * useLoadedConsoleMenu is the side menu if the manifest has answered, without
+ * asking for it: for readers beside the shell (a page's breadcrumb), which
+ * the shell's own read serves.
+ */
+export function useLoadedConsoleMenu(): ConsoleMenu | undefined {
+  return useSyncExternalStore(subscribe, () => snapshot, () => snapshot).menu;
+}
+
 /**
  * ConsoleActions are the core actions ("tenants.manage", ...) the viewer may
  * take now, as the server's console manifest lists them. settled is false
@@ -300,7 +334,8 @@ export interface ConsoleActions {
  * ManifestActions is what the console manifest says the viewer may do:
  * "answered" with the actions it lists and the pages it offers (none when
  * absent), "pending" until it answers, and "unread" when it could not be
- * read.
+ * read. The side menu already follows both on the server; a page the server
+ * offers (the tenants page) reads its offer here.
  */
 export type ManifestActions =
   | { state: "answered"; actions: ReadonlySet<string>; offers?: ReadonlySet<ConsoleOffer> }

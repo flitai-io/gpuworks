@@ -265,8 +265,8 @@ func newObservedCluster(t *testing.T, ctx context.Context) *observedCluster {
 		obs.reachMembers(business)
 		o.observed[id] = obs
 		o.business[id] = business
-		deps.LogsSearch = obs.searchLogs
-		deps.LogsHistogram = obs.histogramLogs
+		deps.Logs.Search = obs.searchLogs
+		deps.Logs.Histogram = obs.histogramLogs
 		deps.MetricsQuery = obs.queryMetrics
 	})
 	if o.cluster.leader != old {

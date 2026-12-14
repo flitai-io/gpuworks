@@ -81,6 +81,7 @@
 - [运行评测并解读报告](how-to/benchmark.md)
 - [使用 AI 助手](how-to/use-ai-helper.md)
 - [通过 MCP 接入](how-to/use-mcp.md)
+- [管理控制台菜单](how-to/manage-console-menu.md)
 
 ## 查表入口
 

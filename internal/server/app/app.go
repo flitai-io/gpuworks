@@ -16,6 +16,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
+	"gpuworks.ai/gpuworks/internal/server/consolemenu"
 	"gpuworks.ai/gpuworks/internal/server/obsingest"
 	"gpuworks.ai/gpuworks/internal/server/offlinepkg"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -463,9 +464,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		MetricsQuery:       obs.queryMetrics,
 		MetricsLatest:      obs.latestMetrics,
 		MetricsIngest:      obs.IngestMetrics,
-		LogsSearch:         obs.searchLogs,
-		LogsContext:        obs.contextLogs,
-		LogsHistogram:      obs.histogramLogs,
+		Logs:               api.LogsHooks{Search: obs.searchLogs, Context: obs.contextLogs, Histogram: obs.histogramLogs},
+		Menus:              consolemenu.New(st),
 		Monitor:            monitorService{monSvc},
 		Telemetry:          telemetry,
 		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir),

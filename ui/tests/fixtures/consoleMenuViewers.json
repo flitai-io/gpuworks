@@ -1,0 +1,333 @@
+{
+  "member": {
+    "revision": 0,
+    "landing": "/dashboard",
+    "groups": [
+      {
+        "id": "overview",
+        "items": [
+          {
+            "id": "dashboard",
+            "source": "builtin",
+            "label_key": "navigation.dashboard",
+            "icon": "dashboard",
+            "target": {
+              "kind": "internal",
+              "path": "/dashboard"
+            }
+          }
+        ]
+      },
+      {
+        "id": "observability",
+        "label_key": "navigation.groups.observability",
+        "items": [
+          {
+            "id": "monitor",
+            "source": "builtin",
+            "label_key": "navigation.monitor",
+            "icon": "monitor",
+            "target": {
+              "kind": "internal",
+              "path": "/monitor"
+            }
+          },
+          {
+            "id": "scheduling",
+            "source": "builtin",
+            "label_key": "navigation.scheduling",
+            "icon": "scheduling",
+            "target": {
+              "kind": "internal",
+              "path": "/scheduling"
+            }
+          },
+          {
+            "id": "analytics",
+            "source": "builtin",
+            "label_key": "navigation.analytics",
+            "icon": "analytics",
+            "target": {
+              "kind": "internal",
+              "path": "/analytics"
+            }
+          }
+        ]
+      },
+      {
+        "id": "compute",
+        "label_key": "navigation.groups.compute",
+        "items": [
+          {
+            "id": "providers",
+            "source": "builtin",
+            "label_key": "navigation.platforms",
+            "icon": "platforms",
+            "target": {
+              "kind": "internal",
+              "path": "/providers"
+            }
+          },
+          {
+            "id": "nodes",
+            "source": "builtin",
+            "label_key": "navigation.nodes",
+            "icon": "nodes",
+            "target": {
+              "kind": "internal",
+              "path": "/nodes"
+            }
+          },
+          {
+            "id": "gpus",
+            "source": "builtin",
+            "label_key": "navigation.gpus",
+            "icon": "gpus",
+            "target": {
+              "kind": "internal",
+              "path": "/gpus"
+            }
+          },
+          {
+            "id": "storage",
+            "source": "builtin",
+            "label_key": "navigation.storage",
+            "icon": "storage",
+            "target": {
+              "kind": "internal",
+              "path": "/storage"
+            }
+          },
+          {
+            "id": "networks",
+            "source": "builtin",
+            "label_key": "navigation.networks",
+            "icon": "networks",
+            "target": {
+              "kind": "internal",
+              "path": "/networks"
+            }
+          }
+        ]
+      },
+      {
+        "id": "models",
+        "label_key": "navigation.groups.models",
+        "items": [
+          {
+            "id": "models",
+            "source": "builtin",
+            "label_key": "navigation.models",
+            "icon": "models",
+            "target": {
+              "kind": "internal",
+              "path": "/models"
+            }
+          },
+          {
+            "id": "inference_templates",
+            "source": "builtin",
+            "label_key": "navigation.inferenceTemplates",
+            "icon": "inference_templates",
+            "target": {
+              "kind": "internal",
+              "path": "/inference-templates"
+            }
+          },
+          {
+            "id": "images",
+            "source": "builtin",
+            "label_key": "navigation.images",
+            "icon": "images",
+            "target": {
+              "kind": "internal",
+              "path": "/images"
+            }
+          }
+        ]
+      },
+      {
+        "id": "inference",
+        "label_key": "navigation.groups.inference",
+        "items": [
+          {
+            "id": "deployments",
+            "source": "builtin",
+            "label_key": "navigation.deployments",
+            "icon": "deployments",
+            "target": {
+              "kind": "internal",
+              "path": "/deployments"
+            },
+            "also": [
+              "deploy"
+            ]
+          },
+          {
+            "id": "batches",
+            "source": "builtin",
+            "label_key": "navigation.batches",
+            "icon": "batches",
+            "target": {
+              "kind": "internal",
+              "path": "/batches"
+            }
+          },
+          {
+            "id": "playground",
+            "source": "builtin",
+            "label_key": "navigation.playground",
+            "icon": "playground",
+            "target": {
+              "kind": "internal",
+              "path": "/playground/chat"
+            }
+          },
+          {
+            "id": "evaluations",
+            "source": "builtin",
+            "label_key": "navigation.evaluations",
+            "icon": "evaluations",
+            "target": {
+              "kind": "internal",
+              "path": "/evaluations"
+            }
+          }
+        ]
+      },
+      {
+        "id": "admin",
+        "label_key": "navigation.groups.admin",
+        "items": [
+          {
+            "id": "api_keys",
+            "source": "builtin",
+            "label_key": "navigation.apiKeys",
+            "icon": "api_keys",
+            "target": {
+              "kind": "internal",
+              "path": "/apikeys"
+            }
+          },
+          {
+            "id": "logs",
+            "source": "builtin",
+            "label_key": "navigation.logs",
+            "icon": "logs",
+            "target": {
+              "kind": "internal",
+              "path": "/logs"
+            }
+          },
+          {
+            "id": "settings",
+            "source": "builtin",
+            "label_key": "navigation.settings",
+            "icon": "settings",
+            "target": {
+              "kind": "internal",
+              "path": "/settings"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "other_tenant_admin": {
+    "revision": 0,
+    "landing": "/models",
+    "groups": [
+      {
+        "id": "models",
+        "label_key": "navigation.groups.models",
+        "items": [
+          {
+            "id": "models",
+            "source": "builtin",
+            "label_key": "navigation.models",
+            "icon": "models",
+            "target": {
+              "kind": "internal",
+              "path": "/models"
+            }
+          },
+          {
+            "id": "inference_templates",
+            "source": "builtin",
+            "label_key": "navigation.inferenceTemplates",
+            "icon": "inference_templates",
+            "target": {
+              "kind": "internal",
+              "path": "/inference-templates"
+            }
+          },
+          {
+            "id": "images",
+            "source": "builtin",
+            "label_key": "navigation.images",
+            "icon": "images",
+            "target": {
+              "kind": "internal",
+              "path": "/images"
+            }
+          }
+        ]
+      },
+      {
+        "id": "inference",
+        "label_key": "navigation.groups.inference",
+        "items": [
+          {
+            "id": "deployments",
+            "source": "builtin",
+            "label_key": "navigation.deployments",
+            "icon": "deployments",
+            "target": {
+              "kind": "internal",
+              "path": "/deployments"
+            },
+            "also": [
+              "deploy"
+            ]
+          },
+          {
+            "id": "batches",
+            "source": "builtin",
+            "label_key": "navigation.batches",
+            "icon": "batches",
+            "target": {
+              "kind": "internal",
+              "path": "/batches"
+            }
+          },
+          {
+            "id": "evaluations",
+            "source": "builtin",
+            "label_key": "navigation.evaluations",
+            "icon": "evaluations",
+            "target": {
+              "kind": "internal",
+              "path": "/evaluations"
+            }
+          }
+        ]
+      },
+      {
+        "id": "admin",
+        "label_key": "navigation.groups.admin",
+        "items": [
+          {
+            "id": "api_keys",
+            "source": "builtin",
+            "label_key": "navigation.apiKeys",
+            "icon": "api_keys",
+            "target": {
+              "kind": "internal",
+              "path": "/apikeys"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

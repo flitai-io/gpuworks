@@ -13,11 +13,12 @@ import (
 // features' availability, the extensions' menu entries the viewer's features
 // leave visible (none for a viewer outside the default tenant, who reaches
 // no extension route, ADR 0101 decision 7), the banners for this viewer,
-// the core actions the
-// viewer may take (its role ceiling less the action restrictions, ADR 0101
-// decision 11), and whether the console names tenants to it: its own
-// tenant in the account menu and, to one who may manage tenants, the tenants
-// page (ADR 0136 decisions 11.7 and 11.10).
+// the core actions the viewer may take (its role ceiling less the action
+// restrictions, ADR 0101 decision 11), whether the console names tenants to
+// it: its own tenant in the account menu and, to one who may manage tenants,
+// the tenants page (ADR 0136 decisions 11.7 and 11.10), and the side menu
+// this viewer sees, narrowed to those actions and that offer
+// (console_menu.go).
 func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	ext := a.d.Extensions
 	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}, Actions: []string{}, ExperienceAvailable: a.experienceOffered()}
@@ -42,6 +43,12 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 		out.TenantShown = a.tenancyInUse(r.Context(), claims)
 		out.TenantsAvailable = out.TenantShown && claims.May(auth.ActionTenantsManage)
 	}
+	viewerMenu, err := a.viewerMenu(claims, signedIn, out.Actions, out.TenantsAvailable)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out.Menu = viewerMenu
 	for _, b := range ext.Banners {
 		for _, banner := range b.Banners(r.Context(), claims) {
 			if banner.ID == "" || banner.Message.Code == "" {

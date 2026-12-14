@@ -193,17 +193,20 @@ type Deps struct {
 	Server ServerSettings
 
 	// Metrics + logs. Decoupled from the tsdb/logstore packages via callbacks.
-	// On a control-plane cluster MetricsQuery, LogsSearch, LogsContext and
-	// LogsHistogram read every member's part and say which members they
+	// On a control-plane cluster MetricsQuery and the Logs hooks (Search,
+	// Context, Histogram) read every member's part and say which members they
 	// cover (ADR 0120 decision 4.2).
 	MetricsQuery func(ctx context.Context, metric string, matchers map[string]string, startMS, endMS, stepMS int64) (MetricsAnswer, error)
 	// MetricsLatest accepts an optional inclusive upper bound, applied before
 	// selecting the latest sample for each series.
 	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
 	MetricsIngest func(node string, samples []proto.MetricSample)
-	LogsSearch    func(ctx context.Context, filter LogsFilter) (LogsPage, error)
-	LogsContext   func(ctx context.Context, anchor LogsAnchor) (LogsWindow, error)
-	LogsHistogram func(ctx context.Context, filter LogsFilter, bucketMS int64) (LogsBuckets, error)
+	// Logs searches the log store (logs_search.go).
+	Logs LogsHooks
+	// Menus is menu management (console_menu.go): the menu in the console
+	// manifest and the administrators' editor; nil leaves the manifest
+	// without a menu and the editor routes 404.
+	Menus ConsoleMenus
 	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
 	// /monitor/series. One field of a small interface (rather than three
 	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see

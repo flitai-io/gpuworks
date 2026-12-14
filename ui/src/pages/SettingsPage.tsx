@@ -34,8 +34,9 @@ import DataRetentionCard, { DATA_RETENTION_ANCHOR } from "./settings/DataRetenti
 import PrioritySettingsCard, { PRIORITY_ANCHOR } from "./settings/PrioritySettingsCard";
 import AICard, { externalHost } from "./settings/AIConfigCard";
 import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
+import MenuSettings, { MENU_ANCHOR } from "./settings/menu/MenuSettings";
 import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
-import { useExperienceAvailable } from "../extensions/featureAccess";
+import { manifestGrants, useConsoleActions, useExperienceAvailable } from "../extensions/featureAccess";
 import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../extensions/shell";
 
 const { Text } = Typography;
@@ -62,7 +63,8 @@ export function GeneralSettingsCards({ active }: { active: boolean }) {
   );
 }
 
-type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode };
+/** action, when set, is the core action the tab needs: it shows once the console manifest grants it (or could not be read). */
+type SettingsTab = { key: string; anchors: string[]; cards: (active: boolean) => ReactNode; action?: string };
 const SETTINGS_TABS: SettingsTab[] = [
   {
     key: "general",
@@ -83,6 +85,9 @@ const SETTINGS_TABS: SettingsTab[] = [
   { key: "integrations", anchors: [TELEMETRY_ANCHOR], cards: () => <><AICard /><TelemetryCard /></> },
   { key: "data", anchors: [DATA_RETENTION_ANCHOR], cards: () => <DataRetentionCard /> },
   { key: "diagnostics", anchors: [DIAGNOSTICS_ANCHOR], cards: () => <><DiagnosticsBundleCard /><DebugSessionCard /></> },
+  // Menu management: for whoever may manage settings (administrators of the
+  // default tenant); the server refuses its routes to anyone else.
+  { key: MENU_ANCHOR, anchors: [], cards: () => <MenuSettings />, action: "settings.manage" },
 ];
 
 /** settingsTabFor returns the tab a URL fragment selects (the first by default). */
@@ -120,11 +125,13 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const availabilityOf = useExtensionAvailability();
   const isAdmin = useViewerIsAdmin();
+  const { manifest } = useConsoleActions();
   const tabs = useMemo(() => {
     const extensions = consoleExtensions();
-    const builtIn = withExtensionCards(SETTINGS_TABS, mergeSettingsCards(SETTINGS_TABS, extensions, availabilityOf, isAdmin));
+    const own = SETTINGS_TABS.filter((tab) => !tab.action || manifestGrants(manifest, tab.action));
+    const builtIn = withExtensionCards(own, mergeSettingsCards(own, extensions, availabilityOf, isAdmin));
     return mergeSettingsTabs(builtIn, extensions, availabilityOf, isAdmin);
-  }, [availabilityOf, isAdmin]);
+  }, [availabilityOf, isAdmin, manifest]);
   const active = settingsTabFor(hash, tabs);
   // A card's fragment opens its tab; then bring the card into view once the
   // tab has rendered it (the browser's own jump ran against an empty page).

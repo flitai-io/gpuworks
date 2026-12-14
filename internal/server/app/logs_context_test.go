@@ -72,7 +72,7 @@ func TestLogsContextMissingAnchorWire(t *testing.T) {
 	o := newObservability(obsingest.New(obsingest.Stores{Logs: ls}))
 	// LogsContext is wired to the production callback, not a stub: a stub
 	// cannot catch the store handing the app layer an out-of-range index.
-	router := api.Router(api.Deps{Store: st, AuthSigner: signer, LogsContext: o.contextLogs})
+	router := api.Router(api.Deps{Store: st, AuthSigner: signer, Logs: api.LogsHooks{Context: o.contextLogs}})
 	get := func(t *testing.T, params url.Values) api.LogsWindow {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/logs/context?"+params.Encode(), nil)
