@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -329,13 +328,13 @@ func unitKeys(raw string) ([]string, bool) {
 	if raw == "" || raw == "null" {
 		return nil, true
 	}
-	var doc placement.Document
-	if json.Unmarshal([]byte(raw), &doc) != nil {
+	doc, err := placement.DecodeStoredDocument(raw)
+	if err != nil {
 		return nil, false
 	}
 	var keys []string
 	for _, unit := range doc.Units {
-		keys = append(keys, "|"+unit.ReplicaShapeKey())
+		keys = append(keys, "|"+unit.ReplicaShapeKey(doc.Pinned()))
 	}
 	if doc.PD != nil {
 		for role, r := range doc.PD.Roles {

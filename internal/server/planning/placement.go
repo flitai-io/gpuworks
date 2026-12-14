@@ -151,7 +151,7 @@ func placementFromDocument(document map[string]any) (Placement, error) {
 	if _, present := document["node_labels"]; present {
 		return Placement{}, fmt.Errorf("placement.node_labels is not read: state where a deployment may run as node_requirements")
 	}
-	placement := Placement{
+	out := Placement{
 		TP: placementInteger(document["tp"]),
 		PP: placementInteger(document["pp"]),
 	}
@@ -161,19 +161,19 @@ func placementFromDocument(document map[string]any) (Placement, error) {
 	if !present || indexes == nil {
 		indexes = document["gpu_indexes"]
 	} else {
-		placement.operatorChose = true
+		out.operatorChose = true
 	}
-	placement.GPUIndexes = placementIndexes(indexes)
+	out.GPUIndexes = placementIndexes(indexes)
 	pd, err := parsePD(document)
 	if err != nil {
 		return Placement{}, err
 	}
-	placement.PD = pd
+	out.PD = pd
 	units, err := parseReplicaUnits(document)
 	if err != nil {
 		return Placement{}, err
 	}
-	placement.Units = units
+	out.Units = units
 	// Early preview rows scoped top-level choices to surviving hosts in a
 	// separate map. Normalize them into the document's named replica ranks.
 	if raw, ok := document["node_cards"]; ok {
@@ -181,27 +181,11 @@ func placementFromDocument(document map[string]any) (Placement, error) {
 		if err != nil {
 			return Placement{}, err
 		}
-		var legacy map[string]struct {
-			GPUs   []int `json:"gpus"`
-			Echoed []int `json:"gpu_indexes"`
-		}
-		if err := json.Unmarshal(b, &legacy); err != nil {
-			return Placement{}, fmt.Errorf("placement.node_cards: %w", err)
-		}
-		for i := range units {
-			unit := &units[i]
-			if old, ok := legacy[unit.NodeUUID]; ok {
-				unit.GPUIndexes, unit.EchoedGPUIndexes = old.GPUs, old.Echoed
-			}
-			for j := range unit.Followers {
-				rank := &unit.Followers[j]
-				if old, ok := legacy[rank.NodeUUID]; ok {
-					rank.GPUIndexes, rank.EchoedGPUIndexes = old.GPUs, old.Echoed
-				}
-			}
+		if err := placement.ApplyLegacyReplicaCards(units, b); err != nil {
+			return Placement{}, err
 		}
 	}
-	return placement, nil
+	return out, nil
 }
 
 // placementInteger reads a whole number from any of the spellings a decoded

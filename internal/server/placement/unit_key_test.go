@@ -40,7 +40,7 @@ func TestReplicaShapeKeyIncludesEchoedPins(t *testing.T) {
 	if plain.ShapeKey() != echoed.ShapeKey() {
 		t.Fatal("PD shape includes echoed cards")
 	}
-	if echoed.ReplicaShapeKey() != chosen.ReplicaShapeKey() || echoed.ReplicaShapeKey() == plain.ReplicaShapeKey() {
+	if echoed.ReplicaShapeKey(nil) != chosen.ReplicaShapeKey(nil) || echoed.ReplicaShapeKey(nil) == plain.ReplicaShapeKey(nil) {
 		t.Fatal("ordinary replica shape does not identify the same pins in both spellings")
 	}
 }
