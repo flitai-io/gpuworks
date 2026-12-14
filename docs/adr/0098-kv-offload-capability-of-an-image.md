@@ -89,7 +89,8 @@ vLLM 原生 KV 卸载有内存层（`kv_offloading_size`）和磁盘层（`kv_di
 1. `capabilities.dgpu: false` 表示某个明确的镜像版本在真实推理中无法执行 dGPU 显存限额。声明由 runner 矩阵生成进系统目录。迁移 302 为镜像行增加可空布尔列，存量行默认无声明。省略字段时沿用节点能力判断，显式 `true` 也仍需通过节点能力校验。schema 6 的 Omni 声明由迁移 290 加入的镜像列持久化。镜像、硬件、内核来源、日期和现象按决策 9 记录。逐卡探针通过只说明它覆盖的路径通过，确认运行时超限还需推理 worker 日志或分配证据。
 2. 评估、创建和实例启动读同一个镜像事实。带显存限额的请求被拒绝时返回 `DGPU_QUOTA_IMAGE_UNSUPPORTED`，调度事件记录 `dgpu_quota_image_unsupported`。已运行的实例继续服务。重启、故障恢复、扩容或编辑需要创建新实例时应用该限制。自动选镜像继续遵循发布版本与设备兼容性规则。如果选中的镜像有该声明，评估提示更换镜像或关闭显存限额。未声明的旧镜像属于未知范围。
 3. 当带声明的 runner 被更新版本取代时，生成器仍保留该镜像行，把它标为 `manual`。这样引用旧版本或其已声明镜像源的部署仍能查到原有的限制。其他版本以各自的实测证据决定声明。
-4. schema 6 表示含 `vllm_omni` 的目录。schema 7 增加 `capabilities` 并通过签名索引 `image_catalog_v7` 发布完整目录。`image_catalog_v6` 投影去掉 `capabilities`，保留 Omni 和 KV 声明。schema 5 投影进一步剥离 Omni，schema 4 跳过 KV 卸载，schema 3 保留既有旧版选择语义。每份投影重算完整性哈希，并在版本上标记目标 schema。schema 7 的服务拒绝上传标记为旧版投影的目录，以免覆盖完整目录时丢失证据。
+4. schema 6 表示含 `vllm_omni` 的目录。schema 7 增加 `capabilities` ，签名索引的 `image_catalog_v7` 指向保留该能力声明的目录。`image_catalog_v6` 投影去掉 `capabilities`，保留 Omni 和 KV 声明。schema 5 投影进一步剥离 Omni，schema 4 跳过 KV 卸载，schema 3 保留既有旧版选择语义。每份投影重算完整性哈希，并在版本上标记目标 schema。schema 7 的服务拒绝上传标记为旧版投影的目录，以免覆盖完整目录时丢失证据。
+5. schema 8 新增仓库下载量 `download_size_bytes`，签名索引的 `image_catalog_v8.path` 指向完整目录。schema 7 投影保留 dGPU 声明并省略下载量，schema 6 及更早版本继续按各自的格式投影。兼容目录的版本取决于旧读者可见的数据，因此只修正下载量不会触发旧读者更新。导入原生 schema 2 至 7 目录时，为同一固定标签和架构保留已测值；schema 8 可以更正或撤回测量。
 
 ## 2026-12-10 修订：矩阵里的镜像能力只写在 `capabilities` 下
 
