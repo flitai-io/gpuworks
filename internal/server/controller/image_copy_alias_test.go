@@ -96,7 +96,7 @@ func TestPlanAndDeliveryAgreeOnTheAliasCacheIdentity(t *testing.T) {
 	request := planning.LaunchRequest{
 		Engine: "vllm", Model: model, Node: node, Selection: selection,
 		Placement: planning.Placement{GPUIndexes: []int{0}}, Topology: planning.DistTopology{NNodes: 1, Role: "leader"},
-		APIPort: 31000,
+		APIPort:    31000,
 		ModelMount: deploy.DefaultModelMount, ServedName: "fixture", Quick: deploy.LaunchConfig{MaxModelLen: 2048},
 		Source: planning.LaunchSourceFromDeployment(dep),
 	}

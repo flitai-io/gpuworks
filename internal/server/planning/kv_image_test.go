@@ -91,8 +91,10 @@ func TestPlanLaunchReadsADigestPinnedImagesKVDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lookup := lookupCatalogImage(st, pin); lookup.row() != nil || lookup.declarationRow() != official {
-		t.Fatalf("unresolved pin lookup = row %+v, declaration %+v; want no ordinary row and the official declaration %+v", lookup.row(), lookup.declarationRow(), official)
+	lookup := lookupCatalogImage(st, pin)
+	declaration := lookup.declarationRow()
+	if lookup.row() != nil || declaration == nil || declaration.ID != official.ID || declaration.RegistryDigest != official.RegistryDigest {
+		t.Fatalf("unresolved pin lookup = row %+v, declaration %+v; want no ordinary row and the official declaration %+v", lookup.row(), declaration, official)
 	}
 
 	_, err = PlanLaunch(context.Background(), st, storeNetworks(st), kvImageRequest(model, node, pin, deploy.LaunchConfig{KVOffloadingSize: 2}))
