@@ -943,7 +943,7 @@
     "PD_RDMA_ENDPOINT": "Node {{node}} needs a routable address and an HCA on {{network}}.",
     "PD_NVLINK_DEVICE_OVERRIDE": "Remove {{flag}} to keep the NVLink GPU group exclusively managed by the platform.",
     "PD_NVLINK_NAMESPACE": "NVLink IPC requires {{flag}}=host.",
-    "PD_NVLINK_EXCLUSIVE": "NVLink IPC requires exclusive whole GPUs, awake workers and platform-managed card assignment.",
+    "PD_NVLINK_EXCLUSIVE": "NVLink IPC requires manual placement, exclusive whole GPUs, awake workers and platform-managed card assignment.",
     "PD_NVLINK_OTHER_TENANT": "Node {{node}} has a GPU group conflict in another tenant ({{count}}). Wait for teardown.",
     "PD_NVLINK_BUSY": "GPU group on node {{node}} is held by deployment {{deployment}}. Wait for teardown.",
     "PD_NVLINK_REQUIRED": "Pin GPUs in one reported NVLink clique on {{node}}. Candidate GPUs {{gpus}}.",

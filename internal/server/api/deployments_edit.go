@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
@@ -473,8 +474,15 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	}
 	if pd, err := planning.PDOf(next.Placement); err != nil {
 		return bad(err)
-	} else if err := deployment.ValidatePDExclusivity(pd, next.VRAMLimitBytes != 0, req.Sleepable); err != nil {
-		return bad(err)
+	} else if pd != nil {
+		if err := deployment.ValidatePDExclusivity(pd, next.VRAMLimitBytes != 0, req.Sleepable); err != nil {
+			return bad(err)
+		}
+		if mode, ok := pdmode.Lookup(pd.Mode); ok && mode.NVLink {
+			if err := deploy.ValidateNVLinkDockerArgs(snapshot.DockerArgs, overrides.DockerArgs); err != nil {
+				return bad(err)
+			}
+		}
 	}
 	if sleepErr := planning.SleepDeclarable(req.Sleepable, engine.Name(), req.TargetVendor); sleepErr != nil {
 		return bad(sleepErr)

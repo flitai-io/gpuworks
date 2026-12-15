@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -144,6 +145,11 @@ func (a *apiHandlers) deleteDeployment(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err := a.d.Store.DeleteDeploymentContext(r.Context(), id); err != nil {
+			var busy *messages.ProductError
+			if errors.As(err, &busy) && busy.Code() == messages.ErrorPDNVLinkBusy {
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}

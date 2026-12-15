@@ -189,3 +189,17 @@ func TestNVLinkNamespacesAndGroupGrant(t *testing.T) {
 		}
 	}
 }
+
+func TestNVLinkManualDecodeExpandsRendezvous(t *testing.T) {
+	engine, _ := SelectEngine("sglang")
+	input := ResolveLaunchInput{Engine: engine, Params: Params{Vendor: "nvidia", ModelPath: "/model", APIPort: 30000, NNodes: 1, TensorParallel: 1,
+		MasterAddr: "127.0.0.1", MasterPort: 34125, PD: &PDLaunch{Mode: "sglang-nvidia-mooncake-nvlink", Role: "decode", SideChannelHost: "127.0.0.1", NVLinkCards: []string{"a", "b"}}}}
+	draft, ok, err := ManualCommandDraft([]ResolveLaunchInput{input})
+	if err != nil || !ok || !strings.Contains(draft, "GPUWORKS_MASTER_PORT") {
+		t.Fatalf("missing rendezvous in %q: %v", draft, err)
+	}
+	input.ContainerOverrides = ContainerOverrides{CommandMode: string(CommandManual), CmdDisplay: draft}
+	if script := manualScript(t, input); !strings.Contains(script, "127.0.0.1:34125") || strings.Contains(script, "GPUWORKS_MASTER_") {
+		t.Fatalf("decode address not expanded: %s", script)
+	}
+}

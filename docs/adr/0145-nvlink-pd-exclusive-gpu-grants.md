@@ -15,4 +15,4 @@ NVIDIA SGLang 的 Mooncake CUDA IPC 需要每个 P/D 容器能打开同一部署
 5. NVLink 模式需要宿主 IPC 和 PID namespace。按 [ADR 0129](0129-container-host-access-refused-by-default.md) 的安全开关处理，评估对两项分别给出提示。
 6. 节点失联时继续保留卡组。管理员明确删除节点时，只在同一事务内释放通过删除检查的节点上的卡组。单独删除部署仍须等待清理确认。重新使用退役机器的卡前须隔离旧容器。
 
-2026-12-15，PR #320 提案，待产品负责人确认。选择该模式会要求宿主 PID 和 IPC，即使启动器自动补齐参数，也视为部署者主动选择。创建和克隆沿用管理员安全开关，原样编辑保留警告。开启全局开关还会放行其他宿主访问。
+2026-12-15，维护者在 [PR #320](https://github.com/flitai-io/gpuworks/pull/320#issuecomment-7727342683) 中同意第一版暂用全局 `container_host_access` 开关。新建和克隆需要管理员放行宿主 PID 和 IPC，原样编辑保留警告。默认配置下无法直接部署内置 NVLink 档位。打开开关会同时允许其他工作负载申请特权和宿主目录挂载，影响范围超过本部署。依赖分支整合和 H20 复测通过前保留提议状态。[ADR 0146](0146-deployment-scoped-nvlink-namespaces.md) 提议将共享范围缩小到单个部署。

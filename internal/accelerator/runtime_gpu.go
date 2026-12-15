@@ -97,8 +97,8 @@ type RuntimeFeature string
 // RuntimeFeatureMooncakeRDMA exposes the devices needed for native Mooncake PD.
 const RuntimeFeatureMooncakeRDMA RuntimeFeature = "mooncake_rdma"
 
-// RuntimeFeatureMooncake exposes the devices needed for native Mooncake PD.
-const RuntimeFeatureMooncake RuntimeFeature = "mooncake_pd"
+// RuntimeFeatureMooncakeNVLink exposes the devices needed for native Mooncake PD.
+const RuntimeFeatureMooncakeNVLink RuntimeFeature = "mooncake_nvlink"
 
 // SupportsRuntimeFeature reports the vendor's support on the named target.
 func SupportsRuntimeFeature(vendor, target string, feature RuntimeFeature) bool {

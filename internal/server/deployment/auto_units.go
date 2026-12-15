@@ -27,6 +27,9 @@ func (s *Service) autoPlaceRequest(req *dto.DeployRequest) (bool, error) {
 	if req.NNodes <= 1 && pd == nil {
 		return false, nil
 	}
+	if err := ValidateAutoPDPlacement(pd); err != nil {
+		return false, err
+	}
 	if req.PlacementStrategy == "" {
 		req.PlacementStrategy = string(store.PlacementBinpack)
 	}
@@ -250,4 +253,14 @@ func defaultUnitStrategy(req *dto.DeployRequest) {
 	if err == nil && (req.NNodes > 1 || pd != nil) {
 		req.PlacementStrategy = string(store.PlacementBinpack)
 	}
+}
+
+// ValidateAutoPDPlacement prevents automatic replacement from dropping the pinned IPC group.
+func ValidateAutoPDPlacement(pd *planning.PDPlacement) error {
+	if pd != nil {
+		if mode, ok := pdmode.Lookup(pd.Mode); ok && mode.NVLink {
+			return productError(messages.ErrorPDNVLinkExclusive, "NVLink requires manual placement of the GPU group", nil)
+		}
+	}
+	return nil
 }

@@ -261,6 +261,20 @@ func (s Scaling) ApplyPDUpdate(dep *store.Deployment, current *PDPlacement, upda
 		return nil, scaleErr(ScaleInvalid, err)
 	}
 	next := applied.Placement
+	if applied.Mode.NVLink && (!slices.Equal(current.NVLinkIndexes(), next.NVLinkIndexes()) ||
+		!slices.Equal(current.NodeUUIDs(applied.Mode), next.NodeUUIDs(applied.Mode))) {
+		instances, err := s.Store.InstancesForDeployment(dep.ID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range instances {
+			if holdsClaim(&instances[i]) {
+				return nil, scaleErr(ScaleConflict, messages.NewProductError(messages.ErrorPDNVLinkBusy,
+					"stop the deployment and wait for cleanup before resizing the NVLink group",
+					map[string]any{"node": instances[i].NodeID, "deployment": dep.ID}))
+			}
+		}
+	}
 	if err := s.refusePDGrowth(dep, current, next); err != nil {
 		return nil, err
 	}

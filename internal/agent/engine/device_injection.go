@@ -98,7 +98,7 @@ func (e *Engine) injectInstanceDevices(ctx context.Context, ws *runtime.Workload
 	if len(spec.NVLinkCards) == 0 {
 		return e.applyDeviceInjectionForLaunch(ctx, ws, spec.GPUIndexes, target, spec.NNodes)
 	}
-	if e.prober == nil || !accelerator.SupportsRuntimeFeature(e.prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncake) || target.View != runtime.ViewGranted || spec.VRAMLimitBytes != 0 || len(spec.GPUIdents) == 0 {
+	if e.prober == nil || !accelerator.SupportsRuntimeFeature(e.prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncakeNVLink) || target.View != runtime.ViewGranted || spec.VRAMLimitBytes != 0 || len(spec.GPUIdents) == 0 {
 		return fmt.Errorf("NVLink IPC requires a confined NVIDIA runtime and identified whole GPUs")
 	}
 	cards, err := e.prober.Probe(ctx)
