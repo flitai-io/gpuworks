@@ -82,6 +82,8 @@ vLLM-Ascend v0.30.0rc2 A3 镜像。模板声明 512 GiB `/dev/shm` 和
 - **监控**：pico 的前端没有 `/metrics`，镜像里的启动器在平台分配的独立指标端口（`api.metrics.port: separate`，`${GPUWORKS_METRICS_PORT}`）上导出引擎指标：运行中与排队请求（dsfront 的 admin 状态）、会话缓存占用率、投机解码的草稿与接受 token，以及从 dsfront 每个请求的完成行解析出的输入/缓存命中/生成 token 计数（吞吐与前缀缓存命中率）和 TTFT 直方图。TPOT 与端到端延迟由网关统计。排队数只计 dsfront 入口处被挡住的请求，平时多为 0；会话缓存占用率是 pico 会话缓存的填充比例，与 vLLM 的 KV 池含义相近但不相同。
 - **启动前的页缓存**：GB10 是统一内存，刚下载完权重的节点页缓存很大，引擎按 4 个 rank 中最小的可用内存分配会话缓存，可能只分到几十 MB，长上下文与多轮复用随之失效（不报错）。首次部署前可在节点上清一次页缓存（`echo 3 | sudo tee /proc/sys/vm/drop_caches`）再启动。
 
+Pico 方案可在部署页的「自定义参数」中逐项指定接收方。例如 `--dsfront-option hold-s=30` 传给 rank 0 的前端，`--engine-option max-ctx=32768` 传给推理引擎。关闭默认思考模式用 `--dsfront-option no-thinking`。给开关填写 `thinking=false`，或给 `hold-s` 漏填值，启动器都会报错。部署页填写的同名前端参数覆盖模板默认值。单独的 `--` 会把后续所有参数传给引擎。自定义模板若需要允许用户追加前端配置，应通过 `--engine-option` 设置引擎默认值。
+
 ## Hyperflare 的部署前提
 
 - **硬件**：一台节点上 4 张 RTX PRO 6000 Blackwell（96 GB，Workstation / Max-Q / Server Edition 均可）。核心按 TP4、SM120 准备，每张卡装载约 77.5 GiB（权重、图与工作区），其余显存给 KV 池（4 卡合计约 2,010 万 token）；不能用于其他卡数或其他型号，84 GB 的 RTX 6000D 不匹配。

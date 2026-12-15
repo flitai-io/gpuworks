@@ -664,9 +664,9 @@ specs:
   display_name_en: DGX Spark (GB10) ×4 · FP8 · pico TP4 · RoCE switch
   scenario: balanced
   engine: callable
-  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-r1
+  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-r2
   weights:
     quantization: fp8
     sources:
@@ -752,9 +752,9 @@ specs:
   display_name_en: DGX Spark (GB10) ×4 · FP8 · pico TP4 · RoCE switch · max-speed (lossy)
   scenario: throughput
   engine: callable
-  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-r1
+  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-r2
   weights:
     quantization: fp8
     sources:
@@ -844,9 +844,9 @@ specs:
   display_name_en: DGX Spark (GB10) ×4 · FP8 · pico TP4 · switchless ring
   scenario: balanced
   engine: callable
-  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-r1
+  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-r2
   weights:
     quantization: fp8
     sources:
