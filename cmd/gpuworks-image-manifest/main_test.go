@@ -113,6 +113,11 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 			t.Errorf("%s: want capabilities.dgpu absent", name)
 		}
 	}
+	for name, want := range map[string]bool{"hggc13.0-sglang0.5.13-r3": true, "hggc13.0-sglang0.5.23-r1": false} {
+		if got := versions[name].Capabilities.PPUPDIPC; got == nil || *got != want {
+			t.Errorf("%s: want explicit capabilities.ppu_pd_ipc=%t", name, want)
+		}
+	}
 	checkTemplateRunnerSelection(t, matrix, versions)
 	// Out of the catalog: sglang 0.5.23 serves MiniCPM-V 4.6 models with a
 	// crash (GWKS-505). The build and the published tags stay; the catalog
@@ -638,6 +643,22 @@ func TestRunnerRejectsConflictingOmniDeclarations(t *testing.T) {
 `)
 	_, err := generate(matrix, options{Date: "2026-12-03"})
 	if err == nil || !strings.Contains(err.Error(), "requires omni") {
+		t.Fatalf("conflicting declarations: got %v", err)
+	}
+}
+
+func TestRunnerRejectsConflictingPPUIPCDeclarations(t *testing.T) {
+	matrix := []byte(`items:
+  - id: hggc13.0-sglang0.5.13
+    revision: r3
+    backend: hggc
+    platforms: [linux/amd64]
+    requires: [ppu_pd]
+    capabilities:
+      ppu_pd_ipc: false
+`)
+	_, err := generate(matrix, options{Date: "2026-12-03"})
+	if err == nil || !strings.Contains(err.Error(), "requires ppu_pd") {
 		t.Fatalf("conflicting declarations: got %v", err)
 	}
 }
