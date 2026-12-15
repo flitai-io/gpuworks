@@ -85,6 +85,58 @@ func TestABusyHolderStartingDuringADrainDrainsBeforeTheGroupSleeps(t *testing.T)
 	}
 }
 
+// A peer that goes idle after the batch formed still qualifies (by idleness
+// rather than rank), so its reason change must not discard the original drain
+// deadline of a holder that is still busy. Once that deadline passes the group
+// acts: the busy holder is cut off and the idle peer sleeps normally.
+func TestAnIdlePeerDoesNotRestartADrainingHoldersDeadline(t *testing.T) {
+	w := newResidencyWorld()
+	const a, b, waiter = 1, 2, 3
+	idleSec, waitSec := 15, 20
+	anytime := yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{
+		IdleSec: &idleSec, Unfinished: yieldpolicy.UnfinishedWait, UnfinishedWaitSec: &waitSec,
+	})
+	waiterPolicy := pol(yieldpolicy.TimeSlice)
+	holders := []Holder{
+		{DeploymentID: a, Instances: []string{"a"}, Policy: anytime},
+		{DeploymentID: b, Instances: []string{"b"}, Policy: anytime},
+	}
+	w.levels[a], w.levels[b], w.levels[waiter] = anytime, anytime, waiterPolicy
+	w.asleep[waiter] = true
+	w.activity[a] = Activity{LastRequest: t0}
+	w.activity[b] = Activity{InFlight: 1, LastRequest: t0}
+	w.inFlight["b"] = 1
+	w.waiters = []Waiter{{DeploymentID: waiter, Policy: waiterPolicy, Since: t0}}
+	w.blocking[waiter] = Blocking{Holders: holders}
+	e, c := newResidencyEvaluator(w, t0)
+
+	e.residency(c.t)
+	if !slices.Equal(w.drains, []string{"2 b true"}) || len(w.yields) != 0 {
+		t.Fatalf("initial drains=%v yields=%v", w.drains, w.yields)
+	}
+
+	// B finishes; A takes a long request and starts draining until t=21.
+	w.inFlight["b"], w.activity[b] = 0, Activity{LastRequest: t0}
+	w.inFlight["a"], w.activity[a] = 1, Activity{InFlight: 1, LastRequest: t0}
+	c.t = t0.Add(time.Second)
+	e.residency(c.t)
+	if !slices.Equal(w.drains, []string{"2 b true", "1 a true"}) || len(w.yields) != 0 {
+		t.Fatalf("handoff drains=%v yields=%v", w.drains, w.yields)
+	}
+
+	// At t=21 A is still busy and B has now been idle for 16 s, so B
+	// qualifies by idleness while A still qualifies by rank. A's expired
+	// deadline must not be restarted.
+	c.t = t0.Add(21 * time.Second)
+	e.residency(c.t)
+	if !slices.Equal(w.yields, []string{"1 abort=true", "2 abort=false"}) {
+		t.Fatalf("yields=%v, want A aborted at its original deadline and B asleep normally", w.yields)
+	}
+	if !slices.Equal(w.drains, []string{"2 b true", "1 a true", "1 a false", "2 b false"}) {
+		t.Fatalf("drains=%v, want A drained once and both holds released", w.drains)
+	}
+}
+
 // A batch whose waiter was cancelled must not keep draining its holders while
 // an unrelated peer is busy. On a successful waiter refresh the obsolete batch
 // is released at once, with no sleep orders or events.

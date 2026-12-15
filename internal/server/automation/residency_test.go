@@ -142,12 +142,11 @@ func TestDelayedYieldRejectsAHolderThatBecameBusy(t *testing.T) {
 	w := newResidencyWorld()
 	waiter := pol(yieldpolicy.TimeSlice)
 	idle := pol(yieldpolicy.Idle)
-	waitingPolicy := yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{Unfinished: yieldpolicy.UnfinishedWait})
 	holders := []Holder{
 		{DeploymentID: 1, Instances: []string{"first"}, Policy: idle},
-		{DeploymentID: 2, Instances: []string{"second"}, Policy: waitingPolicy},
+		{DeploymentID: 2, Instances: []string{"second"}, Policy: waitPolicy(yieldpolicy.Anytime, 600)},
 	}
-	w.levels[1], w.levels[2], w.levels[3] = idle, waitingPolicy, waiter
+	w.levels[1], w.levels[2], w.levels[3] = idle, holders[1].Policy, waiter
 	w.inFlight["second"] = 1
 	w.activity[2] = Activity{InFlight: 1, LastRequest: t0}
 	w.waiters = []Waiter{{DeploymentID: 3, Policy: waiter, Since: t0}}
@@ -159,10 +158,11 @@ func TestDelayedYieldRejectsAHolderThatBecameBusy(t *testing.T) {
 		t.Fatalf("initial drains=%v yields=%v", w.drains, w.yields)
 	}
 
+	// A starts work while B stays busy for its long drain. A no longer
+	// qualifies as idle; the group must give up its holds instead of
+	// excluding B's only replica from routing until B's deadline.
 	w.activity[1] = Activity{InFlight: 1, LastRequest: c.t}
 	w.inFlight["first"] = 1
-	w.inFlight["second"] = 0
-	w.activity[2] = Activity{LastRequest: c.t}
 	c.t = c.t.Add(time.Second)
 	e.residency(c.t)
 	if len(w.yields) != 0 || len(w.events) != 0 {
@@ -170,6 +170,9 @@ func TestDelayedYieldRejectsAHolderThatBecameBusy(t *testing.T) {
 	}
 	if !slices.Equal(w.drains, []string{"2 second true", "2 second false"}) {
 		t.Fatalf("drain holds were not released: %v", w.drains)
+	}
+	if len(e.res.draining) != 0 {
+		t.Fatalf("draining batches left: %v", e.res.draining)
 	}
 }
 func (w *residencyWorld) InstancesInFlight(instances []string) int {

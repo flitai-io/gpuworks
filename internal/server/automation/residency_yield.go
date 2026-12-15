@@ -74,17 +74,6 @@ func (e *Evaluator) finishDrains(now time.Time, waiters []Waiter, waitersOK bool
 		if id != batch.members[0].order.DeploymentID {
 			continue
 		}
-		if waitersOK {
-			obsolete := !batch.waiter.resume && !batchWaiterStillWaits(batch.waiter, waiters)
-			if batch.waiter.resume {
-				_, obsolete = r.source.Wakeable(batch.waiter.id)
-				obsolete = !obsolete
-			}
-			if obsolete {
-				r.releaseDrains(batch)
-				continue
-			}
-		}
 		if !waitersOK {
 			// The waiter list could not be read: read state is unknown, so
 			// keep the batch's due time in view without releasing or acting
@@ -98,6 +87,20 @@ func (e *Evaluator) finishDrains(now time.Time, waiters []Waiter, waitersOK bool
 			}
 			continue
 		}
+		waiterPolicy, ok := e.currentWaiterPolicy(batch.waiter, waiters)
+		if !ok || waiterPolicy != batch.waiter.policy {
+			r.releaseDrains(batch)
+			continue
+		}
+		// Revalidate the blocking holders and each member's current
+		// qualification before deciding whether to wait on any deadline. A
+		// member that no longer yields releases the whole group, even while
+		// a peer still has a long drain to run.
+		valid, reasons := e.revalidateDrains(now, batch, waiterPolicy)
+		if !valid {
+			r.releaseDrains(batch)
+			continue
+		}
 		// A deadline that has run out on a holder still serving is not a
 		// reason to wait further: the group acts on it now and the order
 		// cuts that holder off. Only a deadline still in the future holds
@@ -106,7 +109,11 @@ func (e *Evaluator) finishDrains(now time.Time, waiters []Waiter, waitersOK bool
 		var newDrains []int
 		for i := range batch.members {
 			member := &batch.members[i]
-			if member.reason == yieldpolicy.ReasonIdle {
+			reason := reasons[i]
+			member.reason = reason
+			member.params["reason"] = string(reason)
+			if reason == yieldpolicy.ReasonIdle {
+				member.order.Abort = false
 				continue
 			}
 			busy := r.source.InstancesInFlight(member.order.Instances) > 0
@@ -127,13 +134,6 @@ func (e *Evaluator) finishDrains(now time.Time, waiters []Waiter, waitersOK bool
 			member.order.Abort = busy || (member.deadline.IsZero() && member.drainAbort)
 		}
 		if len(newDrains) > 0 {
-			// Start the late drains only while the batch still qualifies:
-			// a stale batch gives up its holds instead of draining for a
-			// waiter or policy that no longer applies.
-			if !e.drainsStillValid(now, batch, waiters) {
-				r.releaseDrains(batch)
-				continue
-			}
 			for _, i := range newDrains {
 				member := &batch.members[i]
 				member.deadline = now.Add(member.drainLimit)
@@ -143,70 +143,54 @@ func (e *Evaluator) finishDrains(now time.Time, waiters []Waiter, waitersOK bool
 			continue
 		}
 		if ready {
-			if !e.drainsStillValid(now, batch, waiters) {
-				r.releaseDrains(batch)
-				continue
-			}
 			e.sleepYieldBatch(batch)
 			r.releaseDrains(batch)
 		}
 	}
 }
 
-// batchWaiterStillWaits says the waiter a batch was formed for is still in
-// the look's snapshot with the same policy and kind. A resume is not listed
-// by Waiters; its own terms are checked when the batch is ready to act.
-func batchWaiterStillWaits(w waiting, waiters []Waiter) bool {
-	for _, cur := range waiters {
-		if cur.DeploymentID == w.id {
-			return cur.Place == w.place && cur.Policy == w.policy
-		}
-	}
-	return false
-}
-
-// drainsStillValid rechecks what the batch was assembled on before its
+// revalidateDrains rechecks what the batch was assembled on before its
 // delayed sleep acts: the waiter still waits on the same terms, the same
 // holders still block it, and each holder still qualifies under its current
-// policy and activity. If any of it changed, the group gives up its holds and
-// is planned again from the current state rather than sleeping on stale terms.
-func (e *Evaluator) drainsStillValid(now time.Time, batch *yieldBatch, waiters []Waiter) bool {
+// policy and activity. It returns each member's current reason so a
+// qualification that moves from one yield reason to another keeps the
+// member's original deadline. If anything no longer applies, the group gives
+// up its holds and is planned again from the current state.
+func (e *Evaluator) revalidateDrains(now time.Time, batch *yieldBatch, waiterPolicy yieldpolicy.Policy) (bool, []yieldpolicy.Reason) {
 	r := e.res
 	w := batch.waiter
-	waiterPolicy, ok := e.currentWaiterPolicy(w, waiters)
-	if !ok || waiterPolicy != w.policy {
-		return false
-	}
-	if w.resume && e.cardsHeld(w.id) {
-		return false
-	}
 	blocking, err := r.source.Blocking(w.id)
 	if err != nil || blocking.Blocked || len(blocking.Holders) != len(batch.members) {
-		return false
+		return false, nil
 	}
+	if w.resume && len(blocking.Holders) > 0 {
+		return false, nil
+	}
+	reasons := make([]yieldpolicy.Reason, len(batch.members))
 	for i := range batch.members {
 		member := &batch.members[i]
 		holder := blocking.Holders[i]
 		if holder.DeploymentID != member.order.DeploymentID || !slices.Equal(holder.Instances, member.order.Instances) {
-			return false
+			return false, nil
 		}
 		if holder.Starting || holder.Waking || holder.Policy != member.policy {
-			return false
+			return false, nil
 		}
 		abort, limit := holder.Policy.Drain()
 		if abort != member.drainAbort || limit != member.drainLimit {
-			return false
+			return false, nil
 		}
 		// holderState records the start of a holder's serving turn, which
 		// must not happen until the group is confirmed. Read the state with
 		// the same rules without mutating the arbiter's turn bookkeeping.
 		state := e.holderStateRead(now, holder)
 		reason, yields := yieldpolicy.Yields(state, yieldpolicy.Waiter{Policy: waiterPolicy})
-		if !yields || reason != member.reason {
-			return false
+		if !yields {
+			return false, nil
 		}
+		reasons[i] = reason
 	}
-	return true
+	return true, reasons
 }
 
 // holderStateRead is holderState without its effect on turn or starting
