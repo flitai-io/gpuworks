@@ -8,9 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/commandlog"
@@ -174,8 +176,9 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 
 // startupOutputStage is the last non-empty line the engine printed while it
 // is still starting, bounded and stripped of terminal control sequences by
-// enginelog.Tail and of credentials by commandlog.Redact. Empty when the
-// output cannot be read or holds no line yet.
+// enginelog.Tail, of credentials by commandlog.Redact and of characters that
+// could alter the line's display. Empty when the output cannot be read or
+// holds no line yet.
 func (e *Engine) startupOutputStage(ctx context.Context, id string) string {
 	ctx, cancel := context.WithTimeout(ctx, stallSampleTimeout)
 	defer cancel()
@@ -187,7 +190,31 @@ func (e *Engine) startupOutputStage(ctx context.Context, id string) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return commandlog.Redact(lines[0])
+	return stageText(commandlog.Redact(lines[0]))
+}
+
+// terminalSequenceRE matches CSI sequences, OSC/DCS/APC/PM/SOS strings and
+// short ESC sequences. enginelog.Tail already removes common CSI forms, but
+// the status text also has to stay safe when sanitized directly and for
+// sequences Tail does not recognize.
+var terminalSequenceRE = regexp.MustCompile(`\x1b(?:[\]PX^_][^\x07]*?(?:\x07|\x1b\\|$)|\[[0-?]*[ -/]*[@-~]|[ -/]*[0-~])`)
+
+// stageText keeps one engine log line printable inside the status message:
+// terminal control sequences, control and bidi characters and line separators
+// are removed, and the result is bounded again because redaction can expand
+// the line.
+func stageText(line string) string {
+	line = terminalSequenceRE.ReplaceAllString(line, "")
+	line = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
+			return -1
+		}
+		return r
+	}, line)
+	if r := []rune(line); len(r) > 300 {
+		line = string(r[:300]) + "…"
+	}
+	return line
 }
 
 // adoptedEngineLoading says whether the engine of an adopted container is

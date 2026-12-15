@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/commandlog"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -220,6 +221,29 @@ func TestStartupHealthWaitingNamesTheEnginesStage(t *testing.T) {
 			t.Fatal("did not receive two health reports naming the engine stage")
 		case <-ticker.C:
 		}
+	}
+}
+
+// The engine's line is displayed in the status message, so terminal control
+// strings, raw controls, bidi controls and line separators must not pass
+// through, and the line stays bounded after redaction can expand it.
+//
+// go test ./internal/agent/engine -run '^TestStartupStageTextIsDisplaySafe$' -count=1
+func TestStartupStageTextIsDisplaySafe(t *testing.T) {
+	line := "\x1b]0;title\x07\x1b[31mLoading\x1b[0m\u202E \u2028 " + strings.Repeat("x", 400)
+	got := stageText(line)
+	if !strings.HasPrefix(got, "Loading ") || strings.ContainsAny(got, "\x1b\x07\u202E\u2028") {
+		t.Fatalf("stage text is not display-safe: %q", got)
+	}
+	if len([]rune(got)) > 301 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("stage text is not bounded: %d runes, %q", len([]rune(got)), got)
+	}
+	redacted := commandlog.Redact(strings.Repeat("x", 292) + " --token=secret-value")
+	if !strings.Contains(redacted, "<redacted>") || len([]rune(redacted)) <= 300 {
+		t.Fatalf("test input was not expanded by redaction: %q", redacted)
+	}
+	if got := stageText(redacted); len([]rune(got)) != 301 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("redaction-expanded line is not bounded: %q", got)
 	}
 }
 
