@@ -74,6 +74,37 @@ func TestPlanLaunchHoldsTheLaunchToItsImagesKVDeclaration(t *testing.T) {
 	}
 }
 
+// A template that pins the image through its private registry digest still
+// reaches the declaration the official catalog row records for that content
+// (GWKS-1086). Only official rows are asked, and only a well-formed digest
+// pin takes the shortcut.
+func TestPlanLaunchReadsADigestPinnedImagesKVDeclaration(t *testing.T) {
+	const (
+		ref    = "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
+		digest = "sha256:33d94768ff9a895bdc8874cae09940aede1b0e88218e52ed52231b8f86a91beb"
+		pin    = "registry.zstack.ai/gpuworks/gpuworks-runner@" + digest
+	)
+	st, model, node := kvImageFixture(t, "digest-pin", store.Image{ImageRef: ref, RegistryDigest: digest, KVMemoryTier: "unsupported"}, "6.8.0-147-generic")
+
+	_, err := PlanLaunch(context.Background(), st, storeNetworks(st), kvImageRequest(model, node, pin, deploy.LaunchConfig{KVOffloadingSize: 2}))
+	var product *messages.ProductError
+	if !errors.As(err, &product) || product.Code() != messages.ErrorKVOffloadTierUnsupportedByImage || product.Params()["image"] != pin || product.Params()["tier"] != "memory" {
+		t.Fatalf("error = %v, want %s for the pin", err, messages.ErrorKVOffloadTierUnsupportedByImage)
+	}
+
+	// An unknown digest names no declaration, and a malformed pin is not read
+	// as one: both launches keep the native tier they ask for.
+	for _, unknown := range []string{
+		"registry.zstack.ai/gpuworks/gpuworks-runner@sha256:" + "0" + digest[len("sha256:0"):],
+		"registry.zstack.ai/gpuworks/gpuworks-runner@not-a-digest",
+	} {
+		plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), kvImageRequest(model, node, unknown, deploy.LaunchConfig{KVOffloadingSize: 2}))
+		if err != nil || !plan.Output.Result.OK {
+			t.Fatalf("%s: result = %+v err=%v", unknown, plan.Output.Result, err)
+		}
+	}
+}
+
 // A node whose kernel is below the image's disk tier floor is refused for a
 // launch with the disk tier, and only for that launch.
 func TestPlanLaunchRefusesANodeBelowTheImagesDiskTierKernel(t *testing.T) {

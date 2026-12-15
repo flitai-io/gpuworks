@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"encoding/hex"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -10,9 +11,12 @@ import (
 )
 
 // ImageRefReader is the read a launch needs to find its image's catalog row;
-// *store.Store satisfies it.
+// *store.Store satisfies it. A reference pinned by digest also reaches the
+// official row that declares that digest, since a template may name the same
+// image through its private registry.
 type ImageRefReader interface {
 	ResolveImageRef(ref string) (*store.Image, error)
+	ImageByRegistryDigest(digest string) (*store.Image, error)
 }
 
 // ImageKVOffloadOf is what the catalog row of a launch's image declares about
@@ -38,8 +42,27 @@ func lookupCatalogImage(images ImageRefReader, ref string) *catalogImageLookup {
 	}
 	if row, err := images.ResolveImageRef(lookup.ref); err == nil {
 		lookup.image = row
+		return lookup
+	}
+	if digest, ok := pinnedDigest(lookup.ref); ok {
+		if row, err := images.ImageByRegistryDigest(digest); err == nil {
+			lookup.image = row
+		}
 	}
 	return lookup
+}
+
+// pinnedDigest is the digest of a reference the user, a deployment or a
+// template pinned with @sha256:<64 hex>.
+func pinnedDigest(ref string) (string, bool) {
+	_, digest, ok := strings.Cut(strings.TrimSpace(ref), "@")
+	if !ok || len(digest) != len("sha256:")+64 || !strings.HasPrefix(digest, "sha256:") {
+		return "", false
+	}
+	if _, err := hex.DecodeString(digest[len("sha256:"):]); err != nil {
+		return "", false
+	}
+	return digest, true
 }
 
 // row is the catalog row the lookup read, nil when it read none: the catalog

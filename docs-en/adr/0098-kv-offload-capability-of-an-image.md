@@ -97,6 +97,11 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 2. Only the matrix, a build input, changes. The field positions of the image catalog (`catalog-seed.json`), its schema version, its projections and the `images` table stay as they are: the generator writes `capabilities.vllm_omni` and `capabilities.kv_offload` back to the version's existing `vllm_omni` and `kv_offload`, and `capabilities.dgpu` still goes into the version's `capabilities`. The catalog generated before and after the move is byte-for-byte identical.
 3. The generator decodes the matrix strictly: a capability key outside `capabilities`, or an undeclared key under it, is an error. A new image capability starts with an amendment to this ADR and is then declared in the generator's `matrixCapabilities`; no capability key of any kind goes at the top level of an item.
 
+## 2026-12-15 amendment: resolving declarations for digest references
+
+1. Template packages often pin the same content as a system image through a private registry's `@sha256:` digest (the Kunlun P800 package, for example). The launch check of decision 5 finds the official image row through `registry_digest`: a digest is the content's identity, so the spelling of the registry does not change which tiers the image declares. Only `source = official` rows are read, and duplicate digests are broken by the lowest ID.
+2. `ResolveImageRef` still does not treat a digest reference as general image resolution; the digest is used only for declaration lookup (`ImageByRegistryDigest`), following the existing boundary of the Omni evidence. The behavior, product codes and parameters are unchanged; it only brings an image of the same content, pinned by digest, into the decision 5 check.
+
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
 
 <!-- translation-source-sha256: dd7a339445365b5d7bce308abccefb8ca5837c8483129a2b1214e0aa57216090 ## Background -->
@@ -107,4 +112,6 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 <!-- translation-source-sha256: da5e041b55a2fb66f02beafd4eb8aa0801e51067bf9541ccb5cbc2fcaadd0493 ## 2026-12-03 amendment: dGPU memory quotas -->
 
-<!-- translation-source-sha256: 91705733a55aaf2ebc21a1f536e8bc9163383f0d4ba04ff8608f57bfcb7d6ffc ## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities` -->
+<!-- translation-source-sha256: 17b2c14eeb0fee1738fd70f9b7e1f64cba6207b658e63061372474d18e301e4b ## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities` -->
+
+<!-- translation-source-sha256: 9b3f7afe6808e373f690836e472824edba41e7009445c1bcd245d0240dfa4de0 ## 2026-12-15 amendment: resolving declarations for digest references -->

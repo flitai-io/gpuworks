@@ -54,6 +54,7 @@ Community and custom images, and images the catalog does not have, declare nothi
 "In effect" is judged on the final composed command (quick parameters, template arguments and user arguments). These declarations are not judged when an external backend is selected.
 `planning` reads the catalog row once by image reference when it resolves a launch (`catalogImageLookup`), and shares that read with the image size and the node cache record.
 The evaluate and create preflight reads each rank's own image (`planning.ImageKVOffloadOf`).
+An image reference may be spelled with an `@sha256:` digest; such a reference finds the same declaration through the official row's `registry_digest`, so a template that pins the same content through a private registry is held to these declarations too.
 
 A new declaration needs evidence from real hardware: the item's `note` states the hardware model, the kernel release, the image, the date and what happened. No machine address or hostname appears anywhere public (the repository, the published catalog, the change request).
 
@@ -79,7 +80,7 @@ A new declaration needs evidence from real hardware: the item's `note` states th
 
 <!-- translation-source-sha256: 2ccc8000c8120bc4347df671351d7f818cbb7e9b90b6808f12121686d0bd9921 ## Where each part lives -->
 
-<!-- translation-source-sha256: d4637605e33465fb2541c017e28c788b0b3f5daf22b015d238ac0673dfb90800 ## What an image declares about the native tiers -->
+<!-- translation-source-sha256: fd360ecff0466f91176892a365d2257c6c401bbf45bc57f78bddbeffb4bbbd87 ## What an image declares about the native tiers -->
 
 <!-- translation-source-sha256: 689c687cf253e1c603096cb12b8fba44c9f011f358f64c44d34b5825d767b056 ## Adding a backend -->
 

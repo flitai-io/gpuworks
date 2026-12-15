@@ -17,11 +17,14 @@ import (
 
 func TestP800R1NativeKVOffloadAdmission(t *testing.T) {
 	const (
-		image   = "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
-		mirror  = "quay.io/" + image
-		node    = "p800-kv-node"
-		code    = "KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE"
-		weights = "Qwen/Qwen3-0.6B"
+		image    = "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
+		mirror   = "quay.io/" + image
+		digest   = "sha256:33d94768ff9a895bdc8874cae09940aede1b0e88218e52ed52231b8f86a91beb"
+		privDig  = "registry.zstack.ai/gpuworks/gpuworks-runner@" + digest
+		node     = "p800-kv-node"
+		code     = "KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE"
+		weights  = "Qwen/Qwen3-0.6B"
+		unknownD = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 	)
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
@@ -65,9 +68,11 @@ func TestP800R1NativeKVOffloadAdmission(t *testing.T) {
 	}{
 		{"pinned-memory", fmt.Sprintf(`"node_uuid":%q,"image":%q,"quick_params":{"kv_offloading_size":2}`, node, image), image, "memory", "kv_offloading_size"},
 		{"automatic-mirror-memory", fmt.Sprintf(`"placement_mode":"auto","image":%q,"quick_params":{"kv_offloading_size":2}`, mirror), mirror, "memory", "kv_offloading_size"},
+		{"private-digest-memory", fmt.Sprintf(`"node_uuid":%q,"image":%q,"quick_params":{"kv_offloading_size":2}`, node, privDig), privDig, "memory", "kv_offloading_size"},
 		{"pinned-default-image", fmt.Sprintf(`"node_uuid":%q,"quick_params":{"kv_offloading_size":2}`, node), image, "memory", "kv_offloading_size"},
 		{"pinned-disk-and-memory", fmt.Sprintf(`"node_uuid":%q,"image":%q,"quick_params":{"kv_disk_offload":true,"kv_offloading_size":2,"shared_kv_dir":"/kv-cache","kv_disk_limit_gib":10}`, node, image), image, "memory", "kv_offloading_size"},
 		{"raw-disk-connector", fmt.Sprintf(`"node_uuid":%q,"image":%q,"extra_args":%q`, node, image, rawDisk), image, "disk", "kv_disk_offload"},
+		{"private-digest-raw-disk-connector", fmt.Sprintf(`"node_uuid":%q,"image":%q,"extra_args":%q`, node, privDig, rawDisk), privDig, "disk", "kv_disk_offload"},
 		{"template-memory", fmt.Sprintf(`"node_uuid":%q,"template_id":%d,"template_spec_name":"p800-native-kv"`, node, template.ID), image, "memory", "kv_offloading_size"},
 		{"other-connector-keeps-vendor-refusal", fmt.Sprintf(`"node_uuid":%q,"image":%q,"extra_args":%q`, node, image, otherConnector), "", "", ""},
 	} {
@@ -108,6 +113,7 @@ func TestP800R1NativeKVOffloadAdmission(t *testing.T) {
 	for _, tc := range []struct{ name, image, fields, command string }{
 		{"offload-disabled", image, `"quick_params":{"kv_disk_offload":false}`, ""},
 		{"other-image", "example/kunlun:vllm", `"quick_params":{"kv_offloading_size":2}`, "--kv-offloading-size"},
+		{"unknown-digest", "registry.zstack.ai/gpuworks/gpuworks-runner@" + unknownD, `"quick_params":{"kv_offloading_size":2}`, "--kv-offloading-size"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := request(tc.name, fmt.Sprintf(`"node_uuid":%q,"image":%q,%s`, node, tc.image, tc.fields))
