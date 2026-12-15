@@ -76,9 +76,12 @@ func TestYieldGroupWaitsForAllDrainsBeforeSleepingAnOccupant(t *testing.T) {
 		{DeploymentID: 1, Instances: []string{"first"}, Policy: pol(yieldpolicy.Anytime)},
 		{DeploymentID: 2, Instances: []string{"second"}, Policy: yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{Unfinished: yieldpolicy.UnfinishedWait})},
 	}
+	w.levels[3] = pol(yieldpolicy.Idle)
+	w.waiters = []Waiter{{DeploymentID: 3, Policy: w.levels[3], Since: t0}}
+	w.blocking[3] = Blocking{Holders: holders}
 	w.inFlight["second"] = 1
 	e, _ := newResidencyEvaluator(w, t0)
-	e.yieldTogether(t0, holders, []yieldpolicy.Reason{yieldpolicy.ReasonRank, yieldpolicy.ReasonRank}, waiting{id: 3})
+	e.yieldTogether(t0, holders, []yieldpolicy.Reason{yieldpolicy.ReasonRank, yieldpolicy.ReasonRank}, waiting{id: 3, policy: w.levels[3], since: t0})
 	e.finishDrains(t0)
 	if !slices.Equal(w.drains, []string{"2 second true"}) || len(w.yields) != 0 {
 		t.Fatalf("before every holder is ready: drains=%v sleeps=%v", w.drains, w.yields)
@@ -88,6 +91,82 @@ func TestYieldGroupWaitsForAllDrainsBeforeSleepingAnOccupant(t *testing.T) {
 	if !slices.Equal(w.yields, []string{"1 abort=true", "2 abort=false"}) ||
 		!slices.Equal(w.drains, []string{"2 second true", "2 second false"}) {
 		t.Fatalf("after draining: sleeps=%v drains=%v", w.yields, w.drains)
+	}
+}
+
+// A delayed group must recheck the waiter and every holder's current policy
+// and traffic before acting. Here the first holder stops yielding while the
+// second holder drains, so neither holder may be put to sleep on the stale
+// batch.
+func TestDelayedYieldRejectsAChangedHolderPolicy(t *testing.T) {
+	w := newResidencyWorld()
+	waiter := pol(yieldpolicy.TimeSlice)
+	anytime := pol(yieldpolicy.Anytime)
+	waitingPolicy := yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{Unfinished: yieldpolicy.UnfinishedWait})
+	holders := []Holder{
+		{DeploymentID: 1, Instances: []string{"first"}, Policy: anytime},
+		{DeploymentID: 2, Instances: []string{"second"}, Policy: waitingPolicy},
+	}
+	w.levels[1], w.levels[2], w.levels[3] = anytime, waitingPolicy, waiter
+	w.inFlight["second"] = 1
+	w.waiters = []Waiter{{DeploymentID: 3, Policy: waiter, Since: t0}}
+	w.blocking[3] = Blocking{Holders: holders}
+	e, c := newResidencyEvaluator(w, t0)
+	e.residency(c.t)
+	if !slices.Equal(w.drains, []string{"2 second true"}) || len(w.yields) != 0 {
+		t.Fatalf("initial drains=%v yields=%v", w.drains, w.yields)
+	}
+
+	never := pol(yieldpolicy.Never)
+	w.levels[1] = never
+	w.activity[1] = Activity{InFlight: 1, LastRequest: c.t}
+	w.blocking[3] = Blocking{Holders: []Holder{
+		{DeploymentID: 1, Instances: []string{"first"}, Policy: never},
+		{DeploymentID: 2, Instances: []string{"second"}, Policy: waitingPolicy},
+	}}
+	w.inFlight["second"] = 0
+	c.t = c.t.Add(time.Second)
+	e.residency(c.t)
+	if len(w.yields) != 0 || len(w.events) != 0 {
+		t.Fatalf("stale group acted after policy change: yields=%v events=%v", w.yields, w.events)
+	}
+	if !slices.Equal(w.drains, []string{"2 second true", "2 second false"}) {
+		t.Fatalf("drain holds were not released: %v", w.drains)
+	}
+}
+
+// An idle-only holder that becomes busy while the other holder drains no
+// longer qualifies as idle, so the delayed group must release its drain holds
+// and plan again instead of sleeping it.
+func TestDelayedYieldRejectsAHolderThatBecameBusy(t *testing.T) {
+	w := newResidencyWorld()
+	waiter := pol(yieldpolicy.TimeSlice)
+	idle := pol(yieldpolicy.Idle)
+	waitingPolicy := yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{Unfinished: yieldpolicy.UnfinishedWait})
+	holders := []Holder{
+		{DeploymentID: 1, Instances: []string{"first"}, Policy: idle},
+		{DeploymentID: 2, Instances: []string{"second"}, Policy: waitingPolicy},
+	}
+	w.levels[1], w.levels[2], w.levels[3] = idle, waitingPolicy, waiter
+	w.inFlight["second"] = 1
+	w.waiters = []Waiter{{DeploymentID: 3, Policy: waiter, Since: t0}}
+	w.blocking[3] = Blocking{Holders: holders}
+	e, c := newResidencyEvaluator(w, t0)
+	e.started = t0.Add(-2 * time.Minute)
+	e.residency(c.t)
+	if !slices.Equal(w.drains, []string{"2 second true"}) || len(w.yields) != 0 {
+		t.Fatalf("initial drains=%v yields=%v", w.drains, w.yields)
+	}
+
+	w.activity[1] = Activity{InFlight: 1, LastRequest: c.t}
+	w.inFlight["second"] = 0
+	c.t = c.t.Add(time.Second)
+	e.residency(c.t)
+	if len(w.yields) != 0 || len(w.events) != 0 {
+		t.Fatalf("stale group acted after holder became busy: yields=%v events=%v", w.yields, w.events)
+	}
+	if !slices.Equal(w.drains, []string{"2 second true", "2 second false"}) {
+		t.Fatalf("drain holds were not released: %v", w.drains)
 	}
 }
 func (w *residencyWorld) InstancesInFlight(instances []string) int {

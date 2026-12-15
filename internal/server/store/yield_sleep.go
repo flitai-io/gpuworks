@@ -19,7 +19,7 @@ func (s *Store) OrderYieldSleeps(orders []YieldSleep) (int, error) {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		for i, order := range orders {
 			index = i
-			if err := orderInstancesSleep(tx, order.DeploymentID, order.Instances, order.Level, order.Mode, order.Held); err != nil {
+			if err := orderYieldInstancesSleep(tx, order.DeploymentID, order.Instances, order.Level, order.Mode, order.Held); err != nil {
 				return err
 			}
 		}
@@ -32,4 +32,28 @@ func (s *Store) OrderYieldSleeps(orders []YieldSleep) (int, error) {
 		s.publishInstancesSleep(order.DeploymentID, order.Instances)
 	}
 	return 0, nil
+}
+
+// orderYieldInstancesSleep is a yield group's write in tx. Unlike an ordinary
+// instance or deployment-wide sleep, every named recipient must still hold a
+// sleep intent: a yield that races a replica leaving cannot put the other
+// holders to sleep and leave this one awake.
+func orderYieldInstancesSleep(tx *gorm.DB, depID uint, uuids []string, level int, mode string, held bool) error {
+	var insts []Instance
+	if err := acrossTenants(tx).db.Where("deployment_id = ? AND uuid IN ?", depID, uuids).Find(&insts).Error; err != nil {
+		return err
+	}
+	byUUID := make(map[string]Instance, len(insts))
+	for i := range insts {
+		byUUID[insts[i].UUID] = insts[i]
+	}
+	ordered := make([]Instance, 0, len(uuids))
+	for _, uuid := range uuids {
+		in, ok := byUUID[uuid]
+		if !ok || !HoldsSleepIntent(&in) {
+			return ErrNotFound
+		}
+		ordered = append(ordered, in)
+	}
+	return writeSleepIntent(tx, ordered, level, mode, held)
 }
