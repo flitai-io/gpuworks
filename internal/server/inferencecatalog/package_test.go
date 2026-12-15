@@ -8,12 +8,16 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"gpuworks.ai/gpuworks/pkg/catalogasset"
 )
 
 func packageFixture(t *testing.T) fstest.MapFS {
@@ -249,6 +253,71 @@ func TestReadPackageArchiveRoundTripsAndRejectsLinks(t *testing.T) {
 	if _, err := ReadPackageArchive(bytes.NewReader(malicious.Bytes())); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("symlink archive error=%v", err)
 	}
+}
+
+// TestReadPackageArchiveRejectsOversizedPackage is the GWKS-278 regression: a
+// package whose compressed size passes the 16 MiB cap must fail with the
+// size-limit error rather than the "unexpected EOF" the cut-off gzip stream
+// produces mid-entry. Before the fix the reader returned the raw EOF error
+// because it bailed out before reaching its own size check.
+func TestReadPackageArchiveRejectsOversizedPackage(t *testing.T) {
+	files := packageFixture(t)
+	blob := make([]byte, catalogasset.MaxPackageBytes+2<<20)
+	if _, err := rand.New(rand.NewSource(1)).Read(blob); err != nil {
+		t.Fatal(err)
+	}
+	archive := packRawPackage(t, files, "models/org/model/assets/blob.bin", blob)
+	if int64(archive.Len()) <= catalogasset.MaxPackageBytes {
+		t.Fatalf("fixture archive is %d bytes, want > %d", archive.Len(), catalogasset.MaxPackageBytes)
+	}
+
+	_, err := ReadPackageArchive(bytes.NewReader(archive.Bytes()))
+	if err == nil {
+		t.Fatal("oversized package was accepted")
+	}
+	message := err.Error()
+	if !strings.Contains(message, "exceeds") {
+		t.Fatalf("oversized package error=%v, want size-limit error", err)
+	}
+	if strings.Contains(message, "unexpected EOF") {
+		t.Fatalf("oversized package still reports unexpected EOF: %v", err)
+	}
+}
+
+// packRawPackage writes a deterministic gzip+tar archive of files plus one
+// extra entry, bypassing PackPackage's size validation so the reader's own cap
+// is what the test exercises.
+func packRawPackage(t *testing.T, files fstest.MapFS, extraName string, extra []byte) bytes.Buffer {
+	t.Helper()
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	gz.Header.ModTime = time.Unix(0, 0).UTC()
+	tw := tar.NewWriter(gz)
+	write := func(name string, data []byte) {
+		header := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(data)), ModTime: time.Unix(0, 0).UTC(), Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+		if err := tw.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range names {
+		write(name, files[name].Data)
+	}
+	write(extraName, extra)
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return archive
 }
 
 // Packages written before display names (schema 1) still load; one newer
