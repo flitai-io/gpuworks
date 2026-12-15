@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1.7
+# The stock launcher already supports --front-bin. The release bake injects
+# the patched text image here to also expose user-supplied frontend options.
+ARG PICO_IMAGE=swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4@sha256:266525ce7d23e9ae0d3eff14479bbaaf180dbf534093eb8625d23dc70e30b1e6
+FROM --platform=$BUILDPLATFORM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS wheels
+COPY vision-requirements.txt /tmp/requirements.txt
+# PyTorch 25.09 uses CPython 3.12 on arm64. Install exactly those wheels without
+# executing target code during the image build.
+RUN python -m pip install --no-deps --only-binary=:all: --no-cache-dir --no-compile --require-hashes \
+    --platform manylinux2014_aarch64 --implementation cp --python-version 3.12 --abi cp312 --abi abi3 \
+    --target /packages -r /tmp/requirements.txt
+
+FROM ${PICO_IMAGE} AS pico
+FROM nvcr.io/nvidia/pytorch@sha256:89172d8ef9c4641aacdcddf02c085bf7a736501b443ce2c4e0a660754f67106b
+COPY --from=pico /opt/pico/ /opt/pico/
+COPY --from=pico /usr/share/doc/pico-dgx-ds4/LICENSE /usr/share/doc/pico-dgx-ds4/LICENSE
+COPY --from=pico /etc/libibverbs.d/mlx5.driver /etc/libibverbs.d/mlx5.driver
+COPY --from=pico /usr/lib/aarch64-linux-gnu/libibverbs/libmlx5-rdmav34.so /usr/lib/aarch64-linux-gnu/libibverbs/libmlx5-rdmav34.so
+COPY --from=pico /usr/lib/aarch64-linux-gnu/libibverbs.so.1* /usr/lib/aarch64-linux-gnu/libmlx5.so.1* /usr/lib/aarch64-linux-gnu/libnl-3.so.200* /usr/lib/aarch64-linux-gnu/libnl-route-3.so.200* /usr/lib/aarch64-linux-gnu/
+ADD --chmod=0644 --checksum=sha256:7e93f6794a423d499a97f1b3e5c1569aac1c669e877b85925876a57fc4c29283 https://raw.githubusercontent.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/c870ce46cddd0f98be0d553e07df4ce47fab4815/ds41f-4xgx10-switchless/tools/vision/vision_encoder.py /opt/pico/vision/vision_encoder.py
+ADD --chmod=0644 --checksum=sha256:2e0613dd11fc5c5b3ac084196683fe3edf9c77856a05c0f8c0903ec87ddeb4b4 https://raw.githubusercontent.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/c870ce46cddd0f98be0d553e07df4ce47fab4815/ds41f-4xgx10-switchless/tools/vision/video_frames.py /opt/pico/vision/video_frames.py
+ADD --chmod=0644 --checksum=sha256:d689db0a0c13a9e67b3c4a16504c2cb218ea7a86e88de8b013de1e8e412bf0ce https://raw.githubusercontent.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/c870ce46cddd0f98be0d553e07df4ce47fab4815/NOTICE /opt/pico/vision/NOTICE
+COPY --from=wheels /packages/ /opt/pico/vision/site-packages/
+COPY --chmod=0755 vision-front /opt/pico/vision-front
+ENTRYPOINT ["/opt/pico/picolaunch"]

@@ -29,6 +29,7 @@
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | pico spark-max 无损档（输出精确），TP4；126 个会话槽：1 个 1M 上下文、125 个 64K；投机解码、copy drafts 与 `prediction` 字段；四台接在同一台 RoCE 交换机上（`--topology switch`） |
 | `fp8-pico-nvidia-gb10-tp4-max-speed` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | 同一引擎与权重，用配方的极速档（`--profile max-speed`）：FP4 解码权重、专家裁剪、放宽的草稿门控。各并发吞吐约为无损档的 1.6–1.9 倍；输出不再精确（HumanEval 94.5%，无损档 97.6%） |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，每节点 1 卡，**环形组网（无交换机）** | 同一引擎与权重，走 pico 的有线环形组网（`--topology ring`）：无交换机，4 根点对点线缆；不带引擎的两个仅交换机适用的开关（`DSGB10_RING_DIRECT`、`DSGB10_RING_RSBAL`）。已用 pico 自己的环形 fleet 文件做单元测试，**尚未在真机上验证** |
+| `fp8-pico-nvidia-gb10-tp4-vision` | 四台 DGX Spark，每台一张 GB10，**RoCE 交换机** | 无损档图文输入。rank 0 的视觉编码器就绪后开放对话接口。 |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell（96 GB）× 4，单机 | Hyperflare 官方 `gb202` 核心：TP4，64 个并发槽，DSpark 7 个草稿 token，1M 上下文，文本与图片；Engram 表放主机内存（需要约 260 GiB 主机内存）；单用户代码约 680 token/s，见下文实测 |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23 `dtk26.04-sglang0.5.23-r3`：W4A8 量化、189 GiB Engram 主机内存卸载、DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5 与完整 Draft CUDA Graph，支持 Radix 前缀缓存，见下文实测 |
 
@@ -72,6 +73,8 @@ vLLM-Ascend v0.30.0rc2 A3 镜像。模板声明 512 GiB `/dev/shm` 和
 - 两个配方都声明了 `api.metrics`，监控中心可以看到运行中/排队请求、token 计数与 TTFT/TPOT 分布。
 
 ## pico-dgx-ds4 的部署前提
+
+需要图片输入时，选择 `fp8-pico-nvidia-gb10-tp4-vision`。rank 0 实际挂载的模型目录里，`rank0.dsw` 旁需有 `vision/`。从[原版 1017 权重](https://modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash-1017/files?Revision=888b859d15cc1ad368caf0e4899573d330212e30)准备六个文件并保留目录结构：`inference/config.json`、`inference/image_processor.py`、`inference/vision.py`、`model.safetensors.index.json`、`model-00001-of-00048.safetensors` 和 `model-00002-of-00048.safetensors`。已发布的 Pico 分片提供文本引擎权重。此方案每张候选 GB10 按 96 GiB 准入，rank 0 的编码器加载成功并监听后，前端自动连接它。「自定义参数」留空即可发图，也可以额外设置其他前端参数。此方案自行管理 `--vision-addr`。
 
 - **四台 DGX Spark 同一个主机 RDMA 参数网络**：每台两条 RoCE rail（两个 PCI 域上的 CX7 端口），节点之间经交换机一跳可达（配方 `fp8-pico-nvidia-gb10-tp4`）；平台把 rail 写进 peers 文件，启动器据此生成 fleet 配置。部署时 4 个节点、每节点 1 卡，rank 0 对外服务。
 - **环形组网（无交换机）**（配方 `fp8-pico-nvidia-gb10-tp4-ring`）：没有交换机，4 根线缆首尾相接成环 0 → 1 → 2 → 3 → 0。每台的 ConnectX-7 端口 f0 接下一个 rank、端口 f1 接上一个 rank，共 4 根线缆；每个端口在两个 PCI 域上各有一个 RDMA 设备（f0 为 `rocep1s0f0`/`roceP2p1s0f0`，f1 为 `rocep1s0f1`/`roceP2p1s0f1`），每条链路每个域各占一个 /24 子网。每台的 4 个端口都必须接入部署的计算网络并带 IPv4 地址（各 rank 在每条链路上自己的地址；线缆两端同一个 /24，不同链路各用各的）。启动器按设备名生成 pico 的 fleet 文件；端口缺失、线缆两端不在同一子网、或各端口看起来像交换机网络时，启动失败并指明 rank、设备与子网。不支持开环的菊花链（缺 3 → 0 那根线）。环形配方已用 pico 自己的环形 fleet 文件（`homelab.conf`）做单元测试，**尚未在真机上验证**。
