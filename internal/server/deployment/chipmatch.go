@@ -1,10 +1,13 @@
 package deployment
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -68,6 +71,7 @@ func selectInferenceSpec(model store.InferenceModel, requestedSource, requestedN
 		row   chipmatch.Spec
 	}
 	var candidates []candidate
+	var namedOnly []chipmatch.Spec
 	for index := range model.Specs {
 		spec := &model.Specs[index]
 		if requestedSource != "" && spec.Source != requestedSource {
@@ -86,7 +90,12 @@ func selectInferenceSpec(model store.InferenceModel, requestedSource, requestedN
 		if err != nil {
 			return nil, chipmatch.Selection{}, err
 		}
-		candidates = append(candidates, candidate{index: index, row: chipmatch.Spec{Name: spec.Name, GPUs: predicate, Quantization: spec.Quantization}})
+		row := chipmatch.Spec{Name: spec.Name, GPUs: predicate, Quantization: spec.Quantization}
+		if requestedName == "" && requiresSpecName(spec.Placement) {
+			namedOnly = append(namedOnly, row)
+			continue
+		}
+		candidates = append(candidates, candidate{index: index, row: row})
 	}
 	if requestedName != "" && len(candidates) == 0 {
 		return nil, chipmatch.Selection{}, fmt.Errorf("inference spec %s/%q does not exist for the selected engine and scenario", requestedSource, requestedName)
@@ -107,6 +116,11 @@ func selectInferenceSpec(model store.InferenceModel, requestedSource, requestedN
 	}
 	selection := chipmatch.Select(gpu, rows, unsupported)
 	if !selection.Matched {
+		if len(namedOnly) > 0 && chipmatch.Select(gpu, namedOnly, unsupported).Matched {
+			return nil, selection, productError(messages.ErrorTemplateSpecNameRequired,
+				fmt.Sprintf("%s matches a spec that requires an explicit name; request template_spec_name explicitly", gpu.Name),
+				map[string]any{"gpu": gpu.Name, "field": "template_spec_name"})
+		}
 		if selection.Reason == "" {
 			selection.Reason = "no matching inference spec"
 		}
@@ -117,4 +131,12 @@ func selectInferenceSpec(model store.InferenceModel, requestedSource, requestedN
 	}
 	selected := &model.Specs[candidates[selection.SpecIndex].index]
 	return selected, selection, nil
+}
+
+func requiresSpecName(raw string) bool {
+	if raw == "" || raw == "null" {
+		return false
+	}
+	var placement inferencecatalog.Placement
+	return json.Unmarshal([]byte(raw), &placement) == nil && placement.RequiresSpecName()
 }

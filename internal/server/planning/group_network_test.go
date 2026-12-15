@@ -139,3 +139,57 @@ func TestCheckPDNetwork(t *testing.T) {
 		}
 	}
 }
+
+func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
+	nodes := []store.Node{{ID: 1, Name: "leader", GPUVendor: "kunlunxin"}, {ID: 2, Name: "worker", GPUVendor: "kunlunxin"}}
+	group := networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"mlx5_0:1"}, 2: {"mlx5_1:1"}})
+	for id, rank := range group.Ranks {
+		rank.Interface = "rdma0"
+		group.Ranks[id] = rank
+	}
+	for _, tc := range []struct{ inventory, resource string }{
+		{"{}", ""}, {`{"cross_host_devices":{"/dev/xdrdrv":true}}`, ""}, {`{"cross_host_devices":{"/dev/xdrdrv":false}}`, "/dev/xdrdrv"},
+	} {
+		nodes[1].NetworkInventory = tc.inventory
+		err := CheckGroupNetwork(nodes, group)
+		if tc.resource == "" {
+			if err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		code, params := productCodeAndParams(t, err)
+		if code != messages.ErrorRankTransportDevice || params["node"] != "worker" || params["device"] != tc.resource {
+			t.Fatalf("wrong refusal: %v", err)
+		}
+	}
+	rank := group.Ranks[2]
+	rank.HCAs = nil
+	group.Ranks[2] = rank
+	code, params := productCodeAndParams(t, CheckGroupNetwork(nodes, group))
+	if code != messages.ErrorRankHostRDMA || params["node"] != "worker" {
+		t.Fatalf("missing rail: %v %v", code, params)
+	}
+	if err := CheckGroupNetwork(nodes[1:], group); err != nil {
+		t.Fatalf("single-node PP2: %v", err)
+	}
+}
+
+func TestGroupNetworkUsesObservedDeviceFailure(t *testing.T) {
+	nodes := []store.Node{{ID: 1, UUID: "a", GPUVendor: "kunlunxin"}, {ID: 2, UUID: "b", GPUVendor: "kunlunxin"}}
+	group := networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"rdma0:1"}, 2: {"rdma0:1"}})
+	for id, rank := range group.Ranks {
+		rank.Interface = "eth1"
+		group.Ranks[id] = rank
+	}
+	for _, tc := range []struct{ inventory, code string }{
+		{`{}`, ""}, {`{"cross_host_devices":{"/dev/xdrdrv":true}}`, ""},
+		{`{"cross_host_devices":{"/dev/xdrdrv":false}}`, messages.ErrorRankTransportDevice},
+	} {
+		nodes[1].NetworkInventory = tc.inventory
+		code, params := productCodeAndParams(t, CheckGroupNetwork(nodes, group))
+		if code != tc.code || (code != "" && params["device"] != "/dev/xdrdrv") {
+			t.Fatalf("%s: %s %v", tc.inventory, code, params)
+		}
+	}
+}

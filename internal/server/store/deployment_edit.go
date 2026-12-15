@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -297,7 +296,7 @@ func sameRequirements(a, b nodelabel.Requirements) bool {
 
 // unitsAdded reports whether next names a unit of a multi-node or PD
 // placement that current does not: a unit counts with its role and its
-// shape (placement.Unit.ShapeKey: nodes and cards, the cards in any order),
+// shape (rank nodes and effective cards, the cards in any order),
 // so a moved unit is an added one and a reordered one is not. A next
 // placement that cannot be read, and differs from current, counts as adding
 // (the tenant's state is then read, never assumed).
@@ -329,21 +328,19 @@ func unitKeys(raw string) ([]string, bool) {
 	if raw == "" || raw == "null" {
 		return nil, true
 	}
-	var doc placement.Document
-	if json.Unmarshal([]byte(raw), &doc) != nil {
+	doc, err := placement.DecodeStoredDocument(raw)
+	if err != nil {
 		return nil, false
 	}
 	var keys []string
-	add := func(role string, unit placement.Unit) {
-		keys = append(keys, role+"|"+unit.ShapeKey())
-	}
+	inherited := placement.StoredCardIndexes(doc.Pinned())
 	for _, unit := range doc.Units {
-		add("", unit)
+		keys = append(keys, "|"+unit.ReplicaShapeKey(inherited))
 	}
 	if doc.PD != nil {
 		for role, r := range doc.PD.Roles {
 			for _, unit := range r.Units {
-				add(role, unit)
+				keys = append(keys, role+"|"+unit.ShapeKey())
 			}
 		}
 	}

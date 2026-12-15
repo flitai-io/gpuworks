@@ -23,6 +23,15 @@ type Asset struct {
 type Placement struct {
 	Language string `yaml:"language" json:"language"`
 	Resolver string `yaml:"resolver" json:"resolver"`
+	// RequireSpecName excludes the placement from implicit spec selection
+	// when true. An explicit false survives projection and export: it lets
+	// older official catalog readers keep the last compatible spec when the
+	// revised resolver uses fields those readers do not provide.
+	RequireSpecName *bool `yaml:"require_spec_name,omitempty" json:"require_spec_name,omitempty"`
+}
+
+func (p *Placement) RequiresSpecName() bool {
+	return p != nil && p.RequireSpecName != nil && *p.RequireSpecName
 }
 
 type APIContract = inferenceapi.Contract

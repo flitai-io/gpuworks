@@ -186,7 +186,17 @@ const (
 	ErrorComputeNetworkNoCards = "COMPUTE_NETWORK_NO_CARDS"
 	// ErrorComputeNetworkRuntime: a node's container runtime cannot give a
 	// container what the group's network needs.
-	ErrorComputeNetworkRuntime = "COMPUTE_NETWORK_RUNTIME"
+	ErrorComputeNetworkRuntime      = "COMPUTE_NETWORK_RUNTIME"
+	ErrorRankHostRDMA               = "RANK_HOST_RDMA_REQUIRED"
+	ErrorRankComputeInterface       = "RANK_COMPUTE_INTERFACE_REQUIRED"
+	ErrorRankTransportDevice        = "RANK_TRANSPORT_DEVICE_REQUIRED"
+	ErrorRankTransportEnv           = "RANK_TRANSPORT_ENV_REQUIRED"
+	ErrorLaunchTopologyMismatch     = "LAUNCH_TOPOLOGY_MISMATCH"
+	ErrorLaunchTopologyUnverifiable = "LAUNCH_TOPOLOGY_UNVERIFIABLE"
+	ErrorDistributedCardSelection   = "DISTRIBUTED_CARD_SELECTION"
+	// ErrorTemplateSpecNameRequired asks a deployment to name the only kind
+	// of profile that matches its hardware: one that requires explicit selection.
+	ErrorTemplateSpecNameRequired = "TEMPLATE_SPEC_NAME_REQUIRED"
 )
 
 // Catalog warning codes: a template that imports, yet will not behave as its

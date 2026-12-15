@@ -453,13 +453,15 @@ placement:
                       variables={"GPU_COUNT": gpu.count, "SP_DEGREE": 1})
 ```
 
+- With `require_spec_name: true`, deployment requests must select this spec with `template_spec_name`. The spec remains visible under the existing hardware rules. A named request still validates the chip and topology. Omit the field or set it to `false` to include the spec in automatic chip matching. The store and export preserve an explicit `false`. The catalog remains at schema 3. Older servers that do not recognize the field skip updates to marked specs during official catalog sync and retain any installed spec with the same name. Set the field explicitly to `false` when a spec should still match automatically but its updated resolver requires newer server support.
 - You must define `resolve(gpu)`. `gpu` is a struct with `count`, `vendor`, `names`,
-  `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, and `nnodes`.
+  `memories_gib`, `min_memory_gib`, `indexes`, `automatic`, `nnodes`, `tensor_parallel`, `pipeline_parallel`, and `data_parallel`.
 - `gpu` describes the cards **one node** gives the instance. A multi-node instance calls the resolver
   once per rank, node by node, and each call sees only that node's cards: with two nodes contributing one card
   each, every rank's `gpu.count` is 1. `gpu.nnodes` is the number of nodes the whole instance spans (1 on a
   single node). A profile whose constraint covers the whole instance must check it too; a single-GPU profile writes
   `if gpu.count != 1 or gpu.nnodes != 1: return reject(...)`, because `gpu.count != 1` alone lets a multi-GPU group across nodes through.
+  `gpu.automatic` indicates platform-selected cards. Only a manual `placement.gpus` selection confirms cards on that node. Echoed `gpu_indexes` and automatic mode are platform selections. During failover, ranks on surviving nodes keep their card selections. Replacement nodes select cards again. Rules may read `gpu.tensor_parallel`, `gpu.pipeline_parallel` and `gpu.data_parallel`. The platform rechecks these rules against the merged launch arguments. `gpu.data_parallel` counts data replicas that occupy independent GPU groups. With SGLang DP attention, the attention replicas share the TP group and this value is 1. The catalog remains at schema 3. Older servers can execute profiles using attributes their interpreter supports.
 - There are only two predeclared built-ins: `accept(gpu_memory_mib_per_device, variables?, prefer?)` and
   `reject(reason)`. `gpu_memory_mib_per_device` is an **admission requirement** (1..16777216 MiB;
   the upper limit only prevents int64 overflow), not an allocation request.
@@ -899,7 +901,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
 
-<!-- translation-source-sha256: 8aa019b6e8ab20f918555f11275840ef6da3032607bd6140c43350c2e156f044 ## placement: Starlark Topology Derivation -->
+<!-- translation-source-sha256: 552a499ee99163a1a5e473528d819099870482d328791ce070c60c97d4d0c5f9 ## placement: Starlark Topology Derivation -->
 
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
 

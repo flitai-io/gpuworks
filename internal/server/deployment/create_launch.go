@@ -49,10 +49,7 @@ func (c *createState) materializeLaunch() error {
 	}
 	if c.req.NNodes > 1 {
 		if needsDistributedRecommendation(c.req, c.unitsAuto) {
-			preview := c.selection
-			preview.previewWeights = true
-			preview.Components = slices.Clone(c.selection.Components)
-			model, resolveErr := c.s.resolveDeploymentModelFromTemplate(c.ctx, c.req.ModelID, &preview, c.req.TemplateID)
+			model, preview, resolveErr := c.templateModelForPlanning()
 			if resolveErr != nil {
 				return invalid(resolveErr)
 			}
@@ -83,7 +80,7 @@ func (c *createState) runPreflight() error {
 	// Resolve request-owned command, environment and mounts before template
 	// model registration or image acquisition can mutate persistent state.
 	// Evaluate runs the same preflight (evaluateLaunchPreflight).
-	c.preflight, err = c.s.prepareLaunchPreflight(c.eng, c.req, c.selection, c.launch, c.dp, c.targetVendor, c.profileNode, c.pdReq)
+	c.preflight, err = c.s.prepareLaunchPreflight(c.ctx, c.eng, c.req, c.selection, c.launch, c.dp, c.targetVendor, c.profileNode, c.pdReq)
 	if err != nil {
 		return invalid(err)
 	}
@@ -103,7 +100,18 @@ func (c *createState) runPreflight() error {
 	if err := c.preflight.run(c.req, c.selection, c.profileNode, c.distNodes, c.pdReq, imageFor); err != nil {
 		return invalid(err)
 	}
+	if err := c.checkUnpinnedRankPlacement(imageFor); err != nil {
+		return invalid(err)
+	}
 	return nil
+}
+
+func (c *createState) templateModelForPlanning() (*store.Model, templateSelection, error) {
+	preview := c.selection
+	preview.previewWeights = true
+	preview.Components = slices.Clone(c.selection.Components)
+	model, err := c.s.resolveDeploymentModelFromTemplate(c.ctx, c.req.ModelID, &preview, c.req.TemplateID)
+	return model, preview, err
 }
 
 // resolveModel registers the model the template names, materializes the
