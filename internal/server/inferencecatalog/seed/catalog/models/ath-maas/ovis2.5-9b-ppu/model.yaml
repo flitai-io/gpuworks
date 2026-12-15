@@ -46,6 +46,24 @@ specs:
   - --gpu-memory-utilization
   - '0.88'
   - --trust-remote-code
+  # vLLM 0.23.0's Ovis2_5Processor rejects the checkpoint unless the required
+  # Ovis special tokens survive the Transformers 5 tokenizer conversion. The
+  # read-only model mount is exposed through a writable /tmp view whose only
+  # modified file is tokenizer_config.json; the sh entrypoint drops the
+  # adapter-generated positional model path before serving that view.
+  assets:
+  - file: assets/ovis2.5-tokenizer-overlay.tar.gz
+    sha256: 4ca6df0f88a936e0e9217be4e11fe0395b12f57ce5420b9d20340d6a5a2e70e0
+    size_bytes: 1873
+    unpack_to: /opt/gpuworks/ovis2.5-tokenizer
+  pre_start_script: python3 /opt/gpuworks/ovis2.5-tokenizer/ovis2.5_tokenizer_overlay.py ${GPUWORKS_MODEL_PATH} /tmp/gpuworks-ovis2.5-model
+  entrypoint:
+  - /bin/sh
+  - -c
+  - |
+    shift
+    exec vllm serve /tmp/gpuworks-ovis2.5-model "$@"
+  - ovis2.5-9b-ppu
   api:
     health_endpoint: /health
     operations:

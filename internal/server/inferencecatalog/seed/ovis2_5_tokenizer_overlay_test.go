@@ -120,6 +120,19 @@ func TestOvis25PPUSpecsShipTokenizerOverlay(t *testing.T) {
 				"--trust-remote-code",
 			},
 		},
+		{
+			modelID:  "ath-maas/ovis2.5-9b-ppu",
+			modelDir: "catalog/models/ath-maas/ovis2.5-9b-ppu",
+			specName: "bf16-vllm-ppu-d73b2283-alias",
+			sentinel: "ovis2.5-9b-ppu",
+			wantArgs: []string{
+				"--tensor-parallel-size", "1",
+				"--max-model-len", "40960",
+				"--max-num-seqs", "1",
+				"--limit-mm-per-prompt", `{"image":1,"video":0}`,
+				"--gpu-memory-utilization", "0.88",
+				"--trust-remote-code",
+			},
 		},
 	} {
 		t.Run(tc.specName, func(t *testing.T) {
