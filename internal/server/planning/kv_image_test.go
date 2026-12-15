@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -86,8 +87,15 @@ func TestPlanLaunchReadsADigestPinnedImagesKVDeclaration(t *testing.T) {
 		pin    = "registry.zstack.ai/gpuworks/gpuworks-runner@" + digest
 	)
 	st, model, node := kvImageFixture(t, "digest-pin", store.Image{ImageRef: ref, RegistryDigest: digest, KVMemoryTier: "unsupported"}, "6.8.0-147-generic")
+	official, err := st.ResolveImageRef(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lookup := lookupCatalogImage(st, pin); lookup.row() != nil || lookup.declarationRow() != official {
+		t.Fatalf("unresolved pin lookup = row %+v, declaration %+v; want no ordinary row and the official declaration %+v", lookup.row(), lookup.declarationRow(), official)
+	}
 
-	_, err := PlanLaunch(context.Background(), st, storeNetworks(st), kvImageRequest(model, node, pin, deploy.LaunchConfig{KVOffloadingSize: 2}))
+	_, err = PlanLaunch(context.Background(), st, storeNetworks(st), kvImageRequest(model, node, pin, deploy.LaunchConfig{KVOffloadingSize: 2}))
 	var product *messages.ProductError
 	if !errors.As(err, &product) || product.Code() != messages.ErrorKVOffloadTierUnsupportedByImage || product.Params()["image"] != pin || product.Params()["tier"] != "memory" {
 		t.Fatalf("error = %v, want %s for the pin", err, messages.ErrorKVOffloadTierUnsupportedByImage)
@@ -144,6 +152,102 @@ func TestPlanLaunchPrefersTheOfficialDigestDeclarationOverACustomAlias(t *testin
 				t.Fatalf("error = %v, want %s for %s with the pin", err, messages.ErrorKVOffloadTierUnsupportedByImage, tc.tier)
 			}
 		})
+	}
+}
+
+// The official declaration row must not replace the alias's node-cache or size
+// identity. With offload disabled, a present custom alias and an absent official
+// row stay cached for the plan, agree with delivery, and fit a disk too small
+// for the official estimate; reversing the presence states reverses the refusal.
+func TestPlanLaunchKeepsTheAliasNodeCacheIdentityForAnOfficialDigestDeclaration(t *testing.T) {
+	const (
+		ref    = "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
+		digest = "sha256:33d94768ff9a895bdc8874cae09940aede1b0e88218e52ed52231b8f86a91beb"
+		pin    = "mirror.example/team/xre@" + digest
+	)
+	st, model, node := kvImageFixture(t, "alias-cache", store.Image{
+		ImageRef: ref, RegistryDigest: digest, KVMemoryTier: "unsupported", KVDiskTier: "unsupported",
+		SizeBytes: 12 << 30,
+	}, "6.8.0-147-generic")
+	alias, err := st.UpsertImage(&store.Image{
+		ImageRef: "mirror.example/team/xre:r1", Source: "custom", Engine: "vllm", Enabled: true, AutoSelect: "manual",
+		RegistrySources: fmt.Sprintf(`[%q]`, pin), SizeBytes: 8 << 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	official, err := st.ResolveImageRef(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := st.ResolveImageRef(pin); err != nil || resolved.ID != alias.ID {
+		t.Fatalf("alias resolution = %+v, %v; the regression needs the custom row first", resolved, err)
+	}
+	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: "/models/fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	node.RuntimeDriver = "docker"
+	node.PathUsage = `[{"kind":"models","path":"/models","available_bytes":5000000000,"total_bytes":10000000000},{"kind":"docker","path":"/var/lib/docker","available_bytes":4294967296,"total_bytes":10000000000}]`
+	request := kvImageRequest(model, node, pin, deploy.LaunchConfig{})
+	request.Preview = false
+	request.APIPort = 31000
+	request.Source = LaunchSourceFromDeployment(&store.Deployment{Image: pin})
+
+	setPresent := func(imageID uint, present bool) {
+		t.Helper()
+		state := store.ImageStateAbsent
+		if present {
+			state = store.ImageStatePresent
+		}
+		if _, err := st.UpsertImageNode(&store.ImageNode{ImageID: imageID, ImageVersionID: imageID, NodeID: node.ID, State: state}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name            string
+		aliasPresent    bool
+		officialPresent bool
+		wantOK          bool
+	}{
+		{"alias-present-official-absent", true, false, true},
+		{"alias-absent-official-present", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setPresent(alias.ID, tc.aliasPresent)
+			setPresent(official.ID, tc.officialPresent)
+			plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.Input.RuntimeImageCached == nil || *plan.Input.RuntimeImageCached != tc.aliasPresent {
+				t.Fatalf("RuntimeImageCached = %v, want %t from the alias row", plan.Input.RuntimeImageCached, tc.aliasPresent)
+			}
+			if plan.Input.RuntimeImageBytes != alias.SizeBytes {
+				t.Fatalf("RuntimeImageBytes = %d, want alias size %d", plan.Input.RuntimeImageBytes, alias.SizeBytes)
+			}
+			if plan.Input.RuntimeImageCached == nil || plan.Input.RuntimeImageBytes == 0 {
+				t.Fatalf("plan input did not carry the image facts: cached=%v bytes=%d", plan.Input.RuntimeImageCached, plan.Input.RuntimeImageBytes)
+			}
+			if plan.Output.Result.OK != tc.wantOK {
+				t.Fatalf("plan result = %+v, want OK=%t", plan.Output.Result, tc.wantOK)
+			}
+			if !tc.wantOK && plan.Output.Result.Message.Code != scheduler.ReasonInsufficientRuntimeDisk {
+				t.Fatalf("refusal = %+v, want %s", plan.Output.Result.Message, scheduler.ReasonInsufficientRuntimeDisk)
+			}
+		})
+	}
+
+	// A caller-supplied observation overrides the node-cache row in either case.
+	observed := true
+	setPresent(alias.ID, false)
+	setPresent(official.ID, false)
+	request.RuntimeImageCached = &observed
+	plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Output.Result.OK || plan.Input.RuntimeImageCached != request.RuntimeImageCached {
+		t.Fatalf("caller-supplied cache observation was not preserved: cached=%v result=%+v", plan.Input.RuntimeImageCached, plan.Output.Result)
 	}
 }
 

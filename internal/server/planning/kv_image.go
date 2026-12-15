@@ -27,12 +27,14 @@ func ImageKVOffloadOf(images ImageRefReader, ref string) deploy.ImageKVOffload {
 	return lookupCatalogImage(images, ref).kvOffload()
 }
 
-// catalogImageLookup is one read of a launch's image from the catalog. A
-// launch plan needs several facts of the row (its size, its node cache
-// record, its KV offload declaration) and reads it once for all of them.
+// catalogImageLookup reads a launch's image facts from the catalog once. The
+// ordinary row owns the image size and node cache record, matching acquisition
+// and delivery. A digest pin may additionally reach the official declaration
+// row for capability declarations.
 type catalogImageLookup struct {
-	ref   string
-	image *store.Image
+	ref         string
+	image       *store.Image
+	declaration *store.Image
 }
 
 func lookupCatalogImage(images ImageRefReader, ref string) *catalogImageLookup {
@@ -40,19 +42,18 @@ func lookupCatalogImage(images ImageRefReader, ref string) *catalogImageLookup {
 	if images == nil || lookup.ref == "" {
 		return lookup
 	}
-	// A digest pin names content, not a registry spelling: the official
-	// catalog row that declares the digest owns the capability declaration
-	// even when a custom alias carrying the same pin would resolve first.
-	// Acquisition and node-cache identity still resolve the requested
-	// reference through ResolveImageRef on their own.
-	if digest, ok := pinnedDigest(lookup.ref); ok {
-		if row, err := images.ImageByRegistryDigest(digest); err == nil {
-			lookup.image = row
-			return lookup
-		}
-	}
 	if row, err := images.ResolveImageRef(lookup.ref); err == nil {
 		lookup.image = row
+	}
+	// A digest pin names content, not a registry spelling: the official
+	// catalog row that declares the digest owns capability declarations even
+	// when a custom alias carrying the same pin resolves first. Size and node
+	// cache identity stay on the ordinary row so planning agrees with
+	// acquisition and delivery.
+	if digest, ok := pinnedDigest(lookup.ref); ok {
+		if row, err := images.ImageByRegistryDigest(digest); err == nil {
+			lookup.declaration = row
+		}
 	}
 	return lookup
 }
@@ -87,16 +88,29 @@ func (l *catalogImageLookup) sizeBytes() int64 {
 }
 
 func (l *catalogImageLookup) kvOffload() deploy.ImageKVOffload {
-	if l == nil || l.image == nil {
+	if l == nil || l.declarationRow() == nil {
 		return deploy.ImageKVOffload{}
 	}
+	image := l.declarationRow()
 	return deploy.ImageKVOffload{
 		Image:         l.ref,
-		MemoryTier:    enginenames.KVTierSupport(l.image.KVMemoryTier),
-		DiskTier:      enginenames.KVTierSupport(l.image.KVDiskTier),
-		NeedsHMAOff:   l.image.KVNeedsHMAOff,
-		DiskMinKernel: l.image.KVDiskMinKernel,
+		MemoryTier:    enginenames.KVTierSupport(image.KVMemoryTier),
+		DiskTier:      enginenames.KVTierSupport(image.KVDiskTier),
+		NeedsHMAOff:   image.KVNeedsHMAOff,
+		DiskMinKernel: image.KVDiskMinKernel,
 	}
+}
+
+// declarationRow is the row that declares capabilities: the digest-matched
+// official row when present, otherwise the ordinary resolved row.
+func (l *catalogImageLookup) declarationRow() *store.Image {
+	if l == nil {
+		return nil
+	}
+	if l.declaration != nil {
+		return l.declaration
+	}
+	return l.image
 }
 
 // ImageCapabilitiesOf reads the deployment policy for an explicitly selected image.
@@ -105,12 +119,13 @@ func ImageCapabilitiesOf(images ImageRefReader, ref string) deploy.ImageCapabili
 }
 
 func (l *catalogImageLookup) capabilities() deploy.ImageCapabilities {
-	if l.row() == nil {
+	if l.declarationRow() == nil {
 		return deploy.ImageCapabilities{}
 	}
+	image := l.declarationRow()
 	return deploy.ImageCapabilities{
 		KVOffload:     l.kvOffload(),
-		DGPUSupported: l.image.DGPUSupported,
-		Vendor:        accelerator.VendorBrand(accelerator.FrameworkVendor(l.image.Framework)),
+		DGPUSupported: image.DGPUSupported,
+		Vendor:        accelerator.VendorBrand(accelerator.FrameworkVendor(image.Framework)),
 	}
 }
