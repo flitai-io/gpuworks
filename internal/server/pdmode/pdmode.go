@@ -202,6 +202,8 @@ type Mode struct {
 	Transport Transport
 	// RequiresMooncake covers the transfer engine even when bootstrap uses HCCL or IPC.
 	RequiresMooncake bool
+	// RequiresPPUIPC marks same-host IPC modes that need the PPU registration patch.
+	RequiresPPUIPC bool
 	// ConnectorPortKey names the connector config field that takes the base
 	// of the instance's extra port band (vllm-ascend's kv_port), and
 	// ConnectorParallelism puts both roles' tp/dp into the connector config.
