@@ -11,8 +11,8 @@ import (
 
 type yieldMember struct {
 	order YieldOrder
-	// deadline is set for a holder whose in-flight requests may run on
-	// while the group prepares to sleep. Only these holders are drained.
+	// deadline is set while a wait-mode holder drains before the group
+	// sleeps; zero for an abort holder or one that had nothing running.
 	deadline time.Time
 	params   map[string]any
 	// policy, reason and drain terms are the qualification the batch was
@@ -63,28 +63,87 @@ func (e *Evaluator) yieldTogether(now time.Time, holders []Holder, reasons []yie
 
 // finishDrains waits for the last holder in each batch. At that point the
 // product action can read current policies and admit and write all sleeps.
-func (e *Evaluator) finishDrains(now time.Time) {
+// waiters is the evaluation's waiter snapshot: a batch whose waiter is gone
+// or changed is released before its holders' deadlines are waited on, and
+// the same snapshot is reused to revalidate what is about to be ordered.
+// A resume is not in Waiters; its own terms are checked when the batch is
+// ready to act.
+func (e *Evaluator) finishDrains(now time.Time, waiters []Waiter, waitersOK bool) {
 	r := e.res
 	for id, batch := range r.draining {
 		if id != batch.members[0].order.DeploymentID {
 			continue
 		}
+		if waitersOK {
+			obsolete := !batch.waiter.resume && !batchWaiterStillWaits(batch.waiter, waiters)
+			if batch.waiter.resume {
+				_, obsolete = r.source.Wakeable(batch.waiter.id)
+				obsolete = !obsolete
+			}
+			if obsolete {
+				r.releaseDrains(batch)
+				continue
+			}
+		}
+		if !waitersOK {
+			// The waiter list could not be read: read state is unknown, so
+			// keep the batch's due time in view without releasing or acting
+			// on it.
+			for i := range batch.members {
+				member := &batch.members[i]
+				if !member.deadline.IsZero() && now.Before(member.deadline) {
+					r.dueAt(member.deadline)
+					r.dueAt(now.Add(busyPoll))
+				}
+			}
+			continue
+		}
+		// A deadline that has run out on a holder still serving is not a
+		// reason to wait further: the group acts on it now and the order
+		// cuts that holder off. Only a deadline still in the future holds
+		// the group back and asks for an earlier look.
 		ready := true
+		var newDrains []int
 		for i := range batch.members {
 			member := &batch.members[i]
-			if member.deadline.IsZero() {
+			if member.reason == yieldpolicy.ReasonIdle {
 				continue
 			}
 			busy := r.source.InstancesInFlight(member.order.Instances) > 0
+			if member.deadline.IsZero() && !member.drainAbort && busy {
+				// A wait-mode holder that was idle when the batch formed has
+				// no deadline yet. If it is serving now, start its drain
+				// under the same deadline rather than sleeping it with no
+				// cutoff.
+				newDrains = append(newDrains, i)
+				ready = false
+				continue
+			}
 			if busy && now.Before(member.deadline) {
 				r.dueAt(member.deadline)
 				r.dueAt(now.Add(busyPoll))
 				ready = false
 			}
-			member.order.Abort = busy
+			member.order.Abort = busy || (member.deadline.IsZero() && member.drainAbort)
+		}
+		if len(newDrains) > 0 {
+			// Start the late drains only while the batch still qualifies:
+			// a stale batch gives up its holds instead of draining for a
+			// waiter or policy that no longer applies.
+			if !e.drainsStillValid(now, batch, waiters) {
+				r.releaseDrains(batch)
+				continue
+			}
+			for _, i := range newDrains {
+				member := &batch.members[i]
+				member.deadline = now.Add(member.drainLimit)
+				r.actions.Drain(member.order.DeploymentID, member.order.Instances, true)
+				r.dueAt(now.Add(min(member.drainLimit, busyPoll)))
+			}
+			continue
 		}
 		if ready {
-			if !e.drainsStillValid(now, batch) {
+			if !e.drainsStillValid(now, batch, waiters) {
 				r.releaseDrains(batch)
 				continue
 			}
@@ -94,15 +153,27 @@ func (e *Evaluator) finishDrains(now time.Time) {
 	}
 }
 
+// batchWaiterStillWaits says the waiter a batch was formed for is still in
+// the look's snapshot with the same policy and kind. A resume is not listed
+// by Waiters; its own terms are checked when the batch is ready to act.
+func batchWaiterStillWaits(w waiting, waiters []Waiter) bool {
+	for _, cur := range waiters {
+		if cur.DeploymentID == w.id {
+			return cur.Place == w.place && cur.Policy == w.policy
+		}
+	}
+	return false
+}
+
 // drainsStillValid rechecks what the batch was assembled on before its
 // delayed sleep acts: the waiter still waits on the same terms, the same
 // holders still block it, and each holder still qualifies under its current
 // policy and activity. If any of it changed, the group gives up its holds and
 // is planned again from the current state rather than sleeping on stale terms.
-func (e *Evaluator) drainsStillValid(now time.Time, batch *yieldBatch) bool {
+func (e *Evaluator) drainsStillValid(now time.Time, batch *yieldBatch, waiters []Waiter) bool {
 	r := e.res
 	w := batch.waiter
-	waiterPolicy, ok := e.currentWaiterPolicy(w)
+	waiterPolicy, ok := e.currentWaiterPolicy(w, waiters)
 	if !ok || waiterPolicy != w.policy {
 		return false
 	}
@@ -178,14 +249,10 @@ func (e *Evaluator) holderStateRead(now time.Time, h Holder) yieldpolicy.Holder 
 
 // currentWaiterPolicy reads the waiter as it is now: still listed with its
 // requests, or still a wakeable sleeper for a resume.
-func (e *Evaluator) currentWaiterPolicy(w waiting) (yieldpolicy.Policy, bool) {
+func (e *Evaluator) currentWaiterPolicy(w waiting, waiters []Waiter) (yieldpolicy.Policy, bool) {
 	r := e.res
 	if w.resume {
 		return r.source.Wakeable(w.id)
-	}
-	waiters, err := r.source.Waiters()
-	if err != nil {
-		return yieldpolicy.Policy{}, false
 	}
 	for _, cur := range waiters {
 		if cur.DeploymentID == w.id {
@@ -211,7 +278,10 @@ func (r *residencyState) releaseDrains(batch *yieldBatch) {
 // endTerm removes the routing holds that belong to this leadership term.
 func (e *Evaluator) endTerm() {
 	if e.res != nil {
-		for _, batch := range e.res.draining {
+		for id, batch := range e.res.draining {
+			if id != batch.members[0].order.DeploymentID {
+				continue
+			}
 			e.res.releaseDrains(batch)
 		}
 	}

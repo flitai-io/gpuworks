@@ -159,15 +159,18 @@ func (e *Evaluator) residency(now time.Time) {
 	r.next = time.Time{}
 	r.looked = map[uint]bool{}
 	e.restorePreempted()
-	e.finishDrains(now)
 	waiters, err := r.source.Waiters()
 	if err != nil {
 		e.log.Warn("automation: read waiting requests", "err", err)
+		// Keep the batches' deadlines in view, but do not release or act on
+		// them until the waiters can be read again.
+		e.finishDrains(now, nil, false)
 		// Which cards the waiters want is unknown: the overlap correction
 		// waits for a look that knows.
 		r.looked = nil
 		return
 	}
+	e.finishDrains(now, waiters, true)
 	var queue []waiting
 	listed := map[uint]bool{}
 	for _, w := range waiters {

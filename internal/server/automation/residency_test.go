@@ -82,12 +82,12 @@ func TestYieldGroupWaitsForAllDrainsBeforeSleepingAnOccupant(t *testing.T) {
 	w.inFlight["second"] = 1
 	e, _ := newResidencyEvaluator(w, t0)
 	e.yieldTogether(t0, holders, []yieldpolicy.Reason{yieldpolicy.ReasonRank, yieldpolicy.ReasonRank}, waiting{id: 3, policy: w.levels[3], since: t0})
-	e.finishDrains(t0)
+	e.finishDrains(t0, w.waiters, true)
 	if !slices.Equal(w.drains, []string{"2 second true"}) || len(w.yields) != 0 {
 		t.Fatalf("before every holder is ready: drains=%v sleeps=%v", w.drains, w.yields)
 	}
 	w.inFlight["second"] = 0
-	e.finishDrains(t0)
+	e.finishDrains(t0, w.waiters, true)
 	if !slices.Equal(w.yields, []string{"1 abort=true", "2 abort=false"}) ||
 		!slices.Equal(w.drains, []string{"2 second true", "2 second false"}) {
 		t.Fatalf("after draining: sleeps=%v drains=%v", w.yields, w.drains)
@@ -149,6 +149,7 @@ func TestDelayedYieldRejectsAHolderThatBecameBusy(t *testing.T) {
 	}
 	w.levels[1], w.levels[2], w.levels[3] = idle, waitingPolicy, waiter
 	w.inFlight["second"] = 1
+	w.activity[2] = Activity{InFlight: 1, LastRequest: t0}
 	w.waiters = []Waiter{{DeploymentID: 3, Policy: waiter, Since: t0}}
 	w.blocking[3] = Blocking{Holders: holders}
 	e, c := newResidencyEvaluator(w, t0)
@@ -159,7 +160,9 @@ func TestDelayedYieldRejectsAHolderThatBecameBusy(t *testing.T) {
 	}
 
 	w.activity[1] = Activity{InFlight: 1, LastRequest: c.t}
+	w.inFlight["first"] = 1
 	w.inFlight["second"] = 0
+	w.activity[2] = Activity{LastRequest: c.t}
 	c.t = c.t.Add(time.Second)
 	e.residency(c.t)
 	if len(w.yields) != 0 || len(w.events) != 0 {
