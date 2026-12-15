@@ -498,13 +498,17 @@ func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 		t.Fatalf("automatic placement would discard GPU pins: %d %s", rec.Code, rec.Body)
 	}
 	base, _ := getDraft(t, h, id)
-	for _, flag := range []string{"--ipc=private", "--device=/dev/nvidia7", "--gpus=all"} {
+	for flag, code := range map[string]string{
+		"--ipc=private":         "PD_NVLINK_NAMESPACE",
+		"--device=/dev/nvidia7": "PD_NVLINK_DEVICE_OVERRIDE",
+		"--gpus=all":            "DOCKER_ARG_PLATFORM_MANAGED",
+	} {
 		edit := base.Deployment
 		edit.Placement = nil
 		edit.ContainerOverrides = map[string]any{"docker_args": []string{flag}}
 		status, out := putEdit(t, h, id, dto.DeploymentEditRequest{Deployment: edit, BaseRevision: base.Revision}, false)
-		if status != http.StatusBadRequest {
-			t.Fatalf("edit %s: %d %s", flag, status, out)
+		if status != http.StatusBadRequest || !strings.Contains(out, code) {
+			t.Fatalf("edit %s: want %s, got %d %s", flag, code, status, out)
 		}
 	}
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{}); err != nil {

@@ -1874,7 +1874,7 @@ NVIDIA Mooncake PD 的配置错误和参数
 |---|---|---|
 | `PD_NVLINK_DEVICE_OVERRIDE` | flag | 容器参数覆盖平台的卡组授予 |
 | `PD_NVLINK_NAMESPACE` | flag | IPC 或 PID 未使用宿主命名空间 |
-| `PD_NVLINK_EXCLUSIVE` | — | 需要平台独占分配整卡且禁止休眠 |
+| `PD_NVLINK_EXCLUSIVE` | — | 需要手动放置，由平台独占分配整卡且禁止休眠 |
 | `PD_NVLINK_BUSY` | node, deployment | 卡组已被占用，等待清理 |
 | `PD_NVLINK_OTHER_TENANT` | node, count | 其他租户占用卡组，只返回冲突数量。 |
 | `PD_NVLINK_REQUIRED` | node, gpus | 卡不在同一个 NVLink clique |

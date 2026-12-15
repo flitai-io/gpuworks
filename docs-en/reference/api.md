@@ -1861,7 +1861,7 @@ NVIDIA Mooncake PD configuration errors and parameters
 |---|---|---|
 | `PD_NVLINK_DEVICE_OVERRIDE` | flag | A container flag overrides the platform GPU group grant. |
 | `PD_NVLINK_NAMESPACE` | flag | IPC or PID is set to a namespace other than the host namespace. |
-| `PD_NVLINK_EXCLUSIVE` | — | Requires platform-assigned whole GPUs and awake workers. |
+| `PD_NVLINK_EXCLUSIVE` | — | Requires manual placement, platform-assigned whole GPUs and awake workers. |
 | `PD_NVLINK_BUSY` | node, deployment | A GPU claim overlaps the group. Wait for cleanup. |
 | `PD_NVLINK_OTHER_TENANT` | node, count | Another tenant holds the GPU group. Only the number of conflicts is disclosed. |
 | `PD_NVLINK_REQUIRED` | node, gpus | The GPUs must belong to one NVLink clique. |
