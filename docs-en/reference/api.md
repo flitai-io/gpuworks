@@ -1855,6 +1855,21 @@ Node requirements for Mooncake RDMA
 | `PD_MOONCAKE_RUNTIME` | mode, node, runtimes | The node runtime does not support the mode. |
 | `PD_RDMA_ENDPOINT` | node, network | All Mooncake RDMA modes require a routable address and an HCA on the selected network. |
 
+NVIDIA Mooncake PD configuration errors and parameters
+
+| Code | Parameters | Meaning |
+|---|---|---|
+| `PD_NVLINK_DEVICE_OVERRIDE` | flag | A container flag overrides the platform GPU group grant. |
+| `PD_NVLINK_NAMESPACE` | flag | IPC or PID is set to a namespace other than the host namespace. |
+| `PD_NVLINK_EXCLUSIVE` | — | Requires platform-assigned whole GPUs and awake workers. |
+| `PD_NVLINK_BUSY` | node, deployment | A GPU claim overlaps the group. Wait for cleanup. |
+| `PD_NVLINK_REQUIRED` | node, gpus | The GPUs must belong to one NVLink clique. |
+| `PD_NVLINK_GRANT_INVALID` | worker | The worker launch snapshot describes an invalid GPU group. |
+| `PD_NVLINK_GPU_UNAVAILABLE` | gpu | The GPU cannot be identified or granted exclusively. |
+| `PD_NVLINK_REBIND_REFUSED` | worker | An active grant prevents rebinding the worker compute GPUs. |
+
+NVLink host flags `--ipc=host` and `--pid=host` each use `DOCKER_ARG_HOST_ACCESS_REFUSED` or `DOCKER_ARG_HOST_ACCESS` with `arg` and `option` parameters.
+
 ### Evaluation Requests and Acquisition Estimates
 
 Deployment requests do not select where images or models come from ([ADR 0048](../adr/0048-pull-settings.md)): `model_source` contains only `{storage_id, provider}`. The former is the storage where a node saves the model it acquires; the latter selects the weight provider for the running template (`huggingface` / `modelscope`). `acquisition.nodes[]` provides estimates for the nodes specified in the request (manual placement or multi-node, in rank order). These are estimates only; the node reassesses acquisition when it starts:

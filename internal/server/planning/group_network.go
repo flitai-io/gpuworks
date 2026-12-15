@@ -82,6 +82,9 @@ func CheckPDNetwork(mode pdmode.Mode, nodes []store.Node, group netplan.Group, s
 	}
 	for _, node := range nodes {
 		if mode.RuntimeFeature != "" {
+			if mode.NVLink && (sleepable || node.SlurmNode != "" || node.SlurmClusterID != 0) {
+				return messages.NewProductError(messages.ErrorPDNVLinkExclusive, "NVLink IPC requires exclusive whole GPUs independent of an external allocator", nil)
+			}
 			vendor := pdNodeVendor(&node, mode)
 			if !accelerator.SupportsRuntimeFeature(vendor, node.RuntimeDriver, mode.RuntimeFeature) {
 				targets := strings.Join(accelerator.FeatureRuntimes(vendor, mode.RuntimeFeature), ", ")

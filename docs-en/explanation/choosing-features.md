@@ -236,6 +236,7 @@ Mode IDs follow engine, vendor, connector, and transport order. A mode shared by
 | `sglang-ppu-mooncake-ipc` | SGLang / PPU | Mooncake IPC (between cards in one host) | **Verified**: two PPU ZW810E cards on one host, TP 1; P and D must be on the same node |
 | `sglang-ppu-mooncake-rdma` | SGLang / PPU | Mooncake RDMA (over a host RDMA compute network) | **Verified**: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
 | `vllm-ppu-mooncake-rdma` | vLLM / PPU | Mooncake RDMA (over a host RDMA compute network) | **Verified**: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
+| `sglang-nvidia-mooncake-nvlink` | SGLang / NVIDIA | Single-host NVLink CUDA IPC | **Unverified** (1P+1D worked on an H20 preview build). Requires administrator approval for host IPC and PID |
 
 `sglang-ppu-mooncake-ipc` moves the KV only between cards of one host, so a placement across several nodes is rejected (`PD_SAME_NODE_REQUIRED`);
 it needs the PPU SGLang image with the PD patches (`hggc13.0-sglang0.5.13-r3` and later) and turns off the overlap scheduler.

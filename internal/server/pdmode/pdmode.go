@@ -160,6 +160,9 @@ type Mode struct {
 	// TransferMetricsRole is the role whose KV transfer counters are
 	// meaningful: NIXL is pulled by the decoder, so the prefill side stays 0.
 	TransferMetricsRole string
+	// KVUsageRole selects the role whose KV pool occupancy the deployment
+	// reports. Empty keeps the historical decode view.
+	KVUsageRole string
 	// TransferBytesMetric is the Prometheus family on that role that counts
 	// transferred bytes (a histogram's _sum); empty when the engine exposes
 	// none, and a handoff is then confirmed by its answer alone.
@@ -212,6 +215,9 @@ type Mode struct {
 	// SameNode requires every instance of the deployment on one node: the
 	// transport cannot reach another host.
 	SameNode bool
+	// NVLink requires the chosen cards to share an NVLink clique and the
+	// two workers to see the same host IPC and PID namespaces.
+	NVLink bool
 	// RuntimeFeature is the vendor capability required on each role’s runtime.
 	RuntimeFeature accelerator.RuntimeFeature
 	// DecodeDPPorts reserves SGLang's rendezvous and adjacent ZMQ sockets

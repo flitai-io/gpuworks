@@ -54,6 +54,9 @@ func deleteInstancesTx(tx *gorm.DB, ids []uint) ([]Instance, []InstanceEvent, er
 	}
 	found := make([]uint, len(insts))
 	for i, inst := range insts {
+		if inst.NVLinkGrantActive {
+			return nil, nil, nvlinkBusy(inst.NodeID, inst.DeploymentID)
+		}
 		found[i] = inst.ID
 	}
 	if err := inChunks(found, func(chunk []uint) error {

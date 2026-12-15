@@ -101,7 +101,7 @@ func TestSideChannelPortsAndValues(t *testing.T) {
 	if got := strings.Join(ForEngine("vllm"), " "); got != "vllm-ascend-mooncake-hccl vllm-mooncake vllm-nixl-ucx vllm-ppu-mooncake-rdma" {
 		t.Fatalf("ForEngine = %v", got)
 	}
-	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-hygon-mooncake-rdma sglang-nvidia-nixl-ucx sglang-nvidia-mooncake-rdma sglang-ppu-mooncake-ipc sglang-ppu-mooncake-rdma" {
+	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-hygon-mooncake-rdma sglang-nvidia-nixl-ucx sglang-nvidia-mooncake-rdma sglang-nvidia-mooncake-nvlink sglang-ppu-mooncake-ipc sglang-ppu-mooncake-rdma" {
 		t.Fatalf("sglang modes = %v", got)
 	}
 }
@@ -167,9 +167,9 @@ func TestPPUIPCDeclaration(t *testing.T) {
 	if len(mode.EngineArgs) != 1 || mode.EngineArgs[0] != "--disable-overlap-schedule" {
 		t.Fatalf("engine args = %v", mode.EngineArgs)
 	}
-	// No other mode is held to one node.
+	// A card-to-card IPC transport cannot cross hosts.
 	for _, name := range Names() {
-		if other, _ := Lookup(name); name != "sglang-ppu-mooncake-ipc" && other.SameNode {
+		if other, _ := Lookup(name); other.SameNode != (other.Transport == TransportIPC) {
 			t.Fatalf("%s requires one node", name)
 		}
 	}
@@ -283,7 +283,7 @@ func TestEnginePairedModesLeaveTPToTheEngine(t *testing.T) {
 }
 
 func TestNVIDIAMooncakeDeclaration(t *testing.T) {
-	for _, name := range []string{"sglang-nvidia-mooncake-rdma"} {
+	for _, name := range []string{"sglang-nvidia-mooncake-rdma", "sglang-nvidia-mooncake-nvlink"} {
 		m, ok := Lookup(name)
 		if !ok || !m.SupportsVendor("nvidia") || m.SupportsVendor("hygon") || m.Wire != WireConcurrent || m.DecodeServesAlone {
 			t.Fatal(m)
