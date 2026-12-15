@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/commandlog"
 	"gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/enginelog"
@@ -147,18 +148,46 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 		case <-ctx.Done():
 			return false
 		case <-time.After(engineHealthRetryInterval):
-			// The message stays identical for every heartbeat: a progress
-			// report is overwritable state, and an elapsed counter baked into
-			// the text would make each one look like a new milestone. The UI
-			// derives "how long" from the event and instance timestamps.
+			// The message carries no elapsed counter: a progress report is
+			// overwritable state, and a counter baked into the text would make
+			// each heartbeat look like a new milestone. The UI derives "how
+			// long" from the event and instance timestamps. The message does
+			// advance when the engine's own last line changes, because that is
+			// a real stage of the start.
 			if elapsed := time.Since(healthStarted); elapsed >= nextHealthReport {
-				e.reportStateProgress(spec, proto.InstStarting, id, "", healthWaitMessage(spec, lastTarget, lastResult), proto.PhaseHealthCheck, 0, 0, 0, 0)
+				stage := ""
+				if lastResult == healthResultRefused {
+					// Nothing listens yet: the engine has not bound its API
+					// port. What it last printed says whether it is still
+					// loading, fitting a context or capturing a graph, which
+					// the refused connection alone does not.
+					stage = e.startupOutputStage(ctx, id)
+				}
+				e.reportStateProgress(spec, proto.InstStarting, id, "", healthWaitMessageWithStage(spec, lastTarget, lastResult, stage), proto.PhaseHealthCheck, 0, 0, 0, 0)
 				nextHealthReport += 10 * time.Second
 			}
 		}
 	}
 	e.failHealthTimeout(ctx, spec, id, fresh, healthStarted, lastObservedAt, lastTarget, lastResult, stall)
 	return false
+}
+
+// startupOutputStage is the last non-empty line the engine printed while it
+// is still starting, bounded and stripped of terminal control sequences by
+// enginelog.Tail and of credentials by commandlog.Redact. Empty when the
+// output cannot be read or holds no line yet.
+func (e *Engine) startupOutputStage(ctx context.Context, id string) string {
+	ctx, cancel := context.WithTimeout(ctx, stallSampleTimeout)
+	defer cancel()
+	text, err := e.containerLogTail(ctx, id)
+	if err != nil {
+		return ""
+	}
+	lines := enginelog.Tail(text, 1)
+	if len(lines) == 0 {
+		return ""
+	}
+	return commandlog.Redact(lines[0])
 }
 
 // adoptedEngineLoading says whether the engine of an adopted container is

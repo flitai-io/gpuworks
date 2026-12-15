@@ -160,6 +160,69 @@ func TestStartupHealthWaitingUsesStableLastResultAndCancellationDoesNotFail(t *t
 	}
 }
 
+// A start that waits minutes for its engine has nothing but the transport
+// result to show until the engine binds its API port: connection_refused says
+// neither what it is doing nor whether it is progressing. The wait message
+// also carries what the engine last printed, redacted, so a slow start (a
+// model whose native context is far larger than the card fitting or
+// compiling) reads as its real stage rather than only a refused connection.
+//
+// go test ./internal/agent/engine -run '^TestStartupHealthWaitingNamesTheEnginesStage$' -count=1
+func TestStartupHealthWaitingNamesTheEnginesStage(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	driver := newLivenessDriver()
+	driver.logs = "Loading model weights\nUsing max model len 262144 (token hf_abcdefghijklmnopqrstuvwxyz0123)\n"
+	e, log := newLivenessEngine(t, driver)
+	spec := runningSpec("health-engine-stage", port)
+	spec.StartTimeout = 60
+	name := containerName(spec.UUID)
+	if _, err := driver.Run(t.Context(), runtime.WorkloadSpec{Name: name}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan bool, 1)
+	go func() { done <- e.probeAndReport(ctx, spec, name) }()
+	deadline := time.NewTimer(26 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var waits []string
+		for _, s := range log.snapshot() {
+			if s.State == proto.InstStarting && s.Phase == proto.PhaseHealthCheck {
+				waits = append(waits, s.Message)
+			}
+		}
+		if len(waits) >= 2 {
+			cancel()
+			if <-done {
+				t.Fatal("cancelled startup declared ready")
+			}
+			if waits[0] != waits[1] {
+				t.Fatalf("the stage changed for clock ticks: %q", waits)
+			}
+			if !strings.Contains(waits[0], "result=connection_refused") || !strings.Contains(waits[0], "engine log: Using max model len 262144") {
+				t.Fatalf("waiting message hides the engine stage: %q", waits[0])
+			}
+			if strings.Contains(waits[0], "hf_") {
+				t.Fatalf("engine log line kept a token: %q", waits[0])
+			}
+			return
+		}
+		select {
+		case <-deadline.C:
+			t.Fatal("did not receive two health reports naming the engine stage")
+		case <-ticker.C:
+		}
+	}
+}
+
 // A manual command that states no API port may start an engine on its own
 // default port: the start that then never answers on the assigned port names
 // the missing port, in its failure code and its message. Without the server's word that
