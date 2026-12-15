@@ -151,27 +151,57 @@ func TestBuiltinTemplateOtherGpuworksImagesDeclareSources(t *testing.T) {
 	}
 }
 
-// privateRegistryHosts are registries an ordinary user cannot pull from over
-// the public internet. Built-in templates ship to every installation, so their
-// image and image_sources name only publicly pullable copies (Docker Hub,
-// quay.io, SWR); a site that runs a private mirror configures it as a pull
-// source rule instead.
-var privateRegistryHosts = []string{"registry.zstack.ai"}
-
 func TestBuiltinTemplateImagesArePubliclyPullable(t *testing.T) {
 	catalog, err := Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}
+	blocked := loadBlockedUpstreamImageManifest(t)
+	blockedBySpec := map[string]string{}
+	for _, entry := range blocked.Entries {
+		for _, spec := range entry.Specs {
+			if previous, exists := blockedBySpec[spec]; exists && previous != entry.Image {
+				t.Errorf("%s is recorded under both %s and %s in %s", spec, previous, entry.Image, upstreamImagesBlockedManifest)
+				continue
+			}
+			blockedBySpec[spec] = entry.Image
+		}
+	}
+	blockedSeen := map[string]bool{}
 	for _, model := range catalog.Models {
 		for _, spec := range model.Specs {
+			where := model.ModelID + "/" + spec.Name
 			for _, ref := range append([]string{spec.Image}, spec.ImageSources...) {
-				for _, host := range privateRegistryHosts {
-					if strings.HasPrefix(ref, host+"/") {
-						t.Errorf("%s/%s references %s on the private registry %s; list a public copy instead", model.ModelID, spec.Name, ref, host)
-					}
+				host := catalogImageHost(ref)
+				if !isPrivateRegistryHost(host) {
+					continue
 				}
+				if blockedImage, ok := blockedBySpec[where]; ok && ref == blockedImage && spec.Image == blockedImage {
+					blockedSeen[where] = true
+					t.Logf("%s still references blocked private image %s: %s", where, ref, blockedReason(blocked, blockedImage))
+					continue
+				}
+				t.Errorf("%s references %s on private registry %s; list a public copy or record this exact private image for this spec in %s", where, ref, host, upstreamImagesBlockedManifest)
 			}
 		}
 	}
+	for _, entry := range blocked.Entries {
+		if !isPrivateRegistryHost(catalogImageHost(entry.Image)) {
+			continue
+		}
+		for _, spec := range entry.Specs {
+			if !blockedSeen[spec] {
+				t.Errorf("%s is listed in %s as blocked private image %s but the catalog no longer references it there; remove the stale blocked entry", spec, upstreamImagesBlockedManifest, entry.Image)
+			}
+		}
+	}
+}
+
+func blockedReason(manifest blockedUpstreamImageManifest, image string) string {
+	for _, entry := range manifest.Entries {
+		if entry.Image == image {
+			return entry.Reason
+		}
+	}
+	return "blocked legacy reference"
 }

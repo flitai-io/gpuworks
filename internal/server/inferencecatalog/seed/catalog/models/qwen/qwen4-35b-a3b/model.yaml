@@ -3576,6 +3576,8 @@ specs:
   scenario: throughput
   engine: sglang
   image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
+  env:
+    GPUWORKS_QSA_BOLTOPS_DECODE: '1'
   weights:
     quantization: w8a8
     sources:
@@ -3868,6 +3870,8 @@ specs:
   scenario: latency
   engine: sglang
   image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
+  env:
+    GPUWORKS_QSA_BOLTOPS_DECODE: '1'
   weights:
     quantization: w8a8
     sources:

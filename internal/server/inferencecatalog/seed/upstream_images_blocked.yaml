@@ -1,0 +1,220 @@
+# Explicitly blocked legacy non-gpuworks references (ADR 0130). These are not
+# approved exceptions: each entry remains visible until it gains a public,
+# digest-pinned copy or an official runner replacement. The seed tests enforce
+# exact model and spec identity so a different profile cannot inherit an
+# exception, and the public-pull gate rejects any unlisted private reference.
+entries:
+- image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/inference-xpu-pytorch:kimi-k3.1-pro-vllm0.32.0-cuda13.0-pytorch2.13.0-20261103
+  models:
+  - moonshotai/kimi-k3.1-pro
+  specs:
+  - moonshotai/kimi-k3.1-pro/mxfp4-vllm-ppu-810e-tp32-ep-multinode
+  - moonshotai/kimi-k3.1-pro/mxfp4-vllm-ppu-m890-tp8-dp-multinode
+  reason: vendor tag without a digest and without a verified public copy; unresolved legacy reference.
+- image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e
+  - qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-tp2-1m
+  - qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-mtp
+  - qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-dflash2
+  - qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2
+  - qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2-tp2-1m
+  reason: vendor tag without a digest and without a verified public copy; unresolved legacy reference.
+- image: eugr/spark-vllm-b12x:latest
+  models:
+  - deepseek-ai/deepseek-v4-flash
+  - deepseek-ai/deepseek-v4-flash-0731
+  - deepseek-ai/deepseek-v4-flash-dspark
+  specs:
+  - deepseek-ai/deepseek-v4-flash/fp8-fp8-vllm-nvidia-dgx-spark-gb10
+  - deepseek-ai/deepseek-v4-flash-0731/fp8-default-vllm-nvidia-dgx-spark-gb10
+  - deepseek-ai/deepseek-v4-flash-dspark/fp8-dspark-vllm-nvidia-dgx-spark-gb10
+  reason: unreviewed community build with a mutable latest tag; ADR 0130 requires a gpuworks copy.
+- image: eugr/spark-vllm:nightly-20260704
+  models:
+  - google/gemma-4-26b-a4b-it
+  specs:
+  - google/gemma-4-26b-a4b-it/nvfp4-nvidia-nvfp4-vllm-nvidia-dgx-spark-gb10
+  - google/gemma-4-26b-a4b-it/nvfp4-nvidia-nvfp4-vllm-nvidia-dgx-spark-gb10-speculative-draft
+  reason: unreviewed community build using a nightly tag without a digest; ADR 0130 requires a gpuworks copy.
+- image: harbor.baai.ac.cn/flagrelease-public/qwen4-35b-a3b-hygon001-gems5.5.0-tree0.7.1-cxnone-plugin0.0.0-gemsvllm0.3.0-vllm0.32.0-cp310-pt210-dtk2604-x64-6.4.0-v1.7.0c:202612041020
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/bf16-vllm-flagos-hygon-bw-tp2
+  reason: vendor tag without a digest; unresolved legacy reference.
+- image: harbor.sourcefind.cn:5443/company/dcu/vllm:0.28.1-ubuntu22.04-dtk2610-py3.12-moe936
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/w4a8-vllm-hygon-bw-tp2
+  reason: vendor tag without a digest; unresolved legacy reference.
+- image: harbor.sourcefind.cn:5443/dcu/admin/base/custom:sglang0.5.15-deepseek-v4-flash-k100ai-20260814
+  models:
+  - deepseek-ai/deepseek-v4-flash
+  specs:
+  - deepseek-ai/deepseek-v4-flash/int8-sglang-hygon-k100-tp8
+  reason: vendor tag without a digest; unresolved legacy reference.
+- image: harbor.sourcefind.cn:5443/dcu/admin/base/custom:vllm-ubuntu22.04-dtk26.04-hunyuan-v3-0507
+  models:
+  - tencent-hunyuan/hy-mt1.5-7b
+  - tencent-hunyuan/hy-mt2-7b
+  specs:
+  - tencent-hunyuan/hy-mt1.5-7b/bf16-callable-hygon-a5ad616f
+  - tencent-hunyuan/hy-mt2-7b/bf16-callable-hygon-e2dff715
+  - tencent-hunyuan/hy-mt2-7b/bf16-vllm-hygon-e17d6823
+  reason: vendor tag without a digest; unresolved legacy reference.
+- image: harbor.sourcefind.cn:5443/dcu/admin/base/custom:vllm0.18.1-ubuntu22.04-dtk26.04-py3.10-20260810-qwen3.8
+  models:
+  - qwen/qwen3.8-27b
+  specs:
+  - qwen/qwen3.8-27b/bf16-vllm-hygon-8f9848ad
+  reason: vendor tag without a digest; unresolved legacy reference.
+- image: harbor.sourcefind.cn:5443/dcu/admin/base/custom:vllm023-ubuntu22.04-dtk26.04-py3.10-20260629-gemma4
+  models:
+  - google/gemma-4-31b-it
+  specs:
+  - google/gemma-4-31b-it/bf16-vllm-hygon-00334fb0
+  reason: vendor tag without a digest; unresolved legacy reference.
+- image: harbor.sourcefind.cn:5443/hcu/admin/base/vllm:0.8.5-ubuntu22.04-dtk25.04.1-py3.10
+  models:
+  - qwen/qwen3-0.6b
+  specs:
+  - qwen/qwen3-0.6b/bf16-vllm-hygon-z100
+  reason: vendor tag without a digest; unresolved legacy reference.
+- image: lmsysorg/sglang-rocm:qwen38flashnext
+  models:
+  - qwen/qwen3.8-flash-next
+  specs:
+  - qwen/qwen3.8-flash-next/fp8-sglang-amd-tp8
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: lmsysorg/sglang:dev
+  models:
+  - meituan-longcat/longcat-2.0
+  specs:
+  - meituan-longcat/longcat-2.0/fp8-sglang-nvidia-general
+  reason: mutable dev tag without a digest; unresolved legacy reference.
+- image: lmsysorg/sglang:dev-dsv41
+  models:
+  - deepseek-ai/deepseek-v4.1-flash
+  - deepseek-ai/deepseek-v4.1-flash-1017
+  specs:
+  - deepseek-ai/deepseek-v4.1-flash/fp4-sglang-nvidia-h200-tp8
+  - deepseek-ai/deepseek-v4.1-flash/fp4-sglang-nvidia-b200-tp4
+  - deepseek-ai/deepseek-v4.1-flash-1017/fp4-sglang-nvidia-h200-tp8
+  - deepseek-ai/deepseek-v4.1-flash-1017/fp4-sglang-nvidia-h200-tp4-engram-host
+  - deepseek-ai/deepseek-v4.1-flash-1017/fp4-sglang-nvidia-h200-tp4-engram-host-dspark
+  - deepseek-ai/deepseek-v4.1-flash-1017/fp4-sglang-nvidia-b200-tp4
+  - deepseek-ai/deepseek-v4.1-flash-1017/fp4-sglang-nvidia-h200-tp8-throughput
+  - deepseek-ai/deepseek-v4.1-flash-1017/fp4-sglang-nvidia-b200-tp4-throughput
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: lmsysorg/sglang:dev-kimi-k31-pro
+  models:
+  - moonshotai/kimi-k3.1-pro
+  specs:
+  - moonshotai/kimi-k3.1-pro/mxfp4-sglang-nvidia-b200-tp-dcp-multinode
+  - moonshotai/kimi-k3.1-pro/mxfp4-sglang-nvidia-b300-tp8
+  - moonshotai/kimi-k3.1-pro/mxfp4-sglang-nvidia-b300-tp8-dcp8
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: lmsysorg/sglang:dev-kimi-k31-pro-mi35x
+  models:
+  - moonshotai/kimi-k3.1-pro
+  specs:
+  - moonshotai/kimi-k3.1-pro/mxfp4-sglang-amd-mi355x-tp8
+  - moonshotai/kimi-k3.1-pro/mxfp4-sglang-amd-mi355x-tp8-dcp8
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: lmsysorg/sglang:qwen38flashnext
+  models:
+  - qwen/qwen3.8-flash-next
+  specs:
+  - qwen/qwen3.8-flash-next/fp8-sglang-nvidia-tp4
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: lmsysorg/sglang:qwen4
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/nvfp4-sglang-nvidia-rtx5090
+  - qwen/qwen4-35b-a3b/nvfp4-sglang-nvidia-rtx5090-tp2
+  - qwen/qwen4-35b-a3b/nvfp4-sglang-nvidia-dflash2
+  - qwen/qwen4-35b-a3b/nvfp4-sglang-nvidia-rtx5090-dflash2
+  - qwen/qwen4-35b-a3b/nvfp4-sglang-nvidia-rtx5090-dflash2-tp2
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: reg.docker.alibaba-inc.com/ai_container/asllm:1.10.16-890P-pytorch2.10.0-ubuntu24.04-sail2.1.0-cuda13.0-sglang0.5.13-vllm0.23.0-py312
+  models:
+  - deepseek-ai/deepseek-v4-flash-0731
+  - deepseek-ai/deepseek-v4-pro-0813
+  - deepseek-ai/deepseek-v4.1-flash
+  - qwen/qwen3.8-flash-next
+  specs:
+  - deepseek-ai/deepseek-v4-flash-0731/fp8-sglang-ppu-m890p-tp8-256k
+  - deepseek-ai/deepseek-v4-pro-0813/fp8-sglang-ppu-m890p-tp8-256k
+  - deepseek-ai/deepseek-v4.1-flash/fp8-sglang-ppu-m890p-tp8-256k
+  - qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-256k
+  reason: private Alibaba internal registry reference; no public digest-pinned copy is available.
+- image: vllm/vllm-omni:minimax-h3-image
+  models:
+  - minimaxai/minimax-h3
+  - minimaxai/minimax-h3-image
+  specs:
+  - minimaxai/minimax-h3/bf16-vllm-nvidia-2x-turbo4
+  - minimaxai/minimax-h3/bf16-vllm-nvidia-1x-turbo4
+  - minimaxai/minimax-h3/nvfp4-vllm-nvidia-blackwell-fasth3-omni-1x
+  - minimaxai/minimax-h3-image/bf16-vllm-nvidia-hopper-sp4
+  - minimaxai/minimax-h3-image/bf16-vllm-nvidia-hopper-tp4
+  - minimaxai/minimax-h3-image/bf16-vllm-nvidia-hopper-sp2
+  - minimaxai/minimax-h3-image/bf16-vllm-nvidia-ampere-tp2
+  - minimaxai/minimax-h3-image/bf16-vllm-nvidia-ampere-1x-offload
+  - minimaxai/minimax-h3-image/bf16-vllm-nvidia-ampere-1x-dlo
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: vllm/vllm-openai-rocm:kimi-k31
+  models:
+  - moonshotai/kimi-k3.1-pro
+  specs:
+  - moonshotai/kimi-k3.1-pro/mxfp4-vllm-amd-mi355x-tp8
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: vllm/vllm-openai-rocm:nightly-rocm100
+  models:
+  - moonshotai/kimi-k3
+  - zai-org/glm-5.3-flash
+  specs:
+  - moonshotai/kimi-k3/mxfp4-vllm-amd-mi355x-tp8
+  - zai-org/glm-5.3-flash/fp8-vllm-amd-mi355x-tp4
+  reason: mutable nightly tag without a digest; unresolved legacy reference.
+- image: vllm/vllm-openai:amazon-fmr-ergo
+  models:
+  - amazon-fmr/ergo
+  specs:
+  - amazon-fmr/ergo/mxfp4-vllm-nvidia-h200-tp8
+  - amazon-fmr/ergo/mxfp4-vllm-nvidia-h200-dp2-tp4
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: vllm/vllm-openai:kimi-k31
+  models:
+  - moonshotai/kimi-k3.1-pro
+  specs:
+  - moonshotai/kimi-k3.1-pro/mxfp4-vllm-nvidia-b300-tp8
+  - moonshotai/kimi-k3.1-pro/mxfp4-vllm-nvidia-b300-tep8
+  - moonshotai/kimi-k3.1-pro/mxfp4-vllm-nvidia-b300-tp8-dcp8
+  - moonshotai/kimi-k3.1-pro/mxfp4-vllm-nvidia-gb300-tp8-multinode
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: vllm/vllm-openai:nightly-647a76866b4559a74e27d1c6b55fbffe85c07ce4
+  models:
+  - thinkingmachines/inkling-2-mini
+  specs:
+  - thinkingmachines/inkling-2-mini/nvfp4-vllm-nvidia-rtx-5090
+  - thinkingmachines/inkling-2-mini/nvfp4-vllm-nvidia-hopper-blackwell
+  reason: nightly tag without a digest; unresolved legacy reference.
+- image: vllm/vllm-openai:qwen4
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/fp8-vllm-nvidia-tp1
+  - qwen/qwen4-35b-a3b/fp8-vllm-nvidia-24g-tp2
+  reason: mutable upstream tag without a digest; unresolved legacy reference.
+- image: vllm/vllm-openai:v0.26.0
+  models:
+  - pfnet/plamo-2-translate
+  specs:
+  - pfnet/plamo-2-translate/bf16-vllm-nvidia-general
+  reason: mutable tag without a digest; unresolved legacy reference. The model is a PLaMo compatibility recipe and the matrix has no equivalent tier.
