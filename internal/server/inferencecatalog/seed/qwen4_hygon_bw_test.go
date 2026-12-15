@@ -137,6 +137,13 @@ const qwen4R3QSAIndexer = `use_fast_topk = (
 )
 `
 
+const qwen4PristineQSAIndexer = `        use_fast_topk = (
+                q.is_cuda
+                and self.block_topk == 512
+                and not is_batch_invariant_mode_enabled()
+            )
+    `
+
 const qwen4PristineMTPDraft = "            skip_hcu_qwen4_exp_draft_graphs = \"Qwen4ExpForCausalLMMTP\" in draft_archs\n"
 
 // TestQwen4HygonR3QSAFastTopkPredicate checks the r3 predicate that the W8A8
@@ -190,8 +197,11 @@ func TestQwen4HygonPreStartR3QSAAndMTPPaths(t *testing.T) {
 		t.Run(specName, func(t *testing.T) {
 			spec := qwen4BWSpec(t, specName)
 			script := qwen4BWPreStartPython(t, spec.PreStartScript)
-			root := t.TempDir()
-			root = filepath.Join(root, "sglang")
+			workspace := t.TempDir()
+			fixtureParent := filepath.Join(workspace, "fixture")
+			decoyParent := filepath.Join(workspace, "site-packages")
+			root := qwen4BWRegularSGLangPackage(t, fixtureParent)
+			decoy := qwen4BWRegularSGLangPackage(t, decoyParent)
 			files := map[string]string{
 				"srt/utils/hf_transformers/common.py":                                                  "GPUWORKS_QWEN4_MOE_ALIAS\n",
 				"srt/model_executor/runner_backend_utils/breakable_cuda_graph/breakable_cuda_graph.py": "GPUWORKS_GRAPH_CALLABLE_SIGNATURE\n",
@@ -206,20 +216,31 @@ func TestQwen4HygonPreStartR3QSAAndMTPPaths(t *testing.T) {
 				files["srt/speculative/eagle_utils.py"] = "GPUWORKS_EAGLE_DEVICE_GLOBALS\n"
 			}
 			for rel, content := range files {
-				path := filepath.Join(root, rel)
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				qwen4BWWriteFile(t, filepath.Join(root, rel), content)
 			}
-			scriptPath := filepath.Join(t.TempDir(), "apply.py")
-			if err := os.WriteFile(scriptPath, []byte(script), 0o644); err != nil {
+			for rel, content := range files {
+				qwen4BWWriteFile(t, filepath.Join(decoy, rel), content)
+			}
+			decoyQSA := filepath.Join(decoy, "srt/layers/attention/qsa/qsa_indexer.py")
+			qwen4BWWriteFile(t, decoyQSA, qwen4PristineQSAIndexer)
+			decoyQSAAnchor, err := os.ReadFile(decoyQSA)
+			if err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(python, "-B", scriptPath)
-			cmd.Env = append(os.Environ(), "PYTHONPATH="+filepath.Dir(root))
+			scriptPath := filepath.Join(t.TempDir(), "apply.py")
+			qwen4BWWriteFile(t, scriptPath, script)
+			env := qwen4BWIsolatedPythonEnv(t, workspace, fixtureParent+string(os.PathListSeparator)+decoyParent)
+			probe := exec.Command(python, "-B", "-S", "-c", `import importlib.util; print(importlib.util.find_spec("sglang").submodule_search_locations[0])`)
+			probe.Env = env
+			resolved, err := probe.CombinedOutput()
+			if err != nil {
+				t.Fatalf("resolve fixture sglang root: %v\n%s", err, resolved)
+			}
+			if got := strings.TrimSpace(string(resolved)); got != root {
+				t.Fatalf("python resolved sglang to %q, want fixture %q", got, root)
+			}
+			cmd := exec.Command(python, "-B", "-S", scriptPath)
+			cmd.Env = env
 			output, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("pre-start script %s: %v\n%s", specName, err, output)
@@ -243,6 +264,53 @@ func TestQwen4HygonPreStartR3QSAAndMTPPaths(t *testing.T) {
 					t.Errorf("%s did not apply the MTP draft graph edit:\n%s", specName, worker)
 				}
 			}
+			decoyBytes, err := os.ReadFile(decoyQSA)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(decoyBytes) != string(decoyQSAAnchor) {
+				t.Errorf("%s modified the decoy sglang package: %s", specName, decoyBytes)
+			}
 		})
 	}
+}
+
+func qwen4BWRegularSGLangPackage(t *testing.T, root string) string {
+	t.Helper()
+	pkg := filepath.Join(root, "sglang")
+	qwen4BWWriteFile(t, filepath.Join(pkg, "__init__.py"), "GPUWORKS_FAKE_SGLANG_PACKAGE = True\n")
+	qwen4BWWriteFile(t, filepath.Join(pkg, "srt/__init__.py"), "")
+	return pkg
+}
+
+func qwen4BWWriteFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func qwen4BWIsolatedPythonEnv(t *testing.T, workspace, pythonPath string) []string {
+	t.Helper()
+	home := filepath.Join(workspace, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := make([]string, 0, len(os.Environ())+6)
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		switch key {
+		case "PYTHONPATH", "PYTHONHOME", "PYTHONUSERBASE", "PYTHONNOUSERSITE", "VIRTUAL_ENV", "HOME":
+			continue
+		}
+		env = append(env, entry)
+	}
+	return append(env,
+		"PYTHONPATH="+pythonPath,
+		"PYTHONNOUSERSITE=1",
+		"HOME="+home,
+	)
 }

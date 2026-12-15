@@ -1,7 +1,9 @@
 package seed
 
 import (
+	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -78,13 +80,17 @@ func loadRunnerMatrixTiers(t *testing.T) []runnerMatrixTier {
 		if groups["llamacpp"] == "llama.cpp" {
 			engine = "llama.cpp"
 		}
+		engineVer := groups["engver"]
+		if groups["llamacpp"] == "llama.cpp" {
+			engineVer = groups["llamabuild"]
+		}
 		catalog := item.Catalog == nil || *item.Catalog
 		tiers = append(tiers, runnerMatrixTier{
 			Backend:     groups["backend"],
 			Framework:   groups["fwver"],
 			Model:       groups["model"],
 			Engine:      engine,
-			EngineVer:   groups["engver"],
+			EngineVer:   engineVer,
 			Platforms:   append([]string(nil), platforms...),
 			Catalog:     catalog,
 			ReleaseTag:  tag,
@@ -115,12 +121,16 @@ func parseMigrationCondition(t *testing.T, value string) runnerMigrationConditio
 	if groups["llamacpp"] == "llama.cpp" {
 		engine = "llama.cpp"
 	}
+	engineVer := groups["engver"]
+	if groups["llamacpp"] == "llama.cpp" {
+		engineVer = groups["llamabuild"]
+	}
 	return runnerMigrationCondition{
 		Backend:   groups["backend"],
 		Framework: groups["fwver"],
 		Model:     groups["model"],
 		Engine:    engine,
-		EngineVer: groups["engver"],
+		EngineVer: engineVer,
 	}
 }
 
@@ -144,95 +154,137 @@ func compareDotVersions(a, b string) int {
 	return 0
 }
 
+// runnerEngineVersion matches the engine version forms the release grammar
+// can produce in the matrix: dotted numeric releases with optional numeric
+// pre/post stages, the vLLM CUDA category prefix, numeric llama.cpp builds, and
+// the date-stamped local suffixes already present in the matrix. Anything else
+// is rejected instead of being silently compared as zero.
+var runnerEngineVersion = regexp.MustCompile(`^(?:(1cat|b))?([0-9]+(?:\.[0-9]+)*)(?:(rc|\.dev|\.post)([0-9]+))?((?:\.[A-Za-z][0-9A-Za-z]*|\.[0-9]+)*)$`)
+
+type parsedEngineVersion struct {
+	build   bool
+	numbers []int
+	stage   int
+	serial  int
+	suffix  []versionSegment
+}
+
+type versionSegment struct {
+	number  int
+	numeric bool
+	text    string
+}
+
+func parseEngineVersion(value string) (parsedEngineVersion, error) {
+	match := runnerEngineVersion.FindStringSubmatch(value)
+	if match == nil {
+		return parsedEngineVersion{}, fmt.Errorf("unsupported engine version %q", value)
+	}
+	parsed := parsedEngineVersion{build: match[1] == "b"}
+	for _, part := range strings.Split(match[2], ".") {
+		number, err := strconv.Atoi(part)
+		if err != nil {
+			return parsedEngineVersion{}, fmt.Errorf("engine version %q: %w", value, err)
+		}
+		parsed.numbers = append(parsed.numbers, number)
+	}
+	parsed.stage = map[string]int{"": 2, "rc": 1, ".dev": 0, ".post": 3}[match[3]]
+	if match[4] != "" {
+		serial, err := strconv.Atoi(match[4])
+		if err != nil {
+			return parsedEngineVersion{}, fmt.Errorf("engine version %q serial: %w", value, err)
+		}
+		parsed.serial = serial
+	}
+	if parsed.build && (len(parsed.numbers) != 1 || match[3] != "" || match[5] != "") {
+		return parsedEngineVersion{}, fmt.Errorf("unsupported build version %q", value)
+	}
+	if match[5] != "" {
+		for _, part := range strings.Split(match[5][1:], ".") {
+			if number, err := strconv.Atoi(part); err == nil {
+				parsed.suffix = append(parsed.suffix, versionSegment{number: number, numeric: true, text: part})
+				continue
+			}
+			parsed.suffix = append(parsed.suffix, versionSegment{text: strings.ToLower(part)})
+		}
+	}
+	return parsed, nil
+}
+
 // comparePEP440 is a small, strict ordering for the versions used by the runner
 // matrix: final > release candidate > earlier dev; post releases sort above the
-// corresponding final. Local suffixes are compared lexically after the numeric
-// release.
-func comparePEP440(a, b string) int {
-	parse := func(s string) (nums []int, preRank int, pre string, post int, dev int) {
-		preRank = 3 // final
-		dev = -1
-		post = -1
-		if at := strings.Index(s, ".post"); at >= 0 {
-			post, _ = strconv.Atoi(s[at+5:])
-			s = s[:at]
-		}
-		if at := strings.Index(s, ".dev"); at >= 0 {
-			dev, _ = strconv.Atoi(s[at+4:])
-			s = s[:at]
-		}
-		for _, marker := range []string{"a", "b", "rc"} {
-			if at := strings.Index(s, marker); at >= 0 && !strings.ContainsAny(s[:at], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
-				pre = s
-				preRank = map[string]int{"a": 0, "b": 1, "rc": 2}[marker]
-				s = s[:at]
-				break
-			}
-		}
-		for _, part := range strings.Split(s, ".") {
-			n, _ := strconv.Atoi(part)
-			nums = append(nums, n)
-		}
-		return
+// corresponding final. Numeric stage serials and local suffixes are compared
+// in their natural order, so rc10 sorts after rc2.
+func comparePEP440(a, b string) (int, error) {
+	ap, err := parseEngineVersion(a)
+	if err != nil {
+		return 0, err
 	}
-	an, apr, apre, apost, adev := parse(a)
-	bn, bpr, bpre, bpost, bdev := parse(b)
-	for i := 0; i < len(an) || i < len(bn); i++ {
+	bp, err := parseEngineVersion(b)
+	if err != nil {
+		return 0, err
+	}
+	if ap.build != bp.build {
+		return 0, fmt.Errorf("cannot compare build version %q with %q", a, b)
+	}
+	for i := 0; i < len(ap.numbers) || i < len(bp.numbers); i++ {
 		av, bv := 0, 0
-		if i < len(an) {
-			av = an[i]
+		if i < len(ap.numbers) {
+			av = ap.numbers[i]
 		}
-		if i < len(bn) {
-			bv = bn[i]
+		if i < len(bp.numbers) {
+			bv = bp.numbers[i]
 		}
 		if av < bv {
-			return -1
+			return -1, nil
 		}
 		if av > bv {
-			return 1
+			return 1, nil
 		}
 	}
-	rank := func(preRank, post, dev int) int {
-		if post >= 0 {
-			return 5
-		}
-		if dev >= 0 {
-			return -1
-		}
-		return preRank
+	if ap.stage < bp.stage {
+		return -1, nil
 	}
-	ar, br := rank(apr, apost, adev), rank(bpr, bpost, bdev)
-	if ar < br {
-		return -1
+	if ap.stage > bp.stage {
+		return 1, nil
 	}
-	if ar > br {
-		return 1
+	if ap.serial < bp.serial {
+		return -1, nil
 	}
-	if ar == 2 {
-		if apre < bpre {
-			return -1
+	if ap.serial > bp.serial {
+		return 1, nil
+	}
+	for i := 0; i < len(ap.suffix) || i < len(bp.suffix); i++ {
+		if i >= len(ap.suffix) {
+			return -1, nil
 		}
-		if apre > bpre {
-			return 1
+		if i >= len(bp.suffix) {
+			return 1, nil
+		}
+		as, bs := ap.suffix[i], bp.suffix[i]
+		if as.numeric && bs.numeric {
+			if as.number < bs.number {
+				return -1, nil
+			}
+			if as.number > bs.number {
+				return 1, nil
+			}
+			continue
+		}
+		if as.numeric != bs.numeric {
+			if as.numeric {
+				return -1, nil
+			}
+			return 1, nil
+		}
+		if as.text < bs.text {
+			return -1, nil
+		}
+		if as.text > bs.text {
+			return 1, nil
 		}
 	}
-	if apost >= 0 && bpost >= 0 {
-		if apost < bpost {
-			return -1
-		}
-		if apost > bpost {
-			return 1
-		}
-	}
-	if adev >= 0 && bdev >= 0 {
-		if adev < bdev {
-			return -1
-		}
-		if adev > bdev {
-			return 1
-		}
-	}
-	return 0
+	return 0, nil
 }
 
 func tierCoversPlatforms(tier []string, required []string) bool {
@@ -261,7 +313,11 @@ func tierSatisfiesMigration(tier runnerMatrixTier, condition runnerMigrationCond
 	if compareDotVersions(tier.Framework, condition.Framework) < 0 {
 		return false
 	}
-	return comparePEP440(tier.EngineVer, condition.EngineVer) >= 0
+	order, err := comparePEP440(tier.EngineVer, condition.EngineVer)
+	if err != nil {
+		return false
+	}
+	return order >= 0
 }
 
 func eligibleMigrationTiers(tiers []runnerMatrixTier, condition runnerMigrationCondition, platforms []string) []runnerMatrixTier {
@@ -368,11 +424,95 @@ func TestMigrationEligibilityFlagsMatchingExceptionsAndLeavesUnrelatedOnesValid(
 func TestMigrationComparisonOrdersPEP440Versions(t *testing.T) {
 	ordered := []string{"0.30.0.dev1", "0.30.0rc2", "0.30.0", "0.30.0.post1"}
 	for i := 0; i < len(ordered)-1; i++ {
-		if got := comparePEP440(ordered[i], ordered[i+1]); got >= 0 {
+		got, err := comparePEP440(ordered[i], ordered[i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got >= 0 {
 			t.Errorf("comparePEP440(%q, %q) = %d, want < 0", ordered[i], ordered[i+1], got)
 		}
-		if got := comparePEP440(ordered[i+1], ordered[i]); got <= 0 {
+		got, err = comparePEP440(ordered[i+1], ordered[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got <= 0 {
 			t.Errorf("comparePEP440(%q, %q) = %d, want > 0", ordered[i+1], ordered[i], got)
 		}
+	}
+}
+
+func TestMigrationComparisonOrdersReleaseCandidateSerialsNumerically(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"0.32.0rc10", "0.32.0rc2", 1},
+		{"0.32.0rc2", "0.32.0rc10", -1},
+	} {
+		got, err := comparePEP440(tc.a, tc.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("comparePEP440(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+
+	condition := parseMigrationCondition(t, "cann9.2-910b-vllm0.32.0rc2")
+	tier := runnerMatrixTier{Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0rc10", Catalog: true}
+	if !tierSatisfiesMigration(tier, condition) {
+		t.Fatal("rc10 tier should meet the rc2 migration threshold")
+	}
+	reverseCondition := parseMigrationCondition(t, "cann9.2-910b-vllm0.32.0rc10")
+	reverseTier := tier
+	reverseTier.EngineVer = "0.32.0rc2"
+	if tierSatisfiesMigration(reverseTier, reverseCondition) {
+		t.Fatal("rc2 tier must not meet the rc10 migration threshold")
+	}
+}
+
+func TestMigrationComparisonHandlesLlamaCppBuilds(t *testing.T) {
+	tiers := loadRunnerMatrixTiers(t)
+	byBuild := map[string]runnerMatrixTier{}
+	for _, tier := range tiers {
+		if tier.Engine == "llama.cpp" {
+			byBuild[tier.EngineVer] = tier
+		}
+	}
+	older, ok := byBuild["b11617"]
+	if !ok {
+		t.Fatal("matrix is missing metal15.0-llama.cpp-b11617")
+	}
+	newer, ok := byBuild["b12631"]
+	if !ok {
+		t.Fatal("matrix is missing metal15.0-llama.cpp-b12631")
+	}
+	if older.EngineVer == "" || newer.EngineVer == "" {
+		t.Fatal("llama.cpp build number was not parsed from the matrix tag")
+	}
+	threshold := parseMigrationCondition(t, "metal15.0-llama.cpp-b12632")
+	if threshold.Engine != "llama.cpp" || threshold.EngineVer != "b12632" {
+		t.Fatalf("llama.cpp migrate_when parsed as %+v", threshold)
+	}
+	if tierSatisfiesMigration(older, threshold) || tierSatisfiesMigration(newer, threshold) {
+		t.Fatal("neither b11617 nor b12631 should satisfy b12632")
+	}
+	ownThreshold := parseMigrationCondition(t, "metal15.0-llama.cpp-b12631")
+	if !tierSatisfiesMigration(newer, ownThreshold) || tierSatisfiesMigration(older, ownThreshold) {
+		t.Fatal("only b12631 should meet its own migration threshold")
+	}
+}
+
+func TestMigrationComparisonRejectsUnsupportedEngineVersions(t *testing.T) {
+	for _, value := range []string{
+		"", "v0.32.0", "0.32.0-rc1", "0.32.0rc", "b", "b12x", "0.32.0.post",
+		"1cat", "1cat1.5.1rc2", "0.32.0rc2.dev1",
+	} {
+		if _, err := comparePEP440(value, "0.32.0"); err == nil {
+			t.Errorf("comparePEP440(%q) should reject unsupported form", value)
+		}
+	}
+	if _, err := comparePEP440("b12631", "0.32.0"); err == nil {
+		t.Error("comparePEP440 should reject comparing a llama.cpp build with a dotted engine release")
 	}
 }

@@ -156,43 +156,96 @@ func TestBuiltinTemplateImagesArePubliclyPullable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocked := loadBlockedUpstreamImageManifest(t)
-	blockedBySpec := map[string]string{}
-	for _, entry := range blocked.Entries {
-		for _, spec := range entry.Specs {
-			if previous, exists := blockedBySpec[spec]; exists && previous != entry.Image {
-				t.Errorf("%s is recorded under both %s and %s in %s", spec, previous, entry.Image, upstreamImagesBlockedManifest)
-				continue
-			}
-			blockedBySpec[spec] = entry.Image
-		}
-	}
-	blockedSeen := map[string]bool{}
+	specRefs := map[string][]string{}
 	for _, model := range catalog.Models {
 		for _, spec := range model.Specs {
 			where := model.ModelID + "/" + spec.Name
-			for _, ref := range append([]string{spec.Image}, spec.ImageSources...) {
-				host := catalogImageHost(ref)
-				if !isPrivateRegistryHost(host) {
-					continue
-				}
-				if blockedImage, ok := blockedBySpec[where]; ok && ref == blockedImage && spec.Image == blockedImage {
-					blockedSeen[where] = true
-					t.Logf("%s still references blocked private image %s: %s", where, ref, blockedReason(blocked, blockedImage))
-					continue
-				}
-				t.Errorf("%s references %s on private registry %s; list a public copy or record this exact private image for this spec in %s", where, ref, host, upstreamImagesBlockedManifest)
-			}
+			specRefs[where] = append([]string{spec.Image}, spec.ImageSources...)
 		}
 	}
-	for _, entry := range blocked.Entries {
-		if !isPrivateRegistryHost(catalogImageHost(entry.Image)) {
-			continue
-		}
-		for _, spec := range entry.Specs {
-			if !blockedSeen[spec] {
-				t.Errorf("%s is listed in %s as blocked private image %s but the catalog no longer references it there; remove the stale blocked entry", spec, upstreamImagesBlockedManifest, entry.Image)
+	for _, problem := range publicPullProblems(specRefs) {
+		t.Error(problem)
+	}
+}
+
+func TestPublicPullGateAdmitsOnlyGrandfatheredPrivateImages(t *testing.T) {
+	privateImage := "registry.zstack.ai/vendor/plamo:v0.26.0"
+	privateMirror := "reg.docker.alibaba-inc.com:443/vendor/plamo:v0.26.0"
+	privateMirrorNoPort := "reg.docker.alibaba-inc.com/vendor/plamo:v0.26.0"
+	publicRegistryWithPort := "quay.io:443/vendor/plamo:v0.26.0"
+
+	for _, tc := range []struct {
+		name      string
+		specRefs  map[string][]string
+		wantError string
+	}{
+		{
+			name: "newly listed private primary is rejected",
+			specRefs: map[string][]string{
+				"pfnet/plamo-2-translate/bf16-vllm-nvidia-general": {privateImage},
+			},
+			wantError: privateImage,
+		},
+		{
+			name: "fifth M890P profile is rejected",
+			specRefs: map[string][]string{
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-256k": {m890pASLLMImage},
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k": {m890pASLLMImage},
+			},
+			wantError: "qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k references " + m890pASLLMImage,
+		},
+		{
+			name: "private mirror with port is rejected",
+			specRefs: map[string][]string{
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k": {m890pASLLMImage, privateMirror},
+			},
+			wantError: privateMirror,
+		},
+		{
+			name: "private mirror without port is rejected",
+			specRefs: map[string][]string{
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k": {m890pASLLMImage, privateMirrorNoPort},
+			},
+			wantError: privateMirrorNoPort,
+		},
+		{
+			name: "public registry with port is allowed",
+			specRefs: map[string][]string{
+				"pfnet/plamo-2-translate/bf16-vllm-nvidia-general": {publicRegistryWithPort},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			problems := publicPullProblems(tc.specRefs)
+			if tc.wantError != "" {
+				if len(problems) == 0 {
+					t.Fatalf("expected private reference %s to be rejected", tc.wantError)
+				}
+				if !containsProblem(problems, tc.wantError) {
+					t.Fatalf("problems %v do not mention %q", problems, tc.wantError)
+				}
+				return
 			}
+			if len(problems) != 0 {
+				t.Fatalf("public reference rejected: %v", problems)
+			}
+		})
+	}
+}
+
+func TestRegistryHostNormalizationIgnoresPortAndTrailingDot(t *testing.T) {
+	for _, tc := range []struct {
+		image string
+		host  string
+	}{
+		{"registry.zstack.ai:443/vendor/image:v1", "registry.zstack.ai"},
+		{"REGISTRY.ZSTACK.AI./vendor/image:v1", "registry.zstack.ai"},
+		{"reg.docker.alibaba-inc.com:443/vendor/image:v1", "reg.docker.alibaba-inc.com"},
+		{"quay.io:443/vendor/image:v1", "quay.io"},
+		{"gpuworks/gpuworks-runner:r1", "docker.io"},
+	} {
+		if got := catalogImageHost(tc.image); got != tc.host {
+			t.Errorf("catalogImageHost(%q) = %q, want %q", tc.image, got, tc.host)
 		}
 	}
 }

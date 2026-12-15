@@ -2,6 +2,7 @@ package seed
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"regexp"
 	"sort"
@@ -25,6 +26,17 @@ var groundedOfficialRunnerSpecs = map[string]string{
 	"qwen/qwen4-35b-a3b/fp8-sglang-hygon-bw-tp2-128k": "gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3",
 	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2":     "gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3",
 	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2-mtp": "gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3",
+}
+
+// grandfatheredPrivateImageSpecs are the four PPU M890P profiles whose
+// existing private Alibaba reference predates ADR 0130. The grandfather is
+// deliberately identity-exact: a newly added spec, or the same spec moved to a
+// different image, cannot inherit it merely by appearing in the blocked list.
+var grandfatheredM890PImageSpecs = map[string]string{
+	"deepseek-ai/deepseek-v4-flash-0731/" + m890pSpecName: m890pASLLMImage,
+	"deepseek-ai/deepseek-v4-pro-0813/" + m890pSpecName:   m890pASLLMImage,
+	"deepseek-ai/deepseek-v4.1-flash/" + m890pSpecName:    m890pASLLMImage,
+	"qwen/qwen3.8-flash-next/" + m890pSpecName:            m890pASLLMImage,
 }
 
 const (
@@ -116,13 +128,28 @@ func catalogImageHost(image string) string {
 		return "docker.io"
 	}
 	if strings.ContainsAny(first, ".:") || first == "localhost" {
-		return strings.ToLower(first)
+		return normalizeRegistryHost(first)
 	}
 	return "docker.io"
 }
 
+// normalizeRegistryHost compares hosts independently of a trailing port and a
+// trailing DNS root dot. A Docker Hub reference without a registry component
+// is still docker.io; a reference with an explicit port keeps the same host
+// identity as the portless spelling.
+func normalizeRegistryHost(raw string) string {
+	host := strings.ToLower(strings.TrimSpace(raw))
+	if host == "" {
+		return ""
+	}
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		host = parsedHost
+	}
+	return strings.TrimSuffix(host, ".")
+}
+
 func isPrivateRegistryHost(host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	host = normalizeRegistryHost(host)
 	return host == "registry.zstack.ai" || host == "alibaba-inc.com" || strings.HasSuffix(host, ".alibaba-inc.com")
 }
 
@@ -159,6 +186,34 @@ func checkUpstreamImageException(entry upstreamImageException) []string {
 	if strings.TrimSpace(entry.Note) == "" {
 		problems = append(problems, "note is required")
 	}
+	return problems
+}
+
+func grandfatheredPrivateImage(spec, image string) bool {
+	grandfathered, ok := grandfatheredM890PImageSpecs[spec]
+	return ok && image == grandfathered
+}
+
+// publicPullProblems reports every built-in reference that an ordinary user
+// cannot pull publicly. Private registry prohibition is unconditional; the
+// only grandfathered references are the exact four legacy M890P profiles and
+// their original image. The editable blocked manifest is intentionally not an
+// input: adding an entry there must never authorize a private template image.
+func publicPullProblems(specRefs map[string][]string) []string {
+	var problems []string
+	for spec, refs := range specRefs {
+		for _, ref := range refs {
+			host := catalogImageHost(ref)
+			if !isPrivateRegistryHost(host) {
+				continue
+			}
+			if grandfatheredPrivateImage(spec, ref) {
+				continue
+			}
+			problems = append(problems, fmt.Sprintf("%s references %s on private registry %s; list a public copy instead", spec, ref, host))
+		}
+	}
+	sort.Strings(problems)
 	return problems
 }
 
