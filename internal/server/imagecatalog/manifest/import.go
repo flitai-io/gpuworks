@@ -56,6 +56,7 @@ type ImageInput struct {
 	RegistryDigest    string
 	DGPUSupported     *bool
 	MooncakeSupported *bool
+	PPUPDIPC          *bool
 }
 
 // Sink is the small persistence adapter shared by every manifest source.
@@ -187,6 +188,7 @@ func ImportOfficial(m Manifest, sink Sink, opt ImportOptions) (Result, error) {
 				VLLMOmni: version.VLLMOmni, RegistryDigest: version.RegistryDigest,
 				DGPUSupported:     version.Capabilities.DGPU,
 				MooncakeSupported: version.Capabilities.Mooncake,
+				PPUPDIPC:          version.Capabilities.PPUPDIPC,
 			}); err != nil {
 				return result, err
 			}
