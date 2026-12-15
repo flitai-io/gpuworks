@@ -45,10 +45,17 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 	deadline := time.Now().Add(timeout)
 	client := &http.Client{Timeout: engineHealthTimeout}
 	healthStarted := time.Now()
+	const healthReportInterval = 10 * time.Second
 	if fresh {
 		e.reportStateProgress(spec, proto.InstStarting, id, "", "waiting for engine health", proto.PhaseHealthCheck, 0, 0, 0, 0)
 	}
-	nextHealthReport := 10 * time.Second
+	nextHealthReport := healthReportInterval
+	sampleCtx, cancelSamples := context.WithCancel(ctx)
+	defer cancelSamples()
+	var stageResult <-chan string
+	var stagePending bool
+	var stage string
+	var stageSampledAt time.Time
 	loadRequested := false
 	var loadResult <-chan string
 	var lastObservedAt time.Time
@@ -119,6 +126,7 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 				}
 			}
 			if ready {
+				cancelSamples()
 				return e.reportHealthy(ctx, client, spec, id, fresh, readLogs, healthStarted)
 			}
 		}
@@ -146,30 +154,53 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 			default:
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(engineHealthRetryInterval):
-			// The message carries no elapsed counter: a progress report is
-			// overwritable state, and a counter baked into the text would make
-			// each heartbeat look like a new milestone. The UI derives "how
-			// long" from the event and instance timestamps. The message does
-			// advance when the engine's own last line changes, because that is
-			// a real stage of the start.
-			if elapsed := time.Since(healthStarted); elapsed >= nextHealthReport {
-				stage := ""
-				if lastResult == healthResultRefused {
-					// Nothing listens yet: the engine has not bound its API
-					// port. What it last printed says whether it is still
-					// loading, fitting a context or capturing a graph, which
-					// the refused connection alone does not.
-					stage = e.startupOutputStage(ctx, id)
-				}
-				e.reportStateProgress(spec, proto.InstStarting, id, "", healthWaitMessageWithStage(spec, lastTarget, lastResult, stage), proto.PhaseHealthCheck, 0, 0, 0, 0)
-				nextHealthReport += 10 * time.Second
+		// Read the stage off the readiness path: one reader at a time can wait
+		// for the runtime, while the health probe keeps running. Only callers
+		// that allow log reads get engine output; an adopted or recovered
+		// container may have served already and its tail has no start boundary.
+		if readLogs && lastResult == healthResultRefused && !stagePending &&
+			(stageSampledAt.IsZero() || time.Since(stageSampledAt) >= healthReportInterval) {
+			result := make(chan string, 1)
+			stageResult = result
+			stagePending = true
+			stageSampledAt = time.Now()
+			go func() { result <- e.startupOutputStage(sampleCtx, id) }()
+		}
+		retry := time.NewTimer(engineHealthRetryInterval)
+		for waiting := true; waiting; {
+			select {
+			case <-ctx.Done():
+				retry.Stop()
+				return false
+			case sampled := <-stageResult:
+				stage, stageResult, stagePending = sampled, nil, false
+			case <-retry.C:
+				waiting = false
 			}
 		}
+		if ctx.Err() != nil {
+			return false
+		}
+		// The message carries no elapsed counter: a progress report is
+		// overwritable state, and a counter baked into the text would make
+		// each heartbeat look like a new milestone. The UI derives "how
+		// long" from the event and instance timestamps. The message does
+		// advance when the engine's own last line changes, because that is
+		// a real stage of the start.
+		if elapsed := time.Since(healthStarted); elapsed >= nextHealthReport {
+			nextHealthReport = elapsed + healthReportInterval
+			stageForMessage := ""
+			if readLogs && lastResult == healthResultRefused {
+				// Nothing listens yet: the engine has not bound its API
+				// port. What it last printed says whether it is still
+				// loading, fitting a context or capturing a graph, which
+				// the refused connection alone does not.
+				stageForMessage = stage
+			}
+			e.reportStateProgress(spec, proto.InstStarting, id, "", healthWaitMessageWithStage(spec, lastTarget, lastResult, stageForMessage), proto.PhaseHealthCheck, 0, 0, 0, 0)
+		}
 	}
+	cancelSamples()
 	e.failHealthTimeout(ctx, spec, id, fresh, healthStarted, lastObservedAt, lastTarget, lastResult, stall)
 	return false
 }
