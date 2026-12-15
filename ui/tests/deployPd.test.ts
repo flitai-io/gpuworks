@@ -26,7 +26,7 @@ test("pdActive reads the topology field, and only that field", () => {
 
 test("pdModesForEngine reads pd_modes straight off the engine profile", () => {
   assert.deepEqual(pdModesForEngine({ pd_modes: vllmModes }).map((mode) => mode.name), ["vllm-ascend-mooncake-hccl", "vllm-mooncake", "vllm-nixl-ucx", "vllm-ppu-mooncake-rdma"]);
-  assert.deepEqual(pdModesForEngine({ pd_modes: sglangModes }).map((mode) => mode.name), ["sglang-hygon-mooncake-rdma", "sglang-nvidia-nixl-ucx", "sglang-nvidia-mooncake-rdma", "sglang-ppu-mooncake-ipc", "sglang-ppu-mooncake-rdma"]);
+  assert.deepEqual(pdModesForEngine({ pd_modes: sglangModes }).map((mode) => mode.name), ["sglang-hygon-mooncake-rdma", "sglang-nvidia-nixl-ucx", "sglang-nvidia-mooncake-rdma", "sglang-nvidia-mooncake-nvlink", "sglang-ppu-mooncake-ipc", "sglang-ppu-mooncake-rdma"]);
   assert.deepEqual(pdModesForEngine({ pd_modes: [] }), []);
   assert.deepEqual(pdModesForEngine({}), []);
   assert.deepEqual(pdModesForEngine(undefined), []);

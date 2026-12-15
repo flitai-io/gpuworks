@@ -42,6 +42,7 @@ type DeploymentRef struct {
 	// Mooncake connector does not).
 	PD                bool
 	PDTransferMetrics bool
+	PDKVUsageRole     string
 	// HealthCheck and HealthCheckThresholdSec are the deployment's health
 	// check settings (store.Deployment).
 	HealthCheck             bool

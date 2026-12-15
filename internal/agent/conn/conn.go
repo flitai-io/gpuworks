@@ -20,9 +20,11 @@ import (
 
 	"github.com/libp2p/go-yamux/v5"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/hostsim"
 	"gpuworks.ai/gpuworks/internal/agent/kubeboot"
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/agent/sysinfo"
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
 	"gpuworks.ai/gpuworks/internal/debuglog"
@@ -292,6 +294,10 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 	}
 	caps = append(caps, proto.CapNetworkUpdate, proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates,
 		proto.CapStorageFiles, proto.CapStorageRemoveConfirmed, proto.CapStorageRemovalTarget, proto.CapNodeFileRemovalPrepare, proto.CapNodeFileRemovalMount, proto.CapNodeFileRemovalBoundRetry, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount, proto.CapHealthProbeResponds, proto.CapAccessAddress, proto.CapSleepOrderGen)
+	target := runtime.TargetNamed(runtimeDriver)
+	if prober != nil && target.View == runtime.ViewGranted && accelerator.SupportsRuntimeFeature(prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncake) {
+		caps = append(caps, proto.CapNVLinkGroup)
+	}
 	if upgradeSupported() {
 		caps = append(caps, proto.CapUpgradePush)
 		if kubeboot.Running() {

@@ -236,6 +236,7 @@ flowchart TD
 | `sglang-ppu-mooncake-ipc` | SGLang / PPU | Mooncake IPC（同机卡间） | **已验证**：PPU ZW810E 同机两卡、TP 1；P、D 必须在同一节点 |
 | `sglang-ppu-mooncake-rdma` | SGLang / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | **已验证**：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |
 | `vllm-ppu-mooncake-rdma` | vLLM / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | **已验证**：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |
+| `sglang-nvidia-mooncake-nvlink` | SGLang / NVIDIA | 单机 NVLink CUDA IPC | **未验证**（H20 预览构建验证过 1P+1D）。需要管理员放行宿主 IPC 和 PID |
 
 `sglang-ppu-mooncake-ipc` 只在一台主机的卡之间传 KV，放置到多个节点会被拒绝（`PD_SAME_NODE_REQUIRED`）；
 它需要带 PD 补丁的 PPU SGLang 镜像（`hggc13.0-sglang0.5.13-r3` 起），并关闭重叠调度。

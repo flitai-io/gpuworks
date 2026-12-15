@@ -167,6 +167,16 @@ func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment,
 		return nil, planning.PDRecord{}, nil, err
 	}
 	pd.placement.RankLaunch(pd.mode, launch.role, launch.unit, launch.rank.Rank, topology, launch.ports).Apply(&req)
+	if pd.mode.NVLink {
+		if len(req.PD.NVLinkCards) < 2 || len(store.CardIdentsFor(node, req.Placement.GPUIndexes)) == 0 {
+			return nil, planning.PDRecord{}, nil, fmt.Errorf("NVLink group or role GPUs on %s have no stable identity", node.UUID)
+		}
+		// A disconnected agent has no negotiated capabilities. The planner
+		// uses nil for an offline preview; a real launch must fail closed.
+		if req.AgentCaps == nil {
+			req.AgentCaps = []string{}
+		}
+	}
 	plan, refusal, err := c.planInstanceLaunch(ctx, dep, node, req, templateLayer)
 	if err != nil {
 		return nil, planning.PDRecord{}, nil, err

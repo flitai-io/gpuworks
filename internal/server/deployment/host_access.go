@@ -6,6 +6,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -25,21 +26,21 @@ import (
 // default tenant neither the setting nor the stored row allows anything:
 // each item of TenantHostAccess, every host path and named volume among
 // them, is refused (decision 9).
-func (s *Service) ContainerHostAccess(tenant store.TenantID, overrides deploy.ContainerOverrides, stored *store.Deployment) ([]error, []messages.Warning, error) {
+func (s *Service) ContainerHostAccess(tenant store.TenantID, overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) ([]error, []messages.Warning, error) {
 	if tenant != store.DefaultTenantID {
 		var refused []error
-		for _, item := range overrides.TenantHostAccess() {
+		for _, item := range containerHostAccessItems(overrides.TenantHostAccess(), pd) {
 			refused = append(refused, invalid(item.TenantRefusal()))
 		}
 		return refused, nil, nil
 	}
-	items := overrides.HostAccess()
+	items := containerHostAccessItems(overrides.HostAccess(), pd)
 	if len(items) == 0 {
 		return nil, nil, nil
 	}
 	kept := map[string]bool{}
 	if stored != nil {
-		for _, item := range planning.LaunchSourceFromDeployment(stored).Overrides.HostAccess() {
+		for _, item := range containerHostAccessItems(planning.LaunchSourceFromDeployment(stored).Overrides.HostAccess(), storedPD(stored)) {
 			kept[item.Key()] = true
 		}
 	}
@@ -76,6 +77,39 @@ func (s *Service) ContainerHostAccess(tenant store.TenantID, overrides deploy.Co
 		}
 	}
 	return refused, warnings, nil
+}
+
+// Selecting the mode is deployment-authored even though the launcher adds
+// the flags later. Judge those flags alongside the explicit overrides.
+func containerHostAccessItems(items []deploy.HostAccess, pd *planning.PDPlacement) []deploy.HostAccess {
+	if pd == nil {
+		return items
+	}
+	mode, _ := pdmode.Lookup(pd.Mode)
+	if !mode.NVLink {
+		return items
+	}
+	for _, item := range deploy.NVLinkHostAccess() {
+		found := false
+		for _, present := range items {
+			if present.Key() == item.Key() {
+				found = true
+				break
+			}
+		}
+		if !found {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
+func storedPD(dep *store.Deployment) *planning.PDPlacement {
+	if dep == nil {
+		return nil
+	}
+	pd, _ := planning.PDOf(dep.Placement)
+	return pd
 }
 
 // UntrustedTemplateHostAccess judges host-access items declared by a
@@ -161,7 +195,11 @@ func DockerArgErrorFor(tenant store.TenantID, err error) error {
 // refusal, or the error that kept the setting from being read. Create and
 // edit call it with the request's own overrides, clone with the original's.
 func (s *Service) CheckContainerHostAccess(tenant store.TenantID, overrides deploy.ContainerOverrides, stored *store.Deployment) error {
-	refused, _, err := s.ContainerHostAccess(tenant, overrides, stored)
+	return s.checkContainerHostAccess(tenant, overrides, storedPD(stored), stored)
+}
+
+func (s *Service) checkContainerHostAccess(tenant store.TenantID, overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) error {
+	refused, _, err := s.ContainerHostAccess(tenant, overrides, pd, stored)
 	if err != nil {
 		return err
 	}
@@ -198,7 +236,7 @@ func (s *Service) CheckClonedHostAccess(tenant store.TenantID, original *store.D
 	if err := s.CheckUntrustedTemplateHostAccess(specSource, template.DockerArgs, template.Env, nil); err != nil {
 		return err
 	}
-	return s.CheckContainerHostAccess(tenant, overrides, nil)
+	return s.checkContainerHostAccess(tenant, overrides, storedPD(original), nil)
 }
 
 // judgeContainerHostAccess reports the request's own host access items on
@@ -208,8 +246,9 @@ func (s *Service) CheckClonedHostAccess(tenant store.TenantID, original *store.D
 // would; a deployment gone is previewed as a new one. It answers false when
 // the evaluation ended.
 func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverrides) ([]messages.Warning, bool) {
+	pd := placementPD(r.req)
 	inDefaultTenant := r.out.tenant == store.DefaultTenantID
-	if inDefaultTenant && len(overrides.HostAccess()) == 0 {
+	if inDefaultTenant && len(containerHostAccessItems(overrides.HostAccess(), pd)) == 0 {
 		return nil, true
 	}
 	var stored *store.Deployment
@@ -223,7 +262,7 @@ func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverr
 			return nil, false
 		}
 	}
-	refused, warnings, err := r.s.ContainerHostAccess(r.out.tenant, overrides, stored)
+	refused, warnings, err := r.s.ContainerHostAccess(r.out.tenant, overrides, pd, stored)
 	if err != nil {
 		r.out.err = err
 		return nil, false

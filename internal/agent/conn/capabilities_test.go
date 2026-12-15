@@ -84,6 +84,21 @@ func TestHelloCapabilitiesNeverInfersUdockerContainerAttach(t *testing.T) {
 	}
 }
 
+func TestNVLinkGrantCapabilityRequiresToolkitRuntime(t *testing.T) {
+	for _, c := range []struct {
+		vendor, runtime string
+		want            bool
+	}{
+		{"nvidia", "docker", true}, {"nvidia", "nerdctl", false},
+		{"nvidia", "udocker", false}, {"nvidia", "kube", false}, {"amd", "docker", false},
+	} {
+		caps := helloCapabilitiesForRuntime(capabilityProber{vendor: c.vendor}, c.runtime)
+		if got := slices.Contains(caps, proto.CapNVLinkGroup); got != c.want {
+			t.Errorf("%s/%s: NVLink grant = %t, want %t", c.vendor, c.runtime, got, c.want)
+		}
+	}
+}
+
 func TestValidatedContainerCapsAreRuntimeSpecific(t *testing.T) {
 	all := []string{proto.CapWebtermContainer, proto.CapWebtermContainerUdocker}
 	if got := validatedContainerCaps("docker", all); len(got) != 1 || got[0] != proto.CapWebtermContainer {
