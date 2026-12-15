@@ -1,0 +1,77 @@
+model_id: qwen/qwen3-vl-4b-instruct
+source: user
+display_title: Qwen3 Vl 4b Instruct
+input_modalities:
+- text
+- image
+model_config:
+  model_type: qwen3_vl
+  num_hidden_layers: 36
+  hidden_size: 2560
+  num_attention_heads: 32
+  num_key_value_heads: 8
+  head_dim: 128
+  max_position_embeddings: 262144
+  vision_config:
+    patch_size: 16
+    max_position_embeddings: 2304
+kv_bytes_per_token:
+  vllm: 147456
+  sglang: 147456
+release_date: '2025-10-11'
+architecture: model_type=qwen3_vl
+parameter_count: 8.3 GiB weights
+specs:
+- name: bf16-vllm-iluvatar-mr-v100
+  display_name_zh_cn: 天数 MR-V100 · BF16 · 单卡
+  display_name_en: Iluvatar MR-V100 · BF16 · single card
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-VL-4B-Instruct
+        revision: ebb281ec70b05090aa6165b016eac8ec08e71b17
+    - modelscope:
+        repo_id: Qwen/Qwen3-VL-4B-Instruct
+        revision: 0196dc7bb23f3c742616147c3254d0e4f1207787
+  weight_bytes: 8875719344
+  gpus:
+    vendor: iluvatar
+    name: ^MR-V100$
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("requires exactly one whole MR-V100 GPU on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

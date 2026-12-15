@@ -10,6 +10,7 @@
 | 沐曦 / MACA | mx-smi、PCI/sysfs | 暂不支持 | 不支持 | 只发现和监控；不自动进行宿主运行时检查，未验证容器隔离或推理 |
 | Apple / Metal | sysctl、ioreg（macOS 15+，Apple silicon） | host（引擎为宿主机进程，镜像是 darwin 环境包） | 无；一台 Mac 按统一内存同时跑多个实例 | 1 张统一内存卡，显存为 Metal 工作集；不支持引擎休眠、多机、KV 磁盘层等平台功能（完整列表见下文「定义里声明的支持范围」）；见 [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
 | 昆仑芯 / XRE | xpu-smi XML、PCI/sysfs 设备身份 | Linux amd64、Docker/nerdctl/Kubernetes、P800 PCIe / KL3、整卡 TP / PP / DP | 不支持 | TP、PP、引擎 DP；跨节点须满足通信前提；不开放 PD、sleep、runveil；镜像和模型使用显式目录 spec |
+| 天数智芯 / CoreX | ixsmi、PCI/sysfs 设备身份 | Linux amd64，Docker 整卡部署，按选择授予卡和控制设备 | 不支持 | Agent 通过 ixsmi 读取拓扑和计算进程，按卡上报平台外进程的显存占用。MR-V100 模板需单独导入，部署前请核对镜像和权重来源 |
 
 上表的 dGPU 能力状态由 server 的 partition capability（分区能力判定）推导：
 
