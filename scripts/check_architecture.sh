@@ -946,7 +946,7 @@ measure() {
     # whose instances are still waking (SLEEP_WAKE_IN_FLIGHT, ADR 0059), and
     # a wake through planning's wake (level 0). The store's own wrappers of
     # one method by another are excluded.
-    grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|SetDeploymentSleep)\(' internal cmd pkg --include='*.go' 2>/dev/null \
+    grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|SetDeploymentSleep|OrderYieldSleeps)\(' internal cmd pkg --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -v '^internal/server/planning/' | grep -v '^internal/server/store/' | grep -c . || true
     ;;
   template_recipes_without_readme)

@@ -120,12 +120,21 @@ type Preemption struct {
 	For   uint
 }
 
+// YieldOrder is one holder's sleep in a group giving way to a waiter.
+type YieldOrder struct {
+	DeploymentID uint
+	Instances    []string
+	Abort        bool
+}
+
 // ResidencyActions is how the residency arbiter acts.
 type ResidencyActions interface {
 	// Yield puts a holder's replica to sleep for another deployment, cutting
-	// its requests off when abort; it returns the level it chose (the
-	// holder's sleep level preference, yieldpolicy.Policy.SleepLevel).
+	// its requests off when abort. It returns the applied level.
 	Yield(deploymentID uint, instances []string, abort bool) (int, error)
+	// YieldGroup applies all the orders or none. On error it returns the
+	// index of the order that failed.
+	YieldGroup(orders []YieldOrder) ([]int, int, error)
 	// Drain stops (on) or resumes routing new requests to the deployment's
 	// instances; its other replicas take them, and with none left they are
 	// held as if it slept.

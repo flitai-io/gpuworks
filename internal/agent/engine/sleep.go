@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"gpuworks.ai/gpuworks/internal/commandlog"
+	"gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/enginelog"
 )
@@ -47,9 +48,17 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		return
 	}
 	e.mu.Lock()
-	cur := e.processOfLocked(spec.UUID).sleepLevel
+	observed := e.processOfLocked(spec.UUID)
 	e.mu.Unlock()
+	cur := observed.sleepLevel
 	if cur == spec.DesiredSleep {
+		return
+	}
+	// A server from before the L2 admission check may have persisted an
+	// order. Reject it before touching the engine and let the server roll
+	// back to the actual level. A wake of an existing L2 sleeper still runs.
+	if spec.DesiredSleep == proto.SleepLevelL2 && engines.L2ReloadKnownBroken(spec.Image, observed.imageID) {
+		e.reportSleepOrderFailure(spec, cur, errors.New("runner image cannot reliably reload weights after L2 sleep"))
 		return
 	}
 
@@ -123,12 +132,7 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 			})
 			return
 		}
-		e.report(proto.InstanceStatus{
-			UUID: spec.UUID, State: proto.InstRunning, ContainerID: containerName(spec.UUID),
-			Ports: spec.Ports, DirectAddr: fmt.Sprintf("127.0.0.1:%d", spec.APIPort),
-			SleepLevel: cur, SleepTarget: &target, Phase: proto.PhaseSleep, L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
-			Message: fmt.Sprintf("sleep level %d → %d failed: %v", cur, spec.DesiredSleep, err),
-		})
+		e.reportSleepOrderFailure(spec, cur, err)
 		return
 	}
 
@@ -156,6 +160,16 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
 	})
 	e.log.Info("instance sleep level applied", "uuid", spec.UUID, "level", spec.DesiredSleep)
+}
+
+func (e *Engine) reportSleepOrderFailure(spec proto.InstanceDesiredState, current int, err error) {
+	target := spec.DesiredSleep
+	e.report(proto.InstanceStatus{
+		UUID: spec.UUID, State: proto.InstRunning, ContainerID: containerName(spec.UUID),
+		Ports: spec.Ports, DirectAddr: fmt.Sprintf("127.0.0.1:%d", spec.APIPort),
+		SleepLevel: current, SleepTarget: &target, Phase: proto.PhaseSleep, L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
+		Message: fmt.Sprintf("sleep level %d → %d failed: %v", current, target, err),
+	})
 }
 
 // reportUncertainSleep keeps the gateway closed and the full GPU claim held.

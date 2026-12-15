@@ -58,6 +58,38 @@ func (w *residencyWorld) Yield(id uint, instances []string, abort bool) (int, er
 	w.asleep[id] = true
 	return 1, nil
 }
+func (w *residencyWorld) YieldGroup(orders []YieldOrder) ([]int, int, error) {
+	levels := make([]int, len(orders))
+	for i, order := range orders {
+		level, err := w.Yield(order.DeploymentID, order.Instances, order.Abort)
+		if err != nil {
+			return nil, i, err
+		}
+		levels[i] = level
+	}
+	return levels, 0, nil
+}
+
+func TestYieldGroupWaitsForAllDrainsBeforeSleepingAnOccupant(t *testing.T) {
+	w := newResidencyWorld()
+	holders := []Holder{
+		{DeploymentID: 1, Instances: []string{"first"}, Policy: pol(yieldpolicy.Anytime)},
+		{DeploymentID: 2, Instances: []string{"second"}, Policy: yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{Unfinished: yieldpolicy.UnfinishedWait})},
+	}
+	w.inFlight["second"] = 1
+	e, _ := newResidencyEvaluator(w, t0)
+	e.yieldTogether(t0, holders, []yieldpolicy.Reason{yieldpolicy.ReasonRank, yieldpolicy.ReasonRank}, waiting{id: 3})
+	e.finishDrains(t0)
+	if !slices.Equal(w.drains, []string{"2 second true"}) || len(w.yields) != 0 {
+		t.Fatalf("before every holder is ready: drains=%v sleeps=%v", w.drains, w.yields)
+	}
+	w.inFlight["second"] = 0
+	e.finishDrains(t0)
+	if !slices.Equal(w.yields, []string{"1 abort=true", "2 abort=false"}) ||
+		!slices.Equal(w.drains, []string{"2 second true", "2 second false"}) {
+		t.Fatalf("after draining: sleeps=%v drains=%v", w.yields, w.drains)
+	}
+}
 func (w *residencyWorld) InstancesInFlight(instances []string) int {
 	n := 0
 	for _, uuid := range instances {

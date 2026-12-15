@@ -74,7 +74,9 @@ func (e *Engine) rememberReportedContainer(uuid string, epoch uint64, container 
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.runtimeEpoch[uuid] == epoch {
-		e.processLocked(uuid).containerID = container.ContainerID
+		process := e.processLocked(uuid)
+		process.containerID = container.ContainerID
+		process.imageID = container.ImageID
 	}
 }
 

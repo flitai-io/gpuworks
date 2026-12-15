@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/automation"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -21,7 +20,7 @@ import (
 // yield first puts the awake occupants of those GPUs to sleep at yieldPref,
 // then waits. An operator's yield_level=1 is the platform's choice
 // (yieldpolicy.LevelAuto): an occupant whose host cannot hold its weights
-// gives way at L2, which needs no host memory, rather than refusing the wake.
+// gives way at L2 when its runner can reload its weights.
 type wakeWaitHow struct {
 	wait, yield bool
 	yieldPref   string
@@ -109,26 +108,23 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 		if a.refuseYieldWhileWaking(w, dep, targets, result.Woken) {
 			return
 		}
+		ordered, blocked, refusal, err := planning.YieldForWake(a.d.Store, targets, how.yieldPref, a.d.Orders.Sightings(), a.hostMemory)
+		if err != nil {
+			writeReplicaOrderErr(w, err)
+			return
+		}
+		if refusal != nil {
+			writeYieldSleepRefusal(w, dep, targets[blocked].Deployment, refusal, result.Woken)
+			return
+		}
 		var elsewhere []uint
-		for _, target := range targets {
+		for i, target := range targets {
 			// An occupant that shares its cards by yield policy gives them
 			// up as it would to the platform: a request wakes it again. One
 			// that never yields stays asleep until someone wakes it.
 			wakes := planning.OperatorSleepWakesOnRequest(target.Deployment)
-			ordered, refusal, err := planning.OrderSleep(a.d.Store, target.Deployment, planning.SleepOrder{
-				Pref: how.yieldPref, Mode: proto.SleepModeWait, Held: !wakes, Instances: uuidsOf(target.Members), Whole: true,
-				Sightings: a.d.Orders.Sightings(),
-			}, a.hostMemory)
-			if err != nil {
-				writeReplicaOrderErr(w, err)
-				return
-			}
-			if refusal != nil {
-				writeSleepRefusal(w, http.StatusConflict, refusal)
-				return
-			}
 			a.d.Store.AddDeploymentEventCode(target.Deployment.TenantID, target.Deployment.ID, store.EventKindAutomation, automation.EventYieldedForWake, map[string]any{
-				"deployment": dep.Name, "for_deployment": dep.ID, "instances": uuidsOf(target.Members), "level": ordered.Level, "wake_on_request": wakes,
+				"deployment": dep.Name, "for_deployment": dep.ID, "instances": uuidsOf(target.Members), "level": ordered[i].Level, "wake_on_request": wakes,
 			})
 			if !planning.SameTenant(target.Deployment.TenantID, dep.TenantID) {
 				elsewhere = appendUniqueIDs(elsewhere, target.Deployment.ID)
@@ -151,6 +147,21 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 	a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindAutomation, automation.EventWakeWaiting, map[string]any{"trigger": automation.TriggerOperator, "instances": result.Waiting, "yielded": result.Yielded})
 	result.Status = "waiting"
 	writeJSON(w, http.StatusAccepted, result)
+}
+
+// A card can be held by another tenant. Its runner image belongs to that
+// tenant, so a refusal from that holder is reported as an anonymous blocker.
+func writeYieldSleepRefusal(w http.ResponseWriter, waking, holding *store.Deployment, refusal *planning.SleepRefusal, woken []string) {
+	if refusal.Code == messages.ErrorSleepL2ImageUnsupported {
+		if !planning.SameTenant(waking.TenantID, holding.TenantID) {
+			writeProductError(w, http.StatusConflict, messages.ErrorWakeYieldBlocked,
+				"cannot make room: an occupant of another tenant cannot sleep at the requested level",
+				map[string]any{"occupants": []string{}, "other_tenants": 1, "woken": woken})
+			return
+		}
+		refusal.Params["woken"] = woken
+	}
+	writeSleepRefusal(w, http.StatusConflict, refusal)
 }
 
 // refuseYieldWhileWaking answers 409 SLEEP_WAKE_IN_FLIGHT, putting no

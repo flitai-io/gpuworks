@@ -110,27 +110,24 @@ func anyStarting(insts []store.Instance) bool {
 // reads starting). Sharing deployments are single-node, so an instance is a
 // whole replica.
 func (a *residencyAdapter) placeBlocking(w placewait.Waiter) (automation.Blocking, error) {
-	var out automation.Blocking
-	at := map[uint]int{}
+	deployments := map[uint]*store.Deployment{}
+	var targets []planning.YieldTarget
 	for _, uuid := range w.Holders {
 		in, err := a.store.InstanceByUUID(uuid)
 		if err != nil || !planning.HoldsCardsAwake(in) || planning.InstanceSleepIntent(in) > 0 {
 			continue
 		}
-		index, ok := at[in.DeploymentID]
-		if !ok {
-			dep, err := a.store.GetDeployment(in.DeploymentID)
+		dep := deployments[in.DeploymentID]
+		if dep == nil {
+			dep, err = a.store.GetDeployment(in.DeploymentID)
 			if err != nil {
 				continue
 			}
-			at[in.DeploymentID] = len(out.Holders)
-			out.Holders = append(out.Holders, automation.Holder{DeploymentID: dep.ID, Name: dep.Name, Policy: dep.Policy()})
-			index = len(out.Holders) - 1
+			deployments[in.DeploymentID] = dep
 		}
-		out.Holders[index].Instances = append(out.Holders[index].Instances, in.UUID)
-		out.Holders[index].Starting = out.Holders[index].Starting || planning.InstanceStarting(in)
+		targets = append(targets, planning.YieldTarget{Deployment: dep, Members: []store.Instance{*in}})
 	}
-	return out, nil
+	return a.blockingHolders(targets, false), nil
 }
 
 // wakeableByRequest is the deployment when it is active and has a sleeper
@@ -203,26 +200,43 @@ func (a *residencyAdapter) Blocking(id uint) (automation.Blocking, error) {
 	if err != nil {
 		return automation.Blocking{}, err
 	}
-	out := automation.Blocking{Blocked: len(blockers) > 0}
+	return a.blockingHolders(targets, len(blockers) > 0), nil
+}
+
+// blockingHolders groups the same replicas the yield will order and checks
+// everyone's sleep level before the arbiter starts sleeping or draining any.
+func (a *residencyAdapter) blockingHolders(targets []planning.YieldTarget, blocked bool) automation.Blocking {
+	out := automation.Blocking{Blocked: blocked}
 	at := map[uint]int{}
+	var deployments []*store.Deployment
+	var members [][]store.Instance
 	for _, target := range targets {
-		index, ok := at[target.Deployment.ID]
+		dep := target.Deployment
+		index, ok := at[dep.ID]
 		if !ok {
-			at[target.Deployment.ID] = len(out.Holders)
-			out.Holders = append(out.Holders, automation.Holder{
-				DeploymentID: target.Deployment.ID, Name: target.Deployment.Name, Policy: target.Deployment.Policy(),
-			})
-			index = len(out.Holders) - 1
+			index = len(out.Holders)
+			at[dep.ID] = index
+			out.Holders = append(out.Holders, automation.Holder{DeploymentID: dep.ID, Name: dep.Name, Policy: dep.Policy()})
+			deployments = append(deployments, dep)
+			members = append(members, nil)
 		}
+		holder := &out.Holders[index]
+		members[index] = append(members[index], target.Members...)
 		for _, member := range target.Members {
-			out.Holders[index].Instances = append(out.Holders[index].Instances, member.UUID)
+			holder.Instances = append(holder.Instances, member.UUID)
 		}
-		// Whether the holder is starting is its replica's own: another
-		// replica of its deployment starting does not hold this one back.
-		out.Holders[index].Starting = out.Holders[index].Starting || anyStarting(target.Members)
-		out.Holders[index].Waking = out.Holders[index].Waking || target.Waking
+		holder.Starting = holder.Starting || anyStarting(target.Members)
+		holder.Waking = holder.Waking || target.Waking
 	}
-	return out, nil
+	if !out.Blocked {
+		candidates := make([]planning.YieldCandidate, len(out.Holders))
+		for i, holder := range out.Holders {
+			candidates[i] = planning.YieldCandidate{Deployment: deployments[i], Members: members[i], Pref: holder.Policy.SleepLevel}
+		}
+		_, _, refusal := planning.ResolveYieldLevels(a.store, candidates, a.host)
+		out.Blocked = refusal != nil
+	}
+	return out
 }
 
 // Activity is the deployment's traffic through the gateway.
@@ -256,6 +270,39 @@ func (a *residencyAdapter) Yield(id uint, instances []string, abort bool) (int, 
 		return 0, sleepRefusalErr(refusal)
 	}
 	return ordered.Level, err
+}
+
+// YieldGroup rereads the holders' policies after any drains, then resolves and
+// applies all the sleep orders under the lifecycle lock.
+func (a *residencyAdapter) YieldGroup(orders []automation.YieldOrder) ([]int, int, error) {
+	defer a.orders.Lock()()
+	requests := make([]planning.YieldRequest, len(orders))
+	for i, order := range orders {
+		dep, err := a.store.GetDeployment(order.DeploymentID)
+		if err != nil {
+			return nil, i, err
+		}
+		mode := proto.SleepModeWait
+		if order.Abort {
+			mode = proto.SleepModeAbort
+		}
+		requests[i] = planning.YieldRequest{Deployment: dep, Order: planning.SleepOrder{
+			Pref: dep.Policy().SleepLevel, Mode: mode, Instances: append([]string{}, order.Instances...), Whole: true,
+			Sightings: a.orders.Sightings(),
+		}}
+	}
+	ordered, failed, refusal, err := planning.OrderYieldGroup(a.store, requests, a.host)
+	if refusal != nil {
+		return nil, failed, sleepRefusalErr(refusal)
+	}
+	if err != nil {
+		return nil, failed, err
+	}
+	levels := make([]int, len(ordered))
+	for i, result := range ordered {
+		levels[i] = result.Level
+	}
+	return levels, 0, nil
 }
 
 // sleepRefusalErr is a refused sleep order as the automation reads it: a

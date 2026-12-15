@@ -93,6 +93,16 @@ func HoldsSleepIntent(in *Instance) bool {
 // holds the ones it puts to sleep, and a sleep that is not held leaves each
 // instance's hold as it was (Instance.SleepHeld).
 func writeSleepIntent(tx *gorm.DB, insts []Instance, level int, mode string, held bool) error {
+	if level == proto.SleepLevelL2 {
+		for i := range insts {
+			in := &insts[i]
+			if HoldsSleepIntent(in) {
+				if err := checkSleepImage(level, in.SleepImage(), in.ImageDigestID); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if err := writeSleepHeld(tx, insts, level, held); err != nil {
 		return err
 	}
@@ -167,6 +177,11 @@ func stampDeploymentSleep(tx *gorm.DB, in *Instance) error {
 		}
 		return err
 	}
+	if dep.DesiredSleep == proto.SleepLevelL2 {
+		if err := checkSleepImage(dep.DesiredSleep, in.SleepImage(), in.ImageDigestID); err != nil {
+			return err
+		}
+	}
 	in.SleepHeld = dep.DesiredSleep > 0
 	if in.SleepIntent() == dep.DesiredSleep {
 		return nil
@@ -207,6 +222,15 @@ func (s *Store) OrderDeploymentSleep(id uint, level int, mode string) error {
 
 // orderDeploymentSleep is OrderDeploymentSleep's write, in tx.
 func orderDeploymentSleep(tx *gorm.DB, id uint, level int, mode string) error {
+	if level == proto.SleepLevelL2 {
+		var current Deployment
+		if err := acrossTenants(tx).db.Select("image").First(&current, id).Error; err != nil {
+			return err
+		}
+		if err := checkSleepImage(level, current.Image, ""); err != nil {
+			return err
+		}
+	}
 	if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Update("desired_sleep", level).Error; err != nil {
 		return err
 	}

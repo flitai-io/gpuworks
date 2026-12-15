@@ -23,6 +23,8 @@ The KV cache stores keys and values for tokens in request history. Sleep discard
 
 L2 has no setting to choose which disk to use. Wake still reads the model directory mounted by the deployment. If NFS is unavailable, rereading may stall or fail.
 
+The platform refuses L2 with 409 `SLEEP_L2_IMAGE_UNSUPPORTED` when the runner image has a known L2 weight reload failure. This also applies when the platform selects L2 automatically. The affected Ascend 910B runner releases are `cann9.1-910b-vllm0.26.0rc1-r2`, `cann9.2-910b-vllm0.30.0rc2-r1`, and `cann9.2-910b-vllm0.32.0rc1-r1`. Use L1 or an image verified for L2. An edit that retains a standing L2 order checks the new image. If an earlier release recorded this combination, withdraw the L2 order before rebuilding or adding replicas.
+
 ## What Happens to In-Flight Requests During Sleep
 
 Choose an option in the sleep confirmation page:
@@ -95,9 +97,9 @@ An engine that has already slept at L1 once is not counted. On its first L1 slee
 
 How much is held varies by model; plan host memory from measurements: about 1.9 times the weights for 7B/14B models on an L20, and 1.44 and 1.78 times the GPU weights for DeepSeek-V4.1-Flash and GLM-5.3-Flash at TP8 on an H20. An L2 sleep does not return it either.
 
-When the instance runs under a container memory limit, the weights moved into the engine process count against that limit, so there is a second check: if the instance's share of the weights, the CPU KV tier it already holds and the engine process's own memory together exceed the limit, L1 is refused with 409 `SLEEP_MEMORY_LIMIT_INSUFFICIENT`, whose parameters include `node`, `limit_gib` and `need_gib`. No engine states its process's own memory yet, so it counts as 0; the weights count once, while the first L1 actually pins 1.44 to 1.9 times the weights (see above), so that part is undercounted too. Use L2, or raise the deployment's memory limit, which takes effect when the container is next created. An automatic level choice falls back to L2.
+When the instance runs under a container memory limit, the weights moved into the engine process count against that limit, so there is a second check: if the instance's share of the weights, the CPU KV tier it already holds and the engine process's own memory together exceed the limit, L1 is refused with 409 `SLEEP_MEMORY_LIMIT_INSUFFICIENT`, whose parameters include `node`, `limit_gib` and `need_gib`. No engine states its process's own memory yet, so it counts as 0; the weights count once, while the first L1 actually pins 1.44 to 1.9 times the weights (see above), so that part is undercounted too. Use L2, or raise the deployment's memory limit, which takes effect when the container is next created. An automatic level choice falls back to L2 only if its runner supports it.
 
-The same check decides the L1 prewarm at startup: an instance whose memory limit cannot hold an L1 sleep is not prewarmed, goes straight to running after it starts, and can only sleep at L2. What the check undercounts (the process memory counted as 0 for now, and the pinned memory of the first L1 beyond the weights) can still get the prewarm or an L1 sleep killed at the limit; the instance then fails quickly with `CONTAINER_OOM_KILLED` naming the limit it was killed at, instead of staying in optimizing until the order times out.
+The same check decides the L1 prewarm at startup: an instance whose memory limit cannot hold an L1 sleep is not prewarmed, goes straight to running after it starts, and can sleep only if its runner supports L2. What the check undercounts (the process memory counted as 0 for now, and the pinned memory of the first L1 beyond the weights) can still get the prewarm or an L1 sleep killed at the limit; the instance then fails quickly with `CONTAINER_OOM_KILLED` naming the limit it was killed at, instead of staying in optimizing until the order times out.
 
 If the first L1 prewarm request (`POST /sleep?level=1`) returns HTTP 500 during instance startup, open the instance details and look for `SLEEP_PREWARM_FAILED`. The retry-exhausted event also shows the reason from the last attempt. The agent uses the specific error from the engine response when available. If the response gives only a generic error or points to a stack trace, the agent reads the logs before removing the container. If it cannot associate an exception with this sleep request, the details retain the request URL and HTTP status.
 
@@ -149,7 +151,7 @@ When everything fits, the response is 200 `{"status":"waking","woken":[...],"wai
 
 Details of yielding:
 
-- Occupants sleep at L1 by default; when the host memory of their node cannot hold L1, the platform switches to L2 automatically. Use `yield_level=2` to ask for L2 directly. `yield_level=1` is the yield policy's `auto`: L1 first, falling back to L2, and the yielding wake is not refused because L1 does not fit; a yield and a yielding wake follow the same rule.
+- Occupants sleep at L1 by default; when the host memory of their node cannot hold L1, the platform switches to L2 automatically. Use `yield_level=2` to ask for L2 directly. `yield_level=1` is the yield policy's `auto`: L1 first, falling back to L2; a yield and a yielding wake follow the same rule. When a required occupant's runner cannot perform L2, both an explicit L2 and an automatic fallback are refused before any yield sleep is ordered.
 - If any occupant cannot sleep (a deployment that is not sleep-capable, the last awake role of a PD deployment, or a card held by a process outside the platform), the whole request is refused with 409 `WAKE_YIELD_BLOCKED` (`occupants` lists the names) and nothing changes.
 - If an occupant that has to give way was itself just woken and its wake has not landed, the request is refused with 409 as well, code `SLEEP_WAKE_IN_FLIGHT` (its `waited_sec` parameter is how many seconds its wake has waited, `limit_sec` how long a wake has to land), and nothing is put to sleep; wait for it to wake and try again. Putting a replica to sleep by hand while it is still waking gets the same code; putting the whole deployment to sleep holds back only the replicas still waking and puts the others to sleep, and the console says how many were held back and why. A wake not landed within 10 minutes counts as failed (the timeline records `WAKE_NOT_LANDED`), and the sleeps after it go ahead.
 - A deployment put to sleep follows its own yield policy: one whose policy is not never yields is woken by a request and takes its cards back by the rules (as with the platform's own yield, one yielding wake does not drop it out of the turn-taking); one that never yields stays in held sleep and, unless a schedule says otherwise or someone wakes it, does not wake up by itself. The timeline records `YIELDED_FOR_WAKE`, whose `wake_on_request` parameter says which of the two it is; the result message in the UI lists them separately too.
@@ -190,7 +192,7 @@ When one instance fails to sleep, only its own desired state and any still-activ
 
 <!-- translation-source-sha256: 08c97b9f46bfe9a8b1db54975f8541a892d916a877caa6026374d2b158397abc # Sleep and Wake Operations -->
 
-<!-- translation-source-sha256: aee82febe4ad2bb01f40b34913247a7259ce9e47b7c8713a61fbe612d04287a6 ## Two Levels -->
+<!-- translation-source-sha256: 8b1ba0c6bac116255e5f8544ee12fde0f9657328e3cd9c54041acac052bf9b88 ## Two Levels -->
 
 <!-- translation-source-sha256: 57d4b8d83c57417d18ea01e14b781a6bf53fdd6c6d3a468d9117805d2d91389b ## What Happens to In-Flight Requests During Sleep -->
 
@@ -200,12 +202,12 @@ When one instance fails to sleep, only its own desired state and any still-activ
 
 <!-- translation-source-sha256: 3e697c28a82b270cdf215faccd830bc1a833ea07fee25e8f82dc565389bc11cd ## Partial Sleep: Replicas and PD Roles -->
 
-<!-- translation-source-sha256: 5094299b8e76a6614cbae1adf38e9c6d3943e3b9ed5a8a25005262e9c9cb175b ## Host Memory Check Before L1 Sleep -->
+<!-- translation-source-sha256: 0dec9493deec36609e0b91cd2c70187619a8ed504076ab17952460143f5af727 ## Host Memory Check Before L1 Sleep -->
 
 <!-- translation-source-sha256: 1597a6f000b1b1c5d8f42ded63c2d100532c260f72b37797b576b0e65a67fd80 ## What the GPU Can Do After Sleep -->
 
 <!-- translation-source-sha256: 429e30b3456894eaaa49950c7f2247b237aeff858d8b490f82b263077d603105 ## Wake -->
 
-<!-- translation-source-sha256: dd3bbc936eaa29ee801e3695cfe58ad7faa58d88355ebed4f67806765abd7564 ### Wait or Yield When It Does Not Fit -->
+<!-- translation-source-sha256: 42ed797c7b856d008049302c61af3d6c5c7364fef64f4f012b3a5ce03ace9d34 ### Wait or Yield When It Does Not Fit -->
 
 <!-- translation-source-sha256: 3a1a8bf02970cc5000540d3a63c8a591f8a264eb111301e9e8ff3134170521ce ## Limitations -->
