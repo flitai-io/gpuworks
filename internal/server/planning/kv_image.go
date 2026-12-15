@@ -40,14 +40,19 @@ func lookupCatalogImage(images ImageRefReader, ref string) *catalogImageLookup {
 	if images == nil || lookup.ref == "" {
 		return lookup
 	}
-	if row, err := images.ResolveImageRef(lookup.ref); err == nil {
-		lookup.image = row
-		return lookup
-	}
+	// A digest pin names content, not a registry spelling: the official
+	// catalog row that declares the digest owns the capability declaration
+	// even when a custom alias carrying the same pin would resolve first.
+	// Acquisition and node-cache identity still resolve the requested
+	// reference through ResolveImageRef on their own.
 	if digest, ok := pinnedDigest(lookup.ref); ok {
 		if row, err := images.ImageByRegistryDigest(digest); err == nil {
 			lookup.image = row
+			return lookup
 		}
+	}
+	if row, err := images.ResolveImageRef(lookup.ref); err == nil {
+		lookup.image = row
 	}
 	return lookup
 }

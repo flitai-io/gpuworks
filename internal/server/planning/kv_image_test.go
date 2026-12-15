@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -102,6 +103,47 @@ func TestPlanLaunchReadsADigestPinnedImagesKVDeclaration(t *testing.T) {
 		if err != nil || !plan.Output.Result.OK {
 			t.Fatalf("%s: result = %+v err=%v", unknown, plan.Output.Result, err)
 		}
+	}
+}
+
+// A custom alias can carry the official image's content digest in its
+// registry_sources even though its own row, being non-official, declares no
+// tier. General resolution reaches that custom row first; the declaration
+// still comes from the official digest (GWKS-1086).
+func TestPlanLaunchPrefersTheOfficialDigestDeclarationOverACustomAlias(t *testing.T) {
+	const (
+		ref    = "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
+		digest = "sha256:33d94768ff9a895bdc8874cae09940aede1b0e88218e52ed52231b8f86a91beb"
+		pin    = "mirror.example/team/xre@" + digest
+	)
+	st, model, node := kvImageFixture(t, "alias-pin", store.Image{ImageRef: ref, RegistryDigest: digest, KVMemoryTier: "unsupported", KVDiskTier: "unsupported"}, "6.8.0-147-generic")
+	if _, err := st.UpsertImage(&store.Image{
+		ImageRef: "mirror.example/team/xre:r1", Source: "custom", Engine: "vllm", Enabled: true, AutoSelect: "manual",
+		RegistrySources: fmt.Sprintf(`[%q]`, pin),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if alias, err := st.ResolveImageRef(pin); err != nil || alias.Source != "custom" {
+		t.Fatalf("alias resolution = %+v, %v; the regression needs the custom row first", alias, err)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		quick deploy.LaunchConfig
+		tier  string
+		key   string
+	}{
+		{"memory", deploy.LaunchConfig{KVOffloadingSize: 2}, "memory", "kv_offloading_size"},
+		{"disk", deploy.LaunchConfig{KVDiskOffload: true, SharedKVDir: "/kv-cache"}, "disk", "kv_disk_offload"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := PlanLaunch(context.Background(), st, storeNetworks(st), kvImageRequest(model, node, pin, tc.quick))
+			var product *messages.ProductError
+			if !errors.As(err, &product) || product.Code() != messages.ErrorKVOffloadTierUnsupportedByImage ||
+				product.Params()["image"] != pin || product.Params()["tier"] != tc.tier || product.Params()["key"] != tc.key {
+				t.Fatalf("error = %v, want %s for %s with the pin", err, messages.ErrorKVOffloadTierUnsupportedByImage, tc.tier)
+			}
+		})
 	}
 }
 

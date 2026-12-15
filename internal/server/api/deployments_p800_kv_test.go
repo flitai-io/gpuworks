@@ -58,6 +58,19 @@ func TestP800R1NativeKVOffloadAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A custom alias may carry the official content's digest pin without
+	// inheriting its declarations. General resolution reaches the custom row
+	// first; the official digest must still refuse both native tiers.
+	aliasPin := "mirror.example/team/xre@" + digest
+	if _, err := rig.st.UpsertImage(&store.Image{
+		ImageRef: "mirror.example/team/xre:r1", Source: "custom", Engine: "vllm", Framework: "xre", Enabled: true, AutoSelect: "manual",
+		RegistrySources: fmt.Sprintf(`[%q]`, aliasPin),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if alias, err := rig.st.ResolveImageRef(aliasPin); err != nil || alias.Source != "custom" {
+		t.Fatalf("alias resolution = %+v, %v; the regression needs the custom row first", alias, err)
+	}
 	request := func(name, fields string) string {
 		return fmt.Sprintf(`{"name":%q,"served_name":%q,"model_id":%d,"engine":"vllm","target_vendor":"kunlunxin",%s}`, name, name, model.ID, fields)
 	}
@@ -73,6 +86,8 @@ func TestP800R1NativeKVOffloadAdmission(t *testing.T) {
 		{"pinned-disk-and-memory", fmt.Sprintf(`"node_uuid":%q,"image":%q,"quick_params":{"kv_disk_offload":true,"kv_offloading_size":2,"shared_kv_dir":"/kv-cache","kv_disk_limit_gib":10}`, node, image), image, "memory", "kv_offloading_size"},
 		{"raw-disk-connector", fmt.Sprintf(`"node_uuid":%q,"image":%q,"extra_args":%q`, node, image, rawDisk), image, "disk", "kv_disk_offload"},
 		{"private-digest-raw-disk-connector", fmt.Sprintf(`"node_uuid":%q,"image":%q,"extra_args":%q`, node, privDig, rawDisk), privDig, "disk", "kv_disk_offload"},
+		{"custom-alias-digest-memory", fmt.Sprintf(`"node_uuid":%q,"image":%q,"quick_params":{"kv_offloading_size":2}`, node, aliasPin), aliasPin, "memory", "kv_offloading_size"},
+		{"custom-alias-digest-raw-disk-connector", fmt.Sprintf(`"node_uuid":%q,"image":%q,"extra_args":%q`, node, aliasPin, rawDisk), aliasPin, "disk", "kv_disk_offload"},
 		{"template-memory", fmt.Sprintf(`"node_uuid":%q,"template_id":%d,"template_spec_name":"p800-native-kv"`, node, template.ID), image, "memory", "kv_offloading_size"},
 		{"other-connector-keeps-vendor-refusal", fmt.Sprintf(`"node_uuid":%q,"image":%q,"extra_args":%q`, node, image, otherConnector), "", "", ""},
 	} {

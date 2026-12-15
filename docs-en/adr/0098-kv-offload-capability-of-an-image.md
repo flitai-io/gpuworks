@@ -99,7 +99,7 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 ## 2026-12-15 amendment: resolving declarations for digest references
 
-1. Template packages often pin the same content as a system image through a private registry's `@sha256:` digest (the Kunlun P800 package, for example). The launch check of decision 5 finds the official image row through `registry_digest`: a digest is the content's identity, so the spelling of the registry does not change which tiers the image declares. Only `source = official` rows are read, and duplicate digests are broken by the lowest ID.
+1. Template packages often pin the same content as a system image through a private registry's `@sha256:` digest (the Kunlun P800 package, for example). The launch check of decision 5 finds the official image row through `registry_digest`: a digest is the content's identity, so the spelling of the registry does not change which tiers the image declares, and even when the same digest resolves a custom alias first the declaration still comes from the official digest row. Only `source = official` rows are read, and duplicate digests are broken by the lowest ID.
 2. `ResolveImageRef` still does not treat a digest reference as general image resolution; the digest is used only for declaration lookup (`ImageByRegistryDigest`), following the existing boundary of the Omni evidence. The behavior, product codes and parameters are unchanged; it only brings an image of the same content, pinned by digest, into the decision 5 check.
 
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
@@ -114,4 +114,4 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 <!-- translation-source-sha256: 17b2c14eeb0fee1738fd70f9b7e1f64cba6207b658e63061372474d18e301e4b ## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities` -->
 
-<!-- translation-source-sha256: 9b3f7afe6808e373f690836e472824edba41e7009445c1bcd245d0240dfa4de0 ## 2026-12-15 amendment: resolving declarations for digest references -->
+<!-- translation-source-sha256: 182614cc1b162e2dc1d7a1bea545848fa332539fb791d7d3a9484030ab3eb4ec ## 2026-12-15 amendment: resolving declarations for digest references -->
