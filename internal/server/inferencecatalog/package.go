@@ -75,8 +75,8 @@ func ReadPackageArchive(reader io.Reader) (Archive, error) {
 func readPackageArchive(reader io.Reader, tolerant bool) (Archive, []Skipped, error) {
 	limited := &countingReader{reader: io.LimitReader(reader, catalogasset.MaxPackageBytes+1)}
 	// exceed reports the size-limit error once the cap has cut the input short.
-	// The truncation breaks the gzip/tar stream mid-entry, which otherwise
-	// surfaces as "unexpected EOF" and hides the real cause: the package is
+	// The truncation can surface mid-entry or as gzip's close error after the
+	// tar end blocks, which would otherwise hide the real cause: the package is
 	// simply larger than the limit (GWKS-278).
 	exceed := func() error {
 		if limited.bytes > catalogasset.MaxPackageBytes {
@@ -138,11 +138,12 @@ func readPackageArchive(reader io.Reader, tolerant bool) (Archive, []Skipped, er
 		}
 		files[name] = &fstest.MapFile{Data: data, Mode: 0o644}
 	}
-	if err := gz.Close(); err != nil {
-		return Archive{}, nil, fmt.Errorf("close inference catalog package gzip: %w", err)
-	}
+	closeErr := gz.Close()
 	if err := exceed(); err != nil {
 		return Archive{}, nil, err
+	}
+	if closeErr != nil {
+		return Archive{}, nil, fmt.Errorf("close inference catalog package gzip: %w", closeErr)
 	}
 	pkg, skipped, err := loadPackage(files, tolerant)
 	if err != nil {
