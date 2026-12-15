@@ -184,11 +184,16 @@ type Instance struct {
 	// numbers only the cards the driver could initialize, so it shifts when
 	// one fails, is passed through to a VM, or is added, and the instance
 	// would silently follow the index onto another card.
-	GPUIdents   string `gorm:"size:512;column:gpu_idents"`
-	Ports       string `gorm:"size:128"` // JSON []int
-	APIPort     int
-	ContainerID string `gorm:"size:128"`
-	Image       string `gorm:"size:255;index"`
+	GPUIdents string `gorm:"size:512;column:gpu_idents"`
+	// NVLinkGrantActive indexes the grant derived from the launch snapshot:
+	// a nonempty NVLinkCards group whose cleanup has not been confirmed.
+	NVLinkGrantActive bool `gorm:"column:nvlink_grant_active;not null;default:false"`
+	// GPUCleanupConfirmed records the agent’s stopped acknowledgement for an NVLink worker.
+	GPUCleanupConfirmed bool   `gorm:"column:gpu_cleanup_confirmed;not null;default:false"`
+	Ports               string `gorm:"size:128"` // JSON []int
+	APIPort             int
+	ContainerID         string `gorm:"size:128"`
+	Image               string `gorm:"size:255;index"`
 	// ImageDigestID records the immutable runtime image identity observed for
 	// this instance. Image remains the requested tag/reference.
 	ImageDigestID    string `gorm:"size:128"`

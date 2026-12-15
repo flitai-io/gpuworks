@@ -133,3 +133,21 @@ func TestSGLangPrefillFollowerNamesTheLeadersBootstrapPort(t *testing.T) {
 		t.Fatalf("preview bootstrap port = %q", got)
 	}
 }
+
+func TestNVLinkNamespacesAndGroupGrant(t *testing.T) {
+	engine, _ := SelectEngine("sglang")
+	input := ResolveLaunchInput{Engine: engine, Params: Params{Vendor: "nvidia", NNodes: 1, TensorParallel: 1, PD: &PDLaunch{Mode: "sglang-nvidia-mooncake-nvlink", Role: "prefill", SideChannelHost: "127.0.0.1", NVLinkCards: []string{"a", "b"}}}}
+	res, err := ResolveLaunch(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NVLinkCards) != 2 || !hasDockerArgValue(res.DockerArgs, "--ipc", "host") || !hasDockerArgValue(res.DockerArgs, "--pid", "host") {
+		t.Fatalf("grant %v args %v", res.NVLinkCards, res.DockerArgs)
+	}
+	for _, arg := range []string{"--ipc=private", "--pid=container:other", "--privileged", "--device=/dev/nvidia7", "--device-cgroup-rule=c 195:* rwm"} {
+		input.TemplateDockerArgs = []string{arg}
+		if _, err := ResolveLaunch(input); err == nil {
+			t.Fatalf("accepted conflicting runtime option %s", arg)
+		}
+	}
+}

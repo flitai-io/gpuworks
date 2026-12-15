@@ -1114,6 +1114,14 @@ Store multi-node layouts and PD policies as whole values on a template spec
 
 **Status** Proposed
 
+## ADR 0145
+
+The P/D containers share a deployment-exclusive GPU group until agent-confirmed cleanup. The platform security setting gates host IPC and PID access.
+
+[Decision record](0145-nvlink-pd-exclusive-gpu-grants.md) · 2026-12-09
+
+**Status** Proposed
+
 ## ADR 0147
 
 When the cluster cannot serve a request right now there is one answer, `messages.Refusal`, meaning only "nothing ran": a member answers 503 (a coded JSON body plus `retry`, with `Retry-After` when retryable) only when the request did not run, and a failure after which anything may have run is 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`, decided by the request's write ledger; codes are produced only at the cluster boundary, and business handlers do not translate cluster errors; a business request waits at most W = 5 s before its work starts; read-only transactions take no writer slot, and the database client's waits end with the caller and follow the leader edge; a node's session has one verdict and one clock; long-lived streams end when leadership is lost, and the console has one reconnect policy driven by server data; the install command retries
@@ -1429,6 +1437,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
+<!-- translation-source-sha256: 3ed8025d510ae23bfd2385ea6ddd95eac6f6908fb9dc5362fbb8692aab7a06ce ## ADR 0145 -->
 
 <!-- translation-source-sha256: 589f58e93442826975d59287d970b21e9c41ac338cb30cc5c2ee965e87bae9a0 ## ADR 0147 -->
 

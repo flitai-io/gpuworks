@@ -468,6 +468,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 			return internal(err)
 		}
 	}
+	if pd, err := planning.PDOf(next.Placement); err != nil {
+		return bad(err)
+	} else if err := deployment.ValidatePDExclusivity(pd, next.VRAMLimitBytes != 0, req.Sleepable); err != nil {
+		return bad(err)
+	}
 	if sleepErr := planning.SleepDeclarable(req.Sleepable, engine.Name(), req.TargetVendor); sleepErr != nil {
 		return bad(sleepErr)
 	}

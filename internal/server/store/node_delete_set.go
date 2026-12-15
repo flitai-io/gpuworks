@@ -118,6 +118,12 @@ func deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDele
 	if len(doomed) == 0 {
 		return out, nil
 	}
+	// Only a node already accepted for deletion can retire its local grants
+	// without an agent acknowledgement. A refusal rolls the transaction back.
+	if err := acrossTenants(tx).db.Model(&Instance{}).Where("node_id IN ? AND nvlink_grant_active = 1", doomed).
+		UpdateColumn("nvlink_grant_active", false).Error; err != nil {
+		return out, err
+	}
 	if out.deployments, err = deleteDeploymentsTx(tx, sortedUnique(depIDs)); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			// Somebody deleted one since it was listed: the nodes are still

@@ -108,6 +108,8 @@ type vendorSpec struct {
 	// a node may fall back to a runtime that needs none (RuntimeGPUFallback).
 	gpuPlugins  map[string]string
 	gpuFallback bool
+	// runtimeFeatures lists the runtime targets supported by each capability.
+	runtimeFeatures map[RuntimeFeature][]string
 	// collectiveInterface: its collective runtime needs a real host
 	// interface once more than one device or node takes part.
 	collectiveInterface bool

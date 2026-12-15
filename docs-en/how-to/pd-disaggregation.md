@@ -8,6 +8,8 @@ After completing this guide, you can call the model through a single service nam
 
 - You are familiar with ordinary deployment. See [Deploy Models, Select GPUs, and Interpret Scheduling Results](deploy-models.md).
 - Your hardware and engine meet the requirements of the selected PD mode: `vllm-nixl` targets NVIDIA and AMD, `vllm-ascend-mooncake` targets Ascend, `vllm-mooncake` targets Hygon DCU (it needs the Hygon vLLM 0.21 image; see [Hygon DCU](#海光-dcu)), `sglang-ppu-ipc` targets PPU (P and D must be on the same node), `sglang-ppu-mooncake` and `vllm-ppu-mooncake` target PPU with the KV over RoCE NICs (across nodes too), `sglang-mooncake` targets SGLang on Hygon DCU with the KV over RDMA NICs (see [Hygon SGLang over Mooncake RDMA](#海光-sglang-经-mooncake-rdma); unverified), and `sglang-nixl` targets SGLang on NVIDIA with the KV over UCX.
+- Single-host mode `sglang-nvidia-mooncake-nvlink` reserves whole GPUs from one NVLink clique. The first worker claims the entire deployment set. Each P/D container can access this set and computes on its role’s `CUDA_VISIBLE_DEVICES`. The platform releases the set after the agent confirms removal of the last holder. Use an agent supporting group grants and host IPC and PID namespaces. The Qwen3-0.6B recipe uses one compute GPU per role. Before creating or cloning it, a platform administrator must enable container host access under Settings → Security. Evaluation reports IPC and PID separately. Only Docker is enabled. If the node is permanently lost, stop the deployment and explicitly remove the retired node to release its grants.
+  Other deployments on this control plane must wait even when they request a single GPU from the set. The reservation persists while the node is offline and until its agent confirms teardown. Admission also waits for cleanup of previous failed attempts on those cards. Independent control planes and processes started directly by host administrators have separate allocation authority.
 - PPU Mooncake modes: the nodes are on a host RDMA compute network and have `alixpu_peermem` loaded (see [PPU KV over RDMA](#ppu-经-rdma-传-kv)).
 - `sglang-mooncake`: the nodes of P and D share one host RDMA compute network (even on a single node).
 - In the NVIDIA and Hygon modes, KV travels over the compute network when P and D are on different machines; RDMA or Ethernet can be used. In Ascend mode, cross-machine deployments require a shared Accelerator RDMA or Accelerator HCCS network, and the NPUs hosting prefill and decode must be mutually reachable over that accelerator network. For configuration and validation, see [Configure Node Networks](configure-networks.md).
@@ -349,7 +351,7 @@ By default, evaluations measure end-to-end performance through the gateway. If y
   if a container exits or disappears, it is treated as failed and the controller recreates it according to the retry policy. Use **Retry** when the retry limit is reached.
   This check is not continuous HTTP health probing. If the container is still running but the engine does not respond, check logs and request errors, then restart or replace the instance through role adjustment if necessary.
 
-<!-- translation-source-sha256: ba82b5a599177245074dc8fa56ffafeb29585a98601cd333c19b9434477a3082 # PD Disaggregation Deployment -->
+<!-- translation-source-sha256: d8269fc92a315020f453d092215310235f449293c02ce67656a4943731125d81 # PD Disaggregation Deployment -->
 
 <!-- translation-source-sha256: b03f6bf81f3808d8b6642103e3de00052f5b11e134fe8f1626afd3e7717d98fd ## When to Use It -->
 
