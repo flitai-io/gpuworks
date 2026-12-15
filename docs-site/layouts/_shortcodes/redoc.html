@@ -35,9 +35,13 @@
 {{- $id := printf "td-redoc-%s-%s" (md5 .Page.RelPermalink | truncate 8 "") (partial "content/shortcode-ordinal.html" .) -}}
 <div id="{{ $id }}" class="td-redoc">
   {{- $frame := partialCached "scripts/redoc-frame.html" .Page "redoc-frame" .Page.Site.BaseURL -}}
-  <iframe src="{{ $frame.RelPermalink }}?spec={{ $frameSpec | urlquery }}" title="{{ T "ui_openapi_spec" }}"
+  {{- $frameSrc := printf "%s?spec=%s" $frame.RelPermalink ($frameSpec | urlquery) -}}
+  <div class="td-redoc__toolbar">
+    <a class="td-redoc__action" href="{{ $frameSpec }}" target="_blank" rel="noopener">{{ T "ui_openapi_spec" }} (JSON)</a>
+    <a class="td-redoc__action td-redoc__action--primary" href="{{ $frameSrc }}" target="_blank" rel="noopener">{{ if eq .Page.Language.Lang "zh" }}新标签全屏打开 ↗{{ else }}Open full screen ↗{{ end }}</a>
+  </div>
+  <iframe src="{{ $frameSrc }}" title="{{ T "ui_openapi_spec" }}"
     class="td-redoc__frame" loading="lazy" sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe>
-  <p><a href="{{ $frameSpec }}">{{ T "ui_openapi_spec" }}</a></p>
 </div>
 {{- end -}}
 {{- end -}}

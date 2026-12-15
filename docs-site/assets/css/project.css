@@ -58,9 +58,52 @@
   --td-shell-content-top: 2rem;
 }
 
-.td-shell-layout .td-shell-article {
+.td-shell-layout--w-normal .td-shell-article {
   max-width: 1120px;
   padding-inline: clamp(20px, 3vw, 48px);
+}
+
+.td-shell-layout--w-full .td-shell-article {
+  max-width: none;
+  padding-inline: clamp(16px, 2vw, 28px);
+}
+
+/* Full-bleed ReDoc API Explorer presentation */
+.td-redoc {
+  margin-block: 0.75rem 1.25rem;
+}
+
+.td-redoc__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.td-redoc__action {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-decoration: none;
+  color: inherit;
+  background: var(--bs-body-bg);
+}
+
+.td-redoc__action:hover {
+  border-color: var(--bs-link-color);
+  color: var(--bs-link-color);
+  text-decoration: none;
+}
+
+.td-redoc__frame {
+  block-size: calc(100vh - 11.5rem);
+  min-block-size: 680px;
+  border-radius: 10px;
 }
 
 .td-content {

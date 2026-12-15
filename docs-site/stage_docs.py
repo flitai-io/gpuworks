@@ -356,11 +356,8 @@ def home_page(language: str = "zh") -> str:
 def api_explorer_page(language: str = "zh", weight: int = 45) -> str:
     if language == "en":
         body = (
-            "Browse all GPUWorks control-plane REST API routes interactively by resource group, "
-            "filter endpoints by keyword, and inspect authentication requirements.\n\n"
-            "> [!NOTE]\n"
-            "> This OpenAPI specification is derived automatically from [Complete REST API Routes](../api/) during site build. "
-            "For `/v1/*` inference endpoints, see [OpenAI-Compatible Gateway](../openai-gateway/).\n\n"
+            "Automatically derived from [Complete REST API Routes](../api/) during build; "
+            "for `/v1/*` inference endpoints, see [OpenAI-Compatible Gateway](../openai-gateway/).\n\n"
             '{{< redoc "assets/openapi.en.json" >}}\n'
         )
         return add_front_matter(
@@ -368,12 +365,12 @@ def api_explorer_page(language: str = "zh", weight: int = 45) -> str:
             "Interactive API Explorer",
             description="Interactive ReDoc browser derived automatically from the GPUWorks REST API reference.",
             weight=weight,
+            page_width="full",
+            notoc=True,
             search_exclude=True,
         )
     body = (
-        "按资源分组交互式浏览 GPUWorks 控制面全量 REST API 路由，支持关键字实时过滤与鉴权说明查询。\n\n"
-        "> [!NOTE]\n"
-        "> 本页 OpenAPI 规范在文档站构建期自动从[REST API 全量路由](../api/)生成，始终与源码路由清单保持同步。"
+        "在构建期自动从[REST API 全量路由](../api/)生成，按资源分组实时检索 450+ 控制面接口；"
         "OpenAI 兼容推理接口（`/v1/*`）详见[OpenAI 兼容网关](../openai-gateway/)。\n\n"
         '{{< redoc "assets/openapi.zh.json" >}}\n'
     )
@@ -382,6 +379,8 @@ def api_explorer_page(language: str = "zh", weight: int = 45) -> str:
         "交互式 API 浏览器",
         description="基于 ReDoc 渲染的 GPUWorks 控制面全量 REST API 交互式浏览页。",
         weight=weight,
+        page_width="full",
+        notoc=True,
         search_exclude=True,
     )
 
