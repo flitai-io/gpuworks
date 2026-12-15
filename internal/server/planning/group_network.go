@@ -2,6 +2,7 @@ package planning
 
 import (
 	"fmt"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -78,10 +79,12 @@ func CheckPDNetwork(mode pdmode.Mode, nodes []store.Node, group netplan.Group, s
 			if mode.NVLink && (sleepable || node.SlurmNode != "" || node.SlurmClusterID != 0) {
 				return messages.NewProductError(messages.ErrorPDNVLinkExclusive, "NVLink IPC requires exclusive whole GPUs independent of an external allocator", nil)
 			}
-			if !accelerator.SupportsRuntimeFeature(pdNodeVendor(&node, mode), node.RuntimeDriver, mode.RuntimeFeature) {
+			vendor := pdNodeVendor(&node, mode)
+			if !accelerator.SupportsRuntimeFeature(vendor, node.RuntimeDriver, mode.RuntimeFeature) {
+				targets := strings.Join(accelerator.FeatureRuntimes(vendor, mode.RuntimeFeature), ", ")
 				return messages.NewProductError(messages.ErrorPDMooncakeRuntime,
-					fmt.Sprintf("PD mode %s needs Docker on %s", mode.Name, node.DisplayName()),
-					map[string]any{"mode": mode.Name, "node": node.DisplayName()})
+					fmt.Sprintf("PD mode %s requires one of [%s] on %s", mode.Name, targets, node.DisplayName()),
+					map[string]any{"mode": mode.Name, "node": node.DisplayName(), "runtimes": targets})
 			}
 		}
 	}

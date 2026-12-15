@@ -1849,14 +1849,14 @@ NVIDIA Mooncake PD configuration errors and parameters
 |---|---|---|
 | `PD_NVLINK_DEVICE_OVERRIDE` | flag | A container flag overrides the platform GPU group grant. |
 | `PD_NVLINK_NAMESPACE` | flag | IPC or PID is set to a namespace other than the host namespace. |
-| `PD_NVLINK_EXCLUSIVE` | — | Requires platform-assigned whole GPUs and awake workers. |
+| `PD_NVLINK_EXCLUSIVE` | — | Requires manual placement, platform-assigned whole GPUs and awake workers. |
 | `PD_NVLINK_BUSY` | node, deployment | A GPU claim overlaps the group. Wait for cleanup. |
 | `PD_NVLINK_OTHER_TENANT` | node, count | Another tenant holds the GPU group. Only the number of conflicts is disclosed. |
 | `PD_NVLINK_REQUIRED` | node, gpus | The GPUs must belong to one NVLink clique. |
 | `PD_NVLINK_GRANT_INVALID` | worker | The worker launch snapshot describes an invalid GPU group. |
 | `PD_NVLINK_GPU_UNAVAILABLE` | gpu | The GPU cannot be identified or granted exclusively. |
 | `PD_NVLINK_REBIND_REFUSED` | worker | An active grant prevents rebinding the worker compute GPUs. |
-| `PD_MOONCAKE_RUNTIME` | mode, node | The node runtime does not support the mode. |
+| `PD_MOONCAKE_RUNTIME` | mode, node, runtimes | The node runtime does not support the mode. |
 
 NVLink host flags `--ipc=host` and `--pid=host` each use `DOCKER_ARG_HOST_ACCESS_REFUSED` or `DOCKER_ARG_HOST_ACCESS` with `arg` and `option` parameters.
 
@@ -3495,7 +3495,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 6d27cf4bcd03785610e54e99e53f8e07c044372464c4e4d2573916e195b9d0f4 ### Health Checks -->
 
-<!-- translation-source-sha256: ee343d5968695a3ddf6c3cb6f0b81ac834f709dfc31e8d50eb7135118c18ac66 ### Automatically Placed Multi-Node and PD Deployments -->
+<!-- translation-source-sha256: 6cc1a16ea111ce40fac52b2ff7c1a7045dd640b7a6344a047e9ad9b560b8645f ### Automatically Placed Multi-Node and PD Deployments -->
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 

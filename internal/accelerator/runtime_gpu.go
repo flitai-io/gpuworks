@@ -102,3 +102,12 @@ func SupportsRuntimeFeature(vendor, target string, feature RuntimeFeature) bool 
 	v, ok := vendorSpecOf(vendor)
 	return ok && slices.Contains(v.runtimeFeatures[feature], strings.ToLower(strings.TrimSpace(target)))
 }
+
+// FeatureRuntimes lists the runtime targets for a capability rejection.
+func FeatureRuntimes(vendor string, feature RuntimeFeature) []string {
+	v, ok := vendorSpecOf(vendor)
+	if !ok {
+		return nil
+	}
+	return slices.Clone(v.runtimeFeatures[feature])
+}
