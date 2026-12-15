@@ -424,6 +424,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 			}
 		}
 	}
+	explainForeignRelease(in.Node, req, snap, &out)
 	if out.Result.OK && !(in.Engine == deploy.EngineVLLM && in.Quick.MaxModelLen == -1) && out.Breakdown.ContextExceedsKVPool() {
 		// Deliberately non-blocking (GWKS-79): new attention layouts and engine
 		// versions can make the KV estimate wrong. Keep Fits, OK and the plan

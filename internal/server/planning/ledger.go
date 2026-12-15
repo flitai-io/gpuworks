@@ -181,6 +181,19 @@ func NodeSnapshot(st *store.Store, node *store.Node, dtypeOK bool, dtypeReason s
 	return nodeSnapshot(st, node, dtypeOK, dtypeReason, ledgerView{})
 }
 
+// explainForeignRelease runs after live placement and its holder diagnoses.
+// A catalog resolver error from this hypothetical trial is not a live error.
+func explainForeignRelease(node *store.Node, req scheduler.Request, snap scheduler.NodeSnapshot, out *Output) {
+	if out.Result.Message.Code != scheduler.ReasonNoFreeGPU || out.PlacementError != nil ||
+		out.Yield != nil || out.Reserved != nil || out.Held != nil {
+		return
+	}
+	if reason := scheduler.ForeignReleaseRefusal(req, snap); reason != nil {
+		reason.Params["node"] = node.DisplayName()
+		out.Result.Message = *reason
+	}
+}
+
 // ledgerView adjusts how the ledger reads a node's instances for one preview.
 // The zero value reads them as they are.
 type ledgerView struct {
@@ -237,6 +250,10 @@ func nodeSnapshot(st *store.Store, node *store.Node, dtypeOK bool, dtypeReason s
 			}
 			foreignHeadroomBytes = foreignHeadroom(*policy, g.MemoryTotal)
 		}
+		schedulable, foreign := g.CanTakeWork(), g.HeldOutsidePlatform()
+		// g is a copy of the stored card. Use the same admission policy to
+		// learn whether outside processes alone withhold it.
+		g.ForeignProcesses = ""
 		gpus = append(gpus, scheduler.GPU{
 			WholeGPUAllocated:    a.WholeGPUAllocated,
 			ForeignBytes:         foreignBytes,
@@ -244,10 +261,11 @@ func nodeSnapshot(st *store.Store, node *store.Node, dtypeOK bool, dtypeReason s
 			ForeignShareable:     foreignShareable,
 
 			Index: g.Index, MemoryTotal: g.MemoryTotal, AllocatedBytes: a.AllocatedBytes, SleepingBytes: a.SleepingBytes,
-			NUMANode: g.NUMANode, Schedulable: g.CanTakeWork(), HeldOutsidePlatform: g.HeldOutsidePlatform(), HeldByHolder: g.HeldByHolder(),
-			Degraded:          accelerator.HealthDegraded(g.HealthStatus),
-			PartitionBackends: readyBackends,
-			SharedByMemory:    accelerator.SharedByMemory(node.VendorOf(g)),
+			NUMANode: g.NUMANode, Schedulable: schedulable, HeldOutsidePlatform: foreign, HeldByHolder: g.HeldByHolder(),
+			BlockedByForeignUse: foreign && !schedulable && g.CanTakeWork(),
+			Degraded:            accelerator.HealthDegraded(g.HealthStatus),
+			PartitionBackends:   readyBackends,
+			SharedByMemory:      accelerator.SharedByMemory(node.VendorOf(g)),
 		})
 	}
 	vendor, _, _, _ := nodeGPUProfile(node)

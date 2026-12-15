@@ -37,6 +37,18 @@ test("structured scheduler messages translate with interpolation params", () => 
   }]);
 });
 
+test("outside occupancy identifies the affected node and card when supplied", () => {
+  for (const language of ["en", "zh"]) {
+    const t = i18n.getFixedT(language, "deploy");
+    const code = "gpus_held_outside_platform";
+    const bare = scheduleText(t, { code });
+    const named = scheduleText(t, { code, params: { node: "p800-node", gpus: [1] } });
+    assert.doesNotMatch(bare, /\{\{/);
+    assert.match(named, /p800-node/);
+    assert.match(named, /\b1\b/);
+  }
+});
+
 test("historical scheduler strings remain unchanged", () => {
   const t = (() => "unexpected") as never;
   assert.equal(scheduleText(t, "历史调度说明"), "历史调度说明");
