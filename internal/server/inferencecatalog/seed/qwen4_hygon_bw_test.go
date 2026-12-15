@@ -138,11 +138,11 @@ const qwen4R3QSAIndexer = `use_fast_topk = (
 `
 
 const qwen4PristineQSAIndexer = `        use_fast_topk = (
-                q.is_cuda
-                and self.block_topk == 512
-                and not is_batch_invariant_mode_enabled()
-            )
-    `
+            q.is_cuda
+            and self.block_topk == 512
+            and not is_batch_invariant_mode_enabled()
+        )
+`
 
 const qwen4PristineMTPDraft = "            skip_hcu_qwen4_exp_draft_graphs = \"Qwen4ExpForCausalLMMTP\" in draft_archs\n"
 
@@ -223,6 +223,9 @@ func TestQwen4HygonPreStartR3QSAAndMTPPaths(t *testing.T) {
 			}
 			decoyQSA := filepath.Join(decoy, "srt/layers/attention/qsa/qsa_indexer.py")
 			qwen4BWWriteFile(t, decoyQSA, qwen4PristineQSAIndexer)
+			if matches := strings.Count(script, qwen4PristineQSAIndexer); matches != 1 {
+				t.Fatalf("%s pre-start script contains the pristine QSA anchor %d times, want 1", specName, matches)
+			}
 			decoyQSAAnchor, err := os.ReadFile(decoyQSA)
 			if err != nil {
 				t.Fatal(err)

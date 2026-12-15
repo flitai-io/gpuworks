@@ -84,6 +84,9 @@ func loadRunnerMatrixTiers(t *testing.T) []runnerMatrixTier {
 		if groups["llamacpp"] == "llama.cpp" {
 			engineVer = groups["llamabuild"]
 		}
+		if _, err := parseEngineVersion(engineVer); err != nil {
+			t.Fatalf("runner tier %q engine version %q: %v", tag, engineVer, err)
+		}
 		catalog := item.Catalog == nil || *item.Catalog
 		tiers = append(tiers, runnerMatrixTier{
 			Backend:     groups["backend"],
@@ -101,15 +104,13 @@ func loadRunnerMatrixTiers(t *testing.T) []runnerMatrixTier {
 	return tiers
 }
 
-func parseMigrationCondition(t *testing.T, value string) runnerMigrationCondition {
-	t.Helper()
+func parseMigrationConditionValue(value string, grammar *regexp.Regexp) (runnerMigrationCondition, error) {
 	if strings.TrimSpace(value) == "unknown" {
-		return runnerMigrationCondition{Unknown: true}
+		return runnerMigrationCondition{Unknown: true}, nil
 	}
-	grammar := releaseTagGrammar(t)
 	match := grammar.FindStringSubmatch(value + "-r0")
 	if match == nil {
-		t.Fatalf("migrate_when %q is not a runner tag prefix", value)
+		return runnerMigrationCondition{}, fmt.Errorf("migrate_when %q is not a runner tag prefix", value)
 	}
 	groups := map[string]string{}
 	for i, name := range grammar.SubexpNames() {
@@ -125,13 +126,39 @@ func parseMigrationCondition(t *testing.T, value string) runnerMigrationConditio
 	if groups["llamacpp"] == "llama.cpp" {
 		engineVer = groups["llamabuild"]
 	}
+	if _, err := parseEngineVersion(engineVer); err != nil {
+		return runnerMigrationCondition{}, fmt.Errorf("migrate_when %q engine version %q: %w", value, engineVer, err)
+	}
 	return runnerMigrationCondition{
 		Backend:   groups["backend"],
 		Framework: groups["fwver"],
 		Model:     groups["model"],
 		Engine:    engine,
 		EngineVer: engineVer,
+	}, nil
+}
+
+func parseMigrationCondition(t *testing.T, value string) runnerMigrationCondition {
+	t.Helper()
+	condition, err := parseMigrationConditionValue(value, releaseTagGrammar(t))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return condition
+}
+
+func upstreamMigrationConditionProblems(manifest upstreamImageManifest, grammar *regexp.Regexp) []string {
+	var problems []string
+	for _, entry := range manifest.Entries {
+		label := entry.Image
+		if label == "" {
+			label = "upstream exception"
+		}
+		if _, err := parseMigrationConditionValue(entry.MigrateWhen, grammar); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", label, err))
+		}
+	}
+	return problems
 }
 
 func compareDotVersions(a, b string) int {
@@ -155,11 +182,13 @@ func compareDotVersions(a, b string) int {
 }
 
 // runnerEngineVersion matches the engine version forms the release grammar
-// can produce in the matrix: dotted numeric releases with optional numeric
-// pre/post stages, the vLLM CUDA category prefix, numeric llama.cpp builds, and
-// the date-stamped local suffixes already present in the matrix. Anything else
-// is rejected instead of being silently compared as zero.
-var runnerEngineVersion = regexp.MustCompile(`^(?:(1cat|b))?([0-9]+(?:\.[0-9]+)*)(?:(rc|\.dev|\.post)([0-9]+))?((?:\.[A-Za-z][0-9A-Za-z]*|\.[0-9]+)*)$`)
+// can produce in the matrix: dotted numeric releases with at most one numeric
+// stage, plain 1cat categories, plain numeric llama.cpp builds, and local
+// suffixes consisting of an alphabetic marker followed by numeric date parts.
+// Anything else is rejected instead of being silently compared as zero.
+var runnerEngineVersion = regexp.MustCompile(`^(?:(1cat|b))?([0-9]+(?:\.[0-9]+)*)(?:(rc|\.dev|\.post)([0-9]+))?((?:\.[A-Za-z][0-9A-Za-z]*\.[0-9]+(?:\.[0-9]+)*)*)$`)
+
+var runnerStageSuffixSegment = regexp.MustCompile(`^(?:rc|dev|post)[0-9]*$`)
 
 type parsedEngineVersion struct {
 	build   bool
@@ -196,11 +225,21 @@ func parseEngineVersion(value string) (parsedEngineVersion, error) {
 		}
 		parsed.serial = serial
 	}
+	if match[1] == "1cat" && (match[3] != "" || match[5] != "") {
+		return parsedEngineVersion{}, fmt.Errorf("unsupported 1cat version %q", value)
+	}
 	if parsed.build && (len(parsed.numbers) != 1 || match[3] != "" || match[5] != "") {
 		return parsedEngineVersion{}, fmt.Errorf("unsupported build version %q", value)
 	}
+	if match[3] != "" && match[5] != "" {
+		return parsedEngineVersion{}, fmt.Errorf("unsupported compound stage in engine version %q", value)
+	}
 	if match[5] != "" {
-		for _, part := range strings.Split(match[5][1:], ".") {
+		parts := strings.Split(match[5][1:], ".")
+		if runnerStageSuffixSegment.MatchString(strings.ToLower(parts[0])) {
+			return parsedEngineVersion{}, fmt.Errorf("unsupported compound stage in engine version %q", value)
+		}
+		for _, part := range parts {
 			if number, err := strconv.Atoi(part); err == nil {
 				parsed.suffix = append(parsed.suffix, versionSegment{number: number, numeric: true, text: part})
 				continue
@@ -214,7 +253,8 @@ func parseEngineVersion(value string) (parsedEngineVersion, error) {
 // comparePEP440 is a small, strict ordering for the versions used by the runner
 // matrix: final > release candidate > earlier dev; post releases sort above the
 // corresponding final. Numeric stage serials and local suffixes are compared
-// in their natural order, so rc10 sorts after rc2.
+// in their natural order, so rc10 sorts after rc2. Unsupported or compound
+// stages are rejected rather than ordered.
 func comparePEP440(a, b string) (int, error) {
 	ap, err := parseEngineVersion(a)
 	if err != nil {
@@ -300,30 +340,34 @@ func tierCoversPlatforms(tier []string, required []string) bool {
 	return true
 }
 
-func tierSatisfiesMigration(tier runnerMatrixTier, condition runnerMigrationCondition) bool {
+func tierSatisfiesMigration(tier runnerMatrixTier, condition runnerMigrationCondition) (bool, error) {
 	if condition.Unknown || !tier.Catalog {
-		return false
+		return false, nil
 	}
 	if tier.Backend != condition.Backend || tier.Engine != condition.Engine {
-		return false
+		return false, nil
 	}
 	if tier.Model != condition.Model {
-		return false
+		return false, nil
 	}
 	if compareDotVersions(tier.Framework, condition.Framework) < 0 {
-		return false
+		return false, nil
 	}
 	order, err := comparePEP440(tier.EngineVer, condition.EngineVer)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("tier %q engine version %q with migrate_when %q: %w", tier.ReleaseTag, tier.EngineVer, condition.EngineVer, err)
 	}
-	return order >= 0
+	return order >= 0, nil
 }
 
-func eligibleMigrationTiers(tiers []runnerMatrixTier, condition runnerMigrationCondition, platforms []string) []runnerMatrixTier {
+func eligibleMigrationTiers(tiers []runnerMatrixTier, condition runnerMigrationCondition, platforms []string) ([]runnerMatrixTier, error) {
 	var eligible []runnerMatrixTier
 	for _, tier := range tiers {
-		if !tierSatisfiesMigration(tier, condition) {
+		matches, err := tierSatisfiesMigration(tier, condition)
+		if err != nil {
+			return nil, err
+		}
+		if !matches {
 			continue
 		}
 		if !tierCoversPlatforms(tier.Platforms, platforms) {
@@ -331,7 +375,7 @@ func eligibleMigrationTiers(tiers []runnerMatrixTier, condition runnerMigrationC
 		}
 		eligible = append(eligible, tier)
 	}
-	return eligible
+	return eligible, nil
 }
 
 type flaggedUpstreamException struct {
@@ -342,9 +386,17 @@ type flaggedUpstreamException struct {
 func migrateFlaggedExceptions(t *testing.T, manifest upstreamImageManifest, tiers []runnerMatrixTier) []flaggedUpstreamException {
 	t.Helper()
 	var flagged []flaggedUpstreamException
+	grammar := releaseTagGrammar(t)
 	for _, entry := range manifest.Entries {
-		condition := parseMigrationCondition(t, entry.MigrateWhen)
-		for _, tier := range eligibleMigrationTiers(tiers, condition, entry.Platforms) {
+		condition, err := parseMigrationConditionValue(entry.MigrateWhen, grammar)
+		if err != nil {
+			t.Fatalf("%s: %v", entry.Image, err)
+		}
+		eligible, err := eligibleMigrationTiers(tiers, condition, entry.Platforms)
+		if err != nil {
+			t.Fatalf("%s migrate_when %q: %v", entry.Image, entry.MigrateWhen, err)
+		}
+		for _, tier := range eligible {
 			flagged = append(flagged, flaggedUpstreamException{Entry: entry, Tier: tier})
 		}
 	}
@@ -366,6 +418,71 @@ func TestUpstreamExceptionsHaveNoEligibleRunnerTierYet(t *testing.T) {
 	for _, flagged := range migrateFlaggedExceptions(t, manifest, tiers) {
 		t.Errorf("%s (%s) has an eligible runner tier %s; migrate specs %v",
 			flagged.Entry.Image, flagged.Entry.MigrateWhen, flagged.Tier.ReleaseTag, flagged.Entry.Specs)
+	}
+}
+
+func TestUpstreamMigrationConditionsRejectUnorderableThresholds(t *testing.T) {
+	grammar := releaseTagGrammar(t)
+	manifest := loadUpstreamImageManifest(t)
+	bad := manifest
+	bad.Entries = append([]upstreamImageException(nil), manifest.Entries...)
+	mutated := false
+	for i := range bad.Entries {
+		if strings.TrimSpace(bad.Entries[i].MigrateWhen) == "unknown" {
+			continue
+		}
+		bad.Entries[i].MigrateWhen = "cann9.2-910b-vllm0.32.0rc2x"
+		mutated = true
+		break
+	}
+	if !mutated {
+		t.Fatal("manifest has no known migration threshold to mutate")
+	}
+	if grammar.FindStringSubmatch("cann9.2-910b-vllm0.32.0rc2x-r0") == nil {
+		t.Fatal("negative threshold fixture no longer matches the runner tag grammar")
+	}
+	problems := upstreamMigrationConditionProblems(bad, grammar)
+	if len(problems) != 1 || !strings.Contains(problems[0], "cann9.2-910b-vllm0.32.0rc2x") {
+		t.Fatalf("manifest with unorderable threshold produced problems %v, want one naming the threshold", problems)
+	}
+
+	valid := upstreamImageException{Image: "quay.io/example/public/image@sha256:" + strings.Repeat("0", 64)}
+	for _, tc := range []struct {
+		name, condition string
+	}{
+		{name: "valid-yet-unmet", condition: "cann9.2-910b-vllm0.32.0"},
+		{name: "unknown", condition: "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := valid
+			entry.MigrateWhen = tc.condition
+			got := upstreamMigrationConditionProblems(upstreamImageManifest{Entries: []upstreamImageException{entry}}, grammar)
+			if len(got) != 0 {
+				t.Fatalf("control condition %q rejected: %v", tc.condition, got)
+			}
+		})
+	}
+}
+
+func TestTierSatisfiesMigrationSurfacesUnorderableTierVersion(t *testing.T) {
+	condition := parseMigrationCondition(t, "cann9.2-910b-vllm0.32.0rc1")
+	tier := runnerMatrixTier{
+		Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm",
+		EngineVer: "0.32.0rc2", Catalog: true, ReleaseTag: "cann9.2-910b-vllm0.32.0rc2-r1",
+	}
+	matches, err := tierSatisfiesMigration(tier, condition)
+	if err != nil {
+		t.Fatalf("valid tier rejected: %v", err)
+	}
+	if !matches {
+		t.Fatal("0.32.0rc2 tier should meet a 0.32.0rc1 threshold")
+	}
+
+	tier.EngineVer = "0.32.0rc2x"
+	if _, err := tierSatisfiesMigration(tier, condition); err == nil {
+		t.Fatal("unorderable tier version must return an error")
+	} else if !strings.Contains(err.Error(), tier.ReleaseTag) || !strings.Contains(err.Error(), tier.EngineVer) {
+		t.Fatalf("error %q does not identify tier %q and version %q", err, tier.ReleaseTag, tier.EngineVer)
 	}
 }
 
@@ -413,11 +530,11 @@ func TestMigrationEligibilityFlagsMatchingExceptionsAndLeavesUnrelatedOnesValid(
 		{Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0", Platforms: []string{"linux/amd64"}, Catalog: true, ReleaseTag: "cann9.2-910b-vllm0.32.0-r1"},
 		{Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0", Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: false, ReleaseTag: "cann9.2-910b-vllm0.32.0-r1"},
 	}
-	if got := eligibleMigrationTiers(unrelated, condition, ascend.Platforms); len(got) != 0 {
-		t.Fatalf("unrelated tiers should leave the Ascend Qwen4 exception valid, got: %v", got)
+	if got, err := eligibleMigrationTiers(unrelated, condition, ascend.Platforms); err != nil || len(got) != 0 {
+		t.Fatalf("unrelated tiers should leave the Ascend Qwen4 exception valid, got: %v (err %v)", got, err)
 	}
-	if got := eligibleMigrationTiers(tiers, condition, ascend.Platforms); len(got) != 0 {
-		t.Fatalf("current matrix unexpectedly satisfies the Ascend Qwen4 condition: %v", got)
+	if got, err := eligibleMigrationTiers(tiers, condition, ascend.Platforms); err != nil || len(got) != 0 {
+		t.Fatalf("current matrix unexpectedly satisfies the Ascend Qwen4 condition: %v (err %v)", got, err)
 	}
 }
 
@@ -460,14 +577,16 @@ func TestMigrationComparisonOrdersReleaseCandidateSerialsNumerically(t *testing.
 
 	condition := parseMigrationCondition(t, "cann9.2-910b-vllm0.32.0rc2")
 	tier := runnerMatrixTier{Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0rc10", Catalog: true}
-	if !tierSatisfiesMigration(tier, condition) {
-		t.Fatal("rc10 tier should meet the rc2 migration threshold")
+	matches, err := tierSatisfiesMigration(tier, condition)
+	if err != nil || !matches {
+		t.Fatalf("rc10 tier should meet the rc2 migration threshold: matches=%v err=%v", matches, err)
 	}
 	reverseCondition := parseMigrationCondition(t, "cann9.2-910b-vllm0.32.0rc10")
 	reverseTier := tier
 	reverseTier.EngineVer = "0.32.0rc2"
-	if tierSatisfiesMigration(reverseTier, reverseCondition) {
-		t.Fatal("rc2 tier must not meet the rc10 migration threshold")
+	matches, err = tierSatisfiesMigration(reverseTier, reverseCondition)
+	if err != nil || matches {
+		t.Fatalf("rc2 tier must not meet the rc10 migration threshold: matches=%v err=%v", matches, err)
 	}
 }
 
@@ -494,11 +613,27 @@ func TestMigrationComparisonHandlesLlamaCppBuilds(t *testing.T) {
 	if threshold.Engine != "llama.cpp" || threshold.EngineVer != "b12632" {
 		t.Fatalf("llama.cpp migrate_when parsed as %+v", threshold)
 	}
-	if tierSatisfiesMigration(older, threshold) || tierSatisfiesMigration(newer, threshold) {
+	olderMatches, err := tierSatisfiesMigration(older, threshold)
+	if err != nil {
+		t.Fatalf("compare older llama.cpp build: %v", err)
+	}
+	newerMatches, err := tierSatisfiesMigration(newer, threshold)
+	if err != nil {
+		t.Fatalf("compare newer llama.cpp build: %v", err)
+	}
+	if olderMatches || newerMatches {
 		t.Fatal("neither b11617 nor b12631 should satisfy b12632")
 	}
 	ownThreshold := parseMigrationCondition(t, "metal15.0-llama.cpp-b12631")
-	if !tierSatisfiesMigration(newer, ownThreshold) || tierSatisfiesMigration(older, ownThreshold) {
+	newerMatches, err = tierSatisfiesMigration(newer, ownThreshold)
+	if err != nil {
+		t.Fatalf("compare newer llama.cpp build with own threshold: %v", err)
+	}
+	olderMatches, err = tierSatisfiesMigration(older, ownThreshold)
+	if err != nil {
+		t.Fatalf("compare older llama.cpp build with newer threshold: %v", err)
+	}
+	if !newerMatches || olderMatches {
 		t.Fatal("only b12631 should meet its own migration threshold")
 	}
 }
@@ -506,7 +641,7 @@ func TestMigrationComparisonHandlesLlamaCppBuilds(t *testing.T) {
 func TestMigrationComparisonRejectsUnsupportedEngineVersions(t *testing.T) {
 	for _, value := range []string{
 		"", "v0.32.0", "0.32.0-rc1", "0.32.0rc", "b", "b12x", "0.32.0.post",
-		"1cat", "1cat1.5.1rc2", "0.32.0rc2.dev1",
+		"1cat", "1cat1.5.1rc2", "0.32.0rc2.dev1", "0.32.0rc2.foo.1",
 	} {
 		if _, err := comparePEP440(value, "0.32.0"); err == nil {
 			t.Errorf("comparePEP440(%q) should reject unsupported form", value)

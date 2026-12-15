@@ -249,12 +249,3 @@ func TestRegistryHostNormalizationIgnoresPortAndTrailingDot(t *testing.T) {
 		}
 	}
 }
-
-func blockedReason(manifest blockedUpstreamImageManifest, image string) string {
-	for _, entry := range manifest.Entries {
-		if entry.Image == image {
-			return entry.Reason
-		}
-	}
-	return "blocked legacy reference"
-}

@@ -87,6 +87,9 @@ func loadUpstreamImageManifest(t *testing.T) upstreamImageManifest {
 	if len(manifest.Entries) == 0 {
 		t.Fatalf("%s has no entries", upstreamImagesManifest)
 	}
+	if problems := upstreamMigrationConditionProblems(manifest, releaseTagGrammar(t)); len(problems) != 0 {
+		t.Fatalf("%s has invalid migration conditions: %s", upstreamImagesManifest, strings.Join(problems, "; "))
+	}
 	return manifest
 }
 
