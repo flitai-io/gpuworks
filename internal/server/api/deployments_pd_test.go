@@ -471,10 +471,30 @@ func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
+	id := created.ID
+	automatic := strings.Replace(body, "{", `{"placement_mode":"auto",`, 1)
+	rec = httptest.NewRecorder()
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(automatic))))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkExclusive) {
+		t.Fatalf("automatic creation: %d %s", rec.Code, rec.Body)
+	}
+	rec = pdOpsRequest(h.setPlacementMode, http.MethodPut, id, `{"mode":"auto"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkExclusive) {
+		t.Fatalf("automatic placement would discard GPU pins: %d %s", rec.Code, rec.Body)
+	}
+	base, _ := getDraft(t, h, id)
+	for _, flag := range []string{"--ipc=private", "--device=/dev/nvidia7", "--gpus=all"} {
+		edit := base.Deployment
+		edit.Placement = nil
+		edit.ContainerOverrides = map[string]any{"docker_args": []string{flag}}
+		status, out := putEdit(t, h, id, dto.DeploymentEditRequest{Deployment: edit, BaseRevision: base.Revision}, false)
+		if status != http.StatusBadRequest {
+			t.Fatalf("edit %s: %d %s", flag, status, out)
+		}
+	}
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{}); err != nil {
 		t.Fatal(err)
 	}
-	id := created.ID
 	rec = httptest.NewRecorder()
 	h.cloneDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", id), strings.NewReader("{}")), id)))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorDockerArgHostAccessRefused) {
@@ -497,5 +517,17 @@ func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 	if status != http.StatusBadRequest || !strings.Contains(out, messages.ErrorPDNVLinkExclusive) {
 		t.Fatalf("sleepable edit: %d %s", status, out)
 	}
-
+	worker := store.Instance{UUID: "nvlink-await-cleanup", DeploymentID: id, NodeID: n.ID, TenantID: store.DefaultTenantID, State: "failed", NVLinkGrantActive: true}
+	if err := st.DB().Create(&worker).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = pdOpsRequest(h.updatePD, http.MethodPut, id, `{"roles":{"decode":{"units":[{"node_uuid":"pd-a","gpus":[2]}]}}}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkBusy) {
+		t.Fatalf("live resize: %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	h.deleteDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodDelete, "/?force=true", nil), id)))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkBusy) {
+		t.Fatalf("force delete: %d %s", rec.Code, rec.Body)
+	}
 }

@@ -883,7 +883,7 @@
     "PD_VENDOR_MIXED": "PD 各角色必须使用同一厂商的加速卡；当前草稿混用了 {{vendors}}。",
     "PD_NVLINK_DEVICE_OVERRIDE": "请移除 {{flag}}，由平台统一授予本部署的 NVLink 卡组。",
     "PD_NVLINK_NAMESPACE": "NVLink IPC 要求 {{flag}}=host。",
-    "PD_NVLINK_EXCLUSIVE": "NVLink IPC 要求整卡独占、角色保持唤醒，且由平台直接分配显卡。",
+    "PD_NVLINK_EXCLUSIVE": "NVLink IPC 要求手动放置、整卡独占、角色保持唤醒，且由平台直接分配显卡。",
     "PD_NVLINK_OTHER_TENANT": "节点 {{node}} 有其他租户的 GPU 组占用（{{count}} 处冲突），请等待容器释放。",
     "PD_NVLINK_BUSY": "节点 {{node}} 的 GPU 组仍由部署 {{deployment}} 持有，请等待容器释放。",
     "PD_NVLINK_REQUIRED": "请在 {{node}} 上选择同一个 NVLink 互联组内的卡。当前候选卡为 {{gpus}}。",

@@ -258,6 +258,12 @@ func NVLinkHostAccess() []HostAccess { return DockerArgHostAccess(nvlinkHostArgs
 
 var nvlinkHostArgs = [...]string{"--ipc=host", "--pid=host"}
 
+// ValidateNVLinkDockerArgs checks both layers before an edit can persist incompatible flags.
+func ValidateNVLinkDockerArgs(template, own []string) error {
+	_, err := nvlinkNamespaceArgs(template, own)
+	return err
+}
+
 // nvlinkNamespaceArgs adds the two namespaces SGLang's CUDA IPC transport
 // needs. A conflicting user or template setting cannot silently win.
 func nvlinkNamespaceArgs(template, own []string) ([]string, error) {

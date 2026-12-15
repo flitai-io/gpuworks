@@ -281,7 +281,7 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 	caps = append(caps, proto.CapNetworkUpdate, proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates,
 		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount, proto.CapHealthProbeResponds)
 	target := runtime.TargetNamed(runtimeDriver)
-	if prober != nil && target.View == runtime.ViewGranted && accelerator.SupportsRuntimeFeature(prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncake) {
+	if prober != nil && target.View == runtime.ViewGranted && accelerator.SupportsRuntimeFeature(prober.Vendor(), target.Name, accelerator.RuntimeFeatureMooncakeNVLink) {
 		caps = append(caps, proto.CapNVLinkGroup)
 	}
 	if upgradeSupported() {
