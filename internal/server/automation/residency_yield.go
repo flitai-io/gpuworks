@@ -166,11 +166,22 @@ func (e *Evaluator) revalidateDrains(now time.Time, batch *yieldBatch, waiterPol
 	if w.resume && len(blocking.Holders) > 0 {
 		return false, nil
 	}
+	holders := make(map[uint]int, len(blocking.Holders))
+	for i, holder := range blocking.Holders {
+		if _, duplicate := holders[holder.DeploymentID]; duplicate {
+			return false, nil
+		}
+		holders[holder.DeploymentID] = i
+	}
 	reasons := make([]yieldpolicy.Reason, len(batch.members))
 	for i := range batch.members {
 		member := &batch.members[i]
-		holder := blocking.Holders[i]
-		if holder.DeploymentID != member.order.DeploymentID || !slices.Equal(holder.Instances, member.order.Instances) {
+		at, ok := holders[member.order.DeploymentID]
+		if !ok {
+			return false, nil
+		}
+		holder := blocking.Holders[at]
+		if !sameInstances(holder.Instances, member.order.Instances) {
 			return false, nil
 		}
 		if holder.Starting || holder.Waking || holder.Policy != member.policy {
@@ -191,6 +202,30 @@ func (e *Evaluator) revalidateDrains(now time.Time, batch *yieldBatch, waiterPol
 		reasons[i] = reason
 	}
 	return true, reasons
+}
+
+// sameInstances says two instance sets name the same replicas without
+// duplicates. Order does not matter: admission may read the same cards in a
+// different order on each evaluation, while a replacement still changes the
+// set.
+func sameInstances(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := make(map[string]struct{}, len(a))
+	for _, id := range a {
+		if _, duplicate := seen[id]; duplicate {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	for _, id := range b {
+		if _, ok := seen[id]; !ok {
+			return false
+		}
+		delete(seen, id)
+	}
+	return true
 }
 
 // holderStateRead is holderState without its effect on turn or starting

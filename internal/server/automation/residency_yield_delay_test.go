@@ -137,6 +137,82 @@ func TestAnIdlePeerDoesNotRestartADrainingHoldersDeadline(t *testing.T) {
 	}
 }
 
+// Narrowing admission may list the same holders, and the same replica's
+// instances, in another order on each poll. That is not a change to what
+// blocks the waiter: the batch keeps its original order and deadlines, and a
+// replacement still invalidates it.
+func TestHolderAndInstanceReorderingKeepsDrainDeadlines(t *testing.T) {
+	const a, b, waiter = 1, 2, 3
+	anytime := waitPolicy(yieldpolicy.Anytime, 20)
+	waiterPolicy := pol(yieldpolicy.TimeSlice)
+	setup := func(t *testing.T) (*residencyWorld, *Evaluator, *clock) {
+		t.Helper()
+		w := newResidencyWorld()
+		holders := []Holder{
+			{DeploymentID: a, Instances: []string{"a-1", "a-2"}, Policy: anytime},
+			{DeploymentID: b, Instances: []string{"b-1"}, Policy: anytime},
+		}
+		w.levels[a], w.levels[b], w.levels[waiter] = anytime, anytime, waiterPolicy
+		w.asleep[waiter] = true
+		w.activity[a] = Activity{InFlight: 1, LastRequest: t0}
+		w.activity[b] = Activity{InFlight: 1, LastRequest: t0}
+		w.inFlight["a-1"], w.inFlight["b-1"] = 1, 1
+		w.waiters = []Waiter{{DeploymentID: waiter, Policy: waiterPolicy, Since: t0}}
+		w.blocking[waiter] = Blocking{Holders: holders}
+		e, c := newResidencyEvaluator(w, t0)
+		e.residency(c.t)
+		if !slices.Equal(w.drains, []string{"1 a-1,a-2 true", "2 b-1 true"}) || len(w.yields) != 0 {
+			t.Fatalf("initial drains=%v yields=%v", w.drains, w.yields)
+		}
+		return w, e, c
+	}
+
+	t.Run("holder and instance permutations keep the original deadline", func(t *testing.T) {
+		w, e, c := setup(t)
+		permuted := []Holder{
+			{DeploymentID: b, Instances: []string{"b-1"}, Policy: anytime},
+			{DeploymentID: a, Instances: []string{"a-2", "a-1"}, Policy: anytime},
+		}
+		w.blocking[waiter] = Blocking{Holders: permuted}
+		c.t = t0.Add(2 * time.Second)
+		e.residency(c.t)
+		if !slices.Equal(w.drains, []string{"1 a-1,a-2 true", "2 b-1 true"}) || len(w.yields) != 0 {
+			t.Fatalf("reordering restarted drains: drains=%v yields=%v", w.drains, w.yields)
+		}
+
+		// Keep the permutation through the original deadline.
+		c.t = t0.Add(20 * time.Second)
+		e.residency(c.t)
+		if !slices.Equal(w.yields, []string{"1 abort=true", "2 abort=true"}) {
+			t.Fatalf("yields=%v, want one group in the original batch order", w.yields)
+		}
+		if !slices.Equal(w.drains, []string{"1 a-1,a-2 true", "2 b-1 true", "1 a-1,a-2 false", "2 b-1 false"}) {
+			t.Fatalf("drains=%v, want no intermediate release or second drain", w.drains)
+		}
+	})
+
+	t.Run("replacing an instance invalidates the batch", func(t *testing.T) {
+		w, e, c := setup(t)
+		w.blocking[waiter] = Blocking{Holders: []Holder{
+			{DeploymentID: a, Instances: []string{"a-1", "a-3"}, Policy: anytime},
+			{DeploymentID: b, Instances: []string{"b-1"}, Policy: anytime},
+		}}
+		c.t = t0.Add(2 * time.Second)
+		e.residency(c.t)
+		if len(w.yields) != 0 {
+			t.Fatalf("stale batch acted after instance replacement: yields=%v", w.yields)
+		}
+		want := []string{
+			"1 a-1,a-2 true", "2 b-1 true",
+			"1 a-1,a-2 false", "2 b-1 false",
+			"1 a-1,a-3 true", "2 b-1 true",
+		}
+		if !slices.Equal(w.drains, want) {
+			t.Fatalf("drains=%v, want release and replan against the new instance", w.drains)
+		}
+	})
+}
+
 // A batch whose waiter was cancelled must not keep draining its holders while
 // an unrelated peer is busy. On a successful waiter refresh the obsolete batch
 // is released at once, with no sleep orders or events.
