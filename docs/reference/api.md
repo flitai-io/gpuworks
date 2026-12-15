@@ -2002,6 +2002,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 - `GET /api/v1/engines` 每个引擎的 `pd_modes[]` 给出这些规则：`name`、`vendors`、`roles`、`scalable_to_zero`（运行中可缩到 0
   的角色）、`tp_rule`、`max_units_per_role`、`fallbacks`、`kv_load_failures`（首项为默认值）、`unverified`。
 - 与 `nnodes`、`node_uuids`、`replicas > 1` 同时给出时返回 `PD_SHAPE_CONFLICT`。自动放置用 `placement_mode: "auto"` 且单元不写 `node_uuid`（见[自动放置多机与 PD 部署](#自动放置多机与-pd-部署)）。
+- 镜像明确不支持所选同机 IPC 模式时，评估返回 `PD_IMAGE_UNSUPPORTED`，`errors[].field` 为 `image`，参数为 `image` 和 `mode`。直接创建或编辑部署切换到不支持的镜像时也返回该错误（HTTP 400），原部署保持不变。
 - 评估响应中，`PD_SPEC_MODE_MISMATCH`、`PD_MODE_UNKNOWN` 和 `PD_MODE_ENGINE_MISMATCH` 的 `errors[].field` 为 `placement.pd.mode`。
   `PD_FALLBACK_INVALID` 的字段为 `placement.pd.fallback`。数字和 GPU 校验错误使用 `params.field` 中的实际路径，例如
   `placement.pd.roles.prefill.units[0].gpus[0]`。其余没有指定字段的 PD 校验错误归到 `placement.pd`。

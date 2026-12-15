@@ -10,6 +10,7 @@ type ImageCapabilities struct {
 	KVOffload         ImageKVOffload
 	DGPUSupported     *bool
 	MooncakeSupported *bool
+	PPUPDIPC          *bool
 	Vendor            string
 }
 
@@ -24,14 +25,22 @@ func ValidateImageDGPUMemoryQuota(image string, capabilities ImageCapabilities, 
 
 // ValidateImageMooncake leaves unverified and custom images usable.
 func ValidateImageMooncake(image string, capabilities ImageCapabilities, pd *PDLaunch) error {
-	if pd == nil || capabilities.MooncakeSupported == nil || *capabilities.MooncakeSupported {
+	if pd == nil {
 		return nil
 	}
 	mode, ok := pdmode.Lookup(pd.Mode)
 	if !ok || !mode.RequiresMooncake {
 		return nil
 	}
-	return messages.NewProductError(messages.ErrorPDMooncakeImageUnsupported,
-		"the selected image lacks the Mooncake transfer engine required by this PD mode. Choose a Mooncake image or disable PD disaggregation",
-		map[string]any{"image": image, "mode": pd.Mode})
+	if supported := capabilities.MooncakeSupported; supported != nil && !*supported {
+		return messages.NewProductError(messages.ErrorPDMooncakeImageUnsupported,
+			"the selected image lacks the Mooncake transfer engine required by this PD mode. Choose a Mooncake image or disable PD disaggregation",
+			map[string]any{"image": image, "mode": pd.Mode})
+	}
+	if mode.RequiresPPUIPC && capabilities.PPUPDIPC != nil && !*capabilities.PPUPDIPC {
+		return messages.NewProductError(messages.ErrorPDImageUnsupported,
+			"the selected image lacks the PPU Mooncake IPC patch required by this PD mode",
+			map[string]any{"image": image, "mode": pd.Mode})
+	}
+	return nil
 }

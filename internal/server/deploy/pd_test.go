@@ -430,3 +430,18 @@ func TestMooncakeImageAdmissionRequiresExplicitNegativeEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestPPUIPCRefusalIsScopedToTheTransfer(t *testing.T) {
+	c := ImageCapabilities{PPUPDIPC: new(false)}
+	for _, pd := range []*PDLaunch{nil, {Mode: "sglang-ppu-mooncake"}, {Mode: "vllm-ppu-mooncake"}} {
+		if err := ValidateImageMooncake("test:runner", c, pd); err != nil {
+			t.Errorf("unrelated launch %+v: %v", pd, err)
+		}
+	}
+	for _, role := range []string{"prefill", "decode"} {
+		pd := &PDLaunch{Mode: "sglang-ppu-ipc", Role: role}
+		if ValidateImageMooncake("test:runner", c, pd) == nil {
+			t.Errorf("accepted %s on an image without the IPC patch", role)
+		}
+	}
+}

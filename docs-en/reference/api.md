@@ -1988,6 +1988,7 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 - In `GET /api/v1/engines`, each engine's `pd_modes[]` provides these rules: `name`, `vendors`, `roles`, `scalable_to_zero` (roles that can scale to 0
   while running), `tp_rule`, `max_units_per_role`, `fallbacks`, `kv_load_failures` (the first entry is the default), and `unverified`.
 - Specifying it together with `nnodes`, `node_uuids`, or `replicas > 1` returns `PD_SHAPE_CONFLICT`. For automatic placement, use `placement_mode: "auto"` with units that omit `node_uuid` (see [Automatically Placed Multi-Node and PD Deployments](#自动放置多机与-pd-部署)).
+- When the image explicitly lacks support for the selected same-host IPC mode, evaluation returns `PD_IMAGE_UNSUPPORTED` on `errors[].field` = `image` with parameters `image` and `mode`. Creating a deployment or switching to an unsupported image during an edit returns the same HTTP 400 error. The saved deployment is unchanged.
 - In the evaluation response, `errors[].field` is `placement.pd.mode` for `PD_SPEC_MODE_MISMATCH`, `PD_MODE_UNKNOWN`, and `PD_MODE_ENGINE_MISMATCH`.
   The field for `PD_FALLBACK_INVALID` is `placement.pd.fallback`. Number and GPU validation errors use the path in `params.field`,
   for example `placement.pd.roles.prefill.units[0].gpus[0]`. Other PD validation errors without a specific field use `placement.pd`.
@@ -3484,7 +3485,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: a8f1e5149bf1f980b881e0aa052d5f2a76704e6f08e8691372a9853aa2c72206 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 
-<!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
+<!-- translation-source-sha256: 952a0c5fe1ae528a18879ec28234e5675884965daa8df097b1c6780b3156ee4a ### PD Disaggregation Deployments (`placement.pd`) -->
 
 <!-- translation-source-sha256: 924da5e895b7d434bad63537918953e1d7420935e606c30224072d592b47dd88 ## Benchmarks -->
 
