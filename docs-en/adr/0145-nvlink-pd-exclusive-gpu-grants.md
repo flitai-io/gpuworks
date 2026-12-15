@@ -15,10 +15,10 @@ NVIDIA SGLang Mooncake CUDA IPC needs each P/D container to open the other role'
 5. NVLink mode requires the host IPC and PID namespaces. The [ADR 0129](0129-container-host-access-refused-by-default.md) security setting governs both, and evaluation reports them separately.
 6. A disconnected node retains its grants. Explicit removal retires only the grants on nodes accepted for deletion in the same transaction. Deleting a deployment alone still requires teardown confirmation. Isolate a retired host before reusing its cards.
 
-Proposed on 2026-12-15 in PR #320, pending product approval. Treat the mode’s host PID and IPC flags as deployment choices even when the launcher injects them. Creation and cloning use the existing administrator gate. An edit retaining the same flags gets warnings. Enabling the global gate also permits other host access.
+On 2026-12-15 the maintainer [approved a conservative first version in PR #320](https://github.com/flitai-io/gpuworks/pull/320#issuecomment-7727342683). Host PID and IPC require the global `container_host_access` setting for creation and cloning. Unchanged edits retain a warning. The built-in NVLink profile cannot start with the default setting. Enabling it also permits unrelated workloads to request privileged access and host mounts. This decision remains proposed pending the dependency updates and an H20 rerun. [ADR 0146](0146-deployment-scoped-nvlink-namespaces.md) proposes a narrower boundary.
 
 <!-- translation-source-sha256: e906269c38661ea23afb310d2d77cbb7b9a87d2cfb045e684a1a375e5af4b2fb # ADR 0145: Single-host Mooncake NVLink uses a GPU group exclusive to the deployment -->
 
 <!-- translation-source-sha256: 0c0b6788a464bb0bdc5ff9b8b7162c52c3975b85ac6055827351b987b030dfc8 ## Context -->
 
-<!-- translation-source-sha256: 6484b054660ff2ccf48802f93f581bfa06018dd7dd754eeefb044cef94e0b094 ## Decision -->
+<!-- translation-source-sha256: 3f4c6d175d2afd73767b51a2b78c0ff93f12c5ec344a7cd65e680e3c736e5946 ## Decision -->
