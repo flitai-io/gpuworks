@@ -262,6 +262,19 @@ items:
       （峰值暂存 12 GiB → <=768 MiB）、1214/1215 [32,32] FP8 权重加载期 channelwise/bf16 快速路径
       （SGLANG_PPU_BLOCK32_MODE，默认关闭不影响其他模型），以及 28 个按 device_name=ZW-M890P 严格隔离的
       FP8 GEMM 调优配置。
+
+  - id: hggc13.0-sglang0.5.23
+    revision: r5
+    backend: hggc
+    builder: prebuilt
+    engine: sglang
+    catalog: false
+    platforms: [linux/amd64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:68d070075794edce8ca2d78c62b6dd8b3abf8f5cf86d249f29a262b23bc5a5b9
+    args:
+      SGLANG_VERSION: "0.5.23"
+    note: >-
+      真武 M890P 单机 TP8 的 DeepSeek-V4.1-Flash-1214 模板专用，保留通用目录中的 r1。
   - id: hggc13.0-vllm0.34.0
     revision: r1
     backend: hggc

@@ -6,6 +6,10 @@
 
 H20 的 96 GB 和 141 GB 版本共用 4 卡配方，资源准入使用节点上报的实际显存。以上指 SGLang 档；H20 的 SGLang 档尚未完成真机推理验证。
 
+## 真武 M890P 单机 8 卡
+
+`fp8-sglang-ppu-m890p-tp8-256k` 使用 TP8 和 256K 上下文。八个进程共享网络命名空间，`NCCL_SOCKET_IFNAME` 和 `GLOO_SOCKET_IFNAME` 均设为 `lo`，避免初始化时选中不可达的网卡。跨节点部署需要各节点之间可达的网卡。
+
 ## vLLM 档（Hopper × 8，TP8）
 
 vLLM 是本平台唯一支持 sleep/wake 的引擎，所以 H200、H20（96/141 GB）、H100 80 GB 另有一个单节点 8 卡 TP8 的 vLLM 档 `bf16-vllm-nvidia-hopper-tp8`，其他卡数会被拒绝。参数取自 [vLLM 配方](https://recipes.vllm.ai/Qwen/Qwen3.8-Flash-Next)（`--max-num-seqs 256`、`qwen3_coder` 工具解析器、`qwen3` 推理解析器、`VLLM_ENGINE_READY_TIMEOUT_S=1800`）。镜像用平台自带的 `gpuworks-runner:cuda13.0-vllm0.30.0-r4`（vLLM 0.30.0），不用上游 nightly：该镜像已注册 `Qwen4ExpForConditionalGeneration`，上游配方也写明稳定版 vLLM ≥ 0.30.0 即可。

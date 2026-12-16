@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
+const m890p1214SpecName = "mxfp4-sglang-ppu-m890p-tp8-1m"
 const m890pSpecName = "fp8-sglang-ppu-m890p-tp8-256k"
 const m890pASLLMImage = "reg.docker.alibaba-inc.com/ai_container/asllm:1.10.16-890P-pytorch2.10.0-ubuntu24.04-sail2.1.0-cuda13.0-sglang0.5.13-vllm0.23.0-py312"
 
@@ -62,9 +63,13 @@ func TestM890PProfilesKeepDistinctWeightSourcesAndRuntime(t *testing.T) {
 }
 
 func TestM890PProfilesMatchOnlyTheDeclaredCardFamily(t *testing.T) {
+	profiles := map[string]string{"deepseek-ai/deepseek-v4.1-flash-1214": m890p1214SpecName}
 	for modelID := range m890pModelSources {
+		profiles[modelID] = m890pSpecName
+	}
+	for modelID, name := range profiles {
 		t.Run(modelID, func(t *testing.T) {
-			_, spec := catalogSpec(t, modelID, m890pSpecName)
+			_, spec := catalogSpec(t, modelID, name)
 			predicate := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name, CC: spec.GPUs.CC}
 			for _, test := range []struct {
 				name, vendor string
@@ -119,7 +124,7 @@ func TestM890PProfilesResolveEightCardsAndLaunch256KOnce(t *testing.T) {
 					t.Errorf("%s = %v, want %d", key, accepted.Variables[key], want)
 				}
 			}
-			input := m890pLaunchInput(t, spec, accepted)
+			input := m890pLaunchInput(t, spec, accepted, "0.5.13")
 			launch, err := deploy.ResolveLaunch(input)
 			if err != nil {
 				t.Fatal(err)
@@ -166,10 +171,72 @@ func TestM890PProfilesResolveEightCardsAndLaunch256KOnce(t *testing.T) {
 	}
 }
 
-func m890pLaunchInput(t *testing.T, spec inferencecatalog.InferenceSpec, resolved placement.Result) deploy.ResolveLaunchInput {
+func TestM890PSingleNodeBootstrap(t *testing.T) {
+	for _, tc := range []struct {
+		model, name, version string
+		env                  map[string]string
+	}{
+		{"qwen/qwen3.8-flash-next", m890pSpecName, "0.5.13", map[string]string{
+			"NCCL_SOCKET_IFNAME": "lo", "GLOO_SOCKET_IFNAME": "lo",
+		}},
+		{"deepseek-ai/deepseek-v4.1-flash-1214", m890p1214SpecName, "0.5.23", map[string]string{
+			"PCCL_OOB_NET_IFNAME": "lo", "PCCL_SOCKET_IFNAME": "lo", "SGLANG_JIT_DEEPGEMM_PRECOMPILE": "0",
+		}},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			_, spec := catalogSpec(t, tc.model, tc.name)
+			resolve := func(count, nodes int, memory float64) placement.Result {
+				t.Helper()
+				result, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{
+					Vendor: "ppu", Count: count, NNodes: nodes, MinMemoryGiB: memory,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			if resolve(8, 2, 126.7).Reason == "" || resolve(4, 1, 126.7).Reason == "" {
+				t.Error("loopback bootstrap requires eight cards on a single node")
+			}
+			result := resolve(8, 1, 126.7)
+			if result.Reason != "" {
+				t.Fatal(result.Reason)
+			}
+			launch, err := deploy.ResolveLaunch(m890pLaunchInput(t, spec, result, tc.version))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range tc.env {
+				if got := launch.Env[key]; got != want {
+					t.Errorf("launch %s = %q, want %q", key, got, want)
+				}
+			}
+			if tc.name != m890p1214SpecName {
+				return
+			}
+			if spec.StartTimeoutSec != 7200 || !strings.HasSuffix(spec.Image, ":hggc13.0-sglang0.5.23-r5") {
+				t.Errorf("unexpected cold-start configuration: timeout=%d, image=%q", spec.StartTimeoutSec, spec.Image)
+			}
+			if resolve(8, 1, 96).Reason == "" {
+				t.Error("accepted a 96 GiB card for the resident 1214 profile")
+			}
+			command := append(append([]string(nil), launch.Entrypoint...), launch.Argv...)
+			for flag, value := range map[string]string{
+				"--tp-size": "8", "--context-length": "1048576", "--dist-timeout": "3600", "--mem-fraction-static": "0.88",
+				"--reasoning-parser": "auto", "--tool-call-parser": "auto",
+			} {
+				if commandFlagCount(command, flag) != 1 || !containsArgumentPair(command, flag, value) {
+					t.Errorf("want exactly one %s %s in %v", flag, value, command)
+				}
+			}
+		})
+	}
+}
+
+func m890pLaunchInput(t *testing.T, spec inferencecatalog.InferenceSpec, resolved placement.Result, version string) deploy.ResolveLaunchInput {
 	t.Helper()
 	materialized, err := deploy.Materialize(deploy.MaterializeInput{
-		Engine: spec.Engine, TemplateArgs: spec.Args, EngineVersion: "0.5.13",
+		Engine: spec.Engine, TemplateArgs: spec.Args, EngineVersion: version,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -1457,6 +1457,70 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Keep the official mixed-precision checkpoint on eight M890P cards.
+- name: mxfp4-sglang-ppu-m890p-tp8-1m
+  display_name_zh_cn: PPU M890P · MXFP4/FP8 · 8 卡 · 1M 上下文
+  display_name_en: PPU M890P · MXFP4/FP8 · 8 cards · 1M context
+  scenario: balanced
+  engine: sglang
+  image: quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
+  image_sources:
+  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
+  - docker.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
+  weights:
+    quantization: fp4
+    sources:
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 71adb740d3f5f40f41592fe20bbcd31683f811da
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 8108c1f477ea07125394e8be834696f6f9b13cfe
+  weight_bytes: 510296712944
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P([^A-Za-z0-9]|$)
+  # The readiness budget includes weight loading and graph capture.
+  start_timeout_sec: 7200
+  args:
+  - --tp-size
+  - '${TP_SIZE}'
+  - --context-length
+  - '1048576'
+  - --mem-fraction-static
+  - '0.88'
+  - --dist-timeout
+  - '3600'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    PCCL_OOB_NET_IFNAME: lo
+    PCCL_SOCKET_IFNAME: lo
+    # Avoid holding up peer ranks while rank zero precompiles DeepGEMM kernels.
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+  placement:
+    language: starlark
+    resolver: |
+      # Allow for driver reservations on 128 GiB cards. Loaded weights take
+      # about 68 GiB per rank, with 12 GiB reserved for startup overhead.
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 8 M890P cards on one node")
+          if gpu.min_memory_gib < 120:
+              return reject("each M890P card requires at least 120 GiB of visible HBM")
+          return accept(gpu_memory_mib_per_device=81920,
+                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
 # Eight Ascend 910B (Atlas A2, 64 GiB HBM2e each, full HCCS interconnect)
 # running DP8 + TP1 + EP8 with DSpark speculative decoding (K=5), 1M context
 # (8.43M total KV cache tokens across 8 DP ranks), host-offloaded shared INT8
