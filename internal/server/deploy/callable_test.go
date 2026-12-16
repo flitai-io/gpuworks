@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // A callable deployment owns its command line: the catalog's Serve Adapter
@@ -114,9 +117,22 @@ func TestCallableDistributedRanksReadTheirFactsFromVariables(t *testing.T) {
 func TestCallableTemplateMustPlaceTheAPIPort(t *testing.T) {
 	params := Params{ModelPath: "/model", APIPort: 19001, AssignedGPUs: 1, TensorParallel: 1, TemplateArgs: []string{"--adapter", "funasr_adapter"}}
 	_, err := callableLaunch(t, params, ResolveLaunchInput{})
-	if err == nil || !strings.Contains(err.Error(), "${API_PORT}") {
-		t.Fatalf("ResolveLaunch() = %v, want a refusal naming ${API_PORT}", err)
+	// The refusal reaches the console as a code: the deployer reads it in
+	// the page's language, and is told the spelling that works both in the
+	// template and in a manual command (which expands only prefixed names).
+	var product *messages.ProductError
+	if !errors.As(err, &product) || product.Code() != messages.ErrorLaunchTemplateVariableMissing {
+		t.Fatalf("ResolveLaunch() = %v, want %s", err, messages.ErrorLaunchTemplateVariableMissing)
 	}
+	if engine, missing := product.Params()["engine"], product.Params()["missing"]; engine != EngineCallable || !reflect.DeepEqual(missing, []string{"${GPUWORKS_API_PORT}"}) {
+		t.Fatalf("params = %v, want engine %s and missing [${GPUWORKS_API_PORT}]", product.Params(), EngineCallable)
+	}
+	// The variable the refusal names satisfies the check from the template.
+	params.TemplateArgs = []string{"--adapter", "funasr_adapter", "--port", "${GPUWORKS_API_PORT}"}
+	if _, err := callableLaunch(t, params, ResolveLaunchInput{}); err != nil {
+		t.Fatalf("the prefixed reference was not counted: %v", err)
+	}
+	params.TemplateArgs = []string{"--adapter", "funasr_adapter"}
 	launch, err := callableLaunch(t, params, ResolveLaunchInput{ContainerOverrides: ContainerOverrides{CmdDisplay: `["--port","19001"]`}})
 	if err != nil {
 		t.Fatalf("a command override owns the command: %v", err)

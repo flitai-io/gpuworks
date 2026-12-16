@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	placementeval "gpuworks.ai/gpuworks/internal/server/placement"
 )
 
@@ -163,11 +164,13 @@ func requireTemplateVariables(engine Engine, templateFields ...[]string) error {
 	var missing []string
 	for _, name := range required {
 		if _, ok := referenced[name]; !ok {
-			missing = append(missing, "${"+name+"}")
+			missing = append(missing, variableReference(name))
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("%s template must reference %s: the engine adds no platform argument of its own", engine.Name(), strings.Join(missing, ", "))
+		return messages.NewProductError(messages.ErrorLaunchTemplateVariableMissing,
+			fmt.Sprintf("%s template must reference %s: the engine adds no platform argument of its own", engine.Name(), strings.Join(missing, ", ")),
+			map[string]any{"engine": engine.Name(), "missing": missing})
 	}
 	return nil
 }
