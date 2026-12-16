@@ -24,6 +24,8 @@
 | `fp4-vllm-nvidia-blackwell-dep8` | B200/B300 × 8 | 上游单机 DEP 命令：数据并行 8 + 专家并行，高吞吐 |
 | `fp4-deepinfer-nvidia-blackwell-ep` | B200/B300 × 4 或 8（单机） | 专家并行 = 卡数，注意力数据并行 = 卡数；自动放置时优先整机 8 卡；不需要 RDMA 网卡 |
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300，每节点 4 或 8 卡，2 节点及以上 | 专家并行跨节点；需要主机 RDMA 参数网络 |
+| `hvq-ds4-nvidia-gb10-single` | DGX Spark（GB10，128 GB 统一内存）× 1 | ds4-dfm-rs（`b9a630f0`，镜像 `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`）+ Baekpica 的 1017 hVQ GGUF：路由专家 VQ 编码、其余 Q4_K，带原生 MTP 头，113.6 GB 常驻；Engram 表从 NVMe 读取；带视觉塔，可输入图片。单路服务。权重约 317.6 GB，Hugging Face 与 ModelScope（`gpuworks/DeepSeek-V4.1-Flash-1017-hVQ-GGUF`）两个来源 |
+| `hvq-ds4-nvidia-gb10-single-relaxed` | DGX Spark（GB10）× 1 | 同上，镜像 `b9a630f0-r2`，设置 `DS41_RELAX_P=0.05`：temperature 0 时，目标模型给出概率 ≥ 5% 的草稿 token 也接受。散文快约 30%、解题快约 15%，HumanEval 低 2–4 个点（有损）；temperature > 0 的请求不受影响 |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 逻辑 die | 1017 W8A8，DP4 × TP4，150K 上下文，约 781.5 GB 权重；Engram 表放主机内存 |
 | `w4a8-vllm-ascend-910b-tp8` | 910B（A2）× 8，每卡 64 GiB | 1017 W4A8（Eco-Tech），TP8 + 专家并行，1M 上下文，64 个并发序列，不开投机解码；Engram 表放主机内存 |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | pico spark-max 无损档（输出精确），TP4；126 个会话槽：1 个 1M 上下文、125 个 64K；投机解码、copy drafts 与 `prediction` 字段；四台接在同一台 RoCE 交换机上（`--topology switch`） |
@@ -185,3 +187,20 @@ DSpark 也可以在 1M 上下文下启动，但要把 `--max-running-requests` �
 - **零缓存冷启 Prefill（4K–64K，`chunk=8192`）**：单路 4K / 8K / 16K / 32K / 64K 达 **2,295 / 2,631 / 2,779 / 2,845 / 2,782 tok/s**（相对 `chunk=4096` 提速 **+31%–+37%**，68K 首字耗时从 32.82 s 降至 **24.60 s**）；DP8 并发预填充 8K×8 达 **15,432 tok/s**（+19.9%）、16K×8 达 **17,264 tok/s**（+23.6%，零错误）；
 - DSPARK 平均接受长度 **4.25–5.05 tokens/step**；NIAH 4K–30K 冷启动 **5/5 一字不差**（`r3` + `chunk=8192` 复测数学 3/3 + 16K NIAH 全过），30K 同 rank 多轮热复用命中 **99.6%**（端到端耗时从 15,038 ms 降至 **643 ms**，提速 **23.4 倍**）；可执行 Python 代码测试 **3/3**、思考模式（`chat_template_kwargs.thinking=true`）与单/并行工具调用全部通过；
 - **容器运行时建议**：该权重体量（458.8 GiB + 189.1 GiB Engram 主机卸载）在 8 rank 并发加载分片时会放大无特权 `runveil`（PRoot ptrace）的系统调用开销，生产环境推荐使用标准 Docker 或 containerd 运行时（冷启动就绪约 8.5 分钟）。
+
+## DGX Spark 单机实测（2026-12-16）
+
+一台 DGX Spark（GB10，128 GB 统一内存，本地 NVMe），两个档位都从 GPUWorks 模板部署，temperature 0、单路。有损档位测了两轮：
+
+| 项目 | `hvq-ds4-nvidia-gb10-single` | `hvq-ds4-nvidia-gb10-single-relaxed` |
+| --- | ---: | ---: |
+| decode：2K 散文 / 中文对话 / 512 token 代码 | 30.6 / 35.8 / 53.3 tok/s | 40.4 / 40.6 / 60.7 tok/s |
+| decode：1024 token 长代码 | 54.0 tok/s | 55.8–57.8 tok/s |
+| GSM8K 前 200 题：准确率 / 解题输出速度 | 97.5% / 46 tok/s | 97.0% / 53 tok/s |
+| HumanEval 164 题 | 95.7% | 92.1–93.3% |
+| 平台评测：随机 1K / 4K 输入首 token、逐 token 耗时 | 1.36 s、29.6 ms / 2.70 s、31.9 ms | — |
+
+- 加载约 3 分钟，常驻 105.75 GiB。
+- 长代码这类可预测的输出，默认档位的草稿每轮已经接受约 4.65/5 个 token，有损档位提升有限；散文、中文对话和解题提升明显。
+- 首次部署会把 40 个 GGUF 分片拼成一个文件放进状态目录并核对 sha256，之后的启动直接用。
+- ds4-dfm-rs 启动前按空闲内存估算能否装下。出租方把 `vm.min_free_kbytes` 调到 1 GiB、`vm.watermark_scale_factor` 调到 200 的机器会少约 9 GB 可用内存，引擎会拒绝启动（`quote_overflow`），改回内核默认值（67584 / 10）即可。
