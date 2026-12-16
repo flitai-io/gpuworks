@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
@@ -433,7 +435,8 @@ func TestPDLockedChangeAcceptsOnlyAliasesOfTheStoredMode(t *testing.T) {
 	}
 }
 
-func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
+func nvlinkPDAPIFixture(t *testing.T) (*apiHandlers, uint, *store.Store, uint) {
+	t.Helper()
 	h, modelID, st := pdAPIFixture(t)
 	n, err := st.NodeByUUID("pd-a")
 	if err != nil {
@@ -450,6 +453,36 @@ func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 	if err := st.DB().Model(n).Updates(map[string]any{"runtime_driver": "docker", "topo_json": `{"NVLinkCliques":[[0,1]]}`}).Error; err != nil {
 		t.Fatal(err)
 	}
+	return h, modelID, st, n.ID
+}
+
+func TestNVLinkCreationPinsUnspecifiedRoleCards(t *testing.T) {
+	h, modelID, st, _ := nvlinkPDAPIFixture(t)
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"name":"unpinned","model_id":%d,"engine":"sglang","image":"gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2","placement":{"pd":{"mode":"sglang-nvidia-mooncake-nvlink","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a"}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-a"}]}}}}}`, modelID)
+	rec := httptest.NewRecorder()
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	}
+	var created dto.Deployment
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.GetDeployment(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pd, err := planning.PDOf(dep.Placement)
+	if err != nil || pd == nil || !slices.Equal(pd.NVLinkIndexes(), []int{0, 1}) {
+		t.Fatalf("expected both roles pinned to distinct cards: %s, %v", dep.Placement, err)
+	}
+}
+
+func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
+	h, modelID, st, nodeID := nvlinkPDAPIFixture(t)
 	const placement = `{"mode":"sglang-nvidia-mooncake-nvlink","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[1]}]}}}`
 	body := fmt.Sprintf(`{"name":"nvlink","model_id":%d,"engine":"sglang","image":"gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2","placement":{"pd":%s}}`, modelID, placement)
 	claims := auth.Claims{UserID: 2, Username: "member", Role: "user", TenantID: uint(store.DefaultTenantID)}
@@ -536,7 +569,7 @@ func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 	if status != http.StatusBadRequest || !strings.Contains(out, messages.ErrorPDNVLinkExclusive) {
 		t.Fatalf("sleepable edit: %d %s", status, out)
 	}
-	worker := store.Instance{UUID: "nvlink-await-cleanup", DeploymentID: id, NodeID: n.ID, TenantID: store.DefaultTenantID, State: "failed", NVLinkGrantActive: true}
+	worker := store.Instance{UUID: "nvlink-await-cleanup", DeploymentID: id, NodeID: nodeID, TenantID: store.DefaultTenantID, State: "failed", NVLinkGrantActive: true}
 	if err := st.DB().Create(&worker).Error; err != nil {
 		t.Fatal(err)
 	}
