@@ -354,12 +354,17 @@ func (c *Controller) prepareUnits(dep *store.Deployment, pd *planning.PDPlacemen
 // reports whether rows on online nodes are still being removed.
 func (c *Controller) settleRetiring(ctx context.Context, dep *store.Deployment, insts []store.Instance) (bool, error) {
 	var retiring []string
+	waiting := false
 	for _, inst := range insts {
 		switch inst.State {
 		case proto.InstStopped:
-			if _, err := c.finalizeInstanceRemoval(ctx, inst, true); err != nil {
+			done, err := c.finalizeInstanceRemoval(ctx, inst, true)
+			if err != nil {
 				c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 				return false, err
+			}
+			if !done {
+				waiting = true
 			}
 		case proto.InstRemoving, proto.InstPendingRemoval:
 			node, err := c.store.NodeByID(inst.NodeID)
@@ -376,14 +381,14 @@ func (c *Controller) settleRetiring(ctx context.Context, dep *store.Deployment, 
 			retiring = append(retiring, inst.UUID)
 		}
 	}
-	if len(retiring) == 0 {
+	if !waiting && len(retiring) == 0 {
 		return false, nil
 	}
 	c.q.addAfter(depKey(dep.ID), c.retryBackoff)
-	if err := c.pushRemoveOnline(insts, retiring); err != nil {
-		return true, err
+	if len(retiring) == 0 {
+		return true, nil
 	}
-	return true, nil
+	return true, c.pushRemoveOnline(insts, retiring)
 }
 
 // retire marks instances removing and asks their nodes to stop them;
