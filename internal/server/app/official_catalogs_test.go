@@ -214,6 +214,16 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 		t.Fatalf("missing field profile %s/%s", modelID, name)
 		return store.InferenceSpecRow{}
 	}
+	const deepseek = "baidu-aicapx/deepseek-v4.1-flash-1017-w4a8-int4-dynamic"
+	const dsSpec = "w4a8-sglang-kunlun-oam-tp8-dspark-512k"
+	ds := read(deepseek, dsSpec)
+	if ds.Image != "gpuworks-local/p800-dsv41:sglang-v0.5.22-web1216" {
+		t.Fatalf("unexpected DeepSeek image %q", ds.Image)
+	}
+	ds.Image = "example.test/site:dspark"
+	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: deepseek, Specs: []store.InferenceSpecRow{ds}}}, true); err != nil {
+		t.Fatal(err)
+	}
 	for id, names := range profiles {
 		for _, name := range names {
 			read(id, name)
@@ -263,6 +273,9 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 		t.Fatalf("site profile changed: id=%d image=%q", got.ID, got.Image)
 	}
 	read(id, two)
+	if got := read(deepseek, dsSpec); got.ID != ds.ID || got.Image != ds.Image || got.PackageDigest != ds.PackageDigest {
+		t.Fatalf("site DeepSeek profile changed: id=%d image=%q digest=%q", got.ID, got.Image, got.PackageDigest)
+	}
 	for name, want := range siteFlash {
 		if got := read(flash, name); got.ID != want.ID || got.Image != want.Image || got.PackageDigest != want.PackageDigest {
 			t.Fatalf("site Flash-Next profile %s changed: id=%d image=%q digest=%q", name, got.ID, got.Image, got.PackageDigest)
