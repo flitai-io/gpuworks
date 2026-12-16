@@ -433,3 +433,23 @@ func TestNodeWorkWatchRunAnnouncesAndStops(t *testing.T) {
 		t.Fatal("Run did not return when its context ended")
 	}
 }
+
+func TestNodeWorkIncludesUnconfirmedNVLinkGrantsOnlyOnTheirNode(t *testing.T) {
+	s := newTestStore(t)
+	held := newHoldNode(t, s, "grant-held").row()
+	idle := newHoldNode(t, s, "grant-idle").row()
+	for _, state := range []string{proto.InstStopped, proto.InstFailed} {
+		workInstance(t, s, held.ID, state, state, "")
+	}
+	if err := s.DB().Model(&Instance{}).Where("node_id = ?", held.ID).Update("nvlink_grant_active", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	fleet, err := s.NodeFleetWork(t.Context(), nil)
+	if err != nil || len(fleet) != 2 || fleet[0].ActiveInstances != 2 || fleet[1].Working() {
+		t.Fatalf("fleet counts with pending cleanup: %+v, %v", fleet, err)
+	}
+	busy, err := s.busyNodes(t.Context(), nil)
+	if err != nil || !busy[held.ID] || busy[idle.ID] {
+		t.Fatalf("busy nodes with pending cleanup: %v, %v", busy, err)
+	}
+}
