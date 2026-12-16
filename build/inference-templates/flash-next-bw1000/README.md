@@ -1,6 +1,7 @@
 # Qwen3.8-Flash-Next 海光 BW1000 运行时补丁
 
-此配方为 `qwen/qwen3.8-flash-next` 的 `w4a8-sglang-hygon-bw1000-tp4-ep4` 生成
+此配方为 `qwen/qwen3.8-flash-next` 的 `w4a8-sglang-hygon-bw1000-tp4-ep4` 和
+`int8-sglang-hygon-bw1000-tp4` 生成同一份补丁包
 `internal/server/inferencecatalog/seed/catalog/models/qwen/qwen3.8-flash-next/assets/qwen38-bw1000-patch.tar.gz`。
 
 ## 构建与检查
@@ -14,7 +15,8 @@ python3 -B -m unittest discover -s build/inference-templates/flash-next-bw1000 -
 ```
 
 重建后将打印的字节数和 SHA-256 写回对应 spec 的 `assets`。模板在启动时将补丁解压到
-`/opt/gpuworks/qwen38-bw1000-patch`，执行 `python3 /opt/gpuworks/qwen38-bw1000-patch/apply_patch.py --w4a8-moe`。
+`/opt/gpuworks/qwen38-bw1000-patch`。W8A8 执行 `python3 /opt/gpuworks/qwen38-bw1000-patch/apply_patch.py`，
+应用 HC Mix 和 QSA 两项补丁。W4A8 在同一命令后加 `--w4a8-moe`，额外启用专家路由对齐优化。
 安装器先检查 SGLang 构建版本和所有源码锚点，再更新当前实例的 Python 文件。重复启动不会重复插入代码。
 它不会写入原始镜像或模型目录。回退时同时去掉该 spec 的资产和预启动命令，用原镜像新建实例。
 

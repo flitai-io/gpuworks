@@ -857,6 +857,93 @@ specs:
     sha256: 3c8d93fb4c53b307dcc05c00ede55fcc4bc94b76284a6e08f77ce9d660f39750
     size_bytes: 3366
     unpack_to: /opt/gpuworks/qwen38-bw1000-patch
+- name: int8-sglang-hygon-bw1000-tp4
+  display_name_zh_cn: 海光 BW1000 · W8A8 · 4 卡（TP4）
+  display_name_en: Hygon BW1000 · W8A8 · 4 GPUs (TP4)
+  scenario: balanced
+  engine: sglang
+  image: harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: hygon/Qwen3.8-Flash-Next-Channel-INT8-w8a8
+        revision: 3842a8c9b11a56cacc4ab7522176e91b8b5a371e
+  weight_bytes: 183334988216
+  gpus:
+    vendor: hygon
+    name: (?i)^(?:Hygon[ _-]+)?BW(?:[ _-]?1000)?$
+  args:
+  - --trust-remote-code
+  - --moe-runner-backend
+  - aiter
+  - --dtype
+  - bfloat16
+  - --context-length
+  - '1000000'
+  - --max-running-requests
+  - '8'
+  - --cuda-graph-max-bs-decode
+  - '8'
+  - --mem-fraction-static
+  - '0.88'
+  - --chunked-prefill-size
+  - '8192'
+  - --page-size
+  - '64'
+  - --mamba-radix-cache-strategy
+  - extra_buffer
+  - --kv-cache-dtype
+  - fp8_e5m2
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - qwen3_coder
+  - --watchdog-timeout
+  - '1200'
+  - --no-ple-offload-embedding
+  - --enable-metrics
+  - --cuda-graph-backend-decode
+  - full
+  - --cuda-graph-backend-prefill
+  - disabled
+  - --prefill-decode-interval
+  - '220'
+  - --max-mamba-cache-size
+  - '64'
+  - --enable-cache-report
+  - --json-model-override-args
+  - '{"text_config":{"rope_parameters":{"mrope_interleaved":true,"mrope_section":[11,11,10],"rope_type":"yarn","rope_theta":10000000,"partial_rotary_factor":0.25,"factor":4.0,"original_max_position_embeddings":262144}}}'
+  env:
+    SGLANG_USE_MODELSCOPE: '1'
+    SGLANG_USE_LIGHTOP: '1'
+    SGLANG_USE_FUSED_TOPK_SOFTMAX: '1'
+    SGLANG_USE_CAUSAL_CONV1D: '1'
+    SGLANG_USE_AITER_LINEAR_ATTN: '1'
+    SGLANG_USE_AITER_AR: '1'
+    W8A8_SUPPORT_METHODS: '3'
+    SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN: '1'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 4:
+              return reject("the BW1000 W8A8 recipe requires four GPUs on one node")
+          if gpu.min_memory_gib < 63:
+              return reject("the BW1000 W8A8 recipe requires the 64 GiB card")
+          return {"GPU_COUNT": 4, "TP_SIZE": 4, "SP_DEGREE": 1}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+  assets:
+  - file: assets/qwen38-bw1000-patch.tar.gz
+    sha256: 3c8d93fb4c53b307dcc05c00ede55fcc4bc94b76284a6e08f77ce9d660f39750
+    size_bytes: 3366
+    unpack_to: /opt/gpuworks/qwen38-bw1000-patch
+  pre_start_script: python3 /opt/gpuworks/qwen38-bw1000-patch/apply_patch.py
 readme_zh_cn: README.zh-CN.md
 readme_en: README.en.md
 - name: bf16-vllm-hygon-k100ai-tp8
