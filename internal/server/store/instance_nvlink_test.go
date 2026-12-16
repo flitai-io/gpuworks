@@ -130,6 +130,20 @@ func TestNVLinkGroupReservationLifecycle(t *testing.T) {
 		t.Fatalf("same-tenant conflict lost its deployment: %v", conflict)
 	}
 	create("outside", two.ID, 2, nil, true)
+	for _, tc := range []struct {
+		name string
+		card string
+		code string
+	}{
+		{"p", ids[2], messages.ErrorPDNVLinkRebindRefused},
+		{"outside", ids[1], messages.ErrorPDNVLinkOtherTenant},
+	} {
+		err := s.UpdateInstanceStatusFromNode(node.ID, proto.InstanceStatus{UUID: tc.name, State: proto.InstRunning, GPUIdents: []string{tc.card}})
+		var refusal *messages.ProductError
+		if !errors.As(err, &refusal) || refusal.Code() != tc.code {
+			t.Fatalf("rebind %s: got %v, want %s", tc.name, err, tc.code)
+		}
+	}
 	create("d", one.ID, 1, group, true)
 	if err := s.SetInstanceFailed("p", proto.RuntimeFailure{Code: proto.ErrorContainerExited}, "test"); err != nil {
 		t.Fatal(err)
