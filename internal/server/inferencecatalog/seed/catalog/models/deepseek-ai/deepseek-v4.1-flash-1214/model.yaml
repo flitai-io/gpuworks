@@ -1489,6 +1489,7 @@ specs:
   - '1048576'
   - --mem-fraction-static
   - '0.88'
+  # Proposed initialization budget, separate from the observed 2 h readiness setting.
   - --dist-timeout
   - '3600'
   - --reasoning-parser
@@ -1505,8 +1506,9 @@ specs:
   placement:
     language: starlark
     resolver: |
-      # Allow for driver reservations on 128 GiB cards. Loaded weights take
-      # about 68 GiB per rank, with 12 GiB reserved for startup overhead.
+      # One TP8 run reported 67.6 GiB total use per card out of 126.7 GiB visible.
+      # Estimate 80 GiB per card for startup. The 120 GiB capacity floor allows
+      # for driver reservations on 128 GiB cards. Neither limit was measured.
       def resolve(gpu):
           if gpu.count != 8 or gpu.nnodes != 1:
               return reject("this recipe requires exactly 8 M890P cards on one node")
