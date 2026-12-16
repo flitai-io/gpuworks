@@ -505,8 +505,8 @@ func TestMigrationEligibilityFlagsMatchingExceptionsAndLeavesUnrelatedOnesValid(
 	}
 
 	synthetic := runnerMatrixTier{
-		Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0",
-		Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: true, ReleaseTag: "cann9.2-910b-vllm0.32.0-r1",
+		Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.34.0",
+		Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: true, ReleaseTag: "cann9.2-910b-vllm0.34.0-r1",
 	}
 	single := upstreamImageManifest{Entries: []upstreamImageException{ascend}}
 	flagged := migrateFlaggedExceptions(t, single, []runnerMatrixTier{synthetic})

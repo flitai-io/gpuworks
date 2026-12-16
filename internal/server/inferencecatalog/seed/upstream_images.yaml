@@ -50,8 +50,8 @@ entries:
   platforms:
   - linux/amd64
   - linux/arm64
-  migrate_when: cann9.2-910b-vllm0.32.0
-  note: vLLM-Ascend 910B build (original upstream tag not recorded in the catalog) used by the day-0 DeepSeek-V4.1-Flash-1017 and GLM-5.3-Flash recipes; the matrix has no stable 0.32.0 910B tier and the 0.30.0 tier predates their model support; no registry re-resolution was performed for this repair.
+  migrate_when: cann9.2-910b-vllm0.34.0
+  note: vLLM-Ascend 910B build (original upstream tag not recorded in the catalog) used by the day-0 DeepSeek-V4.1-Flash-1017 and GLM-5.3-Flash recipes; the matrix 0.34.0rc1 tier is manual-only for CANN 9.3/new-driver fleets, so migration waits for stable 0.34.0; no registry re-resolution was performed for this repair.
 - image: quay.io/ascend/vllm-ascend@sha256:2cbb274af050cb5be7db7318e1c461fe22ec0643c54f1ed32aa7266513a7d421
   publisher: engine
   models:
@@ -89,8 +89,8 @@ entries:
   platforms:
   - linux/amd64
   - linux/arm64
-  migrate_when: cann9.2-910b-vllm0.32.0
-  note: vLLM-Ascend v0.32.0rc1-openeuler build for Qwen3.8-Flash-Next on 910B; the matrix 0.32.0rc1 tier is not a stable release, so migration waits for stable 0.32.0; no registry re-resolution was performed for this repair.
+  migrate_when: cann9.2-910b-vllm0.34.0
+  note: vLLM-Ascend v0.32.0rc1-openeuler build for Qwen3.8-Flash-Next on 910B; the matrix 0.34.0rc1 tier is manual-only for CANN 9.3/new-driver fleets, so migration waits for stable 0.34.0; no registry re-resolution was performed for this repair.
 - image: quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
   publisher: engine
   models:
@@ -102,8 +102,28 @@ entries:
   platforms:
   - linux/amd64
   - linux/arm64
-  migrate_when: cann9.2-910b-vllm0.32.0
-  note: vLLM-Ascend 0-day multi-architecture Qwen4-35B-A3B A2 (910B) image (original upstream tag not recorded in the catalog), measured on 910B2C and 910B4; no stable 0.32.0 910B tier exists; no registry re-resolution was performed for this repair.
+  migrate_when: cann9.2-910b-vllm0.34.0
+  note: vLLM-Ascend 0-day multi-architecture Qwen4-35B-A3B A2 (910B) image (original upstream tag not recorded in the catalog), measured on 910B2C and 910B4; the matrix 0.34.0rc1 tier is manual-only for CANN 9.3/new-driver fleets, so migration waits for stable 0.34.0; no registry re-resolution was performed for this repair.
+- image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1@sha256:c152a364848383beb297702d9a47fb01849f5f20abaa407372ad9e3ce6d4d39b
+  publisher: vendor
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/fp8-sglang-ppu-m890p
+  platforms:
+  - linux/amd64
+  migrate_when: unknown
+  note: Vendor Qwen4 model-first SGLang PPU2.2.1 build for M890P; the official hggc13.0-sglang0.5.23-r1 runner lacks Qwen4 support and no equivalent official runner exists yet, so a migration threshold cannot be stated; no registry re-resolution was performed for this repair.
+- image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/vllm:sail-qwen4-35b-a3b@sha256:cd8a4432dc1b6f9eeb6457d5de61c76281c3619568c4f9c9cee0b26da999a335
+  publisher: vendor
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/fp8-vllm-ppu-m890p
+  platforms:
+  - linux/amd64
+  migrate_when: unknown
+  note: Vendor Qwen4 model-first vLLM SAIL build for M890P; the official hggc13.0-sglang0.5.23-r1 runner lacks Qwen4 support and no equivalent official runner exists yet, so a migration threshold cannot be stated; no registry re-resolution was performed for this repair.
 - image: quay.io/ascend/vllm-ascend@sha256:e7c67329d7a7390dd472437020531a4ef289daa4f7374d11042364f80ab596b7
   publisher: engine
   models:
