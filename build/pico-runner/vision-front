@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Start the rank-zero Pico encoder before its HTTP frontend."""
+
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+
+PICO = Path(__file__).resolve().parent
+PREFLIGHT_TIMEOUT = 300
+
+
+def relay_encoder(stream, address, ready):
+    # The pinned encoder reports this after VISION_PRELOAD and a successful bind.
+    # A TCP probe could reach a different service if this port is already in use.
+    with stream:
+        for line in stream:
+            print("[vision]", line.rstrip(), file=sys.stderr, flush=True)
+            if line.rstrip().endswith(f" listening on {address}"):
+                ready.set()
+
+
+def stop_children(children):
+    deadline = time.monotonic() + 4
+    for child in reversed(children):
+        if child.poll() is None:
+            child.terminate()
+    for child in reversed(children):
+        try:
+            child.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+def run(front_args):
+    if any(arg.split("=", 1)[0] == "--vision-addr" for arg in front_args):
+        raise ValueError("this profile sets --vision-addr from its own encoder")
+    model = Path(os.environ["PICO_VISION_MODEL_DIR"])
+    if not (model / "model.safetensors.index.json").is_file():
+        raise ValueError(f"missing DeepSeek 1017 vision weights at {model}")
+    port = int(os.environ.get("PICO_VISION_PORT", "18950"))
+    if not 1 <= port <= 65535:
+        raise ValueError("PICO_VISION_PORT must be between 1 and 65535")
+    address = f"127.0.0.1:{port}"
+    vision = PICO / "vision"
+    python_path = os.pathsep.join(filter(None, [str(vision / "site-packages"), os.environ.get("PYTHONPATH")]))
+    env = {**os.environ, "PYTHONPATH": python_path, "PYTHONDONTWRITEBYTECODE": "1",
+           "VISION_PRELOAD": "1", "PYTHONUNBUFFERED": "1"}
+    stopping = threading.Event()
+    ready = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stopping.set())
+
+    children = []
+    try:
+        encoder = subprocess.Popen(
+            [sys.executable, str(vision / "vision_encoder.py"), "--model", str(model),
+             "--host", "127.0.0.1", "--port", str(port)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, errors="replace", bufsize=1,
+        )
+        children.append(encoder)
+        threading.Thread(target=relay_encoder, args=(encoder.stdout, address, ready), daemon=True).start()
+        deadline = time.monotonic() + PREFLIGHT_TIMEOUT
+        front = None
+        while not stopping.is_set():
+            if encoder.poll() is not None:
+                raise RuntimeError(f"vision encoder exited with status {encoder.returncode}")
+            if front is None:
+                if ready.is_set():
+                    front = subprocess.Popen([str(PICO / "dsfront"), *front_args, "--vision-addr", address])
+                    children.append(front)
+                elif time.monotonic() >= deadline:
+                    raise RuntimeError(f"vision encoder was not ready within {PREFLIGHT_TIMEOUT}s")
+            elif front.poll() is not None:
+                raise RuntimeError(f"dsfront exited with status {front.returncode}")
+            stopping.wait(0.1)
+    finally:
+        stop_children(children)
+
+
+if __name__ == "__main__":
+    try:
+        run(sys.argv[1:])
+    except (KeyError, OSError, RuntimeError, ValueError) as error:
+        sys.exit(f"pico vision front: {error}")

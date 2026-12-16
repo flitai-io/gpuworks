@@ -1,0 +1,54 @@
+--- a/main.go
++++ b/main.go
+@@ -16,6 +16,8 @@
+ 	"strings"
+ 	"syscall"
+ 	"time"
++
++	"picolaunch/childargs"
+ )
+ 
+ func itoa(i int) string { return strconv.Itoa(i) }
+@@ -40,6 +42,8 @@
+ 	StopTimeout time.Duration
+ 	MetricsPort int // >0 on rank 0: serve engine metrics on 127.0.0.1:<port>/metrics
+ 	Extra       []string
++
++	childArgs childargs.Options
+ }
+ 
+ func main() {
+@@ -157,7 +161,7 @@
+ 		sock:   sock,
+ 	}
+ 	if cfg.Rank == 0 {
+-		sup.front = &spec{"front", cfg.FrontBin, frontArgs}
++		sup.front = &spec{"front", cfg.FrontBin, cfg.childArgs.Front(frontArgs)}
+ 	}
+ 	if exporting {
+ 		// Metrics are a convenience: a port that cannot be bound is reported and
+@@ -226,7 +230,6 @@
+ 			break
+ 		}
+ 	}
+-	cfg.Extra = extra
+ 	for i := 0; i < len(args); i++ {
+ 		name, v, hasV := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
+ 		var err error
+@@ -279,6 +282,8 @@
+ 			cfg.EngineBin = v
+ 		case "front-bin":
+ 			cfg.FrontBin = v
++		case "dsfront-option", "engine-option":
++			err = cfg.childArgs.Set(name, v)
+ 		case "stop-timeout":
+ 			cfg.StopTimeout, err = time.ParseDuration(v)
+ 		default:
+@@ -288,6 +293,7 @@
+ 			return cfg, fmt.Errorf("--%s %q: %v", name, v, err)
+ 		}
+ 	}
++	cfg.Extra = cfg.childArgs.Engine(extra)
+ 	switch cfg.Topology {
+ 	case topoSwitch:
+ 		if ringFlag {
