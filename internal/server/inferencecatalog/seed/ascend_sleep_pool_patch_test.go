@@ -285,6 +285,21 @@ func TestFlashNextSpecShipsSleepPoolPatch(t *testing.T) {
 			continue
 		}
 		for _, spec := range model.Specs {
+			// The Hygon image carries a separate, explicitly scoped runtime asset.
+			if spec.Name == "w4a8-sglang-hygon-bw1000-tp4-ep4" {
+				const asset = "assets/qwen38-bw1000-patch.tar.gz"
+				const target = "/opt/gpuworks/qwen38-bw1000-patch"
+				patch, err := fs.ReadFile(embeddedCatalog, sleepPoolModelDir+"/"+asset)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(spec.Assets) != 1 || spec.Assets[0].File != asset || spec.Assets[0].UnpackTo != target ||
+					spec.Assets[0].SHA256 != fmt.Sprintf("%x", sha256.Sum256(patch)) || spec.Assets[0].SizeBytes != int64(len(patch)) ||
+					spec.PreStartScript != "python3 "+target+"/apply_patch.py --w4a8-moe" {
+					t.Errorf("unexpected BW1000 patch in %s", spec.Name)
+				}
+				continue
+			}
 			if spec.Name != sleepPoolSpecName {
 				if len(spec.Assets) != 0 || spec.PreStartScript != "" {
 					t.Errorf("spec %s carries assets=%+v pre_start_script=%q; the sleep-pool patch is pinned to the A3 image only",
