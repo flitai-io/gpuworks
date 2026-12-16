@@ -60,3 +60,17 @@ func TestNVLinkReconcileNegotiatesAndReservesBothRoles(t *testing.T) {
 		t.Fatal("reconcile created excess workers")
 	}
 }
+
+func TestStoppedNVLinkRankWaitsForCleanupBeforeReplacement(t *testing.T) {
+	f := nvlinkFixture(t)
+	f.ctrl = New(f.st, &peersCapsHub{distributedTestHub: f.hub, caps: map[string][]string{f.nodes["n1"].UUID: {proto.CapNVLinkGroup}}}, nil)
+	insts := f.reconcile(t)
+	if len(insts) != 2 || !insts[0].NVLinkGrantActive {
+		t.Fatalf("expected both ranks to hold an NVLink grant, got %d ranks", len(insts))
+	}
+	insts[0].State = proto.InstStopped
+	waiting, err := f.ctrl.settleRetiring(t.Context(), f.dep, insts)
+	if err != nil || !waiting {
+		t.Fatalf("replacement must wait for agent cleanup: waiting=%t err=%v", waiting, err)
+	}
+}
