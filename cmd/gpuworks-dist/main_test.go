@@ -193,6 +193,35 @@ func serveTree(t *testing.T, root string) *httptest.Server {
 	return server
 }
 
+func TestVerifyRejectsMissingOrCorruptSchema9Catalog(t *testing.T) {
+	in := realInput(t, distDir(t, "gpuworks-abc123-linux-amd64.tar.gz", "gpuworks-abc123-linux-arm64.tar.gz"))
+	index, err := assemble(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := serveTree(t, in.OutDir)
+	path := index.ImageCatalogV9.Path
+	target := filepath.Join(in.OutDir, filepath.FromSlash(path))
+	data := readTree(t, in.OutDir, path)
+	input := verifyInput{Channel: "nightly", Sources: []string{server.URL}, Keys: distribution.Keys{"test": testPublic}}
+	var out bytes.Buffer
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(t.Context(), input, &out); err == nil || !strings.Contains(out.String(), path) {
+		t.Fatalf("missing catalog: %v\n%s", err, out.String())
+	}
+	data[0] ^= 0xff
+	if err := os.WriteFile(target, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	input.Full = true
+	if err := verify(t.Context(), input, &out); err == nil || !strings.Contains(out.String(), path) {
+		t.Fatalf("same-size corruption: %v\n%s", err, out.String())
+	}
+}
+
 func TestVerifyReadsTheTreeBackFromEachSource(t *testing.T) {
 	in := realInput(t, distDir(t, "gpuworks-abc123-linux-amd64.tar.gz", "gpuworks-abc123-linux-arm64.tar.gz"))
 	if _, err := assemble(in); err != nil {
