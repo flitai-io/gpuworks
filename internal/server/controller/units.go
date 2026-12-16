@@ -346,15 +346,11 @@ func (c *Controller) prepareUnits(dep *store.Deployment, pd *planning.PDPlacemen
 	return out, true, nil
 }
 
-// settleRetiring finishes what earlier passes retired: a row the agent
-// confirmed stopped is deleted, and a row still being removed is pushed
-// again and waited for, so a unit is never rebuilt while its previous
-// generation still holds GPUs. A row on an offline node keeps waiting for
-// its node without holding the deployment up: the replica it leaves has
-// already been moved (or will be), and when the node reconnects the removal
-// is pushed and confirmed like any other - an agent restarted meanwhile no
-// longer knows the container, and orphan cleanup is off by default. It
-// reports whether rows on online nodes are still being removed.
+// settleRetiring waits for unfinished cleanup, including stopped ranks
+// whose NVLink grant still holds the group. Ordinary removals on offline
+// nodes resume on reconnect without holding up the replacement replica.
+// Push those removals again because a restarted agent may have lost track
+// of the container and orphan cleanup is off by default.
 func (c *Controller) settleRetiring(ctx context.Context, dep *store.Deployment, insts []store.Instance) (bool, error) {
 	var retiring []string
 	waiting := false
@@ -366,9 +362,7 @@ func (c *Controller) settleRetiring(ctx context.Context, dep *store.Deployment, 
 				c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 				return false, err
 			}
-			if !done {
-				waiting = true
-			}
+			waiting = waiting || !done
 		case proto.InstRemoving, proto.InstPendingRemoval:
 			node, err := c.store.NodeByID(inst.NodeID)
 			if err != nil {
@@ -388,9 +382,6 @@ func (c *Controller) settleRetiring(ctx context.Context, dep *store.Deployment, 
 		return false, nil
 	}
 	c.q.addAfter(depKey(dep.ID), c.retryBackoff)
-	if len(retiring) == 0 {
-		return true, nil
-	}
 	return true, c.pushRemoveOnline(insts, retiring)
 }
 
