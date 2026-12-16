@@ -29,10 +29,10 @@ func ValidateImageMooncake(image string, capabilities ImageCapabilities, pd *PDL
 		return nil
 	}
 	mode, ok := pdmode.Lookup(pd.Mode)
-	if !ok || !mode.RequiresMooncake {
+	if !ok {
 		return nil
 	}
-	if supported := capabilities.MooncakeSupported; supported != nil && !*supported {
+	if supported := capabilities.MooncakeSupported; mode.RequiresMooncake && supported != nil && !*supported {
 		return messages.NewProductError(messages.ErrorPDMooncakeImageUnsupported,
 			"the selected image lacks the Mooncake transfer engine required by this PD mode. Choose a Mooncake image or disable PD disaggregation",
 			map[string]any{"image": image, "mode": pd.Mode})
