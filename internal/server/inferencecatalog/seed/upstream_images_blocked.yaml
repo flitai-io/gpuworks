@@ -22,6 +22,12 @@ entries:
   - qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2
   - qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2-tp2-1m
   reason: vendor tag without a digest and without a verified public copy; unresolved legacy reference.
+- image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/vllm:sail-qwen4-35b-a3b@sha256:cd8a4432dc1b6f9eeb6457d5de61c76281c3619568c4f9c9cee0b26da999a335
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/fp8-vllm-ppu-m890p
+  reason: same-engine eligibility is unresolved; the matrix hggc13.0-vllm0.34.0 tier has no recorded evidence that it supports the Qwen4 A3B FP8/MTP profile or that vLLM 0.34.0 is the first supporting release, so no migration threshold can be stated.
 - image: eugr/spark-vllm-b12x:latest
   models:
   - deepseek-ai/deepseek-v4-flash

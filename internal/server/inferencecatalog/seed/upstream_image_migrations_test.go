@@ -524,14 +524,51 @@ func TestMigrationEligibilityFlagsMatchingExceptionsAndLeavesUnrelatedOnesValid(
 		t.Fatalf("full manifest eligibility check missed the Ascend Qwen4 exception: %+v", all)
 	}
 
-	unrelated := []runnerMatrixTier{
-		{Backend: "cann", Framework: "9.2", Model: "a3", Engine: "vllm", EngineVer: "0.32.0", Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: true, ReleaseTag: "cann9.2-a3-vllm0.32.0-r1"},
-		{Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0rc1", Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: true, ReleaseTag: "cann9.2-910b-vllm0.32.0rc1-r1"},
-		{Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0", Platforms: []string{"linux/amd64"}, Catalog: true, ReleaseTag: "cann9.2-910b-vllm0.32.0-r1"},
-		{Backend: "cann", Framework: "9.2", Model: "910b", Engine: "vllm", EngineVer: "0.32.0", Platforms: []string{"linux/amd64", "linux/arm64"}, Catalog: false, ReleaseTag: "cann9.2-910b-vllm0.32.0-r1"},
+	unrelated := []struct {
+		name    string
+		mutate  func(*runnerMatrixTier)
+		restore func(*runnerMatrixTier)
+	}{
+		{
+			name:    "different-model",
+			mutate:  func(tier *runnerMatrixTier) { tier.Model = "a3"; tier.ReleaseTag = "cann9.2-a3-vllm0.34.0-r1" },
+			restore: func(tier *runnerMatrixTier) { tier.Model = synthetic.Model; tier.ReleaseTag = synthetic.ReleaseTag },
+		},
+		{
+			name: "release-candidate",
+			mutate: func(tier *runnerMatrixTier) {
+				tier.EngineVer = "0.34.0rc1"
+				tier.ReleaseTag = "cann9.2-910b-vllm0.34.0rc1-r1"
+			},
+			restore: func(tier *runnerMatrixTier) {
+				tier.EngineVer = synthetic.EngineVer
+				tier.ReleaseTag = synthetic.ReleaseTag
+			},
+		},
+		{
+			name:    "incomplete-platforms",
+			mutate:  func(tier *runnerMatrixTier) { tier.Platforms = []string{"linux/amd64"} },
+			restore: func(tier *runnerMatrixTier) { tier.Platforms = append([]string(nil), synthetic.Platforms...) },
+		},
+		{
+			name:    "outside-catalog",
+			mutate:  func(tier *runnerMatrixTier) { tier.Catalog = false },
+			restore: func(tier *runnerMatrixTier) { tier.Catalog = synthetic.Catalog },
+		},
 	}
-	if got, err := eligibleMigrationTiers(unrelated, condition, ascend.Platforms); err != nil || len(got) != 0 {
-		t.Fatalf("unrelated tiers should leave the Ascend Qwen4 exception valid, got: %v (err %v)", got, err)
+	for _, tc := range unrelated {
+		t.Run(tc.name, func(t *testing.T) {
+			tier := synthetic
+			tier.Platforms = append([]string(nil), synthetic.Platforms...)
+			tc.mutate(&tier)
+			if got, err := eligibleMigrationTiers([]runnerMatrixTier{tier}, condition, ascend.Platforms); err != nil || len(got) != 0 {
+				t.Fatalf("negative control should leave the Ascend Qwen4 exception valid, got: %v (err %v)", got, err)
+			}
+			tc.restore(&tier)
+			if got, err := eligibleMigrationTiers([]runnerMatrixTier{tier}, condition, ascend.Platforms); err != nil || len(got) != 1 {
+				t.Fatalf("restoring the varied property did not make the tier eligible, got: %v (err %v)", got, err)
+			}
+		})
 	}
 	if got, err := eligibleMigrationTiers(tiers, condition, ascend.Platforms); err != nil || len(got) != 0 {
 		t.Fatalf("current matrix unexpectedly satisfies the Ascend Qwen4 condition: %v (err %v)", got, err)

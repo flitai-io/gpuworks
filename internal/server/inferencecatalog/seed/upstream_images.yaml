@@ -114,16 +114,6 @@ entries:
   - linux/amd64
   migrate_when: unknown
   note: Vendor Qwen4 model-first SGLang PPU2.2.1 build for M890P; the official hggc13.0-sglang0.5.23-r1 runner lacks Qwen4 support and no equivalent official runner exists yet, so a migration threshold cannot be stated; no registry re-resolution was performed for this repair.
-- image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/vllm:sail-qwen4-35b-a3b@sha256:cd8a4432dc1b6f9eeb6457d5de61c76281c3619568c4f9c9cee0b26da999a335
-  publisher: vendor
-  models:
-  - qwen/qwen4-35b-a3b
-  specs:
-  - qwen/qwen4-35b-a3b/fp8-vllm-ppu-m890p
-  platforms:
-  - linux/amd64
-  migrate_when: unknown
-  note: Vendor Qwen4 model-first vLLM SAIL build for M890P; the official hggc13.0-sglang0.5.23-r1 runner lacks Qwen4 support and no equivalent official runner exists yet, so a migration threshold cannot be stated; no registry re-resolution was performed for this repair.
 - image: quay.io/ascend/vllm-ascend@sha256:e7c67329d7a7390dd472437020531a4ef289daa4f7374d11042364f80ab596b7
   publisher: engine
   models:
