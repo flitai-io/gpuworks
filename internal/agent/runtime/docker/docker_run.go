@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	hostruntime "runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 )
 
@@ -31,10 +35,10 @@ func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, er
 		return "", fmt.Errorf("prepare Docker container ID file: %w", err)
 	}
 	cidPath := filepath.Join(cidDir, "cid")
-	args := buildRunArgs(spec)
+	args, unsetEnv := buildRunCommand(spec)
 	args = append(args[:2], append([]string{"--cidfile", cidPath}, args[2:]...)...)
 	return runtime.RunDetached(ctx, runtime.DetachedRun{
-		CLI: "docker", Args: args, Name: spec.Name, Remove: d.remove,
+		CLI: "docker", Args: args, UnsetEnv: unsetEnv, Name: spec.Name, Remove: d.remove,
 		Timeout: runTimeout, AbandonGrace: abandonGrace,
 		OnComplete: func(id string, err error) { d.finishRun(spec.Name, id, err) },
 		CreatedID: func() (string, error) {
@@ -55,6 +59,57 @@ func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, er
 			return id, nil
 		},
 	})
+}
+
+func buildRunCommand(spec runtime.WorkloadSpec) (args, unsetEnv []string) {
+	args = []string{"run", "-d", "--name", spec.Name, "--restart", "no"}
+
+	// Linux can reach host-network containers directly. Docker Desktop runs
+	// the daemon in a VM, so a Darwin/Windows agent must publish the same port
+	// explicitly even when the server spec requests host networking; otherwise
+	// health/proxy probes would target the host while the port exists only in
+	// the VM.
+	if spec.HostNetwork && hostruntime.GOOS == "linux" {
+		args = append(args, "--network", "host")
+	} else {
+		for _, p := range spec.Ports {
+			args = append(args, "-p", fmt.Sprintf("127.0.0.1:%d:%d", p, p))
+		}
+	}
+
+	args = append(args, spec.DockerRunArgs()...)
+	args = append(args, runtime.LabelArgs(spec.Labels)...)
+
+	args = append(args, spec.Resources.DockerArgs()...)
+	if spec.ShmBytes > 0 {
+		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
+	}
+	env := spec.DockerRunEnv()
+	for _, key := range accelerator.VendorRuntimeEnv(spec.Grant.Vendor) {
+		if value, ok := env[key.Key]; ok && key.UnsetWhenOff && value == key.Off {
+			// A bare -e removes an image ENV if the CLI does not inherit the key.
+			unsetEnv = append(unsetEnv, key.Key)
+			args = append(args, "-e", key.Key)
+		}
+	}
+	for k, v := range env {
+		if slices.Contains(unsetEnv, k) {
+			continue
+		}
+		args = append(args, "-e", k+"="+v)
+	}
+	for _, m := range spec.Mounts {
+		args = append(args, "-v", m.VolumeArg())
+	}
+	if len(spec.Entrypoint) > 0 {
+		args = append(args, "--entrypoint", spec.Entrypoint[0])
+	}
+	args = append(args, spec.Image)
+	if len(spec.Entrypoint) > 1 {
+		args = append(args, spec.Entrypoint[1:]...)
+	}
+	args = append(args, spec.Cmd...)
+	return args, unsetEnv
 }
 
 // Overridden by tests; zero selects the runtime package defaults.

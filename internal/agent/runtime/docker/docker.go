@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	hostruntime "runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -350,46 +349,6 @@ func (d *Driver) RunningContainers(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return splitOutputLines(out), nil
-}
-
-func buildRunArgs(spec runtime.WorkloadSpec) []string {
-	args := []string{"run", "-d", "--name", spec.Name, "--restart", "no"}
-
-	// Linux can reach host-network containers directly. Docker Desktop runs
-	// the daemon in a VM, so a Darwin/Windows agent must publish the same port
-	// explicitly even when the server spec requests host networking; otherwise
-	// health/proxy probes would target the host while the port exists only in
-	// the VM.
-	if spec.HostNetwork && hostruntime.GOOS == "linux" {
-		args = append(args, "--network", "host")
-	} else {
-		for _, p := range spec.Ports {
-			args = append(args, "-p", fmt.Sprintf("127.0.0.1:%d:%d", p, p))
-		}
-	}
-
-	args = append(args, spec.DockerRunArgs()...)
-	args = append(args, runtime.LabelArgs(spec.Labels)...)
-
-	args = append(args, spec.Resources.DockerArgs()...)
-	if spec.ShmBytes > 0 {
-		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
-	}
-	for k, v := range spec.DockerRunEnv() {
-		args = append(args, "-e", k+"="+v)
-	}
-	for _, m := range spec.Mounts {
-		args = append(args, "-v", m.VolumeArg())
-	}
-	if len(spec.Entrypoint) > 0 {
-		args = append(args, "--entrypoint", spec.Entrypoint[0])
-	}
-	args = append(args, spec.Image)
-	if len(spec.Entrypoint) > 1 {
-		args = append(args, spec.Entrypoint[1:]...)
-	}
-	args = append(args, spec.Cmd...)
-	return args
 }
 
 // Stop stops a container (10s graceful window).

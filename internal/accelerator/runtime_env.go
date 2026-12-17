@@ -36,6 +36,9 @@ type RuntimeEnv struct {
 	// Off is the value the agent writes for a device switch or a
 	// platform-owned key the launch does not state, over the image's own.
 	Off string
+	// UnsetWhenOff means that a runtime supporting removal of image ENV
+	// must omit the key entirely when its effective value is Off.
+	UnsetWhenOff bool
 }
 
 // Matches reports whether the environment key name is this one.

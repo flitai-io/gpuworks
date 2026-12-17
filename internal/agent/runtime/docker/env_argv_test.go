@@ -10,6 +10,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 )
 
+func buildRunArgs(spec runtime.WorkloadSpec) []string {
+	args, _ := buildRunCommand(spec)
+	return args
+}
+
 // awkwardEnv holds everything a deployment's environment rows accept: each
 // value must reach the CLI as the one argument "-e" is followed by.
 var awkwardEnv = map[string]string{
@@ -57,5 +62,44 @@ func TestRunPassesEachEnvironmentValueAsOneArgument(t *testing.T) {
 		if value, ok := got[key]; !ok || value != want {
 			t.Errorf("-e %s = %q (present %v), want %q; argv %q", key, value, ok, want, argv)
 		}
+	}
+}
+
+func TestRunRemovesOffVariableFromDockerEnvironment(t *testing.T) {
+	const key = "ASCEND_VNPU_SPECS"
+	t.Setenv(key, "host-value")
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"absent", nil, key},
+		{"empty", map[string]string{key: ""}, key},
+		{"explicit", map[string]string{key: "vir02"}, key + "=vir02"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := filepath.Join(t.TempDir(), "env-args")
+			script := `if [ "${ASCEND_VNPU_SPECS+x}" = x ]; then echo inherited; fi
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-e" ]; then shift; echo "$1"; fi
+  shift
+done`
+			installFakeDocker(t, "( "+script+" ) > '"+record+"'; echo abc123")
+			_, err := New().Run(t.Context(), runtime.WorkloadSpec{Name: "probe", Image: "image", Env: tc.env, Grant: runtime.DeviceGrant{Vendor: "ascend", OffEnv: map[string]string{key: ""}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.want + "\n"
+			if tc.name == "explicit" {
+				want = "inherited\n" + want
+			}
+			if string(data) != want {
+				t.Fatalf("got %q, want %q", data, want)
+			}
+		})
 	}
 }
