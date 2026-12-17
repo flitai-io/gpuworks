@@ -229,3 +229,27 @@ test("automatic VF selection stays visible and read-only even without the parent
   assert.equal(tile.getAttribute("aria-pressed"), "true");
   assert.equal(group.contains(screen.getByRole("button", { name: "1" })), false);
 });
+
+test("named templates block incompatible devices in both pickers but allow clearing an old pin", async () => {
+  const cards = [parent, gpus[1], child];
+  const choices = (bad: number): GPUCandidates => ({ node_uuid: node.uuid, items: [1, 8].map(index =>
+    index === bad ? { index, available: false, reason: { code: "chip_mismatch" } } : { index, available: true }) });
+  const view = render(<Grid cards={cards} value={choices(1)} />);
+  const pf = screen.getByRole("button", { name: "1" }) as HTMLButtonElement;
+  const vf = screen.getByRole("button", { name: "VF 8 24 GiB" }) as HTMLButtonElement;
+  assert.equal(pf.disabled, true);
+  assert.match(pf.title, /does not match the selected template/);
+  const user = userEvent.setup({ document: dom.window.document });
+  await user.click(pf);
+  await user.click(vf);
+  assert.deepEqual(form.getFieldValue("gpu_indexes"), [8]);
+  view.rerender(<Grid cards={cards} value={choices(8)} />);
+  assert.equal(pf.disabled, false);
+  await user.click(vf);
+  assert.deepEqual(form.getFieldValue("gpu_indexes"), []);
+  assert.equal(vf.disabled, true);
+  const options = gpuSelectOptions(cards, tc, { nodeUUID: node.uuid, candidates: choices(8), t });
+  assert.equal(options[1].disabled, false);
+  assert.equal(options[2].disabled, true);
+  assert.match(options[2].label, /does not match the selected template/);
+});

@@ -5,7 +5,7 @@ import type { GPU, Node } from "../../api";
 import { useTranslation } from "react-i18next";
 import { gpuHealthStatus, gpuStateReason } from "../../components/GPUHealth";
 import { cardKey, cardOrdinal } from "../../nodes/cardIdentity";
-import { gpuPickable, gpuResourceHint, type GPUResourceContext } from "./gpuResourceHint";
+import { gpuPickable, gpuResourceHint, gpuTemplateMismatch, type GPUResourceContext } from "./gpuResourceHint";
 
 export function GPUGrid({
   node,
@@ -55,7 +55,7 @@ export function GPUGrid({
         aria-pressed={active}
         title={
           !usable
-            ? t("workbench.gpu.unavailableHealth", { health })
+            ? gpuTemplateMismatch(gpu, resourceContext) ?? t("workbench.gpu.unavailableHealth", { health })
             : [
                 nodeMode === "auto"
                   ? active && t("workbench.gpu.schedulerSelected")

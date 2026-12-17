@@ -3,7 +3,7 @@ import { formatGPUCapacity } from "../../gpuMemory";
 import type { GPU } from "../../api";
 import { gpuStateReason } from "../../components/GPUHealth";
 import { cardKey, cardOrdinal } from "../../nodes/cardIdentity";
-import { gpuPickable, gpuResourceHint, type GPUResourceContext } from "./gpuResourceHint";
+import { gpuPickable, gpuResourceHint, gpuTemplateMismatch, type GPUResourceContext } from "./gpuResourceHint";
 
 /**
  * The options of a GPU multi-select for one node. Every card is listed so
@@ -16,7 +16,7 @@ import { gpuPickable, gpuResourceHint, type GPUResourceContext } from "./gpuReso
 export function gpuSelectOptions(gpus: GPU[] | undefined, tc: TFunction, context?: GPUResourceContext): { value: number | string; label: string; disabled: boolean }[] {
   return (gpus ?? []).map((gpu) => {
     const pickable = gpuPickable(gpu, context);
-    const reason = pickable ? gpuResourceHint(gpu, context)?.text : gpuStateReason(tc, gpu);
+    const reason = pickable ? gpuResourceHint(gpu, context)?.text : gpuTemplateMismatch(gpu, context) ?? gpuStateReason(tc, gpu);
     const label = `GPU ${cardOrdinal(gpu)} · ${gpu.name}`;
     const base = gpu.physical_function_bdf ? `${label} · PF ${gpu.physical_function_bdf}` : label;
     return {

@@ -18,11 +18,23 @@ function gpuCandidate(gpu: GPU, context?: GPUResourceContext) {
   return context.candidates.items.find((item) => item.index === gpu.index);
 }
 
+// Unlike temporary occupancy, a template mismatch cannot clear by waiting.
+function templateMismatch(gpu: GPU, context?: GPUResourceContext) {
+  return gpuCandidate(gpu, context)?.reason?.code === "chip_mismatch";
+}
+
+export function gpuTemplateMismatch(gpu: GPU, context?: GPUResourceContext) {
+  return context && templateMismatch(gpu, context)
+    ? context.t("workbench.gpu.templateMismatch")
+    : undefined;
+}
+
 // Whether the card can be picked: the inventory says it takes work, or the
 // server evaluated it as able to host this very request - a card shared with
 // processes outside the platform takes no whole-card work, yet the server
 // offers it to a memory-limited partition that fits beside them.
 export function gpuPickable(gpu: GPU, context?: GPUResourceContext): boolean {
+  if (templateMismatch(gpu, context)) return false;
   if (cardPickable(gpu)) return true;
   return gpu.index >= 0 && gpuCandidate(gpu, context)?.available === true;
 }

@@ -764,6 +764,7 @@
     "gpu": {
       "notEvaluated": "Resource availability has not been evaluated",
       "resourcesUnavailable": "Resources unavailable: {{reason}}",
+      "templateMismatch": "This device does not match the selected template. Choose another device or template.",
       "resourceReason": {
         "gpu_not_schedulable": "This GPU is not schedulable; check its device state",
         "gpu_index_unavailable": "This GPU has no usable device index",

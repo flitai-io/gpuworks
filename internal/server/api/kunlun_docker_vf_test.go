@@ -110,6 +110,25 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 			if err := json.Unmarshal(preview.Body.Bytes(), &choices); err != nil || preview.Code != 200 || !choices.OK {
 				t.Fatalf("mixed node before pinning a VF: %d %.2400s", preview.Code, preview.Body.String())
 			}
+			checkCandidates := func(ev dto.EvaluateResponse) {
+				t.Helper()
+				if ev.GPUCandidates == nil {
+					t.Fatal("missing card choices")
+				}
+				var rejected, offered bool
+				for _, item := range ev.GPUCandidates.Items {
+					switch item.Index {
+					case 6:
+						rejected = !item.Available && item.Reason != nil && item.Reason.Code == "chip_mismatch" && item.Note == nil
+					case 8:
+						offered = item.Available && item.Reason == nil
+					}
+				}
+				if !rejected || !offered {
+					t.Fatalf("VF template must exclude PF6 and offer VF8: %+v", ev.GPUCandidates.Items)
+				}
+			}
+			checkCandidates(choices)
 			// The browser echoes the automatic preview's GPU list on create.
 			// Card zero is a PF even when a VF was picked by the scheduler.
 			if gib == 24 {
@@ -165,6 +184,9 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 				var ev dto.EvaluateResponse
 				if err := json.Unmarshal(result.Body.Bytes(), &ev); err != nil || result.Code != 200 || !ev.OK || len(ev.RankCommands) != 1 || len(ev.RankCommands[0].PreStartArgv) != 3 {
 					t.Fatalf("preview: %d %.2200s", result.Code, result.Body.String())
+				}
+				if i == 8 {
+					checkCandidates(ev)
 				}
 				contextMode, set := ev.RankCommands[0].Env["XPU_FORCE_SHARED_DEVICE_CONTEXT"]
 				if (gib == 24 && contextMode != "0") || (gib == 48 && set) {
