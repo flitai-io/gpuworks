@@ -1,6 +1,6 @@
 # ADR 0102: 按租户与账号的计数上限与资源范围：扩展推表，核心在准入与网关执行，从不驱逐
 
-日期：2026-12-02 · 状态：提议中，部分实施（2026-12-09：按租户的 `cards`、`gpu_memory_mib`、`deployments` 计数上限，只由编译模块推）（依赖 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2 与 [ADR 0099](0099-resource-ownership-classified.md)；补充 [ADR 0071](0071-installable-extensions.md) 决策 8、13 与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 决策 7；与 [ADR 0094](0094-tenant-as-ownership-scope.md)、[ADR 0101](0101-action-authorization.md)、[ADR 0103](0103-metering-facts.md)、[ADR 0105](0105-held-actions.md) 一起读）；2026-12-11 修订：决策 4 的 `nodes` 可按账号收窄；2026-12-12 修订：选节点路由也按租户与账号范围之交过滤或标记节点（决策 4）；两次修订都尚未实施
+日期：2026-12-02 · 状态：提议中，部分实施（2026-12-09：按租户的 `cards`、`gpu_memory_mib`、`deployments` 计数上限，只由编译模块推）（依赖 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2 与 [ADR 0099](0099-resource-ownership-classified.md)；补充 [ADR 0071](0071-installable-extensions.md) 决策 8、13 与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 决策 7；与 [ADR 0094](0094-tenant-as-ownership-scope.md)、[ADR 0101](0101-action-authorization.md)、[ADR 0103](0103-metering-facts.md)、[ADR 0105](0105-held-actions.md) 一起读）；2026-12-11 修订：决策 4 的 `nodes` 可按账号收窄；2026-12-12 修订：选节点路由也按租户与账号范围之交过滤或标记节点（决策 4）；两次修订都尚未实施；租户组计数上限 `tenant_group_limits` 见 [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md)（提议中）
 
 ## 背景
 

@@ -1,6 +1,6 @@
 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work
 
-Date: 2026-12-02 · Status: Proposed, steps 1 and 2 implemented, step 3 not implemented; the 2026-12-09 amendment says what a login failure is (at the end), and the 2026-12-13 amendments add to decisions 5 and 7 (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); how a platform administrator acts on another tenant's accounts is added by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decisions 1 and 2)
+Date: 2026-12-02 · Status: Proposed, steps 1 and 2 implemented, step 3 not implemented; the 2026-12-09 amendment says what a login failure is (at the end), and the 2026-12-13 amendments add to decisions 5 and 7 (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); how a platform administrator acts on another tenant's accounts is added by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decisions 1 and 2); separating global disablement from single-tenant revocation and linking tenant disablement with shared routing is in [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md) (proposed)
 
 ## Background
 
@@ -129,7 +129,7 @@ Decision 3 did not say what a failure is. The implementation counted any error o
 - The result is judged in three values, given in one place by the store's `CheckOutcome` (accepted, refused, unchecked) and `PasswordCheckOutcome`; the throttle takes only that type, and no caller judges by itself.
 - The throttle is not loosened: an unchecked attempt checked no password, so it tells an attacker nothing; the counting and backoff of rejected credentials and account refusals, and "a success does not clear the address entry", are unchanged.
 
-<!-- translation-source-sha256: b4a15c7e27021e6d5541b25fee65e29a2566b5cb2015dc93e8e13211cf2957f1 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
+<!-- translation-source-sha256: 59520afc8ec4679de62f0809b27e48240a67a2ae61641dd639be6bde36317be7 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
 
 <!-- translation-source-sha256: 43389135e15d98aaee4252a8452647dc77ab60ca37753400923037d747440bdd ## Background -->
 
