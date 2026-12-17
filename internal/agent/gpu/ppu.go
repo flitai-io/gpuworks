@@ -174,19 +174,41 @@ func parseLdconfigLibraryPath(output, name string) string {
 	return ""
 }
 
+// parsePPUFrameworkVersion reports the installed HGGC version. Presence is
+// decided by "HGGC Runtime Version", which is N/A exactly when no host runtime
+// is installed, but the number shown comes from "HGGC Version" when the view
+// carries one: the two lines are separate numbering schemes (SDK 2.0 reports
+// HGGC Version 13.0 alongside HGGC Runtime Version 3.0), and only the former
+// matches the version vendor documentation and runner image tags name.
 func parsePPUFrameworkVersion(out string) string {
+	var runtimeVersion, hggcVersion string
 	for _, line := range strings.Split(out, "\n") {
 		key, value, ok := strings.Cut(line, ":")
-		if !ok || !strings.EqualFold(strings.TrimSpace(key), "HGGC Runtime Version") {
+		if !ok {
 			continue
 		}
 		version := strings.TrimSpace(value)
 		if version == "" || strings.EqualFold(version, "N/A") {
-			return ""
+			version = ""
 		}
-		return strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V")
+		switch {
+		case strings.EqualFold(strings.TrimSpace(key), "HGGC Runtime Version"):
+			runtimeVersion = version
+		case strings.EqualFold(strings.TrimSpace(key), "HGGC Version"):
+			hggcVersion = version
+		}
 	}
-	return ""
+	if runtimeVersion == "" {
+		return ""
+	}
+	if hggcVersion != "" {
+		return trimPPUVersionPrefix(hggcVersion)
+	}
+	return trimPPUVersionPrefix(runtimeVersion)
+}
+
+func trimPPUVersionPrefix(version string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V")
 }
 
 func (p *PPUProber) Topology(ctx context.Context) string {
