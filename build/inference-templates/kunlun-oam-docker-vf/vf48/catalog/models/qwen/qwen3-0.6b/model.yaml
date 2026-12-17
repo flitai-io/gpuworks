@@ -1,12 +1,12 @@
 model_id: qwen/qwen3-0.6b
 source: user
 specs:
-- name: bf16-vllm-kunlun-oam-docker-vf48
-  display_name_zh_cn: P800 OAM · Docker 单切片试用（48 GiB）
-  display_name_en: P800 OAM · Docker single VF trial (48 GiB)
+- name: bf16-vllm-kunlun-oam-docker-vf48-r3
+  display_name_zh_cn: P800 OAM · Docker 单切片试用（48 GiB） · r3
+  display_name_en: P800 OAM · Docker single VF trial (48 GiB) · r3
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3
   weights:
     quantization: bf16
     sources:
@@ -49,6 +49,7 @@ specs:
     VLLM_USE_V2_MODEL_RUNNER: '0'
     BKCL_CHECK_AW: '0'
     CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+    XPU_FORCE_SHARED_DEVICE_CONTEXT: '0'
     GPUWORKS_XPU_PROFILE_GIB: "48"
   pre_start_argv:
   - /opt/vllm025-venv/bin/python

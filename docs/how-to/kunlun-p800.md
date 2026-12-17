@@ -22,7 +22,7 @@ GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要
 
 节点页显示每个 VF 的容量和所属物理卡的 PCI 地址。选择 Qwen3-0.6B 的 24 GiB VF 档，分别将两个部署固定到同一父卡的不同 VF。每个实例独占自己的 VF，XRE 实施固定显存上限，算力与带宽共享。停止或删除实例后可重新分配同一个 VF；恢复整卡须先排空该父卡上的全部实例。
 
-此档使用从 XRE r2 构建的 VF24 专用采样镜像。原 r2 在这组配置的预热中超时。构建方法与归档导入说明见 [Docker VF 模板](../../build/inference-templates/kunlun-oam-docker-vf/README.md)。部署持有 VF 后，GPU 页的 dGPU 列表展示实例和硬件上限。管理员在维护窗口变更 VF 池规格；现有实例运行期间使用原来的硬件上限。48 GiB 诊断档需要手动导入，使用原 r1 镜像。两档的上下文均固定为 2,048 token。
+Qwen3-0.6B 的 OAM 整卡和 VF 档共用 XRE vLLM r3。请先在节点构建或导入镜像。已有站点档位保留原镜像，可在部署时手选 r3。原 r2 在这组配置的预热中超时。构建方法与归档导入说明见 [Docker VF 模板](../../build/inference-templates/kunlun-oam-docker-vf/README.md)。部署持有 VF 后，GPU 页的 dGPU 列表展示实例和硬件上限。管理员在维护窗口变更 VF 池规格；现有实例运行期间使用原来的硬件上限。48 GiB 诊断档需要手动导入。两档的上下文均固定为 2,048 token。
 
 ## 镜像与模型档位
 

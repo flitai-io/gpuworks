@@ -37,7 +37,7 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 				t.Fatal(err)
 			}
 			const modelID = "qwen/qwen3-0.6b"
-			const vf24 = "bf16-vllm-kunlun-oam-docker-vf24-r2"
+			const vf24 = "bf16-vllm-kunlun-oam-docker-vf24-r3"
 			readVF24 := func() store.InferenceSpecRow {
 				t.Helper()
 				model, err := r.store.InferenceModelByModelID(modelID)
@@ -82,10 +82,7 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 					t.Fatalf("manual VF48 import changed VF24: id=%d image=%q", preserved.ID, preserved.Image)
 				}
 			}
-			spec := fmt.Sprintf("bf16-vllm-kunlun-oam-docker-vf%d", gib)
-			if gib == 24 {
-				spec += "-r2"
-			}
+			spec := fmt.Sprintf("bf16-vllm-kunlun-oam-docker-vf%d-r3", gib)
 			req := oamRankRequest(t, r, "qwen/qwen3-0.6b", spec, "user", 1, 1, 1, 1)
 			node := req["node_uuid"].(string)
 			sys := proto.SysInfo{Hostname: node, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"}
@@ -188,8 +185,11 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 				if i == 8 {
 					checkCandidates(ev)
 				}
+				if got := ev.RankCommands[0].Image; got != "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3" {
+					t.Fatalf("unexpected preview image %q", got)
+				}
 				contextMode, set := ev.RankCommands[0].Env["XPU_FORCE_SHARED_DEVICE_CONTEXT"]
-				if (gib == 24 && contextMode != "0") || (gib == 48 && set) {
+				if !set || contextMode != "0" {
 					t.Fatalf("%d GiB VF preview shared device context: %q (set=%t)", gib, contextMode, set)
 				}
 				if result := r.do("POST", "/api/v1/deployments", body); result.Code != 201 {

@@ -22,7 +22,7 @@ Stop all instances on the parent and wait for their resources to be released. Se
 
 The node page shows each VF's capacity and its parent PCI address. Select the Qwen3-0.6B 24 GiB VF profile and pin each deployment to a different VF on the same parent. Each instance owns its VF exclusively. XRE enforces its fixed memory limit. Compute and bandwidth are shared. A stopped or deleted instance releases its VF for reuse. Drain every instance on the parent before returning it to whole-card service.
 
-This profile uses a VF24 sampler image derived from XRE r2. The original r2 timed out during warmup with this configuration. See the [Docker VF template](../../build/inference-templates/kunlun-oam-docker-vf/README.md) for the build and catalog import procedure. Once a deployment holds a VF, the dGPU inventory shows the instance and its hardware limit. Administrators change pool sizes during maintenance. Running instances keep their original hardware limits. Import the 48 GiB diagnostic profile separately to use the original r1 image. Both profiles use a fixed 2,048-token context.
+Qwen3-0.6B OAM whole-card and VF profiles share the XRE vLLM r3 image. Build or import it on each node first. Existing site profiles retain their saved image. Select r3 explicitly when deploying them. The original r2 timed out during warmup with this configuration. See the [Docker VF template](../../build/inference-templates/kunlun-oam-docker-vf/README.md) for the build and catalog import procedure. Once a deployment holds a VF, the dGPU inventory shows the instance and its hardware limit. Administrators change pool sizes during maintenance. Running instances keep their original hardware limits. Import the 48 GiB diagnostic profile separately. Both profiles use a fixed 2,048-token context.
 
 ## Images and Model Profiles
 
@@ -154,7 +154,7 @@ The 27B profile defaults to an 8192-token input/output budget and one concurrent
 
 <!-- translation-source-sha256: 13717a67e2c0f4cc16db077c3931c502511c917e96df9278c0338bcb519fe98c ## Current Capabilities -->
 
-<!-- translation-source-sha256: 2c60c5b9992122c4e40b58a9d558cd9c043b5b54fa9c10d45059dbcfe677b601 ## P800 OAM hardware slices on Docker -->
+<!-- translation-source-sha256: 08eb5675d30666a3bf41d400af727f9c2effcf590752cacfd9e6ebfabe08b435 ## P800 OAM hardware slices on Docker -->
 
 <!-- translation-source-sha256: 1d26b6c413fa7d26a8e6aa567cd8271c8e284b73e856166bf79dc4ec90e411eb ## Images and Model Profiles -->
 
