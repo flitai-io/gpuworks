@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	qwen4Ascend32GFastSpec = "w4a8-vllm-ascend-910b-tp2-dflash2-32g-fast"
-	qwen4Ascend32GMTP2Spec = "w4a8-vllm-ascend-910b-tp2-mtp2-32g"
+	qwen4Ascend32GFastSpec     = "w4a8-vllm-ascend-910b-tp2-dflash2-32g-fast"
+	qwen4Ascend32GBalancedSpec = "w4a8-vllm-ascend-910b-tp2-dflash2-32g-balanced"
+	qwen4Ascend32GMTP2Spec     = "w4a8-vllm-ascend-910b-tp2-mtp2-32g"
 )
 
 func TestQwen4Ascend910B4Optimized32GiBSpecs(t *testing.T) {
@@ -33,7 +34,16 @@ func TestQwen4Ascend910B4Optimized32GiBSpecs(t *testing.T) {
 			wantSpecMethod: "dflash",
 			wantSpecTokens: 7,
 			wantComponents: 2,
-			wantFiles:      []string{"chat_template.txt", "install.sh", "apply_patches.py", "dflash2_fast_conv.py"},
+			wantFiles:      []string{"chat_template.txt", "install.sh", "apply_patches.py", "dflash2_fast_conv.py", "qsa_metadata_ascend.py"},
+		},
+		{
+			name:           qwen4Ascend32GBalancedSpec,
+			scenario:       "balanced",
+			assetFile:      "assets/qwen4-35b-a3b-910b4-dflash2-fast.tar.gz",
+			wantSpecMethod: "dflash",
+			wantSpecTokens: 3,
+			wantComponents: 2,
+			wantFiles:      []string{"chat_template.txt", "install.sh", "apply_patches.py", "dflash2_fast_conv.py", "qsa_metadata_ascend.py"},
 		},
 		{
 			name:           qwen4Ascend32GMTP2Spec,
@@ -44,8 +54,8 @@ func TestQwen4Ascend910B4Optimized32GiBSpecs(t *testing.T) {
 			wantComponents: 0,
 			wantFiles: []string{
 				"chat_template.txt", "install.sh", "apply_patches.py",
-				"qsa_metadata_ascend.py", "moe_mask_ascend.py",
-				"textgr_adaptive_append.py", "qsa_indexer_draft_update.py",
+				"qsa_metadata_ascend.py", "textgr_adaptive_append.py",
+				"qsa_indexer_draft_update.py",
 			},
 		},
 	}
