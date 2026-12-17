@@ -195,3 +195,37 @@ test("the picker identifies a VF's parent even when the two devices have unrelat
   assert.match(options[1].label, /PF 0000:03:00\.0/);
   assert.doesNotMatch(options[0].label, /PF /);
 });
+
+const parent = { ...gpus[0], pcie_bdf: "0000:0a:00.0", schedulable: false };
+const child = { ...gpus[1], index: 8, name: "P800 OAM VF", pcie_bdf: "0000:04:00.1",
+  physical_function_bdf: "00000000:0A:00.0", memory_total_bytes: 24 * 1024 ** 3 };
+
+test("VF tiles follow their physical GPU and preserve actual manual device indexes", async () => {
+  const other = { ...gpus[1], pcie_bdf: "0000:05:00.0", schedulable: false };
+  const sibling = { ...child, index: 11, pcie_bdf: "0000:04:00.4", schedulable: false };
+  const second = { ...child, index: 9, pcie_bdf: "0000:06:00.1", physical_function_bdf: other.pcie_bdf };
+  render(<Grid cards={[child, other, second, parent, sibling]} />);
+  const group = screen.getByRole("group", { name: "GPU 0 · dGPU" });
+  const tile = screen.getByRole("button", { name: "VF 8 24 GiB" });
+  assert.equal(group.contains(tile), true);
+  assert.equal(group.contains(screen.getByRole("button", { name: "VF 9 24 GiB" })), false);
+  assert.equal((screen.getByRole("button", { name: "VF 11 24 GiB" }) as HTMLButtonElement).disabled, true);
+  assert.equal((screen.getByRole("button", { name: "GPU 0 · dGPU" }) as HTMLButtonElement).disabled, true);
+  await userEvent.setup({ document: dom.window.document }).click(tile);
+  assert.deepEqual(form.getFieldValue("gpu_indexes"), [8]);
+  assert.equal(tile.getAttribute("aria-pressed"), "true");
+  fireEvent.click(tile);
+  assert.deepEqual(form.getFieldValue("gpu_indexes"), []);
+});
+
+test("automatic VF selection stays visible and read-only even without the parent inventory row", () => {
+  render(<I18nextProvider i18n={i18n}><Form initialValues={{ node_selection_mode: "auto" }}>
+    <GPUGrid node={{ ...node, gpus: [child, gpus[1]] }} automatic={[8]} />
+  </Form></I18nextProvider>);
+  const group = screen.getByRole("group", { name: /00000000:0A:00.0/ });
+  const tile = screen.getByRole("button", { name: "VF 8 24 GiB" }) as HTMLButtonElement;
+  assert.equal(group.contains(tile), true);
+  assert.equal(tile.disabled, true);
+  assert.equal(tile.getAttribute("aria-pressed"), "true");
+  assert.equal(group.contains(screen.getByRole("button", { name: "1" })), false);
+});

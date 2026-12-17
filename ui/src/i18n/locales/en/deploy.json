@@ -784,6 +784,9 @@
       "degradedHealth": "{{health}}; used only when the healthy GPUs are not enough",
       "schedulerSelected": "Selected automatically by the scheduler",
       "selectIndex": "Select GPU {{index}}",
+      "vfGroup": "GPU {{index}} · dGPU",
+      "vfParent": "PF {{address}} · dGPU",
+      "vfIndex": "VF {{index}}",
       "cardFacts": "{{name}} · {{memory}} GiB"
     },
     "node": {

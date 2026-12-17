@@ -784,6 +784,9 @@
       "degradedHealth": "{{health}}；健康 GPU 不足时才会使用",
       "schedulerSelected": "由调度器自动选择",
       "selectIndex": "选择 GPU {{index}}",
+      "vfGroup": "GPU {{index}} · dGPU",
+      "vfParent": "PF {{address}} · dGPU",
+      "vfIndex": "VF {{index}}",
       "cardFacts": "{{name}} · {{memory}} GiB"
     },
     "node": {
