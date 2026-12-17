@@ -385,13 +385,14 @@ export default function UpdatesCard() {
       </div>
     }>
       <div className="gw-updates">
-        {status && <RunningBuild version={status.server.current} build={status.server.current_build} />}
+        {status && <RunningBuild version={status.server.current} build={status.server.current_build} hasChannel={hasChannel} />}
         <SettingsSection headingId="update-version-heading" title={t("updates.updateGroup")}>
           <div className="gw-update-body">
             {!status && showServerNotice && serverNotice}
             {loadError && <Notice tone="danger" title={loadError} />}
             {status && notChecked && !loading && !loadError && <Notice tone="info" title={t("updates.notChecked")}>{t("updates.notCheckedHelp")}</Notice>}
             {status && !notChecked && !status.available && !loading && <UnavailableAlert status={status} channelName={channelName(status.channel)} />}
+            {status && !hasChannel && <p className="gw-channel-help">{t("updates.offlineUpdate")}</p>}
             {hasChannel && <div className="gw-toolbar">
               {status && <div className="gw-channel">
                 <span className="gw-channel-label">{t("updates.channel")}</span>
@@ -461,7 +462,7 @@ function UploadButton({ label, accept, disabled, loading, onFile }: {
   </>;
 }
 
-function RunningBuild({ version, build }: { version: string; build?: ServerBuildInfo }) {
+function RunningBuild({ version, build, hasChannel }: { version: string; build?: ServerBuildInfo; hasChannel: boolean }) {
   const { t } = useTranslation("common");
   const info = build?.version === version ? build : undefined;
   const kind = info && ["stable", "prerelease", "development"].includes(info.kind) ? info.kind : "unknown";
@@ -486,8 +487,11 @@ function RunningBuild({ version, build }: { version: string; build?: ServerBuild
           <dt>{settings("updates.buildFields.builtAt")}</dt>
           <dd>{formatTime(info.built_at)}</dd>
         </>}
-        <dt>{settings("updates.buildFields.matched")}</dt>
-        <dd>{info?.published_version || t("buildInfo.unmatched")}</dd>
+        {/* Without an online channel no release is matched, so an empty row says nothing. */}
+        {(hasChannel || info?.published_version) && <>
+          <dt>{settings("updates.buildFields.matched")}</dt>
+          <dd>{info?.published_version || t("buildInfo.unmatched")}</dd>
+        </>}
       </dl>
       {info?.commit && <details className="gw-build-details">
         <summary>{t("buildInfo.details")}</summary>
@@ -502,13 +506,13 @@ function RunningBuild({ version, build }: { version: string; build?: ServerBuild
 
 // UnavailableAlert says why the channel could not be read, so an empty channel
 // is not mistaken for a network problem and a proxy that rewrites answers is
-// not mistaken for either. An edition with no online channel is told how it
-// updates instead.
+// not mistaken for either. An edition with no online channel gets no alert:
+// the line in place of the channel toolbar says how it updates.
 function UnavailableAlert({ status, channelName }: { status: UpdateStatus; channelName: string }) {
   const { t } = useTranslation("settings");
   switch (status.unavailable_reason) {
     case "no_channel":
-      return <Notice tone="info" title={t("updates.noChannel")}>{t("updates.noChannelFix")}</Notice>;
+      return null;
     case "unpublished":
       return <Notice tone="info" title={t("updates.unpublished", { channel: channelName })}>{t("updates.unpublishedHelp")}</Notice>;
     case "invalid":

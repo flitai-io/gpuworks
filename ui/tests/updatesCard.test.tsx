@@ -893,8 +893,10 @@ test("a server without an online channel names the files that update it and offe
   const s = stub([noChannelFixture()]);
   try {
     const { container } = renderCard();
-    await waitFor(() => assert.ok(screen.getByText(u.noChannel)));
-    assert.ok(screen.getByText(u.noChannelFix));
+    // GWKS-1182: one neutral line says how this edition updates; no banner.
+    await waitFor(() => assert.ok(screen.getByText(u.offlineUpdate)));
+    assert.equal(container.querySelector("[data-slot=alert]"), null, "no banner says what is missing");
+    assert.equal(screen.queryByText(/no online update channel/i), null);
     for (const blame of [u.unavailable, u.unavailableHelp, u.invalidIndex, u.notChecked]) {
       assert.equal(screen.queryByText(blame), null, `the page also says ${blame}`);
     }
@@ -923,11 +925,47 @@ test("a server without an online channel names the files that update it and offe
   }
 });
 
+// GWKS-1182: without an online channel nothing is ever matched to a release,
+// so the running build does not offer a "matching release" that is always empty.
+test("a server without an online channel shows no matching release unless the server names one", async () => {
+  for (const [published, shown] of [[undefined, false], ["v26.12.0", true]] as const) {
+    const value = noChannelFixture();
+    value.server.current_build = { version: value.server.current, kind: "stable", build_channel: "release", built_at: "2026-11-30T00:00:00Z", published_version: published };
+    const s = stub([value]);
+    try {
+      const view = renderCard();
+      const summary = await screen.findByRole("region", { name: u.currentBuild });
+      assert.ok(within(summary).getByText(u.buildFields.builtAt));
+      assert.equal(Boolean(within(summary).queryByText(u.buildFields.matched)), shown, `matching release row with published_version=${String(published)}`);
+      assert.equal(within(summary).queryByText(commonLocale.buildInfo.unmatched), null, "no empty matching release");
+      view.unmount();
+    } finally {
+      s.restore();
+    }
+  }
+});
+
+test("a server with an online channel still says when its build matches no release", async () => {
+  const value = statusFixture();
+  value.server.current_build = { version: value.server.current, kind: "development", build_channel: "nightly", built_at: "2026-10-01T00:00:00Z" };
+  const s = stub([value]);
+  try {
+    const { container } = renderCard();
+    const summary = await screen.findByRole("region", { name: u.currentBuild });
+    assert.equal(within(summary).getByText(u.buildFields.matched).nextElementSibling?.textContent, commonLocale.buildInfo.unmatched);
+    assert.equal(screen.queryByText(u.offlineUpdate), null, "the offline line is only for an edition without a channel");
+    assert.ok(screen.getByRole("combobox", { name: u.channel }));
+    assert.equal(container.querySelector("[data-slot=alert]"), null);
+  } finally {
+    s.restore();
+  }
+});
+
 test("a server without an online channel that cannot upgrade itself shows the archive command", async () => {
   const s = stub([noChannelFixture({ self_upgrade: false, self_upgrade_blocker: "not_writable", upgrade_command: "sudo gpuworks upgrade --archive <file>" })]);
   try {
     renderCard();
-    await waitFor(() => assert.ok(screen.getByText(u.noChannel)));
+    await waitFor(() => assert.ok(screen.getByText(u.offlineUpdate)));
     assert.ok(within(row(u.server)).getByText("sudo gpuworks upgrade --archive <file>"));
     assert.equal(within(row(u.server)).queryByText("sudo gpuworks upgrade"), null, "the channel upgrade would fail");
     assert.equal(within(row(u.server)).queryByRole("button", { name: picker.browse }), null, "no versions to browse");
