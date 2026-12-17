@@ -1,6 +1,6 @@
 # ADR 0099: Step 2: Ownership Classification of the Resource Tables, with Child Tables Taking Their Tenant from the Parent Row
 
-Date: 2026-12-02 · Status: Accepted, steps 1 to 5 and 7 implemented and step 6 in part (a few whole-installation reads not renamed yet), the churn comparison of step 5 not run yet, what remains before the first non-default tenant is listed under the implementation status (refines [ADR 0094](0094-tenant-as-ownership-scope.md) decision 7.2 and the "classified in step 2" list of its decision 9; revises its decision 1 so that child tables take their tenant from the parent row, and revises the list of historical migrations that decision 6 rewrites in step 2; [ADR 0100](0100-account-and-tenant-states.md) and [ADR 0103](0103-metering-facts.md) depend on the key and deployment ownership of this ADR, [ADR 0101](0101-action-authorization.md) decides who may write platform-owned data, and [ADR 0102](0102-count-limits-and-resource-scope.md) decides which catalog entries a tenant may use)
+Date: 2026-12-02 · Status: Accepted, steps 1 to 5 and 7 implemented and step 6 in part (a few whole-installation reads not renamed yet), the churn comparison of step 5 not run yet, what remains before the first non-default tenant is listed under the implementation status (refines [ADR 0094](0094-tenant-as-ownership-scope.md) decision 7.2 and the "classified in step 2" list of its decision 9; revises its decision 1 so that child tables take their tenant from the parent row, and revises the list of historical migrations that decision 6 rewrites in step 2; [ADR 0100](0100-account-and-tenant-states.md) and [ADR 0103](0103-metering-facts.md) depend on the key and deployment ownership of this ADR, [ADR 0101](0101-action-authorization.md) decides who may write platform-owned data, and [ADR 0102](0102-count-limits-and-resource-scope.md) decides which catalog entries a tenant may use); cross-tenant shared routing, `api_key_shared_models` and global-account owner checks are in [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md) (proposed)
 
 ## Background
 
@@ -141,7 +141,7 @@ The steps keep their planned numbers (code cites them as "implementation step N"
   - The event stream waits for events to carry a tenant: a non-default tenant's console gets no key for its own rows, and accounts of the default tenant receive other tenants' keys.
   - The console does not show `other_tenants`, `deleted_other_tenants` and `yielded_other_tenants` yet, so a sentence about another tenant holding cards lacks a name; a wake refusal must first count the holders that yield and those that do not separately on the server.
 
-<!-- translation-source-sha256: 958019248b0213e93df13d85d17ab04a34a64f8e8009518063cc338d189998e5 # ADR 0099: Step 2: Ownership Classification of the Resource Tables, with Child Tables Taking Their Tenant from the Parent Row -->
+<!-- translation-source-sha256: 06d92775baa3b0b5443fd591808e4a8a96cfa3838a2b7d51c535aa8ffacbb9ce # ADR 0099: Step 2: Ownership Classification of the Resource Tables, with Child Tables Taking Their Tenant from the Parent Row -->
 
 <!-- translation-source-sha256: 2bc9f2d485634ad752753b77e8ee3586f7d567655a2857f6c02fbd8a1ab584a0 ## Background -->
 

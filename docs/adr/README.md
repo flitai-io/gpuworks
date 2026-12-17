@@ -1138,6 +1138,14 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 
 **状态** 已接受（产品负责人 2026-12-17）
 
+## ADR 0152
+
+账号、外部身份与 MFA 因子（0143）改为平台全局实体，经多对多表 `tenant_memberships` 加入租户，会话与令牌继续带当前活跃租户；统一经 `/login` 登录并新增 `POST /api/v1/auth/switch-tenant` 切换活跃租户，连接器直接操作全局账号；非默认租户取消租户级 `admin`，`/users` 收口为平台范围全局操作并拆分 `/tenants/{id}/members`，`batches.create` / `batches.cancel`（限本人批处理）下调为成员级而其余 3 个跨成员管理级动作收口平台管理员，`actions.restrictions` 缺省成员回退行支持全安装 `tenant_id = 0` 键（升 `pstate.actions.restrictions.default_member` 标记至 v2）消除新建租户空窗；仅向编译模块开放受控 `Host` 租户、成员、单租户 Key 吊销、共享模型 Key 绑定清理与租户级审计只读委托（复用复制存储写路径、`tenant_capacity@1`、平台限制与核心审计，不弱化 0136 决策 11.4 不变量）；区分全局停用与单租户移出/吊销 API Key（缓存失效沿用 0085 D7 界限）；迁移无条件抬升 `tenancy` v3；新增编译模块推送表 `tenant_group_limits`（允许配额超卖、运行时组级硬帽子兜底）与纯路由推送表 `shared_deployments`（零部署写拦截、网关本租户优先两步查表、限流仅扣调用方、无作用域 Key 默认可用、删除/下架级联清理 `api_key_shared_models`、跨租户调用时 token 记调用方租户而卡时记提供方租户）；拟修订 ADR 0094、0099、0100、0101、0103、0136、0143 并补充 ADR 0102、0104
+
+[决策原文](0152-global-accounts-delegated-tenants-and-shared-serving.md) · 2026-12-17
+
+**状态** 提议中
+
 ## ADR 0153
 
 访问地址是一条复制的平台设置（`access_address`，只存 URL，管理员可改），保存前核对：可解析、不是成员自己的监听、成员版本一致、经它三次拿到本集群就绪成员签名的入口证明（`GET /api/v1/entry-proof`，回成员公钥与签名、不回证书）、落在成员上时恰好一个持有者，不通过回 409 逐项码；明文 `http` 只迁移本来就走明文的 agent，`https` 永不降为 `http`；控制台按 agent、控制台、网关三个功能分别预填；agent 经 `Registered` 与 `access.address` 收到期望地址与钉扎集合，先钉扎 TLS、经当前会话让 server 校验证明，之后才带令牌试拨并改写配置、重连，迁移记录存在 `access-address.json`，10 分钟确认期内登记不上、其后 10 分钟内旧地址可用才退回，退回有上限与退避，在线节点每秒至多 20 个；Kubernetes 与 Slurm 条目随之改写，产品管理的 Kubernetes 条目在试拨通过后自动重新应用清单，云账户的 Slurm 条目自动重新运行 setup；入口健康检查按 readyz 的回答分就绪、应答（带 `X-Gpuworks-Refusal` 的非持久拒绝 503，业务库读取不可用时也带 `business_reads_unavailable`）、无应答三类，参考 HAProxy（2.2 及以上）用 backup 服务器（GWKS-987）；成员之间的 9001、9002、9443 从不经访问地址；修订 0025 决策 1、2，0051 决策 2，0109 决策 4、10、14
