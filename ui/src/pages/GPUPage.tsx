@@ -1,9 +1,14 @@
+import { Button as PoolButton } from "../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { RadioGroup, RadioItem } from "../components/ui/radio-group";
+import { message } from "../ui-kit/feedback";
+import { Notice } from "../ui-kit/Notice";
 import { apiErrorText } from "../apiError";
 import { useIsAdmin } from "../components/useIsAdmin";
 import { formatGPUCapacity } from "../gpuMemory";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Badge, Button, Card, Input, Modal, Progress, Radio, message,
+  Alert, Badge, Button, Card, Input, Progress,
   Space, Tabs, Tag, Tooltip, Typography,
 } from "antd";
 import {
@@ -134,7 +139,7 @@ export default function GPUPage() {
             label: t("tab.dgpu"),
             children: <>
               {(physical.data?.items.some((gpu) => gpu.vf_pool) || dgpu.data?.items.some((row) => row.physical_function_bdf)) &&
-                <Button type="link" onClick={() => setActiveTab("physical")}>{t("vf.manage")}</Button>}
+                <PoolButton variant="link" onClick={() => setActiveTab("physical")}>{t("vf.manage")}</PoolButton>}
               <DGPUView rows={dgpu.data?.items ?? []} loading={dgpu.loading} error={dgpu.error} onOpen={setDGPUDetail} onEditQuota={(row) => setQuotaDeployment(row.deployment_id)} onRefresh={dgpu.refetch} />
             </>,
           },
@@ -432,24 +437,28 @@ export function VFPoolAction({ gpu, onRefresh }: { gpu: PhysicalGPU; onRefresh: 
   return <div onClick={(event) => event.stopPropagation()}>
     <div>{layout(pool.count)}</div>
     {admin && <>
-      <Button size="small" disabled={busy || waiting} onClick={() => setTarget(restore ? 0 : 4)}>
+      <PoolButton size="sm" variant="secondary" disabled={busy || waiting} onClick={() => setTarget(restore ? 0 : 4)}>
         {waiting ? t("vf.waiting") : action}
-      </Button>
-      {busy && <div><Typography.Text type="secondary">{t("vf.busy", { cards: pool.busy?.join(", ") })}</Typography.Text></div>}
-      <Modal open={target !== null} title={action} okText={action} confirmLoading={saving}
-        okButtonProps={{ disabled: busy, danger: restore }} onOk={apply}
-        closable={!saving} onCancel={() => { if (!saving) setTarget(null); }}>
-        <Space direction="vertical">
-          <Typography.Text strong>{gpu.node_name} · GPU {gpu.index} · PF {gpu.pcie_bdf}</Typography.Text>
+      </PoolButton>
+      {busy && <div className="text-fg-muted">{t("vf.busy", { cards: pool.busy?.join(", ") })}</div>}
+      <Dialog open={target !== null} onOpenChange={(open) => { if (!open && !saving) setTarget(null); }}>
+        {target !== null && <DialogContent closeButtonLabel={common("actions.close")} closeButtonDisabled={saving} className="flex flex-col gap-4">
+          <DialogHeader><DialogTitle>{action}</DialogTitle></DialogHeader>
+          <strong>{gpu.node_name} · GPU {gpu.index} · PF {gpu.pcie_bdf}</strong>
           {restore ? <div>{layout(pool.count)} → {layout(0)}</div> :
-            <Radio.Group value={target} onChange={(event) => setTarget(event.target.value)}>
-              <Radio value={4}>{layout(4)}</Radio>
-              <Radio value={2}>{layout(2)}</Radio>
-            </Radio.Group>}
+            <RadioGroup aria-label={action} value={String(target)} disabled={saving}
+              onValueChange={(value) => setTarget(value === "2" ? 2 : 4)}>
+              <RadioItem index={0} value="4" label={layout(4)} />
+              <RadioItem index={1} value="2" label={layout(2)} />
+            </RadioGroup>}
           <div>{t(restore ? "vf.restoreHelp" : "vf.splitHelp")}</div>
-          <Typography.Text type="warning">{busy ? t("vf.busy", { cards: pool.busy?.join(", ") }) : t("vf.exclusive")}</Typography.Text>
-        </Space>
-      </Modal>
+          <Notice tone="warning" title={busy ? t("vf.busy", { cards: pool.busy?.join(", ") }) : t("vf.exclusive")} />
+          <DialogFooter>
+            <PoolButton variant="secondary" disabled={saving} onClick={() => setTarget(null)}>{common("actions.cancel")}</PoolButton>
+            <PoolButton variant={restore ? "destructive" : "primary"} loading={saving} disabled={busy || saving} onClick={() => void apply()}>{action}</PoolButton>
+          </DialogFooter>
+        </DialogContent>}
+      </Dialog>
     </>}
   </div>;
 }
