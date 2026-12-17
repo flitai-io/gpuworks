@@ -6,7 +6,7 @@ specs:
   display_name_en: P800 OAM · Single-node multi-GPU
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3
   weights:
     quantization: bf16
     sources:
@@ -70,7 +70,7 @@ specs:
   display_name_en: P800 OAM · Multi-node multi-GPU
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3
   weights:
     quantization: bf16
     sources:
@@ -137,7 +137,7 @@ specs:
   display_name_en: P800 OAM · Single-card · Text
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3
   weights:
     quantization: bf16
     sources:

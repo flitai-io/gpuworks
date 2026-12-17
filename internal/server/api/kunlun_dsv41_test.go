@@ -48,6 +48,9 @@ func TestKunlunDSV41LocalTP8(t *testing.T) {
 		t.Fatalf("preview %d errors=%+v %.1500s", rec.Code, ev.Errors, rec.Body.String())
 	}
 	rank := ev.RankCommands[0]
+	if got := rank.Image; got != "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r1" {
+		t.Fatalf("unexpected preview image %q", got)
+	}
 	if !slices.Contains(rank.Command, "/opt/gpuworks/dsv41/sglang") || !slices.Contains(rank.Command, "serve") || rank.Env["DSV4_ENGRAM_INT8"] != "1" || rank.Env["MODEL_PATH"] == "" {
 		t.Fatalf("unexpected launch %+v", rank)
 	}

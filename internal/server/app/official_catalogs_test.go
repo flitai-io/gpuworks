@@ -217,7 +217,7 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 	const deepseek = "baidu-aicapx/deepseek-v4.1-flash-1017-w4a8-int4-dynamic"
 	const dsSpec = "w4a8-sglang-kunlun-oam-tp8-dspark-512k"
 	ds := read(deepseek, dsSpec)
-	if ds.Image != "gpuworks-local/p800-dsv41:sglang-v0.5.22-web1216" {
+	if ds.Image != "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r1" {
 		t.Fatalf("unexpected DeepSeek image %q", ds.Image)
 	}
 	ds.Image = "example.test/site:dspark"
@@ -231,6 +231,11 @@ func TestOAMFieldProfilesOnFreshInstallAndUpgrade(t *testing.T) {
 	}
 	const id = "qwen/qwen3-0.6b"
 	one, two := profiles[id][0], profiles[id][1]
+	for _, name := range profiles[id] {
+		if got := read(id, name).Image; got != "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3" {
+			t.Fatalf("unexpected P800 image for %s: %s", name, got)
+		}
+	}
 
 	const flash = "qwen/qwen3.8-flash-next"
 	const publicFlash = "bf16-vllm-kunlun-oam-tp8-piecewise-r2"

@@ -9,7 +9,7 @@ specs:
   display_name_en: P800 OAM · TP8 · DSPARK · 512K prefix reuse (trial)
   scenario: balanced
   engine: sglang
-  image: gpuworks-local/p800-dsv41:sglang-v0.5.22-web1216
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r1
   weights:
     quantization: w4a8
     sources:

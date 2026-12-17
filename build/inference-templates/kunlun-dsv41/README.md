@@ -4,8 +4,8 @@ The OAM field build installs the user profile
 `w4a8-sglang-kunlun-oam-tp8-dspark-512k` at catalog sync and preserves
 existing site edits. The official catalog is unchanged.
 
-Register the local Docker image
-`gpuworks-local/p800-dsv41:sglang-v0.5.22-web1216` (SGLang 0.5.22,
+Use the SWR image
+`swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r1` (SGLang 0.5.22,
 Kunlun plugin 9c8b5d82, XRE 5.49.0.0). It supplies the Kunlun serve entry
 point and hooks for serialized device initialization, synchronous weight
 copies and vision. The installer does not distribute the image.
@@ -17,11 +17,12 @@ non-loopback collective interface in preview.
 The long-context preset uses 524288 tokens, 16384-token prefill chunks,
 96 active requests and 64 SWA prefix tails to balance cache reuse and
 concurrency. Chunking can increase cold prefill latency. Allow 30 minutes
-for loading and graph capture. On 2026-12-16 the imported profile on this
-image reached readiness in 681 seconds and streamed a correct arithmetic
+for loading and graph capture. On 2026-12-16 the imported profile using the local
+`gpuworks-local/p800-dsv41:sglang-v0.5.22-web1216` image reached readiness in 681 seconds and streamed a correct arithmetic
 answer through the web playground. Direct engine tests reached 144038
 input tokens and 64 concurrent requests. The full configured limits
-remain untested.
+remain untested. Confirm the SWR release digest before deployment.
+On a site with an existing profile, select the SWR image explicitly.
 
 For an older schema 4 OAM installation, run from the repository root
 and import the resulting package under Inference Templates.

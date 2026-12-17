@@ -43,6 +43,9 @@ func TestKunlunPLEImageIdentity(t *testing.T) {
 		loader, limited bool
 	}{
 		{"mirror.invalid/renamed@" + r2, false, true},
+		{"mirror.invalid/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3", false, true},
+		{"mirror.invalid/site@sha256:04f52716db051578df03808f38f37a1012afbbea12579c31206777e69d9c9f3e", false, true},
+		{"mirror.invalid/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3@" + r1, false, false},
 		{r2, false, true},
 		{"mirror.invalid/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2@" + r1, false, false},
 		{"mirror.invalid/site:v9", true, true},

@@ -154,16 +154,23 @@ func (s CatalogSelection) UsesKunlunFP8PLE(engine, image string) bool {
 	if engine != EngineVLLM || s.ModelID != "qwen/qwen4-35b-a3b" || s.Quantization != "fp8" {
 		return false
 	}
-	const tag = "xre5.0.21.46-vllm0.25.1-r2"
-	const digest = "sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0"
-	if s.Env["GPUWORKS_QWEN4_BLOCK_FP16"] == "1" || kunlunRunner(image, tag, digest) {
+	const r2 = "xre5.0.21.46-vllm0.25.1-r2"
+	const r2Digest = "sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0"
+	// r3 changes the VF sampler only. Its FP8 embedding loader still
+	// requires TP1 and PP1, even on a whole card.
+	const r3 = "xre5.0.21.46-vllm0.25.1-r3"
+	const r3Digest = "sha256:04f52716db051578df03808f38f37a1012afbbea12579c31206777e69d9c9f3e"
+	usesPLE := func(ref string) bool {
+		return kunlunRunner(ref, r2, r2Digest) || kunlunRunner(ref, r3, r3Digest)
+	}
+	if s.Env["GPUWORKS_QWEN4_BLOCK_FP16"] == "1" || usesPLE(image) {
 		return true
 	}
 	// A pinned reference identifies its own content. For a site tag, the
 	// catalog can also declare other pull references for that very image.
 	if !strings.Contains(image, "@") && !strings.HasPrefix(image, "sha256:") {
 		for _, ref := range s.ImageSourcesFor(image) {
-			if kunlunRunner(ref, tag, digest) {
+			if usesPLE(ref) {
 				return true
 			}
 		}
