@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
-  "catalog_version": "2026-12-08.2f5be8f2",
-  "sha256": "5a0cdd2986efde5231a69d14682256aaec66366fdab77c3e5160b6d3b7e5e8fd",
+  "catalog_version": "2026-12-17.025a003a",
+  "sha256": "4e0bc2802ad90b65f7d34cce138223ef4253e7837f4ef58d1490e89519ed13ce",
   "series": [
     {
       "name": "Hyperflare · CUDA",
@@ -20,6 +20,19 @@
           ],
           "registry_digest": "sha256:89be3f3037625f2fc1490fec65a1d1fe2e64749463f9720a80db6c76cb35f722",
           "auto_select": "manual"
+        },
+        {
+          "name": "cuda13.2-flare0.7.5-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-flare0.7.5-r1",
+          "engine_version": "0.7.5",
+          "framework_version": "13.2",
+          "arch": "multi",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cuda13.2-flare0.7.5-r1"
+          ],
+          "registry_digest": "sha256:24df475c907e32da41df45362d588170961726d98470e3fca48e5618bbd187e4",
+          "auto_select": "manual",
+          "notes": "Flare 0.7.5 on 4 x DGX Spark (GB10, SM121), DGX OS kernel 6.17.0-1031-nvidia, driver 580.173.02, 200G RoCE switch, 2026-12-17: serves the DeepSeek-V4.1-Flash-1214 gb10 TP4 core with the compat libcuda 595.58.03 (without it, Prepare execution fails in cuGraphKernelNodeSetAttribute with CUDA_ERROR_INVALID_VALUE); RoCE over two rails needs the image's libibverbs."
         }
       ]
     },
