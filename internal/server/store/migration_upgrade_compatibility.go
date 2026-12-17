@@ -39,6 +39,10 @@ func repairableLegacyMigration(m migration, recordedName string) bool {
 	case 319:
 		// Standalone GPU previews used 319 before MFA shipped (ADR 0143).
 		return m.Name == "mfa" && recordedName == "gpu_physical_function_bdf"
+	case 320:
+		return m.Name == "inference_spec_multi_node" && recordedName == "shared_model_removal_target"
+	case 321:
+		return m.Name == "inference_spec_pd_policy" && recordedName == "gpu_physical_function_bdf"
 	}
 	return false
 }
