@@ -6,10 +6,11 @@ models:
   parameter_count: 7B DiT
   architecture: QwenImage21Pipeline
   model_config: {kv_cache: false}
+  input_modalities: [text, image]
   specs:
   - name: bf16-sglang-ppu-m890p-single-gpu
-    display_name_zh_cn: PPU M890P · BF16 · 单卡 · 文生图 · ASLLM 2.2.0
-    display_name_en: PPU M890P · BF16 · Single card · Text to image · ASLLM 2.2.0
+    display_name_zh_cn: M890P · BF16 · 单卡 · 文生图 · ASLLM 2.2.0
+    display_name_en: M890P · BF16 · Single GPU · Text to image · ASLLM 2.2.0
     scenario: balanced
     engine: sglang
     image: docker.io/library/asllm:2.2.0-pytorch2.13.0-ubuntu24.04-sail2.2.0-cuda13.0-sglang0.5.18-vllm0.27.0-py312

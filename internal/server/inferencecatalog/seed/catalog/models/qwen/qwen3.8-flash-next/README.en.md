@@ -8,7 +8,7 @@ The 96 GB and 141 GB H20 variants share the 4-GPU profile; admission uses the ca
 
 ## Eight M890P cards on one node
 
-`fp8-sglang-ppu-m890p-tp8-256k` uses TP8 and a 256K context. All eight workers share a network namespace. The profile sets `NCCL_SOCKET_IFNAME` and `GLOO_SOCKET_IFNAME` to `lo` to avoid selecting an unreachable interface during bootstrap. Multi-node deployments require an interface reachable from the other nodes.
+`fp8-sglang-ppu-m890p-tp8-256k` uses TP8 and a 256K context. All eight workers share a network namespace. The profile sets `NCCL_SOCKET_IFNAME` and `GLOO_SOCKET_IFNAME` to `lo` to avoid selecting an unreachable interface during bootstrap. This profile rejects multi-node deployments. The loopback interface serves only the eight workers in the same network namespace.
 
 ## vLLM profile (Hopper × 8, TP8)
 

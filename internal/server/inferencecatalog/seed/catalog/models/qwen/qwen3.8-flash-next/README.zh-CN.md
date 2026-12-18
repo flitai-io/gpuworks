@@ -8,7 +8,7 @@ H20 的 96 GB 和 141 GB 版本共用 4 卡配方，资源准入使用节点上�
 
 ## 真武 M890P 单机 8 卡
 
-`fp8-sglang-ppu-m890p-tp8-256k` 使用 TP8 和 256K 上下文。八个进程共享网络命名空间，`NCCL_SOCKET_IFNAME` 和 `GLOO_SOCKET_IFNAME` 均设为 `lo`，避免初始化时选中不可达的网卡。跨节点部署需要各节点之间可达的网卡。
+`fp8-sglang-ppu-m890p-tp8-256k` 使用 TP8 和 256K 上下文。八个进程共享网络命名空间，`NCCL_SOCKET_IFNAME` 和 `GLOO_SOCKET_IFNAME` 均设为 `lo`，避免初始化时选中不可达的网卡。本档拒绝跨节点部署，`lo` 仅供同一网络命名空间内的八个进程通信。
 
 ## vLLM 档（Hopper × 8，TP8）
 
