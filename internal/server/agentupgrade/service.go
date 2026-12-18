@@ -93,6 +93,10 @@ func New(st *store.Store, cfg Config) (*Service, error) {
 	return &Service{st: st, apiSt: apiSt, cfg: cfg, wake: make(chan struct{}, 1), events: make(chan Observation, 256)}, nil
 }
 func (s *Service) now() time.Time { return s.cfg.Now().UTC() }
+
+// TermIdleWindow returns the leadership-term idle grace window configured for
+// node drains (zero on single-server deployments).
+func (s *Service) TermIdleWindow() time.Duration { return s.cfg.TermIdleWindow }
 func (s *Service) notify() {
 	select {
 	case s.wake <- struct{}{}:

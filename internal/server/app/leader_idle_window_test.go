@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/agentbin"
+	"gpuworks.ai/gpuworks/internal/server/agentupgrade"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/controller"
 	"gpuworks.ai/gpuworks/internal/server/hub"
@@ -56,12 +57,12 @@ func TestNewAgentUpgradesSetsTermIdleWindowOnlyOnClusterMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both services construct cleanly; verify the single-server vs cluster
-	// configuration distinction via a quick check that both are usable.
-	if single == nil || clusterSvc == nil {
-		t.Fatal("nil agent upgrade service")
+	if got := single.TermIdleWindow(); got != 0 {
+		t.Fatalf("single-server TermIdleWindow() = %v, want 0", got)
 	}
-	// Ensure DefaultTermDrainIdleWindow stays aligned with the 60s drain window.
+	if got := clusterSvc.TermIdleWindow(); got != agentupgrade.DefaultDrainTimeout {
+		t.Fatalf("cluster-member TermIdleWindow() = %v, want %v", got, agentupgrade.DefaultDrainTimeout)
+	}
 	if controller.DefaultTermDrainIdleWindow != 60*time.Second {
 		t.Fatalf("DefaultTermDrainIdleWindow = %v, want 60s", controller.DefaultTermDrainIdleWindow)
 	}
