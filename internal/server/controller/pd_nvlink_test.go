@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -72,5 +74,23 @@ func TestStoppedNVLinkRankWaitsForCleanupBeforeReplacement(t *testing.T) {
 	waiting, err := f.ctrl.settleRetiring(t.Context(), f.dep, insts)
 	if err != nil || !waiting {
 		t.Fatalf("replacement must wait for agent cleanup: waiting=%t err=%v", waiting, err)
+	}
+}
+
+func TestNVLinkReconcileWaitsForRetiringGrantBeforeLaunching(t *testing.T) {
+	f := nvlinkFixture(t)
+	mode, ok := pdmode.Lookup("sglang-nvidia-mooncake-nvlink")
+	if !ok {
+		t.Fatal("missing NVLink mode")
+	}
+	for _, state := range []string{proto.InstDraining, proto.InstRemoving, proto.InstPendingRemoval} {
+		d := &unitDeployment{
+			dep: f.dep, pd: &pdDeployment{mode: mode},
+			insts: []store.Instance{{State: state, NVLinkGrantActive: true}},
+		}
+		launched, err := f.ctrl.launchPDGeneration(t.Context(), d, nil, planning.UnitSlot{}, nil, 1)
+		if err != nil || launched {
+			t.Fatalf("must wait without reporting a busy grant while %s: launched=%v err=%v", state, launched, err)
+		}
 	}
 }

@@ -656,7 +656,11 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	rolledBack, grantReleased := false, false
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if rebound, ok := updates["GPUIdents"].(string); ok && st.State != proto.InstStopped {
-			if err := checkNVLinkGPURebind(tx, inst, rebound, updates["GPUIndexes"].(string)); err != nil {
+			indexes, ok := updates["GPUIndexes"].(string)
+			if !ok {
+				indexes = inst.GPUIndexes
+			}
+			if err := checkNVLinkGPURebind(tx, inst, rebound, indexes); err != nil {
 				return err
 			}
 		}

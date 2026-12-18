@@ -886,6 +886,7 @@
     "PD_NVLINK_EXCLUSIVE": "NVLink IPC 要求手动放置、整卡独占、角色保持唤醒，且由平台直接分配显卡。",
     "PD_NVLINK_OTHER_TENANT": "节点 {{node}} 有其他租户的 GPU 组占用（{{count}} 处冲突），请等待容器释放。",
     "PD_NVLINK_BUSY": "节点 {{node}} 的 GPU 组仍由部署 {{deployment}} 持有，请等待容器释放。",
+    "PD_NVLINK_OCCUPIED": "节点 {{node}} 上同一 NVLink 组内的空闲卡不足，请等待卡释放或选择其他节点。",
     "PD_NVLINK_REQUIRED": "请在 {{node}} 上选择同一个 NVLink 互联组内的卡。当前候选卡为 {{gpus}}。",
     "PD_NVLINK_GRANT_INVALID": "实例 {{worker}} 的 NVLink GPU 卡组无效。",
     "PD_NVLINK_GPU_UNAVAILABLE": "GPU {{gpu}} 无法识别或无法独占分配给 NVLink IPC。",

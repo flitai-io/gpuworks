@@ -52,6 +52,8 @@ const (
 	ErrorPDNVLinkOtherTenant = "PD_NVLINK_OTHER_TENANT"
 	// ErrorPDNVLinkBusy means another claim overlaps the requested group.
 	ErrorPDNVLinkBusy = "PD_NVLINK_BUSY"
+	// ErrorPDNVLinkOccupied distinguishes unavailable cards from a missing interconnect.
+	ErrorPDNVLinkOccupied = "PD_NVLINK_OCCUPIED"
 	// ErrorPDNVLinkRequired means the P/D cards must fit in one reported clique.
 	ErrorPDNVLinkRequired = "PD_NVLINK_REQUIRED"
 	// ErrorPDNVLinkGrantInvalid names a worker whose snapshot cannot describe its grant.
