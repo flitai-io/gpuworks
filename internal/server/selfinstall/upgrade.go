@@ -74,6 +74,9 @@ type UpgradeReport struct {
 	// FinishedRestore is the snapshot of an interrupted rollback this run
 	// finished instead of upgrading (docs/adr/0108 decision 7).
 	FinishedRestore string
+	// LayoutChecks holds coded, parameterized check results from inspecting or
+	// migrating the root-owned install layout (ADR 0067).
+	LayoutChecks []LayoutCheckResult
 }
 
 // Upgrade replaces the installed binary with the release the channel (or a
@@ -96,6 +99,7 @@ func (i *Installer) Upgrade(ctx context.Context, req UpgradeRequest) (UpgradeRep
 	if err := i.refuseClusterMember("upgrade"); err != nil {
 		return UpgradeReport{}, err
 	}
+	i.stagePrivate = i.requiresRootOwnedLayout(inst.Mode, inst.ServiceUser)
 	req.Addr = installedProbeAddr(inst.Config)
 
 	unlock, err := i.lockUpgrade(ctx)
@@ -136,7 +140,11 @@ func (i *Installer) Upgrade(ctx context.Context, req UpgradeRequest) (UpgradeRep
 
 	local := strings.TrimSpace(inst.ReleaseID)
 	if local == "" {
-		local = version.Version
+		if inst.BinaryUntrusted {
+			local = "unknown"
+		} else {
+			local = version.Version
+		}
 	}
 	report := UpgradeReport{
 		From: local, To: target, Commit: src.Commit, BuiltAt: src.BuiltAt,
@@ -147,12 +155,14 @@ func (i *Installer) Upgrade(ctx context.Context, req UpgradeRequest) (UpgradeRep
 	// as a whole; what this layer narrates is progress.
 	if local == target {
 		report.UpToDate = true
+		report.LayoutChecks = i.copyLayoutChecks()
 		return report, nil
 	}
 	// A channel switch (nightly to release) can offer a release older than the
 	// running build; that is not an upgrade, and only --force installs it.
 	if target == src.ReleaseID && src.newerThan != nil && !src.newerThan(local, inst.BuiltAt) && !req.Force {
 		report.UpToDate, report.AheadOfChannel = true, true
+		report.LayoutChecks = i.copyLayoutChecks()
 		return report, nil
 	}
 	// Data a newer release wrote refuses an older one even under --force
@@ -162,18 +172,21 @@ func (i *Installer) Upgrade(ctx context.Context, req UpgradeRequest) (UpgradeRep
 			return UpgradeReport{}, err
 		}
 	}
-	if !req.Force {
+	if !req.Force && !inst.BinaryUntrusted {
 		if err := checkLocalVersion(local); err != nil {
 			return UpgradeReport{}, err
 		}
 	}
 	if req.Check {
 		report.Checked = true
+		report.LayoutChecks = i.copyLayoutChecks()
 		return report, nil
 	}
 	if err := i.runUpgrade(ctx, req, inst, src, &report); err != nil {
+		report.LayoutChecks = i.copyLayoutChecks()
 		return report, err
 	}
+	report.LayoutChecks = i.copyLayoutChecks()
 	return report, nil
 }
 
@@ -193,18 +206,20 @@ func checkLocalVersion(local string) error {
 // runUpgrade performs the replacement, rolling back when the new binary does
 // not come up.
 func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst installation, src upgradeSource, report *UpgradeReport) error {
-	if err := i.migrateLegacySharedRoot(ctx, inst.ServiceUser); err != nil {
-		return err
-	}
-	i.recordLayoutChanges(ctx, inst.Mode)
-	if i.layout.InSharedRoot() {
-		roots, err := i.permissionRoots()
+	rootOwned := i.requiresRootOwnedLayout(inst.Mode, inst.ServiceUser)
+	if rootOwned {
+		if err := i.migrateLegacyInstallRoot(ctx, inst.Mode, inst.ServiceUser); err != nil {
+			return err
+		}
+		i.recordLayoutChanges(ctx, inst.Mode)
+		roots, err := i.permissionRootsFor(true)
 		if err != nil {
 			return err
 		}
 		if err := i.checkGroupSharingACLs(roots); err != nil {
 			return err
 		}
+		i.stagePrivate = true
 	}
 	// A host can carry more than one installation; naming the one this run
 	// acts on is what tells an operator they picked the wrong one.
@@ -230,7 +245,7 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	if err != nil {
 		return err
 	}
-	if err := i.checkEdition(ctx, staged, report.To, req.AllowEditionChange, false); err != nil {
+	if err := i.checkEdition(ctx, staged, report.To, req.AllowEditionChange, false, inst.BinaryUntrusted); err != nil {
 		return fmt.Errorf("%w; %s", err, i.changedSoFar())
 	}
 	// A build with stopped-service steps asks the staged release for its
@@ -251,17 +266,19 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	// it must be able to start even if one of those was removed by hand. An
 	// upgrade runs as root, so any directory it just recreated has to be handed
 	// back to the service account before the service is asked to use it.
-	if err := i.prepareDirs(ctx); err != nil {
+	if err := i.prepareDirs(ctx, rootOwned); err != nil {
 		return err
 	}
-	if moved, err := i.isolateSharedConfig(ctx, nil); err != nil {
+	moved, err := i.isolateSharedConfig(ctx, nil, rootOwned)
+	if err != nil {
 		return err
-	} else if moved {
+	}
+	if moved {
 		i.noteSharedConfigMove()
 	}
 	if migrated, err := i.layout.sharedConfig(); err != nil {
 		return err
-	} else if migrated {
+	} else if migrated && (i.layout.InSharedRoot() || moved || i.unitNeedsConfigUpdate(inst.Mode)) {
 		// The config archive member remains server.yaml, but both this
 		// supervisor and rollback must use the writable private path.
 		// Reapply even after an earlier attempt published the alias but
@@ -284,6 +301,7 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	if err := i.chownTree(ctx, inst.ServiceUser); err != nil {
 		return err
 	}
+	i.recordLayoutChanges(ctx, inst.Mode)
 	wasActive := svc.Active(ctx)
 	i.io.Say("stopping the service")
 	if err := svc.Stop(ctx); err != nil {
@@ -475,4 +493,23 @@ func (i *Installer) finishInterruptedRestore(ctx context.Context, inst installat
 		return report, err
 	}
 	return report, nil
+}
+
+// unitNeedsConfigUpdate reports whether the installed supervisor definition
+// still points at a path other than i.layout.ConfigPath().
+func (i *Installer) unitNeedsConfigUpdate(mode string) bool {
+	if mode != ModeSystemd {
+		return true
+	}
+	unit, err := os.ReadFile(i.layout.UnitPath())
+	if err != nil {
+		return true
+	}
+	want := "ExecStart=" + systemdArgs([]string{i.layout.Binary(), "serve", "--config", i.layout.ConfigPath()})
+	for _, line := range unitLines(unit) {
+		if line == want {
+			return false
+		}
+	}
+	return true
 }

@@ -151,7 +151,7 @@ func TestLegacySharedRootUpgradeMigratesAndRollbackKeepsTheTrustedRoot(t *testin
 				t.Fatalf("config = %s, want the private path", path)
 			}
 			changes, foreign := splitForeign(layoutHistory(t, h))
-			if len(changes) != 2 || changes[0].Kind != LayoutChangeSharedRootOwner || changes[1].Kind != LayoutChangeSharedConfigMoved {
+			if len(changes) != 3 || changes[0].Kind != LayoutChangeSharedRootOwner || changes[1].Kind != LayoutChangeSharedConfigMoved || changes[2].Kind != LayoutChangeBinaryOwner {
 				t.Fatalf("layout history = %+v", changes)
 			}
 			// The agent's files from withSharedRoot do not belong to root

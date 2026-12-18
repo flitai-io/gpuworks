@@ -58,7 +58,12 @@ func (i *Installer) binaryEdition(ctx context.Context, path string) string {
 // and refuses a change unless allow is set. It runs before the service is
 // touched, so a refusal changes nothing. An allowed change is said out loud:
 // the release's own install steps belong to its binary, which this run is not.
-func (i *Installer) checkEdition(ctx context.Context, staged, releaseID string, allow, console bool) error {
+// When installedUntrusted is true, the existing installed binary failed the
+// root-executable trust check and must not be executed as root.
+func (i *Installer) checkEdition(ctx context.Context, staged, releaseID string, allow, console, installedUntrusted bool) error {
+	if installedUntrusted && !console {
+		return nil
+	}
 	installed := i.binaryEdition(ctx, i.layout.Binary())
 	release := i.binaryEdition(ctx, staged)
 	if installed == release {

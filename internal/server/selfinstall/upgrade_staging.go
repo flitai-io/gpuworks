@@ -54,7 +54,7 @@ func (i *Installer) upgradeStagingDirectory() (string, error) {
 	if i.staging != nil {
 		return i.staging.dir, nil
 	}
-	if !i.installedInSharedRoot() {
+	if !i.installedInSharedRoot() && !i.stagePrivate {
 		if err := mkdirAll(i.layout.TmpDir(), dirMode); err != nil {
 			return "", err
 		}
@@ -76,7 +76,11 @@ func (i *Installer) upgradeStagingDirectory() (string, error) {
 		return "", err
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {
-		return "", fmt.Errorf("create the private staging directory %s: %w; a server in the shared application root %s is upgraded as root (for example `sudo %s upgrade`)",
+		if i.installedInSharedRoot() {
+			return "", fmt.Errorf("create the private staging directory %s: %w; a server in the shared application root %s is upgraded as root (for example `sudo %s upgrade`)",
+				dir, err, i.layout.Dir, i.layout.Binary())
+		}
+		return "", fmt.Errorf("create the private staging directory %s: %w; a root-owned installation at %s is upgraded as root (for example `sudo %s upgrade`)",
 			dir, err, i.layout.Dir, i.layout.Binary())
 	}
 	info, err := lstatOwned(dir)
@@ -213,7 +217,7 @@ func (i *Installer) installStagedBinary(ctx context.Context, staged string) erro
 	if err := os.Rename(staged, target); err != nil {
 		return err
 	}
-	return i.rootOwnSharedBinary(ctx)
+	return i.ensureRootOwnedBinary(ctx, target)
 }
 
 // verify checks the private staging directory and the staged binary in it.

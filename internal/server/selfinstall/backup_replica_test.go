@@ -466,7 +466,7 @@ func TestUpgradeFinishesAnInterruptedRestoreFirst(t *testing.T) {
 		t.Fatalf("report = %+v, %v", report, err)
 	}
 	assertRestored(t, h, before)
-	if !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo chown -R "+DefaultServiceUser+":"+DefaultServiceUser+" "+h.layout.Dir, "sudo systemctl restart gpuworks") {
+	if !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo chown -R "+DefaultServiceUser+":"+DefaultServiceUser+" "+h.layout.DataDir, "sudo chown -h 0:0 "+h.layout.Dir, "sudo chown -h 0:0 "+h.layout.Binary(), "sudo systemctl restart gpuworks") {
 		t.Fatalf("commands = %v", h.run.executed())
 	}
 	if got := len(snapshotsIfAny(t, h.layout.BackupsDir)); got != 1 {

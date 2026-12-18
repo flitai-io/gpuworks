@@ -415,11 +415,13 @@ func (i *Installer) restoreFiles(path string, policy securefile.Policy, inv back
 // group access unless the policy shares it) for the rest.
 func restoredMode(header *tar.Header, target string, policy securefile.Policy) os.FileMode {
 	mode := header.FileInfo().Mode().Perm()
+	base := filepath.Base(target)
+	isBin := base == binaryName || base == helperName
 	if mode == 0 {
 		// The snapshot's own files always carry a mode; a missing one is a
 		// hand-built archive, which gets the conservative defaults.
 		mode = 0o600
-		if base := filepath.Base(target); base == binaryName || base == helperName {
+		if isBin {
 			mode = binaryMode
 		}
 	}
@@ -427,7 +429,11 @@ func restoredMode(header *tar.Header, target string, policy securefile.Policy) o
 		return policy.Mode()
 	}
 	mode &^= 0002
-	if _, group := policy.GroupID(); !group {
+	if isBin {
+		// Restored binaries must never be group-writable, even when the
+		// installation shares sensitive data files through the service group.
+		mode &^= 0020
+	} else if _, group := policy.GroupID(); !group {
 		mode &^= 0020
 	}
 	return mode
@@ -481,15 +487,27 @@ func writeRestoredTemp(reader io.Reader, target string, mode os.FileMode, policy
 	if _, err := io.Copy(tmp, io.LimitReader(reader, maxExtractedBinaryBytes)); err != nil {
 		return fail(err)
 	}
-	if err := ownLikeParent(tmp, false); err != nil {
-		return fail(err)
-	}
-	if err := policy.Apply(tmp); err != nil {
-		return fail(err)
-	}
-	if mode != policy.Mode() {
+	base := filepath.Base(target)
+	if base == binaryName || base == helperName {
+		// Keep restored binaries owned by the install directory's owner and
+		// group (root:root) instead of handing them to the service group.
+		if err := ownLikeParent(tmp, true); err != nil {
+			return fail(err)
+		}
 		if err := tmp.Chmod(mode); err != nil {
 			return fail(err)
+		}
+	} else {
+		if err := ownLikeParent(tmp, false); err != nil {
+			return fail(err)
+		}
+		if err := policy.Apply(tmp); err != nil {
+			return fail(err)
+		}
+		if mode != policy.Mode() {
+			if err := tmp.Chmod(mode); err != nil {
+				return fail(err)
+			}
 		}
 	}
 	if err := tmp.Sync(); err != nil {
