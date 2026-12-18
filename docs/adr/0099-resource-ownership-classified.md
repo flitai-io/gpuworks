@@ -1,6 +1,6 @@
 # ADR 0099: 第 2 步：资源表的归属分类，子表从父行得出租户
 
-日期：2026-12-02 · 状态：已接受，第 1 至 5 步与第 7 步已实施，第 6 步部分实施（还有几个读整台安装的方法没改名），第 5 步的 churn 对比还没跑，建第一个非默认租户之前还剩的见实施状态（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 7.2 与决策 9 的「第 2 步分类」清单；修订其决策 1，让子表从父行得出租户，并修订决策 6 里第 2 步要改写的历史迁移清单；[ADR 0100](0100-account-and-tenant-states.md) 与 [ADR 0103](0103-metering-facts.md) 依赖本 ADR 的 key 与部署归属，[ADR 0101](0101-action-authorization.md) 定谁能写平台数据，[ADR 0102](0102-count-limits-and-resource-scope.md) 定租户能用目录里的哪些条目）
+日期：2026-12-02 · 状态：已接受，第 1 至 5 步与第 7 步已实施，第 6 步部分实施（还有几个读整台安装的方法没改名），第 5 步的 churn 对比还没跑，建第一个非默认租户之前还剩的见实施状态（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 7.2 与决策 9 的「第 2 步分类」清单；修订其决策 1，让子表从父行得出租户，并修订决策 6 里第 2 步要改写的历史迁移清单；[ADR 0100](0100-account-and-tenant-states.md) 与 [ADR 0103](0103-metering-facts.md) 依赖本 ADR 的 key 与部署归属，[ADR 0101](0101-action-authorization.md) 定谁能写平台数据，[ADR 0102](0102-count-limits-and-resource-scope.md) 定租户能用目录里的哪些条目）；跨租户共享路由、`api_key_shared_models` 与全局账号属主核对见 [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md)（提议中）
 
 ## 背景
 

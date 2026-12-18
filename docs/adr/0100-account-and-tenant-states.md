@@ -1,6 +1,6 @@
 # ADR 0100: 账号有启用、停用、锁定三种状态，租户可以停用；状态只拒绝新的使用，不中断运行中的工作
 
-日期：2026-12-02 · 状态：提议中，第 1、2 步已实施，第 3 步未实施；2026-12-09 补充登录失败的含义（文末），2026-12-13 补充决策 5、7（补充 [ADR 0085](0085-external-identity-connectors.md) 决策 4、7 与 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 3、8；租户状态依赖 [ADR 0099](0099-resource-ownership-classified.md) 的 key 归属与 [ADR 0101](0101-action-authorization.md) 的角色上限；平台管理员怎样作用于别的租户的账号由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 1、2 补充）
+日期：2026-12-02 · 状态：提议中，第 1、2 步已实施，第 3 步未实施；2026-12-09 补充登录失败的含义（文末），2026-12-13 补充决策 5、7（补充 [ADR 0085](0085-external-identity-connectors.md) 决策 4、7 与 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 3、8；租户状态依赖 [ADR 0099](0099-resource-ownership-classified.md) 的 key 归属与 [ADR 0101](0101-action-authorization.md) 的角色上限；平台管理员怎样作用于别的租户的账号由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 1、2 补充）；全局停用与单租户吊销区分及共享路由联动见 [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md)（提议中）
 
 ## 背景
 

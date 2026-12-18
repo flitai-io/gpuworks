@@ -1,6 +1,6 @@
 # ADR 0103: 计量事实：按归属记下卡时与 token，周期关闭后不再改；定价不在核心
 
-日期：2026-12-02 · 状态：已接受（2026-12-09，见「负责人决定（2026-12-09）」；依赖 [ADR 0099](0099-resource-ownership-classified.md) 的资源归属；修订 [ADR 0055](0055-long-term-statistics.md) 决策 5 中卡时只存在 `stats.db` 的安排；修订 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 9.4：扩展的读以调用的请求为界，没有调用请求的跨租户读要特权授予，本组 ADR 共用这条规则（决策 4）；补充 [ADR 0071](0071-installable-extensions.md) 决策 5：开放给插件包时，发布者证书要有新的格式版本来授予特权读；为 [ADR 0102](0102-count-limits-and-resource-scope.md) 与 [ADR 0105](0105-held-actions.md) 的扩展提供依据）。部分实施。补充（2026-12-04，[ADR 0120](0120-member-local-data-in-a-cluster.md)）已确认；决策 2 于 2026-12-10 修订，决策 4、6 于 2026-12-13 修订
+日期：2026-12-02 · 状态：已接受（2026-12-09，见「负责人决定（2026-12-09）」；依赖 [ADR 0099](0099-resource-ownership-classified.md) 的资源归属；修订 [ADR 0055](0055-long-term-statistics.md) 决策 5 中卡时只存在 `stats.db` 的安排；修订 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 9.4：扩展的读以调用的请求为界，没有调用请求的跨租户读要特权授予，本组 ADR 共用这条规则（决策 4）；补充 [ADR 0071](0071-installable-extensions.md) 决策 5：开放给插件包时，发布者证书要有新的格式版本来授予特权读；为 [ADR 0102](0102-count-limits-and-resource-scope.md) 与 [ADR 0105](0105-held-actions.md) 的扩展提供依据）。部分实施。补充（2026-12-04，[ADR 0120](0120-member-local-data-in-a-cluster.md)）已确认；决策 2 于 2026-12-10 修订，决策 4、6 于 2026-12-13 修订；跨租户共享推理的归属口径见 [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md)（提议中）
 
 ## 背景
 

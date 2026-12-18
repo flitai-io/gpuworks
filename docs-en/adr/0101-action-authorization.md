@@ -6,6 +6,7 @@ Date: 2026-12-02 · Status: Accepted, partly implemented (see Implementation sta
 - Amended 2026-12-11: decision 5 adds default-member fallback rows, applying only to members to whom the same pusher gives no account row.
 - Amended 2026-12-12: tenant administrators remain bound by tenant hard restriction rows and their own account rows, and the role is decided at request time (decisions 5 and 6); not implemented yet.
 - Amended 2026-12-13: non-default tenants are created only on an installation where an extension sets a tenant capacity; while none does, no tenant can be created, and existing tenants are unaffected ([ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decision 11.4).
+- 2026-12-17 (proposed): decisions 3, 5, 6 and 7 are proposed to be revised by [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md) (no tenant-local `admin` in non-default tenants, `users.*` moved to platform scope, `batches.create`/`batches.cancel` for own batches moved to member level while the remaining three cross-member admin actions stay with platform administrators, installation-wide `tenant_id = 0` default-member fallback rows raising the marker to v2 to close the new-tenant window, and extension-delegated management routes checked by extensions at member level under `RouteScopeTenant`).
 
 ## Background
 
@@ -175,7 +176,7 @@ Step numbers are cited by other documents and stay unchanged.
 6. Plugin packages pushing `actions.restrictions`: when the first plugin package needs it.
 7. Default-member fallback rows (the 2026-12-11 and 2026-12-12 amendments of decisions 5 and 6): not implemented yet.
 
-<!-- translation-source-sha256: 88f0efe98b49c1d9a2620110529c5a1eeeffadbfbb6a542dccaf59b28903c1f9 # ADR 0101: Each Core Route Declares Its Action; the Core Sets a Role Ceiling, and Extensions Can Only Tighten It per Tenant and Account -->
+<!-- translation-source-sha256: 7faecd2730eed9d08898e335dbff99672bc6594229061c66cc549238c22ff697 # ADR 0101: Each Core Route Declares Its Action; the Core Sets a Role Ceiling, and Extensions Can Only Tighten It per Tenant and Account -->
 
 <!-- translation-source-sha256: b74ddf36c5bdd8c1136c7f65f9f619ca4b7ac5f4b3ef81e1eb6235ffd9a90511 ## Background -->
 
