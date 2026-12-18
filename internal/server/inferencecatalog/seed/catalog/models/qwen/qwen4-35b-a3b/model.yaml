@@ -3172,7 +3172,7 @@ specs:
   display_name_en: Hygon BW · BF16 · 2 cards · 32K
   scenario: balanced
   engine: sglang
-  image: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   weights:
     quantization: bf16
     sources:
@@ -3425,7 +3425,7 @@ specs:
   display_name_en: Hygon BW · FP8 · 2 cards · 128K · throughput
   scenario: throughput
   engine: sglang
-  image: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   weights:
     quantization: fp8
     sources:
@@ -3680,7 +3680,9 @@ specs:
   display_name_en: Hygon BW · W8A8 · 2 cards · 32K · throughput
   scenario: throughput
   engine: sglang
-  image: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
+  env:
+    GPUWORKS_QSA_BOLTOPS_DECODE: '1'
   weights:
     quantization: w8a8
     sources:
@@ -3972,7 +3974,9 @@ specs:
   display_name_en: Hygon BW · W8A8 · 2 cards · 32K · low latency
   scenario: latency
   engine: sglang
-  image: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
+  env:
+    GPUWORKS_QSA_BOLTOPS_DECODE: '1'
   weights:
     quantization: w8a8
     sources:

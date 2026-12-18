@@ -151,27 +151,101 @@ func TestBuiltinTemplateOtherGpuworksImagesDeclareSources(t *testing.T) {
 	}
 }
 
-// privateRegistryHosts are registries an ordinary user cannot pull from over
-// the public internet. Built-in templates ship to every installation, so their
-// image and image_sources name only publicly pullable copies (Docker Hub,
-// quay.io, SWR); a site that runs a private mirror configures it as a pull
-// source rule instead.
-var privateRegistryHosts = []string{"registry.zstack.ai"}
-
 func TestBuiltinTemplateImagesArePubliclyPullable(t *testing.T) {
 	catalog, err := Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}
+	specRefs := map[string][]string{}
 	for _, model := range catalog.Models {
 		for _, spec := range model.Specs {
-			for _, ref := range append([]string{spec.Image}, spec.ImageSources...) {
-				for _, host := range privateRegistryHosts {
-					if strings.HasPrefix(ref, host+"/") {
-						t.Errorf("%s/%s references %s on the private registry %s; list a public copy instead", model.ModelID, spec.Name, ref, host)
-					}
+			where := model.ModelID + "/" + spec.Name
+			specRefs[where] = append([]string{spec.Image}, spec.ImageSources...)
+		}
+	}
+	for _, problem := range publicPullProblems(specRefs) {
+		t.Error(problem)
+	}
+}
+
+func TestPublicPullGateAdmitsOnlyGrandfatheredPrivateImages(t *testing.T) {
+	privateImage := "registry.zstack.ai/vendor/plamo:v0.26.0"
+	privateMirror := "reg.docker.alibaba-inc.com:443/vendor/plamo:v0.26.0"
+	privateMirrorNoPort := "reg.docker.alibaba-inc.com/vendor/plamo:v0.26.0"
+	publicRegistryWithPort := "quay.io:443/vendor/plamo:v0.26.0"
+
+	for _, tc := range []struct {
+		name      string
+		specRefs  map[string][]string
+		wantError string
+	}{
+		{
+			name: "newly listed private primary is rejected",
+			specRefs: map[string][]string{
+				"pfnet/plamo-2-translate/bf16-vllm-nvidia-general": {privateImage},
+			},
+			wantError: privateImage,
+		},
+		{
+			name: "fifth M890P profile is rejected",
+			specRefs: map[string][]string{
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-256k": {m890pASLLMImage},
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k": {m890pASLLMImage},
+			},
+			wantError: "qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k references " + m890pASLLMImage,
+		},
+		{
+			name: "private mirror with port is rejected",
+			specRefs: map[string][]string{
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k": {m890pASLLMImage, privateMirror},
+			},
+			wantError: privateMirror,
+		},
+		{
+			name: "private mirror without port is rejected",
+			specRefs: map[string][]string{
+				"qwen/qwen3.8-flash-next/fp8-sglang-ppu-m890p-tp8-128k": {m890pASLLMImage, privateMirrorNoPort},
+			},
+			wantError: privateMirrorNoPort,
+		},
+		{
+			name: "public registry with port is allowed",
+			specRefs: map[string][]string{
+				"pfnet/plamo-2-translate/bf16-vllm-nvidia-general": {publicRegistryWithPort},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			problems := publicPullProblems(tc.specRefs)
+			if tc.wantError != "" {
+				if len(problems) == 0 {
+					t.Fatalf("expected private reference %s to be rejected", tc.wantError)
 				}
+				if !containsProblem(problems, tc.wantError) {
+					t.Fatalf("problems %v do not mention %q", problems, tc.wantError)
+				}
+				return
 			}
+			if len(problems) != 0 {
+				t.Fatalf("public reference rejected: %v", problems)
+			}
+		})
+	}
+}
+
+func TestRegistryHostNormalizationIgnoresPortAndTrailingDot(t *testing.T) {
+	for _, tc := range []struct {
+		image string
+		host  string
+	}{
+		{"registry.zstack.ai:443/vendor/image:v1", "registry.zstack.ai"},
+		{"REGISTRY.ZSTACK.AI./vendor/image:v1", "registry.zstack.ai"},
+		{"reg.docker.alibaba-inc.com:443/vendor/image:v1", "reg.docker.alibaba-inc.com"},
+		{"quay.io:443/vendor/image:v1", "quay.io"},
+		{"gpuworks/gpuworks-runner:r1", "docker.io"},
+	} {
+		if got := catalogImageHost(tc.image); got != tc.host {
+			t.Errorf("catalogImageHost(%q) = %q, want %q", tc.image, got, tc.host)
 		}
 	}
 }
