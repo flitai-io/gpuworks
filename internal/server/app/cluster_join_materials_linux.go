@@ -72,17 +72,22 @@ func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoin
 		return rotateOrResumeJoinIdentity(ctx, path, target, token)
 	}
 	var prepared ClusterJoinInfo
-	if dirOrFileExists(dir) {
+	var persistedURL string
+	existedBefore := dirOrFileExists(dir)
+	if existedBefore {
 		if token != "" {
+			orig, cfgErr := readJoinConfigOnly(dir)
+			if cfgErr != nil {
+				return result, cfgErr
+			}
+			persistedURL = orig.EnrollmentURL
 			prepared, err = loadClusterJoinForRotation(dir, target)
 			if err != nil {
 				return result, err
 			}
 			// Re-verify maintenance marker matches persisted identity.
 			expectedTarget := prepared.ClusterJoinTarget
-			if orig, cfgErr := readJoinConfigOnly(dir); cfgErr == nil {
-				expectedTarget.EnrollmentURL = orig.EnrollmentURL
-			}
+			expectedTarget.EnrollmentURL = persistedURL
 			if _, err := finishClusterJoin(path, expectedTarget); err != nil {
 				return result, err
 			}
@@ -91,12 +96,14 @@ func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoin
 			if err != nil {
 				return result, err
 			}
+			persistedURL = prepared.EnrollmentURL
 		}
 	} else {
 		prepared, err = prepareClusterJoinLocked(ctx, root, path, target)
 		if err != nil {
 			return result, err
 		}
+		persistedURL = prepared.EnrollmentURL
 	}
 	key, err := identity.LoadMemberKey(filepath.Join(dir, "member.key"))
 	if err != nil {
@@ -125,7 +132,7 @@ func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoin
 		}
 		return result, recErr
 	}
-	if prepared.ClusterJoinTarget != target {
+	if persistedURL != target.EnrollmentURL {
 		// On an uncommitted .join with a different EnrollmentURL, check if the
 		// previous key was already admitted & rejected, and rotate if so.
 		if token != "" {
@@ -140,7 +147,7 @@ func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoin
 		}
 		return result, errors.New("join destination differs from the persisted target")
 	}
-	client, err := enrollment.NewClient(prepared.EnrollmentURL, prepared.ClusterID, prepared.CAFingerprint, prepared.Protocol)
+	client, err := enrollment.NewClient(persistedURL, prepared.ClusterID, prepared.CAFingerprint, prepared.Protocol)
 	if err != nil {
 		return result, err
 	}
@@ -149,7 +156,12 @@ func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoin
 	if err != nil && token != "" && ctx.Err() == nil {
 		certificate, err = client.ExchangeWithOrigin(ctx, token, key, prepared.Address, prepared.EnrollmentOrigin)
 		if err != nil && ctx.Err() == nil {
-			certificate, err = client.RecoverForOrigin(ctx, key, prepared.Address, prepared.EnrollmentOrigin)
+			recCert, recErr := client.RecoverForOrigin(ctx, key, prepared.Address, prepared.EnrollmentOrigin)
+			if recErr == nil {
+				certificate, err = recCert, nil
+			} else if existedBefore && isAdmissionRejectedStatus(err) && isAdmissionRejectedStatus(recErr) {
+				return rotateOrResumeJoinIdentity(ctx, path, target, token)
+			}
 		}
 	}
 	if err != nil {

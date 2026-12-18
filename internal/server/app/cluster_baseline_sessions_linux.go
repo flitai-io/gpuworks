@@ -153,6 +153,17 @@ func (s *baselineSessionStore) get(key string) *baselineSession {
 	return sess
 }
 
+func (s *baselineSessionStore) evict(key string, sess *baselineSession) {
+	if s == nil || sess == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.sessions[key]; ok && cur == sess {
+		s.deleteLocked(key, cur)
+	}
+}
+
 func (s *baselineSessionStore) pin(sess *baselineSession) func() {
 	if sess == nil {
 		return func() {}

@@ -190,16 +190,3 @@ func verifyCandidateRemoteReplica(ctx context.Context, client *http.Client, endp
 	candidateProofObserve(ctx, proofRemoteProbe, started, verified)
 	return err
 }
-
-func verifyCandidateRemoteBatch(ctx context.Context, client *http.Client, endpoint string, files []materialBatchItem, memberID uint64) error {
-	started := candidateProofStart(ctx)
-	err := verifyRemoteMaterialBatch(ctx, client, endpoint, files, memberID)
-	verified := int64(0)
-	if err == nil {
-		for _, file := range files {
-			verified += file.Bytes
-		}
-	}
-	candidateProofObserve(ctx, proofRemoteBatch, started, verified)
-	return err
-}

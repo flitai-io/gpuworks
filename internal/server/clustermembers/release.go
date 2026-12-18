@@ -285,6 +285,9 @@ func (s *Service) filterRequiredDelivery(ctx context.Context, members []cluster.
 	if len(undelivered) == 0 {
 		return nil
 	}
+	if ctx.Err() != nil {
+		return undelivered
+	}
 	required := make(map[uint64]bool, len(members))
 	if leader, err := s.node.Leader(ctx); err == nil && leader.ID != 0 {
 		required[leader.ID] = true
@@ -314,7 +317,10 @@ func (s *Service) ReleaseExpiredAtAddress(ctx context.Context, address string, n
 	if err != nil {
 		return ReleaseResult{}, err
 	}
-	if st.bindingErr != nil || len(st.binding.Unbound) > 0 {
+	if st.bindingErr != nil {
+		return ReleaseResult{Skipped: true, Reason: "binding_error"}, st.bindingErr
+	}
+	if len(st.binding.Unbound) > 0 {
 		return ReleaseResult{Skipped: true, Reason: "binding_unresolved"}, nil
 	}
 	for _, a := range st.admissions {

@@ -15,6 +15,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -132,14 +133,14 @@ func doWithConnRetry(ctx context.Context, client *http.Client, makeRequest func(
 	delay := 50 * time.Millisecond
 	const maxDelay = time.Second
 	for {
-		var handshakeDone, wroteRequest bool
+		var handshakeDone, wroteRequest atomic.Bool
 		trace := &httptrace.ClientTrace{
 			TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
 				if err == nil {
-					handshakeDone = true
+					handshakeDone.Store(true)
 				}
 			},
-			WroteRequest: func(httptrace.WroteRequestInfo) { wroteRequest = true },
+			WroteRequest: func(httptrace.WroteRequestInfo) { wroteRequest.Store(true) },
 		}
 		reqCtx := httptrace.WithClientTrace(ctx, trace)
 		req, err := makeRequest(reqCtx)
@@ -147,7 +148,7 @@ func doWithConnRetry(ctx context.Context, client *http.Client, makeRequest func(
 			return nil, err
 		}
 		resp, err := client.Do(req)
-		if err == nil || ctx.Err() != nil || !retryableJoinConnError(err, handshakeDone, wroteRequest) {
+		if err == nil || ctx.Err() != nil || !retryableJoinConnError(err, handshakeDone.Load(), wroteRequest.Load()) {
 			return resp, err
 		}
 		timer := time.NewTimer(delay)

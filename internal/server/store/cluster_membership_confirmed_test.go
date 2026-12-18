@@ -3,9 +3,10 @@ package store
 import (
 	"context"
 	"errors"
-	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 func TestConfirmedClusterMembershipFollowsSuccessfulGrantsOnly(t *testing.T) {

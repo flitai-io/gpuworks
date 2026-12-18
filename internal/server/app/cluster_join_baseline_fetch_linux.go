@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -26,6 +27,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/catalogasset"
 )
+
+var baselineFetchRetryDelay = 250 * time.Millisecond
 
 func fetchAllBaselinePages(ctx context.Context, hold *clusterJoinHold, members []store.ClusterTransportMember) ([]dto.ClusterBaselineItem, int64, time.Time, error) {
 	endpoints := []string{hold.info.EnrollmentURL}
@@ -66,7 +69,7 @@ func fetchAllBaselinePages(ctx context.Context, hold *clusterJoinHold, members [
 					}
 					return nil, 0, time.Time{}, messages.NewProductError(messages.ErrorMaterialReadForbidden, statusErr.Error(), statusErr.Params)
 				}
-				if statusErr.Unavailable() {
+				if statusErr.Unavailable() || statusErr.Code == http.StatusTooManyRequests {
 					anyRetryable = true
 				}
 			}
@@ -75,7 +78,7 @@ func fetchAllBaselinePages(ctx context.Context, hold *clusterJoinHold, members [
 		if !anyRetryable {
 			break
 		}
-		timer := time.NewTimer(250 * time.Millisecond)
+		timer := time.NewTimer(baselineFetchRetryDelay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

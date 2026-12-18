@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -387,5 +388,56 @@ func TestFetchBaselineZeroWindowSetsDeadlineAndENOSPCSurfacesDirectly(t *testing
 	}
 	if alreadyPresentBaselineItem(t.Context(), dir, replicasRoot, badItem) {
 		t.Fatal("alreadyPresentBaselineItem must reject .. traversal")
+	}
+
+	// 4. HTTP 429 from /_cluster/baseline must trigger retry in fetchAllBaselinePages
+	// instead of aborting immediately.
+	origRetryDelay := baselineFetchRetryDelay
+	baselineFetchRetryDelay = 10 * time.Millisecond
+	t.Cleanup(func() { baselineFetchRetryDelay = origRetryDelay })
+
+	var baselineCalls atomic.Int32
+	srv429 := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != enrollment.BaselinePath {
+			http.NotFound(w, r)
+			return
+		}
+		if baselineCalls.Add(1) <= 2 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte("too many in-flight baseline requests"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(dto.ClusterBaselineResponse{
+			ReadPoint:              "rp-after-429",
+			Items:                  nil,
+			WindowRemainingSeconds: 300,
+		})
+	}))
+	srv429.TLS = srv.TLS
+	srv429.StartTLS()
+	t.Cleanup(srv429.Close)
+
+	hold429 := &clusterJoinHold{
+		info: ClusterJoinInfo{
+			ClusterJoinTarget: ClusterJoinTarget{
+				ClusterID:     clusterID,
+				CAFingerprint: caFP,
+				Protocol:      proto.ClusterProtocolVersion,
+				EnrollmentURL: srv429.URL + "/api/v1/cluster/enrollment/certificate",
+			},
+		},
+		key: clientKey,
+		snapshot: joinMaterialSnapshot{
+			CertificatePEM: string(clientCert),
+		},
+	}
+	_, _, dl429, err := fetchAllBaselinePages(t.Context(), hold429, nil)
+	if err != nil {
+		t.Fatalf("fetchAllBaselinePages should retry 429 and succeed: %v", err)
+	}
+	if baselineCalls.Load() != 3 || dl429.IsZero() {
+		t.Fatalf("expected 3 attempts (2x429 + 1x200) and non-zero deadline, got calls=%d deadline=%v", baselineCalls.Load(), dl429)
 	}
 }

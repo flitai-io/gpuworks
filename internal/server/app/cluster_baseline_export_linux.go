@@ -157,6 +157,9 @@ func handleClusterBaseline(
 	}
 	page, nextCursor, err := sessions.readPage(sess, req.Cursor)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			sessions.evict(key, sess)
+		}
 		if errors.Is(err, errBaselineCursorNotFound) || errors.Is(err, os.ErrNotExist) {
 			writeMemberRouteProductError(w, http.StatusConflict, messages.ErrorClusterJoinBaselineExpired, "baseline export session expired; request a new baseline", nil)
 			return

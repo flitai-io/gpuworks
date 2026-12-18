@@ -177,6 +177,11 @@ func TestReceiveClusterMaterialsIdentityRotationFlowAndRefusals(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": api.ErrorClusterAdmissionRejected})
 			return
 		}
+		if revoked[fp] {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": api.ErrorClusterAdmissionRejected})
+			return
+		}
 		if conflictOnce > 0 {
 			conflictOnce--
 			w.WriteHeader(http.StatusForbidden)
@@ -463,5 +468,77 @@ func TestReceiveClusterMaterialsIdentityRotationFlowAndRefusals(t *testing.T) {
 	}
 	if rotated3.KeyFingerprint == rotated2.KeyFingerprint {
 		t.Fatal("expected rotation after baseline expiry to produce a new key")
+	}
+
+	// 11. Resuming a pre-existing .join.staging with a different EnrollmentURL
+	// must atomically rewrite stagingDir/config.json before Step 2 swap so the
+	// resulting .join/config.json carries the new EnrollmentURL.
+	stagedOldURL, _, err := createStagingJoinIdentity(t.Context(), dataDir, stagingDir, target)
+	if err != nil {
+		t.Fatalf("createStagingJoinIdentity(old URL): %v", err)
+	}
+	mu.Lock()
+	validToken = "token-5"
+	mu.Unlock()
+	resumedNewURL, err := ReceiveClusterMaterials(t.Context(), cfg, target2, "token-5")
+	if err != nil {
+		t.Fatalf("resuming pre-existing .join.staging with changed EnrollmentURL failed: %v", err)
+	}
+	if resumedNewURL.KeyFingerprint != stagedOldURL.KeyFingerprint {
+		t.Fatalf("expected resumed staging fingerprint %q, got %q", stagedOldURL.KeyFingerprint, resumedNewURL.KeyFingerprint)
+	}
+	if resumedNewURL.EnrollmentURL != target2.EnrollmentURL {
+		t.Fatalf("expected updated EnrollmentURL %q, got %q", target2.EnrollmentURL, resumedNewURL.EnrollmentURL)
+	}
+	onDiskCfg, err := readJoinConfigOnly(filepath.Join(dataDir, "gpuworks.db.join"))
+	if err != nil || onDiskCfg.EnrollmentURL != target2.EnrollmentURL {
+		t.Fatalf("on-disk .join/config.json EnrollmentURL=%q err=%v, want %q", onDiskCfg.EnrollmentURL, err, target2.EnrollmentURL)
+	}
+
+	// 12. Uncommitted .join (no materials.commit) with persistedURL == target.EnrollmentURL
+	// whose key was admitted and revoked rotates cleanly to a fresh key.
+	uncommittedDir := t.TempDir()
+	_ = os.Chmod(uncommittedDir, 0o700)
+	uncommittedCfg := Config{DataDir: uncommittedDir}
+	prepUncommitted, err := PrepareClusterJoin(t.Context(), uncommittedCfg, target)
+	if err != nil {
+		t.Fatalf("PrepareClusterJoin(uncommitted): %v", err)
+	}
+	mu.Lock()
+	admitted[prepUncommitted.KeyFingerprint] = target.Address
+	revoked[prepUncommitted.KeyFingerprint] = true
+	validToken = "token-6"
+	mu.Unlock()
+	rotSameURL, err := ReceiveClusterMaterials(t.Context(), uncommittedCfg, target, "token-6")
+	if err != nil {
+		t.Fatalf("rotation of revoked uncommitted .join (same URL) failed: %v", err)
+	}
+	if rotSameURL.KeyFingerprint == prepUncommitted.KeyFingerprint {
+		t.Fatal("expected uncommitted same-URL rotation to produce a fresh key")
+	}
+
+	// 13. Uncommitted .join (no materials.commit) with persistedURL != target.EnrollmentURL
+	// rejects when token == "" and rotates cleanly to target2 when token != "".
+	uncommittedDir2 := t.TempDir()
+	_ = os.Chmod(uncommittedDir2, 0o700)
+	uncommittedCfg2 := Config{DataDir: uncommittedDir2}
+	prepUncommitted2, err := PrepareClusterJoin(t.Context(), uncommittedCfg2, target)
+	if err != nil {
+		t.Fatalf("PrepareClusterJoin(uncommitted2): %v", err)
+	}
+	if _, err := ReceiveClusterMaterials(t.Context(), uncommittedCfg2, target2, ""); err == nil || !strings.Contains(err.Error(), "differs from the persisted target") {
+		t.Fatalf("uncommitted .join with different URL and empty token: got %v", err)
+	}
+	mu.Lock()
+	admitted[prepUncommitted2.KeyFingerprint] = target.Address
+	revoked[prepUncommitted2.KeyFingerprint] = true
+	validToken = "token-7"
+	mu.Unlock()
+	rotDiffURL, err := ReceiveClusterMaterials(t.Context(), uncommittedCfg2, target2, "token-7")
+	if err != nil {
+		t.Fatalf("rotation of revoked uncommitted .join (changed URL) failed: %v", err)
+	}
+	if rotDiffURL.KeyFingerprint == prepUncommitted2.KeyFingerprint || rotDiffURL.EnrollmentURL != target2.EnrollmentURL {
+		t.Fatalf("unexpected rotDiffURL=%+v", rotDiffURL)
 	}
 }

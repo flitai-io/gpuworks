@@ -240,9 +240,18 @@ func rotateOrResumeJoinIdentity(ctx context.Context, path string, target Cluster
 	var alreadyPublished bool
 
 	if dirOrFileExists(stagingDir) {
+		origStaging, err := readJoinConfigOnly(stagingDir)
+		if err != nil {
+			return ClusterJoinInfo{}, err
+		}
 		stagingInfo, err = loadClusterJoinForRotation(stagingDir, target)
 		if err != nil {
 			return ClusterJoinInfo{}, err
+		}
+		if origStaging.EnrollmentURL != stagingInfo.EnrollmentURL {
+			if err := rewriteJoinConfig(stagingDir, stagingInfo); err != nil {
+				return ClusterJoinInfo{}, err
+			}
 		}
 		stagingKey, err = identity.LoadMemberKey(filepath.Join(stagingDir, "member.key"))
 		if err != nil {
@@ -369,6 +378,28 @@ func loadClusterJoinForRotation(dir string, target ClusterJoinTarget) (ClusterJo
 	}
 	loaded.EnrollmentURL = target.EnrollmentURL
 	return loaded, nil
+}
+
+// rewriteJoinConfig atomically replaces dir/config.json with updated info so
+// resumed staging rotations persist a changed EnrollmentURL before the Step 2
+// swap (ADR 0137 decision 19).
+func rewriteJoinConfig(dir string, info ClusterJoinInfo) error {
+	raw, err := json.Marshal(info)
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, "config.json")
+	tmp := dst + ".rotate-tmp"
+	_ = os.Remove(tmp)
+	if err := writeEnrollmentFile(tmp, raw); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return syncEnrollmentDirectory(dir)
 }
 
 func createStagingJoinIdentity(ctx context.Context, root, stagingDir string, target ClusterJoinTarget) (ClusterJoinInfo, []byte, error) {

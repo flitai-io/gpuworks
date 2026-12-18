@@ -3,8 +3,9 @@ package store
 import (
 	"context"
 	"errors"
-	"gorm.io/gorm"
 	"math"
+
+	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
