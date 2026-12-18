@@ -9,166 +9,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// materialReadPageSize bounds one keyset-paginated read of material rows so a
-// large cluster reads in bounded chunks over indexed keyset cursors instead of
-// scanning whole tables in one query (ADR 0148 decision 4).
-const materialReadPageSize = 500
-
-// MaterialTableWatermark records the highest primary key and stored update
-// timestamp observed for one replicated table's material rows. Both fields are
-// kept in memory only: MaxID catches newly inserted rows even when a writer's
-// clock trails, and (MaxUpdatedAt, MaxUpdatedID) catches updates to existing
-// rows without timestamp formatting drift across SQLite and dqlite drivers.
-type MaterialTableWatermark struct {
-	MaxID        uint
-	MaxUpdatedAt string
-	MaxUpdatedID uint
-}
-
-// zero reports whether no row has been observed for this table yet.
-func (w MaterialTableWatermark) zero() bool {
-	return w.MaxID == 0 && w.MaxUpdatedAt == "" && w.MaxUpdatedID == 0
-}
-
-func (w *MaterialTableWatermark) observe(id uint, updatedAt string) {
-	if id > w.MaxID {
-		w.MaxID = id
-	}
-	if updatedAt > w.MaxUpdatedAt || (updatedAt == w.MaxUpdatedAt && id > w.MaxUpdatedID) {
-		w.MaxUpdatedAt = updatedAt
-		w.MaxUpdatedID = id
-	}
-}
-
-// MaterialBatchWatermark records the highest SQLite rowid observed for
-// batch_files, whose primary key is a random string and which carries no
-// updated_at column.
-type MaterialBatchWatermark struct {
-	MaxRowID int64
-}
-
-// CatalogPackageSource identifies one of the four replicated tables that hold
-// catalog package references.
-type CatalogPackageSource int
-
-const (
-	CatalogSourceInferenceModel CatalogPackageSource = iota
-	CatalogSourceInferenceSpec
-	CatalogSourceDeployment
-	CatalogSourceInstance
-	CatalogSourceCount
-)
-
-// Kind returns the stable human-facing table kind used in row faults.
-func (s CatalogPackageSource) Kind() string {
-	switch s {
-	case CatalogSourceInferenceModel:
-		return "inference model"
-	case CatalogSourceInferenceSpec:
-		return "inference spec"
-	case CatalogSourceDeployment:
-		return "deployment"
-	case CatalogSourceInstance:
-		return "instance"
-	default:
-		return ""
-	}
-}
-
-type catalogPackageSourceSpec struct {
-	kind         string
-	table        string
-	column       string
-	crossTenants bool
-}
-
-var catalogPackageSourceSpecs = [CatalogSourceCount]catalogPackageSourceSpec{
-	CatalogSourceInferenceModel: {kind: "inference model", table: "inference_models", column: "package_digest"},
-	CatalogSourceInferenceSpec:  {kind: "inference spec", table: "inference_specs", column: "package_digest"},
-	CatalogSourceDeployment:     {kind: "deployment", table: "deployments", column: "template_snapshot", crossTenants: true},
-	CatalogSourceInstance:       {kind: "instance", table: "instances", column: "spec", crossTenants: true},
-}
-
-// MaterialTableCounts holds the live row counts of each material table's
-// non-empty reference rows, read through the tables' partial indexes without
-// scanning table pages. Comparing live counts against the incremental cache
-// detects deletions, cleared references, and un-timestamped backfills per
-// table so only the affected table is refreshed.
-type MaterialTableCounts struct {
-	Images              int64
-	CatalogPackages     [CatalogSourceCount]int64
-	Details             int64
-	Logos               int64
-	Tokenizers          int64
-	BatchFiles          int64
-	BatchResultSegments int64
-}
-
-// MaterialImageRow is one image row read for material derivation.
-type MaterialImageRow struct {
-	ID                uint
-	OfflineBlobPath   string
-	OfflineBlobSHA256 string
-	OfflineBlobBytes  int64
-	UpdatedText       string
-}
-
-// MaterialCatalogPackageRow is one parsed catalog package reference row.
-type MaterialCatalogPackageRow struct {
-	ID          uint
-	Kind        string
-	Digests     []string
-	Unreadable  bool
-	UpdatedText string
-}
-
-// MaterialBenchmarkPointRow is one benchmark detail row read for material
-// derivation.
-type MaterialBenchmarkPointRow struct {
-	ID          uint
-	RunID       uint
-	Seq         int
-	DetailPath  string
-	UpdatedText string
-}
-
-// MaterialModelLogoRow is one model logo row read for material derivation.
-type MaterialModelLogoRow struct {
-	ID          uint
-	LogoPath    string
-	UpdatedText string
-}
-
-// MaterialBenchmarkRunRow is one benchmark tokenizer row read for material
-// derivation.
-type MaterialBenchmarkRunRow struct {
-	ID           uint
-	LoadOrigin   string
-	TokenizerRef string
-	UpdatedText  string
-}
-
-// MaterialBatchFileRow is one batch file digest row read for material
-// derivation.
-type MaterialBatchFileRow struct {
-	RowID  int64
-	ID     string
-	SHA256 string
-	Bytes  int64
-}
-
-// MaterialBatchResultSegmentRow is one replicated partial-result segment row
-// read for material derivation (ADR 0120 decision 1.4).
-type MaterialBatchResultSegmentRow struct {
-	RowID   int64
-	BatchID string
-	Seq     int
-	SHA256  string
-	Bytes   int64
-}
-
 // MaterialTableCounts counts the non-empty material reference rows in each
-// replicated table using the partial material indexes.
+// replicated table using the partial/covering indexes.
 func (s *Store) MaterialTableCounts(ctx context.Context) (MaterialTableCounts, error) {
 	var counts MaterialTableCounts
 	count := func(table, column string, crossTenant bool) (int64, error) {
@@ -210,6 +52,12 @@ func (s *Store) MaterialTableCounts(ctx context.Context) (MaterialTableCounts, e
 	if err := ctx.Err(); err != nil {
 		return MaterialTableCounts{}, err
 	}
+	if err := acrossTenants(s.reader().WithContext(ctx)).db.Raw("SELECT COUNT(*) FROM batch_files").Scan(&counts.BatchFilesTotal).Error; err != nil {
+		return MaterialTableCounts{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return MaterialTableCounts{}, err
+	}
 	if err := acrossTenants(s.reader().WithContext(ctx)).db.Raw("SELECT COUNT(*) FROM batch_result_segments").Scan(&counts.BatchResultSegments).Error; err != nil {
 		return MaterialTableCounts{}, err
 	}
@@ -217,9 +65,9 @@ func (s *Store) MaterialTableCounts(ctx context.Context) (MaterialTableCounts, e
 }
 
 // pageMaterialByIDAndUpdated reads either all non-empty rows of table (when
-// wm.zero() is true) or only rows inserted (id > wm.MaxID) or updated
-// ((updated_at, id) > (wm.MaxUpdatedAt, wm.MaxUpdatedID)) since wm, using
-// indexed keyset pagination of materialReadPageSize rows per query.
+// wm.zero() is true) or only rows inserted (id > wm.MaxID) or updated since
+// wm.MaxUpdatedAt minus materialUpdatedAtLookback, using indexed keyset
+// pagination of materialReadPageSize rows per query.
 func pageMaterialByIDAndUpdated[T any](
 	ctx context.Context,
 	db *gorm.DB,
@@ -255,7 +103,7 @@ func pageMaterialByIDAndUpdated[T any](
 	}
 
 	// Incremental read: merge newly inserted rows (id > wm.MaxID) and rows
-	// updated since (wm.MaxUpdatedAt, wm.MaxUpdatedID), deduplicating by id.
+	// updated within or after the clock-skew lookback window, deduplicating by id.
 	byID := map[uint]T{}
 	var order []uint
 	record := func(row T) (uint, string) {
@@ -289,8 +137,10 @@ func pageMaterialByIDAndUpdated[T any](
 		}
 	}
 
-	// 2. Updated rows by (updated_at, id) keyset cursor.
-	afterUpdated, afterUpdatedID := wm.MaxUpdatedAt, wm.MaxUpdatedID
+	// 2. Updated rows by (updated_at, id) keyset cursor stepped back by
+	// materialUpdatedAtLookback with id=0 so same-timestamp ties and lagging
+	// cluster clocks are caught while still using the partial updated_at index.
+	afterUpdated, afterUpdatedID := materialLookbackCursor(wm.MaxUpdatedAt), uint(0)
 	qByUpdated := "SELECT " + selectCols + ", COALESCE(CAST(updated_at AS TEXT), '') AS updated_text FROM " + table +
 		" WHERE " + filterCol + " <> '' AND (updated_at, id) > (?, ?) ORDER BY updated_at, id LIMIT ?"
 	for {
@@ -404,17 +254,36 @@ func (s *Store) BenchmarkTokenizerRowsSince(ctx context.Context, wm MaterialTabl
 
 // BatchFileRowsSince returns batch file digest rows of every tenant inserted
 // after wm.MaxRowID, or all of them (keyset-paginated by id) when wm.MaxRowID
-// is zero.
-func (s *Store) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchFileRow, MaterialBatchWatermark, error) {
+// is zero or the anchor row at wm.MaxRowID was deleted or modified (SQLite
+// rowid reuse protection). The bool reports whether a full table read was
+// performed so callers replace rather than merge cached rows.
+func (s *Store) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchFileRow, MaterialBatchWatermark, bool, error) {
 	db := acrossTenants(s.reader().WithContext(ctx)).db
-	nextWM := wm
-	var out []MaterialBatchFileRow
-	if wm.MaxRowID == 0 {
+	needFull := wm.MaxRowID == 0
+	if !needFull {
+		if err := ctx.Err(); err != nil {
+			return nil, MaterialBatchWatermark{}, false, err
+		}
+		var anchor []struct {
+			ID     string
+			SHA256 string
+		}
+		if err := db.Raw("SELECT id, sha256 FROM batch_files WHERE rowid = ?", wm.MaxRowID).Scan(&anchor).Error; err != nil {
+			return nil, MaterialBatchWatermark{}, false, err
+		}
+		if len(anchor) != 1 || anchor[0].ID != wm.AnchorID || anchor[0].SHA256 != wm.AnchorSHA256 {
+			needFull = true
+		}
+	}
+
+	if needFull {
+		var nextWM MaterialBatchWatermark
+		var out []MaterialBatchFileRow
 		hasCursor := false
 		var afterID string
 		for {
 			if err := ctx.Err(); err != nil {
-				return nil, MaterialBatchWatermark{}, err
+				return nil, MaterialBatchWatermark{}, false, err
 			}
 			var page []MaterialBatchFileRow
 			var err error
@@ -424,11 +293,13 @@ func (s *Store) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermar
 				err = db.Raw("SELECT rowid AS row_id, id, sha256, bytes FROM batch_files WHERE sha256 <> '' AND id > ? ORDER BY id LIMIT ?", afterID, materialReadPageSize).Scan(&page).Error
 			}
 			if err != nil {
-				return nil, MaterialBatchWatermark{}, err
+				return nil, MaterialBatchWatermark{}, false, err
 			}
 			for _, row := range page {
 				if row.RowID > nextWM.MaxRowID {
 					nextWM.MaxRowID = row.RowID
+					nextWM.AnchorID = row.ID
+					nextWM.AnchorSHA256 = row.SHA256
 				}
 				afterID = row.ID
 				hasCursor = true
@@ -438,21 +309,25 @@ func (s *Store) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermar
 				break
 			}
 		}
-		return out, nextWM, nil
+		return out, nextWM, true, nil
 	}
 
+	nextWM := wm
+	var out []MaterialBatchFileRow
 	afterRowID := wm.MaxRowID
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, MaterialBatchWatermark{}, err
+			return nil, MaterialBatchWatermark{}, false, err
 		}
 		var page []MaterialBatchFileRow
 		if err := db.Raw("SELECT rowid AS row_id, id, sha256, bytes FROM batch_files WHERE rowid > ? AND sha256 <> '' ORDER BY rowid LIMIT ?", afterRowID, materialReadPageSize).Scan(&page).Error; err != nil {
-			return nil, MaterialBatchWatermark{}, err
+			return nil, MaterialBatchWatermark{}, false, err
 		}
 		for _, row := range page {
 			if row.RowID > nextWM.MaxRowID {
 				nextWM.MaxRowID = row.RowID
+				nextWM.AnchorID = row.ID
+				nextWM.AnchorSHA256 = row.SHA256
 			}
 			afterRowID = row.RowID
 		}
@@ -461,24 +336,45 @@ func (s *Store) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermar
 			break
 		}
 	}
-	return out, nextWM, nil
+	return out, nextWM, false, nil
 }
 
 // BatchResultSegmentRowsSince returns replicated partial-result segments of
 // running batches across every tenant inserted after wm.MaxRowID, or all of
 // them keyset-paginated by composite primary key (batch_id, seq) when
-// wm.MaxRowID is zero (ADR 0120 decision 1.4, ADR 0148 decision 4).
-func (s *Store) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchResultSegmentRow, MaterialBatchWatermark, error) {
+// wm.MaxRowID is zero or the anchor row at wm.MaxRowID was deleted/reused
+// (ADR 0120 decision 1.4, ADR 0148 decision 4). The bool reports whether a
+// full table read was performed so callers replace rather than merge cached
+// rows.
+func (s *Store) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchResultSegmentRow, MaterialBatchWatermark, bool, error) {
 	db := acrossTenants(s.reader().WithContext(ctx)).db
-	nextWM := wm
-	var out []MaterialBatchResultSegmentRow
-	if wm.MaxRowID == 0 {
+	needFull := wm.MaxRowID == 0
+	if !needFull {
+		if err := ctx.Err(); err != nil {
+			return nil, MaterialBatchWatermark{}, false, err
+		}
+		var anchor []struct {
+			BatchID string
+			Seq     int
+			SHA256  string
+		}
+		if err := db.Raw("SELECT batch_id, seq, sha256 FROM batch_result_segments WHERE rowid = ?", wm.MaxRowID).Scan(&anchor).Error; err != nil {
+			return nil, MaterialBatchWatermark{}, false, err
+		}
+		if len(anchor) != 1 || anchor[0].BatchID != wm.AnchorBatchID || anchor[0].Seq != wm.AnchorSeq || anchor[0].SHA256 != wm.AnchorSHA256 {
+			needFull = true
+		}
+	}
+
+	if needFull {
+		var nextWM MaterialBatchWatermark
+		var out []MaterialBatchResultSegmentRow
 		hasCursor := false
 		var afterBatch string
 		var afterSeq int
 		for {
 			if err := ctx.Err(); err != nil {
-				return nil, MaterialBatchWatermark{}, err
+				return nil, MaterialBatchWatermark{}, false, err
 			}
 			var page []MaterialBatchResultSegmentRow
 			var err error
@@ -488,11 +384,14 @@ func (s *Store) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatc
 				err = db.Raw("SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments WHERE (batch_id, seq) > (?, ?) ORDER BY batch_id, seq LIMIT ?", afterBatch, afterSeq, materialReadPageSize).Scan(&page).Error
 			}
 			if err != nil {
-				return nil, MaterialBatchWatermark{}, err
+				return nil, MaterialBatchWatermark{}, false, err
 			}
 			for _, row := range page {
 				if row.RowID > nextWM.MaxRowID {
 					nextWM.MaxRowID = row.RowID
+					nextWM.AnchorBatchID = row.BatchID
+					nextWM.AnchorSeq = row.Seq
+					nextWM.AnchorSHA256 = row.SHA256
 				}
 				afterBatch, afterSeq = row.BatchID, row.Seq
 				hasCursor = true
@@ -502,21 +401,26 @@ func (s *Store) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatc
 				break
 			}
 		}
-		return out, nextWM, nil
+		return out, nextWM, true, nil
 	}
 
+	nextWM := wm
+	var out []MaterialBatchResultSegmentRow
 	afterRowID := wm.MaxRowID
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, MaterialBatchWatermark{}, err
+			return nil, MaterialBatchWatermark{}, false, err
 		}
 		var page []MaterialBatchResultSegmentRow
 		if err := db.Raw("SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments WHERE rowid > ? ORDER BY rowid LIMIT ?", afterRowID, materialReadPageSize).Scan(&page).Error; err != nil {
-			return nil, MaterialBatchWatermark{}, err
+			return nil, MaterialBatchWatermark{}, false, err
 		}
 		for _, row := range page {
 			if row.RowID > nextWM.MaxRowID {
 				nextWM.MaxRowID = row.RowID
+				nextWM.AnchorBatchID = row.BatchID
+				nextWM.AnchorSeq = row.Seq
+				nextWM.AnchorSHA256 = row.SHA256
 			}
 			afterRowID = row.RowID
 		}
@@ -525,5 +429,5 @@ func (s *Store) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatc
 			break
 		}
 	}
-	return out, nextWM, nil
+	return out, nextWM, false, nil
 }

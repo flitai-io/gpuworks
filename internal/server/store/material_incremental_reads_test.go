@@ -30,14 +30,14 @@ func explainMaterialPlan(t *testing.T, db *gorm.DB, sql string, vars ...any) str
 	return strings.Join(details, "; ")
 }
 
-// Migration 327 creates all partial material indexes idempotently (including
-// upgrading a schema-326 database), rolls back cleanly on failure, leaves
+// Migration 328 creates all partial material indexes idempotently (including
+// upgrading a schema-327 database), rolls back cleanly on failure, leaves
 // missing tables alone, and does not hijack queries that do not state the
 // non-empty material predicate.
 func TestMaterialWantedIndexesMigration(t *testing.T) {
 	m := migrationByName(t, "material_wanted_indexes")
-	if m.Version != 327 || LatestMigration() < m.Version {
-		t.Fatalf("material_wanted_indexes is migration %d, want 327 at or before head (%d)", m.Version, LatestMigration())
+	if m.Version != 328 || LatestMigration() < m.Version {
+		t.Fatalf("material_wanted_indexes is migration %d, want 328 at or before head (%d)", m.Version, LatestMigration())
 	}
 
 	open := func(suffix string) *gorm.DB {
@@ -102,14 +102,14 @@ func TestMaterialWantedIndexesMigration(t *testing.T) {
 		}
 	}
 
-	// Upgrade from a real schema-326 database applies migration 327 cleanly.
-	_, upDB := databaseThrough(t, 326)
+	// Upgrade from a real schema-327 database applies migration 328 cleanly.
+	_, upDB := databaseThrough(t, 327)
 	if err := migrateDB(upDB, []migration{m}); err != nil {
-		t.Fatalf("upgrade 326 -> 327: %v", err)
+		t.Fatalf("upgrade 327 -> 328: %v", err)
 	}
 	for _, spec := range materialWantedIndexes {
 		if !hasIndex(upDB, spec) {
-			t.Fatalf("upgrade 326 -> 327: index %s on %s missing", spec.name, spec.table)
+			t.Fatalf("upgrade 327 -> 328: index %s on %s missing", spec.name, spec.table)
 		}
 	}
 
@@ -198,11 +198,25 @@ func TestMaterialIncrementalReadQueryPlans(t *testing.T) {
 		}
 	}
 
+	// batch_files total count and rowid anchor check use covering/PK indexes.
+	bfTotalPlan := explainMaterialPlan(t, db, "SELECT COUNT(*) FROM batch_files")
+	if !strings.Contains(bfTotalPlan, "COVERING INDEX") || strings.Contains(bfTotalPlan, "TEMP B-TREE") {
+		t.Errorf("batch_files total count plan = %q, want COVERING INDEX without TEMP B-TREE", bfTotalPlan)
+	}
+	bfAnchorPlan := explainMaterialPlan(t, db, "SELECT id, sha256 FROM batch_files WHERE rowid = ?", int64(10))
+	if !strings.Contains(bfAnchorPlan, "INTEGER PRIMARY KEY") || strings.Contains(bfAnchorPlan, "TEMP B-TREE") {
+		t.Errorf("batch_files anchor plan = %q, want INTEGER PRIMARY KEY without TEMP B-TREE", bfAnchorPlan)
+	}
+
 	// batch_result_segments: composite PK (batch_id, seq) covers count and full
-	// keyset pagination, and rowid covers incremental append scans.
+	// keyset pagination, and rowid covers anchor checks and incremental appends.
 	segCountPlan := explainMaterialPlan(t, db, "SELECT COUNT(*) FROM batch_result_segments")
 	if !strings.Contains(segCountPlan, "COVERING INDEX") || strings.Contains(segCountPlan, "TEMP B-TREE") {
 		t.Errorf("batch_result_segments count plan = %q, want COVERING INDEX without TEMP B-TREE", segCountPlan)
+	}
+	segAnchorPlan := explainMaterialPlan(t, db, "SELECT batch_id, seq, sha256 FROM batch_result_segments WHERE rowid = ?", int64(10))
+	if !strings.Contains(segAnchorPlan, "INTEGER PRIMARY KEY") || strings.Contains(segAnchorPlan, "TEMP B-TREE") {
+		t.Errorf("batch_result_segments anchor plan = %q, want INTEGER PRIMARY KEY without TEMP B-TREE", segAnchorPlan)
 	}
 	segPKPlan := explainMaterialPlan(t, db,
 		"SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments WHERE (batch_id, seq) > (?, ?) ORDER BY batch_id, seq LIMIT ?",
@@ -258,21 +272,21 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	}
 
 	// Full paginated read sees every batch file across both tenants.
-	gotBatch, batchWM, err := st.BatchFileRowsSince(ctx, MaterialBatchWatermark{})
+	gotBatch, batchWM, fullRefresh, err := st.BatchFileRowsSince(ctx, MaterialBatchWatermark{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(gotBatch) != totalBatch || batchWM.MaxRowID == 0 {
-		t.Fatalf("full batch read = %d rows (wm=%+v), want %d", len(gotBatch), batchWM, totalBatch)
+	if !fullRefresh || len(gotBatch) != totalBatch || batchWM.MaxRowID == 0 || batchWM.AnchorID == "" {
+		t.Fatalf("full batch read = %d rows (wm=%+v full=%v), want %d", len(gotBatch), batchWM, fullRefresh, totalBatch)
 	}
 
-	// Idle incremental read returns 0 rows.
-	idleBatch, batchWM2, err := st.BatchFileRowsSince(ctx, batchWM)
+	// Idle incremental read returns 0 rows without triggering a full refresh.
+	idleBatch, batchWM2, fullRefresh, err := st.BatchFileRowsSince(ctx, batchWM)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(idleBatch) != 0 || batchWM2 != batchWM {
-		t.Fatalf("idle incremental batch read = %d rows (wm=%+v), want 0", len(idleBatch), batchWM2)
+	if fullRefresh || len(idleBatch) != 0 || batchWM2 != batchWM {
+		t.Fatalf("idle incremental batch read = %d rows (wm=%+v full=%v), want 0", len(idleBatch), batchWM2, fullRefresh)
 	}
 
 	// New batch file inserted after watermark is returned alone.
@@ -280,53 +294,106 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	if err := st.InTenant(t2ID).CreateBatchFile(&extra); err != nil {
 		t.Fatal(err)
 	}
-	deltaBatch, batchWM3, err := st.BatchFileRowsSince(ctx, batchWM2)
+	deltaBatch, batchWM3, fullRefresh, err := st.BatchFileRowsSince(ctx, batchWM2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(deltaBatch) != 1 || deltaBatch[0].ID != extra.ID || batchWM3.MaxRowID <= batchWM2.MaxRowID {
-		t.Fatalf("delta batch read = %+v (wm=%+v), want only %s", deltaBatch, batchWM3, extra.ID)
+	if fullRefresh || len(deltaBatch) != 1 || deltaBatch[0].ID != extra.ID || batchWM3.MaxRowID <= batchWM2.MaxRowID || batchWM3.AnchorID != extra.ID {
+		t.Fatalf("delta batch read = %+v (wm=%+v full=%v), want only %s", deltaBatch, batchWM3, fullRefresh, extra.ID)
 	}
 
-	// Images: test full read, idle incremental (0 rows), update to existing row,
-	// and insert with backdated updated_at (skewed writer clock).
-	img1 := Image{ImageRef: "inc:1", OfflineBlobPath: "one.tar", OfflineBlobSHA256: digestA, OfflineBlobBytes: 10}
-	if err := st.db.Create(&img1).Error; err != nil {
+	// Deleting the anchor row at MaxRowID and inserting a replacement reuses
+	// MaxRowID in SQLite; the anchor check detects it and falls back to full.
+	if err := uncheckedDB(st.db).Where("id = ?", extra.ID).Delete(&BatchFile{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	imgs, imgWM, err := st.OfflineImageBlobRowsSince(ctx, MaterialTableWatermark{})
-	if err != nil || len(imgs) != 1 {
-		t.Fatalf("full images = %+v err=%v", imgs, err)
+	reused := BatchFile{ID: "file-888888888888888888888888", TenantID: t2ID, Purpose: BatchFilePurposeInput, Filename: "reused.jsonl", Bytes: 55, SHA256: digestB}
+	if err := st.InTenant(t2ID).CreateBatchFile(&reused); err != nil {
+		t.Fatal(err)
 	}
-	idleImgs, _, err := st.OfflineImageBlobRowsSince(ctx, imgWM)
-	if err != nil || len(idleImgs) != 0 {
-		t.Fatalf("idle incremental images = %+v err=%v, want 0", idleImgs, err)
+	reusedBatch, _, reusedFull, err := st.BatchFileRowsSince(ctx, batchWM3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reusedFull || len(reusedBatch) != totalBatch+1 {
+		t.Fatalf("rowid-reuse batch read: full=%v rows=%d, want full=true rows=%d", reusedFull, len(reusedBatch), totalBatch+1)
 	}
 
-	// Update existing row with a newer timestamp.
-	later := time.Now().UTC().Add(time.Second)
-	if err := st.db.Model(&Image{}).Where("id = ?", img1.ID).Updates(map[string]any{
-		"offline_blob_path": "one-updated.tar", "offline_blob_sha256": digestB, "updated_at": later,
+	// Images: test full read, idle incremental outside the 60s lookback window,
+	// same-timestamp update on a smaller id, lagging-clock update (10s behind
+	// watermark), and insert with backdated updated_at.
+	oldTS := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	imgOld := Image{ImageRef: "inc:old", OfflineBlobPath: "old.tar", OfflineBlobSHA256: digestA, OfflineBlobBytes: 5, UpdatedAt: oldTS}
+	baseTS := time.Now().UTC().Truncate(time.Second)
+	img1 := Image{ImageRef: "inc:1", OfflineBlobPath: "one.tar", OfflineBlobSHA256: digestA, OfflineBlobBytes: 10, UpdatedAt: baseTS}
+	img2 := Image{ImageRef: "inc:2", OfflineBlobPath: "two.tar", OfflineBlobSHA256: digestA, OfflineBlobBytes: 12, UpdatedAt: baseTS}
+	for _, img := range []*Image{&imgOld, &img1, &img2} {
+		if err := st.db.Create(img).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	imgs, imgWM, err := st.OfflineImageBlobRowsSince(ctx, MaterialTableWatermark{})
+	if err != nil || len(imgs) != 3 {
+		t.Fatalf("full images = %+v err=%v, want 3", imgs, err)
+	}
+	// Rows older than 60s before MaxUpdatedAt are skipped on incremental reads.
+	idleImgs, _, err := st.OfflineImageBlobRowsSince(ctx, imgWM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range idleImgs {
+		if r.ID == imgOld.ID {
+			t.Fatalf("incremental read returned row older than 60s lookback: %+v", r)
+		}
+	}
+
+	// Same-timestamp update on img1 (id < imgWM.MaxUpdatedID) is caught.
+	if err := st.db.Model(&Image{}).Where("id = ?", img1.ID).UpdateColumn("offline_blob_path", "one-same-ts.tar").Error; err != nil {
+		t.Fatal(err)
+	}
+	sameTSDelta, _, err := st.OfflineImageBlobRowsSince(ctx, imgWM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawSameTS := false
+	for _, r := range sameTSDelta {
+		if r.ID == img1.ID && r.OfflineBlobPath == "one-same-ts.tar" {
+			sawSameTS = true
+		}
+	}
+	if !sawSameTS {
+		t.Fatalf("same-timestamp update on id=%d missed: %+v", img1.ID, sameTSDelta)
+	}
+
+	// Lagging-clock update (10s before wm.MaxUpdatedAt) on img1 + backdated insert img3.
+	lagTS := baseTS.Add(-10 * time.Second)
+	if err := st.db.Model(&Image{}).Where("id = ?", img1.ID).UpdateColumns(map[string]any{
+		"offline_blob_path": "one-lag.tar", "offline_blob_sha256": digestB, "updated_at": lagTS,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	// Insert a second row with a backdated updated_at (simulating a lagging peer clock).
-	img2 := Image{
-		ImageRef: "inc:2", OfflineBlobPath: "two.tar", OfflineBlobSHA256: digestB, OfflineBlobBytes: 20,
+	img3 := Image{
+		ImageRef: "inc:3", OfflineBlobPath: "three.tar", OfflineBlobSHA256: digestB, OfflineBlobBytes: 20,
 		UpdatedAt: time.Now().UTC().Add(-time.Hour),
 	}
-	if err := st.db.Create(&img2).Error; err != nil {
+	if err := st.db.Create(&img3).Error; err != nil {
 		t.Fatal(err)
 	}
 	deltaImgs, imgWM2, err := st.OfflineImageBlobRowsSince(ctx, imgWM)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(deltaImgs) != 2 {
-		t.Fatalf("delta images = %+v, want both updated img1 and backdated new img2", deltaImgs)
+	sawLag, sawNew := false, false
+	for _, r := range deltaImgs {
+		if r.ID == img1.ID && r.OfflineBlobPath == "one-lag.tar" {
+			sawLag = true
+		}
+		if r.ID == img3.ID && r.OfflineBlobPath == "three.tar" {
+			sawNew = true
+		}
 	}
-	if imgWM2.MaxID != img2.ID {
-		t.Fatalf("imgWM2.MaxID = %d, want %d", imgWM2.MaxID, img2.ID)
+	if !sawLag || !sawNew || imgWM2.MaxID != img3.ID {
+		t.Fatalf("lag/backdated delta: sawLag=%v sawNew=%v wm=%+v delta=%+v", sawLag, sawNew, imgWM2, deltaImgs)
 	}
 
 	// Counts reflect live non-empty rows and drop immediately on delete.
@@ -334,8 +401,8 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if counts.Images != 2 || counts.BatchFiles != totalBatch+1 {
-		t.Fatalf("counts = %+v, want Images=2 BatchFiles=%d", counts, totalBatch+1)
+	if counts.Images != 4 || counts.BatchFiles != totalBatch+1 || counts.BatchFilesTotal != totalBatch+1 {
+		t.Fatalf("counts = %+v, want Images=4 BatchFiles=%d", counts, totalBatch+1)
 	}
 	if err := st.db.Delete(&Image{}, img1.ID).Error; err != nil {
 		t.Fatal(err)
@@ -344,12 +411,12 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if countsAfterDelete.Images != 1 {
-		t.Fatalf("counts after delete = %+v, want Images=1", countsAfterDelete)
+	if countsAfterDelete.Images != 3 {
+		t.Fatalf("counts after delete = %+v, want Images=3", countsAfterDelete)
 	}
 
 	// batch_result_segments: multi-page PK pagination, idle incremental (0),
-	// new segment append, and deletion count detection.
+	// new segment append, rowid reuse detection via anchor check, and delete count.
 	const totalSegs = materialReadPageSize + 25
 	segBatch := &Batch{
 		ID: "batch_000000000000000000000099", Endpoint: "/v1/chat/completions",
@@ -367,31 +434,40 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	if err := uncheckedDB(st.db).CreateInBatches(&segRows, 200).Error; err != nil {
 		t.Fatal(err)
 	}
-	gotSegs, segWM, err := st.BatchResultSegmentRowsSince(ctx, MaterialBatchWatermark{})
-	if err != nil || len(gotSegs) != totalSegs || segWM.MaxRowID == 0 {
-		t.Fatalf("full segments = %d (wm=%+v) err=%v, want %d", len(gotSegs), segWM, err, totalSegs)
+	gotSegs, segWM, segFull, err := st.BatchResultSegmentRowsSince(ctx, MaterialBatchWatermark{})
+	if err != nil || !segFull || len(gotSegs) != totalSegs || segWM.MaxRowID == 0 || segWM.AnchorBatchID != segBatch.ID {
+		t.Fatalf("full segments = %d (wm=%+v full=%v) err=%v, want %d", len(gotSegs), segWM, segFull, err, totalSegs)
 	}
-	idleSegs, segWM2, err := st.BatchResultSegmentRowsSince(ctx, segWM)
-	if err != nil || len(idleSegs) != 0 || segWM2 != segWM {
-		t.Fatalf("idle incremental segments = %d (wm=%+v) err=%v, want 0", len(idleSegs), segWM2, err)
+	idleSegs, segWM2, segFull, err := st.BatchResultSegmentRowsSince(ctx, segWM)
+	if err != nil || segFull || len(idleSegs) != 0 || segWM2 != segWM {
+		t.Fatalf("idle incremental segments = %d (wm=%+v full=%v) err=%v, want 0", len(idleSegs), segWM2, segFull, err)
 	}
 	if err := st.AppendBatchResultSegment(ctx, segBatch.ID, BatchResultSegment{SHA256: digestB, Bytes: 999}, totalSegs); err != nil {
 		t.Fatal(err)
 	}
-	deltaSegs, segWM3, err := st.BatchResultSegmentRowsSince(ctx, segWM2)
-	if err != nil || len(deltaSegs) != 1 || deltaSegs[0].Seq != totalSegs || segWM3.MaxRowID <= segWM2.MaxRowID {
-		t.Fatalf("delta segments = %+v (wm=%+v) err=%v, want seq %d", deltaSegs, segWM3, err, totalSegs)
+	deltaSegs, segWM3, segFull, err := st.BatchResultSegmentRowsSince(ctx, segWM2)
+	if err != nil || segFull || len(deltaSegs) != 1 || deltaSegs[0].Seq != totalSegs || segWM3.MaxRowID <= segWM2.MaxRowID {
+		t.Fatalf("delta segments = %+v (wm=%+v full=%v) err=%v, want seq %d", deltaSegs, segWM3, segFull, err, totalSegs)
 	}
-	segCounts, err := st.MaterialTableCounts(ctx)
-	if err != nil || segCounts.BatchResultSegments != totalSegs+1 {
-		t.Fatalf("segment counts = %+v err=%v, want %d", segCounts, err, totalSegs+1)
-	}
+	// Delete all segments of segBatch and append a new batch's segment reusing rowid=1.
 	if err := uncheckedDB(st.db).Where("batch_id = ?", segBatch.ID).Delete(&BatchResultSegment{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	segCountsAfter, err := st.MaterialTableCounts(ctx)
-	if err != nil || segCountsAfter.BatchResultSegments != 0 {
-		t.Fatalf("segment counts after delete = %+v err=%v, want 0", segCountsAfter, err)
+	segBatch2 := &Batch{
+		ID: "batch_000000000000000000000100", Endpoint: "/v1/chat/completions",
+		InputFileID: "file-000000000000000000000000", CompletionWindow: "24h",
+		Status: BatchInProgress, Total: 2,
+		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	}
+	if err := st.InTenant(t2ID).CreateBatch(segBatch2, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AppendBatchResultSegment(ctx, segBatch2.ID, BatchResultSegment{SHA256: digestB, Bytes: 77}, 0); err != nil {
+		t.Fatal(err)
+	}
+	reusedSegs, reusedSegWM, reusedSegFull, err := st.BatchResultSegmentRowsSince(ctx, segWM3)
+	if err != nil || !reusedSegFull || len(reusedSegs) != 1 || reusedSegs[0].BatchID != segBatch2.ID || reusedSegWM.AnchorBatchID != segBatch2.ID {
+		t.Fatalf("rowid-reuse segments = %+v (wm=%+v full=%v) err=%v, want full refresh with %s", reusedSegs, reusedSegWM, reusedSegFull, err, segBatch2.ID)
 	}
 
 	// Canceled context fails cleanly.
@@ -400,7 +476,7 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	if _, err := st.MaterialTableCounts(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled counts err = %v, want context.Canceled", err)
 	}
-	if _, _, err := st.BatchFileRowsSince(canceled, MaterialBatchWatermark{}); !errors.Is(err, context.Canceled) {
+	if _, _, _, err := st.BatchFileRowsSince(canceled, MaterialBatchWatermark{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled batch read err = %v, want context.Canceled", err)
 	}
 }

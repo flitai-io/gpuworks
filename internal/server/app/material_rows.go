@@ -57,8 +57,8 @@ type materialIncrementalRowSource interface {
 	BenchmarkDetailRowsSince(context.Context, store.MaterialTableWatermark) ([]store.MaterialBenchmarkPointRow, store.MaterialTableWatermark, error)
 	ModelLogoRowsSince(context.Context, store.MaterialTableWatermark) ([]store.MaterialModelLogoRow, store.MaterialTableWatermark, error)
 	BenchmarkTokenizerRowsSince(context.Context, store.MaterialTableWatermark) ([]store.MaterialBenchmarkRunRow, store.MaterialTableWatermark, error)
-	BatchFileRowsSince(context.Context, store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, error)
-	BatchResultSegmentRowsSince(context.Context, store.MaterialBatchWatermark) ([]store.MaterialBatchResultSegmentRow, store.MaterialBatchWatermark, error)
+	BatchFileRowsSince(context.Context, store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, bool, error)
+	BatchResultSegmentRowsSince(context.Context, store.MaterialBatchWatermark) ([]store.MaterialBatchResultSegmentRow, store.MaterialBatchWatermark, bool, error)
 }
 
 var (
@@ -274,11 +274,11 @@ func benchmarkTokenizerMaterialRowsSince(ctx context.Context, st materialIncreme
 	return st.BenchmarkTokenizerRowsSince(ctx, wm)
 }
 
-func batchFileMaterialRowsSince(ctx context.Context, st materialIncrementalRowSource, wm store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, error) {
+func batchFileMaterialRowsSince(ctx context.Context, st materialIncrementalRowSource, wm store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, bool, error) {
 	return st.BatchFileRowsSince(ctx, wm)
 }
 
-func batchResultSegmentMaterialRowsSince(ctx context.Context, st materialIncrementalRowSource, wm store.MaterialBatchWatermark) ([]store.MaterialBatchResultSegmentRow, store.MaterialBatchWatermark, error) {
+func batchResultSegmentMaterialRowsSince(ctx context.Context, st materialIncrementalRowSource, wm store.MaterialBatchWatermark) ([]store.MaterialBatchResultSegmentRow, store.MaterialBatchWatermark, bool, error) {
 	return st.BatchResultSegmentRowsSince(ctx, wm)
 }
 

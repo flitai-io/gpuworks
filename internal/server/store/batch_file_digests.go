@@ -18,7 +18,7 @@ type BatchFileDigest struct {
 // (ADR 0120 decision 1.2). Only the three columns are read, in bounded indexed
 // keyset pages.
 func (s *Store) BatchFileDigestsAcrossTenants(ctx context.Context) ([]BatchFileDigest, error) {
-	paged, _, err := s.BatchFileRowsSince(ctx, MaterialBatchWatermark{})
+	paged, _, _, err := s.BatchFileRowsSince(ctx, MaterialBatchWatermark{})
 	if err != nil {
 		return nil, err
 	}

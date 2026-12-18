@@ -115,12 +115,12 @@ func (t *MaterialReadTx) BenchmarkTokenizerRowsSince(ctx context.Context, wm Mat
 }
 
 // BatchFileRowsSince is Store.BatchFileRowsSince in the snapshot.
-func (t *MaterialReadTx) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchFileRow, MaterialBatchWatermark, error) {
+func (t *MaterialReadTx) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchFileRow, MaterialBatchWatermark, bool, error) {
 	return t.store.BatchFileRowsSince(ctx, wm)
 }
 
 // BatchResultSegmentRowsSince is Store.BatchResultSegmentRowsSince in the
 // snapshot.
-func (t *MaterialReadTx) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchResultSegmentRow, MaterialBatchWatermark, error) {
+func (t *MaterialReadTx) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchResultSegmentRow, MaterialBatchWatermark, bool, error) {
 	return t.store.BatchResultSegmentRowsSince(ctx, wm)
 }

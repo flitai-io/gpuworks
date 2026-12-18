@@ -206,35 +206,79 @@ func wantTokenizersFromSnapshot(ctx context.Context, tx materialWantedSource, sn
 	return nil
 }
 
+type materialDeltaSnapshot struct {
+	imageWM            store.MaterialTableWatermark
+	imageCount         int64
+	packageWM          [store.CatalogSourceCount]store.MaterialTableWatermark
+	packageCounts      [store.CatalogSourceCount]int64
+	detailWM           store.MaterialTableWatermark
+	detailCount        int64
+	logoWM             store.MaterialTableWatermark
+	logoCount          int64
+	tokenizerWM        store.MaterialTableWatermark
+	tokenizerCount     int64
+	batchWM            store.MaterialBatchWatermark
+	batchFileCount     int64
+	batchSegmentWM     store.MaterialBatchWatermark
+	batchSegmentCount  int64
+	unresolvedPrefixes map[string]struct{}
+	knownKeys          map[string]bool
+	knownPaths         map[string]bool
+}
+
 // readMaterialDeltaNamed reads only rows inserted or updated since snap's
 // watermarks (plus any previously unresolved tokenizer prefixes) and returns
-// every consumer path and digest those newly observed rows name.
-func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSource, snap materialWantedSnapshot) (map[string]bool, error) {
+// every consumer path and digest those newly observed rows name. It checks
+// live partial-index counts and rowid anchors per table so un-timestamped
+// backfills, in-place TakeOverBatchFileDigest updates, and SQLite rowid reuse
+// fall back to a paginated read of only the affected table before deletion.
+func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSource, snap materialDeltaSnapshot) (map[string]bool, error) {
+	counts, err := readMaterialTableCounts(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	named := map[string]bool{}
 	imageDir, _ := memberdata.ClassDir(MaterialOfflineImage)
 	detailDir, _ := memberdata.ClassDir(MaterialBenchmarkDetail)
 	logoDir, _ := memberdata.ClassDir(MaterialModelLogo)
 	batchDir, _ := memberdata.ClassDir(MaterialBatchFile)
 
-	images, _, err := offlineImageMaterialRowsSince(ctx, tx, snap.imageWM)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range images {
-		kept, _, faultyNamed := classifyOfflineImageRow(row.ID, row.OfflineBlobPath, row.OfflineBlobSHA256, row.OfflineBlobBytes)
-		if faultyNamed != "" {
-			named[path.Join(imageDir, faultyNamed)] = true
+	if counts.Images > 0 {
+		images, _, err := offlineImageMaterialRowsSince(ctx, tx, snap.imageWM)
+		if err != nil {
+			return nil, err
 		}
-		if kept {
-			named[path.Join(imageDir, row.OfflineBlobPath)] = true
-			named[row.OfflineBlobSHA256] = true
+		if counts.Images > snap.imageCount+int64(len(images)) {
+			images, _, err = offlineImageMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, row := range images {
+			kept, _, faultyNamed := classifyOfflineImageRow(row.ID, row.OfflineBlobPath, row.OfflineBlobSHA256, row.OfflineBlobBytes)
+			if faultyNamed != "" {
+				named[path.Join(imageDir, faultyNamed)] = true
+			}
+			if kept {
+				named[path.Join(imageDir, row.OfflineBlobPath)] = true
+				named[row.OfflineBlobSHA256] = true
+			}
 		}
 	}
 
 	for src := store.CatalogSourceInferenceModel; src < store.CatalogSourceCount; src++ {
+		if counts.CatalogPackages[src] == 0 {
+			continue
+		}
 		rows, _, err := catalogPackageMaterialRowsSince(ctx, tx, src, snap.packageWM[src])
 		if err != nil {
 			return nil, err
+		}
+		if counts.CatalogPackages[src] > snap.packageCounts[src]+int64(len(rows)) {
+			rows, _, err = catalogPackageMaterialRowsSince(ctx, tx, src, store.MaterialTableWatermark{})
+			if err != nil {
+				return nil, err
+			}
 		}
 		for _, row := range rows {
 			digests, fault := classifyCatalogPackageRow(row)
@@ -247,51 +291,75 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		}
 	}
 
-	details, _, err := benchmarkDetailMaterialRowsSince(ctx, tx, snap.detailWM)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range details {
-		name, digest, fault := classifyBenchmarkDetailRow(row.ID, row.RunID, row.Seq, row.DetailPath)
-		if fault != nil {
-			continue
+	if counts.Details > 0 {
+		details, _, err := benchmarkDetailMaterialRowsSince(ctx, tx, snap.detailWM)
+		if err != nil {
+			return nil, err
 		}
-		named[path.Join(detailDir, name)] = true
-		named[digest] = true
+		if counts.Details > snap.detailCount+int64(len(details)) {
+			details, _, err = benchmarkDetailMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, row := range details {
+			name, digest, fault := classifyBenchmarkDetailRow(row.ID, row.RunID, row.Seq, row.DetailPath)
+			if fault != nil {
+				continue
+			}
+			named[path.Join(detailDir, name)] = true
+			named[digest] = true
+		}
 	}
 
-	logos, _, err := modelLogoMaterialRowsSince(ctx, tx, snap.logoWM)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range logos {
-		name, digest, fault := classifyModelLogoRow(row.ID, row.LogoPath)
-		if fault != nil {
-			continue
+	if counts.Logos > 0 {
+		logos, _, err := modelLogoMaterialRowsSince(ctx, tx, snap.logoWM)
+		if err != nil {
+			return nil, err
 		}
-		named[path.Join(logoDir, name)] = true
-		named[digest] = true
+		if counts.Logos > snap.logoCount+int64(len(logos)) {
+			logos, _, err = modelLogoMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, row := range logos {
+			name, digest, fault := classifyModelLogoRow(row.ID, row.LogoPath)
+			if fault != nil {
+				continue
+			}
+			named[path.Join(logoDir, name)] = true
+			named[digest] = true
+		}
 	}
 
 	prefixes := maps.Clone(snap.unresolvedPrefixes)
 	if prefixes == nil {
 		prefixes = map[string]struct{}{}
 	}
-	runs, _, err := benchmarkTokenizerMaterialRowsSince(ctx, tx, snap.tokenizerWM)
-	if err != nil {
-		return nil, err
-	}
-	for _, run := range runs {
-		file, ok := benchrun.TokenizerFileRef(run.TokenizerRef)
-		if !ok || !benchrun.ManagedTokenizerRef(file, run.LoadOrigin) {
-			continue
+	if counts.Tokenizers > 0 {
+		runs, _, err := benchmarkTokenizerMaterialRowsSince(ctx, tx, snap.tokenizerWM)
+		if err != nil {
+			return nil, err
 		}
-		name, ok := benchrun.ManagedTokenizerName(file)
-		if !ok {
-			continue
+		if counts.Tokenizers > snap.tokenizerCount+int64(len(runs)) {
+			runs, _, err = benchmarkTokenizerMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
+			if err != nil {
+				return nil, err
+			}
 		}
-		if prefix, ok := benchexec.TokenizerDigestPrefix(name); ok {
-			prefixes[prefix] = struct{}{}
+		for _, run := range runs {
+			file, ok := benchrun.TokenizerFileRef(run.TokenizerRef)
+			if !ok || !benchrun.ManagedTokenizerRef(file, run.LoadOrigin) {
+				continue
+			}
+			name, ok := benchrun.ManagedTokenizerName(file)
+			if !ok {
+				continue
+			}
+			if prefix, ok := benchexec.TokenizerDigestPrefix(name); ok {
+				prefixes[prefix] = struct{}{}
+			}
 		}
 	}
 	for prefix := range prefixes {
@@ -304,29 +372,49 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		}
 	}
 
-	files, _, err := batchFileMaterialRowsSince(ctx, tx, snap.batchWM)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range files {
-		if classifyBatchFileRow(row.ID) != nil {
-			continue
+	if counts.BatchFiles > 0 {
+		readWM := snap.batchWM
+		if counts.BatchFilesWithoutDigest() != snap.batchWM.ZeroDigestCount || counts.BatchFilesTotal < snap.batchWM.TotalCount {
+			readWM = store.MaterialBatchWatermark{}
 		}
-		named[path.Join(batchDir, row.ID)] = true
-		named[row.SHA256] = true
+		files, _, fullRefresh, err := batchFileMaterialRowsSince(ctx, tx, readWM)
+		if err != nil {
+			return nil, err
+		}
+		if !fullRefresh && counts.BatchFiles > snap.batchFileCount+int64(len(files)) {
+			files, _, _, err = batchFileMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, row := range files {
+			if classifyBatchFileRow(row.ID) != nil {
+				continue
+			}
+			named[path.Join(batchDir, row.ID)] = true
+			named[row.SHA256] = true
+		}
 	}
 
-	segments, _, err := batchResultSegmentMaterialRowsSince(ctx, tx, snap.batchSegmentWM)
-	if err != nil {
-		return nil, err
-	}
-	for _, seg := range segments {
-		file, fault := classifyBatchResultSegmentRow(seg.BatchID, seg.Seq, seg.SHA256, seg.Bytes)
-		if fault != nil {
-			continue
+	if counts.BatchResultSegments > 0 {
+		segments, _, fullRefresh, err := batchResultSegmentMaterialRowsSince(ctx, tx, snap.batchSegmentWM)
+		if err != nil {
+			return nil, err
 		}
-		named[path.Join(batchDir, file.ID)] = true
-		named[file.SHA256] = true
+		if !fullRefresh && counts.BatchResultSegments > snap.batchSegmentCount+int64(len(segments)) {
+			segments, _, _, err = batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, seg := range segments {
+			file, fault := classifyBatchResultSegmentRow(seg.BatchID, seg.Seq, seg.SHA256, seg.Bytes)
+			if fault != nil {
+				continue
+			}
+			named[path.Join(batchDir, file.ID)] = true
+			named[file.SHA256] = true
+		}
 	}
 	return named, nil
 }

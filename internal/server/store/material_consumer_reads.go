@@ -73,7 +73,7 @@ func (s *Store) ModelLogoRows(ctx context.Context) ([]Model, error) {
 // keyset pages by primary key (batch_id, seq). FinishBatch deletes a batch's
 // segments when it ends.
 func (s *Store) BatchResultSegmentRows(ctx context.Context) ([]BatchResultSegment, error) {
-	paged, _, err := s.BatchResultSegmentRowsSince(ctx, MaterialBatchWatermark{})
+	paged, _, _, err := s.BatchResultSegmentRowsSince(ctx, MaterialBatchWatermark{})
 	if err != nil {
 		return nil, err
 	}

@@ -227,19 +227,28 @@ func (c *materialWantedCache) derive(ctx context.Context, tx materialIncremental
 func (c *materialWantedCache) checkRemovals(ctx context.Context, tx materialIncrementalWantedSource, wanted materialWanted, decided []string) (map[string]bool, error) {
 	c.mu.Lock()
 	canDelta := c.initialized && wanted.revision != 0 && wanted.revision == c.revision
-	var snap materialWantedSnapshot
+	var snap materialDeltaSnapshot
 	if canDelta {
-		snap = materialWantedSnapshot{
+		snap = materialDeltaSnapshot{
 			imageWM:            c.state.imageWM,
+			imageCount:         int64(len(c.state.images)),
 			packageWM:          c.state.packageWM,
 			detailWM:           c.state.detailWM,
+			detailCount:        int64(len(c.state.details)),
 			logoWM:             c.state.logoWM,
+			logoCount:          int64(len(c.state.logos)),
 			tokenizerWM:        c.state.tokenizerWM,
+			tokenizerCount:     int64(len(c.state.tokenizers)),
 			batchWM:            c.state.batchWM,
+			batchFileCount:     int64(len(c.state.batchFiles)),
 			batchSegmentWM:     c.state.batchSegmentWM,
+			batchSegmentCount:  int64(len(c.state.batchSegments)),
 			unresolvedPrefixes: maps.Clone(c.state.unresolvedPrefixes),
 			knownKeys:          c.state.knownKeys,
 			knownPaths:         c.state.knownPaths,
+		}
+		for src := store.CatalogSourceInferenceModel; src < store.CatalogSourceCount; src++ {
+			snap.packageCounts[src] = int64(len(c.state.packages[src]))
 		}
 	}
 	c.mu.Unlock()
@@ -266,19 +275,18 @@ func (c *materialWantedCache) checkRemovals(ctx context.Context, tx materialIncr
 	}
 	c.mu.Lock()
 	c.stats.DeltaChecks++
-	knownKeys, knownPaths := c.state.knownKeys, c.state.knownPaths
 	c.mu.Unlock()
 
 	named := make(map[string]bool, len(deltaNamed))
 	maps.Copy(named, deltaNamed)
 	for _, entry := range decided {
 		if digest, isCopy := materialCopyDigest(entry); isCopy {
-			if knownKeys[digest] {
+			if snap.knownKeys[digest] {
 				named[digest] = true
 			}
 			continue
 		}
-		if knownPaths[entry] {
+		if snap.knownPaths[entry] {
 			named[entry] = true
 		}
 	}
@@ -335,16 +343,23 @@ func deriveFullMaterialSnapshot(ctx context.Context, tx materialIncrementalWante
 		snap.tokenizers[row.ID] = row
 	}
 
-	files, bwm, err := batchFileMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+	counts, err := readMaterialTableCounts(ctx, tx)
 	if err != nil {
 		return materialWantedSnapshot{}, err
 	}
+
+	files, bwm, _, err := batchFileMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+	if err != nil {
+		return materialWantedSnapshot{}, err
+	}
+	bwm.TotalCount = counts.BatchFilesTotal
+	bwm.ZeroDigestCount = counts.BatchFilesWithoutDigest()
 	snap.batchWM = bwm
 	for _, row := range files {
 		snap.batchFiles[row.ID] = row
 	}
 
-	segments, swm, err := batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+	segments, swm, _, err := batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
 	if err != nil {
 		return materialWantedSnapshot{}, err
 	}
@@ -414,22 +429,30 @@ func deriveIncrementalMaterialSnapshot(ctx context.Context, tx materialIncrement
 		return materialWantedSnapshot{}, err
 	}
 
-	// batch_files: incremental by rowid, refreshing only if the partial-index
-	// count diverges (deletions or legacy digest takeover).
+	// batch_files: incremental by rowid with anchor verification plus
+	// total/zero-digest count checks to catch rowid reuse, deletions, and
+	// in-place TakeOverBatchFileDigest updates.
+	liveZero := counts.BatchFilesWithoutDigest()
 	if counts.BatchFiles == 0 {
 		clear(snap.batchFiles)
-		snap.batchWM = store.MaterialBatchWatermark{}
+		snap.batchWM = store.MaterialBatchWatermark{TotalCount: counts.BatchFilesTotal, ZeroDigestCount: liveZero}
 	} else {
-		batchDelta, nextBatchWM, err := batchFileMaterialRowsSince(ctx, tx, snap.batchWM)
+		readWM := snap.batchWM
+		if liveZero != snap.batchWM.ZeroDigestCount || counts.BatchFilesTotal < snap.batchWM.TotalCount {
+			readWM = store.MaterialBatchWatermark{}
+		}
+		batchDelta, nextBatchWM, fullRefresh, err := batchFileMaterialRowsSince(ctx, tx, readWM)
 		if err != nil {
 			return materialWantedSnapshot{}, err
+		}
+		if fullRefresh {
+			clear(snap.batchFiles)
 		}
 		for _, row := range batchDelta {
 			snap.batchFiles[row.ID] = row
 		}
-		snap.batchWM = nextBatchWM
-		if int64(len(snap.batchFiles)) != counts.BatchFiles {
-			allFiles, freshWM, err := batchFileMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+		if !fullRefresh && int64(len(snap.batchFiles)) != counts.BatchFiles {
+			allFiles, freshWM, _, err := batchFileMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
 			if err != nil {
 				return materialWantedSnapshot{}, err
 			}
@@ -437,26 +460,31 @@ func deriveIncrementalMaterialSnapshot(ctx context.Context, tx materialIncrement
 			for _, row := range allFiles {
 				snap.batchFiles[row.ID] = row
 			}
-			snap.batchWM = freshWM
+			nextBatchWM = freshWM
 		}
+		nextBatchWM.TotalCount = counts.BatchFilesTotal
+		nextBatchWM.ZeroDigestCount = liveZero
+		snap.batchWM = nextBatchWM
 	}
 
-	// batch_result_segments: incremental by rowid, refreshing only if the live
-	// count diverges (e.g. FinishBatch deleted segments of completed batches).
+	// batch_result_segments: incremental by rowid with anchor verification to
+	// catch rowid reuse after FinishBatch deletes the highest-rowid segment.
 	if counts.BatchResultSegments == 0 {
 		clear(snap.batchSegments)
 		snap.batchSegmentWM = store.MaterialBatchWatermark{}
 	} else {
-		segDelta, nextSegWM, err := batchResultSegmentMaterialRowsSince(ctx, tx, snap.batchSegmentWM)
+		segDelta, nextSegWM, fullRefresh, err := batchResultSegmentMaterialRowsSince(ctx, tx, snap.batchSegmentWM)
 		if err != nil {
 			return materialWantedSnapshot{}, err
+		}
+		if fullRefresh {
+			clear(snap.batchSegments)
 		}
 		for _, row := range segDelta {
 			snap.batchSegments[batchSegmentKey{batchID: row.BatchID, seq: row.Seq}] = row
 		}
-		snap.batchSegmentWM = nextSegWM
-		if int64(len(snap.batchSegments)) != counts.BatchResultSegments {
-			allSegs, freshWM, err := batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+		if !fullRefresh && int64(len(snap.batchSegments)) != counts.BatchResultSegments {
+			allSegs, freshWM, _, err := batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
 			if err != nil {
 				return materialWantedSnapshot{}, err
 			}
@@ -464,8 +492,9 @@ func deriveIncrementalMaterialSnapshot(ctx context.Context, tx materialIncrement
 			for _, row := range allSegs {
 				snap.batchSegments[batchSegmentKey{batchID: row.BatchID, seq: row.Seq}] = row
 			}
-			snap.batchSegmentWM = freshWM
+			nextSegWM = freshWM
 		}
+		snap.batchSegmentWM = nextSegWM
 	}
 
 	return snap, nil

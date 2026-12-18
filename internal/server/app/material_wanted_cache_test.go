@@ -423,9 +423,9 @@ type partialFailingIncrementalSource struct {
 	err       error
 }
 
-func (p partialFailingIncrementalSource) BatchFileRowsSince(ctx context.Context, wm store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, error) {
+func (p partialFailingIncrementalSource) BatchFileRowsSince(ctx context.Context, wm store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, bool, error) {
 	if p.failBatch {
-		return nil, store.MaterialBatchWatermark{}, p.err
+		return nil, store.MaterialBatchWatermark{}, false, p.err
 	}
 	return p.materialIncrementalWantedSource.BatchFileRowsSince(ctx, wm)
 }
