@@ -28,14 +28,14 @@ func makeTestQuality(reqs, errs int64, ttftMS float64) rollup.Quality {
 	return q
 }
 
-func TestMigration326ReplicatedStatsRollup(t *testing.T) {
+func TestMigration327ReplicatedStatsRollup(t *testing.T) {
 	m := migrationByName(t, "replicated_stats_rollup")
-	if m.Version != 326 || LatestMigration() < m.Version {
+	if m.Version != 327 || LatestMigration() < m.Version {
 		t.Fatalf("replicated_stats_rollup is migration %d, head %d", m.Version, LatestMigration())
 	}
 
 	// Fresh DB (no instance_events before migration): sched_recompute_done = true.
-	_, freshDB := databaseThrough(t, 325)
+	_, freshDB := databaseThrough(t, 326)
 	if err := m.Apply(freshDB); err != nil {
 		t.Fatalf("apply on fresh DB: %v", err)
 	}
@@ -46,13 +46,13 @@ func TestMigration326ReplicatedStatsRollup(t *testing.T) {
 	if !state.SchedRecomputeDone || state.SchedMergedBeforeMS != 0 {
 		t.Fatalf("fresh DB state = %+v, want SchedRecomputeDone=true", state)
 	}
-	// Re-running migration 326 is idempotent.
+	// Re-running migration 327 is idempotent.
 	if err := m.Apply(freshDB); err != nil {
 		t.Fatalf("re-apply on fresh DB: %v", err)
 	}
 
 	// Upgraded DB (has existing instance_events): sched_recompute_done = false.
-	_, upgradedDB := databaseThrough(t, 325)
+	_, upgradedDB := databaseThrough(t, 326)
 	if err := upgradedDB.Exec(
 		`INSERT INTO instance_events (instance_id, instance_uuid, deployment_id, kind, code, message, data, created_at) VALUES (0, 'i-1', 1, 'schedule', 'DEPLOYMENT_UNSCHEDULABLE', '', '{}', ?)`,
 		time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC),

@@ -37,6 +37,7 @@ var tablesNoDeletionOwns = map[string]string{
 	"stats_rolled_days":      "ledger of days rolled up for replicated statistics: names no resource; retention removes old days (RetainStats)",
 	"stats_rollup_state":     "single bookkeeping row for quality backfill and scheduling recomputation state: names no resource, never deleted",
 	"stats_local_imports":    "idempotency ledger of one-time member-local stats.db imports: names no resource, never deleted",
+	"batch_result_segments":  "replicated partial-result segments of a running batch (ADR 0120 decision 1.4): batches are never deleted, and FinishBatch deletes a batch's segments in the same transaction that commits its output and error files (decision 1.6)",
 }
 
 // deleteRegistryPending are the tables whose resource is not in the

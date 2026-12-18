@@ -48,11 +48,11 @@ func TestFlushStatsInitializesZeroWatermarkForADR0103(t *testing.T) {
 }
 
 // Fix 5: on an upgraded DB where usage_rollup_state.backfill_done is already
-// true, migration 326 seeds quality_backfill_done = true so usage_backfill
+// true, migration 327 seeds quality_backfill_done = true so usage_backfill
 // cannot race local quality import and double-count pre-liveSinceMS requests.
-func TestMigration326SeedsQualityBackfillDoneFromUsageState(t *testing.T) {
+func TestMigration327SeedsQualityBackfillDoneFromUsageState(t *testing.T) {
 	m := migrationByName(t, "replicated_stats_rollup")
-	_, db := databaseThrough(t, 325)
+	_, db := databaseThrough(t, 326)
 	through := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC).UnixMilli()
 	if err := db.Exec(
 		`INSERT OR REPLACE INTO usage_rollup_state (id, live_since_ms, backfill_through_ms, backfill_done) VALUES (1, ?, ?, 1)`,
@@ -61,7 +61,7 @@ func TestMigration326SeedsQualityBackfillDoneFromUsageState(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := m.Apply(db); err != nil {
-		t.Fatalf("apply 326: %v", err)
+		t.Fatalf("apply 327: %v", err)
 	}
 	var state StatsRollupState
 	if err := db.First(&state, 1).Error; err != nil {

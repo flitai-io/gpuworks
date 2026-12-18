@@ -2,7 +2,7 @@ package store
 
 import "gorm.io/gorm"
 
-// addReplicatedStatsRollup is migration 326 (ADR 0120 decisions 4.3 and 4.4):
+// addReplicatedStatsRollup is migration 327 (ADR 0120 decisions 4.3 and 4.4):
 // it creates the replicated hourly and daily tables for service quality, GPU
 // utilization and scheduling activity, together with their day-rollup ledger
 // and backfill/recomputation state row. Every step is idempotent.
