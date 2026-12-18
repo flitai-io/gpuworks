@@ -198,6 +198,13 @@ func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *pack
 		if enrollment != nil && enrollment.materialReceiver != nil {
 			r.takeMaterialReceiver(a, enrollment.materialReceiver)
 		}
+		if r.bundle != nil {
+			// Enforce ADR 0148 decision 3 trust-root closure and auto-reopen
+			// in the single-member cluster runtime (GWKS-1160).
+			if err := a.installSingleMemberTrustClosure(); err != nil {
+				return err
+			}
+		}
 	}
 	if r.holdScheduling {
 		state := BeginDisasterRecovery()
@@ -408,8 +415,12 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 		control.Go(func() { bf.Run(ctx) })
 	}
 	if a.store.TransportAuthorizationEnabled() {
+		refresh := a.store.RefreshTransportAuthorization
+		if a.singleMemberTrust != nil {
+			refresh = a.closedTransportAuthorizationRefresh(refresh)
+		}
 		control.Go(func() {
-			runTransportAuthorization(ctx, a.store.RefreshTransportAuthorization, a.log, time.Second, 5*time.Second)
+			runTransportAuthorization(ctx, refresh, a.log, time.Second, 5*time.Second)
 		})
 	}
 	if a.enrollment != nil {
