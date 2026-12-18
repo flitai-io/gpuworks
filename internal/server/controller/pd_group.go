@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -31,6 +32,14 @@ type pdRankLaunch struct {
 // any, and reports whether the generation was written.
 func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDeployment, model *store.Model, slot planning.UnitSlot, nodes []*store.Node, attempt int) (bool, error) {
 	dep, pd := deployment.dep, deployment.pd
+	if pd.mode.NVLink {
+		for _, inst := range deployment.insts {
+			if inst.NVLinkGrantActive && (inst.State == proto.InstDraining || inst.State == proto.InstRemoving || inst.State == proto.InstPendingRemoval) {
+				c.q.addAfter(depKey(dep.ID), c.retryBackoff)
+				return false, nil
+			}
+		}
+	}
 	role := slot.Unit.Role
 	units := pd.placement.Units(role)
 	if surges := deployment.surgeUnits[role]; len(surges) > 0 {

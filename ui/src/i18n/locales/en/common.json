@@ -946,6 +946,7 @@
     "PD_NVLINK_EXCLUSIVE": "NVLink IPC requires manual placement, exclusive whole GPUs, awake workers and platform-managed card assignment.",
     "PD_NVLINK_OTHER_TENANT": "Node {{node}} has a GPU group conflict in another tenant ({{count}}). Wait for teardown.",
     "PD_NVLINK_BUSY": "GPU group on node {{node}} is held by deployment {{deployment}}. Wait for teardown.",
+    "PD_NVLINK_OCCUPIED": "Too few free GPUs in one NVLink group on {{node}}. Wait for GPUs to be released or choose another node.",
     "PD_NVLINK_REQUIRED": "Pin GPUs in one reported NVLink clique on {{node}}. Candidate GPUs {{gpus}}.",
     "PD_NVLINK_GRANT_INVALID": "The NVLink GPU group for worker {{worker}} is invalid.",
     "PD_NVLINK_GPU_UNAVAILABLE": "GPU {{gpu}} cannot be identified or granted exclusively for NVLink IPC.",

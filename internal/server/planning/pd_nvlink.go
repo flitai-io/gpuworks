@@ -41,17 +41,27 @@ func checkPDNVLink(p *PDPlacement, node *store.Node) error {
 
 // PinNVLinkUnits turns unspecified role slots into stable, disjoint pins at
 // deployment creation. Later retries must use the same exclusive group.
-func (p *PDPlacement) PinNVLinkUnits(node *store.Node, held map[int]GPUAllocation) bool {
+func (p *PDPlacement) PinNVLinkUnits(node *store.Node, held map[int]GPUAllocation) error {
 	var topo topoparse.Topology
-	if json.Unmarshal([]byte(node.TopoJSON), &topo) != nil {
-		return false
+	if json.Unmarshal([]byte(node.TopoJSON), &topo) == nil {
+		if p.pinNVLinkClique(node, topo.NVLinkCliques, held, false) {
+			return nil
+		}
+		probe := *p
+		if probe.pinNVLinkClique(node, topo.NVLinkCliques, nil, true) {
+			return pdError(messages.ErrorPDNVLinkOccupied, "not enough free GPUs in an NVLink clique on "+node.DisplayName(), map[string]any{"node": node.DisplayName()})
+		}
 	}
+	return checkPDNVLink(p, node)
+}
+
+func (p *PDPlacement) pinNVLinkClique(node *store.Node, cliques [][]int, held map[int]GPUAllocation, ignoreUsage bool) bool {
 	mode, _ := pdmode.Lookup(p.Mode)
-	for _, clique := range topo.NVLinkCliques {
+	for _, clique := range cliques {
 		available := map[int]bool{}
 		for _, idx := range clique {
 			g, ok := node.GPUByIndex(idx)
-			available[idx] = ok && g.CanTakeWork() && !g.HeldOutsidePlatform() && g.UUID != "" && len(held[idx].Instances) == 0
+			available[idx] = ok && g.CanTakeWork() && g.UUID != "" && (ignoreUsage || (!g.HeldOutsidePlatform() && len(held[idx].Instances) == 0))
 		}
 		candidate := make(map[string]PDRole, len(p.Roles))
 		valid := true

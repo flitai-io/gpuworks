@@ -76,10 +76,11 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 		return nil, err
 	}
 	if mode.NVLink && len(nodes) == 1 && len(pd.NVLinkIndexes()) == 0 {
-		if pd.PinNVLinkUnits(nodes[0], planning.GPUAllocations(s.d.Store, nodes[0])) {
-			if err := setPlacementPD(req, pd); err != nil {
-				return nil, err
-			}
+		if err := pd.PinNVLinkUnits(nodes[0], planning.GPUAllocations(s.d.Store, nodes[0])); err != nil {
+			return nil, err
+		}
+		if err := setPlacementPD(req, pd); err != nil {
+			return nil, err
 		}
 	}
 	if err := ValidatePDExclusivity(pd, req.VRAMLimitGiB != 0, req.Sleepable); err != nil {
