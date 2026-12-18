@@ -1120,7 +1120,7 @@ GPUWorks 给同一部署的 P/D 容器共享一组独占 GPU，卡组在 Agent �
 
 [决策原文](0145-nvlink-pd-exclusive-gpu-grants.md) · 2026-12-09
 
-**状态** 提议中
+**状态** 已接受
 
 ## ADR 0146
 

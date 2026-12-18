@@ -1120,7 +1120,7 @@ The P/D containers share a deployment-exclusive GPU group until agent-confirmed 
 
 [Decision record](0145-nvlink-pd-exclusive-gpu-grants.md) · 2026-12-09
 
-**Status** Proposed
+**Status** Accepted
 
 ## ADR 0146
 
@@ -1486,11 +1486,9 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
 
-<!-- translation-source-sha256: 3ed8025d510ae23bfd2385ea6ddd95eac6f6908fb9dc5362fbb8692aab7a06ce ## ADR 0145 -->
+<!-- translation-source-sha256: 898c3cb07cce37189da6510f4dc4a9242fd181614c7cad2127d044d6e118a865 ## ADR 0145 -->
 
 <!-- translation-source-sha256: f716419dbf01808f84fc8bd15457bb18d70469a1b1c4ed578afe4afedc7fe33e ## ADR 0146 -->
-
-**Status** Proposed
 
 <!-- translation-source-sha256: 589f58e93442826975d59287d970b21e9c41ac338cb30cc5c2ee965e87bae9a0 ## ADR 0147 -->
 
