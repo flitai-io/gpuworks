@@ -41,10 +41,24 @@ func fileFingerprint(info os.FileInfo) (materialsync.FileFingerprint, bool) {
 	}, true
 }
 
+// consumerSettled reports whether info/fp are both older than the active-write
+// mtime grace window and past ConsumerRacyGranularity since ctime, so freshly
+// written files (including those with backdated mtime from tar/cp -p/chtimes)
+// are neither racily cached nor quarantined.
+func consumerSettled(info os.FileInfo, fp materialsync.FileFingerprint, hasFP bool, started, settled time.Time) bool {
+	if info == nil || info.ModTime().After(settled) {
+		return false
+	}
+	if !hasFP || materialsync.IsRacyCtime(fp, started) {
+		return false
+	}
+	return true
+}
+
 // inspectMaterialItem inspects item's consumer path (without following
 // symlinks) and canonical copy, consulting cache to avoid re-hashing unchanged
 // regular files across full sync passes (ADR 0148 decision 8).
-func inspectMaterialItem(root string, data *os.Root, replicas string, item materialsync.Item, settled time.Time, cache *materialsync.ConsumerDigestCache) (materialConsumerState, error) {
+func inspectMaterialItem(root string, data *os.Root, replicas string, item materialsync.Item, started, settled time.Time, cache *materialsync.ConsumerDigestCache) (materialConsumerState, error) {
 	if !validMaterialDigest(item.Key) {
 		return materialConsumerState{}, errors.New("the wanted item has no valid key")
 	}
@@ -107,7 +121,7 @@ func inspectMaterialItem(root string, data *os.Root, replicas string, item mater
 
 	sizeDiffers := (item.Bytes > 0 && info.Size() != item.Bytes) || info.Size() <= 0 || info.Size() > maxMaterialReplicaBytes
 	if sizeDiffers {
-		if info.ModTime().After(settled) {
+		if !consumerSettled(info, fp, hasFP, started, settled) {
 			return state, errMaterialConsumerWriting
 		}
 		state.facts.ConsumerDiffers = true
@@ -118,7 +132,7 @@ func inspectMaterialItem(root string, data *os.Root, replicas string, item mater
 	if hasFP && cache != nil {
 		switch cache.Lookup(cleanPath, item.Key, fp) {
 		case materialsync.ConsumerMismatches:
-			if info.ModTime().After(settled) {
+			if !consumerSettled(info, fp, hasFP, started, settled) {
 				return state, errMaterialConsumerWriting
 			}
 			state.facts.ConsumerDiffers = true
@@ -169,10 +183,10 @@ func openPlainRegularConsumer(data *os.Root, cleanPath string, expectedFP materi
 	return f, info, nil
 }
 
-func hashConsumerFile(ctx context.Context, data *os.Root, cleanPath string, expectedFP materialsync.FileFingerprint, onHash func(string)) (string, os.FileInfo, materialsync.FileFingerprint, error) {
+func hashConsumerFile(ctx context.Context, data *os.Root, cleanPath string, expectedFP materialsync.FileFingerprint, onHash func(string)) (string, os.FileInfo, materialsync.FileFingerprint, bool, error) {
 	f, _, err := openPlainRegularConsumer(data, cleanPath, expectedFP)
 	if err != nil {
-		return "", nil, materialsync.FileFingerprint{}, err
+		return "", nil, materialsync.FileFingerprint{}, false, err
 	}
 	if onHash != nil {
 		onHash(cleanPath)
@@ -181,17 +195,17 @@ func hashConsumerFile(ctx context.Context, data *os.Root, cleanPath string, expe
 	_, copyErr := io.Copy(h, materialContextReader{ctx, io.LimitReader(f, maxMaterialReplicaBytes+1)})
 	closeErr := f.Close()
 	if copyErr != nil {
-		return "", nil, materialsync.FileFingerprint{}, copyErr
+		return "", nil, materialsync.FileFingerprint{}, false, copyErr
 	}
 	if closeErr != nil {
-		return "", nil, materialsync.FileFingerprint{}, closeErr
+		return "", nil, materialsync.FileFingerprint{}, false, closeErr
 	}
 	afterInfo, err := data.Lstat(cleanPath)
 	if err != nil {
-		return "", nil, materialsync.FileFingerprint{}, err
+		return "", nil, materialsync.FileFingerprint{}, false, err
 	}
-	afterFP, _ := fileFingerprint(afterInfo)
-	return hex.EncodeToString(h.Sum(nil)), afterInfo, afterFP, nil
+	afterFP, hasAfterFP := fileFingerprint(afterInfo)
+	return hex.EncodeToString(h.Sum(nil)), afterInfo, afterFP, hasAfterFP, nil
 }
 
 // completeMaterialItem takes step for item and answers the path of this
@@ -205,6 +219,7 @@ func completeMaterialItem(
 	item materialsync.Item,
 	state materialConsumerState,
 	step materialsync.Step,
+	started time.Time,
 	settled time.Time,
 	cache *materialsync.ConsumerDigestCache,
 ) (string, *materialQuarantined, error) {
@@ -224,23 +239,23 @@ func completeMaterialItem(
 		if state.verdict == materialsync.ConsumerMatches {
 			return canonical, nil, nil
 		}
-		digest, afterInfo, afterFP, err := hashConsumerFile(ctx, data, cleanPath, state.fp, env.onConsumerHash)
+		digest, afterInfo, afterFP, hasAfterFP, err := hashConsumerFile(ctx, data, cleanPath, state.fp, env.onConsumerHash)
 		if err != nil {
 			return "", nil, err
 		}
 		if digest == item.Key {
-			if cache != nil && afterFP == state.fp {
-				cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMatches)
+			if cache != nil && hasAfterFP && afterFP == state.fp {
+				cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMatches, started)
 			}
 			return canonical, nil, nil
 		}
-		if afterInfo.ModTime().After(settled) {
+		if !consumerSettled(afterInfo, afterFP, hasAfterFP, started, settled) {
 			return "", nil, errMaterialConsumerWriting
 		}
 		if cache != nil && afterFP == state.fp {
-			cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMismatches)
+			cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMismatches, started)
 		}
-		return repairMismatchedConsumer(ctx, root, data, receiver, env, item, state, settled, cache)
+		return repairMismatchedConsumer(ctx, root, data, receiver, env, item, state, started, settled, cache)
 	case materialsync.StepKeepCopy:
 		source, _, err := openPlainRegularConsumer(data, cleanPath, state.fp)
 		if err != nil {
@@ -255,15 +270,17 @@ func completeMaterialItem(
 		}
 		if errors.Is(err, errMaterialTransferDigestMismatch) {
 			afterInfo, statErr := data.Lstat(cleanPath)
-			if statErr == nil && afterInfo.ModTime().After(settled) {
+			if statErr != nil {
+				return "", nil, statErr
+			}
+			afterFP, hasAfterFP := fileFingerprint(afterInfo)
+			if !consumerSettled(afterInfo, afterFP, hasAfterFP, started, settled) {
 				return "", nil, errMaterialConsumerWriting
 			}
-			if statErr == nil && cache != nil {
-				if afterFP, ok := fileFingerprint(afterInfo); ok && afterFP == state.fp {
-					cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMismatches)
-				}
+			if cache != nil && afterFP == state.fp {
+				cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMismatches, started)
 			}
-			return repairMismatchedConsumer(ctx, root, data, receiver, env, item, state, settled, cache)
+			return repairMismatchedConsumer(ctx, root, data, receiver, env, item, state, started, settled, cache)
 		}
 		if err != nil {
 			return "", nil, err
@@ -271,13 +288,13 @@ func completeMaterialItem(
 		if cache != nil {
 			if afterInfo, statErr := data.Lstat(cleanPath); statErr == nil && afterInfo.Mode().IsRegular() {
 				if afterFP, ok := fileFingerprint(afterInfo); ok && afterFP == state.fp {
-					cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMatches)
+					cache.Record(cleanPath, item.Key, state.fp, materialsync.ConsumerMatches, started)
 				}
 			}
 		}
 		return canonical, nil, nil
 	case materialsync.StepRepair:
-		return repairMismatchedConsumer(ctx, root, data, receiver, env, item, state, settled, cache)
+		return repairMismatchedConsumer(ctx, root, data, receiver, env, item, state, started, settled, cache)
 	case materialsync.StepFetch:
 		fetched, err := env.fetch(ctx, item)
 		if err != nil {
@@ -288,7 +305,9 @@ func completeMaterialItem(
 	if err := installMaterialCopy(ctx, root, receiver.root, item); err != nil {
 		return canonical, nil, err
 	}
-	recordInstalledConsumerMatch(data, cleanPath, item.Key, cache)
+	if cache != nil {
+		cache.Invalidate(cleanPath)
+	}
 	return canonical, nil, nil
 }
 
@@ -317,17 +336,4 @@ func installMaterialCopy(ctx context.Context, root, replicas string, item materi
 		return err
 	}
 	return copyReceivedMaterial(ctx, source, target, path.Clean(item.Path), item.Key, info.Size(), true)
-}
-
-func recordInstalledConsumerMatch(data *os.Root, cleanPath, key string, cache *materialsync.ConsumerDigestCache) {
-	if cache == nil {
-		return
-	}
-	info, err := data.Lstat(cleanPath)
-	if err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	if fp, ok := fileFingerprint(info); ok {
-		cache.Record(cleanPath, key, fp, materialsync.ConsumerMatches)
-	}
 }

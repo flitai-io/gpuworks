@@ -66,6 +66,8 @@ type materialCompletion struct {
 	// (dev, ino, size, mtime, ctime) so unchanged files are not re-hashed on
 	// every full sync (ADR 0148 decision 8).
 	consumerCache materialsync.ConsumerDigestCache
+	// now overrides time.Now in tests when set.
+	now func() time.Time
 }
 
 // materialFullSyncTicks is how many ticks of the replication loop make one
@@ -98,6 +100,19 @@ func (c *materialCompletion) fullInterval() time.Duration {
 		return materialFullSyncInterval(0)
 	}
 	return c.interval
+}
+
+func (c *materialCompletion) clock(override func() time.Time) func() time.Time {
+	if override != nil {
+		return override
+	}
+	c.mu.Lock()
+	fn := c.now
+	c.mu.Unlock()
+	if fn != nil {
+		return fn
+	}
+	return time.Now
 }
 
 // last answers the last wanted set this process derived, false before the
@@ -272,6 +287,8 @@ type materialCompletionIO struct {
 	onConsumerHash func(relPath string)
 	// quarantineLimits overrides default quarantine retention bounds when set.
 	quarantineLimits materialQuarantineLimits
+	// now overrides time.Now when set (defaults to time.Now).
+	now func() time.Time
 }
 
 // completeMaterials derives the wanted set and completes this member's
@@ -300,7 +317,8 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 	// the next, so the trust-root pass behind the completion is not held
 	// much longer (ADR 0148 decision 4). An item already started finishes
 	// on its own deadline of one budget, so a pass takes at most two.
-	started := time.Now()
+	nowFn := c.clock(env.now)
+	started := nowFn()
 	// A consumer file changed within one full sync interval may still be
 	// being written: it is not taken as other bytes yet.
 	settled := started.Add(-c.fullInterval())
@@ -311,7 +329,7 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		if env.budget > 0 && time.Since(started) >= env.budget {
+		if env.budget > 0 && nowFn().Sub(started) >= env.budget {
 			result.Unfinished = len(ordered) - n
 			result.Unexamined = append([]materialsync.Item(nil), ordered[n:]...)
 			break
@@ -319,7 +337,7 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 		if n >= prioCount {
 			c.tried(item)
 		}
-		state, err := inspectMaterialItem(root, data, receiver.root, item, settled, &c.consumerCache)
+		state, err := inspectMaterialItem(root, data, receiver.root, item, started, settled, &c.consumerCache)
 		if err != nil {
 			result.Missing = append(result.Missing, materialMissing{Item: item, Err: err})
 			continue
@@ -330,7 +348,7 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 		if env.budget > 0 {
 			itemCtx, cancelItem = context.WithTimeout(ctx, env.budget)
 		}
-		canonical, quarantined, err := completeMaterialItem(itemCtx, root, data, receiver, env, item, state, step, settled, &c.consumerCache)
+		canonical, quarantined, err := completeMaterialItem(itemCtx, root, data, receiver, env, item, state, step, started, settled, &c.consumerCache)
 		cancelItem()
 		if quarantined != nil {
 			result.Quarantined = append(result.Quarantined, *quarantined)

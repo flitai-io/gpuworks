@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -60,6 +61,10 @@ type materialQuarantined struct {
 	Digest         string
 }
 
+func validSinglePathSegment(s string) bool {
+	return s != "" && s != "." && s != ".." && path.Clean(s) == s && !strings.ContainsAny(s, "/\\\x00")
+}
+
 // verifyCanonicalCopyForRepair verifies that this member's canonical copy of
 // key is a regular file matching key (and expectedBytes when positive). A
 // corrupt canonical copy is removed so the caller falls back to fetching from
@@ -85,7 +90,7 @@ func verifyCanonicalCopyForRepair(ctx context.Context, replicas, key string, exp
 		_ = source.Remove(rel)
 		return false, nil
 	}
-	f, err := source.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := source.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -95,6 +100,14 @@ func verifyCanonicalCopyForRepair(ctx context.Context, replicas, key string, exp
 			return false, nil
 		}
 		return false, err
+	}
+	fInfo, statErr := f.Stat()
+	if statErr != nil || !fInfo.Mode().IsRegular() || !os.SameFile(info, fInfo) {
+		_ = f.Close()
+		if statErr != nil {
+			return false, statErr
+		}
+		return false, nil
 	}
 	h := sha256.New()
 	n, copyErr := io.Copy(h, materialContextReader{ctx, io.LimitReader(f, maxMaterialReplicaBytes+1)})
@@ -130,6 +143,7 @@ func repairMismatchedConsumer(
 	env materialCompletionIO,
 	item materialsync.Item,
 	state materialConsumerState,
+	started time.Time,
 	settled time.Time,
 	cache *materialsync.ConsumerDigestCache,
 ) (string, *materialQuarantined, error) {
@@ -163,7 +177,9 @@ func repairMismatchedConsumer(
 			if installErr := installMaterialCopy(ctx, root, receiver.root, item); installErr != nil {
 				return "", nil, installErr
 			}
-			recordInstalledConsumerMatch(data, cleanPath, item.Key, cache)
+			if cache != nil {
+				cache.Invalidate(cleanPath)
+			}
 			return canonical, nil, nil
 		}
 		return "", nil, err
@@ -174,7 +190,9 @@ func repairMismatchedConsumer(
 			if installErr := installMaterialCopy(ctx, root, receiver.root, item); installErr != nil {
 				return "", nil, installErr
 			}
-			recordInstalledConsumerMatch(data, cleanPath, item.Key, cache)
+			if cache != nil {
+				cache.Invalidate(cleanPath)
+			}
 			return canonical, nil, nil
 		}
 		return "", nil, err
@@ -182,21 +200,15 @@ func repairMismatchedConsumer(
 	if !currentInfo.Mode().IsRegular() {
 		return "", nil, errors.New("the material path is not a regular file")
 	}
-	if currentInfo.ModTime().After(settled) {
-		if cache != nil {
-			cache.Invalidate(cleanPath)
-		}
-		return "", nil, errMaterialConsumerWriting
-	}
 	currentFP, ok := fileFingerprint(currentInfo)
-	if !ok || currentFP != state.fp {
+	if !consumerSettled(currentInfo, currentFP, ok, started, settled) || currentFP != state.fp {
 		if cache != nil {
 			cache.Invalidate(cleanPath)
 		}
 		return "", nil, errMaterialConsumerWriting
 	}
 
-	quarantineRel, err := quarantineConsumerFile(data, item.Class, cleanPath, currentInfo, time.Now(), env.quarantineLimits)
+	quarantineRel, err := quarantineConsumerFile(ctx, data, item.Class, cleanPath, currentInfo, currentFP, started, env.quarantineLimits)
 	if err != nil {
 		return "", nil, fmt.Errorf("quarantine differing material file: %w", err)
 	}
@@ -212,15 +224,25 @@ func repairMismatchedConsumer(
 	if err := installMaterialCopy(ctx, root, receiver.root, item); err != nil {
 		return "", event, err
 	}
-	recordInstalledConsumerMatch(data, cleanPath, item.Key, cache)
 	return canonical, event, nil
 }
 
 // quarantineConsumerFile moves cleanPath (verified to still be the regular
-// file expectedInfo under plain directories) into
+// file expectedInfo/expectedFP under plain directories) into
 // material-quarantine/<class>/<timestamp>-<basename>, without following
 // symlinks and without clobbering existing quarantined files.
-func quarantineConsumerFile(data *os.Root, class MaterialClass, cleanPath string, expectedInfo os.FileInfo, now time.Time, limits materialQuarantineLimits) (result string, resultErr error) {
+func quarantineConsumerFile(ctx context.Context, data *os.Root, class MaterialClass, cleanPath string, expectedInfo os.FileInfo, expectedFP materialsync.FileFingerprint, now time.Time, limits materialQuarantineLimits) (result string, resultErr error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	className := string(class)
+	if !validSinglePathSegment(className) {
+		return "", fmt.Errorf("invalid material quarantine class %q", className)
+	}
+	base := path.Base(cleanPath)
+	if !validSinglePathSegment(base) {
+		return "", fmt.Errorf("invalid material quarantine filename %q", base)
+	}
 	if err := checkMaterialExistingParent(data, cleanPath); err != nil {
 		return "", err
 	}
@@ -230,8 +252,7 @@ func quarantineConsumerFile(data *os.Root, class MaterialClass, cleanPath string
 	}
 	defer func() { resultErr = errors.Join(resultErr, parentRoot.Close()) }()
 
-	base := path.Base(cleanPath)
-	quarantineDir := path.Join(materialQuarantineDirectory, string(class))
+	quarantineDir := path.Join(materialQuarantineDirectory, className)
 	if err := ensureMaterialParent(data, path.Join(quarantineDir, base)); err != nil {
 		return "", err
 	}
@@ -251,7 +272,8 @@ func quarantineConsumerFile(data *os.Root, class MaterialClass, cleanPath string
 	switch {
 	case linkErr == nil:
 		qInfo, statErr := quarantineRoot.Lstat(candidate)
-		if statErr != nil || !qInfo.Mode().IsRegular() || !os.SameFile(expectedInfo, qInfo) {
+		if statErr != nil || !qInfo.Mode().IsRegular() || !os.SameFile(expectedInfo, qInfo) ||
+			qInfo.Size() != expectedInfo.Size() || !qInfo.ModTime().Equal(expectedInfo.ModTime()) {
 			_ = quarantineRoot.Remove(candidate)
 			return "", errors.New("material file changed while moving to quarantine")
 		}
@@ -260,7 +282,7 @@ func quarantineConsumerFile(data *os.Root, class MaterialClass, cleanPath string
 			return "", rmErr
 		}
 	case errors.Is(linkErr, syscall.EXDEV):
-		if err := copyAndRemoveToQuarantine(parentRoot, base, quarantineRoot, candidate, expectedInfo); err != nil {
+		if err := copyAndRemoveToQuarantine(ctx, parentRoot, base, quarantineRoot, candidate, expectedInfo, expectedFP); err != nil {
 			return "", err
 		}
 	default:
@@ -297,25 +319,52 @@ func pickQuarantineFilename(quarantineRoot *os.Root, base string, now time.Time)
 	return "", errors.New("could not allocate a unique quarantine filename")
 }
 
-func copyAndRemoveToQuarantine(parentRoot *os.Root, base string, quarantineRoot *os.Root, candidate string, expectedInfo os.FileInfo) error {
+func copyAndRemoveToQuarantine(ctx context.Context, parentRoot *os.Root, base string, quarantineRoot *os.Root, candidate string, expectedInfo os.FileInfo, expectedFP materialsync.FileFingerprint) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	src, err := parentRoot.OpenFile(base, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
 	srcInfo, err := src.Stat()
-	if err != nil || !srcInfo.Mode().IsRegular() || !os.SameFile(expectedInfo, srcInfo) {
+	if err != nil {
+		_ = src.Close()
+		return err
+	}
+	srcFP, hasFP := fileFingerprint(srcInfo)
+	if !srcInfo.Mode().IsRegular() || !os.SameFile(expectedInfo, srcInfo) || !hasFP || srcFP != expectedFP {
 		_ = src.Close()
 		return errors.New("material file changed before cross-device quarantine copy")
+	}
+	if srcInfo.Size() > maxMaterialReplicaBytes {
+		_ = src.Close()
+		return errors.New("material file exceeds maximum replica size for quarantine")
 	}
 	dst, err := quarantineRoot.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		_ = src.Close()
 		return err
 	}
-	_, copyErr := io.Copy(dst, io.LimitReader(src, maxMaterialReplicaBytes+1))
+	n, copyErr := io.Copy(dst, materialContextReader{ctx, io.LimitReader(src, maxMaterialReplicaBytes+1)})
+	afterInfo, afterStatErr := src.Stat()
 	syncErr := dst.Sync()
 	closeErr := errors.Join(dst.Close(), src.Close())
-	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
+	var mismatchErr error
+	if copyErr == nil {
+		afterFP, hasAfterFP := fileFingerprint(afterInfo)
+		switch {
+		case ctx.Err() != nil:
+			mismatchErr = ctx.Err()
+		case afterStatErr != nil:
+			mismatchErr = afterStatErr
+		case n != expectedInfo.Size() || n > maxMaterialReplicaBytes:
+			mismatchErr = errors.New("material file size changed during cross-device quarantine copy")
+		case !hasAfterFP || afterFP != expectedFP:
+			mismatchErr = errors.New("material file changed during cross-device quarantine copy")
+		}
+	}
+	if err := errors.Join(copyErr, mismatchErr, syncErr, closeErr); err != nil {
 		_ = quarantineRoot.Remove(candidate)
 		return err
 	}
@@ -327,10 +376,12 @@ func copyAndRemoveToQuarantine(parentRoot *os.Root, base string, quarantineRoot 
 }
 
 type quarantinedEntry struct {
-	relPath string
-	base    string
-	size    int64
-	ctime   int64
+	classDir string
+	base     string
+	relPath  string
+	size     int64
+	ctime    int64
+	info     os.FileInfo
 }
 
 // pruneMaterialQuarantine evicts the oldest quarantined files across all class
@@ -373,10 +424,12 @@ func pruneMaterialQuarantine(data *os.Root, keepRel string, limits materialQuara
 				}
 				fp, _ := fileFingerprint(info)
 				entries = append(entries, quarantinedEntry{
-					relPath: path.Join(materialQuarantineDirectory, dir.Name(), f.Name()),
-					base:    f.Name(),
-					size:    info.Size(),
-					ctime:   fp.Ctime,
+					classDir: dir.Name(),
+					base:     f.Name(),
+					relPath:  path.Join(materialQuarantineDirectory, dir.Name(), f.Name()),
+					size:     info.Size(),
+					ctime:    fp.Ctime,
+					info:     info,
 				})
 				totalBytes += info.Size()
 			}
@@ -398,7 +451,13 @@ func pruneMaterialQuarantine(data *os.Root, keepRel string, limits materialQuara
 		if e.relPath == keepRel || remaining <= 1 {
 			continue
 		}
-		if err := data.Remove(e.relPath); err == nil || errors.Is(err, os.ErrNotExist) {
+		classRoot, openErr := openPlainMaterialDirectory(qRoot, e.classDir)
+		if openErr != nil {
+			continue
+		}
+		rmErr := removeMaterialOwnedFile(classRoot, e.base, e.info)
+		_ = classRoot.Close()
+		if rmErr == nil || errors.Is(rmErr, os.ErrNotExist) {
 			remaining--
 			totalBytes -= e.size
 		}

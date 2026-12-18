@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -198,14 +199,25 @@ func TestMaterialCompletionQuarantinesAndRepairsOnceHolderProvidesVerifiedBytes(
 		t.Fatal("repaired canonical copy was not indexed")
 	}
 
-	// Pass 3: steady state does 0 consumer hashes and 0 holder fetches.
+	// Pass 3: post-install invalidated the cache (no TOCTOU blind record), so
+	// the next settled pass verifies the installed consumer file once and
+	// memoizes ConsumerMatches.
 	f.asked = nil
 	res3, err := c.completeMaterials(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hashes.Load() != 1 || len(f.asked) != 0 || len(res3.Missing) != 0 || len(res3.Quarantined) != 0 {
+	if hashes.Load() != 2 || len(f.asked) != 0 || len(res3.Missing) != 0 || len(res3.Quarantined) != 0 {
 		t.Fatalf("pass 3: hashes=%d asked=%v missing=%+v quarantined=%+v", hashes.Load(), f.asked, res3.Missing, res3.Quarantined)
+	}
+
+	// Pass 4: steady state hits ConsumerMatches -> 0 consumer hashes and 0 holder fetches.
+	res4, err := c.completeMaterials(t.Context(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hashes.Load() != 2 || len(f.asked) != 0 || len(res4.Missing) != 0 || len(res4.Quarantined) != 0 {
+		t.Fatalf("pass 4: hashes=%d asked=%v missing=%+v quarantined=%+v", hashes.Load(), f.asked, res4.Missing, res4.Quarantined)
 	}
 }
 
@@ -354,12 +366,202 @@ func TestMaterialCompletionNeverQuarantinesOrCachesRecentWritingFiles(t *testing
 
 	// Once settled, both are quarantined and repaired cleanly.
 	f.settle(t, "writing-same.tar", "writing-diff.tar")
+	env.now = f.now
 	res3, err := c.completeMaterials(t.Context(), env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(res3.Missing) != 0 || len(res3.Quarantined) != 2 {
 		t.Fatalf("settled pass: missing=%+v quarantined=%+v, want 0 missing and 2 quarantined", res3.Missing, res3.Quarantined)
+	}
+}
+
+// GWKS-1167. A file with a backdated mtime (e.g. from tar/cp -p/chtimes) whose
+// ctime is still within ConsumerRacyGranularity is treated as unsettled: it is
+// neither quarantined nor cached until the clock advances past
+// ConsumerRacyGranularity.
+func TestMaterialCompletionRejectsRacyCtimeWithBackdatedMtime(t *testing.T) {
+	f := newCompletionFixture(t)
+	valid := []byte("racy ctime valid offline payload")
+	bad := []byte("racy ctime WRONG offline payload")
+	key := f.image(t, "racy.tar", valid)
+	f.writeCopy(t, key)
+	f.writeConsumer(t, "racy.tar", bad)
+	// Backdate mtime past full sync interval while ctime remains right now.
+	old := time.Now().Add(-2 * materialFullSyncInterval(0))
+	if err := os.Chtimes(f.consumer("racy.tar"), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	var hashes atomic.Int64
+	env := f.io()
+	env.now = time.Now // Within ConsumerRacyGranularity of ctime!
+	env.onConsumerHash = func(relPath string) {
+		if relPath == "images/racy.tar" {
+			hashes.Add(1)
+		}
+	}
+
+	var c materialCompletion
+	res1, err := c.completeMaterials(t.Context(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res1.Quarantined) != 0 || len(res1.Missing) != 1 || !errors.Is(res1.Missing[0].Err, errMaterialConsumerWriting) {
+		t.Fatalf("racy pass: quarantined=%+v missing=%+v, want 0 quarantined and errMaterialConsumerWriting", res1.Quarantined, res1.Missing)
+	}
+	if c.consumerCache.Len() != 0 {
+		t.Fatalf("racy pass cached entry: len=%d, want 0", c.consumerCache.Len())
+	}
+
+	// Once the clock advances past ConsumerRacyGranularity, the file is settled,
+	// quarantined, and repaired cleanly.
+	env.now = func() time.Time { return time.Now().Add(materialsync.ConsumerRacyGranularity + time.Second) }
+	res2, err := c.completeMaterials(t.Context(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res2.Missing) != 0 || len(res2.Quarantined) != 1 {
+		t.Fatalf("settled pass: missing=%+v quarantined=%+v, want 0 missing and 1 quarantined", res2.Missing, res2.Quarantined)
+	}
+	if got, err := os.ReadFile(f.consumer("racy.tar")); err != nil || !bytes.Equal(got, valid) {
+		t.Fatalf("consumer after settled repair = %q, %v; want valid bytes", got, err)
+	}
+}
+
+// GWKS-1167. Installing a file from the canonical copy invalidates the cache
+// rather than blindly recording a post-install Lstat; the next settled pass
+// hashes once to confirm and memoizes ConsumerMatches, after which subsequent
+// passes do 0 re-hashes.
+func TestMaterialCompletionInstallInvalidatesCacheBeforeMemoizing(t *testing.T) {
+	f := newCompletionFixture(t)
+	valid := []byte("installed from canonical copy!!!")
+	key := f.image(t, "installed.tar", valid)
+	f.writeCopy(t, key)
+
+	var hashes atomic.Int64
+	env := f.io()
+	env.now = func() time.Time { return time.Now().Add(materialsync.ConsumerRacyGranularity + time.Second) }
+	env.onConsumerHash = func(relPath string) {
+		if relPath == "images/installed.tar" {
+			hashes.Add(1)
+		}
+	}
+
+	var c materialCompletion
+	// Pass 1: StepInstall installs consumer file and leaves cache invalidated (no TOCTOU record).
+	res1, err := c.completeMaterials(t.Context(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res1.Steps[materialsync.StepInstall] != 1 || c.consumerCache.Len() != 0 {
+		t.Fatalf("pass 1: steps=%v cacheLen=%d, want StepInstall=1 and cacheLen=0", res1.Steps, c.consumerCache.Len())
+	}
+
+	// Pass 2: settled check hashes once and memoizes ConsumerMatches.
+	if _, err := c.completeMaterials(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	if hashes.Load() != 1 || c.consumerCache.Len() != 1 {
+		t.Fatalf("pass 2: hashes=%d cacheLen=%d, want 1 and 1", hashes.Load(), c.consumerCache.Len())
+	}
+
+	// Pass 3: steady state hits cache -> 0 re-hashes.
+	if _, err := c.completeMaterials(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	if hashes.Load() != 1 {
+		t.Fatalf("pass 3: hashes=%d, want 1 (0 re-hashes)", hashes.Load())
+	}
+}
+
+// GWKS-1167. Defensive quarantine hardening: invalid class/base segments and
+// canceled contexts are rejected without altering the consumer file, and the
+// EXDEV copy fallback checks full fingerprint before and after copy.
+func TestQuarantineDefensiveValidationAndEXDEVCopyHardening(t *testing.T) {
+	dir := t.TempDir()
+	data, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+
+	if err := os.MkdirAll(filepath.Join(dir, "images"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	origBody := []byte("mismatched bytes for exdev check")
+	origPath := filepath.Join(dir, "images", "exdev.tar")
+	if err := os.WriteFile(origPath, origBody, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := data.Lstat("images/exdev.tar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, ok := fileFingerprint(info)
+	if !ok {
+		t.Fatal("failed to read file fingerprint")
+	}
+
+	// Invalid class names are refused before touching the consumer file.
+	for _, badClass := range []MaterialClass{"", ".", "..", "a/b", "../escape"} {
+		if _, err := quarantineConsumerFile(t.Context(), data, badClass, "images/exdev.tar", info, fp, time.Now(), materialQuarantineLimits{}); err == nil {
+			t.Errorf("quarantineConsumerFile accepted invalid class %q", badClass)
+		}
+	}
+
+	// Canceled context is refused cleanly without removing the consumer file.
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := quarantineConsumerFile(canceled, data, MaterialOfflineImage, "images/exdev.tar", info, fp, time.Now(), materialQuarantineLimits{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled quarantineConsumerFile err = %v, want context.Canceled", err)
+	}
+
+	// Direct EXDEV copy fallback tests.
+	parentRoot, err := openPlainMaterialDirectory(data, "images")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parentRoot.Close()
+	if err := ensureMaterialParent(data, materialQuarantineDirectory+"/offline-image/x"); err != nil {
+		t.Fatal(err)
+	}
+	qRoot, err := openPlainMaterialDirectory(data, materialQuarantineDirectory+"/offline-image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer qRoot.Close()
+
+	// Stale expectedFP is refused without unlinking original or leaving a quarantine file.
+	wrongFP := fp
+	wrongFP.Ctime++
+	if err := copyAndRemoveToQuarantine(t.Context(), parentRoot, "exdev.tar", qRoot, "stale-exdev.tar", info, wrongFP); err == nil {
+		t.Fatal("copyAndRemoveToQuarantine succeeded with mismatched expectedFP")
+	}
+	if _, err := qRoot.Lstat("stale-exdev.tar"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale quarantine candidate left behind: %v", err)
+	}
+	if _, err := parentRoot.Lstat("exdev.tar"); err != nil {
+		t.Fatalf("original file removed on rejected EXDEV copy: %v", err)
+	}
+
+	// Canceled context on EXDEV copy leaves original untouched and cleans up candidate.
+	if err := copyAndRemoveToQuarantine(canceled, parentRoot, "exdev.tar", qRoot, "canceled-exdev.tar", info, fp); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled copyAndRemoveToQuarantine err = %v, want context.Canceled", err)
+	}
+	if _, err := parentRoot.Lstat("exdev.tar"); err != nil {
+		t.Fatalf("original file removed on canceled EXDEV copy: %v", err)
+	}
+
+	// Matching expectedFP copies bytes to quarantine and removes original cleanly.
+	if err := copyAndRemoveToQuarantine(t.Context(), parentRoot, "exdev.tar", qRoot, "ok-exdev.tar", info, fp); err != nil {
+		t.Fatalf("copyAndRemoveToQuarantine failed: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, materialQuarantineDirectory, "offline-image", "ok-exdev.tar")); err != nil || !bytes.Equal(got, origBody) {
+		t.Fatalf("quarantined EXDEV bytes = %q, %v; want %q", got, err, origBody)
+	}
+	if _, err := parentRoot.Lstat("exdev.tar"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("original still present after EXDEV quarantine: %v", err)
 	}
 }
 
@@ -549,6 +751,7 @@ func TestMaterialCompletionLoggedEmitsCodedQuarantineWarning(t *testing.T) {
 		store: f.st,
 		log:   slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelInfo})),
 	}
+	a.materialCompletion.now = f.now
 	a.completeMaterialsLogged(t.Context(), nil, completionSelf)
 
 	logged := out.String()
