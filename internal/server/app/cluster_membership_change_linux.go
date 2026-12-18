@@ -116,15 +116,25 @@ func (c MembershipChange) stepDownLeaderIfRemoving(ctx context.Context, members 
 		return leader, false, nil
 	}
 	var successor cluster.Member
+	var fallback cluster.Member
 	for _, m := range members {
-		if m.ID == id || m.ID == exclude || m.Role != "voter" {
+		if m.ID == id || m.Role != "voter" {
 			continue
 		}
 		if c.online != nil && !c.online(ctx, m) {
 			continue
 		}
+		if m.ID == exclude {
+			if fallback.ID == 0 {
+				fallback = m
+			}
+			continue
+		}
 		successor = m
 		break
+	}
+	if successor.ID == 0 {
+		successor = fallback
 	}
 	if successor.ID == 0 {
 		return cluster.Member{}, false, ErrRemovalBreaksQuorum
@@ -200,7 +210,43 @@ func (c MembershipChange) DemoteUnresponsiveVoter(ctx context.Context, id uint64
 		return ErrRemovalBreaksQuorum
 	}
 	return c.ensureCurrentTermCommitted(ctx, func() error {
-		return retryWhileMembershipChanges(ctx, func() error { return c.db.Assign(ctx, id, "spare") })
+		return retryWhileMembershipChanges(ctx, func() error {
+			if current, err := c.db.Members(ctx); err == nil {
+				if i := slices.IndexFunc(current, func(m cluster.Member) bool { return m.ID == id }); i < 0 || current[i].Role != "voter" {
+					return nil
+				}
+			}
+			return c.db.Assign(ctx, id, "spare")
+		})
+	})
+}
+
+// PromoteSpareToVoter promotes a joined spare member to voter after
+// confirming a current-term commit (ADR 0137 decisions 22 & 23).
+func (c MembershipChange) PromoteSpareToVoter(ctx context.Context, id uint64) error {
+	if c.db == nil {
+		return cluster.ErrUnavailable
+	}
+	members, err := c.db.Members(ctx)
+	if err != nil {
+		return err
+	}
+	idx := slices.IndexFunc(members, func(m cluster.Member) bool { return m.ID == id })
+	if idx < 0 {
+		return errors.New("replacement member is not in live cluster")
+	}
+	if members[idx].Role == "voter" {
+		return nil
+	}
+	return c.ensureCurrentTermCommitted(ctx, func() error {
+		return retryWhileMembershipChanges(ctx, func() error {
+			if current, err := c.db.Members(ctx); err == nil {
+				if i := slices.IndexFunc(current, func(m cluster.Member) bool { return m.ID == id }); i >= 0 && current[i].Role == "voter" {
+					return nil
+				}
+			}
+			return c.db.Assign(ctx, id, "voter")
+		})
 	})
 }
 
@@ -225,6 +271,10 @@ func NewMembershipChange(db *cluster.Database, online func(context.Context, clus
 // is not judged again; only its retirement and revocation are left to do.
 // It refuses before reading anything when the change cannot retire.
 func (c MembershipChange) Remove(ctx context.Context, id uint64, key string, force bool) error {
+	return c.removeExcluding(ctx, id, 0, key, force)
+}
+
+func (c MembershipChange) removeExcluding(ctx context.Context, id, exclude uint64, key string, force bool) error {
 	if c.db == nil {
 		return cluster.ErrUnavailable
 	}
@@ -242,11 +292,16 @@ func (c MembershipChange) Remove(ctx context.Context, id uint64, key string, for
 		if err := memberRemovalRefusal(members, removalObservation(ctx, c.online), id, force); err != nil {
 			return err
 		}
-		if _, _, err := c.stepDownLeaderIfRemoving(ctx, members, id, 0); err != nil {
+		if _, _, err := c.stepDownLeaderIfRemoving(ctx, members, id, exclude); err != nil {
 			return err
 		}
 		if err := c.ensureCurrentTermCommitted(ctx, func() error {
-			return c.db.Remove(ctx, id)
+			return retryWhileMembershipChanges(ctx, func() error {
+				if current, err := c.db.Members(ctx); err == nil && !slices.ContainsFunc(current, func(m cluster.Member) bool { return m.ID == id }) {
+					return nil
+				}
+				return c.db.Remove(ctx, id)
+			})
 		}); err != nil {
 			return err
 		}
@@ -309,13 +364,20 @@ func (c MembershipChange) Replace(ctx context.Context, oldID, newID uint64, oldK
 				c.markLeaving(ctx, members, oldID)
 			}
 			if err := c.ensureCurrentTermCommitted(ctx, func() error {
-				return retryWhileMembershipChanges(ctx, func() error { return c.db.Assign(ctx, newID, "voter") })
+				return retryWhileMembershipChanges(ctx, func() error {
+					if current, err := c.db.Members(ctx); err == nil {
+						if i := slices.IndexFunc(current, func(m cluster.Member) bool { return m.ID == newID }); i >= 0 && current[i].Role == "voter" {
+							return nil
+						}
+					}
+					return c.db.Assign(ctx, newID, "voter")
+				})
 			}); err != nil {
 				return err
 			}
 		}
 	}
-	return c.Remove(ctx, oldID, oldKey, force)
+	return c.removeExcluding(ctx, oldID, newID, oldKey, force)
 }
 
 // leavingMemberWeight is the weight a replaced member gets before its

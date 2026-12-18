@@ -75,7 +75,7 @@ func enrollmentMaterialHandlerWithTrackedReceiver(bundle *enrollmentBundle, st *
 	registerEnrollmentTransportPolicy(router, bundle, st)
 	registerEnrollmentTransportAuthorization(router, bundle, st)
 	registerEnrollmentMembership(router, bundle, st)
-	registerClusterMemberRoutes(router, bundle, st, clusterMembershipService(st, bundle), nil)
+	registerClusterMemberRoutes(router, bundle, st, clusterMembershipService(st, bundle), receiver, nil)
 	registerEnrollmentOrigin(router, bundle, st)
 	registerCertificateRenewal(router, bundle, st, log)
 	router.Mount("/", public)

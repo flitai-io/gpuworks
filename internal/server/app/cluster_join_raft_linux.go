@@ -194,17 +194,36 @@ func startClusterRaft(ctx context.Context, cfg Config, target ClusterJoinTarget,
 		if err := hold.recordAdmissionMemberID(ctx, localID); err != nil {
 			return nil, err
 		}
-		if err := hold.clearOccupiedAddress(ctx, localID); err != nil {
-			return nil, err
+		alreadyMember, _ := hold.isMemberIDLive(ctx, localID)
+		if !alreadyMember {
+			if err := importClusterJoinBaseline(ctx, cfg.DataDir, hold, localID, slog.Default()); err != nil {
+				return nil, err
+			}
+			if err := hold.clearOccupiedAddress(ctx, localID); err != nil {
+				return nil, err
+			}
+			if hold.snapshot.ReplacesKeyFingerprint != "" {
+				if _, err := advanceJoinReplacement(ctx, hold.info, []byte(hold.snapshot.CertificatePEM), hold.key, localID); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	trust, err := identity.NewTrust([]byte(hold.snapshot.Secrets.CACertificatePEM), hold.info.ClusterID, hold.info.CAFingerprint, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
-	db, err := cluster.StartAuthorizedDatabase(ctx, cluster.DatabaseConfig{
+	dbCfg := cluster.DatabaseConfig{
 		Dir: raftDir, Address: hold.info.Address, Seeds: seeds, Name: filepath.Base(hold.path),
-	}, filepath.Join(hold.dir, "transport-policy.json"), trust, []byte(hold.snapshot.CertificatePEM), hold.key)
+	}
+	policyPath := filepath.Join(hold.dir, "transport-policy.json")
+	db, err := cluster.StartAuthorizedDatabase(ctx, dbCfg, policyPath, trust, []byte(hold.snapshot.CertificatePEM), hold.key)
+	if err != nil && joining && errors.Is(err, cluster.ErrMemberAddressInUse) {
+		if clearErr := hold.clearOccupiedAddress(ctx, localID); clearErr != nil {
+			return nil, clearErr
+		}
+		db, err = cluster.StartAuthorizedDatabase(ctx, dbCfg, policyPath, trust, []byte(hold.snapshot.CertificatePEM), hold.key)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +295,22 @@ func (h *clusterJoinHold) clearOccupiedAddress(ctx context.Context, localID uint
 	)
 }
 
+func (h *clusterJoinHold) isMemberIDLive(ctx context.Context, localID uint64) (bool, error) {
+	if localID == 0 {
+		return false, nil
+	}
+	snapshot, err := h.liveSnapshot(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, m := range snapshot.Members {
+		if m.ID == localID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (h *clusterJoinHold) liveSnapshot(ctx context.Context) (enrollment.ClusterMembershipSnapshot, error) {
 	client, err := enrollment.NewClient(h.info.EnrollmentURL, h.info.ClusterID, h.info.CAFingerprint, h.info.Protocol)
 	if err != nil {
@@ -311,12 +346,10 @@ func callMemberRouteOnLeader(
 	call func(*enrollment.Client) error,
 ) error {
 	targetURL := initialURL
-	tried := map[string]bool{}
-	for attempt := 0; attempt < 4; attempt++ {
-		if targetURL == "" || tried[targetURL] {
+	for attempt := 0; attempt < 6; attempt++ {
+		if targetURL == "" {
 			break
 		}
-		tried[targetURL] = true
 		client, err := enrollment.NewClient(targetURL, clusterID, caFingerprint, protocol)
 		if err != nil {
 			return err
@@ -362,6 +395,15 @@ func callMemberRouteOnLeader(
 		}
 		if nextURL == "" {
 			return callErr
+		}
+		if nextURL == targetURL {
+			timer := time.NewTimer(250 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
 		}
 		targetURL = nextURL
 	}

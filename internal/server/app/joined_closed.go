@@ -210,7 +210,11 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 		registerClusterDiagnostics(router, bundle, requests, a.cfg, log)
 	}
 	registerEnrollmentMaterialReceiver(router, bundle, st, receiver, requests)
-	registerEnrollmentOriginWithChange(router, bundle, st, func() { a.invalidateCandidateMaterialEligibility(closeOriginRegistered) })
+	registerEnrollmentOriginWithChange(router, bundle, st, func() {
+		if a.currentClosedBusiness() == nil {
+			a.invalidateCandidateMaterialEligibility(closeOriginRegistered)
+		}
+	})
 	// A closed member still renews the others' certificates: a leader whose
 	// business is closed must not let theirs run out.
 	registerCertificateRenewal(router, bundle, st, log)
@@ -233,7 +237,7 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 	registerEnrollmentTransportAuthorization(router, bundle, st)
 	registerEnrollmentMembership(router, bundle, st)
 	memberSvc := clusterMembershipService(st, bundle)
-	registerClusterMemberRoutes(router, bundle, st, memberSvc, a.managementClosure)
+	registerClusterMemberRoutes(router, bundle, st, memberSvc, receiver, a.managementClosure)
 	if bundle.issuer != nil && bundle.master != "" {
 		signer, err := auth.NewTokenSigner(bundle.master, 24*time.Hour)
 		if err != nil {
@@ -243,6 +247,11 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 		if memberSvc != nil {
 			membership = memberSvc
 		}
+		liveMembers := clusterLiveMemberReader(st)
+		var checkInUse func(context.Context, string, time.Time) (bool, error)
+		if memberSvc != nil {
+			checkInUse = memberSvc.IsAdmissionInUse
+		}
 		management, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{
 			Store:                   st,
 			Signer:                  signer,
@@ -251,6 +260,8 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 			StorageTier:             bundle.info.StorageTier,
 			Membership:              membership,
 			ReleaseExpiredAtAddress: clusterExpiredAddressReleaser(memberSvc),
+			LiveMembers:             liveMembers,
+			CheckAdmissionInUse:     checkInUse,
 			Closure:                 a.managementClosure,
 		})
 		if err != nil {

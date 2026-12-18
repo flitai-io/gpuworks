@@ -45,4 +45,7 @@ type ClusterCertificateResponse struct {
 	// StorageTier is the timing profile every member of this cluster runs,
 	// absent for the standard one. A joining member must start with it.
 	StorageTier string `json:"storage_tier,omitempty"`
+	// ReplacesKeyFingerprint is non-empty when the invitation bound this
+	// admission to a one-shot replacement (ADR 0137 decision 22).
+	ReplacesKeyFingerprint string `json:"replaces_key_fingerprint,omitempty"`
 }

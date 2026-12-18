@@ -23,20 +23,26 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// registerClusterMemberRoutes mounts the ADR 0137 decisions 19 & 20
+// registerClusterMemberRoutes mounts the ADR 0137 decisions 19, 20 & 22
 // inter-member management routes on the enrollment listener:
 //   - POST /_cluster/admission/member-id
 //   - POST /_cluster/members/clear-address
 //   - POST /_cluster/members/leave
+//   - POST /_cluster/baseline
+//   - POST /_cluster/replacement
 //
-// All three belong to the cluster_management class (ADR 0109 decision 19):
+// All five belong to the cluster_management class (ADR 0109 decision 19):
 // they stay mounted while business is closed and respect closure when set.
-func registerClusterMemberRoutes(router chi.Router, bundle *enrollmentBundle, st *store.Store, svc *clustermembers.Service, closure func() *messages.Refusal) {
+func registerClusterMemberRoutes(router chi.Router, bundle *enrollmentBundle, st *store.Store, svc *clustermembers.Service, receiver *materialReceiver, closure func() *messages.Refusal) {
 	if router == nil || bundle == nil || bundle.trust == nil || st == nil {
 		return
 	}
+	baselineSessions := newBaselineSessionStore(bundle.dataDir)
 	router.Post(enrollment.AdmissionMemberIDPath, func(w http.ResponseWriter, r *http.Request) {
 		handleAdmissionMemberID(w, r, bundle, st, closure)
+	})
+	router.Post(enrollment.BaselinePath, func(w http.ResponseWriter, r *http.Request) {
+		handleClusterBaseline(w, r, bundle, st, receiver, baselineSessions, closure)
 	})
 	if svc != nil {
 		router.Post(enrollment.ClearAddressPath, func(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +50,9 @@ func registerClusterMemberRoutes(router chi.Router, bundle *enrollmentBundle, st
 		})
 		router.Post(enrollment.MemberLeavePath, func(w http.ResponseWriter, r *http.Request) {
 			handleMemberLeave(w, r, bundle, svc, closure)
+		})
+		router.Post(enrollment.ReplacementPath, func(w http.ResponseWriter, r *http.Request) {
+			handleMemberReplacement(w, r, bundle, svc, closure)
 		})
 	}
 }
@@ -183,6 +192,28 @@ func handleMemberLeave(w http.ResponseWriter, r *http.Request, bundle *enrollmen
 	})
 }
 
+func handleMemberReplacement(w http.ResponseWriter, r *http.Request, bundle *enrollmentBundle, svc *clustermembers.Service, closure func() *messages.Refusal) {
+	callerKey, ok := authenticateMemberManagementRequest(w, r, bundle, closure)
+	if !ok {
+		return
+	}
+	var req dto.ClusterReplacementRequest
+	if !decodeMemberRouteJSON(w, r, &req) {
+		return
+	}
+	ownID, valid := parsePositiveDecimalID(req.OwnID)
+	if !valid {
+		writeMemberRouteProductError(w, http.StatusBadRequest, api.ErrorClusterRequestInvalid, "own_id must be a positive decimal member identifier", nil)
+		return
+	}
+	resp, err := svc.AdvanceReplacement(r.Context(), callerKey, ownID, time.Now().UTC())
+	if err != nil {
+		writeInterMemberError(w, err)
+		return
+	}
+	writeMemberRouteJSON(w, http.StatusOK, resp)
+}
+
 func writeInterMemberError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrClusterAdmissionRejected) {
 		writeMemberRouteProductError(w, http.StatusForbidden, api.ErrorClusterAdmissionRejected, "cluster admission rejected", nil)
@@ -190,6 +221,11 @@ func writeInterMemberError(w http.ResponseWriter, err error) {
 	}
 	var pe *messages.ProductError
 	if errors.As(err, &pe) {
+		if pe.Code() == messages.ErrorMaterialReadForbidden {
+			w.Header().Set(materialManifestRefusalHeader, messages.ErrorMaterialReadForbidden)
+			writeMemberRouteProductError(w, http.StatusForbidden, pe.Code(), pe.Error(), pe.Params())
+			return
+		}
 		switch pe.Code() {
 		case messages.ErrorClusterNotLeader,
 			messages.ErrorClusterAdmissionMemberIDConflict,

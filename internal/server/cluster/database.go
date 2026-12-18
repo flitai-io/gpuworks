@@ -29,6 +29,11 @@ var ErrUnavailable = errors.New("replicated database requires a Linux build with
 // again once it ends.
 var ErrMembershipChangeInProgress = errors.New("the database leader is still carrying out another membership change")
 
+// ErrMemberAddressInUse means the database helper refused Add because another
+// member in the Raft configuration already occupies this address
+// (docs/adr/0137, decision 19).
+var ErrMemberAddressInUse = errors.New("the database member address is already occupied by another member")
+
 // DatabaseConfig contains transport settings, not admission credentials. The
 // caller must authorize a joining member before giving it cluster TLS material.
 type DatabaseConfig struct {

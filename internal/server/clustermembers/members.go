@@ -149,11 +149,12 @@ func confirmUntil(ctx context.Context, revision uint64, ask func(context.Context
 
 // Service answers the management routes.
 type Service struct {
-	clusterID  string
-	node       Node
-	admissions func(context.Context) ([]Admission, error)
-	change     Change
-	deliver    Delivery
+	clusterID     string
+	node          Node
+	admissions    func(context.Context) ([]Admission, error)
+	change        Change
+	deliver       Delivery
+	replacementMu sync.Mutex
 }
 
 // New binds the routes to this member's node, the cluster's admissions,

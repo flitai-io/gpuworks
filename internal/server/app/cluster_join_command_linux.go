@@ -30,18 +30,22 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 	if err != nil {
 		return nil, ClusterCatchUp{}, err
 	}
+	lRemoved := false
 	defer func() {
 		if resultErr != nil {
-			// A join that did not finish gives up its voting role and asks the
-			// leader to remove it from membership and revoke its admission so
-			// it does not linger as a spare (docs/adr/0137, decision 20).
-			leaveCtx, cancel := context.WithTimeout(context.Background(), joinLeaveVotingBound)
-			if err := NewMembershipChange(session.db, nil, nil, nil).GiveUpVotingRole(leaveCtx, session.db.ID, slog.Default()); err != nil {
-				resultErr = errors.Join(resultErr, err)
-			} else if err := leaveFailedJoinMembership(leaveCtx, session); err != nil {
-				resultErr = errors.Join(resultErr, fmt.Errorf("failed join gave up voting role and remains a spare; remove it with members/remove: %w", err))
+			if !lRemoved {
+				// A join that did not finish (and has not removed its
+				// replacement target) gives up its voting role and asks the
+				// leader to remove it from membership and revoke its admission
+				// so it does not linger as a spare (docs/adr/0137, decisions 20, 22).
+				leaveCtx, cancel := context.WithTimeout(context.Background(), joinLeaveVotingBound)
+				if err := NewMembershipChange(session.db, nil, nil, nil).GiveUpVotingRole(leaveCtx, session.db.ID, slog.Default()); err != nil {
+					resultErr = errors.Join(resultErr, err)
+				} else if err := leaveFailedJoinMembership(leaveCtx, session); err != nil {
+					resultErr = errors.Join(resultErr, fmt.Errorf("failed join gave up voting role and remains a spare; remove it with members/remove: %w", err))
+				}
+				cancel()
 			}
-			cancel()
 			resultErr = errors.Join(resultErr, session.Close())
 		}
 	}()
@@ -68,14 +72,28 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 	if _, err := committedJoinMaterialDigest(cfg); err != nil {
 		return nil, ClusterCatchUp{}, err
 	}
+	materialsReady, err := awaitJoinedMaterials(ctx, session, cfg)
+	if err != nil {
+		return nil, ClusterCatchUp{}, err
+	}
+	if session.snapshot.ReplacesKeyFingerprint != "" {
+		resp, err := advanceJoinReplacement(ctx, session.info, []byte(session.snapshot.CertificatePEM), session.key, session.db.ID)
+		if err != nil {
+			return nil, ClusterCatchUp{}, err
+		}
+		if resp.Completed {
+			lRemoved = true
+			slog.InfoContext(ctx, "cluster one-shot replacement completed; replaced member removed and revoked",
+				"replaces_key_fingerprint", resp.ReplacesKeyFingerprint,
+				"replaced_member_id", resp.TargetMemberID,
+				"own_id", session.db.ID)
+		}
+	}
 	observed, err := observeClusterCatchUp(ctx, session.Database())
 	if err != nil {
 		return nil, ClusterCatchUp{}, err
 	}
-	observed.MaterialsReady, err = awaitJoinedMaterials(ctx, session, cfg)
-	if err != nil {
-		return nil, ClusterCatchUp{}, err
-	}
+	observed.MaterialsReady = materialsReady
 	return session, observed, nil
 }
 
@@ -165,7 +183,7 @@ func observeJoinedRole(ctx context.Context, db joinMembers, id uint64, votersAns
 			switch {
 			case observed.Address == "":
 				spareSince = time.Time{}
-			case len(members) < 3 || (observed.Role == "voter" && observed.Voters >= 3):
+			case len(members) < 3 || (observed.Role == "voter" && observed.Voters >= 3 && (observed.Voters == 3 || votersAnswer(ctx, members))):
 				return observed, nil
 			case observed.Role != "voter" && observed.Voters >= 3:
 				// A voter that does not answer is being replaced by this

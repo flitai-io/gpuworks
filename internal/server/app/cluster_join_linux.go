@@ -96,6 +96,9 @@ func PrepareClusterJoin(ctx context.Context, cfg Config, target ClusterJoinTarge
 	if err := store.CheckRestoreCompleted(root); err != nil {
 		return result, err
 	}
+	if err := reconcileJoinRotationCrashState(path); err != nil {
+		return result, err
+	}
 	dir := path + ".join"
 	if join, err := os.Lstat(dir); err == nil {
 		if !join.IsDir() || join.Mode()&os.ModeSymlink != 0 {

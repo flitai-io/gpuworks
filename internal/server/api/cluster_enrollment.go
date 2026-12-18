@@ -43,6 +43,13 @@ type ClusterEnrollmentDeps struct {
 	// invitation at address to release any expired non-member admission
 	// occupying that address (ADR 0137 decision 19).
 	ReleaseExpiredAtAddress func(ctx context.Context, address string, now time.Time) error
+	// LiveMembers, when non-nil, returns live Raft members for validating
+	// replacement bindings at invitation issue and claim time (ADR 0137 decision 22).
+	LiveMembers func(ctx context.Context) ([]store.ClusterLiveMember, error)
+	// CheckAdmissionInUse, when non-nil, reports whether key's admission is
+	// still "in use" (database member or within read window) for certificate
+	// recovery (ADR 0137 decision 19). Errors are treated conservatively as in use.
+	CheckAdmissionInUse func(ctx context.Context, key string, now time.Time) (bool, error)
 	// Closure, when non-nil and returning a non-nil refusal, rejects every
 	// management-plane request on this router (data superseded, clock skew
 	// beyond limit, member not admitted / revoked, or own trust-root negative
@@ -69,6 +76,8 @@ type clusterEnrollment struct {
 	storageTier             string
 	certificateURL          string
 	releaseExpiredAtAddress func(ctx context.Context, address string, now time.Time) error
+	liveMembers             func(ctx context.Context) ([]store.ClusterLiveMember, error)
+	checkAdmissionInUse     func(ctx context.Context, key string, now time.Time) (bool, error)
 }
 
 // ClusterEnrollmentRouter exposes enrollment's public-certificate operations.
@@ -93,7 +102,18 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 	if err != nil {
 		return nil, err
 	}
-	a := &clusterEnrollment{store: d.Store, signer: d.Signer, authority: d.Issuer, identity: cluster, caPEM: string(caPEM), storageTier: d.StorageTier, certificateURL: strings.TrimSuffix(d.PublicURL, "/") + "/api/v1/cluster/enrollment/certificate", releaseExpiredAtAddress: d.ReleaseExpiredAtAddress}
+	a := &clusterEnrollment{
+		store:                   d.Store,
+		signer:                  d.Signer,
+		authority:               d.Issuer,
+		identity:                cluster,
+		caPEM:                   string(caPEM),
+		storageTier:             d.StorageTier,
+		certificateURL:          strings.TrimSuffix(d.PublicURL, "/") + "/api/v1/cluster/enrollment/certificate",
+		releaseExpiredAtAddress: d.ReleaseExpiredAtAddress,
+		liveMembers:             d.LiveMembers,
+		checkAdmissionInUse:     d.CheckAdmissionInUse,
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Recoverer)
 	// As on the core router: what writeErr knows of the request, and the
@@ -173,12 +193,31 @@ func (a *clusterEnrollment) invite(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 401, ErrorAuthenticationRequired, "authentication required", nil)
 		return
 	}
-	invitation, token, err := a.store.IssueClusterInvitationWithOrigin(r.Context(), a.identity.ClusterID, claims.UserID, time.Duration(seconds)*time.Second, req.AuthorizedEnrollmentOrigin)
+	var invitation store.ClusterInvitation
+	var token string
+	var err error
+	if req.ReplacesKeyFingerprint != "" {
+		if !clusterMemberKey(req.ReplacesKeyFingerprint) {
+			writeProductError(w, http.StatusBadRequest, ErrorClusterRequestInvalid, "replaces_key_fingerprint must be a member key fingerprint", nil)
+			return
+		}
+		var live []store.ClusterLiveMember
+		if a.liveMembers != nil {
+			live, err = a.liveMembers(r.Context())
+			if err != nil {
+				messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil, "cluster membership is unavailable"))
+				return
+			}
+		}
+		invitation, token, err = a.store.IssueClusterInvitationWithReplacement(r.Context(), a.identity.ClusterID, claims.UserID, time.Duration(seconds)*time.Second, req.AuthorizedEnrollmentOrigin, req.ReplacesKeyFingerprint, live)
+	} else {
+		invitation, token, err = a.store.IssueClusterInvitationWithOrigin(r.Context(), a.identity.ClusterID, claims.UserID, time.Duration(seconds)*time.Second, req.AuthorizedEnrollmentOrigin)
+	}
 	if err != nil {
 		clusterOperationError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, dto.ClusterInvitationResponse{ClusterID: a.identity.ClusterID, CAFingerprint: a.identity.CAFingerprint, Protocol: a.identity.Protocol, EnrollmentURL: a.certificateURL, AuthorizedEnrollmentOrigin: invitation.AuthorizedEnrollmentOrigin, Token: token, ExpiresAt: invitation.ExpiresAt})
+	writeJSON(w, http.StatusCreated, dto.ClusterInvitationResponse{ClusterID: a.identity.ClusterID, CAFingerprint: a.identity.CAFingerprint, Protocol: a.identity.Protocol, EnrollmentURL: a.certificateURL, AuthorizedEnrollmentOrigin: invitation.AuthorizedEnrollmentOrigin, ReplacesKeyFingerprint: invitation.ReplacesKeyFingerprint, Token: token, ExpiresAt: invitation.ExpiresAt})
 }
 
 func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +252,14 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	admission, err := a.store.ClaimClusterInvitationWithOrigin(r.Context(), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin)
+	var live []store.ClusterLiveMember
+	if a.liveMembers != nil {
+		// Best-effort read for replacement binding validation; if the invitation
+		// has a replacement binding and live is empty/unavailable, the store
+		// transaction rejects conservatively without consuming the token.
+		live, _ = a.liveMembers(r.Context())
+	}
+	admission, err := a.store.ClaimClusterInvitationWithReplacement(r.Context(), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin, live)
 	if err != nil {
 		clusterOperationError(w, err)
 		return
@@ -231,7 +277,7 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 		invalidClusterCertificate(w)
 		return
 	}
-	a.writeCertificate(w, http.StatusCreated, admission, certificate)
+	a.writeCertificate(r.Context(), w, http.StatusCreated, admission, certificate)
 }
 
 func (a *clusterEnrollment) recoverCertificate(w http.ResponseWriter, r *http.Request) {
@@ -251,12 +297,21 @@ func (a *clusterEnrollment) recoverCertificate(w http.ResponseWriter, r *http.Re
 		clusterOperationError(w, err)
 		return
 	}
+	if a.checkAdmissionInUse != nil {
+		// ADR 0137 decision 19: recovery refuses non-member admissions past
+		// their read window with 403 CLUSTER_ADMISSION_REJECTED; membership or
+		// binding read errors are treated conservatively as in-use.
+		if inUse, checkErr := a.checkAdmissionInUse(r.Context(), key, time.Now().UTC()); checkErr == nil && !inUse {
+			writeProductError(w, http.StatusForbidden, ErrorClusterAdmissionRejected, "cluster admission read window expired", nil)
+			return
+		}
+	}
 	certificate, err := a.authority.IssueMemberCertificate([]byte(req.CSRPEM), key, admission.Address, enrollmentOriginHost(approved), time.Now().UTC())
 	if err != nil {
 		invalidClusterCertificate(w)
 		return
 	}
-	a.writeCertificate(w, http.StatusOK, admission, certificate)
+	a.writeCertificate(r.Context(), w, http.StatusOK, admission, certificate)
 }
 
 func enrollmentOriginHost(origin string) string {
@@ -278,8 +333,9 @@ func (a *clusterEnrollment) requestIdentity(w http.ResponseWriter, r *http.Reque
 	return true
 }
 
-func (a *clusterEnrollment) writeCertificate(w http.ResponseWriter, status int, admission store.ClusterAdmission, certificate []byte) {
-	writeJSON(w, status, dto.ClusterCertificateResponse{ClusterID: a.identity.ClusterID, Protocol: a.identity.Protocol, Address: admission.Address, KeyFingerprint: admission.KeyFingerprint, CertificatePEM: string(certificate), CACertificatePEM: a.caPEM, StorageTier: a.storageTier})
+func (a *clusterEnrollment) writeCertificate(ctx context.Context, w http.ResponseWriter, status int, admission store.ClusterAdmission, certificate []byte) {
+	replaces, _ := a.store.ClusterAdmissionReplacesKey(ctx, a.identity.ClusterID, admission.KeyFingerprint)
+	writeJSON(w, status, dto.ClusterCertificateResponse{ClusterID: a.identity.ClusterID, Protocol: a.identity.Protocol, Address: admission.Address, KeyFingerprint: admission.KeyFingerprint, CertificatePEM: string(certificate), CACertificatePEM: a.caPEM, StorageTier: a.storageTier, ReplacesKeyFingerprint: replaces})
 }
 
 func decodeClusterRequest(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -320,6 +376,11 @@ func clusterOperationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrClusterEnrollmentOriginInvalid):
 		writeProductError(w, http.StatusBadRequest, ErrorClusterRequestInvalid, "invalid cluster enrollment origin", nil)
 	default:
+		var pe *messages.ProductError
+		if errors.As(err, &pe) && pe.Code() == messages.ErrorClusterMemberReplacementRefused {
+			writeProductError(w, http.StatusConflict, pe.Code(), pe.Error(), pe.Params())
+			return
+		}
 		// A refusal answers as one: nothing ran, or its outcome is unknown
 		// once the request may have changed something (ADR 0147 decisions
 		// 2 and 3 B). Anything else may have run, as the text says, so it is
